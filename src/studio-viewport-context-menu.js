@@ -1,5 +1,20 @@
 import { popoverOpeningStyle } from './studio-popover-motion.js';
-import { MODIFIER_CHOICES, addModifier, modifierRefusalOf } from './studio-modifier-panel.js';
+import { MODIFIER_CHOICE_GROUPS, addModifier, modifierRefusalOf } from './studio-modifier-panel.js';
+import { studioIconPath } from './studio-icons.js';
+
+const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
+
+// The submenu chevron, drawn the way Studio draws every stroke icon, because the menu builders this file is given draw only whole rows.
+function createMenuIcon(documentReference, iconName) {
+  const icon = documentReference.createElementNS(SVG_NAMESPACE, 'svg');
+  icon.setAttribute('viewBox', '0 0 24 24');
+  icon.setAttribute('class', 'crucible-studio-icon');
+  icon.setAttribute('aria-hidden', 'true');
+  const path = documentReference.createElementNS(SVG_NAMESPACE, 'path');
+  path.setAttribute('d', studioIconPath(iconName));
+  icon.append(path);
+  return icon;
+}
 
 // The right click menus of the viewport. The object menu (Frame, Duplicate, Hide, Delete and the rest) is built in studio.js from the
 // Edit menu's own rows; this file adds what it lacked: an Add Modifier submenu that does what the Modifiers tab's Add Modifier does,
@@ -11,6 +26,9 @@ const chooseRowsOf = popover => [...popover.querySelectorAll('button')]
   .filter(row => row.getAttribute('aria-disabled') !== 'true' && !row.hidden && !row.closest?.('.crucible-studio-submenu-list'));
 
 const SUBMENU_WIDTH = 224;
+// The list's resting offset in the stylesheet (studio-styles.js) and the gap it keeps from the window's edges.
+const SUBMENU_TOP_OFFSET = -9;
+const SUBMENU_WINDOW_MARGIN = 8;
 
 /**
  * One menu row that opens a short list beside it while the pointer rests on it, the way a desktop app's submenu does. A click or
@@ -31,6 +49,20 @@ export function createSubmenuRow({ documentReference, createMenuItem, createIcon
     const box = wrapper.getBoundingClientRect?.();
     const windowWidth = documentReference.defaultView?.innerWidth ?? Infinity;
     wrapper.dataset.side = box && box.right + SUBMENU_WIDTH > windowWidth ? 'start' : 'end';
+    placeListVertically();
+  }
+  // A long list opened low in the window moves up until its foot is inside the window, and never past its top edge.
+  function placeListVertically() {
+    const windowHeight = documentReference.defaultView?.innerHeight;
+    if (!windowHeight || !list.getBoundingClientRect) return;
+    list.style.insetBlockStart = '';
+    list.style.display = 'grid';
+    const listBox = list.getBoundingClientRect();
+    list.style.display = '';
+    const overflow = listBox.bottom - (windowHeight - SUBMENU_WINDOW_MARGIN);
+    const room = listBox.top - SUBMENU_WINDOW_MARGIN;
+    const shift = Math.max(0, Math.min(overflow, room));
+    if (shift > 0) list.style.insetBlockStart = `${SUBMENU_TOP_OFFSET - shift}px`;
   }
   function setOpen(open) {
     if (open) placeList();
@@ -67,7 +99,13 @@ export function createSubmenuRow({ documentReference, createMenuItem, createIcon
     setOpen(false);
     trigger.focus?.();
   });
-  wrapper.addEventListener('pointerenter', () => placeList());
+  // A sibling submenu that holds the keyboard focus stays open through :focus-within, so the pointer takes the focus
+  // with it and only the submenu under the pointer shows.
+  wrapper.addEventListener('pointerenter', () => {
+    placeList();
+    const focused = documentReference.activeElement;
+    if (focused && !wrapper.contains(focused) && wrapper.parentNode?.contains(focused)) trigger.focus?.({ preventScroll: true });
+  });
   wrapper.addEventListener('pointerleave', () => setOpen(false));
   wrapper.append(trigger, list);
   return wrapper;
@@ -125,9 +163,19 @@ export function createViewportContextMenus({ createMenuPopover, createMenuItem, 
     announce(`${title} added`);
   }
 
-  const modifierRows = MODIFIER_CHOICES.map(choice => createMenuItem(choice.title, '', () => chooseModifier(choice.operation, choice.title), choice.icon));
-  const modifierPopover = createMenuPopover('crucible-studio-pop-add-modifier', ...modifierRows);
+  // The modifiers are too many for one list beside the viewport, so each group of the tab's menu is a row with its list beside it.
+  const modifierPopover = createMenuPopover('crucible-studio-pop-add-modifier');
   modifierPopover.setAttribute('role', 'menu');
+  const documentReference = modifierPopover.ownerDocument;
+  const createIcon = (unusedDocument, iconName) => createMenuIcon(documentReference, iconName);
+  modifierPopover.append(...MODIFIER_CHOICE_GROUPS.map(group => createSubmenuRow({
+    documentReference,
+    createMenuItem,
+    createIcon,
+    label: group.title,
+    icon: group.choices[0].icon,
+    rows: group.choices.map(choice => createMenuItem(choice.title, '', () => chooseModifier(choice.operation, choice.title), choice.icon)),
+  })));
   const addModifierRow = createMenuItem('Add Modifier…', '', () => {
     const refusal = modifierRefusalOf(controller, controller.selectedNodeId);
     if (refusal) announceError(refusal);

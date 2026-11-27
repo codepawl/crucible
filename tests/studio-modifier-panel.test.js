@@ -2,7 +2,8 @@ import './support/load-agent-scene-modules.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createStudio } from '../src/studio.js';
-import { MODIFIER_LIMITS } from '../src/studio-modifier-panel.js';
+import { MODIFIER_CHOICE_GROUPS, MODIFIER_LIMITS, MODIFIER_NAMES } from '../src/studio-modifier-panel.js';
+import { MODIFIERS } from '../src/studio-modifier-catalog.js';
 import { MAX_ARRAY_COUNT, MAX_STACK_NODES } from '../src/mesh-operations.js';
 import { MAX_BEVEL_SEGMENTS } from '../src/mesh-bevel.js';
 import { MAX_SUBDIVISION_LEVELS } from '../src/mesh-subdivide.js';
@@ -134,14 +135,17 @@ test('a switched-off node is skipped by evaluation, and an agent cannot apply it
   await settle();
 });
 
-test('Add Modifier is a menu: it opens, lists the five, closes after a pick and on Escape', t => {
+test('Add Modifier is a menu: it opens, lists every modifier in its group, closes after a pick and on Escape', t => {
   const ui = mount(t);
   const button = ui.panel.querySelector('.crucible-studio-modifier-add');
   assert.equal(addMenuOf(ui).hidden, true);
   dispatch(button, 'click');
   assert.equal(addMenuOf(ui).hidden, false);
   assert.equal(button.getAttribute('aria-expanded'), 'true');
-  assert.deepEqual(addMenuOf(ui).descendants().filter(item => item.dataset.modifier).map(item => item.dataset.modifier), ['subdivide', 'mirror', 'array', 'bevel', 'solidify']);
+  assert.deepEqual(addMenuOf(ui).descendants().filter(item => item.dataset.modifier).map(item => item.dataset.modifier), [...MODIFIER_NAMES]);
+  const groups = addMenuOf(ui).children;
+  assert.deepEqual(groups.map(group => group.getAttribute('aria-label')), MODIFIER_CHOICE_GROUPS.map(group => group.title));
+  assert.deepEqual(groups.map(group => group.children[0].textContent), MODIFIER_CHOICE_GROUPS.map(group => group.title), 'each group shows its name over its rows');
   dispatch(ui.panel, 'keydown', { key: 'Escape' });
   assert.equal(addMenuOf(ui).hidden, true);
   add(ui, 'mirror');
@@ -149,7 +153,7 @@ test('Add Modifier is a menu: it opens, lists the five, closes after a pick and 
   assert.deepEqual(stackOf(ui).map(node => node.op), ['mirror']);
 });
 
-test('the Modifiers tab lists the five modifiers and adds each as one undo step', t => {
+test('the everyday five stack on one mesh, each added as one undo step', t => {
   const ui = mount(t);
   assert.equal(ui.panel.dataset.state, 'ready');
   for (const operation of ['subdivide', 'mirror', 'array', 'bevel', 'solidify']) {
@@ -337,4 +341,79 @@ test('a selection that holds no geometry shows only the empty slot', t => {
   ui.studio.setActiveTab('modifiers');
   assert.equal(ui.panel.querySelector('.crucible-studio-modifier-bar').hidden, true);
   assert.equal(ui.panel.querySelector('.crucible-studio-modifier-empty').hidden, false);
+});
+
+function setStack(ui, stack) {
+  const geometry = ui.controller.exportRecipe().nodes.find(node => node.id === 'hero').geometry;
+  ui.controller.applyImportOperations([{ type: 'set-mesh-stack', geometry, stack }]);
+}
+
+function fieldKeysShown(ui, index) {
+  return section(ui, index).descendants().filter(element => element.dataset.field !== undefined && !element.hidden).map(element => element.dataset.field);
+}
+
+function titleOfSection(ui, index) {
+  return section(ui, index).querySelector('.crucible-studio-modifier-title').textContent;
+}
+
+function chooseIn(ui, index, label, value) {
+  const select = section(ui, index).descendants().find(element => element.getAttribute('aria-label') === label);
+  select.value = value;
+  dispatch(select, 'change');
+}
+
+test('every row of the menu adds its modifier as one undo step, titled and with its fields', t => {
+  const ui = mount(t);
+  for (const id of MODIFIER_NAMES) {
+    const before = ui.controller.exportRecipe();
+    add(ui, id);
+    const stack = stackOf(ui);
+    assert.deepEqual(stack, [MODIFIERS[id].create()], `${id} reached the stack`);
+    assert.equal(titleOfSection(ui, 0), MODIFIERS[id].title);
+    const shown = MODIFIERS[id].fields.filter(field => !field.visible || field.visible(stack[0])).map(field => field.key);
+    assert.deepEqual(fieldKeysShown(ui, 0), shown, `${id} shows its fields`);
+    ui.controller.undo();
+    assert.deepEqual(ui.controller.exportRecipe(), before, `one undo takes ${id} back`);
+  }
+});
+
+test('a simple deform an agent switches from twist to taper shows the Taper block with its factor', t => {
+  const ui = mount(t);
+  add(ui, 'twist');
+  assert.deepEqual(fieldKeysShown(ui, 0), ['axis', 'angle']);
+  setStack(ui, [{ op: 'simple_deform', mode: 'taper', axis: 'y', factor: 0.3 }]);
+  assert.equal(titleOfSection(ui, 0), 'Taper');
+  assert.deepEqual(fieldKeysShown(ui, 0), ['axis', 'factor']);
+  typeInto(ui, 0, 'Factor', 0.6);
+  assert.deepEqual(stackOf(ui), [{ op: 'simple_deform', mode: 'taper', axis: 'y', factor: 0.6 }]);
+});
+
+test('Build shows the seed for a random order and the axis for an axis order, and writes only what that order takes', t => {
+  const ui = mount(t);
+  add(ui, 'build');
+  assert.ok(fieldKeysShown(ui, 0).includes('seed'));
+  assert.ok(!fieldKeysShown(ui, 0).includes('axis'));
+  chooseIn(ui, 0, 'Order', 'axis');
+  assert.equal(stackOf(ui)[0].seed, undefined, 'the seed goes with the random order');
+  assert.ok(fieldKeysShown(ui, 0).includes('axis'));
+  assert.ok(!fieldKeysShown(ui, 0).includes('seed'));
+  chooseIn(ui, 0, 'Axis', 'x');
+  assert.deepEqual(stackOf(ui), [{ op: 'build', order: 'axis', frame: 30, length: 60, axis: 'x' }]);
+});
+
+test('Displace edits the noise scale inside its field, and a displace the panel cannot edit shows with no fields', t => {
+  const ui = mount(t);
+  add(ui, 'displace');
+  typeInto(ui, 0, 'Noise scale', 5);
+  assert.deepEqual(stackOf(ui)[0].field, { noise: { scale: 5, seed: 0 } });
+  setStack(ui, [{ op: 'displace', field: { mul: [{ noise: { scale: 2 } }, 2] } }]);
+  assert.equal(titleOfSection(ui, 0), 'Displace');
+  assert.deepEqual(fieldKeysShown(ui, 0), []);
+});
+
+test('a modifier only agents add shows as a block named by its operation, with no fields', t => {
+  const ui = mount(t);
+  setStack(ui, [{ op: 'uv_project', mode: 'cube', pack: false }, { op: 'uv_pack' }]);
+  assert.equal(titleOfSection(ui, 1), 'Uv pack');
+  assert.deepEqual(fieldKeysShown(ui, 1), []);
 });

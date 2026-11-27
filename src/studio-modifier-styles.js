@@ -31,12 +31,29 @@ export const MODIFIER_CSS = `
 .crucible-studio-modifier-add[aria-expanded="true"] > .crucible-studio-icon:last-child { transform: rotate(180deg); }
 .crucible-studio-modifier-menu.crucible-studio-modifier-add-menu {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   flex-basis: 100%;
+  gap: var(--studio-space-12);
   padding: var(--studio-space-8);
   border-radius: 8px;
   background: var(--studio-surface);
 }
+/* A group of the Add Modifier menu: its name, then its rows, as many to a line as the panel width fits whole (one in the
+   narrow column, more when it is dragged wider). Groups sit further apart than the rows inside one. */
+.crucible-studio-modifier-group {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
+  gap: var(--studio-space-4);
+}
+.crucible-studio-modifier-group-title {
+  grid-column: 1 / -1;
+  padding: 0 8px;
+  color: var(--studio-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.crucible-studio-modifier-group > button { justify-content: flex-start; min-block-size: 28px; padding: 4px 8px; min-inline-size: 0; }
+.crucible-studio-modifier-group > button > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* An empty slot wears a dashed border on a quiet surface, with equal padding on all four sides. */
 .crucible-studio-modifier-empty {
   margin: 0;
