@@ -1322,7 +1322,7 @@ export function createStudio(container, {
   const keymapOf = () => resolveKeymapPreset(preferences.keymap, preferences.keyOverrides[preferences.keymap], { numberPad: preferences.numberPad });
   const keymapSignature = () => JSON.stringify([preferences.keymap, preferences.numberPad, preferences.keyOverrides[preferences.keymap] ?? {}, preferences.mouseOverrides]);
   let keymap = keymapOf();
-  let mouseMap = resolveMouseMap(preferences.mouseOverrides);
+  let mouseMap = resolveMouseMap(preferences.mouseOverrides, keymap.mouseMap);
   let appliedKeymap = '';
   const menuKeyViews = [];
   const keyTooltipViews = [];
@@ -3031,7 +3031,7 @@ export function createStudio(container, {
     if (keymapSignature() !== appliedKeymap) {
       appliedKeymap = keymapSignature();
       keymap = keymapOf();
-      mouseMap = resolveMouseMap(preferences.mouseOverrides);
+      mouseMap = resolveMouseMap(preferences.mouseOverrides, keymap.mouseMap);
       refreshKeyLabels();
     }
     settings.refreshKeyboard();
@@ -5179,7 +5179,8 @@ export function createStudio(container, {
     documentReference,
     viewportElement,
     controller,
-    getMouseMap: () => mouseMap,
+    getMouseMap: () => mouseMap, getWheelMap: () => keymap.wheelMap, getZoomDirection: () => preferences.zoomDirection, scrubInput,
+    selectInMeshEditor: ({ left, top, right, bottom }, additive) => Boolean(meshEditor?.active) && (meshEditor.selectInRectangle(left, top, right, bottom, { additive }), updateMeshSelectionView(), true),
     isConnected: () => root.isConnected,
     isInputBlocked: () => anyDialogIsOpen() || Boolean(modalTransform),
     getViewportPointer: () => viewportPointer,
@@ -5209,7 +5210,7 @@ export function createStudio(container, {
       controller.endGizmoDrag();
       return;
     }
-    if (!finished.moved && mouseInput.runClickAction(event)) return;
+    if (mouseInput.finishBoxSelect(finished, event) || (!finished.moved && mouseInput.runClickAction(event))) return;
     if (!finished.moved && !finished.keymapNavigation) {
       const coordinates = localCoordinates(event);
       if (meshEditor?.active) {
@@ -5265,8 +5266,7 @@ export function createStudio(container, {
       meshEditor.proportional.resize(event.deltaY < 0 ? 1 : -1);
       return;
     }
-    stopFlight();
-    controller.orbitCamera({ zoomScale: 1 + Math.max(-0.35, Math.min(0.35, event.deltaY * 0.0012 * (preferences.zoomDirection === 'inverted' ? -1 : 1))) });
+    mouseInput.handleWheel(event);
   }, { passive: false });
 
   viewportElement.addEventListener('dragover', event => {

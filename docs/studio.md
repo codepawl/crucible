@@ -316,6 +316,32 @@ The last menu of the top bar, **Help**, has four rows, each with an icon.
 
 In Maya and Cinema 4D a tool key only selects the tool and its handles appear; it does not pick the object up under the pointer the way G, R and S do in Blender, so the shortcuts dialog has no "while holding" rows there. Studio's **Show all** shows everything that is hidden; Maya's own Ctrl+Shift+H is "Show Last Hidden", the nearest key it lists. The keys of the Holding-an-object context (X, Y and Z for an axis, Enter, Esc) do not change, and the keys that switch between Move, Rotate and Scale while holding follow the preset.
 
+### Mouse by preset
+
+The preset picks the mouse as well as the keys. **Crucible** (the default) shares the work over all three buttons, **Blender** follows that program's 3D viewport keymap (checked against the Blender manual, "Navigation", and `blender_default.py`), **Maya** and **Cinema 4D** keep the left-drag orbit. In an axis view a plain orbit drag (Crucible right drag, Blender middle drag) pans in 2D and Alt orbits out. A trackpad pinch (a wheel with Ctrl and a fractional amount) always zooms.
+
+| Press | Crucible | Blender | Maya, Cinema 4D |
+| --- | --- | --- | --- |
+| Left click | Select | Select | Select |
+| Left drag | Box select, or drag a handle | Box select, or drag a handle | Orbit |
+| Shift + left drag | Add to the selection | Add to the selection | Pan |
+| Alt + left drag | Orbit | none | Orbit |
+| Ctrl + drag on a handle | Flip snapping | Flip snapping | Flip snapping |
+| Right click | Object menu | Object menu | Object menu |
+| Right drag (past 4 pixels) | Orbit | none | Pan |
+| Shift + right drag | Pan | none | Pan |
+| Ctrl + right drag | Zoom | none | none |
+| Middle drag | Pan | Orbit | Pan |
+| Shift + middle drag | Pan | Pan | Pan |
+| Ctrl + middle drag | none | Zoom | none |
+| Middle click, Alt + middle click | Centre the view on the point | Alt + middle click centres the view | Middle click, Alt + right click |
+| Wheel | Zoom toward the pointer | Zoom toward the pointer | Zoom |
+| Shift + wheel | Pan sideways | Pan up and down | none |
+| Ctrl + wheel | Pan up and down | Pan sideways | none |
+| Alt + wheel | Step the timeline one frame | Step the timeline one frame | none |
+
+Blender bindings left out because Studio has no matching action: Shift + Ctrl + middle drag (Dolly View, Studio's zoom already moves the eye), Alt + middle drag toward a direction (snap to an axis view, the view menu does it), Shift + right click (3D cursor), Ctrl + Alt + wheel (orbit in steps). The Back and Forward buttons (undo and redo) are Studio's own in every preset.
+
 Maya and Cinema 4D also take **Alt** with a mouse button on the viewport: Alt and the left button orbit, Alt and the middle button pan, Alt and the right button zoom (drag right or up to come closer). It works over the objects and the handles, and it never selects or drags a handle. Plain left drag orbits, Shift, middle or right drag pan and the wheel keep working in every preset.
 
 ### Mouse

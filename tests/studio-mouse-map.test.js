@@ -51,7 +51,7 @@ test('a row that is malformed throws an error that says what to pass', () => {
   assert.throws(() => validateMouseRow({ ...base, modifiers: { shift: 'yes' } }), /must be true or false/);
   assert.throws(() => validateMouseRow({ ...base, modifiers: null }), /needs modifiers as an object/);
   assert.throws(() => validateMouseRow({ ...base, gesture: 'hover' }), /pass click or drag/);
-  assert.throws(() => validateMouseRow({ ...base, action: 'view.zoom' }), /pass one of view.orbit/);
+  assert.throws(() => validateMouseRow({ ...base, action: 'view.dolly' }), /pass one of view.orbit/);
   assert.throws(() => validateMouseRow({ ...base, id: '' }), /non-empty string/);
   assert.throws(() => validateMouseRow(null), /must be an object/);
 });
@@ -104,8 +104,8 @@ for (const presetId of KEYMAP_PRESET_IDS) {
   test(`${presetId}: an unmoved Alt + right press sets the pivot and a moved one keeps the preset navigation`, () => {
     const keymap = resolveKeymapPreset(presetId);
     const altRight = { button: 2, altKey: true };
-    assert.equal(findMouseAction(DEFAULT_MOUSE_MAP, { ...altRight, gesture: 'click' }), 'view.setPivot');
+    assert.equal(findMouseAction(keymap.mouseMap, { button: 1, altKey: true, gesture: 'click' }), 'view.setPivot', 'an unmoved Alt + middle press sets the pivot in every preset');
     const dragMode = findMouseNavigation(keymap, altRight);
-    assert.equal(dragMode, presetId === 'crucible' ? null : 'zoom', 'the preset still owns the Alt drag');
+    assert.equal(dragMode, presetId === 'crucible' || presetId === 'blender' ? null : 'zoom', 'the preset still owns the Alt drag');
   });
 }

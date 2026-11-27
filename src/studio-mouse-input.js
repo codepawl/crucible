@@ -1,6 +1,8 @@
 // The mouse side of Studio's viewport: which press does what (read from the mouse map), the held Space that turns a left
 // drag into a pan, the side buttons, and the click that sets the orbit point. studio.js hands in the few things it owns.
+import { createBoxSelect } from './studio-box-select.js';
 import { findMouseAction } from './studio-mouse-map.js';
+import { createWheelInput } from './studio-wheel-input.js';
 
 // A slider or a switch keeps the focus after a click, but nothing is typed into it, so only the keys it moves with stay its own.
 const SLIDER_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown']);
@@ -41,15 +43,19 @@ export function createViewportTargetFilter(viewportElement, documentReference) {
   };
 }
 
-const CAMERA_MODE_BY_MOUSE_ACTION = Object.freeze({ 'view.orbit': 'orbit', 'view.pan': 'pan' });
+const CAMERA_MODE_BY_MOUSE_ACTION = Object.freeze({ 'view.orbit': 'orbit', 'view.pan': 'pan', 'view.zoom': 'zoom', 'view.boxSelect': 'box' });
 const SIDE_BUTTON_EVENTS = ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'auxclick'];
 
 /**
- * `getMouseMap()` gives the rows in force; it changes when a person rebinds one. The other callbacks: `isConnected()`,
+ * `getMouseMap()` gives the rows in force; it changes when a person rebinds one. `getWheelMap()`, `getZoomDirection()`, `scrubInput` and
+ * `selectInMeshEditor(rectangle, additive)` serve the wheel and the box select (studio-wheel-input.js, studio-box-select.js). The other callbacks: `isConnected()`,
  * `isInputBlocked()` (a dialog is open or an object is held), `getViewportPointer()`, `isPointerActive()`, `isBoundToSpace(event)`,
  * `replayKeyDown(event)`, `localCoordinates(event)`, `announce(text)`, `stopFlight()`, `undo()` and `redo()`.
  */
-export function createMouseInput({ documentReference, viewportElement, controller, getMouseMap, isConnected, isInputBlocked, getViewportPointer, isPointerActive, isBoundToSpace, replayKeyDown, localCoordinates, announce, stopFlight, undo, redo }) {
+export function createMouseInput({ documentReference, viewportElement, controller, getMouseMap, getWheelMap, getZoomDirection, scrubInput, selectInMeshEditor, isConnected, isInputBlocked, getViewportPointer, isPointerActive, isBoundToSpace, replayKeyDown, localCoordinates, announce, stopFlight, undo, redo }) {
+  const boxSelect = createBoxSelect({ documentReference, viewportElement, controller, selectInMeshEditor });
+  const wheelInput = createWheelInput({ controller, getWheelMap, getZoomDirection, localCoordinates, scrubInput, stopFlight });
+
   // Space held with the pointer over the viewport turns a left drag into a pan. A tap with no drag still does what Space is
   // bound to, so that action waits for the key to come up; holding the key long enough to repeat, or Space anywhere but the
   // viewport, runs it at once as before. `dragged` is set by the press that used the key.
@@ -138,6 +144,10 @@ export function createMouseInput({ documentReference, viewportElement, controlle
     pointerState.lastX = coordinates.x;
     pointerState.lastY = coordinates.y;
     if (!pointerState.moved || pointerState.mode === null) return;
+    if (pointerState.mode === 'box') {
+      boxSelect.update(pointerState, coordinates);
+      return;
+    }
     // In a straight side view a plain orbit drag pans in the view plane; Alt (or a keymap's orbit chord) orbits out of it.
     const staysInAxisView = pointerState.mode === 'orbit' && !pointerState.keymapNavigation && !pointerState.altKey && controller.inAxisView;
     if (pointerState.mode === 'pan' || staysInAxisView) {
@@ -147,6 +157,12 @@ export function createMouseInput({ documentReference, viewportElement, controlle
     } else {
       controller.orbitCamera({ deltaAzimuth: -deltaX * 0.008, deltaElevation: deltaY * 0.008 });
     }
+  }
+
+  /** Ends a box select drag and returns true when it selected (or was cancelled); a press that never moved is left to the click. */
+  function finishBoxSelect(pointerState, event) {
+    if (pointerState.mode !== 'box') return false;
+    return boxSelect.finish(pointerState, localCoordinates(event), { additive: event.shiftKey, cancelled: event.type === 'pointercancel' });
   }
 
   function setOrbitPivotAt(coordinates) {
@@ -204,6 +220,8 @@ export function createMouseInput({ documentReference, viewportElement, controlle
     startCameraDrag,
     dragCamera,
     runClickAction,
+    finishBoxSelect,
+    handleWheel: event => wheelInput.handle(event),
     claimsRightClick,
     dispose: () => {
       for (const eventName of SIDE_BUTTON_EVENTS) documentReference.removeEventListener(eventName, onSideButton, true);

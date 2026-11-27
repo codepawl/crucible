@@ -4,6 +4,7 @@
 import { KEYMAP_PRESET_IDS } from './studio-keymap.js';
 import { normalizeKeyOverrides } from './studio-key-overrides.js';
 import { normalizeMouseOverrides } from './studio-mouse-map.js';
+import { ALL_MOUSE_MAPS } from './studio-mouse-presets.js';
 import { SNAP_TARGET_IDS } from './studio-snapping.js';
 import { STUDIO_LENGTH_UNITS } from './studio-units.js';
 
@@ -146,7 +147,7 @@ export function normalizeStudioPreferences(value) {
     } else if (name === 'keyOverrides') {
       // Normalized below once `numberPad` has been resolved.
     } else if (name === 'mouseOverrides') {
-      preferences[name] = normalizeMouseOverrides(candidate);
+      preferences[name] = normalizeMouseOverrides(candidate, ALL_MOUSE_MAPS);
     } else if (STUDIO_SNAP_STEP_RANGES[name]) {
       const range = STUDIO_SNAP_STEP_RANGES[name];
       if (Number.isFinite(candidate) && candidate >= range.least && candidate <= range.most) {

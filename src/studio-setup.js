@@ -28,7 +28,7 @@ const MODELLING_ROWS = Object.freeze([
 ]);
 
 // Each keymap shows the logo of the program whose keys it follows and four of its real keys: the three tools and Frame.
-const KEYMAP_LOGOS = Object.freeze({ crucible: 'brandBlender', maya: 'brandMaya', cinema4d: 'brandCinema4d' });
+const KEYMAP_LOGOS = Object.freeze({ crucible: 'box', blender: 'brandBlender', maya: 'brandMaya', cinema4d: 'brandCinema4d' });
 const KEYMAP_SAMPLE_KEYS = Object.freeze([
   { icon: 'translate', actionId: 'tool.translate' },
   { icon: 'rotate', actionId: 'tool.rotate' },

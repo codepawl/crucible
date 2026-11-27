@@ -4,6 +4,8 @@
 // A binding is `{ key | code, ctrl?, shift?, alt? }`. `ctrl` means Ctrl or Command. A modifier left out must be up,
 // except `shift`: left out it is not looked at, because plain keys such as H or ? also work with Shift held.
 import { NUMPAD_FRAME_BINDINGS, NUMPAD_VIEW_BINDINGS } from './studio-numpad.js';
+import { DEFAULT_MOUSE_MAP } from './studio-mouse-map.js';
+import { MOUSE_PRESETS, ZOOM_ONLY_WHEEL } from './studio-mouse-presets.js';
 
 // `mesh` is edit mode: it is looked up before `normal`, which then only answers the keys studio.js lets through.
 export const KEYMAP_CONTEXTS = Object.freeze(['normal', 'modal', 'mesh']);
@@ -220,7 +222,7 @@ export function findKeymapConflicts(actions) {
  * The keymap in force: the defaults, with `overrides` (`{ actionId: binding }`, or an array of bindings for an action
  * with several keys) replacing the bindings of the actions it names.
  */
-export function resolveKeymap(overrides = {}, { unbound = [], toolKeysGrab = true, mouse = [] } = {}) {
+export function resolveKeymap(overrides = {}, { unbound = [], toolKeysGrab = true, mouse = [], mouseMap = DEFAULT_MOUSE_MAP, wheelMap = ZOOM_ONLY_WHEEL } = {}) {
   if (overrides === null || typeof overrides !== 'object' || Array.isArray(overrides)) {
     throw new TypeError('Keymap overrides must be an object of { actionId: binding }.');
   }
@@ -249,7 +251,7 @@ export function resolveKeymap(overrides = {}, { unbound = [], toolKeysGrab = tru
     const [first, second] = conflicts[0];
     throw new RangeError(`Keymap actions "${first}" and "${second}" share a key in the same context: give one of them another binding.`);
   }
-  return Object.freeze({ actions: Object.freeze(actions), toolKeysGrab, mouse: Object.freeze(mouse.map(item => Object.freeze({ ...item }))) });
+  return Object.freeze({ actions: Object.freeze(actions), toolKeysGrab, mouse: Object.freeze(mouse.map(item => Object.freeze({ ...item }))), mouseMap, wheelMap });
 }
 
 function bindingMatchesEvent(value, event) {
@@ -386,14 +388,17 @@ const CINEMA_4D_BINDINGS = Object.freeze({
 });
 
 /**
- * The keymaps a person can pick. `crucible` is the default, the keys of Blender. In `maya` and `cinema4d` a tool key only
- * selects the tool (`toolKeysGrab` false), because those programs show handles to drag instead of picking the object up.
- * `mouse` is extra camera navigation on top of the drag, middle drag and wheel that every preset keeps.
+ * The keymaps a person can pick. `crucible` is the default: the keys that pick an object up under the pointer (G, R, S) and the
+ * mouse that spreads the work over all three buttons. `blender` has the same keys with that program's mouse. In `maya` and
+ * `cinema4d` a tool key only selects the tool (`toolKeysGrab` false), because those programs show handles to drag instead of
+ * picking the object up. `mouse` is extra camera navigation (Alt and a button) on top of the button map of the preset;
+ * `mouseMap` and `wheelMap` are that map and the wheel rows (src/studio-mouse-presets.js).
  */
 export const KEYMAP_PRESETS = Object.freeze({
-  crucible: Object.freeze({ label: 'Blender', bindings: Object.freeze({}), toolKeysGrab: true, mouse: Object.freeze([]) }),
-  maya: Object.freeze({ label: 'Maya', bindings: MAYA_BINDINGS, toolKeysGrab: false, mouse: ALT_MOUSE_NAVIGATION }),
-  cinema4d: Object.freeze({ label: 'Cinema 4D', bindings: CINEMA_4D_BINDINGS, toolKeysGrab: false, mouse: ALT_MOUSE_NAVIGATION }),
+  crucible: Object.freeze({ label: 'Crucible', bindings: Object.freeze({}), toolKeysGrab: true, mouse: Object.freeze([]), ...MOUSE_PRESETS.crucible }),
+  blender: Object.freeze({ label: 'Blender', bindings: Object.freeze({}), toolKeysGrab: true, mouse: Object.freeze([]), ...MOUSE_PRESETS.blender }),
+  maya: Object.freeze({ label: 'Maya', bindings: MAYA_BINDINGS, toolKeysGrab: false, mouse: ALT_MOUSE_NAVIGATION, ...MOUSE_PRESETS.maya }),
+  cinema4d: Object.freeze({ label: 'Cinema 4D', bindings: CINEMA_4D_BINDINGS, toolKeysGrab: false, mouse: ALT_MOUSE_NAVIGATION, ...MOUSE_PRESETS.cinema4d }),
 });
 
 export const KEYMAP_PRESET_IDS = Object.freeze(Object.keys(KEYMAP_PRESETS));
@@ -424,7 +429,7 @@ export function resolveKeymapPreset(presetId, overrides = {}, { numberPad = fals
       unbound.delete(actionId);
     }
   }
-  return resolveKeymap(bindings, { unbound: [...unbound], toolKeysGrab: preset.toolKeysGrab, mouse: preset.mouse });
+  return resolveKeymap(bindings, { unbound: [...unbound], toolKeysGrab: preset.toolKeysGrab, mouse: preset.mouse, mouseMap: preset.mouseMap, wheelMap: preset.wheelMap });
 }
 
 /** The camera move a mouse press starts under this keymap ('orbit', 'pan' or 'zoom'), or null for the default drag. */

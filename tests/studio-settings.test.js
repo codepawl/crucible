@@ -112,7 +112,7 @@ test('the Zoom direction preference inverts the wheel and pinch zoom, is saved a
   dispatch(ui.canvas, 'wheel', { deltaY: 100 });
   assert.ok(distance() < before, 'inverted: scrolling down brings the camera closer');
   before = distance();
-  dispatch(ui.canvas, 'wheel', { deltaY: -100, ctrlKey: true });
+  dispatch(ui.canvas, 'wheel', { deltaY: -2.5, ctrlKey: true });
   assert.ok(distance() > before, 'a pinch (a wheel with Ctrl) follows the same direction');
   assert.equal(ui.studio.preferences.zoomDirection, 'inverted');
 });

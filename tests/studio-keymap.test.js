@@ -125,7 +125,7 @@ test('the Keys table of docs/studio.md lists exactly the keys of the table', () 
   const doc = readFileSync(new URL('../docs/studio.md', import.meta.url), 'utf8');
   const section = doc.split(/^## Keys$/m)[1].split(/^## /m)[0];
   const rows = section.split('\n').filter(line => line.startsWith('|')).slice(2);
-  const mouseWords = new Set(['Click', 'Right click', 'right click']);
+  const mouseWords = new Set(['Click', 'Right click', 'right click', 'Alt+drag']);
   const documented = new Set();
   for (const row of rows) {
     const keyCell = row.split('|')[1].trim();

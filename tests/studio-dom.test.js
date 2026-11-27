@@ -971,16 +971,16 @@ test('clicking the canvas picks an object or clears the selection, and dragging 
 
   const start = { x: 400, y: 300 };
   const eyeBefore = ui.controller.scene.camera.eye.slice();
-  dispatch(ui.canvas, 'pointerdown', ui.clientPoint(start));
+  dispatch(ui.canvas, 'pointerdown', { ...ui.clientPoint(start), button: 2 });
   assert.equal(ui.canvas.capturedPointerIds.at(-1), 1);
   dispatch(ui.canvas, 'pointermove', ui.clientPoint({ x: 402, y: 301 }));
   assert.deepEqual(ui.controller.scene.camera.eye, eyeBefore);
   dispatch(ui.canvas, 'pointermove', ui.clientPoint({ x: 460, y: 330 }));
-  assert.notDeepEqual(ui.controller.scene.camera.eye, eyeBefore);
-  dispatch(ui.canvas, 'pointerup', ui.clientPoint({ x: 460, y: 330 }));
+  assert.notDeepEqual(ui.controller.scene.camera.eye, eyeBefore, 'a right drag orbits');
+  dispatch(ui.canvas, 'pointerup', { ...ui.clientPoint({ x: 460, y: 330 }), button: 2 });
   assert.equal(ui.controller.selectedNodeId, null, 'a drag is not a click');
 
-  for (const panGesture of [{ shiftKey: true }, { button: 2 }, { button: 1 }]) {
+  for (const panGesture of [{ shiftKey: true, button: 2 }, { button: 1 }]) {
     const targetBefore = ui.controller.scene.camera.target.slice();
     dispatch(ui.canvas, 'pointerdown', { ...ui.clientPoint(start), ...panGesture });
     dispatch(ui.canvas, 'pointermove', ui.clientPoint({ x: 480, y: 340 }));
@@ -1002,9 +1002,9 @@ test('in a straight side view a plain drag pans in 2D and Alt plus a drag orbits
   const offsetBefore = offsetOf(ui.controller.scene.camera);
   const targetBefore = ui.controller.scene.camera.target.slice();
   const start = { x: 400, y: 300 };
-  dispatch(ui.canvas, 'pointerdown', ui.clientPoint(start));
+  dispatch(ui.canvas, 'pointerdown', { ...ui.clientPoint(start), button: 2 });
   dispatch(ui.canvas, 'pointermove', ui.clientPoint({ x: 460, y: 330 }));
-  dispatch(ui.canvas, 'pointerup', ui.clientPoint({ x: 460, y: 330 }));
+  dispatch(ui.canvas, 'pointerup', { ...ui.clientPoint({ x: 460, y: 330 }), button: 2 });
   assert.deepEqual(offsetOf(ui.controller.scene.camera), offsetBefore, 'the view stays straight');
   assert.notDeepEqual(ui.controller.scene.camera.target, targetBefore, 'the target moved in the view plane');
   assert.equal(ui.controller.viewCamera.projection, 'orthographic');
@@ -1070,17 +1070,17 @@ test('the mouse wheel zooms the camera and the page does not scroll', testContex
   const viewOffset = () => ui.controller.viewCamera.eye.map((value, index) => Math.round((value - ui.controller.viewCamera.target[index]) * 1e6) / 1e6);
   const beforeShiftOffset = viewOffset();
   const afterPanTarget = [...ui.controller.viewCamera.target];
-  dispatch(lightMark, 'pointerdown', { ...start, button: 0, shiftKey: true, pointerId: 22 });
+  dispatch(lightMark, 'pointerdown', { ...start, button: 2, shiftKey: true, pointerId: 22 });
   dispatch(ui.viewport, 'pointermove', { ...moved, pointerId: 22 });
-  dispatch(ui.viewport, 'pointerup', { ...moved, button: 0, pointerId: 22 });
-  assert.notDeepEqual(ui.controller.viewCamera.target, afterPanTarget, 'Shift + left drag from a mark pans the camera');
-  assert.deepEqual(viewOffset(), beforeShiftOffset, 'Shift + left drag pans rather than orbiting');
+  dispatch(ui.viewport, 'pointerup', { ...moved, button: 2, pointerId: 22 });
+  assert.notDeepEqual(ui.controller.viewCamera.target, afterPanTarget, 'Shift + right drag from a mark pans the camera');
+  assert.deepEqual(viewOffset(), beforeShiftOffset, 'Shift + right drag pans rather than orbiting');
 
-  const beforeRightPan = [...ui.controller.viewCamera.target];
+  const beforeRightOrbit = viewOffset();
   dispatch(gizmoHandle, 'pointerdown', { ...start, button: 2, pointerId: 23 });
   dispatch(ui.viewport, 'pointermove', { ...moved, pointerId: 23 });
   dispatch(ui.viewport, 'pointerup', { ...moved, button: 2, pointerId: 23 });
-  assert.notDeepEqual(ui.controller.viewCamera.target, beforeRightPan, 'right drag from a gizmo handle pans the camera');
+  assert.notDeepEqual(viewOffset(), beforeRightOrbit, 'right drag from a gizmo handle orbits the camera');
 });
 
 test('Move with the Face target drops the selection onto the surface under the pointer', testContext => {
@@ -5817,10 +5817,10 @@ test('the keymap starts from the saved preference', testContext => {
   assert.equal(byText(ui.root.querySelector('#crucible-studio-pop-view'), 'Properties').dataset.shortcut, 'Shift+F5');
 });
 
-test('Settings has a Keys row with Blender, Maya and Cinema 4D', testContext => {
+test('Settings has a Keys row with Crucible, Blender, Maya and Cinema 4D', testContext => {
   const ui = mountStudio(testContext);
   const control = ui.root.querySelector('.crucible-studio-settings-dialog').descendants().find(element => element.dataset?.setting === 'keymap');
-  assert.deepEqual(control.querySelectorAll('option').map(option => [option.value, option.textContent]), [['crucible', 'Blender'], ['maya', 'Maya'], ['cinema4d', 'Cinema 4D']]);
+  assert.deepEqual(control.querySelectorAll('option').map(option => [option.value, option.textContent]), [['crucible', 'Crucible'], ['blender', 'Blender'], ['maya', 'Maya'], ['cinema4d', 'Cinema 4D']]);
   assert.equal(control.value, 'crucible');
 });
 
@@ -5829,14 +5829,16 @@ test('the setup has a Keys step after Modelling with a card per program, each wi
   ui.studio.openSetup();
   const names = ui.root.querySelectorAll('.crucible-studio-setup-step').map(button => button.textContent);
   assert.deepEqual(names.slice(2, 6), ['Modelling', 'Keys', 'Number pad', 'AI agent']);
-  const expectedKeys = { crucible: ['G', 'R', 'S', 'F'], maya: ['W', 'E', 'R', 'F'], cinema4d: ['E', 'R', 'T', 'O'] };
-  const expectedLabels = { crucible: 'Blender', maya: 'Maya', cinema4d: 'Cinema 4D' };
+  const expectedKeys = { crucible: ['G', 'R', 'S', 'F'], blender: ['G', 'R', 'S', 'F'], maya: ['W', 'E', 'R', 'F'], cinema4d: ['E', 'R', 'T', 'O'] };
+  const expectedLabels = { crucible: 'Crucible', blender: 'Blender', maya: 'Maya', cinema4d: 'Cinema 4D' };
   for (const [preset, keys] of Object.entries(expectedKeys)) {
     const card = setupCard(ui, 'keymap', preset).parentNode;
     assert.equal(card.querySelector('.crucible-studio-setup-card-label').textContent, expectedLabels[preset]);
     const logo = card.querySelector('.crucible-studio-setup-card-name svg');
-    assert.equal(logo.dataset.brand, 'true', `${preset} has a brand logo`);
-    assert.equal(logo.querySelectorAll('path').length, 1);
+    if (preset !== 'crucible') {
+      assert.equal(logo.dataset.brand, 'true', `${preset} has a brand logo`);
+      assert.equal(logo.querySelectorAll('path').length, 1);
+    }
     assert.deepEqual(card.querySelectorAll('kbd').map(key => key.textContent), keys);
   }
   assert.equal(setupCard(ui, 'keymap', 'crucible').checked, true);
@@ -5886,9 +5888,14 @@ test('Maya and Cinema 4D navigate with Alt and a mouse button, and the Blender k
   assert.notDeepEqual(ui.controller.scene.camera.eye, eyeBefore);
 
   chooseSetting(ui, 'keymap', 'crucible');
-  targetBefore = ui.controller.scene.camera.target.slice();
+  eyeBefore = ui.controller.scene.camera.eye.slice();
   drag(2, { x: 420, y: 300 });
-  assert.notDeepEqual(ui.controller.scene.camera.target, targetBefore, 'the default right drag still pans, whatever the keymap');
+  assert.notDeepEqual(ui.controller.scene.camera.eye, eyeBefore, 'the Crucible right drag orbits, with Alt held or not');
+
+  chooseSetting(ui, 'keymap', 'blender');
+  eyeBefore = ui.controller.scene.camera.eye.slice();
+  drag(1, { x: 480, y: 300 });
+  assert.notDeepEqual(ui.controller.scene.camera.eye, eyeBefore, 'the Blender middle drag orbits');
 });
 
 // Snapping is a state on the rail, not a tool (#3342).
