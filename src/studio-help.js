@@ -151,31 +151,6 @@ export function shortcutSheetGroups(keymap, { includeUnbound = false, omittedAct
     .filter(group => group.rows.length > 0);
 }
 
-/** How many columns the sheet takes in a window this wide: four at desktop width so all groups fit on screen, tapering to one when narrow. */
-export function sheetColumnCount(windowWidth) {
-  if (windowWidth >= 1120) return 4;
-  if (windowWidth >= 900) return 3;
-  return windowWidth > 760 ? 2 : 1;
-}
-
-/** Splits the groups into `columnCount` columns, keeping their order and never cutting a group, so the tallest column is as short as it can be. */
-export function balanceSheetColumns(groups, columnCount = 2) {
-  const weight = group => group.rows.length + 1;
-  const heightOf = (from, to) => groups.slice(from, to).reduce((sum, group) => sum + weight(group), 0);
-  let best = null;
-  const search = (cuts, from) => {
-    if (cuts.length === columnCount - 1) {
-      const bounds = [0, ...cuts, groups.length];
-      const tallest = Math.max(...bounds.slice(1).map((end, index) => heightOf(bounds[index], end)));
-      if (best === null || tallest < best.tallest) best = { tallest, bounds };
-      return;
-    }
-    for (let cut = from; cut <= groups.length; cut += 1) search([...cuts, cut], cut);
-  };
-  search([], 0);
-  return best.bounds.slice(1).map((end, index) => groups.slice(best.bounds[index], end));
-}
-
 /** Marks `element` with data-above and data-more while rows are hidden above or below its visible part, so fades can say that it scrolls. */
 export function watchScrollFades(element) {
   const sync = () => {

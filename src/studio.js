@@ -22,7 +22,8 @@ import { createMeshMenus } from './studio-mesh-menus.js';
 import { resolveMouseMap } from './studio-mouse-map.js';
 import { createMouseInput, createViewportTargetFilter, isEditableTarget } from './studio-mouse-input.js';
 import { findKeymapAction, findMouseNavigation, formatShortcutKeys, KEYMAP_PRESETS, keyLabel, lastKeyLabel, resolveKeymapPreset, shortcutRowsFor } from './studio-keymap.js';
-import { balanceSheetColumns, openStudioGuide, sheetColumnCount, shortcutSheetGroups, watchScrollFades } from './studio-help.js';
+import { openStudioGuide, shortcutSheetGroups } from './studio-help.js';
+import { createShortcutSheet } from './studio-shortcut-sheet.js';
 import { SCENE_OBJECT_ICONS, beginSceneObjectDrag, dragSceneObject, renderSceneObjectMarks } from './studio-scene-marks.js';
 import { createSvgElement } from './studio-svg.js';
 import { createStudioCatalog, NO_STORE_MESSAGE } from './studio-catalog.js';
@@ -2905,58 +2906,16 @@ export function createStudio(container, {
     }
   });
 
-  const shortcutsHeading = createElement(documentReference, 'h2', { id: 'crucible-studio-shortcuts-title', textContent: 'Studio keyboard shortcuts' });
-  shortcutsHeading.prepend(createIcon(documentReference, 'keyboard'));
-  const shortcutsCloseButton = createIconButton(documentReference, 'close', 'Close the shortcuts');
-  const shortcutsGrid = createElement(documentReference, 'div', { className: 'crucible-studio-shortcuts crucible-studio-fade-scroll' });
-  // One block per area, each with its icon and a row for every key of the active keymap, in two columns of about equal height.
-  const createShortcutGroup = group => createElement(
+  const shortcutSheet = createShortcutSheet({
     documentReference,
-    'section',
-    { className: 'crucible-studio-shortcut-group', dataset: { group: group.title } },
-    createElement(documentReference, 'h3', {}, createIcon(documentReference, group.icon), createElement(documentReference, 'span', { textContent: group.title })),
-    ...group.rows.map(({ keys, label }) => createElement(
-      documentReference,
-      'div',
-      { className: 'crucible-studio-shortcut-item' },
-      createElement(documentReference, 'span', { textContent: label }),
-      createElement(documentReference, 'span', { className: 'crucible-studio-shortcut-keys', textContent: keys }),
-    )),
-  );
-  function fillShortcutsGrid() {
-    const columnCount = sheetColumnCount(documentReference.defaultView?.innerWidth ?? 1280);
-    shortcutsDialog.dataset.columns = String(columnCount);
-    const columns = balanceSheetColumns(shortcutSheetGroups(keymap, { omittedActionIds: agentPanel ? [] : ['view.agent'], mouseMap }), columnCount);
-    shortcutsGrid.replaceChildren(...columns.map(columnGroups => createElement(
-      documentReference,
-      'div',
-      { className: 'crucible-studio-shortcut-column' },
-      ...columnGroups.map(createShortcutGroup),
-    )));
-  }
-  const shortcutsDialog = createElement(
-    documentReference,
-    'dialog',
-    { className: 'crucible-studio-shortcuts-dialog', attributes: { 'aria-labelledby': 'crucible-studio-shortcuts-title', closedby: 'any' } },
-    createElement(documentReference, 'div', { className: 'crucible-studio-shortcuts-head' }, shortcutsHeading, shortcutsCloseButton),
-    shortcutsGrid,
-  );
-  fillShortcutsGrid();
-  const syncShortcutsFade = watchScrollFades(shortcutsGrid);
-  shortcutsCloseButton.addEventListener('click', () => shortcutsDialog.close());
-  // The sheet opened from the Help menu gives the focus back to that button when it closes.
-  let shortcutsFocusTarget = null;
-  function showShortcutsSheet(returnFocusTo = null) {
-    shortcutsFocusTarget = returnFocusTo;
-    fillShortcutsGrid();
-    shortcutsDialog.showModal();
-    syncShortcutsFade();
-  }
-  shortcutsDialog.addEventListener('close', () => {
-    shortcutsDialog.returnValue = '';
-    shortcutsFocusTarget?.focus?.();
-    shortcutsFocusTarget = null;
+    createElement,
+    createIcon,
+    createIconButton,
+    getGroups: () => shortcutSheetGroups(keymap, { omittedActionIds: agentPanel ? [] : ['view.agent'], mouseMap }),
   });
+  const shortcutsDialog = shortcutSheet.dialog;
+  const fillShortcutsGrid = shortcutSheet.fill;
+  const showShortcutsSheet = shortcutSheet.show;
 
   const settings = createStudioSettings({
     documentReference,
@@ -2980,7 +2939,7 @@ export function createStudio(container, {
     },
     onOpenShortcuts: () => {
       settings.dialog.close();
-      shortcutsDialog.showModal();
+      showShortcutsSheet();
     },
     keyboard: {
       getKeymap: () => keymap,

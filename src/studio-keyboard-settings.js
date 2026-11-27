@@ -3,6 +3,7 @@
 // (studio-key-overrides.js), so tooltips, menus and the sheet follow through the one keymap lookup.
 import { formatBinding } from './studio-keymap.js';
 import { sheetLabelOf, shortcutSheetGroups, watchScrollFades } from './studio-help.js';
+import { sectionedSheetGroups } from './studio-shortcut-sheet.js';
 import { leadWithActionIcon } from './studio-icons.js';
 import { createMouseRows } from './studio-mouse-settings.js';
 import {
@@ -284,7 +285,7 @@ export function createKeyboardSection({ documentReference, createElement, create
     const scrollTop = list.scrollTop;
     renderTools();
     list.replaceChildren();
-    const groups = shortcutSheetGroups(getKeymap(), { includeUnbound: true, mouseMap: getMouseMap() });
+    const groups = sectionedSheetGroups(shortcutSheetGroups(getKeymap(), { includeUnbound: true, mouseMap: getMouseMap() }));
     let shown = 0;
     for (const group of groups) {
       const rows = group.rows.filter(row => state.query === '' || row.label.toLowerCase().includes(state.query));

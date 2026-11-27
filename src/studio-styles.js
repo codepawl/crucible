@@ -189,9 +189,7 @@ export const STUDIO_CSS = `
   width: 100%;
   height: 100%;
   touch-action: none;
-  cursor: grab;
 }
-.crucible-studio-canvas:active { cursor: grabbing; }
 .crucible-studio-gizmo {
   position: absolute;
   inset: 0;
@@ -3424,19 +3422,72 @@ export const STUDIO_CSS = `
 .crucible-studio-shortcuts-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--studio-space-16);
+  gap: 12px;
   margin-block-end: var(--studio-space-16);
 }
-.crucible-studio dialog.crucible-studio-shortcuts-dialog h2 { margin: 0; }
-.crucible-studio-shortcuts {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-items: start;
-  gap: var(--studio-space-24);
-  min-block-size: 0;
-  font-size: 12.5px;
+.crucible-studio dialog.crucible-studio-shortcuts-dialog h2 { flex: none; margin: 0; }
+.crucible-studio dialog input.crucible-studio-shortcuts-search {
+  flex: 1;
+  min-inline-size: 0;
+  max-inline-size: 320px;
+  block-size: 32px;
+  margin-inline-start: auto;
+  padding-inline: 12px;
+  border: 1px solid var(--studio-border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--studio-text);
+  font: inherit;
+  font-size: 13px;
 }
+.crucible-studio-shortcuts-body {
+  display: grid;
+  grid-template-columns: 160px minmax(0, 1fr);
+  gap: var(--studio-space-24);
+  flex: 1;
+  min-block-size: 0;
+}
+.crucible-studio-shortcuts-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.crucible-studio dialog button.crucible-studio-shortcuts-section {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--studio-space-8);
+  block-size: 32px;
+  padding-inline: 10px;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--studio-muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+.crucible-studio dialog button.crucible-studio-shortcuts-section:hover { background: color-mix(in srgb, var(--studio-text) 6%, transparent); color: var(--studio-text); }
+.crucible-studio dialog button.crucible-studio-shortcuts-section[aria-current="true"] {
+  background: color-mix(in srgb, var(--studio-text) 10%, transparent);
+  color: var(--studio-text);
+  font-weight: 600;
+}
+.crucible-studio dialog button.crucible-studio-shortcuts-section:disabled { opacity: 0.4; }
+.crucible-studio-shortcuts-section .crucible-studio-icon { inline-size: 16px; block-size: 16px; }
+.crucible-studio-shortcuts-main {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 0;
+}
+.crucible-studio-shortcuts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--studio-space-24);
+  flex: 1;
+  min-block-size: 0;
+  font-size: 13px;
+}
+.crucible-studio-shortcuts-empty { margin: 0; padding-block: var(--studio-space-24); color: var(--studio-muted); text-align: center; }
+.crucible-studio-shortcuts-empty[hidden] { display: none; }
 /* The one scroll cue of the dialogs (the shortcut sheet and every Settings section): an 8 px thumb with no arrows over a clear track,
    and a fade at each edge that hides rows (watchScrollFades sets data-above and data-more). The scrolling box reaches 16 px into the
    dialog padding: 8 px for the scrollbar and 8 px of air, so the text edges stay 24 px from both sides. */
@@ -3479,27 +3530,19 @@ export const STUDIO_CSS = `
     scrollbar-color: color-mix(in srgb, var(--studio-text) 54%, transparent) transparent;
   }
 }
-.crucible-studio-shortcuts-dialog[data-columns="4"] .crucible-studio-shortcuts {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--studio-space-16);
-}
-.crucible-studio-shortcuts-dialog[data-columns="3"] .crucible-studio-shortcuts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.crucible-studio-shortcuts-dialog[data-columns="1"] .crucible-studio-shortcuts { grid-template-columns: minmax(0, 1fr); }
-.crucible-studio-shortcut-column {
-  display: flex;
-  flex-direction: column;
-  gap: var(--studio-space-16);
-}
 .crucible-studio-shortcut-group {
   display: flex;
   flex-direction: column;
-  gap: var(--studio-space-4);
+  gap: 2px;
 }
+.crucible-studio-shortcut-group[hidden],
+.crucible-studio-shortcut-item[hidden] { display: none; }
 .crucible-studio-shortcut-group h3 {
   display: flex;
   align-items: center;
-  gap: var(--studio-space-4);
-  margin: 0;
+  gap: var(--studio-space-8);
+  margin: 0 0 var(--studio-space-4);
+  padding-inline: var(--studio-space-8);
   font-family: var(--studio-font-heading);
   font-size: 13px;
   font-weight: 700;
@@ -3512,17 +3555,22 @@ export const STUDIO_CSS = `
 .crucible-studio-shortcut-item {
   display: flex;
   justify-content: space-between;
-  align-items: baseline;
-  gap: var(--studio-space-4);
-  font-weight: 400;
+  align-items: center;
+  gap: var(--studio-space-16);
+  min-block-size: 30px;
+  padding-inline: var(--studio-space-8);
+  border-radius: 6px;
   color: color-mix(in srgb, var(--studio-text) 84%, var(--studio-muted));
 }
+.crucible-studio-shortcut-item:hover { background: color-mix(in srgb, var(--studio-text) 5%, transparent); }
 .crucible-studio-shortcut-keys {
-  color: var(--studio-muted);
+  display: flex;
   flex: none;
-  text-align: end;
-  white-space: nowrap;
+  align-items: center;
+  gap: var(--studio-space-4);
 }
+/* The comma between two keys stays in the text for screen readers and copying; the gap between the chips shows it. */
+.crucible-studio-shortcut-or { font-size: 0; }
 .crucible-studio kbd {
   padding: 2px 8px;
   border-radius: 5px;
@@ -3533,20 +3581,18 @@ export const STUDIO_CSS = `
   white-space: nowrap;
 }
 .crucible-studio dialog.crucible-studio-shortcuts-dialog {
-  width: min(680px, calc(100vw - 32px));
+  width: min(880px, calc(100vw - 32px));
   padding: var(--studio-space-24);
-}
-.crucible-studio dialog.crucible-studio-shortcuts-dialog[data-columns="4"] {
-  width: min(1248px, calc(100vw - 32px));
-}
-.crucible-studio dialog.crucible-studio-shortcuts-dialog[data-columns="3"] {
-  width: min(960px, calc(100vw - 32px));
 }
 .crucible-studio dialog.crucible-studio-shortcuts-dialog[open] {
   display: flex;
   flex-direction: column;
-  max-block-size: calc(100vh - 32px);
+  block-size: min(680px, calc(100vh - 32px));
   box-sizing: border-box;
+}
+@media (max-width: 720px) {
+  .crucible-studio-shortcuts-body { grid-template-columns: minmax(0, 1fr); }
+  .crucible-studio-shortcuts-sections { display: none; }
 }
 /* Docked panels: the bar, the rail and the column take the edges of the window and the viewport is the room they
    leave, so the scene is drawn at that size and nothing lies over it. Below the compact width the panels float. */
