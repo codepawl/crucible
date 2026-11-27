@@ -191,6 +191,8 @@ export const STUDIO_CSS = `
   height: 100%;
   touch-action: none;
 }
+/* The canvas fills the viewport, which clips anything outside it, so its focus ring sits just inside the edge. */
+.crucible-studio .crucible-studio-canvas:focus-visible { outline-offset: -2px; }
 .crucible-studio-gizmo {
   position: absolute;
   inset: 0;
@@ -1316,6 +1318,8 @@ export const STUDIO_CSS = `
   opacity: 0;
   transition: opacity var(--studio-motion-quick) var(--studio-ease-out);
 }
+/* A grip shows focus with its own bar, so it draws no outline round itself. */
+.crucible-studio .crucible-studio-grip:focus-visible { outline: none; }
 .crucible-studio-grip:focus-visible::after,
 .crucible-studio-grip[data-dragging="true"]::after {
   opacity: 1;
@@ -1529,6 +1533,12 @@ export const STUDIO_CSS = `
   overflow: hidden;
 }
 .crucible-studio button.crucible-studio-tree-select { min-block-size: 28px; }
+/* The name fills most of its row, so its focus ring goes round the whole row, eye included, on the row's own corners. */
+.crucible-studio .crucible-studio-tree-row > button.crucible-studio-tree-select:focus-visible { outline: none; }
+.crucible-studio-tree-row:has(> .crucible-studio-tree-select:focus-visible) {
+  outline: 2px solid var(--studio-accent);
+  outline-offset: 0;
+}
 .crucible-studio-tree-select[data-hidden="true"] { color: var(--studio-muted); }
 .crucible-studio-tree-badge {
   inline-size: 15px;

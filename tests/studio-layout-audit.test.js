@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ALLOWLIST, launchBrowser, openStudio, runAudit, startDevServer, summarize, waitForSettledLayout } from '../scripts/studio-layout-audit.mjs';
+import { ALLOWLIST, launchBrowser, openStudio, runAudit, runFocusRingCheck, startDevServer, summarize, waitForSettledLayout } from '../scripts/studio-layout-audit.mjs';
 
 // The audit measures the real DOM of the setup dialog in headless Chrome, as the CI runners have it. Without a browser the
 // test skips, like the other Chrome tests.
@@ -184,4 +184,31 @@ test('a top bar that keeps changing makes the audit fail instead of measuring it
   let frame = 0;
   const neverSettles = { evaluate: async () => `frame ${frame++}` };
   await assert.rejects(() => waitForSettledLayout(neverSettles, { timeoutMs: 50 }), /still changing size/);
+});
+
+async function checkFocusRings(context, extraCss) {
+  try {
+    return await runFocusRingCheck({ extraCss });
+  } catch (error) {
+    context.skip(`Chrome or the dev server did not start: ${String(error.message).split('\n')[0]}`);
+    return null;
+  }
+}
+
+test('every focus ring on the Studio page shows whole and goes round the whole row it belongs to', { timeout: 240000 }, async context => {
+  const result = await checkFocusRings(context);
+  if (!result) return;
+  assert.ok(result.controlCount > 50, `the check focused ${result.controlCount} controls`);
+  assert.deepEqual(result.problems, []);
+});
+
+test('a ring round only the name of a Scene row, or a canvas ring cut by the viewport edge, fails the focus ring check', { timeout: 240000 }, async context => {
+  const seeded = `
+    .crucible-studio .crucible-studio-tree-row > button.crucible-studio-tree-select:focus-visible { outline: 2px solid red; outline-offset: 2px; }
+    .crucible-studio .crucible-studio-tree-row { outline: none !important; }
+    .crucible-studio .crucible-studio-canvas:focus-visible { outline-offset: 2px; }`;
+  const result = await checkFocusRings(context, seeded);
+  if (!result) return;
+  assert.ok(result.problems.some(problem => problem.includes('crucible-studio-tree-select') && problem.includes('part of row')), result.problems.join('\n'));
+  assert.ok(result.problems.some(problem => problem.includes('crucible-studio-canvas') && problem.includes('clipped')), result.problems.join('\n'));
 });
