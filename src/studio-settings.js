@@ -10,6 +10,8 @@ import { createKeyboardSection } from './studio-keyboard-settings.js';
 import { watchScrollFades } from './studio-help.js';
 import { STUDIO_LENGTH_UNIT_LABELS } from './studio-units.js';
 
+// Rows a host has to offer: the interface size zooms the page, which only the desktop app can do.
+const HOST_ROWS = Object.freeze({ interfaceScale: shell => typeof shell?.setInterfaceZoom === 'function' });
 const capitalised = value => value[0].toUpperCase() + value.slice(1);
 const MOTION_LABELS = Object.freeze({ system: 'Follow system', reduced: 'Reduced' });
 const ZOOM_LABELS = Object.freeze({ normal: 'Normal', inverted: 'Inverted' });
@@ -22,6 +24,7 @@ export const STUDIO_SETTING_SECTIONS = Object.freeze([
     icon: 'panels',
     rows: [
       ['theme', 'Theme', capitalised],
+      ['interfaceScale', 'Interface size', value => `${value}%`],
       ['startWorkspace', 'Open in', capitalised],
       ['panelsFloating', 'Floating panels'],
       ['motion', 'Motion', value => MOTION_LABELS[value]],
@@ -106,7 +109,8 @@ export function createStudioSettings({ documentReference, createElement, createI
     });
     controls.set(name, control);
     if (choices) describers.set(name, describeChoice);
-    return createElement(documentReference, 'label', { className: 'crucible-studio-setting' }, createElement(documentReference, 'span', { textContent: label }), control);
+    const offered = HOST_ROWS[name]?.(shell) ?? true;
+    return createElement(documentReference, 'label', { className: 'crucible-studio-setting', hidden: !offered }, createElement(documentReference, 'span', { textContent: label }), control);
   }
 
   function createKeyboardBody(section) {

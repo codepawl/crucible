@@ -135,22 +135,54 @@ test('a switched-off node is skipped by evaluation, and an agent cannot apply it
   await settle();
 });
 
-test('Add Modifier is a menu: it opens, lists every modifier in its group, closes after a pick and on Escape', t => {
+test('Add Modifier is a small cascading menu: Search, then one row per kind with its modifiers beside it', t => {
   const ui = mount(t);
   const button = ui.panel.querySelector('.crucible-studio-modifier-add');
   assert.equal(addMenuOf(ui).hidden, true);
   dispatch(button, 'click');
   assert.equal(addMenuOf(ui).hidden, false);
+  assert.equal(addMenuOf(ui).popoverOpen, true, 'the menu is a popover, so the panel edge never cuts its lists off');
   assert.equal(button.getAttribute('aria-expanded'), 'true');
   assert.deepEqual(addMenuOf(ui).descendants().filter(item => item.dataset.modifier).map(item => item.dataset.modifier), [...MODIFIER_NAMES]);
-  const groups = addMenuOf(ui).children;
-  assert.deepEqual(groups.map(group => group.getAttribute('aria-label')), MODIFIER_CHOICE_GROUPS.map(group => group.title));
-  assert.deepEqual(groups.map(group => group.children[0].textContent), MODIFIER_CHOICE_GROUPS.map(group => group.title), 'each group shows its name over its rows');
-  dispatch(ui.panel, 'keydown', { key: 'Escape' });
+  const [searchRow, ...kinds] = addMenuOf(ui).children;
+  assert.equal(searchRow.className, 'crucible-studio-menu-search');
+  const categories = kinds.filter(kind => kind.className === 'crucible-studio-submenu');
+  assert.deepEqual(categories.map(kind => kind.children[0].textContent), MODIFIER_CHOICE_GROUPS.map(group => group.title));
+  assert.deepEqual(categories.map(kind => kind.children[1].getAttribute('aria-label')), MODIFIER_CHOICE_GROUPS.map(group => group.title), 'each kind opens a list of its name');
+  dispatch(addMenuOf(ui), 'keydown', { key: 'Escape' });
   assert.equal(addMenuOf(ui).hidden, true);
+  assert.equal(button.getAttribute('aria-expanded'), 'false');
   add(ui, 'mirror');
   assert.equal(addMenuOf(ui).hidden, true, 'a pick closes the menu');
   assert.deepEqual(stackOf(ui).map(node => node.op), ['mirror']);
+});
+
+test('typing in Add Modifier searches every kind at once, Enter adds the first match, and closing empties the search', t => {
+  const ui = mount(t);
+  dispatch(ui.panel.querySelector('.crucible-studio-modifier-add'), 'click');
+  const search = addMenuOf(ui).descendants().find(element => element.getAttribute('aria-label') === 'Search the modifiers');
+  const results = addMenuOf(ui).querySelector('.crucible-studio-menu-results');
+  search.value = 'sub';
+  dispatch(search, 'input');
+  assert.equal(results.hidden, false);
+  assert.ok(addMenuOf(ui).querySelectorAll('.crucible-studio-submenu').every(kind => kind.hidden), 'the kinds step aside for the matches');
+  assert.ok(results.children.length > 0);
+  assert.ok(results.children.every(row => /sub/i.test(row.textContent)), 'only rows that match');
+  search.value = 'deform';
+  dispatch(search, 'input');
+  const deform = MODIFIER_CHOICE_GROUPS.find(group => group.title === 'Deform');
+  assert.equal(results.children.length >= deform.choices.length, true, 'a kind name finds all of its modifiers');
+  search.value = 'zzz';
+  dispatch(search, 'input');
+  assert.equal(results.children.length, 0);
+  assert.equal(addMenuOf(ui).querySelector('.crucible-studio-menu-no-match').hidden, false);
+  search.value = 'mirror';
+  dispatch(search, 'input');
+  dispatch(search, 'keydown', { key: 'Enter' });
+  assert.deepEqual(stackOf(ui).map(node => node.op), ['mirror']);
+  assert.equal(addMenuOf(ui).hidden, true);
+  assert.equal(search.value, '', 'the next opening starts with the kinds again');
+  assert.equal(results.hidden, true);
 });
 
 test('the everyday five stack on one mesh, each added as one undo step', t => {

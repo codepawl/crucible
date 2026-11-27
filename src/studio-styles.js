@@ -608,8 +608,10 @@ export const STUDIO_CSS = `
 .crucible-studio[data-desktop="true"] .crucible-studio-menubar {
   -webkit-app-region: drag;
   pointer-events: auto;
-  padding-inline-end: 146px;
 }
+/* The room for the window buttons goes on the last island, not the bar, so the two side columns stay equal and the
+   workspace tabs sit at the middle of the window. */
+.crucible-studio[data-desktop="true"] .crucible-studio-menubar > .crucible-studio-spacer + .crucible-studio-island { margin-inline-end: 146px; }
 .crucible-studio[data-desktop="true"] .crucible-studio-menubar button,
 .crucible-studio[data-desktop="true"] .crucible-studio-menubar a,
 .crucible-studio[data-desktop="true"] .crucible-studio-menubar [popover],
@@ -959,7 +961,6 @@ export const STUDIO_CSS = `
   gap: 2px;
 }
 .crucible-studio-popover-grid + .crucible-studio-popover-grid { margin-block-start: 10px; }
-#crucible-studio-pop-add .crucible-studio-popover-grid { grid-template-columns: minmax(0, 1fr); }
 #crucible-studio-pop-add { max-block-size: calc(100dvh - 16px); overflow-y: auto; }
 /* A dimmed menu row keeps its text at the muted token: the 0.35 opacity of other buttons is under 3:1 on the menu surface. */
 .crucible-studio .crucible-studio-popover button[aria-disabled="true"] {
@@ -1142,6 +1143,19 @@ export const STUDIO_CSS = `
 .crucible-studio-submenu:hover > .crucible-studio-submenu-list,
 .crucible-studio-submenu[data-open="true"] > .crucible-studio-submenu-list,
 .crucible-studio-submenu:focus-within > .crucible-studio-submenu-list { display: grid; }
+/* The cascading menus (studio-cascade-menu.js: Add, Add Modifier) are small, as a desktop 3D app's Add menu is: 24px rows,
+   12px text and 15px icons, a Search row on top and the lists beside them at the same size. */
+.crucible-studio-popover.crucible-studio-cascade { min-width: 184px; max-width: 240px; padding: 4px; gap: 0; font-size: 12px; }
+.crucible-studio .crucible-studio-cascade button { min-block-size: 24px; padding: 4px 8px; gap: 8px; border-radius: 6px; }
+.crucible-studio-cascade .crucible-studio-icon { inline-size: 15px; block-size: 15px; }
+.crucible-studio-cascade .crucible-studio-submenu-list { inset-block-start: -5px; min-inline-size: 168px; padding: 4px; gap: 0; border-radius: 9px; }
+.crucible-studio-cascade .crucible-studio-submenu > button > .crucible-studio-icon:last-child { margin-inline: auto -4px; }
+.crucible-studio-cascade > [hidden] { display: none; }
+.crucible-studio-menu-search { position: relative; display: flex; align-items: center; margin-block-end: 4px; }
+.crucible-studio-menu-search > .crucible-studio-icon { position: absolute; inset-inline-start: 8px; inline-size: 13px; block-size: 13px; color: var(--studio-muted); pointer-events: none; }
+.crucible-studio .crucible-studio-menu-search input { min-block-size: 24px; padding: 4px 8px 4px 28px; font-size: 12px; }
+.crucible-studio-menu-results { display: grid; }
+.crucible-studio-menu-no-match { margin: 0; padding: 4px 8px; color: var(--studio-muted); }
 .crucible-studio-menu-gap {
   flex: none;
   inline-size: 17px;
@@ -1741,6 +1755,19 @@ export const STUDIO_CSS = `
 .crucible-studio .crucible-studio-tablist button[hidden] {
   display: none;
 }
+/* Visible Tabs (studio-visible-tabs.js): a small down-arrow at the foot of the strip. */
+.crucible-studio .crucible-studio-tablist > button.crucible-studio-tablist-more {
+  margin-block-start: auto;
+  align-self: center;
+  inline-size: 24px;
+  min-inline-size: 24px;
+  block-size: 24px;
+  min-block-size: 24px;
+  padding: 0;
+  color: var(--studio-muted);
+}
+.crucible-studio-tablist-more .crucible-studio-icon { inline-size: 15px; block-size: 15px; }
+.crucible-studio-visible-tabs-title { margin: 0; padding: 4px 8px; color: var(--studio-muted); font-weight: 600; }
 /* The two side columns of the top bar share the spare room evenly, which centres the tabs on the window; when the menus
    need more than their half, the tabs give way instead of sliding under them. Below the compact width only the open
    tab keeps its name. */
@@ -2916,6 +2943,7 @@ export const STUDIO_CSS = `
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+.crucible-studio-setting[hidden] { display: none; }
 .crucible-studio-setting {
   display: flex;
   align-items: center;
@@ -3938,10 +3966,7 @@ export const STUDIO_CSS = `
   background: var(--studio-panel);
   pointer-events: auto;
 }
-/* In the desktop app the docked bar is the title bar, so it keeps clear of the window buttons on its right. */
-.crucible-studio[data-desktop="true"][data-floating="false"]:not([data-compact="true"]) .crucible-studio-menubar {
-  padding-inline-end: 146px;
-}
+/* In the desktop app the docked bar is the title bar: its file island keeps clear of the window buttons (above). */
 .crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-menubar .crucible-studio-island {
   border-color: transparent;
   border-radius: 0;

@@ -55,7 +55,7 @@ test('Settings groups its rows into titled sections that each have an icon, and 
     assert.ok(ui.pane(button.dataset.section).querySelector('h3 svg'), `${button.dataset.section} has an icon at its title`);
   }
   const rowsOf = id => ui.pane(id).descendants().filter(element => element.dataset?.setting).map(element => element.dataset.setting);
-  assert.deepEqual(rowsOf('interface'), ['theme', 'startWorkspace', 'panelsFloating', 'motion', 'chatTextSize']);
+  assert.deepEqual(rowsOf('interface'), ['theme', 'interfaceScale', 'startWorkspace', 'panelsFloating', 'motion', 'chatTextSize']);
   assert.deepEqual(rowsOf('viewport'), ['performance', 'gridVisible', 'frameGuideVisible', 'readoutVisible', 'viewWidgetVisible', 'agentCursorVisible', 'gizmoSize', 'zoomDirection']);
   assert.deepEqual(rowsOf('editing'), ['moveSnapStep', 'rotateSnapDegrees', 'lengthUnit']);
   assert.deepEqual(rowsOf('keys'), ['keymap', 'numberPad']);
@@ -140,6 +140,25 @@ test('motion and zoom direction are normalised: an unknown value falls back to t
   assert.equal(normalised.zoomDirection, STUDIO_PREFERENCE_DEFAULTS.zoomDirection);
   assert.equal(normalised.moveSnapStep, 1);
   assert.equal(normalizeStudioPreferences({ motion: 'reduced', zoomDirection: 'inverted' }).motion, 'reduced');
+});
+
+test('Interface size zooms the desktop page, where 100% is smaller than the page at its own size, and a browser hides the row', testContext => {
+  const zooms = [];
+  withShell(testContext, { setInterfaceZoom: factor => zooms.push(factor) });
+  const ui = mountStudio(testContext);
+  const row = ui.control('interfaceScale').parentNode;
+  assert.equal(row.hidden, false);
+  assert.equal(zooms.at(-1), 0.9, '100% draws the page a little smaller');
+  ui.control('interfaceScale').value = '125';
+  dispatch(ui.control('interfaceScale'), 'change');
+  assert.equal(ui.studio.preferences.interfaceScale, 125);
+  assert.equal(zooms.at(-1), 1.13);
+  assert.equal(normalizeStudioPreferences({ interfaceScale: 300 }).interfaceScale, 100, 'a size outside the choices falls back');
+});
+
+test('a browser page offers no Interface size, since only the desktop app can zoom', testContext => {
+  const ui = mountStudio(testContext);
+  assert.equal(ui.control('interfaceScale').parentNode.hidden, true);
 });
 
 test('without a host account there is no Account section and no function reads one (#3310)', () => {

@@ -188,6 +188,7 @@ export function createWorkspaceTabController({
   getToolbarControls,
   preferenceStorage,
   getFileContext,
+  isTabHidden = () => false,
 }) {
   let persistenceReady = false;
 
@@ -231,6 +232,22 @@ export function createWorkspaceTabController({
     }
   }
 
+  function visibleTabsOf(workspace) {
+    const shown = workspace.tabs.filter(tab => !isTabHidden(tab));
+    return shown.length > 0 ? shown : workspace.tabs.slice(0, 1);
+  }
+
+  /** The tabs of the open workspace, for the Visible Tabs menu. */
+  function openWorkspaceTabs() {
+    return workspaces.find(candidate => candidate.id === root.dataset.workspace)?.tabs ?? [];
+  }
+
+  /** Draws the strip again after the person switched a tab on or off; a switched-off open tab hands over to the first shown one. */
+  function refreshTabs() {
+    const open = workspaceStore.get(workspaceStore.activeId());
+    if (open) openWorkspace(open);
+  }
+
   function openWorkspace(userWorkspace, preferredTab) {
     const workspace = workspaces.find(candidate => candidate.id === userWorkspace.kind);
     const sameWorkspace = workspaceStore.activeId() === userWorkspace.id;
@@ -251,12 +268,14 @@ export function createWorkspaceTabController({
     if (!kindWasOpen && !firstWorkspace) {
       requestFrame();
     }
+    // A tab the person switched off (Visible Tabs) leaves the strip; the workspace keeps at least one tab on it.
+    const shownTabs = visibleTabsOf(workspace);
     for (const button of tabButtons) {
-      button.toggleAttribute('hidden', !workspace.tabs.includes(button.dataset.tab));
+      button.toggleAttribute('hidden', !shownTabs.includes(button.dataset.tab));
     }
     tabListElement.toggleAttribute('hidden', workspace.tabs.length < 2);
-    const rememberedTab = userWorkspace.tab && workspace.tabs.includes(userWorkspace.tab) ? userWorkspace.tab : workspace.tabs[0];
-    const keptTab = sameWorkspace && workspace.tabs.includes(controller.activeTab) ? controller.activeTab : rememberedTab;
+    const rememberedTab = userWorkspace.tab && shownTabs.includes(userWorkspace.tab) ? userWorkspace.tab : shownTabs[0];
+    const keptTab = sameWorkspace && shownTabs.includes(controller.activeTab) ? controller.activeTab : rememberedTab;
     showInspectorTab(preferredTab ?? keptTab);
     if (!sameWorkspace) {
       applyWorkspaceState(userWorkspace);
@@ -347,5 +366,7 @@ export function createWorkspaceTabController({
     persistCurrent,
     restoreForFile,
     initialize,
+    openWorkspaceTabs,
+    refreshTabs,
   };
 }

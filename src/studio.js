@@ -19,6 +19,8 @@ import { AGENT_CHAT_CSS, createAgentPanel } from './studio-agent-chat.js';
 import { createApplyMenus } from './studio-apply-menu.js';
 import { createAgentContext } from './studio-agent-context.js';
 import { createSubmenuRow, createViewportContextMenus, createViewportMenuOpening, openPopoverNearPointer, selectForContextMenu } from './studio-viewport-context-menu.js';
+import { fillCascadeMenu, wireMenuKeyboard } from './studio-cascade-menu.js';
+import { createVisibleTabsMenu } from './studio-visible-tabs.js';
 import { createMeshMenus } from './studio-mesh-menus.js';
 import { resolveMouseMap } from './studio-mouse-map.js';
 import { createMouseInput, createViewportTargetFilter, isEditableTarget } from './studio-mouse-input.js';
@@ -35,7 +37,7 @@ import { createNumberPadNotice, isNumpadKeyEvent, resolveStudioKeyAction } from 
 import { withPresetOverrides } from './studio-key-overrides.js';
 import { detectStudioHardware, gatherStudioHardwareInputs, rendererChangeFor, resolveStudioPerformanceTier, studioViewportSettingsFor } from './studio-hardware.js';
 import { createStudioDiagnostics, describeStudioEnvironment, watchStudioDiagnostics } from './studio-diagnostics.js';
-import { STUDIO_CHAT_TEXT_PIXELS, STUDIO_GIZMO_PIXELS, STUDIO_PREFERENCE_DEFAULTS, loadStudioPreferences, normalizeStudioPreferences, saveStudioPreferences } from './studio-preferences.js';
+import { STUDIO_CHAT_TEXT_PIXELS, STUDIO_GIZMO_PIXELS, interfaceZoomOf, STUDIO_PREFERENCE_DEFAULTS, loadStudioPreferences, normalizeStudioPreferences, saveStudioPreferences } from './studio-preferences.js';
 import { createOutlineMask } from './studio-outline-mask.js';
 import { createPanelGrips } from './studio-panel-grips.js';
 import { createPanelRail } from './studio-panel-rail.js';
@@ -1622,37 +1624,16 @@ export function createStudio(container, {
     className: 'crucible-studio-popover',
     attributes: { popover: 'auto' },
   });
-  // A shape or light of the add menu leads with its picture; a shape without one keeps its label alone.
-  const giveEntryIcon = (button, iconName) => {
-    if (iconName) {
-      button.prepend(createIcon(documentReference, iconName));
+  const addPrimitiveFromMenu = async primitiveType => {
+    addPopover.hidePopover?.();
+    try {
+      await loadAgentSceneModules({ geometries: [primitiveGeometrySpec(primitiveType).geometry] });
+      const created = controller.addPrimitive(primitiveType);
+      announceSuccess(`Added ${created.label}`);
+    } catch (error) {
+      announceError(error.message);
     }
   };
-  const addPrimitiveButtonFor = primitiveType => {
-    const addPrimitiveButton = createElement(documentReference, 'button', { type: 'button', textContent: primitiveLabel(primitiveType) });
-    giveEntryIcon(addPrimitiveButton, STUDIO_PRIMITIVE_ICONS[primitiveType]);
-    addPrimitiveButton.addEventListener('click', async () => {
-      addPopover.hidePopover?.();
-      try {
-        await loadAgentSceneModules({ geometries: [primitiveGeometrySpec(primitiveType).geometry] });
-        const created = controller.addPrimitive(primitiveType);
-        announceSuccess(`Added ${created.label}`);
-      } catch (error) {
-        announceError(error.message);
-      }
-    });
-    return addPrimitiveButton;
-  };
-  // The shapes come in groups (Mesh, Text, then Light) with a gap between them and no captions; a screen reader hears each group's name.
-  const primitiveGrids = STUDIO_PRIMITIVE_GROUPS.map(group => createElement(
-    documentReference,
-    'div',
-    { className: 'crucible-studio-popover-grid', attributes: { role: 'group', 'aria-label': group.label } },
-    ...group.primitives.map(addPrimitiveButtonFor),
-  ));
-  const addPointLightButton = createElement(documentReference, 'button', { type: 'button', textContent: 'Point light' });
-  const addSpotLightButton = createElement(documentReference, 'button', { type: 'button', textContent: 'Spot light' });
-  const addAreaLightButton = createElement(documentReference, 'button', { type: 'button', textContent: 'Area light' });
   // The new light is selected, so its panel opens with it, as a new mesh's does.
   const addLightFromMenu = (lightType, countLabel) => {
     addPopover.hidePopover?.();
@@ -1664,20 +1645,32 @@ export function createStudio(container, {
       announceError(error.message);
     }
   };
-  giveEntryIcon(addPointLightButton, STUDIO_LIGHT_ICONS.point);
-  giveEntryIcon(addSpotLightButton, STUDIO_LIGHT_ICONS.spot);
-  giveEntryIcon(addAreaLightButton, STUDIO_LIGHT_ICONS.area);
-  addPointLightButton.addEventListener('click', () => addLightFromMenu('point', 'Point lights'));
-  addSpotLightButton.addEventListener('click', () => addLightFromMenu('spot', 'Spot lights'));
-  addAreaLightButton.addEventListener('click', () => addLightFromMenu('area', 'Area lights'));
-  const lightGrid = createElement(documentReference, 'div', { className: 'crucible-studio-popover-grid', attributes: { role: 'group', 'aria-label': 'Light' } }, addPointLightButton, addSpotLightButton, addAreaLightButton);
+  const ADD_LIGHTS = [['point', 'Point light', 'Point lights'], ['spot', 'Spot light', 'Spot lights'], ['area', 'Area light', 'Area lights']];
+  // The add menu cascades like Add Modifier: Search, then Mesh and Light with their entries beside them; Text is one row of its own.
+  fillCascadeMenu(addPopover, {
+    documentReference,
+    createMenuItem,
+    searchLabel: 'Search what to add',
+    groups: [
+      ...STUDIO_PRIMITIVE_GROUPS.map(group => ({
+        title: group.label,
+        icon: STUDIO_PRIMITIVE_ICONS[group.primitives[0]],
+        entries: group.primitives.map(primitiveType => ({ label: primitiveLabel(primitiveType), icon: STUDIO_PRIMITIVE_ICONS[primitiveType], choose: () => addPrimitiveFromMenu(primitiveType) })),
+      })),
+      {
+        title: 'Light',
+        icon: STUDIO_LIGHT_ICONS.point,
+        entries: ADD_LIGHTS.map(([lightType, label, countLabel]) => ({ label, icon: STUDIO_LIGHT_ICONS[lightType], choose: () => addLightFromMenu(lightType, countLabel) })),
+      },
+    ],
+  });
+  wireMenuKeyboard(addPopover);
   // The tree controls of the inspector load the first time a node that grows a tree is selected, so their code stays out of the core entry.
   let treeToolsPromise = null;
   const loadTreeTools = () => {
     treeToolsPromise ??= import('./studio-trees.js');
     return treeToolsPromise;
   };
-  addPopover.append(...primitiveGrids, lightGrid);
 
   const syncStatusNote = createElement(documentReference, 'p', {
     className: 'crucible-studio-popover-note',
@@ -2598,7 +2591,18 @@ export function createStudio(container, {
     getToolbarControls: () => ({ toolButtons, toolGroup, addMenuButton, seeThroughButton, shotLockedControls, gridButton, frameGuideButton }),
     preferenceStorage,
     getFileContext: () => ({ filePath: activeFilePath, fileName: activeFileName }),
+    isTabHidden: tabId => preferences.hiddenTabs.includes(tabId),
   });
+  const visibleTabs = createVisibleTabsMenu({
+    documentReference, createElement, createIconButton, createMenuItem, tabs: inspectorTabs,
+    openWorkspaceTabs: () => workspaceTabController.openWorkspaceTabs(),
+    readHiddenTabs: () => preferences.hiddenTabs,
+    writeHiddenTabs: ids => {
+      setPreference('hiddenTabs', ids);
+      workspaceTabController.refreshTabs();
+    },
+  });
+  tabListElement.append(visibleTabs.button, visibleTabs.menu);
   const selectInspectorTab = workspaceTabController.selectInspectorTab;
   const chooseInspectorTab = workspaceTabController.chooseInspectorTab;
   const selectWorkspace = workspaceTabController.selectWorkspace;
@@ -3002,6 +3006,7 @@ export function createStudio(container, {
     if (setup.dialog.open) setup.refresh();
     root.dataset.motion = preferences.motion;
     root.style.setProperty('--studio-chat-font-size', STUDIO_CHAT_TEXT_PIXELS[preferences.chatTextSize] + 'px');
+    globalThis.crucibleShell?.setInterfaceZoom?.(interfaceZoomOf(preferences.interfaceScale));
     root.dataset.readout = preferences.readoutVisible ? 'on' : 'off';
     root.dataset.viewWidget = preferences.viewWidgetVisible ? 'on' : 'off';
     // Floating panels lie over a scene that fills the window. Docked ones take the window's edges and the viewport
@@ -3151,8 +3156,7 @@ export function createStudio(container, {
     readPreferences: () => preferences,
     changePreferences: setPreferences,
   });
-  const panelRail = createPanelRail({ documentReference, createElement, createIconButton, sideColumn, outlinerDock, inspectorTabList: tabListElement, readPreferences: () => preferences, changePreferences: setPreferences });
-  outlinerDock.querySelector('.crucible-studio-dock-head').append(panelRail.foldButton);
+  createPanelRail({ documentReference, createElement, createIconButton, sideColumn, outlinerDock, inspectorTabList: tabListElement, readPreferences: () => preferences, changePreferences: setPreferences });
 
   function showPanelMinimized(button, datasetName, panelName, minimized) {
     root.dataset[datasetName] = minimized ? 'true' : 'false';

@@ -486,17 +486,20 @@ test('the add menu opens beside its button and adds every primitive and the thre
   }
 });
 
-test('the add menu lists Mesh, Text and Light in that order, with no caption or divider', testContext => {
+test('the add menu cascades: Search, then Mesh, Text and Light, with Mesh and Light opening their entries beside them', testContext => {
   const ui = mountStudio(testContext);
   ui.label('Add an object or a light').click();
   const addPopover = ui.root.querySelector('#crucible-studio-pop-add');
-  const groups = [...addPopover.querySelectorAll('[role="group"]')];
-  assert.deepEqual(groups.map(group => group.getAttribute('aria-label')), ['Mesh', 'Text', 'Light']);
-  const buttonLabels = group => [...group.querySelectorAll('button')].map(button => button.textContent);
-  assert.deepEqual(buttonLabels(groups[0]), ['Plane', 'Box', 'Circle', 'Sphere', 'Icosphere', 'Cylinder', 'Cone', 'Torus']);
-  assert.deepEqual(buttonLabels(groups[1]), ['Text']);
-  assert.deepEqual(buttonLabels(groups[2]), ['Point light', 'Spot light', 'Area light']);
-  assert.equal(addPopover.children.length, 3, 'only the three groups, no heading or rule between them');
+  const [searchRow, mesh, text, light] = addPopover.children;
+  assert.equal(searchRow.className, 'crucible-studio-menu-search');
+  assert.equal(mesh.children[0].textContent, 'Mesh');
+  assert.equal(text.textContent, 'Text', 'a kind of one entry is that entry');
+  assert.equal(light.children[0].textContent, 'Light');
+  const buttonLabels = list => [...list.querySelectorAll('button')].map(button => button.textContent);
+  assert.deepEqual(buttonLabels(mesh.children[1]), ['Plane', 'Box', 'Circle', 'Sphere', 'Icosphere', 'Cylinder', 'Cone', 'Torus']);
+  assert.deepEqual(buttonLabels(light.children[1]), ['Point light', 'Spot light', 'Area light']);
+  mesh.children[0].click();
+  assert.equal(addPopover.popoverOpen, true, 'opening a kind keeps the menu open');
 });
 
 test('a scene holding a heart and a vase shows both in the Scene list and selects them', testContext => {
@@ -3179,6 +3182,7 @@ test('Settings change the snap, the handles and what the viewport shows, and are
     agentVisible: true,
     agentMinimized: false,
     propertyGroupsOpen: {},
+    hiddenTabs: [],
     panelsFloating: false,
     moveSnapStep: 1,
     rotateSnapDegrees: 45,
@@ -3187,6 +3191,7 @@ test('Settings change the snap, the handles and what the viewport shows, and are
     snapTarget: 'increment',
     gizmoSize: 'large',
     chatTextSize: 'medium',
+    interfaceScale: 100,
     startWorkspace: 'animate',
     theme: 'system',
     performance: 'automatic',

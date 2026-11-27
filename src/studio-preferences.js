@@ -11,6 +11,14 @@ import { STUDIO_LENGTH_UNITS } from './studio-units.js';
 export const STUDIO_PREFERENCES_KEY = 'crucible-studio-preferences';
 
 export const STUDIO_GIZMO_PIXELS = Object.freeze({ small: 58, medium: 74, large: 92 });
+// The size of the whole interface, in percent. The desktop app zooms its page by the factor; 100% is a little smaller than the
+// page drawn at its own size, which read too large on a desktop screen.
+export const STUDIO_INTERFACE_SCALES = Object.freeze([80, 90, 100, 110, 125]);
+const INTERFACE_BASE_ZOOM = 0.9;
+/** The page zoom for an interface size in percent. */
+export function interfaceZoomOf(scalePercent) {
+  return Math.round(INTERFACE_BASE_ZOOM * scalePercent) / 100;
+}
 // The text size of the Agent chat, which a host draws in the page and reads as --studio-chat-font-size.
 export const STUDIO_CHAT_TEXT_PIXELS = Object.freeze({ small: 12, medium: 13.5, large: 15, larger: 17 });
 
@@ -21,6 +29,7 @@ export const STUDIO_PREFERENCE_CHOICES = Object.freeze({
   snapTarget: SNAP_TARGET_IDS,
   gizmoSize: Object.freeze(Object.keys(STUDIO_GIZMO_PIXELS)),
   chatTextSize: Object.freeze(Object.keys(STUDIO_CHAT_TEXT_PIXELS)),
+  interfaceScale: STUDIO_INTERFACE_SCALES,
   startWorkspace: Object.freeze(['build', 'look', 'animate']),
   theme: Object.freeze(['system', 'light', 'dark']),
   performance: Object.freeze(['automatic', 'light', 'balanced', 'sharp']),
@@ -40,7 +49,7 @@ export const STUDIO_SNAP_STEP_RANGES = Object.freeze({
 export const STUDIO_PANEL_WIDTH = Object.freeze({ least: 240, most: 520, initial: 284 });
 
 // A docked column folded to icons is this wide; a drag folds or unfolds it once it goes this far past the narrowest width.
-export const STUDIO_PANEL_RAIL = Object.freeze({ width: 56, snapPixels: 80 });
+export const STUDIO_PANEL_RAIL = Object.freeze({ width: 40, snapPixels: 80 });
 
 // The Scene card's share of the panel column, in percent. Zero leaves it as tall as its rows need.
 export const STUDIO_SCENE_SHARE = Object.freeze({ least: 15, most: 75, automatic: 0 });
@@ -109,6 +118,8 @@ export const STUDIO_PREFERENCE_DEFAULTS = Object.freeze({
   agentVisible: true,
   agentMinimized: false,
   propertyGroupsOpen: Object.freeze({}),
+  // Property tabs the person switched off in the strip's Visible Tabs menu, by tab id.
+  hiddenTabs: Object.freeze([]),
   panelsFloating: false,
   moveSnapStep: 0.25,
   rotateSnapDegrees: 15,
@@ -117,6 +128,7 @@ export const STUDIO_PREFERENCE_DEFAULTS = Object.freeze({
   snapTarget: 'increment',
   gizmoSize: 'medium',
   chatTextSize: 'medium',
+  interfaceScale: 100,
   startWorkspace: 'build',
   theme: 'system',
   performance: 'automatic',
@@ -145,6 +157,14 @@ function propertyGroupStatesOf(candidate) {
   return Object.fromEntries(Object.entries(candidate).filter(([, open]) => typeof open === 'boolean'));
 }
 
+// Tab ids are short words; a damaged entry or a list longer than any Studio has is cut down.
+const HIDDEN_TABS_LIMIT = 32;
+function hiddenTabsOf(candidate) {
+  if (!Array.isArray(candidate)) return [];
+  const ids = candidate.filter(id => typeof id === 'string' && /^[a-z][a-z0-9-]{0,39}$/.test(id));
+  return [...new Set(ids)].slice(0, HIDDEN_TABS_LIMIT);
+}
+
 /** The preferences in `value` that are valid, over the defaults. Anything unknown or out of range is dropped. */
 export function normalizeStudioPreferences(value) {
   const preferences = { ...STUDIO_PREFERENCE_DEFAULTS };
@@ -157,6 +177,8 @@ export function normalizeStudioPreferences(value) {
     const sizeInRange = STUDIO_PREFERENCE_SIZES[name];
     if (name === 'propertyGroupsOpen') {
       preferences[name] = propertyGroupStatesOf(candidate);
+    } else if (name === 'hiddenTabs') {
+      preferences[name] = hiddenTabsOf(candidate);
     } else if (name === 'keyOverrides') {
       // Normalized below once `numberPad` has been resolved.
     } else if (name === 'mouseOverrides') {

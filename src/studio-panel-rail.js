@@ -1,8 +1,9 @@
 // A docked panel column can fold to a strip of icons, the way a code editor folds its side bar. The right column folds to
 // the Scene icon over the Properties tab icons; a press on any of them unfolds it, a tab icon also opening its tab. Dragging
 // the column's inner edge past its narrowest width by `STUDIO_PANEL_RAIL.snapPixels` folds it, and dragging the folded strip
-// out by as much unfolds it (see studio-panel-grips.js and studio-dock-cards.js). The fold button in the Scene head folds it
-// too. The state is the `panelRailed` preference (`leftPanelRailed` for the left column), so it is kept between visits.
+// out by as much unfolds it (see studio-panel-grips.js and studio-dock-cards.js). A column whose cards are all minimized holds
+// only their heads, so it folds by itself, and opening it from an icon opens that card. The state is the `panelRailed`
+// preference (`leftPanelRailed` for the left column), so it is kept between visits.
 // Floating and compact layouts have no column to fold, so they ignore it.
 import { STUDIO_PANEL_RAIL, STUDIO_PANEL_WIDTH } from './studio-preferences.js';
 import { registerStudioStyle } from './studio-registry.js';
@@ -30,11 +31,21 @@ ${DOCKED}[data-left-panel-railed="true"] .crucible-studio-side-left > .crucible-
   flex-direction: column;
   align-items: center;
   gap: 2px;
-  padding: 6px 4px;
-  border: 1px solid var(--studio-border);
-  border-radius: 8px;
-  background: var(--studio-panel);
+  padding: 4px 0;
 }
+/* A folded column is a quiet strip of small icons, with no box drawn round it. Both sides draw their icons alike: the
+   right strip's tab icons take the size and colour of the left strip's card icons, the open tab still filled. */
+${DOCKED}[data-panel-railed="true"] .crucible-studio-panel-rail > button,
+${DOCKED}[data-left-panel-railed="true"] .crucible-studio-panel-rail > button,
+${DOCKED}[data-panel-railed="true"] .crucible-studio-inspector .crucible-studio-tablist > button {
+  inline-size: 28px;
+  min-inline-size: 28px;
+  block-size: 28px;
+  min-block-size: 28px;
+  padding: 0;
+  color: var(--studio-muted);
+}
+${DOCKED}[data-panel-railed="true"] .crucible-studio-inspector .crucible-studio-tablist > button[aria-selected="true"] { color: var(--studio-text); }
 ${DOCKED}[data-panel-railed="true"] .crucible-studio-side > .crucible-studio-inspector {
   flex: 0 1 auto;
   display: flex;
@@ -43,11 +54,15 @@ ${DOCKED}[data-panel-railed="true"] .crucible-studio-inspector > :not(.crucible-
 ${DOCKED}[data-panel-railed="true"] .crucible-studio-inspector-body > :not(.crucible-studio-tablist) {
   display: none;
 }
+${DOCKED}[data-panel-railed="true"] .crucible-studio-tablist-more { display: none; }
+/* Folded because its cards are minimized, the column still shows the tab icons that a minimized card hides. */
+${DOCKED}[data-panel-railed="true"] .crucible-studio-inspector > .crucible-studio-inspector-body { display: contents; }
 ${DOCKED}[data-panel-railed="true"] .crucible-studio-inspector .crucible-studio-tablist {
+  align-items: center;
+  padding: 0;
+  background: none;
   overflow-y: auto;
 }
-.crucible-studio[data-floating="true"] [data-panel-fold],
-.crucible-studio[data-compact="true"] [data-panel-fold] { display: none; }
 `);
 
 /**
@@ -66,20 +81,31 @@ export function railAfterDrag(start, growth) {
   return { railed: false, width: requested };
 }
 
-/** Builds the folded strip of the right column and the fold button for the Scene head. */
+/** Whether the right column shows folded: folded by the person, or every card in it minimized to its head. */
+export function rightColumnFolded(preferences) {
+  if (preferences.panelRailed) return true;
+  const historyOpen = preferences.historyVisible && !preferences.historyMinimized;
+  return preferences.sceneMinimized && preferences.propertiesMinimized && !historyOpen;
+}
+
+/** The changes that open a folded right column; `card` ('scene' or 'properties') is the card to show open. */
+export function unfoldRightColumn(card) {
+  const changes = { panelRailed: false };
+  if (card === 'scene') changes.sceneMinimized = false;
+  if (card === 'properties') changes.propertiesMinimized = false;
+  return changes;
+}
+
+/** Builds the folded strip of the right column: the Scene icon over the Properties tab icons. */
 export function createPanelRail({ documentReference, createElement, createIconButton, sideColumn, outlinerDock, inspectorTabList, readPreferences, changePreferences }) {
-  const setRailed = railed => changePreferences({ panelRailed: railed });
-  const foldButton = createIconButton(documentReference, 'panelRight', 'Fold the panel to icons', { dataset: { panelFold: 'right' } });
-  foldButton.addEventListener('click', () => setRailed(true));
-  const unfoldButton = createIconButton(documentReference, 'panelRight', 'Unfold the panel', { dataset: { panelUnfold: 'right' } });
-  unfoldButton.addEventListener('click', () => setRailed(false));
   const sceneButton = createIconButton(documentReference, 'scene', 'Scene');
-  sceneButton.addEventListener('click', () => setRailed(false));
-  const rail = createElement(documentReference, 'div', { className: 'crucible-studio-panel-rail', dataset: { side: 'right' }, attributes: { role: 'group', 'aria-label': 'Folded panel' } }, unfoldButton, sceneButton);
+  sceneButton.addEventListener('click', () => changePreferences(unfoldRightColumn('scene')));
+  const rail = createElement(documentReference, 'div', { className: 'crucible-studio-panel-rail', dataset: { side: 'right' }, attributes: { role: 'group', 'aria-label': 'Folded panel' } }, sceneButton);
   sideColumn.insertBefore(rail, outlinerDock);
   // The tab's own click picks it first; this one then opens the column on it.
-  inspectorTabList.addEventListener('click', () => {
-    if (readPreferences().panelRailed) setRailed(false);
+  inspectorTabList.addEventListener('click', event => {
+    if (!event.target?.closest?.('[data-tab]') && !event.target?.dataset?.tab) return;
+    if (rightColumnFolded(readPreferences())) changePreferences(unfoldRightColumn('properties'));
   });
-  return { rail, foldButton };
+  return { rail };
 }

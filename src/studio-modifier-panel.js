@@ -2,6 +2,7 @@ import { createPropertyLine } from './studio-property-panel.js';
 import { CONVERTIBLE_PRIMITIVES, planOwnMesh } from './studio-own-mesh.js';
 import { hasStudioTab, registerStudioTab } from './studio-registry.js';
 import { everyPropertyWorkspace } from './studio-property-tabs.js';
+import { fillCascadeMenu, wireMenuKeyboard } from './studio-cascade-menu.js';
 import { MODIFIERS, MODIFIER_LIMITS, MODIFIER_NAMES, MODIFIER_CHOICE_GROUPS, modifierIdOf, modifierFieldValue, withModifierField } from './studio-modifier-catalog.js';
 
 // The stack tab of the Properties editor: the modifiers as collapsible blocks, each with a header (name, show in
@@ -11,7 +12,18 @@ import { MODIFIERS, MODIFIER_LIMITS, MODIFIER_NAMES, MODIFIER_CHOICE_GROUPS, mod
 
 export { MODIFIER_LIMITS, MODIFIER_NAMES, MODIFIER_CHOICES, MODIFIER_CHOICE_GROUPS } from './studio-modifier-catalog.js';
 
+/** The Add Modifier menu as cascading-menu groups (studio-cascade-menu.js): one category per kind, each row naming its modifier. */
+export function modifierMenuGroups(choose) {
+  return MODIFIER_CHOICE_GROUPS.map(group => ({
+    title: group.title,
+    icon: group.choices[0].icon,
+    entries: group.choices.map(choice => ({ label: choice.title, icon: choice.icon, dataset: { modifier: choice.operation }, choose: () => choose(choice) })),
+  }));
+}
+
 const ADD_PLACEHOLDER = 'Add Modifier';
+// The height the menu needs below its button before it opens upward instead: the Search row and the four kinds.
+const ADD_MENU_ROOM = 200;
 const NO_SELECTION = 'Select a shape or a mesh to edit its material and modifiers.';
 const NO_MESH = 'This object has no mesh to modify. Select a shape or a mesh.';
 const VECTOR_PRECISION = 1000;
@@ -66,14 +78,21 @@ export function addModifier(controller, nodeId, operation) {
 export function createModifierPanel({ documentReference, controller, announce, builders }) {
   const { createElement, createIcon, createIconButton, createVectorRow } = builders;
   const element = createElement(documentReference, 'div', { className: 'crucible-studio-modifiers' });
-  // Add Modifier is a menu: a button that opens the modifiers in groups, drawn in the panel so it shows in a recording.
+  // Add Modifier is a small cascading menu under its button: Search, then one row per kind with its modifiers beside it. It is a
+  // popover inside the panel, so its lists are never cut off by the panel edge and it still shows in a recording of the page.
   const addButton = createElement(documentReference, 'button', {
     type: 'button',
     className: 'crucible-studio-modifier-add',
     attributes: { 'aria-haspopup': 'menu', 'aria-expanded': 'false' },
   }, createIcon(documentReference, 'modifiers'), createElement(documentReference, 'span', { textContent: ADD_PLACEHOLDER }), createIcon(documentReference, 'expand'));
-  const addMenu = createElement(documentReference, 'div', { className: 'crucible-studio-modifier-menu crucible-studio-modifier-add-menu', hidden: true, attributes: { role: 'menu', 'aria-label': ADD_PLACEHOLDER } },
-    ...MODIFIER_CHOICE_GROUPS.map(group => menuGroup(group)));
+  const addMenu = createElement(documentReference, 'div', { className: 'crucible-studio-popover crucible-studio-modifier-add-menu', hidden: true, attributes: { role: 'menu', 'aria-label': ADD_PLACEHOLDER, popover: 'auto' } });
+  const createMenuRow = (label, unusedActionId, onChoose, iconName) => {
+    const row = menuItem(iconName, label, {});
+    row.addEventListener('click', event => onChoose(event));
+    return row;
+  };
+  fillCascadeMenu(addMenu, { documentReference, createMenuItem: createMenuRow, groups: modifierMenuGroups(choice => chooseFromMenu(choice.operation)), searchLabel: 'Search the modifiers' });
+  wireMenuKeyboard(addMenu);
   const emptyMessage = createElement(documentReference, 'p', { className: 'crucible-studio-modifier-empty' });
   const list = createElement(documentReference, 'div', { className: 'crucible-studio-modifier-list' });
   const bar = createElement(documentReference, 'div', { className: 'crucible-studio-modifier-bar' }, addButton, addMenu);
@@ -169,13 +188,6 @@ export function createModifierPanel({ documentReference, controller, announce, b
     const item = createElement(documentReference, 'button', { type: 'button', dataset, attributes: { role: 'menuitem' } }, createIcon(documentReference, iconName), createElement(documentReference, 'span', { textContent: label }));
     item.setAttribute('aria-disabled', 'false');
     return item;
-  }
-
-  // One group of the Add Modifier menu: its name over its rows, which a screen reader hears as a group of that name.
-  function menuGroup({ group, title, choices }) {
-    const heading = createElement(documentReference, 'span', { className: 'crucible-studio-modifier-group-title', attributes: { 'aria-hidden': 'true' }, textContent: title });
-    return createElement(documentReference, 'div', { className: 'crucible-studio-modifier-group', dataset: { group }, attributes: { role: 'group', 'aria-label': title } },
-      heading, ...choices.map(choice => menuItem(choice.icon, choice.title, { modifier: choice.operation })));
   }
 
   function buildSection(node, index) {
@@ -316,28 +328,50 @@ export function createModifierPanel({ documentReference, controller, announce, b
     if (!target.refusal) showValues();
   }
 
-  function setAddMenuOpen(open) {
-    addMenu.hidden = !open;
-    if (open) addMenu.scrollIntoView?.({ block: 'nearest' });
-    addButton.setAttribute('aria-expanded', open ? 'true' : 'false');
+  // The menu opens under its button, or over it when the panel foot leaves no room, and lines up with the button's start.
+  function placeAddMenu() {
+    const box = addButton.getBoundingClientRect?.();
+    const windowHeight = documentReference.defaultView?.innerHeight;
+    if (!box || !windowHeight) return;
+    const opensUpward = box.bottom + ADD_MENU_ROOM > windowHeight;
+    addMenu.style.left = `${Math.round(box.left)}px`;
+    addMenu.style.top = opensUpward ? 'auto' : `${Math.round(box.bottom + 4)}px`;
+    addMenu.style.bottom = opensUpward ? `${Math.round(windowHeight - box.top + 4)}px` : 'auto';
   }
 
-  addButton.addEventListener('click', () => setAddMenuOpen(addMenu.hidden));
-  element.addEventListener('keydown', event => {
+  function setAddMenuOpen(open) {
+    if (open) addMenu.showPopover?.();
+    else addMenu.hidePopover?.();
+  }
+
+  // The popover opens and closes itself (its button, a click outside, Escape); the panel keeps hidden and the button in step.
+  addMenu.addEventListener('beforetoggle', event => {
+    if (event.newState !== 'open') return;
+    addMenu.hidden = false;
+    placeAddMenu();
+  });
+  addMenu.addEventListener('toggle', event => {
+    const open = event.newState === 'open';
+    addMenu.hidden = !open;
+    addButton.setAttribute('aria-expanded', open ? 'true' : 'false');
+  });
+  // A browser that knows popover buttons toggles the menu itself and leaves it open across the click on its own button.
+  if ('popoverTargetElement' in addButton) addButton.popoverTargetElement = addMenu;
+  else addButton.addEventListener('click', () => setAddMenuOpen(addMenu.hidden));
+
+  addMenu.addEventListener('keydown', event => {
     if (event.key !== 'Escape' || addMenu.hidden) return;
     event.stopPropagation();
     setAddMenuOpen(false);
     addButton.focus?.();
   });
-  addMenu.addEventListener('click', event => {
-    // A click lands on the icon or the word inside the row, so walk up to the row that names the modifier.
-    let row = event.target;
-    while (row && row !== addMenu && row.dataset?.modifier === undefined) row = row.parentNode;
-    const operation = row?.dataset?.modifier;
+
+  function chooseFromMenu(operation) {
     setAddMenuOpen(false);
+    addButton.focus?.();
     if (!MODIFIERS[operation] || target.refusal) return;
     writeStack([...target.stack, MODIFIERS[operation].create()]);
-  });
+  }
 
   return { element, sync };
 }

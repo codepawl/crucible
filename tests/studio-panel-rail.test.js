@@ -38,15 +38,16 @@ test('a drag folds a column once it goes the snap distance past the narrowest wi
   assert.deepEqual(railAfterDrag({ width: 300, railed: true }, snap), { railed: false, width: 300 }, 'pulled out far enough it opens at its old width');
 });
 
-test('the right column folds to icons from the Scene head or a drag, and any of its icons opens it again', testContext => {
+test('the right column folds to icons from a drag, and any of its icons opens it again; no button folds it', testContext => {
   const ui = mount(testContext);
   const widthGrip = ui.byLabel('Panel width');
-  const foldButton = ui.byLabel('Fold the panel to icons');
+  const fold = () => dragBy(widthGrip, 600, 600 + 284 - 150);
   const rail = ui.byLabel('Folded panel');
   assert.equal(ui.root.dataset.panelRailed, 'false');
-  assert.ok(foldButton.parentNode.className.includes('crucible-studio-dock-head'), 'the fold button is in the Scene head');
+  assert.equal(ui.byLabel('Fold the panel to icons'), undefined, 'a drag or the cards fold it, so there is no fold button');
+  assert.deepEqual(rail.children.map(button => button.getAttribute('aria-label')), ['Scene'], 'and no unfold button: any icon opens it');
 
-  foldButton.click();
+  fold();
   assert.equal(ui.root.dataset.panelRailed, 'true');
   assert.equal(JSON.parse(ui.saved.get('crucible-studio-preferences')).panelRailed, true, 'the fold is kept for the next visit');
   ui.find(rail, element => element.getAttribute?.('aria-label') === 'Scene').click();
@@ -65,14 +66,14 @@ test('the right column folds to icons from the Scene head or a drag, and any of 
   dragBy(widthGrip, 600, 600 - STUDIO_PANEL_RAIL.snapPixels);
   assert.equal(ui.studio.preferences.panelRailed, false, 'a long one opens it');
 
-  foldButton.click();
+  fold();
   const tabList = ui.byLabel('Inspector tabs');
   const lookTab = ui.find(tabList, element => element.dataset?.tab === 'look');
   lookTab.click();
   assert.equal(ui.root.dataset.panelRailed, 'false', 'a tab icon opens the column');
   assert.equal(lookTab.getAttribute('aria-selected'), 'true', 'on that tab');
 
-  foldButton.click();
+  fold();
   dispatch(widthGrip, 'dblclick');
   assert.equal(ui.studio.preferences.panelRailed, false, 'a double click on the edge goes back to the first width, open');
 });
@@ -81,11 +82,11 @@ test('the left column folds to one icon per card and opens from any of them', te
   const ui = mount(testContext);
   const element = ui.dom.document.createElement('div');
   const card = ui.studio.addDockCard({ id: 'agent', title: 'Agent', icon: 'agent', element, side: 'left' }).element;
-  const foldButton = ui.find(card, candidate => candidate.dataset?.panelFold === 'left');
+  assert.equal(ui.find(card, candidate => candidate.dataset?.panelFold), undefined, 'the card head has no fold button');
   const rail = ui.byLabel('Folded left panel');
   assert.deepEqual(rail.children.map(button => [button.getAttribute('aria-label'), button.dataset.icon]), [['Agent', 'agent']]);
 
-  foldButton.click();
+  dragBy(ui.byLabel('Left panel width'), 400, 400 - (284 - 150));
   assert.equal(ui.root.dataset.leftPanelRailed, 'true');
   rail.children[0].click();
   assert.equal(ui.root.dataset.leftPanelRailed, 'false');
@@ -98,9 +99,43 @@ test('the left column folds to one icon per card and opens from any of them', te
   assert.equal(ui.studio.preferences.leftPanelRailed, false);
 });
 
-test('a folded docked column is as wide as its icons, and floating or compact layouts have no fold', () => {
+test('a folded docked column is as wide as its icons', () => {
   const styles = registeredStudioStyles();
   assert.match(styles, /\[data-panel-railed="true"\] \{\s*--studio-dock-side: var\(--studio-panel-rail-width\);/);
   assert.match(styles, /\[data-left-panel-railed="true"\] \{\s*--studio-dock-left: var\(--studio-panel-rail-width\);/);
-  assert.match(styles, /\[data-floating="true"\] \[data-panel-fold\],\s*\.crucible-studio\[data-compact="true"\] \[data-panel-fold\] \{ display: none; \}/);
+});
+
+test('the right column folds by itself once Scene and Properties are both minimized, and an icon opens that card', testContext => {
+  const ui = mount(testContext);
+  const rail = ui.byLabel('Folded panel');
+  ui.byLabel('Minimize Scene').click();
+  assert.equal(ui.root.dataset.panelRailed, 'false', 'one card open keeps the column open');
+  ui.byLabel('Minimize Properties').click();
+  assert.equal(ui.root.dataset.panelRailed, 'true', 'nothing but heads left: it folds');
+  assert.equal(ui.studio.preferences.panelRailed, false, 'the fold follows the cards and is not saved as one');
+  ui.find(rail, element => element.getAttribute?.('aria-label') === 'Scene').click();
+  assert.equal(ui.root.dataset.panelRailed, 'false');
+  assert.equal(ui.studio.preferences.sceneMinimized, false, 'the Scene icon opens the Scene card');
+  assert.equal(ui.studio.preferences.propertiesMinimized, true, 'and leaves Properties as it was');
+
+  ui.byLabel('Minimize Scene').click();
+  const lookTab = ui.find(ui.byLabel('Inspector tabs'), element => element.dataset?.tab === 'look');
+  lookTab.click();
+  assert.equal(ui.root.dataset.panelRailed, 'false');
+  assert.equal(ui.studio.preferences.propertiesMinimized, false, 'a tab icon opens Properties on that tab');
+
+  ui.byLabel('Minimize Properties').click();
+  dragBy(ui.byLabel('Panel width'), 600, 600 - STUDIO_PANEL_RAIL.snapPixels);
+  assert.equal(ui.root.dataset.panelRailed, 'false', 'pulled out, the column opens with its cards');
+  assert.equal(ui.studio.preferences.sceneMinimized, false);
+});
+
+test('the left column folds by itself once its cards are minimized, and the card icon opens it again', testContext => {
+  const ui = mount(testContext);
+  const card = ui.studio.addDockCard({ id: 'agent', title: 'Agent', icon: 'agent', element: ui.dom.document.createElement('div'), side: 'left' }).element;
+  ui.find(card, element => element.getAttribute?.('aria-label') === 'Minimize Agent').click();
+  assert.equal(ui.root.dataset.leftPanelRailed, 'true');
+  ui.byLabel('Folded left panel').children[0].click();
+  assert.equal(ui.root.dataset.leftPanelRailed, 'false');
+  assert.equal(card.dataset.minimized, 'false', 'the icon opens its card');
 });
