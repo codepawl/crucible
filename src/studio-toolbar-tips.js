@@ -31,7 +31,7 @@ export function writeViewChipTitles(viewPresetButtons, projectionPillButton, key
  * Makes the tooltip and gives the rail's buttons their text.
  * `keyOf(actionId)` is the label of an action's key in the keymap now in force; `lastKeyOf` the last of its keys.
  */
-export function createToolbarTooltip({ root, documentReference }, controls, { keyOf, lastKeyOf, toolActions, meshModes, snapState }) {
+export function createToolbarTooltip({ root, documentReference }, controls, { keyOf, lastKeyOf, toolActions, meshModes }) {
   const tooltip = createStudioTooltip({ root, documentReference });
   const tip = (button, readName, hint, readKeys = () => '') => tooltip.describe(button, () => ({ name: readName(), hint, keys: readKeys() }));
   const fixed = name => () => name;
@@ -39,8 +39,6 @@ export function createToolbarTooltip({ root, documentReference }, controls, { ke
     const { name, hint } = TOOL_TIPS[button.dataset.tool];
     tip(button, fixed(name), hint, () => keyOf(toolActions[button.dataset.tool]));
   }
-  tip(controls.snapToggleButton, () => `Snapping ${snapState().enabled ? 'on' : 'off'}`, 'Moves jump to the grid and nearby points.', () => keyOf('snap.toggle'));
-  tip(controls.snapTargetButton, () => `Snap to ${snapState().targetLabel}`, 'Choose what moves snap to.');
   for (const button of controls.meshModeButtons) {
     const { label, action } = meshModes.find(mode => mode.mode === button.dataset.meshMode);
     tip(button, fixed(`${label} select`), MESH_MODE_TIPS[button.dataset.meshMode], () => keyOf(action));

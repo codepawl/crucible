@@ -9,7 +9,6 @@ import { createProportionalGroup, createSnapGroup, createTransformBar, STUDIO_TR
 const CUSTOMIZABLE_GROUPS = Object.freeze(['Transform tool', 'Snapping', 'Edit the scene', 'Show or hide']);
 
 function plainLabel(button) {
-  if (button.dataset.snapTargetButton) return 'Snap target';
   const name = (button.getAttribute('aria-label') ?? '').replace(/\s*\(.*$/, '').replace(/^Snapping (on|off)$/, 'Snapping').replace(/^Show or hide the /, '');
   return `${name.charAt(0).toUpperCase()}${name.slice(1)}`;
 }

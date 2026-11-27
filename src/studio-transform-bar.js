@@ -125,13 +125,13 @@ export function createSnapGroup({ createIconButton, createIcon, preferences, set
     const readout = documentReference.createElement('span');
     readout.className = 'crucible-studio-transform-readout';
     readout.setAttribute('aria-hidden', 'true');
-    const chevron = createIconButton(documentReference, 'chevron', 'Snapping options', { dataset: { transformBar: 'snap-options' }, attributes: { 'aria-haspopup': 'true' } });
+    const chevron = createIconButton(documentReference, 'expand', 'Snapping options', { dataset: { transformBar: 'snap-options' }, attributes: { 'aria-haspopup': 'true' } });
     chevron.prepend(readout);
     const panel = documentReference.createElement('div');
     panel.className = 'crucible-studio-bar-popover crucible-studio-island';
     panel.setAttribute('role', 'group');
     panel.setAttribute('aria-label', 'Snapping options');
-    const popover = attachBarPopover({ documentReference, bar, button: chevron, panel });
+    const popover = attachBarPopover({ documentReference, bar, button: chevron, panel, opens: 'below' });
 
     const targets = createChoiceList({
       documentReference,
@@ -199,7 +199,7 @@ export function createProportionalGroup({ createIconButton, isAvailable, isEnabl
   return ({ documentReference }) => {
     const toggleButton = createIconButton(documentReference, 'proportional', 'Proportional editing', { attributes: { 'aria-pressed': 'false' }, dataset: { transformBar: 'proportional' } });
     toggleButton.addEventListener('click', () => toggle());
-    const chevron = createIconButton(documentReference, 'chevron', 'Falloff and size of proportional editing', { attributes: { popovertarget: popoverId }, dataset: { transformBar: 'proportional-options' } });
+    const chevron = createIconButton(documentReference, 'falloffSize', 'Falloff and size of proportional editing', { attributes: { popovertarget: popoverId }, dataset: { transformBar: 'proportional-options' } });
     chevron.addEventListener('click', () => onOpenOptions(chevron), true);
     let shown = '';
     function sync() {

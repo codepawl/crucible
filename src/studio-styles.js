@@ -366,32 +366,24 @@ export const STUDIO_CSS = `
 .crucible-studio-silhouette-colour {
   flood-color: var(--studio-accent);
 }
-/* Both layers use the full accent with a ring of the viewport's own dark outside it, so the outline reads on light and
-   dark surfaces alike. The viewport is dark in both themes, so the ring takes the trace-edge dark and never the UI
-   theme's --studio-bg, which would glow pale on the floor in the light theme. The active object's outline is the
-   wider one (4 px against 2 px: the filters round the thin ring to 2 px, so 3 against 1.5 drew as 3 against 2). */
-.crucible-studio-silhouette-casing {
-  flood-color: var(--studio-trace-edge);
+/* The selection is a thin line with nothing round it: the active object 2 px in the accent, the rest of the selection
+   1 px in a deeper shade of it, so the two read apart by colour. */
+.crucible-studio {
+  --studio-selection-others: color-mix(in srgb, var(--studio-accent) 70%, #000);
+}
+.crucible-studio-silhouette-colour[data-layer="others"] {
+  flood-color: var(--studio-selection-others);
 }
 .crucible-studio-selection-outline {
   fill: none;
   stroke: var(--studio-accent);
-  stroke-width: 4;
+  stroke-width: 2;
   stroke-linejoin: round;
   pointer-events: none;
 }
 .crucible-studio-selection-outline[data-layer="others"] {
-  stroke-width: 2;
-}
-.crucible-studio-selection-outline-casing {
-  fill: none;
-  stroke: var(--studio-trace-edge);
-  stroke-width: 6;
-  stroke-linejoin: round;
-  pointer-events: none;
-}
-.crucible-studio-selection-outline-casing[data-layer="others"] {
-  stroke-width: 4;
+  stroke: var(--studio-selection-others);
+  stroke-width: 1;
 }
 /* The axis widget stands at the top right of the viewport, beside the panel column. Floating, that is left of the
    Scene card, level with its top and one edge gap from it; --studio-gizmo-clear is the room the cards take. */
@@ -1146,7 +1138,6 @@ export const STUDIO_CSS = `
 .crucible-studio-popover button[role="menuitemcheckbox"][aria-checked="true"]::before {
   background: var(--studio-text);
 }
-#crucible-studio-pop-snap button { padding-inline-end: var(--studio-space-24); }
 .crucible-studio-menus {
   display: flex;
   align-items: center;
@@ -1203,12 +1194,12 @@ export const STUDIO_CSS = `
   gap: 2px;
 }
 .crucible-studio-group[data-mesh-group] button[aria-pressed="true"],
-.crucible-studio button[data-snap-toggle][aria-pressed="true"] {
+.crucible-studio button[data-transform-bar="snap"][aria-pressed="true"] {
   background: color-mix(in srgb, var(--studio-accent) 28%, transparent);
   color: var(--studio-accent);
 }
 /* The magnet is filled while snapping is on, so the state is a shape and not only a colour. */
-.crucible-studio button[data-snap-toggle][aria-pressed="true"] svg {
+.crucible-studio button[data-transform-bar="snap"][aria-pressed="true"] svg {
   fill: currentColor;
 }
 /* What the three mode icons draw over their square. */

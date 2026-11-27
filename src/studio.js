@@ -648,34 +648,17 @@ function appendRotationSweep(documentReference, gizmoSvg, sweep) {
 // The flight to a framed object: long enough to follow, short enough never to wait for.
 const FLIGHT_MILLISECONDS = 320;
 const SILHOUETTE_FILTER_ID = 'crucible-studio-silhouette';
-// The active object is outlined thicker than the rest of the selection: the two read apart by width, and both keep the full accent.
-const SILHOUETTE_EDGE_PIXELS = { active: 4, others: 2 };
-// A ring of the viewport's dark on each side of the accent (the shape's own edge pixels inside, the ground outside), so the
-// outline holds on a surface as light as the accent, such as a cream model, and on a dark one.
-const SILHOUETTE_CASING_PIXELS = 1;
+// A thin line in the accent marks the selection; the active object's line is a little wider than the rest of the selection.
+const SILHOUETTE_EDGE_PIXELS = { active: 2, others: 1 };
 
-// The steps that turn a filled shape into its outline: the accent ring just outside the shape, with the casing on both sides of it.
+// The steps that turn a filled shape into its outline: the accent ring just outside the shape.
 function silhouetteFilterSteps(documentReference, layer) {
   const edgePixels = SILHOUETTE_EDGE_PIXELS[layer];
-  const merge = createSvgElement(documentReference, 'feMerge');
-  merge.append(
-    createSvgElement(documentReference, 'feMergeNode', { in: 'casing' }),
-    createSvgElement(documentReference, 'feMergeNode', { in: 'innerCasing' }),
-    createSvgElement(documentReference, 'feMergeNode', { in: 'ring' }),
-  );
   return [
     createSvgElement(documentReference, 'feMorphology', { in: 'SourceAlpha', operator: 'dilate', radius: edgePixels, result: 'grown' }),
     createSvgElement(documentReference, 'feComposite', { in: 'grown', in2: 'SourceAlpha', operator: 'out', result: 'edge' }),
     createSvgElement(documentReference, 'feFlood', { class: 'crucible-studio-silhouette-colour', 'data-layer': layer, result: 'colour' }),
     createSvgElement(documentReference, 'feComposite', { in: 'colour', in2: 'edge', operator: 'in', result: 'ring' }),
-    createSvgElement(documentReference, 'feMorphology', { in: 'SourceAlpha', operator: 'dilate', radius: edgePixels + SILHOUETTE_CASING_PIXELS, result: 'wide' }),
-    createSvgElement(documentReference, 'feComposite', { in: 'wide', in2: 'grown', operator: 'out', result: 'casingEdge' }),
-    createSvgElement(documentReference, 'feFlood', { class: 'crucible-studio-silhouette-casing', result: 'casingColour' }),
-    createSvgElement(documentReference, 'feComposite', { in: 'casingColour', in2: 'casingEdge', operator: 'in', result: 'casing' }),
-    createSvgElement(documentReference, 'feMorphology', { in: 'SourceAlpha', operator: 'erode', radius: SILHOUETTE_CASING_PIXELS, result: 'shrunk' }),
-    createSvgElement(documentReference, 'feComposite', { in: 'SourceAlpha', in2: 'shrunk', operator: 'out', result: 'innerEdge' }),
-    createSvgElement(documentReference, 'feComposite', { in: 'casingColour', in2: 'innerEdge', operator: 'in', result: 'innerCasing' }),
-    merge,
   ];
 }
 
@@ -699,7 +682,7 @@ function appendSelectionSilhouette(documentReference, gizmoSvg, triangles, layer
       bottom = Math.max(bottom, triangles[offset + corner + 1]);
     }
   }
-  const margin = SILHOUETTE_EDGE_PIXELS[layer] + SILHOUETTE_CASING_PIXELS + 2;
+  const margin = SILHOUETTE_EDGE_PIXELS[layer] + 2;
   const filter = createSvgElement(documentReference, 'filter', {
     id: filterId,
     filterUnits: 'userSpaceOnUse',
@@ -805,10 +788,7 @@ function appendHullOutline(documentReference, gizmoSvg, points, active) {
     'data-layer': active ? 'active' : 'others',
     points: points.map(point => `${point[0].toFixed(1)},${point[1].toFixed(1)}`).join(' '),
   };
-  gizmoSvg.append(
-    createSvgElement(documentReference, 'polygon', { class: 'crucible-studio-selection-outline-casing', ...attributes }),
-    createSvgElement(documentReference, 'polygon', { class: 'crucible-studio-selection-outline', ...attributes }),
-  );
+  gizmoSvg.append(createSvgElement(documentReference, 'polygon', { class: 'crucible-studio-selection-outline', ...attributes }));
 }
 
 // Over a mask that outlines the whole selection: the active object at its own width, from its shape when it fits the
@@ -1421,36 +1401,8 @@ export function createStudio(container, {
     className: 'crucible-studio-popover',
     attributes: { popover: 'auto' },
   }, ...items);
-  // Snapping is a state, not a tool: the magnet turns it on or off, the button under it names what it snaps to.
+  // Snapping is a state, not a tool: the magnet on the transform bar turns it on or off, and its options name what it snaps to.
   const snapTargetOf = id => SNAP_TARGETS.find(target => target.id === id) ?? SNAP_TARGETS[0];
-  const snapToggleButton = createKeyedIconButton('snap', () => `Snapping ${preferences.snapEnabled ? 'on' : 'off'} (${keyLabel(keymap, 'snap.toggle')})`, {
-    dataset: { snapToggle: 'true' },
-    attributes: { 'aria-pressed': preferences.snapEnabled ? 'true' : 'false' },
-  });
-  const snapTargetButton = createIconButton(documentReference, snapTargetOf(preferences.snapTarget).icon, `Snap to ${snapTargetOf(preferences.snapTarget).label}`, {
-    dataset: { snapTargetButton: 'true' },
-    attributes: { popovertarget: 'crucible-studio-pop-snap', 'aria-haspopup': 'menu' },
-  });
-  const snapTargetItems = SNAP_TARGETS.map(target => {
-    const item = createMenuItem(target.label, '', () => {
-      setPreferences({ snapTarget: target.id, snapEnabled: true });
-      announce(`Snapping to ${target.label}`);
-    }, target.icon);
-    item.dataset.snapTarget = target.id;
-    item.setAttribute('role', 'menuitemcheckbox');
-    return item;
-  });
-  const snapPopover = createMenuPopover('crucible-studio-pop-snap', ...snapTargetItems);
-  function syncSnapUi() {
-    const target = snapTargetOf(preferences.snapTarget);
-    snapToggleButton.setAttribute('aria-pressed', preferences.snapEnabled ? 'true' : 'false');
-    setButtonIcon(snapToggleButton, 'snap', `Snapping ${preferences.snapEnabled ? 'on' : 'off'} (${keyLabel(keymap, 'snap.toggle')})`);
-    setButtonIcon(snapTargetButton, target.icon, `Snap to ${target.label}`);
-    for (const item of snapTargetItems) {
-      item.setAttribute('aria-checked', item.dataset.snapTarget === target.id ? 'true' : 'false');
-    }
-  }
-  snapToggleButton.addEventListener('click', () => toggleSnapping());
   function toggleSnapping() {
     setPreference('snapEnabled', !preferences.snapEnabled);
     announce(preferences.snapEnabled ? `Snapping on, to ${snapTargetOf(preferences.snapTarget).label}` : 'Snapping off');
@@ -1773,7 +1725,7 @@ export function createStudio(container, {
     startMenuGroup(importAndExportRows[0]),
     ...importAndExportRows.slice(1),
   );
-  for (const popoverElement of [newPopover, addPopover, editPopover, objectPopover, ...viewportMenus.popovers, ...meshMenus.popovers, applyMenus.applyPopover, applyMenus.originPopover, viewPopover, helpPopover, snapPopover]) {
+  for (const popoverElement of [newPopover, addPopover, editPopover, objectPopover, ...viewportMenus.popovers, ...meshMenus.popovers, applyMenus.applyPopover, applyMenus.originPopover, viewPopover, helpPopover]) {
     popoverElement.addEventListener('click', event => {
       const clickedButton = event.target.closest?.('button');
       if (clickedButton && !clickedButton.dataset.keepsMenu) popoverElement.hidePopover?.();
@@ -1823,7 +1775,6 @@ export function createStudio(container, {
     applyMenus.originPopover,
     viewPopover,
     helpPopover,
-    snapPopover,
   );
 
   // A hover switch is instant: the bar says so while one menu hides and the next shows, a style read makes the browser
@@ -1851,9 +1802,11 @@ export function createStudio(container, {
     menuPopover.addEventListener('toggle', event => menuButton.setAttribute('aria-expanded', event.newState === 'open' ? 'true' : 'false'));
   }
 
-  function bindPopoverAnchor(triggerButton, popoverElement, { beside = false, topOffset = 8 } = {}) {
+  // `beside` may be a function, for a popover that opens beside one trigger and below another.
+  function bindPopoverAnchor(triggerButton, popoverElement, { beside: besideOption = false, topOffset = 8 } = {}) {
     popoverElement.addEventListener('beforetoggle', event => {
       if (event.newState !== 'open') return;
+      const beside = typeof besideOption === 'function' ? besideOption() : besideOption;
       const rectangle = (typeof triggerButton === 'function' ? triggerButton() : triggerButton).getBoundingClientRect();
       const viewportWidth = documentReference.defaultView?.innerWidth ?? 1280;
       const viewportHeight = documentReference.defaultView?.innerHeight ?? 800;
@@ -1884,7 +1837,6 @@ export function createStudio(container, {
   bindPopoverAnchor(() => addMenuAnchor, addPopover, { beside: true });
   bindPopoverAnchor(aiSyncMenuButton, aiSyncPopover);
   // The menu's top edge is the top edge of the button that opens it.
-  bindPopoverAnchor(snapTargetButton, snapPopover, { beside: true, topOffset: 0 });
 
   // Left Outliner + Material Palette Dock
   const outlinerSearch = createElement(documentReference, 'input', { type: 'search', placeholder: 'Find an object', attributes: { 'aria-label': 'Filter the scene list' } });
@@ -2075,7 +2027,7 @@ export function createStudio(container, {
   // settings and the popover are made with the editor (studio-proportional.js loads on the first Tab).
   const PROPORTIONAL_POPOVER_ID = 'crucible-studio-pop-proportional';
   const proportionalButton = createKeyedIconButton('proportional', () => `Proportional editing (${keyLabel(keymap, 'mesh.proportional')})`, { dataset: { proportional: 'toggle' }, attributes: { 'aria-pressed': 'false' } });
-  const proportionalMenuButton = createIconButton(documentReference, 'chevron', 'Falloff and size of proportional editing', { dataset: { proportional: 'menu' }, attributes: { popovertarget: PROPORTIONAL_POPOVER_ID } });
+  const proportionalMenuButton = createIconButton(documentReference, 'falloffSize', 'Falloff and size of proportional editing', { dataset: { proportional: 'menu' }, attributes: { popovertarget: PROPORTIONAL_POPOVER_ID } });
   proportionalButton.addEventListener('click', () => toggleProportional());
   const meshToolsButton = createIconButton(documentReference, 'more', 'Mesh tools', { dataset: { meshTools: 'true' }, attributes: { popovertarget: 'crucible-studio-pop-mesh-tools', 'aria-haspopup': 'menu' } });
   bindPopoverAnchor(meshToolsButton, meshMenus.meshToolsPopover, { beside: true });
@@ -2146,7 +2098,6 @@ export function createStudio(container, {
   });
 
   const toolGroup = createElement(documentReference, 'div', { className: 'crucible-studio-group', attributes: { role: 'group', 'aria-label': 'Transform tool' } }, ...toolButtons);
-  const snapGroup = createElement(documentReference, 'div', { className: 'crucible-studio-group', attributes: { role: 'group', 'aria-label': 'Snapping' } }, snapToggleButton, snapTargetButton);
   const toolbarElement = createElement(
     documentReference,
     'div',
@@ -2155,20 +2106,18 @@ export function createStudio(container, {
       attributes: { role: 'toolbar', focusgroup: 'toolbar wrap', 'aria-orientation': 'vertical', 'aria-label': 'Tools', 'aria-controls': canvas.id },
     },
     toolGroup,
-    snapGroup,
     meshModeGroup,
     createElement(documentReference, 'div', { className: 'crucible-studio-group', attributes: { role: 'group', 'aria-label': 'Edit the scene' } }, addMenuButton, undoButton, redoButton),
     // Above the line: what changes the scene. Below it: what only shows or hides parts of Studio.
     createElement(documentReference, 'div', { className: 'crucible-studio-toolbar-rule', attributes: { role: 'separator', 'aria-orientation': 'horizontal' } }),
     createElement(documentReference, 'div', { className: 'crucible-studio-group', attributes: { role: 'group', 'aria-label': 'Show or hide' } }, gridButton, seeThroughButton, panelToggles.leftButton, toggleDocksButton, panelToggles.agentButton),
   );
-  const tooltip = createToolbarTooltip({ root, documentReference }, { toolButtons, meshModeButtons, meshObjectButton, proportionalButton, proportionalMenuButton, meshToolsButton, snapToggleButton, snapTargetButton, addMenuButton, undoButton, redoButton, gridButton, seeThroughButton, toggleDocksButton, leftPanelButton: panelToggles.leftButton, agentButton: panelToggles.agentButton, duplicateButton, deleteButton, frameButton }, {
+  const tooltip = createToolbarTooltip({ root, documentReference }, { toolButtons, meshModeButtons, meshObjectButton, proportionalButton, proportionalMenuButton, meshToolsButton, addMenuButton, undoButton, redoButton, gridButton, seeThroughButton, toggleDocksButton, leftPanelButton: panelToggles.leftButton, agentButton: panelToggles.agentButton, duplicateButton, deleteButton, frameButton }, {
     keyOf: actionId => keyLabel(keymap, actionId),
     lastKeyOf: actionId => lastKeyLabel(keymap, actionId),
     toolActions: TOOL_ACTION_BY_TOOL, meshModes: MESH_MODES,
-    snapState: () => ({ enabled: preferences.snapEnabled, targetLabel: snapTargetOf(preferences.snapTarget).label }),
   });
-  wireRovingFocusFallback(toolbarElement, [...toolButtons, snapToggleButton, snapTargetButton, addMenuButton, undoButton, redoButton, gridButton, seeThroughButton, panelToggles.leftButton, toggleDocksButton, panelToggles.agentButton], { vertical: true });
+  wireRovingFocusFallback(toolbarElement, [...toolButtons, addMenuButton, undoButton, redoButton, gridButton, seeThroughButton, panelToggles.leftButton, toggleDocksButton, panelToggles.agentButton], { vertical: true });
 
   const { viewPresetButtons, projectionPillButton, viewCubeElement } = createViewChips({ documentReference, createElement, controller, announce });
 
@@ -2594,7 +2543,7 @@ export function createStudio(container, {
     showInspectorTitle: (exporting, tabId) => showInspectorTitle(exporting, tabId),
     syncPropertyPanels: () => syncPropertyPanels(),
     requestFrame: () => requestFrame(),
-    getToolbarControls: () => ({ toolButtons, toolGroup, snapToggleButton, snapTargetButton, snapGroup, addMenuButton, seeThroughButton, shotLockedControls, gridButton }),
+    getToolbarControls: () => ({ toolButtons, toolGroup, addMenuButton, seeThroughButton, shotLockedControls, gridButton }),
     preferenceStorage,
     getFileContext: () => ({ filePath: activeFilePath, fileName: activeFileName }),
   });
@@ -2995,7 +2944,6 @@ export function createStudio(container, {
       snapTarget: preferences.snapTarget,
       lengthUnit: preferences.lengthUnit,
     });
-    syncSnapUi();
     applyTheme();
     applyPerformance();
     if (preferences.numberPad) numpadNotice.hide();
@@ -5330,7 +5278,7 @@ export function createStudio(container, {
       });
       proportionalPopover = createProportionalPopover({ documentReference, settings: proportional, popoverId: PROPORTIONAL_POPOVER_ID });
       root.append(proportionalPopover.popover);
-      bindPopoverAnchor(() => viewportBars.proportionalAnchor, proportionalPopover.popover, { beside: true });
+      bindPopoverAnchor(() => viewportBars.proportionalAnchor, proportionalPopover.popover, { beside: () => viewportBars.proportionalAnchor === proportionalMenuButton });
       meshEditor = createMeshEditor({ controller, announce, getRenderer: () => renderer, proportional });
       meshEditor.setSeeThrough(seeThrough);
       faceToolInput = createFaceToolInput({ documentReference, editor: meshEditor, localCoordinates, onChange: updateMeshSelectionView });

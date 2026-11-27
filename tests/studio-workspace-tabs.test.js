@@ -92,7 +92,6 @@ test('each workspace shows only its fixed set of panels and left-rail tools', te
   const ui = mount(testContext);
   const visiblePanels = () => STUDIO_TABS.filter(id => !ui.tab(id).hasAttribute('hidden'));
   const visibleTools = () => STUDIO_TOOLS.filter(id => !ui.tool(id).hasAttribute('hidden'));
-  const snapVisible = () => !byDataset(ui.root, 'snapToggle', 'true').hasAttribute('hidden');
   const addVisible = () => !byLabel(ui.root, 'Add an object or a light').hasAttribute('hidden');
   const seeThroughVisible = () => !ui.root.querySelector('[data-icon="seeThrough"]')?.closest('button')
     ? !byLabel(ui.root, 'See through the surface (Alt+Z)').hasAttribute('hidden')
@@ -101,7 +100,6 @@ test('each workspace shows only its fixed set of panels and left-rail tools', te
   assert.equal(ui.studio.activeWorkspace, 'build');
   assert.deepEqual(visiblePanels(), PROPERTY_TABS);
   assert.deepEqual(visibleTools(), ['select', 'translate', 'rotate', 'scale']);
-  assert.equal(snapVisible(), true);
   assert.equal(addVisible(), true);
   assert.equal(seeThroughVisible(), true);
 
@@ -109,7 +107,6 @@ test('each workspace shows only its fixed set of panels and left-rail tools', te
   assert.equal(ui.studio.activeWorkspace, 'look');
   assert.deepEqual(visiblePanels(), PROPERTY_TABS);
   assert.deepEqual(visibleTools(), ['select', 'translate']);
-  assert.equal(snapVisible(), true);
   assert.equal(addVisible(), true);
   assert.equal(seeThroughVisible(), false);
 
@@ -117,7 +114,6 @@ test('each workspace shows only its fixed set of panels and left-rail tools', te
   assert.equal(ui.studio.activeWorkspace, 'animate');
   assert.deepEqual(visiblePanels(), PROPERTY_TABS);
   assert.deepEqual(visibleTools(), ['select', 'translate', 'rotate', 'scale']);
-  assert.equal(snapVisible(), true);
   assert.equal(addVisible(), true);
   assert.equal(seeThroughVisible(), false);
 
@@ -125,11 +121,9 @@ test('each workspace shows only its fixed set of panels and left-rail tools', te
   assert.equal(ui.studio.activeWorkspace, 'export');
   assert.deepEqual(visiblePanels(), ['export']);
   assert.deepEqual(visibleTools(), []);
-  assert.equal(snapVisible(), false);
   assert.equal(addVisible(), false);
   assert.equal(seeThroughVisible(), false);
   assert.equal(byLabel(ui.root, 'Transform tool').hasAttribute('hidden'), true);
-  assert.equal(byLabel(ui.root, 'Snapping').hasAttribute('hidden'), true);
   assert.throws(() => syncWorkspaceToolbar(null, {}), TypeError);
 });
 

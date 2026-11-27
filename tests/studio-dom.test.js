@@ -3329,12 +3329,12 @@ test('the rail keeps scene tools above one line and the show and hide switches b
   // The grip, the customize button and its list belong to the strip as a bar, not to its rows.
   const rows = toolbar.children.filter(child => !isBarChrome(child)).map(child => child.getAttribute('role') === 'separator' ? 'line' : child.getAttribute('aria-label'));
   // The mesh selection modes are in the rail but hidden until edit mode starts.
-  assert.deepEqual(rows, ['Transform tool', 'Snapping', 'Mesh selection', 'Edit the scene', 'line', 'Show or hide']);
+  assert.deepEqual(rows, ['Transform tool', 'Mesh selection', 'Edit the scene', 'line', 'Show or hide']);
   const rowElements = toolbar.children.filter(child => !isBarChrome(child));
-  assert.equal(rowElements[2].hidden, true);
+  assert.equal(rowElements[1].hidden, true);
   const below = rowElements.at(-1).children.map(button => button.getAttribute('aria-label'));
   assert.deepEqual(below, ['Show or hide the grid', 'See through the surface (Alt+Z)', 'Show or hide the left panel', 'Show or hide the right panel', 'Show or hide the AI']);
-  const above = rowElements[3].children.map(button => button.dataset.icon);
+  const above = rowElements[2].children.map(button => button.dataset.icon);
   assert.deepEqual(above, ['add', 'undo', 'redo']);
 });
 
@@ -5979,53 +5979,68 @@ test('Maya and Cinema 4D navigate with Alt and a mouse button, and the Blender k
   assert.notDeepEqual(ui.controller.scene.camera.eye, eyeBefore, 'the Blender middle drag orbits');
 });
 
-// Snapping is a state on the rail, not a tool (#3342).
+// Snapping is a state on the transform bar, not a tool (#3342): the magnet turns it on, its options open below the bar.
 function snapParts(ui) {
+  const bar = ui.root.querySelector('.crucible-studio-transform-bar');
   return {
-    toggle: byDataset(ui.root, 'snapToggle', 'true'),
-    targetButton: byDataset(ui.root, 'snapTargetButton', 'true'),
-    popover: ui.root.querySelector('#crucible-studio-pop-snap'),
+    bar,
+    toggle: byDataset(bar, 'transformBar', 'snap'),
+    optionsButton: byDataset(bar, 'transformBar', 'snap-options'),
+    panel: bar.descendants().find(element => element.className?.includes?.('crucible-studio-bar-popover') && element.getAttribute('aria-label') === 'Snapping options'),
   };
 }
+const snapChoices = panel => panel.descendants().filter(element => element.dataset?.choice !== undefined);
 
-test('the magnet toggle and its target menu sit on the rail, lit when on, and are kept for the next visit (#3342)', testContext => {
+test('the magnet and its targets sit on the transform bar, lit when on, and are kept for the next visit (#3342)', testContext => {
   const saved = new Map();
   const preferenceStorage = { getItem: key => saved.get(key) ?? null, setItem: (key, value) => saved.set(key, value) };
   const ui = mountStudio(testContext, { preferenceStorage });
-  const { toggle, targetButton, popover } = snapParts(ui);
+  const { toggle, panel } = snapParts(ui);
   assert.equal(toggle.dataset.icon, 'snap');
   assert.equal(toggle.getAttribute('aria-pressed'), 'false');
-  assert.match(toggle.getAttribute('aria-label'), /^Snapping off \(Shift\+Tab\)$/);
-  assert.equal(targetButton.getAttribute('aria-label'), 'Snap to Increment');
-  assert.deepEqual(popover.querySelectorAll('button').map(item => [item.textContent, item.dataset.snapTarget, item.querySelector('svg') !== null]), [
+  assert.match(toggle.getAttribute('aria-label'), /^Snapping \(Shift\+Tab\)$/);
+  assert.deepEqual(snapChoices(panel).map(item => [item.textContent, item.dataset.choice, item.querySelector('svg') !== null]), [
     ['Increment', 'increment', true],
     ['Vertex', 'vertex', true],
     ['Face', 'face', true],
   ]);
-  assert.deepEqual(popover.querySelectorAll('button').map(item => item.getAttribute('aria-checked')), ['true', 'false', 'false']);
-  assert.ok(STUDIO_CSS.includes('button[data-snap-toggle][aria-pressed="true"] svg'), 'the lit magnet is filled, not only tinted');
+  assert.deepEqual(snapChoices(panel).map(item => item.getAttribute('aria-pressed')), ['true', 'false', 'false']);
+  assert.ok(STUDIO_CSS.includes('button[data-transform-bar="snap"][aria-pressed="true"] svg'), 'the lit magnet is filled, not only tinted');
 
   toggle.click();
+  ui.studio.renderNow();
   assert.equal(toggle.getAttribute('aria-pressed'), 'true');
   assert.equal(ui.controller.interactionSettings.snapEnabled, true);
-  assert.match(toggle.getAttribute('aria-label'), /^Snapping on/);
   assert.equal(ui.status(), 'Snapping on, to Increment');
 
-  byText(popover, 'Vertex').click();
+  byText(panel, 'Vertex').click();
+  ui.studio.renderNow();
   assert.equal(ui.controller.interactionSettings.snapTarget, 'vertex');
-  assert.equal(targetButton.dataset.icon, 'meshVertex');
-  assert.equal(targetButton.getAttribute('aria-label'), 'Snap to Vertex');
-  assert.deepEqual(popover.querySelectorAll('button').map(item => item.getAttribute('aria-checked')), ['false', 'true', 'false']);
+  assert.deepEqual(snapChoices(panel).map(item => item.getAttribute('aria-pressed')), ['false', 'true', 'false']);
 
   const next = mountStudio(testContext, { preferenceStorage, sharedDom: ui.dom });
   const nextParts = snapParts(next);
+  next.studio.renderNow();
   assert.equal(nextParts.toggle.getAttribute('aria-pressed'), 'true', 'the state comes back');
-  assert.equal(nextParts.targetButton.getAttribute('aria-label'), 'Snap to Vertex', 'and so does the target');
   assert.deepEqual([next.controller.interactionSettings.snapEnabled, next.controller.interactionSettings.snapTarget], [true, 'vertex']);
 
   next.button('Reset settings').click();
+  next.studio.renderNow();
   assert.equal(nextParts.toggle.getAttribute('aria-pressed'), 'false', 'Reset turns snapping off');
-  assert.equal(nextParts.targetButton.getAttribute('aria-label'), 'Snap to Increment', 'and back to Increment');
+  assert.deepEqual(snapChoices(nextParts.panel).map(item => item.getAttribute('aria-pressed')), ['true', 'false', 'false'], 'and back to Increment');
+});
+
+test('the tool strip has no snapping controls, and the snapping options open below the bar under their button', testContext => {
+  const ui = mountStudio(testContext);
+  const { optionsButton, panel } = snapParts(ui);
+  assert.equal(ui.root.querySelector('.crucible-studio-toolbar').descendants().some(element => element.getAttribute?.('aria-label') === 'Snapping' || element.dataset?.icon === 'snap'), false, 'no snapping on the tool strip');
+  assert.equal(ui.root.querySelector('#crucible-studio-pop-snap'), null);
+  assert.equal(optionsButton.dataset.icon, 'expand', 'the chevron points down');
+  assert.equal(panel.dataset.opens, 'below');
+  optionsButton.click();
+  assert.equal(panel.hidden, false);
+  assert.equal(panel.dataset.upward, 'false', 'a bar at the top opens its panel downward');
+  assert.match(STUDIO_CSS, /\[data-opens="below"\] \{\s*inset-block-start: calc\(100% \+ 8px\)/);
 });
 
 test('Shift+Tab toggles snapping from the page or the canvas, and leaves Tab to the browser anywhere else (#3342)', testContext => {
@@ -6328,16 +6343,6 @@ test('the window losing focus during a handle drag lets go of Ctrl, and a cancel
   assert.equal(heroX(), start, 'a later Ctrl release or blur moves nothing');
   dispatch(ui.canvas, 'pointerup', ui.clientPoint(along(handles.handleLength)));
   assert.equal(heroX(), start);
-});
-
-test('the target button always shows the icon of the active target, open or closed (#3342)', testContext => {
-  const ui = mountStudio(testContext);
-  const { targetButton, popover } = snapParts(ui);
-  assert.equal(targetButton.dataset.icon, 'grid');
-  popover.showPopover();
-  assert.equal(targetButton.dataset.icon, 'grid', 'opening the menu is not a different glyph');
-  byDataset(popover, 'snapTarget', 'vertex').click();
-  assert.equal(targetButton.dataset.icon, 'meshVertex', 'choosing a target changes it for good');
 });
 
 function makeFiveEdits(ui) {

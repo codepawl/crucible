@@ -11,7 +11,7 @@ export const BASE_STUDIO_WORKSPACES = Object.freeze([
     id: 'build',
     label: 'Build',
     icon: 'node',
-    tools: Object.freeze(['select', 'translate', 'rotate', 'scale', 'snap', 'add', 'undo', 'redo', 'grid', 'seeThrough', 'panels']),
+    tools: Object.freeze(['select', 'translate', 'rotate', 'scale', 'add', 'undo', 'redo', 'grid', 'seeThrough', 'panels']),
     allowsMeshEdit: true,
     showsOutliner: true,
     showsTimeline: false,
@@ -20,7 +20,7 @@ export const BASE_STUDIO_WORKSPACES = Object.freeze([
     id: 'look',
     label: 'Look',
     icon: 'material',
-    tools: Object.freeze(['select', 'translate', 'snap', 'add', 'undo', 'redo', 'grid', 'panels']),
+    tools: Object.freeze(['select', 'translate', 'add', 'undo', 'redo', 'grid', 'panels']),
     allowsMeshEdit: false,
     showsOutliner: true,
     showsTimeline: false,
@@ -29,7 +29,7 @@ export const BASE_STUDIO_WORKSPACES = Object.freeze([
     id: 'animate',
     label: 'Animate',
     icon: 'play',
-    tools: Object.freeze(['select', 'translate', 'rotate', 'scale', 'snap', 'add', 'undo', 'redo', 'grid', 'panels']),
+    tools: Object.freeze(['select', 'translate', 'rotate', 'scale', 'add', 'undo', 'redo', 'grid', 'panels']),
     allowsMeshEdit: false,
     showsOutliner: true,
     showsTimeline: true,
@@ -73,10 +73,6 @@ export function syncWorkspaceToolbar(workspace, controls) {
     button.toggleAttribute('hidden', !allowedTools.has(button.dataset.tool));
   }
   controls.toolGroup.toggleAttribute('hidden', controls.toolButtons.every(button => button.hasAttribute('hidden')));
-  const showSnap = allowedTools.has('snap');
-  controls.snapToggleButton.toggleAttribute('hidden', !showSnap);
-  controls.snapTargetButton.toggleAttribute('hidden', !showSnap);
-  controls.snapGroup.toggleAttribute('hidden', !showSnap);
   controls.addMenuButton.toggleAttribute('hidden', !allowedTools.has('add'));
   controls.seeThroughButton.toggleAttribute('hidden', !allowedTools.has('seeThrough'));
   for (const control of [...controls.shotLockedControls, controls.gridButton]) {
