@@ -1203,6 +1203,8 @@ test('keyboard shortcuts edit, undo, redo, duplicate and delete from anywhere in
   assert.equal(ui.studio.exportRecipe().nodes.some(node => node.id === copyId), false);
   ui.selectRow('orb');
   press('Backspace');
+  assert.ok(ui.studio.exportRecipe().nodes.some(node => node.id === 'orb'), 'a delete from Backspace waits a moment for an input method');
+  ui.dom.runTimers();
   assert.equal(ui.studio.exportRecipe().nodes.some(node => node.id === 'orb'), false);
   assert.equal(ui.status(), 'Deleted node');
 

@@ -38,6 +38,7 @@ import { STUDIO_GIZMO_PIXELS, STUDIO_PREFERENCE_CHOICES, STUDIO_PREFERENCE_DEFAU
 import { createOutlineMask } from './studio-outline-mask.js';
 import { createPanelGrips } from './studio-panel-grips.js';
 import { createPanelRail } from './studio-panel-rail.js';
+import { createInputMethodGuard, watchCanvasFocusSource } from './studio-keyboard-guards.js';
 import { leadWithActionIcon, STUDIO_ACTION_ICONS, STUDIO_BRAND_ICON_NAMES, STUDIO_FILLED_ICON_NAMES, STUDIO_ICON_ACCENTS, STUDIO_LIGHT_ICONS, STUDIO_NOTICE_ICONS, STUDIO_PRIMITIVE_ICONS, studioIconPath } from './studio-icons.js';
 import { createPropertyLine, createPropertyPanel } from './studio-property-panel.js';
 import './studio-features.js';
@@ -1943,6 +1944,7 @@ export function createStudio(container, {
     tabIndex: 0,
     attributes: { 'aria-label': '3D viewport. Click to select, drag to orbit, scroll to zoom.' },
   });
+  const stopWatchingCanvasFocus = watchCanvasFocusSource(canvas, () => root.dataset.input);
   if (!canvas.id) {
     canvas.id = `crucible-studio-canvas-${Math.random().toString(36).slice(2, 8)}`;
   }
@@ -5581,6 +5583,7 @@ export function createStudio(container, {
 
   // In edit mode these keys of the normal context still work; every other one would act on the whole object.
   const MESH_EDIT_PASS_THROUGH = new Set(['edit.undo', 'edit.redo', 'file.open', 'file.save', 'file.saveAs', 'settings.open', 'help.shortcuts', 'snap.toggle', 'view.frame', 'view.front', 'view.right', 'view.back', 'view.left', 'view.top', 'view.projection', 'view.properties', 'view.agent', 'view.seeThrough', 'view.shadingMenu', 'view.wireframe', 'view.grid', 'view.toolStrip']);
+  const inputMethodGuard = createInputMethodGuard();
   const preventDefaultThen = action => event => {
     event.preventDefault();
     action(event);
@@ -5684,7 +5687,8 @@ export function createStudio(container, {
     'edit.delete': event => {
       if (!controller.selectedNodeId && !selectedObjectIsDeletable()) return;
       event.preventDefault();
-      deleteSelection();
+      if (event.key === 'Backspace') inputMethodGuard.deleteAfterBackspace(() => deleteSelection());
+      else deleteSelection();
     },
     'edit.rename': preventDefaultThen(() => renameActiveObject({ byKeyboard: true })),
     'edit.deselect': () => {
@@ -5794,6 +5798,8 @@ export function createStudio(container, {
   // One keydown listener serves both, so the page keeps the single listener it always had.
   const onKeyDown = event => {
     blockPageSelectAll(event);
+    if (inputMethodGuard.isComposing(event)) return;
+    inputMethodGuard.noteKey(event);
     if (!isModifierKey(event.key)) root.dataset.input = 'keyboard';
     if (event.key === 'Control' && !event.repeat) replayDragWithCtrl(true);
     if (mouseInput.holdSpaceForPan(event)) return;
@@ -6095,6 +6101,8 @@ export function createStudio(container, {
       documentReference.removeEventListener('click', onModalClick, true);
       documentReference.removeEventListener('pointerdown', onAnyPointerDown, true);
       documentReference.removeEventListener('keydown', onKeyDown);
+      stopWatchingCanvasFocus();
+      inputMethodGuard.dispose();
       documentReference.removeEventListener('keyup', onKeyUp);
       documentReference.defaultView?.removeEventListener?.('blur', onWindowBlur);
       mouseInput.dispose();
