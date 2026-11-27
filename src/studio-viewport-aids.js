@@ -94,9 +94,12 @@ export function gridLayout({ visibleHeight, viewportHeight, target, eye } = DEFA
         sheets.push({ id, translation: [0, GRID_PARKED_HEIGHT, 0], scale: [1e-3, 1, 1e-3], opacity: 0 });
         continue;
       }
+      // A line is the first texel of its cell, so its middle lies half a texel past the cell edge; the sheet moves back by
+      // that much so the line is centred on the edge, where the objects it measures have theirs.
+      const halfTexel = spacing / (2 * size);
       sheets.push({
         id,
-        translation: [Math.round(target[0] / spacing) * spacing, height, Math.round(target[2] / spacing) * spacing],
+        translation: [Math.round(target[0] / spacing) * spacing - halfTexel, height, Math.round(target[2] / spacing) * spacing - halfTexel],
         scale: [spacing, 1, spacing],
         opacity: opacities[sheetIndex],
       });
@@ -105,9 +108,11 @@ export function gridLayout({ visibleHeight, viewportHeight, target, eye } = DEFA
   const axisLength = GRID_SHEET_REACH * 2 * step * 10 ** (GRID_SHEETS - 1);
   // An axis strip is one texture cell wide and its line one texel of it, so the strip is this much wider than the line.
   const axisWidth = pixel * GRID_AXIS_PIXELS * nearShare * GRID_AXIS_TEXTURE_SIZE;
+  // The line of a strip is its first texel across, so the strip moves back half a texel to centre the line on the axis.
+  const axisHalfTexel = axisWidth / (2 * GRID_AXIS_TEXTURE_SIZE);
   const lines = [
-    { id: `${GRID_PART_PREFIX}axis-x`, translation: [Math.round(target[0] / step) * step, height + lift * 0.5, 0], scale: [axisLength, 1, axisWidth] },
-    { id: `${GRID_PART_PREFIX}axis-z`, translation: [0, height + lift * 0.5, Math.round(target[2] / step) * step], scale: [axisWidth, 1, axisLength] },
+    { id: `${GRID_PART_PREFIX}axis-x`, translation: [Math.round(target[0] / step) * step, height + lift * 0.5, -axisHalfTexel], scale: [axisLength, 1, axisWidth] },
+    { id: `${GRID_PART_PREFIX}axis-z`, translation: [-axisHalfTexel, height + lift * 0.5, Math.round(target[2] / step) * step], scale: [axisWidth, 1, axisLength] },
   ];
   return { step, sheets, lines };
 }
@@ -156,8 +161,9 @@ export function viewportGridLayout(camera, viewportHeight, { sizeForEye = true }
     ? sheet
     : { ...sheet, basis: [acrossAxis, normalAxis, 1], translation: worldPoint(sheet.translation[0], sheet.translation[2], depth) }));
   const [floorAxisX, floorAxisZ] = floor.lines;
-  // The axis line lies a pixel in front of the sheets, just above the floor so the floor does not hide it, across the view.
-  const lineAt = worldPoint(floorAxisX.translation[0], floorAxisX.translation[1], depth - sign * (planeHeight / Math.max(1, viewportHeight)));
+  // The axis line lies a pixel in front of the sheets, across the view at ground level: the floor is hidden in this view, so
+  // the line does not need the lift that keeps it above the floor from above. Its across offset centres the strip's line.
+  const lineAt = worldPoint(floorAxisX.translation[0], floorAxisX.translation[2], depth - sign * (planeHeight / Math.max(1, viewportHeight)));
   const parked = line => ({ ...line, translation: [0, GRID_PARKED_HEIGHT, 0], scale: [1e-3, 1, 1e-3] });
   // Each strip stays long along its own axis and turns its width upright.
   const lines = normalAxis === 2
