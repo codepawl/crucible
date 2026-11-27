@@ -1,0 +1,1 @@
+- The Studio inspector card is titled after its open tab (Object, Modifiers, Look, Camera) instead of Properties.

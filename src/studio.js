@@ -2599,7 +2599,7 @@ export function createStudio(container, {
     leaveMeshEdit: () => leaveMeshEdit(),
     enterMeshEdit: () => enterMeshEdit(),
     setShading: mode => viewportShading.setMode(mode),
-    showInspectorTitle: exporting => showInspectorTitle(exporting),
+    showInspectorTitle: (exporting, tabId) => showInspectorTitle(exporting, tabId),
     syncPropertyPanels: () => syncPropertyPanels(),
     requestFrame: () => requestFrame(),
     getToolbarControls: () => ({ toolButtons, toolGroup, snapToggleButton, snapTargetButton, snapGroup, addMenuButton, seeThroughButton, shotLockedControls, gridButton }),
@@ -2623,8 +2623,11 @@ export function createStudio(container, {
   });
 
   const inspectorTitle = createElement(documentReference, 'span', { className: 'crucible-studio-dock-title' });
-  function showInspectorTitle(exporting) {
-    inspectorTitle.replaceChildren(createIcon(documentReference, exporting ? 'export' : 'settings'), createElement(documentReference, 'span', { textContent: exporting ? 'Export' : 'Properties' }));
+  // The card is named after the tab it shows (Object, Modifiers, Look, Camera), or Export while exporting.
+  function showInspectorTitle(exporting, tabId = controller.activeTab) {
+    const tab = inspectorTabs.find(candidate => candidate.id === tabId);
+    const name = exporting ? 'Export' : tab?.label ?? 'Properties';
+    inspectorTitle.replaceChildren(createIcon(documentReference, exporting ? 'export' : tab?.icon ?? 'settings'), createElement(documentReference, 'span', { textContent: name }));
   }
   showInspectorTitle(false);
   const panelsElement = createElement(documentReference, 'div', { className: 'crucible-studio-panels crucible-studio-scroll' }, ...inspectorTabs.map(tab => panelsByTab[tab.id]));

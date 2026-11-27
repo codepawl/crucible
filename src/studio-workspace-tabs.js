@@ -206,6 +206,7 @@ export function createWorkspaceTabController({
 
   function showInspectorTab(nextTab) {
     controller.setActiveTab(nextTab);
+    showInspectorTitle(root.dataset.workspace === 'export', nextTab);
     syncPropertyPanels();
     for (const button of tabButtons) {
       const selected = button.dataset.tab === nextTab;

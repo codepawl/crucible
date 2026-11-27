@@ -2881,7 +2881,18 @@ test('the Export workspace holds an image, a model and a web pack, each with its
 
   byDataset(ui.root, 'workspace', 'layout').click();
   assert.equal(modelResult.hasAttribute('hidden'), true, 'leaving the workspace clears the results');
-  assert.equal(ui.root.querySelector('.crucible-studio-inspector .crucible-studio-dock-title span').textContent, 'Properties');
+  const selectedTab = ui.root.querySelector('.crucible-studio-tablist [aria-selected="true"]');
+  assert.equal(ui.root.querySelector('.crucible-studio-inspector .crucible-studio-dock-title span').textContent, selectedTab.getAttribute('aria-label'), 'and the card takes the name of its tab again');
+});
+
+test('the inspector card is named after the tab it shows, not Properties', testContext => {
+  const ui = mountStudio(testContext);
+  ui.selectRow('hero');
+  const title = () => ui.root.querySelector('.crucible-studio-inspector .crucible-studio-dock-title span').textContent;
+  byDataset(ui.root, 'tab', 'modifiers').click();
+  assert.equal(title(), 'Modifiers');
+  byDataset(ui.root, 'tab', 'node').click();
+  assert.equal(title(), 'Object');
 });
 
 test('Export is a place to look and save: edits, edit mode, picking and the view are locked, and leaving gives them back (#3343)', testContext => {
