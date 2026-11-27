@@ -45,6 +45,7 @@ import { motionIsEmpty } from './studio-motion-content.js';
 import { KEYFRAME_TIME_TOLERANCE, POSE_PROPERTIES, createPropertyKeyActions, upsertNodeKeyframeTrack } from './studio-property-keys.js';
 import { createOrbitPivot } from './studio-orbit-pivot.js';
 import { axisViewCamera, axisViewHolds, axisViewLabel, enterAxisView } from './studio-axis-view.js';
+import { frameFitFor, frameGuideRect } from './studio-frame-guide.js';
 
 const AXIS_NAMES = Object.freeze(['x', 'y', 'z']);
 // The furthest a typed move may go in metres: the coordinate limit the recipe keeps for positions.
@@ -223,7 +224,7 @@ export function sunAnglesToDirection(azimuthDegrees, elevationDegrees) {
   ];
 }
 
-function cameraMatrices(camera, aspect, worldMode) {
+function cameraMatrices(camera, aspect, worldMode, frameFit = null) {
   const view = mat4.lookAt(mat4.create(), camera.eye, camera.target, camera.up ?? [0, 1, 0]);
   const projection = mat4.create();
   applyProjection(
@@ -235,6 +236,7 @@ function cameraMatrices(camera, aspect, worldMode) {
       sensorWidth: camera.sensorWidth,
       orthoScale: camera.orthoScale,
       shift: camera.shift,
+      frameFit,
       // The same planes the viewport draws with, so what shows can be picked and outlined however far the view is.
       ...viewportClipPlanes({ ...camera, far: camera.far ?? (worldMode ? 600 : 100) }),
     },
@@ -956,7 +958,39 @@ export function createStudioController({
   function viewCamera({ withAxisView = true } = {}) {
     const sceneCamera = currentScene['camera'];
     const camera = freeViewPose && cameraIsDriven() ? { ...sceneCamera, ...freeViewPose } : sceneCamera;
-    return withAxisView ? axisViewCamera(axisView, camera, width / height) : camera;
+    return withAxisView ? axisViewCamera(axisView, camera, lensAspect()) : camera;
+  }
+
+  // While the frame guide is on, the viewport shows the output frame inside a margin and its lens is built at the output's shape.
+  let frameGuideOn = false;
+  let frameGuideHolds = 0;
+
+  function frameGuideActive() {
+    return frameGuideOn && frameGuideHolds === 0;
+  }
+
+  function frameGuideOutput() {
+    return sceneOutputOf({ output: currentScene.output });
+  }
+
+  /** The camera's frameFit while the guide shows, else null. */
+  function viewFrameFit() {
+    return frameGuideActive() ? frameFitFor(width, height, frameGuideOutput()) : null;
+  }
+
+  /** The aspect the lens is built at: the output's while the guide shows, the viewport's otherwise. */
+  function lensAspect() {
+    return viewFrameFit()?.aspect ?? width / height;
+  }
+
+  /** Runs `draw` with the guide off, as a still at the output size needs, and puts it back after. */
+  function withoutFrameGuide(draw) {
+    frameGuideHolds += 1;
+    try {
+      return draw();
+    } finally {
+      frameGuideHolds -= 1;
+    }
   }
 
   function moveView(posePatch, { recordUndo = false } = {}) {
@@ -1081,16 +1115,18 @@ export function createStudioController({
   function worldLengthPerPixel(pivot) {
     const camera = viewCamera();
     const distance = pivot ? Math.max(0.5, vec3.distance(camera.eye, pivot)) : 5;
+    // The guide shrinks the picture to its rectangle, so one pixel covers more of the world.
+    const pixelSpread = 1 / (viewFrameFit()?.scaleY ?? 1);
     if (camera.projection === 'orthographic') {
-      return (camera.orthoScale ?? 4) / height;
+      return ((camera.orthoScale ?? 4) / height) * pixelSpread;
     }
-    const fieldOfViewDegrees = cameraFieldOfView(camera, width / height);
-    return (2 * distance * Math.tan((fieldOfViewDegrees * Math.PI) / 360)) / height;
+    const fieldOfViewDegrees = cameraFieldOfView(camera, lensAspect());
+    return ((2 * distance * Math.tan((fieldOfViewDegrees * Math.PI) / 360)) / height) * pixelSpread;
   }
 
   // The camera matrices are built once, so a loop over a node's vertices does not read (and copy) the scene's environment for each point (#2842).
   function worldPointProjector() {
-    const { viewProjection } = cameraMatrices(viewCamera(), width / height, Boolean(currentScene.environment?.world));
+    const { viewProjection } = cameraMatrices(viewCamera(), width / height, Boolean(currentScene.environment?.world), viewFrameFit());
     return worldPoint => projectPointWithMatrix(viewProjection, assertFiniteVector(worldPoint, 3, 'worldPoint'), width, height);
   }
 
@@ -1102,7 +1138,7 @@ export function createStudioController({
     if (!Number.isFinite(pixelX) || !Number.isFinite(pixelY)) {
       throw new TypeError('screenRay requires finite pixelX and pixelY numbers.');
     }
-    const { viewProjection } = cameraMatrices(viewCamera(), width / height, Boolean(currentScene.environment?.world));
+    const { viewProjection } = cameraMatrices(viewCamera(), width / height, Boolean(currentScene.environment?.world), viewFrameFit());
     const inverse = mat4.invert(mat4.create(), viewProjection);
     if (!inverse) {
       throw new Error('Cannot unproject ray from a singular camera matrix.');
@@ -1541,7 +1577,7 @@ export function createStudioController({
   }
 
   function maskPartsOf(memberParts) {
-    const { viewProjection } = cameraMatrices(viewCamera(), width / height, Boolean(currentScene.environment?.world));
+    const { viewProjection } = cameraMatrices(viewCamera(), width / height, Boolean(currentScene.environment?.world), viewFrameFit());
     return memberParts.map(part => ({
       geometry: part.geometry,
       modelViewProjection: mat4.multiply(new Float32Array(16), viewProjection, part.matrix),
@@ -2915,7 +2951,7 @@ export function createStudioController({
       notify({ kind: 'camera' });
       return viewCamera();
     }
-    const aspect = width / height;
+    const aspect = lensAspect();
     const distance = Math.max(0.5, vec3.distance(camera.eye, camera.target));
     const currentFov = roundValue(cameraFieldOfView(camera, aspect), DEGREE_PRECISION);
     if (camera.projection === 'orthographic') {
@@ -2957,7 +2993,8 @@ export function createStudioController({
       vec3.set(direction, 0.5, 0.4, 0.8);
       vec3.normalize(direction, direction);
     }
-    const aspect = width / height;
+    // With the guide on, the object is fitted inside the output frame rather than the whole viewport.
+    const aspect = lensAspect();
     const narrowSide = Math.min(1, aspect);
     const pose = {};
     let distance = vec3.length(offset);
@@ -3224,6 +3261,17 @@ export function createStudioController({
   return Object.freeze({
     get scene() { return currentScene; },
     get viewCamera() { return viewCamera(); },
+    /** The frameFit the viewport draws with while the frame guide shows, or null. */
+    get viewFrameFit() { return viewFrameFit(); },
+    /** The output frame in viewport pixels while the guide shows, or null. */
+    get frameGuideRect() { return frameGuideActive() ? frameGuideRect(width, height, frameGuideOutput()) : null; },
+    get frameGuideOn() { return frameGuideOn; },
+    setFrameGuide(on) {
+      if (frameGuideOn === Boolean(on)) return;
+      frameGuideOn = Boolean(on);
+      notify({ kind: 'camera' });
+    },
+    withoutFrameGuide,
     get cameraDriven() { return cameraIsDriven(); },
     get axisViewName() { return axisViewLabel(axisView, viewCamera()); },
     get inAxisView() { return axisViewHolds(axisView, viewCamera()); },

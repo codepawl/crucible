@@ -10,7 +10,31 @@ export function validateCameraShift(shift) {
   }
 }
 
-export function applyProjection(matrix, frame, aspect, { world = false } = {}) {
+/**
+ * A view-only fit of the output frame inside a larger canvas: the lens is built at the output's `aspect`, then the picture
+ * is shrunk to `scaleX` by `scaleY` of the canvas, so the canvas shows the whole frame and the world around it.
+ */
+function validateFrameFit(frameFit) {
+  const fieldsAreValid = ['aspect', 'scaleX', 'scaleY'].every(field => Number.isFinite(frameFit?.[field]) && frameFit[field] > 0);
+  if (!fieldsAreValid || frameFit.scaleX > 1 || frameFit.scaleY > 1) {
+    throw new RangeError('Camera frameFit must be { aspect, scaleX, scaleY } with a positive aspect and scales in (0, 1].');
+  }
+}
+
+export function applyProjection(matrix, frame, aspect, options = {}) {
+  if (frame.frameFit === undefined || frame.frameFit === null) return applyLensProjection(matrix, frame, aspect, options);
+  validateFrameFit(frame.frameFit);
+  const { aspect: frameAspect, scaleX, scaleY } = frame.frameFit;
+  // A fitted frame always has a lens, so the canvas never falls back to the renderer's own default field of view.
+  applyLensProjection(matrix, { ...frame, projection: frame.projection ?? 'perspective' }, frameAspect, options);
+  for (const column of [0, 4, 8, 12]) {
+    matrix[column] *= scaleX;
+    matrix[column + 1] *= scaleY;
+  }
+  return matrix;
+}
+
+function applyLensProjection(matrix, frame, aspect, { world = false } = {}) {
   if (!Number.isFinite(aspect) || aspect <= 0) throw new RangeError('Camera aspect must be positive and finite');
   const hasLens = frame.projection !== undefined || frame.fov !== undefined || frame.focalLength !== undefined;
   const hasClipping = frame.near !== undefined || frame.far !== undefined;

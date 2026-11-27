@@ -2578,17 +2578,17 @@ export const STUDIO_CSS = `
   clip-path: inset(50%);
   white-space: nowrap;
 }
-/* The viewport shows the shot as it will be saved: the frame is the edge of the picture, and everything the editor lays over it is off. */
+/* The output frame (Render ▸ Output) laid in the viewport: inside is the saved picture, outside is dimmed. In Export it is the accent edge of the shot. */
 .crucible-studio-export-guide {
-  display: none;
   position: absolute;
-  inset: 0;
   box-sizing: border-box;
-  border: 2px solid var(--studio-accent);
+  border: 1px solid color-mix(in srgb, var(--studio-text) 45%, transparent);
+  box-shadow: 0 0 0 100vmax color-mix(in srgb, #000 30%, transparent);
   pointer-events: none;
   z-index: 3;
 }
-.crucible-studio[data-workspace="export"] .crucible-studio-export-guide { display: block; }
+.crucible-studio-export-guide[hidden] { display: none; }
+.crucible-studio[data-workspace="export"] .crucible-studio-export-guide { border: 2px solid var(--studio-accent); }
 .crucible-studio[data-workspace="export"] .crucible-studio-gizmo,
 .crucible-studio[data-workspace="export"] .crucible-studio-view-widget,
 .crucible-studio[data-workspace="export"] .crucible-studio-readout,

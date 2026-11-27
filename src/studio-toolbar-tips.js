@@ -51,6 +51,7 @@ export function createToolbarTooltip({ root, documentReference }, controls, { ke
   tip(controls.undoButton, fixed('Undo'), 'Take back the last edit.', () => keyOf('edit.undo'));
   tip(controls.redoButton, fixed('Redo'), 'Bring back the edit you took back.', () => keyOf('edit.redo'));
   tip(controls.gridButton, fixed('Grid'), 'Show or hide the floor grid.');
+  tip(controls.frameGuideButton, fixed('Output frame'), 'Show the picture Render ▸ Output saves as a frame in the viewport, with the world around it dimmed.');
   tip(controls.seeThroughButton, fixed('See through'), 'In Solid, draw surfaces faint so what is behind shows, and let a click reach it. Wireframe always does; Material and Rendered show surfaces as they are.', () => keyOf('view.seeThrough'));
   tip(controls.leftPanelButton, fixed('Left panel'), 'Show or hide the panels on the left.');
   tip(controls.toggleDocksButton, fixed('Right panel'), 'Show or hide the Scene and Properties panels.');

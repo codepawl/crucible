@@ -43,6 +43,7 @@ import { createInputMethodGuard, watchCanvasFocusSource } from './studio-keyboar
 import { attachNumberScrub } from './studio-number-scrub.js';
 import { attachRangeSliders } from './studio-range-slider.js';
 import { drawAtOutputSize } from './studio-output-capture.js';
+import { placeFrameGuide } from './studio-frame-guide.js';
 import { sceneOutputOf } from './scene-output.js';
 import { leadWithActionIcon, STUDIO_ACTION_ICONS, STUDIO_BRAND_ICON_NAMES, STUDIO_FILLED_ICON_NAMES, STUDIO_ICON_ACCENTS, STUDIO_LIGHT_ICONS, STUDIO_NOTICE_ICONS, STUDIO_PRIMITIVE_ICONS, studioIconPath } from './studio-icons.js';
 import { createPropertyLine, createPropertyPanel, createSwitchLine } from './studio-property-panel.js';
@@ -2108,6 +2109,13 @@ export function createStudio(container, {
     setPreference('gridVisible', !gridVisible);
     announce(gridVisible ? 'Grid shown' : 'Grid hidden');
   });
+  // Export always shows the frame, since its viewport is the picture that gets saved.
+  const frameGuideButton = createIconButton(documentReference, 'frameGuide', 'Show or hide the output frame', { attributes: { 'aria-pressed': 'true' } });
+  frameGuideButton.addEventListener('click', () => {
+    if (viewingShot()) return;
+    const shown = setPreference('frameGuideVisible', !preferences.frameGuideVisible);
+    announce(shown ? 'Output frame shown' : 'Output frame hidden');
+  });
 
   undoButton.addEventListener('click', () => {
     if (undoButton.getAttribute('aria-disabled') === 'true') return;
@@ -2152,14 +2160,14 @@ export function createStudio(container, {
     createElement(documentReference, 'div', { className: 'crucible-studio-group', attributes: { role: 'group', 'aria-label': 'Edit the scene' } }, addMenuButton, undoButton, redoButton),
     // Above the line: what changes the scene. Below it: what only shows or hides parts of Studio.
     createElement(documentReference, 'div', { className: 'crucible-studio-toolbar-rule', attributes: { role: 'separator', 'aria-orientation': 'horizontal' } }),
-    createElement(documentReference, 'div', { className: 'crucible-studio-group', attributes: { role: 'group', 'aria-label': 'Show or hide' } }, gridButton, seeThroughButton, panelToggles.leftButton, toggleDocksButton, panelToggles.agentButton),
+    createElement(documentReference, 'div', { className: 'crucible-studio-group', attributes: { role: 'group', 'aria-label': 'Show or hide' } }, gridButton, frameGuideButton, seeThroughButton, panelToggles.leftButton, toggleDocksButton, panelToggles.agentButton),
   );
-  const tooltip = createToolbarTooltip({ root, documentReference }, { toolButtons, meshModeButtons, meshObjectButton, proportionalButton, proportionalMenuButton, meshToolsButton, addMenuButton, undoButton, redoButton, gridButton, seeThroughButton, toggleDocksButton, leftPanelButton: panelToggles.leftButton, agentButton: panelToggles.agentButton, duplicateButton, deleteButton, frameButton }, {
+  const tooltip = createToolbarTooltip({ root, documentReference }, { toolButtons, meshModeButtons, meshObjectButton, proportionalButton, proportionalMenuButton, meshToolsButton, addMenuButton, undoButton, redoButton, gridButton, seeThroughButton, toggleDocksButton, leftPanelButton: panelToggles.leftButton, agentButton: panelToggles.agentButton, frameGuideButton, duplicateButton, deleteButton, frameButton }, {
     keyOf: actionId => keyLabel(keymap, actionId),
     lastKeyOf: actionId => lastKeyLabel(keymap, actionId),
     toolActions: TOOL_ACTION_BY_TOOL, meshModes: MESH_MODES,
   });
-  wireRovingFocusFallback(toolbarElement, [...toolButtons, addMenuButton, undoButton, redoButton, gridButton, seeThroughButton, panelToggles.leftButton, toggleDocksButton, panelToggles.agentButton], { vertical: true });
+  wireRovingFocusFallback(toolbarElement, [...toolButtons, addMenuButton, undoButton, redoButton, gridButton, frameGuideButton, seeThroughButton, panelToggles.leftButton, toggleDocksButton, panelToggles.agentButton], { vertical: true });
 
   const { viewPresetButtons, projectionPillButton, viewCubeElement } = createViewChips({ documentReference, createElement, controller, announce, onPickView: preset => flyToView(preset) });
 
@@ -2587,7 +2595,7 @@ export function createStudio(container, {
     showInspectorTitle: (exporting, tabId) => showInspectorTitle(exporting, tabId),
     syncPropertyPanels: () => syncPropertyPanels(),
     requestFrame: () => requestFrame(),
-    getToolbarControls: () => ({ toolButtons, toolGroup, addMenuButton, seeThroughButton, shotLockedControls, gridButton }),
+    getToolbarControls: () => ({ toolButtons, toolGroup, addMenuButton, seeThroughButton, shotLockedControls, gridButton, frameGuideButton }),
     preferenceStorage,
     getFileContext: () => ({ filePath: activeFilePath, fileName: activeFileName }),
   });
@@ -3003,6 +3011,8 @@ export function createStudio(container, {
       agentPresence.hide();
     }
     setGridVisible(preferences.gridVisible);
+    frameGuideButton.setAttribute('aria-pressed', preferences.frameGuideVisible ? 'true' : 'false');
+    controller.setFrameGuide(preferences.frameGuideVisible || viewingShot());
     showPanelSizes(preferences);
     dockCards.showWidth(preferences);
     showPanelMinimized(sceneMinimizeButton, 'outlinerMinimized', 'Scene', preferences.sceneMinimized);
@@ -3941,6 +3951,8 @@ export function createStudio(container, {
   }
 
   function drawSceneFrame() {
+    controller.setFrameGuide(preferences.frameGuideVisible || viewingShot());
+    placeFrameGuide(exportFrameGuide, controller.frameGuideRect);
     const activeRenderer = syncPartsWithoutStall(ensureRenderer());
     const shadingMode = viewportShading.currentMode();
     syncSeeThroughToShading(shownShading());
@@ -3961,6 +3973,7 @@ export function createStudio(container, {
     const frameCamera = drawingTheShot() ? controller.scene.camera : controller.viewCamera;
     viewportShading.drawFrame(drawingTheShot() ? 'rendered' : shadingMode, () => renderWithPostPasses(activeRenderer, passScene, {
       ...frameCamera,
+      frameFit: controller.viewFrameFit,
       ...(drawingTheShot() ? {} : viewportClipPlanes(frameCamera)),
       environment: frameEnvironment,
       effects,

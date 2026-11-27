@@ -1,0 +1,1 @@
+- Studio's viewport shows the output frame (Render ▸ Output) as a centred frame with the world outside dimmed, widening the view so the whole saved picture fits; a rail button and Settings ▸ Viewport ▸ Output frame show or hide it, and Export always shows it.

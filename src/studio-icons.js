@@ -34,6 +34,8 @@ export const STUDIO_ICON_PATHS = Object.freeze({
   expand: 'M6 9l6 6 6-6',
   chevron: 'M9 6l6 6-6 6',
   grid: 'M4 4h16v16H4zM9.33 4v16M14.67 4v16M4 9.33h16M4 14.67h16',
+  // The output frame: a wide picture with its corners marked inside the viewport.
+  frameGuide: 'M3 5h18v14H3zM7 11V9h3M14 9h3v2M17 13v2h-3M10 15H7v-2',
   // A box seen through: the near square whole, the far one drawn behind it.
   // Viewport shading: one ball in four renderings (edges, plain, material band, lit highlight).
   shadeWireframe: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c-4.5 3.2-4.5 14.8 0 18M12 3c4.5 3.2 4.5 14.8 0 18',

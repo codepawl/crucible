@@ -75,7 +75,7 @@ export function syncWorkspaceToolbar(workspace, controls) {
   controls.toolGroup.toggleAttribute('hidden', controls.toolButtons.every(button => button.hasAttribute('hidden')));
   controls.addMenuButton.toggleAttribute('hidden', !allowedTools.has('add'));
   controls.seeThroughButton.toggleAttribute('hidden', !allowedTools.has('seeThrough'));
-  for (const control of [...controls.shotLockedControls, controls.gridButton]) {
+  for (const control of [...controls.shotLockedControls, controls.gridButton, controls.frameGuideButton].filter(Boolean)) {
     control.setAttribute('aria-disabled', inExport ? 'true' : 'false');
   }
 }

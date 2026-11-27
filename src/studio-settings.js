@@ -35,6 +35,7 @@ export const STUDIO_SETTING_SECTIONS = Object.freeze([
     rows: [
       ['performance', 'Performance', capitalised],
       ['gridVisible', 'Grid'],
+      ['frameGuideVisible', 'Output frame'],
       ['readoutVisible', 'Camera and size readout'],
       ['viewWidgetVisible', 'Axis widget'],
       ['agentCursorVisible', 'Agent cursor'],

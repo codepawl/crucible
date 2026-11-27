@@ -18,7 +18,8 @@ export function drawAtOutputSize({ canvas, controller, renderer, output, draw })
   controller.setViewportSize(cssWidth, cssHeight);
   renderer.resize();
   try {
-    return draw();
+    // The frame guide is a viewport aid: the still is the output frame itself, edge to edge.
+    return controller.withoutFrameGuide ? controller.withoutFrameGuide(draw) : draw();
   } finally {
     canvas.style.width = savedWidth;
     canvas.style.height = savedHeight;
