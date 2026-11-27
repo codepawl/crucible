@@ -411,9 +411,9 @@ export function createViewWidget(documentReference, { onPickView }) {
 }
 
 /** The camera half of the readout, such as "Perspective · 50 mm" or "Orthographic". */
-export function describeCamera(camera) {
+export function describeCamera(camera, axisViewName = null) {
   if (camera.projection === 'orthographic') {
-    return 'Orthographic';
+    return axisViewName ? `${axisViewName}, Orthographic` : 'Orthographic';
   }
   return Number.isFinite(camera.focalLength) ? `Perspective · ${Math.round(camera.focalLength)} mm` : `Perspective · ${Math.round(camera.fov ?? 45)}°`;
 }

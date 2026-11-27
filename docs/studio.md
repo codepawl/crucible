@@ -251,6 +251,7 @@ The bars over the viewport can be moved. Each has a grip of three dots at its ed
 | F or . | Fly to the selection, or to the whole scene when nothing is selected |
 | 1, 3, 7 | Front, right and top view |
 | Shift+1, Shift+3 | Back and left view (Ctrl+Numpad 1 and 3 with the number pad on; Ctrl+1 and Ctrl+3 switch browser tabs) |
+| Alt+drag | In an axis view, orbit out of it (a plain drag pans, see [Axis views](#axis-views)) |
 | 5 | Perspective or orthographic |
 | N | Show or hide Properties |
 | Alt+M | Show or hide Agent, when the host offers a chat |
@@ -700,3 +701,12 @@ The object `createStudio` returns has the same calls for a host page: `studio.se
 5. Every change exports cleanly with `exportRecipe()` so AI agents can continue from the same scene revision.
 
 A menu opens with a short fade and a small grow from the corner nearest its trigger, about a tenth of a second, and leaves with an 80 ms fade; sliding the pointer from one top bar menu to the next switches at once. Icons lead the places a person looks first and stay off everything else: each property section title (beside its chevron), the basic shapes and the lights of the Add menu (each shape drawn as its silhouette), the dialog titles, and the notice under the top bar, whose mark has its own shape per outcome (a tick for done, a triangle for a warning, a crossed circle for an error, an "i" for information) in the status colour. List rows, fields, sliders and buttons that already have an icon gain none. The icons are decorative: the visible text stays the name. The notice under the top bar drops in a few pixels and leaves a little faster than it came, and a second message while one shows only swaps the text. Dialogs and their backdrop, secondary viewport notices, the file drop overlay, expanded card bodies and primary/tool button presses follow the same tokens and curves while panel collapse snaps at once; all of it uses opacity, scale and translate so it stays on the compositor, and with reduced motion only the fade remains.
+
+## Axis views
+
+Front, Back, Right, Left and Top (the view chips, the axis widget, **1**, **3**, **7**, **Shift+1**, **Shift+3**) look straight along an axis, and the viewport draws them in orthographic projection. The chip and the corner readout name the view, for example `Front, Orthographic`.
+
+- A plain drag (the one that orbits elsewhere) pans in the view plane and keeps the view straight; the wheel zooms the orthographic width.
+- **Alt+drag** orbits out of the view. In keymap presets that orbit with Alt and a button, that chord does it. Leaving the view by orbit puts the viewport back in the perspective it came from.
+- The orthographic projection is a state of the viewport only: the saved scene camera keeps its own projection, the recipe does not change and nothing is added to undo. **5** (or the projection chip) in an axis view leaves it for the saved perspective, and the next press makes the saved camera orthographic.
+- The standing grid and its readout follow the orthographic view. If the scene camera is already orthographic, nothing is overridden.

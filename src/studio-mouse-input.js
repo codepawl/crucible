@@ -118,6 +118,7 @@ export function createMouseInput({ documentReference, viewportElement, controlle
     return {
       mode,
       keymapNavigation,
+      altKey: Boolean(event.altKey),
       startX: coordinates.x,
       startY: coordinates.y,
       lastX: coordinates.x,
@@ -137,7 +138,9 @@ export function createMouseInput({ documentReference, viewportElement, controlle
     pointerState.lastX = coordinates.x;
     pointerState.lastY = coordinates.y;
     if (!pointerState.moved || pointerState.mode === null) return;
-    if (pointerState.mode === 'pan') {
+    // In a straight side view a plain orbit drag pans in the view plane; Alt (or a keymap's orbit chord) orbits out of it.
+    const staysInAxisView = pointerState.mode === 'orbit' && !pointerState.keymapNavigation && !pointerState.altKey && controller.inAxisView;
+    if (pointerState.mode === 'pan' || staysInAxisView) {
       controller.orbitCamera({ panX: -deltaX * 0.002, panY: deltaY * 0.002 });
     } else if (pointerState.mode === 'zoom') {
       controller.orbitCamera({ zoomScale: Math.min(1.5, Math.max(0.5, 1 - (deltaX - deltaY) * 0.005)) });

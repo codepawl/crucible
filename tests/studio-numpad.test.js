@@ -131,7 +131,7 @@ test('first number pad press shows a one-time notice that switches view keys whe
   const frontChip = viewCube.querySelectorAll('button').find(button => button.dataset.view === 'front');
   assert.equal(frontChip.title, 'Front view (Numpad 1)');
 
-  const projectionChip = viewCube.querySelectorAll('button').find(button => button.textContent === 'Perspective' || button.textContent === 'Orthographic');
+  const projectionChip = viewCube.querySelectorAll('button').find(button => /(^|, )(Perspective|Orthographic)$/u.test(button.textContent));
   assert.equal(projectionChip.title, 'Perspective / Orthographic (Numpad 5)');
 
   dispatch(ui.dom.document, 'keydown', { key: '1', code: 'Numpad1' });

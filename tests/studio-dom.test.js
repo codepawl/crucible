@@ -990,6 +990,38 @@ test('clicking the canvas picks an object or clears the selection, and dragging 
   assert.equal(dispatch(ui.canvas, 'contextmenu').defaultPrevented, true);
 });
 
+test('in a straight side view a plain drag pans in 2D and Alt plus a drag orbits out of it', testContext => {
+  const ui = mountStudioSeeingTheSunMark(testContext);
+  ui.controller.selectNode(null);
+  ui.controller.setCameraViewPreset('front');
+  ui.studio.renderNow();
+  assert.equal(ui.controller.scene.camera.projection ?? 'perspective', 'perspective', 'the saved camera keeps its projection');
+  assert.equal(ui.controller.viewCamera.projection, 'orthographic');
+  assert.equal(byText(ui.root, 'Front, Orthographic').getAttribute('aria-pressed'), 'true', 'the chip names the view');
+  const offsetOf = camera => camera.eye.map((value, axis) => value - camera.target[axis]);
+  const offsetBefore = offsetOf(ui.controller.scene.camera);
+  const targetBefore = ui.controller.scene.camera.target.slice();
+  const start = { x: 400, y: 300 };
+  dispatch(ui.canvas, 'pointerdown', ui.clientPoint(start));
+  dispatch(ui.canvas, 'pointermove', ui.clientPoint({ x: 460, y: 330 }));
+  dispatch(ui.canvas, 'pointerup', ui.clientPoint({ x: 460, y: 330 }));
+  assert.deepEqual(offsetOf(ui.controller.scene.camera), offsetBefore, 'the view stays straight');
+  assert.notDeepEqual(ui.controller.scene.camera.target, targetBefore, 'the target moved in the view plane');
+  assert.equal(ui.controller.viewCamera.projection, 'orthographic');
+
+  const orthoSizeBefore = ui.controller.viewCamera.orthoScale;
+  dispatch(ui.canvas, 'wheel', { deltaY: -100 });
+  assert.ok(ui.controller.viewCamera.orthoScale < orthoSizeBefore, 'the wheel zooms the orthographic width');
+  assert.equal(ui.controller.scene.camera.projection ?? 'perspective', 'perspective');
+
+  dispatch(ui.canvas, 'pointerdown', { ...ui.clientPoint(start), altKey: true });
+  dispatch(ui.canvas, 'pointermove', ui.clientPoint({ x: 460, y: 330 }));
+  dispatch(ui.canvas, 'pointerup', ui.clientPoint({ x: 460, y: 330 }));
+  assert.notDeepEqual(offsetOf(ui.controller.scene.camera), offsetBefore.map(value => value * Math.hypot(...offsetOf(ui.controller.scene.camera)) / Math.hypot(...offsetBefore)), 'Alt and a drag orbits');
+  assert.equal(ui.controller.viewCamera.projection ?? 'perspective', 'perspective', 'orbiting out restores the perspective');
+  assert.equal(ui.controller.axisViewName, null);
+});
+
 test('the mouse wheel zooms the camera and the page does not scroll', testContext => {
   const ui = mountStudioSeeingTheSunMark(testContext);
   const distance = () => Math.hypot(...ui.controller.scene.camera.eye.map((value, index) => value - ui.controller.scene.camera.target[index]));
@@ -3223,6 +3255,7 @@ test('the top bar has File, Edit, View, Agent and Help menus that do what their 
   byText(popover('view'), 'Top view').click();
   assert.equal(ui.status(), 'Top view');
   byText(popover('view'), 'Perspective / Orthographic').click();
+  byText(popover('view'), 'Perspective / Orthographic').click(); // the first click leaves the axis view, the second sets the saved projection
   assert.equal(ui.controller.scene.camera.projection, 'orthographic');
   byText(popover('view'), 'Grid').click();
   assert.equal(ui.studio.gridVisible, false);

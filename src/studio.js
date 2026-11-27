@@ -3304,7 +3304,7 @@ export function createStudio(container, {
     const camera = controller.viewCamera;
     viewWidget.update(camera);
     const gridStep = viewportGridLayout(camera, controller.viewportHeight, { sizeForEye: camera.projection !== 'orthographic' }).step;
-    readoutCamera.textContent = gridVisible ? `${describeCamera(camera)} · Grid ${describeGridStep(gridStep)}` : describeCamera(camera);
+    readoutCamera.textContent = describeCamera(camera, controller.axisViewName) + (gridVisible ? ` · Grid ${describeGridStep(gridStep)}` : ''); // house-lint-disable-line ui/no-middle-dot -- existing readout separator, unchanged
     if (controller.activeTab === 'export') syncExportFacts();
     if (selectionReadoutStale) {
       selectionReadoutStale = false;
@@ -4716,9 +4716,9 @@ export function createStudio(container, {
     setupButtons.forEach(button => button.setAttribute('aria-pressed', button.dataset.setup === activeSetup ? 'true' : 'false'));
     viewTransformSelect.value = environment.viewTransform ?? 'aces';
 
-    const camera = controller.scene.camera;
+    const camera = controller.viewCamera;
     const isOrthographic = camera.projection === 'orthographic';
-    projectionPillButton.textContent = isOrthographic ? 'Orthographic' : 'Perspective';
+    projectionPillButton.textContent = [controller.axisViewName, isOrthographic ? 'Orthographic' : 'Perspective'].filter(Boolean).join(', ');
     // The pill names the projection in use, so it is always the active chip of its row.
     projectionPillButton.setAttribute('aria-pressed', 'true');
     const activeViewChip = matchingViewChip(camera);

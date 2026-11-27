@@ -43,6 +43,7 @@ import { formatLength, STUDIO_LENGTH_UNITS } from './studio-units.js';
 import { motionIsEmpty } from './studio-motion-content.js';
 import { KEYFRAME_TIME_TOLERANCE, POSE_PROPERTIES, createPropertyKeyActions, upsertNodeKeyframeTrack } from './studio-property-keys.js';
 import { createOrbitPivot } from './studio-orbit-pivot.js';
+import { axisViewCamera, axisViewHolds, axisViewLabel, enterAxisView } from './studio-axis-view.js';
 
 const AXIS_NAMES = Object.freeze(['x', 'y', 'z']);
 // The furthest a typed move may go in metres: the coordinate limit the recipe keeps for positions.
@@ -831,6 +832,7 @@ export function createStudioController({
   // A camera motion track wins over the recipe camera, so on such a scene an orbit written to the recipe could never show.
   // There the viewport takes this pose of its own and the recipe stays as it is.
   let freeViewPose = null;
+  let axisView = null;
   let drivenCameraCache = { scene: null, revision: -1, driven: false };
 
   function cameraIsDriven() {
@@ -844,9 +846,10 @@ export function createStudioController({
   }
 
   /** The camera the viewport looks through: the scene camera, or the free view while a track drives the scene camera. */
-  function viewCamera() {
+  function viewCamera({ withAxisView = true } = {}) {
     const sceneCamera = currentScene['camera'];
-    return freeViewPose && cameraIsDriven() ? { ...sceneCamera, ...freeViewPose } : sceneCamera;
+    const camera = freeViewPose && cameraIsDriven() ? { ...sceneCamera, ...freeViewPose } : sceneCamera;
+    return withAxisView ? axisViewCamera(axisView, camera, width / height) : camera;
   }
 
   function moveView(posePatch, { recordUndo = false } = {}) {
@@ -884,6 +887,7 @@ export function createStudioController({
   }
 
   function installScene(scene) {
+    axisView = null;
     invalidateQuery();
     stopWatchingFlush();
     // A drag in progress belongs to the scene it began on.
@@ -2690,6 +2694,7 @@ export function createStudioController({
   }
 
   function orbitCamera({ deltaAzimuth = 0, deltaElevation = 0, zoomScale = 1, panX = 0, panY = 0, recordUndo = false } = {}) {
+    axisView = deltaAzimuth !== 0 || deltaElevation !== 0 ? null : axisView;
     const camera = viewCamera();
     const offset = vec3.subtract(vec3.create(), camera.eye, camera.target);
     const radius = Math.max(MINIMUM_DISTANCE, Math.min(MAXIMUM_DISTANCE, vec3.length(offset) * zoomScale));
@@ -2700,24 +2705,11 @@ export function createStudioController({
     const forward = vec3.normalize(vec3.create(), [-offset[0], -offset[1], -offset[2]]);
     const right = vec3.normalize(vec3.create(), vec3.cross(vec3.create(), forward, upVector));
     const cameraUp = vec3.normalize(vec3.create(), vec3.cross(vec3.create(), right, forward));
-    const panOffset = [
-      (right[0] * panX + cameraUp[0] * panY) * radius,
-      (right[1] * panX + cameraUp[1] * panY) * radius,
-      (right[2] * panX + cameraUp[2] * panY) * radius,
-    ];
-    const nextTarget = [
-      camera.target[0] + panOffset[0],
-      camera.target[1] + panOffset[1],
-      camera.target[2] + panOffset[2],
-    ];
+    const nextTarget = camera.target.map((coordinate, axis) => coordinate + (right[axis] * panX + cameraUp[axis] * panY) * radius);
     const horizontal = Math.cos(elevation) * radius;
-    const nextEye = [
-      nextTarget[0] + Math.sin(azimuth) * horizontal,
-      nextTarget[1] + Math.sin(elevation) * radius,
-      nextTarget[2] + Math.cos(azimuth) * horizontal,
-    ];
+    const nextEye = [nextTarget[0] + Math.sin(azimuth) * horizontal, nextTarget[1] + Math.sin(elevation) * radius, nextTarget[2] + Math.cos(azimuth) * horizontal];
     const operation = { eye: roundVector(nextEye), target: roundVector(nextTarget) };
-    if (camera.projection === 'orthographic' && zoomScale !== 1) {
+    if (currentScene['camera'].projection === 'orthographic' && zoomScale !== 1) {
       operation.orthoScale = roundValue(Math.max(0.25, Math.min(100, (camera.orthoScale ?? 4) * zoomScale)));
     }
     return moveView(operation, { recordUndo });
@@ -2776,11 +2768,17 @@ export function createStudioController({
       isometric: [1, 0.72, 1],
     };
     const pose = frameSelectionPose(unitDirections[presetName], { keepDistance: true });
+    axisView = enterAxisView(presetName, pose, currentScene['camera']);
     return moveView({ ...pose, up: [0, 1, 0] }, { recordUndo: true });
   }
 
   function toggleCameraProjection() {
     const camera = viewCamera();
+    if (axisView?.overridesProjection && axisViewHolds(axisView, camera)) {
+      axisView = null;
+      notify({ kind: 'camera' });
+      return viewCamera();
+    }
     const aspect = width / height;
     const distance = Math.max(0.5, vec3.distance(camera.eye, camera.target));
     const currentFov = roundValue(cameraFieldOfView(camera, aspect), DEGREE_PRECISION);
@@ -2813,7 +2811,7 @@ export function createStudioController({
    * else keeps the direction it looks from, and stands back just far enough for the object to fit. Returns a set-camera patch.
    */
   function frameSelectionPose(lookFrom = null, { keepDistance = false } = {}) {
-    const camera = viewCamera();
+    const camera = viewCamera({ withAxisView: false });
     const bounds = framedBounds();
     const target = bounds ? bounds.min.map((value, axis) => (value + bounds.max[axis]) / 2) : selectedPivotWorld() ?? [...camera.target];
     const radius = bounds ? Math.max(FRAME_MINIMUM_RADIUS, vec3.distance(bounds.min, bounds.max) / 2) : FRAME_MINIMUM_RADIUS;
@@ -3090,6 +3088,8 @@ export function createStudioController({
     get scene() { return currentScene; },
     get viewCamera() { return viewCamera(); },
     get cameraDriven() { return cameraIsDriven(); },
+    get axisViewName() { return axisViewLabel(axisView, viewCamera()); },
+    get inAxisView() { return axisViewHolds(axisView, viewCamera()); },
     /** True while an edit shows before its light bake is done; the viewport is told (kind 'flush') when it lands. */
     get bakePending() { return Boolean(currentScene.bakePending); },
     /** Finishes the pending light bake now, so a still or an export has the light a fresh build has. Returns whether it had to. */

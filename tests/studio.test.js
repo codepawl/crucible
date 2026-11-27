@@ -347,6 +347,7 @@ test('pro studio operations add objects, drag planar gizmos, edit materials, len
   // Camera view presets, ortho toggle, lens focal length & keyframe insertion
   controller.setCameraViewPreset('front');
   assert.ok(controller.scene.camera.eye[2] > controller.scene.camera.target[2]);
+  controller.toggleCameraProjection(); // leaves the axis view for the saved perspective
   controller.toggleCameraProjection();
   assert.equal(controller.scene.camera.projection, 'orthographic');
   controller.setCameraLensMillimetres(85);
@@ -408,6 +409,45 @@ test('an axis view centres the selection and looks at it straight along the axis
     const onScreen = controller.projectWorldPoint(centre);
     assert.ok(Math.abs(onScreen.x - 400) < 0.5 && Math.abs(onScreen.y - 300) < 0.5, `${view} view puts the orb in the middle of the viewport`);
   }
+  controller.dispose();
+});
+
+test('an axis view is orthographic for the viewport only and ends when the camera orbits or the projection is switched', () => {
+  const controller = createStudioController({ scene: createAgentScene(makeStudioRecipe()), viewportWidth: 800, viewportHeight: 600 });
+  const savedBefore = controller.exportRecipe().camera;
+  assert.equal(savedBefore.projection ?? 'perspective', 'perspective');
+  for (const view of ['front', 'back', 'right', 'left', 'top']) {
+    controller.setCameraViewPreset(view);
+    assert.equal(controller.viewCamera.projection, 'orthographic', `${view} view is orthographic`);
+    assert.equal(controller.scene.camera.projection ?? 'perspective', 'perspective', `${view} view does not write the projection`);
+    assert.equal(controller.exportRecipe().camera.projection ?? 'perspective', 'perspective');
+    assert.equal(controller.axisViewName, view[0].toUpperCase() + view.slice(1));
+  }
+  controller.setCameraViewPreset('front');
+  const eyeOffset = () => controller.scene.camera.eye.map((value, axis) => value - controller.scene.camera.target[axis]);
+  const straightOffset = eyeOffset();
+  controller.orbitCamera({ panX: 0.1, panY: 0.05 });
+  assert.deepEqual(eyeOffset(), straightOffset, 'a pan keeps the view straight');
+  assert.equal(controller.inAxisView, true);
+  const widthBefore = controller.viewCamera.orthoScale;
+  controller.orbitCamera({ zoomScale: 0.5 });
+  assert.ok(Math.abs(controller.viewCamera.orthoScale / widthBefore - 0.5) < 1e-3, 'a zoom scales the view width');
+  assert.equal(controller.scene.camera.projection ?? 'perspective', 'perspective');
+  controller.orbitCamera({ deltaAzimuth: 0.2 });
+  assert.equal(controller.inAxisView, false);
+  assert.equal(controller.viewCamera.projection ?? 'perspective', 'perspective', 'orbiting restores the previous projection');
+  assert.equal(controller.axisViewName, null);
+
+  controller.setCameraViewPreset('right');
+  assert.equal(controller.toggleCameraProjection().projection ?? 'perspective', 'perspective', 'the projection switch leaves the axis view');
+  assert.equal(controller.axisViewName, null);
+  assert.equal(controller.toggleCameraProjection().projection, 'orthographic', 'the next switch makes the saved camera orthographic');
+  controller.setCameraViewPreset('top');
+  assert.equal(controller.viewCamera.projection, 'orthographic');
+  assert.equal(controller.undo(), true);
+  assert.equal(controller.axisViewName, null, 'undo leaves the view the camera no longer looks along');
+  controller.setCameraViewPreset('isometric');
+  assert.equal(controller.axisViewName, null);
   controller.dispose();
 });
 
