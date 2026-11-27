@@ -2,6 +2,7 @@ import { SCRUB_THUMB_WIDTH } from './studio-timeline-keys.js';
 import { COLOUR_PICKER_CSS } from './studio-colour-picker.js';
 import { EMPTY_SELECT_CSS } from './studio-empty-select.js';
 import { MATERIAL_SWATCHES_CSS } from './studio-material-swatches.js';
+import { AGENT_CONTEXT_CSS } from './studio-agent-context.js';
 import { MODIFIER_CSS } from './studio-modifier-styles.js';
 import { STUDIO_NUMPAD_CSS } from './studio-numpad.js';
 import { STUDIO_VIEWPORT_BARS_CSS } from './studio-viewport-bars.js';
@@ -1717,7 +1718,7 @@ export const STUDIO_CSS = `
   content: "";
   position: absolute;
   inset-inline-start: calc(50% - 2px);
-  inset-block-end: 1px;
+  inset-block-start: 1px;
   inline-size: 4px;
   block-size: 4px;
   border-radius: 999px;
@@ -1733,16 +1734,6 @@ export const STUDIO_CSS = `
 .crucible-studio-tablist button[aria-selected="true"] {
   color: var(--studio-text);
   background: color-mix(in srgb, var(--studio-text) 11%, transparent);
-}
-.crucible-studio-tablist button[aria-selected="true"]::after {
-  content: "";
-  position: absolute;
-  inset-inline-start: -3px;
-  inset-block-start: calc(50% - 2px);
-  inline-size: 4px;
-  block-size: 4px;
-  border-radius: 999px;
-  background: var(--studio-accent);
 }
 /* The panels scroll down only: every row fits the width, so nothing waits behind a sideways scroll. */
 .crucible-studio-panels {
@@ -3724,4 +3715,4 @@ export const STUDIO_CSS = `
     outline: 2px solid Highlight;
   }
 }
-${MODIFIER_CSS}${MATERIAL_SWATCHES_CSS}${COLOUR_PICKER_CSS}${EMPTY_SELECT_CSS}${STUDIO_NUMPAD_CSS}${STUDIO_VIEWPORT_BARS_CSS}${STUDIO_SHADING_CHOOSER_CSS}${STUDIO_MOTION_CSS}`;
+${MODIFIER_CSS}${AGENT_CONTEXT_CSS}${MATERIAL_SWATCHES_CSS}${COLOUR_PICKER_CSS}${EMPTY_SELECT_CSS}${STUDIO_NUMPAD_CSS}${STUDIO_VIEWPORT_BARS_CSS}${STUDIO_SHADING_CHOOSER_CSS}${STUDIO_MOTION_CSS}`;

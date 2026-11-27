@@ -1,0 +1,111 @@
+import './support/load-agent-scene-modules.mjs';
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createStudio } from '../src/studio.js';
+import { agentContextHostProblems } from '../src/studio-agent-context.js';
+import { byText, createFakeRenderer, dispatch, installStudioDom } from './support/studio-dom.mjs';
+
+const RECIPE = {
+  format: 'crucible.scene',
+  schemaVersion: 1,
+  geometries: [{ id: 'cube', type: 'box', bevel: 0 }],
+  materials: [{ id: 'paint', tag: 'surface', color: [0.8, 0.25, 0.2], roughness: 0.4, metallic: 0.1 }],
+  nodes: [
+    { id: 'hero', label: 'Hero crate', geometry: 'cube', material: 'paint', translation: [0, 0.5, 0] },
+    { id: 'prop', geometry: 'cube', material: 'paint', translation: [2, 0.5, 0] },
+  ],
+  camera: { eye: [0, 2, 6], target: [0, 0.5, 0], up: [0, 1, 0], fov: 45, near: 0.1, far: 100 },
+  environment: { setup: 'studio', lightDirection: [-2, 5, 3] },
+};
+
+function createRecordingHost() {
+  const record = { selections: [], added: [], asked: [] };
+  const host = {
+    selectionChanged: items => record.selections.push(items),
+    addToChat: items => record.added.push(items),
+    ask: request => record.asked.push(request),
+  };
+  return { host, record };
+}
+
+function mount(testContext, host) {
+  const dom = installStudioDom();
+  if (host) globalThis.crucibleShell = { agentContext: host };
+  const studio = createStudio(dom.container, { recipe: RECIPE, renderer: createFakeRenderer() });
+  testContext.after(() => {
+    studio.dispose();
+    dom.uninstall();
+    delete globalThis.crucibleShell;
+  });
+  const root = dom.container.firstElementChild;
+  return { dom, studio, root, controller: studio.controller, objectMenu: () => root.querySelector('#crucible-studio-pop-object') };
+}
+
+test('a host object is checked: it needs at least one function and every given field must be one', () => {
+  assert.deepEqual(agentContextHostProblems({ ask() {} }), []);
+  assert.deepEqual(agentContextHostProblems({ ask: 'yes' }), [
+    'crucibleShell.agentContext.ask must be a function.',
+    'crucibleShell.agentContext needs at least one of selectionChanged, addToChat, ask.',
+  ]);
+  assert.match(agentContextHostProblems(null)[0], /must be an object/);
+});
+
+test('without a host the object menu has no agent rows', testContext => {
+  const ui = mount(testContext, null);
+  const labels = ui.objectMenu().querySelectorAll('button').map(button => button.textContent);
+  assert.equal(labels.some(label => label.includes('Ask the agent') || label.includes('Add to chat')), false);
+  assert.equal(ui.root.querySelector('.crucible-studio-ask'), null);
+});
+
+test('the host hears each change of selection once, with node labels and scene objects', testContext => {
+  const { host, record } = createRecordingHost();
+  const ui = mount(testContext, host);
+  ui.controller.selectNode('hero');
+  ui.controller.selectNode('hero');
+  assert.deepEqual(record.selections.at(-1), [{ kind: 'node', id: 'hero', label: 'Hero crate' }]);
+  const heard = record.selections.length;
+  ui.controller.selectAll();
+  assert.equal(record.selections.length, heard + 1);
+  assert.deepEqual(record.selections.at(-1).map(item => item.label), ['Hero crate', 'prop'], 'a node with no label goes by its id');
+  ui.controller.selectSceneObject('sun');
+  assert.deepEqual(record.selections.at(-1), [{ kind: 'sun', id: 'sun', label: 'Sun' }]);
+});
+
+test('Add to chat hands the selection to the host', testContext => {
+  const { host, record } = createRecordingHost();
+  const ui = mount(testContext, host);
+  ui.controller.selectNode('hero');
+  byText(ui.objectMenu(), 'Add to chat').click();
+  assert.deepEqual(record.added, [[{ kind: 'node', id: 'hero', label: 'Hero crate' }]]);
+});
+
+test('Ask the agent opens a box with the selection named, and Enter sends the request to the host', testContext => {
+  const { host, record } = createRecordingHost();
+  const ui = mount(testContext, host);
+  ui.controller.selectNode('hero');
+  byText(ui.objectMenu(), 'Ask the agent…').click();
+  const box = ui.root.querySelector('.crucible-studio-ask');
+  assert.equal(box.hidden, false);
+  assert.equal(box.querySelector('.crucible-studio-ask-target').textContent, 'Hero crate');
+  const input = box.querySelector('input');
+  const send = box.querySelector('.crucible-studio-ask-send');
+  assert.equal(send.disabled, true, 'nothing to send yet');
+  input.value = 'make it look older';
+  dispatch(input, 'input');
+  assert.equal(send.disabled, false);
+  dispatch(box, 'submit');
+  assert.deepEqual(record.asked, [{ prompt: 'make it look older', items: [{ kind: 'node', id: 'hero', label: 'Hero crate' }] }]);
+  assert.equal(box.hidden, true);
+});
+
+test('Escape closes the box without asking', testContext => {
+  const { host, record } = createRecordingHost();
+  const ui = mount(testContext, host);
+  ui.controller.selectAll();
+  byText(ui.objectMenu(), 'Ask the agent…').click();
+  const box = ui.root.querySelector('.crucible-studio-ask');
+  assert.equal(box.querySelector('.crucible-studio-ask-target').textContent, 'Hero crate and 1 more');
+  dispatch(box, 'keydown', { key: 'Escape' });
+  assert.equal(box.hidden, true);
+  assert.deepEqual(record.asked, []);
+});

@@ -17,6 +17,7 @@ import { PACK_SHADER_MODULES, PACK_UNSUPPORTED_MODULES } from './scene-pack-shad
 import { STUDIO_CSS } from './studio-styles.js';
 import { AGENT_CHAT_CSS, createAgentPanel } from './studio-agent-chat.js';
 import { createApplyMenus } from './studio-apply-menu.js';
+import { createAgentContext } from './studio-agent-context.js';
 import { createViewportContextMenus, createViewportMenuOpening, openPopoverNearPointer, selectForContextMenu } from './studio-viewport-context-menu.js';
 import { createMeshMenus } from './studio-mesh-menus.js';
 import { resolveMouseMap } from './studio-mouse-map.js';
@@ -1524,7 +1525,10 @@ export function createStudio(container, {
     openPopoverAtMenuPoint: popover => openPopoverAt(popover, ...(lastObjectMenuPoint ?? [0, 0])),
     getAddPopover: () => addPopover, onPaste: () => pasteCopy(), onShowAll: () => showAllHidden(),
   });
+  // A host agent that takes the selection adds Ask the agent and Add to chat to the object menu (studio-agent-context.js).
+  const agentContext = createAgentContext({ host: globalThis.crucibleShell?.agentContext, controller, documentReference, createElement, createIcon, createIconButton, root, announceError: message => announceError(message) });
   const objectPopover = buildRegisteredMenuPopover('crucible-studio-pop-object', 'object', [
+    ...agentContext.menuEntries(() => lastObjectMenuPoint),
     { order: 10, label: 'Frame', actionId: 'view.frame', icon: 'frame', onChoose: () => flyToSelection() },
     { order: 20, label: 'Rename', actionId: 'edit.rename', icon: 'text', onChoose: () => renameActiveObjectFromMenu() },
     { order: 30, label: 'Duplicate', actionId: 'edit.duplicate', icon: 'duplicateObject', onChoose: () => duplicateSelection() },
@@ -5938,6 +5942,7 @@ export function createStudio(container, {
 
   handleChange = detail => {
     bakeMark.show(controller.bakePending);
+    agentContext.syncSelection();
     // The deferred near-coplanar search settled (#2905): the parts to draw changed with no edit, so the idle viewport redraws once.
     if (detail.kind === 'flush') {
       requestFrame();

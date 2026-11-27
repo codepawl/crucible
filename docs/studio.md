@@ -481,6 +481,22 @@ The input bar is the field, a ring and Send or Stop in one line, with one quiet 
 
 A second outcome event with no other message between it and the first replaces that row, so a host that reports twice still shows one. Text is shown as text, never as markup. The list keeps the 200 newest messages and a message is at most 4,000 characters. The list sticks to the bottom while a reply streams, unless the person scrolled up. Enter sends and Shift+Enter makes a new line. A host whose `agentChat` lacks one of the three functions gets no card, and the console says which.
 
+## Pointing the agent at the selection
+
+When the host page provides `globalThis.crucibleShell.agentContext`, Studio tells it what is selected and lets the person ask the agent about it from the object menu. Each function is optional; the menu rows show only for the ones the host offers.
+
+```js
+globalThis.crucibleShell = {
+  agentContext: {
+    selectionChanged(items) {},   // Called whenever the selection changes; the desktop app shows it as chips in the chat input.
+    addToChat(items) {},          // The object menu's Add to chat: keep these objects on the next message.
+    ask({ prompt, items }) {},    // The object menu's Ask the agent…: the request typed in the box that opens at the pointer.
+  },
+};
+```
+
+An item is `{ kind, id, label }`: `kind` is `node`, `camera`, `sun` or `light`, `id` is the node id or the scene object key (`point:0`), and `label` is the node's label, or its id when it has none. A selection holds at most 50 items. **Ask the agent…** opens a small box at the pointer that names the selection (the first label, and how many more); Enter sends, Escape or a click outside closes it.
+
 ## Spacing
 
 Studio spaces everything on one scale: 4, 8, 12, 16 and 24 px, as `--studio-space-4` to `--studio-space-24` on the Studio root, and 0. A 2 px step is allowed only between touching controls of one group (the buttons of a tool row); 6, 10, 14 and 18 px are not, because every use turned out to be a 4, 8, 12 or 16. Inside a group the gap is small (4 or 8), between groups it is larger (16 in a card), and the gap between groups is never smaller than the gap inside one. A card has the same inset on all four sides, measured from its real children.
