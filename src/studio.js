@@ -3004,6 +3004,7 @@ export function createStudio(container, {
       snapEnabled: preferences.snapEnabled,
       snapTarget: preferences.snapTarget,
       lengthUnit: preferences.lengthUnit,
+      transformOrientation: preferences.transformOrientation,
     });
     applyTheme();
     applyPerformance();

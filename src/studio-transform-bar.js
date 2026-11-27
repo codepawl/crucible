@@ -109,6 +109,59 @@ export function createSnapGroup({ createIconButton, createIcon, preferences, set
   };
 }
 
+// The axes the move and rotate handles follow. Scale always follows the object's own, which the choice says.
+export const TRANSFORM_ORIENTATION_CHOICES = Object.freeze([
+  Object.freeze({ id: 'global', label: 'Global', icon: 'globe', hint: 'The world axes' }),
+  Object.freeze({ id: 'local', label: 'Local', icon: 'box', hint: 'The object\'s own axes' }),
+]);
+
+/**
+ * The orientation group: one button that shows the current axes by icon and name, and opens the two choices below it.
+ * A pick closes the list and is kept with the other preferences (`transformOrientation`).
+ */
+export function createOrientationGroup({ createIconButton, createIcon, preferences, setPreferences }) {
+  return ({ documentReference, bar }) => {
+    const button = createIconButton(documentReference, 'globe', 'Orientation', { dataset: { transformBar: 'orientation' }, attributes: { 'aria-haspopup': 'true' } });
+    const name = documentReference.createElement('span');
+    name.className = 'crucible-studio-transform-readout';
+    name.setAttribute('aria-hidden', 'true');
+    const chevron = createIcon('expand');
+    button.replaceChildren(createIcon('globe'), name, chevron);
+    const panel = documentReference.createElement('div');
+    panel.className = 'crucible-studio-bar-popover crucible-studio-island';
+    panel.setAttribute('role', 'group');
+    const popover = attachBarPopover({ documentReference, bar, button, panel, opens: 'below' });
+    const choices = createChoiceList({
+      documentReference,
+      choices: TRANSFORM_ORIENTATION_CHOICES.map(choice => ({ id: choice.id, label: choice.label, icon: createIcon(choice.icon) })),
+      onPick: id => {
+        setPreferences({ transformOrientation: id });
+        popover.setOpen(false);
+        button.focus();
+      },
+    });
+    const note = documentReference.createElement('p');
+    note.className = 'crucible-studio-bar-popover-note';
+    note.textContent = 'Scale keeps to the object\'s own axes.';
+    panel.append(createSection(documentReference, 'Orientation', ...choices.elements), note);
+
+    let shown = '';
+    function sync() {
+      const current = TRANSFORM_ORIENTATION_CHOICES.find(choice => choice.id === preferences().transformOrientation) ?? TRANSFORM_ORIENTATION_CHOICES[1];
+      if (current.id === shown) return;
+      shown = current.id;
+      button.replaceChildren(createIcon(current.icon), name, chevron);
+      button.dataset.icon = current.icon;
+      name.textContent = current.label;
+      const label = `Orientation: ${current.label}, ${current.hint.toLowerCase()}`;
+      button.setAttribute('aria-label', label);
+      button.title = label;
+      choices.show(current.id);
+    }
+    return { elements: [button, panel], sync, dispose: popover.dispose };
+  };
+}
+
 /**
  * The proportional editing group: the toggle and a chevron for the falloff and size popover Studio already builds with
  * the mesh editor. Both work in edit mode only, so out of it they are dimmed. `onOpenOptions(chevron)` names the button
@@ -179,6 +232,15 @@ export const STUDIO_TRANSFORM_BAR_CSS = `
   padding-inline: 6px 2px;
 }
 .crucible-studio-transform-bar button[data-transform-bar="snap-options"]:hover .crucible-studio-transform-readout { color: var(--studio-text); }
+.crucible-studio .crucible-studio-transform-bar button[data-transform-bar="orientation"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  inline-size: auto;
+  padding-inline: 6px 2px;
+}
+.crucible-studio-transform-bar button[data-transform-bar="orientation"]:hover .crucible-studio-transform-readout { color: var(--studio-text); }
+.crucible-studio-bar-popover-note { margin: 6px 8px 2px; color: var(--studio-muted); font-size: 11.5px; }
 .crucible-studio-transform-readout {
   padding-inline: 0;
   color: var(--studio-muted);

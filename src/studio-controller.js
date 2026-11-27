@@ -66,6 +66,8 @@ const GIZMO_SCREEN_PIXELS = 74;
 const FLUSH_WATCH_MILLISECONDS = 32;
 const ROTATION_RING_SEGMENTS = 32;
 const WORLD_BASIS = Object.freeze({ x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] });
+// The axes the handles follow: the world's, or the selected object's own.
+export const TRANSFORM_ORIENTATIONS = Object.freeze(['global', 'local']);
 const AXIS_PARALLEL_LIMIT = 0.002;
 const OUTLINE_VERTEX_BUDGET = 4000;
 // Above this many triangles the selection is outlined from a mask the graphics card draws: an SVG path of that many triangles costs seconds a frame.
@@ -429,6 +431,16 @@ function worldBasisOf(matrix) {
   return { x: axisAt(0, [1, 0, 0]), y: axisAt(4, [0, 1, 0]), z: axisAt(8, [0, 0, 1]) };
 }
 
+/** A world direction in a node's own frame: undo the parent's turn, then the node's. */
+function axisInNodeFrame(axisWorld, nodeRotation, parentWorld) {
+  const parentRotation = parentWorld ? quat.normalize(quat.create(), mat4.getRotation(quat.create(), parentWorld)) : quat.create();
+  const nodeWorldRotation = quat.multiply(quat.create(), parentRotation, quat.normalize(quat.create(), nodeRotation));
+  const inverse = quat.invert(quat.create(), nodeWorldRotation);
+  const local = vec3.transformQuat(vec3.create(), axisWorld, inverse);
+  vec3.normalize(local, local);
+  return [local[0], local[1], local[2]];
+}
+
 // Distance along an axis line of the point nearest to a pointer ray. Null when the ray runs along the axis.
 function rayAxisParameter(ray, linePoint, lineDirection) {
   const between = vec3.subtract(vec3.create(), ray.origin, linePoint);
@@ -605,6 +617,7 @@ export function createStudioController({
   let lengthUnit = 'm';
   let snapEnabled = false;
   let snapTarget = SNAP_TARGET_IDS[0];
+  let transformOrientation = 'local';
   let gizmoPixels = GIZMO_SCREEN_PIXELS;
   let width = assertPositiveFinite(viewportWidth, 'viewportWidth');
   let height = assertPositiveFinite(viewportHeight, 'viewportHeight');
@@ -1280,7 +1293,11 @@ export function createStudioController({
       snapEnabled: settings.snapEnabled ?? snapEnabled,
       snapTarget: settings.snapTarget ?? snapTarget,
       lengthUnit: settings.lengthUnit ?? lengthUnit,
+      transformOrientation: settings.transformOrientation ?? transformOrientation,
     };
+    if (!TRANSFORM_ORIENTATIONS.includes(next.transformOrientation)) {
+      throw new RangeError(`transformOrientation must be one of ${TRANSFORM_ORIENTATIONS.join(', ')}, got ${JSON.stringify(next.transformOrientation)}.`);
+    }
     if (typeof next.snapEnabled !== 'boolean') {
       throw new TypeError(`snapEnabled must be true or false, got ${JSON.stringify(next.snapEnabled)}.`);
     }
@@ -1296,13 +1313,15 @@ export function createStudioController({
       }
     }
     const changed = next.moveSnapStep !== moveSnapStep || next.rotateSnapDegrees !== rotateSnapDegrees || next.gizmoPixels !== gizmoPixels
-      || next.snapEnabled !== snapEnabled || next.snapTarget !== snapTarget || next.lengthUnit !== lengthUnit;
+      || next.snapEnabled !== snapEnabled || next.snapTarget !== snapTarget || next.lengthUnit !== lengthUnit
+      || next.transformOrientation !== transformOrientation;
     moveSnapStep = next.moveSnapStep;
     rotateSnapDegrees = next.rotateSnapDegrees;
     gizmoPixels = next.gizmoPixels;
     snapEnabled = next.snapEnabled;
     snapTarget = next.snapTarget;
     lengthUnit = next.lengthUnit;
+    transformOrientation = next.transformOrientation;
     if (changed) {
       notify({ kind: 'tool' });
     }
@@ -1377,6 +1396,15 @@ export function createStudioController({
 
   const { surfacePointAt, setOrbitPivot } = createOrbitPivot({ ensureQuery, screenRay, viewCamera, moveViewportCamera });
 
+  // Global puts the handles on the world's axes; Scale keeps the object's own, since a size is stored along them.
+  function orientedBasis(tool) {
+    if (transformOrientation === 'global' && tool !== 'scale') {
+      return WORLD_BASIS;
+    }
+    const worldMatrix = selectedWorldMatrix();
+    return worldMatrix ? worldBasisOf(worldMatrix) : WORLD_BASIS;
+  }
+
   function gizmoHandles() {
     const pivot = selectedPivotWorld();
     if (!pivot) {
@@ -1385,7 +1413,7 @@ export function createStudioController({
     const handleLength = Math.max(0.25, worldLengthPerPixel(pivot) * gizmoPixels);
     const origin = projectWorldPoint(pivot);
     const planeExtent = handleLength * 0.4;
-    const basis = worldBasisOf(selectedWorldMatrix());
+    const basis = orientedBasis(activeTool);
     const planeCorner = (alongX, alongY, alongZ) => projectWorldPoint([
       pivot[0] + basis.x[0] * alongX + basis.y[0] * alongY + basis.z[0] * alongZ,
       pivot[1] + basis.x[1] * alongX + basis.y[1] * alongY + basis.z[1] * alongZ,
@@ -1765,7 +1793,8 @@ export function createStudioController({
     }
     const basePivot = handles?.pivot ?? Array.from(node.translation ?? [0, 0, 0]);
     const isPlanar = PLANE_AXES.includes(axis) || axis === 'screen';
-    const basis = handles?.basis ?? WORLD_BASIS;
+    const dragTool = elementSession ? 'translate' : activeTool === 'select' ? 'translate' : activeTool;
+    const basis = handles ? orientedBasis(dragTool) : WORLD_BASIS;
     const planeNormal = isPlanar ? planeNormalForAxis(axis, viewCamera(), basis) : null;
     const startRay = screenRay(pixelX, pixelY);
     let planeStartPoint = basePivot;
@@ -1780,7 +1809,7 @@ export function createStudioController({
       ringStartVector = ringHit ? vec3.subtract(vec3.create(), ringHit, basePivot) : null;
     }
     const worldPerPixel = worldLengthPerPixel(basePivot);
-    const toolMode = elementSession ? 'translate' : activeTool === 'select' ? 'translate' : activeTool;
+    const toolMode = dragTool;
     const selectionIds = descendantIdsOfMany(recipe.nodes, selectedNodeIds);
     const ownParts = currentScene.parts.filter(part => ownsPart(descendantIdsOf(recipe.nodes, selectedNodeId), part));
     const sampledOwnPoints = !elementSession && snapTarget === 'vertex' && toolMode === 'translate' ? sampleVertices(ownParts, OWN_VERTEX_LIMIT) : [];
@@ -1827,6 +1856,7 @@ export function createStudioController({
       axisWorld,
       axisStartParameter,
       ringStartVector,
+      rotationAxisLocal: transformOrientation === 'global' && axisWorld ? axisInNodeFrame(axisWorld, startPose.rotation, parentWorld) : null,
       planeNormal,
       planeStartPoint,
       worldPerPixel,
@@ -2111,7 +2141,7 @@ export function createStudioController({
       const degrees = isTyped ? typedAmount : snapping ? snapDegrees(rawDegrees, rotateSnapDegrees) : rawDegrees;
       dragState.sweepDegrees = degrees;
       const radians = (degrees * Math.PI) / 180;
-      const axisVector = axisIndex === 0 ? [1, 0, 0] : axisIndex === 1 ? [0, 1, 0] : [0, 0, 1];
+      const axisVector = dragState.rotationAxisLocal ?? (axisIndex === 0 ? [1, 0, 0] : axisIndex === 1 ? [0, 1, 0] : [0, 0, 1]);
       // The turn is about the object's own axis, so it is applied after the node's rotation.
       const deltaQuaternion = quat.setAxisAngle(quat.create(), axisVector, radians);
       const nextQuaternion = quat.multiply(quat.create(), dragState.baseRotation, deltaQuaternion);
@@ -2238,8 +2268,7 @@ export function createStudioController({
 
   /** The axis of the selected object that points most nearly at the camera: the one a turn in the screen plane goes around. */
   function axisFacingView() {
-    const worldMatrix = selectedWorldMatrix();
-    const basis = worldMatrix ? worldBasisOf(worldMatrix) : WORLD_BASIS;
+    const basis = orientedBasis(activeTool);
     const camera = viewCamera();
     const viewDirection = vec3.normalize(vec3.create(), vec3.subtract(vec3.create(), camera.target, camera.eye));
     let facingAxis = 'y';
@@ -3338,7 +3367,7 @@ export function createStudioController({
     rotationSweep,
     dragTrace,
     setInteractionSettings,
-    get interactionSettings() { return { moveSnapStep, rotateSnapDegrees, gizmoPixels, snapEnabled, snapTarget, lengthUnit }; },
+    get interactionSettings() { return { moveSnapStep, rotateSnapDegrees, gizmoPixels, snapEnabled, snapTarget, lengthUnit, transformOrientation }; },
     selectionOutline,
     selectionOutlineLayers,
     selectionSilhouette,

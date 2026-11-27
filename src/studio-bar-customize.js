@@ -115,28 +115,53 @@ export function createBarCustomizer({ documentReference, bar, items, key, storag
 export const STUDIO_BAR_CUSTOMIZE_CSS = `
 [data-bar-hidden="true"],
 [data-bar-empty="true"] { display: none !important; }
+/* The list is drawn like the Add menu: 24px rows, 12px text, 15px icons, and a dot at the end of each row that is shown.
+   The checkbox stays a real checkbox, drawn as that dot, so the keyboard and screen readers keep it. */
+.crucible-studio-bar-popover[aria-label="Tools shown"] { min-inline-size: 176px; padding: 4px; gap: 0; font-size: 12px; }
+.crucible-studio-bar-popover[aria-label="Tools shown"] .crucible-studio-bar-popover-title { margin: 0; padding: 4px 8px; }
 .crucible-studio-bar-option {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-block-size: 28px;
-  padding-inline: 4px;
-  border-radius: 8px;
+  min-block-size: 24px;
+  padding: 4px 8px;
+  border-radius: 6px;
   white-space: nowrap;
   cursor: pointer;
 }
 .crucible-studio-bar-option:hover { background: color-mix(in srgb, var(--studio-text) 8%, transparent); }
-.crucible-studio-bar-option input { margin: 0; }
-.crucible-studio-bar-option .crucible-studio-icon { flex: none; inline-size: 16px; block-size: 16px; color: var(--studio-muted); }
-.crucible-studio-bar-options-reset {
-  align-self: flex-start;
-  margin-block-start: 4px;
+.crucible-studio-bar-option:has(input:focus-visible) { outline: 2px solid var(--studio-accent); outline-offset: -2px; }
+.crucible-studio .crucible-studio-bar-option input[type="checkbox"] {
+  appearance: none;
+  order: 2;
+  flex: none;
+  inline-size: 8px;
+  block-size: 8px;
+  margin: 0 0 0 auto;
+  padding-inline-start: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  outline: none;
+  cursor: pointer;
+}
+.crucible-studio .crucible-studio-bar-option input[type="checkbox"]:checked { background: var(--studio-text); }
+.crucible-studio .crucible-studio-bar-option input[type="checkbox"]::after { content: none; }
+.crucible-studio-bar-option span { padding-inline-end: 16px; }
+.crucible-studio-bar-option .crucible-studio-icon { flex: none; inline-size: 15px; block-size: 15px; color: var(--studio-muted); }
+.crucible-studio-bar-option:has(input:not(:checked)) span { color: var(--studio-muted); }
+.crucible-studio .crucible-studio-bar-options-reset {
+  margin-block-start: 2px;
+  min-block-size: 24px;
   padding: 4px 8px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 6px;
   background: transparent;
   color: var(--studio-muted);
   font: inherit;
+  display: flex;
+  justify-content: flex-start;
+  text-align: start;
   cursor: pointer;
 }
 .crucible-studio-bar-options-reset:hover { color: var(--studio-text); background: color-mix(in srgb, var(--studio-text) 8%, transparent); }

@@ -3,7 +3,7 @@
 import { createBarCustomizer, STUDIO_BAR_CUSTOMIZE_CSS } from './studio-bar-customize.js';
 import { STUDIO_BAR_POPOVER_CSS } from './studio-bar-popover.js';
 import { browserStorage, makeBarMovable, STUDIO_MOVABLE_BAR_CSS } from './studio-movable-bar.js';
-import { createProportionalGroup, createSnapGroup, createTransformBar, STUDIO_TRANSFORM_BAR_CSS } from './studio-transform-bar.js';
+import { createOrientationGroup, createProportionalGroup, createSnapGroup, createTransformBar, STUDIO_TRANSFORM_BAR_CSS } from './studio-transform-bar.js';
 
 // The groups of the tool strip whose controls a person may hide. Edit-mode controls come and go on their own and stay out.
 const CUSTOMIZABLE_GROUPS = Object.freeze(['Transform tool', 'Snapping', 'Edit the scene', 'Show or hide']);
@@ -45,6 +45,7 @@ export function createViewportBars({ documentReference, createElement, createIco
     createElement,
     viewportElement,
     groups: [
+      createOrientationGroup({ createIconButton, createIcon, preferences, setPreferences }),
       createSnapGroup({ createIconButton, createIcon, preferences, setPreferences, toggleSnapping, keyLabel }),
       createProportionalGroup({ createIconButton, ...proportional, keyLabel, popoverId: proportionalPopoverId, onOpenOptions: chevron => { popoverAnchor = chevron; } }),
     ],
