@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CLAY_MATERIAL, SEE_THROUGH_OPACITY, createThroughPicker, shadingPartsFor, shadingPartsKey } from '../src/studio-shading-parts.js';
-import { floorForSideView } from '../src/studio-viewport-aids.js';
+import { floorForViewport } from '../src/studio-viewport-aids.js';
 
 function scenePart(name, color) {
   return { name, geometry: { positions: new Float32Array(9), indices: new Uint32Array([0, 1, 2]) }, matrix: new Float32Array(16), material: { color, roughness: 0.2, metallic: 1, tag: 'surface' } };
@@ -72,12 +72,12 @@ test('the floor hides while the standing grid shows behind a straight side view'
   const floor = { name: 'Studio floor' };
   const side = { eye: [0, 1, 10], target: [0, 1, 0] };
   const above = { eye: [5, 6, 5], target: [0, 0, 0] };
-  assert.deepEqual(floorForSideView(floor, side, true), [floor]);
+  assert.deepEqual(floorForViewport(floor, side, true), [floor]);
   assert.equal(floor.visible, false);
-  floorForSideView(floor, above, true);
+  floorForViewport(floor, above, true);
   assert.equal(floor.visible, true);
-  floorForSideView(floor, side, false);
+  floorForViewport(floor, side, false);
   assert.equal(floor.visible, true, 'no grid, so the floor stays');
-  assert.deepEqual(floorForSideView(null, side, true), []);
-  assert.deepEqual(floorForSideView(Object.freeze({}), side, true), []);
+  assert.deepEqual(floorForViewport(null, side, true), []);
+  assert.deepEqual(floorForViewport(Object.freeze({}), side, true), []);
 });

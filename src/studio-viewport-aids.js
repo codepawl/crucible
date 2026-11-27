@@ -424,14 +424,15 @@ export function describeBounds(bounds, lengthUnit = 'm') {
 }
 
 /**
- * The renderer's floor as the one extra part a frame updates. In a straight side view the standing grid is drawn behind the
- * target; the floor would cover its lower half, so the floor is hidden while that grid shows. Returns [] when the renderer holds no floor.
+ * The renderer's floor as the one extra part a frame updates. It is hidden while the viewport shows a plain look (the
+ * backdrop is then one even grey under the grid) and, in any look, in a straight side view, where the standing grid is drawn
+ * behind the target and the floor would cover its lower half. Returns [] when the renderer holds no floor.
  */
-export function floorForSideView(floor, camera, gridShown) {
+export function floorForViewport(floor, camera, gridShown, plainLook = false) {
   if (!floor || Object.isFrozen(floor)) {
     return [];
   }
-  floor.visible = !(gridShown && straightSideView(camera));
+  floor.visible = !(plainLook || (gridShown && straightSideView(camera)));
   return [floor];
 }
 
