@@ -2,7 +2,8 @@
 // icon at its title, so a person finds a place by its picture. The Account section exists only when the host page
 // offers an account (studio-account.js).
 import { KEYMAP_PRESETS } from './studio-keymap.js';
-import { STUDIO_PREFERENCE_CHOICES } from './studio-preferences.js';
+import { STUDIO_PREFERENCE_CHOICES, STUDIO_SNAP_STEP_RANGES } from './studio-preferences.js';
+import { createSnapStepField } from './studio-step-field.js';
 import { createAccountSection, STUDIO_SETTINGS_ACTION_ICONS } from './studio-account.js';
 import { leadWithActionIcon } from './studio-icons.js';
 import { createKeyboardSection } from './studio-keyboard-settings.js';
@@ -45,8 +46,8 @@ export const STUDIO_SETTING_SECTIONS = Object.freeze([
     title: 'Editing',
     icon: 'translate',
     rows: [
-      ['moveSnapStep', 'Move snap step', value => `${value} m`],
-      ['rotateSnapDegrees', 'Rotate snap angle', value => `${value}°`],
+      ['moveSnapStep', 'Move snap step'],
+      ['rotateSnapDegrees', 'Rotate snap angle'],
       ['lengthUnit', 'Units', value => STUDIO_LENGTH_UNIT_LABELS[value]],
     ],
   },
@@ -72,7 +73,27 @@ export function createStudioSettings({ documentReference, createElement, createI
   const describers = new Map();
   const account = createAccountSection({ documentReference, createElement, createIcon, shell });
 
+  // The values last shown, so the step fields can redraw in the length unit in force.
+  const shownPreferences = {};
+  const stepFields = new Map();
+
+  function createStepRow(name, label) {
+    const field = createSnapStepField({
+      documentReference,
+      name,
+      label,
+      read: () => shownPreferences[name],
+      readUnit: () => shownPreferences.lengthUnit ?? 'm',
+      commit: value => onChange(name, value),
+    });
+    field.element.className = 'crucible-studio-setting crucible-studio-step-field';
+    field.input.dataset.setting = name;
+    stepFields.set(name, field);
+    return field.element;
+  }
+
   function createRow([name, label, describeChoice]) {
+    if (STUDIO_SNAP_STEP_RANGES[name]) return createStepRow(name, label);
     const choices = STUDIO_PREFERENCE_CHOICES[name];
     const control = choices
       ? createElement(documentReference, 'select', {}, ...choices.map(choice => createElement(documentReference, 'option', { value: String(choice), textContent: describeChoice(choice) })))
@@ -202,6 +223,17 @@ export function createStudioSettings({ documentReference, createElement, createI
         control.append(createElement(documentReference, 'option', { value: String(value), textContent: describers.get(name)(value) }));
       }
       control.value = String(value);
+    },
+    /** Shows every preference in its control: a choice, a switch or a step field. */
+    showPreferences(preferences) {
+      Object.assign(shownPreferences, preferences);
+      for (const [name, control] of controls) {
+        if (STUDIO_PREFERENCE_CHOICES[name]) this.showChoice(name, preferences[name]);
+        else control.checked = preferences[name];
+      }
+      for (const [name, field] of stepFields) {
+        if (documentReference.activeElement !== field.input) field.show();
+      }
     },
     account,
     showSection,

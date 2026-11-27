@@ -3144,7 +3144,7 @@ test('Settings change the snap, the handles and what the viewport shows, and are
     dispatch(control(name), 'change');
   };
   assert.deepEqual(ui.controller.interactionSettings, { moveSnapStep: 0.25, rotateSnapDegrees: 15, gizmoPixels: 74, snapEnabled: false, snapTarget: 'increment', lengthUnit: 'm' });
-  assert.equal(control('moveSnapStep').value, '0.25');
+  assert.equal(control('moveSnapStep').value, '0.25 m', 'the move step is a field with its unit, like the one in the snapping options');
   assert.equal(control('gridVisible').checked, true);
 
   byText(ui.root, 'Settings…').click();
@@ -6724,9 +6724,11 @@ test('the transform bar holds the snapping and proportional groups and reads the
   ui.studio.renderNow();
   assert.equal(field('move').value, '1 m', 'a change in Settings shows in the bar');
   assert.equal(byDataset(bar, 'transformBar', 'snap').getAttribute('aria-pressed'), 'true');
-  const preset = bar.descendants().find(element => element.dataset?.snapPreset === '0.1');
-  preset.click();
-  assert.equal(ui.studio.preferences.moveSnapStep, 0.1, 'a preset in the bar writes the preference');
+  assert.equal(bar.descendants().some(element => element.dataset?.snapPreset !== undefined), false, 'the steps are typed or dragged, with no preset chips');
+  field('move').value = '0.1';
+  dispatch(field('move'), 'change');
+  assert.equal(ui.studio.preferences.moveSnapStep, 0.1, 'a step typed in the bar writes the preference');
+  assert.equal(field('rotate').dataset.scrub, 'true', 'the rotate step drags and steps like the other number fields');
 });
 
 test('the move step in the bar is the button that opens the steps, with the move step ready to type', testContext => {

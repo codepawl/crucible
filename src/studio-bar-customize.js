@@ -126,7 +126,7 @@ export const STUDIO_BAR_CUSTOMIZE_CSS = `
   cursor: pointer;
 }
 .crucible-studio-bar-option:hover { background: color-mix(in srgb, var(--studio-text) 8%, transparent); }
-.crucible-studio-bar-option input { margin: 0; accent-color: var(--studio-accent); }
+.crucible-studio-bar-option input { margin: 0; }
 .crucible-studio-bar-option .crucible-studio-icon { flex: none; inline-size: 16px; block-size: 16px; color: var(--studio-muted); }
 .crucible-studio-bar-options-reset {
   align-self: flex-start;

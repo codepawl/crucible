@@ -35,7 +35,7 @@ import { createNumberPadNotice, isNumpadKeyEvent, resolveStudioKeyAction } from 
 import { withPresetOverrides } from './studio-key-overrides.js';
 import { detectStudioHardware, gatherStudioHardwareInputs, rendererChangeFor, resolveStudioPerformanceTier, studioViewportSettingsFor } from './studio-hardware.js';
 import { createStudioDiagnostics, describeStudioEnvironment, watchStudioDiagnostics } from './studio-diagnostics.js';
-import { STUDIO_GIZMO_PIXELS, STUDIO_PREFERENCE_CHOICES, STUDIO_PREFERENCE_DEFAULTS, loadStudioPreferences, normalizeStudioPreferences, saveStudioPreferences } from './studio-preferences.js';
+import { STUDIO_GIZMO_PIXELS, STUDIO_PREFERENCE_DEFAULTS, loadStudioPreferences, normalizeStudioPreferences, saveStudioPreferences } from './studio-preferences.js';
 import { createOutlineMask } from './studio-outline-mask.js';
 import { createPanelGrips } from './studio-panel-grips.js';
 import { createPanelRail } from './studio-panel-rail.js';
@@ -2996,10 +2996,7 @@ export function createStudio(container, {
     showPanelMinimized(historyMinimizeButton, 'historyMinimized', 'History', preferences.historyMinimized);
     refitHistoryList();
     agentPanel?.syncCard();
-    for (const [name, control] of settings.controls) {
-      if (STUDIO_PREFERENCE_CHOICES[name]) settings.showChoice(name, preferences[name]);
-      else control.checked = preferences[name];
-    }
+    settings.showPreferences(preferences);
     viewportBars.sync();
   }
 

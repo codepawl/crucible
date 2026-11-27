@@ -1869,6 +1869,7 @@ export const STUDIO_CSS = `
 }
 .crucible-studio select {
   appearance: none;
+  align-items: center;
   padding-inline-end: 24px;
   background-image:
     linear-gradient(45deg, transparent 50%, var(--studio-muted) 50%),
@@ -1877,9 +1878,51 @@ export const STUDIO_CSS = `
   background-size: 5px 5px;
   background-repeat: no-repeat;
 }
-.crucible-studio select option {
+/* The list a choice opens is drawn by Studio too (a customizable select), like its menus: a rounded card on the panel colour with
+   28px rows, the row under the pointer tinted and a tick at the end of the chosen one. The field keeps its own arrow. */
+.crucible-studio select,
+.crucible-studio select::picker(select) { appearance: base-select; }
+.crucible-studio select::picker-icon { display: none; }
+.crucible-studio select::picker(select) {
+  margin-block: 4px;
+  padding: 4px;
+  border: 1px solid var(--studio-border);
+  border-radius: 10px;
   background: var(--studio-panel);
   color: var(--studio-text);
+  box-shadow: var(--studio-shadow);
+  opacity: 1;
+  transition: opacity 100ms ease-out, overlay 100ms allow-discrete, display 100ms allow-discrete;
+}
+@starting-style {
+  .crucible-studio select:open::picker(select) { opacity: 0; }
+}
+.crucible-studio select option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-block-size: 28px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--studio-text);
+  font-size: 12px;
+  text-align: start;
+  cursor: pointer;
+}
+.crucible-studio select option::checkmark {
+  order: 1;
+  margin-inline-start: auto;
+  color: var(--studio-muted);
+}
+.crucible-studio select option:is(:hover, :focus-visible) {
+  outline: none;
+  background: color-mix(in srgb, var(--studio-text) 8%, transparent);
+}
+.crucible-studio select option:checked { font-weight: 600; }
+.crucible-studio select option:disabled { color: var(--studio-muted); cursor: default; }
+@media (prefers-reduced-motion: reduce) {
+  .crucible-studio select::picker(select) { transition: none; }
 }
 /* Every slider is drawn by Studio, not the browser: a slim rounded track filled up to a ring thumb. The fill reads
    --studio-range-progress (0 to 1), which studio-range-slider.js keeps in step with the value, and its edge sits at
@@ -2150,6 +2193,7 @@ export const STUDIO_CSS = `
   padding-inline-end: var(--studio-number-inset);
   text-align: end;
   text-align-last: end;
+  justify-content: flex-end;
   background-position: calc(100% - 15px) 12px, calc(100% - 10px) 12px;
 }
 .crucible-studio-prop-unit {
@@ -2877,12 +2921,67 @@ export const STUDIO_CSS = `
 }
 .crucible-studio-setting select {
   inline-size: 132px;
+  /* A choice ends at the same edge as the step fields beside it. */
+  justify-content: flex-end;
+  text-align: end;
 }
-.crucible-studio-setting input[type="checkbox"] {
+/* Studio draws its own check boxes: a rounded square in the theme that fills with the text colour and shows a tick. */
+.crucible-studio input[type="checkbox"] {
+  flex: none;
   inline-size: 16px;
   block-size: 16px;
   margin: 0;
-  accent-color: var(--studio-text);
+  appearance: none;
+  border: 1.5px solid color-mix(in srgb, var(--studio-text) 55%, transparent);
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--studio-text) 7%, transparent);
+  cursor: pointer;
+}
+.crucible-studio input[type="checkbox"]:checked {
+  border-color: var(--studio-text);
+  background: var(--studio-text);
+}
+/* The tick is two borders of a small box turned 45 degrees, in the background colour so it reads in both themes. */
+.crucible-studio input[type="checkbox"] { position: relative; }
+.crucible-studio input[type="checkbox"]:checked::after {
+  content: "";
+  position: absolute;
+  inset-block-start: 1px;
+  inset-inline-start: 4px;
+  inline-size: 4px;
+  block-size: 8px;
+  border: solid var(--studio-bg);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.crucible-studio input[type="checkbox"]:disabled { opacity: 0.4; cursor: not-allowed; }
+/* A setting that turns on or off is a switch like the property switches: a track filled when on, its knob at the right. */
+.crucible-studio .crucible-studio-setting input[type="checkbox"] {
+  position: relative;
+  inline-size: 34px;
+  block-size: 20px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--studio-text) 10%, transparent);
+}
+.crucible-studio .crucible-studio-setting input[type="checkbox"]::after {
+  content: "";
+  position: absolute;
+  inset-block-start: 2px;
+  inset-inline-start: 2px;
+  inline-size: 13px;
+  block-size: 13px;
+  border: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--studio-text) 70%, transparent);
+  transition: transform var(--studio-motion-quick) var(--studio-ease-out);
+}
+.crucible-studio .crucible-studio-setting input[type="checkbox"]:checked { background: var(--studio-text); }
+.crucible-studio .crucible-studio-setting input[type="checkbox"]:checked::after {
+  background: var(--studio-bg);
+  transform: translateX(14px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .crucible-studio .crucible-studio-setting input[type="checkbox"]::after { transition: none; }
 }
 /* Keyboard section: the preset and the filter stay put, the shortcuts scroll. Row gap 8 sits inside a group, group gap 16 between groups. */
 /* The Keyboard section keeps its preset and filter fixed and scrolls only its list (a fade-scroll box of its own). */

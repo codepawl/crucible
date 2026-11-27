@@ -12,10 +12,12 @@ const NUMBER_PATTERN = /-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/i;
 /** A field that scrubs: a number input, or a text field that holds a length with its unit. */
 export function isScrubField(element) {
   if (element?.tagName !== 'INPUT' || element.disabled || element.readOnly) return false;
-  return element.type === 'number' || element.dataset?.length === 'true';
+  return element.type === 'number' || element.dataset?.length === 'true' || element.dataset?.scrub === 'true';
 }
 
 function stepOf(input) {
+  const markedStep = Number(input.dataset?.scrubStep);
+  if (Number.isFinite(markedStep) && markedStep > 0) return markedStep;
   if (input.type !== 'number') return NUMBER_SCRUB.lengthStep;
   const step = Number(input.step);
   return Number.isFinite(step) && step > 0 ? step : NUMBER_SCRUB.fallbackStep;
@@ -132,12 +134,12 @@ export function attachNumberScrub(root, { documentReference, beginGesture = () =
 // The arrows are drawn into the field's own background while the pointer rests on it, so no field needs extra elements: each is
 // two small squares cut on the diagonal, the way the choice fields draw theirs.
 registerStudioStyle(`
-.crucible-studio :is(input[type="number"], input[data-length="true"]):not(:focus, :disabled, [readonly]) { cursor: ew-resize; }
+.crucible-studio :is(input[type="number"], input[data-length="true"], input[data-scrub="true"]):not(:focus, :disabled, [readonly]) { cursor: ew-resize; }
 /* The arrows sit 4px in from each end and are 4px wide, so text that starts at the left keeps clear of the left one. */
-.crucible-studio :is(input[type="number"], input[data-length="true"]) { padding-inline-start: 14px; }
+.crucible-studio :is(input[type="number"], input[data-length="true"], input[data-scrub="true"]) { padding-inline-start: 14px; }
 @media (hover: hover) {
-  .crucible-studio :is(input[type="number"], input[data-length="true"]):not(:focus, :disabled, [readonly]):hover,
-  .crucible-studio :is(input[type="number"], input[data-length="true"])[data-scrubbing="true"] {
+  .crucible-studio :is(input[type="number"], input[data-length="true"], input[data-scrub="true"]):not(:focus, :disabled, [readonly]):hover,
+  .crucible-studio :is(input[type="number"], input[data-length="true"], input[data-scrub="true"])[data-scrubbing="true"] {
     background-image:
       linear-gradient(to top left, var(--studio-muted) 50%, transparent 50%),
       linear-gradient(to bottom left, var(--studio-muted) 50%, transparent 50%),

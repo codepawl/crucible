@@ -5,81 +5,7 @@
 import { attachBarPopover } from './studio-bar-popover.js';
 import { browserStorage, makeBarMovable } from './studio-movable-bar.js';
 import { SNAP_TARGETS } from './studio-snapping.js';
-import { STUDIO_PREFERENCE_CHOICES, STUDIO_SNAP_STEP_RANGES } from './studio-preferences.js';
-import { formatLengthInputValue, parseLengthInput, resolveLengthUnit } from './studio-units.js';
-
-const LENGTH_DECIMALS = 4;
-
-function lengthText(metres, unit) {
-  return `${formatLengthInputValue(metres, unit, LENGTH_DECIMALS)} ${resolveLengthUnit(unit)}`;
-}
-
-function degreesText(degrees) {
-  return `${Math.round(degrees * 100) / 100}°`;
-}
-
-function parseDegrees(raw) {
-  const value = Number.parseFloat(String(raw).replace(',', '.'));
-  return Number.isFinite(value) ? value : null;
-}
-
-/**
- * One step setting: a labelled field the person types a value into, and the presets under it. `parse(text)` gives the
- * preference value or null, `format(value)` its text, `commit(value)` stores it.
- */
-function createStepField({ documentReference, label, name, presets, range, parse, format, commit, preferenceOf }) {
-  const field = documentReference.createElement('div');
-  field.className = 'crucible-studio-step-field';
-  const caption = documentReference.createElement('span');
-  caption.className = 'crucible-studio-step-caption';
-  caption.textContent = label;
-  const input = documentReference.createElement('input');
-  input.type = 'text';
-  input.setAttribute('inputmode', 'decimal');
-  input.setAttribute('autocomplete', 'off');
-  input.dataset.snapStep = name;
-  input.setAttribute('aria-label', label);
-  const problem = documentReference.createElement('p');
-  problem.className = 'crucible-studio-step-problem';
-  problem.setAttribute('role', 'alert');
-  problem.hidden = true;
-  const presetRow = documentReference.createElement('div');
-  presetRow.className = 'crucible-studio-step-presets';
-  presetRow.setAttribute('role', 'group');
-  presetRow.setAttribute('aria-label', `${label} presets`);
-  const presetButtons = presets.map(value => {
-    const button = documentReference.createElement('button');
-    button.type = 'button';
-    button.dataset.snapPreset = String(value);
-    button.addEventListener('click', () => commit(value));
-    presetRow.append(button);
-    return { value, button };
-  });
-  function show() {
-    const current = preferenceOf();
-    input.value = format(current);
-    for (const { value, button } of presetButtons) {
-      button.textContent = format(value);
-      button.setAttribute('aria-pressed', String(value === current));
-    }
-  }
-  function apply() {
-    const typed = parse(input.value);
-    const accepted = typed !== null && typed >= range.least && typed <= range.most;
-    if (accepted) commit(typed);
-    // A refused value leaves the preference as it was; the field shows what was kept and says what it takes.
-    problem.hidden = accepted;
-    problem.textContent = accepted ? '' : `${label} takes a number from ${format(range.least)} to ${format(range.most)}.`;
-    input.setAttribute('aria-invalid', String(!accepted));
-    show();
-  }
-  input.addEventListener('change', apply);
-  input.addEventListener('keydown', event => {
-    if (event.key === 'Enter') apply();
-  });
-  field.append(caption, input, problem, presetRow);
-  return { element: field, show, input };
-}
+import { createSnapStepField, lengthText } from './studio-step-field.js';
 
 function createSection(documentReference, label, ...children) {
   const section = documentReference.createElement('div');
@@ -138,32 +64,25 @@ export function createSnapGroup({ createIconButton, createIcon, preferences, set
       choices: SNAP_TARGETS.map(target => ({ id: target.id, label: target.label, icon: createIcon(target.icon) })),
       onPick: id => setPreferences({ snapTarget: id, snapEnabled: true }),
     });
-    const moveField = createStepField({
+    const moveField = createSnapStepField({
       documentReference,
+      name: 'moveSnapStep',
       label: 'Move step',
-      name: 'move',
-      presets: STUDIO_PREFERENCE_CHOICES.moveSnapStep,
-      range: STUDIO_SNAP_STEP_RANGES.moveSnapStep,
-      parse: text => parseLengthInput(text, preferences().lengthUnit),
-      format: metres => lengthText(metres, preferences().lengthUnit),
+      read: () => preferences().moveSnapStep,
+      readUnit: () => preferences().lengthUnit,
       commit: metres => setPreferences({ moveSnapStep: metres }),
-      preferenceOf: () => preferences().moveSnapStep,
     });
-    const rotateField = createStepField({
+    const rotateField = createSnapStepField({
       documentReference,
+      name: 'rotateSnapDegrees',
       label: 'Rotate step',
-      name: 'rotate',
-      presets: STUDIO_PREFERENCE_CHOICES.rotateSnapDegrees,
-      range: STUDIO_SNAP_STEP_RANGES.rotateSnapDegrees,
-      parse: parseDegrees,
-      format: degreesText,
+      read: () => preferences().rotateSnapDegrees,
       commit: degrees => setPreferences({ rotateSnapDegrees: degrees }),
-      preferenceOf: () => preferences().rotateSnapDegrees,
     });
     panel.append(createSection(documentReference, 'Snap to', ...targets.elements), createSection(documentReference, 'Steps', moveField.element, rotateField.element));
-    // Runs after the popover's own click, so the panel is already open: the move step takes the keys at once.
-    chevron.addEventListener('click', () => {
-      if (!popover.isOpen) return;
+    // Opened from the keyboard, the move step takes the keys at once; opened by the pointer it waits, so it can be dragged or stepped.
+    chevron.addEventListener('click', event => {
+      if (!popover.isOpen || event.detail > 0) return;
       moveField.input.focus();
       moveField.input.select?.();
     });
@@ -269,9 +188,11 @@ export const STUDIO_TRANSFORM_BAR_CSS = `
 }
 .crucible-studio-bar-section { display: flex; flex-direction: column; gap: 2px; }
 .crucible-studio-bar-section + .crucible-studio-bar-section { margin-block-start: 8px; }
-.crucible-studio-bar-choice {
+/* Scoped under the root so the generic button rule (centred, 12px padding, 32px tall) does not win: a choice is a list row. */
+.crucible-studio .crucible-studio-bar-choice {
   display: flex;
   align-items: center;
+  justify-content: flex-start;
   gap: 8px;
   min-block-size: 30px;
   padding-inline: 8px;
@@ -285,33 +206,6 @@ export const STUDIO_TRANSFORM_BAR_CSS = `
 }
 .crucible-studio-bar-choice { white-space: nowrap; }
 .crucible-studio-bar-choice .crucible-studio-icon { flex: none; inline-size: 16px; block-size: 16px; fill: none; }
-.crucible-studio-step-caption { white-space: nowrap; }
 .crucible-studio-bar-choice:hover { background: color-mix(in srgb, var(--studio-text) 8%, transparent); }
 .crucible-studio-bar-choice[aria-pressed="true"] { background: color-mix(in srgb, var(--studio-accent) 18%, transparent); }
-.crucible-studio-step-field { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 8px; padding-inline: 4px; }
-.crucible-studio-step-field + .crucible-studio-step-field { margin-block-start: 8px; }
-.crucible-studio-step-field input {
-  inline-size: 84px;
-  box-sizing: border-box;
-  padding: 4px 8px;
-  border: 1px solid var(--studio-border);
-  border-radius: 8px;
-  background: var(--studio-bg);
-  color: var(--studio-text);
-  font: 500 12px var(--studio-font-mono);
-  text-align: end;
-}
-.crucible-studio-step-problem { grid-column: 1 / -1; margin: 0; color: var(--studio-warning); font-size: 11.5px; line-height: 1.3; }
-.crucible-studio-step-problem[hidden] { display: none; }
-.crucible-studio-step-presets { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px; }
-.crucible-studio-step-presets button {
-  padding: 2px 6px;
-  border: 1px solid var(--studio-border);
-  border-radius: 8px;
-  background: transparent;
-  color: var(--studio-muted);
-  font: 500 11px var(--studio-font-mono);
-  cursor: pointer;
-}
-.crucible-studio-step-presets button[aria-pressed="true"] { color: var(--studio-text); background: color-mix(in srgb, var(--studio-accent) 18%, transparent); border-color: var(--studio-accent); }
 `;
