@@ -2219,6 +2219,43 @@ test('drawing pauses while the Studio is off screen or the tab is hidden, and re
   assert.equal(ui.renderer.frames.length, framesBefore + 1);
 });
 
+test('the shading switcher picks a viewport mode per workspace and never touches the recipe (#3594)', testContext => {
+  const ui = mountStudio(testContext);
+  const switcher = ui.root.querySelector('.crucible-studio-shading');
+  const modeButton = mode => switcher.querySelectorAll('button').find(button => button.dataset.shading === mode);
+  const pressedModes = () => switcher.querySelectorAll('button').filter(button => button.getAttribute('aria-pressed') === 'true').map(button => button.dataset.shading);
+  const recipeBefore = JSON.stringify(ui.controller.exportRecipe());
+  ui.studio.setWorkspace('build');
+  ui.studio.renderNow();
+  assert.deepEqual(switcher.querySelectorAll('button').map(button => button.getAttribute('aria-label')), ['Wireframe', 'Solid', 'Material', 'Rendered']);
+  assert.deepEqual(pressedModes(), ['solid'], 'Build opens in Solid');
+  assert.equal(ui.renderer.shadowsHidden, true);
+
+  modeButton('rendered').click();
+  ui.studio.renderNow();
+  assert.deepEqual(pressedModes(), ['rendered']);
+  assert.equal(ui.renderer.shadowsHidden, false, 'Rendered in Build draws the scene look');
+
+  ui.studio.setWorkspace('look');
+  ui.studio.renderNow();
+  assert.deepEqual(pressedModes(), ['rendered'], 'Look opens in Rendered');
+  modeButton('material').click();
+  ui.studio.renderNow();
+  assert.equal(ui.renderer.shadowsHidden, true);
+  ui.studio.setWorkspace('build');
+  ui.studio.renderNow();
+  assert.deepEqual(pressedModes(), ['rendered'], 'Build kept its own choice');
+  ui.studio.setWorkspace('look');
+  ui.studio.renderNow();
+  assert.deepEqual(pressedModes(), ['material'], 'Look kept its own choice');
+
+  ui.studio.setWorkspace('export');
+  ui.studio.renderNow();
+  assert.equal(switcher.hidden, true, 'Export draws the saved shot, so the switcher is gone');
+  assert.equal(ui.renderer.shadowsHidden, false);
+  assert.equal(JSON.stringify(ui.controller.exportRecipe()), recipeBefore, 'a mode is display only');
+});
+
 test('the viewport follows its element size, and the renderer is kept in step with the scene', testContext => {
   const ui = mountStudio(testContext);
   ui.viewport.box = { left: 0, top: 0, width: 640, height: 360, right: 640, bottom: 360 };

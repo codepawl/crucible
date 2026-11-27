@@ -428,6 +428,32 @@ export const STUDIO_CSS = `
 .crucible-studio[data-compact="true"] .crucible-studio-view-widget {
   inset-inline-end: var(--studio-edge);
 }
+/* The shading switcher sits beside the axis widget, one edge gap to its left, and follows it into every layout. */
+.crucible-studio-shading {
+  position: absolute;
+  inset-inline-end: calc(var(--studio-edge) * 2 + var(--studio-gizmo-clear, 0px) + 76px);
+  /* Level with the middle of the 76px widget: half of it less half of the island. */
+  inset-block-start: calc(var(--studio-top) + 18px);
+  gap: 2px;
+}
+.crucible-studio-shading[hidden] { display: none; }
+.crucible-studio[data-compact="true"] .crucible-studio-shading {
+  inset-inline-end: calc(var(--studio-edge) * 2 + 76px);
+}
+.crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-shading {
+  inset-inline-end: calc(var(--studio-edge) * 2 + 76px);
+  inset-block-start: calc(var(--studio-edge) + 18px);
+}
+.crucible-studio[data-view-widget="off"] .crucible-studio-shading {
+  inset-inline-end: calc(var(--studio-edge) + var(--studio-gizmo-clear, 0px));
+}
+/* The open mode is the filled ball; the lines of Wireframe cannot show on a fill, so it tints instead. */
+.crucible-studio-shading button[aria-pressed="true"] .crucible-studio-icon { fill: currentColor; }
+.crucible-studio-shading button[data-shading="wireframe"][aria-pressed="true"] .crucible-studio-icon {
+  fill: color-mix(in srgb, currentColor 28%, transparent);
+}
+.crucible-studio-icon-cut { stroke: currentColor; }
+.crucible-studio-shading button[aria-pressed="true"] .crucible-studio-icon-cut { stroke: var(--studio-panel); }
 .crucible-studio-agent-outline {
   fill: none;
   stroke-width: 2;

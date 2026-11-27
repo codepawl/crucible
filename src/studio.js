@@ -55,6 +55,7 @@ import { SNAP_TARGETS } from './studio-snapping.js';
 import { createOutlinerParentDrag } from './studio-parenting.js';
 import { editIconName } from './studio-edit-names.js';
 import { createPostPassNotice, createPostPassPlanner, installPostPasses, sceneHasPostPasses } from './studio-post-passes.js';
+import { createViewportShadingControls } from './studio-viewport-shading.js';
 import { applyViewportLook } from './studio-workspace-viewport.js';
 import { CONTEXT_LOST_MESSAGE, createPausedPictureNotice, describeFrameFailure, frameFailureReason, watchContextLoss } from './studio-context-loss.js';
 import { assertAgentName, createAgentPresence, DEFAULT_AGENT_NAME, describeAgentEdit, diffRecipeNodes } from './studio-agent-presence.js';
@@ -2203,6 +2204,7 @@ export function createStudio(container, {
       announce(`${view[0].toUpperCase()}${view.slice(1)} view`);
     },
   });
+  const viewportShading = createViewportShadingControls({ documentReference, createElement, createIconButton, requestFrame: () => requestFrame(), announce, workspace: () => root.dataset.workspace });
   const readoutCamera = createElement(documentReference, 'span');
   const readoutSelection = createElement(documentReference, 'span', { className: 'crucible-studio-readout-selection' });
   const readout = createElement(documentReference, 'div', { className: 'crucible-studio-readout', attributes: { 'aria-hidden': 'true' } }, readoutCamera, readoutSelection);
@@ -2242,7 +2244,7 @@ export function createStudio(container, {
   const stopWatchingDiagnostics = watchStudioDiagnostics(studioDiagnostics, { windowReference: documentReference.defaultView, canvas });
   const stopWatchingContextLoss = watchContextLoss(canvas, { onLost: pauseForContextLoss, onRestored: recoverFromContextLoss });
   const exportFrameGuide = createElement(documentReference, 'div', { className: 'crucible-studio-export-guide', attributes: { 'aria-hidden': 'true' } });
-  viewportElement.append(canvas, exportFrameGuide, maskFilterSvg, gizmoSvg, agentPresence.element, viewWidget.element, readout, hintBar, statusRegion, bakeMark.element, dropOverlay, pausedNotice.element, postPassNotice.element, draftNotice.element, numpadNotice.element);
+  viewportElement.append(canvas, exportFrameGuide, maskFilterSvg, gizmoSvg, agentPresence.element, viewWidget.element, viewportShading.element, readout, hintBar, statusRegion, bakeMark.element, dropOverlay, pausedNotice.element, postPassNotice.element, draftNotice.element, numpadNotice.element);
 
   // Right Inspector Dock (Modern Web Guidance: tabs pattern)
   const inspectorTabs = registeredStudioTabs();
@@ -4007,7 +4009,8 @@ export function createStudio(container, {
 
   function drawSceneFrame() {
     const activeRenderer = syncPartsWithoutStall(ensureRenderer());
-    const { environment, effects, passScene } = applyViewportLook(activeRenderer, controller.scene, root.dataset.workspace, drawingTheShot());
+    const shadingMode = viewportShading.currentMode();
+    const { environment, effects, passScene } = applyViewportLook(activeRenderer, controller.scene, shadingMode, drawingTheShot());
     const shadow = fitAgentShadow(controller.scene.shadow, controller.scene.parts);
     const shadowKey = JSON.stringify([environment.lightDirection, shadow]);
     if (renderedShadowKey !== shadowKey) {
@@ -4022,7 +4025,8 @@ export function createStudio(container, {
     activeRenderer.environment = frameEnvironment;
     // A still is the scene's own shot, so it keeps the animated camera even while the viewport looks around freely.
     const frameCamera = drawingTheShot() ? controller.scene.camera : controller.viewCamera;
-    renderWithPostPasses(activeRenderer, passScene, {
+    viewportShading.drawFrame(activeRenderer, drawingTheShot() ? 'rendered' : shadingMode, shadingFields => renderWithPostPasses(activeRenderer, passScene, {
+      ...shadingFields,
       ...frameCamera,
       ...(drawingTheShot() ? {} : viewportClipPlanes(frameCamera)),
       environment: frameEnvironment,
@@ -4030,7 +4034,7 @@ export function createStudio(container, {
       exposure: effects.exposure,
       time: controller.motionTime,
       lines: environment.lines,
-    });
+    }));
   }
 
   // A pass that fails to compile is refused and the frame is drawn again without it, so one bad pass never pauses the picture.
