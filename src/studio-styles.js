@@ -2064,9 +2064,28 @@ export const STUDIO_CSS = `
   color: var(--studio-text);
 }
 .crucible-studio-sun-readout span {
-  margin-inline-end: 5px;
   color: var(--studio-muted);
 }
+.crucible-studio-sun-angle {
+  display: grid;
+  grid-template-columns: 16px 44px auto;
+  align-items: center;
+  gap: 4px;
+}
+.crucible-studio-sun-angle input {
+  inline-size: 44px;
+  block-size: 22px;
+  padding-inline: 6px;
+  border: 1px solid var(--studio-border);
+  border-radius: 6px;
+  background: var(--studio-panel);
+  color: var(--studio-text);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  appearance: textfield;
+}
+.crucible-studio-sun-angle input::-webkit-inner-spin-button { appearance: none; }
 .crucible-studio-prop .crucible-studio-sunpad {
   inline-size: 72px;
   block-size: 72px;

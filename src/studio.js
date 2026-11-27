@@ -432,8 +432,8 @@ function createSunPad(documentReference, onSunChange, { onDragStart, onDragEnd }
     cy: '60',
     r: '52',
     fill: 'none',
-    stroke: 'color-mix(in srgb, var(--studio-text) 55%, transparent)',
-    'stroke-width': '1.5',
+    stroke: 'var(--studio-sun-tint, color-mix(in srgb, var(--studio-text) 55%, transparent))',
+    'stroke-width': '3',
   });
   const midRing = createSvgElement(documentReference, 'circle', {
     cx: '60',
@@ -449,15 +449,15 @@ function createSunPad(documentReference, onSunChange, { onDragStart, onDragEnd }
     y1: '60',
     x2: '40',
     y2: '34',
-    stroke: 'color-mix(in srgb, var(--studio-text) 70%, transparent)',
+    stroke: 'var(--studio-sun-tint, color-mix(in srgb, var(--studio-text) 70%, transparent))',
     'stroke-width': '2',
   });
   const sunKnob = createSvgElement(documentReference, 'circle', {
     cx: '40',
     cy: '34',
     r: '7',
-    fill: 'var(--studio-text)',
-    stroke: 'var(--studio-panel)',
+    fill: 'var(--studio-sun-tint, var(--studio-text))',
+    stroke: 'color-mix(in srgb, var(--studio-text) 45%, transparent)',
     'stroke-width': '2',
   });
   padSvg.append(outerRing, midRing, sunRay, sunKnob);

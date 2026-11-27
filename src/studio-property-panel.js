@@ -19,6 +19,29 @@ import {
 
 // Vector fields show three decimals at most, so a value such as 46.324 fits the field beside its axis letter.
 const VECTOR_DISPLAY_PRECISION = 1000;
+
+// Typed sun angles: azimuth wraps onto 0 to 359, elevation stays between the horizon and straight overhead.
+const SUN_AZIMUTH_RANGE = Object.freeze({ minimum: 0, maximum: 359, normalize: degrees => ((Math.round(degrees) % 360) + 360) % 360 });
+const SUN_ELEVATION_RANGE = Object.freeze({ minimum: 0, maximum: 90, normalize: degrees => Math.min(90, Math.max(0, Math.round(degrees))) });
+
+// Sunlight colour by height: deep orange at the horizon, warm gold low in the sky, near white from about 45 degrees up.
+const SUN_TINT_STOPS = Object.freeze([
+  Object.freeze({ elevation: 0, color: [242, 108, 44] }),
+  Object.freeze({ elevation: 15, color: [247, 166, 72] }),
+  Object.freeze({ elevation: 45, color: [250, 222, 150] }),
+  Object.freeze({ elevation: 90, color: [252, 246, 226] }),
+]);
+
+/** The CSS colour of the sun at an elevation in degrees, for the sun pad's knob and ray. */
+export function sunTintForElevation(elevationDegrees) {
+  const elevation = Math.min(90, Math.max(0, elevationDegrees));
+  const upperIndex = SUN_TINT_STOPS.findIndex(stop => stop.elevation >= elevation);
+  const upper = SUN_TINT_STOPS[Math.max(1, upperIndex)];
+  const lower = SUN_TINT_STOPS[Math.max(0, Math.max(1, upperIndex) - 1)];
+  const progress = (elevation - lower.elevation) / (upper.elevation - lower.elevation);
+  const channels = lower.color.map((channel, index) => Math.round(channel + (upper.color[index] - channel) * progress));
+  return `rgb(${channels.join(' ')})`;
+}
 const DRIVEN_LABEL = 'Animated by a track';
 
 /**
@@ -290,25 +313,56 @@ export function createPropertyPanel({ documentReference, controller, announce, b
       onDragStart: () => controller.beginUndoGroup(),
       onDragEnd: () => controller.endUndoGroup(),
     });
-    const azimuthOutput = createElement(documentReference, 'output');
-    const elevationOutput = createElement(documentReference, 'output');
-    const readout = createElement(
-      documentReference,
-      'div',
-      { className: 'crucible-studio-sun-readout' },
-      createElement(documentReference, 'div', {}, createElement(documentReference, 'span', { textContent: 'Az', title: 'Azimuth' }), azimuthOutput),
-      createElement(documentReference, 'div', {}, createElement(documentReference, 'span', { textContent: 'El', title: 'Elevation' }), elevationOutput),
-    );
+    const azimuthField = sunAngleField('Az', 'Azimuth', SUN_AZIMUTH_RANGE, azimuthDegrees => controller.setSunAngles({ azimuthDegrees }));
+    const elevationField = sunAngleField('El', 'Elevation', SUN_ELEVATION_RANGE, elevationDegrees => controller.setSunAngles({ elevationDegrees }));
+    const readout = createElement(documentReference, 'div', { className: 'crucible-studio-sun-readout' }, azimuthField.element, elevationField.element);
     const control = createElement(documentReference, 'div', { className: 'crucible-studio-sun-control' }, pad.element, readout);
     return {
       container: createPropertyLine(documentReference, createElement, field.label, control),
       setValue: direction => {
         const angles = directionToSunAngles(direction);
         pad.setAngles(angles.azimuthDegrees, angles.elevationDegrees);
-        azimuthOutput.textContent = `${Math.round(angles.azimuthDegrees)}°`;
-        elevationOutput.textContent = `${Math.round(angles.elevationDegrees)}°`;
+        pad.element.style.setProperty('--studio-sun-tint', sunTintForElevation(angles.elevationDegrees));
+        azimuthField.show(SUN_AZIMUTH_RANGE.normalize(angles.azimuthDegrees));
+        elevationField.show(angles.elevationDegrees);
       },
-      setDisabled: pad.setDisabled,
+      setDisabled: disabled => {
+        pad.setDisabled(disabled);
+        azimuthField.input.disabled = disabled;
+        elevationField.input.disabled = disabled;
+      },
+    };
+  }
+
+  // A typed angle beside the pad, for an exact value the drag cannot hit. Enter or leaving the field commits it.
+  function sunAngleField(shortLabel, name, range, onCommit) {
+    const input = createElement(documentReference, 'input', {
+      attributes: { type: 'number', inputmode: 'decimal', step: '1', min: String(range.minimum), max: String(range.maximum), 'aria-label': `Sun ${name.toLowerCase()} in degrees` },
+    });
+    let shownValue = null;
+    input.addEventListener('change', () => {
+      const typed = Number(input.value);
+      if (input.value.trim() === '' || !Number.isFinite(typed)) {
+        input.value = String(shownValue ?? '');
+        return;
+      }
+      onCommit(range.normalize(typed));
+    });
+    const element = createElement(
+      documentReference,
+      'label',
+      { className: 'crucible-studio-sun-angle' },
+      createElement(documentReference, 'span', { textContent: shortLabel, title: name }),
+      input,
+      createElement(documentReference, 'span', { className: 'crucible-studio-sun-unit', textContent: '°' }),
+    );
+    return {
+      element,
+      input,
+      show: degrees => {
+        shownValue = Math.round(degrees);
+        if (documentReference.activeElement !== input) input.value = String(shownValue);
+      },
     };
   }
 

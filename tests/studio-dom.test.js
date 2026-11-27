@@ -4756,8 +4756,27 @@ test('the sun row shows its azimuth and elevation in degrees beside the pad', te
   const ui = mountStudio(testContext);
   ui.tab('look').click();
   const readout = byDataset(ui.root, 'property', 'direction').querySelector('.crucible-studio-sun-readout');
-  assert.match(readout.textContent, /Az-?[0-9]+°/u);
-  assert.match(readout.textContent, /El[0-9]+°/u);
+  assert.match(readout.textContent, /Az°/u);
+  const [azimuthInput, elevationInput] = readout.querySelectorAll('input');
+  assert.match(azimuthInput.value, /^[0-9]+$/u);
+  assert.match(elevationInput.value, /^[0-9]+$/u);
+});
+
+test('typing a sun angle sets it exactly, wraps the azimuth and keeps the elevation above the horizon', testContext => {
+  const ui = mountStudio(testContext);
+  ui.tab('look').click();
+  const readout = byDataset(ui.root, 'property', 'direction').querySelector('.crucible-studio-sun-readout');
+  const [azimuthInput, elevationInput] = readout.querySelectorAll('input');
+  const anglesNow = () => directionToSunAngles(ui.controller.scene.exportRecipe().environment.lightDirection);
+  elevationInput.value = '37';
+  elevationInput.dispatchEvent(ui.dom.document.createEvent('change'));
+  assert.equal(Math.round(anglesNow().elevationDegrees), 37);
+  azimuthInput.value = '400';
+  azimuthInput.dispatchEvent(ui.dom.document.createEvent('change'));
+  assert.equal(Math.round((anglesNow().azimuthDegrees + 360) % 360), 40);
+  elevationInput.value = '-20';
+  elevationInput.dispatchEvent(ui.dom.document.createEvent('change'));
+  assert.equal(Math.round(anglesNow().elevationDegrees), 0);
 });
 
 test('the Color look row is the first row of the Film group', testContext => {
