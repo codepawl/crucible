@@ -6452,3 +6452,156 @@ test('the History position is validated and names every kind of edit', testConte
   assert.equal(ui.controller.goToHistoryPosition(3), 3);
   assert.equal(ui.controller.history.position, 3);
 });
+
+function shadingFixture(testContext) {
+  const ui = mountStudio(testContext);
+  const press = (key, properties = {}) => dispatch(ui.canvas, 'keydown', { key, ...properties });
+  const switcher = ui.root.querySelector('.crucible-studio-shading');
+  const pie = ui.root.querySelector('.crucible-studio-pie');
+  const activeMode = () => switcher.children.find(button => button.getAttribute('aria-pressed') === 'true' && button.dataset.shading)?.dataset.shading;
+  const sync = () => ui.studio.renderNow();
+  return { ui, press, pie, activeMode, sync };
+}
+
+test('Z opens the shading pie with the four modes, and a click on one picks it and closes the pie', testContext => {
+  const { press, pie, activeMode, sync } = shadingFixture(testContext);
+  assert.equal(pie.hidden, true);
+  sync();
+  assert.equal(activeMode(), 'solid');
+  const opened = press('z');
+  assert.equal(opened.defaultPrevented, true);
+  assert.equal(pie.hidden, false);
+  assert.deepEqual(pie.querySelectorAll('.crucible-studio-pie-item').map(item => item.dataset.shading), ['wireframe', 'solid', 'material', 'rendered']);
+  assert.equal(byDataset(pie, 'current', 'true').dataset.shading, 'solid', 'the open mode is marked');
+  byDataset(pie, 'shading', 'material').click();
+  assert.equal(pie.hidden, true);
+  sync();
+  assert.equal(activeMode(), 'material');
+});
+
+test('with the pie open the keys 1 to 4 pick a mode, Esc and a second Z close it', testContext => {
+  const { press, pie, activeMode, sync } = shadingFixture(testContext);
+  press('z');
+  press('1');
+  sync();
+  assert.equal(pie.hidden, true);
+  assert.equal(activeMode(), 'wireframe', 'the key 1 is the first mode, not the Front view');
+  press('z');
+  const escape = press('Escape');
+  assert.equal(escape.defaultPrevented, true);
+  assert.equal(pie.hidden, true);
+  sync();
+  assert.equal(activeMode(), 'wireframe', 'Esc picks nothing');
+  press('z');
+  press('z');
+  assert.equal(pie.hidden, true, 'a second Z is never mind');
+  press('z');
+  press('4');
+  sync();
+  assert.equal(activeMode(), 'rendered');
+});
+
+test('a press anywhere outside the pie closes it without a pick', testContext => {
+  const { ui, press, pie, activeMode, sync } = shadingFixture(testContext);
+  press('z');
+  dispatch(pie.querySelector('.crucible-studio-pie-item'), 'pointerdown');
+  assert.equal(pie.hidden, false, 'a press on the pie itself keeps it open');
+  dispatch(ui.canvas, 'pointerdown');
+  assert.equal(pie.hidden, true);
+  sync();
+  assert.equal(activeMode(), 'solid');
+});
+
+test('Shift+Z turns Wireframe on and a second press goes back to the mode before it', testContext => {
+  const { press, pie, activeMode, sync } = shadingFixture(testContext);
+  const wireframeKey = () => press('Z', { shiftKey: true });
+  wireframeKey();
+  sync();
+  assert.equal(activeMode(), 'wireframe');
+  assert.equal(pie.hidden, true, 'Shift+Z does not open the pie');
+  wireframeKey();
+  sync();
+  assert.equal(activeMode(), 'solid');
+  press('z');
+  press('3');
+  wireframeKey();
+  sync();
+  assert.equal(activeMode(), 'wireframe');
+  wireframeKey();
+  sync();
+  assert.equal(activeMode(), 'material', 'it returns to Material, where the person was');
+});
+
+function snapBarFixture(testContext) {
+  const saved = new Map();
+  const preferenceStorage = { getItem: key => saved.get(key) ?? null, setItem: (key, value) => saved.set(key, value) };
+  const ui = mountStudio(testContext, { preferenceStorage });
+  const bar = ui.root.querySelector('.crucible-studio-transform-bar');
+  const field = name => bar.descendants().find(element => element.dataset?.snapStep === name);
+  const type = (name, text) => {
+    field(name).value = text;
+    dispatch(field(name), 'change');
+  };
+  const problems = () => bar.descendants().filter(element => element.className === 'crucible-studio-step-problem' && !element.hidden).map(element => element.textContent);
+  return { ui, bar, field, type, problems, saved };
+}
+
+test('the transform bar holds the snapping and proportional groups and reads the same preferences as Settings', testContext => {
+  const { ui, bar, field } = snapBarFixture(testContext);
+  assert.equal(bar.getAttribute('role'), 'toolbar');
+  assert.ok(byDataset(bar, 'transformBar', 'snap'));
+  assert.ok(byDataset(bar, 'transformBar', 'proportional'));
+  assert.equal(field('move').value, '0.25 m');
+  assert.equal(field('rotate').value, '15°');
+  ui.studio.setPreference('moveSnapStep', 1);
+  ui.studio.setPreference('snapEnabled', true);
+  ui.studio.renderNow();
+  assert.equal(field('move').value, '1 m', 'a change in Settings shows in the bar');
+  assert.equal(byDataset(bar, 'transformBar', 'snap').getAttribute('aria-pressed'), 'true');
+  const preset = bar.descendants().find(element => element.dataset?.snapPreset === '0.1');
+  preset.click();
+  assert.equal(ui.studio.preferences.moveSnapStep, 0.1, 'a preset in the bar writes the preference');
+});
+
+test('a typed move step of 0.0025 m is kept, saved and drives the snap', testContext => {
+  const { ui, type, field, problems, saved } = snapBarFixture(testContext);
+  type('move', '0.0025');
+  assert.equal(ui.studio.preferences.moveSnapStep, 0.0025);
+  assert.equal(field('move').value, '0.0025 m');
+  assert.equal(JSON.parse(saved.get('crucible-studio-preferences')).moveSnapStep, 0.0025);
+  assert.equal(ui.controller.interactionSettings.moveSnapStep, 0.0025);
+  assert.deepEqual(problems(), []);
+  type('move', '5 mm');
+  assert.equal(ui.studio.preferences.moveSnapStep, 0.005, 'a unit typed with the number is understood');
+});
+
+test('a step outside its range is refused with a message that names the range, and the old step stays', testContext => {
+  const { ui, type, field, problems } = snapBarFixture(testContext);
+  type('move', '0.00001');
+  assert.equal(ui.studio.preferences.moveSnapStep, 0.25);
+  assert.equal(field('move').value, '0.25 m', 'the field shows what was kept');
+  assert.equal(field('move').getAttribute('aria-invalid'), 'true');
+  assert.deepEqual(problems(), ['Move step takes a number from 0.0001 m to 100 m.']);
+  type('move', '500');
+  assert.equal(ui.studio.preferences.moveSnapStep, 0.25);
+  type('move', 'banana');
+  assert.equal(ui.studio.preferences.moveSnapStep, 0.25);
+  assert.equal(problems().length, 1);
+  type('rotate', '0');
+  assert.equal(ui.studio.preferences.rotateSnapDegrees, 15);
+  assert.equal(problems().length, 2);
+  assert.equal(problems().at(-1), 'Rotate step takes a number from 0.1° to 180°.');
+  type('rotate', '7.5');
+  assert.equal(ui.studio.preferences.rotateSnapDegrees, 7.5);
+  type('move', '0.5');
+  assert.equal(field('move').getAttribute('aria-invalid'), 'false');
+  assert.deepEqual(problems(), []);
+});
+
+test('Settings refuses a snap step outside the range the bar allows', testContext => {
+  const ui = mountStudio(testContext);
+  ui.studio.setPreference('moveSnapStep', 0.0025);
+  assert.equal(ui.studio.preferences.moveSnapStep, 0.0025);
+  ui.studio.setPreference('moveSnapStep', 1000);
+  assert.equal(ui.studio.preferences.moveSnapStep, 0.25, 'a value out of range falls back to the default');
+});

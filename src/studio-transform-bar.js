@@ -5,7 +5,7 @@
 import { attachBarPopover } from './studio-bar-popover.js';
 import { browserStorage, makeBarMovable } from './studio-movable-bar.js';
 import { SNAP_TARGETS } from './studio-snapping.js';
-import { STUDIO_PREFERENCE_CHOICES } from './studio-preferences.js';
+import { STUDIO_PREFERENCE_CHOICES, STUDIO_SNAP_STEP_RANGES } from './studio-preferences.js';
 import { formatLengthInputValue, parseLengthInput, resolveLengthUnit } from './studio-units.js';
 
 const LENGTH_DECIMALS = 4;
@@ -27,7 +27,7 @@ function parseDegrees(raw) {
  * One step setting: a labelled field the person types a value into, and the presets under it. `parse(text)` gives the
  * preference value or null, `format(value)` its text, `commit(value)` stores it.
  */
-function createStepField({ documentReference, label, name, presets, parse, format, commit, preferenceOf }) {
+function createStepField({ documentReference, label, name, presets, range, parse, format, commit, preferenceOf }) {
   const field = documentReference.createElement('div');
   field.className = 'crucible-studio-step-field';
   const caption = documentReference.createElement('span');
@@ -39,6 +39,10 @@ function createStepField({ documentReference, label, name, presets, parse, forma
   input.setAttribute('autocomplete', 'off');
   input.dataset.snapStep = name;
   input.setAttribute('aria-label', label);
+  const problem = documentReference.createElement('p');
+  problem.className = 'crucible-studio-step-problem';
+  problem.setAttribute('role', 'alert');
+  problem.hidden = true;
   const presetRow = documentReference.createElement('div');
   presetRow.className = 'crucible-studio-step-presets';
   presetRow.setAttribute('role', 'group');
@@ -61,15 +65,19 @@ function createStepField({ documentReference, label, name, presets, parse, forma
   }
   function apply() {
     const typed = parse(input.value);
-    // The preference keeps only a value inside its bounds; the field then shows what was kept.
-    if (typed !== null && typed > 0) commit(typed);
+    const accepted = typed !== null && typed >= range.least && typed <= range.most;
+    if (accepted) commit(typed);
+    // A refused value leaves the preference as it was; the field shows what was kept and says what it takes.
+    problem.hidden = accepted;
+    problem.textContent = accepted ? '' : `${label} takes a number from ${format(range.least)} to ${format(range.most)}.`;
+    input.setAttribute('aria-invalid', String(!accepted));
     show();
   }
   input.addEventListener('change', apply);
   input.addEventListener('keydown', event => {
     if (event.key === 'Enter') apply();
   });
-  field.append(caption, input, presetRow);
+  field.append(caption, input, problem, presetRow);
   return { element: field, show, input };
 }
 
@@ -134,6 +142,7 @@ export function createSnapGroup({ createIconButton, createIcon, preferences, set
       label: 'Move step',
       name: 'move',
       presets: STUDIO_PREFERENCE_CHOICES.moveSnapStep,
+      range: STUDIO_SNAP_STEP_RANGES.moveSnapStep,
       parse: text => parseLengthInput(text, preferences().lengthUnit),
       format: metres => lengthText(metres, preferences().lengthUnit),
       commit: metres => setPreferences({ moveSnapStep: metres }),
@@ -144,6 +153,7 @@ export function createSnapGroup({ createIconButton, createIcon, preferences, set
       label: 'Rotate step',
       name: 'rotate',
       presets: STUDIO_PREFERENCE_CHOICES.rotateSnapDegrees,
+      range: STUDIO_SNAP_STEP_RANGES.rotateSnapDegrees,
       parse: parseDegrees,
       format: degreesText,
       commit: degrees => setPreferences({ rotateSnapDegrees: degrees }),
@@ -270,6 +280,8 @@ export const STUDIO_TRANSFORM_BAR_CSS = `
   font: 500 12px var(--studio-font-mono);
   text-align: end;
 }
+.crucible-studio-step-problem { grid-column: 1 / -1; margin: 0; color: var(--studio-warning); font-size: 11.5px; line-height: 1.3; }
+.crucible-studio-step-problem[hidden] { display: none; }
 .crucible-studio-step-presets { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px; }
 .crucible-studio-step-presets button {
   padding: 2px 6px;
