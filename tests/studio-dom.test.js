@@ -218,7 +218,7 @@ test('arrow keys move focus along the toolbar and the tab list when the browser 
   assert.equal(ignored.defaultPrevented, false);
 
   // Arrow keys walk only the tabs of the open workspace: Look holds Looks, the stack tab and Look.
-  byDataset(ui.root, 'workspace', 'look').click();
+  byDataset(ui.root, 'workspace', 'shading').click();
   ui.tab('modifiers').click();
   ui.tab('modifiers').focus();
   dispatch(ui.tab('modifiers'), 'keydown', { key: 'ArrowRight' });
@@ -2267,8 +2267,9 @@ test('the shading switcher picks a viewport mode per workspace and never touches
 
   ui.studio.setWorkspace('look');
   ui.studio.renderNow();
-  assert.deepEqual(pressedModes(), ['rendered'], 'Look opens in Rendered');
-  modeButton('material').click();
+  assert.deepEqual(pressedModes(), ['material'], 'Shading opens in Material');
+  assert.equal(ui.renderer.shadowsHidden, true);
+  modeButton('wireframe').click();
   ui.studio.renderNow();
   assert.equal(ui.renderer.shadowsHidden, true);
   ui.studio.setWorkspace('build');
@@ -2276,7 +2277,7 @@ test('the shading switcher picks a viewport mode per workspace and never touches
   assert.deepEqual(pressedModes(), ['rendered'], 'Build kept its own choice');
   ui.studio.setWorkspace('look');
   ui.studio.renderNow();
-  assert.deepEqual(pressedModes(), ['material'], 'Look kept its own choice');
+  assert.deepEqual(pressedModes(), ['wireframe'], 'Shading kept its own choice');
 
   ui.studio.setWorkspace('export');
   ui.studio.renderNow();
@@ -2289,7 +2290,7 @@ test('the viewport follows its element size, and the renderer is kept in step wi
   const ui = mountStudio(testContext);
   ui.viewport.box = { left: 0, top: 0, width: 640, height: 360, right: 640, bottom: 360 };
   // The frame carries the scene's own effects only in the workspaces that draw its look; Build draws them off (#3594).
-  ui.studio.setWorkspace('look');
+  ui.studio.setWorkspace('animate');
   ui.studio.renderNow();
   assert.equal(ui.controller.viewportWidth, 640);
   assert.equal(ui.controller.viewportHeight, 360);
@@ -2743,15 +2744,15 @@ test('a new object lands beside the ones already there, and ground pieces stay a
 
 test('workspaces run Build, Look, Animate, Export and each shows only the panels its step needs', testContext => {
   const ui = mountStudio(testContext);
-  const workspaceTab = id => byDataset(ui.root, 'workspace', id);
+  const workspaceTab = kind => byDataset(ui.root, 'workspace', { build: 'layout', look: 'shading', animate: 'animation', export: 'rendering' }[kind]);
   const shownTabs = () => STUDIO_TABS.filter(tab => !ui.tab(tab).hasAttribute('hidden'));
   const tabList = ui.root.querySelector('.crucible-studio-tablist');
   const workspaceList = ui.root.querySelector('.crucible-studio-workspaces');
-  assert.deepEqual(workspaceList.querySelectorAll('.crucible-studio-workspace-label').map(label => label.textContent), ['Build', 'Look', 'Animate', 'Export']);
-  assert.deepEqual(workspaceList.querySelectorAll('button').map(button => button.querySelector('svg') !== null), [true, true, true, true], 'each workspace tab leads with an icon');
-  assert.deepEqual(workspaceList.querySelectorAll('button').map(button => button.getAttribute('aria-label')), ['Build', 'Look', 'Animate', 'Export']);
+  assert.deepEqual(workspaceList.querySelectorAll('.crucible-studio-workspace-label').map(label => label.textContent), ['Layout', 'Modeling', 'Shading', 'Animation', 'Rendering']);
+  assert.deepEqual(workspaceList.querySelectorAll('button').map(button => button.querySelector('svg') !== null), [true, true, true, true, true], 'each workspace tab leads with an icon');
+  assert.deepEqual(workspaceList.querySelectorAll('button').map(button => button.getAttribute('aria-label')), ['Layout', 'Modeling', 'Shading', 'Animation', 'Rendering']);
   assert.equal(workspaceList.getAttribute('role'), 'tablist');
-  assert.equal(workspaceList.parentNode.className, 'crucible-studio-menubar', 'the tabs share the menu bar, not a row of their own');
+  assert.equal(workspaceList.parentNode.parentNode.className, 'crucible-studio-menubar', 'the tabs share the menu bar, not a row of their own');
 
   assert.equal(ui.root.dataset.workspace, 'build');
   assert.equal(workspaceTab('build').getAttribute('aria-selected'), 'true');
@@ -2775,7 +2776,7 @@ test('workspaces run Build, Look, Animate, Export and each shows only the panels
   assert.deepEqual(shownTabs(), ['node', 'camera'], 'Animate keeps the object panel one tab away, for the object being keyed');
   assert.equal(ui.controller.activeTab, 'camera', 'a workspace opens on its first panel');
   workspaceTab('look').click();
-  assert.equal(ui.controller.activeTab, 'looks');
+  assert.equal(ui.controller.activeTab, 'look', 'a workspace reopens on the panel the person last chose in it');
   assert.equal(JSON.stringify(ui.studio.exportRecipe()), recipeBefore, 'a workspace is not part of the scene');
   assert.equal(ui.controller.canUndo, false);
 
@@ -2798,7 +2799,7 @@ test('the Export workspace holds an image, a model and a web pack, each with its
   const ui = mountStudio(testContext, { recipe: animatedRecipe(), fileName: 'castle.scene.json' });
   ui.canvas.width = 640;
   ui.canvas.height = 360;
-  byDataset(ui.root, 'workspace', 'export').click();
+  byDataset(ui.root, 'workspace', 'rendering').click();
   const groups = ui.root.querySelectorAll('.crucible-studio-export-group');
   assert.deepEqual(groups.map(group => group.dataset.kind), ['image', 'model', 'pack']);
   assert.deepEqual(groups.map(group => group.querySelector('.crucible-studio-export-heading span').textContent), ['Image', 'Model', 'Web pack']);
@@ -2842,7 +2843,7 @@ test('the Export workspace holds an image, a model and a web pack, each with its
   assert.equal(failedResult.textContent, 'Disk is full.');
   assert.notEqual(failedResult.querySelector('path').getAttribute('d'), modelResult.querySelector('path').getAttribute('d'), 'success and failure differ in shape');
 
-  byDataset(ui.root, 'workspace', 'build').click();
+  byDataset(ui.root, 'workspace', 'layout').click();
   assert.equal(modelResult.hasAttribute('hidden'), true, 'leaving the workspace clears the results');
   assert.equal(ui.root.querySelector('.crucible-studio-inspector .crucible-studio-dock-title span').textContent, 'Properties');
 });
@@ -2857,7 +2858,7 @@ test('Export is a place to look and save: edits, edit mode, picking and the view
   ui.studio.renderNow();
   assert.ok(ui.gizmo.children.length > 0, 'Build draws the handles of the selection');
 
-  byDataset(ui.root, 'workspace', 'export').click();
+  byDataset(ui.root, 'workspace', 'rendering').click();
   for (const key of ['Delete', 'x', 'g', 'r', 's', 'Tab', 'k', 'f']) {
     dispatch(ui.dom.document, 'keydown', { key });
   }
@@ -2896,7 +2897,7 @@ test('Export is a place to look and save: edits, edit mode, picking and the view
   byText(popover('edit'), 'Undo').click();
   assert.equal(JSON.stringify(ui.studio.exportRecipe()), recipeBefore, 'undo stays available');
 
-  byDataset(ui.root, 'workspace', 'build').click();
+  byDataset(ui.root, 'workspace', 'layout').click();
   ui.dom.runAnimationFrames(performance.now());
   assert.ok(ui.gizmo.children.length > 0, 'leaving brings the handles back');
   assert.equal(ui.renderer.partCount, sceneParts + GRID_LINE_COUNT, 'and the grid');
@@ -2912,7 +2913,7 @@ test('entering Export asks for a frame, so the viewport shows the shot without t
   const sceneParts = ui.controller.scene.parts.length;
   ui.dom.runAnimationFrames(performance.now());
   assert.equal(ui.renderer.partCount, sceneParts + GRID_LINE_COUNT);
-  byDataset(ui.root, 'workspace', 'export').click();
+  byDataset(ui.root, 'workspace', 'rendering').click();
   assert.ok(ui.dom.pendingAnimationFrameCount > 0, 'a change of workspace asks for a frame');
   ui.dom.runAnimationFrames(performance.now());
   assert.equal(ui.renderer.partCount, sceneParts, 'no grid inside the frame');
@@ -2926,7 +2927,7 @@ test('entering Export asks for a frame, so the viewport shows the shot without t
 test('a result line goes when the scene changes, and when the same action runs again (#3343)', async testContext => {
   const desktop = createDesktop();
   const ui = mountStudio(testContext, { desktop });
-  byDataset(ui.root, 'workspace', 'export').click();
+  byDataset(ui.root, 'workspace', 'rendering').click();
   const modelResult = () => ui.root.querySelectorAll('.crucible-studio-export-group').find(group => group.dataset.kind === 'model').querySelector('.crucible-studio-export-result');
   byText(ui.root, 'Save GLB').click();
   await ui.dom.settle();
@@ -2956,7 +2957,7 @@ test('the Web pack facts are worked out only while Export is open, and a failure
     return realClone(value);
   };
   try {
-    byDataset(ui.root, 'workspace', 'export').click();
+    byDataset(ui.root, 'workspace', 'rendering').click();
   } finally {
     globalThis.structuredClone = realClone;
   }
@@ -2970,7 +2971,7 @@ test('a scene with no parts cannot be saved as a model or a pack, and Studio ref
   const empty = makeRecipe();
   empty.nodes = [];
   const ui = mountStudio(testContext, { recipe: empty });
-  byDataset(ui.root, 'workspace', 'export').click();
+  byDataset(ui.root, 'workspace', 'rendering').click();
   const group = kind => ui.root.querySelectorAll('.crucible-studio-export-group').find(candidate => candidate.dataset.kind === kind);
   for (const kind of ['model', 'pack']) {
     assert.equal(group(kind).querySelector('button').getAttribute('aria-disabled'), 'true', `${kind} is disabled`);
@@ -3118,6 +3119,7 @@ test('Settings change the snap, the handles and what the viewport shows, and are
     theme: 'system',
     performance: 'automatic',
     keymap: 'crucible',
+    leftPanelWidth: 284,
     numberPad: false,
     numberPadNoticeShown: false,
     keyOverrides: {},
@@ -3232,7 +3234,7 @@ test('the top bar has File, Edit, View, Agent and Help menus that do what their 
   assert.equal(byText(popover('new'), 'Save').dataset.shortcut, 'Ctrl+S');
   byText(popover('new'), 'Export…').click();
   assert.equal(ui.root.dataset.workspace, 'export', 'the one Export row opens the workspace');
-  byDataset(ui.root, 'workspace', 'build').click();
+  byDataset(ui.root, 'workspace', 'layout').click();
   assert.equal(popover('new').popoverOpen, false, 'a row closes its menu');
 
   menuButton('Edit').click();
@@ -3963,14 +3965,14 @@ test('the Export workspace draws the viewport as the saved shot: the scene camer
   assert.equal(ui.renderer.partCount, sceneParts + GRID_LINE_COUNT, 'Build draws the grid');
   assert.ok(ui.renderer.frames.at(-1).near !== undefined, 'Build widens the clip planes');
 
-  byDataset(ui.root, 'workspace', 'export').click();
+  byDataset(ui.root, 'workspace', 'rendering').click();
   ui.studio.renderNow();
   assert.deepEqual([...ui.renderer.frames.at(-1).eye], sceneEye, 'Export draws the scene camera, which is what a PNG uses');
   assert.equal(ui.renderer.partCount, sceneParts, 'Export leaves the grid out, as the saved image does');
   assert.equal(ui.renderer.frames.at(-1).near, ui.controller.scene.camera.near, 'Export keeps the scene camera clip planes');
   assert.equal(ui.controller.freeView, true, 'the free view is kept while Export is open');
 
-  byDataset(ui.root, 'workspace', 'build').click();
+  byDataset(ui.root, 'workspace', 'layout').click();
   ui.studio.renderNow();
   assert.deepEqual([...ui.renderer.frames.at(-1).eye], [9, 9, 9], 'leaving Export brings the free view back');
   assert.equal(ui.renderer.partCount, sceneParts + GRID_LINE_COUNT, 'and the grid');
@@ -5139,7 +5141,7 @@ test('choosing a new scene on purpose clears the draft and its notice', async te
 test('New scene works from the Export workspace like Open does: it replaces the scene and Export stays open (#3343)', async testContext => {
   const ui = mountStudio(testContext);
   await ui.studio.ready;
-  byDataset(ui.root, 'workspace', 'export').click();
+  byDataset(ui.root, 'workspace', 'rendering').click();
   assert.equal(ui.root.dataset.workspace, 'export');
   assert.ok(ui.node('hero'), 'the scene has its object before');
   const newSceneRow = byText(ui.root.querySelector('#crucible-studio-pop-new'), 'New scene…');
@@ -5194,14 +5196,14 @@ test('a light added from the menu is selected and its panel opens (#2817)', test
 
 test('picking an object in Animate opens its panel without leaving the workspace (#2817)', testContext => {
   const ui = mountStudio(testContext);
-  byDataset(ui.root, 'workspace', 'animate').click();
+  byDataset(ui.root, 'workspace', 'animation').click();
   assert.equal(ui.controller.activeTab, 'camera');
   ui.selectRow('hero');
   assert.equal(ui.controller.selectedNodeId, 'hero');
   assert.equal(ui.controller.activeTab, 'node', 'the Properties card shows the picked object');
   assert.equal(ui.root.dataset.workspace, 'animate');
-  byDataset(ui.root, 'workspace', 'build').click();
-  byDataset(ui.root, 'workspace', 'animate').click();
+  byDataset(ui.root, 'workspace', 'layout').click();
+  byDataset(ui.root, 'workspace', 'animation').click();
   assert.equal(ui.controller.activeTab, 'camera', 'Animate still opens on the camera');
 });
 
@@ -6138,7 +6140,7 @@ test('in Export the controls that do nothing look disabled, a save draws no toas
   for (const control of [gridButton, ...blockedRows]) assert.notEqual(control.getAttribute('aria-disabled'), 'true', 'live in Build');
   const allowedRows = [rowIn('crucible-studio-pop-new', 'Save'), rowIn('crucible-studio-pop-new', 'Open')];
 
-  byDataset(ui.root, 'workspace', 'export').click();
+  byDataset(ui.root, 'workspace', 'rendering').click();
   for (const control of [gridButton, ...blockedRows]) assert.equal(control.getAttribute('aria-disabled'), 'true', 'dimmed in Export like undo with nothing to undo');
   for (const row of allowedRows) assert.notEqual(row.getAttribute('aria-disabled'), 'true', 'the file rows stay live');
   const gridBefore = ui.controller.scene.revision;
@@ -6157,7 +6159,7 @@ test('in Export the controls that do nothing look disabled, a save draws no toas
   assert.equal(toast.getAttribute('data-quiet'), 'true', 'and nothing is drawn');
   assert.ok(ui.root.querySelectorAll('.crucible-studio-export-result').some(result => result.textContent.includes('.png')), 'the result line is the report');
 
-  byDataset(ui.root, 'workspace', 'build').click();
+  byDataset(ui.root, 'workspace', 'layout').click();
   for (const control of [gridButton, ...blockedRows]) assert.equal(control.getAttribute('aria-disabled'), 'false', 'live again in Build');
 });
 

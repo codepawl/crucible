@@ -41,7 +41,7 @@ export function createShadingSwitcher({ documentReference, createElement, create
  * workspace; `announce` tells a screen reader which mode a pick chose. Each frame asks `currentMode()`, which also keeps
  * the switcher in step with the workspace tab.
  */
-export function createViewportShadingControls({ documentReference, createElement, createIconButton, requestFrame, announce, workspace, viewportElement }) {
+export function createViewportShadingControls({ documentReference, createElement, createIconButton, requestFrame, announce, workspace, viewportElement, onPick = () => {} }) {
   const shading = createViewportShading({ requestFrame });
   // The mode before the last change, per workspace, so Shift+Z can go back from Wireframe to where the person was.
   const previousModes = new Map();
@@ -49,6 +49,7 @@ export function createViewportShadingControls({ documentReference, createElement
     const before = shading.modeFor(workspace());
     if (before !== modeId) previousModes.set(workspace(), before);
     shading.select(workspace(), modeId);
+    onPick(modeId);
     // The switcher shows the pick, so the announcement is for a screen reader only and draws no notice.
     announce(`${SHADING_MODES.find(mode => mode.id === modeId).label} view`, undefined, 'info', { quiet: true });
   }
@@ -59,6 +60,11 @@ export function createViewportShadingControls({ documentReference, createElement
     const mode = shading.modeFor(workspace());
     switcher.sync(mode, workspace());
     return mode;
+  }
+  /** Sets the mode the open workspace remembers, without an announcement. A workspace that draws the saved shot keeps Rendered. */
+  function setMode(modeId) {
+    if (workspaceShadingIsLocked(workspace()) || shading.modeFor(workspace()) === modeId) return;
+    shading.select(workspace(), modeId);
   }
   /** Shift+Z: Wireframe on, and a second press goes back to the mode before it. */
   function toggleWireframe() {
@@ -76,6 +82,7 @@ export function createViewportShadingControls({ documentReference, createElement
     element: switcher.element,
     chooserElement: chooser.element,
     currentMode,
+    setMode,
     drawFrame: shading.drawFrame,
     toggleWireframe,
     openChooser,

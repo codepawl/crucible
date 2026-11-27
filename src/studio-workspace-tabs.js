@@ -1,4 +1,5 @@
 import { registerStudioStyle } from './studio-registry.js';
+import { WORKSPACE_TEMPLATES, findWorkspaceBySavedId, firstWorkspaceOfKind } from './studio-workspace-set.js';
 
 export const STUDIO_SCENE_TABS_KEY = 'crucible.studio.sceneTabs';
 const MAX_SAVED_SCENE_TABS = 32;
@@ -153,52 +154,29 @@ export function saveSceneWorkspaceTab(storage, sceneKey, state) {
   }
 }
 
-/** Picks the initial workspace and tab for a scene, restoring its saved tab when valid or falling back to `startWorkspace`. */
-export function resolveInitialWorkspaceState({ preferenceStorage, sceneKey, startWorkspace, workspaces }) {
+/**
+ * Picks the workspace and tab a scene opens in: its saved one when it still exists (a saved id from before workspaces were
+ * editable stands for the matching default), else the one `startWorkspace` names, else the first. `workspaceItems` is the
+ * person's list of workspaces and `workspaces` the base kinds.
+ */
+export function resolveInitialWorkspaceState({ preferenceStorage, sceneKey, startWorkspace, workspaces, workspaceItems }) {
   const saved = loadSceneWorkspaceTab(preferenceStorage, sceneKey);
-  if (saved) {
-    const workspace = workspaces.find(candidate => candidate.id === saved.workspace);
-    if (workspace) {
-      const activeTab = saved.activeTab && workspace.tabs.includes(saved.activeTab)
-        ? saved.activeTab
-        : workspace.tabs[0];
-      return { workspace: workspace.id, activeTab, restored: true };
-    }
+  const savedWorkspace = saved ? findWorkspaceBySavedId(workspaceItems, saved.workspace) : null;
+  if (savedWorkspace) {
+    const kind = workspaces.find(candidate => candidate.id === savedWorkspace.kind);
+    const activeTab = saved.activeTab && kind.tabs.includes(saved.activeTab) ? saved.activeTab : kind.tabs[0];
+    return { workspace: savedWorkspace.id, activeTab, restored: true };
   }
-  return { workspace: startWorkspace, activeTab: null, restored: false };
+  const start = findWorkspaceBySavedId(workspaceItems, startWorkspace) ?? workspaceItems[0];
+  return { workspace: start.id, activeTab: null, restored: false };
 }
 
-/** Builds the top-bar workspace tab strip and binds selection and roving focus. */
-export function createWorkspaceTabBar({ documentReference, createElement, createIcon, wireRovingFocusFallback, workspaces, onSelectWorkspace }) {
-  const workspaceButtons = workspaces.map(workspace => createElement(
-    documentReference,
-    'button',
-    { type: 'button', dataset: { workspace: workspace.id }, attributes: { role: 'tab', 'aria-selected': 'false', 'aria-label': workspace.label } },
-    createIcon(documentReference, workspace.icon),
-    createElement(documentReference, 'span', { className: 'crucible-studio-workspace-label', textContent: workspace.label }),
-  ));
-  const workspaceList = createElement(
-    documentReference,
-    'div',
-    { className: 'crucible-studio-island crucible-studio-workspaces', attributes: { role: 'tablist', 'aria-label': 'Workspace' } },
-    ...workspaceButtons,
-  );
-  workspaceButtons.forEach(button => {
-    button.addEventListener('click', () => onSelectWorkspace(button.dataset.workspace));
-  });
-  wireRovingFocusFallback(workspaceList, workspaceButtons, {
-    followFocus: true,
-    onSelect: button => onSelectWorkspace(button.dataset.workspace),
-  });
-  return { workspaceButtons, workspaceList };
-}
-
-/** Manages active workspace and inspector tab switching, toolbar visibility, and per-scene tab persistence. */
+/** Manages the open workspace and inspector tab, toolbar visibility, and per-scene tab persistence. */
 export function createWorkspaceTabController({
   root,
   controller,
   workspaces,
-  workspaceButtons,
+  workspaceStore,
   tabButtons,
   tabListElement,
   panelsByTab,
@@ -206,6 +184,8 @@ export function createWorkspaceTabController({
   getExportPanel,
   getMeshEditor,
   leaveMeshEdit,
+  enterMeshEdit,
+  setShading,
   showInspectorTitle,
   syncPropertyPanels,
   requestFrame,
@@ -221,7 +201,7 @@ export function createWorkspaceTabController({
     }
     const { filePath, fileName } = getFileContext();
     const key = sceneWorkspaceStorageKey({ filePath, fileName });
-    saveSceneWorkspaceTab(preferenceStorage, key, { workspace: root.dataset.workspace, activeTab: controller.activeTab });
+    saveSceneWorkspaceTab(preferenceStorage, key, { workspace: workspaceStore.activeId(), activeTab: controller.activeTab });
   }
 
   function showInspectorTab(nextTab) {
@@ -244,14 +224,23 @@ export function createWorkspaceTabController({
     persistCurrent();
   }
 
-  function selectWorkspace(nextWorkspace, preferredTab) {
-    const workspace = workspaces.find(candidate => candidate.id === nextWorkspace);
-    if (!workspace) {
-      throw new RangeError(`Unknown Studio workspace "${String(nextWorkspace)}". Use one of ${workspaces.map(candidate => candidate.id).join(', ')}.`);
+  // A workspace opens with the shading it remembers and its edit mode: Build kinds leave edit mode unless the workspace asks for it.
+  function applyWorkspaceState(workspace) {
+    setShading(workspace.shading);
+    if (workspace.editMode && controller.selectedNodeId && !getMeshEditor()?.active) {
+      enterMeshEdit();
+    } else if (!workspace.editMode && getMeshEditor()?.active) {
+      leaveMeshEdit();
     }
-    const workspaceWasOpen = root.dataset.workspace === workspace.id;
+  }
+
+  function openWorkspace(userWorkspace, preferredTab) {
+    const workspace = workspaces.find(candidate => candidate.id === userWorkspace.kind);
+    const sameWorkspace = workspaceStore.activeId() === userWorkspace.id;
+    const kindWasOpen = root.dataset.workspace === workspace.id;
     const firstWorkspace = root.dataset.workspace === undefined;
     root.dataset.workspace = workspace.id;
+    workspaceStore.setActive(userWorkspace.id);
     const inExport = workspace.id === 'export';
     if (!workspace.allowsMeshEdit && getMeshEditor()?.active) {
       leaveMeshEdit();
@@ -262,38 +251,59 @@ export function createWorkspaceTabController({
     outlinerDock.inert = inExport;
     syncWorkspaceToolbar(workspace, getToolbarControls());
     showInspectorTitle(inExport);
-    if (!workspaceWasOpen && !firstWorkspace) {
+    if (!kindWasOpen && !firstWorkspace) {
       requestFrame();
-    }
-    for (const button of workspaceButtons) {
-      button.setAttribute('aria-selected', button.dataset.workspace === workspace.id ? 'true' : 'false');
     }
     for (const button of tabButtons) {
       button.toggleAttribute('hidden', !workspace.tabs.includes(button.dataset.tab));
     }
     tabListElement.toggleAttribute('hidden', workspace.tabs.length < 2);
-    const keptTab = workspaceWasOpen && workspace.tabs.includes(controller.activeTab) ? controller.activeTab : workspace.tabs[0];
+    const rememberedTab = userWorkspace.tab && workspace.tabs.includes(userWorkspace.tab) ? userWorkspace.tab : workspace.tabs[0];
+    const keptTab = sameWorkspace && workspace.tabs.includes(controller.activeTab) ? controller.activeTab : rememberedTab;
     showInspectorTab(preferredTab ?? keptTab);
+    if (!sameWorkspace) {
+      applyWorkspaceState(userWorkspace);
+    }
+  }
+
+  // A workspace id opens that workspace. A kind (build, look, animate, export) keeps the open workspace when it is of that
+  // kind, else opens the first of that kind, and adds the default one when the person has none of it.
+  function selectWorkspace(workspaceOrKind, preferredTab) {
+    const items = workspaceStore.items();
+    let target = items.find(candidate => candidate.id === workspaceOrKind);
+    if (!target) {
+      if (!workspaces.some(candidate => candidate.id === workspaceOrKind)) {
+        throw new RangeError(`Unknown Studio workspace "${String(workspaceOrKind)}". Use one of ${items.map(candidate => candidate.id).join(', ')}.`);
+      }
+      const open = workspaceStore.get(workspaceStore.activeId());
+      target = open?.kind === workspaceOrKind ? open : firstWorkspaceOfKind(items, workspaceOrKind);
+      target ??= workspaceStore.addFromTemplate(WORKSPACE_TEMPLATES.find(template => template.kind === workspaceOrKind).id);
+    }
+    openWorkspace(target, preferredTab);
   }
 
   function selectInspectorTab(nextTab) {
     const holdsTab = workspace => workspace.tabs.includes(nextTab);
-    const openWorkspace = workspaces.find(workspace => workspace.id === root.dataset.workspace);
-    const owner = openWorkspace && holdsTab(openWorkspace) ? openWorkspace : workspaces.find(holdsTab) ?? workspaces[0];
+    const openKind = workspaces.find(workspace => workspace.id === root.dataset.workspace);
+    const owner = openKind && holdsTab(openKind) ? openKind : workspaces.find(holdsTab) ?? workspaces[0];
     selectWorkspace(owner.id, nextTab);
+  }
+
+  // A tab the person picked is the one its workspace opens on next time; a panel opened for them (a picked object) is not.
+  function chooseInspectorTab(nextTab) {
+    selectInspectorTab(nextTab);
+    workspaceStore.patch(workspaceStore.activeId(), { tab: nextTab });
   }
 
   function restoreForFile(filePath, fileName) {
     const saved = loadSceneWorkspaceTab(preferenceStorage, sceneWorkspaceStorageKey({ filePath, fileName }));
-    if (!saved) {
-      return false;
-    }
-    const workspace = workspaces.find(candidate => candidate.id === saved.workspace);
+    const workspace = saved ? findWorkspaceBySavedId(workspaceStore.items(), saved.workspace) : null;
     if (!workspace) {
       return false;
     }
-    const tab = saved.activeTab && workspace.tabs.includes(saved.activeTab) ? saved.activeTab : workspace.tabs[0];
-    selectWorkspace(workspace.id, tab);
+    const kind = workspaces.find(candidate => candidate.id === workspace.kind);
+    const tab = saved.activeTab && kind.tabs.includes(saved.activeTab) ? saved.activeTab : kind.tabs[0];
+    openWorkspace(workspace, tab);
     return true;
   }
 
@@ -304,20 +314,39 @@ export function createWorkspaceTabController({
       sceneKey: sceneWorkspaceStorageKey({ filePath, fileName }),
       startWorkspace,
       workspaces,
+      workspaceItems: workspaceStore.items(),
     });
+    const target = workspaceStore.get(initial.workspace);
     if (initial.restored) {
-      selectWorkspace(initial.workspace, initial.activeTab);
-    } else if (initial.workspace !== 'build') {
-      selectWorkspace(initial.workspace);
+      openWorkspace(target, initial.activeTab);
+    } else if (target.kind !== 'build') {
+      openWorkspace(target);
     } else {
-      selectInspectorTab(controller.activeTab);
+      openWorkspace(target, controller.activeTab);
     }
     persistenceReady = true;
   }
 
+  // The bar edits the list: when the open workspace is gone (deleted, or the defaults came back), open the one at its place.
+  let lastOpenIndex = 0;
+  workspaceStore.subscribe(() => {
+    const items = workspaceStore.items();
+    const openId = workspaceStore.activeId();
+    if (!openId) {
+      return;
+    }
+    const index = items.findIndex(candidate => candidate.id === openId);
+    if (index >= 0) {
+      lastOpenIndex = index;
+      return;
+    }
+    openWorkspace(items[Math.min(lastOpenIndex, items.length - 1)]);
+  });
+
   return {
     selectWorkspace,
     selectInspectorTab,
+    chooseInspectorTab,
     persistCurrent,
     restoreForFile,
     initialize,

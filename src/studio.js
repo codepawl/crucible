@@ -74,9 +74,10 @@ import { createMaterialSwatches } from './studio-material-swatches.js';
 import { createEmptySelectState } from './studio-empty-select.js';
 import {
   BASE_STUDIO_WORKSPACES,
-  createWorkspaceTabBar,
   createWorkspaceTabController,
 } from './studio-workspace-tabs.js';
+import { createWorkspaceBar } from './studio-workspace-bar.js';
+import { createDockCards } from './studio-dock-cards.js';
 
 const CORE_STUDIO_TABS = [
   { id: 'node', label: 'Object', order: 10, workspaces: [{ id: 'build', order: 10 }, { id: 'animate', order: 20 }], createPanel: ({ inlinePanels }) => ({ element: inlinePanels.node }) },
@@ -122,7 +123,6 @@ function matchingViewChip(camera) {
 const STUDIO_STYLE_ID = 'crucible-studio-styles';
 const COMPACT_WIDTH = 820;
 const TIGHT_WIDTH = 920;
-const STUDIO_WORKSPACES = registeredStudioWorkspaces(BASE_STUDIO_WORKSPACES);
 const DEFAULT_CLEARCOAT_ROUGHNESS = 0.08;
 const PRIMITIVE_LABELS = Object.freeze({ icoSphere: 'Icosphere', disc: 'Circle' });
 const primitiveLabel = primitiveType => PRIMITIVE_LABELS[primitiveType] ?? primitiveType[0].toUpperCase() + primitiveType.slice(1);
@@ -1780,14 +1780,7 @@ export function createStudio(container, {
     });
   }
 
-  const { workspaceButtons, workspaceList } = createWorkspaceTabBar({
-    documentReference,
-    createElement,
-    createIcon,
-    wireRovingFocusFallback,
-    workspaces: STUDIO_WORKSPACES,
-    onSelectWorkspace: workspaceId => selectWorkspace(workspaceId),
-  });
+  const { element: workspaceList, store: workspaceStore, handleKey: handleWorkspaceKey } = createWorkspaceBar({ documentReference, createElement, createIcon, storage: preferenceStorage, onSelectWorkspace: workspaceId => selectWorkspace(workspaceId) });
 
   const menubarElement = createElement(
     documentReference,
@@ -2183,7 +2176,7 @@ export function createStudio(container, {
       announce(`${view[0].toUpperCase()}${view.slice(1)} view`);
     },
   });
-  const viewportShading = createViewportShadingControls({ documentReference, createElement, createIconButton, requestFrame: () => requestFrame(), announce, workspace: () => root.dataset.workspace, viewportElement });
+  const viewportShading = createViewportShadingControls({ documentReference, createElement, createIconButton, requestFrame: () => requestFrame(), announce, workspace: () => root.dataset.workspace, viewportElement, onPick: mode => workspaceStore.patch(workspaceStore.activeId(), { shading: mode }) });
   const viewportBars = createViewportBars({
     documentReference, createElement, createIconButton, createIcon: iconName => createIcon(documentReference, iconName), viewportElement, toolbarElement,
     preferences: () => preferences, setPreferences, toggleSnapping, keyLabel: actionId => keyLabel(keymap, actionId),
@@ -2592,7 +2585,7 @@ export function createStudio(container, {
     root,
     controller,
     workspaces,
-    workspaceButtons,
+    workspaceStore,
     tabButtons,
     tabListElement,
     panelsByTab,
@@ -2600,6 +2593,8 @@ export function createStudio(container, {
     getExportPanel: () => exportPanel,
     getMeshEditor: () => meshEditor,
     leaveMeshEdit: () => leaveMeshEdit(),
+    enterMeshEdit: () => enterMeshEdit(),
+    setShading: mode => viewportShading.setMode(mode),
     showInspectorTitle: exporting => showInspectorTitle(exporting),
     syncPropertyPanels: () => syncPropertyPanels(),
     requestFrame: () => requestFrame(),
@@ -2608,18 +2603,19 @@ export function createStudio(container, {
     getFileContext: () => ({ filePath: activeFilePath, fileName: activeFileName }),
   });
   const selectInspectorTab = workspaceTabController.selectInspectorTab;
+  const chooseInspectorTab = workspaceTabController.chooseInspectorTab;
   const selectWorkspace = workspaceTabController.selectWorkspace;
   const persistCurrentWorkspaceTab = workspaceTabController.persistCurrent;
   const restoreSavedWorkspaceTab = workspaceTabController.restoreForFile;
   tabButtons.forEach(button => {
-    button.addEventListener('click', () => selectInspectorTab(button.dataset.tab));
+    button.addEventListener('click', () => chooseInspectorTab(button.dataset.tab));
   });
   for (const [tab, panel] of Object.entries(panelsByTab)) {
     panel.addEventListener('beforematch', () => selectInspectorTab(tab));
   }
   wireRovingFocusFallback(tabListElement, tabButtons, {
     followFocus: true,
-    onSelect: button => selectInspectorTab(button.dataset.tab),
+    onSelect: button => chooseInspectorTab(button.dataset.tab),
   });
 
   const inspectorTitle = createElement(documentReference, 'span', { className: 'crucible-studio-dock-title' });
@@ -3059,6 +3055,7 @@ export function createStudio(container, {
     }
     setGridVisible(preferences.gridVisible);
     showPanelSizes(preferences);
+    dockCards.showWidth(preferences);
     showPanelMinimized(sceneMinimizeButton, 'outlinerMinimized', 'Scene', preferences.sceneMinimized);
     showPanelMinimized(propertiesMinimizeButton, 'inspectorMinimized', 'Properties', preferences.propertiesMinimized || Boolean(agentPanel?.holdsRoom));
     showPanelMinimized(historyMinimizeButton, 'historyMinimized', 'History', preferences.historyMinimized);
@@ -3205,11 +3202,12 @@ export function createStudio(container, {
     button.setAttribute('aria-expanded', minimized ? 'false' : 'true');
   }
 
+  const dockCards = createDockCards({ documentReference, createElement, createIcon, createIconButton, root, readPreferences: () => preferences, changePreferences: setPreferences, getRightColumn: () => sideColumn });
   sideColumn.append(historyDock);
   setHistoryShown(preferences.historyVisible, { remember: false });
   agentPanel?.mount(sideColumn);
   applyPreferences();
-  root.append(viewportElement, menubarElement, toolbarElement, sideColumn, bottomElement, fileInput, importInput, recipeDialog, shortcutsDialog, settingsDialog, setup.dialog);
+  root.append(viewportElement, menubarElement, toolbarElement, dockCards.leftColumn, sideColumn, bottomElement, fileInput, importInput, recipeDialog, shortcutsDialog, settingsDialog, setup.dialog);
   container.append(root);
 
   function syncWatchNote() {
@@ -5808,7 +5806,7 @@ export function createStudio(container, {
 
   const onWindowKeyDown = async event => {
     if (!root.isConnected) return;
-    if (faceToolInput?.handleKey(event) || viewportShading.handleKey(event)) return;
+    if (faceToolInput?.handleKey(event) || viewportShading.handleKey(event) || handleWorkspaceKey(event)) return;
     if (modalTransform) {
       handleModalKey(event);
       return;
@@ -6092,6 +6090,7 @@ export function createStudio(container, {
     setTool: tool => controller.setTool(tool),
     get activeWorkspace() { return root.dataset.workspace; },
     setWorkspace: (workspace, tab) => selectWorkspace(workspace, tab),
+    addDockCard: options => dockCards.addDockCard(options),
     setActiveTab: tab => selectInspectorTab(tab),
     pickAt: (pixelX, pixelY, options) => controller.pickAt(pixelX, pixelY, options),
     selectNodes: (nodeIds, options) => controller.selectNodes(nodeIds, options),
@@ -6132,7 +6131,7 @@ export function createStudio(container, {
       tooltip.dispose();
       settings.dispose();
       systemSchemeQuery?.removeEventListener?.('change', onSystemSchemeChange);
-      if (frameHandle) cancelAnimationFrame(frameHandle);
+      if (frameHandle) globalThis.cancelAnimationFrame?.(frameHandle);
       stopFlight();
       finishModalTransform(false);
       stopWatchingCircleFocus();

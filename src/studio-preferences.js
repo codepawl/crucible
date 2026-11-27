@@ -74,6 +74,7 @@ function cardHeightInRange(value) {
 // Preferences that are a size: a saved number outside the range is pulled back into it.
 const STUDIO_PREFERENCE_SIZES = Object.freeze({
   panelWidth: panelWidthInRange,
+  leftPanelWidth: panelWidthInRange,
   sceneShare: sceneShareInRange,
   sceneWidth: cardWidthInRange,
   propertiesWidth: cardWidthInRange,
@@ -84,6 +85,7 @@ const STUDIO_PREFERENCE_SIZES = Object.freeze({
 
 export const STUDIO_PREFERENCE_DEFAULTS = Object.freeze({
   panelWidth: STUDIO_PANEL_WIDTH.initial,
+  leftPanelWidth: STUDIO_PANEL_WIDTH.initial,
   sceneShare: STUDIO_SCENE_SHARE.automatic,
   sceneWidth: STUDIO_CARD_SIZE.automatic,
   propertiesWidth: STUDIO_CARD_SIZE.automatic,
