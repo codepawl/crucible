@@ -33,6 +33,11 @@ export const STUDIO_ICON_PATHS = Object.freeze({
   chevron: 'M9 6l6 6-6 6',
   grid: 'M4 4h16v16H4zM9.33 4v16M14.67 4v16M4 9.33h16M4 14.67h16',
   // A box seen through: the near square whole, the far one drawn behind it.
+  // Viewport shading: one ball in four renderings (edges, plain, material band, lit highlight).
+  shadeWireframe: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c-4.5 3.2-4.5 14.8 0 18M12 3c4.5 3.2 4.5 14.8 0 18',
+  shadeSolid: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z',
+  shadeMaterial: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z',
+  shadeRendered: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z',
   seeThrough: 'M4 9h11v11H4zM9 4h11v11h-5M9 4v5M4 9l5-5M15 9l5-5M15 20l5-5',
   link: 'M9.5 14.5l5-5M11 6.5l1.2-1.2a4.2 4.2 0 0 1 6 6L17 12.5M13 17.5l-1.2 1.2a4.2 4.2 0 0 1-6-6L7 11.5',
   settings: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4',
@@ -127,6 +132,8 @@ export const STUDIO_ICON_PATHS = Object.freeze({
 export const STUDIO_ICON_ACCENTS = Object.freeze({
   meshVertex: Object.freeze([Object.freeze({ kind: 'dot', path: 'M19 5h.01' })]),
   meshEdge: Object.freeze([Object.freeze({ kind: 'heavy', path: 'M5 5v14' }), Object.freeze({ kind: 'dot', path: 'M5 5h.01M5 19h.01' })]),
+  shadeMaterial: Object.freeze([Object.freeze({ kind: 'cut', path: 'M4.2 14.5c5 3.2 10.6 3.2 15.6 0M5.6 8.4c4 2.4 8.8 2.4 12.8 0' })]),
+  shadeRendered: Object.freeze([Object.freeze({ kind: 'cut', path: 'M7.6 11a5 5 0 0 1 3.4-4.6' })]),
   meshFace: Object.freeze([Object.freeze({ kind: 'tint', path: 'M5 5h14v14H5z' })]),
 });
 
