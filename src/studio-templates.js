@@ -25,7 +25,7 @@ export function primitiveGeometrySpec(primitiveType) {
     case 'box':
       return {
         labelPrefix: 'Box',
-        geometry: { type: 'box', bevel: 0.04 },
+        geometry: { type: 'box', bevel: 0 },
         translation: [0, 0.5, 0],
         rotation: [0, 0, 0, 1],
         scale: [1, 1, 1],
@@ -41,7 +41,7 @@ export function primitiveGeometrySpec(primitiveType) {
     case 'cylinder':
       return {
         labelPrefix: 'Cylinder',
-        geometry: { type: 'cylinder', segments: 48, bevel: 0.025 },
+        geometry: { type: 'cylinder', segments: 48, bevel: 0 },
         translation: [0, 0.5, 0],
         rotation: [0, 0, 0, 1],
         scale: [0.5, 1, 0.5],
@@ -116,7 +116,7 @@ export function buildTemplateRecipe(templateName = 'blockout') {
       format: 'crucible.scene',
       schemaVersion: 1,
       geometries: [
-        { id: 'block', type: 'box', bevel: 0.03 },
+        { id: 'block', type: 'box', bevel: 0 },
         { id: 'ball', type: 'sphere', segments: 48, rings: 24 },
         { id: 'spike', type: 'cone', radiusTop: 0, radiusBottom: 0.5, segments: 48 },
       ],
