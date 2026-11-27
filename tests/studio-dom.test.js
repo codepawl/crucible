@@ -217,24 +217,26 @@ test('arrow keys move focus along the toolbar and the tab list when the browser 
   const ignored = dispatch(ui.dom.document.activeElement, 'keydown', { key: 'a' });
   assert.equal(ignored.defaultPrevented, false);
 
-  // Arrow keys walk only the tabs of the open workspace: Look holds Looks, the stack tab and Look.
+  // Arrow keys walk the tab column top to bottom and wrap: Render first, Material last.
   byDataset(ui.root, 'workspace', 'shading').click();
   ui.tab('modifiers').click();
   ui.tab('modifiers').focus();
   dispatch(ui.tab('modifiers'), 'keydown', { key: 'ArrowRight' });
-  assert.ok(ui.dom.document.activeElement === ui.tab('look'));
-  assert.equal(ui.controller.activeTab, 'look');
-  dispatch(ui.tab('look'), 'keydown', { key: 'ArrowRight' });
-  assert.equal(ui.controller.activeTab, 'looks', 'the walk wraps inside the workspace and skips the hidden tabs');
-  dispatch(ui.tab('looks'), 'keydown', { key: 'ArrowLeft' });
-  assert.equal(ui.controller.activeTab, 'look');
+  assert.ok(ui.dom.document.activeElement === ui.tab('camera'));
+  assert.equal(ui.controller.activeTab, 'camera');
+  ui.tab('material').click();
+  ui.tab('material').focus();
+  dispatch(ui.tab('material'), 'keydown', { key: 'ArrowRight' });
+  assert.equal(ui.controller.activeTab, 'render', 'the walk wraps around the column');
+  dispatch(ui.tab('render'), 'keydown', { key: 'ArrowLeft' });
+  assert.equal(ui.controller.activeTab, 'material');
 
   ui.dom.document.activeElement = null;
   const stray = dispatch(tabList, 'keydown', { key: 'ArrowRight' });
   assert.equal(stray.defaultPrevented, false);
   const outsideFocus = ui.dom.document.createEvent('focusin', { target: ui.root });
   tabList.dispatchEvent(outsideFocus);
-  assert.equal(ui.tab('look').tabIndex, 0);
+  assert.equal(ui.tab('material').tabIndex, 0);
 });
 
 test('the outliner selects, hides, filters and renames nodes', testContext => {
@@ -657,6 +659,7 @@ test('material controls without a selection act on the first material', testCont
 
 test('Look tab picks a lighting setup, drags the sun pad as one undo step and moves its sliders', testContext => {
   const ui = mountStudio(testContext);
+  byDataset(ui.root, 'workspace', 'shading').click();
   ui.tab('look').click();
   const setupButtons = LIGHTING_SETUP_NAMES.map(setup => byDataset(ui.root, 'setup', setup));
   const initialSetup = ui.studio.exportRecipe().environment.setup;
@@ -689,6 +692,7 @@ test('Look tab picks a lighting setup, drags the sun pad as one undo step and mo
 
   ui.setSlider('Sun strength', 4.5);
   assert.equal(ui.studio.exportRecipe().environment.keyIntensity, 4.5);
+  ui.tab('effects').click();
   ui.setSlider('Exposure', 1.4);
   assert.equal(ui.studio.exportRecipe().effects.exposure, 1.4);
   ui.setSlider('Contrast', 1.2);
@@ -697,6 +701,7 @@ test('Look tab picks a lighting setup, drags the sun pad as one undo step and mo
   assert.equal(ui.studio.exportRecipe().effects.saturation, 0.6);
   ui.setSlider('Bloom', 0.5);
   assert.equal(ui.studio.exportRecipe().effects.bloom.strength, 0.5);
+  ui.tab('look').click();
   ui.setSlider('Fog density', 0.02);
   assert.equal(ui.studio.exportRecipe().environment.fogDensity, 0.02);
   assert.equal(ui.label('Fog density').parentNode.querySelector('output').textContent, '0.02', 'trailing zeros are trimmed');
@@ -2792,16 +2797,16 @@ test('workspaces run Build, Look, Animate, Export and each shows only the panels
 
   assert.equal(ui.root.dataset.workspace, 'build');
   assert.equal(workspaceTab('build').getAttribute('aria-selected'), 'true');
-  assert.deepEqual(shownTabs(), ['node', 'modifiers']);
-  assert.equal(tabList.hasAttribute('hidden'), false, 'Build holds the Object and Modifiers tabs');
+  assert.deepEqual(shownTabs(), ['render', 'looks', 'look', 'effects', 'node', 'modifiers', 'camera', 'material']);
+  assert.equal(tabList.hasAttribute('hidden'), false, 'Build holds every property tab, scene tabs first');
+  assert.equal(ui.controller.activeTab, 'node', 'Build opens on Object');
 
   const recipeBefore = JSON.stringify(ui.studio.exportRecipe());
   workspaceTab('look').click();
   assert.equal(ui.root.dataset.workspace, 'look');
   assert.equal(workspaceTab('build').getAttribute('aria-selected'), 'false');
   assert.equal(workspaceTab('build').hasAttribute('aria-pressed'), false);
-  assert.deepEqual(shownTabs(), ['looks', 'modifiers', 'look']);
-  assert.equal(shownTabs().includes('material'), false, 'Look has no Material tab: material is edited in the stack tab');
+  assert.deepEqual(shownTabs(), ['render', 'looks', 'look', 'effects', 'node', 'modifiers', 'camera', 'material'], 'every workspace holds the same tab column');
   assert.equal(tabList.hasAttribute('hidden'), false);
   assert.equal(ui.controller.activeTab, 'looks');
   ui.tab('look').click();
@@ -2809,7 +2814,7 @@ test('workspaces run Build, Look, Animate, Export and each shows only the panels
   assert.equal(ui.controller.activeTab, 'look');
 
   workspaceTab('animate').click();
-  assert.deepEqual(shownTabs(), ['node', 'camera'], 'Animate keeps the object panel one tab away, for the object being keyed');
+  assert.deepEqual(shownTabs(), ['render', 'looks', 'look', 'effects', 'node', 'modifiers', 'camera', 'material']);
   assert.equal(ui.controller.activeTab, 'camera', 'a workspace opens on its first panel');
   workspaceTab('look').click();
   assert.equal(ui.controller.activeTab, 'look', 'a workspace reopens on the panel the person last chose in it');
@@ -2817,7 +2822,7 @@ test('workspaces run Build, Look, Animate, Export and each shows only the panels
   assert.equal(ui.controller.canUndo, false);
 
   ui.studio.setActiveTab('node');
-  assert.equal(ui.root.dataset.workspace, 'build', 'opening a panel brings its workspace forward');
+  assert.equal(ui.root.dataset.workspace, 'look', 'a property tab is in every workspace, so opening it keeps the workspace');
   dispatch(ui.dom.document, 'keydown', { key: 'k' });
   assert.equal(ui.root.dataset.workspace, 'animate', 'a keyframe opens the timeline');
 
@@ -4766,17 +4771,18 @@ test('property groups fold, start with only the first group open, and stay as a 
   assert.equal(rowsOf(returning, 'sceneShadow').hidden, true);
 });
 
-test('a selected light takes the Look tab alone, and the scene groups return with the sun selected', testContext => {
+test('a selected light takes the World tab alone, and the world groups return with the sun selected', testContext => {
   const ui = mountStudio(testContext);
   ui.controller.addSceneLight('point');
   ui.tab('look').click();
-  const panels = () => ui.root.querySelectorAll('.crucible-studio-properties').slice(0, 5).map(panel => panel.hidden === true);
+  const hiddenGroups = tabId => ui.root.querySelector(`#crucible-studio-panel-${tabId}`).querySelectorAll('.crucible-studio-properties').map(panel => panel.hidden === true);
   ui.controller.selectSceneObject('sun');
-  assert.deepEqual(panels(), [false, false, false, false, false]);
+  assert.deepEqual(hiddenGroups('look'), [false, false]);
   selectSceneObjectRow(ui, 'point:0');
-  assert.deepEqual(panels(), [false, true, false, true, true], 'the world, shadow and quality groups leave; the film and effects stay');
+  assert.deepEqual(hiddenGroups('look'), [false, true], 'the world groups leave while a light is selected');
+  assert.deepEqual(hiddenGroups('render'), [false, false], 'the Render tab keeps its quality and shadow groups');
   ui.controller.selectSceneObject('sun');
-  assert.deepEqual(panels(), [false, false, false, false, false]);
+  assert.deepEqual(hiddenGroups('look'), [false, false]);
 });
 
 test('fields an environment or effects track drives are disabled with a mark in the Look tab', testContext => {
@@ -5264,7 +5270,7 @@ test('a light added from the menu is selected and its panel opens (#2817)', test
   assert.equal(ui.controller.selectedObjectKey, 'spot:0');
   assert.equal(ui.controller.selectedNodeId, null);
   assert.equal(ui.controller.activeTab, 'look');
-  assert.equal(ui.root.dataset.workspace, 'look');
+  assert.equal(ui.root.dataset.workspace, 'build', 'the World tab is in every workspace, so the workspace stays');
 });
 
 test('picking an object in Animate opens its panel without leaving the workspace (#2817)', testContext => {

@@ -65,6 +65,8 @@ function mount(testContext, options = {}) {
   };
 }
 
+const PROPERTY_TABS = ['render', 'looks', 'look', 'effects', 'node', 'modifiers', 'camera', 'material'];
+
 test('workspace tabs stay ordered Build, Look, Animate, Export with distinct icons and fixed panels', () => {
   const workspaces = registeredStudioWorkspaces(BASE_STUDIO_WORKSPACES);
   assert.deepEqual(workspaces.map(workspace => workspace.id), ['build', 'look', 'animate', 'export']);
@@ -73,9 +75,9 @@ test('workspace tabs stay ordered Build, Look, Animate, Export with distinct ico
   assert.equal(new Set(icons).size, 4, 'all four workspace tabs use distinct icons');
   assert.deepEqual(icons, ['node', 'material', 'play', 'export']);
   assert.deepEqual(workspaces.map(workspace => [workspace.id, workspace.tabs]), [
-    ['build', ['node', 'modifiers']],
-    ['look', ['looks', 'modifiers', 'look']],
-    ['animate', ['camera', 'node']],
+    ['build', ['node', 'render', 'looks', 'look', 'effects', 'modifiers', 'camera', 'material']],
+    ['look', ['looks', 'render', 'look', 'effects', 'node', 'modifiers', 'camera', 'material']],
+    ['animate', ['camera', 'render', 'looks', 'look', 'effects', 'node', 'modifiers', 'material']],
     ['export', ['export']],
   ]);
   assert.deepEqual(workspaces.map(workspace => [workspace.id, workspace.allowsMeshEdit]), [
@@ -97,7 +99,7 @@ test('each workspace shows only its fixed set of panels and left-rail tools', te
     : !ui.root.querySelector('[data-icon="seeThrough"]').hasAttribute('hidden');
 
   assert.equal(ui.studio.activeWorkspace, 'build');
-  assert.deepEqual(visiblePanels(), ['node', 'modifiers']);
+  assert.deepEqual(visiblePanels(), PROPERTY_TABS);
   assert.deepEqual(visibleTools(), ['select', 'translate', 'rotate', 'scale']);
   assert.equal(snapVisible(), true);
   assert.equal(addVisible(), true);
@@ -105,7 +107,7 @@ test('each workspace shows only its fixed set of panels and left-rail tools', te
 
   ui.workspaceTab('look').click();
   assert.equal(ui.studio.activeWorkspace, 'look');
-  assert.deepEqual(visiblePanels(), ['looks', 'modifiers', 'look']);
+  assert.deepEqual(visiblePanels(), PROPERTY_TABS);
   assert.deepEqual(visibleTools(), ['select', 'translate']);
   assert.equal(snapVisible(), true);
   assert.equal(addVisible(), true);
@@ -113,7 +115,7 @@ test('each workspace shows only its fixed set of panels and left-rail tools', te
 
   ui.workspaceTab('animate').click();
   assert.equal(ui.studio.activeWorkspace, 'animate');
-  assert.deepEqual(visiblePanels(), ['node', 'camera']);
+  assert.deepEqual(visiblePanels(), PROPERTY_TABS);
   assert.deepEqual(visibleTools(), ['select', 'translate', 'rotate', 'scale']);
   assert.equal(snapVisible(), true);
   assert.equal(addVisible(), true);
@@ -178,7 +180,7 @@ test('no tab ever opens onto an empty panel when nothing or a non-mesh/empty sce
   assert.equal(modPrompt.hidden, false);
   assert.match(modPrompt.textContent, /Select a shape or a mesh/);
 
-  // Look > stack tab in an empty scene shows the dashed empty slot and no Material block, so there is nothing disabled to look at.
+  // Look > stack tab in an empty scene shows the dashed empty slot, so there is nothing disabled to look at.
   const emptyContainer = ui.dom.document.createElement('div');
   ui.dom.document.body.append(emptyContainer);
   const emptyStudio = createStudio(emptyContainer, { recipe: makeRecipe({ withMaterials: false, withNodes: false }), renderer: createFakeRenderer() });
@@ -187,7 +189,7 @@ test('no tab ever opens onto an empty panel when nothing or a non-mesh/empty sce
     emptyStudio.renderNow();
     const stackPanel = emptyContainer.firstElementChild.querySelector('#crucible-studio-panel-modifiers');
     assert.equal(stackPanel.querySelector('.crucible-studio-modifier-empty').hidden, false, 'the stack tab says what to select');
-    assert.equal(stackPanel.querySelector('.crucible-studio-material-block').hidden, true, 'no Material block without an object');
+    assert.equal(stackPanel.querySelector('.crucible-studio-material-block'), null, 'the material editor has its own tab, not a block in the stack');
   } finally {
     emptyStudio.dispose();
   }

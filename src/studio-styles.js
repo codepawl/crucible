@@ -1667,10 +1667,23 @@ export const STUDIO_CSS = `
   }
 }
 
+/* The Properties card: a column of tab icons down its left edge, the open tab's panel beside it. The scene-wide tabs
+   come first; a gap sets the tabs of the selected object apart from them. */
+.crucible-studio-inspector-body {
+  display: flex;
+  flex: 1 1 auto;
+  min-block-size: 0;
+}
 .crucible-studio-tablist {
   display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
   gap: 2px;
-  padding: 4px;
+  padding: 6px 4px;
+  background: color-mix(in srgb, var(--studio-text) 4%, transparent);
+}
+.crucible-studio-tablist button[data-scope="scene"] + button[data-scope="object"] {
+  margin-block-start: 16px;
 }
 .crucible-studio-tablist[hidden],
 .crucible-studio .crucible-studio-tablist button[hidden] {
@@ -1712,8 +1725,9 @@ export const STUDIO_CSS = `
 }
 .crucible-studio-tablist button {
   position: relative;
-  flex: 1 1 0;
-  inline-size: auto;
+  flex: 0 0 auto;
+  inline-size: 28px;
+  block-size: 28px;
   color: var(--studio-muted);
 }
 .crucible-studio-tablist button[aria-selected="true"] {
@@ -1723,8 +1737,8 @@ export const STUDIO_CSS = `
 .crucible-studio-tablist button[aria-selected="true"]::after {
   content: "";
   position: absolute;
-  inset-inline-start: calc(50% - 2px);
-  inset-block-end: 2px;
+  inset-inline-start: -3px;
+  inset-block-start: calc(50% - 2px);
   inline-size: 4px;
   block-size: 4px;
   border-radius: 999px;

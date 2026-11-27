@@ -319,36 +319,22 @@ test('evaluateMeshStack reports a switched-off node without running it', () => {
   assert.deepEqual(evaluated.results, [{ op: 'weld', enabled: false, after: { vertices: 8, faces: 6 } }]);
 });
 
-test('the stack tab draws the Material block first, then the modifiers, then Add Modifier', t => {
+test('the stack tab holds only the modifiers and Add Modifier; the material has its own tab', t => {
   const ui = mount(t);
   add(ui, 'mirror');
   const children = ui.panel.children.filter(child => !child.hidden);
-  const material = ui.panel.querySelector('.crucible-studio-material-block');
-  assert.ok(material, 'the stack tab holds a Material block');
-  assert.equal(children[0], material, 'the Material block is first');
-  assert.ok(material.querySelector('.crucible-studio-swatches'), 'the swatch row moved into the block');
-  assert.ok(material.querySelector('select'), 'the material list moved into the block');
+  assert.equal(ui.panel.querySelector('.crucible-studio-material-block'), null, 'no Material block in the stack');
   const list = ui.panel.querySelector('.crucible-studio-modifier-list');
-  assert.equal(children[1], list, 'the modifiers follow the Material block');
+  assert.equal(children[0], list, 'the modifiers come first');
   assert.equal(list.children.length, 1);
   assert.equal(children.at(-1), ui.panel.querySelector('.crucible-studio-modifier-bar'), 'Add Modifier is last');
-  assert.equal(material.querySelector('.crucible-studio-modifier-grip'), null, 'Material has no grip, so it cannot be moved');
-  assert.equal(material.querySelector('.crucible-studio-modifier-switch'), null, 'Material has no switch or delete of a modifier');
 });
 
-test('the Material block folds, and a selection that holds no geometry shows only the empty slot', t => {
+test('a selection that holds no geometry shows only the empty slot', t => {
   const ui = mount(t);
-  const material = ui.panel.querySelector('.crucible-studio-material-block');
-  const title = material.querySelector('.crucible-studio-modifier-title');
-  dispatch(title, 'click');
-  assert.equal(material.dataset.open, 'false');
-  assert.equal(title.getAttribute('aria-expanded'), 'false');
-  dispatch(title, 'click');
-  assert.equal(material.dataset.open, 'true');
   ui.controller.selectNode(null);
   ui.studio.renderNow();
   ui.studio.setActiveTab('modifiers');
-  assert.equal(material.hidden, true);
   assert.equal(ui.panel.querySelector('.crucible-studio-modifier-bar').hidden, true);
   assert.equal(ui.panel.querySelector('.crucible-studio-modifier-empty').hidden, false);
 });

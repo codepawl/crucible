@@ -1,0 +1,1 @@
+- Studio's Properties card shows its tabs as a column of icons down its left edge, the same in every workspace: Render, Looks, World and Effects for the scene, then Object, Modifiers, Camera and Material for the selected object. Material has its own tab instead of a block at the top of the stack.

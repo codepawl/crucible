@@ -39,7 +39,7 @@ import { createPanelGrips } from './studio-panel-grips.js';
 import { leadWithActionIcon, STUDIO_ACTION_ICONS, STUDIO_BRAND_ICON_NAMES, STUDIO_FILLED_ICON_NAMES, STUDIO_ICON_ACCENTS, STUDIO_LIGHT_ICONS, STUDIO_NOTICE_ICONS, STUDIO_PRIMITIVE_ICONS, studioIconPath } from './studio-icons.js';
 import { createPropertyLine, createPropertyPanel } from './studio-property-panel.js';
 import './studio-features.js';
-import { hasStudioTab, registeredStudioMenuEntries, registeredStudioStyles, registeredStudioTabIds, registeredStudioTabs, registeredStudioWorkspaces, registerStudioTab } from './studio-registry.js';
+import { registeredStudioMenuEntries, registeredStudioStyles, registeredStudioTabIds, registeredStudioTabs, registeredStudioWorkspaces } from './studio-registry.js';
 import { createShapeSettings } from './studio-shape-settings.js';
 import { MIXED_PROPERTY_LABEL, MIXED_SELECT_VALUE, summarizeNodeSelection, syncObjectAndMaterialPanels } from './studio-multi-edit.js';
 import { createTimelinePanel } from './studio-timeline-panel.js';
@@ -80,15 +80,9 @@ import {
 import { createWorkspaceBar } from './studio-workspace-bar.js';
 import { createDockCards, createPanelToggleButtons, watchForDockCardElements } from './studio-dock-cards.js';
 import { createPrecisePointer } from './studio-precise-drag.js';
+import { SCENE_TAB_IDS, registerCorePropertyTabs } from './studio-property-tabs.js';
 
-const CORE_STUDIO_TABS = [
-  { id: 'node', label: 'Object', order: 10, workspaces: [{ id: 'build', order: 10 }, { id: 'animate', order: 20 }], createPanel: ({ inlinePanels }) => ({ element: inlinePanels.node }) },
-  { id: 'look', label: 'Look', order: 40, workspaces: ['look'], createPanel: ({ inlinePanels, syncLookPanels }) => ({ element: inlinePanels.look, sync: syncLookPanels }) },
-  { id: 'camera', label: 'Camera', order: 50, workspaces: [{ id: 'animate', order: 10 }], createPanel: ({ inlinePanels, syncCameraPanel }) => ({ element: inlinePanels.camera, sync: syncCameraPanel }) },
-];
-for (const coreTab of CORE_STUDIO_TABS) {
-  if (!hasStudioTab(coreTab.id)) registerStudioTab(coreTab);
-}
+registerCorePropertyTabs();
 const STUDIO_TABS = registeredStudioTabIds();
 
 export { STUDIO_LENS_PRESETS, STUDIO_MATERIAL_PRESETS, STUDIO_PRIMITIVE_GROUPS, STUDIO_PRIMITIVES, STUDIO_TABS, STUDIO_TEMPLATES, STUDIO_TOOLS, STUDIO_VIEW_PRESETS, buildTemplateRecipe, createStudioController };
@@ -2233,7 +2227,7 @@ export function createStudio(container, {
   const workspaces = registeredStudioWorkspaces(BASE_STUDIO_WORKSPACES);
   const tabButtons = inspectorTabs.map(tab => createIconButton(documentReference, tab.icon, tab.label, {
     id: `crucible-studio-tab-${tab.id}`,
-    dataset: { tab: tab.id },
+    dataset: { tab: tab.id, scope: SCENE_TAB_IDS.includes(tab.id) ? 'scene' : 'object' },
     attributes: {
       'aria-selected': tab.id === controller.activeTab ? 'true' : 'false',
       ...(tab.id === controller.activeTab ? { focusgroupstart: '' } : {}),
@@ -2483,8 +2477,8 @@ export function createStudio(container, {
   const worldPanel = createLookPanel(() => 'world');
   const shadowPanel = createLookPanel(() => 'shadow');
   const qualityPanel = createLookPanel(() => 'quality');
-  // The world, shadow and quality groups describe the whole scene, so a selected light's panel takes the tab alone.
-  const scenePanels = [worldPanel, shadowPanel, qualityPanel];
+  // The world groups describe the whole scene, so a selected light's panel takes the World tab alone.
+  const scenePanels = [worldPanel];
   const viewTransformSelect = createElement(
     documentReference,
     'select',
@@ -2499,17 +2493,11 @@ export function createStudio(container, {
 
   // The color look is the first row of the Film group.
   const effectsPanel = createLookPanel(() => 'effects', { leadingRows: { film: createPropertyLine(documentReference, createElement, 'Color look', viewTransformSelect) } });
-  const lookPanelBody = createElement(
-    documentReference,
-    'div',
-    { className: 'crucible-studio-panel-body crucible-studio-panel-rows' },
-    createElement(documentReference, 'div', { className: 'crucible-studio-chips crucible-studio-chips-row', attributes: { role: 'group', 'aria-label': 'Lighting setup' } }, ...setupButtons),
-    lightPanel.element,
-    worldPanel.element,
-    effectsPanel.element,
-    shadowPanel.element,
-    qualityPanel.element,
-  );
+  // The World tab holds the light rig and the world, Effects the film look, Render the shadows and the quality.
+  const rowsBody = (...children) => createElement(documentReference, 'div', { className: 'crucible-studio-panel-body crucible-studio-panel-rows' }, ...children);
+  const lookPanelBody = rowsBody(createElement(documentReference, 'div', { className: 'crucible-studio-chips crucible-studio-chips-row', attributes: { role: 'group', 'aria-label': 'Lighting setup' } }, ...setupButtons), lightPanel.element, worldPanel.element);
+  const effectsPanelBody = rowsBody(effectsPanel.element);
+  const renderPanelBody = rowsBody(qualityPanel.element, shadowPanel.element);
 
   // Tab 4: Camera Panel
   const lensChips = STUDIO_LENS_PRESETS.map(millimetres => {
@@ -2556,7 +2544,7 @@ export function createStudio(container, {
     controller,
     announce, announceError, createRenderer,
     builders: { createElement, createIcon, createIconButton, createVectorRow },
-    inlinePanels: { node: nodePanelBody, material: materialPanelBody, look: lookPanelBody, camera: cameraPanelBody },
+    inlinePanels: { node: nodePanelBody, material: materialPanelBody, look: lookPanelBody, effects: effectsPanelBody, render: renderPanelBody, camera: cameraPanelBody },
     syncLookPanels: () => syncLookPanels(),
     syncCameraPanel: () => cameraPanel.sync(),
   };
@@ -2645,8 +2633,7 @@ export function createStudio(container, {
       createElement(documentReference, 'span', { className: 'crucible-studio-spacer' }),
       propertiesMinimizeButton,
     ),
-    tabListElement,
-    panelsElement,
+    createElement(documentReference, 'div', { className: 'crucible-studio-inspector-body' }, tabListElement, panelsElement),
   );
 
   // The History panel: the edits in the order they were made, oldest at the top, so a recording reads downward. The row of the
@@ -4198,7 +4185,7 @@ export function createStudio(container, {
     select();
     if (!controller.selectedNodeId) return;
     if (tabBefore === 'camera') selectInspectorTab('node');
-    else if (leftSceneObject && tabBefore === 'look') selectInspectorTab('modifiers');
+    else if (leftSceneObject && tabBefore === 'look') selectInspectorTab('node');
   }
 
   function selectAllNodes() {
@@ -4783,6 +4770,8 @@ export function createStudio(container, {
   function syncLookPanels() {
     lightPanel.sync();
     effectsPanel.sync();
+    shadowPanel.sync();
+    qualityPanel.sync();
     const lightSelected = selectedLightKey() !== null;
     for (const panel of scenePanels) {
       panel.element.hidden = lightSelected;

@@ -2,7 +2,7 @@ import { createPropertyLine } from './studio-property-panel.js';
 import { CONVERTIBLE_PRIMITIVES, planOwnMesh } from './studio-own-mesh.js';
 import { MAX_ARRAY_COUNT, MAX_STACK_NODES } from './mesh-operations.js';
 import { hasStudioTab, registerStudioTab } from './studio-registry.js';
-import { createMaterialBlock } from './studio-material-block.js';
+import { everyPropertyWorkspace } from './studio-property-tabs.js';
 
 // The stack tab of the Properties editor: the Material block first, then the modifiers as collapsible blocks, each
 // with a header (name, show in viewport, apply, delete, move) and its main fields, and the Add Modifier menu under them.
@@ -121,12 +121,12 @@ export function addModifier(controller, nodeId, operation) {
 }
 
 /**
- * The stack tab: the Material block (when `materialBody` is given), one collapsible section per node of the stack of the selected
- * object, and the Add Modifier menu under them. `materialBody` is the material editor of studio.js, moved into the Material block.
+ * The stack tab: one collapsible section per node of the stack of the selected object, and the Add Modifier menu under
+ * them. The material editor has its own tab.
  * `builders` are the control builders of studio.js ({ createElement, createIcon, createIconButton, createVectorRow }).
  * `sync` re-reads the recipe, so an edit an agent makes or an undo shows up there.
  */
-export function createModifierPanel({ documentReference, controller, announce, builders, materialBody = null }) {
+export function createModifierPanel({ documentReference, controller, announce, builders }) {
   const { createElement, createIcon, createIconButton, createVectorRow } = builders;
   const element = createElement(documentReference, 'div', { className: 'crucible-studio-modifiers' });
   // Add Modifier is a menu: a button that opens a list of the five, drawn in the panel so it shows in a recording.
@@ -140,8 +140,7 @@ export function createModifierPanel({ documentReference, controller, announce, b
   const emptyMessage = createElement(documentReference, 'p', { className: 'crucible-studio-modifier-empty' });
   const list = createElement(documentReference, 'div', { className: 'crucible-studio-modifier-list' });
   const bar = createElement(documentReference, 'div', { className: 'crucible-studio-modifier-bar' }, addButton, addMenu);
-  const materialBlock = materialBody ? createMaterialBlock({ documentReference, builders, body: materialBody }) : null;
-  element.append(...(materialBlock ? [materialBlock.container] : []), emptyMessage, list, bar);
+  element.append(emptyMessage, list, bar);
 
   let shownKey = null;
   let sections = [];
@@ -350,12 +349,9 @@ export function createModifierPanel({ documentReference, controller, announce, b
   function sync() {
     const recipe = controller.exportRecipe();
     target = stackTargetOf(recipe, controller.selectedNodeId);
-    // Anything with a geometry can carry a material; only a mesh or a shape carries modifiers.
     const selectedNode = recipe.nodes.find(candidate => candidate.id === controller.selectedNodeId);
-    const hasMaterial = Boolean(materialBlock) && selectedNode?.geometry !== undefined;
-    if (materialBlock) materialBlock.container.hidden = !hasMaterial;
     bar.hidden = !selectedNode;
-    element.dataset.state = target.refusal && !hasMaterial ? 'empty' : 'ready';
+    element.dataset.state = target.refusal ? 'empty' : 'ready';
     emptyMessage.hidden = !target.refusal;
     emptyMessage.textContent = target.refusal ?? '';
     const full = !target.refusal && target.stack.length >= MODIFIER_LIMITS.maxStackNodes;
@@ -402,15 +398,14 @@ if (!hasStudioTab('modifiers')) {
   registerStudioTab({
     id: 'modifiers',
     label: 'Modifiers',
-    order: 20,
-    workspaces: [{ id: 'build', order: 20 }, { id: 'look', order: 30 }],
+    order: 32,
+    workspaces: everyPropertyWorkspace('modifiers', 32),
     bodyClassName: 'crucible-studio-panel-body crucible-studio-modifier-body',
-    createPanel: ({ documentReference, controller, announce, builders, inlinePanels }) => createModifierPanel({
+    createPanel: ({ documentReference, controller, announce, builders }) => createModifierPanel({
       documentReference,
       controller,
       announce,
       builders,
-      materialBody: inlinePanels?.material ?? null,
     }),
   });
 }
