@@ -611,6 +611,10 @@ export const STUDIO_CSS = `
 .crucible-studio[data-desktop="true"] .crucible-studio-menubar input {
   -webkit-app-region: no-drag;
 }
+/* A window drag region swallows clicks, so while a menu or popover is open the bar stops dragging and a click on it closes the menu. */
+.crucible-studio[data-desktop="true"]:has(:popover-open) .crucible-studio-menubar {
+  -webkit-app-region: no-drag;
+}
 .crucible-studio-brand {
   display: inline-flex;
   align-items: center;
