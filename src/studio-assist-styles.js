@@ -4,7 +4,7 @@
 import { registerStudioStyle } from './studio-registry.js';
 
 registerStudioStyle(`
-.crucible-studio-assist { position: relative; display: grid; gap: var(--studio-space-12); padding: 0 var(--studio-space-12) var(--studio-space-12); }
+.crucible-studio-assist { position: relative; overflow: clip; overflow-clip-margin: 4px; display: grid; gap: var(--studio-space-12); padding: 0 var(--studio-space-12) var(--studio-space-12); }
 .crucible-studio-assist [hidden] { display: none !important; }
 .crucible-studio-assist-list { display: grid; gap: var(--studio-space-4); }
 .crucible-studio-assist-agent {

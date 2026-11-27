@@ -2059,7 +2059,10 @@ export const STUDIO_CSS = `
   align-self: start;
   padding-block-start: 8px;
 }
-/* In a narrow panel the angle fields drop under the pad instead of running past the edge. */
+/* The pad and its angle fields need more room than the value column, so they take the whole row under the label and stay
+   side by side; only a panel narrower than both drops the fields under the pad. */
+.crucible-studio-prop:has(> .crucible-studio-sun-control) { row-gap: 8px; }
+.crucible-studio-prop > .crucible-studio-sun-control { grid-column: 1 / -1; grid-row: 2; }
 .crucible-studio-sun-control {
   display: flex;
   flex-wrap: wrap;
