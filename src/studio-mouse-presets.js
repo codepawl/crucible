@@ -15,8 +15,9 @@ function wheelRow(id, modifierNames, action) {
 
 export const ZOOM_ONLY_WHEEL = Object.freeze([wheelRow('zoom.wheel', [], 'view.zoom')]);
 
-// Crucible: the three buttons share the work. Left selects, right orbits, middle pans; Shift and Ctrl on the right button pan and zoom.
-const CRUCIBLE_MOUSE_MAP = mouseMapOf(['select.boxLeft', 'orbit.altLeft', 'pan.spaceLeft', 'orbit.right', 'pan.shiftRight', 'zoom.ctrlRight', 'pan.middle', 'pivot.middle', 'undo.back', 'redo.forward']);
+// Crucible: left selects and right opens the object menu, so the view lives on the middle button: drag orbits, Shift pans, Ctrl zooms, a click
+// sets the orbit point. Alt + left orbits and Space + left pans for a mouse or pad without a middle button.
+const CRUCIBLE_MOUSE_MAP = mouseMapOf(['select.boxLeft', 'orbit.altLeft', 'pan.spaceLeft', 'orbit.middle', 'pan.shiftMiddle', 'zoom.ctrlMiddle', 'pivot.middle', 'undo.back', 'redo.forward']);
 const CRUCIBLE_WHEEL_MAP = Object.freeze([
   wheelRow('zoom.wheel', [], 'view.zoom'),
   wheelRow('pan.shiftWheel', ['shift'], 'view.panHorizontal'),

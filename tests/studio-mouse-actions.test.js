@@ -87,12 +87,14 @@ function dragFrom(ui, from, to, properties = {}) {
   dispatch(ui.viewport, 'pointerup', { clientX: to.x + LEFT, clientY: to.y + TOP, ...properties });
 }
 
-test('Crucible: a right press that moves orbits and opens no menu, one that stays still opens the menu', testContext => {
+test('Crucible: the right button only opens the menu, a right drag leaves the view alone', testContext => {
   const ui = mountStudio(testContext);
   const selectionBefore = ui.controller.selectedNodeId;
   const eyeBefore = Array.from(ui.controller.viewCamera.eye);
+  const targetBefore = targetOf(ui.controller);
   dragFrom(ui, { x: 300, y: 300 }, { x: 380, y: 330 }, { button: 2 });
-  assert.notDeepEqual(Array.from(ui.controller.viewCamera.eye), eyeBefore, 'a right drag orbits');
+  assert.deepEqual(Array.from(ui.controller.viewCamera.eye), eyeBefore, 'a right drag does not orbit');
+  assert.deepEqual(targetOf(ui.controller), targetBefore, 'a right drag does not pan');
   assert.equal(ui.controller.selectedNodeId, selectionBefore, 'a right drag selects nothing');
   ui.press(HERO, { button: 2 });
   assert.deepEqual(ui.controller.selectedNodeIds, ['hero'], 'a right click selects what is under it for the menu');
@@ -110,18 +112,21 @@ test('Crucible: a left drag over empty space box selects what it covers and Shif
   assert.ok(['ground', 'hero'].every(id => ui.controller.selectedNodeIds.includes(id)), 'Shift keeps the earlier selection');
 });
 
-test('Crucible: Alt + left drag orbits, middle drag pans, Ctrl + right drag zooms', testContext => {
+test('Crucible: Alt + left and middle drag orbit, Shift + middle drag pans, Ctrl + middle drag zooms', testContext => {
   const ui = mountStudio(testContext);
   const distance = () => Math.hypot(...ui.controller.viewCamera.eye.map((value, axis) => value - ui.controller.viewCamera.target[axis]));
   const eyeBefore = Array.from(ui.controller.viewCamera.eye);
   dragFrom(ui, { x: 300, y: 300 }, { x: 380, y: 330 }, { altKey: true });
   assert.notDeepEqual(Array.from(ui.controller.viewCamera.eye), eyeBefore);
-  const targetBefore = targetOf(ui.controller);
+  const eyeBeforeMiddle = Array.from(ui.controller.viewCamera.eye);
   dragFrom(ui, { x: 300, y: 300 }, { x: 380, y: 330 }, { button: 1 });
-  assert.notDeepEqual(targetOf(ui.controller), targetBefore);
+  assert.notDeepEqual(Array.from(ui.controller.viewCamera.eye), eyeBeforeMiddle, 'a middle drag orbits');
+  const targetBefore = targetOf(ui.controller);
+  dragFrom(ui, { x: 300, y: 300 }, { x: 380, y: 330 }, { button: 1, shiftKey: true });
+  assert.notDeepEqual(targetOf(ui.controller), targetBefore, 'Shift + middle drag pans');
   const distanceBefore = distance();
-  dragFrom(ui, { x: 300, y: 300 }, { x: 380, y: 240 }, { button: 2, ctrlKey: true });
-  assert.ok(distance() < distanceBefore, 'Ctrl + right drag up and right zooms in');
+  dragFrom(ui, { x: 300, y: 300 }, { x: 380, y: 240 }, { button: 1, ctrlKey: true });
+  assert.ok(distance() < distanceBefore, 'Ctrl + middle drag up and right zooms in');
 });
 
 test('Crucible wheel: zoom keeps the point under the pointer, Shift pans sideways, Ctrl pans up and down', testContext => {
@@ -174,11 +179,11 @@ test('a plain right click still selects what is under it', testContext => {
   assert.deepEqual(targetOf(ui.controller), [0, 0.5, 0]);
 });
 
-test('a middle drag pans and does not set the pivot', testContext => {
+test('a Shift + middle drag pans and does not set the pivot', testContext => {
   const ui = mountStudio(testContext);
   const selectionBefore = [...ui.controller.selectedNodeIds];
   const start = ui.positionOf(HERO);
-  dispatch(ui.canvas, 'pointerdown', { ...start, button: 1 });
+  dispatch(ui.canvas, 'pointerdown', { ...start, button: 1, shiftKey: true });
   dispatch(ui.viewport, 'pointermove', { clientX: start.clientX + 60, clientY: start.clientY + 30 });
   dispatch(ui.viewport, 'pointerup', { clientX: start.clientX + 60, clientY: start.clientY + 30, button: 1 });
   assert.notDeepEqual(targetOf(ui.controller), [0, 0.5, 0], 'a pan moves the target');

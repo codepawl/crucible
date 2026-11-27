@@ -318,7 +318,7 @@ In Maya and Cinema 4D a tool key only selects the tool and its handles appear; i
 
 ### Mouse by preset
 
-The preset picks the mouse as well as the keys. **Crucible** (the default) shares the work over all three buttons, **Blender** follows that program's 3D viewport keymap (checked against the Blender manual, "Navigation", and `blender_default.py`), **Maya** and **Cinema 4D** keep the left-drag orbit. In an axis view a plain orbit drag (Crucible right drag, Blender middle drag) pans in 2D and Alt orbits out. A trackpad pinch (a wheel with Ctrl and a fractional amount) always zooms.
+The preset picks the mouse as well as the keys. **Crucible** (the default) keeps left for selecting and right for the object menu, so the view lives on the middle button; **Blender** follows that program's 3D viewport keymap (checked against the Blender manual, "Navigation", and `blender_default.py`), **Maya** and **Cinema 4D** keep the left-drag orbit. In an axis view a plain orbit drag (a middle drag in Crucible and Blender) pans in 2D and Alt orbits out. A trackpad pinch (a wheel with Ctrl and a fractional amount) always zooms.
 
 | Press | Crucible | Blender | Maya, Cinema 4D |
 | --- | --- | --- | --- |
@@ -328,12 +328,12 @@ The preset picks the mouse as well as the keys. **Crucible** (the default) share
 | Alt + left drag | Orbit | none | Orbit |
 | Ctrl + drag on a handle | Flip snapping | Flip snapping | Flip snapping |
 | Right click | Object menu | Object menu | Object menu |
-| Right drag (past 4 pixels) | Orbit | none | Pan |
-| Shift + right drag | Pan | none | Pan |
-| Ctrl + right drag | Zoom | none | none |
-| Middle drag | Pan | Orbit | Pan |
+| Right drag | none | none | Pan |
+| Shift + right drag | none | none | Pan |
+| Ctrl + right drag | none | none | none |
+| Middle drag | Orbit | Orbit | Pan |
 | Shift + middle drag | Pan | Pan | Pan |
-| Ctrl + middle drag | none | Zoom | none |
+| Ctrl + middle drag | Zoom | Zoom | none |
 | Middle click, Alt + middle click | Centre the view on the point | Alt + middle click centres the view | Middle click, Alt + right click |
 | Wheel | Zoom toward the pointer | Zoom toward the pointer | Zoom |
 | Shift + wheel | Pan sideways | Pan up and down | none |
