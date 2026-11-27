@@ -113,6 +113,20 @@ test('Add Modifier lists the Modifiers tab choices and adds one the way the tab 
   dispatch(groups[1], 'pointerenter');
   assert.ok(ui.dom.document.activeElement === groups[1].children[0], 'the hovered group trigger takes the focus');
 
+  // A long list opened low in the window moves up so its foot stays inside the 800 px window, 8 px from the edge.
+  const longList = groups[0].querySelector('.crucible-studio-submenu-list');
+  longList.box = { left: 300, top: 500, width: 180, height: 560, right: 480, bottom: 1060 };
+  dispatch(groups[0], 'pointerenter');
+  assert.equal(longList.style.insetBlockStart, `${-9 - 268}px`);
+  // Taller than the window: it stops at the window's top edge instead of leaving it.
+  longList.box = { left: 300, top: 500, width: 180, height: 1200, right: 480, bottom: 1700 };
+  dispatch(groups[0], 'pointerenter');
+  assert.equal(longList.style.insetBlockStart, `${-9 - 492}px`);
+  // A list that fits keeps the stylesheet's place.
+  longList.box = { left: 300, top: 100, width: 180, height: 300, right: 480, bottom: 400 };
+  dispatch(groups[0], 'pointerenter');
+  assert.equal(longList.style.insetBlockStart, '');
+
   byText(submenu, 'Bevel').click();
   assert.deepEqual(ui.geometryOf('plank').stack, [{ op: 'bevel', width: 0.05, segments: 2 }]);
   assert.equal(ui.geometryOf('plank').type, 'mesh', 'a shape becomes a mesh in the same step');

@@ -26,6 +26,9 @@ const chooseRowsOf = popover => [...popover.querySelectorAll('button')]
   .filter(row => row.getAttribute('aria-disabled') !== 'true' && !row.hidden && !row.closest?.('.crucible-studio-submenu-list'));
 
 const SUBMENU_WIDTH = 224;
+// The list's resting offset in the stylesheet (studio-styles.js) and the gap it keeps from the window's edges.
+const SUBMENU_TOP_OFFSET = -9;
+const SUBMENU_WINDOW_MARGIN = 8;
 
 /**
  * One menu row that opens a short list beside it while the pointer rests on it, the way a desktop app's submenu does. A click or
@@ -46,6 +49,20 @@ export function createSubmenuRow({ documentReference, createMenuItem, createIcon
     const box = wrapper.getBoundingClientRect?.();
     const windowWidth = documentReference.defaultView?.innerWidth ?? Infinity;
     wrapper.dataset.side = box && box.right + SUBMENU_WIDTH > windowWidth ? 'start' : 'end';
+    placeListVertically();
+  }
+  // A long list opened low in the window moves up until its foot is inside the window, and never past its top edge.
+  function placeListVertically() {
+    const windowHeight = documentReference.defaultView?.innerHeight;
+    if (!windowHeight || !list.getBoundingClientRect) return;
+    list.style.insetBlockStart = '';
+    list.style.display = 'grid';
+    const listBox = list.getBoundingClientRect();
+    list.style.display = '';
+    const overflow = listBox.bottom - (windowHeight - SUBMENU_WINDOW_MARGIN);
+    const room = listBox.top - SUBMENU_WINDOW_MARGIN;
+    const shift = Math.max(0, Math.min(overflow, room));
+    if (shift > 0) list.style.insetBlockStart = `${SUBMENU_TOP_OFFSET - shift}px`;
   }
   function setOpen(open) {
     if (open) placeList();

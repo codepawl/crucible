@@ -410,3 +410,10 @@ test('Displace edits the noise scale inside its field, and a displace the panel 
   assert.equal(titleOfSection(ui, 0), 'Displace');
   assert.deepEqual(fieldKeysShown(ui, 0), []);
 });
+
+test('a modifier only agents add shows as a block named by its operation, with no fields', t => {
+  const ui = mount(t);
+  setStack(ui, [{ op: 'uv_project', mode: 'cube', pack: false }, { op: 'uv_pack' }]);
+  assert.equal(titleOfSection(ui, 1), 'Uv pack');
+  assert.deepEqual(fieldKeysShown(ui, 1), []);
+});
