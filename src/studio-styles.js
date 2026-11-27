@@ -1668,13 +1668,18 @@ export const STUDIO_CSS = `
   }
 }
 
-/* The Properties card: a column of tab icons down its left edge, the open tab's panel beside it. The scene-wide tabs
-   come first; a gap sets the tabs of the selected object apart from them. */
-.crucible-studio-inspector-body {
-  display: flex;
-  flex: 1 1 auto;
-  min-block-size: 0;
+/* The Properties card: a column of tab icons down its whole left edge, the title and the open tab's panel beside it.
+   The scene-wide tabs come first; a gap sets the tabs of the selected object apart from them. */
+.crucible-studio-inspector {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
 }
+.crucible-studio-inspector > .crucible-studio-dock-head { grid-column: 2; grid-row: 1; }
+.crucible-studio-inspector > :not(.crucible-studio-dock-head):not(.crucible-studio-inspector-body) { grid-column: 1 / -1; }
+.crucible-studio-inspector-body { display: contents; }
+.crucible-studio-inspector-body > .crucible-studio-tablist { grid-column: 1; grid-row: 1 / -1; }
+.crucible-studio-inspector-body > .crucible-studio-panels { grid-column: 2; grid-row: 2; }
 .crucible-studio-tablist {
   display: flex;
   flex: 0 0 auto;
