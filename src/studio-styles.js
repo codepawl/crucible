@@ -1112,11 +1112,14 @@ export const STUDIO_CSS = `
 .crucible-studio-popover-grid > button { gap: 8px; white-space: nowrap; }
 /* A row with a list beside it: the list shows while the pointer rests on the row or the list, or once a click or key opens it. */
 .crucible-studio-submenu { position: relative; }
+/* A popover scrolls by default, which would cut off the list that sits outside it. */
+.crucible-studio-popover:has(> .crucible-studio-submenu) { overflow: visible; }
 .crucible-studio-submenu > button,
 .crucible-studio-submenu-list > button { gap: 8px; }
 .crucible-studio-submenu > button > .crucible-studio-icon,
 .crucible-studio-submenu-list > button > .crucible-studio-icon { color: var(--studio-muted); }
-.crucible-studio-submenu > button > .crucible-studio-icon:last-child { margin-inline-start: auto; }
+/* The chevron's ink sits 6px inside its box, so it is pulled out until its tip ends where the keys of the other rows end. */
+.crucible-studio-submenu > button > .crucible-studio-icon:last-child { margin-inline: auto -6px; }
 .crucible-studio-submenu:hover > button,
 .crucible-studio-submenu[data-open="true"] > button { background: color-mix(in srgb, var(--studio-text) 8%, transparent); }
 .crucible-studio-submenu-list {
