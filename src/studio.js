@@ -25,7 +25,8 @@ import { createMouseInput, createViewportTargetFilter, isEditableTarget } from '
 import { findKeymapAction, findMouseNavigation, formatShortcutKeys, KEYMAP_PRESETS, keyLabel, lastKeyLabel, resolveKeymapPreset, shortcutRowsFor } from './studio-keymap.js';
 import { openStudioGuide, shortcutSheetGroups } from './studio-help.js';
 import { createShortcutSheet } from './studio-shortcut-sheet.js';
-import { SCENE_OBJECT_ICONS, beginSceneObjectDrag, dragSceneObject, renderSceneObjectMarks } from './studio-scene-marks.js';
+import { SCENE_OBJECT_ICONS, beginSceneObjectDrag, dragSceneObject, renderSceneObjectMarks, sceneObjectMarkPosition } from './studio-scene-marks.js';
+import { CAMERA_FLIGHT, createCameraFlight } from './studio-camera-flight.js';
 import { createSvgElement } from './studio-svg.js';
 import { createStudioCatalog, NO_STORE_MESSAGE } from './studio-catalog.js';
 import { createStudioSetup } from './studio-setup.js';
@@ -102,7 +103,7 @@ const DEGREE_PRECISION = 100;
 const ROUND_PRECISION = 10000;
 const LENS_CHIP_TOLERANCE_MILLIMETRES = 0.5;
 // A view chip is active while the camera looks along its direction, within about two degrees; a free orbit matches none.
-const VIEW_CHIP_DIRECTIONS = Object.freeze({ front: [0, 0, 1], right: [1, 0, 0], top: [0.002, 1, 0.002], isometric: [1, 0.72, 1] });
+const VIEW_CHIP_DIRECTIONS = Object.freeze({ front: [0, 0, 1], right: [1, 0, 0], top: [0, 1, 0.002], isometric: [1, 0.72, 1] });
 const VIEW_CHIP_MINIMUM_COSINE = 0.9995;
 // A tree row is 28px high with a 4px gap (--studio-space-4 in studio-styles.js); the Scene list stretches its rows a little so a whole number of them fills it.
 const TREE_ROW_GAP_PIXELS = 4;
@@ -649,7 +650,6 @@ function appendRotationSweep(documentReference, gizmoSvg, sweep) {
 }
 
 // The flight to a framed object: long enough to follow, short enough never to wait for.
-const FLIGHT_MILLISECONDS = 320;
 const SILHOUETTE_FILTER_ID = 'crucible-studio-silhouette';
 // A thin line in the accent marks the selection; the active object's line is a little wider than the rest of the selection.
 const SILHOUETTE_EDGE_PIXELS = { active: 2, others: 1 };
@@ -1242,7 +1242,6 @@ export function createStudio(container, {
   const partSync = createPartSyncTracker(initialScene);
   let gridVisible = preferences.gridVisible;
   const gridPartsKeeper = createGridPartsKeeper();
-  let flightHandle = 0;
   let capturingStill = false;
   let selectionReadoutStale = true;
   let renderedShadowKey = null;
@@ -1415,10 +1414,7 @@ export function createStudio(container, {
   const viewMenuButton = createMenuButton('View', 'crucible-studio-pop-view');
   const aiSyncMenuButton = createMenuButton('Agent', 'crucible-studio-pop-sync', { 'aria-label': 'Work with an AI agent' });
   const helpMenuButton = createMenuButton('Help', 'crucible-studio-pop-help');
-  const showView = presetName => {
-    controller.setCameraViewPreset(presetName);
-    announce(`${presetName[0].toUpperCase()}${presetName.slice(1)} view`);
-  };
+  const showView = presetName => flyToView(presetName);
   const menuContext = {
     controller,
     announce: (message, target, kind, options) => announce(message, target, kind, options),
@@ -2155,13 +2151,10 @@ export function createStudio(container, {
   });
   wireRovingFocusFallback(toolbarElement, [...toolButtons, addMenuButton, undoButton, redoButton, gridButton, seeThroughButton, panelToggles.leftButton, toggleDocksButton, panelToggles.agentButton], { vertical: true });
 
-  const { viewPresetButtons, projectionPillButton, viewCubeElement } = createViewChips({ documentReference, createElement, controller, announce });
+  const { viewPresetButtons, projectionPillButton, viewCubeElement } = createViewChips({ documentReference, createElement, controller, announce, onPickView: preset => flyToView(preset) });
 
   const viewWidget = createViewWidget(documentReference, {
-    onPickView: view => {
-      controller.setCameraViewPreset(view);
-      announce(`${view[0].toUpperCase()}${view.slice(1)} view`);
-    },
+    onPickView: view => flyToView(view),
   });
   const viewportShading = createViewportShadingControls({ documentReference, createElement, createIconButton, requestFrame: () => requestFrame(), announce, workspace: () => root.dataset.workspace, viewportElement, onPick: mode => workspaceStore.patch(workspaceStore.activeId(), { shading: mode }) });
   const viewportBars = createViewportBars({
@@ -3840,44 +3833,30 @@ export function createStudio(container, {
     return preferences.motion === 'reduced' || (typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   }
 
+  const cameraFlight = createCameraFlight({ controller, motionIsReduced });
+
   function stopFlight() {
-    if (flightHandle) {
-      cancelAnimationFrame(flightHandle);
-      flightHandle = 0;
-    }
+    cameraFlight.stop();
   }
 
   function flyToSelection() {
-    stopFlight();
-    if (motionIsReduced() || typeof requestAnimationFrame !== 'function') {
-      controller.frameSelection();
-      return;
-    }
+    cameraFlight.fly(controller.frameSelectionPose());
+  }
+
+  // A view along an axis turns there quickly and lands as one undo step.
+  function flyToView(preset) {
+    const onArrive = () => controller.setCameraViewPreset(preset);
+    cameraFlight.fly(controller.cameraViewPresetPose(preset), { milliseconds: CAMERA_FLIGHT.viewTurnMilliseconds, onArrive });
+    announce(`${preset[0].toUpperCase()}${preset.slice(1)} view`);
+  }
+
+  // A light or the sun out of view: the view keeps its angle and distance and slides over to look at the mark.
+  function flyToSceneObject(object) {
+    const target = object && sceneObjectMarkPosition(object, controller);
+    if (!target) return;
     const camera = controller.viewCamera;
-    const from = { eye: [...camera.eye], target: [...camera.target], orthoScale: camera.orthoScale ?? 4 };
-    const flownScene = controller.scene;
-    const cameraSignature = () => `${controller.viewCamera.eye}|${controller.viewCamera.target}`;
-    let lastSignature = cameraSignature();
-    const to = controller.frameSelectionPose();
-    const mix = (start, end, progress) => start.map((value, axis) => value + (end[axis] - value) * progress);
-    let startTime = null;
-    const step = timestamp => {
-      if (controller.scene !== flownScene || cameraSignature() !== lastSignature) {
-        flightHandle = 0;
-        return;
-      }
-      startTime ??= timestamp;
-      const elapsed = Math.min(1, (timestamp - startTime) / FLIGHT_MILLISECONDS);
-      const progress = 1 - (1 - elapsed) ** 3;
-      const patch = elapsed === 1 ? to : { eye: mix(from.eye, to.eye, progress), target: mix(from.target, to.target, progress) };
-      if (elapsed < 1 && to.orthoScale !== undefined) {
-        patch.orthoScale = from.orthoScale + (to.orthoScale - from.orthoScale) * progress;
-      }
-      controller.moveViewportCamera(patch);
-      lastSignature = cameraSignature();
-      flightHandle = elapsed < 1 ? requestAnimationFrame(step) : 0;
-    };
-    flightHandle = requestAnimationFrame(step);
+    const eye = target.map((value, axis) => value + camera.eye[axis] - camera.target[axis]);
+    cameraFlight.fly({ eye, target });
   }
 
   function syncRendererParts(activeRenderer) {
@@ -5091,7 +5070,11 @@ export function createStudio(container, {
     event.stopPropagation();
     selectSceneObjectAndShowItsPanel(key);
     const object = controller.listSceneObjects().find(candidate => candidate.key === key);
-    if (controller.tool !== 'translate' || event.target.hasAttribute('data-edge-pointer')) return;
+    if (event.target.hasAttribute('data-edge-pointer')) {
+      flyToSceneObject(object);
+      return;
+    }
+    if (controller.tool !== 'translate') return;
     const dragState = beginSceneObjectDrag(controller, object, localCoordinates(event), event.pointerId, announceError);
     if (!dragState) return;
     pointerState = dragState;
@@ -5753,10 +5736,7 @@ export function createStudio(container, {
     };
   }
   for (const [actionId, viewPreset] of Object.entries(VIEW_PRESET_BY_ACTION)) {
-    keyHandlers[actionId] = () => {
-      controller.setCameraViewPreset(viewPreset);
-      announce(`${viewPreset[0].toUpperCase()}${viewPreset.slice(1)} view`);
-    };
+    keyHandlers[actionId] = () => flyToView(viewPreset);
   }
 
   function anyDialogIsOpen() {

@@ -44,7 +44,7 @@ export const GRID_PART_PREFIX = 'studio-grid-';
 export const AXIS_COLORS = Object.freeze({ x: '#ee7a6c', y: '#5fc48a', z: '#5ea8ff' });
 const AXIS_VECTORS = Object.freeze({ x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] });
 // The view each end of an axis snaps to. Looking up from below has no preset, so the low end of Y only shows.
-const AXIS_VIEWS = Object.freeze({ x: ['right', 'left'], y: ['top', null], z: ['front', 'back'] });
+const AXIS_VIEWS = Object.freeze({ x: ['right', 'left'], y: ['top', 'bottom'], z: ['front', 'back'] });
 
 /** How much of the world the camera sees from top to bottom at its target, in metres. The grid sizes itself from it. */
 export function cameraVisibleHeight(camera) {

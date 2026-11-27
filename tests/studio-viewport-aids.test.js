@@ -172,7 +172,7 @@ test('axisWidgetEnds places the axes as the camera sees them, far ends first', (
   near(find(front, 'z', false).depth, -1);
   assert.deepEqual(front.map(end => end.depth), [...front.map(end => end.depth)].sort((first, second) => first - second));
   assert.equal(front.at(-1).view, 'front');
-  assert.deepEqual(front.map(end => end.view).filter(Boolean).sort(), ['back', 'front', 'left', 'right', 'top']);
+  assert.deepEqual(front.map(end => end.view).filter(Boolean).sort(), ['back', 'bottom', 'front', 'left', 'right', 'top']);
   const right = axisWidgetEnds({ eye: [5, 0, 0], target: [0, 0, 0] });
   near(find(right, 'x', true).depth, 1);
   near(find(right, 'z', true).x, -1);

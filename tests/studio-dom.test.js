@@ -8,6 +8,12 @@ import { createStudio, createStudioController, STUDIO_PRIMITIVES, STUDIO_TABS, S
 import { LIGHTING_SETUP_NAMES } from '../src/agent-scene-capabilities.js';
 import { createAgentScene } from '../src/agent-scene.js';
 import { directionToSunAngles, hexToLinearRgb } from '../src/studio-controller.js';
+
+// A view change turns the camera over a few frames: the first frame starts the clock and a later one lands it.
+function landCameraFlight(ui) {
+  ui.dom.runAnimationFrames(0);
+  ui.dom.runAnimationFrames(10000);
+}
 import { sunMarkPosition } from '../src/studio-sun-mark.js';
 import { buildGridParts } from '../src/studio-viewport-aids.js';
 import { VIEW_TRANSFORM_NAMES } from '../src/view-transform-names.js';
@@ -727,15 +733,18 @@ test('Camera tab sets view presets, projection, lens, field of view and orthogra
   const ui = mountStudio(testContext);
   ui.tab('camera').click();
   const eyeBefore = ui.controller.scene.camera.eye.slice();
-  for (const [text, announcement] of [['Front', 'Front view'], ['Right', 'Right view'], ['Top', 'Top view'], ['Iso', 'Iso view']]) {
-    byText(ui.root, text).click();
+  // The readout names an axis view too, so the chips are found inside their own group.
+  const viewChips = ui.root.querySelector('.crucible-studio-viewcube');
+  for (const [text, announcement] of [['Front', 'Front view'], ['Right', 'Right view'], ['Top', 'Top view'], ['Iso', 'Isometric view']]) {
+    byText(viewChips, text).click();
+    landCameraFlight(ui);
     assert.equal(ui.status(), announcement);
-    const activeViewChips = ['Front', 'Right', 'Top', 'Iso'].filter(name => byText(ui.root, name).getAttribute('aria-pressed') === 'true');
+    const activeViewChips = ['Front', 'Right', 'Top', 'Iso'].filter(name => byText(viewChips, name).getAttribute('aria-pressed') === 'true');
     assert.deepEqual(activeViewChips, [text], 'the chip of the current view is active and the others are not');
   }
   assert.notDeepEqual(ui.controller.scene.camera.eye, eyeBefore);
   ui.controller.orbitCamera({ deltaAzimuth: 0.5, deltaElevation: 0.3 });
-  assert.equal(['Front', 'Right', 'Top', 'Iso'].some(name => byText(ui.root, name).getAttribute('aria-pressed') === 'true'), false, 'a free orbit matches no view chip');
+  assert.equal(['Front', 'Right', 'Top', 'Iso'].some(name => byText(viewChips, name).getAttribute('aria-pressed') === 'true'), false, 'a free orbit matches no view chip');
   assert.equal(ui.root.descendants().find(element => element.tagName.toLowerCase() === 'button' && element.ownText === 'Perspective').getAttribute('aria-pressed'), 'true', 'the projection chip names the projection in use');
 
   const projectionPill = ui.root.descendants().find(element => element.tagName.toLowerCase() === 'button' && element.ownText === 'Perspective');
@@ -1256,6 +1265,7 @@ test('a camera view chip marks the file as unsaved', testContext => {
   const ui = mountStudio(testContext);
   ui.tab('camera').click();
   byText(ui.root, 'Top').click();
+  landCameraFlight(ui);
   assert.equal(ui.studio.dirty, true);
 });
 
@@ -2537,18 +2547,20 @@ test('the view widget follows the camera and its ends snap to the main views', t
   const end = name => widget.descendants().find(element => element.getAttribute('data-axis-end') === name);
   const letters = widget.descendants().filter(element => element.getAttribute('class') === 'crucible-studio-view-letter').map(element => element.textContent);
   assert.deepEqual(letters.sort(), ['X', 'Y', 'Z']);
-  assert.equal(end('-y').getAttribute('data-view'), null, 'there is no view from below');
+  assert.equal(end('-y').getAttribute('data-view'), 'bottom', 'the lower end looks from below, as the far ends of X and Z do');
   const xBefore = end('+x').getAttribute('cx');
   ui.controller.orbitCamera({ deltaAzimuth: 0.7 });
   ui.studio.renderNow();
   assert.notEqual(end('+x').getAttribute('cx'), xBefore);
 
   end('+y').click();
+  landCameraFlight(ui);
   ui.studio.renderNow();
   const camera = ui.controller.scene.camera;
   assert.ok(camera.eye[1] - camera.target[1] > 1, 'the camera looks down from above');
   assert.ok(Math.abs(camera.eye[0] - camera.target[0]) < 0.1);
   end('+x').click();
+  landCameraFlight(ui);
   ui.studio.renderNow();
   assert.ok(ui.controller.scene.camera.eye[0] - ui.controller.scene.camera.target[0] > 1, 'the camera looks from the right');
 });
@@ -3091,11 +3103,14 @@ test('Blender keys add, duplicate, delete, deselect, turn the view and fold Prop
 
   const offset = () => ui.controller.scene.camera.eye.map((value, index) => value - ui.controller.scene.camera.target[index]);
   press('7');
+  landCameraFlight(ui);
   assert.ok(offset()[1] > Math.abs(offset()[0]) * 20 && offset()[1] > Math.abs(offset()[2]) * 20, 'top view looks straight down');
   assert.equal(ui.status(), 'Top view');
   press('1');
+  landCameraFlight(ui);
   assert.ok(offset()[2] > 0 && Math.abs(offset()[0]) < 1e-3 && Math.abs(offset()[1]) < 1e-3, 'front view looks along Z');
   press('3');
+  landCameraFlight(ui);
   assert.ok(offset()[0] > 0 && Math.abs(offset()[2]) < 1e-3, 'right view looks along X');
 
   press('n');
@@ -3311,6 +3326,7 @@ test('the top bar has File, Edit, View, Agent and Help menus that do what their 
 
   menuButton('View').click();
   byText(popover('view'), 'Top view').click();
+  landCameraFlight(ui);
   assert.equal(ui.status(), 'Top view');
   byText(popover('view'), 'Perspective / Orthographic').click();
   byText(popover('view'), 'Perspective / Orthographic').click(); // the first click leaves the axis view, the second sets the saved projection

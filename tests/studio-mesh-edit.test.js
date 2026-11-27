@@ -733,6 +733,8 @@ test('undo and redo inside edit mode stay in edit mode with the cage redrawn; th
   assert.equal(ui.root.dataset.meshEdit, 'true', 'redo does not leave edit mode');
   const eyeBefore = [...ui.controller.viewCamera.eye];
   ui.press('7');
+  ui.dom.runAnimationFrames(0);
+  ui.dom.runAnimationFrames(10000);
   assert.notDeepEqual([...ui.controller.viewCamera.eye], eyeBefore, 'the top view key works in edit mode');
   const projectionBefore = ui.controller.viewCamera.projection;
   ui.press('5');
@@ -741,9 +743,13 @@ test('undo and redo inside edit mode stay in edit mode with the cage redrawn; th
   assert.equal(ui.root.dataset.meshEdit, 'false');
   const topEye = [...ui.controller.viewCamera.eye];
   ui.press('1');
+  ui.dom.runAnimationFrames(0);
+  ui.dom.runAnimationFrames(10000);
   assert.notDeepEqual([...ui.controller.viewCamera.eye], topEye, '1 is the front view again');
   const frontEye = [...ui.controller.viewCamera.eye];
   ui.press('3');
+  ui.dom.runAnimationFrames(0);
+  ui.dom.runAnimationFrames(10000);
   assert.notDeepEqual([...ui.controller.viewCamera.eye], frontEye, '3 is the right view again');
 });
 

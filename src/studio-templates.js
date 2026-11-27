@@ -7,7 +7,7 @@ export const STUDIO_PRIMITIVE_GROUPS = Object.freeze([
   Object.freeze({ label: 'Text', primitives: Object.freeze(['text']) }),
 ]);
 export const STUDIO_PRIMITIVES = Object.freeze(STUDIO_PRIMITIVE_GROUPS.flatMap(group => group.primitives));
-export const STUDIO_VIEW_PRESETS = Object.freeze(['front', 'back', 'right', 'left', 'top', 'isometric']);
+export const STUDIO_VIEW_PRESETS = Object.freeze(['front', 'back', 'right', 'left', 'top', 'bottom', 'isometric']);
 export const STUDIO_LENS_PRESETS = Object.freeze([24, 35, 50, 85]);
 
 export const STUDIO_MATERIAL_PRESETS = Object.freeze({

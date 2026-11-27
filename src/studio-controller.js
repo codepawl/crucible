@@ -2869,7 +2869,8 @@ export function createStudioController({
     return viewCamera();
   }
 
-  function setCameraViewPreset(presetName) {
+  /** The pose a view preset moves to, without moving there, so a flight can glide to it first. */
+  function cameraViewPresetPose(presetName) {
     if (!STUDIO_VIEW_PRESETS.includes(presetName)) {
       throw new RangeError(`Unknown camera view "${String(presetName)}". Use ${STUDIO_VIEW_PRESETS.join(', ')}.`);
     }
@@ -2880,12 +2881,18 @@ export function createStudioController({
       back: [0, 0, -1],
       right: [1, 0, 0],
       left: [-1, 0, 0],
-      top: [0.002, 1, 0.002],
+      // Straight down or up, tipped a hair toward Z so the up vector stays defined: the floor shows square, with -Z at the top as X and Z show their planes square.
+      top: [0, 1, 0.002],
+      bottom: [0, -1, -0.002],
       isometric: [1, 0.72, 1],
     };
-    const pose = frameSelectionPose(unitDirections[presetName], { keepDistance: true });
+    return { ...frameSelectionPose(unitDirections[presetName], { keepDistance: true }), up: [0, 1, 0] };
+  }
+
+  function setCameraViewPreset(presetName) {
+    const pose = cameraViewPresetPose(presetName);
     axisView = enterAxisView(presetName, pose, currentScene['camera']);
-    return moveView({ ...pose, up: [0, 1, 0] }, { recordUndo: true });
+    return moveView(pose, { recordUndo: true });
   }
 
   function toggleCameraProjection() {
@@ -3305,6 +3312,7 @@ export function createStudioController({
     setCameraLensMillimetres,
     frameSelection,
     frameSelectionPose,
+    cameraViewPresetPose,
     moveViewportCamera,
     listBookmarks,
     saveBookmark,

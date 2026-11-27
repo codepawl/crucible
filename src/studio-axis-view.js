@@ -3,7 +3,7 @@
 // The state ends when the camera is orbited, the projection is switched or the camera no longer looks along the axis.
 import { cameraFieldOfView } from './camera.js';
 
-export const AXIS_VIEW_LABELS = Object.freeze({ front: 'Front', back: 'Back', right: 'Right', left: 'Left', top: 'Top' });
+export const AXIS_VIEW_LABELS = Object.freeze({ front: 'Front', back: 'Back', right: 'Right', left: 'Left', top: 'Top', bottom: 'Bottom' });
 
 const LOOKING_ALONG_AXIS_DOT = 0.9999;
 const MINIMUM_ORTHO_SCALE = 0.25;
