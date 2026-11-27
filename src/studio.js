@@ -18,7 +18,7 @@ import { STUDIO_CSS } from './studio-styles.js';
 import { AGENT_CHAT_CSS, createAgentPanel } from './studio-agent-chat.js';
 import { createApplyMenus } from './studio-apply-menu.js';
 import { createAgentContext } from './studio-agent-context.js';
-import { createViewportContextMenus, createViewportMenuOpening, openPopoverNearPointer, selectForContextMenu } from './studio-viewport-context-menu.js';
+import { createSubmenuRow, createViewportContextMenus, createViewportMenuOpening, openPopoverNearPointer, selectForContextMenu } from './studio-viewport-context-menu.js';
 import { createMeshMenus } from './studio-mesh-menus.js';
 import { resolveMouseMap } from './studio-mouse-map.js';
 import { createMouseInput, createViewportTargetFilter, isEditableTarget } from './studio-mouse-input.js';
@@ -1480,14 +1480,35 @@ export function createStudio(container, {
   });
   // A host agent that takes the selection adds Ask the agent and Add to chat to the object menu (studio-agent-context.js).
   const agentContext = createAgentContext({ host: globalThis.crucibleShell?.agentContext, controller, documentReference, createElement, createIcon, createIconButton, root, announceError: message => announceError(message) });
+  // Rows that undo each other share one place in the object menu, which shows the one that changes the selection:
+  // a hidden object offers Show, and one object with a parent offers Clear parent.
+  const hideRow = createMenuItem('Hide', 'edit.hide', () => hideSelection(), 'eyeOff');
+  const showRow = createMenuItem('Show', '', () => showSelection(), 'eye');
+  const parentRow = createMenuItem('Parent', 'edit.parent', () => parentSelection(), 'node');
+  const clearParentRow = createMenuItem('Clear parent', 'edit.clearParent', () => clearParentSelection(), 'deselect');
+  function showOppositeRows() {
+    const nodesById = new Map(controller.exportRecipe().nodes.map(node => [node.id, node]));
+    const targets = selectedTargets().map(nodeId => nodesById.get(nodeId)).filter(Boolean);
+    const everyHidden = targets.length > 0 && targets.every(node => node.visible === false);
+    hideRow.hidden = everyHidden;
+    showRow.hidden = !everyHidden;
+    const onlyParentedObjects = targets.length === 1 && Boolean(targets[0].parent);
+    parentRow.hidden = onlyParentedObjects;
+    clearParentRow.hidden = !onlyParentedObjects;
+  }
   const objectPopover = buildRegisteredMenuPopover('crucible-studio-pop-object', 'object', [
-    ...agentContext.menuEntries(() => lastObjectMenuPoint),
+    ...agentContext.menuEntries(() => lastObjectMenuPoint, (label, icon, entries) => createSubmenuRow({
+      documentReference, createMenuItem, createIcon, label, icon,
+      rows: entries.map(entry => createMenuItem(entry.label, '', () => entry.onChoose(), entry.icon)),
+    })),
     { order: 10, label: 'Frame', actionId: 'view.frame', icon: 'frame', onChoose: () => flyToSelection() },
     { order: 20, label: 'Rename', actionId: 'edit.rename', icon: 'text', onChoose: () => renameActiveObjectFromMenu() },
     { order: 30, label: 'Duplicate', actionId: 'edit.duplicate', icon: 'duplicateObject', onChoose: () => duplicateSelection() },
     { order: 35, element: viewportMenus.addModifierRow },
-    { order: 40, label: 'Hide', actionId: 'edit.hide', icon: 'eyeOff', onChoose: () => hideSelection() },
-    { order: 45, label: 'Parent', actionId: 'edit.parent', icon: 'node', onChoose: () => parentSelection() },
+    { order: 40, element: hideRow },
+    { order: 41, element: showRow },
+    { order: 45, element: parentRow },
+    { order: 46, element: clearParentRow },
     { order: 50, label: 'Reset position', actionId: 'edit.resetPosition', icon: 'translate', onChoose: () => resetSelectionTransform('translation') },
     { order: 60, label: 'Reset rotation', actionId: 'edit.resetRotation', icon: 'rotate', onChoose: () => resetSelectionTransform('rotation') },
     { order: 70, label: 'Reset scale', actionId: 'edit.resetScale', icon: 'scale', onChoose: () => resetSelectionTransform('scale') },
@@ -1496,6 +1517,10 @@ export function createStudio(container, {
     { order: 100, label: 'Delete', actionId: 'edit.delete', icon: 'remove', onChoose: () => deleteButton.click() },
   ]);
   viewportMenus.watchObjectMenu(objectPopover);
+  objectPopover.addEventListener('beforetoggle', event => {
+    if (event.newState === 'open') showOppositeRows();
+  });
+  showOppositeRows();
   let lastObjectMenuPoint = null;
   const openPopoverAt = (popover, clientX, clientY) => openPopoverNearPointer(documentReference, popover, clientX, clientY);
   const meshMenus = createMeshMenus({
@@ -1526,6 +1551,12 @@ export function createStudio(container, {
     if (targets.length === 0) return;
     controller.updateNodesTransform(targets, { visible: false });
     announce(`Hidden. ${keyLabel(keymap, 'edit.showAll')} shows everything again`);
+  }
+  function showSelection() {
+    const targets = selectedTargets();
+    if (targets.length === 0) return;
+    controller.updateNodesTransform(targets, { visible: true });
+    announce(targets.length === 1 ? 'Shown' : `Showed ${targets.length} objects`);
   }
   function showAllHidden() {
     const hiddenNodes = controller.exportRecipe().nodes.filter(node => node.visible === false);

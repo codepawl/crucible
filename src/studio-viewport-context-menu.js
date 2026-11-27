@@ -6,8 +6,72 @@ import { MODIFIER_CHOICES, addModifier, modifierRefusalOf } from './studio-modif
 // a scene menu for a right click on empty space, which object a right click acts on, arrow-key use of every such menu, and the
 // keyboard way to open them (the Menu key or Shift+F10) for a mouse whose right button is set to select.
 
-// The rows a key can land on: a dimmed or hidden row is skipped.
-const chooseRowsOf = popover => [...popover.querySelectorAll('button')].filter(row => row.getAttribute('aria-disabled') !== 'true' && !row.hidden);
+// The rows a key can land on: a dimmed or hidden row is skipped, and so is a row of a submenu, which has its own keys.
+const chooseRowsOf = popover => [...popover.querySelectorAll('button')]
+  .filter(row => row.getAttribute('aria-disabled') !== 'true' && !row.hidden && !row.closest?.('.crucible-studio-submenu-list'));
+
+const SUBMENU_WIDTH = 224;
+
+/**
+ * One menu row that opens a short list beside it while the pointer rests on it, the way a desktop app's submenu does. A click or
+ * the Right arrow opens it too, for touch and keys; Left or Escape goes back to the row. `rows` are menu buttons
+ * (`createMenuItem`); choosing one closes the whole menu, like any other row.
+ */
+export function createSubmenuRow({ documentReference, createMenuItem, createIcon, label, icon, rows }) {
+  const wrapper = documentReference.createElement('div');
+  wrapper.className = 'crucible-studio-submenu';
+  wrapper.dataset.open = 'false';
+  const list = documentReference.createElement('div');
+  list.className = 'crucible-studio-submenu-list';
+  list.setAttribute('role', 'menu');
+  list.setAttribute('aria-label', label);
+  list.append(...rows);
+
+  function placeList() {
+    const box = wrapper.getBoundingClientRect?.();
+    const windowWidth = documentReference.defaultView?.innerWidth ?? Infinity;
+    wrapper.dataset.side = box && box.right + SUBMENU_WIDTH > windowWidth ? 'start' : 'end';
+  }
+  function setOpen(open) {
+    if (open) placeList();
+    wrapper.dataset.open = open ? 'true' : 'false';
+    trigger.setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
+  function openAndFocusFirst() {
+    setOpen(true);
+    rows[0]?.focus?.({ preventScroll: true });
+  }
+
+  const trigger = createMenuItem(label, '', () => openAndFocusFirst(), icon);
+  trigger.dataset.keepsMenu = 'true';
+  trigger.setAttribute('aria-haspopup', 'menu');
+  trigger.setAttribute('aria-expanded', 'false');
+  trigger.append(createIcon(documentReference, 'chevron'));
+  trigger.addEventListener('keydown', event => {
+    if (event.key !== 'ArrowRight') return;
+    event.preventDefault();
+    openAndFocusFirst();
+  });
+  list.addEventListener('keydown', event => {
+    const current = rows.indexOf(documentReference.activeElement);
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      event.stopPropagation();
+      const step = event.key === 'ArrowDown' ? 1 : -1;
+      rows[(current + step + rows.length) % rows.length]?.focus?.();
+      return;
+    }
+    if (event.key !== 'ArrowLeft' && event.key !== 'Escape') return;
+    event.preventDefault();
+    event.stopPropagation();
+    setOpen(false);
+    trigger.focus?.();
+  });
+  wrapper.addEventListener('pointerenter', () => placeList());
+  wrapper.addEventListener('pointerleave', () => setOpen(false));
+  wrapper.append(trigger, list);
+  return wrapper;
+}
 
 /**
  * The object a right click at this point acts on. An object already in the selection keeps the selection as it is, so a

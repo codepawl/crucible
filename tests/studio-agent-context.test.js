@@ -71,6 +71,25 @@ test('the host hears each change of selection once, with node labels and scene o
   assert.deepEqual(record.selections.at(-1), [{ kind: 'sun', id: 'sun', label: 'Sun' }]);
 });
 
+test('with both choices the object menu has one Agent row whose submenu holds Ask and Add to chat', testContext => {
+  const { host } = createRecordingHost();
+  const ui = mount(testContext, host);
+  const submenu = ui.objectMenu().querySelector('.crucible-studio-submenu');
+  const trigger = submenu.children[0];
+  const list = submenu.querySelector('.crucible-studio-submenu-list');
+  assert.equal(trigger.textContent, 'Agent');
+  assert.equal(trigger.getAttribute('aria-haspopup'), 'menu');
+  assert.deepEqual(list.children.map(row => row.textContent), ['Ask…', 'Add to chat']);
+  dispatch(trigger, 'keydown', { key: 'ArrowRight' });
+  assert.equal(submenu.dataset.open, 'true', 'the Right arrow opens it');
+  assert.equal(trigger.getAttribute('aria-expanded'), 'true');
+  dispatch(list, 'keydown', { key: 'ArrowLeft' });
+  assert.equal(submenu.dataset.open, 'false', 'the Left arrow goes back');
+  trigger.click();
+  assert.equal(submenu.dataset.open, 'true', 'a click opens it too, for touch');
+  assert.equal(trigger.dataset.keepsMenu, 'true', 'and that click leaves the menu open');
+});
+
 test('Add to chat hands the selection to the host', testContext => {
   const { host, record } = createRecordingHost();
   const ui = mount(testContext, host);
@@ -83,7 +102,7 @@ test('Ask the agent opens a box with the selection named, and Enter sends the re
   const { host, record } = createRecordingHost();
   const ui = mount(testContext, host);
   ui.controller.selectNode('hero');
-  byText(ui.objectMenu(), 'Ask the agent…').click();
+  byText(ui.objectMenu(), 'Ask…').click();
   const box = ui.root.querySelector('.crucible-studio-ask');
   assert.equal(box.hidden, false);
   assert.equal(box.querySelector('.crucible-studio-ask-target').textContent, 'Hero crate');
@@ -102,7 +121,7 @@ test('Escape closes the box without asking', testContext => {
   const { host, record } = createRecordingHost();
   const ui = mount(testContext, host);
   ui.controller.selectAll();
-  byText(ui.objectMenu(), 'Ask the agent…').click();
+  byText(ui.objectMenu(), 'Ask…').click();
   const box = ui.root.querySelector('.crucible-studio-ask');
   assert.equal(box.querySelector('.crucible-studio-ask-target').textContent, 'Hero crate and 1 more');
   dispatch(box, 'keydown', { key: 'Escape' });

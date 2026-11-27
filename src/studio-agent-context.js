@@ -130,11 +130,13 @@ export function createAgentContext({ host, controller, documentReference, create
     usableHost.selectionChanged(items);
   }
 
-  function menuEntries(readMenuPoint) {
+  // With both choices the menu shows one Agent row whose submenu holds them; `makeSubmenu(label, icon, entries)` builds that row.
+  function menuEntries(readMenuPoint, makeSubmenu) {
     if (!usableHost) return [];
     const entries = [];
+    const grouped = Boolean(askBox) && typeof usableHost.addToChat === 'function' && typeof makeSubmenu === 'function';
     if (askBox) {
-      entries.push({ order: 5, label: 'Ask the agent…', icon: 'agent', onChoose: () => {
+      entries.push({ order: 5, label: grouped ? 'Ask…' : 'Ask the agent…', icon: 'agent', onChoose: () => {
         const items = selectedAgentItems(controller);
         if (items.length === 0) return;
         const [clientX, clientY] = readMenuPoint() ?? [0, 0];
@@ -147,6 +149,7 @@ export function createAgentContext({ host, controller, documentReference, create
         if (items.length > 0) usableHost.addToChat(items);
       } });
     }
+    if (grouped) return [{ order: 5, element: makeSubmenu('Agent', 'agent', entries) }];
     return entries;
   }
 

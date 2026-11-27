@@ -521,8 +521,9 @@ export const STUDIO_CSS = `
   inline-size: fit-content;
   max-inline-size: 600px;
   margin-inline: auto;
-  gap: 8px;
-  padding: 12px 12px;
+  /* The buttons fill the height, so the frame hugs them; their 8px of padding plus the 4px inset match the 12px before the icon. */
+  gap: 4px;
+  padding: 4px 4px 4px 12px;
   color: var(--studio-text);
   font-family: var(--studio-font);
   font-size: 13px;
@@ -537,7 +538,9 @@ export const STUDIO_CSS = `
 .crucible-studio-paused[hidden],
 .crucible-studio-draft[hidden] { display: none; }
 .crucible-studio-paused p,
-.crucible-studio-draft p { margin: 0; }
+.crucible-studio-draft p { margin: 0 8px 0 4px; }
+.crucible-studio-paused button,
+.crucible-studio-draft button { padding-inline: 8px; }
 .crucible-studio-paused .crucible-studio-icon,
 .crucible-studio-draft .crucible-studio-icon { flex: none; color: var(--studio-accent); }
 
@@ -1107,6 +1110,36 @@ export const STUDIO_CSS = `
 .crucible-studio-popover-grid > button:hover > .crucible-studio-icon,
 .crucible-studio-popover-grid > button:focus-visible > .crucible-studio-icon { color: inherit; }
 .crucible-studio-popover-grid > button { gap: 8px; white-space: nowrap; }
+/* A row with a list beside it: the list shows while the pointer rests on the row or the list, or once a click or key opens it. */
+.crucible-studio-submenu { position: relative; }
+.crucible-studio-submenu > button,
+.crucible-studio-submenu-list > button { gap: 8px; }
+.crucible-studio-submenu > button > .crucible-studio-icon,
+.crucible-studio-submenu-list > button > .crucible-studio-icon { color: var(--studio-muted); }
+.crucible-studio-submenu > button > .crucible-studio-icon:last-child { margin-inline-start: auto; }
+.crucible-studio-submenu:hover > button,
+.crucible-studio-submenu[data-open="true"] > button { background: color-mix(in srgb, var(--studio-text) 8%, transparent); }
+.crucible-studio-submenu-list {
+  position: absolute;
+  /* The popover's 8px padding and 1px border put the list's first row level with the row that opened it. */
+  inset-block-start: -9px;
+  inset-inline-start: calc(100% + 12px);
+  display: none;
+  gap: 2px;
+  min-inline-size: 176px;
+  padding: 8px;
+  border: 1px solid var(--studio-border);
+  border-radius: 13px;
+  background: var(--studio-panel);
+  box-shadow: var(--studio-shadow);
+}
+.crucible-studio-submenu[data-side="start"] > .crucible-studio-submenu-list { inset-inline: auto calc(100% + 12px); }
+/* Covers the gap to the menu, so the pointer can cross it without the list closing. */
+.crucible-studio-submenu-list::before { content: ""; position: absolute; inset-block: 0; inset-inline-end: 100%; inline-size: 14px; }
+.crucible-studio-submenu[data-side="start"] > .crucible-studio-submenu-list::before { inset-inline: 100% auto; }
+.crucible-studio-submenu:hover > .crucible-studio-submenu-list,
+.crucible-studio-submenu[data-open="true"] > .crucible-studio-submenu-list,
+.crucible-studio-submenu:focus-within > .crucible-studio-submenu-list { display: grid; }
 .crucible-studio-menu-gap {
   flex: none;
   inline-size: 17px;
