@@ -1970,11 +1970,13 @@ export const STUDIO_CSS = `
   justify-items: start;
   align-items: center;
   column-gap: 4px;
-  inline-size: 100%;
+  /* The title reaches 6px past the rows on each side and pads back in, so its text stays in line with theirs and its hover
+     and focus shapes have room round the chevron; 4px below keeps the first row off it. */
+  inline-size: calc(100% + 12px);
   min-inline-size: 0;
   min-block-size: 28px;
-  margin: 0;
-  padding: 0;
+  margin: 0 -6px 4px;
+  padding: 0 6px;
   border: 0;
   border-radius: 0;
   background: var(--studio-panel);
@@ -2000,10 +2002,24 @@ export const STUDIO_CSS = `
 @container scroll-state(stuck: top) {
   .crucible-studio button.crucible-studio-property-title::after { opacity: 1; }
 }
+/* The title stays square and opaque so rows scrolling under a pinned title never show at its corners; the hover tint and the
+   focus ring are a rounded shape inside it, under the chevron, icon and name. */
+.crucible-studio button.crucible-studio-property-title::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: 8px;
+  pointer-events: none;
+}
+.crucible-studio button.crucible-studio-property-title:focus-visible { outline: none; }
+.crucible-studio button.crucible-studio-property-title:focus-visible::before {
+  outline: 2px solid var(--studio-accent);
+  outline-offset: -2px;
+}
 @media (hover: hover) {
-  .crucible-studio button.crucible-studio-property-title:not([aria-disabled="true"]):not([aria-pressed="true"]):hover {
-    background: var(--studio-panel);
-    box-shadow: inset 0 0 0 999px color-mix(in srgb, var(--studio-text) 6%, transparent);
+  .crucible-studio button.crucible-studio-property-title:not([aria-disabled="true"]):not([aria-pressed="true"]):hover::before {
+    background: color-mix(in srgb, var(--studio-text) 6%, transparent);
   }
 }
 .crucible-studio-property-title .crucible-studio-icon {
@@ -2237,6 +2253,15 @@ export const STUDIO_CSS = `
 .crucible-studio-properties .crucible-studio-vector input::-webkit-outer-spin-button { appearance: none; }
 /* Equal chips on one line while their names fit; in a narrow panel they wrap to a second line rather than cut a name. */
 .crucible-studio-chips-row { flex-wrap: wrap; }
+/* The four lighting setups wrap as a block: four across while each name still fits, else two by two, never a lone chip
+   stretched over a row of its own. The basis flips between a quarter and a half at a row of 260px. */
+.crucible-studio-chips-row.crucible-studio-setup-row-chips button {
+  flex: 0 0 max(calc(25% - 3px), min(calc(50% - 2px), calc((260px - 100%) * 999)));
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .crucible-studio-chips-row button {
   flex: 1 1 0;
   min-inline-size: max-content;

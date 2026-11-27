@@ -2477,7 +2477,7 @@ export function createStudio(container, {
   const effectsPanel = createLookPanel(() => 'effects', { leadingRows: { film: createPropertyLine(documentReference, createElement, 'Color look', viewTransformSelect) } });
   // The World tab holds the light rig and the world, Effects the film look, Render the shadows and the quality.
   const rowsBody = (...children) => createElement(documentReference, 'div', { className: 'crucible-studio-panel-body crucible-studio-panel-rows' }, ...children);
-  const lookPanelBody = rowsBody(createElement(documentReference, 'div', { className: 'crucible-studio-chips crucible-studio-chips-row', attributes: { role: 'group', 'aria-label': 'Lighting setup' } }, ...setupButtons), lightPanel.element, worldPanel.element);
+  const lookPanelBody = rowsBody(createElement(documentReference, 'div', { className: 'crucible-studio-chips crucible-studio-chips-row crucible-studio-setup-row-chips', attributes: { role: 'group', 'aria-label': 'Lighting setup' } }, ...setupButtons), lightPanel.element, worldPanel.element);
   const effectsPanelBody = rowsBody(effectsPanel.element);
   const renderPanelBody = rowsBody(qualityPanel.element, shadowPanel.element);
 
