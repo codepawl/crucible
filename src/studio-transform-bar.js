@@ -115,8 +115,8 @@ function createChoiceList({ documentReference, choices, onPick }) {
 }
 
 /**
- * The snapping group: the magnet (on is the filled icon) and a chevron that opens what to snap to and the move and
- * rotate steps. It reads and writes the same preferences as Settings through `preferences()` and `setPreferences()`.
+ * The snapping group: the magnet (on is the filled icon) and one button that shows the move step with a chevron. A press
+ * on the step opens what to snap to and the move and rotate steps, with the move step ready to type over. It reads and writes the same preferences as Settings through `preferences()` and `setPreferences()`.
  */
 export function createSnapGroup({ createIconButton, createIcon, preferences, setPreferences, toggleSnapping, keyLabel }) {
   return ({ documentReference, bar }) => {
@@ -126,6 +126,7 @@ export function createSnapGroup({ createIconButton, createIcon, preferences, set
     readout.className = 'crucible-studio-transform-readout';
     readout.setAttribute('aria-hidden', 'true');
     const chevron = createIconButton(documentReference, 'chevron', 'Snapping options', { dataset: { transformBar: 'snap-options' }, attributes: { 'aria-haspopup': 'true' } });
+    chevron.prepend(readout);
     const panel = documentReference.createElement('div');
     panel.className = 'crucible-studio-bar-popover crucible-studio-island';
     panel.setAttribute('role', 'group');
@@ -160,6 +161,12 @@ export function createSnapGroup({ createIconButton, createIcon, preferences, set
       preferenceOf: () => preferences().rotateSnapDegrees,
     });
     panel.append(createSection(documentReference, 'Snap to', ...targets.elements), createSection(documentReference, 'Steps', moveField.element, rotateField.element));
+    // Runs after the popover's own click, so the panel is already open: the move step takes the keys at once.
+    chevron.addEventListener('click', () => {
+      if (!popover.isOpen) return;
+      moveField.input.focus();
+      moveField.input.select?.();
+    });
 
     let shown = '';
     function sync() {
@@ -171,14 +178,15 @@ export function createSnapGroup({ createIconButton, createIcon, preferences, set
       magnet.setAttribute('aria-pressed', String(current.snapEnabled));
       magnet.setAttribute('aria-label', label);
       magnet.title = label;
-      chevron.title = 'Snapping options';
       readout.textContent = lengthText(current.moveSnapStep, current.lengthUnit);
+      chevron.title = `Move step ${readout.textContent}`;
+      chevron.setAttribute('aria-label', `Snapping options, move step ${readout.textContent}`);
       targets.show(current.snapTarget);
       // A field the person is typing in keeps its text until they are done.
       if (documentReference.activeElement !== moveField.input) moveField.show();
       if (documentReference.activeElement !== rotateField.input) rotateField.show();
     }
-    return { elements: [magnet, readout, chevron, panel], sync, dispose: popover.dispose };
+    return { elements: [magnet, chevron, panel], sync, dispose: popover.dispose };
   };
 }
 
@@ -243,8 +251,17 @@ export const STUDIO_TRANSFORM_BAR_CSS = `
 .crucible-studio[data-workspace="export"] .crucible-studio-transform-bar { display: none; }
 .crucible-studio-transform-bar button[aria-pressed="true"] .crucible-studio-icon { fill: currentColor; }
 .crucible-studio-transform-bar button[aria-disabled="true"] { opacity: 0.45; }
+/* The step and its chevron are one button, so the number itself is what opens the steps. */
+.crucible-studio .crucible-studio-transform-bar button[data-transform-bar="snap-options"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  inline-size: auto;
+  padding-inline: 6px 2px;
+}
+.crucible-studio-transform-bar button[data-transform-bar="snap-options"]:hover .crucible-studio-transform-readout { color: var(--studio-text); }
 .crucible-studio-transform-readout {
-  padding-inline: 4px 2px;
+  padding-inline: 0;
   color: var(--studio-muted);
   font: 500 11.5px var(--studio-font-mono);
   font-variant-numeric: tabular-nums;

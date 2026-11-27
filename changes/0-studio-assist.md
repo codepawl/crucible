@@ -1,1 +1,1 @@
-- Studio's desktop app has an Assist card: suggestions and three-way variations of material, light and look that show on hover and land as one named History step, and Keep or Undo after an agent edit.
+- Studio's controller can show a change without keeping it (`tryChange`, `endTrial`) and keep one as a single named History step (`changeAsStep`); an agent edit lands as one step named after the agent.

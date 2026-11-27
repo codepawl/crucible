@@ -275,7 +275,7 @@ export function createDockCards({ documentReference, createElement, createIcon, 
  * left button shows only while the left column holds a card, the AI button only while one of the `agentCardIds` cards
  * exists, and it shows or hides those cards together. `rightShown()` and `setRightShown(shown)` belong to the page.
  */
-export function createPanelToggleButtons({ documentReference, createIconButton, panelState, rightShown, setRightShown, agentCardIds = ['assist', 'agent'] }) {
+export function createPanelToggleButtons({ documentReference, createIconButton, panelState, rightShown, setRightShown, agentCardIds = ['agent'] }) {
   const pressed = { attributes: { 'aria-pressed': 'false' } };
   const leftButton = createIconButton(documentReference, 'panelLeft', 'Show or hide the left panel', pressed);
   const rightButton = createIconButton(documentReference, 'panelRight', 'Show or hide the right panel', pressed);

@@ -6686,6 +6686,17 @@ test('the transform bar holds the snapping and proportional groups and reads the
   assert.equal(ui.studio.preferences.moveSnapStep, 0.1, 'a preset in the bar writes the preference');
 });
 
+test('the move step in the bar is the button that opens the steps, with the move step ready to type', testContext => {
+  const { ui, bar, field } = snapBarFixture(testContext);
+  const stepButton = byDataset(bar, 'transformBar', 'snap-options');
+  const readout = stepButton.descendants().find(element => element.className === 'crucible-studio-transform-readout');
+  assert.equal(readout?.textContent, '0.25 m', 'the step is drawn inside the button');
+  assert.match(stepButton.getAttribute('aria-label'), /move step 0\.25 m/);
+  stepButton.click();
+  assert.equal(stepButton.getAttribute('aria-expanded'), 'true');
+  assert.equal(ui.dom.document.activeElement, field('move'), 'the move step takes the keys at once');
+});
+
 test('a typed move step of 0.0025 m is kept, saved and drives the snap', testContext => {
   const { ui, type, field, problems, saved } = snapBarFixture(testContext);
   type('move', '0.0025');

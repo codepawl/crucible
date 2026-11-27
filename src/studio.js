@@ -80,7 +80,6 @@ import {
 import { createWorkspaceBar } from './studio-workspace-bar.js';
 import { createDockCards, createPanelToggleButtons, watchForDockCardElements } from './studio-dock-cards.js';
 import { createPrecisePointer } from './studio-precise-drag.js';
-import { createStudioAssist } from './studio-assist.js';
 
 const CORE_STUDIO_TABS = [
   { id: 'node', label: 'Object', order: 10, workspaces: [{ id: 'build', order: 10 }, { id: 'animate', order: 20 }], createPanel: ({ inlinePanels }) => ({ element: inlinePanels.node }) },
@@ -2096,8 +2095,6 @@ export function createStudio(container, {
     setRightShown: shown => { setOutlinerCollapsed(!shown); setInspectorCollapsed(!shown); },
   });
   // The desktop app's Assist card: suggestions and variations that show on hover and land as one named History step.
-  const assist = desktop ? createStudioAssist({ documentReference, createElement, createIcon, controller, createRenderer, announce, announceError }) : null;
-  if (assist) dockCards.addDockCard({ id: 'assist', title: 'Assist', icon: 'agent', element: assist.element });
   const toggleDocksButton = panelToggles.rightButton;
   const gridButton = createIconButton(documentReference, 'grid', 'Show or hide the grid', { attributes: { 'aria-pressed': 'true' } });
   // View state, not an edit: it never reaches the recipe or the undo history, and every edit-mode pick and select obeys it.
@@ -3328,7 +3325,6 @@ export function createStudio(container, {
     controller.loadRecipe(parsed, { recordUndo, label: madeByAgent ? `${agentLabel} edit` : undefined });
     if (madeByAgent) {
       showAgentEdit({ name: agentLabel, ...diffRecipeNodes(recipeBefore, controller.exportRecipe()) });
-      if (recordUndo) assist?.offerAgentChange(agentLabel);
     } else {
       agentPresence.hide();
     }
@@ -5970,7 +5966,6 @@ export function createStudio(container, {
     if (detail.deltaLabel !== undefined) {
       liveDeltaLabel = detail.deltaLabel;
     }
-    assist?.sync(detail);
     if (['topology', 'transform', 'transformCommit', 'motion', 'material', 'look', 'bookmark', 'undo', 'redo'].includes(detail.kind) || (detail.kind === 'camera' && detail.edited)) {
       isDirty = true;
       scheduleDraftSave();
@@ -6109,7 +6104,6 @@ export function createStudio(container, {
       agentPresence.dispose();
       agentPanel?.dispose();
       stopWatchingDockCards();
-      assist?.dispose();
       tooltip.dispose();
       settings.dispose();
       systemSchemeQuery?.removeEventListener?.('change', onSystemSchemeChange);
