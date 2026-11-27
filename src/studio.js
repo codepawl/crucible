@@ -78,7 +78,7 @@ import {
   createWorkspaceTabController,
 } from './studio-workspace-tabs.js';
 import { createWorkspaceBar } from './studio-workspace-bar.js';
-import { createDockCards } from './studio-dock-cards.js';
+import { createDockCards, watchForDockCardElements } from './studio-dock-cards.js';
 
 const CORE_STUDIO_TABS = [
   { id: 'node', label: 'Object', order: 10, workspaces: [{ id: 'build', order: 10 }, { id: 'animate', order: 20 }], createPanel: ({ inlinePanels }) => ({ element: inlinePanels.node }) },
@@ -3167,6 +3167,8 @@ export function createStudio(container, {
   agentPanel?.mount(sideColumn);
   applyPreferences();
   root.append(viewportElement, menubarElement, toolbarElement, dockCards.leftColumn, sideColumn, bottomElement, fileInput, importInput, recipeDialog, shortcutsDialog, settingsDialog, setup.dialog);
+  // A host script in an isolated world hands its cards over through the shared DOM (see adoptDockCardElements).
+  const stopWatchingDockCards = watchForDockCardElements(documentReference.body ?? root, dockCards.adoptDockCardElements);
   container.append(root);
 
   function syncWatchNote() {
@@ -6087,6 +6089,7 @@ export function createStudio(container, {
       clearTimeout(awaitedProgramTimer);
       agentPresence.dispose();
       agentPanel?.dispose();
+      stopWatchingDockCards();
       tooltip.dispose();
       settings.dispose();
       systemSchemeQuery?.removeEventListener?.('change', onSystemSchemeChange);

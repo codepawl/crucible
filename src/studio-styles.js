@@ -1311,55 +1311,58 @@ export const STUDIO_CSS = `
 @media (hover: hover) {
   .crucible-studio-grip:hover::after { opacity: 0.7; }
 }
+/* Every grip answers over 16 px centred on the edge it moves, so it is easy to catch; the line it shows stays thin. */
 .crucible-studio-grip-width {
   position: absolute;
   inset-block: 0;
-  inset-inline-start: -7px;
-  inline-size: 8px;
+  inset-inline-start: -10px;
+  inline-size: 16px;
   cursor: ew-resize;
+  z-index: 5;
 }
 .crucible-studio-grip-width::after {
   inset-block: 12px;
-  inset-inline-start: 3px;
-  inline-size: 2px;
+  inset-inline-start: 7px;
+  inline-size: 3px;
 }
 /* The split grip lies in the gap between the two cards without adding to it. */
 .crucible-studio-grip-split {
-  block-size: 6px;
-  margin-block: -6px;
+  block-size: 16px;
+  margin-block: -11px;
   cursor: ns-resize;
+  z-index: 5;
 }
 .crucible-studio-grip-split::after {
   inset-inline: 12px;
-  inset-block-start: 2px;
-  block-size: 2px;
+  inset-block-start: 7px;
+  block-size: 3px;
 }
 /* Floating, a card's own grips sit on its inner left and bottom edges, which stay inside the rounded corners. */
 .crucible-studio-grip-card-width {
   position: absolute;
   inset-block: 0;
   inset-inline-start: 0;
-  inline-size: 8px;
+  inline-size: 12px;
   cursor: ew-resize;
   z-index: 2;
 }
 .crucible-studio-grip-card-width::after {
   inset-block: 14px;
-  inset-inline-start: 2px;
-  inline-size: 2px;
+  inset-inline-start: 3px;
+  inline-size: 3px;
 }
 .crucible-studio-grip-card-height {
   position: absolute;
   inset-inline: 0;
   inset-block-end: 0;
-  block-size: 8px;
+  block-size: 12px;
   cursor: ns-resize;
   z-index: 3;
 }
 .crucible-studio-grip-card-height::after {
   inset-inline: 14px;
-  inset-block-end: 2px;
-  block-size: 2px;
+  inset-block-end: 3px;
+  block-size: 3px;
 }
 /* Docked, the column's own two grips do this work and the cards' grips stay away; floating, the other way round. */
 .crucible-studio[data-floating="false"] .crucible-studio-grip-card-width,

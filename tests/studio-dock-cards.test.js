@@ -66,3 +66,21 @@ test('addDockCard says what to pass when the call is wrong', testContext => {
   assert.throws(() => ui.studio.addDockCard({ id: 'a', title: 'x' }), /element/);
   assert.throws(() => ui.studio.addDockCard({ id: 'a', title: 'x', element, side: 'top' }), /left, right/);
 });
+
+test('an element a host script appends with data-crucible-dock-card becomes a card in that column', testContext => {
+  const dom = installStudioDom();
+  const hostElement = dom.document.createElement('div');
+  for (const [name, value] of Object.entries({ 'data-crucible-dock-card': 'agent', 'data-title': 'Agent', 'data-icon': 'agent', 'data-side': 'left' })) hostElement.setAttribute(name, value);
+  dom.document.body.append(hostElement);
+  const studio = createStudio(dom.container, { renderer: createFakeRenderer() });
+  testContext.after(() => {
+    studio.dispose();
+    dom.uninstall();
+  });
+  const root = dom.container.firstElementChild;
+  const card = root.querySelector('.crucible-studio-side-left').querySelector('.crucible-studio-dock-card');
+  assert.ok(card, 'the column holds a card');
+  assert.equal(card.querySelector('.crucible-studio-dock-title').textContent.trim(), 'Agent');
+  assert.ok(card.querySelector('.crucible-studio-dock-body').children[0] === hostElement, 'the host element is the card body');
+  assert.equal(root.dataset.leftDock, 'true');
+});

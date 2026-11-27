@@ -45,14 +45,15 @@ registerStudioStyle(`
 .crucible-studio-grip-left-width {
   position: absolute;
   inset-block: 0;
-  inset-inline-end: -7px;
-  inline-size: 8px;
+  inset-inline-end: -10px;
+  inline-size: 16px;
   cursor: ew-resize;
+  z-index: 5;
 }
 .crucible-studio-grip-left-width::after {
   inset-block: 12px;
-  inset-inline-start: 3px;
-  inline-size: 2px;
+  inset-inline-start: 7px;
+  inline-size: 3px;
 }
 .crucible-studio[data-floating="true"] .crucible-studio-grip-left-width,
 .crucible-studio[data-compact="true"] .crucible-studio-grip-left-width { display: none; }
@@ -214,5 +215,32 @@ export function createDockCards({ documentReference, createElement, createIcon, 
   }
 
   syncColumn();
-  return { leftColumn, showWidth, addDockCard };
+  return { leftColumn, showWidth, addDockCard, adoptDockCardElements };
+
+  /**
+   * Takes in every element under `scope` marked `data-crucible-dock-card="<id>"` (with `data-title`, and optional `data-icon`
+   * and `data-side`) as a dock card. A host script in an isolated world (an Electron preload) cannot call `addDockCard`, but it
+   * shares the page's DOM, so it appends the marked element and the page adopts it. Returns how many it took.
+   */
+  function adoptDockCardElements(scope) {
+    let adopted = 0;
+    for (const element of Array.from(scope.querySelectorAll?.('[data-crucible-dock-card]') ?? [])) {
+      if (element.closest?.('.crucible-studio-dock-card')) continue;
+      const read = name => element.getAttribute(name);
+      const id = read('data-crucible-dock-card');
+      addDockCard({ id, title: read('data-title') ?? id, icon: read('data-icon') ?? '', element, side: read('data-side') ?? 'left' });
+      adopted += 1;
+    }
+    return adopted;
+  }
+}
+
+/** Watches `scope` for marked elements a host appends later and hands each to `adopt`; returns a function that stops watching. */
+export function watchForDockCardElements(scope, adopt) {
+  const MutationObserverClass = scope.ownerDocument?.defaultView?.MutationObserver ?? globalThis.MutationObserver;
+  adopt(scope);
+  if (typeof MutationObserverClass !== 'function') return () => {};
+  const observer = new MutationObserverClass(() => adopt(scope));
+  observer.observe(scope, { childList: true, subtree: true });
+  return () => observer.disconnect();
 }
