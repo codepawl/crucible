@@ -1,0 +1,1 @@
+- Every Studio number field slides when dragged sideways and steps from arrows at its ends, and focused fields show a thin ring on their own edge.

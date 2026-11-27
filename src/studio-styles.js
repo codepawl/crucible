@@ -1863,6 +1863,11 @@ export const STUDIO_CSS = `
   color: var(--studio-text);
   font-variant-numeric: tabular-nums;
 }
+/* A field's ring sits on its own edge, one pixel thin, so the field itself lights up instead of gaining a frame around it. */
+.crucible-studio :is(input:not([type="checkbox"], [type="radio"], [type="range"]), select, textarea):focus-visible {
+  outline-width: 1px;
+  outline-offset: -1px;
+}
 .crucible-studio select {
   appearance: none;
   padding-inline-end: 24px;
