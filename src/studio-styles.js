@@ -433,12 +433,11 @@ export const STUDIO_CSS = `
 .crucible-studio[data-compact="true"] .crucible-studio-view-widget {
   inset-inline-end: var(--studio-edge);
 }
-/* The shading switcher sits beside the axis widget, one edge gap to its left, and follows it into every layout. */
+/* The shading switcher sits beside the axis widget, one edge gap to its left, top edges level, and follows it into every layout. */
 .crucible-studio-shading {
   position: absolute;
   inset-inline-end: calc(var(--studio-edge) * 2 + var(--studio-gizmo-clear, 0px) + 76px);
-  /* Level with the middle of the 76px widget: half of it less half of the island. */
-  inset-block-start: calc(var(--studio-top) + 18px);
+  inset-block-start: var(--studio-top);
   gap: 2px;
 }
 .crucible-studio-shading[hidden] { display: none; }
@@ -447,7 +446,7 @@ export const STUDIO_CSS = `
 }
 .crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-shading {
   inset-inline-end: calc(var(--studio-edge) * 2 + 76px);
-  inset-block-start: calc(var(--studio-edge) + 18px);
+  inset-block-start: var(--studio-edge);
 }
 .crucible-studio[data-view-widget="off"] .crucible-studio-shading {
   inset-inline-end: calc(var(--studio-edge) + var(--studio-gizmo-clear, 0px));
