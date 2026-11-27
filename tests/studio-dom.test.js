@@ -3360,32 +3360,25 @@ test('the rail keeps scene tools above one line and the show and hide switches b
   const rowElements = toolbar.children.filter(child => !isBarChrome(child));
   assert.equal(rowElements[1].hidden, true);
   const below = rowElements.at(-1).children.map(button => button.getAttribute('aria-label'));
-  assert.deepEqual(below, ['Show or hide the grid', 'Show or hide the output frame', 'See through the surface (Alt+Z)', 'Show or hide the left panel', 'Show or hide the right panel', 'Show or hide the AI']);
+  assert.deepEqual(below, ['Show or hide the grid', 'Show or hide the output frame', 'See through the surface (Alt+Z)', 'Show or hide the left panel', 'Show or hide the right panel']);
   const above = rowElements[2].children.map(button => button.dataset.icon);
   assert.deepEqual(above, ['add', 'undo', 'redo']);
 });
 
-test('the rail shows or hides the left panel, the right panel and the AI card on its own', testContext => {
+test('the rail shows or hides the left panel and the right panel on its own', testContext => {
   const ui = mountStudio(testContext);
   const leftButton = ui.label('Show or hide the left panel');
-  const agentButton = ui.label('Show or hide the AI');
   const leftColumn = ui.root.querySelector('.crucible-studio-side-left');
   assert.equal(leftButton.hasAttribute('hidden'), true, 'with nothing on the left there is nothing to show');
-  assert.equal(agentButton.hasAttribute('hidden'), true, 'and no AI card to open');
   const chat = ui.dom.document.createElement('div');
   ui.studio.addDockCard({ id: 'agent', title: 'Agent', element: chat });
   assert.equal(leftButton.hasAttribute('hidden'), false);
-  assert.equal(agentButton.getAttribute('aria-pressed'), 'true');
-  agentButton.click();
-  assert.equal(agentButton.getAttribute('aria-pressed'), 'false', 'the AI card hides');
-  assert.equal(leftColumn.hasAttribute('hidden'), true, 'and the column it emptied hides with it');
-  agentButton.click();
-  assert.equal(leftColumn.hasAttribute('hidden'), false, 'opening the AI brings the column back');
+  assert.equal(leftButton.getAttribute('aria-pressed'), 'true');
   leftButton.click();
   assert.equal(leftButton.getAttribute('aria-pressed'), 'false');
-  assert.equal(agentButton.getAttribute('aria-pressed'), 'false', 'a hidden column hides the AI card in it');
-  agentButton.click();
-  assert.equal(leftButton.getAttribute('aria-pressed'), 'true', 'opening the AI opens the left panel');
+  assert.equal(leftColumn.hasAttribute('hidden'), true, 'the left column hides');
+  leftButton.click();
+  assert.equal(leftButton.getAttribute('aria-pressed'), 'true');
   ui.label('Show or hide the right panel').click();
   assert.equal(ui.root.dataset.inspectorCollapsed, 'true', 'the right button keeps to the right column');
   assert.equal(leftButton.getAttribute('aria-pressed'), 'true');

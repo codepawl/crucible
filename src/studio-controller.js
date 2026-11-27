@@ -1364,6 +1364,17 @@ export function createStudioController({
     return result;
   }
 
+  // The object surfaces under viewport pixels, without touching the selection: { id, partId, point, normal } or null for each.
+  function surfaceHitsAt(pixels) {
+    const query = ensureQuery();
+    const recipe = currentScene.exportRecipe();
+    return pixels.map(([pixelX, pixelY]) => {
+      const hit = query.raycast(screenRay(pixelX, pixelY));
+      if (!hit) return null;
+      return { id: resolveRecipeNodeId(hit.id, recipe) ?? hit.id, partId: hit.id, point: Array.from(hit.point), normal: Array.from(hit.normal) };
+    });
+  }
+
   const { surfacePointAt, setOrbitPivot } = createOrbitPivot({ ensureQuery, screenRay, viewCamera, moveViewportCamera });
 
   function gizmoHandles() {
@@ -3320,6 +3331,7 @@ export function createStudioController({
     setElementSession,
     screenRay,
     pickAt,
+    surfaceHitsAt,
     surfacePointAt,
     setOrbitPivot,
     gizmoHandles,

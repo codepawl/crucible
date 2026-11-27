@@ -49,25 +49,28 @@ function itemsSummary(items) {
   return `${items[0].label} and ${items.length - 1} more`;
 }
 
-function createAskBox({ documentReference, createElement, createIcon, createIconButton, root, onSubmit }) {
+/** The small box that takes a request for the agent at the pointer. `onClose` runs whenever it closes, sent or not. */
+export function createAskBox({ documentReference, createElement, createIcon, createIconButton, root, onSubmit, onClose = () => {}, placeholder = 'What should the agent do with it?', headIcon = 'agent' }) {
   const chip = createElement(documentReference, 'span', { className: 'crucible-studio-ask-target' });
   const input = createElement(documentReference, 'input', {
     type: 'text',
     className: 'crucible-studio-ask-input',
-    placeholder: 'What should the agent do with it?',
+    placeholder,
     attributes: { 'aria-label': 'Ask the agent', maxlength: String(AGENT_CONTEXT_LIMITS.promptLength) },
   });
   const sendButton = createIconButton(documentReference, 'send', 'Send to the agent', { type: 'submit', className: 'crucible-studio-ask-send' });
   const form = createElement(documentReference, 'form', { className: 'crucible-studio-ask', attributes: { role: 'dialog', 'aria-label': 'Ask the agent' } },
-    createElement(documentReference, 'div', { className: 'crucible-studio-ask-head' }, createIcon(documentReference, 'agent'), chip),
+    createElement(documentReference, 'div', { className: 'crucible-studio-ask-head' }, createIcon(documentReference, headIcon), chip),
     createElement(documentReference, 'div', { className: 'crucible-studio-ask-row' }, input, sendButton));
   form.hidden = true;
   let items = [];
 
   const syncSend = () => { sendButton.disabled = input.value.trim() === ''; };
   const close = () => {
+    if (form.hidden) return;
     form.hidden = true;
     documentReference.removeEventListener('pointerdown', closeOnOutsidePointer, true);
+    onClose();
   };
   function closeOnOutsidePointer(event) {
     if (!form.contains(event.target)) close();

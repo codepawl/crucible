@@ -18,6 +18,7 @@ import { STUDIO_CSS } from './studio-styles.js';
 import { AGENT_CHAT_CSS, createAgentPanel } from './studio-agent-chat.js';
 import { createApplyMenus } from './studio-apply-menu.js';
 import { createAgentContext } from './studio-agent-context.js';
+import { createNoteTool } from './studio-note-tool.js';
 import { createSubmenuRow, createViewportContextMenus, createViewportMenuOpening, openPopoverNearPointer, selectForContextMenu } from './studio-viewport-context-menu.js';
 import { fillCascadeMenu, wireMenuKeyboard } from './studio-cascade-menu.js';
 import { createVisibleTabsMenu } from './studio-visible-tabs.js';
@@ -2029,6 +2030,7 @@ export function createStudio(container, {
         announce('Edit mode moves the selection; leave it with Tab to rotate or scale.');
         return;
       }
+      noteTool?.setActive(false);
       controller.setTool(button.dataset.tool);
     });
   });
@@ -2141,6 +2143,9 @@ export function createStudio(container, {
   });
 
   const toolGroup = createElement(documentReference, 'div', { className: 'crucible-studio-group', attributes: { role: 'group', 'aria-label': 'Transform tool' } }, ...toolButtons);
+  const showToolPressed = () => toolButtons.forEach(button => button.setAttribute('aria-pressed', button.dataset.tool === controller.tool && !noteTool?.isActive() ? 'true' : 'false'));
+  const noteTool = createNoteTool({ host: globalThis.crucibleShell?.agentContext, controller, documentReference, createElement, createIcon, createIconButton, root, viewportElement, localCoordinates, announce, onActiveChange: showToolPressed });
+  if (noteTool) toolGroup.append(noteTool.button);
   const toolbarElement = createElement(
     documentReference,
     'div',
@@ -2153,14 +2158,14 @@ export function createStudio(container, {
     createElement(documentReference, 'div', { className: 'crucible-studio-group', attributes: { role: 'group', 'aria-label': 'Edit the scene' } }, addMenuButton, undoButton, redoButton),
     // Above the line: what changes the scene. Below it: what only shows or hides parts of Studio.
     createElement(documentReference, 'div', { className: 'crucible-studio-toolbar-rule', attributes: { role: 'separator', 'aria-orientation': 'horizontal' } }),
-    createElement(documentReference, 'div', { className: 'crucible-studio-group', attributes: { role: 'group', 'aria-label': 'Show or hide' } }, gridButton, frameGuideButton, seeThroughButton, panelToggles.leftButton, toggleDocksButton, panelToggles.agentButton),
+    createElement(documentReference, 'div', { className: 'crucible-studio-group', attributes: { role: 'group', 'aria-label': 'Show or hide' } }, gridButton, frameGuideButton, seeThroughButton, panelToggles.leftButton, toggleDocksButton),
   );
   const tooltip = createToolbarTooltip({ root, documentReference }, { toolButtons, meshModeButtons, meshObjectButton, proportionalButton, proportionalMenuButton, meshToolsButton, addMenuButton, undoButton, redoButton, gridButton, seeThroughButton, toggleDocksButton, leftPanelButton: panelToggles.leftButton, agentButton: panelToggles.agentButton, frameGuideButton, duplicateButton, deleteButton, frameButton }, {
     keyOf: actionId => keyLabel(keymap, actionId),
     lastKeyOf: actionId => lastKeyLabel(keymap, actionId),
     toolActions: TOOL_ACTION_BY_TOOL, meshModes: MESH_MODES,
   });
-  wireRovingFocusFallback(toolbarElement, [...toolButtons, addMenuButton, undoButton, redoButton, gridButton, frameGuideButton, seeThroughButton, panelToggles.leftButton, toggleDocksButton, panelToggles.agentButton], { vertical: true });
+  wireRovingFocusFallback(toolbarElement, [...toolButtons, ...(noteTool ? [noteTool.button] : []), addMenuButton, undoButton, redoButton, gridButton, frameGuideButton, seeThroughButton, panelToggles.leftButton, toggleDocksButton], { vertical: true });
 
   const { viewPresetButtons, projectionPillButton, viewCubeElement } = createViewChips({ documentReference, createElement, controller, announce, onPickView: preset => flyToView(preset) });
 
@@ -4601,7 +4606,7 @@ export function createStudio(container, {
 
   function syncUi() {
     const recipe = controller.exportRecipe();
-    toolButtons.forEach(button => button.setAttribute('aria-pressed', button.dataset.tool === controller.tool ? 'true' : 'false'));
+    showToolPressed();
     const editingMesh = Boolean(meshEditor?.active);
     root.dataset.meshEdit = editingMesh ? 'true' : 'false';
     meshModeGroup.hidden = !editingMesh;
