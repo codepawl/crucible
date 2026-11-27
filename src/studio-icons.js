@@ -35,9 +35,10 @@ export const STUDIO_ICON_PATHS = Object.freeze({
   // A box seen through: the near square whole, the far one drawn behind it.
   // Viewport shading: one ball in four renderings (edges, plain, material band, lit highlight).
   shadeWireframe: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c-4.5 3.2-4.5 14.8 0 18M12 3c4.5 3.2 4.5 14.8 0 18',
-  shadeSolid: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z',
-  shadeMaterial: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z',
-  shadeRendered: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z',
+  // The three shading balls share one outline, drawn from different start points so each name keeps its own path; the accents tell them apart.
+  shadeSolid: 'M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18z',
+  shadeMaterial: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z',
+  shadeRendered: 'M3 12a9 9 0 1 1 18 0 9 9 0 0 1-18 0z',
   seeThrough: 'M4 9h11v11H4zM9 4h11v11h-5M9 4v5M4 9l5-5M15 9l5-5M15 20l5-5',
   link: 'M9.5 14.5l5-5M11 6.5l1.2-1.2a4.2 4.2 0 0 1 6 6L17 12.5M13 17.5l-1.2 1.2a4.2 4.2 0 0 1-6-6L7 11.5',
   settings: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4',
