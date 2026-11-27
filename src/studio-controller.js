@@ -1,3 +1,4 @@
+import { sceneOutputOf } from './scene-output.js';
 import { mat4, quat, vec3 } from 'gl-matrix';
 import { createSceneBoundsCache, measureSceneBounds } from './studio-scene-bounds.js';
 import { applyProjection, cameraFieldOfView } from './camera.js';
@@ -56,6 +57,7 @@ const SCENE_RECORD_PANELS = Object.freeze({
   quality: Object.freeze({ kind: 'quality', record: 'environment', motionKind: null }),
   effects: Object.freeze({ kind: 'effects', record: 'effects', motionKind: 'effects' }),
   shadow: Object.freeze({ kind: 'shadow', record: 'shadow', motionKind: null }),
+  output: Object.freeze({ kind: 'output', record: 'output', motionKind: null }),
 });
 const SHOT_NAME_PATTERN =/^[A-Za-z0-9_-]{1,24}$/;
 const AUTO_KEY_DEFAULT = true;
@@ -2793,6 +2795,17 @@ export function createStudioController({
     return structuredClone(currentScene.exportRecipe().shadow);
   }
 
+  /** Sets the output size or frame rate as one undo step; the fields not given keep the scene's current output. */
+  function updateSceneOutput(patch) {
+    if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
+      throw new TypeError('updateSceneOutput expects a patch object such as { width: 1080, height: 1920 }.');
+    }
+    if (Object.keys(patch).length === 0) return sceneOutputOf(currentScene.exportRecipe());
+    applySceneOperations([{ type: 'set-output', output: { ...sceneOutputOf(currentScene.exportRecipe()), ...patch } }]);
+    notify({ kind: 'look' });
+    return sceneOutputOf(currentScene.exportRecipe());
+  }
+
   function setSunAngles({ azimuthDegrees, elevationDegrees, keyIntensity } = {}) {
     const currentEnvironment = currentScene.exportRecipe().environment ?? {};
     const currentAngles = directionToSunAngles(currentEnvironment.lightDirection);
@@ -3303,6 +3316,7 @@ export function createStudioController({
     applyMaterialsPreset,
     updateLook,
     updateSceneShadow,
+    updateSceneOutput,
     setSunAngles,
     orbitCamera,
     updateCamera,

@@ -1,0 +1,1 @@
+- A scene keeps its render size and frame rate as `recipe.output` (`set-output`), shown in Studio's Render tab under Output with 1080p, 4K and 9:16 presets; Save PNG renders at that size, and a render job takes it for any size or fps it leaves out.

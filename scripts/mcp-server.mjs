@@ -972,6 +972,7 @@ const recipe = z.strictObject({
   postPassesAntialias: z.enum(['fxaa', 'off']).optional(),
   pixelGrid: z.record(z.string(), z.unknown()).nullable().optional().describe('{width,height,pad}: low-res pixel-art render.'),
   game: gameReference.nullable().optional(),
+  output: z.record(z.string(), z.unknown()).nullable().optional().describe('{width,height,fps}: job default.'),
 }).describe('Bounded scene recipe; the backend validates it.');
 const assetRecipe = z.strictObject({
   format: z.literal('crucible.asset'),

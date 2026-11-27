@@ -2867,7 +2867,7 @@ test('the Export workspace holds an image, a model and a web pack, each with its
   const factTexts = kind => groups.find(group => group.dataset.kind === kind).querySelectorAll('.crucible-studio-export-fact').map(fact => fact.textContent);
   assert.ok(factTexts('model').some(text => /parts?$/.test(text)) && factTexts('model').some(text => /triangles$/.test(text)), 'the model names its parts and triangles');
   assert.deepEqual(factTexts('pack'), [factTexts('model')[0], 'motion left out'], 'the pack names its parts and what a static snapshot leaves out');
-  assert.deepEqual(factTexts('image'), ['', '640 × 360'], 'the image shows its shape and names its size in pixels');
+  assert.deepEqual(factTexts('image'), ['', '1920 × 1080'], 'the image shows the shape of the output and names its size in pixels');
 
   byText(ui.root, 'Save PNG').click();
   await ui.dom.settle();
@@ -4801,7 +4801,7 @@ test('a selected light takes the World tab alone, and the world groups return wi
   assert.deepEqual(hiddenGroups('look'), [false, false]);
   selectSceneObjectRow(ui, 'point:0');
   assert.deepEqual(hiddenGroups('look'), [false, true], 'the world groups leave while a light is selected');
-  assert.deepEqual(hiddenGroups('render'), [false, false], 'the Render tab keeps its quality and shadow groups');
+  assert.deepEqual(hiddenGroups('render'), [false, false, false], 'the Render tab keeps its output, quality and shadow groups');
   ui.controller.selectSceneObject('sun');
   assert.deepEqual(hiddenGroups('look'), [false, false]);
 });

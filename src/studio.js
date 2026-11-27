@@ -42,6 +42,8 @@ import { createPanelRail } from './studio-panel-rail.js';
 import { createInputMethodGuard, watchCanvasFocusSource } from './studio-keyboard-guards.js';
 import { attachNumberScrub } from './studio-number-scrub.js';
 import { attachRangeSliders } from './studio-range-slider.js';
+import { drawAtOutputSize } from './studio-output-capture.js';
+import { sceneOutputOf } from './scene-output.js';
 import { leadWithActionIcon, STUDIO_ACTION_ICONS, STUDIO_BRAND_ICON_NAMES, STUDIO_FILLED_ICON_NAMES, STUDIO_ICON_ACCENTS, STUDIO_LIGHT_ICONS, STUDIO_NOTICE_ICONS, STUDIO_PRIMITIVE_ICONS, studioIconPath } from './studio-icons.js';
 import { createPropertyLine, createPropertyPanel } from './studio-property-panel.js';
 import './studio-features.js';
@@ -2461,6 +2463,7 @@ export function createStudio(container, {
   const worldPanel = createLookPanel(() => 'world');
   const shadowPanel = createLookPanel(() => 'shadow');
   const qualityPanel = createLookPanel(() => 'quality');
+  const outputPanel = createLookPanel(() => 'output', { opensFirstGroup: true });
   // The world groups describe the whole scene, so a selected light's panel takes the World tab alone.
   const scenePanels = [worldPanel];
   const viewTransformSelect = createElement(
@@ -2481,7 +2484,7 @@ export function createStudio(container, {
   const rowsBody = (...children) => createElement(documentReference, 'div', { className: 'crucible-studio-panel-body crucible-studio-panel-rows' }, ...children);
   const lookPanelBody = rowsBody(createElement(documentReference, 'div', { className: 'crucible-studio-chips crucible-studio-chips-row crucible-studio-setup-row-chips', attributes: { role: 'group', 'aria-label': 'Lighting setup' } }, ...setupButtons), lightPanel.element, worldPanel.element);
   const effectsPanelBody = rowsBody(effectsPanel.element);
-  const renderPanelBody = rowsBody(qualityPanel.element, shadowPanel.element);
+  const renderPanelBody = rowsBody(outputPanel.element, qualityPanel.element, shadowPanel.element);
 
   // Tab 4: Camera Panel
   const lensChips = STUDIO_LENS_PRESETS.map(millimetres => {
@@ -3670,11 +3673,17 @@ export function createStudio(container, {
     exportPanel.showResult(kindId, { ok: false, text: error.message });
   }
 
+  // The saved still is drawn at the scene's output size (Render ▸ Output), not at the size of the viewport.
+  function captureOutputStill() {
+    const output = sceneOutputOf({ output: controller.scene.output });
+    return drawAtOutputSize({ canvas, controller, renderer, output, draw: () => ({ dataUrl: capturePngDataUrl(), width: canvas.width, height: canvas.height }) });
+  }
+
   exportPanel.onAction('image', async () => {
     try {
-      const dataUrl = capturePngDataUrl();
+      const { dataUrl, width, height } = captureOutputStill();
       const baseName = activeFileName.replace(/\.(scene\.)?json$/i, '') || 'crucible-render';
-      const detail = [`${canvas.width} × ${canvas.height}`, formatFileSize(dataUrlByteLength(dataUrl))];
+      const detail = [`${width} × ${height}`, formatFileSize(dataUrlByteLength(dataUrl))];
       if (desktop?.savePng) {
         const response = await desktop.savePng({ dataUrl, suggestedName: `${baseName}.png` });
         if (!response?.canceled) {
@@ -4706,7 +4715,8 @@ export function createStudio(container, {
 
   function syncExportFacts() {
     const scene = controller.scene;
-    exportPanel.showFacts('image', [{ frame: [canvas.width, canvas.height] }, { text: `${canvas.width} × ${canvas.height}` }]);
+    const output = sceneOutputOf({ output: scene.output });
+    exportPanel.showFacts('image', [{ frame: [output.width, output.height] }, { text: `${output.width} × ${output.height}` }]);
     const sceneKey = currentSceneKey();
     if (exportFactsSceneKey === sceneKey) return;
     exportFactsSceneKey = sceneKey;
@@ -4740,6 +4750,7 @@ export function createStudio(container, {
     effectsPanel.sync();
     shadowPanel.sync();
     qualityPanel.sync();
+    outputPanel.sync();
     const lightSelected = selectedLightKey() !== null;
     for (const panel of scenePanels) {
       panel.element.hidden = lightSelected;

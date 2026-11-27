@@ -44,6 +44,7 @@ function poseEditNodeIds(operations) {
 }
 export { normalizeAgentLook, resolveAgentShadow } from './agent-look.js';
 import { OWN_SECTIONS as NULLABLE_SECTION_OPERATIONS } from './agent-apply-report.js';
+import { normalizeSceneOutput } from './scene-output.js';
 export { describeApplication } from './agent-apply-report.js';
 export {
   needsMeshBooleans, loadMeshBooleans, meshBooleansLoaded, setManifoldModuleLoader,
@@ -1274,7 +1275,7 @@ const NORMALIZED_NODES = new WeakSet();
 
 function normalizeRecipe(input, limits, { alreadyCopied = false } = {}) {
   let recipe = alreadyCopied ? input : copiedJson(input, limits.maxRecipeBytes);
-  knownKeys(recipe, ['format', 'schemaVersion', 'geometries', 'materials', 'nodes', 'armatures', 'camera', 'environment', 'effects', 'shadow', 'motion', 'physics', 'cloth', 'timeline', 'particles', 'bake', 'postPasses', 'postPassesAntialias', 'pixelGrid', 'game'], 'recipe');
+  knownKeys(recipe, ['format', 'schemaVersion', 'geometries', 'materials', 'nodes', 'armatures', 'camera', 'environment', 'effects', 'shadow', 'motion', 'physics', 'cloth', 'timeline', 'particles', 'bake', 'postPasses', 'postPassesAntialias', 'pixelGrid', 'game', 'output'], 'recipe');
   if (recipe.format !== 'crucible.scene' || recipe.schemaVersion !== 1) {
     throw invalidField(recipe.format !== 'crucible.scene' ? 'format' : 'schemaVersion', recipe.format !== 'crucible.scene' ? recipe.format : recipe.schemaVersion, recipe.format !== 'crucible.scene' ? '"crucible.scene"' : '1');
   }
@@ -1373,6 +1374,10 @@ function normalizeRecipe(input, limits, { alreadyCopied = false } = {}) {
     if (!Object.hasOwn(recipe, section)) continue;
     if (recipe[section] === null) delete recipe[section];
     else recipe[section] = agentSceneModule(moduleName)[normalizer](recipe[section], extra);
+  }
+  if (Object.hasOwn(recipe, 'output')) {
+    if (recipe.output === null) delete recipe.output;
+    else recipe.output = normalizeSceneOutput(recipe.output);
   }
   if (alreadyCopied) {
     // The input was checked JSON and each step above returns checked JSON, so only the size can have grown.
@@ -2706,6 +2711,9 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
     },
     get postPasses() {
       return structuredClone(state.recipe.postPasses ?? []);
+    },
+    get output() {
+      return state.recipe.output ? { ...state.recipe.output } : null;
     },
     get pixelGrid() {
       return state.recipe.pixelGrid ? { ...state.recipe.pixelGrid } : null;

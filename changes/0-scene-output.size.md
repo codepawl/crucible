@@ -1,0 +1,2 @@
+- tool:scene_create: the recipe gains its output record (width, height, fps), so a scene carries the size and frame rate its renders and Studio export use; it is one loose field like pixelGrid, and the fields are listed in scene_capabilities.
+- tool-total: the same output record in the scene_create recipe and the set-output entry of the folded scene_apply operations.

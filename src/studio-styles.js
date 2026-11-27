@@ -2180,6 +2180,9 @@ export const STUDIO_CSS = `
 .crucible-studio-prop > select {
   min-block-size: 28px;
   padding-block: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .crucible-studio-prop > input:is([type="number"], [data-length="true"]) {
   padding-inline-end: var(--studio-number-inset);

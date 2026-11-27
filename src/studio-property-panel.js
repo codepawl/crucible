@@ -84,6 +84,7 @@ export function createPropertyPanel({ documentReference, controller, announce, b
     quality: (key, patch) => controller.updateLook({ environment: patch }),
     effects: (key, patch) => controller.updateLook({ effects: patch }),
     shadow: (key, patch) => controller.updateSceneShadow(patch),
+    output: (key, patch) => controller.updateSceneOutput(patch),
   };
 
   function writePatch(key, kind, patch) {

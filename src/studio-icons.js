@@ -173,6 +173,7 @@ export const STUDIO_PROPERTY_SECTION_ICONS = Object.freeze({
   effects: 'agent',
   sceneShadow: 'shadow',
   quality: 'speed',
+  output: 'image',
 });
 // The mark a status notice leads with; its shape differs per outcome.
 export const STUDIO_NOTICE_ICONS = Object.freeze({ success: 'check', warning: 'warning', error: 'error', info: 'info' });
