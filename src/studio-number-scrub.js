@@ -85,8 +85,24 @@ export function attachNumberScrub(root, { documentReference, beginGesture = () =
     if (press && event.target === press.input) event.preventDefault();
   }
 
+  // While no button is held, the field marks which arrow the pointer is over, so that arrow can look and point like a button.
+  function markArrowUnderPointer(event) {
+    const input = event.target;
+    if (!isScrubField(input) || documentReference.activeElement === input) return;
+    const side = arrowSideAt(input, event.clientX);
+    if (side === null) delete input.dataset.scrubArrow;
+    else input.dataset.scrubArrow = side < 0 ? 'start' : 'end';
+  }
+
+  function clearArrowMark(event) {
+    if (event.target?.dataset?.scrubArrow) delete event.target.dataset.scrubArrow;
+  }
+
   function onPointerMove(event) {
-    if (!press) return;
+    if (!press) {
+      markArrowUnderPointer(event);
+      return;
+    }
     const travel = event.clientX - press.startX;
     if (!press.dragging && Math.abs(travel) < NUMBER_SCRUB.dragThreshold) return;
     if (!press.dragging) {
@@ -122,32 +138,57 @@ export function attachNumberScrub(root, { documentReference, beginGesture = () =
   root.addEventListener('pointermove', onPointerMove);
   root.addEventListener('pointerup', onPointerUp);
   root.addEventListener('pointercancel', onPointerUp);
+  root.addEventListener('pointerout', clearArrowMark);
   return () => {
     root.removeEventListener('pointerdown', onPointerDown, true);
     root.removeEventListener('mousedown', onMouseDown, true);
     root.removeEventListener('pointermove', onPointerMove);
     root.removeEventListener('pointerup', onPointerUp);
     root.removeEventListener('pointercancel', onPointerUp);
+    root.removeEventListener('pointerout', clearArrowMark);
   };
 }
 
 // The arrows are drawn into the field's own background while the pointer rests on it, so no field needs extra elements: each is
-// two small squares cut on the diagonal, the way the choice fields draw theirs.
+// two small squares cut on the diagonal, the way the choice fields draw theirs. The arrow under the pointer is a button: it gets
+// a pad behind it, full ink and the hand cursor, and a click on it steps the value once.
 registerStudioStyle(`
 .crucible-studio :is(input[type="number"], input[data-length="true"], input[data-scrub="true"]):not(:focus, :disabled, [readonly]) { cursor: ew-resize; }
-/* The arrows sit 4px in from each end and are 4px wide, so text that starts at the left keeps clear of the left one. */
-.crucible-studio :is(input[type="number"], input[data-length="true"], input[data-scrub="true"]) { padding-inline-start: 14px; }
+.crucible-studio :is(input[type="number"], input[data-length="true"], input[data-scrub="true"])[data-scrub-arrow]:not(:focus, :disabled, [readonly]) { cursor: pointer; }
+/* The arrows sit 5px in from each end and are 5px wide, so text that starts at the left keeps clear of the left one. */
+.crucible-studio :is(input[type="number"], input[data-length="true"], input[data-scrub="true"]) {
+  padding-inline-start: 16px;
+  appearance: textfield;
+  -moz-appearance: textfield;
+  --scrub-start-ink: var(--studio-muted);
+  --scrub-end-ink: var(--studio-muted);
+  --scrub-start-pad: transparent;
+  --scrub-end-pad: transparent;
+}
+/* Studio draws its own step arrows, so the browser's up and down spinner never shows. */
+.crucible-studio input[type="number"]::-webkit-inner-spin-button,
+.crucible-studio input[type="number"]::-webkit-outer-spin-button { appearance: none; margin: 0; }
+.crucible-studio :is(input[type="number"], input[data-length="true"], input[data-scrub="true"])[data-scrub-arrow="start"] {
+  --scrub-start-ink: var(--studio-text);
+  --scrub-start-pad: color-mix(in srgb, var(--studio-text) 12%, transparent);
+}
+.crucible-studio :is(input[type="number"], input[data-length="true"], input[data-scrub="true"])[data-scrub-arrow="end"] {
+  --scrub-end-ink: var(--studio-text);
+  --scrub-end-pad: color-mix(in srgb, var(--studio-text) 12%, transparent);
+}
 @media (hover: hover) {
   .crucible-studio :is(input[type="number"], input[data-length="true"], input[data-scrub="true"]):not(:focus, :disabled, [readonly]):hover,
   .crucible-studio :is(input[type="number"], input[data-length="true"], input[data-scrub="true"])[data-scrubbing="true"] {
     background-image:
-      linear-gradient(to top left, var(--studio-muted) 50%, transparent 50%),
-      linear-gradient(to bottom left, var(--studio-muted) 50%, transparent 50%),
-      linear-gradient(to top right, var(--studio-muted) 50%, transparent 50%),
-      linear-gradient(to bottom right, var(--studio-muted) 50%, transparent 50%);
-    background-size: 4px 4px;
+      linear-gradient(to top left, var(--scrub-start-ink) 50%, transparent 50%),
+      linear-gradient(to bottom left, var(--scrub-start-ink) 50%, transparent 50%),
+      linear-gradient(to top right, var(--scrub-end-ink) 50%, transparent 50%),
+      linear-gradient(to bottom right, var(--scrub-end-ink) 50%, transparent 50%),
+      linear-gradient(var(--scrub-start-pad), var(--scrub-start-pad)),
+      linear-gradient(var(--scrub-end-pad), var(--scrub-end-pad));
+    background-size: 5px 5px, 5px 5px, 5px 5px, 5px 5px, 16px 100%, 16px 100%;
     background-repeat: no-repeat;
-    background-position: left 4px top calc(50% - 2px), left 4px top calc(50% + 2px), right 4px top calc(50% - 2px), right 4px top calc(50% + 2px);
+    background-position: left 5px top calc(50% - 2.5px), left 5px top calc(50% + 2.5px), right 5px top calc(50% - 2.5px), right 5px top calc(50% + 2.5px), left top, right top;
   }
 }
 `);

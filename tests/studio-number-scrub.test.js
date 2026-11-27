@@ -75,6 +75,19 @@ test('a click on either end steps the value once, and a length keeps its unit', 
   assert.deepEqual(ui.record.gestures, [], 'a single step needs no gesture');
 });
 
+test('the arrow under a resting pointer is marked as a button, and the mark clears off the arrows and off the field', testContext => {
+  const ui = mountField(testContext, { type: 'number', step: '1', value: '3' });
+  dispatch(ui.input, 'pointermove', { clientX: 100 + NUMBER_SCRUB.arrowZone - 2 });
+  assert.equal(ui.input.dataset.scrubArrow, 'start');
+  dispatch(ui.input, 'pointermove', { clientX: 218 });
+  assert.equal(ui.input.dataset.scrubArrow, 'end');
+  dispatch(ui.input, 'pointermove', { clientX: 160 });
+  assert.equal(ui.input.dataset.scrubArrow, undefined, 'the middle of the field drags, so it is not a button');
+  dispatch(ui.input, 'pointermove', { clientX: 218 });
+  dispatch(ui.input, 'pointerout', {});
+  assert.equal(ui.input.dataset.scrubArrow, undefined);
+});
+
 test('a field being typed in keeps the pointer, and the arrows are drawn only on a resting, unfocused field', testContext => {
   const ui = mountField(testContext, { type: 'number', step: '1', value: '3' });
   ui.dom.document.activeElement = ui.input;
