@@ -52,10 +52,12 @@ registerStudioStyle(`
   font-size: 12px;
   text-align: center;
 }
-.crucible-studio-assist-kinds { display: flex; flex-wrap: wrap; align-items: center; gap: var(--studio-space-4); }
-.crucible-studio-assist-kinds-title { margin-inline-end: auto; font-size: 12px; font-weight: 600; }
+.crucible-studio-assist-kinds { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--studio-space-4); }
+.crucible-studio-assist-kinds-title { grid-column: 1 / -1; font-size: 12px; font-weight: 600; }
 .crucible-studio button.crucible-studio-assist-kind {
   display: inline-flex;
+  justify-content: center;
+  min-inline-size: 0;
   align-items: center;
   gap: var(--studio-space-4);
   min-block-size: 28px;
