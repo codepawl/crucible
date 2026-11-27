@@ -3618,6 +3618,10 @@ export const STUDIO_CSS = `
   background: var(--studio-panel);
   pointer-events: auto;
 }
+/* In the desktop app the docked bar is the title bar, so it keeps clear of the window buttons on its right. */
+.crucible-studio[data-desktop="true"][data-floating="false"]:not([data-compact="true"]) .crucible-studio-menubar {
+  padding-inline-end: 146px;
+}
 .crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-menubar .crucible-studio-island {
   border-color: transparent;
   border-radius: 0;
