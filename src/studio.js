@@ -37,6 +37,7 @@ import { createStudioDiagnostics, describeStudioEnvironment, watchStudioDiagnost
 import { STUDIO_GIZMO_PIXELS, STUDIO_PREFERENCE_CHOICES, STUDIO_PREFERENCE_DEFAULTS, loadStudioPreferences, normalizeStudioPreferences, saveStudioPreferences } from './studio-preferences.js';
 import { createOutlineMask } from './studio-outline-mask.js';
 import { createPanelGrips } from './studio-panel-grips.js';
+import { createPanelRail } from './studio-panel-rail.js';
 import { leadWithActionIcon, STUDIO_ACTION_ICONS, STUDIO_BRAND_ICON_NAMES, STUDIO_FILLED_ICON_NAMES, STUDIO_ICON_ACCENTS, STUDIO_LIGHT_ICONS, STUDIO_NOTICE_ICONS, STUDIO_PRIMITIVE_ICONS, studioIconPath } from './studio-icons.js';
 import { createPropertyLine, createPropertyPanel } from './studio-property-panel.js';
 import './studio-features.js';
@@ -3099,6 +3100,8 @@ export function createStudio(container, {
     readPreferences: () => preferences,
     changePreferences: setPreferences,
   });
+  const panelRail = createPanelRail({ documentReference, createElement, createIconButton, sideColumn, outlinerDock, inspectorTabList: tabListElement, readPreferences: () => preferences, changePreferences: setPreferences });
+  outlinerDock.querySelector('.crucible-studio-dock-head').append(panelRail.foldButton);
 
   function showPanelMinimized(button, datasetName, panelName, minimized) {
     root.dataset[datasetName] = minimized ? 'true' : 'false';

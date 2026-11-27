@@ -1405,8 +1405,8 @@ export const STUDIO_CSS = `
 .crucible-studio-dock-head {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 8px 4px 12px;
+  gap: 4px;
+  padding: 4px 4px 0 12px;
   font-family: var(--studio-font-heading);
   font-weight: 600;
   font-size: 13px;
@@ -1446,6 +1446,16 @@ export const STUDIO_CSS = `
   font-size: 12px;
 }
 .crucible-studio-dock-head .crucible-studio-spacer { flex: 1 1 auto; }
+/* The head's buttons sit close together, as a toolbar's do, so the title keeps the room. */
+@media (pointer: fine) {
+  .crucible-studio .crucible-studio-dock-head > button[data-icon] {
+    inline-size: 28px;
+    min-inline-size: 28px;
+    block-size: 28px;
+    min-block-size: 28px;
+  }
+}
+.crucible-studio-dock-title + .crucible-studio-selection-count { margin-inline-start: 6px; }
 .crucible-studio-filter .crucible-studio-icon {
   position: absolute;
   inset-inline-start: 8px;

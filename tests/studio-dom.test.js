@@ -3153,6 +3153,8 @@ test('Settings change the snap, the handles and what the viewport shows, and are
     sceneHeight: 0,
     propertiesHeight: 0,
     agentHeight: 0,
+    panelRailed: false,
+    leftPanelRailed: false,
     sceneMinimized: false,
     propertiesMinimized: false,
     historyVisible: false,
@@ -3219,7 +3221,7 @@ test('Scene and Properties share one column and the Scene head carries its icons
   const ui = mountStudio(testContext);
   const side = ui.root.querySelector('.crucible-studio-side');
   const docks = side.children.map(child => child.getAttribute('aria-label'));
-  assert.deepEqual(docks, ['Panel width', 'Scene outliner', 'Scene card height', 'Scene inspector', 'History']);
+  assert.deepEqual(docks, ['Panel width', 'Folded panel', 'Scene outliner', 'Scene card height', 'Scene inspector', 'History']);
   const head = side.querySelector('.crucible-studio-dock-head');
   assert.ok(head.querySelector('.crucible-studio-dock-title').querySelector('svg'));
   const sideRule = STUDIO_CSS.slice(STUDIO_CSS.indexOf('.crucible-studio-side {'), STUDIO_CSS.indexOf('.crucible-studio-side > .crucible-studio-dock {'));
@@ -3415,9 +3417,10 @@ test('the panel column resizes by dragging its grips or with the arrow keys, ins
   dispatch(widthGrip, 'pointerup', { clientX: -900 });
   assert.equal(ui.studio.preferences.panelWidth, 520, 'the column stops at its widest');
   dispatch(widthGrip, 'pointerdown', { clientX: 0 });
-  dispatch(widthGrip, 'pointermove', { clientX: 900 });
-  dispatch(widthGrip, 'pointerup', { clientX: 900 });
-  assert.equal(ui.studio.preferences.panelWidth, 240, 'and at its narrowest');
+  dispatch(widthGrip, 'pointermove', { clientX: 330 });
+  dispatch(widthGrip, 'pointerup', { clientX: 330 });
+  assert.equal(ui.studio.preferences.panelWidth, 240, 'and at its narrowest, short of the fold');
+  assert.equal(ui.studio.preferences.panelRailed, false);
 
   const widen = dispatch(widthGrip, 'keydown', { key: 'ArrowLeft' });
   assert.equal(widen.defaultPrevented, true);

@@ -36,6 +36,9 @@ export const STUDIO_SNAP_STEP_RANGES = Object.freeze({
 
 export const STUDIO_PANEL_WIDTH = Object.freeze({ least: 240, most: 520, initial: 284 });
 
+// A docked column folded to icons is this wide; a drag folds or unfolds it once it goes this far past the narrowest width.
+export const STUDIO_PANEL_RAIL = Object.freeze({ width: 56, snapPixels: 80 });
+
 // The Scene card's share of the panel column, in percent. Zero leaves it as tall as its rows need.
 export const STUDIO_SCENE_SHARE = Object.freeze({ least: 15, most: 75, automatic: 0 });
 
@@ -92,6 +95,9 @@ export const STUDIO_PREFERENCE_DEFAULTS = Object.freeze({
   sceneHeight: STUDIO_CARD_SIZE.automatic,
   propertiesHeight: STUDIO_CARD_SIZE.automatic,
   agentHeight: STUDIO_CARD_SIZE.automatic,
+  // A docked column folded to a strip of icons (studio-panel-rail.js).
+  panelRailed: false,
+  leftPanelRailed: false,
   sceneMinimized: false,
   propertiesMinimized: false,
   historyVisible: false,

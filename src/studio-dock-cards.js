@@ -4,6 +4,7 @@
 // the way the right one does. Its width is the `leftPanelWidth` preference.
 import { STUDIO_PANEL_WIDTH, STUDIO_PREFERENCE_DEFAULTS } from './studio-preferences.js';
 import { registerStudioStyle } from './studio-registry.js';
+import { railAfterDrag } from './studio-panel-rail.js';
 
 const WIDTH_KEY_STEP = 16;
 const DOCK_CARD_SIDES = Object.freeze(['left', 'right']);
@@ -23,6 +24,14 @@ registerStudioStyle(`
   pointer-events: none;
   z-index: 4;
 }
+.crucible-studio[data-floating="false"]:not([data-compact="true"])[data-left-dock="true"][data-left-panel-railed="true"] {
+  --studio-dock-left: var(--studio-panel-rail-width);
+}
+.crucible-studio[data-floating="false"]:not([data-compact="true"])[data-left-panel-railed="true"] .crucible-studio-side-left {
+  padding: 8px 6px;
+}
+.crucible-studio[data-floating="false"]:not([data-compact="true"])[data-left-panel-railed="true"] .crucible-studio-side-left > .crucible-studio-dock-card { display: none; }
+.crucible-studio-side [data-panel-fold="left"] { display: none; }
 .crucible-studio-side-left[hidden],
 .crucible-studio-dock-card[hidden] { display: none; }
 .crucible-studio-side-left > .crucible-studio-dock {
@@ -109,6 +118,7 @@ export function createDockCards({ documentReference, createElement, createIcon, 
   let leftHiddenByPerson = false;
 
   function showWidth(sizes) {
+    root.dataset.leftPanelRailed = sizes.leftPanelRailed ? 'true' : 'false';
     root.style?.setProperty?.('--studio-left-width', `${sizes.leftPanelWidth}px`);
     widthGrip.setAttribute('aria-valuenow', String(sizes.leftPanelWidth));
   }
@@ -117,7 +127,20 @@ export function createDockCards({ documentReference, createElement, createIcon, 
     return Array.from(leftColumn.querySelectorAll('.crucible-studio-dock-card')).some(card => !card.hasAttribute('hidden'));
   }
 
+  // Folded, the column is one icon per card; a press on one opens the column.
+  const rail = createElement(documentReference, 'div', { className: 'crucible-studio-panel-rail', dataset: { side: 'left' }, attributes: { role: 'group', 'aria-label': 'Folded left panel' } });
+  leftColumn.append(rail);
+  function syncRail() {
+    const cards = Array.from(leftColumn.querySelectorAll('.crucible-studio-dock-card')).filter(card => !card.hasAttribute('hidden'));
+    rail.replaceChildren(...cards.map(card => {
+      const button = createIconButton(documentReference, card.dataset.icon || 'panelLeft', card.getAttribute('aria-label'));
+      button.addEventListener('click', () => changePreferences({ leftPanelRailed: false }));
+      return button;
+    }));
+  }
+
   function syncColumn() {
+    syncRail();
     const shown = holdsLeftCard() && !leftHiddenByPerson;
     leftColumn.toggleAttribute('hidden', !shown);
     root.dataset.leftDock = shown ? 'true' : 'false';
@@ -161,23 +184,26 @@ export function createDockCards({ documentReference, createElement, createIcon, 
   let drag = null;
   widthGrip.addEventListener('pointerdown', event => {
     if (event.button !== 0) return;
-    drag = { pointerId: event.pointerId, clientX: event.clientX, start: readPreferences().leftPanelWidth, latest: null };
+    const preferences = readPreferences();
+    drag = { pointerId: event.pointerId, clientX: event.clientX, start: { width: preferences.leftPanelWidth, railed: preferences.leftPanelRailed }, latest: null };
     widthGrip.setPointerCapture?.(event.pointerId);
     widthGrip.dataset.dragging = 'true';
     event.preventDefault();
   });
   widthGrip.addEventListener('pointermove', event => {
     if (!drag || event.pointerId !== drag.pointerId) return;
-    drag.latest = drag.start + (event.clientX - drag.clientX);
-    const clamped = Math.round(Math.min(STUDIO_PANEL_WIDTH.most, Math.max(STUDIO_PANEL_WIDTH.least, drag.latest)));
-    showWidth({ leftPanelWidth: clamped });
+    // The column is on the left, so its inner edge moving right makes it wider.
+    const { railed, width } = railAfterDrag(drag.start, event.clientX - drag.clientX);
+    drag.latest = { leftPanelRailed: railed, leftPanelWidth: width };
+    const clamped = Math.round(Math.min(STUDIO_PANEL_WIDTH.most, Math.max(STUDIO_PANEL_WIDTH.least, width)));
+    showWidth({ leftPanelWidth: clamped, leftPanelRailed: railed });
   });
   const finishDrag = event => {
     if (!drag || event.pointerId !== drag.pointerId) return;
     const latest = drag.latest;
     drag = null;
     delete widthGrip.dataset.dragging;
-    if (latest !== null) changePreferences({ leftPanelWidth: latest });
+    if (latest !== null) changePreferences(latest);
   };
   widthGrip.addEventListener('pointerup', finishDrag);
   widthGrip.addEventListener('pointercancel', finishDrag);
@@ -188,9 +214,11 @@ export function createDockCards({ documentReference, createElement, createIcon, 
     event.stopPropagation();
     changePreferences({ leftPanelWidth: readPreferences().leftPanelWidth + direction * WIDTH_KEY_STEP });
   });
-  widthGrip.addEventListener('dblclick', () => changePreferences({ leftPanelWidth: STUDIO_PREFERENCE_DEFAULTS.leftPanelWidth }));
+  widthGrip.addEventListener('dblclick', () => changePreferences({ leftPanelWidth: STUDIO_PREFERENCE_DEFAULTS.leftPanelWidth, leftPanelRailed: false }));
 
   function buildCard({ id, title, icon, element }) {
+    const foldButton = createIconButton(documentReference, 'panelLeft', 'Fold the panel to icons', { dataset: { panelFold: 'left' } });
+    foldButton.addEventListener('click', () => changePreferences({ leftPanelRailed: true }));
     const minimizeButton = createIconButton(documentReference, 'minimize', `Minimize ${title}`, { attributes: { 'aria-expanded': 'true' } });
     const body = createElement(documentReference, 'div', { className: 'crucible-studio-dock-body' }, element);
     const head = createElement(
@@ -200,8 +228,9 @@ export function createDockCards({ documentReference, createElement, createIcon, 
       createElement(documentReference, 'span', { className: 'crucible-studio-dock-title' }, icon ? createIcon(documentReference, icon) : '', createElement(documentReference, 'span', { textContent: title })),
       createElement(documentReference, 'span', { className: 'crucible-studio-spacer' }),
       minimizeButton,
+      foldButton,
     );
-    const card = createElement(documentReference, 'aside', { className: 'crucible-studio-dock crucible-studio-dock-card', dataset: { card: id }, attributes: { 'aria-label': title } }, head, body);
+    const card = createElement(documentReference, 'aside', { className: 'crucible-studio-dock crucible-studio-dock-card', dataset: { card: id, icon }, attributes: { 'aria-label': title } }, head, body);
     function setMinimized(minimized) {
       minimizedById.set(id, minimized);
       card.dataset.minimized = minimized ? 'true' : 'false';
