@@ -4,6 +4,8 @@ import { EMPTY_SELECT_CSS } from './studio-empty-select.js';
 import { MATERIAL_SWATCHES_CSS } from './studio-material-swatches.js';
 import { MODIFIER_CSS } from './studio-modifier-styles.js';
 import { STUDIO_NUMPAD_CSS } from './studio-numpad.js';
+import { STUDIO_VIEWPORT_BARS_CSS } from './studio-viewport-bars.js';
+import { STUDIO_SHADING_CHOOSER_CSS } from './studio-shading-chooser.js';
 import { STUDIO_MOTION_CSS } from './studio-motion-styles.js';
 // Studio is one full-bleed viewport with floating islands on top: the scene keeps the screen.
 export const STUDIO_CSS = `
@@ -1588,8 +1590,8 @@ export const STUDIO_CSS = `
 .crucible-studio-status {
   position: absolute;
   inset-inline-start: 50%;
-  /* Under the top bar: the workspace tabs hold its centre. */
-  inset-block-start: var(--studio-top);
+  /* Under the top bar, and under the transform bar that holds the top of the viewport's centre. */
+  inset-block-start: calc(var(--studio-top) + 54px);
   transform: translateX(-50%);
   max-inline-size: calc(100% - 420px);
   margin: 0;
@@ -2527,7 +2529,7 @@ export const STUDIO_CSS = `
 }
 .crucible-studio[data-compact="true"] .crucible-studio-shots { display: none; }
 .crucible-studio[data-compact="true"] .crucible-studio-status {
-  inset-block-start: var(--studio-top);
+  inset-block-start: calc(var(--studio-top) + 54px);
   max-inline-size: calc(100% - 140px);
 }
 .crucible-studio[data-compact="true"] button.crucible-studio-filepill { max-inline-size: 190px; }
@@ -3551,6 +3553,7 @@ export const STUDIO_CSS = `
    leave, so the scene is drawn at that size and nothing lies over it. Below the compact width the panels float. */
 .crucible-studio[data-floating="false"]:not([data-compact="true"]) {
   --studio-dock-bar: 52px;
+  --studio-rail: 0px;
   --studio-dock-side: min(var(--studio-side-width, 284px), calc(100% - var(--studio-rail) - 160px));
 }
 .crucible-studio[data-floating="false"][data-outliner-collapsed="true"][data-inspector-collapsed="true"][data-history-collapsed="true"]:not([data-agent-collapsed="false"]) {
@@ -3567,8 +3570,7 @@ export const STUDIO_CSS = `
   background: var(--studio-panel);
   pointer-events: auto;
 }
-.crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-menubar .crucible-studio-island,
-.crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-toolbar {
+.crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-menubar .crucible-studio-island {
   border-color: transparent;
   border-radius: 0;
   box-shadow: none;
@@ -3578,11 +3580,9 @@ export const STUDIO_CSS = `
   border-radius: 8px;
   box-shadow: none;
 }
+/* The tool strip is a floating panel in the viewport in every layout, so the docked layout reserves no rail for it. */
 .crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-toolbar {
-  inset-block: var(--studio-dock-bar) 0;
-  inset-inline-start: 0;
-  box-sizing: border-box;
-  inline-size: var(--studio-rail);
+  inset-block-start: calc(var(--studio-dock-bar) + var(--studio-edge));
 }
 .crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-side {
   inset-block: var(--studio-dock-bar) 0;
@@ -3618,7 +3618,7 @@ export const STUDIO_CSS = `
   inset-inline-start: var(--studio-edge);
 }
 .crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-status {
-  inset-block-start: var(--studio-edge);
+  inset-block-start: calc(var(--studio-edge) + 54px);
 }
 .crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-bottombar {
   inset-inline-start: calc(var(--studio-rail) + (100% - var(--studio-rail) - var(--studio-dock-side)) / 2);
@@ -3629,4 +3629,4 @@ export const STUDIO_CSS = `
     outline: 2px solid Highlight;
   }
 }
-${MODIFIER_CSS}${MATERIAL_SWATCHES_CSS}${COLOUR_PICKER_CSS}${EMPTY_SELECT_CSS}${STUDIO_NUMPAD_CSS}${STUDIO_MOTION_CSS}`;
+${MODIFIER_CSS}${MATERIAL_SWATCHES_CSS}${COLOUR_PICKER_CSS}${EMPTY_SELECT_CSS}${STUDIO_NUMPAD_CSS}${STUDIO_VIEWPORT_BARS_CSS}${STUDIO_SHADING_CHOOSER_CSS}${STUDIO_MOTION_CSS}`;

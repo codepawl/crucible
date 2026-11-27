@@ -58,6 +58,9 @@ import { createOutlinerParentDrag } from './studio-parenting.js';
 import { editIconName } from './studio-edit-names.js';
 import { createPostPassNotice, createPostPassPlanner, installPostPasses, sceneHasPostPasses } from './studio-post-passes.js';
 import { createViewportShadingControls } from './studio-viewport-shading.js';
+import { createViewportBars } from './studio-viewport-bars.js';
+import { createViewChips } from './studio-view-chips.js';
+import { reclampBars } from './studio-movable-bar.js';
 import { applyViewportLook } from './studio-workspace-viewport.js';
 import { createSelectedPartsReader, createThroughPicker, shadingPartsFor, shadingPartsKey } from './studio-shading-parts.js';
 import { CONTEXT_LOST_MESSAGE, createPausedPictureNotice, describeFrameFailure, frameFailureReason, watchContextLoss } from './studio-context-loss.js';
@@ -1155,7 +1158,7 @@ const MODAL_TOOL_WORDS = Object.freeze({ translate: 'Move', rotate: 'Rotate', sc
 const TRANSFORM_PART_BY_ACTION = Object.freeze({ 'edit.resetPosition': 'translation', 'edit.resetRotation': 'rotation', 'edit.resetScale': 'scale' });
 const TRANSFORM_AT_REST = Object.freeze({ translation: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] });
 const TRANSFORM_PART_WORDS = Object.freeze({ translation: 'Position', rotation: 'Rotation', scale: 'Scale' });
-const VIEW_PRESET_BY_ACTION = Object.freeze({ 'view.front': 'front', 'view.right': 'right', 'view.top': 'top' });
+const VIEW_PRESET_BY_ACTION = Object.freeze({ 'view.front': 'front', 'view.back': 'back', 'view.right': 'right', 'view.left': 'left', 'view.top': 'top' });
 
 function browserPreferenceStorage() {
   try {
@@ -2172,28 +2175,7 @@ export function createStudio(container, {
   });
   wireRovingFocusFallback(toolbarElement, [...toolButtons, snapToggleButton, snapTargetButton, addMenuButton, undoButton, redoButton, gridButton, seeThroughButton, toggleDocksButton], { vertical: true });
 
-  // Viewport Top-Right 3D View Widget
-  const viewPresetButtons = ['front', 'right', 'top', 'isometric'].map(preset => {
-    const shortLabels = { front: 'Front', right: 'Right', top: 'Top', isometric: 'Iso' };
-    const button = createElement(documentReference, 'button', { type: 'button', textContent: shortLabels[preset], dataset: { view: preset } });
-    button.addEventListener('click', () => {
-      controller.setCameraViewPreset(preset);
-      announce(`${shortLabels[preset]} view`);
-    });
-    return button;
-  });
-  const projectionPillButton = createElement(documentReference, 'button', { type: 'button', textContent: 'Perspective', attributes: { 'aria-pressed': 'false' } });
-  projectionPillButton.addEventListener('click', () => {
-    const camera = controller.toggleCameraProjection();
-    announce(camera.projection === 'orthographic' ? 'Orthographic view' : 'Perspective view');
-  });
-  const viewCubeElement = createElement(
-    documentReference,
-    'div',
-    { className: 'crucible-studio-viewcube', attributes: { role: 'group', 'aria-label': 'Camera view presets' } },
-    createElement(documentReference, 'div', { className: 'crucible-studio-viewcube-row' }, ...viewPresetButtons),
-    projectionPillButton,
-  );
+  const { viewPresetButtons, projectionPillButton, viewCubeElement } = createViewChips({ documentReference, createElement, controller, announce });
 
   const viewWidget = createViewWidget(documentReference, {
     onPickView: view => {
@@ -2201,7 +2183,13 @@ export function createStudio(container, {
       announce(`${view[0].toUpperCase()}${view.slice(1)} view`);
     },
   });
-  const viewportShading = createViewportShadingControls({ documentReference, createElement, createIconButton, requestFrame: () => requestFrame(), announce, workspace: () => root.dataset.workspace });
+  const viewportShading = createViewportShadingControls({ documentReference, createElement, createIconButton, requestFrame: () => requestFrame(), announce, workspace: () => root.dataset.workspace, viewportElement });
+  const viewportBars = createViewportBars({
+    documentReference, createElement, createIconButton, createIcon: iconName => createIcon(documentReference, iconName), viewportElement, toolbarElement,
+    preferences: () => preferences, setPreferences, toggleSnapping, keyLabel: actionId => keyLabel(keymap, actionId),
+    proportional: { isAvailable: () => Boolean(meshEditor?.active), isEnabled: () => Boolean(meshEditor?.proportional?.enabled), toggle: toggleProportional },
+    proportionalMenuButton, proportionalPopoverId: PROPORTIONAL_POPOVER_ID,
+  });
   const readoutCamera = createElement(documentReference, 'span');
   const readoutSelection = createElement(documentReference, 'span', { className: 'crucible-studio-readout-selection' });
   const readout = createElement(documentReference, 'div', { className: 'crucible-studio-readout', attributes: { 'aria-hidden': 'true' } }, readoutCamera, readoutSelection);
@@ -2241,7 +2229,7 @@ export function createStudio(container, {
   const stopWatchingDiagnostics = watchStudioDiagnostics(studioDiagnostics, { windowReference: documentReference.defaultView, canvas });
   const stopWatchingContextLoss = watchContextLoss(canvas, { onLost: pauseForContextLoss, onRestored: recoverFromContextLoss });
   const exportFrameGuide = createElement(documentReference, 'div', { className: 'crucible-studio-export-guide', attributes: { 'aria-hidden': 'true' } });
-  viewportElement.append(canvas, exportFrameGuide, maskFilterSvg, gizmoSvg, agentPresence.element, viewWidget.element, viewportShading.element, readout, hintBar, statusRegion, bakeMark.element, dropOverlay, pausedNotice.element, postPassNotice.element, draftNotice.element, numpadNotice.element);
+  viewportElement.append(canvas, exportFrameGuide, maskFilterSvg, gizmoSvg, agentPresence.element, viewWidget.element, viewportShading.element, viewportShading.chooserElement, viewportBars.transformElement, readout, hintBar, statusRegion, bakeMark.element, dropOverlay, pausedNotice.element, postPassNotice.element, draftNotice.element, numpadNotice.element);
 
   // Right Inspector Dock (Modern Web Guidance: tabs pattern)
   const inspectorTabs = registeredStudioTabs();
@@ -3077,9 +3065,10 @@ export function createStudio(container, {
     refitHistoryList();
     agentPanel?.syncCard();
     for (const [name, control] of settings.controls) {
-      if (STUDIO_PREFERENCE_CHOICES[name]) control.value = String(preferences[name]);
+      if (STUDIO_PREFERENCE_CHOICES[name]) settings.showChoice(name, preferences[name]);
       else control.checked = preferences[name];
     }
+    viewportBars.sync();
   }
 
   // Every place that names a key, written again for the keymap now in force: menu rows, tooltips, the shortcuts dialog and the hint bar.
@@ -4655,6 +4644,7 @@ export function createStudio(container, {
     root.dataset.meshEdit = editingMesh ? 'true' : 'false';
     meshModeGroup.hidden = !editingMesh;
     proportionalButton.setAttribute('aria-pressed', editingMesh && meshEditor.proportional?.enabled ? 'true' : 'false');
+    viewportBars.sync();
     const meshMode = editingMesh ? meshEditor.mode : null;
     if (meshMode !== shownMeshMode) {
       shownMeshMode = meshMode;
@@ -5371,7 +5361,7 @@ export function createStudio(container, {
       });
       proportionalPopover = createProportionalPopover({ documentReference, settings: proportional, popoverId: PROPORTIONAL_POPOVER_ID });
       root.append(proportionalPopover.popover);
-      bindPopoverAnchor(proportionalMenuButton, proportionalPopover.popover, { beside: true });
+      bindPopoverAnchor(() => viewportBars.proportionalAnchor, proportionalPopover.popover, { beside: true });
       meshEditor = createMeshEditor({ controller, announce, getRenderer: () => renderer, proportional });
       meshEditor.setSeeThrough(seeThrough);
       faceToolInput = createFaceToolInput({ documentReference, editor: meshEditor, localCoordinates, onChange: updateMeshSelectionView });
@@ -5639,7 +5629,7 @@ export function createStudio(container, {
   }
 
   // In edit mode these keys of the normal context still work; every other one would act on the whole object.
-  const MESH_EDIT_PASS_THROUGH = new Set(['edit.undo', 'edit.redo', 'file.open', 'file.save', 'file.saveAs', 'settings.open', 'help.shortcuts', 'snap.toggle', 'view.frame', 'view.front', 'view.right', 'view.top', 'view.projection', 'view.properties', 'view.agent', 'view.seeThrough']);
+  const MESH_EDIT_PASS_THROUGH = new Set(['edit.undo', 'edit.redo', 'file.open', 'file.save', 'file.saveAs', 'settings.open', 'help.shortcuts', 'snap.toggle', 'view.frame', 'view.front', 'view.right', 'view.back', 'view.left', 'view.top', 'view.projection', 'view.properties', 'view.agent', 'view.seeThrough', 'view.shadingMenu', 'view.wireframe', 'view.grid', 'view.toolStrip']);
   const preventDefaultThen = action => event => {
     event.preventDefault();
     action(event);
@@ -5772,6 +5762,10 @@ export function createStudio(container, {
     'view.frame': () => flyToSelection(),
     'view.projection': () => controller.toggleCameraProjection(),
     'view.seeThrough': preventDefaultThen(() => seeThroughButton.click()),
+    'view.shadingMenu': preventDefaultThen(() => viewportShading.openChooser(viewportPointer)),
+    'view.wireframe': preventDefaultThen(() => viewportShading.toggleWireframe()),
+    'view.grid': preventDefaultThen(() => gridButton.click()),
+    'view.toolStrip': preventDefaultThen(() => announce(viewportBars.toggleToolStrip() ? 'Tool strip shown' : 'Tool strip hidden')),
     'view.properties': preventDefaultThen(() => setInspectorCollapsed(root.dataset.inspectorCollapsed !== 'true')),
     'view.agent': event => {
       if (!agentPanel) return;
@@ -5814,7 +5808,7 @@ export function createStudio(container, {
 
   const onWindowKeyDown = async event => {
     if (!root.isConnected) return;
-    if (faceToolInput?.handleKey(event)) return;
+    if (faceToolInput?.handleKey(event) || viewportShading.handleKey(event)) return;
     if (modalTransform) {
       handleModalKey(event);
       return;
@@ -6025,6 +6019,7 @@ export function createStudio(container, {
   if (typeof ResizeObserver === 'function') {
     resizeObserver = new ResizeObserver(() => {
       syncCompactLayout();
+      reclampBars(viewportElement);
       agentPanel?.syncRoom();
       refitHistoryList();
       refitTreeToWholeRows();
@@ -6156,6 +6151,8 @@ export function createStudio(container, {
       stopWatchingBeforeUnload();
       stopWatchingContextLoss();
       stopWatchingDiagnostics();
+      viewportBars.dispose();
+      viewportShading.dispose();
       pausedNotice.hide();
       documentReference.fonts?.removeEventListener?.('loadingdone', refitTreeToWholeRows);
       documentReference.defaultView?.removeEventListener?.('resize', refitTreeToWholeRows);

@@ -1,3 +1,5 @@
+import { browserStorage, makeBarMovable } from './studio-movable-bar.js';
+import { createShadingChooser } from './studio-shading-chooser.js';
 import { SHADING_MODES, createViewportShading, workspaceShadingIsLocked } from './studio-workspace-viewport.js';
 
 /**
@@ -39,21 +41,45 @@ export function createShadingSwitcher({ documentReference, createElement, create
  * workspace; `announce` tells a screen reader which mode a pick chose. Each frame asks `currentMode()`, which also keeps
  * the switcher in step with the workspace tab.
  */
-export function createViewportShadingControls({ documentReference, createElement, createIconButton, requestFrame, announce, workspace }) {
+export function createViewportShadingControls({ documentReference, createElement, createIconButton, requestFrame, announce, workspace, viewportElement }) {
   const shading = createViewportShading({ requestFrame });
-  const switcher = createShadingSwitcher({
-    documentReference,
-    createElement,
-    createIconButton,
-    onPick: modeId => {
-      shading.select(workspace(), modeId);
-      announce(`${SHADING_MODES.find(mode => mode.id === modeId).label} view`);
-    },
-  });
+  // The mode before the last change, per workspace, so Shift+Z can go back from Wireframe to where the person was.
+  const previousModes = new Map();
+  function pick(modeId) {
+    const before = shading.modeFor(workspace());
+    if (before !== modeId) previousModes.set(workspace(), before);
+    shading.select(workspace(), modeId);
+    // The switcher shows the pick, so the announcement is for a screen reader only and draws no notice.
+    announce(`${SHADING_MODES.find(mode => mode.id === modeId).label} view`, undefined, 'info', { quiet: true });
+  }
+  const switcher = createShadingSwitcher({ documentReference, createElement, createIconButton, onPick: pick });
+  const chooser = createShadingChooser({ documentReference, createElement, createIconButton, modes: SHADING_MODES, container: viewportElement, onPick: pick });
+  const movable = makeBarMovable({ bar: switcher.element, bounds: viewportElement, key: 'shading', label: 'the shading switcher', documentReference, storage: browserStorage(documentReference) });
   function currentMode() {
     const mode = shading.modeFor(workspace());
     switcher.sync(mode, workspace());
     return mode;
   }
-  return { element: switcher.element, currentMode, drawFrame: shading.drawFrame };
+  /** Shift+Z: Wireframe on, and a second press goes back to the mode before it. */
+  function toggleWireframe() {
+    if (workspaceShadingIsLocked(workspace())) return;
+    const mode = shading.modeFor(workspace());
+    pick(mode === 'wireframe' ? previousModes.get(workspace()) ?? 'solid' : 'wireframe');
+  }
+  /** Z: the pie of modes at the pointer, or at the middle of the viewport when the pointer is elsewhere. */
+  function openChooser(pointer) {
+    if (workspaceShadingIsLocked(workspace())) return;
+    const box = viewportElement.getBoundingClientRect();
+    chooser.open(pointer ?? { x: box.width / 2, y: box.height / 2 }, shading.modeFor(workspace()));
+  }
+  return {
+    element: switcher.element,
+    chooserElement: chooser.element,
+    currentMode,
+    drawFrame: shading.drawFrame,
+    toggleWireframe,
+    openChooser,
+    handleKey: chooser.handleKey,
+    dispose: movable.dispose,
+  };
 }
