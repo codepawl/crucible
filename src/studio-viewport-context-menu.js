@@ -1,5 +1,20 @@
 import { popoverOpeningStyle } from './studio-popover-motion.js';
-import { MODIFIER_CHOICES, addModifier, modifierRefusalOf } from './studio-modifier-panel.js';
+import { MODIFIER_CHOICE_GROUPS, addModifier, modifierRefusalOf } from './studio-modifier-panel.js';
+import { studioIconPath } from './studio-icons.js';
+
+const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
+
+// The submenu chevron, drawn the way Studio draws every stroke icon, because the menu builders this file is given draw only whole rows.
+function createMenuIcon(documentReference, iconName) {
+  const icon = documentReference.createElementNS(SVG_NAMESPACE, 'svg');
+  icon.setAttribute('viewBox', '0 0 24 24');
+  icon.setAttribute('class', 'crucible-studio-icon');
+  icon.setAttribute('aria-hidden', 'true');
+  const path = documentReference.createElementNS(SVG_NAMESPACE, 'path');
+  path.setAttribute('d', studioIconPath(iconName));
+  icon.append(path);
+  return icon;
+}
 
 // The right click menus of the viewport. The object menu (Frame, Duplicate, Hide, Delete and the rest) is built in studio.js from the
 // Edit menu's own rows; this file adds what it lacked: an Add Modifier submenu that does what the Modifiers tab's Add Modifier does,
@@ -125,9 +140,19 @@ export function createViewportContextMenus({ createMenuPopover, createMenuItem, 
     announce(`${title} added`);
   }
 
-  const modifierRows = MODIFIER_CHOICES.map(choice => createMenuItem(choice.title, '', () => chooseModifier(choice.operation, choice.title), choice.icon));
-  const modifierPopover = createMenuPopover('crucible-studio-pop-add-modifier', ...modifierRows);
+  // The modifiers are too many for one list beside the viewport, so each group of the tab's menu is a row with its list beside it.
+  const modifierPopover = createMenuPopover('crucible-studio-pop-add-modifier');
   modifierPopover.setAttribute('role', 'menu');
+  const documentReference = modifierPopover.ownerDocument;
+  const createIcon = (unusedDocument, iconName) => createMenuIcon(documentReference, iconName);
+  modifierPopover.append(...MODIFIER_CHOICE_GROUPS.map(group => createSubmenuRow({
+    documentReference,
+    createMenuItem,
+    createIcon,
+    label: group.title,
+    icon: group.choices[0].icon,
+    rows: group.choices.map(choice => createMenuItem(choice.title, '', () => chooseModifier(choice.operation, choice.title), choice.icon)),
+  })));
   const addModifierRow = createMenuItem('Add Modifier…', '', () => {
     const refusal = modifierRefusalOf(controller, controller.selectedNodeId);
     if (refusal) announceError(refusal);

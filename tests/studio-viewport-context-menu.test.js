@@ -2,7 +2,7 @@ import './support/load-agent-scene-modules.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createStudio } from '../src/studio.js';
-import { MODIFIER_CHOICES, addModifier, modifierRefusalOf } from '../src/studio-modifier-panel.js';
+import { MODIFIER_CHOICE_GROUPS, addModifier, modifierRefusalOf } from '../src/studio-modifier-panel.js';
 import { byText, createFakeRenderer, dispatch, installStudioDom } from './support/studio-dom.mjs';
 
 const VIEWPORT_BOX = { left: 40, top: 30, width: 800, height: 600, right: 840, bottom: 630 };
@@ -98,7 +98,13 @@ test('Add Modifier lists the Modifiers tab choices and adds one the way the tab 
   byText(ui.popover('object'), 'Add Modifier…').click();
   const submenu = ui.popover('add-modifier');
   assert.equal(submenu.popoverOpen, true);
-  assert.deepEqual(submenu.querySelectorAll('button').map(button => button.textContent), MODIFIER_CHOICES.map(choice => choice.title));
+  // One row per group of the tab's menu, each with its modifiers in a list beside it.
+  const groups = submenu.querySelectorAll('.crucible-studio-submenu');
+  assert.deepEqual(groups.map(group => group.children[0].textContent), MODIFIER_CHOICE_GROUPS.map(group => group.title));
+  assert.deepEqual(
+    groups.map(group => group.querySelector('.crucible-studio-submenu-list').querySelectorAll('button').map(button => button.textContent)),
+    MODIFIER_CHOICE_GROUPS.map(group => group.choices.map(choice => choice.title)),
+  );
 
   byText(submenu, 'Bevel').click();
   assert.deepEqual(ui.geometryOf('plank').stack, [{ op: 'bevel', width: 0.05, segments: 2 }]);
@@ -114,7 +120,7 @@ test('addModifier gives the same stack as the panel, refuses a bad name and an e
   const ui = mountStudio(testContext);
   assert.match(modifierRefusalOf(ui.controller, null), /Select a shape or a mesh/);
   assert.throws(() => addModifier(ui.controller, null, 'bevel'), /Select a shape or a mesh/);
-  assert.throws(() => addModifier(ui.controller, 'plank', 'twist'), /Unknown modifier "twist"\. Use one of subdivide, mirror, array, bevel, solidify/);
+  assert.throws(() => addModifier(ui.controller, 'plank', 'melt'), /Unknown modifier "melt"\. Use one of subdivide, mirror, array, bevel, solidify, screw/);
   addModifier(ui.controller, 'plank', 'mirror');
   addModifier(ui.controller, 'plank', 'array');
   assert.deepEqual(ui.geometryOf('plank').stack.map(node => node.op), ['mirror', 'array']);

@@ -1,89 +1,26 @@
 import { createPropertyLine } from './studio-property-panel.js';
 import { CONVERTIBLE_PRIMITIVES, planOwnMesh } from './studio-own-mesh.js';
-import { MAX_ARRAY_COUNT, MAX_STACK_NODES } from './mesh-operations.js';
 import { hasStudioTab, registerStudioTab } from './studio-registry.js';
 import { everyPropertyWorkspace } from './studio-property-tabs.js';
+import { MODIFIERS, MODIFIER_LIMITS, MODIFIER_NAMES, MODIFIER_CHOICE_GROUPS, modifierIdOf, modifierFieldValue, withModifierField } from './studio-modifier-catalog.js';
 
-// The stack tab of the Properties editor: the Material block first, then the modifiers as collapsible blocks, each
-// with a header (name, show in viewport, apply, delete, move) and its main fields, and the Add Modifier menu under them.
-// It lists the five modifiers people use every day, written to the stack of the selected mesh (`set-mesh-stack`).
+// The stack tab of the Properties editor: the modifiers as collapsible blocks, each with a header (name, show in
+// viewport, apply, delete, move) and its fields, and the Add Modifier menu under them, grouped by kind (Generate,
+// Deform, Normals, UV; the table is studio-modifier-catalog.js), written to the stack of the selected mesh (`set-mesh-stack`).
 // Every change is one scene operation batch, so it is one undo step; a shape of the Add menu becomes a mesh in the same step.
 
-// The bounds of the recipe (mesh-subdivide.js, mesh-bevel.js, mesh-recipe.js), kept here because those modules are large and the
-// panel is part of the core entry. tests/studio-modifier-panel.test.js keeps them equal to the recipe's own.
-export const MODIFIER_LIMITS = Object.freeze({ subdivisionLevels: 4, bevelSegments: 16, arrayCount: MAX_ARRAY_COUNT, distance: 1000, maxStackNodes: MAX_STACK_NODES });
+export { MODIFIER_LIMITS, MODIFIER_NAMES, MODIFIER_CHOICES, MODIFIER_CHOICE_GROUPS } from './studio-modifier-catalog.js';
 
 const ADD_PLACEHOLDER = 'Add Modifier';
 const NO_SELECTION = 'Select a shape or a mesh to edit its material and modifiers.';
 const NO_MESH = 'This object has no mesh to modify. Select a shape or a mesh.';
 const VECTOR_PRECISION = 1000;
 
-const AXIS_CHOICES = Object.freeze(['x', 'y', 'z'].map(axis => Object.freeze({ value: axis, label: axis.toUpperCase() })));
-
-// What each modifier writes when added, and the fields it shows. `fallback` is what the recipe assumes for a field the node leaves out.
-const MODIFIERS = Object.freeze({
-  subdivide: Object.freeze({
-    title: 'Subdivision',
-    icon: 'sphere',
-    create: () => ({ op: 'subdivide', levels: 1 }),
-    fields: [{ key: 'levels', label: 'Levels', control: 'integer', min: 1, max: MODIFIER_LIMITS.subdivisionLevels, fallback: () => 1 }],
-  }),
-  mirror: Object.freeze({
-    title: 'Mirror',
-    icon: 'duplicate',
-    create: () => ({ op: 'mirror', axis: 'x', merge: 0.001 }),
-    fields: [
-      { key: 'axis', label: 'Axis', control: 'choice', choices: AXIS_CHOICES, fallback: () => 'x' },
-      { key: 'merge', label: 'Merge distance', control: 'number', min: 0, max: MODIFIER_LIMITS.distance, step: 0.001, fallback: () => 0.001 },
-    ],
-  }),
-  array: Object.freeze({
-    title: 'Array',
-    icon: 'grid',
-    create: () => ({ op: 'array', count: 2, relativeOffset: [1, 0, 0] }),
-    fields: [
-      { key: 'count', label: 'Count', control: 'integer', min: 1, max: MODIFIER_LIMITS.arrayCount, fallback: () => 2 },
-      { key: 'relativeOffset', label: 'Relative offset', control: 'vector', fallback: node => (node.offset === undefined ? [1, 0, 0] : [0, 0, 0]) },
-      { key: 'offset', label: 'Constant offset', control: 'vector', fallback: () => [0, 0, 0] },
-      { key: 'merge', label: 'Merge distance', control: 'number', min: 0, max: MODIFIER_LIMITS.distance, step: 0.001, fallback: () => 0 },
-    ],
-  }),
-  bevel: Object.freeze({
-    title: 'Bevel',
-    icon: 'cone',
-    create: () => ({ op: 'bevel', width: 0.05, segments: 2 }),
-    fields: [
-      { key: 'width', label: 'Width', control: 'number', min: 0, exclusiveMinimum: true, max: MODIFIER_LIMITS.distance, step: 0.01, fallback: () => 0.05 },
-      { key: 'segments', label: 'Segments', control: 'integer', min: 1, max: MODIFIER_LIMITS.bevelSegments, fallback: () => 1 },
-      { key: 'profile', label: 'Profile', control: 'number', min: 0, max: 1, step: 0.05, fallback: () => 0.5 },
-    ],
-  }),
-  solidify: Object.freeze({
-    title: 'Solidify',
-    icon: 'node',
-    create: () => ({ op: 'solidify', thickness: 0.1 }),
-    fields: [
-      { key: 'thickness', label: 'Thickness', control: 'number', min: 0, exclusiveMinimum: true, max: MODIFIER_LIMITS.distance, step: 0.01, fallback: () => 0.1 },
-      { key: 'offset', label: 'Offset', control: 'number', min: -1, max: 1, step: 0.1, fallback: () => -1 },
-      { key: 'evenThickness', label: 'Even thickness', control: 'toggle', fallback: () => true },
-    ],
-  }),
-});
-
-export const MODIFIER_NAMES = Object.freeze(Object.keys(MODIFIERS));
-
-/** The modifiers the Add Modifier menus list, in order: the operation, the title and the icon of its row. */
-export const MODIFIER_CHOICES = Object.freeze(MODIFIER_NAMES.map(operation => Object.freeze({ operation, title: MODIFIERS[operation].title, icon: MODIFIERS[operation].icon })));
-
 // A modifier an agent wrote that this panel has no fields for still shows, switches and moves; its name is its operation.
-function titleOf(node) {
-  if (MODIFIERS[node.op]) return MODIFIERS[node.op].title;
+function titleOf(node, id) {
+  if (id) return MODIFIERS[id].title;
   const words = node.op.replaceAll('_', ' ');
   return words[0].toUpperCase() + words.slice(1);
-}
-
-function fieldValue(node, field) {
-  return node[field.key] ?? field.fallback(node);
 }
 
 /** The geometry of the selected node when it can carry a stack (a mesh or a shape that becomes one), or why it cannot. */
@@ -129,14 +66,14 @@ export function addModifier(controller, nodeId, operation) {
 export function createModifierPanel({ documentReference, controller, announce, builders }) {
   const { createElement, createIcon, createIconButton, createVectorRow } = builders;
   const element = createElement(documentReference, 'div', { className: 'crucible-studio-modifiers' });
-  // Add Modifier is a menu: a button that opens a list of the five, drawn in the panel so it shows in a recording.
+  // Add Modifier is a menu: a button that opens the modifiers in groups, drawn in the panel so it shows in a recording.
   const addButton = createElement(documentReference, 'button', {
     type: 'button',
     className: 'crucible-studio-modifier-add',
     attributes: { 'aria-haspopup': 'menu', 'aria-expanded': 'false' },
   }, createIcon(documentReference, 'modifiers'), createElement(documentReference, 'span', { textContent: ADD_PLACEHOLDER }), createIcon(documentReference, 'expand'));
   const addMenu = createElement(documentReference, 'div', { className: 'crucible-studio-modifier-menu crucible-studio-modifier-add-menu', hidden: true, attributes: { role: 'menu', 'aria-label': ADD_PLACEHOLDER } },
-    ...MODIFIER_CHOICES.map(choice => menuItem(choice.icon, choice.title, { modifier: choice.operation })));
+    ...MODIFIER_CHOICE_GROUPS.map(group => menuGroup(group)));
   const emptyMessage = createElement(documentReference, 'p', { className: 'crucible-studio-modifier-empty' });
   const list = createElement(documentReference, 'div', { className: 'crucible-studio-modifier-list' });
   const bar = createElement(documentReference, 'div', { className: 'crucible-studio-modifier-bar' }, addButton, addMenu);
@@ -174,8 +111,8 @@ export function createModifierPanel({ documentReference, controller, announce, b
   const replaceAt = (index, node) => target.stack.map((existing, position) => (position === index ? node : existing));
 
   function commitField(index, field, value) {
-    const node = { ...target.stack[index], [field.key]: value };
-    writeStack(replaceAt(index, node));
+    const node = target.stack[index];
+    writeStack(replaceAt(index, withModifierField(node, modifierIdOf(node), field, value)));
   }
 
   function numberControl(index, field) {
@@ -234,9 +171,17 @@ export function createModifierPanel({ documentReference, controller, announce, b
     return item;
   }
 
+  // One group of the Add Modifier menu: its name over its rows, which a screen reader hears as a group of that name.
+  function menuGroup({ group, title, choices }) {
+    const heading = createElement(documentReference, 'span', { className: 'crucible-studio-modifier-group-title', attributes: { 'aria-hidden': 'true' }, textContent: title });
+    return createElement(documentReference, 'div', { className: 'crucible-studio-modifier-group', dataset: { group }, attributes: { role: 'group', 'aria-label': title } },
+      heading, ...choices.map(choice => menuItem(choice.icon, choice.title, { modifier: choice.operation })));
+  }
+
   function buildSection(node, index) {
-    const modifier = MODIFIERS[node.op];
-    const title = titleOf(node);
+    const id = modifierIdOf(node);
+    const modifier = id ? MODIFIERS[id] : null;
+    const title = titleOf(node, id);
     const foldKey = `${target.geometryId}:${index}`;
     const fieldRows = (modifier?.fields ?? []).map(field => ({ field, ...CONTROL_BUILDERS[field.control](index, field) }));
     const rows = createElement(documentReference, 'div', { className: 'crucible-studio-property-rows' }, ...fieldRows.map(row => {
@@ -342,7 +287,10 @@ export function createModifierPanel({ documentReference, controller, announce, b
       section.visibility.setAttribute('aria-checked', enabled ? 'true' : 'false');
       setDisabled(section.up, index === 0);
       setDisabled(section.down, index === last);
-      for (const row of section.fieldRows) row.setValue(fieldValue(node, row.field));
+      for (const row of section.fieldRows) {
+        row.container.hidden = row.field.visible ? !row.field.visible(node) : false;
+        row.setValue(modifierFieldValue(node, row.field));
+      }
     });
   }
 
@@ -359,7 +307,7 @@ export function createModifierPanel({ documentReference, controller, announce, b
     if (addButton.disabled) setAddMenuOpen(false);
     addButton.title = full ? `A stack holds at most ${MODIFIER_LIMITS.maxStackNodes} modifiers.` : '';
     // The sections are drawn again only when the stack changes shape; a value edit leaves them, and the focus in them, alone.
-    const key = target.refusal ? 'none' : `${target.nodeId}|${target.geometryId}|${target.stack.map(node => node.op).join(',')}`;
+    const key = target.refusal ? 'none' : `${target.nodeId}|${target.geometryId}|${target.stack.map(node => modifierIdOf(node) ?? `unedited:${node.op}`).join(',')}`;
     if (key !== shownKey) {
       shownKey = key;
       if (target.refusal) list.replaceChildren();
