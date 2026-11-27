@@ -106,6 +106,13 @@ test('Add Modifier lists the Modifiers tab choices and adds one the way the tab 
     MODIFIER_CHOICE_GROUPS.map(group => group.choices.map(choice => choice.title)),
   );
 
+  // The pointer moving onto another group takes the keyboard focus with it, so the first group's list does not stay
+  // open beside the second through :focus-within.
+  groups[0].children[0].focus();
+  assert.ok(groups[0].contains(ui.dom.document.activeElement), 'the first group holds the focus');
+  dispatch(groups[1], 'pointerenter');
+  assert.ok(ui.dom.document.activeElement === groups[1].children[0], 'the hovered group trigger takes the focus');
+
   byText(submenu, 'Bevel').click();
   assert.deepEqual(ui.geometryOf('plank').stack, [{ op: 'bevel', width: 0.05, segments: 2 }]);
   assert.equal(ui.geometryOf('plank').type, 'mesh', 'a shape becomes a mesh in the same step');

@@ -38,10 +38,11 @@ export const MODIFIER_CSS = `
   border-radius: 8px;
   background: var(--studio-surface);
 }
-/* A group of the Add Modifier menu: its name, then its rows two to a line. Groups sit further apart than the rows inside one. */
+/* A group of the Add Modifier menu: its name, then its rows, as many to a line as the panel width fits whole (one in the
+   narrow column, more when it is dragged wider). Groups sit further apart than the rows inside one. */
 .crucible-studio-modifier-group {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
   gap: var(--studio-space-4);
 }
 .crucible-studio-modifier-group-title {

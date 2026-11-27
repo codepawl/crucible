@@ -82,7 +82,13 @@ export function createSubmenuRow({ documentReference, createMenuItem, createIcon
     setOpen(false);
     trigger.focus?.();
   });
-  wrapper.addEventListener('pointerenter', () => placeList());
+  // A sibling submenu that holds the keyboard focus stays open through :focus-within, so the pointer takes the focus
+  // with it and only the submenu under the pointer shows.
+  wrapper.addEventListener('pointerenter', () => {
+    placeList();
+    const focused = documentReference.activeElement;
+    if (focused && !wrapper.contains(focused) && wrapper.parentNode?.contains(focused)) trigger.focus?.({ preventScroll: true });
+  });
   wrapper.addEventListener('pointerleave', () => setOpen(false));
   wrapper.append(trigger, list);
   return wrapper;
