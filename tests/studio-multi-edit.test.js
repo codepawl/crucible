@@ -426,9 +426,9 @@ test('Properties card marks differing object, shape and material fields as Mixed
   assert.equal(byLabel('Bevel').placeholder, 'Mixed');
   assert.equal(byLabel('Bevel').dataset.mixed, 'true');
 
-  const castButton = root.querySelectorAll('button').find(button => button.textContent.startsWith('Casts shadow'));
-  assert.equal(castButton.textContent, 'Casts shadow (Mixed)');
-  assert.equal(castButton.getAttribute('aria-pressed'), 'mixed');
+  const castButton = root.querySelectorAll('button').find(button => (button.getAttribute('aria-label') ?? '').startsWith('Cast shadow'));
+  assert.equal(castButton.getAttribute('aria-label'), 'Cast shadow (Mixed)');
+  assert.equal(castButton.getAttribute('aria-checked'), 'mixed');
 
   // Editing shared Position Y moves all 3 nodes while preserving each node's X!
   byLabel('Position Y').value = '2.5';
@@ -462,15 +462,15 @@ test('Properties card marks differing object, shape and material fields as Mixed
   studio.controller.undo();
   assert.equal(byLabel('Bevel').placeholder, 'Mixed');
 
-  // Editing Casts shadow applies to all 3 in one undo step.
+  // Editing Cast shadow applies to all 3 in one undo step.
   castButton.click();
   for (const id of ['left', 'middle', 'right']) {
     assert.equal(nodeOf(studio.controller, id).castShadow, false);
   }
-  assert.equal(castButton.textContent, 'Casts shadow');
-  assert.equal(castButton.getAttribute('aria-pressed'), 'false');
+  assert.equal(castButton.getAttribute('aria-label'), 'Cast shadow');
+  assert.equal(castButton.getAttribute('aria-checked'), 'false');
   studio.controller.undo();
-  assert.equal(castButton.textContent, 'Casts shadow (Mixed)');
+  assert.equal(castButton.getAttribute('aria-label'), 'Cast shadow (Mixed)');
 
   // Material panel: differing materials show Mixed on Assigned material, Color, Roughness, Metallic, Double sided.
   assert.equal(byLabel('Assigned material').value, '__mixed__');
@@ -480,9 +480,9 @@ test('Properties card marks differing object, shape and material fields as Mixed
   const colorContainer = fieldOf(byLabel('Base color'));
   assert.equal(colorContainer.dataset.mixed, 'true');
   assert.equal(colorContainer.querySelector('.crucible-studio-mixed-tag').textContent, 'Mixed');
-  const doubleSidedButton = root.querySelectorAll('button').find(button => button.textContent.startsWith('Double sided'));
-  assert.equal(doubleSidedButton.textContent, 'Double sided (Mixed)');
-  assert.equal(doubleSidedButton.getAttribute('aria-pressed'), 'mixed');
+  const doubleSidedButton = root.querySelectorAll('button').find(button => (button.getAttribute('aria-label') ?? '').startsWith('Double sided'));
+  assert.equal(doubleSidedButton.getAttribute('aria-label'), 'Double sided (Mixed)');
+  assert.equal(doubleSidedButton.getAttribute('aria-checked'), 'mixed');
 
   // Editing Roughness applies across both distinct materials in one undo step.
   byLabel('Roughness').value = '0.66';
@@ -524,10 +524,10 @@ test('Properties card marks differing object, shape and material fields as Mixed
   doubleSidedButton.click();
   assert.equal(materialsById().get('paint').doubleSided, false);
   assert.equal(materialsById().get('brass').doubleSided, false);
-  assert.equal(doubleSidedButton.textContent, 'Double sided');
-  assert.equal(doubleSidedButton.getAttribute('aria-pressed'), 'false');
+  assert.equal(doubleSidedButton.getAttribute('aria-label'), 'Double sided');
+  assert.equal(doubleSidedButton.getAttribute('aria-checked'), 'false');
   studio.controller.undo();
-  assert.equal(doubleSidedButton.textContent, 'Double sided (Mixed)');
+  assert.equal(doubleSidedButton.getAttribute('aria-label'), 'Double sided (Mixed)');
 
   // Choosing a material in the Material dropdown assigns it to all selected geometry nodes in one undo step.
   const assignedMaterialSelect = byLabel('Assigned material');

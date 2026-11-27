@@ -53,6 +53,17 @@ export function createPropertyLine(documentReference, createElement, label, ...c
   return createElement(documentReference, 'div', { className: 'crucible-studio-prop' }, head, ...controls);
 }
 
+/** One property line holding a switch; the caller listens for clicks and sets `aria-checked` (true, false or mixed). */
+export function createSwitchLine(documentReference, createElement, label) {
+  const knob = createElement(documentReference, 'span', { className: 'crucible-studio-switch-knob', attributes: { 'aria-hidden': 'true' } });
+  const button = createElement(documentReference, 'button', {
+    type: 'button',
+    className: 'crucible-studio-switch',
+    attributes: { role: 'switch', 'aria-checked': 'false', 'aria-label': label },
+  }, knob);
+  return { line: createPropertyLine(documentReference, createElement, label, button), button };
+}
+
 /**
  * Draws the property rows of one scene object from the table in studio-properties.js and keeps them in step with the recipe.
  * The panel shows whatever object `resolveKey` names; `sync` re-reads the recipe, so an edit an agent makes shows up there.

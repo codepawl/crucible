@@ -45,7 +45,7 @@ import { attachRangeSliders } from './studio-range-slider.js';
 import { drawAtOutputSize } from './studio-output-capture.js';
 import { sceneOutputOf } from './scene-output.js';
 import { leadWithActionIcon, STUDIO_ACTION_ICONS, STUDIO_BRAND_ICON_NAMES, STUDIO_FILLED_ICON_NAMES, STUDIO_ICON_ACCENTS, STUDIO_LIGHT_ICONS, STUDIO_NOTICE_ICONS, STUDIO_PRIMITIVE_ICONS, studioIconPath } from './studio-icons.js';
-import { createPropertyLine, createPropertyPanel } from './studio-property-panel.js';
+import { createPropertyLine, createPropertyPanel, createSwitchLine } from './studio-property-panel.js';
 import './studio-features.js';
 import { registeredStudioMenuEntries, registeredStudioStyles, registeredStudioTabIds, registeredStudioTabs, registeredStudioWorkspaces } from './studio-registry.js';
 import { createShapeSettings } from './studio-shape-settings.js';
@@ -2234,8 +2234,10 @@ export function createStudio(container, {
   const nodeLabelInput = createElement(documentReference, 'input', { type: 'text', placeholder: 'Node label', attributes: { 'aria-label': 'Node label' } });
   const nodeParentSelect = createElement(documentReference, 'select', { attributes: { 'aria-label': 'Parent node' } });
   const visibleToggle = createIconButton(documentReference, 'eye', 'Hide');
-  const castShadowToggle = createElement(documentReference, 'button', { type: 'button', textContent: 'Casts shadow', attributes: { 'aria-pressed': 'true' } });
-  const receiveShadowToggle = createElement(documentReference, 'button', { type: 'button', textContent: 'Receives shadow', attributes: { 'aria-pressed': 'true' } });
+  const castShadowLine = createSwitchLine(documentReference, createElement, 'Cast shadow');
+  const castShadowToggle = castShadowLine.button;
+  const receiveShadowLine = createSwitchLine(documentReference, createElement, 'Receive shadow');
+  const receiveShadowToggle = receiveShadowLine.button;
 
   const applyNodeTargets = patch => {
     const targets = selectedTargets();
@@ -2328,7 +2330,8 @@ export function createStudio(container, {
     positionRow.container,
     rotationRow.container,
     scaleRow.container,
-    createElement(documentReference, 'div', { className: 'crucible-studio-chips' }, castShadowToggle, receiveShadowToggle),
+    castShadowLine.line,
+    receiveShadowLine.line,
   );
   const nodePanelBody = createElement(
     documentReference,
@@ -2389,7 +2392,8 @@ export function createStudio(container, {
     applyMaterialsPatch(material => (material.clearcoatRoughness === undefined ? { clearcoat: value, clearcoatRoughness: DEFAULT_CLEARCOAT_ROUGHNESS } : { clearcoat: value }));
   });
   const clearcoatRoughnessField = createSliderField(documentReference, 'Clearcoat roughness', { min: 0, max: 1, step: 0.02, value: 0 }, value => applyMaterialsPatch({ clearcoatRoughness: value }));
-  const doubleSidedToggle = createElement(documentReference, 'button', { type: 'button', textContent: 'Double sided', attributes: { 'aria-pressed': 'false' } });
+  const doubleSidedLine = createSwitchLine(documentReference, createElement, 'Double sided');
+  const doubleSidedToggle = doubleSidedLine.button;
   doubleSidedToggle.addEventListener('click', () => {
     const ids = activeMaterialIds();
     if (ids.length === 0) return;
@@ -2430,7 +2434,7 @@ export function createStudio(container, {
     opacityField.container,
     emissionField.container,
     emissiveField,
-    createElement(documentReference, 'div', { className: 'crucible-studio-chips' }, doubleSidedToggle),
+    doubleSidedLine.line,
   );
   const materialPanelBody = createElement(
     documentReference,

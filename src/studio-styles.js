@@ -2367,6 +2367,7 @@ export const STUDIO_CSS = `
   background: var(--studio-bg);
   transform: translateX(13px);
 }
+.crucible-studio-switch[aria-checked="mixed"] .crucible-studio-switch-knob { transform: translateX(6.5px); }
 .crucible-studio-properties .crucible-studio-field { gap: 4px; }
 .crucible-studio-properties .crucible-studio-field-head {
   justify-content: flex-start;

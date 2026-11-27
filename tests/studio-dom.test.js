@@ -306,20 +306,20 @@ test('the Object tab edits visibility, shadows, parent and the three vector fiel
   nameInput.value = 'ignored';
   dispatch(nameInput, 'change');
   dispatch(ui.label('Parent node'), 'change');
-  ui.root.querySelectorAll('button').find(button => button.textContent === 'Casts shadow').click();
+  ui.label('Cast shadow').click();
   assert.equal(ui.controller.selectedNodeId, null);
 
   ui.selectRow('hero');
-  const castShadow = ui.root.querySelectorAll('button').find(button => button.textContent === 'Casts shadow');
-  const receiveShadow = ui.root.querySelectorAll('button').find(button => button.textContent === 'Receives shadow');
+  const castShadow = ui.label('Cast shadow');
+  const receiveShadow = ui.label('Receive shadow');
   castShadow.click();
   assert.equal(ui.node('hero').castShadow, false);
-  assert.equal(castShadow.getAttribute('aria-pressed'), 'false');
+  assert.equal(castShadow.getAttribute('aria-checked'), 'false');
   castShadow.click();
   assert.notEqual(ui.node('hero').castShadow, false);
   receiveShadow.click();
   assert.equal(ui.node('hero').receiveShadow, false);
-  assert.equal(receiveShadow.getAttribute('aria-pressed'), 'false');
+  assert.equal(receiveShadow.getAttribute('aria-checked'), 'false');
 
   const visibility = ui.label('Hide');
   visibility.click();
@@ -606,7 +606,7 @@ test('the Material block edits clearcoat roughness and double sided, each as one
   ui.selectRow('hero');
   ui.tab('modifiers').click();
   assert.equal(ui.label('Clearcoat roughness').value, '0');
-  assert.equal(ui.button('Double sided').getAttribute('aria-pressed'), 'false');
+  assert.equal(ui.label('Double sided').getAttribute('aria-checked'), 'false');
 
   ui.setSlider('Clearcoat', 0.5);
   assert.equal(ui.material('paint').clearcoatRoughness, 0.08);
@@ -619,12 +619,12 @@ test('the Material block edits clearcoat roughness and double sided, each as one
   ui.controller.undo();
   assert.equal(ui.material('paint').clearcoatRoughness, 0.08);
 
-  ui.button('Double sided').click();
+  ui.label('Double sided').click();
   assert.equal(ui.material('paint').doubleSided, true);
-  assert.equal(ui.button('Double sided').getAttribute('aria-pressed'), 'true');
+  assert.equal(ui.label('Double sided').getAttribute('aria-checked'), 'true');
   ui.controller.undo();
   assert.equal(ui.material('paint').doubleSided, false);
-  assert.equal(ui.button('Double sided').getAttribute('aria-pressed'), 'false');
+  assert.equal(ui.label('Double sided').getAttribute('aria-checked'), 'false');
 });
 
 test('material presets, the material list and new materials work from the Material block', testContext => {

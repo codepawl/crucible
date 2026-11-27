@@ -1,0 +1,1 @@
+- Studio shows Cast shadow, Receive shadow and Double sided as themed switch rows, like the switches of the scene tabs, instead of pill buttons; a mixed selection puts the knob in the middle.
