@@ -78,7 +78,7 @@ import {
   createWorkspaceTabController,
 } from './studio-workspace-tabs.js';
 import { createWorkspaceBar } from './studio-workspace-bar.js';
-import { createDockCards, watchForDockCardElements } from './studio-dock-cards.js';
+import { createDockCards, createPanelToggleButtons, watchForDockCardElements } from './studio-dock-cards.js';
 
 const CORE_STUDIO_TABS = [
   { id: 'node', label: 'Object', order: 10, workspaces: [{ id: 'build', order: 10 }, { id: 'animate', order: 20 }], createPanel: ({ inlinePanels }) => ({ element: inlinePanels.node }) },
@@ -2087,7 +2087,13 @@ export function createStudio(container, {
   const duplicateButton = createKeyedIconButton('duplicateObject', () => `Duplicate (${lastKeyLabel(keymap, 'edit.duplicate')})`);
   const deleteButton = createIconButton(documentReference, 'remove', 'Delete (Del)');
   const frameButton = createKeyedIconButton('frame', () => `Frame in view (${keyLabel(keymap, 'view.frame')})`);
-  const toggleDocksButton = createIconButton(documentReference, 'panels', 'Show or hide the panels', { attributes: { 'aria-pressed': 'true' } });
+  const dockCards = createDockCards({ documentReference, createElement, createIcon, createIconButton, root, readPreferences: () => preferences, changePreferences: setPreferences, getRightColumn: () => sideColumn });
+  const panelToggles = createPanelToggleButtons({
+    documentReference, createIconButton, panelState: dockCards.panelState,
+    rightShown: () => root.dataset.outlinerCollapsed !== 'true' || root.dataset.inspectorCollapsed !== 'true',
+    setRightShown: shown => { setOutlinerCollapsed(!shown); setInspectorCollapsed(!shown); },
+  });
+  const toggleDocksButton = panelToggles.rightButton;
   const gridButton = createIconButton(documentReference, 'grid', 'Show or hide the grid', { attributes: { 'aria-pressed': 'true' } });
   // View state, not an edit: it never reaches the recipe or the undo history, and every edit-mode pick and select obeys it.
   let seeThrough = false;
@@ -2138,11 +2144,6 @@ export function createStudio(container, {
     flyToSelection();
     announce('Framed selection');
   });
-  toggleDocksButton.addEventListener('click', () => {
-    const collapsed = root.dataset.outlinerCollapsed === 'true' && root.dataset.inspectorCollapsed === 'true';
-    setOutlinerCollapsed(!collapsed);
-    setInspectorCollapsed(!collapsed);
-  });
 
   const toolGroup = createElement(documentReference, 'div', { className: 'crucible-studio-group', attributes: { role: 'group', 'aria-label': 'Transform tool' } }, ...toolButtons);
   const snapGroup = createElement(documentReference, 'div', { className: 'crucible-studio-group', attributes: { role: 'group', 'aria-label': 'Snapping' } }, snapToggleButton, snapTargetButton);
@@ -2159,15 +2160,15 @@ export function createStudio(container, {
     createElement(documentReference, 'div', { className: 'crucible-studio-group', attributes: { role: 'group', 'aria-label': 'Edit the scene' } }, addMenuButton, undoButton, redoButton),
     // Above the line: what changes the scene. Below it: what only shows or hides parts of Studio.
     createElement(documentReference, 'div', { className: 'crucible-studio-toolbar-rule', attributes: { role: 'separator', 'aria-orientation': 'horizontal' } }),
-    createElement(documentReference, 'div', { className: 'crucible-studio-group', attributes: { role: 'group', 'aria-label': 'Show or hide' } }, gridButton, seeThroughButton, toggleDocksButton),
+    createElement(documentReference, 'div', { className: 'crucible-studio-group', attributes: { role: 'group', 'aria-label': 'Show or hide' } }, gridButton, seeThroughButton, panelToggles.leftButton, toggleDocksButton, panelToggles.agentButton),
   );
-  const tooltip = createToolbarTooltip({ root, documentReference }, { toolButtons, meshModeButtons, meshObjectButton, proportionalButton, proportionalMenuButton, meshToolsButton, snapToggleButton, snapTargetButton, addMenuButton, undoButton, redoButton, gridButton, seeThroughButton, toggleDocksButton, duplicateButton, deleteButton, frameButton }, {
+  const tooltip = createToolbarTooltip({ root, documentReference }, { toolButtons, meshModeButtons, meshObjectButton, proportionalButton, proportionalMenuButton, meshToolsButton, snapToggleButton, snapTargetButton, addMenuButton, undoButton, redoButton, gridButton, seeThroughButton, toggleDocksButton, leftPanelButton: panelToggles.leftButton, agentButton: panelToggles.agentButton, duplicateButton, deleteButton, frameButton }, {
     keyOf: actionId => keyLabel(keymap, actionId),
     lastKeyOf: actionId => lastKeyLabel(keymap, actionId),
     toolActions: TOOL_ACTION_BY_TOOL, meshModes: MESH_MODES,
     snapState: () => ({ enabled: preferences.snapEnabled, targetLabel: snapTargetOf(preferences.snapTarget).label }),
   });
-  wireRovingFocusFallback(toolbarElement, [...toolButtons, snapToggleButton, snapTargetButton, addMenuButton, undoButton, redoButton, gridButton, seeThroughButton, toggleDocksButton], { vertical: true });
+  wireRovingFocusFallback(toolbarElement, [...toolButtons, snapToggleButton, snapTargetButton, addMenuButton, undoButton, redoButton, gridButton, seeThroughButton, panelToggles.leftButton, toggleDocksButton, panelToggles.agentButton], { vertical: true });
 
   const { viewPresetButtons, projectionPillButton, viewCubeElement } = createViewChips({ documentReference, createElement, controller, announce });
 
@@ -3161,7 +3162,6 @@ export function createStudio(container, {
     button.setAttribute('aria-expanded', minimized ? 'false' : 'true');
   }
 
-  const dockCards = createDockCards({ documentReference, createElement, createIcon, createIconButton, root, readPreferences: () => preferences, changePreferences: setPreferences, getRightColumn: () => sideColumn });
   sideColumn.append(historyDock);
   setHistoryShown(preferences.historyVisible, { remember: false });
   agentPanel?.mount(sideColumn);

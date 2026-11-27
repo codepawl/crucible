@@ -209,11 +209,11 @@ test('arrow keys move focus along the toolbar and the tab list when the browser 
   dispatch(ui.tool('translate'), 'keydown', { key: 'ArrowUp' });
   assert.equal(ui.dom.document.activeElement, ui.tool('select'));
   dispatch(ui.tool('select'), 'keydown', { key: 'ArrowUp' });
-  assert.equal(ui.dom.document.activeElement, byLabel(toolbar, 'Show or hide the panels'));
+  assert.equal(ui.dom.document.activeElement, byLabel(toolbar, 'Show or hide the right panel'));
   dispatch(ui.dom.document.activeElement, 'keydown', { key: 'Home' });
   assert.equal(ui.dom.document.activeElement, ui.tool('select'));
   dispatch(ui.tool('select'), 'keydown', { key: 'End' });
-  assert.equal(ui.dom.document.activeElement, byLabel(toolbar, 'Show or hide the panels'));
+  assert.equal(ui.dom.document.activeElement, byLabel(toolbar, 'Show or hide the right panel'));
   const ignored = dispatch(ui.dom.document.activeElement, 'keydown', { key: 'a' });
   assert.equal(ignored.defaultPrevented, false);
 
@@ -731,9 +731,9 @@ test('Camera tab sets view presets, projection, lens, field of view and orthogra
   assert.notDeepEqual(ui.controller.scene.camera.eye, eyeBefore);
   ui.controller.orbitCamera({ deltaAzimuth: 0.5, deltaElevation: 0.3 });
   assert.equal(['Front', 'Right', 'Top', 'Iso'].some(name => byText(ui.root, name).getAttribute('aria-pressed') === 'true'), false, 'a free orbit matches no view chip');
-  assert.equal(byText(ui.root, 'Perspective').getAttribute('aria-pressed'), 'true', 'the projection chip names the projection in use');
+  assert.equal(ui.root.descendants().find(element => element.tagName.toLowerCase() === 'button' && element.ownText === 'Perspective').getAttribute('aria-pressed'), 'true', 'the projection chip names the projection in use');
 
-  const projectionPill = byText(ui.root, 'Perspective');
+  const projectionPill = ui.root.descendants().find(element => element.tagName.toLowerCase() === 'button' && element.ownText === 'Perspective');
   projectionPill.click();
   assert.equal(ui.status(), 'Orthographic view');
   assert.equal(projectionPill.textContent, 'Orthographic');
@@ -2186,7 +2186,7 @@ test('Export packs a web bundle, naming what a still pack leaves out', async tes
 
 test('a narrow container starts with the panels closed and opens them when it grows', testContext => {
   const ui = mountStudio(testContext, { containerWidth: 600 });
-  const toggleDocks = ui.label('Show or hide the panels');
+  const toggleDocks = ui.label('Show or hide the right panel');
   assert.equal(ui.root.dataset.compact, 'true');
   assert.equal(ui.root.dataset.outlinerCollapsed, 'true');
   assert.equal(ui.root.dataset.inspectorCollapsed, 'true');
@@ -3286,9 +3286,35 @@ test('the rail keeps scene tools above one line and the show and hide switches b
   const rowElements = toolbar.children.filter(child => !isBarChrome(child));
   assert.equal(rowElements[2].hidden, true);
   const below = rowElements.at(-1).children.map(button => button.getAttribute('aria-label'));
-  assert.deepEqual(below, ['Show or hide the grid', 'See through the surface (Alt+Z)', 'Show or hide the panels']);
+  assert.deepEqual(below, ['Show or hide the grid', 'See through the surface (Alt+Z)', 'Show or hide the left panel', 'Show or hide the right panel', 'Show or hide the AI']);
   const above = rowElements[3].children.map(button => button.dataset.icon);
   assert.deepEqual(above, ['add', 'undo', 'redo']);
+});
+
+test('the rail shows or hides the left panel, the right panel and the AI card on its own', testContext => {
+  const ui = mountStudio(testContext);
+  const leftButton = ui.label('Show or hide the left panel');
+  const agentButton = ui.label('Show or hide the AI');
+  const leftColumn = ui.root.querySelector('.crucible-studio-side-left');
+  assert.equal(leftButton.hasAttribute('hidden'), true, 'with nothing on the left there is nothing to show');
+  assert.equal(agentButton.hasAttribute('hidden'), true, 'and no AI card to open');
+  const chat = ui.dom.document.createElement('div');
+  ui.studio.addDockCard({ id: 'agent', title: 'Agent', element: chat });
+  assert.equal(leftButton.hasAttribute('hidden'), false);
+  assert.equal(agentButton.getAttribute('aria-pressed'), 'true');
+  agentButton.click();
+  assert.equal(agentButton.getAttribute('aria-pressed'), 'false', 'the AI card hides');
+  assert.equal(leftColumn.hasAttribute('hidden'), true, 'and the column it emptied hides with it');
+  agentButton.click();
+  assert.equal(leftColumn.hasAttribute('hidden'), false, 'opening the AI brings the column back');
+  leftButton.click();
+  assert.equal(leftButton.getAttribute('aria-pressed'), 'false');
+  assert.equal(agentButton.getAttribute('aria-pressed'), 'false', 'a hidden column hides the AI card in it');
+  agentButton.click();
+  assert.equal(leftButton.getAttribute('aria-pressed'), 'true', 'opening the AI opens the left panel');
+  ui.label('Show or hide the right panel').click();
+  assert.equal(ui.root.dataset.inspectorCollapsed, 'true', 'the right button keeps to the right column');
+  assert.equal(leftButton.getAttribute('aria-pressed'), 'true');
 });
 
 test('each card minimizes to its head, apart from the panels switch, and stays that way on the next visit', testContext => {
@@ -3307,8 +3333,8 @@ test('each card minimizes to its head, apart from the panels switch, and stays t
   ui.label('Minimize Properties').click();
   assert.equal(ui.root.dataset.inspectorMinimized, 'true');
 
-  ui.label('Show or hide the panels').click();
-  ui.label('Show or hide the panels').click();
+  ui.label('Show or hide the right panel').click();
+  ui.label('Show or hide the right panel').click();
   assert.equal(ui.root.dataset.outlinerMinimized, 'true', 'hiding and showing the panels keeps a card minimized');
 
   const next = mountStudio(testContext, { preferenceStorage, sharedDom: ui.dom });
@@ -6471,7 +6497,7 @@ test('a compact window starts with the History panel closed, and History and Pro
   showHistoryFromViewMenu(ui);
   assert.equal(ui.root.dataset.historyCollapsed, 'false');
   assert.equal(ui.root.dataset.inspectorCollapsed, 'true', 'showing History puts Properties away');
-  ui.label('Show or hide the panels').click();
+  ui.label('Show or hide the right panel').click();
   assert.equal(ui.root.dataset.inspectorCollapsed, 'false', 'the panels button brings Properties back');
   assert.equal(ui.root.dataset.historyCollapsed, 'true', 'and puts History away');
   assert.equal(ui.studio.preferences.historyVisible, true, 'the remembered choice is untouched');

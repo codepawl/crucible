@@ -28,6 +28,8 @@ export const STUDIO_ICON_PATHS = Object.freeze({
   remove: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3',
   frame: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',
   panels: 'M3 5h18v14H3zM9 5v14M5.5 9h1M5.5 12h1',
+  panelLeft: 'M3 5h18v14H3zM9 5v14M5 8h2M5 11h2',
+  panelRight: 'M3 5h18v14H3zM15 5v14M17 8h2M17 11h2',
   minimize: 'M6 15l6-6 6 6',
   expand: 'M6 9l6 6 6-6',
   chevron: 'M9 6l6 6-6 6',

@@ -1719,13 +1719,17 @@ export const STUDIO_CSS = `
   border-radius: 999px;
   background: var(--studio-accent);
 }
+/* The panels scroll down only: every row fits the width, so nothing waits behind a sideways scroll. */
 .crucible-studio-panels {
   flex: 1 1 auto;
+  overflow-x: hidden;
   overflow-y: auto;
   scrollbar-gutter: stable;
 }
 .crucible-studio-panel-body {
   display: grid;
+  /* One column exactly as wide as the panel, so no row can push it wider than what shows. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
   padding: 8px 12px 16px;
 }
@@ -2051,8 +2055,10 @@ export const STUDIO_CSS = `
   align-self: start;
   padding-block-start: 8px;
 }
+/* In a narrow panel the angle fields drop under the pad instead of running past the edge. */
 .crucible-studio-sun-control {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   min-inline-size: 0;
@@ -2153,10 +2159,11 @@ export const STUDIO_CSS = `
 }
 .crucible-studio-properties .crucible-studio-vector input::-webkit-inner-spin-button,
 .crucible-studio-properties .crucible-studio-vector input::-webkit-outer-spin-button { appearance: none; }
-.crucible-studio-chips-row { flex-wrap: nowrap; }
+/* Equal chips on one line while their names fit; in a narrow panel they wrap to a second line rather than cut a name. */
+.crucible-studio-chips-row { flex-wrap: wrap; }
 .crucible-studio-chips-row button {
   flex: 1 1 0;
-  min-inline-size: 0;
+  min-inline-size: max-content;
   min-block-size: 26px;
   padding: 2px 4px;
   font-size: 11px;

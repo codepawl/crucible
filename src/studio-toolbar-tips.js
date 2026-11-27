@@ -54,7 +54,9 @@ export function createToolbarTooltip({ root, documentReference }, controls, { ke
   tip(controls.redoButton, fixed('Redo'), 'Bring back the edit you took back.', () => keyOf('edit.redo'));
   tip(controls.gridButton, fixed('Grid'), 'Show or hide the floor grid.');
   tip(controls.seeThroughButton, fixed('See through'), 'Draw surfaces faint so what is behind shows, and let a click reach it. Wireframe always does.', () => keyOf('view.seeThrough'));
-  tip(controls.toggleDocksButton, fixed('Panels'), 'Show or hide the Scene and Properties panels.');
+  tip(controls.leftPanelButton, fixed('Left panel'), 'Show or hide the panels on the left.');
+  tip(controls.toggleDocksButton, fixed('Right panel'), 'Show or hide the Scene and Properties panels.');
+  tip(controls.agentButton, fixed('AI'), 'Show or hide the AI panel.');
   tip(controls.duplicateButton, fixed('Duplicate'), 'Copy the selection and pick the copy up.', () => lastKeyOf('edit.duplicate'));
   tip(controls.deleteButton, fixed('Delete'), 'Remove the selection from the scene.', () => keyOf('edit.delete'));
   tip(controls.frameButton, fixed('Frame'), 'Fly the camera to the selection.', () => keyOf('view.frame'));

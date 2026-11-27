@@ -23,7 +23,8 @@ registerStudioStyle(`
   pointer-events: none;
   z-index: 4;
 }
-.crucible-studio-side-left[hidden] { display: none; }
+.crucible-studio-side-left[hidden],
+.crucible-studio-dock-card[hidden] { display: none; }
 .crucible-studio-side-left > .crucible-studio-dock {
   position: relative;
   inset: auto;
@@ -110,17 +111,57 @@ export function createDockCards({ documentReference, createElement, createIcon, 
   const leftColumn = createElement(documentReference, 'div', { className: 'crucible-studio-side-left', attributes: { hidden: '' } }, widthGrip);
   const cardsById = new Map();
   const minimizedById = new Map();
+  const changeListeners = new Set();
+  let leftHiddenByPerson = false;
 
   function showWidth(sizes) {
     root.style?.setProperty?.('--studio-left-width', `${sizes.leftPanelWidth}px`);
     widthGrip.setAttribute('aria-valuenow', String(sizes.leftPanelWidth));
   }
 
-  function syncColumn() {
-    const holdsCard = leftColumn.querySelector('.crucible-studio-dock-card') !== null;
-    leftColumn.toggleAttribute('hidden', !holdsCard);
-    root.dataset.leftDock = holdsCard ? 'true' : 'false';
+  function holdsLeftCard() {
+    return Array.from(leftColumn.querySelectorAll('.crucible-studio-dock-card')).some(card => !card.hasAttribute('hidden'));
   }
+
+  function syncColumn() {
+    const shown = holdsLeftCard() && !leftHiddenByPerson;
+    leftColumn.toggleAttribute('hidden', !shown);
+    root.dataset.leftDock = shown ? 'true' : 'false';
+    for (const listener of changeListeners) listener();
+  }
+
+  function setLeftShown(shown) {
+    leftHiddenByPerson = !shown;
+    syncColumn();
+  }
+
+  // A card can be hidden on its own; showing a card of the left column shows the column too.
+  function setCardShown(id, shown) {
+    const card = cardsById.get(id)?.element;
+    if (!card) return;
+    card.toggleAttribute('hidden', !shown);
+    if (shown && card.parentNode === leftColumn) leftHiddenByPerson = false;
+    syncColumn();
+  }
+
+  function cardShown(id) {
+    const card = cardsById.get(id)?.element;
+    if (!card || card.hasAttribute('hidden')) return false;
+    return !(card.parentNode === leftColumn && leftColumn.hasAttribute('hidden'));
+  }
+
+  const panelState = {
+    leftShown: () => !leftColumn.hasAttribute('hidden'),
+    hasLeftCards: () => leftColumn.querySelector('.crucible-studio-dock-card') !== null,
+    hasCard: id => cardsById.has(id),
+    cardShown,
+    setLeftShown,
+    setCardShown,
+    onChange(listener) {
+      changeListeners.add(listener);
+      return () => changeListeners.delete(listener);
+    },
+  };
 
   // A drag previews the width and letting go saves it; the arrow keys change it in steps and a double click goes back to the first width.
   let drag = null;
@@ -215,7 +256,7 @@ export function createDockCards({ documentReference, createElement, createIcon, 
   }
 
   syncColumn();
-  return { leftColumn, showWidth, addDockCard, adoptDockCardElements };
+  return { leftColumn, showWidth, addDockCard, adoptDockCardElements, panelState };
 
   /**
    * Takes in every element under `scope` marked `data-crucible-dock-card="<id>"` (with `data-title`, and optional `data-icon`
@@ -233,6 +274,31 @@ export function createDockCards({ documentReference, createElement, createIcon, 
     }
     return adopted;
   }
+}
+
+/**
+ * The rail buttons that show or hide each side: the left column, the right one (Scene and Properties) and the AI card. The
+ * left button shows only while the left column holds a card, the AI button only while a card with `agentCardId` exists.
+ * `rightShown()` and `setRightShown(shown)` belong to the page, which owns the right column.
+ */
+export function createPanelToggleButtons({ documentReference, createIconButton, panelState, rightShown, setRightShown, agentCardId = 'agent' }) {
+  const pressed = { attributes: { 'aria-pressed': 'false' } };
+  const leftButton = createIconButton(documentReference, 'panelLeft', 'Show or hide the left panel', pressed);
+  const rightButton = createIconButton(documentReference, 'panelRight', 'Show or hide the right panel', pressed);
+  const agentButton = createIconButton(documentReference, 'agent', 'Show or hide the AI', pressed);
+  leftButton.addEventListener('click', () => panelState.setLeftShown(!panelState.leftShown()));
+  rightButton.addEventListener('click', () => setRightShown(!rightShown()));
+  agentButton.addEventListener('click', () => panelState.setCardShown(agentCardId, !panelState.cardShown(agentCardId)));
+  function sync() {
+    leftButton.toggleAttribute('hidden', !panelState.hasLeftCards());
+    leftButton.setAttribute('aria-pressed', String(panelState.leftShown()));
+    rightButton.setAttribute('aria-pressed', String(rightShown()));
+    agentButton.toggleAttribute('hidden', !panelState.hasCard(agentCardId));
+    agentButton.setAttribute('aria-pressed', String(panelState.cardShown(agentCardId)));
+  }
+  panelState.onChange(sync);
+  sync();
+  return { leftButton, rightButton, agentButton, sync };
 }
 
 /** Watches `scope` for marked elements a host appends later and hands each to `adopt`; returns a function that stops watching. */
