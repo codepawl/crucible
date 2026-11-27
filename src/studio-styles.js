@@ -2226,13 +2226,14 @@ export const STUDIO_CSS = `
 /* A row whose condition fails (the f-stop while depth of field is off) stays readable but dimmed. */
 .crucible-studio-prop[data-dimmed="true"] > :not(.crucible-studio-prop-head) { opacity: 0.55; }
 /* A property slider is a field like the number fields (same height, radius and soft fill) that fills from the left up to
-   its value, with a slim handle at the fill's edge and the value and unit written inside, where a number field has them. */
+   its value, with a full-height line as the handle at the fill's edge and the value and unit written inside, where a number field has them. */
 .crucible-studio-prop > input[type="range"] {
-  --studio-range-thumb: 4px;
+  --studio-range-thumb: 2px;
   grid-column: 2;
   grid-row: 1;
   block-size: 28px;
   border-radius: 8px;
+  overflow: hidden;
   background:
     linear-gradient(to right, color-mix(in srgb, var(--studio-text) 13%, transparent) var(--studio-range-edge), transparent var(--studio-range-edge)),
     color-mix(in srgb, var(--studio-text) 7%, transparent);
@@ -2253,17 +2254,17 @@ export const STUDIO_CSS = `
 }
 .crucible-studio-prop > input[type="range"]::-webkit-slider-thumb {
   inline-size: var(--studio-range-thumb);
-  block-size: 14px;
-  margin-block-start: 7px;
+  block-size: 28px;
+  margin-block-start: 0;
   border: 0;
-  border-radius: 2px;
+  border-radius: 0;
   background: var(--studio-muted);
 }
 .crucible-studio-prop > input[type="range"]::-moz-range-thumb {
   inline-size: var(--studio-range-thumb);
-  block-size: 14px;
+  block-size: 28px;
   border: 0;
-  border-radius: 2px;
+  border-radius: 0;
   background: var(--studio-muted);
 }
 .crucible-studio-prop > input[type="range"]:is(:hover, :active, :focus-visible):not(:disabled)::-webkit-slider-thumb { background: var(--studio-text); box-shadow: none; transform: none; }
