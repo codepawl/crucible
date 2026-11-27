@@ -11,6 +11,8 @@ import { STUDIO_LENGTH_UNITS } from './studio-units.js';
 export const STUDIO_PREFERENCES_KEY = 'crucible-studio-preferences';
 
 export const STUDIO_GIZMO_PIXELS = Object.freeze({ small: 58, medium: 74, large: 92 });
+// The text size of the Agent chat, which a host draws in the page and reads as --studio-chat-font-size.
+export const STUDIO_CHAT_TEXT_PIXELS = Object.freeze({ small: 12, medium: 13.5, large: 15, larger: 17 });
 
 export const STUDIO_PREFERENCE_CHOICES = Object.freeze({
   moveSnapStep: Object.freeze([0.05, 0.1, 0.25, 0.5, 1]),
@@ -18,6 +20,7 @@ export const STUDIO_PREFERENCE_CHOICES = Object.freeze({
   lengthUnit: STUDIO_LENGTH_UNITS,
   snapTarget: SNAP_TARGET_IDS,
   gizmoSize: Object.freeze(Object.keys(STUDIO_GIZMO_PIXELS)),
+  chatTextSize: Object.freeze(Object.keys(STUDIO_CHAT_TEXT_PIXELS)),
   startWorkspace: Object.freeze(['build', 'look', 'animate']),
   theme: Object.freeze(['system', 'light', 'dark']),
   performance: Object.freeze(['automatic', 'light', 'balanced', 'sharp']),
@@ -113,6 +116,7 @@ export const STUDIO_PREFERENCE_DEFAULTS = Object.freeze({
   snapEnabled: false,
   snapTarget: 'increment',
   gizmoSize: 'medium',
+  chatTextSize: 'medium',
   startWorkspace: 'build',
   theme: 'system',
   performance: 'automatic',

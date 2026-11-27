@@ -55,7 +55,7 @@ test('Settings groups its rows into titled sections that each have an icon, and 
     assert.ok(ui.pane(button.dataset.section).querySelector('h3 svg'), `${button.dataset.section} has an icon at its title`);
   }
   const rowsOf = id => ui.pane(id).descendants().filter(element => element.dataset?.setting).map(element => element.dataset.setting);
-  assert.deepEqual(rowsOf('interface'), ['theme', 'startWorkspace', 'panelsFloating', 'motion']);
+  assert.deepEqual(rowsOf('interface'), ['theme', 'startWorkspace', 'panelsFloating', 'motion', 'chatTextSize']);
   assert.deepEqual(rowsOf('viewport'), ['performance', 'gridVisible', 'readoutVisible', 'viewWidgetVisible', 'agentCursorVisible', 'gizmoSize', 'zoomDirection']);
   assert.deepEqual(rowsOf('editing'), ['moveSnapStep', 'rotateSnapDegrees', 'lengthUnit']);
   assert.deepEqual(rowsOf('keys'), ['keymap', 'numberPad']);
@@ -515,4 +515,12 @@ test('the signed-out Account offers Sign in with a door-in icon, also while it w
   ui.accountButton('Sign in').click();
   await ui.dom.settle();
   assertActionIcons(ui.settingsDialog.querySelectorAll('.crucible-studio-account button'), { Waiting: 'signIn' }, 'waiting');
+});
+
+test('the Chat text setting sets the chat font size a host reads, and keeps a size it does not know out', async testContext => {
+  const { STUDIO_CHAT_TEXT_PIXELS, normalizeStudioPreferences } = await import('../src/studio-preferences.js');
+  assert.equal(normalizeStudioPreferences({ chatTextSize: 'large' }).chatTextSize, 'large');
+  assert.equal(normalizeStudioPreferences({ chatTextSize: 'huge' }).chatTextSize, 'medium');
+  const ui = mountStudio(testContext);
+  assert.equal(ui.root.style.getPropertyValue('--studio-chat-font-size'), `${STUDIO_CHAT_TEXT_PIXELS.medium}px`);
 });

@@ -35,7 +35,7 @@ import { createNumberPadNotice, isNumpadKeyEvent, resolveStudioKeyAction } from 
 import { withPresetOverrides } from './studio-key-overrides.js';
 import { detectStudioHardware, gatherStudioHardwareInputs, rendererChangeFor, resolveStudioPerformanceTier, studioViewportSettingsFor } from './studio-hardware.js';
 import { createStudioDiagnostics, describeStudioEnvironment, watchStudioDiagnostics } from './studio-diagnostics.js';
-import { STUDIO_GIZMO_PIXELS, STUDIO_PREFERENCE_DEFAULTS, loadStudioPreferences, normalizeStudioPreferences, saveStudioPreferences } from './studio-preferences.js';
+import { STUDIO_CHAT_TEXT_PIXELS, STUDIO_GIZMO_PIXELS, STUDIO_PREFERENCE_DEFAULTS, loadStudioPreferences, normalizeStudioPreferences, saveStudioPreferences } from './studio-preferences.js';
 import { createOutlineMask } from './studio-outline-mask.js';
 import { createPanelGrips } from './studio-panel-grips.js';
 import { createPanelRail } from './studio-panel-rail.js';
@@ -71,7 +71,7 @@ import { createViewportBars } from './studio-viewport-bars.js';
 import { createViewChips } from './studio-view-chips.js';
 import { reclampBars } from './studio-movable-bar.js';
 import { applyViewportLook } from './studio-workspace-viewport.js';
-import { createSelectedPartsReader, createThroughPicker, shadingPartsFor, shadingPartsKey } from './studio-shading-parts.js';
+import { createSelectedPartsReader, createThroughPicker, shadingPartsFor, seeThroughWorksIn, shadingPartsKey } from './studio-shading-parts.js';
 import { CONTEXT_LOST_MESSAGE, createPausedPictureNotice, describeFrameFailure, frameFailureReason, watchContextLoss } from './studio-context-loss.js';
 import { assertAgentName, createAgentPresence, DEFAULT_AGENT_NAME, describeAgentEdit, diffRecipeNodes } from './studio-agent-presence.js';
 import { STUDIO_LENS_PRESETS, STUDIO_MATERIAL_PRESETS, STUDIO_PRIMITIVE_GROUPS, STUDIO_PRIMITIVES, primitiveGeometrySpec, STUDIO_TEMPLATES, STUDIO_TOOLS, STUDIO_VIEW_PRESETS, buildTemplateRecipe } from './studio-templates.js';
@@ -2089,11 +2089,17 @@ export function createStudio(container, {
   function setSeeThrough(enabled) {
     seeThrough = Boolean(enabled);
     seeThroughButton.setAttribute('aria-pressed', seeThrough ? 'true' : 'false');
-    meshEditor?.setSeeThrough(seeThrough);
+    syncSeeThroughToShading(shownShading());
     requestFrame();
   }
+  // Each frame: the toggle rests in Material and Rendered, so it looks unavailable there and edit-mode picks stop going through.
+  function syncSeeThroughToShading(mode) {
+    const works = seeThroughWorksIn(mode);
+    seeThroughButton.setAttribute('aria-disabled', works ? 'false' : 'true');
+    if (meshEditor && meshEditor.seeThrough !== (seeThrough && works)) meshEditor.setSeeThrough(seeThrough && works);
+  }
   seeThroughButton.addEventListener('click', () => {
-    if (seeThroughButton.hidden || viewingShot()) return;
+    if (seeThroughButton.hidden || viewingShot() || seeThroughButton.getAttribute('aria-disabled') === 'true') return;
     setSeeThrough(!seeThrough);
     announce(seeThrough ? 'See-through on' : 'See-through off');
   });
@@ -2987,6 +2993,7 @@ export function createStudio(container, {
     if (preferences.numberPad) numpadNotice.hide();
     if (setup.dialog.open) setup.refresh();
     root.dataset.motion = preferences.motion;
+    root.style.setProperty('--studio-chat-font-size', STUDIO_CHAT_TEXT_PIXELS[preferences.chatTextSize] + 'px');
     root.dataset.readout = preferences.readoutVisible ? 'on' : 'off';
     root.dataset.viewWidget = preferences.viewWidgetVisible ? 'on' : 'off';
     // Floating panels lie over a scene that fills the window. Docked ones take the window's edges and the viewport
@@ -3936,6 +3943,7 @@ export function createStudio(container, {
   function drawSceneFrame() {
     const activeRenderer = syncPartsWithoutStall(ensureRenderer());
     const shadingMode = viewportShading.currentMode();
+    syncSeeThroughToShading(shownShading());
     const { environment, effects, passScene } = applyViewportLook(activeRenderer, controller.scene, shadingMode, drawingTheShot());
     const shadow = fitAgentShadow(controller.scene.shadow, controller.scene.parts);
     const shadowKey = JSON.stringify([environment.lightDirection, shadow]);
@@ -5181,7 +5189,7 @@ export function createStudio(container, {
       } else {
         // Shift or Ctrl (Command) with a left click adds the object under the pointer to the selection, or takes it out.
         const mode = (event.button ?? 0) === 0 && (event.shiftKey || event.ctrlKey || event.metaKey) ? 'toggle' : 'replace';
-        selectNodeAndShowItsPanel(() => (event.button === 2 ? selectForContextMenu(controller, coordinates.x, coordinates.y) : controller.pickAt(coordinates.x, coordinates.y, { mode, through: seeThrough || shownShading() === 'wireframe' ? throughPicker : null })));
+        selectNodeAndShowItsPanel(() => (event.button === 2 ? selectForContextMenu(controller, coordinates.x, coordinates.y) : controller.pickAt(coordinates.x, coordinates.y, { mode, through: (seeThrough && seeThroughWorksIn(shownShading())) || shownShading() === 'wireframe' ? throughPicker : null })));
         if (event.button === 2) viewportMenuOpening.openAfterRelease(event);
       }
     }
@@ -5315,7 +5323,7 @@ export function createStudio(container, {
       root.append(proportionalPopover.popover);
       bindPopoverAnchor(() => viewportBars.proportionalAnchor, proportionalPopover.popover, { beside: () => viewportBars.proportionalAnchor === proportionalMenuButton });
       meshEditor = createMeshEditor({ controller, announce, getRenderer: () => renderer, proportional });
-      meshEditor.setSeeThrough(seeThrough);
+      meshEditor.setSeeThrough(seeThrough && seeThroughWorksIn(shownShading()));
       faceToolInput = createFaceToolInput({ documentReference, editor: meshEditor, localCoordinates, onChange: updateMeshSelectionView });
       return meshEditor;
     });

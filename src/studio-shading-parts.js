@@ -59,6 +59,15 @@ export function createThroughPicker() {
 
 const standInsByMode = new Map();
 
+// See-through belongs to the modeling views: Solid draws the clay faint and Wireframe draws every edge and picks through.
+// Material and Rendered show the surfaces as they will look, so there the toggle rests and is drawn unavailable.
+const SEE_THROUGH_MODES = new Set(['solid', 'wireframe']);
+
+/** Whether see-through has an effect in a shading mode. */
+export function seeThroughWorksIn(mode) {
+  return SEE_THROUGH_MODES.has(mode);
+}
+
 // A surface drawn faint: blended, drawn from both sides so the far wall of a closed shape shows through its near wall.
 export function seeThroughMaterial(material) {
   return { ...material, alphaMode: 'blend', opacity: Math.min(material.opacity ?? 1, SEE_THROUGH_OPACITY), doubleSided: true };
@@ -91,18 +100,18 @@ function standInFor(part, mode, seeThrough) {
 
 /** The key that changes when the renderer needs its parts replaced: a stand-in can change a part's alpha mode, which only a replace may do. */
 export function shadingPartsKey(mode, seeThrough) {
-  const drawsSeeThrough = seeThrough && mode !== 'wireframe' && mode !== 'rendered';
+  const drawsSeeThrough = seeThrough && mode === 'solid';
   return `${mode}|${drawsSeeThrough}`;
 }
 
 /**
  * The scene parts as the viewport draws them in a mode. Rendered draws the parts as they are. Wireframe hides every part (the
  * edges are drawn over the frame afterwards). Solid draws the clay in place of every material and Material keeps the
- * materials; with `seeThrough` both draw their surfaces faint.
+ * materials; with `seeThrough` Solid draws its clay faint. Material and Rendered ignore it (seeThroughWorksIn).
  */
 export function shadingPartsFor(parts, mode, seeThrough) {
-  const drawsSeeThrough = seeThrough && mode !== 'wireframe';
-  if (mode === 'rendered' || (mode === 'material' && !drawsSeeThrough)) {
+  const drawsSeeThrough = seeThrough && mode === 'solid';
+  if (mode === 'rendered' || mode === 'material') {
     return parts;
   }
   const key = shadingPartsKey(mode, seeThrough);

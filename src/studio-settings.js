@@ -25,6 +25,7 @@ export const STUDIO_SETTING_SECTIONS = Object.freeze([
       ['startWorkspace', 'Open in', capitalised],
       ['panelsFloating', 'Floating panels'],
       ['motion', 'Motion', value => MOTION_LABELS[value]],
+      ['chatTextSize', 'Chat text', capitalised],
     ],
   },
   {

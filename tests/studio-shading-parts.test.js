@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { CLAY_MATERIAL, SEE_THROUGH_OPACITY, createThroughPicker, shadingPartsFor, shadingPartsKey } from '../src/studio-shading-parts.js';
+import { CLAY_MATERIAL, SEE_THROUGH_OPACITY, createThroughPicker, seeThroughMaterial, seeThroughWorksIn, shadingPartsFor, shadingPartsKey } from '../src/studio-shading-parts.js';
 import { floorForViewport } from '../src/studio-viewport-aids.js';
 
 function scenePart(name, color) {
@@ -26,18 +26,21 @@ test('Solid draws one clay for every part and still follows the real part', () =
   assert.equal(shadingPartsFor([first], 'solid', false)[0], drawn[0], 'a stand-in is made once, the renderer knows parts by identity');
 });
 
-test('see-through draws surfaces faint from both sides, in Solid and Material, and keeps the scene material', () => {
+test('see-through draws Solid faint from both sides, and Material and Rendered keep their surfaces as they are', () => {
   const part = scenePart('a', [1, 0, 0]);
-  for (const mode of ['solid', 'material']) {
-    const [faint] = shadingPartsFor([part], mode, true);
-    assert.equal(faint.material.alphaMode, 'blend', mode);
-    assert.equal(faint.material.opacity, SEE_THROUGH_OPACITY, mode);
-    assert.equal(faint.material.doubleSided, true, mode);
+  const [faint] = shadingPartsFor([part], 'solid', true);
+  assert.equal(faint.material.alphaMode, 'blend');
+  assert.equal(faint.material.opacity, SEE_THROUGH_OPACITY);
+  assert.equal(faint.material.doubleSided, true);
+  for (const mode of ['material', 'rendered']) {
+    assert.equal(shadingPartsFor([part], mode, true)[0], part, mode + ' draws the part itself');
+    assert.equal(shadingPartsKey(mode, true), shadingPartsKey(mode, false), mode + ' needs no replace when the toggle flips');
+    assert.equal(seeThroughWorksIn(mode), false);
   }
-  assert.deepEqual(shadingPartsFor([part], 'material', true)[0].material.color, [1, 0, 0]);
+  assert.equal(seeThroughWorksIn('solid'), true);
+  assert.equal(seeThroughWorksIn('wireframe'), true);
   assert.equal(part.material.alphaMode, undefined);
-  part.material = { color: [0, 0, 1], tag: 'surface' };
-  assert.deepEqual(shadingPartsFor([part], 'material', true)[0].material.color, [0, 0, 1], 'a new material shows at once');
+  assert.deepEqual(seeThroughMaterial({ color: [0, 0, 1], tag: 'surface' }).color, [0, 0, 1], 'the faint twin keeps the scene colour');
 });
 
 test('Wireframe hides every scene part and the key tells when parts must be replaced', () => {

@@ -3186,6 +3186,7 @@ test('Settings change the snap, the handles and what the viewport shows, and are
     snapEnabled: false,
     snapTarget: 'increment',
     gizmoSize: 'large',
+    chatTextSize: 'medium',
     startWorkspace: 'animate',
     theme: 'system',
     performance: 'automatic',
