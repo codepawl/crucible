@@ -1590,8 +1590,8 @@ export const STUDIO_CSS = `
 .crucible-studio-status {
   position: absolute;
   inset-inline-start: 50%;
-  /* Under the top bar: the workspace tabs hold its centre. */
-  inset-block-start: var(--studio-top);
+  /* Under the top bar, and under the transform bar that holds the top of the viewport's centre. */
+  inset-block-start: calc(var(--studio-top) + 54px);
   transform: translateX(-50%);
   max-inline-size: calc(100% - 420px);
   margin: 0;
@@ -2508,7 +2508,7 @@ export const STUDIO_CSS = `
 }
 .crucible-studio[data-compact="true"] .crucible-studio-shots { display: none; }
 .crucible-studio[data-compact="true"] .crucible-studio-status {
-  inset-block-start: var(--studio-top);
+  inset-block-start: calc(var(--studio-top) + 54px);
   max-inline-size: calc(100% - 140px);
 }
 .crucible-studio[data-compact="true"] button.crucible-studio-filepill { max-inline-size: 190px; }
@@ -3597,7 +3597,7 @@ export const STUDIO_CSS = `
   inset-inline-start: var(--studio-edge);
 }
 .crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-status {
-  inset-block-start: var(--studio-edge);
+  inset-block-start: calc(var(--studio-edge) + 54px);
 }
 .crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-bottombar {
   inset-inline-start: calc(var(--studio-rail) + (100% - var(--studio-rail) - var(--studio-dock-side)) / 2);

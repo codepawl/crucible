@@ -10,6 +10,8 @@ export function createShadingChooser({ documentReference, createElement, createI
     const angle = (PIE_ANGLES[index] * Math.PI) / 180;
     const button = createIconButton(documentReference, mode.icon, mode.label, { dataset: { shading: mode.id }, attributes: { 'aria-keyshortcuts': String(index + 1) } });
     button.className = 'crucible-studio-pie-item';
+    // The pie names each mode itself, so the icon-button size rule and hover tooltip stay off it.
+    delete button.dataset.icon;
     button.style.setProperty('--pie-x', `${Math.round(Math.cos(angle) * PIE_RADIUS)}px`);
     button.style.setProperty('--pie-y', `${Math.round(Math.sin(angle) * PIE_RADIUS)}px`);
     const name = createElement(documentReference, 'span', { className: 'crucible-studio-pie-name', textContent: `${index + 1} ${mode.label}` });
@@ -103,7 +105,7 @@ export const STUDIO_SHADING_CHOOSER_CSS = `
   border-radius: 50%;
   background: var(--studio-accent);
 }
-.crucible-studio-pie-item {
+.crucible-studio .crucible-studio-pie-item {
   position: absolute;
   inset-inline-start: var(--pie-x);
   inset-block-start: var(--pie-y);
@@ -112,7 +114,7 @@ export const STUDIO_SHADING_CHOOSER_CSS = `
   flex-direction: column;
   align-items: center;
   gap: 2px;
-  inline-size: 64px;
+  inline-size: 80px;
   block-size: auto;
   padding: 8px 4px 6px;
   border: 1px solid var(--studio-border);
@@ -123,10 +125,10 @@ export const STUDIO_SHADING_CHOOSER_CSS = `
   pointer-events: auto;
   cursor: pointer;
 }
-.crucible-studio-pie-item .crucible-studio-icon { inline-size: 22px; block-size: 22px; }
-.crucible-studio-pie-item[data-current="true"] { border-color: var(--studio-accent); }
-.crucible-studio-pie-item[data-current="true"] .crucible-studio-icon { fill: currentColor; }
-.crucible-studio-pie-item[data-shading="wireframe"][data-current="true"] .crucible-studio-icon { fill: color-mix(in srgb, currentColor 28%, transparent); }
-.crucible-studio-pie-item:hover { background: color-mix(in srgb, var(--studio-accent) 14%, var(--studio-panel)); }
+.crucible-studio .crucible-studio-pie-item .crucible-studio-icon { inline-size: 22px; block-size: 22px; }
+.crucible-studio .crucible-studio-pie-item[data-current="true"] { border-color: var(--studio-accent); }
+.crucible-studio .crucible-studio-pie-item[data-current="true"] .crucible-studio-icon { fill: currentColor; }
+.crucible-studio .crucible-studio-pie-item[data-shading="wireframe"][data-current="true"] .crucible-studio-icon { fill: color-mix(in srgb, currentColor 28%, transparent); }
+.crucible-studio .crucible-studio-pie-item:hover { background: color-mix(in srgb, var(--studio-accent) 14%, var(--studio-panel)); }
 .crucible-studio-pie-name { font-size: 11px; line-height: 1.2; color: var(--studio-muted); white-space: nowrap; }
 `;

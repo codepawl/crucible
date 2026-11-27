@@ -122,6 +122,7 @@ export const STUDIO_BAR_CUSTOMIZE_CSS = `
   min-block-size: 28px;
   padding-inline: 4px;
   border-radius: 8px;
+  white-space: nowrap;
   cursor: pointer;
 }
 .crucible-studio-bar-option:hover { background: color-mix(in srgb, var(--studio-text) 8%, transparent); }

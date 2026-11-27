@@ -234,7 +234,9 @@ export const STUDIO_TRANSFORM_BAR_CSS = `
 .crucible-studio-transform-bar {
   position: absolute;
   inset-block-start: var(--studio-top);
-  inset-inline-start: calc(var(--studio-edge) * 2 + 52px);
+  inset-inline: 0;
+  margin-inline: auto;
+  inline-size: fit-content;
   gap: 2px;
 }
 .crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-transform-bar { inset-block-start: var(--studio-edge); }
@@ -264,7 +266,9 @@ export const STUDIO_TRANSFORM_BAR_CSS = `
   text-align: start;
   cursor: pointer;
 }
-.crucible-studio-bar-choice .crucible-studio-icon { flex: none; inline-size: 16px; block-size: 16px; }
+.crucible-studio-bar-choice { white-space: nowrap; }
+.crucible-studio-bar-choice .crucible-studio-icon { flex: none; inline-size: 16px; block-size: 16px; fill: none; }
+.crucible-studio-step-caption { white-space: nowrap; }
 .crucible-studio-bar-choice:hover { background: color-mix(in srgb, var(--studio-text) 8%, transparent); }
 .crucible-studio-bar-choice[aria-pressed="true"] { background: color-mix(in srgb, var(--studio-accent) 18%, transparent); }
 .crucible-studio-step-field { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 8px; padding-inline: 4px; }

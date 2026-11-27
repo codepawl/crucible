@@ -10,7 +10,8 @@ const CUSTOMIZABLE_GROUPS = Object.freeze(['Transform tool', 'Snapping', 'Edit t
 
 function plainLabel(button) {
   if (button.dataset.snapTargetButton) return 'Snap target';
-  return (button.getAttribute('aria-label') ?? '').replace(/\s*\(.*$/, '');
+  const name = (button.getAttribute('aria-label') ?? '').replace(/\s*\(.*$/, '').replace(/^Snapping (on|off)$/, 'Snapping').replace(/^Show or hide the /, '');
+  return `${name.charAt(0).toUpperCase()}${name.slice(1)}`;
 }
 
 function customizableItems(toolbarElement) {
