@@ -38,7 +38,7 @@ The four workspace tabs stay in this order in the top bar; below the compact wid
 | **Animate** | Play (`play`) | **Camera**, **Object** | Select, Move, Rotate, Scale, Snap + target, Add, Undo, Redo, Grid, Panels; Scene card and bottom Timeline shown |
 | **Export** | Export tray (`export`) | **Export** | Undo, Redo, Grid (locked), Panels; Scene card and Timeline hidden, viewport locked to the saved shot |
 
-- **The viewport shading follows the tab, and you can change it.** Four round buttons at the top right of the viewport, left of the axis widget, pick what the viewport draws: Wireframe (every polygon edge over the shaded surface), Solid (plain surfaces in soft studio light: no cast shadows, fog, effects or post passes), Material (the scene's own materials and environment light, still without shadows, fog, effects and post passes) and Rendered (the scene's full look). Each tab opens in its own mode: Build in Solid, Look and Animate in Rendered. Export draws the saved shot, stays Rendered and hides the buttons. A choice is kept for that tab until the window closes. It is a display choice only: it changes nothing in the recipe, is not undoable, and a saved still always draws the scene's own look. Wireframe loads its drawing code the first time it is picked and shows Solid until then, and on a renderer that cannot draw render passes it stays Solid. A scene with no saved tab opens in Build.
+- **The viewport shading follows the tab, and you can change it.** Four round buttons at the top right of the viewport, left of the axis widget, pick what the viewport draws: Wireframe (every polygon edge over the shaded surface), Solid (plain surfaces in soft studio light: no cast shadows, fog, effects or post passes), Material (the scene's own materials and environment light, still without shadows, fog, effects and post passes) and Rendered (the scene's full look). Each tab opens in its own mode: Build in Solid, Look and Animate in Rendered. Export draws the saved shot, stays Rendered and hides the buttons. A pick shows in the buttons and is read out to a screen reader, with no pop-up notice. **Z** opens the same four modes as a pie at the pointer and **Shift+Z** flips Wireframe (see Keys). A choice is kept for that tab until the window closes. It is a display choice only: it changes nothing in the recipe, is not undoable, and a saved still always draws the scene's own look. Wireframe loads its drawing code the first time it is picked and shows Solid until then, and on a renderer that cannot draw render passes it stays Solid. A scene with no saved tab opens in Build.
 - **Mesh editing lives in Build.** Pressing **Tab** on a shape or mesh brings **Build** forward if you were in **Look** or **Animate**, and switching away from **Build** leaves mesh edit mode.
 - **No empty panels.** When nothing (or an incompatible item) is selected, **Object** asks you to select an object in the viewport or Scene list, the stack tab shows a dashed slot that asks you to select a shape or a mesh (the Material block and the Add Modifier menu appear once an object is selected). **Look**, **Camera** and **Export** always hold scene-level controls.
 - **Restored with the scene.** Switching workspace or inspector tabs saves that choice per scene (and inside unsaved drafts) in `localStorage` without modifying the scene recipe or undo stack, and reopening the scene or restoring a draft brings that tab back. A scene opened for the first time uses **Settings ▸ Interface ▸ Open in**.
@@ -201,6 +201,13 @@ The scene name is not part of the recipe, so a rename does not mark the scene as
 
 While an input method composes text (Japanese, Chinese, Korean), Enter picks the candidate and does not keep the name, and clicking away does not commit.
 
+## Movable bars
+
+The bars over the viewport can be moved. Each has a grip of three dots at its edge: drag it to put the bar anywhere inside the viewport, press the arrow keys on it to nudge it (8 px, 32 px with Shift), double-click it to put the bar back. A bar stays inside the viewport when the window changes size, and its place is kept in the browser (`crucible.studio.bar.<name>` in local storage). The bars are the shading switcher, the tool strip and the transform bar.
+
+- **Tool strip.** The left rail is a floating panel in every layout, docked or floating, and nothing is reserved for it at the window edge. Its **Customize tools** button (at the foot) lists every tool with a checkbox that shows or hides it; **Show all** brings them back. The default shows all of today's tools. **Alt+T** shows or hides the whole strip. The choice is kept in the browser (`crucible.studio.bar-items.tools`). Reordering is not offered yet.
+- **Transform bar.** Top left of the viewport. The magnet turns snapping on (filled icon) and the figure beside it is the move step in the scene's unit. Its chevron opens **Snap to** (Increment, Vertex, Face, the chosen one highlighted) and **Steps**: a **Move step** and a **Rotate step** field that take a typed value (the move step also takes a unit such as `2 cm`; any step from 0.0001 m and from 0.1 degrees is kept) with the presets below as buttons. The fields read and write the same preferences as Settings, so the two stay in step. Scale snapping has a fixed step of 0.1 and no setting. The proportional toggle and its chevron (falloff and size) work in edit mode, where **O** also toggles it, and are dimmed outside it. Each group of the bar is one entry in a list, so more groups can be added without changing the bar.
+
 ## Keys
 
 **Help ▸ Keyboard shortcuts** (or **?**) lists every key.
@@ -235,18 +242,21 @@ While an input method composes text (Japanese, Chinese, Korean), Enter picks the
 | E, I | In edit mode: extrude or inset the picked faces, held at the pointer (click or Enter confirms, Esc or right click cancels) |
 | Ctrl+B, Ctrl+R | In edit mode: bevel the picked edges or faces, or loop cut across quads (wheel or + / - sets segments or cuts, click or Enter confirms, Esc or right click cancels) |
 | Alt+Z | See through the surface |
+| Z, Shift+Z | **Z** opens the shading pie at the pointer: press 1 to 4 or click a mode, Esc or a press elsewhere closes it. **Shift+Z** turns Wireframe on, and again goes back to the mode before it |
+| Shift+Alt+Z, Alt+T | Show or hide the grid, show or hide the tool strip |
 | H, Alt+H | Hide the selection, show everything that is hidden |
 | Alt+G, Alt+R, Alt+S | Reset the position, rotation or scale of the selection |
 | Ctrl+A | Open the Apply menu: fold the selection's location, rotation or scale into its geometry |
 | Right click | Menu of the object under the pointer: Frame, Rename, Duplicate, Add Modifier…, Hide, Parent, resets, Apply…, Set origin…, Delete, each with its key. Over an object outside the selection it selects that object first; over empty space with nothing selected it opens the scene menu (Add object…, Paste, Show all). Arrow keys, Home and End move between rows, Enter runs one, Esc closes. The Menu key or Shift+F10 opens it at the pointer, which also works when the right button is set to select |
 | F or . | Fly to the selection, or to the whole scene when nothing is selected |
 | 1, 3, 7 | Front, right and top view |
+| Shift+1, Shift+3 | Back and left view (Ctrl+Numpad 1 and 3 with the number pad on; Ctrl+1 and Ctrl+3 switch browser tabs) |
 | 5 | Perspective or orthographic |
 | N | Show or hide Properties |
 | Alt+M | Show or hide Agent, when the host offers a chat |
 | I or K | Insert a keyframe |
 | Space | Play |
-| Ctrl+Z, Ctrl+Shift+Z | Undo, redo |
+| Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y | Undo, redo |
 | Ctrl+O, Ctrl+S, Ctrl+Shift+S | Open, save, save as |
 | Ctrl+, | Settings |
 | ? | List the keys |
@@ -283,7 +293,7 @@ The last menu of the top bar, **Help**, has four rows, each with an icon.
 | Duplicate | Shift+D, Ctrl+D | Ctrl+D | Shift+D, Ctrl+D |
 | Delete | X, Delete, Backspace | Delete, Backspace | Backspace, Delete |
 | Undo | Ctrl+Z | Ctrl+Z | Ctrl+Z |
-| Redo | Ctrl+Shift+Z | Ctrl+Y, Ctrl+Shift+Z | Ctrl+Shift+Z |
+| Redo | Ctrl+Shift+Z, Ctrl+Y | Ctrl+Y, Ctrl+Shift+Z | Ctrl+Shift+Z, Ctrl+Y |
 | Hide the selection | H | Ctrl+H | H |
 | Show all | Alt+H | Ctrl+Shift+H | Alt+H |
 | Deselect | Esc | Esc | Ctrl+Shift+A, Esc |
@@ -294,6 +304,9 @@ The last menu of the top bar, **Help**, has four rows, each with an icon.
 | Show or hide Properties | N | Ctrl+A | Shift+F5 |
 | Apply transforms | Ctrl+A | Ctrl+Alt+A | Ctrl+A |
 | See through the surface | Alt+Z | Alt+Z | Alt+Z |
+| Shading pie, Wireframe on or off | Z, Shift+Z | Z, Shift+Z | Z, Shift+Z |
+| Back view, Left view | Shift+1, Shift+3 | Shift+1, Shift+3 | Shift+1, Shift+3 |
+| Show or hide the grid, the tool strip | Shift+Alt+Z, Alt+T | Shift+Alt+Z, Alt+T | Shift+Alt+Z, Alt+T |
 | Box select (edit mode) | B | B | B |
 | Extrude, Inset (edit mode) | E, I | E, I | E, I |
 | Bevel, Loop cut (edit mode) | Ctrl+B, Ctrl+R | Ctrl+B, Ctrl+R | Ctrl+B, Ctrl+R |

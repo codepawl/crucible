@@ -69,6 +69,7 @@ export const STUDIO_SETTING_SECTIONS = Object.freeze([
  */
 export function createStudioSettings({ documentReference, createElement, createIcon, shell, onChange, onReset, onRunSetup, onOpenShortcuts, keyboard }) {
   const controls = new Map();
+  const describers = new Map();
   const account = createAccountSection({ documentReference, createElement, createIcon, shell });
 
   function createRow([name, label, describeChoice]) {
@@ -81,6 +82,7 @@ export function createStudioSettings({ documentReference, createElement, createI
       onChange(name, choices ? choices.find(choice => String(choice) === control.value) : control.checked);
     });
     controls.set(name, control);
+    if (choices) describers.set(name, describeChoice);
     return createElement(documentReference, 'label', { className: 'crucible-studio-setting' }, createElement(documentReference, 'span', { textContent: label }), control);
   }
 
@@ -193,6 +195,14 @@ export function createStudioSettings({ documentReference, createElement, createI
   return {
     dialog,
     controls,
+    // A choice list also takes a typed value (a snap step): it gets an option of its own so the list shows it.
+    showChoice(name, value) {
+      const control = controls.get(name);
+      if (![...control.children].some(option => option.value === String(value))) {
+        control.append(createElement(documentReference, 'option', { value: String(value), textContent: describers.get(name)(value) }));
+      }
+      control.value = String(value);
+    },
     account,
     showSection,
     refreshKeyboard: () => keyboardSection.refresh(),

@@ -27,6 +27,12 @@ export const STUDIO_PREFERENCE_CHOICES = Object.freeze({
   zoomDirection: Object.freeze(['normal', 'inverted']),
 });
 
+// The snap steps are the presets above or any number in these bounds (0.0001 m is a tenth of a millimetre), so a step can be typed.
+export const STUDIO_SNAP_STEP_RANGES = Object.freeze({
+  moveSnapStep: Object.freeze({ least: 0.0001, most: 100 }),
+  rotateSnapDegrees: Object.freeze({ least: 0.1, most: 180 }),
+});
+
 export const STUDIO_PANEL_WIDTH = Object.freeze({ least: 240, most: 520, initial: 284 });
 
 // The Scene card's share of the panel column, in percent. Zero leaves it as tall as its rows need.
@@ -141,6 +147,11 @@ export function normalizeStudioPreferences(value) {
       // Normalized below once `numberPad` has been resolved.
     } else if (name === 'mouseOverrides') {
       preferences[name] = normalizeMouseOverrides(candidate);
+    } else if (STUDIO_SNAP_STEP_RANGES[name]) {
+      const range = STUDIO_SNAP_STEP_RANGES[name];
+      if (Number.isFinite(candidate) && candidate >= range.least && candidate <= range.most) {
+        preferences[name] = candidate;
+      }
     } else if (sizeInRange) {
       if (Number.isFinite(candidate)) {
         preferences[name] = sizeInRange(candidate);

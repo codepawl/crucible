@@ -18,7 +18,7 @@ export function isEditableTarget(target, key) {
   return tag === 'input' || tag === 'textarea' || tag === 'select' || Boolean(target?.isContentEditable);
 }
 
-const PASS_THROUGH_CLASS_NAMES = new Set(['crucible-studio-dock', 'crucible-studio-popover', 'crucible-studio-view-widget', 'crucible-studio-shading', 'crucible-studio-paused', 'crucible-studio-draft', 'crucible-studio-pass-notice']);
+const PASS_THROUGH_CLASS_NAMES = new Set(['crucible-studio-dock', 'crucible-studio-popover', 'crucible-studio-view-widget', 'crucible-studio-shading', 'crucible-studio-snapbar', 'crucible-studio-transform-bar', 'crucible-studio-pie', 'crucible-studio-paused', 'crucible-studio-draft', 'crucible-studio-pass-notice']);
 
 /** Tells whether a pointer event that started on `target` belongs to the viewport, or to a control or panel laid over it. */
 export function createViewportTargetFilter(viewportElement, documentReference) {

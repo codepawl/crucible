@@ -3234,16 +3234,20 @@ test('the top bar has File, Edit, View, Agent and Help menus that do what their 
   assert.equal(ui.root.querySelectorAll('button').filter(button => ['Settings (Ctrl+,)', 'Keyboard shortcuts (?)'].includes(button.getAttribute('aria-label'))).length, 0);
 });
 
+const isBarChrome = child => child.className.includes('crucible-studio-bar-') || child.dataset.barCustomize === 'true';
+
 test('the rail keeps scene tools above one line and the show and hide switches below it', testContext => {
   const ui = mountStudio(testContext);
   const toolbar = ui.root.querySelector('.crucible-studio-toolbar');
-  const rows = toolbar.children.map(child => child.getAttribute('role') === 'separator' ? 'line' : child.getAttribute('aria-label'));
+  // The grip, the customize button and its list belong to the strip as a bar, not to its rows.
+  const rows = toolbar.children.filter(child => !isBarChrome(child)).map(child => child.getAttribute('role') === 'separator' ? 'line' : child.getAttribute('aria-label'));
   // The mesh selection modes are in the rail but hidden until edit mode starts.
   assert.deepEqual(rows, ['Transform tool', 'Snapping', 'Mesh selection', 'Edit the scene', 'line', 'Show or hide']);
-  assert.equal(toolbar.children[2].hidden, true);
-  const below = toolbar.children.at(-1).children.map(button => button.getAttribute('aria-label'));
+  const rowElements = toolbar.children.filter(child => !isBarChrome(child));
+  assert.equal(rowElements[2].hidden, true);
+  const below = rowElements.at(-1).children.map(button => button.getAttribute('aria-label'));
   assert.deepEqual(below, ['Show or hide the grid', 'See through the surface (Alt+Z)', 'Show or hide the panels']);
-  const above = toolbar.children[3].children.map(button => button.dataset.icon);
+  const above = rowElements[3].children.map(button => button.dataset.icon);
   assert.deepEqual(above, ['add', 'undo', 'redo']);
 });
 
