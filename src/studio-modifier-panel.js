@@ -2,9 +2,10 @@ import { createPropertyLine } from './studio-property-panel.js';
 import { CONVERTIBLE_PRIMITIVES, planOwnMesh } from './studio-own-mesh.js';
 import { MAX_ARRAY_COUNT, MAX_STACK_NODES } from './mesh-operations.js';
 import { hasStudioTab, registerStudioTab } from './studio-registry.js';
+import { createMaterialBlock } from './studio-material-block.js';
 
-// The Modifiers tab of the Properties editor: the stack of modifiers as collapsible panels, each
-// with a header (name, show in viewport, apply, delete, move) and its main fields, and an Add Modifier menu above them.
+// The stack tab of the Properties editor: the Material block first, then the modifiers as collapsible blocks, each
+// with a header (name, show in viewport, apply, delete, move) and its main fields, and the Add Modifier menu under them.
 // It lists the five modifiers people use every day, written to the stack of the selected mesh (`set-mesh-stack`).
 // Every change is one scene operation batch, so it is one undo step; a shape of the Add menu becomes a mesh in the same step.
 
@@ -13,7 +14,7 @@ import { hasStudioTab, registerStudioTab } from './studio-registry.js';
 export const MODIFIER_LIMITS = Object.freeze({ subdivisionLevels: 4, bevelSegments: 16, arrayCount: MAX_ARRAY_COUNT, distance: 1000, maxStackNodes: MAX_STACK_NODES });
 
 const ADD_PLACEHOLDER = 'Add Modifier';
-const NO_SELECTION = 'Select a shape or a mesh to give it modifiers.';
+const NO_SELECTION = 'Select a shape or a mesh to edit its material and modifiers.';
 const NO_MESH = 'This object has no mesh to modify. Select a shape or a mesh.';
 const VECTOR_PRECISION = 1000;
 
@@ -120,11 +121,12 @@ export function addModifier(controller, nodeId, operation) {
 }
 
 /**
- * The Modifiers tab: an Add Modifier menu and one collapsible section per node of the stack of the selected object.
+ * The stack tab: the Material block (when `materialBody` is given), one collapsible section per node of the stack of the selected
+ * object, and the Add Modifier menu under them. `materialBody` is the material editor of studio.js, moved into the Material block.
  * `builders` are the control builders of studio.js ({ createElement, createIcon, createIconButton, createVectorRow }).
  * `sync` re-reads the recipe, so an edit an agent makes or an undo shows up there.
  */
-export function createModifierPanel({ documentReference, controller, announce, builders }) {
+export function createModifierPanel({ documentReference, controller, announce, builders, materialBody = null }) {
   const { createElement, createIcon, createIconButton, createVectorRow } = builders;
   const element = createElement(documentReference, 'div', { className: 'crucible-studio-modifiers' });
   // Add Modifier is a menu: a button that opens a list of the five, drawn in the panel so it shows in a recording.
@@ -137,7 +139,9 @@ export function createModifierPanel({ documentReference, controller, announce, b
     ...MODIFIER_CHOICES.map(choice => menuItem(choice.icon, choice.title, { modifier: choice.operation })));
   const emptyMessage = createElement(documentReference, 'p', { className: 'crucible-studio-modifier-empty' });
   const list = createElement(documentReference, 'div', { className: 'crucible-studio-modifier-list' });
-  element.append(createElement(documentReference, 'div', { className: 'crucible-studio-modifier-bar' }, addButton, addMenu), emptyMessage, list);
+  const bar = createElement(documentReference, 'div', { className: 'crucible-studio-modifier-bar' }, addButton, addMenu);
+  const materialBlock = materialBody ? createMaterialBlock({ documentReference, builders, body: materialBody }) : null;
+  element.append(...(materialBlock ? [materialBlock.container] : []), emptyMessage, list, bar);
 
   let shownKey = null;
   let sections = [];
@@ -155,10 +159,6 @@ export function createModifierPanel({ documentReference, controller, announce, b
   function markDropTarget(index) {
     for (const section of sections) delete section.container.dataset.drop;
     if (index !== draggedIndex) sections[index].container.dataset.drop = index < draggedIndex ? 'before' : 'after';
-  }
-
-  function currentTarget() {
-    return stackTargetOf(controller.exportRecipe(), controller.selectedNodeId);
   }
 
   // Applies the new stack as one batch. A shape becomes a mesh of its own first, and a mesh a twin shares is copied, in the same step.
@@ -248,7 +248,7 @@ export function createModifierPanel({ documentReference, controller, announce, b
       type: 'button',
       className: 'crucible-studio-modifier-title',
       attributes: { 'aria-expanded': 'true' },
-    }, createIcon(documentReference, 'chevron'), createElement(documentReference, 'span', { textContent: title }));
+    }, createIcon(documentReference, 'chevron'), createIcon(documentReference, modifier?.icon ?? 'modifiers'), createElement(documentReference, 'span', { textContent: title }));
     const visibility = createElement(documentReference, 'button', {
       type: 'button',
       className: 'crucible-studio-switch crucible-studio-modifier-switch',
@@ -348,8 +348,14 @@ export function createModifierPanel({ documentReference, controller, announce, b
   }
 
   function sync() {
-    target = currentTarget();
-    element.dataset.state = target.refusal ? 'empty' : 'ready';
+    const recipe = controller.exportRecipe();
+    target = stackTargetOf(recipe, controller.selectedNodeId);
+    // Anything with a geometry can carry a material; only a mesh or a shape carries modifiers.
+    const selectedNode = recipe.nodes.find(candidate => candidate.id === controller.selectedNodeId);
+    const hasMaterial = Boolean(materialBlock) && selectedNode?.geometry !== undefined;
+    if (materialBlock) materialBlock.container.hidden = !hasMaterial;
+    bar.hidden = !selectedNode;
+    element.dataset.state = target.refusal && !hasMaterial ? 'empty' : 'ready';
     emptyMessage.hidden = !target.refusal;
     emptyMessage.textContent = target.refusal ?? '';
     const full = !target.refusal && target.stack.length >= MODIFIER_LIMITS.maxStackNodes;
@@ -368,6 +374,7 @@ export function createModifierPanel({ documentReference, controller, announce, b
 
   function setAddMenuOpen(open) {
     addMenu.hidden = !open;
+    if (open) addMenu.scrollIntoView?.({ block: 'nearest' });
     addButton.setAttribute('aria-expanded', open ? 'true' : 'false');
   }
 
@@ -396,13 +403,14 @@ if (!hasStudioTab('modifiers')) {
     id: 'modifiers',
     label: 'Modifiers',
     order: 20,
-    workspaces: ['build'],
+    workspaces: [{ id: 'build', order: 20 }, { id: 'look', order: 30 }],
     bodyClassName: 'crucible-studio-panel-body crucible-studio-modifier-body',
-    createPanel: ({ documentReference, controller, announce, builders }) => createModifierPanel({
+    createPanel: ({ documentReference, controller, announce, builders, inlinePanels }) => createModifierPanel({
       documentReference,
       controller,
       announce,
       builders,
+      materialBody: inlinePanels?.material ?? null,
     }),
   });
 }

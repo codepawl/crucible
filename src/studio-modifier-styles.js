@@ -1,10 +1,11 @@
-// Styles of the Modifiers tab (studio-modifier-panel.js). Spacing uses the Studio scale: a card has the same padding on all four
+// Styles of the stack tab (studio-modifier-panel.js). Spacing uses the Studio scale: a card has the same padding on all four
 // sides, the gap inside a card is smaller than the gap between cards, and the gap between the bar and the list is the larger step.
 export const MODIFIER_CSS = `
 .crucible-studio .crucible-studio-modifier-body { padding: var(--studio-space-12); }
 .crucible-studio-modifiers,
 .crucible-studio-modifier-list,
-.crucible-studio-modifier {
+.crucible-studio-modifier,
+.crucible-studio-material-block {
   grid-template-columns: minmax(0, 1fr);
 }
 .crucible-studio-modifiers {
@@ -37,15 +38,27 @@ export const MODIFIER_CSS = `
   border-radius: 8px;
   background: var(--studio-surface);
 }
+/* An empty slot wears a dashed border on a quiet surface, with equal padding on all four sides. */
 .crucible-studio-modifier-empty {
   margin: 0;
+  padding: var(--studio-space-12);
+  border: 1px dashed color-mix(in srgb, var(--studio-text) 30%, transparent);
+  border-radius: 8px;
   color: var(--studio-muted);
 }
+.crucible-studio-modifier-grip-spacer { flex: none; inline-size: 20px; }
+.crucible-studio-material-body {
+  display: grid;
+  gap: var(--studio-space-8);
+  min-inline-size: 0;
+}
+.crucible-studio-material-body .crucible-studio-panel-controls { gap: var(--studio-space-8); }
 .crucible-studio-modifier-list {
   display: grid;
   gap: var(--studio-space-12);
 }
-.crucible-studio-modifier {
+.crucible-studio-modifier,
+.crucible-studio-material-block {
   display: grid;
   gap: var(--studio-space-8);
   padding: var(--studio-space-8);
@@ -53,6 +66,7 @@ export const MODIFIER_CSS = `
   background: var(--studio-surface);
 }
 /* Rows sit 8px apart, as far as the gap inside a row, so the audit reads them as groups; values end on the 24px step. */
+/* The Material block is the same card as a modifier. */
 .crucible-studio-modifier .crucible-studio-property-rows { gap: var(--studio-space-8); }
 .crucible-studio-modifier .crucible-studio-prop { --studio-number-inset: var(--studio-space-24); }
 .crucible-studio-modifier[data-enabled="false"] .crucible-studio-modifier-title,
@@ -80,7 +94,8 @@ export const MODIFIER_CSS = `
 }
 .crucible-studio-modifier-title > span { overflow: hidden; text-overflow: ellipsis; }
 .crucible-studio-modifier-title .crucible-studio-icon:first-child { transition: transform var(--studio-motion-quick) var(--studio-ease-out); }
-.crucible-studio-modifier[data-open="true"] .crucible-studio-modifier-title .crucible-studio-icon:first-child { transform: rotate(90deg); }
+.crucible-studio-modifier[data-open="true"] .crucible-studio-modifier-title .crucible-studio-icon:first-child,
+.crucible-studio-material-block[data-open="true"] .crucible-studio-modifier-title .crucible-studio-icon:first-child { transform: rotate(90deg); }
 .crucible-studio button.crucible-studio-modifier-grip { cursor: grab; color: var(--studio-text); }
 .crucible-studio-modifier-grip .crucible-studio-icon { inline-size: 20px; block-size: 20px; stroke-width: 2.6; }
 .crucible-studio-modifier-head button[aria-haspopup] .crucible-studio-icon { stroke-width: 3.2; }

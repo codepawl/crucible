@@ -73,7 +73,7 @@ test('workspace tabs stay ordered Build, Look, Animate, Export with distinct ico
   assert.deepEqual(icons, ['node', 'material', 'play', 'export']);
   assert.deepEqual(workspaces.map(workspace => [workspace.id, workspace.tabs]), [
     ['build', ['node', 'modifiers']],
-    ['look', ['looks', 'material', 'look']],
+    ['look', ['looks', 'modifiers', 'look']],
     ['animate', ['camera', 'node']],
     ['export', ['export']],
   ]);
@@ -104,7 +104,7 @@ test('each workspace shows only its fixed set of panels and left-rail tools', te
 
   ui.workspaceTab('look').click();
   assert.equal(ui.studio.activeWorkspace, 'look');
-  assert.deepEqual(visiblePanels(), ['looks', 'material', 'look']);
+  assert.deepEqual(visiblePanels(), ['looks', 'modifiers', 'look']);
   assert.deepEqual(visibleTools(), ['select', 'translate']);
   assert.equal(snapVisible(), true);
   assert.equal(addVisible(), true);
@@ -177,19 +177,16 @@ test('no tab ever opens onto an empty panel when nothing or a non-mesh/empty sce
   assert.equal(modPrompt.hidden, false);
   assert.match(modPrompt.textContent, /Select a shape or a mesh/);
 
-  // Look > Material in a scene with no materials shows prompt and hides disabled controls.
+  // Look > stack tab in an empty scene shows the dashed empty slot and no Material block, so there is nothing disabled to look at.
   const emptyContainer = ui.dom.document.createElement('div');
   ui.dom.document.body.append(emptyContainer);
   const emptyStudio = createStudio(emptyContainer, { recipe: makeRecipe({ withMaterials: false, withNodes: false }), renderer: createFakeRenderer() });
   try {
-    emptyStudio.setWorkspace('look', 'material');
-    const matPanel = emptyContainer.firstElementChild.querySelector('#crucible-studio-panel-material');
-    const matEmptySlot = matPanel.querySelectorAll('.crucible-studio-empty-slot').find(slot => /No materials yet/.test(slot.textContent) && !slot.hidden);
-    assert.ok(matEmptySlot, 'the Material panel shows the "No materials yet" slot');
-    const matControls = matPanel.querySelector('.crucible-studio-panel-controls');
-    assert.match(matEmptySlot.textContent, /No materials yet/);
-    assert.match(matEmptySlot.textContent, /New material/);
-    assert.equal(matControls.hidden, true);
+    emptyStudio.setWorkspace('look', 'modifiers');
+    emptyStudio.renderNow();
+    const stackPanel = emptyContainer.firstElementChild.querySelector('#crucible-studio-panel-modifiers');
+    assert.equal(stackPanel.querySelector('.crucible-studio-modifier-empty').hidden, false, 'the stack tab says what to select');
+    assert.equal(stackPanel.querySelector('.crucible-studio-material-block').hidden, true, 'no Material block without an object');
   } finally {
     emptyStudio.dispose();
   }

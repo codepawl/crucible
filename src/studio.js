@@ -76,7 +76,6 @@ import {
 
 const CORE_STUDIO_TABS = [
   { id: 'node', label: 'Object', order: 10, workspaces: [{ id: 'build', order: 10 }, { id: 'animate', order: 20 }], createPanel: ({ inlinePanels }) => ({ element: inlinePanels.node }) },
-  { id: 'material', label: 'Material', order: 30, workspaces: ['look'], createPanel: ({ inlinePanels }) => ({ element: inlinePanels.material }) },
   { id: 'look', label: 'Look', order: 40, workspaces: ['look'], createPanel: ({ inlinePanels, syncLookPanels }) => ({ element: inlinePanels.look, sync: syncLookPanels }) },
   { id: 'camera', label: 'Camera', order: 50, workspaces: [{ id: 'animate', order: 10 }], createPanel: ({ inlinePanels, syncCameraPanel }) => ({ element: inlinePanels.camera, sync: syncCameraPanel }) },
 ];
@@ -2374,7 +2373,7 @@ export function createStudio(container, {
     nodeControls,
   );
 
-  // Tab 2: Material Panel
+  // The Material block of the Modifiers tab
   const materialSelect = createElement(documentReference, 'select', { attributes: { 'aria-label': 'Assigned material' } });
   materialSelect.addEventListener('change', () => {
     const targets = selectedTargets();
@@ -2471,7 +2470,7 @@ export function createStudio(container, {
   const materialPanelBody = createElement(
     documentReference,
     'div',
-    { className: 'crucible-studio-panel-body' },
+    { className: 'crucible-studio-material-body' },
     materialSwatches.element,
     faceMaterialPanel.element,
     materialEmptyState.element,
@@ -4241,7 +4240,7 @@ export function createStudio(container, {
     select();
     if (!controller.selectedNodeId) return;
     if (tabBefore === 'camera') selectInspectorTab('node');
-    else if (leftSceneObject && tabBefore === 'look') selectInspectorTab('material');
+    else if (leftSceneObject && tabBefore === 'look') selectInspectorTab('modifiers');
   }
 
   function selectAllNodes() {

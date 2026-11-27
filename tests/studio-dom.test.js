@@ -217,10 +217,11 @@ test('arrow keys move focus along the toolbar and the tab list when the browser 
   const ignored = dispatch(ui.dom.document.activeElement, 'keydown', { key: 'a' });
   assert.equal(ignored.defaultPrevented, false);
 
-  // Arrow keys walk only the tabs of the open workspace: Look holds Looks, Material and Look.
-  ui.tab('material').click();
-  ui.tab('material').focus();
-  dispatch(ui.tab('material'), 'keydown', { key: 'ArrowRight' });
+  // Arrow keys walk only the tabs of the open workspace: Look holds Looks, the stack tab and Look.
+  byDataset(ui.root, 'workspace', 'look').click();
+  ui.tab('modifiers').click();
+  ui.tab('modifiers').focus();
+  dispatch(ui.tab('modifiers'), 'keydown', { key: 'ArrowRight' });
   assert.ok(ui.dom.document.activeElement === ui.tab('look'));
   assert.equal(ui.controller.activeTab, 'look');
   dispatch(ui.tab('look'), 'keydown', { key: 'ArrowRight' });
@@ -531,7 +532,7 @@ test('popover buttons open each menu, close it again on a click inside and stay 
   assert.equal(syncPopover.style.top, '500px');
 });
 
-test('the material swatches live in the Material tab and show the material of the selection', testContext => {
+test('the material swatches live in the Material block of the stack tab and show the material of the selection', testContext => {
   const ui = mountStudio(testContext);
   const swatches = ui.root.querySelectorAll('.crucible-studio-swatch-btn');
   assert.deepEqual(swatches.map(swatch => swatch.title), ['stone', 'paint']);
@@ -546,10 +547,10 @@ test('the material swatches live in the Material tab and show the material of th
   assert.equal(ui.root.querySelectorAll('.crucible-studio-swatch-btn')[1].getAttribute('aria-pressed'), 'true');
 });
 
-test('Material tab edits colours and sliders as single undo steps', testContext => {
+test('the Material block edits colours and sliders as single undo steps', testContext => {
   const ui = mountStudio(testContext);
   ui.selectRow('hero');
-  ui.tab('material').click();
+  ui.tab('modifiers').click();
   assert.equal(ui.label('Roughness').value, '0.4');
   assert.equal(ui.label('Roughness').parentNode.querySelector('output').textContent, '0.40');
 
@@ -592,10 +593,10 @@ test('Material tab edits colours and sliders as single undo steps', testContext 
   assert.equal(ui.label('Roughness').disabled, false);
 });
 
-test('Material tab edits clearcoat roughness and double sided, each as one undo step', testContext => {
+test('the Material block edits clearcoat roughness and double sided, each as one undo step', testContext => {
   const ui = mountStudio(testContext);
   ui.selectRow('hero');
-  ui.tab('material').click();
+  ui.tab('modifiers').click();
   assert.equal(ui.label('Clearcoat roughness').value, '0');
   assert.equal(ui.button('Double sided').getAttribute('aria-pressed'), 'false');
 
@@ -618,10 +619,10 @@ test('Material tab edits clearcoat roughness and double sided, each as one undo 
   assert.equal(ui.button('Double sided').getAttribute('aria-pressed'), 'false');
 });
 
-test('material presets, the material list and new materials work from the Material tab', testContext => {
+test('material presets, the material list and new materials work from the Material block', testContext => {
   const ui = mountStudio(testContext);
   ui.selectRow('orb');
-  ui.tab('material').click();
+  ui.tab('modifiers').click();
   byDataset(ui.root, 'preset', 'gold').click();
   assert.equal(ui.status(), 'Applied Gold preset');
   assert.equal(ui.material('paint').metallic, 0.96);
@@ -2730,7 +2731,8 @@ test('workspaces run Build, Look, Animate, Export and each shows only the panels
   assert.equal(ui.root.dataset.workspace, 'look');
   assert.equal(workspaceTab('build').getAttribute('aria-selected'), 'false');
   assert.equal(workspaceTab('build').hasAttribute('aria-pressed'), false);
-  assert.deepEqual(shownTabs(), ['looks', 'material', 'look']);
+  assert.deepEqual(shownTabs(), ['looks', 'modifiers', 'look']);
+  assert.equal(shownTabs().includes('material'), false, 'Look has no Material tab: material is edited in the stack tab');
   assert.equal(tabList.hasAttribute('hidden'), false);
   assert.equal(ui.controller.activeTab, 'looks');
   ui.tab('look').click();
