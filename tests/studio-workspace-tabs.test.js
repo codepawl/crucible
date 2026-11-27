@@ -13,6 +13,7 @@ import {
   STUDIO_SCENE_TABS_KEY,
   syncWorkspaceToolbar,
 } from '../src/studio-workspace-tabs.js';
+import { defaultWorkspaces } from '../src/studio-workspace-set.js';
 import { byDataset, byLabel, byText, createFakeRenderer, dispatch, installStudioDom } from './support/studio-dom.mjs';
 
 function makeRecipe({ withMaterials = true, withNodes = true } = {}) {
@@ -57,7 +58,7 @@ function mount(testContext, options = {}) {
     studio,
     controller: studio.controller,
     root,
-    workspaceTab: id => byDataset(root, 'workspace', id),
+    workspaceTab: id => byDataset(root, 'kind', id),
     tab: id => byDataset(root, 'tab', id),
     panel: id => root.querySelector(`#crucible-studio-panel-${id}`),
     tool: id => byDataset(root, 'tool', id),
@@ -218,8 +219,9 @@ test('active workspace and inspector tab persist and restore per scene and with 
     sceneKey: 'name:a.scene.json',
     startWorkspace: 'build',
     workspaces: registeredStudioWorkspaces(BASE_STUDIO_WORKSPACES),
+    workspaceItems: defaultWorkspaces(),
   });
-  assert.deepEqual(initial, { workspace: 'look', activeTab: 'look', restored: true });
+  assert.deepEqual(initial, { workspace: 'shading', activeTab: 'look', restored: true }, 'a tab saved as look opens Shading');
 
   const sceneStorage = memoryStorage();
   const first = mount(testContext, { preferenceStorage: sceneStorage, fileName: 'castle.scene.json' });
