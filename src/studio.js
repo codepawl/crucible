@@ -41,6 +41,7 @@ import { createPanelGrips } from './studio-panel-grips.js';
 import { createPanelRail } from './studio-panel-rail.js';
 import { createInputMethodGuard, watchCanvasFocusSource } from './studio-keyboard-guards.js';
 import { attachNumberScrub } from './studio-number-scrub.js';
+import { attachRangeSliders } from './studio-range-slider.js';
 import { leadWithActionIcon, STUDIO_ACTION_ICONS, STUDIO_BRAND_ICON_NAMES, STUDIO_FILLED_ICON_NAMES, STUDIO_ICON_ACCENTS, STUDIO_LIGHT_ICONS, STUDIO_NOTICE_ICONS, STUDIO_PRIMITIVE_ICONS, studioIconPath } from './studio-icons.js';
 import { createPropertyLine, createPropertyPanel } from './studio-property-panel.js';
 import './studio-features.js';
@@ -1943,6 +1944,7 @@ export function createStudio(container, {
   });
   const stopWatchingCanvasFocus = watchCanvasFocusSource(canvas, () => root.dataset.input);
   const stopNumberScrub = attachNumberScrub(root, { documentReference, beginGesture: () => controller.beginUndoGroup(), endGesture: () => controller.endUndoGroup() });
+  const stopRangeSliders = attachRangeSliders(root);
   if (!canvas.id) {
     canvas.id = `crucible-studio-canvas-${Math.random().toString(36).slice(2, 8)}`;
   }
@@ -6085,6 +6087,7 @@ export function createStudio(container, {
       documentReference.removeEventListener('keydown', onKeyDown);
       stopWatchingCanvasFocus();
       stopNumberScrub();
+      stopRangeSliders();
       inputMethodGuard.dispose();
       documentReference.removeEventListener('keyup', onKeyUp);
       documentReference.defaultView?.removeEventListener?.('blur', onWindowBlur);

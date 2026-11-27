@@ -994,7 +994,6 @@ export const STUDIO_CSS = `
   gap: var(--studio-space-8);
   padding: var(--studio-space-4) var(--studio-space-12);
 }
-.crucible-studio-proportional-size input { inline-size: 100%; accent-color: var(--studio-accent); }
 .crucible-studio-proportional-size output { text-align: end; font-family: var(--studio-font-mono); font-size: 11px; font-variant-numeric: tabular-nums; color: var(--studio-muted); }
 /* The History panel: a card under Properties in the panel column. Oldest edit on top; the current row is filled and strong, the
    edits after it are muted (the muted token is over 3:1 on the panel in both themes) and stay clickable. */
@@ -1882,10 +1881,62 @@ export const STUDIO_CSS = `
   background: var(--studio-panel);
   color: var(--studio-text);
 }
-.crucible-studio input[type="range"] {
-  width: 100%;
-  accent-color: var(--studio-text);
+/* Every slider is drawn by Studio, not the browser: a slim rounded track filled up to a ring thumb. The fill reads
+   --studio-range-progress (0 to 1), which studio-range-slider.js keeps in step with the value, and its edge sits at
+   the thumb's centre, which travels half a thumb in from each end. The timeline scrub and the hue strip keep their own look. */
+.crucible-studio :where(input[type="range"]:not(.crucible-studio-picker-hue, .crucible-studio-track input)) {
+  --studio-range-progress: 0;
+  --studio-range-thumb: 14px;
+  --studio-range-edge: calc(var(--studio-range-thumb) / 2 + (100% - var(--studio-range-thumb)) * var(--studio-range-progress));
+  inline-size: 100%;
+  block-size: 20px;
+  margin: 0;
+  padding: 0;
+  appearance: none;
+  background: transparent;
+  border-radius: 999px;
   cursor: pointer;
+}
+.crucible-studio :where(input[type="range"]:not(.crucible-studio-picker-hue, .crucible-studio-track input))::-webkit-slider-runnable-track {
+  block-size: 4px;
+  border-radius: 999px;
+  background: linear-gradient(to right, var(--studio-text) var(--studio-range-edge), color-mix(in srgb, var(--studio-text) 14%, transparent) var(--studio-range-edge));
+}
+.crucible-studio :where(input[type="range"]:not(.crucible-studio-picker-hue, .crucible-studio-track input))::-moz-range-track {
+  block-size: 4px;
+  border-radius: 999px;
+  background: linear-gradient(to right, var(--studio-text) var(--studio-range-edge), color-mix(in srgb, var(--studio-text) 14%, transparent) var(--studio-range-edge));
+}
+.crucible-studio :where(input[type="range"]:not(.crucible-studio-picker-hue, .crucible-studio-track input))::-webkit-slider-thumb {
+  appearance: none;
+  inline-size: var(--studio-range-thumb);
+  block-size: var(--studio-range-thumb);
+  margin-block-start: calc((4px - var(--studio-range-thumb)) / 2);
+  border: 2px solid var(--studio-text);
+  border-radius: 50%;
+  background: var(--studio-panel);
+  transition: box-shadow 120ms ease-out, transform 120ms ease-out;
+}
+.crucible-studio :where(input[type="range"]:not(.crucible-studio-picker-hue, .crucible-studio-track input))::-moz-range-thumb {
+  box-sizing: border-box;
+  inline-size: var(--studio-range-thumb);
+  block-size: var(--studio-range-thumb);
+  border: 2px solid var(--studio-text);
+  border-radius: 50%;
+  background: var(--studio-panel);
+  transition: box-shadow 120ms ease-out, transform 120ms ease-out;
+}
+.crucible-studio :where(input[type="range"]:not(.crucible-studio-picker-hue, .crucible-studio-track input)):hover:not(:disabled)::-webkit-slider-thumb { box-shadow: 0 0 0 4px color-mix(in srgb, var(--studio-text) 12%, transparent); }
+.crucible-studio :where(input[type="range"]:not(.crucible-studio-picker-hue, .crucible-studio-track input)):hover:not(:disabled)::-moz-range-thumb { box-shadow: 0 0 0 4px color-mix(in srgb, var(--studio-text) 12%, transparent); }
+.crucible-studio :where(input[type="range"]:not(.crucible-studio-picker-hue, .crucible-studio-track input)):active:not(:disabled)::-webkit-slider-thumb { transform: scale(1.15); }
+.crucible-studio :where(input[type="range"]:not(.crucible-studio-picker-hue, .crucible-studio-track input)):active:not(:disabled)::-moz-range-thumb { transform: scale(1.15); }
+.crucible-studio :where(input[type="range"]:not(.crucible-studio-picker-hue, .crucible-studio-track input)):disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+@media (prefers-reduced-motion: reduce) {
+  .crucible-studio :where(input[type="range"]:not(.crucible-studio-picker-hue, .crucible-studio-track input))::-webkit-slider-thumb { transition: none; }
+  .crucible-studio :where(input[type="range"]:not(.crucible-studio-picker-hue, .crucible-studio-track input))::-moz-range-thumb { transition: none; }
 }
 .crucible-studio-field:has(> input[type="color"]) {
   display: flex;
@@ -2034,6 +2085,12 @@ export const STUDIO_CSS = `
   .crucible-studio-property-title .crucible-studio-chevron { transition: none; }
 }
 .crucible-studio-property-section[data-open="true"] .crucible-studio-property-title .crucible-studio-chevron { transform: rotate(90deg); }
+/* A closed group is only its title, and closed groups in a run stack close like a list. An open group keeps 8px under
+   its rows, so the next title still sits 12px clear of them; the first group shown keeps its 12px under the card head. */
+.crucible-studio-property-section[data-open="false"] { padding-block-start: 4px; }
+.crucible-studio-property-section[data-open="false"] .crucible-studio-property-title { margin-block-end: 0; }
+.crucible-studio-property-section:not([data-open="false"]) { padding-block-end: 8px; }
+.crucible-studio-panel-body > .crucible-studio-properties:first-child > .crucible-studio-property-section:first-child { padding-block-start: 12px; }
 .crucible-studio-property-rows {
   display: grid;
   gap: 4px;
@@ -2052,11 +2109,6 @@ export const STUDIO_CSS = `
   align-items: center;
   min-block-size: 28px;
 }
-.crucible-studio-prop[data-control="slider"] {
-  grid-template-columns: minmax(min-content, 45%) minmax(0, 1fr) 32px calc(var(--studio-unit-slot) + var(--studio-value-edge));
-  column-gap: 4px;
-}
-.crucible-studio-prop[data-control="slider"] > output { margin-inline-end: -4px; }
 .crucible-studio-prop-head {
   grid-column: 1;
   grid-row: 1;
@@ -2109,11 +2161,6 @@ export const STUDIO_CSS = `
   color: var(--studio-muted);
   pointer-events: none;
 }
-.crucible-studio-prop[data-control="slider"] > .crucible-studio-prop-unit {
-  grid-column: 4;
-  justify-self: start;
-  margin-inline-end: 0;
-}
 /* A colour is a field like the number fields: same height, radius and soft fill, with its swatch ending at the digits' edge. */
 .crucible-studio-prop > input[type="color"] {
   inline-size: 100%;
@@ -2134,7 +2181,61 @@ export const STUDIO_CSS = `
 }
 /* A row whose condition fails (the f-stop while depth of field is off) stays readable but dimmed. */
 .crucible-studio-prop[data-dimmed="true"] > :not(.crucible-studio-prop-head) { opacity: 0.55; }
-.crucible-studio-prop > input[type="range"] { margin: 0; }
+/* A property slider is a field like the number fields (same height, radius and soft fill) that fills from the left up to
+   its value, with a slim handle at the fill's edge and the value and unit written inside, where a number field has them. */
+.crucible-studio-prop > input[type="range"] {
+  --studio-range-thumb: 4px;
+  grid-column: 2;
+  grid-row: 1;
+  block-size: 28px;
+  border-radius: 8px;
+  background:
+    linear-gradient(to right, color-mix(in srgb, var(--studio-text) 13%, transparent) var(--studio-range-edge), transparent var(--studio-range-edge)),
+    color-mix(in srgb, var(--studio-text) 7%, transparent);
+  cursor: ew-resize;
+}
+.crucible-studio-prop > input[type="range"]:hover:not(:disabled) {
+  background:
+    linear-gradient(to right, color-mix(in srgb, var(--studio-text) 16%, transparent) var(--studio-range-edge), transparent var(--studio-range-edge)),
+    color-mix(in srgb, var(--studio-text) 10%, transparent);
+}
+.crucible-studio-prop > input[type="range"]::-webkit-slider-runnable-track {
+  block-size: 28px;
+  background: none;
+}
+.crucible-studio-prop > input[type="range"]::-moz-range-track {
+  block-size: 28px;
+  background: none;
+}
+.crucible-studio-prop > input[type="range"]::-webkit-slider-thumb {
+  inline-size: var(--studio-range-thumb);
+  block-size: 14px;
+  margin-block-start: 7px;
+  border: 0;
+  border-radius: 2px;
+  background: var(--studio-muted);
+}
+.crucible-studio-prop > input[type="range"]::-moz-range-thumb {
+  inline-size: var(--studio-range-thumb);
+  block-size: 14px;
+  border: 0;
+  border-radius: 2px;
+  background: var(--studio-muted);
+}
+.crucible-studio-prop > input[type="range"]:is(:hover, :active, :focus-visible):not(:disabled)::-webkit-slider-thumb { background: var(--studio-text); box-shadow: none; transform: none; }
+.crucible-studio-prop > input[type="range"]:is(:hover, :active, :focus-visible):not(:disabled)::-moz-range-thumb { background: var(--studio-text); box-shadow: none; transform: none; }
+/* Like the other fields, the ring sits on the slider's own edge. */
+.crucible-studio-prop > input[type="range"]:focus-visible {
+  outline-width: 1px;
+  outline-offset: -1px;
+}
+.crucible-studio-prop[data-control="slider"] > output {
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: end;
+  margin-inline-end: var(--studio-number-inset);
+  pointer-events: none;
+}
 .crucible-studio-prop > output {
   text-align: end;
   white-space: nowrap;

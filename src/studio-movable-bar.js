@@ -173,9 +173,10 @@ export const STUDIO_MOVABLE_BAR_CSS = `
   align-content: center;
   justify-content: center;
   gap: 3px;
-  inline-size: 16px;
+  inline-size: 20px;
   align-self: stretch;
-  border-radius: 6px;
+  /* The same corner as the buttons beside it, so its hover shape reads as one of them. */
+  border-radius: 8px;
   color: var(--studio-muted);
   cursor: grab;
   touch-action: none;
@@ -184,8 +185,10 @@ export const STUDIO_MOVABLE_BAR_CSS = `
 .crucible-studio-bar-grip[data-axis="column"] {
   grid-template-columns: repeat(3, 3px);
   inline-size: auto;
-  block-size: 16px;
+  block-size: 20px;
 }
+/* A vertical bar spaces its groups apart; the grip belongs to the first group, 4px above it like the buttons inside one. */
+.crucible-studio-toolbar > .crucible-studio-bar-grip { margin-block-end: -8px; }
 .crucible-studio-bar-grip-dot {
   inline-size: 3px;
   block-size: 3px;

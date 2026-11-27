@@ -1,0 +1,1 @@
+- Studio draws its own sliders in the theme colours instead of the browser's: a property slider is a field the size of the number fields that fills up to its value with the value written inside, other sliders are a slim filled track with a ring handle, closed property groups stack close together, and the drag grips of the floating bars share the buttons' corner and spacing.
