@@ -414,17 +414,17 @@ export const STUDIO_CSS = `
   inset-block-end: var(--studio-edge);
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  color: var(--studio-muted);
-  font: 500 11.5px/1.45 var(--studio-font-mono);
+  gap: 6px;
+  color: var(--studio-text);
+  font: 500 11.5px/1.4 var(--studio-font-mono);
   font-variant-numeric: tabular-nums;
-  padding: 4px 8px;
-  border-radius: 9px;
-  background: color-mix(in srgb, var(--studio-panel) 72%, transparent);
+  /* No plate behind it: a soft halo in the panel colour keeps the text legible over any scene. */
+  text-shadow: 0 0 2px var(--studio-panel), 0 0 5px var(--studio-panel);
   pointer-events: none;
   user-select: none;
 }
-.crucible-studio-readout-selection { color: var(--studio-text); }
+.crucible-studio-readout > span { display: flex; flex-direction: column; }
+.crucible-studio-readout-selection { font-weight: 650; }
 .crucible-studio-readout-selection:empty { display: none; }
 .crucible-studio[data-compact="true"] .crucible-studio-readout { display: none; }
 /* A compact window stacks the cards over the scene, so the widget keeps the top right corner under the bar. */

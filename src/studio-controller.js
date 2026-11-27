@@ -72,8 +72,8 @@ const SILHOUETTE_TRIANGLE_BUDGET = 8000;
 const SELECTION_HULL_LIMIT = 11;
 const RING_EDGE_ON_LIMIT = 0.12;
 const RING_RADIUS_FACTOR = 0.92;
-const MINIMUM_AXIS_SCREEN_SHARE = 0.8;
-const MAXIMUM_AXIS_STRETCH = 3;
+const AXIS_LENGTH_CORRECTION_PASSES = 4;
+const MAXIMUM_AXIS_STRETCH = 12;
 const SPAWN_CLEARANCE = 0.75;
 const SPAWN_STEP = 1.25;
 const SPAWN_ATTEMPTS = 16;
@@ -1237,21 +1237,29 @@ export function createStudioController({
       pivot[1] + basis.x[1] * alongX + basis.y[1] * alongY + basis.z[1] * alongZ,
       pivot[2] + basis.x[2] * alongX + basis.y[2] * alongY + basis.z[2] * alongZ,
     ]);
-    // An axis that points at the camera would shrink to a stub nobody can grab, so it is drawn longer in the scene
-    // until it covers a fair share of the handle size on screen.
+    // Every arrow covers the same length on screen whatever the camera angle, so each one is as easy to grab; only an
+    // axis pointing almost straight at the camera stays a stub, since dragging along it could not be steered.
     const axisTip = direction => {
       const tipAt = length => planeCorner(direction[0] * length, direction[1] * length, direction[2] * length);
-      const tip = tipAt(handleLength);
-      if (!tip.visible || !origin.visible) {
-        return tip;
+      let length = handleLength;
+      let tip = tipAt(length);
+      for (let pass = 0; pass < AXIS_LENGTH_CORRECTION_PASSES; pass += 1) {
+        if (!tip.visible || !origin.visible) {
+          return tip;
+        }
+        const screenLength = Math.hypot(tip.x - origin.x, tip.y - origin.y);
+        if (screenLength < 1e-3) {
+          return tip;
+        }
+        const nextLength = Math.min(handleLength * MAXIMUM_AXIS_STRETCH, length * (gizmoPixels / screenLength));
+        const nextTip = tipAt(nextLength);
+        if (!nextTip.visible) {
+          return tip;
+        }
+        length = nextLength;
+        tip = nextTip;
       }
-      const screenLength = Math.hypot(tip.x - origin.x, tip.y - origin.y);
-      const wantedLength = gizmoPixels * MINIMUM_AXIS_SCREEN_SHARE;
-      if (screenLength >= wantedLength || screenLength < 1e-3) {
-        return tip;
-      }
-      const stretched = tipAt(handleLength * Math.min(MAXIMUM_AXIS_STRETCH, wantedLength / screenLength));
-      return stretched.visible ? stretched : tip;
+      return tip;
     };
     const ringPoints = axis => {
       const points = [];

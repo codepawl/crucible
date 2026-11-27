@@ -3246,28 +3246,33 @@ export function createStudio(container, {
   // Measured only after a change: the bounds walk every vertex of the selection.
   function describeSelection() {
     const described = describeSelectedObject();
-    return described !== '' && meshEditor?.active ? `Edit ${MESH_MODE_PLURALS[meshEditor.mode]}, ${described}` : described;
+    return described.length > 0 && meshEditor?.active ? [`Edit ${MESH_MODE_PLURALS[meshEditor.mode]}`, ...described] : described;
   }
 
   function describeSelectedObject() {
     const selectedId = controller.selectedNodeId;
     const bounds = selectedId ? controller.nodeBounds(selectedId) : null;
     if (!bounds) {
-      return '';
+      return [];
     }
     const selectedNode = controller.exportRecipe().nodes.find(node => node.id === selectedId);
-    return `${selectedNode?.label ?? selectedId} · ${describeBounds(bounds, preferences.lengthUnit)}`;
+    return [selectedNode?.label ?? selectedId, describeBounds(bounds, preferences.lengthUnit)];
+  }
+
+  // One fact a line: the readout has no separators to read past.
+  function showReadoutLines(element, lines) {
+    element.replaceChildren(...lines.map(line => createElement(documentReference, 'span', { className: 'crucible-studio-readout-line', textContent: line })));
   }
 
   function syncViewportAids() {
     const camera = controller.viewCamera;
     viewWidget.update(camera);
     const gridStep = viewportGridLayout(camera, controller.viewportHeight, { sizeForEye: camera.projection !== 'orthographic' }).step;
-    readoutCamera.textContent = describeCamera(camera, controller.axisViewName) + (gridVisible ? ` · Grid ${describeGridStep(gridStep)}` : ''); // house-lint-disable-line ui/no-middle-dot -- existing readout separator, unchanged
+    showReadoutLines(readoutCamera, [...describeCamera(camera, controller.axisViewName), ...(gridVisible ? [`Grid ${describeGridStep(gridStep)}`] : [])]);
     if (controller.activeTab === 'export') syncExportFacts();
     if (selectionReadoutStale) {
       selectionReadoutStale = false;
-      readoutSelection.textContent = describeSelection();
+      showReadoutLines(readoutSelection, describeSelection());
     }
   }
 

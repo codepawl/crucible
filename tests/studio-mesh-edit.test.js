@@ -1378,7 +1378,7 @@ test('Shift+Tab toggles snapping inside edit mode without leaving edit mode (#33
   assert.equal(ui.controller.interactionSettings.snapEnabled, true, 'Shift+Tab turns snapping on in edit mode');
 });
 
-test('in edit mode a middle click and an Alt + right click set the pivot and leave the mesh selection alone', async testContext => {
+test('in edit mode a middle click sets the pivot and leaves the mesh selection alone, and the right button stays the menu', async testContext => {
   const ui = mountStudioWithMesh(testContext);
   ui.press('Tab');
   await untilEditing(ui);
@@ -1392,6 +1392,6 @@ test('in edit mode a middle click and an Alt + right click set the pivot and lea
   assert.notDeepEqual(targetAfterMiddle, targetBefore, 'the middle click moved the orbit centre');
   dispatch(canvas, 'pointerdown', { ...position, button: 2, altKey: true });
   dispatch(ui.viewport, 'pointerup', { ...position, button: 2, altKey: true });
-  assert.notDeepEqual(Array.from(ui.controller.viewCamera.target), targetAfterMiddle, 'so did the Alt + right click, from the new view');
+  assert.deepEqual(Array.from(ui.controller.viewCamera.target), targetAfterMiddle, 'an Alt + right click leaves the orbit centre, since the right button opens the menu');
   assert.equal(ui.root.dataset.meshEdit, 'true', 'edit mode stays on');
 });

@@ -2519,10 +2519,15 @@ test('the readout names the camera and gives the size of the selection in metres
   const ui = mountStudio(testContext);
   const selection = ui.viewport.querySelector('.crucible-studio-readout-selection');
   const readout = ui.viewport.querySelector('.crucible-studio-readout');
-  assert.match(readout.textContent, /^Perspective · \d+ ?(mm|°)/u);
+  const lines = element => Array.from(element.querySelectorAll('.crucible-studio-readout-line'), line => line.textContent);
+  const [projection, lens] = lines(readout);
+  assert.equal(projection, 'Perspective', 'each fact sits on its own line, with no dot between them');
+  assert.match(lens, /^\d+ ?(mm|°)$/u);
   ui.controller.selectNode('hero');
   ui.studio.renderNow();
-  assert.match(selection.textContent, /^hero · \d+\.\d\d × \d+\.\d\d × \d+\.\d\d m$/u);
+  const [name, size] = lines(selection);
+  assert.equal(name, 'hero');
+  assert.match(size, /^\d+\.\d\d × \d+\.\d\d × \d+\.\d\d m$/u);
   const bounds = ui.controller.nodeBounds('hero');
   assert.deepEqual(bounds.size.map(value => Number(value.toFixed(4))), bounds.max.map((value, axis) => Number((value - bounds.min[axis]).toFixed(4))));
   const sizeText = selection.textContent;
