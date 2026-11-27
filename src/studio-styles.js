@@ -415,13 +415,20 @@ export const STUDIO_CSS = `
   display: flex;
   flex-direction: column;
   gap: 6px;
-  color: var(--studio-text);
+  /* Pure white on the dark theme, pure black on the light one: a grey here reads as disabled over the scene. */
+  --studio-readout-ink: #fff;
+  --studio-readout-halo: rgb(0 0 0 / 0.55);
+  color: var(--studio-readout-ink);
   font: 500 11.5px/1.4 var(--studio-font-mono);
   font-variant-numeric: tabular-nums;
-  /* No plate behind it: a soft halo in the panel colour keeps the text legible over any scene. */
-  text-shadow: 0 0 2px var(--studio-panel), 0 0 5px var(--studio-panel);
+  /* No plate behind it: a thin halo in the opposite colour keeps the text legible over any scene without blurring it. */
+  text-shadow: 0 0 1px var(--studio-readout-halo), 0 0 3px var(--studio-readout-halo);
   pointer-events: none;
   user-select: none;
+}
+.crucible-studio[data-theme="light"] .crucible-studio-readout { --studio-readout-ink: #000; --studio-readout-halo: rgb(255 255 255 / 0.7); }
+@media (prefers-color-scheme: light) {
+  .crucible-studio:not([data-theme]) .crucible-studio-readout { --studio-readout-ink: #000; --studio-readout-halo: rgb(255 255 255 / 0.7); }
 }
 .crucible-studio-readout > span { display: flex; flex-direction: column; }
 .crucible-studio-readout-selection { font-weight: 650; }
@@ -3621,8 +3628,15 @@ export const STUDIO_CSS = `
 .crucible-studio[data-floating="false"][data-outliner-collapsed="true"][data-inspector-collapsed="true"][data-history-collapsed="true"]:not([data-agent-collapsed="false"]) {
   --studio-dock-side: 0px;
 }
+/* The scene is a rounded card like the panels: the same 8px gutter as the columns' padding, on the panel colour. */
+.crucible-studio[data-floating="false"]:not([data-compact="true"]) {
+  --studio-dock-gutter: 8px;
+  --studio-viewport-start: max(var(--studio-dock-left, 0px), var(--studio-dock-gutter));
+  background: var(--studio-panel);
+}
 .crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-viewport {
-  inset: var(--studio-dock-bar) var(--studio-dock-side) 0 var(--studio-rail);
+  inset: calc(var(--studio-dock-bar) + var(--studio-dock-gutter)) max(var(--studio-dock-side), var(--studio-dock-gutter)) var(--studio-dock-gutter) var(--studio-viewport-start);
+  border-radius: 8px;
 }
 .crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-menubar {
   inset: 0 0 auto;
@@ -3648,7 +3662,8 @@ export const STUDIO_CSS = `
 }
 /* The tool strip is a floating panel in the viewport in every layout, so the docked layout reserves no rail for it. */
 .crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-toolbar {
-  inset-block-start: calc(var(--studio-dock-bar) + var(--studio-edge));
+  inset-block-start: calc(var(--studio-dock-bar) + var(--studio-dock-gutter) + var(--studio-edge));
+  inset-inline-start: calc(var(--studio-viewport-start) + var(--studio-edge));
 }
 .crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-side {
   inset-block: var(--studio-dock-bar) 0;

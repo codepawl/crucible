@@ -121,6 +121,8 @@ export const SHORTCUT_ROWS = Object.freeze([
   Object.freeze({ keys: 'Click or {modal.place} / {modal.cancel}', label: 'While holding: place / put back' }),
   Object.freeze({ keys: '{snap.toggle}', label: 'Snapping on or off' }),
   Object.freeze({ keys: 'Ctrl + drag', label: 'Flip snapping while dragging' }),
+  Object.freeze({ keys: 'Shift + drag', label: 'Move, turn or scale finely' }),
+  Object.freeze({ keys: 'Alt + drag a handle', label: 'Drag a copy' }),
   Object.freeze({ keys: '{add.open}', label: 'Add an object or a light' }),
   Object.freeze({ keys: '{edit.copy} / {edit.paste}', label: 'Copy / Paste' }),
   Object.freeze({ keys: '{edit.duplicate} / {edit.duplicate#1}', label: 'Duplicate' }),

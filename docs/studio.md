@@ -335,6 +335,8 @@ The preset picks the mouse as well as the keys. **Crucible** (the default) keeps
 | Shift + left drag | Add to the selection | Add to the selection | Pan |
 | Alt + left drag | Orbit | none | Orbit |
 | Ctrl + drag on a handle | Flip snapping | Flip snapping | Flip snapping |
+| Shift held during a drag or a G, R or S move | A tenth of the speed | A tenth of the speed | A tenth of the speed |
+| Alt + drag on a handle | Drag a copy | Drag a copy | Orbit (Alt + left drag is the camera there) |
 | Right click | Object menu | Object menu | Object menu |
 | Right drag | none | none | Pan |
 | Shift + right drag | none | none | Pan |

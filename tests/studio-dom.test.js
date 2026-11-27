@@ -924,6 +924,37 @@ test('dragging a gizmo handle with the pointer moves the node, and undo puts it 
   assert.deepEqual(ui.node('hero').translation, [0, 0.5, 0]);
 });
 
+test('Shift slows a handle drag to a tenth, and Alt drags a copy off the selection', testContext => {
+  const ui = mountStudio(testContext);
+  ui.selectRow('hero');
+  ui.tool('translate').click();
+  ui.studio.renderNow();
+  const alongX = distance => {
+    const handles = ui.controller.gizmoHandles();
+    return ui.controller.projectWorldPoint(handles.pivot.map((value, index) => value + handles.basis.x[index] * distance));
+  };
+  const grabLength = ui.controller.gizmoHandles().handleLength;
+
+  let grab = alongX(grabLength);
+  dispatch(ui.gizmoPart('x'), 'pointerdown', { ...ui.clientPoint(grab), pointerId: 5, shiftKey: true });
+  dispatch(ui.canvas, 'pointermove', { ...ui.clientPoint(alongX(grabLength + 0.8)), shiftKey: true });
+  const fineX = ui.node('hero').translation[0];
+  assert.ok(fineX > 0.05 && fineX < 0.11, `Shift moves a tenth of 0.8, got ${fineX}`);
+  dispatch(ui.canvas, 'pointerup', ui.clientPoint(grab));
+
+  ui.studio.renderNow();
+  const nodeCount = ui.controller.exportRecipe().nodes.length;
+  grab = alongX(grabLength);
+  dispatch(ui.gizmoPart('x'), 'pointerdown', { ...ui.clientPoint(grab), pointerId: 6, altKey: true });
+  dispatch(ui.canvas, 'pointermove', ui.clientPoint(alongX(grabLength + 0.5)));
+  dispatch(ui.canvas, 'pointerup', ui.clientPoint(grab));
+  assert.equal(ui.controller.exportRecipe().nodes.length, nodeCount + 1, 'Alt made one copy');
+  assert.notEqual(ui.controller.selectedNodeId, 'hero', 'the copy is what moved');
+  assert.ok(Math.abs(ui.node('hero').translation[0] - fineX) < 1e-6, 'the original stays put');
+  const copyX = ui.node(ui.controller.selectedNodeId).translation[0];
+  assert.ok(Math.abs(copyX - fineX - 0.5) < 0.02, `the copy moved 0.5, got ${copyX - fineX}`);
+});
+
 test('rotate and scale handles turn and stretch the node, and Ctrl snaps the turn', testContext => {
   const ui = mountStudio(testContext);
   ui.selectRow('hero');
@@ -3416,7 +3447,7 @@ test('panels dock to the window edges by default and float over the scene from S
   const docked = '.crucible-studio[data-floating="false"]:not([data-compact="true"])';
   const viewportRule = STUDIO_CSS.slice(STUDIO_CSS.indexOf(docked + ' .crucible-studio-viewport {'));
   assert.ok(viewportRule.startsWith(docked), 'the docked viewport has a rule of its own');
-  assert.ok(viewportRule.slice(0, viewportRule.indexOf('}')).includes('inset: var(--studio-dock-bar) var(--studio-dock-side) 0 var(--studio-rail)'), 'the viewport is the room the panels leave, so the scene is drawn at that size');
+  assert.ok(viewportRule.slice(0, viewportRule.indexOf('}')).includes('inset: calc(var(--studio-dock-bar) + var(--studio-dock-gutter)) max(var(--studio-dock-side), var(--studio-dock-gutter)) var(--studio-dock-gutter) var(--studio-viewport-start)'), 'the viewport is the room the panels leave, inside the same gutter as the cards');
 });
 
 function floatingPanelGrips(testContext, extraOptions = {}) {

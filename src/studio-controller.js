@@ -2640,12 +2640,15 @@ export function createStudioController({
     return activeCopy;
   }
 
-  /** Adds a copy of every selected object as one undo step and selects the copies; returns the copy of the active one. */
-  function duplicateSelected() {
+  /**
+   * Adds a copy of every selected object as one undo step and selects the copies; returns the copy of the active one.
+   * inPlace keeps the copies on the originals, for a copy the pointer then drags away (Alt on a handle).
+   */
+  function duplicateSelected({ inPlace = false } = {}) {
     const activeSource = selectedSourceNode('duplicating');
     const nodesById = new Map(currentScene.exportRecipe().nodes.map(node => [node.id, node]));
     const sources = selectedNodeIds.map(nodeId => nodesById.get(nodeId)).filter(Boolean);
-    return addNodeCopies(sources.length > 0 ? sources : [activeSource], 1, activeSource.id);
+    return addNodeCopies(sources.length > 0 ? sources : [activeSource], inPlace ? 0 : 1, activeSource.id);
   }
 
   /** Remembers every selected object, as it is now, for pasteCopy. The scene is not touched. */

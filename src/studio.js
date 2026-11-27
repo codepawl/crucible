@@ -79,6 +79,7 @@ import {
 } from './studio-workspace-tabs.js';
 import { createWorkspaceBar } from './studio-workspace-bar.js';
 import { createDockCards, createPanelToggleButtons, watchForDockCardElements } from './studio-dock-cards.js';
+import { createPrecisePointer } from './studio-precise-drag.js';
 import { createStudioAssist } from './studio-assist.js';
 
 const CORE_STUDIO_TABS = [
@@ -4842,10 +4843,11 @@ export function createStudio(container, {
 
   function onModalPointerMove(event) {
     const coordinates = localCoordinates(event);
-    modalTransform.lastX = coordinates.x;
-    modalTransform.lastY = coordinates.y;
+    const point = modalTransform.precisePointer.follow(coordinates.x, coordinates.y, event.shiftKey);
+    modalTransform.lastX = point.x;
+    modalTransform.lastY = point.y;
     modalTransform.ctrlKey = event.ctrlKey;
-    controller.updateGizmoDrag(coordinates.x, coordinates.y, { ctrlKey: event.ctrlKey });
+    controller.updateGizmoDrag(point.x, point.y, { ctrlKey: event.ctrlKey });
   }
 
   // Ctrl held or let go flips snapping for the move in hand at once, without waiting for the pointer to move.
@@ -4920,6 +4922,7 @@ export function createStudio(container, {
       lastX: viewportPointer.x,
       lastY: viewportPointer.y,
       ctrlKey: false,
+      precisePointer: createPrecisePointer(viewportPointer.x, viewportPointer.y),
     };
     root.dataset.modal = tool;
     try {
@@ -5067,11 +5070,15 @@ export function createStudio(container, {
 
   gizmoSvg.addEventListener('pointerdown', event => {
     const axis = event.target?.getAttribute?.('data-gizmo-axis');
-    if (!axis || (event.button ?? 0) !== 0 || event.shiftKey || event.altKey) return;
+    if (!axis || (event.button ?? 0) !== 0) return;
+    // Alt drags a copy off the selection, unless the keymap gives Alt with the left button to the camera.
+    const dragsCopy = event.altKey && !meshEditor?.active && findMouseNavigation(keymap, { button: 0, altKey: true }) === null;
+    if (event.altKey && !dragsCopy) return;
     event.preventDefault();
     event.stopPropagation();
     const coordinates = localCoordinates(event);
     gizmoSvg.dataset.hoverAxis = axis;
+    if (dragsCopy) duplicateSelection({ inPlace: true });
     try {
       controller.beginGizmoDrag(axis, coordinates.x, coordinates.y);
     } catch (error) {
@@ -5080,7 +5087,7 @@ export function createStudio(container, {
       announceError(error.message);
       return;
     }
-    pointerState = { mode: 'gizmo', pointerId: event.pointerId, lastX: coordinates.x, lastY: coordinates.y, ctrlKey: event.ctrlKey };
+    pointerState = { mode: 'gizmo', pointerId: event.pointerId, lastX: coordinates.x, lastY: coordinates.y, ctrlKey: event.ctrlKey, precisePointer: createPrecisePointer(coordinates.x, coordinates.y) };
     viewportElement.setPointerCapture?.(event.pointerId);
   });
 
@@ -5127,10 +5134,11 @@ export function createStudio(container, {
     if (!pointerState) return;
     const coordinates = localCoordinates(event);
     if (pointerState.mode === 'gizmo') {
-      pointerState.lastX = coordinates.x;
-      pointerState.lastY = coordinates.y;
+      const point = pointerState.precisePointer.follow(coordinates.x, coordinates.y, event.shiftKey);
+      pointerState.lastX = point.x;
+      pointerState.lastY = point.y;
       pointerState.ctrlKey = event.ctrlKey;
-      controller.updateGizmoDrag(coordinates.x, coordinates.y, { ctrlKey: event.ctrlKey });
+      controller.updateGizmoDrag(point.x, point.y, { ctrlKey: event.ctrlKey });
       return;
     }
     if (pointerState.mode === 'light') {
@@ -5278,9 +5286,9 @@ export function createStudio(container, {
     announce(copyCount > 1 ? `Duplicated ${copyCount} objects` : `Duplicated to ${activeCopy.label}`);
   }
 
-  function duplicateSelection() {
+  function duplicateSelection(options) {
     if (controller.selectedNodeId) {
-      const cloned = controller.duplicateSelected();
+      const cloned = controller.duplicateSelected(options);
       announceDuplicated(cloned);
     }
   }
