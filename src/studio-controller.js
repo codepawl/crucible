@@ -637,8 +637,17 @@ export function createStudioController({
   const redoStack = [];
   let undoGroupOpen = false;
   let undoGroupRecorded = false;
+  let undoGroupLabel = null;
+  // A trial change (an assist suggestion under the pointer) is shown on the scene but never enters history; ending it
+  // puts back the scene it started from.
+  let trialBase = null;
+  let trialRunning = false;
+  let notifyMuted = false;
 
   function notify(detail = {}) {
+    if (notifyMuted) {
+      return;
+    }
     if (onChange) {
       onChange({
         revision: currentScene.revision,
@@ -706,6 +715,12 @@ export function createStudioController({
   // A step that did not touch the camera keeps the viewport where the person left it when it is undone:
   // orbiting is navigation, not an edit, so it must not be rolled back with the edit before it.
   function pushUndoSnapshot(recipe, { restoresCamera = false, label = EDIT_LABEL_FALLBACK, detail = '' } = {}) {
+    if (trialRunning) {
+      return;
+    }
+    if (undoGroupLabel !== null) {
+      label = undoGroupLabel;
+    }
     if (undoGroupOpen) {
       if (undoGroupRecorded) {
         const groupEntry = undoStack[undoStack.length - 1];
@@ -746,9 +761,98 @@ export function createStudioController({
   function endUndoGroup() {
     undoGroupOpen = false;
     undoGroupRecorded = false;
+    undoGroupLabel = null;
+  }
+
+  function restoreRecipeFully(targetRecipe) {
+    if (restoreRecipeInPlace(currentScene.exportRecipe(), targetRecipe, { allowRecordChanges: true })) {
+      return;
+    }
+    if (!restoreWholeRecipe(targetRecipe)) {
+      swapRecipe(targetRecipe);
+    }
+  }
+
+  // The edit calls inside a trial stay quiet, so a page never saves a draft of a scene that is only being shown.
+  function runTrialChange(makeChange) {
+    const wasMuted = notifyMuted;
+    trialRunning = true;
+    notifyMuted = true;
+    try {
+      makeChange();
+    } finally {
+      trialRunning = false;
+      notifyMuted = wasMuted;
+    }
+  }
+
+  function restoreSelection(selection) {
+    commitNodeSelection([...selection.nodeIds], selection.nodeId);
+    selectedObjectKey = selection.objectKey;
+  }
+
+  /** Shows `makeChange` on the scene without a history step; endTrial or any real edit puts the scene back first. */
+  function tryChange(makeChange) {
+    endTrial();
+    trialBase = { recipe: currentScene.exportRecipe(), selection: currentSelection() };
+    try {
+      runTrialChange(makeChange);
+    } catch (error) {
+      endTrial();
+      throw error;
+    }
+    notify({ kind: 'trial' });
+  }
+
+  function endTrial() {
+    if (!trialBase) {
+      return false;
+    }
+    const { recipe, selection } = trialBase;
+    trialBase = null;
+    restoreRecipeFully(recipe);
+    restoreSelection(selection);
+    notify({ kind: 'trial' });
+    return true;
+  }
+
+  /** Reads the scene `makeChange` would leave, then puts it back: no history step, no change event, no lasting edit. */
+  function readSceneAfterChange(makeChange, readScene = scene => scene.exportRecipe()) {
+    endTrial();
+    const base = currentScene.exportRecipe();
+    const selection = currentSelection();
+    notifyMuted = true;
+    try {
+      runTrialChange(makeChange);
+      return readScene(currentScene);
+    } finally {
+      restoreRecipeFully(base);
+      restoreSelection(selection);
+      notifyMuted = false;
+    }
+  }
+
+  /** Runs `makeChange` through the usual edit calls as one history step named `label`. */
+  function changeAsStep(label, makeChange) {
+    if (typeof label !== 'string' || label.trim() === '') {
+      throw new TypeError('changeAsStep needs a label such as "Round the edges", the name History shows for the step.');
+    }
+    endTrial();
+    endUndoGroup();
+    beginUndoGroup();
+    undoGroupLabel = label;
+    try {
+      makeChange();
+    } finally {
+      endUndoGroup();
+    }
+    notify({ kind: 'step', label });
   }
 
   function applySceneOperations(operations, { recordUndo = true } = {}) {
+    if (trialBase && !trialRunning) {
+      endTrial();
+    }
     const before = recordUndo ? currentScene.exportRecipe() : null;
     currentScene.apply(operations, { expectedRevision: currentScene.revision });
     if (before) {
@@ -771,6 +875,7 @@ export function createStudioController({
   }
 
   function stepHistory(sourceStack, targetStack) {
+    endTrial();
     endUndoGroup();
     const entry = sourceStack.pop();
     const currentRecipe = currentScene.exportRecipe();
@@ -3080,13 +3185,14 @@ export function createStudioController({
     return undoStack.length;
   }
 
-  function loadRecipe(recipeInput, { recordUndo = true } = {}) {
+  function loadRecipe(recipeInput, { recordUndo = true, label = 'Open scene' } = {}) {
+    endTrial();
     const before = recordUndo ? currentScene.exportRecipe() : null;
     endUndoGroup();
     freeViewPose = null;
     loadRecipeKeepingScene(recipeInput);
     if (before) {
-      pushUndoSnapshot(before, { restoresCamera: true, label: 'Open scene' });
+      pushUndoSnapshot(before, { restoresCamera: true, label });
     }
     notify({ kind: 'load' });
     return currentScene.revision;
@@ -3214,6 +3320,11 @@ export function createStudioController({
     setAutoKey,
     beginUndoGroup,
     endUndoGroup,
+    tryChange,
+    endTrial,
+    get trying() { return trialBase !== null; },
+    readSceneAfterChange,
+    changeAsStep,
     undo: timed('undo', undo),
     redo: timed('redo', redo),
     loadRecipe: timed('load', loadRecipe),

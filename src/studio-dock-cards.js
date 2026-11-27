@@ -278,23 +278,28 @@ export function createDockCards({ documentReference, createElement, createIcon, 
 
 /**
  * The rail buttons that show or hide each side: the left column, the right one (Scene and Properties) and the AI card. The
- * left button shows only while the left column holds a card, the AI button only while a card with `agentCardId` exists.
- * `rightShown()` and `setRightShown(shown)` belong to the page, which owns the right column.
+ * left button shows only while the left column holds a card, the AI button only while one of the `agentCardIds` cards
+ * exists, and it shows or hides those cards together. `rightShown()` and `setRightShown(shown)` belong to the page.
  */
-export function createPanelToggleButtons({ documentReference, createIconButton, panelState, rightShown, setRightShown, agentCardId = 'agent' }) {
+export function createPanelToggleButtons({ documentReference, createIconButton, panelState, rightShown, setRightShown, agentCardIds = ['assist', 'agent'] }) {
   const pressed = { attributes: { 'aria-pressed': 'false' } };
   const leftButton = createIconButton(documentReference, 'panelLeft', 'Show or hide the left panel', pressed);
   const rightButton = createIconButton(documentReference, 'panelRight', 'Show or hide the right panel', pressed);
   const agentButton = createIconButton(documentReference, 'agent', 'Show or hide the AI', pressed);
   leftButton.addEventListener('click', () => panelState.setLeftShown(!panelState.leftShown()));
   rightButton.addEventListener('click', () => setRightShown(!rightShown()));
-  agentButton.addEventListener('click', () => panelState.setCardShown(agentCardId, !panelState.cardShown(agentCardId)));
+  const presentAgentCards = () => agentCardIds.filter(id => panelState.hasCard(id));
+  const agentShown = () => presentAgentCards().some(id => panelState.cardShown(id));
+  agentButton.addEventListener('click', () => {
+    const shown = !agentShown();
+    for (const id of presentAgentCards()) panelState.setCardShown(id, shown);
+  });
   function sync() {
     leftButton.toggleAttribute('hidden', !panelState.hasLeftCards());
     leftButton.setAttribute('aria-pressed', String(panelState.leftShown()));
     rightButton.setAttribute('aria-pressed', String(rightShown()));
-    agentButton.toggleAttribute('hidden', !panelState.hasCard(agentCardId));
-    agentButton.setAttribute('aria-pressed', String(panelState.cardShown(agentCardId)));
+    agentButton.toggleAttribute('hidden', presentAgentCards().length === 0);
+    agentButton.setAttribute('aria-pressed', String(agentShown()));
   }
   panelState.onChange(sync);
   sync();

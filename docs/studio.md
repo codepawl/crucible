@@ -436,6 +436,17 @@ Signed out, the section shows a lock mark, "Signed out" and one **Sign in** butt
 
 **Performance** sets what the viewport draws with, by the tier. Light draws at 0.75 of the screen's pixel ratio (never above 1) with 2x anti-aliasing, Balanced at the screen's ratio up to 1.5 with 2x, and Sharp at the screen's ratio up to 2 with 4x, which is what Studio always drew. Automatic picks a tier from the graphics card the browser reports and the cores: software renderers and small integrated chips go Light, other integrated chips Balanced, dedicated cards and Apple M-series Sharp, and a card the browser hides Balanced. A new pixel ratio is set on the live renderer; a new anti-aliasing count makes Studio build a new renderer. The tier changes only the viewport; it is never written into the scene recipe, so renders and exports look the same on every machine. A `pixelRatio` or `samples` passed in `rendererOptions` stays as given.
 
+## Assist
+
+In the desktop app (Studio mounted with `desktop`), the left column holds an **Assist** card above the agent chat. It helps through the tools a person uses by hand and leaves the choices to them:
+
+- **Suggestions** for the selected object: round the edges of a box or cylinder with no bevel, set an object that floats (with nothing under it) on the floor or lift one out of it, give a shape with no material one.
+- **Try 3** draws three variations of the selection's material, the light setup or the colour look as small pictures. **More** shows the next three.
+- Holding the pointer over a suggestion or a picture, or focusing it with the keyboard, shows it on the scene with no history step; leaving puts the scene back. A click keeps it as one named step in History, so Undo takes it back whole. A variation then opens the panel with its sliders.
+- After the agent edits the scene, the card shows **Keep** and **Undo**. The edit is one step named after the agent; the row goes away once a later edit or undo makes it no longer the last step.
+
+The rail's AI button shows or hides the Assist and agent cards together. The controller calls behind it are `tryChange(change)`, `endTrial()`, `changeAsStep(label, change)` and `readSceneAfterChange(change, read)`.
+
 ## Agent chat
 
 When the host page provides `globalThis.crucibleShell.agentChat`, Studio shows an **Agent** card in the right column and fills it from that object. Studio holds no key, ships no model client and makes no network call: it sends what the person types to the host and shows what the host reports. Without the object the page has no card, no View > Agent row and no key row on the shortcut sheet.

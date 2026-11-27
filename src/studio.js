@@ -79,6 +79,7 @@ import {
 } from './studio-workspace-tabs.js';
 import { createWorkspaceBar } from './studio-workspace-bar.js';
 import { createDockCards, createPanelToggleButtons, watchForDockCardElements } from './studio-dock-cards.js';
+import { createStudioAssist } from './studio-assist.js';
 
 const CORE_STUDIO_TABS = [
   { id: 'node', label: 'Object', order: 10, workspaces: [{ id: 'build', order: 10 }, { id: 'animate', order: 20 }], createPanel: ({ inlinePanels }) => ({ element: inlinePanels.node }) },
@@ -2093,6 +2094,9 @@ export function createStudio(container, {
     rightShown: () => root.dataset.outlinerCollapsed !== 'true' || root.dataset.inspectorCollapsed !== 'true',
     setRightShown: shown => { setOutlinerCollapsed(!shown); setInspectorCollapsed(!shown); },
   });
+  // The desktop app's Assist card: suggestions and variations that show on hover and land as one named History step.
+  const assist = desktop ? createStudioAssist({ documentReference, createElement, createIcon, controller, createRenderer, announce, announceError }) : null;
+  if (assist) dockCards.addDockCard({ id: 'assist', title: 'Assist', icon: 'agent', element: assist.element });
   const toggleDocksButton = panelToggles.rightButton;
   const gridButton = createIconButton(documentReference, 'grid', 'Show or hide the grid', { attributes: { 'aria-pressed': 'true' } });
   // View state, not an edit: it never reaches the recipe or the undo history, and every edit-mode pick and select obeys it.
@@ -3320,9 +3324,10 @@ export function createStudio(container, {
     // A host or a watched-file reload does not ask first: the scene it replaces stays one undo step away, and this says so.
     const replacedUnsavedChanges = isDirty && recordUndo;
     await prepareRecipe(parsed);
-    controller.loadRecipe(parsed, { recordUndo });
+    controller.loadRecipe(parsed, { recordUndo, label: madeByAgent ? `${agentLabel} edit` : undefined });
     if (madeByAgent) {
       showAgentEdit({ name: agentLabel, ...diffRecipeNodes(recipeBefore, controller.exportRecipe()) });
+      if (recordUndo) assist?.offerAgentChange(agentLabel);
     } else {
       agentPresence.hide();
     }
@@ -5957,6 +5962,7 @@ export function createStudio(container, {
     if (detail.deltaLabel !== undefined) {
       liveDeltaLabel = detail.deltaLabel;
     }
+    assist?.sync(detail);
     if (['topology', 'transform', 'transformCommit', 'motion', 'material', 'look', 'bookmark', 'undo', 'redo'].includes(detail.kind) || (detail.kind === 'camera' && detail.edited)) {
       isDirty = true;
       scheduleDraftSave();
@@ -6095,6 +6101,7 @@ export function createStudio(container, {
       agentPresence.dispose();
       agentPanel?.dispose();
       stopWatchingDockCards();
+      assist?.dispose();
       tooltip.dispose();
       settings.dispose();
       systemSchemeQuery?.removeEventListener?.('change', onSystemSchemeChange);
