@@ -43,7 +43,7 @@ import { createShapeSettings } from './studio-shape-settings.js';
 import { MIXED_PROPERTY_LABEL, MIXED_SELECT_VALUE, summarizeNodeSelection, syncObjectAndMaterialPanels } from './studio-multi-edit.js';
 import { createTimelinePanel } from './studio-timeline-panel.js';
 import { cameraFocalLengthMillimetres, choiceDisplayLabel } from './studio-properties.js';
-import { AXIS_COLORS, buildGridParts, createViewWidget, describeBounds, describeCamera, describeGridStep, placeGridParts, studioDrawsFloor, viewportClipPlanes, viewportFloorPart, viewportGridLayout } from './studio-viewport-aids.js';
+import { AXIS_COLORS, createGridPartsKeeper, createViewWidget, describeBounds, describeCamera, describeGridStep, floorForSideView, studioDrawsFloor, viewportClipPlanes, viewportFloorPart, viewportGridLayout } from './studio-viewport-aids.js';
 import { formatLengthInputValue, lengthFromUnit, parseLengthInput } from './studio-units.js';
 // The grid is textured, and replaceParts takes a textured part only with this module loaded.
 import './replace-textured-parts.js';
@@ -59,6 +59,7 @@ import { editIconName } from './studio-edit-names.js';
 import { createPostPassNotice, createPostPassPlanner, installPostPasses, sceneHasPostPasses } from './studio-post-passes.js';
 import { createViewportShadingControls } from './studio-viewport-shading.js';
 import { applyViewportLook } from './studio-workspace-viewport.js';
+import { createSelectedPartsReader, createThroughPicker, shadingPartsFor, shadingPartsKey } from './studio-shading-parts.js';
 import { CONTEXT_LOST_MESSAGE, createPausedPictureNotice, describeFrameFailure, frameFailureReason, watchContextLoss } from './studio-context-loss.js';
 import { assertAgentName, createAgentPresence, DEFAULT_AGENT_NAME, describeAgentEdit, diffRecipeNodes } from './studio-agent-presence.js';
 import { STUDIO_LENS_PRESETS, STUDIO_MATERIAL_PRESETS, STUDIO_PRIMITIVE_GROUPS, STUDIO_PRIMITIVES, primitiveGeometrySpec, STUDIO_TEMPLATES, STUDIO_TOOLS, STUDIO_VIEW_PRESETS, buildTemplateRecipe } from './studio-templates.js';
@@ -1257,8 +1258,7 @@ export function createStudio(container, {
   let floorDecision = { scene: null, revision: -1, drawsFloor: true };
   const partSync = createPartSyncTracker(initialScene);
   let gridVisible = preferences.gridVisible;
-  let gridParts = null;
-  let gridPartsByName = null;
+  const gridPartsKeeper = createGridPartsKeeper();
   let flightHandle = 0;
   let capturingStill = false;
   let selectionReadoutStale = true;
@@ -3884,17 +3884,17 @@ export function createStudio(container, {
     }
   }
 
+  const shownShading = () => (drawingTheShot() ? 'rendered' : viewportShading.currentMode());
+  const throughPicker = createThroughPicker();
+  const readSelectedParts = createSelectedPartsReader();
   // The grid is drawn with the scene so objects hide it, but it is never part of the scene: not picked, saved or exported.
   function partsToDraw() {
-    const sceneParts = meshEditor?.active ? meshEditor.partsToDraw(controller.scene.parts) : controller.scene.parts;
+    const editedParts = meshEditor?.active ? meshEditor.partsToDraw(controller.scene.parts) : controller.scene.parts;
+    const sceneParts = shadingPartsFor(editedParts, shownShading(), seeThrough);
     if (!gridVisible || drawingTheShot()) {
       return sceneParts;
     }
-    gridParts ??= buildGridParts();
-    gridPartsByName ??= new Map(gridParts.map(part => [part.name, part]));
-    const camera = controller.viewCamera;
-    placeGridParts(gridPartsByName, viewportGridLayout(camera, controller.viewportHeight));
-    return [...sceneParts, ...gridParts];
+    return [...sceneParts, ...gridPartsKeeper.placedFor(controller.viewCamera, controller.viewportHeight)];
   }
 
   // F flies the camera to the framed object instead of jumping there, so the eye can follow where the view went. The
@@ -3946,15 +3946,16 @@ export function createStudio(container, {
   }
 
   function syncRendererParts(activeRenderer) {
-    const topology = `${controller.scene.topologyRevision}|${gridVisible && !drawingTheShot()}|${meshEditor?.active ? meshEditor.viewKey : ''}`;
+    const topology = `${controller.scene.topologyRevision}|${gridVisible && !drawingTheShot()}|${meshEditor?.active ? meshEditor.viewKey : ''}|${shadingPartsKey(shownShading(), seeThrough)}`;
     const revisionKey = `${controller.motionTime}|${controller.scene.motionTime}`;
     const parts = partsToDraw();
+    const floor = floorForSideView(activeRenderer.groundPart, controller.viewCamera, gridVisible && !drawingTheShot());
     if (partSync.needsReplace(controller.scene, topology)) {
       partSync.replace(activeRenderer, controller.scene, topology, revisionKey, parts);
       return activeRenderer;
     }
     try {
-      partSync.update(activeRenderer, revisionKey, parts);
+      partSync.update(activeRenderer, revisionKey, [...parts, ...floor]);
       return activeRenderer;
     } catch (error) {
       if (error instanceof ProgramNotReady) {
@@ -4024,8 +4025,7 @@ export function createStudio(container, {
     activeRenderer.environment = frameEnvironment;
     // A still is the scene's own shot, so it keeps the animated camera even while the viewport looks around freely.
     const frameCamera = drawingTheShot() ? controller.scene.camera : controller.viewCamera;
-    viewportShading.drawFrame(activeRenderer, drawingTheShot() ? 'rendered' : shadingMode, shadingFields => renderWithPostPasses(activeRenderer, passScene, {
-      ...shadingFields,
+    viewportShading.drawFrame(drawingTheShot() ? 'rendered' : shadingMode, () => renderWithPostPasses(activeRenderer, passScene, {
       ...frameCamera,
       ...(drawingTheShot() ? {} : viewportClipPlanes(frameCamera)),
       environment: frameEnvironment,
@@ -4033,7 +4033,7 @@ export function createStudio(container, {
       exposure: effects.exposure,
       time: controller.motionTime,
       lines: environment.lines,
-    }));
+    }), support => support.drawSceneEdges(activeRenderer, controller.scene.parts, readSelectedParts(controller.scene, controller.selectedNodeIds)));
   }
 
   // A pass that fails to compile is refused and the frame is drawn again without it, so one bad pass never pauses the picture.
@@ -5238,7 +5238,7 @@ export function createStudio(container, {
       } else {
         // Shift or Ctrl (Command) with a left click adds the object under the pointer to the selection, or takes it out.
         const mode = (event.button ?? 0) === 0 && (event.shiftKey || event.ctrlKey || event.metaKey) ? 'toggle' : 'replace';
-        selectNodeAndShowItsPanel(() => (event.button === 2 ? selectForContextMenu(controller, coordinates.x, coordinates.y) : controller.pickAt(coordinates.x, coordinates.y, { mode })));
+        selectNodeAndShowItsPanel(() => (event.button === 2 ? selectForContextMenu(controller, coordinates.x, coordinates.y) : controller.pickAt(coordinates.x, coordinates.y, { mode, through: seeThrough || shownShading() === 'wireframe' ? throughPicker : null })));
         if (event.button === 2) viewportMenuOpening.openAfterRelease(event);
       }
     }

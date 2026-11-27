@@ -22,10 +22,6 @@ export const WORKSPACE_DEFAULT_SHADING = Object.freeze({ build: 'solid', look: '
 const FALLBACK_SHADING = 'rendered';
 const LOCKED_WORKSPACES = Object.freeze(new Set(['export']));
 
-// Soft light: the studio setup at full strength washes pale materials out, so plain modes light it down until form reads.
-const PLAIN_ENVIRONMENT_INTENSITY = 0.35;
-const PLAIN_KEY_INTENSITY = 0.3;
-
 // A stand-in for the scene's passes: the planner sees no pass, so none is applied while the view is not rendered.
 const SCENE_WITHOUT_POST_PASSES = Object.freeze({ postPasses: Object.freeze([]), revision: 0 });
 
@@ -41,6 +37,7 @@ export function workspaceShadingIsLocked(workspaceId) {
   return LOCKED_WORKSPACES.has(workspaceId);
 }
 
+// The studio setup at its own strength in place of the scene's sky, HDRI, lights and fog.
 function plainEnvironmentOf(environment) {
   const plain = {
     ...environment,
@@ -50,8 +47,7 @@ function plainEnvironmentOf(environment) {
     sky: undefined,
     skybox: undefined,
     reflectionHdri: undefined,
-    environmentIntensity: PLAIN_ENVIRONMENT_INTENSITY,
-    keyIntensity: PLAIN_KEY_INTENSITY,
+    environmentIntensity: 1,
     environmentRotation: 0,
     fogDensity: 0,
     volumeFog: undefined,
@@ -61,13 +57,6 @@ function plainEnvironmentOf(environment) {
   return { ...plain, map: agentEnvironmentMap(plain) };
 }
 
-// Material keeps the scene's own environment light (sky, HDRI, setup) so surfaces show their materials, and drops what
-// the look adds on top: fog, volumes and line art.
-function materialEnvironmentOf(environment) {
-  const material = { ...environment, fogDensity: 0, volumeFog: undefined, localVolumes: undefined, lines: undefined };
-  return { ...material, map: agentEnvironmentMap(material) };
-}
-
 function effectsWithoutLook(effects) {
   return effects?.exposure === undefined ? EFFECT_PRESETS.neutral : { ...EFFECT_PRESETS.neutral, exposure: effects.exposure };
 }
@@ -75,16 +64,15 @@ function effectsWithoutLook(effects) {
 /**
  * Chooses what one viewport frame draws. The scene hands out a fresh environment object on every read, so a changed
  * environment is rebuilt from it each frame; its lighting map is cached by setup, so a switch of mode stays instant.
- * Wireframe lights like Solid: the edges are drawn over its surface.
+ * Wireframe takes the same look as Solid: its backdrop and grid are the same, and no surface is drawn.
  */
 export function chooseViewportLook({ shadingMode, drawingTheShot, environment, effects, scene }) {
   if (drawingTheShot || requireShadingMode(shadingMode) === 'rendered') {
     return { environment, effects, passScene: scene, shadowsVisible: true };
   }
-  const material = shadingMode === 'material';
   return {
-    environment: material ? materialEnvironmentOf(environment) : plainEnvironmentOf(environment),
-    effects: material ? effectsWithoutLook(effects) : EFFECT_PRESETS.neutral,
+    environment: plainEnvironmentOf(environment),
+    effects: shadingMode === 'material' ? effectsWithoutLook(effects) : EFFECT_PRESETS.neutral,
     passScene: SCENE_WITHOUT_POST_PASSES,
     shadowsVisible: false,
   };
@@ -100,18 +88,15 @@ export function applyViewportLook(renderer, scene, shadingMode, drawingTheShot) 
   return look;
 }
 
-// The edges of the viewport are plain: the repair colours of the wireframe pass are for checking a mesh, not for looking at a scene.
-const WIREFRAME_STYLE = Object.freeze({ faults: false });
-
 async function loadWireframeSupport() {
-  const [{ installRenderPasses }, { withWireframe }] = await Promise.all([import('./render-passes.js'), import('./wireframe-pass.js')]);
-  return { installRenderPasses, withWireframe };
+  const { drawSceneEdges } = await import('./wireframe-pass.js');
+  return { drawSceneEdges };
 }
 
 /**
- * The shading state of one Studio: the mode of each workspace and the wireframe draw. Wireframe is the wireframe render
- * pass (edges over the shaded surface, wireframe-pass.js), a lazy chunk fetched the first time it is chosen; until it
- * is ready, and on a renderer that cannot draw passes, the view draws Solid.
+ * The shading state of one Studio: the mode of each workspace and the wireframe draw. Wireframe draws no surface: the
+ * frame holds the backdrop and the grid, and the polygon edges are drawn over it afterwards (wireframe-pass.js, a lazy
+ * chunk fetched the first time the mode is chosen). Until it is ready, and when it fails, the frame has no edges.
  */
 export function createViewportShading({ requestFrame = () => {}, loadWireframe = loadWireframeSupport } = {}) {
   const chosenModes = new Map();
@@ -148,29 +133,28 @@ export function createViewportShading({ requestFrame = () => {}, loadWireframe =
   }
 
   /**
-   * Draws one frame in a mode. `drawWith(extraFrameFields)` draws the frame with those fields added. Only Wireframe adds
-   * any, and only once its code is loaded; a renderer that refuses the pass is drawn as Solid from then on.
+   * Draws one frame in a mode. `drawBase()` draws the frame itself; in Wireframe `drawEdges(support)` then draws the edges
+   * over it with the loaded support. A renderer that cannot draw them keeps the plain frame from then on.
    */
-  function drawFrame(renderer, mode, drawWith) {
+  function drawFrame(mode, drawBase, drawEdges) {
+    const result = drawBase();
     if (mode !== 'wireframe' || wireframe.state === 'failed') {
-      return drawWith({});
+      return result;
     }
     if (wireframe.state === 'idle') {
       startWireframeLoad();
     }
-    if (wireframe.state !== 'ready') {
-      return drawWith({});
-    }
-    try {
-      wireframe.support.installRenderPasses(renderer);
-      return wireframe.support.withWireframe(renderer, () => drawWith({ pass: 'wireframe' }), WIREFRAME_STYLE);
-    } catch (error) {
-      if (error instanceof ProgramNotReady) {
-        throw error;
+    if (wireframe.state === 'ready') {
+      try {
+        drawEdges(wireframe.support);
+      } catch (error) {
+        if (error instanceof ProgramNotReady) {
+          throw error;
+        }
+        wireframe.state = 'failed';
       }
-      wireframe.state = 'failed';
-      return drawWith({});
     }
+    return result;
   }
 
   return { modeFor, select, drawFrame, wireframeState: () => wireframe.state };

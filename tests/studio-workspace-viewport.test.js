@@ -57,11 +57,12 @@ test('Solid drops shadows, fog, effects and post passes and leaves the scene unt
   assert.equal(scene.revision, revisionBefore);
 });
 
-test('Material keeps the scene environment light and drops shadows, fog, effects and passes', () => {
+test('Material lights the scene materials with the studio setup and drops shadows, fog, effects and passes', () => {
   const scene = createAgentScene(RECIPE);
   const material = chooseViewportLook(frameInput(scene, 'material'));
   assert.equal(material.shadowsVisible, false);
-  assert.equal(material.environment.setup, 'overcast');
+  assert.equal(material.environment.setup, 'studio');
+  assert.equal(material.environment.environmentIntensity, 1);
   assert.equal(material.environment.fogDensity, 0);
   assert.equal(material.environment.volumeFog, undefined);
   assert.equal(material.effects.vignette, 0);
@@ -91,33 +92,27 @@ test('a saved still keeps the full look in every mode', () => {
   assert.throws(() => chooseViewportLook(frameInput(scene, 'toon')), /Unknown viewport shading "toon"/);
 });
 
-test('Wireframe draws Solid until its code is loaded, then draws the pass, and a renderer that refuses falls back to Solid', async () => {
-  const drawn = [];
+test('Wireframe draws the plain frame, then its edges once the code is loaded, and a renderer that refuses keeps the plain frame', async () => {
+  const calls = [];
   const renderer = {};
-  let installs = 0;
   const shading = createViewportShading({
-    loadWireframe: async () => ({
-      installRenderPasses: () => { installs += 1; },
-      withWireframe: (_renderer, render) => render(),
-    }),
+    loadWireframe: async () => ({ drawSceneEdges: () => calls.push('edges') }),
   });
-  shading.drawFrame(renderer, 'wireframe', fields => drawn.push(fields));
-  assert.deepEqual(drawn, [{}], 'the first frame draws plainly while the code loads');
+  const drawEdges = support => support.drawSceneEdges(renderer);
+  shading.drawFrame('wireframe', () => calls.push('frame'), drawEdges);
+  assert.deepEqual(calls, ['frame'], 'the first frame has no edges while the code loads');
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(shading.wireframeState(), 'ready');
-  shading.drawFrame(renderer, 'wireframe', fields => drawn.push(fields));
-  assert.deepEqual(drawn.at(-1), { pass: 'wireframe' });
-  assert.equal(installs, 1);
-  shading.drawFrame(renderer, 'solid', fields => drawn.push(fields));
-  assert.deepEqual(drawn.at(-1), {}, 'other modes never add the pass');
+  shading.drawFrame('wireframe', () => calls.push('frame'), drawEdges);
+  assert.deepEqual(calls.slice(1), ['frame', 'edges']);
+  shading.drawFrame('solid', () => calls.push('solid'), drawEdges);
+  assert.equal(calls.at(-1), 'solid', 'other modes never draw edges');
 
-  const refusing = createViewportShading({
-    loadWireframe: async () => ({ installRenderPasses: () => { throw new Error('no float targets'); }, withWireframe: () => {} }),
-  });
-  refusing.drawFrame(renderer, 'wireframe', () => {});
+  const refusing = createViewportShading({ loadWireframe: async () => ({ drawSceneEdges: () => { throw new Error('no context'); } }) });
+  refusing.drawFrame('wireframe', () => {}, drawEdges);
   await new Promise(resolve => setImmediate(resolve));
   const refusedFrames = [];
-  refusing.drawFrame(renderer, 'wireframe', fields => refusedFrames.push(fields));
+  refusing.drawFrame('wireframe', () => refusedFrames.push('frame'), drawEdges);
   assert.equal(refusing.wireframeState(), 'failed');
-  assert.deepEqual(refusedFrames, [{}]);
+  assert.deepEqual(refusedFrames, ['frame']);
 });

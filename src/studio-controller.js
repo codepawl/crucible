@@ -293,7 +293,7 @@ function descendantIdsOf(nodes, rootId) {
 const SCAN_PART_SUFFIX = /\/\d+$/;
 
 // Grown vegetation and placed assets name their parts "<node>/0/bark" and carry the node id in `group`.
-function ownsPart(nodeIds, part) {
+export function ownsPart(nodeIds, part) {
   return nodeIds.has(part.name) || nodeIds.has(part.name.replace(SCAN_PART_SUFFIX, '')) || nodeIds.has(part.group);
 }
 
@@ -1183,13 +1183,13 @@ export function createStudioController({
   }
 
   // A click on an object replaces the selection, or with mode 'add', 'toggle' or 'remove' changes it by that object.
-  // A click on empty space clears a replacing selection and leaves the others alone.
-  function pickAt(pixelX, pixelY, { mode = 'replace' } = {}) {
+  // A click on empty space clears a replacing selection. `through(query, ray, pixelX, pixelY)` names the surface to hit, not the nearest.
+  function pickAt(pixelX, pixelY, { mode = 'replace', through = null } = {}) {
     if (!SELECTION_MODES.includes(mode)) {
       throw new RangeError(`Unknown selection mode "${String(mode)}". Use one of ${SELECTION_MODES.join(', ')}.`);
     }
     const ray = screenRay(pixelX, pixelY);
-    const hit = ensureQuery().raycast(ray);
+    const hit = (through ?? ((query, pixelRay) => query.raycast(pixelRay)))(ensureQuery(), ray, pixelX, pixelY);
     if (!hit) {
       if (mode === 'replace') {
         commitNodeSelection([], null);

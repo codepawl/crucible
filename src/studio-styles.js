@@ -2464,6 +2464,8 @@ export const STUDIO_CSS = `
   fill: currentColor;
 }
 .crucible-studio button[data-icon="autoKey"][aria-pressed="true"] .crucible-studio-icon { fill: currentColor; }
+/* The see-through toggle fills its box while on; the lines of the cube stay visible over the tint. */
+.crucible-studio button[data-icon="seeThrough"][aria-pressed="true"] .crucible-studio-icon { fill: color-mix(in srgb, currentColor 35%, transparent); }
 .crucible-studio-scrub output {
   white-space: nowrap;
   flex-shrink: 0;

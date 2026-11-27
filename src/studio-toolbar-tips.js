@@ -53,7 +53,7 @@ export function createToolbarTooltip({ root, documentReference }, controls, { ke
   tip(controls.undoButton, fixed('Undo'), 'Take back the last edit.', () => keyOf('edit.undo'));
   tip(controls.redoButton, fixed('Redo'), 'Bring back the edit you took back.', () => keyOf('edit.redo'));
   tip(controls.gridButton, fixed('Grid'), 'Show or hide the floor grid.');
-  tip(controls.seeThroughButton, fixed('See through'), 'Show points and edges behind the surface while editing.', () => keyOf('view.seeThrough'));
+  tip(controls.seeThroughButton, fixed('See through'), 'Draw surfaces faint so what is behind shows, and let a click reach it. Wireframe always does.', () => keyOf('view.seeThrough'));
   tip(controls.toggleDocksButton, fixed('Panels'), 'Show or hide the Scene and Properties panels.');
   tip(controls.duplicateButton, fixed('Duplicate'), 'Copy the selection and pick the copy up.', () => lastKeyOf('edit.duplicate'));
   tip(controls.deleteButton, fixed('Delete'), 'Remove the selection from the scene.', () => keyOf('edit.delete'));

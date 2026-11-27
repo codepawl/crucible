@@ -116,7 +116,7 @@ export function gridLayout({ visibleHeight, viewportHeight, target, eye } = DEFA
 // the camera, with the floor's axis line across it. A view tilted less than this from level counts as straight.
 const STANDING_GRID_TOLERANCE = 1e-3;
 
-function straightSideView(camera) {
+export function straightSideView(camera) {
   const direction = camera.target.map((value, axis) => value - camera.eye[axis]);
   const distance = Math.hypot(...direction);
   if (distance === 0 || Math.abs(direction[1]) / distance > STANDING_GRID_TOLERANCE) {
@@ -421,4 +421,30 @@ export function describeCamera(camera) {
 /** The selection half of the readout: the object's size in the chosen length unit, width × height × depth. */
 export function describeBounds(bounds, lengthUnit = 'm') {
   return formatLengthTuple(bounds.size, lengthUnit);
+}
+
+/**
+ * The renderer's floor as the one extra part a frame updates. In a straight side view the standing grid is drawn behind the
+ * target; the floor would cover its lower half, so the floor is hidden while that grid shows. Returns [] when the renderer holds no floor.
+ */
+export function floorForSideView(floor, camera, gridShown) {
+  if (!floor || Object.isFrozen(floor)) {
+    return [];
+  }
+  floor.visible = !(gridShown && straightSideView(camera));
+  return [floor];
+}
+
+/** The grid parts of one viewport: built the first time they are asked for, then moved to the layout of the camera each time. */
+export function createGridPartsKeeper() {
+  let parts = null;
+  let partsByName = null;
+  return {
+    placedFor(camera, viewportHeight) {
+      parts ??= buildGridParts();
+      partsByName ??= new Map(parts.map(part => [part.name, part]));
+      placeGridParts(partsByName, viewportGridLayout(camera, viewportHeight));
+      return parts;
+    },
+  };
 }
