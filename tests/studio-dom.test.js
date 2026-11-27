@@ -3200,7 +3200,7 @@ test('Settings change the snap, the handles and what the viewport shows, and are
     zoomDirection: 'normal',
     setupDone: false,
     gridVisible: false,
-    frameGuideVisible: true,
+    frameGuideVisible: false,
     readoutVisible: false,
     viewWidgetVisible: false,
     agentCursorVisible: true,
@@ -3784,8 +3784,6 @@ test('G picks the selected object up under the pointer; X locks an axis, Esc put
 
 test('typed digits set the amount of a held move, turn or scale, and Shift with an axis keeps the move on a plane', testContext => {
   const ui = mountStudio(testContext);
-  // The pointer positions below hit the ground in the full view; the frame guide widens the view and lifts them over the horizon.
-  ui.studio.setPreference('frameGuideVisible', false);
   const hintBar = ui.root.querySelector('.crucible-studio-hintbar');
   const heroNode = () => ui.controller.exportRecipe().nodes.find(node => node.id === ui.controller.selectedNodeId);
   const press = (key, modifiers = {}) => dispatch(ui.dom.document, 'keydown', { key, ...modifiers });
@@ -4311,9 +4309,6 @@ function pullEyeInsideTheMarkSphere(ui) {
 
 test('the sun has an edge pointer only while its mark is out of view', testContext => {
   const ui = mountStudioSeeingTheSunMark(testContext);
-  // The orbit below is sized to the full view; the frame guide's wider view would keep the mark on screen.
-  ui.studio.setPreference('frameGuideVisible', false);
-  ui.studio.renderNow();
   assert.ok(!sunEdgePointerDisc(ui), 'no pointer while the mark is in view');
   ui.controller.orbitCamera({ deltaAzimuth: 1.5 });
   ui.studio.renderNow();
@@ -6792,20 +6787,22 @@ test('Settings refuses a snap step outside the range the bar allows', testContex
   assert.equal(ui.studio.preferences.moveSnapStep, 0.25, 'a value out of range falls back to the default');
 });
 
-test('the output frame shows by default, its button hides it, and Export always shows it', testContext => {
+test('the output frame starts hidden, its button shows it, and Export always shows it', testContext => {
   const ui = mountStudio(testContext);
   const guide = ui.root.querySelector('.crucible-studio-export-guide');
   const button = ui.label('Show or hide the output frame');
   ui.studio.renderNow();
+  assert.equal(button.getAttribute('aria-pressed'), 'false');
+  assert.equal(ui.controller.viewFrameFit, null);
+  assert.equal(guide.hidden, true);
+  button.click();
+  ui.studio.renderNow();
+  assert.equal(ui.studio.preferences.frameGuideVisible, true);
   assert.equal(button.getAttribute('aria-pressed'), 'true');
   assert.equal(guide.hidden, false);
   assert.equal(ui.controller.viewFrameFit.aspect, 16 / 9, 'the lens takes the output shape');
   assert.equal(guide.style.width, `${ui.controller.frameGuideRect.width}px`);
   button.click();
-  ui.studio.renderNow();
-  assert.equal(ui.studio.preferences.frameGuideVisible, false);
-  assert.equal(ui.controller.viewFrameFit, null);
-  assert.equal(guide.hidden, true);
   byDataset(ui.root, 'workspace', 'rendering').click();
   ui.studio.renderNow();
   assert.equal(guide.hidden, false, 'Export shows the frame of the saved picture');

@@ -2110,7 +2110,7 @@ export function createStudio(container, {
     announce(gridVisible ? 'Grid shown' : 'Grid hidden');
   });
   // Export always shows the frame, since its viewport is the picture that gets saved.
-  const frameGuideButton = createIconButton(documentReference, 'frameGuide', 'Show or hide the output frame', { attributes: { 'aria-pressed': 'true' } });
+  const frameGuideButton = createIconButton(documentReference, 'frameGuide', 'Show or hide the output frame', { attributes: { 'aria-pressed': 'false' } });
   frameGuideButton.addEventListener('click', () => {
     if (viewingShot()) return;
     const shown = setPreference('frameGuideVisible', !preferences.frameGuideVisible);

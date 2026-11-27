@@ -131,7 +131,7 @@ export const STUDIO_PREFERENCE_DEFAULTS = Object.freeze({
   zoomDirection: 'normal',
   setupDone: false,
   gridVisible: true,
-  frameGuideVisible: true,
+  frameGuideVisible: false,
   readoutVisible: true,
   viewWidgetVisible: true,
   agentCursorVisible: true,
