@@ -8,7 +8,7 @@ A feature has a form: the way a person reaches it. This page lists the form of e
 | `toggle` | A state that is on or off and that every tool obeys. | The grid, the panels |
 | `mode` | Changes what the whole editor edits. | Object mode, edit mode, the vertex, edge and face select modes |
 | `operator` | A one-shot command from a key or a menu, possibly with a held interactive phase. | Duplicate, Delete, Undo, G R S while held |
-| `modifier` | A non-destructive step in a stack. | None in Studio yet; the scene recipe has the stack |
+| `modifier` | A non-destructive step in a stack. | The Modifiers tab: Subdivision, Mirror, Twist, Displace and the rest |
 | `setting` | A stored choice from a menu. | The keymap, the navigation gizmo |
 | `panel` | A place that shows properties. | Properties, Scene list, Timeline |
 
@@ -108,4 +108,5 @@ Pick the form by how a person reaches the feature:
 | Keyboard settings | panel | Settings > Keyboard, `src/studio-keyboard-settings.js` | Every shortcut of the preset by area, a filter above, a warning on a clash and Reset shortcuts with a confirm that defaults to Keep; nothing leaves the panel until a key is chosen. |
 | Each key binding | setting | Settings > Keyboard, `src/studio-key-overrides.js` | A stored choice per preset and action: click the key, press the new combination; Esc cancels, Backspace clears, Swap or Cancel settles a clash, the row's reset returns the preset key. |
 | History | panel | `src/studio.js` (the History card in the right column), View > History, Edit > History | A log of the edits that stays on screen beside Properties: a viewer of a recording follows it downward, and the person editing steps back or forward from it. A tab of Properties would be swapped out when the selection changes tabs, so it is its own card, shown and hidden by a toggle. |
+| Modifier stack | modifier + panel | the Modifiers tab, Add Modifier… in the right-click menu; `src/studio-modifier-panel.js`, `src/studio-modifier-catalog.js` | Each modifier is a step the mesh keeps under it: it can be turned off, reordered, edited or applied later, so it lives in a stack and not as a one-shot edit. The Add Modifier menu groups the 32 kinds as Generate, Deform, Normals and UV so a long list stays easy to scan. |
 | Agent | panel | `src/studio-agent-chat.js` (the Agent card at the foot of the right column), View > Agent, Alt+M | A conversation with an agent the host runs stays on screen while the person works on the scene, so it is a card of its own under Scene, Properties and History, not a dialog that hides the viewport. It exists only when the host offers a chat, and it is hidden and shown by a toggle, like History. |
