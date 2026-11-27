@@ -3,6 +3,8 @@
 // top of it, so every layout rule (docked, floating, compact) still decides where "home" is.
 
 const STORAGE_PREFIX = 'crucible.studio.bar.';
+// Two rows of three dots, the common handle shape that reads as "hold here to drag".
+const GRIP_DOT_COUNT = 6;
 const NUDGE_PIXELS = 8;
 const BIG_NUDGE_PIXELS = 32;
 const ARROW_DELTAS = Object.freeze({
@@ -63,7 +65,7 @@ export function makeBarMovable({ bar, bounds, key, label, documentReference, sto
   grip.setAttribute('aria-label', `Move ${label}`);
   grip.setAttribute('title', 'Drag to move. Arrow keys nudge, double-click puts it back.');
   grip.dataset.axis = axis;
-  for (let dotIndex = 0; dotIndex < 3; dotIndex += 1) {
+  for (let dotIndex = 0; dotIndex < GRIP_DOT_COUNT; dotIndex += 1) {
     const dot = documentReference.createElement('span');
     dot.className = 'crucible-studio-bar-grip-dot';
     grip.append(dot);
@@ -165,34 +167,37 @@ export function makeBarMovable({ bar, bounds, key, label, documentReference, sto
 export const STUDIO_MOVABLE_BAR_CSS = `
 .crucible-studio-bar-grip {
   flex: none;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
+  display: grid;
+  grid-template-columns: repeat(2, 3px);
+  grid-auto-rows: 3px;
+  align-content: center;
   justify-content: center;
   gap: 3px;
-  inline-size: 12px;
+  inline-size: 16px;
   align-self: stretch;
-  border-radius: 8px;
+  border-radius: 6px;
   color: var(--studio-muted);
   cursor: grab;
   touch-action: none;
   user-select: none;
 }
 .crucible-studio-bar-grip[data-axis="column"] {
-  flex-direction: row;
+  grid-template-columns: repeat(3, 3px);
   inline-size: auto;
-  block-size: 12px;
-  align-self: stretch;
+  block-size: 16px;
 }
 .crucible-studio-bar-grip-dot {
   inline-size: 3px;
   block-size: 3px;
   border-radius: 50%;
   background: currentColor;
-  opacity: 0.55;
+  opacity: 0.6;
 }
 .crucible-studio-bar-grip:hover,
-.crucible-studio-bar-grip:focus-visible { color: var(--studio-text); }
+.crucible-studio-bar-grip:focus-visible {
+  color: var(--studio-text);
+  background: color-mix(in srgb, var(--studio-text) 8%, transparent);
+}
 .crucible-studio-bar-grip:hover .crucible-studio-bar-grip-dot,
 .crucible-studio-bar-grip:focus-visible .crucible-studio-bar-grip-dot { opacity: 1; }
 .crucible-studio-bar-grip:focus-visible { outline: 2px solid var(--studio-accent); outline-offset: -2px; }

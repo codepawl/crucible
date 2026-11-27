@@ -40,12 +40,12 @@ function dragBy(grip, deltaX, deltaY) {
   dispatch(grip, 'pointerup', { clientX: 300 + deltaX, clientY: 300 + deltaY });
 }
 
-test('a movable bar gets a labelled grip with three dots as its first child', () => {
+test('a movable bar gets a labelled grip with two rows of three dots as its first child', () => {
   const { bar, grip } = mountBar();
   assert.equal(bar.children[0], grip);
   assert.equal(grip.getAttribute('aria-label'), 'Move the test bar');
   assert.equal(grip.getAttribute('role'), 'button');
-  assert.equal(grip.children.length, 3);
+  assert.equal(grip.children.length, 6);
   assert.equal(bar.dataset.moved, 'false');
 });
 
