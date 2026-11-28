@@ -410,7 +410,8 @@ export const STUDIO_CSS = `
   display: flex;
   flex-direction: column;
   gap: 6px;
-  /* Pure white on the dark theme, pure black on the light one: a grey here reads as disabled over the scene. */
+  /* Pure white in every theme: the viewport shows the scene's sky, which stays dark when the app is light, and a grey
+     here reads as disabled. The halo keeps it legible over a bright sky. */
   --studio-readout-ink: #fff;
   --studio-readout-halo: rgb(0 0 0 / 0.55);
   color: var(--studio-readout-ink);
@@ -420,10 +421,6 @@ export const STUDIO_CSS = `
   text-shadow: 0 0 1px var(--studio-readout-halo), 0 0 3px var(--studio-readout-halo);
   pointer-events: none;
   user-select: none;
-}
-.crucible-studio[data-theme="light"] .crucible-studio-readout { --studio-readout-ink: #000; --studio-readout-halo: rgb(255 255 255 / 0.7); }
-@media (prefers-color-scheme: light) {
-  .crucible-studio:not([data-theme]) .crucible-studio-readout { --studio-readout-ink: #000; --studio-readout-halo: rgb(255 255 255 / 0.7); }
 }
 .crucible-studio-readout > span { display: flex; flex-direction: column; }
 .crucible-studio-readout-selection { font-weight: 650; }
