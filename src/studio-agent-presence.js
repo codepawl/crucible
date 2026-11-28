@@ -1,5 +1,6 @@
 // Shows an AI agent at work in the Studio viewport: a pointer with the agent's name that travels to each object the
-// agent changed, the way a collaborator's cursor does in a shared document.
+// agent changed, the way a collaborator's cursor does in a shared document. Between edits it waits outside the
+// viewport, hidden: an edit brings it flying in from the corner, and once its walk is done it flies back out.
 
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
 const MAXIMUM_NAME_LENGTH = 40;
@@ -10,6 +11,10 @@ const TRAVEL_FALLBACK_MARGIN_MILLISECONDS = 40;
 const DEFAULT_TRAVEL_MILLISECONDS = 360;
 const DEFAULT_EASING = 'cubic-bezier(0.2, 0, 0, 1)';
 const MINIMUM_GLIDE_PIXELS = 0.5;
+// How far past the viewport's lower right corner the pointer waits, so it starts and ends its flight out of sight.
+const OFFSCREEN_MARGIN_PIXELS = 48;
+// The flight in from the corner and back out crosses the whole viewport, so it takes longer than a hop between objects.
+const ENTRY_TRAVEL_FACTOR = 2;
 // Custom properties of studio-styles.js: how long and with what curve the pointer glides to a new object.
 export const TRAVEL_TOKEN = '--studio-motion-travel';
 export const EASE_TOKEN = '--studio-ease-out';
@@ -170,6 +175,11 @@ export function createAgentPresence(documentReference, { controller, requestDraw
   // A travel is a transform animation that starts at the offset between where the pointer stood and the new target and
   // runs to zero. The translate that glues the pointer to its object keeps following the camera underneath it, so the
   // pointer lands on a moving object exactly instead of chasing it, and a new target starts from the visible position.
+  // Where the pointer waits while hidden: just past the lower right corner of the viewport.
+  function offscreenPoint() {
+    return [controller.viewportWidth + OFFSCREEN_MARGIN_PIXELS, controller.viewportHeight + OFFSCREEN_MARGIN_PIXELS];
+  }
+
   function beginGlide(fromX, fromY, { duration, easing }) {
     const offsetX = fromX - placedX;
     const offsetY = fromY - placedY;
@@ -211,6 +221,35 @@ export function createAgentPresence(documentReference, { controller, requestDraw
     return outline;
   }
 
+  // The end of a walk: the outline goes at once and the pointer flies back out of the viewport before it hides.
+  function leave() {
+    clearTimeout(timer);
+    timer = null;
+    const tokens = readTokens();
+    const duration = tokens.duration * ENTRY_TRAVEL_FACTOR;
+    if (pointer.hidden || duration <= 0 || typeof pointer.animate !== 'function' || placedX === null) {
+      finish();
+      return;
+    }
+    const origin = visiblePosition(tokens.transform);
+    stops = [];
+    stopIndex = 0;
+    endTravel();
+    requestDraw();
+    const [exitX, exitY] = offscreenPoint();
+    glide = pointer.animate(
+      [
+        { transform: `translate(${(origin[0] - placedX).toFixed(1)}px, ${(origin[1] - placedY).toFixed(1)}px)` },
+        { transform: `translate(${(exitX - placedX).toFixed(1)}px, ${(exitY - placedY).toFixed(1)}px)` },
+      ],
+      { duration, easing: tokens.easing, fill: 'forwards' },
+    );
+    glide.onfinish = finish;
+    glide.oncancel = finish;
+    pointer.dataset.travelling = 'true';
+    travelTimer = setTimeout(finish, duration + TRAVEL_FALLBACK_MARGIN_MILLISECONDS);
+  }
+
   function finish() {
     clearTimeout(timer);
     timer = null;
@@ -228,21 +267,22 @@ export function createAgentPresence(documentReference, { controller, requestDraw
     stopIndex = index;
     const previousNodeId = pointer.dataset.nodeId;
     pointer.dataset.nodeId = activeNodeId();
-    // A pointer that is already on screen travels to a new object from where it stands; a hidden one appears in place,
-    // and a stop on the object it is already on has nowhere to travel.
-    const travels = !pointer.hidden && previousNodeId !== activeNodeId();
+    // A pointer that is already on screen travels to a new object from where it stands; a hidden one flies in from its
+    // place outside the viewport, and a stop on the object it is already on has nowhere to travel.
+    const enters = pointer.hidden;
+    const travels = enters || previousNodeId !== activeNodeId();
     const tokens = travels ? readTokens() : null;
-    const origin = travels ? visiblePosition(tokens.transform) : null;
+    const origin = travels && !enters ? visiblePosition(tokens.transform) : offscreenPoint();
     pointer.hidden = place() === null;
     if (pointer.hidden) {
       endTravel();
     }
     if (travels && !pointer.hidden) {
-      beginGlide(origin[0], origin[1], tokens);
+      beginGlide(origin[0], origin[1], enters ? { ...tokens, duration: tokens.duration * ENTRY_TRAVEL_FACTOR } : tokens);
     }
     requestDraw();
     const isLast = index >= stops.length - 1;
-    timer = setTimeout(() => (isLast ? finish() : goToStop(index + 1)), isLast ? LINGER_MILLISECONDS : STOP_MILLISECONDS);
+    timer = setTimeout(() => (isLast ? leave() : goToStop(index + 1)), isLast ? LINGER_MILLISECONDS : STOP_MILLISECONDS);
   }
 
   return {
