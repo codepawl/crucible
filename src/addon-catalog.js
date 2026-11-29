@@ -77,6 +77,7 @@ export const ADDON_CATALOG = [
   { name: 'coplanar-overlap', area: 'render', summary: 'Stop z-fighting between near-flush triangles.' },
   { name: 'scene-audit', area: 'render', summary: 'Audit meshes for coplanar faces, intersections, floating parts and inverted shells.', doc: true },
   { name: 'dev-scene-hints', area: 'render', summary: 'Opt-in dev health hints for unlit geometry, coplanar faces and floating parts.' },
+  { name: 'glaze-webgpu', area: 'render', summary: 'WebGPU Glaze backend for opaque PBR, directional shadows and 4x MSAA.' },
   { name: 'meshlets', area: 'render', summary: 'Build meshoptimizer meshlets and cull clusters per draw on dense meshes.', doc: true },
   { name: 'reversed-depth', area: 'render', summary: 'Reversed-Z depth for far-away precision.' },
   { name: 'crucible-scene', area: 'render', summary: 'The <crucible-scene> web component for packed scenes.' },
