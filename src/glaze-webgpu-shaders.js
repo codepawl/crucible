@@ -1,10 +1,22 @@
+import {
+  ENVIRONMENT_BRDF_SIZE,
+  ENVIRONMENT_IRRADIANCE_HEIGHT,
+  ENVIRONMENT_IRRADIANCE_WIDTH,
+  ENVIRONMENT_LOOKUP_HEIGHT,
+  ENVIRONMENT_LOOKUP_WIDTH,
+} from './environment-shading.js';
 import { AGX_CONSTANTS, NEUTRAL_CONSTANTS } from './view-transform.js';
 import { VIEW_TRANSFORM_NAMES } from './view-transform-names.js';
 import { MAX_POINT_LIGHTS, MAX_SPOT_LIGHTS } from './light-limits.js';
 
-export const WEBGPU_INSTANCE_FLOATS = 40;
+export const WEBGPU_INSTANCE_FLOATS = 44;
 export const WEBGPU_INSTANCE_BYTES = WEBGPU_INSTANCE_FLOATS * 4;
+
 // Offsets inside FrameUniforms (vec4-aligned floats matching FRAME_UNIFORMS_WGSL).
+const LIGHT_BLOCK_START = 96;
+const SPOT_BLOCK_START = LIGHT_BLOCK_START + MAX_POINT_LIGHTS * 8 + MAX_POINT_LIGHTS;
+const ENV_BLOCK_START = SPOT_BLOCK_START + MAX_SPOT_LIGHTS * 16;
+
 export const FRAME_UNIFORM_OFFSETS = Object.freeze({
   viewProjection: 0,
   lightProjection: 16,
@@ -21,15 +33,21 @@ export const FRAME_UNIFORM_OFFSETS = Object.freeze({
   ambientSkyAndMix: 84,
   ambientGroundDelta: 88,
   lightCounts: 92,
-  pointPositions: 96,
-  pointColors: 96 + MAX_POINT_LIGHTS * 4,
-  pointRadiiPacked: 96 + MAX_POINT_LIGHTS * 8,
-  spotPositions: 96 + MAX_POINT_LIGHTS * 8 + MAX_POINT_LIGHTS,
-  spotColors: 96 + MAX_POINT_LIGHTS * 8 + MAX_POINT_LIGHTS + MAX_SPOT_LIGHTS * 4,
-  spotDirections: 96 + MAX_POINT_LIGHTS * 8 + MAX_POINT_LIGHTS + MAX_SPOT_LIGHTS * 8,
-  spotParameters: 96 + MAX_POINT_LIGHTS * 8 + MAX_POINT_LIGHTS + MAX_SPOT_LIGHTS * 12,
+  pointPositions: LIGHT_BLOCK_START,
+  pointColors: LIGHT_BLOCK_START + MAX_POINT_LIGHTS * 4,
+  pointRadiiPacked: LIGHT_BLOCK_START + MAX_POINT_LIGHTS * 8,
+  spotPositions: SPOT_BLOCK_START,
+  spotColors: SPOT_BLOCK_START + MAX_SPOT_LIGHTS * 4,
+  spotDirections: SPOT_BLOCK_START + MAX_SPOT_LIGHTS * 8,
+  spotParameters: SPOT_BLOCK_START + MAX_SPOT_LIGHTS * 12,
+  hdrAndEnvironment: ENV_BLOCK_START,
+  environmentRotationAndBg: ENV_BLOCK_START + 4,
+  environmentDiffuseFrame: ENV_BLOCK_START + 8,
+  environmentBounce: ENV_BLOCK_START + 12,
+  sunMapDirection: ENV_BLOCK_START + 16,
+  sunDiscRadiance: ENV_BLOCK_START + 20,
 });
-export const FRAME_UNIFORM_FLOATS = 96 + MAX_POINT_LIGHTS * 8 + MAX_POINT_LIGHTS + MAX_SPOT_LIGHTS * 16;
+export const FRAME_UNIFORM_FLOATS = ENV_BLOCK_START + 24;
 export const FRAME_UNIFORM_BYTES = FRAME_UNIFORM_FLOATS * 4;
 
 const FORMAT_NUMBER = value => (Number.isInteger(value) ? `${value}.0` : String(value));
@@ -90,6 +108,13 @@ fn selectedViewTransform(inputColor: vec3<f32>) -> vec3<f32> {
 }`,
 };
 
+function requireViewTransform(viewTransform) {
+  if (!VIEW_TRANSFORM_NAMES.includes(viewTransform)) {
+    throw new RangeError(`viewTransform must be one of ${VIEW_TRANSFORM_NAMES.join(', ')}.`);
+  }
+  return VIEW_TRANSFORM_WGSL[viewTransform];
+}
+
 const INSTANCE_STRUCT_WGSL = `struct InstanceRecord {
   modelMatrix: mat4x4<f32>,
   normalColumn0: vec4<f32>,
@@ -98,6 +123,7 @@ const INSTANCE_STRUCT_WGSL = `struct InstanceRecord {
   colorAndMetallic: vec4<f32>,
   surfaceAndFlags: vec4<f32>,
   emissiveAndBaseMap: vec4<f32>,
+  alphaAndMaterial: vec4<f32>,
 };`;
 
 const FRAME_UNIFORMS_WGSL = `struct FrameUniforms {
@@ -123,7 +149,42 @@ const FRAME_UNIFORMS_WGSL = `struct FrameUniforms {
   spotColors: array<vec4<f32>, ${MAX_SPOT_LIGHTS}>,
   spotDirections: array<vec4<f32>, ${MAX_SPOT_LIGHTS}>,
   spotParameters: array<vec4<f32>, ${MAX_SPOT_LIGHTS}>,
+  hdrAndEnvironment: vec4<f32>,
+  environmentRotationAndBg: vec4<f32>,
+  environmentDiffuseFrame: vec4<f32>,
+  environmentBounce: vec4<f32>,
+  sunMapDirection: vec4<f32>,
+  sunDiscRadiance: vec4<f32>,
 };`;
+
+const ENVIRONMENT_LOOKUP_WGSL = `
+fn equirectangularFromDirection(direction: vec3<f32>) -> vec2<f32> {
+  return vec2<f32>(
+    atan2(direction.x, -direction.z) * 0.15915494309 + 0.5,
+    acos(clamp(direction.y, -1.0, 1.0)) * 0.31830988618,
+  );
+}
+
+fn environmentDirection(direction: vec3<f32>) -> vec3<f32> {
+  let rotationCos = frame.environmentRotationAndBg.x;
+  let rotationSin = frame.environmentRotationAndBg.y;
+  return vec3<f32>(
+    rotationCos * direction.x - rotationSin * direction.z,
+    direction.y,
+    rotationSin * direction.x + rotationCos * direction.z,
+  );
+}
+
+fn environmentRadiance(direction: vec3<f32>, level: f32) -> vec3<f32> {
+  let intensity = frame.hdrAndEnvironment.z;
+  return textureSampleLevel(
+    environmentSpecular,
+    environmentRepeatSampler,
+    equirectangularFromDirection(environmentDirection(direction)),
+    level,
+  ).rgb * intensity;
+}
+`;
 
 /** WGSL fullscreen procedural sky shader matching `skyFragment` in `src/post.js`. */
 export function createWebGpuSkyShader() {
@@ -165,45 +226,218 @@ fn fragmentMain(input: SkyVertexOutput) -> @location(0) vec4<f32> {
   var cloud = smoothstep(0.1, 0.55, skyNoise(cloudPosition) + skyNoise(cloudPosition * 2.4) * 0.25);
   cloud *= smoothstep(0.02, 0.22, direction.y) * (1.0 - smoothstep(0.5, 0.95, direction.y));
   color = mix(color, mix(skyBottom, vec3<f32>(0.94, 0.93, 0.85), 0.7), cloud * 0.28 * daylight);
-  return vec4<f32>(color, 1.0);
+  let outputRgb = select(color, pow(max(color, vec3<f32>(0.0)), vec3<f32>(2.2)), frame.hdrAndEnvironment.x > 0.5);
+  return vec4<f32>(outputRgb, 1.0);
 }`;
 }
 
-/** WGSL vertex + depth-only shadow pass shader reading instanced transforms from `@group(1)`. */
-export function createWebGpuShadowShader() {
+/** WGSL equirectangular HDR environment background shader matching `environmentBackgroundFragment`. */
+export function createWebGpuEnvironmentBackgroundShader({ viewTransform = 'aces' } = {}) {
+  const transformWgsl = requireViewTransform(viewTransform);
   return `${FRAME_UNIFORMS_WGSL}
+@group(0) @binding(0) var<uniform> frame: FrameUniforms;
+@group(0) @binding(1) var environmentSpecular: texture_2d<f32>;
+@group(0) @binding(2) var environmentRepeatSampler: sampler;
+${ENVIRONMENT_LOOKUP_WGSL}
+${transformWgsl}
+
+struct EnvBackgroundVertexOutput {
+  @builtin(position) clipPosition: vec4<f32>,
+  @location(0) ndc: vec2<f32>,
+};
+
+@vertex
+fn vertexMain(@builtin(vertex_index) vertexIndex: u32) -> EnvBackgroundVertexOutput {
+  let cornerX = f32(i32(vertexIndex & 1u) * 4 - 1);
+  let cornerY = f32(i32(vertexIndex >> 1u) * 4 - 1);
+  var output: EnvBackgroundVertexOutput;
+  output.clipPosition = vec4<f32>(cornerX, cornerY, 1.0, 1.0);
+  output.ndc = vec2<f32>(cornerX, cornerY);
+  return output;
+}
+
+@fragment
+fn fragmentMain(input: EnvBackgroundVertexOutput) -> @location(0) vec4<f32> {
+  let world = frame.inverseViewProjection * vec4<f32>(input.ndc, 1.0, 1.0);
+  let direction = normalize(world.xyz / world.w - frame.eyeAndExposure.xyz);
+  let backgroundLevel = frame.environmentRotationAndBg.z;
+  let exposure = frame.eyeAndExposure.w;
+  let hdrEnabled = frame.hdrAndEnvironment.x;
+  let intensity = frame.hdrAndEnvironment.z;
+  var radiance = environmentRadiance(direction, backgroundLevel);
+  let mapDirection = environmentDirection(direction);
+  let sunDirection = frame.sunMapDirection.xyz;
+  let sunAngle = atan2(length(cross(mapDirection, sunDirection)), dot(mapDirection, sunDirection));
+  let edgeWidth = max(fwidth(sunAngle), 1e-7);
+  let sunDiscRadius = frame.environmentRotationAndBg.w;
+  let discCoverage = clamp((sunDiscRadius - sunAngle) / edgeWidth + 0.5, 0.0, 1.0)
+    * step(0.0, mapDirection.y)
+    * (1.0 - clamp(backgroundLevel, 0.0, 1.0));
+  radiance += frame.sunDiscRadiance.xyz * intensity * discCoverage;
+  let scaled = radiance * exposure;
+  let outputRgb = select(
+    pow(selectedViewTransform(scaled), vec3<f32>(1.0 / 2.2)),
+    min(scaled, vec3<f32>(65504.0)),
+    hdrEnabled > 0.5,
+  );
+  return vec4<f32>(outputRgb, 1.0);
+}`;
+}
+
+/** WGSL vertex + optional alpha-mask shadow pass shader using indirect visible instance indices. */
+export function createWebGpuShadowShader({ alphaMask = false } = {}) {
+  if (!alphaMask) {
+    return `${FRAME_UNIFORMS_WGSL}
 ${INSTANCE_STRUCT_WGSL}
 @group(0) @binding(0) var<uniform> frame: FrameUniforms;
 @group(1) @binding(0) var<storage, read> instances: array<InstanceRecord>;
+@group(1) @binding(1) var<storage, read> visibleIndices: array<u32>;
 
 @vertex
 fn vertexMain(
   @location(0) position: vec3<f32>,
   @builtin(instance_index) instanceIndex: u32,
 ) -> @builtin(position) vec4<f32> {
-  let instance = instances[instanceIndex];
+  let instance = instances[visibleIndices[instanceIndex]];
   let world = instance.modelMatrix * vec4<f32>(position, 1.0);
   var clipPosition = frame.lightProjection * world;
   clipPosition.z = 0.5 * (clipPosition.z + clipPosition.w);
   return clipPosition;
 }`;
+  }
+  return `${FRAME_UNIFORMS_WGSL}
+${INSTANCE_STRUCT_WGSL}
+@group(0) @binding(0) var<uniform> frame: FrameUniforms;
+@group(1) @binding(0) var<storage, read> instances: array<InstanceRecord>;
+@group(1) @binding(1) var<storage, read> visibleIndices: array<u32>;
+@group(2) @binding(0) var baseMap: texture_2d<f32>;
+@group(2) @binding(1) var baseSampler: sampler;
+
+struct ShadowVertexOutput {
+  @builtin(position) clipPosition: vec4<f32>,
+  @location(0) textureUv: vec2<f32>,
+  @location(1) @interpolate(flat) alphaFlags: vec4<f32>,
+};
+
+@vertex
+fn vertexMain(
+  @location(0) position: vec3<f32>,
+  @location(2) uv: vec2<f32>,
+  @builtin(instance_index) instanceIndex: u32,
+) -> ShadowVertexOutput {
+  let instance = instances[visibleIndices[instanceIndex]];
+  let world = instance.modelMatrix * vec4<f32>(position, 1.0);
+  var clipPosition = frame.lightProjection * world;
+  clipPosition.z = 0.5 * (clipPosition.z + clipPosition.w);
+  var output: ShadowVertexOutput;
+  output.clipPosition = clipPosition;
+  output.textureUv = uv;
+  output.alphaFlags = vec4<f32>(
+    instance.alphaAndMaterial.x,
+    instance.alphaAndMaterial.y,
+    instance.alphaAndMaterial.z,
+    instance.emissiveAndBaseMap.w,
+  );
+  return output;
 }
 
-/** WGSL opaque PBR + directional shadow shader matching `src/shaders.js` for the chosen view transform. */
-export function createWebGpuOpaqueShader({ viewTransform = 'aces' } = {}) {
-  if (!VIEW_TRANSFORM_NAMES.includes(viewTransform)) {
-    throw new RangeError(`viewTransform must be one of ${VIEW_TRANSFORM_NAMES.join(', ')}.`);
+@fragment
+fn fragmentMaskMain(input: ShadowVertexOutput) {
+  if (input.alphaFlags.z > 0.5 && input.alphaFlags.z < 1.5) {
+    let textureAlpha = select(1.0, textureSample(baseMap, baseSampler, input.textureUv).a, input.alphaFlags.w > 0.5);
+    if (input.alphaFlags.x * textureAlpha < input.alphaFlags.y) {
+      discard;
+    }
   }
+}`;
+}
+
+/** WGSL translucent shadow tint pass matching `TINT_FRAGMENT_BRANCH` in `src/shaders.js`. */
+export function createWebGpuTintShadowShader() {
+  return `${FRAME_UNIFORMS_WGSL}
+${INSTANCE_STRUCT_WGSL}
+@group(0) @binding(0) var<uniform> frame: FrameUniforms;
+@group(0) @binding(1) var opaqueShadowMap: texture_depth_2d;
+@group(0) @binding(2) var shadowSampler: sampler_comparison;
+@group(1) @binding(0) var<storage, read> instances: array<InstanceRecord>;
+@group(1) @binding(1) var<storage, read> visibleIndices: array<u32>;
+@group(2) @binding(0) var baseMap: texture_2d<f32>;
+@group(2) @binding(1) var baseSampler: sampler;
+
+struct TintVertexOutput {
+  @builtin(position) clipPosition: vec4<f32>,
+  @location(0) textureUv: vec2<f32>,
+  @location(1) @interpolate(flat) alphaFlags: vec4<f32>,
+};
+
+@vertex
+fn vertexMain(
+  @location(0) position: vec3<f32>,
+  @location(2) uv: vec2<f32>,
+  @builtin(instance_index) instanceIndex: u32,
+) -> TintVertexOutput {
+  let instance = instances[visibleIndices[instanceIndex]];
+  let world = instance.modelMatrix * vec4<f32>(position, 1.0);
+  var clipPosition = frame.lightProjection * world;
+  clipPosition.z = 0.5 * (clipPosition.z + clipPosition.w);
+  var output: TintVertexOutput;
+  output.clipPosition = clipPosition;
+  output.textureUv = uv;
+  output.alphaFlags = vec4<f32>(
+    instance.alphaAndMaterial.x,
+    instance.alphaAndMaterial.y,
+    instance.alphaAndMaterial.z,
+    instance.emissiveAndBaseMap.w,
+  );
+  return output;
+}
+
+@fragment
+fn fragmentMain(input: TintVertexOutput) -> @location(0) vec4<f32> {
+  // Match WebGL2's polygonOffset(1, 1) slope bias in drawTintedShadows so grazing casters do not self-shadow.
+  let depthSlope = max(abs(dpdx(input.clipPosition.z)), abs(dpdy(input.clipPosition.z)));
+  let biasedDepth = min(input.clipPosition.z + depthSlope, 1.0);
+  let sampledBase = textureSample(baseMap, baseSampler, input.textureUv);
+  let hasBaseMap = input.alphaFlags.w > 0.5;
+  let textureAlpha = select(1.0, sampledBase.a, hasBaseMap);
+  let coverage = input.alphaFlags.x * textureAlpha;
+  let tintMapSize = max(frame.sunMapDirection.w, 1.0);
+  let shadowUv = input.clipPosition.xy / vec2<f32>(tintMapSize);
+  let opaqueVisibility = textureSampleCompareLevel(
+    opaqueShadowMap,
+    shadowSampler,
+    clamp(shadowUv, vec2<f32>(0.0), vec2<f32>(1.0)),
+    biasedDepth - frame.lightDirectionAndBias.w * 2.0,
+  );
+  if (coverage < 0.02 || opaqueVisibility < 0.5) {
+    discard;
+  }
+  return vec4<f32>(vec3<f32>(1.0 - coverage), biasedDepth);
+}`;
+}
+
+/** WGSL opaque + alpha mask/blend PBR, HDRI IBL, and directional shadow shader matching `src/shaders.js`. */
+export function createWebGpuOpaqueShader({ viewTransform = 'aces' } = {}) {
+  const transformWgsl = requireViewTransform(viewTransform);
   return `${FRAME_UNIFORMS_WGSL}
 ${INSTANCE_STRUCT_WGSL}
 @group(0) @binding(0) var<uniform> frame: FrameUniforms;
 @group(0) @binding(1) var shadowMap: texture_depth_2d;
 @group(0) @binding(2) var shadowSampler: sampler_comparison;
+@group(0) @binding(3) var environmentSpecular: texture_2d<f32>;
+@group(0) @binding(4) var environmentRepeatSampler: sampler;
+@group(0) @binding(5) var environmentBrdf: texture_2d<f32>;
+@group(0) @binding(6) var environmentClampSampler: sampler;
+@group(0) @binding(7) var tintShadowMap: texture_2d<f32>;
 @group(1) @binding(0) var<storage, read> instances: array<InstanceRecord>;
+@group(1) @binding(1) var<storage, read> visibleIndices: array<u32>;
 @group(2) @binding(0) var baseMap: texture_2d<f32>;
 @group(2) @binding(1) var baseSampler: sampler;
 
 const PI: f32 = 3.14159265359;
+const ENVIRONMENT_LOOKUP_SIZE: vec2<f32> = vec2<f32>(${ENVIRONMENT_LOOKUP_WIDTH}.0, ${ENVIRONMENT_LOOKUP_HEIGHT}.0);
+const ENVIRONMENT_IRRADIANCE_SIZE: vec2<f32> = vec2<f32>(${ENVIRONMENT_IRRADIANCE_WIDTH}.0, ${ENVIRONMENT_IRRADIANCE_HEIGHT}.0);
+${ENVIRONMENT_LOOKUP_WGSL}
 
 struct VertexOutput {
   @builtin(position) clipPosition: vec4<f32>,
@@ -214,7 +448,8 @@ struct VertexOutput {
   @location(4) baseColor: vec3<f32>,
   @location(5) emissiveColor: vec3<f32>,
   @location(6) surfaceData: vec4<f32>,
-  @location(7) @interpolate(flat) flags: vec2<f32>,
+  @location(7) @interpolate(flat) flags: vec4<f32>,
+  @location(8) @interpolate(flat) modeFlags: vec4<f32>,
 };
 
 @vertex
@@ -224,7 +459,7 @@ fn vertexMain(
   @location(2) uv: vec2<f32>,
   @builtin(instance_index) instanceIndex: u32,
 ) -> VertexOutput {
-  let instance = instances[instanceIndex];
+  let instance = instances[visibleIndices[instanceIndex]];
   let normalMatrix = mat3x3<f32>(
     instance.normalColumn0.xyz,
     instance.normalColumn1.xyz,
@@ -247,13 +482,29 @@ fn vertexMain(
     instance.surfaceAndFlags.y,
     instance.surfaceAndFlags.z,
   );
-  output.flags = vec2<f32>(instance.surfaceAndFlags.w, instance.emissiveAndBaseMap.w);
+  output.flags = vec4<f32>(
+    instance.surfaceAndFlags.w,
+    instance.emissiveAndBaseMap.w,
+    instance.alphaAndMaterial.x,
+    instance.alphaAndMaterial.y,
+  );
+  output.modeFlags = vec4<f32>(
+    instance.alphaAndMaterial.z,
+    instance.alphaAndMaterial.w,
+    instance.normalColumn0.w,
+    0.0,
+  );
   return output;
 }
 
-fn fresnel(cosine: f32, reflectance: vec3<f32>) -> vec3<f32> {
-  return reflectance + (vec3<f32>(1.0) - reflectance) * pow(1.0 - cosine, 5.0);
+fn fresnel(cosine: f32, reflectance: vec3<f32>, grazing: f32) -> vec3<f32> {
+  return reflectance + (vec3<f32>(grazing) - reflectance) * pow(1.0 - cosine, 5.0);
 }
+
+struct LitContribution {
+  radiance: vec3<f32>,
+  specular: vec3<f32>,
+};
 
 fn illuminate(
   normal: vec3<f32>,
@@ -263,10 +514,12 @@ fn illuminate(
   color: vec3<f32>,
   metallic: f32,
   roughness: f32,
-) -> vec3<f32> {
+  grazingReflectance: f32,
+  directSpecularGain: vec3<f32>,
+) -> LitContribution {
   let normalLight = max(dot(normal, lightDirection), 0.0);
   if (normalLight == 0.0) {
-    return vec3<f32>(0.0);
+    return LitContribution(vec3<f32>(0.0), vec3<f32>(0.0));
   }
   let halfway = normalize(viewDirection + lightDirection);
   let normalView = max(dot(normal, viewDirection), 0.001);
@@ -279,15 +532,70 @@ fn illuminate(
   geometry *= normalLight / (normalLight * (1.0 - masking) + masking);
   let visibilityDenominator = max(4.0 * normalView * normalLight, 0.001);
   let baseReflectance = mix(vec3<f32>(0.04), color, metallic);
-  let reflectance = fresnel(max(dot(halfway, viewDirection), 0.0), baseReflectance);
-  let specular = distribution * geometry * reflectance / visibilityDenominator;
+  let reflectance = fresnel(max(dot(halfway, viewDirection), 0.0), baseReflectance, grazingReflectance);
+  let specular = distribution * geometry * reflectance / visibilityDenominator * directSpecularGain;
   let diffuse = (vec3<f32>(1.0) - reflectance) * (1.0 - metallic) * color / PI;
-  return (diffuse + specular) * radiance * normalLight;
+  let incident = radiance * normalLight;
+  return LitContribution((diffuse + specular) * incident, specular * incident);
+}
+
+fn environmentDiffuseDirection(direction: vec3<f32>) -> vec3<f32> {
+  let cosRotation = frame.environmentDiffuseFrame.x;
+  let sinRotation = frame.environmentDiffuseFrame.y;
+  return vec3<f32>(
+    cosRotation * direction.x - sinRotation * direction.z,
+    direction.y,
+    sinRotation * direction.x + cosRotation * direction.z,
+  );
+}
+
+fn environmentBrdfLookup(normalView: f32, roughness: f32) -> vec2<f32> {
+  let texel = clamp(vec2<f32>(normalView, roughness) * ${ENVIRONMENT_BRDF_SIZE}.0, vec2<f32>(0.5), vec2<f32>(${ENVIRONMENT_BRDF_SIZE}.0 - 0.5));
+  return textureSampleLevel(environmentBrdf, environmentClampSampler, texel / ENVIRONMENT_LOOKUP_SIZE, 0.0).rg;
+}
+
+fn environmentIrradianceGrid(mapped: vec3<f32>) -> vec3<f32> {
+  let coordinates = equirectangularFromDirection(mapped);
+  let column = coordinates.x * ENVIRONMENT_IRRADIANCE_SIZE.x + 1.0;
+  let row = ${ENVIRONMENT_BRDF_SIZE}.0 + clamp(coordinates.y * ENVIRONMENT_IRRADIANCE_SIZE.y, 0.5, ENVIRONMENT_IRRADIANCE_SIZE.y - 0.5);
+  return textureSampleLevel(environmentBrdf, environmentClampSampler, vec2<f32>(column, row) / ENVIRONMENT_LOOKUP_SIZE, 0.0).rgb;
+}
+
+fn environmentDiffuse(normal: vec3<f32>) -> vec3<f32> {
+  let mapped = environmentDiffuseDirection(normal);
+  return (environmentIrradianceGrid(mapped) + frame.environmentBounce.xyz) * frame.environmentDiffuseFrame.z;
+}
+
+fn multipleScatterGain(lookup: vec2<f32>, baseReflectance: vec3<f32>, grazingReflectance: f32) -> vec3<f32> {
+  let missingEnergy = 1.0 - (lookup.x + lookup.y);
+  let averageFresnel = baseReflectance + (vec3<f32>(grazingReflectance) - baseReflectance) / 21.0;
+  return vec3<f32>(1.0) / (vec3<f32>(1.0) - missingEnergy * averageFresnel);
+}
+
+fn environmentLighting(
+  normal: vec3<f32>,
+  baseReflectance: vec3<f32>,
+  viewDirection: vec3<f32>,
+  reflected: vec3<f32>,
+  color: vec3<f32>,
+  metallic: f32,
+  roughness: f32,
+  grazingReflectance: f32,
+  occlusion: f32,
+  ambient: f32,
+) -> LitContribution {
+  let normalView = clamp(dot(normal, viewDirection), 0.001, 1.0);
+  let lookup = environmentBrdfLookup(normalView, roughness);
+  let singleScatter = baseReflectance * lookup.x + grazingReflectance * lookup.y;
+  let specularColor = singleScatter * multipleScatterGain(lookup, baseReflectance, grazingReflectance);
+  let levelMax = frame.hdrAndEnvironment.w;
+  let specular = environmentRadiance(reflected, roughness * levelMax) * specularColor * occlusion * ambient;
+  let diffuse = environmentDiffuse(normal) * color * (1.0 - metallic) * (vec3<f32>(1.0) - specularColor) * occlusion * ambient;
+  return LitContribution(specular + diffuse, specular);
 }
 
 fn shadowVisibility(shadowPosition: vec4<f32>, normal: vec3<f32>, shadowBlind: bool) -> f32 {
   let ndc = shadowPosition.xyz / shadowPosition.w;
-  // OpenGL shadow ortho maps z in [-1, 1] -> [0, 1]; WebGPU render-to-texture flips Y so top NDC (+1) is v = 0.
   let projectedUv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
   let projectedZ = ndc.z * 0.5 + 0.5;
   let cosine = max(dot(normal, normalize(frame.lightDirectionAndBias.xyz)), 0.05);
@@ -307,6 +615,26 @@ fn shadowVisibility(shadowPosition: vec4<f32>, normal: vec3<f32>, shadowBlind: b
   return select(1.0, visibilitySum / 9.0, enabled);
 }
 
+fn tintedShadowTransmittance(shadowPosition: vec4<f32>, normal: vec3<f32>, shadowBlind: bool) -> vec3<f32> {
+  if (shadowBlind || frame.environmentDiffuseFrame.w < 0.5) {
+    return vec3<f32>(1.0);
+  }
+  let ndc = shadowPosition.xyz / shadowPosition.w;
+  let projectedUv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
+  let projectedZ = ndc.z * 0.5 + 0.5;
+  let inBounds = projectedZ >= 0.0 && projectedZ <= 1.0 && all(projectedUv >= vec2<f32>(0.0)) && all(projectedUv <= vec2<f32>(1.0));
+  if (!inBounds) {
+    return vec3<f32>(1.0);
+  }
+  let cosine = max(dot(normal, normalize(frame.lightDirectionAndBias.xyz)), 0.05);
+  let bias = frame.lightDirectionAndBias.w * clamp(sqrt(1.0 - cosine * cosine) / cosine, 0.25, 4.0);
+  let mapSize = textureDimensions(tintShadowMap, 0);
+  let texelCoord = clamp(vec2<i32>(projectedUv * vec2<f32>(mapSize)), vec2<i32>(0), vec2<i32>(mapSize) - vec2<i32>(1));
+  let nearestCaster = textureLoad(tintShadowMap, texelCoord, 0).a;
+  let sampledTint = textureSampleLevel(tintShadowMap, environmentClampSampler, projectedUv, 0.0).rgb;
+  return select(vec3<f32>(1.0), sampledTint, projectedZ - bias > nearestCaster);
+}
+
 fn localAttenuation(distanceSquared: f32, range: f32, radius: f32) -> f32 {
   var cutoff = 1.0;
   if (range > 0.0) {
@@ -318,7 +646,7 @@ fn localAttenuation(distanceSquared: f32, range: f32, radius: f32) -> f32 {
 }
 
 fn studioEnvironment(direction: vec3<f32>, roughness: f32) -> vec3<f32> {
-  var color = mix(vec3<f32>(0.025, 0.035, 0.045), vec3<f32>(0.22, 0.25, 0.27), smoothstep(-0.3, 0.8, direction.y));
+  let color = mix(vec3<f32>(0.025, 0.035, 0.045), vec3<f32>(0.22, 0.25, 0.27), smoothstep(-0.3, 0.8, direction.y));
   let blur = roughness * 0.35;
   let keyHighlight = smoothstep(0.80 - blur, 0.87, dot(direction, normalize(vec3<f32>(-3.0, 5.0, 4.0))));
   let rimHighlight = smoothstep(0.90 - blur, 0.97, dot(direction, normalize(vec3<f32>(4.0, 2.0, -3.0))));
@@ -326,10 +654,22 @@ fn studioEnvironment(direction: vec3<f32>, roughness: f32) -> vec3<f32> {
   return color + keyHighlight * vec3<f32>(2.8, 2.2, 1.6) + rimHighlight * vec3<f32>(0.5, 1.6, 1.5) + strip * vec3<f32>(0.7);
 }
 
-${VIEW_TRANSFORM_WGSL[viewTransform]}
+${transformWgsl}
 
-fn displayRadiance(radiance: vec3<f32>, exposure: f32) -> vec3<f32> {
-  return pow(selectedViewTransform(radiance * exposure), vec3<f32>(1.0 / 2.2));
+fn displayRadiance(radiance: vec3<f32>, exposure: f32, hdrEnabled: f32) -> vec3<f32> {
+  let scaled = radiance * exposure;
+  return select(
+    pow(selectedViewTransform(scaled), vec3<f32>(1.0 / 2.2)),
+    clamp(scaled, vec3<f32>(0.0), vec3<f32>(65504.0)),
+    hdrEnabled > 0.5,
+  );
+}
+
+fn blendedOutput(displayed: vec3<f32>, displayedDiffuse: vec3<f32>, alpha: f32, coverage: f32, alphaMode: f32) -> vec4<f32> {
+  if (alphaMode > 1.5 && alphaMode < 2.5) {
+    return vec4<f32>(displayedDiffuse * alpha + (displayed - displayedDiffuse) * coverage, alpha);
+  }
+  return vec4<f32>(displayed, alpha);
 }
 
 fn pointLightRadiusAt(index: u32) -> f32 {
@@ -342,26 +682,73 @@ fn pointLightRadiusAt(index: u32) -> f32 {
 }
 
 @fragment
-fn fragmentMain(input: VertexOutput) -> @location(0) vec4<f32> {
+fn fragmentMain(input: VertexOutput, @builtin(front_facing) frontFacing: bool) -> @location(0) vec4<f32> {
   let sampledBase = textureSample(baseMap, baseSampler, input.textureUv);
-  let normal = normalize(input.worldNormal);
+  let hasBaseMap = input.flags.y > 0.5;
+  let textureAlpha = select(1.0, sampledBase.a, hasBaseMap);
+  let alphaMode = input.modeFlags.x;
+  let opacity = input.flags.z;
+  let alphaCutoff = input.flags.w;
+  var alpha = 1.0;
+  if (alphaMode > 0.5) {
+    let rawAlpha = opacity * textureAlpha;
+    if (alphaMode > 1.5) {
+      alpha = rawAlpha;
+    } else {
+      if (rawAlpha < alphaCutoff) {
+        discard;
+      }
+      alpha = 1.0;
+    }
+  }
+
+  var normal = normalize(input.worldNormal);
+  if (input.modeFlags.z > 0.5 && !frontFacing) {
+    normal = -normal;
+  }
+  // Derivatives must run on uniform control flow before early returns (WGSL requirement).
+  let normalDeltaX = dpdx(normal);
+  let normalDeltaY = dpdy(normal);
+
   let eye = frame.eyeAndExposure.xyz;
   let exposure = frame.eyeAndExposure.w;
+  let hdrEnabled = frame.hdrAndEnvironment.x;
   let viewDirection = normalize(eye - input.worldPosition);
 
   var color = input.baseColor;
-  if (input.flags.y > 0.5) {
+  if (hasBaseMap) {
     color *= sampledBase.rgb;
   }
   let emission = input.emissiveColor * input.surfaceData.z;
   let tag = input.surfaceData.w;
   if (tag > 9.5 && tag < 10.5) {
     let unlitRadiance = color * exposure + emission;
-    return vec4<f32>(pow(max(unlitRadiance, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.2)), 1.0);
+    let unlitColor = select(
+      pow(max(unlitRadiance, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.2)),
+      unlitRadiance,
+      hdrEnabled > 0.5,
+    );
+    return blendedOutput(unlitColor, unlitColor, alpha, clamp(textureAlpha, 0.0, 1.0), alphaMode);
   }
 
   let metallic = input.surfaceData.x;
-  let roughness = clamp(input.surfaceData.y, 0.075, 1.0);
+  var roughness = clamp(input.surfaceData.y, 0.075, 1.0);
+  let specularAntiAliasing = frame.ambientGroundDelta.w;
+  if (specularAntiAliasing > 0.0) {
+    let screenVariance = 0.25 * (dot(normalDeltaX, normalDeltaX) + dot(normalDeltaY, normalDeltaY));
+    let widening = min(2.0 * screenVariance, 0.18);
+    roughness = clamp(sqrt(roughness * roughness + specularAntiAliasing * widening), 0.075, 1.0);
+  }
+
+  let baseReflectance = mix(vec3<f32>(0.04), color, metallic);
+  let grazingReflectance = mix(input.modeFlags.y, 1.0, metallic);
+  let environmentEnabled = frame.hdrAndEnvironment.y > 0.5;
+  var directSpecularGain = vec3<f32>(1.0);
+  if (environmentEnabled) {
+    let brdfLookup = environmentBrdfLookup(clamp(dot(normal, viewDirection), 0.001, 1.0), roughness);
+    directSpecularGain = multipleScatterGain(brdfLookup, baseReflectance, grazingReflectance);
+  }
+
   let worldMode = frame.ambientAndWorld.y;
   let daylight = frame.ambientAndWorld.z;
   let ambientIntensity = frame.ambientAndWorld.x;
@@ -370,12 +757,21 @@ fn fragmentMain(input: VertexOutput) -> @location(0) vec4<f32> {
   let lightDirection = frame.lightDirectionAndBias.xyz;
   let shadowBlind = input.flags.x > 0.5 || frame.ambientAndWorld.w > 0.5;
   let visibility = shadowVisibility(input.shadowPosition, normal, shadowBlind);
+  let shadowTint = tintedShadowTransmittance(input.shadowPosition, normal, shadowBlind);
 
-  var radiance = illuminate(normal, viewDirection, normalize(lightDirection), keyColor * visibility, color, metallic, roughness);
+  var radiance = vec3<f32>(0.0);
+  var blendSpecular = vec3<f32>(0.0);
+
+  let sunTerm = illuminate(normal, viewDirection, normalize(lightDirection), keyColor * visibility * shadowTint, color, metallic, roughness, grazingReflectance, directSpecularGain);
+  radiance += sunTerm.radiance;
+  blendSpecular += sunTerm.specular;
+
   let fill0 = mix(frame.fillColor0.xyz, vec3<f32>(0.12, 0.17, 0.20) * daylight, worldMode) * fillIntensity;
   let fill1 = frame.fillColor1.xyz * mix(1.0, 0.25 * daylight, worldMode) * fillIntensity;
-  radiance += illuminate(normal, viewDirection, normalize(vec3<f32>(4.0, 2.0, -3.0)), fill0, color, metallic, roughness);
-  radiance += illuminate(normal, viewDirection, normalize(vec3<f32>(1.0, 2.0, 5.0)), fill1, color, metallic, roughness);
+  let fillTerm0 = illuminate(normal, viewDirection, normalize(vec3<f32>(4.0, 2.0, -3.0)), fill0, color, metallic, roughness, grazingReflectance, directSpecularGain);
+  let fillTerm1 = illuminate(normal, viewDirection, normalize(vec3<f32>(1.0, 2.0, 5.0)), fill1, color, metallic, roughness, grazingReflectance, directSpecularGain);
+  radiance += fillTerm0.radiance + fillTerm1.radiance;
+  blendSpecular += fillTerm0.specular + fillTerm1.specular;
 
   let pointCount = min(frame.lightCounts.x, ${MAX_POINT_LIGHTS}u);
   for (var index = 0u; index < pointCount; index += 1u) {
@@ -389,7 +785,9 @@ fn fragmentMain(input: VertexOutput) -> @location(0) vec4<f32> {
       continue;
     }
     let lightRadiance = frame.pointColors[index].rgb * frame.pointColors[index].w * attenuation;
-    radiance += illuminate(normal, viewDirection, offset * inverseSqrt(distanceSquared), lightRadiance, color, metallic, roughness);
+    let pointTerm = illuminate(normal, viewDirection, offset * inverseSqrt(distanceSquared), lightRadiance, color, metallic, roughness, grazingReflectance, directSpecularGain);
+    radiance += pointTerm.radiance;
+    blendSpecular += pointTerm.specular;
   }
 
   let spotCount = min(frame.lightCounts.y, ${MAX_SPOT_LIGHTS}u);
@@ -407,30 +805,129 @@ fn fragmentMain(input: VertexOutput) -> @location(0) vec4<f32> {
       continue;
     }
     let lightRadiance = frame.spotColors[index].rgb * frame.spotColors[index].w * attenuation;
-    radiance += illuminate(normal, viewDirection, toLight, lightRadiance, color, metallic, roughness);
+    let spotTerm = illuminate(normal, viewDirection, toLight, lightRadiance, color, metallic, roughness, grazingReflectance, directSpecularGain);
+    radiance += spotTerm.radiance;
+    blendSpecular += spotTerm.specular;
   }
 
-  let baseReflectance = mix(vec3<f32>(0.04), color, metallic);
-  let reflectance = fresnel(max(dot(normal, viewDirection), 0.0), baseReflectance);
+  var occlusion = 1.0;
   let reflected = reflect(-viewDirection, normal);
-  let fogColor = frame.fogAndFloor.xyz;
-  let surroundings = select(
-    studioEnvironment(reflected, roughness),
-    mix(fogColor * 0.8, vec3<f32>(0.20, 0.38, 0.52) * 1.6, smoothstep(-0.15, 0.7, reflected.y)),
-    worldMode > 0.5,
-  );
-  radiance += surroundings * reflectance * (1.0 - roughness * 0.55) * mix(1.0, 0.5 * daylight, worldMode) * ambientIntensity;
-  radiance += color * (1.0 - metallic) * mix(vec3<f32>(0.16, 0.20, 0.22), vec3<f32>(0.19, 0.25, 0.30) * max(daylight, 0.08), worldMode) * (0.45 + 0.55 * max(normal.y, 0.0)) * ambientIntensity;
+  if (environmentEnabled) {
+    let room = 1.0 - smoothstep(0.01, 0.06, dot(environmentDiffuse(vec3<f32>(0.0, 1.0, 0.0)), vec3<f32>(1.0)) / max(dot(keyColor, vec3<f32>(1.0)), 0.003));
+    occlusion *= mix(1.0, mix(0.25, 1.0, visibility), room * (1.0 - metallic));
+    let ambientMix = frame.ambientSkyAndMix.w;
+    let envTerm = environmentLighting(
+      normal,
+      baseReflectance,
+      viewDirection,
+      reflected,
+      color * (1.0 - ambientMix),
+      metallic,
+      roughness,
+      grazingReflectance,
+      occlusion,
+      ambientIntensity,
+    );
+    radiance += envTerm.radiance;
+    blendSpecular += envTerm.specular;
+    let keyReach = visibility * smoothstep(0.0, 0.12, dot(normal, normalize(lightDirection))) * step(0.003, dot(keyColor, vec3<f32>(1.0)));
+    let flatAmbient = frame.ambientSkyAndMix.xyz + frame.ambientGroundDelta.xyz * (0.5 - 0.5 * normal.y);
+    radiance += flatAmbient * color * (1.0 - metallic) * occlusion * ambientIntensity * mix(1.0 - keyReach, 1.0, ambientMix);
+  } else {
+    let reflectance = fresnel(max(dot(normal, viewDirection), 0.0), baseReflectance, grazingReflectance);
+    let fogColor = frame.fogAndFloor.xyz;
+    let surroundings = select(
+      studioEnvironment(reflected, roughness),
+      mix(fogColor * 0.8, vec3<f32>(0.20, 0.38, 0.52) * 1.6, smoothstep(-0.15, 0.7, reflected.y)),
+      worldMode > 0.5,
+    );
+    let surroundingsSpecular = surroundings * reflectance * (1.0 - roughness * 0.55) * mix(1.0, 0.5 * daylight, worldMode) * occlusion * ambientIntensity;
+    radiance += surroundingsSpecular;
+    blendSpecular += surroundingsSpecular;
+    radiance += color * (1.0 - metallic) * mix(vec3<f32>(0.16, 0.20, 0.22), vec3<f32>(0.19, 0.25, 0.30) * max(daylight, 0.08), worldMode) * (0.45 + 0.55 * max(normal.y, 0.0)) * occlusion * ambientIntensity;
+  }
   radiance += emission;
 
-  var outputColor = vec4<f32>(displayRadiance(radiance, exposure), 1.0);
+  let displayedColor = displayRadiance(radiance, exposure, hdrEnabled);
+  let displayedDiffuse = select(
+    displayedColor,
+    displayRadiance(max(radiance - blendSpecular, vec3<f32>(0.0)), exposure, hdrEnabled),
+    alphaMode > 0.5,
+  );
+  var outputColor = blendedOutput(displayedColor, displayedDiffuse, alpha, clamp(textureAlpha, 0.0, 1.0), alphaMode);
   if (tag > 1.5 && tag < 2.5) {
     let distanceFade = exp(-length(input.worldPosition.xz) * 0.08);
     let contact = 1.0 - 0.1 * exp(-dot(input.worldPosition.xz, input.worldPosition.xz) * 1.4);
     var floorColor = mix(vec3<f32>(0.145, 0.162, 0.177), vec3<f32>(0.17, 0.19, 0.205), distanceFade);
     floorColor = clamp(floorColor * color / vec3<f32>(0.04, 0.05, 0.06), vec3<f32>(0.0), vec3<f32>(1.0));
-    outputColor = vec4<f32>(floorColor * (0.72 + 0.28 * visibility) * contact, 1.0);
+    let result = floorColor * (0.72 + 0.28 * visibility) * contact;
+    outputColor = vec4<f32>(select(result, pow(result, vec3<f32>(2.2)), hdrEnabled > 0.5), 1.0);
   }
   return outputColor;
+}`;
+}
+
+/** WGSL fullscreen HDR resolve + FXAA + view transform post shader matching `src/post.js`. */
+export function createWebGpuPostShader({ viewTransform = 'aces' } = {}) {
+  const transformWgsl = requireViewTransform(viewTransform);
+  return `@group(0) @binding(0) var frameTexture: texture_2d<f32>;
+@group(0) @binding(1) var frameSampler: sampler;
+@group(0) @binding(2) var<uniform> resolution: vec4<f32>;
+${transformWgsl}
+
+struct PostVertexOutput {
+  @builtin(position) clipPosition: vec4<f32>,
+  @location(0) textureCoordinate: vec2<f32>,
+};
+
+@vertex
+fn vertexMain(@builtin(vertex_index) vertexIndex: u32) -> PostVertexOutput {
+  let cornerX = f32(i32(vertexIndex & 1u) * 4 - 1);
+  let cornerY = f32(i32(vertexIndex >> 1u) * 4 - 1);
+  var output: PostVertexOutput;
+  output.clipPosition = vec4<f32>(cornerX, cornerY, 0.0, 1.0);
+  output.textureCoordinate = vec2<f32>((cornerX + 1.0) * 0.5, (1.0 - cornerY) * 0.5);
+  return output;
+}
+
+fn luminance(color: vec3<f32>) -> f32 {
+  return dot(color, vec3<f32>(0.299, 0.587, 0.114));
+}
+
+fn sampleFrame(uv: vec2<f32>) -> vec3<f32> {
+  return textureSampleLevel(frameTexture, frameSampler, uv, 0.0).rgb;
+}
+
+@fragment
+fn fragmentMain(input: PostVertexOutput) -> @location(0) vec4<f32> {
+  let uv = input.textureCoordinate;
+  let texel = vec2<f32>(1.0) / max(resolution.xy, vec2<f32>(1.0));
+  let center = sampleFrame(uv);
+  let northwest = sampleFrame(uv + vec2<f32>(-1.0, -1.0) * texel);
+  let northeast = sampleFrame(uv + vec2<f32>(1.0, -1.0) * texel);
+  let southwest = sampleFrame(uv + vec2<f32>(-1.0, 1.0) * texel);
+  let southeast = sampleFrame(uv + vec2<f32>(1.0, 1.0) * texel);
+  let centerLuma = luminance(center);
+  let northwestLuma = luminance(northwest);
+  let northeastLuma = luminance(northeast);
+  let southwestLuma = luminance(southwest);
+  let southeastLuma = luminance(southeast);
+  let minimumLuma = min(centerLuma, min(min(northwestLuma, northeastLuma), min(southwestLuma, southeastLuma)));
+  let maximumLuma = max(centerLuma, max(max(northwestLuma, northeastLuma), max(southwestLuma, southeastLuma)));
+  var direction = vec2<f32>(
+    -((northwestLuma + northeastLuma) - (southwestLuma + southeastLuma)),
+    (northwestLuma + southwestLuma) - (northeastLuma + southeastLuma),
+  );
+  let reduction = max((northwestLuma + northeastLuma + southwestLuma + southeastLuma) * 0.03125, 0.0078125);
+  direction = clamp(direction / (min(abs(direction.x), abs(direction.y)) + reduction), vec2<f32>(-6.0), vec2<f32>(6.0)) * texel;
+  let first = 0.5 * (sampleFrame(uv + direction * (-1.0 / 6.0)) + sampleFrame(uv + direction * (1.0 / 6.0)));
+  let second = first * 0.5 + 0.25 * (sampleFrame(uv - direction * 0.5) + sampleFrame(uv + direction * 0.5));
+  let secondLuma = luminance(second);
+  var color = select(second, first, secondLuma < minimumLuma || secondLuma > maximumLuma);
+  if (maximumLuma - minimumLuma < max(0.03, maximumLuma * 0.125)) {
+    color = center;
+  }
+  let mapped = selectedViewTransform(color);
+  return vec4<f32>(pow(mapped, vec3<f32>(1.0 / 2.2)), 1.0);
 }`;
 }

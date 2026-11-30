@@ -1,0 +1,1 @@
+- entry:glaze-webgpu: adds opt-in HDRI IBL prefilter and BRDF/irradiance passes, float16 HDR with FXAA post pass, alpha mask and blend sorting with tinted shadow map, frustum culling, LOD selection, dynamic updateParts, and memoryReport to the optional WebGPU backend with 0 B impact on entry:core and goal scenes
