@@ -8,6 +8,7 @@ import {
 import { AGX_CONSTANTS, NEUTRAL_CONSTANTS } from './view-transform.js';
 import { VIEW_TRANSFORM_NAMES } from './view-transform-names.js';
 import { MAX_POINT_LIGHTS, MAX_SPOT_LIGHTS } from './light-limits.js';
+import { WEBGPU_DEFORM_WGSL } from './glaze-webgpu-deformation.js';
 
 export const WEBGPU_INSTANCE_FLOATS = 44;
 export const WEBGPU_INSTANCE_BYTES = WEBGPU_INSTANCE_FLOATS * 4;
@@ -285,21 +286,26 @@ fn fragmentMain(input: EnvBackgroundVertexOutput) -> @location(0) vec4<f32> {
 }
 
 /** WGSL vertex + optional alpha-mask shadow pass shader using indirect visible instance indices. */
-export function createWebGpuShadowShader({ alphaMask = false } = {}) {
+export function createWebGpuShadowShader({ alphaMask = false, deformed = false } = {}) {
+  const deformHead = deformed ? WEBGPU_DEFORM_WGSL : '';
+  const vertexIndexArg = deformed ? '  @builtin(vertex_index) vertexIndex: u32,\n' : '';
+  const worldExpr = deformed
+    ? 'let world = instance.modelMatrix * skinTransform(vertexIndex) * vec4<f32>(morphedPosition(position, vertexIndex), 1.0);'
+    : 'let world = instance.modelMatrix * vec4<f32>(position, 1.0);';
   if (!alphaMask) {
     return `${FRAME_UNIFORMS_WGSL}
 ${INSTANCE_STRUCT_WGSL}
 @group(0) @binding(0) var<uniform> frame: FrameUniforms;
 @group(1) @binding(0) var<storage, read> instances: array<InstanceRecord>;
 @group(1) @binding(1) var<storage, read> visibleIndices: array<u32>;
-
+${deformHead}
 @vertex
 fn vertexMain(
   @location(0) position: vec3<f32>,
   @builtin(instance_index) instanceIndex: u32,
-) -> @builtin(position) vec4<f32> {
+${vertexIndexArg}) -> @builtin(position) vec4<f32> {
   let instance = instances[visibleIndices[instanceIndex]];
-  let world = instance.modelMatrix * vec4<f32>(position, 1.0);
+  ${worldExpr}
   var clipPosition = frame.lightProjection * world;
   clipPosition.z = 0.5 * (clipPosition.z + clipPosition.w);
   return clipPosition;
@@ -312,7 +318,7 @@ ${INSTANCE_STRUCT_WGSL}
 @group(1) @binding(1) var<storage, read> visibleIndices: array<u32>;
 @group(2) @binding(0) var baseMap: texture_2d<f32>;
 @group(2) @binding(1) var baseSampler: sampler;
-
+${deformHead}
 struct ShadowVertexOutput {
   @builtin(position) clipPosition: vec4<f32>,
   @location(0) textureUv: vec2<f32>,
@@ -324,9 +330,9 @@ fn vertexMain(
   @location(0) position: vec3<f32>,
   @location(2) uv: vec2<f32>,
   @builtin(instance_index) instanceIndex: u32,
-) -> ShadowVertexOutput {
+${vertexIndexArg}) -> ShadowVertexOutput {
   let instance = instances[visibleIndices[instanceIndex]];
-  let world = instance.modelMatrix * vec4<f32>(position, 1.0);
+  ${worldExpr}
   var clipPosition = frame.lightProjection * world;
   clipPosition.z = 0.5 * (clipPosition.z + clipPosition.w);
   var output: ShadowVertexOutput;
@@ -343,8 +349,9 @@ fn vertexMain(
 
 @fragment
 fn fragmentMaskMain(input: ShadowVertexOutput) {
+  let sampledAlpha = textureSample(baseMap, baseSampler, input.textureUv).a;
   if (input.alphaFlags.z > 0.5 && input.alphaFlags.z < 1.5) {
-    let textureAlpha = select(1.0, textureSample(baseMap, baseSampler, input.textureUv).a, input.alphaFlags.w > 0.5);
+    let textureAlpha = select(1.0, sampledAlpha, input.alphaFlags.w > 0.5);
     if (input.alphaFlags.x * textureAlpha < input.alphaFlags.y) {
       discard;
     }
@@ -353,7 +360,12 @@ fn fragmentMaskMain(input: ShadowVertexOutput) {
 }
 
 /** WGSL translucent shadow tint pass matching `TINT_FRAGMENT_BRANCH` in `src/shaders.js`. */
-export function createWebGpuTintShadowShader() {
+export function createWebGpuTintShadowShader({ deformed = false } = {}) {
+  const deformHead = deformed ? WEBGPU_DEFORM_WGSL : '';
+  const vertexIndexArg = deformed ? '  @builtin(vertex_index) vertexIndex: u32,\n' : '';
+  const worldExpr = deformed
+    ? 'let world = instance.modelMatrix * skinTransform(vertexIndex) * vec4<f32>(morphedPosition(position, vertexIndex), 1.0);'
+    : 'let world = instance.modelMatrix * vec4<f32>(position, 1.0);';
   return `${FRAME_UNIFORMS_WGSL}
 ${INSTANCE_STRUCT_WGSL}
 @group(0) @binding(0) var<uniform> frame: FrameUniforms;
@@ -363,7 +375,7 @@ ${INSTANCE_STRUCT_WGSL}
 @group(1) @binding(1) var<storage, read> visibleIndices: array<u32>;
 @group(2) @binding(0) var baseMap: texture_2d<f32>;
 @group(2) @binding(1) var baseSampler: sampler;
-
+${deformHead}
 struct TintVertexOutput {
   @builtin(position) clipPosition: vec4<f32>,
   @location(0) textureUv: vec2<f32>,
@@ -375,9 +387,9 @@ fn vertexMain(
   @location(0) position: vec3<f32>,
   @location(2) uv: vec2<f32>,
   @builtin(instance_index) instanceIndex: u32,
-) -> TintVertexOutput {
+${vertexIndexArg}) -> TintVertexOutput {
   let instance = instances[visibleIndices[instanceIndex]];
-  let world = instance.modelMatrix * vec4<f32>(position, 1.0);
+  ${worldExpr}
   var clipPosition = frame.lightProjection * world;
   clipPosition.z = 0.5 * (clipPosition.z + clipPosition.w);
   var output: TintVertexOutput;
@@ -417,8 +429,16 @@ fn fragmentMain(input: TintVertexOutput) -> @location(0) vec4<f32> {
 }
 
 /** WGSL opaque + alpha mask/blend PBR, HDRI IBL, and directional shadow shader matching `src/shaders.js`. */
-export function createWebGpuOpaqueShader({ viewTransform = 'aces' } = {}) {
+export function createWebGpuOpaqueShader({ viewTransform = 'aces', deformed = false } = {}) {
   const transformWgsl = requireViewTransform(viewTransform);
+  const deformHead = deformed ? WEBGPU_DEFORM_WGSL : '';
+  const vertexIndexArg = deformed ? '  @builtin(vertex_index) vertexIndex: u32,\n' : '';
+  const deformVertexBody = deformed
+    ? `  let deformation = skinTransform(vertexIndex);
+  let world = instance.modelMatrix * deformation * vec4<f32>(morphedPosition(position, vertexIndex), 1.0);
+  let deformedNormal = deformedLinearNormal(deformation, morphedNormal(normal, vertexIndex));`
+    : `  let world = instance.modelMatrix * vec4<f32>(position, 1.0);
+  let deformedNormal = normal;`;
   return `${FRAME_UNIFORMS_WGSL}
 ${INSTANCE_STRUCT_WGSL}
 @group(0) @binding(0) var<uniform> frame: FrameUniforms;
@@ -433,7 +453,7 @@ ${INSTANCE_STRUCT_WGSL}
 @group(1) @binding(1) var<storage, read> visibleIndices: array<u32>;
 @group(2) @binding(0) var baseMap: texture_2d<f32>;
 @group(2) @binding(1) var baseSampler: sampler;
-
+${deformHead}
 const PI: f32 = 3.14159265359;
 const ENVIRONMENT_LOOKUP_SIZE: vec2<f32> = vec2<f32>(${ENVIRONMENT_LOOKUP_WIDTH}.0, ${ENVIRONMENT_LOOKUP_HEIGHT}.0);
 const ENVIRONMENT_IRRADIANCE_SIZE: vec2<f32> = vec2<f32>(${ENVIRONMENT_IRRADIANCE_WIDTH}.0, ${ENVIRONMENT_IRRADIANCE_HEIGHT}.0);
@@ -458,20 +478,20 @@ fn vertexMain(
   @location(1) normal: vec3<f32>,
   @location(2) uv: vec2<f32>,
   @builtin(instance_index) instanceIndex: u32,
-) -> VertexOutput {
+${vertexIndexArg}) -> VertexOutput {
   let instance = instances[visibleIndices[instanceIndex]];
   let normalMatrix = mat3x3<f32>(
     instance.normalColumn0.xyz,
     instance.normalColumn1.xyz,
     instance.normalColumn2.xyz,
   );
-  let world = instance.modelMatrix * vec4<f32>(position, 1.0);
+${deformVertexBody}
   var clipPosition = frame.viewProjection * world;
   clipPosition.z = 0.5 * (clipPosition.z + clipPosition.w);
   var output: VertexOutput;
   output.clipPosition = clipPosition;
   output.worldPosition = world.xyz;
-  output.worldNormal = normalize(normalMatrix * normal);
+  output.worldNormal = normalize(normalMatrix * deformedNormal);
   output.textureUv = uv;
   output.shadowPosition = frame.lightProjection * world;
   output.baseColor = instance.colorAndMetallic.rgb;

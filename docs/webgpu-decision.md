@@ -236,3 +236,24 @@ Non-skinned `bench/runtime` scenes (LDR FLIP, median CPU submit, synced GPU fram
 | `large-mesh` | 0.0011 | 0.10 | 0.08 | 0.64 | 2.98 | 4 | 1,046,528 | 71.87 |
 
 Skinning, morphs, clip planes, ambient occlusion, bloom, camera effects, cascaded/local shadows, and user passes remain behind `supportsWebGpuGlazeScene` for later slices.
+
+Slice 5 (`src/glaze-webgpu-deformation.js`, `src/glaze-webgpu-resources.js`, `src/glaze-webgpu.js`, `src/glaze-backend-webgpu.js`, `src/glaze-webgpu-shaders.js`, `bench/runtime/*`) adds:
+
+- GPU skinning and morph targets: `@group(3)` normalized skin influences, per-pose joint palette storage buffers, up to 64 morph targets matching `selectMorphSlots`, cofactor normal matrix transform for non-uniform joint blends, and per-batch deformation pipelines compiled lazily only for deformed batches.
+- Static shadow caching and zero per-frame view churn: `shadowsDirty` plus light/shadow key caching skips `shadowPass` and `tintShadowPass` on static frames (`instanced-objects` 4 to 3 draws, `large-outdoor` 8 to 6 draws, `skinned-characters` 308 to 155 draws), and shadow/MSAA/HDR target views are cached across frames.
+- Start-up backend selection and fallback: `createGlazeRenderer(canvas, parts, { backend: 'auto' | 'webgpu' | 'webgl2', ... })` picks `WebGPUGlazeRenderer` when supported, lazy-imports `CrucibleRenderer` for fallback or explicit `'webgl2'`, and throws actionable errors naming `'webgl2'` on explicit `'webgpu'` failures. Also verified in Chrome with `navigator.gpu` removed (`fellBackToCrucible: true`, `glError: 0`, non-blank output).
+
+Setup (RTX 3060 `nvidia ampere`, Chrome with `--enable-unsafe-webgpu`, `960x540`, `samples: 4`, `hdr: true`, `compactColor: false`, `glError: 0`, `validationError: null`, `sharedDeviceOk: true`, alternating warmup, 30-frame pipelined steady state ending in one GPU sync, and 30-frame per-frame synced timing):
+
+| Scene | Mean FLIP | WebGL2 CPU (ms) | WebGPU CPU (ms) | WebGL2 pipelined (ms) | WebGPU pipelined (ms) | WebGL2 synced (ms) | WebGPU synced (ms) | Static draws | Triangles | WebGPU memory (MB) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `instanced-objects` | 0.0129 | 0.62 | 0.18 | 0.99 | 0.41 | 1.14 | 3.00 | 3 | 49,848 | 44.72 |
+| `large-outdoor` | 0.0025 | 0.83 | 0.25 | 4.44 | 1.41 | 4.74 | 3.00 | 6 | 2,512,530 | 44.93 |
+| `many-materials` | 0.0126 | 0.22 | 0.09 | 1.60 | 1.27 | 1.85 | 3.05 | 4 | 925,452 | 44.05 |
+| `many-lights` | 0.0064 | 0.15 | 0.08 | 1.11 | 1.62 | 1.34 | 3.05 | 4 | 368,652 | 43.94 |
+| `transparency` | 0.0035 | 0.18 | 0.11 | 1.02 | 1.32 | 1.23 | 2.96 | 4 | 288,012 | 51.92 |
+| `moving-shadows` | 0.0054 | 0.14 | 0.09 | 0.28 | 0.29 | 0.73 | 2.91 | 3 | 6,012 | 43.93 |
+| `large-mesh` | 0.0011 | 0.10 | 0.07 | 0.45 | 0.83 | 0.69 | 3.00 | 3 | 1,046,528 | 71.87 |
+| `skinned-characters` | 0.0030 | 0.65 | 0.28 | 0.65 | 0.64 | 3.29 | 4.18 | 155 | 25,884 | 47.59 |
+
+Notes on Slice 5 measurements: WebGPU beats WebGL2 CPU submission on all 8 scenes (up to 3.4x on `instanced-objects` and `large-outdoor`) and beats WebGL2 pipelined GPU frame time on `instanced-objects`, `large-outdoor`, `many-materials`, and `skinned-characters` (within 0.01 ms on `moving-shadows`), while small per-frame `onSubmittedWorkDone` awaits still pay a ~2.5 ms Chrome Dawn GPU-process IPC round-trip in `gpuFullMs` compared with WebGL2 `readPixels` on light scenes. Clip planes, ambient occlusion, bloom, camera effects, cascaded/local shadows, crowd instancing, and user passes remain behind `supportsWebGpuGlazeScene` for follow-up slices.

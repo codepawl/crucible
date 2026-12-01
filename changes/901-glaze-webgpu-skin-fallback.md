@@ -1,0 +1,1 @@
+- Add GPU skinning and morph target deformation, static shadow caching, and `createGlazeRenderer` start-up selection with WebGL2 fallback in `@codepawlhq/crucible/addons/glaze-webgpu` (#901)

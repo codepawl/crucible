@@ -7,6 +7,7 @@ import {
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkeleton } from 'three/addons/utils/SkeletonUtils.js';
 import { CrucibleRenderer } from '/src/renderer.js';
+import { createGlazeRenderer } from '/src/glaze-webgpu.js';
 import { createEnvironmentMap } from '/src/hdri.js';
 import { parseGltf } from '/src/gltf.js';
 import { generateGeometryLods } from '/src/mesh-lod.js';
@@ -40,7 +41,12 @@ function levelsForScene(scene) {
   return levels;
 }
 
-export async function create67Adapter(canvas, scene, characters, { culling = true, lods = true, hdr = true, samples = 4, shading = 'full', checks = true } = {}) {
+export async function create67Adapter(
+  canvas,
+  scene,
+  characters,
+  { culling = true, lods = true, hdr = true, samples = 4, shading = 'full', checks = true, backend = 'webgl2' } = {},
+) {
   const environment = {
     world: true, fillIntensity: 0, ambientIntensity: 1, fogDensity: 0,
     lightDirection: scene.sun.direction, keyColor: scene.sun.color,
@@ -66,13 +72,29 @@ export async function create67Adapter(canvas, scene, characters, { culling = tru
   const shadowBounds = scene.shadowExtent
     ? { eye: scene.sun.direction.map(value => value * 5), target: [0, 0, 0], up: [0, 1, 0], extent: scene.shadowExtent, near: 0.1, far: 150 }
     : {};
-  const renderer = new CrucibleRenderer(canvas, parts, {
+  const rendererOptions = {
     ground: false, hdr, depth: false, samples, pixelRatio: 1, memoryBudgetMiB: 2048, world: true, environment, shadowBounds, culling, shading,
-  });
+  };
+  const renderer = backend === 'webgpu'
+    ? await createGlazeRenderer(canvas, parts, { backend: 'webgpu', ...rendererOptions })
+    : new CrucibleRenderer(canvas, parts, rendererOptions);
   renderer.resize();
   const frame = { eye: scene.camera.eye, target: scene.camera.target, up: [0, 1, 0], fov: scene.camera.fov, near: scene.camera.near, far: scene.camera.far, environment, time: 0, exposure: 1, effects: {} };
+  const isWebGpu = backend === 'webgpu';
+  const captureCanvas = isWebGpu ? document.createElement('canvas') : null;
+  if (captureCanvas) {
+    captureCanvas.width = canvas.width;
+    captureCanvas.height = canvas.height;
+  }
   return {
-    context: renderer.context,
+    context: isWebGpu ? null : renderer.context,
+    waitForGpu: isWebGpu ? () => renderer.device.queue.onSubmittedWorkDone() : null,
+    drawStats: isWebGpu ? () => ({ drawCalls: renderer.stats.drawCalls, triangles: renderer.stats.trianglesDrawn }) : null,
+    captureDataUrl: () => {
+      if (!isWebGpu) return canvas.toDataURL('image/png');
+      captureCanvas.getContext('2d').drawImage(canvas, 0, 0);
+      return captureCanvas.toDataURL('image/png');
+    },
     memoryReport: () => renderer.memoryReport(),
     // Time spent in renderer.updateParts after animation, so the update splits into posing and upload.
     updatePartsTimes: [],
