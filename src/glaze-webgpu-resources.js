@@ -1,8 +1,9 @@
 import { mat3, mat4 } from 'gl-matrix';
-import { WEBGPU_INSTANCE_FLOATS } from './glaze-webgpu-shaders.js';
 import { geometryBoundingSphere } from './render-culling.js';
 import { materialTags } from './shader-registry.js';
 
+export const WEBGPU_INSTANCE_FLOATS = 44;
+export const WEBGPU_INSTANCE_BYTES = WEBGPU_INSTANCE_FLOATS * 4;
 export const ALPHA_MODE_CODES = Object.freeze({ opaque: 0, mask: 1, blend: 2, add: 3 });
 
 export function gpuBufferUsageFlags() {
@@ -76,8 +77,10 @@ export function alignBytes4(byteLength) {
   return Math.max(4, Math.ceil(byteLength / 4) * 4);
 }
 
-export function createBufferWithData(device, typedArray, usage, label) {
-  const paddedByteLength = alignBytes4(typedArray.byteLength);
+const SCRATCH_NORMAL_MATRIX = mat3.create();
+
+export function createBufferWithData(device, typedArray, usage, label, minimumBytes = 4) {
+  const paddedByteLength = Math.max(minimumBytes, alignBytes4(typedArray.byteLength));
   const buffer = device.createBuffer({
     label,
     size: paddedByteLength,
@@ -104,49 +107,61 @@ export function ensureUint32Indices(geometry) {
   return sequential;
 }
 
+function writeInstanceSlot(target, index, value) {
+  const previous = target[index];
+  target[index] = value;
+  return target[index] !== previous;
+}
+
+/** Packs one part into `target` at `instanceIndex` and returns true when any scalar changed. */
 export function packWebGpuInstance(target, instanceIndex, part, hasBaseMap) {
   const offset = instanceIndex * WEBGPU_INSTANCE_FLOATS;
   const visible = part.visible !== false && part.visibility?.visible !== false && part.opacityScale?.value !== 0;
   const material = part.material ?? {};
+  let changed = false;
   if (!visible) {
-    target.fill(0, offset, offset + 28);
+    for (let slot = 0; slot < 28; slot++) {
+      if (writeInstanceSlot(target, offset + slot, 0)) changed = true;
+    }
   } else {
-    target.set(part.matrix, offset);
-    const normalMatrix = mat3.create();
-    if (mat3.normalFromMat4(normalMatrix, part.matrix)) {
-      target[offset + 16] = normalMatrix[0];
-      target[offset + 17] = normalMatrix[1];
-      target[offset + 18] = normalMatrix[2];
-      target[offset + 19] = material.doubleSided ? 1 : 0;
-      target[offset + 20] = normalMatrix[3];
-      target[offset + 21] = normalMatrix[4];
-      target[offset + 22] = normalMatrix[5];
-      target[offset + 23] = 0;
-      target[offset + 24] = normalMatrix[6];
-      target[offset + 25] = normalMatrix[7];
-      target[offset + 26] = normalMatrix[8];
-      target[offset + 27] = 0;
+    for (let slot = 0; slot < 16; slot++) {
+      if (writeInstanceSlot(target, offset + slot, part.matrix[slot])) changed = true;
+    }
+    if (mat3.normalFromMat4(SCRATCH_NORMAL_MATRIX, part.matrix)) {
+      changed = writeInstanceSlot(target, offset + 16, SCRATCH_NORMAL_MATRIX[0]) || changed;
+      changed = writeInstanceSlot(target, offset + 17, SCRATCH_NORMAL_MATRIX[1]) || changed;
+      changed = writeInstanceSlot(target, offset + 18, SCRATCH_NORMAL_MATRIX[2]) || changed;
+      changed = writeInstanceSlot(target, offset + 19, material.doubleSided ? 1 : 0) || changed;
+      changed = writeInstanceSlot(target, offset + 20, SCRATCH_NORMAL_MATRIX[3]) || changed;
+      changed = writeInstanceSlot(target, offset + 21, SCRATCH_NORMAL_MATRIX[4]) || changed;
+      changed = writeInstanceSlot(target, offset + 22, SCRATCH_NORMAL_MATRIX[5]) || changed;
+      changed = writeInstanceSlot(target, offset + 23, 0) || changed;
+      changed = writeInstanceSlot(target, offset + 24, SCRATCH_NORMAL_MATRIX[6]) || changed;
+      changed = writeInstanceSlot(target, offset + 25, SCRATCH_NORMAL_MATRIX[7]) || changed;
+      changed = writeInstanceSlot(target, offset + 26, SCRATCH_NORMAL_MATRIX[8]) || changed;
+      changed = writeInstanceSlot(target, offset + 27, 0) || changed;
     }
   }
   const color = material.color ?? [0.8, 0.8, 0.8];
   const emissiveColor = material.emissiveColor ?? color;
-  target[offset + 28] = color[0];
-  target[offset + 29] = color[1];
-  target[offset + 30] = color[2];
-  target[offset + 31] = material.metallic ?? 0;
-  target[offset + 32] = material.roughness ?? 0.5;
-  target[offset + 33] = material.emission ?? 0;
-  target[offset + 34] = materialTags[material.tag] ?? 0;
-  target[offset + 35] = part.receiveShadow === false ? 1 : 0;
-  target[offset + 36] = emissiveColor[0];
-  target[offset + 37] = emissiveColor[1];
-  target[offset + 38] = emissiveColor[2];
-  target[offset + 39] = hasBaseMap ? 1 : 0;
   const opacityScale = part.opacityScale?.value ?? 1;
-  target[offset + 40] = (material.opacity ?? 1) * opacityScale;
-  target[offset + 41] = material.alphaCutoff ?? 0.5;
-  target[offset + 42] = ALPHA_MODE_CODES[material.alphaMode ?? 'opaque'] ?? 0;
-  target[offset + 43] = Math.min(material.specular ?? 1, 1);
+  changed = writeInstanceSlot(target, offset + 28, color[0]) || changed;
+  changed = writeInstanceSlot(target, offset + 29, color[1]) || changed;
+  changed = writeInstanceSlot(target, offset + 30, color[2]) || changed;
+  changed = writeInstanceSlot(target, offset + 31, material.metallic ?? 0) || changed;
+  changed = writeInstanceSlot(target, offset + 32, material.roughness ?? 0.5) || changed;
+  changed = writeInstanceSlot(target, offset + 33, material.emission ?? 0) || changed;
+  changed = writeInstanceSlot(target, offset + 34, materialTags[material.tag] ?? 0) || changed;
+  changed = writeInstanceSlot(target, offset + 35, part.receiveShadow === false ? 1 : 0) || changed;
+  changed = writeInstanceSlot(target, offset + 36, emissiveColor[0]) || changed;
+  changed = writeInstanceSlot(target, offset + 37, emissiveColor[1]) || changed;
+  changed = writeInstanceSlot(target, offset + 38, emissiveColor[2]) || changed;
+  changed = writeInstanceSlot(target, offset + 39, hasBaseMap ? 1 : 0) || changed;
+  changed = writeInstanceSlot(target, offset + 40, (material.opacity ?? 1) * opacityScale) || changed;
+  changed = writeInstanceSlot(target, offset + 41, material.alphaCutoff ?? 0.5) || changed;
+  changed = writeInstanceSlot(target, offset + 42, ALPHA_MODE_CODES[material.alphaMode ?? 'opaque'] ?? 0) || changed;
+  changed = writeInstanceSlot(target, offset + 43, Math.min(material.specular ?? 1, 1)) || changed;
+  return changed;
 }
 
 export function createSolidWhiteFloat16Texture(device, label) {

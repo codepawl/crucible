@@ -156,6 +156,7 @@ async function runBenchmark(sceneId, engine, frames) {
   const fullFrameTimes = [];
   const queries = [];
   watcher.resetDrawCounters();
+  adapter.resetGpuTimer?.();
   if (adapter.updatePartsTimes) adapter.updatePartsTimes.length = 0;
   for (let frame = 0; frame < frames; frame++) {
     time += FRAME_TIME_STEP;
@@ -178,7 +179,9 @@ async function runBenchmark(sceneId, engine, frames) {
     updateTimes.push(beforeRender - beforeUpdate);
     renderTimes.push(afterRender - beforeRender);
   }
-  const gpuTimes = timer ? await readTimerQueries(adapter.context, queries, timer) : [];
+  const gpuTimes = timer
+    ? await readTimerQueries(adapter.context, queries, timer)
+    : (adapter.readGpuTimes ? await adapter.readGpuTimes() : []);
   const gpuDraw = adapter.drawStats?.() ?? null;
   const drawCalls = gpuDraw ? gpuDraw.drawCalls : watcher.counters.drawCalls / frames;
   const triangles = gpuDraw ? gpuDraw.triangles : watcher.counters.triangles / frames;

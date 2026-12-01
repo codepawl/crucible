@@ -1,0 +1,388 @@
+import { createWebGpuDeformationBindGroupLayout } from './glaze-webgpu-deformation.js';
+import { alignBytes4, gpuBufferUsageFlags, gpuShaderStageFlags } from './glaze-webgpu-resources.js';
+import {
+  createWebGpuEnvironmentBackgroundShader,
+  createWebGpuOpaqueShader,
+  createWebGpuPostShader,
+  createWebGpuShadowShader,
+  createWebGpuSkyShader,
+  createWebGpuTintShadowShader,
+} from './glaze-webgpu-shaders.js';
+
+const POSITION_VERTEX_LAYOUT = {
+  arrayStride: 12,
+  attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }],
+};
+const NORMAL_VERTEX_LAYOUT = {
+  arrayStride: 12,
+  attributes: [{ shaderLocation: 1, offset: 0, format: 'float32x3' }],
+};
+const UV_VERTEX_LAYOUT = {
+  arrayStride: 8,
+  attributes: [{ shaderLocation: 2, offset: 0, format: 'float32x2' }],
+};
+
+const QUERY_RESOLVE_FLAG = 0x0200;
+const COPY_SRC_FLAG = 0x0004;
+const MAP_READ_FLAG = 0x0001;
+const MAP_MODE_READ = 0x0001;
+
+/** Creates shared WebGPU bind group layouts for Glaze passes. */
+export function createWebGpuBindGroupLayouts(device, { hdr }) {
+  const shaderStage = gpuShaderStageFlags();
+  const frameBindGroupLayout = device.createBindGroupLayout({
+    label: 'glaze-webgpu-frame-layout',
+    entries: [
+      { binding: 0, visibility: shaderStage.VERTEX | shaderStage.FRAGMENT, buffer: { type: 'uniform' } },
+      { binding: 1, visibility: shaderStage.FRAGMENT, texture: { sampleType: 'depth' } },
+      { binding: 2, visibility: shaderStage.FRAGMENT, sampler: { type: 'comparison' } },
+      { binding: 3, visibility: shaderStage.FRAGMENT, texture: { sampleType: 'float' } },
+      { binding: 4, visibility: shaderStage.FRAGMENT, sampler: { type: 'filtering' } },
+      { binding: 5, visibility: shaderStage.FRAGMENT, texture: { sampleType: 'float' } },
+      { binding: 6, visibility: shaderStage.FRAGMENT, sampler: { type: 'filtering' } },
+      { binding: 7, visibility: shaderStage.FRAGMENT, texture: { sampleType: 'float' } },
+    ],
+  });
+  const tintFrameBindGroupLayout = device.createBindGroupLayout({
+    label: 'glaze-webgpu-tint-frame-layout',
+    entries: [
+      { binding: 0, visibility: shaderStage.VERTEX | shaderStage.FRAGMENT, buffer: { type: 'uniform' } },
+      { binding: 1, visibility: shaderStage.FRAGMENT, texture: { sampleType: 'depth' } },
+      { binding: 2, visibility: shaderStage.FRAGMENT, sampler: { type: 'comparison' } },
+    ],
+  });
+  const shadowFrameBindGroupLayout = device.createBindGroupLayout({
+    label: 'glaze-webgpu-shadow-frame-layout',
+    entries: [{ binding: 0, visibility: shaderStage.VERTEX, buffer: { type: 'uniform' } }],
+  });
+  const skyFrameBindGroupLayout = device.createBindGroupLayout({
+    label: 'glaze-webgpu-sky-frame-layout',
+    entries: [{ binding: 0, visibility: shaderStage.VERTEX | shaderStage.FRAGMENT, buffer: { type: 'uniform' } }],
+  });
+  const envBackgroundBindGroupLayout = device.createBindGroupLayout({
+    label: 'glaze-webgpu-env-bg-layout',
+    entries: [
+      { binding: 0, visibility: shaderStage.VERTEX | shaderStage.FRAGMENT, buffer: { type: 'uniform' } },
+      { binding: 1, visibility: shaderStage.FRAGMENT, texture: { sampleType: 'float' } },
+      { binding: 2, visibility: shaderStage.FRAGMENT, sampler: { type: 'filtering' } },
+    ],
+  });
+  const instanceBindGroupLayout = device.createBindGroupLayout({
+    label: 'glaze-webgpu-instance-layout',
+    entries: [
+      { binding: 0, visibility: shaderStage.VERTEX | shaderStage.FRAGMENT, buffer: { type: 'read-only-storage' } },
+      { binding: 1, visibility: shaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
+    ],
+  });
+  const materialBindGroupLayout = device.createBindGroupLayout({
+    label: 'glaze-webgpu-material-layout',
+    entries: [
+      { binding: 0, visibility: shaderStage.FRAGMENT, texture: { sampleType: 'float' } },
+      { binding: 1, visibility: shaderStage.FRAGMENT, sampler: { type: 'filtering' } },
+    ],
+  });
+  const deformBindGroupLayout = createWebGpuDeformationBindGroupLayout(device);
+  const postBindGroupLayout = hdr
+    ? device.createBindGroupLayout({
+        label: 'glaze-webgpu-post-layout',
+        entries: [
+          { binding: 0, visibility: shaderStage.FRAGMENT, texture: { sampleType: 'float' } },
+          { binding: 1, visibility: shaderStage.FRAGMENT, sampler: { type: 'filtering' } },
+          { binding: 2, visibility: shaderStage.FRAGMENT, buffer: { type: 'uniform' } },
+        ],
+      })
+    : null;
+  return {
+    frameBindGroupLayout,
+    tintFrameBindGroupLayout,
+    shadowFrameBindGroupLayout,
+    skyFrameBindGroupLayout,
+    envBackgroundBindGroupLayout,
+    instanceBindGroupLayout,
+    materialBindGroupLayout,
+    deformBindGroupLayout,
+    postBindGroupLayout,
+  };
+}
+
+function shadowPipelineEntries(device, layouts, { deformed, depthBias, depthBiasSlopeScale }) {
+  const shadowLayoutGroups = [layouts.shadowFrameBindGroupLayout, layouts.instanceBindGroupLayout];
+  const shadowBindGroups = deformed
+    ? [...shadowLayoutGroups, layouts.materialBindGroupLayout, layouts.deformBindGroupLayout]
+    : shadowLayoutGroups;
+  const shadowMaskBindGroups = deformed
+    ? [...shadowLayoutGroups, layouts.materialBindGroupLayout, layouts.deformBindGroupLayout]
+    : [...shadowLayoutGroups, layouts.materialBindGroupLayout];
+  const shadowModule = device.createShaderModule({
+    label: deformed ? 'glaze-webgpu-deform-shadow' : 'glaze-webgpu-shadow',
+    code: createWebGpuShadowShader({ alphaMask: false, deformed }),
+  });
+  const shadowMaskModule = device.createShaderModule({
+    label: deformed ? 'glaze-webgpu-deform-shadow-mask' : 'glaze-webgpu-shadow-mask',
+    code: createWebGpuShadowShader({ alphaMask: true, deformed }),
+  });
+  const depthStencil = {
+    format: 'depth32float',
+    depthWriteEnabled: true,
+    depthCompare: 'less',
+    depthBias,
+    depthBiasSlopeScale,
+  };
+  const shadowPipeline = device.createRenderPipeline({
+    label: deformed ? 'glaze-webgpu-deform-shadow-pipeline' : 'glaze-webgpu-shadow-pipeline',
+    layout: device.createPipelineLayout({ bindGroupLayouts: shadowBindGroups }),
+    vertex: { module: shadowModule, entryPoint: 'vertexMain', buffers: [POSITION_VERTEX_LAYOUT] },
+    primitive: { topology: 'triangle-list', cullMode: 'none' },
+    depthStencil,
+  });
+  const shadowMaskPipeline = device.createRenderPipeline({
+    label: deformed ? 'glaze-webgpu-deform-shadow-mask-pipeline' : 'glaze-webgpu-shadow-mask-pipeline',
+    layout: device.createPipelineLayout({ bindGroupLayouts: shadowMaskBindGroups }),
+    vertex: { module: shadowMaskModule, entryPoint: 'vertexMain', buffers: [POSITION_VERTEX_LAYOUT, UV_VERTEX_LAYOUT] },
+    fragment: { module: shadowMaskModule, entryPoint: 'fragmentMaskMain', targets: [] },
+    primitive: { topology: 'triangle-list', cullMode: 'none' },
+    depthStencil,
+  });
+  return { shadowPipeline, shadowMaskPipeline };
+}
+
+/** Creates non-lit base WebGPU pipelines for opaque shadows, sky, environment background, and HDR post. */
+export function createWebGpuBasePipelines(
+  device,
+  layouts,
+  { colorFormat, swapFormat, depthFormat, samples, hdr, viewTransform, depthBias, depthBiasSlopeScale },
+) {
+  const { shadowPipeline, shadowMaskPipeline } = shadowPipelineEntries(device, layouts, {
+    deformed: false,
+    depthBias,
+    depthBiasSlopeScale,
+  });
+  const skyModule = device.createShaderModule({ label: 'glaze-webgpu-sky', code: createWebGpuSkyShader() });
+  const envBgModule = device.createShaderModule({
+    label: 'glaze-webgpu-env-bg',
+    code: createWebGpuEnvironmentBackgroundShader({ viewTransform }),
+  });
+  const skyPipeline = device.createRenderPipeline({
+    label: 'glaze-webgpu-sky-pipeline',
+    layout: device.createPipelineLayout({ bindGroupLayouts: [layouts.skyFrameBindGroupLayout] }),
+    vertex: { module: skyModule, entryPoint: 'vertexMain' },
+    fragment: { module: skyModule, entryPoint: 'fragmentMain', targets: [{ format: colorFormat }] },
+    primitive: { topology: 'triangle-list', cullMode: 'none' },
+    depthStencil: { format: depthFormat, depthWriteEnabled: false, depthCompare: 'less-equal' },
+    multisample: { count: samples },
+  });
+  const envBackgroundPipeline = device.createRenderPipeline({
+    label: 'glaze-webgpu-env-bg-pipeline',
+    layout: device.createPipelineLayout({ bindGroupLayouts: [layouts.envBackgroundBindGroupLayout] }),
+    vertex: { module: envBgModule, entryPoint: 'vertexMain' },
+    fragment: { module: envBgModule, entryPoint: 'fragmentMain', targets: [{ format: colorFormat }] },
+    primitive: { topology: 'triangle-list', cullMode: 'none' },
+    depthStencil: { format: depthFormat, depthWriteEnabled: false, depthCompare: 'less-equal' },
+    multisample: { count: samples },
+  });
+  let postPipeline = null;
+  if (hdr) {
+    const postModule = device.createShaderModule({
+      label: 'glaze-webgpu-post',
+      code: createWebGpuPostShader({ viewTransform }),
+    });
+    postPipeline = device.createRenderPipeline({
+      label: 'glaze-webgpu-post-pipeline',
+      layout: device.createPipelineLayout({ bindGroupLayouts: [layouts.postBindGroupLayout] }),
+      vertex: { module: postModule, entryPoint: 'vertexMain' },
+      fragment: { module: postModule, entryPoint: 'fragmentMain', targets: [{ format: swapFormat }] },
+      primitive: { topology: 'triangle-list', cullMode: 'none' },
+    });
+  }
+  return {
+    shadowPipeline,
+    shadowMaskPipeline,
+    skyPipeline,
+    envBackgroundPipeline,
+    postPipeline,
+    opaqueLayout: device.createPipelineLayout({
+      bindGroupLayouts: [layouts.frameBindGroupLayout, layouts.instanceBindGroupLayout, layouts.materialBindGroupLayout],
+    }),
+    deformedOpaqueLayout: null,
+    opaqueModules: new Map(),
+    litPipelines: new Map(),
+    deformedShadowPipelines: null,
+  };
+}
+
+/** Creates the WebGPU translucent tint-shadow pipeline for static or deformed casters. */
+export function createWebGpuTintShadowPipeline(device, layouts, { deformed = false } = {}) {
+  const bindGroupLayouts = [layouts.tintFrameBindGroupLayout, layouts.instanceBindGroupLayout, layouts.materialBindGroupLayout];
+  if (deformed) bindGroupLayouts.push(layouts.deformBindGroupLayout);
+  const tintModule = device.createShaderModule({
+    label: deformed ? 'glaze-webgpu-deform-tint-shadow' : 'glaze-webgpu-tint-shadow',
+    code: createWebGpuTintShadowShader({ deformed }),
+  });
+  return device.createRenderPipeline({
+    label: deformed ? 'glaze-webgpu-deform-tint-shadow-pipeline' : 'glaze-webgpu-tint-shadow-pipeline',
+    layout: device.createPipelineLayout({ bindGroupLayouts }),
+    vertex: { module: tintModule, entryPoint: 'vertexMain', buffers: [POSITION_VERTEX_LAYOUT, UV_VERTEX_LAYOUT] },
+    fragment: {
+      module: tintModule,
+      entryPoint: 'fragmentMain',
+      targets: [{
+        format: 'rgba16float',
+        blend: {
+          color: { srcFactor: 'zero', dstFactor: 'src', operation: 'add' },
+          alpha: { srcFactor: 'one', dstFactor: 'one', operation: 'min' },
+        },
+      }],
+    },
+    primitive: { topology: 'triangle-list', cullMode: 'none' },
+  });
+}
+
+/** Lazily compiles deformed shadow and tint-shadow pipelines on demand. */
+export function ensureWebGpuDeformedShadowPipelines(
+  device,
+  pipelines,
+  layouts,
+  { depthBias, depthBiasSlopeScale, needsTint },
+) {
+  if (!pipelines.deformedShadowPipelines) {
+    pipelines.deformedShadowPipelines = {
+      ...shadowPipelineEntries(device, layouts, { deformed: true, depthBias, depthBiasSlopeScale }),
+      tintShadowPipeline: null,
+    };
+  }
+  if (needsTint && !pipelines.deformedShadowPipelines.tintShadowPipeline) {
+    pipelines.deformedShadowPipelines.tintShadowPipeline = createWebGpuTintShadowPipeline(device, layouts, { deformed: true });
+  }
+  return pipelines.deformedShadowPipelines;
+}
+
+/** Looks up or compiles a cached lit PBR pipeline variant for the requested raster and deformation state. */
+export function getOrCreateWebGpuLitPipeline(
+  device,
+  pipelines,
+  layouts,
+  { frontFace, cullMode, blendMode, deformed = false, hasBaseMap = true, colorFormat, depthFormat, samples, viewTransform },
+) {
+  const pipelineKey = `${frontFace}:${cullMode}:${blendMode}:${deformed ? 1 : 0}:${hasBaseMap ? 1 : 0}`;
+  const cached = pipelines.litPipelines.get(pipelineKey);
+  if (cached) return cached;
+
+  const moduleKey = `${deformed ? 1 : 0}:${hasBaseMap ? 1 : 0}`;
+  let shaderModule = pipelines.opaqueModules.get(moduleKey);
+  if (!shaderModule) {
+    shaderModule = device.createShaderModule({
+      label: `glaze-webgpu-lit-module-${moduleKey}`,
+      code: createWebGpuOpaqueShader({ viewTransform, deformed, hasBaseMap }),
+    });
+    pipelines.opaqueModules.set(moduleKey, shaderModule);
+  }
+  if (deformed && !pipelines.deformedOpaqueLayout) {
+    pipelines.deformedOpaqueLayout = device.createPipelineLayout({
+      bindGroupLayouts: [
+        layouts.frameBindGroupLayout,
+        layouts.instanceBindGroupLayout,
+        layouts.materialBindGroupLayout,
+        layouts.deformBindGroupLayout,
+      ],
+    });
+  }
+  const isBlended = blendMode === 'blend';
+  const target = isBlended
+    ? {
+        format: colorFormat,
+        blend: {
+          color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+          alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+        },
+      }
+    : { format: colorFormat };
+  const buffers = hasBaseMap
+    ? [POSITION_VERTEX_LAYOUT, NORMAL_VERTEX_LAYOUT, UV_VERTEX_LAYOUT]
+    : [POSITION_VERTEX_LAYOUT, NORMAL_VERTEX_LAYOUT];
+  const pipeline = device.createRenderPipeline({
+    label: `glaze-webgpu-lit-${pipelineKey}`,
+    layout: deformed ? pipelines.deformedOpaqueLayout : pipelines.opaqueLayout,
+    vertex: { module: shaderModule, entryPoint: 'vertexMain', buffers },
+    fragment: { module: shaderModule, entryPoint: 'fragmentMain', targets: [target] },
+    primitive: { topology: 'triangle-list', cullMode, frontFace },
+    depthStencil: { format: depthFormat, depthWriteEnabled: !isBlended, depthCompare: 'less' },
+    multisample: { count: samples },
+  });
+  pipelines.litPipelines.set(pipelineKey, pipeline);
+  return pipeline;
+}
+
+/** Hardware `timestamp-query` GPU frame timer that records whole-frame GPU durations across render passes. */
+export function createWebGpuGpuTimer(device, maxFrames = 512) {
+  if (!device.features?.has?.('timestamp-query') || typeof device.createQuerySet !== 'function') {
+    return null;
+  }
+  const queryCount = maxFrames * 2;
+  const byteLength = alignBytes4(queryCount * 8);
+  const usageFlags = gpuBufferUsageFlags();
+  const querySet = device.createQuerySet({ label: 'glaze-webgpu-timestamp-queries', type: 'timestamp', count: queryCount });
+  const resolveBuffer = device.createBuffer({
+    label: 'glaze-webgpu-timestamp-resolve',
+    size: byteLength,
+    usage: QUERY_RESOLVE_FLAG | COPY_SRC_FLAG,
+  });
+  const readbackBuffer = device.createBuffer({
+    label: 'glaze-webgpu-timestamp-readback',
+    size: byteLength,
+    usage: MAP_READ_FLAG | (usageFlags.COPY_DST ?? 0x0008),
+  });
+  let recordedFrames = 0;
+  let activeSlot = -1;
+
+  return {
+    reset() {
+      recordedFrames = 0;
+      activeSlot = -1;
+    },
+    beginFrame() {
+      if (recordedFrames >= maxFrames) {
+        activeSlot = -1;
+        return null;
+      }
+      activeSlot = recordedFrames;
+      recordedFrames += 1;
+      return activeSlot;
+    },
+    timestampWrites(isFirstPass, isLastPass) {
+      if (activeSlot < 0 || (!isFirstPass && !isLastPass)) return undefined;
+      const writes = { querySet };
+      if (isFirstPass) writes.beginningOfPassWriteIndex = activeSlot * 2;
+      if (isLastPass) writes.endOfPassWriteIndex = activeSlot * 2 + 1;
+      return writes;
+    },
+    resolveFrame(encoder) {
+      if (activeSlot < 0) return;
+      const firstQuery = activeSlot * 2;
+      const offsetBytes = firstQuery * 8;
+      encoder.resolveQuerySet(querySet, firstQuery, 2, resolveBuffer, offsetBytes);
+      encoder.copyBufferToBuffer(resolveBuffer, offsetBytes, readbackBuffer, offsetBytes, 16);
+      activeSlot = -1;
+    },
+    async readTimesMs() {
+      if (recordedFrames === 0) return [];
+      const readBytes = recordedFrames * 16;
+      const readMode = globalThis.GPUMapMode?.READ ?? MAP_MODE_READ;
+      await readbackBuffer.mapAsync(readMode, 0, readBytes);
+      const timestamps = new BigUint64Array(readbackBuffer.getMappedRange(0, readBytes));
+      const durations = [];
+      for (let frameIndex = 0; frameIndex < recordedFrames; frameIndex++) {
+        const start = timestamps[frameIndex * 2];
+        const end = timestamps[frameIndex * 2 + 1];
+        if (end >= start) durations.push(Number(end - start) / 1e6);
+      }
+      readbackBuffer.unmap();
+      recordedFrames = 0;
+      return durations;
+    },
+    dispose() {
+      querySet.destroy?.();
+      resolveBuffer.destroy?.();
+      readbackBuffer.destroy?.();
+    },
+  };
+}

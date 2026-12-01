@@ -3,6 +3,7 @@
 
 export const WEBGPU_MIN_STORAGE_BUFFERS = 10;
 export const WEBGPU_MAX_BUFFER_BYTES = 1 << 30;
+export const OPTIONAL_WEBGPU_FEATURES = Object.freeze(['rg11b10ufloat-renderable', 'timestamp-query']);
 
 let cachedNavigatorGpu = null;
 let pendingSession = null;
@@ -58,7 +59,9 @@ async function openSharedDevice({ purpose, fallbackHint, minStorageBuffers, maxB
       `${purpose} needs ${minStorageBuffers} storage buffers per shader stage and this adapter allows ${availableStorageBuffers}. ${fallbackHint}`,
     );
   }
+  const requiredFeatures = OPTIONAL_WEBGPU_FEATURES.filter(feature => adapter.features?.has?.(feature));
   const device = await adapter.requestDevice({
+    ...(requiredFeatures.length ? { requiredFeatures } : {}),
     requiredLimits: {
       maxStorageBuffersPerShaderStage: minStorageBuffers,
       maxStorageBufferBindingSize: Math.min(adapter.limits.maxStorageBufferBindingSize, maxBufferBytes),

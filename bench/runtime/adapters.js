@@ -72,15 +72,26 @@ export async function create67Adapter(
   const shadowBounds = scene.shadowExtent
     ? { eye: scene.sun.direction.map(value => value * 5), target: [0, 0, 0], up: [0, 1, 0], extent: scene.shadowExtent, near: 0.1, far: 150 }
     : {};
+  const isWebGpu = backend === 'webgpu';
   const rendererOptions = {
-    ground: false, hdr, depth: false, samples, pixelRatio: 1, memoryBudgetMiB: 2048, world: true, environment, shadowBounds, culling, shading,
+    ground: false,
+    hdr,
+    depth: false,
+    samples,
+    pixelRatio: 1,
+    memoryBudgetMiB: 2048,
+    world: true,
+    environment,
+    shadowBounds,
+    culling,
+    shading,
+    gpuTimestamps: isWebGpu,
   };
-  const renderer = backend === 'webgpu'
+  const renderer = isWebGpu
     ? await createGlazeRenderer(canvas, parts, { backend: 'webgpu', ...rendererOptions })
     : new CrucibleRenderer(canvas, parts, rendererOptions);
   renderer.resize();
   const frame = { eye: scene.camera.eye, target: scene.camera.target, up: [0, 1, 0], fov: scene.camera.fov, near: scene.camera.near, far: scene.camera.far, environment, time: 0, exposure: 1, effects: {} };
-  const isWebGpu = backend === 'webgpu';
   const captureCanvas = isWebGpu ? document.createElement('canvas') : null;
   if (captureCanvas) {
     captureCanvas.width = canvas.width;
@@ -89,6 +100,8 @@ export async function create67Adapter(
   return {
     context: isWebGpu ? null : renderer.context,
     waitForGpu: isWebGpu ? () => renderer.device.queue.onSubmittedWorkDone() : null,
+    resetGpuTimer: isWebGpu ? () => renderer.resetGpuTimer?.() : null,
+    readGpuTimes: isWebGpu ? () => renderer.readGpuTimesMs?.() : null,
     drawStats: isWebGpu ? () => ({ drawCalls: renderer.stats.drawCalls, triangles: renderer.stats.trianglesDrawn }) : null,
     captureDataUrl: () => {
       if (!isWebGpu) return canvas.toDataURL('image/png');

@@ -1,27 +1,15 @@
 import { MAX_MORPH_TARGETS } from './shader-registry.js';
 import { selectMorphSlots } from './morph.js';
+import {
+  alignBytes4,
+  createBufferWithData,
+  gpuBufferUsageFlags,
+  gpuShaderStageFlags,
+} from './glaze-webgpu-resources.js';
 
 const DEFORM_SLOT_VEC4_COUNT = MAX_MORPH_TARGETS / 4;
 const DEFORM_UNIFORM_FLOATS = 4 + MAX_MORPH_TARGETS * 2;
 const DEFORM_UNIFORM_BYTES = DEFORM_UNIFORM_FLOATS * 4;
-
-const FALLBACK_BUFFER_USAGE = {
-  COPY_DST: 0x0008,
-  UNIFORM: 0x0040,
-  STORAGE: 0x0080,
-};
-
-const FALLBACK_SHADER_STAGE = {
-  VERTEX: 0x1,
-};
-
-function bufferUsageFlags() {
-  return typeof GPUBufferUsage !== 'undefined' ? GPUBufferUsage : FALLBACK_BUFFER_USAGE;
-}
-
-function shaderStageFlags() {
-  return typeof GPUShaderStage !== 'undefined' ? GPUShaderStage : FALLBACK_SHADER_STAGE;
-}
 
 export const WEBGPU_DEFORM_WGSL = `
 struct DeformUniforms {
@@ -115,7 +103,7 @@ fn deformedLinearNormal(deformation: mat4x4<f32>, localNormal: vec3<f32>) -> vec
 
 /** Creates the WebGPU bind group layout for `@group(3)` skinning and morph buffers. */
 export function createWebGpuDeformationBindGroupLayout(device) {
-  const stage = shaderStageFlags().VERTEX;
+  const stage = gpuShaderStageFlags().VERTEX;
   return device.createBindGroupLayout({
     label: 'glaze-webgpu-deform-layout',
     entries: [
@@ -127,17 +115,15 @@ export function createWebGpuDeformationBindGroupLayout(device) {
   });
 }
 
-function createStorageOrUniformBuffer(device, data, usageFlag, label) {
-  const usage = bufferUsageFlags().COPY_DST | usageFlag;
-  const byteLength = Math.max(16, data.byteLength);
-  const buffer = device.createBuffer({ label, size: byteLength, usage });
-  device.queue.writeBuffer(buffer, 0, data.buffer, data.byteOffset, data.byteLength);
+function createDeformBuffer(device, data, usageFlag, label) {
+  const byteLength = Math.max(16, alignBytes4(data.byteLength));
+  const buffer = createBufferWithData(device, data, usageFlag, label, 16);
   return { buffer, byteLength };
 }
 
 /** Allocates tiny placeholder uniform/storage buffers bound when a deformed batch omits skin or morph. */
 export function createWebGpuDeformationDefaults(device) {
-  const flags = bufferUsageFlags();
+  const flags = gpuBufferUsageFlags();
   const identityPalette = new Float32Array([
     1, 0, 0, 0,
     0, 1, 0, 0,
@@ -147,10 +133,10 @@ export function createWebGpuDeformationDefaults(device) {
   const emptyInfluences = new Float32Array(8);
   const emptyMorphDeltas = new Float32Array(8);
   const emptyUniforms = new Float32Array(DEFORM_UNIFORM_FLOATS);
-  const { buffer: uniformBuffer } = createStorageOrUniformBuffer(device, emptyUniforms, flags.UNIFORM, 'glaze-webgpu-deform-empty-uniform');
-  const { buffer: influenceBuffer } = createStorageOrUniformBuffer(device, emptyInfluences, flags.STORAGE, 'glaze-webgpu-deform-empty-influences');
-  const { buffer: paletteBuffer } = createStorageOrUniformBuffer(device, identityPalette, flags.STORAGE, 'glaze-webgpu-deform-empty-palette');
-  const { buffer: morphDeltaBuffer } = createStorageOrUniformBuffer(device, emptyMorphDeltas, flags.STORAGE, 'glaze-webgpu-deform-empty-morph');
+  const { buffer: uniformBuffer } = createDeformBuffer(device, emptyUniforms, flags.UNIFORM, 'glaze-webgpu-deform-empty-uniform');
+  const { buffer: influenceBuffer } = createDeformBuffer(device, emptyInfluences, flags.STORAGE, 'glaze-webgpu-deform-empty-influences');
+  const { buffer: paletteBuffer } = createDeformBuffer(device, identityPalette, flags.STORAGE, 'glaze-webgpu-deform-empty-palette');
+  const { buffer: morphDeltaBuffer } = createDeformBuffer(device, emptyMorphDeltas, flags.STORAGE, 'glaze-webgpu-deform-empty-morph');
   return {
     uniformBuffer,
     influenceBuffer,
@@ -195,32 +181,52 @@ function packMorphDeltasBufferData(geometry) {
   return data;
 }
 
+const SCRATCH_MORPH_TARGETS = new Float32Array(MAX_MORPH_TARGETS);
+const SCRATCH_MORPH_WEIGHTS = new Float32Array(MAX_MORPH_TARGETS);
+
 function packDeformUniforms(targetFloatView, targetUintView, { hasSkin, hasMorph, vertexCount, morph }) {
-  targetFloatView.fill(0);
-  targetUintView[0] = hasSkin ? 1 : 0;
-  targetUintView[1] = hasMorph ? 1 : 0;
-  targetUintView[2] = vertexCount;
+  let changed = false;
+  const setUint = (index, value) => {
+    if (targetUintView[index] === value) return;
+    targetUintView[index] = value;
+    changed = true;
+  };
+  const setFloat = (index, value) => {
+    const previous = targetFloatView[index];
+    targetFloatView[index] = value;
+    if (targetFloatView[index] !== previous) changed = true;
+  };
+  setUint(0, hasSkin ? 1 : 0);
+  setUint(1, hasMorph ? 1 : 0);
+  setUint(2, vertexCount);
   if (!hasMorph || !morph?.weights?.length) {
-    targetUintView[3] = 0;
-    return;
+    setUint(3, 0);
+    return changed;
   }
   const weights = morph.weights;
   if (weights.length > MAX_MORPH_TARGETS) {
-    const slotTargets = new Float32Array(MAX_MORPH_TARGETS);
-    const slotWeights = new Float32Array(MAX_MORPH_TARGETS);
-    const slotCount = selectMorphSlots(weights, slotTargets, slotWeights);
-    targetUintView[3] = slotCount;
-    for (let slot = 0; slot < slotCount; slot++) {
-      targetFloatView[4 + slot] = slotWeights[slot];
-      targetUintView[4 + MAX_MORPH_TARGETS + slot] = slotTargets[slot];
+    const slotCount = selectMorphSlots(weights, SCRATCH_MORPH_TARGETS, SCRATCH_MORPH_WEIGHTS);
+    setUint(3, slotCount);
+    for (let slot = 0; slot < MAX_MORPH_TARGETS; slot++) {
+      setFloat(4 + slot, slot < slotCount ? SCRATCH_MORPH_WEIGHTS[slot] : 0);
+      setUint(4 + MAX_MORPH_TARGETS + slot, slot < slotCount ? SCRATCH_MORPH_TARGETS[slot] : 0);
     }
-    return;
+    return changed;
   }
-  targetUintView[3] = weights.length;
-  for (let slot = 0; slot < weights.length; slot++) {
-    targetFloatView[4 + slot] = weights[slot];
-    targetUintView[4 + MAX_MORPH_TARGETS + slot] = slot;
+  setUint(3, weights.length);
+  for (let slot = 0; slot < MAX_MORPH_TARGETS; slot++) {
+    setFloat(4 + slot, slot < weights.length ? weights[slot] : 0);
+    setUint(4 + MAX_MORPH_TARGETS + slot, slot < weights.length ? slot : 0);
   }
+  return changed;
+}
+
+function typedArraysDiffer(left, right) {
+  if (!right || left.length !== right.length) return true;
+  for (let index = 0; index < left.length; index++) {
+    if (left[index] !== right[index]) return true;
+  }
+  return false;
 }
 
 /** Creates and caches `@group(3)` skinning and morph buffers/bind-groups for a deformed batch. */
@@ -228,7 +234,7 @@ export function createWebGpuBatchDeformation(device, geometry, part, defaults, b
   const hasSkin = Boolean(part.skin);
   const hasMorph = Boolean(part.morph);
   const vertexCount = Math.floor(geometry.positions.length / 3);
-  const flags = bufferUsageFlags();
+  const flags = gpuBufferUsageFlags();
   let bytesAdded = 0;
 
   let influenceBuffer = defaults.influenceBuffer;
@@ -236,7 +242,7 @@ export function createWebGpuBatchDeformation(device, geometry, part, defaults, b
     let cachedInfluence = cache.influences.get(geometry);
     if (!cachedInfluence) {
       const packed = packSkinInfluencesBufferData(geometry);
-      cachedInfluence = createStorageOrUniformBuffer(device, packed, flags.STORAGE, 'glaze-webgpu-skin-influences');
+      cachedInfluence = createDeformBuffer(device, packed, flags.STORAGE, 'glaze-webgpu-skin-influences');
       cache.influences.set(geometry, cachedInfluence);
       cache.buffers.push(cachedInfluence.buffer);
       bytesAdded += cachedInfluence.byteLength;
@@ -244,24 +250,25 @@ export function createWebGpuBatchDeformation(device, geometry, part, defaults, b
     influenceBuffer = cachedInfluence.buffer;
   }
 
-  let paletteBuffer = defaults.paletteBuffer;
+  let paletteState = null;
   if (hasSkin) {
-    let cachedPalette = cache.palettes.get(part.skin);
-    if (!cachedPalette) {
-      cachedPalette = createStorageOrUniformBuffer(device, part.skin.jointMatrices, flags.STORAGE, 'glaze-webgpu-skin-palette');
-      cache.palettes.set(part.skin, cachedPalette);
-      cache.buffers.push(cachedPalette.buffer);
-      bytesAdded += cachedPalette.byteLength;
+    paletteState = cache.palettes.get(part.skin);
+    if (!paletteState) {
+      const created = createDeformBuffer(device, part.skin.jointMatrices, flags.STORAGE, 'glaze-webgpu-skin-palette');
+      paletteState = { ...created, previousMatrices: new Float32Array(part.skin.jointMatrices) };
+      cache.palettes.set(part.skin, paletteState);
+      cache.buffers.push(created.buffer);
+      bytesAdded += created.byteLength;
     }
-    paletteBuffer = cachedPalette.buffer;
   }
+  const paletteBuffer = paletteState ? paletteState.buffer : defaults.paletteBuffer;
 
   let morphDeltaBuffer = defaults.morphDeltaBuffer;
   if (hasMorph) {
     let cachedMorph = cache.morphs.get(geometry);
     if (!cachedMorph) {
       const packed = packMorphDeltasBufferData(geometry);
-      cachedMorph = createStorageOrUniformBuffer(device, packed, flags.STORAGE, 'glaze-webgpu-morph-deltas');
+      cachedMorph = createDeformBuffer(device, packed, flags.STORAGE, 'glaze-webgpu-morph-deltas');
       cache.morphs.set(geometry, cachedMorph);
       cache.buffers.push(cachedMorph.buffer);
       bytesAdded += cachedMorph.byteLength;
@@ -272,7 +279,7 @@ export function createWebGpuBatchDeformation(device, geometry, part, defaults, b
   const uniformData = new Float32Array(DEFORM_UNIFORM_FLOATS);
   const uniformUintView = new Uint32Array(uniformData.buffer);
   packDeformUniforms(uniformData, uniformUintView, { hasSkin, hasMorph, vertexCount, morph: part.morph });
-  const { buffer: uniformBuffer, byteLength: uniformBytes } = createStorageOrUniformBuffer(
+  const { buffer: uniformBuffer, byteLength: uniformBytes } = createDeformBuffer(
     device,
     uniformData,
     flags.UNIFORM,
@@ -300,6 +307,7 @@ export function createWebGpuBatchDeformation(device, geometry, part, defaults, b
       vertexCount,
       skin: part.skin ?? null,
       morph: part.morph ?? null,
+      paletteState,
       uniformData,
       uniformUintView,
       uniformBuffer,
@@ -309,116 +317,50 @@ export function createWebGpuBatchDeformation(device, geometry, part, defaults, b
   };
 }
 
-/** Uploads updated skin palettes and morph target weights for a deformed batch. */
+/** Uploads changed skin palettes and morph target weights; returns true if anything changed on GPU. */
 export function updateWebGpuBatchDeformation(device, deformationState, uploadedSkins) {
-  if (!deformationState) return;
-  if (deformationState.hasSkin && deformationState.skin && !uploadedSkins.has(deformationState.skin)) {
-    const matrices = deformationState.skin.jointMatrices;
-    device.queue.writeBuffer(
-      deformationState.paletteBuffer,
-      0,
-      matrices.buffer,
-      matrices.byteOffset,
-      matrices.byteLength,
-    );
-    uploadedSkins.add(deformationState.skin);
+  if (!deformationState) return false;
+  let dirty = false;
+  if (deformationState.hasSkin && deformationState.skin) {
+    if (uploadedSkins.has(deformationState.skin)) {
+      dirty = uploadedSkins.get(deformationState.skin);
+    } else {
+      const matrices = deformationState.skin.jointMatrices;
+      const previous = deformationState.paletteState?.previousMatrices;
+      const skinChanged = typedArraysDiffer(matrices, previous);
+      if (skinChanged) {
+        previous?.set(matrices);
+        device.queue.writeBuffer(
+          deformationState.paletteBuffer,
+          0,
+          matrices.buffer,
+          matrices.byteOffset,
+          matrices.byteLength,
+        );
+      }
+      uploadedSkins.set(deformationState.skin, skinChanged);
+      dirty = skinChanged;
+    }
   }
   if (deformationState.hasMorph && deformationState.morph) {
-    packDeformUniforms(deformationState.uniformData, deformationState.uniformUintView, {
+    const morphChanged = packDeformUniforms(deformationState.uniformData, deformationState.uniformUintView, {
       hasSkin: deformationState.hasSkin,
       hasMorph: true,
       vertexCount: deformationState.vertexCount,
       morph: deformationState.morph,
     });
-    device.queue.writeBuffer(
-      deformationState.uniformBuffer,
-      0,
-      deformationState.uniformData.buffer,
-      0,
-      DEFORM_UNIFORM_BYTES,
-    );
+    if (morphChanged) {
+      device.queue.writeBuffer(
+        deformationState.uniformBuffer,
+        0,
+        deformationState.uniformData.buffer,
+        0,
+        DEFORM_UNIFORM_BYTES,
+      );
+      dirty = true;
+    }
   }
-}
-
-/** Creates lazy deformed shadow & tinted-shadow pipelines sharing `@group(3)` deformation layout. */
-export function createWebGpuDeformedShadowPipelines(
-  device,
-  {
-    shadowFrameBindGroupLayout,
-    tintFrameBindGroupLayout,
-    instanceBindGroupLayout,
-    materialBindGroupLayout,
-    deformBindGroupLayout,
-    shadowCode,
-    shadowMaskCode,
-    tintShadowCode,
-    depthBias,
-    depthBiasSlopeScale,
-  },
-) {
-  const shadowModule = device.createShaderModule({ label: 'glaze-webgpu-deform-shadow', code: shadowCode });
-  const shadowMaskModule = device.createShaderModule({ label: 'glaze-webgpu-deform-shadow-mask', code: shadowMaskCode });
-  const shadowPipeline = device.createRenderPipeline({
-    label: 'glaze-webgpu-deform-shadow-pipeline',
-    layout: device.createPipelineLayout({
-      bindGroupLayouts: [shadowFrameBindGroupLayout, instanceBindGroupLayout, materialBindGroupLayout, deformBindGroupLayout],
-    }),
-    vertex: {
-      module: shadowModule,
-      entryPoint: 'vertexMain',
-      buffers: [{ arrayStride: 12, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }] }],
-    },
-    primitive: { topology: 'triangle-list', cullMode: 'none' },
-    depthStencil: { format: 'depth32float', depthWriteEnabled: true, depthCompare: 'less', depthBias, depthBiasSlopeScale },
-  });
-  const shadowMaskPipeline = device.createRenderPipeline({
-    label: 'glaze-webgpu-deform-shadow-mask-pipeline',
-    layout: device.createPipelineLayout({
-      bindGroupLayouts: [shadowFrameBindGroupLayout, instanceBindGroupLayout, materialBindGroupLayout, deformBindGroupLayout],
-    }),
-    vertex: {
-      module: shadowMaskModule,
-      entryPoint: 'vertexMain',
-      buffers: [
-        { arrayStride: 12, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }] },
-        { arrayStride: 8, attributes: [{ shaderLocation: 2, offset: 0, format: 'float32x2' }] },
-      ],
-    },
-    fragment: { module: shadowMaskModule, entryPoint: 'fragmentMaskMain', targets: [] },
-    primitive: { topology: 'triangle-list', cullMode: 'none' },
-    depthStencil: { format: 'depth32float', depthWriteEnabled: true, depthCompare: 'less', depthBias, depthBiasSlopeScale },
-  });
-  let tintShadowPipeline = null;
-  if (tintShadowCode) {
-    const tintModule = device.createShaderModule({ label: 'glaze-webgpu-deform-tint-shadow', code: tintShadowCode });
-    tintShadowPipeline = device.createRenderPipeline({
-      label: 'glaze-webgpu-deform-tint-shadow-pipeline',
-      layout: device.createPipelineLayout({
-        bindGroupLayouts: [tintFrameBindGroupLayout, instanceBindGroupLayout, materialBindGroupLayout, deformBindGroupLayout],
-      }),
-      vertex: {
-        module: tintModule,
-        entryPoint: 'vertexMain',
-        buffers: [
-          { arrayStride: 12, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }] },
-          { arrayStride: 8, attributes: [{ shaderLocation: 2, offset: 0, format: 'float32x2' }] },
-        ],
-      },
-      fragment: {
-        module: tintModule,
-        entryPoint: 'fragmentMain',
-        targets: [{
-          format: 'rgba16float',
-          blend: {
-            color: { srcFactor: 'zero', dstFactor: 'src', operation: 'add' },
-            alpha: { srcFactor: 'one', dstFactor: 'one', operation: 'min' },
-          },
-        }],
-      },
-      primitive: { topology: 'triangle-list', cullMode: 'none' },
-    });
-  }
-  return { shadowPipeline, shadowMaskPipeline, tintShadowPipeline };
+  return dirty;
 }
 
 /** Destroys deformation placeholder buffers when the WebGPU renderer disposes. */
