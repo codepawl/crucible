@@ -49,7 +49,7 @@ const DEFAULT_SHADOW_DEPTH_BIAS = 1;
 const DEFAULT_SHADOW_SLOPE_BIAS = 1;
 const TINT_SHADOW_MAP_SIZE = 1024;
 const DEFAULT_DEPTH_FORMAT = 'depth24plus';
-const SUPPORTED_TAGS = new Set([undefined, 'surface', 'floor', 'unlit']);
+const SUPPORTED_TAGS = new Set([undefined, 'surface', 'gltf', 'floor', 'unlit']);
 const SUPPORTED_ALPHA_MODES = new Set([undefined, 'opaque', 'mask', 'blend']);
 
 /** Reports whether the WebGPU backend supports `parts` and `options` (including skinning and morphs). */
@@ -1245,7 +1245,6 @@ export class WebGPUGlazeRenderer {
       drawCalls += 1;
     }
 
-    this.gpuTimer?.resolveFrame(encoder);
     this.device.queue.submit([encoder.finish()]);
     this.stats.drawCalls = drawCalls;
     this.stats.trianglesDrawn = trianglesDrawn;

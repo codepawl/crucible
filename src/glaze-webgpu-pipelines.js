@@ -355,17 +355,13 @@ export function createWebGpuGpuTimer(device, maxFrames = 512) {
       if (isLastPass) writes.endOfPassWriteIndex = activeSlot * 2 + 1;
       return writes;
     },
-    resolveFrame(encoder) {
-      if (activeSlot < 0) return;
-      const firstQuery = activeSlot * 2;
-      const offsetBytes = firstQuery * 8;
-      encoder.resolveQuerySet(querySet, firstQuery, 2, resolveBuffer, offsetBytes);
-      encoder.copyBufferToBuffer(resolveBuffer, offsetBytes, readbackBuffer, offsetBytes, 16);
-      activeSlot = -1;
-    },
     async readTimesMs() {
       if (recordedFrames === 0) return [];
       const readBytes = recordedFrames * 16;
+      const encoder = device.createCommandEncoder({ label: 'glaze-webgpu-timestamp-resolve-encoder' });
+      encoder.resolveQuerySet(querySet, 0, recordedFrames * 2, resolveBuffer, 0);
+      encoder.copyBufferToBuffer(resolveBuffer, 0, readbackBuffer, 0, readBytes);
+      device.queue.submit([encoder.finish()]);
       const readMode = globalThis.GPUMapMode?.READ ?? MAP_MODE_READ;
       await readbackBuffer.mapAsync(readMode, 0, readBytes);
       const timestamps = new BigUint64Array(readbackBuffer.getMappedRange(0, readBytes));
@@ -377,6 +373,7 @@ export function createWebGpuGpuTimer(device, maxFrames = 512) {
       }
       readbackBuffer.unmap();
       recordedFrames = 0;
+      activeSlot = -1;
       return durations;
     },
     dispose() {

@@ -282,6 +282,7 @@ test('supportsWebGpuGlazeScene accepts Slice 4 HDR, IBL, alpha mask/blend, and L
   assert.equal(supportsWebGpuGlazeScene([opaquePart], { environment: { volumeFog: { density: 0.02 } } }).supported, false);
   assert.equal(supportsWebGpuGlazeScene([opaquePart], { environment: { areaLights: [{ position: [0, 2, 0], direction: [0, -1, 0], width: 1, height: 1 }] } }).supported, false);
   assert.equal(supportsWebGpuGlazeScene([{ ...opaquePart, skin: {}, morph: {} }]).supported, true);
+  assert.equal(supportsWebGpuGlazeScene([{ ...opaquePart, material: { ...opaquePart.material, tag: 'gltf' } }]).supported, true);
   assert.equal(supportsWebGpuGlazeScene([{ ...opaquePart, crowd: {} }]).supported, false);
 });
 
@@ -565,7 +566,7 @@ test('WebGPUGlazeRenderer supports compact HDR targets, GPU timestamps, and clea
     compactRenderer.render({ eye: [0, 1, 4], target: [0, 0, 0], fov: 45 });
     const gpuTimes = await compactRenderer.readGpuTimesMs();
     assert.deepEqual(gpuTimes, [0.5, 0.25]);
-    assert.equal(mock.created.queryResolves, 2);
+    assert.equal(mock.created.queryResolves, 1);
 
     compactRenderer.dispose();
     floatRenderer.dispose();

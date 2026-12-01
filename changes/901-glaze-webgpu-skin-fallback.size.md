@@ -1,1 +1,1 @@
-- entry:glaze-webgpu: adds GPU skinning and morph target deformation pipelines, static shadow map caching, and start-up selection with lazy WebGL2 fallback while keeping entry:core and all goal scenes at 0 B delta
+- entry:glaze-webgpu: adds GPU skinning and morph target deformation pipelines, compact `rg11b10ufloat` HDR targets, hardware GPU timestamp queries, static shadow map caching, and start-up selection with lazy WebGL2 fallback while keeping entry:core and all goal scenes at 0 B delta
