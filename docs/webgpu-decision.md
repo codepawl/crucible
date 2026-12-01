@@ -204,3 +204,35 @@ Slice 1 cleanup moved the shadow, sky, environment background, post, ambient occ
 Slice 2 extracted `src/webgpu-device.js` from `src/path-tracer-webgpu.js` so Glaze's upcoming WebGPU backend and Cook's WebGPU path tracer acquire and share one `GPUDevice`, coalescing concurrent acquisition, handling `device.lost` invalidation, and keeping 0 B impact on `entry:core`.
 
 Slice 3 (`src/glaze-backend-webgpu.js`, `src/glaze-webgpu-shaders.js`, `src/glaze-webgpu.js`, shipped as `@codepawlhq/crucible/addons/glaze-webgpu`) adds the real-time WebGPU Glaze backend for opaque PBR geometry, directional shadow depth pass with hardware `texture_depth_2d` 3x3 PCF, procedural world sky gradient, point and spot lights, `aces`/`agx`/`neutral`/`standard` view transforms, and 4x MSAA resolve onto the shared `GPUDevice` with 0 B impact on `entry:core`. Headless Chrome 156 on an RTX 3060 (`nvidia ampere`, `validationError: null`, `sharedDeviceOk: true`) measured LDR FLIP against `CrucibleRenderer` (WebGL2): `studio-shadow` 0.0020, `metallic-lights` 0.0020, and `world-sun` 0.0012. Transmissive blends, IBL/HDRI environments, clip planes, float HDR post, and WebGPU/WebGL2 user passes remain follow-up slices behind `supportsWebGpuGlazeScene`.
+
+Slice 4 (`src/glaze-webgpu-environment.js`, `src/glaze-backend-webgpu.js`, `src/glaze-webgpu-shaders.js`) extends the real-time WebGPU Glaze backend with:
+
+- HDRI IBL: float16 equirectangular upload, GGX specular mip chain and box downsampling, 128x128 BRDF LUT viewport pass, 66x32 seam-padded diffuse irradiance grid, bounce approximation, specular anti-aliasing, multiple-scattering gain, and blurred HDR background rendering.
+- HDR and FXAA post pass: `rgba16float` 4x MSAA color target resolving to `rgba16float`, followed by a full-screen FXAA luma edge post pass applying view transforms (`aces`, `agx`, `neutral`, `standard`) and 1/2.2 display encoding.
+- Alpha `mask` / `blend` and tinted shadows: cutout depth pass, `TranslucentOrder` back-to-front sorted draw runs, and `rgba16float` tinted shadow map with slope depth bias matching WebGL2 `polygonOffset(1, 1)` (`MIN` alpha depth, multiplicative `dst * src` RGB transmittance).
+- Runtime parity: dynamic `updateParts(parts)`, camera frustum culling and LOD level selection via indirect `visibleIndices` storage buffer, and `memoryReport()`.
+
+Setup (measured on Windows 11, RTX 3060 `nvidia ampere`, headless Chrome with `--enable-unsafe-webgpu`, `960x540`, `samples: 4`, `hdr: true`, `compactColor: false` so both WebGL2 and WebGPU render to `RGBA16F`, `glError: 0`, `validationError: null`, `sharedDeviceOk: true`, alternating warmup and synced `readPixels` vs `onSubmittedWorkDone` timing):
+
+Default-look reference scenes (LDR FLIP against WebGL2 `CrucibleRenderer`):
+
+| Scene | Mean FLIP | Draw calls (WebGPU) | Triangles |
+| --- | --- | --- | --- |
+| `shapes` | 0.0015 | 8 | 5,272 |
+| `corner` | 0.0013 | 6 | 5,064 |
+| `material-row` | 0.0025 | 6 | 39,948 |
+| `colonnade` | 0.0017 | 8 | 6,308 |
+
+Non-skinned `bench/runtime` scenes (LDR FLIP, median CPU submit, synced GPU frame time, and GPU memory):
+
+| Scene | Mean FLIP | WebGL2 CPU (ms) | WebGPU CPU (ms) | WebGL2 frame (ms) | WebGPU frame (ms) | WebGPU draws | Triangles | WebGPU memory (MB) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `instanced-objects` | 0.0129 | 0.62 | 0.46 | 1.13 | 3.14 | 4 | 49,848 | 44.72 |
+| `large-outdoor` | 0.0025 | 0.83 | 0.60 | 4.82 | 4.06 | 8 | 2,512,530 | 44.93 |
+| `many-materials` | 0.0126 | 0.23 | 0.16 | 1.84 | 3.05 | 6 | 925,452 | 44.05 |
+| `many-lights` | 0.0064 | 0.16 | 0.12 | 1.31 | 3.06 | 6 | 368,652 | 43.94 |
+| `transparency` | 0.0035 | 0.18 | 0.14 | 1.24 | 3.01 | 6 | 288,012 | 51.92 |
+| `moving-shadows` | 0.0054 | 0.13 | 0.09 | 0.69 | 2.98 | 4 | 6,012 | 43.93 |
+| `large-mesh` | 0.0011 | 0.10 | 0.08 | 0.64 | 2.98 | 4 | 1,046,528 | 71.87 |
+
+Skinning, morphs, clip planes, ambient occlusion, bloom, camera effects, cascaded/local shadows, and user passes remain behind `supportsWebGpuGlazeScene` for later slices.
