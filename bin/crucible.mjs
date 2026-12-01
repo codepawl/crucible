@@ -3,11 +3,13 @@
 import { existsSync } from 'node:fs';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { formatCliUpdateNotice, readCachedUpdate } from './crucible-update-check.mjs';
+import packageMetadata from '../package.json' with { type: 'json' };
 
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const BASE_USAGE = `Usage: crucible agent "<prompt>" [--scene <in.json>] [--out <out.json>] [--model <name>] [--max-turns <1..60>] [--backend cpu|gpu] [--jobs <dir>] [--json] [--quiet]
        crucible auth login [--no-browser] | status [--json] | logout
-       crucible doctor [--fix] [--json] [--cwd <path>]
+       crucible doctor [--fix] [--client <name>] [--json] [--cwd <path>]
        crucible init [<dir>] [--template showcase|addon] [--out <dir>] [--name <pkg-name>] [--force]
        crucible pack <scene.json> --out <dir> [--poster <picture.webp> | --no-poster] [--poster-size <w>x<h>] [--runtime <crucible-scene.js>]
        crucible packs add|list|remove [<name>]`;
@@ -122,5 +124,16 @@ async function main(argumentList) {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  process.exitCode = await main(process.argv.slice(2));
+  const argumentList = process.argv.slice(2);
+  const exitCode = await main(argumentList);
+  process.exitCode = exitCode;
+  const command = argumentList[0];
+  const suppressNotice = command === 'doctor' || command === '--help' || command === '-h'
+    || argumentList.includes('--json') || argumentList.includes('--quiet');
+  if (!suppressNotice && exitCode === 0) {
+    const update = readCachedUpdate({ currentVersion: packageMetadata.version });
+    if (update) {
+      console.error(formatCliUpdateNotice(update));
+    }
+  }
 }

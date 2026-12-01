@@ -3,11 +3,11 @@ import { loadPreviewPage } from './agent-page-load.mjs';
 import { withSnapshotSkyColors } from './snapshot-sky-colors.mjs';
 import { previewCallTimeoutMs, recipeHasGridVolume, operationsAddGridVolume, payloadAssetBytes, slowAssetsNote } from './agent-evaluation-timeout.mjs';
 import { createHash, randomUUID, randomBytes } from 'node:crypto';
-import { existsSync } from 'node:fs';
-import { totalmem } from 'node:os';
+import { existsSync, readFileSync } from 'node:fs';
+import { homedir, totalmem } from 'node:os';
 import { sampleBrowserHeap, memoryGuardLimits, exceedsMemoryGuard, memoryGuardMessage, createNativeMemoryAllowance } from './agent-memory-guard.mjs';
 import { lstat, mkdir, readdir, readFile, rm, unlink, writeFile } from 'node:fs/promises';
-import { dirname, isAbsolute, join } from 'node:path';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import packageMetadata from '../package.json' with { type: 'json' };
@@ -239,6 +239,81 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
   let estimateForNextJob;
   let gpuTracerWarm = false;
   let softwareWebGlFallback = false;
+  let cachedNativeCookAvailable;
+  let cachedSkillSyncMismatch;
+  function resolveBundledPackageRoot() {
+    let candidate = dirname(fileURLToPath(import.meta.url));
+    for (let depth = 0; depth < 4; depth += 1) {
+      if (existsSync(join(candidate, 'package.json'))) return candidate;
+      const parent = dirname(candidate);
+      if (parent === candidate) break;
+      candidate = parent;
+    }
+    return null;
+  }
+  function detectNativeCookAvailable() {
+    if (cachedNativeCookAvailable !== undefined) return cachedNativeCookAvailable;
+    if (process.env.COOK_DISABLE === '1' || process.env.JS67_NATIVE_TRACER === 'off') {
+      cachedNativeCookAvailable = false;
+      return cachedNativeCookAvailable;
+    }
+    const overridePath = process.env.COOK_ADDON_PATH;
+    if (overridePath) {
+      cachedNativeCookAvailable = existsSync(overridePath);
+      return cachedNativeCookAvailable;
+    }
+    try {
+      const requireFromHere = createRequire(import.meta.url);
+      const cookDirectory = dirname(requireFromHere.resolve('@codepawlhq/cook/package.json'));
+      cachedNativeCookAvailable = existsSync(join(cookDirectory, 'build', 'render-native.node'))
+        || existsSync(join(cookDirectory, 'build', 'Release'))
+        || existsSync(join(cookDirectory, 'native'));
+    } catch {
+      cachedNativeCookAvailable = false;
+    }
+    return cachedNativeCookAvailable;
+  }
+  function detectSkillSyncMismatch() {
+    if (cachedSkillSyncMismatch !== undefined) return cachedSkillSyncMismatch;
+    const bundledRoot = resolveBundledPackageRoot();
+    if (!bundledRoot) {
+      cachedSkillSyncMismatch = null;
+      return cachedSkillSyncMismatch;
+    }
+    const home = homedir();
+    const skillRoots = [
+      join(process.cwd(), '.claude', 'skills'),
+      join(process.cwd(), '.agents', 'skills'),
+      join(home, '.claude', 'skills'),
+      join(home, '.gemini', 'config', 'skills'),
+      join(home, '.agents', 'skills'),
+    ];
+    const mismatched = [];
+    for (const skillName of ['build-crucible-scene', 'render-crucible-media']) {
+      const bundledSkillPath = join(bundledRoot, 'skills', skillName, 'SKILL.md');
+      if (!existsSync(bundledSkillPath)) continue;
+      let bundledText;
+      try {
+        bundledText = readFileSync(bundledSkillPath, 'utf8');
+      } catch {
+        continue;
+      }
+      for (const rootPath of skillRoots) {
+        const installedSkillPath = join(rootPath, skillName, 'SKILL.md');
+        if (!existsSync(installedSkillPath)) continue;
+        try {
+          if (readFileSync(installedSkillPath, 'utf8') !== bundledText) {
+            mismatched.push(skillName);
+            break;
+          }
+        } catch {
+          // Ignore unreadable user skill files.
+        }
+      }
+    }
+    cachedSkillSyncMismatch = mismatched.length > 0 ? `${mismatched.join(', ')} differ from ${packageMetadata.version}` : null;
+    return cachedSkillSyncMismatch;
+  }
   function recordRendererGraphics(graphics) {
     if (backend === 'gpu' && typeof graphics === 'string' && /swiftshader|llvmpipe|software/i.test(graphics)) {
       softwareWebGlFallback = true;
@@ -251,8 +326,9 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
       totalMemoryBytes,
       assetsConfigured: Boolean(assetRoot),
       jobsConfigured: Boolean(jobRoot),
-      packsConfigured: Boolean(packsRoot),
+      nativeCookAvailable: detectNativeCookAvailable(),
       softwareWebGl: softwareWebGlFallback,
+      skillSyncMismatch: detectSkillSyncMismatch(),
     });
   }
   async function readRenderHistory() {
