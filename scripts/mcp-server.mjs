@@ -44,7 +44,7 @@ import { MAX_POINT_LIGHTS, MAX_SPOT_LIGHTS, MAX_AREA_LIGHTS } from '../src/light
 import { MINIMUM_SPOT_ANGLE, MAXIMUM_SPOT_ANGLE, spotAngleExpectation } from '../src/spot-angle-advice.js';
 import { annotateViewHtml, clientSupportsMcpApps, ANNOTATE_VIEW_URI, MCP_APPS_MIME_TYPE } from './annotate-app-view.mjs';
 import { loadAskUserFixture, describeAskUserFixture } from './ask-user-fixture.mjs';
-import { MCP_OPTION_NAMES, mcpOptionSummary } from '../bin/crucible-mcp-flags.mjs';
+import { MCP_OPTION_NAMES, MCP_TOOL_PRESETS, MCP_TOOL_PRESET_NAMES, mcpOptionSummary } from '../bin/crucible-mcp-flags.mjs';
 import { resolvePacksOption } from '../bin/crucible-pack-folder.mjs';
 import { FOLDED_APPLY_OPERATION_TYPES } from '../src/apply-operation-notes.js';
 import { FIT_PARAMETER_NAMES } from '../src/look-fit-parameters.js';
@@ -1117,14 +1117,26 @@ const TOOL_TITLES = {
 const INTERNAL_TOOLS = new Set(['scene_ask_user_submit']);
 export const SELECTABLE_TOOL_NAMES = Object.freeze(Object.keys(TOOL_TITLES).filter(name => !INTERNAL_TOOLS.has(name)));
 
-// Returns the tool names of a --tools value, or undefined for every tool.
+// Returns the tool names of a --tools value (expanding presets), or undefined for every tool.
 export function parseToolSelection(value) {
   if (value === undefined) return undefined;
-  const names = [...new Set(String(value).split(',').map(name => name.trim()).filter(Boolean))];
-  const unknown = names.filter(name => !SELECTABLE_TOOL_NAMES.includes(name));
+  const tokens = [...new Set(String(value).split(',').map(name => name.trim()).filter(Boolean))];
+  const unknown = tokens.filter(token => !MCP_TOOL_PRESET_NAMES.includes(token) && !SELECTABLE_TOOL_NAMES.includes(token));
   if (unknown.length > 0) {
-    throw new Error(`--tools names unknown tools: ${unknown.join(', ')}. Pass a comma-separated list of: ${SELECTABLE_TOOL_NAMES.join(', ')}.`);
+    throw new Error(`--tools names unknown tools: ${unknown.join(', ')}. Pass a comma-separated list of: ${SELECTABLE_TOOL_NAMES.join(', ')}, or presets (${MCP_TOOL_PRESET_NAMES.join(', ')}).`);
   }
+  if (tokens.includes('full')) {
+    return undefined;
+  }
+  const expanded = [];
+  for (const token of tokens) {
+    if (Object.hasOwn(MCP_TOOL_PRESETS, token)) {
+      expanded.push(...MCP_TOOL_PRESETS[token]);
+    } else {
+      expanded.push(token);
+    }
+  }
+  const names = [...new Set(expanded)];
   if (!names.includes('scene_capabilities')) {
     throw new Error('--tools must include scene_capabilities: the other tools point to it for the fields they take. Add it to the list.');
   }

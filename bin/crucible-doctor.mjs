@@ -17,6 +17,7 @@ import {
   resolveClientTarget,
 } from './crucible-doctor-clients.mjs';
 import { defaultPacksFolder } from './crucible-pack-folder.mjs';
+import { resolveConfigDirectory } from './crucible-auth-store.mjs';
 import { readMcpStatus } from './crucible-mcp-status.mjs';
 import { startUpdateCheck, updateCachePath, updateCheckDisabled } from './crucible-update-check.mjs';
 import packageMetadata from '../package.json' with { type: 'json' };
@@ -25,6 +26,16 @@ const execFileAsync = promisify(execFile);
 const MINIMUM_NODE_VERSION = Object.freeze([20, 19, 0]);
 const REQUIRED_SKILL_NAMES = Object.freeze(['build-crucible-scene', 'render-crucible-media']);
 const OPTIONAL_PACKAGES = Object.freeze(['draco3d', 'three', '@codepawlhq/cook', 'playwright-core']);
+const AI_KEY_ENV_NAMES = Object.freeze([
+  'CRUCIBLE_AGENT_TOKEN',
+  'CRUCIBLE_AI_API_KEY',
+  'OPENAI_API_KEY',
+  'ANTHROPIC_API_KEY',
+  'OPENROUTER_API_KEY',
+  'GEMINI_API_KEY',
+  'GROQ_API_KEY',
+  'CEREBRAS_API_KEY',
+]);
 const DOCTOR_USAGE = `Usage: crucible doctor [--fix] [--client <name>] [--json] [--cwd <path>]
 
 Audits Node.js, Chrome/Chromium, 9 MCP client configs + Claude plugin, MCP startup probe,
@@ -772,6 +783,76 @@ async function defaultCheckVersion({ currentVersion, environment }) {
   };
 }
 
+function readJsonQuietly(filePath) {
+  try {
+    if (!existsSync(filePath)) return null;
+    const parsed = JSON.parse(readFileSync(filePath, 'utf8'));
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Check whether built-in `crucible agent` auth or provider routing credentials are ready (never logs secrets). */
+export function checkBuiltInAiReadiness({
+  environment = process.env,
+  platform = process.platform,
+  homeDirectory = homedir(),
+} = {}) {
+  const configDirectory = resolveConfigDirectory({ environment, platform, homeDirectory });
+  const authSession = readJsonQuietly(join(configDirectory, 'auth.json'));
+  const providersConfig = readJsonQuietly(join(configDirectory, 'providers.json'));
+  const hasOAuthToken = typeof authSession?.accessToken === 'string' && authSession.accessToken.trim().length > 0;
+  const customProviderNames = providersConfig?.providers && typeof providersConfig.providers === 'object' && !Array.isArray(providersConfig.providers)
+    ? Object.keys(providersConfig.providers)
+    : [];
+  const defaultProvider = typeof providersConfig?.defaultProvider === 'string' && providersConfig.defaultProvider.trim()
+    ? providersConfig.defaultProvider.trim()
+    : null;
+  const configuredEnvNames = AI_KEY_ENV_NAMES.filter(name => typeof environment?.[name] === 'string' && environment[name].trim().length > 0);
+  const envProvider = typeof environment?.CRUCIBLE_AI_PROVIDER === 'string' ? environment.CRUCIBLE_AI_PROVIDER.trim() : '';
+  const envBaseUrl = typeof environment?.CRUCIBLE_AI_BASE_URL === 'string' ? environment.CRUCIBLE_AI_BASE_URL.trim() : '';
+
+  const sources = [];
+  if (hasOAuthToken) {
+    sources.push('Crucible OAuth session');
+  }
+  if (defaultProvider && defaultProvider !== 'crucible') {
+    sources.push(`default provider "${defaultProvider}"`);
+  }
+  if (customProviderNames.length > 0) {
+    sources.push(`${customProviderNames.length} custom provider(s) (${customProviderNames.join(', ')})`);
+  }
+  if (envProvider) {
+    sources.push(`CRUCIBLE_AI_PROVIDER=${envProvider}`);
+  }
+  if (envBaseUrl) {
+    sources.push('CRUCIBLE_AI_BASE_URL set');
+  }
+  if (configuredEnvNames.length > 0) {
+    sources.push(`env keys: ${configuredEnvNames.join(', ')}`);
+  }
+
+  if (sources.length > 0) {
+    return {
+      id: 'built-in-ai',
+      status: 'ok',
+      title: 'Built-in AI CLI and routing',
+      detail: sources.join('; '),
+      impact: null,
+      fix: null,
+    };
+  }
+  return {
+    id: 'built-in-ai',
+    status: 'info',
+    title: 'Built-in AI CLI and routing',
+    detail: 'Not configured (optional for external MCP clients)',
+    impact: null,
+    fix: 'Run "npx crucible auth login" for 250 free credits, or configure a provider with "npx crucible providers list".',
+  };
+}
+
 /** Run all Crucible environment, MCP config, live probe, runtime activity, directory, memory, package, skill, and version checks. */
 export async function runDoctorChecks({
   environment = process.env,
@@ -829,6 +910,7 @@ export async function runDoctorChecks({
     checkMemoryPrerequisite({ discoveredEntries, totalMemoryBytes, recommendedMiB }),
     checkOptionalPackagesPrerequisite({ resolvePackage, packageRoot, environment }),
     skillsResult,
+    checkBuiltInAiReadiness({ environment, platform, homeDirectory }),
     versionResult,
   ];
 

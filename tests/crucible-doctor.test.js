@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import {
   applyDoctorFixes,
+  checkBuiltInAiReadiness,
   formatDoctorReport,
   parseDoctorArguments,
   probeMcpServer,
@@ -353,5 +354,43 @@ test('crucible doctor --fix creates project .mcp.json cleanly when no client con
     assert.ok(projectMcp.mcpServers['crucible-scene'].args.includes('--backend'));
     assert.ok(projectMcp.mcpServers['crucible-scene'].args.includes('--jobs'));
     assert.ok(existsSync(join(workingDirectory, '.crucible', 'jobs')));
+  });
+});
+
+test('checkBuiltInAiReadiness reports info when unconfigured and ok for auth/providers/env without leaking secrets', async () => {
+  await makeTempWorkspace(async ({ root, homeDirectory }) => {
+    const configDir = join(root, 'crucible-config');
+    const unconfigured = checkBuiltInAiReadiness({
+      homeDirectory,
+      environment: { CRUCIBLE_CONFIG_DIR: configDir },
+    });
+    assert.equal(unconfigured.id, 'built-in-ai');
+    assert.equal(unconfigured.status, 'info');
+    assert.match(unconfigured.fix, /crucible auth login/);
+
+    await mkdir(configDir, { recursive: true });
+    await writeFile(join(configDir, 'auth.json'), JSON.stringify({ accessToken: 'secret-oauth-jwt-value' }));
+    await writeFile(join(configDir, 'providers.json'), JSON.stringify({
+      defaultProvider: 'partner',
+      providers: {
+        partner: { baseUrl: 'https://partner.example/v1', format: 'openai', apiKeyEnv: 'PARTNER_KEY' },
+      },
+    }));
+
+    const configured = checkBuiltInAiReadiness({
+      homeDirectory,
+      environment: {
+        CRUCIBLE_CONFIG_DIR: configDir,
+        OPENROUTER_API_KEY: 'secret-openrouter-value',
+      },
+    });
+    assert.equal(configured.status, 'ok');
+    assert.match(configured.detail, /Crucible OAuth session/);
+    assert.match(configured.detail, /default provider "partner"/);
+    assert.match(configured.detail, /1 custom provider\(s\) \(partner\)/);
+    assert.match(configured.detail, /OPENROUTER_API_KEY/);
+    const serialized = JSON.stringify(configured);
+    assert.equal(serialized.includes('secret-oauth-jwt-value'), false);
+    assert.equal(serialized.includes('secret-openrouter-value'), false);
   });
 });
