@@ -1,34 +1,18 @@
 // Zero-dependency stdio JSON-RPC 2.0 MCP client for `crucible agent`.
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { MCP_TOOL_PRESETS, MCP_TOOL_PRESET_NAMES } from './crucible-mcp-flags.mjs';
 
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DEFAULT_REQUEST_TIMEOUT_MS = 120 * 1000;
 const DEFAULT_SHUTDOWN_TIMEOUT_MS = 5 * 1000;
 const MAX_STDERR_BYTES = 8192;
+const VALID_TOOL_NAME_PATTERN = /^[a-z][a-z0-9_]*$/;
 
-export const CORE_TOOL_NAMES = Object.freeze([
-  'scene_capabilities',
-  'scene_create',
-  'scene_apply',
-  'scene_inspect',
-  'scene_look',
-  'mesh_inspect',
-  'mesh_edit',
-  'scene_checkpoint',
-  'scene_restore',
-  'scene_review',
-  'scene_export_recipe',
-  'scene_dispose',
-  'scene_asset_catalog',
-  'scene_create_asset',
-  'scene_ask_user',
-]);
-
-const CORE_TOOL_SET = new Set(CORE_TOOL_NAMES);
+export const CORE_TOOL_NAMES = MCP_TOOL_PRESETS.core;
 
 export const MUTATING_TOOL_NAMES = new Set([
   'scene_create',
@@ -39,20 +23,74 @@ export const MUTATING_TOOL_NAMES = new Set([
   'mesh_stack',
 ]);
 
-export async function writeJsonAtomically(filePath, value) {
+async function writeContentsAtomically(filePath, content, encoding) {
   const resolvedPath = resolve(filePath);
   const directory = dirname(resolvedPath);
   await mkdir(directory, { recursive: true });
   const temporaryPath = join(directory, `.${basename(resolvedPath)}.${process.pid}-${randomUUID()}.tmp`);
-  const serialized = `${JSON.stringify(value, null, 2)}\n`;
   try {
-    await writeFile(temporaryPath, serialized, 'utf8');
+    if (encoding) {
+      await writeFile(temporaryPath, content, encoding);
+    } else {
+      await writeFile(temporaryPath, content);
+    }
     await rename(temporaryPath, resolvedPath);
   } catch (error) {
     await rm(temporaryPath, { force: true }).catch(() => {});
     throw error;
   }
   return resolvedPath;
+}
+
+export async function writeJsonAtomically(filePath, value) {
+  return writeContentsAtomically(filePath, `${JSON.stringify(value, null, 2)}\n`, 'utf8');
+}
+
+export async function writeBytesAtomically(filePath, bytes) {
+  return writeContentsAtomically(filePath, bytes);
+}
+
+/** Expand a `--tools` preset or comma-separated tool list for `crucible agent`. */
+export function resolveAgentToolSelection(toolsSpecification = 'core') {
+  const rawTokens = Array.isArray(toolsSpecification)
+    ? toolsSpecification.map(entry => String(entry).trim())
+    : String(toolsSpecification).split(',').map(entry => entry.trim());
+  if (rawTokens.some(token => token.length === 0)) {
+    throw new TypeError(`--tools must name a preset (${MCP_TOOL_PRESET_NAMES.join(', ')}) or comma-separated tool names; got "${toolsSpecification}".`);
+  }
+  const tokens = [...new Set(rawTokens)];
+  if (tokens.includes('full')) {
+    return {
+      spec: 'full',
+      allowAll: true,
+      allowedNames: null,
+    };
+  }
+  const expanded = [];
+  const seen = new Set();
+  for (const token of tokens) {
+    if (Object.hasOwn(MCP_TOOL_PRESETS, token)) {
+      for (const presetToolName of MCP_TOOL_PRESETS[token]) {
+        if (!seen.has(presetToolName)) {
+          seen.add(presetToolName);
+          expanded.push(presetToolName);
+        }
+      }
+      continue;
+    }
+    if (!VALID_TOOL_NAME_PATTERN.test(token)) {
+      throw new TypeError(`--tools: invalid tool or preset "${token}". Use presets (${MCP_TOOL_PRESET_NAMES.join(', ')}) or snake_case MCP tool names.`);
+    }
+    if (!seen.has(token)) {
+      seen.add(token);
+      expanded.push(token);
+    }
+  }
+  return {
+    spec: tokens.join(','),
+    allowAll: false,
+    allowedNames: Object.freeze(expanded),
+  };
 }
 
 export function parseToolResultPayload(result) {
@@ -84,27 +122,34 @@ export function extractToolErrorText(result) {
   return textParts.join('\n') || 'MCP tool call failed.';
 }
 
-export function toAnthropicToolDefinitions(mcpTools) {
+export function toAnthropicToolDefinitions(mcpTools, allowedToolNames = CORE_TOOL_NAMES) {
   const list = Array.isArray(mcpTools) ? mcpTools : [];
+  const toDefinition = tool => ({
+    name: tool.name,
+    description: typeof tool.description === 'string' ? tool.description : '',
+    input_schema: tool.inputSchema && typeof tool.inputSchema === 'object'
+      ? tool.inputSchema
+      : { type: 'object', properties: {} },
+  });
+  if (allowedToolNames === null) {
+    return list
+      .filter(tool => tool && typeof tool.name === 'string' && tool.name.length > 0)
+      .map(toDefinition);
+  }
+  const allowedSet = new Set(allowedToolNames);
   const byName = new Map();
   for (const tool of list) {
-    if (tool && typeof tool.name === 'string' && CORE_TOOL_SET.has(tool.name)) {
+    if (tool && typeof tool.name === 'string' && allowedSet.has(tool.name)) {
       byName.set(tool.name, tool);
     }
   }
   const definitions = [];
-  for (const name of CORE_TOOL_NAMES) {
+  for (const name of allowedToolNames) {
     const tool = byName.get(name);
     if (!tool) {
       continue;
     }
-    definitions.push({
-      name: tool.name,
-      description: typeof tool.description === 'string' ? tool.description : '',
-      input_schema: tool.inputSchema && typeof tool.inputSchema === 'object'
-        ? tool.inputSchema
-        : { type: 'object', properties: {} },
-    });
+    definitions.push(toDefinition(tool));
   }
   return definitions;
 }
@@ -140,6 +185,12 @@ export function buildOpeningSceneDigest({ scenePath, createResult, recipe }) {
 export async function createCrucibleMcpClient({
   backend,
   jobsDir,
+  tools: toolsOption = 'core',
+  assetsDir,
+  packsDir,
+  audioDir,
+  memoryMiB,
+  gpuQueue,
   serverCommand = process.execPath,
   serverArgs,
   cwd = process.cwd(),
@@ -148,12 +199,18 @@ export async function createCrucibleMcpClient({
   shutdownTimeoutMs = DEFAULT_SHUTDOWN_TIMEOUT_MS,
   spawnImplementation = spawn,
 } = {}) {
+  const toolSelection = resolveAgentToolSelection(toolsOption);
   const defaultArgs = [
     join(packageRoot, 'bin', 'crucible-mcp.mjs'),
     ...(backend ? ['--backend', backend] : []),
     ...(jobsDir ? ['--jobs', resolve(jobsDir)] : []),
+    ...(assetsDir ? ['--assets', resolve(assetsDir)] : []),
+    ...(packsDir ? ['--packs', packsDir === 'none' ? 'none' : resolve(packsDir)] : []),
+    ...(audioDir ? ['--audio', resolve(audioDir)] : []),
+    ...(memoryMiB !== undefined && memoryMiB !== null ? ['--memory', String(memoryMiB)] : []),
+    ...(gpuQueue ? ['--gpu-queue', gpuQueue] : []),
     '--tools',
-    CORE_TOOL_NAMES.join(','),
+    toolSelection.allowAll ? 'full' : toolSelection.allowedNames.join(','),
   ];
   const child = spawnImplementation(serverCommand, serverArgs ?? defaultArgs, {
     cwd,
@@ -314,10 +371,15 @@ export async function createCrucibleMcpClient({
     });
     notify('notifications/initialized');
     const listResponse = await request('tools/list', {});
-    rawTools = Array.isArray(listResponse?.tools)
-      ? listResponse.tools.filter(tool => tool && CORE_TOOL_SET.has(tool.name))
-      : [];
-    tools = toAnthropicToolDefinitions(rawTools);
+    const listedTools = Array.isArray(listResponse?.tools) ? listResponse.tools : [];
+    if (toolSelection.allowAll) {
+      rawTools = listedTools.filter(tool => tool && typeof tool.name === 'string' && tool.name.length > 0);
+      tools = toAnthropicToolDefinitions(rawTools, null);
+    } else {
+      const allowedSet = new Set(toolSelection.allowedNames);
+      rawTools = listedTools.filter(tool => tool && allowedSet.has(tool.name));
+      tools = toAnthropicToolDefinitions(rawTools, toolSelection.allowedNames);
+    }
   } catch (error) {
     await close();
     throw error;
@@ -366,12 +428,65 @@ export async function createCrucibleMcpClient({
     return { outPath: writtenPath, recipe, revision: payload?.revision ?? null };
   };
 
+  const renderPreview = async (outPngPath, { sessionId } = {}) => {
+    const lookArguments = sessionId ? { sessionId } : {};
+    const lookResult = await callTool('scene_look', lookArguments);
+    if (lookResult?.isError) {
+      throw new Error(`Failed to render preview: ${extractToolErrorText(lookResult)}`);
+    }
+    const blocks = Array.isArray(lookResult?.content) ? lookResult.content : [];
+    const imageBlock = blocks.find(block => block?.type === 'image' && typeof block.data === 'string' && block.data.length > 0);
+    if (!imageBlock) {
+      throw new Error('scene_look did not return an image to write for --render.');
+    }
+    const bytes = Buffer.from(imageBlock.data, 'base64');
+    const writtenPath = await writeBytesAtomically(outPngPath, bytes);
+    return { outPath: writtenPath, bytes: bytes.length };
+  };
+
+  const exportGlb = async (outGlbPath, { sessionId } = {}) => {
+    const glbArguments = sessionId ? { sessionId } : {};
+    const glbResult = await callTool('scene_export_glb', glbArguments);
+    if (glbResult?.isError) {
+      throw new Error(`Failed to export GLB: ${extractToolErrorText(glbResult)}`);
+    }
+    const payload = parseToolResultPayload(glbResult);
+    if (typeof payload?.path !== 'string' || !payload.path) {
+      throw new Error('scene_export_glb did not return an exported file path.');
+    }
+    const bytes = await readFile(payload.path);
+    const writtenPath = await writeBytesAtomically(outGlbPath, bytes);
+    return { outPath: writtenPath, bytes: bytes.length, sha256: payload.sha256 ?? null };
+  };
+
+  const exportWeb = async (outWebDirectory, { sessionId } = {}) => {
+    const webArguments = sessionId ? { sessionId } : {};
+    const webResult = await callTool('scene_export_web', webArguments);
+    if (webResult?.isError) {
+      throw new Error(`Failed to export web build: ${extractToolErrorText(webResult)}`);
+    }
+    const payload = parseToolResultPayload(webResult);
+    const sourceDirectory = typeof payload?.directory === 'string' && payload.directory
+      ? payload.directory
+      : (typeof payload?.entry === 'string' && payload.entry ? dirname(payload.entry) : null);
+    if (!sourceDirectory) {
+      throw new Error('scene_export_web did not return an exported directory path.');
+    }
+    const targetDirectory = resolve(outWebDirectory);
+    await mkdir(targetDirectory, { recursive: true });
+    await cp(sourceDirectory, targetDirectory, { recursive: true, force: true });
+    return { outPath: targetDirectory, entry: join(targetDirectory, 'index.html') };
+  };
+
   return {
     tools,
     rawTools,
     callTool,
     openScene,
     exportAndWriteRecipe,
+    renderPreview,
+    exportGlb,
+    exportWeb,
     close,
   };
 }

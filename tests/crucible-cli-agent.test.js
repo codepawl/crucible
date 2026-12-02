@@ -1,19 +1,25 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Readable } from 'node:stream';
 import {
   DEFAULT_MAX_TOKENS,
   MODEL_ALIASES,
+  OMITTED_IMAGE_PLACEHOLDER,
+  loadAgentSessionFile,
   parseAgentArguments,
+  pruneOlderImagesInMessages,
   resolveModelId,
   runAgentCommand,
 } from '../bin/crucible-agent.mjs';
 import {
   CORE_TOOL_NAMES,
   createCrucibleMcpClient,
+  resolveAgentToolSelection,
 } from '../bin/crucible-mcp-client.mjs';
 import { addProviderProfile } from '../bin/crucible-ai-providers.mjs';
 import { ACCOUNTS_WEB_URL } from '../bin/crucible-auth.mjs';
@@ -38,7 +44,8 @@ function readRequestBody(request) {
 async function writeMockMcpServer(directory) {
   const scriptPath = join(directory, 'mock-mcp-server.mjs');
   const scriptSource = `
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 let buffer = '';
 let currentRecipe = null;
 let revision = 0;
@@ -49,8 +56,9 @@ function send(message) {
 
 const ALL_TOOLS = [
   'scene_capabilities', 'scene_create', 'scene_apply', 'scene_inspect', 'scene_look',
-  'mesh_inspect', 'mesh_edit', 'scene_checkpoint', 'scene_restore', 'scene_review',
-  'scene_export_recipe', 'scene_dispose', 'scene_asset_catalog', 'scene_create_asset', 'scene_ask_user',
+  'mesh_inspect', 'mesh_edit', 'mesh_stack', 'scene_checkpoint', 'scene_restore', 'scene_review',
+  'scene_export_recipe', 'scene_export_glb', 'scene_export_web', 'scene_dispose',
+  'scene_asset_catalog', 'scene_create_asset', 'scene_ask_user',
   'scene_render_submit', 'extra_unlisted_tool'
 ].map(name => ({
   name,
@@ -119,6 +127,18 @@ process.stdin.on('data', chunk => {
         send({ jsonrpc: '2.0', id: request.id, result: { content: [{ type: 'text', text: JSON.stringify(payload) }], structuredContent: payload } });
       } else if (toolName === 'scene_inspect') {
         const payload = { sessionId: 'session-mock-1', revision, callCount: toolArguments.tag ?? 'ok' };
+        send({ jsonrpc: '2.0', id: request.id, result: { content: [{ type: 'text', text: JSON.stringify(payload) }], structuredContent: payload } });
+      } else if (toolName === 'scene_export_glb') {
+        const glbPath = join(${JSON.stringify(directory)}, 'mock-export.glb');
+        writeFileSync(glbPath, Buffer.from('glTF-mock-binary'));
+        const payload = { path: glbPath, byteLength: 16, sha256: 'abc123' };
+        send({ jsonrpc: '2.0', id: request.id, result: { content: [{ type: 'text', text: JSON.stringify(payload) }], structuredContent: payload } });
+      } else if (toolName === 'scene_export_web') {
+        const webDir = join(${JSON.stringify(directory)}, 'mock-web-build');
+        mkdirSync(webDir, { recursive: true });
+        writeFileSync(join(webDir, 'index.html'), '<!doctype html><title>Mock</title>');
+        writeFileSync(join(webDir, 'game.json'), JSON.stringify({ ok: true }));
+        const payload = { sessionId: 'session-mock-1', revision, entry: join(webDir, 'index.html') };
         send({ jsonrpc: '2.0', id: request.id, result: { content: [{ type: 'text', text: JSON.stringify(payload) }], structuredContent: payload } });
       } else {
         const payload = { ok: true, toolName };
@@ -751,6 +771,364 @@ test('crucible agent returns malformed OpenAI tool JSON errors for self-correcti
       new Promise(resolveClose => failingPrimary.close(resolveClose)),
       new Promise(resolveClose => recoveringSecondary.close(resolveClose)),
     ]);
+    await rm(temporaryDirectory, { recursive: true, force: true });
+  }
+});
+
+test('resolveAgentToolSelection and parseAgentArguments support presets, MCP forwarding flags, sessions, and direct exports', () => {
+  const coreSelection = resolveAgentToolSelection('core');
+  assert.equal(coreSelection.allowAll, false);
+  assert.equal(coreSelection.allowedNames.length, 15);
+
+  const exportSelection = resolveAgentToolSelection('export');
+  assert.equal(exportSelection.allowAll, false);
+  assert.equal(exportSelection.allowedNames.includes('scene_export_glb'), true);
+  assert.equal(exportSelection.allowedNames.includes('scene_export_web'), true);
+
+  const mixedSelection = resolveAgentToolSelection('core,scene_export_glb,scene_export_glb');
+  assert.equal(mixedSelection.allowedNames.length, 16);
+
+  const fullSelection = resolveAgentToolSelection('full');
+  assert.equal(fullSelection.allowAll, true);
+  assert.equal(fullSelection.allowedNames, null);
+
+  assert.throws(() => resolveAgentToolSelection(''), /--tools must name a preset/);
+  assert.throws(() => resolveAgentToolSelection('BadToolName'), /invalid tool or preset/);
+
+  const parsed = parseAgentArguments([
+    '--prompt-file', 'prompt.txt',
+    '--tools', 'modeling',
+    '--assets', 'my-assets',
+    '--packs', 'none',
+    '--audio', 'my-audio',
+    '--memory', '512',
+    '--gpu-queue', 'gpu-lock.sh',
+    '--max-images', '3',
+    '--session', 'session.json',
+    '--render', 'preview.png',
+    '--export-glb', 'out.glb',
+    '--export-web', 'dist-web',
+  ]);
+  assert.equal(parsed.prompt, null);
+  assert.equal(parsed.promptFile, 'prompt.txt');
+  assert.equal(parsed.tools, 'modeling');
+  assert.equal(parsed.assets, 'my-assets');
+  assert.equal(parsed.packs, 'none');
+  assert.equal(parsed.audio, 'my-audio');
+  assert.equal(parsed.memory, 512);
+  assert.equal(parsed.gpuQueue, 'gpu-lock.sh');
+  assert.equal(parsed.maxImages, 3);
+  assert.match(parsed.sessionPath, /session\.json$/);
+  assert.match(parsed.renderPath, /preview\.png$/);
+  assert.match(parsed.exportGlbPath, /out\.glb$/);
+  assert.match(parsed.exportWebPath, /dist-web$/);
+
+  const stdinPrompt = parseAgentArguments(['--prompt-file', '-']);
+  assert.equal(stdinPrompt.promptFile, '-');
+
+  assert.throws(() => parseAgentArguments(['Inline prompt', '--prompt-file', 'file.txt']), /not both/);
+  assert.throws(() => parseAgentArguments(['Prompt', '--memory', '16']), /from 32 to 4096/);
+  assert.throws(() => parseAgentArguments(['Prompt', '--max-images', '11']), /from 0 to 10/);
+  assert.throws(() => parseAgentArguments(['Prompt', '--tools', 'Bad-Name']), /invalid tool or preset/);
+});
+
+test('createCrucibleMcpClient forwards runtime flags and honors expanded --tools presets', async () => {
+  const temporaryDirectory = await createTempDirectory('crucible-mcp-forward-');
+  const mockMcpPath = await writeMockMcpServer(temporaryDirectory);
+  const { spawn } = await import('node:child_process');
+  const spawnedArgs = [];
+
+  try {
+    const client = await createCrucibleMcpClient({
+      backend: 'cpu',
+      jobsDir: join(temporaryDirectory, 'jobs'),
+      tools: 'export',
+      assetsDir: join(temporaryDirectory, 'assets'),
+      packsDir: 'none',
+      audioDir: join(temporaryDirectory, 'audio'),
+      memoryMiB: 768,
+      gpuQueue: 'gpu-lock.sh',
+      spawnImplementation: (command, argumentsList, spawnOptions) => {
+        spawnedArgs.push(...argumentsList);
+        return spawn(command, [mockMcpPath], spawnOptions);
+      },
+    });
+    try {
+      const toolFlagIndex = spawnedArgs.indexOf('--tools');
+      assert.notEqual(toolFlagIndex, -1);
+      assert.equal(spawnedArgs.includes('--assets'), true);
+      assert.equal(spawnedArgs[spawnedArgs.indexOf('--packs') + 1], 'none');
+      assert.equal(spawnedArgs.includes('--audio'), true);
+      assert.equal(spawnedArgs[spawnedArgs.indexOf('--memory') + 1], '768');
+      assert.equal(spawnedArgs[spawnedArgs.indexOf('--gpu-queue') + 1], 'gpu-lock.sh');
+      assert.equal(client.tools.some(tool => tool.name === 'mesh_stack'), true);
+      assert.equal(client.tools.some(tool => tool.name === 'scene_export_glb'), true);
+      assert.equal(client.tools.some(tool => tool.name === 'scene_render_submit'), false);
+    } finally {
+      await client.close();
+    }
+
+    const fullClient = await createCrucibleMcpClient({
+      serverCommand: process.execPath,
+      serverArgs: [mockMcpPath],
+      tools: 'full',
+    });
+    try {
+      assert.equal(fullClient.tools.some(tool => tool.name === 'scene_render_submit'), true);
+      assert.equal(fullClient.tools.some(tool => tool.name === 'extra_unlisted_tool'), true);
+    } finally {
+      await fullClient.close();
+    }
+  } finally {
+    await rm(temporaryDirectory, { recursive: true, force: true });
+  }
+});
+
+test('pruneOlderImagesInMessages preserves only newest images without mutating input messages', () => {
+  const original = [
+    { role: 'user', content: 'Build' },
+    {
+      role: 'user',
+      content: [{
+        type: 'tool_result',
+        tool_use_id: 'call_1',
+        content: [
+          { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'IMG_1' } },
+          { type: 'text', text: 'first' },
+        ],
+      }],
+    },
+    {
+      role: 'user',
+      content: [{
+        type: 'tool_result',
+        tool_use_id: 'call_2',
+        content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'IMG_2' } }],
+      }],
+    },
+    {
+      role: 'user',
+      content: [{
+        type: 'tool_result',
+        tool_use_id: 'call_3',
+        content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'IMG_3' } }],
+      }],
+    },
+  ];
+  const snapshotBefore = JSON.stringify(original);
+  const pruned = pruneOlderImagesInMessages(original, 2);
+  assert.equal(JSON.stringify(original), snapshotBefore, 'input array must not be mutated');
+  assert.deepEqual(pruned[1].content[0].content[0], { type: 'text', text: OMITTED_IMAGE_PLACEHOLDER });
+  assert.equal(pruned[2].content[0].content[0].source.data, 'IMG_2');
+  assert.equal(pruned[3].content[0].content[0].source.data, 'IMG_3');
+
+  const strippedAll = pruneOlderImagesInMessages(original, 0);
+  assert.deepEqual(strippedAll[3].content[0].content[0], { type: 'text', text: OMITTED_IMAGE_PLACEHOLDER });
+});
+
+test('crucible agent supports --prompt-file, image pruning, multi-turn --session resume, --tools unlocking, and post-run exports', async () => {
+  const temporaryDirectory = await createTempDirectory('crucible-agent-wave4-');
+  const mockMcpPath = await writeMockMcpServer(temporaryDirectory);
+  const promptPath = join(temporaryDirectory, 'prompt.txt');
+  const sessionPath = join(temporaryDirectory, 'agent-session.json');
+  const outPath = join(temporaryDirectory, 'mug.json');
+  const renderOutPath = join(temporaryDirectory, 'render.png');
+  const glbOutPath = join(temporaryDirectory, 'mug.glb');
+  const webOutDir = join(temporaryDirectory, 'web-dist');
+
+  await writeFile(promptPath, 'Build a mug and inspect it twice', 'utf8');
+
+  let requestCount = 0;
+  const seenImageCountsPerRequest = [];
+  const proxy = await startMockAgentProxy((callIndex, body) => {
+    requestCount += 1;
+    let imagesInRequest = 0;
+    for (const message of body.messages) {
+      if (!Array.isArray(message.content)) continue;
+      for (const block of message.content) {
+        if (block?.type === 'tool_result' && Array.isArray(block.content)) {
+          imagesInRequest += block.content.filter(inner => inner?.type === 'image').length;
+        }
+      }
+    }
+    seenImageCountsPerRequest.push(imagesInRequest);
+
+    if (requestCount === 1) {
+      return {
+        body: {
+          id: 'msg_w4_1',
+          role: 'assistant',
+          stop_reason: 'tool_use',
+          content: [{
+            type: 'tool_use',
+            id: 'call_w4_1',
+            name: 'scene_create',
+            input: {
+              recipe: {
+                format: 'crucible.scene',
+                schemaVersion: 1,
+                geometries: [{ id: 'cyl', type: 'cylinder' }],
+                materials: [{ id: 'clay', color: [0.8, 0.8, 0.8] }],
+                nodes: [{ id: 'mug', geometry: 'cyl', material: 'clay' }],
+              },
+            },
+          }],
+        },
+      };
+    }
+    if (requestCount >= 2 && requestCount <= 4) {
+      return {
+        body: {
+          id: `msg_w4_${requestCount}`,
+          role: 'assistant',
+          stop_reason: 'tool_use',
+          content: [{
+            type: 'tool_use',
+            id: `call_w4_${requestCount}`,
+            name: 'scene_look',
+            input: { tag: `look_${requestCount}` },
+          }],
+        },
+      };
+    }
+    if (requestCount === 5) {
+      return {
+        body: {
+          id: 'msg_w4_5',
+          role: 'assistant',
+          stop_reason: 'tool_use',
+          content: [{
+            type: 'tool_use',
+            id: 'call_w4_5',
+            name: 'mesh_stack',
+            input: { target: 'mug' },
+          }],
+        },
+      };
+    }
+    if (requestCount === 6) {
+      return {
+        body: {
+          id: 'msg_w4_6',
+          role: 'assistant',
+          stop_reason: 'tool_use',
+          content: [{
+            type: 'tool_use',
+            id: 'call_w4_6',
+            name: 'scene_apply',
+            input: {
+              operations: [{
+                type: 'add-node',
+                node: { id: 'coaster', geometry: 'cyl', material: 'clay' },
+              }],
+            },
+          }],
+        },
+      };
+    }
+    if (requestCount === 7) {
+      return {
+        body: {
+          id: 'msg_w4_7',
+          role: 'assistant',
+          stop_reason: 'tool_use',
+          content: [{
+            type: 'tool_use',
+            id: 'call_w4_7',
+            name: 'scene_export_glb',
+            input: {},
+          }],
+        },
+      };
+    }
+    return {
+      body: {
+        id: `msg_w4_${requestCount}`,
+        role: 'assistant',
+        content: [{ type: 'text', text: requestCount === 8 ? 'Turn 1 complete.' : 'Turn 2 added rim.' }],
+      },
+    };
+  });
+
+  try {
+    const environment = {
+      CRUCIBLE_CONFIG_DIR: temporaryDirectory,
+      CRUCIBLE_AGENT_PROXY: proxy.proxyUrl,
+      CRUCIBLE_AGENT_TOKEN: 'agent-wave4-token',
+    };
+
+    const stdoutTurn1 = [];
+    const stderrTurn1 = [];
+    const exitCode1 = await runAgentCommand(
+      [
+        '--prompt-file', promptPath,
+        '--tools', 'export',
+        '--max-images', '2',
+        '--out', outPath,
+        '--session', sessionPath,
+        '--render', renderOutPath,
+        '--export-glb', glbOutPath,
+        '--export-web', webOutDir,
+        '--json',
+      ],
+      {
+        environment,
+        log: line => stdoutTurn1.push(line),
+        error: line => stderrTurn1.push(line),
+        mcpClientOptions: { serverCommand: process.execPath, serverArgs: [mockMcpPath] },
+      },
+    );
+
+    assert.equal(exitCode1, 0, stderrTurn1.join('\n'));
+    const summary1 = JSON.parse(stdoutTurn1[0]);
+    assert.equal(summary1.ok, true);
+    assert.equal(summary1.tools, 'export');
+    assert.equal(summary1.recipeUpdated, true);
+    assert.equal(summary1.renderedPath, renderOutPath);
+    assert.equal(summary1.exportedGlbPath, glbOutPath);
+    assert.equal(summary1.exportedWebPath, webOutDir);
+    assert.equal(summary1.sessionPath, sessionPath);
+
+    // 3 scene_look images arrived before request 5; maxImages=2 capped request 5 to 2 images!
+    assert.deepEqual(seenImageCountsPerRequest.slice(0, 5), [0, 0, 1, 2, 2]);
+    assert.equal((await readFile(renderOutPath)).length > 0, true);
+    assert.equal(await readFile(glbOutPath, 'utf8'), 'glTF-mock-binary');
+    assert.match(await readFile(join(webOutDir, 'index.html'), 'utf8'), /Mock/);
+
+    const savedSession = await loadAgentSessionFile(sessionPath);
+    assert.equal(savedSession.version, 1);
+    assert.equal(savedSession.outPath, outPath);
+    assert.equal(
+      JSON.stringify(savedSession.messages).includes('"type":"image"'),
+      false,
+      'saved session strips base64 images to stay compact',
+    );
+
+    // Turn 2: read prompt from stdin stream & resume session cleanly without --scene
+    const stdoutTurn2 = [];
+    const exitCode2 = await runAgentCommand(
+      ['--prompt-file', '-', '--out', outPath, '--session', sessionPath, '--json'],
+      {
+        environment,
+        stdin: Readable.from(['Add a saucer under the mug']),
+        log: line => stdoutTurn2.push(line),
+        error: () => {},
+        mcpClientOptions: { serverCommand: process.execPath, serverArgs: [mockMcpPath] },
+      },
+    );
+    assert.equal(exitCode2, 0);
+    const summary2 = JSON.parse(stdoutTurn2[0]);
+    assert.equal(summary2.text, 'Turn 2 added rim.');
+
+    const turn2FirstRequest = proxy.capturedRequests.at(-1).body;
+    assert.equal(turn2FirstRequest.messages.length > 2, true, 'turn 2 includes resumed conversation history');
+    assert.match(
+      JSON.stringify(turn2FirstRequest.messages.at(-1)),
+      /Opened scene from .*mug\.json.*Add a saucer under the mug/,
+      'turn 2 reloads recipe automatically from session outPath and appends new prompt',
+    );
+  } finally {
+    await proxy.close();
     await rm(temporaryDirectory, { recursive: true, force: true });
   }
 });
