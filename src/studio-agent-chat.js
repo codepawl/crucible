@@ -30,7 +30,7 @@ const STEP_ICON = 'agent';
 const OUTCOME_TEXT = Object.freeze({ done: 'Done', stopped: 'Stopped' });
 const STICK_TO_BOTTOM_PIXELS = 24;
 const HOST_METHODS = Object.freeze(['send', 'stop', 'subscribe']);
-const OPTIONAL_HOST_METHODS = Object.freeze(['retry']);
+const OPTIONAL_HOST_METHODS = Object.freeze(['retry', 'selectModel']);
 
 function boundedText(event, field, longest, { required = true } = {}) {
   const value = event[field];
@@ -184,7 +184,7 @@ export function createAgentConversation() {
       if (event.type === 'text') {
         appendReplyText(event.text);
       } else if (event.type === 'step') {
-        push({ kind: 'step', text: event.label });
+        push(event.nodeId ? { kind: 'step', text: event.label, nodeId: event.nodeId } : { kind: 'step', text: event.label });
         return event.nodeId ?? null;
       } else if (event.type === 'notice') {
         putNotice(event);
@@ -241,9 +241,15 @@ export function createAgentChatCard({ documentReference, createElement, createIc
     attributes: { 'aria-label': 'Message to the agent' },
   });
   const sendButton = createElement(documentReference, 'button', { type: 'submit', className: 'crucible-studio-agent-send crucible-studio-primary-btn' });
-  const statusBar = createAgentStatusBar({ documentReference, createElement, createIcon, wantsShareInRow: () => dock.dataset.usageShare === 'true' });
+  const statusBar = createAgentStatusBar({
+    documentReference,
+    createElement,
+    createIcon,
+    wantsShareInRow: () => dock.dataset.usageShare === 'true',
+    onSelectModel: typeof host.selectModel === 'function' ? modelId => runHostCall(() => host.selectModel(modelId)) : null,
+  });
   const form = createElement(documentReference, 'form', { className: 'crucible-studio-agent-compose' }, field, statusBar.button, sendButton);
-  const bar = createElement(documentReference, 'div', { className: 'crucible-studio-agent-bar' }, form, statusBar.row, statusBar.popover);
+  const bar = createElement(documentReference, 'div', { className: 'crucible-studio-agent-bar' }, form, statusBar.row, statusBar.popover, statusBar.modelPopover);
   const dock = createElement(
     documentReference,
     'aside',
@@ -268,6 +274,19 @@ export function createAgentChatCard({ documentReference, createElement, createIc
       const iconName = message.kind === 'step' ? STEP_ICON : OUTCOME_ICONS[message.outcome];
       if (message.outcome) row.dataset.outcome = message.outcome;
       row.append(createIcon(documentReference, iconName), createElement(documentReference, 'span', { className: 'crucible-studio-agent-line' }));
+      if (message.kind === 'step' && message.nodeId && typeof onStep === 'function') {
+        row.dataset.interactive = 'true';
+        row.dataset.nodeId = message.nodeId;
+        row.tabIndex = 0;
+        row.setAttribute('role', 'button');
+        row.setAttribute('aria-label', `Focus ${message.nodeId}: ${message.text}`);
+        row.addEventListener('click', () => onStep(message.nodeId));
+        row.addEventListener('keydown', event => {
+          if (event.key !== 'Enter' && event.key !== ' ') return;
+          event.preventDefault();
+          onStep(message.nodeId);
+        });
+      }
     }
     return row;
   }
@@ -359,7 +378,7 @@ export function createAgentChatCard({ documentReference, createElement, createIc
     noticeArea.replaceChildren(...conversation.notices.map(createNoticeRow));
     noticeArea.hidden = conversation.notices.length === 0;
     dock.dataset.notice = conversation.notices.length > 0 ? 'true' : 'false';
-    statusBar.sync(conversation.status, conversation.usage);
+    statusBar.sync(conversation.status, conversation.usage, { running: conversation.running });
     syncComposer();
   }
 
@@ -433,6 +452,7 @@ export function createAgentChatCard({ documentReference, createElement, createIc
     dock,
     minimizeButton,
     dispose() {
+      statusBar.dispose();
       if (typeof unsubscribe === 'function') unsubscribe();
     },
   };
@@ -638,6 +658,22 @@ export const AGENT_CHAT_CSS = AGENT_STATUS_CSS + `
   color: color-mix(in srgb, var(--studio-text) 76%, var(--studio-panel));
   font-size: 12px;
   white-space: nowrap;
+}
+.crucible-studio-agent-step[data-interactive="true"] {
+  padding: var(--studio-space-4) var(--studio-space-8);
+  margin-inline: calc(var(--studio-space-8) * -1);
+  border-radius: 8px;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .crucible-studio-agent-step[data-interactive="true"]:hover {
+    background: color-mix(in srgb, var(--studio-text) 7%, transparent);
+    color: var(--studio-text);
+  }
+}
+.crucible-studio-agent-step[data-interactive="true"]:focus-visible {
+  outline: 2px solid var(--studio-accent);
+  outline-offset: -2px;
 }
 .crucible-studio-agent-send strong { font-weight: inherit; }
 .crucible-studio-agent-line { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; }

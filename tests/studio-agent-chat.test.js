@@ -5,6 +5,7 @@ import { createStudio } from '../src/studio.js';
 import {
   AGENT_CHAT_LIMITS,
   agentChatHostProblems,
+  createAgentChatCard,
   createAgentConversation,
   parseAgentChatEvent,
 } from '../src/studio-agent-chat.js';
@@ -686,6 +687,8 @@ test('a new run removes the retry offer', async testContext => {
 test('a host with a retry that is not a function gets no card', () => {
   assert.deepEqual(agentChatHostProblems({ send() {}, stop() {}, subscribe() {}, retry: 'again' }), ['crucibleShell.agentChat.retry must be a function.']);
   assert.deepEqual(agentChatHostProblems({ send() {}, stop() {}, subscribe() {}, retry() {} }), []);
+  assert.deepEqual(agentChatHostProblems({ send() {}, stop() {}, subscribe() {}, selectModel: 'yes' }), ['crucibleShell.agentChat.selectModel must be a function.']);
+  assert.deepEqual(agentChatHostProblems({ send() {}, stop() {}, subscribe() {}, selectModel() {} }), []);
 });
 
 test('the card asks the host for status, usage and the quota-warning notice in the one subscribe call', testContext => {
@@ -721,4 +724,199 @@ test('a done that is free to repeat offers the retry under the reply, on the lat
   dispatch(retryButton(ui), 'click');
   assert.deepEqual(sample.record.sent, ['Make it blue', 'Make it blue']);
   assert.equal(retryButton(ui), undefined);
+});
+
+test('status accepts provider, modelId and bounded unique models while dropping malformed entries', () => {
+  const parsed = parseAgentChatEvent({
+    type: 'status',
+    model: '  Fable 5.2 ',
+    provider: ' OpenRouter ',
+    modelId: ' openrouter/fable-5.2 ',
+    models: [
+      { id: ' openrouter/fable-5.2 ', label: ' Fable 5.2 ', provider: ' OpenRouter ', free: false },
+      { id: 'openrouter/free-model', provider: 'OpenRouter', free: true },
+      { id: 'openrouter/fable-5.2', label: 'Duplicate' },
+      { id: '   ' },
+      null,
+      'bad-entry',
+    ],
+  });
+  assert.deepEqual(parsed, {
+    type: 'status',
+    model: 'Fable 5.2',
+    provider: 'OpenRouter',
+    modelId: 'openrouter/fable-5.2',
+    models: [
+      { id: 'openrouter/fable-5.2', label: 'Fable 5.2', provider: 'OpenRouter' },
+      { id: 'openrouter/free-model', label: 'openrouter/free-model', provider: 'OpenRouter', free: true },
+    ],
+  });
+  const many = Array.from({ length: AGENT_STATUS_LIMITS.modelCount + 5 }, (_, index) => ({ id: `model-${index}` }));
+  assert.equal(parseAgentChatEvent({ type: 'status', models: many }).models.length, AGENT_STATUS_LIMITS.modelCount);
+  assert.deepEqual(parseAgentChatEvent({ type: 'status', models: ['bad'] }), { type: 'status' });
+});
+
+test('provider shows in the status row with its globe icon after model and clears when omitted', testContext => {
+  const sample = createSampleHost();
+  const ui = mountWithHost(testContext, { host: sample.host });
+  const parts = statusParts(ui);
+  sample.emit({ type: 'status', model: 'Fable 5.2', provider: 'OpenRouter', effort: 'high', mode: 'Edit' });
+  assert.deepEqual(parts.items(), [
+    ['model', 'Fable 5.2'],
+    ['provider', 'OpenRouter'],
+    ['effort', 'high'],
+    ['mode', 'Edit'],
+  ]);
+  const providerItem = ui.root.querySelectorAll('.crucible-studio-agent-status-item').find(item => item.dataset.field === 'provider');
+  const providerIcon = providerItem.querySelector('svg').querySelector('path').getAttribute('d');
+  assert.equal(providerIcon, STUDIO_ICON_PATHS.globe);
+  sample.emit({ type: 'status', model: 'Fable 5.2' });
+  assert.deepEqual(parts.items(), [['model', 'Fable 5.2']]);
+});
+
+test('without selectModel or models the model slot stays plain text, and with both it opens an accessible picker', async testContext => {
+  const selectedIds = [];
+  const sample = createSampleHost();
+  const uiWithoutPicker = mountWithHost(testContext, { host: sample.host });
+  sample.emit({ type: 'status', model: 'Fable 5.2', models: [{ id: 'fable', label: 'Fable 5.2' }] });
+  assert.equal(uiWithoutPicker.root.querySelector('.crucible-studio-agent-model-trigger'), null);
+
+  const routedSample = createSampleHost();
+  routedSample.host.selectModel = modelId => {
+    selectedIds.push(modelId);
+    routedSample.emit({
+      type: 'status',
+      model: modelId === 'gpt-5.2' ? 'GPT-5.2' : 'Fable 5.2',
+      modelId,
+      provider: 'OpenRouter',
+      models: [
+        { id: 'fable-5.2', label: 'Fable 5.2', provider: 'Anthropic' },
+        { id: 'gpt-5.2', label: 'GPT-5.2', provider: 'OpenAI', free: true },
+      ],
+    });
+  };
+  const ui = mountWithHost(testContext, { host: routedSample.host });
+  routedSample.emit({
+    type: 'status',
+    model: 'Fable 5.2',
+    modelId: 'fable-5.2',
+    provider: 'OpenRouter',
+    models: [
+      { id: 'fable-5.2', label: 'Fable 5.2', provider: 'Anthropic' },
+      { id: 'gpt-5.2', label: 'GPT-5.2', provider: 'OpenAI', free: true },
+    ],
+  });
+  const trigger = () => ui.root.querySelector('.crucible-studio-agent-model-trigger');
+  const menu = () => ui.root.querySelector('#crucible-studio-agent-model-menu');
+  assert.equal(trigger().getAttribute('aria-haspopup'), 'listbox');
+  assert.equal(trigger().getAttribute('aria-expanded'), 'false');
+  assert.equal(menu().popoverOpen, false);
+
+  dispatch(trigger(), 'click');
+  assert.equal(menu().popoverOpen, true);
+  assert.equal(trigger().getAttribute('aria-expanded'), 'true');
+  const options = () => menu().querySelectorAll('.crucible-studio-agent-model-option');
+  assert.equal(options().length, 2);
+  assert.equal(options()[0].getAttribute('aria-selected'), 'true');
+  assert.equal(options()[1].getAttribute('aria-selected'), 'false');
+  assert.equal(options()[1].querySelector('.crucible-studio-agent-model-provider').textContent, 'OpenAI');
+  assert.equal(options()[1].querySelector('.crucible-studio-agent-model-tag').textContent, 'Free');
+  assert.equal(ui.root.ownerDocument.activeElement, options()[0]);
+
+  dispatch(ui.root.ownerDocument, 'keydown', { key: 'ArrowDown' });
+  assert.equal(ui.root.ownerDocument.activeElement, options()[1]);
+  dispatch(ui.root.ownerDocument, 'keydown', { key: 'Home' });
+  assert.equal(ui.root.ownerDocument.activeElement, options()[0]);
+  dispatch(ui.root.ownerDocument, 'keydown', { key: 'End' });
+  assert.equal(ui.root.ownerDocument.activeElement, options()[1]);
+  dispatch(ui.root.ownerDocument, 'keydown', { key: 'ArrowUp' });
+  assert.equal(ui.root.ownerDocument.activeElement, options()[0]);
+
+  dispatch(options()[1], 'click');
+  assert.deepEqual(selectedIds, ['gpt-5.2']);
+  assert.equal(menu().popoverOpen, false);
+  assert.equal(trigger().textContent, 'GPT-5.2');
+  assert.equal(ui.root.ownerDocument.activeElement, trigger(), 'focus returns to the trigger after picking');
+
+  dispatch(trigger(), 'click');
+  assert.equal(menu().popoverOpen, true);
+  dispatch(ui.root.ownerDocument.body, 'pointerdown');
+  assert.equal(menu().popoverOpen, false, 'clicking outside closes the model menu');
+
+  dispatch(trigger(), 'click');
+  assert.equal(menu().popoverOpen, true);
+  ui.type('Move hero');
+  ui.pressEnter();
+  assert.equal(menu().popoverOpen, false, 'starting a run closes the model menu');
+  assert.equal(trigger().disabled, true, 'the picker is disabled while a run is active');
+
+  routedSample.emit({ type: 'done' });
+  routedSample.endRun();
+  assert.equal(trigger().disabled, false, 'finishing re-enables the picker');
+
+  dispatch(trigger(), 'click');
+  assert.equal(menu().popoverOpen, true);
+  ui.studio.dispose();
+  assert.equal(menu().popoverOpen, false, 'dispose closes an open model menu');
+});
+
+test('a step with nodeId is clickable and keyboard-activatable to refocus the object', testContext => {
+  const sample = createSampleHost();
+  const steppedNodes = [];
+  const dom = installStudioDom();
+  testContext.after(() => dom.uninstall());
+  const card = createAgentChatCard({
+    documentReference: dom.document,
+    createElement: (documentReference, tagName, properties = {}, ...children) => {
+      const element = documentReference.createElement(tagName);
+      for (const [key, value] of Object.entries(properties)) {
+        if (key === 'attributes') {
+          for (const [attributeName, attributeValue] of Object.entries(value)) {
+            if (attributeValue !== null && attributeValue !== undefined) {
+              element.setAttribute(attributeName, String(attributeValue));
+            }
+          }
+        } else if (key === 'dataset') {
+          Object.assign(element.dataset, value);
+        } else {
+          element[key] = value;
+        }
+      }
+      element.append(...children);
+      return element;
+    },
+    createIcon: documentReference => documentReference.createElement('svg'),
+    createIconButton: (documentReference, iconName, label) => {
+      const button = documentReference.createElement('button');
+      button.setAttribute('aria-label', label);
+      return button;
+    },
+    watchScrollFade: () => {},
+    host: sample.host,
+    onStep: nodeId => steppedNodes.push(nodeId),
+    onMinimize: () => {},
+  });
+  dom.document.body.append(card.dock);
+  testContext.after(() => card.dispose());
+
+  sample.emit({ type: 'step', label: 'Inspected scene' });
+  sample.emit({ type: 'step', label: 'Moved the hero', nodeId: 'hero' });
+  const rows = card.dock.querySelectorAll('.crucible-studio-agent-message');
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].dataset.interactive, undefined);
+  assert.equal(rows[0].getAttribute('role'), null);
+  assert.equal(rows[1].dataset.interactive, 'true');
+  assert.equal(rows[1].dataset.nodeId, 'hero');
+  assert.equal(rows[1].getAttribute('role'), 'button');
+  assert.equal(rows[1].tabIndex, 0);
+  assert.deepEqual(steppedNodes, ['hero']);
+
+  dispatch(rows[1], 'click');
+  assert.deepEqual(steppedNodes, ['hero', 'hero']);
+  const enterEvent = dispatch(rows[1], 'keydown', { key: 'Enter' });
+  assert.equal(enterEvent.defaultPrevented, true);
+  assert.deepEqual(steppedNodes, ['hero', 'hero', 'hero']);
+  const spaceEvent = dispatch(rows[1], 'keydown', { key: ' ' });
+  assert.equal(spaceEvent.defaultPrevented, true);
+  assert.deepEqual(steppedNodes, ['hero', 'hero', 'hero', 'hero']);
 });
