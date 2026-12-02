@@ -55,6 +55,7 @@ Custom providers store only configuration metadata (endpoint URL, API format, de
 
 | Flag | What it does |
 | --- | --- |
+| `--prompt-file <path\|->` | Read prompt instructions from a UTF-8 file (or `-` for stdin, up to 64 KiB) instead of an inline argument. |
 | `--scene <in.json>` | Load an existing scene recipe before the first turn. |
 | `--out <out.json>` | Write updated recipes here. Defaults to `--scene`, or `scene.json`. |
 | `--provider <name>` | Select a built-in or custom provider (`crucible` by default). |
@@ -64,6 +65,17 @@ Custom providers store only configuration metadata (endpoint URL, API format, de
 | `--api-key-env <VAR>` | Name the environment variable supplying the route API key. |
 | `--fallback <target>` | Append a fallback route (`<provider>` or `<provider>:<model>`, up to 4). |
 | `--attribution` | Send `HTTP-Referer` and `X-Title` attribution headers on non-managed routes. |
+| `--tools <preset\|csv>` | Select `core` (15, default), `modeling` (19), `export` (21), `render` (24), `full` (all), or comma-separated tool names. |
+| `--assets <dir>` | Forward a local GLB asset directory to `crucible-mcp`. |
+| `--packs <dir\|none>` | Forward a data-only packs folder (or `none`) to `crucible-mcp`. |
+| `--audio <dir>` | Forward an audio folder (`.wav`, `.mp3`, `.ogg`, `.flac`) to `crucible-mcp`. |
+| `--memory <32..4096>` | Forward the per-job memory budget in MiB to `crucible-mcp`. |
+| `--gpu-queue <cmd>` | Forward an external GPU queue wrapper executable to `crucible-mcp`. |
+| `--max-images <0..10>` | Keep only the newest preview screenshots in model context, replacing older ones with text notices (`2` by default). |
+| `--session <file.json>` | Load and atomically save multi-turn conversation history (images stripped) for follow-up runs. |
+| `--render <out.png>` | Capture a preview PNG via `scene_look` once the agent finishes and write it atomically. |
+| `--export-glb <out.glb>` | Export the final scene via `scene_export_glb` and write the GLB atomically. |
+| `--export-web <out-dir>` | Export a static playable web build via `scene_export_web` into this folder. |
 | `--dry-run` | Print resolved route chain, credential readiness, and tools without calling any LLM. |
 | `--max-turns <1..60>` | Stop after this many model turns. Defaults to `30`. |
 | `--backend cpu|gpu` | Select the renderer backend for `crucible-mcp`. Defaults to `gpu`. |
@@ -89,9 +101,10 @@ Custom providers store only configuration metadata (endpoint URL, API format, de
 
 ## How scene files update
 
-The CLI spawns `crucible-mcp` over stdio with the core scene authoring tools.
+The CLI spawns `crucible-mcp` over stdio using the `--tools` preset you select (`core` by default, or `modeling`, `export`, `render`, `full`).
 After each mutating tool succeeds, the CLI exports the recipe and writes it atomically to `--out`.
 Your scene file stays valid JSON even if a later turn fails or hits `--max-turns`.
+During long multi-turn runs, older base64 preview images in message history are replaced with compact text placeholders beyond `--max-images` so context usage stays bounded, and optional `--render`, `--export-glb`, or `--export-web` outputs are written after the agent completes.
 
 ## Setup diagnostics (`crucible doctor`)
 
