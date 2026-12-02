@@ -1,4 +1,54 @@
 // The startup flags of crucible-mcp, in one place so --help and the parse error list the same ones.
+const CORE_PRESET_TOOLS = Object.freeze([
+  'scene_capabilities',
+  'scene_create',
+  'scene_apply',
+  'scene_inspect',
+  'scene_look',
+  'mesh_inspect',
+  'mesh_edit',
+  'scene_checkpoint',
+  'scene_restore',
+  'scene_review',
+  'scene_export_recipe',
+  'scene_dispose',
+  'scene_asset_catalog',
+  'scene_create_asset',
+  'scene_ask_user',
+]);
+
+const MODELING_PRESET_TOOLS = Object.freeze([
+  ...CORE_PRESET_TOOLS,
+  'mesh_stack',
+  'scene_walkmap',
+  'scene_fit_look',
+  'scene_release_checkpoint',
+]);
+
+const EXPORT_PRESET_TOOLS = Object.freeze([
+  ...MODELING_PRESET_TOOLS,
+  'scene_export_glb',
+  'scene_export_web',
+]);
+
+const RENDER_PRESET_TOOLS = Object.freeze([
+  ...MODELING_PRESET_TOOLS,
+  'scene_render_submit',
+  'scene_render_status',
+  'scene_render_result',
+  'scene_render_cancel',
+  'scene_render_release',
+]);
+
+export const MCP_TOOL_PRESETS = Object.freeze({
+  core: CORE_PRESET_TOOLS,
+  modeling: MODELING_PRESET_TOOLS,
+  export: EXPORT_PRESET_TOOLS,
+  render: RENDER_PRESET_TOOLS,
+});
+
+export const MCP_TOOL_PRESET_NAMES = Object.freeze(['core', 'modeling', 'export', 'render', 'full']);
+
 export const MCP_OPTION_FLAGS = Object.freeze([
   { name: '--addons', value: '<absolute folder with node_modules>', note: 'with one --allow-addon <package name> for each allowed addon' },
   { name: '--allow-addon', value: '<package name>', note: 'repeatable, chosen only here' },
@@ -17,7 +67,7 @@ export const MCP_OPTION_FLAGS = Object.freeze([
   { name: '--relations', value: 'on|off', note: 'default on' },
   { name: '--findings', value: 'on|off', note: 'default on; off hides the findings in scene_look for benchmark controls' },
   { name: '--schema-compat', value: 'auto|off|gemini|openai-strict', note: 'default auto; normalizes tools/list schemas for stricter MCP clients' },
-  { name: '--tools', value: '<comma-separated tool names>', note: 'default every tool; list only these, scene_capabilities required, to send fewer schemas each turn' },
+  { name: '--tools', value: '<preset|comma-separated tool names>', note: 'default every tool (full); presets: core (15), modeling (19), export (21), render (24), full (26), or list tool names including scene_capabilities' },
 ]);
 
 export const MCP_OPTION_NAMES = Object.freeze(MCP_OPTION_FLAGS.map(flag => flag.name));
