@@ -11,6 +11,8 @@ import {
   computeIrradianceGrid,
   environmentSpecularLayout,
 } from './environment.js';
+import { gpuBufferUsageFlags, gpuShaderStageFlags, gpuTextureUsageFlags } from './glaze-webgpu-resources.js';
+import { EQUIRECTANGULAR_WGSL, FULLSCREEN_TRIANGLE_WGSL } from './glaze-webgpu-shaders.js';
 
 const HALF_FLOAT_MAX = 65504;
 const PREFILTER_SAMPLE_COUNT = 256;
@@ -21,39 +23,7 @@ const FLOAT_CONVERSION_BUFFER = new ArrayBuffer(4);
 const FLOAT32_VIEW = new Float32Array(FLOAT_CONVERSION_BUFFER);
 const UINT32_VIEW = new Uint32Array(FLOAT_CONVERSION_BUFFER);
 
-const EQUIRECTANGULAR_WGSL = `
-fn directionFromEquirectangular(coordinates: vec2<f32>) -> vec3<f32> {
-  let azimuth = (coordinates.x - 0.5) * 6.28318530718;
-  let polar = coordinates.y * 3.14159265359;
-  return vec3<f32>(sin(polar) * sin(azimuth), cos(polar), -sin(polar) * cos(azimuth));
-}
-fn equirectangularFromDirection(direction: vec3<f32>) -> vec2<f32> {
-  return vec2<f32>(
-    atan2(direction.x, -direction.z) * 0.15915494309 + 0.5,
-    acos(clamp(direction.y, -1.0, 1.0)) * 0.31830988618,
-  );
-}
-`;
-
-const FULLSCREEN_QUAD_WGSL = `
-struct FullscreenVertexOutput {
-  @builtin(position) clipPosition: vec4<f32>,
-  @location(0) textureCoordinate: vec2<f32>,
-};
-
-@vertex
-fn vertexMain(@builtin(vertex_index) vertexIndex: u32) -> FullscreenVertexOutput {
-  let cornerX = f32(i32(vertexIndex & 1u) * 4 - 1);
-  let cornerY = f32(i32(vertexIndex >> 1u) * 4 - 1);
-  var output: FullscreenVertexOutput;
-  output.clipPosition = vec4<f32>(cornerX, cornerY, 0.0, 1.0);
-  // WebGPU texture origin sits at top-left, so v = 0 maps to clipY = +1 matching writeTexture row 0.
-  output.textureCoordinate = vec2<f32>((cornerX + 1.0) * 0.5, (1.0 - cornerY) * 0.5);
-  return output;
-}
-`;
-
-const DOWNSAMPLE_SHADER_WGSL = `${FULLSCREEN_QUAD_WGSL}
+const DOWNSAMPLE_SHADER_WGSL = `${FULLSCREEN_TRIANGLE_WGSL}
 @group(0) @binding(0) var sourceLevel: texture_2d<f32>;
 @group(0) @binding(1) var sourceSampler: sampler;
 
@@ -70,7 +40,7 @@ fn fragmentMain(input: FullscreenVertexOutput) -> @location(0) vec4<f32> {
 }
 `;
 
-const PREFILTER_SHADER_WGSL = `${FULLSCREEN_QUAD_WGSL}
+const PREFILTER_SHADER_WGSL = `${FULLSCREEN_TRIANGLE_WGSL}
 ${EQUIRECTANGULAR_WGSL}
 struct PrefilterUniforms {
   roughness: f32,
@@ -132,7 +102,7 @@ fn fragmentMain(input: FullscreenVertexOutput) -> @location(0) vec4<f32> {
 }
 `;
 
-const BRDF_SHADER_WGSL = `${FULLSCREEN_QUAD_WGSL}
+const BRDF_SHADER_WGSL = `${FULLSCREEN_TRIANGLE_WGSL}
 const PI: f32 = 3.14159265359;
 const SAMPLE_COUNT: u32 = ${BRDF_SAMPLE_COUNT}u;
 
@@ -179,29 +149,6 @@ fn fragmentMain(input: FullscreenVertexOutput) -> @location(0) vec4<f32> {
   return vec4<f32>(scale / f32(SAMPLE_COUNT), offset / f32(SAMPLE_COUNT), 0.0, 1.0);
 }
 `;
-
-function textureUsageFlags() {
-  return globalThis.GPUTextureUsage ?? {
-    COPY_SRC: 0x01,
-    COPY_DST: 0x02,
-    TEXTURE_BINDING: 0x04,
-    RENDER_ATTACHMENT: 0x10,
-  };
-}
-
-function bufferUsageFlags() {
-  return globalThis.GPUBufferUsage ?? {
-    UNIFORM: 0x0040,
-    COPY_DST: 0x0008,
-  };
-}
-
-function shaderStageFlags() {
-  return globalThis.GPUShaderStage ?? {
-    VERTEX: 0x1,
-    FRAGMENT: 0x2,
-  };
-}
 
 /** Converts a finite JS number (clamped to positive half-float range) to IEEE 754 binary16 bits. */
 export function float32ToFloat16(value) {
@@ -260,7 +207,7 @@ function getEnvironmentPipelines(device) {
   let cached = cachedDevicePipelines.get(device);
   if (cached) return cached;
 
-  const stage = shaderStageFlags();
+  const stage = gpuShaderStageFlags();
   const downsampleLayout = device.createBindGroupLayout({
     label: 'glaze-webgpu-env-downsample-layout',
     entries: [
@@ -335,7 +282,7 @@ function getEnvironmentPipelines(device) {
 
 /** Creates 1x1 dummy textures + filtering samplers used when a scene has no environment map. */
 export function createFallbackWebGpuEnvironment(device) {
-  const usage = textureUsageFlags();
+  const usage = gpuTextureUsageFlags();
   const blackPixel = new Uint16Array([0, 0, 0, 0x3c00]);
   const specularTexture = device.createTexture({
     label: 'glaze-webgpu-env-fallback-specular',
@@ -352,10 +299,15 @@ export function createFallbackWebGpuEnvironment(device) {
   device.queue.writeTexture({ texture: specularTexture }, blackPixel, { bytesPerRow: 8, rowsPerImage: 1 }, [1, 1, 1]);
   device.queue.writeTexture({ texture: brdfTexture }, blackPixel, { bytesPerRow: 8, rowsPerImage: 1 }, [1, 1, 1]);
   const pipelines = getEnvironmentPipelines(device);
+  const specularView = specularTexture.createView();
+  const brdfView = brdfTexture.createView();
   return {
     isFallback: true,
     specularTexture,
     brdfTexture,
+    specularView,
+    brdfView,
+    zenithIrradiance: [0, 0, 0],
     repeatSampler: pipelines.repeatSampler,
     clampSampler: pipelines.clampSampler,
     levelCount: 1,
@@ -367,12 +319,23 @@ export function createFallbackWebGpuEnvironment(device) {
   };
 }
 
+function sampleZenithIrradiance(irradianceGrid) {
+  const centerColumn = ENVIRONMENT_IRRADIANCE_WIDTH >> 1;
+  const leftOffset = Math.max(0, centerColumn - 1) * 3;
+  const rightOffset = centerColumn * 3;
+  return [
+    0.5 * (irradianceGrid[leftOffset] + irradianceGrid[rightOffset]),
+    0.5 * (irradianceGrid[leftOffset + 1] + irradianceGrid[rightOffset + 1]),
+    0.5 * (irradianceGrid[leftOffset + 2] + irradianceGrid[rightOffset + 2]),
+  ];
+}
+
 /** Prefilters an equirectangular HDR environment map into GGX mips, split-sum BRDF LUT, and irradiance grid on WebGPU. */
 export function createWebGpuEnvironmentResources(device, map) {
   assertEnvironmentMap(map);
   const started = performance.now();
-  const usage = textureUsageFlags();
-  const buffers = bufferUsageFlags();
+  const usage = gpuTextureUsageFlags();
+  const buffers = gpuBufferUsageFlags();
   const layout = environmentSpecularLayout(map);
   const pipelines = getEnvironmentPipelines(device);
   const sourceLevelCount = Math.floor(Math.log2(Math.max(map.width, map.height))) + 1;
@@ -471,10 +434,11 @@ export function createWebGpuEnvironmentResources(device, map) {
     pass.end();
   }
 
+  const brdfView = brdfTexture.createView();
   const brdfPass = encoder.beginRenderPass({
     label: 'glaze-webgpu-env-brdf-pass',
     colorAttachments: [{
-      view: brdfTexture.createView(),
+      view: brdfView,
       loadOp: 'clear',
       storeOp: 'store',
       clearValue: { r: 0, g: 0, b: 0, a: 1 },
@@ -507,12 +471,15 @@ export function createWebGpuEnvironmentResources(device, map) {
     irradianceSource: map.irradianceSource,
     specularTexture,
     brdfTexture,
+    specularView: specularTexture.createView(),
+    brdfView,
     repeatSampler: pipelines.repeatSampler,
     clampSampler: pipelines.clampSampler,
     levelCount: layout.levelCount,
     bytes: layout.bytes,
     irradiance,
     irradianceGrid,
+    zenithIrradiance: sampleZenithIrradiance(irradianceGrid),
     prefilterMilliseconds: performance.now() - started,
     dispose() {
       specularTexture.destroy?.();

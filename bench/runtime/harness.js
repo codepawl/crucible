@@ -108,6 +108,7 @@ async function readTimerQueries(context, queries, timer) {
 
 async function createAdapter(engine, canvas, scene, characters) {
   if (engine === 'crucible') return create67Adapter(canvas, scene, characters);
+  if (engine === 'crucible-webgpu') return create67Adapter(canvas, scene, characters, { backend: 'webgpu' });
   if (engine === 'crucible-no-lod') return create67Adapter(canvas, scene, characters, { lods: false });
   if (engine === 'crucible-no-culling') return create67Adapter(canvas, scene, characters, { culling: false, lods: false });
   if (engine === 'crucible-ldr') return create67Adapter(canvas, scene, characters, { hdr: false });
@@ -122,6 +123,14 @@ async function createAdapter(engine, canvas, scene, characters) {
 
 const watcher = watchWebGl();
 
+async function waitForAdapterGpu(adapter) {
+  if (adapter.waitForGpu) {
+    await adapter.waitForGpu();
+    return;
+  }
+  waitForGpu(adapter.context);
+}
+
 async function runBenchmark(sceneId, engine, frames) {
   const definition = BENCHMARK_SCENES[sceneId];
   const canvas = document.querySelector('canvas');
@@ -131,22 +140,23 @@ async function runBenchmark(sceneId, engine, frames) {
   const adapter = await createAdapter(engine, canvas, scene, definition.characters);
   adapter.update(0);
   adapter.render();
-  waitForGpu(adapter.context);
+  const firstImage = adapter.captureDataUrl ? adapter.captureDataUrl() : canvas.toDataURL('image/png');
+  await waitForAdapterGpu(adapter);
   const firstFrameMilliseconds = performance.now() - started;
-  const firstImage = canvas.toDataURL('image/png');
-  const timer = adapter.context.getExtension('EXT_disjoint_timer_query_webgl2');
+  const timer = adapter.context?.getExtension('EXT_disjoint_timer_query_webgl2') ?? null;
   let time = 0;
   for (let frame = 0; frame < WARMUP_FRAMES; frame++) {
     time += FRAME_TIME_STEP;
     adapter.update(time);
     adapter.render();
-    waitForGpu(adapter.context);
+    await waitForAdapterGpu(adapter);
   }
   const updateTimes = [];
   const renderTimes = [];
   const fullFrameTimes = [];
   const queries = [];
   watcher.resetDrawCounters();
+  adapter.resetGpuTimer?.();
   if (adapter.updatePartsTimes) adapter.updatePartsTimes.length = 0;
   for (let frame = 0; frame < frames; frame++) {
     time += FRAME_TIME_STEP;
@@ -164,18 +174,22 @@ async function runBenchmark(sceneId, engine, frames) {
       queries.push(query);
     }
     const afterRender = performance.now();
-    waitForGpu(adapter.context);
+    await waitForAdapterGpu(adapter);
     fullFrameTimes.push(performance.now() - beforeRender);
     updateTimes.push(beforeRender - beforeUpdate);
     renderTimes.push(afterRender - beforeRender);
   }
-  const gpuTimes = timer ? await readTimerQueries(adapter.context, queries, timer) : [];
-  const drawCalls = watcher.counters.drawCalls / frames;
-  const triangles = watcher.counters.triangles / frames;
+  const gpuTimes = timer
+    ? await readTimerQueries(adapter.context, queries, timer)
+    : (adapter.readGpuTimes ? await adapter.readGpuTimes() : []);
+  const gpuDraw = adapter.drawStats?.() ?? null;
+  const drawCalls = gpuDraw ? gpuDraw.drawCalls : watcher.counters.drawCalls / frames;
+  const triangles = gpuDraw ? gpuDraw.triangles : watcher.counters.triangles / frames;
   adapter.update(0);
   adapter.render();
-  const finalImage = canvas.toDataURL('image/png');
+  const finalImage = adapter.captureDataUrl ? adapter.captureDataUrl() : canvas.toDataURL('image/png');
   const image = finalImage.split(',')[1];
+  const report = adapter.memoryReport?.() ?? null;
   const result = {
     scene: sceneId, engine,
     firstFrameMilliseconds,
@@ -185,10 +199,10 @@ async function runBenchmark(sceneId, engine, frames) {
     gpuMilliseconds: median(gpuTimes),
     fullFrameMilliseconds: median(fullFrameTimes),
     drawCalls, triangles,
-    gpuBytes: watcher.gpuBytes(),
-    renderTargets: adapter.memoryReport?.().targets ?? null,
+    gpuBytes: adapter.context ? watcher.gpuBytes() : (report?.totalBytes ?? 0),
+    renderTargets: report?.targets ?? null,
     heapBytes: heapBefore === null ? null : heapBytes() - heapBefore,
-    glError: adapter.context.getError(),
+    glError: adapter.context ? adapter.context.getError() : 0,
     // The frame at time 0 after many frames must match the first frame drawn: nothing may depend on what came before.
     repeatable: finalImage === firstImage,
     image,

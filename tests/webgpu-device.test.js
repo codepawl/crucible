@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  OPTIONAL_WEBGPU_FEATURES,
   WEBGPU_MAX_BUFFER_BYTES,
   WEBGPU_MIN_STORAGE_BUFFERS,
   acquireWebGpuDevice,
@@ -109,6 +110,30 @@ test('missing adapter and insufficient storage buffers throw actionable fallback
     acquireWebGpuDevice({ purpose: 'The WebGPU renderer', fallbackHint: 'Use WebGL2.', minStorageBuffers: 10 }),
     /needs 10 storage buffers per shader stage and this adapter allows 4\. Use WebGL2\./,
   );
+});
+
+test('acquireWebGpuDevice requests supported optional WebGPU features when present on the adapter', async (testContext) => {
+  const previousDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  testContext.after(() => restoreNavigator(previousDescriptor));
+
+  const requestedConfigs = [];
+  const fakeDevice = makeFakeDevice();
+  const gpu = {
+    async requestAdapter() {
+      return {
+        info: { vendor: 'nvidia', architecture: 'ampere' },
+        features: new Set(['rg11b10ufloat-renderable', 'timestamp-query', 'shader-f16']),
+        limits: fakeDevice.device.limits,
+        async requestDevice(descriptor) {
+          requestedConfigs.push(descriptor);
+          return fakeDevice.device;
+        },
+      };
+    },
+  };
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { gpu } });
+  await acquireWebGpuDevice();
+  assert.deepEqual(requestedConfigs[0].requiredFeatures, OPTIONAL_WEBGPU_FEATURES);
 });
 
 test('concurrent callers share one adapter and device acquisition and expose sharedWebGpuDevice', async (testContext) => {

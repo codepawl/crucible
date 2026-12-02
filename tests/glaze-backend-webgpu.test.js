@@ -13,13 +13,18 @@ import {
 } from '../src/glaze-webgpu-shaders.js';
 import { createWebGpuEnvironmentResources, float32ToFloat16, packRgbaFloat16 } from '../src/glaze-webgpu-environment.js';
 import { createPreferredGlazeBackend, createWebGpuGlazeRenderer, supportsWebGpuGlazeScene, WebGPUGlazeRenderer } from '../src/glaze-backend-webgpu.js';
+import { createGlazeRenderer } from '../src/glaze-webgpu.js';
+import { createSkinPose } from '../src/skinning.js';
+import { createMorphPose } from '../src/morph.js';
 import { VIEW_TRANSFORM_NAMES } from '../src/view-transform-names.js';
 import { resetSharedWebGpuDevice, sharedWebGpuDevice } from '../src/webgpu-device.js';
 
-function createMockWebGpuEnvironment() {
+function createMockWebGpuEnvironment({ features = [], timestampPairs = [] } = {}) {
   const created = {
     buffers: [],
     textures: [],
+    querySets: [],
+    queryResolves: 0,
     pipelines: [],
     renderPasses: [],
     submittedCommands: 0,
@@ -27,7 +32,9 @@ function createMockWebGpuEnvironment() {
     writeBuffers: [],
     writeTextures: [],
   };
+  const featureSet = new Set(features);
   const device = {
+    features: featureSet,
     limits: {
       maxStorageBuffersPerShaderStage: 16,
       maxStorageBufferBindingSize: 1 << 30,
@@ -47,9 +54,30 @@ function createMockWebGpuEnvironment() {
       },
     },
     createBuffer(descriptor) {
-      const buffer = { ...descriptor, destroyed: false, destroy() { this.destroyed = true; } };
+      const arrayBuffer = new ArrayBuffer(descriptor.size ?? 16);
+      const buffer = {
+        ...descriptor,
+        destroyed: false,
+        async mapAsync() {},
+        getMappedRange(offset = 0, size = arrayBuffer.byteLength) {
+          const view = new BigUint64Array(arrayBuffer);
+          for (let index = 0; index < timestampPairs.length; index++) {
+            const [start, end] = timestampPairs[index];
+            view[index * 2] = BigInt(start);
+            view[index * 2 + 1] = BigInt(end);
+          }
+          return arrayBuffer.slice(offset, offset + size);
+        },
+        unmap() {},
+        destroy() { this.destroyed = true; },
+      };
       created.buffers.push(buffer);
       return buffer;
+    },
+    createQuerySet(descriptor) {
+      const querySet = { ...descriptor, destroyed: false, destroy() { this.destroyed = true; } };
+      created.querySets.push(querySet);
+      return querySet;
     },
     createTexture(descriptor) {
       const texture = {
@@ -88,6 +116,7 @@ function createMockWebGpuEnvironment() {
           const passRecord = {
             label: passDescriptor.label,
             resolveTarget: passDescriptor.colorAttachments?.[0]?.resolveTarget ?? null,
+            timestampWrites: passDescriptor.timestampWrites ?? null,
             drawCalls: 0,
             indexedDraws: 0,
             drawRecords: [],
@@ -113,6 +142,10 @@ function createMockWebGpuEnvironment() {
             end() {},
           };
         },
+        resolveQuerySet() {
+          created.queryResolves += 1;
+        },
+        copyBufferToBuffer() {},
         finish() {
           return { encoded: true };
         },
@@ -121,6 +154,7 @@ function createMockWebGpuEnvironment() {
   };
   const adapter = {
     info: { vendor: 'nvidia', architecture: 'ampere' },
+    features: featureSet,
     limits: device.limits,
     async requestDevice() {
       return device;
@@ -181,6 +215,22 @@ test('WebGPU shaders cover shadow, sky, environment background, post FXAA, and a
   assert.throws(() => createWebGpuOpaqueShader({ viewTransform: 'unknown' }), RangeError);
   assert.throws(() => createWebGpuEnvironmentBackgroundShader({ viewTransform: 'unknown' }), RangeError);
   assert.throws(() => createWebGpuPostShader({ viewTransform: 'unknown' }), RangeError);
+
+  const untexturedOpaque = createWebGpuOpaqueShader({ viewTransform: 'aces', hasBaseMap: false });
+  assert.doesNotMatch(untexturedOpaque, /textureSample\(baseMap/);
+  assert.doesNotMatch(untexturedOpaque, /textureUv/);
+  assert.match(untexturedOpaque, /@location\(2\) @interpolate\(flat\) instanceId: u32/);
+  assert.match(untexturedOpaque, /if \(shadowBlind \|\| frame\.lightCounts\.w == 0u\)/);
+  assert.match(untexturedOpaque, /if \(fillIntensity > 0\.0\)/);
+  assert.match(untexturedOpaque, /pointRadiiPacked\[index >> 2u\]\[index & 3u\]/);
+
+  const deformedShadow = createWebGpuShadowShader({ deformed: true });
+  assert.match(deformedShadow, /skinTransform\(vertexIndex\)/);
+  assert.match(deformedShadow, /morphedPosition\(position, vertexIndex\)/);
+  const deformedTint = createWebGpuTintShadowShader({ deformed: true });
+  assert.match(deformedTint, /skinTransform\(vertexIndex\)/);
+  const deformedOpaque = createWebGpuOpaqueShader({ viewTransform: 'aces', deformed: true });
+  assert.match(deformedOpaque, /deformedLinearNormal\(deformation, morphedNormal\(normal, vertexIndex\)\)/);
 });
 
 test('float16 packing clamps and encodes environment maps and prefilters IBL passes', () => {
@@ -231,7 +281,9 @@ test('supportsWebGpuGlazeScene accepts Slice 4 HDR, IBL, alpha mask/blend, and L
   assert.equal(supportsWebGpuGlazeScene([opaquePart], { transparent: true }).supported, false);
   assert.equal(supportsWebGpuGlazeScene([opaquePart], { environment: { volumeFog: { density: 0.02 } } }).supported, false);
   assert.equal(supportsWebGpuGlazeScene([opaquePart], { environment: { areaLights: [{ position: [0, 2, 0], direction: [0, -1, 0], width: 1, height: 1 }] } }).supported, false);
-  assert.equal(supportsWebGpuGlazeScene([{ ...opaquePart, skin: {} }]).supported, false);
+  assert.equal(supportsWebGpuGlazeScene([{ ...opaquePart, skin: {}, morph: {} }]).supported, true);
+  assert.equal(supportsWebGpuGlazeScene([{ ...opaquePart, material: { ...opaquePart.material, tag: 'gltf' } }]).supported, true);
+  assert.equal(supportsWebGpuGlazeScene([{ ...opaquePart, crowd: {} }]).supported, false);
 });
 
 test('createPreferredGlazeBackend falls back to WebGL2 cleanly and enforces explicit WebGPU errors', async () => {
@@ -336,11 +388,20 @@ test('WebGPUGlazeRenderer supports HDR post, HDRI IBL, alpha blend sorting, LOD 
     assert.equal(framePasses[3].label, 'glaze-webgpu-post-pass');
     assert.equal(framePasses[3].drawCalls, 1);
 
+    // Unchanged scene skips static shadow passes on frame 2; updateParts invalidates shadows for frame 3.
+    const passCountBeforeStatic = mock.created.renderPasses.length;
+    renderer.render({ eye: [0, 2, 5], target: [0, 0.5, 0], fov: 45, environment: { map } });
+    const staticPasses = mock.created.renderPasses.slice(passCountBeforeStatic);
+    assert.deepEqual(staticPasses.map(pass => pass.label), ['glaze-webgpu-opaque-pass', 'glaze-webgpu-post-pass']);
+
     parts[0].matrix[13] = 2.0;
     const writesBeforeUpdate = mock.created.writeBuffers.length;
     renderer.updateParts(parts);
     const updateWrites = mock.created.writeBuffers.slice(writesBeforeUpdate);
     assert.ok(updateWrites.some(write => write.label === 'glaze-webgpu-instances'));
+    const passCountAfterUpdate = mock.created.renderPasses.length;
+    renderer.render({ eye: [0, 2, 5], target: [0, 0.5, 0], fov: 45, environment: { map } });
+    assert.equal(mock.created.renderPasses.slice(passCountAfterUpdate)[0].label, 'glaze-webgpu-shadow-pass');
 
     const memory = renderer.memoryReport();
     assert.ok(memory.geometryBytes > 0);
@@ -355,6 +416,161 @@ test('WebGPUGlazeRenderer supports HDR post, HDRI IBL, alpha blend sorting, LOD 
     renderer.dispose();
     assert.equal(mock.created.unconfigured, 1);
     assert.equal(sharedWebGpuDevice().device, mock.device);
+    assert.ok(mock.created.buffers.every(buffer => buffer.destroyed));
+  } finally {
+    Object.defineProperty(globalThis, 'navigator', { value: originalNavigator, configurable: true });
+    resetSharedWebGpuDevice();
+  }
+});
+
+test('WebGPUGlazeRenderer supports skinned and morphed batches and createGlazeRenderer handles startup fallback', async () => {
+  const originalNavigator = globalThis.navigator;
+  resetSharedWebGpuDevice();
+  const mock = createMockWebGpuEnvironment();
+  try {
+    Object.defineProperty(globalThis, 'navigator', {
+      value: {
+        gpu: {
+          async requestAdapter() { return mock.adapter; },
+          getPreferredCanvasFormat() { return 'bgra8unorm'; },
+        },
+      },
+      configurable: true,
+    });
+    const skin = createSkinPose(2);
+    const morph = createMorphPose(1);
+    morph.weights[0] = 0.5;
+    const skinnedGeometry = {
+      positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
+      normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1]),
+      indices: new Uint32Array([0, 1, 2]),
+      skinIndices: new Uint16Array([0, 1, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0]),
+      skinWeights: new Float32Array([0.75, 0.25, 0, 0, 0.5, 0.5, 0, 0, 1, 0, 0, 0]),
+      morphTargets: [{ positions: new Float32Array([0, 0.2, 0, 0, 0.2, 0, 0, 0.2, 0]) }],
+    };
+    const parts = [{
+      name: 'deformed-mesh',
+      geometry: skinnedGeometry,
+      matrix: Float32Array.from([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]),
+      material: { color: [0.8, 0.5, 0.2], roughness: 0.5 },
+      skin,
+      morph,
+    }];
+    const renderer = await createGlazeRenderer(mock.canvas, parts, { backend: 'auto', ground: false, hdr: false });
+    assert.ok(renderer instanceof WebGPUGlazeRenderer);
+    assert.equal(renderer.batches[0].deformed, true);
+    renderer.render({ eye: [0, 1, 3], target: [0, 0, 0], fov: 45 });
+
+    skin.jointMatrices[12] = 0.4;
+    morph.weights[0] = 0.9;
+    const writesBefore = mock.created.writeBuffers.length;
+    renderer.updateParts(parts);
+    const writes = mock.created.writeBuffers.slice(writesBefore);
+    assert.ok(writes.some(write => write.label === 'glaze-webgpu-skin-palette'));
+    assert.ok(writes.some(write => write.label === 'glaze-webgpu-deform-uniform'));
+    renderer.dispose();
+    assert.ok(mock.created.buffers.every(buffer => buffer.destroyed));
+
+    await assert.rejects(
+      createGlazeRenderer(mock.canvas, [{ ...parts[0], crowd: {} }], { backend: 'webgpu' }),
+      /webgl2/i,
+    );
+    await assert.rejects(
+      createGlazeRenderer(mock.canvas, parts, { backend: 'vulkan' }),
+      RangeError,
+    );
+    Object.defineProperty(globalThis, 'navigator', { value: {}, configurable: true });
+    await assert.rejects(
+      createGlazeRenderer(mock.canvas, parts, { backend: 'webgpu' }),
+      /webgl2/i,
+    );
+    // In auto mode without navigator.gpu, createGlazeRenderer routes to WebGL2 (CrucibleRenderer fails on mock without WebGL2 context).
+    await assert.rejects(
+      createGlazeRenderer(mock.canvas, parts, { backend: 'auto' }),
+      /WebGL2/i,
+    );
+  } finally {
+    Object.defineProperty(globalThis, 'navigator', { value: originalNavigator, configurable: true });
+    resetSharedWebGpuDevice();
+  }
+});
+
+test('WebGPUGlazeRenderer supports compact HDR targets, GPU timestamps, and clean updateParts diffing', async () => {
+  const originalNavigator = globalThis.navigator;
+  resetSharedWebGpuDevice();
+  const mock = createMockWebGpuEnvironment({
+    features: ['rg11b10ufloat-renderable', 'timestamp-query'],
+    timestampPairs: [[1_000_000, 1_500_000], [2_000_000, 2_250_000]],
+  });
+  try {
+    Object.defineProperty(globalThis, 'navigator', {
+      value: {
+        gpu: {
+          async requestAdapter() { return mock.adapter; },
+          getPreferredCanvasFormat() { return 'bgra8unorm'; },
+        },
+      },
+      configurable: true,
+    });
+    const geometry = {
+      positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
+      normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1]),
+      indices: new Uint32Array([0, 1, 2]),
+    };
+    const parts = [{
+      name: 'compact-box',
+      geometry,
+      matrix: Float32Array.from([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]),
+      material: { color: [0.5, 0.7, 0.9], roughness: 0.4 },
+    }];
+    const compactRenderer = await createWebGpuGlazeRenderer(mock.canvas, parts, {
+      ground: false,
+      hdr: true,
+      samples: 4,
+      gpuTimestamps: true,
+    });
+    const floatRenderer = await createWebGpuGlazeRenderer(mock.canvas, parts, {
+      ground: false,
+      hdr: true,
+      samples: 4,
+      compactColor: false,
+    });
+    assert.equal(compactRenderer.hdrColorFormat, 'rg11b10ufloat');
+    assert.equal(floatRenderer.hdrColorFormat, 'rgba16float');
+    assert.ok(compactRenderer.memoryReport().targetBytes < floatRenderer.memoryReport().targetBytes);
+    assert.equal(compactRenderer.batches[0].hasBaseMap, false);
+
+    compactRenderer.resetGpuTimer();
+    const passCountBefore = mock.created.renderPasses.length;
+    compactRenderer.render({ eye: [0, 1, 4], target: [0, 0, 0], fov: 45 });
+    const firstRenderPasses = mock.created.renderPasses.slice(passCountBefore);
+    assert.equal(firstRenderPasses[0].timestampWrites.beginningOfPassWriteIndex, 0);
+    assert.equal(firstRenderPasses.at(-1).timestampWrites.endOfPassWriteIndex, 1);
+
+    // Static updateParts with identical data skips instance buffer write and preserves static shadow state.
+    const writesBeforeIdle = mock.created.writeBuffers.length;
+    compactRenderer.updateParts(parts);
+    const idleWrites = mock.created.writeBuffers.slice(writesBeforeIdle);
+    assert.equal(idleWrites.some(write => write.label === 'glaze-webgpu-instances'), false);
+    assert.equal(compactRenderer.shadowsDirty, false);
+
+    // Passing fresh part objects updates batch.parts references and uploads changed transforms.
+    const replacedParts = [{
+      ...parts[0],
+      matrix: Float32Array.from([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 2, 0, 1]),
+    }];
+    compactRenderer.updateParts(replacedParts);
+    assert.equal(compactRenderer.batches[0].parts[0], replacedParts[0]);
+    assert.equal(compactRenderer.shadowsDirty, true);
+
+    compactRenderer.render({ eye: [0, 1, 4], target: [0, 0, 0], fov: 45 });
+    const gpuTimes = await compactRenderer.readGpuTimesMs();
+    assert.deepEqual(gpuTimes, [0.5, 0.25]);
+    assert.equal(mock.created.queryResolves, 1);
+
+    compactRenderer.dispose();
+    floatRenderer.dispose();
+    assert.ok(mock.created.querySets.every(querySet => querySet.destroyed));
     assert.ok(mock.created.buffers.every(buffer => buffer.destroyed));
   } finally {
     Object.defineProperty(globalThis, 'navigator', { value: originalNavigator, configurable: true });

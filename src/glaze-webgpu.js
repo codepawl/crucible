@@ -1,1 +1,38 @@
+import { WebGPUGlazeRenderer, supportsWebGpuGlazeScene } from './glaze-backend-webgpu.js';
+import { isWebGpuAvailable } from './webgpu-device.js';
+
 export * from './glaze-backend-webgpu.js';
+
+async function createWebGl2Fallback(canvas, parts, rendererOptions) {
+  const { CrucibleRenderer } = await import('./renderer.js');
+  return new CrucibleRenderer(canvas, parts, rendererOptions);
+}
+
+/**
+ * Creates a Glaze renderer at start-up, picking WebGPU when available and supported by the scene and falling back to WebGL2 cleanly.
+ */
+export async function createGlazeRenderer(canvas, parts, options = {}) {
+  const { backend = 'auto', ...rendererOptions } = options;
+  if (backend === 'webgl2') return createWebGl2Fallback(canvas, parts, rendererOptions);
+  if (backend !== 'auto' && backend !== 'webgpu') {
+    throw new RangeError(`Glaze backend "${backend}" is unsupported. Pass "auto", "webgpu", or "webgl2".`);
+  }
+  const support = supportsWebGpuGlazeScene(parts, rendererOptions);
+  if (backend === 'webgpu') {
+    if (!isWebGpuAvailable()) {
+      throw new Error('WebGPU is unavailable in this browser context. Use backend "webgl2" instead.');
+    }
+    if (!support.supported) {
+      throw new Error(`WebGPU Glaze backend does not support this scene (${support.reason}). Use backend "webgl2" instead.`);
+    }
+    return WebGPUGlazeRenderer.create(canvas, parts, rendererOptions);
+  }
+  if (isWebGpuAvailable() && support.supported) {
+    try {
+      return await WebGPUGlazeRenderer.create(canvas, parts, rendererOptions);
+    } catch {
+      return createWebGl2Fallback(canvas, parts, rendererOptions);
+    }
+  }
+  return createWebGl2Fallback(canvas, parts, rendererOptions);
+}

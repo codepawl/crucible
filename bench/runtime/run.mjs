@@ -11,15 +11,15 @@ import { createServer } from 'vite';
 const WORK_DIRECTORY = resolve('artifacts/runtime');
 const REPORT_PATH = resolve('bench/runtime/report.json');
 const CHROME = process.env.CHROME_PATH ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe';
-const SHARED_ARGUMENTS = ['--enable-webgl', '--ignore-gpu-blocklist', '--disable-renderer-backgrounding', '--enable-precise-memory-info', '--js-flags=--expose-gc'];
+const SHARED_ARGUMENTS = ['--enable-webgl', '--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--disable-audio-output', '--disable-renderer-backgrounding', '--enable-precise-memory-info', '--js-flags=--expose-gc'];
 const BACKENDS = {
   gpu: { arguments: SHARED_ARGUMENTS, frames: 120 },
   cpu: { arguments: [...SHARED_ARGUMENTS, '--use-angle=swiftshader', '--enable-unsafe-swiftshader'], frames: 15 },
 };
-const ENGINES = ['crucible', 'three', 'three-instanced', 'crucible-no-lod', 'crucible-no-culling', 'crucible-ldr', 'crucible-one-sample', 'crucible-ldr-one-sample', 'three-one-sample', 'crucible-light', 'crucible-trusted'];
+const ENGINES = ['crucible', 'crucible-webgpu', 'three', 'three-instanced', 'crucible-no-lod', 'crucible-no-culling', 'crucible-ldr', 'crucible-one-sample', 'crucible-ldr-one-sample', 'three-one-sample', 'crucible-light', 'crucible-trusted'];
 // Ablations of the HDR target and MSAA, which cost something in every scene. They run only when named with --engine.
 // crucible-trusted animates characters with checks off (applyAnimation and updateParts { checks: false }).
-const FEATURE_ENGINES = new Set(['crucible-trusted', 'crucible-light', 'crucible-ldr', 'crucible-one-sample', 'crucible-ldr-one-sample', 'three-one-sample']);
+const FEATURE_ENGINES = new Set(['crucible-webgpu', 'crucible-trusted', 'crucible-light', 'crucible-ldr', 'crucible-one-sample', 'crucible-ldr-one-sample', 'three-one-sample']);
 const INSTANCED_SCENES = new Set(['instanced-objects']);
 // Ablations of this renderer's own culling and level selection, which only a scene that has them can show.
 const ABLATION_SCENES = new Set(['large-outdoor']);
