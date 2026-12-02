@@ -1,14 +1,21 @@
-// What the host reports about the agent, under and beside the Agent card's field: the model, the effort and the mode as one quiet
-// row (the `status` event), and the credit that is left as a small ring (the `usage` event). This file reads both events, draws the
-// row and the ring and holds no state about the conversation. The newest status replaces the one before as a whole, and so does the
-// newest usage: a field a status leaves out disappears.
+// What the host reports about the agent, under and beside the Agent card's field: the model, provider, effort and mode as one
+// quiet row (the `status` event), and the credit that is left as a small ring (the `usage` event). This file reads both events,
+// draws the row, optional model picker and ring and holds no state about the conversation. The newest status replaces the one before
+// as a whole, and so does the newest usage: a field a status leaves out disappears.
 import { popoverOpeningStyle } from './studio-popover-motion.js';
 
-export const AGENT_STATUS_LIMITS = Object.freeze({ valueLength: 40, unitLength: 20 });
+export const AGENT_STATUS_LIMITS = Object.freeze({
+  valueLength: 40,
+  unitLength: 20,
+  modelIdLength: 120,
+  modelLabelLength: 48,
+  modelCount: 16,
+});
 
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
 const ROW_FIELDS = Object.freeze([
   { field: 'model', icon: 'agent' },
+  { field: 'provider', icon: 'globe' },
   { field: 'effort', icon: 'speed' },
   { field: 'mode', icon: 'settings' },
 ]);
@@ -56,9 +63,41 @@ export function parseAgentUsage(event) {
   return parsed;
 }
 
+function parseStatusModels(rawModels) {
+  if (!Array.isArray(rawModels)) {
+    return undefined;
+  }
+  const models = [];
+  const seen = new Set();
+  for (const entry of rawModels) {
+    if (models.length >= AGENT_STATUS_LIMITS.modelCount) {
+      break;
+    }
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      continue;
+    }
+    const id = boundedValue(entry.id, AGENT_STATUS_LIMITS.modelIdLength);
+    if (!id || seen.has(id)) {
+      continue;
+    }
+    seen.add(id);
+    const label = boundedValue(entry.label, AGENT_STATUS_LIMITS.modelLabelLength) ?? id.slice(0, AGENT_STATUS_LIMITS.modelLabelLength);
+    const parsed = { id, label };
+    const provider = boundedValue(entry.provider, AGENT_STATUS_LIMITS.valueLength);
+    if (provider !== undefined) {
+      parsed.provider = provider;
+    }
+    if (entry.free === true) {
+      parsed.free = true;
+    }
+    models.push(parsed);
+  }
+  return models.length > 0 ? models : undefined;
+}
+
 /**
- * The `status` event as Studio keeps it: the model, effort and mode as trimmed text (up to 40 characters), each only when it is
- * valid. A value that is not valid is left out, never made up, and the event is not an error.
+ * The `status` event as Studio keeps it: model, provider, effort and mode as trimmed text (up to 40 characters), plus optional
+ * `modelId` and `models` for a host model picker. Invalid fields are left out cleanly and never throw.
  */
 export function parseAgentStatus(event) {
   const status = { type: 'status' };
@@ -67,6 +106,14 @@ export function parseAgentStatus(event) {
     if (value !== undefined) {
       status[field] = value;
     }
+  }
+  const modelId = boundedValue(event.modelId, AGENT_STATUS_LIMITS.modelIdLength);
+  if (modelId !== undefined) {
+    status.modelId = modelId;
+  }
+  const models = parseStatusModels(event.models);
+  if (models !== undefined) {
+    status.models = models;
   }
   return status;
 }
@@ -107,10 +154,16 @@ function createRing(documentReference) {
 }
 
 /**
- * The row and the ring of the Agent card. `row` goes under the field, `button` between the field and Send, `popover` anywhere in the
- * card (it opens in the top layer). `sync(status, usage)` shows what they hold and hides what they do not.
+ * The row, optional host model picker and the ring of the Agent card. `row` goes under the field, `button` between the field
+ * and Send, `popover` and `modelPopover` open in the top layer. `sync(status, usage, options)` updates them cleanly.
  */
-export function createAgentStatusBar({ documentReference, createElement, createIcon, wantsShareInRow = () => false }) {
+export function createAgentStatusBar({
+  documentReference,
+  createElement,
+  createIcon,
+  wantsShareInRow = () => false,
+  onSelectModel = null,
+}) {
   const values = createElement(documentReference, 'div', { className: 'crucible-studio-agent-status-values' });
   const row = createElement(documentReference, 'div', { className: 'crucible-studio-agent-status', hidden: true }, values);
   const { ring, arc } = createRing(documentReference);
@@ -125,11 +178,20 @@ export function createAgentStatusBar({ documentReference, createElement, createI
     id: 'crucible-studio-agent-usage-tip',
     attributes: { popover: 'manual', role: 'tooltip' },
   }, leftLine, resetLine);
+  const modelPopover = createElement(documentReference, 'div', {
+    className: 'crucible-studio-popover crucible-studio-agent-model-menu',
+    id: 'crucible-studio-agent-model-menu',
+    attributes: { popover: 'manual', role: 'listbox', 'aria-label': 'Models' },
+  });
 
   let tipOpen = false;
   let hovered = false;
   let focused = false;
   let dismissed = false;
+  let modelMenuOpen = false;
+  let currentStatus = {};
+  let isRunning = false;
+  let modelTrigger = null;
 
   function placeTip() {
     const view = documentReference.defaultView;
@@ -187,6 +249,142 @@ export function createAgentStatusBar({ documentReference, createElement, createI
   button.addEventListener('focusin', () => setEngaged(hovered, true));
   button.addEventListener('focusout', () => setEngaged(hovered, false));
 
+  function findActiveModel(status) {
+    if (!Array.isArray(status.models)) {
+      return null;
+    }
+    return status.models.find(entry => entry.id === status.modelId || entry.id === status.model || entry.label === status.model) ?? null;
+  }
+
+  function placeModelMenu() {
+    if (!modelTrigger) {
+      return;
+    }
+    const view = documentReference.defaultView;
+    const anchor = modelTrigger.getBoundingClientRect();
+    const menu = modelPopover.getBoundingClientRect();
+    const opensUpward = anchor.top - menu.height - TIP_GAP >= TIP_EDGE;
+    const left = Math.min(Math.max(anchor.left, TIP_EDGE), Math.max(view.innerWidth - menu.width - TIP_EDGE, TIP_EDGE));
+    modelPopover.style.left = `${Math.round(left)}px`;
+    modelPopover.style.top = `${Math.round(opensUpward ? anchor.top - menu.height - TIP_GAP : anchor.bottom + TIP_GAP)}px`;
+    const opening = popoverOpeningStyle({ opensUpward, opensLeftward: false });
+    modelPopover.style.setProperty('--studio-popover-origin', opening.origin);
+    modelPopover.style.setProperty('--studio-popover-shift', opening.shift);
+  }
+
+  function handleModelMenuKeydown(event) {
+    if (!modelMenuOpen) {
+      return;
+    }
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      closeModelMenu({ restoreFocus: true });
+      return;
+    }
+    const options = [...modelPopover.querySelectorAll('.crucible-studio-agent-model-option')];
+    if (options.length === 0) {
+      return;
+    }
+    const currentIndex = options.indexOf(documentReference.activeElement);
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      options[(currentIndex + 1) % options.length].focus({ preventScroll: true });
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      options[(currentIndex <= 0 ? options.length - 1 : currentIndex - 1)].focus({ preventScroll: true });
+    } else if (event.key === 'Home') {
+      event.preventDefault();
+      options[0].focus({ preventScroll: true });
+    } else if (event.key === 'End') {
+      event.preventDefault();
+      options.at(-1).focus({ preventScroll: true });
+    }
+  }
+
+  function handleModelMenuOutsidePointer(event) {
+    if (!modelMenuOpen) {
+      return;
+    }
+    const target = event.target;
+    if (modelPopover.contains(target) || (modelTrigger && modelTrigger.contains(target))) {
+      return;
+    }
+    closeModelMenu();
+  }
+
+  function closeModelMenu({ restoreFocus = false } = {}) {
+    if (!modelMenuOpen) {
+      return;
+    }
+    modelMenuOpen = false;
+    modelPopover.hidePopover();
+    documentReference.removeEventListener('keydown', handleModelMenuKeydown, true);
+    documentReference.removeEventListener('pointerdown', handleModelMenuOutsidePointer, true);
+    if (modelTrigger) {
+      modelTrigger.setAttribute('aria-expanded', 'false');
+      if (restoreFocus) {
+        modelTrigger.focus({ preventScroll: true });
+      }
+    }
+  }
+
+  function populateModelMenu() {
+    const models = currentStatus.models ?? [];
+    const active = findActiveModel(currentStatus);
+    const activeId = active?.id ?? currentStatus.modelId ?? currentStatus.model;
+    const optionButtons = models.map(entry => {
+      const selected = entry.id === activeId || entry.label === activeId;
+      const checkSlot = createElement(
+        documentReference,
+        'span',
+        { className: 'crucible-studio-agent-model-check', attributes: { 'aria-hidden': 'true' } },
+        ...(selected ? [createIcon(documentReference, 'check')] : []),
+      );
+      const labelNode = createElement(documentReference, 'span', { className: 'crucible-studio-agent-model-label', textContent: entry.label });
+      const mainChildren = [labelNode];
+      if (entry.provider) {
+        mainChildren.push(createElement(documentReference, 'span', { className: 'crucible-studio-agent-model-provider', textContent: entry.provider }));
+      }
+      const mainNode = createElement(documentReference, 'span', { className: 'crucible-studio-agent-model-main' }, ...mainChildren);
+      const optionChildren = [checkSlot, mainNode];
+      if (entry.free === true) {
+        optionChildren.push(createElement(documentReference, 'span', { className: 'crucible-studio-agent-model-tag', textContent: 'Free' }));
+      }
+      const option = createElement(documentReference, 'button', {
+        type: 'button',
+        className: 'crucible-studio-agent-model-option',
+        dataset: { modelId: entry.id },
+        attributes: { role: 'option', 'aria-selected': selected ? 'true' : 'false' },
+      }, ...optionChildren);
+      option.addEventListener('click', () => {
+        closeModelMenu({ restoreFocus: true });
+        if (typeof onSelectModel === 'function') {
+          onSelectModel(entry.id);
+        }
+      });
+      return option;
+    });
+    modelPopover.replaceChildren(...optionButtons);
+  }
+
+  function openModelMenu() {
+    if (modelMenuOpen || isRunning || !modelTrigger || !Array.isArray(currentStatus.models) || currentStatus.models.length === 0) {
+      return;
+    }
+    populateModelMenu();
+    modelMenuOpen = true;
+    modelTrigger.setAttribute('aria-expanded', 'true');
+    modelPopover.style.left = '0px';
+    modelPopover.style.top = '0px';
+    modelPopover.showPopover();
+    placeModelMenu();
+    documentReference.addEventListener('keydown', handleModelMenuKeydown, true);
+    documentReference.addEventListener('pointerdown', handleModelMenuOutsidePointer, true);
+    const selected = modelPopover.querySelector('[aria-selected="true"]') ?? modelPopover.querySelector('.crucible-studio-agent-model-option');
+    selected?.focus({ preventScroll: true });
+  }
+
   // The share left as text at the end of the row, at low and empty only. Off unless the card asks for it (a capture of a look option).
   function shareItems(usage) {
     if (!usage || !wantsShareInRow() || agentUsageLevel(usage) === 'plenty' || agentUsageLevel(usage) === 'half') {
@@ -196,18 +394,71 @@ export function createAgentStatusBar({ documentReference, createElement, createI
     return [share];
   }
 
-  function syncRow(status, usage) {
-    const items = ROW_FIELDS.filter(({ field }) => status[field]).map(({ field, icon }) => createElement(
-      documentReference,
-      'span',
-      { className: 'crucible-studio-agent-status-item', dataset: { field } },
-      createIcon(documentReference, icon),
-      createElement(documentReference, 'span', { className: 'crucible-studio-agent-status-text', textContent: status[field] }),
-    ));
+  function syncRow(status, usage, { running = false } = {}) {
+    currentStatus = status;
+    isRunning = running;
+    const canSelectModel = typeof onSelectModel === 'function' && Array.isArray(status.models) && status.models.length > 0;
+    if (running || !canSelectModel) {
+      closeModelMenu();
+    }
+    const triggerWasFocused = modelTrigger !== null && documentReference.activeElement === modelTrigger;
+    const effectiveModelLabel = status.model ?? (canSelectModel ? (findActiveModel(status)?.label ?? status.models[0].label) : undefined);
+    let nextTrigger = null;
+    const items = [];
+    for (const { field, icon } of ROW_FIELDS) {
+      const displayValue = field === 'model' ? effectiveModelLabel : status[field];
+      if (!displayValue) {
+        continue;
+      }
+      if (field === 'model' && canSelectModel) {
+        const trigger = createElement(
+          documentReference,
+          'button',
+          {
+            type: 'button',
+            className: 'crucible-studio-agent-status-item crucible-studio-agent-model-trigger',
+            disabled: running,
+            dataset: { field },
+            attributes: {
+              'aria-haspopup': 'listbox',
+              'aria-expanded': modelMenuOpen ? 'true' : 'false',
+              'aria-label': `Change model: ${displayValue}`,
+            },
+          },
+          createIcon(documentReference, icon),
+          createElement(documentReference, 'span', { className: 'crucible-studio-agent-status-text', textContent: displayValue }),
+          createIcon(documentReference, 'expand'),
+        );
+        trigger.addEventListener('click', () => {
+          if (modelMenuOpen) {
+            closeModelMenu({ restoreFocus: true });
+          } else {
+            openModelMenu();
+          }
+        });
+        nextTrigger = trigger;
+        items.push(trigger);
+      } else {
+        items.push(createElement(
+          documentReference,
+          'span',
+          { className: 'crucible-studio-agent-status-item', dataset: { field } },
+          createIcon(documentReference, icon),
+          createElement(documentReference, 'span', { className: 'crucible-studio-agent-status-text', textContent: displayValue }),
+        ));
+      }
+    }
+    modelTrigger = nextTrigger;
     const shown = shareItems(usage);
     values.replaceChildren(...items);
     row.replaceChildren(values, ...shown);
     row.hidden = items.length === 0 && shown.length === 0;
+    if (triggerWasFocused && modelTrigger && !modelTrigger.disabled) {
+      modelTrigger.focus({ preventScroll: true });
+    } else if (modelMenuOpen) {
+      populateModelMenu();
+      placeModelMenu();
+    }
   }
 
   function syncUsage(usage) {
@@ -231,9 +482,14 @@ export function createAgentStatusBar({ documentReference, createElement, createI
     row,
     button,
     popover,
-    sync(status, usage) {
-      syncRow(status ?? {}, usage ?? undefined);
+    modelPopover,
+    sync(status, usage, options = {}) {
+      syncRow(status ?? {}, usage ?? undefined, options);
       syncUsage(usage ?? undefined);
+    },
+    dispose() {
+      closeModelMenu();
+      setEngaged(false, false);
     },
   };
 }
@@ -279,6 +535,90 @@ export const AGENT_STATUS_CSS = `
   max-inline-size: 100%;
 }
 .crucible-studio-agent-status-item .crucible-studio-icon { inline-size: 14px; block-size: 14px; }
+.crucible-studio-agent button.crucible-studio-agent-model-trigger {
+  min-block-size: 0;
+  block-size: 16px;
+  padding: 0 var(--studio-space-4);
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+}
+.crucible-studio-agent button.crucible-studio-agent-model-trigger:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+@media (hover: hover) {
+  .crucible-studio-agent button.crucible-studio-agent-model-trigger:not(:disabled):hover {
+    background: color-mix(in srgb, var(--studio-text) 7%, transparent);
+    color: var(--studio-text);
+  }
+}
+.crucible-studio-agent button.crucible-studio-agent-model-trigger:focus-visible {
+  outline: 2px solid var(--studio-accent);
+  outline-offset: -2px;
+}
+.crucible-studio-popover.crucible-studio-agent-model-menu {
+  gap: var(--studio-space-4);
+  min-inline-size: 224px;
+  max-inline-size: 280px;
+  max-block-size: 260px;
+  overflow-y: auto;
+  padding: var(--studio-space-8);
+}
+.crucible-studio-popover button.crucible-studio-agent-model-option {
+  display: flex;
+  align-items: center;
+  gap: var(--studio-space-4);
+  width: 100%;
+  padding: var(--studio-space-8) var(--studio-space-12);
+  border-radius: 8px;
+  text-align: left;
+}
+.crucible-studio-popover button.crucible-studio-agent-model-option[aria-selected="true"] {
+  background: color-mix(in srgb, var(--studio-accent) 14%, transparent);
+}
+.crucible-studio-popover button.crucible-studio-agent-model-option:focus-visible {
+  outline: 2px solid var(--studio-accent);
+  outline-offset: -2px;
+}
+.crucible-studio-agent-model-check {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 14px;
+  block-size: 14px;
+  color: var(--studio-accent);
+}
+.crucible-studio-agent-model-check .crucible-studio-icon { inline-size: 14px; block-size: 14px; }
+.crucible-studio-agent-model-main {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  display: grid;
+  gap: 2px;
+}
+.crucible-studio-agent-model-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.crucible-studio-agent-model-provider {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--studio-muted);
+}
+.crucible-studio-agent-model-tag {
+  flex: none;
+  font-size: 11px;
+  color: var(--studio-muted);
+}
 .crucible-studio-agent-status-share {
   display: inline-flex;
   align-items: center;
