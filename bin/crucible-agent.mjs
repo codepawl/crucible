@@ -1,9 +1,21 @@
-// Headless AI agent CLI (`crucible agent`) driving `crucible-mcp` via the Crucible agent proxy.
+// Headless AI agent CLI (`crucible agent`) driving `crucible-mcp` through pluggable AI routing.
 import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
 import {
+  DEFAULT_MANAGED_MODEL_ALIAS,
+  MANAGED_MODEL_ALIASES,
+  MAX_FALLBACKS,
+  VALID_API_FORMATS,
+  resolveRouteChain,
+  summarizeRoute,
+} from './crucible-ai-providers.mjs';
+import {
+  addTokenUsage,
+  callRoutedModel,
+  emptyTokenUsage,
+} from './crucible-ai-transport.mjs';
+import {
   ACCOUNTS_WEB_URL,
-  AuthExpiredError,
   extractCreditsRemaining,
   fetchUsage,
   getValidAccessToken,
@@ -15,23 +27,32 @@ import {
   createCrucibleMcpClient,
   parseToolResultPayload,
 } from './crucible-mcp-client.mjs';
+import packageMetadata from '../package.json' with { type: 'json' };
 
-export const DEFAULT_MODEL_ALIAS = 'haiku';
+export const DEFAULT_MODEL_ALIAS = DEFAULT_MANAGED_MODEL_ALIAS;
 export const DEFAULT_MAX_TURNS = 30;
 export const MAX_ALLOWED_TURNS = 60;
 export const DEFAULT_MAX_TOKENS = 16000;
+export const MODEL_ALIASES = MANAGED_MODEL_ALIASES;
 
-export const MODEL_ALIASES = Object.freeze({
-  haiku: 'claude-haiku-5-5',
-  sonnet: 'claude-sonnet-5-5',
-  opus: 'claude-opus-5-5',
-});
+export const AGENT_USAGE = `Usage: crucible agent "<prompt>" [--scene <in.json>] [--out <out.json>] [--provider <name>] [--model <name>] [--base-url <url>] [--api-format anthropic|openai] [--api-key-env <VAR>] [--fallback <provider[:model]>] [--attribution] [--dry-run] [--max-turns <1..60>] [--backend cpu|gpu] [--jobs <dir>] [--json] [--quiet]`;
 
-export const AGENT_USAGE = `Usage: crucible agent "<prompt>" [--scene <in.json>] [--out <out.json>] [--model <name>] [--max-turns <1..60>] [--backend cpu|gpu] [--jobs <dir>] [--json] [--quiet]`;
+const AGENT_VALUE_FLAGS = new Set([
+  '--scene',
+  '--out',
+  '--model',
+  '--max-turns',
+  '--backend',
+  '--jobs',
+  '--provider',
+  '--base-url',
+  '--api-format',
+  '--api-key-env',
+  '--fallback',
+]);
+const AGENT_SWITCH_FLAGS = new Set(['--json', '--quiet', '--attribution', '--dry-run']);
 
-const AGENT_VALUE_FLAGS = new Set(['--scene', '--out', '--model', '--max-turns', '--backend', '--jobs']);
-const AGENT_SWITCH_FLAGS = new Set(['--json', '--quiet']);
-
+/** Resolve a managed Crucible model alias (`haiku`, `sonnet`, `opus`) or pass an explicit model ID through. */
 export function resolveModelId(modelName = DEFAULT_MODEL_ALIAS) {
   if (typeof modelName !== 'string' || !modelName.trim()) {
     throw new TypeError('--model: pass a model alias (haiku, sonnet, opus) or a model ID.');
@@ -40,15 +61,24 @@ export function resolveModelId(modelName = DEFAULT_MODEL_ALIAS) {
   return MODEL_ALIASES[trimmed] ?? trimmed;
 }
 
+/** Parse `crucible agent` CLI arguments and validate routing/runtime flags. */
 export function parseAgentArguments(argumentList) {
   const options = {
     prompt: null,
     scene: null,
     out: null,
     model: DEFAULT_MODEL_ALIAS,
+    modelExplicit: false,
     maxTurns: DEFAULT_MAX_TURNS,
     backend: 'gpu',
     jobs: null,
+    provider: undefined,
+    baseUrl: undefined,
+    apiFormat: undefined,
+    apiKeyEnv: undefined,
+    fallbacks: [],
+    attribution: undefined,
+    dryRun: false,
     json: false,
     quiet: false,
     help: false,
@@ -60,7 +90,13 @@ export function parseAgentArguments(argumentList) {
       return options;
     }
     if (AGENT_SWITCH_FLAGS.has(argument)) {
-      options[argument.slice(2)] = true;
+      if (argument === '--dry-run') {
+        options.dryRun = true;
+      } else if (argument === '--attribution') {
+        options.attribution = true;
+      } else {
+        options[argument.slice(2)] = true;
+      }
       continue;
     }
     if (AGENT_VALUE_FLAGS.has(argument)) {
@@ -80,6 +116,23 @@ export function parseAgentArguments(argumentList) {
           throw new TypeError(`--backend must be cpu or gpu, got "${value}".`);
         }
         options.backend = value;
+      } else if (argument === '--model') {
+        options.model = value;
+        options.modelExplicit = true;
+      } else if (argument === '--base-url') {
+        options.baseUrl = value;
+      } else if (argument === '--api-format') {
+        if (!VALID_API_FORMATS.includes(value)) {
+          throw new TypeError(`--api-format must be one of ${VALID_API_FORMATS.join(', ')}, got "${value}".`);
+        }
+        options.apiFormat = value;
+      } else if (argument === '--api-key-env') {
+        options.apiKeyEnv = value;
+      } else if (argument === '--fallback') {
+        if (options.fallbacks.length >= MAX_FALLBACKS) {
+          throw new RangeError(`--fallback supports at most ${MAX_FALLBACKS} entries.`);
+        }
+        options.fallbacks.push(value);
       } else {
         options[argument.slice(2)] = value;
       }
@@ -129,6 +182,7 @@ function stableJsonStringify(value) {
   return `{${entries.join(',')}}`;
 }
 
+/** Convert MCP tool content items (`text` and base64 `image`) into canonical Anthropic tool result blocks. */
 export function mapMcpContentToToolResultBlocks(mcpResult) {
   const rawBlocks = Array.isArray(mcpResult?.content) ? mcpResult.content : [];
   const mapped = [];
@@ -164,52 +218,21 @@ function extractAssistantText(contentBlocks) {
     .join('\n\n');
 }
 
-async function readProxyErrorDetail(response) {
-  try {
-    const payload = await response.json();
-    return payload?.error?.message ?? payload?.message ?? payload?.error ?? `HTTP ${response.status}`;
-  } catch {
-    return `HTTP ${response.status}`;
-  }
-}
-
-async function callMessagesProxy({
-  proxyUrl,
-  token,
-  runId,
-  body,
-  fetchImplementation,
-  noPromo,
-}) {
-  const requestBody = {
-    model: body.model,
-    max_tokens: body.max_tokens,
-    tools: body.tools,
-    messages: body.messages,
-    cache_control: { type: 'ephemeral' },
-  };
-  const response = await fetchImplementation(`${proxyUrl}/v1/messages`, {
-    method: 'POST',
-    headers: {
-      authorization: `Bearer ${token}`,
-      'content-type': 'application/json',
-      'x-crucible-run-id': runId,
-    },
-    body: JSON.stringify(requestBody),
+function formatDryRunSummary(result) {
+  const lines = ['Crucible agent dry-run:'];
+  result.routes.forEach((route, index) => {
+    const label = index === 0 ? 'primary' : `fallback ${index}`;
+    const credText = route.credentialReady
+      ? `ready (${route.credentialSource})`
+      : `missing (${route.apiKeyEnv ?? 'oauth'})`;
+    lines.push(`  [${label}] ${route.provider} | ${route.format} | model=${route.model} | ${route.baseUrl} | auth=${credText}`);
   });
-  if (response.status === 401) {
-    return { status: 401, response };
-  }
-  if (response.status === 402) {
-    throw new Error(outOfCreditsMessage(noPromo));
-  }
-  if (!response.ok) {
-    const detail = await readProxyErrorDetail(response);
-    throw new Error(`Crucible agent proxy error (${response.status}): ${detail}`);
-  }
-  return { status: response.status, payload: await response.json() };
+  lines.push(`Output recipe: ${result.outPath}`);
+  lines.push(`Enabled tools (${result.enabledTools.length}): ${result.enabledTools.join(', ')}`);
+  return lines.join('\n');
 }
 
+/** Execute one headless agent session from prompt through MCP tool calls and atomic recipe export. */
 export async function runAgentSession(options, {
   environment = process.env,
   storeOptions = {},
@@ -218,21 +241,47 @@ export async function runAgentSession(options, {
   mcpClientOptions = {},
   progress = console.error,
   now = Date.now,
+  sleep,
 } = {}) {
   const noPromo = isPromoSuppressed(environment);
   const mergedStoreOptions = { environment, ...storeOptions };
+  const routePlan = await resolveRouteChain({
+    provider: options.provider,
+    model: options.model,
+    modelExplicit: Boolean(options.modelExplicit),
+    baseUrl: options.baseUrl,
+    apiFormat: options.apiFormat,
+    apiKeyEnv: options.apiKeyEnv,
+    fallbacks: options.fallbacks,
+    attribution: options.attribution,
+    environment,
+    storeOptions: mergedStoreOptions,
+  });
 
-  let auth;
-  try {
-    auth = await getValidAccessToken({ environment, storeOptions: mergedStoreOptions, fetchImplementation, now });
-  } catch (error) {
-    if (error instanceof AuthExpiredError) {
-      throw new Error(signedOutAgentMessage(noPromo));
+  if (options.dryRun) {
+    let hasOAuthSession = false;
+    if (routePlan.routes.some(route => route.managedProxy)) {
+      try {
+        const tokenResult = await getValidAccessToken({
+          environment,
+          storeOptions: mergedStoreOptions,
+          fetchImplementation,
+          now,
+        });
+        hasOAuthSession = Boolean(tokenResult?.token);
+      } catch {
+        hasOAuthSession = false;
+      }
     }
-    throw error;
-  }
-  if (!auth) {
-    throw new Error(signedOutAgentMessage(noPromo));
+    return {
+      ok: true,
+      dryRun: true,
+      routes: routePlan.routes.map(route => summarizeRoute(route, environment, { hasOAuthSession })),
+      prompt: options.prompt,
+      scene: options.scene ?? null,
+      outPath: options.outPath,
+      enabledTools: [...CORE_TOOL_NAMES],
+    };
   }
 
   const report = message => {
@@ -255,6 +304,10 @@ export async function runAgentSession(options, {
   let toolCalls = 0;
   let lastCallSignature = null;
   let consecutiveIdenticalCount = 0;
+  let lastRouteUsed = routePlan.routes[0];
+  let lastManagedSession = null;
+  const totalUsage = emptyTokenUsage();
+  const routeHistory = [];
 
   try {
     let openingText = options.prompt;
@@ -269,55 +322,37 @@ export async function runAgentSession(options, {
 
     for (let turn = 0; turn < options.maxTurns; turn += 1) {
       turns = turn + 1;
-      const body = {
-        model: options.modelId,
-        max_tokens: DEFAULT_MAX_TOKENS,
-        tools: mcpClient.tools,
+      const routedTurn = await callRoutedModel({
+        routes: routePlan.routes,
         messages,
-      };
-      let proxyResult = await callMessagesProxy({
-        proxyUrl: auth.proxyUrl,
-        token: auth.token,
+        rawTools: mcpClient.rawTools,
+        anthropicTools: mcpClient.tools,
+        maxTokens: DEFAULT_MAX_TOKENS,
         runId,
-        body,
+        environment,
+        storeOptions: mergedStoreOptions,
         fetchImplementation,
+        now,
+        sleep,
         noPromo,
+        clientVersion: packageMetadata.version,
+        signedOutMessageBuilder: signedOutAgentMessage,
+        outOfCreditsMessageBuilder: outOfCreditsMessage,
+        onRouteEvent: event => {
+          if (!event.ok && event.failingOver) {
+            report(`[route] ${event.provider} unavailable (${event.error}); failing over.`);
+          }
+        },
       });
 
-      if (proxyResult.status === 401 && auth.source !== 'env') {
-        try {
-          const refreshed = await getValidAccessToken({
-            forceRefresh: true,
-            environment,
-            storeOptions: mergedStoreOptions,
-            fetchImplementation,
-            now,
-          });
-          if (!refreshed) {
-            throw new Error(signedOutAgentMessage(noPromo));
-          }
-          auth = refreshed;
-          proxyResult = await callMessagesProxy({
-            proxyUrl: auth.proxyUrl,
-            token: auth.token,
-            runId,
-            body,
-            fetchImplementation,
-            noPromo,
-          });
-        } catch (error) {
-          if (error instanceof AuthExpiredError) {
-            throw new Error(signedOutAgentMessage(noPromo));
-          }
-          throw error;
-        }
+      lastRouteUsed = routedTurn.routeUsed;
+      if (routedTurn.proxyUrl && routedTurn.token) {
+        lastManagedSession = { proxyUrl: routedTurn.proxyUrl, token: routedTurn.token };
       }
+      addTokenUsage(totalUsage, routedTurn.usage);
+      routeHistory.push(...routedTurn.routeHistory);
 
-      if (proxyResult.status === 401) {
-        throw new Error(signedOutAgentMessage(noPromo));
-      }
-
-      const assistantPayload = proxyResult.payload;
+      const assistantPayload = routedTurn.payload;
       const assistantContent = Array.isArray(assistantPayload?.content) ? assistantPayload.content : [];
       messages.push({ role: 'assistant', content: assistantContent });
 
@@ -329,6 +364,21 @@ export async function runAgentSession(options, {
 
       const toolResultBlocks = [];
       for (const toolUse of toolUseBlocks) {
+        if (toolUse.malformed) {
+          toolCalls += 1;
+          report(`[turn ${turns}] invalid JSON arguments for ${toolUse.name}`);
+          toolResultBlocks.push({
+            type: 'tool_result',
+            tool_use_id: toolUse.id,
+            is_error: true,
+            content: [{
+              type: 'text',
+              text: `${toolUse.parseError} Pass a valid JSON object matching the ${toolUse.name} tool schema.`,
+            }],
+          });
+          continue;
+        }
+
         toolCalls += 1;
         const toolName = toolUse.name;
         const toolInput = toolUse.input && typeof toolUse.input === 'object' ? toolUse.input : {};
@@ -398,31 +448,41 @@ export async function runAgentSession(options, {
     }
 
     let creditsRemaining = null;
-    try {
-      const usage = await fetchUsage({ proxyUrl: auth.proxyUrl, token: auth.token, fetchImplementation });
-      if (usage.ok) {
-        creditsRemaining = extractCreditsRemaining(usage.data);
+    if (lastRouteUsed?.managedProxy && lastManagedSession) {
+      try {
+        const usage = await fetchUsage({
+          proxyUrl: lastManagedSession.proxyUrl,
+          token: lastManagedSession.token,
+          fetchImplementation,
+        });
+        if (usage.ok) {
+          creditsRemaining = extractCreditsRemaining(usage.data);
+        }
+      } catch {
+        // Optional usage summary must never fail a completed run.
       }
-    } catch {
-      // Optional usage summary must never fail a completed run.
     }
 
     return {
       ok: true,
       runId,
-      model: options.modelId,
+      provider: lastRouteUsed?.name ?? routePlan.primaryProvider,
+      model: lastRouteUsed?.model ?? routePlan.primaryModel,
       turns,
       toolCalls,
       text: finalText,
       outPath: options.outPath,
       recipeUpdated,
       creditsRemaining,
+      usage: totalUsage,
+      routeHistory,
     };
   } finally {
     await mcpClient.close();
   }
 }
 
+/** CLI entry point for `crucible agent`. */
 export async function runAgentCommand(argumentList, {
   log = console.log,
   error = console.error,
@@ -432,6 +492,7 @@ export async function runAgentCommand(argumentList, {
   createMcpClient = createCrucibleMcpClient,
   mcpClientOptions = {},
   now = Date.now,
+  sleep,
 } = {}) {
   let options;
   try {
@@ -454,7 +515,16 @@ export async function runAgentCommand(argumentList, {
       mcpClientOptions,
       progress: error,
       now,
+      sleep,
     });
+    if (options.dryRun) {
+      if (options.json) {
+        log(JSON.stringify(result));
+      } else {
+        log(formatDryRunSummary(result));
+      }
+      return 0;
+    }
     if (options.json) {
       log(JSON.stringify(result));
       return 0;
