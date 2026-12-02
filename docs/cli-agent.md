@@ -61,4 +61,4 @@ Your scene file stays valid JSON even if a later turn fails or hits `--max-turns
 
 ## Setup diagnostics (`crucible doctor`)
 
-Run `npx crucible doctor` to audit Node.js, browser availability, MCP client configs, `--assets` / `--jobs` directories, `--memory`, optional packages, and Crucible skills, or `npx crucible doctor --fix` to create missing directories and repair MCP configs safely with a `.bak` backup (see [mcp.md](mcp.md)).
+Run `npx crucible doctor` to audit Node.js, browser availability, MCP configs across all documented harnesses, a live MCP handshake probe, recent MCP activity/errors, `--assets` / `--jobs` directories, `--memory`, optional packages, Crucible skills, and update status, or `npx crucible doctor --fix [--client <name>]` to create missing directories and register or repair MCP configs safely with a `.bak` backup (see [mcp.md](mcp.md)).

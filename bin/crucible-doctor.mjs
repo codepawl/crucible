@@ -1,32 +1,44 @@
 // Self-check and safe repair command for Crucible CLI and MCP setup (`crucible doctor`).
 // Must stay standalone from `src/` and `scripts/` because npm tarballs ship only `bin/` and `build/`.
 import { existsSync, readFileSync } from 'node:fs';
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
-import { execFileSync } from 'node:child_process';
+import { mkdir } from 'node:fs/promises';
+import { execFile, spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { homedir, totalmem } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { MCP_OPTION_NAMES } from './crucible-mcp-flags.mjs';
+import { promisify } from 'node:util';
+import {
+  SUPPORTED_CLIENT_ALIASES,
+  clientTargetMatchesAlias,
+  inspectMcpConfigTargets,
+  registerClientConfig,
+  repairClientConfigs,
+  resolveClientTarget,
+} from './crucible-doctor-clients.mjs';
 import { defaultPacksFolder } from './crucible-pack-folder.mjs';
+import { readMcpStatus } from './crucible-mcp-status.mjs';
+import { startUpdateCheck, updateCachePath, updateCheckDisabled } from './crucible-update-check.mjs';
 import packageMetadata from '../package.json' with { type: 'json' };
 
+const execFileAsync = promisify(execFile);
 const MINIMUM_NODE_VERSION = Object.freeze([20, 19, 0]);
 const REQUIRED_SKILL_NAMES = Object.freeze(['build-crucible-scene', 'render-crucible-media']);
 const OPTIONAL_PACKAGES = Object.freeze(['draco3d', 'three', '@codepawlhq/cook', 'playwright-core']);
-const DOCTOR_USAGE = `Usage: crucible doctor [--fix] [--json] [--cwd <path>]
+const DOCTOR_USAGE = `Usage: crucible doctor [--fix] [--client <name>] [--json] [--cwd <path>]
 
-Audits Node.js, Chrome/Chromium + WebGL2, MCP client configs, configured directories,
-memory budget, optional packages, and Crucible skills.
+Audits Node.js, Chrome/Chromium, 9 MCP client configs + Claude plugin, MCP startup probe,
+recent MCP runtime status/errors, directories, memory budget, packages, skills, and updates.
 
 Options:
-  --fix          Create missing directories, repair broken MCP flags, or write .mcp.json with .bak backup
-  --json         Print machine-readable JSON report to stdout
-  --cwd <path>   Inspect configs and project folders under this working directory`;
+  --fix             Create missing folders, repair broken MCP flags, or register Crucible MCP (.bak backup)
+  --client <name>   Target client for check/--fix (${SUPPORTED_CLIENT_ALIASES.join(', ')})
+  --json            Print machine-readable JSON report to stdout
+  --cwd <path>      Inspect configs and project folders under this working directory`;
 
 /** Parse `crucible doctor` CLI flags into an options object. */
 export function parseDoctorArguments(argumentList) {
-  const options = { fix: false, json: false, help: false, cwd: undefined };
+  const options = { fix: false, json: false, help: false, cwd: undefined, client: undefined };
   for (let index = 0; index < argumentList.length; index += 1) {
     const argument = argumentList[index];
     if (argument === '--fix') options.fix = true;
@@ -37,8 +49,18 @@ export function parseDoctorArguments(argumentList) {
       if (!value || value.startsWith('--')) throw new TypeError('--cwd: pass a directory path after --cwd.');
       options.cwd = value;
       index += 1;
+    } else if (argument === '--client') {
+      const value = argumentList[index + 1];
+      if (!value || value.startsWith('--')) {
+        throw new TypeError(`--client: pass one of ${SUPPORTED_CLIENT_ALIASES.join(', ')}.`);
+      }
+      if (!SUPPORTED_CLIENT_ALIASES.includes(value)) {
+        throw new TypeError(`--client "${value}": unknown client. Choose ${SUPPORTED_CLIENT_ALIASES.join(', ')}.`);
+      }
+      options.client = value;
+      index += 1;
     } else if (argument.startsWith('--')) {
-      throw new TypeError(`${argument}: unknown option for crucible doctor. Pass --fix, --json, or --cwd <path>.`);
+      throw new TypeError(`${argument}: unknown option for crucible doctor. Pass --fix, --client <name>, --json, or --cwd <path>.`);
     } else {
       throw new TypeError(`${argument}: unexpected positional argument for crucible doctor.`);
     }
@@ -93,7 +115,7 @@ function defaultBrowserCandidates(platform, environment) {
   return candidates.filter(Boolean);
 }
 
-function defaultFindBrowser({ platform, environment }) {
+async function defaultFindBrowser({ platform, environment }) {
   for (const candidate of defaultBrowserCandidates(platform, environment)) {
     if (existsSync(candidate)) return candidate;
   }
@@ -101,8 +123,8 @@ function defaultFindBrowser({ platform, environment }) {
   const locator = platform === 'win32' ? 'where' : 'which';
   for (const command of commands) {
     try {
-      const output = execFileSync(locator, [command], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
-      const firstLine = output.split(/\r?\n/).find(line => line.trim());
+      const { stdout } = await execFileAsync(locator, [command], { encoding: 'utf8', timeout: 1500, windowsHide: true });
+      const firstLine = stdout.split(/\r?\n/).find(line => line.trim());
       if (firstLine && existsSync(firstLine.trim())) return firstLine.trim();
     } catch {
       // Binary not found on PATH.
@@ -111,62 +133,27 @@ function defaultFindBrowser({ platform, environment }) {
   return null;
 }
 
-function defaultProbeBrowserVersion(executablePath) {
+async function defaultProbeBrowserVersion(executablePath) {
   try {
-    const output = execFileSync(executablePath, ['--version'], { encoding: 'utf8', timeout: 3000, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
-    return { ok: true, detail: output.trim() };
+    const { stdout } = await execFileAsync(executablePath, ['--version'], { encoding: 'utf8', timeout: 2000, windowsHide: true });
+    return { ok: true, detail: stdout.trim() || null };
   } catch (error) {
     return { ok: false, detail: error.message };
   }
 }
 
-function mcpClientTargets({ homeDirectory, workingDirectory }) {
-  return [
-    { client: 'claude-code-user', label: 'Claude Code (~/.claude.json)', configPath: join(homeDirectory, '.claude.json') },
-    { client: 'claude-code-project', label: 'Project MCP (.mcp.json)', configPath: join(workingDirectory, '.mcp.json') },
-    { client: 'cursor', label: 'Cursor (~/.cursor/mcp.json)', configPath: join(homeDirectory, '.cursor', 'mcp.json') },
-    { client: 'gemini-cli', label: 'Gemini CLI (~/.gemini/settings.json)', configPath: join(homeDirectory, '.gemini', 'settings.json') },
-    { client: 'antigravity', label: 'Antigravity (~/.gemini/antigravity/mcp_config.json)', configPath: join(homeDirectory, '.gemini', 'antigravity', 'mcp_config.json') },
-  ];
-}
-
-function isCrucibleServerEntry(serverName, entry) {
-  if (!entry || typeof entry !== 'object') return false;
-  if (/crucible/i.test(serverName)) return true;
-  const commandText = [entry.command, ...(Array.isArray(entry.args) ? entry.args : [])].join(' ');
-  return /crucible-mcp/i.test(commandText);
-}
-
-function parseMcpServerFlags(argumentsList) {
-  const parsed = { unknownFlags: [], missingValues: [], flags: {} };
-  for (let index = 0; index < argumentsList.length; index += 1) {
-    const token = argumentsList[index];
-    if (typeof token !== 'string' || !token.startsWith('--')) continue;
-    if (!MCP_OPTION_NAMES.includes(token)) {
-      parsed.unknownFlags.push(token);
-      continue;
-    }
-    const nextValue = argumentsList[index + 1];
-    if (nextValue === undefined || String(nextValue).startsWith('--')) {
-      parsed.missingValues.push(token);
-      continue;
-    }
-    parsed.flags[token] = String(nextValue);
-    index += 1;
-  }
-  return parsed;
-}
-
-function defaultResolvePackage(packageName, baseDirectory) {
+function defaultResolvePackage(packageName, baseDirectory, environment = process.env) {
   const requireFromBase = createRequire(join(baseDirectory, 'package.json'));
   try {
     const resolvedPath = requireFromBase.resolve(packageName);
     let hasNativeBinary = null;
     if (packageName === '@codepawlhq/cook') {
       const cookPackageDirectory = dirname(requireFromBase.resolve('@codepawlhq/cook/package.json'));
-      const buildCandidate = join(cookPackageDirectory, 'build', 'Release');
-      const nativeCandidate = join(cookPackageDirectory, 'native');
-      hasNativeBinary = existsSync(buildCandidate) || existsSync(nativeCandidate);
+      const overridePath = environment.COOK_ADDON_PATH;
+      hasNativeBinary = Boolean(overridePath && existsSync(overridePath))
+        || existsSync(join(cookPackageDirectory, 'build', 'render-native.node'))
+        || existsSync(join(cookPackageDirectory, 'build', 'Release'))
+        || existsSync(join(cookPackageDirectory, 'native'));
     }
     return { installed: true, resolvedPath, hasNativeBinary };
   } catch {
@@ -187,8 +174,8 @@ function checkNodePrerequisite(nodeVersion) {
   };
 }
 
-function checkBrowserPrerequisite({ platform, environment, findBrowser, probeBrowserWebGl }) {
-  const executablePath = findBrowser({ platform, environment });
+async function checkBrowserPrerequisite({ platform, environment, findBrowser, probeBrowserWebGl }) {
+  const executablePath = await findBrowser({ platform, environment });
   if (!executablePath) {
     return {
       id: 'browser',
@@ -199,7 +186,7 @@ function checkBrowserPrerequisite({ platform, environment, findBrowser, probeBro
       fix: 'Install Chrome/Chromium or configure --browser <absolute-path> in your MCP server args.',
     };
   }
-  const probe = probeBrowserWebGl(executablePath);
+  const probe = await probeBrowserWebGl(executablePath);
   if (probe?.softwareWebGl) {
     return {
       id: 'browser',
@@ -220,78 +207,23 @@ function checkBrowserPrerequisite({ platform, environment, findBrowser, probeBro
   };
 }
 
-async function readJsonSafely(filePath) {
-  const text = await readFile(filePath, 'utf8');
-  return JSON.parse(text);
-}
-
-function inspectEntryIssues(entry, { recommendedMiB, workingDirectory, packageRoot }) {
-  const argumentsList = Array.isArray(entry.args) ? entry.args : [];
-  const parsed = parseMcpServerFlags(argumentsList);
-  const issues = [];
-  if (parsed.unknownFlags.length > 0) {
-    issues.push(`Unknown or stale flags: ${parsed.unknownFlags.join(', ')}`);
-  }
-  if (parsed.missingValues.length > 0) {
-    issues.push(`Flags missing values: ${parsed.missingValues.join(', ')}`);
-  }
-  const backendValue = parsed.flags['--backend'] ?? 'gpu';
-  if (backendValue === 'cpu') {
-    issues.push('Configured with --backend cpu instead of --backend gpu');
-  }
-  const memoryValue = parsed.flags['--memory'] !== undefined ? Number(parsed.flags['--memory']) : 192;
-  if (!Number.isFinite(memoryValue) || memoryValue < 256) {
-    issues.push(`Memory budget (${parsed.flags['--memory'] ?? 'default 192'} MiB) is below recommended ${recommendedMiB} MiB`);
-  }
-  for (const pathFlag of ['--assets', '--jobs', '--packs', '--audio']) {
-    const flagValue = parsed.flags[pathFlag];
-    if (flagValue === undefined) continue;
-    if (pathFlag === '--packs' && flagValue === 'none') continue;
-    if (!isAbsolute(flagValue)) {
-      issues.push(`${pathFlag} must be an absolute path (got ${flagValue})`);
-    }
-  }
-  const scriptArgument = argumentsList.find(item => typeof item === 'string' && /crucible-mcp\.mjs$/i.test(item));
-  if (scriptArgument && !isAbsolute(scriptArgument) && !scriptArgument.startsWith('@')) {
-    const resolvedCandidate = resolve(workingDirectory, scriptArgument);
-    if (!existsSync(resolvedCandidate) && packageRoot) {
-      issues.push(`MCP entrypoint uses relative path (${scriptArgument})`);
-    }
-  }
-  if (scriptArgument && isAbsolute(scriptArgument) && !existsSync(scriptArgument)) {
-    issues.push(`MCP entrypoint missing at ${scriptArgument}`);
-  }
-  return { parsed, issues };
-}
-
-async function checkMcpClients({ homeDirectory, workingDirectory, recommendedMiB, packageRoot }) {
-  const targets = mcpClientTargets({ homeDirectory, workingDirectory });
-  const discoveredEntries = [];
-  const configErrors = [];
-  for (const target of targets) {
-    if (!existsSync(target.configPath)) continue;
-    let parsedJson;
-    try {
-      parsedJson = await readJsonSafely(target.configPath);
-    } catch (error) {
-      configErrors.push(`${target.label}: invalid JSON (${error.message})`);
-      continue;
-    }
-    const servers = parsedJson?.mcpServers;
-    if (!servers || typeof servers !== 'object') continue;
-    for (const [serverName, entry] of Object.entries(servers)) {
-      if (!isCrucibleServerEntry(serverName, entry)) continue;
-      const inspection = inspectEntryIssues(entry, { recommendedMiB, workingDirectory, packageRoot });
-      discoveredEntries.push({
-        client: target.client,
-        label: target.label,
-        configPath: target.configPath,
-        serverName,
-        entry,
-        ...inspection,
-      });
-    }
-  }
+async function checkMcpClients({
+  homeDirectory,
+  workingDirectory,
+  platform,
+  environment,
+  recommendedMiB,
+  packageRoot,
+  requestedClient,
+}) {
+  const { discoveredEntries, configErrors, targetsChecked } = await inspectMcpConfigTargets({
+    homeDirectory,
+    workingDirectory,
+    platform,
+    environment,
+    recommendedMiB,
+    packageRoot,
+  });
 
   if (configErrors.length > 0) {
     return {
@@ -300,42 +232,74 @@ async function checkMcpClients({ homeDirectory, workingDirectory, recommendedMiB
         status: 'fail',
         title: 'MCP client registrations',
         detail: configErrors.join('; '),
-        impact: 'Malformed JSON prevents the MCP client from reading server configurations.',
-        fix: 'Fix the invalid JSON syntax in the reported MCP config file.',
+        impact: 'Malformed config files prevent the harness from reading Crucible MCP settings.',
+        fix: 'Fix the syntax error in the reported MCP config file.',
       },
       discoveredEntries,
     };
   }
+
+  if (requestedClient) {
+    const matchingEntries = discoveredEntries.filter(entry => clientTargetMatchesAlias(entry.client, requestedClient));
+    if (matchingEntries.length === 0) {
+      const target = resolveClientTarget(requestedClient, { homeDirectory, workingDirectory, platform, environment });
+      return {
+        result: {
+          id: 'mcp-clients',
+          status: 'warn',
+          title: 'MCP client registrations',
+          detail: `Crucible MCP is not registered in ${target.label}.`,
+          impact: `${target.label} cannot invoke Crucible tools until crucible-scene is configured.`,
+          fix: `Run \`npx crucible doctor --fix --client ${requestedClient}\` to register crucible-scene in ${target.configPath}.`,
+          repair: {
+            kind: 'register-mcp-client',
+            clientAlias: requestedClient,
+            configPath: target.configPath,
+            containerKey: target.containerKey,
+            serverType: target.serverType,
+          },
+        },
+        discoveredEntries,
+      };
+    }
+  }
+
   if (discoveredEntries.length === 0) {
+    const projectConfigPath = join(workingDirectory, '.mcp.json');
     return {
       result: {
         id: 'mcp-clients',
         status: 'warn',
         title: 'MCP client registrations',
-        detail: 'No crucible-mcp entry found in Claude Code, Cursor, Gemini CLI, or Antigravity configs.',
-        impact: 'Without MCP registration, agents fall back to hand-coding raw primitives without scene_inspect or scene_look.',
-        fix: `Run crucible doctor --fix to write ${join(workingDirectory, '.mcp.json')} with crucible-scene.`,
-        repair: { kind: 'register-project-mcp', configPath: join(workingDirectory, '.mcp.json') },
+        detail: `No Crucible MCP entry found across ${targetsChecked} checked harness locations.`,
+        impact: 'Without MCP registration, agents fall back to hand-coding raw 3D without scene_inspect or scene_look.',
+        fix: `Run \`npx crucible doctor --fix\` (writes ${projectConfigPath}) or pass \`--client <name>\` for a specific harness.`,
+        repair: { kind: 'register-mcp-client', configPath: projectConfigPath, containerKey: 'mcpServers' },
       },
       discoveredEntries,
     };
   }
+
   const entriesWithIssues = discoveredEntries.filter(item => item.issues.length > 0);
   if (entriesWithIssues.length > 0) {
     const summary = entriesWithIssues.map(item => `${item.label} (${item.serverName}): ${item.issues.join('; ')}`).join(' | ');
+    const writableEntries = entriesWithIssues.filter(item => !item.readOnly);
     return {
       result: {
         id: 'mcp-clients',
         status: 'warn',
         title: 'MCP client registrations',
         detail: summary,
-        impact: 'Stale flags, --backend cpu, or low --memory degrade render quality or reject MCP startup.',
-        fix: 'Run crucible doctor --fix to repair Crucible MCP flags with a .bak backup.',
-        repair: { kind: 'repair-mcp-entries', entries: entriesWithIssues },
+        impact: 'Stale flags, --backend cpu, or low --memory degrade render quality or block MCP startup.',
+        fix: writableEntries.length > 0
+          ? 'Run `npx crucible doctor --fix` to repair Crucible MCP flags with a .bak backup.'
+          : 'Update the flagged entry in your Codex config or Claude plugin settings.',
+        ...(writableEntries.length > 0 ? { repair: { kind: 'repair-mcp-entries', entries: writableEntries } } : {}),
       },
       discoveredEntries,
     };
   }
+
   return {
     result: {
       id: 'mcp-clients',
@@ -349,17 +313,260 @@ async function checkMcpClients({ homeDirectory, workingDirectory, recommendedMiB
   };
 }
 
+function chooseProbeEntrypoint({ discoveredEntries, packageRoot }) {
+  for (const entry of discoveredEntries) {
+    const argumentsList = Array.isArray(entry.entry?.args) ? entry.entry.args : [];
+    const scriptToken = argumentsList.find(token => typeof token === 'string' && /crucible-mcp\.mjs$/i.test(token));
+    if (scriptToken && isAbsolute(scriptToken) && existsSync(scriptToken)) {
+      return scriptToken;
+    }
+  }
+  return join(packageRoot, 'bin', 'crucible-mcp.mjs');
+}
+
+/** Spawn `crucible-mcp` once over stdio, perform initialize + tools/list without opening Chrome, and exit cleanly. */
+export async function probeMcpServer({
+  entrypoint,
+  nodeExecutable = process.execPath,
+  environment = process.env,
+  timeoutMs = 4000,
+}) {
+  if (!existsSync(entrypoint)) {
+    return {
+      id: 'mcp-probe',
+      status: 'warn',
+      title: 'MCP server startup probe',
+      detail: `MCP entrypoint missing at ${entrypoint}`,
+      impact: 'Harnesses cannot launch crucible-mcp without an installed entrypoint.',
+      fix: 'Install `@codepawlhq/crucible` or fix the entrypoint path in your MCP config.',
+    };
+  }
+  const targetRoot = resolve(dirname(entrypoint), '..');
+  const builtServerPath = join(targetRoot, 'build', 'mcp', 'server.mjs');
+  if (!existsSync(builtServerPath)) {
+    return {
+      id: 'mcp-probe',
+      status: 'warn',
+      title: 'MCP server startup probe',
+      detail: `Built MCP bundle missing at ${builtServerPath}`,
+      impact: 'Running crucible-mcp directly from source fails until the MCP bundle is built.',
+      fix: 'Run `node scripts/build-mcp.mjs` (or `npm run build:lib`) in the Crucible checkout.',
+    };
+  }
+
+  const startedAt = Date.now();
+  return new Promise((resolveProbe) => {
+    const child = spawn(nodeExecutable, [entrypoint, '--backend', 'cpu'], {
+      cwd: targetRoot,
+      env: { ...environment, CRUCIBLE_NO_UPDATE_CHECK: '1', CRUCIBLE_MCP_NO_STATUS: '1' },
+      stdio: ['pipe', 'pipe', 'pipe'],
+      windowsHide: true,
+    });
+    let stdoutBuffer = '';
+    let stderrBuffer = '';
+    let settled = false;
+    let sawInitialize = false;
+
+    let pendingOutcome = null;
+
+    const finalize = (outcome) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolveProbe(outcome);
+    };
+
+    const finishAfterExit = (outcome) => {
+      if (settled || pendingOutcome) return;
+      pendingOutcome = outcome;
+      clearTimeout(timer);
+      if (child.exitCode !== null || child.signalCode !== null) {
+        finalize(outcome);
+        return;
+      }
+      try {
+        child.stdin.end();
+        child.kill();
+      } catch {
+        // Child already exited.
+      }
+    };
+
+    const timer = setTimeout(() => {
+      finishAfterExit({
+        id: 'mcp-probe',
+        status: 'fail',
+        title: 'MCP server startup probe',
+        detail: `Timed out after ${timeoutMs} ms${stderrBuffer.trim() ? ` (${stderrBuffer.trim()})` : ''}`,
+        impact: 'Harnesses will time out waiting for crucible-mcp to answer initialize/tools/list.',
+        fix: 'Run `npx crucible-mcp --version` in a terminal to see the full startup error.',
+      });
+    }, timeoutMs);
+
+    child.on('error', (error) => {
+      finalize({
+        id: 'mcp-probe',
+        status: 'fail',
+        title: 'MCP server startup probe',
+        detail: `Failed to spawn: ${error.message}`,
+        impact: 'Node cannot launch crucible-mcp.',
+        fix: 'Check your Node executable path in MCP config.',
+      });
+    });
+
+    child.stderr.on('data', (chunk) => {
+      if (stderrBuffer.length < 1024) stderrBuffer += chunk.toString('utf8');
+    });
+
+    child.stdout.on('data', (chunk) => {
+      stdoutBuffer += chunk.toString('utf8');
+      const lines = stdoutBuffer.split(/\r?\n/);
+      stdoutBuffer = lines.pop() ?? '';
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed) continue;
+        let parsed;
+        try {
+          parsed = JSON.parse(trimmed);
+        } catch {
+          finishAfterExit({
+            id: 'mcp-probe',
+            status: 'fail',
+            title: 'MCP server startup probe',
+            detail: `Non-JSON stdout before handshake: "${trimmed.slice(0, 120)}"`,
+            impact: 'Any text printed to stdout breaks MCP JSON-RPC framing in all harnesses.',
+            fix: 'Ensure no wrapper script prints to stdout before starting crucible-mcp.',
+          });
+          return;
+        }
+        if (parsed.id === 1 && parsed.result && !sawInitialize) {
+          sawInitialize = true;
+          child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`);
+          child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} })}\n`);
+        } else if (parsed.id === 2 && parsed.result) {
+          const toolCount = Array.isArray(parsed.result.tools) ? parsed.result.tools.length : 0;
+          const elapsedMs = Date.now() - startedAt;
+          finishAfterExit({
+            id: 'mcp-probe',
+            status: 'ok',
+            title: 'MCP server startup probe',
+            detail: `Started cleanly (${toolCount} tools, ${elapsedMs} ms)`,
+            impact: null,
+            fix: null,
+          });
+          return;
+        }
+      }
+    });
+
+    child.on('exit', (code) => {
+      if (settled) return;
+      if (pendingOutcome) {
+        finalize(pendingOutcome);
+        return;
+      }
+      const reason = stderrBuffer.trim() || `exited with code ${code ?? 'unknown'}`;
+      finalize({
+        id: 'mcp-probe',
+        status: 'fail',
+        title: 'MCP server startup probe',
+        detail: reason,
+        impact: 'Harnesses fail silently or disconnect immediately when crucible-mcp exits at startup.',
+        fix: 'Fix the startup failure reported above and re-run `npx crucible doctor`.',
+      });
+    });
+
+    child.stdin.write(`${JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'initialize',
+      params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'crucible-doctor', version: '1.0.0' } },
+    })}\n`);
+  });
+}
+
+function formatRelativeAge(isoTimestamp, nowMs) {
+  const parsed = Date.parse(String(isoTimestamp));
+  if (!Number.isFinite(parsed)) return 'unknown time';
+  const seconds = Math.max(0, Math.floor((nowMs - parsed) / 1000));
+  if (seconds < 60) return 'just now';
+  if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`;
+  if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ago`;
+  return `${Math.floor(seconds / 86400)}d ago`;
+}
+
+function checkMcpActivityPrerequisite({ discoveredEntries, mcpStatus, nowMs }) {
+  const lastError = mcpStatus?.lastError;
+  const lastErrorMs = lastError?.at ? Date.parse(lastError.at) : NaN;
+  const lastInitMs = mcpStatus?.lastInitializedAt ? Date.parse(mcpStatus.lastInitializedAt) : NaN;
+  if (lastError?.message && (!Number.isFinite(lastInitMs) || (Number.isFinite(lastErrorMs) && lastErrorMs > lastInitMs))) {
+    return {
+      id: 'mcp-activity',
+      status: 'fail',
+      title: 'MCP runtime activity',
+      detail: `Last ${lastError.stage || 'runtime'} error (${formatRelativeAge(lastError.at, nowMs)}): ${lastError.message}`,
+      impact: 'The last crucible-mcp launch crashed or failed before a harness completed initialization.',
+      fix: 'Resolve the error above, restart your harness, and verify with `npx crucible doctor`.',
+    };
+  }
+  if (discoveredEntries.length > 0 && !mcpStatus?.lastInitializedAt) {
+    return {
+      id: 'mcp-activity',
+      status: 'warn',
+      title: 'MCP runtime activity',
+      detail: 'Harness config exists, but no client has completed a Crucible MCP handshake yet.',
+      impact: 'Changes to MCP configs only take effect after the client restarts and spawns crucible-mcp.',
+      fix: 'Restart your harness and test: "Use Crucible to build a small wooden table and show me a picture."',
+    };
+  }
+  if (mcpStatus?.lastToolCallAt) {
+    const clientLabel = mcpStatus.lastClientName || 'MCP client';
+    const toolLabel = mcpStatus.lastToolName || 'tool';
+    return {
+      id: 'mcp-activity',
+      status: 'ok',
+      title: 'MCP runtime activity',
+      detail: `Connected (${clientLabel}), last call \`${toolLabel}\` (${formatRelativeAge(mcpStatus.lastToolCallAt, nowMs)}).`,
+      impact: null,
+      fix: null,
+    };
+  }
+  if (mcpStatus?.lastInitializedAt) {
+    const clientLabel = mcpStatus.lastClientName || 'MCP client';
+    return {
+      id: 'mcp-activity',
+      status: 'info',
+      title: 'MCP runtime activity',
+      detail: `Connected by ${clientLabel} (${formatRelativeAge(mcpStatus.lastInitializedAt, nowMs)}), no Crucible tool called yet.`,
+      impact: null,
+      fix: null,
+    };
+  }
+  return {
+    id: 'mcp-activity',
+    status: 'info',
+    title: 'MCP runtime activity',
+    detail: 'No recorded MCP activity yet (no harness entry configured).',
+    impact: null,
+    fix: null,
+  };
+}
+
 function checkDirectoriesPrerequisite({ discoveredEntries, homeDirectory, workingDirectory, environment }) {
   const configuredDirectories = [];
+  const seenDirectories = new Set();
   for (const item of discoveredEntries) {
     for (const flag of ['--assets', '--jobs', '--packs', '--audio']) {
       const value = item.parsed.flags[flag];
       if (!value || (flag === '--packs' && value === 'none') || !isAbsolute(value)) continue;
+      const key = `${flag}=${value}`;
+      if (seenDirectories.has(key)) continue;
+      seenDirectories.add(key);
       configuredDirectories.push({ flag, path: value, source: item.label });
     }
   }
   const missingConfigured = configuredDirectories.filter(entry => !existsSync(entry.path));
-  const missingDefaultJobs = discoveredEntries.some(item => item.parsed.flags['--jobs']) ? [] : [{ flag: '--jobs', path: join(workingDirectory, '.crucible', 'jobs'), source: 'project default' }];
+  const defaultJobsPath = join(workingDirectory, '.crucible', 'jobs');
   const packsDefault = defaultPacksFolder({ environment, home: homeDirectory });
 
   if (missingConfigured.length > 0) {
@@ -369,19 +576,21 @@ function checkDirectoriesPrerequisite({ discoveredEntries, homeDirectory, workin
       title: 'Assets and jobs directories',
       detail: `Missing configured folders: ${missingConfigured.map(entry => `${entry.flag} ${entry.path}`).join(', ')}`,
       impact: 'crucible-mcp refuses to start when configured --assets, --jobs, --packs, or --audio paths do not exist.',
-      fix: 'Run crucible doctor --fix to create missing directories, or update the path in MCP config.',
+      fix: 'Run `npx crucible doctor --fix` to create missing directories, or update the path in MCP config.',
       repair: { kind: 'mkdir', paths: missingConfigured.map(entry => entry.path) },
     };
   }
   if (configuredDirectories.length === 0) {
     return {
       id: 'directories',
-      status: 'warn',
+      status: 'info',
       title: 'Assets and jobs directories',
-      detail: `No --assets or --jobs directories configured in MCP configs (default packs folder: ${existsSync(packsDefault) ? packsDefault : 'not created'}).`,
-      impact: 'Agents cannot load external GLBs via scene_asset_catalog or run offline render/export jobs without --jobs.',
-      fix: `Pass --jobs ${missingDefaultJobs[0].path} (and optional --assets <folder>) or run crucible doctor --fix.`,
-      repair: { kind: 'mkdir', paths: [missingDefaultJobs[0].path] },
+      detail: `No --assets or --jobs flags configured yet (default packs: ${existsSync(packsDefault) ? packsDefault : 'none'}; scene authoring still works).`,
+      impact: null,
+      fix: null,
+      ...(discoveredEntries.some(entry => !entry.readOnly)
+        ? {}
+        : { optionalRepair: { kind: 'mkdir', paths: [defaultJobsPath] } }),
     };
   }
   return {
@@ -397,6 +606,7 @@ function checkDirectoriesPrerequisite({ discoveredEntries, homeDirectory, workin
 function checkMemoryPrerequisite({ discoveredEntries, totalMemoryBytes, recommendedMiB }) {
   const totalGiB = (totalMemoryBytes / (1024 * 1024 * 1024)).toFixed(1);
   const lowMemoryEntries = discoveredEntries.filter(item => {
+    if (item.readOnly) return false;
     const value = item.parsed.flags['--memory'];
     const configuredMiB = value === undefined ? 192 : Number(value);
     return Number.isFinite(configuredMiB) && configuredMiB < 256;
@@ -406,9 +616,9 @@ function checkMemoryPrerequisite({ discoveredEntries, totalMemoryBytes, recommen
       id: 'memory',
       status: 'warn',
       title: 'Memory budget (--memory)',
-      detail: `Host RAM ${totalGiB} GiB; MCP entry uses default 192 or under 256 MiB (${lowMemoryEntries.map(item => item.serverName).join(', ')}).`,
+      detail: `Host RAM ${totalGiB} GiB; MCP entry uses under 256 MiB (${lowMemoryEntries.map(item => item.serverName).join(', ')}).`,
       impact: 'Low --memory shrinks render targets and can hit OOM guards on 1080p textured scenes.',
-      fix: `Set --memory ${recommendedMiB} in your crucible-mcp launch args (or run crucible doctor --fix).`,
+      fix: `Set --memory ${recommendedMiB} in your crucible-mcp launch args (or run \`npx crucible doctor --fix\`).`,
     };
   }
   return {
@@ -421,28 +631,38 @@ function checkMemoryPrerequisite({ discoveredEntries, totalMemoryBytes, recommen
   };
 }
 
-function checkOptionalPackagesPrerequisite({ resolvePackage, packageRoot }) {
-  const missing = [];
+function checkOptionalPackagesPrerequisite({ resolvePackage, packageRoot, environment }) {
+  const missingOptional = [];
+  const brokenOptional = [];
   const present = [];
   for (const packageName of OPTIONAL_PACKAGES) {
-    const info = resolvePackage(packageName, packageRoot);
+    const info = resolvePackage(packageName, packageRoot, environment);
     if (!info.installed) {
-      missing.push(packageName);
+      missingOptional.push(packageName);
     } else if (packageName === '@codepawlhq/cook' && info.hasNativeBinary === false) {
-      missing.push('@codepawlhq/cook (native binary missing)');
+      brokenOptional.push('@codepawlhq/cook (native binary missing)');
     } else {
       present.push(packageName);
     }
   }
-  if (missing.length > 0) {
-    const npmNames = missing.map(name => name.split(' ')[0]);
+  if (brokenOptional.length > 0) {
     return {
       id: 'optional-packages',
       status: 'warn',
       title: 'Optional decoders and native tracer',
-      detail: `Missing: ${missing.join(', ')}${present.length > 0 ? ` (installed: ${present.join(', ')})` : ''}`,
-      impact: 'Draco GLBs require draco3d, KTX2 textures require three, and native GPU path tracing requires @codepawlhq/cook.',
-      fix: `Install needed optional packages with: npm install ${npmNames.join(' ')}`,
+      detail: `${brokenOptional.join(', ')}${present.length > 0 ? ` (installed: ${present.join(', ')})` : ''}`,
+      impact: 'Native GPU path tracing cannot run without the compiled Cook native binary.',
+      fix: 'Run `npx cook fetch-addon` (or `npm run cook:fetch`) to install the native binary.',
+    };
+  }
+  if (missingOptional.length > 0) {
+    return {
+      id: 'optional-packages',
+      status: 'info',
+      title: 'Optional decoders and native tracer',
+      detail: `${present.length > 0 ? `Installed: ${present.join(', ')}. ` : ''}Optional not installed: ${missingOptional.join(', ')} (only needed for Draco/KTX2/Cook).`,
+      impact: null,
+      fix: null,
     };
   }
   return {
@@ -468,11 +688,11 @@ async function checkSkillsPrerequisite({ homeDirectory, workingDirectory, packag
   if (installedRoots.length === 0) {
     return {
       id: 'skills',
-      status: 'warn',
+      status: 'info',
       title: 'Crucible agent skills',
-      detail: `Skills (${REQUIRED_SKILL_NAMES.join(', ')}) were not found in project or user skill folders.`,
-      impact: 'Agents lack Crucible scene/render workflow instructions and may improvise unsupported workflows.',
-      fix: `Install or copy ${REQUIRED_SKILL_NAMES.join(' and ')} from @codepawlhq/crucible skills/ into your client skills folder.`,
+      detail: 'No standalone skill copies found (normal when using MCP instructions or the Claude plugin).',
+      impact: null,
+      fix: null,
     };
   }
   const drifted = [];
@@ -510,7 +730,49 @@ async function checkSkillsPrerequisite({ homeDirectory, workingDirectory, packag
   };
 }
 
-/** Run all Crucible environment, MCP config, directory, memory, package, and skill diagnostics. */
+async function defaultCheckVersion({ currentVersion, environment }) {
+  if (updateCheckDisabled(environment)) {
+    return {
+      id: 'version',
+      status: 'info',
+      title: 'Crucible version',
+      detail: `v${currentVersion} (update check disabled by env/CI)`,
+      impact: null,
+      fix: null,
+    };
+  }
+  const cachePath = updateCachePath(environment);
+  const tracker = startUpdateCheck({ currentVersion, env: environment, cachePath, timeoutMs: 1500 });
+  await tracker.settled;
+  const available = tracker.current();
+  if (available) {
+    return {
+      id: 'version',
+      status: 'warn',
+      title: 'Crucible version',
+      detail: `Update available: v${available.current} -> v${available.latest} (${available.releaseNotes})`,
+      impact: 'Newer releases include MCP fixes, schema compatibility updates, and renderer improvements.',
+      fix: available.update.npx,
+    };
+  }
+  let registryKnown = false;
+  try {
+    const cached = JSON.parse(readFileSync(cachePath, 'utf8'));
+    registryKnown = typeof cached?.latest === 'string';
+  } catch {
+    registryKnown = false;
+  }
+  return {
+    id: 'version',
+    status: registryKnown ? 'ok' : 'info',
+    title: 'Crucible version',
+    detail: registryKnown ? `Up to date (v${currentVersion})` : `v${currentVersion} (registry check offline or unavailable)`,
+    impact: null,
+    fix: null,
+  };
+}
+
+/** Run all Crucible environment, MCP config, live probe, runtime activity, directory, memory, package, skill, and version checks. */
 export async function runDoctorChecks({
   environment = process.env,
   platform = process.platform,
@@ -518,89 +780,70 @@ export async function runDoctorChecks({
   workingDirectory = process.cwd(),
   nodeVersion = process.version,
   totalMemoryBytes = totalmem(),
+  requestedClient = undefined,
   findBrowser = defaultFindBrowser,
   probeBrowserWebGl = defaultProbeBrowserVersion,
   resolvePackage = defaultResolvePackage,
+  probeMcp = probeMcpServer,
+  readStatus = ({ env }) => readMcpStatus({ env }),
+  checkVersion = defaultCheckVersion,
   packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..'),
   now = () => new Date().toISOString(),
+  nowMs = Date.now,
 } = {}) {
+  const startedAtMs = Date.now();
   const recommendedMiB = recommendedMemoryMiB(totalMemoryBytes);
-  const checks = [];
-  checks.push(checkNodePrerequisite(nodeVersion));
-  checks.push(checkBrowserPrerequisite({ platform, environment, findBrowser, probeBrowserWebGl }));
-  const { result: mcpCheck, discoveredEntries } = await checkMcpClients({ homeDirectory, workingDirectory, recommendedMiB, packageRoot });
-  checks.push(mcpCheck);
-  checks.push(checkDirectoriesPrerequisite({ discoveredEntries, homeDirectory, workingDirectory, environment }));
-  checks.push(checkMemoryPrerequisite({ discoveredEntries, totalMemoryBytes, recommendedMiB }));
-  checks.push(checkOptionalPackagesPrerequisite({ resolvePackage, packageRoot }));
-  checks.push(await checkSkillsPrerequisite({ homeDirectory, workingDirectory, packageRoot }));
+
+  const clientAndProbePromise = checkMcpClients({
+    homeDirectory,
+    workingDirectory,
+    platform,
+    environment,
+    recommendedMiB,
+    packageRoot,
+    requestedClient,
+  }).then(async (clientOutcome) => {
+    const entrypoint = chooseProbeEntrypoint({ discoveredEntries: clientOutcome.discoveredEntries, packageRoot });
+    const mcpProbeResult = await probeMcp({ entrypoint, environment, packageRoot });
+    return { clientOutcome, mcpProbeResult };
+  });
+
+  const [browserResult, clientAndProbe, skillsResult, versionResult] = await Promise.all([
+    checkBrowserPrerequisite({ platform, environment, findBrowser, probeBrowserWebGl }),
+    clientAndProbePromise,
+    checkSkillsPrerequisite({ homeDirectory, workingDirectory, packageRoot }),
+    checkVersion({ currentVersion: packageMetadata.version, environment }),
+  ]);
+
+  const { clientOutcome, mcpProbeResult } = clientAndProbe;
+  const { result: mcpCheck, discoveredEntries } = clientOutcome;
+  const mcpStatus = readStatus({ env: environment });
+
+  const checks = [
+    checkNodePrerequisite(nodeVersion),
+    browserResult,
+    mcpCheck,
+    mcpProbeResult,
+    checkMcpActivityPrerequisite({ discoveredEntries, mcpStatus, nowMs: nowMs() }),
+    checkDirectoriesPrerequisite({ discoveredEntries, homeDirectory, workingDirectory, environment }),
+    checkMemoryPrerequisite({ discoveredEntries, totalMemoryBytes, recommendedMiB }),
+    checkOptionalPackagesPrerequisite({ resolvePackage, packageRoot, environment }),
+    skillsResult,
+    versionResult,
+  ];
 
   const hasFail = checks.some(check => check.status === 'fail');
   const hasWarn = checks.some(check => check.status === 'warn');
+  const durationMs = Date.now() - startedAtMs;
   return {
     version: packageMetadata.version,
     checkedAt: now(),
+    durationMs,
     status: hasFail ? 'fail' : hasWarn ? 'warn' : 'ok',
     recommendedMemoryMiB: recommendedMiB,
     checks,
-    nextSteps: checks.filter(check => check.fix).map(check => check.fix),
+    nextSteps: [...new Set(checks.filter(check => (check.status === 'warn' || check.status === 'fail') && check.fix).map(check => check.fix))],
   };
-}
-
-function buildUpdatedArgs(argumentsList, { recommendedMiB, packageRoot, workingDirectory }) {
-  const updated = [];
-  let sawBackend = false;
-  let sawMemory = false;
-  const localEntrypoint = join(packageRoot, 'bin', 'crucible-mcp.mjs');
-  for (let index = 0; index < argumentsList.length; index += 1) {
-    const token = argumentsList[index];
-    if (typeof token === 'string' && !token.startsWith('--') && /crucible-mcp\.mjs$/i.test(token)) {
-      const candidateAbsolute = isAbsolute(token) ? token : resolve(workingDirectory, token);
-      updated.push(!existsSync(candidateAbsolute) && existsSync(localEntrypoint) ? localEntrypoint : candidateAbsolute);
-      continue;
-    }
-    if (typeof token === 'string' && token.startsWith('--')) {
-      if (!MCP_OPTION_NAMES.includes(token)) {
-        const nextToken = argumentsList[index + 1];
-        if (nextToken !== undefined && !String(nextToken).startsWith('--')) index += 1;
-        continue;
-      }
-      const value = argumentsList[index + 1];
-      if (value === undefined || String(value).startsWith('--')) continue;
-      if (token === '--backend') {
-        sawBackend = true;
-        updated.push('--backend', 'gpu');
-      } else if (token === '--memory') {
-        sawMemory = true;
-        const numeric = Number(value);
-        updated.push('--memory', String(Number.isFinite(numeric) && numeric >= 256 ? numeric : recommendedMiB));
-      } else {
-        updated.push(token, String(value));
-      }
-      index += 1;
-      continue;
-    }
-    updated.push(token);
-  }
-  if (!sawBackend) updated.push('--backend', 'gpu');
-  if (!sawMemory) updated.push('--memory', String(recommendedMiB));
-  return updated;
-}
-
-async function backupAndWriteJson(filePath, updatedObject) {
-  await mkdir(dirname(filePath), { recursive: true });
-  let backupPath = null;
-  try {
-    const existingContent = await readFile(filePath, 'utf8');
-    backupPath = `${filePath}.bak`;
-    await writeFile(backupPath, existingContent, 'utf8');
-  } catch (error) {
-    if (error?.code !== 'ENOENT' && error?.code !== 'EISDIR') throw error;
-  }
-  const temporaryPath = `${filePath}.tmp-${process.pid}-${Date.now()}`;
-  await writeFile(temporaryPath, `${JSON.stringify(updatedObject, null, 2)}\n`, 'utf8');
-  await rename(temporaryPath, filePath);
-  return backupPath;
 }
 
 /** Apply safe non-destructive fixes: create missing directories and repair or write MCP configs with `.bak` backups. */
@@ -619,76 +862,67 @@ export async function applyDoctorFixes(report, {
         await mkdir(folderPath, { recursive: true });
         actions.push(`Created directory ${folderPath}`);
       }
-    } else if (repair.kind === 'register-project-mcp') {
-      const jobsFolder = join(workingDirectory, '.crucible', 'jobs');
-      await mkdir(jobsFolder, { recursive: true });
+    } else if (repair.kind === 'register-mcp-client' || repair.kind === 'register-project-mcp') {
+      const { jobsFolder, backupPath } = await registerClientConfig({
+        configPath: repair.configPath,
+        containerKey: repair.containerKey ?? 'mcpServers',
+        serverType: repair.serverType,
+        workingDirectory,
+        packageRoot,
+        nodeExecutable,
+        recommendedMiB,
+      });
       actions.push(`Created jobs directory ${jobsFolder}`);
-      let existing = {};
-      try {
-        existing = await readJsonSafely(repair.configPath);
-      } catch (error) {
-        if (error?.code !== 'ENOENT') throw error;
-      }
-      const nextConfig = {
-        ...existing,
-        mcpServers: {
-          ...(existing.mcpServers && typeof existing.mcpServers === 'object' ? existing.mcpServers : {}),
-          'crucible-scene': {
-            command: nodeExecutable,
-            args: [
-              join(packageRoot, 'bin', 'crucible-mcp.mjs'),
-              '--backend',
-              'gpu',
-              '--memory',
-              String(recommendedMiB),
-              '--jobs',
-              jobsFolder,
-            ],
-          },
-        },
-      };
-      const backupPath = await backupAndWriteJson(repair.configPath, nextConfig);
       actions.push(`Registered crucible-scene in ${repair.configPath}${backupPath ? ` (backup: ${backupPath})` : ''}`);
     } else if (repair.kind === 'repair-mcp-entries') {
-      const byConfig = new Map();
-      for (const item of repair.entries) {
-        if (!byConfig.has(item.configPath)) byConfig.set(item.configPath, []);
-        byConfig.get(item.configPath).push(item);
-      }
-      for (const [configPath, items] of byConfig) {
-        const existing = await readJsonSafely(configPath);
-        const servers = { ...(existing.mcpServers ?? {}) };
-        for (const item of items) {
-          const currentEntry = servers[item.serverName] ?? {};
-          servers[item.serverName] = {
-            ...currentEntry,
-            args: buildUpdatedArgs(Array.isArray(currentEntry.args) ? currentEntry.args : [], { recommendedMiB, packageRoot, workingDirectory }),
-          };
-        }
-        const backupPath = await backupAndWriteJson(configPath, { ...existing, mcpServers: servers });
-        actions.push(`Repaired Crucible MCP config in ${configPath}${backupPath ? ` (backup: ${backupPath})` : ''}`);
-      }
+      actions.push(...await repairClientConfigs(repair.entries, { recommendedMiB, packageRoot, workingDirectory }));
     }
   }
   return actions;
 }
 
+function colorize(text, ansiCode, enabled) {
+  return enabled ? `\x1b[${ansiCode}m${text}\x1b[0m` : text;
+}
+
 /** Format human-readable CLI report for `crucible doctor`. */
-export function formatDoctorReport(report, actions = []) {
-  const tags = { ok: '[OK]  ', warn: '[WARN]', fail: '[FAIL]' };
-  const lines = [`Crucible Doctor v${report.version} (${report.status.toUpperCase()})`];
-  for (const check of report.checks) {
-    lines.push(`${tags[check.status]} ${check.title}: ${check.detail}`);
-    if (check.impact) lines.push(`       Impact: ${check.impact}`);
-    if (check.fix) lines.push(`       Fix:    ${check.fix}`);
+export function formatDoctorReport(report, actions = [], {
+  color = Boolean(process.stdout.isTTY) && !process.env.NO_COLOR,
+} = {}) {
+  const tags = {
+    ok: colorize('[OK]  ', '32', color),
+    info: colorize('[INFO]', '36', color),
+    warn: colorize('[WARN]', '33', color),
+    fail: colorize('[FAIL]', '31', color),
+  };
+  const failCount = report.checks.filter(check => check.status === 'fail').length;
+  const warnCount = report.checks.filter(check => check.status === 'warn').length;
+  let summaryLabel = 'Ready';
+  if (failCount > 0) {
+    summaryLabel = `Action needed (${failCount} fail${warnCount > 0 ? `, ${warnCount} warn` : ''})`;
+  } else if (warnCount > 0) {
+    summaryLabel = `Ready with ${warnCount} warning${warnCount === 1 ? '' : 's'}`;
   }
+  const durationNote = Number.isFinite(report.durationMs) ? ` (${report.durationMs} ms)` : '';
+  const lines = [colorize(`Crucible Doctor v${report.version} - ${summaryLabel}${durationNote}`, '1', color)];
+
+  for (const check of report.checks) {
+    lines.push(`${tags[check.status] ?? '[INFO]'} ${check.title}: ${check.detail}`);
+    if (check.status === 'warn' || check.status === 'fail') {
+      if (check.impact) lines.push(`       ${colorize('Why:', '2', color)} ${check.impact}`);
+      if (check.fix) lines.push(`       ${colorize('Fix:', '2', color)} ${check.fix}`);
+    }
+  }
+
   if (actions.length > 0) {
     lines.push('', 'Applied fixes:');
     for (const action of actions) lines.push(`- ${action}`);
   }
-  if (report.nextSteps.length > 0) {
-    lines.push('', 'Next steps:');
-    for (const step of report.nextSteps) lines.push(`- ${step}`);
+
+  const autoFixChecks = report.checks.filter(check => (check.status === 'warn' || check.status === 'fail') && check.fix && check.repair);
+  if (autoFixChecks.length > 0 && actions.length === 0) {
+    const clientFlag = autoFixChecks.find(check => check.repair?.clientAlias)?.repair?.clientAlias;
+    lines.push('', `Quick fix: npx crucible doctor --fix${clientFlag ? ` --client ${clientFlag}` : ''}`);
   }
   return lines.join('\n');
 }
@@ -707,11 +941,15 @@ export async function runDoctorCommand(argumentList, options = {}) {
     return 0;
   }
   const workingDirectory = parsed.cwd ? resolve(parsed.cwd) : options.workingDirectory ?? process.cwd();
-  const checkOptions = { ...options, workingDirectory };
+  const checkOptions = { ...options, workingDirectory, requestedClient: parsed.client };
   let report = await runDoctorChecks(checkOptions);
   let appliedActions = [];
   if (parsed.fix) {
-    appliedActions = await applyDoctorFixes(report, { workingDirectory, packageRoot: options.packageRoot, nodeExecutable: options.nodeExecutable });
+    appliedActions = await applyDoctorFixes(report, {
+      workingDirectory,
+      packageRoot: options.packageRoot,
+      nodeExecutable: options.nodeExecutable,
+    });
     if (appliedActions.length > 0) {
       report = await runDoctorChecks(checkOptions);
     }

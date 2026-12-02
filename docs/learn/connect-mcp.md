@@ -26,10 +26,10 @@ The command prints the version, for example `0.20.0`. The package on npm is `@co
 Every harness below runs the same command. These are the parts of it:
 
 ```text
-npx -y --package @codepawlhq/crucible crucible-mcp --backend gpu --memory 192
+npx -y --package @codepawlhq/crucible crucible-mcp --backend gpu --memory 256
 ```
 
-`--backend` is `gpu` or `cpu`. Use `cpu` on a machine with no graphics card or on a remote machine. `--memory` is the render budget in MiB, from 32 up to half of the machine's RAM, at most 4096. The default is 192. These options are optional too:
+`--backend` is `gpu` or `cpu`. Use `cpu` on a machine with no graphics card or on a remote machine. `--memory` is the render budget in MiB, from 32 up to half of the machine's RAM, at most 4096. The server default is 192, so pass `256` or higher on machines with 8 GiB or more RAM. These options are optional too:
 
 | Option | Value | What it does |
 | --- | --- | --- |
@@ -56,7 +56,7 @@ Then replace `command` and `args` in any snippet below with the absolute path of
 ```json
 {
   "command": "C:/Program Files/nodejs/node.exe",
-  "args": ["C:/projects/my-scene/node_modules/crucible/bin/crucible-mcp.mjs", "--backend", "gpu", "--memory", "192"]
+  "args": ["C:/projects/my-scene/node_modules/crucible/bin/crucible-mcp.mjs", "--backend", "gpu", "--memory", "256"]
 }
 ```
 
@@ -74,7 +74,7 @@ The plugin is the shortest route. It adds the server and the `build-crucible-sce
 The plugin starts the server with `npx` from the published npm package. For a manual setup, Claude Code can add the server with one command. Everything after `--` is the launch command:
 
 ```sh
-claude mcp add --transport stdio crucible-scene -- npx -y --package @codepawlhq/crucible crucible-mcp --backend gpu --memory 192
+claude mcp add --transport stdio crucible-scene -- npx -y --package @codepawlhq/crucible crucible-mcp --backend gpu --memory 256
 ```
 
 The command writes to your local scope. Add `--scope project` to write a `.mcp.json` file in the project root that you can commit, or `--scope user` to use the server in every project. You can also write `.mcp.json` yourself:
@@ -84,7 +84,7 @@ The command writes to your local scope. Add `--scope project` to write a `.mcp.j
   "mcpServers": {
     "crucible-scene": {
       "command": "npx",
-      "args": ["-y", "--package", "@codepawlhq/crucible", "crucible-mcp", "--backend", "gpu", "--memory", "192"]
+      "args": ["-y", "--package", "@codepawlhq/crucible", "crucible-mcp", "--backend", "gpu", "--memory", "256"]
     }
   }
 }
@@ -109,7 +109,7 @@ Add the server under `mcpServers`:
   "mcpServers": {
     "crucible-scene": {
       "command": "npx",
-      "args": ["-y", "--package", "@codepawlhq/crucible", "crucible-mcp", "--backend", "gpu", "--memory", "192"]
+      "args": ["-y", "--package", "@codepawlhq/crucible", "crucible-mcp", "--backend", "gpu", "--memory", "256"]
     }
   }
 }
@@ -126,7 +126,7 @@ Cursor reads `.cursor/mcp.json` in a project and `~/.cursor/mcp.json` for every 
   "mcpServers": {
     "crucible-scene": {
       "command": "npx",
-      "args": ["-y", "--package", "@codepawlhq/crucible", "crucible-mcp", "--backend", "gpu", "--memory", "192"]
+      "args": ["-y", "--package", "@codepawlhq/crucible", "crucible-mcp", "--backend", "gpu", "--memory", "256"]
     }
   }
 }
@@ -144,7 +144,7 @@ VS Code runs MCP servers for GitHub Copilot chat. It reads `.vscode/mcp.json` in
     "crucible-scene": {
       "type": "stdio",
       "command": "npx",
-      "args": ["-y", "--package", "@codepawlhq/crucible", "crucible-mcp", "--backend", "gpu", "--memory", "192"]
+      "args": ["-y", "--package", "@codepawlhq/crucible", "crucible-mcp", "--backend", "gpu", "--memory", "256"]
     }
   }
 }
@@ -159,7 +159,7 @@ Codex stores MCP servers in `~/.codex/config.toml`. A project can have its own `
 ```toml
 [mcp_servers.crucible-scene]
 command = "npx"
-args = ["-y", "--package", "@codepawlhq/crucible", "crucible-mcp", "--backend", "gpu", "--memory", "192"]
+args = ["-y", "--package", "@codepawlhq/crucible", "crucible-mcp", "--backend", "gpu", "--memory", "256"]
 startup_timeout_sec = 60
 tool_timeout_sec = 120
 ```
@@ -167,7 +167,7 @@ tool_timeout_sec = 120
 The default start timeout is 10 seconds, so the first `npx` download can fail without `startup_timeout_sec`. The default tool timeout is 60 seconds. You can also add the server from the shell:
 
 ```sh
-codex mcp add crucible-scene -- npx -y --package @codepawlhq/crucible crucible-mcp --backend gpu --memory 192
+codex mcp add crucible-scene -- npx -y --package @codepawlhq/crucible crucible-mcp --backend gpu --memory 256
 ```
 
 Source: [Codex MCP docs](https://developers.openai.com/codex/mcp).
@@ -181,7 +181,7 @@ Gemini CLI reads `~/.gemini/settings.json` for every project and `.gemini/settin
   "mcpServers": {
     "crucible-scene": {
       "command": "npx",
-      "args": ["-y", "--package", "@codepawlhq/crucible", "crucible-mcp", "--backend", "gpu", "--memory", "192"],
+      "args": ["-y", "--package", "@codepawlhq/crucible", "crucible-mcp", "--backend", "gpu", "--memory", "256"],
       "timeout": 120000
     }
   }
@@ -199,7 +199,7 @@ Antigravity reads `~/.gemini/config/mcp_config.json` for every project and `<wor
   "mcpServers": {
     "crucible-scene": {
       "command": "npx",
-      "args": ["-y", "--package", "@codepawlhq/crucible", "crucible-mcp", "--backend", "gpu", "--memory", "192"]
+      "args": ["-y", "--package", "@codepawlhq/crucible", "crucible-mcp", "--backend", "gpu", "--memory", "256"]
     }
   }
 }
@@ -216,7 +216,7 @@ Cline stores its servers in a JSON file. In the IDE extension, open the MCP Serv
   "mcpServers": {
     "crucible-scene": {
       "command": "npx",
-      "args": ["-y", "--package", "@codepawlhq/crucible", "crucible-mcp", "--backend", "gpu", "--memory", "192"],
+      "args": ["-y", "--package", "@codepawlhq/crucible", "crucible-mcp", "--backend", "gpu", "--memory", "256"],
       "disabled": false,
       "autoApprove": []
     }
@@ -224,7 +224,7 @@ Cline stores its servers in a JSON file. In the IDE extension, open the MCP Serv
 }
 ```
 
-An empty `autoApprove` list makes Cline ask before each tool call. The Cline CLI can also add the server: `cline mcp add crucible-scene --yes -- npx -y --package @codepawlhq/crucible crucible-mcp --backend gpu --memory 192`. Source: [Cline MCP docs](https://docs.cline.bot/mcp/mcp-overview).
+An empty `autoApprove` list makes Cline ask before each tool call. The Cline CLI can also add the server: `cline mcp add crucible-scene --yes -- npx -y --package @codepawlhq/crucible crucible-mcp --backend gpu --memory 256`. Source: [Cline MCP docs](https://docs.cline.bot/mcp/mcp-overview).
 
 ## Zed
 
@@ -235,7 +235,7 @@ Zed calls MCP servers context servers. Open the settings file with the `zed: ope
   "context_servers": {
     "crucible-scene": {
       "command": "npx",
-      "args": ["-y", "--package", "@codepawlhq/crucible", "crucible-mcp", "--backend", "gpu", "--memory", "192"],
+      "args": ["-y", "--package", "@codepawlhq/crucible", "crucible-mcp", "--backend", "gpu", "--memory", "256"],
       "env": {}
     }
   }
@@ -264,9 +264,11 @@ The agent calls these tools in this order. [Working with agents](#agent-workflow
 2. `scene_create` makes the scene. This call starts Chrome. It took 1.2 seconds with the `cpu` backend in a local test.
 3. `scene_look` returns a PNG picture and a small JSON record.
 
-If the agent answers with JavaScript instead of tool calls, the server is not connected. Open the harness's MCP status view and read the error there.
+If the agent answers with JavaScript instead of tool calls, the server is not connected. Run `npx @codepawlhq/crucible doctor` (or `npx @codepawlhq/crucible doctor --fix --client <name>` to write or repair the config for `claude`, `project`, `claude-desktop`, `cursor`, `vscode`, `gemini`, `antigravity`, `cline`, or `zed`), or open the harness's MCP status view to read any error there.
 
 ## Troubleshooting
+
+- **Run `npx @codepawlhq/crucible doctor`.** It checks Node.js, Chrome/Chromium, all 9 harness configs + the Claude Code plugin, tests a live MCP handshake, reads the last recorded `crucible-mcp` error or handshake time, and checks for newer Crucible releases. Pass `--fix --client <name>` to repair or write a harness config safely with a `.bak` backup.
 
 - **The server never appears.** Run the launch command in a terminal. If it works there and not in the harness, the harness uses another `PATH` or another Node. Use the node form with absolute paths.
 - **The server times out on first start.** The first `npx` run downloads the package. Install it once with `npm install crucible@npm:@codepawlhq/crucible`, or raise the harness start timeout as shown above.

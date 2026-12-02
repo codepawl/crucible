@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { constants, setPriority } from 'node:os';
 import { mcpHelpText } from './crucible-mcp-flags.mjs';
+import { recordMcpErrorSync } from './crucible-mcp-status.mjs';
 import packageMetadata from '../package.json' with { type: 'json' };
 
 const argumentsValue = process.argv.slice(2);
@@ -19,6 +20,7 @@ if (argumentsValue.includes('--help')) {
       previewUrl: new URL('../build/mcp/preview.js', import.meta.url),
     });
   } catch (error) {
+    recordMcpErrorSync({ version: packageMetadata.version, stage: 'startup', message: error.message });
     console.error(error.message);
     process.exitCode = 1;
   }

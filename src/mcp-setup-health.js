@@ -3,6 +3,12 @@
 const EIGHT_GIBIBYTES = 8 * 1024 * 1024 * 1024;
 const RECOMMENDED_MINIMUM_MEMORY_MIB = 256;
 
+/** Return only `warn`-severity setup issues that genuinely degrade rendering or authoring. */
+export function degradingSetupWarnings(health) {
+  const warnings = Array.isArray(health?.warnings) ? health.warnings : [];
+  return warnings.filter(warning => warning?.severity === 'warn');
+}
+
 /**
  * Assess launch and runtime prerequisites and return `{ status: 'ok' | 'degraded', warnings }`.
  * Each warning carries `{ code, severity, impact, fix }`.
@@ -13,7 +19,6 @@ export function assessMcpSetupHealth({
   totalMemoryBytes = EIGHT_GIBIBYTES,
   assetsConfigured = true,
   jobsConfigured = true,
-  packsConfigured = false,
   nativeCookAvailable = null,
   softwareWebGl = false,
   skillSyncMismatch = null,
@@ -74,18 +79,16 @@ export function assessMcpSetupHealth({
       fix: 'Update Crucible skills to match this package version (`npx crucible doctor`).',
     });
   }
-  if (packsConfigured === false && warnings.length > 0) {
-    // Only record status; missing packs alone does not degrade setup health when using procedural recipes.
-  }
   return {
-    status: warnings.length > 0 ? 'degraded' : 'ok',
+    status: degradingSetupWarnings({ warnings }).length > 0 ? 'degraded' : 'ok',
     warnings,
   };
 }
 
-/** Short instruction notice appended to MCP `instructions` only when setup has warnings. */
+/** Short instruction notice appended to MCP `instructions` only when setup has `warn`-level issues. */
 export function setupHealthNoticeText(health) {
-  if (!health || health.warnings.length === 0) return '';
-  const codes = health.warnings.map(warning => warning.code).join(', ');
-  return ` Setup health is degraded (${codes}). Report the exact warnings and fixes from scene_capabilities topic setupHealth (or first setupWarnings) to the user instead of falling back to blind raw-code 3D.`;
+  const degrading = degradingSetupWarnings(health);
+  if (degrading.length === 0) return '';
+  const codes = degrading.map(warning => warning.code).join(', ');
+  return ` Setup health is degraded (${codes}). Report the exact warnings and fixes from setupWarnings (or scene_capabilities topic setupHealth) to the user instead of falling back to blind raw-code 3D.`;
 }
