@@ -1,1 +1,0 @@
-- Add HDRI IBL, float16 HDR with FXAA post processing, alpha mask and blend sorting with tinted shadows, frustum culling, LOD selection, dynamic `updateParts`, and `memoryReport` to the `@codepawlhq/crucible/addons/glaze-webgpu` backend (#901)

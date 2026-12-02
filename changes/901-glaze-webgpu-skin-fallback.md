@@ -1,1 +1,0 @@
-- Add GPU skinning and morph target deformation, compact `rg11b10ufloat` HDR targets, hardware GPU timestamp queries, static shadow caching, `gltf` tag support, and `createGlazeRenderer` start-up selection with WebGL2 fallback in `@codepawlhq/crucible/addons/glaze-webgpu` (#901)

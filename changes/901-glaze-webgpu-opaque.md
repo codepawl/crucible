@@ -1,1 +1,0 @@
-- Add Slice 3 WebGPU Glaze backend addon (`@codepawlhq/crucible/addons/glaze-webgpu`) for opaque PBR, directional shadows, and 4x MSAA resolve sharing `GPUDevice` via `webgpu-device.js` (#901).
