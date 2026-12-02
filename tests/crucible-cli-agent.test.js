@@ -15,6 +15,7 @@ import {
   CORE_TOOL_NAMES,
   createCrucibleMcpClient,
 } from '../bin/crucible-mcp-client.mjs';
+import { addProviderProfile } from '../bin/crucible-ai-providers.mjs';
 import { ACCOUNTS_WEB_URL } from '../bin/crucible-auth.mjs';
 
 function extractHttpsUrls(text) {
@@ -438,6 +439,318 @@ test('crucible agent prints actionable signed-out and HTTP 402 messages and hono
     assert.ok(creditsErrors[0].includes('crucible-mcp'));
   } finally {
     await proxy402.close();
+    await rm(temporaryDirectory, { recursive: true, force: true });
+  }
+});
+
+test('crucible agent drives OpenAI-compatible router end-to-end with vision images, attribution headers, and usage totals', async () => {
+  const temporaryDirectory = await createTempDirectory('crucible-agent-openai-');
+  const mockMcpPath = await writeMockMcpServer(temporaryDirectory);
+  const outPath = join(temporaryDirectory, 'openai-scene.json');
+  const requests = [];
+  let usageCalled = false;
+
+  const routerServer = createServer(async (request, response) => {
+    const requestUrl = new URL(request.url || '/', 'http://127.0.0.1');
+    if (requestUrl.pathname === '/v1/usage') {
+      usageCalled = true;
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({ creditsRemaining: 999 }));
+      return;
+    }
+    if (requestUrl.pathname === '/v1/chat/completions') {
+      const body = JSON.parse(await readRequestBody(request));
+      requests.push({ headers: request.headers, body });
+      const callIndex = requests.length - 1;
+      if (callIndex === 0) {
+        response.writeHead(200, { 'content-type': 'application/json' });
+        response.end(JSON.stringify({
+          id: 'chatcmpl_1',
+          model: body.model,
+          choices: [{
+            finish_reason: 'tool_calls',
+            message: {
+              content: null,
+              tool_calls: [
+                {
+                  id: 'call_oa_1',
+                  type: 'function',
+                  function: {
+                    name: 'scene_create',
+                    arguments: JSON.stringify({
+                      recipe: {
+                        format: 'crucible.scene',
+                        schemaVersion: 1,
+                        geometries: [{ id: 'box', type: 'box' }],
+                        materials: [{ id: 'stone', color: [0.6, 0.6, 0.6] }],
+                        nodes: [{ id: 'pedestal', geometry: 'box', material: 'stone' }],
+                      },
+                    }),
+                  },
+                },
+                {
+                  id: 'call_oa_2',
+                  type: 'function',
+                  function: { name: 'scene_look', arguments: '{}' },
+                },
+              ],
+            },
+          }],
+          usage: { prompt_tokens: 100, completion_tokens: 30 },
+        }));
+        return;
+      }
+      if (callIndex === 1) {
+        const serializedMessages = JSON.stringify(body.messages);
+        assert.equal(serializedMessages.includes('image_url'), true);
+        assert.equal(serializedMessages.includes('data:image/png;base64,'), true);
+        response.writeHead(200, { 'content-type': 'application/json' });
+        response.end(JSON.stringify({
+          id: 'chatcmpl_2',
+          model: body.model,
+          choices: [{
+            finish_reason: 'tool_calls',
+            message: {
+              content: null,
+              tool_calls: [{
+                id: 'call_oa_3',
+                type: 'function',
+                function: {
+                  name: 'scene_apply',
+                  arguments: JSON.stringify({
+                    expectedRevision: 0,
+                    operations: [{ type: 'add-node', node: { id: 'gem', geometry: 'box', material: 'stone' } }],
+                  }),
+                },
+              }],
+            },
+          }],
+          usage: { prompt_tokens: 140, completion_tokens: 25 },
+        }));
+        return;
+      }
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({
+        id: 'chatcmpl_3',
+        model: body.model,
+        choices: [{ finish_reason: 'stop', message: { content: 'Finished pedestal and gem.' } }],
+        usage: { prompt_tokens: 160, completion_tokens: 15 },
+      }));
+      return;
+    }
+    response.writeHead(404);
+    response.end('Not found');
+  });
+
+  await new Promise(resolveListen => routerServer.listen(0, '127.0.0.1', resolveListen));
+  const routerBaseUrl = `http://127.0.0.1:${routerServer.address().port}/v1`;
+
+  try {
+    const stdoutLines = [];
+    const exitCode = await runAgentCommand(
+      [
+        'Build a pedestal and gem',
+        '--base-url', routerBaseUrl,
+        '--api-format', 'openai',
+        '--model', 'partner/builder-3d',
+        '--attribution',
+        '--out', outPath,
+        '--json',
+      ],
+      {
+        environment: {
+          CRUCIBLE_CONFIG_DIR: temporaryDirectory,
+          CRUCIBLE_AI_API_KEY: 'partner-test-key',
+        },
+        log: line => stdoutLines.push(line),
+        error: () => {},
+        mcpClientOptions: { serverCommand: process.execPath, serverArgs: [mockMcpPath] },
+      },
+    );
+
+    assert.equal(exitCode, 0);
+    assert.equal(usageCalled, false);
+    assert.equal(requests.length, 3);
+    assert.equal(requests[0].headers.authorization, 'Bearer partner-test-key');
+    assert.equal(requests[0].headers['http-referer'], 'https://crucible.codepawl.com');
+    assert.equal(requests[0].headers['x-title'], 'Crucible');
+    assert.match(requests[0].headers['x-crucible-client'], /^cli\//);
+    assert.equal(requests[0].body.messages[0].role, 'system');
+
+    const summary = JSON.parse(stdoutLines[0]);
+    assert.equal(summary.ok, true);
+    assert.equal(summary.provider, 'custom');
+    assert.equal(summary.model, 'partner/builder-3d');
+    assert.equal(summary.recipeUpdated, true);
+    assert.equal(summary.creditsRemaining, null);
+    assert.deepEqual(summary.usage, {
+      inputTokens: 400,
+      outputTokens: 70,
+      cacheReadTokens: 0,
+      cacheCreationTokens: 0,
+    });
+
+    const writtenRecipe = JSON.parse(await readFile(outPath, 'utf8'));
+    assert.deepEqual(writtenRecipe.nodes.map(node => node.id), ['pedestal', 'gem']);
+  } finally {
+    routerServer.closeAllConnections?.();
+    await new Promise(resolveClose => routerServer.close(resolveClose));
+    await rm(temporaryDirectory, { recursive: true, force: true });
+  }
+});
+
+test('crucible agent returns malformed OpenAI tool JSON errors for self-correction and fails over cleanly on 503', async () => {
+  const temporaryDirectory = await createTempDirectory('crucible-agent-recover-');
+  const mockMcpPath = await writeMockMcpServer(temporaryDirectory);
+  const outPath = join(temporaryDirectory, 'recovered.json');
+
+  const failingPrimary = createServer((_request, response) => {
+    response.writeHead(503, { 'content-type': 'application/json' });
+    response.end(JSON.stringify({ error: { message: 'Primary overloaded' } }));
+  });
+
+  let secondaryCallCount = 0;
+  const recoveringSecondary = createServer(async (request, response) => {
+    if (!request.url.endsWith('/chat/completions')) {
+      response.writeHead(404);
+      response.end();
+      return;
+    }
+    const body = JSON.parse(await readRequestBody(request));
+    secondaryCallCount += 1;
+    if (secondaryCallCount === 1) {
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({
+        id: 'sec_1',
+        model: body.model,
+        choices: [{
+          finish_reason: 'tool_calls',
+          message: {
+            content: null,
+            tool_calls: [{
+              id: 'bad_json_call',
+              type: 'function',
+              function: { name: 'scene_create', arguments: '{not valid json' },
+            }],
+          },
+        }],
+      }));
+      return;
+    }
+    if (secondaryCallCount === 2) {
+      const toolFeedback = body.messages.find(message => message.role === 'tool' && message.tool_call_id === 'bad_json_call');
+      assert.ok(toolFeedback);
+      assert.match(toolFeedback.content, /Invalid JSON/);
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({
+        id: 'sec_2',
+        model: body.model,
+        choices: [{
+          finish_reason: 'tool_calls',
+          message: {
+            content: null,
+            tool_calls: [{
+              id: 'good_call',
+              type: 'function',
+              function: {
+                name: 'scene_create',
+                arguments: JSON.stringify({
+                  recipe: {
+                    format: 'crucible.scene',
+                    schemaVersion: 1,
+                    geometries: [{ id: 'box', type: 'box' }],
+                    materials: [{ id: 'clay', color: [0.5, 0.5, 0.5] }],
+                    nodes: [{ id: 'recovered', geometry: 'box', material: 'clay' }],
+                  },
+                }),
+              },
+            }],
+          },
+        }],
+      }));
+      return;
+    }
+    response.writeHead(200, { 'content-type': 'application/json' });
+    response.end(JSON.stringify({
+      id: 'sec_3',
+      model: body.model,
+      choices: [{ finish_reason: 'stop', message: { content: 'Recovered and created scene.' } }],
+    }));
+  });
+
+  await Promise.all([
+    new Promise(resolveListen => failingPrimary.listen(0, '127.0.0.1', resolveListen)),
+    new Promise(resolveListen => recoveringSecondary.listen(0, '127.0.0.1', resolveListen)),
+  ]);
+
+  try {
+    const environment = {
+      CRUCIBLE_CONFIG_DIR: temporaryDirectory,
+      PRIMARY_KEY: 'primary-secret',
+      BACKUP_KEY: 'backup-secret',
+    };
+    await addProviderProfile('primary-gw', {
+      baseUrl: `http://127.0.0.1:${failingPrimary.address().port}/v1`,
+      format: 'openai',
+      apiKeyEnv: 'PRIMARY_KEY',
+      defaultModel: 'primary-fast',
+    }, { environment });
+    await addProviderProfile('backup-gw', {
+      baseUrl: `http://127.0.0.1:${recoveringSecondary.address().port}/v1`,
+      format: 'openai',
+      apiKeyEnv: 'BACKUP_KEY',
+      defaultModel: 'backup-smart',
+    }, { environment });
+
+    const stdoutLines = [];
+    const exitCode = await runAgentCommand(
+      ['Build cube', '--provider', 'primary-gw', '--fallback', 'backup-gw', '--out', outPath, '--json'],
+      {
+        environment,
+        log: line => stdoutLines.push(line),
+        error: () => {},
+        mcpClientOptions: { serverCommand: process.execPath, serverArgs: [mockMcpPath] },
+        sleep: () => Promise.resolve(),
+      },
+    );
+
+    assert.equal(exitCode, 0);
+    const summary = JSON.parse(stdoutLines[0]);
+    assert.equal(summary.ok, true);
+    assert.equal(summary.provider, 'backup-gw');
+    assert.equal(summary.model, 'backup-smart');
+    assert.equal(summary.recipeUpdated, true);
+    const writtenRecipe = JSON.parse(await readFile(outPath, 'utf8'));
+    assert.deepEqual(writtenRecipe.nodes.map(node => node.id), ['recovered']);
+
+    const dryRunLogs = [];
+    let mcpSpawnedOnDryRun = false;
+    const dryRunCode = await runAgentCommand(
+      ['Build cube', '--provider', 'primary-gw', '--fallback', 'backup-gw', '--dry-run', '--json'],
+      {
+        environment,
+        log: line => dryRunLogs.push(line),
+        error: () => {},
+        createMcpClient: () => {
+          mcpSpawnedOnDryRun = true;
+          throw new Error('Must not spawn MCP during --dry-run');
+        },
+      },
+    );
+    assert.equal(dryRunCode, 0);
+    assert.equal(mcpSpawnedOnDryRun, false);
+    const dryRunSummary = JSON.parse(dryRunLogs[0]);
+    assert.equal(dryRunSummary.dryRun, true);
+    assert.equal(dryRunSummary.routes.length, 2);
+    assert.equal(dryRunSummary.routes[0].credentialReady, true);
+    assert.equal(dryRunSummary.enabledTools.length, CORE_TOOL_NAMES.length);
+  } finally {
+    failingPrimary.closeAllConnections?.();
+    recoveringSecondary.closeAllConnections?.();
+    await Promise.all([
+      new Promise(resolveClose => failingPrimary.close(resolveClose)),
+      new Promise(resolveClose => recoveringSecondary.close(resolveClose)),
+    ]);
     await rm(temporaryDirectory, { recursive: true, force: true });
   }
 });

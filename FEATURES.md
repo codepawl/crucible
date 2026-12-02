@@ -491,10 +491,17 @@ An id is the name in the `###` heading of its block, not a file name: `drive.mjs
 - Drive: none: not a page
 
 ### `crucible-agent`
-- Name: Built-in headless AI agent CLI driving `crucible-mcp` and writing updated scene recipes (docs/cli-agent.md)
+- Name: Built-in headless AI agent CLI driving `crucible-mcp` with pluggable AI routing and writing updated scene recipes (docs/cli-agent.md)
 - Surface: CLI
 - Reach: command `npx crucible agent "<prompt>"`
-- Source: `bin/crucible.mjs`, `bin/crucible-agent.mjs`, `bin/crucible-mcp-client.mjs`
+- Source: `bin/crucible.mjs`, `bin/crucible-agent.mjs`, `bin/crucible-ai-providers.mjs`, `bin/crucible-ai-transport.mjs`, `bin/crucible-mcp-client.mjs`
+- Drive: none: not a page
+
+### `crucible-providers`
+- Name: Manage built-in and custom AI providers, models, routing defaults, and failover connectivity (docs/cli-agent.md)
+- Surface: CLI
+- Reach: command `npx crucible providers list`, `npx crucible providers add`, `npx crucible providers test`
+- Source: `bin/crucible.mjs`, `bin/crucible-providers.mjs`, `bin/crucible-ai-providers.mjs`, `bin/crucible-ai-transport.mjs`
 - Drive: none: not a page
 
 ### `crucible-auth`

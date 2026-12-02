@@ -30,13 +30,41 @@ Pass `--scene` to open an existing recipe before the first turn.
 npx crucible agent "Add warm rim lighting" --scene mug.json --out mug-lit.json
 ```
 
+## Pluggable AI routing & custom providers
+
+By default `crucible agent` uses the managed `crucible` provider (`https://agent.codepawl.com`). You can route turns through built-in providers (`crucible`, `openai`, `anthropic`, `openrouter`, `gemini`, `groq`, `cerebras`, `ollama`) or any OpenAI Chat Completions / Anthropic Messages endpoint with ordered fallback hops:
+
+```sh
+# Inspect built-in/custom providers and credential readiness
+npx crucible providers list
+
+# Save a custom partner gateway or local OpenAI-compatible server
+npx crucible providers add partner --base-url https://gateway.example/v1 --format openai --api-key-env PARTNER_API_KEY --model qwen2.5-coder:14b --attribution --fallback groq
+
+# Query available models and verify endpoint connectivity
+npx crucible providers models openrouter --free
+npx crucible providers test openrouter
+
+# Run with automatic failover and attribution headers, or preview resolution via --dry-run
+npx crucible agent "Create a faceted crystal pedestal" --provider openrouter --fallback groq:llama-3.3-70b-versatile --dry-run
+```
+
+Custom providers store only configuration metadata (endpoint URL, API format, default model, and environment variable name for credentials, never raw API key secrets) in `providers.json` inside the Crucible config directory. Routes with `--attribution` (or `openrouter` by default) include `HTTP-Referer: https://crucible.codepawl.com`, `X-Title: Crucible`, and `X-Crucible-Client` attribution headers. When an OpenAI-compatible model rejects vision images with HTTP `400`, the transport retries once with text tool outputs so text-only models keep working.
+
 ## Options
 
 | Flag | What it does |
 | --- | --- |
 | `--scene <in.json>` | Load an existing scene recipe before the first turn. |
 | `--out <out.json>` | Write updated recipes here. Defaults to `--scene`, or `scene.json`. |
-| `--model <name>` | Use `haiku`, `sonnet`, `opus`, or an explicit model ID. Defaults to `haiku`. |
+| `--provider <name>` | Select a built-in or custom provider (`crucible` by default). |
+| `--model <name>` | Use `haiku`, `sonnet`, `opus`, or an explicit model ID (`haiku` by default on `crucible`). |
+| `--base-url <url>` | Override or set an `https://` (or loopback `http://`) AI API base URL. |
+| `--api-format <name>` | Select `anthropic` or `openai` wire protocol. |
+| `--api-key-env <VAR>` | Name the environment variable supplying the route API key. |
+| `--fallback <target>` | Append a fallback route (`<provider>` or `<provider>:<model>`, up to 4). |
+| `--attribution` | Send `HTTP-Referer` and `X-Title` attribution headers on non-managed routes. |
+| `--dry-run` | Print resolved route chain, credential readiness, and tools without calling any LLM. |
 | `--max-turns <1..60>` | Stop after this many model turns. Defaults to `30`. |
 | `--backend cpu|gpu` | Select the renderer backend for `crucible-mcp`. Defaults to `gpu`. |
 | `--jobs <dir>` | Pass a render job folder to `crucible-mcp`. |
@@ -47,8 +75,14 @@ npx crucible agent "Add warm rim lighting" --scene mug.json --out mug-lit.json
 
 | Variable | What it does |
 | --- | --- |
-| `CRUCIBLE_AGENT_TOKEN` | Bearer token for headless CI runs. |
-| `CRUCIBLE_CONFIG_DIR` | Directory that stores `auth.json`. |
+| `CRUCIBLE_AGENT_TOKEN` | Bearer token for headless CI runs on the managed `crucible` provider. |
+| `CRUCIBLE_AI_PROVIDER` | Default provider override when `--provider` is omitted. |
+| `CRUCIBLE_AI_BASE_URL` | Custom `https://` (or loopback `http://`) AI API base URL override. |
+| `CRUCIBLE_AI_FORMAT` | Override AI protocol format (`anthropic` or `openai`). |
+| `CRUCIBLE_AI_API_KEY` | API key for ad-hoc `--base-url` / `CRUCIBLE_AI_BASE_URL` endpoints. |
+| `CRUCIBLE_AI_MODEL` | Model override when `--model` is omitted. |
+| `CRUCIBLE_AI_FALLBACKS` | Comma-separated fallback targets when `--fallback` is omitted. |
+| `CRUCIBLE_CONFIG_DIR` | Directory that stores `auth.json` and `providers.json`. |
 | `CRUCIBLE_ACCOUNTS_ISSUER` | Custom OAuth issuer URL. |
 | `CRUCIBLE_AGENT_PROXY` | Custom agent proxy base URL. |
 | `CRUCIBLE_NO_PROMO` | Set to `1` to hide promotional credit notices. |
