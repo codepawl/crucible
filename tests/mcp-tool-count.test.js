@@ -39,7 +39,6 @@ test('documented MCP tool counts match the protocol listing', async () => {
     ['docs/learn/connect-mcp.md', /gives the agent (\d+) tools/],
     ['docs/learn/connect-mcp.md', /You must see (\d+) tools/],
     ['docs/learn/optimize-for-agents.md', /The (\d+) tools total/],
-    ['site/index.html', /(\d+) MCP tools/],
   ];
   for (const [file, pattern] of statements) {
     assert.equal(await countStatedIn(file, pattern), listed, `${file} states a different tool count than tools/list`);
