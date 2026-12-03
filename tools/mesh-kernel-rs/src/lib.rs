@@ -7,7 +7,9 @@ pub mod bevel;
 pub mod bmesh;
 pub mod bvh;
 pub mod codec;
+pub mod decimate;
 pub mod normals;
+pub mod remesh;
 pub mod subdivide;
 pub mod weld;
 

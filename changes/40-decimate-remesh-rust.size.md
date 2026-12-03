@@ -1,0 +1,4 @@
+- entry:mesh: Adds planar/unsubdivide decimate modes, blocks/smooth/sharp remesh modes, and Rust/WASM accelerator hooks to mesh-decimate and mesh-remesh (+4226 B gzip).
+- entry:wireframe-pass: Imports mesh utilities from src/mesh.js, carrying the decimate/remesh mode exports (+4274 B gzip).
+- scene:agent-scene+lazy: Loads the planar/unsubdivide decimate and blocks/smooth/sharp remesh code on demand (+4267 B gzip).
+- goal:agent-scene: Adds the new decimate and remesh operation mode names and normalization fields to MESH_EDIT_OPERATIONS and normalizeMeshEdits (+30 B gzip; entry:core remains +0 B).

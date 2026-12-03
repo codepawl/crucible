@@ -5,7 +5,9 @@ use crate::bmesh::{
     AttributeBuffer, AttributeColumn, AttributeKind, BMeshArena, Domain, MeshAttributes, MeshData,
 };
 use crate::bvh::build_triangle_bvh;
+use crate::decimate::decimate_collapse;
 use crate::normals::recalc_normals;
+use crate::remesh::{remesh_mesh, RemeshMode};
 use crate::subdivide::subdivide_mesh;
 use crate::weld::merge_by_distance;
 
@@ -16,6 +18,8 @@ pub const OP_RECALC_NORMALS: u32 = 3;
 pub const OP_MERGE_BY_DISTANCE: u32 = 4;
 pub const OP_BMESH_VALIDATE: u32 = 5;
 pub const OP_BEVEL: u32 = 6;
+pub const OP_DECIMATE: u32 = 7;
+pub const OP_REMESH: u32 = 8;
 
 struct Reader<'slice> {
     bytes: &'slice [u8],
@@ -407,6 +411,36 @@ pub fn dispatch_cmsh(input: &[u8]) -> Result<Vec<u8>, String> {
             write_u32(&mut out_payload, outcome.strip_faces as u32);
             write_u32(&mut out_payload, outcome.corner_faces as u32);
             write_u32(&mut out_payload, outcome.filled_corners as u32);
+            Ok(encode_ok(&out_payload))
+        }
+        OP_DECIMATE => {
+            let ratio = body.read_f64()?;
+            let mesh = read_mesh_data(&mut body)?;
+            let outcome = decimate_collapse(&mesh, ratio)?;
+            let mut out_payload = Vec::new();
+            write_u32(&mut out_payload, outcome.before as u32);
+            write_u32(&mut out_payload, outcome.after as u32);
+            out_payload.push(u8::from(outcome.reached_target));
+            write_mesh_data(&mut out_payload, &outcome.mesh);
+            Ok(encode_ok(&out_payload))
+        }
+        OP_REMESH => {
+            let mode = RemeshMode::from_byte(body.read_u8()?)?;
+            let has_voxel_size = body.read_u8()? != 0;
+            let size_or_resolution = body.read_f64()?;
+            let smooth_iterations = body.read_u32()? as usize;
+            let sharpness = body.read_f64()?;
+            let mesh = read_mesh_data(&mut body)?;
+            let (voxel_size, resolution) = if has_voxel_size {
+                (Some(size_or_resolution), None)
+            } else {
+                (None, Some(size_or_resolution))
+            };
+            let outcome = remesh_mesh(&mesh, mode, voxel_size, resolution, smooth_iterations, sharpness)?;
+            let mut out_payload = Vec::new();
+            write_f64(&mut out_payload, outcome.voxel_size);
+            write_u32(&mut out_payload, outcome.cells as u32);
+            write_mesh_data(&mut out_payload, &outcome.mesh);
             Ok(encode_ok(&out_payload))
         }
         other => Err(format!("Unknown CMSH0001 operation code {other}.")),

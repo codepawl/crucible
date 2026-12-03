@@ -11,6 +11,8 @@ export const MESH_KERNEL_OPS = Object.freeze({
   MERGE_BY_DISTANCE: 4,
   BMESH_VALIDATE: 5,
   BEVEL: 6,
+  DECIMATE: 7,
+  REMESH: 8,
 });
 
 const DOMAIN_ORDER = Object.freeze(['point', 'edge', 'face', 'corner']);
@@ -448,4 +450,49 @@ export function decodeBevelResponse(responseBytes) {
     cornerFaces,
     filledCorners,
   };
+}
+
+export function encodeDecimateRequest(mesh, ratio) {
+  const writer = new BinaryWriter(128 + mesh.positions.byteLength + mesh.cornerVertices.byteLength * 2);
+  writer.length = MESH_KERNEL_HEADER_BYTES;
+  writer.writeFloat64(ratio);
+  writeMeshSection(writer, mesh);
+  return writer.finishFrame(MESH_KERNEL_OPS.DECIMATE);
+}
+
+export function decodeDecimateResponse(responseBytes) {
+  const reader = readResponseEnvelope(responseBytes);
+  const before = reader.readUint32();
+  const after = reader.readUint32();
+  const reachedTarget = reader.readUint8() !== 0;
+  const mesh = readMeshSection(reader);
+  return { mesh, triangles: { before, after }, reachedTarget };
+}
+
+const REMESH_MODE_BYTES = Object.freeze({ voxel: 0, blocks: 1, smooth: 2, sharp: 3 });
+
+export function encodeRemeshRequest(mesh, options = {}) {
+  const mode = options.mode ?? 'voxel';
+  if (!Object.hasOwn(REMESH_MODE_BYTES, mode)) {
+    throw new TypeError(`Unknown remesh mode: ${mode}.`);
+  }
+  const hasVoxelSize = options.voxelSize !== undefined;
+  const sizeOrResolution = hasVoxelSize ? options.voxelSize : options.resolution;
+  const writer = new BinaryWriter(128 + mesh.positions.byteLength + mesh.cornerVertices.byteLength * 2);
+  writer.length = MESH_KERNEL_HEADER_BYTES;
+  writer.writeUint8(REMESH_MODE_BYTES[mode]);
+  writer.writeUint8(hasVoxelSize ? 1 : 0);
+  writer.writeFloat64(sizeOrResolution);
+  writer.writeUint32(options.smoothIterations ?? 2);
+  writer.writeFloat64(options.sharpness ?? 1);
+  writeMeshSection(writer, mesh);
+  return writer.finishFrame(MESH_KERNEL_OPS.REMESH);
+}
+
+export function decodeRemeshResponse(responseBytes) {
+  const reader = readResponseEnvelope(responseBytes);
+  const voxelSize = reader.readFloat64();
+  const cells = reader.readUint32();
+  const mesh = readMeshSection(reader);
+  return { mesh, voxelSize, cells };
 }

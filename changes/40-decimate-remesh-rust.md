@@ -1,0 +1,1 @@
+- Add Rust/WASM `decimate` and `remesh` accelerators plus `planar`/`unsubdivide` decimation modes and `blocks`/`smooth`/`sharp` remesh modes (Part of #40).

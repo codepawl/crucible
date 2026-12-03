@@ -2,14 +2,18 @@
 import {
   decodeBevelResponse,
   decodeBvhResponse,
+  decodeDecimateResponse,
   decodeMergeByDistanceResponse,
   decodeMeshResponse,
   decodeRecalcNormalsResponse,
+  decodeRemeshResponse,
   decodeValidateResponse,
   encodeBevelRequest,
   encodeBvhRequest,
+  encodeDecimateRequest,
   encodeMergeByDistanceRequest,
   encodeRecalcNormalsRequest,
+  encodeRemeshRequest,
   encodeSubdivideRequest,
   encodeValidateRequest,
 } from './mesh-kernel-codec.js';
@@ -57,6 +61,14 @@ function bindWasmInstance(instance) {
     bevelMesh(mesh, selectionMask, options = {}) {
       const response = runFrame(encodeBevelRequest(mesh, selectionMask, options));
       return decodeBevelResponse(response);
+    },
+    decimateMesh(mesh, ratio) {
+      const response = runFrame(encodeDecimateRequest(mesh, ratio));
+      return decodeDecimateResponse(response);
+    },
+    remeshMesh(mesh, options = {}) {
+      const response = runFrame(encodeRemeshRequest(mesh, options));
+      return decodeRemeshResponse(response);
     },
   };
 }

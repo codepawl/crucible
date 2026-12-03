@@ -156,3 +156,31 @@ test('mesh_edit passes Bevel v2 options through to the engine and rejects unknow
   assert.equal(rejected.isError, true);
   assert.match(rejected.content[0].text, /remove "bogusField"/);
 });
+
+test('mesh_edit passes decimate planar/unsubdivide and remesh modes through cleanly', async context => {
+  const client = await connect(context);
+  await client.callTool({ name: 'scene_create', arguments: { recipe: meshRecipe([{ op: 'subdivide', levels: 1, crease: { all: true }, sharpness: 10 }]) } });
+  const planar = await client.callTool({
+    name: 'mesh_edit',
+    arguments: {
+      sessionId: SESSION_ID,
+      expectedRevision: 0,
+      geometry: 'm',
+      edits: [{ op: 'decimate', mode: 'planar', angleLimit: 5, delimit: ['seam'] }],
+    },
+  });
+  assert.equal(planar.isError, undefined, planar.content?.[0]?.text);
+  assert.equal(planar.structuredContent.mesh.counts.faces, 6);
+
+  const remeshed = await client.callTool({
+    name: 'mesh_edit',
+    arguments: {
+      sessionId: SESSION_ID,
+      expectedRevision: 1,
+      geometry: 'm',
+      edits: [{ op: 'remesh', mode: 'blocks', resolution: 10 }],
+    },
+  });
+  assert.equal(remeshed.isError, undefined, remeshed.content?.[0]?.text);
+  assert.ok(remeshed.structuredContent.mesh.counts.faces >= 6);
+});
