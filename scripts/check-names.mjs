@@ -5,11 +5,27 @@
 // The house rule: descriptive full names. Only loop indices i j k n, coordinates x y z u v, t, w h, colour channels r g b a and _
 // may stay short, and tmp, cfg, res, obj, buf, idx, msg, el, cb, fn are never allowed.
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
+const RUST_BINARY_NAME = process.platform === 'win32' ? 'crucible-check-names.exe' : 'crucible-check-names';
+const RUST_SOURCE_PATH = resolve(root, 'tools', 'check-names-rs', 'src', 'main.rs');
+const RUST_BINARY_PATH = resolve(root, 'tools', 'check-names-rs', 'target', 'release', RUST_BINARY_NAME);
+
+/** Return the release Rust binary path when present and up to date with `main.rs`, otherwise null. */
+export function resolveRustBinaryPath() {
+  if (!existsSync(RUST_BINARY_PATH) || !existsSync(RUST_SOURCE_PATH)) {
+    return null;
+  }
+  const binaryStat = statSync(RUST_BINARY_PATH);
+  const sourceStat = statSync(RUST_SOURCE_PATH);
+  if (binaryStat.mtimeMs < sourceStat.mtimeMs) {
+    return null;
+  }
+  return RUST_BINARY_PATH;
+}
 
 const ALLOWED_SHORT_NAMES = new Set(['i', 'j', 'k', 'n', 'x', 'y', 'z', 'u', 'v', 't', 'w', 'h', 'r', 'g', 'b', 'a', '_']);
 const ABBREVIATIONS = new Set(['tmp', 'cfg', 'res', 'obj', 'buf', 'idx', 'msg', 'el', 'cb', 'fn']);
@@ -524,7 +540,18 @@ function readSourceText(filePath) {
 }
 
 function main() {
-  const paths = process.argv.length > 2 ? process.argv.slice(2) : trackedFiles().filter(isScannedPath);
+  const cliArguments = process.argv.slice(2);
+  const rustBinaryPath = process.env.CRUCIBLE_CHECK_NAMES_JS === '1' ? null : resolveRustBinaryPath();
+  if (rustBinaryPath) {
+    const rustResult = spawnSync(rustBinaryPath, ['--root', root, ...cliArguments], {
+      stdio: 'inherit',
+      windowsHide: true,
+    });
+    if (!rustResult.error) {
+      process.exit(rustResult.status ?? 1);
+    }
+  }
+  const paths = cliArguments.length > 0 ? cliArguments : trackedFiles().filter(isScannedPath);
   let problemCount = 0;
   for (const path of paths) {
     const text = readSourceText(path);
