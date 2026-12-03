@@ -746,6 +746,7 @@ export async function runAgentSession(options, {
       exportedWebPath: null,
       sessionPath: options.sessionPath ?? null,
       creditsRemaining: null,
+      costUsd: null,
       usage: emptyTokenUsage(),
       routeHistory: [],
     };
@@ -770,6 +771,8 @@ export async function runAgentSession(options, {
   let lastManagedSession = null;
   const totalUsage = emptyTokenUsage();
   const routeHistory = [];
+  let totalReportedCostUsd = 0;
+  let hasReportedCost = false;
   let finalText = '';
 
   const shouldStream = !options.noStream && (Boolean(options.events) || typeof onTextDelta === 'function');
@@ -871,6 +874,10 @@ export async function runAgentSession(options, {
         lastManagedSession = { proxyUrl: routedTurn.proxyUrl, token: routedTurn.token };
       }
       addTokenUsage(totalUsage, routedTurn.usage);
+      if (typeof routedTurn.costUsd === 'number' && Number.isFinite(routedTurn.costUsd)) {
+        totalReportedCostUsd += routedTurn.costUsd;
+        hasReportedCost = true;
+      }
       routeHistory.push(...routedTurn.routeHistory);
 
       const assistantPayload = routedTurn.payload;
@@ -1059,6 +1066,7 @@ export async function runAgentSession(options, {
       exportedWebPath,
       sessionPath: options.sessionPath ?? null,
       creditsRemaining,
+      costUsd: hasReportedCost ? Number(totalReportedCostUsd.toFixed(6)) : null,
       usage: totalUsage,
       routeHistory,
     };
@@ -1082,6 +1090,7 @@ export async function runAgentSession(options, {
         exportedWebPath: null,
         sessionPath: options.sessionPath ?? null,
         creditsRemaining: null,
+        costUsd: hasReportedCost ? Number(totalReportedCostUsd.toFixed(6)) : null,
         usage: totalUsage,
         routeHistory,
       };
@@ -1211,6 +1220,9 @@ export async function runAgentCommand(argumentList, {
       }
       if (result.creditsRemaining !== null) {
         error(`Remaining credits: ${result.creditsRemaining} (${ACCOUNTS_WEB_URL}/account)`);
+      }
+      if (result.costUsd !== null) {
+        error(`Gateway cost: $${result.costUsd}`);
       }
     }
     return 0;

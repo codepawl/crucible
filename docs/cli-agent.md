@@ -56,6 +56,22 @@ npx crucible agent "Create a faceted crystal pedestal" --provider openrouter --f
 
 Custom providers store only configuration metadata (endpoint URL, API format, default model, and environment variable name for credentials, never raw API key secrets) in `providers.json` inside the Crucible config directory. Routes with `--attribution` (or `openrouter` by default) include `HTTP-Referer: https://crucible.codepawl.com`, `X-Title: Crucible`, and `X-Crucible-Client` attribution headers. When an OpenAI-compatible model rejects vision images with HTTP `400`, the transport retries once with text tool outputs so text-only models keep working.
 
+- `crucible providers models` surfaces `[free]` tags and per-1M-token USD input/output pricing (`pricingPerMillion` in `--json`) when a gateway returns `/models` `pricing`.
+- `crucible providers test --all` probes every configured provider in parallel, reports `freeModelsCount`, and includes `recommendations.fastestReady` and `recommendations.cheapestFree` sorted by latency.
+- `crucible agent --json` sums gateway-reported turn cost (`usage.cost` / `usage.total_cost`) into `costUsd` when provided by compatible gateways.
+
+### Partner & provider quick-start
+
+| Provider / runtime | API key variable | Example command |
+| --- | --- | --- |
+| `openrouter` | `OPENROUTER_API_KEY` | `npx crucible agent "Build a lantern" --provider openrouter --model anthropic/claude-sonnet-5-5` |
+| `together` | `TOGETHER_API_KEY` | `npx crucible agent "Build a crate" --provider together --model Qwen/Qwen2.5-72B-Instruct-Turbo` |
+| `fireworks` | `FIREWORKS_API_KEY` | `npx crucible agent "Build a pedestal" --provider fireworks` |
+| `deepseek` | `DEEPSEEK_API_KEY` | `npx crucible agent "Build a pillar" --provider deepseek --model deepseek-chat` |
+| `groq` | `GROQ_API_KEY` | `npx crucible agent "Build a table" --provider groq --model llama-3.3-70b-versatile` |
+| `mistral` | `MISTRAL_API_KEY` | `npx crucible agent "Build a bench" --provider mistral` |
+| `ollama` / `lmstudio` / `vllm` | none (local loopback) | `npx crucible agent "Build a box" --provider ollama --model qwen2.5-coder:14b` |
+
 ## Options
 
 | Flag | What it does |

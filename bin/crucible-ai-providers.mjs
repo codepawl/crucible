@@ -833,7 +833,7 @@ export function resolveRouteApiKey(route, environment = process.env) {
 }
 
 /** Build transport attribution headers for non-managed partner/custom routes. */
-export function buildAttributionHeaders(route, clientVersion = '0.23.0') {
+export function buildAttributionHeaders(route, clientVersion = '0.24.0') {
   if (route.managedProxy) {
     return {};
   }

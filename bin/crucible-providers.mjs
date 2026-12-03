@@ -15,7 +15,7 @@ import {
   setDefaultProvider,
   summarizeRoute,
 } from './crucible-ai-providers.mjs';
-import { fetchProviderModels } from './crucible-ai-transport.mjs';
+import { fetchProviderModels, formatPricingPerMillion } from './crucible-ai-transport.mjs';
 import { getValidAccessToken } from './crucible-auth.mjs';
 import packageMetadata from '../package.json' with { type: 'json' };
 
@@ -225,6 +225,7 @@ async function probeProviderEntry(provider, {
     format: provider.format,
     isDefault: provider.isDefault,
     builtIn: provider.builtIn,
+    defaultModel: provider.defaultModel ?? null,
     capabilities: provider.capabilities,
   };
   if (!provider.configured) {
@@ -237,6 +238,8 @@ async function probeProviderEntry(provider, {
       ok: false,
       latencyMs: null,
       modelsCount: null,
+      freeModelsCount: null,
+      freeModelSample: null,
       error: missingHint,
     };
   }
@@ -258,6 +261,7 @@ async function probeProviderEntry(provider, {
       }),
       provider.name,
     );
+    const freeModels = modelResponse.models.filter(modelEntry => modelEntry.free);
     return {
       ...baseRecord,
       status: 'ready',
@@ -265,6 +269,8 @@ async function probeProviderEntry(provider, {
       latencyMs: Math.max(0, now() - startedAt),
       source: modelResponse.source,
       modelsCount: modelResponse.models.length,
+      freeModelsCount: freeModels.length,
+      freeModelSample: freeModels[0]?.id ?? null,
     };
   } catch (probeError) {
     return {
@@ -273,6 +279,8 @@ async function probeProviderEntry(provider, {
       ok: false,
       latencyMs: Math.max(0, now() - startedAt),
       modelsCount: null,
+      freeModelsCount: null,
+      freeModelSample: null,
       error: probeError.message,
     };
   }
@@ -298,13 +306,37 @@ function formatProbeLine(result) {
   const defaultMark = result.isDefault ? '* ' : '  ';
   if (result.status === 'ready') {
     const latencyText = `${result.latencyMs} ms`.padStart(7);
-    return `${defaultMark}${result.provider.padEnd(12)} ${result.format.padEnd(9)} ready        ${latencyText} | ${result.modelsCount} model(s)`;
+    const freeSummary = (result.freeModelsCount ?? 0) > 0 ? `, ${result.freeModelsCount} free` : '';
+    return `${defaultMark}${result.provider.padEnd(12)} ${result.format.padEnd(9)} ready        ${latencyText} | ${result.modelsCount} model(s)${freeSummary}`;
   }
   if (result.status === 'failed') {
     const latencyText = result.latencyMs === null ? '      -' : `${result.latencyMs} ms`.padStart(7);
     return `${defaultMark}${result.provider.padEnd(12)} ${result.format.padEnd(9)} failed       ${latencyText} | ${result.error}`;
   }
   return `${defaultMark}${result.provider.padEnd(12)} ${result.format.padEnd(9)} unconfigured       - | ${result.error}`;
+}
+
+function buildProbeRecommendations(sortedResults) {
+  const readyResults = sortedResults.filter(entry => entry.status === 'ready');
+  const fastest = readyResults[0] ?? null;
+  const freeRoute = readyResults.find(entry => (entry.freeModelsCount ?? 0) > 0) ?? null;
+  return {
+    fastestReady: fastest
+      ? {
+          provider: fastest.provider,
+          latencyMs: fastest.latencyMs,
+          defaultModel: fastest.defaultModel ?? null,
+        }
+      : null,
+    cheapestFree: freeRoute
+      ? {
+          provider: freeRoute.provider,
+          modelId: freeRoute.freeModelSample,
+          latencyMs: freeRoute.latencyMs,
+          freeModelsCount: freeRoute.freeModelsCount,
+        }
+      : null,
+  };
 }
 
 async function writeBundleAtomically(targetPath, serialized, platform = process.platform) {
@@ -438,7 +470,11 @@ export async function runProvidersCommand(argumentList, {
       for (const modelEntry of models) {
         const freeTag = modelEntry.free ? ' [free]' : '';
         const aliasTarget = modelEntry.targetId ? ` -> ${modelEntry.targetId}` : '';
-        log(`  ${modelEntry.id}${aliasTarget}${freeTag}`);
+        const pricingText = !modelEntry.free && modelEntry.pricingPerMillion
+          ? formatPricingPerMillion(modelEntry.pricingPerMillion)
+          : '';
+        const pricingSuffix = pricingText ? ` (${pricingText})` : '';
+        log(`  ${modelEntry.id}${aliasTarget}${freeTag}${pricingSuffix}`);
       }
       return 0;
     }
@@ -463,6 +499,7 @@ export async function runProvidersCommand(argumentList, {
         const readyCount = results.filter(entry => entry.status === 'ready').length;
         const failedCount = results.filter(entry => entry.status === 'failed').length;
         const unconfiguredCount = results.filter(entry => entry.status === 'unconfigured').length;
+        const recommendations = buildProbeRecommendations(results);
         const payload = {
           ok: readyCount > 0,
           defaultProvider: listing.defaultProvider,
@@ -472,6 +509,7 @@ export async function runProvidersCommand(argumentList, {
             failed: failedCount,
             unconfigured: unconfiguredCount,
           },
+          recommendations,
           results,
         };
         if (options.json) {
@@ -480,6 +518,18 @@ export async function runProvidersCommand(argumentList, {
           log(`Provider readiness (${readyCount} ready, ${failedCount} failed, ${unconfiguredCount} unconfigured, default: ${listing.defaultProvider}):`);
           for (const result of results) {
             log(formatProbeLine(result));
+          }
+          if (recommendations.fastestReady) {
+            const modelHint = recommendations.fastestReady.defaultModel
+              ? ` (model=${recommendations.fastestReady.defaultModel})`
+              : '';
+            log(`Recommended fastest: ${recommendations.fastestReady.provider} (${recommendations.fastestReady.latencyMs} ms)${modelHint}`);
+          }
+          if (recommendations.cheapestFree) {
+            const sampleText = recommendations.cheapestFree.modelId
+              ? `, e.g. ${recommendations.cheapestFree.modelId}`
+              : '';
+            log(`Recommended free: ${recommendations.cheapestFree.provider} (${recommendations.cheapestFree.freeModelsCount} free${sampleText}, ${recommendations.cheapestFree.latencyMs} ms)`);
           }
         }
         return readyCount > 0 ? 0 : 1;
@@ -529,17 +579,20 @@ export async function runProvidersCommand(argumentList, {
         clientVersion: packageMetadata.version,
       });
       const latencyMs = Math.max(0, now() - startedAt);
+      const freeModelsCount = modelResponse.models.filter(modelEntry => modelEntry.free).length;
       const output = {
         ok: true,
         route: summary,
         latencyMs,
         source: modelResponse.source,
         modelsCount: modelResponse.models.length,
+        freeModelsCount,
       };
       if (options.json) {
         log(JSON.stringify(output));
       } else {
-        log(`Provider "${route.name}" ready (${route.format}, ${modelResponse.models.length} model(s), ${latencyMs} ms).`);
+        const freeNote = freeModelsCount > 0 ? `, ${freeModelsCount} free` : '';
+        log(`Provider "${route.name}" ready (${route.format}, ${modelResponse.models.length} model(s)${freeNote}, ${latencyMs} ms).`);
       }
       return 0;
     }
