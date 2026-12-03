@@ -1,9 +1,14 @@
 // CLI for inspecting and managing pluggable AI provider profiles (`crucible providers`).
+import { randomUUID } from 'node:crypto';
+import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { dirname, resolve } from 'node:path';
 import {
   MAX_FALLBACKS,
   VALID_API_FORMATS,
   VALID_AUTH_MODES,
   addProviderProfile,
+  exportProvidersBundle,
+  importProvidersBundle,
   listProviderProfiles,
   removeProviderProfile,
   resolveRouteChain,
@@ -14,12 +19,18 @@ import { fetchProviderModels } from './crucible-ai-transport.mjs';
 import { getValidAccessToken } from './crucible-auth.mjs';
 import packageMetadata from '../package.json' with { type: 'json' };
 
+const MAX_BUNDLE_IMPORT_BYTES = 256 * 1024;
+const PROBE_TIMEOUT_MS = 10 * 1000;
+const TEST_ALL_STATUS_ORDER = Object.freeze({ ready: 0, failed: 1, unconfigured: 2 });
+
 export const PROVIDERS_USAGE = `Usage: crucible providers list [--json]
        crucible providers add <name> --base-url <url> [--format openai|anthropic] [--api-key-env <VAR>] [--auth bearer|anthropic-key|none] [--model <id>] [--fallback <target>] [--attribution] [--header Key=Value] [--default] [--json]
        crucible providers default <name> [--json]
        crucible providers remove <name> [--json]
        crucible providers models [<name>] [--free] [--json]
-       crucible providers test [<name>] [--model <id>] [--json]`;
+       crucible providers test [<name> | --all] [--model <id>] [--json]
+       crucible providers export [--out <file>] [--include-built-in] [--json]
+       crucible providers import <file> [--overwrite] [--no-default] [--json]`;
 
 const VALUE_FLAGS = new Set([
   '--base-url',
@@ -29,6 +40,7 @@ const VALUE_FLAGS = new Set([
   '--model',
   '--fallback',
   '--header',
+  '--out',
 ]);
 
 function parseHeaderAssignment(rawAssignment) {
@@ -47,9 +59,9 @@ export function parseProvidersArguments(argumentList) {
   if (!subcommand || subcommand === '--help' || subcommand === '-h') {
     return { help: !subcommand ? 'missing' : true };
   }
-  const allowedSubcommands = new Set(['list', 'add', 'default', 'remove', 'models', 'test']);
+  const allowedSubcommands = new Set(['list', 'add', 'default', 'remove', 'models', 'test', 'export', 'import']);
   if (!allowedSubcommands.has(subcommand)) {
-    throw new TypeError(`"${subcommand}": unknown providers subcommand. Use list, add, default, remove, models, or test.`);
+    throw new TypeError(`"${subcommand}": unknown providers subcommand. Use list, add, default, remove, models, test, export, or import.`);
   }
 
   const options = {
@@ -57,6 +69,11 @@ export function parseProvidersArguments(argumentList) {
     name: null,
     json: false,
     free: false,
+    all: false,
+    includeBuiltIn: false,
+    overwrite: false,
+    applyDefault: true,
+    out: null,
     defaultFlag: false,
     attribution: false,
     fallbacks: [],
@@ -77,6 +94,22 @@ export function parseProvidersArguments(argumentList) {
       options.free = true;
       continue;
     }
+    if (subcommand === 'test' && argument === '--all') {
+      options.all = true;
+      continue;
+    }
+    if (subcommand === 'export' && argument === '--include-built-in') {
+      options.includeBuiltIn = true;
+      continue;
+    }
+    if (subcommand === 'import' && argument === '--overwrite') {
+      options.overwrite = true;
+      continue;
+    }
+    if (subcommand === 'import' && argument === '--no-default') {
+      options.applyDefault = false;
+      continue;
+    }
     if (subcommand === 'add' && argument === '--default') {
       options.defaultFlag = true;
       continue;
@@ -86,6 +119,9 @@ export function parseProvidersArguments(argumentList) {
       continue;
     }
     if (VALUE_FLAGS.has(argument)) {
+      if (argument === '--out' && subcommand !== 'export') {
+        throw new TypeError('--out is only supported with "crucible providers export".');
+      }
       const value = rest[index + 1];
       if (value === undefined || value.startsWith('--')) {
         throw new TypeError(`${argument}: pass a value after ${argument}.`);
@@ -115,6 +151,8 @@ export function parseProvidersArguments(argumentList) {
         options.auth = value;
       } else if (argument === '--model') {
         options.model = value;
+      } else if (argument === '--out') {
+        options.out = value;
       }
       continue;
     }
@@ -139,6 +177,12 @@ export function parseProvidersArguments(argumentList) {
   if ((subcommand === 'default' || subcommand === 'remove') && !options.name) {
     throw new TypeError(`Pass a provider name: crucible providers ${subcommand} <name>.`);
   }
+  if (subcommand === 'import' && !options.name) {
+    throw new TypeError('Pass a routing bundle file path: crucible providers import <file>.');
+  }
+  if (subcommand === 'test' && options.all && (options.name || options.model)) {
+    throw new TypeError('Cannot pass a provider name or --model with "crucible providers test --all".');
+  }
   return options;
 }
 
@@ -152,6 +196,136 @@ function formatProviderLine(provider) {
   const originTag = provider.builtIn ? 'built-in' : 'custom';
   const modelText = provider.defaultModel ? ` | model=${provider.defaultModel}` : '';
   return `${defaultMark}${provider.name.padEnd(12)} ${provider.format.padEnd(9)} ${statusTag.padEnd(28)} ${provider.baseUrl}${modelText} [${originTag}]`;
+}
+
+function runWithProbeTimeout(promise, providerName, timeoutMs = PROBE_TIMEOUT_MS) {
+  let timer = null;
+  const timeoutPromise = new Promise((_, rejectTimeout) => {
+    timer = setTimeout(() => {
+      rejectTimeout(new Error(`Provider "${providerName}" probe timed out after ${timeoutMs} ms.`));
+    }, timeoutMs);
+    timer.unref?.();
+  });
+  return Promise.race([promise, timeoutPromise]).finally(() => {
+    if (timer !== null) {
+      clearTimeout(timer);
+    }
+  });
+}
+
+async function probeProviderEntry(provider, {
+  environment,
+  storeOptions,
+  fetchImplementation,
+  now,
+}) {
+  const baseRecord = {
+    provider: provider.name,
+    label: provider.label,
+    format: provider.format,
+    isDefault: provider.isDefault,
+    builtIn: provider.builtIn,
+    capabilities: provider.capabilities,
+  };
+  if (!provider.configured) {
+    const missingHint = provider.managedProxy
+      ? 'Run "crucible auth login" or set CRUCIBLE_AGENT_TOKEN.'
+      : `Set environment variable ${provider.apiKeyEnv}.`;
+    return {
+      ...baseRecord,
+      status: 'unconfigured',
+      ok: false,
+      latencyMs: null,
+      modelsCount: null,
+      error: missingHint,
+    };
+  }
+  const startedAt = now();
+  try {
+    const resolved = await resolveRouteChain({
+      provider: provider.name,
+      environment,
+      storeOptions,
+    });
+    const route = resolved.routes[0];
+    const modelResponse = await runWithProbeTimeout(
+      fetchProviderModels(route, {
+        environment,
+        storeOptions,
+        fetchImplementation,
+        now,
+        clientVersion: packageMetadata.version,
+      }),
+      provider.name,
+    );
+    return {
+      ...baseRecord,
+      status: 'ready',
+      ok: true,
+      latencyMs: Math.max(0, now() - startedAt),
+      source: modelResponse.source,
+      modelsCount: modelResponse.models.length,
+    };
+  } catch (probeError) {
+    return {
+      ...baseRecord,
+      status: 'failed',
+      ok: false,
+      latencyMs: Math.max(0, now() - startedAt),
+      modelsCount: null,
+      error: probeError.message,
+    };
+  }
+}
+
+function sortProbeResults(results) {
+  return [...results].sort((left, right) => {
+    const statusDelta = (TEST_ALL_STATUS_ORDER[left.status] ?? 9) - (TEST_ALL_STATUS_ORDER[right.status] ?? 9);
+    if (statusDelta !== 0) {
+      return statusDelta;
+    }
+    if (left.status === 'ready') {
+      const latencyDelta = (left.latencyMs ?? 0) - (right.latencyMs ?? 0);
+      if (latencyDelta !== 0) {
+        return latencyDelta;
+      }
+    }
+    return left.provider.localeCompare(right.provider);
+  });
+}
+
+function formatProbeLine(result) {
+  const defaultMark = result.isDefault ? '* ' : '  ';
+  if (result.status === 'ready') {
+    const latencyText = `${result.latencyMs} ms`.padStart(7);
+    return `${defaultMark}${result.provider.padEnd(12)} ${result.format.padEnd(9)} ready        ${latencyText} | ${result.modelsCount} model(s)`;
+  }
+  if (result.status === 'failed') {
+    const latencyText = result.latencyMs === null ? '      -' : `${result.latencyMs} ms`.padStart(7);
+    return `${defaultMark}${result.provider.padEnd(12)} ${result.format.padEnd(9)} failed       ${latencyText} | ${result.error}`;
+  }
+  return `${defaultMark}${result.provider.padEnd(12)} ${result.format.padEnd(9)} unconfigured       - | ${result.error}`;
+}
+
+async function writeBundleAtomically(targetPath, serialized, platform = process.platform) {
+  const resolvedPath = resolve(targetPath);
+  const directory = dirname(resolvedPath);
+  await mkdir(directory, { recursive: true, mode: 0o700 });
+  const temporaryPath = resolve(directory, `.bundle-${process.pid}-${randomUUID()}.tmp`);
+  try {
+    await writeFile(temporaryPath, serialized, { encoding: 'utf8', mode: 0o600 });
+    if (platform !== 'win32') {
+      await chmod(temporaryPath, 0o600);
+    }
+    await rename(temporaryPath, resolvedPath);
+    if (platform !== 'win32') {
+      await chmod(resolvedPath, 0o600);
+    }
+  } catch (writeError) {
+    await rm(temporaryPath, { force: true }).catch(() => {});
+    throw writeError;
+  }
+  return resolvedPath;
 }
 
 /** Execute `crucible providers` subcommands and return an exit status code. */
@@ -270,6 +444,47 @@ export async function runProvidersCommand(argumentList, {
     }
 
     if (options.subcommand === 'test') {
+      if (options.all) {
+        const listing = await listProviderProfiles({
+          environment,
+          storeOptions: mergedStoreOptions,
+          fetchImplementation,
+          now,
+        });
+        const rawResults = await Promise.all(
+          listing.providers.map(providerEntry => probeProviderEntry(providerEntry, {
+            environment,
+            storeOptions: mergedStoreOptions,
+            fetchImplementation,
+            now,
+          })),
+        );
+        const results = sortProbeResults(rawResults);
+        const readyCount = results.filter(entry => entry.status === 'ready').length;
+        const failedCount = results.filter(entry => entry.status === 'failed').length;
+        const unconfiguredCount = results.filter(entry => entry.status === 'unconfigured').length;
+        const payload = {
+          ok: readyCount > 0,
+          defaultProvider: listing.defaultProvider,
+          summary: {
+            total: results.length,
+            ready: readyCount,
+            failed: failedCount,
+            unconfigured: unconfiguredCount,
+          },
+          results,
+        };
+        if (options.json) {
+          log(JSON.stringify(payload));
+        } else {
+          log(`Provider readiness (${readyCount} ready, ${failedCount} failed, ${unconfiguredCount} unconfigured, default: ${listing.defaultProvider}):`);
+          for (const result of results) {
+            log(formatProbeLine(result));
+          }
+        }
+        return readyCount > 0 ? 0 : 1;
+      }
+
       const resolved = await resolveRouteChain({
         provider: options.name ?? undefined,
         model: options.model,
@@ -325,6 +540,60 @@ export async function runProvidersCommand(argumentList, {
         log(JSON.stringify(output));
       } else {
         log(`Provider "${route.name}" ready (${route.format}, ${modelResponse.models.length} model(s), ${latencyMs} ms).`);
+      }
+      return 0;
+    }
+
+    if (options.subcommand === 'export') {
+      const bundle = await exportProvidersBundle({
+        environment,
+        storeOptions: mergedStoreOptions,
+        includeBuiltIn: options.includeBuiltIn,
+      });
+      const serialized = `${JSON.stringify(bundle, null, 2)}\n`;
+      if (options.out) {
+        const outPath = await writeBundleAtomically(options.out, serialized);
+        const providerCount = Object.keys(bundle.providers).length;
+        if (options.json) {
+          log(JSON.stringify({
+            ok: true,
+            outPath,
+            defaultProvider: bundle.defaultProvider,
+            providerCount,
+          }));
+        } else {
+          log(`Exported ${providerCount} custom provider(s) (default: ${bundle.defaultProvider}) to ${outPath}.`);
+        }
+        return 0;
+      }
+      log(JSON.stringify(bundle, null, 2));
+      return 0;
+    }
+
+    if (options.subcommand === 'import') {
+      const inputPath = resolve(options.name);
+      const rawText = await readFile(inputPath, 'utf8');
+      if (Buffer.byteLength(rawText, 'utf8') > MAX_BUNDLE_IMPORT_BYTES) {
+        throw new RangeError(`Routing bundle ${inputPath} exceeds ${MAX_BUNDLE_IMPORT_BYTES} bytes.`);
+      }
+      let parsedBundle;
+      try {
+        parsedBundle = JSON.parse(rawText);
+      } catch {
+        throw new Error(`Routing bundle ${inputPath} is not valid JSON.`);
+      }
+      const result = await importProvidersBundle(parsedBundle, {
+        environment,
+        storeOptions: mergedStoreOptions,
+        overwrite: options.overwrite,
+        applyDefault: options.applyDefault,
+      });
+      if (options.json) {
+        log(JSON.stringify({ ok: true, ...result }));
+      } else {
+        log(
+          `Imported routing bundle: added ${result.added.length}, updated ${result.updated.length}, skipped ${result.skipped.length}. Default provider: ${result.defaultProvider}.`,
+        );
       }
       return 0;
     }

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,9 +8,14 @@ import {
   ATTRIBUTION_REFERER,
   ATTRIBUTION_TITLE,
   BUILT_IN_PROVIDERS,
+  ROUTING_BUNDLE_FORMAT,
+  ROUTING_BUNDLE_VERSION,
   addProviderProfile,
   buildAttributionHeaders,
+  exportProvidersBundle,
+  importProvidersBundle,
   listProviderProfiles,
+  normalizeProviderCapabilities,
   parseRouteTarget,
   readProvidersConfig,
   removeProviderProfile,
@@ -37,6 +42,38 @@ test('built-in providers cover crucible default and documented OpenAI/Anthropic 
   assert.equal(BUILT_IN_PROVIDERS.groq.apiKeyEnv, 'GROQ_API_KEY');
   assert.equal(BUILT_IN_PROVIDERS.cerebras.apiKeyEnv, 'CEREBRAS_API_KEY');
   assert.equal(BUILT_IN_PROVIDERS.gemini.apiKeyEnv, 'GEMINI_API_KEY');
+  assert.equal(BUILT_IN_PROVIDERS.together.apiKeyEnv, 'TOGETHER_API_KEY');
+  assert.equal(BUILT_IN_PROVIDERS.fireworks.apiKeyEnv, 'FIREWORKS_API_KEY');
+  assert.equal(BUILT_IN_PROVIDERS.deepseek.apiKeyEnv, 'DEEPSEEK_API_KEY');
+  assert.equal(BUILT_IN_PROVIDERS.mistral.apiKeyEnv, 'MISTRAL_API_KEY');
+  assert.equal(BUILT_IN_PROVIDERS.lmstudio.auth, 'none');
+  assert.equal(BUILT_IN_PROVIDERS.vllm.auth, 'none');
+  assert.equal(Object.keys(BUILT_IN_PROVIDERS).length, 14);
+  assert.deepEqual(BUILT_IN_PROVIDERS.deepseek.capabilities, {
+    vision: false,
+    tools: true,
+    streaming: true,
+  });
+  assert.deepEqual(BUILT_IN_PROVIDERS.together.capabilities, {
+    vision: true,
+    tools: true,
+    streaming: true,
+  });
+});
+
+test('normalizeProviderCapabilities validates capability flags cleanly', () => {
+  assert.deepEqual(normalizeProviderCapabilities(undefined, 'partner'), {
+    vision: true,
+    tools: true,
+    streaming: true,
+  });
+  assert.deepEqual(normalizeProviderCapabilities({ vision: false }, 'partner'), {
+    vision: false,
+    tools: true,
+    streaming: true,
+  });
+  assert.throws(() => normalizeProviderCapabilities('yes', 'partner'), /plain object/);
+  assert.throws(() => normalizeProviderCapabilities({ vision: 'yes' }, 'partner'), /boolean/);
 });
 
 test('validateHeaders and validateProviderProfile block forbidden headers, CRLF, and raw secret keys', () => {
@@ -268,6 +305,220 @@ test('crucible providers CLI executes list, add, models, test, default, and remo
   } finally {
     server.closeAllConnections?.();
     await new Promise(resolveClose => server.close(resolveClose));
+    await rm(temporaryDirectory, { recursive: true, force: true });
+  }
+});
+
+test('exportProvidersBundle and importProvidersBundle round-trip portable routing while rejecting secrets', async () => {
+  const sourceDirectory = await createTempDirectory('crucible-bundle-src-');
+  const targetDirectory = await createTempDirectory('crucible-bundle-dst-');
+  try {
+    const sourceEnv = { CRUCIBLE_CONFIG_DIR: sourceDirectory };
+    const targetEnv = { CRUCIBLE_CONFIG_DIR: targetDirectory };
+
+    await addProviderProfile('studio-gw', {
+      label: 'Studio Gateway',
+      baseUrl: 'https://gw.example/v1',
+      format: 'openai',
+      apiKeyEnv: 'STUDIO_GW_KEY',
+      defaultModel: 'studio/fast',
+      attribution: true,
+      capabilities: { vision: false, tools: true, streaming: true },
+    }, { environment: sourceEnv, setAsDefault: true });
+
+    const bundle = await exportProvidersBundle({ environment: sourceEnv, includeBuiltIn: true });
+    assert.equal(bundle.format, ROUTING_BUNDLE_FORMAT);
+    assert.equal(bundle.version, ROUTING_BUNDLE_VERSION);
+    assert.equal(bundle.defaultProvider, 'studio-gw');
+    assert.equal(bundle.providers['studio-gw'].apiKeyEnv, 'STUDIO_GW_KEY');
+    assert.equal(bundle.providers['studio-gw'].capabilities.vision, false);
+    assert.equal(Boolean(bundle.builtInCatalog.together), true);
+
+    const firstImport = await importProvidersBundle(bundle, { environment: targetEnv });
+    assert.deepEqual(firstImport.added, ['studio-gw']);
+    assert.deepEqual(firstImport.updated, []);
+    assert.deepEqual(firstImport.skipped, []);
+    assert.equal(firstImport.defaultProvider, 'studio-gw');
+
+    const modifiedBundle = {
+      ...bundle,
+      defaultProvider: 'openrouter',
+      providers: {
+        'studio-gw': {
+          ...bundle.providers['studio-gw'],
+          defaultModel: 'studio/v2',
+        },
+      },
+    };
+    const skipImport = await importProvidersBundle(modifiedBundle, {
+      environment: targetEnv,
+      overwrite: false,
+      applyDefault: false,
+    });
+    assert.deepEqual(skipImport.skipped, ['studio-gw']);
+    assert.equal(skipImport.defaultProvider, 'studio-gw');
+
+    const overwriteImport = await importProvidersBundle(modifiedBundle, {
+      environment: targetEnv,
+      overwrite: true,
+      applyDefault: true,
+    });
+    assert.deepEqual(overwriteImport.updated, ['studio-gw']);
+    assert.equal(overwriteImport.defaultProvider, 'openrouter');
+    const storedTarget = await readProvidersConfig({ environment: targetEnv });
+    assert.equal(storedTarget.providers['studio-gw'].defaultModel, 'studio/v2');
+
+    await assert.rejects(
+      () => importProvidersBundle({
+        format: ROUTING_BUNDLE_FORMAT,
+        version: ROUTING_BUNDLE_VERSION,
+        providers: {
+          bad: {
+            baseUrl: 'https://bad.example/v1',
+            apiKeyEnv: 'BAD_KEY',
+            apiKey: 'sk-should-never-import',
+          },
+        },
+      }, { environment: targetEnv }),
+      /credential field "apiKey"/,
+    );
+    await assert.rejects(
+      () => importProvidersBundle({
+        format: ROUTING_BUNDLE_FORMAT,
+        version: ROUTING_BUNDLE_VERSION,
+        providers: {
+          openai: {
+            baseUrl: 'https://override.example/v1',
+            apiKeyEnv: 'X_KEY',
+          },
+        },
+      }, { environment: targetEnv }),
+      /built-in provider/,
+    );
+    await assert.rejects(
+      () => importProvidersBundle({ format: 'wrong.format', version: 1, providers: {} }, { environment: targetEnv }),
+      /Unsupported routing bundle format/,
+    );
+  } finally {
+    await rm(sourceDirectory, { recursive: true, force: true });
+    await rm(targetDirectory, { recursive: true, force: true });
+  }
+});
+
+test('crucible providers test --all probes configured routes in parallel and export/import CLI round-trips safely', async () => {
+  const temporaryDirectory = await createTempDirectory('crucible-providers-all-');
+  const exportFilePath = join(temporaryDirectory, 'shared-routing.json');
+  const fetchedUrls = [];
+
+  const mockFetch = async url => {
+    const urlText = String(url);
+    fetchedUrls.push(urlText);
+    if (urlText.startsWith('http://127.0.0.1:1234/')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ data: [{ id: 'lm-fast-coder' }] }),
+      };
+    }
+    if (urlText.startsWith('http://127.0.0.1:11434/')) {
+      await new Promise(resolveDelay => setTimeout(resolveDelay, 45));
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ data: [{ id: 'qwen2.5-coder:14b' }, { id: 'qwen2.5-coder:7b' }] }),
+      };
+    }
+    if (urlText.startsWith('http://127.0.0.1:8000/')) {
+      throw new Error('connect ECONNREFUSED 127.0.0.1:8000');
+    }
+    throw new Error(`Unexpected URL ${urlText}`);
+  };
+
+  try {
+    const environment = { CRUCIBLE_CONFIG_DIR: temporaryDirectory };
+    await addProviderProfile('team-route', {
+      baseUrl: 'https://team.example/v1',
+      format: 'openai',
+      apiKeyEnv: 'TEAM_ROUTE_SECRET',
+      defaultModel: 'team/model',
+    }, { environment, setAsDefault: true });
+
+    const captureRun = async (argumentsList, customEnv = environment) => {
+      const logs = [];
+      const errors = [];
+      const code = await runProvidersCommand(argumentsList, {
+        environment: customEnv,
+        fetchImplementation: mockFetch,
+        log: line => logs.push(line),
+        error: line => errors.push(line),
+      });
+      return { code, logs, errors };
+    };
+
+    const badArgs = await captureRun(['test', '--all', 'openai']);
+    assert.equal(badArgs.code, 1);
+    assert.match(badArgs.errors.join('\n'), /Cannot pass a provider name or --model/);
+
+    const testAllJson = await captureRun(['test', '--all', '--json']);
+    assert.equal(testAllJson.code, 0);
+    const parsedAll = JSON.parse(testAllJson.logs[0]);
+    assert.equal(parsedAll.ok, true);
+    assert.equal(parsedAll.defaultProvider, 'team-route');
+    assert.equal(parsedAll.summary.ready, 2);
+    assert.equal(parsedAll.summary.failed, 1);
+    assert.equal(parsedAll.summary.unconfigured, 12);
+
+    const readyNames = parsedAll.results.filter(entry => entry.status === 'ready').map(entry => entry.provider);
+    assert.deepEqual(readyNames, ['lmstudio', 'ollama']);
+    const failedEntry = parsedAll.results.find(entry => entry.provider === 'vllm');
+    assert.equal(failedEntry.status, 'failed');
+    assert.match(failedEntry.error, /ECONNREFUSED/);
+    const teamEntry = parsedAll.results.find(entry => entry.provider === 'team-route');
+    assert.equal(teamEntry.status, 'unconfigured');
+    assert.equal(fetchedUrls.some(urlText => urlText.includes('team.example')), false);
+
+    const testAllHuman = await captureRun(['test', '--all']);
+    assert.equal(testAllHuman.code, 0);
+    assert.match(testAllHuman.logs[0], /Provider readiness \(2 ready, 1 failed, 12 unconfigured/);
+
+    const allFailedRun = await runProvidersCommand(['test', '--all', '--json'], {
+      environment,
+      fetchImplementation: async () => {
+        throw new Error('offline');
+      },
+      now: () => 100,
+      log: () => {},
+      error: () => {},
+    });
+    assert.equal(allFailedRun, 1);
+
+    const exportRun = await captureRun(['export', '--out', exportFilePath, '--json']);
+    assert.equal(exportRun.code, 0);
+    const exportedJsonText = await readFile(exportFilePath, 'utf8');
+    assert.equal(exportedJsonText.includes('TEAM_ROUTE_SECRET'), true);
+    assert.equal(exportedJsonText.includes('sk-'), false);
+
+    const secondDir = await createTempDirectory('crucible-providers-import-cli-');
+    try {
+      const importRun = await captureRun(['import', exportFilePath, '--json'], { CRUCIBLE_CONFIG_DIR: secondDir });
+      assert.equal(importRun.code, 0);
+      const importPayload = JSON.parse(importRun.logs[0]);
+      assert.deepEqual(importPayload.added, ['team-route']);
+      assert.equal(importPayload.defaultProvider, 'team-route');
+
+      const badBundlePath = join(secondDir, 'secret-bundle.json');
+      await writeFile(badBundlePath, JSON.stringify({
+        format: ROUTING_BUNDLE_FORMAT,
+        version: ROUTING_BUNDLE_VERSION,
+        providers: { leak: { baseUrl: 'https://x.example/v1', apiKeyEnv: 'X_KEY', token: 'secret' } },
+      }), 'utf8');
+      const rejectedImport = await captureRun(['import', badBundlePath, '--json'], { CRUCIBLE_CONFIG_DIR: secondDir });
+      assert.equal(rejectedImport.code, 1);
+      assert.match(JSON.parse(rejectedImport.logs[0]).error, /credential field "token"/);
+    } finally {
+      await rm(secondDir, { recursive: true, force: true });
+    }
+  } finally {
     await rm(temporaryDirectory, { recursive: true, force: true });
   }
 });
