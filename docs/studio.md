@@ -432,6 +432,25 @@ The input bar is the field, a ring and Send or Stop in one line, with one quiet 
 
 A second outcome event with no other message between it and the first replaces that row, so a host that reports twice still shows one. Text is shown as text, never as markup. The list keeps the 200 newest messages and a message is at most 4,000 characters. The list sticks to the bottom while a reply streams, unless the person scrolled up. Enter sends and Shift+Enter makes a new line. A host whose `agentChat` lacks one of the three functions gets no card, and the console says which.
 
+### Connecting a Node host to `crucible agent --events`
+
+Node and desktop hosts can attach `bin/crucible-studio-bridge.mjs` (`createStudioAgentBridge`) to wire `globalThis.crucibleShell.agentChat` directly to `crucible agent --events` and reload scene edits onto the open Studio instance:
+
+```js
+// From a Node/Electron host process (path to the installed package's bin/crucible-studio-bridge.mjs):
+import { createStudioAgentBridge } from './node_modules/@codepawlhq/crucible/bin/crucible-studio-bridge.mjs';
+```
+
+globalThis.crucibleShell = {
+  agentChat: createStudioAgentBridge({
+    scenePath: '/path/to/scene.json',
+    onSceneUpdated: ({ outPath, text }) => studio.loadExternalTextFile(text, { filePath: outPath, agent: true }),
+  }),
+};
+```
+
+The bridge parses streamed NDJSON events with `parseAgentChatEvent`, reloads changed recipes via `onSceneUpdated` before delivering each `step` or `done` so `showAgentEdit` lands on newly added nodes, and supports `selectModel`, `retry`, and graceful `stop()`.
+
 ## Spacing
 
 Studio spaces everything on one scale: 4, 8, 12, 16 and 24 px, as `--studio-space-4` to `--studio-space-24` on the Studio root, and 0. A 2 px step is allowed only between touching controls of one group (the buttons of a tool row); 6, 10, 14 and 18 px are not, because every use turned out to be a 4, 8, 12 or 16. Inside a group the gap is small (4 or 8), between groups it is larger (16 in a card), and the gap between groups is never smaller than the gap inside one. A card has the same inset on all four sides, measured from its real children.
