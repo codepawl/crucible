@@ -1,0 +1,13 @@
+#![forbid(unsafe_code)]
+
+//! Clean-room geometry and topology kernel for Crucible.
+//! Zero external dependencies; compiles to both native CLI and wasm32-unknown-unknown.
+
+pub mod bmesh;
+pub mod bvh;
+pub mod codec;
+pub mod normals;
+pub mod subdivide;
+pub mod weld;
+
+pub use codec::dispatch_cmsh;

@@ -1,0 +1,356 @@
+// Tests for the optional Rust/WASM mesh kernel bridge, CMSH0001 binary codec, and JS parity.
+import test, { after } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { sphere, box, cylinder } from '../src/geometry.js';
+import { buildTriangleBvh, pointBoxDistance, setTriangleBvhAccelerator, traverseTriangleBvh } from '../src/triangle-bvh.js';
+import { meshFromGeometry, createMeshData, deriveEdges, meshTags, TAG_PREFIX } from '../src/mesh.js';
+import { mergeByDistance } from '../src/mesh-ops.js';
+import { setSubdivideAccelerator, subdivideMesh } from '../src/mesh-subdivide.js';
+import {
+  decodeBvhResponse,
+  decodeMergeByDistanceResponse,
+  decodeMeshResponse,
+  decodeRecalcNormalsResponse,
+  decodeValidateResponse,
+  encodeBvhRequest,
+  encodeMergeByDistanceRequest,
+  encodeRecalcNormalsRequest,
+  encodeSubdivideRequest,
+  encodeValidateRequest,
+  MESH_KERNEL_HEADER_BYTES,
+  MESH_KERNEL_MAGIC,
+  MESH_KERNEL_OPS,
+} from '../src/mesh-kernel-codec.js';
+import { createWasmMeshKernel, createWasmMeshKernelSync } from '../src/mesh-kernel-wasm.js';
+import {
+  createNativeMeshKernel,
+  defaultMeshKernelWasmPath,
+  installNativeMeshKernelAccelerators,
+  resolveNativeMeshKernelBinary,
+} from '../src/mesh-kernel-native.js';
+
+after(() => {
+  setTriangleBvhAccelerator(null);
+  setSubdivideAccelerator(null);
+});
+
+function buildUnitCubeMesh({ withAttributes = false, invertFirstTwoFaces = false } = {}) {
+  const positions = new Float32Array([
+    -0.5, -0.5, -0.5,
+    0.5, -0.5, -0.5,
+    0.5, 0.5, -0.5,
+    -0.5, 0.5, -0.5,
+    -0.5, -0.5, 0.5,
+    0.5, -0.5, 0.5,
+    0.5, 0.5, 0.5,
+    -0.5, 0.5, 0.5,
+  ]);
+  const faceOffsets = new Uint32Array([0, 4, 8, 12, 16, 20, 24]);
+  const corners = invertFirstTwoFaces
+    ? [
+      0, 1, 2, 3,
+      4, 7, 6, 5,
+      0, 4, 5, 1,
+      1, 5, 6, 2,
+      2, 6, 7, 3,
+      3, 7, 4, 0,
+    ]
+    : [
+      0, 3, 2, 1,
+      4, 5, 6, 7,
+      0, 1, 5, 4,
+      1, 2, 6, 5,
+      2, 3, 7, 6,
+      3, 0, 4, 7,
+    ];
+  const cornerVertices = new Uint32Array(corners);
+  if (!withAttributes) {
+    return createMeshData({ positions, faceOffsets, cornerVertices });
+  }
+  const edges = deriveEdges(8, faceOffsets, cornerVertices);
+  const edgeCount = edges.edgeCount;
+  const sharp = new Uint8Array(edgeCount);
+  sharp[0] = 1;
+  sharp[3] = 1;
+  const seam = new Uint8Array(edgeCount);
+  seam[1] = 1;
+  const crease = new Float32Array(edgeCount);
+  crease.fill(1.5);
+  const bevelWeight = new Float32Array(edgeCount);
+  bevelWeight[2] = 0.75;
+  const cornerUvs = new Float32Array(cornerVertices.length * 2);
+  for (let corner = 0; corner < cornerVertices.length; corner++) {
+    cornerUvs[corner * 2] = (corner % 4) * 0.25;
+    cornerUvs[corner * 2 + 1] = Math.floor(corner / 4) * 0.15;
+  }
+  const topTag = new Uint8Array([0, 1, 0, 0, 0, 0]);
+  const pointWeight = new Float32Array(8).fill(0.5);
+  return createMeshData({
+    positions,
+    faceOffsets,
+    cornerVertices,
+    edgeVertices: edges.edgeVertices,
+    cornerEdges: edges.cornerEdges,
+    attributes: {
+      point: { weight: { data: pointWeight, size: 1 } },
+      edge: {
+        sharp: { data: sharp, size: 1 },
+        seam: { data: seam, size: 1 },
+        crease: { data: crease, size: 1 },
+        bevel_weight: { data: bevelWeight, size: 1 },
+      },
+      face: { [`${TAG_PREFIX}top`]: { data: topTag, size: 1 } },
+      corner: { uv: { data: cornerUvs, size: 2 } },
+    },
+  });
+}
+
+function meshSignedVolume(mesh) {
+  let volume = 0;
+  for (let face = 0; face < mesh.faceCount; face++) {
+    const start = mesh.faceOffsets[face];
+    const end = mesh.faceOffsets[face + 1];
+    const ax = mesh.positions[mesh.cornerVertices[start] * 3];
+    const ay = mesh.positions[mesh.cornerVertices[start] * 3 + 1];
+    const az = mesh.positions[mesh.cornerVertices[start] * 3 + 2];
+    for (let corner = start + 1; corner + 1 < end; corner++) {
+      const bi = mesh.cornerVertices[corner] * 3;
+      const ci = mesh.cornerVertices[corner + 1] * 3;
+      const bx = mesh.positions[bi];
+      const by = mesh.positions[bi + 1];
+      const bz = mesh.positions[bi + 2];
+      const cx = mesh.positions[ci];
+      const cy = mesh.positions[ci + 1];
+      const cz = mesh.positions[ci + 2];
+      volume += (ax * (by * cz - bz * cy) + ay * (bz * cx - bx * cz) + az * (bx * cy - by * cx)) / 6;
+    }
+  }
+  return volume;
+}
+
+function maxPositionDelta(leftMesh, rightMesh) {
+  assert.equal(leftMesh.positions.length, rightMesh.positions.length);
+  let maxDelta = 0;
+  for (let index = 0; index < leftMesh.positions.length; index++) {
+    const delta = Math.abs(leftMesh.positions[index] - rightMesh.positions[index]);
+    if (delta > maxDelta) maxDelta = delta;
+  }
+  return maxDelta;
+}
+
+test('CMSH0001 codec writes valid headers and catches truncated or error envelopes', () => {
+  const cube = buildUnitCubeMesh({ withAttributes: true });
+  const bvhFrame = encodeBvhRequest(cube.positions, new Uint32Array([0, 1, 2]), 8, 64);
+  const view = new DataView(bvhFrame.buffer, bvhFrame.byteOffset, bvhFrame.byteLength);
+  assert.equal(new TextDecoder().decode(bvhFrame.subarray(0, 8)), MESH_KERNEL_MAGIC);
+  assert.equal(view.getUint32(8, true), MESH_KERNEL_OPS.BUILD_BVH);
+  assert.equal(view.getUint32(16, true), bvhFrame.byteLength - MESH_KERNEL_HEADER_BYTES);
+
+  const subFrame = encodeSubdivideRequest(cube, 2, new Float64Array(cube.edgeCount));
+  assert.equal(new DataView(subFrame.buffer).getUint32(8, true), MESH_KERNEL_OPS.SUBDIVIDE);
+  const normFrame = encodeRecalcNormalsRequest(cube, false);
+  assert.equal(new DataView(normFrame.buffer).getUint32(8, true), MESH_KERNEL_OPS.RECALC_NORMALS);
+  const mergeFrame = encodeMergeByDistanceRequest(cube, 0.01);
+  assert.equal(new DataView(mergeFrame.buffer).getUint32(8, true), MESH_KERNEL_OPS.MERGE_BY_DISTANCE);
+  const valFrame = encodeValidateRequest(cube);
+  assert.equal(new DataView(valFrame.buffer).getUint32(8, true), MESH_KERNEL_OPS.BMESH_VALIDATE);
+
+  const errorMessage = 'Test kernel refusal';
+  const errorBytes = new TextEncoder().encode(errorMessage);
+  const errorResponse = new Uint8Array(16 + errorBytes.byteLength);
+  errorResponse.set(new TextEncoder().encode(MESH_KERNEL_MAGIC), 0);
+  const errorView = new DataView(errorResponse.buffer);
+  errorView.setUint32(8, 1, true);
+  errorView.setUint32(12, errorBytes.byteLength, true);
+  errorResponse.set(errorBytes, 16);
+
+  assert.throws(() => decodeBvhResponse(errorResponse, cube.positions, new Uint32Array([0, 1, 2])), /Test kernel refusal/);
+  assert.throws(() => decodeMeshResponse(errorResponse), /Test kernel refusal/);
+  assert.throws(() => decodeRecalcNormalsResponse(errorResponse), /Test kernel refusal/);
+  assert.throws(() => decodeMergeByDistanceResponse(errorResponse), /Test kernel refusal/);
+  assert.throws(() => decodeValidateResponse(errorResponse), /Test kernel refusal/);
+});
+
+test('resolveNativeMeshKernelBinary honors env disable, override, and stale Rust source mtimes', () => {
+  const scratchRoot = mkdtempSync(join(tmpdir(), 'crucible-mesh-kernel-resolve-'));
+  try {
+    const sourceDir = join(scratchRoot, 'tools', 'mesh-kernel-rs', 'src');
+    const releaseDir = join(scratchRoot, 'tools', 'mesh-kernel-rs', 'target', 'release');
+    mkdirSync(sourceDir, { recursive: true });
+    mkdirSync(releaseDir, { recursive: true });
+    const binaryName = process.platform === 'win32' ? 'crucible-mesh-kernel.exe' : 'crucible-mesh-kernel';
+    const binaryPath = join(releaseDir, binaryName);
+    const libPath = join(sourceDir, 'lib.rs');
+    const overridePath = join(scratchRoot, 'custom-kernel');
+    writeFileSync(libPath, 'pub fn stub() {}');
+    writeFileSync(binaryPath, 'binary');
+    writeFileSync(overridePath, 'override');
+
+    const now = Date.now() / 1000;
+    utimesSync(libPath, now - 20, now - 20);
+    utimesSync(binaryPath, now, now);
+
+    assert.equal(resolveNativeMeshKernelBinary({ rootDirectory: scratchRoot, environment: {} }), binaryPath);
+    assert.equal(resolveNativeMeshKernelBinary({ rootDirectory: scratchRoot, environment: { CRUCIBLE_MESH_KERNEL_JS: '1' } }), null);
+    assert.equal(resolveNativeMeshKernelBinary({ rootDirectory: scratchRoot, environment: { CRUCIBLE_MESH_KERNEL_BIN: overridePath } }), overridePath);
+    assert.equal(resolveNativeMeshKernelBinary({ rootDirectory: scratchRoot, environment: { CRUCIBLE_MESH_KERNEL_BIN: join(scratchRoot, 'missing') } }), null);
+
+    utimesSync(libPath, now + 20, now + 20);
+    assert.equal(resolveNativeMeshKernelBinary({ rootDirectory: scratchRoot, environment: {} }), null);
+  } finally {
+    rmSync(scratchRoot, { recursive: true, force: true });
+  }
+});
+
+test('triangle-bvh and mesh-subdivide accelerator hooks validate inputs before delegating and fall back cleanly', () => {
+  const cube = buildUnitCubeMesh();
+  const sphereGeom = sphere(16, 8);
+  let bvhCalls = 0;
+  setTriangleBvhAccelerator(() => {
+    bvhCalls++;
+    return null;
+  });
+  assert.throws(() => buildTriangleBvh([0, 1], new Uint32Array([0, 0, 0])), /multiple of 3/);
+  const fallbackBvh = buildTriangleBvh(sphereGeom.positions, sphereGeom.indices);
+  assert.equal(bvhCalls, 1);
+  assert.ok(fallbackBvh.nodeCount > 0);
+  setTriangleBvhAccelerator(null);
+
+  let subCalls = 0;
+  setSubdivideAccelerator(() => {
+    subCalls++;
+    return null;
+  });
+  assert.throws(() => subdivideMesh(cube, { levels: 9 }), /from 1 to 4/);
+  const fallbackSub = subdivideMesh(cube, { levels: 1 });
+  assert.equal(subCalls, 1);
+  assert.equal(fallbackSub.faceCount, 24);
+  setSubdivideAccelerator(null);
+
+  const disabledInstall = installNativeMeshKernelAccelerators({ environment: { CRUCIBLE_MESH_KERNEL_JS: '1' } });
+  assert.equal(disabledInstall, false);
+  setTriangleBvhAccelerator(null);
+  setSubdivideAccelerator(null);
+});
+
+test('built Native and WASM mesh kernels match JS geometry, attributes, BVH, weld, and normals when available', async () => {
+  const nativeBinary = resolveNativeMeshKernelBinary();
+  const wasmPath = defaultMeshKernelWasmPath();
+  if (!nativeBinary && !wasmPath) {
+    return;
+  }
+
+  const runners = [];
+  if (nativeBinary) {
+    runners.push({ name: 'native', kernel: createNativeMeshKernel({ binaryPath: nativeBinary }) });
+  }
+  if (wasmPath) {
+    const wasmBytes = readFileSync(wasmPath);
+    runners.push({ name: 'wasm', kernel: await createWasmMeshKernel(wasmBytes) });
+    runners.push({ name: 'wasm-sync', kernel: createWasmMeshKernelSync(wasmBytes) });
+  }
+
+  const testSphere = sphere(48, 24);
+  const jsBvh = buildTriangleBvh(testSphere.positions, testSphere.indices, { leafSize: 8, maxDepth: 64 });
+  const jsVisited = [];
+  traverseTriangleBvh(
+    jsBvh,
+    (bounds, offset) => pointBoxDistance([0.42, 0.77, -0.35], bounds, offset),
+    score => score <= 0.3,
+    triangleId => {
+      jsVisited.push(triangleId);
+      return false;
+    },
+  );
+
+  const cubeWithAttrs = buildUnitCubeMesh({ withAttributes: true });
+  const jsSubCube = subdivideMesh(cubeWithAttrs, { levels: 2 });
+  const jsSubCreased = subdivideMesh(cubeWithAttrs, { levels: 2, crease: { angle: 60 }, sharpness: 2.5 });
+  const testCyl = meshFromGeometry(cylinder(16, 0));
+  const jsSubCyl = subdivideMesh(testCyl, { levels: 1 });
+
+  const boxA = box(0, 1);
+  const stackedPositions = new Float32Array(boxA.positions.length * 2);
+  stackedPositions.set(boxA.positions, 0);
+  stackedPositions.set(boxA.positions.map((coord, index) => (index % 3 === 0 ? coord + 0.0002 : coord)), boxA.positions.length);
+  const cornerVerts = [];
+  const offsets = [0];
+  for (let face = 0; face < 12; face++) {
+    const base = face < 6 ? 0 : boxA.positions.length / 3;
+    const localFace = face % 6;
+    cornerVerts.push(
+      base + boxA.indices[localFace * 6],
+      base + boxA.indices[localFace * 6 + 1],
+      base + boxA.indices[localFace * 6 + 2],
+    );
+    offsets.push(cornerVerts.length);
+    cornerVerts.push(
+      base + boxA.indices[localFace * 6 + 3],
+      base + boxA.indices[localFace * 6 + 4],
+      base + boxA.indices[localFace * 6 + 5],
+    );
+    offsets.push(cornerVerts.length);
+  }
+  const duplicateMesh = createMeshData({
+    positions: stackedPositions,
+    faceOffsets: new Uint32Array(offsets),
+    cornerVertices: new Uint32Array(cornerVerts),
+  });
+  const jsMerged = mergeByDistance(duplicateMesh, 0.001);
+  const invertedCube = buildUnitCubeMesh({ invertFirstTwoFaces: true });
+
+  for (const { name, kernel } of runners) {
+    const bvh = kernel.buildTriangleBvh(testSphere.positions, testSphere.indices, { leafSize: 8, maxDepth: 64 });
+    assert.equal(bvh.nodeCount, jsBvh.nodeCount, `${name} BVH nodeCount mismatch`);
+    assert.deepEqual(bvh.rightChild, jsBvh.rightChild.subarray(0, jsBvh.nodeCount), `${name} BVH rightChild mismatch`);
+    assert.deepEqual(bvh.rangeStart, jsBvh.rangeStart.subarray(0, jsBvh.nodeCount), `${name} BVH rangeStart mismatch`);
+    assert.deepEqual(bvh.rangeCount, jsBvh.rangeCount.subarray(0, jsBvh.nodeCount), `${name} BVH rangeCount mismatch`);
+    assert.deepEqual(bvh.triangleOrder, jsBvh.triangleOrder, `${name} BVH triangleOrder mismatch`);
+    const visited = [];
+    traverseTriangleBvh(
+      bvh,
+      (bounds, offset) => pointBoxDistance([0.42, 0.77, -0.35], bounds, offset),
+      score => score <= 0.3,
+      triangleId => {
+        visited.push(triangleId);
+        return false;
+      },
+    );
+    assert.deepEqual(visited, jsVisited, `${name} BVH traversal mismatch`);
+
+    const subCube = kernel.subdivideMesh(cubeWithAttrs, { levels: 2 });
+    assert.equal(subCube.vertexCount, jsSubCube.vertexCount, `${name} subCube vertexCount`);
+    assert.equal(subCube.edgeCount, jsSubCube.edgeCount, `${name} subCube edgeCount`);
+    assert.equal(subCube.faceCount, jsSubCube.faceCount, `${name} subCube faceCount`);
+    assert.ok(maxPositionDelta(subCube, jsSubCube) < 1e-6, `${name} subCube positions`);
+    assert.deepEqual(meshTags(subCube), meshTags(jsSubCube), `${name} subCube face tags`);
+    assert.deepEqual(subCube.attributes.edge.sharp.data, jsSubCube.attributes.edge.sharp.data, `${name} edge sharp`);
+    assert.deepEqual(subCube.attributes.edge.seam.data, jsSubCube.attributes.edge.seam.data, `${name} edge seam`);
+    assert.deepEqual(subCube.attributes.edge.crease.data, jsSubCube.attributes.edge.crease.data, `${name} edge crease`);
+    assert.deepEqual(subCube.attributes.edge.bevel_weight.data, jsSubCube.attributes.edge.bevel_weight.data, `${name} edge bevel_weight`);
+    assert.equal(subCube.attributes.corner.uv.data.length, jsSubCube.attributes.corner.uv.data.length, `${name} corner uv length`);
+
+    const creaseMask = new Float64Array(cubeWithAttrs.edgeCount).fill(2.5);
+    const subCreased = kernel.subdivideMesh(cubeWithAttrs, { levels: 2, edgeSharpness: creaseMask });
+    assert.ok(maxPositionDelta(subCreased, jsSubCreased) < 1e-6, `${name} subCreased positions`);
+
+    const subCyl = kernel.subdivideMesh(testCyl, { levels: 1 });
+    assert.equal(subCyl.vertexCount, jsSubCyl.vertexCount, `${name} subCyl vertexCount`);
+    assert.ok(maxPositionDelta(subCyl, jsSubCyl) < 1e-6, `${name} subCyl positions`);
+
+    const merged = kernel.mergeByDistance(duplicateMesh, 0.001);
+    assert.equal(merged.removedVertices, jsMerged.removedVertices, `${name} merge removedVertices`);
+    assert.equal(merged.mesh.vertexCount, jsMerged.mesh.vertexCount, `${name} merge vertexCount`);
+    assert.equal(merged.mesh.faceCount, jsMerged.mesh.faceCount, `${name} merge faceCount`);
+
+    const recalced = kernel.recalcNormals(invertedCube, false);
+    assert.ok(recalced.flippedCount > 0, `${name} recalcNormals should flip inverted faces`);
+    assert.ok(meshSignedVolume(recalced.mesh) > 0.99, `${name} recalcNormals outward volume`);
+    const validated = kernel.validateMesh(recalced.mesh);
+    assert.equal(validated.ok, true, `${name} validateMesh ok after recalcNormals`);
+    assert.equal(validated.invertedWindingEdges, 0, `${name} zero inverted winding edges`);
+  }
+});
