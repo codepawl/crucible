@@ -8,6 +8,7 @@ import { bridgeEdgeLoops, gridFill } from './mesh-bridge.js';
 import { makeFace } from './mesh-make-face.js';
 import { subdivideEdges, edgeSplitSize } from './mesh-edgesplit.js';
 import { knifeCut } from './mesh-knife.js';
+import { connectVertices } from './mesh-hard-surface.js';
 import { invalidField } from './field-error.js';
 import { editField, editInteger, editBoolean, editRuleObject, editEdgeRule } from './mesh-edit-field.js';
 import { MAX_SELECTED_ELEMENTS } from './mesh-operations.js';
@@ -17,7 +18,7 @@ import { MAX_SELECTED_ELEMENTS } from './mesh-operations.js';
 
 export const CUT_OPERATIONS = Object.freeze([
   'fill_holes', 'make_face', 'dissolve_faces', 'dissolve_edges', 'dissolve_verts', 'dissolve_limited',
-  'bisect_plane', 'bridge_edge_loops', 'subdivide_edges', 'grid_fill', 'knife_project',
+  'bisect_plane', 'bridge_edge_loops', 'subdivide_edges', 'grid_fill', 'knife_project', 'connect_verts',
 ]);
 
 const MAX_PATH_POINTS = 256;
@@ -34,6 +35,7 @@ export function normalizeCutEdit(edit, normalized, index, { finiteNumber, vector
       if (edit.sides !== undefined) normalized.sides = editInteger(edit.sides, index, 'sides', 3, 4096);
       break;
     case 'make_face':
+    case 'connect_verts':
       if (!Array.isArray(edit.vertices) || edit.vertices.length < 2 || edit.vertices.length > MAX_SELECTED_ELEMENTS || !edit.vertices.every(vertex => Number.isInteger(vertex) && vertex >= 0)) {
         throw editField(index, 'vertices', edit.vertices, `an array of 2 to ${MAX_SELECTED_ELEMENTS} different whole vertex indices, such as [0, 1, 2]`);
       }
@@ -76,6 +78,8 @@ export function normalizeCutEdit(edit, normalized, index, { finiteNumber, vector
       normalized.path = edit.path.map(point => vector(point, index, 'path'));
       normalized.direction = vector(edit.direction, index, 'direction');
       if (normalized.direction.every(component => component === 0)) throw editField(index, 'direction', normalized.direction, 'a direction with at least one nonzero number, such as [0, 0, -1]');
+      if (edit.through !== undefined) normalized.through = booleanField(edit.through, index, 'through');
+      if (edit.close !== undefined) normalized.close = booleanField(edit.close, index, 'close');
       break;
   }
   if (edit.op === 'bridge_edge_loops') {
@@ -147,6 +151,10 @@ export function runCutEdit(mesh, edit) {
     case 'knife_project': {
       const outcome = knifeCut(mesh, edit);
       return { mesh: outcome.mesh, result: { cutFaces: outcome.cutFaces, newVertices: outcome.newVertices } };
+    }
+    case 'connect_verts': {
+      const outcome = connectVertices(mesh, edit.vertices, { name: edit.name });
+      return { mesh: outcome.mesh, result: { splitFaces: outcome.splitFaces, insertedVertices: outcome.insertedVertices } };
     }
   }
   throw new TypeError(`Not a cutting edit: ${edit.op}`);

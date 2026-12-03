@@ -225,7 +225,7 @@ export function normalizeMeshEdits(edits) {
     }
     const normalized = { op: edit.op };
     const movesElements = normalizeMoveSelection(edit, normalized, index);
-    if (definition.fields.includes('select') && !movesElements) {
+    if (definition.fields.includes('select') && !movesElements && !(edit.op === 'spin' && edit.edges !== undefined)) {
       if (edit.select === undefined && ['delete', 'tag', 'dissolve_faces', 'material_slot'].includes(edit.op)) throw editField(index, 'select', edit.select, 'a face rule such as { "all": true } or { "tag": "top" }');
       normalized.select = edit.select ?? { all: true };
     }
@@ -594,7 +594,7 @@ function runEdit(current, edit, index, { resolveCutter, resolveHeight, resolveJo
   if (CUT_OPERATIONS.includes(edit.op) || RESHAPE_OPERATIONS.includes(edit.op)) {
     let outcome;
     try {
-      outcome = CUT_OPERATIONS.includes(edit.op) ? runCutEdit(current, edit) : runReshapeEdit(current, edit);
+      outcome = CUT_OPERATIONS.includes(edit.op) ? runCutEdit(current, edit) : runReshapeEdit(current, edit, limits);
     } catch (error) {
       throw editFailure(error, index, `${edit.op}`);
     }

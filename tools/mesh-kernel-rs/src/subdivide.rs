@@ -1,8 +1,9 @@
 use crate::bmesh::{
-    derive_edges, AttributeBuffer, AttributeColumn, MeshAttributes, MeshData,
+    derive_edges, AttributeBuffer, AttributeColumn, MeshAttributes, MeshData, EDGE_ATTR_CREASE,
 };
 
 pub const MAX_SUBDIVISION_LEVELS: usize = 4;
+pub const MAX_CREASE_SHARPNESS: f64 = 10.0;
 
 struct SubdivideLevel {
     positions: Vec<f64>,
@@ -488,11 +489,32 @@ pub fn subdivide_mesh(mesh: &MeshData, levels: usize, edge_sharpness: &[f64]) ->
     };
     let edge_count = edge_vertices.len() / 2;
     let mut sharpness = vec![0.0_f64; edge_count];
+    if let Some(crease_column) = mesh
+        .attributes
+        .edge
+        .iter()
+        .find(|column| column.name == EDGE_ATTR_CREASE && column.size == 1)
+    {
+        for (edge, value) in sharpness.iter_mut().enumerate() {
+            let raw = match &crease_column.buffer {
+                AttributeBuffer::Float32(values) => values.get(edge).copied().unwrap_or(0.0) as f64,
+                AttributeBuffer::Uint8(values) => values.get(edge).copied().unwrap_or(0) as f64,
+                AttributeBuffer::Uint16(values) => values.get(edge).copied().unwrap_or(0) as f64,
+                AttributeBuffer::Uint32(values) => values.get(edge).copied().unwrap_or(0) as f64,
+                AttributeBuffer::Int32(values) => values.get(edge).copied().unwrap_or(0) as f64,
+            };
+            if raw.is_finite() {
+                *value = raw.clamp(0.0, MAX_CREASE_SHARPNESS);
+            }
+        }
+    }
     if !edge_sharpness.is_empty() {
         if edge_sharpness.len() != edge_count {
             return Err(format!("Expected {edge_count} edge sharpness values, got {}.", edge_sharpness.len()));
         }
-        sharpness.copy_from_slice(edge_sharpness);
+        for edge in 0..edge_count {
+            sharpness[edge] = sharpness[edge].max(edge_sharpness[edge]);
+        }
     }
 
     let mut level = SubdivideLevel {
@@ -565,5 +587,14 @@ mod tests {
         assert_eq!(creased.vertex_count(), 26);
         // With full creases every corner stays on the original box radius (0.5 on each axis).
         assert!((creased.positions[0].abs() - 0.5).abs() < 1e-6);
+
+        let mut attributed = mesh.clone();
+        attributed.attributes.edge.push(AttributeColumn {
+            name: EDGE_ATTR_CREASE.to_string(),
+            size: 1,
+            buffer: AttributeBuffer::Float32(vec![10.0; 12]),
+        });
+        let from_attr = subdivide_mesh(&attributed, 1, &[]).expect("from edge.crease attribute");
+        assert_eq!(from_attr.positions, creased.positions);
     }
 }

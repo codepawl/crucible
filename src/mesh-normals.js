@@ -1,4 +1,15 @@
+import { createMeshData, deriveEdges } from './mesh-data.js';
 import { cornerCycles, cornerFaces, edgeCornerTable, UnionFind } from './mesh-topology.js';
+
+let recalcNormalsAccelerator = null;
+
+/** Install an optional Rust or WASM accelerator function for `recalculateNormals`, or pass `null` to clear it. */
+export function setRecalcNormalsAccelerator(accelerator) {
+  if (accelerator !== null && typeof accelerator !== 'function') {
+    throw new TypeError('Recalculate normals accelerator must be a function or null.');
+  }
+  recalcNormalsAccelerator = accelerator;
+}
 
 /**
  * Unit face normals by Newell's method, which handles non-planar polygons, and face areas.
@@ -191,4 +202,246 @@ export function vertexNormals(mesh) {
     for (let axis = 0; axis < 3; axis++) result[vertex * 3 + axis] = sums[vertex * 3 + axis] / length;
   }
   return result;
+}
+
+function triangleSignedVolume(positions, vertexA, vertexB, vertexC) {
+  const ax = positions[vertexA * 3];
+  const ay = positions[vertexA * 3 + 1];
+  const az = positions[vertexA * 3 + 2];
+  const bx = positions[vertexB * 3];
+  const by = positions[vertexB * 3 + 1];
+  const bz = positions[vertexB * 3 + 2];
+  const cx = positions[vertexC * 3];
+  const cy = positions[vertexC * 3 + 1];
+  const cz = positions[vertexC * 3 + 2];
+  const crossX = by * cz - bz * cy;
+  const crossY = bz * cx - bx * cz;
+  const crossZ = bx * cy - by * cx;
+  return (ax * crossX + ay * crossY + az * crossZ) / 6;
+}
+
+function orientedFaceSignedVolume(positions, cornerVertices, start, end, flipped) {
+  if (end - start < 3) return 0;
+  const anchor = cornerVertices[start];
+  let sum = 0;
+  for (let corner = start + 1; corner + 1 < end; corner++) {
+    const second = cornerVertices[corner];
+    const third = cornerVertices[corner + 1];
+    sum += flipped
+      ? triangleSignedVolume(positions, anchor, third, second)
+      : triangleSignedVolume(positions, anchor, second, third);
+  }
+  return sum;
+}
+
+function orientedFaceNewellNormal(positions, cornerVertices, start, end, flipped) {
+  const count = end - start;
+  let nx = 0;
+  let ny = 0;
+  let nz = 0;
+  for (let index = 0; index < count; index++) {
+    const currentOffset = flipped ? count - 1 - index : index;
+    const nextOffset = flipped
+      ? (currentOffset === 0 ? count - 1 : currentOffset - 1)
+      : (currentOffset + 1 === count ? 0 : currentOffset + 1);
+    const a = cornerVertices[start + currentOffset] * 3;
+    const b = cornerVertices[start + nextOffset] * 3;
+    nx += (positions[a + 1] - positions[b + 1]) * (positions[a + 2] + positions[b + 2]);
+    ny += (positions[a + 2] - positions[b + 2]) * (positions[a] + positions[b]);
+    nz += (positions[a] - positions[b]) * (positions[a + 1] + positions[b + 1]);
+  }
+  return [nx, ny, nz];
+}
+
+function gatherCornerAttributeColumn(column, cornerSources) {
+  const { data, size } = column;
+  const Constructor = data.constructor;
+  const gathered = new Constructor(cornerSources.length * size);
+  for (let destination = 0; destination < cornerSources.length; destination++) {
+    const source = cornerSources[destination];
+    for (let component = 0; component < size; component++) {
+      gathered[destination * size + component] = data[source * size + component];
+    }
+  }
+  return { data: gathered, size };
+}
+
+/**
+ * Recalculate consistent outward (or inward when `inside: true`) face winding per connected shell.
+ * Closed shells use signed volume; open shells fall back to outward centroid alignment. Returns `{ mesh, flippedCount }`.
+ */
+export function recalculateNormals(mesh, { inside = false } = {}) {
+  if (typeof inside !== 'boolean') {
+    throw new TypeError(`recalculateNormals: inside was ${inside}; expected true or false.`);
+  }
+  if (recalcNormalsAccelerator) {
+    const accelerated = recalcNormalsAccelerator(mesh, { inside });
+    if (accelerated) return accelerated;
+  }
+
+  const faceCount = mesh.faceCount;
+  const cornerCount = mesh.cornerCount;
+  let edgeVertices = mesh.edgeVertices;
+  let cornerEdges = mesh.cornerEdges;
+  if (!edgeVertices || !cornerEdges || cornerEdges.length !== cornerCount) {
+    const derived = deriveEdges(mesh.vertexCount, mesh.faceOffsets, mesh.cornerVertices);
+    edgeVertices = derived.edgeVertices;
+    cornerEdges = derived.cornerEdges;
+  }
+  const edgeCount = edgeVertices.length / 2;
+  const edgeLinks = Array.from({ length: edgeCount }, () => []);
+  for (let face = 0; face < faceCount; face++) {
+    const start = mesh.faceOffsets[face];
+    const end = mesh.faceOffsets[face + 1];
+    for (let corner = start; corner < end; corner++) {
+      const edge = cornerEdges[corner];
+      const vertex = mesh.cornerVertices[corner];
+      const nextVertex = corner + 1 === end ? mesh.cornerVertices[start] : mesh.cornerVertices[corner + 1];
+      const forward = vertex === edgeVertices[edge * 2] && nextVertex === edgeVertices[edge * 2 + 1];
+      edgeLinks[edge].push({ face, forward });
+    }
+  }
+
+  const visited = new Uint8Array(faceCount);
+  const flip = new Uint8Array(faceCount);
+  const queue = [];
+
+  for (let seed = 0; seed < faceCount; seed++) {
+    if (visited[seed]) continue;
+    visited[seed] = 1;
+    flip[seed] = 0;
+    queue.length = 0;
+    let head = 0;
+    queue.push(seed);
+
+    while (head < queue.length) {
+      const face = queue[head++];
+      const start = mesh.faceOffsets[face];
+      const end = mesh.faceOffsets[face + 1];
+      for (let corner = start; corner < end; corner++) {
+        const edge = cornerEdges[corner];
+        const links = edgeLinks[edge];
+        if (links.length !== 2) continue;
+        const firstLink = links[0];
+        const secondLink = links[1];
+        const selfForward = firstLink.face === face ? firstLink.forward : secondLink.forward;
+        const otherLink = firstLink.face === face ? secondLink : firstLink;
+        if (visited[otherLink.face]) continue;
+        const effectiveSelf = selfForward !== (flip[face] !== 0);
+        flip[otherLink.face] = otherLink.forward === effectiveSelf ? 1 : 0;
+        visited[otherLink.face] = 1;
+        queue.push(otherLink.face);
+      }
+    }
+
+    let signedVolume = 0;
+    for (const face of queue) {
+      signedVolume += orientedFaceSignedVolume(
+        mesh.positions,
+        mesh.cornerVertices,
+        mesh.faceOffsets[face],
+        mesh.faceOffsets[face + 1],
+        flip[face] !== 0,
+      );
+    }
+
+    let wrongSign = false;
+    if (Math.abs(signedVolume) > 1e-12) {
+      wrongSign = inside ? signedVolume > 0 : signedVolume < 0;
+    } else {
+      const componentVertices = new Set();
+      for (const face of queue) {
+        for (let corner = mesh.faceOffsets[face]; corner < mesh.faceOffsets[face + 1]; corner++) {
+          componentVertices.add(mesh.cornerVertices[corner]);
+        }
+      }
+      let centroidX = 0;
+      let centroidY = 0;
+      let centroidZ = 0;
+      const count = Math.max(1, componentVertices.size);
+      for (const vertex of componentVertices) {
+        centroidX += mesh.positions[vertex * 3] / count;
+        centroidY += mesh.positions[vertex * 3 + 1] / count;
+        centroidZ += mesh.positions[vertex * 3 + 2] / count;
+      }
+      let alignment = 0;
+      for (const face of queue) {
+        const start = mesh.faceOffsets[face];
+        const end = mesh.faceOffsets[face + 1];
+        const length = end - start;
+        if (length < 3) continue;
+        let faceCenterX = 0;
+        let faceCenterY = 0;
+        let faceCenterZ = 0;
+        for (let corner = start; corner < end; corner++) {
+          const base = mesh.cornerVertices[corner] * 3;
+          faceCenterX += mesh.positions[base] / length;
+          faceCenterY += mesh.positions[base + 1] / length;
+          faceCenterZ += mesh.positions[base + 2] / length;
+        }
+        const [normalX, normalY, normalZ] = orientedFaceNewellNormal(
+          mesh.positions,
+          mesh.cornerVertices,
+          start,
+          end,
+          flip[face] !== 0,
+        );
+        alignment += normalX * (faceCenterX - centroidX) + normalY * (faceCenterY - centroidY) + normalZ * (faceCenterZ - centroidZ);
+      }
+      if (Math.abs(alignment) > 1e-12) {
+        wrongSign = inside ? alignment > 0 : alignment < 0;
+      }
+    }
+
+    if (wrongSign) {
+      for (const face of queue) flip[face] = flip[face] ? 0 : 1;
+    }
+  }
+
+  let flippedCount = 0;
+  for (let face = 0; face < faceCount; face++) {
+    if (flip[face]) flippedCount++;
+  }
+  if (flippedCount === 0) {
+    return { mesh, flippedCount: 0 };
+  }
+
+  const newCornerVertices = new Uint32Array(mesh.cornerVertices);
+  const newCornerEdges = new Uint32Array(cornerEdges);
+  const cornerSources = new Uint32Array(cornerCount);
+  for (let corner = 0; corner < cornerCount; corner++) cornerSources[corner] = corner;
+
+  for (let face = 0; face < faceCount; face++) {
+    if (!flip[face]) continue;
+    const start = mesh.faceOffsets[face];
+    const end = mesh.faceOffsets[face + 1];
+    const length = end - start;
+    for (let offset = 0; offset < length; offset++) {
+      const sourceCorner = start + (length - 1 - offset);
+      newCornerVertices[start + offset] = mesh.cornerVertices[sourceCorner];
+      cornerSources[start + offset] = sourceCorner;
+      const edgeSource = sourceCorner === start ? end - 1 : sourceCorner - 1;
+      newCornerEdges[start + offset] = cornerEdges[edgeSource];
+    }
+  }
+
+  const newCornerAttributes = {};
+  for (const [name, column] of Object.entries(mesh.attributes.corner)) {
+    newCornerAttributes[name] = gatherCornerAttributeColumn(column, cornerSources);
+  }
+
+  return {
+    mesh: createMeshData({
+      positions: mesh.positions,
+      faceOffsets: mesh.faceOffsets,
+      cornerVertices: newCornerVertices,
+      edgeVertices,
+      cornerEdges: newCornerEdges,
+      attributes: {
+        ...mesh.attributes,
+        corner: newCornerAttributes,
+      },
+    }),
+    flippedCount,
+  };
 }
