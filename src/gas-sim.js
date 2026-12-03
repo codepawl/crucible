@@ -525,8 +525,27 @@ function createSolver(options) {
   return { step, snapshot };
 }
 
+let gasSimAccelerator = null;
+
+/** Installs an optional accelerator `(resolvedOptions) => frames | null` for Node hosts; null removes it. */
+export function setGasSimAccelerator(accelerator) {
+  if (accelerator !== null && typeof accelerator !== 'function') {
+    throw new TypeError('setGasSimAccelerator: accelerator must be a function or null');
+  }
+  gasSimAccelerator = accelerator;
+}
+
 // Runs the solver and calls `onFrame(frame, index)` with each frame's channels. Frame 0 is the state at t = 0 after the first burst feed.
 function runGasSim(options, onFrame) {
+  if (gasSimAccelerator) {
+    const acceleratedFrames = gasSimAccelerator(options);
+    if (Array.isArray(acceleratedFrames) && acceleratedFrames.length === options.frames) {
+      for (let index = 0; index < acceleratedFrames.length; index++) {
+        onFrame(acceleratedFrames[index], index);
+      }
+      return;
+    }
+  }
   const started = performance.now();
   const solver = createSolver(options);
   const stepSeconds = 1 / (options.fps * options.substeps);
