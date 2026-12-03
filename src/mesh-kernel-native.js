@@ -7,21 +7,27 @@ import { fileURLToPath } from 'node:url';
 import {
   decodeBevelResponse,
   decodeBvhResponse,
+  decodeDecimateResponse,
   decodeMergeByDistanceResponse,
   decodeMeshResponse,
   decodeRecalcNormalsResponse,
+  decodeRemeshResponse,
   decodeValidateResponse,
   encodeBevelRequest,
   encodeBvhRequest,
+  encodeDecimateRequest,
   encodeMergeByDistanceRequest,
   encodeRecalcNormalsRequest,
+  encodeRemeshRequest,
   encodeSubdivideRequest,
   encodeValidateRequest,
 } from './mesh-kernel-codec.js';
 import { createWasmMeshKernelSync } from './mesh-kernel-wasm.js';
 import { setBevelAccelerator } from './mesh-bevel.js';
+import { setDecimateAccelerator } from './mesh-decimate.js';
 import { setRecalcNormalsAccelerator } from './mesh-normals.js';
 import { setMergeByDistanceAccelerator } from './mesh-ops.js';
+import { setRemeshAccelerator } from './mesh-remesh.js';
 import { setTriangleBvhAccelerator } from './triangle-bvh.js';
 import { setSubdivideAccelerator, subdivisionSize } from './mesh-subdivide.js';
 
@@ -33,7 +39,9 @@ const RUST_SOURCE_FILES = Object.freeze([
   'bmesh.rs',
   'bvh.rs',
   'codec.rs',
+  'decimate.rs',
   'normals.rs',
+  'remesh.rs',
   'subdivide.rs',
   'weld.rs',
 ]);
@@ -43,11 +51,15 @@ const SUBPROCESS_SUBDIVIDE_THRESHOLD_CORNERS = 1_000_000;
 const SUBPROCESS_BEVEL_THRESHOLD_WORK = 100_000;
 const SUBPROCESS_MERGE_THRESHOLD_VERTICES = 65_536;
 const SUBPROCESS_NORMALS_THRESHOLD_FACES = 50_000;
+const SUBPROCESS_DECIMATE_THRESHOLD_TRIANGLES = 50_000;
+const SUBPROCESS_REMESH_THRESHOLD_CELLS = 262_144;
 const WASM_BVH_THRESHOLD_TRIANGLES = 1024;
 const WASM_SUBDIVIDE_THRESHOLD_CORNERS = 8192;
 const WASM_BEVEL_THRESHOLD_WORK = 2048;
 const WASM_MERGE_THRESHOLD_VERTICES = 2048;
 const WASM_NORMALS_THRESHOLD_FACES = 256;
+const WASM_DECIMATE_THRESHOLD_TRIANGLES = 256;
+const WASM_REMESH_THRESHOLD_CELLS = 1024;
 
 function defaultRootDirectory() {
   try {
@@ -167,6 +179,16 @@ export function createNativeMeshKernel({
       if (!stdout) return null;
       return decodeBevelResponse(stdout);
     },
+    decimateMesh(mesh, ratio) {
+      const stdout = invokeNative(encodeDecimateRequest(mesh, ratio));
+      if (!stdout) return null;
+      return decodeDecimateResponse(stdout);
+    },
+    remeshMesh(mesh, options = {}) {
+      const stdout = invokeNative(encodeRemeshRequest(mesh, options));
+      if (!stdout) return null;
+      return decodeRemeshResponse(stdout);
+    },
   };
 }
 
@@ -239,6 +261,23 @@ export function installNativeMeshKernelAccelerators(options = {}) {
           return null;
         }
       });
+      setDecimateAccelerator((mesh, ratio) => {
+        const estimatedTriangles = mesh.cornerCount - mesh.faceCount * 2;
+        if (estimatedTriangles < WASM_DECIMATE_THRESHOLD_TRIANGLES) return null;
+        try {
+          return wasmKernel.decimateMesh(mesh, ratio);
+        } catch {
+          return null;
+        }
+      });
+      setRemeshAccelerator((mesh, remeshOptions = {}) => {
+        if ((remeshOptions.cells ?? 0) < WASM_REMESH_THRESHOLD_CELLS) return null;
+        try {
+          return wasmKernel.remeshMesh(mesh, remeshOptions);
+        } catch {
+          return null;
+        }
+      });
       return true;
     } catch {
       // Fall through to native CLI executable if WASM cannot instantiate.
@@ -284,6 +323,27 @@ export function installNativeMeshKernelAccelerators(options = {}) {
     }
     try {
       return kernel.recalcNormals(mesh, normalsOptions);
+    } catch {
+      return null;
+    }
+  });
+  setDecimateAccelerator((mesh, ratio) => {
+    const estimatedTriangles = mesh.cornerCount - mesh.faceCount * 2;
+    if (estimatedTriangles < SUBPROCESS_DECIMATE_THRESHOLD_TRIANGLES) {
+      return null;
+    }
+    try {
+      return kernel.decimateMesh(mesh, ratio);
+    } catch {
+      return null;
+    }
+  });
+  setRemeshAccelerator((mesh, remeshOptions = {}) => {
+    if ((remeshOptions.cells ?? 0) < SUBPROCESS_REMESH_THRESHOLD_CELLS) {
+      return null;
+    }
+    try {
+      return kernel.remeshMesh(mesh, remeshOptions);
     } catch {
       return null;
     }

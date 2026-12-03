@@ -8,8 +8,10 @@ import { sphere, box, cylinder } from '../src/geometry.js';
 import { buildTriangleBvh, pointBoxDistance, setTriangleBvhAccelerator, traverseTriangleBvh } from '../src/triangle-bvh.js';
 import { meshFromGeometry, createMeshData, deriveEdges, meshTags, TAG_PREFIX } from '../src/mesh.js';
 import { bevelEdges, edgeFaces, selectEdges, setBevelAccelerator } from '../src/mesh-bevel.js';
+import { decimateMesh, setDecimateAccelerator } from '../src/mesh-decimate.js';
 import { recalculateNormals, setRecalcNormalsAccelerator } from '../src/mesh-normals.js';
 import { mergeByDistance, setMergeByDistanceAccelerator } from '../src/mesh-ops.js';
+import { remeshMesh, setRemeshAccelerator } from '../src/mesh-remesh.js';
 import { setSubdivideAccelerator, subdivideMesh } from '../src/mesh-subdivide.js';
 import {
   decodeBevelResponse,
@@ -42,6 +44,8 @@ after(() => {
   setBevelAccelerator(null);
   setMergeByDistanceAccelerator(null);
   setRecalcNormalsAccelerator(null);
+  setDecimateAccelerator(null);
+  setRemeshAccelerator(null);
 });
 
 function buildUnitCubeMesh({ withAttributes = false, invertFirstTwoFaces = false } = {}) {
@@ -247,6 +251,8 @@ test('triangle-bvh and mesh-subdivide accelerator hooks validate inputs before d
   setBevelAccelerator(null);
   setMergeByDistanceAccelerator(null);
   setRecalcNormalsAccelerator(null);
+  setDecimateAccelerator(null);
+  setRemeshAccelerator(null);
 });
 
 test('built Native and WASM mesh kernels match JS geometry, attributes, BVH, weld, and normals when available', async () => {
@@ -491,10 +497,47 @@ test('built Native and WASM mesh kernels match JS geometry, attributes, BVH, wel
         assert.deepEqual(rsBevel.mesh.attributes.edge.sharp.data, jsBevel.mesh.attributes.edge.sharp.data, `${name} bevel ${bevelCase.label} sharp`);
       }
     }
+
+    const sphereInput = meshFromGeometry(sphere(24, 12));
+    const unitBase = buildUnitCubeMesh();
+    const openBox = subdivideMesh(createMeshData({
+      positions: unitBase.positions,
+      faceOffsets: unitBase.faceOffsets.slice(0, 6),
+      cornerVertices: unitBase.cornerVertices.slice(0, 20),
+    }), { levels: 1 });
+    const decimateCases = [
+      { label: 'sphere', mesh: sphereInput, ratio: 0.35 },
+      { label: 'open-box', mesh: openBox, ratio: 0.5 },
+      { label: 'tagged-subcube', mesh: jsSubCube, ratio: 0.5 },
+    ];
+    for (const decCase of decimateCases) {
+      const jsDec = decimateMesh(decCase.mesh, { ratio: decCase.ratio });
+      const rsDec = kernel.decimateMesh(decCase.mesh, decCase.ratio);
+      assert.equal(rsDec.triangles.before, jsDec.triangles.before, `${name} decimate ${decCase.label} before`);
+      assert.equal(rsDec.reachedTarget, jsDec.reachedTarget, `${name} decimate ${decCase.label} reachedTarget`);
+      assert.ok(
+        Math.abs(rsDec.triangles.after - jsDec.triangles.after) <= 4,
+        `${name} decimate ${decCase.label} after ${rsDec.triangles.after} vs ${jsDec.triangles.after}`,
+      );
+      assert.deepEqual(meshTags(rsDec.mesh), meshTags(jsDec.mesh), `${name} decimate ${decCase.label} tags`);
+    }
+
+    const cubeForRemesh = buildUnitCubeMesh();
+    for (const mode of ['voxel', 'blocks', 'smooth', 'sharp']) {
+      const options = { mode, resolution: 10, smoothIterations: 2, sharpness: 1 };
+      const jsRem = remeshMesh(cubeForRemesh, options);
+      const rsRem = kernel.remeshMesh(cubeForRemesh, options);
+      assert.ok(Math.abs(rsRem.voxelSize - jsRem.voxelSize) < 1e-9, `${name} remesh ${mode} voxelSize`);
+      assert.equal(rsRem.cells, jsRem.cells, `${name} remesh ${mode} cells`);
+      assert.equal(rsRem.mesh.faceCount, jsRem.mesh.faceCount, `${name} remesh ${mode} faceCount`);
+      assert.equal(rsRem.mesh.vertexCount, jsRem.mesh.vertexCount, `${name} remesh ${mode} vertexCount`);
+      assert.ok(meshSignedVolume(rsRem.mesh) > 0.5, `${name} remesh ${mode} volume`);
+      assert.ok(maxPositionDelta(rsRem.mesh, jsRem.mesh) < 1e-4, `${name} remesh ${mode} positions`);
+    }
   }
 });
 
-test('installNativeMeshKernelAccelerators routes dense bevel, mergeByDistance, and recalculateNormals with JS parity', () => {
+test('installNativeMeshKernelAccelerators routes dense bevel, mergeByDistance, normals, decimate, and remesh with JS parity', () => {
   const nativeBinary = resolveNativeMeshKernelBinary();
   const wasmPath = defaultMeshKernelWasmPath();
   if (!nativeBinary && !wasmPath) {
@@ -515,6 +558,8 @@ test('installNativeMeshKernelAccelerators routes dense bevel, mergeByDistance, a
   const jsBevel = bevelEdges(denseSphere, { all: true }, { width: 0.01, segments: 2, profile: 0.5 });
   const jsMerged = mergeByDistance(denseSphere, 0.005);
   const jsRecalced = recalculateNormals(invertedSphere, { inside: false });
+  const jsDecimated = decimateMesh(denseSphere, { ratio: 0.4 });
+  const jsRemeshed = remeshMesh(denseSphere, { mode: 'voxel', resolution: 14 });
 
   const installed = installNativeMeshKernelAccelerators();
   assert.equal(installed, true);
@@ -522,6 +567,8 @@ test('installNativeMeshKernelAccelerators routes dense bevel, mergeByDistance, a
     const accelBevel = bevelEdges(denseSphere, { all: true }, { width: 0.01, segments: 2, profile: 0.5 });
     const accelMerged = mergeByDistance(denseSphere, 0.005);
     const accelRecalced = recalculateNormals(invertedSphere, { inside: false });
+    const accelDecimated = decimateMesh(denseSphere, { ratio: 0.4 });
+    const accelRemeshed = remeshMesh(denseSphere, { mode: 'voxel', resolution: 14 });
     assert.equal(accelBevel.mesh.vertexCount, jsBevel.mesh.vertexCount);
     assert.equal(accelBevel.mesh.faceCount, jsBevel.mesh.faceCount);
     assert.ok(maxPositionDelta(accelBevel.mesh, jsBevel.mesh) < 1e-5);
@@ -531,11 +578,17 @@ test('installNativeMeshKernelAccelerators routes dense bevel, mergeByDistance, a
     assert.equal(accelRecalced.flippedCount, jsRecalced.flippedCount);
     assert.ok(meshSignedVolume(accelRecalced.mesh) > 0);
     assert.deepEqual(Array.from(accelRecalced.mesh.cornerVertices), Array.from(jsRecalced.mesh.cornerVertices));
+    assert.equal(accelDecimated.triangles.before, jsDecimated.triangles.before);
+    assert.equal(accelDecimated.reachedTarget, jsDecimated.reachedTarget);
+    assert.equal(accelRemeshed.mesh.faceCount, jsRemeshed.mesh.faceCount);
+    assert.ok(maxPositionDelta(accelRemeshed.mesh, jsRemeshed.mesh) < 1e-4);
   } finally {
     setTriangleBvhAccelerator(null);
     setSubdivideAccelerator(null);
     setBevelAccelerator(null);
     setMergeByDistanceAccelerator(null);
     setRecalcNormalsAccelerator(null);
+    setDecimateAccelerator(null);
+    setRemeshAccelerator(null);
   }
 });

@@ -648,7 +648,7 @@ const stackNodes = [
     seams: z.record(z.string(), z.unknown()).optional().describe('Edge rule for seams, the same rules as bevel. Defaults to {"angle":60}. Extra cuts are added where an island would not lie flat.'),
     margin: bounded(0, 0.2).optional().describe('Gap between islands and around the square, as a fraction of it. Defaults to 0.01.'),
     maxDistortion: bounded(0, 100).optional().describe('Islands stretching more than this (mean |area ratio - 1|) are split into charts by facing axis. Defaults to 0.25.'),
-  }).describe('Conformal UV unwrap into the corner attribute uv, packed into 0..1. Put it last (or as the last stack node): later edits do not keep UVs exact. The result reports islands, flipped triangles and areaDistortion.'),
+  }).describe('Conformal UV unwrap and pack into 0..1. Put last or as the final stack node.'),
   z.strictObject({ op: z.literal('uv_project'), mode: z.enum(['cube', 'cylinder', 'sphere']), axis: z.enum(['x', 'y', 'z']).optional(), pack: z.boolean().optional(), margin: bounded(0, 0.2).optional(), rotate: z.boolean().optional() }).describe('Cube, cylinder or sphere uv projection, packed into 0..1. Detail: scene_capabilities meshUv.'),
   z.strictObject({ op: z.literal('uv_pack'), margin: bounded(0, 0.2).optional(), rotate: z.boolean().optional() }).describe('Pack the existing uv islands into 0..1 with one scale.'),
   z.strictObject({
@@ -657,15 +657,17 @@ const stackNodes = [
     crease: z.record(z.string(), z.unknown()).optional().describe('Edge rule for creased edges, the same rules as bevel: {"angle":60} keeps the rims of a cylinder sharp. Boundary edges are always sharp.'),
     sharpness: bounded(0, 10).optional().describe('Crease strength, only with crease. A crease stays fully sharp for that many levels and a fraction blends smooth and sharp. Defaults to 10, sharp at every level.'),
   }).describe('Catmull-Clark subdivision with semi-sharp creases. Faces keep their tags and corner attributes such as uv blend linearly. Put it before uv_unwrap. Check the budget: 3 levels make 64 times the faces.'),
-  z.strictObject({
+  z.looseObject({
     op: z.literal('decimate'),
-    ratio: z.number().gt(0).max(1).describe('Share of the triangles to keep, counted after triangulation. 0.25 keeps a quarter.'),
-  }).describe('Quadric edge collapse. Open boundaries and tag borders stay, tags carry over, uv and colour are dropped, so unwrap after it. Reports triangles and stoppedEarly.'),
-  z.strictObject({
+    mode: z.enum(['collapse', 'planar', 'unsubdivide']).optional().describe('Mode (default collapse); also angleLimit, delimit, allBoundaries, iterations (docs/mesh.md).'),
+    ratio: z.number().gt(0).max(1).optional().describe('Collapse triangle ratio in (0, 1].'),
+  }).describe('Edge collapse, planar dissolve or unsubdivide. Tags stay on collapse/planar.'),
+  z.looseObject({
     op: z.literal('remesh'),
-    voxelSize: z.number().positive().optional().describe('Edge of one grid cell. Give this or resolution.'),
-    resolution: z.number().int().min(4).max(192).optional().describe('Cells along the longest side. Give this or voxelSize.'),
-  }).describe('Voxel remesh: a closed quad surface of even cells. The mesh must be closed (fill_holes first); tags and attributes are dropped. Over 192 cells per side is refused.'),
+    mode: z.enum(['voxel', 'blocks', 'smooth', 'sharp']).optional().describe('Mode (default voxel); smoothIterations and sharpness in docs/mesh.md.'),
+    voxelSize: z.number().positive().optional().describe('Grid cell size; give this or resolution.'),
+    resolution: z.number().int().min(4).max(256).optional().describe('Cells per longest side (up to 256).'),
+  }).describe('Closed quad remesh on a grid.'),
 ];
 // A whole-mesh modifier is a free record { op, ...fields }: its ops and fields live in scene_capabilities meshModifiers, so
 // the schema does not grow with each modifier, and the backend validates every field.

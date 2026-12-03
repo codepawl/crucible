@@ -1,16 +1,36 @@
 import { createMeshData, TAG_PREFIX } from './mesh-data.js';
 import { triangulateMesh } from './mesh-render.js';
 import { faceNormals } from './mesh-normals.js';
+import { buildPolygonMesh, edgeFaces, faceOfCorner, facePolygons, vertexNeighbors } from './mesh-polygons.js';
+import { edgeCornerTable } from './mesh-topology.js';
+import { unsubdivideMesh } from './mesh-unsubdivide.js';
+import { MATERIAL_SLOT_ATTRIBUTE } from './mesh-operations.js';
+import { requireFiniteInRange } from './modeling-limits.js';
 
-// Quadric edge collapse (Garland and Heckbert) on the triangulated mesh. Open boundaries and the borders between
-// faces with different tags are constraints: their vertices only collapse along the constraint, and extra planes
-// through each constraint edge keep it in place. Corner and edge attributes (uv, colour, sharp) are dropped, because
-// a collapse has no single right value for them; run uv_unwrap after decimating.
+// Quadric edge collapse (Garland and Heckbert), planar dissolve (flat faces within an angle limit plus optional
+// delimiters), and unsubdivide (iterative Catmull-Clark reversal and checkerboard quad step).
 
 export const MIN_DECIMATED_TRIANGLES = 4;
+export const DECIMATE_MODES = Object.freeze(['collapse', 'planar', 'unsubdivide']);
+export const DECIMATE_DELIMITERS = Object.freeze(['normal', 'material', 'seam', 'sharp', 'uv']);
 const CONSTRAINT_WEIGHT = 100;
 const MINIMUM_NORMAL_AGREEMENT = 0.2;
 const MAXIMUM_DRIFT_IN_EDGE_LENGTHS = 1.5;
+const UV_DELIMITER_TOLERANCE = 1e-5;
+
+let decimateAccelerator = null;
+
+/** Registers an optional native/WASM accelerator for collapse decimation, or pass null to clear. */
+export function setDecimateAccelerator(accelerator) {
+  if (accelerator !== null && typeof accelerator !== 'function') {
+    throw new TypeError('Decimate accelerator must be a function or null.');
+  }
+  decimateAccelerator = accelerator;
+}
+
+function triangleCountOf(mesh) {
+  return mesh.cornerCount - mesh.faceCount * 2;
+}
 
 class MinHeap {
   constructor() {
@@ -153,7 +173,7 @@ class Decimator {
 
   buildQuadrics() {
     const signatures = faceSignatures(this.mesh);
-    const edgeFaces = new Map();
+    const edgeFacesMap = new Map();
     for (let triangle = 0; triangle < this.triangleCount; triangle++) {
       const normal = this.triangleNormal(triangle);
       const length = Math.hypot(...normal);
@@ -165,11 +185,11 @@ class Decimator {
       }
       for (let corner = 0; corner < 3; corner++) {
         const key = edgeKey(this.triangles[triangle * 3 + corner], this.triangles[triangle * 3 + (corner + 1) % 3], this.vertexCount);
-        if (!edgeFaces.has(key)) edgeFaces.set(key, []);
-        edgeFaces.get(key).push(triangle);
+        if (!edgeFacesMap.has(key)) edgeFacesMap.set(key, []);
+        edgeFacesMap.get(key).push(triangle);
       }
     }
-    for (const [key, triangles] of edgeFaces) {
+    for (const [key, triangles] of edgeFacesMap) {
       const sameSignature = triangles.every(triangle => signatures[this.sourceFaces[triangle]] === signatures[this.sourceFaces[triangles[0]]]);
       if (triangles.length === 2 && sameSignature) continue;
       this.constraintEdges.add(key);
@@ -358,12 +378,350 @@ class Decimator {
   }
 }
 
+function findRoot(parents, node) {
+  let root = node;
+  while (parents[root] !== root) root = parents[root];
+  while (parents[node] !== root) {
+    const next = parents[node];
+    parents[node] = root;
+    node = next;
+  }
+  return root;
+}
+
+function edgeUvContinuous(mesh, cornerA, cornerB, uvData) {
+  const faceA = faceOfCorner(mesh, cornerA);
+  const faceB = faceOfCorner(mesh, cornerB);
+  const nextA = cornerA + 1 === mesh.faceOffsets[faceA + 1] ? mesh.faceOffsets[faceA] : cornerA + 1;
+  const nextB = cornerB + 1 === mesh.faceOffsets[faceB + 1] ? mesh.faceOffsets[faceB] : cornerB + 1;
+  if (mesh.cornerVertices[cornerA] === mesh.cornerVertices[cornerB]) return false;
+  const deltaStartU = Math.abs(uvData[cornerA * 2] - uvData[nextB * 2]);
+  const deltaStartV = Math.abs(uvData[cornerA * 2 + 1] - uvData[nextB * 2 + 1]);
+  const deltaEndU = Math.abs(uvData[nextA * 2] - uvData[cornerB * 2]);
+  const deltaEndV = Math.abs(uvData[nextA * 2 + 1] - uvData[cornerB * 2 + 1]);
+  return deltaStartU <= UV_DELIMITER_TOLERANCE
+    && deltaStartV <= UV_DELIMITER_TOLERANCE
+    && deltaEndU <= UV_DELIMITER_TOLERANCE
+    && deltaEndV <= UV_DELIMITER_TOLERANCE;
+}
+
+function buildGroupPolygon(mesh, faces, dissolved, original) {
+  const outgoing = new Map();
+  let boundaryCount = 0;
+  for (const face of faces) {
+    for (let corner = mesh.faceOffsets[face]; corner < mesh.faceOffsets[face + 1]; corner++) {
+      if (dissolved[mesh.cornerEdges[corner]]) continue;
+      const vertex = mesh.cornerVertices[corner];
+      if (outgoing.has(vertex)) return null;
+      outgoing.set(vertex, corner);
+      boundaryCount++;
+    }
+  }
+  if (boundaryCount < 3) return null;
+  const lowestFace = Math.min(...faces);
+  const basePolygon = original[lowestFace];
+  const polygon = {
+    vertices: [],
+    sourceFace: basePolygon.sourceFace,
+    sourceCorners: [],
+    sourceEdges: [],
+    keepTags: basePolygon.keepTags,
+    tags: [...basePolygon.tags],
+  };
+  const start = outgoing.values().next().value;
+  let corner = start;
+  do {
+    polygon.vertices.push(mesh.cornerVertices[corner]);
+    polygon.sourceCorners.push(corner);
+    polygon.sourceEdges.push(mesh.cornerEdges[corner]);
+    const face = faceOfCorner(mesh, corner);
+    const nextCorner = corner + 1 === mesh.faceOffsets[face + 1] ? mesh.faceOffsets[face] : corner + 1;
+    corner = outgoing.get(mesh.cornerVertices[nextCorner]);
+  } while (corner !== undefined && corner !== start);
+  if (polygon.vertices.length !== boundaryCount || polygon.vertices.length < 3) return null;
+  return polygon;
+}
+
+function edgeUnitDirection(mesh, fromVertex, toVertex) {
+  const dx = mesh.positions[toVertex * 3] - mesh.positions[fromVertex * 3];
+  const dy = mesh.positions[toVertex * 3 + 1] - mesh.positions[fromVertex * 3 + 1];
+  const dz = mesh.positions[toVertex * 3 + 2] - mesh.positions[fromVertex * 3 + 2];
+  const length = Math.hypot(dx, dy, dz) || 1;
+  return [dx / length, dy / length, dz / length];
+}
+
+function decimatePlanar(mesh, { angleLimit = 5, delimit = [], allBoundaries = false } = {}) {
+  requireFiniteInRange('decimateMesh', 'angleLimit', angleLimit, 0, 180);
+  if (!Array.isArray(delimit)) {
+    throw new TypeError('decimateMesh: delimit must be an array of delimiter names.');
+  }
+  for (const name of delimit) {
+    if (!DECIMATE_DELIMITERS.includes(name)) {
+      throw new RangeError(`decimateMesh: unknown delimiter "${name}". Expected one of ${DECIMATE_DELIMITERS.join(', ')}.`);
+    }
+  }
+  if (typeof allBoundaries !== 'boolean') {
+    throw new TypeError('decimateMesh: allBoundaries must be a boolean.');
+  }
+
+  const delimitSet = new Set(delimit);
+  const table = edgeFaces(mesh);
+  const cornerTable = (delimitSet.has('normal') || delimitSet.has('uv')) ? edgeCornerTable(mesh) : null;
+  const { normals } = faceNormals(mesh);
+  const limit = Math.cos((angleLimit * Math.PI) / 180) - 1e-9;
+  const seamData = mesh.attributes.edge.seam?.data;
+  const sharpData = mesh.attributes.edge.sharp?.data;
+  const materialData = mesh.attributes.face[MATERIAL_SLOT_ATTRIBUTE]?.data;
+  const uvData = mesh.attributes.corner.uv?.data;
+
+  const flatEdges = new Uint8Array(mesh.edgeCount);
+  for (let edge = 0; edge < mesh.edgeCount; edge++) {
+    const faces = table.faces[edge];
+    if (faces.length !== 2) continue;
+    const [firstFace, secondFace] = faces;
+    const cosine = normals[firstFace * 3] * normals[secondFace * 3]
+      + normals[firstFace * 3 + 1] * normals[secondFace * 3 + 1]
+      + normals[firstFace * 3 + 2] * normals[secondFace * 3 + 2];
+    if (cosine < limit) continue;
+
+    if (delimitSet.has('seam') && seamData && seamData[edge]) continue;
+    if (delimitSet.has('sharp') && sharpData && sharpData[edge]) continue;
+    if (delimitSet.has('material') && materialData && materialData[firstFace] !== materialData[secondFace]) continue;
+
+    if (cornerTable) {
+      const edgeStart = cornerTable.edgeOffsets[edge];
+      const cornerA = cornerTable.edgeCorners[edgeStart];
+      const cornerB = cornerTable.edgeCorners[edgeStart + 1];
+      if (delimitSet.has('normal') && mesh.cornerVertices[cornerA] === mesh.cornerVertices[cornerB]) continue;
+      if (delimitSet.has('uv') && uvData && !edgeUvContinuous(mesh, cornerA, cornerB, uvData)) continue;
+    }
+    flatEdges[edge] = 1;
+  }
+
+  const parents = Array.from({ length: mesh.faceCount }, (_, face) => face);
+  const dissolved = new Uint8Array(mesh.edgeCount);
+  for (let edge = 0; edge < mesh.edgeCount; edge++) {
+    if (!flatEdges[edge]) continue;
+    const [firstFace, secondFace] = table.faces[edge];
+    parents[findRoot(parents, firstFace)] = findRoot(parents, secondFace);
+    dissolved[edge] = 1;
+  }
+
+  const members = new Map();
+  for (let face = 0; face < mesh.faceCount; face++) {
+    const root = findRoot(parents, face);
+    if (!members.has(root)) members.set(root, []);
+    members.get(root).push(face);
+  }
+
+  const original = facePolygons(mesh);
+  const polygons = [];
+  for (const faces of members.values()) {
+    if (faces.length === 1) {
+      polygons.push(original[faces[0]]);
+      continue;
+    }
+    const merged = buildGroupPolygon(mesh, faces, dissolved, original);
+    if (merged) {
+      polygons.push(merged);
+    } else {
+      for (const face of faces) polygons.push(original[face]);
+    }
+  }
+
+  const boundaryVertices = new Set();
+  if (!allBoundaries) {
+    for (let edge = 0; edge < mesh.edgeCount; edge++) {
+      if (table.faces[edge].length !== 2) {
+        boundaryVertices.add(mesh.edgeVertices[edge * 2]);
+        boundaryVertices.add(mesh.edgeVertices[edge * 2 + 1]);
+      }
+    }
+  }
+
+  const neighbors = vertexNeighbors(polygons);
+  const straight = new Set();
+  for (const [vertex, around] of neighbors) {
+    if (around.size !== 2 || (!allBoundaries && boundaryVertices.has(vertex))) continue;
+    const [firstNeighbor, secondNeighbor] = [...around];
+    const incoming = edgeUnitDirection(mesh, firstNeighbor, vertex);
+    const outgoing = edgeUnitDirection(mesh, vertex, secondNeighbor);
+    const cosine = incoming[0] * outgoing[0] + incoming[1] * outgoing[1] + incoming[2] * outgoing[2];
+    if (cosine >= limit) straight.add(vertex);
+  }
+
+  for (const polygon of polygons) {
+    const removing = polygon.vertices.filter(vertex => straight.has(vertex)).length;
+    if (polygon.vertices.length - removing < 3) {
+      for (const vertex of polygon.vertices) straight.delete(vertex);
+    }
+  }
+  for (const polygon of polygons) {
+    const keepMask = polygon.vertices.map(vertex => !straight.has(vertex));
+    if (keepMask.every(Boolean)) continue;
+    polygon.vertices = polygon.vertices.filter((_, index) => keepMask[index]);
+    polygon.sourceCorners = polygon.sourceCorners.filter((_, index) => keepMask[index]);
+    polygon.sourceEdges = polygon.sourceEdges.filter((_, index) => keepMask[index]);
+  }
+
+  const reduced = polygons.length === mesh.faceCount && straight.size === 0
+    ? mesh
+    : buildPolygonMesh(mesh, polygons);
+
+  return {
+    mesh: reduced,
+    faces: { before: mesh.faceCount, after: reduced.faceCount },
+    triangles: { before: triangleCountOf(mesh), after: triangleCountOf(reduced) },
+    reachedTarget: true,
+    mode: 'planar',
+  };
+}
+
+function unsubdivideCheckerboardStep(mesh) {
+  for (let face = 0; face < mesh.faceCount; face++) {
+    if (mesh.faceOffsets[face + 1] - mesh.faceOffsets[face] !== 4) return null;
+  }
+  const neighbors = Array.from({ length: mesh.vertexCount }, () => []);
+  for (let edge = 0; edge < mesh.edgeCount; edge++) {
+    const first = mesh.edgeVertices[edge * 2];
+    const second = mesh.edgeVertices[edge * 2 + 1];
+    neighbors[first].push(second);
+    neighbors[second].push(first);
+  }
+  const vertexFaces = Array.from({ length: mesh.vertexCount }, () => []);
+  for (let face = 0; face < mesh.faceCount; face++) {
+    for (let corner = mesh.faceOffsets[face]; corner < mesh.faceOffsets[face + 1]; corner++) {
+      vertexFaces[mesh.cornerVertices[corner]].push(face);
+    }
+  }
+
+  const color = new Int8Array(mesh.vertexCount).fill(-1);
+  const boundary = new Uint8Array(mesh.vertexCount);
+  for (let vertex = 0; vertex < mesh.vertexCount; vertex++) {
+    if (vertexFaces[vertex].length !== neighbors[vertex].length) boundary[vertex] = 1;
+  }
+
+  const originalPolygons = facePolygons(mesh);
+  const outPolygons = [];
+  for (let seed = 0; seed < mesh.vertexCount; seed++) {
+    if (color[seed] !== -1 || neighbors[seed].length === 0) continue;
+    const piece = [seed];
+    color[seed] = 0;
+    for (let index = 0; index < piece.length; index++) {
+      const vertex = piece[index];
+      for (const other of neighbors[vertex]) {
+        if (color[other] === -1) {
+          color[other] = 1 - color[vertex];
+          piece.push(other);
+        } else if (color[other] === color[vertex]) {
+          return null;
+        }
+      }
+    }
+
+    let chosenClass = -1;
+    for (const candidate of [0, 1]) {
+      const members = piece.filter(vertex => color[vertex] === candidate);
+      if (members.length > 0 && members.every(vertex => !boundary[vertex] && vertexFaces[vertex].length >= 3)) {
+        chosenClass = candidate;
+        break;
+      }
+    }
+    if (chosenClass < 0) return null;
+
+    for (const vertex of piece) {
+      if (color[vertex] !== chosenClass) continue;
+      const quads = vertexFaces[vertex].map(face => {
+        const corners = originalPolygons[face].vertices;
+        const pos = corners.indexOf(vertex);
+        return {
+          face,
+          prevVert: corners[(pos + 3) % 4],
+          nextVert: corners[(pos + 1) % 4],
+          prevCorner: originalPolygons[face].sourceCorners[(pos + 3) % 4],
+        };
+      });
+      const byNext = new Map(quads.map(item => [item.nextVert, item]));
+      if (byNext.size !== quads.length) return null;
+      const loop = [];
+      const cornerSources = [];
+      let entry = quads[0];
+      do {
+        loop.push(entry.nextVert);
+        cornerSources.push(entry.prevCorner);
+        entry = byNext.get(entry.prevVert);
+      } while (entry && entry !== quads[0] && loop.length <= quads.length);
+      if (entry !== quads[0] || loop.length !== quads.length || new Set(loop).size !== loop.length) return null;
+      const basePoly = originalPolygons[quads[0].face];
+      outPolygons.push({
+        vertices: loop,
+        sourceFace: basePoly.sourceFace,
+        sourceCorners: cornerSources,
+        sourceEdges: loop.map(() => -1),
+        keepTags: true,
+        tags: [...basePoly.tags],
+      });
+    }
+  }
+  if (outPolygons.length < 2) return null;
+  return buildPolygonMesh(mesh, outPolygons);
+}
+
+function decimateUnsubdivide(mesh, { iterations = 2 } = {}) {
+  requireFiniteInRange('decimateMesh', 'iterations', iterations, 1, 16, true);
+  let current = mesh;
+  let iterationsApplied = 0;
+  let reachedTarget = true;
+
+  while (iterationsApplied + 2 <= iterations) {
+    try {
+      current = unsubdivideMesh(current).mesh;
+      iterationsApplied += 2;
+    } catch {
+      reachedTarget = false;
+      break;
+    }
+  }
+
+  if (reachedTarget && iterations - iterationsApplied === 1) {
+    const stepped = unsubdivideCheckerboardStep(current);
+    if (stepped) {
+      current = stepped;
+      iterationsApplied += 1;
+    } else {
+      reachedTarget = false;
+    }
+  }
+
+  return {
+    mesh: current,
+    faces: { before: mesh.faceCount, after: current.faceCount },
+    triangles: { before: triangleCountOf(mesh), after: triangleCountOf(current) },
+    iterationsApplied,
+    reachedTarget: iterationsApplied === iterations,
+    mode: 'unsubdivide',
+  };
+}
+
 /**
- * Reduce a mesh to about `ratio` of its triangles (counted after triangulation, never below four). Returns the
- * triangle mesh, the triangle counts and whether the target was reached; constraints can stop a collapse early.
+ * Reduce or simplify a mesh using one of three modes:
+ * - `collapse` (default): quadric edge collapse toward `ratio` of input triangles.
+ * - `planar`: dissolve coplanar edges within `angleLimit` degrees respecting optional `delimit` borders.
+ * - `unsubdivide`: reverse Catmull-Clark subdivision levels (`iterations`).
  */
-export function decimateMesh(mesh, { ratio }) {
+export function decimateMesh(mesh, options = {}) {
+  const mode = options.mode ?? 'collapse';
+  if (!DECIMATE_MODES.includes(mode)) {
+    throw new RangeError(`decimateMesh: mode was "${mode}"; pass one of ${DECIMATE_MODES.join(', ')}.`);
+  }
+  if (mode === 'planar') return decimatePlanar(mesh, options);
+  if (mode === 'unsubdivide') return decimateUnsubdivide(mesh, options);
+
+  const { ratio } = options;
   if (typeof ratio !== 'number' || !(ratio > 0) || ratio > 1) throw new RangeError('ratio must be above 0 and at most 1.');
+  const accelerated = decimateAccelerator?.(mesh, ratio);
+  if (accelerated) return accelerated;
+
   const decimator = new Decimator(mesh);
   const before = decimator.aliveCount;
   const target = Math.max(MIN_DECIMATED_TRIANGLES, Math.ceil(before * ratio));
