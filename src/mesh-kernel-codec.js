@@ -10,6 +10,7 @@ export const MESH_KERNEL_OPS = Object.freeze({
   RECALC_NORMALS: 3,
   MERGE_BY_DISTANCE: 4,
   BMESH_VALIDATE: 5,
+  BEVEL: 6,
 });
 
 const DOMAIN_ORDER = Object.freeze(['point', 'edge', 'face', 'corner']);
@@ -144,6 +145,13 @@ class BinaryReader {
     this.requireRemaining(4);
     const value = this.view.getUint32(this.offset, true);
     this.offset += 4;
+    return value;
+  }
+
+  readFloat64() {
+    this.requireRemaining(8);
+    const value = this.view.getFloat64(this.offset, true);
+    this.offset += 8;
     return value;
   }
 
@@ -372,5 +380,72 @@ export function decodeValidateResponse(responseBytes) {
     looseVertices,
     invertedWindingEdges,
     mesh,
+  };
+}
+
+const BEVEL_AFFECT_BYTES = Object.freeze({ edges: 0, vertices: 1 });
+const BEVEL_OFFSET_BYTES = Object.freeze({ offset: 0, width: 1, depth: 2, percent: 3, absolute: 4 });
+const BEVEL_VMESH_BYTES = Object.freeze({ grid_fill: 0, cutoff: 1 });
+const BEVEL_MITER_BYTES = Object.freeze({ sharp: 0, patch: 1, arc: 2 });
+
+function enumByte(map, value, label) {
+  if (!Object.hasOwn(map, value)) {
+    throw new TypeError(`Unknown bevel ${label}: ${value}.`);
+  }
+  return map[value];
+}
+
+export function encodeBevelRequest(mesh, selectionMask, options = {}) {
+  const maskBytes = selectionMask instanceof Uint8Array ? selectionMask : Uint8Array.from(selectionMask);
+  const nameBytes = textEncoder.encode(options.name ?? 'bevel');
+  const writer = new BinaryWriter(256 + mesh.positions.byteLength + mesh.cornerVertices.byteLength * 3 + maskBytes.byteLength + nameBytes.byteLength);
+  writer.length = MESH_KERNEL_HEADER_BYTES;
+  writeMeshSection(writer, mesh);
+  writer.writeUint32(maskBytes.byteLength);
+  writer.writeBytes(maskBytes);
+  writer.writeFloat64(options.width);
+  writer.writeFloat64(options.profile ?? 0.5);
+  writer.writeFloat64(options.spread ?? 0.1);
+  writer.writeUint32(options.segments ?? 1);
+  writer.writeUint8(enumByte(BEVEL_AFFECT_BYTES, options.affect ?? 'edges', 'affect'));
+  writer.writeUint8(enumByte(BEVEL_OFFSET_BYTES, options.offsetType ?? 'offset', 'offsetType'));
+  writer.writeUint8(enumByte(BEVEL_VMESH_BYTES, options.vmeshMethod ?? 'grid_fill', 'vmeshMethod'));
+  writer.writeUint8(enumByte(BEVEL_MITER_BYTES, options.miterOuter ?? 'sharp', 'miterOuter'));
+  const miterInner = options.miterInner ?? 'sharp';
+  if (miterInner !== 'sharp' && miterInner !== 'arc') {
+    throw new TypeError(`Unknown bevel miterInner: ${miterInner}.`);
+  }
+  writer.writeUint8(BEVEL_MITER_BYTES[miterInner]);
+  const optionFlags = ((options.clampOverlap ?? true) ? 1 : 0)
+    | ((options.loopSlide ?? true) ? 2 : 0)
+    | (options.markSeam ? 4 : 0)
+    | (options.markSharp ? 8 : 0)
+    | (options.useWeights ? 16 : 0);
+  writer.writeUint8(optionFlags);
+  writer.writeUint32(nameBytes.byteLength);
+  writer.writeBytes(nameBytes);
+  return writer.finishFrame(MESH_KERNEL_OPS.BEVEL);
+}
+
+export function decodeBevelResponse(responseBytes) {
+  const reader = readResponseEnvelope(responseBytes);
+  const mesh = readMeshSection(reader);
+  const width = reader.readFloat64();
+  const profile = reader.readFloat64();
+  const resultFlags = reader.readUint8();
+  const bevelEdges = reader.readUint32();
+  const stripFaces = reader.readUint32();
+  const cornerFaces = reader.readUint32();
+  const filledCorners = reader.readUint32();
+  return {
+    mesh,
+    width,
+    profile,
+    profileClamped: (resultFlags & 1) !== 0,
+    clamped: (resultFlags & 2) !== 0,
+    bevelEdges,
+    stripFaces,
+    cornerFaces,
+    filledCorners,
   };
 }

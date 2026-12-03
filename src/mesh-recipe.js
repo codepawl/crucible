@@ -1,6 +1,6 @@
 import { editMesh, meshData } from './mesh-edit.js';
 import { invalidField } from './field-error.js';
-import { editField, editBoolean, editEdgeRule, editInteger } from './mesh-edit-field.js';
+import { editField, editBoolean, editEdgeRule, editInteger, editRuleObject } from './mesh-edit-field.js';
 import { countSelected, selectFaces } from './mesh-select.js';
 import {
   extrudeFaceRegion, extrudeIndividual, insetRegion, insetIndividual, deleteFaces, flipFaces, translateFaces, transformFaces, mergeByDistance, tagFaces, assignMaterialSlot,
@@ -9,7 +9,9 @@ import {
 import { meshBoolean, BOOLEAN_OPERATIONS } from './mesh-boolean.js';
 import { createMeshData } from './mesh-data.js';
 import { mirrorMesh, arrayMesh, solidifyMesh } from './mesh-stack.js';
-import { bevelEdges, MAX_BEVEL_SEGMENTS } from './mesh-bevel.js';
+import {
+  bevelEdges, MAX_BEVEL_SEGMENTS, BEVEL_AFFECT_TYPES, BEVEL_OFFSET_TYPES, BEVEL_VMESH_METHODS, BEVEL_MITER_MODES,
+} from './mesh-bevel.js';
 import { normalizeMoveSelection, isElementMove, runElementMove } from './mesh-element-move.js';
 import { loopCut, MAX_LOOP_CUTS } from './mesh-loopcut.js';
 import { CUT_OPERATIONS, normalizeCutEdit, runCutEdit, checkCutBudget } from './mesh-cut-edits.js';
@@ -310,15 +312,45 @@ export function normalizeMeshEdits(edits) {
         if (edit.evenThickness !== undefined && typeof edit.evenThickness !== 'boolean') throw editField(index, 'evenThickness', edit.evenThickness, 'true or false');
         normalized.evenThickness = edit.evenThickness ?? true;
         break;
-      case 'bevel':
-        normalized.edges = edit.edges === undefined ? { angle: 30 } : editEdgeRule(edit.edges, index, 'edges', 'an edge rule such as { "all": true }, { "angle": 30 }, { "between": [faceRule, faceRule] } or { "boundaryOf": faceRule }');
+      case 'bevel': {
+        if (edit.affect !== undefined && !BEVEL_AFFECT_TYPES.includes(edit.affect)) throw editField(index, 'affect', edit.affect, `one of ${BEVEL_AFFECT_TYPES.join(', ')}`);
+        if (edit.affect !== undefined) normalized.affect = edit.affect;
+        const affect = normalized.affect ?? 'edges';
+        if (affect === 'vertices') {
+          if (edit.edges !== undefined) normalized.edges = editEdgeRule(edit.edges, index, 'edges', 'an edge rule such as { "all": true }, { "angle": 30 }, { "between": [faceRule, faceRule] } or { "boundaryOf": faceRule }');
+          if (edit.verts !== undefined) normalized.verts = editRuleObject(edit.verts, index, 'verts', 'a vertex rule such as { "all": true }, { "vertices": [0, 1] }, { "valence": 4 } or { "inside": { "min": [x, y, z], "max": [x, y, z] } }');
+        } else {
+          if (edit.verts !== undefined) throw editField(index, 'verts', edit.verts, 'left out unless affect is "vertices"');
+          normalized.edges = edit.edges === undefined ? { angle: 30 } : editEdgeRule(edit.edges, index, 'edges', 'an edge rule such as { "all": true }, { "angle": 30 }, { "between": [faceRule, faceRule] } or { "boundaryOf": faceRule }');
+        }
         normalized.width = finiteNumber(edit.width, index, 'width', { minimum: 0, exclusiveMinimum: true });
         if (!Number.isInteger(edit.segments ?? 1) || (edit.segments ?? 1) < 1 || (edit.segments ?? 1) > MAX_BEVEL_SEGMENTS) throw editField(index, 'segments', edit.segments, `a whole number from 1 to ${MAX_BEVEL_SEGMENTS}, such as 3`);
         normalized.segments = edit.segments ?? 1;
         normalized.profile = edit.profile === undefined ? 0.5 : finiteNumber(edit.profile, index, 'profile', { minimum: 0, maximum: 1 });
         if (edit.clampOverlap !== undefined && typeof edit.clampOverlap !== 'boolean') throw editField(index, 'clampOverlap', edit.clampOverlap, 'true or false');
         normalized.clampOverlap = edit.clampOverlap ?? true;
+        if (edit.offsetType !== undefined) {
+          if (!BEVEL_OFFSET_TYPES.includes(edit.offsetType)) throw editField(index, 'offsetType', edit.offsetType, `one of ${BEVEL_OFFSET_TYPES.join(', ')}`);
+          normalized.offsetType = edit.offsetType;
+        }
+        if (edit.vmeshMethod !== undefined) {
+          if (!BEVEL_VMESH_METHODS.includes(edit.vmeshMethod)) throw editField(index, 'vmeshMethod', edit.vmeshMethod, `one of ${BEVEL_VMESH_METHODS.join(', ')}`);
+          normalized.vmeshMethod = edit.vmeshMethod;
+        }
+        if (edit.miterOuter !== undefined) {
+          if (!BEVEL_MITER_MODES.includes(edit.miterOuter)) throw editField(index, 'miterOuter', edit.miterOuter, `one of ${BEVEL_MITER_MODES.join(', ')}`);
+          normalized.miterOuter = edit.miterOuter;
+        }
+        if (edit.miterInner !== undefined) {
+          if (edit.miterInner !== 'sharp' && edit.miterInner !== 'arc') throw editField(index, 'miterInner', edit.miterInner, 'sharp or arc');
+          normalized.miterInner = edit.miterInner;
+        }
+        if (edit.spread !== undefined) normalized.spread = finiteNumber(edit.spread, index, 'spread', { minimum: 0 });
+        for (const flag of ['loopSlide', 'markSeam', 'markSharp', 'useWeights']) {
+          if (edit[flag] !== undefined) normalized[flag] = editBoolean(edit[flag], index, flag);
+        }
         break;
+      }
       case 'loop_cut':
         normalized.edges = editEdgeRule(edit.edges, index, 'edges', 'a rule that picks the ring, such as { "along": [0, 1, 0] } for the vertical edges');
         if (!Number.isInteger(edit.cuts ?? 1) || (edit.cuts ?? 1) < 1 || (edit.cuts ?? 1) > MAX_LOOP_CUTS) throw editField(index, 'cuts', edit.cuts, `a whole number from 1 to ${MAX_LOOP_CUTS}, such as 1`);
@@ -798,7 +830,7 @@ export function normalizeMeshStack(stack) {
  * ({ get(key), set(key, value) }) and a key for the input, every prefix of the stack is cached, so changing a late
  * node reuses the earlier ones. Returns the mesh and one result per node, marked `cached` when reused.
  */
-export function evaluateMeshStack(mesh, stack, { maxVertices = 250_000, maxFaces = 250_000, cache, cacheKey, resolveHeight } = {}) {
+export function evaluateMeshStack(mesh, stack, { maxVertices = 250_000, maxFaces = 250_000, cache, cacheKey, resolveHeight, resolveCutter, resolveJoinMesh } = {}) {
   const normalized = normalizeMeshStack(stack);
   const limits = { maxVertices, maxFaces };
   const results = [];
@@ -819,7 +851,7 @@ export function evaluateMeshStack(mesh, stack, { maxVertices = 250_000, maxFaces
       result = { ...hit.result, cached: true };
     } else {
       checkArrayBudget(current, node, limits, index);
-      const outcome = runEdit(current, node, index, { resolveHeight, limits });
+      const outcome = runEdit(current, node, index, { resolveHeight, resolveCutter, resolveJoinMesh, limits });
       assertSlotsKept(current, outcome.mesh, node.op);
       current = outcome.mesh;
       checkBudget(current, limits, index, node.op);

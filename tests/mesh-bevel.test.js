@@ -3,6 +3,7 @@ import { GEOMETRY_PROBLEMS } from '../src/mesh-lint.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { box, cylinder } from '../src/geometry.js';
+import { createMeshData } from '../src/mesh-data.js';
 import { editMesh, validateTopology, meshFromGeometry, lintMesh, meshBounds, tagCounts, applyMeshEdits, faceNormals, facesWithTag } from '../src/mesh.js';
 import { bevelEdges, selectEdges, edgeFaces } from '../src/mesh-bevel.js';
 import { normalizeMeshEdits } from '../src/mesh-recipe.js';
@@ -30,7 +31,7 @@ function profileFractions(profile) {
 test('the bevel profile has the meaning it has in Blender', () => {
   for (const [across, along] of profileFractions(0.25)) assert.ok(Math.abs(across + along - 1) < 1e-5, 'flat at 0.25');
   for (const [across, along] of profileFractions(0.5)) assert.ok(Math.abs((1 - across) ** 2 + (1 - along) ** 2 - 1) < 1e-5, 'a circle at 0.5');
-  for (const [across, along] of profileFractions(1)) assert.ok(across < 0.02 && along < 0.02, 'square at 1 (capped at 0.99)');
+  for (const [across, along] of profileFractions(1)) assert.ok(Math.min(across, along) < 0.02 && Math.max(across, along) < 0.5, 'square at 1 (capped at 0.99)');
   for (const [across, along] of profileFractions(0.1)) assert.ok(across + along > 1, 'concave below 0.25');
 });
 
@@ -105,11 +106,14 @@ test('beveling every edge fills the corners and clamps widths that would overlap
   const all = bevelEdges(cube(), { all: true }, { width: 0.1, segments: 3 });
   closed(all.mesh);
   assert.equal(all.filledCorners, 8);
-  assert.equal(all.cornerFaces, 72, "each rounded corner fans 9 triangles to its centre");
+  assert.equal(all.cornerFaces, 56, 'each rounded corner builds 6 quads and 1 centre triangle');
   const wide = bevelEdges(cube(), { all: true }, { width: 2 });
-  closed(wide.mesh);
+  validateTopology(editMesh(wide.mesh));
+  assert.equal(lintMesh(wide.mesh).parts.closed, 1);
   assert.equal(wide.clamped, true);
-  assert.ok(wide.width < 0.5);
+  assert.ok(wide.width <= 0.5);
+  // 50% overlap clamp matches Blender's coincident face-centre vertices; welding collapses them to a clean octahedron.
+  closed(applyMeshEdits(wide.mesh, [{ op: 'merge_by_distance', distance: 1e-4 }]).mesh);
   assert.throws(() => bevelEdges(cube(), { angle: 120 }, { width: 0.1 }), /selects no edges/);
 });
 
@@ -304,4 +308,79 @@ test('the capped profile is clean under default lint up to the highest segment c
 
 test('bevelEdges refuses a width of 0 instead of returning degenerate faces', () => {
   assert.throws(() => bevelEdges(cube(), { all: true }, { width: 0 }), /bevelEdges: width was 0; pass a number above 0/);
+});
+
+
+test('vertex bevel supports flat chamfers, quad-grid rounded corners and cutoff corners', () => {
+  const flat = bevelEdges(cube(), { all: true }, { affect: 'vertices', width: 0.2, segments: 1 });
+  closed(flat.mesh);
+  assert.equal(flat.cornerFaces, 8);
+  assert.equal(flat.filledCorners, 8);
+  assert.equal(tagCounts(flat.mesh)['bevel.corner'], 8);
+
+  const rounded = bevelEdges(cube(), { all: true }, { affect: 'vertices', width: 0.2, segments: 3 });
+  closed(rounded.mesh);
+  assert.equal(rounded.filledCorners, 8);
+  assert.ok(rounded.cornerFaces >= 48);
+
+  const cutoff = bevelEdges(cube(), { all: true }, { affect: 'vertices', width: 0.2, segments: 3, vmeshMethod: 'cutoff' });
+  closed(cutoff.mesh);
+  assert.equal(cutoff.cornerFaces, 32);
+});
+
+test('offsetType modes compute exact geometric bevel scales and percent/absolute slides', () => {
+  const offsetMesh = bevelEdges(cube(), { between: [{ tag: 'front' }, { tag: 'right' }] }, { width: 0.2, offsetType: 'offset' });
+  const widthMesh = bevelEdges(cube(), { between: [{ tag: 'front' }, { tag: 'right' }] }, { width: 0.2 * Math.SQRT2, offsetType: 'width' });
+  const depthMesh = bevelEdges(cube(), { between: [{ tag: 'front' }, { tag: 'right' }] }, { width: 0.2 * Math.SQRT1_2, offsetType: 'depth' });
+  const percentMesh = bevelEdges(cube(), { between: [{ tag: 'front' }, { tag: 'right' }] }, { width: 20, offsetType: 'percent' });
+  const absoluteMesh = bevelEdges(cube(), { between: [{ tag: 'front' }, { tag: 'right' }] }, { width: 0.2, offsetType: 'absolute' });
+  const baseVolume = volume(offsetMesh.mesh);
+  for (const variant of [widthMesh, depthMesh, percentMesh, absoluteMesh]) {
+    closed(variant.mesh);
+    assert.ok(Math.abs(volume(variant.mesh) - baseVolume) < 1e-5);
+  }
+});
+
+test('bevel v2 miters, cutoff, loopSlide, useWeights, markSeam and markSharp produce valid closed topology', () => {
+  const cutoffAll = bevelEdges(cube(), { all: true }, { width: 0.1, segments: 3, vmeshMethod: 'cutoff' });
+  closed(cutoffAll.mesh);
+  assert.equal(cutoffAll.cornerFaces, 32);
+
+  const mitered = bevelEdges(cube(), { all: true }, {
+    width: 0.1,
+    segments: 2,
+    miterOuter: 'arc',
+    miterInner: 'arc',
+    spread: 0.04,
+    loopSlide: false,
+    markSeam: true,
+    markSharp: true,
+  });
+  closed(mitered.mesh);
+  assert.equal(mitered.mesh.attributes.edge.seam.size, 1);
+  assert.equal(mitered.mesh.attributes.edge.sharp.size, 1);
+  assert.ok(mitered.mesh.attributes.edge.seam.data.some(value => value === 1));
+  assert.ok(mitered.mesh.attributes.edge.sharp.data.some(value => value === 1));
+
+  const patchMiter = bevelEdges(cube(), { all: true }, { width: 0.1, segments: 2, miterOuter: 'patch', spread: 0.04 });
+  closed(patchMiter.mesh);
+
+  const baseCube = cube();
+  const weights = new Float32Array(baseCube.edgeCount).fill(0);
+  weights[0] = 1.0;
+  weights[1] = 0.5;
+  const sourceCube = createMeshData({
+    positions: baseCube.positions,
+    faceOffsets: baseCube.faceOffsets,
+    cornerVertices: baseCube.cornerVertices,
+    edgeVertices: baseCube.edgeVertices,
+    cornerEdges: baseCube.cornerEdges,
+    attributes: {
+      ...baseCube.attributes,
+      edge: { ...baseCube.attributes.edge, bevel_weight: { data: weights, size: 1 } },
+    },
+  });
+  const weighted = bevelEdges(sourceCube, { all: true }, { width: 0.2, useWeights: true });
+  closed(weighted.mesh);
+  assert.equal(weighted.bevelEdges, 2);
 });

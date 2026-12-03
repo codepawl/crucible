@@ -3,6 +3,7 @@
 //! Clean-room geometry and topology kernel for Crucible.
 //! Zero external dependencies; compiles to both native CLI and wasm32-unknown-unknown.
 
+pub mod bevel;
 pub mod bmesh;
 pub mod bvh;
 pub mod codec;

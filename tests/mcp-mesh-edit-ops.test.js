@@ -114,3 +114,40 @@ test('every type the operations topic lists is accepted by scene_apply', async c
   }
   for (const type of ['edit-mesh', 'set-mesh-stack']) assert.ok(!AGENT_SCENE_CAPABILITIES.operations.includes(type), `${type} is the mesh_edit or mesh_stack tool, not a scene_apply type`);
 });
+
+test('mesh_edit passes Bevel v2 options through to the engine and rejects unknown bevel fields', async context => {
+  const client = await connect(context);
+  await client.callTool({ name: 'scene_create', arguments: { recipe: meshRecipe([]) } });
+  const result = await client.callTool({
+    name: 'mesh_edit',
+    arguments: {
+      sessionId: SESSION_ID,
+      expectedRevision: 0,
+      geometry: 'm',
+      edits: [{
+        op: 'bevel',
+        name: 'corner',
+        affect: 'vertices',
+        verts: { all: true },
+        width: 0.15,
+        segments: 2,
+        vmeshMethod: 'cutoff',
+        markSeam: true,
+      }],
+    },
+  });
+  assert.equal(result.isError, undefined, result.content?.[0]?.text);
+  assert.ok(result.structuredContent.mesh.counts.faces > 6);
+
+  const rejected = await client.callTool({
+    name: 'mesh_edit',
+    arguments: {
+      sessionId: SESSION_ID,
+      expectedRevision: 1,
+      geometry: 'm',
+      edits: [{ op: 'bevel', width: 0.1, bogusField: true }],
+    },
+  });
+  assert.equal(rejected.isError, true);
+  assert.match(rejected.content[0].text, /remove "bogusField"/);
+});
