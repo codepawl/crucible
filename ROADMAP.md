@@ -46,8 +46,8 @@ The npm package includes the prebuilt `crucible-mcp` command with lazy browser s
 The work is ordered in six GitHub milestones. Each milestone lists its own issues.
 
 1. Measure: benchmarks, size budgets and reference-scene scores that make each goal checkable.
-2. Lighter: compile runtime-only web packs (#2178), sleep when idle and use compact HDR targets (#2179).
-3. Modeling: close the mesh, rigging and procedural gaps against Blender.
+2. Lighter: compile runtime-only web packs (#2178), sleep when idle, use compact HDR targets (#2179) and keep heavy geometry and simulation kernels in optional Rust native and WASM worker addons.
+3. Modeling: close the mesh, hard-surface, sculpt, UV, modifier and rigging gaps against Blender on a unified Rust modeling kernel.
 4. Look: close the material, lighting and rendering gaps against Blender.
 5. Motion and simulation: close the animation, physics and timeline gaps against Blender.
 6. Agent surface: add a shared web Studio (#2177) for designers and lower agent tool cost.
@@ -69,7 +69,6 @@ Ideas that nobody is working on live here instead of as open issues, so the issu
 - Recipe performance budget with warnings and fixes (#2882)
 - scene_compare: compare a render with a reference photo (#2880)
 - Turntable preset for scene_review (#2878)
-- Show the scene annotate view inline in chat apps through MCP Apps (#923)
 - MCP: open a saved recipe file and change one post-pass uniform (#2285)
 - Post passes: camera uniform, more than 64 motion keys, and scene_apply deleting a field (#2288)
 - Studio: lock user-edited nodes or properties so an agent cannot overwrite them, with accept/revert review for each agent pass
@@ -86,8 +85,8 @@ Ideas that nobody is working on live here instead of as open issues, so the issu
 ### Lighter
 
 - Move GLB export out of the core entry into an addon (#2386)
+- Compile heavy modeling and processing kernels (BMesh, Bevel, Boolean, Remesh, Decimate, UV, PBVH Sculpt) into a shared Rust native + WASM Worker package (`entry:core` +0 B)
 - Cook: retire the WebGL2 backend once the WebGPU kernel is the default (#899)
-- Path tracer: optional native package with hardware ray queries (Rust, wgpu) (#626)
 
 ### Look
 
