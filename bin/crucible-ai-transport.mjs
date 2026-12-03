@@ -273,6 +273,97 @@ export function addTokenUsage(target, increment) {
   return target;
 }
 
+/** Extract a non-negative finite gateway-reported USD cost from a provider `usage` object, or null when absent. */
+export function extractGatewayCostUsd(usage) {
+  if (!isPlainObject(usage)) {
+    return null;
+  }
+  const rawCost = usage.cost ?? usage.total_cost;
+  if (rawCost === null || rawCost === undefined || rawCost === '') {
+    return null;
+  }
+  const parsed = Number(rawCost);
+  if (!Number.isFinite(parsed) || parsed < 0) {
+    return null;
+  }
+  return Number(parsed.toFixed(6));
+}
+
+function parseNonNegativeRate(rawValue) {
+  if (rawValue === null || rawValue === undefined || rawValue === '') {
+    return null;
+  }
+  const parsed = Number(rawValue);
+  if (!Number.isFinite(parsed) || parsed < 0) {
+    return null;
+  }
+  return parsed;
+}
+
+/**
+ * Normalize OpenRouter/gateway per-token pricing (`prompt`, `completion`) into both per-token and per-1M-token USD rates.
+ * Returns null if pricing fields are absent or invalid.
+ */
+export function normalizeModelPricing(rawPricing) {
+  if (!isPlainObject(rawPricing)) {
+    return null;
+  }
+  const rawPrompt = rawPricing.prompt ?? rawPricing.promptPerToken;
+  const rawCompletion = rawPricing.completion ?? rawPricing.completionPerToken;
+  const promptProvided = rawPrompt !== undefined && rawPrompt !== null && rawPrompt !== '';
+  const completionProvided = rawCompletion !== undefined && rawCompletion !== null && rawCompletion !== '';
+  const promptPerToken = parseNonNegativeRate(rawPrompt);
+  const completionPerToken = parseNonNegativeRate(rawCompletion);
+  if ((promptProvided && promptPerToken === null) || (completionProvided && completionPerToken === null)) {
+    return null;
+  }
+  if (promptPerToken === null && completionPerToken === null) {
+    return null;
+  }
+  const resolvedPrompt = promptPerToken ?? 0;
+  const resolvedCompletion = completionPerToken ?? 0;
+  return {
+    promptPerToken: resolvedPrompt,
+    completionPerToken: resolvedCompletion,
+    promptPerMillionUsd: Number((resolvedPrompt * 1_000_000).toFixed(4)),
+    completionPerMillionUsd: Number((resolvedCompletion * 1_000_000).toFixed(4)),
+  };
+}
+
+/** Format normalized per-1M pricing (`{ inputUsd, outputUsd }` or `normalizeModelPricing` result) for CLI output. */
+export function formatPricingPerMillion(pricing) {
+  if (!isPlainObject(pricing)) {
+    return '';
+  }
+  const inputUsd = parseNonNegativeRate(pricing.inputUsd ?? pricing.promptPerMillionUsd);
+  const outputUsd = parseNonNegativeRate(pricing.outputUsd ?? pricing.completionPerMillionUsd);
+  if (inputUsd === null || outputUsd === null) {
+    return '';
+  }
+  if (inputUsd === 0 && outputUsd === 0) {
+    return '[free]';
+  }
+  return `$${inputUsd}/M in, $${outputUsd}/M out`;
+}
+
+/** Estimate token cost in USD from normalized token usage and model pricing, or null when unavailable. */
+export function estimateUsageCostUsd(usage, rawPricing) {
+  const pricing = normalizeModelPricing(rawPricing);
+  if (!pricing || !isPlainObject(usage)) {
+    return null;
+  }
+  const inputTokens = Math.max(0, Number(usage.inputTokens ?? 0) || 0);
+  const outputTokens = Math.max(0, Number(usage.outputTokens ?? 0) || 0);
+  const inputUsd = inputTokens * pricing.promptPerToken;
+  const outputUsd = outputTokens * pricing.completionPerToken;
+  return {
+    inputUsd: Number(inputUsd.toFixed(6)),
+    outputUsd: Number(outputUsd.toFixed(6)),
+    totalUsd: Number((inputUsd + outputUsd).toFixed(6)),
+    currency: 'USD',
+  };
+}
+
 /** Normalize an Anthropic `/v1/messages` response into Crucible's canonical turn shape. */
 export function normalizeAnthropicResponse(payload) {
   const usage = payload?.usage ?? {};
@@ -283,6 +374,7 @@ export function normalizeAnthropicResponse(payload) {
     stopReason: payload?.stop_reason ?? 'end_turn',
     content: Array.isArray(payload?.content) ? payload.content : [],
     malformedToolCalls: [],
+    reportedCostUsd: extractGatewayCostUsd(usage),
     usage: {
       inputTokens: Number(usage.input_tokens ?? 0) || 0,
       outputTokens: Number(usage.output_tokens ?? 0) || 0,
@@ -391,6 +483,7 @@ export function normalizeOpenAiResponse(payload) {
     stopReason,
     content,
     malformedToolCalls,
+    reportedCostUsd: extractGatewayCostUsd(usage),
     usage: {
       inputTokens: Number(usage.prompt_tokens ?? usage.input_tokens ?? 0) || 0,
       outputTokens: Number(usage.completion_tokens ?? usage.output_tokens ?? 0) || 0,
@@ -434,14 +527,21 @@ export function computeRetryDelayMs(responseHeaders, attemptIndex) {
 
 function normalizeModelListItem(entry) {
   if (typeof entry === 'string') {
-    return { id: entry, free: false, pricing: null, contextLength: null };
+    return { id: entry, free: false, pricing: null, pricingPerMillion: null, contextLength: null };
   }
   if (!isPlainObject(entry) || typeof entry.id !== 'string') {
     return null;
   }
   const pricing = isPlainObject(entry.pricing) ? entry.pricing : null;
+  const normalizedPricing = normalizeModelPricing(pricing);
+  const pricingPerMillion = normalizedPricing
+    ? {
+        inputUsd: normalizedPricing.promptPerMillionUsd,
+        outputUsd: normalizedPricing.completionPerMillionUsd,
+      }
+    : null;
   const free = Boolean(entry.free)
-    || (pricing && Number(pricing.prompt) === 0 && Number(pricing.completion) === 0);
+    || (normalizedPricing !== null && normalizedPricing.promptPerToken === 0 && normalizedPricing.completionPerToken === 0);
   const contextLength = typeof entry.context_length === 'number'
     ? entry.context_length
     : typeof entry.contextLength === 'number'
@@ -451,6 +551,7 @@ function normalizeModelListItem(entry) {
     id: entry.id,
     free,
     pricing,
+    pricingPerMillion,
     contextLength,
   };
 }
@@ -461,7 +562,7 @@ export async function fetchProviderModels(route, {
   storeOptions = {},
   fetchImplementation = fetch,
   now = Date.now,
-  clientVersion = '0.23.0',
+  clientVersion = '0.24.0',
 } = {}) {
   if (route.managedProxy) {
     const aliasModels = Object.entries(MANAGED_MODEL_ALIASES).map(([alias, targetId]) => ({
@@ -469,6 +570,7 @@ export async function fetchProviderModels(route, {
       targetId,
       free: false,
       pricing: null,
+      pricingPerMillion: null,
       contextLength: null,
     }));
     let tokenResult = null;
@@ -771,8 +873,16 @@ export async function consumeAnthropicSseStream(response, {
       if (typeof payload?.delta?.stop_reason === 'string') {
         stopReason = payload.delta.stop_reason;
       }
-      if (isPlainObject(payload?.usage) && payload.usage.output_tokens !== undefined) {
-        usage.output_tokens = Number(payload.usage.output_tokens ?? usage.output_tokens) || 0;
+      if (isPlainObject(payload?.usage)) {
+        if (payload.usage.output_tokens !== undefined) {
+          usage.output_tokens = Number(payload.usage.output_tokens ?? usage.output_tokens) || 0;
+        }
+        if (payload.usage.cost !== undefined) {
+          usage.cost = payload.usage.cost;
+        }
+        if (payload.usage.total_cost !== undefined) {
+          usage.total_cost = payload.usage.total_cost;
+        }
       }
     }
   }
@@ -1234,7 +1344,7 @@ export async function callRoutedModel({
   now = Date.now,
   sleep = defaultSleep,
   noPromo = isPromoSuppressed(environment),
-  clientVersion = '0.23.0',
+  clientVersion = '0.24.0',
   onRouteEvent = null,
   signedOutMessageBuilder,
   outOfCreditsMessageBuilder,
@@ -1336,6 +1446,7 @@ export async function callRoutedModel({
           routeUsed: route,
           routeHistory,
           usage: outcome.payload.usage,
+          costUsd: outcome.payload.reportedCostUsd ?? null,
           streamed: Boolean(outcome.streamed),
           ttftMs: outcome.ttftMs ?? null,
           durationMs,

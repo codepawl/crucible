@@ -1334,3 +1334,141 @@ test('crucible agent --events streams Studio parseAgentChatEvent-compatible NDJS
     await rm(temporaryDirectory, { recursive: true, force: true });
   }
 });
+
+test('crucible agent accumulates gateway-reported usage.cost into summary costUsd across turns', async () => {
+  const temporaryDirectory = await createTempDirectory('crucible-agent-cost-');
+  const outPath = join(temporaryDirectory, 'scene.json');
+  const mockMcpPath = await writeMockMcpServer(temporaryDirectory);
+
+  let turnCount = 0;
+  const routerServer = createServer(async (request, response) => {
+    const body = JSON.parse(await readRequestBody(request));
+    turnCount += 1;
+    if (body.stream) {
+      response.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8' });
+      if (turnCount === 1) {
+        response.write(`data: {"id":"c_1","model":"openrouter/coder","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"scene_create","arguments":${JSON.stringify(JSON.stringify({ recipe: { format: 'crucible.scene', schemaVersion: 1, geometries: [{ id: 'box', type: 'box' }], materials: [{ id: 'stone', color: [0.6, 0.6, 0.7] }], nodes: [{ id: 'crystal', geometry: 'box', material: 'stone' }] } }))}}}]},"finish_reason":"tool_calls"}]}\n\n`);
+        response.write('data: {"id":"c_1","model":"openrouter/coder","choices":[],"usage":{"prompt_tokens":100,"completion_tokens":20,"cost":0.00125}}\n\n');
+      } else {
+        response.write('data: {"id":"c_2","model":"openrouter/coder","choices":[{"index":0,"delta":{"content":"Built the crystal."},"finish_reason":"stop"}],"usage":{"prompt_tokens":150,"completion_tokens":30,"cost":0.002}}\n\n');
+      }
+      response.write('data: [DONE]\n\n');
+      response.end();
+      return;
+    }
+
+    response.writeHead(200, { 'content-type': 'application/json' });
+    if (turnCount === 1 || turnCount === 3) {
+      response.end(JSON.stringify({
+        id: `c_${turnCount}`,
+        model: 'openrouter/coder',
+        choices: [{
+          finish_reason: 'tool_calls',
+          message: {
+            content: null,
+            tool_calls: [{
+              id: `call_${turnCount}`,
+              type: 'function',
+              function: {
+                name: 'scene_create',
+                arguments: JSON.stringify({
+                  recipe: {
+                    format: 'crucible.scene',
+                    schemaVersion: 1,
+                    geometries: [{ id: 'box', type: 'box' }],
+                    materials: [{ id: 'stone', color: [0.6, 0.6, 0.7] }],
+                    nodes: [{ id: 'crystal', geometry: 'box', material: 'stone' }],
+                  },
+                }),
+              },
+            }],
+          },
+        }],
+        usage: { prompt_tokens: 100, completion_tokens: 20, cost: 0.00125 },
+      }));
+      return;
+    }
+    response.end(JSON.stringify({
+      id: `c_${turnCount}`,
+      model: 'openrouter/coder',
+      choices: [{ finish_reason: 'stop', message: { content: 'Built the crystal.' } }],
+      usage: { prompt_tokens: 150, completion_tokens: 30, cost: 0.002 },
+    }));
+  });
+
+  await new Promise(resolveListen => routerServer.listen(0, '127.0.0.1', resolveListen));
+  const address = routerServer.address();
+
+  try {
+    const stdoutLines = [];
+    const stderrLines = [];
+    const jsonCode = await runAgentCommand(
+      [
+        'Build a crystal',
+        '--out',
+        outPath,
+        '--base-url',
+        `http://127.0.0.1:${address.port}/v1`,
+        '--api-format',
+        'openai',
+        '--model',
+        'openrouter/coder',
+        '--json',
+      ],
+      {
+        environment: {
+          CRUCIBLE_CONFIG_DIR: temporaryDirectory,
+          CRUCIBLE_AI_API_KEY: 'cost-test-key',
+        },
+        log: line => stdoutLines.push(line),
+        error: line => stderrLines.push(line),
+        mcpClientOptions: { serverCommand: process.execPath, serverArgs: [mockMcpPath] },
+        installSignalHandlers: false,
+      },
+    );
+
+    assert.equal(jsonCode, 0, stderrLines.join('\n'));
+    const summary = JSON.parse(stdoutLines[0]);
+    assert.equal(summary.costUsd, 0.00325);
+    assert.deepEqual(summary.usage, {
+      inputTokens: 250,
+      outputTokens: 50,
+      cacheReadTokens: 0,
+      cacheCreationTokens: 0,
+    });
+
+    turnCount = 0;
+    const streamedStdout = [];
+    const streamedStderr = [];
+    const streamCode = await runAgentCommand(
+      [
+        'Build a crystal',
+        '--out',
+        outPath,
+        '--base-url',
+        `http://127.0.0.1:${address.port}/v1`,
+        '--api-format',
+        'openai',
+        '--model',
+        'openrouter/coder',
+      ],
+      {
+        environment: {
+          CRUCIBLE_CONFIG_DIR: temporaryDirectory,
+          CRUCIBLE_AI_API_KEY: 'cost-test-key',
+        },
+        log: line => streamedStdout.push(line),
+        stdoutWrite: chunk => streamedStdout.push(chunk),
+        error: line => streamedStderr.push(line),
+        mcpClientOptions: { serverCommand: process.execPath, serverArgs: [mockMcpPath] },
+        installSignalHandlers: false,
+      },
+    );
+    assert.equal(streamCode, 0, streamedStderr.join('\n'));
+    assert.match(streamedStderr.join('\n'), /Gateway cost: \$0\.00325/);
+  } finally {
+    routerServer.closeAllConnections?.();
+    await new Promise(resolveClose => routerServer.close(resolveClose));
+    await rm(temporaryDirectory, { recursive: true, force: true });
+  }
+});

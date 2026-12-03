@@ -27,6 +27,12 @@ import {
   validateProviderProfile,
 } from '../bin/crucible-ai-providers.mjs';
 import { runProvidersCommand } from '../bin/crucible-providers.mjs';
+import {
+  estimateUsageCostUsd,
+  extractGatewayCostUsd,
+  formatPricingPerMillion,
+  normalizeModelPricing,
+} from '../bin/crucible-ai-transport.mjs';
 
 async function createTempDirectory(prefix) {
   return mkdtemp(join(tmpdir(), prefix));
@@ -518,6 +524,115 @@ test('crucible providers test --all probes configured routes in parallel and exp
     } finally {
       await rm(secondDir, { recursive: true, force: true });
     }
+  } finally {
+    await rm(temporaryDirectory, { recursive: true, force: true });
+  }
+});
+
+test('pricing helpers normalize per-token gateway rates, format per-1M rates, and estimate usage cost', () => {
+  assert.equal(normalizeModelPricing(null), null);
+  assert.equal(normalizeModelPricing({}), null);
+  assert.equal(normalizeModelPricing({ prompt: '-0.001', completion: '0.002' }), null);
+
+  const normalized = normalizeModelPricing({ prompt: '0.000003', completion: '0.000015' });
+  assert.deepEqual(normalized, {
+    promptPerToken: 0.000003,
+    completionPerToken: 0.000015,
+    promptPerMillionUsd: 3,
+    completionPerMillionUsd: 15,
+  });
+  assert.equal(formatPricingPerMillion({ inputUsd: 3, outputUsd: 15 }), '$3/M in, $15/M out');
+  assert.equal(formatPricingPerMillion({ inputUsd: 0, outputUsd: 0 }), '[free]');
+  assert.equal(formatPricingPerMillion(null), '');
+
+  const estimate = estimateUsageCostUsd(
+    { inputTokens: 2000, outputTokens: 1000 },
+    { prompt: '0.000003', completion: '0.000015' },
+  );
+  assert.deepEqual(estimate, {
+    inputUsd: 0.006,
+    outputUsd: 0.015,
+    totalUsd: 0.021,
+    currency: 'USD',
+  });
+  assert.equal(estimateUsageCostUsd(null, { prompt: '0', completion: '0' }), null);
+  assert.equal(extractGatewayCostUsd({ cost: 0.00425 }), 0.00425);
+  assert.equal(extractGatewayCostUsd({ total_cost: '0.012' }), 0.012);
+  assert.equal(extractGatewayCostUsd({ cost: -1 }), null);
+  assert.equal(extractGatewayCostUsd({}), null);
+});
+
+test('crucible providers models formats per-1M pricing and test --all surfaces route recommendations', async () => {
+  const temporaryDirectory = await createTempDirectory('crucible-providers-pricing-');
+  const mockFetch = async url => {
+    const urlText = String(url);
+    if (urlText.startsWith('http://127.0.0.1:1234/')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          data: [
+            { id: 'paid-coder', pricing: { prompt: '0.0000015', completion: '0.000006' } },
+            { id: 'free-coder', pricing: { prompt: '0', completion: '0' } },
+          ],
+        }),
+      };
+    }
+    if (urlText.startsWith('http://127.0.0.1:11434/')) {
+      await new Promise(resolveDelay => setTimeout(resolveDelay, 40));
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          data: [{ id: 'qwen2.5-coder:14b', free: true }],
+        }),
+      };
+    }
+    if (urlText.startsWith('http://127.0.0.1:8000/')) {
+      throw new Error('offline');
+    }
+    throw new Error(`Unexpected URL ${urlText}`);
+  };
+
+  try {
+    const environment = { CRUCIBLE_CONFIG_DIR: temporaryDirectory };
+    const captureRun = async argumentsList => {
+      const logs = [];
+      const errors = [];
+      const code = await runProvidersCommand(argumentsList, {
+        environment,
+        fetchImplementation: mockFetch,
+        log: line => logs.push(line),
+        error: line => errors.push(line),
+      });
+      return { code, logs, errors };
+    };
+
+    const modelsHuman = await captureRun(['models', 'lmstudio']);
+    assert.equal(modelsHuman.code, 0);
+    assert.match(modelsHuman.logs.join('\n'), /paid-coder \(\$1\.5\/M in, \$6\/M out\)/);
+    assert.match(modelsHuman.logs.join('\n'), /free-coder \[free\]/);
+
+    const modelsJson = await captureRun(['models', 'lmstudio', '--json']);
+    const parsedModels = JSON.parse(modelsJson.logs[0]);
+    assert.deepEqual(parsedModels.models[0].pricingPerMillion, { inputUsd: 1.5, outputUsd: 6 });
+
+    const singleTestJson = await captureRun(['test', 'lmstudio', '--json']);
+    assert.equal(singleTestJson.code, 0);
+    assert.equal(JSON.parse(singleTestJson.logs[0]).freeModelsCount, 1);
+
+    const allJson = await captureRun(['test', '--all', '--json']);
+    const parsedAll = JSON.parse(allJson.logs[0]);
+    assert.equal(parsedAll.recommendations.fastestReady.provider, 'lmstudio');
+    assert.equal(parsedAll.recommendations.cheapestFree.provider, 'lmstudio');
+    assert.equal(parsedAll.recommendations.cheapestFree.modelId, 'free-coder');
+    assert.equal(parsedAll.recommendations.cheapestFree.freeModelsCount, 1);
+
+    const allHuman = await captureRun(['test', '--all']);
+    const humanOutput = allHuman.logs.join('\n');
+    assert.match(humanOutput, /1 free/);
+    assert.match(humanOutput, /Recommended fastest: lmstudio/);
+    assert.match(humanOutput, /Recommended free: lmstudio \(1 free, e\.g\. free-coder/);
   } finally {
     await rm(temporaryDirectory, { recursive: true, force: true });
   }
