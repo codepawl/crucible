@@ -1,0 +1,1 @@
+- Add optional zero-dependency Rust & WASM mesh kernel (`build:mesh-kernel-rs`, `CMSH0001`) accelerating BVH builds and Catmull-Clark subdivision with BMesh persistent edge attributes (`sharp`, `seam`, `crease`, `bevel_weight`), consistent outward normal recalculation, distance welding, and automatic JS fallback

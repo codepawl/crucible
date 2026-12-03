@@ -343,6 +343,13 @@ function refineLevel(level) {
   return next;
 }
 
+let subdivideAccelerator = null;
+
+/** Registers an optional accelerator for `subdivideMesh`, returning null to fall back to JavaScript. */
+export function setSubdivideAccelerator(accelerator) {
+  subdivideAccelerator = typeof accelerator === 'function' ? accelerator : null;
+}
+
 /**
  * Subdivide `levels` times. `creaseRule` is an edge rule (see selectEdges) and `sharpness` the crease strength from 0
  * to 10 (a crease holds for that many levels). Faces keep their tags, corner attributes such as uv blend linearly,
@@ -352,12 +359,15 @@ function refineLevel(level) {
 export function subdivideMesh(mesh, { levels = 1, crease, sharpness = MAX_CREASE_SHARPNESS } = {}) {
   requireFiniteInRange('subdivideMesh', 'levels', levels, 1, MAX_SUBDIVISION_LEVELS, true);
   requireFiniteInRange('subdivideMesh', 'sharpness', sharpness, 0, MAX_CREASE_SHARPNESS);
-  let level = {
+  const initialSharpness = creaseSharpness(mesh, crease, sharpness);
+  let level = subdivideAccelerator?.(mesh, { levels, edgeSharpness: initialSharpness });
+  if (level) return level;
+  level = {
     positions: Float64Array.from(mesh.positions),
     vertexCount: mesh.vertexCount, edgeCount: mesh.edgeCount, faceCount: mesh.faceCount, cornerCount: mesh.cornerCount,
     faceOffsets: mesh.faceOffsets, cornerVertices: mesh.cornerVertices,
     edgeVertices: mesh.edgeVertices, cornerEdges: mesh.cornerEdges,
-    edgeSharpness: creaseSharpness(mesh, crease, sharpness),
+    edgeSharpness: initialSharpness,
     attributes: mesh.attributes,
   };
   for (let step = 0; step < levels; step++) level = refineLevel(level);
