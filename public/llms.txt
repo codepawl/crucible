@@ -19,8 +19,8 @@ Scenes are plain data with stable IDs, so an agent can edit by ID and check each
 
 - npm package: `@codepawlhq/crucible`. The MCP server is its `crucible-mcp` binary. Node.js 20.19 or newer and an installed Chrome are required.
 - Claude Code plugin, which adds the server and both skills: `/plugin marketplace add codepawl/crucible`, then `/plugin install crucible@crucible`.
-- Any other MCP client: `npm install crucible@npm:@codepawlhq/crucible`, then run Node on `node_modules/crucible/bin/crucible-mcp.mjs --backend gpu --memory 192` over stdio. Use the absolute path.
-- Built-in headless AI CLI: run `npx crucible auth login` (250 free credits, no card needed) and `npx crucible agent "<prompt>"`; [cli-agent.md](https://crucible.codepawl.com/cli-agent.md).
+- Any other MCP client: `npm install crucible@npm:@codepawlhq/crucible`, then run Node on `node_modules/crucible/bin/crucible-mcp.mjs --backend gpu --memory 192 --tools core` over stdio (or use `npx crucible doctor --fix --client <name> --tools core` to register with a `.bak` backup). `--tools` accepts `core` (15 tools, ~25% smaller tool schema), `modeling` (19), `export` (21), `render` (24), `full` (all), or comma-separated tool names.
+- Built-in headless AI CLI and pluggable routing: run `npx crucible auth login` (250 free credits, no card needed) or configure 14 built-in/custom routes via `npx crucible providers list|test --all|export|import`, then run `npx crucible agent "<prompt>" --events --session chat.json --export-glb out.glb`; [cli-agent.md](https://crucible.codepawl.com/cli-agent.md).
 - Setup, flags and client notes: [mcp.md](https://crucible.codepawl.com/mcp.md).
 - Skills in the package: `skills/build-crucible-scene` (build and light) and `skills/render-crucible-media` (stills and video).
 

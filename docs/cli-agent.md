@@ -32,18 +32,23 @@ npx crucible agent "Add warm rim lighting" --scene mug.json --out mug-lit.json
 
 ## Pluggable AI routing & custom providers
 
-By default `crucible agent` uses the managed `crucible` provider (`https://agent.codepawl.com`). You can route turns through built-in providers (`crucible`, `openai`, `anthropic`, `openrouter`, `gemini`, `groq`, `cerebras`, `ollama`) or any OpenAI Chat Completions / Anthropic Messages endpoint with ordered fallback hops:
+By default `crucible agent` uses the managed `crucible` provider (`https://agent.codepawl.com`). You can route turns through 14 built-in providers (`crucible`, `openai`, `anthropic`, `openrouter`, `gemini`, `groq`, `cerebras`, `together`, `fireworks`, `deepseek`, `mistral`, `ollama`, `lmstudio`, `vllm`) or any OpenAI Chat Completions / Anthropic Messages endpoint with ordered fallback hops and capability metadata (`vision`, `tools`, `streaming`):
 
 ```sh
-# Inspect built-in/custom providers and credential readiness
+# Inspect built-in/custom providers, capabilities, and credential readiness
 npx crucible providers list
 
 # Save a custom partner gateway or local OpenAI-compatible server
 npx crucible providers add partner --base-url https://gateway.example/v1 --format openai --api-key-env PARTNER_API_KEY --model qwen2.5-coder:14b --attribution --fallback groq
 
-# Query available models and verify endpoint connectivity
+# Query available models and verify endpoint latency/readiness (single or all in parallel)
 npx crucible providers models openrouter --free
 npx crucible providers test openrouter
+npx crucible providers test --all
+
+# Export and import secret-free portable routing profiles
+npx crucible providers export --out team-routing.json
+npx crucible providers import team-routing.json
 
 # Run with automatic failover and attribution headers, or preview resolution via --dry-run
 npx crucible agent "Create a faceted crystal pedestal" --provider openrouter --fallback groq:llama-3.3-70b-versatile --dry-run
@@ -123,4 +128,4 @@ Interactive runs and `--events` runs stream tokens over Server-Sent Events (SSE)
 
 ## Setup diagnostics (`crucible doctor`)
 
-Run `npx crucible doctor` to audit Node.js, browser availability, MCP configs across all documented harnesses, a live MCP handshake probe, recent MCP activity/errors, `--assets` / `--jobs` directories, `--memory`, optional packages, Crucible skills, and update status, or `npx crucible doctor --fix [--client <name>]` to create missing directories and register or repair MCP configs safely with a `.bak` backup (see [mcp.md](mcp.md)).
+Run `npx crucible doctor` to audit Node.js, browser availability, MCP configs across all documented harnesses, a live MCP handshake probe, recent MCP activity/errors, `--assets` / `--jobs` directories, `--memory`, optional packages, Crucible skills, active AI provider credentials, and update status, or `npx crucible doctor --fix [--client <name>] [--tools <preset>]` to create missing directories and register or configure MCP clients safely with a `.bak` backup (see [mcp.md](mcp.md)).
