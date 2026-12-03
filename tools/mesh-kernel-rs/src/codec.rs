@@ -8,7 +8,8 @@ use crate::bvh::build_triangle_bvh;
 use crate::decimate::decimate_collapse;
 use crate::normals::recalc_normals;
 use crate::remesh::{remesh_mesh, RemeshMode};
-use crate::subdivide::subdivide_mesh;
+use crate::subdivide::{subdivide_mesh_with_options, SubdivideOptions, UvSmoothMode};
+use crate::uv::{pack_uv_islands, unwrap_uv, PackShape, RotationMethod, UvMethod};
 use crate::weld::merge_by_distance;
 
 pub const MESH_KERNEL_MAGIC: &[u8; 8] = b"CMSH0001";
@@ -20,6 +21,8 @@ pub const OP_BMESH_VALIDATE: u32 = 5;
 pub const OP_BEVEL: u32 = 6;
 pub const OP_DECIMATE: u32 = 7;
 pub const OP_REMESH: u32 = 8;
+pub const OP_UV_UNWRAP: u32 = 9;
+pub const OP_UV_PACK: u32 = 10;
 
 struct Reader<'slice> {
     bytes: &'slice [u8],
@@ -325,7 +328,12 @@ pub fn dispatch_cmsh(input: &[u8]) -> Result<Vec<u8>, String> {
             let sharpness_count = body.read_u32()? as usize;
             let mesh = read_mesh_data(&mut body)?;
             let sharpness = body.read_f64_vec(sharpness_count)?;
-            let result = subdivide_mesh(&mesh, levels, &sharpness)?;
+            let options = SubdivideOptions {
+                simple: (flags & 1) != 0,
+                boundary_smooth_all: (flags & 2) != 0,
+                uv_smooth: UvSmoothMode::from_bits((flags >> 2) & 3)?,
+            };
+            let result = subdivide_mesh_with_options(&mesh, levels, &sharpness, options)?;
             let mut out_payload = Vec::new();
             write_mesh_data(&mut out_payload, &result);
             Ok(encode_ok(&out_payload))
@@ -440,6 +448,48 @@ pub fn dispatch_cmsh(input: &[u8]) -> Result<Vec<u8>, String> {
             let mut out_payload = Vec::new();
             write_f64(&mut out_payload, outcome.voxel_size);
             write_u32(&mut out_payload, outcome.cells as u32);
+            write_mesh_data(&mut out_payload, &outcome.mesh);
+            Ok(encode_ok(&out_payload))
+        }
+        OP_UV_UNWRAP => {
+            let method = UvMethod::from_byte(body.read_u8()?)?;
+            let pack_shape = PackShape::from_byte(body.read_u8()?)?;
+            let rotation_method = RotationMethod::from_byte(body.read_u8()?)?;
+            let margin = body.read_f64()?;
+            let max_distortion = body.read_f64()?;
+            let seam_length = body.read_u32()? as usize;
+            let seam_mask = body.take(seam_length)?;
+            let mesh = read_mesh_data(&mut body)?;
+            let outcome = unwrap_uv(
+                &mesh,
+                seam_mask,
+                method,
+                margin,
+                max_distortion,
+                pack_shape,
+                rotation_method,
+            )?;
+            let mut out_payload = Vec::new();
+            write_u32(&mut out_payload, outcome.islands as u32);
+            write_u32(&mut out_payload, outcome.seam_edges as u32);
+            write_u32(&mut out_payload, outcome.cut_edges as u32);
+            write_u32(&mut out_payload, outcome.chart_edges as u32);
+            write_u32(&mut out_payload, outcome.flat_islands as u32);
+            write_u32(&mut out_payload, outcome.flipped as u32);
+            write_f64(&mut out_payload, outcome.area_distortion);
+            write_f64(&mut out_payload, outcome.utilization);
+            write_mesh_data(&mut out_payload, &outcome.mesh);
+            Ok(encode_ok(&out_payload))
+        }
+        OP_UV_PACK => {
+            let pack_shape = PackShape::from_byte(body.read_u8()?)?;
+            let rotation_method = RotationMethod::from_byte(body.read_u8()?)?;
+            let margin = body.read_f64()?;
+            let mesh = read_mesh_data(&mut body)?;
+            let outcome = pack_uv_islands(&mesh, margin, pack_shape, rotation_method)?;
+            let mut out_payload = Vec::new();
+            write_u32(&mut out_payload, outcome.islands as u32);
+            write_f64(&mut out_payload, outcome.utilization);
             write_mesh_data(&mut out_payload, &outcome.mesh);
             Ok(encode_ok(&out_payload))
         }

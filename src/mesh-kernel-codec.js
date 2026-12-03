@@ -13,6 +13,8 @@ export const MESH_KERNEL_OPS = Object.freeze({
   BEVEL: 6,
   DECIMATE: 7,
   REMESH: 8,
+  UV_UNWRAP: 9,
+  UV_PACK: 10,
 });
 
 const DOMAIN_ORDER = Object.freeze(['point', 'edge', 'face', 'corner']);
@@ -302,7 +304,9 @@ export function decodeBvhResponse(responseBytes, positions, indices) {
   return { positions, indices, triangleOrder, nodeBounds, rightChild, rangeStart, rangeCount, nodeCount };
 }
 
-export function encodeSubdivideRequest(mesh, levels, edgeSharpness = null) {
+const UV_SMOOTH_BITS = Object.freeze({ linear: 0, keep_corners: 1, all: 2 });
+
+export function encodeSubdivideRequest(mesh, levels, edgeSharpness = null, options = {}) {
   const sharpnessCount = edgeSharpness ? edgeSharpness.length : 0;
   const writer = new BinaryWriter(128 + mesh.positions.byteLength + mesh.cornerVertices.byteLength * 4);
   writer.length = MESH_KERNEL_HEADER_BYTES;
@@ -312,7 +316,11 @@ export function encodeSubdivideRequest(mesh, levels, edgeSharpness = null) {
   if (sharpnessCount > 0) {
     writer.writeFloat64Values(edgeSharpness);
   }
-  return writer.finishFrame(MESH_KERNEL_OPS.SUBDIVIDE);
+  const uvSmoothBits = UV_SMOOTH_BITS[options.uvSmooth ?? 'linear'] ?? 0;
+  const flags = (options.mode === 'simple' ? 1 : 0)
+    | (options.boundarySmooth === 'all' ? 2 : 0)
+    | (uvSmoothBits << 2);
+  return writer.finishFrame(MESH_KERNEL_OPS.SUBDIVIDE, flags);
 }
 
 export function decodeMeshResponse(responseBytes) {
@@ -495,4 +503,70 @@ export function decodeRemeshResponse(responseBytes) {
   const cells = reader.readUint32();
   const mesh = readMeshSection(reader);
   return { mesh, voxelSize, cells };
+}
+
+const UV_METHOD_BYTES = Object.freeze({ conformal: 0, angle_based: 1 });
+const UV_PACK_SHAPE_BYTES = Object.freeze({ aabb: 0, convex: 1, concave: 2 });
+const UV_ROTATION_BYTES = Object.freeze({ none: 0, axis_aligned: 1, cardinal: 2, any: 3 });
+
+export function encodeUvUnwrapRequest(mesh, seamMask, options = {}) {
+  const seamBytes = seamMask instanceof Uint8Array ? seamMask : Uint8Array.from(seamMask);
+  const method = options.method ?? 'conformal';
+  const shape = options.shape ?? 'aabb';
+  const rotationMethod = options.rotationMethod ?? 'axis_aligned';
+  const writer = new BinaryWriter(128 + mesh.positions.byteLength + mesh.cornerVertices.byteLength * 4 + seamBytes.byteLength);
+  writer.length = MESH_KERNEL_HEADER_BYTES;
+  writer.writeUint8(enumByte(UV_METHOD_BYTES, method, 'method'));
+  writer.writeUint8(enumByte(UV_PACK_SHAPE_BYTES, shape, 'shape'));
+  writer.writeUint8(enumByte(UV_ROTATION_BYTES, rotationMethod, 'rotationMethod'));
+  writer.writeFloat64(options.margin ?? 0.01);
+  writer.writeFloat64(options.maxDistortion ?? 0.25);
+  writer.writeUint32(seamBytes.byteLength);
+  writer.writeBytes(seamBytes);
+  writeMeshSection(writer, mesh);
+  return writer.finishFrame(MESH_KERNEL_OPS.UV_UNWRAP);
+}
+
+export function decodeUvUnwrapResponse(responseBytes) {
+  const reader = readResponseEnvelope(responseBytes);
+  const islands = reader.readUint32();
+  const seamEdges = reader.readUint32();
+  const cutEdges = reader.readUint32();
+  const chartEdges = reader.readUint32();
+  const flatIslands = reader.readUint32();
+  const flipped = reader.readUint32();
+  const areaDistortion = reader.readFloat64();
+  const utilization = reader.readFloat64();
+  const mesh = readMeshSection(reader);
+  return {
+    mesh,
+    islands,
+    seamEdges,
+    cutEdges,
+    chartEdges,
+    flatIslands,
+    flipped,
+    areaDistortion,
+    utilization,
+  };
+}
+
+export function encodeUvPackRequest(mesh, options = {}) {
+  const shape = options.shape ?? 'aabb';
+  const rotationMethod = options.rotationMethod ?? (options.rotate === false ? 'none' : 'axis_aligned');
+  const writer = new BinaryWriter(128 + mesh.positions.byteLength + mesh.cornerVertices.byteLength * 4);
+  writer.length = MESH_KERNEL_HEADER_BYTES;
+  writer.writeUint8(enumByte(UV_PACK_SHAPE_BYTES, shape, 'shape'));
+  writer.writeUint8(enumByte(UV_ROTATION_BYTES, rotationMethod, 'rotationMethod'));
+  writer.writeFloat64(options.margin ?? 0.01);
+  writeMeshSection(writer, mesh);
+  return writer.finishFrame(MESH_KERNEL_OPS.UV_PACK);
+}
+
+export function decodeUvPackResponse(responseBytes) {
+  const reader = readResponseEnvelope(responseBytes);
+  const islands = reader.readUint32();
+  const utilization = reader.readFloat64();
+  const mesh = readMeshSection(reader);
+  return { mesh, islands, utilization };
 }

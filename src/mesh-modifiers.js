@@ -6,6 +6,16 @@ import { editField, editInteger, editAxis, editDefault } from './mesh-edit-field
 import { normalizeGeneratorEdit, GENERATOR_RUNNERS } from './mesh-generator-modifiers.js';
 import { normalizeNormalEdit, NORMAL_RUNNERS } from './mesh-normal-modifiers.js';
 import { isDeformModifier, normalizeDeformEdit, runDeformEdit } from './mesh-deform-modifiers.js';
+import { warpUv } from './mesh-uv-project.js';
+
+const VERTEX_GROUP_NAME_PATTERN = /^[A-Za-z0-9._-]{1,48}$/;
+
+function editVector2(value, index, field, { finiteNumber }) {
+  if (!Array.isArray(value) || value.length !== 2) {
+    throw editField(index, field, value, 'two numbers [u, v], such as [0.1, 0]');
+  }
+  return [finiteNumber(value[0], index, `${field}[0]`, { minimum: -1000, maximum: 1000 }), finiteNumber(value[1], index, `${field}[1]`, { minimum: -1000, maximum: 1000 })];
+}
 
 // The whole-mesh modifiers as recipe operations: validation of their fields and running them on MeshData. Smooth, cast and
 // simple_deform only move vertices; weld, triangulate and edge_split change the faces (see mesh-restructure.js).
@@ -77,6 +87,22 @@ export function normalizeModifierEdit(edit, normalized, index, { finiteNumber, c
     case 'cast':
       normalized.factor = edit.factor === undefined ? 0.5 : finiteNumber(edit.factor, index, 'factor', { minimum: 0, maximum: 1 });
       normalized.size = edit.size === undefined ? 0 : finiteNumber(edit.size, index, 'size', { minimum: 0, maximum: 1e6 });
+      break;
+    case 'uv_warp':
+      normalized.offset = edit.offset === undefined ? [0, 0] : editVector2(edit.offset, index, 'offset', { finiteNumber });
+      normalized.scale = edit.scale === undefined
+        ? [1, 1]
+        : typeof edit.scale === 'number'
+          ? finiteNumber(edit.scale, index, 'scale', { minimum: -1000, maximum: 1000 })
+          : editVector2(edit.scale, index, 'scale', { finiteNumber });
+      normalized.rotation = edit.rotation === undefined ? 0 : finiteNumber(edit.rotation, index, 'rotation', { minimum: -3600, maximum: 3600 });
+      normalized.center = edit.center === undefined ? [0.5, 0.5] : editVector2(edit.center, index, 'center', { finiteNumber });
+      if (edit.group !== undefined) {
+        if (typeof edit.group !== 'string' || !VERTEX_GROUP_NAME_PATTERN.test(edit.group)) {
+          throw editField(index, 'group', edit.group, '1 to 48 letters, digits, dots, dashes or underscores naming a vertex group, such as "mask"');
+        }
+        normalized.group = edit.group;
+      }
       break;
   }
 }
@@ -218,6 +244,10 @@ export function runModifierEdit(mesh, edit, { maxVertices, maxFaces, resolveJoin
       return { mesh: withPositions(mesh, castPositions(mesh, edit)), result: {} };
     case 'simple_deform':
       return { mesh: withPositions(mesh, simpleDeformPositions(mesh, edit)), result: {} };
+    case 'uv_warp': {
+      const outcome = warpUv(mesh, edit);
+      return { mesh: outcome.mesh, result: { warpedCorners: outcome.warpedCorners } };
+    }
   }
   throw new TypeError(`Not a modifier: ${edit.op}`);
 }

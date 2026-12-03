@@ -13,6 +13,8 @@ import { recalculateNormals, setRecalcNormalsAccelerator } from '../src/mesh-nor
 import { mergeByDistance, setMergeByDistanceAccelerator } from '../src/mesh-ops.js';
 import { remeshMesh, setRemeshAccelerator } from '../src/mesh-remesh.js';
 import { setSubdivideAccelerator, subdivideMesh } from '../src/mesh-subdivide.js';
+import { setUvUnwrapAccelerator, unwrapUv } from '../src/mesh-uv.js';
+import { packUvIslands, projectUv, setUvPackAccelerator } from '../src/mesh-uv-project.js';
 import {
   decodeBevelResponse,
   decodeBvhResponse,
@@ -46,6 +48,8 @@ after(() => {
   setRecalcNormalsAccelerator(null);
   setDecimateAccelerator(null);
   setRemeshAccelerator(null);
+  setUvUnwrapAccelerator(null);
+  setUvPackAccelerator(null);
 });
 
 function buildUnitCubeMesh({ withAttributes = false, invertFirstTwoFaces = false } = {}) {
@@ -253,6 +257,8 @@ test('triangle-bvh and mesh-subdivide accelerator hooks validate inputs before d
   setRecalcNormalsAccelerator(null);
   setDecimateAccelerator(null);
   setRemeshAccelerator(null);
+  setUvUnwrapAccelerator(null);
+  setUvPackAccelerator(null);
 });
 
 test('built Native and WASM mesh kernels match JS geometry, attributes, BVH, weld, and normals when available', async () => {
@@ -534,6 +540,25 @@ test('built Native and WASM mesh kernels match JS geometry, attributes, BVH, wel
       assert.ok(meshSignedVolume(rsRem.mesh) > 0.5, `${name} remesh ${mode} volume`);
       assert.ok(maxPositionDelta(rsRem.mesh, jsRem.mesh) < 1e-4, `${name} remesh ${mode} positions`);
     }
+
+    const uvSphere = meshFromGeometry(sphere(16, 8));
+    for (const method of ['conformal', 'angle_based']) {
+      const jsUnwrap = unwrapUv(uvSphere, { method });
+      const rsUnwrap = kernel.unwrapUv(uvSphere, jsUnwrap.mesh.attributes.edge.seam.data, {
+        method,
+        margin: 0.01,
+        maxDistortion: 0.25,
+      });
+      assert.equal(rsUnwrap.islands, jsUnwrap.islands, `${name} unwrap ${method} islands`);
+      assert.equal(rsUnwrap.flipped, 0, `${name} unwrap ${method} flipped`);
+      assert.ok(Math.abs(rsUnwrap.utilization - jsUnwrap.utilization) < 1e-4, `${name} unwrap ${method} util`);
+    }
+
+    const projectedCube = projectUv(buildUnitCubeMesh(), { mode: 'cube', pack: false }).mesh;
+    const jsPack = packUvIslands(projectedCube, { shape: 'aabb', rotationMethod: 'axis_aligned' });
+    const rsPack = kernel.packUvIslands(projectedCube, { shape: 'aabb', rotationMethod: 'axis_aligned', margin: 0.01 });
+    assert.equal(rsPack.islands, jsPack.islands, `${name} pack islands`);
+    assert.ok(rsPack.utilization > 0.4, `${name} pack utilization`);
   }
 });
 
@@ -560,6 +585,9 @@ test('installNativeMeshKernelAccelerators routes dense bevel, mergeByDistance, n
   const jsRecalced = recalculateNormals(invertedSphere, { inside: false });
   const jsDecimated = decimateMesh(denseSphere, { ratio: 0.4 });
   const jsRemeshed = remeshMesh(denseSphere, { mode: 'voxel', resolution: 14 });
+  const jsUnwrapped = unwrapUv(denseSphere, { method: 'angle_based' });
+  const projectedCylinder = projectUv(meshFromGeometry(cylinder(16, 0, 1)), { mode: 'cylinder', pack: false }).mesh;
+  const jsPacked = packUvIslands(projectedCylinder, { shape: 'convex', rotationMethod: 'cardinal' });
 
   const installed = installNativeMeshKernelAccelerators();
   assert.equal(installed, true);
@@ -569,6 +597,8 @@ test('installNativeMeshKernelAccelerators routes dense bevel, mergeByDistance, n
     const accelRecalced = recalculateNormals(invertedSphere, { inside: false });
     const accelDecimated = decimateMesh(denseSphere, { ratio: 0.4 });
     const accelRemeshed = remeshMesh(denseSphere, { mode: 'voxel', resolution: 14 });
+    const accelUnwrapped = unwrapUv(denseSphere, { method: 'angle_based' });
+    const accelPacked = packUvIslands(projectedCylinder, { shape: 'convex', rotationMethod: 'cardinal' });
     assert.equal(accelBevel.mesh.vertexCount, jsBevel.mesh.vertexCount);
     assert.equal(accelBevel.mesh.faceCount, jsBevel.mesh.faceCount);
     assert.ok(maxPositionDelta(accelBevel.mesh, jsBevel.mesh) < 1e-5);
@@ -582,6 +612,9 @@ test('installNativeMeshKernelAccelerators routes dense bevel, mergeByDistance, n
     assert.equal(accelDecimated.reachedTarget, jsDecimated.reachedTarget);
     assert.equal(accelRemeshed.mesh.faceCount, jsRemeshed.mesh.faceCount);
     assert.ok(maxPositionDelta(accelRemeshed.mesh, jsRemeshed.mesh) < 1e-4);
+    assert.equal(accelUnwrapped.islands, jsUnwrapped.islands);
+    assert.equal(accelUnwrapped.flipped, 0);
+    assert.equal(accelPacked.islands, jsPacked.islands);
   } finally {
     setTriangleBvhAccelerator(null);
     setSubdivideAccelerator(null);
@@ -590,5 +623,7 @@ test('installNativeMeshKernelAccelerators routes dense bevel, mergeByDistance, n
     setRecalcNormalsAccelerator(null);
     setDecimateAccelerator(null);
     setRemeshAccelerator(null);
+    setUvUnwrapAccelerator(null);
+    setUvPackAccelerator(null);
   }
 });

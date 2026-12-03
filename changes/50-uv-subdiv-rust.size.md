@@ -1,0 +1,6 @@
+- entry:mesh: Adds ABF++ unwrap, exact convex and concave UV island packing, Smart UV projection, UV Warp modifier, and simple/boundary/UV subdivision modes.
+- entry:light-bake: Shares the updated UV unwrapping and exact island packing primitives imported via mesh-uv.
+- entry:light-bake-gpu: Shares the updated UV unwrapping and exact island packing primitives imported via mesh-uv.
+- entry:light-bake-gpu+lazy: Shares the updated UV unwrapping and exact island packing primitives imported via mesh-uv.
+- entry:wireframe-pass: Pulls mesh-recipe which now includes Smart UV projection, UV Warp modifier, ABF++ unwrap, exact island packing, and full subdivision modes.
+- scene:agent-scene+lazy: Includes the expanded mesh UV pipeline, Smart UV projection, UV Warp modifier, and subdivision modes alongside capability metadata.

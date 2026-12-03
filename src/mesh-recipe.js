@@ -16,14 +16,22 @@ import { normalizeMoveSelection, isElementMove, runElementMove } from './mesh-el
 import { loopCut, MAX_LOOP_CUTS } from './mesh-loopcut.js';
 import { CUT_OPERATIONS, normalizeCutEdit, runCutEdit, checkCutBudget } from './mesh-cut-edits.js';
 import { RESHAPE_OPERATIONS, normalizeReshapeEdit, runReshapeEdit, checkReshapeBudget } from './mesh-reshape-edits.js';
-import { unwrapUv } from './mesh-uv.js';
+import { unwrapUv, UV_UNWRAP_METHODS, UV_PACK_SHAPES, UV_ROTATION_METHODS } from './mesh-uv.js';
 import { projectUv, packUvIslands, UV_PROJECTION_MODES } from './mesh-uv-project.js';
 import { runKernel, KernelDeferred } from './kernel-offload.js';
 import { validateField } from './mesh-fields.js';
 import { setPosition, displaceMesh, DISPLACE_DIRECTIONS } from './mesh-field-edits.js';
 import { normalizeDisplaceSource } from './mesh-displace-keys.js';
 import { normalizeVertexColorEdit, normalizeVertexGroupEdit, setVertexColor, setVertexGroup } from './mesh-attribute-edits.js';
-import { subdivideMesh, subdivisionSize, MAX_SUBDIVISION_LEVELS, MAX_CREASE_SHARPNESS } from './mesh-subdivide.js';
+import {
+  subdivideMesh,
+  subdivisionSize,
+  MAX_SUBDIVISION_LEVELS,
+  MAX_CREASE_SHARPNESS,
+  SUBDIVIDE_MODES,
+  SUBDIVIDE_BOUNDARY_SMOOTH,
+  SUBDIVIDE_UV_SMOOTH,
+} from './mesh-subdivide.js';
 import { decimateMesh, DECIMATE_MODES, DECIMATE_DELIMITERS } from './mesh-decimate.js';
 import { isModifierOperation, normalizeModifierEdit, runModifierEdit } from './mesh-modifiers.js';
 import { sculptMesh, checkSculptBudget } from './mesh-sculpt.js';
@@ -363,6 +371,18 @@ export function normalizeMeshEdits(edits) {
         normalized.seams = edit.seams === undefined ? { angle: 60 } : editEdgeRule(edit.seams, index, 'seams', 'an edge rule such as { "angle": 60 } or { "boundaryOf": { "tag": "lid.cap" } }');
         normalized.margin = edit.margin === undefined ? 0.01 : finiteNumber(edit.margin, index, 'margin', { minimum: 0, maximum: 0.2 });
         normalized.maxDistortion = edit.maxDistortion === undefined ? 0.25 : finiteNumber(edit.maxDistortion, index, 'maxDistortion', { minimum: 0, maximum: 100 });
+        if (edit.method !== undefined) {
+          if (!UV_UNWRAP_METHODS.includes(edit.method)) throw editField(index, 'method', edit.method, `one of ${UV_UNWRAP_METHODS.join(', ')}`);
+          normalized.method = edit.method;
+        }
+        if (edit.shape !== undefined) {
+          if (!UV_PACK_SHAPES.includes(edit.shape)) throw editField(index, 'shape', edit.shape, `one of ${UV_PACK_SHAPES.join(', ')}`);
+          normalized.shape = edit.shape;
+        }
+        if (edit.rotationMethod !== undefined) {
+          if (!UV_ROTATION_METHODS.includes(edit.rotationMethod)) throw editField(index, 'rotationMethod', edit.rotationMethod, `one of ${UV_ROTATION_METHODS.join(', ')}`);
+          normalized.rotationMethod = edit.rotationMethod;
+        }
         break;
       case 'uv_project':
         if (!UV_PROJECTION_MODES.includes(edit.mode)) throw editField(index, 'mode', edit.mode, `one of ${UV_PROJECTION_MODES.join(', ')}`);
@@ -374,11 +394,28 @@ export function normalizeMeshEdits(edits) {
         normalized.rotate = edit.rotate ?? true;
         editBoolean(normalized.pack, index, 'pack');
         editBoolean(normalized.rotate, index, 'rotate');
+        if (edit.angleLimit !== undefined) normalized.angleLimit = finiteNumber(edit.angleLimit, index, 'angleLimit', { minimum: 1, maximum: 89 });
+        if (edit.shape !== undefined) {
+          if (!UV_PACK_SHAPES.includes(edit.shape)) throw editField(index, 'shape', edit.shape, `one of ${UV_PACK_SHAPES.join(', ')}`);
+          normalized.shape = edit.shape;
+        }
+        if (edit.rotationMethod !== undefined) {
+          if (!UV_ROTATION_METHODS.includes(edit.rotationMethod)) throw editField(index, 'rotationMethod', edit.rotationMethod, `one of ${UV_ROTATION_METHODS.join(', ')}`);
+          normalized.rotationMethod = edit.rotationMethod;
+        }
         break;
       case 'uv_pack':
         normalized.margin = edit.margin === undefined ? 0.01 : finiteNumber(edit.margin, index, 'margin', { minimum: 0, maximum: 0.2 });
         normalized.rotate = edit.rotate ?? true;
         editBoolean(normalized.rotate, index, 'rotate');
+        if (edit.shape !== undefined) {
+          if (!UV_PACK_SHAPES.includes(edit.shape)) throw editField(index, 'shape', edit.shape, `one of ${UV_PACK_SHAPES.join(', ')}`);
+          normalized.shape = edit.shape;
+        }
+        if (edit.rotationMethod !== undefined) {
+          if (!UV_ROTATION_METHODS.includes(edit.rotationMethod)) throw editField(index, 'rotationMethod', edit.rotationMethod, `one of ${UV_ROTATION_METHODS.join(', ')}`);
+          normalized.rotationMethod = edit.rotationMethod;
+        }
         break;
       case 'subdivide':
         if (!Number.isInteger(edit.levels ?? 1) || (edit.levels ?? 1) < 1 || (edit.levels ?? 1) > MAX_SUBDIVISION_LEVELS) {
@@ -392,6 +429,18 @@ export function normalizeMeshEdits(edits) {
             : finiteNumber(edit.sharpness, index, 'sharpness', { minimum: 0, maximum: MAX_CREASE_SHARPNESS, exclusiveMinimum: true });
         } else if (edit.sharpness !== undefined) {
           throw editField(index, 'sharpness', edit.sharpness, 'left out unless a crease rule is given, such as "crease": { "angle": 60 }');
+        }
+        if (edit.mode !== undefined) {
+          if (!SUBDIVIDE_MODES.includes(edit.mode)) throw editField(index, 'mode', edit.mode, `one of ${SUBDIVIDE_MODES.join(', ')}`);
+          normalized.mode = edit.mode;
+        }
+        if (edit.uvSmooth !== undefined) {
+          if (!SUBDIVIDE_UV_SMOOTH.includes(edit.uvSmooth)) throw editField(index, 'uvSmooth', edit.uvSmooth, `one of ${SUBDIVIDE_UV_SMOOTH.join(', ')}`);
+          normalized.uvSmooth = edit.uvSmooth;
+        }
+        if (edit.boundarySmooth !== undefined) {
+          if (!SUBDIVIDE_BOUNDARY_SMOOTH.includes(edit.boundarySmooth)) throw editField(index, 'boundarySmooth', edit.boundarySmooth, `one of ${SUBDIVIDE_BOUNDARY_SMOOTH.join(', ')}`);
+          normalized.boundarySmooth = edit.boundarySmooth;
         }
         break;
       case 'set_position':
@@ -669,7 +718,14 @@ function runEdit(current, edit, index, { resolveCutter, resolveHeight, resolveJo
   if (edit.op === 'subdivide') {
     let subdivided;
     try {
-      subdivided = subdivideMesh(current, { levels: edit.levels, crease: edit.crease, sharpness: edit.sharpness });
+      subdivided = subdivideMesh(current, {
+        levels: edit.levels,
+        crease: edit.crease,
+        sharpness: edit.sharpness,
+        mode: edit.mode,
+        uvSmooth: edit.uvSmooth,
+        boundarySmooth: edit.boundarySmooth,
+      });
     } catch (error) {
       throw editFailure(error, index, `subdivide`);
     }

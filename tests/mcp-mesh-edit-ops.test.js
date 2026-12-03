@@ -184,3 +184,23 @@ test('mesh_edit passes decimate planar/unsubdivide and remesh modes through clea
   assert.equal(remeshed.isError, undefined, remeshed.content?.[0]?.text);
   assert.ok(remeshed.structuredContent.mesh.counts.faces >= 6);
 });
+
+test('mesh_edit passes new UV pipeline, smart projection, uv_warp, and subdivide options', async context => {
+  const client = await connect(context);
+  await client.callTool({ name: 'scene_create', arguments: { recipe: meshRecipe([]) } });
+  const projected = await client.callTool({
+    name: 'mesh_edit',
+    arguments: {
+      sessionId: SESSION_ID,
+      expectedRevision: 0,
+      geometry: 'm',
+      edits: [
+        { op: 'subdivide', levels: 1, mode: 'simple', boundarySmooth: 'all' },
+        { op: 'uv_project', mode: 'smart', angleLimit: 60, shape: 'concave' },
+        { op: 'uv_warp', offset: [0.05, 0.05], scale: [0.8, 0.8] },
+      ],
+    },
+  });
+  assert.equal(projected.isError, undefined, projected.content?.[0]?.text);
+  assert.equal(projected.structuredContent.mesh.counts.faces, 24);
+});

@@ -1,14 +1,17 @@
 import { createMeshData, deriveEdges } from './mesh-data.js';
 import { selectEdges, edgeFaces } from './mesh-bevel.js';
+import { UnionFind } from './mesh-topology.js';
 import { requireFiniteInRange } from './modeling-limits.js';
 
-// Catmull-Clark subdivision with semi-sharp creases, on the rules Pixar published and OpenSubdiv implements
-// (Sdc::Crease, "uniform" creasing): a crease of sharpness s acts fully sharp for s levels, and a fraction blends the
-// smooth and sharp rules. Boundary edges are infinitely sharp, and a boundary vertex with one face stays a corner.
-// Each level turns every n-gon into n quads, so the new face k is the old corner k.
+// Catmull-Clark and Simple subdivision with semi-sharp creases, optional boundary smoothing (`keep_corners` / `all`),
+// and UV smoothing modes (`linear` / `keep_corners` / `all`). Each level turns every n-gon into n quads, so the new
+// face k is the old corner k.
 
 export const MAX_SUBDIVISION_LEVELS = 4;
 export const MAX_CREASE_SHARPNESS = 10;
+export const SUBDIVIDE_MODES = Object.freeze(['catmull_clark', 'simple']);
+export const SUBDIVIDE_BOUNDARY_SMOOTH = Object.freeze(['keep_corners', 'all']);
+export const SUBDIVIDE_UV_SMOOTH = Object.freeze(['linear', 'keep_corners', 'all']);
 
 
 /** Counts after `levels` levels, from counts alone, so a budget can be checked before anything is allocated. */
@@ -150,7 +153,7 @@ function vertexNeighborhoods(level, faceCentroids, sharpness) {
   return { faceSum, midpointSum, sharpNeighborSum, faceTotal, edgeTotal, sharpTotal, sharpnessSum };
 }
 
-function vertexPoints(level, faceCentroids, sharpness) {
+function vertexPoints(level, faceCentroids, sharpness, boundarySmoothAll = false) {
   const { positions, vertexCount } = level;
   const sums = vertexNeighborhoods(level, faceCentroids, sharpness);
   const points = new Float64Array(vertexCount * 3);
@@ -162,7 +165,7 @@ function vertexPoints(level, faceCentroids, sharpness) {
       points.set(positions.subarray(vertex * 3, vertex * 3 + 3), vertex * 3);
       continue;
     }
-    const isCorner = sharpCount >= 3 || (sharpCount === 2 && sums.faceTotal[vertex] === 1 && valence === 2);
+    const isCorner = sharpCount >= 3 || (!boundarySmoothAll && sharpCount === 2 && sums.faceTotal[vertex] === 1 && valence === 2);
     const isCrease = sharpCount === 2 && !isCorner;
     const blend = sharpCount >= 2 ? sums.sharpnessSum[vertex] / sharpCount : 0;
     for (let axis = 0; axis < 3; axis++) {
@@ -179,12 +182,172 @@ function vertexPoints(level, faceCentroids, sharpness) {
   return points;
 }
 
-// Corner attributes: floats blend linearly (UVs, colours), integer values copy from the corner they come from.
-function refineCornerAttributes(level, attributes) {
+function sameUvCorner(source, first, second) {
+  return Math.abs(source[first * 2] - source[second * 2]) <= 1e-6 && Math.abs(source[first * 2 + 1] - source[second * 2 + 1]) <= 1e-6;
+}
+
+function refineUvSmoothColumn(level, source, uvSmooth) {
+  const { cornerCount, faceCount, faceOffsets, cornerVertices, cornerEdges, edgeCount } = level;
+  const nextCorner = new Uint32Array(cornerCount);
+  const previousCorner = new Uint32Array(cornerCount);
+  for (let face = 0; face < faceCount; face++) {
+    const start = faceOffsets[face];
+    const end = faceOffsets[face + 1];
+    for (let corner = start; corner < end; corner++) {
+      nextCorner[corner] = corner + 1 === end ? start : corner + 1;
+      previousCorner[corner] = corner === start ? end - 1 : corner - 1;
+    }
+  }
+  const edgeCorners = Array.from({ length: edgeCount }, () => []);
+  for (let corner = 0; corner < cornerCount; corner++) edgeCorners[cornerEdges[corner]].push(corner);
+  const groups = new UnionFind(cornerCount);
+  for (const cornersOnEdge of edgeCorners) {
+    if (cornersOnEdge.length !== 2) continue;
+    const [first, second] = cornersOnEdge;
+    if (cornerVertices[first] === cornerVertices[second]) continue;
+    if (sameUvCorner(source, first, nextCorner[second]) && sameUvCorner(source, nextCorner[first], second)) {
+      groups.union(first, nextCorner[second]);
+      groups.union(nextCorner[first], second);
+    }
+  }
+  const rootToVertex = new Int32Array(cornerCount).fill(-1);
+  const uvPositions = [];
+  const cornerUvVertex = new Uint32Array(cornerCount);
+  for (let corner = 0; corner < cornerCount; corner++) {
+    const root = groups.find(corner);
+    if (rootToVertex[root] === -1) {
+      rootToVertex[root] = uvPositions.length;
+      uvPositions.push([source[corner * 2], source[corner * 2 + 1]]);
+    }
+    cornerUvVertex[corner] = rootToVertex[root];
+  }
+  const uvVertexCount = uvPositions.length;
+  const uvFacePoints = Array.from({ length: faceCount }, (_, face) => {
+    const start = faceOffsets[face];
+    const end = faceOffsets[face + 1];
+    let sumU = 0;
+    let sumV = 0;
+    for (let corner = start; corner < end; corner++) {
+      sumU += source[corner * 2];
+      sumV += source[corner * 2 + 1];
+    }
+    const size = end - start;
+    return [sumU / size, sumV / size];
+  });
+  const edgeLookup = new Map();
+  const uvEdges = [];
+  const cornerUvEdge = new Int32Array(cornerCount).fill(-1);
+  for (let face = 0; face < faceCount; face++) {
+    const start = faceOffsets[face];
+    const end = faceOffsets[face + 1];
+    for (let corner = start; corner < end; corner++) {
+      const vertexA = cornerUvVertex[corner];
+      const vertexB = cornerUvVertex[nextCorner[corner]];
+      if (vertexA === vertexB) continue;
+      const [low, high] = vertexA < vertexB ? [vertexA, vertexB] : [vertexB, vertexA];
+      const key = `${low},${high}`;
+      let edgeIndex = edgeLookup.get(key);
+      if (edgeIndex === undefined) {
+        edgeIndex = uvEdges.length;
+        edgeLookup.set(key, edgeIndex);
+        uvEdges.push({ first: low, second: high, firstFace: face, secondFace: face, uses: 1 });
+      } else {
+        const info = uvEdges[edgeIndex];
+        if (info.uses === 1) info.secondFace = face;
+        info.uses++;
+      }
+      cornerUvEdge[corner] = edgeIndex;
+    }
+  }
+  const uvEdgePoints = uvEdges.map(info => {
+    const pointA = uvPositions[info.first];
+    const pointB = uvPositions[info.second];
+    if (info.uses === 2) {
+      const faceA = uvFacePoints[info.firstFace];
+      const faceB = uvFacePoints[info.secondFace];
+      return [(pointA[0] + pointB[0] + faceA[0] + faceB[0]) * 0.25, (pointA[1] + pointB[1] + faceA[1] + faceB[1]) * 0.25];
+    }
+    return [(pointA[0] + pointB[0]) * 0.5, (pointA[1] + pointB[1]) * 0.5];
+  });
+  const faceSumU = new Float64Array(uvVertexCount);
+  const faceSumV = new Float64Array(uvVertexCount);
+  const faceTotal = new Uint32Array(uvVertexCount);
+  const midSumU = new Float64Array(uvVertexCount);
+  const midSumV = new Float64Array(uvVertexCount);
+  const valence = new Uint32Array(uvVertexCount);
+  const boundarySumU = new Float64Array(uvVertexCount);
+  const boundarySumV = new Float64Array(uvVertexCount);
+  const boundaryCount = new Uint32Array(uvVertexCount);
+  for (let face = 0; face < faceCount; face++) {
+    for (let corner = faceOffsets[face]; corner < faceOffsets[face + 1]; corner++) {
+      const uvVertex = cornerUvVertex[corner];
+      faceSumU[uvVertex] += uvFacePoints[face][0];
+      faceSumV[uvVertex] += uvFacePoints[face][1];
+      faceTotal[uvVertex]++;
+    }
+  }
+  for (const info of uvEdges) {
+    const isBoundary = info.uses !== 2;
+    for (const [uvVertex, otherVertex] of [[info.first, info.second], [info.second, info.first]]) {
+      valence[uvVertex]++;
+      midSumU[uvVertex] += (uvPositions[uvVertex][0] + uvPositions[otherVertex][0]) * 0.5;
+      midSumV[uvVertex] += (uvPositions[uvVertex][1] + uvPositions[otherVertex][1]) * 0.5;
+      if (isBoundary) {
+        boundaryCount[uvVertex]++;
+        boundarySumU[uvVertex] += uvPositions[otherVertex][0];
+        boundarySumV[uvVertex] += uvPositions[otherVertex][1];
+      }
+    }
+  }
+  const smoothed = uvPositions.map((position, uvVertex) => {
+    const vertexValence = valence[uvVertex];
+    if (vertexValence === 0) return position;
+    const boundaryEdges = boundaryCount[uvVertex];
+    if (boundaryEdges === 0) {
+      const faceDivisor = Math.max(faceTotal[uvVertex], 1);
+      const faceAvgU = faceSumU[uvVertex] / faceDivisor;
+      const faceAvgV = faceSumV[uvVertex] / faceDivisor;
+      const midAvgU = midSumU[uvVertex] / vertexValence;
+      const midAvgV = midSumV[uvVertex] / vertexValence;
+      return [(faceAvgU + 2 * midAvgU + (vertexValence - 3) * position[0]) / vertexValence, (faceAvgV + 2 * midAvgV + (vertexValence - 3) * position[1]) / vertexValence];
+    }
+    const pinCorner = uvSmooth === 'keep_corners'
+      ? (boundaryEdges !== 2 || (faceTotal[uvVertex] === 1 && vertexValence === 2))
+      : boundaryEdges !== 2;
+    return pinCorner ? position : [(6 * position[0] + boundarySumU[uvVertex]) * 0.125, (6 * position[1] + boundarySumV[uvVertex]) * 0.125];
+  });
+  const next = new Float32Array(cornerCount * 4 * 2);
+  for (let face = 0; face < faceCount; face++) {
+    const center = uvFacePoints[face];
+    for (let corner = faceOffsets[face]; corner < faceOffsets[face + 1]; corner++) {
+      const base = corner * 4 * 2;
+      const here = smoothed[cornerUvVertex[corner]];
+      const nextEdgePoint = cornerUvEdge[corner] !== -1 ? uvEdgePoints[cornerUvEdge[corner]] : here;
+      const prevEdgeIndex = cornerUvEdge[previousCorner[corner]];
+      const prevEdgePoint = prevEdgeIndex !== -1 ? uvEdgePoints[prevEdgeIndex] : here;
+      next[base] = here[0];
+      next[base + 1] = here[1];
+      next[base + 2] = nextEdgePoint[0];
+      next[base + 3] = nextEdgePoint[1];
+      next[base + 4] = center[0];
+      next[base + 5] = center[1];
+      next[base + 6] = prevEdgePoint[0];
+      next[base + 7] = prevEdgePoint[1];
+    }
+  }
+  return next;
+}
+
+// Corner attributes: floats blend linearly (or Catmull-Clark UV smooth when selected), integer values copy.
+function refineCornerAttributes(level, attributes, uvSmooth = 'linear') {
   const refined = {};
   const { faceOffsets, faceCount } = level;
   for (const [name, attribute] of Object.entries(attributes)) {
     const { data, size } = attribute;
+    if (name === 'uv' && size === 2 && uvSmooth !== 'linear' && data instanceof Float32Array) {
+      refined[name] = { data: refineUvSmoothColumn(level, data, uvSmooth), size };
+      continue;
+    }
     const blends = data instanceof Float32Array;
     const next = new data.constructor(level.cornerCount * 4 * size);
     for (let face = 0; face < faceCount; face++) {
@@ -321,13 +484,31 @@ function refineTopology(level, faceCentroids, edgePositions, vertexPositions) {
   return { positions, faceOffsets: nextFaceOffsets, cornerVertices: nextCorners };
 }
 
-function refineLevel(level) {
+function simpleEdgeMidpoints(level) {
+  const { positions, edgeVertices, edgeCount } = level;
+  const points = new Float64Array(edgeCount * 3);
+  for (let edge = 0; edge < edgeCount; edge++) {
+    const first = edgeVertices[edge * 2] * 3;
+    const second = edgeVertices[edge * 2 + 1] * 3;
+    for (let axis = 0; axis < 3; axis++) points[edge * 3 + axis] = (positions[first + axis] + positions[second + axis]) * 0.5;
+  }
+  return points;
+}
+
+function refineLevel(level, { simple = false, boundarySmoothAll = false, uvSmooth = 'linear' } = {}) {
   const centroids = facePoints(level);
-  const adjacency = edgeAdjacency(level);
-  const sharpness = effectiveSharpness(level, adjacency);
-  const topology = refineTopology(
-    level, centroids, edgePoints(level, centroids, adjacency, sharpness), vertexPoints(level, centroids, sharpness),
-  );
+  let refinedEdges;
+  let refinedVertices;
+  if (simple) {
+    refinedEdges = simpleEdgeMidpoints(level);
+    refinedVertices = Float64Array.from(level.positions);
+  } else {
+    const adjacency = edgeAdjacency(level);
+    const sharpness = effectiveSharpness(level, adjacency);
+    refinedEdges = edgePoints(level, centroids, adjacency, sharpness);
+    refinedVertices = vertexPoints(level, centroids, sharpness, boundarySmoothAll);
+  }
+  const topology = refineTopology(level, centroids, refinedEdges, refinedVertices);
   const edges = deriveEdges(topology.positions.length / 3, topology.faceOffsets, topology.cornerVertices);
   const next = {
     ...topology,
@@ -343,7 +524,7 @@ function refineLevel(level) {
   next.attributes = {
     point: refinePointAttributes(level, level.attributes.point ?? {}),
     face: refineFaceAttributes(level, level.attributes.face),
-    corner: refineCornerAttributes(level, level.attributes.corner),
+    corner: refineCornerAttributes(level, level.attributes.corner, uvSmooth),
     edge: edgeData.attributes,
   };
   return next;
@@ -357,16 +538,17 @@ export function setSubdivideAccelerator(accelerator) {
 }
 
 /**
- * Subdivide `levels` times. `creaseRule` is an edge rule (see selectEdges) and `sharpness` the crease strength from 0
- * to 10 (a crease holds for that many levels). Faces keep their tags, corner attributes such as uv blend linearly,
- * and edge attributes follow each half of a split edge. Point attributes carry over: an edge point averages its two
- * ends and a face point its corners (integer and boolean values take the first source).
+ * Subdivide `levels` times. Supports `mode` (`catmull_clark` default, or `simple`), `crease`/`sharpness` (0 to 10),
+ * `boundarySmooth` (`keep_corners` default, or `all`), and `uvSmooth` (`linear` default, `keep_corners`, or `all`).
  */
-export function subdivideMesh(mesh, { levels = 1, crease, sharpness = MAX_CREASE_SHARPNESS } = {}) {
+export function subdivideMesh(mesh, { levels = 1, crease, sharpness = MAX_CREASE_SHARPNESS, mode = 'catmull_clark', uvSmooth = 'linear', boundarySmooth = 'keep_corners' } = {}) {
   requireFiniteInRange('subdivideMesh', 'levels', levels, 1, MAX_SUBDIVISION_LEVELS, true);
   requireFiniteInRange('subdivideMesh', 'sharpness', sharpness, 0, MAX_CREASE_SHARPNESS);
+  if (!SUBDIVIDE_MODES.includes(mode)) throw new RangeError(`subdivideMesh: mode was ${mode}; pass one of ${SUBDIVIDE_MODES.join(', ')}.`);
+  if (!SUBDIVIDE_UV_SMOOTH.includes(uvSmooth)) throw new RangeError(`subdivideMesh: uvSmooth was ${uvSmooth}; pass one of ${SUBDIVIDE_UV_SMOOTH.join(', ')}.`);
+  if (!SUBDIVIDE_BOUNDARY_SMOOTH.includes(boundarySmooth)) throw new RangeError(`subdivideMesh: boundarySmooth was ${boundarySmooth}; pass one of ${SUBDIVIDE_BOUNDARY_SMOOTH.join(', ')}.`);
   const initialSharpness = creaseSharpness(mesh, crease, sharpness);
-  let level = subdivideAccelerator?.(mesh, { levels, edgeSharpness: initialSharpness });
+  let level = subdivideAccelerator?.(mesh, { levels, edgeSharpness: initialSharpness, mode, uvSmooth, boundarySmooth });
   if (level) return level;
   level = {
     positions: Float64Array.from(mesh.positions),
@@ -376,7 +558,8 @@ export function subdivideMesh(mesh, { levels = 1, crease, sharpness = MAX_CREASE
     edgeSharpness: initialSharpness,
     attributes: mesh.attributes,
   };
-  for (let step = 0; step < levels; step++) level = refineLevel(level);
+  const stepOptions = { simple: mode === 'simple', boundarySmoothAll: boundarySmooth === 'all', uvSmooth };
+  for (let step = 0; step < levels; step++) level = refineLevel(level, stepOptions);
   return createMeshData({
     positions: Float32Array.from(level.positions),
     faceOffsets: level.faceOffsets,

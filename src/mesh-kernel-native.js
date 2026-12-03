@@ -12,6 +12,8 @@ import {
   decodeMeshResponse,
   decodeRecalcNormalsResponse,
   decodeRemeshResponse,
+  decodeUvPackResponse,
+  decodeUvUnwrapResponse,
   decodeValidateResponse,
   encodeBevelRequest,
   encodeBvhRequest,
@@ -20,6 +22,8 @@ import {
   encodeRecalcNormalsRequest,
   encodeRemeshRequest,
   encodeSubdivideRequest,
+  encodeUvPackRequest,
+  encodeUvUnwrapRequest,
   encodeValidateRequest,
 } from './mesh-kernel-codec.js';
 import { createWasmMeshKernelSync } from './mesh-kernel-wasm.js';
@@ -30,6 +34,8 @@ import { setMergeByDistanceAccelerator } from './mesh-ops.js';
 import { setRemeshAccelerator } from './mesh-remesh.js';
 import { setTriangleBvhAccelerator } from './triangle-bvh.js';
 import { setSubdivideAccelerator, subdivisionSize } from './mesh-subdivide.js';
+import { setUvUnwrapAccelerator } from './mesh-uv.js';
+import { setUvPackAccelerator } from './mesh-uv-project.js';
 
 const BINARY_NAME = process.platform === 'win32' ? 'crucible-mesh-kernel.exe' : 'crucible-mesh-kernel';
 const RUST_SOURCE_FILES = Object.freeze([
@@ -43,6 +49,7 @@ const RUST_SOURCE_FILES = Object.freeze([
   'normals.rs',
   'remesh.rs',
   'subdivide.rs',
+  'uv.rs',
   'weld.rs',
 ]);
 const MAX_SUBPROCESS_BUFFER_BYTES = 128 * 1024 * 1024;
@@ -53,6 +60,8 @@ const SUBPROCESS_MERGE_THRESHOLD_VERTICES = 65_536;
 const SUBPROCESS_NORMALS_THRESHOLD_FACES = 50_000;
 const SUBPROCESS_DECIMATE_THRESHOLD_TRIANGLES = 50_000;
 const SUBPROCESS_REMESH_THRESHOLD_CELLS = 262_144;
+const SUBPROCESS_UV_UNWRAP_THRESHOLD_FACES = 4096;
+const SUBPROCESS_UV_PACK_THRESHOLD_ISLANDS = 64;
 const WASM_BVH_THRESHOLD_TRIANGLES = 1024;
 const WASM_SUBDIVIDE_THRESHOLD_CORNERS = 8192;
 const WASM_BEVEL_THRESHOLD_WORK = 2048;
@@ -60,6 +69,8 @@ const WASM_MERGE_THRESHOLD_VERTICES = 2048;
 const WASM_NORMALS_THRESHOLD_FACES = 256;
 const WASM_DECIMATE_THRESHOLD_TRIANGLES = 256;
 const WASM_REMESH_THRESHOLD_CELLS = 1024;
+const WASM_UV_UNWRAP_THRESHOLD_FACES = 64;
+const WASM_UV_PACK_THRESHOLD_ISLANDS = 2;
 
 function defaultRootDirectory() {
   try {
@@ -154,8 +165,8 @@ export function createNativeMeshKernel({
       if (!stdout) return null;
       return decodeBvhResponse(stdout, positions, indices);
     },
-    subdivideMesh(mesh, { levels = 1, edgeSharpness = null } = {}) {
-      const stdout = invokeNative(encodeSubdivideRequest(mesh, levels, edgeSharpness));
+    subdivideMesh(mesh, { levels = 1, edgeSharpness = null, mode = 'catmull_clark', uvSmooth = 'linear', boundarySmooth = 'keep_corners' } = {}) {
+      const stdout = invokeNative(encodeSubdivideRequest(mesh, levels, edgeSharpness, { mode, uvSmooth, boundarySmooth }));
       if (!stdout) return null;
       return decodeMeshResponse(stdout);
     },
@@ -188,6 +199,16 @@ export function createNativeMeshKernel({
       const stdout = invokeNative(encodeRemeshRequest(mesh, options));
       if (!stdout) return null;
       return decodeRemeshResponse(stdout);
+    },
+    unwrapUv(mesh, seamMask, options = {}) {
+      const stdout = invokeNative(encodeUvUnwrapRequest(mesh, seamMask, options));
+      if (!stdout) return null;
+      return decodeUvUnwrapResponse(stdout);
+    },
+    packUvIslands(mesh, options = {}) {
+      const stdout = invokeNative(encodeUvPackRequest(mesh, options));
+      if (!stdout) return null;
+      return decodeUvPackResponse(stdout);
     },
   };
 }
@@ -278,6 +299,24 @@ export function installNativeMeshKernelAccelerators(options = {}) {
           return null;
         }
       });
+      setUvUnwrapAccelerator((mesh, seamMask, uvOptions = {}) => {
+        const needsExact = uvOptions.method === 'angle_based' || (uvOptions.shape && uvOptions.shape !== 'aabb');
+        if (mesh.faceCount < WASM_UV_UNWRAP_THRESHOLD_FACES && !needsExact) return null;
+        try {
+          return wasmKernel.unwrapUv(mesh, seamMask, uvOptions);
+        } catch {
+          return null;
+        }
+      });
+      setUvPackAccelerator((mesh, packOptions = {}) => {
+        const needsExact = packOptions.shape && packOptions.shape !== 'aabb';
+        if ((packOptions.islandCount ?? 0) < WASM_UV_PACK_THRESHOLD_ISLANDS && !needsExact) return null;
+        try {
+          return wasmKernel.packUvIslands(mesh, packOptions);
+        } catch {
+          return null;
+        }
+      });
       return true;
     } catch {
       // Fall through to native CLI executable if WASM cannot instantiate.
@@ -344,6 +383,26 @@ export function installNativeMeshKernelAccelerators(options = {}) {
     }
     try {
       return kernel.remeshMesh(mesh, remeshOptions);
+    } catch {
+      return null;
+    }
+  });
+  setUvUnwrapAccelerator((mesh, seamMask, uvOptions = {}) => {
+    if (mesh.faceCount < SUBPROCESS_UV_UNWRAP_THRESHOLD_FACES) {
+      return null;
+    }
+    try {
+      return kernel.unwrapUv(mesh, seamMask, uvOptions);
+    } catch {
+      return null;
+    }
+  });
+  setUvPackAccelerator((mesh, packOptions = {}) => {
+    if ((packOptions.islandCount ?? 0) < SUBPROCESS_UV_PACK_THRESHOLD_ISLANDS) {
+      return null;
+    }
+    try {
+      return kernel.packUvIslands(mesh, packOptions);
     } catch {
       return null;
     }

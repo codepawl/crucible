@@ -643,20 +643,20 @@ const stackNodes = [
     profile: bounded(0, 1).optional().describe('0 flat, 0.5 round (default), 1 boxy.'),
     clampOverlap: z.boolean().optional().describe('Shrink width so neighbouring bevels cannot cross. Defaults to true; the result reports clamped.'),
   }),
-  z.strictObject({
+  z.looseObject({
     op: z.literal('uv_unwrap'),
-    seams: z.record(z.string(), z.unknown()).optional().describe('Edge rule for seams, the same rules as bevel. Defaults to {"angle":60}. Extra cuts are added where an island would not lie flat.'),
-    margin: bounded(0, 0.2).optional().describe('Gap between islands and around the square, as a fraction of it. Defaults to 0.01.'),
-    maxDistortion: bounded(0, 100).optional().describe('Islands stretching more than this (mean |area ratio - 1|) are split into charts by facing axis. Defaults to 0.25.'),
-  }).describe('Conformal UV unwrap and pack into 0..1. Put last or as the final stack node.'),
-  z.strictObject({ op: z.literal('uv_project'), mode: z.enum(['cube', 'cylinder', 'sphere']), axis: z.enum(['x', 'y', 'z']).optional(), pack: z.boolean().optional(), margin: bounded(0, 0.2).optional(), rotate: z.boolean().optional() }).describe('Cube, cylinder or sphere uv projection, packed into 0..1. Detail: scene_capabilities meshUv.'),
-  z.strictObject({ op: z.literal('uv_pack'), margin: bounded(0, 0.2).optional(), rotate: z.boolean().optional() }).describe('Pack the existing uv islands into 0..1 with one scale.'),
-  z.strictObject({
+    seams: z.record(z.string(), z.unknown()).optional().describe('Edge rule for seams, defaults to {"angle":60}.'),
+    margin: bounded(0, 0.2).optional().describe('Gap between islands (0..0.2).'),
+    maxDistortion: bounded(0, 100).optional().describe('Split threshold (default 0.25).'),
+  }).describe('UV unwrap.'),
+  z.looseObject({ op: z.literal('uv_project'), mode: z.enum(['cube', 'cylinder', 'sphere', 'smart']), axis: z.enum(['x', 'y', 'z']).optional(), pack: z.boolean().optional(), margin: bounded(0, 0.2).optional(), rotate: z.boolean().optional() }).describe('UV projection.'),
+  z.looseObject({ op: z.literal('uv_pack'), margin: bounded(0, 0.2).optional(), rotate: z.boolean().optional() }).describe('Pack UV islands.'),
+  z.looseObject({
     op: z.literal('subdivide'),
-    levels: z.number().int().min(1).max(4).optional().describe('Catmull-Clark levels; each multiplies the faces by about 4 (n-gons become n quads). Defaults to 1.'),
-    crease: z.record(z.string(), z.unknown()).optional().describe('Edge rule for creased edges, the same rules as bevel: {"angle":60} keeps the rims of a cylinder sharp. Boundary edges are always sharp.'),
-    sharpness: bounded(0, 10).optional().describe('Crease strength, only with crease. A crease stays fully sharp for that many levels and a fraction blends smooth and sharp. Defaults to 10, sharp at every level.'),
-  }).describe('Catmull-Clark subdivision with semi-sharp creases. Faces keep their tags and corner attributes such as uv blend linearly. Put it before uv_unwrap. Check the budget: 3 levels make 64 times the faces.'),
+    levels: z.number().int().min(1).max(4).optional().describe('Levels 1..4; mode, uvSmooth, boundarySmooth in docs/mesh.md.'),
+    crease: z.record(z.string(), z.unknown()).optional().describe('Edge rule for creased edges.'),
+    sharpness: bounded(0, 10).optional().describe('Crease strength 0..10.'),
+  }).describe('Subdivision.'),
   z.looseObject({
     op: z.literal('decimate'),
     mode: z.enum(['collapse', 'planar', 'unsubdivide']).optional().describe('Mode (default collapse); also angleLimit, delimit, allBoundaries, iterations (docs/mesh.md).'),
