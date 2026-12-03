@@ -3,7 +3,7 @@
 This ledger compares Crucible with each feature in the [Blender 5.2 manual](https://docs.blender.org/manual/en/latest/).
 It is the record for the goal in `docs/goal.md`. Use `npm run parity` to print the coverage of each section.
 
-Modifier coverage (rows under `Modeling > Modifiers`, from `npm run parity`): 12 done, 29 partial, 12 missing and 8 out of scope, 8 of the done rows compared with Blender, 23% of the in-scope rows done.
+Modifier coverage (rows under `Modeling > Modifiers`, from `npm run parity`): 13 done, 28 partial, 12 missing and 8 out of scope, 9 of the done rows compared with Blender, 25% of the in-scope rows done.
 
 ## How to read it
 
@@ -71,8 +71,8 @@ To move to a new Blender release, run `node scripts/parity-manual-snapshot.mjs`.
 | Modeling > Modifiers > Edit > Vertex Weight Proximity Modifier | missing | No vertex groups in recipes. | | #46 |
 | Modeling > Modifiers > Generate > Array Modifier | done | Stack node with count, offset, relative offset and merge. | [mesh-stack](../tests/mesh-stack.test.js), [Blender results](../tests/fixtures/blender/golden.json) | |
 | Modeling > Modifiers > Generate > Array (Legacy) Modifier | out of scope | The Array Modifier row replaces it. | | |
-| Modeling > Modifiers > Generate > Bevel Modifier | done | Stack node and edit, with segments, profile and overlap clamp, on edges only. | [mesh-bevel](../tests/mesh-bevel.test.js), [Blender results](../tests/fixtures/blender/golden.json) | |
-| Modeling > Modifiers > Generate > Boolean Modifier | partial | Manifold boolean as an edit. It is not a stack node. | [mesh-boolean](../tests/mesh-boolean.test.js), [Blender results](../tests/fixtures/blender/golden.json) | |
+| Modeling > Modifiers > Generate > Bevel Modifier | done | Stack node and edit on edges or vertices, with segments, superellipse profile, overlap clamp, quad-grid or cutoff corners, offset types, outer/inner miters, edge bevel weights, and seam/sharp markings. | [mesh-bevel](../tests/mesh-bevel.test.js), [Blender results](../tests/fixtures/blender/golden.json) | |
+| Modeling > Modifiers > Generate > Boolean Modifier | done | Manifold boolean as an edit and as a non-destructive stack node (`union`, `difference`, `intersect`), taking inline primitives or recipe geometry references. | [mesh-boolean](../tests/mesh-boolean.test.js), [mesh-stack](../tests/mesh-stack.test.js), [Blender results](../tests/fixtures/blender/golden.json) | |
 | Modeling > Modifiers > Generate > Build Modifier | partial | `build` edit and stack node: faces appear over `start` and `length` frames in index, seeded random or along-axis order, with `reverse`. Works on recipe and imported meshes. No order by field, and no `frame` link to the film clock (pass the frame). Not compared against Blender output. | [mesh-build](../tests/mesh-build-modifier.test.js) | #704 |
 | Modeling > Modifiers > Generate > Curve to Tube Modifier | partial | `tube` and `curve` are geometry types, and `curve` has a taper and custom profile. Neither is a stack node. | [curve-text](../tests/curve-text.test.js), [Blender comparison](../tests/blender-curve-text.test.js) | #45 |
 | Modeling > Modifiers > Generate > Decimate Modifier | partial | Collapse mode as `decimate` with a ratio, keeping open boundaries and tag borders; `generateMeshLods`, `generateGeometryLods` and `generateAssetLods` make levels with a measured error. Unsubdivide and planar modes, vertex-group weighting and symmetry are missing. Compared with Blender on 4 shared fixtures by volume, area and Hausdorff distance. | [blender golden](../tests/blender-golden.test.js), [decimate](../tests/mesh-decimate.test.js) | #40 |

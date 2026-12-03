@@ -1,10 +1,12 @@
 // Pure WebAssembly runner for the Rust mesh kernel (works in Node and browser Workers).
 import {
+  decodeBevelResponse,
   decodeBvhResponse,
   decodeMergeByDistanceResponse,
   decodeMeshResponse,
   decodeRecalcNormalsResponse,
   decodeValidateResponse,
+  encodeBevelRequest,
   encodeBvhRequest,
   encodeMergeByDistanceRequest,
   encodeRecalcNormalsRequest,
@@ -51,6 +53,10 @@ function bindWasmInstance(instance) {
     validateMesh(mesh) {
       const response = runFrame(encodeValidateRequest(mesh));
       return decodeValidateResponse(response);
+    },
+    bevelMesh(mesh, selectionMask, options = {}) {
+      const response = runFrame(encodeBevelRequest(mesh, selectionMask, options));
+      return decodeBevelResponse(response);
     },
   };
 }

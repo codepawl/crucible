@@ -779,11 +779,21 @@ function geometryEstimate(value, scope = PENDING_CUTTER_SCOPE) {
         estimate += cutterVertices;
         if (isCutterReference(reference)) referencedWork += cutterVertices;
       }
+      const stackNodes = agentSceneModule('mesh').normalizeMeshStack(value.stack ?? []);
+      for (const node of stackNodes) {
+        const reference = geometryReferenceOf(node);
+        if (reference) {
+          const cutterVertices = cutterEstimate(reference, cutterScope);
+          estimate += cutterVertices;
+          if (isCutterReference(reference)) referencedWork += cutterVertices;
+          continue;
+        }
+        // Stack nodes multiply the mesh: arrays by their count, mirror and solidify at most by two.
+        estimate *= node.op === 'array' ? node.count : 2;
+      }
       if (referencedWork > MAX_CUTTER_WORK_VERTICES) {
         throw invalidField('cutter.geometry', `${referencedWork} estimated cutter vertices in ${cutterScope.chain.join(' -> ')}`, `cutter geometries that total at most ${MAX_CUTTER_WORK_VERTICES} estimated vertices; use fewer segments or fewer referenced cutters`);
       }
-      // Stack nodes multiply the mesh: arrays by their count, mirror and solidify at most by two.
-      for (const node of agentSceneModule('mesh').normalizeMeshStack(value.stack ?? [])) estimate *= node.op === 'array' ? node.count : 2;
       if (value.shapeKeys !== undefined) agentSceneModule('mesh').normalizeShapeKeys(value.shapeKeys);
       if (value.slots !== undefined) agentSceneModule('mesh').normalizeMaterialSlots(value.slots);
       if (value.smoothAngle !== undefined && (value.smoothAngle < 0 || value.smoothAngle > 180)) {
@@ -877,7 +887,7 @@ function namesCutterGeometry(edit) {
 // The records of the cutter geometries a mesh names, nested ones included: what its result depends on beyond its own record.
 function cutterDependencySignature(meshDefinition, definitions) {
   const parts = [];
-  for (const edit of meshDefinition.edits ?? []) {
+  for (const edit of [...(meshDefinition.edits ?? []), ...(meshDefinition.stack ?? [])]) {
     if (!namesCutterGeometry(edit)) continue;
     const definition = definitions.get(geometryReferenceOf(edit).geometry);
     parts.push(JSON.stringify(definition), cutterDependencySignature(definition, definitions));
@@ -887,7 +897,7 @@ function cutterDependencySignature(meshDefinition, definitions) {
 
 // Validates the cutter chain (cycles, depth, missing IDs, work) before returning its signature, so the signature walk ends.
 function checkedCutterDependencies(meshDefinition, definitions) {
-  if (!(meshDefinition.edits ?? []).some(namesCutterGeometry)) return '';
+  if (![...(meshDefinition.edits ?? []), ...(meshDefinition.stack ?? [])].some(namesCutterGeometry)) return '';
   geometryEstimate(meshDefinition, { definitions, chain: [] });
   return cutterDependencySignature(meshDefinition, definitions);
 }

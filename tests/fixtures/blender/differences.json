@@ -5,21 +5,6 @@
   "screw-quad-lift": {
     "volume": "The swept strips are an open surface, so its volume depends only on which way each strip is wound. Crucible winds every strip from the lower to the higher vertex index of its edge. Counts, area and positions match."
   },
-  "bevel-cube-all-round": {
-    "vertexCount": "Where three rounded edges meet, Crucible fills the corner with a triangular patch and Blender uses a quad grid with one centre triangle per corner.",
-    "faceCount": "The triangular corner patch of Crucible has more faces than the quad grid of Blender.",
-    "faceSizes": "The corner patch of Crucible is all triangles. The strips are quads in both.",
-    "area": "The two corner fills are different surfaces. The area differs by 0.3%.",
-    "positions": "The strips match. The inner corner points differ, because the two corner fills are different surfaces."
-  },
-  "bevel-cube-one-edge-profile": {
-    "positions": "Both place points on the same superellipse. Crucible steps by equal angle, and Blender spaces them differently when the profile is not 0.5."
-  },
-  "bevel-cube-clamped": {
-    "volume": "Crucible clamps at 49% of an edge, because at 50% faces collapse to zero area. Blender clamps at 50% and keeps coincident vertices.",
-    "area": "The 49% clamp of Crucible leaves a slightly larger solid than the 50% clamp of Blender.",
-    "positions": "The 49% clamp of Crucible moves each point 0.014 from where the 50% clamp of Blender puts it."
-  },
   "mirror-touching-plane": {
     "faceCount": "Crucible removes the wall left on the mirror plane, so the result is one solid. Blender merges the vertices and keeps one inner face.",
     "faceSizes": "Crucible has one quad fewer, because it removes the inner wall on the mirror plane.",

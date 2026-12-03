@@ -7,14 +7,17 @@ import { join } from 'node:path';
 import { sphere, box, cylinder } from '../src/geometry.js';
 import { buildTriangleBvh, pointBoxDistance, setTriangleBvhAccelerator, traverseTriangleBvh } from '../src/triangle-bvh.js';
 import { meshFromGeometry, createMeshData, deriveEdges, meshTags, TAG_PREFIX } from '../src/mesh.js';
-import { mergeByDistance } from '../src/mesh-ops.js';
+import { bevelEdges, edgeFaces, selectEdges, setBevelAccelerator } from '../src/mesh-bevel.js';
+import { mergeByDistance, setMergeByDistanceAccelerator } from '../src/mesh-ops.js';
 import { setSubdivideAccelerator, subdivideMesh } from '../src/mesh-subdivide.js';
 import {
+  decodeBevelResponse,
   decodeBvhResponse,
   decodeMergeByDistanceResponse,
   decodeMeshResponse,
   decodeRecalcNormalsResponse,
   decodeValidateResponse,
+  encodeBevelRequest,
   encodeBvhRequest,
   encodeMergeByDistanceRequest,
   encodeRecalcNormalsRequest,
@@ -35,6 +38,8 @@ import {
 after(() => {
   setTriangleBvhAccelerator(null);
   setSubdivideAccelerator(null);
+  setBevelAccelerator(null);
+  setMergeByDistanceAccelerator(null);
 });
 
 function buildUnitCubeMesh({ withAttributes = false, invertFirstTwoFaces = false } = {}) {
@@ -157,6 +162,8 @@ test('CMSH0001 codec writes valid headers and catches truncated or error envelop
   assert.equal(new DataView(mergeFrame.buffer).getUint32(8, true), MESH_KERNEL_OPS.MERGE_BY_DISTANCE);
   const valFrame = encodeValidateRequest(cube);
   assert.equal(new DataView(valFrame.buffer).getUint32(8, true), MESH_KERNEL_OPS.BMESH_VALIDATE);
+  const bevelFrame = encodeBevelRequest(cube, new Uint8Array(cube.edgeCount).fill(1), { width: 0.1, segments: 3 });
+  assert.equal(new DataView(bevelFrame.buffer).getUint32(8, true), MESH_KERNEL_OPS.BEVEL);
 
   const errorMessage = 'Test kernel refusal';
   const errorBytes = new TextEncoder().encode(errorMessage);
@@ -172,6 +179,7 @@ test('CMSH0001 codec writes valid headers and catches truncated or error envelop
   assert.throws(() => decodeRecalcNormalsResponse(errorResponse), /Test kernel refusal/);
   assert.throws(() => decodeMergeByDistanceResponse(errorResponse), /Test kernel refusal/);
   assert.throws(() => decodeValidateResponse(errorResponse), /Test kernel refusal/);
+  assert.throws(() => decodeBevelResponse(errorResponse), /Test kernel refusal/);
 });
 
 test('resolveNativeMeshKernelBinary honors env disable, override, and stale Rust source mtimes', () => {
@@ -234,6 +242,8 @@ test('triangle-bvh and mesh-subdivide accelerator hooks validate inputs before d
   assert.equal(disabledInstall, false);
   setTriangleBvhAccelerator(null);
   setSubdivideAccelerator(null);
+  setBevelAccelerator(null);
+  setMergeByDistanceAccelerator(null);
 });
 
 test('built Native and WASM mesh kernels match JS geometry, attributes, BVH, weld, and normals when available', async () => {
@@ -352,5 +362,103 @@ test('built Native and WASM mesh kernels match JS geometry, attributes, BVH, wel
     const validated = kernel.validateMesh(recalced.mesh);
     assert.equal(validated.ok, true, `${name} validateMesh ok after recalcNormals`);
     assert.equal(validated.invertedWindingEdges, 0, `${name} zero inverted winding edges`);
+
+    const bevelCases = [
+      {
+        label: 'edge-round',
+        mesh: cubeWithAttrs,
+        selection: selectEdges(cubeWithAttrs, { all: true }, edgeFaces(cubeWithAttrs)),
+        options: { width: 0.1, segments: 3, profile: 0.5, clampOverlap: true, name: 'bevel' },
+      },
+      {
+        label: 'profile-0.7',
+        mesh: cubeWithAttrs,
+        selection: selectEdges(cubeWithAttrs, { all: true }, edgeFaces(cubeWithAttrs)),
+        options: { width: 0.12, segments: 4, profile: 0.7, clampOverlap: true, name: 'bevel' },
+      },
+      {
+        label: 'profile-clamped',
+        mesh: cubeWithAttrs,
+        selection: selectEdges(cubeWithAttrs, { all: true }, edgeFaces(cubeWithAttrs)),
+        options: { width: 0.1, segments: 3, profile: 1.0, clampOverlap: true, name: 'bevel' },
+      },
+      {
+        label: 'overlap-clamped',
+        mesh: cubeWithAttrs,
+        selection: selectEdges(cubeWithAttrs, { all: true }, edgeFaces(cubeWithAttrs)),
+        options: { width: 0.8, segments: 2, profile: 0.5, clampOverlap: true, name: 'bevel' },
+      },
+      {
+        label: 'vertex-bevel',
+        mesh: cubeWithAttrs,
+        selection: new Uint8Array(cubeWithAttrs.vertexCount).fill(1),
+        options: { width: 0.15, segments: 2, profile: 0.5, affect: 'vertices', clampOverlap: true, name: 'vbevel' },
+      },
+      {
+        label: 'cutoff-corners',
+        mesh: cubeWithAttrs,
+        selection: selectEdges(cubeWithAttrs, { all: true }, edgeFaces(cubeWithAttrs)),
+        options: { width: 0.1, segments: 3, profile: 0.5, vmeshMethod: 'cutoff', miterOuter: 'arc', clampOverlap: true, name: 'cut' },
+      },
+      {
+        label: 'offset-width-markings',
+        mesh: cubeWithAttrs,
+        selection: selectEdges(cubeWithAttrs, { all: true }, edgeFaces(cubeWithAttrs)),
+        options: { width: 0.1, segments: 2, profile: 0.5, offsetType: 'width', markSeam: true, markSharp: true, clampOverlap: true, name: 'mark' },
+      },
+    ];
+
+    for (const bevelCase of bevelCases) {
+      const rule = bevelCase.options.affect === 'vertices' ? { all: true } : { all: true };
+      const jsBevel = bevelEdges(bevelCase.mesh, rule, bevelCase.options);
+      const rsBevel = kernel.bevelMesh(bevelCase.mesh, bevelCase.selection, bevelCase.options);
+      assert.equal(rsBevel.mesh.vertexCount, jsBevel.mesh.vertexCount, `${name} bevel ${bevelCase.label} vertexCount`);
+      assert.equal(rsBevel.mesh.faceCount, jsBevel.mesh.faceCount, `${name} bevel ${bevelCase.label} faceCount`);
+      assert.equal(rsBevel.mesh.edgeCount, jsBevel.mesh.edgeCount, `${name} bevel ${bevelCase.label} edgeCount`);
+      assert.equal(rsBevel.bevelEdges, jsBevel.bevelEdges, `${name} bevel ${bevelCase.label} bevelEdges`);
+      assert.equal(rsBevel.stripFaces, jsBevel.stripFaces, `${name} bevel ${bevelCase.label} stripFaces`);
+      assert.equal(rsBevel.cornerFaces, jsBevel.cornerFaces, `${name} bevel ${bevelCase.label} cornerFaces`);
+      assert.equal(rsBevel.filledCorners, jsBevel.filledCorners, `${name} bevel ${bevelCase.label} filledCorners`);
+      assert.equal(rsBevel.profileClamped, jsBevel.profileClamped, `${name} bevel ${bevelCase.label} profileClamped`);
+      assert.equal(rsBevel.clamped, jsBevel.clamped, `${name} bevel ${bevelCase.label} clamped`);
+      assert.ok(Math.abs(rsBevel.width - jsBevel.width) < 1e-6, `${name} bevel ${bevelCase.label} width`);
+      assert.ok(maxPositionDelta(rsBevel.mesh, jsBevel.mesh) < 1e-5, `${name} bevel ${bevelCase.label} positions`);
+      assert.deepEqual(meshTags(rsBevel.mesh), meshTags(jsBevel.mesh), `${name} bevel ${bevelCase.label} tags`);
+      if (bevelCase.options.markSeam) {
+        assert.deepEqual(rsBevel.mesh.attributes.edge.seam.data, jsBevel.mesh.attributes.edge.seam.data, `${name} bevel ${bevelCase.label} seam`);
+      }
+      if (bevelCase.options.markSharp) {
+        assert.deepEqual(rsBevel.mesh.attributes.edge.sharp.data, jsBevel.mesh.attributes.edge.sharp.data, `${name} bevel ${bevelCase.label} sharp`);
+      }
+    }
+  }
+});
+
+test('installNativeMeshKernelAccelerators routes dense bevel and mergeByDistance with JS parity', () => {
+  const nativeBinary = resolveNativeMeshKernelBinary();
+  const wasmPath = defaultMeshKernelWasmPath();
+  if (!nativeBinary && !wasmPath) {
+    return;
+  }
+  const denseSphere = meshFromGeometry(sphere(32, 16));
+  const jsBevel = bevelEdges(denseSphere, { all: true }, { width: 0.01, segments: 2, profile: 0.5 });
+  const jsMerged = mergeByDistance(denseSphere, 0.005);
+
+  const installed = installNativeMeshKernelAccelerators();
+  assert.equal(installed, true);
+  try {
+    const accelBevel = bevelEdges(denseSphere, { all: true }, { width: 0.01, segments: 2, profile: 0.5 });
+    const accelMerged = mergeByDistance(denseSphere, 0.005);
+    assert.equal(accelBevel.mesh.vertexCount, jsBevel.mesh.vertexCount);
+    assert.equal(accelBevel.mesh.faceCount, jsBevel.mesh.faceCount);
+    assert.ok(maxPositionDelta(accelBevel.mesh, jsBevel.mesh) < 1e-5);
+    assert.equal(accelMerged.removedVertices, jsMerged.removedVertices);
+    assert.equal(accelMerged.mesh.vertexCount, jsMerged.mesh.vertexCount);
+    assert.equal(accelMerged.mesh.faceCount, jsMerged.mesh.faceCount);
+  } finally {
+    setTriangleBvhAccelerator(null);
+    setSubdivideAccelerator(null);
+    setBevelAccelerator(null);
+    setMergeByDistanceAccelerator(null);
   }
 });

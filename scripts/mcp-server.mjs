@@ -573,12 +573,6 @@ const meshEdit = z.discriminatedUnion('op', [
   z.strictObject({ op: z.literal('tag'), select: selectRule, name: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,47}$/).describe('Tag to add to the selected faces.') }),
   z.strictObject({ op: z.literal('material_slot'), select: selectRule, slot: z.number().int().min(0).max(15).describe('Material slot the selected faces point at: an index into the geometry slots list.') }),
   z.strictObject({
-    op: z.literal('boolean'), name: editName,
-    operation: z.enum(['union', 'difference', 'intersect']),
-    cutter: z.discriminatedUnion('type', primitiveGeometries(false)).describe('Closed cutting shape in the mesh\'s local space, before translation, rotation and scale. Faces it contributes get the tag <name>.cut.'),
-    translation: vector3.optional(), rotation: quaternion.optional().describe('XYZW quaternion.'), scale: vector3.optional().describe('Positive per-axis scale.'),
-  }).describe('Manifold boolean. Both the mesh and the cutter must be closed; mesh_inspect lists open edges.'),
-  z.strictObject({
     op: z.literal('sculpt'), select: selectRule.optional(),
     strokes: z.array(z.strictObject({
       type: z.enum(['inflate', 'displace', 'smooth']), center: vector3, radius: finite, strength: finite, direction: vector3.optional(),
@@ -610,12 +604,32 @@ const stackNodes = [
   z.strictObject({ op: z.literal('array'), name: editName, count: z.number().int().min(1).max(256).optional(), offset: vector3.optional().describe('Constant step between copies.'), relativeOffset: vector3.optional().describe('Step in bounding-box sizes. Defaults to [1, 0, 0] unless offset is given.'), merge: bounded(0, 1000).optional().describe('Weld touching copies and remove the faces between them.') }),
   z.strictObject({ op: z.literal('solidify'), name: editName, thickness: finite.describe('Wall thickness, positive.'), offset: bounded(-1, 1).optional().describe('-1 grows inward (default), 1 outward, 0 centred.'), evenThickness: z.boolean().optional() }),
   z.strictObject({
+    op: z.literal('boolean'), name: editName,
+    operation: z.enum(['union', 'difference', 'intersect']),
+    cutter: z.union([
+      z.discriminatedUnion('type', primitiveGeometries(false)),
+      z.strictObject({ geometry: identifier }),
+    ]).describe('Closed cutting shape (primitive or {geometry}) in the mesh\'s local space, before translation, rotation and scale. Faces it contributes get the tag <name>.cut.'),
+    translation: vector3.optional(), rotation: quaternion.optional().describe('XYZW quaternion.'), scale: vector3.optional().describe('Positive per-axis scale.'),
+  }).describe('Manifold boolean. Both the mesh and the cutter must be closed; mesh_inspect lists open edges.'),
+  z.strictObject({
     op: z.literal('bevel'), name: editName,
+    affect: z.enum(['edges', 'vertices']).optional().describe('Bevel edges (default) or vertices.'),
     edges: z.record(z.string(), z.unknown()).optional().describe('Edge rule: {"between":[faceRule,faceRule]} (for example top and side for a rim), {"angle":30} (edges bending at least this many degrees, the default), {"boundaryOf":faceRule}, or {"all":true}.'),
+    verts: vertexRule.optional().describe('Vertex rule when affect is vertices: {"all":true}, {"vertices":[...]}, {"valence":n}, or {"inside":{min,max}}.'),
     width: finite.describe('Distance from the edge into each face, positive.'),
     segments: z.number().int().min(1).max(16).optional().describe('1 is a flat chamfer; 3 or more reads as round.'),
     profile: bounded(0, 1).optional().describe('0 flat, 0.5 round (default), 1 boxy.'),
     clampOverlap: z.boolean().optional().describe('Shrink width so neighbouring bevels cannot cross. Defaults to true; the result reports clamped.'),
+    offsetType: z.enum(['offset', 'width', 'depth', 'percent', 'absolute']).optional().describe('How width is measured along neighbouring faces (default offset).'),
+    vmeshMethod: z.enum(['grid_fill', 'cutoff']).optional().describe('Quad-grid fill (default) or planar cutoff at corners.'),
+    miterOuter: z.enum(['sharp', 'patch', 'arc']).optional().describe('Outer corner miter shape (default sharp).'),
+    miterInner: z.enum(['sharp', 'arc']).optional().describe('Inner corner miter shape (default sharp).'),
+    spread: nonnegative.optional().describe('Arc miter spread distance when miterOuter or miterInner is arc.'),
+    loopSlide: z.boolean().optional().describe('Slide along adjacent non-beveled edges when present (default true).'),
+    markSeam: z.boolean().optional().describe('Mark bevel boundary edges as UV seams.'),
+    markSharp: z.boolean().optional().describe('Mark bevel boundary edges sharp.'),
+    useWeights: z.boolean().optional().describe('Scale width by edge bevel_weight attribute when present.'),
   }),
   z.strictObject({
     op: z.literal('uv_unwrap'),

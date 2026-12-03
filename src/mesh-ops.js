@@ -698,12 +698,26 @@ export function transformVertices(edit, seeds, { pivot, rotation, scale, falloff
   return { movedVertices: weights.size };
 }
 
+let mergeByDistanceAccelerator = null;
+
+/** Install an optional Rust or WASM accelerator function for `mergeByDistance`, or pass `null` to clear it. */
+export function setMergeByDistanceAccelerator(accelerator) {
+  if (accelerator !== null && typeof accelerator !== 'function') {
+    throw new TypeError('Merge by distance accelerator must be a function or null.');
+  }
+  mergeByDistanceAccelerator = accelerator;
+}
+
 /**
  * Weld vertices closer than `distance` (MeshData in, MeshData out), as Blender's Merge by Distance.
  * Faces lose corners that collapse onto their neighbour; faces left with fewer than three distinct vertices are
  * removed, and so are vertices no face uses. Attributes follow the kept elements.
  */
 export function mergeByDistance(mesh, distance) {
+  if (mergeByDistanceAccelerator) {
+    const accelerated = mergeByDistanceAccelerator(mesh, distance);
+    if (accelerated) return accelerated;
+  }
   const { weldMap, representatives } = weldVertices(mesh.positions, distance);
   return weldMesh(mesh, weldMap, representatives, { emptyMessage: 'merge_by_distance removed every face. Use a smaller distance.' });
 }

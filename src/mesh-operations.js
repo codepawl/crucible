@@ -66,7 +66,7 @@ export const MESH_EDIT_OPERATIONS = /* @__PURE__ */ Object.freeze({
   mirror: operation(['name', 'axis', 'merge'], ['mirrored']),
   array: operation(['name', 'count', 'offset', 'relativeOffset', 'merge'], ['last']),
   solidify: operation(['name', 'thickness', 'offset', 'evenThickness'], ['inner', 'rim']),
-  bevel: operation(['name', 'edges', 'width', 'segments', 'profile', 'clampOverlap'], ['strip', 'corner']),
+  bevel: operation(['name', 'edges', 'width', 'segments', 'profile', 'clampOverlap', 'affect', 'verts', 'offsetType', 'vmeshMethod', 'miterOuter', 'miterInner', 'spread', 'loopSlide', 'markSeam', 'markSharp', 'useWeights'], ['strip', 'corner']),
   loop_cut: operation(['name', 'edges', 'cuts', 'factor'], ['band-<k>']),
   uv_unwrap: operation(['seams', 'margin', 'maxDistortion']),
   uv_project: operation(['mode', 'axis', 'pack', 'margin', 'rotate']),
@@ -112,7 +112,7 @@ export const MAX_SCULPT_VISITS = 5_000_000;
 export const SHRINKWRAP_MODES = /* @__PURE__ */ Object.freeze(['nearest', 'project']);
 export const MAX_SHRINKWRAP_TRIANGLE_TESTS = 20_000_000;
 
-export const STACK_OPERATIONS = /* @__PURE__ */ Object.freeze(['mirror', 'array', 'solidify', 'bevel', 'uv_unwrap', 'uv_project', 'uv_pack', 'subdivide', 'set_position', 'displace', 'decimate', 'remesh', ...Object.keys(MODIFIER_OPERATIONS)]);
+export const STACK_OPERATIONS = /* @__PURE__ */ Object.freeze(['mirror', 'array', 'solidify', 'bevel', 'boolean', 'uv_unwrap', 'uv_project', 'uv_pack', 'subdivide', 'set_position', 'displace', 'decimate', 'remesh', ...Object.keys(MODIFIER_OPERATIONS)]);
 export const MAX_STACK_NODES = 16;
 export const MAX_ARRAY_COUNT = 256;
 

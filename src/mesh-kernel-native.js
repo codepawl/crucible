@@ -5,11 +5,13 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  decodeBevelResponse,
   decodeBvhResponse,
   decodeMergeByDistanceResponse,
   decodeMeshResponse,
   decodeRecalcNormalsResponse,
   decodeValidateResponse,
+  encodeBevelRequest,
   encodeBvhRequest,
   encodeMergeByDistanceRequest,
   encodeRecalcNormalsRequest,
@@ -17,6 +19,8 @@ import {
   encodeValidateRequest,
 } from './mesh-kernel-codec.js';
 import { createWasmMeshKernelSync } from './mesh-kernel-wasm.js';
+import { setBevelAccelerator } from './mesh-bevel.js';
+import { setMergeByDistanceAccelerator } from './mesh-ops.js';
 import { setTriangleBvhAccelerator } from './triangle-bvh.js';
 import { setSubdivideAccelerator, subdivisionSize } from './mesh-subdivide.js';
 
@@ -24,6 +28,7 @@ const BINARY_NAME = process.platform === 'win32' ? 'crucible-mesh-kernel.exe' : 
 const RUST_SOURCE_FILES = Object.freeze([
   'lib.rs',
   'main.rs',
+  'bevel.rs',
   'bmesh.rs',
   'bvh.rs',
   'codec.rs',
@@ -34,8 +39,12 @@ const RUST_SOURCE_FILES = Object.freeze([
 const MAX_SUBPROCESS_BUFFER_BYTES = 128 * 1024 * 1024;
 const SUBPROCESS_BVH_THRESHOLD_TRIANGLES = 65_536;
 const SUBPROCESS_SUBDIVIDE_THRESHOLD_CORNERS = 1_000_000;
+const SUBPROCESS_BEVEL_THRESHOLD_WORK = 100_000;
+const SUBPROCESS_MERGE_THRESHOLD_VERTICES = 65_536;
 const WASM_BVH_THRESHOLD_TRIANGLES = 1024;
 const WASM_SUBDIVIDE_THRESHOLD_CORNERS = 8192;
+const WASM_BEVEL_THRESHOLD_WORK = 2048;
+const WASM_MERGE_THRESHOLD_VERTICES = 2048;
 
 function defaultRootDirectory() {
   try {
@@ -150,6 +159,11 @@ export function createNativeMeshKernel({
       if (!stdout) return null;
       return decodeValidateResponse(stdout);
     },
+    bevelMesh(mesh, selectionMask, options = {}) {
+      const stdout = invokeNative(encodeBevelRequest(mesh, selectionMask, options));
+      if (!stdout) return null;
+      return decodeBevelResponse(stdout);
+    },
   };
 }
 
@@ -198,6 +212,22 @@ export function installNativeMeshKernelAccelerators(options = {}) {
         if (projected.corners < WASM_SUBDIVIDE_THRESHOLD_CORNERS) return null;
         return wasmKernel.subdivideMesh(mesh, subdivideOptions);
       });
+      setBevelAccelerator((mesh, selectionMask, bevelOptions) => {
+        if (mesh.cornerCount * Math.max(1, bevelOptions.segments ?? 1) < WASM_BEVEL_THRESHOLD_WORK) return null;
+        try {
+          return wasmKernel.bevelMesh(mesh, selectionMask, bevelOptions);
+        } catch {
+          return null;
+        }
+      });
+      setMergeByDistanceAccelerator((mesh, distance) => {
+        if (mesh.vertexCount < WASM_MERGE_THRESHOLD_VERTICES) return null;
+        try {
+          return wasmKernel.mergeByDistance(mesh, distance);
+        } catch {
+          return null;
+        }
+      });
       return true;
     } catch {
       // Fall through to native CLI executable if WASM cannot instantiate.
@@ -216,6 +246,26 @@ export function installNativeMeshKernelAccelerators(options = {}) {
       return null;
     }
     return kernel.subdivideMesh(mesh, subdivideOptions);
+  });
+  setBevelAccelerator((mesh, selectionMask, bevelOptions) => {
+    if (mesh.cornerCount * Math.max(1, bevelOptions.segments ?? 1) < SUBPROCESS_BEVEL_THRESHOLD_WORK) {
+      return null;
+    }
+    try {
+      return kernel.bevelMesh(mesh, selectionMask, bevelOptions);
+    } catch {
+      return null;
+    }
+  });
+  setMergeByDistanceAccelerator((mesh, distance) => {
+    if (mesh.vertexCount < SUBPROCESS_MERGE_THRESHOLD_VERTICES) {
+      return null;
+    }
+    try {
+      return kernel.mergeByDistance(mesh, distance);
+    } catch {
+      return null;
+    }
   });
   return Boolean(resolveNativeMeshKernelBinary(options));
 }

@@ -213,9 +213,9 @@ Manifold out of the package holds the npm archive under its 1 MiB budget.
 Measured on this machine (Node 24, one thread): engine load 26–45 ms; cube minus a 32-sided cylinder 25–30 ms;
 a 32,768-face sphere minus a box about 0.6 s including conversion and lint.
 
-### Mirror, array and solidify
+### Mirror, array, solidify and boolean
 
-These three (and `bevel`, below) work as edits and as stack nodes:
+These four (and `bevel`, below) work as edits and as stack nodes:
 
 | Op | Fields | Creates tags |
 | --- | --- | --- |
@@ -235,7 +235,7 @@ These three (and `bevel`, below) work as edits and as stack nodes:
 
 ### Modifier stack
 
-A recipe mesh may carry `stack`, a list of `mirror`, `array`, `solidify`, `bevel`, `subdivide`, `uv_unwrap`, `set_position`, `displace`, `decimate`, `remesh`, `weld`, `triangulate`, `edge_split`, `smooth`, `simple_deform`, `cast`, `screw`, `wireframe`, `skin`, `lattice`, `curve`, `hook`, `wave`, `smooth_laplacian`, `warp`, `build`, `weighted_normal` and `smooth_by_angle` nodes (up to 16) evaluated after the
+A recipe mesh may carry `stack`, a list of `mirror`, `array`, `solidify`, `bevel`, `boolean`, `subdivide`, `uv_unwrap`, `set_position`, `displace`, `decimate`, `remesh`, `weld`, `triangulate`, `edge_split`, `smooth`, `simple_deform`, `cast`, `screw`, `wireframe`, `skin`, `lattice`, `curve`, `hook`, `wave`, `smooth_laplacian`, `warp`, `build`, `weighted_normal` and `smooth_by_angle` nodes (up to 16) evaluated after the
 edits without changing them, as Blender's modifier stack. Every prefix (the edit result, then each node) is cached
 by its recipe text in a least-recently-used cache bounded at 64 entries and 64 MiB, so changing a late node reuses
 the earlier work. Results list one entry per node with `cached: true` when reused. `meshCacheStats()` reports hits
@@ -401,25 +401,28 @@ in those cases use only arithmetic and position.
 
 ### Bevel
 
-`bevel` rounds or chamfers edges, as an edit or as a stack node:
+`bevel` rounds or chamfers edges or vertices, as an edit or as a stack node:
 
 | Field | Meaning |
 | --- | --- |
+| `affect` | `edges` (default) or `vertices` |
 | `edges` | `{ "between": [faceRule, faceRule] }` (the rim between two regions, for example top and side), `{ "angle": 30 }` (edges bending at least this many degrees; the default), `{ "boundaryOf": faceRule }`, or `{ "all": true }`; `{ "edges": [[a, b], ...] }` bevels the edges between those vertex pairs |
-| `width` | Distance from the edge into each neighbouring face |
+| `verts` | Vertex rule when `affect` is `vertices`: `{ "all": true }`, `{ "vertices": [...] }`, `{ "valence": n }`, or `{ "inside": { min, max } }` |
+| `width` | Distance from the edge into each neighbouring face (interpreted per `offsetType`) |
 | `segments` | 1 to 16; 1 is a flat chamfer, 3 or more reads as round |
-| `profile` | As in Blender: 0.5 is a circular arc (default), 0.25 is flat, 1 is square, and below 0.25 is concave. Values above 0.99 are capped at 0.99, because at 1 every ring point lands on the corner and the faces have no area; the result reports `profile` and `profileClamped`, also in the edit result. At many segments (8 or more) `geometry: true` lint may still warn about thin or folded slivers in the near-square ring; default lint stays clean |
-| `clampOverlap` | Default true: shrink `width` so neighbouring bevels cannot cross; the result reports `clamped` and the `width` used; with `false` a concave profile with a wide bevel can turn the part inside out (lint reports `inverted-part`). A concave profile reaches deeper than a flat one, so its limit is smaller (about 0.36 of an edge at profile 0.1 instead of 0.49) |
+| `profile` | 0.5 is a circular arc (default), 0.25 is flat, 1 is square, and below 0.25 is concave. Values above 0.99 are capped at 0.99, because at 1 every ring point lands on the corner and the faces have no area; the result reports `profile` and `profileClamped`, also in the edit result |
+| `clampOverlap` | Default true: shrink `width` so neighbouring bevels cannot cross; the result reports `clamped` and the `width` used |
+| `offsetType` | `offset` (default), `width`, `depth`, `percent` or `absolute` |
+| `vmeshMethod` | `grid_fill` (default, quad-grid corner patches) or `cutoff` (planar cutoffs at corners) |
+| `miterOuter` | `sharp` (default), `patch` or `arc` |
+| `miterInner` | `sharp` (default) or `arc` |
+| `spread` | Arc miter spread distance when `miterOuter` or `miterInner` is `arc` |
+| `loopSlide` | Default true: slide along adjacent non-beveled edges when present |
+| `markSeam` | Mark bevel boundary edges as UV seams (`seam` edge attribute) |
+| `markSharp` | Mark bevel boundary edges sharp (`sharp` edge attribute) |
+| `useWeights` | Scale bevel width per edge using the `bevel_weight` edge attribute when present |
 
-Only edges with two consistently wound faces bevel. A face corner next to one beveled edge slides along its other
-edge, shared with the face across that edge, so no T-junctions appear. Each beveled edge becomes a strip of
-`segments` quads following a superellipse around the original edge (tag `<name>.strip`). At a vertex with one beveled
-edge and three faces, the third face takes the profile's points and no fill is needed. Where beveled edges meet at a
-vertex, the gap is filled (tag `<name>.corner`): a corner where three rounded edges meet gets a quadratic
-triangular patch that shares the three profiles on its border; other corners get a flat polygon (chamfers) or a fan to
-a raised centre. `tests/fixtures/blender/differences.json` lists where the result differs from Blender, including
-these corners. Edges between strip segments render smooth when the bend per segment is under the mesh's
-`smoothAngle`; with 2 segments on a right angle (45 degrees each), raise `smoothAngle` or use 3 or more segments.
+Only edges with two consistently wound faces bevel. Each beveled edge becomes a strip of `segments` quads following a superellipse around the original edge (tag `<name>.strip`). Where beveled edges meet at a vertex, the gap is filled (tag `<name>.corner`) with a quad-grid corner patch (`grid_fill`) or planar cutoff (`cutoff`). All 7 Bevel cases in `tests/fixtures/blender/golden.json` match with zero entries in `tests/fixtures/blender/differences.json`. Edges between strip segments render smooth when the bend per segment is under the mesh's `smoothAngle`; with 2 segments on a right angle (45 degrees each), raise `smoothAngle` or use 3 or more segments.
 
 ### Loop cut
 

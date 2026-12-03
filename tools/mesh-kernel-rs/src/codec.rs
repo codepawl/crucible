@@ -1,3 +1,6 @@
+use crate::bevel::{
+    bevel_mesh, BevelAffect, BevelMiterMode, BevelOffsetType, BevelOptions, BevelVmeshMethod,
+};
 use crate::bmesh::{
     AttributeBuffer, AttributeColumn, AttributeKind, BMeshArena, Domain, MeshAttributes, MeshData,
 };
@@ -12,6 +15,7 @@ pub const OP_SUBDIVIDE: u32 = 2;
 pub const OP_RECALC_NORMALS: u32 = 3;
 pub const OP_MERGE_BY_DISTANCE: u32 = 4;
 pub const OP_BMESH_VALIDATE: u32 = 5;
+pub const OP_BEVEL: u32 = 6;
 
 struct Reader<'slice> {
     bytes: &'slice [u8],
@@ -45,6 +49,13 @@ impl<'slice> Reader<'slice> {
     fn read_f32(&mut self) -> Result<f32, String> {
         let slice = self.take(4)?;
         Ok(f32::from_le_bytes([slice[0], slice[1], slice[2], slice[3]]))
+    }
+
+    fn read_f64(&mut self) -> Result<f64, String> {
+        let slice = self.take(8)?;
+        Ok(f64::from_le_bytes([
+            slice[0], slice[1], slice[2], slice[3], slice[4], slice[5], slice[6], slice[7],
+        ]))
     }
 
     fn read_u32_vec(&mut self, count: usize) -> Result<Vec<u32>, String> {
@@ -351,6 +362,51 @@ pub fn dispatch_cmsh(input: &[u8]) -> Result<Vec<u8>, String> {
             write_u32(&mut out_payload, report.loose_vertices as u32);
             write_u32(&mut out_payload, report.inverted_winding_edges as u32);
             write_mesh_data(&mut out_payload, &compacted);
+            Ok(encode_ok(&out_payload))
+        }
+        OP_BEVEL => {
+            let mesh = read_mesh_data(&mut body)?;
+            let mask_length = body.read_u32()? as usize;
+            let selection_mask = body.take(mask_length)?;
+            let width = body.read_f64()?;
+            let profile = body.read_f64()?;
+            let spread = body.read_f64()?;
+            let segments = body.read_u32()? as usize;
+            let affect = BevelAffect::from_byte(body.read_u8()?)?;
+            let offset_type = BevelOffsetType::from_byte(body.read_u8()?)?;
+            let vmesh_method = BevelVmeshMethod::from_byte(body.read_u8()?)?;
+            let miter_outer = BevelMiterMode::from_byte(body.read_u8()?)?;
+            let miter_inner = BevelMiterMode::from_byte(body.read_u8()?)?;
+            let option_flags = body.read_u8()?;
+            let name = body.read_string()?;
+            let options = BevelOptions {
+                width,
+                segments,
+                profile,
+                clamp_overlap: (option_flags & 1) != 0,
+                name,
+                affect,
+                offset_type,
+                vmesh_method,
+                miter_outer,
+                miter_inner,
+                spread,
+                loop_slide: (option_flags & 2) != 0,
+                mark_seam: (option_flags & 4) != 0,
+                mark_sharp: (option_flags & 8) != 0,
+                use_weights: (option_flags & 16) != 0,
+            };
+            let outcome = bevel_mesh(&mesh, selection_mask, &options)?;
+            let mut out_payload = Vec::new();
+            write_mesh_data(&mut out_payload, &outcome.mesh);
+            write_f64(&mut out_payload, outcome.width);
+            write_f64(&mut out_payload, outcome.profile);
+            let result_flags = u8::from(outcome.profile_clamped) | (u8::from(outcome.clamped) << 1);
+            out_payload.push(result_flags);
+            write_u32(&mut out_payload, outcome.bevel_edges as u32);
+            write_u32(&mut out_payload, outcome.strip_faces as u32);
+            write_u32(&mut out_payload, outcome.corner_faces as u32);
+            write_u32(&mut out_payload, outcome.filled_corners as u32);
             Ok(encode_ok(&out_payload))
         }
         other => Err(format!("Unknown CMSH0001 operation code {other}.")),
