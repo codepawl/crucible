@@ -621,13 +621,17 @@ function splitIntoAxisCharts(mesh, islands, seam, table, faceNormal) {
  * (projected, not disks), flipped triangles, areaDistortion (area-weighted mean of |uv area / mesh area - 1| after one
  * global scale), and utilization (share of the square islands cover).
  */
-export function unwrapUv(mesh, { seams = { angle: 60 }, margin = 0.01, maxDistortion = 0.25 } = {}) {
+export function unwrapUv(mesh, { seams, margin = 0.01, maxDistortion = 0.25 } = {}) {
   requireUvMargin('unwrapUv', margin);
   requireFiniteInRange('unwrapUv', 'maxDistortion', maxDistortion, 0, 100);
   const table = edgeCornerTable(mesh);
   const { nextCorner } = cornerCycles(mesh);
   const facesOfCorners = cornerFaces(mesh);
-  const seam = selectEdges(mesh, seams, edgeFaces(mesh));
+  const existingSeams = mesh.attributes.edge.seam?.data;
+  const hasExistingSeams = seams === undefined && existingSeams && existingSeams.some(flag => flag !== 0);
+  const seam = hasExistingSeams
+    ? Uint8Array.from(existingSeams, flag => (flag ? 1 : 0))
+    : selectEdges(mesh, seams ?? { angle: 60 }, edgeFaces(mesh));
   let seamEdges = 0;
   for (let edge = 0; edge < mesh.edgeCount; edge++) seamEdges += seam[edge];
   const { normals: faceNormal, areas: faceArea } = faceNormals(mesh);

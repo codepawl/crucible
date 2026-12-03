@@ -1,6 +1,27 @@
-use std::collections::VecDeque;
+use std::collections::{BTreeSet, VecDeque};
 
 use crate::bmesh::{derive_edges, MeshAttributes, MeshData};
+
+fn oriented_face_newell_normal(positions: &[f32], corners: &[u32], flipped: bool) -> [f64; 3] {
+    let mut normal = [0.0_f64; 3];
+    let count = corners.len();
+    for index in 0..count {
+        let current_idx = if flipped { count - 1 - index } else { index };
+        let next_idx = if flipped {
+            if current_idx == 0 { count - 1 } else { current_idx - 1 }
+        } else if current_idx + 1 == count {
+            0
+        } else {
+            current_idx + 1
+        };
+        let a = corners[current_idx] as usize * 3;
+        let b = corners[next_idx] as usize * 3;
+        normal[0] += (positions[a + 1] as f64 - positions[b + 1] as f64) * (positions[a + 2] as f64 + positions[b + 2] as f64);
+        normal[1] += (positions[a + 2] as f64 - positions[b + 2] as f64) * (positions[a] as f64 + positions[b] as f64);
+        normal[2] += (positions[a] as f64 - positions[b] as f64) * (positions[a + 1] as f64 + positions[b + 1] as f64);
+    }
+    normal
+}
 
 fn triangle_signed_volume(positions: &[f32], vertex_a: usize, vertex_b: usize, vertex_c: usize) -> f64 {
     let ax = positions[vertex_a * 3] as f64;
@@ -115,7 +136,51 @@ pub fn recalc_normals(mesh: &MeshData, inside: bool) -> Result<(MeshData, usize)
                 flip[face],
             );
         }
-        let wrong_sign = if inside { signed_volume > 0.0 } else { signed_volume < 0.0 };
+        let wrong_sign = if signed_volume.abs() > 1e-12 {
+            if inside { signed_volume > 0.0 } else { signed_volume < 0.0 }
+        } else {
+            let mut component_vertices = BTreeSet::new();
+            for &face in &component {
+                let start = mesh.face_offsets[face] as usize;
+                let end = mesh.face_offsets[face + 1] as usize;
+                for &vertex in &mesh.corner_vertices[start..end] {
+                    component_vertices.insert(vertex as usize);
+                }
+            }
+            let mut component_centroid = [0.0_f64; 3];
+            let vertex_count_f = component_vertices.len().max(1) as f64;
+            for vertex in component_vertices {
+                component_centroid[0] += mesh.positions[vertex * 3] as f64 / vertex_count_f;
+                component_centroid[1] += mesh.positions[vertex * 3 + 1] as f64 / vertex_count_f;
+                component_centroid[2] += mesh.positions[vertex * 3 + 2] as f64 / vertex_count_f;
+            }
+            let mut alignment = 0.0_f64;
+            for &face in &component {
+                let start = mesh.face_offsets[face] as usize;
+                let end = mesh.face_offsets[face + 1] as usize;
+                let corners = &mesh.corner_vertices[start..end];
+                if corners.len() < 3 {
+                    continue;
+                }
+                let mut face_center = [0.0_f64; 3];
+                let corner_len = corners.len() as f64;
+                for &vertex in corners {
+                    let base = vertex as usize * 3;
+                    face_center[0] += mesh.positions[base] as f64 / corner_len;
+                    face_center[1] += mesh.positions[base + 1] as f64 / corner_len;
+                    face_center[2] += mesh.positions[base + 2] as f64 / corner_len;
+                }
+                let normal = oriented_face_newell_normal(&mesh.positions, corners, flip[face]);
+                alignment += normal[0] * (face_center[0] - component_centroid[0])
+                    + normal[1] * (face_center[1] - component_centroid[1])
+                    + normal[2] * (face_center[2] - component_centroid[2]);
+            }
+            if alignment.abs() > 1e-12 {
+                if inside { alignment > 0.0 } else { alignment < 0.0 }
+            } else {
+                false
+            }
+        };
         if wrong_sign {
             for &face in &component {
                 flip[face] = !flip[face];
@@ -220,5 +285,36 @@ mod tests {
         let report = crate::bmesh::BMeshArena::from_mesh_data(&fixed).expect("arena").validate_topology();
         assert!(report.ok);
         assert_eq!(report.inverted_winding_edges, 0);
+    }
+
+    #[test]
+    fn fixes_open_curved_shell_and_respects_inside_flag() {
+        // An open bent U-channel whose centroid sits inside the concavity: outward normals point away from it.
+        let positions = vec![
+            0.0, 0.0, 0.0,  1.0, 0.0, 0.0,  1.0, 0.0, 1.0,  0.0, 0.0, 1.0,
+            0.0, 1.0, 0.0,  1.0, 1.0, 0.0,  1.0, 1.0, 1.0,  0.0, 1.0, 1.0,
+        ];
+        // Three quads of a box without bottom/front/back caps (open shell), inverted on bottom/right.
+        let face_offsets = vec![0, 4, 8, 12];
+        let corner_vertices = vec![
+            0, 1, 5, 4, // left side inverted
+            4, 5, 6, 7, // top outward
+            1, 2, 6, 5, // front side inverted
+        ];
+        let (edge_vertices, corner_edges) = derive_edges(8, &face_offsets, &corner_vertices);
+        let mesh = MeshData {
+            positions,
+            face_offsets,
+            corner_vertices,
+            edge_vertices,
+            corner_edges,
+            attributes: MeshAttributes::default(),
+        };
+        let (outward, flipped_out) = recalc_normals(&mesh, false).expect("outward");
+        assert!(flipped_out > 0);
+        let (inward, flipped_in) = recalc_normals(&outward, true).expect("inward");
+        assert_eq!(flipped_in, 3);
+        let top_start = inward.face_offsets[1] as usize;
+        assert_ne!(inward.corner_vertices[top_start + 1], outward.corner_vertices[top_start + 1]);
     }
 }

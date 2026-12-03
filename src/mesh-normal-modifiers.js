@@ -1,5 +1,5 @@
 import { createMeshData } from './mesh-data.js';
-import { faceNormals, cornerNormals } from './mesh-normals.js';
+import { faceNormals, cornerNormals, recalculateNormals } from './mesh-normals.js';
 import { edgeCornerTable, cornerFaces } from './mesh-topology.js';
 import { editBoolean } from './mesh-edit-field.js';
 
@@ -84,6 +84,10 @@ export function weightedNormals(mesh, { angle, weight }) {
 }
 
 export function normalizeNormalEdit(edit, normalized, index, { finiteNumber }) {
+  if (edit.op === 'recalc_normals') {
+    normalized.inside = editBoolean(edit.inside, index, 'inside') ?? false;
+    return;
+  }
   normalized.angle = edit.angle === undefined ? DEFAULT_NORMAL_ANGLE : finiteNumber(edit.angle, index, 'angle', { minimum: 0, maximum: 180 });
   if (edit.op === 'smooth_by_angle') {
     normalized.ignoreSharp = editBoolean(edit.ignoreSharp, index, 'ignoreSharp') ?? false;
@@ -92,4 +96,11 @@ export function normalizeNormalEdit(edit, normalized, index, { finiteNumber }) {
   normalized.weight = edit.weight === undefined ? WEIGHT_REFERENCE : finiteNumber(edit.weight, index, 'weight', { minimum: 1, maximum: MAXIMUM_NORMAL_WEIGHT });
 }
 
-export const NORMAL_RUNNERS = Object.freeze({ smooth_by_angle: smoothByAngle, weighted_normal: weightedNormals });
+export const NORMAL_RUNNERS = Object.freeze({
+  smooth_by_angle: (mesh, edit) => ({ mesh: smoothByAngle(mesh, edit), result: {} }),
+  weighted_normal: (mesh, edit) => ({ mesh: weightedNormals(mesh, edit), result: {} }),
+  recalc_normals: (mesh, edit) => {
+    const { mesh: recalculated, flippedCount } = recalculateNormals(mesh, { inside: edit.inside });
+    return { mesh: recalculated, result: { flippedFaces: flippedCount } };
+  },
+});

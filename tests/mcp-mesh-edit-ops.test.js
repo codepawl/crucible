@@ -63,6 +63,11 @@ const OP_CASES = {
   make_face: { prelude: [{ op: 'delete', select: { tag: 'top' } }], edit: { op: 'make_face', vertices: [1, 3, 5, 7] } },
   delete_loose: { prelude: [], edit: { op: 'delete_loose' }, engineError: /no loose vertex/ },
   transform_selection: { prelude: [], edit: { op: 'transform_selection', select: { tag: 'top' }, rotation: { axis: [0, 0, 1], angle: 0.5 }, scale: [1, 2, 1], falloff: { radius: 2, curve: 'linear' } } },
+  mark_edge: { prelude: [], edit: { op: 'mark_edge', edges: { all: true }, seam: true, sharp: true, crease: 1.5, bevelWeight: 0.5 } },
+  slide: { prelude: [{ op: 'loop_cut', name: 'ring', edges: { along: [0, 1, 0] } }], edit: { op: 'slide', edges: { boundaryOf: { inside: { min: [-1, 0.01, -1], max: [1, 1, 1] } } }, factor: 0.25 } },
+  rip: { prelude: [], edit: { op: 'rip', edges: { boundaryOf: { tag: 'top' } }, offset: [0, 0.1, 0], fill: true } },
+  spin: { prelude: [], edit: { op: 'spin', select: { tag: 'top' }, center: [2, 0, 0], axis: [0, 0, 1], angle: 90, steps: 4 } },
+  connect_verts: { prelude: [], edit: { op: 'connect_verts', vertices: [0, 2] } },
 };
 
 function recipeMeshReport(edits) {

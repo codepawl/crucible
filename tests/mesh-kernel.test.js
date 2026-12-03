@@ -8,6 +8,7 @@ import { sphere, box, cylinder } from '../src/geometry.js';
 import { buildTriangleBvh, pointBoxDistance, setTriangleBvhAccelerator, traverseTriangleBvh } from '../src/triangle-bvh.js';
 import { meshFromGeometry, createMeshData, deriveEdges, meshTags, TAG_PREFIX } from '../src/mesh.js';
 import { bevelEdges, edgeFaces, selectEdges, setBevelAccelerator } from '../src/mesh-bevel.js';
+import { recalculateNormals, setRecalcNormalsAccelerator } from '../src/mesh-normals.js';
 import { mergeByDistance, setMergeByDistanceAccelerator } from '../src/mesh-ops.js';
 import { setSubdivideAccelerator, subdivideMesh } from '../src/mesh-subdivide.js';
 import {
@@ -40,6 +41,7 @@ after(() => {
   setSubdivideAccelerator(null);
   setBevelAccelerator(null);
   setMergeByDistanceAccelerator(null);
+  setRecalcNormalsAccelerator(null);
 });
 
 function buildUnitCubeMesh({ withAttributes = false, invertFirstTwoFaces = false } = {}) {
@@ -244,6 +246,7 @@ test('triangle-bvh and mesh-subdivide accelerator hooks validate inputs before d
   setSubdivideAccelerator(null);
   setBevelAccelerator(null);
   setMergeByDistanceAccelerator(null);
+  setRecalcNormalsAccelerator(null);
 });
 
 test('built Native and WASM mesh kernels match JS geometry, attributes, BVH, weld, and normals when available', async () => {
@@ -311,6 +314,41 @@ test('built Native and WASM mesh kernels match JS geometry, attributes, BVH, wel
   });
   const jsMerged = mergeByDistance(duplicateMesh, 0.001);
   const invertedCube = buildUnitCubeMesh({ invertFirstTwoFaces: true });
+  const openChannel = createMeshData({
+    positions: new Float32Array([
+      -1, 1, -1, -1, 1, 1,
+      -1, 0, -1, -1, 0, 1,
+      1, 0, -1, 1, 0, 1,
+      1, 1, -1, 1, 1, 1,
+    ]),
+    faceOffsets: new Uint32Array([0, 4, 8, 12]),
+    cornerVertices: new Uint32Array([0, 1, 3, 2, 2, 4, 5, 3, 4, 5, 7, 6]),
+  });
+  const multiShell = createMeshData({
+    positions: new Float32Array([
+      -2.5, -0.5, -0.5, -1.5, -0.5, -0.5, -1.5, 0.5, -0.5, -2.5, 0.5, -0.5,
+      -2.5, -0.5, 0.5, -1.5, -0.5, 0.5, -1.5, 0.5, 0.5, -2.5, 0.5, 0.5,
+      1.5, -0.5, -0.5, 2.5, -0.5, -0.5, 2.5, 0.5, -0.5, 1.5, 0.5, -0.5,
+      1.5, -0.5, 0.5, 2.5, -0.5, 0.5, 2.5, 0.5, 0.5, 1.5, 0.5, 0.5,
+    ]),
+    faceOffsets: new Uint32Array([0, 4, 8, 12, 16, 20, 24, 28, 32, 36, 40, 44, 48]),
+    cornerVertices: new Uint32Array([
+      0, 1, 2, 3, 4, 7, 6, 5, 0, 4, 5, 1, 1, 5, 6, 2, 2, 6, 7, 3, 3, 7, 4, 0,
+      8, 11, 10, 9, 12, 13, 14, 15, 8, 9, 13, 12, 13, 9, 10, 14, 10, 11, 15, 14, 11, 8, 12, 15,
+    ]),
+  });
+  const invertedAttrsCube = buildUnitCubeMesh({ withAttributes: true, invertFirstTwoFaces: true });
+  const jsRecalcCases = [
+    ['invertedCube', invertedCube],
+    ['multiShell', multiShell],
+    ['openChannel', openChannel],
+    ['invertedAttrsCube', invertedAttrsCube],
+  ].flatMap(([label, inputMesh]) => [false, true].map(inside => ({
+    label,
+    inside,
+    inputMesh,
+    expected: recalculateNormals(inputMesh, { inside }),
+  })));
 
   for (const { name, kernel } of runners) {
     const bvh = kernel.buildTriangleBvh(testSphere.positions, testSphere.indices, { leafSize: 8, maxDepth: 64 });
@@ -356,12 +394,34 @@ test('built Native and WASM mesh kernels match JS geometry, attributes, BVH, wel
     assert.equal(merged.mesh.vertexCount, jsMerged.mesh.vertexCount, `${name} merge vertexCount`);
     assert.equal(merged.mesh.faceCount, jsMerged.mesh.faceCount, `${name} merge faceCount`);
 
-    const recalced = kernel.recalcNormals(invertedCube, false);
+    const recalced = kernel.recalcNormals(invertedCube, { inside: false });
     assert.ok(recalced.flippedCount > 0, `${name} recalcNormals should flip inverted faces`);
     assert.ok(meshSignedVolume(recalced.mesh) > 0.99, `${name} recalcNormals outward volume`);
     const validated = kernel.validateMesh(recalced.mesh);
     assert.equal(validated.ok, true, `${name} validateMesh ok after recalcNormals`);
     assert.equal(validated.invertedWindingEdges, 0, `${name} zero inverted winding edges`);
+
+    for (const recalcCase of jsRecalcCases) {
+      const rsRecalc = kernel.recalcNormals(recalcCase.inputMesh, { inside: recalcCase.inside });
+      assert.equal(
+        rsRecalc.flippedCount,
+        recalcCase.expected.flippedCount,
+        `${name} recalcNormals ${recalcCase.label} inside=${recalcCase.inside} flippedCount`,
+      );
+      assert.deepEqual(
+        Array.from(rsRecalc.mesh.cornerVertices),
+        Array.from(recalcCase.expected.mesh.cornerVertices),
+        `${name} recalcNormals ${recalcCase.label} inside=${recalcCase.inside} cornerVertices`,
+      );
+      assert.equal(maxPositionDelta(rsRecalc.mesh, recalcCase.expected.mesh), 0);
+      if (recalcCase.inputMesh.attributes?.corner?.uv) {
+        assert.deepEqual(
+          Array.from(rsRecalc.mesh.attributes.corner.uv.data),
+          Array.from(recalcCase.expected.mesh.attributes.corner.uv.data),
+          `${name} recalcNormals ${recalcCase.label} corner uv gather`,
+        );
+      }
+    }
 
     const bevelCases = [
       {
@@ -434,31 +494,48 @@ test('built Native and WASM mesh kernels match JS geometry, attributes, BVH, wel
   }
 });
 
-test('installNativeMeshKernelAccelerators routes dense bevel and mergeByDistance with JS parity', () => {
+test('installNativeMeshKernelAccelerators routes dense bevel, mergeByDistance, and recalculateNormals with JS parity', () => {
   const nativeBinary = resolveNativeMeshKernelBinary();
   const wasmPath = defaultMeshKernelWasmPath();
   if (!nativeBinary && !wasmPath) {
     return;
   }
   const denseSphere = meshFromGeometry(sphere(32, 16));
+  const invertedSphereCorners = new Uint32Array(denseSphere.cornerVertices);
+  for (let faceIndex = 0; faceIndex < denseSphere.faceCount; faceIndex += 2) {
+    const start = denseSphere.faceOffsets[faceIndex];
+    const end = denseSphere.faceOffsets[faceIndex + 1];
+    invertedSphereCorners.subarray(start, end).reverse();
+  }
+  const invertedSphere = createMeshData({
+    positions: denseSphere.positions,
+    faceOffsets: denseSphere.faceOffsets,
+    cornerVertices: invertedSphereCorners,
+  });
   const jsBevel = bevelEdges(denseSphere, { all: true }, { width: 0.01, segments: 2, profile: 0.5 });
   const jsMerged = mergeByDistance(denseSphere, 0.005);
+  const jsRecalced = recalculateNormals(invertedSphere, { inside: false });
 
   const installed = installNativeMeshKernelAccelerators();
   assert.equal(installed, true);
   try {
     const accelBevel = bevelEdges(denseSphere, { all: true }, { width: 0.01, segments: 2, profile: 0.5 });
     const accelMerged = mergeByDistance(denseSphere, 0.005);
+    const accelRecalced = recalculateNormals(invertedSphere, { inside: false });
     assert.equal(accelBevel.mesh.vertexCount, jsBevel.mesh.vertexCount);
     assert.equal(accelBevel.mesh.faceCount, jsBevel.mesh.faceCount);
     assert.ok(maxPositionDelta(accelBevel.mesh, jsBevel.mesh) < 1e-5);
     assert.equal(accelMerged.removedVertices, jsMerged.removedVertices);
     assert.equal(accelMerged.mesh.vertexCount, jsMerged.mesh.vertexCount);
     assert.equal(accelMerged.mesh.faceCount, jsMerged.mesh.faceCount);
+    assert.equal(accelRecalced.flippedCount, jsRecalced.flippedCount);
+    assert.ok(meshSignedVolume(accelRecalced.mesh) > 0);
+    assert.deepEqual(Array.from(accelRecalced.mesh.cornerVertices), Array.from(jsRecalced.mesh.cornerVertices));
   } finally {
     setTriangleBvhAccelerator(null);
     setSubdivideAccelerator(null);
     setBevelAccelerator(null);
     setMergeByDistanceAccelerator(null);
+    setRecalcNormalsAccelerator(null);
   }
 });

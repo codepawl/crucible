@@ -28,11 +28,17 @@ export function subdivisionSize(mesh, levels) {
 
 function creaseSharpness(mesh, creaseRule, sharpness) {
   const edgeSharpness = new Float64Array(mesh.edgeCount);
+  const creaseAttribute = mesh.attributes.edge.crease?.data;
+  if (creaseAttribute) {
+    for (let edge = 0; edge < mesh.edgeCount; edge++) {
+      edgeSharpness[edge] = Math.min(MAX_CREASE_SHARPNESS, Math.max(0, creaseAttribute[edge] || 0));
+    }
+  }
   if (!creaseRule) return edgeSharpness;
   const selected = selectEdges(mesh, creaseRule, edgeFaces(mesh));
   if (!selected.includes(1)) throw new RangeError('The crease rule selects no edges with two faces. Check tags with mesh_inspect, or lower angle.');
   for (let edge = 0; edge < mesh.edgeCount; edge++) {
-    if (selected[edge]) edgeSharpness[edge] = sharpness;
+    if (selected[edge]) edgeSharpness[edge] = Math.max(edgeSharpness[edge], sharpness);
   }
   return edgeSharpness;
 }

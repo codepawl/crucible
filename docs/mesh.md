@@ -280,6 +280,7 @@ Normals stay those of the base mesh. Test: `tests/mesh-shape-keys.test.js`.
 | `wave` | `height` (0.5), `width` (1.5), `narrowness` (1.5), `speed` (0.25), `time` (0), `timeOffset`, `start`, `cyclic` (true), `axes` (xy), `normal` | A travelling gaussian ripple along z, equal to Blender Wave at the same frame. |
 | `weighted_normal` | `angle` (30), `weight` (50, 1 to 100) | Stores one shading normal per corner: faces around a vertex share it unless the edge is sharp or bends more than the angle, each face counting by its area to the power weight / 50. Put it last in the stack. |
 | `smooth_by_angle` | `angle` (30), `ignoreSharp` (false) | Marks edges bending more than the angle sharp and the others smooth, over the geometry `smoothAngle`; sharp edges made by hand, and the 12 of a box, stay sharp unless `ignoreSharp` is set. |
+| `recalc_normals` | `inside` (false) | Recalculates consistent outward (or inward when `inside` is true) face winding per connected shell (closed shells by signed volume, open shells by centroid alignment), accelerated in Rust/WASM when built. |
 | `bounding_box` | none | Replaces the mesh with the axis-aligned box around all its vertices: 8 vertices and 6 quads. Tags and attributes are dropped. |
 | `convex_hull` | none | Replaces the mesh with its convex hull, outward triangles on the extreme vertices only, from at most 8192 vertices. A mesh whose vertices lie on one line or in one plane has no hull and is refused. Tags and attributes are dropped. |
 | `build` | `order` (index, random or axis), `seed` (0, random only), `axis` (y, axis only), `frame` (0), `start` (0), `length` (60 frames, above 0), `reverse` (false) | Shows the first faces in that order: none before `start`, all from `start + length`, linear between; `reverse` unbuilds. Unused vertices drop, tags and corner attributes follow their faces, and while no face shows the mesh is one zero-area triangle. Same fields and frame give the same bytes on every seek. Works on imported meshes. |
@@ -465,7 +466,8 @@ boundary edges whose midpoint is in a box, which picks one hole among several.
 | `bridge_edge_loops` | `edges`, `segments`, `twistOffset` | `bridge` | Joins exactly two boundary loops with the same edge count by a strip of quads, `segments` deep. |
 | `subdivide_edges` | `edges`, `cuts` | `split` | Splits each selected edge into `cuts` + 1 pieces. Quads with two opposite edges split become bands, with four split a grid, and any other face keeps one n-gon with the new points inserted. |
 | `grid_fill` | `edges` | `fill` | Fills each closed boundary loop of an even number of edges (4 or more) with a grid of quads, up to 65,536 grid vertices. |
-| `knife_project` | `path`, `direction` | `cut` | Cuts along a polyline of object-space points projected along `direction`, through front and back faces. |
+| `knife_project` | `path`, `direction`, `through` (default true), `close` (default false) | `cut` | Cuts along a polyline of object-space points projected along `direction` (`through: false` skips faces pointing along `direction`; `close: true` closes the polyline into a loop). |
+| `connect_verts` | `vertices` (2 to 4096 distinct indices in pick order) | `cut` | Connects consecutive vertex pairs across shared faces directly or by walking across intermediate faces along the surface. |
 | `merge_verts` | `vertices` (2 to 4096 distinct indices, in pick order), `at` (`center`, `first`, `last` or `collapse`, default `center`) | none | Merges the picked vertices into one: at their centre, at the first or at the last one listed, or with `collapse` each group joined by edges between picked vertices into one vertex at its own centre. Faces left with fewer than three corners or a repeated vertex, and faces that repeat another face, are removed; it throws when no face is left. The result lists `mergedVertices` and `removedFaces`. |
 
 `dissolve_verts` rules: `{ "all": true }`, `{ "vertices": [indices] }`, `{ "valence": 2 }` (vertices with exactly that many
@@ -500,6 +502,10 @@ lower index, so the same input always gives the same bytes. Faces they keep carr
 
 | `unsubdivide` | none | none | Reverses one Catmull-Clark level: the original vertices and the coarse faces they make (n-gons too) are kept, every face point and edge point is dropped. The survivors stay where they are, so the smoothing is not undone. Fails, naming the quad that breaks the pattern, when the mesh has a non-quad face or is not one level of subdivision. |
 | `circularize` | `verts`, `factor` (0 to 1, default 1), `regular` (default true) | none | LoopTools Circle: each closed loop of selected vertices (every vertex with exactly two selected neighbours) lands on a circle in the loop's best plane, centred on its average point, with the average distance as radius. `regular` spaces the vertices evenly from the first; otherwise each keeps its own angle. Topology is unchanged. |
+| `mark_edge` | `edges`, `seam`, `sharp`, `crease` (0 to 10), `bevelWeight` (0 to 1) | none | Writes persistent edge attributes (`seam`, `sharp`, `crease`, `bevel_weight`) onto selected edges; `uv_unwrap`, `cornerNormals`, `subdivide` and weighted `bevel` read them when present. |
+| `slide` | `edges` or `verts`, `factor` (-1 to 1 when clamped), `clamp` (default true), `even`, `flipped` | none | Slides selected edges or vertices along adjacent rail edges (`even` uses uniform distance matching the shortest rail). |
+| `rip` | `edges` or `verts`, `offset`, `fill` (default false) | `fill` | Tears open interior edges or vertices, shifts the detached side by `offset`, and optionally bridges the gap when `fill` is true and `offset` is non-zero. |
+| `spin` | `select` or `edges`, `center`, `axis`, `angle` (default 360), `steps` (1 to 256, default 12), `dupli`, `autoMerge` (default true) | `spin`, `cap` | Revolves selected faces or edges around `(center, axis)` in `steps` increments (`dupli` copies; `autoMerge` welds closed 360 revolutions). |
 
 `dual` and `symmetrize` leave a closed surface closed. `extrude_edges` on interior edges adds a fin, so a closed
 mesh is no longer closed afterwards. `extrude_vertices` is not offered: a mesh derives its edges from faces and cannot
@@ -605,7 +611,7 @@ changes no geometry, so put it last: later edits do not keep UVs exact.
 
 | Field | Meaning |
 | --- | --- |
-| `seams` | Edge rule for seams, the same rules as bevel; default `{ "angle": 60 }` |
+| `seams` | Edge rule for seams, the same rules as bevel; default `{ "angle": 60 }` (or existing marked `seam` edges when `seams` is omitted and seams exist) |
 | `margin` | Gap between islands and around the square, as a fraction of it, 0 to 0.2 (default 0.01) |
 | `maxDistortion` | Islands stretching more than this get split into charts (default 0.25) |
 

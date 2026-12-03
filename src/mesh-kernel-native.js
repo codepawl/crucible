@@ -20,6 +20,7 @@ import {
 } from './mesh-kernel-codec.js';
 import { createWasmMeshKernelSync } from './mesh-kernel-wasm.js';
 import { setBevelAccelerator } from './mesh-bevel.js';
+import { setRecalcNormalsAccelerator } from './mesh-normals.js';
 import { setMergeByDistanceAccelerator } from './mesh-ops.js';
 import { setTriangleBvhAccelerator } from './triangle-bvh.js';
 import { setSubdivideAccelerator, subdivisionSize } from './mesh-subdivide.js';
@@ -41,10 +42,12 @@ const SUBPROCESS_BVH_THRESHOLD_TRIANGLES = 65_536;
 const SUBPROCESS_SUBDIVIDE_THRESHOLD_CORNERS = 1_000_000;
 const SUBPROCESS_BEVEL_THRESHOLD_WORK = 100_000;
 const SUBPROCESS_MERGE_THRESHOLD_VERTICES = 65_536;
+const SUBPROCESS_NORMALS_THRESHOLD_FACES = 50_000;
 const WASM_BVH_THRESHOLD_TRIANGLES = 1024;
 const WASM_SUBDIVIDE_THRESHOLD_CORNERS = 8192;
 const WASM_BEVEL_THRESHOLD_WORK = 2048;
 const WASM_MERGE_THRESHOLD_VERTICES = 2048;
+const WASM_NORMALS_THRESHOLD_FACES = 256;
 
 function defaultRootDirectory() {
   try {
@@ -228,6 +231,14 @@ export function installNativeMeshKernelAccelerators(options = {}) {
           return null;
         }
       });
+      setRecalcNormalsAccelerator((mesh, normalsOptions = {}) => {
+        if (mesh.faceCount < WASM_NORMALS_THRESHOLD_FACES) return null;
+        try {
+          return wasmKernel.recalcNormals(mesh, normalsOptions);
+        } catch {
+          return null;
+        }
+      });
       return true;
     } catch {
       // Fall through to native CLI executable if WASM cannot instantiate.
@@ -263,6 +274,16 @@ export function installNativeMeshKernelAccelerators(options = {}) {
     }
     try {
       return kernel.mergeByDistance(mesh, distance);
+    } catch {
+      return null;
+    }
+  });
+  setRecalcNormalsAccelerator((mesh, normalsOptions = {}) => {
+    if (mesh.faceCount < SUBPROCESS_NORMALS_THRESHOLD_FACES) {
+      return null;
+    }
+    try {
+      return kernel.recalcNormals(mesh, normalsOptions);
     } catch {
       return null;
     }

@@ -6,7 +6,7 @@ export {
 } from './mesh-data.js';
 export { EditMesh, editMesh, meshData } from './mesh-edit.js';
 export { validateTopology } from './mesh-validate.js';
-export { faceNormals, cornerNormals } from './mesh-normals.js';
+export { faceNormals, cornerNormals, recalculateNormals } from './mesh-normals.js';
 export { triangulateMesh, extractRender, gatherRenderPositions } from './mesh-render.js';
 export { meshFromGeometry, joinTriangles, tagFacesByAxis, weldVertices, rebuildFromCorners, withFaceAttributes } from './mesh-convert.js';
 export { lintMesh } from './mesh-lint.js';
@@ -31,3 +31,4 @@ export {
 export { cornerFaces, cornerCycles, edgeCornerTable, faceParts } from './mesh-topology.js';
 export { triangulateFaces, splitSharpEdges } from './mesh-restructure.js';
 export { runModifierEdit, normalizeModifierEdit, SIMPLE_DEFORM_MODES, MAX_SMOOTH_ITERATIONS } from './mesh-modifiers.js';
+export { markEdges, slideElements, ripElements, spinGeometry, connectVertices } from './mesh-hard-surface.js';
