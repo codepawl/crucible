@@ -1254,16 +1254,15 @@ test('crucible agent --events streams Studio parseAgentChatEvent-compatible NDJS
             },
           }],
         }));
-        // Abort right after returning the tool turn so the agent halts cleanly before turn 2 while keeping the recipe edit!
-        setTimeout(() => abortController.abort(), 15);
         return;
       }
-      response.writeHead(200, { 'content-type': 'application/json' });
-      response.end(JSON.stringify({
-        id: 'cancel_2',
-        model: body.model,
-        choices: [{ finish_reason: 'stop', message: { content: 'Should never run after abort' } }],
-      }));
+      // Trigger cancellation deterministically as soon as turn 2 starts after turn 1's atomic recipe write.
+      request.on('close', () => {
+        if (!response.writableEnded) {
+          response.end();
+        }
+      });
+      abortController.abort();
     });
   });
 
