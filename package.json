@@ -344,11 +344,11 @@
     "manifold-3d": "3.5.5",
     "meshoptimizer": "^1.3.0",
     "playwright": "1.65.1",
-    "sharp": "0.35.5",
+    "sharp": "0.35.6",
     "three": "0.187.0",
-    "three-mesh-bvh": "0.9.18",
-    "vite": "8.3.8",
-    "wrangler": "4.166.0",
+    "three-mesh-bvh": "0.10.0",
+    "vite": "8.4.0",
+    "wrangler": "4.169.1",
     "ws": "^8.22.2",
     "zod": "4.6.7"
   }
