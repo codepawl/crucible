@@ -23,6 +23,25 @@ export const MAX_CUSTOM_HEADERS = 16;
 
 export const ATTRIBUTION_REFERER = 'https://crucible.codepawl.com';
 export const ATTRIBUTION_TITLE = 'Crucible';
+export const ROUTING_BUNDLE_FORMAT = 'crucible.ai-routing';
+export const ROUTING_BUNDLE_VERSION = 1;
+export const MAX_IMPORTED_PROVIDERS = 32;
+
+export const DEFAULT_PROVIDER_CAPABILITIES = Object.freeze({
+  vision: true,
+  tools: true,
+  streaming: true,
+});
+
+const FORBIDDEN_BUNDLE_SECRET_FIELDS = new Set([
+  'apikey',
+  'api_key',
+  'token',
+  'access_token',
+  'accesstoken',
+  'secret',
+  'password',
+]);
 
 export const FORBIDDEN_HEADER_NAMES = new Set([
   'host',
@@ -49,6 +68,7 @@ export const BUILT_IN_PROVIDERS = Object.freeze({
     headers: Object.freeze({}),
     fallbacks: Object.freeze([]),
     attribution: false,
+    capabilities: Object.freeze({ vision: true, tools: true, streaming: true }),
   }),
   openai: Object.freeze({
     name: 'openai',
@@ -62,6 +82,7 @@ export const BUILT_IN_PROVIDERS = Object.freeze({
     headers: Object.freeze({}),
     fallbacks: Object.freeze([]),
     attribution: false,
+    capabilities: Object.freeze({ vision: true, tools: true, streaming: true }),
   }),
   anthropic: Object.freeze({
     name: 'anthropic',
@@ -75,6 +96,7 @@ export const BUILT_IN_PROVIDERS = Object.freeze({
     headers: Object.freeze({}),
     fallbacks: Object.freeze([]),
     attribution: false,
+    capabilities: Object.freeze({ vision: true, tools: true, streaming: true }),
   }),
   openrouter: Object.freeze({
     name: 'openrouter',
@@ -88,6 +110,7 @@ export const BUILT_IN_PROVIDERS = Object.freeze({
     headers: Object.freeze({}),
     fallbacks: Object.freeze([]),
     attribution: true,
+    capabilities: Object.freeze({ vision: true, tools: true, streaming: true }),
   }),
   gemini: Object.freeze({
     name: 'gemini',
@@ -101,6 +124,7 @@ export const BUILT_IN_PROVIDERS = Object.freeze({
     headers: Object.freeze({}),
     fallbacks: Object.freeze([]),
     attribution: false,
+    capabilities: Object.freeze({ vision: true, tools: true, streaming: true }),
   }),
   groq: Object.freeze({
     name: 'groq',
@@ -114,6 +138,7 @@ export const BUILT_IN_PROVIDERS = Object.freeze({
     headers: Object.freeze({}),
     fallbacks: Object.freeze([]),
     attribution: false,
+    capabilities: Object.freeze({ vision: true, tools: true, streaming: true }),
   }),
   cerebras: Object.freeze({
     name: 'cerebras',
@@ -127,6 +152,63 @@ export const BUILT_IN_PROVIDERS = Object.freeze({
     headers: Object.freeze({}),
     fallbacks: Object.freeze([]),
     attribution: false,
+    capabilities: Object.freeze({ vision: false, tools: true, streaming: true }),
+  }),
+  together: Object.freeze({
+    name: 'together',
+    label: 'Together AI',
+    format: 'openai',
+    auth: 'bearer',
+    managedProxy: false,
+    baseUrl: 'https://api.together.xyz/v1',
+    apiKeyEnv: 'TOGETHER_API_KEY',
+    defaultModel: 'meta-llama/Llama-3.3-70B-Instruct-Turbo',
+    headers: Object.freeze({}),
+    fallbacks: Object.freeze([]),
+    attribution: false,
+    capabilities: Object.freeze({ vision: true, tools: true, streaming: true }),
+  }),
+  fireworks: Object.freeze({
+    name: 'fireworks',
+    label: 'Fireworks AI',
+    format: 'openai',
+    auth: 'bearer',
+    managedProxy: false,
+    baseUrl: 'https://api.fireworks.ai/inference/v1',
+    apiKeyEnv: 'FIREWORKS_API_KEY',
+    defaultModel: 'accounts/fireworks/models/llama-v3p3-70b-instruct',
+    headers: Object.freeze({}),
+    fallbacks: Object.freeze([]),
+    attribution: false,
+    capabilities: Object.freeze({ vision: true, tools: true, streaming: true }),
+  }),
+  deepseek: Object.freeze({
+    name: 'deepseek',
+    label: 'DeepSeek',
+    format: 'openai',
+    auth: 'bearer',
+    managedProxy: false,
+    baseUrl: 'https://api.deepseek.com/v1',
+    apiKeyEnv: 'DEEPSEEK_API_KEY',
+    defaultModel: 'deepseek-chat',
+    headers: Object.freeze({}),
+    fallbacks: Object.freeze([]),
+    attribution: false,
+    capabilities: Object.freeze({ vision: false, tools: true, streaming: true }),
+  }),
+  mistral: Object.freeze({
+    name: 'mistral',
+    label: 'Mistral AI',
+    format: 'openai',
+    auth: 'bearer',
+    managedProxy: false,
+    baseUrl: 'https://api.mistral.ai/v1',
+    apiKeyEnv: 'MISTRAL_API_KEY',
+    defaultModel: 'mistral-large-latest',
+    headers: Object.freeze({}),
+    fallbacks: Object.freeze([]),
+    attribution: false,
+    capabilities: Object.freeze({ vision: true, tools: true, streaming: true }),
   }),
   ollama: Object.freeze({
     name: 'ollama',
@@ -140,6 +222,35 @@ export const BUILT_IN_PROVIDERS = Object.freeze({
     headers: Object.freeze({}),
     fallbacks: Object.freeze([]),
     attribution: false,
+    capabilities: Object.freeze({ vision: false, tools: true, streaming: true }),
+  }),
+  lmstudio: Object.freeze({
+    name: 'lmstudio',
+    label: 'LM Studio (Local)',
+    format: 'openai',
+    auth: 'none',
+    managedProxy: false,
+    baseUrl: 'http://127.0.0.1:1234/v1',
+    apiKeyEnv: null,
+    defaultModel: 'local-model',
+    headers: Object.freeze({}),
+    fallbacks: Object.freeze([]),
+    attribution: false,
+    capabilities: Object.freeze({ vision: false, tools: true, streaming: true }),
+  }),
+  vllm: Object.freeze({
+    name: 'vllm',
+    label: 'vLLM (Local)',
+    format: 'openai',
+    auth: 'none',
+    managedProxy: false,
+    baseUrl: 'http://127.0.0.1:8000/v1',
+    apiKeyEnv: null,
+    defaultModel: 'default',
+    headers: Object.freeze({}),
+    fallbacks: Object.freeze([]),
+    attribution: false,
+    capabilities: Object.freeze({ vision: false, tools: true, streaming: true }),
   }),
 });
 
@@ -198,6 +309,29 @@ function validateModelString(value, label) {
     throw new TypeError(`${label} must be at most 160 characters without control characters.`);
   }
   return trimmed;
+}
+
+/** Validate and normalize capability flags declared by an AI provider profile. */
+export function normalizeProviderCapabilities(capabilities, providerName) {
+  if (capabilities === undefined || capabilities === null) {
+    return DEFAULT_PROVIDER_CAPABILITIES;
+  }
+  if (!isPlainObject(capabilities)) {
+    throw new TypeError(`Provider "${providerName}" capabilities must be a plain object.`);
+  }
+  const normalized = {};
+  for (const field of ['vision', 'tools', 'streaming']) {
+    const rawValue = capabilities[field];
+    if (rawValue === undefined) {
+      normalized[field] = DEFAULT_PROVIDER_CAPABILITIES[field];
+      continue;
+    }
+    if (typeof rawValue !== 'boolean') {
+      throw new TypeError(`Provider "${providerName}" capabilities.${field} must be a boolean.`);
+    }
+    normalized[field] = rawValue;
+  }
+  return Object.freeze(normalized);
 }
 
 /** Validate and normalize a custom or overridden provider profile definition. */
@@ -265,6 +399,7 @@ export function validateProviderProfile(name, profile, { allowBuiltIn = false } 
     headers: validateHeaders(profile.headers),
     fallbacks: Object.freeze(fallbacks),
     attribution: Boolean(profile.attribution),
+    capabilities: normalizeProviderCapabilities(profile.capabilities, name),
   });
 }
 
@@ -427,6 +562,137 @@ export async function setDefaultProvider(name, options = {}) {
   return { defaultProvider: name };
 }
 
+function serializePortableProfile(profile) {
+  return {
+    label: profile.label,
+    baseUrl: profile.baseUrl,
+    format: profile.format,
+    auth: profile.auth,
+    apiKeyEnv: profile.apiKeyEnv,
+    defaultModel: profile.defaultModel,
+    headers: { ...(profile.headers ?? {}) },
+    fallbacks: [...(profile.fallbacks ?? [])],
+    attribution: Boolean(profile.attribution),
+    capabilities: { ...(profile.capabilities ?? DEFAULT_PROVIDER_CAPABILITIES) },
+  };
+}
+
+function assertNoEmbeddedSecretFields(providerName, rawProfile) {
+  for (const key of Object.keys(rawProfile)) {
+    if (FORBIDDEN_BUNDLE_SECRET_FIELDS.has(key.toLowerCase())) {
+      throw new TypeError(
+        `Imported provider "${providerName}" contains credential field "${key}". Pass apiKeyEnv with an environment variable name instead of embedding secrets.`,
+      );
+    }
+  }
+}
+
+/** Export custom provider routing profiles and default selection as a secret-free portable bundle. */
+export async function exportProvidersBundle({
+  environment = process.env,
+  storeOptions = {},
+  includeBuiltIn = false,
+} = {}) {
+  const mergedStoreOptions = { environment, ...storeOptions };
+  const config = await readProvidersConfig(mergedStoreOptions);
+  const providers = {};
+  for (const [providerName, profile] of Object.entries(config.providers)) {
+    providers[providerName] = serializePortableProfile(profile);
+  }
+  const bundle = {
+    format: ROUTING_BUNDLE_FORMAT,
+    version: ROUTING_BUNDLE_VERSION,
+    defaultProvider: config.defaultProvider,
+    providers,
+  };
+  if (includeBuiltIn) {
+    const builtInCatalog = {};
+    for (const [providerName, builtIn] of Object.entries(BUILT_IN_PROVIDERS)) {
+      builtInCatalog[providerName] = serializePortableProfile(builtIn);
+    }
+    bundle.builtInCatalog = builtInCatalog;
+  }
+  return bundle;
+}
+
+/** Validate and import a portable secret-free provider routing bundle into `providers.json`. */
+export async function importProvidersBundle(bundle, {
+  environment = process.env,
+  storeOptions = {},
+  overwrite = false,
+  applyDefault = true,
+} = {}) {
+  if (!isPlainObject(bundle)) {
+    throw new TypeError('Routing bundle must be a JSON object.');
+  }
+  if (bundle.format !== ROUTING_BUNDLE_FORMAT) {
+    throw new TypeError(`Unsupported routing bundle format "${bundle.format}". Expected "${ROUTING_BUNDLE_FORMAT}".`);
+  }
+  if (bundle.version !== ROUTING_BUNDLE_VERSION) {
+    throw new TypeError(`Unsupported routing bundle version "${bundle.version}". Expected ${ROUTING_BUNDLE_VERSION}.`);
+  }
+  if (bundle.providers !== undefined && !isPlainObject(bundle.providers)) {
+    throw new TypeError('Routing bundle "providers" field must be an object.');
+  }
+
+  const incomingEntries = Object.entries(bundle.providers ?? {});
+  if (incomingEntries.length > MAX_IMPORTED_PROVIDERS) {
+    throw new RangeError(`Routing bundle imports at most ${MAX_IMPORTED_PROVIDERS} custom providers at once.`);
+  }
+
+  const mergedStoreOptions = { environment, ...storeOptions };
+  const current = await readProvidersConfig(mergedStoreOptions);
+  const nextProviders = { ...current.providers };
+  const added = [];
+  const updated = [];
+  const skipped = [];
+
+  for (const [providerName, rawProfile] of incomingEntries) {
+    if (Object.hasOwn(BUILT_IN_PROVIDERS, providerName)) {
+      throw new TypeError(`Cannot import provider "${providerName}" because it collides with a built-in provider.`);
+    }
+    if (!isPlainObject(rawProfile)) {
+      throw new TypeError(`Imported provider "${providerName}" must be an object.`);
+    }
+    assertNoEmbeddedSecretFields(providerName, rawProfile);
+    const validated = validateProviderProfile(providerName, rawProfile);
+    if (Object.hasOwn(current.providers, providerName)) {
+      if (!overwrite) {
+        skipped.push(providerName);
+        continue;
+      }
+      nextProviders[providerName] = validated;
+      updated.push(providerName);
+    } else {
+      nextProviders[providerName] = validated;
+      added.push(providerName);
+    }
+  }
+
+  let nextDefault = current.defaultProvider;
+  if (applyDefault && typeof bundle.defaultProvider === 'string' && bundle.defaultProvider.trim()) {
+    const candidateDefault = bundle.defaultProvider.trim();
+    if (!Object.hasOwn(BUILT_IN_PROVIDERS, candidateDefault) && !Object.hasOwn(nextProviders, candidateDefault)) {
+      throw new TypeError(`Imported defaultProvider "${candidateDefault}" does not exist in built-in or imported providers.`);
+    }
+    nextDefault = candidateDefault;
+  }
+
+  await writeProvidersConfig({
+    ...current,
+    defaultProvider: nextDefault,
+    providers: nextProviders,
+  }, mergedStoreOptions);
+
+  return {
+    added,
+    updated,
+    skipped,
+    defaultProvider: nextDefault,
+    storePath: resolveProvidersStorePath(mergedStoreOptions),
+  };
+}
+
 function mergeProviderCatalog(config) {
   const catalog = {};
   for (const [providerName, builtIn] of Object.entries(BUILT_IN_PROVIDERS)) {
@@ -500,6 +766,7 @@ export async function listProviderProfiles({
       apiKeyEnv: profile.apiKeyEnv,
       defaultModel: profile.defaultModel,
       attribution: profile.attribution,
+      capabilities: { ...(profile.capabilities ?? DEFAULT_PROVIDER_CAPABILITIES) },
       fallbacks: [...profile.fallbacks],
       configured: status.configured,
       credentialSource: status.credentialSource,
