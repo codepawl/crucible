@@ -1,8 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { findAbbreviatedNames, findAbbreviatedPythonNames, isScannedPath } from '../scripts/check-names.mjs';
+import {
+  findAbbreviatedNames,
+  findAbbreviatedPythonNames,
+  isScannedPath,
+  resolveRustBinaryPath,
+} from '../scripts/check-names.mjs';
 
 // Built from parts so this file itself holds no short declarations for the name check to flag.
 const declare = (keyword, name) => `${keyword} ${name} = 1;`;
@@ -117,4 +124,67 @@ test('check-names CLI reports a missing file cleanly without a raw stack', () =>
   assert.equal(result.status, 1);
   assert.match(result.stderr, /Source file not found: missing-file-for-check-names\.js/);
   assert.doesNotMatch(result.stderr, /\bat\s+/);
+});
+
+test('Rust check-names binary matches JS findings and CLI output when built', () => {
+  const rustBinary = resolveRustBinaryPath();
+  if (!rustBinary) {
+    return;
+  }
+
+  const jsKeyword = 'const';
+  const funcKeyword = 'function';
+  const arrow = ['=', '>'].join('');
+  const jsSamples = [
+    [declare('const', 'total'), declare('const', 'c'), declare('let', 'tmp'), `${funcKeyword} fn() {}`, declare('var', 'obj')].join('\n'),
+    `${jsKeyword} [a, b, c, d] = quad;\n${jsKeyword} { foo: s, bar, baz: { deep: m } } = source;\n${jsKeyword} [first, , e = 4, ...f] = list;`,
+    `${funcKeyword} place(nx, d, weight) {}\n${jsKeyword} sum = (s, m) ${arrow} s + m;\nitems.map(p ${arrow} p.name);\n${jsKeyword} run = async e ${arrow} e;`,
+    'class Box {\n  [sym](d, e) {}\n  static async *[Symbol.iterator](m) {}\n}\ntry {} catch (e) {}',
+    `${jsKeyword} pattern = /(c, d) ${arrow} ${jsKeyword} e/g;\n${jsKeyword} text = \`\${items.map(c ${arrow} c)}\`;\n// ${jsKeyword} [c, d] = pair;`,
+    `${funcKeyword} place(\n  vertex,\n  d,\n) {}\n${jsKeyword} [\n  first,\n  c,\n] = pair;`,
+  ];
+  for (const sample of jsSamples) {
+    const jsFindings = findAbbreviatedNames(sample);
+    const rustRun = spawnSync(rustBinary, ['--check-text-js'], { input: sample, encoding: 'utf8', windowsHide: true });
+    assert.equal(rustRun.status, 0, rustRun.stderr);
+    assert.deepEqual(JSON.parse(rustRun.stdout), jsFindings);
+  }
+
+  const pythonSamples = [
+    'c = 1\ntotal = 2\nd, e = pair\n',
+    'def build(self, p, count=3, *rest, s: int = 4, **options):\n    pass\n',
+    'for c, d in pairs:\n    pass\nvalues = [m for m in items]\n',
+    'self.c = 1\ntable[d] = 2\n# c = 1\ntext = "c = 1; def f(d):"\n"""\nd = 2\n"""\n',
+    's: int = 1\ntotal += 2\nobj = None\n',
+  ];
+  for (const sample of pythonSamples) {
+    const jsFindings = findAbbreviatedPythonNames(sample);
+    const rustRun = spawnSync(rustBinary, ['--check-text-py'], { input: sample, encoding: 'utf8', windowsHide: true });
+    assert.equal(rustRun.status, 0, rustRun.stderr);
+    assert.deepEqual(JSON.parse(rustRun.stdout), jsFindings);
+  }
+
+  const temporaryDirectory = mkdtempSync(join(tmpdir(), 'crucible-check-names-parity-'));
+  try {
+    const jsFile = join(temporaryDirectory, 'sample.js');
+    const pyFile = join(temporaryDirectory, 'sample.py');
+    writeFileSync(jsFile, `${declare('const', 'c')}\n${declare('const', 'tmp')}\n`, 'utf8');
+    writeFileSync(pyFile, 'd = 1\ndef f(p):\n    return p\n', 'utf8');
+
+    const script = join(import.meta.dirname, '..', 'scripts', 'check-names.mjs');
+    const jsCli = spawnSync(process.execPath, [script, jsFile, pyFile], {
+      env: { ...process.env, CRUCIBLE_CHECK_NAMES_JS: '1' },
+      encoding: 'utf8',
+    });
+    const rustCli = spawnSync(process.execPath, [script, jsFile, pyFile], {
+      env: { ...process.env, CRUCIBLE_CHECK_NAMES_JS: '0' },
+      encoding: 'utf8',
+    });
+    assert.equal(rustCli.status, 1);
+    assert.equal(rustCli.status, jsCli.status);
+    assert.equal(rustCli.stdout, jsCli.stdout);
+    assert.equal(rustCli.stderr, jsCli.stderr);
+  } finally {
+    rmSync(temporaryDirectory, { recursive: true, force: true });
+  }
 });
