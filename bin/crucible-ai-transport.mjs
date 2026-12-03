@@ -20,9 +20,11 @@ export const MAX_RETRIES_PER_ROUTE = 2;
 export const MAX_RETRY_DELAY_MS = 15 * 1000;
 export const BASE_RETRY_DELAY_MS = 350;
 export const REQUEST_TIMEOUT_MS = 120 * 1000;
+export const VALID_EFFORT_LEVELS = Object.freeze(['low', 'medium', 'high']);
 
 const RETRYABLE_HTTP_STATUS = new Set([408, 429, 500, 502, 503, 504]);
 const VISION_REJECTION_PATTERN = /(image|vision|image_url|multimodal)/i;
+const SSE_CONTENT_TYPE_PATTERN = /text\/event-stream/i;
 
 function isPlainObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -552,11 +554,373 @@ export async function fetchProviderModels(route, {
   };
 }
 
-function defaultSleep(delayMs) {
-  return new Promise(resolveDelay => {
-    const timer = setTimeout(resolveDelay, delayMs);
+export function createAbortError(message = 'Operation aborted.') {
+  const abortError = new Error(message);
+  abortError.name = 'AbortError';
+  abortError.code = 'ABORT_ERR';
+  abortError.category = 'aborted';
+  return abortError;
+}
+
+function combineAbortSignals(userSignal, timeoutMs) {
+  const timeoutSignal = AbortSignal.timeout(timeoutMs);
+  if (!userSignal) {
+    return timeoutSignal;
+  }
+  return typeof AbortSignal.any === 'function'
+    ? AbortSignal.any([userSignal, timeoutSignal])
+    : userSignal;
+}
+
+function isUserAbort(error, userSignal) {
+  return Boolean(userSignal?.aborted || error?.category === 'aborted' || error?.code === 'ABORT_ERR');
+}
+
+function defaultSleep(delayMs, signal) {
+  if (signal?.aborted) {
+    return Promise.reject(createAbortError());
+  }
+  return new Promise((resolveDelay, rejectDelay) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      rejectDelay(createAbortError());
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener?.('abort', onAbort);
+      resolveDelay();
+    }, delayMs);
     timer.unref?.();
+    signal?.addEventListener?.('abort', onAbort, { once: true });
   });
+}
+
+function parseSseBlock(blockText) {
+  let eventName = '';
+  const dataLines = [];
+  for (const rawLine of blockText.split(/\r?\n/)) {
+    if (!rawLine || rawLine.startsWith(':')) {
+      continue;
+    }
+    const colonIndex = rawLine.indexOf(':');
+    const fieldName = colonIndex === -1 ? rawLine : rawLine.slice(0, colonIndex);
+    const fieldValue = colonIndex === -1 ? '' : rawLine.slice(colonIndex + 1).replace(/^ /, '');
+    if (fieldName === 'event') {
+      eventName = fieldValue;
+    } else if (fieldName === 'data') {
+      dataLines.push(fieldValue);
+    }
+  }
+  if (dataLines.length === 0) {
+    return null;
+  }
+  return { event: eventName || 'message', data: dataLines.join('\n') };
+}
+
+/** Decode a UTF-8 `ReadableStream` of Server-Sent Events into `{ event, data }` records. */
+export async function* readSseEvents(responseBody) {
+  if (!responseBody || typeof responseBody[Symbol.asyncIterator] !== 'function') {
+    return;
+  }
+  const decoder = new TextDecoder();
+  let buffer = '';
+  const delimiterPattern = /\r?\n\r?\n/;
+
+  for await (const rawChunk of responseBody) {
+    buffer += typeof rawChunk === 'string'
+      ? rawChunk
+      : decoder.decode(rawChunk, { stream: true });
+    let match = delimiterPattern.exec(buffer);
+    while (match) {
+      const blockText = buffer.slice(0, match.index);
+      buffer = buffer.slice(match.index + match[0].length);
+      const parsed = parseSseBlock(blockText);
+      if (parsed) {
+        yield parsed;
+      }
+      match = delimiterPattern.exec(buffer);
+    }
+  }
+  buffer += decoder.decode();
+  if (buffer.trim()) {
+    const trailing = parseSseBlock(buffer);
+    if (trailing) {
+      yield trailing;
+    }
+  }
+}
+
+function finalizeAnthropicStreamBlock(slot) {
+  if (slot.type !== 'tool_use') {
+    return { type: 'text', text: slot.text };
+  }
+  if (!slot.rawJson.trim()) {
+    return {
+      type: 'tool_use',
+      id: slot.id,
+      name: slot.name,
+      input: slot.input ?? {},
+    };
+  }
+  try {
+    const candidate = JSON.parse(slot.rawJson);
+    if (!isPlainObject(candidate)) {
+      return {
+        type: 'tool_use',
+        id: slot.id,
+        name: slot.name,
+        input: {},
+        rawArguments: slot.rawJson,
+        malformed: true,
+        parseError: 'Tool arguments JSON must decode to a JSON object.',
+      };
+    }
+    return {
+      type: 'tool_use',
+      id: slot.id,
+      name: slot.name,
+      input: candidate,
+    };
+  } catch (error) {
+    return {
+      type: 'tool_use',
+      id: slot.id,
+      name: slot.name,
+      input: {},
+      rawArguments: slot.rawJson,
+      malformed: true,
+      parseError: `Invalid JSON in tool arguments: ${error.message}`,
+    };
+  }
+}
+
+/** Consume an Anthropic `/v1/messages` SSE response stream into a canonical normalized turn. */
+export async function consumeAnthropicSseStream(response, {
+  onTextDelta = null,
+  now = Date.now,
+  startedAt = now(),
+} = {}) {
+  let responseId = null;
+  let responseModel = null;
+  let stopReason = 'end_turn';
+  let ttftMs = null;
+  const usage = {
+    input_tokens: 0,
+    output_tokens: 0,
+    cache_read_input_tokens: 0,
+    cache_creation_input_tokens: 0,
+  };
+  const blocks = new Map();
+
+  for await (const sseEvent of readSseEvents(response.body)) {
+    if (!sseEvent.data || sseEvent.data === '[DONE]') {
+      continue;
+    }
+    let payload;
+    try {
+      payload = JSON.parse(sseEvent.data);
+    } catch {
+      continue;
+    }
+    const eventType = payload?.type ?? sseEvent.event;
+    if (eventType === 'message_start') {
+      const message = payload?.message ?? {};
+      responseId = message.id ?? responseId;
+      responseModel = message.model ?? responseModel;
+      if (isPlainObject(message.usage)) {
+        usage.input_tokens = Number(message.usage.input_tokens ?? usage.input_tokens) || 0;
+        usage.cache_read_input_tokens = Number(message.usage.cache_read_input_tokens ?? usage.cache_read_input_tokens) || 0;
+        usage.cache_creation_input_tokens = Number(message.usage.cache_creation_input_tokens ?? usage.cache_creation_input_tokens) || 0;
+      }
+    } else if (eventType === 'content_block_start') {
+      const blockIndex = Number.isInteger(payload?.index) ? payload.index : blocks.size;
+      const startBlock = payload?.content_block ?? {};
+      if (startBlock.type === 'tool_use') {
+        blocks.set(blockIndex, {
+          type: 'tool_use',
+          id: startBlock.id ?? `toolu_${blockIndex}`,
+          name: startBlock.name ?? 'unknown_tool',
+          rawJson: '',
+          input: isPlainObject(startBlock.input) && Object.keys(startBlock.input).length > 0 ? startBlock.input : null,
+        });
+      } else {
+        const initialText = typeof startBlock.text === 'string' ? startBlock.text : '';
+        if (initialText) {
+          if (ttftMs === null) {
+            ttftMs = Math.max(0, now() - startedAt);
+          }
+          onTextDelta?.(initialText);
+        }
+        blocks.set(blockIndex, { type: 'text', text: initialText });
+      }
+    } else if (eventType === 'content_block_delta') {
+      const blockIndex = Number.isInteger(payload?.index) ? payload.index : 0;
+      const slot = blocks.get(blockIndex);
+      const delta = payload?.delta ?? {};
+      if (delta.type === 'text_delta' && typeof delta.text === 'string' && delta.text.length > 0) {
+        const targetSlot = slot ?? { type: 'text', text: '' };
+        targetSlot.text += delta.text;
+        blocks.set(blockIndex, targetSlot);
+        if (ttftMs === null) {
+          ttftMs = Math.max(0, now() - startedAt);
+        }
+        onTextDelta?.(delta.text);
+      } else if (delta.type === 'input_json_delta' && typeof delta.partial_json === 'string' && slot?.type === 'tool_use') {
+        slot.rawJson += delta.partial_json;
+      }
+    } else if (eventType === 'message_delta') {
+      if (typeof payload?.delta?.stop_reason === 'string') {
+        stopReason = payload.delta.stop_reason;
+      }
+      if (isPlainObject(payload?.usage) && payload.usage.output_tokens !== undefined) {
+        usage.output_tokens = Number(payload.usage.output_tokens ?? usage.output_tokens) || 0;
+      }
+    }
+  }
+
+  const content = [...blocks.entries()]
+    .sort(([leftIndex], [rightIndex]) => leftIndex - rightIndex)
+    .map(([, slot]) => finalizeAnthropicStreamBlock(slot));
+
+  return {
+    payload: normalizeAnthropicResponse({
+      id: responseId,
+      model: responseModel,
+      stop_reason: stopReason,
+      content,
+      usage,
+    }),
+    ttftMs,
+    streamed: true,
+  };
+}
+
+/** Consume an OpenAI `/chat/completions` SSE response stream into a canonical normalized turn. */
+export async function consumeOpenAiSseStream(response, {
+  onTextDelta = null,
+  now = Date.now,
+  startedAt = now(),
+} = {}) {
+  let responseId = null;
+  let responseModel = null;
+  let finishReason = null;
+  let textContent = '';
+  let usage = {};
+  let ttftMs = null;
+  const toolCallSlots = new Map();
+
+  for await (const sseEvent of readSseEvents(response.body)) {
+    if (!sseEvent.data || sseEvent.data === '[DONE]') {
+      continue;
+    }
+    let chunk;
+    try {
+      chunk = JSON.parse(sseEvent.data);
+    } catch {
+      continue;
+    }
+    responseId = chunk?.id ?? responseId;
+    responseModel = chunk?.model ?? responseModel;
+    if (isPlainObject(chunk?.usage)) {
+      usage = chunk.usage;
+    }
+    const choice = Array.isArray(chunk?.choices) ? chunk.choices[0] : null;
+    if (!choice) {
+      continue;
+    }
+    if (typeof choice.finish_reason === 'string' && choice.finish_reason) {
+      finishReason = choice.finish_reason;
+    }
+    const delta = choice.delta ?? {};
+    const deltaText = typeof delta.content === 'string'
+      ? delta.content
+      : extractOpenAiMessageText(delta.content);
+    if (deltaText) {
+      textContent += deltaText;
+      if (ttftMs === null) {
+        ttftMs = Math.max(0, now() - startedAt);
+      }
+      onTextDelta?.(deltaText);
+    }
+    if (Array.isArray(delta.tool_calls)) {
+      for (const toolCallPart of delta.tool_calls) {
+        if (!toolCallPart || typeof toolCallPart !== 'object') {
+          continue;
+        }
+        const slotIndex = Number.isInteger(toolCallPart.index) ? toolCallPart.index : 0;
+        const existing = toolCallSlots.get(slotIndex) ?? {
+          id: `call_${slotIndex + 1}`,
+          type: 'function',
+          function: { name: '', arguments: '' },
+        };
+        if (typeof toolCallPart.id === 'string' && toolCallPart.id) {
+          existing.id = toolCallPart.id;
+        }
+        if (typeof toolCallPart.function?.name === 'string' && toolCallPart.function.name) {
+          existing.function.name += toolCallPart.function.name;
+        }
+        if (typeof toolCallPart.function?.arguments === 'string') {
+          existing.function.arguments += toolCallPart.function.arguments;
+        }
+        toolCallSlots.set(slotIndex, existing);
+      }
+    }
+  }
+
+  const sortedToolCalls = [...toolCallSlots.entries()]
+    .sort(([leftIndex], [rightIndex]) => leftIndex - rightIndex)
+    .map(([, entry]) => entry);
+
+  return {
+    payload: normalizeOpenAiResponse({
+      id: responseId,
+      model: responseModel,
+      choices: [{
+        finish_reason: finishReason ?? (sortedToolCalls.length > 0 ? 'tool_calls' : 'stop'),
+        message: {
+          content: textContent || null,
+          ...(sortedToolCalls.length > 0 ? { tool_calls: sortedToolCalls } : {}),
+        },
+      }],
+      usage,
+    }),
+    ttftMs,
+    streamed: true,
+  };
+}
+
+function emitFallbackTextDeltas(normalizedPayload, onTextDelta) {
+  if (typeof onTextDelta !== 'function') {
+    return;
+  }
+  const textParts = (normalizedPayload?.content ?? [])
+    .filter(block => block?.type === 'text' && typeof block.text === 'string' && block.text.length > 0)
+    .map(block => block.text);
+  if (textParts.length > 0) {
+    onTextDelta(textParts.join('\n\n'));
+  }
+}
+
+async function decodeNormalizedResponse(response, {
+  format,
+  stream = false,
+  onTextDelta = null,
+  now = Date.now,
+  startedAt = now(),
+}) {
+  const contentType = response.headers?.get?.('content-type') ?? '';
+  if (stream && SSE_CONTENT_TYPE_PATTERN.test(contentType) && response.body) {
+    return format === 'anthropic'
+      ? consumeAnthropicSseStream(response, { onTextDelta, now, startedAt })
+      : consumeOpenAiSseStream(response, { onTextDelta, now, startedAt });
+  }
+  const rawPayload = await response.json();
+  const payload = format === 'anthropic'
+    ? normalizeAnthropicResponse(rawPayload)
+    : normalizeOpenAiResponse(rawPayload);
+  if (stream) {
+    emitFallbackTextDeltas(payload, onTextDelta);
+  }
+  return { payload, ttftMs: null, streamed: false };
 }
 
 async function sendManagedProxyRequest({
@@ -564,11 +928,16 @@ async function sendManagedProxyRequest({
   messages,
   anthropicTools,
   maxTokens,
+  stream = false,
+  timeoutMs = REQUEST_TIMEOUT_MS,
+  signal,
+  onTextDelta,
   runId,
   environment,
   storeOptions,
   fetchImplementation,
   now,
+  startedAt,
   noPromo,
   hasFallbackRoute,
   signedOutMessageBuilder,
@@ -598,16 +967,18 @@ async function sendManagedProxyRequest({
     tools: anthropicTools,
     messages,
     cache_control: { type: 'ephemeral' },
+    ...(stream ? { stream: true } : {}),
   };
   const executeFetch = tokenValue => fetchImplementation(`${auth.proxyUrl}/v1/messages`, {
     method: 'POST',
     headers: {
       authorization: `Bearer ${tokenValue}`,
       'content-type': 'application/json',
+      accept: stream ? 'text/event-stream, application/json' : 'application/json',
       'x-crucible-run-id': runId,
     },
     body: JSON.stringify(requestBody),
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    signal: combineAbortSignals(signal, timeoutMs),
   });
 
   let response = await executeFetch(auth.token);
@@ -657,9 +1028,15 @@ async function sendManagedProxyRequest({
     throw requestError;
   }
 
-  const rawPayload = await response.json();
+  const decoded = await decodeNormalizedResponse(response, {
+    format: 'anthropic',
+    stream,
+    onTextDelta,
+    now,
+    startedAt,
+  });
   return {
-    payload: normalizeAnthropicResponse(rawPayload),
+    ...decoded,
     proxyUrl: auth.proxyUrl,
     token: auth.token,
   };
@@ -670,12 +1047,19 @@ async function sendDirectAnthropicRequest({
   messages,
   anthropicTools,
   maxTokens,
+  stream = false,
+  timeoutMs = REQUEST_TIMEOUT_MS,
+  signal,
+  onTextDelta,
+  now,
+  startedAt,
   environment,
   fetchImplementation,
   clientVersion,
 }) {
   const headers = {
     'content-type': 'application/json',
+    accept: stream ? 'text/event-stream, application/json' : 'application/json',
     'anthropic-version': '2023-06-01',
     ...buildAttributionHeaders(route, clientVersion),
     ...(route.headers ?? {}),
@@ -703,8 +1087,9 @@ async function sendDirectAnthropicRequest({
       system: DEFAULT_EXTERNAL_SYSTEM_PROMPT,
       tools: anthropicTools,
       messages,
+      ...(stream ? { stream: true } : {}),
     }),
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    signal: combineAbortSignals(signal, timeoutMs),
   });
   if (!response.ok) {
     const errorInfo = await readErrorPayload(response);
@@ -714,7 +1099,13 @@ async function sendDirectAnthropicRequest({
     requestError.category = RETRYABLE_HTTP_STATUS.has(response.status) ? 'retryable' : 'fatal';
     throw requestError;
   }
-  return { payload: normalizeAnthropicResponse(await response.json()) };
+  return decodeNormalizedResponse(response, {
+    format: 'anthropic',
+    stream,
+    onTextDelta,
+    now,
+    startedAt,
+  });
 }
 
 async function sendOpenAiRequest({
@@ -722,12 +1113,20 @@ async function sendOpenAiRequest({
   messages,
   rawTools,
   maxTokens,
+  stream = false,
+  effort,
+  timeoutMs = REQUEST_TIMEOUT_MS,
+  signal,
+  onTextDelta,
+  now,
+  startedAt,
   environment,
   fetchImplementation,
   clientVersion,
 }) {
   const headers = {
     'content-type': 'application/json',
+    accept: stream ? 'text/event-stream, application/json' : 'application/json',
     ...buildAttributionHeaders(route, clientVersion),
     ...(route.headers ?? {}),
   };
@@ -750,6 +1149,8 @@ async function sendOpenAiRequest({
         systemPrompt: DEFAULT_EXTERNAL_SYSTEM_PROMPT,
         includeVision,
       }),
+      ...(stream ? { stream: true, stream_options: { include_usage: true } } : {}),
+      ...(VALID_EFFORT_LEVELS.includes(effort) ? { reasoning_effort: effort } : {}),
     };
     if (openAiTools.length > 0) {
       body.tools = openAiTools;
@@ -759,7 +1160,7 @@ async function sendOpenAiRequest({
       method: 'POST',
       headers,
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      signal: combineAbortSignals(signal, timeoutMs),
     });
   };
 
@@ -776,7 +1177,14 @@ async function sendOpenAiRequest({
         retryError.category = RETRYABLE_HTTP_STATUS.has(response.status) ? 'retryable' : 'fatal';
         throw retryError;
       }
-      return { payload: normalizeOpenAiResponse(await response.json()), visionFallbackApplied: true };
+      const fallbackDecoded = await decodeNormalizedResponse(response, {
+        format: 'openai',
+        stream,
+        onTextDelta,
+        now,
+        startedAt,
+      });
+      return { ...fallbackDecoded, visionFallbackApplied: true };
     }
     const requestError = new Error(`Provider "${route.name}" error (400): ${errorInfo.message}`);
     requestError.status = 400;
@@ -794,11 +1202,19 @@ async function sendOpenAiRequest({
     throw requestError;
   }
 
-  return { payload: normalizeOpenAiResponse(await response.json()), visionFallbackApplied: false };
+  const decoded = await decodeNormalizedResponse(response, {
+    format: 'openai',
+    stream,
+    onTextDelta,
+    now,
+    startedAt,
+  });
+  return { ...decoded, visionFallbackApplied: false };
 }
 
 /**
- * Send one conversation turn across an ordered route chain with per-route retries and automatic failover.
+ * Send one conversation turn across an ordered route chain with per-route retries, SSE streaming,
+ * cancellation (`AbortSignal`), and automatic failover.
  */
 export async function callRoutedModel({
   routes,
@@ -806,6 +1222,11 @@ export async function callRoutedModel({
   rawTools = [],
   anthropicTools = [],
   maxTokens,
+  stream = false,
+  effort,
+  timeoutMs = REQUEST_TIMEOUT_MS,
+  signal,
+  onTextDelta = null,
   runId,
   environment = process.env,
   storeOptions = {},
@@ -821,6 +1242,9 @@ export async function callRoutedModel({
   if (!Array.isArray(routes) || routes.length === 0) {
     throw new TypeError('callRoutedModel requires a non-empty routes array.');
   }
+  if (signal?.aborted) {
+    throw createAbortError();
+  }
 
   const routeHistory = [];
   const failures = [];
@@ -830,6 +1254,9 @@ export async function callRoutedModel({
     const hasFallbackRoute = routeIndex < routes.length - 1;
 
     for (let attempt = 0; attempt <= MAX_RETRIES_PER_ROUTE; attempt += 1) {
+      if (signal?.aborted) {
+        throw createAbortError();
+      }
       const startedAt = now();
       try {
         let outcome;
@@ -839,11 +1266,16 @@ export async function callRoutedModel({
             messages,
             anthropicTools,
             maxTokens,
+            stream,
+            timeoutMs,
+            signal,
+            onTextDelta,
             runId,
             environment,
             storeOptions,
             fetchImplementation,
             now,
+            startedAt,
             noPromo,
             hasFallbackRoute,
             signedOutMessageBuilder,
@@ -855,6 +1287,12 @@ export async function callRoutedModel({
             messages,
             anthropicTools,
             maxTokens,
+            stream,
+            timeoutMs,
+            signal,
+            onTextDelta,
+            now,
+            startedAt,
             environment,
             fetchImplementation,
             clientVersion,
@@ -865,12 +1303,20 @@ export async function callRoutedModel({
             messages,
             rawTools,
             maxTokens,
+            stream,
+            effort,
+            timeoutMs,
+            signal,
+            onTextDelta,
+            now,
+            startedAt,
             environment,
             fetchImplementation,
             clientVersion,
           });
         }
 
+        const durationMs = Math.max(0, now() - startedAt);
         const record = {
           provider: route.name,
           model: route.model,
@@ -878,7 +1324,9 @@ export async function callRoutedModel({
           attempt: attempt + 1,
           ok: true,
           status: 200,
-          durationMs: Math.max(0, now() - startedAt),
+          streamed: Boolean(outcome.streamed),
+          ttftMs: outcome.ttftMs ?? null,
+          durationMs,
         };
         routeHistory.push(record);
         onRouteEvent?.(record);
@@ -888,11 +1336,32 @@ export async function callRoutedModel({
           routeUsed: route,
           routeHistory,
           usage: outcome.payload.usage,
+          streamed: Boolean(outcome.streamed),
+          ttftMs: outcome.ttftMs ?? null,
+          durationMs,
           proxyUrl: outcome.proxyUrl ?? null,
           token: outcome.token ?? null,
         };
       } catch (error) {
-        const isNetworkError = !error.category && (error.name === 'AbortError' || error.name === 'TypeError' || /fetch failed|timeout|ECONNREFUSED|ENOTFOUND/i.test(error.message ?? ''));
+        if (isUserAbort(error, signal)) {
+          const abortedError = error?.category === 'aborted' ? error : createAbortError();
+          const abortRecord = {
+            provider: route.name,
+            model: route.model,
+            format: route.format,
+            attempt: attempt + 1,
+            ok: false,
+            status: 'aborted',
+            retrying: false,
+            failingOver: false,
+            durationMs: Math.max(0, now() - startedAt),
+            error: abortedError.message,
+          };
+          routeHistory.push(abortRecord);
+          onRouteEvent?.(abortRecord);
+          throw abortedError;
+        }
+        const isNetworkError = !error.category && (error.name === 'AbortError' || error.name === 'TimeoutError' || error.name === 'TypeError' || /fetch failed|timeout|ECONNREFUSED|ENOTFOUND/i.test(error.message ?? ''));
         const category = error.category ?? (isNetworkError ? 'retryable' : 'fatal');
         const retrying = category === 'retryable' && attempt < MAX_RETRIES_PER_ROUTE;
         const failingOver = !retrying && hasFallbackRoute;
@@ -919,7 +1388,7 @@ export async function callRoutedModel({
         }
         if (retrying) {
           const delayMs = computeRetryDelayMs(error.headers, attempt);
-          await sleep(delayMs);
+          await sleep(delayMs, signal);
           continue;
         }
         failures.push(`${route.name} (${route.model}): ${error.message}`);

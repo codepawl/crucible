@@ -12,8 +12,10 @@ import {
   summarizeRoute,
 } from './crucible-ai-providers.mjs';
 import {
+  VALID_EFFORT_LEVELS,
   addTokenUsage,
   callRoutedModel,
+  createAbortError,
   emptyTokenUsage,
 } from './crucible-ai-transport.mjs';
 import {
@@ -36,21 +38,32 @@ export const DEFAULT_MODEL_ALIAS = DEFAULT_MANAGED_MODEL_ALIAS;
 export const DEFAULT_MAX_TURNS = 30;
 export const MAX_ALLOWED_TURNS = 60;
 export const DEFAULT_MAX_TOKENS = 16000;
+export const MIN_MAX_TOKENS = 256;
+export const MAX_ALLOWED_TOKENS = 64000;
+export const DEFAULT_TIMEOUT_SECONDS = 120;
+export const MIN_TIMEOUT_SECONDS = 10;
+export const MAX_TIMEOUT_SECONDS = 600;
 export const DEFAULT_MAX_IMAGES = 2;
 export const MAX_ALLOWED_IMAGES = 10;
 export const MIN_MEMORY_MIB = 32;
 export const MAX_MEMORY_MIB = 4096;
 export const MAX_PROMPT_FILE_BYTES = 64 * 1024;
 export const SESSION_SCHEMA_VERSION = 1;
+export const STEP_LABEL_MAX_LENGTH = 120;
+export const STEP_NODE_ID_MAX_LENGTH = 200;
+export const NOTICE_TEXT_MAX_LENGTH = 300;
 export const OMITTED_IMAGE_PLACEHOLDER = '[Previous preview image omitted to save context tokens]';
 export const MODEL_ALIASES = MANAGED_MODEL_ALIASES;
 
-export const AGENT_USAGE = `Usage: crucible agent "<prompt>" [--prompt-file <path|->] [--scene <in.json>] [--out <out.json>] [--provider <name>] [--model <name>] [--base-url <url>] [--api-format anthropic|openai] [--api-key-env <VAR>] [--fallback <provider[:model]>] [--attribution] [--tools <preset|csv>] [--assets <dir>] [--packs <dir|none>] [--audio <dir>] [--memory <32..4096>] [--gpu-queue <cmd>] [--max-images <0..10>] [--session <file.json>] [--render <out.png>] [--export-glb <out.glb>] [--export-web <out-dir>] [--dry-run] [--max-turns <1..60>] [--backend cpu|gpu] [--jobs <dir>] [--json] [--quiet]`;
+export const AGENT_USAGE = `Usage: crucible agent "<prompt>" [--prompt-file <path|->] [--scene <in.json>] [--out <out.json>] [--provider <name>] [--model <name>] [--effort low|medium|high] [--base-url <url>] [--api-format anthropic|openai] [--api-key-env <VAR>] [--fallback <provider[:model]>] [--attribution] [--tools <preset|csv>] [--assets <dir>] [--packs <dir|none>] [--audio <dir>] [--memory <32..4096>] [--gpu-queue <cmd>] [--max-images <0..10>] [--max-tokens <256..64000>] [--timeout <10..600>] [--session <file.json>] [--render <out.png>] [--export-glb <out.glb>] [--export-web <out-dir>] [--events] [--no-stream] [--dry-run] [--max-turns <1..60>] [--backend cpu|gpu] [--jobs <dir>] [--json] [--quiet]`;
 
 const AGENT_VALUE_FLAGS = new Set([
   '--scene',
   '--out',
   '--model',
+  '--effort',
+  '--timeout',
+  '--max-tokens',
   '--max-turns',
   '--backend',
   '--jobs',
@@ -72,7 +85,7 @@ const AGENT_VALUE_FLAGS = new Set([
   '--prompt-file',
   '--max-images',
 ]);
-const AGENT_SWITCH_FLAGS = new Set(['--json', '--quiet', '--attribution', '--dry-run']);
+const AGENT_SWITCH_FLAGS = new Set(['--json', '--events', '--no-stream', '--quiet', '--attribution', '--dry-run']);
 
 /** Resolve a managed Crucible model alias (`haiku`, `sonnet`, `opus`) or pass an explicit model ID through. */
 export function resolveModelId(modelName = DEFAULT_MODEL_ALIAS) {
@@ -100,7 +113,10 @@ export function parseAgentArguments(argumentList) {
     out: null,
     model: DEFAULT_MODEL_ALIAS,
     modelExplicit: false,
+    effort: undefined,
     maxTurns: DEFAULT_MAX_TURNS,
+    maxTokens: DEFAULT_MAX_TOKENS,
+    timeout: DEFAULT_TIMEOUT_SECONDS,
     maxImages: DEFAULT_MAX_IMAGES,
     backend: 'gpu',
     jobs: null,
@@ -122,6 +138,8 @@ export function parseAgentArguments(argumentList) {
     attribution: undefined,
     dryRun: false,
     json: false,
+    events: false,
+    noStream: false,
     quiet: false,
     help: false,
   };
@@ -136,6 +154,8 @@ export function parseAgentArguments(argumentList) {
         options.dryRun = true;
       } else if (argument === '--attribution') {
         options.attribution = true;
+      } else if (argument === '--no-stream') {
+        options.noStream = true;
       } else {
         options[argument.slice(2)] = true;
       }
@@ -153,6 +173,15 @@ export function parseAgentArguments(argumentList) {
         options.maxImages = parseIntegerOption('--max-images', value, 0, MAX_ALLOWED_IMAGES);
       } else if (argument === '--memory') {
         options.memory = parseIntegerOption('--memory', value, MIN_MEMORY_MIB, MAX_MEMORY_MIB);
+      } else if (argument === '--timeout') {
+        options.timeout = parseIntegerOption('--timeout', value, MIN_TIMEOUT_SECONDS, MAX_TIMEOUT_SECONDS);
+      } else if (argument === '--max-tokens') {
+        options.maxTokens = parseIntegerOption('--max-tokens', value, MIN_MAX_TOKENS, MAX_ALLOWED_TOKENS);
+      } else if (argument === '--effort') {
+        if (!VALID_EFFORT_LEVELS.includes(value)) {
+          throw new TypeError(`--effort must be one of ${VALID_EFFORT_LEVELS.join(', ')}, got "${value}".`);
+        }
+        options.effort = value;
       } else if (argument === '--backend') {
         if (value !== 'cpu' && value !== 'gpu') {
           throw new TypeError(`--backend must be cpu or gpu, got "${value}".`);
@@ -202,6 +231,9 @@ export function parseAgentArguments(argumentList) {
     } else {
       throw new TypeError(`Unexpected argument "${argument}": pass one prompt string in quotes.`);
     }
+  }
+  if (options.events && options.json) {
+    throw new TypeError('--events and --json cannot be combined; choose one output format.');
   }
   if (options.prompt !== null && options.promptFile !== null) {
     throw new TypeError('Pass either a prompt string or --prompt-file, not both.');
@@ -426,6 +458,140 @@ export async function saveAgentSessionFile(sessionPath, state) {
   });
 }
 
+function boundedStepText(value, longest) {
+  if (typeof value !== 'string') {
+    return undefined;
+  }
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+  return trimmed.slice(0, longest).trim() || undefined;
+}
+
+const SIMPLE_TOOL_STEP_LABELS = Object.freeze({
+  scene_look: 'Inspected scene view',
+  scene_review: 'Reviewed scene angles',
+  scene_fit_look: 'Fitted scene look',
+  scene_inspect: 'Inspected scene',
+  scene_capabilities: 'Checked capabilities',
+  scene_asset_catalog: 'Checked asset catalog',
+  scene_walkmap: 'Checked walkmap',
+  scene_checkpoint: 'Saved checkpoint',
+  scene_restore: 'Restored checkpoint',
+  scene_release_checkpoint: 'Released checkpoint',
+  scene_export_glb: 'Exported GLB',
+  scene_export_web: 'Exported web build',
+  scene_export_recipe: 'Exported scene recipe',
+  scene_dispose: 'Disposed scene',
+  scene_render_submit: 'Submitted render job',
+  scene_render_status: 'Checked render job status',
+  scene_render_result: 'Collected render job result',
+  scene_render_cancel: 'Cancelled render job',
+  scene_render_release: 'Released render job',
+});
+
+function summarizeSingleSceneOperation(operation) {
+  if (!operation || typeof operation !== 'object') {
+    return { label: 'Updated scene', nodeId: undefined };
+  }
+  const operationType = operation.type;
+  const nodeId = boundedStepText(operation.id ?? operation.nodeId ?? operation.node?.id, STEP_NODE_ID_MAX_LENGTH);
+  if (operationType === 'add-node') {
+    const addedId = boundedStepText(operation.node?.id, STEP_NODE_ID_MAX_LENGTH);
+    return { label: addedId ? `Added ${addedId}` : 'Added node', nodeId: addedId };
+  }
+  if (operationType === 'update-node') {
+    return { label: nodeId ? `Updated ${nodeId}` : 'Updated node', nodeId };
+  }
+  if (operationType === 'remove-node') {
+    return { label: nodeId ? `Removed ${nodeId}` : 'Removed node', nodeId };
+  }
+  if (operationType === 'duplicate-node') {
+    const duplicateId = boundedStepText(operation.newId ?? operation.id, STEP_NODE_ID_MAX_LENGTH);
+    return { label: duplicateId ? `Duplicated ${duplicateId}` : 'Duplicated node', nodeId: duplicateId };
+  }
+  if (operationType === 'set-material') {
+    const materialId = boundedStepText(operation.id ?? operation.material?.id, 60);
+    return { label: materialId ? `Updated material ${materialId}` : 'Updated material', nodeId: undefined };
+  }
+  if (operationType === 'set-environment') {
+    return { label: 'Updated lighting and sky', nodeId: undefined };
+  }
+  if (operationType === 'set-camera') {
+    return { label: 'Updated camera', nodeId: undefined };
+  }
+  if (operationType === 'set-motion') {
+    return { label: 'Updated animation', nodeId: undefined };
+  }
+  if (operationType === 'set-effects') {
+    return { label: 'Updated post effects', nodeId: undefined };
+  }
+  if (operationType === 'set-game') {
+    return { label: 'Updated game rules', nodeId: undefined };
+  }
+  return { label: operationType ? `Applied ${operationType}` : 'Updated scene', nodeId };
+}
+
+/** Map an MCP tool call into a Studio Agent card `{ label, nodeId? }` step event payload. */
+export function describeToolStep(toolName, toolInput = {}, parsedPayload = null) {
+  let label = SIMPLE_TOOL_STEP_LABELS[toolName];
+  let nodeId;
+
+  if (!label && toolName === 'scene_create') {
+    const nodes = Array.isArray(toolInput?.recipe?.nodes) ? toolInput.recipe.nodes : [];
+    label = 'Created scene';
+    if (nodes.length === 1) {
+      nodeId = boundedStepText(nodes[0]?.id, STEP_NODE_ID_MAX_LENGTH);
+    }
+  } else if (!label && toolName === 'scene_create_asset') {
+    const assetId = boundedStepText(toolInput?.assetId ?? toolInput?.id, 60);
+    label = assetId ? `Loaded asset ${assetId}` : 'Loaded asset';
+    const firstNode = Array.isArray(parsedPayload?.inspection?.nodes) ? parsedPayload.inspection.nodes[0]?.id : undefined;
+    nodeId = boundedStepText(firstNode, STEP_NODE_ID_MAX_LENGTH);
+  } else if (!label && toolName === 'scene_apply') {
+    const operations = Array.isArray(toolInput?.operations) ? toolInput.operations : [];
+    if (operations.length === 1) {
+      ({ label, nodeId } = summarizeSingleSceneOperation(operations[0]));
+    } else if (operations.length > 1) {
+      label = `Applied ${operations.length} scene edits`;
+      const firstSummary = summarizeSingleSceneOperation(operations[0]);
+      nodeId = firstSummary.nodeId;
+    } else {
+      label = 'Applied scene edits';
+    }
+  } else if (!label && (toolName === 'mesh_edit' || toolName === 'mesh_stack')) {
+    const targetId = boundedStepText(toolInput?.target ?? toolInput?.geometryId ?? toolInput?.id, STEP_NODE_ID_MAX_LENGTH);
+    const prefix = toolName === 'mesh_stack' ? 'Updated modifiers' : 'Edited mesh';
+    label = targetId ? `${prefix} on ${targetId}` : prefix;
+    nodeId = targetId;
+  } else if (!label) {
+    label = `Ran ${toolName}`;
+  }
+
+  return {
+    label: boundedStepText(label, STEP_LABEL_MAX_LENGTH) ?? 'Updated scene',
+    ...(nodeId ? { nodeId } : {}),
+  };
+}
+
+function buildStatusEventPayload(activeRoute, routePlan, options) {
+  const models = routePlan.routes.slice(0, 16).map(route => ({
+    id: `${route.name}:${route.model}`.slice(0, 120),
+    label: String(route.model).slice(0, 48),
+    provider: String(route.label ?? route.name).slice(0, 40),
+  }));
+  return {
+    type: 'status',
+    model: String(activeRoute.model).slice(0, 40),
+    provider: String(activeRoute.label ?? activeRoute.name).slice(0, 40),
+    modelId: `${activeRoute.name}:${activeRoute.model}`.slice(0, 120),
+    ...(options.effort ? { effort: options.effort } : {}),
+    mode: String(options.tools ?? 'core').slice(0, 40),
+    ...(models.length > 0 ? { models } : {}),
+  };
+}
+
 function buildEffectiveToolSpec(options) {
   const baseSelection = resolveAgentToolSelection(options.tools ?? 'core');
   if (baseSelection.allowAll) {
@@ -482,10 +648,18 @@ export async function runAgentSession(options, {
   createMcpClient = createCrucibleMcpClient,
   mcpClientOptions = {},
   progress = console.error,
+  onEvent = null,
+  onTextDelta = null,
+  signal = null,
   stdin = process.stdin,
   now = Date.now,
   sleep,
 } = {}) {
+  const emitEvent = event => {
+    if (typeof onEvent === 'function' && event && typeof event === 'object') {
+      onEvent(event);
+    }
+  };
   const noPromo = isPromoSuppressed(environment);
   const mergedStoreOptions = { environment, ...storeOptions };
   const promptText = options.promptFile
@@ -536,6 +710,9 @@ export async function runAgentSession(options, {
         memory: options.memory ?? null,
         gpuQueue: options.gpuQueue ?? null,
       },
+      effort: options.effort ?? null,
+      timeout: options.timeout ?? DEFAULT_TIMEOUT_SECONDS,
+      maxTokens: options.maxTokens ?? DEFAULT_MAX_TOKENS,
       renderPath: options.renderPath ?? null,
       exportGlbPath: options.exportGlbPath ?? null,
       exportWebPath: options.exportWebPath ?? null,
@@ -544,10 +721,35 @@ export async function runAgentSession(options, {
   }
 
   const report = message => {
-    if (!options.quiet && !options.json) {
+    if (!options.quiet && !options.json && !options.events) {
       progress(message);
     }
   };
+
+  if (signal?.aborted) {
+    emitEvent(buildStatusEventPayload(routePlan.routes[0], routePlan, options));
+    emitEvent({ type: 'stopped' });
+    return {
+      ok: false,
+      stopped: true,
+      runId: randomUUID(),
+      provider: routePlan.primaryProvider,
+      model: routePlan.primaryModel,
+      tools: options.tools ?? 'core',
+      turns: 0,
+      toolCalls: 0,
+      text: '',
+      outPath: options.outPath,
+      recipeUpdated: false,
+      renderedPath: null,
+      exportedGlbPath: null,
+      exportedWebPath: null,
+      sessionPath: options.sessionPath ?? null,
+      creditsRemaining: null,
+      usage: emptyTokenUsage(),
+      routeHistory: [],
+    };
+  }
 
   const priorSession = options.sessionPath ? await loadAgentSessionFile(options.sessionPath) : null;
   let temporaryJobsDirectory = null;
@@ -568,8 +770,14 @@ export async function runAgentSession(options, {
   let lastManagedSession = null;
   const totalUsage = emptyTokenUsage();
   const routeHistory = [];
+  let finalText = '';
+
+  const shouldStream = !options.noStream && (Boolean(options.events) || typeof onTextDelta === 'function');
+  const maxTokens = options.maxTokens ?? DEFAULT_MAX_TOKENS;
+  const timeoutMs = (options.timeout ?? DEFAULT_TIMEOUT_SECONDS) * 1000;
 
   try {
+    emitEvent(buildStatusEventPayload(lastRouteUsed, routePlan, options));
     mcpClient = await createMcpClient({
       backend: options.backend,
       jobsDir: options.jobs ?? temporaryJobsDirectory ?? undefined,
@@ -607,9 +815,11 @@ export async function runAgentSession(options, {
       ...(priorSession?.messages ?? []),
       { role: 'user', content: openingText },
     ];
-    let finalText = '';
 
     for (let turn = 0; turn < options.maxTurns; turn += 1) {
+      if (signal?.aborted) {
+        throw createAbortError();
+      }
       turns = turn + 1;
       const modelMessages = pruneOlderImagesInMessages(messages, options.maxImages ?? DEFAULT_MAX_IMAGES);
       const routedTurn = await callRoutedModel({
@@ -617,7 +827,17 @@ export async function runAgentSession(options, {
         messages: modelMessages,
         rawTools: mcpClient.rawTools,
         anthropicTools: mcpClient.tools,
-        maxTokens: DEFAULT_MAX_TOKENS,
+        maxTokens,
+        stream: shouldStream,
+        effort: options.effort,
+        timeoutMs,
+        signal,
+        onTextDelta: chunk => {
+          if (typeof chunk === 'string' && chunk.length > 0) {
+            emitEvent({ type: 'text', text: chunk });
+            onTextDelta?.(chunk);
+          }
+        },
         runId,
         environment,
         storeOptions: mergedStoreOptions,
@@ -630,12 +850,23 @@ export async function runAgentSession(options, {
         outOfCreditsMessageBuilder: outOfCreditsMessage,
         onRouteEvent: event => {
           if (!event.ok && event.failingOver) {
-            report(`[route] ${event.provider} unavailable (${event.error}); failing over.`);
+            const noticeText = `${event.provider} unavailable (${event.error}); failing over.`;
+            report(`[route] ${noticeText}`);
+            emitEvent({
+              type: 'notice',
+              kind: 'error',
+              message: noticeText.slice(0, NOTICE_TEXT_MAX_LENGTH),
+            });
           }
         },
       });
 
-      lastRouteUsed = routedTurn.routeUsed;
+      if (routedTurn.routeUsed.name !== lastRouteUsed?.name || routedTurn.routeUsed.model !== lastRouteUsed?.model) {
+        lastRouteUsed = routedTurn.routeUsed;
+        emitEvent(buildStatusEventPayload(lastRouteUsed, routePlan, options));
+      } else {
+        lastRouteUsed = routedTurn.routeUsed;
+      }
       if (routedTurn.proxyUrl && routedTurn.token) {
         lastManagedSession = { proxyUrl: routedTurn.proxyUrl, token: routedTurn.token };
       }
@@ -654,6 +885,9 @@ export async function runAgentSession(options, {
 
       const toolResultBlocks = [];
       for (const toolUse of toolUseBlocks) {
+        if (signal?.aborted) {
+          throw createAbortError();
+        }
         if (toolUse.malformed) {
           toolCalls += 1;
           report(`[turn ${turns}] invalid JSON arguments for ${toolUse.name}`);
@@ -708,8 +942,9 @@ export async function runAgentSession(options, {
 
         report(`[turn ${turns}] ${toolName}`);
         const mcpResult = await mcpClient.callTool(toolName, toolInput);
+        let parsedPayload = null;
         if (!mcpResult?.isError) {
-          const parsedPayload = parseToolResultPayload(mcpResult);
+          parsedPayload = parseToolResultPayload(mcpResult);
           if ((toolName === 'scene_create' || toolName === 'scene_create_asset') && typeof parsedPayload?.sessionId === 'string') {
             activeSessionId = parsedPayload.sessionId;
           }
@@ -721,6 +956,9 @@ export async function runAgentSession(options, {
             recipeUpdated = true;
           }
         }
+
+        const stepSummary = describeToolStep(toolName, toolInput, parsedPayload);
+        emitEvent({ type: 'step', ...stepSummary });
 
         toolResultBlocks.push({
           type: 'tool_result',
@@ -751,6 +989,7 @@ export async function runAgentSession(options, {
         }
         const rendered = await mcpClient.renderPreview(options.renderPath, { sessionId: activeSessionId });
         renderedPath = rendered.outPath;
+        emitEvent({ type: 'step', label: 'Saved preview render' });
       }
       if (options.exportGlbPath) {
         if (typeof mcpClient.exportGlb !== 'function') {
@@ -758,6 +997,7 @@ export async function runAgentSession(options, {
         }
         const exportedGlb = await mcpClient.exportGlb(options.exportGlbPath, { sessionId: activeSessionId });
         exportedGlbPath = exportedGlb.outPath;
+        emitEvent({ type: 'step', label: 'Exported GLB file' });
       }
       if (options.exportWebPath) {
         if (typeof mcpClient.exportWeb !== 'function') {
@@ -765,6 +1005,7 @@ export async function runAgentSession(options, {
         }
         const exportedWeb = await mcpClient.exportWeb(options.exportWebPath, { sessionId: activeSessionId });
         exportedWebPath = exportedWeb.outPath;
+        emitEvent({ type: 'step', label: 'Exported web build' });
       }
     }
 
@@ -789,14 +1030,21 @@ export async function runAgentSession(options, {
         });
         if (usage.ok) {
           creditsRemaining = extractCreditsRemaining(usage.data);
+          const creditLimit = Number(usage.data?.creditsLimit ?? usage.data?.limit);
+          const creditUsed = Number(usage.data?.creditsUsed ?? usage.data?.used);
+          if (Number.isFinite(creditLimit) && creditLimit > 0 && Number.isFinite(creditUsed)) {
+            emitEvent({ type: 'usage', used: creditUsed, limit: creditLimit, unit: 'credits' });
+          }
         }
       } catch {
         // Optional usage summary must never fail a completed run.
       }
     }
 
+    emitEvent({ type: 'done' });
     return {
       ok: true,
+      stopped: false,
       runId,
       provider: lastRouteUsed?.name ?? routePlan.primaryProvider,
       model: lastRouteUsed?.model ?? routePlan.primaryModel,
@@ -814,6 +1062,31 @@ export async function runAgentSession(options, {
       usage: totalUsage,
       routeHistory,
     };
+  } catch (error) {
+    if (error?.category === 'aborted' || signal?.aborted) {
+      emitEvent({ type: 'stopped' });
+      return {
+        ok: false,
+        stopped: true,
+        runId,
+        provider: lastRouteUsed?.name ?? routePlan.primaryProvider,
+        model: lastRouteUsed?.model ?? routePlan.primaryModel,
+        tools: options.tools ?? 'core',
+        turns,
+        toolCalls,
+        text: finalText,
+        outPath: options.outPath,
+        recipeUpdated,
+        renderedPath: null,
+        exportedGlbPath: null,
+        exportedWebPath: null,
+        sessionPath: options.sessionPath ?? null,
+        creditsRemaining: null,
+        usage: totalUsage,
+        routeHistory,
+      };
+    }
+    throw error;
   } finally {
     if (mcpClient) {
       await mcpClient.close();
@@ -828,12 +1101,15 @@ export async function runAgentSession(options, {
 export async function runAgentCommand(argumentList, {
   log = console.log,
   error = console.error,
+  stdoutWrite = null,
   environment = process.env,
   storeOptions = {},
   fetchImplementation = fetch,
   createMcpClient = createCrucibleMcpClient,
   mcpClientOptions = {},
   stdin = process.stdin,
+  signal = null,
+  installSignalHandlers = true,
   now = Date.now,
   sleep,
 } = {}) {
@@ -849,6 +1125,23 @@ export async function runAgentCommand(argumentList, {
     return 0;
   }
 
+  let abortController = null;
+  let activeSignal = signal;
+  const detachHandlers = [];
+  if (!activeSignal && installSignalHandlers && !options.dryRun) {
+    abortController = new AbortController();
+    activeSignal = abortController.signal;
+    for (const signalName of ['SIGINT', 'SIGTERM']) {
+      const handler = () => abortController.abort();
+      process.on(signalName, handler);
+      detachHandlers.push(() => process.off(signalName, handler));
+    }
+  }
+
+  const canStreamStdout = typeof stdoutWrite === 'function' || log === console.log;
+  const writeStdoutChunk = stdoutWrite ?? (chunk => process.stdout.write(chunk));
+  let streamedChunksCount = 0;
+
   try {
     const result = await runAgentSession(options, {
       environment,
@@ -857,6 +1150,14 @@ export async function runAgentCommand(argumentList, {
       createMcpClient,
       mcpClientOptions,
       progress: error,
+      onEvent: options.events ? event => log(JSON.stringify(event)) : null,
+      onTextDelta: !options.json && !options.events && !options.dryRun && !options.quiet && canStreamStdout
+        ? chunk => {
+            streamedChunksCount += 1;
+            writeStdoutChunk(chunk);
+          }
+        : null,
+      signal: activeSignal,
       stdin,
       now,
       sleep,
@@ -869,11 +1170,27 @@ export async function runAgentCommand(argumentList, {
       }
       return 0;
     }
+    if (result.stopped) {
+      if (options.json) {
+        log(JSON.stringify(result));
+      } else if (!options.events && !options.quiet) {
+        if (streamedChunksCount > 0) {
+          writeStdoutChunk('\n');
+        }
+        error('crucible agent: stopped.');
+      }
+      return 130;
+    }
+    if (options.events) {
+      return 0;
+    }
     if (options.json) {
       log(JSON.stringify(result));
       return 0;
     }
-    if (result.text) {
+    if (streamedChunksCount > 0) {
+      writeStdoutChunk('\n');
+    } else if (result.text) {
       log(result.text);
     }
     if (!options.quiet) {
@@ -898,11 +1215,18 @@ export async function runAgentCommand(argumentList, {
     }
     return 0;
   } catch (failure) {
-    if (options.json) {
-      log(JSON.stringify({ ok: false, error: failure.message }));
+    const failureText = String(failure?.message || 'Agent run failed.');
+    if (options.events) {
+      log(JSON.stringify({ type: 'error', message: failureText.slice(0, NOTICE_TEXT_MAX_LENGTH) }));
+    } else if (options.json) {
+      log(JSON.stringify({ ok: false, error: failureText }));
     } else {
-      error(`crucible agent: ${failure.message}`);
+      error(`crucible agent: ${failureText}`);
     }
     return 1;
+  } finally {
+    for (const detach of detachHandlers) {
+      detach();
+    }
   }
 }

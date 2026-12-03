@@ -10,6 +10,7 @@ import {
   DEFAULT_MAX_TOKENS,
   MODEL_ALIASES,
   OMITTED_IMAGE_PLACEHOLDER,
+  describeToolStep,
   loadAgentSessionFile,
   parseAgentArguments,
   pruneOlderImagesInMessages,
@@ -23,6 +24,7 @@ import {
 } from '../bin/crucible-mcp-client.mjs';
 import { addProviderProfile } from '../bin/crucible-ai-providers.mjs';
 import { ACCOUNTS_WEB_URL } from '../bin/crucible-auth.mjs';
+import { parseAgentChatEvent } from '../src/studio-agent-chat.js';
 
 function extractHttpsUrls(text) {
   return (text.match(/https:\/\/[^\s)]+/g) ?? []).map(rawUrl => new URL(rawUrl.replace(/[.,;)]+$/, '')));
@@ -1129,6 +1131,207 @@ test('crucible agent supports --prompt-file, image pruning, multi-turn --session
     );
   } finally {
     await proxy.close();
+    await rm(temporaryDirectory, { recursive: true, force: true });
+  }
+});
+
+test('describeToolStep and parseAgentArguments support --events, --no-stream, --effort, --timeout, and --max-tokens', () => {
+  assert.deepEqual(
+    describeToolStep('scene_create', {
+      recipe: { nodes: [{ id: 'pedestal', geometry: 'cyl', material: 'stone' }] },
+    }),
+    { label: 'Created scene', nodeId: 'pedestal' },
+  );
+  assert.deepEqual(
+    describeToolStep('scene_apply', {
+      operations: [{ type: 'update-node', id: 'lamp', translation: [0, 2, 0] }],
+    }),
+    { label: 'Updated lamp', nodeId: 'lamp' },
+  );
+  assert.deepEqual(
+    describeToolStep('scene_apply', {
+      operations: [{ type: 'set-material', id: 'gold' }],
+    }),
+    { label: 'Updated material gold' },
+  );
+  assert.deepEqual(
+    describeToolStep('scene_apply', {
+      operations: [
+        { type: 'add-node', node: { id: 'ring', geometry: 'torus', material: 'gold' } },
+        { type: 'set-environment', sky: 'studio' },
+      ],
+    }),
+    { label: 'Applied 2 scene edits', nodeId: 'ring' },
+  );
+  assert.deepEqual(describeToolStep('mesh_edit', { target: 'mug_body' }), {
+    label: 'Edited mesh on mug_body',
+    nodeId: 'mug_body',
+  });
+  assert.deepEqual(describeToolStep('scene_look', {}), { label: 'Inspected scene view' });
+  assert.equal(describeToolStep('scene_apply', { operations: [{ type: 'add-node', node: { id: 'a'.repeat(200) } }] }).label.length, 120);
+
+  const parsed = parseAgentArguments([
+    'Build lantern',
+    '--events',
+    '--no-stream',
+    '--effort', 'medium',
+    '--timeout', '90',
+    '--max-tokens', '2048',
+  ]);
+  assert.equal(parsed.events, true);
+  assert.equal(parsed.noStream, true);
+  assert.equal(parsed.effort, 'medium');
+  assert.equal(parsed.timeout, 90);
+  assert.equal(parsed.maxTokens, 2048);
+
+  assert.throws(() => parseAgentArguments(['Build lantern', '--events', '--json']), /cannot be combined/);
+  assert.throws(() => parseAgentArguments(['Build lantern', '--effort', 'xhigh']), /must be one of/);
+  assert.throws(() => parseAgentArguments(['Build lantern', '--timeout', '5']), /from 10 to 600/);
+  assert.throws(() => parseAgentArguments(['Build lantern', '--max-tokens', '100']), /from 256 to 64000/);
+});
+
+test('crucible agent --events streams Studio parseAgentChatEvent-compatible NDJSON and supports AbortSignal cancellation', async () => {
+  const temporaryDirectory = await createTempDirectory('crucible-agent-events-');
+  const mockMcpPath = await writeMockMcpServer(temporaryDirectory);
+  const outPath = join(temporaryDirectory, 'lantern.json');
+  const abortController = new AbortController();
+
+  let completionCalls = 0;
+  let mode = 'events';
+  const routerServer = createServer((request, response) => {
+    const chunks = [];
+    request.on('data', chunk => chunks.push(chunk));
+    request.on('end', () => {
+      const requestUrl = new URL(request.url || '/', 'http://127.0.0.1');
+      if (requestUrl.pathname !== '/v1/chat/completions') {
+        response.writeHead(404);
+        response.end();
+        return;
+      }
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      assert.equal(body.stream, true);
+      completionCalls += 1;
+
+      if (mode === 'events') {
+        if (completionCalls === 1) {
+          response.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8' });
+          response.write('data: {"id":"evt_1","model":"router-fast","choices":[{"index":0,"delta":{"content":"Creating the lantern "}}]}\n\n');
+          response.write(`data: {"id":"evt_1","model":"router-fast","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_ev_1","type":"function","function":{"name":"scene_create","arguments":${JSON.stringify(JSON.stringify({ recipe: { format: 'crucible.scene', schemaVersion: 1, geometries: [{ id: 'box', type: 'box' }], materials: [{ id: 'brass', color: [0.9, 0.7, 0.2] }], nodes: [{ id: 'lantern', geometry: 'box', material: 'brass' }] } }))}}}]},"finish_reason":"tool_calls"}]}\n\n`);
+          response.write('data: [DONE]\n\n');
+          response.end();
+          return;
+        }
+        response.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8' });
+        response.write('data: {"id":"evt_2","model":"router-fast","choices":[{"index":0,"delta":{"content":"Lantern "}}]}\n\n');
+        response.write('data: {"id":"evt_2","model":"router-fast","choices":[{"index":0,"delta":{"content":"is ready."},"finish_reason":"stop"}],"usage":{"prompt_tokens":30,"completion_tokens":10}}\n\n');
+        response.write('data: [DONE]\n\n');
+        response.end();
+        return;
+      }
+
+      if (completionCalls === 3) {
+        response.writeHead(200, { 'content-type': 'application/json' });
+        response.end(JSON.stringify({
+          id: 'cancel_1',
+          model: body.model,
+          choices: [{
+            finish_reason: 'tool_calls',
+            message: {
+              content: null,
+              tool_calls: [{
+                id: 'call_cancel_1',
+                type: 'function',
+                function: {
+                  name: 'scene_apply',
+                  arguments: JSON.stringify({
+                    operations: [{
+                      type: 'add-node',
+                      node: { id: 'cap', geometry: 'box', material: 'brass' },
+                    }],
+                  }),
+                },
+              }],
+            },
+          }],
+        }));
+        // Abort right after returning the tool turn so the agent halts cleanly before turn 2 while keeping the recipe edit!
+        setTimeout(() => abortController.abort(), 15);
+        return;
+      }
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({
+        id: 'cancel_2',
+        model: body.model,
+        choices: [{ finish_reason: 'stop', message: { content: 'Should never run after abort' } }],
+      }));
+    });
+  });
+
+  await new Promise(resolveListen => routerServer.listen(0, '127.0.0.1', resolveListen));
+
+  try {
+    const environment = {
+      CRUCIBLE_CONFIG_DIR: temporaryDirectory,
+      ROUTER_KEY: 'events-secret',
+    };
+    await addProviderProfile('studio-router', {
+      baseUrl: `http://127.0.0.1:${routerServer.address().port}/v1`,
+      format: 'openai',
+      apiKeyEnv: 'ROUTER_KEY',
+      defaultModel: 'router-fast',
+    }, { environment });
+
+    const eventLines = [];
+    const exitCode = await runAgentCommand(
+      ['Build lantern', '--provider', 'studio-router', '--effort', 'high', '--out', outPath, '--events'],
+      {
+        environment,
+        log: line => eventLines.push(line),
+        error: () => {},
+        mcpClientOptions: { serverCommand: process.execPath, serverArgs: [mockMcpPath] },
+        installSignalHandlers: false,
+      },
+    );
+
+    assert.equal(exitCode, 0);
+    const parsedEvents = eventLines.map(line => JSON.parse(line));
+    for (const rawEvent of parsedEvents) {
+      assert.notEqual(parseAgentChatEvent(rawEvent), null, `every emitted event must pass Studio parseAgentChatEvent: ${JSON.stringify(rawEvent)}`);
+    }
+    const statusEvent = parsedEvents.find(event => event.type === 'status');
+    assert.equal(statusEvent.model, 'router-fast');
+    assert.equal(statusEvent.effort, 'high');
+    assert.equal(statusEvent.mode, 'core');
+    assert.equal(parsedEvents.filter(event => event.type === 'text').map(event => event.text).join(''), 'Creating the lantern Lantern is ready.');
+    assert.deepEqual(parsedEvents.find(event => event.type === 'step'), {
+      type: 'step',
+      label: 'Created scene',
+      nodeId: 'lantern',
+    });
+    assert.equal(parsedEvents.at(-1).type, 'done');
+
+    mode = 'cancel';
+    const cancelledLines = [];
+    const cancelExitCode = await runAgentCommand(
+      ['Add cap', '--scene', outPath, '--out', outPath, '--provider', 'studio-router', '--events'],
+      {
+        environment,
+        signal: abortController.signal,
+        log: line => cancelledLines.push(line),
+        error: () => {},
+        mcpClientOptions: { serverCommand: process.execPath, serverArgs: [mockMcpPath] },
+        installSignalHandlers: false,
+      },
+    );
+
+    assert.equal(cancelExitCode, 130);
+    const cancelledEvents = cancelledLines.map(line => JSON.parse(line));
+    assert.equal(cancelledEvents.at(-1).type, 'stopped');
+    const savedRecipe = JSON.parse(await readFile(outPath, 'utf8'));
+    assert.deepEqual(savedRecipe.nodes.map(node => node.id), ['lantern', 'cap']);
+  } finally {
+    routerServer.closeAllConnections?.();
+    await new Promise(resolveClose => routerServer.close(resolveClose));
     await rm(temporaryDirectory, { recursive: true, force: true });
   }
 });
