@@ -437,9 +437,8 @@ A second outcome event with no other message between it and the first replaces t
 Node and desktop hosts can attach `bin/crucible-studio-bridge.mjs` (`createStudioAgentBridge`) to wire `globalThis.crucibleShell.agentChat` directly to `crucible agent --events` and reload scene edits onto the open Studio instance:
 
 ```js
-// From a Node/Electron host process (path to the installed package's bin/crucible-studio-bridge.mjs):
-import { createStudioAgentBridge } from './node_modules/@codepawlhq/crucible/bin/crucible-studio-bridge.mjs';
-```
+const bridgeUrl = new URL('./bin/crucible-studio-bridge.mjs', import.meta.resolve('@codepawlhq/crucible/package.json'));
+const { createStudioAgentBridge } = await import(bridgeUrl.href);
 
 globalThis.crucibleShell = {
   agentChat: createStudioAgentBridge({
