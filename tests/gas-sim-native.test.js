@@ -165,6 +165,8 @@ test('resolveNativeGasSimBinary enforces env switches, missing paths, and source
     assert.equal(resolveNativeGasSimBinary({ rootDirectory: scratchRoot, environment: { CRUCIBLE_GAS_SIM_JS: 'true' } }), null);
     assert.equal(resolveNativeGasSimBinary({ rootDirectory: scratchRoot, environment: { CRUCIBLE_GAS_SIM_BIN: join(scratchRoot, 'missing.exe') } }), null);
     assert.equal(resolveNativeGasSimBinary({ rootDirectory: scratchRoot, environment: { CRUCIBLE_GAS_SIM_BIN: fakeBinary } }), fakeBinary);
+    assert.equal(resolveNativeGasSimBinary({ rootDirectory: null, environment: {} }), null);
+    assert.equal(resolveNativeGasSimBinary({ rootDirectory: null, environment: { CRUCIBLE_GAS_SIM_BIN: fakeBinary } }), fakeBinary);
 
     utimesSync(fakeSource, nowSeconds + 30, nowSeconds + 30);
     assert.equal(resolveNativeGasSimBinary({ rootDirectory: scratchRoot, environment: {} }), null);

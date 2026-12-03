@@ -9,9 +9,20 @@ import { setGasSimAccelerator } from './gas-sim.js';
 export const GAS_SIM_HEADER_MAGIC = 'CGAS0001';
 export const GAS_SIM_HEADER_BYTES = 240;
 
-const DEFAULT_ROOT = fileURLToPath(new URL('..', import.meta.url));
 const BINARY_NAME = process.platform === 'win32' ? 'crucible-gas-sim.exe' : 'crucible-gas-sim';
 const OUTPUT_MARGIN_BYTES = 1024 * 1024;
+
+function defaultRootDirectory() {
+  try {
+    const moduleUrl = import.meta.url;
+    if (typeof moduleUrl === 'string' && moduleUrl.startsWith('file:')) {
+      return fileURLToPath(new URL('..', moduleUrl));
+    }
+  } catch {
+    // Bundled runtimes may not expose a file:// import.meta.url.
+  }
+  return null;
+}
 
 function defaultBinaryPath(rootDirectory) {
   return resolve(rootDirectory, 'tools', 'gas-sim-rs', 'target', 'release', BINARY_NAME);
@@ -23,7 +34,7 @@ function defaultBinaryPath(rootDirectory) {
  */
 export function resolveNativeGasSimBinary({
   environment = process.env,
-  rootDirectory = DEFAULT_ROOT,
+  rootDirectory = defaultRootDirectory(),
 } = {}) {
   const disabled = environment.CRUCIBLE_GAS_SIM_JS;
   if (disabled === '1' || disabled === 'true') {
@@ -32,6 +43,9 @@ export function resolveNativeGasSimBinary({
   const overridePath = environment.CRUCIBLE_GAS_SIM_BIN;
   if (typeof overridePath === 'string' && overridePath.length > 0) {
     return existsSync(overridePath) ? overridePath : null;
+  }
+  if (typeof rootDirectory !== 'string' || rootDirectory.length === 0) {
+    return null;
   }
   const binaryPath = defaultBinaryPath(rootDirectory);
   if (!existsSync(binaryPath)) {
@@ -152,7 +166,7 @@ export function decodeGasSimFrames(outputBuffer, resolvedOptions) {
 export function createNativeGasSimAccelerator({
   binaryPath,
   environment = process.env,
-  rootDirectory = DEFAULT_ROOT,
+  rootDirectory = defaultRootDirectory(),
   runner = spawnSync,
 } = {}) {
   return function runNativeGasSim(resolvedOptions) {
