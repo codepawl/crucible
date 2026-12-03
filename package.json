@@ -285,6 +285,7 @@
     "check:links": "node scripts/check-links.mjs",
     "check:names": "node scripts/check-names.mjs",
     "build:check-names-rs": "node scripts/build-check-names-rs.mjs",
+    "build:gas-sim-rs": "node scripts/build-gas-sim-rs.mjs",
     "check:outside-names": "node scripts/check-outside-names.mjs",
     "check:large-file-growth": "node scripts/check-large-file-growth.mjs",
     "changes": "node scripts/changelog-fragments.mjs",

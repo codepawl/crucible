@@ -40,6 +40,7 @@ import { recordMcpErrorSync, recordMcpStatus } from '../bin/crucible-mcp-status.
 import { installVolumeGridFiles } from '../src/mcp-volume-grids.js';
 import { setExplosionBakeStore } from '../src/explosion-grids.js';
 import { bakeCacheDirectory, createExplosionBakeCache } from '../src/explosion-bake-cache.js';
+import { installNativeGasSimAccelerator } from '../src/gas-sim-native.js';
 import { MAX_POINT_LIGHTS, MAX_SPOT_LIGHTS, MAX_AREA_LIGHTS } from '../src/light-limits.js';
 import { MINIMUM_SPOT_ANGLE, MAXIMUM_SPOT_ANGLE, spotAngleExpectation } from '../src/spot-angle-advice.js';
 import { annotateViewHtml, clientSupportsMcpApps, ANNOTATE_VIEW_URI, MCP_APPS_MIME_TYPE } from './annotate-app-view.mjs';
@@ -1512,6 +1513,7 @@ export async function runMcpCli({ argumentsValue = process.argv.slice(2),
   // Add-explosion bakes take about 5 s a process; a cache folder lets the next process read them instead (#1768).
   const bakeCache = bakeCacheDirectory();
   if (bakeCache) setExplosionBakeStore(createExplosionBakeCache(bakeCache));
+  installNativeGasSimAccelerator();
   // Not awaited: the check fills in while the client connects and never delays or fails the start.
   const updateCheck = startUpdateCheck({ currentVersion: version });
   // Test-only: answers for scene_ask_user from a file, set by whoever starts the server (#1956). Read once, here.
