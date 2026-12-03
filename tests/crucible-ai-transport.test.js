@@ -5,6 +5,8 @@ import {
   addTokenUsage,
   callRoutedModel,
   computeRetryDelayMs,
+  consumeAnthropicSseStream,
+  consumeOpenAiSseStream,
   convertMessagesToOpenAi,
   emptyTokenUsage,
   fetchProviderModels,
@@ -260,5 +262,196 @@ test('callRoutedModel retries 429 with Retry-After, fails over on 503, and falls
       new Promise(resolveClose => primaryServer.close(resolveClose)),
       new Promise(resolveClose => secondaryServer.close(resolveClose)),
     ]);
+  }
+});
+
+test('consumeAnthropicSseStream and consumeOpenAiSseStream assemble incremental text, tool calls, usage, and ttftMs', async () => {
+  const encoder = new TextEncoder();
+  const anthropicStream = new ReadableStream({
+    start(controller) {
+      controller.enqueue(encoder.encode([
+        'event: message_start',
+        'data: {"type":"message_start","message":{"id":"msg_s1","model":"claude-sonnet-5-5","usage":{"input_tokens":45,"cache_read_input_tokens":10}}}',
+        '',
+        'event: content_block_start',
+        'data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}',
+        '',
+        'event: content_block_delta',
+        'data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Building "}}',
+        '',
+        'event: content_block_delta',
+        'data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"mug."}}',
+        '',
+        'event: content_block_start',
+        'data: {"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"toolu_1","name":"scene_inspect","input":{}}}',
+        '',
+        'event: content_block_delta',
+        'data: {"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\\"kind\\":"}}',
+        '',
+        'event: content_block_delta',
+        'data: {"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"\\"counts\\"}"}}',
+        '',
+        'event: message_delta',
+        'data: {"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":18}}',
+        '',
+        '',
+      ].join('\n')));
+      controller.close();
+    },
+  });
+
+  const anthropicDeltas = [];
+  let tick = 1000;
+  const anthropicOutcome = await consumeAnthropicSseStream(
+    new Response(anthropicStream, { status: 200, headers: { 'content-type': 'text/event-stream' } }),
+    {
+      startedAt: 1000,
+      now: () => {
+        tick += 12;
+        return tick;
+      },
+      onTextDelta: chunk => anthropicDeltas.push(chunk),
+    },
+  );
+  assert.equal(anthropicOutcome.streamed, true);
+  assert.equal(anthropicOutcome.ttftMs, 12);
+  assert.deepEqual(anthropicDeltas, ['Building ', 'mug.']);
+  assert.equal(anthropicOutcome.payload.stopReason, 'tool_use');
+  assert.equal(anthropicOutcome.payload.content[0].text, 'Building mug.');
+  assert.deepEqual(anthropicOutcome.payload.content[1].input, { kind: 'counts' });
+  assert.deepEqual(anthropicOutcome.payload.usage, {
+    inputTokens: 45,
+    outputTokens: 18,
+    cacheReadTokens: 10,
+    cacheCreationTokens: 0,
+  });
+
+  const openAiStream = new ReadableStream({
+    start(controller) {
+      controller.enqueue(encoder.encode([
+        'data: {"id":"chatcmpl_1","model":"gpt-5.2","choices":[{"index":0,"delta":{"content":"On "}}]}',
+        '',
+        'data: {"id":"chatcmpl_1","model":"gpt-5.2","choices":[{"index":0,"delta":{"content":"it.","tool_calls":[{"index":0,"id":"call_o1","type":"function","function":{"name":"scene_","arguments":"{\\"ok\\":"}}]}}]}',
+        '',
+        'data: {"id":"chatcmpl_1","model":"gpt-5.2","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"name":"look","arguments":"true}"}}]},"finish_reason":"tool_calls"}]}',
+        '',
+        'data: {"id":"chatcmpl_1","model":"gpt-5.2","choices":[],"usage":{"prompt_tokens":20,"completion_tokens":8}}',
+        '',
+        'data: [DONE]',
+        '',
+        '',
+      ].join('\n')));
+      controller.close();
+    },
+  });
+
+  const openAiDeltas = [];
+  const openAiOutcome = await consumeOpenAiSseStream(
+    new Response(openAiStream, { status: 200, headers: { 'content-type': 'text/event-stream' } }),
+    { onTextDelta: chunk => openAiDeltas.push(chunk), startedAt: 500, now: () => 525 },
+  );
+  assert.equal(openAiOutcome.streamed, true);
+  assert.equal(openAiOutcome.ttftMs, 25);
+  assert.deepEqual(openAiDeltas, ['On ', 'it.']);
+  assert.equal(openAiOutcome.payload.content[0].text, 'On it.');
+  assert.equal(openAiOutcome.payload.content[1].name, 'scene_look');
+  assert.deepEqual(openAiOutcome.payload.content[1].input, { ok: true });
+  assert.equal(openAiOutcome.payload.usage.inputTokens, 20);
+  assert.equal(openAiOutcome.payload.usage.outputTokens, 8);
+});
+
+test('callRoutedModel streams OpenAI SSE over HTTP, falls back on JSON, forwards effort, and aborts immediately without failover', async () => {
+  const seenBodies = [];
+  let mode = 'sse';
+  const server = createServer((request, response) => {
+    const chunks = [];
+    request.on('data', chunk => chunks.push(chunk));
+    request.on('end', () => {
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      seenBodies.push(body);
+      if (mode === 'sse') {
+        response.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8' });
+        response.write('data: {"id":"s1","model":"router-model","choices":[{"index":0,"delta":{"content":"Streamed "}}]}\n\n');
+        response.write('data: {"id":"s1","model":"router-model","choices":[{"index":0,"delta":{"content":"reply."},"finish_reason":"stop"}],"usage":{"prompt_tokens":12,"completion_tokens":4}}\n\n');
+        response.write('data: [DONE]\n\n');
+        response.end();
+        return;
+      }
+      if (mode === 'json') {
+        response.writeHead(200, { 'content-type': 'application/json' });
+        response.end(JSON.stringify({
+          id: 'j1',
+          model: 'router-model',
+          choices: [{ finish_reason: 'stop', message: { content: 'Plain JSON fallback.' } }],
+          usage: { prompt_tokens: 9, completion_tokens: 3 },
+        }));
+        return;
+      }
+      response.writeHead(503, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({ error: { message: 'Should not reach when aborted' } }));
+    });
+  });
+
+  await new Promise(resolveListen => server.listen(0, '127.0.0.1', resolveListen));
+  const route = {
+    name: 'router',
+    format: 'openai',
+    auth: 'bearer',
+    managedProxy: false,
+    baseUrl: `http://127.0.0.1:${server.address().port}/v1`,
+    apiKeyEnv: 'ROUTER_KEY',
+    model: 'router-model',
+    attribution: false,
+    headers: {},
+  };
+
+  try {
+    const streamedChunks = [];
+    const sseTurn = await callRoutedModel({
+      routes: [route],
+      messages: [{ role: 'user', content: 'Hi' }],
+      maxTokens: 512,
+      stream: true,
+      effort: 'high',
+      onTextDelta: delta => streamedChunks.push(delta),
+      environment: { ROUTER_KEY: 'secret-token' },
+    });
+    assert.equal(seenBodies[0].stream, true);
+    assert.equal(seenBodies[0].reasoning_effort, 'high');
+    assert.equal(sseTurn.streamed, true);
+    assert.deepEqual(streamedChunks, ['Streamed ', 'reply.']);
+    assert.equal(sseTurn.payload.content[0].text, 'Streamed reply.');
+
+    mode = 'json';
+    const fallbackChunks = [];
+    const jsonTurn = await callRoutedModel({
+      routes: [route],
+      messages: [{ role: 'user', content: 'Hi again' }],
+      maxTokens: 512,
+      stream: true,
+      onTextDelta: delta => fallbackChunks.push(delta),
+      environment: { ROUTER_KEY: 'secret-token' },
+    });
+    assert.equal(seenBodies[1].reasoning_effort, undefined);
+    assert.equal(jsonTurn.streamed, false);
+    assert.deepEqual(fallbackChunks, ['Plain JSON fallback.']);
+
+    const controller = new AbortController();
+    controller.abort();
+    const requestCountBeforeAbort = seenBodies.length;
+    await assert.rejects(
+      () => callRoutedModel({
+        routes: [route, { ...route, name: 'backup' }],
+        messages: [{ role: 'user', content: 'Cancelled' }],
+        maxTokens: 512,
+        signal: controller.signal,
+        environment: { ROUTER_KEY: 'secret-token' },
+      }),
+      error => error.category === 'aborted' && error.code === 'ABORT_ERR',
+    );
+    assert.equal(seenBodies.length, requestCountBeforeAbort, 'pre-aborted signal must not hit network or failover');
+  } finally {
+    server.closeAllConnections?.();
+    await new Promise(resolveClose => server.close(resolveClose));
   }
 });

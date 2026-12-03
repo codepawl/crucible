@@ -65,6 +65,7 @@ Custom providers store only configuration metadata (endpoint URL, API format, de
 | `--api-key-env <VAR>` | Name the environment variable supplying the route API key. |
 | `--fallback <target>` | Append a fallback route (`<provider>` or `<provider>:<model>`, up to 4). |
 | `--attribution` | Send `HTTP-Referer` and `X-Title` attribution headers on non-managed routes. |
+| `--effort low\|medium\|high` | Pass reasoning effort to compatible providers and include it in Studio `--events` status. |
 | `--tools <preset\|csv>` | Select `core` (15, default), `modeling` (19), `export` (21), `render` (24), `full` (all), or comma-separated tool names. |
 | `--assets <dir>` | Forward a local GLB asset directory to `crucible-mcp`. |
 | `--packs <dir\|none>` | Forward a data-only packs folder (or `none`) to `crucible-mcp`. |
@@ -72,10 +73,14 @@ Custom providers store only configuration metadata (endpoint URL, API format, de
 | `--memory <32..4096>` | Forward the per-job memory budget in MiB to `crucible-mcp`. |
 | `--gpu-queue <cmd>` | Forward an external GPU queue wrapper executable to `crucible-mcp`. |
 | `--max-images <0..10>` | Keep only the newest preview screenshots in model context, replacing older ones with text notices (`2` by default). |
+| `--max-tokens <256..64000>` | Maximum output tokens per model turn (`16000` by default). |
+| `--timeout <10..600>` | Per-request timeout in seconds (`120` by default). |
 | `--session <file.json>` | Load and atomically save multi-turn conversation history (images stripped) for follow-up runs. |
 | `--render <out.png>` | Capture a preview PNG via `scene_look` once the agent finishes and write it atomically. |
 | `--export-glb <out.glb>` | Export the final scene via `scene_export_glb` and write the GLB atomically. |
 | `--export-web <out-dir>` | Export a static playable web build via `scene_export_web` into this folder. |
+| `--events` | Emit Studio `agentChat`-compatible NDJSON events (`status`, `text`, `step`, `notice`, `done`, `stopped`, `error`) to stdout with SSE streaming enabled. |
+| `--no-stream` | Disable SSE token streaming and wait for full JSON completion responses. |
 | `--dry-run` | Print resolved route chain, credential readiness, and tools without calling any LLM. |
 | `--max-turns <1..60>` | Stop after this many model turns. Defaults to `30`. |
 | `--backend cpu|gpu` | Select the renderer backend for `crucible-mcp`. Defaults to `gpu`. |
@@ -105,6 +110,16 @@ The CLI spawns `crucible-mcp` over stdio using the `--tools` preset you select (
 After each mutating tool succeeds, the CLI exports the recipe and writes it atomically to `--out`.
 Your scene file stays valid JSON even if a later turn fails or hits `--max-turns`.
 During long multi-turn runs, older base64 preview images in message history are replaced with compact text placeholders beyond `--max-images` so context usage stays bounded, and optional `--render`, `--export-glb`, or `--export-web` outputs are written after the agent completes.
+
+## Streaming & Studio event bridge (`--events`)
+
+Interactive runs and `--events` runs stream tokens over Server-Sent Events (SSE) on both Anthropic Messages and OpenAI Chat Completions routes, falling back cleanly if an endpoint replies with plain JSON (pass `--no-stream` to opt out). Passing `--events` prints one JSON line per event matching Studio's `crucibleShell.agentChat` contract:
+
+- `status` (`model`, `provider`, `modelId`, `effort`, `mode`, `models` candidate list)
+- `text` (incremental streamed text deltas)
+- `step` (concise tool action labels with `nodeId` when an edited object is targeted)
+- `notice` (route failover notices)
+- `done`, `stopped` (graceful `SIGINT`/`SIGTERM` cancellation), or `error`
 
 ## Setup diagnostics (`crucible doctor`)
 

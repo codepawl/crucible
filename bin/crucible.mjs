@@ -7,7 +7,7 @@ import { formatCliUpdateNotice, readCachedUpdate } from './crucible-update-check
 import packageMetadata from '../package.json' with { type: 'json' };
 
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const BASE_USAGE = `Usage: crucible agent "<prompt>" [--scene <in.json>] [--out <out.json>] [--provider <name>] [--model <name>] [--base-url <url>] [--api-format anthropic|openai] [--api-key-env <VAR>] [--fallback <target>] [--attribution] [--dry-run] [--max-turns <1..60>] [--backend cpu|gpu] [--jobs <dir>] [--json] [--quiet]
+const BASE_USAGE = `Usage: crucible agent "<prompt>" [--prompt-file <path|->] [--scene <in.json>] [--out <out.json>] [--provider <name>] [--model <name>] [--effort low|medium|high] [--base-url <url>] [--api-format anthropic|openai] [--api-key-env <VAR>] [--fallback <target>] [--attribution] [--tools <preset|csv>] [--session <file.json>] [--render <out.png>] [--export-glb <out.glb>] [--export-web <out-dir>] [--events] [--no-stream] [--timeout <10..600>] [--max-tokens <256..64000>] [--dry-run] [--max-turns <1..60>] [--backend cpu|gpu] [--jobs <dir>] [--json] [--quiet]
        crucible auth login [--no-browser] | status [--json] | logout
        crucible providers list|add|default|remove|models|test [...]
        crucible doctor [--fix] [--client <name>] [--json] [--cwd <path>]
