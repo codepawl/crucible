@@ -16,6 +16,8 @@ import {
   repairClientConfigs,
   resolveClientTarget,
 } from './crucible-doctor-clients.mjs';
+import { BUILT_IN_PROVIDERS, DEFAULT_PROVIDER_NAME } from './crucible-ai-providers.mjs';
+import { MCP_TOOL_PRESET_NAMES } from './crucible-mcp-flags.mjs';
 import { defaultPacksFolder } from './crucible-pack-folder.mjs';
 import { resolveConfigDirectory } from './crucible-auth-store.mjs';
 import { readMcpStatus } from './crucible-mcp-status.mjs';
@@ -27,29 +29,27 @@ const MINIMUM_NODE_VERSION = Object.freeze([20, 19, 0]);
 const REQUIRED_SKILL_NAMES = Object.freeze(['build-crucible-scene', 'render-crucible-media']);
 const OPTIONAL_PACKAGES = Object.freeze(['draco3d', 'three', '@codepawlhq/cook', 'playwright-core']);
 const AI_KEY_ENV_NAMES = Object.freeze([
-  'CRUCIBLE_AGENT_TOKEN',
-  'CRUCIBLE_AI_API_KEY',
-  'OPENAI_API_KEY',
-  'ANTHROPIC_API_KEY',
-  'OPENROUTER_API_KEY',
-  'GEMINI_API_KEY',
-  'GROQ_API_KEY',
-  'CEREBRAS_API_KEY',
+  ...new Set([
+    'CRUCIBLE_AGENT_TOKEN',
+    'CRUCIBLE_AI_API_KEY',
+    ...Object.values(BUILT_IN_PROVIDERS).map(provider => provider.apiKeyEnv).filter(Boolean),
+  ]),
 ]);
-const DOCTOR_USAGE = `Usage: crucible doctor [--fix] [--client <name>] [--json] [--cwd <path>]
+const DOCTOR_USAGE = `Usage: crucible doctor [--fix] [--client <name>] [--tools <preset>] [--json] [--cwd <path>]
 
 Audits Node.js, Chrome/Chromium, 9 MCP client configs + Claude plugin, MCP startup probe,
-recent MCP runtime status/errors, directories, memory budget, packages, skills, and updates.
+recent MCP runtime status/errors, directories, memory budget, packages, skills, AI routing, and updates.
 
 Options:
   --fix             Create missing folders, repair broken MCP flags, or register Crucible MCP (.bak backup)
   --client <name>   Target client for check/--fix (${SUPPORTED_CLIENT_ALIASES.join(', ')})
+  --tools <preset>  Configure MCP toolset preset with --fix (${MCP_TOOL_PRESET_NAMES.join(', ')})
   --json            Print machine-readable JSON report to stdout
   --cwd <path>      Inspect configs and project folders under this working directory`;
 
 /** Parse `crucible doctor` CLI flags into an options object. */
 export function parseDoctorArguments(argumentList) {
-  const options = { fix: false, json: false, help: false, cwd: undefined, client: undefined };
+  const options = { fix: false, json: false, help: false, cwd: undefined, client: undefined, tools: undefined };
   for (let index = 0; index < argumentList.length; index += 1) {
     const argument = argumentList[index];
     if (argument === '--fix') options.fix = true;
@@ -70,8 +70,18 @@ export function parseDoctorArguments(argumentList) {
       }
       options.client = value;
       index += 1;
+    } else if (argument === '--tools') {
+      const value = argumentList[index + 1];
+      if (!value || value.startsWith('--')) {
+        throw new TypeError(`--tools: pass one of ${MCP_TOOL_PRESET_NAMES.join(', ')}.`);
+      }
+      if (!MCP_TOOL_PRESET_NAMES.includes(value)) {
+        throw new TypeError(`--tools "${value}": unknown preset. Choose ${MCP_TOOL_PRESET_NAMES.join(', ')}.`);
+      }
+      options.tools = value;
+      index += 1;
     } else if (argument.startsWith('--')) {
-      throw new TypeError(`${argument}: unknown option for crucible doctor. Pass --fix, --client <name>, --json, or --cwd <path>.`);
+      throw new TypeError(`${argument}: unknown option for crucible doctor. Pass --fix, --client <name>, --tools <preset>, --json, or --cwd <path>.`);
     } else {
       throw new TypeError(`${argument}: unexpected positional argument for crucible doctor.`);
     }
@@ -311,6 +321,8 @@ async function checkMcpClients({
     };
   }
 
+  const writableEntries = discoveredEntries.filter(item => !item.readOnly && (!requestedClient || clientTargetMatchesAlias(item.client, requestedClient)));
+
   return {
     result: {
       id: 'mcp-clients',
@@ -319,6 +331,7 @@ async function checkMcpClients({
       detail: discoveredEntries.map(item => `${item.label} (${item.serverName})`).join(', '),
       impact: null,
       fix: null,
+      ...(writableEntries.length > 0 ? { optionalRepair: { kind: 'repair-mcp-entries', entries: writableEntries } } : {}),
     },
     discoveredEntries,
   };
@@ -803,21 +816,54 @@ export function checkBuiltInAiReadiness({
   const authSession = readJsonQuietly(join(configDirectory, 'auth.json'));
   const providersConfig = readJsonQuietly(join(configDirectory, 'providers.json'));
   const hasOAuthToken = typeof authSession?.accessToken === 'string' && authSession.accessToken.trim().length > 0;
-  const customProviderNames = providersConfig?.providers && typeof providersConfig.providers === 'object' && !Array.isArray(providersConfig.providers)
-    ? Object.keys(providersConfig.providers)
-    : [];
+  const customProvidersMap = providersConfig?.providers && typeof providersConfig.providers === 'object' && !Array.isArray(providersConfig.providers)
+    ? providersConfig.providers
+    : {};
+  const customProviderNames = Object.keys(customProvidersMap);
   const defaultProvider = typeof providersConfig?.defaultProvider === 'string' && providersConfig.defaultProvider.trim()
     ? providersConfig.defaultProvider.trim()
     : null;
   const configuredEnvNames = AI_KEY_ENV_NAMES.filter(name => typeof environment?.[name] === 'string' && environment[name].trim().length > 0);
   const envProvider = typeof environment?.CRUCIBLE_AI_PROVIDER === 'string' ? environment.CRUCIBLE_AI_PROVIDER.trim() : '';
   const envBaseUrl = typeof environment?.CRUCIBLE_AI_BASE_URL === 'string' ? environment.CRUCIBLE_AI_BASE_URL.trim() : '';
+  const activeName = envProvider || (defaultProvider && defaultProvider !== DEFAULT_PROVIDER_NAME ? defaultProvider : null);
+
+  if (activeName) {
+    const activeProfile = BUILT_IN_PROVIDERS[activeName] ?? customProvidersMap[activeName] ?? null;
+    if (!activeProfile) {
+      return {
+        id: 'built-in-ai',
+        status: 'warn',
+        title: 'Built-in AI CLI and routing',
+        detail: `Configured AI provider "${activeName}" is unknown.`,
+        impact: `crucible agent cannot route to "${activeName}" until a built-in or custom provider profile exists.`,
+        fix: `Run "npx crucible providers list" or add it with "npx crucible providers add ${activeName} --base-url <url> --api-key-env <VAR>".`,
+      };
+    }
+    const requiresApiKey = !activeProfile.managedProxy && activeProfile.auth !== 'none';
+    const expectedEnv = typeof activeProfile.apiKeyEnv === 'string' ? activeProfile.apiKeyEnv.trim() : '';
+    const hasProviderKey = Boolean(expectedEnv && typeof environment?.[expectedEnv] === 'string' && environment[expectedEnv].trim().length > 0);
+    const hasGlobalFallback = Boolean(typeof environment?.CRUCIBLE_AI_API_KEY === 'string' && environment.CRUCIBLE_AI_API_KEY.trim().length > 0);
+    if (requiresApiKey && expectedEnv && !hasProviderKey && !hasGlobalFallback) {
+      const exportHint = platform === 'win32'
+        ? `$env:${expectedEnv}="<key>"`
+        : `export ${expectedEnv}="<key>"`;
+      return {
+        id: 'built-in-ai',
+        status: 'warn',
+        title: 'Built-in AI CLI and routing',
+        detail: `Active provider "${activeName}" is missing ${expectedEnv}.`,
+        impact: `crucible agent fails when routing to "${activeName}" until ${expectedEnv} is set.`,
+        fix: `Set ${exportHint}, or switch back with "npx crucible providers default ${DEFAULT_PROVIDER_NAME}".`,
+      };
+    }
+  }
 
   const sources = [];
   if (hasOAuthToken) {
     sources.push('Crucible OAuth session');
   }
-  if (defaultProvider && defaultProvider !== 'crucible') {
+  if (defaultProvider && defaultProvider !== DEFAULT_PROVIDER_NAME) {
     sources.push(`default provider "${defaultProvider}"`);
   }
   if (customProviderNames.length > 0) {
@@ -933,11 +979,13 @@ export async function applyDoctorFixes(report, {
   workingDirectory = process.cwd(),
   packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..'),
   nodeExecutable = process.execPath,
+  toolsPreset = undefined,
 } = {}) {
   const actions = [];
   const recommendedMiB = report.recommendedMemoryMiB ?? 256;
   for (const check of report.checks) {
-    const repair = check.repair;
+    const repair = check.repair
+      ?? (toolsPreset && check.optionalRepair?.kind === 'repair-mcp-entries' ? check.optionalRepair : null);
     if (!repair) continue;
     if (repair.kind === 'mkdir') {
       for (const folderPath of repair.paths) {
@@ -953,11 +1001,13 @@ export async function applyDoctorFixes(report, {
         packageRoot,
         nodeExecutable,
         recommendedMiB,
+        toolsPreset,
       });
       actions.push(`Created jobs directory ${jobsFolder}`);
-      actions.push(`Registered crucible-scene in ${repair.configPath}${backupPath ? ` (backup: ${backupPath})` : ''}`);
+      const presetNote = toolsPreset && toolsPreset !== 'full' ? ` (--tools ${toolsPreset})` : '';
+      actions.push(`Registered crucible-scene in ${repair.configPath}${presetNote}${backupPath ? ` (backup: ${backupPath})` : ''}`);
     } else if (repair.kind === 'repair-mcp-entries') {
-      actions.push(...await repairClientConfigs(repair.entries, { recommendedMiB, packageRoot, workingDirectory }));
+      actions.push(...await repairClientConfigs(repair.entries, { recommendedMiB, packageRoot, workingDirectory, toolsPreset }));
     }
   }
   return actions;
@@ -1031,6 +1081,7 @@ export async function runDoctorCommand(argumentList, options = {}) {
       workingDirectory,
       packageRoot: options.packageRoot,
       nodeExecutable: options.nodeExecutable,
+      toolsPreset: parsed.tools,
     });
     if (appliedActions.length > 0) {
       report = await runDoctorChecks(checkOptions);

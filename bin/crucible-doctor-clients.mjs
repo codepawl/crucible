@@ -336,7 +336,12 @@ export async function inspectMcpConfigTargets({
   return { discoveredEntries, configErrors, targetsChecked: targets.length };
 }
 
-export function buildUpdatedArgs(argumentsList, { recommendedMiB, packageRoot, workingDirectory }) {
+export function buildUpdatedArgs(argumentsList, {
+  recommendedMiB,
+  packageRoot,
+  workingDirectory,
+  toolsPreset = undefined,
+}) {
   const startIndex = findMcpFlagsStartIndex(argumentsList);
   const updated = [];
   let sawBackend = false;
@@ -368,6 +373,10 @@ export function buildUpdatedArgs(argumentsList, { recommendedMiB, packageRoot, w
         sawMemory = true;
         const numeric = Number(value);
         updated.push('--memory', String(Number.isFinite(numeric) && numeric >= 256 ? numeric : recommendedMiB));
+      } else if (token === '--tools') {
+        if (toolsPreset === undefined) {
+          updated.push('--tools', String(value));
+        }
       } else {
         updated.push(token, String(value));
       }
@@ -378,6 +387,9 @@ export function buildUpdatedArgs(argumentsList, { recommendedMiB, packageRoot, w
   }
   if (!sawBackend) updated.push('--backend', 'gpu');
   if (!sawMemory) updated.push('--memory', String(recommendedMiB));
+  if (toolsPreset !== undefined && toolsPreset !== 'full') {
+    updated.push('--tools', toolsPreset);
+  }
   return updated;
 }
 
@@ -406,6 +418,7 @@ export async function registerClientConfig({
   packageRoot,
   nodeExecutable,
   recommendedMiB,
+  toolsPreset = undefined,
 }) {
   const jobsFolder = join(workingDirectory, '.crucible', 'jobs');
   await mkdir(jobsFolder, { recursive: true });
@@ -415,18 +428,22 @@ export async function registerClientConfig({
   } catch (error) {
     if (error?.code !== 'ENOENT') throw error;
   }
+  const serverArgs = [
+    join(packageRoot, 'bin', 'crucible-mcp.mjs'),
+    '--backend',
+    'gpu',
+    '--memory',
+    String(recommendedMiB),
+    '--jobs',
+    jobsFolder,
+  ];
+  if (toolsPreset && toolsPreset !== 'full') {
+    serverArgs.push('--tools', toolsPreset);
+  }
   const serverRecord = {
     ...(serverType ? { type: serverType } : {}),
     command: nodeExecutable,
-    args: [
-      join(packageRoot, 'bin', 'crucible-mcp.mjs'),
-      '--backend',
-      'gpu',
-      '--memory',
-      String(recommendedMiB),
-      '--jobs',
-      jobsFolder,
-    ],
+    args: serverArgs,
   };
   const nextConfig = {
     ...existing,
@@ -440,7 +457,12 @@ export async function registerClientConfig({
 }
 
 /** Repair flags and entrypoints on writable JSON MCP configs while leaving read-only configs untouched. */
-export async function repairClientConfigs(entries, { recommendedMiB, packageRoot, workingDirectory }) {
+export async function repairClientConfigs(entries, {
+  recommendedMiB,
+  packageRoot,
+  workingDirectory,
+  toolsPreset = undefined,
+}) {
   const actions = [];
   const byConfig = new Map();
   for (const item of entries) {
@@ -457,11 +479,17 @@ export async function repairClientConfigs(entries, { recommendedMiB, packageRoot
       const currentEntry = servers[item.serverName] ?? {};
       servers[item.serverName] = {
         ...currentEntry,
-        args: buildUpdatedArgs(Array.isArray(currentEntry.args) ? currentEntry.args : [], { recommendedMiB, packageRoot, workingDirectory }),
+        args: buildUpdatedArgs(Array.isArray(currentEntry.args) ? currentEntry.args : [], {
+          recommendedMiB,
+          packageRoot,
+          workingDirectory,
+          toolsPreset,
+        }),
       };
     }
     const backupPath = await backupAndWriteJson(configPath, { ...existing, [containerKey]: servers });
-    actions.push(`Repaired Crucible MCP config in ${configPath}${backupPath ? ` (backup: ${backupPath})` : ''}`);
+    const presetNote = toolsPreset ? ` (--tools ${toolsPreset})` : '';
+    actions.push(`Repaired Crucible MCP config in ${configPath}${presetNote}${backupPath ? ` (backup: ${backupPath})` : ''}`);
   }
   return actions;
 }

@@ -34,15 +34,19 @@ async function makeTempWorkspace(run) {
   }
 }
 
-test('parseDoctorArguments parses --fix, --client, --json, --cwd, and rejects unknown or bad values', () => {
-  assert.deepEqual(parseDoctorArguments([]), { fix: false, json: false, help: false, cwd: undefined, client: undefined });
-  assert.deepEqual(parseDoctorArguments(['--fix', '--client', 'vscode', '--json', '--cwd', '/tmp/proj']), {
-    fix: true, json: true, help: false, cwd: '/tmp/proj', client: 'vscode',
+test('parseDoctorArguments parses --fix, --client, --tools, --json, --cwd, and rejects unknown or bad values', () => {
+  assert.deepEqual(parseDoctorArguments([]), {
+    fix: false, json: false, help: false, cwd: undefined, client: undefined, tools: undefined,
+  });
+  assert.deepEqual(parseDoctorArguments(['--fix', '--client', 'vscode', '--tools', 'core', '--json', '--cwd', '/tmp/proj']), {
+    fix: true, json: true, help: false, cwd: '/tmp/proj', client: 'vscode', tools: 'core',
   });
   assert.throws(() => parseDoctorArguments(['--bogus']), /unknown option/);
   assert.throws(() => parseDoctorArguments(['--cwd']), /pass a directory path/);
   assert.throws(() => parseDoctorArguments(['--client']), /pass one of/);
   assert.throws(() => parseDoctorArguments(['--client', 'notepad']), /unknown client/);
+  assert.throws(() => parseDoctorArguments(['--tools']), /pass one of/);
+  assert.throws(() => parseDoctorArguments(['--tools', 'bogus']), /unknown preset/);
 });
 
 test('runDoctorChecks separates info-level missing optional packages from warn-level software WebGL, missing MCP, broken Cook, and drifted skills', async () => {
@@ -357,7 +361,7 @@ test('crucible doctor --fix creates project .mcp.json cleanly when no client con
   });
 });
 
-test('checkBuiltInAiReadiness reports info when unconfigured and ok for auth/providers/env without leaking secrets', async () => {
+test('checkBuiltInAiReadiness validates active provider keys, flags missing/unknown routes, and never leaks secrets', async () => {
   await makeTempWorkspace(async ({ root, homeDirectory }) => {
     const configDir = join(root, 'crucible-config');
     const unconfigured = checkBuiltInAiReadiness({
@@ -377,11 +381,52 @@ test('checkBuiltInAiReadiness reports info when unconfigured and ok for auth/pro
       },
     }));
 
+    const missingActiveKeyPosix = checkBuiltInAiReadiness({
+      homeDirectory,
+      platform: 'linux',
+      environment: {
+        CRUCIBLE_CONFIG_DIR: configDir,
+        OPENROUTER_API_KEY: 'secret-openrouter-value',
+      },
+    });
+    assert.equal(missingActiveKeyPosix.status, 'warn');
+    assert.match(missingActiveKeyPosix.detail, /Active provider "partner" is missing PARTNER_KEY/);
+    assert.match(missingActiveKeyPosix.fix, /export PARTNER_KEY=/);
+
+    const missingActiveKeyWin = checkBuiltInAiReadiness({
+      homeDirectory,
+      platform: 'win32',
+      environment: { CRUCIBLE_CONFIG_DIR: configDir },
+    });
+    assert.equal(missingActiveKeyWin.status, 'warn');
+    assert.match(missingActiveKeyWin.fix, /\$env:PARTNER_KEY=/);
+
+    const unknownOverride = checkBuiltInAiReadiness({
+      homeDirectory,
+      environment: {
+        CRUCIBLE_CONFIG_DIR: configDir,
+        CRUCIBLE_AI_PROVIDER: 'unknown-partner',
+      },
+    });
+    assert.equal(unknownOverride.status, 'warn');
+    assert.match(unknownOverride.detail, /unknown-partner" is unknown/);
+
+    const localNoAuth = checkBuiltInAiReadiness({
+      homeDirectory,
+      environment: {
+        CRUCIBLE_CONFIG_DIR: configDir,
+        CRUCIBLE_AI_PROVIDER: 'ollama',
+      },
+    });
+    assert.equal(localNoAuth.status, 'ok');
+
     const configured = checkBuiltInAiReadiness({
       homeDirectory,
       environment: {
         CRUCIBLE_CONFIG_DIR: configDir,
+        PARTNER_KEY: 'secret-partner-value',
         OPENROUTER_API_KEY: 'secret-openrouter-value',
+        TOGETHER_API_KEY: 'secret-together-value',
       },
     });
     assert.equal(configured.status, 'ok');
@@ -389,8 +434,53 @@ test('checkBuiltInAiReadiness reports info when unconfigured and ok for auth/pro
     assert.match(configured.detail, /default provider "partner"/);
     assert.match(configured.detail, /1 custom provider\(s\) \(partner\)/);
     assert.match(configured.detail, /OPENROUTER_API_KEY/);
+    assert.match(configured.detail, /TOGETHER_API_KEY/);
     const serialized = JSON.stringify(configured);
     assert.equal(serialized.includes('secret-oauth-jwt-value'), false);
     assert.equal(serialized.includes('secret-openrouter-value'), false);
+    assert.equal(serialized.includes('secret-partner-value'), false);
+    assert.equal(serialized.includes('secret-together-value'), false);
+  });
+});
+
+test('crucible doctor --fix --tools configures, updates, and strips --tools presets while preserving unrelated servers', async () => {
+  await makeTempWorkspace(async ({ homeDirectory, workingDirectory, packageRoot }) => {
+    const sharedOptions = {
+      homeDirectory,
+      workingDirectory,
+      packageRoot,
+      nodeVersion: 'v22.12.0',
+      totalMemoryBytes: 16 * 1024 ** 3,
+      findBrowser: async () => '/usr/bin/chrome',
+      probeBrowserWebGl: async () => ({ ok: true, detail: 'Chrome' }),
+      resolvePackage: () => ({ installed: true, resolvedPath: 'ok', hasNativeBinary: true }),
+      probeMcp: HEALTHY_PROBE,
+      readStatus: () => ({ lastInitializedAt: '2026-12-02T00:00:00.000Z', lastToolCallAt: '2026-12-02T00:00:05.000Z', lastToolName: 'scene_create' }),
+      checkVersion: UP_TO_DATE_VERSION,
+      environment: {},
+    };
+
+    const projectConfigPath = join(workingDirectory, '.mcp.json');
+    const firstExit = await runDoctorCommand(['--fix', '--tools', 'core', '--json', '--cwd', workingDirectory], sharedOptions);
+    assert.equal(firstExit, 0);
+    const createdConfig = JSON.parse(await readFile(projectConfigPath, 'utf8'));
+    const createdArgs = createdConfig.mcpServers['crucible-scene'].args;
+    assert.equal(createdArgs[createdArgs.indexOf('--tools') + 1], 'core');
+
+    createdConfig.mcpServers.unrelatedTool = { command: 'node', args: ['keep.mjs'] };
+    await writeFile(projectConfigPath, JSON.stringify(createdConfig, null, 2));
+
+    const secondExit = await runDoctorCommand(['--fix', '--tools', 'export', '--json', '--cwd', workingDirectory], sharedOptions);
+    assert.equal(secondExit, 0);
+    assert.ok(existsSync(`${projectConfigPath}.bak`));
+    const updatedConfig = JSON.parse(await readFile(projectConfigPath, 'utf8'));
+    assert.deepEqual(updatedConfig.mcpServers.unrelatedTool, createdConfig.mcpServers.unrelatedTool);
+    const updatedArgs = updatedConfig.mcpServers['crucible-scene'].args;
+    assert.equal(updatedArgs[updatedArgs.indexOf('--tools') + 1], 'export');
+
+    const thirdExit = await runDoctorCommand(['--fix', '--tools', 'full', '--json', '--cwd', workingDirectory], sharedOptions);
+    assert.equal(thirdExit, 0);
+    const fullConfig = JSON.parse(await readFile(projectConfigPath, 'utf8'));
+    assert.equal(fullConfig.mcpServers['crucible-scene'].args.includes('--tools'), false);
   });
 });

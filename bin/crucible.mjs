@@ -9,8 +9,8 @@ import packageMetadata from '../package.json' with { type: 'json' };
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const BASE_USAGE = `Usage: crucible agent "<prompt>" [--prompt-file <path|->] [--scene <in.json>] [--out <out.json>] [--provider <name>] [--model <name>] [--effort low|medium|high] [--base-url <url>] [--api-format anthropic|openai] [--api-key-env <VAR>] [--fallback <target>] [--attribution] [--tools <preset|csv>] [--session <file.json>] [--render <out.png>] [--export-glb <out.glb>] [--export-web <out-dir>] [--events] [--no-stream] [--timeout <10..600>] [--max-tokens <256..64000>] [--dry-run] [--max-turns <1..60>] [--backend cpu|gpu] [--jobs <dir>] [--json] [--quiet]
        crucible auth login [--no-browser] | status [--json] | logout
-       crucible providers list|add|default|remove|models|test [...]
-       crucible doctor [--fix] [--client <name>] [--json] [--cwd <path>]
+       crucible providers list|add|default|remove|models|test|export|import [...]
+       crucible doctor [--fix] [--client <name>] [--tools <preset>] [--json] [--cwd <path>]
        crucible init [<dir>] [--template showcase|addon] [--out <dir>] [--name <pkg-name>] [--force]
        crucible pack <scene.json> --out <dir> [--poster <picture.webp> | --no-poster] [--poster-size <w>x<h>] [--runtime <crucible-scene.js>]
        crucible packs add|list|remove [<name>]`;
