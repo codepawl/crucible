@@ -16,12 +16,12 @@
   "entry:core": {
    "min": 392237,
    "gzip": 122651,
-   "brotli": 104767
+   "brotli": 104766
   },
   "entry:core+lazy": {
    "min": 401589,
    "gzip": 126369,
-   "brotli": 108098
+   "brotli": 108097
   },
   "entry:model": {
    "min": 2333,
@@ -594,14 +594,14 @@
    "brotli": 1989
   },
   "entry:studio": {
-   "min": 1354668,
-   "gzip": 442519,
-   "brotli": 379367
+   "min": 1362470,
+   "gzip": 444170,
+   "brotli": 380713
   },
   "entry:studio+lazy": {
-   "min": 3453179,
-   "gzip": 1220715,
-   "brotli": 1073945
+   "min": 3460981,
+   "gzip": 1222366,
+   "brotli": 1075291
   },
   "entry:showcase": {
    "min": 516458,

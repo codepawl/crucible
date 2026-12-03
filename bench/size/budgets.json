@@ -1,5 +1,5 @@
 {
- "archiveBytes": 3047844,
+ "archiveBytes": 3085562,
  "goals": {
   "lit-box": 50000,
   "gltf-box": 80000,
@@ -122,8 +122,8 @@
   "entry:skinning": 9300,
   "entry:three-bridge": 5700,
   "entry:denoise-oidn": 2300,
-  "entry:studio": 451400,
-  "entry:studio+lazy": 1245200,
+  "entry:studio": 453100,
+  "entry:studio+lazy": 1246900,
   "entry:showcase": 173100,
   "entry:showcase+lazy": 231600,
   "scene:lit-box": 86600,

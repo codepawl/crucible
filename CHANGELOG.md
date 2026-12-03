@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.24.0
+
+- Add pluggable AI provider routing, OpenAI-compatible Chat Completions transport alongside Anthropic Messages, automatic retry and failover chains, and the `crucible providers` CLI (#3659).
+- Add named `--tools` presets (`core`, `modeling`, `export`, `render`, `full`) to `crucible-mcp` and a non-intrusive `built-in-ai` readiness check to `crucible doctor` (#3661).
+- Add optional `provider`, `modelId`, and `models` status fields with a host-driven model picker popover (`agentChat.selectModel`) and clickable `step` rows with `nodeId` focus in the Studio Agent card (#3663).
+- Expand `crucible agent` with `--tools` presets, MCP runtime forwarding (`--assets`, `--packs`, `--audio`, `--memory`, `--gpu-queue`), context image pruning (`--max-images`), `--prompt-file`, `--session` history, and direct `--render`/`--export-glb`/`--export-web` outputs (#3665).
+- Add dual-protocol SSE token streaming, `--events` Studio-compatible NDJSON output, `AbortSignal`/`SIGINT` graceful cancellation, and `--effort`/`--timeout`/`--max-tokens` flags to `crucible agent` (#3667).
+- Expand built-in AI providers with capability metadata, parallel `crucible providers test --all`, and secret-free `export`/`import` routing bundles (#3669)
+- Upgrade `crucible doctor` to check active AI provider credentials and support `--fix --tools <preset>`, and refresh CLI help, guides, and `public/llms.txt` (#3671)
+
 ## 0.23.0
 
 - Native path-traced frames default to an 8 ms tile dispatch budget so interactive rendering keeps the desktop responsive, and wire Cook's flat `cameraBackground`, indirect `occlusionMap`, and lamp-mesh shadow pass (#1124)
