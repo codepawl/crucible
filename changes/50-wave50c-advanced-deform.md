@@ -1,0 +1,1 @@
+- Add `laplacian_deform`, `mesh_deform`, and `multires` modifiers with clean-room Rust/WASM (`tools/mesh-kernel-rs/src/deform.rs`) acceleration and JS fallback, completing all remaining missing mesh modifiers. (Part of #42)

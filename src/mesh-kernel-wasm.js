@@ -3,7 +3,9 @@ import {
   decodeBevelResponse,
   decodeBvhResponse,
   decodeDecimateResponse,
+  decodeLaplacianDeformResponse,
   decodeMergeByDistanceResponse,
+  decodeMeshDeformResponse,
   decodeMeshResponse,
   decodeRecalcNormalsResponse,
   decodeRemeshResponse,
@@ -14,7 +16,9 @@ import {
   encodeBevelRequest,
   encodeBvhRequest,
   encodeDecimateRequest,
+  encodeLaplacianDeformRequest,
   encodeMergeByDistanceRequest,
+  encodeMeshDeformRequest,
   encodeRecalcNormalsRequest,
   encodeRemeshRequest,
   encodeSculptRequest,
@@ -87,6 +91,14 @@ function bindWasmInstance(instance) {
     sculptMesh(mesh, strokes, options = {}) {
       const response = runFrame(encodeSculptRequest(mesh, strokes, options));
       return decodeSculptResponse(response);
+    },
+    laplacianDeform(mesh, options = {}) {
+      const response = runFrame(encodeLaplacianDeformRequest(mesh, options));
+      return decodeLaplacianDeformResponse(response);
+    },
+    meshDeform(mesh, options = {}) {
+      const response = runFrame(encodeMeshDeformRequest(mesh, options));
+      return decodeMeshDeformResponse(response);
     },
   };
 }

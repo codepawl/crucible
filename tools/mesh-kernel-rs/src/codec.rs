@@ -6,6 +6,7 @@ use crate::bmesh::{
 };
 use crate::bvh::build_triangle_bvh;
 use crate::decimate::decimate_collapse;
+use crate::deform::{laplacian_deform_mesh, mesh_deform_evaluate};
 use crate::normals::recalc_normals;
 use crate::remesh::{remesh_mesh, RemeshMode};
 use crate::sculpt::{sculpt_mesh, SculptBrushKind, SculptFalloffKind, SculptStroke};
@@ -25,6 +26,8 @@ pub const OP_REMESH: u32 = 8;
 pub const OP_UV_UNWRAP: u32 = 9;
 pub const OP_UV_PACK: u32 = 10;
 pub const OP_SCULPT: u32 = 11;
+pub const OP_LAPLACIAN_DEFORM: u32 = 12;
+pub const OP_MESH_DEFORM: u32 = 13;
 
 struct Reader<'slice> {
     bytes: &'slice [u8],
@@ -537,6 +540,39 @@ pub fn dispatch_cmsh(input: &[u8]) -> Result<Vec<u8>, String> {
                 for value in mask_values {
                     write_f32(&mut out_payload, value);
                 }
+            }
+            Ok(encode_ok(&out_payload))
+        }
+        OP_LAPLACIAN_DEFORM => {
+            let mesh = read_mesh_data(&mut body)?;
+            let iterations = body.read_u32()?;
+            let anchor_weight = body.read_f64()?;
+            let vertex_count = mesh.vertex_count();
+            let anchor_flags = body.take(vertex_count)?;
+            let anchor_targets = body.read_f32_vec(vertex_count * 3)?;
+            let outcome = laplacian_deform_mesh(&mesh, iterations, anchor_weight, anchor_flags, &anchor_targets)?;
+            let mut out_payload = Vec::with_capacity(8 + outcome.positions.len() * 4);
+            write_u32(&mut out_payload, outcome.anchor_count);
+            write_u32(&mut out_payload, vertex_count as u32);
+            for value in outcome.positions {
+                write_f32(&mut out_payload, value);
+            }
+            Ok(encode_ok(&out_payload))
+        }
+        OP_MESH_DEFORM => {
+            let mesh = read_mesh_data(&mut body)?;
+            let dynamic = body.read_u8()? != 0;
+            let cage_vertex_count = body.read_u32()? as usize;
+            let cage_tri_index_count = body.read_u32()? as usize;
+            let rest_cage = body.read_f32_vec(cage_vertex_count * 3)?;
+            let deformed_cage = body.read_f32_vec(cage_vertex_count * 3)?;
+            let cage_tris = body.read_u32_vec(cage_tri_index_count)?;
+            let outcome = mesh_deform_evaluate(&mesh, dynamic, &rest_cage, &deformed_cage, &cage_tris)?;
+            let mut out_payload = Vec::with_capacity(8 + outcome.positions.len() * 4);
+            write_u32(&mut out_payload, outcome.bound_count);
+            write_u32(&mut out_payload, mesh.vertex_count() as u32);
+            for value in outcome.positions {
+                write_f32(&mut out_payload, value);
             }
             Ok(encode_ok(&out_payload))
         }

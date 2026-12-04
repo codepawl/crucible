@@ -16,6 +16,8 @@ export const MESH_KERNEL_OPS = Object.freeze({
   UV_UNWRAP: 9,
   UV_PACK: 10,
   SCULPT: 11,
+  LAPLACIAN_DEFORM: 12,
+  MESH_DEFORM: 13,
 });
 
 const DOMAIN_ORDER = Object.freeze(['point', 'edge', 'face', 'corner']);
@@ -645,4 +647,56 @@ export function decodeSculptResponse(responseBytes) {
   const positions = reader.readTypedArray(Float32Array, vertexCount * 3, 4);
   const mask = hasMask ? reader.readTypedArray(Float32Array, vertexCount, 4) : null;
   return { movedVertices, positions, mask };
+}
+
+export function encodeLaplacianDeformRequest(mesh, { iterations = 5, anchorWeight = 100, anchorFlags, anchorTargets }) {
+  if (!(anchorFlags instanceof Uint8Array) || anchorFlags.length !== mesh.vertexCount) {
+    throw new RangeError('laplacian_deform anchorFlags length must match mesh.vertexCount.');
+  }
+  if (!(anchorTargets instanceof Float32Array) || anchorTargets.length !== mesh.vertexCount * 3) {
+    throw new RangeError('laplacian_deform anchorTargets length must match mesh.vertexCount * 3.');
+  }
+  const writer = new BinaryWriter(
+    128 + mesh.positions.byteLength + mesh.cornerVertices.byteLength * 2
+    + anchorFlags.byteLength + anchorTargets.byteLength,
+  );
+  writer.length = MESH_KERNEL_HEADER_BYTES;
+  writeMeshSection(writer, mesh);
+  writer.writeUint32(iterations);
+  writer.writeFloat64(anchorWeight);
+  writer.writeBytes(anchorFlags);
+  writer.writeTypedArray(anchorTargets);
+  return writer.finishFrame(MESH_KERNEL_OPS.LAPLACIAN_DEFORM);
+}
+
+export function decodeLaplacianDeformResponse(responseBytes) {
+  const reader = readResponseEnvelope(responseBytes);
+  const anchorCount = reader.readUint32();
+  const vertexCount = reader.readUint32();
+  const positions = reader.readTypedArray(Float32Array, vertexCount * 3, 4);
+  return { anchorCount, positions };
+}
+
+export function encodeMeshDeformRequest(mesh, { dynamic = false, restCagePositions, deformedCagePositions, cageTriIndices }) {
+  const cageVertexCount = restCagePositions.length / 3;
+  const writer = new BinaryWriter(
+    128 + mesh.positions.byteLength + restCagePositions.byteLength * 2 + cageTriIndices.byteLength,
+  );
+  writer.length = MESH_KERNEL_HEADER_BYTES;
+  writeMeshSection(writer, mesh);
+  writer.writeUint8(dynamic ? 1 : 0);
+  writer.writeUint32(cageVertexCount);
+  writer.writeUint32(cageTriIndices.length);
+  writer.writeTypedArray(restCagePositions instanceof Float32Array ? restCagePositions : Float32Array.from(restCagePositions));
+  writer.writeTypedArray(deformedCagePositions instanceof Float32Array ? deformedCagePositions : Float32Array.from(deformedCagePositions));
+  writer.writeUint32Values(cageTriIndices);
+  return writer.finishFrame(MESH_KERNEL_OPS.MESH_DEFORM);
+}
+
+export function decodeMeshDeformResponse(responseBytes) {
+  const reader = readResponseEnvelope(responseBytes);
+  const boundCount = reader.readUint32();
+  const vertexCount = reader.readUint32();
+  const positions = reader.readTypedArray(Float32Array, vertexCount * 3, 4);
+  return { boundCount, positions };
 }
