@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as worldMaterials from '../src/world-material-shader.js';
-import { applyFileSceneMaterialOverrides, logGltfWarnings, needsWorldMaterialsForOverrides } from '../src/file-scene-overrides.js';
+import { applyFileSceneMaterialOverrides, logGltfWarnings, needsLightShapesForEnvironment, needsWorldMaterialsForOverrides } from '../src/file-scene-overrides.js';
 
 test('needsWorldMaterialsForOverrides checks entries and validates type', () => {
   assert.equal(needsWorldMaterialsForOverrides(undefined), false);
@@ -66,4 +66,13 @@ test('logGltfWarnings logs every decoded glTF warning once', () => {
   assert.deepEqual(seen, []);
   logGltfWarnings(['Downscaled 6 texture image(s) to fit maxTexturePixels'], text => seen.push(text));
   assert.deepEqual(seen, ['glTF: Downscaled 6 texture image(s) to fit maxTexturePixels']);
+});
+
+test('needsLightShapesForEnvironment detects shadowed area lights and IES profiles', () => {
+  assert.equal(needsLightShapesForEnvironment(undefined), false);
+  assert.equal(needsLightShapesForEnvironment({ areaLights: [{ position: [0, 2, 0], direction: [0, -1, 0], width: 1, height: 1 }] }), false);
+  assert.equal(needsLightShapesForEnvironment({ areaLights: [{ castShadow: true }] }), true);
+  assert.equal(needsLightShapesForEnvironment({ areaLights: [{ ies: 'wide-flood' }] }), true);
+  assert.equal(needsLightShapesForEnvironment({ spotLights: [{ ies: 'downlight' }] }), true);
+  assert.equal(needsLightShapesForEnvironment({ pointLights: [{ ies: 'batwing' }] }), true);
 });
