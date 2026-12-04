@@ -229,6 +229,9 @@ export const MESH_MODIFIER_NOTES = Object.freeze({
   normal_edit: 'aims custom corner normals in mode radial|directional (center, offset, target, direction, parallel) blended by mixMode copy|add|subtract|multiply, mixFactor 1, mixLimit 180 deg, optional group.',
   corrective_smooth: 'Laplacian smooth factor 0.5, iterations 5, smoothType simple|length_weight, pinBoundaries, scale 1, rest ({geometry} or primitive) restoring fine details, optional group.',
   surface_deform: 'deforms mesh via barycentric tangent binding from restTarget to target (primitives or {geometry} + placement), falloff 4, strength 1, maxDistance, optional group.',
+  laplacian_deform: 'cotangent-Laplacian ARAP deform preserving surface details from anchor group (invertGroup, target|offset|moves), iterations 5, anchorWeight 100.',
+  mesh_deform: '3D Mean Value Coordinates cage deform from restCage to cage ({geometry} or primitive + placement), precision 5, dynamic, optional group.',
+  multires: 'subdivides up to sculptLevel (0-4, default levels), applies optional sculpt strokes or vertex displacements, and subdivides to levels (mode, uvSmooth, boundarySmooth).',
 });
 
 // Vertex colors and groups. Details stay here so the tool schemas stay small.

@@ -1,0 +1,5 @@
+- entry:mesh: Adds Laplacian deform, mesh deform cage binding, and multiresolution sculpt modifier execution plus WASM kernel dispatch.
+- entry:wireframe-pass: Includes the mesh modifier and multiresolution helpers re-exported by the mesh module while keeping entry:core unchanged.
+- scene:agent-scene: Registers the laplacian_deform, mesh_deform, and multires operations in agent scene capabilities and reference inspection.
+- scene:agent-scene+lazy: Bundles the lazy-loaded mesh recipe deform and multiresolution runtime paths for agent scene construction.
+- goal:agent-scene: Registers the three new deform and multiresolution modifier names in the static capability catalog while keeping entry:core at +0 B.

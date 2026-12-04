@@ -49,6 +49,9 @@ export const MODIFIER_OPERATIONS = /* @__PURE__ */ Object.freeze({
   normal_edit: operation(['mode', 'center', 'offset', 'target', 'direction', 'parallel', 'mixMode', 'mixFactor', 'mixLimit', 'group', 'invertGroup']),
   corrective_smooth: operation(['factor', 'iterations', 'smoothType', 'scale', 'onlySmooth', 'pinBoundaries', 'rest', 'group', 'invertGroup']),
   surface_deform: operation(['restTarget', 'target', 'translation', 'rotation', 'scale', 'falloff', 'strength', 'maxDistance', 'group', 'invertGroup']),
+  laplacian_deform: operation(['group', 'invertGroup', 'target', 'offset', 'moves', 'iterations', 'anchorWeight']),
+  mesh_deform: operation(['restCage', 'cage', 'translation', 'rotation', 'scale', 'precision', 'dynamic', 'group', 'invertGroup']),
+  multires: operation(['levels', 'sculptLevel', 'mode', 'uvSmooth', 'boundarySmooth', 'strokes', 'symmetry', 'displacements']),
 });
 
 // translate and transform_selection take one of these instead of select: the vertices of a vertex rule, or the ends of the

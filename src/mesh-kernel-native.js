@@ -8,7 +8,9 @@ import {
   decodeBevelResponse,
   decodeBvhResponse,
   decodeDecimateResponse,
+  decodeLaplacianDeformResponse,
   decodeMergeByDistanceResponse,
+  decodeMeshDeformResponse,
   decodeMeshResponse,
   decodeRecalcNormalsResponse,
   decodeRemeshResponse,
@@ -19,7 +21,9 @@ import {
   encodeBevelRequest,
   encodeBvhRequest,
   encodeDecimateRequest,
+  encodeLaplacianDeformRequest,
   encodeMergeByDistanceRequest,
+  encodeMeshDeformRequest,
   encodeRecalcNormalsRequest,
   encodeRemeshRequest,
   encodeSculptRequest,
@@ -35,6 +39,7 @@ import { setRecalcNormalsAccelerator } from './mesh-normals.js';
 import { setMergeByDistanceAccelerator } from './mesh-ops.js';
 import { setRemeshAccelerator } from './mesh-remesh.js';
 import { setSculptAccelerator } from './mesh-sculpt.js';
+import { setLaplacianDeformAccelerator, setMeshDeformAccelerator } from './mesh-advanced-deform.js';
 import { setTriangleBvhAccelerator } from './triangle-bvh.js';
 import { setSubdivideAccelerator, subdivisionSize } from './mesh-subdivide.js';
 import { setUvUnwrapAccelerator } from './mesh-uv.js';
@@ -49,6 +54,7 @@ const RUST_SOURCE_FILES = Object.freeze([
   'bvh.rs',
   'codec.rs',
   'decimate.rs',
+  'deform.rs',
   'normals.rs',
   'remesh.rs',
   'sculpt.rs',
@@ -67,6 +73,8 @@ const SUBPROCESS_REMESH_THRESHOLD_CELLS = 262_144;
 const SUBPROCESS_UV_UNWRAP_THRESHOLD_FACES = 4096;
 const SUBPROCESS_UV_PACK_THRESHOLD_ISLANDS = 64;
 const SUBPROCESS_SCULPT_THRESHOLD_VERTICES = 32_768;
+const SUBPROCESS_LAPLACIAN_DEFORM_THRESHOLD_VERTICES = 16_384;
+const SUBPROCESS_MESH_DEFORM_THRESHOLD_VERTICES = 16_384;
 const WASM_BVH_THRESHOLD_TRIANGLES = 1024;
 const WASM_SUBDIVIDE_THRESHOLD_CORNERS = 8192;
 const WASM_BEVEL_THRESHOLD_WORK = 2048;
@@ -77,6 +85,8 @@ const WASM_REMESH_THRESHOLD_CELLS = 1024;
 const WASM_UV_UNWRAP_THRESHOLD_FACES = 64;
 const WASM_UV_PACK_THRESHOLD_ISLANDS = 2;
 const WASM_SCULPT_THRESHOLD_VERTICES = 256;
+const WASM_LAPLACIAN_DEFORM_THRESHOLD_VERTICES = 64;
+const WASM_MESH_DEFORM_THRESHOLD_VERTICES = 64;
 
 function defaultRootDirectory() {
   try {
@@ -221,6 +231,16 @@ export function createNativeMeshKernel({
       if (!stdout) return null;
       return decodeSculptResponse(stdout);
     },
+    laplacianDeform(mesh, options = {}) {
+      const stdout = invokeNative(encodeLaplacianDeformRequest(mesh, options));
+      if (!stdout) return null;
+      return decodeLaplacianDeformResponse(stdout);
+    },
+    meshDeform(mesh, options = {}) {
+      const stdout = invokeNative(encodeMeshDeformRequest(mesh, options));
+      if (!stdout) return null;
+      return decodeMeshDeformResponse(stdout);
+    },
   };
 }
 
@@ -336,6 +356,22 @@ export function installNativeMeshKernelAccelerators(options = {}) {
           return null;
         }
       });
+      setLaplacianDeformAccelerator((mesh, deformOptions = {}) => {
+        if (mesh.vertexCount < WASM_LAPLACIAN_DEFORM_THRESHOLD_VERTICES) return null;
+        try {
+          return wasmKernel.laplacianDeform(mesh, deformOptions);
+        } catch {
+          return null;
+        }
+      });
+      setMeshDeformAccelerator((mesh, deformOptions = {}) => {
+        if (mesh.vertexCount < WASM_MESH_DEFORM_THRESHOLD_VERTICES) return null;
+        try {
+          return wasmKernel.meshDeform(mesh, deformOptions);
+        } catch {
+          return null;
+        }
+      });
       return true;
     } catch {
       // Fall through to native CLI executable if WASM cannot instantiate.
@@ -432,6 +468,26 @@ export function installNativeMeshKernelAccelerators(options = {}) {
     }
     try {
       return kernel.sculptMesh(mesh, strokes, sculptOptions);
+    } catch {
+      return null;
+    }
+  });
+  setLaplacianDeformAccelerator((mesh, deformOptions = {}) => {
+    if (mesh.vertexCount < SUBPROCESS_LAPLACIAN_DEFORM_THRESHOLD_VERTICES) {
+      return null;
+    }
+    try {
+      return kernel.laplacianDeform(mesh, deformOptions);
+    } catch {
+      return null;
+    }
+  });
+  setMeshDeformAccelerator((mesh, deformOptions = {}) => {
+    if (mesh.vertexCount < SUBPROCESS_MESH_DEFORM_THRESHOLD_VERTICES) {
+      return null;
+    }
+    try {
+      return kernel.meshDeform(mesh, deformOptions);
     } catch {
       return null;
     }

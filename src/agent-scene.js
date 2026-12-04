@@ -892,13 +892,21 @@ function referencedCutterEstimate(cutter, scope) {
 // What an edit reads from another recipe geometry or primitive: boolean's cutter, shrinkwrap/proximity/surface_deform's targets, corrective_smooth's rest, data_transfer's source, or join's geometry.
 function geometryReferencesOf(edit) {
   if (edit?.op === 'boolean') return edit.cutter ? [edit.cutter] : [];
-  if (edit?.op === 'shrinkwrap' || edit?.op === 'vertex_weight_proximity') return edit.target ? [edit.target] : [];
+  if (edit?.op === 'shrinkwrap' || edit?.op === 'vertex_weight_proximity' || edit?.op === 'laplacian_deform') {
+    return edit.target ? [edit.target] : [];
+  }
   if (edit?.op === 'data_transfer') return edit.source ? [edit.source] : [];
   if (edit?.op === 'corrective_smooth') return edit.rest ? [edit.rest] : [];
   if (edit?.op === 'surface_deform') {
     const references = [];
     if (edit.restTarget) references.push(edit.restTarget);
     if (edit.target) references.push(edit.target);
+    return references;
+  }
+  if (edit?.op === 'mesh_deform') {
+    const references = [];
+    if (edit.restCage) references.push(edit.restCage);
+    if (edit.cage) references.push(edit.cage);
     return references;
   }
   if (edit?.op === 'join') return [{ geometry: edit.geometry }];

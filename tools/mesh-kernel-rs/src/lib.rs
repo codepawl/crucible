@@ -8,6 +8,7 @@ pub mod bmesh;
 pub mod bvh;
 pub mod codec;
 pub mod decimate;
+pub mod deform;
 pub mod normals;
 pub mod remesh;
 pub mod sculpt;
