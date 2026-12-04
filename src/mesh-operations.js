@@ -1,7 +1,7 @@
 // The mesh edit vocabulary as plain data, with no geometry code, so capability listings and the MCP server can
 // describe it without bundling the mesh engine.
 
-export const MAX_MESH_EDITS = 64;
+export const MAX_MESH_EDITS = 256;
 
 // A mesh geometry can name material slots, and every face points at one by index (the face attribute below). The count is
 // bounded so the slot index fits one byte and a mesh stays a handful of draw calls.

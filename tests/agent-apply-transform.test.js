@@ -294,9 +294,9 @@ test('set-origin names what to pass when its fields are wrong', () => {
 });
 
 test('a mesh whose edit log is full cannot take another apply and says so', () => {
-  const edits = Array.from({ length: 64 }, () => ({ op: 'translate', offset: [0.001, 0, 0] }));
+  const edits = Array.from({ length: 256 }, () => ({ op: 'translate', offset: [0.001, 0, 0] }));
   const scene = createAgentScene(recipeOf({ geometries: [{ id: 'full', type: 'mesh', base: { type: 'box', bevel: 0 }, edits }], nodes: [{ id: 'full', geometry: 'full', scale: [2, 1, 1] }] }));
-  assert.throws(() => change(scene, [{ type: 'apply-transform', node: 'full' }]), /at most 64 edits/);
+  assert.throws(() => change(scene, [{ type: 'apply-transform', node: 'full' }]), /at most 256 edits/);
 });
 
 function change(scene, operations) {

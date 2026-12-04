@@ -381,11 +381,11 @@ test('Loop cut refuses pure-triangle meshes and both tools refuse a full 64-edit
   assert.equal(logOf(triUi).length, 0);
 });
 
-test('Bevel and Loop cut refuse a mesh whose 64-edit log is full', async testContext => {
-  const fullEdits = Array.from({ length: 64 }, () => ({ op: 'translate', select: { tag: 'top' }, offset: [0, 0.001, 0] }));
+test('Bevel and Loop cut refuse a mesh whose edit log is full', async testContext => {
+  const fullEdits = Array.from({ length: 256 }, () => ({ op: 'translate', select: { tag: 'top' }, offset: [0, 0.001, 0] }));
   const fullUi = await editing(testContext, { type: 'box', bevel: 0 }, fullEdits);
   fullUi.press('r', { ctrlKey: true });
-  assert.match(fullUi.status(), /64 edits/);
+  assert.match(fullUi.status(), /256 edits/);
   fullUi.press('b', { ctrlKey: true });
-  assert.match(fullUi.status(), /64 edits/);
+  assert.match(fullUi.status(), /256 edits/);
 });

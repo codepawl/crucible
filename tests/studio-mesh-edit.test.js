@@ -266,7 +266,7 @@ test('Esc during a drag restores the cage and the buffers and leaves the recipe 
   assert.equal(controller.canUndo, false);
 });
 
-test('a vertex or an edge that is not a whole face is written as a set_position over an index mask; four corners of a face as a translate', () => {
+test('a vertex or an edge that is not a whole face is written as a vertex translate; four corners of a face as a face translate', () => {
   const { controller, editor } = mount();
   editor.enter();
   const front = faceOf(controller, point => point[2] > 0.49);
@@ -278,7 +278,8 @@ test('a vertex or an edge that is not a whole face is written as a set_position 
   const worldDelta = dragSelection(controller);
   controller.endGizmoDrag();
   assert.equal(logOf(controller).length, 1);
-  assert.equal(logOf(controller)[0].op, 'set_position');
+  assert.equal(logOf(controller)[0].op, 'translate');
+  assert.deepEqual(logOf(controller)[0].verts, { vertices: [corner] });
   const moved = editorPositions(controller);
   const identity = mat4.invert(mat4.create(), heroPart(controller).matrix);
   const expectedY = identity[1] * worldDelta[0] + identity[5] * worldDelta[1] + identity[9] * worldDelta[2];
@@ -296,7 +297,8 @@ test('a vertex or an edge that is not a whole face is written as a set_position 
   dragSelection(controller, -30, 10);
   controller.endGizmoDrag();
   assert.equal(logOf(controller).length, 2);
-  assert.equal(logOf(controller)[1].op, 'set_position');
+  assert.equal(logOf(controller)[1].op, 'translate');
+  assert.ok(Array.isArray(logOf(controller)[1].verts?.vertices));
 
   editor.setMode('vertex');
   editor.pick(5, 5);
@@ -308,27 +310,33 @@ test('a vertex or an edge that is not a whole face is written as a set_position 
   dragSelection(controller, 20, 20);
   controller.endGizmoDrag();
   assert.equal(logOf(controller)[2].op, 'translate', 'the vertices of a face are written as a face move');
+  assert.ok(Array.isArray(logOf(controller)[2].select?.faces));
 });
 
-test('a move of more than 19 vertices that are not whole faces is refused when the drag starts, with the reason', () => {
-  const recipe = recipeOf({ base: { type: 'plane', segments: 6 } });
+test('moving more than 19 vertices works cleanly via vertex translate, while more than MAX_MASK_VERTICES refuses before dragging', () => {
+  const recipe = recipeOf({ base: { type: 'plane', segments: 8 } });
   const { controller, editor, messages } = mount(recipe);
   controller.setCameraViewPreset('top');
   editor.enter();
   editor.setMode('vertex');
   const mesh = meshEditSourceOf(heroPart(controller).geometry).mesh;
-  // Every other vertex of the grid, so no four of them make a face.
-  for (let slot = 0; slot < MAX_MASK_VERTICES + 1; slot += 1) {
+  // Every other vertex of the grid (25 loose vertices) succeeds without the legacy 19-vertex cap.
+  for (let slot = 0; slot < 25; slot += 1) {
     const pixel = pixelOfVertex(controller, slot * 2);
     editor.pick(pixel.x, pixel.y, { additive: true });
   }
-  assert.equal(editor.selection.indices.length, MAX_MASK_VERTICES + 1);
-  assert.ok(mesh.vertexCount > MAX_MASK_VERTICES + 1);
+  assert.equal(editor.selection.indices.length, 25);
   const origin = controller.gizmoHandles().origin;
-  assert.throws(() => controller.beginGizmoDrag('screen', origin.x, origin.y), /more than 19 vertices/);
-  assert.equal(controller.dragging, false);
-  assert.throws(() => planMeshMove(mesh, Array.from({ length: 20 }, (unused, index) => index * 2), [0, 1, 0]), /more than 19/);
-  assert.equal(planMeshMove(mesh, Array.from({ length: 19 }, (unused, index) => index * 2), [0, 1, 0]).op, 'set_position');
+  controller.beginGizmoDrag('screen', origin.x, origin.y);
+  controller.updateGizmoDrag(origin.x + 12, origin.y - 12);
+  controller.endGizmoDrag();
+  assert.equal(logOf(controller).at(-1).op, 'translate');
+  assert.equal(logOf(controller).at(-1).verts.vertices.length, 25);
+  assert.throws(
+    () => planMeshMove(mesh, Array.from({ length: MAX_MASK_VERTICES + 1 }, (_unused, index) => index), [0, 1, 0]),
+    new RegExp(`more than ${MAX_MASK_VERTICES}`),
+  );
+  assert.equal(planMeshMove(mesh, Array.from({ length: 25 }, (_unused, index) => index * 2), [0, 1, 0]).op, 'translate');
   assert.deepEqual(messages, ['Edit mode: pick a vertex, edge or face.', ''], 'only the hint and its dismissal were announced');
 });
 
@@ -340,7 +348,7 @@ test('a mesh whose log is full refuses a move at the start of the drag', () => {
   const centre = pixelOfFaceCentre(controller, front.corners);
   editor.pick(centre.x, centre.y);
   const origin = controller.gizmoHandles().origin;
-  assert.throws(() => controller.beginGizmoDrag('screen', origin.x, origin.y), /64 edits/);
+  assert.throws(() => controller.beginGizmoDrag('screen', origin.x, origin.y), new RegExp(`${MAX_LOG_ENTRIES} edits`));
   assert.equal(logOf(controller).length, MAX_LOG_ENTRIES);
 });
 
@@ -370,7 +378,12 @@ test('a mesh with modifiers opens its base cage; a cage too big to draw says so'
   assert.equal(withStack.editor.cage.mesh.faceCount, 6);
   assert.ok(withStack.editor.cagePaths().some(path => path.className === 'crucible-studio-cage-edges'));
 
-  const dense = mount(recipeOf({ base: { type: 'box', bevel: 0, subdivisions: 40 } }));
+  const medium = mount(recipeOf({ base: { type: 'box', bevel: 0, subdivisions: 40 } }));
+  assert.equal(medium.editor.enter().ok, true);
+  assert.equal(medium.editor.cage.tooLarge, false, '19,200 triangles now stay within CAGE_TRIANGLE_BUDGET (64,000)');
+  assert.ok(medium.editor.cagePaths().some(path => path.className === 'crucible-studio-cage-edges'));
+
+  const dense = mount(recipeOf({ base: { type: 'box', bevel: 0, subdivisions: 75 } }));
   assert.equal(dense.editor.enter().ok, true);
   assert.equal(dense.editor.cage.tooLarge, true);
   assert.ok(dense.editor.cage.mesh.faceCount * 2 > CAGE_TRIANGLE_BUDGET);

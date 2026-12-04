@@ -5,6 +5,7 @@
 // `extrude_face_region` and `inset_region` an agent writes), and the pointer wiring. While the tool is held the preview moves the
 // existing corners of the faces to where the cap will stand; the new side faces appear when the tool is confirmed.
 import { editMesh } from './mesh-edit.js';
+import { MAX_MESH_EDITS } from './mesh-operations.js';
 import { selectFaces } from './mesh-select.js';
 import { connectedRegions, extrudeFaceRegion, insetRegion } from './mesh-ops.js';
 
@@ -14,7 +15,7 @@ export const FACE_TOOLS = Object.freeze({
 });
 
 export const PICK_FACES_FIRST = verb => `Pick whole faces to ${verb}: press 3 for face mode, then click the faces.`;
-export const MAX_LOG_ENTRIES = 64;
+export const MAX_LOG_ENTRIES = MAX_MESH_EDITS;
 
 // Amounts are written to the recipe at this many decimals, and the preview uses the same rounded number.
 const AMOUNT_DECIMALS = 4;
@@ -114,7 +115,7 @@ export function createFaceToolInput({ documentReference, editor, localCoordinate
   let swallowClick = false;
   let swallowContextMenu = false;
   const windowReference = documentReference.defaultView;
-  const isTopologyTool = kind => kind === 'bevel' || kind === 'loopCut';
+  const isTopologyTool = kind => kind === 'bevel' || kind === 'loopCut' || kind === 'slide' || kind === 'knife';
 
   // The scene can change under a held tool (a reload, an undo from outside): the editor has put the tool away, so it is over.
   function stopWhenEditorLetGo() {
@@ -231,6 +232,11 @@ export function createFaceToolInput({ documentReference, editor, localCoordinate
         }
         if (event.key === '-' || event.code === 'NumpadSubtract') {
           editor.stepTopologyTool(-1);
+          onChange();
+          return true;
+        }
+        if (activeKind === 'knife' && !event.repeat && event.key.toLowerCase() === 'z') {
+          editor.toggleKnifeThrough?.();
           onChange();
           return true;
         }

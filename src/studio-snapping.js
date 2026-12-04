@@ -6,6 +6,7 @@ import { createSceneQuery } from './scene-query.js';
 export const SNAP_TARGETS = Object.freeze([
   Object.freeze({ id: 'increment', label: 'Increment', icon: 'grid' }),
   Object.freeze({ id: 'vertex', label: 'Vertex', icon: 'meshVertex' }),
+  Object.freeze({ id: 'edge', label: 'Edge', icon: 'meshEdge' }),
   Object.freeze({ id: 'face', label: 'Face', icon: 'meshFace' }),
 ]);
 
@@ -141,6 +142,99 @@ export function findVertexUnderPointer({
   return best;
 }
 
+function edgePairsFromGeometry(geometry) {
+  if (geometry.edgeVertices?.length >= 2) {
+    const count = Math.floor(geometry.edgeVertices.length / 2);
+    return {
+      count,
+      endpoints: index => [geometry.edgeVertices[index * 2], geometry.edgeVertices[index * 2 + 1]],
+    };
+  }
+  const indices = geometry.indices;
+  if (indices?.length >= 3) {
+    const count = Math.floor(indices.length / 3) * 3;
+    return {
+      count,
+      endpoints: index => {
+        const triBase = Math.floor(index / 3) * 3;
+        const corner = index % 3;
+        return [indices[triBase + corner], indices[triBase + ((corner + 1) % 3)]];
+      },
+    };
+  }
+  const vertexCount = Math.floor(geometry.positions.length / 3);
+  const count = Math.floor(vertexCount / 3) * 3;
+  return {
+    count,
+    endpoints: index => {
+      const triBase = Math.floor(index / 3) * 3;
+      const corner = index % 3;
+      return [triBase + corner, triBase + ((corner + 1) % 3)];
+    },
+  };
+}
+
+/**
+ * Nearest world point along an edge of `parts` within `radiusPixels` of `pointer` on screen, or null.
+ * Samples up to `maxParts` parts ranked by projected centre and up to `maxEdges` total edges evenly across them.
+ */
+export function findEdgePointUnderPointer({
+  parts,
+  project,
+  pointer,
+  radiusPixels = VERTEX_SNAP_RADIUS_PIXELS,
+  maxEdges = VERTEX_SNAP_MAX_VERTICES,
+  maxParts = VERTEX_SNAP_MAX_PARTS,
+  maxRankedParts = VERTEX_SNAP_MAX_RANKED_PARTS,
+}) {
+  const usable = usableParts(parts);
+  const ranked = evenIndices(usable.length, maxRankedParts)
+    .map(index => usable[index])
+    .map(part => {
+      const screen = project(partCentre(part));
+      return { part, distance: screen ? Math.hypot(screen.x - pointer.x, screen.y - pointer.y) : Infinity };
+    })
+    .filter(entry => Number.isFinite(entry.distance))
+    .sort((first, second) => first.distance - second.distance)
+    .slice(0, maxParts);
+  const edgesPerPart = Math.max(1, Math.floor(maxEdges / Math.max(1, ranked.length)));
+  let best = null;
+  for (const { part } of ranked) {
+    const positions = part.geometry.positions;
+    const { count, endpoints } = edgePairsFromGeometry(part.geometry);
+    for (const edgeIndex of evenIndices(count, edgesPerPart)) {
+      const [firstVertex, secondVertex] = endpoints(edgeIndex);
+      const startWorld = transformedPoint(part.matrix, positions, firstVertex);
+      const endWorld = transformedPoint(part.matrix, positions, secondVertex);
+      const startScreen = project(startWorld);
+      const endScreen = project(endWorld);
+      if (!startScreen || !endScreen) continue;
+      const segmentX = endScreen.x - startScreen.x;
+      const segmentY = endScreen.y - startScreen.y;
+      const lengthSquared = segmentX * segmentX + segmentY * segmentY;
+      const factor = lengthSquared > 1e-6
+        ? Math.max(0, Math.min(1, ((pointer.x - startScreen.x) * segmentX + (pointer.y - startScreen.y) * segmentY) / lengthSquared))
+        : 0;
+      const closestX = startScreen.x + segmentX * factor;
+      const closestY = startScreen.y + segmentY * factor;
+      const distance = Math.hypot(pointer.x - closestX, pointer.y - closestY);
+      const depth = (startScreen.depth ?? 0) + ((endScreen.depth ?? 0) - (startScreen.depth ?? 0)) * factor;
+      if (distance <= radiusPixels && (!best || isBetterCandidate(distance, depth, best))) {
+        best = {
+          point: [
+            startWorld[0] + (endWorld[0] - startWorld[0]) * factor,
+            startWorld[1] + (endWorld[1] - startWorld[1]) * factor,
+            startWorld[2] + (endWorld[2] - startWorld[2]) * factor,
+          ],
+          distance,
+          depth,
+        };
+      }
+    }
+  }
+  return best;
+}
+
 /** Up to `limit` world points of `parts`' vertices, taken evenly: the moved object's own candidates for the one that lands. */
 export function sampleVertices(parts, limit = OWN_VERTEX_LIMIT) {
   const usable = usableParts(parts);
@@ -219,10 +313,22 @@ export function buildEditSnapSources({ mesh, positions, basePositions = null, mo
       unmovedIndices.push(anchor, mesh.cornerVertices[corner], mesh.cornerVertices[corner + 1]);
     }
   }
-  const unmovedFacePart = unmovedIndices.length >= 3
-    ? { matrix, geometry: { positions: Float32Array.from(positions), indices: Uint32Array.from(unmovedIndices) } }
+  const unmovedEdgePairs = [];
+  for (let edge = 0; edge < mesh.edgeCount; edge += 1) {
+    const first = mesh.edgeVertices[edge * 2];
+    const second = mesh.edgeVertices[edge * 2 + 1];
+    if (!movedSlotByVertex.has(first) && !movedSlotByVertex.has(second)) {
+      unmovedEdgePairs.push(first, second);
+    }
+  }
+  const sharedPositions = Float32Array.from(positions);
+  const unmovedEdgePart = unmovedEdgePairs.length >= 2
+    ? { matrix, geometry: { positions: sharedPositions, edgeVertices: Uint32Array.from(unmovedEdgePairs) } }
     : null;
-  return { ownPoints, unmovedVertexPart, unmovedFacePart };
+  const unmovedFacePart = unmovedIndices.length >= 3
+    ? { matrix, geometry: { positions: sharedPositions, indices: Uint32Array.from(unmovedIndices) } }
+    : null;
+  return { ownPoints, unmovedVertexPart, unmovedEdgePart, unmovedFacePart };
 }
 
 /** Raycasts `parts` for surface snapping, reusing a cached query on `queryCache` while `cacheKey` stays the same. */
@@ -249,10 +355,24 @@ export function raycastSnapSurface({ parts, ray, queryCache = null, cacheKey = n
   return queryCache.snapQuery.raycast(ray);
 }
 
-/** Resolves a Vertex or Face snap delta and optional vertex marker for a move, or `{ delta: null, marker: null }`. */
+/** Resolves a Vertex, Edge or Face snap delta and optional marker for a move, or `{ delta: null, marker: null }`. */
 export function resolvePointerSnapDelta({ target, pointer, ray, freeWorldDelta, basePivot, ownPoints, candidateParts, projectPoint, queryCache, cacheKey }) {
   if (target === 'vertex') {
     const found = findVertexUnderPointer({
+      parts: candidateParts,
+      pointer,
+      project: worldPoint => {
+        const projected = projectPoint(worldPoint);
+        return projected.visible ? projected : null;
+      },
+    });
+    return {
+      delta: found ? moveToLandVertex(ownPoints, freeWorldDelta, found.point) : null,
+      marker: found ? found.point : null,
+    };
+  }
+  if (target === 'edge') {
+    const found = findEdgePointUnderPointer({
       parts: candidateParts,
       pointer,
       project: worldPoint => {

@@ -112,19 +112,21 @@ test('the move that lands the nearest own vertex on a target is the whole move f
 test('snapping state is a validated setting of the controller, off and Increment to start', () => {
   const controller = mountController();
   assert.deepEqual([controller.interactionSettings.snapEnabled, controller.interactionSettings.snapTarget], [false, 'increment']);
+  controller.setInteractionSettings({ snapEnabled: true, snapTarget: 'edge' });
+  assert.deepEqual([controller.interactionSettings.snapEnabled, controller.interactionSettings.snapTarget], [true, 'edge']);
   controller.setInteractionSettings({ snapEnabled: true, snapTarget: 'face' });
   assert.deepEqual([controller.interactionSettings.snapEnabled, controller.interactionSettings.snapTarget], [true, 'face']);
-  assert.throws(() => controller.setInteractionSettings({ snapTarget: 'edge' }), /snapTarget must be one of increment, vertex, face/);
+  assert.throws(() => controller.setInteractionSettings({ snapTarget: 'midpoint' }), /snapTarget must be one of increment, vertex, edge, face/);
   assert.throws(() => controller.setInteractionSettings({ snapEnabled: 'yes' }), /snapEnabled must be true or false/);
 });
 
 test('the snapping state is a stored preference: kept when valid, dropped when not, back to off by Reset', () => {
   assert.deepEqual([STUDIO_PREFERENCE_DEFAULTS.snapEnabled, STUDIO_PREFERENCE_DEFAULTS.snapTarget], [false, 'increment']);
-  const kept = normalizeStudioPreferences({ snapEnabled: true, snapTarget: 'vertex' });
-  assert.deepEqual([kept.snapEnabled, kept.snapTarget], [true, 'vertex']);
-  const damaged = normalizeStudioPreferences({ snapEnabled: 'on', snapTarget: 'edge' });
+  const kept = normalizeStudioPreferences({ snapEnabled: true, snapTarget: 'edge' });
+  assert.deepEqual([kept.snapEnabled, kept.snapTarget], [true, 'edge']);
+  const damaged = normalizeStudioPreferences({ snapEnabled: 'on', snapTarget: 'midpoint' });
   assert.deepEqual([damaged.snapEnabled, damaged.snapTarget], [false, 'increment']);
-  assert.deepEqual(SNAP_TARGET_IDS, ['increment', 'vertex', 'face']);
+  assert.deepEqual(SNAP_TARGET_IDS, ['increment', 'vertex', 'edge', 'face']);
 });
 
 test('Increment: a move along an axis lands on the step, free when off, flipped by Ctrl in both directions', () => {
