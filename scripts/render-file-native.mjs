@@ -46,7 +46,7 @@ async function startViteServer(root) {
 }
 
 // Runs in the page: packs the loaded scene into the tables the native tracer reads, like the MCP render job does.
-async function exportTablesInPage({ width, height, bounces, seed, clipSeconds, instancing, camera, listParts, hideParts, patchMaterials, maximumTriangles }) {
+async function exportTablesInPage({ width, height, bounces, seed, clipSeconds, instancing, caustics, causticPhotons, camera, listParts, hideParts, patchMaterials, maximumTriangles }) {
   const [{ createCamera, describeIgnoredFeatures }, { buildTraceScene, resolveTexture }, pack, { buildNativeInput }, { buildJobNativeInput, buildFlattenedJobNativeInput }, { exportNativeSceneTables, splitExportForChunks }, gridVolumeInput] = await Promise.all([
     import('/src/path-tracer.js'), import('/src/path-tracer-scene.js'), import('/src/path-tracer-gpu-pack.js'),
     import('/node_modules/@codepawlhq/cook/pack-input.mjs'), import('/node_modules/@codepawlhq/cook/job-input.mjs'), import('/scripts/native-bake-page.js'), import('/node_modules/@codepawlhq/cook/grid-volume-input.mjs'),
@@ -69,7 +69,9 @@ async function exportTablesInPage({ width, height, bounces, seed, clipSeconds, i
   const hidden = new Set(matchingParts(hideParts, window.__scene.parts));
   const parts = window.__scene.parts.filter(part => !hidden.has(part));
   const tracerCamera = createCamera(camera, width, height);
-  const packed = exportNativeSceneTables({ parts, environment, camera: tracerCamera, options: { width, height, bounces, seed, fireflyClamp: 20, noiseThreshold: 0 }, kernel: 'cycles', instancing, transport: 'chunks', maximumTriangles,
+  const packOptions = { width, height, bounces, seed, fireflyClamp: 20, noiseThreshold: 0,
+    ...(caustics === 'light-tracing' ? { caustics, causticPhotons } : {}) };
+  const packed = exportNativeSceneTables({ parts, environment, camera: tracerCamera, options: packOptions, kernel: 'cycles', instancing, transport: 'chunks', maximumTriangles,
     modules: { buildTraceScene, resolveTexture, buildNativeInput, buildJobNativeInput, buildFlattenedJobNativeInput, pack, gridVolumeInput } });
   // The tables stay in the page as one Blob (window.__nativeExportBlob) that the runner reads over DevTools: no single message
   // has to carry the scene.
@@ -192,7 +194,7 @@ async function main() {
     const loadSeconds = (performance.now() - loadStarted) / 1000;
     const packStarted = performance.now();
     const capacityRead = readNativeCapacity(tracer);
-    const manifest = await page.evaluate(exportTablesInPage, { width: options.width, height: options.height, bounces: options.bounces, seed: options.seed, clipSeconds: options.clipSeconds, instancing: options.instancing, camera,
+    const manifest = await page.evaluate(exportTablesInPage, { width: options.width, height: options.height, bounces: options.bounces, seed: options.seed, clipSeconds: options.clipSeconds, instancing: options.instancing, caustics: options.caustics, causticPhotons: options.causticPhotons, camera,
       listParts: options.listParts ?? null, hideParts: options.hideParts ?? null, patchMaterials: options.patchMaterials, maximumTriangles: chunkedTriangleBound(capacityRead.capacity?.maxUniqueTriangles) });
     const exported = await readHeldNativeExport(page, manifest, { blobExpression: 'window.__nativeExportBlob()', release: () => { window.__nativeExportBlob = null; }, capacity: capacityRead.capacity });
     const packSeconds = (performance.now() - packStarted) / 1000;

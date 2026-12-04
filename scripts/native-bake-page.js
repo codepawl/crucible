@@ -9,6 +9,12 @@ const LIGHT_TYPE_OFFSET = 12;
 const LIGHT_FLAGS_OFFSET = 28;
 const LIGHT_TYPE_SUN = 4;
 const LIGHT_FLAG_CAMERA_VISIBLE = 4;
+const KERNEL_PARAMS_FLAGS_OFFSET = 32;
+const KERNEL_PARAMS_CAUSTIC_PHOTONS_OFFSET = 332;
+const KERNEL_FLAG_ORTHOGRAPHIC_CAMERA = 8;
+const KERNEL_FLAG_ADAPTIVE_SAMPLING = 16;
+const KERNEL_FLAG_CAUSTIC_LIGHT_TRACING = 16384;
+const MAXIMUM_CAUSTIC_PHOTONS = 64;
 
 // The v1 parameter block has no bit for sun.cameraVisible, so the v1-to-v2 upgrade of a flattened scene drops it.
 function markFlattenedSunCameraVisible(input) {
@@ -20,6 +26,29 @@ function markFlattenedSunCameraVisible(input) {
       view.setUint32(base + LIGHT_FLAGS_OFFSET, view.getUint32(base + LIGHT_FLAGS_OFFSET, true) | LIGHT_FLAG_CAMERA_VISIBLE, true);
     }
   }
+}
+
+// buildFlattenedJobNativeInput drops caustics/causticPhotons from upgradeOptions, so write them directly onto KernelParamsV2.
+export function applyFlattenedLightTracingCaustics(input, options) {
+  if (options?.caustics !== 'light-tracing') return;
+  const photons = options.causticPhotons ?? 1;
+  if (!Number.isInteger(photons) || photons < 1 || photons > MAXIMUM_CAUSTIC_PHOTONS) {
+    throw new RangeError(`causticPhotons must be a whole number from 1 to ${MAXIMUM_CAUSTIC_PHOTONS}, got ${JSON.stringify(options.causticPhotons)}.`);
+  }
+  const parameterBytes = input?.kernelParams ?? input?.parameters;
+  if (!parameterBytes) {
+    throw new RangeError('caustics "light-tracing" requires kernel "cycles" FORMAT-v2 kernelParams.');
+  }
+  const view = new DataView(parameterBytes.buffer, parameterBytes.byteOffset, parameterBytes.byteLength);
+  const flags = view.getUint32(KERNEL_PARAMS_FLAGS_OFFSET, true);
+  if ((flags & KERNEL_FLAG_ORTHOGRAPHIC_CAMERA) !== 0) {
+    throw new RangeError('caustics "light-tracing" connects light paths to a pinhole camera and does not support orthographic cameras.');
+  }
+  if ((flags & KERNEL_FLAG_ADAPTIVE_SAMPLING) !== 0) {
+    throw new RangeError('caustics "light-tracing" splats photons across the image and cannot combine with adaptive sampling (noiseThreshold).');
+  }
+  view.setUint32(KERNEL_PARAMS_FLAGS_OFFSET, flags | KERNEL_FLAG_CAUSTIC_LIGHT_TRACING, true);
+  view.setUint32(KERNEL_PARAMS_CAUSTIC_PHOTONS_OFFSET, photons >>> 0, true);
 }
 
 function bytesToBase64(bytes) {
@@ -207,14 +236,18 @@ export function exportNativeSceneTables({ parts, environment, camera, options, k
     }
   }
   const instancingNote = flattenedBecause === undefined ? {} : { instancing: 'flattened', instancingReason: flattenedBecause };
+  if (options?.caustics === 'light-tracing' && !wholeMaterials) {
+    throw new RangeError('caustics "light-tracing" requires kernel "cycles" with FORMAT-v2 materials.');
+  }
   let materialsReason;
   if (wholeMaterials) {
     try {
       const input = withGrids(buildFlattenedJobNativeInput(traceScene, camera, options, pack, resolveTexture));
       if (traceScene.lights.sun?.cameraVisible === true) markFlattenedSunCameraVisible(input);
+      applyFlattenedLightTracingCaustics(input, options);
       return { ...encodeNativeInputV2(input, tablesForTransport(input, transport)), triangleCount: input.triangleCount, triangles: traceScene.indices.length / 3, wholeMaterials, ...instancingNote };
     } catch (error) {
-      if (error.texturePoolFull || error.exportTooLarge) throw error;
+      if (error.texturePoolFull || error.exportTooLarge || options?.caustics === 'light-tracing') throw error;
       // The scene stays traceable: the v1 tables carry what the kernel read before, and the report says why they were used.
       materialsReason = error.message;
     }

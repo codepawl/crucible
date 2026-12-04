@@ -710,6 +710,38 @@ test('a path tracer job runs on the cpu unless it asks for the gpu, and film job
   await controller.close();
 });
 
+test('light-tracing caustics validate backend, adaptive threshold and photon bounds (#1715)', async context => {
+  const root = await temporary(context);
+  const assetBytes = Buffer.from('bounded embedded GLB fixture');
+  const assetId = createHash('sha256').update(assetBytes).digest('hex');
+  const snapshot = { recipe: { format: 'crucible.asset', assetId }, assetBytes, clips: [{ duration: 5 }] };
+  const controller = await createAgentRenderJobs({ root, limits, async run({ directory }) {
+    await writeFile(join(directory, 'render.png.partial'), Buffer.alloc(32, 1));
+    return { artifacts: [{ temporary: 'render.png.partial', filename: 'render.png', mimeType: 'image/png' }], metrics: {} };
+  } });
+  const submitWith = renderer => controller.submit({ sourceRevision: 1, snapshot, settings: { kind: 'image', width: 64, height: 64, renderer: { type: 'pathTracer', ...renderer } } });
+
+  const defaulted = await submitWith({});
+  await terminal(controller, defaulted.jobId);
+  assert.equal(controller.status(defaulted.jobId).settings.renderer.caustics, undefined);
+
+  const causticsDefaultPhotons = await submitWith({ backend: 'native', caustics: 'light-tracing' });
+  await terminal(controller, causticsDefaultPhotons.jobId);
+  assert.equal(controller.status(causticsDefaultPhotons.jobId).settings.renderer.caustics, 'light-tracing');
+  assert.equal(controller.status(causticsDefaultPhotons.jobId).settings.renderer.causticPhotons, 1);
+
+  const causticsCustomPhotons = await submitWith({ backend: 'native', caustics: 'light-tracing', causticPhotons: 16 });
+  await terminal(controller, causticsCustomPhotons.jobId);
+  assert.equal(controller.status(causticsCustomPhotons.jobId).settings.renderer.causticPhotons, 16);
+
+  await assert.rejects(submitWith({ caustics: 'photon-map' }), /caustics must be one of/);
+  await assert.rejects(submitWith({ backend: 'native', causticPhotons: 4 }), /causticPhotons only applies with renderer\.caustics "light-tracing"/);
+  await assert.rejects(submitWith({ backend: 'gpu', caustics: 'light-tracing' }), /requires renderer\.backend "native"/);
+  await assert.rejects(submitWith({ backend: 'native', caustics: 'light-tracing', noiseThreshold: 0.02 }), /set noiseThreshold to 0/);
+  await assert.rejects(submitWith({ backend: 'native', caustics: 'light-tracing', causticPhotons: 65 }), /causticPhotons/);
+  await controller.close();
+});
+
 test('the elapsed deadline starts when rendering starts, so queue wait does not count against it (#1256)', async context => {
   const root = await temporary(context);
   // Mocked timers make the clocks deterministic: no wall-clock stall on a shared runner can expire the deadline.

@@ -138,3 +138,15 @@ test('--time sets the clip time, defaults to 0 and refuses a negative or non-num
   assert.throws(() => parseArguments([...REQUIRED, '--time', '-1']), /Option --time must be a number of seconds/);
   assert.throws(() => parseArguments([...REQUIRED, '--time', 'soon']), /Option --time must be a number of seconds/);
 });
+
+test('--caustics and --caustic-photons validate mode, pairing and photon bounds (#1715)', () => {
+  const defaulted = parseArguments(REQUIRED);
+  assert.equal(defaulted.caustics, 'off');
+  assert.equal(defaulted.causticPhotons, 1);
+  const enabled = parseArguments([...REQUIRED, '--caustics', 'light-tracing', '--caustic-photons', '8']);
+  assert.equal(enabled.caustics, 'light-tracing');
+  assert.equal(enabled.causticPhotons, 8);
+  assert.throws(() => parseArguments([...REQUIRED, '--caustics', 'photon']), /--caustics must be off or light-tracing/);
+  assert.throws(() => parseArguments([...REQUIRED, '--caustic-photons', '8']), /--caustic-photons requires --caustics light-tracing/);
+  assert.throws(() => parseArguments([...REQUIRED, '--caustics', 'light-tracing', '--caustic-photons', '65']), /--caustic-photons must be a whole number from 1 to 64/);
+});
