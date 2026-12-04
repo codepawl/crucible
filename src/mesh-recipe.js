@@ -46,10 +46,11 @@ import './mesh-hull-modifiers.js';
 import './mesh-join.js';
 import './mesh-ocean-modifier.js';
 import './mesh-build-modifier.js';
+import './mesh-data-transfer.js';
 import { assertSlotsKept } from './mesh-material-slots.js';
 import { remeshMesh, remeshGridSize, REMESH_MODES, MAX_REMESH_RESOLUTION } from './mesh-remesh.js';
 import {
-  MESH_EDIT_OPERATIONS, MAX_MESH_EDITS, MAX_MATERIAL_SLOTS, STACK_OPERATIONS, MAX_STACK_NODES, ELEMENT_SELECTION_FIELDS, ELEMENT_MOVE_OPERATIONS, SCULPT_STROKE_TYPES, SCULPT_FALLOFF_TYPES, SCULPT_SYMMETRY_AXES, MAX_SCULPT_STROKES, SHRINKWRAP_MODES,
+  MESH_EDIT_OPERATIONS, MAX_MESH_EDITS, MAX_MATERIAL_SLOTS, STACK_OPERATIONS, MAX_STACK_NODES, ELEMENT_SELECTION_FIELDS, ELEMENT_MOVE_OPERATIONS, SCULPT_STROKE_TYPES, SCULPT_FALLOFF_TYPES, SCULPT_SYMMETRY_AXES, MAX_SCULPT_STROKES, SHRINKWRAP_MODES, SHRINKWRAP_WRAP_MODES,
   MAX_ARRAY_COUNT,
 } from './mesh-operations.js';
 export { MESH_EDIT_OPERATIONS, MAX_MESH_EDITS, STACK_OPERATIONS, MAX_STACK_NODES };
@@ -307,14 +308,24 @@ export function normalizeMeshEdits(edits) {
           normalized.symmetry = Array.from(new Set(edit.symmetry));
         }
         break;
-      case 'shrinkwrap':
-        if (!edit.target || typeof edit.target !== 'object' || Array.isArray(edit.target) || typeof edit.target.type !== 'string') {
-          throw editField(index, 'target', edit.target, 'a primitive record such as { "type": "sphere", "radius": 0.5 }');
+      case 'shrinkwrap': {
+        const isRecord = edit.target && typeof edit.target === 'object' && !Array.isArray(edit.target);
+        const namesGeometry = isRecord && Object.hasOwn(edit.target, 'geometry');
+        if (
+          !isRecord
+          || (namesGeometry && (typeof edit.target.geometry !== 'string' || edit.target.geometry.length === 0 || Object.hasOwn(edit.target, 'type')))
+          || (!namesGeometry && typeof edit.target.type !== 'string')
+        ) {
+          throw editField(index, 'target', edit.target, 'a primitive record such as { "type": "sphere", "radius": 0.5 } or a recipe geometry such as { "geometry": "target" }');
         }
         normalized.target = edit.target;
         normalizePlacement(edit, normalized, index);
         if (!SHRINKWRAP_MODES.includes(edit.mode ?? 'nearest')) throw editField(index, 'mode', edit.mode, `one of ${SHRINKWRAP_MODES.join(', ')}`);
         normalized.mode = edit.mode ?? 'nearest';
+        if (edit.wrapMode !== undefined) {
+          if (!SHRINKWRAP_WRAP_MODES.includes(edit.wrapMode)) throw editField(index, 'wrapMode', edit.wrapMode, `one of ${SHRINKWRAP_WRAP_MODES.join(', ')}`);
+          normalized.wrapMode = edit.wrapMode;
+        }
         if (normalized.mode === 'project') {
           normalized.direction = vector(edit.direction, index, 'direction');
           if (normalized.direction.every(component => component === 0)) throw editField(index, 'direction', normalized.direction, 'a nonzero direction, such as [0, -1, 0]');
@@ -325,7 +336,12 @@ export function normalizeMeshEdits(edits) {
         if (edit.maxDistance !== undefined) normalized.maxDistance = finiteNumber(edit.maxDistance, index, 'maxDistance', { minimum: 0 });
         if (!['error', 'keep'].includes(edit.onMiss ?? 'error')) throw editField(index, 'onMiss', edit.onMiss, '"error" or "keep"');
         normalized.onMiss = edit.onMiss ?? 'error';
+        if (edit.group !== undefined) {
+          if (typeof edit.group !== 'string' || !NAME_PATTERN.test(edit.group)) throw editField(index, 'group', edit.group, '1 to 48 letters, digits, dots, dashes or underscores naming a vertex group, such as "mask"');
+          normalized.group = edit.group;
+        }
         break;
+      }
       case 'mirror':
         if (!['x', 'y', 'z'].includes(edit.axis ?? 'x')) throw editField(index, 'axis', edit.axis, '"x", "y" or "z"');
         normalized.axis = edit.axis ?? 'x';
@@ -610,9 +626,14 @@ export function transformMesh(mesh, { translation, rotation, scale }) {
   });
 }
 
-function runShrinkwrap(current, edit, resolveCutter) {
-  if (!resolveCutter) throw new TypeError('shrinkwrap needs a target resolver; recipe meshes provide one.');
-  return shrinkwrapMesh(current, transformMesh(resolveCutter(edit.target), edit), edit);
+function runShrinkwrap(current, edit, resolveCutter, resolveJoinMesh) {
+  if (!resolveCutter && !(Object.hasOwn(edit.target, 'geometry') && resolveJoinMesh)) {
+    throw new TypeError('shrinkwrap needs a target resolver; recipe meshes provide one.');
+  }
+  const resolved = Object.hasOwn(edit.target, 'geometry') && resolveJoinMesh
+    ? resolveJoinMesh(edit.target.geometry)
+    : resolveCutter(edit.target);
+  return shrinkwrapMesh(current, transformMesh(resolved, edit), edit);
 }
 
 /** Run one normalized edit on MeshData and describe what it did. */
@@ -631,7 +652,7 @@ function runEdit(current, edit, index, { resolveCutter, resolveHeight, resolveJo
   if (isModifierOperation(edit.op)) {
     let outcome;
     try {
-      outcome = runModifierEdit(current, edit, { ...limits, resolveJoinMesh });
+      outcome = runModifierEdit(current, edit, { ...limits, resolveJoinMesh, resolveCutter, transformMesh });
     } catch (error) {
       throw editFailure(error, index, `${edit.op}`);
     }
@@ -731,7 +752,7 @@ function runEdit(current, edit, index, { resolveCutter, resolveHeight, resolveJo
   if (edit.op === 'sculpt' || edit.op === 'shrinkwrap') {
     let outcome;
     try {
-      outcome = edit.op === 'sculpt' ? sculptMesh(current, edit) : runShrinkwrap(current, edit, resolveCutter);
+      outcome = edit.op === 'sculpt' ? sculptMesh(current, edit) : runShrinkwrap(current, edit, resolveCutter, resolveJoinMesh);
     } catch (error) {
       throw editFailure(error, index, `${edit.op}`);
     }
