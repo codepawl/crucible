@@ -232,7 +232,14 @@ function answerOneTopic(capabilities, topic, names, outlineSources) {
     throw new UnknownTopicError(`Unknown topic ${topic}.${didYouMean}`, allNames);
   }
   const answeredTopic = [name, branchName].filter(Boolean).join('.');
-  if (source) return { topic: answeredTopic, ...(notes === undefined ? {} : { notes }), fields: outlineAnswer(name, branchName, source) };
+  if (source) {
+    let resolvedNotes = notes;
+    if (branchName === undefined && MODIFIER_TOPICS.has(name) && notes && typeof notes === 'object' && Object.hasOwn(notes, 'operations')) {
+      const { operations: _operations, ...restNotes } = notes;
+      resolvedNotes = restNotes;
+    }
+    return { topic: answeredTopic, ...(resolvedNotes === undefined ? {} : { notes: resolvedNotes }), fields: outlineAnswer(name, branchName, source) };
+  }
   // A dotted name picks one entry of a plain topic: examples.scene_apply.
   const content = notes ?? runtime;
   if (branchName === undefined) return { topic: answeredTopic, value: content };

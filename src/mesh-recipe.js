@@ -47,6 +47,8 @@ import './mesh-join.js';
 import './mesh-ocean-modifier.js';
 import './mesh-build-modifier.js';
 import './mesh-data-transfer.js';
+import './mesh-weight-modifiers.js';
+import './mesh-surface-deform.js';
 import { assertSlotsKept } from './mesh-material-slots.js';
 import { remeshMesh, remeshGridSize, REMESH_MODES, MAX_REMESH_RESOLUTION } from './mesh-remesh.js';
 import {

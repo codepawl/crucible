@@ -1,0 +1,1 @@
+- Add `vertex_weight_edit`, `vertex_weight_mix`, `vertex_weight_proximity`, `normal_edit`, `corrective_smooth`, and `surface_deform` modifiers across edits, modifier stacks, recipe dependencies, docs, and `docs/parity.md`. (Part of #42, #46)

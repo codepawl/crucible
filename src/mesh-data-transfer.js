@@ -400,16 +400,19 @@ function normalizeDataTransferEdit(edit, normalized, index, { finiteNumber }) {
   }
 }
 
+export function resolveGeometryReference(spec, operationName, fieldName, { resolveJoinMesh, resolveCutter }) {
+  if (Object.hasOwn(spec, 'geometry') && resolveJoinMesh) {
+    return resolveJoinMesh(spec.geometry);
+  }
+  if (resolveCutter) {
+    return resolveCutter(spec);
+  }
+  throw new TypeError(`${operationName} needs a ${fieldName} resolver; recipe meshes provide one.`);
+}
+
 registerModifierNormalizer('data_transfer', normalizeDataTransferEdit);
 registerModifierRunner('data_transfer', (mesh, edit, { resolveJoinMesh, resolveCutter, transformMesh }) => {
-  let rawSource;
-  if (Object.hasOwn(edit.source, 'geometry') && resolveJoinMesh) {
-    rawSource = resolveJoinMesh(edit.source.geometry);
-  } else if (resolveCutter) {
-    rawSource = resolveCutter(edit.source);
-  } else {
-    throw new TypeError('data_transfer needs a source resolver; recipe meshes provide one.');
-  }
+  const rawSource = resolveGeometryReference(edit.source, 'data_transfer', 'source', { resolveJoinMesh, resolveCutter });
   const sourceMesh = transformMesh ? transformMesh(rawSource, edit) : rawSource;
   return transferMeshData(mesh, sourceMesh, edit);
 });
