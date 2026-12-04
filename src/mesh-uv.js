@@ -7,8 +7,19 @@ import { requireFiniteInRange } from './modeling-limits.js';
 
 /** The gap between islands, as a share of the square: NaN gives non-finite uv and 0.5 or more leaves no room. */
 export const MAX_UV_MARGIN = 0.2;
+export const UV_UNWRAP_METHODS = Object.freeze(['conformal', 'angle_based']);
+export const UV_PACK_SHAPES = Object.freeze(['aabb', 'convex', 'concave']);
+export const UV_ROTATION_METHODS = Object.freeze(['none', 'axis_aligned', 'cardinal', 'any']);
+
 export function requireUvMargin(functionName, margin) {
   requireFiniteInRange(functionName, 'margin', margin, 0, MAX_UV_MARGIN);
+}
+
+let uvUnwrapAccelerator = null;
+
+/** Registers an optional accelerator for `unwrapUv`, returning null to fall back to JavaScript. */
+export function setUvUnwrapAccelerator(accelerator) {
+  uvUnwrapAccelerator = typeof accelerator === 'function' ? accelerator : null;
 }
 
 // Automatic UV unwrapping: seams from an edge rule, extra cuts until every island is a disk, least-squares conformal
@@ -338,35 +349,15 @@ function planarProjection(mesh, description, triangles, normal) {
   });
 }
 
-/** Least-squares conformal map of one disk island; returns [u, v] per local vertex. */
-function conformalMap(mesh, description, triangles, normal) {
-  const initial = planarProjection(mesh, description, triangles, normal);
+function reconstructLscm(description, initial, triangles, pinned, localTriangles) {
   const count = initial.length;
-  if (count < 3 || !description.isDisk) return initial;
-  // Pin the two boundary vertices farthest apart, at their projected positions.
-  const boundary = description.loops[0];
-  let pinA = boundary[0];
-  let pinB = boundary[0];
-  let widest = -1;
-  for (const first of boundary) {
-    for (const second of boundary) {
-      const distance = length(subtract(positionOf(mesh, description.vertexOfLocal[first]), positionOf(mesh, description.vertexOfLocal[second])));
-      if (distance > widest) {
-        widest = distance;
-        pinA = first;
-        pinB = second;
-      }
-    }
-    if (boundary.length > 400) break;
-  }
   const columnOf = new Int32Array(count * 2).fill(-1);
   let columns = 0;
   for (let local = 0; local < count; local++) {
-    if (local === pinA || local === pinB) continue;
+    if (pinned.has(local)) continue;
     columnOf[local * 2] = columns++;
     columnOf[local * 2 + 1] = columns++;
   }
-  const pinned = new Map([[pinA, initial[pinA]], [pinB, initial[pinB]]]);
   const rowOffsets = [0];
   const rowColumns = [];
   const rowValues = [];
@@ -379,27 +370,16 @@ function conformalMap(mesh, description, triangles, normal) {
     rowOffsets.push(rowColumns.length);
     rightSide.push(constant);
   };
-  for (const [first, second, third] of triangles) {
-    const pointA = positionOf(mesh, description.vertexOfLocal[first]);
-    const pointB = positionOf(mesh, description.vertexOfLocal[second]);
-    const pointC = positionOf(mesh, description.vertexOfLocal[third]);
-    const edgeAB = subtract(pointB, pointA);
-    const edgeAC = subtract(pointC, pointA);
-    const sideLength = length(edgeAB);
-    const doubleArea = length(cross(edgeAB, edgeAC));
-    if (sideLength === 0 || doubleArea === 0) continue;
-    // Local triangle coordinates: A at the origin, B on the x axis.
-    const local = [[0, 0], [sideLength, 0], [dot(edgeAC, edgeAB) / sideLength, doubleArea / sideLength]];
-    const weight = 1 / Math.sqrt(doubleArea);
-    const vertices = [first, second, third];
+  for (const [vertices, localCoords, weight] of localTriangles) {
+    if (!Number.isFinite(weight) || weight <= 0) continue;
     // W_j = (x_{j+2} - x_{j+1}) + i (y_{j+2} - y_{j+1}); sum_j W_j (u_j + i v_j) = 0 for a conformal map.
     const real = [];
     const imaginary = [];
     let realConstant = 0;
     let imaginaryConstant = 0;
     for (let index = 0; index < 3; index++) {
-      const next = local[(index + 1) % 3];
-      const after = local[(index + 2) % 3];
+      const next = localCoords[(index + 1) % 3];
+      const after = localCoords[(index + 2) % 3];
       const wReal = (after[0] - next[0]) * weight;
       const wImaginary = (after[1] - next[1]) * weight;
       const vertex = vertices[index];
@@ -426,6 +406,246 @@ function conformalMap(mesh, description, triangles, normal) {
   return initial.map((point, local) => pinned.has(local) ? pinned.get(local) : [x[columnOf[local * 2]], x[columnOf[local * 2 + 1]]]);
 }
 
+function selectConformalPins(mesh, description, initial) {
+  const boundary = description.loops[0];
+  let pinA = boundary[0];
+  let pinB = boundary[0];
+  let widest = -1;
+  for (const first of boundary) {
+    for (const second of boundary) {
+      const distance = length(subtract(positionOf(mesh, description.vertexOfLocal[first]), positionOf(mesh, description.vertexOfLocal[second])));
+      if (distance > widest) {
+        widest = distance;
+        pinA = first;
+        pinB = second;
+      }
+    }
+    if (boundary.length > 400) break;
+  }
+  if (pinA === pinB && initial.length >= 2) pinB = pinA === 0 ? 1 : 0;
+  return new Map([[pinA, initial[pinA]], [pinB, initial[pinB]]]);
+}
+
+function cornerAngle3d(edgeA, edgeB) {
+  const lengthA = length(edgeA);
+  const lengthB = length(edgeB);
+  if (lengthA <= 1e-12 || lengthB <= 1e-12) return Math.PI / 3;
+  const cosine = Math.max(-1, Math.min(1, dot(edgeA, edgeB) / (lengthA * lengthB)));
+  return Math.max(1e-4, Math.min(Math.PI - 1e-4, Math.acos(cosine)));
+}
+
+function solveAbfAngles(mesh, description, triangles) {
+  const triangleCount = triangles.length;
+  if (!triangleCount) return null;
+  const boundarySet = new Set(description.loops[0]);
+  const interiorIndex = new Int32Array(description.vertexOfLocal.length).fill(-1);
+  let interiorCount = 0;
+  for (let local = 0; local < description.vertexOfLocal.length; local++) {
+    if (!boundarySet.has(local)) interiorIndex[local] = interiorCount++;
+  }
+  const rawAngles = new Array(triangleCount);
+  const doubleAreas = new Float64Array(triangleCount);
+  const angleSums = new Float64Array(interiorCount);
+  const interiorCorners = Array.from({ length: interiorCount }, () => []);
+  for (let triangleIndex = 0; triangleIndex < triangleCount; triangleIndex++) {
+    const [vertex0, vertex1, vertex2] = triangles[triangleIndex];
+    const point0 = positionOf(mesh, description.vertexOfLocal[vertex0]);
+    const point1 = positionOf(mesh, description.vertexOfLocal[vertex1]);
+    const point2 = positionOf(mesh, description.vertexOfLocal[vertex2]);
+    const doubleArea = length(cross(subtract(point1, point0), subtract(point2, point0)));
+    if (doubleArea <= 1e-18) return null;
+    doubleAreas[triangleIndex] = doubleArea;
+    const angle0 = cornerAngle3d(subtract(point1, point0), subtract(point2, point0));
+    const angle1 = cornerAngle3d(subtract(point0, point1), subtract(point2, point1));
+    const angle2 = cornerAngle3d(subtract(point0, point2), subtract(point1, point2));
+    const total = angle0 + angle1 + angle2;
+    rawAngles[triangleIndex] = [angle0 * Math.PI / total, angle1 * Math.PI / total, angle2 * Math.PI / total];
+    for (let cornerInTriangle = 0; cornerInTriangle < 3; cornerInTriangle++) {
+      const interiorId = interiorIndex[triangles[triangleIndex][cornerInTriangle]];
+      if (interiorId !== -1) {
+        angleSums[interiorId] += rawAngles[triangleIndex][cornerInTriangle];
+        interiorCorners[interiorId].push([triangleIndex, cornerInTriangle]);
+      }
+    }
+  }
+  if (interiorCount === 0) return { angles: rawAngles, doubleAreas };
+  const angleCount = triangleCount * 3;
+  const beta = new Float64Array(angleCount);
+  const invWeight = new Float64Array(angleCount);
+  const alpha = new Float64Array(angleCount);
+  for (let triangleIndex = 0; triangleIndex < triangleCount; triangleIndex++) {
+    for (let cornerInTriangle = 0; cornerInTriangle < 3; cornerInTriangle++) {
+      const flatIndex = triangleIndex * 3 + cornerInTriangle;
+      const interiorId = interiorIndex[triangles[triangleIndex][cornerInTriangle]];
+      const raw = rawAngles[triangleIndex][cornerInTriangle];
+      const scaled = interiorId !== -1 && angleSums[interiorId] > 1e-12 ? raw * (2 * Math.PI / angleSums[interiorId]) : raw;
+      beta[flatIndex] = Math.max(1e-4, Math.min(Math.PI - 1e-4, scaled));
+      invWeight[flatIndex] = beta[flatIndex] * beta[flatIndex] * 0.5;
+      alpha[flatIndex] = beta[flatIndex];
+    }
+  }
+  const rowCount = triangleCount + interiorCount * 2;
+  for (let step = 0; step < 12; step++) {
+    const rowOffsets = [0];
+    const rowColumns = [];
+    const rowValues = [];
+    const residual = new Float64Array(rowCount);
+    for (let triangleIndex = 0; triangleIndex < triangleCount; triangleIndex++) {
+      const base = triangleIndex * 3;
+      rowColumns.push(base, base + 1, base + 2);
+      rowValues.push(1, 1, 1);
+      residual[triangleIndex] = Math.PI - (alpha[base] + alpha[base + 1] + alpha[base + 2]);
+      rowOffsets.push(rowColumns.length);
+    }
+    for (let interiorId = 0; interiorId < interiorCount; interiorId++) {
+      let sumAngles = 0;
+      for (const [triangleIndex, cornerInTriangle] of interiorCorners[interiorId]) {
+        const col = triangleIndex * 3 + cornerInTriangle;
+        rowColumns.push(col);
+        rowValues.push(1);
+        sumAngles += alpha[col];
+      }
+      residual[triangleCount + interiorId * 2] = 2 * Math.PI - sumAngles;
+      rowOffsets.push(rowColumns.length);
+      let logSineSum = 0;
+      for (const [triangleIndex, cornerInTriangle] of interiorCorners[interiorId]) {
+        const leftCol = triangleIndex * 3 + (cornerInTriangle + 1) % 3;
+        const rightCol = triangleIndex * 3 + (cornerInTriangle + 2) % 3;
+        logSineSum += Math.log(Math.sin(alpha[leftCol])) - Math.log(Math.sin(alpha[rightCol]));
+        rowColumns.push(leftCol, rightCol);
+        rowValues.push(
+          Math.max(-1e4, Math.min(1e4, Math.cos(alpha[leftCol]) / Math.sin(alpha[leftCol]))),
+          -Math.max(-1e4, Math.min(1e4, Math.cos(alpha[rightCol]) / Math.sin(alpha[rightCol]))),
+        );
+      }
+      residual[triangleCount + interiorId * 2 + 1] = -logSineSum;
+      rowOffsets.push(rowColumns.length);
+    }
+    let normSq = 0;
+    for (let row = 0; row < rowCount; row++) normSq += residual[row] * residual[row];
+    if (normSq < 1e-14) break;
+    const gradient = new Float64Array(angleCount);
+    for (let index = 0; index < angleCount; index++) gradient[index] = (alpha[index] - beta[index]) / invWeight[index];
+    const rightSide = new Float64Array(rowCount);
+    const diag = new Float64Array(rowCount);
+    for (let row = 0; row < rowCount; row++) {
+      let dotProduct = 0;
+      let diagSum = 1e-9;
+      for (let entry = rowOffsets[row]; entry < rowOffsets[row + 1]; entry++) {
+        const col = rowColumns[entry];
+        const value = rowValues[entry];
+        dotProduct += value * (alpha[col] - beta[col]);
+        diagSum += value * value * invWeight[col];
+      }
+      rightSide[row] = -(residual[row] + dotProduct);
+      diag[row] = 1 / diagSum;
+    }
+    const lambda = new Float64Array(rowCount);
+    const cgResidual = Float64Array.from(rightSide);
+    const cgZ = new Float64Array(rowCount);
+    let rz = 0;
+    for (let row = 0; row < rowCount; row++) {
+      cgZ[row] = cgResidual[row] * diag[row];
+      rz += cgResidual[row] * cgZ[row];
+    }
+    const cgP = Float64Array.from(cgZ);
+    const scratch = new Float64Array(angleCount);
+    const ap = new Float64Array(rowCount);
+    const cgTol = rz * 1e-16 + 1e-24;
+    for (let cgIter = 0; cgIter < 400 && rz > cgTol; cgIter++) {
+      scratch.fill(0);
+      for (let row = 0; row < rowCount; row++) {
+        const pValue = cgP[row];
+        if (!pValue) continue;
+        for (let entry = rowOffsets[row]; entry < rowOffsets[row + 1]; entry++) scratch[rowColumns[entry]] += rowValues[entry] * pValue;
+      }
+      for (let index = 0; index < angleCount; index++) scratch[index] *= invWeight[index];
+      let pap = 0;
+      for (let row = 0; row < rowCount; row++) {
+        let sum = 1e-9 * cgP[row];
+        for (let entry = rowOffsets[row]; entry < rowOffsets[row + 1]; entry++) sum += rowValues[entry] * scratch[rowColumns[entry]];
+        ap[row] = sum;
+        pap += cgP[row] * sum;
+      }
+      if (pap <= 0) break;
+      const stepAlpha = rz / pap;
+      let nextRz = 0;
+      for (let row = 0; row < rowCount; row++) {
+        lambda[row] += stepAlpha * cgP[row];
+        cgResidual[row] -= stepAlpha * ap[row];
+        cgZ[row] = cgResidual[row] * diag[row];
+        nextRz += cgResidual[row] * cgZ[row];
+      }
+      const stepBeta = nextRz / rz;
+      for (let row = 0; row < rowCount; row++) cgP[row] = cgZ[row] + stepBeta * cgP[row];
+      rz = nextRz;
+    }
+    for (let row = 0; row < rowCount; row++) {
+      const lam = lambda[row];
+      for (let entry = rowOffsets[row]; entry < rowOffsets[row + 1]; entry++) gradient[rowColumns[entry]] += rowValues[entry] * lam;
+    }
+    const deltaAlpha = new Float64Array(angleCount);
+    let maxStep = 1;
+    for (let index = 0; index < angleCount; index++) {
+      const delta = -invWeight[index] * gradient[index];
+      if (!Number.isFinite(delta)) return null;
+      deltaAlpha[index] = delta;
+      if (delta < -1e-12) maxStep = Math.min(maxStep, Math.max(0, (1e-4 - alpha[index]) / delta) * 0.99);
+      else if (delta > 1e-12) maxStep = Math.min(maxStep, Math.max(0, (Math.PI - 1e-4 - alpha[index]) / delta) * 0.99);
+    }
+    if (maxStep < 1e-6) break;
+    for (let index = 0; index < angleCount; index++) alpha[index] = Math.max(1e-4, Math.min(Math.PI - 1e-4, alpha[index] + maxStep * deltaAlpha[index]));
+  }
+  const outAngles = new Array(triangleCount);
+  for (let triangleIndex = 0; triangleIndex < triangleCount; triangleIndex++) {
+    const base = triangleIndex * 3;
+    outAngles[triangleIndex] = [alpha[base], alpha[base + 1], alpha[base + 2]];
+  }
+  return { angles: outAngles, doubleAreas };
+}
+
+/** Least-squares conformal or ABF++ map of one disk island; returns [u, v] per local vertex. */
+function conformalMap(mesh, description, triangles, normal, method = 'conformal') {
+  const initial = planarProjection(mesh, description, triangles, normal);
+  const count = initial.length;
+  if (count < 3 || !description.isDisk) return initial;
+  const pinned = selectConformalPins(mesh, description, initial);
+  const local3d = [];
+  for (const [first, second, third] of triangles) {
+    const pointA = positionOf(mesh, description.vertexOfLocal[first]);
+    const pointB = positionOf(mesh, description.vertexOfLocal[second]);
+    const pointC = positionOf(mesh, description.vertexOfLocal[third]);
+    const edgeAB = subtract(pointB, pointA);
+    const edgeAC = subtract(pointC, pointA);
+    const sideLength = length(edgeAB);
+    const doubleArea = length(cross(edgeAB, edgeAC));
+    if (sideLength === 0 || doubleArea === 0) continue;
+    local3d.push([[first, second, third], [[0, 0], [sideLength, 0], [dot(edgeAC, edgeAB) / sideLength, doubleArea / sideLength]], 1 / Math.sqrt(doubleArea)]);
+  }
+  const conformal = reconstructLscm(description, initial, triangles, pinned, local3d);
+  if (method !== 'angle_based') return conformal;
+  const abf = solveAbfAngles(mesh, description, triangles);
+  if (!abf) return conformal;
+  const localAbf = triangles.map((vertices, index) => {
+    const [angle0, angle1, angle2] = abf.angles[index];
+    const doubleArea = abf.doubleAreas[index];
+    const ratio = Math.sin(angle1) / Math.max(Math.sin(angle2), 1e-8);
+    const scale = Math.sqrt(doubleArea / Math.max(ratio * Math.sin(angle0), 1e-8));
+    return [vertices, [[0, 0], [scale, 0], [scale * ratio * Math.cos(angle0), scale * ratio * Math.sin(angle0)]], 1 / Math.sqrt(doubleArea)];
+  });
+  const abfPoints = reconstructLscm(description, initial, triangles, pinned, localAbf);
+  if (abfPoints.some(([u, v]) => !Number.isFinite(u) || !Number.isFinite(v))) return conformal;
+  const countFlipped = pts => {
+    let total = 0;
+    for (const [first, second, third] of triangles) total += signedArea2d(pts[first], pts[second], pts[third]);
+    const sign = total < 0 ? -1 : 1;
+    let flips = 0;
+    for (const [first, second, third] of triangles) if (signedArea2d(pts[first], pts[second], pts[third]) * sign < 0) flips++;
+    return flips;
+  };
+  return countFlipped(abfPoints) <= countFlipped(conformal) ? abfPoints : conformal;
+}
+
 function convexHull(points) {
   const sorted = [...points].sort((left, right) => left[0] - right[0] || left[1] - right[1]);
   const turn = (origin, first, second) => (first[0] - origin[0]) * (second[1] - origin[1]) - (first[1] - origin[1]) * (second[0] - origin[0]);
@@ -442,9 +662,9 @@ function convexHull(points) {
   return [...lower.slice(0, -1), ...upper.slice(0, -1)];
 }
 
-/** Rotate island coordinates so their bounding box has the least area (tested along every hull edge). */
-function rotateToSmallestBox(points) {
+function minAreaBoxAngle(points) {
   const hull = convexHull(points);
+  if (hull.length < 2) return 0;
   let bestAngle = 0;
   let bestArea = Infinity;
   for (let index = 0; index < hull.length; index++) {
@@ -470,9 +690,19 @@ function rotateToSmallestBox(points) {
       bestAngle = angle;
     }
   }
-  const cosine = Math.cos(bestAngle);
-  const sine = Math.sin(bestAngle);
+  return bestAngle;
+}
+
+function rotatePoints2d(points, angle) {
+  if (Math.abs(angle) <= 1e-12) return points.map(([x, y]) => [x, y]);
+  const cosine = Math.cos(angle);
+  const sine = Math.sin(angle);
   return points.map(([x, y]) => [x * cosine - y * sine, x * sine + y * cosine]);
+}
+
+/** Rotate island coordinates so their bounding box has the least area (tested along every hull edge). */
+function rotateToSmallestBox(points) {
+  return rotatePoints2d(points, minAreaBoxAngle(points));
 }
 
 export function bounds2d(points) {
@@ -505,7 +735,7 @@ function triangleArea3d(mesh, description, [first, second, third]) {
  * equals its surface area, rotated to its smallest box. Reports flipped triangles and area distortion.
  */
 function flattenIsland(mesh, island, context) {
-  const { corners, nextCorner, seam, faceNormal, faceArea, triangleCorners, trianglesOfFace } = context;
+  const { corners, nextCorner, seam, faceNormal, faceArea, triangleCorners, trianglesOfFace, method = 'conformal', rotationMethod = 'axis_aligned' } = context;
   const description = describeIsland(mesh, island, corners, nextCorner, seam);
   const triangles = [];
   const normalSum = [0, 0, 0];
@@ -517,7 +747,7 @@ function flattenIsland(mesh, island, context) {
       triangles.push([0, 1, 2].map(offset => description.cornerLocal.get(triangleCorners[triangle * 3 + offset])));
     }
   }
-  let points = conformalMap(mesh, description, triangles, normalize(normalSum));
+  let points = conformalMap(mesh, description, triangles, normalize(normalSum), method);
   let uvArea = 0;
   for (const [first, second, third] of triangles) uvArea += signedArea2d(points[first], points[second], points[third]);
   if (uvArea < 0) {
@@ -525,7 +755,8 @@ function flattenIsland(mesh, island, context) {
     uvArea = -uvArea;
   }
   const scaleToArea = uvArea > 0 ? Math.sqrt(area / uvArea) : 1;
-  points = rotateToSmallestBox(points.map(([u, v]) => [u * scaleToArea, v * scaleToArea]));
+  points = points.map(([u, v]) => [u * scaleToArea, v * scaleToArea]);
+  if (rotationMethod === 'axis_aligned' || rotationMethod === 'any') points = rotateToSmallestBox(points);
   let flipped = 0;
   let distortion = 0;
   for (const triangle of triangles) {
@@ -562,29 +793,280 @@ function shelfLayout(placed, rowWidth, gap) {
   return { offsets, extent: Math.max(layoutWidth, cursorY + rowHeight, 1e-12) };
 }
 
+function pointToSegmentDistSq2d(point, segmentA, segmentB) {
+  const edgeX = segmentB[0] - segmentA[0];
+  const edgeY = segmentB[1] - segmentA[1];
+  const lengthSq = edgeX * edgeX + edgeY * edgeY;
+  if (lengthSq <= 1e-24) return (point[0] - segmentA[0]) ** 2 + (point[1] - segmentA[1]) ** 2;
+  const param = Math.max(0, Math.min(1, ((point[0] - segmentA[0]) * edgeX + (point[1] - segmentA[1]) * edgeY) / lengthSq));
+  return (point[0] - (segmentA[0] + param * edgeX)) ** 2 + (point[1] - (segmentA[1] + param * edgeY)) ** 2;
+}
+
+function segmentsIntersect2d(firstA, firstB, secondA, secondB) {
+  const orient = (origin, p1, p2) => (p1[0] - origin[0]) * (p2[1] - origin[1]) - (p1[1] - origin[1]) * (p2[0] - origin[0]);
+  const d1 = orient(secondA, secondB, firstA);
+  const d2 = orient(secondA, secondB, firstB);
+  const d3 = orient(firstA, firstB, secondA);
+  const d4 = orient(firstA, firstB, secondB);
+  if (((d1 > 1e-12 && d2 < -1e-12) || (d1 < -1e-12 && d2 > 1e-12))
+    && ((d3 > 1e-12 && d4 < -1e-12) || (d3 < -1e-12 && d4 > 1e-12))) return true;
+  const onSegment = (p1, p2, r) => r[0] >= Math.min(p1[0], p2[0]) - 1e-12 && r[0] <= Math.max(p1[0], p2[0]) + 1e-12
+    && r[1] >= Math.min(p1[1], p2[1]) - 1e-12 && r[1] <= Math.max(p1[1], p2[1]) + 1e-12;
+  return (Math.abs(d1) <= 1e-12 && onSegment(secondA, secondB, firstA))
+    || (Math.abs(d2) <= 1e-12 && onSegment(secondA, secondB, firstB))
+    || (Math.abs(d3) <= 1e-12 && onSegment(firstA, firstB, secondA))
+    || (Math.abs(d4) <= 1e-12 && onSegment(firstA, firstB, secondB));
+}
+
+function segmentDistanceSq2d(firstA, firstB, secondA, secondB) {
+  if (segmentsIntersect2d(firstA, firstB, secondA, secondB)) return 0;
+  return Math.min(
+    pointToSegmentDistSq2d(firstA, secondA, secondB),
+    pointToSegmentDistSq2d(firstB, secondA, secondB),
+    pointToSegmentDistSq2d(secondA, firstA, firstB),
+    pointToSegmentDistSq2d(secondB, firstA, firstB),
+  );
+}
+
+function pointInTriangle2dExact(point, tri) {
+  const sign = (p0, p1, p2) => (p1[0] - p0[0]) * (p2[1] - p0[1]) - (p1[1] - p0[1]) * (p2[0] - p0[0]);
+  const s0 = sign(tri[0], tri[1], point);
+  const s1 = sign(tri[1], tri[2], point);
+  const s2 = sign(tri[2], tri[0], point);
+  return !((s0 < -1e-12 || s1 < -1e-12 || s2 < -1e-12) && (s0 > 1e-12 || s1 > 1e-12 || s2 > 1e-12));
+}
+
+function trianglesSeparated2d(triA, triB, offsetA, offsetB, gap, gapSq) {
+  const a = triA.map(([x, y]) => [x + offsetA[0], y + offsetA[1]]);
+  const b = triB.map(([x, y]) => [x + offsetB[0], y + offsetB[1]]);
+  if (Math.max(a[0][0], a[1][0], a[2][0]) + gap <= Math.min(b[0][0], b[1][0], b[2][0])) return true;
+  if (Math.max(b[0][0], b[1][0], b[2][0]) + gap <= Math.min(a[0][0], a[1][0], a[2][0])) return true;
+  if (Math.max(a[0][1], a[1][1], a[2][1]) + gap <= Math.min(b[0][1], b[1][1], b[2][1])) return true;
+  if (Math.max(b[0][1], b[1][1], b[2][1]) + gap <= Math.min(a[0][1], a[1][1], a[2][1])) return true;
+  for (let i = 0; i < 3; i++) {
+    if (pointInTriangle2dExact(a[i], b) || pointInTriangle2dExact(b[i], a)) return false;
+  }
+  for (let i = 0; i < 3; i++) {
+    for (let j = 0; j < 3; j++) {
+      if (segmentDistanceSq2d(a[i], a[(i + 1) % 3], b[j], b[(j + 1) % 3]) < gapSq) return false;
+    }
+  }
+  return true;
+}
+
+function convexPolygonsSeparated2d(hullA, hullB, offsetA, offsetB, gap, gapSq) {
+  if (hullA.length < 3 || hullB.length < 3) return true;
+  const shiftedA = hullA.map(([x, y]) => [x + offsetA[0], y + offsetA[1]]);
+  const shiftedB = hullB.map(([x, y]) => [x + offsetB[0], y + offsetB[1]]);
+  const projectGap = (poly1, poly2, normalX, normalY) => {
+    let min1 = Infinity; let max1 = -Infinity;
+    for (const [x, y] of poly1) { const projection = x * normalX + y * normalY; if (projection < min1) min1 = projection; if (projection > max1) max1 = projection; }
+    let min2 = Infinity; let max2 = -Infinity;
+    for (const [x, y] of poly2) { const projection = x * normalX + y * normalY; if (projection < min2) min2 = projection; if (projection > max2) max2 = projection; }
+    return Math.max(min2 - max1, min1 - max2);
+  };
+  let satSeparated = false;
+  for (const [source, other] of [[shiftedA, shiftedB], [shiftedB, shiftedA]]) {
+    for (let i = 0; i < source.length; i++) {
+      const next = source[(i + 1) % source.length];
+      const edgeX = next[0] - source[i][0];
+      const edgeY = next[1] - source[i][1];
+      const len = Math.hypot(edgeX, edgeY);
+      if (len <= 1e-12) continue;
+      const axisGap = projectGap(source, other, -edgeY / len, edgeX / len);
+      if (axisGap >= gap) return true;
+      if (axisGap > 0) satSeparated = true;
+    }
+  }
+  if (!satSeparated) return false;
+  if (gap <= 1e-12) return true;
+  for (let i = 0; i < shiftedA.length; i++) {
+    for (let j = 0; j < shiftedB.length; j++) {
+      if (segmentDistanceSq2d(shiftedA[i], shiftedA[(i + 1) % shiftedA.length], shiftedB[j], shiftedB[(j + 1) % shiftedB.length]) < gapSq) return false;
+    }
+  }
+  return true;
+}
+
+function buildRotatedExactCandidate(points, triangleIndices, angle, shape) {
+  const rotated = rotatePoints2d(points, angle);
+  const box = bounds2d(rotated);
+  const normalized = rotated.map(([x, y]) => [x - box.minimumX, y - box.minimumY]);
+  const hull = shape === 'convex' ? convexHull(normalized) : [];
+  const triangles = shape === 'concave'
+    ? triangleIndices
+      .map(([first, second, third]) => [normalized[first], normalized[second], normalized[third]])
+      .filter(tri => Math.abs(signedArea2d(tri[0], tri[1], tri[2])) > 1e-14)
+    : [];
+  return { points: normalized, width: box.width, height: box.height, hull, triangles };
+}
+
+function exactIslandClear(placed, candidate, offset, side, gap, gapSq, shape) {
+  if (offset[0] < -1e-9 || offset[1] < -1e-9 || offset[0] + candidate.width > side + 1e-9 || offset[1] + candidate.height > side + 1e-9) return false;
+  for (const existing of placed) {
+    if (offset[0] + candidate.width + gap <= existing.offset[0]
+      || existing.offset[0] + existing.candidate.width + gap <= offset[0]
+      || offset[1] + candidate.height + gap <= existing.offset[1]
+      || existing.offset[1] + existing.candidate.height + gap <= offset[1]) continue;
+    if (shape === 'convex') {
+      if (!convexPolygonsSeparated2d(candidate.hull, existing.candidate.hull, offset, existing.offset, gap, gapSq)) return false;
+    } else {
+      for (const triA of candidate.triangles) {
+        for (const triB of existing.candidate.triangles) {
+          if (!trianglesSeparated2d(triA, triB, offset, existing.offset, gap, gapSq)) return false;
+        }
+      }
+    }
+  }
+  return true;
+}
+
+function tryPackExactSquare(islandRotations, order, side, gap, shape) {
+  const gapSq = gap * gap;
+  const placed = [];
+  const chosen = new Array(islandRotations.length);
+  for (const index of order) {
+    let pick = null;
+    for (const candidate of islandRotations[index]) {
+      const clampX = Math.max(0, side - candidate.width);
+      const clampY = Math.max(0, side - candidate.height);
+      if (side - candidate.width < -1e-9 || side - candidate.height < -1e-9) continue;
+      const xAnchors = [0, clampX];
+      const yAnchors = [0, clampY];
+      for (const existing of placed) {
+        const pushX = existing.offset[0] + existing.candidate.width + gap;
+        const pushY = existing.offset[1] + existing.candidate.height + gap;
+        if (pushX <= clampX + 1e-9) xAnchors.push(Math.min(pushX, clampX));
+        if (pushY <= clampY + 1e-9) yAnchors.push(Math.min(pushY, clampY));
+        const exStride = Math.max(1, Math.floor(existing.candidate.points.length / 16));
+        for (let ei = 0; ei < existing.candidate.points.length; ei += exStride) {
+          const nextX = existing.offset[0] + existing.candidate.points[ei][0] + gap;
+          const nextY = existing.offset[1] + existing.candidate.points[ei][1] + gap;
+          if (nextX >= 0 && nextX <= clampX) xAnchors.push(nextX);
+          if (nextY >= 0 && nextY <= clampY) yAnchors.push(nextY);
+        }
+      }
+      for (let step = 0; step <= 24; step++) {
+        xAnchors.push((step / 24) * clampX);
+        yAnchors.push((step / 24) * clampY);
+      }
+      const minSpacing = Math.max(side / 44, 1e-5);
+      const dedupAnchors = values => {
+        values.sort((a, b) => a - b);
+        const out = [];
+        for (const value of values) {
+          if (!out.length || Math.abs(value - out.at(-1)) > minSpacing) out.push(value);
+        }
+        return out;
+      };
+      const uniqueX = dedupAnchors(xAnchors);
+      const uniqueY = dedupAnchors(yAnchors);
+      for (const y of uniqueY) {
+        for (const x of uniqueX) {
+          if (exactIslandClear(placed, candidate, [x, y], side, gap, gapSq, shape)) {
+            let lowY = 0; let highY = y;
+            for (let step = 0; step < 6; step++) {
+              const midY = 0.5 * (lowY + highY);
+              if (exactIslandClear(placed, candidate, [x, midY], side, gap, gapSq, shape)) highY = midY;
+              else lowY = midY;
+            }
+            let lowX = 0; let highX = x;
+            for (let step = 0; step < 6; step++) {
+              const midX = 0.5 * (lowX + highX);
+              if (exactIslandClear(placed, candidate, [midX, highY], side, gap, gapSq, shape)) highX = midX;
+              else lowX = midX;
+            }
+            pick = { candidate, offset: [highX, highY] };
+            break;
+          }
+        }
+        if (pick) break;
+      }
+      if (pick) break;
+    }
+    if (!pick) return null;
+    chosen[index] = pick;
+    placed.push(pick);
+  }
+  return chosen;
+}
+
 /**
- * Pack islands into the unit square: each lies landscape, tallest first, in shelves; several row widths are tried and
- * the most compact kept (rotate false keeps each island upright). Sets item.offset and returns the scale from island units to UV.
+ * Pack islands into the unit square: supports `shape` (`aabb`, `convex`, `concave`) and `rotationMethod` (`none`,
+ * `axis_aligned`, `cardinal`, `any`) plus legacy boolean third argument (`true` = `axis_aligned`, `false` = `none`).
  */
-export function packIslands(placed, margin, rotate = true) {
+export function packIslands(placed, margin, rotateOrOptions = true) {
+  const options = typeof rotateOrOptions === 'object' && rotateOrOptions !== null
+    ? rotateOrOptions
+    : { rotate: rotateOrOptions };
+  const shape = options.shape ?? 'aabb';
+  const rotationMethod = options.rotationMethod ?? (options.rotate === false ? 'none' : 'axis_aligned');
+  const originalPoints = placed.map(item => item.points.map(([u, v]) => [u, v]));
   for (const item of placed) {
-    if (rotate && item.box.height > item.box.width) {
+    if (rotationMethod === 'any') {
+      item.points = rotateToSmallestBox(item.points);
+      item.box = bounds2d(item.points);
+    }
+    if (rotationMethod !== 'none' && item.box.height > item.box.width) {
       item.points = item.points.map(([u, v]) => [v, -u]);
       item.box = bounds2d(item.points);
     }
   }
-  placed.sort((left, right) => right.box.height - left.box.height || right.box.width - left.box.width);
-  const totalBoxArea = placed.reduce((sum, item) => sum + Math.max(item.box.width, 1e-9) * Math.max(item.box.height, 1e-9), 0);
+  const order = Array.from({ length: placed.length }, (_, index) => index).sort(
+    (left, right) => placed[right].box.height - placed[left].box.height || placed[right].box.width - placed[left].box.width || left - right,
+  );
+  const orderedPlaced = order.map(index => placed[index]);
+  const totalBoxArea = orderedPlaced.reduce((sum, item) => sum + Math.max(item.box.width, 1e-9) * Math.max(item.box.height, 1e-9), 0);
   const gap = margin * Math.sqrt(totalBoxArea) * 1.2;
-  const widest = Math.max(...placed.map(item => item.box.width));
+  const widest = Math.max(...orderedPlaced.map(item => item.box.width));
   let best = null;
   for (let factor = 0.6; factor <= 3; factor += 0.1) {
-    const layout = shelfLayout(placed, Math.max(widest, Math.sqrt(totalBoxArea) * factor), gap);
+    const layout = shelfLayout(orderedPlaced, Math.max(widest, Math.sqrt(totalBoxArea) * factor), gap);
     if (!best || layout.extent < best.extent) best = layout;
   }
-  placed.forEach((item, index) => {
-    item.offset = best.offsets[index];
+  order.forEach((originalIndex, sortedIndex) => {
+    placed[originalIndex].offset = best.offsets[sortedIndex];
   });
+  if (shape === 'aabb' || placed.length <= 1) return (1 - 2 * margin) / best.extent;
+
+  const angleSet = rotationMethod === 'none'
+    ? [0]
+    : rotationMethod === 'axis_aligned'
+      ? [0, Math.PI * 0.5]
+      : rotationMethod === 'cardinal'
+        ? [0, Math.PI * 0.5, Math.PI, Math.PI * 1.5]
+        : [0, Math.PI * 0.25, Math.PI * 0.5, Math.PI * 0.75, Math.PI, Math.PI * 1.25, Math.PI * 1.5, Math.PI * 1.75];
+  const islandRotations = placed.map((item, islandIndex) => {
+    const base = rotationMethod === 'any' ? rotateToSmallestBox(originalPoints[islandIndex]) : originalPoints[islandIndex];
+    const tris = item.triangles ?? [];
+    return angleSet.map(angle => buildRotatedExactCandidate(base, tris, angle, shape));
+  });
+  const totalArea = placed.reduce((sum, item, islandIndex) => {
+    if (!item.triangles?.length) return sum + Math.max(item.box.width * item.box.height, 0);
+    return sum + item.triangles.reduce((acc, [first, second, third]) => acc + Math.abs(signedArea2d(originalPoints[islandIndex][first], originalPoints[islandIndex][second], originalPoints[islandIndex][third])), 0);
+  }, 0);
+  let high = best.extent * 1.05;
+  let low = Math.min(high, Math.sqrt(Math.max(totalArea, 1e-12)));
+  let bestExact = null;
+  const marginRatio = margin > 0 ? margin / Math.max(1 - 2 * margin, 1e-6) : 0;
+  for (let step = 0; step < 10; step++) {
+    const mid = 0.5 * (low + high);
+    const chosen = tryPackExactSquare(islandRotations, order, mid, mid * marginRatio, shape);
+    if (chosen) {
+      bestExact = { chosen, extent: mid };
+      high = mid;
+    } else {
+      low = mid;
+    }
+  }
+  if (bestExact && bestExact.extent <= best.extent + 1e-9) {
+    placed.forEach((item, index) => {
+      item.points = bestExact.chosen[index].candidate.points;
+      item.box = bounds2d(item.points);
+      item.offset = bestExact.chosen[index].offset;
+    });
+    return (1 - 2 * margin) / bestExact.extent;
+  }
   return (1 - 2 * margin) / best.extent;
 }
 
@@ -621,9 +1103,12 @@ function splitIntoAxisCharts(mesh, islands, seam, table, faceNormal) {
  * (projected, not disks), flipped triangles, areaDistortion (area-weighted mean of |uv area / mesh area - 1| after one
  * global scale), and utilization (share of the square islands cover).
  */
-export function unwrapUv(mesh, { seams, margin = 0.01, maxDistortion = 0.25 } = {}) {
+export function unwrapUv(mesh, { seams, margin = 0.01, maxDistortion = 0.25, method = 'conformal', shape = 'aabb', rotationMethod = 'axis_aligned' } = {}) {
   requireUvMargin('unwrapUv', margin);
   requireFiniteInRange('unwrapUv', 'maxDistortion', maxDistortion, 0, 100);
+  if (!UV_UNWRAP_METHODS.includes(method)) throw new RangeError(`unwrapUv: method was ${method}; pass one of ${UV_UNWRAP_METHODS.join(', ')}.`);
+  if (!UV_PACK_SHAPES.includes(shape)) throw new RangeError(`unwrapUv: shape was ${shape}; pass one of ${UV_PACK_SHAPES.join(', ')}.`);
+  if (!UV_ROTATION_METHODS.includes(rotationMethod)) throw new RangeError(`unwrapUv: rotationMethod was ${rotationMethod}; pass one of ${UV_ROTATION_METHODS.join(', ')}.`);
   const table = edgeCornerTable(mesh);
   const { nextCorner } = cornerCycles(mesh);
   const facesOfCorners = cornerFaces(mesh);
@@ -632,6 +1117,8 @@ export function unwrapUv(mesh, { seams, margin = 0.01, maxDistortion = 0.25 } = 
   const seam = hasExistingSeams
     ? Uint8Array.from(existingSeams, flag => (flag ? 1 : 0))
     : selectEdges(mesh, seams ?? { angle: 60 }, edgeFaces(mesh));
+  const accelerated = uvUnwrapAccelerator?.(mesh, seam, { method, margin, maxDistortion, shape, rotationMethod });
+  if (accelerated) return accelerated;
   let seamEdges = 0;
   for (let edge = 0; edge < mesh.edgeCount; edge++) seamEdges += seam[edge];
   const { normals: faceNormal, areas: faceArea } = faceNormals(mesh);
@@ -650,7 +1137,7 @@ export function unwrapUv(mesh, { seams, margin = 0.01, maxDistortion = 0.25 } = 
   }
   const flattenAll = () => {
     const { corners, islands } = groupsAndIslands(mesh, seam, table, nextCorner, facesOfCorners);
-    const context = { corners, nextCorner, seam, faceNormal, faceArea, triangleCorners, trianglesOfFace };
+    const context = { corners, nextCorner, seam, faceNormal, faceArea, triangleCorners, trianglesOfFace, method, rotationMethod };
     return islands.map(island => flattenIsland(mesh, island, context));
   };
   let placed = flattenAll();
@@ -665,7 +1152,7 @@ export function unwrapUv(mesh, { seams, margin = 0.01, maxDistortion = 0.25 } = 
   }
   const islands = placed.map(item => item.island);
   const flatIslands = placed.filter(item => !item.description.isDisk).length;
-  const scale = packIslands(placed, margin);
+  const scale = packIslands(placed, margin, { shape, rotationMethod });
   const uv = new Float32Array(mesh.cornerCount * 2);
   let flipped = 0;
   let uvAreaTotal = 0;

@@ -40,6 +40,7 @@ export const MODIFIER_OPERATIONS = /* @__PURE__ */ Object.freeze({
   convex_hull: operation(),
   build: operation(['order', 'axis', 'seed', 'frame', 'start', 'length', 'reverse']),
   ocean: operation(['axis', 'windSpeed', 'direction', 'choppiness', 'size', 'seed', 'time', 'resolution', 'coverage', 'foamMemory', 'wake', 'spray']),
+  uv_warp: operation(['offset', 'scale', 'rotation', 'center', 'group']),
 });
 
 // translate and transform_selection take one of these instead of select: the vertices of a vertex rule, or the ends of the
@@ -69,10 +70,10 @@ export const MESH_EDIT_OPERATIONS = /* @__PURE__ */ Object.freeze({
   solidify: operation(['name', 'thickness', 'offset', 'evenThickness'], ['inner', 'rim']),
   bevel: operation(['name', 'edges', 'width', 'segments', 'profile', 'clampOverlap', 'affect', 'verts', 'offsetType', 'vmeshMethod', 'miterOuter', 'miterInner', 'spread', 'loopSlide', 'markSeam', 'markSharp', 'useWeights'], ['strip', 'corner']),
   loop_cut: operation(['name', 'edges', 'cuts', 'factor'], ['band-<k>']),
-  uv_unwrap: operation(['seams', 'margin', 'maxDistortion']),
-  uv_project: operation(['mode', 'axis', 'pack', 'margin', 'rotate']),
-  uv_pack: operation(['margin', 'rotate']),
-  subdivide: operation(['levels', 'crease', 'sharpness']),
+  uv_unwrap: operation(['seams', 'margin', 'maxDistortion', 'method', 'shape', 'rotationMethod']),
+  uv_project: operation(['mode', 'axis', 'pack', 'margin', 'rotate', 'angleLimit', 'shape', 'rotationMethod']),
+  uv_pack: operation(['margin', 'rotate', 'shape', 'rotationMethod']),
+  subdivide: operation(['levels', 'crease', 'sharpness', 'mode', 'uvSmooth', 'boundarySmooth']),
   fill_holes: operation(['name', 'sides'], ['fill']),
   make_face: operation(['vertices', 'name'], ['fill']),
   dissolve_faces: operation(['select', 'name'], ['merged']),

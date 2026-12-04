@@ -11,6 +11,7 @@ pub mod decimate;
 pub mod normals;
 pub mod remesh;
 pub mod subdivide;
+pub mod uv;
 pub mod weld;
 
 pub use codec::dispatch_cmsh;

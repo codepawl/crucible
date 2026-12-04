@@ -7,6 +7,8 @@ import {
   decodeMeshResponse,
   decodeRecalcNormalsResponse,
   decodeRemeshResponse,
+  decodeUvPackResponse,
+  decodeUvUnwrapResponse,
   decodeValidateResponse,
   encodeBevelRequest,
   encodeBvhRequest,
@@ -15,6 +17,8 @@ import {
   encodeRecalcNormalsRequest,
   encodeRemeshRequest,
   encodeSubdivideRequest,
+  encodeUvPackRequest,
+  encodeUvUnwrapRequest,
   encodeValidateRequest,
 } from './mesh-kernel-codec.js';
 
@@ -42,8 +46,8 @@ function bindWasmInstance(instance) {
       const response = runFrame(encodeBvhRequest(positions, indices, leafSize, maxDepth));
       return decodeBvhResponse(response, positions, indices);
     },
-    subdivideMesh(mesh, { levels = 1, edgeSharpness = null } = {}) {
-      const response = runFrame(encodeSubdivideRequest(mesh, levels, edgeSharpness));
+    subdivideMesh(mesh, { levels = 1, edgeSharpness = null, mode = 'catmull_clark', uvSmooth = 'linear', boundarySmooth = 'keep_corners' } = {}) {
+      const response = runFrame(encodeSubdivideRequest(mesh, levels, edgeSharpness, { mode, uvSmooth, boundarySmooth }));
       return decodeMeshResponse(response);
     },
     recalcNormals(mesh, { inside = false } = {}) {
@@ -69,6 +73,14 @@ function bindWasmInstance(instance) {
     remeshMesh(mesh, options = {}) {
       const response = runFrame(encodeRemeshRequest(mesh, options));
       return decodeRemeshResponse(response);
+    },
+    unwrapUv(mesh, seamMask, options = {}) {
+      const response = runFrame(encodeUvUnwrapRequest(mesh, seamMask, options));
+      return decodeUvUnwrapResponse(response);
+    },
+    packUvIslands(mesh, options = {}) {
+      const response = runFrame(encodeUvPackRequest(mesh, options));
+      return decodeUvPackResponse(response);
     },
   };
 }

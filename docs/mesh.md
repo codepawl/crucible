@@ -235,7 +235,7 @@ These four (and `bevel`, below) work as edits and as stack nodes:
 
 ### Modifier stack
 
-A recipe mesh may carry `stack`, a list of `mirror`, `array`, `solidify`, `bevel`, `boolean`, `subdivide`, `uv_unwrap`, `set_position`, `displace`, `decimate`, `remesh`, `weld`, `triangulate`, `edge_split`, `smooth`, `simple_deform`, `cast`, `screw`, `wireframe`, `skin`, `lattice`, `curve`, `hook`, `wave`, `smooth_laplacian`, `warp`, `build`, `weighted_normal` and `smooth_by_angle` nodes (up to 16) evaluated after the
+A recipe mesh may carry `stack`, a list of `mirror`, `array`, `solidify`, `bevel`, `boolean`, `subdivide`, `uv_unwrap`, `uv_project`, `uv_pack`, `uv_warp`, `set_position`, `displace`, `decimate`, `remesh`, `weld`, `triangulate`, `edge_split`, `smooth`, `simple_deform`, `cast`, `screw`, `wireframe`, `skin`, `lattice`, `curve`, `hook`, `wave`, `smooth_laplacian`, `warp`, `build`, `weighted_normal` and `smooth_by_angle` nodes (up to 16) evaluated after the
 edits without changing them, as Blender's modifier stack. Every prefix (the edit result, then each node) is cached
 by its recipe text in a least-recently-used cache bounded at 64 entries and 64 MiB, so changing a late node reuses
 the earlier work. Results list one entry per node with `cached: true` when reused. `meshCacheStats()` reports hits
@@ -285,6 +285,7 @@ Normals stay those of the base mesh. Test: `tests/mesh-shape-keys.test.js`.
 | `convex_hull` | none | Replaces the mesh with its convex hull, outward triangles on the extreme vertices only, from at most 8192 vertices. A mesh whose vertices lie on one line or in one plane has no hull and is refused. Tags and attributes are dropped. |
 | `build` | `order` (index, random or axis), `seed` (0, random only), `axis` (y, axis only), `frame` (0), `start` (0), `length` (60 frames, above 0), `reverse` (false) | Shows the first faces in that order: none before `start`, all from `start + length`, linear between; `reverse` unbuilds. Unused vertices drop, tags and corner attributes follow their faces, and while no face shows the mesh is one zero-area triangle. Same fields and frame give the same bytes on every seek. Works on imported meshes. |
 | `ocean` | `axis` (y, the up axis), `windSpeed` (10 m/s, above 0 to 60), `direction` (0 degrees from +x toward +z), `choppiness` (1, 0 to 4), `size` (100 m, 1 to 10000), `seed` (0), `time` (0 s), `resolution` (8, 1 to 16), `coverage` (0, -1 to 1), `foamMemory` (0 = off, 0 to 30 s), `spray` (false), `wake` | A seeded sea like Blender's Ocean modifier, without the FFT: a sum of travelling waves on a lattice of wave vectors with a Phillips spectrum for the wind, so the surface repeats every `size` metres and the same seed and time give identical vertices. Waves lift the up axis; choppiness pulls vertices toward the crests along the other two. The squeeze of that move is written as the vertex group `foam` (0 flat, 1 folded). Foam is physical: it is where the Jacobian of that move falls below a threshold (Tessendorf folding), and the threshold is set so the foamy share of the sea equals the whitecap coverage of the wind, W = 3.84e-6 * U^3.41 for U in m/s (Monahan and O'Muircheartaigh, 1980; about 0.5 percent at 8 m/s and 4 percent at 15 m/s). `coverage` is an artist bias on top of that, like Blender's Ocean Foam Coverage: 0 is the physical sea, below 0 keeps only the top peaks, above 0 multiplies the share by 6^coverage (at 1, six times the whitecaps). A flat sea (`choppiness` 0) never folds, so it has no foam. `coverage` (-1 to 1) is the foam strength knob: 0 is the physical sea, each step multiplies the foam by 6^coverage. `foamMemory` is how long foam persists, in seconds; it is 0 (off) by default and opt-in, because each vertex then costs 8 extra evaluations: foam fades by exp(-age / foamMemory), read from at most 8 earlier moments, so with an `oceanTime` track the foam trails behind the crests instead of popping, and a still of the sea at one time shows the same trails. `spray: true` also writes the vertex group `spray` (the foam where the surface rises, 0 to 1; full at a rise of a tenth of the wind speed per second) and the vector `spray`, the velocity of the surface in m/s along the mesh axes; a `particles` emitter reads both ([spray from the sea](physics.md#spray-from-the-sea)). Without `spray` nothing is written and the sea is unchanged. Waves cost (2 x resolution + 1)^2 - 1 per vertex, capped at 50 million evaluations (9 times that per vertex with foam memory, which is why `foamMemory` 0 allows a larger sheet). A box base has few vertices across a flat face (bevel 0 has none inside it), so run `subdivide_edges` with `cuts` first, or the waves have nothing to move. For an open sea: delete every face but the top, `subdivide_edges` with 16 cuts on `{ "open": true }` (`{ "all": true }` selects only edges with two faces, so after the delete it selects nothing and the sheet stays a few vertices wide, and crests between those vertices never foam), `subdivide` 4 levels (about 74,000 vertices), scale the sheet to hundreds of metres, then `ocean` with a `size` of 50 (smaller than the wind's longest wave, so the sea has short chop), and a `vertex_color` field that mixes deep blue to white by `{ "attr": "group", "name": "foam" }`. A part with the `water` tag needs none of that: its shader reads the `foam` group itself and draws white rough foam on the folded crests, with a fresnel sky reflection, a sun glint and a deeper body colour at grazing angles. The mesh smooths over 180 degrees unless `smoothAngle` is set, so choppiness does not split the normals. `wake` (off) is `{ points: up to 64 of [x, z, strength 0-1, width m], height 0.06 }` and adds white foam and a small choppy displacement along a boat trail; the points are placed on the flat sea, so the foam holds still while the swell moves under it, see [Boats and wakes](physics.md#boats-and-wakes). Rigid bodies float on this sea: [Floating on the ocean](physics.md#floating-on-the-ocean). |
+| `uv_warp` | `offset` ([0, 0]), `scale` ([1, 1] or scalar), `rotation` (0 degrees), `center` ([0.5, 0.5]), `group` | Transforms existing corner UVs around `center` by `scale`, `rotation` and `offset`, optionally weighted per vertex by vertex group `group`. |
 
 `triangulate` and `edge_split` check their output size before building it, against the same vertex and face limits as the other edits. Each op has cases in `tests/fixtures/blender/cases.json` and matches Blender 5.2 with no listed difference. `screw` and `wireframe` have cases in the same fixtures (the volume of the open screw strips differs by winding, listed in `differences.json`); `wave` matches Blender on two cases; `skin`, `lattice`, `curve` and `hook` are not compared with Blender, because each needs a second object there. The two normal modifiers are tested by their own properties, because the Blender comparison does not measure normals. Not yet: `shrinkwrap` and `scatter_on_surface` as stack nodes (`instances` already scatters), and cast shapes other than the sphere.
 
@@ -514,20 +515,18 @@ capabilities topic lists the exact fields.
 
 ### Subdivide
 
-`subdivide` is Catmull-Clark subdivision with semi-sharp creases, as an edit or as a stack node, on the rules Pixar
-published and OpenSubdiv implements. Every n-gon becomes n quads, so faces multiply by about 4 per level.
+`subdivide` supports `catmull_clark` (default, accelerated in Rust/WASM when built) and `simple` (`mode`) subdivision up to 4 levels, as an edit or as a stack node. Every n-gon becomes n quads, so faces multiply by about 4 per level.
 
 | Field | Meaning |
 | --- | --- |
 | `levels` | 1 to 4 (default 1) |
+| `mode` | `catmull_clark` (default) or `simple` (midpoints without moving vertices) |
 | `crease` | Edge rule for creased edges, the same rules as bevel, for example `{ "angle": 60 }` for the rims of a cylinder |
 | `sharpness` | 0 to 10 (default 10), only with `crease`. A crease stays fully sharp for that many levels; a fraction blends the smooth and sharp rules |
+| `boundarySmooth` | `keep_corners` (default, pins 2-edge boundary corners) or `all` (smooths open boundaries too) |
+| `uvSmooth` | `linear` (default, linear UV interpolation), `keep_corners` (Catmull-Clark UV smooth keeping UV island corners pinned) or `all` |
 
-Open boundary edges are always sharp, and a boundary vertex with a single face stays a corner (Blender's Keep Corners).
-Faces keep their tags, and corner attributes such as `uv` blend linearly. Edge attributes follow each half of a split
-edge. Point attributes carry over: an edge point averages its two ends and a face point the face's corners, while integer
-and boolean values take the first source instead. The size is checked before anything is built, so `levels: 4` on a mesh that
-would pass the face limit fails with the counts instead of running. Put `subdivide` before `uv_unwrap`.
+Open boundary edges stay sharp unless `boundarySmooth` is `all`. Faces keep their tags, and non-UV corner attributes blend linearly. Edge attributes follow each half of a split edge. Point attributes carry over: an edge point averages its two ends and a face point the face's corners, while integer and boolean values take the first source instead. The size is checked before anything is built, so `levels: 4` on a mesh that would pass the face limit fails with the counts instead of running. Put `subdivide` before `uv_unwrap`.
 
 Blender comparison (`tests/fixtures/blender`): vertex, edge and face counts, face sizes, area and every vertex match a
 Subdivision Surface modifier (limit surface off, Keep Corners) at levels 1 to 3 on a cube, an open grid and a cylinder
@@ -599,28 +598,30 @@ The vertex positions agree within 0.001 in all four, with no accepted difference
 
 ### UV unwrap
 
-`uv_unwrap` writes the corner attribute `uv` (and the edge attribute `seam`), as an edit or as a stack node. It
-changes no geometry, so put it last: later edits do not keep UVs exact.
+`uv_unwrap` writes the corner attribute `uv` (and the edge attribute `seam`), as an edit or as a stack node, accelerated in Rust/WASM when built. It changes no geometry, so put it last: later edits do not keep UVs exact.
 
 | Field | Meaning |
 | --- | --- |
 | `seams` | Edge rule for seams, the same rules as bevel; default `{ "angle": 60 }` (or existing marked `seam` edges when `seams` is omitted and seams exist) |
+| `method` | `conformal` (default, LSCM) or `angle_based` (ABF++ angle solver followed by LSCM reconstruction) |
 | `margin` | Gap between islands and around the square, as a fraction of it, 0 to 0.2 (default 0.01) |
 | `maxDistortion` | Islands stretching more than this get split into charts (default 0.25) |
+| `shape` | `aabb` (default, skyline box packing), `convex` (convex hull nesting) or `concave` (exact triangle-level concave cavity nesting) |
+| `rotationMethod` | `axis_aligned` (default), `none`, `cardinal` (90 degree steps) or `any` (45 degree steps from min-area hull) |
 
 Faces joined across edges that are not seams form islands. An island with several boundary loops is cut along the
-shortest edge path between them until it is a disk. Each island is then flattened with a least-squares conformal
-map (LSCM, the method behind Blender's Conformal unwrap), with two far-apart boundary points pinned. A closed island
-(a sphere, a rounded box with no sharp edges), or one that is still not a disk, folds over or stretches more than
-`maxDistortion` (the area-weighted mean of `|uv area / surface area - 1|`), is split into charts by the axis its faces
-face, cut again and flattened again. Islands are scaled to their surface area, so texel density is even, rotated to
-their smallest box, laid landscape and shelf-packed into the unit square, trying several row widths.
+shortest edge path between them until it is a disk. Each island is then flattened with either `conformal` (LSCM) or
+`angle_based` (ABF++, minimizing angular distortion across interior vertices before UV reconstruction), with two
+far-apart boundary points pinned. A closed island (a sphere, a rounded box with no sharp edges), or one that is still
+not a disk, folds over or stretches more than `maxDistortion` (the area-weighted mean of `|uv area / surface area - 1|`),
+is split into charts by the axis its faces face, cut again and flattened again. Islands are scaled to their surface area,
+so texel density is even, and packed into the unit square (`aabb`, `convex`, or `concave`).
 
 The result reports `islands`, `seamEdges` (from the rule), `cutEdges` (added to make disks), `chartEdges` (added by
 the chart split), `flipped` triangles, `areaDistortion` after one global scale, and `utilization`, the share of the
 square the islands cover. Measured on this machine: a cube gives six equal squares with no distortion, a 24-sided
-cylinder three islands with no distortion, a 48 x 24 sphere six charts with 0.09, and a 96 x 48 sphere (4,608 faces)
-unwraps in about 0.3 s. There is no angle-based (ABF) or SLIM solver and no packing into an existing layout.
+cylinder three islands with no distortion, a 48 x 24 sphere six charts with 0.09, and a 96 x 48 sphere unwraps with
+Rust/WASM acceleration.
 
 Cutting by a plane or a path is in the edit table: `bisect_plane` and `knife_project`.
 
@@ -707,11 +708,14 @@ has. Both work as an edit or as a stack node and change no geometry.
 
 | Field | Meaning |
 | --- | --- |
-| `mode` | `cube` (each face by its dominant axis), `cylinder` (sides wrap around `axis`, caps project flat) or `sphere` (longitude and latitude); `uv_project` only, required |
+| `mode` | `cube` (each face by its dominant axis), `cylinder` (sides wrap around `axis`, caps project flat), `sphere` (longitude and latitude) or `smart` (angle-based planar islands within `angleLimit`); `uv_project` only, required |
 | `axis` | `x`, `y` (default) or `z`, the cylinder or sphere axis |
+| `angleLimit` | 1 to 89 degrees (default 66), dihedral clustering angle for `smart` mode |
 | `pack` | `true` (default) packs the result into the unit square; `false` leaves uv in mesh units for a later `uv_pack` |
 | `margin` | Gap between islands and around the square, 0 to 0.2 (default 0.01) |
 | `rotate` | `true` (default) lays tall islands on their side; `false` keeps them upright |
+| `shape` | `aabb` (default), `convex` or `concave` packing shape |
+| `rotationMethod` | `none`, `axis_aligned` (default), `cardinal` or `any` (overrides `rotate`) |
 
 Cylinder and sphere uv are measured from the centre of the bounds. `u` is arc length at the mean radius of the mesh
 and `v` is the height (cylinder) or the latitude times that radius (sphere), so one unit of uv covers about one unit
@@ -725,5 +729,4 @@ projected layout cannot share a lightmap texel (`tests/light-bake-projected-uv.t
 
 Texel density measured in the tests: a cube projection gives a crate six islands with the same density to 0.1 percent,
 a 24-sided cylinder projection keeps a barrel within 15 percent of the median, and a sphere stretches toward the poles
-as any equirectangular map does. The result reports `islands`. Not done yet: view and angle-based smart projection,
-and `uv_warp` (offset, scale and rotate by a field); `uv_unwrap` still covers general meshes.
+as any equirectangular map does. The result reports `islands`. `uv_warp` transforms existing corner UVs around `center` by `scale`, `rotation` and `offset` (optionally weighted by vertex group `group`).
