@@ -204,3 +204,46 @@ test('mesh_edit passes new UV pipeline, smart projection, uv_warp, and subdivide
   assert.equal(projected.isError, undefined, projected.content?.[0]?.text);
   assert.equal(projected.structuredContent.mesh.counts.faces, 24);
 });
+
+test('mesh_edit accepts sculpt brushes with falloff, mask, and symmetry and rejects invalid brush options', async context => {
+  const client = await connect(context);
+  await client.callTool({ name: 'scene_create', arguments: { recipe: meshRecipe([]) } });
+  const sculpted = await client.callTool({
+    name: 'mesh_edit',
+    arguments: {
+      sessionId: SESSION_ID,
+      expectedRevision: 0,
+      geometry: 'm',
+      edits: [
+        { op: 'subdivide', levels: 2, mode: 'simple' },
+        {
+          op: 'sculpt',
+          symmetry: ['x'],
+          strokes: [
+            { type: 'mask', center: [0, -0.5, 0], radius: 0.5, strength: 1, falloff: 'constant' },
+            { type: 'draw', center: [0, 0.5, 0], radius: 0.6, strength: 0.2, falloff: 'sphere' },
+            { type: 'grab', center: [0.5, 0, 0], radius: 0.5, strength: 0.5, delta: [0.1, 0, 0], falloff: 'linear' },
+          ],
+        },
+      ],
+    },
+  });
+  assert.equal(sculpted.isError, undefined, sculpted.content?.[0]?.text);
+  assert.ok(sculpted.structuredContent.mesh.edits[1].movedVertices > 0);
+
+  const rejected = await client.callTool({
+    name: 'mesh_edit',
+    arguments: {
+      sessionId: SESSION_ID,
+      expectedRevision: 1,
+      geometry: 'm',
+      edits: [
+        {
+          op: 'sculpt',
+          strokes: [{ type: 'draw', center: [0, 0, 0], radius: 0.5, strength: 0.2, delta: [0, 1, 0] }],
+        },
+      ],
+    },
+  });
+  assert.equal(rejected.isError, true);
+});

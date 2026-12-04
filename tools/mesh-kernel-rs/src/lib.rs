@@ -10,6 +10,7 @@ pub mod codec;
 pub mod decimate;
 pub mod normals;
 pub mod remesh;
+pub mod sculpt;
 pub mod subdivide;
 pub mod uv;
 pub mod weld;

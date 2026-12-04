@@ -49,7 +49,7 @@ import './mesh-build-modifier.js';
 import { assertSlotsKept } from './mesh-material-slots.js';
 import { remeshMesh, remeshGridSize, REMESH_MODES, MAX_REMESH_RESOLUTION } from './mesh-remesh.js';
 import {
-  MESH_EDIT_OPERATIONS, MAX_MESH_EDITS, MAX_MATERIAL_SLOTS, STACK_OPERATIONS, MAX_STACK_NODES, ELEMENT_SELECTION_FIELDS, ELEMENT_MOVE_OPERATIONS, SCULPT_STROKE_TYPES, MAX_SCULPT_STROKES, SHRINKWRAP_MODES,
+  MESH_EDIT_OPERATIONS, MAX_MESH_EDITS, MAX_MATERIAL_SLOTS, STACK_OPERATIONS, MAX_STACK_NODES, ELEMENT_SELECTION_FIELDS, ELEMENT_MOVE_OPERATIONS, SCULPT_STROKE_TYPES, SCULPT_FALLOFF_TYPES, SCULPT_SYMMETRY_AXES, MAX_SCULPT_STROKES, SHRINKWRAP_MODES,
   MAX_ARRAY_COUNT,
 } from './mesh-operations.js';
 export { MESH_EDIT_OPERATIONS, MAX_MESH_EDITS, STACK_OPERATIONS, MAX_STACK_NODES };
@@ -122,25 +122,43 @@ function normalizePlacement(edit, normalized, index) {
   normalized.rotation = rotation.map(component => component / length);
 }
 
+const SCULPT_STROKE_EXTRA_FIELDS = Object.freeze({
+  displace: ['direction'],
+  grab: ['delta'],
+  crease: ['pinch'],
+});
+
 function normalizeStroke(stroke, index, strokeIndex) {
   const label = `strokes[${strokeIndex}]`;
   if (!stroke || typeof stroke !== 'object' || Array.isArray(stroke)) throw editField(index, label, stroke, `an object such as { "type": "${SCULPT_STROKE_TYPES[0]}", "center": [0, 0, 0], "radius": 0.5, "strength": 0.2 }`);
-  for (const key of Object.keys(stroke)) {
-    if (!['type', 'center', 'radius', 'strength', 'direction'].includes(key)) throw editField(index, `${label}.${key}`, stroke[key], `one of the stroke fields type, center, radius, strength, direction; remove "${key}"`);
-  }
   if (!SCULPT_STROKE_TYPES.includes(stroke.type)) throw editField(index, `${label}.type`, stroke.type, `one of ${SCULPT_STROKE_TYPES.join(', ')}`);
+  const allowed = ['type', 'center', 'radius', 'strength', 'falloff', ...(SCULPT_STROKE_EXTRA_FIELDS[stroke.type] ?? [])];
+  for (const key of Object.keys(stroke)) {
+    if (!allowed.includes(key)) throw editField(index, `${label}.${key}`, stroke[key], `one of ${allowed.join(', ')}; remove "${key}"`);
+  }
   const normalized = {
     type: stroke.type,
     center: vector(stroke.center, index, `${label}.center`),
     radius: finiteNumber(stroke.radius, index, `${label}.radius`, { minimum: 0, exclusiveMinimum: true }),
     strength: finiteNumber(stroke.strength, index, `${label}.strength`),
   };
-  if (stroke.type === 'smooth' && (normalized.strength < 0 || normalized.strength > 1)) throw editField(index, `${label}.strength`, normalized.strength, 'a number from 0 to 1 for a smooth stroke, such as 0.5');
+  if (stroke.falloff !== undefined) {
+    if (!SCULPT_FALLOFF_TYPES.includes(stroke.falloff)) throw editField(index, `${label}.falloff`, stroke.falloff, `one of ${SCULPT_FALLOFF_TYPES.join(', ')}`);
+    normalized.falloff = stroke.falloff;
+  }
+  if (['smooth', 'smooth_mask', 'flatten'].includes(stroke.type) && (normalized.strength < 0 || normalized.strength > 1)) {
+    throw editField(index, `${label}.strength`, normalized.strength, `a number from 0 to 1 for a ${stroke.type} stroke, such as 0.5`);
+  }
+  if (['pinch', 'scrape', 'mask'].includes(stroke.type) && (normalized.strength < -1 || normalized.strength > 1)) {
+    throw editField(index, `${label}.strength`, normalized.strength, `a number from -1 to 1 for a ${stroke.type} stroke, such as 0.5`);
+  }
   if (stroke.type === 'displace') {
     normalized.direction = vector(stroke.direction, index, `${label}.direction`);
     if (normalized.direction.every(component => component === 0)) throw editField(index, `${label}.direction`, normalized.direction, 'a nonzero direction, such as [0, 0, 1]');
-  } else if (stroke.direction !== undefined) {
-    throw editField(index, `${label}.direction`, stroke.direction, 'left out, because only a displace stroke takes direction');
+  } else if (stroke.type === 'grab') {
+    normalized.delta = vector(stroke.delta, index, `${label}.delta`);
+  } else if (stroke.type === 'crease' && stroke.pinch !== undefined) {
+    normalized.pinch = finiteNumber(stroke.pinch, index, `${label}.pinch`, { minimum: 0, maximum: 1 });
   }
   return normalized;
 }
@@ -282,6 +300,12 @@ export function normalizeMeshEdits(edits) {
           throw editField(index, 'strokes', edit.strokes, `an array of 1 to ${MAX_SCULPT_STROKES} brush strokes, such as [{ "type": "${SCULPT_STROKE_TYPES[0]}", "center": [0, 0, 0], "radius": 0.5, "strength": 0.2 }]`);
         }
         normalized.strokes = edit.strokes.map((stroke, strokeIndex) => normalizeStroke(stroke, index, strokeIndex));
+        if (edit.symmetry !== undefined) {
+          if (!Array.isArray(edit.symmetry) || edit.symmetry.some(axis => !SCULPT_SYMMETRY_AXES.includes(axis))) {
+            throw editField(index, 'symmetry', edit.symmetry, `an array of axes from ${SCULPT_SYMMETRY_AXES.join(', ')}, such as ["x"]`);
+          }
+          normalized.symmetry = Array.from(new Set(edit.symmetry));
+        }
         break;
       case 'shrinkwrap':
         if (!edit.target || typeof edit.target !== 'object' || Array.isArray(edit.target) || typeof edit.target.type !== 'string') {

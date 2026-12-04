@@ -8,6 +8,7 @@ use crate::bvh::build_triangle_bvh;
 use crate::decimate::decimate_collapse;
 use crate::normals::recalc_normals;
 use crate::remesh::{remesh_mesh, RemeshMode};
+use crate::sculpt::{sculpt_mesh, SculptBrushKind, SculptFalloffKind, SculptStroke};
 use crate::subdivide::{subdivide_mesh_with_options, SubdivideOptions, UvSmoothMode};
 use crate::uv::{pack_uv_islands, unwrap_uv, PackShape, RotationMethod, UvMethod};
 use crate::weld::merge_by_distance;
@@ -23,6 +24,7 @@ pub const OP_DECIMATE: u32 = 7;
 pub const OP_REMESH: u32 = 8;
 pub const OP_UV_UNWRAP: u32 = 9;
 pub const OP_UV_PACK: u32 = 10;
+pub const OP_SCULPT: u32 = 11;
 
 struct Reader<'slice> {
     bytes: &'slice [u8],
@@ -491,6 +493,51 @@ pub fn dispatch_cmsh(input: &[u8]) -> Result<Vec<u8>, String> {
             write_u32(&mut out_payload, outcome.islands as u32);
             write_f64(&mut out_payload, outcome.utilization);
             write_mesh_data(&mut out_payload, &outcome.mesh);
+            Ok(encode_ok(&out_payload))
+        }
+        OP_SCULPT => {
+            let mesh = read_mesh_data(&mut body)?;
+            let symmetry_flags = body.read_u8()?;
+            let has_selection_mask = body.read_u8()? != 0;
+            let selection_mask = if has_selection_mask {
+                Some(body.take(mesh.vertex_count())?)
+            } else {
+                None
+            };
+            let stroke_count = body.read_u32()? as usize;
+            let mut strokes = Vec::with_capacity(stroke_count);
+            for _ in 0..stroke_count {
+                let brush = SculptBrushKind::from_byte(body.read_u8()?)?;
+                let falloff = SculptFalloffKind::from_byte(body.read_u8()?)?;
+                let center = [body.read_f64()?, body.read_f64()?, body.read_f64()?];
+                let radius = body.read_f64()?;
+                let strength = body.read_f64()?;
+                let vector_param = [body.read_f64()?, body.read_f64()?, body.read_f64()?];
+                let scalar_param = body.read_f64()?;
+                strokes.push(SculptStroke {
+                    brush,
+                    falloff,
+                    center,
+                    radius,
+                    strength,
+                    vector_param,
+                    scalar_param,
+                });
+            }
+            let outcome = sculpt_mesh(&mesh, &strokes, symmetry_flags, selection_mask)?;
+            let vertex_count = mesh.vertex_count();
+            let mut out_payload = Vec::with_capacity(9 + outcome.positions.len() * 4);
+            write_u32(&mut out_payload, outcome.moved_vertices);
+            out_payload.push(u8::from(outcome.mask.is_some()));
+            write_u32(&mut out_payload, vertex_count as u32);
+            for value in outcome.positions {
+                write_f32(&mut out_payload, value);
+            }
+            if let Some(mask_values) = outcome.mask {
+                for value in mask_values {
+                    write_f32(&mut out_payload, value);
+                }
+            }
             Ok(encode_ok(&out_payload))
         }
         other => Err(format!("Unknown CMSH0001 operation code {other}.")),

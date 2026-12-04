@@ -12,6 +12,7 @@ import {
   decodeMeshResponse,
   decodeRecalcNormalsResponse,
   decodeRemeshResponse,
+  decodeSculptResponse,
   decodeUvPackResponse,
   decodeUvUnwrapResponse,
   decodeValidateResponse,
@@ -21,6 +22,7 @@ import {
   encodeMergeByDistanceRequest,
   encodeRecalcNormalsRequest,
   encodeRemeshRequest,
+  encodeSculptRequest,
   encodeSubdivideRequest,
   encodeUvPackRequest,
   encodeUvUnwrapRequest,
@@ -32,6 +34,7 @@ import { setDecimateAccelerator } from './mesh-decimate.js';
 import { setRecalcNormalsAccelerator } from './mesh-normals.js';
 import { setMergeByDistanceAccelerator } from './mesh-ops.js';
 import { setRemeshAccelerator } from './mesh-remesh.js';
+import { setSculptAccelerator } from './mesh-sculpt.js';
 import { setTriangleBvhAccelerator } from './triangle-bvh.js';
 import { setSubdivideAccelerator, subdivisionSize } from './mesh-subdivide.js';
 import { setUvUnwrapAccelerator } from './mesh-uv.js';
@@ -48,6 +51,7 @@ const RUST_SOURCE_FILES = Object.freeze([
   'decimate.rs',
   'normals.rs',
   'remesh.rs',
+  'sculpt.rs',
   'subdivide.rs',
   'uv.rs',
   'weld.rs',
@@ -62,6 +66,7 @@ const SUBPROCESS_DECIMATE_THRESHOLD_TRIANGLES = 50_000;
 const SUBPROCESS_REMESH_THRESHOLD_CELLS = 262_144;
 const SUBPROCESS_UV_UNWRAP_THRESHOLD_FACES = 4096;
 const SUBPROCESS_UV_PACK_THRESHOLD_ISLANDS = 64;
+const SUBPROCESS_SCULPT_THRESHOLD_VERTICES = 32_768;
 const WASM_BVH_THRESHOLD_TRIANGLES = 1024;
 const WASM_SUBDIVIDE_THRESHOLD_CORNERS = 8192;
 const WASM_BEVEL_THRESHOLD_WORK = 2048;
@@ -71,6 +76,7 @@ const WASM_DECIMATE_THRESHOLD_TRIANGLES = 256;
 const WASM_REMESH_THRESHOLD_CELLS = 1024;
 const WASM_UV_UNWRAP_THRESHOLD_FACES = 64;
 const WASM_UV_PACK_THRESHOLD_ISLANDS = 2;
+const WASM_SCULPT_THRESHOLD_VERTICES = 256;
 
 function defaultRootDirectory() {
   try {
@@ -210,6 +216,11 @@ export function createNativeMeshKernel({
       if (!stdout) return null;
       return decodeUvPackResponse(stdout);
     },
+    sculptMesh(mesh, strokes, options = {}) {
+      const stdout = invokeNative(encodeSculptRequest(mesh, strokes, options));
+      if (!stdout) return null;
+      return decodeSculptResponse(stdout);
+    },
   };
 }
 
@@ -317,6 +328,14 @@ export function installNativeMeshKernelAccelerators(options = {}) {
           return null;
         }
       });
+      setSculptAccelerator((mesh, strokes, sculptOptions = {}) => {
+        if (mesh.vertexCount < WASM_SCULPT_THRESHOLD_VERTICES) return null;
+        try {
+          return wasmKernel.sculptMesh(mesh, strokes, sculptOptions);
+        } catch {
+          return null;
+        }
+      });
       return true;
     } catch {
       // Fall through to native CLI executable if WASM cannot instantiate.
@@ -403,6 +422,16 @@ export function installNativeMeshKernelAccelerators(options = {}) {
     }
     try {
       return kernel.packUvIslands(mesh, packOptions);
+    } catch {
+      return null;
+    }
+  });
+  setSculptAccelerator((mesh, strokes, sculptOptions = {}) => {
+    if (mesh.vertexCount < SUBPROCESS_SCULPT_THRESHOLD_VERTICES) {
+      return null;
+    }
+    try {
+      return kernel.sculptMesh(mesh, strokes, sculptOptions);
     } catch {
       return null;
     }

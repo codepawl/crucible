@@ -1,0 +1,4 @@
+- entry:sculpt: Adds 9 new sculpt brushes, 5 falloff curves, X/Y/Z symmetry expansion, and mask protection in shared stroke math (+1,093 B gzip; entry:core is +0 B).
+- scene:agent-scene: Adds SCULPT_FALLOFF_TYPES, SCULPT_SYMMETRY_AXES, expanded stroke vocabulary, and MESH_SCULPT_NOTES to agent capabilities (+146 B gzip; entry:core is +0 B).
+- scene:agent-scene+lazy: Includes the lazy sculpt brush math, persistent point.mask attribute output, and accelerator hook in the dynamic mesh-edit chunk (+1,623 B gzip; entry:core is +0 B).
+- goal:agent-scene: Adds the expanded sculpt vocabulary and symmetry axis metadata needed for agent recipe validation (+146 B gzip; entry:core is +0 B).

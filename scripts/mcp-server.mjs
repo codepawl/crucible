@@ -597,9 +597,14 @@ const meshEdit = z.discriminatedUnion('op', [
   z.strictObject({ op: z.literal('material_slot'), select: selectRule, slot: z.number().int().min(0).max(15).describe('Material slot the selected faces point at: an index into the geometry slots list.') }),
   z.strictObject({
     op: z.literal('sculpt'), select: selectRule.optional(),
-    strokes: z.array(z.strictObject({
-      type: z.enum(['inflate', 'displace', 'smooth']), center: vector3, radius: finite, strength: finite, direction: vector3.optional(),
+    strokes: z.array(z.looseObject({
+      type: z.enum(['inflate', 'displace', 'smooth', 'draw', 'clay', 'grab', 'pinch', 'crease', 'flatten', 'scrape', 'mask', 'smooth_mask']),
+      center: vector3, radius: finite, strength: finite,
+      direction: vector3.optional(), delta: vector3.optional(),
+      falloff: z.enum(['smooth', 'sphere', 'sharp', 'linear', 'constant']).optional(),
+      pinch: unit.optional(),
     })).min(1).max(32),
+    symmetry: z.array(z.enum(['x', 'y', 'z'])).max(3).optional(),
   }).describe('Brush strokes on selected faces. See meshSculpt.'),
   z.strictObject({ op: z.literal('vertex_group'), name: z.string().max(48), select: shortSelect.optional(), weight: unit.optional(), field: shortField.optional(), gradient: z.record(z.string(), z.unknown()).optional() }).describe('Vertex group weights 0-1. See meshAttributes.'),
   z.strictObject({ op: z.literal('vertex_color'), select: shortSelect.optional(), color: vector3.optional(), field: shortField.optional(), gradient: z.record(z.string(), z.unknown()).optional() }).describe('Vertex colors. See meshAttributes.'),

@@ -107,13 +107,17 @@ export const MESH_EDIT_OPERATIONS = /* @__PURE__ */ Object.freeze({
   vertex_color: operation(['select', 'color', 'field', 'gradient']),
   decimate: operation(['mode', 'ratio', 'angleLimit', 'delimit', 'allBoundaries', 'iterations']),
   remesh: operation(['mode', 'voxelSize', 'resolution', 'smoothIterations', 'sharpness']),
-  sculpt: operation(['select', 'strokes']),
+  sculpt: operation(['select', 'strokes', 'symmetry']),
   shrinkwrap: operation(['select', 'target', 'translation', 'rotation', 'scale', 'mode', 'direction', 'offset', 'maxDistance', 'onMiss']),
   ...MODIFIER_OPERATIONS,
 });
 
 // Limits of the sculpt and shrinkwrap edits, and their vocabulary, as plain data.
-export const SCULPT_STROKE_TYPES = /* @__PURE__ */ Object.freeze(['inflate', 'displace', 'smooth']);
+export const SCULPT_STROKE_TYPES = /* @__PURE__ */ Object.freeze([
+  'inflate', 'displace', 'smooth', 'draw', 'clay', 'grab', 'pinch', 'crease', 'flatten', 'scrape', 'mask', 'smooth_mask',
+]);
+export const SCULPT_FALLOFF_TYPES = /* @__PURE__ */ Object.freeze(['smooth', 'sphere', 'sharp', 'linear', 'constant']);
+export const SCULPT_SYMMETRY_AXES = /* @__PURE__ */ Object.freeze(['x', 'y', 'z']);
 export const MAX_SCULPT_STROKES = 32;
 export const MAX_SCULPT_VISITS = 5_000_000;
 export const SHRINKWRAP_MODES = /* @__PURE__ */ Object.freeze(['nearest', 'project']);

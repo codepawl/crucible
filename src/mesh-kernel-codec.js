@@ -15,6 +15,7 @@ export const MESH_KERNEL_OPS = Object.freeze({
   REMESH: 8,
   UV_UNWRAP: 9,
   UV_PACK: 10,
+  SCULPT: 11,
 });
 
 const DOMAIN_ORDER = Object.freeze(['point', 'edge', 'face', 'corner']);
@@ -569,4 +570,79 @@ export function decodeUvPackResponse(responseBytes) {
   const utilization = reader.readFloat64();
   const mesh = readMeshSection(reader);
   return { mesh, islands, utilization };
+}
+
+const SCULPT_BRUSH_BYTES = Object.freeze({
+  inflate: 0,
+  displace: 1,
+  smooth: 2,
+  draw: 3,
+  clay: 4,
+  grab: 5,
+  pinch: 6,
+  crease: 7,
+  flatten: 8,
+  scrape: 9,
+  mask: 10,
+  smooth_mask: 11,
+});
+const SCULPT_FALLOFF_BYTES = Object.freeze({
+  smooth: 0,
+  sphere: 1,
+  sharp: 2,
+  linear: 3,
+  constant: 4,
+});
+
+export function encodeSculptRequest(mesh, strokes, { selectionMask = null, symmetry = [] } = {}) {
+  const hasSelection = selectionMask !== null && selectionMask !== undefined;
+  const selectionBytes = hasSelection
+    ? (selectionMask instanceof Uint8Array ? selectionMask : Uint8Array.from(selectionMask))
+    : null;
+  if (selectionBytes && selectionBytes.byteLength !== mesh.vertexCount) {
+    throw new RangeError('Sculpt selectionMask length must match mesh.vertexCount.');
+  }
+  const writer = new BinaryWriter(
+    128 + mesh.positions.byteLength + mesh.cornerVertices.byteLength * 2
+    + strokes.length * 66 + (selectionBytes ? selectionBytes.byteLength : 0),
+  );
+  writer.length = MESH_KERNEL_HEADER_BYTES;
+  writeMeshSection(writer, mesh);
+  let symmetryFlags = 0;
+  for (const axis of symmetry) {
+    if (axis === 'x') symmetryFlags |= 1;
+    else if (axis === 'y') symmetryFlags |= 2;
+    else if (axis === 'z') symmetryFlags |= 4;
+  }
+  writer.writeUint8(symmetryFlags);
+  writer.writeUint8(selectionBytes ? 1 : 0);
+  if (selectionBytes) {
+    writer.writeBytes(selectionBytes);
+  }
+  writer.writeUint32(strokes.length);
+  for (const stroke of strokes) {
+    writer.writeUint8(enumByte(SCULPT_BRUSH_BYTES, stroke.type, 'type'));
+    writer.writeUint8(enumByte(SCULPT_FALLOFF_BYTES, stroke.falloff ?? 'smooth', 'falloff'));
+    writer.writeFloat64(stroke.center[0]);
+    writer.writeFloat64(stroke.center[1]);
+    writer.writeFloat64(stroke.center[2]);
+    writer.writeFloat64(stroke.radius);
+    writer.writeFloat64(stroke.strength);
+    const vectorParam = stroke.type === 'displace' ? stroke.direction : (stroke.type === 'grab' ? stroke.delta : [0, 0, 0]);
+    writer.writeFloat64(vectorParam[0]);
+    writer.writeFloat64(vectorParam[1]);
+    writer.writeFloat64(vectorParam[2]);
+    writer.writeFloat64(stroke.type === 'crease' ? (stroke.pinch ?? 0.5) : 0);
+  }
+  return writer.finishFrame(MESH_KERNEL_OPS.SCULPT);
+}
+
+export function decodeSculptResponse(responseBytes) {
+  const reader = readResponseEnvelope(responseBytes);
+  const movedVertices = reader.readUint32();
+  const hasMask = reader.readUint8() !== 0;
+  const vertexCount = reader.readUint32();
+  const positions = reader.readTypedArray(Float32Array, vertexCount * 3, 4);
+  const mask = hasMask ? reader.readTypedArray(Float32Array, vertexCount, 4) : null;
+  return { movedVertices, positions, mask };
 }

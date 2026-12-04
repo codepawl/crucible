@@ -9,9 +9,11 @@ import { buildTriangleBvh, pointBoxDistance, setTriangleBvhAccelerator, traverse
 import { meshFromGeometry, createMeshData, deriveEdges, meshTags, TAG_PREFIX } from '../src/mesh.js';
 import { bevelEdges, edgeFaces, selectEdges, setBevelAccelerator } from '../src/mesh-bevel.js';
 import { decimateMesh, setDecimateAccelerator } from '../src/mesh-decimate.js';
+import { selectedVertices } from '../src/mesh-field-edits.js';
 import { recalculateNormals, setRecalcNormalsAccelerator } from '../src/mesh-normals.js';
 import { mergeByDistance, setMergeByDistanceAccelerator } from '../src/mesh-ops.js';
 import { remeshMesh, setRemeshAccelerator } from '../src/mesh-remesh.js';
+import { sculptMesh, setSculptAccelerator } from '../src/mesh-sculpt.js';
 import { setSubdivideAccelerator, subdivideMesh } from '../src/mesh-subdivide.js';
 import { setUvUnwrapAccelerator, unwrapUv } from '../src/mesh-uv.js';
 import { packUvIslands, projectUv, setUvPackAccelerator } from '../src/mesh-uv-project.js';
@@ -50,6 +52,7 @@ after(() => {
   setRemeshAccelerator(null);
   setUvUnwrapAccelerator(null);
   setUvPackAccelerator(null);
+  setSculptAccelerator(null);
 });
 
 function buildUnitCubeMesh({ withAttributes = false, invertFirstTwoFaces = false } = {}) {
@@ -259,6 +262,7 @@ test('triangle-bvh and mesh-subdivide accelerator hooks validate inputs before d
   setRemeshAccelerator(null);
   setUvUnwrapAccelerator(null);
   setUvPackAccelerator(null);
+  setSculptAccelerator(null);
 });
 
 test('built Native and WASM mesh kernels match JS geometry, attributes, BVH, weld, and normals when available', async () => {
@@ -559,6 +563,45 @@ test('built Native and WASM mesh kernels match JS geometry, attributes, BVH, wel
     const rsPack = kernel.packUvIslands(projectedCube, { shape: 'aabb', rotationMethod: 'axis_aligned', margin: 0.01 });
     assert.equal(rsPack.islands, jsPack.islands, `${name} pack islands`);
     assert.ok(rsPack.utilization > 0.4, `${name} pack utilization`);
+
+    const sculptSphere = meshFromGeometry(sphere(24, 12));
+    const sculptStrokes = [
+      { type: 'mask', center: [0, -1, 0], radius: 0.5, strength: 0.9, falloff: 'constant' },
+      { type: 'smooth_mask', center: [0, -1, 0], radius: 0.5, strength: 0.4, falloff: 'smooth' },
+      { type: 'inflate', center: [0, 1, 0], radius: 0.6, strength: 0.15, falloff: 'smooth' },
+      { type: 'displace', center: [1, 0, 0], radius: 0.5, strength: 0.12, direction: [1, 0, 0], falloff: 'sphere' },
+      { type: 'draw', center: [0, 0, 1], radius: 0.6, strength: 0.14, falloff: 'sharp' },
+      { type: 'clay', center: [0, 0, 1], radius: 0.6, strength: 0.1, falloff: 'linear' },
+      { type: 'grab', center: [0, 1, 0], radius: 0.5, strength: 0.5, delta: [0, 0.2, 0], falloff: 'smooth' },
+      { type: 'pinch', center: [0, 0, 1], radius: 0.45, strength: 0.2, falloff: 'sphere' },
+      { type: 'crease', center: [0, 0, 1], radius: 0.45, strength: -0.06, pinch: 0.5, falloff: 'smooth' },
+      { type: 'flatten', center: [0, 0, 1], radius: 0.5, strength: 0.4, falloff: 'linear' },
+      { type: 'scrape', center: [0, 0, 1], radius: 0.5, strength: 0.4, falloff: 'smooth' },
+      { type: 'smooth', center: [0, 0, 1], radius: 0.7, strength: 0.3, falloff: 'smooth' },
+    ];
+    const sculptSelectRule = { inside: { min: [-2, -0.5, -2], max: [2, 2, 2] } };
+    const sculptSelection = selectedVertices(sculptSphere, sculptSelectRule);
+    const jsSculpted = sculptMesh(sculptSphere, {
+      select: sculptSelectRule,
+      strokes: sculptStrokes,
+      symmetry: ['x'],
+    });
+    const rsSculpted = kernel.sculptMesh(sculptSphere, sculptStrokes, {
+      selectionMask: sculptSelection,
+      symmetry: ['x'],
+    });
+    assert.equal(rsSculpted.movedVertices, jsSculpted.movedVertices, `${name} sculpt movedVertices`);
+    let maxSculptDiff = 0;
+    for (let index = 0; index < rsSculpted.positions.length; index++) {
+      maxSculptDiff = Math.max(maxSculptDiff, Math.abs(rsSculpted.positions[index] - jsSculpted.mesh.positions[index]));
+    }
+    assert.ok(maxSculptDiff < 1e-4, `${name} sculpt positions diff ${maxSculptDiff}`);
+    assert.ok(rsSculpted.mask && jsSculpted.mesh.attributes.point.mask, `${name} sculpt mask returned`);
+    let maxMaskDiff = 0;
+    for (let index = 0; index < rsSculpted.mask.length; index++) {
+      maxMaskDiff = Math.max(maxMaskDiff, Math.abs(rsSculpted.mask[index] - jsSculpted.mesh.attributes.point.mask.data[index]));
+    }
+    assert.ok(maxMaskDiff < 1e-4, `${name} sculpt mask diff ${maxMaskDiff}`);
   }
 });
 
@@ -588,6 +631,15 @@ test('installNativeMeshKernelAccelerators routes dense bevel, mergeByDistance, n
   const jsUnwrapped = unwrapUv(denseSphere, { method: 'angle_based' });
   const projectedCylinder = projectUv(meshFromGeometry(cylinder(16, 0, 1)), { mode: 'cylinder', pack: false }).mesh;
   const jsPacked = packUvIslands(projectedCylinder, { shape: 'convex', rotationMethod: 'cardinal' });
+  const sculptEdits = {
+    strokes: [
+      { type: 'mask', center: [0, -1, 0], radius: 0.4, strength: 0.8, falloff: 'constant' },
+      { type: 'draw', center: [0, 1, 0], radius: 0.6, strength: 0.2, falloff: 'sphere' },
+      { type: 'grab', center: [1, 0, 0], radius: 0.5, strength: 1, delta: [0.25, 0, 0] },
+    ],
+    symmetry: ['x'],
+  };
+  const jsSculpt = sculptMesh(denseSphere, sculptEdits);
 
   const installed = installNativeMeshKernelAccelerators();
   assert.equal(installed, true);
@@ -599,6 +651,7 @@ test('installNativeMeshKernelAccelerators routes dense bevel, mergeByDistance, n
     const accelRemeshed = remeshMesh(denseSphere, { mode: 'voxel', resolution: 14 });
     const accelUnwrapped = unwrapUv(denseSphere, { method: 'angle_based' });
     const accelPacked = packUvIslands(projectedCylinder, { shape: 'convex', rotationMethod: 'cardinal' });
+    const accelSculpt = sculptMesh(denseSphere, sculptEdits);
     assert.equal(accelBevel.mesh.vertexCount, jsBevel.mesh.vertexCount);
     assert.equal(accelBevel.mesh.faceCount, jsBevel.mesh.faceCount);
     assert.ok(maxPositionDelta(accelBevel.mesh, jsBevel.mesh) < 1e-5);
@@ -615,6 +668,8 @@ test('installNativeMeshKernelAccelerators routes dense bevel, mergeByDistance, n
     assert.equal(accelUnwrapped.islands, jsUnwrapped.islands);
     assert.equal(accelUnwrapped.flipped, 0);
     assert.equal(accelPacked.islands, jsPacked.islands);
+    assert.equal(accelSculpt.movedVertices, jsSculpt.movedVertices);
+    assert.ok(maxPositionDelta(accelSculpt.mesh, jsSculpt.mesh) < 1e-4);
   } finally {
     setTriangleBvhAccelerator(null);
     setSubdivideAccelerator(null);
@@ -625,5 +680,6 @@ test('installNativeMeshKernelAccelerators routes dense bevel, mergeByDistance, n
     setRemeshAccelerator(null);
     setUvUnwrapAccelerator(null);
     setUvPackAccelerator(null);
+    setSculptAccelerator(null);
   }
 });

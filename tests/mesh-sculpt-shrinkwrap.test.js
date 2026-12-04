@@ -108,13 +108,46 @@ test('the shared stroke maths still serves sculptGeometry', () => {
   assert.throws(() => sculptGeometry(triangle, [{ type: 'smooth', center: [0, 0, 0], radius: 1, strength: 2 }]), RangeError);
 });
 
+test('sculpt supports draw, clay, grab, pinch, crease, flatten, scrape, mask, smooth_mask, falloffs and symmetry', () => {
+  const mesh = sphere(24, 12);
+  const outcome = run(mesh, [{
+    op: 'sculpt',
+    symmetry: ['x'],
+    strokes: [
+      { type: 'draw', center: [0, 0, 1], radius: 0.5, strength: 0.2, falloff: 'sphere' },
+      { type: 'clay', center: [0, 0, 1], radius: 0.6, strength: 0.15, falloff: 'linear' },
+      { type: 'grab', center: [1, 0, 0], radius: 0.4, strength: 1, delta: [0.3, 0, 0], falloff: 'constant' },
+      { type: 'pinch', center: [0, 0, 1], radius: 0.5, strength: 0.25, falloff: 'sharp' },
+      { type: 'crease', center: [0, 0, 1], radius: 0.5, strength: -0.08, pinch: 0.6 },
+      { type: 'flatten', center: [0, 0, 1], radius: 0.6, strength: 0.5 },
+      { type: 'scrape', center: [0, 0, 1], radius: 0.6, strength: 0.5 },
+      { type: 'mask', center: [0, 0, -1], radius: 0.5, strength: 1, falloff: 'constant' },
+      { type: 'smooth_mask', center: [0, 0, -1], radius: 0.5, strength: 0.25 },
+      { type: 'inflate', center: [0, 0, -1], radius: 0.3, strength: 0.4 },
+    ],
+  }]);
+  validateTopology(editMesh(outcome.mesh));
+  assert.ok(outcome.results[0].movedVertices > 0);
+  const bottom = outcome.mesh.vertexCount - 1;
+  assert.ok(outcome.mesh.attributes.point.mask, 'mask strokes persist point attribute mask');
+  assert.ok(outcome.mesh.attributes.point.mask.data[bottom] > 0.7);
+  assert.ok(radiusOf(outcome.mesh, bottom) < 1.15, 'masked bottom pole stays mostly frozen');
+  let maxPositiveX = -Infinity;
+  let minNegativeX = Infinity;
+  for (let vertex = 0; vertex < outcome.mesh.vertexCount; vertex++) {
+    maxPositiveX = Math.max(maxPositiveX, outcome.mesh.positions[vertex * 3]);
+    minNegativeX = Math.min(minNegativeX, outcome.mesh.positions[vertex * 3]);
+  }
+  assert.ok(maxPositiveX > 1.25 && Math.abs(maxPositiveX + minNegativeX) < 1e-4, 'X symmetry moves both poles');
+});
+
 test('sculpt refuses hostile strokes before running them', () => {
   const stroke = { type: 'inflate', center: [0, 0, 1], radius: 0.5, strength: 0.1 };
   const bad = [
     { strokes: [] },
     { strokes: Array.from({ length: 33 }, () => stroke) },
     { strokes: 'inflate' },
-    { strokes: [{ ...stroke, type: 'pinch' }] },
+    { strokes: [{ ...stroke, type: 'nonexistent' }] },
     { strokes: [{ ...stroke, radius: 0 }] },
     { strokes: [{ ...stroke, radius: -1 }] },
     { strokes: [{ ...stroke, strength: Number.NaN }] },
@@ -124,9 +157,13 @@ test('sculpt refuses hostile strokes before running them', () => {
     { strokes: [{ ...stroke, direction: [0, 0, 1] }] },
     { strokes: [{ type: 'displace', center: [0, 0, 1], radius: 1, strength: 1 }] },
     { strokes: [{ type: 'displace', center: [0, 0, 1], radius: 1, strength: 1, direction: [0, 0, 0] }] },
+    { strokes: [{ type: 'grab', center: [0, 0, 1], radius: 1, strength: 1 }] },
+    { strokes: [{ ...stroke, type: 'crease', pinch: 1.5 }] },
+    { strokes: [{ ...stroke, falloff: 'bell' }] },
     { strokes: [{ type: 'smooth', center: [0, 0, 1], radius: 1, strength: 1.5 }] },
     { strokes: [{ ...stroke, extra: 1 }] },
     { strokes: [null] },
+    { strokes: [stroke], symmetry: ['w'] },
     { strokes: [stroke], alsoThis: true },
   ];
   for (const edit of bad) assert.throws(() => normalizeMeshEdits([{ op: 'sculpt', ...edit }]), /Mesh edit 0|does not take|edits\[0\]\./, JSON.stringify(edit).slice(0, 80));

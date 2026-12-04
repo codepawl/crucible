@@ -245,7 +245,7 @@ export const MESH_SHAPE_KEY_NOTES = Object.freeze({
 
 // Organic shaping edits. Details stay here so the tool schemas stay small.
 export const MESH_SCULPT_NOTES = Object.freeze({
-  sculpt: 'strokes run in order on the vertices of the selected faces; a tag confines them. A stroke has type inflate (along the vertex normal), displace (along direction, needed) or smooth (strength 0-1), center and radius, strength in mesh units. Falloff is smooth to zero at the radius.',
+  sculpt: 'strokes run in order on the vertices of the selected faces; a tag confines them, and optional symmetry mirrors across ["x","y","z"]. A stroke has type (inflate, displace +direction, smooth, draw, clay, grab +delta, pinch, crease +pinch, flatten, scrape, mask, smooth_mask), center, radius, strength and optional falloff (smooth, sphere, sharp, linear, constant). Mask strokes freeze vertices in mesh.attributes.point.mask.',
   shrinkwrap: 'target is a primitive record placed by translation, rotation and scale. mode nearest (default) moves each selected vertex to the closest point; project moves it along direction (needed) to the first hit. offset (0) stands it off along the normal. maxDistance limits the search; onMiss error (default) or keep. For a decal, use enough grid cells, then solidify.',
 });
 

@@ -1,5 +1,5 @@
 import { recomputeNormals } from './geometry-normals.js';
-import { finite, prepareStrokes, applyStroke } from './sculpt-strokes.js';
+import { finite, prepareStrokes, expandSymmetryStrokes, applyStroke } from './sculpt-strokes.js';
 
 function limit(value, maximum, name) {
   if (!Number.isSafeInteger(value) || value < 1 || value > maximum) {
@@ -54,7 +54,7 @@ function positionGroups(geometry, count, smooth) {
     if (groupId === undefined) {
       groupId = groups.length;
       lookup.set(key, groupId);
-      groups.push({ point, normal: [0, 0, 0], neighbors: smooth ? new Set() : null });
+      groups.push({ point, normal: [0, 0, 0], neighbors: smooth ? new Set() : null, mask: 0 });
     }
     groupIds[vertex] = groupId;
     for (let axis = 0; axis < 3; axis++) groups[groupId].normal[axis] += geometry.normals[offset + axis];
@@ -107,7 +107,7 @@ function validateResult(source, result) {
 
 /** Apply serializable construction-time brush strokes without mutating the source. */
 export function sculptGeometry(geometry, strokes, {
-  maxVertices = 250_000, maxTriangles = 500_000, maxStrokes = 256, maxVertexVisits = 20_000_000,
+  maxVertices = 250_000, maxTriangles = 500_000, maxStrokes = 256, maxVertexVisits = 20_000_000, symmetry = [],
 } = {}) {
   limit(maxVertices, 1_000_000, 'maxVertices');
   limit(maxTriangles, 2_000_000, 'maxTriangles');
@@ -116,7 +116,7 @@ export function sculptGeometry(geometry, strokes, {
   const count = validateGeometry(geometry, maxVertices, maxTriangles);
   if (!Array.isArray(strokes) || strokes.length > maxStrokes) throw new RangeError('Strokes exceed maxStrokes or are not an array.');
   if (count * strokes.length > maxVertexVisits) throw new RangeError('Sculpting exceeds maxVertexVisits; split or reduce the strokes.');
-  const prepared = prepareStrokes(strokes);
+  const expanded = expandSymmetryStrokes(prepareStrokes(strokes), symmetry);
   const result = {
     positions: new Float32Array(geometry.positions),
     normals: new Float32Array(geometry.normals),
@@ -125,12 +125,13 @@ export function sculptGeometry(geometry, strokes, {
   for (const channel of ['uvs', 'colors']) {
     if (geometry[channel]) result[channel] = new Float32Array(geometry[channel]);
   }
-  if (!prepared.some(stroke => stroke.strength !== 0)) {
+  if (!expanded.some(stroke => stroke.strength !== 0)) {
     validateResult(geometry, result);
     return result;
   }
-  const { groups, groupIds } = positionGroups(geometry, count, prepared.some(stroke => stroke.type === 'smooth'));
-  for (const stroke of prepared) applyStroke(groups, stroke);
+  const needsNeighbors = expanded.some(stroke => stroke.type === 'smooth' || stroke.type === 'smooth_mask');
+  const { groups, groupIds } = positionGroups(geometry, count, needsNeighbors);
+  for (const stroke of expanded) applyStroke(groups, stroke);
   for (let vertex = 0; vertex < count; vertex++) result.positions.set(groups[groupIds[vertex]].point, vertex * 3);
   validateResult(geometry, result);
   result.normals = recomputeNormals(geometry, result.positions);

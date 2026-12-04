@@ -120,4 +120,39 @@ test('a stroke field the sculpt does not know, or a direction on a stroke that i
   assert.throws(() => sculptGeometry(plane(), [{ ...stroke, radious: 3 }]), /does not take "radious"/);
   assert.throws(() => sculptGeometry(plane(), [{ ...stroke, direction: [0, 0, 1] }]), /inflate stroke does not take "direction"/);
   assert.throws(() => sculptGeometry(plane(), [{ ...stroke, type: 'smooth', direction: [0, 0, 1] }]), /smooth stroke does not take/);
+  assert.throws(() => sculptGeometry(plane(), [{ ...stroke, type: 'grab' }]), /delta/);
+  assert.throws(() => sculptGeometry(plane(), [{ ...stroke, type: 'grab', delta: [1, 0, 0], direction: [0, 0, 1] }]), /grab stroke does not take "direction"/);
+  assert.throws(() => sculptGeometry(plane(), [{ ...stroke, type: 'crease', pinch: 1.5 }]), /pinch/);
+  assert.throws(() => sculptGeometry(plane(), [{ ...stroke, falloff: 'bell' }]), /falloff/);
+});
+
+test('sculptGeometry supports grab, pinch, draw, clay, crease, flatten, scrape, mask, smooth_mask, falloffs, and symmetry', () => {
+  const source = sphere(16, 12);
+  const drawn = sculptGeometry(source, [{ type: 'draw', center: [0, 1, 0], radius: 0.6, strength: 0.15, falloff: 'sphere' }]);
+  assert.ok(drawn.positions[1] > 1.14);
+
+  const grabbed = sculptGeometry(source, [{ type: 'grab', center: [0, 1, 0], radius: 0.5, strength: 0.5, delta: [0, 0.4, 0], falloff: 'linear' }]);
+  assert.ok(Math.abs(grabbed.positions[1] - 1.2) < 1e-6);
+
+  const symResult = sculptGeometry(source, [{ type: 'grab', center: [1, 0, 0], radius: 0.4, strength: 1, delta: [0.25, 0, 0], falloff: 'constant' }], { symmetry: ['x'] });
+  const maxPosX = Math.max(...Array.from({ length: symResult.positions.length / 3 }, (_, vertex) => symResult.positions[vertex * 3]));
+  const minPosX = Math.min(...Array.from({ length: symResult.positions.length / 3 }, (_, vertex) => symResult.positions[vertex * 3]));
+  assert.ok(maxPosX > 1.2 && Math.abs(maxPosX + minPosX) < 1e-5);
+
+  const masked = sculptGeometry(source, [
+    { type: 'mask', center: [0, 1, 0], radius: 0.6, strength: 1, falloff: 'constant' },
+    { type: 'smooth_mask', center: [0, 1, 0], radius: 0.6, strength: 0.2 },
+    { type: 'inflate', center: [0, 1, 0], radius: 0.3, strength: 0.25 },
+  ]);
+  assert.ok(masked.positions[1] < 1.15, 'masked pole stays protected during batch');
+
+  const pinched = sculptGeometry(source, [{ type: 'pinch', center: [0, 1, 0], radius: 0.5, strength: 0.3, falloff: 'sharp' }]);
+  const creased = sculptGeometry(source, [{ type: 'crease', center: [0, 1, 0], radius: 0.5, strength: -0.1, pinch: 0.4 }]);
+  const clayed = sculptGeometry(source, [{ type: 'clay', center: [0, 1, 0], radius: 0.6, strength: 0.15 }]);
+  const flattened = sculptGeometry(clayed, [{ type: 'flatten', center: [0, 1, 0], radius: 0.6, strength: 0.8 }]);
+  const scraped = sculptGeometry(clayed, [{ type: 'scrape', center: [0, 1, 0], radius: 0.6, strength: 0.5 }]);
+  assert.ok(pinched.positions.length === source.positions.length);
+  assert.ok(creased.positions.length === source.positions.length);
+  assert.ok(flattened.positions.length === source.positions.length);
+  assert.ok(scraped.positions.length === source.positions.length);
 });
