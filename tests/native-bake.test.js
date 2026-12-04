@@ -6,8 +6,12 @@ import { gpuBakeKernels } from '../src/agent-bake-gpu.js';
 import { buildTraceScene } from '../src/path-tracer-scene.js';
 import * as pack from '../src/path-tracer-gpu-pack.js';
 import { isNativeTimeLimitError, traceTexelsNative } from '../scripts/agent-native-trace.mjs';
+import { applyFlattenedLightTracingCaustics, exportNativeSceneTables } from '../scripts/native-bake-page.js';
+import { createCamera } from '../src/path-tracer.js';
 import { cookModule, cookTest } from './support/cook.js';
 
+const { buildNativeInput } = (await cookModule('pack-input')) ?? {};
+const { buildJobNativeInput, buildFlattenedJobNativeInput } = (await cookModule('job-input')) ?? {};
 const { buildNativeTexelInput } = (await cookModule('pack-input')) ?? {};
 
 const cube = box(0, 1);
@@ -86,4 +90,34 @@ test('only the native time limit error is a clean failure', () => {
 test('a host that offers the native tracer gives the page bake kernels even without WebGL2', () => {
   assert.equal(gpuBakeKernels(), undefined);
   assert.equal(typeof gpuBakeKernels({ texelTracer: async () => ({}) }).lightBake.compute, 'function');
+});
+
+test('applyFlattenedLightTracingCaustics sets KernelParamsV2 flags and photon count and rejects invalid modes (#1715)', () => {
+  const kernelParams = new Uint8Array(340);
+  const input = { kernelParams };
+  applyFlattenedLightTracingCaustics(input, { caustics: 'light-tracing', causticPhotons: 12 });
+  const view = new DataView(kernelParams.buffer);
+  assert.equal(view.getUint32(32, true), 16384);
+  assert.equal(view.getUint32(332, true), 12);
+  assert.throws(() => applyFlattenedLightTracingCaustics({ kernelParams: new Uint8Array(340) }, { caustics: 'light-tracing', causticPhotons: 0 }), /causticPhotons/);
+  const orthoParams = new Uint8Array(340);
+  new DataView(orthoParams.buffer).setUint32(32, 8, true);
+  assert.throws(() => applyFlattenedLightTracingCaustics({ kernelParams: orthoParams }, { caustics: 'light-tracing', causticPhotons: 1 }), /orthographic/);
+  const adaptiveParams = new Uint8Array(340);
+  new DataView(adaptiveParams.buffer).setUint32(32, 16, true);
+  assert.throws(() => applyFlattenedLightTracingCaustics({ kernelParams: adaptiveParams }, { caustics: 'light-tracing', causticPhotons: 1 }), /adaptive sampling/);
+});
+
+cookTest('exportNativeSceneTables sets caustic light-tracing bits for instanced and flattened packs and rejects legacy kernel (#1715)', () => {
+  const camera = createCamera({ eye: [0, 1.5, 4], target: [0, 0.5, 0], fov: 45 }, 64, 64);
+  const environment = { keyColor: [0, 0, 0], lightDirection: [0, 1, 0], pointLights: lamp.pointLights };
+  const modules = { buildTraceScene, resolveTexture: () => null, buildNativeInput, buildJobNativeInput, buildFlattenedJobNativeInput, pack };
+  for (const instancing of [false, true]) {
+    const exported = exportNativeSceneTables({ parts: room, environment, camera, options: { width: 64, height: 64, bounces: 4, seed: 1, samples: 4, fireflyClamp: 20, caustics: 'light-tracing', causticPhotons: 9 }, kernel: 'cycles', instancing, modules });
+    const bytes = Uint8Array.from(Buffer.from(exported.tables.kernelParams, 'base64'));
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    assert.notEqual(view.getUint32(32, true) & 16384, 0, `instancing=${instancing} sets caustic light-tracing flag`);
+    assert.equal(view.getUint32(332, true), 9, `instancing=${instancing} writes causticPhotons`);
+  }
+  assert.throws(() => exportNativeSceneTables({ parts: room, environment, camera, options: { width: 64, height: 64, caustics: 'light-tracing' }, kernel: 'legacy', instancing: false, modules }), /requires kernel "cycles"/);
 });

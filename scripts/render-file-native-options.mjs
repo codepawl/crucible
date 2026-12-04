@@ -16,6 +16,8 @@ Usage: node scripts/render-file-native.mjs --config <scene.json> --out <prefix> 
   --seed <n>                noise seed, 0 to 2147483647 (default 1)
   --max-seconds <n>         wall-clock limit of the trace, 1 to 86400 (default 600)
   --denoise oidn|atrous|none  (default oidn, which falls back to atrous when OIDN is missing)
+  --caustics off|light-tracing  opt-in light-traced refractive caustics on the cycles kernel (default off)
+  --caustic-photons <1..64>     light paths per pixel sample with --caustics light-tracing (default 1)
   --write-raw               also write <prefix>.raw.png and <prefix>.raw.linear.f32 before denoising
   --camera <camera.json>    eye, target and verticalFovDegrees (or fov) replace the camera of the scene description
   --instancing              keep repeated geometry as instances
@@ -29,9 +31,10 @@ Usage: node scripts/render-file-native.mjs --config <scene.json> --out <prefix> 
 Exit code 2 means the native addon is not built; 1 is any other failure.`;
 
 const VALUE_FLAGS = new Set(['--config', '--out', '--width', '--height', '--samples', '--bounces', '--seed', '--time', '--max-seconds', '--denoise',
-  '--camera', '--chrome', '--list-parts', '--hide-parts', '--patch-materials']);
+  '--caustics', '--caustic-photons', '--camera', '--chrome', '--list-parts', '--hide-parts', '--patch-materials']);
 const SWITCH_FLAGS = new Set(['--instancing', '--software-gl', '--write-raw', '--help', '-h']);
 const DENOISERS = ['oidn', 'atrous', 'none'];
+const CAUSTIC_MODES = ['off', 'light-tracing'];
 
 /** Thrown when the Cook package or its built addon is missing; the command exits with code 2 for it. */
 export class MissingAddonError extends Error {
@@ -135,6 +138,13 @@ export function parseArguments(argumentList) {
   if (!config || !outputPrefix) throw new RangeError('Pass --config <scene.json> and --out <prefix>. Run with --help to see the options.');
   const denoise = readOption(argumentList, '--denoise', 'oidn');
   if (!DENOISERS.includes(denoise)) throw new RangeError(`Option --denoise must be oidn, atrous or none, got "${denoise}".`);
+  const caustics = readOption(argumentList, '--caustics', 'off');
+  if (!CAUSTIC_MODES.includes(caustics)) throw new RangeError(`Option --caustics must be off or light-tracing, got "${caustics}".`);
+  const hasPhotonFlag = argumentList.includes('--caustic-photons');
+  if (hasPhotonFlag && caustics !== 'light-tracing') {
+    throw new RangeError('Option --caustic-photons requires --caustics light-tracing.');
+  }
+  const causticPhotons = hasPhotonFlag ? readIntegerOption(argumentList, '--caustic-photons', 1, 1, 64) : 1;
   const cameraPath = readOption(argumentList, '--camera');
   return {
     help: false,
@@ -148,6 +158,8 @@ export function parseArguments(argumentList) {
     clipSeconds: readSecondsOption(argumentList, '--time', 0),
     maxSeconds: readIntegerOption(argumentList, '--max-seconds', 600, 1, 86400),
     denoise,
+    caustics,
+    causticPhotons,
     writeRaw: argumentList.includes('--write-raw'),
     camera: cameraPath === undefined ? null : readCameraFile(cameraPath),
     instancing: argumentList.includes('--instancing'),

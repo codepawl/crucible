@@ -1155,7 +1155,7 @@ A glass material with `dispersion` above 0 (`20 / Abbe number`, Blender 5.3's Pr
 | :--- | :--- | :--- |
 | `prism-view` | a prism in front of a row of thin bright slits on black: each slit seen through the glass is a spectrum | measured |
 | `gem` | a round brilliant gem on black under four small lights | measured |
-| `prism-floor` | a prism lying under a small sun over a grey floor: the rainbow on the floor | not resolved: it is a caustic, which Cook does not trace smoothly yet (#1715) |
+| `prism-floor` | a prism lying under a small sun over a grey floor: the rainbow on the floor | resolved on demand with `caustics: "light-tracing"` (`cook#52`, `#1715`); with `caustics: "off"` it needs very high sample counts |
 
 `[measured]` on an RTX 3060 at 256 samples: the prism and gem views take Cook 3.1 to 4.5 s against Cycles 1.0 to 1.8 s, and with the signed spectral weights (codepawl/cook#53) the prism view's fringe saturation is 0.94 times Cycles' and its mean colour is within 0.2%. The numbers and the 1080p times (8.6 s at 64 samples, 34.1 s at 256, 138 s at 1024) are in [path-tracer.md](path-tracer.md#dispersion-issue-1714), and the pictures are in the pull request that landed the field (#1764).
 
@@ -1746,7 +1746,7 @@ To split a gap between Cook and Cycles, switch the same feature off on both side
 | --- | --- | --- |
 | `--filter-glossy 0` of `trace-native.mjs` (`1.0` is the default) | `--cycles-property filter_glossy=0` (Blender's own name is `blur_glossy`; both work) | Yes: both widen glossy lobes after a bounce that spread the light |
 | `--clamp-direct N` / `--clamp-indirect N` of `trace-native.mjs` | `--cycles-property sample_clamp_direct=N` / `sample_clamp_indirect=N` (`0` is off) | Same idea; compare the clamp value, not the name |
-| none (Cook has no caustics switch) | `--cycles-property caustics_reflective=false` / `caustics_refractive=false` | Cycles only |
+| `caustics: "light-tracing"` (`causticPhotons`, `cook#52`, `#1715`) | `--cycles-property caustics_reflective=false` / `caustics_refractive=false` | Opt-in light-traced refractive/mirror caustics on Cook (`off` by default) vs disabling caustics in Cycles |
 | `--direct-lighting bsdf-only` on emissive triangles | `--emission-sampling off` (emissive materials leave next event estimation, so only bounce rays find them) | Yes for emissive meshes; `[inferred]`, not rendered yet |
 | `--direct-lighting bsdf-only` on point, spot and area lights | none | No: Cook ignores it for point and spot lights |
 | `--direct-lighting nee-only` on emissive triangles | none | No exact pair: Cycles cannot hide an emitter from bounce rays and still light the scene with it, because `visible_diffuse` and `visible_glossy` hide the whole object, geometry included |
