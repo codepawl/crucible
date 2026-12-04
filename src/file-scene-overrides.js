@@ -270,6 +270,14 @@ export function reportFileSceneWarnings(warnings, log = console.warn) {
   }
 }
 
+/** Returns true when a scene file's lights need the `light-shapes` addon (area light shadows or IES profiles). */
+export function needsLightShapesForEnvironment(environment) {
+  const areaNeedsShapes = Boolean(environment?.areaLights?.some(light => Boolean(light?.castShadow || light?.ies)));
+  const spotNeedsShapes = Boolean(environment?.spotLights?.some(light => Boolean(light?.ies)));
+  const pointNeedsShapes = Boolean(environment?.pointLights?.some(light => Boolean(light?.ies)));
+  return areaNeedsShapes || spotNeedsShapes || pointNeedsShapes;
+}
+
 /**
  * Logs glTF decode warnings (such as maxTexturePixels downscaling or mesh repairs) so `--scene file` runs never drop them silently.
  */
