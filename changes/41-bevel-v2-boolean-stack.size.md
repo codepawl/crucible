@@ -1,6 +1,0 @@
-- entry:mesh: Full Bevel v2 (superellipse spacing, quad-grid and cutoff corners, vertex bevel, offset types, miters, edge weights and seam/sharp markings) clearing all Blender bevel fixture differences.
-- entry:wireframe-pass: Includes shared mesh bevel entry via `src/mesh.js` for Bevel v2.
-- entry:game: Includes shared mesh bevel entry via scene geometry helpers for Bevel v2.
-- scene:agent-scene: Validates referenced cutter dependencies and cycles on `boolean` stack nodes.
-- scene:agent-scene+lazy: Includes Bevel v2 and stack boolean evaluation in the lazy mesh recipe chunk.
-- goal:agent-scene: Adds 84 B gzip to validate cutter geometry dependencies and cycles on `boolean` modifier stack nodes.

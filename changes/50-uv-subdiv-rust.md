@@ -1,1 +1,0 @@
-- Add Rust/WASM UV unwrap (`conformal`/ABF++) and exact packing (`aabb`/`convex`/`concave`), `uv_project` `smart` mode, `uv_warp` modifier, and full `subdivide` (`simple`, `boundarySmooth`, `uvSmooth`) options (#50, #39).

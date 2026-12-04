@@ -1,1 +1,0 @@
-- Add zero-dependency Node host bridge `bin/crucible-studio-bridge.mjs` (`createStudioAgentBridge`) connecting Studio `agentChat` to `crucible agent --events` with `onSceneUpdated`, `selectModel`, `retry`, and `stop` (#2851), and update `scripts/studio-layout-audit.mjs` for custom tooltips.

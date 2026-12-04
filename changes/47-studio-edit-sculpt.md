@@ -1,1 +1,0 @@
-- Lift Studio edit limits, add edge snapping, hard-surface Edit Mode tools, and lazy Interactive Sculpt Mode.

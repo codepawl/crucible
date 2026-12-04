@@ -1,1 +1,0 @@
-- Added `mark_edge` (persistent `seam`, `sharp`, `crease`, and `bevel_weight` edge attributes consumed by `uv_unwrap`, `subdivide`, `bevel`, and corner normals), `slide`, `rip`, `spin`, `connect_verts`, `knife_project` (`through` and `close`), and `recalc_normals` (with Rust/WASM `OP_RECALC_NORMALS` acceleration).

@@ -1,1 +1,0 @@
-- Added Rust/WASM PBVH sculpt engine (`OP_SCULPT = 11`) with sphere-AABB culling and leaf refit plus full brush parity (`draw`, `clay`, `grab`, `pinch`, `crease`, `flatten`, `scrape`, `mask`, `smooth_mask`), five falloff curves, and X/Y/Z symmetry (`#47`).

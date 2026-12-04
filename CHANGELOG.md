@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.25.0
+
+- Wire Cook `caustics: "light-tracing"` and `causticPhotons` (`1` to `64`) through render jobs, `render-file-native`, MCP `scene_render_submit`, and `docs/path-tracer.md`. (#1715)
+- Load the `light-shapes` addon automatically in headless scene files when `areaLights` enables `castShadow` or a light sets `ies`. (#2765)
+- Add zero-dependency Node host bridge `bin/crucible-studio-bridge.mjs` (`createStudioAgentBridge`) connecting Studio `agentChat` to `crucible agent --events` with `onSceneUpdated`, `selectModel`, `retry`, and `stop` (#2851), and update `scripts/studio-layout-audit.mjs` for custom tooltips.
+- Accelerate Node `bakeGasSim` and `add-explosion` fluid simulation with an optional zero-dependency Rust binary (`npm run build:gas-sim-rs`) wired automatically with exact solver parity and JS fallback.
+- Surface normalized per-1M-token model pricing in `crucible providers models`, report `freeModelsCount` plus `fastestReady`/`cheapestFree` recommendations in `crucible providers test --all`, track gateway-reported `costUsd` in `crucible agent`, and document partner quick-start setups in `docs/cli-agent.md`.
+- Add Rust/WASM `decimate` and `remesh` accelerators plus `planar`/`unsubdivide` decimation modes and `blocks`/`smooth`/`sharp` remesh modes (Part of #40).
+- Upgraded `bevel` with superellipse chord spacing, quad-grid and cutoff corner fills, vertex beveling (`affect: 'vertices'`), `offsetType` modes, `miterOuter`/`miterInner`/`spread`, `loopSlide`, `useWeights`, and `markSeam`/`markSharp` edge markings, accelerated `bevelEdges` and `mergeByDistance` in the Rust/WASM mesh kernel, and enabled non-destructive `boolean` nodes in the modifier stack.
+- Added `mark_edge` (persistent `seam`, `sharp`, `crease`, and `bevel_weight` edge attributes consumed by `uv_unwrap`, `subdivide`, `bevel`, and corner normals), `slide`, `rip`, `spin`, `connect_verts`, `knife_project` (`through` and `close`), and `recalc_normals` (with Rust/WASM `OP_RECALC_NORMALS` acceleration).
+- Add parity features for six mesh modifiers (`shrinkwrap` scene targets, modes, wrap modes, and stack support; spline `lattice` curves and groups; `skin` manifold branch solver; `mask` modifier; `weighted_normal` angle, sharp, strength, and group options; and `data_transfer`). (#42, #47)
+- Add first-class `pivot` support on scene nodes across scene compilation, `set-node`, relations, `apply-transform`/`set-origin`, MCP schema, and Studio parenting and gizmo pivots. (#46)
+- Added Rust/WASM PBVH sculpt engine (`OP_SCULPT = 11`) with sphere-AABB culling and leaf refit plus full brush parity (`draw`, `clay`, `grab`, `pinch`, `crease`, `flatten`, `scrape`, `mask`, `smooth_mask`), five falloff curves, and X/Y/Z symmetry (`#47`).
+- Lift Studio edit limits, add edge snapping, hard-surface Edit Mode tools, and lazy Interactive Sculpt Mode.
+- Add Rust/WASM UV unwrap (`conformal`/ABF++) and exact packing (`aabb`/`convex`/`concave`), `uv_project` `smart` mode, `uv_warp` modifier, and full `subdivide` (`simple`, `boundarySmooth`, `uvSmooth`) options (#50, #39).
+- Add optional zero-dependency Rust & WASM mesh kernel (`build:mesh-kernel-rs`, `CMSH0001`) accelerating BVH builds and Catmull-Clark subdivision with BMesh persistent edge attributes (`sharp`, `seam`, `crease`, `bevel_weight`), consistent outward normal recalculation, distance welding, and automatic JS fallback
+
 ## 0.24.0
 
 - Add pluggable AI provider routing, OpenAI-compatible Chat Completions transport alongside Anthropic Messages, automatic retry and failover chains, and the `crucible providers` CLI (#3659).

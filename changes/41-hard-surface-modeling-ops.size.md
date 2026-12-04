@@ -1,6 +1,0 @@
-- entry:mesh: Exports recalculateNormals, markEdges, slideElements, ripElements, spinGeometry, and connectVertices from src/mesh.js (+7714 B gzip).
-- entry:wireframe-pass: Imports mesh utilities from src/mesh.js, pulling in the new hard-surface ops (+7722 B gzip).
-- scene:agent-scene: Registers recalc_normals in MODIFIER_OPERATIONS, adds mark_edge/slide/rip/spin/connect_verts and knife through/close in MESH_EDIT_OPERATIONS, and falls back to stored seams in unwrapUv (+158 B gzip).
-- scene:agent-scene+lazy: Includes the lazy hard-surface modeling module alongside existing mesh edit ops (+7742 B gzip).
-- goal:agent-scene: Keeps scene capability metadata and UV seam fallback aligned with the new hard-surface modeling ops (+158 B gzip; entry:core remains +0 B).
-- tool:mesh_edit: Adds mark_edge, slide, rip, spin, and connect_verts plus knife_project through/close parameters to mesh_edit (+66 B, 2 B over default allowance).
