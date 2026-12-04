@@ -1,0 +1,3 @@
+- scene:agent-scene: Adds first-class node `pivot` field validation, recipe serialization, and local matrix pivot conjugation in `worldMatrixAt` (#46).
+- scene:agent-scene+lazy: Lazy agent-scene modules now include pivot conjugation and compensation across `agent-apply-transform` and `agent-relations` (#46).
+- goal:agent-scene: Eager node `pivot` parsing and `localMatrixWithPivot` helper add 104 B gzip to `scene:agent-scene` while keeping `entry:core` at +0 B (#46).

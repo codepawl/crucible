@@ -361,6 +361,11 @@ function worldMatrixOf(nodeId, nodesById, cache) {
   }
   const node = nodesById.get(nodeId);
   const local = mat4.fromRotationTranslationScale(mat4.create(), node.rotation, node.translation, node.scale);
+  if (node.pivot) {
+    for (let axis = 0; axis < 3; axis++) {
+      local[12 + axis] += node.pivot[axis] - local[axis] * node.pivot[0] - local[4 + axis] * node.pivot[1] - local[8 + axis] * node.pivot[2];
+    }
+  }
   const world = node.parent !== null && nodesById.has(node.parent)
     ? mat4.multiply(local, worldMatrixOf(node.parent, nodesById, cache), local)
     : local;
@@ -509,6 +514,11 @@ function solveConnectRelation({ node, nodeIndex, relation, target, targetWorld, 
   node.rotation = [localRotation[0], localRotation[1], localRotation[2], localRotation[3]];
 
   const localWithoutTranslation = mat4.fromRotationTranslationScale(mat4.create(), node.rotation, [0, 0, 0], node.scale);
+  if (node.pivot) {
+    for (let axis = 0; axis < 3; axis++) {
+      localWithoutTranslation[12 + axis] += node.pivot[axis] - localWithoutTranslation[axis] * node.pivot[0] - localWithoutTranslation[4 + axis] * node.pivot[1] - localWithoutTranslation[8 + axis] * node.pivot[2];
+    }
+  }
   const worldWithoutTranslation = mat4.multiply(mat4.create(), parentWorld, localWithoutTranslation);
   const worldSelfPortAtOrigin = vec3.transformMat4(vec3.create(), selfPort.position, worldWithoutTranslation);
   const offset = relation.offset ?? 0;

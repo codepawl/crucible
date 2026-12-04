@@ -27,13 +27,14 @@ function geometryOf(recipe, nodeId) {
 const AT_REST = Object.freeze({ location: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] });
 const NODE_FIELD_OF_PART = Object.freeze({ location: 'translation', rotation: 'rotation', scale: 'scale' });
 
-/** True when the node has something to fold in for one of the parts: a location, a turn or a scale that is not at rest. */
+/** True when the node has something to fold in for one of the parts: a location (or pivot), a turn or a scale that is not at rest. */
 function hasTransformToApply(recipe, nodeId, parts) {
   const node = recipe.nodes.find(candidate => candidate.id === nodeId);
   return parts.some(part => {
     const value = node?.[NODE_FIELD_OF_PART[part]] ?? AT_REST[part];
     const turnedByNegative = part === 'rotation' && value[3] < 0 && value.slice(0, 3).every(component => component === 0);
-    return !turnedByNegative && value.some((component, index) => component !== AT_REST[part][index]);
+    const hasLocationPivot = part === 'location' && (node?.pivot ?? AT_REST.location).some(component => component !== 0);
+    return hasLocationPivot || (!turnedByNegative && value.some((component, index) => component !== AT_REST[part][index]));
   });
 }
 

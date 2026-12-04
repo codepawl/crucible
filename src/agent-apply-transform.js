@@ -96,6 +96,7 @@ function readTransform(node) {
     translation: vec3.fromValues(...(node.translation ?? [0, 0, 0])),
     rotation: quat.normalize(quat.create(), quat.fromValues(...(node.rotation ?? [0, 0, 0, 1]))),
     scale: vec3.fromValues(...(node.scale ?? [1, 1, 1])),
+    pivot: vec3.fromValues(...(node.pivot ?? [0, 0, 0])),
   };
 }
 
@@ -139,7 +140,7 @@ function inverseOfLinearPart(linear, vector) {
 }
 
 function transformSelectionEdit(transform, applied) {
-  const edit = { op: 'transform_selection', select: { all: true }, pivot: [0, 0, 0] };
+  const edit = { op: 'transform_selection', select: { all: true }, pivot: [...transform.pivot] };
   if (applied.has('scale') && !vec3.equals(transform.scale, vec3.fromValues(1, 1, 1))) {
     edit.scale = [...transform.scale];
   }
@@ -168,10 +169,12 @@ export function applyNodeTransform(candidate, operation) {
   const selection = transformSelectionEdit(transform, applied);
   const edits = selection ? [selection] : [];
   const leftOnNode = linearPartLeftOnNode(transform, applied);
-  const locationOffset = applied.has('location') && vec3.length(transform.translation) > 0
-    ? inverseOfLinearPart(leftOnNode, transform.translation)
+  const hasPivot = vec3.length(transform.pivot) > 0;
+  const translationPlusPivot = vec3.add(vec3.create(), transform.translation, transform.pivot);
+  const locationOffset = applied.has('location') && (vec3.length(transform.translation) > 0 || hasPivot)
+    ? vec3.subtract(vec3.create(), inverseOfLinearPart(leftOnNode, translationPlusPivot), transform.pivot)
     : null;
-  if (locationOffset) {
+  if (locationOffset && vec3.length(locationOffset) > 0) {
     edits.push({ op: 'translate', select: { all: true }, offset: [...locationOffset] });
   }
   if (edits.length === 0 && !hasTransformToReset(node, applied)) {
@@ -181,14 +184,17 @@ export function applyNodeTransform(candidate, operation) {
   if (edits.length > 0) {
     appendEdits(geometryOwnedBy(candidate, node, geometry), edits);
   }
-  if (applied.has('location')) node.translation = [0, 0, 0];
+  if (applied.has('location')) {
+    node.translation = [0, 0, 0];
+    delete node.pivot;
+  }
   if (applied.has('rotation')) node.rotation = [0, 0, 0, 1];
   if (applied.has('scale')) node.scale = [1, 1, 1];
   return { changed: true };
 }
 
 function hasTransformToReset(node, applied) {
-  return (applied.has('location') && (node.translation ?? [0, 0, 0]).some(component => component !== 0))
+  return (applied.has('location') && ((node.translation ?? [0, 0, 0]).some(component => component !== 0) || (node.pivot ?? [0, 0, 0]).some(component => component !== 0)))
     || (applied.has('rotation') && !isIdentityRotation(readTransform(node).rotation))
     || (applied.has('scale') && (node.scale ?? [1, 1, 1]).some(component => component !== 1));
 }
@@ -234,14 +240,19 @@ export function setNodeOrigin(candidate, operation, generatePositions) {
   }
   const node = nodeToChange(candidate, operation);
   const geometry = geometryOfNode(candidate, node);
+  const transform = readTransform(node);
   const point = originPoint(operation, operation.to === 'point' ? [] : generatePositions(candidate, geometry.id));
-  if (point.every(component => component === 0)) {
+  if (point.every(component => component === 0) && transform.pivot.every(component => component === 0)) {
     return { changed: false };
   }
-  const transform = readTransform(node);
-  const shiftOfNode = vec3.transformQuat(vec3.create(), vec3.multiply(vec3.create(), transform.scale, point), transform.rotation);
-  appendEdits(geometryOwnedBy(candidate, node, geometry), [{ op: 'translate', select: { all: true }, offset: point.map(component => -component) }]);
+  const relativePoint = vec3.subtract(vec3.create(), point, transform.pivot);
+  const rotatedScaledOffset = vec3.transformQuat(vec3.create(), vec3.multiply(vec3.create(), transform.scale, relativePoint), transform.rotation);
+  const shiftOfNode = vec3.add(vec3.create(), transform.pivot, rotatedScaledOffset);
+  if (point.some(component => component !== 0)) {
+    appendEdits(geometryOwnedBy(candidate, node, geometry), [{ op: 'translate', select: { all: true }, offset: point.map(component => -component) }]);
+  }
   node.translation = [...vec3.add(vec3.create(), transform.translation, shiftOfNode)];
+  delete node.pivot;
   for (const child of candidate.nodes.filter(candidateNode => candidateNode.parent === node.id)) {
     child.translation = [0, 1, 2].map(axis => (child.translation?.[axis] ?? 0) - point[axis]);
   }
