@@ -1,0 +1,1 @@
+- Add first-class `pivot` support on scene nodes across scene compilation, `set-node`, relations, `apply-transform`/`set-origin`, MCP schema, and Studio parenting and gizmo pivots. (#46)

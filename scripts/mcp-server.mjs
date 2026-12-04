@@ -108,11 +108,12 @@ const nodeFields = {
   shadowOnly: z.boolean().optional(),
   rayVisibility: rayVisibility.optional(),
   blend: z.strictObject({ radius: z.number().min(0.005).max(2) }).optional().describe('Soft seam into another mesh, radius in m; docs/mesh-blend.md.'),
-  label: z.string().max(256).optional().describe('Human-readable label. Identity remains the node ID.'),
+  label: z.string().max(256).optional().describe('Human-readable label.'),
   parent: identifier.nullable().optional().describe('Parent node ID, or null for a root. Local transforms stay unchanged.'),
   translation: vector3.optional().describe('Local XYZ of the node centre in metres, Y up, relative to its parent.'),
   rotation: quaternion.optional().describe('Nonzero local XYZW quaternion. The backend normalizes it.'),
-  scale: z.tuple([positive, positive, positive]).optional().describe('Positive local XYZ scale.'),
+  scale: z.tuple([positive, positive, positive]).optional().describe('Positive XYZ scale.'),
+  pivot: vector3.optional(),
 };
 const fieldExpression = z.union([finite, z.boolean(), vector3, z.record(z.string(), z.unknown())]).describe('Field expression, plain JSON and never code; driver expressions use the same language. A number, a boolean or [x,y,z] is a constant; an object holds one operator: math add mul sub div mod pow atan2 min max clamp saturate mix smoothstep neg abs sqrt sin cos floor ceil round fract sign; comparison lt lte gt gte eq; logic and or not if [cond,a,b]; vectors vec [x,y,z] dot cross distance length normalize x y z; sources {"attr":"position"|"normal"|"index"|"tag","component":"x"|"y"|"z","name":tag}, {"noise":{"scale":3,"seed":7,"octaves":1}} in 0..1, {"random":{"seed":1}} per element in 0..1. Limits in scene_capabilities fieldExpressions.');
 const instanceCount = z.number().int().min(1).max(2048);

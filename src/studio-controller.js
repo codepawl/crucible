@@ -964,6 +964,11 @@ export function createStudioController({
     if (!matrix) {
       return null;
     }
+    const node = currentScene.exportRecipe().nodes.find(candidate => candidate.id === selectedNodeId);
+    if (node?.pivot) {
+      const worldPivot = vec3.transformMat4(vec3.create(), node.pivot, matrix);
+      return [worldPivot[0], worldPivot[1], worldPivot[2]];
+    }
     return [matrix[12], matrix[13], matrix[14]];
   }
 

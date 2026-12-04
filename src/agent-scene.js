@@ -82,6 +82,7 @@ const NODE_FIELDS = [
   'translation',
   'rotation',
   'scale',
+  'pivot',
   'parent',
   'label',
   'geometry',
@@ -415,12 +416,25 @@ function materialFrom(recipeValue) {
   return result;
 }
 
+function localMatrixWithPivot(out, rotation, translation, scale, pivot) {
+  mat4.fromRotationTranslationScale(out, rotation, translation, scale);
+  if (pivot) {
+    for (let axis = 0; axis < 3; axis++) {
+      out[12 + axis] += pivot[axis] - out[axis] * pivot[0] - out[4 + axis] * pivot[1] - out[8 + axis] * pivot[2];
+    }
+  }
+  return out;
+}
+
 function nodeFrom(value) {
   knownKeys(value, ['id', 'geometry', 'material', ...NODE_FIELDS], 'node');
   const result = { ...value, parent: value.parent ?? null,
     translation: vector(defaultValue(value.translation, [0, 0, 0]), 3, 'translation'),
     rotation: vector(defaultValue(value.rotation, [0, 0, 0, 1]), 4, 'rotation'),
     scale: vector(defaultValue(value.scale, [1, 1, 1]), 3, 'scale') };
+  if (value.pivot !== undefined) {
+    result.pivot = vector(value.pivot, 3, 'pivot');
+  }
   if (result.parent !== null) {
     identifier(result.parent, 'parent');
   }
@@ -1042,6 +1056,7 @@ function compile(recipe, geometries, localBounds, limits) {
     }
     return { name: node.id, parent: node.parent,
       matrix: node.assetPart ? mat4.clone(node.assetPart.matrix) : mat4.fromRotationTranslationScale(mat4.create(), node.rotation, node.translation, node.scale),
+      ...(node.pivot ? { pivot: node.pivot } : {}),
       geometry: geometries.get(node.geometry), material: materials.get(node.material) };
   }), limits);
   validateGraph(graph, localBounds);
@@ -1508,7 +1523,7 @@ function worldMatrixAt(stagedState, nodeId, time) {
   const local = mat4.create();
   for (let cursor = nodesById.get(nodeId), depth = 0; cursor && depth < 256; cursor = nodesById.get(cursor.parent), depth++) {
     const { translation, rotation, scale } = localTransformOf(cursor, sampled, simulated);
-    mat4.multiply(world, mat4.fromRotationTranslationScale(local, rotation, translation, scale), world);
+    mat4.multiply(world, localMatrixWithPivot(local, rotation, translation, scale, cursor.pivot), world);
   }
   return world;
 }

@@ -164,3 +164,27 @@ test('keymap registers Ctrl+P and Alt+P without breaking presets (#3300)', () =>
     assert.equal(findKeymapAction(keymap, { key: 'p', altKey: true }, 'normal')?.actionId, 'edit.clearParent');
   }
 });
+
+test('Studio world matrices, keep-world reparenting, and gizmo handles honor node.pivot (#46)', t => {
+  const recipe = {
+    format: 'crucible.scene',
+    schemaVersion: 1,
+    materials: [{ id: 'clay', color: [0.6, 0.5, 0.4] }],
+    geometries: [{ id: 'cube', type: 'box' }],
+    nodes: [
+      { id: 'hinge', geometry: 'cube', material: 'clay', translation: [1, 2, 0], rotation: [0, 0, Math.SQRT1_2, Math.SQRT1_2], scale: [2, 1, 1], pivot: [0.5, 0, 0] },
+      { id: 'holder', geometry: 'cube', material: 'clay', translation: [-2, 1, 3], rotation: [0, Math.SQRT1_2, 0, Math.SQRT1_2], scale: [1, 2, 1] },
+    ],
+    camera: { eye: [4, 4, 8], target: [0, 0, 0], up: [0, 1, 0], fov: 45, near: 0.1, far: 100 },
+  };
+  const ui = mountStudio(t, recipe);
+  ui.controller.selectNode('hinge');
+  const handles = ui.controller.gizmoHandles();
+  assert.ok(Math.abs(handles.pivot[0] - 1.5) < 1e-4 && Math.abs(handles.pivot[1] - 2) < 1e-4 && Math.abs(handles.pivot[2] - 0) < 1e-4, `gizmo pivot at world pivot: ${handles.pivot}`);
+
+  const worldBefore = worldMatrixOf(ui.controller, 'hinge');
+  ui.controller.reparentNodes(['hinge'], 'holder');
+  assertSameMatrix(worldMatrixOf(ui.controller, 'hinge'), worldBefore, 'reparenting pivoted node preserves world matrix');
+  ui.controller.reparentNodes(['hinge'], null);
+  assertSameMatrix(worldMatrixOf(ui.controller, 'hinge'), worldBefore, 'unparenting pivoted node preserves world matrix');
+});
