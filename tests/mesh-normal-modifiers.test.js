@@ -103,3 +103,40 @@ test('the normal modifiers name their limits and run as stack nodes', () => {
   assert.equal(outcome.results.length, 2);
   assert.ok(outcome.mesh.attributes.corner.normal);
 });
+
+test('normal_edit sets radial and directional corner normals with mix modes, mixLimit, group, and validation', () => {
+  const baseCube = cube();
+  const radial = evaluateMeshStack(baseCube, [{ op: 'normal_edit', mode: 'radial', offset: [0, 0, 0] }]).mesh;
+  const radialNormals = radial.attributes.corner.normal.data;
+  for (let corner = 0; corner < radial.cornerCount; corner++) {
+    const vertex = radial.cornerVertices[corner];
+    const dot = radial.positions[vertex * 3] * radialNormals[corner * 3]
+      + radial.positions[vertex * 3 + 1] * radialNormals[corner * 3 + 1]
+      + radial.positions[vertex * 3 + 2] * radialNormals[corner * 3 + 2];
+    assert.ok(dot > 0.5, 'radial normal points outward from box center');
+  }
+
+  const parallelUp = evaluateMeshStack(baseCube, [
+    { op: 'normal_edit', mode: 'directional', direction: [0, 1, 0], parallel: true, mixMode: 'copy' },
+  ]).mesh.attributes.corner.normal.data;
+  for (let corner = 0; corner < baseCube.cornerCount; corner++) {
+    assert.ok(Math.abs(parallelUp[corner * 3 + 1] - 1) < 1e-5, 'parallel directional points all corners along +Y');
+  }
+
+  const limited = evaluateMeshStack(baseCube, [
+    { op: 'normal_edit', mode: 'directional', direction: [0, 1, 0], parallel: true, mixMode: 'copy', mixLimit: 15 },
+  ]).mesh.attributes.corner.normal.data;
+  const tiltedCorner = Array.from({ length: baseCube.cornerCount }, (_, corner) => corner).find(corner => Math.abs(parallelUp[corner * 3 + 1] - 1) < 1e-4 && baseCube.positions[baseCube.cornerVertices[corner] * 3 + 1] < 0);
+  if (tiltedCorner !== undefined) {
+    assert.ok(limited[tiltedCorner * 3 + 1] < 0.99, 'mixLimit caps rotation away from baseline normal');
+  }
+
+  const targeted = evaluateMeshStack(baseCube, [
+    { op: 'normal_edit', mode: 'directional', target: [0, 10, 0], parallel: false, mixMode: 'add', mixFactor: 0.5 },
+  ]).mesh;
+  assert.equal(targeted.attributes.corner.normal.size, 3);
+
+  assert.throws(() => normalizeMeshEdits([{ op: 'normal_edit', mode: 'bogus' }]), /edits\[0\]\.mode/);
+  assert.throws(() => normalizeMeshEdits([{ op: 'normal_edit', direction: [0, 0, 0] }]), /edits\[0\]\.direction/);
+  assert.throws(() => normalizeMeshEdits([{ op: 'normal_edit', mixLimit: 200 }]), /edits\[0\]\.mixLimit/);
+});

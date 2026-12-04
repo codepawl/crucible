@@ -787,19 +787,21 @@ function geometryEstimate(value, scope = PENDING_CUTTER_SCOPE) {
       const cutterScope = meshCutterScope(value, scope);
       let referencedWork = 0;
       for (const edit of agentSceneModule('mesh').normalizeMeshEdits(value.edits ?? [])) {
-        const reference = geometryReferenceOf(edit);
-        if (!reference) continue;
-        const cutterVertices = cutterEstimate(reference, cutterScope);
-        estimate += cutterVertices;
-        if (isCutterReference(reference)) referencedWork += cutterVertices;
-      }
-      const stackNodes = agentSceneModule('mesh').normalizeMeshStack(value.stack ?? []);
-      for (const node of stackNodes) {
-        const reference = geometryReferenceOf(node);
-        if (reference) {
+        for (const reference of geometryReferencesOf(edit)) {
           const cutterVertices = cutterEstimate(reference, cutterScope);
           estimate += cutterVertices;
           if (isCutterReference(reference)) referencedWork += cutterVertices;
+        }
+      }
+      const stackNodes = agentSceneModule('mesh').normalizeMeshStack(value.stack ?? []);
+      for (const node of stackNodes) {
+        const references = geometryReferencesOf(node);
+        if (references.length > 0) {
+          for (const reference of references) {
+            const cutterVertices = cutterEstimate(reference, cutterScope);
+            estimate += cutterVertices;
+            if (isCutterReference(reference)) referencedWork += cutterVertices;
+          }
           continue;
         }
         // Stack nodes multiply the mesh: arrays by their count, mirror and solidify at most by two.
@@ -887,26 +889,35 @@ function referencedCutterEstimate(cutter, scope) {
   return geometryEstimate(definition, { definitions: scope.definitions, chain });
 }
 
-// What an edit reads from another recipe geometry or primitive: boolean's cutter, shrinkwrap's target, data_transfer's source, or join's geometry.
-function geometryReferenceOf(edit) {
-  if (edit?.op === 'boolean') return edit.cutter;
-  if (edit?.op === 'shrinkwrap') return edit.target;
-  if (edit?.op === 'data_transfer') return edit.source;
-  if (edit?.op === 'join') return { geometry: edit.geometry };
-  return null;
+// What an edit reads from another recipe geometry or primitive: boolean's cutter, shrinkwrap/proximity/surface_deform's targets, corrective_smooth's rest, data_transfer's source, or join's geometry.
+function geometryReferencesOf(edit) {
+  if (edit?.op === 'boolean') return edit.cutter ? [edit.cutter] : [];
+  if (edit?.op === 'shrinkwrap' || edit?.op === 'vertex_weight_proximity') return edit.target ? [edit.target] : [];
+  if (edit?.op === 'data_transfer') return edit.source ? [edit.source] : [];
+  if (edit?.op === 'corrective_smooth') return edit.rest ? [edit.rest] : [];
+  if (edit?.op === 'surface_deform') {
+    const references = [];
+    if (edit.restTarget) references.push(edit.restTarget);
+    if (edit.target) references.push(edit.target);
+    return references;
+  }
+  if (edit?.op === 'join') return [{ geometry: edit.geometry }];
+  return [];
 }
 
 function namesCutterGeometry(edit) {
-  return typeof geometryReferenceOf(edit)?.geometry === 'string';
+  return geometryReferencesOf(edit).some(isCutterReference);
 }
 
 // The records of the cutter geometries a mesh names, nested ones included: what its result depends on beyond its own record.
 function cutterDependencySignature(meshDefinition, definitions) {
   const parts = [];
   for (const edit of [...(meshDefinition.edits ?? []), ...(meshDefinition.stack ?? [])]) {
-    if (!namesCutterGeometry(edit)) continue;
-    const definition = definitions.get(geometryReferenceOf(edit).geometry);
-    parts.push(JSON.stringify(definition), cutterDependencySignature(definition, definitions));
+    for (const reference of geometryReferencesOf(edit)) {
+      if (!isCutterReference(reference)) continue;
+      const definition = definitions.get(reference.geometry);
+      parts.push(JSON.stringify(definition), cutterDependencySignature(definition, definitions));
+    }
   }
   return parts.join('|');
 }

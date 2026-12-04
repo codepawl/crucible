@@ -60,3 +60,56 @@ export function editEdgeRule(value, index, label, hint) {
 export function editDefault(value, fallback) {
   return value === undefined ? fallback : value;
 }
+
+export const GROUP_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,47}$/;
+
+export function clampUnit(value) {
+  return Math.max(0, Math.min(1, value));
+}
+
+export function editGroupName(value, index, field = 'group', example = 'mask') {
+  if (typeof value !== 'string' || !GROUP_NAME_PATTERN.test(value)) {
+    throw editField(index, field, value, `1 to 48 letters, digits, dots, dashes or underscores naming a vertex group, such as "${example}"`);
+  }
+  return value;
+}
+
+export function editVector3(value, index, field, finiteNumber, defaultValue) {
+  if (value === undefined) return defaultValue;
+  if (!Array.isArray(value) || value.length !== 3) {
+    throw editField(index, field, value, 'an array of three numbers, such as [0, 0, 0]');
+  }
+  return value.map(component => finiteNumber(component, index, field));
+}
+
+export function normalizePlacement(edit, normalized, index, finiteNumber) {
+  normalized.translation = editVector3(edit.translation, index, 'translation', finiteNumber, [0, 0, 0]);
+  normalized.scale = editVector3(edit.scale, index, 'scale', finiteNumber, [1, 1, 1]);
+  if (normalized.scale.some(component => component <= 0)) {
+    throw editField(index, 'scale', normalized.scale, 'three numbers above 0, such as [1, 1, 1]');
+  }
+  if (edit.rotation === undefined) {
+    normalized.rotation = [0, 0, 0, 1];
+    return;
+  }
+  if (!Array.isArray(edit.rotation) || edit.rotation.length !== 4) {
+    throw editField(index, 'rotation', edit.rotation, 'an XYZW quaternion of four numbers, such as [0, 0, 0, 1]');
+  }
+  const rotation = edit.rotation.map(component => finiteNumber(component, index, 'rotation'));
+  const length = Math.hypot(...rotation);
+  if (length === 0) throw editField(index, 'rotation', rotation, 'a nonzero XYZW quaternion, such as [0, 0, 0, 1]');
+  normalized.rotation = rotation.map(component => component / length);
+}
+
+export function editGeometrySource(value, index, field) {
+  const isRecord = value && typeof value === 'object' && !Array.isArray(value);
+  const namesGeometry = isRecord && Object.hasOwn(value, 'geometry');
+  if (
+    !isRecord
+    || (namesGeometry && (typeof value.geometry !== 'string' || value.geometry.length === 0 || Object.hasOwn(value, 'type')))
+    || (!namesGeometry && typeof value.type !== 'string')
+  ) {
+    throw editField(index, field, value, 'a primitive record such as { "type": "sphere" } or a recipe geometry such as { "geometry": "source_mesh" }');
+  }
+  return value;
+}

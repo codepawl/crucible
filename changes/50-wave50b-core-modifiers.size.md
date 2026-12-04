@@ -1,0 +1,8 @@
+- entry:mesh: adds vertex weight edit/mix/proximity, normal edit, corrective smooth, and surface deform modifiers and shared edge/BVH binding helpers (keeps entry:core +0 B).
+- entry:wireframe-pass: shares mesh recipe modifier dispatch table; no change to core rendering runtime.
+- scene:agent-scene: adds MESH_MODIFIER_NOTES entries, MODIFIER_OPERATIONS metadata, and multi-target geometry dependency tracking for the 6 modifiers.
+- scene:agent-scene+lazy: adds lazy-loaded mesh modifier implementations (`src/mesh-weight-modifiers.js`, `src/mesh-surface-deform.js`, `editNormals`).
+- goal:agent-scene: tiny +707 B metadata increase in capabilities and geometry dependency checks for the 6 new modifiers while keeping entry:core +0 B.
+- tool-total: lists the 6 new modifier operation names in `mesh_edit` and `mesh_stack` enums while parameter shapes remain compact under `meshModifiers`.
+- tool:mesh_edit: adds the 6 new modifier enum values (`vertex_weight_edit`, `vertex_weight_mix`, `vertex_weight_proximity`, `normal_edit`, `corrective_smooth`, `surface_deform`).
+- tool:mesh_stack: adds the 6 new modifier enum values to `mesh_stack` while field definitions live in `scene_capabilities`.

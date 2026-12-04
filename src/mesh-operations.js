@@ -43,6 +43,12 @@ export const MODIFIER_OPERATIONS = /* @__PURE__ */ Object.freeze({
   uv_warp: operation(['offset', 'scale', 'rotation', 'center', 'group']),
   mask: operation(['group', 'threshold', 'invert']),
   data_transfer: operation(['source', 'translation', 'rotation', 'scale', 'mapping', 'layers', 'mixMode', 'mixFactor', 'group', 'maxDistance']),
+  vertex_weight_edit: operation(['group', 'defaultWeight', 'falloff', 'invertFalloff', 'normalize', 'addThreshold', 'removeThreshold', 'mask', 'maskConstant']),
+  vertex_weight_mix: operation(['groupA', 'groupB', 'defaultA', 'defaultB', 'mode', 'set', 'invertA', 'invertB', 'mask', 'maskConstant']),
+  vertex_weight_proximity: operation(['group', 'target', 'translation', 'rotation', 'scale', 'mode', 'geometry', 'minDistance', 'maxDistance', 'falloff', 'invertFalloff', 'normalize', 'mask', 'maskConstant']),
+  normal_edit: operation(['mode', 'center', 'offset', 'target', 'direction', 'parallel', 'mixMode', 'mixFactor', 'mixLimit', 'group', 'invertGroup']),
+  corrective_smooth: operation(['factor', 'iterations', 'smoothType', 'scale', 'onlySmooth', 'pinBoundaries', 'rest', 'group', 'invertGroup']),
+  surface_deform: operation(['restTarget', 'target', 'translation', 'rotation', 'scale', 'falloff', 'strength', 'maxDistance', 'group', 'invertGroup']),
 });
 
 // translate and transform_selection take one of these instead of select: the vertices of a vertex rule, or the ends of the

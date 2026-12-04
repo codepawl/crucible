@@ -223,6 +223,12 @@ export const MESH_MODIFIER_NOTES = Object.freeze({
   uv_warp: 'transforms corner uv around center [0.5,0.5] by scale [1,1] (or single number), rotation deg (0) and offset [0,0], optionally weighted per vertex by vertex group name.',
   mask: 'hides faces touching vertices below threshold 0 (0-1) in group (required); invert true flips kept faces. Compacts geometry and attributes.',
   data_transfer: 'copies layers [normals|uv|vertex_group|color|edge_marks] from source (primitive or {geometry}) via nearest_surface or nearest_vertex; mixMode replace|mix|add|multiply, mixFactor 1, group, maxDistance.',
+  vertex_weight_edit: 'remaps vertex group with falloff linear|step|smooth|sphere|root|sharp, invertFalloff, normalize, addThreshold, removeThreshold, mask, maskConstant 1.',
+  vertex_weight_mix: 'combines groupB into groupA with mode replace|add|subtract|multiply|divide|difference|average|minimum|maximum, set all|a|b|or|and, defaults, invertA/B, mask.',
+  vertex_weight_proximity: 'writes vertex group from distance (minDistance 0 to maxDistance 1) to target ({geometry} or primitive, or translation in mode object) via geometry vertex|edge|face, falloff, normalize, mask.',
+  normal_edit: 'aims custom corner normals in mode radial|directional (center, offset, target, direction, parallel) blended by mixMode copy|add|subtract|multiply, mixFactor 1, mixLimit 180 deg, optional group.',
+  corrective_smooth: 'Laplacian smooth factor 0.5, iterations 5, smoothType simple|length_weight, pinBoundaries, scale 1, rest ({geometry} or primitive) restoring fine details, optional group.',
+  surface_deform: 'deforms mesh via barycentric tangent binding from restTarget to target (primitives or {geometry} + placement), falloff 4, strength 1, maxDistance, optional group.',
 });
 
 // Vertex colors and groups. Details stay here so the tool schemas stay small.
