@@ -4097,12 +4097,14 @@ export function createStudio(container, {
       if (viewingShot()) {
         clearEditorOverlays();
       } else {
-        renderGizmoMarkup(documentReference, gizmoSvg, controller, outlineMask, activeOutlineMask, { hideSelectionOutline: Boolean(meshEditor?.active), clearRadius: meshEditor?.active ? meshEditor.selectionScreenRadius() : null });
+        if (sculptMode?.active) gizmoSvg.replaceChildren();
+        else renderGizmoMarkup(documentReference, gizmoSvg, controller, outlineMask, activeOutlineMask, { hideSelectionOutline: Boolean(meshEditor?.active), clearRadius: meshEditor?.active ? meshEditor.selectionScreenRadius() : null });
         if (!drawingTheShot()) {
           renderSceneObjectMarks(documentReference, gizmoSvg, controller);
         }
         drawAgentOutline();
         if (meshEditor?.active && !drawingTheShot()) meshEditor.draw(documentReference, gizmoSvg);
+        if (sculptMode?.active && !drawingTheShot()) sculptMode.draw(documentReference, gizmoSvg);
         appendSnapMarker(documentReference, gizmoSvg, controller.snapMarker());
       }
       syncViewportAids();
@@ -4649,7 +4651,10 @@ export function createStudio(container, {
     const recipe = controller.exportRecipe();
     toolButtons.forEach(button => button.setAttribute('aria-pressed', button.dataset.tool === controller.tool ? 'true' : 'false'));
     const editingMesh = Boolean(meshEditor?.active);
+    const sculptingMesh = Boolean(sculptMode?.active);
     root.dataset.meshEdit = editingMesh ? 'true' : 'false';
+    root.dataset.sculptMode = sculptingMesh ? 'true' : 'false';
+    sculptBar?.sync();
     meshModeGroup.hidden = !editingMesh;
     proportionalButton.setAttribute('aria-pressed', editingMesh && meshEditor.proportional?.enabled ? 'true' : 'false');
     const meshMode = editingMesh ? meshEditor.mode : null;
@@ -5062,6 +5067,9 @@ export function createStudio(container, {
       finishModalTransform(true);
     } else if (MODAL_AXIS_BY_ACTION[actionId]) {
       lockModalAxis(MODAL_AXIS_BY_ACTION[actionId]);
+    } else if (MODAL_TOOL_BY_ACTION[actionId] === 'translate' && meshEditor?.active) {
+      finishModalTransform(false);
+      startFaceTool('slide');
     } else if (MODAL_TOOL_BY_ACTION[actionId] !== modalTransform.tool) {
       finishModalTransform(false);
       pickUpWithTool(MODAL_TOOL_BY_ACTION[actionId]);
@@ -5372,6 +5380,93 @@ export function createStudio(container, {
 
   // The second Tab pressed while the editor is still loading takes the first one back.
   let meshEnterPending = false;
+  let sculptMode = null;
+  let sculptBar = null;
+  let sculptModeLoad = null;
+  let sculptEnterPending = false;
+  let sculptDrag = null;
+
+  function loadSculptMode() {
+    sculptModeLoad ??= import('./studio-sculpt-mode.js').then(({ createSculptMode, createSculptBar }) => {
+      sculptMode = createSculptMode({ controller, announce, getRenderer: () => renderer });
+      sculptBar = createSculptBar({
+        documentReference,
+        sculptMode,
+        onLeave: leaveSculptMode,
+        onUpdate: () => requestFrame(),
+      });
+      viewportElement.append(sculptBar.element);
+      return sculptMode;
+    });
+    return sculptModeLoad;
+  }
+
+  async function enterSculptMode() {
+    if (viewingShot()) return;
+    if (meshEditor?.active) leaveMeshEdit();
+    if (sculptEnterPending) {
+      sculptEnterPending = false;
+      return;
+    }
+    sculptEnterPending = true;
+    const pressedOnNodeId = controller.selectedNodeId;
+    const mode = await loadSculptMode();
+    const converted = mode.conversionOf(pressedOnNodeId);
+    if (converted) await loadAgentSceneModules({ geometries: [converted] }).catch(error => announceError(error.message));
+    if (!sculptEnterPending) return;
+    sculptEnterPending = false;
+    if (mode.active || controller.selectedNodeId !== pressedOnNodeId) return;
+    if (root.dataset.workspace !== 'build') selectWorkspace('build');
+    mode.enter(pressedOnNodeId);
+    syncUi();
+    requestFrame();
+  }
+
+  function leaveSculptMode() {
+    sculptDrag = null;
+    sculptMode?.leave();
+    syncUi();
+    requestFrame();
+  }
+
+  viewportElement.addEventListener('pointerdown', event => {
+    if (!sculptMode?.active || controller.dragging) return;
+    if ((event.button ?? 0) !== 0 || event.altKey || findMouseNavigation(keymap, event) !== null) return;
+    if (event.target !== canvas && !gizmoSvg.contains(event.target)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const coordinates = localCoordinates(event);
+    if (!sculptMode.beginStroke(coordinates.x, coordinates.y, { invert: event.ctrlKey || event.metaKey })) return;
+    sculptDrag = { pointerId: event.pointerId };
+    viewportElement.setPointerCapture?.(event.pointerId);
+    requestFrame();
+  }, true);
+
+  viewportElement.addEventListener('pointermove', event => {
+    if (!sculptMode?.active) return;
+    const coordinates = localCoordinates(event);
+    if (sculptDrag?.pointerId === event.pointerId) {
+      sculptMode.moveStroke(coordinates.x, coordinates.y);
+      requestFrame();
+      return;
+    }
+    if (!pointerState) {
+      sculptMode.hover(coordinates.x, coordinates.y);
+      requestFrame();
+    }
+  });
+
+  const finishSculptDrag = event => {
+    if (!sculptDrag || sculptDrag.pointerId !== event.pointerId) return;
+    sculptDrag = null;
+    viewportElement.releasePointerCapture?.(event.pointerId);
+    if (event.type === 'pointercancel') sculptMode.cancelStroke();
+    else sculptMode.endStroke();
+    syncUi();
+    requestFrame();
+  };
+  viewportElement.addEventListener('pointerup', finishSculptDrag);
+  viewportElement.addEventListener('pointercancel', finishSculptDrag);
 
   // Ctrl+J: the other selected objects join the active one (the last picked), one undo step. Shapes become meshes first.
   async function joinSelection() {
@@ -5433,6 +5528,7 @@ export function createStudio(container, {
 
   async function enterMeshEdit() {
     if (viewingShot()) return;
+    if (sculptMode?.active) leaveSculptMode();
     if (meshEnterPending) {
       meshEnterPending = false;
       return;
@@ -5629,7 +5725,7 @@ export function createStudio(container, {
   }
 
   // In edit mode these keys of the normal context still work; every other one would act on the whole object.
-  const MESH_EDIT_PASS_THROUGH = new Set(['edit.undo', 'edit.redo', 'file.open', 'file.save', 'file.saveAs', 'settings.open', 'help.shortcuts', 'snap.toggle', 'view.frame', 'view.front', 'view.right', 'view.top', 'view.projection', 'view.properties', 'view.agent', 'view.seeThrough']);
+  const MESH_EDIT_PASS_THROUGH = new Set(['edit.undo', 'edit.redo', 'file.open', 'file.save', 'file.saveAs', 'settings.open', 'help.shortcuts', 'snap.toggle', 'tool.translate', 'view.frame', 'view.front', 'view.right', 'view.top', 'view.projection', 'view.properties', 'view.agent', 'view.seeThrough']);
   const preventDefaultThen = action => event => {
     event.preventDefault();
     action(event);
@@ -5646,6 +5742,22 @@ export function createStudio(container, {
       meshEditor.makeFace();
       updateMeshSelectionView();
     },
+    'mesh.connectVerts': () => {
+      meshEditor.connectVerts();
+      updateMeshSelectionView();
+    },
+    'mesh.rip': () => {
+      meshEditor.rip();
+      updateMeshSelectionView();
+    },
+    'mesh.recalcNormals': preventDefaultThen(() => {
+      meshEditor.recalcNormals();
+      updateMeshSelectionView();
+    }),
+    'mesh.crease': preventDefaultThen(() => {
+      meshEditor.toggleCrease();
+      updateMeshSelectionView();
+    }),
     // Alt+A and Ctrl+I have browser actions of their own (the menu bar, page info).
     'mesh.selectNone': preventDefaultThen(() => {
       meshEditor.selectNone();
@@ -5692,7 +5804,7 @@ export function createStudio(container, {
     },
     'mesh.separate': preventDefaultThen(openSeparateMenu),
   };
-  for (const kind of ['extrude', 'inset', 'bevel', 'loopCut']) {
+  for (const kind of ['extrude', 'inset', 'bevel', 'loopCut', 'slide', 'knife']) {
     meshKeyHandlers[`mesh.${kind}`] = event => {
       event.preventDefault();
       startFaceTool(kind);
@@ -5780,6 +5892,16 @@ export function createStudio(container, {
       event.preventDefault();
       enterMeshEdit();
     },
+    'sculpt.toggle': event => {
+      if (sculptMode?.active) {
+        event.preventDefault();
+        leaveSculptMode();
+        return;
+      }
+      if (!controller.selectedNodeId) return;
+      event.preventDefault();
+      enterSculptMode();
+    },
   };
   for (const [actionId, tool] of Object.entries(PICK_UP_TOOL_BY_ACTION)) {
     // Blender's keys pick the object up; Maya's and Cinema 4D's only choose the tool, whose handles then appear.
@@ -5811,6 +5933,27 @@ export function createStudio(container, {
     }
     if (isEditableTarget(event.target, event.key)) return;
     if (viewportMenuOpening.handleKeydown(event)) return;
+    if (sculptMode?.active && !anyDialogIsOpen()) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        leaveSculptMode();
+        return;
+      }
+      if (event.key === '[') {
+        event.preventDefault();
+        sculptMode.stepRadius(-1);
+        sculptBar?.sync();
+        requestFrame();
+        return;
+      }
+      if (event.key === ']') {
+        event.preventDefault();
+        sculptMode.stepRadius(1);
+        sculptBar?.sync();
+        requestFrame();
+        return;
+      }
+    }
     // Esc or a key pressed over an open mesh menu belongs to the menu, not to edit mode.
     if (meshMenus.isOpen()) return;
     const editingMesh = Boolean(meshEditor?.active);
@@ -5976,6 +6119,9 @@ export function createStudio(container, {
     }
     if (meshEditor?.active && ['undo', 'redo', 'load', 'topology', 'selection', 'pick'].includes(detail.kind)) {
       meshEditor.refresh();
+    }
+    if (sculptMode?.active && ['undo', 'redo', 'load', 'topology', 'selection', 'pick'].includes(detail.kind)) {
+      sculptMode.refresh();
     }
     selectionReadoutStale = true;
     if (activeNameEditor?.isStale()) cancelNameEditing();

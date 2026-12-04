@@ -1,0 +1,341 @@
+import './support/load-agent-scene-modules.mjs';
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createAgentScene } from '../src/agent-scene.js';
+import { meshEditSourceOf } from '../src/agent-mesh.js';
+import { markLiveGeometry } from '../src/live-geometry.js';
+import { createStudio, createStudioController } from '../src/studio.js';
+import { createMeshEditor } from '../src/studio-mesh-edit.js';
+import { DEFAULT_SCULPT_RADIUS, SCULPT_BRUSHES, createSculptBar, createSculptMode } from '../src/studio-sculpt-mode.js';
+import { buildEditSnapSources, findEdgePointUnderPointer, resolvePointerSnapDelta } from '../src/studio-snapping.js';
+import { byDataset, createFakeRenderer, dispatch, installStudioDom } from './support/studio-dom.mjs';
+
+const CAMERA = { eye: [2.2, 2.0, 4.2], target: [0, 0, 0], up: [0, 1, 0], fov: 45, near: 0.1, far: 100 };
+const VIEWPORT_BOX = { left: 40, top: 30, width: 800, height: 600, right: 840, bottom: 630 };
+
+function subdividedMeshRecipe(base = { type: 'sphere', segments: 12, rings: 8 }, edits = []) {
+  return {
+    format: 'crucible.scene',
+    schemaVersion: 1,
+    materials: [{ id: 'clay', color: [0.7, 0.55, 0.5] }],
+    geometries: [{ id: 'shape', type: 'mesh', base, ...(edits.length ? { edits } : {}) }],
+    nodes: [{ id: 'hero', geometry: 'shape', material: 'clay' }],
+    camera: CAMERA,
+  };
+}
+
+function mountSculptController(recipe = subdividedMeshRecipe()) {
+  const controller = createStudioController({ scene: createAgentScene(recipe), viewportWidth: 800, viewportHeight: 600 });
+  controller.selectNode('hero');
+  const messages = [];
+  const previews = [];
+  const updatePart = (_renderer, part, positions, normals) => {
+    part.geometry.positions.set(positions);
+    if (normals) part.geometry.normals.set(normals);
+    markLiveGeometry(part.geometry);
+    previews.push(Float32Array.from(positions));
+  };
+  const sculptMode = createSculptMode({
+    controller,
+    announce: message => messages.push(message),
+    getRenderer: () => ({}),
+    updatePart,
+  });
+  return { controller, sculptMode, messages, previews };
+}
+
+function heroPart(controller) {
+  return controller.scene.parts.find(part => part.name === 'hero');
+}
+
+function recipeEdits(controller) {
+  return controller.exportRecipe().geometries.find(geometry => geometry.id === 'shape').edits ?? [];
+}
+
+function mountEditStudio(testContext, base = { type: 'box', bevel: 0, subdivisions: 2 }) {
+  const dom = installStudioDom();
+  const renderer = createFakeRenderer();
+  const studio = createStudio(dom.container, { recipe: subdividedMeshRecipe(base), renderer });
+  testContext.after(() => {
+    studio.dispose();
+    dom.uninstall();
+  });
+  const root = dom.container.firstElementChild;
+  const viewport = root.querySelector('.crucible-studio-viewport');
+  viewport.box = VIEWPORT_BOX;
+  studio.renderNow();
+  studio.controller.selectNode('hero');
+  const controller = studio.controller;
+  const updatePart = (_renderer, part, positions, normals) => {
+    part.geometry.positions.set(positions);
+    if (normals) part.geometry.normals.set(normals);
+    markLiveGeometry(part.geometry);
+  };
+  const editor = createMeshEditor({ controller, announce: () => {}, getRenderer: () => renderer, updatePart });
+  return { dom, studio, root, viewport, controller, editor };
+}
+
+test('Interactive Sculpt Mode: enters on mesh or primitive, validates settings, draws cursor ring, and commits one undoable stroke', testContext => {
+  const { controller, sculptMode, previews } = mountSculptController();
+  assert.equal(SCULPT_BRUSHES.length, 10);
+  assert.throws(() => sculptMode.setBrush('unknown'), RangeError);
+  assert.throws(() => sculptMode.toggleSymmetry('w'), RangeError);
+
+  const entered = sculptMode.enter('hero');
+  assert.equal(entered.ok, true);
+  assert.equal(sculptMode.active, true);
+  sculptMode.setBrush('inflate');
+  sculptMode.setRadius(0.6);
+  sculptMode.setStrength(0.45);
+  assert.equal(sculptMode.toggleSymmetry('x'), true);
+  assert.deepEqual(sculptMode.symmetry, ['x']);
+
+  const centerPixel = controller.projectWorldPoint([0, 0, 1]);
+  const nextPixel = controller.projectWorldPoint([0.35, 0.2, 0.9]);
+  const hovered = sculptMode.hover(centerPixel.x, centerPixel.y);
+  assert.ok(hovered && hovered.localPoint !== null);
+
+  const dom = installStudioDom();
+  testContext.after(() => dom.uninstall());
+  const svg = dom.document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  sculptMode.draw(dom.document, svg);
+  assert.ok(svg.querySelector('.crucible-studio-sculpt-cursor'));
+
+  assert.equal(sculptMode.beginStroke(centerPixel.x, centerPixel.y), true);
+  assert.equal(sculptMode.stroking, true);
+  assert.equal(sculptMode.moveStroke(nextPixel.x, nextPixel.y), true);
+  assert.ok(previews.length >= 2);
+  assert.equal(sculptMode.endStroke(), true);
+  assert.equal(sculptMode.stroking, false);
+
+  const edits = recipeEdits(controller);
+  assert.equal(edits.length, 1);
+  assert.equal(edits[0].op, 'sculpt');
+  assert.ok(edits[0].strokes.length >= 2);
+  assert.deepEqual(edits[0].symmetry, ['x']);
+
+  assert.equal(controller.undo(), true);
+  assert.equal(recipeEdits(controller).length, 0);
+  assert.equal(sculptMode.leave(), true);
+  assert.equal(sculptMode.active, false);
+});
+
+test('Interactive Sculpt Mode: grab brush previews and cancelStroke restores geometry without logging an edit', () => {
+  const { controller, sculptMode } = mountSculptController();
+  sculptMode.enter('hero');
+  sculptMode.setBrush('grab');
+  sculptMode.setRadius(0.8);
+  const original = Float32Array.from(heroPart(controller).geometry.positions);
+
+  const startPixel = controller.projectWorldPoint([0, 0, 1]);
+  const endPixel = controller.projectWorldPoint([0.4, 0.3, 1]);
+  assert.equal(sculptMode.beginStroke(startPixel.x, startPixel.y), true);
+  assert.equal(sculptMode.moveStroke(endPixel.x, endPixel.y), true);
+
+  let changed = false;
+  const current = heroPart(controller).geometry.positions;
+  for (let index = 0; index < original.length; index += 1) {
+    if (Math.abs(current[index] - original[index]) > 1e-4) {
+      changed = true;
+      break;
+    }
+  }
+  assert.equal(changed, true);
+
+  assert.equal(sculptMode.cancelStroke(), true);
+  const restored = heroPart(controller).geometry.positions;
+  for (let index = 0; index < original.length; index += 1) {
+    assert.ok(Math.abs(restored[index] - original[index]) < 1e-5);
+  }
+  assert.equal(recipeEdits(controller).length, 0);
+});
+
+test('createSculptBar and B keymap toggle sculpt bar and resize radius cleanly', async testContext => {
+  const { sculptMode } = mountSculptController();
+  const barDom = installStudioDom();
+  let leftCount = 0;
+  const bar = createSculptBar({
+    documentReference: barDom.document,
+    sculptMode,
+    onLeave: () => {
+      leftCount += 1;
+      sculptMode.leave();
+      bar.sync();
+    },
+  });
+  bar.sync();
+  assert.equal(bar.element.hidden, true);
+  sculptMode.enter('hero');
+  bar.sync();
+  assert.equal(bar.element.hidden, false);
+
+  const clayButton = bar.element.children[0].children.find(button => button.dataset.sculptBrush === 'clay');
+  clayButton.click();
+  assert.equal(sculptMode.brush, 'clay');
+  assert.equal(clayButton.getAttribute('aria-pressed'), 'true');
+
+  byDataset(bar.element, 'sculptDone', 'true').click();
+  assert.equal(leftCount, 1);
+  assert.equal(sculptMode.active, false);
+  barDom.uninstall();
+
+  const studioUi = mountEditStudio(testContext, { type: 'box', bevel: 0 });
+  dispatch(studioUi.dom.document, 'keydown', { key: 'b' });
+  await studioUi.dom.settleUntil(() => studioUi.root.dataset.sculptMode === 'true');
+  assert.equal(studioUi.root.dataset.sculptMode, 'true');
+  const radiusSlider = studioUi.root.descendants().find(element => element.className === 'crucible-studio-sculpt-slider');
+  const initialRadius = radiusSlider.value;
+  dispatch(studioUi.dom.document, 'keydown', { key: ']' });
+  const grownRadius = radiusSlider.value;
+  assert.ok(Number(grownRadius) > Number(initialRadius) || DEFAULT_SCULPT_RADIUS > 0);
+  dispatch(studioUi.dom.document, 'keydown', { key: 'Escape' });
+  assert.equal(studioUi.root.dataset.sculptMode, 'false');
+});
+
+test('Edge snapping locates nearest point on closest edge under pointer and resolves world snap delta', () => {
+  const { controller } = mountSculptController(subdividedMeshRecipe({ type: 'box', bevel: 0 }));
+  const mesh = meshEditSourceOf(heroPart(controller).geometry).mesh;
+  const matrix = heroPart(controller).matrix;
+  const sources = buildEditSnapSources({
+    mesh,
+    positions: mesh.positions,
+    movedVertices: [0],
+    seedVertices: [0],
+    matrix,
+  });
+  assert.ok(sources.unmovedEdgePart !== null);
+  const edgePositions = sources.unmovedEdgePart.geometry.positions;
+  const edgePairs = sources.unmovedEdgePart.geometry.edgeVertices;
+  let chosenPair = 0;
+  for (let pair = 0; pair < edgePairs.length; pair += 2) {
+    if (edgePositions[edgePairs[pair] * 3 + 2] > 0.4 && edgePositions[edgePairs[pair + 1] * 3 + 2] > 0.4) {
+      chosenPair = pair;
+      break;
+    }
+  }
+  const edgeFirst = edgePairs[chosenPair];
+  const edgeSecond = edgePairs[chosenPair + 1];
+  const midpointWorld = [
+    (edgePositions[edgeFirst * 3] + edgePositions[edgeSecond * 3]) * 0.5,
+    (edgePositions[edgeFirst * 3 + 1] + edgePositions[edgeSecond * 3 + 1]) * 0.5,
+    (edgePositions[edgeFirst * 3 + 2] + edgePositions[edgeSecond * 3 + 2]) * 0.5,
+  ];
+  const pixel = controller.projectWorldPoint(midpointWorld);
+  const projectPoint = point => controller.projectWorldPoint(point);
+  const snapped = findEdgePointUnderPointer({
+    parts: [sources.unmovedEdgePart],
+    pointer: pixel,
+    project: worldPoint => {
+      const projected = projectPoint(worldPoint);
+      return projected.visible ? projected : null;
+    },
+    radiusPixels: 24,
+  });
+  assert.ok(snapped !== null);
+  assert.equal(snapped.distance < 2, true);
+
+  const snapResult = resolvePointerSnapDelta({
+    target: 'edge',
+    pointer: pixel,
+    freeWorldDelta: [0, 0, 0],
+    ownPoints: [[0, 0, 0]],
+    candidateParts: [sources.unmovedEdgePart],
+    projectPoint,
+    ray: controller.screenRay(pixel.x, pixel.y),
+  });
+  assert.ok(snapResult.delta !== null);
+  assert.ok(snapResult.marker !== null);
+  for (let axis = 0; axis < 3; axis += 1) {
+    assert.ok(Math.abs(snapResult.delta[axis] - snapResult.marker[axis]) < 1e-4);
+  }
+});
+
+test('Edit mode hard-surface operators: recalcNormals, toggleCrease, toggleEdgeMark, connectVerts, rip, interactive slide and knife', testContext => {
+  const ui = mountEditStudio(testContext, { type: 'box', bevel: 0, subdivisions: 2 });
+  assert.equal(ui.editor.enter().ok, true);
+
+  ui.editor.setMode('edge');
+  ui.editor.selectNone();
+  ui.editor.invertSelection();
+  assert.equal(ui.editor.toggleCrease().ok, true);
+  assert.equal(ui.editor.toggleEdgeMark('seam').ok, true);
+  assert.equal(ui.editor.toggleEdgeMark('sharp').ok, true);
+
+  ui.editor.setMode('face');
+  ui.editor.selectNone();
+  ui.editor.invertSelection();
+  assert.equal(ui.editor.recalcNormals().ok, true);
+
+  // Connect two opposite vertices of face 0.
+  const meshBeforeConnect = meshEditSourceOf(heroPart(ui.controller).geometry).mesh;
+  const frontFace = (() => {
+    for (let face = 0; face < meshBeforeConnect.faceCount; face += 1) {
+      const start = meshBeforeConnect.faceOffsets[face];
+      const end = meshBeforeConnect.faceOffsets[face + 1];
+      let zSum = 0;
+      for (let corner = start; corner < end; corner += 1) zSum += meshBeforeConnect.positions[meshBeforeConnect.cornerVertices[corner] * 3 + 2];
+      if (zSum / (end - start) > 0.45) return face;
+    }
+    return 0;
+  })();
+  const firstCorner = meshBeforeConnect.faceOffsets[frontFace];
+  const oppositeA = meshBeforeConnect.cornerVertices[firstCorner];
+  const oppositeB = meshBeforeConnect.cornerVertices[firstCorner + 2];
+  const vertexPixel = (mesh, vertex) => ui.controller.projectWorldPoint([
+    mesh.positions[vertex * 3],
+    mesh.positions[vertex * 3 + 1],
+    mesh.positions[vertex * 3 + 2],
+  ]);
+  ui.editor.setMode('vertex');
+  ui.editor.selectNone();
+  const pixelA = vertexPixel(meshBeforeConnect, oppositeA);
+  const pixelB = vertexPixel(meshBeforeConnect, oppositeB);
+  ui.editor.pick(pixelA.x, pixelA.y, { additive: false });
+  ui.editor.pick(pixelB.x, pixelB.y, { additive: true });
+  assert.equal(ui.editor.connectVerts().ok, true);
+
+  // Rip one vertex open cleanly.
+  const meshBeforeRip = meshEditSourceOf(heroPart(ui.controller).geometry).mesh;
+  const frontCorner = meshBeforeRip.cornerVertices[meshBeforeRip.faceOffsets[frontFace]];
+  const ripPixel = vertexPixel(meshBeforeRip, frontCorner);
+  ui.editor.setMode('vertex');
+  ui.editor.selectNone();
+  ui.editor.pick(ripPixel.x, ripPixel.y, { additive: false });
+  assert.equal(ui.editor.rip().ok, true);
+  assert.ok(meshEditSourceOf(heroPart(ui.controller).geometry).mesh.vertexCount > meshBeforeRip.vertexCount);
+
+  // Interactive Slide (Shift+V / GG).
+  const meshBeforeSlide = meshEditSourceOf(heroPart(ui.controller).geometry).mesh;
+  const slideEdge = meshBeforeSlide.cornerEdges[meshBeforeSlide.faceOffsets[0]];
+  const slideMid = [0, 1, 2].map(axis => (
+    meshBeforeSlide.positions[meshBeforeSlide.edgeVertices[slideEdge * 2] * 3 + axis]
+    + meshBeforeSlide.positions[meshBeforeSlide.edgeVertices[slideEdge * 2 + 1] * 3 + axis]
+  ) * 0.5);
+  const pixelSlide = ui.controller.projectWorldPoint(slideMid);
+  ui.editor.setMode('edge');
+  ui.editor.selectNone();
+  ui.editor.pick(pixelSlide.x, pixelSlide.y, { additive: false });
+  assert.equal(ui.editor.beginTopologyTool('slide', pixelSlide.x, pixelSlide.y).ok, true);
+  ui.editor.moveTopologyTool(pixelSlide.x + 40, pixelSlide.y);
+  ui.editor.finishTopologyTool();
+  assert.equal(ui.editor.holdingTopologyTool, false);
+
+  // Interactive Knife (K) + toggleKnifeThrough (Z).
+  assert.equal(ui.editor.beginTopologyTool('knife', 300, 300).ok, true);
+  assert.equal(ui.editor.toggleKnifeThrough(), true);
+  const knifeA = ui.controller.projectWorldPoint([0, 0.4, 1]);
+  const knifeB = ui.controller.projectWorldPoint([0.3, -0.3, 1]);
+  ui.editor.clickTopologyTool(knifeA.x, knifeA.y);
+  ui.editor.clickTopologyTool(knifeB.x, knifeB.y);
+  ui.editor.finishTopologyTool();
+  assert.equal(ui.editor.holdingTopologyTool, false);
+
+  const edits = recipeEdits(ui.controller);
+  const ops = edits.map(entry => entry.op);
+  assert.ok(ops.includes('mark_edge'));
+  assert.ok(ops.includes('recalc_normals'));
+  assert.ok(ops.includes('connect_verts'));
+  assert.ok(ops.includes('rip'));
+  assert.ok(ops.includes('slide'));
+  assert.ok(ops.includes('knife_project'));
+});

@@ -1,0 +1,659 @@
+// Interactive Sculpt Mode: lazy-loaded via studio.js when pressing B on a selected mesh or convertible primitive.
+// Previews strokes live into the GPU buffers with updatePartVertices and commits each pointer stroke as one atomic
+// `edit-mesh` `sculpt` entry (one undo step).
+import { mat4 } from 'gl-matrix';
+import { meshEditSourceOf } from './agent-mesh.js';
+import { gatherRenderPositions } from './mesh-render.js';
+import { wholeGeometryOfParts } from './mesh-material-slots.js';
+import { MAX_SCULPT_STROKES, MAX_SCULPT_VISITS } from './mesh-operations.js';
+import { sculptMesh } from './mesh-sculpt.js';
+import { MAX_LOG_ENTRIES, roundAmount } from './studio-mesh-tool.js';
+import { previewNormalsOf } from './studio-modifier-cage.js';
+import { CONVERTIBLE_PRIMITIVES, planOwnMesh } from './studio-own-mesh.js';
+import { updatePartVertices } from './update-part-vertices.js';
+
+export const SCULPT_BRUSHES = Object.freeze([
+  'draw',
+  'clay',
+  'inflate',
+  'smooth',
+  'grab',
+  'pinch',
+  'crease',
+  'flatten',
+  'scrape',
+  'mask',
+]);
+
+export const DEFAULT_SCULPT_RADIUS = 0.25;
+export const DEFAULT_SCULPT_STRENGTH = 0.35;
+
+const MIN_SCULPT_RADIUS = 0.02;
+const MAX_SCULPT_RADIUS = 5;
+const MIN_SCULPT_STRENGTH = 0.02;
+const MAX_SCULPT_STRENGTH = 1;
+const RADIUS_STEP_FACTOR = 1.15;
+const DAB_SPACING_RATIO = 0.18;
+const FALLBACK_CURSOR_PIXELS = 24;
+const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
+const NEEDS_A_MESH = 'Sculpt mode needs a mesh geometry or a shape of the Add menu.';
+
+const BRUSH_LABELS = Object.freeze({
+  draw: 'Draw',
+  clay: 'Clay',
+  inflate: 'Inflate',
+  smooth: 'Smooth',
+  grab: 'Grab',
+  pinch: 'Pinch',
+  crease: 'Crease',
+  flatten: 'Flatten',
+  scrape: 'Scrape',
+  mask: 'Mask',
+});
+
+function clampNumber(value, minimum, maximum) {
+  return Math.min(maximum, Math.max(minimum, value));
+}
+
+function roundVector3(vector) {
+  return [roundAmount(vector[0]), roundAmount(vector[1]), roundAmount(vector[2])];
+}
+
+function transformPoint(matrix, x, y, z) {
+  return [
+    matrix[0] * x + matrix[4] * y + matrix[8] * z + matrix[12],
+    matrix[1] * x + matrix[5] * y + matrix[9] * z + matrix[13],
+    matrix[2] * x + matrix[6] * y + matrix[10] * z + matrix[14],
+  ];
+}
+
+function rayTriangleDistance(origin, direction, cornerA, cornerB, cornerC) {
+  const edgeOne = [cornerB[0] - cornerA[0], cornerB[1] - cornerA[1], cornerB[2] - cornerA[2]];
+  const edgeTwo = [cornerC[0] - cornerA[0], cornerC[1] - cornerA[1], cornerC[2] - cornerA[2]];
+  const pVector = [
+    direction[1] * edgeTwo[2] - direction[2] * edgeTwo[1],
+    direction[2] * edgeTwo[0] - direction[0] * edgeTwo[2],
+    direction[0] * edgeTwo[1] - direction[1] * edgeTwo[0],
+  ];
+  const determinant = edgeOne[0] * pVector[0] + edgeOne[1] * pVector[1] + edgeOne[2] * pVector[2];
+  if (Math.abs(determinant) < 1e-12) return null;
+  const toOrigin = [origin[0] - cornerA[0], origin[1] - cornerA[1], origin[2] - cornerA[2]];
+  const u = (toOrigin[0] * pVector[0] + toOrigin[1] * pVector[1] + toOrigin[2] * pVector[2]) / determinant;
+  if (u < 0 || u > 1) return null;
+  const qVector = [
+    toOrigin[1] * edgeOne[2] - toOrigin[2] * edgeOne[1],
+    toOrigin[2] * edgeOne[0] - toOrigin[0] * edgeOne[2],
+    toOrigin[0] * edgeOne[1] - toOrigin[1] * edgeOne[0],
+  ];
+  const v = (direction[0] * qVector[0] + direction[1] * qVector[1] + direction[2] * qVector[2]) / determinant;
+  if (v < 0 || u + v > 1) return null;
+  const distance = (edgeTwo[0] * qVector[0] + edgeTwo[1] * qVector[1] + edgeTwo[2] * qVector[2]) / determinant;
+  return distance > 0 ? distance : null;
+}
+
+function vertexAt(positions, index) {
+  const base = index * 3;
+  return [positions[base], positions[base + 1], positions[base + 2]];
+}
+
+function screenRightVector(controller) {
+  const camera = controller.viewCamera;
+  if (!camera?.eye || !camera?.target) return [1, 0, 0];
+  const fx = camera.target[0] - camera.eye[0];
+  const fy = camera.target[1] - camera.eye[1];
+  const fz = camera.target[2] - camera.eye[2];
+  const up = camera.up ?? [0, 1, 0];
+  const rx = fy * up[2] - fz * up[1];
+  const ry = fz * up[0] - fx * up[2];
+  const rz = fx * up[1] - fy * up[0];
+  const length = Math.hypot(rx, ry, rz);
+  return length > 1e-9 ? [rx / length, ry / length, rz / length] : [1, 0, 0];
+}
+
+function viewPlaneNormalLocal(inverseWorldMatrix, controller) {
+  const camera = controller.viewCamera;
+  if (!camera?.eye || !camera?.target) return [0, 0, 1];
+  const worldForward = [
+    camera.target[0] - camera.eye[0],
+    camera.target[1] - camera.eye[1],
+    camera.target[2] - camera.eye[2],
+  ];
+  const localOrigin = transformPoint(inverseWorldMatrix, 0, 0, 0);
+  const localTip = transformPoint(inverseWorldMatrix, worldForward[0], worldForward[1], worldForward[2]);
+  const dx = localTip[0] - localOrigin[0];
+  const dy = localTip[1] - localOrigin[1];
+  const dz = localTip[2] - localOrigin[2];
+  const length = Math.hypot(dx, dy, dz);
+  return length > 1e-9 ? [dx / length, dy / length, dz / length] : [0, 0, 1];
+}
+
+/** Interactive Sculpt Mode controller bound to a Studio scene controller. */
+export function createSculptMode({ controller, announce = () => {}, getRenderer = () => null, updatePart = updatePartVertices } = {}) {
+  let state = null;
+  let brush = 'draw';
+  let radius = DEFAULT_SCULPT_RADIUS;
+  let strength = DEFAULT_SCULPT_STRENGTH;
+  const symmetry = new Set();
+  let cursor = null;
+  let activeStroke = null;
+  let writingOwnEntry = false;
+
+  function geometrySpecOf(recipe, nodeId) {
+    const node = recipe.nodes.find(candidate => candidate.id === nodeId);
+    return recipe.geometries?.find(candidate => candidate.id === node?.geometry) ?? null;
+  }
+
+  function conversionOf(nodeId = controller.selectedNodeId) {
+    if (!nodeId) return null;
+    const spec = geometrySpecOf(controller.exportRecipe(), nodeId);
+    return spec && CONVERTIBLE_PRIMITIVES.has(spec.type) ? spec : null;
+  }
+
+  function loadTarget(nodeId) {
+    const recipe = controller.exportRecipe();
+    const spec = geometrySpecOf(recipe, nodeId);
+    if (!spec || spec.type !== 'mesh') return NEEDS_A_MESH;
+    const parts = controller.scene.parts.filter(candidate => candidate.name === nodeId);
+    const part = parts[0];
+    const source = part ? meshEditSourceOf(part.geometry) : null;
+    if (!source) return NEEDS_A_MESH;
+    const inverseWorldMatrix = mat4.invert(mat4.create(), part.matrix) ?? mat4.create();
+    state = {
+      nodeId,
+      geometryId: spec.id,
+      part,
+      parts,
+      mesh: source.mesh,
+      renderVertexSource: source.renderVertexSource,
+      worldMatrix: part.matrix,
+      inverseWorldMatrix,
+      editCount: (spec.edits ?? []).length,
+    };
+    return null;
+  }
+
+  function enter(nodeId = controller.selectedNodeId) {
+    if (!nodeId) {
+      announce('Select a mesh or shape first to sculpt it.');
+      return { ok: false, message: 'Select a mesh or shape first to sculpt it.' };
+    }
+    const recipe = controller.exportRecipe();
+    const spec = geometrySpecOf(recipe, nodeId);
+    if (!spec || (spec.type !== 'mesh' && !CONVERTIBLE_PRIMITIVES.has(spec.type))) {
+      announce(NEEDS_A_MESH);
+      return { ok: false, message: NEEDS_A_MESH };
+    }
+    if (spec.type !== 'mesh') {
+      const { operations } = planOwnMesh(recipe, nodeId);
+      if (operations.length > 0) controller.applyImportOperations(operations, { detail: { kind: 'topology', nodeId } });
+    }
+    const error = loadTarget(nodeId);
+    if (error) {
+      announce(error);
+      return { ok: false, message: error };
+    }
+    cursor = null;
+    announce('Sculpt mode: drag to sculpt, Ctrl reverses, [ and ] resize, Esc leaves');
+    return { ok: true, nodeId };
+  }
+
+  function restorePreviewGeometry() {
+    if (!state || !activeStroke?.originalPositions) return;
+    try {
+      for (const candidate of state.parts) {
+        updatePart(getRenderer(), candidate, activeStroke.originalPositions, activeStroke.originalNormals);
+      }
+    } catch {
+      // Headless tests or static parts without mutable buffers ignore preview restore errors.
+    }
+  }
+
+  function cancelStroke() {
+    if (!activeStroke) return false;
+    restorePreviewGeometry();
+    activeStroke = null;
+    return true;
+  }
+
+  function leave() {
+    if (!state) return false;
+    cancelStroke();
+    state = null;
+    cursor = null;
+    announce('');
+    return true;
+  }
+
+  function refresh() {
+    if (!state || writingOwnEntry) return false;
+    const activeNodeId = controller.selectedNodeId;
+    if (!activeNodeId || activeNodeId !== state.nodeId) {
+      leave();
+      return false;
+    }
+    if (loadTarget(activeNodeId)) {
+      leave();
+      return false;
+    }
+    return true;
+  }
+
+  function setBrush(name) {
+    if (!SCULPT_BRUSHES.includes(name)) {
+      throw new RangeError(`Unknown sculpt brush "${name}". Choose one of: ${SCULPT_BRUSHES.join(', ')}.`);
+    }
+    brush = name;
+    return brush;
+  }
+
+  function setRadius(value) {
+    if (!Number.isFinite(value)) throw new TypeError('Sculpt brush radius must be a finite number.');
+    radius = roundAmount(clampNumber(value, MIN_SCULPT_RADIUS, MAX_SCULPT_RADIUS));
+    return radius;
+  }
+
+  function stepRadius(direction) {
+    const factor = direction >= 0 ? RADIUS_STEP_FACTOR : 1 / RADIUS_STEP_FACTOR;
+    return setRadius(radius * factor);
+  }
+
+  function setStrength(value) {
+    if (!Number.isFinite(value)) throw new TypeError('Sculpt brush strength must be a finite number.');
+    strength = roundAmount(clampNumber(value, MIN_SCULPT_STRENGTH, MAX_SCULPT_STRENGTH));
+    return strength;
+  }
+
+  function toggleSymmetry(axis) {
+    if (!['x', 'y', 'z'].includes(axis)) {
+      throw new RangeError(`Sculpt symmetry axis must be x, y, or z, not "${axis}".`);
+    }
+    if (symmetry.has(axis)) symmetry.delete(axis);
+    else symmetry.add(axis);
+    return symmetry.has(axis);
+  }
+
+  function localRay(pixelX, pixelY) {
+    const worldRay = controller.screenRay?.(pixelX, pixelY);
+    if (!worldRay) return null;
+    const origin = transformPoint(state.inverseWorldMatrix, worldRay.origin[0], worldRay.origin[1], worldRay.origin[2]);
+    const tip = transformPoint(
+      state.inverseWorldMatrix,
+      worldRay.origin[0] + worldRay.direction[0],
+      worldRay.origin[1] + worldRay.direction[1],
+      worldRay.origin[2] + worldRay.direction[2],
+    );
+    const dx = tip[0] - origin[0];
+    const dy = tip[1] - origin[1];
+    const dz = tip[2] - origin[2];
+    const length = Math.hypot(dx, dy, dz);
+    if (length <= 1e-12) return null;
+    return { origin, direction: [dx / length, dy / length, dz / length] };
+  }
+
+  function raycastSurface(pixelX, pixelY) {
+    if (!state) return null;
+    const ray = localRay(pixelX, pixelY);
+    if (!ray) return null;
+    const geometry = state.part.geometry;
+    const positions = geometry.positions;
+    const indices = geometry.indices;
+    const triangleVertices = indices ? indices.length : Math.floor(positions.length / 3);
+    let bestDistance = Infinity;
+    for (let offset = 0; offset + 2 < triangleVertices; offset += 3) {
+      const aIndex = indices ? indices[offset] : offset;
+      const bIndex = indices ? indices[offset + 1] : offset + 1;
+      const cIndex = indices ? indices[offset + 2] : offset + 2;
+      const distance = rayTriangleDistance(
+        ray.origin,
+        ray.direction,
+        vertexAt(positions, aIndex),
+        vertexAt(positions, bIndex),
+        vertexAt(positions, cIndex),
+      );
+      if (distance !== null && distance < bestDistance) bestDistance = distance;
+    }
+    if (!Number.isFinite(bestDistance)) return null;
+    const localPoint = [
+      ray.origin[0] + ray.direction[0] * bestDistance,
+      ray.origin[1] + ray.direction[1] * bestDistance,
+      ray.origin[2] + ray.direction[2] * bestDistance,
+    ];
+    const worldPoint = transformPoint(state.worldMatrix, localPoint[0], localPoint[1], localPoint[2]);
+    return { localPoint, worldPoint, distance: bestDistance };
+  }
+
+  function cursorScreenRadius(hit) {
+    const project = controller.worldPointProjector?.();
+    if (!hit || !project) return FALLBACK_CURSOR_PIXELS;
+    const right = screenRightVector(controller);
+    const center = project(hit.worldPoint);
+    const edge = project([
+      hit.worldPoint[0] + right[0] * radius,
+      hit.worldPoint[1] + right[1] * radius,
+      hit.worldPoint[2] + right[2] * radius,
+    ]);
+    const measured = center.visible && edge.visible ? Math.hypot(edge.x - center.x, edge.y - center.y) : FALLBACK_CURSOR_PIXELS;
+    return clampNumber(measured, 6, 200);
+  }
+
+  function hover(pixelX, pixelY) {
+    if (!state) {
+      cursor = null;
+      return null;
+    }
+    const hit = raycastSurface(pixelX, pixelY);
+    cursor = hit
+      ? { pixelX, pixelY, screenRadius: cursorScreenRadius(hit), localPoint: hit.localPoint }
+      : { pixelX, pixelY, screenRadius: FALLBACK_CURSOR_PIXELS, localPoint: null };
+    return cursor;
+  }
+
+  function uploadWorkingPreview() {
+    if (!activeStroke || !state) return;
+    try {
+      gatherRenderPositions({ positions: activeStroke.workingMesh.positions }, state.renderVertexSource, activeStroke.renderPositions);
+      previewNormalsOf(activeStroke.indices, activeStroke.renderPositions, activeStroke.renderNormals);
+      for (const candidate of state.parts) {
+        updatePart(getRenderer(), candidate, activeStroke.renderPositions, activeStroke.renderNormals);
+      }
+    } catch {
+      // Static or headless parts skip live buffer uploads cleanly.
+    }
+  }
+
+  function dabBudgetReached() {
+    if (!activeStroke) return true;
+    const visitLimit = Math.max(1, Math.floor(MAX_SCULPT_VISITS / Math.max(1, state.mesh.vertexCount)));
+    return activeStroke.strokes.length >= Math.min(MAX_SCULPT_STROKES, visitLimit);
+  }
+
+  function applyDab(dab) {
+    if (!activeStroke || dabBudgetReached()) return false;
+    const symmetryAxes = [...symmetry];
+    const result = sculptMesh(activeStroke.workingMesh, { strokes: [dab], symmetry: symmetryAxes });
+    activeStroke.workingMesh = result.mesh;
+    activeStroke.strokes.push(dab);
+    uploadWorkingPreview();
+    return true;
+  }
+
+  function buildDab(center, delta = null) {
+    const signedStrength = roundAmount(activeStroke.invert ? -strength : strength);
+    const dab = {
+      type: brush,
+      center: roundVector3(center),
+      radius,
+      strength: brush === 'smooth' || brush === 'flatten' || brush === 'scrape' ? Math.abs(signedStrength) : signedStrength,
+    };
+    if (brush === 'grab') dab.delta = roundVector3(delta ?? [0, 0, 0]);
+    if (brush === 'crease') dab.pinch = 0.5;
+    return dab;
+  }
+
+  function beginStroke(pixelX, pixelY, { invert = false } = {}) {
+    if (!state) return false;
+    if (state.editCount >= MAX_LOG_ENTRIES) {
+      announce(`This mesh already has ${MAX_LOG_ENTRIES} edits, the most one mesh holds, so it cannot take another sculpt.`);
+      return false;
+    }
+    const hit = raycastSurface(pixelX, pixelY);
+    if (!hit) return false;
+    const geometry = state.part.geometry;
+    const originalPositions = Float32Array.from(geometry.positions);
+    const originalNormals = Float32Array.from(geometry.normals);
+    const indices = wholeGeometryOfParts(state.parts).indices;
+    activeStroke = {
+      invert: Boolean(invert),
+      workingMesh: state.mesh,
+      originalPositions,
+      originalNormals,
+      renderPositions: new Float32Array(originalPositions.length),
+      renderNormals: new Float32Array(originalNormals.length),
+      indices,
+      strokes: [],
+      lastCenter: hit.localPoint,
+      grabAnchor: hit.localPoint,
+      grabMesh: state.mesh,
+      grabNormal: viewPlaneNormalLocal(state.inverseWorldMatrix, controller),
+    };
+    hover(pixelX, pixelY);
+    if (brush !== 'grab') {
+      applyDab(buildDab(hit.localPoint));
+    }
+    return true;
+  }
+
+  function planePointAtPixel(pixelX, pixelY, anchor, normal) {
+    const ray = localRay(pixelX, pixelY);
+    if (!ray) return null;
+    const denom = ray.direction[0] * normal[0] + ray.direction[1] * normal[1] + ray.direction[2] * normal[2];
+    if (Math.abs(denom) < 1e-8) return null;
+    const diff = [anchor[0] - ray.origin[0], anchor[1] - ray.origin[1], anchor[2] - ray.origin[2]];
+    const distance = (diff[0] * normal[0] + diff[1] * normal[1] + diff[2] * normal[2]) / denom;
+    if (!Number.isFinite(distance) || distance <= 0) return null;
+    return [
+      ray.origin[0] + ray.direction[0] * distance,
+      ray.origin[1] + ray.direction[1] * distance,
+      ray.origin[2] + ray.direction[2] * distance,
+    ];
+  }
+
+  function moveStroke(pixelX, pixelY) {
+    if (!activeStroke || !state) return false;
+    hover(pixelX, pixelY);
+    if (brush === 'grab') {
+      const point = planePointAtPixel(pixelX, pixelY, activeStroke.grabAnchor, activeStroke.grabNormal);
+      if (!point) return false;
+      const delta = [
+        point[0] - activeStroke.grabAnchor[0],
+        point[1] - activeStroke.grabAnchor[1],
+        point[2] - activeStroke.grabAnchor[2],
+      ];
+      const dab = buildDab(activeStroke.grabAnchor, delta);
+      const result = sculptMesh(activeStroke.grabMesh, { strokes: [dab], symmetry: [...symmetry] });
+      activeStroke.workingMesh = result.mesh;
+      activeStroke.strokes = [dab];
+      uploadWorkingPreview();
+      return true;
+    }
+    const hit = raycastSurface(pixelX, pixelY);
+    if (!hit) return false;
+    const dx = hit.localPoint[0] - activeStroke.lastCenter[0];
+    const dy = hit.localPoint[1] - activeStroke.lastCenter[1];
+    const dz = hit.localPoint[2] - activeStroke.lastCenter[2];
+    if (Math.hypot(dx, dy, dz) < radius * DAB_SPACING_RATIO) return false;
+    activeStroke.lastCenter = hit.localPoint;
+    return applyDab(buildDab(hit.localPoint));
+  }
+
+  function endStroke() {
+    if (!activeStroke || !state) return false;
+    const strokeToCommit = activeStroke;
+    activeStroke = null;
+    if (strokeToCommit.strokes.length === 0) {
+      restorePreviewGeometry();
+      return false;
+    }
+    const edit = { op: 'sculpt', strokes: strokeToCommit.strokes };
+    if (symmetry.size > 0) edit.symmetry = [...symmetry];
+    const { nodeId, geometryId } = state;
+    writingOwnEntry = true;
+    try {
+      controller.applyImportOperations(
+        [{ type: 'edit-mesh', geometry: geometryId, edits: [edit] }],
+        { detail: { kind: 'topology', nodeId } },
+      );
+    } finally {
+      writingOwnEntry = false;
+      refresh();
+    }
+    return true;
+  }
+
+  function draw(documentReference, svg) {
+    if (!state || !cursor) return;
+    const { pixelX, pixelY, screenRadius } = cursor;
+    const diameter = screenRadius * 2;
+    const path = documentReference.createElementNS(SVG_NAMESPACE, 'path');
+    path.setAttribute('class', 'crucible-studio-sculpt-cursor');
+    path.setAttribute('d', `M${(pixelX - screenRadius).toFixed(1)} ${pixelY.toFixed(1)}a${screenRadius} ${screenRadius} 0 1 0 ${diameter} 0a${screenRadius} ${screenRadius} 0 1 0 ${-diameter} 0`);
+    svg.append(path);
+  }
+
+  return Object.freeze({
+    conversionOf,
+    enter,
+    leave,
+    refresh,
+    hover,
+    beginStroke,
+    moveStroke,
+    endStroke,
+    cancelStroke,
+    draw,
+    setBrush,
+    setRadius,
+    stepRadius,
+    setStrength,
+    toggleSymmetry,
+    get active() { return state !== null; },
+    get stroking() { return activeStroke !== null; },
+    get nodeId() { return state?.nodeId ?? null; },
+    get brush() { return brush; },
+    get radius() { return radius; },
+    get strength() { return strength; },
+    get symmetry() { return [...symmetry]; },
+  });
+}
+
+function createDomElement(documentReference, tag, properties = {}, ...children) {
+  const element = documentReference.createElement(tag);
+  if (properties.className) element.className = properties.className;
+  if (properties.textContent !== undefined) element.textContent = properties.textContent;
+  for (const [name, value] of Object.entries(properties.attributes ?? {})) element.setAttribute(name, value);
+  for (const [key, value] of Object.entries(properties.dataset ?? {})) element.dataset[key] = value;
+  element.append(...children);
+  return element;
+}
+
+/** Floating viewport bar shown while Interactive Sculpt Mode is active. */
+export function createSculptBar({ documentReference, sculptMode, onLeave = () => sculptMode.leave(), onUpdate = () => {} } = {}) {
+  const brushButtons = SCULPT_BRUSHES.map(name => {
+    const button = createDomElement(documentReference, 'button', {
+      className: 'crucible-studio-sculpt-chip',
+      textContent: BRUSH_LABELS[name] ?? name,
+      dataset: { sculptBrush: name },
+      attributes: { type: 'button', 'aria-pressed': name === sculptMode.brush ? 'true' : 'false' },
+    });
+    button.addEventListener('click', () => {
+      sculptMode.setBrush(name);
+      sync();
+      onUpdate();
+    });
+    return button;
+  });
+
+  const radiusInput = createDomElement(documentReference, 'input', {
+    className: 'crucible-studio-sculpt-slider',
+    attributes: {
+      type: 'range',
+      min: String(MIN_SCULPT_RADIUS),
+      max: String(MAX_SCULPT_RADIUS),
+      step: '0.01',
+      value: String(sculptMode.radius),
+      'aria-label': 'Sculpt brush radius',
+    },
+  });
+  radiusInput.addEventListener('input', () => {
+    sculptMode.setRadius(Number(radiusInput.value));
+    sync();
+    onUpdate();
+  });
+
+  const strengthInput = createDomElement(documentReference, 'input', {
+    className: 'crucible-studio-sculpt-slider',
+    attributes: {
+      type: 'range',
+      min: String(MIN_SCULPT_STRENGTH),
+      max: String(MAX_SCULPT_STRENGTH),
+      step: '0.01',
+      value: String(sculptMode.strength),
+      'aria-label': 'Sculpt brush strength',
+    },
+  });
+  strengthInput.addEventListener('input', () => {
+    sculptMode.setStrength(Number(strengthInput.value));
+    sync();
+    onUpdate();
+  });
+
+  const symmetryButtons = ['x', 'y', 'z'].map(axis => {
+    const button = createDomElement(documentReference, 'button', {
+      className: 'crucible-studio-sculpt-chip',
+      textContent: axis.toUpperCase(),
+      dataset: { sculptSymmetry: axis },
+      attributes: { type: 'button', 'aria-pressed': 'false', 'aria-label': `Mirror sculpt strokes on ${axis.toUpperCase()}` },
+    });
+    button.addEventListener('click', () => {
+      sculptMode.toggleSymmetry(axis);
+      sync();
+      onUpdate();
+    });
+    return button;
+  });
+
+  const doneButton = createDomElement(documentReference, 'button', {
+    className: 'crucible-studio-sculpt-chip',
+    textContent: 'Done',
+    dataset: { sculptDone: 'true' },
+    attributes: { type: 'button' },
+  });
+  doneButton.addEventListener('click', () => onLeave());
+
+  const element = createDomElement(
+    documentReference,
+    'div',
+    {
+      className: 'crucible-studio-sculpt-bar crucible-studio-island',
+      attributes: { role: 'toolbar', 'aria-label': 'Sculpt tools' },
+    },
+    createDomElement(documentReference, 'div', { className: 'crucible-studio-sculpt-group' }, ...brushButtons),
+    createDomElement(
+      documentReference,
+      'div',
+      { className: 'crucible-studio-sculpt-controls' },
+      createDomElement(
+        documentReference,
+        'label',
+        { className: 'crucible-studio-sculpt-field' },
+        createDomElement(documentReference, 'span', { textContent: 'Size' }),
+        radiusInput,
+      ),
+      createDomElement(
+        documentReference,
+        'label',
+        { className: 'crucible-studio-sculpt-field' },
+        createDomElement(documentReference, 'span', { textContent: 'Strength' }),
+        strengthInput,
+      ),
+      createDomElement(documentReference, 'div', { className: 'crucible-studio-sculpt-group' }, ...symmetryButtons),
+      doneButton,
+    ),
+  );
+  element.hidden = true;
+
+  function sync() {
+    element.hidden = !sculptMode.active;
+    brushButtons.forEach(button => {
+      button.setAttribute('aria-pressed', button.dataset.sculptBrush === sculptMode.brush ? 'true' : 'false');
+    });
+    const axes = new Set(sculptMode.symmetry);
+    symmetryButtons.forEach(button => {
+      button.setAttribute('aria-pressed', axes.has(button.dataset.sculptSymmetry) ? 'true' : 'false');
+    });
+    radiusInput.value = String(sculptMode.radius);
+    strengthInput.value = String(sculptMode.strength);
+  }
+
+  return Object.freeze({ element, sync });
+}

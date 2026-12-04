@@ -227,17 +227,20 @@ While an input method composes text (Japanese, Chinese, Korean), Enter picks the
 | Esc | Deselect |
 | A, Alt+A, Ctrl+I | Select all, select none, invert the selection |
 | Tab | Edit the mesh of the selected object; Tab again leaves |
+| B | Sculpt the mesh of the selected object; B again or Esc leaves |
 | 1, 2, 3 | In edit mode: select vertices, edges or faces |
 | X or Delete, M | In edit mode: the Delete menu (dissolve), the Merge menu |
 | Alt+A, Ctrl+I, C, B | In edit mode: select none, invert the selection, circle select (Esc or right click ends it), box select |
 | P | In edit mode: separate the picked faces into their own object |
-| F | In edit mode: make a face or edge from the picked vertices |
+| F, J, V | In edit mode: make a face or edge, connect vertices across a face, rip selected vertices or edges |
 | L, Ctrl+L | In edit mode: select what is linked under the pointer, or linked to the selection |
 | ], Ctrl+Numpad + | In edit mode: grow the selection by one step |
 | [, Ctrl+Numpad - | In edit mode: shrink the selection by one step |
 | O | In edit mode: proportional editing on or off (see Proportional editing) |
 | E, I | In edit mode: extrude or inset the picked faces, held at the pointer (click or Enter confirms, Esc or right click cancels) |
 | Ctrl+B, Ctrl+R | In edit mode: bevel the picked edges or faces, or loop cut across quads (wheel or + / - sets segments or cuts, click or Enter confirms, Esc or right click cancels) |
+| Shift+V, K | In edit mode: slide selected vertices or edges (or press G twice while moving), or draw a knife cut (Z flips cut-through, click or Enter confirms, Esc cancels) |
+| Shift+E, Shift+N | In edit mode: toggle full crease on selected edges, or recalculate normals outside |
 | Alt+Z | See through the surface |
 | H, Alt+H | Hide the selection, show everything that is hidden |
 | Alt+G, Alt+R, Alt+S | Reset the position, rotation or scale of the selection |

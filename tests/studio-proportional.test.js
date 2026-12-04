@@ -117,12 +117,12 @@ test('the hill: neighbours of the moved vertex follow by the curve weight and no
   assert.ok(reached >= 20, `${reached} neighbours follow`);
 });
 
-test('without proportional editing the same move is a set_position of the one vertex, as before', () => {
+test('without proportional editing the same move is a translate of the one vertex, as before', () => {
   const { controller, editor } = mount();
   pickCentre(controller, editor);
   holdMove(controller, 30, 10)();
   controller.endGizmoDrag();
-  assert.equal(logOf(controller)[0].op, 'set_position');
+  assert.equal(logOf(controller)[0].op, 'translate');
 });
 
 test('the radius changed while the move is held widens the hill and is the radius the edit stores', () => {
@@ -155,7 +155,7 @@ test('planMeshMove: whole faces keep their face selection, other picks name thei
   assert.deepEqual(face.falloff, falloff);
   const single = planMeshMove(mesh, [7], [0, 0, 0.2], falloff);
   assert.deepEqual(single.verts, { vertices: [7] });
-  assert.equal(planMeshMove(mesh, [7], [0, 0, 0.2]).op, 'set_position');
+  assert.equal(planMeshMove(mesh, [7], [0, 0, 0.2]).op, 'translate');
   const many = Array.from({ length: MAX_SELECTED_ELEMENTS + 1 }, (_, vertex) => vertex);
   assert.throws(() => planMeshMove({ ...mesh, vertexCount: 1000 }, many, [0, 0, 1], falloff), /at most 4096 vertices/);
 });

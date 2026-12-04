@@ -1,10 +1,12 @@
+import { mat4 } from 'gl-matrix';
 import { MESH_SMOOTH_ANGLE_DEFAULT } from './agent-scene-capabilities.js';
 import { MAX_BEVEL_SEGMENTS, bevelEdges } from './mesh-bevel.js';
+import { slideElements } from './mesh-hard-surface.js';
 import { MAX_LOOP_CUTS, traceLoopCutRing } from './mesh-loopcut.js';
 import { MAX_SELECTED_ELEMENTS } from './mesh-operations.js';
 import { extractRender } from './mesh-render.js';
 import { MAX_LOG_ENTRIES, roundAmount } from './studio-mesh-tool.js';
-import { edgesOfSelection } from './studio-mesh-tools.js';
+import { edgesOfSelection, planMeshKnife, planMeshSlide, verticesOfSelection } from './studio-mesh-tools.js';
 
 export { MAX_BEVEL_SEGMENTS, MAX_LOOP_CUTS };
 export const MIN_BEVEL_SEGMENTS = 1;
@@ -208,6 +210,108 @@ export function createBevelLoopTools({
     return controller.worldPointProjector()(world);
   }
 
+  function localRayFromPointer(state, pixelX, pixelY) {
+    const worldRay = controller.screenRay(pixelX, pixelY);
+    const inverse = mat4.invert(mat4.create(), state.part.matrix);
+    if (!inverse) return { origin: [...worldRay.origin], direction: [...worldRay.direction] };
+    const origin = transformPoint(inverse, worldRay.origin[0], worldRay.origin[1], worldRay.origin[2]);
+    const tip = transformPoint(
+      inverse,
+      worldRay.origin[0] + worldRay.direction[0],
+      worldRay.origin[1] + worldRay.direction[1],
+      worldRay.origin[2] + worldRay.direction[2],
+    );
+    const dir = [tip[0] - origin[0], tip[1] - origin[1], tip[2] - origin[2]];
+    const length = Math.hypot(dir[0], dir[1], dir[2]);
+    return {
+      origin,
+      direction: length > 1e-12 ? [dir[0] / length, dir[1] / length, dir[2] / length] : [0, 0, -1],
+    };
+  }
+
+  function intersectRayTriangle(origin, direction, p0, p1, p2) {
+    const edge1 = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]];
+    const edge2 = [p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]];
+    const pvec = [
+      direction[1] * edge2[2] - direction[2] * edge2[1],
+      direction[2] * edge2[0] - direction[0] * edge2[2],
+      direction[0] * edge2[1] - direction[1] * edge2[0],
+    ];
+    const determinant = edge1[0] * pvec[0] + edge1[1] * pvec[1] + edge1[2] * pvec[2];
+    if (Math.abs(determinant) < 1e-9) return null;
+    const invDet = 1 / determinant;
+    const tvec = [origin[0] - p0[0], origin[1] - p0[1], origin[2] - p0[2]];
+    const uCoord = (tvec[0] * pvec[0] + tvec[1] * pvec[1] + tvec[2] * pvec[2]) * invDet;
+    if (uCoord < -1e-5 || uCoord > 1 + 1e-5) return null;
+    const qvec = [
+      tvec[1] * edge1[2] - tvec[2] * edge1[1],
+      tvec[2] * edge1[0] - tvec[0] * edge1[2],
+      tvec[0] * edge1[1] - tvec[1] * edge1[0],
+    ];
+    const vCoord = (direction[0] * qvec[0] + direction[1] * qvec[1] + direction[2] * qvec[2]) * invDet;
+    if (vCoord < -1e-5 || uCoord + vCoord > 1 + 1e-5) return null;
+    const distance = (edge2[0] * qvec[0] + edge2[1] * qvec[1] + edge2[2] * qvec[2]) * invDet;
+    return distance > 0 ? distance : null;
+  }
+
+  function knifeLocalPoint(state, pixelX, pixelY) {
+    const { mesh } = state;
+    const { origin, direction } = localRayFromPointer(state, pixelX, pixelY);
+    let bestT = Infinity;
+    for (let face = 0; face < mesh.faceCount; face += 1) {
+      const start = mesh.faceOffsets[face];
+      const end = mesh.faceOffsets[face + 1];
+      if (end - start < 3) continue;
+      const p0 = vertexLocalPosition(mesh, mesh.cornerVertices[start]);
+      for (let corner = start + 1; corner + 1 < end; corner += 1) {
+        const p1 = vertexLocalPosition(mesh, mesh.cornerVertices[corner]);
+        const p2 = vertexLocalPosition(mesh, mesh.cornerVertices[corner + 1]);
+        const hitT = intersectRayTriangle(origin, direction, p0, p1, p2);
+        if (hitT !== null && hitT < bestT) bestT = hitT;
+      }
+    }
+    if (Number.isFinite(bestT)) {
+      return [origin[0] + direction[0] * bestT, origin[1] + direction[1] * bestT, origin[2] + direction[2] * bestT];
+    }
+    const centroid = [0, 0, 0];
+    for (let vertex = 0; vertex < mesh.vertexCount; vertex += 1) {
+      centroid[0] += mesh.positions[vertex * 3];
+      centroid[1] += mesh.positions[vertex * 3 + 1];
+      centroid[2] += mesh.positions[vertex * 3 + 2];
+    }
+    const invCount = mesh.vertexCount > 0 ? 1 / mesh.vertexCount : 0;
+    const tPlane = (centroid[0] * invCount - origin[0]) * direction[0]
+      + (centroid[1] * invCount - origin[1]) * direction[1]
+      + (centroid[2] * invCount - origin[2]) * direction[2];
+    const clampedT = Number.isFinite(tPlane) && tPlane > 0 ? tPlane : 1;
+    return [origin[0] + direction[0] * clampedT, origin[1] + direction[1] * clampedT, origin[2] + direction[2] * clampedT];
+  }
+
+  function updateSlidePreview(rawFactor) {
+    const state = getState();
+    if (!session || session.kind !== 'slide' || !state) return;
+    const factor = clampNumber(roundAmount(rawFactor), -1, 1);
+    session.factor = factor;
+    if (factor === 0) {
+      clearPreview();
+      announce('Slide: move pointer (-1 to 1), click or Enter to confirm, Esc or right click to cancel.');
+      return;
+    }
+    try {
+      const result = slideElements(state.mesh, {
+        edgeMask: session.edgeMask,
+        vertexMask: session.vertexMask,
+        factor,
+      });
+      session.previewMesh = result.mesh;
+      session.previewPart = buildPreviewPart(state, result.mesh);
+      viewRevision += 1;
+      announce(`Slide: factor ${factor}, click or Enter to confirm, Esc or right click to cancel.`);
+    } catch {
+      // Keep last valid slide preview when a transient pointer position is rejected.
+    }
+  }
+
   function buildPreviewPart(state, mesh) {
     if (!getRenderer() || !state.previewable || state.tooLarge || mesh.faceCount > PREVIEW_FACE_LIMIT) return null;
     try {
@@ -285,7 +389,54 @@ export function createBevelLoopTools({
       announce('Loop cut: hover an edge for a ring, wheel or + / - for cuts (1), click to slide, Esc or right click to cancel.');
       return { ok: true };
     }
-    throw new RangeError(`Unknown topology tool "${String(kind)}"; use bevel or loopCut.`);
+    if (kind === 'slide') {
+      if (!state) return refuse('Enter edit mode on a mesh to slide.');
+      if (isBusy()) return refuse('Let go of the move before you slide.');
+      if (state.editCount >= MAX_LOG_ENTRIES) return refuse(`This mesh already has ${MAX_LOG_ENTRIES} edits, the most one mesh holds, so it cannot take a slide.`);
+      try {
+        planMeshSlide(state.mesh, state.mode, state.selected, 0);
+      } catch (error) {
+        return refuse(error.message);
+      }
+      let edgeMask;
+      let vertexMask;
+      if (state.mode === 'edge') {
+        edgeMask = new Uint8Array(state.mesh.edgeCount);
+        for (const edge of edgesOfSelection(state.mesh, state.mode, state.selected)) edgeMask[edge] = 1;
+      } else {
+        vertexMask = new Uint8Array(state.mesh.vertexCount);
+        for (const vertex of verticesOfSelection(state.mesh, state.mode, state.selected)) vertexMask[vertex] = 1;
+      }
+      session = {
+        kind: 'slide',
+        mode: state.mode,
+        selected: new Set(state.selected),
+        edgeMask,
+        vertexMask,
+        start: { x: pointerX, y: pointerY },
+        factor: 0,
+        previewMesh: null,
+        previewPart: null,
+      };
+      announce('Slide: move pointer (-1 to 1), click or Enter to confirm, Esc or right click to cancel.');
+      return { ok: true };
+    }
+    if (kind === 'knife') {
+      if (!state) return refuse('Enter edit mode on a mesh to knife cut.');
+      if (isBusy()) return refuse('Let go of the move before you knife cut.');
+      if (state.editCount >= MAX_LOG_ENTRIES) return refuse(`This mesh already has ${MAX_LOG_ENTRIES} edits, the most one mesh holds, so it cannot take a knife cut.`);
+      const { direction } = localRayFromPointer(state, pointerX, pointerY);
+      session = {
+        kind: 'knife',
+        points: [],
+        through: false,
+        direction,
+        hoverPoint: knifeLocalPoint(state, pointerX, pointerY),
+      };
+      announce('Knife: click points on surface, Z toggles cut-through, Enter confirms, Esc or right click cancels.');
+      return { ok: true };
+    }
+    throw new RangeError(`Unknown topology tool "${String(kind)}"; use bevel, loopCut, slide or knife.`);
   }
 
   function move(pixelX, pixelY) {
@@ -294,6 +445,14 @@ export function createBevelLoopTools({
     if (session.kind === 'bevel') {
       const rawWidth = bevelToolWidth(session.frame, projectLocalPoint, session.start, { x: pixelX, y: pixelY });
       updateBevelPreview(rawWidth, session.segments);
+      return;
+    }
+    if (session.kind === 'slide') {
+      updateSlidePreview((pixelX - session.start.x) / 140);
+      return;
+    }
+    if (session.kind === 'knife') {
+      session.hoverPoint = knifeLocalPoint(state, pixelX, pixelY);
       return;
     }
     if (session.phase === 'hover') {
@@ -309,6 +468,7 @@ export function createBevelLoopTools({
   function stepCount(delta) {
     const state = getState();
     if (!session || !state || !Number.isFinite(delta) || delta === 0) return false;
+    if (session.kind === 'slide' || session.kind === 'knife') return false;
     if (session.kind === 'bevel') {
       const next = clampInteger(session.segments + delta, MIN_BEVEL_SEGMENTS, MAX_BEVEL_SEGMENTS);
       if (next === session.segments) return false;
@@ -344,6 +504,34 @@ export function createBevelLoopTools({
       announce(`Beveled ${current.pairs.length} ${current.pairs.length === 1 ? 'edge' : 'edges'} (${current.segments} ${current.segments === 1 ? 'segment' : 'segments'})`);
       return;
     }
+    if (current.kind === 'slide') {
+      if (current.factor === 0) {
+        announce('Slide canceled: move pointer to slide.');
+        return;
+      }
+      try {
+        writeEntry(planMeshSlide(state.mesh, current.mode, current.selected, current.factor));
+      } catch (error) {
+        announce(error.message ?? String(error));
+        return;
+      }
+      announce(`Slid selection (${current.factor})`);
+      return;
+    }
+    if (current.kind === 'knife') {
+      if (current.points.length < 2) {
+        announce('Knife canceled: click at least 2 points.');
+        return;
+      }
+      try {
+        writeEntry(planMeshKnife(current.points, current.direction, { through: current.through }));
+      } catch (error) {
+        announce(error.message ?? String(error));
+        return;
+      }
+      announce(`Cut mesh along ${current.points.length} points`);
+      return;
+    }
     if (!current.candidate) {
       announce('No loop cut ring under the pointer.');
       return;
@@ -357,11 +545,26 @@ export function createBevelLoopTools({
     announce(`Added ${current.cuts} loop ${current.cuts === 1 ? 'cut' : 'cuts'}`);
   }
 
+  function toggleKnifeThrough() {
+    if (!session || session.kind !== 'knife') return false;
+    session.through = !session.through;
+    announce(session.through ? 'Knife cut-through on' : 'Knife cut-through off');
+    return true;
+  }
+
   function click(pixelX, pixelY) {
+    const state = getState();
     if (!session) return true;
-    if (session.kind === 'bevel') {
+    if (session.kind === 'bevel' || session.kind === 'slide') {
       confirm();
       return true;
+    }
+    if (session.kind === 'knife' && state) {
+      if (session.points.length < 64) {
+        session.points.push(knifeLocalPoint(state, pixelX, pixelY));
+      }
+      announce(`Knife: ${session.points.length} point${session.points.length === 1 ? '' : 's'} placed (Enter confirms, Z cut-through ${session.through ? 'on' : 'off'})`);
+      return false;
     }
     if (session.phase === 'hover') {
       if (!session.candidate) updateLoopCutCandidate(pixelX, pixelY);
@@ -396,7 +599,7 @@ export function createBevelLoopTools({
   function previewPaths() {
     const state = getState();
     if (!session || !state) return [];
-    if (session.kind === 'bevel' && session.previewMesh) {
+    if ((session.kind === 'bevel' || session.kind === 'slide') && session.previewMesh) {
       const previewMesh = session.previewMesh;
       let edgePath = '';
       for (let edge = 0; edge < previewMesh.edgeCount; edge += 1) {
@@ -410,6 +613,28 @@ export function createBevelLoopTools({
         { className: 'crucible-studio-cage-halo', pathData: edgePath, layer: 'under' },
         { className: 'crucible-studio-cage-edges', pathData: edgePath, layer: 'under' },
       ];
+    }
+    if (session.kind === 'knife') {
+      const allPoints = session.hoverPoint ? [...session.points, session.hoverPoint] : session.points;
+      const projected = allPoints.map(point => projectLocalPoint(point)).filter(screen => screen.visible);
+      if (projected.length === 0) return [];
+      const linePath = projected.length >= 2
+        ? `M${projected.map(point => `${point.x.toFixed(1)} ${point.y.toFixed(1)}`).join('L')}`
+        : '';
+      const dotPath = session.points
+        .map(point => projectLocalPoint(point))
+        .filter(screen => screen.visible)
+        .map(point => `M${point.x.toFixed(1)} ${point.y.toFixed(1)}h0`)
+        .join('');
+      const paths = [];
+      if (linePath) {
+        paths.push({ className: 'crucible-studio-cage-selected-halo crucible-studio-cage-selected-halo-edge', pathData: linePath, layer: 'over' });
+        paths.push({ className: 'crucible-studio-cage-selected crucible-studio-cage-selected-edge', pathData: linePath, layer: 'over' });
+      }
+      if (dotPath) {
+        paths.push({ className: 'crucible-studio-cage-selected crucible-studio-cage-selected-vertex', pathData: dotPath, layer: 'over' });
+      }
+      return paths;
     }
     if (session.kind === 'loopCut' && session.candidate) {
       const segments = loopCutPreviewSegments(state.mesh, session.candidate.ring, session.cuts, session.factor);
@@ -433,11 +658,12 @@ export function createBevelLoopTools({
   return Object.freeze({
     get active() { return session !== null; },
     get kind() { return session?.kind ?? null; },
-    get hideDefaultCage() { return session?.kind === 'bevel' && session.previewMesh !== null; },
+    get hideDefaultCage() { return (session?.kind === 'bevel' || session?.kind === 'slide') && session.previewMesh !== null; },
     get viewRevision() { return viewRevision; },
     begin,
     move,
     stepCount,
+    toggleKnifeThrough,
     click,
     confirm,
     cancel,
