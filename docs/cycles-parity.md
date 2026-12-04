@@ -1777,3 +1777,24 @@ uv run --no-project --with numpy python bench/cycles-parity/edge-width.py --widt
 `capture-volume-edge.mjs` renders the #1816 sphere (radius 1, density 7, noise amount 1) with 1 and 4 noise octaves and an empty frame, and writes the displayed RGBA floats; `linearize-display-floats.mjs` undoes the view transform and the 1 / 2.2 gamma and writes `*-linear.f32` with three channels. The radius in pixels (174.8 for this camera) is the sphere's projected radius; a Cycles frame goes straight into `edge-width.py` if it is saved as linear float with the same layout. `--center-x`, `--center-y`, `--background` and `--background-pixel` override the defaults (image centre, pixel column 2 row 2). `uv run --no-project --with numpy python -m unittest bench/cycles-parity/test_edge_width.py` checks the script on a synthetic disc with a known linear falloff.
 
 Example, from #1893 (edge width in radii, 1 and 4 octaves, `[measured]`): Cycles 0.233 and 0.271; Glaze before 0.293 and 0.310; Glaze after #1893 0.293 and 0.284.
+
+## Experiment summary (#897)
+
+Summary of measured unbiased and biased Cook optimization experiments against Blender Cycles 5.3 OptiX (details and harness notes in the sections above, `docs/path-tracer.md`, `#1172`, and `codepawl/cook#79`):
+
+| Experiment | Kind | Outcome | Measured result |
+| --- | --- | --- | --- |
+| Path regeneration (`pathRegeneration`, default on since `#1028`) | Unbiased | Kept (default) | Cuts sampling time to `0.63` to `0.73x` on `lit-interior`, `glass`, and `many-lights-500` with bit-identical images |
+| Environment MIS compensation (`envCompensation`) | Unbiased | Kept (opt-in) | Cuts relMSE by `1.36` to `2.18x` on `outdoor-hdri` and `1.11` to `1.31x` on `glass` with neutral sampling time |
+| Light tree (`lightSampling: "auto"`) | Unbiased | Kept (default `> 1` emitter) | `2.00` to `2.33x` faster equal-error on `many-lights-500` and ~17% faster equal-time on `lit-interior` (`37%` lower relMSE) |
+| Window light portals (`areaLights[].portal: true`) | Unbiased | Kept (opt-in) | Focuses sky light through openings onto indoor shaded points without bias (mean preserved, smooth at 64 spp) |
+| Bilinear HDRI CDF weights & shadow early-exit (`cook#30`) | Unbiased | Kept (default) | Shadow early-exit `20%` faster at bit-identical pixels; bilinear HDRI weights cut Pavilion relMSE `0.00228 -> 0.00174` |
+| `const` Sobol table, branchless HDRI wrap/rotation, BLAS compaction (`cook#79`) | Unbiased | Kept (default) | Bit-identical pixels; `room-heavy` trace `-8.2%` (`10.33 -> 9.48 ms/spp`), `dense-hdri` RSS `-44.1%` to `-45.1%` (`1051 -> 587 MB`) |
+| Persistent native session & BLAS reuse (`#896` S2/S3) | Unbiased | Kept (default multi-frame) | Drops per-frame accel build (`0 ms` camera-only) and pipeline compile (`1.8 ms` lookup) after frame 1; bit-identical to one-shot |
+| Persistent in-process OIDN (`#1025`) | Denoiser | Kept (default OIDN path) | `960x540` CUDA denoise `0.345 s -> 0.0072 s` (`48x` faster, zero diff), cutting `lit-interior` 16 spp total `0.56 -> 0.23 s` |
+| GPU a-trous filter (`denoise: "atrous"`) | Biased | Kept (opt-in / fallback) | `~8 ms` A10 / `~14 ms` L4 (`~500x` faster than CPU wavelet), cuts 64 spp relMSE `10` to `100x` (`0.2%` to `1.1%` mean drop) |
+| Selective `sin`/`cos` in light tree (`cook#79`) | Unbiased | Reverted | Bit-identical, slower on all 4 scenes from register/branch pressure (`0.70` to `22.72 ms/spp`) |
+| Light sampling threshold (`0.01`) & first-hit shadow / env tree (`#1172`) | Unbiased | Reverted | Neutral or worse equal-error ratio (`1.011` to `1.028` on Classroom; env tree overhead exceeded variance gain) |
+
+Combined unbiased equal-error target (`1.5x` faster than Cycles 5.3 OptiX, NVIDIA A10, seed 3, `pathRegeneration` + `envCompensation` 1): **`lit-interior` `1.78x` (64 spp) / `1.82x` (256 spp)**, **`glass` `3.22x` (64 spp) / `2.74x` (256 spp)**, **`outdoor-hdri` `7.97x` (64 spp)**, and **`many-lights-500` `1.22x` (256 spp) / `1.21x` (1024 spp)**. Peak VRAM also stayed bounded and dropped `44%` to `45%` on dense HDRI scenes after BLAS compaction (`cook#79`).
+
