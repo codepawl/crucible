@@ -176,13 +176,13 @@ test('a changed row has a reset button that returns it to the preset, and Reset 
   assert.equal(ui.reset('tool.select'), null, 'a row at the preset has no reset');
   assert.equal(ui.toolButton('Reset shortcuts').disabled, true);
   ui.record('tool.select', 'v');
-  ui.record('tool.rotate', 'b');
+  ui.record('tool.rotate', 'u');
   ui.reset('tool.select').click();
   assert.equal(ui.keys('tool.select').textContent, 'Q');
   assert.equal(ui.row('tool.select').dataset.changed, 'false');
-  assert.equal(ui.keys('tool.rotate').textContent, 'B');
+  assert.equal(ui.keys('tool.rotate').textContent, 'U');
   ui.toolButton('Reset shortcuts').click();
-  assert.equal(ui.keys('tool.rotate').textContent, 'B', 'nothing happens before the confirm');
+  assert.equal(ui.keys('tool.rotate').textContent, 'U', 'nothing happens before the confirm');
   ui.toolButton('Keep').click();
   assert.ok(ui.toolButton('Reset shortcuts'));
   ui.toolButton('Reset shortcuts').click();
@@ -244,7 +244,7 @@ test('a recording row shows the Esc key that cancels beside its key, and Escape 
 test('the reset confirmation: Keep has the focus and Escape, the reset is the warning button, and Enter never resets (#3390)', testContext => {
   const storage = memoryStorage();
   const ui = mountStudio(testContext, { preferenceStorage: storage });
-  ui.record('tool.rotate', 'b');
+  ui.record('tool.rotate', 'u');
   const resetButton = ui.toolButton('Reset shortcuts');
   assert.equal(resetButton.dataset.actionIcon, 'resetShortcuts');
   const footerReset = ui.settingsDialog.querySelectorAll('button').find(button => button.textContent === 'Reset settings');
@@ -261,12 +261,12 @@ test('the reset confirmation: Keep has the focus and Escape, the reset is the wa
   // Enter or Space on the focused default is a click on Keep.
   ui.dom.document.activeElement.click();
   assert.equal(ui.toolButton('Reset 1 shortcut'), undefined, 'the confirmation closed');
-  assert.equal(ui.keys('tool.rotate').textContent, 'B', 'Enter on the default kept the shortcut');
+  assert.equal(ui.keys('tool.rotate').textContent, 'U', 'Enter on the default kept the shortcut');
   ui.toolButton('Reset shortcuts').click();
   const escape = dispatch(ui.toolButton('Keep'), 'keydown', { key: 'Escape', cancelable: true });
   assert.equal(escape.defaultPrevented, true);
   assert.equal(ui.settingsDialog.open, true);
   assert.equal(ui.toolButton('Reset 1 shortcut'), undefined, 'Escape picked Keep');
-  assert.equal(ui.keys('tool.rotate').textContent, 'B');
+  assert.equal(ui.keys('tool.rotate').textContent, 'U');
   assert.deepEqual(Object.keys(JSON.parse(storage.saved.get('crucible-studio-preferences')).keyOverrides.crucible), ['tool.rotate']);
 });

@@ -5457,7 +5457,7 @@ export function createStudio(container, {
   });
 
   const finishSculptDrag = event => {
-    if (sculptDrag?.pointerId !== event.pointerId) return;
+    if (!sculptDrag || sculptDrag.pointerId !== event.pointerId) return;
     sculptDrag = null;
     viewportElement.releasePointerCapture?.(event.pointerId);
     if (event.type === 'pointercancel') sculptMode.cancelStroke();

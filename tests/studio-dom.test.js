@@ -5817,9 +5817,10 @@ test('the magnet toggle and its target menu sit on the rail, lit when on, and ar
   assert.deepEqual(popover.querySelectorAll('button').map(item => [item.textContent, item.dataset.snapTarget, item.querySelector('svg') !== null]), [
     ['Increment', 'increment', true],
     ['Vertex', 'vertex', true],
+    ['Edge', 'edge', true],
     ['Face', 'face', true],
   ]);
-  assert.deepEqual(popover.querySelectorAll('button').map(item => item.getAttribute('aria-checked')), ['true', 'false', 'false']);
+  assert.deepEqual(popover.querySelectorAll('button').map(item => item.getAttribute('aria-checked')), ['true', 'false', 'false', 'false']);
   assert.ok(STUDIO_CSS.includes('button[data-snap-toggle][aria-pressed="true"] svg'), 'the lit magnet is filled, not only tinted');
 
   toggle.click();
@@ -5832,7 +5833,7 @@ test('the magnet toggle and its target menu sit on the rail, lit when on, and ar
   assert.equal(ui.controller.interactionSettings.snapTarget, 'vertex');
   assert.equal(targetButton.dataset.icon, 'meshVertex');
   assert.equal(targetButton.getAttribute('aria-label'), 'Snap to Vertex');
-  assert.deepEqual(popover.querySelectorAll('button').map(item => item.getAttribute('aria-checked')), ['false', 'true', 'false']);
+  assert.deepEqual(popover.querySelectorAll('button').map(item => item.getAttribute('aria-checked')), ['false', 'true', 'false', 'false']);
 
   const next = mountStudio(testContext, { preferenceStorage, sharedDom: ui.dom });
   const nextParts = snapParts(next);

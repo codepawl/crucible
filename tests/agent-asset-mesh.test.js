@@ -204,7 +204,7 @@ test('hostile mesh edits are rejected without changing the scene', async () => {
     ['unknown operation', () => applyEdits(scene, TORSO, [{ op: 'explode' }]), /explode|op/],
     ['not a number', () => applyEdits(scene, TORSO, [{ op: 'extrude_face_region', select: { tag: 'top' }, offset: Number.NaN }]), /offset|finite/],
     ['selects nothing', () => applyEdits(scene, TORSO, [{ op: 'delete', select: { tag: 'no-such-tag' } }]), /select|tag|no faces/i],
-    ['too many edits', () => applyEdits(scene, TORSO, Array.from({ length: 65 }, () => ({ op: 'flip_normals', select: { tag: 'top' } }))), /64|edits/],
+    ['too many edits', () => applyEdits(scene, TORSO, Array.from({ length: 257 }, () => ({ op: 'flip_normals', select: { tag: 'top' } }))), /256|edits/],
     ['array bomb', () => applyEdits(scene, TORSO, [{ op: 'array', count: 10000, offset: [1, 0, 0] }]), /count|vertices|budget|limit/i],
     ['mesh cutter', () => applyEdits(scene, TORSO, [{ op: 'boolean', operation: 'difference', cutter: { type: 'mesh', id: 'x' } }]), /cutter/i],
     ['extra operation field', () => scene.apply([{ type: 'edit-mesh', geometry: TORSO, edits: [], stack: [] }], { expectedRevision: revision }), /stack|unknown|key/i],
