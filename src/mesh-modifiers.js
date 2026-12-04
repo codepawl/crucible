@@ -1,6 +1,7 @@
 import { withPositions } from './mesh-field-edits.js';
 import { vertexGroupWeights } from './mesh-data.js';
 import { MeshBuilder } from './mesh-stack.js';
+import { invalidField } from './field-error.js';
 import { mergeByDistance } from './mesh-ops.js';
 import { triangulateFaces, splitSharpEdges } from './mesh-restructure.js';
 import { MODIFIER_OPERATIONS } from './mesh-operations.js';
@@ -260,7 +261,7 @@ function maskMesh(mesh, { group, threshold, invert }) {
     keptFaces++;
   }
   if (keptFaces === 0) {
-    throw new RangeError(`mask using vertex group "${group}" (threshold ${threshold}${invert ? ', invert' : ''}) left 0 faces; lower threshold or invert the mask.`);
+    throw invalidField('threshold', threshold, `a threshold for group "${group}" that leaves at least one face (0 faces left; lower threshold or set invert: true)`, RangeError);
   }
   return { mesh: builder.build(), result: { keptFaces, removedFaces: mesh.faceCount - keptFaces } };
 }

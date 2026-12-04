@@ -266,7 +266,7 @@ function wrapJunctionHull(positions, portList, portNormals, hullScale, addPolygo
       }
     }
     const chosen = bestSupporting !== -1 ? bestSupporting : fallbackVertex;
-    if (chosen === -1) throw new RangeError('skin branch junction could not wrap non-convex or degenerate incident edges.');
+    if (chosen === -1) throw invalidField('mode', 'branch', 'incident edges whose vertex positions form distinct non-degenerate branches', RangeError);
     addPolygon([a, b, chosen]);
     owned.add(`${a}:${b}`);
     owned.add(`${b}:${chosen}`);
@@ -294,9 +294,7 @@ function alignDestinationPort(positions, srcPort, dstPortCcwToSrc) {
   return [0, 1, 2, 3].map(k => reversed[(k + bestShift) % 4]);
 }
 
-function skinBranchMesh(mesh, radii, { branchSmoothing = 0 }, limits) {
-  if (mesh.edgeCount === 0) throw new RangeError('skin branch mode requires at least one edge.');
-  const adjacency = Array.from({ length: mesh.vertexCount }, () => []);
+function readSkinEdges(mesh) {
   const edges = [];
   for (let edge = 0; edge < mesh.edgeCount; edge++) {
     const firstVertex = mesh.edgeVertices[edge * 2];
@@ -306,11 +304,19 @@ function skinBranchMesh(mesh, radii, { branchSmoothing = 0 }, limits) {
     const delta = subtractVec(finish, start);
     const length = Math.hypot(...delta);
     if (length < MINIMUM_EDGE_LENGTH) throw new RangeError(`skin edge ${edge} has no length. Weld the mesh first.`);
-    const dir = delta.map(v => v / length);
-    edges.push({ firstVertex, secondVertex, length, dir });
-    adjacency[firstVertex].push({ edge, neighbor: secondVertex, dir, length });
-    adjacency[secondVertex].push({ edge, neighbor: firstVertex, dir: dir.map(v => -v), length });
+    edges.push({ firstVertex, secondVertex, start, finish, delta, length, dir: delta.map(v => v / length) });
   }
+  return edges;
+}
+
+function skinBranchMesh(mesh, radii, { branchSmoothing = 0 }, limits) {
+  if (mesh.edgeCount === 0) throw invalidField('mode', 'branch', 'a mesh with at least one edge, or use mode "tubes"', RangeError);
+  const edges = readSkinEdges(mesh);
+  const adjacency = Array.from({ length: mesh.vertexCount }, () => []);
+  edges.forEach((entry, edge) => {
+    adjacency[entry.firstVertex].push({ edge, neighbor: entry.secondVertex, dir: entry.dir, length: entry.length });
+    adjacency[entry.secondVertex].push({ edge, neighbor: entry.firstVertex, dir: entry.dir.map(v => -v), length: entry.length });
+  });
   const positions = [];
   const faceOffsets = [0];
   const cornerVertices = [];
@@ -396,17 +402,12 @@ export function skinMesh(mesh, { radius, mode = 'tubes', branchSmoothing = 0 }, 
   const radii = skinRadii(mesh, radius);
   if (mode === 'branch') return skinBranchMesh(mesh, radii, { branchSmoothing }, limits);
   limitError('skin', mesh.edgeCount * 8, mesh.edgeCount * 6, limits, 'Skin a mesh with fewer edges.');
+  const edges = readSkinEdges(mesh);
   const positions = [];
   const quads = [];
   const caps = [];
-  for (let edge = 0; edge < mesh.edgeCount; edge++) {
-    const firstVertex = mesh.edgeVertices[edge * 2];
-    const secondVertex = mesh.edgeVertices[edge * 2 + 1];
-    const start = [mesh.positions[firstVertex * 3], mesh.positions[firstVertex * 3 + 1], mesh.positions[firstVertex * 3 + 2]];
-    const finish = [mesh.positions[secondVertex * 3], mesh.positions[secondVertex * 3 + 1], mesh.positions[secondVertex * 3 + 2]];
-    const direction = finish.map((value, axis) => value - start[axis]);
-    if (Math.hypot(...direction) < MINIMUM_EDGE_LENGTH) throw new RangeError(`skin edge ${edge} has no length. Weld the mesh first.`);
-    const [across, up] = perpendicularFrame(normalized(direction));
+  for (const { firstVertex, secondVertex, start, finish, dir } of edges) {
+    const [across, up] = perpendicularFrame(dir);
     const base = positions.length / 3;
     for (const [point, size] of [[start, radii[firstVertex]], [finish, radii[secondVertex]]]) {
       for (const [acrossSign, upSign] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
