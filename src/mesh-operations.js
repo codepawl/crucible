@@ -25,14 +25,14 @@ export const MODIFIER_OPERATIONS = /* @__PURE__ */ Object.freeze({
   cast: operation(['factor', 'size']),
   screw: operation(['axis', 'angle', 'steps', 'iterations', 'lift']),
   wireframe: operation(['thickness', 'offset', 'evenOffset', 'replace']),
-  skin: operation(['radius']),
-  lattice: operation(['divisions', 'moves']),
+  skin: operation(['radius', 'mode', 'branchSmoothing']),
+  lattice: operation(['divisions', 'moves', 'interpolation', 'group']),
   curve: operation(['path', 'axis']),
   hook: operation(['center', 'radius', 'translation', 'strength', 'falloff']),
   smooth_laplacian: operation(['factor', 'iterations', 'preserveVolume', 'pinBoundary', 'group']),
   warp: operation(['from', 'to', 'radius', 'curve', 'twist']),
   wave: operation(['height', 'width', 'narrowness', 'speed', 'time', 'timeOffset', 'start', 'cyclic', 'axes', 'normal']),
-  weighted_normal: operation(['angle', 'weight']),
+  weighted_normal: operation(['angle', 'weight', 'mode', 'keepSharp', 'faceInfluence', 'group']),
   smooth_by_angle: operation(['angle', 'ignoreSharp']),
   recalc_normals: operation(['inside']),
   join: operation(['geometry', 'matrix', 'slotMap']),
@@ -41,6 +41,8 @@ export const MODIFIER_OPERATIONS = /* @__PURE__ */ Object.freeze({
   build: operation(['order', 'axis', 'seed', 'frame', 'start', 'length', 'reverse']),
   ocean: operation(['axis', 'windSpeed', 'direction', 'choppiness', 'size', 'seed', 'time', 'resolution', 'coverage', 'foamMemory', 'wake', 'spray']),
   uv_warp: operation(['offset', 'scale', 'rotation', 'center', 'group']),
+  mask: operation(['group', 'threshold', 'invert']),
+  data_transfer: operation(['source', 'translation', 'rotation', 'scale', 'mapping', 'layers', 'mixMode', 'mixFactor', 'group', 'maxDistance']),
 });
 
 // translate and transform_selection take one of these instead of select: the vertices of a vertex rule, or the ends of the
@@ -108,7 +110,7 @@ export const MESH_EDIT_OPERATIONS = /* @__PURE__ */ Object.freeze({
   decimate: operation(['mode', 'ratio', 'angleLimit', 'delimit', 'allBoundaries', 'iterations']),
   remesh: operation(['mode', 'voxelSize', 'resolution', 'smoothIterations', 'sharpness']),
   sculpt: operation(['select', 'strokes', 'symmetry']),
-  shrinkwrap: operation(['select', 'target', 'translation', 'rotation', 'scale', 'mode', 'direction', 'offset', 'maxDistance', 'onMiss']),
+  shrinkwrap: operation(['select', 'target', 'translation', 'rotation', 'scale', 'mode', 'wrapMode', 'direction', 'offset', 'maxDistance', 'onMiss', 'group']),
   ...MODIFIER_OPERATIONS,
 });
 
@@ -120,10 +122,11 @@ export const SCULPT_FALLOFF_TYPES = /* @__PURE__ */ Object.freeze(['smooth', 'sp
 export const SCULPT_SYMMETRY_AXES = /* @__PURE__ */ Object.freeze(['x', 'y', 'z']);
 export const MAX_SCULPT_STROKES = 32;
 export const MAX_SCULPT_VISITS = 5_000_000;
-export const SHRINKWRAP_MODES = /* @__PURE__ */ Object.freeze(['nearest', 'project']);
+export const SHRINKWRAP_MODES = /* @__PURE__ */ Object.freeze(['nearest', 'project', 'nearest_vertex', 'target_normal_project']);
+export const SHRINKWRAP_WRAP_MODES = /* @__PURE__ */ Object.freeze(['on_surface', 'outside', 'outside_surface', 'inside', 'above_surface']);
 export const MAX_SHRINKWRAP_TRIANGLE_TESTS = 20_000_000;
 
-export const STACK_OPERATIONS = /* @__PURE__ */ Object.freeze(['mirror', 'array', 'solidify', 'bevel', 'boolean', 'uv_unwrap', 'uv_project', 'uv_pack', 'subdivide', 'set_position', 'displace', 'decimate', 'remesh', ...Object.keys(MODIFIER_OPERATIONS)]);
+export const STACK_OPERATIONS = /* @__PURE__ */ Object.freeze(['mirror', 'array', 'solidify', 'bevel', 'boolean', 'shrinkwrap', 'uv_unwrap', 'uv_project', 'uv_pack', 'subdivide', 'set_position', 'displace', 'decimate', 'remesh', ...Object.keys(MODIFIER_OPERATIONS)]);
 export const MAX_STACK_NODES = 16;
 export const MAX_ARRAY_COUNT = 256;
 

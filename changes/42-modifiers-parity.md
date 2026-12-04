@@ -1,0 +1,1 @@
+- Add parity features for six mesh modifiers (`shrinkwrap` scene targets, modes, wrap modes, and stack support; spline `lattice` curves and groups; `skin` manifold branch solver; `mask` modifier; `weighted_normal` angle, sharp, strength, and group options; and `data_transfer`). (#42, #47)

@@ -11,6 +11,7 @@ import { vertexGroupWeights } from './mesh-data.js';
 
 export const MAX_LATTICE_DIVISIONS = 8;
 export const MAX_LATTICE_MOVES = 64;
+export const LATTICE_INTERPOLATIONS = Object.freeze(['linear', 'cardinal', 'catmull_rom', 'bspline']);
 export const MAX_CURVE_POINTS = 64;
 export const HOOK_FALLOFFS = Object.freeze(['smooth', 'linear', 'constant']);
 export const MAX_LAPLACIAN_ITERATIONS = 64;
@@ -34,13 +35,57 @@ function meshBounds(mesh) {
   return { low, high };
 }
 
+function clampGridIndex(index, count) {
+  return Math.max(0, Math.min(count - 1, index));
+}
+
+function axisBasisTaps(interpolation, position, count) {
+  const cell = Math.min(Math.floor(position), count - 2);
+  const t = position - cell;
+  if (interpolation === 'linear') {
+    return [[cell, 1 - t], [cell + 1, t]];
+  }
+  if (interpolation === 'bspline') {
+    const om = 1 - t;
+    const t2 = t * t;
+    const t3 = t2 * t;
+    const weights = [
+      (om * om * om) / 6,
+      (3 * t3 - 6 * t2 + 4) / 6,
+      (-3 * t3 + 3 * t2 + 3 * t + 1) / 6,
+      t3 / 6,
+    ];
+    return [
+      [clampGridIndex(cell - 1, count), weights[0]],
+      [cell, weights[1]],
+      [cell + 1, weights[2]],
+      [clampGridIndex(cell + 2, count), weights[3]],
+    ];
+  }
+  const tension = interpolation === 'catmull_rom' ? 0.5 : 0.71;
+  const t2 = t * t;
+  const t3 = t2 * t;
+  const weights = [
+    -tension * t3 + 2 * tension * t2 - tension * t,
+    (2 - tension) * t3 + (tension - 3) * t2 + 1,
+    (tension - 2) * t3 + (3 - 2 * tension) * t2 + tension * t,
+    tension * t3 - tension * t2,
+  ];
+  return [
+    [clampGridIndex(cell - 1, count), weights[0]],
+    [cell, weights[1]],
+    [cell + 1, weights[2]],
+    [clampGridIndex(cell + 2, count), weights[3]],
+  ];
+}
+
 /**
  * A lattice of `divisions` control points per axis spanning the mesh bounds. Each move shifts one control point by an
- * offset, and every vertex follows the trilinear blend of the shifts around it. Blender's default is a B-spline blend,
- * which is smoother between points.
+ * offset, and every vertex follows the linear or cubic spline blend of the shifts around it, optionally masked by `group`.
  */
-export function latticeDeform(mesh, { divisions, moves }) {
+export function latticeDeform(mesh, { divisions, moves, interpolation = 'linear', group }) {
   const [countX, countY, countZ] = divisions;
+  const weights = group === undefined ? null : vertexGroupWeights(mesh, group);
   const shifts = new Float64Array(countX * countY * countZ * 3);
   const indexOfPoint = (x, y, z) => ((z * countY + y) * countX + x) * 3;
   for (const { point, offset } of moves) {
@@ -50,22 +95,30 @@ export function latticeDeform(mesh, { divisions, moves }) {
   const counts = [countX, countY, countZ];
   const positions = new Float32Array(mesh.positions);
   for (let vertex = 0; vertex < mesh.vertexCount; vertex++) {
-    const cells = [0, 0, 0];
-    const fractions = [0, 0, 0];
+    const vertexWeight = weights ? weights[vertex] : 1;
+    if (vertexWeight === 0) continue;
+    const gridPos = [0, 0, 0];
     for (let axis = 0; axis < 3; axis++) {
       const span = high[axis] - low[axis];
-      const position = span > MINIMUM_SPAN ? (mesh.positions[vertex * 3 + axis] - low[axis]) / span * (counts[axis] - 1) : 0;
-      cells[axis] = Math.min(Math.floor(position), counts[axis] - 2);
-      fractions[axis] = position - cells[axis];
+      gridPos[axis] = span > MINIMUM_SPAN
+        ? Math.max(0, Math.min(counts[axis] - 1, (mesh.positions[vertex * 3 + axis] - low[axis]) / span * (counts[axis] - 1)))
+        : 0;
     }
-    for (let corner = 0; corner < 8; corner++) {
-      const stepX = corner & 1;
-      const stepY = (corner >> 1) & 1;
-      const stepZ = (corner >> 2) & 1;
-      const weight = (stepX ? fractions[0] : 1 - fractions[0]) * (stepY ? fractions[1] : 1 - fractions[1]) * (stepZ ? fractions[2] : 1 - fractions[2]);
-      if (weight === 0) continue;
-      const base = indexOfPoint(cells[0] + stepX, cells[1] + stepY, cells[2] + stepZ);
-      for (let axis = 0; axis < 3; axis++) positions[vertex * 3 + axis] += shifts[base + axis] * weight;
+    const tapsX = axisBasisTaps(interpolation, gridPos[0], countX);
+    const tapsY = axisBasisTaps(interpolation, gridPos[1], countY);
+    const tapsZ = axisBasisTaps(interpolation, gridPos[2], countZ);
+    for (const [iz, wz] of tapsZ) {
+      if (wz === 0) continue;
+      for (const [iy, wy] of tapsY) {
+        if (wy === 0) continue;
+        const wyz = wy * wz * vertexWeight;
+        for (const [ix, wx] of tapsX) {
+          if (wx === 0) continue;
+          const weight = wx * wyz;
+          const base = indexOfPoint(ix, iy, iz);
+          for (let axis = 0; axis < 3; axis++) positions[vertex * 3 + axis] += shifts[base + axis] * weight;
+        }
+      }
     }
   }
   return positions;
@@ -339,6 +392,15 @@ function normalizeLattice(edit, normalized, index, { finiteNumber }) {
     const point = move.point.map((cell, axis) => editInteger(cell, index, `moves[${moveIndex}].point`, 0, normalized.divisions[axis] - 1));
     return { point, offset: checkedVector(move.offset, index, `moves[${moveIndex}].offset`, finiteNumber) };
   });
+  normalized.interpolation = editDefault(edit.interpolation, 'linear');
+  if (!LATTICE_INTERPOLATIONS.includes(normalized.interpolation)) {
+    throw editField(index, 'interpolation', normalized.interpolation, `one of ${LATTICE_INTERPOLATIONS.join(', ')}`);
+  }
+  if (edit.group === undefined) return;
+  if (typeof edit.group !== 'string' || !GROUP_NAME_PATTERN.test(edit.group)) {
+    throw editField(index, 'group', edit.group, '1 to 48 letters, digits, dots, dashes or underscores naming a vertex group, such as "mask"');
+  }
+  normalized.group = edit.group;
 }
 
 function normalizeCurve(edit, normalized, index, { finiteNumber }) {

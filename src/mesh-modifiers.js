@@ -1,8 +1,11 @@
 import { withPositions } from './mesh-field-edits.js';
+import { vertexGroupWeights } from './mesh-data.js';
+import { MeshBuilder } from './mesh-stack.js';
+import { invalidField } from './field-error.js';
 import { mergeByDistance } from './mesh-ops.js';
 import { triangulateFaces, splitSharpEdges } from './mesh-restructure.js';
 import { MODIFIER_OPERATIONS } from './mesh-operations.js';
-import { editField, editInteger, editAxis, editDefault } from './mesh-edit-field.js';
+import { editField, editInteger, editAxis, editBoolean, editDefault } from './mesh-edit-field.js';
 import { normalizeGeneratorEdit, GENERATOR_RUNNERS } from './mesh-generator-modifiers.js';
 import { normalizeNormalEdit, NORMAL_RUNNERS } from './mesh-normal-modifiers.js';
 import { isDeformModifier, normalizeDeformEdit, runDeformEdit } from './mesh-deform-modifiers.js';
@@ -103,6 +106,14 @@ export function normalizeModifierEdit(edit, normalized, index, { finiteNumber, c
         }
         normalized.group = edit.group;
       }
+      break;
+    case 'mask':
+      if (typeof edit.group !== 'string' || !VERTEX_GROUP_NAME_PATTERN.test(edit.group)) {
+        throw editField(index, 'group', edit.group, '1 to 48 letters, digits, dots, dashes or underscores naming a vertex group, such as "mask"');
+      }
+      normalized.group = edit.group;
+      normalized.threshold = edit.threshold === undefined ? 0 : finiteNumber(edit.threshold, index, 'threshold', { minimum: 0, maximum: 1 });
+      normalized.invert = editBoolean(edit.invert, index, 'invert') ?? false;
       break;
   }
 }
@@ -207,6 +218,54 @@ function simpleDeformPositions(mesh, { mode, axis, angle, factor }) {
   return positions;
 }
 
+/** Hide faces touching vertices outside a vertex group (or inside when `invert` is true), compacting all attribute domains. */
+function maskMesh(mesh, { group, threshold, invert }) {
+  const weights = vertexGroupWeights(mesh, group);
+  const keepVertex = new Uint8Array(mesh.vertexCount);
+  for (let vertex = 0; vertex < mesh.vertexCount; vertex++) {
+    const passes = threshold === 0 ? weights[vertex] > 0 : weights[vertex] >= threshold;
+    keepVertex[vertex] = invert ? (passes ? 0 : 1) : (passes ? 1 : 0);
+  }
+  const builder = new MeshBuilder(mesh);
+  const vertexMap = new Int32Array(mesh.vertexCount).fill(-1);
+  let keptFaces = 0;
+  for (let face = 0; face < mesh.faceCount; face++) {
+    const start = mesh.faceOffsets[face];
+    const end = mesh.faceOffsets[face + 1];
+    let keepFace = true;
+    for (let corner = start; corner < end; corner++) {
+      if (!keepVertex[mesh.cornerVertices[corner]]) {
+        keepFace = false;
+        break;
+      }
+    }
+    if (!keepFace) continue;
+    const vertices = [];
+    const sourceCorners = [];
+    const sourceEdges = [];
+    for (let corner = start; corner < end; corner++) {
+      const vertex = mesh.cornerVertices[corner];
+      if (vertexMap[vertex] === -1) {
+        vertexMap[vertex] = builder.addVertex(
+          mesh.positions[vertex * 3],
+          mesh.positions[vertex * 3 + 1],
+          mesh.positions[vertex * 3 + 2],
+          vertex,
+        );
+      }
+      vertices.push(vertexMap[vertex]);
+      sourceCorners.push(corner);
+      sourceEdges.push(mesh.cornerEdges[corner]);
+    }
+    builder.addFace(vertices, { sourceFace: face, sourceCorners, sourceEdges });
+    keptFaces++;
+  }
+  if (keptFaces === 0) {
+    throw invalidField('threshold', threshold, `a threshold for group "${group}" that leaves at least one face (0 faces left; lower threshold or set invert: true)`, RangeError);
+  }
+  return { mesh: builder.build(), result: { keptFaces, removedFaces: mesh.faceCount - keptFaces } };
+}
+
 /** Run a modifier edit. Returns { mesh, result } where result holds the counts to report. */
 // Modifiers that other modules supply (mesh-hull-modifiers.js registers itself), so a bundle that never runs one does not carry its code.
 const REGISTERED_RUNNERS = Object.create(null);
@@ -220,10 +279,10 @@ export function registerModifierRunner(operation, runner) {
   REGISTERED_RUNNERS[operation] = runner;
 }
 
-export function runModifierEdit(mesh, edit, { maxVertices, maxFaces, resolveJoinMesh }) {
+export function runModifierEdit(mesh, edit, { maxVertices, maxFaces, resolveJoinMesh, resolveCutter, transformMesh }) {
   if (Object.hasOwn(GENERATOR_RUNNERS, edit.op)) return GENERATOR_RUNNERS[edit.op](mesh, edit, { maxVertices, maxFaces });
   if (Object.hasOwn(NORMAL_RUNNERS, edit.op)) return NORMAL_RUNNERS[edit.op](mesh, edit);
-  if (Object.hasOwn(REGISTERED_RUNNERS, edit.op)) return REGISTERED_RUNNERS[edit.op](mesh, edit, { maxVertices, maxFaces, resolveJoinMesh });
+  if (Object.hasOwn(REGISTERED_RUNNERS, edit.op)) return REGISTERED_RUNNERS[edit.op](mesh, edit, { maxVertices, maxFaces, resolveJoinMesh, resolveCutter, transformMesh });
   if (isDeformModifier(edit.op)) return runDeformEdit(mesh, edit);
   switch (edit.op) {
     case 'weld': {
@@ -248,6 +307,8 @@ export function runModifierEdit(mesh, edit, { maxVertices, maxFaces, resolveJoin
       const outcome = warpUv(mesh, edit);
       return { mesh: outcome.mesh, result: { warpedCorners: outcome.warpedCorners } };
     }
+    case 'mask':
+      return maskMesh(mesh, edit);
   }
   throw new TypeError(`Not a modifier: ${edit.op}`);
 }

@@ -608,12 +608,6 @@ const meshEdit = z.discriminatedUnion('op', [
   }).describe('Brush strokes on selected faces. See meshSculpt.'),
   z.strictObject({ op: z.literal('vertex_group'), name: z.string().max(48), select: shortSelect.optional(), weight: unit.optional(), field: shortField.optional(), gradient: z.record(z.string(), z.unknown()).optional() }).describe('Vertex group weights 0-1. See meshAttributes.'),
   z.strictObject({ op: z.literal('vertex_color'), select: shortSelect.optional(), color: vector3.optional(), field: shortField.optional(), gradient: z.record(z.string(), z.unknown()).optional() }).describe('Vertex colors. See meshAttributes.'),
-  z.strictObject({
-    op: z.literal('shrinkwrap'), select: selectRule.optional(),
-    target: z.record(z.string(), z.unknown()).describe('Primitive to wrap onto, a record like a boolean cutter ({"type":"sphere"}), placed by translation, rotation and scale.'),
-    translation: vector3.optional(), rotation: quaternion.optional(), scale: vector3.optional(),
-    mode: z.enum(['nearest', 'project']).optional(), direction: vector3.optional(), offset: finite.optional(), maxDistance: finite.optional(), onMiss: z.enum(['error', 'keep']).optional(),
-  }).describe('Project vertices onto target surface. See meshSculpt.'),
 ]);
 const stackNodes = [
   z.strictObject({
@@ -640,6 +634,13 @@ const stackNodes = [
     ]).describe('Closed cutting shape (primitive or {geometry}) in the mesh\'s local space, before translation, rotation and scale. Faces it contributes get the tag <name>.cut.'),
     translation: vector3.optional(), rotation: quaternion.optional().describe('XYZW quaternion.'), scale: vector3.optional().describe('Positive per-axis scale.'),
   }).describe('Manifold boolean. Both the mesh and the cutter must be closed; mesh_inspect lists open edges.'),
+  z.looseObject({
+    op: z.literal('shrinkwrap'),
+    target: z.record(z.string(), z.unknown()),
+    mode: z.string().optional(),
+    wrapMode: z.string().optional(),
+    offset: finite.optional(),
+  }),
   z.looseObject({
     op: z.literal('bevel'), name: editName,
     edges: z.record(z.string(), z.unknown()).optional().describe('Edge rule: {"between":[faceRule,faceRule]} (for example top and side for a rim), {"angle":30} (edges bending at least this many degrees, the default), {"boundaryOf":faceRule}, or {"all":true}.'),

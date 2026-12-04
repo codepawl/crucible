@@ -873,9 +873,11 @@ function referencedCutterEstimate(cutter, scope) {
   return geometryEstimate(definition, { definitions: scope.definitions, chain });
 }
 
-// What an edit reads from another recipe geometry or primitive: a boolean's cutter, or the geometry a join adds.
+// What an edit reads from another recipe geometry or primitive: boolean's cutter, shrinkwrap's target, data_transfer's source, or join's geometry.
 function geometryReferenceOf(edit) {
   if (edit?.op === 'boolean') return edit.cutter;
+  if (edit?.op === 'shrinkwrap') return edit.target;
+  if (edit?.op === 'data_transfer') return edit.source;
   if (edit?.op === 'join') return { geometry: edit.geometry };
   return null;
 }

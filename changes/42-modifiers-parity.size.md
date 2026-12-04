@@ -1,0 +1,5 @@
+- entry:mesh: Adds parity solvers for shrinkwrap modes and wrap modes, spline lattice interpolation, manifold skin branch junctions, mask compaction, weighted_normal modes/face strength, and BVH data_transfer (#42, #47).
+- entry:wireframe-pass: Transitively includes entry:mesh via polygonMeshOf; carries the same modifier parity additions (#42, #47).
+- scene:agent-scene: Registers the expanded modifier vocabulary, capability notes, and geometry reference dependency tracking (#42, #47).
+- scene:agent-scene+lazy: Lazy mesh-recipe chunk now includes data_transfer and the expanded modifier parity implementations (#42, #47).
+- goal:agent-scene: Eager modifier metadata (mesh-operations, agent-scene-capabilities, geometryReferenceOf) grows scene:agent-scene by 292 B gzip so scene validation and schema discovery cover shrinkwrap stack/targets, mask, and data_transfer (#42, #47).
