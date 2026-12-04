@@ -568,12 +568,14 @@ the input, because face counts differ. `differences.json` lists the remesh face 
 Two edits shape a mesh organically. Both take `select` (default every face) and move only the vertices of the selected
 faces, so a tag confines them. Neither adds or removes faces, and the topology stays valid.
 
-- `sculpt` (`strokes`, 1 to 32) applies brush strokes in order. A stroke has a `type` (`inflate` along the vertex
-  normal, `displace` along its `direction`, `smooth` toward the mean of the neighbours, with a `strength` from 0 to 1),
-  a `center`, a `radius` and a `strength` in mesh units (negative pushes in). The falloff is quintic, zero first and
-  second derivatives at the rim. A stroke that crosses the edge of the selection leaves a step there. The stroke maths is
-  shared with `sculptGeometry` (`src/sculpt-strokes.js`). More than 5 million vertex visits (vertices times strokes) is
-  refused before it runs.
+- `sculpt` (`strokes`, 1 to 32; optional `symmetry` axes from `["x", "y", "z"]`) applies PBVH-accelerated brush
+  strokes in order (using Rust/WASM when built). Supported brush types: `inflate`, `displace` (needs `direction`),
+  `smooth` (`strength` 0 to 1), `draw`, `clay`, `grab` (needs `delta`), `pinch` (-1 to 1), `crease` (`pinch` 0 to 1),
+  `flatten` (0 to 1), `scrape` (-1 to 1), `mask` (-1 to 1, persisted in `mesh.attributes.point.mask`), and
+  `smooth_mask` (0 to 1). Each stroke takes `center`, `radius`, `strength` in mesh units, and optional `falloff`
+  (`smooth` quintic default, `sphere`, `sharp`, `linear`, or `constant`). Mask weights protect vertices proportionally;
+  a `select` edge still confines which vertices change. The stroke maths is shared with `sculptGeometry`
+  (`src/sculpt-strokes.js`). More than 5 million vertex visits (vertices times strokes) is refused before it runs.
 - `shrinkwrap` (`target`, `translation`, `rotation`, `scale`, `mode`, `direction`, `offset`, `maxDistance`,
   `onMiss`) moves each selected vertex onto the surface of a primitive, placed like a boolean cutter. `nearest` (the
   default) takes the closest point; `project` casts a ray along `direction` and takes the first hit. `offset` stands the

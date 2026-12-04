@@ -7,6 +7,7 @@ import {
   decodeMeshResponse,
   decodeRecalcNormalsResponse,
   decodeRemeshResponse,
+  decodeSculptResponse,
   decodeUvPackResponse,
   decodeUvUnwrapResponse,
   decodeValidateResponse,
@@ -16,6 +17,7 @@ import {
   encodeMergeByDistanceRequest,
   encodeRecalcNormalsRequest,
   encodeRemeshRequest,
+  encodeSculptRequest,
   encodeSubdivideRequest,
   encodeUvPackRequest,
   encodeUvUnwrapRequest,
@@ -81,6 +83,10 @@ function bindWasmInstance(instance) {
     packUvIslands(mesh, options = {}) {
       const response = runFrame(encodeUvPackRequest(mesh, options));
       return decodeUvPackResponse(response);
+    },
+    sculptMesh(mesh, strokes, options = {}) {
+      const response = runFrame(encodeSculptRequest(mesh, strokes, options));
+      return decodeSculptResponse(response);
     },
   };
 }
