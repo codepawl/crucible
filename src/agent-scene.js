@@ -85,6 +85,7 @@ const NODE_FIELDS = [
   'pivot',
   'parent',
   'label',
+  'properties',
   'geometry',
   'material',
   'skin',
@@ -426,6 +427,48 @@ function localMatrixWithPivot(out, rotation, translation, scale, pivot) {
   return out;
 }
 
+const MAXIMUM_NODE_PROPERTIES = 32;
+const MAXIMUM_PROPERTY_KEY_LENGTH = 64;
+const MAXIMUM_PROPERTY_STRING_LENGTH = 256;
+const MAXIMUM_PROPERTY_VECTOR_LENGTH = 16;
+
+function normalizeNodeProperties(value) {
+  if (value === null) return undefined;
+  rejectThreeObject(value, 'properties');
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw invalidField('properties', value, 'a plain object of at most 32 custom properties, such as { "weight": 2.5, "tag": "hero" }', TypeError);
+  }
+  const entries = Object.entries(value);
+  if (entries.length > MAXIMUM_NODE_PROPERTIES) {
+    throw invalidField('properties', `${entries.length} properties`, `at most ${MAXIMUM_NODE_PROPERTIES} custom properties per node`, RangeError);
+  }
+  const normalized = {};
+  for (const [key, item] of entries) {
+    if (key.length === 0 || key.length > MAXIMUM_PROPERTY_KEY_LENGTH) {
+      throw invalidField('properties', key, `property names of 1 to ${MAXIMUM_PROPERTY_KEY_LENGTH} characters`, TypeError);
+    }
+    const field = `properties.${key}`;
+    if (typeof item === 'boolean') {
+      normalized[key] = item;
+    } else if (typeof item === 'number') {
+      normalized[key] = finite(item, field);
+    } else if (typeof item === 'string') {
+      if (item.length > MAXIMUM_PROPERTY_STRING_LENGTH) {
+        throw invalidField(field, `${item.length} characters`, `a string of at most ${MAXIMUM_PROPERTY_STRING_LENGTH} characters`, RangeError);
+      }
+      normalized[key] = item;
+    } else if (Array.isArray(item)) {
+      if (item.length > MAXIMUM_PROPERTY_VECTOR_LENGTH) {
+        throw invalidField(field, `${item.length} values`, `an array of at most ${MAXIMUM_PROPERTY_VECTOR_LENGTH} finite numbers`, RangeError);
+      }
+      normalized[key] = item.map((entry, index) => finite(entry, `${field}[${index}]`));
+    } else {
+      throw invalidField(field, item, 'a finite number, boolean, string (<= 256 chars), or array of <= 16 finite numbers', TypeError);
+    }
+  }
+  return Object.keys(normalized).length > 0 ? normalized : undefined;
+}
+
 function nodeFrom(value) {
   knownKeys(value, ['id', 'geometry', 'material', ...NODE_FIELDS], 'node');
   const result = { ...value, parent: value.parent ?? null,
@@ -440,6 +483,11 @@ function nodeFrom(value) {
   }
   if (result.label !== undefined && (typeof result.label !== 'string' || result.label.length > 256)) {
     throw invalidField('label', result.label, 'a string of at most 256 characters, such as "left wall"', TypeError);
+  }
+  if (value.properties !== undefined) {
+    const normalizedProperties = normalizeNodeProperties(value.properties);
+    if (normalizedProperties === undefined) delete result.properties;
+    else result.properties = normalizedProperties;
   }
   if (result.scale.some(component => component <= 0 || Math.fround(component) <= 0)) {
     throw invalidField('scale', result.scale, 'three positive numbers, such as [1, 1, 1]');
@@ -1634,12 +1682,12 @@ function partFlagsOf(node) {
   return flags;
 }
 
-function sameRayVisibility(first, second) {
+function sameJsonValue(first, second) {
   return JSON.stringify(first ?? null) === JSON.stringify(second ?? null);
 }
 
 function sameRenderFlags(part, node, usesVisibility, assetExtras, fades = false) {
-  return PART_FLAG_FIELDS.every(flag => part[flag] === (node[flag] ?? assetExtras?.[flag])) && sameRayVisibility(part.rayVisibility, node.rayVisibility) && Boolean(part.visibility) === usesVisibility && Boolean(part.opacityScale) === fades;
+  return PART_FLAG_FIELDS.every(flag => part[flag] === (node[flag] ?? assetExtras?.[flag])) && sameJsonValue(part.rayVisibility, node.rayVisibility) && sameJsonValue(part.properties, node.properties) && Boolean(part.visibility) === usesVisibility && Boolean(part.opacityScale) === fades;
 }
 
 // Cloth keeps one geometry per sheet that every sample rewrites, so the parts of a later seek are the previous ones and the
@@ -2056,6 +2104,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
         ...(slotGroup ? { materialSlot: slotGroup.slot } : {}),
         ...(depthLayerOf(node) ? { depthLayer: depthLayerOf(node) } : {}),
         ...partFlagsOf(node),
+        ...(node.properties ? { properties: structuredClone(node.properties) } : {}),
         // The renderer reads this holder every update, and publishPose rewrites it for each pose.
         ...(usesVisibility ? { visibility: { visible: true } } : {}),
         // The renderer multiplies the material opacity by this value, which publishPose rewrites for each pose.
@@ -2908,6 +2957,9 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
           vertices: geometry ? geometry.positions.length / 3 : 0,
           triangles: geometry ? geometry.indices.length / 3 : 0,
         };
+        if (node.properties) {
+          result.properties = structuredClone(node.properties);
+        }
         if (options.includeBounds) {
           result.bounds = geometry ? boundsFor(geometry, state.graph.getNode(node.id).worldMatrix) : null;
         }

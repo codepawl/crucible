@@ -1,10 +1,12 @@
-import { createMeshData } from './mesh-data.js';
-import { vertexNormals, faceNormals } from './mesh-normals.js';
+import { createMeshData, vertexGroupWeights } from './mesh-data.js';
+import { vertexNormals, faceNormals, recalculateNormals } from './mesh-normals.js';
+import { mergeByDistance } from './mesh-ops.js';
+import { edgeCornerTable } from './mesh-topology.js';
 import { evaluateField, meshFieldContext } from './mesh-fields.js';
 import { smoothLaplacianDeform } from './mesh-deform-modifiers.js';
 import { withPositions } from './mesh-field-edits.js';
 import { invalidField } from './field-error.js';
-import { editField, editInteger, editBoolean, editAxis, editDefault } from './mesh-edit-field.js';
+import { editField, editInteger, editBoolean, editAxis, editDefault, editGroupName, editVector3 } from './mesh-edit-field.js';
 
 // Modifiers that build new surface from the mesh they are given: screw revolves its edges, wireframe turns its faces into
 // struts and skin puts square tubes on every edge (or joins branching junctions into one closed manifold hull). Each one
@@ -45,7 +47,7 @@ function rotateAboutAxis(point, axisIndex, angle) {
  * `angle` degrees and rising by `lift` along the axis in each iteration. The faces of the input are not kept. A whole number of
  * turns with no lift closes the ring instead of repeating the first copy.
  */
-export function screwMesh(mesh, { axis, angle, steps, iterations, lift }, limits) {
+export function screwMesh(mesh, { axis, axisOrigin = [0, 0, 0], angle, steps, iterations, lift, merge = false, mergeThreshold = 0.01, calcOrder = false }, limits) {
   const totalSteps = steps * iterations;
   const turns = angle * iterations / 360;
   const isClosed = lift === 0 && Math.abs(turns) >= 1 - FULL_TURN_TOLERANCE && Math.abs(turns - Math.round(turns)) < FULL_TURN_TOLERANCE;
@@ -57,8 +59,15 @@ export function screwMesh(mesh, { axis, angle, steps, iterations, lift }, limits
   const positions = [];
   for (let copy = 0; copy < copies; copy++) {
     for (let vertex = 0; vertex < mesh.vertexCount; vertex++) {
-      const point = [mesh.positions[vertex * 3], mesh.positions[vertex * 3 + 1], mesh.positions[vertex * 3 + 2]];
+      const point = [
+        mesh.positions[vertex * 3] - axisOrigin[0],
+        mesh.positions[vertex * 3 + 1] - axisOrigin[1],
+        mesh.positions[vertex * 3 + 2] - axisOrigin[2],
+      ];
       const moved = rotateAboutAxis(point, axisIndex, stepAngle * copy);
+      moved[0] += axisOrigin[0];
+      moved[1] += axisOrigin[1];
+      moved[2] += axisOrigin[2];
       moved[axisIndex] += stepLift * copy;
       positions.push(...moved);
     }
@@ -73,7 +82,14 @@ export function screwMesh(mesh, { axis, angle, steps, iterations, lift }, limits
       quads.push(current + first, current + second, following + second, following + first);
     }
   }
-  return { mesh: meshFromQuads(positions, quads), result: { steps: totalSteps, closed: isClosed } };
+  let resultMesh = meshFromQuads(positions, quads);
+  if (merge) {
+    resultMesh = mergeByDistance(resultMesh, mergeThreshold).mesh;
+  }
+  if (calcOrder) {
+    resultMesh = recalculateNormals(resultMesh).mesh;
+  }
+  return { mesh: resultMesh, result: { steps: totalSteps, closed: isClosed } };
 }
 
 function crossProduct(first, second) {
@@ -94,17 +110,21 @@ function normalized(vector) {
  * along its normal, split by `offset` (-1 puts the strut inside the surface, 1 outside), and each face edge becomes an inner
  * and an outer quad to the face's inset corners. `evenOffset` insets corners so every strut is as wide as the thickness.
  */
-export function wireframeMesh(mesh, { thickness, offset, evenOffset, replace }, limits) {
+export function wireframeMesh(mesh, { thickness, offset, evenOffset, replace, boundary = false, creaseWeight, group, groupFactor = 0 }, limits) {
+  const extraBoundaryFaces = boundary ? mesh.edgeCount : 0;
   const keptVertices = replace ? 0 : mesh.vertexCount;
   const keptFaces = replace ? 0 : mesh.faceCount;
-  limitError('wireframe', keptVertices + mesh.vertexCount * 2 + mesh.cornerCount, keptFaces + mesh.cornerCount * 2, limits, 'Use a mesh with fewer faces.');
+  limitError('wireframe', keptVertices + mesh.vertexCount * 2 + mesh.cornerCount, keptFaces + mesh.cornerCount * 2 + extraBoundaryFaces, limits, 'Use a mesh with fewer faces.');
+  const weights = group === undefined ? null : vertexGroupWeights(mesh, group);
   const normals = vertexNormals(mesh);
   const faceNormalValues = faceNormals(mesh).normals;
   const half = thickness / 2;
+  const vertexHalf = vertex => (weights ? half * (groupFactor + (1 - groupFactor) * weights[vertex]) : half);
   const positions = [];
   if (!replace) positions.push(...mesh.positions);
   for (let vertex = 0; vertex < mesh.vertexCount; vertex++) {
-    for (const shift of [(offset - 1) * half, (1 + offset) * half]) {
+    const localHalf = vertexHalf(vertex);
+    for (const shift of [(offset - 1) * localHalf, (1 + offset) * localHalf]) {
       for (let axis = 0; axis < 3; axis++) positions.push(mesh.positions[vertex * 3 + axis] + normals[vertex * 3 + axis] * shift);
     }
   }
@@ -116,6 +136,7 @@ export function wireframeMesh(mesh, { thickness, offset, evenOffset, replace }, 
     const faceNormal = [...faceNormalValues.subarray(face * 3, face * 3 + 3)];
     for (let corner = start; corner < end; corner++) {
       const vertex = mesh.cornerVertices[corner];
+      const localHalf = vertexHalf(vertex);
       const previous = pointAt(mesh.cornerVertices[corner === start ? end - 1 : corner - 1]);
       const next = pointAt(mesh.cornerVertices[corner + 1 === end ? start : corner + 1]);
       const here = pointAt(vertex);
@@ -125,9 +146,9 @@ export function wireframeMesh(mesh, { thickness, offset, evenOffset, replace }, 
       const insideOutgoing = crossProduct(faceNormal, outgoing);
       const sum = insideIncoming.map((value, axis) => value + insideOutgoing[axis]);
       const alignment = insideIncoming[0] * insideOutgoing[0] + insideIncoming[1] * insideOutgoing[1] + insideIncoming[2] * insideOutgoing[2];
-      const inset = evenOffset ? sum.map(value => value * half / Math.max(1 + alignment, 1e-3)) : normalized(sum).map(value => value * half);
+      const inset = evenOffset ? sum.map(value => value * localHalf / Math.max(1 + alignment, 1e-3)) : normalized(sum).map(value => value * localHalf);
       for (let axis = 0; axis < 3; axis++) {
-        positions.push(here[axis] + normals[vertex * 3 + axis] * offset * half + inset[axis]);
+        positions.push(here[axis] + normals[vertex * 3 + axis] * offset * localHalf + inset[axis]);
       }
     }
   }
@@ -144,6 +165,7 @@ export function wireframeMesh(mesh, { thickness, offset, evenOffset, replace }, 
       addFace(Array.from(mesh.cornerVertices.subarray(mesh.faceOffsets[face], mesh.faceOffsets[face + 1])));
     }
   }
+  const edgeTable = boundary ? edgeCornerTable(mesh) : null;
   for (let face = 0; face < mesh.faceCount; face++) {
     const start = mesh.faceOffsets[face];
     const end = mesh.faceOffsets[face + 1];
@@ -153,12 +175,34 @@ export function wireframeMesh(mesh, { thickness, offset, evenOffset, replace }, 
       const next = mesh.cornerVertices[nextCorner];
       addFace([cornerBase + corner, cornerBase + nextCorner, innerOf(next), innerOf(here)]);
       addFace([cornerBase + nextCorner, cornerBase + corner, outerOf(here), outerOf(next)]);
+      if (boundary) {
+        const edge = mesh.cornerEdges[corner];
+        const uses = edgeTable.edgeOffsets[edge + 1] - edgeTable.edgeOffsets[edge];
+        if (uses === 1) {
+          addFace([innerOf(here), innerOf(next), outerOf(next), outerOf(here)]);
+        }
+      }
     }
   }
+  let built = createMeshData({
+    positions: Float32Array.from(positions), faceOffsets: Uint32Array.from(faceOffsets), cornerVertices: Uint32Array.from(cornerVertices),
+  });
+  if (creaseWeight !== undefined && creaseWeight > 0) {
+    const crease = new Float32Array(built.edgeCount).fill(creaseWeight);
+    built = createMeshData({
+      positions: built.positions,
+      faceOffsets: built.faceOffsets,
+      cornerVertices: built.cornerVertices,
+      edgeVertices: built.edgeVertices,
+      cornerEdges: built.cornerEdges,
+      attributes: {
+        ...built.attributes,
+        edge: { ...built.attributes.edge, crease: { data: crease, size: 1 } },
+      },
+    });
+  }
   return {
-    mesh: createMeshData({
-      positions: Float32Array.from(positions), faceOffsets: Uint32Array.from(faceOffsets), cornerVertices: Uint32Array.from(cornerVertices),
-    }),
+    mesh: built,
     result: {},
   };
 }
@@ -443,18 +487,30 @@ export function normalizeGeneratorEdit(edit, normalized, index, { finiteNumber, 
     case 'screw':
       normalized.axis = editDefault(edit.axis, 'z');
       editAxis(normalized.axis, index);
+      normalized.axisOrigin = editVector3(edit.axisOrigin, index, 'axisOrigin', finiteNumber, [0, 0, 0]);
       normalized.angle = edit.angle === undefined ? 360 : finiteNumber(edit.angle, index, 'angle', { minimum: -3600, maximum: 3600 });
       normalized.steps = edit.steps === undefined ? 16 : editInteger(edit.steps, index, 'steps', 1, MAX_SCREW_STEPS);
       normalized.iterations = edit.iterations === undefined ? 1 : editInteger(edit.iterations, index, 'iterations', 1, MAX_SCREW_ITERATIONS);
       normalized.lift = edit.lift === undefined ? 0 : finiteNumber(edit.lift, index, 'lift', { minimum: -1e4, maximum: 1e4 });
+      normalized.merge = editBoolean(editDefault(edit.merge, false), index, 'merge');
+      normalized.mergeThreshold = edit.mergeThreshold === undefined ? 0.01 : finiteNumber(edit.mergeThreshold, index, 'mergeThreshold', { minimum: 0, maximum: 100, exclusiveMinimum: true });
+      normalized.calcOrder = editBoolean(editDefault(edit.calcOrder, false), index, 'calcOrder');
       break;
     case 'wireframe':
       normalized.thickness = edit.thickness === undefined ? 0.02 : finiteNumber(edit.thickness, index, 'thickness', { minimum: 0, maximum: 1e3, exclusiveMinimum: true });
       normalized.offset = edit.offset === undefined ? 0 : finiteNumber(edit.offset, index, 'offset', { minimum: -1, maximum: 1 });
       normalized.evenOffset = editDefault(edit.evenOffset, true);
       normalized.replace = editDefault(edit.replace, true);
+      normalized.boundary = editBoolean(editDefault(edit.boundary, false), index, 'boundary');
       editBoolean(normalized.evenOffset, index, 'evenOffset');
       editBoolean(normalized.replace, index, 'replace');
+      if (edit.creaseWeight !== undefined) {
+        normalized.creaseWeight = finiteNumber(edit.creaseWeight, index, 'creaseWeight', { minimum: 0, maximum: 1 });
+      }
+      if (edit.group !== undefined) {
+        normalized.group = editGroupName(edit.group, index);
+      }
+      normalized.groupFactor = edit.groupFactor === undefined ? 0 : finiteNumber(edit.groupFactor, index, 'groupFactor', { minimum: 0, maximum: 1 });
       break;
     case 'skin':
       if (edit.radius === undefined) {
