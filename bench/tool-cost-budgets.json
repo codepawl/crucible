@@ -1,8 +1,8 @@
 {
-  "schemaTotalBytes": 80270,
+  "schemaTotalBytes": 80970,
   "schemaToolBytes": {
-    "scene_apply": 20650,
-    "scene_create": 14680,
+    "scene_apply": 20890,
+    "scene_create": 14800,
     "scene_create_asset": 9620,
     "scene_render_submit": 6100
   },

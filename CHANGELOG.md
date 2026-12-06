@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.26.0
+
+- Add `vertex_weight_edit`, `vertex_weight_mix`, `vertex_weight_proximity`, `normal_edit`, `corrective_smooth`, and `surface_deform` modifiers across edits, modifier stacks, recipe dependencies, docs, and `docs/parity.md`. (Part of #42, #46)
+- Add `laplacian_deform`, `mesh_deform`, and `multires` modifiers with clean-room Rust/WASM (`tools/mesh-kernel-rs/src/deform.rs`) acceleration and JS fallback, completing all remaining missing mesh modifiers. (Part of #42)
+- Add custom node properties, sharp and similar face selection rules, and wireframe, screw, cast, simple_deform, hook, and wave parity options (#42).
+
 ## 0.25.0
 
 - Wire Cook `caustics: "light-tracing"` and `causticPhotons` (`1` to `64`) through render jobs, `render-file-native`, MCP `scene_render_submit`, and `docs/path-tracer.md`. (#1715)

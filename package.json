@@ -1,7 +1,7 @@
 {
   "name": "@codepawlhq/crucible",
   "mcpName": "io.github.codepawl/crucible",
-  "version": "0.25.0",
+  "version": "0.26.0",
   "private": false,
   "type": "module",
   "description": "3D engine that AI agents drive: a WebGL2 rasterizer, a path tracer on CPU and WebGL2 (Vulkan with an optional package, WebGPU opt-in), an MCP server, and PNG, MP4 and GLB export",
