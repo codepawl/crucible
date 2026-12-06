@@ -62,7 +62,15 @@ function nodesFromRecords(records) {
     if (typeof record.name !== 'string' || !record.name) throw new TypeError('GLB nodes need a name.');
     const parent = record.parent === null || record.parent === undefined ? -1 : indexById.get(record.parent);
     if (parent === undefined) throw new RangeError(`GLB node ${record.name} names a parent that is not in the node list.`);
-    return { name: record.name, parent, translation: record.translation, rotation: record.rotation, scale: record.scale, meshIds: record.meshIds ?? [] };
+    return {
+      name: record.name,
+      parent,
+      translation: record.translation,
+      rotation: record.rotation,
+      scale: record.scale,
+      meshIds: record.meshIds ?? [],
+      properties: record.properties,
+    };
   });
   requireNoParentLoop(nodes);
   return nodes;

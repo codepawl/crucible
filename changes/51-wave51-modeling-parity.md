@@ -1,0 +1,1 @@
+- Add custom node properties, sharp and similar face selection rules, and wireframe, screw, cast, simple_deform, hook, and wave parity options (#42).

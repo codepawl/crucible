@@ -109,6 +109,7 @@ const nodeFields = {
   rayVisibility: rayVisibility.optional(),
   blend: z.strictObject({ radius: z.number().min(0.005).max(2) }).optional().describe('Soft seam into another mesh, radius in m; docs/mesh-blend.md.'),
   label: z.string().max(256).optional().describe('Human-readable label.'),
+  properties: z.record(z.string(), z.unknown()).nullable().optional(),
   parent: identifier.nullable().optional().describe('Parent node ID, or null for a root. Local transforms stay unchanged.'),
   translation: vector3.optional().describe('Local XYZ of the node centre in metres, Y up, relative to its parent.'),
   rotation: quaternion.optional().describe('Nonzero local XYZW quaternion. The backend normalizes it.'),
@@ -514,7 +515,7 @@ function primitiveGeometries(identified) {
     ...(identified ? curveAndTextGeometries(id) : []),
   ];
 }
-const selectRule = z.record(z.string(), z.unknown()).describe('Face rule: {"all":true}, {"tag":"top"}, {"normal":[0,1,0],"maxAngle":10}, {"inside":{"min":[x,y,z],"max":[x,y,z]}} (centroids), {"faces":[i]}, {"and"|"or":[rules]}, {"not":rule}, {"grow":rule,"steps":1}, {"boundary":rule}, {"field":expr}. Tags: top, bottom, side, left, right, front, back, <name>.cap|side|rim.');
+const selectRule = z.record(z.string(), z.unknown()).describe('Face rule: {"all":true}, {"tag":"top"}, {"normal":[0,1,0],"maxAngle":10}, {"inside":{"min":[x,y,z],"max":[x,y,z]}}, {"faces":[i]}, {"and"|"or":[rules]}, {"not":rule}, {"grow":rule,"steps":1}, {"boundary":rule}, {"sharp_edges":{"angle":30}}, {"similar":{"from":rule,"by":"normal"}}, {"field":expr}. Tags: top, bottom, side, left, right, front, back, <name>.cap|side|rim.');
 const editName = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,47}$/).optional().describe('Tag prefix. Defaults to <op>-<index>.');
 const edgeRule = z.record(z.string(), z.unknown()).describe('Edge rule: {"all":true}, {"angle":30}, {"along":[x,y,z]}, {"between":[faceRule,faceRule]}, {"boundaryOf":faceRule}, {"edges":[[a,b],...]} (vertex pairs) or {"open":true} (boundary edges; also {"open":{"inside":{min,max}}}).');
 const shortSelect = z.record(z.string(), z.unknown()).describe('Face rule, as in set_position.');

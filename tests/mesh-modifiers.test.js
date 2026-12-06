@@ -161,7 +161,7 @@ test('modifier fields are validated and unknown fields are refused', () => {
     { op: 'simple_deform', mode: 'taper', angle: 10 },
     { op: 'cast', factor: 2 },
     { op: 'cast', size: -1 },
-    { op: 'cast', radius: 1 },
+    { op: 'cast', unknownField: 1 },
     { op: 'weld', name: 'x' },
   ];
   for (const edit of bad) assert.throws(() => applyMeshEdits(cube(), [edit]), TypeError, JSON.stringify(edit));

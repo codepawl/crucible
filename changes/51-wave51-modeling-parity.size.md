@@ -1,0 +1,7 @@
+- entry:light-bake: Imports mesh conversion and UV unwrap helpers that now carry the parity modifier options and selection rules.
+- scene:agent-scene: Validates, clones, and inspects custom node properties (`node.properties`) alongside node transforms.
+- scene:agent-scene+lazy: Adds `sharp_edges` and `similar` face selection plus parity options for `wireframe`, `screw`, `cast`, `simple_deform`, `hook`, and `wave`.
+- goal:agent-scene: Accepts the small growth from adding custom node `properties` validation and inspection to agent recipes.
+- tool-total: Documents `properties` in `nodeFields` and `sharp_edges` / `similar` in `selectRule` for `scene_create` and `scene_apply`.
+- tool:scene_apply: Documents `node.properties` and the new face selection rules (`sharp_edges`, `similar`) in `set-node` and edit schemas.
+- tool:scene_create: Documents `node.properties` and the new face selection rules in `nodeFields` and `selectRule`.

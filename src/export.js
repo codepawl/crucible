@@ -299,6 +299,10 @@ function usesSecondUvSet(material) {
  * `nodePaths` (part name to a label such as "parent > child", which an error names), `camera` (`{ eye, target, up, fov, near, far }`,
  * written as a glTF camera) and `lights` (`{ pointLights, spotLights }` as the scene environment holds them, written with KHR_lights_punctual).
  */
+function withNodeProperties(target, properties) {
+  if (properties && Object.keys(properties).length) target.extras = { ...target.extras, properties };
+}
+
 export function exportGlb(parts, options = {}) {
   rejectThreeObject(parts, 'GLB export parts');
   if (!Array.isArray(parts) || parts.length === 0) throw new TypeError('GLB export requires a nonempty parts array.');
@@ -363,7 +367,11 @@ export function exportGlb(parts, options = {}) {
     return variants.get(variant);
   }
 
-  for (const node of hierarchy) document.nodes.push({ name: node.name, ...hierarchyNodeFields(node) });
+  for (const node of hierarchy) {
+    const exportedNode = { name: node.name, ...hierarchyNodeFields(node) };
+    withNodeProperties(exportedNode, node.properties);
+    document.nodes.push(exportedNode);
+  }
   hierarchy.forEach((node, index) => {
     if (node.parent >= 0) (document.nodes[node.parent].children ??= []).push(index);
   });
@@ -393,6 +401,7 @@ export function exportGlb(parts, options = {}) {
     const meshNodeName = nodeIndexByName.has(part.name) ? `${part.name} mesh` : part.name;
     const node = mergeIntoHost ? document.nodes[host.index] : { name: meshNodeName };
     node.mesh = meshes.get(meshKey);
+    withNodeProperties(node, part.properties);
     if (part.morph) node.weights = Array.from(part.morph.weights);
     if (part.skin) {
       // A skinned mesh takes its pose from its joints, so its own node stays at the origin.
