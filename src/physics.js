@@ -1,5 +1,6 @@
 import { mat4, quat, vec3 } from 'gl-matrix';
 import { evaluateForceFields, normalizeForceFields } from './force-fields.js';
+import { GENERIC_JOINT_AXES, principalAxisIndex } from './physics-joint-axes.js';
 
 let rapierPromise;
 let rapierEngine;
@@ -160,19 +161,11 @@ function jointLimits(value, type) {
   return bounds;
 }
 
-// The six degrees of freedom a generic joint can leave free, in the order the solvers number them.
-export const GENERIC_JOINT_AXES = Object.freeze(['linX', 'linY', 'linZ', 'angX', 'angY', 'angZ']);
-
 function genericFreeAxes(value) {
   if (!Array.isArray(value) || value.length > GENERIC_JOINT_AXES.length || value.some(name => !GENERIC_JOINT_AXES.includes(name)) || new Set(value).size !== value.length) {
     throw new TypeError(`generic joint free must list up to 6 different axes from ${GENERIC_JOINT_AXES.join(', ')}; pass free: ["linX"] to slide along the joint axis`);
   }
   return GENERIC_JOINT_AXES.filter(name => value.includes(name));
-}
-
-/** Index 0-2 of the body A axis a spherical joint motor drives. */
-export function principalAxisIndex(axis) {
-  return axis.findIndex(component => component === 1);
 }
 
 function jointMotor(value, joint) {

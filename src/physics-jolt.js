@@ -4,7 +4,7 @@
 // { adapter: joltAdapter })`. See docs/physics-runtime.md for what it supports.
 import { quat, vec3 } from 'gl-matrix';
 import { evaluateForceFields } from './force-fields.js';
-import { GENERIC_JOINT_AXES, principalAxisIndex } from './physics.js';
+import { GENERIC_JOINT_AXES, principalAxisIndex } from './physics-joint-axes.js';
 
 export const JOLT_ADAPTER_LIMITS = Object.freeze({
   maximumCollisionLayers: 256,
