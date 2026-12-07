@@ -1,6 +1,6 @@
 import { invalidField } from './field-error.js';
 import { registerAssetGraphModule } from './agent-scene-assets.js';
-import { baseMapKey, BASE_OUTPUT_SOURCES, graphBaseOutputs, graphImageAssets, graphSurfaceSettings, normalizeMaterialGraph } from './material-graph.js';
+import { baseMapKey, BASE_OUTPUT_SOURCES, graphBaseOutputs, graphImageAssets, graphPaintSettings, graphSurfaceSettings, normalizeMaterialGraph } from './material-graph.js';
 import { checkGroupInputs, groupMapsOf, materialPatternTextures, normalizeMaterialPattern } from './material-patterns.js';
 
 // A material graph on a placed asset part (#3202). The graph bakes in the part's UV space like a recipe pattern with
@@ -185,7 +185,7 @@ const viewsByGeometry = new WeakMap();
 export function assetGraphView(output, geometry, nodeId, worldMatrix) {
   const { pattern } = output.assetGraph;
   checkUvRange(geometry, nodeId);
-  const worldSpace = graphSurfaceSettings(pattern.graph).some(settings => settings.space === 'world');
+  const worldSpace = [...graphSurfaceSettings(pattern.graph), ...graphPaintSettings(pattern.graph)].some(settings => settings.space === 'world');
   const placement = worldSpace && worldMatrix ? Array.from(worldMatrix).join(',') : '';
   let views = viewsByGeometry.get(geometry);
   if (!views) {
