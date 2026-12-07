@@ -1982,7 +1982,7 @@ export const STUDIO_CSS = `
   color: var(--studio-text);
   box-shadow: var(--studio-shadow);
   opacity: 1;
-  transition: opacity 100ms ease-out, overlay 100ms allow-discrete, display 100ms allow-discrete;
+  transition: opacity var(--studio-motion-fade) var(--studio-ease-out), overlay var(--studio-motion-fade) var(--studio-ease-out) allow-discrete, display var(--studio-motion-fade) var(--studio-ease-out) allow-discrete;
 }
 @starting-style {
   .crucible-studio select:open::picker(select) { opacity: 0; }
@@ -2048,7 +2048,7 @@ export const STUDIO_CSS = `
   border: 2px solid var(--studio-text);
   border-radius: 50%;
   background: var(--studio-panel);
-  transition: box-shadow 120ms ease-out, transform 120ms ease-out;
+  transition: box-shadow var(--studio-motion-quick) var(--studio-ease-out), transform var(--studio-motion-quick) var(--studio-ease-out);
 }
 .crucible-studio :where(input[type="range"]:not(.crucible-studio-picker-hue, .crucible-studio-track input))::-moz-range-thumb {
   box-sizing: border-box;
@@ -2057,7 +2057,7 @@ export const STUDIO_CSS = `
   border: 2px solid var(--studio-text);
   border-radius: 50%;
   background: var(--studio-panel);
-  transition: box-shadow 120ms ease-out, transform 120ms ease-out;
+  transition: box-shadow var(--studio-motion-quick) var(--studio-ease-out), transform var(--studio-motion-quick) var(--studio-ease-out);
 }
 .crucible-studio :where(input[type="range"]:not(.crucible-studio-picker-hue, .crucible-studio-track input)):hover:not(:disabled)::-webkit-slider-thumb { box-shadow: 0 0 0 4px color-mix(in srgb, var(--studio-text) 12%, transparent); }
 .crucible-studio :where(input[type="range"]:not(.crucible-studio-picker-hue, .crucible-studio-track input)):hover:not(:disabled)::-moz-range-thumb { box-shadow: 0 0 0 4px color-mix(in srgb, var(--studio-text) 12%, transparent); }

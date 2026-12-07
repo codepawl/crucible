@@ -14,6 +14,7 @@ import {
   createStudioController,
 } from '../src/studio.js';
 import { STUDIO_ICON_NAMES, STUDIO_ICON_PATHS, studioIconPath } from '../src/studio-icons.js';
+import { registeredStudioTabs } from '../src/studio-registry.js';
 import { primitiveGeometrySpec } from '../src/studio-templates.js';
 
 function makeStudioRecipe({ animated = false, loop = true } = {}) {
@@ -75,7 +76,7 @@ test('createStudioController validates inputs and enforces tool, tab and node bo
 
   const controller = createStudioController({ scene, viewportWidth: 800, viewportHeight: 600 });
   assert.deepEqual(STUDIO_TOOLS, ['select', 'translate', 'rotate', 'scale']);
-  assert.deepEqual(STUDIO_TABS, ['node', 'looks', 'modifiers', 'look', 'camera', 'export']);
+  assert.deepEqual(STUDIO_TABS, ['render', 'looks', 'look', 'effects', 'node', 'modifiers', 'camera', 'material', 'export']);
   assert.throws(() => controller.selectNode('missing-node'), /Unknown node/);
   assert.throws(() => controller.setTool('sculpt'), /Unknown Studio tool/);
   assert.throws(() => controller.setActiveTab('physics'), /Unknown Studio tab/);
@@ -560,8 +561,12 @@ test('a recipe holding shapes the add menu no longer offers still loads, lists, 
 });
 
 test('every Studio tool and tab has an icon, and an unknown icon name lists the valid ones', () => {
-  for (const name of [...STUDIO_TOOLS, ...STUDIO_TABS]) {
+  for (const name of STUDIO_TOOLS) {
     assert.match(studioIconPath(name), /^M[\d.]/, `${name} has no path`);
+  }
+  const tabIcons = new Map(registeredStudioTabs().map(tab => [tab.id, tab.icon]));
+  for (const tabId of STUDIO_TABS) {
+    assert.match(studioIconPath(tabIcons.get(tabId)), /^M[\d.]/, `the ${tabId} tab has no icon`);
   }
   for (const name of ['camera', 'sun', 'pointLight', 'spotLight', 'areaLight']) {
     assert.match(studioIconPath(name), /^M[\d.]/, `${name} has no path`);
