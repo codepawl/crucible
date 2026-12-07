@@ -80,18 +80,31 @@ function planIssue(payload) {
   requireItemNumber(issue, 'payload.issue');
   requireArrayField(issue, 'assignees', 'payload.issue');
   const plan = { addLabels: [], addAssignees: [] };
-  if (issue.assignees.length === 0 && !isOpenForNewcomers(issue)) {
+  if (issue.assignees.length > 0 || isOpenForNewcomers(issue)) {
+    return plan;
+  }
+  if (MAINTAINER_ASSOCIATIONS.has(issue.author_association)) {
     plan.addAssignees.push(MAINTAINER_LOGIN);
+  } else if (!labelNamesOf(issue).includes(TRIAGE_LABEL)) {
+    plan.addLabels.push(TRIAGE_LABEL);
   }
   return plan;
 }
 
 // A starter issue stays unassigned so that newcomers can see nobody holds it.
 const NEWCOMER_LABELS = new Set(['good first issue', 'help wanted']);
+// A maintainer's own issue is planned work, so it is assigned at once. An issue from anyone else waits under
+// `needs-triage` until someone reproduces it, and only then gets an assignee (#3705): an assignee means someone owns it.
+const MAINTAINER_ASSOCIATIONS = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
+const TRIAGE_LABEL = 'needs-triage';
+
+function labelNamesOf(issue) {
+  const labels = Array.isArray(issue.labels) ? issue.labels : [];
+  return labels.map((label) => (typeof label === 'string' ? label : label?.name));
+}
 
 function isOpenForNewcomers(issue) {
-  const labels = Array.isArray(issue.labels) ? issue.labels : [];
-  return labels.some((label) => NEWCOMER_LABELS.has(typeof label === 'string' ? label : label?.name));
+  return labelNamesOf(issue).some((name) => NEWCOMER_LABELS.has(name));
 }
 
 /** eventName is GITHUB_EVENT_NAME, payload the event JSON, linkedIssue `{ number, milestone, labels }` or undefined. */
