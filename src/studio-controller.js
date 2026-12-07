@@ -1,11 +1,13 @@
 import { sceneOutputOf } from './scene-output.js';
 import { mat4, quat, vec3 } from 'gl-matrix';
 import { createSceneBoundsCache, measureSceneBounds } from './studio-scene-bounds.js';
-import { applyProjection, cameraFieldOfView } from './camera.js';
-import { viewportClipPlanes } from './studio-viewport-aids.js';
+import { cameraFieldOfView } from './camera.js';
 import { createAgentScene } from './agent-scene.js';
 import { createSceneQuery } from './scene-query.js';
-import { agentSceneModule } from './agent-scene-modules.js';
+import { cameraMatrices, convexHull, projectPointWithMatrix } from './studio-view-projection.js';
+import { WORLD_BASIS, axisInNodeFrame, planeNormalForAxis, rayAxisParameter, rayPlaneIntersection, signedAngleAround, worldBasisOf } from './studio-gizmo-geometry.js';
+import { authoredNodePose, deleteNodeKeysFromTracks, motionWithPoseKeys, moveNodeKeysInTracks, nodeKeyTimesIn, nodeTracksOf, sameVector, sampledNodePose, validatedKeyTime } from './studio-node-poses.js';
+import { roundValue, roundVector } from './studio-rounding.js';
 import { operationsBetweenRecipes, sameRecipeValue } from './studio-history-diff.js';
 import { EDIT_LABEL_FALLBACK, GIZMO_EDIT_LABELS, nameEditOperations, nameEditTarget, nodeLabelIn } from './studio-edit-names.js';
 import { MAX_POINT_LIGHTS, MAX_AREA_LIGHTS, MAX_SPOT_LIGHTS } from './light-limits.js';
@@ -65,10 +67,8 @@ const AUTO_KEY_DEFAULT = true;
 const GIZMO_SCREEN_PIXELS = 74;
 const FLUSH_WATCH_MILLISECONDS = 32;
 const ROTATION_RING_SEGMENTS = 32;
-const WORLD_BASIS = Object.freeze({ x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] });
 // The axes the handles follow: the world's, or the selected object's own.
 export const TRANSFORM_ORIENTATIONS = Object.freeze(['global', 'local']);
-const AXIS_PARALLEL_LIMIT = 0.002;
 const OUTLINE_VERTEX_BUDGET = 4000;
 // Above this many triangles the selection is outlined from a mask the graphics card draws: an SVG path of that many triangles costs seconds a frame.
 const SILHOUETTE_TRIANGLE_BUDGET = 8000;
@@ -96,16 +96,7 @@ const MAXIMUM_DISTANCE = 400;
 const FRAME_MARGIN = 1.15;
 const FRAME_MINIMUM_RADIUS = 0.25;
 const MAXIMUM_ELEVATION = 1.53;
-const ROUND_PRECISION = 10000;
 const DEGREE_PRECISION = 100;
-
-export function roundValue(value, precision = ROUND_PRECISION) {
-  return Math.round(value * precision) / precision;
-}
-
-export function roundVector(values, precision = ROUND_PRECISION) {
-  return Array.from(values, component => roundValue(component, precision));
-}
 
 const SCENE_LIGHT_FIELDS = Object.freeze({ point: 'pointLights', spot: 'spotLights', area: 'areaLights' });
 
@@ -226,72 +217,6 @@ export function sunAnglesToDirection(azimuthDegrees, elevationDegrees) {
   ];
 }
 
-function cameraMatrices(camera, aspect, worldMode, frameFit = null) {
-  const view = mat4.lookAt(mat4.create(), camera.eye, camera.target, camera.up ?? [0, 1, 0]);
-  const projection = mat4.create();
-  applyProjection(
-    projection,
-    {
-      projection: camera.projection ?? 'perspective',
-      fov: camera.fov,
-      focalLength: camera.focalLength,
-      sensorWidth: camera.sensorWidth,
-      orthoScale: camera.orthoScale,
-      shift: camera.shift,
-      frameFit,
-      // The same planes the viewport draws with, so what shows can be picked and outlined however far the view is.
-      ...viewportClipPlanes({ ...camera, far: camera.far ?? (worldMode ? 600 : 100) }),
-    },
-    aspect,
-    { world: worldMode },
-  );
-  const viewProjection = mat4.multiply(mat4.create(), projection, view);
-  return { view, projection, viewProjection };
-}
-
-function projectPointWithMatrix(viewProjection, point, width, height) {
-  const worldX = point[0];
-  const worldY = point[1];
-  const worldZ = point[2];
-  const clipX = viewProjection[0] * worldX + viewProjection[4] * worldY + viewProjection[8] * worldZ + viewProjection[12];
-  const clipY = viewProjection[1] * worldX + viewProjection[5] * worldY + viewProjection[9] * worldZ + viewProjection[13];
-  const clipZ = viewProjection[2] * worldX + viewProjection[6] * worldY + viewProjection[10] * worldZ + viewProjection[14];
-  const clipW = viewProjection[3] * worldX + viewProjection[7] * worldY + viewProjection[11] * worldZ + viewProjection[15];
-  if (clipW <= 1e-6) {
-    return { x: 0, y: 0, depth: 1, visible: false };
-  }
-  const normalizedX = clipX / clipW;
-  const normalizedY = clipY / clipW;
-  const normalizedZ = clipZ / clipW;
-  return {
-    x: (normalizedX * 0.5 + 0.5) * width,
-    y: (0.5 - normalizedY * 0.5) * height,
-    depth: normalizedZ,
-    visible: normalizedZ >= -1 && normalizedZ <= 1,
-  };
-}
-
-// Andrew's monotone chain over [x, y] points, returned counter-clockwise without the repeated first point.
-function convexHull(points) {
-  const sorted = [...points].sort((first, second) => first[0] - second[0] || first[1] - second[1]);
-  if (sorted.length < 3) {
-    return sorted;
-  }
-  const turn = (origin, first, second) => (first[0] - origin[0]) * (second[1] - origin[1]) - (first[1] - origin[1]) * (second[0] - origin[0]);
-  const buildChain = ordered => {
-    const chain = [];
-    for (const candidate of ordered) {
-      while (chain.length >= 2 && turn(chain[chain.length - 2], chain[chain.length - 1], candidate) <= 0) {
-        chain.pop();
-      }
-      chain.push(candidate);
-    }
-    chain.pop();
-    return chain;
-  };
-  return [...buildChain(sorted), ...buildChain([...sorted].reverse())];
-}
-
 function descendantIdsOf(nodes, rootId) {
   return descendantIdsOfMany(nodes, [rootId]);
 }
@@ -399,180 +324,6 @@ function uniqueIdentifier(existingIds, prefix) {
     counter += 1;
   }
   return `${prefix}-${counter}`;
-}
-
-function rayPlaneIntersection(rayOrigin, rayDirection, planePoint, planeNormal) {
-  const denominator = vec3.dot(rayDirection, planeNormal);
-  if (Math.abs(denominator) < 1e-5) {
-    return null;
-  }
-  const offset = vec3.subtract(vec3.create(), planePoint, rayOrigin);
-  const distance = vec3.dot(offset, planeNormal) / denominator;
-  if (!Number.isFinite(distance) || distance < 0 || distance > 2000) {
-    return null;
-  }
-  return [
-    rayOrigin[0] + rayDirection[0] * distance,
-    rayOrigin[1] + rayDirection[1] * distance,
-    rayOrigin[2] + rayDirection[2] * distance,
-  ];
-}
-
-// The three unit axes of a node in world space, read from its world matrix, so the gizmo follows the object.
-function worldBasisOf(matrix) {
-  const axisAt = (offset, fallback) => {
-    const axis = vec3.fromValues(matrix[offset], matrix[offset + 1], matrix[offset + 2]);
-    if (vec3.length(axis) < 1e-8) {
-      return fallback;
-    }
-    vec3.normalize(axis, axis);
-    return [axis[0], axis[1], axis[2]];
-  };
-  return { x: axisAt(0, [1, 0, 0]), y: axisAt(4, [0, 1, 0]), z: axisAt(8, [0, 0, 1]) };
-}
-
-/** A world direction in a node's own frame: undo the parent's turn, then the node's. */
-function axisInNodeFrame(axisWorld, nodeRotation, parentWorld) {
-  const parentRotation = parentWorld ? quat.normalize(quat.create(), mat4.getRotation(quat.create(), parentWorld)) : quat.create();
-  const nodeWorldRotation = quat.multiply(quat.create(), parentRotation, quat.normalize(quat.create(), nodeRotation));
-  const inverse = quat.invert(quat.create(), nodeWorldRotation);
-  const local = vec3.transformQuat(vec3.create(), axisWorld, inverse);
-  vec3.normalize(local, local);
-  return [local[0], local[1], local[2]];
-}
-
-// Distance along an axis line of the point nearest to a pointer ray. Null when the ray runs along the axis.
-function rayAxisParameter(ray, linePoint, lineDirection) {
-  const between = vec3.subtract(vec3.create(), ray.origin, linePoint);
-  const directionDot = vec3.dot(ray.direction, lineDirection);
-  const denominator = 1 - directionDot * directionDot;
-  if (denominator < AXIS_PARALLEL_LIMIT) {
-    return null;
-  }
-  const alongLine = vec3.dot(between, lineDirection);
-  const alongRay = vec3.dot(between, ray.direction);
-  return (alongLine - directionDot * alongRay) / denominator;
-}
-
-function signedAngleAround(axis, fromVector, toVector) {
-  const crossed = vec3.cross(vec3.create(), fromVector, toVector);
-  return Math.atan2(vec3.dot(crossed, axis), vec3.dot(fromVector, toVector));
-}
-
-function planeNormalForAxis(axis, camera, basis = WORLD_BASIS) {
-  if (axis === 'xy') return basis.z;
-  if (axis === 'xz') return basis.y;
-  if (axis === 'yz') return basis.x;
-  const look = vec3.subtract(vec3.create(), camera.eye, camera.target);
-  if (vec3.length(look) < 1e-6) {
-    return [0, 0, 1];
-  }
-  vec3.normalize(look, look);
-  return [look[0], look[1], look[2]];
-}
-
-const MAX_MOTION_SECONDS = 3600;
-const REST_POSE = Object.freeze({ translation: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] });
-
-function keyframeIndexAt(keyframes, time) {
-  return keyframes.findIndex(keyframe => Math.abs(keyframe.time - time) < KEYFRAME_TIME_TOLERANCE);
-}
-
-function nodeTracksOf(tracks, nodeId) {
-  return tracks.filter(track => track.kind === 'node' && track.id === nodeId);
-}
-
-/** Sorted distinct times at which a node has a keyframe on any of its node tracks. */
-function nodeKeyTimesIn(tracks, nodeId) {
-  const times = [];
-  for (const track of nodeTracksOf(tracks, nodeId)) {
-    for (const keyframe of track.keyframes) {
-      if (!times.some(time => Math.abs(time - keyframe.time) < KEYFRAME_TIME_TOLERANCE)) {
-        times.push(keyframe.time);
-      }
-    }
-  }
-  return times.sort((first, second) => first - second);
-}
-
-// Every key of the node at fromTime moves to toTime; a key already there on the same track is replaced.
-function moveNodeKeysInTracks(tracks, nodeId, fromTime, toTime) {
-  const nextTracks = tracks.map(track => structuredClone(track));
-  for (const track of nodeTracksOf(nextTracks, nodeId)) {
-    const sourceIndex = keyframeIndexAt(track.keyframes, fromTime);
-    if (sourceIndex < 0) {
-      continue;
-    }
-    const [moved] = track.keyframes.splice(sourceIndex, 1);
-    const occupiedIndex = keyframeIndexAt(track.keyframes, toTime);
-    if (occupiedIndex >= 0) {
-      track.keyframes.splice(occupiedIndex, 1);
-    }
-    track.keyframes.push({ ...moved, time: toTime });
-    track.keyframes.sort((first, second) => first.time - second.time);
-  }
-  return nextTracks;
-}
-
-// A track left with no keyframe is dropped.
-function deleteNodeKeysFromTracks(tracks, nodeId, time) {
-  const nextTracks = tracks.map(track => structuredClone(track));
-  for (const track of nodeTracksOf(nextTracks, nodeId)) {
-    const index = keyframeIndexAt(track.keyframes, time);
-    if (index >= 0) {
-      track.keyframes.splice(index, 1);
-    }
-  }
-  return nextTracks.filter(track => track.keyframes.length > 0);
-}
-
-function sameVector(first, second) {
-  return first.length === second.length && first.every((component, index) => component === second[index]);
-}
-
-// The motion with a key at `time` for each property of `pose` that the node already has a track for; null when none has one.
-function motionWithPoseKeys(motion, nodeId, pose, time) {
-  const tracks = motion?.tracks ?? [];
-  const keyedProperties = POSE_PROPERTIES.filter(property => pose[property] !== undefined
-    && nodeTracksOf(tracks, nodeId).some(track => track.property === property));
-  if (keyedProperties.length === 0) {
-    return null;
-  }
-  let nextTracks = tracks;
-  for (const property of keyedProperties) {
-    nextTracks = upsertNodeKeyframeTrack(nextTracks, nodeId, property, time, pose[property]);
-  }
-  return { ...motion, duration: Math.max(motion.duration ?? 0, time), tracks: nextTracks };
-}
-
-// The pose the node shows at `time`: its authored pose, with every animated property taken from the tracks.
-function authoredNodePose(node) {
-  const pose = {};
-  for (const property of POSE_PROPERTIES) {
-    pose[property] = Array.from(node[property] ?? REST_POSE[property]);
-  }
-  return pose;
-}
-
-function sampledNodePose(recipe, node, time) {
-  const pose = authoredNodePose(node);
-  if (nodeTracksOf(recipe.motion?.tracks ?? [], node.id).length === 0) {
-    return pose;
-  }
-  const patch = agentSceneModule('motion').compileAgentMotion(recipe.motion, recipe)?.sample(time).nodes.get(node.id);
-  for (const property of POSE_PROPERTIES) {
-    if (patch?.[property]) {
-      pose[property] = roundVector(patch[property]);
-    }
-  }
-  return pose;
-}
-
-function validatedKeyTime(time, label) {
-  if (typeof time !== 'number' || !Number.isFinite(time) || time > MAX_MOTION_SECONDS) {
-    throw new RangeError(`${label} must be a number of seconds up to ${MAX_MOTION_SECONDS}, got ${JSON.stringify(time)}.`);
-  }
-  return roundValue(Math.max(0, time), 1000);
 }
 
 // A new object lands beside what is already there, not inside it: the first free spot along X from where it would start.
@@ -3461,6 +3212,8 @@ export function createStudioController({
 }
 
 export {
+  roundValue,
+  roundVector,
   freeSpawnTranslation,
   SELECTION_HULL_LIMIT,
   STUDIO_MATERIAL_PRESETS,
