@@ -1,0 +1,149 @@
+import './support/load-agent-scene-modules.mjs';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createAgentScene } from '../src/agent-scene.js';
+
+const SEGMENTS = 4;
+const RINGS = SEGMENTS + 1;
+const SIDES = 3;
+const COUNT = 60;
+const NODE_SCALE = 0.5;
+const NODE_LIFT = 1;
+
+function groomRecipe(system = {}) {
+  return {
+    format: 'crucible.scene', schemaVersion: 1,
+    geometries: [{ id: 'head', type: 'sphere', segments: 12, rings: 8 }, { id: 'strands', type: 'box' }],
+    materials: [{ id: 'fur', color: [0.3, 0.2, 0.1] }],
+    nodes: [
+      { id: 'head', geometry: 'head', material: 'fur', translation: [0, NODE_LIFT, 0], scale: [NODE_SCALE, NODE_SCALE, NODE_SCALE] },
+      { id: 'fur', geometry: 'strands', material: 'fur' },
+    ],
+    particles: { systems: [{ type: 'hair', node: 'fur', surface: 'head', seed: 5, count: COUNT, length: 0.2, segments: SEGMENTS, droop: 0, ...system }] },
+  };
+}
+
+// Ring centres of every strand in world space (the mean of each ring's three vertices).
+function strandRings(scene) {
+  const part = scene.parts.find(candidate => candidate.name === 'fur');
+  const positions = part.geometry.positions;
+  const strands = [];
+  for (let strand = 0; strand < COUNT; strand++) {
+    const rings = [];
+    for (let ring = 0; ring < RINGS; ring++) {
+      const centre = [0, 0, 0];
+      for (let corner = 0; corner < SIDES; corner++) {
+        const offset = ((strand * RINGS + ring) * SIDES + corner) * 3;
+        for (let axis = 0; axis < 3; axis++) centre[axis] += positions[offset + axis] / SIDES;
+      }
+      rings.push(centre);
+    }
+    strands.push(rings);
+  }
+  return strands;
+}
+
+const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+const segmentLengths = rings => rings.slice(1).map((point, index) => distance(point, rings[index]));
+const meanTipDistance = (strands, centreIndex) => strands.reduce((sum, rings) => sum + distance(rings.at(-1), strands[centreIndex].at(-1)), 0) / strands.length;
+const plainStrands = strandRings(createAgentScene(groomRecipe()));
+
+test('a recipe with none of the new fields, or empty groom, keeps the exact bytes', () => {
+  const plain = createAgentScene(groomRecipe()).parts.find(part => part.name === 'fur').geometry.positions;
+  const empty = createAgentScene(groomRecipe({ groom: [] })).parts.find(part => part.name === 'fur').geometry.positions;
+  assert.deepEqual(Buffer.from(empty.buffer), Buffer.from(plain.buffer));
+});
+
+test('comb turns the tips toward the direction and keeps every segment length', () => {
+  const direction = [1, 0, 0];
+  const combed = strandRings(createAgentScene(groomRecipe({ groom: [{ type: 'comb', center: [0, 0, 0], radius: 5, strength: 1, falloff: 'constant', direction }] })));
+  plainStrands.forEach((rings, index) => {
+    segmentLengths(rings).forEach((length, segment) => {
+      assert.ok(Math.abs(length - segmentLengths(combed[index])[segment]) < 1e-5, 'segment length is kept');
+    });
+    assert.ok(distance(combed[index][0], rings[0]) < 1e-6, 'the root stays on the surface');
+    const alongBefore = (rings.at(-1)[0] - rings[0][0]);
+    const alongAfter = (combed[index].at(-1)[0] - combed[index][0][0]);
+    assert.ok(alongAfter > alongBefore, 'the tip leans toward +x');
+  });
+});
+
+test('cut shortens only the strands whose tips are inside the sphere', () => {
+  // Strokes are written in the surface node's space: world centre (0, 1.5, 0) and radius 0.4.
+  const stroke = { type: 'cut', center: [0, 1, 0], radius: 0.8, strength: 1, falloff: 'linear' };
+  const worldCentre = [0, NODE_LIFT + 0.5, 0];
+  const worldRadius = stroke.radius * NODE_SCALE;
+  const cut = strandRings(createAgentScene(groomRecipe({ groom: [stroke] })));
+  let shortened = 0;
+  plainStrands.forEach((rings, index) => {
+    const reach = distance(rings.at(-1), worldCentre);
+    if (reach > worldRadius * 0.9 && reach < worldRadius) return;
+    const inside = reach < worldRadius;
+    const before = distance(rings[0], rings.at(-1));
+    const after = distance(cut[index][0], cut[index].at(-1));
+    if (inside) {
+      shortened += 1;
+      assert.ok(after < before - 1e-6);
+    } else {
+      assert.ok(Math.abs(after - before) < 1e-5, 'a strand outside keeps its length');
+    }
+  });
+  assert.ok(shortened > 0 && shortened < COUNT, `the sphere catches some strands (${shortened})`);
+});
+
+test('clump lowers the mean tip distance to the clump centre strands', () => {
+  const clump = { count: 1, amount: 1, taper: 1, seed: 3 };
+  const clumped = strandRings(createAgentScene(groomRecipe({ clump })));
+  // One clump: its centre strand is the seeded pick, so the tips converge on it.
+  let centre = 0;
+  let best = Infinity;
+  clumped.forEach((rings, index) => {
+    const spread = meanTipDistance(clumped, index);
+    if (spread < best) {
+      best = spread;
+      centre = index;
+    }
+  });
+  assert.ok(best < meanTipDistance(plainStrands, centre) * 0.8, `${best} against ${meanTipDistance(plainStrands, centre)}`);
+  clumped.forEach(rings => assert.ok(rings.every(point => point.every(Number.isFinite))));
+});
+
+test('a strand rooted at a guide root takes the guide shape', () => {
+  const scale = NODE_SCALE;
+  const rootWorld = plainStrands[7][0];
+  const rootLocal = rootWorld.map((value, axis) => (value - (axis === 1 ? NODE_LIFT : 0)) / scale);
+  const bend = [[0, 0, 0], [0.1, 0.1, 0], [0.2, 0, 0], [0.3, 0.1, 0], [0.4, 0, 0]].map(offset => rootLocal.map((value, axis) => value + offset[axis]));
+  const shaped = strandRings(createAgentScene(groomRecipe({ guides: [bend, bend.map(point => point.map((value, axis) => value + (axis === 0 ? 0.01 : 0)))] })));
+  const expected = bend.map(point => [point[0] * scale, point[1] * scale + NODE_LIFT, point[2] * scale]);
+  shaped[7].forEach((point, ring) => assert.ok(distance(point, expected[ring]) < 1e-4, `ring ${ring}`));
+});
+
+test('guides, clump and groom repeat after a seek back', () => {
+  const recipe = groomRecipe({
+    guides: [[[0, 1, 0], [0, 1.2, 0]], [[0, -1, 0], [0.2, -1.2, 0]]],
+    clump: { count: 4, amount: 0.5, taper: 0.5, seed: 9 },
+    groom: [{ type: 'puff', center: [0, 1, 0], radius: 2, strength: 0.5 }, { type: 'smooth', center: [0, 0, 0], radius: 2 }, { type: 'pinch', center: [0, 1, 0], radius: 2 }],
+    sway: 0.05,
+  });
+  const scene = createAgentScene(recipe);
+  const first = Buffer.from(scene.parts.find(part => part.name === 'fur').geometry.positions.buffer.slice(0));
+  scene.sampleMotion(0.7);
+  scene.sampleMotion(0);
+  const again = Buffer.from(scene.parts.find(part => part.name === 'fur').geometry.positions.buffer.slice(0));
+  assert.deepEqual(again, first);
+  const fresh = createAgentScene(recipe).parts.find(part => part.name === 'fur').geometry.positions;
+  assert.deepEqual(Buffer.from(fresh.buffer), first);
+});
+
+test('bad guides, clump and groom values are refused and name the fix', () => {
+  const refused = (system, pattern) => assert.throws(() => createAgentScene(groomRecipe(system)), pattern);
+  refused({ guides: [[[0, 0, 0]]] }, /guides\[0\]: got "1 points"; expected a polyline of 2 to 9 points/);
+  refused({ guides: Array.from({ length: 65 }, () => [[0, 0, 0], [0, 1, 0]]) }, /guides: got "65 entries"; expected an array of at most 64/);
+  refused({ guides: [Array.from({ length: 10 }, () => [0, 0, 0])] }, /guides\[0\]: got "10 entries"; expected an array of at most 9/);
+  refused({ clump: { count: 300 } }, /clump\.count: got 300; expected a whole number from 1 to 256/);
+  refused({ clump: { amount: 2 } }, /clump\.amount: got 2; expected a number from 0 to 1/);
+  refused({ groom: [{ type: 'brush', center: [0, 0, 0], radius: 1 }] }, /groom\[0\]\.type: got "brush"; expected one of comb, cut, length, puff, smooth, pinch/);
+  refused({ groom: [{ type: 'comb', center: [0, 0, 0], radius: 1 }] }, /groom\[0\]\.direction: got undefined; expected an array of 3 numbers/);
+  refused({ groom: [{ type: 'cut', center: [0, 0, 0], radius: 1, direction: [0, 1, 0] }] }, /groom\[0\]\.direction: .*left out unless the type is comb/);
+  refused({ groom: Array.from({ length: 33 }, () => ({ type: 'cut', center: [0, 0, 0], radius: 1 })) }, /groom: got "33 entries"; expected an array of at most 32/);
+});

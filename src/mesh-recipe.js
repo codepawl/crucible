@@ -40,6 +40,8 @@ import { triangulatedSurface } from './mesh-surface-distance.js';
 import { createTriangleSurfaceIndex } from './mesh-query.js';
 import './mesh-field-surfaces.js';
 import './field-rotation.js';
+import './field-matrix.js';
+import './field-list.js';
 import './field-mesh-inputs.js';
 import './field-voronoi.js';
 import './mesh-hull-modifiers.js';

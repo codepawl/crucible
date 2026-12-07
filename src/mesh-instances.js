@@ -5,6 +5,8 @@ import { MAX_CURVE_POINTS, curveLength, filletCurve, resampleCurve } from './cur
 import { createTriangleSurfaceIndex } from './mesh-query.js';
 import './mesh-field-surfaces.js';
 import './field-rotation.js';
+import './field-matrix.js';
+import './field-list.js';
 import './field-mesh-inputs.js';
 import './field-voronoi.js';
 import {

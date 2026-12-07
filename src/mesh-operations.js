@@ -153,6 +153,8 @@ export const FIELD_OPERATOR_NAMES = /* @__PURE__ */ Object.freeze([
   'lt', 'lte', 'gt', 'gte', 'eq', 'and', 'or', 'not', 'if',
   'vec', 'dot', 'cross', 'distance', 'length', 'normalize', 'x', 'y', 'z',
   'rotate', 'align', 'transform',
+  'compose', 'matmul', 'invert', 'transpose', 'determinant', 'apply', 'applyDirection', 'project', 'translationOf', 'eulerOf', 'scaleOf',
+  'list', 'item', 'listLength', 'listSum', 'listMin', 'listMax',
   'attr', 'noise', 'voronoi', 'random', 'nearest', 'raycast',
   'faceArea', 'edgeAngle', 'island', 'neighbors', 'accumulate', 'statistic', 'blur', 'sampleIndex', 'rank',
 ]);
