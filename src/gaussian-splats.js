@@ -10,6 +10,7 @@ import { buildOutlineVertexSource, OUTLINE_FRAGMENT_SOURCE, resolveSplatOutline 
 import { HARMONIC_SHADER_SOURCE, harmonicCoefficientsPerChannel, harmonicTexelsPerSplat, SPHERICAL_HARMONIC_MAXIMUM_DEGREE, toHalfFloatBits } from './gaussian-splat-harmonics.js';
 
 export { GAUSSIAN_SPLAT_HARD_COUNT_LIMIT, GAUSSIAN_SPLAT_LIMITS, parseGaussianSplatPly, parseGaussianSplatPlyAsync, parseGaussianSplatSpz, parseGaussianSplatSpzAsync };
+export { createPointCloud, pointCloudFromMesh, pointCloudToMesh, pointCloudToSplatData, POINT_CLOUD_MAXIMUM_POINTS } from './point-cloud.js';
 
 // Gaussian splats as an optional addon (crucible/addons/gaussian-splats). A splat is an ellipsoid with a colour and an opacity;
 // each is drawn as a screen-space quad whose shape comes from projecting its 3D covariance. The splats are drawn after
