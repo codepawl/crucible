@@ -411,7 +411,9 @@ export function normalizeMeshEdits(edits) {
         if (normalized.factor === 0 || normalized.factor === 1) throw editField(index, 'factor', normalized.factor, 'a number above 0 and below 1, such as 0.5');
         break;
       case 'uv_unwrap':
-        normalized.seams = edit.seams === undefined ? { angle: 60 } : editEdgeRule(edit.seams, index, 'seams', 'an edge rule such as { "angle": 60 } or { "boundaryOf": { "tag": "lid.cap" } }');
+        if (edit.method !== 'semantic' || edit.seams !== undefined) {
+          normalized.seams = edit.seams === undefined ? { angle: 60 } : editEdgeRule(edit.seams, index, 'seams', 'an edge rule such as { "angle": 60 } or { "boundaryOf": { "tag": "lid.cap" } }');
+        }
         normalized.margin = edit.margin === undefined ? 0.01 : finiteNumber(edit.margin, index, 'margin', { minimum: 0, maximum: 0.2 });
         normalized.maxDistortion = edit.maxDistortion === undefined ? 0.25 : finiteNumber(edit.maxDistortion, index, 'maxDistortion', { minimum: 0, maximum: 100 });
         if (edit.method !== undefined) {
@@ -426,6 +428,8 @@ export function normalizeMeshEdits(edits) {
           if (!UV_ROTATION_METHODS.includes(edit.rotationMethod)) throw editField(index, 'rotationMethod', edit.rotationMethod, `one of ${UV_ROTATION_METHODS.join(', ')}`);
           normalized.rotationMethod = edit.rotationMethod;
         }
+        if (edit.fast !== undefined) normalized.fast = editBoolean(edit.fast, index, 'fast');
+        if (edit.raysPerEdge !== undefined) normalized.raysPerEdge = editInteger(edit.raysPerEdge, index, 'raysPerEdge', 4, 64);
         break;
       case 'uv_project':
         if (!UV_PROJECTION_MODES.includes(edit.mode)) throw editField(index, 'mode', edit.mode, `one of ${UV_PROJECTION_MODES.join(', ')}`);

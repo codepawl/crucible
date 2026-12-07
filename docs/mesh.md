@@ -616,12 +616,14 @@ The vertex positions agree within 0.001 in all four, with no accepted difference
 
 | Field | Meaning |
 | --- | --- |
-| `seams` | Edge rule for seams, the same rules as bevel; default `{ "angle": 60 }` (or existing marked `seam` edges when `seams` is omitted and seams exist) |
-| `method` | `conformal` (default, LSCM) or `angle_based` (ABF++ angle solver followed by LSCM reconstruction) |
+| `seams` | Edge rule for seams, the same rules as bevel; default `{ "angle": 60 }` (omitted by default when `method` is `semantic`, or existing marked `seam` edges when seams exist) |
+| `method` | `conformal` (default, LSCM), `angle_based` (ABF++ angle solver followed by LSCM reconstruction) or `semantic` (visibility-aware auto-seam, free-boundary SLIM and 1024x1024 bitset nesting via `seam_uv_wasm`) |
 | `margin` | Gap between islands and around the square, as a fraction of it, 0 to 0.2 (default 0.01) |
 | `maxDistortion` | Islands stretching more than this get split into charts (default 0.25) |
 | `shape` | `aabb` (default, skyline box packing), `convex` (convex hull nesting) or `concave` (exact triangle-level concave cavity nesting) |
 | `rotationMethod` | `axis_aligned` (default), `none`, `cardinal` (90 degree steps) or `any` (45 degree steps from min-area hull) |
+| `fast` | Optional boolean for `semantic` mode that uses a 12-ray visibility preset and coarser packing steps (default `false`) |
+| `raysPerEdge` | Optional integer ray count (4 to 64) for edge visibility sampling in `semantic` mode |
 
 Faces joined across edges that are not seams form islands. An island with several boundary loops is cut along the
 shortest edge path between them until it is a disk. Each island is then flattened with either `conformal` (LSCM) or

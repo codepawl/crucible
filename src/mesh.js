@@ -17,7 +17,7 @@ export { mirrorMesh, arrayMesh, solidifyMesh, removeCoincidentFaces } from './me
 export { bevelEdges, selectEdges } from './mesh-bevel.js';
 export { meshEdgesToSplines } from './mesh-to-curve.js';
 export { loopCut } from './mesh-loopcut.js';
-export { unwrapUv, UV_UNWRAP_METHODS, UV_PACK_SHAPES, UV_ROTATION_METHODS } from './mesh-uv.js';
+export { unwrapUv, setSemanticUvAccelerator, UV_UNWRAP_METHODS, UV_PACK_SHAPES, UV_ROTATION_METHODS } from './mesh-uv.js';
 export { projectUv, packUvIslands, warpUv, UV_PROJECTION_MODES } from './mesh-uv-project.js';
 export { SUBDIVIDE_MODES, SUBDIVIDE_BOUNDARY_SMOOTH, SUBDIVIDE_UV_SMOOTH } from './mesh-subdivide.js';
 export { decimateMesh, DECIMATE_MODES, DECIMATE_DELIMITERS } from './mesh-decimate.js';
