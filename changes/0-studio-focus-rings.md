@@ -1,1 +1,0 @@
-- Studio draws the focus ring of a Scene row round the whole row, eye included, keeps the viewport ring inside its edge, and the layout audit fails on a focus ring that is clipped, covers part of a row or is missing.

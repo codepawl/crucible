@@ -1,1 +1,0 @@
-- Studio's property group titles get a rounded hover and focus shape with room round the chevron and a 4px gap above the first row, and the four lighting setup chips sit two by two (four across in a wide panel) instead of three and one stretched.

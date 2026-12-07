@@ -1,1 +1,0 @@
-- In a straight front or side view the red or blue axis line now lies on the ground line, and every grid and axis line is centred on its edge instead of half a texel off, so block edges sit exactly on the grid.

@@ -1,1 +1,0 @@
-- Studio's object menu offers the opposite row when it fits (Show for a hidden object, Clear parent for one with a parent), groups the agent's Ask and Add to chat under one Agent row with a submenu beside it, and the unsaved changes notice hugs its buttons.

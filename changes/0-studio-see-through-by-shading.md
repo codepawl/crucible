@@ -1,1 +1,0 @@
-- Studio's see-through follows the shading: Solid draws surfaces faint, Wireframe shows every edge, and in Material and Rendered the button rests and looks unavailable. Settings ▸ Interface gains Chat text, the size of the Agent chat text.

@@ -1,1 +1,0 @@
-- Studio: an Orientation choice on the transform bar sets whether the Move and Rotate handles follow the world axes (Global) or the selected object's own (Local, the default), and the Customize tools list is drawn as a small menu with a dot for each tool shown.
