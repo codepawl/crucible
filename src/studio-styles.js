@@ -409,7 +409,7 @@ export const STUDIO_CSS = `
   inset-block-end: var(--studio-edge);
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
   /* Pure white in every theme: the viewport shows the scene's sky, which stays dark when the app is light, and a grey
      here reads as disabled. The halo keeps it legible over a bright sky. */
   --studio-readout-ink: #fff;
@@ -509,18 +509,18 @@ export const STUDIO_CSS = `
   display: grid;
 }
 
-/* Shown while the picture is paused (a lost graphics context or a frame that failed). It sits over the viewport, under the menu bar. */
+/* Shown while the picture is paused (a lost graphics context or a frame that failed). It sits over the viewport, under the
+   row of viewport bars, so the transform bar and the shading switcher stay in reach. */
 .crucible-studio-paused,
 .crucible-studio-draft {
   position: absolute;
-  inset-block-start: var(--studio-top);
+  inset-block-start: calc(var(--studio-top) + var(--studio-bar-clear));
   inset-inline: calc(var(--studio-rail) + 2 * var(--studio-edge)) calc(var(--studio-side-width, 284px) + 2 * var(--studio-edge));
   inline-size: fit-content;
   max-inline-size: 600px;
   margin-inline: auto;
-  /* The buttons fill the height, so the frame hugs them; their 8px of padding plus the 4px inset match the 12px before the icon. */
-  gap: 4px;
-  padding: 4px 4px 4px 12px;
+  gap: 8px;
+  padding: 12px 12px;
   color: var(--studio-text);
   font-family: var(--studio-font);
   font-size: 13px;
@@ -529,15 +529,13 @@ export const STUDIO_CSS = `
 .crucible-studio[data-compact="true"] .crucible-studio-draft { inset-inline: var(--studio-edge); }
 /* Docked, the viewport is already the room between the rail and the column, so the notice only keeps the edge gap. */
 .crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-draft {
-  inset-block-start: var(--studio-edge);
+  inset-block-start: calc(var(--studio-edge) + var(--studio-bar-clear));
   inset-inline: var(--studio-edge);
 }
 .crucible-studio-paused[hidden],
 .crucible-studio-draft[hidden] { display: none; }
 .crucible-studio-paused p,
-.crucible-studio-draft p { margin: 0 8px 0 4px; }
-.crucible-studio-paused button,
-.crucible-studio-draft button { padding-inline: 8px; }
+.crucible-studio-draft p { margin: 0; }
 .crucible-studio-paused .crucible-studio-icon,
 .crucible-studio-draft .crucible-studio-icon { flex: none; color: var(--studio-accent); }
 
@@ -1808,7 +1806,7 @@ export const STUDIO_CSS = `
   flex: 0 0 auto;
   flex-direction: column;
   gap: 2px;
-  padding: 6px 4px;
+  padding: 4px;
   background: color-mix(in srgb, var(--studio-text) 4%, transparent);
 }
 .crucible-studio-tablist button[data-scope="scene"] + button[data-scope="object"] {
@@ -3857,7 +3855,7 @@ export const STUDIO_CSS = `
 .crucible-studio-shortcuts-sections {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--studio-space-8);
 }
 .crucible-studio dialog button.crucible-studio-shortcuts-section {
   display: flex;
@@ -3865,7 +3863,7 @@ export const STUDIO_CSS = `
   justify-content: flex-start;
   gap: var(--studio-space-8);
   block-size: 32px;
-  padding-inline: 10px;
+  padding-inline: var(--studio-space-8);
   border-radius: 8px;
   background: transparent;
   color: var(--studio-muted);
@@ -3880,6 +3878,8 @@ export const STUDIO_CSS = `
 }
 .crucible-studio dialog button.crucible-studio-shortcuts-section:disabled { opacity: 0.4; }
 .crucible-studio-shortcuts-section .crucible-studio-icon { inline-size: 16px; block-size: 16px; }
+/* The label takes the free room, so the row keeps one inset on every side. */
+.crucible-studio-shortcuts-section > span { flex: 1; min-inline-size: 0; text-align: start; }
 .crucible-studio-shortcuts-main {
   display: flex;
   flex-direction: column;
@@ -3940,7 +3940,7 @@ export const STUDIO_CSS = `
 .crucible-studio-shortcut-group {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 0;
 }
 .crucible-studio-shortcut-group[hidden],
 .crucible-studio-shortcut-item[hidden] { display: none; }

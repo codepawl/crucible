@@ -62,6 +62,9 @@ test('the guard drops a waiting delete on dispose', () => {
 
 test('the viewport shows its focus ring after a Tab, not after a click', testContext => {
   const ui = mount(testContext);
+  delete ui.root.dataset.input;
+  dispatch(ui.canvas, 'focus');
+  assert.equal(ui.canvas.dataset.focusFrom, 'keyboard', 'focus given before any input shows the ring');
   ui.root.dataset.input = 'pointer';
   dispatch(ui.canvas, 'focus');
   assert.equal(ui.canvas.dataset.focusFrom, 'pointer', 'a click focused it');

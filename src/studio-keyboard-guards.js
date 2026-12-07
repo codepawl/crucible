@@ -37,7 +37,7 @@ export function createInputMethodGuard({ wait = (callback, milliseconds) => setT
 }
 
 /**
- * Marks how the viewport canvas got focus in `data-focus-from`: 'keyboard' after a Tab, 'pointer' after a click. A shortcut
+ * Marks how the viewport canvas got focus in `data-focus-from`: 'pointer' after a click, 'keyboard' otherwise. A shortcut
  * pressed over a clicked viewport would otherwise light the focus ring around the whole picture and leave it there.
  * `readInput()` returns the last kind of input ('keyboard' or 'pointer'). Returns the function that stops watching.
  */
@@ -46,7 +46,8 @@ export function watchCanvasFocusSource(canvas, readInput) {
     canvas.dataset.focusFrom = 'pointer';
   };
   const markFromLastInput = () => {
-    canvas.dataset.focusFrom = readInput() === 'keyboard' ? 'keyboard' : 'pointer';
+    // Focus given before any input (a script, a screen reader) shows the ring, as :focus-visible does.
+    canvas.dataset.focusFrom = readInput() === 'pointer' ? 'pointer' : 'keyboard';
   };
   canvas.dataset.focusFrom = 'pointer';
   canvas.addEventListener('pointerdown', markPointer);

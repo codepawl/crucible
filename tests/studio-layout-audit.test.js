@@ -121,7 +121,11 @@ test('the Export frame is the canvas, nothing moves when a result appears, block
       assert.deepEqual(after.buttons, before.buttons, `${viewport.width}: the buttons stay where they were when results appear`);
       assert.deepEqual(after.facts, before.facts, `${viewport.width}: the facts keep their rows`);
       assert.deepEqual(after.gridButton, { disabled: 'true', background: 'rgba(0, 0, 0, 0)' }, `${viewport.width}: the grid toggle looks disabled and not pressed`);
-      assert.deepEqual(after.guide, after.canvas, `${viewport.width}: the frame encloses exactly the canvas pixels`);
+      // Export draws the scene's output frame (Render ▸ Output), centred inside the canvas with room around it.
+      assert.ok(after.guide.left >= after.canvas.left && after.guide.right <= after.canvas.right, `${viewport.width}: the frame sits inside the canvas across`);
+      assert.ok(after.guide.top >= after.canvas.top && after.guide.bottom <= after.canvas.bottom, `${viewport.width}: the frame sits inside the canvas down`);
+      assert.ok(Math.abs((after.guide.left + after.guide.right) - (after.canvas.left + after.canvas.right)) <= 2, `${viewport.width}: the frame is centred across the canvas`);
+      assert.ok(Math.abs((after.guide.top + after.guide.bottom) - (after.canvas.top + after.canvas.bottom)) <= 2, `${viewport.width}: the frame is centred down the canvas`);
       if (viewport.width < 820) {
         assert.ok(after.viewport.right <= after.inspector.left, `${viewport.width}: the panel sits beside the picture, not over it`);
       }

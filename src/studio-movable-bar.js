@@ -172,7 +172,7 @@ export const STUDIO_MOVABLE_BAR_CSS = `
   grid-auto-rows: 3px;
   align-content: center;
   justify-content: center;
-  gap: 3px;
+  gap: 2px;
   inline-size: 20px;
   align-self: stretch;
   /* The same corner as the buttons beside it, so its hover shape reads as one of them. */
