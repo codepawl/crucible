@@ -1,0 +1,147 @@
+# Built-in headless AI CLI
+
+The `crucible` command includes a built-in headless AI agent and account authentication.
+You can build and edit 3D scenes directly from your terminal without setting up a separate MCP client.
+Every scene edit writes an updated recipe JSON file to disk.
+
+## Sign in
+
+1. Run `npx crucible auth login` to open your browser and sign in for 250 free credits, with no card needed.
+2. Run `npx crucible auth login --no-browser` on a headless machine to print the sign-in URL instead of opening a browser.
+3. Run `npx crucible auth status` to print your remaining credits and account URL (`https://accounts.codepawl.com/account`).
+4. Run `npx crucible auth logout` to remove the saved local session.
+
+The CLI stores your session in `auth.json` inside `CRUCIBLE_CONFIG_DIR`, `%APPDATA%\crucible` on Windows, or `$XDG_CONFIG_HOME/crucible` on Linux and macOS.
+On POSIX systems, the directory uses mode `0700` and the file uses mode `0600`.
+For headless CI, set `CRUCIBLE_AGENT_TOKEN` instead of signing in with a browser.
+To connect your own external agent without signing in, use [crucible-mcp](mcp.md).
+
+## Run the agent
+
+Pass a prompt in quotes to create a new scene and save `scene.json`.
+
+```sh
+npx crucible agent "Create a studio-lit ceramic mug" --out mug.json
+```
+
+Pass `--scene` to open an existing recipe before the first turn.
+
+```sh
+npx crucible agent "Add warm rim lighting" --scene mug.json --out mug-lit.json
+```
+
+## Pluggable AI routing & custom providers
+
+By default `crucible agent` uses the managed `crucible` provider (`https://agent.codepawl.com`). You can route turns through 14 built-in providers (`crucible`, `openai`, `anthropic`, `openrouter`, `gemini`, `groq`, `cerebras`, `together`, `fireworks`, `deepseek`, `mistral`, `ollama`, `lmstudio`, `vllm`) or any OpenAI Chat Completions / Anthropic Messages endpoint with ordered fallback hops and capability metadata (`vision`, `tools`, `streaming`):
+
+```sh
+# Inspect built-in/custom providers, capabilities, and credential readiness
+npx crucible providers list
+
+# Save a custom partner gateway or local OpenAI-compatible server
+npx crucible providers add partner --base-url https://gateway.example/v1 --format openai --api-key-env PARTNER_API_KEY --model qwen2.5-coder:14b --attribution --fallback groq
+
+# Query available models and verify endpoint latency/readiness (single or all in parallel)
+npx crucible providers models openrouter --free
+npx crucible providers test openrouter
+npx crucible providers test --all
+
+# Export and import secret-free portable routing profiles
+npx crucible providers export --out team-routing.json
+npx crucible providers import team-routing.json
+
+# Run with automatic failover and attribution headers, or preview resolution via --dry-run
+npx crucible agent "Create a faceted crystal pedestal" --provider openrouter --fallback groq:llama-3.3-70b-versatile --dry-run
+```
+
+Custom providers store only configuration metadata (endpoint URL, API format, default model, and environment variable name for credentials, never raw API key secrets) in `providers.json` inside the Crucible config directory. Routes with `--attribution` (or `openrouter` by default) include `HTTP-Referer: https://crucible.codepawl.com`, `X-Title: Crucible`, and `X-Crucible-Client` attribution headers. When an OpenAI-compatible model rejects vision images with HTTP `400`, the transport retries once with text tool outputs so text-only models keep working.
+
+- `crucible providers models` surfaces `[free]` tags and per-1M-token USD input/output pricing (`pricingPerMillion` in `--json`) when a gateway returns `/models` `pricing`.
+- `crucible providers test --all` probes every configured provider in parallel, reports `freeModelsCount`, and includes `recommendations.fastestReady` and `recommendations.cheapestFree` sorted by latency.
+- `crucible agent --json` sums gateway-reported turn cost (`usage.cost` / `usage.total_cost`) into `costUsd` when provided by compatible gateways.
+
+### Partner & provider quick-start
+
+| Provider / runtime | API key variable | Example command |
+| --- | --- | --- |
+| `openrouter` | `OPENROUTER_API_KEY` | `npx crucible agent "Build a lantern" --provider openrouter --model anthropic/claude-sonnet-5-5` |
+| `together` | `TOGETHER_API_KEY` | `npx crucible agent "Build a crate" --provider together --model Qwen/Qwen2.5-72B-Instruct-Turbo` |
+| `fireworks` | `FIREWORKS_API_KEY` | `npx crucible agent "Build a pedestal" --provider fireworks` |
+| `deepseek` | `DEEPSEEK_API_KEY` | `npx crucible agent "Build a pillar" --provider deepseek --model deepseek-chat` |
+| `groq` | `GROQ_API_KEY` | `npx crucible agent "Build a table" --provider groq --model llama-3.3-70b-versatile` |
+| `mistral` | `MISTRAL_API_KEY` | `npx crucible agent "Build a bench" --provider mistral` |
+| `ollama` / `lmstudio` / `vllm` | none (local loopback) | `npx crucible agent "Build a box" --provider ollama --model qwen2.5-coder:14b` |
+
+## Options
+
+| Flag | What it does |
+| --- | --- |
+| `--prompt-file <path\|->` | Read prompt instructions from a UTF-8 file (or `-` for stdin, up to 64 KiB) instead of an inline argument. |
+| `--scene <in.json>` | Load an existing scene recipe before the first turn. |
+| `--out <out.json>` | Write updated recipes here. Defaults to `--scene`, or `scene.json`. |
+| `--provider <name>` | Select a built-in or custom provider (`crucible` by default). |
+| `--model <name>` | Use `haiku`, `sonnet`, `opus`, or an explicit model ID (`haiku` by default on `crucible`). |
+| `--base-url <url>` | Override or set an `https://` (or loopback `http://`) AI API base URL. |
+| `--api-format <name>` | Select `anthropic` or `openai` wire protocol. |
+| `--api-key-env <VAR>` | Name the environment variable supplying the route API key. |
+| `--fallback <target>` | Append a fallback route (`<provider>` or `<provider>:<model>`, up to 4). |
+| `--attribution` | Send `HTTP-Referer` and `X-Title` attribution headers on non-managed routes. |
+| `--effort low\|medium\|high` | Pass reasoning effort to compatible providers and include it in Studio `--events` status. |
+| `--tools <preset\|csv>` | Select `core` (15, default), `modeling` (19), `export` (21), `render` (24), `full` (all), or comma-separated tool names. |
+| `--assets <dir>` | Forward a local GLB asset directory to `crucible-mcp`. |
+| `--packs <dir\|none>` | Forward a data-only packs folder (or `none`) to `crucible-mcp`. |
+| `--audio <dir>` | Forward an audio folder (`.wav`, `.mp3`, `.ogg`, `.flac`) to `crucible-mcp`. |
+| `--memory <32..4096>` | Forward the per-job memory budget in MiB to `crucible-mcp`. |
+| `--gpu-queue <cmd>` | Forward an external GPU queue wrapper executable to `crucible-mcp`. |
+| `--max-images <0..10>` | Keep only the newest preview screenshots in model context, replacing older ones with text notices (`2` by default). |
+| `--max-tokens <256..64000>` | Maximum output tokens per model turn (`16000` by default). |
+| `--timeout <10..600>` | Per-request timeout in seconds (`120` by default). |
+| `--session <file.json>` | Load and atomically save multi-turn conversation history (images stripped) for follow-up runs. |
+| `--render <out.png>` | Capture a preview PNG via `scene_look` once the agent finishes and write it atomically. |
+| `--export-glb <out.glb>` | Export the final scene via `scene_export_glb` and write the GLB atomically. |
+| `--export-web <out-dir>` | Export a static playable web build via `scene_export_web` into this folder. |
+| `--events` | Emit Studio `agentChat`-compatible NDJSON events (`status`, `text`, `step`, `notice`, `done`, `stopped`, `error`) to stdout with SSE streaming enabled. |
+| `--no-stream` | Disable SSE token streaming and wait for full JSON completion responses. |
+| `--dry-run` | Print resolved route chain, credential readiness, and tools without calling any LLM. |
+| `--max-turns <1..60>` | Stop after this many model turns. Defaults to `30`. |
+| `--backend cpu|gpu` | Select the renderer backend for `crucible-mcp`. Defaults to `gpu`. |
+| `--jobs <dir>` | Pass a render job folder to `crucible-mcp`. |
+| `--json` | Print one JSON summary object to stdout. |
+| `--quiet` | Suppress progress lines on stderr. |
+
+## Environment variables
+
+| Variable | What it does |
+| --- | --- |
+| `CRUCIBLE_AGENT_TOKEN` | Bearer token for headless CI runs on the managed `crucible` provider. |
+| `CRUCIBLE_AI_PROVIDER` | Default provider override when `--provider` is omitted. |
+| `CRUCIBLE_AI_BASE_URL` | Custom `https://` (or loopback `http://`) AI API base URL override. |
+| `CRUCIBLE_AI_FORMAT` | Override AI protocol format (`anthropic` or `openai`). |
+| `CRUCIBLE_AI_API_KEY` | API key for ad-hoc `--base-url` / `CRUCIBLE_AI_BASE_URL` endpoints. |
+| `CRUCIBLE_AI_MODEL` | Model override when `--model` is omitted. |
+| `CRUCIBLE_AI_FALLBACKS` | Comma-separated fallback targets when `--fallback` is omitted. |
+| `CRUCIBLE_CONFIG_DIR` | Directory that stores `auth.json` and `providers.json`. |
+| `CRUCIBLE_ACCOUNTS_ISSUER` | Custom OAuth issuer URL. |
+| `CRUCIBLE_AGENT_PROXY` | Custom agent proxy base URL. |
+| `CRUCIBLE_NO_PROMO` | Set to `1` to hide promotional credit notices. |
+
+## How scene files update
+
+The CLI spawns `crucible-mcp` over stdio using the `--tools` preset you select (`core` by default, or `modeling`, `export`, `render`, `full`).
+After each mutating tool succeeds, the CLI exports the recipe and writes it atomically to `--out`.
+Your scene file stays valid JSON even if a later turn fails or hits `--max-turns`.
+During long multi-turn runs, older base64 preview images in message history are replaced with compact text placeholders beyond `--max-images` so context usage stays bounded, and optional `--render`, `--export-glb`, or `--export-web` outputs are written after the agent completes.
+
+## Streaming & Studio event bridge (`--events`)
+
+Interactive runs and `--events` runs stream tokens over Server-Sent Events (SSE) on both Anthropic Messages and OpenAI Chat Completions routes, falling back cleanly if an endpoint replies with plain JSON (pass `--no-stream` to opt out). Passing `--events` prints one JSON line per event matching Studio's `crucibleShell.agentChat` contract:
+
+- `status` (`model`, `provider`, `modelId`, `effort`, `mode`, `models` candidate list)
+- `text` (incremental streamed text deltas)
+- `step` (concise tool action labels with `nodeId` when an edited object is targeted)
+- `notice` (route failover notices)
+- `done`, `stopped` (graceful `SIGINT`/`SIGTERM` cancellation), or `error`
+
+## Setup diagnostics (`crucible doctor`)
+
+Run `npx crucible doctor` to audit Node.js, browser availability, MCP configs across all documented harnesses, a live MCP handshake probe, recent MCP activity/errors, `--assets` / `--jobs` directories, `--memory`, optional packages, Crucible skills, active AI provider credentials, and update status, or `npx crucible doctor --fix [--client <name>] [--tools <preset>]` to create missing directories and register or configure MCP clients safely with a `.bak` backup (see [mcp.md](mcp.md)).

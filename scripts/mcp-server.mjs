@@ -21,7 +21,7 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import packageMetadata from '../package.json' with { type: 'json' };
-import { MESH_EDIT_OPERATIONS, MODIFIER_OPERATIONS } from '../src/mesh-operations.js';
+import { MAX_MESH_EDITS, MESH_EDIT_OPERATIONS, MODIFIER_OPERATIONS } from '../src/mesh-operations.js';
 import { VIEW_TRANSFORM_NAMES, LOOK_NAMES } from '../src/view-transform-names.js';
 import { BUNDLED_ENVIRONMENT_NAMES, BUNDLED_CUBE_LOOK_NAMES, CATALOG_FILE_ID } from '../src/look-catalog.js';
 import { describeReceived } from '../src/field-error.js';
@@ -34,14 +34,19 @@ import { responseFormatField, chosenFormat, conciseReview, conciseJobStatus, con
 import { resolveAddons } from './mcp-addons.mjs';
 import { createCallLogger, CALL_LOG_ENVIRONMENT_VARIABLE } from './mcp-call-log.mjs';
 import { startUpdateCheck, updateNoticeText, describeUpdateCheck } from '../src/mcp-update-check.js';
+import { degradingSetupWarnings, setupHealthNoticeText } from '../src/mcp-setup-health.js';
+import { SCHEMA_COMPAT_PROFILES, detectSchemaCompatProfile, normalizeToolsList } from './mcp-schema-compat.mjs';
+import { recordMcpErrorSync, recordMcpStatus } from '../bin/crucible-mcp-status.mjs';
 import { installVolumeGridFiles } from '../src/mcp-volume-grids.js';
 import { setExplosionBakeStore } from '../src/explosion-grids.js';
 import { bakeCacheDirectory, createExplosionBakeCache } from '../src/explosion-bake-cache.js';
+import { installNativeGasSimAccelerator } from '../src/gas-sim-native.js';
+import { installNativeMeshKernelAccelerators } from '../src/mesh-kernel-native.js';
 import { MAX_POINT_LIGHTS, MAX_SPOT_LIGHTS, MAX_AREA_LIGHTS } from '../src/light-limits.js';
 import { MINIMUM_SPOT_ANGLE, MAXIMUM_SPOT_ANGLE, spotAngleExpectation } from '../src/spot-angle-advice.js';
 import { annotateViewHtml, clientSupportsMcpApps, ANNOTATE_VIEW_URI, MCP_APPS_MIME_TYPE } from './annotate-app-view.mjs';
 import { loadAskUserFixture, describeAskUserFixture } from './ask-user-fixture.mjs';
-import { MCP_OPTION_NAMES, mcpOptionSummary } from '../bin/crucible-mcp-flags.mjs';
+import { MCP_OPTION_NAMES, MCP_TOOL_PRESETS, MCP_TOOL_PRESET_NAMES, mcpOptionSummary } from '../bin/crucible-mcp-flags.mjs';
 import { resolvePacksOption } from '../bin/crucible-pack-folder.mjs';
 import { FOLDED_APPLY_OPERATION_TYPES } from '../src/apply-operation-notes.js';
 import { FIT_PARAMETER_NAMES } from '../src/look-fit-parameters.js';
@@ -74,7 +79,9 @@ const skinSpec = z.strictObject({
   maxInfluences: z.number().int().min(1).max(4).optional().describe('Bones that move one vertex. Defaults to 4.'),
   maxDistance: positive.optional().describe('Metres from the nearest bone beyond which a vertex counts as unweighted in scene_inspect rig. Defaults to a quarter of the rig size.'),
 }).describe('Bind this mesh node to an armature with automatic weights: each vertex follows its nearest bones, by distance to the bone segments. Needs the armature at rest where the mesh is.');
-const relationList = z.array(z.record(z.string(), z.unknown())).max(8).describe('Relations against other mesh nodes; fields in scene_capabilities relations. [] removes them.').meta({ id: 'Relations' });
+const relationList = z.array(z.record(z.string(), z.unknown())).max(8).describe('Relations against other nodes; fields in scene_capabilities relations. [] removes them.').meta({ id: 'Relations' });
+// Left open here and checked by normalizeNodePorts; fields and limits live in scene_capabilities relations.
+const nodePortsMap = z.unknown();
 const placedAsset = z.record(z.string(), z.unknown()).describe('Catalog GLB placed at this group node: {id or name,materials,clip,drive}; see scene_capabilities placedAssets.').meta({ id: 'PlacedAsset' });
 const placedVegetation = z.record(z.string(), z.unknown()).describe('Trees at this group node: {species} for one, or {mix, scatter:{ground,...}} over a terrain node; see scene_capabilities vegetation.').meta({ id: 'PlacedVegetation' });
 const placedClutter = z.unknown();
@@ -83,6 +90,7 @@ const placedGrass = z.unknown();
 const rayVisibility = z.unknown();
 const nodeFields = {
   relations: relationList.optional(),
+  ports: nodePortsMap.optional(),
   asset: placedAsset.optional(),
   vegetation: placedVegetation.optional(),
   clutter: placedClutter.optional(),
@@ -100,11 +108,13 @@ const nodeFields = {
   shadowOnly: z.boolean().optional(),
   rayVisibility: rayVisibility.optional(),
   blend: z.strictObject({ radius: z.number().min(0.005).max(2) }).optional().describe('Soft seam into another mesh, radius in m; docs/mesh-blend.md.'),
-  label: z.string().max(256).optional().describe('Human-readable label. Identity remains the node ID.'),
+  label: z.string().max(256).optional().describe('Human-readable label.'),
+  properties: z.record(z.string(), z.unknown()).nullable().optional(),
   parent: identifier.nullable().optional().describe('Parent node ID, or null for a root. Local transforms stay unchanged.'),
   translation: vector3.optional().describe('Local XYZ of the node centre in metres, Y up, relative to its parent.'),
   rotation: quaternion.optional().describe('Nonzero local XYZW quaternion. The backend normalizes it.'),
-  scale: z.tuple([positive, positive, positive]).optional().describe('Positive local XYZ scale.'),
+  scale: z.tuple([positive, positive, positive]).optional().describe('Positive XYZ scale.'),
+  pivot: vector3.optional(),
 };
 const fieldExpression = z.union([finite, z.boolean(), vector3, z.record(z.string(), z.unknown())]).describe('Field expression, plain JSON and never code; driver expressions use the same language. A number, a boolean or [x,y,z] is a constant; an object holds one operator: math add mul sub div mod pow atan2 min max clamp saturate mix smoothstep neg abs sqrt sin cos floor ceil round fract sign; comparison lt lte gt gte eq; logic and or not if [cond,a,b]; vectors vec [x,y,z] dot cross distance length normalize x y z; sources {"attr":"position"|"normal"|"index"|"tag","component":"x"|"y"|"z","name":tag}, {"noise":{"scale":3,"seed":7,"octaves":1}} in 0..1, {"random":{"seed":1}} per element in 0..1. Limits in scene_capabilities fieldExpressions.');
 const instanceCount = z.number().int().min(1).max(2048);
@@ -224,6 +234,15 @@ const materialFields = {
   text: z.record(z.string(), z.unknown()).optional().describe('Text drawn as the colour map; scene_capabilities textPanel.'),
   retro: z.record(z.string(), z.unknown()).nullable().optional().describe('PS1 look, raster only: vertexSnap [w, h] and affineUV; scene_capabilities materialRetro.'),
   waterGlint: z.record(z.string(), z.unknown()).nullable().optional().describe('Water tag only, raster only: stylized highlights, edge { threshold } and sparkle { density, size, shape dot or star }; scene_capabilities materialWaterGlint.'),
+  toonRim: z.strictObject({
+    color: z.array(z.number().min(0).max(TOON_COLOR_MAXIMUM)).length(3).optional().describe('Linear RGB [0-4], default [1, 1, 1].'),
+    strength: z.number().min(0).max(4).optional().describe('0 to 4, default 1.'),
+    power: z.number().min(0.5).max(12).optional().describe('Fresnel falloff 0.5 to 12, default 3.'),
+  }).nullable().optional().describe('Sun-side silver lining rim on toon materials (needs toon > 0); raster only.'),
+  toonBase: z.strictObject({
+    color: z.array(z.number().min(0).max(TOON_COLOR_MAXIMUM)).length(3).optional().describe('Linear RGB [0-4], default [0.65, 0.82, 1].'),
+    strength: z.number().min(0).max(2).optional().describe('0 to 2, default 0.5.'),
+  }).nullable().optional().describe('Lifted underside glow on toon materials (needs toon > 0); raster only.'),
   pattern: listed('pattern', materialPattern, 'Procedural texture; box mapping needs no UVs. type is a preset or graph (give graph); also mapping, colors, size, count, bump, seed, axis, resolution; see scene_capabilities pattern.', coreOf(materialPattern.shape, ['type'])).optional(),
   map: z.strictObject({ sequence: z.strictObject({
     frames: z.array(z.string().regex(/^[a-f0-9]{64}$/i)).min(2).max(TEXTURE_SEQUENCE_LIMITS.maxFrames).optional(),
@@ -258,7 +277,7 @@ const materialFields = {
 };
 const materialTag = z.enum(['surface', 'unlit', 'liquid', 'foam', 'foliage', 'grass', 'water']).optional().describe('Surface kind; liquid, foam, foliage, grass and water change how it renders: see scene_capabilities materialTags and water.');
 const materialCore = coreOf(materialFields, ['color', 'metallic', 'roughness', 'emission', 'opacity']);
-const materialMore = 'More fields: tag, alphaMode, alphaCutoff, doubleSided, depthTest, emissiveColor, map, pattern, subsurface, snippet, wear, surfaceCover, retro, waterPreset, absorption, turbidity, caustics, foamEdge, foamWidth, foamVeins, contactFoam, waterRamp and the layers clearcoat, clearcoatRoughness, transmission, thickness, ior, dispersion, attenuationColor, attenuationDistance, sheenColor, sheenRoughness, specular, specularColor, anisotropy, anisotropyRotation, iridescence, iridescenceIor, iridescenceThickness, toon, toonColors, toonEdge; see scene_capabilities materialFields.';
+const materialMore = 'More fields: tag, alphaMode, alphaCutoff, doubleSided, depthTest, emissiveColor, map, pattern, subsurface, snippet, wear, surfaceCover, retro, waterPreset, absorption, turbidity, caustics, foamEdge, foamWidth, foamVeins, contactFoam, waterRamp and the layers clearcoat, clearcoatRoughness, transmission, thickness, ior, dispersion, attenuationColor, attenuationDistance, sheenColor, sheenRoughness, specular, specularColor, anisotropy, anisotropyRotation, iridescence, iridescenceIor, iridescenceThickness, toon, toonColors, toonEdge, toonRim, toonBase; see scene_capabilities materialFields.';
 const materialListed = (strictSchema, description, extraCore) => listed('materialFields', strictSchema, `${description} ${materialMore}`, { ...extraCore, ...materialCore });
 const liquidOptics = z.strictObject({
   thickness: z.number().min(0).max(100).optional().describe('Metres of liquid where it faces the camera.'),
@@ -496,7 +515,7 @@ function primitiveGeometries(identified) {
     ...(identified ? curveAndTextGeometries(id) : []),
   ];
 }
-const selectRule = z.record(z.string(), z.unknown()).describe('Face rule: {"all":true}, {"tag":"top"}, {"normal":[0,1,0],"maxAngle":10}, {"inside":{"min":[x,y,z],"max":[x,y,z]}} (centroids), {"faces":[i]}, {"and"|"or":[rules]}, {"not":rule}, {"grow":rule,"steps":1}, {"boundary":rule}, {"field":expr}. Tags: top, bottom, side, left, right, front, back, <name>.cap|side|rim.');
+const selectRule = z.record(z.string(), z.unknown()).describe('Face rule: {"all":true}, {"tag":"top"}, {"normal":[0,1,0],"maxAngle":10}, {"inside":{"min":[x,y,z],"max":[x,y,z]}}, {"faces":[i]}, {"and"|"or":[rules]}, {"not":rule}, {"grow":rule,"steps":1}, {"boundary":rule}, {"sharp_edges":{"angle":30}}, {"similar":{"from":rule,"by":"normal"}}, {"field":expr}. Tags: top, bottom, side, left, right, front, back, <name>.cap|side|rim.');
 const editName = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,47}$/).optional().describe('Tag prefix. Defaults to <op>-<index>.');
 const edgeRule = z.record(z.string(), z.unknown()).describe('Edge rule: {"all":true}, {"angle":30}, {"along":[x,y,z]}, {"between":[faceRule,faceRule]}, {"boundaryOf":faceRule}, {"edges":[[a,b],...]} (vertex pairs) or {"open":true} (boundary edges; also {"open":{"inside":{min,max}}}).');
 const shortSelect = z.record(z.string(), z.unknown()).describe('Face rule, as in set_position.');
@@ -517,64 +536,80 @@ const meshEdit = z.discriminatedUnion('op', [
     edges: z.record(z.string(), z.unknown()).describe('Edge rule that picks the ring to cut across, usually {"along":[x,y,z]} for edges parallel to a direction: {"along":[0,1,0]} cuts around a box horizontally. Also between, angle, boundaryOf or all.'),
     cuts: z.number().int().min(1).max(16).optional().describe('New loops per ring, evenly spaced. Defaults to 1.'),
     factor: bounded(0, 1).optional().describe('Single cut only: position from the low side of each ring edge. Defaults to 0.5.'),
-  }).describe('Loop cut across quads. Bands between cuts get <name>.band-0 (low side) to <name>.band-<cuts>.'),
-  z.strictObject({ op: z.literal('fill_holes'), name: editName, sides: z.number().int().min(3).max(4096).optional().describe('Skip boundary loops with more edges than this.') }).describe('Cap each closed boundary loop with one polygon, tagged <name>.fill. Fixes the lint boundary-edge warning.'),
-  z.strictObject({ op: z.literal('make_face'), name: editName, vertices: z.array(z.number().int().min(0).max(16777215)).min(2).max(4096).describe('Picked vertex indices.') }).describe('Make face from 3+ vertices or split face across 2.'),
-  z.strictObject({ op: z.literal('dissolve_faces'), name: editName, select: selectRule }).describe('Merge connected selected faces.'),
-  z.strictObject({ op: z.literal('dissolve_edges'), name: editName, edges: edgeRule, removeStraight: z.boolean().optional().describe('Also remove two-edge vertices left.') }).describe('Merge faces beside each selected edge.'),
-  z.strictObject({ op: z.literal('dissolve_verts'), name: editName, verts: vertexRule }).describe('Remove vertices. Two-edge vertices leave their faces; others merge the faces around them.'),
-  z.strictObject({ op: z.literal('dissolve_limited'), name: editName, edges: edgeRule.optional().describe('Defaults to all edges.'), angle: bounded(0, 180).optional().describe('Degrees of bend still counted as flat. Defaults to 5.') }).describe('Dissolve flat edges and straight vertices.'),
+  }).describe('Loop cut across quads.'),
+  z.strictObject({ op: z.literal('fill_holes'), name: editName, sides: z.number().int().min(3).max(4096).optional().describe('Skip boundary loops with more edges than this.') }).describe('Cap boundary loops.'),
+  z.strictObject({ op: z.literal('make_face'), name: editName, vertices: z.array(z.number().int().min(0).max(16777215)).min(2).max(4096).describe('Picked vertex indices.') }),
+  z.strictObject({ op: z.literal('dissolve_faces'), name: editName, select: selectRule }),
+  z.strictObject({ op: z.literal('dissolve_edges'), name: editName, edges: edgeRule, removeStraight: z.boolean().optional().describe('Also remove two-edge vertices left.') }),
+  z.strictObject({ op: z.literal('dissolve_verts'), name: editName, verts: vertexRule }),
+  z.strictObject({ op: z.literal('dissolve_limited'), name: editName, edges: edgeRule.optional().describe('Defaults to all edges.'), angle: bounded(0, 180).optional().describe('Degrees of bend still counted as flat. Defaults to 5.') }),
   z.strictObject({
     op: z.literal('bisect_plane'), name: editName,
     point: vector3.describe('A point on the plane, in the mesh\'s local space.'), normal: vector3.describe('Plane normal. The inner side is behind it, the outer side in front.'),
     distance: bounded(0, 1000).optional().describe('Vertices this close to the plane count as on it. Defaults to 0.0001.'),
     clearInner: z.boolean().optional(), clearOuter: z.boolean().optional(),
     fill: z.boolean().optional().describe('Cap the cut, tagged <name>.cap. With both sides kept the halves become two closed shells.'),
-  }).describe('Cut at a plane. Faces get <name>.inner or <name>.outer by side.'),
+  }),
   z.strictObject({
     op: z.literal('bridge_edge_loops'), name: editName, edges: edgeRule.describe('Rule that selects exactly two boundary loops with the same edge count, usually {"open":true}.'),
     segments: z.number().int().min(1).max(64).optional().describe('Quads across the strip. Defaults to 1.'), twistOffset: z.number().int().min(-4096).max(4096).optional().describe('Rotate the second loop by this many vertices after the closest match.'),
-  }).describe('Bridge two boundary loops with quads, tagged <name>.bridge.'),
-  z.strictObject({ op: z.literal('subdivide_edges'), name: editName, edges: edgeRule, cuts: z.number().int().min(1).max(16).optional().describe('New points per edge. Defaults to 1.') }).describe('Split edges. Quads with opposite edges split become bands, with all four a grid; others keep an n-gon. New faces get <name>.split.'),
-  z.strictObject({ op: z.literal('grid_fill'), name: editName, edges: edgeRule.describe('Rule that selects closed boundary loops of an even edge count, usually {"open":true}.') }).describe('Fill each closed boundary loop with quads, tagged <name>.fill.'),
+  }),
+  z.strictObject({ op: z.literal('subdivide_edges'), name: editName, edges: edgeRule, cuts: z.number().int().min(1).max(16).optional().describe('New points per edge. Defaults to 1.') }),
+  z.strictObject({ op: z.literal('grid_fill'), name: editName, edges: edgeRule.describe('Rule that selects closed boundary loops of an even edge count, usually {"open":true}.') }),
   z.strictObject({
     op: z.literal('knife_project'), name: editName,
     path: z.array(vector3).min(2).max(256).describe('Polyline in the mesh\'s local space.'), direction: vector3.describe('Direction the line is projected along, for example [0,0,-1].'),
-  }).describe('Cut along a projected polyline on both sides. Split faces get <name>.cut.'),
-  z.strictObject({ op: z.literal('poke'), select: selectRule.optional(), name: editName, offset: finite.optional().describe('Move each new centre along the face normal. Defaults to 0.'), relative: z.boolean().optional().describe('Scale offset by the face\'s average corner distance.') }).describe('Triangle fan around a centre vertex per selected face, tagged <name>.poke.'),
-  z.strictObject({ op: z.literal('dual'), name: editName }).describe('Dual mesh, tagged <name>.dual. Needs a closed, consistently wound mesh.'),
-  z.strictObject({ op: z.literal('tris_to_quads'), select: selectRule.optional(), name: editName, angle: bounded(0, 180).optional().describe('Largest angle in degrees between the two triangle normals. Defaults to 40.') }).describe('Join adjacent triangles into convex quads, tagged <name>.merged.'),
-  z.strictObject({ op: z.literal('symmetrize'), name: editName, axis: z.enum(['x', 'y', 'z']).optional(), keep: z.enum(['positive', 'negative']).optional().describe('Side of the plane kept and mirrored. Defaults to positive.'), distance: bounded(0, 1).optional().describe('Vertices this close to the plane count as on it. Defaults to 0.0001.') }).describe('Cut at the origin plane, drop one half, mirror the kept half. Mirrored faces get <name>.mirrored.'),
-  z.strictObject({ op: z.literal('scale_elements'), select: selectRule.optional(), scale: finite.describe('Factor above 0 about each connected group of selected faces.') }).describe('Scale each connected group of selected faces about its centre.'),
-  z.strictObject({ op: z.literal('extrude_edges'), name: editName, edges: edgeRule.describe('Edges to extrude, usually {"open":true} for a boundary.'), offset: vector3.describe('Where the copied vertices move.') }).describe('Extrude edges into quads, tagged <name>.side.'),
-  z.strictObject({ op: z.literal('split_edges'), name: editName, edges: edgeRule.describe('Edges to open.') }).describe('Open the surface along these edges.'),
-  z.strictObject({ op: z.literal('merge_verts'), vertices: z.array(z.number().int().min(0).max(16777215)).min(2).max(4096).describe('Indices in pick order.'), at: z.enum(['center', 'first', 'last', 'collapse']).optional() }).describe('Merge picked vertices into one.'),
-  z.strictObject({ op: z.literal('delete_loose') }).describe('Remove vertices no face uses.'),
-  z.strictObject({ op: z.literal('flatten'), verts: vertexRule, normal: vector3.optional().describe('Plane normal.'), factor: unit.optional().describe('0 to 1, default 1.') }).describe('Move vertices onto a plane.'),
-  z.strictObject({ op: z.literal('unsubdivide') }).describe('Reverse one Catmull-Clark level.'),
-  z.strictObject({ op: z.literal('circularize'), verts: vertexRule, factor: unit.optional().describe('0 to 1, default 1.'), regular: z.boolean().optional().describe('Default true.') }).describe('Put each closed loop of vertices on a circle.'),
+    through: z.boolean().optional().describe('Cut front and back faces (default true); false cuts front-facing only.'),
+    close: z.boolean().optional().describe('Close the polyline into a loop before cutting (default false).'),
+  }),
+  z.strictObject({ op: z.literal('connect_verts'), name: editName, vertices: z.array(z.number().int().min(0).max(16777215)).min(2).max(4096).describe('Picked vertex indices to connect across faces in order.') }),
+  z.strictObject({
+    op: z.literal('mark_edge'), edges: edgeRule,
+    seam: z.boolean().optional(), sharp: z.boolean().optional(),
+    crease: bounded(0, 10).optional(), bevelWeight: unit.optional(),
+  }),
+  z.strictObject({
+    op: z.literal('slide'), edges: edgeRule.optional(), verts: vertexRule.optional(),
+    factor: bounded(-10, 10).describe('Slide amount (-1..1 when clamped).'),
+    clamp: z.boolean().optional(), even: z.boolean().optional(), flipped: z.boolean().optional(),
+  }),
+  z.strictObject({
+    op: z.literal('rip'), edges: edgeRule.optional(), verts: vertexRule.optional(),
+    offset: vector3.optional(), fill: z.boolean().optional(), name: editName,
+  }),
+  z.strictObject({
+    op: z.literal('spin'), select: selectRule.optional(), edges: edgeRule.optional(),
+    center: vector3.optional(), axis: vector3.optional(),
+    angle: bounded(-3600, 3600).optional(), steps: z.number().int().min(1).max(256).optional(),
+    dupli: z.boolean().optional(), autoMerge: z.boolean().optional(), name: editName,
+  }),
+  z.strictObject({ op: z.literal('poke'), select: selectRule.optional(), name: editName, offset: finite.optional().describe('Move each new centre along the face normal. Defaults to 0.'), relative: z.boolean().optional().describe('Scale offset by the face\'s average corner distance.') }),
+  z.strictObject({ op: z.literal('dual'), name: editName }),
+  z.strictObject({ op: z.literal('tris_to_quads'), select: selectRule.optional(), name: editName, angle: bounded(0, 180).optional().describe('Largest angle in degrees between the two triangle normals. Defaults to 40.') }),
+  z.strictObject({ op: z.literal('symmetrize'), name: editName, axis: z.enum(['x', 'y', 'z']).optional(), keep: z.enum(['positive', 'negative']).optional().describe('Side of the plane kept and mirrored. Defaults to positive.'), distance: bounded(0, 1).optional().describe('Vertices this close to the plane count as on it. Defaults to 0.0001.') }),
+  z.strictObject({ op: z.literal('scale_elements'), select: selectRule.optional(), scale: finite.describe('Factor above 0 about each connected group of selected faces.') }),
+  z.strictObject({ op: z.literal('extrude_edges'), name: editName, edges: edgeRule.describe('Edges to extrude, usually {"open":true} for a boundary.'), offset: vector3.describe('Where the copied vertices move.') }),
+  z.strictObject({ op: z.literal('split_edges'), name: editName, edges: edgeRule.describe('Edges to open.') }),
+  z.strictObject({ op: z.literal('merge_verts'), vertices: z.array(z.number().int().min(0).max(16777215)).min(2).max(4096).describe('Indices in pick order.'), at: z.enum(['center', 'first', 'last', 'collapse']).optional() }),
+  z.strictObject({ op: z.literal('delete_loose') }),
+  z.strictObject({ op: z.literal('flatten'), verts: vertexRule, normal: vector3.optional().describe('Plane normal.'), factor: unit.optional().describe('0 to 1, default 1.') }),
+  z.strictObject({ op: z.literal('unsubdivide') }),
+  z.strictObject({ op: z.literal('circularize'), verts: vertexRule, factor: unit.optional().describe('0 to 1, default 1.'), regular: z.boolean().optional().describe('Default true.') }),
   z.strictObject({ op: z.literal('tag'), select: selectRule, name: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,47}$/).describe('Tag to add to the selected faces.') }),
   z.strictObject({ op: z.literal('material_slot'), select: selectRule, slot: z.number().int().min(0).max(15).describe('Material slot the selected faces point at: an index into the geometry slots list.') }),
   z.strictObject({
-    op: z.literal('boolean'), name: editName,
-    operation: z.enum(['union', 'difference', 'intersect']),
-    cutter: z.discriminatedUnion('type', primitiveGeometries(false)).describe('Closed cutting shape in the mesh\'s local space, before translation, rotation and scale. Faces it contributes get the tag <name>.cut.'),
-    translation: vector3.optional(), rotation: quaternion.optional().describe('XYZW quaternion.'), scale: vector3.optional().describe('Positive per-axis scale.'),
-  }).describe('Manifold boolean. Both the mesh and the cutter must be closed; mesh_inspect lists open edges.'),
-  z.strictObject({
     op: z.literal('sculpt'), select: selectRule.optional(),
-    strokes: z.array(z.strictObject({
-      type: z.enum(['inflate', 'displace', 'smooth']), center: vector3, radius: finite, strength: finite, direction: vector3.optional(),
+    strokes: z.array(z.looseObject({
+      type: z.enum(['inflate', 'displace', 'smooth', 'draw', 'clay', 'grab', 'pinch', 'crease', 'flatten', 'scrape', 'mask', 'smooth_mask']),
+      center: vector3, radius: finite, strength: finite,
+      direction: vector3.optional(), delta: vector3.optional(),
+      falloff: z.enum(['smooth', 'sphere', 'sharp', 'linear', 'constant']).optional(),
+      pinch: unit.optional(),
     })).min(1).max(32),
-  }).describe('Brush strokes on the vertices of the selected faces, in order. Fields and units in scene_capabilities meshSculpt.'),
-  z.strictObject({ op: z.literal('vertex_group'), name: z.string().max(48), select: shortSelect.optional(), weight: unit.optional(), field: shortField.optional(), gradient: z.record(z.string(), z.unknown()).optional() }).describe('Vertex group weights 0-1: weight, field or gradient. See meshAttributes.'),
-  z.strictObject({ op: z.literal('vertex_color'), select: shortSelect.optional(), color: vector3.optional(), field: shortField.optional(), gradient: z.record(z.string(), z.unknown()).optional() }).describe('Vertex colors: color, vector field or gradient. See meshAttributes.'),
-  z.strictObject({
-    op: z.literal('shrinkwrap'), select: selectRule.optional(),
-    target: z.record(z.string(), z.unknown()).describe('Primitive to wrap onto, a record like a boolean cutter ({"type":"sphere"}), placed by translation, rotation and scale.'),
-    translation: vector3.optional(), rotation: quaternion.optional(), scale: vector3.optional(),
-    mode: z.enum(['nearest', 'project']).optional(), direction: vector3.optional(), offset: finite.optional(), maxDistance: finite.optional(), onMiss: z.enum(['error', 'keep']).optional(),
-  }).describe('Move the selected vertices onto the target surface. Fields and defaults in scene_capabilities meshSculpt.'),
+    symmetry: z.array(z.enum(['x', 'y', 'z'])).max(3).optional(),
+  }).describe('Brush strokes on selected faces. See meshSculpt.'),
+  z.strictObject({ op: z.literal('vertex_group'), name: z.string().max(48), select: shortSelect.optional(), weight: unit.optional(), field: shortField.optional(), gradient: z.record(z.string(), z.unknown()).optional() }).describe('Vertex group weights 0-1. See meshAttributes.'),
+  z.strictObject({ op: z.literal('vertex_color'), select: shortSelect.optional(), color: vector3.optional(), field: shortField.optional(), gradient: z.record(z.string(), z.unknown()).optional() }).describe('Vertex colors. See meshAttributes.'),
 ]);
 const stackNodes = [
   z.strictObject({
@@ -593,36 +628,54 @@ const stackNodes = [
   z.strictObject({ op: z.literal('array'), name: editName, count: z.number().int().min(1).max(256).optional(), offset: vector3.optional().describe('Constant step between copies.'), relativeOffset: vector3.optional().describe('Step in bounding-box sizes. Defaults to [1, 0, 0] unless offset is given.'), merge: bounded(0, 1000).optional().describe('Weld touching copies and remove the faces between them.') }),
   z.strictObject({ op: z.literal('solidify'), name: editName, thickness: finite.describe('Wall thickness, positive.'), offset: bounded(-1, 1).optional().describe('-1 grows inward (default), 1 outward, 0 centred.'), evenThickness: z.boolean().optional() }),
   z.strictObject({
+    op: z.literal('boolean'), name: editName,
+    operation: z.enum(['union', 'difference', 'intersect']),
+    cutter: z.union([
+      z.discriminatedUnion('type', primitiveGeometries(false)),
+      z.strictObject({ geometry: identifier }),
+    ]).describe('Closed cutting shape (primitive or {geometry}) in the mesh\'s local space, before translation, rotation and scale. Faces it contributes get the tag <name>.cut.'),
+    translation: vector3.optional(), rotation: quaternion.optional().describe('XYZW quaternion.'), scale: vector3.optional().describe('Positive per-axis scale.'),
+  }).describe('Manifold boolean. Both the mesh and the cutter must be closed; mesh_inspect lists open edges.'),
+  z.looseObject({
+    op: z.literal('shrinkwrap'),
+    target: z.record(z.string(), z.unknown()),
+    mode: z.string().optional(),
+    wrapMode: z.string().optional(),
+    offset: finite.optional(),
+  }),
+  z.looseObject({
     op: z.literal('bevel'), name: editName,
     edges: z.record(z.string(), z.unknown()).optional().describe('Edge rule: {"between":[faceRule,faceRule]} (for example top and side for a rim), {"angle":30} (edges bending at least this many degrees, the default), {"boundaryOf":faceRule}, or {"all":true}.'),
-    width: finite.describe('Distance from the edge into each face, positive.'),
+    width: finite.describe('Distance from the edge into each face, positive. Also supports affect, verts, offsetType, vmeshMethod, miterOuter, miterInner, spread, loopSlide, markSeam, markSharp, useWeights (docs/mesh.md).'),
     segments: z.number().int().min(1).max(16).optional().describe('1 is a flat chamfer; 3 or more reads as round.'),
     profile: bounded(0, 1).optional().describe('0 flat, 0.5 round (default), 1 boxy.'),
     clampOverlap: z.boolean().optional().describe('Shrink width so neighbouring bevels cannot cross. Defaults to true; the result reports clamped.'),
   }),
-  z.strictObject({
+  z.looseObject({
     op: z.literal('uv_unwrap'),
-    seams: z.record(z.string(), z.unknown()).optional().describe('Edge rule for seams, the same rules as bevel. Defaults to {"angle":60}. Extra cuts are added where an island would not lie flat.'),
-    margin: bounded(0, 0.2).optional().describe('Gap between islands and around the square, as a fraction of it. Defaults to 0.01.'),
-    maxDistortion: bounded(0, 100).optional().describe('Islands stretching more than this (mean |area ratio - 1|) are split into charts by facing axis. Defaults to 0.25.'),
-  }).describe('Conformal UV unwrap into the corner attribute uv, packed into 0..1. Put it last (or as the last stack node): later edits do not keep UVs exact. The result reports islands, flipped triangles and areaDistortion.'),
-  z.strictObject({ op: z.literal('uv_project'), mode: z.enum(['cube', 'cylinder', 'sphere']), axis: z.enum(['x', 'y', 'z']).optional(), pack: z.boolean().optional(), margin: bounded(0, 0.2).optional(), rotate: z.boolean().optional() }).describe('Cube, cylinder or sphere uv projection, packed into 0..1. Detail: scene_capabilities meshUv.'),
-  z.strictObject({ op: z.literal('uv_pack'), margin: bounded(0, 0.2).optional(), rotate: z.boolean().optional() }).describe('Pack the existing uv islands into 0..1 with one scale.'),
-  z.strictObject({
+    seams: z.record(z.string(), z.unknown()).optional().describe('Edge rule for seams, defaults to {"angle":60}.'),
+    margin: bounded(0, 0.2).optional().describe('Gap between islands (0..0.2).'),
+    maxDistortion: bounded(0, 100).optional().describe('Split threshold (default 0.25).'),
+  }).describe('UV unwrap.'),
+  z.looseObject({ op: z.literal('uv_project'), mode: z.enum(['cube', 'cylinder', 'sphere', 'smart']), axis: z.enum(['x', 'y', 'z']).optional(), pack: z.boolean().optional(), margin: bounded(0, 0.2).optional(), rotate: z.boolean().optional() }).describe('UV projection.'),
+  z.looseObject({ op: z.literal('uv_pack'), margin: bounded(0, 0.2).optional(), rotate: z.boolean().optional() }).describe('Pack UV islands.'),
+  z.looseObject({
     op: z.literal('subdivide'),
-    levels: z.number().int().min(1).max(4).optional().describe('Catmull-Clark levels; each multiplies the faces by about 4 (n-gons become n quads). Defaults to 1.'),
-    crease: z.record(z.string(), z.unknown()).optional().describe('Edge rule for creased edges, the same rules as bevel: {"angle":60} keeps the rims of a cylinder sharp. Boundary edges are always sharp.'),
-    sharpness: bounded(0, 10).optional().describe('Crease strength, only with crease. A crease stays fully sharp for that many levels and a fraction blends smooth and sharp. Defaults to 10, sharp at every level.'),
-  }).describe('Catmull-Clark subdivision with semi-sharp creases. Faces keep their tags and corner attributes such as uv blend linearly. Put it before uv_unwrap. Check the budget: 3 levels make 64 times the faces.'),
-  z.strictObject({
+    levels: z.number().int().min(1).max(4).optional().describe('Levels 1..4; mode, uvSmooth, boundarySmooth in docs/mesh.md.'),
+    crease: z.record(z.string(), z.unknown()).optional().describe('Edge rule for creased edges.'),
+    sharpness: bounded(0, 10).optional().describe('Crease strength 0..10.'),
+  }).describe('Subdivision.'),
+  z.looseObject({
     op: z.literal('decimate'),
-    ratio: z.number().gt(0).max(1).describe('Share of the triangles to keep, counted after triangulation. 0.25 keeps a quarter.'),
-  }).describe('Quadric edge collapse. Open boundaries and tag borders stay, tags carry over, uv and colour are dropped, so unwrap after it. Reports triangles and stoppedEarly.'),
-  z.strictObject({
+    mode: z.enum(['collapse', 'planar', 'unsubdivide']).optional().describe('Mode (default collapse); also angleLimit, delimit, allBoundaries, iterations (docs/mesh.md).'),
+    ratio: z.number().gt(0).max(1).optional().describe('Collapse triangle ratio in (0, 1].'),
+  }).describe('Edge collapse, planar dissolve or unsubdivide. Tags stay on collapse/planar.'),
+  z.looseObject({
     op: z.literal('remesh'),
-    voxelSize: z.number().positive().optional().describe('Edge of one grid cell. Give this or resolution.'),
-    resolution: z.number().int().min(4).max(192).optional().describe('Cells along the longest side. Give this or voxelSize.'),
-  }).describe('Voxel remesh: a closed quad surface of even cells. The mesh must be closed (fill_holes first); tags and attributes are dropped. Over 192 cells per side is refused.'),
+    mode: z.enum(['voxel', 'blocks', 'smooth', 'sharp']).optional().describe('Mode (default voxel); smoothIterations and sharpness in docs/mesh.md.'),
+    voxelSize: z.number().positive().optional().describe('Grid cell size; give this or resolution.'),
+    resolution: z.number().int().min(4).max(256).optional().describe('Cells per longest side (up to 256).'),
+  }).describe('Closed quad remesh on a grid.'),
 ];
 // A whole-mesh modifier is a free record { op, ...fields }: its ops and fields live in scene_capabilities meshModifiers, so
 // the schema does not grow with each modifier, and the backend validates every field.
@@ -640,10 +693,10 @@ if (missingFromSchema.length > 0 || missingFromEngine.length > 0) {
   throw new Error(`mesh_edit schema and MESH_EDIT_OPERATIONS differ: schema lacks [${missingFromSchema.join(', ')}], engine lacks [${missingFromEngine.join(', ')}]. Add the op to both.`);
 }
 const meshStack = z.array(listed('meshStack', stackNodeUnion, 'Stack node { op, ...fields }; fields per op: scene_capabilities meshStack.', { op: z.enum(stackOperationNames) })).max(16);
-const meshEdits = z.array(listed('meshEdit', meshEditUnion, 'Edit { op, ...fields }, applied in order; fields per op: scene_capabilities meshEdit, or meshEdit.<op> for one op.', { op: z.enum(editOperationNames) })).max(64);
+const meshEdits = z.array(listed('meshEdit', meshEditUnion, 'Edit { op, ...fields }, applied in order; fields per op: scene_capabilities meshEdit, or meshEdit.<op> for one op.', { op: z.enum(editOperationNames) })).max(MAX_MESH_EDITS);
 // The full edit and stack schemas live in mesh_edit and mesh_stack. Repeating them in every recipe cost about 45 KB
 // per tool; the backend still validates each item and names the valid ops when one is wrong.
-const recipeMeshEdits = z.array(z.record(z.string(), z.unknown())).max(64);
+const recipeMeshEdits = z.array(z.record(z.string(), z.unknown())).max(MAX_MESH_EDITS);
 const recipeMeshStack = z.array(z.record(z.string(), z.unknown())).max(16);
 const geometry = z.discriminatedUnion('type', [
   ...primitiveGeometries(true),
@@ -1023,8 +1076,8 @@ const otherOperations = [
 ];
 const operation = z.discriminatedUnion('type', [...nodeOperations(nodeFields, nodeRecord), ...otherOperations]);
 // The same schemas without the relations field, for the benchmark switch --relations off.
-const { relations: _relationsField, ...nodeFieldsWithoutRelations } = nodeFields;
-const nodeRecordWithoutRelations = nodeRecord.omit({ relations: true });
+const { relations: _relationsField, ports: _portsField, ...nodeFieldsWithoutRelations } = nodeFields;
+const nodeRecordWithoutRelations = nodeRecord.omit({ relations: true, ports: true });
 const recipeWithoutRelations = recipe.extend({ nodes: z.array(nodeRecordWithoutRelations).max(4096) });
 function withoutRelationsAdvice(capabilities) {
   const { relations: _relationsAdvice, ...scene } = capabilities.scene;
@@ -1069,7 +1122,7 @@ const renderSettings = z.strictObject({
   animation: z.strictObject({ clip: z.number().int().min(0), start: z.number().min(0).max(3600).optional() }).optional(),
   motion: z.looseObject({ start: z.number().min(0).max(3600).optional() }).pipe(z.strictObject({ start: z.number().min(0).max(3600).optional(), timeWarp: z.array(z.strictObject({ time: z.number().min(0).max(3600), value: z.number().min(-3600).max(3600) })).min(2).max(64).optional() })).optional(),
   rendererTime: z.strictObject({ start: z.number().min(0).max(3600).optional(), rate: z.number().min(-16).max(16).optional() }).optional(),
-  renderer: z.looseObject({ type: z.literal('pathTracer'), backend: z.enum(['cpu', 'gpu', 'native']).optional() }).meta({ description: 'Path tracer. Also samples, bounces, denoise, seed, maxSeconds, noiseThreshold: scene_capabilities topic jobs, key pathTracer.' }).pipe(z.strictObject({ type: z.literal('pathTracer'), backend: z.enum(['cpu', 'gpu', 'native']).optional(), samples: z.number().optional(), bounces: z.number().optional(), denoise: z.union([z.boolean(), z.enum(['wavelet', 'oidn', 'none'])]).optional(), seed: z.number().optional(), maxSeconds: z.number().optional(), noiseThreshold: z.number().optional() })).optional(),
+  renderer: z.looseObject({ type: z.literal('pathTracer'), backend: z.enum(['cpu', 'gpu', 'native']).optional() }).meta({ description: 'Path tracer. Also samples, bounces, denoise, seed, maxSeconds, noiseThreshold, caustics, causticPhotons: see jobs.' }).pipe(z.strictObject({ type: z.literal('pathTracer'), backend: z.enum(['cpu', 'gpu', 'native']).optional(), samples: z.number().optional(), bounces: z.number().optional(), denoise: z.union([z.boolean(), z.enum(['wavelet', 'oidn', 'none'])]).optional(), seed: z.number().optional(), maxSeconds: z.number().optional(), noiseThreshold: z.number().optional(), caustics: z.enum(['off', 'light-tracing']).optional(), causticPhotons: z.number().optional() })).optional(),
   quality: z.enum(['draft', 'realtime', 'realtime-high', 'final']).optional().describe('What the render is for; picks the renderer. Not with renderer or budget. scene_capabilities jobs.'),
   budget: z.strictObject({ secondsPerFrame: z.number().optional(), framesPerSecond: z.number().optional(), memoryMiB: z.number().optional() }).optional().describe('Pick renderer, samples and size to fit; not with renderer. scene_capabilities jobs.'),
   timeline: z.strictObject({ start: z.number().min(0).max(60).optional() }).optional().describe('Play the recipe timeline from start (default 0); leave motion and animation out.'),
@@ -1103,14 +1156,26 @@ const TOOL_TITLES = {
 const INTERNAL_TOOLS = new Set(['scene_ask_user_submit']);
 export const SELECTABLE_TOOL_NAMES = Object.freeze(Object.keys(TOOL_TITLES).filter(name => !INTERNAL_TOOLS.has(name)));
 
-// Returns the tool names of a --tools value, or undefined for every tool.
+// Returns the tool names of a --tools value (expanding presets), or undefined for every tool.
 export function parseToolSelection(value) {
   if (value === undefined) return undefined;
-  const names = [...new Set(String(value).split(',').map(name => name.trim()).filter(Boolean))];
-  const unknown = names.filter(name => !SELECTABLE_TOOL_NAMES.includes(name));
+  const tokens = [...new Set(String(value).split(',').map(name => name.trim()).filter(Boolean))];
+  const unknown = tokens.filter(token => !MCP_TOOL_PRESET_NAMES.includes(token) && !SELECTABLE_TOOL_NAMES.includes(token));
   if (unknown.length > 0) {
-    throw new Error(`--tools names unknown tools: ${unknown.join(', ')}. Pass a comma-separated list of: ${SELECTABLE_TOOL_NAMES.join(', ')}.`);
+    throw new Error(`--tools names unknown tools: ${unknown.join(', ')}. Pass a comma-separated list of: ${SELECTABLE_TOOL_NAMES.join(', ')}, or presets (${MCP_TOOL_PRESET_NAMES.join(', ')}).`);
   }
+  if (tokens.includes('full')) {
+    return undefined;
+  }
+  const expanded = [];
+  for (const token of tokens) {
+    if (Object.hasOwn(MCP_TOOL_PRESETS, token)) {
+      expanded.push(...MCP_TOOL_PRESETS[token]);
+    } else {
+      expanded.push(token);
+    }
+  }
+  const names = [...new Set(expanded)];
   if (!names.includes('scene_capabilities')) {
     throw new Error('--tools must include scene_capabilities: the other tools point to it for the fields they take. Add it to the list.');
   }
@@ -1205,10 +1270,45 @@ function jsonResult(value) {
   return { content: [{ type: 'text', text: JSON.stringify(value) }], structuredContent: value };
 }
 
-export function createAgentMcpServer(runtime, { version = packageMetadata.version, branches = true, relations = true, findings = true, tools: selectedTools, callLogPath = readEnvironmentVariable(CALL_LOG_ENVIRONMENT_VARIABLE), updateAvailable = () => null } = {}) {
+export function createAgentMcpServer(runtime, { version = packageMetadata.version, branches = true, relations = true, findings = true, schemaCompat = 'auto', tools: selectedTools, callLogPath = readEnvironmentVariable(CALL_LOG_ENVIRONMENT_VARIABLE), updateAvailable = () => null, setupHealth = () => runtime.setupHealth?.() ?? null, onLifecycleEvent = null } = {}) {
+  if (!SCHEMA_COMPAT_PROFILES.includes(schemaCompat)) {
+    throw new Error(`--schema-compat must be ${SCHEMA_COMPAT_PROFILES.join(', ')}, got "${schemaCompat}".`);
+  }
   const newerVersion = updateAvailable();
   let updateReported = false;
+  const initialSetupHealth = setupHealth();
+  const reportedSetupWarningCodes = new Set();
+  let recordedFirstTool = false;
   const logCall = createCallLogger(callLogPath);
+  function attachPendingNotices(result) {
+    if (!result || result.isError || !result.structuredContent || typeof result.structuredContent !== 'object' || Array.isArray(result.structuredContent)) {
+      return result;
+    }
+    const pendingUpdate = updateReported ? null : updateAvailable();
+    const pendingWarnings = degradingSetupWarnings(setupHealth()).filter(warning => !reportedSetupWarningCodes.has(warning.code));
+    if (pendingUpdate === null && pendingWarnings.length === 0) return result;
+    if (pendingUpdate !== null) updateReported = true;
+    for (const warning of pendingWarnings) reportedSetupWarningCodes.add(warning.code);
+    const nextStructuredContent = {
+      ...result.structuredContent,
+      ...(pendingUpdate === null ? {} : { updateAvailable: pendingUpdate }),
+      ...(pendingWarnings.length === 0 ? {} : { setupWarnings: pendingWarnings }),
+    };
+    const nextContent = Array.isArray(result.content) ? [...result.content] : result.content;
+    if (Array.isArray(nextContent)) {
+      let textIndex = -1;
+      for (let index = nextContent.length - 1; index >= 0; index -= 1) {
+        if (nextContent[index]?.type === 'text') {
+          textIndex = index;
+          break;
+        }
+      }
+      if (textIndex >= 0) {
+        nextContent[textIndex] = { ...nextContent[textIndex], text: JSON.stringify(nextStructuredContent) };
+      }
+    }
+    return { ...result, content: nextContent, structuredContent: nextStructuredContent };
+  }
   // Without branches the schemas carry no branch field and the instructions do not mention variants (a benchmark switch).
   const branchField = branches ? { branch: branchName.optional().describe('Fork: store the result as this branch (up to 8), leaving the scene unchanged.') } : {};
   const reviewBranchField = branches ? { branch: branchName.optional().describe('Render this scene_apply branch.') } : {};
@@ -1217,7 +1317,7 @@ export function createAgentMcpServer(runtime, { version = packageMetadata.versio
   const branchInstructions = branches ? ' To try variants, give scene_apply a branch name for each (the scene stays put), compare them in one scene_review with a branch per shot, then keep the best with scene_restore and its branch.' : '';
   installVolumeGridFiles();
   const server = new McpServer({ name: 'crucible-scene', version }, {
-    instructions: 'Start with scene_capabilities. Create a procedural recipe with scene_create, or select a configured GLB digest from scene_asset_catalog and use scene_create_asset. Pass its sessionId to work on several open scenes; without it the last used scene is used. Inspect stable IDs and save a checkpoint before editing. Apply small batches with the current expectedRevision and check committed, revision and renderSucceeded. A committed edit can have a separate renderError; do not retry it with an old revision.'+branchInstructions+' Pass labels: true to scene_look or scene_review to match part names to the image. Use scene_look to judge the actual image, or scene_review with the current expectedRevision to compare independent camera and motion samples in one grid while preserving the source pose. When jobs are configured, scene_render_submit captures an immutable snapshot. Poll scene_render_status, cancel when needed, and retrieve verified local artifact metadata with scene_render_result after completion. Preview rendering and edits pause during a job; source revision and checkpoints survive. Release outputs with scene_render_release. Export the final recipe and dispose the scene when finished. No arbitrary JavaScript, remote URLs or caller-selected output paths are exposed.'+selectedToolsInstructions(selectedTools)+(newerVersion ? updateNoticeText(newerVersion) : ''),
+    instructions: 'Start with scene_capabilities. Create a procedural recipe with scene_create, or select a configured GLB digest from scene_asset_catalog and use scene_create_asset. Pass its sessionId to work on several open scenes; without it the last used scene is used. Inspect stable IDs and save a checkpoint before editing. Apply small batches with the current expectedRevision and check committed, revision and renderSucceeded. A committed edit can have a separate renderError; do not retry it with an old revision.'+branchInstructions+' Pass labels: true to scene_look or scene_review to match part names to the image. Use scene_look to judge the actual image, or scene_review with the current expectedRevision to compare independent camera and motion samples in one grid while preserving the source pose. When jobs are configured, scene_render_submit captures an immutable snapshot. Poll scene_render_status, cancel when needed, and retrieve verified local artifact metadata with scene_render_result after completion. Preview rendering and edits pause during a job; source revision and checkpoints survive. Release outputs with scene_render_release. Export the final recipe and dispose the scene when finished. No arbitrary JavaScript, remote URLs or caller-selected output paths are exposed.'+selectedToolsInstructions(selectedTools)+(newerVersion ? updateNoticeText(newerVersion) : '')+setupHealthNoticeText(initialSetupHealth),
   });
   let closePromise;
   server.server.onclose = () => {
@@ -1244,8 +1344,12 @@ export function createAgentMcpServer(runtime, { version = packageMetadata.versio
   function register(name, description, inputSchema, annotations, run, extraConfig = {}) {
     const registeredTool = server.registerTool(name, { title: TOOL_TITLES[name], description, inputSchema, annotations: { title: TOOL_TITLES[name], ...annotations }, ...(OUTPUT_SCHEMAS[name] ? { outputSchema: OUTPUT_SCHEMAS[name] } : {}), ...extraConfig }, async argumentsValue => {
       const call = async () => {
+      if (!recordedFirstTool) {
+        recordedFirstTool = true;
+        onLifecycleEvent?.({ type: 'tool_call', toolName: name });
+      }
       try {
-        return await run(withActiveSession(argumentsValue, inputSchema));
+        return attachPendingNotices(await run(withActiveSession(argumentsValue, inputSchema)));
       } catch (error) {
         const message = withVersionHint(readableErrorMessage(error), version);
         const sceneMissing = CREATE_TOOLS.has(name);
@@ -1261,10 +1365,7 @@ export function createAgentMcpServer(runtime, { version = packageMetadata.versio
   register('scene_capabilities', 'Index of supported recipe features and runtime budgets; pass topic for the detail of one. Read it before authoring. Does not launch a browser.', z.strictObject({ topic: capabilitiesTopic, response_format: responseFormatField }), readOnly, async ({ topic, response_format }) => {
     const answer = answerCapabilities(relations ? await runtime.capabilities() : withoutRelationsAdvice(await runtime.capabilities()), topic, outlineSources);
     const shown = chosenFormat('scene_capabilities', response_format) === 'concise' ? conciseCapabilities(answer) : answer;
-    // Once per server: the first answer carries the update offer, later ones stay unchanged.
-    const pendingUpdate = updateReported ? null : updateAvailable();
-    updateReported = updateReported || pendingUpdate !== null;
-    return jsonResult(pendingUpdate === null ? shown : { ...shown, updateAvailable: pendingUpdate });
+    return jsonResult(shown);
   });
   register('scene_create', 'Create a render scene from a JSON recipe; the result has its sessionId. Several scenes stay open; past the cap the least recently used one is closed.', z.strictObject({ recipe: relations ? recipe : recipeWithoutRelations }), { ...edit, destructiveHint: false }, async argumentsValue => jsonResult(await runtime.create(argumentsValue)));
   register('scene_asset_catalog', 'List content-bound GLB, BVH motion capture, image, HDRI and look IDs from the asset directory and installed packs. pack with recipe or material reads that item. No paths or downloads; scene_capabilities packs.', z.strictObject({ pack: packName.optional(), recipe: packName.optional(), material: packName.optional() }), readOnly, async argumentsValue => jsonResult(await runtime.assetCatalog(argumentsValue)));
@@ -1328,6 +1429,7 @@ export function createAgentMcpServer(runtime, { version = packageMetadata.versio
   const previousInitialized = server.server.oninitialized;
   server.server.oninitialized = () => {
     previousInitialized?.();
+    onLifecycleEvent?.({ type: 'initialized', clientName: server.server.getClientVersion()?.name ?? null });
     if (!isToolSelected('scene_ask_user') || !clientSupportsMcpApps(server.server.getClientCapabilities())) return;
     clientShowsApps = true;
     annotateViewResource.enable();
@@ -1378,6 +1480,16 @@ export function createAgentMcpServer(runtime, { version = packageMetadata.versio
     const selected = INTERNAL_TOOLS.has(name) ? isToolSelected('scene_ask_user') : isToolSelected(name);
     if (!selected) registeredTool.remove();
   }
+  server.setToolRequestHandlers();
+  const defaultListToolsHandler = server.server._requestHandlers.get('tools/list');
+  server.server.setRequestHandler('tools/list', async (request, extra) => {
+    const listed = await defaultListToolsHandler(request, extra);
+    const activeProfile = schemaCompat === 'auto'
+      ? detectSchemaCompatProfile(server.server.getClientVersion()?.name)
+      : schemaCompat;
+    if (activeProfile === 'off') return listed;
+    return { ...listed, tools: normalizeToolsList(listed.tools, activeProfile) };
+  });
   return server;
 }
 
@@ -1409,6 +1521,11 @@ export async function runMcpCli({ argumentsValue = process.argv.slice(2),
   options.addons = addonSet;
   const selectedTools = parseToolSelection(options.tools);
   delete options.tools;
+  const schemaCompat = options['schema-compat'] ?? 'auto';
+  delete options['schema-compat'];
+  if (!SCHEMA_COMPAT_PROFILES.includes(schemaCompat)) {
+    throw new Error(`--schema-compat must be ${SCHEMA_COMPAT_PROFILES.join(', ')}, got "${schemaCompat}".`);
+  }
   for (const flag of ['branches', 'relations', 'findings']) {
     if (options[flag] !== undefined && !['on', 'off'].includes(options[flag])) {
       throw new Error(`--${flag} must be on or off, got "${options[flag]}".`);
@@ -1434,14 +1551,41 @@ export async function runMcpCli({ argumentsValue = process.argv.slice(2),
   // Add-explosion bakes take about 5 s a process; a cache folder lets the next process read them instead (#1768).
   const bakeCache = bakeCacheDirectory();
   if (bakeCache) setExplosionBakeStore(createExplosionBakeCache(bakeCache));
+  installNativeGasSimAccelerator();
+  installNativeMeshKernelAccelerators();
   // Not awaited: the check fills in while the client connects and never delays or fails the start.
   const updateCheck = startUpdateCheck({ currentVersion: version });
   // Test-only: answers for scene_ask_user from a file, set by whoever starts the server (#1956). Read once, here.
   const askUserFixture = loadAskUserFixture();
   if (askUserFixture) console.error(describeAskUserFixture(askUserFixture));
-  const handle = serveStdio(() => createAgentMcpServer(createAgentRuntime({ ...options, previewUrl, askUserFixture }), { version, tools: selectedTools, branches: options.branches !== 'off', relations: options.relations !== 'off', findings: options.findings !== 'off', updateAvailable: updateCheck.current }), {
+  const recordLifecycleEvent = askUserFixture ? null : (event => {
+    const timestamp = new Date().toISOString();
+    if (event.type === 'initialized') {
+      void recordMcpStatus({
+        version,
+        lastInitializedAt: timestamp,
+        lastClientName: event.clientName,
+        lastError: null,
+      });
+    } else if (event.type === 'tool_call') {
+      void recordMcpStatus({
+        version,
+        lastToolCallAt: timestamp,
+        lastToolName: event.toolName,
+      });
+    }
+  });
+  if (!askUserFixture) {
+    void recordMcpStatus({ version, lastStartedAt: new Date().toISOString() });
+  }
+  const handle = serveStdio(() => createAgentMcpServer(createAgentRuntime({ ...options, previewUrl, askUserFixture }), { version, tools: selectedTools, branches: options.branches !== 'off', relations: options.relations !== 'off', findings: options.findings !== 'off', schemaCompat, updateAvailable: updateCheck.current, onLifecycleEvent: recordLifecycleEvent }), {
     transport: new StdioServerTransport(process.stdin, process.stdout, { maxBufferSize: 2 * 1024 * 1024 }),
-    onerror: error => console.error(`Crucible MCP error: ${error.message}`),
+    onerror: error => {
+      console.error(`Crucible MCP error: ${error.message}`);
+      if (!askUserFixture) {
+        recordMcpErrorSync({ version, stage: 'transport', message: error.message });
+      }
+    },
   });
   for (const signal of ['SIGINT', 'SIGTERM']) {
     process.once(signal, () => handle.close().catch(error => console.error(`Crucible shutdown failed: ${error.message}`)));
@@ -1450,6 +1594,7 @@ export async function runMcpCli({ argumentsValue = process.argv.slice(2),
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   runMcpCli().catch(error => {
+    recordMcpErrorSync({ version: packageMetadata.version, stage: 'startup', message: error.message });
     console.error(error.message);
     process.exitCode = 1;
   });

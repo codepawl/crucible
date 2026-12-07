@@ -98,6 +98,9 @@ export default defineConfig({
         'line-art': 'src/line-art.js',
         'mesh-blend': 'src/mesh-blend.js',
         'coplanar-overlap': 'src/coplanar-overlap.js',
+        'scene-audit': 'src/scene-audit.js',
+        'dev-scene-hints': 'src/dev-scene-hints.js',
+        'glaze-webgpu': 'src/glaze-webgpu.js',
         meshlets: 'src/meshlets.js',
         'reversed-depth': 'src/reversed-depth.js',
         'material-layer-shaders': 'src/material-layer-shaders.js',
@@ -142,6 +145,7 @@ export default defineConfig({
         'three-bridge': 'src/three-bridge.js',
         'denoise-oidn': 'src/denoise-oidn.js',
         studio: 'src/studio.js',
+        showcase: 'src/showcase-viewer.js',
         // Page of the MCP preview. It imports the engine chunks above instead of bundling its own copy.
         'mcp/preview': 'scripts/agent-preview-browser.js',
       },

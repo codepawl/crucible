@@ -1,0 +1,457 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import {
+  addTokenUsage,
+  callRoutedModel,
+  computeRetryDelayMs,
+  consumeAnthropicSseStream,
+  consumeOpenAiSseStream,
+  convertMessagesToOpenAi,
+  emptyTokenUsage,
+  fetchProviderModels,
+  normalizeAnthropicResponse,
+  normalizeOpenAiResponse,
+  sanitizeSchemaForOpenAi,
+  toOpenAiToolDefinitions,
+} from '../bin/crucible-ai-transport.mjs';
+
+test('sanitizeSchemaForOpenAi and toOpenAiToolDefinitions strip $schema, collapse prefixItems, and keep object schemas valid', () => {
+  const sanitized = sanitizeSchemaForOpenAi({
+    $schema: 'https://json-schema.org/draft/2020-12/schema',
+    type: 'object',
+    properties: {
+      position: {
+        type: 'array',
+        prefixItems: [{ type: 'number' }, { type: 'number' }, { type: 'number' }],
+      },
+      metadata: {
+        description: 'Arbitrary key-value metadata',
+      },
+    },
+  });
+
+  assert.equal('$schema' in sanitized, false);
+  assert.deepEqual(sanitized.properties.position, {
+    type: 'array',
+    items: { type: 'number' },
+  });
+  assert.deepEqual(sanitized.properties.metadata, {
+    description: 'Arbitrary key-value metadata',
+    type: 'object',
+    properties: {},
+  });
+
+  const tools = toOpenAiToolDefinitions([{
+    name: 'scene_create',
+    description: 'Create scene',
+    inputSchema: { type: 'object' },
+  }]);
+  assert.deepEqual(tools, [{
+    type: 'function',
+    function: {
+      name: 'scene_create',
+      description: 'Create scene',
+      parameters: { type: 'object', properties: {} },
+    },
+  }]);
+});
+
+test('convertMessagesToOpenAi converts assistant tool_calls, tool results, and optional base64 vision images', () => {
+  const history = [
+    { role: 'user', content: 'Build a lantern' },
+    {
+      role: 'assistant',
+      content: [
+        { type: 'text', text: 'Creating lantern' },
+        { type: 'tool_use', id: 'call_1', name: 'scene_look', input: { width: 320 } },
+      ],
+    },
+    {
+      role: 'user',
+      content: [
+        {
+          type: 'tool_result',
+          tool_use_id: 'call_1',
+          is_error: false,
+          content: [
+            { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'QUJD' } },
+            { type: 'text', text: '{"ok":true}' },
+          ],
+        },
+      ],
+    },
+  ];
+
+  const withVision = convertMessagesToOpenAi(history, { includeVision: true });
+  assert.equal(withVision[0].role, 'system');
+  assert.equal(withVision[1].role, 'user');
+  assert.equal(withVision[2].role, 'assistant');
+  assert.equal(withVision[2].tool_calls[0].function.name, 'scene_look');
+  assert.deepEqual(withVision[3], { role: 'tool', tool_call_id: 'call_1', content: '{"ok":true}' });
+  assert.equal(withVision[4].role, 'user');
+  assert.equal(withVision[4].content[1].type, 'image_url');
+  assert.equal(withVision[4].content[1].image_url.url, 'data:image/png;base64,QUJD');
+
+  const withoutVision = convertMessagesToOpenAi(history, { includeVision: false });
+  assert.equal(withoutVision.length, 4);
+});
+
+test('normalizeOpenAiResponse handles valid tool calls, malformed JSON arguments, and usage totals', () => {
+  const normalized = normalizeOpenAiResponse({
+    id: 'chatcmpl-1',
+    model: 'gpt-4o',
+    choices: [{
+      finish_reason: 'tool_calls',
+      message: {
+        content: 'Inspecting first.',
+        tool_calls: [
+          { id: 'c1', type: 'function', function: { name: 'scene_inspect', arguments: '{"limit":5}' } },
+          { id: 'c2', type: 'function', function: { name: 'scene_apply', arguments: '{"broken": ' } },
+        ],
+      },
+    }],
+    usage: { prompt_tokens: 120, completion_tokens: 45, prompt_tokens_details: { cached_tokens: 30 } },
+  });
+
+  assert.equal(normalized.stopReason, 'tool_use');
+  assert.equal(normalized.content[0].text, 'Inspecting first.');
+  assert.deepEqual(normalized.content[1], { type: 'tool_use', id: 'c1', name: 'scene_inspect', input: { limit: 5 } });
+  assert.equal(normalized.content[2].malformed, true);
+  assert.equal(normalized.malformedToolCalls.length, 1);
+  assert.deepEqual(normalized.usage, {
+    inputTokens: 120,
+    outputTokens: 45,
+    cacheReadTokens: 30,
+    cacheCreationTokens: 0,
+  });
+
+  const totals = emptyTokenUsage();
+  addTokenUsage(totals, normalized.usage);
+  addTokenUsage(totals, normalizeAnthropicResponse({
+    content: [{ type: 'text', text: 'Done' }],
+    stop_reason: 'end_turn',
+    usage: { input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 2, cache_creation_input_tokens: 3 },
+  }).usage);
+  assert.deepEqual(totals, {
+    inputTokens: 130,
+    outputTokens: 50,
+    cacheReadTokens: 32,
+    cacheCreationTokens: 3,
+  });
+});
+
+test('callRoutedModel retries 429 with Retry-After, fails over on 503, and falls back when vision is rejected', async () => {
+  let primaryCalls = 0;
+  let secondaryCalls = 0;
+
+  const primaryServer = createServer(async (request, response) => {
+    const chunks = [];
+    for await (const chunk of request) chunks.push(chunk);
+    const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    primaryCalls += 1;
+    if (request.url.endsWith('/chat/completions') && primaryCalls === 1) {
+      response.writeHead(429, { 'content-type': 'application/json', 'retry-after': '0' });
+      response.end(JSON.stringify({ error: { message: 'rate limited' } }));
+      return;
+    }
+    response.writeHead(503, { 'content-type': 'application/json' });
+    response.end(JSON.stringify({ error: { message: `upstream overloaded for ${body.model}` } }));
+  });
+
+  const secondaryServer = createServer(async (request, response) => {
+    const chunks = [];
+    for await (const chunk of request) chunks.push(chunk);
+    const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    secondaryCalls += 1;
+    if (request.url.endsWith('/chat/completions')) {
+      const hasImageUrl = JSON.stringify(body.messages).includes('image_url');
+      if (hasImageUrl && secondaryCalls === 1) {
+        response.writeHead(400, { 'content-type': 'application/json' });
+        response.end(JSON.stringify({ error: { message: 'This model does not support image_url vision blocks.' } }));
+        return;
+      }
+      assert.equal(request.headers['x-api-key'], undefined);
+      assert.equal(request.headers.authorization, 'Bearer backup-secret');
+      assert.equal(request.headers['x-title'], 'Crucible');
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({
+        id: 'backup-1',
+        model: body.model,
+        choices: [{ finish_reason: 'stop', message: { content: 'Handled cleanly without vision.' } }],
+        usage: { prompt_tokens: 40, completion_tokens: 12 },
+      }));
+      return;
+    }
+    response.writeHead(404);
+    response.end();
+  });
+
+  await Promise.all([
+    new Promise(resolveListen => primaryServer.listen(0, '127.0.0.1', resolveListen)),
+    new Promise(resolveListen => secondaryServer.listen(0, '127.0.0.1', resolveListen)),
+  ]);
+
+  try {
+    const primaryUrl = `http://127.0.0.1:${primaryServer.address().port}/v1`;
+    const secondaryUrl = `http://127.0.0.1:${secondaryServer.address().port}/v1`;
+    assert.equal(computeRetryDelayMs(new Headers({ 'retry-after': '2' }), 0), 2000);
+
+    const routed = await callRoutedModel({
+      routes: [
+        {
+          name: 'primary',
+          format: 'openai',
+          auth: 'bearer',
+          managedProxy: false,
+          baseUrl: primaryUrl,
+          apiKeyEnv: 'PRIMARY_KEY',
+          model: 'primary-model',
+          attribution: false,
+          headers: {},
+        },
+        {
+          name: 'secondary',
+          format: 'openai',
+          auth: 'bearer',
+          managedProxy: false,
+          baseUrl: secondaryUrl,
+          apiKeyEnv: 'SECONDARY_KEY',
+          model: 'secondary-model',
+          attribution: true,
+          headers: {},
+        },
+      ],
+      messages: [
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: 'Inspect this image' },
+            { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'QUJD' } },
+          ],
+        },
+      ],
+      rawTools: [],
+      anthropicTools: [],
+      maxTokens: 1024,
+      runId: 'run-failover-1',
+      environment: {
+        PRIMARY_KEY: 'primary-secret',
+        SECONDARY_KEY: 'backup-secret',
+      },
+      sleep: () => Promise.resolve(),
+    });
+
+    assert.equal(primaryCalls, 3);
+    assert.equal(secondaryCalls, 2);
+    assert.equal(routed.routeUsed.name, 'secondary');
+    assert.equal(routed.payload.content[0].text, 'Handled cleanly without vision.');
+    assert.equal(routed.routeHistory.length, 4);
+
+    const listedModels = await fetchProviderModels({
+      name: 'crucible',
+      managedProxy: true,
+      auth: 'oauth',
+    }, { environment: { CRUCIBLE_CONFIG_DIR: primaryUrl } });
+    assert.equal(listedModels.source, 'aliases');
+    assert.equal(listedModels.models.length, 3);
+  } finally {
+    primaryServer.closeAllConnections?.();
+    secondaryServer.closeAllConnections?.();
+    await Promise.all([
+      new Promise(resolveClose => primaryServer.close(resolveClose)),
+      new Promise(resolveClose => secondaryServer.close(resolveClose)),
+    ]);
+  }
+});
+
+test('consumeAnthropicSseStream and consumeOpenAiSseStream assemble incremental text, tool calls, usage, and ttftMs', async () => {
+  const encoder = new TextEncoder();
+  const anthropicStream = new ReadableStream({
+    start(controller) {
+      controller.enqueue(encoder.encode([
+        'event: message_start',
+        'data: {"type":"message_start","message":{"id":"msg_s1","model":"claude-sonnet-5-5","usage":{"input_tokens":45,"cache_read_input_tokens":10}}}',
+        '',
+        'event: content_block_start',
+        'data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}',
+        '',
+        'event: content_block_delta',
+        'data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Building "}}',
+        '',
+        'event: content_block_delta',
+        'data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"mug."}}',
+        '',
+        'event: content_block_start',
+        'data: {"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"toolu_1","name":"scene_inspect","input":{}}}',
+        '',
+        'event: content_block_delta',
+        'data: {"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\\"kind\\":"}}',
+        '',
+        'event: content_block_delta',
+        'data: {"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"\\"counts\\"}"}}',
+        '',
+        'event: message_delta',
+        'data: {"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":18}}',
+        '',
+        '',
+      ].join('\n')));
+      controller.close();
+    },
+  });
+
+  const anthropicDeltas = [];
+  let tick = 1000;
+  const anthropicOutcome = await consumeAnthropicSseStream(
+    new Response(anthropicStream, { status: 200, headers: { 'content-type': 'text/event-stream' } }),
+    {
+      startedAt: 1000,
+      now: () => {
+        tick += 12;
+        return tick;
+      },
+      onTextDelta: chunk => anthropicDeltas.push(chunk),
+    },
+  );
+  assert.equal(anthropicOutcome.streamed, true);
+  assert.equal(anthropicOutcome.ttftMs, 12);
+  assert.deepEqual(anthropicDeltas, ['Building ', 'mug.']);
+  assert.equal(anthropicOutcome.payload.stopReason, 'tool_use');
+  assert.equal(anthropicOutcome.payload.content[0].text, 'Building mug.');
+  assert.deepEqual(anthropicOutcome.payload.content[1].input, { kind: 'counts' });
+  assert.deepEqual(anthropicOutcome.payload.usage, {
+    inputTokens: 45,
+    outputTokens: 18,
+    cacheReadTokens: 10,
+    cacheCreationTokens: 0,
+  });
+
+  const openAiStream = new ReadableStream({
+    start(controller) {
+      controller.enqueue(encoder.encode([
+        'data: {"id":"chatcmpl_1","model":"gpt-5.2","choices":[{"index":0,"delta":{"content":"On "}}]}',
+        '',
+        'data: {"id":"chatcmpl_1","model":"gpt-5.2","choices":[{"index":0,"delta":{"content":"it.","tool_calls":[{"index":0,"id":"call_o1","type":"function","function":{"name":"scene_","arguments":"{\\"ok\\":"}}]}}]}',
+        '',
+        'data: {"id":"chatcmpl_1","model":"gpt-5.2","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"name":"look","arguments":"true}"}}]},"finish_reason":"tool_calls"}]}',
+        '',
+        'data: {"id":"chatcmpl_1","model":"gpt-5.2","choices":[],"usage":{"prompt_tokens":20,"completion_tokens":8}}',
+        '',
+        'data: [DONE]',
+        '',
+        '',
+      ].join('\n')));
+      controller.close();
+    },
+  });
+
+  const openAiDeltas = [];
+  const openAiOutcome = await consumeOpenAiSseStream(
+    new Response(openAiStream, { status: 200, headers: { 'content-type': 'text/event-stream' } }),
+    { onTextDelta: chunk => openAiDeltas.push(chunk), startedAt: 500, now: () => 525 },
+  );
+  assert.equal(openAiOutcome.streamed, true);
+  assert.equal(openAiOutcome.ttftMs, 25);
+  assert.deepEqual(openAiDeltas, ['On ', 'it.']);
+  assert.equal(openAiOutcome.payload.content[0].text, 'On it.');
+  assert.equal(openAiOutcome.payload.content[1].name, 'scene_look');
+  assert.deepEqual(openAiOutcome.payload.content[1].input, { ok: true });
+  assert.equal(openAiOutcome.payload.usage.inputTokens, 20);
+  assert.equal(openAiOutcome.payload.usage.outputTokens, 8);
+});
+
+test('callRoutedModel streams OpenAI SSE over HTTP, falls back on JSON, forwards effort, and aborts immediately without failover', async () => {
+  const seenBodies = [];
+  let mode = 'sse';
+  const server = createServer((request, response) => {
+    const chunks = [];
+    request.on('data', chunk => chunks.push(chunk));
+    request.on('end', () => {
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      seenBodies.push(body);
+      if (mode === 'sse') {
+        response.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8' });
+        response.write('data: {"id":"s1","model":"router-model","choices":[{"index":0,"delta":{"content":"Streamed "}}]}\n\n');
+        response.write('data: {"id":"s1","model":"router-model","choices":[{"index":0,"delta":{"content":"reply."},"finish_reason":"stop"}],"usage":{"prompt_tokens":12,"completion_tokens":4}}\n\n');
+        response.write('data: [DONE]\n\n');
+        response.end();
+        return;
+      }
+      if (mode === 'json') {
+        response.writeHead(200, { 'content-type': 'application/json' });
+        response.end(JSON.stringify({
+          id: 'j1',
+          model: 'router-model',
+          choices: [{ finish_reason: 'stop', message: { content: 'Plain JSON fallback.' } }],
+          usage: { prompt_tokens: 9, completion_tokens: 3 },
+        }));
+        return;
+      }
+      response.writeHead(503, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({ error: { message: 'Should not reach when aborted' } }));
+    });
+  });
+
+  await new Promise(resolveListen => server.listen(0, '127.0.0.1', resolveListen));
+  const route = {
+    name: 'router',
+    format: 'openai',
+    auth: 'bearer',
+    managedProxy: false,
+    baseUrl: `http://127.0.0.1:${server.address().port}/v1`,
+    apiKeyEnv: 'ROUTER_KEY',
+    model: 'router-model',
+    attribution: false,
+    headers: {},
+  };
+
+  try {
+    const streamedChunks = [];
+    const sseTurn = await callRoutedModel({
+      routes: [route],
+      messages: [{ role: 'user', content: 'Hi' }],
+      maxTokens: 512,
+      stream: true,
+      effort: 'high',
+      onTextDelta: delta => streamedChunks.push(delta),
+      environment: { ROUTER_KEY: 'secret-token' },
+    });
+    assert.equal(seenBodies[0].stream, true);
+    assert.equal(seenBodies[0].reasoning_effort, 'high');
+    assert.equal(sseTurn.streamed, true);
+    assert.deepEqual(streamedChunks, ['Streamed ', 'reply.']);
+    assert.equal(sseTurn.payload.content[0].text, 'Streamed reply.');
+
+    mode = 'json';
+    const fallbackChunks = [];
+    const jsonTurn = await callRoutedModel({
+      routes: [route],
+      messages: [{ role: 'user', content: 'Hi again' }],
+      maxTokens: 512,
+      stream: true,
+      onTextDelta: delta => fallbackChunks.push(delta),
+      environment: { ROUTER_KEY: 'secret-token' },
+    });
+    assert.equal(seenBodies[1].reasoning_effort, undefined);
+    assert.equal(jsonTurn.streamed, false);
+    assert.deepEqual(fallbackChunks, ['Plain JSON fallback.']);
+
+    const controller = new AbortController();
+    controller.abort();
+    const requestCountBeforeAbort = seenBodies.length;
+    await assert.rejects(
+      () => callRoutedModel({
+        routes: [route, { ...route, name: 'backup' }],
+        messages: [{ role: 'user', content: 'Cancelled' }],
+        maxTokens: 512,
+        signal: controller.signal,
+        environment: { ROUTER_KEY: 'secret-token' },
+      }),
+      error => error.category === 'aborted' && error.code === 'ABORT_ERR',
+    );
+    assert.equal(seenBodies.length, requestCountBeforeAbort, 'pre-aborted signal must not hit network or failover');
+  } finally {
+    server.closeAllConnections?.();
+    await new Promise(resolveClose => server.close(resolveClose));
+  }
+});

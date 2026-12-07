@@ -1,6 +1,6 @@
 import { editMesh, meshData } from './mesh-edit.js';
 import { invalidField } from './field-error.js';
-import { editField, editBoolean, editEdgeRule, editInteger } from './mesh-edit-field.js';
+import { editField, editBoolean, editEdgeRule, editInteger, editRuleObject } from './mesh-edit-field.js';
 import { countSelected, selectFaces } from './mesh-select.js';
 import {
   extrudeFaceRegion, extrudeIndividual, insetRegion, insetIndividual, deleteFaces, flipFaces, translateFaces, transformFaces, mergeByDistance, tagFaces, assignMaterialSlot,
@@ -9,20 +9,30 @@ import {
 import { meshBoolean, BOOLEAN_OPERATIONS } from './mesh-boolean.js';
 import { createMeshData } from './mesh-data.js';
 import { mirrorMesh, arrayMesh, solidifyMesh } from './mesh-stack.js';
-import { bevelEdges, MAX_BEVEL_SEGMENTS } from './mesh-bevel.js';
+import {
+  bevelEdges, MAX_BEVEL_SEGMENTS, BEVEL_AFFECT_TYPES, BEVEL_OFFSET_TYPES, BEVEL_VMESH_METHODS, BEVEL_MITER_MODES,
+} from './mesh-bevel.js';
 import { normalizeMoveSelection, isElementMove, runElementMove } from './mesh-element-move.js';
 import { loopCut, MAX_LOOP_CUTS } from './mesh-loopcut.js';
 import { CUT_OPERATIONS, normalizeCutEdit, runCutEdit, checkCutBudget } from './mesh-cut-edits.js';
 import { RESHAPE_OPERATIONS, normalizeReshapeEdit, runReshapeEdit, checkReshapeBudget } from './mesh-reshape-edits.js';
-import { unwrapUv } from './mesh-uv.js';
+import { unwrapUv, UV_UNWRAP_METHODS, UV_PACK_SHAPES, UV_ROTATION_METHODS } from './mesh-uv.js';
 import { projectUv, packUvIslands, UV_PROJECTION_MODES } from './mesh-uv-project.js';
 import { runKernel, KernelDeferred } from './kernel-offload.js';
 import { validateField } from './mesh-fields.js';
 import { setPosition, displaceMesh, DISPLACE_DIRECTIONS } from './mesh-field-edits.js';
 import { normalizeDisplaceSource } from './mesh-displace-keys.js';
 import { normalizeVertexColorEdit, normalizeVertexGroupEdit, setVertexColor, setVertexGroup } from './mesh-attribute-edits.js';
-import { subdivideMesh, subdivisionSize, MAX_SUBDIVISION_LEVELS, MAX_CREASE_SHARPNESS } from './mesh-subdivide.js';
-import { decimateMesh } from './mesh-decimate.js';
+import {
+  subdivideMesh,
+  subdivisionSize,
+  MAX_SUBDIVISION_LEVELS,
+  MAX_CREASE_SHARPNESS,
+  SUBDIVIDE_MODES,
+  SUBDIVIDE_BOUNDARY_SMOOTH,
+  SUBDIVIDE_UV_SMOOTH,
+} from './mesh-subdivide.js';
+import { decimateMesh, DECIMATE_MODES, DECIMATE_DELIMITERS } from './mesh-decimate.js';
 import { isModifierOperation, normalizeModifierEdit, runModifierEdit } from './mesh-modifiers.js';
 import { sculptMesh, checkSculptBudget } from './mesh-sculpt.js';
 import { shrinkwrapMesh } from './mesh-shrinkwrap.js';
@@ -36,10 +46,14 @@ import './mesh-hull-modifiers.js';
 import './mesh-join.js';
 import './mesh-ocean-modifier.js';
 import './mesh-build-modifier.js';
+import './mesh-data-transfer.js';
+import './mesh-weight-modifiers.js';
+import './mesh-surface-deform.js';
+import './mesh-advanced-deform.js';
 import { assertSlotsKept } from './mesh-material-slots.js';
-import { remeshMesh, remeshGridSize, MAX_REMESH_RESOLUTION } from './mesh-remesh.js';
+import { remeshMesh, remeshGridSize, REMESH_MODES, MAX_REMESH_RESOLUTION } from './mesh-remesh.js';
 import {
-  MESH_EDIT_OPERATIONS, MAX_MESH_EDITS, MAX_MATERIAL_SLOTS, STACK_OPERATIONS, MAX_STACK_NODES, ELEMENT_SELECTION_FIELDS, ELEMENT_MOVE_OPERATIONS, SCULPT_STROKE_TYPES, MAX_SCULPT_STROKES, SHRINKWRAP_MODES,
+  MESH_EDIT_OPERATIONS, MAX_MESH_EDITS, MAX_MATERIAL_SLOTS, STACK_OPERATIONS, MAX_STACK_NODES, ELEMENT_SELECTION_FIELDS, ELEMENT_MOVE_OPERATIONS, SCULPT_STROKE_TYPES, SCULPT_FALLOFF_TYPES, SCULPT_SYMMETRY_AXES, MAX_SCULPT_STROKES, SHRINKWRAP_MODES, SHRINKWRAP_WRAP_MODES,
   MAX_ARRAY_COUNT,
 } from './mesh-operations.js';
 export { MESH_EDIT_OPERATIONS, MAX_MESH_EDITS, STACK_OPERATIONS, MAX_STACK_NODES };
@@ -112,25 +126,43 @@ function normalizePlacement(edit, normalized, index) {
   normalized.rotation = rotation.map(component => component / length);
 }
 
+const SCULPT_STROKE_EXTRA_FIELDS = Object.freeze({
+  displace: ['direction'],
+  grab: ['delta'],
+  crease: ['pinch'],
+});
+
 function normalizeStroke(stroke, index, strokeIndex) {
   const label = `strokes[${strokeIndex}]`;
   if (!stroke || typeof stroke !== 'object' || Array.isArray(stroke)) throw editField(index, label, stroke, `an object such as { "type": "${SCULPT_STROKE_TYPES[0]}", "center": [0, 0, 0], "radius": 0.5, "strength": 0.2 }`);
-  for (const key of Object.keys(stroke)) {
-    if (!['type', 'center', 'radius', 'strength', 'direction'].includes(key)) throw editField(index, `${label}.${key}`, stroke[key], `one of the stroke fields type, center, radius, strength, direction; remove "${key}"`);
-  }
   if (!SCULPT_STROKE_TYPES.includes(stroke.type)) throw editField(index, `${label}.type`, stroke.type, `one of ${SCULPT_STROKE_TYPES.join(', ')}`);
+  const allowed = ['type', 'center', 'radius', 'strength', 'falloff', ...(SCULPT_STROKE_EXTRA_FIELDS[stroke.type] ?? [])];
+  for (const key of Object.keys(stroke)) {
+    if (!allowed.includes(key)) throw editField(index, `${label}.${key}`, stroke[key], `one of ${allowed.join(', ')}; remove "${key}"`);
+  }
   const normalized = {
     type: stroke.type,
     center: vector(stroke.center, index, `${label}.center`),
     radius: finiteNumber(stroke.radius, index, `${label}.radius`, { minimum: 0, exclusiveMinimum: true }),
     strength: finiteNumber(stroke.strength, index, `${label}.strength`),
   };
-  if (stroke.type === 'smooth' && (normalized.strength < 0 || normalized.strength > 1)) throw editField(index, `${label}.strength`, normalized.strength, 'a number from 0 to 1 for a smooth stroke, such as 0.5');
+  if (stroke.falloff !== undefined) {
+    if (!SCULPT_FALLOFF_TYPES.includes(stroke.falloff)) throw editField(index, `${label}.falloff`, stroke.falloff, `one of ${SCULPT_FALLOFF_TYPES.join(', ')}`);
+    normalized.falloff = stroke.falloff;
+  }
+  if (['smooth', 'smooth_mask', 'flatten'].includes(stroke.type) && (normalized.strength < 0 || normalized.strength > 1)) {
+    throw editField(index, `${label}.strength`, normalized.strength, `a number from 0 to 1 for a ${stroke.type} stroke, such as 0.5`);
+  }
+  if (['pinch', 'scrape', 'mask'].includes(stroke.type) && (normalized.strength < -1 || normalized.strength > 1)) {
+    throw editField(index, `${label}.strength`, normalized.strength, `a number from -1 to 1 for a ${stroke.type} stroke, such as 0.5`);
+  }
   if (stroke.type === 'displace') {
     normalized.direction = vector(stroke.direction, index, `${label}.direction`);
     if (normalized.direction.every(component => component === 0)) throw editField(index, `${label}.direction`, normalized.direction, 'a nonzero direction, such as [0, 0, 1]');
-  } else if (stroke.direction !== undefined) {
-    throw editField(index, `${label}.direction`, stroke.direction, 'left out, because only a displace stroke takes direction');
+  } else if (stroke.type === 'grab') {
+    normalized.delta = vector(stroke.delta, index, `${label}.delta`);
+  } else if (stroke.type === 'crease' && stroke.pinch !== undefined) {
+    normalized.pinch = finiteNumber(stroke.pinch, index, `${label}.pinch`, { minimum: 0, maximum: 1 });
   }
   return normalized;
 }
@@ -223,7 +255,7 @@ export function normalizeMeshEdits(edits) {
     }
     const normalized = { op: edit.op };
     const movesElements = normalizeMoveSelection(edit, normalized, index);
-    if (definition.fields.includes('select') && !movesElements) {
+    if (definition.fields.includes('select') && !movesElements && !(edit.op === 'spin' && edit.edges !== undefined)) {
       if (edit.select === undefined && ['delete', 'tag', 'dissolve_faces', 'material_slot'].includes(edit.op)) throw editField(index, 'select', edit.select, 'a face rule such as { "all": true } or { "tag": "top" }');
       normalized.select = edit.select ?? { all: true };
     }
@@ -272,15 +304,31 @@ export function normalizeMeshEdits(edits) {
           throw editField(index, 'strokes', edit.strokes, `an array of 1 to ${MAX_SCULPT_STROKES} brush strokes, such as [{ "type": "${SCULPT_STROKE_TYPES[0]}", "center": [0, 0, 0], "radius": 0.5, "strength": 0.2 }]`);
         }
         normalized.strokes = edit.strokes.map((stroke, strokeIndex) => normalizeStroke(stroke, index, strokeIndex));
+        if (edit.symmetry !== undefined) {
+          if (!Array.isArray(edit.symmetry) || edit.symmetry.some(axis => !SCULPT_SYMMETRY_AXES.includes(axis))) {
+            throw editField(index, 'symmetry', edit.symmetry, `an array of axes from ${SCULPT_SYMMETRY_AXES.join(', ')}, such as ["x"]`);
+          }
+          normalized.symmetry = Array.from(new Set(edit.symmetry));
+        }
         break;
-      case 'shrinkwrap':
-        if (!edit.target || typeof edit.target !== 'object' || Array.isArray(edit.target) || typeof edit.target.type !== 'string') {
-          throw editField(index, 'target', edit.target, 'a primitive record such as { "type": "sphere", "radius": 0.5 }');
+      case 'shrinkwrap': {
+        const isRecord = edit.target && typeof edit.target === 'object' && !Array.isArray(edit.target);
+        const namesGeometry = isRecord && Object.hasOwn(edit.target, 'geometry');
+        if (
+          !isRecord
+          || (namesGeometry && (typeof edit.target.geometry !== 'string' || edit.target.geometry.length === 0 || Object.hasOwn(edit.target, 'type')))
+          || (!namesGeometry && typeof edit.target.type !== 'string')
+        ) {
+          throw editField(index, 'target', edit.target, 'a primitive record such as { "type": "sphere", "radius": 0.5 } or a recipe geometry such as { "geometry": "target" }');
         }
         normalized.target = edit.target;
         normalizePlacement(edit, normalized, index);
         if (!SHRINKWRAP_MODES.includes(edit.mode ?? 'nearest')) throw editField(index, 'mode', edit.mode, `one of ${SHRINKWRAP_MODES.join(', ')}`);
         normalized.mode = edit.mode ?? 'nearest';
+        if (edit.wrapMode !== undefined) {
+          if (!SHRINKWRAP_WRAP_MODES.includes(edit.wrapMode)) throw editField(index, 'wrapMode', edit.wrapMode, `one of ${SHRINKWRAP_WRAP_MODES.join(', ')}`);
+          normalized.wrapMode = edit.wrapMode;
+        }
         if (normalized.mode === 'project') {
           normalized.direction = vector(edit.direction, index, 'direction');
           if (normalized.direction.every(component => component === 0)) throw editField(index, 'direction', normalized.direction, 'a nonzero direction, such as [0, -1, 0]');
@@ -291,7 +339,12 @@ export function normalizeMeshEdits(edits) {
         if (edit.maxDistance !== undefined) normalized.maxDistance = finiteNumber(edit.maxDistance, index, 'maxDistance', { minimum: 0 });
         if (!['error', 'keep'].includes(edit.onMiss ?? 'error')) throw editField(index, 'onMiss', edit.onMiss, '"error" or "keep"');
         normalized.onMiss = edit.onMiss ?? 'error';
+        if (edit.group !== undefined) {
+          if (typeof edit.group !== 'string' || !NAME_PATTERN.test(edit.group)) throw editField(index, 'group', edit.group, '1 to 48 letters, digits, dots, dashes or underscores naming a vertex group, such as "mask"');
+          normalized.group = edit.group;
+        }
         break;
+      }
       case 'mirror':
         if (!['x', 'y', 'z'].includes(edit.axis ?? 'x')) throw editField(index, 'axis', edit.axis, '"x", "y" or "z"');
         normalized.axis = edit.axis ?? 'x';
@@ -310,15 +363,45 @@ export function normalizeMeshEdits(edits) {
         if (edit.evenThickness !== undefined && typeof edit.evenThickness !== 'boolean') throw editField(index, 'evenThickness', edit.evenThickness, 'true or false');
         normalized.evenThickness = edit.evenThickness ?? true;
         break;
-      case 'bevel':
-        normalized.edges = edit.edges === undefined ? { angle: 30 } : editEdgeRule(edit.edges, index, 'edges', 'an edge rule such as { "all": true }, { "angle": 30 }, { "between": [faceRule, faceRule] } or { "boundaryOf": faceRule }');
+      case 'bevel': {
+        if (edit.affect !== undefined && !BEVEL_AFFECT_TYPES.includes(edit.affect)) throw editField(index, 'affect', edit.affect, `one of ${BEVEL_AFFECT_TYPES.join(', ')}`);
+        if (edit.affect !== undefined) normalized.affect = edit.affect;
+        const affect = normalized.affect ?? 'edges';
+        if (affect === 'vertices') {
+          if (edit.edges !== undefined) normalized.edges = editEdgeRule(edit.edges, index, 'edges', 'an edge rule such as { "all": true }, { "angle": 30 }, { "between": [faceRule, faceRule] } or { "boundaryOf": faceRule }');
+          if (edit.verts !== undefined) normalized.verts = editRuleObject(edit.verts, index, 'verts', 'a vertex rule such as { "all": true }, { "vertices": [0, 1] }, { "valence": 4 } or { "inside": { "min": [x, y, z], "max": [x, y, z] } }');
+        } else {
+          if (edit.verts !== undefined) throw editField(index, 'verts', edit.verts, 'left out unless affect is "vertices"');
+          normalized.edges = edit.edges === undefined ? { angle: 30 } : editEdgeRule(edit.edges, index, 'edges', 'an edge rule such as { "all": true }, { "angle": 30 }, { "between": [faceRule, faceRule] } or { "boundaryOf": faceRule }');
+        }
         normalized.width = finiteNumber(edit.width, index, 'width', { minimum: 0, exclusiveMinimum: true });
         if (!Number.isInteger(edit.segments ?? 1) || (edit.segments ?? 1) < 1 || (edit.segments ?? 1) > MAX_BEVEL_SEGMENTS) throw editField(index, 'segments', edit.segments, `a whole number from 1 to ${MAX_BEVEL_SEGMENTS}, such as 3`);
         normalized.segments = edit.segments ?? 1;
         normalized.profile = edit.profile === undefined ? 0.5 : finiteNumber(edit.profile, index, 'profile', { minimum: 0, maximum: 1 });
         if (edit.clampOverlap !== undefined && typeof edit.clampOverlap !== 'boolean') throw editField(index, 'clampOverlap', edit.clampOverlap, 'true or false');
         normalized.clampOverlap = edit.clampOverlap ?? true;
+        if (edit.offsetType !== undefined) {
+          if (!BEVEL_OFFSET_TYPES.includes(edit.offsetType)) throw editField(index, 'offsetType', edit.offsetType, `one of ${BEVEL_OFFSET_TYPES.join(', ')}`);
+          normalized.offsetType = edit.offsetType;
+        }
+        if (edit.vmeshMethod !== undefined) {
+          if (!BEVEL_VMESH_METHODS.includes(edit.vmeshMethod)) throw editField(index, 'vmeshMethod', edit.vmeshMethod, `one of ${BEVEL_VMESH_METHODS.join(', ')}`);
+          normalized.vmeshMethod = edit.vmeshMethod;
+        }
+        if (edit.miterOuter !== undefined) {
+          if (!BEVEL_MITER_MODES.includes(edit.miterOuter)) throw editField(index, 'miterOuter', edit.miterOuter, `one of ${BEVEL_MITER_MODES.join(', ')}`);
+          normalized.miterOuter = edit.miterOuter;
+        }
+        if (edit.miterInner !== undefined) {
+          if (edit.miterInner !== 'sharp' && edit.miterInner !== 'arc') throw editField(index, 'miterInner', edit.miterInner, 'sharp or arc');
+          normalized.miterInner = edit.miterInner;
+        }
+        if (edit.spread !== undefined) normalized.spread = finiteNumber(edit.spread, index, 'spread', { minimum: 0 });
+        for (const flag of ['loopSlide', 'markSeam', 'markSharp', 'useWeights']) {
+          if (edit[flag] !== undefined) normalized[flag] = editBoolean(edit[flag], index, flag);
+        }
         break;
+      }
       case 'loop_cut':
         normalized.edges = editEdgeRule(edit.edges, index, 'edges', 'a rule that picks the ring, such as { "along": [0, 1, 0] } for the vertical edges');
         if (!Number.isInteger(edit.cuts ?? 1) || (edit.cuts ?? 1) < 1 || (edit.cuts ?? 1) > MAX_LOOP_CUTS) throw editField(index, 'cuts', edit.cuts, `a whole number from 1 to ${MAX_LOOP_CUTS}, such as 1`);
@@ -331,6 +414,18 @@ export function normalizeMeshEdits(edits) {
         normalized.seams = edit.seams === undefined ? { angle: 60 } : editEdgeRule(edit.seams, index, 'seams', 'an edge rule such as { "angle": 60 } or { "boundaryOf": { "tag": "lid.cap" } }');
         normalized.margin = edit.margin === undefined ? 0.01 : finiteNumber(edit.margin, index, 'margin', { minimum: 0, maximum: 0.2 });
         normalized.maxDistortion = edit.maxDistortion === undefined ? 0.25 : finiteNumber(edit.maxDistortion, index, 'maxDistortion', { minimum: 0, maximum: 100 });
+        if (edit.method !== undefined) {
+          if (!UV_UNWRAP_METHODS.includes(edit.method)) throw editField(index, 'method', edit.method, `one of ${UV_UNWRAP_METHODS.join(', ')}`);
+          normalized.method = edit.method;
+        }
+        if (edit.shape !== undefined) {
+          if (!UV_PACK_SHAPES.includes(edit.shape)) throw editField(index, 'shape', edit.shape, `one of ${UV_PACK_SHAPES.join(', ')}`);
+          normalized.shape = edit.shape;
+        }
+        if (edit.rotationMethod !== undefined) {
+          if (!UV_ROTATION_METHODS.includes(edit.rotationMethod)) throw editField(index, 'rotationMethod', edit.rotationMethod, `one of ${UV_ROTATION_METHODS.join(', ')}`);
+          normalized.rotationMethod = edit.rotationMethod;
+        }
         break;
       case 'uv_project':
         if (!UV_PROJECTION_MODES.includes(edit.mode)) throw editField(index, 'mode', edit.mode, `one of ${UV_PROJECTION_MODES.join(', ')}`);
@@ -342,11 +437,28 @@ export function normalizeMeshEdits(edits) {
         normalized.rotate = edit.rotate ?? true;
         editBoolean(normalized.pack, index, 'pack');
         editBoolean(normalized.rotate, index, 'rotate');
+        if (edit.angleLimit !== undefined) normalized.angleLimit = finiteNumber(edit.angleLimit, index, 'angleLimit', { minimum: 1, maximum: 89 });
+        if (edit.shape !== undefined) {
+          if (!UV_PACK_SHAPES.includes(edit.shape)) throw editField(index, 'shape', edit.shape, `one of ${UV_PACK_SHAPES.join(', ')}`);
+          normalized.shape = edit.shape;
+        }
+        if (edit.rotationMethod !== undefined) {
+          if (!UV_ROTATION_METHODS.includes(edit.rotationMethod)) throw editField(index, 'rotationMethod', edit.rotationMethod, `one of ${UV_ROTATION_METHODS.join(', ')}`);
+          normalized.rotationMethod = edit.rotationMethod;
+        }
         break;
       case 'uv_pack':
         normalized.margin = edit.margin === undefined ? 0.01 : finiteNumber(edit.margin, index, 'margin', { minimum: 0, maximum: 0.2 });
         normalized.rotate = edit.rotate ?? true;
         editBoolean(normalized.rotate, index, 'rotate');
+        if (edit.shape !== undefined) {
+          if (!UV_PACK_SHAPES.includes(edit.shape)) throw editField(index, 'shape', edit.shape, `one of ${UV_PACK_SHAPES.join(', ')}`);
+          normalized.shape = edit.shape;
+        }
+        if (edit.rotationMethod !== undefined) {
+          if (!UV_ROTATION_METHODS.includes(edit.rotationMethod)) throw editField(index, 'rotationMethod', edit.rotationMethod, `one of ${UV_ROTATION_METHODS.join(', ')}`);
+          normalized.rotationMethod = edit.rotationMethod;
+        }
         break;
       case 'subdivide':
         if (!Number.isInteger(edit.levels ?? 1) || (edit.levels ?? 1) < 1 || (edit.levels ?? 1) > MAX_SUBDIVISION_LEVELS) {
@@ -360,6 +472,18 @@ export function normalizeMeshEdits(edits) {
             : finiteNumber(edit.sharpness, index, 'sharpness', { minimum: 0, maximum: MAX_CREASE_SHARPNESS, exclusiveMinimum: true });
         } else if (edit.sharpness !== undefined) {
           throw editField(index, 'sharpness', edit.sharpness, 'left out unless a crease rule is given, such as "crease": { "angle": 60 }');
+        }
+        if (edit.mode !== undefined) {
+          if (!SUBDIVIDE_MODES.includes(edit.mode)) throw editField(index, 'mode', edit.mode, `one of ${SUBDIVIDE_MODES.join(', ')}`);
+          normalized.mode = edit.mode;
+        }
+        if (edit.uvSmooth !== undefined) {
+          if (!SUBDIVIDE_UV_SMOOTH.includes(edit.uvSmooth)) throw editField(index, 'uvSmooth', edit.uvSmooth, `one of ${SUBDIVIDE_UV_SMOOTH.join(', ')}`);
+          normalized.uvSmooth = edit.uvSmooth;
+        }
+        if (edit.boundarySmooth !== undefined) {
+          if (!SUBDIVIDE_BOUNDARY_SMOOTH.includes(edit.boundarySmooth)) throw editField(index, 'boundarySmooth', edit.boundarySmooth, `one of ${SUBDIVIDE_BOUNDARY_SMOOTH.join(', ')}`);
+          normalized.boundarySmooth = edit.boundarySmooth;
         }
         break;
       case 'set_position':
@@ -384,10 +508,35 @@ export function normalizeMeshEdits(edits) {
       case 'vertex_color':
         normalizeVertexColorEdit(edit, normalized, index, { finiteNumber, checkedField });
         break;
-      case 'decimate':
-        normalized.ratio = finiteNumber(edit.ratio, index, 'ratio', { minimum: 0, maximum: 1, exclusiveMinimum: true });
+      case 'decimate': {
+        const mode = edit.mode ?? 'collapse';
+        if (!DECIMATE_MODES.includes(mode)) throw editField(index, 'mode', edit.mode, `one of ${DECIMATE_MODES.join(', ')}`);
+        if (edit.mode !== undefined) normalized.mode = mode;
+        if (mode === 'collapse') {
+          normalized.ratio = finiteNumber(edit.ratio, index, 'ratio', { minimum: 0, maximum: 1, exclusiveMinimum: true });
+        } else if (mode === 'planar') {
+          if (edit.angleLimit !== undefined) normalized.angleLimit = finiteNumber(edit.angleLimit, index, 'angleLimit', { minimum: 0, maximum: 180 });
+          if (edit.delimit !== undefined) {
+            if (!Array.isArray(edit.delimit)) throw editField(index, 'delimit', edit.delimit, `an array of delimiters from ${DECIMATE_DELIMITERS.join(', ')}`);
+            for (const entry of edit.delimit) {
+              if (!DECIMATE_DELIMITERS.includes(entry)) throw editField(index, 'delimit', entry, `one of ${DECIMATE_DELIMITERS.join(', ')}`);
+            }
+            normalized.delimit = edit.delimit;
+          }
+          if (edit.allBoundaries !== undefined) {
+            if (typeof edit.allBoundaries !== 'boolean') throw editField(index, 'allBoundaries', edit.allBoundaries, 'true or false');
+            normalized.allBoundaries = edit.allBoundaries;
+          }
+        } else {
+          if (edit.iterations !== undefined) normalized.iterations = editInteger(edit.iterations, index, 'iterations', 1, 16);
+        }
         break;
+      }
       case 'remesh':
+        if (edit.mode !== undefined) {
+          if (!REMESH_MODES.includes(edit.mode)) throw editField(index, 'mode', edit.mode, `one of ${REMESH_MODES.join(', ')}`);
+          normalized.mode = edit.mode;
+        }
         if ((edit.voxelSize === undefined) === (edit.resolution === undefined)) throw editField(index, 'voxelSize', edit.voxelSize, 'exactly one of voxelSize and resolution, such as "voxelSize": 0.1');
         if (edit.voxelSize !== undefined) normalized.voxelSize = finiteNumber(edit.voxelSize, index, 'voxelSize', { minimum: 0, exclusiveMinimum: true });
         if (edit.resolution !== undefined) {
@@ -396,6 +545,8 @@ export function normalizeMeshEdits(edits) {
           }
           normalized.resolution = edit.resolution;
         }
+        if (edit.smoothIterations !== undefined) normalized.smoothIterations = editInteger(edit.smoothIterations, index, 'smoothIterations', 0, 8);
+        if (edit.sharpness !== undefined) normalized.sharpness = finiteNumber(edit.sharpness, index, 'sharpness', { minimum: 0, maximum: 2 });
         break;
       case 'material_slot':
         normalized.slot = editInteger(edit.slot, index, 'slot', 0, MAX_MATERIAL_SLOTS - 1);
@@ -478,9 +629,14 @@ export function transformMesh(mesh, { translation, rotation, scale }) {
   });
 }
 
-function runShrinkwrap(current, edit, resolveCutter) {
-  if (!resolveCutter) throw new TypeError('shrinkwrap needs a target resolver; recipe meshes provide one.');
-  return shrinkwrapMesh(current, transformMesh(resolveCutter(edit.target), edit), edit);
+function runShrinkwrap(current, edit, resolveCutter, resolveJoinMesh) {
+  if (!resolveCutter && !(Object.hasOwn(edit.target, 'geometry') && resolveJoinMesh)) {
+    throw new TypeError('shrinkwrap needs a target resolver; recipe meshes provide one.');
+  }
+  const resolved = Object.hasOwn(edit.target, 'geometry') && resolveJoinMesh
+    ? resolveJoinMesh(edit.target.geometry)
+    : resolveCutter(edit.target);
+  return shrinkwrapMesh(current, transformMesh(resolved, edit), edit);
 }
 
 /** Run one normalized edit on MeshData and describe what it did. */
@@ -499,7 +655,7 @@ function runEdit(current, edit, index, { resolveCutter, resolveHeight, resolveJo
   if (isModifierOperation(edit.op)) {
     let outcome;
     try {
-      outcome = runModifierEdit(current, edit, { ...limits, resolveJoinMesh });
+      outcome = runModifierEdit(current, edit, { ...limits, resolveJoinMesh, resolveCutter, transformMesh });
     } catch (error) {
       throw editFailure(error, index, `${edit.op}`);
     }
@@ -562,7 +718,7 @@ function runEdit(current, edit, index, { resolveCutter, resolveHeight, resolveJo
   if (CUT_OPERATIONS.includes(edit.op) || RESHAPE_OPERATIONS.includes(edit.op)) {
     let outcome;
     try {
-      outcome = CUT_OPERATIONS.includes(edit.op) ? runCutEdit(current, edit) : runReshapeEdit(current, edit);
+      outcome = CUT_OPERATIONS.includes(edit.op) ? runCutEdit(current, edit) : runReshapeEdit(current, edit, limits);
     } catch (error) {
       throw editFailure(error, index, `${edit.op}`);
     }
@@ -599,7 +755,7 @@ function runEdit(current, edit, index, { resolveCutter, resolveHeight, resolveJo
   if (edit.op === 'sculpt' || edit.op === 'shrinkwrap') {
     let outcome;
     try {
-      outcome = edit.op === 'sculpt' ? sculptMesh(current, edit) : runShrinkwrap(current, edit, resolveCutter);
+      outcome = edit.op === 'sculpt' ? sculptMesh(current, edit) : runShrinkwrap(current, edit, resolveCutter, resolveJoinMesh);
     } catch (error) {
       throw editFailure(error, index, `${edit.op}`);
     }
@@ -610,7 +766,14 @@ function runEdit(current, edit, index, { resolveCutter, resolveHeight, resolveJo
   if (edit.op === 'subdivide') {
     let subdivided;
     try {
-      subdivided = subdivideMesh(current, { levels: edit.levels, crease: edit.crease, sharpness: edit.sharpness });
+      subdivided = subdivideMesh(current, {
+        levels: edit.levels,
+        crease: edit.crease,
+        sharpness: edit.sharpness,
+        mode: edit.mode,
+        uvSmooth: edit.uvSmooth,
+        boundarySmooth: edit.boundarySmooth,
+      });
     } catch (error) {
       throw editFailure(error, index, `subdivide`);
     }
@@ -625,6 +788,8 @@ function runEdit(current, edit, index, { resolveCutter, resolveHeight, resolveJo
       throw editFailure(error, index, `decimate`);
     }
     result.triangles = outcome.triangles;
+    if (outcome.faces) result.faces = outcome.faces;
+    if (outcome.iterationsApplied !== undefined) result.iterationsApplied = outcome.iterationsApplied;
     if (!outcome.reachedTarget) result.stoppedEarly = true;
     return { mesh: outcome.mesh, result };
   }
@@ -636,6 +801,7 @@ function runEdit(current, edit, index, { resolveCutter, resolveHeight, resolveJo
       throw editFailure(error, index, `remesh`);
     }
     result.voxelSize = Number(outcome.voxelSize.toPrecision(5));
+    if (edit.mode) result.mode = edit.mode;
     return { mesh: outcome.mesh, result };
   }
   if (edit.op === 'uv_unwrap') {
@@ -798,7 +964,7 @@ export function normalizeMeshStack(stack) {
  * ({ get(key), set(key, value) }) and a key for the input, every prefix of the stack is cached, so changing a late
  * node reuses the earlier ones. Returns the mesh and one result per node, marked `cached` when reused.
  */
-export function evaluateMeshStack(mesh, stack, { maxVertices = 250_000, maxFaces = 250_000, cache, cacheKey, resolveHeight } = {}) {
+export function evaluateMeshStack(mesh, stack, { maxVertices = 250_000, maxFaces = 250_000, cache, cacheKey, resolveHeight, resolveCutter, resolveJoinMesh } = {}) {
   const normalized = normalizeMeshStack(stack);
   const limits = { maxVertices, maxFaces };
   const results = [];
@@ -819,7 +985,7 @@ export function evaluateMeshStack(mesh, stack, { maxVertices = 250_000, maxFaces
       result = { ...hit.result, cached: true };
     } else {
       checkArrayBudget(current, node, limits, index);
-      const outcome = runEdit(current, node, index, { resolveHeight, limits });
+      const outcome = runEdit(current, node, index, { resolveHeight, resolveCutter, resolveJoinMesh, limits });
       assertSlotsKept(current, outcome.mesh, node.op);
       current = outcome.mesh;
       checkBudget(current, limits, index, node.op);

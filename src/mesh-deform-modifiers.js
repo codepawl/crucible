@@ -11,8 +11,10 @@ import { vertexGroupWeights } from './mesh-data.js';
 
 export const MAX_LATTICE_DIVISIONS = 8;
 export const MAX_LATTICE_MOVES = 64;
+export const LATTICE_INTERPOLATIONS = Object.freeze(['linear', 'cardinal', 'catmull_rom', 'bspline']);
 export const MAX_CURVE_POINTS = 64;
-export const HOOK_FALLOFFS = Object.freeze(['smooth', 'linear', 'constant']);
+export const HOOK_FALLOFFS = Object.freeze(['smooth', 'sphere', 'root', 'inverse_square', 'sharp', 'linear', 'constant']);
+const WARP_CURVES = Object.freeze(['smooth', 'linear', 'constant']);
 export const MAX_LAPLACIAN_ITERATIONS = 64;
 export const WAVE_AXES = Object.freeze(['xy', 'x', 'y']);
 const AXIS_NAMES = Object.freeze({ x: 0, y: 1, z: 2 });
@@ -34,13 +36,57 @@ function meshBounds(mesh) {
   return { low, high };
 }
 
+function clampGridIndex(index, count) {
+  return Math.max(0, Math.min(count - 1, index));
+}
+
+function axisBasisTaps(interpolation, position, count) {
+  const cell = Math.min(Math.floor(position), count - 2);
+  const t = position - cell;
+  if (interpolation === 'linear') {
+    return [[cell, 1 - t], [cell + 1, t]];
+  }
+  if (interpolation === 'bspline') {
+    const om = 1 - t;
+    const t2 = t * t;
+    const t3 = t2 * t;
+    const weights = [
+      (om * om * om) / 6,
+      (3 * t3 - 6 * t2 + 4) / 6,
+      (-3 * t3 + 3 * t2 + 3 * t + 1) / 6,
+      t3 / 6,
+    ];
+    return [
+      [clampGridIndex(cell - 1, count), weights[0]],
+      [cell, weights[1]],
+      [cell + 1, weights[2]],
+      [clampGridIndex(cell + 2, count), weights[3]],
+    ];
+  }
+  const tension = interpolation === 'catmull_rom' ? 0.5 : 0.71;
+  const t2 = t * t;
+  const t3 = t2 * t;
+  const weights = [
+    -tension * t3 + 2 * tension * t2 - tension * t,
+    (2 - tension) * t3 + (tension - 3) * t2 + 1,
+    (tension - 2) * t3 + (3 - 2 * tension) * t2 + tension * t,
+    tension * t3 - tension * t2,
+  ];
+  return [
+    [clampGridIndex(cell - 1, count), weights[0]],
+    [cell, weights[1]],
+    [cell + 1, weights[2]],
+    [clampGridIndex(cell + 2, count), weights[3]],
+  ];
+}
+
 /**
  * A lattice of `divisions` control points per axis spanning the mesh bounds. Each move shifts one control point by an
- * offset, and every vertex follows the trilinear blend of the shifts around it. Blender's default is a B-spline blend,
- * which is smoother between points.
+ * offset, and every vertex follows the linear or cubic spline blend of the shifts around it, optionally masked by `group`.
  */
-export function latticeDeform(mesh, { divisions, moves }) {
+export function latticeDeform(mesh, { divisions, moves, interpolation = 'linear', group }) {
   const [countX, countY, countZ] = divisions;
+  const weights = group === undefined ? null : vertexGroupWeights(mesh, group);
   const shifts = new Float64Array(countX * countY * countZ * 3);
   const indexOfPoint = (x, y, z) => ((z * countY + y) * countX + x) * 3;
   for (const { point, offset } of moves) {
@@ -50,22 +96,30 @@ export function latticeDeform(mesh, { divisions, moves }) {
   const counts = [countX, countY, countZ];
   const positions = new Float32Array(mesh.positions);
   for (let vertex = 0; vertex < mesh.vertexCount; vertex++) {
-    const cells = [0, 0, 0];
-    const fractions = [0, 0, 0];
+    const vertexWeight = weights ? weights[vertex] : 1;
+    if (vertexWeight === 0) continue;
+    const gridPos = [0, 0, 0];
     for (let axis = 0; axis < 3; axis++) {
       const span = high[axis] - low[axis];
-      const position = span > MINIMUM_SPAN ? (mesh.positions[vertex * 3 + axis] - low[axis]) / span * (counts[axis] - 1) : 0;
-      cells[axis] = Math.min(Math.floor(position), counts[axis] - 2);
-      fractions[axis] = position - cells[axis];
+      gridPos[axis] = span > MINIMUM_SPAN
+        ? Math.max(0, Math.min(counts[axis] - 1, (mesh.positions[vertex * 3 + axis] - low[axis]) / span * (counts[axis] - 1)))
+        : 0;
     }
-    for (let corner = 0; corner < 8; corner++) {
-      const stepX = corner & 1;
-      const stepY = (corner >> 1) & 1;
-      const stepZ = (corner >> 2) & 1;
-      const weight = (stepX ? fractions[0] : 1 - fractions[0]) * (stepY ? fractions[1] : 1 - fractions[1]) * (stepZ ? fractions[2] : 1 - fractions[2]);
-      if (weight === 0) continue;
-      const base = indexOfPoint(cells[0] + stepX, cells[1] + stepY, cells[2] + stepZ);
-      for (let axis = 0; axis < 3; axis++) positions[vertex * 3 + axis] += shifts[base + axis] * weight;
+    const tapsX = axisBasisTaps(interpolation, gridPos[0], countX);
+    const tapsY = axisBasisTaps(interpolation, gridPos[1], countY);
+    const tapsZ = axisBasisTaps(interpolation, gridPos[2], countZ);
+    for (const [iz, wz] of tapsZ) {
+      if (wz === 0) continue;
+      for (const [iy, wy] of tapsY) {
+        if (wy === 0) continue;
+        const wyz = wy * wz * vertexWeight;
+        for (const [ix, wx] of tapsX) {
+          if (wx === 0) continue;
+          const weight = wx * wyz;
+          const base = indexOfPoint(ix, iy, iz);
+          for (let axis = 0; axis < 3; axis++) positions[vertex * 3 + axis] += shifts[base + axis] * weight;
+        }
+      }
     }
   }
   return positions;
@@ -76,42 +130,96 @@ function hookWeight(falloff, distance, radius) {
   const closeness = 1 - distance / radius;
   if (falloff === 'constant') return 1;
   if (falloff === 'linear') return closeness;
+  if (falloff === 'sphere') return Math.sqrt(Math.max(0, 2 * closeness - closeness * closeness));
+  if (falloff === 'root') return Math.sqrt(Math.max(0, closeness));
+  if (falloff === 'sharp') return closeness * closeness;
+  if (falloff === 'inverse_square') {
+    const complement = 1 - closeness;
+    return (closeness * closeness) / (1 + 2 * complement * complement);
+  }
   return closeness * closeness * (3 - 2 * closeness);
 }
 
-/** Blender's Hook: vertices within `radius` of `center` move by `translation` times `strength` and the falloff weight. */
-export function hookDeform(mesh, { center, radius, translation, strength, falloff }) {
+function applyEulerDeg(offset, rotationDeg) {
+  const [rx, ry, rz] = rotationDeg.map(deg => deg * Math.PI / 180);
+  let [x, y, z] = offset;
+  if (rx !== 0) {
+    const cos = Math.cos(rx);
+    const sin = Math.sin(rx);
+    [y, z] = [y * cos - z * sin, y * sin + z * cos];
+  }
+  if (ry !== 0) {
+    const cos = Math.cos(ry);
+    const sin = Math.sin(ry);
+    [x, z] = [x * cos + z * sin, -x * sin + z * cos];
+  }
+  if (rz !== 0) {
+    const cos = Math.cos(rz);
+    const sin = Math.sin(rz);
+    [x, y] = [x * cos - y * sin, x * sin + y * cos];
+  }
+  return [x, y, z];
+}
+
+/** Blender's Hook: vertices within `radius` of `center` move/rotate/scale around `center`, weighted by `strength`, `falloff`, and `group`. */
+export function hookDeform(mesh, { center, radius, translation, rotation = [0, 0, 0], scale = [1, 1, 1], strength, falloff, group }) {
+  const weights = group === undefined ? null : vertexGroupWeights(mesh, group);
+  const scaleVector = typeof scale === 'number' ? [scale, scale, scale] : scale;
+  const hasScale = scaleVector.some(component => component !== 1);
+  const hasRotation = rotation.some(component => component !== 0);
   const positions = new Float32Array(mesh.positions);
   for (let vertex = 0; vertex < mesh.vertexCount; vertex++) {
-    const distance = Math.hypot(
+    const vertexWeight = weights ? weights[vertex] : 1;
+    if (vertexWeight === 0) continue;
+    const offset = [
       mesh.positions[vertex * 3] - center[0],
       mesh.positions[vertex * 3 + 1] - center[1],
       mesh.positions[vertex * 3 + 2] - center[2],
-    );
-    const weight = hookWeight(falloff, distance, radius) * strength;
+    ];
+    const weight = hookWeight(falloff, Math.hypot(...offset), radius) * strength * vertexWeight;
     if (weight === 0) continue;
-    for (let axis = 0; axis < 3; axis++) positions[vertex * 3 + axis] += translation[axis] * weight;
+    let moved = [
+      offset[0] * (1 + (scaleVector[0] - 1) * weight),
+      offset[1] * (1 + (scaleVector[1] - 1) * weight),
+      offset[2] * (1 + (scaleVector[2] - 1) * weight),
+    ];
+    if (hasRotation) {
+      moved = applyEulerDeg(moved, [rotation[0] * weight, rotation[1] * weight, rotation[2] * weight]);
+    }
+    if (!hasScale && !hasRotation) moved = offset;
+    for (let axis = 0; axis < 3; axis++) positions[vertex * 3 + axis] = center[axis] + moved[axis] + translation[axis] * weight;
   }
   return positions;
 }
 
 /**
- * Blender's Wave: a gaussian ripple along z (or the vertex normal) that travels away from `start` in x, y or both. `time` is a
- * frame number, as the scene frame is in Blender; the ripple moves `speed` units per frame after `timeOffset`.
+ * Blender's Wave: a gaussian ripple along z (or the vertex normal) that travels away from `start` in x, y or both, with
+ * optional radial `falloff`, `lifetime`/`damping`, and vertex `group`.
  */
-export function waveDeform(mesh, { height, width, narrowness, speed, time, timeOffset, start, cyclic, axes, normal }) {
+export function waveDeform(mesh, { height, width, narrowness, speed, time, timeOffset, start, cyclic, axes, normal, falloff = 0, damping = 0, lifetime = 0, group }) {
+  const weights = group === undefined ? null : vertexGroupWeights(mesh, group);
   const positions = new Float32Array(mesh.positions);
   const normals = normal ? vertexNormals(mesh) : null;
+  let lifeFactor = 1;
+  if (lifetime > 0 && time > lifetime) {
+    lifeFactor = damping > 0 ? Math.max(0, 1 - (time - lifetime) / damping) : 0;
+  }
+  if (lifeFactor === 0) return positions;
   const floor = 1 / Math.exp(width * narrowness * width * narrowness);
   for (let vertex = 0; vertex < mesh.vertexCount; vertex++) {
+    const vertexWeight = weights ? weights[vertex] : 1;
+    if (vertexWeight === 0) continue;
     const x = mesh.positions[vertex * 3] - start[0];
     const y = mesh.positions[vertex * 3 + 1] - start[1];
-    let phase = axes === 'xy' ? Math.hypot(x, y) : axes === 'x' ? x : y;
+    const radial = Math.hypot(x, y);
+    const falloffWeight = falloff > 0 ? Math.max(0, 1 - radial / falloff) : 1;
+    if (falloffWeight === 0) continue;
+    let phase = axes === 'xy' ? radial : axes === 'x' ? x : y;
     phase -= (time - timeOffset) * speed;
     if (cyclic) phase = (phase - width) % (width * 2) + width;
     if (!(phase > -width && phase < width)) continue;
     const scaled = phase * narrowness;
-    const displacement = height * (1 / Math.exp(scaled * scaled) - floor);
+    const displacement = height * (1 / Math.exp(scaled * scaled) - floor) * lifeFactor * falloffWeight * vertexWeight;
     if (normals) {
       for (let axis = 0; axis < 3; axis++) positions[vertex * 3 + axis] += normals[vertex * 3 + axis] * displacement;
     } else {
@@ -339,6 +447,15 @@ function normalizeLattice(edit, normalized, index, { finiteNumber }) {
     const point = move.point.map((cell, axis) => editInteger(cell, index, `moves[${moveIndex}].point`, 0, normalized.divisions[axis] - 1));
     return { point, offset: checkedVector(move.offset, index, `moves[${moveIndex}].offset`, finiteNumber) };
   });
+  normalized.interpolation = editDefault(edit.interpolation, 'linear');
+  if (!LATTICE_INTERPOLATIONS.includes(normalized.interpolation)) {
+    throw editField(index, 'interpolation', normalized.interpolation, `one of ${LATTICE_INTERPOLATIONS.join(', ')}`);
+  }
+  if (edit.group === undefined) return;
+  if (typeof edit.group !== 'string' || !GROUP_NAME_PATTERN.test(edit.group)) {
+    throw editField(index, 'group', edit.group, '1 to 48 letters, digits, dots, dashes or underscores naming a vertex group, such as "mask"');
+  }
+  normalized.group = edit.group;
 }
 
 function normalizeCurve(edit, normalized, index, { finiteNumber }) {
@@ -354,9 +471,27 @@ function normalizeHook(edit, normalized, index, { finiteNumber }) {
   normalized.center = checkedVector(editDefault(edit.center, [0, 0, 0]), index, 'center', finiteNumber);
   normalized.radius = edit.radius === undefined ? 1 : finiteNumber(edit.radius, index, 'radius', { minimum: 0, maximum: 1e4, exclusiveMinimum: true });
   normalized.translation = checkedVector(editDefault(edit.translation, [0, 0, 0]), index, 'translation', finiteNumber);
+  normalized.rotation = edit.rotation === undefined ? [0, 0, 0] : checkedVector(edit.rotation, index, 'rotation', finiteNumber);
+  if (edit.scale === undefined) {
+    normalized.scale = [1, 1, 1];
+  } else if (typeof edit.scale === 'number') {
+    const scalar = finiteNumber(edit.scale, index, 'scale', { minimum: 0.001, maximum: 1000 });
+    normalized.scale = [scalar, scalar, scalar];
+  } else {
+    normalized.scale = checkedVector(edit.scale, index, 'scale', finiteNumber);
+    if (normalized.scale.some(component => component <= 0 || component > 1000)) {
+      throw editField(index, 'scale', edit.scale, 'positive scale factor or three positive numbers (0..1000)');
+    }
+  }
   normalized.strength = edit.strength === undefined ? 1 : finiteNumber(edit.strength, index, 'strength', { minimum: 0, maximum: 1 });
   normalized.falloff = editDefault(edit.falloff, 'smooth');
   if (!HOOK_FALLOFFS.includes(normalized.falloff)) throw editField(index, 'falloff', normalized.falloff, `one of ${HOOK_FALLOFFS.join(', ')}`);
+  if (edit.group !== undefined) {
+    if (typeof edit.group !== 'string' || !GROUP_NAME_PATTERN.test(edit.group)) {
+      throw editField(index, 'group', edit.group, '1 to 48 letters, digits, dots, dashes or underscores naming a vertex group, such as "mask"');
+    }
+    normalized.group = edit.group;
+  }
 }
 
 function normalizeWave(edit, normalized, index, { finiteNumber }) {
@@ -375,6 +510,15 @@ function normalizeWave(edit, normalized, index, { finiteNumber }) {
   editBoolean(normalized.normal, index, 'normal');
   normalized.axes = editDefault(edit.axes, 'xy');
   if (!WAVE_AXES.includes(normalized.axes)) throw editField(index, 'axes', normalized.axes, `one of ${WAVE_AXES.join(', ')}`);
+  normalized.falloff = edit.falloff === undefined ? 0 : finiteNumber(edit.falloff, index, 'falloff', { minimum: 0, maximum: 1e6 });
+  normalized.damping = edit.damping === undefined ? 0 : finiteNumber(edit.damping, index, 'damping', { minimum: 0, maximum: 1e6 });
+  normalized.lifetime = edit.lifetime === undefined ? 0 : finiteNumber(edit.lifetime, index, 'lifetime', { minimum: 0, maximum: 1e6 });
+  if (edit.group !== undefined) {
+    if (typeof edit.group !== 'string' || !GROUP_NAME_PATTERN.test(edit.group)) {
+      throw editField(index, 'group', edit.group, '1 to 48 letters, digits, dots, dashes or underscores naming a vertex group, such as "mask"');
+    }
+    normalized.group = edit.group;
+  }
 }
 
 function normalizeSmoothLaplacian(edit, normalized, index, { finiteNumber }) {
@@ -396,7 +540,7 @@ function normalizeWarp(edit, normalized, index, { finiteNumber }) {
   normalized.to = checkedVector(edit.to, index, 'to', finiteNumber);
   normalized.radius = edit.radius === undefined ? 1 : finiteNumber(edit.radius, index, 'radius', { minimum: 0, maximum: 1e4, exclusiveMinimum: true });
   normalized.curve = editDefault(edit.curve, 'smooth');
-  if (!HOOK_FALLOFFS.includes(normalized.curve)) throw editField(index, 'curve', normalized.curve, `one of ${HOOK_FALLOFFS.join(', ')}`);
+  if (!WARP_CURVES.includes(normalized.curve)) throw editField(index, 'curve', normalized.curve, `one of ${WARP_CURVES.join(', ')}`);
   normalized.twist = edit.twist === undefined ? 0 : finiteNumber(edit.twist, index, 'twist', { minimum: -3600, maximum: 3600 });
   const apart = Math.hypot(...normalized.to.map((value, axis) => value - normalized.from[axis])) > MINIMUM_SPAN;
   if (normalized.twist !== 0 && !apart) throw editField(index, 'twist', edit.twist, 'left out, or with "to" apart from "from", because the twist turns about the axis between them');

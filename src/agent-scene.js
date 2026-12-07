@@ -2,7 +2,8 @@ import { mat4, mat3 } from 'gl-matrix';
 import { roomJoinedBoxNodeIds } from './room-box-joins.js';
 import { box, checkTorusShape, circle, cone, cylinder, grid, icoSphere, sphere, torus } from './geometry.js';
 import { createSceneGraph } from './scene-graph.js';
-import { invalidField, withFieldPrefix } from './field-error.js';
+import { invalidField, rejectThreeObject, withFieldPrefix } from './field-error.js';
+import { assertWithinRecipeBytes, copiedJson } from './recipe-json.js';
 import { createRepeatTracker, partFingerprint, unchangedFindingsLine } from './diagnostic-repeats.js';
 import { applyProjection, validateCameraShift, CAMERA_LENS_FIELDS } from './camera.js';
 import { checkLocalVolumePartNames } from './local-volume-resolve.js';
@@ -82,12 +83,15 @@ const NODE_FIELDS = [
   'translation',
   'rotation',
   'scale',
+  'pivot',
   'parent',
   'label',
+  'properties',
   'geometry',
   'material',
   'skin',
   'relations',
+  'ports',
   'asset',
   'vegetation',
   'clutter',
@@ -190,6 +194,7 @@ function assertRemovedResourcesUnused(candidate, removals) {
 
 
 function knownKeys(value, allowed, label) {
+  rejectThreeObject(value, label);
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     throw invalidField(label, value, 'an object, such as {}', TypeError);
   }
@@ -222,97 +227,6 @@ function resolveLimits(input) {
   return Object.freeze(result);
 }
 
-// Copy only JSON data. Reject accessors before reading them and bound traversal before serialization.
-function assertWithinRecipeBytes(bytes, maximum) {
-  if (bytes > maximum) {
-    throw new RangeError('JSON exceeds maxRecipeBytes. Reduce the input.');
-  }
-}
-
-function copiedJson(input, maximum) {
-  let bytes = 0;
-  const ancestors = new Set();
-  const encoder = new TextEncoder();
-  // Recipes repeat the same keys and ids thousands of times, so each distinct string is measured once.
-  const stringBytes = new Map();
-  function jsonStringBytes(text) {
-    let size = stringBytes.get(text);
-    if (size === undefined) {
-      size = encoder.encode(JSON.stringify(text)).length;
-      stringBytes.set(text, size);
-    }
-    return size;
-  }
-  function charge(count) {
-    bytes += count;
-    assertWithinRecipeBytes(bytes, maximum);
-  }
-  function copy(value, depth) {
-    if (depth > 64) {
-      throw new RangeError('JSON nesting exceeds 64 levels.');
-    }
-    if (value === null || typeof value === 'boolean') {
-      charge(value === null ? 4 : String(value).length);
-      return value;
-    }
-    if (typeof value === 'number' && Number.isFinite(value)) {
-      charge(String(value).length);
-      return value;
-    }
-    if (typeof value === 'string') {
-      if (value.length > maximum) {
-        throw new RangeError('JSON exceeds maxRecipeBytes.');
-      }
-      charge(jsonStringBytes(value));
-      return value;
-    }
-    if (!value || typeof value !== 'object' || ancestors.has(value)) {
-      throw new TypeError('Recipe must contain finite, acyclic JSON data.');
-    }
-    const array = Array.isArray(value);
-    if (array && value.length > maximum) {
-      throw new RangeError('JSON exceeds maxRecipeBytes.');
-    }
-    if (!array && Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null) {
-      throw new TypeError('Recipe objects must be plain JSON objects.');
-    }
-    ancestors.add(value);
-    charge(2);
-    const result = array ? [] : {};
-    const keys = Reflect.ownKeys(value);
-    let entryCount = 0;
-    for (const key of keys) {
-      if (array && key === 'length') continue;
-      if (typeof key !== 'string' || key === '__proto__') {
-        throw new TypeError('Invalid JSON key.');
-      }
-      const descriptor = Object.getOwnPropertyDescriptor(value, key);
-      if (!descriptor.enumerable || !Object.hasOwn(descriptor, 'value')) {
-        throw new TypeError('JSON accessors and hidden fields are unsupported.');
-      }
-      if (array && key !== String(result.length)) {
-        throw new TypeError('JSON arrays must be dense without extra fields.');
-      }
-      // Commas are counted exactly (one between entries) so this running size equals the serialized size
-      // that normalizeRecipe checks after a field edit; both paths then accept and refuse the same recipes.
-      const separatorBytes = entryCount === 0 ? 0 : 1;
-      entryCount += 1;
-      charge(array ? separatorBytes : jsonStringBytes(key) + 1 + separatorBytes);
-      result[key] = copy(descriptor.value, depth + 1);
-    }
-    if (array && result.length !== value.length) {
-      throw new TypeError('JSON arrays must be dense without trailing holes.');
-    }
-    ancestors.delete(value);
-    return result;
-  }
-  const result = copy(input, 0);
-  if (encoder.encode(JSON.stringify(result)).length > maximum) {
-    throw new RangeError('JSON exceeds maxRecipeBytes.');
-  }
-  return result;
-}
-
 function finite(value, label) {
   if (!Number.isFinite(value) || !Number.isFinite(Math.fround(value))) {
     throw invalidField(label, value, 'a finite number that fits Float32, such as 0.5', TypeError);
@@ -321,6 +235,7 @@ function finite(value, label) {
 }
 
 function vector(value, length, label) {
+  rejectThreeObject(value, label);
   if (!Array.isArray(value) || value.length !== length) {
     const example = `[${Array.from({ length }, (_, index) => (index === length - 1 && length === 4 ? 1 : 0)).join(', ')}]`;
     throw invalidField(label, value, `an array of ${length} numbers, such as ${example}`, TypeError);
@@ -353,6 +268,7 @@ function optionalBoolean(value, label, fallback) {
 }
 
 function identifier(value, label = 'id') {
+  rejectThreeObject(value, label);
   if (typeof value !== 'string' || !value.trim() || value.length > 128) {
     throw invalidField(label,value, 'a string of 1 to 128 characters, such as "wall-left"', TypeError);
   }
@@ -378,6 +294,7 @@ function resources(values, maximum, label, validate, { alreadyNormalized = null,
       return value;
     }
     return withFieldPrefix(`${label}[${index}]`, () => {
+      rejectThreeObject(value, label);
       identifier(value?.id);
       if (seen.has(value.id)) {
         throw invalidField('id', value.id, `an ID no other ${label} entry uses; rename one, or remove the other`);
@@ -501,17 +418,77 @@ function materialFrom(recipeValue) {
   return result;
 }
 
+function localMatrixWithPivot(out, rotation, translation, scale, pivot) {
+  mat4.fromRotationTranslationScale(out, rotation, translation, scale);
+  if (pivot) {
+    for (let axis = 0; axis < 3; axis++) {
+      out[12 + axis] += pivot[axis] - out[axis] * pivot[0] - out[4 + axis] * pivot[1] - out[8 + axis] * pivot[2];
+    }
+  }
+  return out;
+}
+
+const MAXIMUM_NODE_PROPERTIES = 32;
+const MAXIMUM_PROPERTY_KEY_LENGTH = 64;
+const MAXIMUM_PROPERTY_STRING_LENGTH = 256;
+const MAXIMUM_PROPERTY_VECTOR_LENGTH = 16;
+
+function normalizeNodeProperties(value) {
+  if (value === null) return undefined;
+  rejectThreeObject(value, 'properties');
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw invalidField('properties', value, 'a plain object of at most 32 custom properties, such as { "weight": 2.5, "tag": "hero" }', TypeError);
+  }
+  const entries = Object.entries(value);
+  if (entries.length > MAXIMUM_NODE_PROPERTIES) {
+    throw invalidField('properties', `${entries.length} properties`, `at most ${MAXIMUM_NODE_PROPERTIES} custom properties per node`, RangeError);
+  }
+  const normalized = {};
+  for (const [key, item] of entries) {
+    if (key.length === 0 || key.length > MAXIMUM_PROPERTY_KEY_LENGTH) {
+      throw invalidField('properties', key, `property names of 1 to ${MAXIMUM_PROPERTY_KEY_LENGTH} characters`, TypeError);
+    }
+    const field = `properties.${key}`;
+    if (typeof item === 'boolean') {
+      normalized[key] = item;
+    } else if (typeof item === 'number') {
+      normalized[key] = finite(item, field);
+    } else if (typeof item === 'string') {
+      if (item.length > MAXIMUM_PROPERTY_STRING_LENGTH) {
+        throw invalidField(field, `${item.length} characters`, `a string of at most ${MAXIMUM_PROPERTY_STRING_LENGTH} characters`, RangeError);
+      }
+      normalized[key] = item;
+    } else if (Array.isArray(item)) {
+      if (item.length > MAXIMUM_PROPERTY_VECTOR_LENGTH) {
+        throw invalidField(field, `${item.length} values`, `an array of at most ${MAXIMUM_PROPERTY_VECTOR_LENGTH} finite numbers`, RangeError);
+      }
+      normalized[key] = item.map((entry, index) => finite(entry, `${field}[${index}]`));
+    } else {
+      throw invalidField(field, item, 'a finite number, boolean, string (<= 256 chars), or array of <= 16 finite numbers', TypeError);
+    }
+  }
+  return Object.keys(normalized).length > 0 ? normalized : undefined;
+}
+
 function nodeFrom(value) {
   knownKeys(value, ['id', 'geometry', 'material', ...NODE_FIELDS], 'node');
   const result = { ...value, parent: value.parent ?? null,
     translation: vector(defaultValue(value.translation, [0, 0, 0]), 3, 'translation'),
     rotation: vector(defaultValue(value.rotation, [0, 0, 0, 1]), 4, 'rotation'),
     scale: vector(defaultValue(value.scale, [1, 1, 1]), 3, 'scale') };
+  if (value.pivot !== undefined) {
+    result.pivot = vector(value.pivot, 3, 'pivot');
+  }
   if (result.parent !== null) {
     identifier(result.parent, 'parent');
   }
   if (result.label !== undefined && (typeof result.label !== 'string' || result.label.length > 256)) {
     throw invalidField('label', result.label, 'a string of at most 256 characters, such as "left wall"', TypeError);
+  }
+  if (value.properties !== undefined) {
+    const normalizedProperties = normalizeNodeProperties(value.properties);
+    if (normalizedProperties === undefined) delete result.properties;
+    else result.properties = normalizedProperties;
   }
   if (result.scale.some(component => component <= 0 || Math.fround(component) <= 0)) {
     throw invalidField('scale', result.scale, 'three positive numbers, such as [1, 1, 1]');
@@ -744,6 +721,7 @@ function meshBaseSplitsBox(base) {
 }
 
 function geometryEstimate(value, scope = PENDING_CUTTER_SCOPE) {
+  rejectThreeObject(value, 'geometry');
   if (!Object.hasOwn(GEOMETRY_FIELDS, value.type)) {
     throw invalidField('type', value.type, `one of ${Object.keys(GEOMETRY_FIELDS).join(', ')}`, TypeError);
   }
@@ -858,17 +836,29 @@ function geometryEstimate(value, scope = PENDING_CUTTER_SCOPE) {
       const cutterScope = meshCutterScope(value, scope);
       let referencedWork = 0;
       for (const edit of agentSceneModule('mesh').normalizeMeshEdits(value.edits ?? [])) {
-        const reference = geometryReferenceOf(edit);
-        if (!reference) continue;
-        const cutterVertices = cutterEstimate(reference, cutterScope);
-        estimate += cutterVertices;
-        if (isCutterReference(reference)) referencedWork += cutterVertices;
+        for (const reference of geometryReferencesOf(edit)) {
+          const cutterVertices = cutterEstimate(reference, cutterScope);
+          estimate += cutterVertices;
+          if (isCutterReference(reference)) referencedWork += cutterVertices;
+        }
+      }
+      const stackNodes = agentSceneModule('mesh').normalizeMeshStack(value.stack ?? []);
+      for (const node of stackNodes) {
+        const references = geometryReferencesOf(node);
+        if (references.length > 0) {
+          for (const reference of references) {
+            const cutterVertices = cutterEstimate(reference, cutterScope);
+            estimate += cutterVertices;
+            if (isCutterReference(reference)) referencedWork += cutterVertices;
+          }
+          continue;
+        }
+        // Stack nodes multiply the mesh: arrays by their count, mirror and solidify at most by two.
+        estimate *= node.op === 'array' ? node.count : 2;
       }
       if (referencedWork > MAX_CUTTER_WORK_VERTICES) {
         throw invalidField('cutter.geometry', `${referencedWork} estimated cutter vertices in ${cutterScope.chain.join(' -> ')}`, `cutter geometries that total at most ${MAX_CUTTER_WORK_VERTICES} estimated vertices; use fewer segments or fewer referenced cutters`);
       }
-      // Stack nodes multiply the mesh: arrays by their count, mirror and solidify at most by two.
-      for (const node of agentSceneModule('mesh').normalizeMeshStack(value.stack ?? [])) estimate *= node.op === 'array' ? node.count : 2;
       if (value.shapeKeys !== undefined) agentSceneModule('mesh').normalizeShapeKeys(value.shapeKeys);
       if (value.slots !== undefined) agentSceneModule('mesh').normalizeMaterialSlots(value.slots);
       if (value.smoothAngle !== undefined && (value.smoothAngle < 0 || value.smoothAngle > 180)) {
@@ -948,31 +938,50 @@ function referencedCutterEstimate(cutter, scope) {
   return geometryEstimate(definition, { definitions: scope.definitions, chain });
 }
 
-// What an edit reads from another recipe geometry or primitive: a boolean's cutter, or the geometry a join adds.
-function geometryReferenceOf(edit) {
-  if (edit?.op === 'boolean') return edit.cutter;
-  if (edit?.op === 'join') return { geometry: edit.geometry };
-  return null;
+// What an edit reads from another recipe geometry or primitive: boolean's cutter, shrinkwrap/proximity/surface_deform's targets, corrective_smooth's rest, data_transfer's source, or join's geometry.
+function geometryReferencesOf(edit) {
+  if (edit?.op === 'boolean') return edit.cutter ? [edit.cutter] : [];
+  if (edit?.op === 'shrinkwrap' || edit?.op === 'vertex_weight_proximity' || edit?.op === 'laplacian_deform') {
+    return edit.target ? [edit.target] : [];
+  }
+  if (edit?.op === 'data_transfer') return edit.source ? [edit.source] : [];
+  if (edit?.op === 'corrective_smooth') return edit.rest ? [edit.rest] : [];
+  if (edit?.op === 'surface_deform') {
+    const references = [];
+    if (edit.restTarget) references.push(edit.restTarget);
+    if (edit.target) references.push(edit.target);
+    return references;
+  }
+  if (edit?.op === 'mesh_deform') {
+    const references = [];
+    if (edit.restCage) references.push(edit.restCage);
+    if (edit.cage) references.push(edit.cage);
+    return references;
+  }
+  if (edit?.op === 'join') return [{ geometry: edit.geometry }];
+  return [];
 }
 
 function namesCutterGeometry(edit) {
-  return typeof geometryReferenceOf(edit)?.geometry === 'string';
+  return geometryReferencesOf(edit).some(isCutterReference);
 }
 
 // The records of the cutter geometries a mesh names, nested ones included: what its result depends on beyond its own record.
 function cutterDependencySignature(meshDefinition, definitions) {
   const parts = [];
-  for (const edit of meshDefinition.edits ?? []) {
-    if (!namesCutterGeometry(edit)) continue;
-    const definition = definitions.get(geometryReferenceOf(edit).geometry);
-    parts.push(JSON.stringify(definition), cutterDependencySignature(definition, definitions));
+  for (const edit of [...(meshDefinition.edits ?? []), ...(meshDefinition.stack ?? [])]) {
+    for (const reference of geometryReferencesOf(edit)) {
+      if (!isCutterReference(reference)) continue;
+      const definition = definitions.get(reference.geometry);
+      parts.push(JSON.stringify(definition), cutterDependencySignature(definition, definitions));
+    }
   }
   return parts.join('|');
 }
 
 // Validates the cutter chain (cycles, depth, missing IDs, work) before returning its signature, so the signature walk ends.
 function checkedCutterDependencies(meshDefinition, definitions) {
-  if (!(meshDefinition.edits ?? []).some(namesCutterGeometry)) return '';
+  if (![...(meshDefinition.edits ?? []), ...(meshDefinition.stack ?? [])].some(namesCutterGeometry)) return '';
   geometryEstimate(meshDefinition, { definitions, chain: [] });
   return cutterDependencySignature(meshDefinition, definitions);
 }
@@ -1115,6 +1124,7 @@ function compile(recipe, geometries, localBounds, limits) {
     }
     return { name: node.id, parent: node.parent,
       matrix: node.assetPart ? mat4.clone(node.assetPart.matrix) : mat4.fromRotationTranslationScale(mat4.create(), node.rotation, node.translation, node.scale),
+      ...(node.pivot ? { pivot: node.pivot } : {}),
       geometry: geometries.get(node.geometry), material: materials.get(node.material) };
   }), limits);
   validateGraph(graph, localBounds);
@@ -1324,9 +1334,7 @@ function normalizeRecipe(input, limits, { alreadyCopied = false } = {}) {
   }, recipe.geometries);
   recipe.nodes = resources(recipe.nodes, limits.maxNodes, 'nodes', nodeFrom, { alreadyNormalized: NORMALIZED_NODES, isShareable: node => NODE_KEYS_NEEDING_OWN_COPY.every(key => node[key] === undefined) });
   addArmatures(recipe, limits);
-  if (recipe.nodes.some(node => node.relations !== undefined)) {
-    recipe.nodes = agentSceneModule('relations').normalizeRelations(recipe.nodes);
-  }
+  if (recipe.nodes.some(node => node.relations !== undefined || node.ports !== undefined)) recipe.nodes = agentSceneModule('relations').normalizeRelations(recipe.nodes);
   recipe.camera = cameraFrom(recipe.camera);
   const look = {};
   for (const field of ['environment', 'effects', 'shadow']) {
@@ -1587,7 +1595,7 @@ function worldMatrixAt(stagedState, nodeId, time) {
   const local = mat4.create();
   for (let cursor = nodesById.get(nodeId), depth = 0; cursor && depth < 256; cursor = nodesById.get(cursor.parent), depth++) {
     const { translation, rotation, scale } = localTransformOf(cursor, sampled, simulated);
-    mat4.multiply(world, mat4.fromRotationTranslationScale(local, rotation, translation, scale), world);
+    mat4.multiply(world, localMatrixWithPivot(local, rotation, translation, scale, cursor.pivot), world);
   }
   return world;
 }
@@ -1679,12 +1687,12 @@ function partFlagsOf(node) {
   return flags;
 }
 
-function sameRayVisibility(first, second) {
+function sameJsonValue(first, second) {
   return JSON.stringify(first ?? null) === JSON.stringify(second ?? null);
 }
 
 function sameRenderFlags(part, node, usesVisibility, assetExtras, fades = false) {
-  return PART_FLAG_FIELDS.every(flag => part[flag] === (node[flag] ?? assetExtras?.[flag])) && sameRayVisibility(part.rayVisibility, node.rayVisibility) && Boolean(part.visibility) === usesVisibility && Boolean(part.opacityScale) === fades;
+  return PART_FLAG_FIELDS.every(flag => part[flag] === (node[flag] ?? assetExtras?.[flag])) && sameJsonValue(part.rayVisibility, node.rayVisibility) && sameJsonValue(part.properties, node.properties) && Boolean(part.visibility) === usesVisibility && Boolean(part.opacityScale) === fades;
 }
 
 // Cloth keeps one geometry per sheet that every sample rewrites, so the parts of a later seek are the previous ones and the
@@ -1774,7 +1782,7 @@ function authoredRecipe(recipe) {
 // Node fields whose module generates part nodes at each edit; the last two scatter over a terrain from the camera eye.
 const GROWN_PART_FIELDS = ['vegetation', 'clutter', 'grass'];
 const growsParts = node => GROWN_PART_FIELDS.some(field => node[field]);
-const NODE_KEYS_NEEDING_OWN_COPY = ['assetPart', 'asset', 'vegetation', 'clutter', 'grass', 'relations', 'skin', 'instances', 'armature'];
+const NODE_KEYS_NEEDING_OWN_COPY = ['assetPart', 'asset', 'vegetation', 'clutter', 'grass', 'relations', 'ports', 'skin', 'instances', 'armature'];
 
 /**
  * A copy of the staged recipe for a batch of plain field edits that clones only what the batch can change: the touched
@@ -2101,6 +2109,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
         ...(slotGroup ? { materialSlot: slotGroup.slot } : {}),
         ...(depthLayerOf(node) ? { depthLayer: depthLayerOf(node) } : {}),
         ...partFlagsOf(node),
+        ...(node.properties ? { properties: structuredClone(node.properties) } : {}),
         // The renderer reads this holder every update, and publishPose rewrites it for each pose.
         ...(usesVisibility ? { visibility: { visible: true } } : {}),
         // The renderer multiplies the material opacity by this value, which publishPose rewrites for each pose.
@@ -2759,6 +2768,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
       const removals = [];
       const sourceGeometry = geometryId => generateOperationGeometry(candidate, geometryId, limits);
       for (const operation of operations) {
+        rejectThreeObject(operation, 'operation');
         const section = Object.hasOwn(NULLABLE_SECTION_OPERATIONS, operation.type) ? NULLABLE_SECTION_OPERATIONS[operation.type] : null;
         if (section === 'motion' && 'removeTracks' in operation) {
           candidate.motion = agentSceneModule('motionTrackRemoval').removeMotionTracks(operation, candidate.motion);
@@ -2808,6 +2818,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
           const [collection, field] = addition;
           knownKeys(operation, ['type', field], 'operation');
           const record = operation[field];
+          rejectThreeObject(record, field);
           identifier(record?.id);
           if (operation.type === 'add-geometry') {
             geometryEstimate(record);
@@ -2954,6 +2965,9 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
           vertices: geometry ? geometry.positions.length / 3 : 0,
           triangles: geometry ? geometry.indices.length / 3 : 0,
         };
+        if (node.properties) {
+          result.properties = structuredClone(node.properties);
+        }
         if (options.includeBounds) {
           result.bounds = geometry ? boundsFor(geometry, state.graph.getNode(node.id).worldMatrix) : null;
         }

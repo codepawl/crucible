@@ -1,5 +1,5 @@
 // Pure world-transform and hierarchy helpers for Studio parenting (Ctrl+P, Alt+P, Inspector dropdown and Scene list drag).
-import { mat4, quat } from 'gl-matrix';
+import { mat4, quat, vec3 } from 'gl-matrix';
 
 const MINIMUM_PARENT_SCALE = 1e-8;
 
@@ -38,6 +38,11 @@ export function buildNodeWorldMatrices(nodes) {
       node.translation ?? [0, 0, 0],
       node.scale ?? [1, 1, 1],
     );
+    if (node.pivot) {
+      for (let axis = 0; axis < 3; axis++) {
+        localMatrix[12 + axis] += node.pivot[axis] - localMatrix[axis] * node.pivot[0] - localMatrix[4 + axis] * node.pivot[1] - localMatrix[8 + axis] * node.pivot[2];
+      }
+    }
     const worldMatrix = node.parent
       ? mat4.multiply(mat4.create(), resolveWorldMatrix(node.parent, stack), localMatrix)
       : localMatrix;
@@ -113,11 +118,18 @@ export function reparentOperationsFor(recipe, nodeIds, parentId, { keepWorld = t
       ? mat4.multiply(mat4.create(), inverseParentWorld, childWorld)
       : childWorld;
     const localTransform = decomposeLocalMatrix(localMatrix);
+    const pivot = byId.get(nodeId).pivot;
+    let translation = localTransform.translation;
+    if (pivot) {
+      const scaledPivot = vec3.multiply(vec3.create(), localTransform.scale, pivot);
+      const rotatedScaledPivot = vec3.transformQuat(vec3.create(), scaledPivot, localTransform.rotation);
+      translation = [0, 1, 2].map(axis => localTransform.translation[axis] - pivot[axis] + rotatedScaledPivot[axis]);
+    }
     return {
       type: 'set-node',
       id: nodeId,
       parent: targetParent,
-      translation: roundVector(localTransform.translation),
+      translation: roundVector(translation),
       rotation: normalizeQuaternion(localTransform.rotation),
       scale: roundVector(localTransform.scale),
     };

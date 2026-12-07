@@ -286,12 +286,28 @@ export function chooseNativeKernel(environment = process.env) {
   return requested === undefined || requested === '' ? 'cycles' : requested;
 }
 
+export const DEFAULT_NATIVE_DISPATCH_BUDGET_MS = 8;
+
 /**
  * Whether a job keeps repeated geometry as instances: on with the "cycles" kernel, off with the legacy kernel and when
  * JS67_NATIVE_INSTANCING=off asks for flattened triangles (to compare the two, or to rule instancing out of a bug).
  */
 export function chooseNativeInstancing(environment = process.env) {
   return chooseNativeKernel(environment) === 'cycles' && environment.JS67_NATIVE_INSTANCING !== 'off';
+}
+
+/**
+ * The GPU dispatch time budget in milliseconds for interactive cycles renders (#1124), so long frames split into tiles
+ * instead of stalling the compositor. Defaults to 8 ms on the cycles kernel; `JS67_NATIVE_DISPATCH_BUDGET_MS=off` disables it.
+ */
+export function chooseNativeDispatchBudgetMs({ dispatchBudgetMs, environment = process.env, kernel = chooseNativeKernel(environment) } = {}) {
+  if (kernel !== 'cycles') return undefined;
+  if (dispatchBudgetMs !== undefined) return dispatchBudgetMs === false || dispatchBudgetMs === null ? undefined : dispatchBudgetMs;
+  const raw = environment.JS67_NATIVE_DISPATCH_BUDGET_MS;
+  if (raw === undefined || raw === '') return DEFAULT_NATIVE_DISPATCH_BUDGET_MS;
+  const trimmed = String(raw).trim().toLowerCase();
+  if (trimmed === 'off' || trimmed === '0' || trimmed === 'false') return undefined;
+  return Number(raw);
 }
 
 /**
@@ -360,9 +376,8 @@ function blendOverTime({ temporal, color, features, kernelParams, route, report 
 }
 
 /**
- * Waits one macrotask. The native addon returns each frame plane as an external ArrayBuffer whose finalizer frees the Rust
- * allocation, and V8 runs those finalizers from the event loop. A frame loop that only awaits promises never lets them
- * run, so each frame's planes pile up (about 13 MB a frame at 480 x 270) until the loop yields (codepawl/cook#34, #1211).
+ * Yields one macrotask after a native frame so older addons' external-buffer finalizers and queued UI work can run (#1211).
+ * Cook >= 0.2.1 with V8-owned TypedArrays (codepawl/cook#34) releases frame planes immediately even without yielding.
  */
 export function yieldToEventLoop() {
   return new Promise(resolve => setImmediate(resolve));
@@ -373,8 +388,11 @@ export function yieldToEventLoop() {
  * The sentence for a frame that spent seconds compiling its kernel, or undefined when it did not. Cook compiles one kernel per
  * scene variant (a scene with no emitter is a different variant from a lit one), and the first trace of a variant pays for it.
  */
-export function describeKernelCompile({ compileSeconds }) {
+export function describeKernelCompile({ compileSeconds, pipelineCache }) {
   if (!(compileSeconds >= NOTEWORTHY_COMPILE_SECONDS)) return undefined;
+  if (pipelineCache === 'cold') {
+    return `This frame spent ${compileSeconds.toFixed(1)} s compiling the kernel variant its scene needs, which is not trace time. Later frames and future runs reuse it from the on-disk pipeline cache.`;
+  }
   return `This frame spent ${compileSeconds.toFixed(1)} s compiling the kernel variant its scene needs, which is not trace time. Later frames of this job reuse it.`;
 }
 
@@ -416,7 +434,7 @@ async function displayBytes({ traced, linear, width, height, nativePost, postTra
   return toneMapToRgba8(scaled, width, height, { viewTransform: look.viewTransform, look: look.look, localToneMapping: look.localToneMapping ?? null });
 }
 
-async function traceOneFrameNative({ tracer, exported, width, height, samples, bounces, seed, denoise, denoiser, maxSeconds, noiseThreshold = 0, kernel = chooseNativeKernel(), sequence, temporal,
+async function traceOneFrameNative({ tracer, exported, width, height, samples, bounces, seed, denoise, denoiser, maxSeconds, noiseThreshold = 0, kernel = chooseNativeKernel(), dispatchBudgetMs, sequence, temporal,
   nativePost = true, viewTransform = 'aces', look = null, exposure = 1, localToneMapping = null }) {
   const started = performance.now();
   const filtersInTrace = denoise === 'atrous' && kernel === 'cycles';
@@ -424,7 +442,10 @@ async function traceOneFrameNative({ tracer, exported, width, height, samples, b
   // The GPU post stage reads the film the session resolved, so it fits only when no JavaScript step edits the film afterwards.
   const jsEditsFilm = !(denoise === 'none' || filtersInTrace) || Boolean(temporal);
   const postRequest = nativePost === false ? {} : jsEditsFilm ? { reason: 'a JavaScript denoiser or temporal blend edits the film after the trace' } : mapLookToCookPost({ viewTransform, look, exposure, localToneMapping });
-  const traceOptions = { width, height, samples, maxSeconds, kernel, noiseThreshold, ...(filtersInTrace ? { denoise: 'atrous' } : {}),
+  const chosenDispatchBudgetMs = chooseNativeDispatchBudgetMs({ dispatchBudgetMs, kernel });
+  const traceOptions = { width, height, samples, maxSeconds, kernel, noiseThreshold,
+    ...(chosenDispatchBudgetMs === undefined ? {} : { dispatchBudgetMs: chosenDispatchBudgetMs }),
+    ...(filtersInTrace ? { denoise: 'atrous' } : {}),
     ...(sequence && kernel === 'cycles' && postRequest.post ? { post: postRequest.post } : {}) };
   const { traced, route, kernelParams } = sequence && kernel === 'cycles'
     ? sequence.trace(tables, traceOptions)
@@ -436,11 +457,12 @@ async function traceOneFrameNative({ tracer, exported, width, height, samples, b
   normalizeNormals(features.normal);
   const averageSamples = traced.averageSamples ?? samples;
   const estimatedNoise = estimateRelativeNoise({ color: features.color, variance: features.variance, averageSamples });
-  const kernelCompileNote = describeKernelCompile({ compileSeconds: traced.compileSeconds });
+  const kernelCompileNote = describeKernelCompile({ compileSeconds: traced.compileSeconds, pipelineCache: traced.pipelineCache });
   const report = { width, height, samples, bounces, seed, denoised: false, denoiser: 'none', threads: 1, backend: 'native',
     gpu: traced.adapter, nativeBackend: traced.backend, nativeFeatures: traced.features, setupSeconds: traced.setupSeconds, compileSeconds: traced.compileSeconds,
     uploadSeconds: traced.uploadSeconds, accelerationBuildSeconds: traced.accelerationBuildSeconds,
     ...(traced.tracedSeconds === undefined ? {} : { gpuTraceSeconds: traced.tracedSeconds }),
+    ...(traced.pipelineCache === undefined ? {} : { pipelineCache: traced.pipelineCache }),
     ...(kernelCompileNote ? { kernelCompileNote } : {}),
     kernel, averageSamples, noiseThreshold, ...(estimatedNoise === null ? {} : { estimatedNoise }), triangles: exported.triangles, inputBytes: tableBytes(tables), ...(exported.instances === undefined ? {} : { instances: exported.instances }),
     ...(exported.instancing === undefined ? {} : { instancing: exported.instancing, instancingReason: exported.instancingReason }),
@@ -506,7 +528,8 @@ export function traceTexelsNative({ tracer, request, maxSeconds }) {
   const texels = { count: request.texelCount, points: floatsFromBase64(request.points), normals: floatsFromBase64(request.normals) };
   const traced = tracer.traceNativeTexels(decodeTables(request), texels, { samples: request.samples, maxSeconds });
   return { radiance: floatsToBase64(traced.radiance), escaped: floatsToBase64(traced.escaped), adapter: traced.adapter,
-    compileSeconds: traced.compileSeconds, tracedSeconds: traced.tracedSeconds };
+    compileSeconds: traced.compileSeconds, tracedSeconds: traced.tracedSeconds,
+    ...(traced.pipelineCache === undefined ? {} : { pipelineCache: traced.pipelineCache }) };
 }
 
 /** True for the error the native tracer raises when a trace passes its `maxSeconds`: a clean failure, not a broken adapter. */

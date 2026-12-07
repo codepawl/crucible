@@ -63,6 +63,11 @@ const OP_CASES = {
   make_face: { prelude: [{ op: 'delete', select: { tag: 'top' } }], edit: { op: 'make_face', vertices: [1, 3, 5, 7] } },
   delete_loose: { prelude: [], edit: { op: 'delete_loose' }, engineError: /no loose vertex/ },
   transform_selection: { prelude: [], edit: { op: 'transform_selection', select: { tag: 'top' }, rotation: { axis: [0, 0, 1], angle: 0.5 }, scale: [1, 2, 1], falloff: { radius: 2, curve: 'linear' } } },
+  mark_edge: { prelude: [], edit: { op: 'mark_edge', edges: { all: true }, seam: true, sharp: true, crease: 1.5, bevelWeight: 0.5 } },
+  slide: { prelude: [{ op: 'loop_cut', name: 'ring', edges: { along: [0, 1, 0] } }], edit: { op: 'slide', edges: { boundaryOf: { inside: { min: [-1, 0.01, -1], max: [1, 1, 1] } } }, factor: 0.25 } },
+  rip: { prelude: [], edit: { op: 'rip', edges: { boundaryOf: { tag: 'top' } }, offset: [0, 0.1, 0], fill: true } },
+  spin: { prelude: [], edit: { op: 'spin', select: { tag: 'top' }, center: [2, 0, 0], axis: [0, 0, 1], angle: 90, steps: 4 } },
+  connect_verts: { prelude: [], edit: { op: 'connect_verts', vertices: [0, 2] } },
 };
 
 function recipeMeshReport(edits) {
@@ -113,4 +118,132 @@ test('every type the operations topic lists is accepted by scene_apply', async c
     assert.doesNotMatch(message, /Invalid discriminator|invalid_union/i, `scene_apply refuses the listed type ${type}`);
   }
   for (const type of ['edit-mesh', 'set-mesh-stack']) assert.ok(!AGENT_SCENE_CAPABILITIES.operations.includes(type), `${type} is the mesh_edit or mesh_stack tool, not a scene_apply type`);
+});
+
+test('mesh_edit passes Bevel v2 options through to the engine and rejects unknown bevel fields', async context => {
+  const client = await connect(context);
+  await client.callTool({ name: 'scene_create', arguments: { recipe: meshRecipe([]) } });
+  const result = await client.callTool({
+    name: 'mesh_edit',
+    arguments: {
+      sessionId: SESSION_ID,
+      expectedRevision: 0,
+      geometry: 'm',
+      edits: [{
+        op: 'bevel',
+        name: 'corner',
+        affect: 'vertices',
+        verts: { all: true },
+        width: 0.15,
+        segments: 2,
+        vmeshMethod: 'cutoff',
+        markSeam: true,
+      }],
+    },
+  });
+  assert.equal(result.isError, undefined, result.content?.[0]?.text);
+  assert.ok(result.structuredContent.mesh.counts.faces > 6);
+
+  const rejected = await client.callTool({
+    name: 'mesh_edit',
+    arguments: {
+      sessionId: SESSION_ID,
+      expectedRevision: 1,
+      geometry: 'm',
+      edits: [{ op: 'bevel', width: 0.1, bogusField: true }],
+    },
+  });
+  assert.equal(rejected.isError, true);
+  assert.match(rejected.content[0].text, /remove "bogusField"/);
+});
+
+test('mesh_edit passes decimate planar/unsubdivide and remesh modes through cleanly', async context => {
+  const client = await connect(context);
+  await client.callTool({ name: 'scene_create', arguments: { recipe: meshRecipe([{ op: 'subdivide', levels: 1, crease: { all: true }, sharpness: 10 }]) } });
+  const planar = await client.callTool({
+    name: 'mesh_edit',
+    arguments: {
+      sessionId: SESSION_ID,
+      expectedRevision: 0,
+      geometry: 'm',
+      edits: [{ op: 'decimate', mode: 'planar', angleLimit: 5, delimit: ['seam'] }],
+    },
+  });
+  assert.equal(planar.isError, undefined, planar.content?.[0]?.text);
+  assert.equal(planar.structuredContent.mesh.counts.faces, 6);
+
+  const remeshed = await client.callTool({
+    name: 'mesh_edit',
+    arguments: {
+      sessionId: SESSION_ID,
+      expectedRevision: 1,
+      geometry: 'm',
+      edits: [{ op: 'remesh', mode: 'blocks', resolution: 10 }],
+    },
+  });
+  assert.equal(remeshed.isError, undefined, remeshed.content?.[0]?.text);
+  assert.ok(remeshed.structuredContent.mesh.counts.faces >= 6);
+});
+
+test('mesh_edit passes new UV pipeline, smart projection, uv_warp, and subdivide options', async context => {
+  const client = await connect(context);
+  await client.callTool({ name: 'scene_create', arguments: { recipe: meshRecipe([]) } });
+  const projected = await client.callTool({
+    name: 'mesh_edit',
+    arguments: {
+      sessionId: SESSION_ID,
+      expectedRevision: 0,
+      geometry: 'm',
+      edits: [
+        { op: 'subdivide', levels: 1, mode: 'simple', boundarySmooth: 'all' },
+        { op: 'uv_project', mode: 'smart', angleLimit: 60, shape: 'concave' },
+        { op: 'uv_warp', offset: [0.05, 0.05], scale: [0.8, 0.8] },
+      ],
+    },
+  });
+  assert.equal(projected.isError, undefined, projected.content?.[0]?.text);
+  assert.equal(projected.structuredContent.mesh.counts.faces, 24);
+});
+
+test('mesh_edit accepts sculpt brushes with falloff, mask, and symmetry and rejects invalid brush options', async context => {
+  const client = await connect(context);
+  await client.callTool({ name: 'scene_create', arguments: { recipe: meshRecipe([]) } });
+  const sculpted = await client.callTool({
+    name: 'mesh_edit',
+    arguments: {
+      sessionId: SESSION_ID,
+      expectedRevision: 0,
+      geometry: 'm',
+      edits: [
+        { op: 'subdivide', levels: 2, mode: 'simple' },
+        {
+          op: 'sculpt',
+          symmetry: ['x'],
+          strokes: [
+            { type: 'mask', center: [0, -0.5, 0], radius: 0.5, strength: 1, falloff: 'constant' },
+            { type: 'draw', center: [0, 0.5, 0], radius: 0.6, strength: 0.2, falloff: 'sphere' },
+            { type: 'grab', center: [0.5, 0, 0], radius: 0.5, strength: 0.5, delta: [0.1, 0, 0], falloff: 'linear' },
+          ],
+        },
+      ],
+    },
+  });
+  assert.equal(sculpted.isError, undefined, sculpted.content?.[0]?.text);
+  assert.ok(sculpted.structuredContent.mesh.edits[1].movedVertices > 0);
+
+  const rejected = await client.callTool({
+    name: 'mesh_edit',
+    arguments: {
+      sessionId: SESSION_ID,
+      expectedRevision: 1,
+      geometry: 'm',
+      edits: [
+        {
+          op: 'sculpt',
+          strokes: [{ type: 'draw', center: [0, 0, 0], radius: 0.5, strength: 0.2, delta: [0, 1, 0] }],
+        },
+      ],
+    },
+  });
+  assert.equal(rejected.isError, true);
 });

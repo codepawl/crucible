@@ -1122,6 +1122,11 @@ export function createStudioController({
     if (!matrix) {
       return null;
     }
+    const node = currentScene.exportRecipe().nodes.find(candidate => candidate.id === selectedNodeId);
+    if (node?.pivot) {
+      const worldPivot = vec3.transformMat4(vec3.create(), node.pivot, matrix);
+      return [worldPivot[0], worldPivot[1], worldPivot[2]];
+    }
     return [matrix[12], matrix[13], matrix[14]];
   }
 
@@ -1812,7 +1817,7 @@ export function createStudioController({
     const toolMode = dragTool;
     const selectionIds = descendantIdsOfMany(recipe.nodes, selectedNodeIds);
     const ownParts = currentScene.parts.filter(part => ownsPart(descendantIdsOf(recipe.nodes, selectedNodeId), part));
-    const sampledOwnPoints = !elementSession && snapTarget === 'vertex' && toolMode === 'translate' ? sampleVertices(ownParts, OWN_VERTEX_LIMIT) : [];
+    const sampledOwnPoints = !elementSession && (snapTarget === 'vertex' || snapTarget === 'edge') && toolMode === 'translate' ? sampleVertices(ownParts, OWN_VERTEX_LIMIT) : [];
     // An animated node shows its sampled pose, not its authored one, so with auto-key on the drag starts from what is shown.
     const authoredPose = authoredNodePose(node);
     const startPose = autoKey ? sampledNodePose(recipe, node, motionTime) : authoredPose;
@@ -1946,11 +1951,13 @@ export function createStudioController({
   // The world move that snapping a free move onto a vertex or a surface makes of it, or null when nothing is in reach: the
   // move is then left free. `freeWorldDelta` is the free move from where the drag began.
   function snappedWorldDelta(target, pixelX, pixelY, freeWorldDelta) {
-    if (dragState.elementDrag || target === 'vertex') {
+    if (dragState.elementDrag || target === 'vertex' || target === 'edge') {
       const editSources = dragState.elementDrag ? (elementSession?.snapSources?.() ?? null) : null;
       const excludedIds = dragState.elementDrag ? new Set([dragState.nodeId]) : dragState.selectionIds;
       const otherParts = currentScene.parts.filter(part => !ownsPart(excludedIds, part));
-      const ownPart = editSources ? (target === 'vertex' ? editSources.unmovedVertexPart : editSources.unmovedFacePart) : null;
+      const ownPart = editSources
+        ? (target === 'vertex' ? editSources.unmovedVertexPart : (target === 'edge' ? editSources.unmovedEdgePart : editSources.unmovedFacePart))
+        : null;
       const candidateParts = ownPart ? [...otherParts, ownPart] : otherParts;
       const resolved = resolvePointerSnapDelta({
         target,

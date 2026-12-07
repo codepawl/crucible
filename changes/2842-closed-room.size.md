@@ -1,1 +1,0 @@
-- scene:agent-scene+lazy: 471 bytes gzip for a per-ray part box test, shared world triangles and an early exit that make the closed-room test of a 255k-triangle open scene 5 to 17 times faster (446-810 ms to 27-105 ms) with the same result, which every Studio edit that changes parts pays.

@@ -1,16 +1,30 @@
 import { withPositions } from './mesh-field-edits.js';
+import { vertexGroupWeights } from './mesh-data.js';
+import { MeshBuilder } from './mesh-stack.js';
+import { invalidField } from './field-error.js';
 import { mergeByDistance } from './mesh-ops.js';
 import { triangulateFaces, splitSharpEdges } from './mesh-restructure.js';
 import { MODIFIER_OPERATIONS } from './mesh-operations.js';
-import { editField, editInteger, editAxis, editDefault } from './mesh-edit-field.js';
+import { editField, editInteger, editAxis, editBoolean, editDefault, editGroupName, editVector3 } from './mesh-edit-field.js';
 import { normalizeGeneratorEdit, GENERATOR_RUNNERS } from './mesh-generator-modifiers.js';
 import { normalizeNormalEdit, NORMAL_RUNNERS } from './mesh-normal-modifiers.js';
 import { isDeformModifier, normalizeDeformEdit, runDeformEdit } from './mesh-deform-modifiers.js';
+import { warpUv } from './mesh-uv-project.js';
+
+const VERTEX_GROUP_NAME_PATTERN = /^[A-Za-z0-9._-]{1,48}$/;
+
+function editVector2(value, index, field, { finiteNumber }) {
+  if (!Array.isArray(value) || value.length !== 2) {
+    throw editField(index, field, value, 'two numbers [u, v], such as [0.1, 0]');
+  }
+  return [finiteNumber(value[0], index, `${field}[0]`, { minimum: -1000, maximum: 1000 }), finiteNumber(value[1], index, `${field}[1]`, { minimum: -1000, maximum: 1000 })];
+}
 
 // The whole-mesh modifiers as recipe operations: validation of their fields and running them on MeshData. Smooth, cast and
 // simple_deform only move vertices; weld, triangulate and edge_split change the faces (see mesh-restructure.js).
 
 export const SIMPLE_DEFORM_MODES = Object.freeze(['twist', 'bend', 'taper', 'stretch']);
+export const CAST_SHAPES = Object.freeze(['sphere', 'cylinder', 'cuboid']);
 const AXIS_NAMES = Object.freeze({ x: 0, y: 1, z: 2 });
 export const MAX_SMOOTH_ITERATIONS = 64;
 const MINIMUM_FACTOR = 1e-7;
@@ -30,6 +44,31 @@ function normalizeSimpleDeform(edit, normalized, index, finiteNumber) {
   normalized.mode = edit.mode;
   normalized.axis = editDefault(edit.axis, 'z');
   editAxis(normalized.axis, index);
+  if (edit.limits !== undefined) {
+    if (!Array.isArray(edit.limits) || edit.limits.length !== 2) {
+      throw editField(index, 'limits', edit.limits, 'two numbers [min, max] from 0 to 1, such as [0.2, 0.8]');
+    }
+    const lowLimit = finiteNumber(edit.limits[0], index, 'limits[0]', { minimum: 0, maximum: 1 });
+    const highLimit = finiteNumber(edit.limits[1], index, 'limits[1]', { minimum: 0, maximum: 1 });
+    if (lowLimit > highLimit) {
+      throw editField(index, 'limits', edit.limits, '[min, max] with min <= max from 0 to 1', RangeError);
+    }
+    normalized.limits = [lowLimit, highLimit];
+  } else {
+    normalized.limits = [0, 1];
+  }
+  if (edit.lockAxes !== undefined) {
+    if (!Array.isArray(edit.lockAxes) || edit.lockAxes.length > 3) {
+      throw editField(index, 'lockAxes', edit.lockAxes, 'an array of axis names such as ["x", "y"]');
+    }
+    normalized.lockAxes = edit.lockAxes.map((axisName, axisIndex) => editAxis(axisName, index, `lockAxes[${axisIndex}]`));
+  } else {
+    normalized.lockAxes = [];
+  }
+  normalized.origin = editVector3(edit.origin, index, 'origin', finiteNumber, [0, 0, 0]);
+  if (edit.group !== undefined) {
+    normalized.group = editGroupName(edit.group, index);
+  }
   if (edit.mode === 'twist' || edit.mode === 'bend') {
     rejectField(edit, index, 'factor', 'angle in degrees, such as "angle": 45');
     normalized.angle = edit.angle === undefined ? 45 : finiteNumber(edit.angle, index, 'angle', { minimum: -3600, maximum: 3600 });
@@ -75,8 +114,44 @@ export function normalizeModifierEdit(edit, normalized, index, { finiteNumber, c
       normalizeSimpleDeform(edit, normalized, index, finiteNumber);
       break;
     case 'cast':
+      normalized.shape = editDefault(edit.shape, 'sphere');
+      if (!CAST_SHAPES.includes(normalized.shape)) {
+        throw editField(index, 'shape', normalized.shape, `one of ${CAST_SHAPES.join(', ')}`);
+      }
       normalized.factor = edit.factor === undefined ? 0.5 : finiteNumber(edit.factor, index, 'factor', { minimum: 0, maximum: 1 });
       normalized.size = edit.size === undefined ? 0 : finiteNumber(edit.size, index, 'size', { minimum: 0, maximum: 1e6 });
+      normalized.radius = edit.radius === undefined ? 0 : finiteNumber(edit.radius, index, 'radius', { minimum: 0, maximum: 1e6 });
+      normalized.useX = editBoolean(editDefault(edit.useX, true), index, 'useX');
+      normalized.useY = editBoolean(editDefault(edit.useY, true), index, 'useY');
+      normalized.useZ = editBoolean(editDefault(edit.useZ, true), index, 'useZ');
+      normalized.center = editVector3(edit.center, index, 'center', finiteNumber, [0, 0, 0]);
+      if (edit.group !== undefined) {
+        normalized.group = editGroupName(edit.group, index);
+      }
+      break;
+    case 'uv_warp':
+      normalized.offset = edit.offset === undefined ? [0, 0] : editVector2(edit.offset, index, 'offset', { finiteNumber });
+      normalized.scale = edit.scale === undefined
+        ? [1, 1]
+        : typeof edit.scale === 'number'
+          ? finiteNumber(edit.scale, index, 'scale', { minimum: -1000, maximum: 1000 })
+          : editVector2(edit.scale, index, 'scale', { finiteNumber });
+      normalized.rotation = edit.rotation === undefined ? 0 : finiteNumber(edit.rotation, index, 'rotation', { minimum: -3600, maximum: 3600 });
+      normalized.center = edit.center === undefined ? [0.5, 0.5] : editVector2(edit.center, index, 'center', { finiteNumber });
+      if (edit.group !== undefined) {
+        if (typeof edit.group !== 'string' || !VERTEX_GROUP_NAME_PATTERN.test(edit.group)) {
+          throw editField(index, 'group', edit.group, '1 to 48 letters, digits, dots, dashes or underscores naming a vertex group, such as "mask"');
+        }
+        normalized.group = edit.group;
+      }
+      break;
+    case 'mask':
+      if (typeof edit.group !== 'string' || !VERTEX_GROUP_NAME_PATTERN.test(edit.group)) {
+        throw editField(index, 'group', edit.group, '1 to 48 letters, digits, dots, dashes or underscores naming a vertex group, such as "mask"');
+      }
+      normalized.group = edit.group;
+      normalized.threshold = edit.threshold === undefined ? 0 : finiteNumber(edit.threshold, index, 'threshold', { minimum: 0, maximum: 1 });
+      normalized.invert = editBoolean(edit.invert, index, 'invert') ?? false;
       break;
   }
 }
@@ -110,22 +185,42 @@ function smoothPositions(mesh, { factor, iterations }) {
   return Float32Array.from(positions);
 }
 
-/** Blend vertices toward a sphere about the local origin. Radius 0 means the mean distance of all vertices. */
-function castPositions(mesh, { factor, size }) {
+/** Blend vertices toward sphere, cylinder, or cuboid about center, gated by radius, useX/useY/useZ, and vertex group. */
+function castPositions(mesh, { shape = 'sphere', factor, size, radius = 0, useX = true, useY = true, useZ = true, center = [0, 0, 0], group }) {
+  const weights = group === undefined ? null : vertexGroupWeights(mesh, group);
+  const useAxes = [useX, useY, useZ];
   const distances = new Float64Array(mesh.vertexCount);
   let total = 0;
   for (let vertex = 0; vertex < mesh.vertexCount; vertex++) {
-    distances[vertex] = Math.hypot(mesh.positions[vertex * 3], mesh.positions[vertex * 3 + 1], mesh.positions[vertex * 3 + 2]);
-    total += distances[vertex];
+    const dx = mesh.positions[vertex * 3] - center[0];
+    const dy = mesh.positions[vertex * 3 + 1] - center[1];
+    const dz = mesh.positions[vertex * 3 + 2] - center[2];
+    const metric = shape === 'cylinder'
+      ? Math.hypot(dx, dy)
+      : shape === 'cuboid'
+        ? Math.max(useX ? Math.abs(dx) : 0, useY ? Math.abs(dy) : 0, useZ ? Math.abs(dz) : 0)
+        : Math.hypot(dx, dy, dz);
+    distances[vertex] = metric;
+    total += metric;
   }
-  const radius = size > 0 ? size : total / mesh.vertexCount;
+  const targetSize = size > 0 ? size : (mesh.vertexCount > 0 ? total / mesh.vertexCount : 0);
   const positions = new Float32Array(mesh.positions);
   for (let vertex = 0; vertex < mesh.vertexCount; vertex++) {
-    if (distances[vertex] === 0) continue;
-    const toward = radius / distances[vertex];
+    const vertexWeight = weights ? weights[vertex] : 1;
+    if (vertexWeight === 0 || distances[vertex] === 0) continue;
+    const dx = mesh.positions[vertex * 3] - center[0];
+    const dy = mesh.positions[vertex * 3 + 1] - center[1];
+    const dz = mesh.positions[vertex * 3 + 2] - center[2];
+    if (radius > 0 && Math.hypot(dx, dy, dz) > radius) continue;
+    const effective = factor * vertexWeight;
+    const scale = targetSize / distances[vertex];
+    const delta = [dx, dy, dz];
+    const projected = shape === 'cylinder'
+      ? [dx * scale, dy * scale, dz]
+      : [dx * scale, dy * scale, dz * scale];
     for (let axis = 0; axis < 3; axis++) {
-      const index = vertex * 3 + axis;
-      positions[index] = mesh.positions[index] * (1 - factor) + mesh.positions[index] * toward * factor;
+      if (!useAxes[axis]) continue;
+      positions[vertex * 3 + axis] = center[axis] + delta[axis] * (1 - effective) + projected[axis] * effective;
     }
   }
   return positions;
@@ -158,27 +253,87 @@ function deformPoint(mode, [crossX, crossY, along], rate) {
   return [crossX, crossY * Math.cos(theta) + (1 - Math.cos(theta)) / rate, -(crossY - 1 / rate) * Math.sin(theta)];
 }
 
-/** Twist, bend, taper or stretch over the mesh extent along the axis. A mesh with no extent along it stays as it is. */
-function simpleDeformPositions(mesh, { mode, axis, angle, factor }) {
+/** Twist, bend, taper or stretch over the mesh extent along the axis, with optional limits, lockAxes, origin, and vertex group. */
+function simpleDeformPositions(mesh, { mode, axis, angle, factor, limits = [0, 1], lockAxes = [], origin = [0, 0, 0], group }) {
+  const weights = group === undefined ? null : vertexGroupWeights(mesh, group);
   const roles = deformRoles(mode, AXIS_NAMES[axis]);
+  const lockedSet = new Set(lockAxes.map(axisName => AXIS_NAMES[axisName]));
   let low = Infinity;
   let high = -Infinity;
   for (let vertex = 0; vertex < mesh.vertexCount; vertex++) {
-    low = Math.min(low, mesh.positions[vertex * 3 + roles[2]]);
-    high = Math.max(high, mesh.positions[vertex * 3 + roles[2]]);
+    const coordAlong = mesh.positions[vertex * 3 + roles[2]] - origin[roles[2]];
+    low = Math.min(low, coordAlong);
+    high = Math.max(high, coordAlong);
   }
   const span = high - low;
   const rate = (mode === 'twist' || mode === 'bend' ? angle * Math.PI / 180 : factor) / span;
   const positions = new Float32Array(mesh.positions);
   if (!(span > 1e-9) || (mode === 'bend' && Math.abs(rate) < MINIMUM_FACTOR)) return positions;
+  const limitMin = low + limits[0] * span;
+  const limitMax = low + limits[1] * span;
   for (let vertex = 0; vertex < mesh.vertexCount; vertex++) {
-    const point = roles.map(role => mesh.positions[vertex * 3 + role]);
-    const moved = deformPoint(mode, point, rate);
+    const vertexWeight = weights ? weights[vertex] : 1;
+    if (vertexWeight === 0) continue;
+    const relative = roles.map(role => mesh.positions[vertex * 3 + role] - origin[role]);
+    const rawAlong = relative[2];
+    const clampedAlong = Math.max(limitMin, Math.min(limitMax, rawAlong));
+    const moved = deformPoint(mode, [relative[0], relative[1], clampedAlong], rate);
+    moved[2] += rawAlong - clampedAlong;
     roles.forEach((role, position) => {
-      positions[vertex * 3 + role] = moved[position];
+      if (lockedSet.has(role)) return;
+      const target = origin[role] + moved[position];
+      positions[vertex * 3 + role] = mesh.positions[vertex * 3 + role] * (1 - vertexWeight) + target * vertexWeight;
     });
   }
   return positions;
+}
+
+/** Hide faces touching vertices outside a vertex group (or inside when `invert` is true), compacting all attribute domains. */
+function maskMesh(mesh, { group, threshold, invert }) {
+  const weights = vertexGroupWeights(mesh, group);
+  const keepVertex = new Uint8Array(mesh.vertexCount);
+  for (let vertex = 0; vertex < mesh.vertexCount; vertex++) {
+    const passes = threshold === 0 ? weights[vertex] > 0 : weights[vertex] >= threshold;
+    keepVertex[vertex] = invert ? (passes ? 0 : 1) : (passes ? 1 : 0);
+  }
+  const builder = new MeshBuilder(mesh);
+  const vertexMap = new Int32Array(mesh.vertexCount).fill(-1);
+  let keptFaces = 0;
+  for (let face = 0; face < mesh.faceCount; face++) {
+    const start = mesh.faceOffsets[face];
+    const end = mesh.faceOffsets[face + 1];
+    let keepFace = true;
+    for (let corner = start; corner < end; corner++) {
+      if (!keepVertex[mesh.cornerVertices[corner]]) {
+        keepFace = false;
+        break;
+      }
+    }
+    if (!keepFace) continue;
+    const vertices = [];
+    const sourceCorners = [];
+    const sourceEdges = [];
+    for (let corner = start; corner < end; corner++) {
+      const vertex = mesh.cornerVertices[corner];
+      if (vertexMap[vertex] === -1) {
+        vertexMap[vertex] = builder.addVertex(
+          mesh.positions[vertex * 3],
+          mesh.positions[vertex * 3 + 1],
+          mesh.positions[vertex * 3 + 2],
+          vertex,
+        );
+      }
+      vertices.push(vertexMap[vertex]);
+      sourceCorners.push(corner);
+      sourceEdges.push(mesh.cornerEdges[corner]);
+    }
+    builder.addFace(vertices, { sourceFace: face, sourceCorners, sourceEdges });
+    keptFaces++;
+  }
+  if (keptFaces === 0) {
+    throw invalidField('threshold', threshold, `a threshold for group "${group}" that leaves at least one face (0 faces left; lower threshold or set invert: true)`, RangeError);
+  }
+  return { mesh: builder.build(), result: { keptFaces, removedFaces: mesh.faceCount - keptFaces } };
 }
 
 /** Run a modifier edit. Returns { mesh, result } where result holds the counts to report. */
@@ -194,10 +349,10 @@ export function registerModifierRunner(operation, runner) {
   REGISTERED_RUNNERS[operation] = runner;
 }
 
-export function runModifierEdit(mesh, edit, { maxVertices, maxFaces, resolveJoinMesh }) {
+export function runModifierEdit(mesh, edit, { maxVertices, maxFaces, resolveJoinMesh, resolveCutter, transformMesh }) {
   if (Object.hasOwn(GENERATOR_RUNNERS, edit.op)) return GENERATOR_RUNNERS[edit.op](mesh, edit, { maxVertices, maxFaces });
-  if (Object.hasOwn(NORMAL_RUNNERS, edit.op)) return { mesh: NORMAL_RUNNERS[edit.op](mesh, edit), result: {} };
-  if (Object.hasOwn(REGISTERED_RUNNERS, edit.op)) return REGISTERED_RUNNERS[edit.op](mesh, edit, { maxVertices, maxFaces, resolveJoinMesh });
+  if (Object.hasOwn(NORMAL_RUNNERS, edit.op)) return NORMAL_RUNNERS[edit.op](mesh, edit);
+  if (Object.hasOwn(REGISTERED_RUNNERS, edit.op)) return REGISTERED_RUNNERS[edit.op](mesh, edit, { maxVertices, maxFaces, resolveJoinMesh, resolveCutter, transformMesh });
   if (isDeformModifier(edit.op)) return runDeformEdit(mesh, edit);
   switch (edit.op) {
     case 'weld': {
@@ -218,6 +373,12 @@ export function runModifierEdit(mesh, edit, { maxVertices, maxFaces, resolveJoin
       return { mesh: withPositions(mesh, castPositions(mesh, edit)), result: {} };
     case 'simple_deform':
       return { mesh: withPositions(mesh, simpleDeformPositions(mesh, edit)), result: {} };
+    case 'uv_warp': {
+      const outcome = warpUv(mesh, edit);
+      return { mesh: outcome.mesh, result: { warpedCorners: outcome.warpedCorners } };
+    }
+    case 'mask':
+      return maskMesh(mesh, edit);
   }
   throw new TypeError(`Not a modifier: ${edit.op}`);
 }

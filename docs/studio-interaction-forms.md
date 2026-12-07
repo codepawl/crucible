@@ -40,7 +40,7 @@ Pick the form by how a person reaches the feature:
 | Move | tool + operator | `tool:translate`, `src/studio-keymap.js:22`, `src/studio.js:1935`, `src/studio.js:4660` | The rail tool shows handles. The G key is the same action as an operator: it picks the object up under the pointer with no handle to aim at. |
 | Rotate | tool + operator | `tool:rotate`, `src/studio-keymap.js:23` | Same as Move: handles from the tool, a held phase from the R key. |
 | Scale | tool + operator | `tool:scale`, `src/studio-keymap.js:24` | Same as Move: handles from the tool, a held phase from the S key. |
-| Snapping | toggle + setting | the magnet on the rail, Shift+Tab, `src/studio-snapping.js` | A state every transform obeys; the target (Increment, Vertex, Face) is a setting of that state. |
+| Snapping | toggle + setting | the magnet on the rail, Shift+Tab, `src/studio-snapping.js` | A state every transform obeys; the target (Increment, Vertex, Edge, Face) is a setting of that state. |
 | Add primitive | operator | `src/studio.js:1375` | One action that drops a shape in at a default size. |
 | Add menu | operator | `src/studio-keymap.js:26`, `src/studio-templates.js:5` | Shift+A and the rail button open the same menu of eight mesh shapes, 3D text and three lights. |
 | Measure readout | panel | `src/studio.js:2064` | The size of the selected object is a value to read, so it sits in a panel and owns no pointer. |
@@ -81,10 +81,12 @@ Pick the form by how a person reaches the feature:
 
 | Studio feature | Form | Where | Reason |
 | --- | --- | --- | --- |
-| Move picked vertices, edges and faces | tool | `src/studio-mesh-edit.js:562`, `src/studio.js:1943` | The Move tool shows handles on the pick and owns the pointer, the same tool as in object mode. At most 19 loose vertices at a time. |
+| Move picked vertices, edges and faces | tool | `src/studio-mesh-edit.js:562`, `src/studio.js:1943` | The Move tool shows handles on the pick and owns the pointer, the same tool as in object mode. Up to 4,096 vertices at a time. |
 | Proportional editing | toggle | `src/studio-proportional.js:36`, `src/studio.js:4706`, `src/studio-keymap.js:65` | A state the held move obeys: O or the rail button turns it on, a popover sets the falloff curve and size, and the wheel sets the size while a move is held. It is not a tool of its own. |
 | Make face or edge, fill, grid fill, bridge, subdivide, symmetrize | operator | `F`, right click or Mesh tools menu; `src/studio-mesh-tools.js`, `src/studio-mesh-menus.js` | Single topology actions on the selection (or the whole mesh for Symmetrize) that write one edit-log entry and one undo step. |
 | Bevel and loop cut | operator | `Ctrl+B`, `Ctrl+R`, Mesh tools menu; `src/studio-mesh-bevel-loop.js` | Interactive operators in edit mode: Bevel sets width by pointer drag and segments by wheel or `+` / `-`, Loop cut picks an edge ring on hover, sets cuts by wheel or `+` / `-` and slides on click, each writing one edit-log entry and one undo step. |
+| Slide, knife, crease, seam, sharp, connect, rip, recalculate normals | operator | `Shift+V` / `GG`, `K`, `Shift+E`, `J`, `V`, `Shift+N`, Mesh tools menu; `src/studio-mesh-tools.js`, `src/studio-mesh-bevel-loop.js` | Hard-surface editing operators in edit mode: Slide and Knife run an interactive viewport preview phase (`Z` flips cut-through on Knife), and the edge or face commands act once on the selection, each writing one edit-log entry and one undo step. |
+| Sculpt mode | mode | `B` in normal mode, `src/studio-sculpt-mode.js` | Changes how the viewport edits the selected object: pointer drags paint live brush strokes (`draw`, `clay`, `inflate`, `smooth`, `grab`, `pinch`, `crease`, `flatten`, `scrape`, `mask`) with a floating brush bar and commit each stroke as one atomic edit-log entry and undo step. |
 
 ## Panels, animation and keys
 

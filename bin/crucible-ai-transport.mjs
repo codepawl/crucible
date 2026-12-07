@@ -1,0 +1,1512 @@
+// Dual-protocol AI transport (Anthropic Messages + OpenAI Chat Completions), retry, and failover for `crucible agent`.
+import {
+  AuthExpiredError,
+  getValidAccessToken,
+  isPromoSuppressed,
+} from './crucible-auth.mjs';
+import {
+  MANAGED_MODEL_ALIASES,
+  buildAttributionHeaders,
+  resolveRouteApiKey,
+} from './crucible-ai-providers.mjs';
+
+export const DEFAULT_EXTERNAL_SYSTEM_PROMPT = [
+  'You are a Crucible 3D scene authoring agent operating over MCP tools.',
+  'Inspect capabilities with `scene_capabilities` when a recipe field is uncertain, build or edit geometry/materials/nodes with `scene_create`, `scene_apply`, and `mesh_edit`, and verify visuals with `scene_look` or `scene_review`.',
+  'Always preserve valid `crucible.scene` recipe structure and concise final status.',
+].join(' ');
+
+export const MAX_RETRIES_PER_ROUTE = 2;
+export const MAX_RETRY_DELAY_MS = 15 * 1000;
+export const BASE_RETRY_DELAY_MS = 350;
+export const REQUEST_TIMEOUT_MS = 120 * 1000;
+export const VALID_EFFORT_LEVELS = Object.freeze(['low', 'medium', 'high']);
+
+const RETRYABLE_HTTP_STATUS = new Set([408, 429, 500, 502, 503, 504]);
+const VISION_REJECTION_PATTERN = /(image|vision|image_url|multimodal)/i;
+const SSE_CONTENT_TYPE_PATTERN = /text\/event-stream/i;
+
+function isPlainObject(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function collapsePrefixItems(prefixItems) {
+  const seen = new Set();
+  const variants = [];
+  for (const element of prefixItems) {
+    const clean = sanitizeSchemaForOpenAi(element);
+    const key = JSON.stringify(clean);
+    if (!seen.has(key)) {
+      seen.add(key);
+      variants.push(clean);
+    }
+  }
+  if (variants.length === 0) {
+    return { type: 'number' };
+  }
+  return variants.length === 1 ? variants[0] : { anyOf: variants };
+}
+
+/** Recursively sanitize a JSON Schema for strict OpenAI Chat Completions tool validators. */
+export function sanitizeSchemaForOpenAi(schemaNode) {
+  if (!isPlainObject(schemaNode)) {
+    return { type: 'object', properties: {} };
+  }
+  const output = {};
+  for (const [key, value] of Object.entries(schemaNode)) {
+    if (key === '$schema') {
+      continue;
+    }
+    if (key === 'prefixItems' && Array.isArray(value)) {
+      if (!('items' in schemaNode)) {
+        output.items = collapsePrefixItems(value);
+      }
+      continue;
+    }
+    if (key === 'properties' && isPlainObject(value)) {
+      const cleanedProperties = {};
+      for (const [propertyName, propertySchema] of Object.entries(value)) {
+        cleanedProperties[propertyName] = sanitizeSchemaForOpenAi(propertySchema);
+      }
+      output.properties = cleanedProperties;
+      continue;
+    }
+    if (key === 'items') {
+      output.items = Array.isArray(value)
+        ? collapsePrefixItems(value)
+        : sanitizeSchemaForOpenAi(value);
+      continue;
+    }
+    if ((key === 'anyOf' || key === 'oneOf' || key === 'allOf') && Array.isArray(value)) {
+      output[key] = value.map(variant => sanitizeSchemaForOpenAi(variant));
+      continue;
+    }
+    if ((key === '$defs' || key === 'definitions') && isPlainObject(value)) {
+      const cleanedDefinitions = {};
+      for (const [defName, defSchema] of Object.entries(value)) {
+        cleanedDefinitions[defName] = sanitizeSchemaForOpenAi(defSchema);
+      }
+      output[key] = cleanedDefinitions;
+      continue;
+    }
+    output[key] = value;
+  }
+  const hasSchemaShape = Boolean(
+    output.type
+    || output.$ref
+    || output.anyOf
+    || output.oneOf
+    || output.allOf
+    || output.enum
+    || 'const' in output
+    || output.not,
+  );
+  if (!hasSchemaShape) {
+    output.type = 'object';
+    if (!output.properties) {
+      output.properties = {};
+    }
+  } else if (output.type === 'object' && !output.properties && !output.additionalProperties) {
+    output.properties = {};
+  }
+  return output;
+}
+
+/** Convert MCP tool schemas into OpenAI Chat Completions function tool definitions. */
+export function toOpenAiToolDefinitions(mcpTools) {
+  const list = Array.isArray(mcpTools) ? mcpTools : [];
+  return list
+    .filter(tool => tool && typeof tool.name === 'string')
+    .map(tool => ({
+      type: 'function',
+      function: {
+        name: tool.name,
+        description: typeof tool.description === 'string' ? tool.description : '',
+        parameters: sanitizeSchemaForOpenAi(tool.inputSchema),
+      },
+    }));
+}
+
+function joinTextBlocks(blocks, fallbackText = '') {
+  const texts = (Array.isArray(blocks) ? blocks : [])
+    .filter(block => block?.type === 'text' && typeof block.text === 'string')
+    .map(block => block.text);
+  return texts.length > 0 ? texts.join('\n') : fallbackText;
+}
+
+function extractImageDataUrls(blocks) {
+  const images = [];
+  for (const block of Array.isArray(blocks) ? blocks : []) {
+    if (block?.type === 'image' && block.source?.type === 'base64' && typeof block.source.data === 'string') {
+      const mediaType = typeof block.source.media_type === 'string' && block.source.media_type
+        ? block.source.media_type
+        : 'image/png';
+      images.push({
+        type: 'image_url',
+        image_url: { url: `data:${mediaType};base64,${block.source.data}` },
+      });
+    }
+  }
+  return images;
+}
+
+/**
+ * Translate canonical Anthropic-shaped conversation history into OpenAI Chat Completions messages,
+ * forwarding tool calls, tool results, and optional base64 images.
+ */
+export function convertMessagesToOpenAi(anthropicMessages, {
+  systemPrompt = DEFAULT_EXTERNAL_SYSTEM_PROMPT,
+  includeVision = true,
+} = {}) {
+  const output = [];
+  if (typeof systemPrompt === 'string' && systemPrompt.trim()) {
+    output.push({ role: 'system', content: systemPrompt.trim() });
+  }
+  for (const message of Array.isArray(anthropicMessages) ? anthropicMessages : []) {
+    if (!message || typeof message !== 'object') {
+      continue;
+    }
+    if (message.role === 'user') {
+      if (typeof message.content === 'string') {
+        output.push({ role: 'user', content: message.content });
+        continue;
+      }
+      const blocks = Array.isArray(message.content) ? message.content : [];
+      const toolResults = blocks.filter(block => block?.type === 'tool_result');
+      const otherBlocks = blocks.filter(block => block?.type !== 'tool_result');
+      const attachedImages = [];
+
+      for (const resultBlock of toolResults) {
+        const innerBlocks = Array.isArray(resultBlock.content) ? resultBlock.content : [];
+        const fallback = resultBlock.is_error ? 'Tool execution failed.' : 'OK';
+        output.push({
+          role: 'tool',
+          tool_call_id: resultBlock.tool_use_id,
+          content: joinTextBlocks(innerBlocks, fallback),
+        });
+        if (includeVision) {
+          attachedImages.push(...extractImageDataUrls(innerBlocks));
+        }
+      }
+
+      if (attachedImages.length > 0) {
+        output.push({
+          role: 'user',
+          content: [
+            { type: 'text', text: 'Rendered view(s) returned by the tool call above:' },
+            ...attachedImages,
+          ],
+        });
+      }
+
+      if (otherBlocks.length > 0) {
+        const imageParts = includeVision ? extractImageDataUrls(otherBlocks) : [];
+        const text = joinTextBlocks(otherBlocks, '');
+        if (imageParts.length > 0) {
+          const contentParts = [];
+          if (text) {
+            contentParts.push({ type: 'text', text });
+          }
+          contentParts.push(...imageParts);
+          output.push({ role: 'user', content: contentParts });
+        } else if (text) {
+          output.push({ role: 'user', content: text });
+        }
+      }
+      continue;
+    }
+
+    if (message.role === 'assistant') {
+      if (typeof message.content === 'string') {
+        output.push({ role: 'assistant', content: message.content });
+        continue;
+      }
+      const blocks = Array.isArray(message.content) ? message.content : [];
+      const textParts = blocks
+        .filter(block => block?.type === 'text' && typeof block.text === 'string')
+        .map(block => block.text)
+        .filter(Boolean);
+      const toolCalls = blocks
+        .filter(block => block?.type === 'tool_use')
+        .map(block => ({
+          id: block.id,
+          type: 'function',
+          function: {
+            name: block.name,
+            arguments: typeof block.rawArguments === 'string'
+              ? block.rawArguments
+              : JSON.stringify(block.input ?? {}),
+          },
+        }));
+      const assistantMessage = {
+        role: 'assistant',
+        content: textParts.length > 0 ? textParts.join('\n\n') : null,
+      };
+      if (toolCalls.length > 0) {
+        assistantMessage.tool_calls = toolCalls;
+      }
+      output.push(assistantMessage);
+    }
+  }
+  return output;
+}
+
+/** Extract normalized token usage from either Anthropic or OpenAI usage objects. */
+export function emptyTokenUsage() {
+  return {
+    inputTokens: 0,
+    outputTokens: 0,
+    cacheReadTokens: 0,
+    cacheCreationTokens: 0,
+  };
+}
+
+/** Add one turn's token usage into a running session total. */
+export function addTokenUsage(target, increment) {
+  if (!increment) {
+    return target;
+  }
+  target.inputTokens += increment.inputTokens ?? 0;
+  target.outputTokens += increment.outputTokens ?? 0;
+  target.cacheReadTokens += increment.cacheReadTokens ?? 0;
+  target.cacheCreationTokens += increment.cacheCreationTokens ?? 0;
+  return target;
+}
+
+/** Extract a non-negative finite gateway-reported USD cost from a provider `usage` object, or null when absent. */
+export function extractGatewayCostUsd(usage) {
+  if (!isPlainObject(usage)) {
+    return null;
+  }
+  const rawCost = usage.cost ?? usage.total_cost;
+  if (rawCost === null || rawCost === undefined || rawCost === '') {
+    return null;
+  }
+  const parsed = Number(rawCost);
+  if (!Number.isFinite(parsed) || parsed < 0) {
+    return null;
+  }
+  return Number(parsed.toFixed(6));
+}
+
+function parseNonNegativeRate(rawValue) {
+  if (rawValue === null || rawValue === undefined || rawValue === '') {
+    return null;
+  }
+  const parsed = Number(rawValue);
+  if (!Number.isFinite(parsed) || parsed < 0) {
+    return null;
+  }
+  return parsed;
+}
+
+/**
+ * Normalize OpenRouter/gateway per-token pricing (`prompt`, `completion`) into both per-token and per-1M-token USD rates.
+ * Returns null if pricing fields are absent or invalid.
+ */
+export function normalizeModelPricing(rawPricing) {
+  if (!isPlainObject(rawPricing)) {
+    return null;
+  }
+  const rawPrompt = rawPricing.prompt ?? rawPricing.promptPerToken;
+  const rawCompletion = rawPricing.completion ?? rawPricing.completionPerToken;
+  const promptProvided = rawPrompt !== undefined && rawPrompt !== null && rawPrompt !== '';
+  const completionProvided = rawCompletion !== undefined && rawCompletion !== null && rawCompletion !== '';
+  const promptPerToken = parseNonNegativeRate(rawPrompt);
+  const completionPerToken = parseNonNegativeRate(rawCompletion);
+  if ((promptProvided && promptPerToken === null) || (completionProvided && completionPerToken === null)) {
+    return null;
+  }
+  if (promptPerToken === null && completionPerToken === null) {
+    return null;
+  }
+  const resolvedPrompt = promptPerToken ?? 0;
+  const resolvedCompletion = completionPerToken ?? 0;
+  return {
+    promptPerToken: resolvedPrompt,
+    completionPerToken: resolvedCompletion,
+    promptPerMillionUsd: Number((resolvedPrompt * 1_000_000).toFixed(4)),
+    completionPerMillionUsd: Number((resolvedCompletion * 1_000_000).toFixed(4)),
+  };
+}
+
+/** Format normalized per-1M pricing (`{ inputUsd, outputUsd }` or `normalizeModelPricing` result) for CLI output. */
+export function formatPricingPerMillion(pricing) {
+  if (!isPlainObject(pricing)) {
+    return '';
+  }
+  const inputUsd = parseNonNegativeRate(pricing.inputUsd ?? pricing.promptPerMillionUsd);
+  const outputUsd = parseNonNegativeRate(pricing.outputUsd ?? pricing.completionPerMillionUsd);
+  if (inputUsd === null || outputUsd === null) {
+    return '';
+  }
+  if (inputUsd === 0 && outputUsd === 0) {
+    return '[free]';
+  }
+  return `$${inputUsd}/M in, $${outputUsd}/M out`;
+}
+
+/** Estimate token cost in USD from normalized token usage and model pricing, or null when unavailable. */
+export function estimateUsageCostUsd(usage, rawPricing) {
+  const pricing = normalizeModelPricing(rawPricing);
+  if (!pricing || !isPlainObject(usage)) {
+    return null;
+  }
+  const inputTokens = Math.max(0, Number(usage.inputTokens ?? 0) || 0);
+  const outputTokens = Math.max(0, Number(usage.outputTokens ?? 0) || 0);
+  const inputUsd = inputTokens * pricing.promptPerToken;
+  const outputUsd = outputTokens * pricing.completionPerToken;
+  return {
+    inputUsd: Number(inputUsd.toFixed(6)),
+    outputUsd: Number(outputUsd.toFixed(6)),
+    totalUsd: Number((inputUsd + outputUsd).toFixed(6)),
+    currency: 'USD',
+  };
+}
+
+/** Normalize an Anthropic `/v1/messages` response into Crucible's canonical turn shape. */
+export function normalizeAnthropicResponse(payload) {
+  const usage = payload?.usage ?? {};
+  return {
+    id: payload?.id ?? null,
+    role: 'assistant',
+    model: payload?.model ?? null,
+    stopReason: payload?.stop_reason ?? 'end_turn',
+    content: Array.isArray(payload?.content) ? payload.content : [],
+    malformedToolCalls: [],
+    reportedCostUsd: extractGatewayCostUsd(usage),
+    usage: {
+      inputTokens: Number(usage.input_tokens ?? 0) || 0,
+      outputTokens: Number(usage.output_tokens ?? 0) || 0,
+      cacheReadTokens: Number(usage.cache_read_input_tokens ?? 0) || 0,
+      cacheCreationTokens: Number(usage.cache_creation_input_tokens ?? 0) || 0,
+    },
+  };
+}
+
+function extractOpenAiMessageText(messageContent) {
+  if (typeof messageContent === 'string') {
+    return messageContent;
+  }
+  if (!Array.isArray(messageContent)) {
+    return '';
+  }
+  return messageContent
+    .filter(part => part?.type === 'text' && typeof part.text === 'string')
+    .map(part => part.text)
+    .join('\n\n');
+}
+
+/** Normalize an OpenAI `/chat/completions` response into Crucible's canonical turn shape. */
+export function normalizeOpenAiResponse(payload) {
+  const choice = Array.isArray(payload?.choices) ? payload.choices[0] : null;
+  const message = choice?.message ?? {};
+  const content = [];
+  const malformedToolCalls = [];
+
+  const text = extractOpenAiMessageText(message.content);
+  if (text.trim()) {
+    content.push({ type: 'text', text });
+  }
+
+  const rawToolCalls = Array.isArray(message.tool_calls) ? message.tool_calls : [];
+  for (let index = 0; index < rawToolCalls.length; index += 1) {
+    const toolCall = rawToolCalls[index];
+    if (!toolCall || typeof toolCall !== 'object') {
+      continue;
+    }
+    const callId = typeof toolCall.id === 'string' && toolCall.id ? toolCall.id : `call_${index + 1}`;
+    const toolName = toolCall.function?.name;
+    const rawArguments = toolCall.function?.arguments;
+    if (typeof toolName !== 'string' || !toolName) {
+      continue;
+    }
+
+    let parsedInput = {};
+    let parseError = null;
+    if (typeof rawArguments === 'string' && rawArguments.trim()) {
+      try {
+        const candidate = JSON.parse(rawArguments);
+        if (!isPlainObject(candidate)) {
+          parseError = 'Tool arguments JSON must decode to a JSON object.';
+        } else {
+          parsedInput = candidate;
+        }
+      } catch (error) {
+        parseError = `Invalid JSON in tool arguments: ${error.message}`;
+      }
+    } else if (isPlainObject(rawArguments)) {
+      parsedInput = rawArguments;
+    }
+
+    if (parseError) {
+      malformedToolCalls.push({
+        id: callId,
+        name: toolName,
+        rawArguments: String(rawArguments ?? ''),
+        parseError,
+      });
+      content.push({
+        type: 'tool_use',
+        id: callId,
+        name: toolName,
+        input: {},
+        rawArguments: String(rawArguments ?? ''),
+        malformed: true,
+        parseError,
+      });
+    } else {
+      content.push({
+        type: 'tool_use',
+        id: callId,
+        name: toolName,
+        input: parsedInput,
+      });
+    }
+  }
+
+  let stopReason = choice?.finish_reason ?? 'end_turn';
+  if (stopReason === 'tool_calls' || rawToolCalls.length > 0) {
+    stopReason = 'tool_use';
+  } else if (stopReason === 'stop') {
+    stopReason = 'end_turn';
+  } else if (stopReason === 'length') {
+    stopReason = 'max_tokens';
+  }
+
+  const usage = payload?.usage ?? {};
+  const promptDetails = usage.prompt_tokens_details ?? {};
+  return {
+    id: payload?.id ?? null,
+    role: 'assistant',
+    model: payload?.model ?? null,
+    stopReason,
+    content,
+    malformedToolCalls,
+    reportedCostUsd: extractGatewayCostUsd(usage),
+    usage: {
+      inputTokens: Number(usage.prompt_tokens ?? usage.input_tokens ?? 0) || 0,
+      outputTokens: Number(usage.completion_tokens ?? usage.output_tokens ?? 0) || 0,
+      cacheReadTokens: Number(promptDetails.cached_tokens ?? 0) || 0,
+      cacheCreationTokens: 0,
+    },
+  };
+}
+
+async function readErrorPayload(response) {
+  const rawText = await response.text().catch(() => '');
+  if (!rawText) {
+    return { message: `HTTP ${response.status}`, payload: null };
+  }
+  try {
+    const parsed = JSON.parse(rawText);
+    const message = parsed?.error?.message ?? parsed?.message ?? parsed?.error ?? `HTTP ${response.status}`;
+    return { message: typeof message === 'string' ? message : JSON.stringify(message), payload: parsed };
+  } catch {
+    return { message: rawText.slice(0, 300), payload: null };
+  }
+}
+
+export function computeRetryDelayMs(responseHeaders, attemptIndex) {
+  const retryAfter = responseHeaders?.get?.('retry-after');
+  if (retryAfter) {
+    const seconds = Number(retryAfter);
+    if (Number.isFinite(seconds) && seconds >= 0) {
+      return Math.min(MAX_RETRY_DELAY_MS, Math.round(seconds * 1000));
+    }
+    const timestamp = Date.parse(retryAfter);
+    if (Number.isFinite(timestamp)) {
+      const delta = timestamp - Date.now();
+      if (delta > 0) {
+        return Math.min(MAX_RETRY_DELAY_MS, delta);
+      }
+    }
+  }
+  return Math.min(MAX_RETRY_DELAY_MS, BASE_RETRY_DELAY_MS * (2 ** attemptIndex));
+}
+
+function normalizeModelListItem(entry) {
+  if (typeof entry === 'string') {
+    return { id: entry, free: false, pricing: null, pricingPerMillion: null, contextLength: null };
+  }
+  if (!isPlainObject(entry) || typeof entry.id !== 'string') {
+    return null;
+  }
+  const pricing = isPlainObject(entry.pricing) ? entry.pricing : null;
+  const normalizedPricing = normalizeModelPricing(pricing);
+  const pricingPerMillion = normalizedPricing
+    ? {
+        inputUsd: normalizedPricing.promptPerMillionUsd,
+        outputUsd: normalizedPricing.completionPerMillionUsd,
+      }
+    : null;
+  const free = Boolean(entry.free)
+    || (normalizedPricing !== null && normalizedPricing.promptPerToken === 0 && normalizedPricing.completionPerToken === 0);
+  const contextLength = typeof entry.context_length === 'number'
+    ? entry.context_length
+    : typeof entry.contextLength === 'number'
+      ? entry.contextLength
+      : null;
+  return {
+    id: entry.id,
+    free,
+    pricing,
+    pricingPerMillion,
+    contextLength,
+  };
+}
+
+/** Fetch available models for a configured or built-in provider route without leaking credentials. */
+export async function fetchProviderModels(route, {
+  environment = process.env,
+  storeOptions = {},
+  fetchImplementation = fetch,
+  now = Date.now,
+  clientVersion = '0.24.0',
+} = {}) {
+  if (route.managedProxy) {
+    const aliasModels = Object.entries(MANAGED_MODEL_ALIASES).map(([alias, targetId]) => ({
+      id: alias,
+      targetId,
+      free: false,
+      pricing: null,
+      pricingPerMillion: null,
+      contextLength: null,
+    }));
+    let tokenResult = null;
+    try {
+      tokenResult = await getValidAccessToken({
+        environment,
+        storeOptions: { environment, ...storeOptions },
+        fetchImplementation,
+        now,
+      });
+    } catch {
+      tokenResult = null;
+    }
+    if (!tokenResult?.token) {
+      return { provider: route.name, models: aliasModels, source: 'aliases' };
+    }
+    try {
+      const response = await fetchImplementation(`${tokenResult.proxyUrl}/v1/models`, {
+        method: 'GET',
+        headers: {
+          authorization: `Bearer ${tokenResult.token}`,
+          accept: 'application/json',
+        },
+        signal: AbortSignal.timeout(10 * 1000),
+      });
+      if (!response.ok) {
+        return { provider: route.name, models: aliasModels, source: 'aliases' };
+      }
+      const payload = await response.json();
+      const rawItems = Array.isArray(payload?.data)
+        ? payload.data
+        : Array.isArray(payload?.models)
+          ? payload.models
+          : [];
+      const remoteModels = rawItems.map(normalizeModelListItem).filter(Boolean);
+      return {
+        provider: route.name,
+        models: remoteModels.length > 0 ? remoteModels : aliasModels,
+        source: remoteModels.length > 0 ? 'remote' : 'aliases',
+      };
+    } catch {
+      return { provider: route.name, models: aliasModels, source: 'aliases' };
+    }
+  }
+
+  const headers = {
+    accept: 'application/json',
+    ...buildAttributionHeaders(route, clientVersion),
+    ...(route.headers ?? {}),
+  };
+  if (route.auth !== 'none') {
+    const apiKey = resolveRouteApiKey(route, environment);
+    if (!apiKey) {
+      throw new Error(`Missing API key for provider "${route.name}". Set environment variable ${route.apiKeyEnv}.`);
+    }
+    if (route.auth === 'anthropic-key') {
+      headers['x-api-key'] = apiKey;
+      headers['anthropic-version'] = '2023-06-01';
+    } else {
+      headers.authorization = `Bearer ${apiKey}`;
+    }
+  }
+
+  const response = await fetchImplementation(`${route.baseUrl}/models`, {
+    method: 'GET',
+    headers,
+    signal: AbortSignal.timeout(15 * 1000),
+  });
+  if (!response.ok) {
+    const errorInfo = await readErrorPayload(response);
+    throw new Error(`Provider "${route.name}" /models error (${response.status}): ${errorInfo.message}`);
+  }
+  const payload = await response.json();
+  const rawItems = Array.isArray(payload?.data)
+    ? payload.data
+    : Array.isArray(payload?.models)
+      ? payload.models
+      : [];
+  return {
+    provider: route.name,
+    models: rawItems.map(normalizeModelListItem).filter(Boolean),
+    source: 'remote',
+  };
+}
+
+export function createAbortError(message = 'Operation aborted.') {
+  const abortError = new Error(message);
+  abortError.name = 'AbortError';
+  abortError.code = 'ABORT_ERR';
+  abortError.category = 'aborted';
+  return abortError;
+}
+
+function combineAbortSignals(userSignal, timeoutMs) {
+  const timeoutSignal = AbortSignal.timeout(timeoutMs);
+  if (!userSignal) {
+    return timeoutSignal;
+  }
+  return typeof AbortSignal.any === 'function'
+    ? AbortSignal.any([userSignal, timeoutSignal])
+    : userSignal;
+}
+
+function isUserAbort(error, userSignal) {
+  return Boolean(userSignal?.aborted || error?.category === 'aborted' || error?.code === 'ABORT_ERR');
+}
+
+function defaultSleep(delayMs, signal) {
+  if (signal?.aborted) {
+    return Promise.reject(createAbortError());
+  }
+  return new Promise((resolveDelay, rejectDelay) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      rejectDelay(createAbortError());
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener?.('abort', onAbort);
+      resolveDelay();
+    }, delayMs);
+    timer.unref?.();
+    signal?.addEventListener?.('abort', onAbort, { once: true });
+  });
+}
+
+function parseSseBlock(blockText) {
+  let eventName = '';
+  const dataLines = [];
+  for (const rawLine of blockText.split(/\r?\n/)) {
+    if (!rawLine || rawLine.startsWith(':')) {
+      continue;
+    }
+    const colonIndex = rawLine.indexOf(':');
+    const fieldName = colonIndex === -1 ? rawLine : rawLine.slice(0, colonIndex);
+    const fieldValue = colonIndex === -1 ? '' : rawLine.slice(colonIndex + 1).replace(/^ /, '');
+    if (fieldName === 'event') {
+      eventName = fieldValue;
+    } else if (fieldName === 'data') {
+      dataLines.push(fieldValue);
+    }
+  }
+  if (dataLines.length === 0) {
+    return null;
+  }
+  return { event: eventName || 'message', data: dataLines.join('\n') };
+}
+
+/** Decode a UTF-8 `ReadableStream` of Server-Sent Events into `{ event, data }` records. */
+export async function* readSseEvents(responseBody) {
+  if (!responseBody || typeof responseBody[Symbol.asyncIterator] !== 'function') {
+    return;
+  }
+  const decoder = new TextDecoder();
+  let buffer = '';
+  const delimiterPattern = /\r?\n\r?\n/;
+
+  for await (const rawChunk of responseBody) {
+    buffer += typeof rawChunk === 'string'
+      ? rawChunk
+      : decoder.decode(rawChunk, { stream: true });
+    let match = delimiterPattern.exec(buffer);
+    while (match) {
+      const blockText = buffer.slice(0, match.index);
+      buffer = buffer.slice(match.index + match[0].length);
+      const parsed = parseSseBlock(blockText);
+      if (parsed) {
+        yield parsed;
+      }
+      match = delimiterPattern.exec(buffer);
+    }
+  }
+  buffer += decoder.decode();
+  if (buffer.trim()) {
+    const trailing = parseSseBlock(buffer);
+    if (trailing) {
+      yield trailing;
+    }
+  }
+}
+
+function finalizeAnthropicStreamBlock(slot) {
+  if (slot.type !== 'tool_use') {
+    return { type: 'text', text: slot.text };
+  }
+  if (!slot.rawJson.trim()) {
+    return {
+      type: 'tool_use',
+      id: slot.id,
+      name: slot.name,
+      input: slot.input ?? {},
+    };
+  }
+  try {
+    const candidate = JSON.parse(slot.rawJson);
+    if (!isPlainObject(candidate)) {
+      return {
+        type: 'tool_use',
+        id: slot.id,
+        name: slot.name,
+        input: {},
+        rawArguments: slot.rawJson,
+        malformed: true,
+        parseError: 'Tool arguments JSON must decode to a JSON object.',
+      };
+    }
+    return {
+      type: 'tool_use',
+      id: slot.id,
+      name: slot.name,
+      input: candidate,
+    };
+  } catch (error) {
+    return {
+      type: 'tool_use',
+      id: slot.id,
+      name: slot.name,
+      input: {},
+      rawArguments: slot.rawJson,
+      malformed: true,
+      parseError: `Invalid JSON in tool arguments: ${error.message}`,
+    };
+  }
+}
+
+/** Consume an Anthropic `/v1/messages` SSE response stream into a canonical normalized turn. */
+export async function consumeAnthropicSseStream(response, {
+  onTextDelta = null,
+  now = Date.now,
+  startedAt = now(),
+} = {}) {
+  let responseId = null;
+  let responseModel = null;
+  let stopReason = 'end_turn';
+  let ttftMs = null;
+  const usage = {
+    input_tokens: 0,
+    output_tokens: 0,
+    cache_read_input_tokens: 0,
+    cache_creation_input_tokens: 0,
+  };
+  const blocks = new Map();
+
+  for await (const sseEvent of readSseEvents(response.body)) {
+    if (!sseEvent.data || sseEvent.data === '[DONE]') {
+      continue;
+    }
+    let payload;
+    try {
+      payload = JSON.parse(sseEvent.data);
+    } catch {
+      continue;
+    }
+    const eventType = payload?.type ?? sseEvent.event;
+    if (eventType === 'message_start') {
+      const message = payload?.message ?? {};
+      responseId = message.id ?? responseId;
+      responseModel = message.model ?? responseModel;
+      if (isPlainObject(message.usage)) {
+        usage.input_tokens = Number(message.usage.input_tokens ?? usage.input_tokens) || 0;
+        usage.cache_read_input_tokens = Number(message.usage.cache_read_input_tokens ?? usage.cache_read_input_tokens) || 0;
+        usage.cache_creation_input_tokens = Number(message.usage.cache_creation_input_tokens ?? usage.cache_creation_input_tokens) || 0;
+      }
+    } else if (eventType === 'content_block_start') {
+      const blockIndex = Number.isInteger(payload?.index) ? payload.index : blocks.size;
+      const startBlock = payload?.content_block ?? {};
+      if (startBlock.type === 'tool_use') {
+        blocks.set(blockIndex, {
+          type: 'tool_use',
+          id: startBlock.id ?? `toolu_${blockIndex}`,
+          name: startBlock.name ?? 'unknown_tool',
+          rawJson: '',
+          input: isPlainObject(startBlock.input) && Object.keys(startBlock.input).length > 0 ? startBlock.input : null,
+        });
+      } else {
+        const initialText = typeof startBlock.text === 'string' ? startBlock.text : '';
+        if (initialText) {
+          if (ttftMs === null) {
+            ttftMs = Math.max(0, now() - startedAt);
+          }
+          onTextDelta?.(initialText);
+        }
+        blocks.set(blockIndex, { type: 'text', text: initialText });
+      }
+    } else if (eventType === 'content_block_delta') {
+      const blockIndex = Number.isInteger(payload?.index) ? payload.index : 0;
+      const slot = blocks.get(blockIndex);
+      const delta = payload?.delta ?? {};
+      if (delta.type === 'text_delta' && typeof delta.text === 'string' && delta.text.length > 0) {
+        const targetSlot = slot ?? { type: 'text', text: '' };
+        targetSlot.text += delta.text;
+        blocks.set(blockIndex, targetSlot);
+        if (ttftMs === null) {
+          ttftMs = Math.max(0, now() - startedAt);
+        }
+        onTextDelta?.(delta.text);
+      } else if (delta.type === 'input_json_delta' && typeof delta.partial_json === 'string' && slot?.type === 'tool_use') {
+        slot.rawJson += delta.partial_json;
+      }
+    } else if (eventType === 'message_delta') {
+      if (typeof payload?.delta?.stop_reason === 'string') {
+        stopReason = payload.delta.stop_reason;
+      }
+      if (isPlainObject(payload?.usage)) {
+        if (payload.usage.output_tokens !== undefined) {
+          usage.output_tokens = Number(payload.usage.output_tokens ?? usage.output_tokens) || 0;
+        }
+        if (payload.usage.cost !== undefined) {
+          usage.cost = payload.usage.cost;
+        }
+        if (payload.usage.total_cost !== undefined) {
+          usage.total_cost = payload.usage.total_cost;
+        }
+      }
+    }
+  }
+
+  const content = [...blocks.entries()]
+    .sort(([leftIndex], [rightIndex]) => leftIndex - rightIndex)
+    .map(([, slot]) => finalizeAnthropicStreamBlock(slot));
+
+  return {
+    payload: normalizeAnthropicResponse({
+      id: responseId,
+      model: responseModel,
+      stop_reason: stopReason,
+      content,
+      usage,
+    }),
+    ttftMs,
+    streamed: true,
+  };
+}
+
+/** Consume an OpenAI `/chat/completions` SSE response stream into a canonical normalized turn. */
+export async function consumeOpenAiSseStream(response, {
+  onTextDelta = null,
+  now = Date.now,
+  startedAt = now(),
+} = {}) {
+  let responseId = null;
+  let responseModel = null;
+  let finishReason = null;
+  let textContent = '';
+  let usage = {};
+  let ttftMs = null;
+  const toolCallSlots = new Map();
+
+  for await (const sseEvent of readSseEvents(response.body)) {
+    if (!sseEvent.data || sseEvent.data === '[DONE]') {
+      continue;
+    }
+    let chunk;
+    try {
+      chunk = JSON.parse(sseEvent.data);
+    } catch {
+      continue;
+    }
+    responseId = chunk?.id ?? responseId;
+    responseModel = chunk?.model ?? responseModel;
+    if (isPlainObject(chunk?.usage)) {
+      usage = chunk.usage;
+    }
+    const choice = Array.isArray(chunk?.choices) ? chunk.choices[0] : null;
+    if (!choice) {
+      continue;
+    }
+    if (typeof choice.finish_reason === 'string' && choice.finish_reason) {
+      finishReason = choice.finish_reason;
+    }
+    const delta = choice.delta ?? {};
+    const deltaText = typeof delta.content === 'string'
+      ? delta.content
+      : extractOpenAiMessageText(delta.content);
+    if (deltaText) {
+      textContent += deltaText;
+      if (ttftMs === null) {
+        ttftMs = Math.max(0, now() - startedAt);
+      }
+      onTextDelta?.(deltaText);
+    }
+    if (Array.isArray(delta.tool_calls)) {
+      for (const toolCallPart of delta.tool_calls) {
+        if (!toolCallPart || typeof toolCallPart !== 'object') {
+          continue;
+        }
+        const slotIndex = Number.isInteger(toolCallPart.index) ? toolCallPart.index : 0;
+        const existing = toolCallSlots.get(slotIndex) ?? {
+          id: `call_${slotIndex + 1}`,
+          type: 'function',
+          function: { name: '', arguments: '' },
+        };
+        if (typeof toolCallPart.id === 'string' && toolCallPart.id) {
+          existing.id = toolCallPart.id;
+        }
+        if (typeof toolCallPart.function?.name === 'string' && toolCallPart.function.name) {
+          existing.function.name += toolCallPart.function.name;
+        }
+        if (typeof toolCallPart.function?.arguments === 'string') {
+          existing.function.arguments += toolCallPart.function.arguments;
+        }
+        toolCallSlots.set(slotIndex, existing);
+      }
+    }
+  }
+
+  const sortedToolCalls = [...toolCallSlots.entries()]
+    .sort(([leftIndex], [rightIndex]) => leftIndex - rightIndex)
+    .map(([, entry]) => entry);
+
+  return {
+    payload: normalizeOpenAiResponse({
+      id: responseId,
+      model: responseModel,
+      choices: [{
+        finish_reason: finishReason ?? (sortedToolCalls.length > 0 ? 'tool_calls' : 'stop'),
+        message: {
+          content: textContent || null,
+          ...(sortedToolCalls.length > 0 ? { tool_calls: sortedToolCalls } : {}),
+        },
+      }],
+      usage,
+    }),
+    ttftMs,
+    streamed: true,
+  };
+}
+
+function emitFallbackTextDeltas(normalizedPayload, onTextDelta) {
+  if (typeof onTextDelta !== 'function') {
+    return;
+  }
+  const textParts = (normalizedPayload?.content ?? [])
+    .filter(block => block?.type === 'text' && typeof block.text === 'string' && block.text.length > 0)
+    .map(block => block.text);
+  if (textParts.length > 0) {
+    onTextDelta(textParts.join('\n\n'));
+  }
+}
+
+async function decodeNormalizedResponse(response, {
+  format,
+  stream = false,
+  onTextDelta = null,
+  now = Date.now,
+  startedAt = now(),
+}) {
+  const contentType = response.headers?.get?.('content-type') ?? '';
+  if (stream && SSE_CONTENT_TYPE_PATTERN.test(contentType) && response.body) {
+    return format === 'anthropic'
+      ? consumeAnthropicSseStream(response, { onTextDelta, now, startedAt })
+      : consumeOpenAiSseStream(response, { onTextDelta, now, startedAt });
+  }
+  const rawPayload = await response.json();
+  const payload = format === 'anthropic'
+    ? normalizeAnthropicResponse(rawPayload)
+    : normalizeOpenAiResponse(rawPayload);
+  if (stream) {
+    emitFallbackTextDeltas(payload, onTextDelta);
+  }
+  return { payload, ttftMs: null, streamed: false };
+}
+
+async function sendManagedProxyRequest({
+  route,
+  messages,
+  anthropicTools,
+  maxTokens,
+  stream = false,
+  timeoutMs = REQUEST_TIMEOUT_MS,
+  signal,
+  onTextDelta,
+  runId,
+  environment,
+  storeOptions,
+  fetchImplementation,
+  now,
+  startedAt,
+  noPromo,
+  hasFallbackRoute,
+  signedOutMessageBuilder,
+  outOfCreditsMessageBuilder,
+}) {
+  const mergedStoreOptions = { environment, ...storeOptions };
+  let auth;
+  try {
+    auth = await getValidAccessToken({ environment, storeOptions: mergedStoreOptions, fetchImplementation, now });
+  } catch (error) {
+    if (error instanceof AuthExpiredError) {
+      const authError = new Error(signedOutMessageBuilder(noPromo));
+      authError.category = 'auth';
+      throw authError;
+    }
+    throw error;
+  }
+  if (!auth) {
+    const authError = new Error(signedOutMessageBuilder(noPromo));
+    authError.category = 'auth';
+    throw authError;
+  }
+
+  const requestBody = {
+    model: route.model,
+    max_tokens: maxTokens,
+    tools: anthropicTools,
+    messages,
+    cache_control: { type: 'ephemeral' },
+    ...(stream ? { stream: true } : {}),
+  };
+  const executeFetch = tokenValue => fetchImplementation(`${auth.proxyUrl}/v1/messages`, {
+    method: 'POST',
+    headers: {
+      authorization: `Bearer ${tokenValue}`,
+      'content-type': 'application/json',
+      accept: stream ? 'text/event-stream, application/json' : 'application/json',
+      'x-crucible-run-id': runId,
+    },
+    body: JSON.stringify(requestBody),
+    signal: combineAbortSignals(signal, timeoutMs),
+  });
+
+  let response = await executeFetch(auth.token);
+  if (response.status === 401 && auth.source !== 'env') {
+    try {
+      const refreshed = await getValidAccessToken({
+        forceRefresh: true,
+        environment,
+        storeOptions: mergedStoreOptions,
+        fetchImplementation,
+        now,
+      });
+      if (!refreshed) {
+        const authError = new Error(signedOutMessageBuilder(noPromo));
+        authError.category = 'auth';
+        throw authError;
+      }
+      auth = refreshed;
+      response = await executeFetch(auth.token);
+    } catch (error) {
+      if (error instanceof AuthExpiredError) {
+        const authError = new Error(signedOutMessageBuilder(noPromo));
+        authError.category = 'auth';
+        throw authError;
+      }
+      throw error;
+    }
+  }
+
+  if (response.status === 401) {
+    const authError = new Error(signedOutMessageBuilder(noPromo));
+    authError.category = 'auth';
+    throw authError;
+  }
+  if (response.status === 402) {
+    const creditError = new Error(outOfCreditsMessageBuilder(noPromo));
+    creditError.status = 402;
+    creditError.category = hasFallbackRoute ? 'failover' : 'credits';
+    throw creditError;
+  }
+  if (!response.ok) {
+    const errorInfo = await readErrorPayload(response);
+    const requestError = new Error(`Crucible agent proxy error (${response.status}): ${errorInfo.message}`);
+    requestError.status = response.status;
+    requestError.headers = response.headers;
+    requestError.category = RETRYABLE_HTTP_STATUS.has(response.status) ? 'retryable' : 'fatal';
+    throw requestError;
+  }
+
+  const decoded = await decodeNormalizedResponse(response, {
+    format: 'anthropic',
+    stream,
+    onTextDelta,
+    now,
+    startedAt,
+  });
+  return {
+    ...decoded,
+    proxyUrl: auth.proxyUrl,
+    token: auth.token,
+  };
+}
+
+async function sendDirectAnthropicRequest({
+  route,
+  messages,
+  anthropicTools,
+  maxTokens,
+  stream = false,
+  timeoutMs = REQUEST_TIMEOUT_MS,
+  signal,
+  onTextDelta,
+  now,
+  startedAt,
+  environment,
+  fetchImplementation,
+  clientVersion,
+}) {
+  const headers = {
+    'content-type': 'application/json',
+    accept: stream ? 'text/event-stream, application/json' : 'application/json',
+    'anthropic-version': '2023-06-01',
+    ...buildAttributionHeaders(route, clientVersion),
+    ...(route.headers ?? {}),
+  };
+  if (route.auth !== 'none') {
+    const apiKey = resolveRouteApiKey(route, environment);
+    if (!apiKey) {
+      const credError = new Error(`Missing API key for provider "${route.name}" (set ${route.apiKeyEnv}).`);
+      credError.category = 'missing_credentials';
+      throw credError;
+    }
+    if (route.auth === 'anthropic-key') {
+      headers['x-api-key'] = apiKey;
+    } else {
+      headers.authorization = `Bearer ${apiKey}`;
+    }
+  }
+
+  const response = await fetchImplementation(`${route.baseUrl}/messages`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      model: route.model,
+      max_tokens: maxTokens,
+      system: DEFAULT_EXTERNAL_SYSTEM_PROMPT,
+      tools: anthropicTools,
+      messages,
+      ...(stream ? { stream: true } : {}),
+    }),
+    signal: combineAbortSignals(signal, timeoutMs),
+  });
+  if (!response.ok) {
+    const errorInfo = await readErrorPayload(response);
+    const requestError = new Error(`Provider "${route.name}" error (${response.status}): ${errorInfo.message}`);
+    requestError.status = response.status;
+    requestError.headers = response.headers;
+    requestError.category = RETRYABLE_HTTP_STATUS.has(response.status) ? 'retryable' : 'fatal';
+    throw requestError;
+  }
+  return decodeNormalizedResponse(response, {
+    format: 'anthropic',
+    stream,
+    onTextDelta,
+    now,
+    startedAt,
+  });
+}
+
+async function sendOpenAiRequest({
+  route,
+  messages,
+  rawTools,
+  maxTokens,
+  stream = false,
+  effort,
+  timeoutMs = REQUEST_TIMEOUT_MS,
+  signal,
+  onTextDelta,
+  now,
+  startedAt,
+  environment,
+  fetchImplementation,
+  clientVersion,
+}) {
+  const headers = {
+    'content-type': 'application/json',
+    accept: stream ? 'text/event-stream, application/json' : 'application/json',
+    ...buildAttributionHeaders(route, clientVersion),
+    ...(route.headers ?? {}),
+  };
+  if (route.auth !== 'none') {
+    const apiKey = resolveRouteApiKey(route, environment);
+    if (!apiKey) {
+      const credError = new Error(`Missing API key for provider "${route.name}" (set ${route.apiKeyEnv}).`);
+      credError.category = 'missing_credentials';
+      throw credError;
+    }
+    headers.authorization = `Bearer ${apiKey}`;
+  }
+
+  const openAiTools = toOpenAiToolDefinitions(rawTools);
+  const executeCompletion = async includeVision => {
+    const body = {
+      model: route.model,
+      max_tokens: maxTokens,
+      messages: convertMessagesToOpenAi(messages, {
+        systemPrompt: DEFAULT_EXTERNAL_SYSTEM_PROMPT,
+        includeVision,
+      }),
+      ...(stream ? { stream: true, stream_options: { include_usage: true } } : {}),
+      ...(VALID_EFFORT_LEVELS.includes(effort) ? { reasoning_effort: effort } : {}),
+    };
+    if (openAiTools.length > 0) {
+      body.tools = openAiTools;
+      body.tool_choice = 'auto';
+    }
+    return fetchImplementation(`${route.baseUrl}/chat/completions`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body),
+      signal: combineAbortSignals(signal, timeoutMs),
+    });
+  };
+
+  let response = await executeCompletion(true);
+  if (response.status === 400) {
+    const errorInfo = await readErrorPayload(response);
+    if (VISION_REJECTION_PATTERN.test(errorInfo.message)) {
+      response = await executeCompletion(false);
+      if (!response.ok) {
+        const retryErrorInfo = await readErrorPayload(response);
+        const retryError = new Error(`Provider "${route.name}" error (${response.status}): ${retryErrorInfo.message}`);
+        retryError.status = response.status;
+        retryError.headers = response.headers;
+        retryError.category = RETRYABLE_HTTP_STATUS.has(response.status) ? 'retryable' : 'fatal';
+        throw retryError;
+      }
+      const fallbackDecoded = await decodeNormalizedResponse(response, {
+        format: 'openai',
+        stream,
+        onTextDelta,
+        now,
+        startedAt,
+      });
+      return { ...fallbackDecoded, visionFallbackApplied: true };
+    }
+    const requestError = new Error(`Provider "${route.name}" error (400): ${errorInfo.message}`);
+    requestError.status = 400;
+    requestError.headers = response.headers;
+    requestError.category = 'fatal';
+    throw requestError;
+  }
+
+  if (!response.ok) {
+    const errorInfo = await readErrorPayload(response);
+    const requestError = new Error(`Provider "${route.name}" error (${response.status}): ${errorInfo.message}`);
+    requestError.status = response.status;
+    requestError.headers = response.headers;
+    requestError.category = RETRYABLE_HTTP_STATUS.has(response.status) ? 'retryable' : 'fatal';
+    throw requestError;
+  }
+
+  const decoded = await decodeNormalizedResponse(response, {
+    format: 'openai',
+    stream,
+    onTextDelta,
+    now,
+    startedAt,
+  });
+  return { ...decoded, visionFallbackApplied: false };
+}
+
+/**
+ * Send one conversation turn across an ordered route chain with per-route retries, SSE streaming,
+ * cancellation (`AbortSignal`), and automatic failover.
+ */
+export async function callRoutedModel({
+  routes,
+  messages,
+  rawTools = [],
+  anthropicTools = [],
+  maxTokens,
+  stream = false,
+  effort,
+  timeoutMs = REQUEST_TIMEOUT_MS,
+  signal,
+  onTextDelta = null,
+  runId,
+  environment = process.env,
+  storeOptions = {},
+  fetchImplementation = fetch,
+  now = Date.now,
+  sleep = defaultSleep,
+  noPromo = isPromoSuppressed(environment),
+  clientVersion = '0.24.0',
+  onRouteEvent = null,
+  signedOutMessageBuilder,
+  outOfCreditsMessageBuilder,
+}) {
+  if (!Array.isArray(routes) || routes.length === 0) {
+    throw new TypeError('callRoutedModel requires a non-empty routes array.');
+  }
+  if (signal?.aborted) {
+    throw createAbortError();
+  }
+
+  const routeHistory = [];
+  const failures = [];
+
+  for (let routeIndex = 0; routeIndex < routes.length; routeIndex += 1) {
+    const route = routes[routeIndex];
+    const hasFallbackRoute = routeIndex < routes.length - 1;
+
+    for (let attempt = 0; attempt <= MAX_RETRIES_PER_ROUTE; attempt += 1) {
+      if (signal?.aborted) {
+        throw createAbortError();
+      }
+      const startedAt = now();
+      try {
+        let outcome;
+        if (route.managedProxy) {
+          outcome = await sendManagedProxyRequest({
+            route,
+            messages,
+            anthropicTools,
+            maxTokens,
+            stream,
+            timeoutMs,
+            signal,
+            onTextDelta,
+            runId,
+            environment,
+            storeOptions,
+            fetchImplementation,
+            now,
+            startedAt,
+            noPromo,
+            hasFallbackRoute,
+            signedOutMessageBuilder,
+            outOfCreditsMessageBuilder,
+          });
+        } else if (route.format === 'anthropic') {
+          outcome = await sendDirectAnthropicRequest({
+            route,
+            messages,
+            anthropicTools,
+            maxTokens,
+            stream,
+            timeoutMs,
+            signal,
+            onTextDelta,
+            now,
+            startedAt,
+            environment,
+            fetchImplementation,
+            clientVersion,
+          });
+        } else {
+          outcome = await sendOpenAiRequest({
+            route,
+            messages,
+            rawTools,
+            maxTokens,
+            stream,
+            effort,
+            timeoutMs,
+            signal,
+            onTextDelta,
+            now,
+            startedAt,
+            environment,
+            fetchImplementation,
+            clientVersion,
+          });
+        }
+
+        const durationMs = Math.max(0, now() - startedAt);
+        const record = {
+          provider: route.name,
+          model: route.model,
+          format: route.format,
+          attempt: attempt + 1,
+          ok: true,
+          status: 200,
+          streamed: Boolean(outcome.streamed),
+          ttftMs: outcome.ttftMs ?? null,
+          durationMs,
+        };
+        routeHistory.push(record);
+        onRouteEvent?.(record);
+
+        return {
+          payload: outcome.payload,
+          routeUsed: route,
+          routeHistory,
+          usage: outcome.payload.usage,
+          costUsd: outcome.payload.reportedCostUsd ?? null,
+          streamed: Boolean(outcome.streamed),
+          ttftMs: outcome.ttftMs ?? null,
+          durationMs,
+          proxyUrl: outcome.proxyUrl ?? null,
+          token: outcome.token ?? null,
+        };
+      } catch (error) {
+        if (isUserAbort(error, signal)) {
+          const abortedError = error?.category === 'aborted' ? error : createAbortError();
+          const abortRecord = {
+            provider: route.name,
+            model: route.model,
+            format: route.format,
+            attempt: attempt + 1,
+            ok: false,
+            status: 'aborted',
+            retrying: false,
+            failingOver: false,
+            durationMs: Math.max(0, now() - startedAt),
+            error: abortedError.message,
+          };
+          routeHistory.push(abortRecord);
+          onRouteEvent?.(abortRecord);
+          throw abortedError;
+        }
+        const isNetworkError = !error.category && (error.name === 'AbortError' || error.name === 'TimeoutError' || error.name === 'TypeError' || /fetch failed|timeout|ECONNREFUSED|ENOTFOUND/i.test(error.message ?? ''));
+        const category = error.category ?? (isNetworkError ? 'retryable' : 'fatal');
+        const retrying = category === 'retryable' && attempt < MAX_RETRIES_PER_ROUTE;
+        const failingOver = !retrying && hasFallbackRoute;
+        const record = {
+          provider: route.name,
+          model: route.model,
+          format: route.format,
+          attempt: attempt + 1,
+          ok: false,
+          status: error.status ?? category,
+          retrying,
+          failingOver,
+          durationMs: Math.max(0, now() - startedAt),
+          error: error.message,
+        };
+        routeHistory.push(record);
+        onRouteEvent?.(record);
+
+        if (category === 'credits' && !hasFallbackRoute) {
+          throw error;
+        }
+        if (category === 'auth' && !hasFallbackRoute) {
+          throw error;
+        }
+        if (retrying) {
+          const delayMs = computeRetryDelayMs(error.headers, attempt);
+          await sleep(delayMs, signal);
+          continue;
+        }
+        failures.push(`${route.name} (${route.model}): ${error.message}`);
+        break;
+      }
+    }
+  }
+
+  throw new Error(failures.length === 1 ? failures[0] : `All configured AI routes failed:\n- ${failures.join('\n- ')}`);
+}

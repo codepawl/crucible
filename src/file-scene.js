@@ -16,6 +16,7 @@ import {
   applyFileSceneMaterialOverridesWithReplacements,
   collectFileSceneWarnings,
   DEFAULT_MEMORY_BUDGET_MIB,
+  needsLightShapesForEnvironment,
   needsWorldMaterialsForOverrides,
   reportFileSceneWarnings,
   resolveFileSceneGltfOptions,
@@ -173,6 +174,10 @@ async function start() {
   const rendererMap = interior.environment.map ?? drawn.map;
   const shadowBounds = drawn.sunSplit ? sunShadowBounds(reflection.parts, drawn.environment.lightDirection) : {};
   const shadowCascades = resolveSceneFileCascades(rendererOptions, interior.environment, rendererOptions.shadowBounds ?? shadowBounds);
+  const resolvedEnvironment = environmentForRenderer(interior.environment);
+  if (needsLightShapesForEnvironment(resolvedEnvironment)) {
+    await import('./light-shapes.js');
+  }
   const hasBlendedWater = rendererParts.some(part => part.material.tag === 'water' && part.material.alphaMode === 'blend');
   const renderer = new CrucibleRenderer(viewport, rendererParts, {
     ground: false, hdr: true, compactColor: !hasBlendedWater, samples: 4, memoryBudgetMiB: DEFAULT_MEMORY_BUDGET_MIB,
@@ -180,7 +185,7 @@ async function start() {
     ...rendererOptions,
     shadowCascades,
     // "reflectionHdri" gives glass and water a sky of their own; the diffuse light and the native trace keep the lighting map (#3396).
-    environment: { ...environmentForRenderer(interior.environment), map: reflectionMap ? withReflectionEnvironment(rendererMap, reflectionMap) : rendererMap },
+    environment: { ...resolvedEnvironment, map: reflectionMap ? withReflectionEnvironment(rendererMap, reflectionMap) : rendererMap },
   });
   attachWaterReflection(renderer, reflection.surface, { updateEvery: 1 });
   const frame = { exposure: description.exposure ?? 1, ...(description.frame ?? {}) };

@@ -4,9 +4,12 @@ import test from 'node:test';
 import { box, sphere } from '../src/geometry.js';
 import { editMesh, validateTopology, meshFromGeometry, lintMesh, meshBounds, tagCounts, facesWithTag, applyMeshEdits } from '../src/mesh.js';
 import { mirrorMesh, arrayMesh, solidifyMesh, removeCoincidentFaces } from '../src/mesh-stack.js';
+import { loadMeshBooleans } from '../src/mesh-boolean.js';
 import { evaluateMeshStack, normalizeMeshStack } from '../src/mesh-recipe.js';
 import { meshCacheStats } from '../src/agent-mesh.js';
 import { createAgentScene } from '../src/agent-scene.js';
+
+await loadMeshBooleans();
 
 const cube = () => meshFromGeometry(box(0, 1));
 const rounded = bounds => ({ min: bounds.min.map(value => Math.round(value * 1e5) / 1e5), max: bounds.max.map(value => Math.round(value * 1e5) / 1e5) });
@@ -144,4 +147,88 @@ test('an array over the budget fails before it allocates, and names the fix', ()
   const edits = [{ op: 'array', count: 200 }];
   assert.throws(() => applyMeshEdits(cube(), edits, { maxVertices: 100, maxFaces: 100 }), /edits\[0\]\.count: got 200; expected a count that keeps the mesh within 100 vertices and 100 faces \(this edit would make 1600 vertices/);
   assert.throws(() => evaluateMeshStack(cube(), edits, { maxVertices: 100, maxFaces: 100 }), /would make 1600 vertices/);
+});
+
+test('evaluateMeshStack supports non-destructive boolean nodes, enabled toggles and prefix caching', () => {
+  const store = new Map();
+  const cache = { get: key => store.get(key), set: (key, value) => store.set(key, value) };
+  const cutter = () => meshFromGeometry(box(0, 1));
+  const stack = [
+    { op: 'boolean', name: 'bore', operation: 'difference', cutter: { type: 'box' }, scale: [0.4, 2, 0.4] },
+    { op: 'bevel', name: 'soften', edges: { all: true }, width: 0.02, segments: 2 },
+  ];
+  const first = evaluateMeshStack(cube(), stack, { cache, cacheKey: 'cube', resolveCutter: cutter });
+  assert.equal(closedReport(first.mesh).parts.closed, 1);
+  assert.equal(first.results[0].operation, 'difference');
+  assert.ok(first.results[0].tags['bore.cut'] > 0);
+  const second = evaluateMeshStack(cube(), [stack[0], { ...stack[1], width: 0.03 }], { cache, cacheKey: 'cube', resolveCutter: cutter });
+  assert.deepEqual(second.results.map(result => Boolean(result.cached)), [true, false]);
+  const bypassed = evaluateMeshStack(cube(), [{ ...stack[0], enabled: false }], { resolveCutter: cutter });
+  assert.equal(bypassed.results[0].enabled, false);
+  assert.equal(bypassed.mesh.faceCount, 6);
+});
+
+test('recipe stack booleans resolve primitives and recipe geometries, invalidate on cutter edits, and apply cleanly', () => {
+  const makeRecipe = (stack, cutterSegments = 12) => ({
+    format: 'crucible.scene', schemaVersion: 1,
+    geometries: [
+      { id: 'block', type: 'mesh', base: { type: 'box', bevel: 0 }, edits: [], stack },
+      { id: 'tool', type: 'cylinder', segments: cutterSegments, bevel: 0 },
+    ],
+    materials: [{ id: 'steel', color: [0.7, 0.7, 0.72] }],
+    nodes: [{ id: 'block', geometry: 'block', material: 'steel' }],
+  });
+  const scene = createAgentScene(makeRecipe([
+    { op: 'boolean', name: 'slot', operation: 'difference', cutter: { geometry: 'tool' }, scale: [0.35, 2, 0.35] },
+    { op: 'bevel', name: 'edge', edges: { angle: 30 }, width: 0.02, segments: 2, vmeshMethod: 'cutoff' },
+  ], 8));
+  const [initial] = scene.inspectMeshes({ geometries: ['block'] }).meshes;
+  assert.equal(initial.ok, true, JSON.stringify(initial.problems));
+  assert.equal(initial.stack[0].operation, 'difference');
+  assert.ok(initial.stack[0].tags['slot.cut'] > 0);
+
+  scene.apply([
+    { type: 'remove-geometry', id: 'tool' },
+    { type: 'add-geometry', geometry: { id: 'tool', type: 'cylinder', segments: 24, bevel: 0 } },
+  ], { expectedRevision: 0 });
+  const [updated] = scene.inspectMeshes({ geometries: ['block'] }).meshes;
+  assert.equal(updated.stack[0].tags['slot.cut'], 24);
+  assert.notDeepEqual(updated.counts, initial.counts);
+
+  scene.apply([{ type: 'set-mesh-stack', geometry: 'block', apply: 1 }], { expectedRevision: 1 });
+  const exported = scene.exportRecipe().geometries[0];
+  assert.deepEqual(exported.edits.map(edit => edit.op), ['boolean']);
+  assert.deepEqual(exported.stack.map(node => node.op), ['bevel']);
+
+  assert.throws(() => createAgentScene({
+    format: 'crucible.scene', schemaVersion: 1,
+    geometries: [
+      { id: 'a', type: 'mesh', base: { type: 'box', bevel: 0 }, stack: [{ op: 'boolean', operation: 'union', cutter: { geometry: 'b' } }] },
+      { id: 'b', type: 'mesh', base: { type: 'box', bevel: 0 }, stack: [{ op: 'boolean', operation: 'union', cutter: { geometry: 'a' } }] },
+    ],
+    materials: [{ id: 'steel', color: [0.7, 0.7, 0.72] }],
+    nodes: [{ id: 'n', geometry: 'a', material: 'steel' }],
+  }), /cutter\.geometry: got "a -> b -> a"/);
+});
+
+test('bevel modifier stack accepts Bevel v2 vertex, cutoff and marking options', () => {
+  const stack = [
+    {
+      op: 'bevel',
+      name: 'chamfer',
+      affect: 'vertices',
+      verts: { all: true },
+      width: 0.15,
+      segments: 2,
+      offsetType: 'width',
+      vmeshMethod: 'cutoff',
+      markSeam: true,
+      markSharp: true,
+    },
+  ];
+  const result = evaluateMeshStack(cube(), stack);
+  assert.equal(closedReport(result.mesh).parts.closed, 1);
+  assert.ok(result.mesh.attributes.edge.seam);
+  assert.ok(result.mesh.attributes.edge.sharp);
+  assert.throws(() => normalizeMeshStack([{ op: 'bevel', width: 0.1, verts: { all: true } }]), /affect is "vertices"/);
 });

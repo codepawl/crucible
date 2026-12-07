@@ -2,8 +2,8 @@
 // loads on the first Tab (studio.js imports it on demand), so the core entry carries none of it.
 //
 // A move is written as one entry of the mesh edit log (`edit-mesh`), so undo, save and agents see what the person did:
-// a `translate` of faces when the moved vertices are exactly the vertices of some faces, else a `set_position` of an index
-// mask, which holds at most 19 vertices (a field expression stops at 64 nodes). The log holds at most 64 entries.
+// a `translate` of faces when the moved vertices are exactly the vertices of some faces, else a `translate` of `verts`
+// (`MAX_SELECTED_ELEMENTS` vertices). The log holds at most `MAX_LOG_ENTRIES` entries.
 import { mat4 } from 'gl-matrix';
 import { gatherRenderPositions } from './mesh-render.js';
 import { meshEditSourceOf } from './agent-mesh.js';
@@ -25,11 +25,18 @@ import {
   edgesOfSelection,
   facesInsideVertexSet,
   planMeshBridge,
+  planMeshConnectVerts,
+  planMeshCrease,
   planMeshDissolve,
   planMeshFill,
   planMeshGridFill,
+  planMeshKnife,
   planMeshMakeFace,
+  planMeshMarkEdge,
   planMeshMerge,
+  planMeshRecalcNormals,
+  planMeshRip,
+  planMeshSlide,
   planMeshSubdivide,
   planMeshSymmetrize,
   verticesOfSelection,
@@ -39,11 +46,18 @@ export {
   MAX_LOG_ENTRIES,
   meshGeometryOfPrimitive,
   planMeshBridge,
+  planMeshConnectVerts,
+  planMeshCrease,
   planMeshDissolve,
   planMeshFill,
   planMeshGridFill,
+  planMeshKnife,
   planMeshMakeFace,
+  planMeshMarkEdge,
   planMeshMerge,
+  planMeshRecalcNormals,
+  planMeshRip,
+  planMeshSlide,
   planMeshSubdivide,
   planMeshSymmetrize,
   previewNormalsOf,
@@ -51,9 +65,9 @@ export {
 };
 
 export const MESH_SELECTION_MODES = Object.freeze(['vertex', 'edge', 'face']);
-export const MAX_MASK_VERTICES = 19;
-// The cage of a larger mesh is not drawn, as the selection outline of Studio is not (SILHOUETTE_TRIANGLE_BUDGET).
-export const CAGE_TRIANGLE_BUDGET = 8000;
+export const MAX_MASK_VERTICES = MAX_SELECTED_ELEMENTS;
+// The cage of a larger mesh is not drawn, as the selection outline of Studio is not.
+export const CAGE_TRIANGLE_BUDGET = 64_000;
 const VERTEX_PICK_RADIUS_PIXELS = 14;
 const EDGE_PICK_RADIUS_PIXELS = 10;
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
@@ -82,23 +96,10 @@ const CIRCLE_SELECT_HINT = 'Circle select: drag to select, middle drag or Shift 
 const EDIT_MODE_HINT = 'Edit mode: pick a vertex, edge or face.';
 const TOO_LARGE_TO_DRAW = `This mesh has more than ${CAGE_TRIANGLE_BUDGET.toLocaleString('en-US')} triangles, so only the selection is drawn.`;
 
-function indexMask(vertices) {
-  let terms = vertices.map(vertex => ({ eq: [{ attr: 'index' }, vertex] }));
-  while (terms.length > 1) {
-    const groups = [];
-    for (let start = 0; start < terms.length; start += 8) {
-      const group = terms.slice(start, start + 8);
-      groups.push(group.length === 1 ? group[0] : { max: group });
-    }
-    terms = groups;
-  }
-  return terms[0];
-}
-
 /**
  * The log entry that moves `vertices` of `mesh` by `localDelta`: a face `translate` when the vertices are exactly those of
- * some faces, else a `set_position` over an index mask. With a `falloff` ({ radius, curve }, proportional editing) the move is
- * a `translate` either way, naming the vertices when they are not whole faces. Throws a sentence that says why when the move cannot be written.
+ * some faces, else a `translate` over `{ vertices }`. With a `falloff` ({ radius, curve }, proportional editing) the same
+ * rule carries the falloff field. Throws a sentence that says why when the move cannot be written.
  */
 export function planMeshMove(mesh, vertices, localDelta, falloff = null) {
   const offset = roundVector(localDelta);
@@ -109,14 +110,13 @@ export function planMeshMove(mesh, vertices, localDelta, falloff = null) {
     return { op: 'translate', select: { faces }, offset, ...falloffField };
   }
   if (falloff) {
-    // The recipe's falloff moves the vertices around a selection, so a vertex that is no whole face is named in the edit (`verts`).
     if (vertexSet.size > MAX_SELECTED_ELEMENTS) throw new RangeError(TOO_MANY_SEEDS);
     const sortedSeeds = [...vertexSet].sort((first, second) => first - second);
     return { op: 'translate', verts: { vertices: sortedSeeds }, offset, ...falloffField };
   }
   if (vertexSet.size > MAX_MASK_VERTICES) throw new RangeError(TOO_MANY_VERTICES);
   const sorted = [...vertexSet].sort((first, second) => first - second);
-  return { op: 'set_position', offset: { mul: [offset, indexMask(sorted)] } };
+  return { op: 'translate', verts: { vertices: sorted }, offset };
 }
 
 function transformPoint(matrix, x, y, z) {
@@ -1104,6 +1104,31 @@ export function createMeshEditor({ controller, announce = () => {}, getRenderer 
     return runTopologyEdit(() => planMeshSymmetrize(state.mesh, state.mode, state.selected, options), 'Symmetrized mesh');
   }
 
+  /** Recalculates face winding outward on the mesh or picked faces: one undo step. */
+  function recalcNormals(options = {}) {
+    return runTopologyEdit(() => planMeshRecalcNormals(options), 'Recalculated normals');
+  }
+
+  /** Toggles subdivision crease (1 or 0) on picked edges: one undo step. */
+  function toggleCrease(weight = 1) {
+    return runTopologyEdit(() => planMeshCrease(state.mesh, state.mode, state.selected, weight), 'Toggled edge crease');
+  }
+
+  /** Toggles UV seam or sharp shading on picked edges: one undo step. */
+  function toggleEdgeMark(attribute) {
+    return runTopologyEdit(() => planMeshMarkEdge(state.mesh, state.mode, state.selected, attribute), `Marked edges as ${attribute}`);
+  }
+
+  /** Connects picked vertices across a shared face by splitting it: one undo step. */
+  function connectVerts() {
+    return runTopologyEdit(() => planMeshConnectVerts(state.mesh, state.mode, state.selected), 'Connected vertices');
+  }
+
+  /** Rips picked vertices or boundary edges open cleanly: one undo step. */
+  function rip(options = {}) {
+    return runTopologyEdit(() => planMeshRip(state.mesh, state.mode, state.selected, options), 'Ripped selection');
+  }
+
   /**
    * The radius or the curve changed while a move is held: the vertices it reaches are chosen again from where they stood before
    * the move, and the move already made is applied to them, so the hill widens under the pointer.
@@ -1478,8 +1503,14 @@ export function createMeshEditor({ controller, announce = () => {}, getRenderer 
     moveTopologyTool: (pixelX, pixelY) => bevelLoop.move(pixelX, pixelY),
     stepTopologyTool: delta => bevelLoop.stepCount(delta),
     clickTopologyTool: (pixelX, pixelY) => bevelLoop.click(pixelX, pixelY),
+    toggleKnifeThrough: () => bevelLoop.toggleKnifeThrough(),
     finishTopologyTool: () => bevelLoop.confirm(),
     cancelTopologyTool: () => bevelLoop.cancel(),
+    recalcNormals,
+    toggleCrease,
+    toggleEdgeMark,
+    connectVerts,
+    rip,
     get holdingFaceTool() { return Boolean(drag?.tool); },
     get holdingTopologyTool() { return bevelLoop.active; },
     get holdingMove() { return drag !== null && !drag.tool; },

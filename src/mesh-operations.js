@@ -1,7 +1,7 @@
 // The mesh edit vocabulary as plain data, with no geometry code, so capability listings and the MCP server can
 // describe it without bundling the mesh engine.
 
-export const MAX_MESH_EDITS = 64;
+export const MAX_MESH_EDITS = 256;
 
 // A mesh geometry can name material slots, and every face points at one by index (the face attribute below). The count is
 // bounded so the slot index fits one byte and a mesh stays a handful of draw calls.
@@ -21,24 +21,37 @@ export const MODIFIER_OPERATIONS = /* @__PURE__ */ Object.freeze({
   triangulate: operation(['minVertices']),
   edge_split: operation(['angle']),
   smooth: operation(['factor', 'iterations']),
-  simple_deform: operation(['mode', 'axis', 'angle', 'factor']),
-  cast: operation(['factor', 'size']),
-  screw: operation(['axis', 'angle', 'steps', 'iterations', 'lift']),
-  wireframe: operation(['thickness', 'offset', 'evenOffset', 'replace']),
-  skin: operation(['radius']),
-  lattice: operation(['divisions', 'moves']),
+  simple_deform: operation(['mode', 'axis', 'angle', 'factor', 'limits', 'lockAxes', 'origin', 'group']),
+  cast: operation(['shape', 'factor', 'size', 'radius', 'useX', 'useY', 'useZ', 'center', 'group']),
+  screw: operation(['axis', 'axisOrigin', 'angle', 'steps', 'iterations', 'lift', 'merge', 'mergeThreshold', 'calcOrder']),
+  wireframe: operation(['thickness', 'offset', 'evenOffset', 'replace', 'boundary', 'creaseWeight', 'group', 'groupFactor']),
+  skin: operation(['radius', 'mode', 'branchSmoothing']),
+  lattice: operation(['divisions', 'moves', 'interpolation', 'group']),
   curve: operation(['path', 'axis']),
-  hook: operation(['center', 'radius', 'translation', 'strength', 'falloff']),
+  hook: operation(['center', 'radius', 'translation', 'rotation', 'scale', 'strength', 'falloff', 'group']),
   smooth_laplacian: operation(['factor', 'iterations', 'preserveVolume', 'pinBoundary', 'group']),
   warp: operation(['from', 'to', 'radius', 'curve', 'twist']),
-  wave: operation(['height', 'width', 'narrowness', 'speed', 'time', 'timeOffset', 'start', 'cyclic', 'axes', 'normal']),
-  weighted_normal: operation(['angle', 'weight']),
+  wave: operation(['height', 'width', 'narrowness', 'speed', 'time', 'timeOffset', 'start', 'cyclic', 'axes', 'normal', 'falloff', 'damping', 'lifetime', 'group']),
+  weighted_normal: operation(['angle', 'weight', 'mode', 'keepSharp', 'faceInfluence', 'group']),
   smooth_by_angle: operation(['angle', 'ignoreSharp']),
+  recalc_normals: operation(['inside']),
   join: operation(['geometry', 'matrix', 'slotMap']),
   bounding_box: operation(),
   convex_hull: operation(),
   build: operation(['order', 'axis', 'seed', 'frame', 'start', 'length', 'reverse']),
   ocean: operation(['axis', 'windSpeed', 'direction', 'choppiness', 'size', 'seed', 'time', 'resolution', 'coverage', 'foamMemory', 'wake', 'spray']),
+  uv_warp: operation(['offset', 'scale', 'rotation', 'center', 'group']),
+  mask: operation(['group', 'threshold', 'invert']),
+  data_transfer: operation(['source', 'translation', 'rotation', 'scale', 'mapping', 'layers', 'mixMode', 'mixFactor', 'group', 'maxDistance']),
+  vertex_weight_edit: operation(['group', 'defaultWeight', 'falloff', 'invertFalloff', 'normalize', 'addThreshold', 'removeThreshold', 'mask', 'maskConstant']),
+  vertex_weight_mix: operation(['groupA', 'groupB', 'defaultA', 'defaultB', 'mode', 'set', 'invertA', 'invertB', 'mask', 'maskConstant']),
+  vertex_weight_proximity: operation(['group', 'target', 'translation', 'rotation', 'scale', 'mode', 'geometry', 'minDistance', 'maxDistance', 'falloff', 'invertFalloff', 'normalize', 'mask', 'maskConstant']),
+  normal_edit: operation(['mode', 'center', 'offset', 'target', 'direction', 'parallel', 'mixMode', 'mixFactor', 'mixLimit', 'group', 'invertGroup']),
+  corrective_smooth: operation(['factor', 'iterations', 'smoothType', 'scale', 'onlySmooth', 'pinBoundaries', 'rest', 'group', 'invertGroup']),
+  surface_deform: operation(['restTarget', 'target', 'translation', 'rotation', 'scale', 'falloff', 'strength', 'maxDistance', 'group', 'invertGroup']),
+  laplacian_deform: operation(['group', 'invertGroup', 'target', 'offset', 'moves', 'iterations', 'anchorWeight']),
+  mesh_deform: operation(['restCage', 'cage', 'translation', 'rotation', 'scale', 'precision', 'dynamic', 'group', 'invertGroup']),
+  multires: operation(['levels', 'sculptLevel', 'mode', 'uvSmooth', 'boundarySmooth', 'strokes', 'symmetry', 'displacements']),
 });
 
 // translate and transform_selection take one of these instead of select: the vertices of a vertex rule, or the ends of the
@@ -66,12 +79,12 @@ export const MESH_EDIT_OPERATIONS = /* @__PURE__ */ Object.freeze({
   mirror: operation(['name', 'axis', 'merge'], ['mirrored']),
   array: operation(['name', 'count', 'offset', 'relativeOffset', 'merge'], ['last']),
   solidify: operation(['name', 'thickness', 'offset', 'evenThickness'], ['inner', 'rim']),
-  bevel: operation(['name', 'edges', 'width', 'segments', 'profile', 'clampOverlap'], ['strip', 'corner']),
+  bevel: operation(['name', 'edges', 'width', 'segments', 'profile', 'clampOverlap', 'affect', 'verts', 'offsetType', 'vmeshMethod', 'miterOuter', 'miterInner', 'spread', 'loopSlide', 'markSeam', 'markSharp', 'useWeights'], ['strip', 'corner']),
   loop_cut: operation(['name', 'edges', 'cuts', 'factor'], ['band-<k>']),
-  uv_unwrap: operation(['seams', 'margin', 'maxDistortion']),
-  uv_project: operation(['mode', 'axis', 'pack', 'margin', 'rotate']),
-  uv_pack: operation(['margin', 'rotate']),
-  subdivide: operation(['levels', 'crease', 'sharpness']),
+  uv_unwrap: operation(['seams', 'margin', 'maxDistortion', 'method', 'shape', 'rotationMethod']),
+  uv_project: operation(['mode', 'axis', 'pack', 'margin', 'rotate', 'angleLimit', 'shape', 'rotationMethod']),
+  uv_pack: operation(['margin', 'rotate', 'shape', 'rotationMethod']),
+  subdivide: operation(['levels', 'crease', 'sharpness', 'mode', 'uvSmooth', 'boundarySmooth']),
   fill_holes: operation(['name', 'sides'], ['fill']),
   make_face: operation(['vertices', 'name'], ['fill']),
   dissolve_faces: operation(['select', 'name'], ['merged']),
@@ -82,7 +95,12 @@ export const MESH_EDIT_OPERATIONS = /* @__PURE__ */ Object.freeze({
   bridge_edge_loops: operation(['edges', 'name', 'segments', 'twistOffset'], ['bridge']),
   subdivide_edges: operation(['edges', 'name', 'cuts'], ['split']),
   grid_fill: operation(['edges', 'name'], ['fill']),
-  knife_project: operation(['name', 'path', 'direction'], ['cut']),
+  knife_project: operation(['name', 'path', 'direction', 'through', 'close'], ['cut']),
+  connect_verts: operation(['vertices', 'name'], ['cut']),
+  mark_edge: operation(['edges', 'seam', 'sharp', 'crease', 'bevelWeight']),
+  slide: operation(['edges', 'verts', 'factor', 'clamp', 'even', 'flipped']),
+  rip: operation(['edges', 'verts', 'offset', 'fill', 'name'], ['fill']),
+  spin: operation(['select', 'edges', 'center', 'axis', 'angle', 'steps', 'dupli', 'autoMerge', 'name'], ['spin', 'cap']),
   poke: operation(['select', 'name', 'offset', 'relative'], ['poke']),
   dual: operation(['name'], ['dual']),
   tris_to_quads: operation(['select', 'name', 'angle'], ['merged']),
@@ -98,21 +116,26 @@ export const MESH_EDIT_OPERATIONS = /* @__PURE__ */ Object.freeze({
   displace: operation(['select', 'field', 'source', 'strength', 'midlevel', 'direction', 'group']),
   vertex_group: operation(['select', 'name', 'weight', 'field', 'gradient', 'measure', 'gain', 'angle', 'rays', 'distance', 'seed']),
   vertex_color: operation(['select', 'color', 'field', 'gradient']),
-  decimate: operation(['ratio']),
-  remesh: operation(['voxelSize', 'resolution']),
-  sculpt: operation(['select', 'strokes']),
-  shrinkwrap: operation(['select', 'target', 'translation', 'rotation', 'scale', 'mode', 'direction', 'offset', 'maxDistance', 'onMiss']),
+  decimate: operation(['mode', 'ratio', 'angleLimit', 'delimit', 'allBoundaries', 'iterations']),
+  remesh: operation(['mode', 'voxelSize', 'resolution', 'smoothIterations', 'sharpness']),
+  sculpt: operation(['select', 'strokes', 'symmetry']),
+  shrinkwrap: operation(['select', 'target', 'translation', 'rotation', 'scale', 'mode', 'wrapMode', 'direction', 'offset', 'maxDistance', 'onMiss', 'group']),
   ...MODIFIER_OPERATIONS,
 });
 
 // Limits of the sculpt and shrinkwrap edits, and their vocabulary, as plain data.
-export const SCULPT_STROKE_TYPES = /* @__PURE__ */ Object.freeze(['inflate', 'displace', 'smooth']);
+export const SCULPT_STROKE_TYPES = /* @__PURE__ */ Object.freeze([
+  'inflate', 'displace', 'smooth', 'draw', 'clay', 'grab', 'pinch', 'crease', 'flatten', 'scrape', 'mask', 'smooth_mask',
+]);
+export const SCULPT_FALLOFF_TYPES = /* @__PURE__ */ Object.freeze(['smooth', 'sphere', 'sharp', 'linear', 'constant']);
+export const SCULPT_SYMMETRY_AXES = /* @__PURE__ */ Object.freeze(['x', 'y', 'z']);
 export const MAX_SCULPT_STROKES = 32;
 export const MAX_SCULPT_VISITS = 5_000_000;
-export const SHRINKWRAP_MODES = /* @__PURE__ */ Object.freeze(['nearest', 'project']);
+export const SHRINKWRAP_MODES = /* @__PURE__ */ Object.freeze(['nearest', 'project', 'nearest_vertex', 'target_normal_project']);
+export const SHRINKWRAP_WRAP_MODES = /* @__PURE__ */ Object.freeze(['on_surface', 'outside', 'outside_surface', 'inside', 'above_surface']);
 export const MAX_SHRINKWRAP_TRIANGLE_TESTS = 20_000_000;
 
-export const STACK_OPERATIONS = /* @__PURE__ */ Object.freeze(['mirror', 'array', 'solidify', 'bevel', 'uv_unwrap', 'uv_project', 'uv_pack', 'subdivide', 'set_position', 'displace', 'decimate', 'remesh', ...Object.keys(MODIFIER_OPERATIONS)]);
+export const STACK_OPERATIONS = /* @__PURE__ */ Object.freeze(['mirror', 'array', 'solidify', 'bevel', 'boolean', 'shrinkwrap', 'uv_unwrap', 'uv_project', 'uv_pack', 'subdivide', 'set_position', 'displace', 'decimate', 'remesh', ...Object.keys(MODIFIER_OPERATIONS)]);
 export const MAX_STACK_NODES = 16;
 export const MAX_ARRAY_COUNT = 256;
 

@@ -294,11 +294,89 @@ test('set-origin names what to pass when its fields are wrong', () => {
 });
 
 test('a mesh whose edit log is full cannot take another apply and says so', () => {
-  const edits = Array.from({ length: 64 }, () => ({ op: 'translate', offset: [0.001, 0, 0] }));
+  const edits = Array.from({ length: 256 }, () => ({ op: 'translate', offset: [0.001, 0, 0] }));
   const scene = createAgentScene(recipeOf({ geometries: [{ id: 'full', type: 'mesh', base: { type: 'box', bevel: 0 }, edits }], nodes: [{ id: 'full', geometry: 'full', scale: [2, 1, 1] }] }));
-  assert.throws(() => change(scene, [{ type: 'apply-transform', node: 'full' }]), /at most 64 edits/);
+  assert.throws(() => change(scene, [{ type: 'apply-transform', node: 'full' }]), /at most 256 edits/);
 });
 
 function change(scene, operations) {
   return scene.apply(operations, { expectedRevision: scene.revision });
 }
+
+test('node.pivot rotates and scales about the local pivot across meshes with modifiers, groups, motion, and relations', () => {
+  const scene = createAgentScene({
+    format: 'crucible.scene',
+    schemaVersion: 1,
+    materials: [{ id: 'grey', color: [0.6, 0.6, 0.6] }],
+    geometries: [
+      { id: 'hinged', type: 'mesh', base: { type: 'box', bevel: 0 }, stack: [{ op: 'bevel', width: 0.05, segments: 1 }] },
+      { id: 'anchor', type: 'box', bevel: 0 },
+    ],
+    nodes: [
+      { id: 'arm_group', translation: [2, 0, 0], pivot: [0.5, 0, 0], rotation: QUARTER_TURN_ABOUT_Z },
+      { id: 'door', parent: 'arm_group', geometry: 'hinged', material: 'grey', translation: [0, 0, 0], pivot: [-0.5, -0.5, 0], scale: [1, 2, 1] },
+      { id: 'latch', geometry: 'anchor', material: 'grey', relations: [{ kind: 'attach', to: 'door', side: '+x' }] },
+    ],
+    camera: CAMERA,
+    motion: {
+      duration: 2,
+      tracks: [
+        {
+          kind: 'node',
+          id: 'door',
+          property: 'rotation',
+          keyframes: [
+            { time: 0, value: [0, 0, 0, 1] },
+            { time: 1, value: QUARTER_TURN_ABOUT_Z },
+          ],
+        },
+      ],
+    },
+  });
+
+  // Pivot of door (-0.5, -0.5, 0) in arm_group local space is at (-0.5, -0.5, 0) at t=0 and after quarter turn at t=1.
+  const atRestPivot = transformPoint(partOf(scene, 'door').matrix, -0.5, -0.5, 0);
+  const latchBefore = Math.min(...worldPositions(scene, 'latch').map(point => point[0]));
+  const doorMaxXBefore = Math.max(...worldPositions(scene, 'door').map(point => point[0]));
+  assert.ok(Math.abs(latchBefore - doorMaxXBefore) < 0.01, 'relation reads pivoted world bounds');
+
+  scene.sampleMotion(1);
+  const turnedPivot = transformPoint(partOf(scene, 'door').matrix, -0.5, -0.5, 0);
+  assert.ok(distanceBetween(turnedPivot, atRestPivot) < TOLERANCE, 'animated rotation preserves world pivot on modifier mesh & pivoted group');
+
+  change(scene, [{ type: 'set-node', id: 'door', pivot: [0, 0, 0] }]);
+  assert.deepEqual(scene.exportRecipe().nodes.find(node => node.id === 'door').pivot, [0, 0, 0]);
+
+  assert.throws(() => createAgentScene(recipeOf({
+    geometries: [{ id: 'b', type: 'box' }],
+    nodes: [{ id: 'b', geometry: 'b', pivot: [1, 2] }],
+  })), /nodes\[0\]\.pivot/);
+});
+
+test('apply-transform and set-origin preserve world positions when a node has pivot', () => {
+  const partialScene = stretchedCone({ pivot: [0.5, -0.25, 0.75] });
+  const beforePartial = worldPositions(partialScene, 'cone');
+  change(partialScene, [{ type: 'apply-transform', node: 'cone', parts: ['rotation', 'scale'] }]);
+  const afterPartialNode = partialScene.exportRecipe().nodes[0];
+  assert.deepEqual(afterPartialNode.pivot, [0.5, -0.25, 0.75]);
+  assertSamePoints(worldPositions(partialScene, 'cone'), beforePartial);
+
+  change(partialScene, [{ type: 'apply-transform', node: 'cone', parts: ['location'] }]);
+  assert.equal(partialScene.exportRecipe().nodes[0].pivot, undefined);
+  assert.deepEqual(partialScene.exportRecipe().nodes[0].translation, [0, 0, 0]);
+  assertSamePoints(worldPositions(partialScene, 'cone'), beforePartial);
+
+  const originScene = createAgentScene(recipeOf({
+    geometries: [{ id: 'block', type: 'box', bevel: 0 }],
+    nodes: [
+      { id: 'parent', geometry: 'block', translation: [1, 0, 0], rotation: QUARTER_TURN_ABOUT_Z, scale: [2, 2, 2], pivot: [-0.5, -0.5, 0] },
+      { id: 'child', parent: 'parent', geometry: 'block', translation: [0, 1, 0], scale: [0.25, 0.25, 0.25] },
+    ],
+  }));
+  const parentBefore = worldPositions(originScene, 'parent');
+  const childBefore = worldPositions(originScene, 'child');
+  change(originScene, [{ type: 'set-origin', node: 'parent', to: 'bottom' }]);
+  assert.equal(originScene.exportRecipe().nodes[0].pivot, undefined);
+  assertSamePoints(worldPositions(originScene, 'parent'), parentBefore);
+  assertSamePoints(worldPositions(originScene, 'child'), childBefore);
+});

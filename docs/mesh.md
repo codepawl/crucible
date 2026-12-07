@@ -127,6 +127,8 @@ Selection rules:
 | `{ "and": [...] }`, `{ "or": [...] }`, `{ "not": rule }` | combinations |
 | `{ "grow": rule, "steps": 1 }` | the selection plus faces sharing an edge, repeated |
 | `{ "boundary": rule }` | selected faces that touch an unselected face or an open edge |
+| `{ "sharp_edges": { "angle": 30, "includeMarked": true } }` | faces bordering a dihedral edge sharper than `angle` degrees (default 30) or a `sharp` edge attribute |
+| `{ "similar": { "from": rule, "by": "normal", "threshold": 10 } }` | faces matching the `from` selection by `normal` (degrees, default 10), `area` (relative tolerance, default 0.1), `sides` (vertex count), or `tag` |
 | `{ "field": expression }` | faces where a [field expression](#field-expressions) is not 0 |
 
 Edits (names follow Blender's `bmesh.ops` where they match):
@@ -213,9 +215,9 @@ Manifold out of the package holds the npm archive under its 1 MiB budget.
 Measured on this machine (Node 24, one thread): engine load 26–45 ms; cube minus a 32-sided cylinder 25–30 ms;
 a 32,768-face sphere minus a box about 0.6 s including conversion and lint.
 
-### Mirror, array and solidify
+### Mirror, array, solidify and boolean
 
-These three (and `bevel`, below) work as edits and as stack nodes:
+These four (and `bevel`, below) work as edits and as stack nodes:
 
 | Op | Fields | Creates tags |
 | --- | --- | --- |
@@ -235,7 +237,7 @@ These three (and `bevel`, below) work as edits and as stack nodes:
 
 ### Modifier stack
 
-A recipe mesh may carry `stack`, a list of `mirror`, `array`, `solidify`, `bevel`, `subdivide`, `uv_unwrap`, `set_position`, `displace`, `decimate`, `remesh`, `weld`, `triangulate`, `edge_split`, `smooth`, `simple_deform`, `cast`, `screw`, `wireframe`, `skin`, `lattice`, `curve`, `hook`, `wave`, `smooth_laplacian`, `warp`, `build`, `weighted_normal` and `smooth_by_angle` nodes (up to 16) evaluated after the
+A recipe mesh may carry `stack`, a list of `mirror`, `array`, `solidify`, `bevel`, `boolean`, `shrinkwrap`, `subdivide`, `uv_unwrap`, `uv_project`, `uv_pack`, `uv_warp`, `set_position`, `displace`, `decimate`, `remesh`, `weld`, `triangulate`, `edge_split`, `smooth`, `simple_deform`, `cast`, `screw`, `wireframe`, `skin`, `lattice`, `curve`, `hook`, `wave`, `smooth_laplacian`, `warp`, `build`, `weighted_normal`, `smooth_by_angle`, `normal_edit`, `recalc_normals`, `bounding_box`, `convex_hull`, `ocean`, `mask`, `data_transfer`, `vertex_weight_edit`, `vertex_weight_mix`, `vertex_weight_proximity`, `corrective_smooth` and `surface_deform` nodes (up to 16) evaluated after the
 edits without changing them, as Blender's modifier stack. Every prefix (the edit result, then each node) is cached
 by its recipe text in a least-recently-used cache bounded at 64 entries and 64 MiB, so changing a late node reuses
 the earlier work. Results list one entry per node with `cached: true` when reused. `meshCacheStats()` reports hits
@@ -258,7 +260,7 @@ Normals stay those of the base mesh. Test: `tests/mesh-shape-keys.test.js`.
 
 ### Whole-mesh modifiers
 
-`weld`, `triangulate`, `edge_split`, `smooth`, `simple_deform`, `cast`, `screw`, `wireframe`, `skin`, `lattice`, `curve`, `hook`, `wave`, `smooth_laplacian`, `warp`, `bounding_box`, `convex_hull`, `ocean`, `build`, `weighted_normal` and `smooth_by_angle` take no selection and no name, and work as edits or stack nodes. Their fields and defaults are plain data in `MESH_MODIFIER_NOTES` (`src/agent-scene-capabilities.js`), which `scene_capabilities` returns as `meshModifiers`; the code is in `src/mesh-modifiers.js` and `src/mesh-restructure.js`.
+`weld`, `triangulate`, `edge_split`, `smooth`, `simple_deform`, `cast`, `screw`, `wireframe`, `skin`, `lattice`, `curve`, `hook`, `wave`, `smooth_laplacian`, `warp`, `bounding_box`, `convex_hull`, `ocean`, `build`, `weighted_normal`, `smooth_by_angle`, `normal_edit`, `recalc_normals`, `uv_warp`, `mask`, `data_transfer`, `vertex_weight_edit`, `vertex_weight_mix`, `vertex_weight_proximity`, `corrective_smooth`, `surface_deform`, `laplacian_deform`, `mesh_deform` and `multires` take no selection and no name, and work as edits or stack nodes. Their fields and defaults are plain data in `MESH_MODIFIER_NOTES` (`src/agent-scene-capabilities.js`), which `scene_capabilities` returns as `meshModifiers`; the code is in `src/mesh-modifiers.js` and `src/mesh-restructure.js`.
 
 | op | fields | does |
 | --- | --- | --- |
@@ -267,25 +269,38 @@ Normals stay those of the base mesh. Test: `tests/mesh-shape-keys.test.js`.
 | `triangulate` | `minVertices` (4) | Cuts faces with that many corners or more into triangles; tags, uv and winding carry over. |
 | `edge_split` | `angle` (30) | Gives each smooth fan of faces its own vertex, so edges bending more than `angle` degrees, and edges shared by three faces, come apart. |
 | `smooth` | `factor` (0.5), `iterations` (1, up to 64) | Moves each vertex `factor / 2` toward the mean of its edge neighbours. |
-| `simple_deform` | `mode`, `axis` (z), `angle` (45) or `factor` (0.5) | Twist and bend take `angle` degrees, taper and stretch take `factor`, both measured over the mesh extent along the axis. A mesh with no extent along it stays as it is. |
-| `cast` | `factor` (0.5), `size` (0) | Blends vertices toward a sphere about the local origin; size 0 uses the mean vertex distance. |
-| `screw` | `axis` (z), `angle` (360), `steps` (16, up to 256), `iterations` (1, up to 64), `lift` (0) | Revolves every edge of the mesh about the axis through the origin, as Blender Screw; the faces of the input are dropped. A whole number of turns with no lift closes the ring. |
-| `wireframe` | `thickness` (0.02), `offset` (0), `evenOffset` (true), `replace` (true) | Leaves a rim of that width on every face, as Blender Wireframe; `offset` -1 to 1 moves the strut from inside to outside the surface. |
-| `skin` | `radius` (0.1, a number or a scalar field per vertex) | A closed square tube on every edge. A simple version: tubes that meet overlap, and there is no branch solver. |
-| `lattice` | `divisions` ([2,2,2], 2 to 8), `moves` (up to 64 of `{ point, offset }`) | A grid of control points over the mesh bounds; each move shifts one point and vertices follow the trilinear blend. |
+| `simple_deform` | `mode`, `axis` (z), `angle` (45) or `factor` (0.5), `limits` (`[0, 1]`), `lockAxes` (`["x", "y"]`), `origin` (`[x, y, z]`), `group` | Twist and bend take `angle` degrees, taper and stretch take `factor`, both measured over the mesh extent along the axis (clamped by normalized `limits`, around `origin`, respecting `lockAxes` and vertex `group`). A mesh with no extent along it stays as it is. |
+| `cast` | `shape` (`sphere` default, `cylinder`, `cuboid`), `factor` (0.5), `size` (0), `radius` (0), `useX`/`useY`/`useZ`, `center`, `group` | Blends vertices toward a sphere, cylinder, or cuboid about `center` (`size: 0` uses mean distance; `radius > 0` caps range; axes toggle deformation; optional vertex `group`). |
+| `screw` | `axis` (z), `angle` (360), `steps` (16, up to 256), `iterations` (1, up to 64), `lift` (0), `axisOrigin` (`[0, 0, 0]`), `merge` (false), `mergeThreshold` (0.01), `calcOrder` (false) | Revolves every edge of the mesh about the axis through `axisOrigin`, as Blender Screw; the faces of the input are dropped. A whole number of turns with no lift closes the ring; `merge` welds coincident loop vertices and `calcOrder` normalizes winding. |
+| `wireframe` | `thickness` (0.02), `offset` (0), `evenOffset` (true), `replace` (true), `boundary` (true), `creaseWeight` (0), `group`, `groupFactor` (0) | Leaves a rim of that width on every face (plus open `boundary` edges), as Blender Wireframe; `offset` moves struts from inside to outside, `creaseWeight` sets `edge.crease`, and `group`/`groupFactor` scale per-vertex thickness. |
+| `skin` | `radius` (0.1, a number or a scalar field per vertex), `mode` (`tubes` default or `branch`), `branchSmoothing` (0, 0 to 1) | `tubes` places closed square tubes along edges; `branch` builds closed manifold junction hubs at forks and bridges every edge with optional volume-preserving smoothing. |
+| `lattice` | `divisions` ([2,2,2], 2 to 8), `moves` (up to 64 of `{ point, offset }`), `interpolation` (`linear` default, `cardinal`, `catmull_rom`, `bspline`), `group` | A grid of control points over the mesh bounds; each move shifts one point and vertices follow the chosen linear or cubic spline blend, optionally masked by `group`. |
 | `curve` | `path` (2 to 64 points), `axis` (x) | Bends the mesh along a Catmull-Rom path; the coordinate along the axis is the distance from the path start. |
-| `hook` | `center`, `radius` (1), `translation`, `strength` (1), `falloff` (smooth) | Pulls the vertices within the radius by the translation, weighted by the falloff. |
+| `hook` | `center`, `radius` (1), `translation`, `rotation` (Euler degrees), `scale` (`[1, 1, 1]`), `strength` (1), `falloff` (`smooth`), `group` | Pulls, rotates, and scales vertices within `radius` around `center` using smooth, sphere, root, inverse_square, sharp, linear, or constant falloff and optional vertex `group`. |
 | `smooth_laplacian` | `factor` (0.5, above 0 to 1), `iterations` (1, 1 to 64), `preserveVolume` (true), `pinBoundary` (true), `group` | Smoothing that does not melt a closed mesh: each iteration is a shrinking step and an inflating step (Taubin), so a sphere keeps its volume. `preserveVolume: false` is plain shrinking Laplacian smoothing. The rim of an open mesh stays put unless `pinBoundary` is false; a vertex `group` scales each vertex's step. Not Blender's Smooth Laplacian, which solves a different system. |
 | `warp` | `from`, `to`, `radius` (1), `curve` (smooth, linear or constant), `twist` (0 degrees) | Carries the vertices within the radius of `from` toward `to`, weighted by the curve: the vertex at `from` lands on `to` and vertices beyond the radius do not move. A twist turns them about the axis from `from` to `to`, by the weight times the angle. |
-| `wave` | `height` (0.5), `width` (1.5), `narrowness` (1.5), `speed` (0.25), `time` (0), `timeOffset`, `start`, `cyclic` (true), `axes` (xy), `normal` | A travelling gaussian ripple along z, equal to Blender Wave at the same frame. |
-| `weighted_normal` | `angle` (30), `weight` (50, 1 to 100) | Stores one shading normal per corner: faces around a vertex share it unless the edge is sharp or bends more than the angle, each face counting by its area to the power weight / 50. Put it last in the stack. |
+| `wave` | `height` (0.5), `width` (1.5), `narrowness` (1.5), `speed` (0.25), `time` (0), `timeOffset`, `start`, `cyclic` (true), `axes` (xy), `normal`, `falloff`, `damping`, `lifetime`, `group` | A travelling gaussian ripple along z, equal to Blender Wave at the same frame, with optional radial `falloff`, `lifetime`/`damping` envelope, and vertex `group`. |
+| `weighted_normal` | `angle` (30), `weight` (50, 1 to 100), `mode` (`face_area` default, `corner_angle`, `face_area_and_angle`), `keepSharp` (true), `faceInfluence` (false), `group` | Stores one shading normal per corner weighted by face area, corner angle, or both, optionally keeping sharp edges, honoring `face_strength`, and blending by `group`. Put it last in the stack. |
 | `smooth_by_angle` | `angle` (30), `ignoreSharp` (false) | Marks edges bending more than the angle sharp and the others smooth, over the geometry `smoothAngle`; sharp edges made by hand, and the 12 of a box, stay sharp unless `ignoreSharp` is set. |
+| `recalc_normals` | `inside` (false) | Recalculates consistent outward (or inward when `inside` is true) face winding per connected shell (closed shells by signed volume, open shells by centroid alignment), accelerated in Rust/WASM when built. |
 | `bounding_box` | none | Replaces the mesh with the axis-aligned box around all its vertices: 8 vertices and 6 quads. Tags and attributes are dropped. |
 | `convex_hull` | none | Replaces the mesh with its convex hull, outward triangles on the extreme vertices only, from at most 8192 vertices. A mesh whose vertices lie on one line or in one plane has no hull and is refused. Tags and attributes are dropped. |
 | `build` | `order` (index, random or axis), `seed` (0, random only), `axis` (y, axis only), `frame` (0), `start` (0), `length` (60 frames, above 0), `reverse` (false) | Shows the first faces in that order: none before `start`, all from `start + length`, linear between; `reverse` unbuilds. Unused vertices drop, tags and corner attributes follow their faces, and while no face shows the mesh is one zero-area triangle. Same fields and frame give the same bytes on every seek. Works on imported meshes. |
 | `ocean` | `axis` (y, the up axis), `windSpeed` (10 m/s, above 0 to 60), `direction` (0 degrees from +x toward +z), `choppiness` (1, 0 to 4), `size` (100 m, 1 to 10000), `seed` (0), `time` (0 s), `resolution` (8, 1 to 16), `coverage` (0, -1 to 1), `foamMemory` (0 = off, 0 to 30 s), `spray` (false), `wake` | A seeded sea like Blender's Ocean modifier, without the FFT: a sum of travelling waves on a lattice of wave vectors with a Phillips spectrum for the wind, so the surface repeats every `size` metres and the same seed and time give identical vertices. Waves lift the up axis; choppiness pulls vertices toward the crests along the other two. The squeeze of that move is written as the vertex group `foam` (0 flat, 1 folded). Foam is physical: it is where the Jacobian of that move falls below a threshold (Tessendorf folding), and the threshold is set so the foamy share of the sea equals the whitecap coverage of the wind, W = 3.84e-6 * U^3.41 for U in m/s (Monahan and O'Muircheartaigh, 1980; about 0.5 percent at 8 m/s and 4 percent at 15 m/s). `coverage` is an artist bias on top of that, like Blender's Ocean Foam Coverage: 0 is the physical sea, below 0 keeps only the top peaks, above 0 multiplies the share by 6^coverage (at 1, six times the whitecaps). A flat sea (`choppiness` 0) never folds, so it has no foam. `coverage` (-1 to 1) is the foam strength knob: 0 is the physical sea, each step multiplies the foam by 6^coverage. `foamMemory` is how long foam persists, in seconds; it is 0 (off) by default and opt-in, because each vertex then costs 8 extra evaluations: foam fades by exp(-age / foamMemory), read from at most 8 earlier moments, so with an `oceanTime` track the foam trails behind the crests instead of popping, and a still of the sea at one time shows the same trails. `spray: true` also writes the vertex group `spray` (the foam where the surface rises, 0 to 1; full at a rise of a tenth of the wind speed per second) and the vector `spray`, the velocity of the surface in m/s along the mesh axes; a `particles` emitter reads both ([spray from the sea](physics.md#spray-from-the-sea)). Without `spray` nothing is written and the sea is unchanged. Waves cost (2 x resolution + 1)^2 - 1 per vertex, capped at 50 million evaluations (9 times that per vertex with foam memory, which is why `foamMemory` 0 allows a larger sheet). A box base has few vertices across a flat face (bevel 0 has none inside it), so run `subdivide_edges` with `cuts` first, or the waves have nothing to move. For an open sea: delete every face but the top, `subdivide_edges` with 16 cuts on `{ "open": true }` (`{ "all": true }` selects only edges with two faces, so after the delete it selects nothing and the sheet stays a few vertices wide, and crests between those vertices never foam), `subdivide` 4 levels (about 74,000 vertices), scale the sheet to hundreds of metres, then `ocean` with a `size` of 50 (smaller than the wind's longest wave, so the sea has short chop), and a `vertex_color` field that mixes deep blue to white by `{ "attr": "group", "name": "foam" }`. A part with the `water` tag needs none of that: its shader reads the `foam` group itself and draws white rough foam on the folded crests, with a fresnel sky reflection, a sun glint and a deeper body colour at grazing angles. The mesh smooths over 180 degrees unless `smoothAngle` is set, so choppiness does not split the normals. `wake` (off) is `{ points: up to 64 of [x, z, strength 0-1, width m], height 0.06 }` and adds white foam and a small choppy displacement along a boat trail; the points are placed on the flat sea, so the foam holds still while the swell moves under it, see [Boats and wakes](physics.md#boats-and-wakes). Rigid bodies float on this sea: [Floating on the ocean](physics.md#floating-on-the-ocean). |
+| `uv_warp` | `offset` ([0, 0]), `scale` ([1, 1] or scalar), `rotation` (0 degrees), `center` ([0.5, 0.5]), `group` | Transforms existing corner UVs around `center` by `scale`, `rotation` and `offset`, optionally weighted per vertex by vertex group `group`. |
+| `mask` | `group` (required vertex group name), `threshold` (0, 0 to 1), `invert` (false) | Hides faces whose vertices fail the threshold (or pass it when `invert` is true), compacting geometry and all four attribute domains. Throws `RangeError` if 0 faces remain. |
+| `data_transfer` | `source` (primitive or `{ geometry }`), `translation`, `rotation`, `scale`, `mapping` (`nearest_surface` default or `nearest_vertex`), `layers` (`normals`, `uv`, `vertex_group`, `color`, `edge_marks`), `mixMode` (`replace`, `mix`, `add`, `multiply`), `mixFactor` (1, 0 to 1), `group`, `maxDistance` | Copies surface or edge layers from `source` using BVH closest surface or nearest vertex matching, with optional vertex-group masking and mix modes. |
+| `vertex_weight_edit` | `group` (required), `defaultWeight` (0), `falloff` (`linear` default, `step`, `smooth`, `sphere`, `root`, `sharp`), `invertFalloff` (false), `normalize` (false), `addThreshold`, `removeThreshold`, `mask`, `maskConstant` (1) | Remaps an existing vertex group's weights by a falloff curve with add/remove thresholds and optional influence masking. |
+| `vertex_weight_mix` | `groupA`, `groupB` (required), `defaultA` (0), `defaultB` (0), `mode` (`replace` default, `add`, `subtract`, `multiply`, `divide`, `difference`, `average`, `minimum`, `maximum`), `set` (`all`, `a`, `b`, `or`, `and`), `invertA`, `invertB`, `mask`, `maskConstant` (1) | Combines `groupB` into `groupA` using arithmetic or min/max operations filtered by vertex membership and influence mask. |
+| `vertex_weight_proximity` | `group` (required), `target` (`{ geometry }` or primitive, required in `geometry` mode), `translation`, `rotation`, `scale`, `mode` (`geometry` default or `object`), `geometry` (`face` default, `vertex`, `edge`), `minDistance` (0), `maxDistance` (1), `falloff`, `invertFalloff`, `normalize`, `mask`, `maskConstant` | Writes a vertex group's weights from distance to a target origin or target mesh vertices, edges, or faces. |
+| `normal_edit` | `mode` (`radial` default or `directional`), `center`, `offset`, `target`, `direction`, `parallel`, `mixMode` (`copy` default, `add`, `subtract`, `multiply`), `mixFactor` (1), `mixLimit` (180 degrees), `group`, `invertGroup` (false) | Sets or blends custom corner normals radially around an ellipsoid center or directionally toward a target or direction vector. |
+| `corrective_smooth` | `factor` (0.5, 0 to 1), `iterations` (5, 1 to 64), `smoothType` (`simple` default or `length_weight`), `scale` (1, 0 to 2), `onlySmooth` (false), `pinBoundaries` (false), `rest` (`{ geometry }` or primitive), `group`, `invertGroup` (false) | Applies Laplacian smoothing to deformed meshes while optionally restoring high-frequency details in local tangent frames from a `rest` pose. |
+| `surface_deform` | `restTarget`, `target` (`{ geometry }` or primitive, required), `translation`, `rotation`, `scale`, `falloff` (4, 2 to 16), `strength` (1, -10 to 10), `maxDistance`, `group`, `invertGroup` (false) | Binds mesh vertices smoothly to nearby `restTarget` triangles and transfers their motion when deformed into `target`. |
+| `laplacian_deform` | `group` (required anchor vertex group), `invertGroup` (false), `target` (`{ geometry }` or primitive), `offset`, `moves` (`[{ vertex, offset }]`), `iterations` (5, 1 to 64), `anchorWeight` (100) | Deforms anchored regions while solving cotangent-Laplacian ARAP detail preservation across free vertices (Rust/WASM accelerated). |
+| `mesh_deform` | `restCage`, `cage` (`{ geometry }` or primitive, required), `translation`, `rotation`, `scale`, `precision` (5), `dynamic` (false), `group`, `invertGroup` (false) | Binds interior vertices using Ju-Schaefer-Warren 3D Mean Value Coordinates against `restCage` and evaluates cage deformations (Rust/WASM accelerated). |
+| `multires` | `levels` (1, 0 to 4), `sculptLevel` (default `levels`), `mode`, `uvSmooth`, `boundarySmooth`, `strokes`, `symmetry`, `displacements` | Subdivides to `sculptLevel`, applies sculpt strokes or vertex displacements, and subdivides smoothly up to `levels`. |
 
-`triangulate` and `edge_split` check their output size before building it, against the same vertex and face limits as the other edits. Each op has cases in `tests/fixtures/blender/cases.json` and matches Blender 5.2 with no listed difference. `screw` and `wireframe` have cases in the same fixtures (the volume of the open screw strips differs by winding, listed in `differences.json`); `wave` matches Blender on two cases; `skin`, `lattice`, `curve` and `hook` are not compared with Blender, because each needs a second object there. The two normal modifiers are tested by their own properties, because the Blender comparison does not measure normals. Not yet: `shrinkwrap` and `scatter_on_surface` as stack nodes (`instances` already scatters), and cast shapes other than the sphere.
+`triangulate` and `edge_split` check their output size before building it, against the same vertex and face limits as the other edits. Each op has cases in `tests/fixtures/blender/cases.json` and matches Blender 5.2 with no listed difference. `screw` and `wireframe` have cases in the same fixtures (the volume of the open screw strips differs by winding, listed in `differences.json`); `wave` matches Blender on two cases; `skin`, `lattice`, `curve` and `hook` are not compared with Blender, because each needs a second object there. The normal modifiers are tested by their own properties. Not yet: `scatter_on_surface` as a stack node (`instances` already scatters).
 
 ### Field expressions
 
@@ -401,25 +416,28 @@ in those cases use only arithmetic and position.
 
 ### Bevel
 
-`bevel` rounds or chamfers edges, as an edit or as a stack node:
+`bevel` rounds or chamfers edges or vertices, as an edit or as a stack node:
 
 | Field | Meaning |
 | --- | --- |
+| `affect` | `edges` (default) or `vertices` |
 | `edges` | `{ "between": [faceRule, faceRule] }` (the rim between two regions, for example top and side), `{ "angle": 30 }` (edges bending at least this many degrees; the default), `{ "boundaryOf": faceRule }`, or `{ "all": true }`; `{ "edges": [[a, b], ...] }` bevels the edges between those vertex pairs |
-| `width` | Distance from the edge into each neighbouring face |
+| `verts` | Vertex rule when `affect` is `vertices`: `{ "all": true }`, `{ "vertices": [...] }`, `{ "valence": n }`, or `{ "inside": { min, max } }` |
+| `width` | Distance from the edge into each neighbouring face (interpreted per `offsetType`) |
 | `segments` | 1 to 16; 1 is a flat chamfer, 3 or more reads as round |
-| `profile` | As in Blender: 0.5 is a circular arc (default), 0.25 is flat, 1 is square, and below 0.25 is concave. Values above 0.99 are capped at 0.99, because at 1 every ring point lands on the corner and the faces have no area; the result reports `profile` and `profileClamped`, also in the edit result. At many segments (8 or more) `geometry: true` lint may still warn about thin or folded slivers in the near-square ring; default lint stays clean |
-| `clampOverlap` | Default true: shrink `width` so neighbouring bevels cannot cross; the result reports `clamped` and the `width` used; with `false` a concave profile with a wide bevel can turn the part inside out (lint reports `inverted-part`). A concave profile reaches deeper than a flat one, so its limit is smaller (about 0.36 of an edge at profile 0.1 instead of 0.49) |
+| `profile` | 0.5 is a circular arc (default), 0.25 is flat, 1 is square, and below 0.25 is concave. Values above 0.99 are capped at 0.99, because at 1 every ring point lands on the corner and the faces have no area; the result reports `profile` and `profileClamped`, also in the edit result |
+| `clampOverlap` | Default true: shrink `width` so neighbouring bevels cannot cross; the result reports `clamped` and the `width` used |
+| `offsetType` | `offset` (default), `width`, `depth`, `percent` or `absolute` |
+| `vmeshMethod` | `grid_fill` (default, quad-grid corner patches) or `cutoff` (planar cutoffs at corners) |
+| `miterOuter` | `sharp` (default), `patch` or `arc` |
+| `miterInner` | `sharp` (default) or `arc` |
+| `spread` | Arc miter spread distance when `miterOuter` or `miterInner` is `arc` |
+| `loopSlide` | Default true: slide along adjacent non-beveled edges when present |
+| `markSeam` | Mark bevel boundary edges as UV seams (`seam` edge attribute) |
+| `markSharp` | Mark bevel boundary edges sharp (`sharp` edge attribute) |
+| `useWeights` | Scale bevel width per edge using the `bevel_weight` edge attribute when present |
 
-Only edges with two consistently wound faces bevel. A face corner next to one beveled edge slides along its other
-edge, shared with the face across that edge, so no T-junctions appear. Each beveled edge becomes a strip of
-`segments` quads following a superellipse around the original edge (tag `<name>.strip`). At a vertex with one beveled
-edge and three faces, the third face takes the profile's points and no fill is needed. Where beveled edges meet at a
-vertex, the gap is filled (tag `<name>.corner`): a corner where three rounded edges meet gets a quadratic
-triangular patch that shares the three profiles on its border; other corners get a flat polygon (chamfers) or a fan to
-a raised centre. `tests/fixtures/blender/differences.json` lists where the result differs from Blender, including
-these corners. Edges between strip segments render smooth when the bend per segment is under the mesh's
-`smoothAngle`; with 2 segments on a right angle (45 degrees each), raise `smoothAngle` or use 3 or more segments.
+Only edges with two consistently wound faces bevel. Each beveled edge becomes a strip of `segments` quads following a superellipse around the original edge (tag `<name>.strip`). Where beveled edges meet at a vertex, the gap is filled (tag `<name>.corner`) with a quad-grid corner patch (`grid_fill`) or planar cutoff (`cutoff`). All 7 Bevel cases in `tests/fixtures/blender/golden.json` match with zero entries in `tests/fixtures/blender/differences.json`. Edges between strip segments render smooth when the bend per segment is under the mesh's `smoothAngle`; with 2 segments on a right angle (45 degrees each), raise `smoothAngle` or use 3 or more segments.
 
 ### Loop cut
 
@@ -462,7 +480,8 @@ boundary edges whose midpoint is in a box, which picks one hole among several.
 | `bridge_edge_loops` | `edges`, `segments`, `twistOffset` | `bridge` | Joins exactly two boundary loops with the same edge count by a strip of quads, `segments` deep. |
 | `subdivide_edges` | `edges`, `cuts` | `split` | Splits each selected edge into `cuts` + 1 pieces. Quads with two opposite edges split become bands, with four split a grid, and any other face keeps one n-gon with the new points inserted. |
 | `grid_fill` | `edges` | `fill` | Fills each closed boundary loop of an even number of edges (4 or more) with a grid of quads, up to 65,536 grid vertices. |
-| `knife_project` | `path`, `direction` | `cut` | Cuts along a polyline of object-space points projected along `direction`, through front and back faces. |
+| `knife_project` | `path`, `direction`, `through` (default true), `close` (default false) | `cut` | Cuts along a polyline of object-space points projected along `direction` (`through: false` skips faces pointing along `direction`; `close: true` closes the polyline into a loop). |
+| `connect_verts` | `vertices` (2 to 4096 distinct indices in pick order) | `cut` | Connects consecutive vertex pairs across shared faces directly or by walking across intermediate faces along the surface. |
 | `merge_verts` | `vertices` (2 to 4096 distinct indices, in pick order), `at` (`center`, `first`, `last` or `collapse`, default `center`) | none | Merges the picked vertices into one: at their centre, at the first or at the last one listed, or with `collapse` each group joined by edges between picked vertices into one vertex at its own centre. Faces left with fewer than three corners or a repeated vertex, and faces that repeat another face, are removed; it throws when no face is left. The result lists `mergedVertices` and `removedFaces`. |
 
 `dissolve_verts` rules: `{ "all": true }`, `{ "vertices": [indices] }`, `{ "valence": 2 }` (vertices with exactly that many
@@ -497,6 +516,10 @@ lower index, so the same input always gives the same bytes. Faces they keep carr
 
 | `unsubdivide` | none | none | Reverses one Catmull-Clark level: the original vertices and the coarse faces they make (n-gons too) are kept, every face point and edge point is dropped. The survivors stay where they are, so the smoothing is not undone. Fails, naming the quad that breaks the pattern, when the mesh has a non-quad face or is not one level of subdivision. |
 | `circularize` | `verts`, `factor` (0 to 1, default 1), `regular` (default true) | none | LoopTools Circle: each closed loop of selected vertices (every vertex with exactly two selected neighbours) lands on a circle in the loop's best plane, centred on its average point, with the average distance as radius. `regular` spaces the vertices evenly from the first; otherwise each keeps its own angle. Topology is unchanged. |
+| `mark_edge` | `edges`, `seam`, `sharp`, `crease` (0 to 10), `bevelWeight` (0 to 1) | none | Writes persistent edge attributes (`seam`, `sharp`, `crease`, `bevel_weight`) onto selected edges; `uv_unwrap`, `cornerNormals`, `subdivide` and weighted `bevel` read them when present. |
+| `slide` | `edges` or `verts`, `factor` (-1 to 1 when clamped), `clamp` (default true), `even`, `flipped` | none | Slides selected edges or vertices along adjacent rail edges (`even` uses uniform distance matching the shortest rail). |
+| `rip` | `edges` or `verts`, `offset`, `fill` (default false) | `fill` | Tears open interior edges or vertices, shifts the detached side by `offset`, and optionally bridges the gap when `fill` is true and `offset` is non-zero. |
+| `spin` | `select` or `edges`, `center`, `axis`, `angle` (default 360), `steps` (1 to 256, default 12), `dupli`, `autoMerge` (default true) | `spin`, `cap` | Revolves selected faces or edges around `(center, axis)` in `steps` increments (`dupli` copies; `autoMerge` welds closed 360 revolutions). |
 
 `dual` and `symmetrize` leave a closed surface closed. `extrude_edges` on interior edges adds a fin, so a closed
 mesh is no longer closed afterwards. `extrude_vertices` is not offered: a mesh derives its edges from faces and cannot
@@ -505,20 +528,18 @@ capabilities topic lists the exact fields.
 
 ### Subdivide
 
-`subdivide` is Catmull-Clark subdivision with semi-sharp creases, as an edit or as a stack node, on the rules Pixar
-published and OpenSubdiv implements. Every n-gon becomes n quads, so faces multiply by about 4 per level.
+`subdivide` supports `catmull_clark` (default, accelerated in Rust/WASM when built) and `simple` (`mode`) subdivision up to 4 levels, as an edit or as a stack node. Every n-gon becomes n quads, so faces multiply by about 4 per level.
 
 | Field | Meaning |
 | --- | --- |
 | `levels` | 1 to 4 (default 1) |
+| `mode` | `catmull_clark` (default) or `simple` (midpoints without moving vertices) |
 | `crease` | Edge rule for creased edges, the same rules as bevel, for example `{ "angle": 60 }` for the rims of a cylinder |
 | `sharpness` | 0 to 10 (default 10), only with `crease`. A crease stays fully sharp for that many levels; a fraction blends the smooth and sharp rules |
+| `boundarySmooth` | `keep_corners` (default, pins 2-edge boundary corners) or `all` (smooths open boundaries too) |
+| `uvSmooth` | `linear` (default, linear UV interpolation), `keep_corners` (Catmull-Clark UV smooth keeping UV island corners pinned) or `all` |
 
-Open boundary edges are always sharp, and a boundary vertex with a single face stays a corner (Blender's Keep Corners).
-Faces keep their tags, and corner attributes such as `uv` blend linearly. Edge attributes follow each half of a split
-edge. Point attributes carry over: an edge point averages its two ends and a face point the face's corners, while integer
-and boolean values take the first source instead. The size is checked before anything is built, so `levels: 4` on a mesh that
-would pass the face limit fails with the counts instead of running. Put `subdivide` before `uv_unwrap`.
+Open boundary edges stay sharp unless `boundarySmooth` is `all`. Faces keep their tags, and non-UV corner attributes blend linearly. Edge attributes follow each half of a split edge. Point attributes carry over: an edge point averages its two ends and a face point the face's corners, while integer and boolean values take the first source instead. The size is checked before anything is built, so `levels: 4` on a mesh that would pass the face limit fails with the counts instead of running. Put `subdivide` before `uv_unwrap`.
 
 Blender comparison (`tests/fixtures/blender`): vertex, edge and face counts, face sizes, area and every vertex match a
 Subdivision Surface modifier (limit surface off, Keep Corners) at levels 1 to 3 on a cube, an open grid and a cylinder
@@ -531,16 +552,9 @@ result until an earlier node changes.
 
 ### Decimate, remesh and levels of detail
 
-`decimate` (`ratio`, above 0 and at most 1) reduces the triangulated mesh by quadric edge collapse. The ratio is of
-triangles, never below four. Open boundaries and the borders between faces with different tags are constraints: their
-vertices only collapse along the constraint and extra planes hold them in place. Tags carry over; corner and edge
-attributes (`uv`, colour, `sharp`) are dropped, so unwrap after it. The result reports `triangles` before and after, and
-`stoppedEarly` when constraints stopped it above the ratio. `decimateMesh(mesh, { ratio })` is the same in code.
+`decimate` supports three modes (`mode`): `collapse` (default, with `ratio` above 0 and at most 1) reduces the triangulated mesh by quadric edge collapse (accelerated in Rust/WASM when enabled) keeping open boundaries and tag borders as constraints; `planar` dissolves coplanar edges within `angleLimit` degrees (0 to 180, default 5) respecting optional `delimit` barriers (`normal`, `material`, `seam`, `sharp`, `uv`) and `allBoundaries`; and `unsubdivide` reverses Catmull-Clark subdivision steps (`iterations` 1 to 16, default 2). `decimateMesh(mesh, options)` is the same in code.
 
-`remesh` (`voxelSize`, or `resolution` cells along the longest side up to 192) samples the signed distance to the
-surface on a grid and builds a closed quad surface with surface nets. Only cells near the surface are queried through the
-triangle BVH; the rest take their sign from a flood fill. The grid is checked before it is allocated (192 per side, 4,194,304
-cells). The mesh must be closed and outward facing: an inside-out mesh (lint `inverted-part`) fails with a `flip_normals` hint. The result carries no tags or attributes, and a grid that cannot close the surface fails instead of returning a damaged mesh. Where a thin, bumpy surface leaves a saddle face (four crossing edges), the cell vertices are split into one copy for each sheet, paired by the shared inside point or, for a concave saddle, the shared outside point, so every edge joins exactly two quads. When neither pairing separates the sheets, remesh fails with an error that asks for another `voxelSize` instead of returning the four-quad edge. The `sdf` geometry splits saddles the same way and asks for another `resolution`, or for parts that overlap instead of touching at an edge, when it cannot separate them.
+`remesh` (`mode`: `voxel` default, `blocks`, `smooth` with `smoothIterations` 0..8, or `sharp` with `sharpness` 0..2; `voxelSize`, or `resolution` cells along the longest side up to 256) samples the signed distance to the surface on a grid (accelerated in Rust/WASM) and builds a closed quad surface. Only cells near the surface are queried through the triangle BVH; the rest take their sign from a flood fill. The grid is checked before it is allocated (256 per side, 16,777,216 cells). The mesh must be closed and outward facing: an inside-out mesh (lint `inverted-part`) fails with a `flip_normals` hint. The result carries no tags or attributes, and a grid that cannot close the surface fails instead of returning a damaged mesh. Where a thin, bumpy surface leaves a saddle face (four crossing edges), the cell vertices are split into one copy for each sheet, paired by the shared inside point or, for a concave saddle, the shared outside point, so every edge joins exactly two quads. When neither pairing separates the sheets, remesh fails with an error that asks for another `voxelSize` instead of returning the four-quad edge. The `sdf` geometry splits saddles the same way and asks for another `resolution`, or for parts that overlap instead of touching at an edge, when it cannot separate them.
 
 `generateMeshLods(mesh, { ratios })` (also `generateGeometryLods` for renderer geometry such as a recipe part, and
 `generateAssetLods` for a static imported asset) returns level 0, the input, and one level for each ratio, from strictly
@@ -567,16 +581,17 @@ the input, because face counts differ. `differences.json` lists the remesh face 
 Two edits shape a mesh organically. Both take `select` (default every face) and move only the vertices of the selected
 faces, so a tag confines them. Neither adds or removes faces, and the topology stays valid.
 
-- `sculpt` (`strokes`, 1 to 32) applies brush strokes in order. A stroke has a `type` (`inflate` along the vertex
-  normal, `displace` along its `direction`, `smooth` toward the mean of the neighbours, with a `strength` from 0 to 1),
-  a `center`, a `radius` and a `strength` in mesh units (negative pushes in). The falloff is quintic, zero first and
-  second derivatives at the rim. A stroke that crosses the edge of the selection leaves a step there. The stroke maths is
-  shared with `sculptGeometry` (`src/sculpt-strokes.js`). More than 5 million vertex visits (vertices times strokes) is
-  refused before it runs.
-- `shrinkwrap` (`target`, `translation`, `rotation`, `scale`, `mode`, `direction`, `offset`, `maxDistance`,
-  `onMiss`) moves each selected vertex onto the surface of a primitive, placed like a boolean cutter. `nearest` (the
-  default) takes the closest point; `project` casts a ray along `direction` and takes the first hit. `offset` stands the
-  vertex off along the face normal, on the side a projected vertex came from, as Blender does. A vertex with no hit
+- `sculpt` (`strokes`, 1 to 32; optional `symmetry` axes from `["x", "y", "z"]`) applies PBVH-accelerated brush
+  strokes in order (using Rust/WASM when built). Supported brush types: `inflate`, `displace` (needs `direction`),
+  `smooth` (`strength` 0 to 1), `draw`, `clay`, `grab` (needs `delta`), `pinch` (-1 to 1), `crease` (`pinch` 0 to 1),
+  `flatten` (0 to 1), `scrape` (-1 to 1), `mask` (-1 to 1, persisted in `mesh.attributes.point.mask`), and
+  `smooth_mask` (0 to 1). Each stroke takes `center`, `radius`, `strength` in mesh units, and optional `falloff`
+  (`smooth` quintic default, `sphere`, `sharp`, `linear`, or `constant`). Mask weights protect vertices proportionally;
+  a `select` edge still confines which vertices change. The stroke maths is shared with `sculptGeometry`
+  (`src/sculpt-strokes.js`). More than 5 million vertex visits (vertices times strokes) is refused before it runs.
+- `shrinkwrap` (`target`, `translation`, `rotation`, `scale`, `mode`, `wrapMode`, `direction`, `offset`, `maxDistance`,
+  `onMiss`, `group`) works as an edit or stack node and moves each selected vertex (weighted by `group`) onto a primitive or `{ geometry }` scene target. `nearest` (the
+  default) takes the closest point; `project` casts a ray along `direction`; `nearest_vertex` snaps to the closest vertex; `target_normal_project` projects along the target normal. `wrapMode` (`on_surface`, `outside`, `outside_surface`, `inside`, `above_surface`) controls inside/outside retention and surface offset (`offset`). A vertex with no hit
   is an error (`onMiss` "error") or stays put (`keep`). The queries use the BVH of `src/mesh-query.js`, at most 20
   million triangle tests per edit.
 
@@ -597,28 +612,30 @@ The vertex positions agree within 0.001 in all four, with no accepted difference
 
 ### UV unwrap
 
-`uv_unwrap` writes the corner attribute `uv` (and the edge attribute `seam`), as an edit or as a stack node. It
-changes no geometry, so put it last: later edits do not keep UVs exact.
+`uv_unwrap` writes the corner attribute `uv` (and the edge attribute `seam`), as an edit or as a stack node, accelerated in Rust/WASM when built. It changes no geometry, so put it last: later edits do not keep UVs exact.
 
 | Field | Meaning |
 | --- | --- |
-| `seams` | Edge rule for seams, the same rules as bevel; default `{ "angle": 60 }` |
+| `seams` | Edge rule for seams, the same rules as bevel; default `{ "angle": 60 }` (or existing marked `seam` edges when `seams` is omitted and seams exist) |
+| `method` | `conformal` (default, LSCM) or `angle_based` (ABF++ angle solver followed by LSCM reconstruction) |
 | `margin` | Gap between islands and around the square, as a fraction of it, 0 to 0.2 (default 0.01) |
 | `maxDistortion` | Islands stretching more than this get split into charts (default 0.25) |
+| `shape` | `aabb` (default, skyline box packing), `convex` (convex hull nesting) or `concave` (exact triangle-level concave cavity nesting) |
+| `rotationMethod` | `axis_aligned` (default), `none`, `cardinal` (90 degree steps) or `any` (45 degree steps from min-area hull) |
 
 Faces joined across edges that are not seams form islands. An island with several boundary loops is cut along the
-shortest edge path between them until it is a disk. Each island is then flattened with a least-squares conformal
-map (LSCM, the method behind Blender's Conformal unwrap), with two far-apart boundary points pinned. A closed island
-(a sphere, a rounded box with no sharp edges), or one that is still not a disk, folds over or stretches more than
-`maxDistortion` (the area-weighted mean of `|uv area / surface area - 1|`), is split into charts by the axis its faces
-face, cut again and flattened again. Islands are scaled to their surface area, so texel density is even, rotated to
-their smallest box, laid landscape and shelf-packed into the unit square, trying several row widths.
+shortest edge path between them until it is a disk. Each island is then flattened with either `conformal` (LSCM) or
+`angle_based` (ABF++, minimizing angular distortion across interior vertices before UV reconstruction), with two
+far-apart boundary points pinned. A closed island (a sphere, a rounded box with no sharp edges), or one that is still
+not a disk, folds over or stretches more than `maxDistortion` (the area-weighted mean of `|uv area / surface area - 1|`),
+is split into charts by the axis its faces face, cut again and flattened again. Islands are scaled to their surface area,
+so texel density is even, and packed into the unit square (`aabb`, `convex`, or `concave`).
 
 The result reports `islands`, `seamEdges` (from the rule), `cutEdges` (added to make disks), `chartEdges` (added by
 the chart split), `flipped` triangles, `areaDistortion` after one global scale, and `utilization`, the share of the
 square the islands cover. Measured on this machine: a cube gives six equal squares with no distortion, a 24-sided
-cylinder three islands with no distortion, a 48 x 24 sphere six charts with 0.09, and a 96 x 48 sphere (4,608 faces)
-unwraps in about 0.3 s. There is no angle-based (ABF) or SLIM solver and no packing into an existing layout.
+cylinder three islands with no distortion, a 48 x 24 sphere six charts with 0.09, and a 96 x 48 sphere unwraps with
+Rust/WASM acceleration.
 
 Cutting by a plane or a path is in the edit table: `bisect_plane` and `knife_project`.
 
@@ -705,11 +722,14 @@ has. Both work as an edit or as a stack node and change no geometry.
 
 | Field | Meaning |
 | --- | --- |
-| `mode` | `cube` (each face by its dominant axis), `cylinder` (sides wrap around `axis`, caps project flat) or `sphere` (longitude and latitude); `uv_project` only, required |
+| `mode` | `cube` (each face by its dominant axis), `cylinder` (sides wrap around `axis`, caps project flat), `sphere` (longitude and latitude) or `smart` (angle-based planar islands within `angleLimit`); `uv_project` only, required |
 | `axis` | `x`, `y` (default) or `z`, the cylinder or sphere axis |
+| `angleLimit` | 1 to 89 degrees (default 66), dihedral clustering angle for `smart` mode |
 | `pack` | `true` (default) packs the result into the unit square; `false` leaves uv in mesh units for a later `uv_pack` |
 | `margin` | Gap between islands and around the square, 0 to 0.2 (default 0.01) |
 | `rotate` | `true` (default) lays tall islands on their side; `false` keeps them upright |
+| `shape` | `aabb` (default), `convex` or `concave` packing shape |
+| `rotationMethod` | `none`, `axis_aligned` (default), `cardinal` or `any` (overrides `rotate`) |
 
 Cylinder and sphere uv are measured from the centre of the bounds. `u` is arc length at the mean radius of the mesh
 and `v` is the height (cylinder) or the latitude times that radius (sphere), so one unit of uv covers about one unit
@@ -723,5 +743,4 @@ projected layout cannot share a lightmap texel (`tests/light-bake-projected-uv.t
 
 Texel density measured in the tests: a cube projection gives a crate six islands with the same density to 0.1 percent,
 a 24-sided cylinder projection keeps a barrel within 15 percent of the median, and a sphere stretches toward the poles
-as any equirectangular map does. The result reports `islands`. Not done yet: view and angle-based smart projection,
-and `uv_warp` (offset, scale and rotate by a field); `uv_unwrap` still covers general meshes.
+as any equirectangular map does. The result reports `islands`. `uv_warp` transforms existing corner UVs around `center` by `scale`, `rotation` and `offset` (optionally weighted by vertex group `group`).

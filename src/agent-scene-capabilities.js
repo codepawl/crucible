@@ -52,7 +52,7 @@ const MATERIAL_LAYER_NOTES = Object.freeze({
   iridescenceIor: 'Film index of refraction.',
   iridescenceThickness: 'Film nanometres; colours cycle as it grows.',
   softEdge: 'Fades alpha toward the silhouette by the facing cosine to this power, so a translucent sphere reads as a soft round blob with no edge (dust, haze); 0 off. Pair with opacity and an unlit tag.',
-  toon: 'Light steps (toon); 0 off. Add toonColors, one linear [r,g,b] (0-4) per step from darkest to lightest and as many as toon, to give each step its own colour; the side facing away from the light shows ambient.',
+  toon: 'Light steps (toon); 0 off. Add toonColors (one [r,g,b] 0-4 per step, darkest first), toonRim {color,strength,power}, or toonBase {color,strength}.',
 });
 
 // Recipe physics body shapes, the one list the validator, the MCP schema and scene_capabilities share.
@@ -201,24 +201,37 @@ export const MESH_MODIFIER_NOTES = Object.freeze({
   triangulate: 'minVertices 4: split faces with that many corners or more.',
   edge_split: 'angle 30: split edges bending more than this many degrees.',
   smooth: 'factor 0.5 (-2 to 2) steps toward the neighbour mean; iterations 1 to 64.',
-  simple_deform: 'mode twist or bend use angle (45 degrees), taper or stretch use factor (0.5); axis x, y or z (z).',
-  cast: 'sphere about the origin: factor 0 to 1 (0.5), size radius (0 = mean vertex distance).',
-  screw: 'revolves every edge about axis x, y or z (z) through the origin, dropping faces: angle 360, steps 16 (1-256) and iterations 1-64, lift 0 per iteration. A whole number of turns with no lift closes the ring.',
-  wireframe: 'rim of thickness 0.02 on each face: offset -1..1 (0) moves the strut inside..outside, evenOffset true, replace true drops the faces.',
-  skin: 'closed square tube per edge: radius 0.1 or a scalar field per vertex (above 0). Simple: tubes overlap, no branch solver.',
-  lattice: 'divisions [2,2,2] (2-8) control points over the mesh bounds; moves up to 64 of {point:[i,j,k], offset:[x,y,z]}; trilinear blend.',
+  simple_deform: 'mode twist|bend angle 45 deg, taper|stretch factor 0.5; axis x|y|z (z), limits [0,1], lockAxes, origin, group.',
+  cast: 'shape sphere|cylinder|cuboid: factor 0-1 (0.5), size (0=mean), radius (0=all), useX|Y|Z, center [0,0,0], group.',
+  screw: 'revolves edges about axis x|y|z (z) at axisOrigin [0,0,0]: angle 360, steps 16, iterations 1-64, lift 0, merge, mergeThreshold, calcOrder.',
+  wireframe: 'rim thickness 0.02: offset -1..1, evenOffset true, replace true, boundary false, creaseWeight, group, groupFactor.',
+  skin: 'tube per edge or mode branch (manifold junctions, branchSmoothing 0-1): radius 0.1 or scalar field (above 0).',
+  lattice: 'divisions [2,2,2] (2-8) over mesh bounds; moves up to 64 of {point, offset}; interpolation linear|cardinal|catmull_rom|bspline; group.',
   curve: 'bends the mesh along path, 2 to 64 points [x,y,z] through a Catmull-Rom spline. The coordinate along axis (x) is the distance from the path start, the other two become offsets in a twist-free frame; past the ends the mesh continues straight. Model the mesh along the axis starting at 0.',
-  hook: 'vertices within radius 1 of center [0,0,0] move by translation [0,0,0] times strength 0-1 (1); falloff smooth, linear or constant.',
+  hook: 'vertices within radius 1 of center [0,0,0] move/rotate/scale around center by strength 0-1 (1), falloff smooth|sphere|root|inverse_square|sharp|linear|constant, group.',
   smooth_laplacian: 'smoothing that keeps a closed mesh from shrinking: factor above 0 up to 1 (0.5), iterations 1-64 (1), preserveVolume true (false is plain shrinking Laplacian), pinBoundary true keeps the rim of an open mesh, group names a vertex group that scales each vertex step.',
   warp: 'moves the vertices within radius 1 of point from toward point to, weighted by curve smooth (default), linear or constant, so the vertex at from lands on to and vertices beyond the radius stay; twist in degrees (0) also turns them about the from-to axis.',
-  wave: 'a gaussian ripple of height 0.5 along z (normal true: along the vertex normal) travelling from start [0,0] over axes xy (default), x or y; width 1.5, narrowness 0-50 (1.5), speed 0.25 per frame, time 0 (a frame), timeOffset 0, cyclic true repeats it. Matches Blender Wave.',
-  weighted_normal: 'corner normals weighted by face area ^ (weight/50), weight 1-100 (50), smoothed across edges under angle 30 that are not sharp. Put it last in the stack.',
+  wave: 'ripple height 0.5 along z (normal: true for vertex normal) from start [0,0], axes xy|x|y, width 1.5, narrowness 1.5, speed 0.25, time 0, timeOffset 0, cyclic true, falloff, damping, lifetime, group.',
+  weighted_normal: 'corner normals weighted by face_area (default), corner_angle or face_area_and_angle ^ (weight/50), weight 1-100 (50), angle 30, keepSharp true, faceInfluence false, group. Put it last in the stack.',
   smooth_by_angle: 'edges bending over angle 30 (0-180) become sharp, others smooth, over smoothAngle; ignoreSharp true also clears hand-made sharp edges.',
+  recalc_normals: 'recalculates consistent outward (inside: true for inward) face winding per connected shell.',
   join: 'geometry (ID of a recipe geometry), matrix (16 numbers, column-major, from that geometry space into this mesh space; the identity if left out): adds its faces as a separate shell. Not in the stack.',
   bounding_box: 'becomes its axis-aligned box.',
   convex_hull: 'becomes its convex hull, up to 8192 vertices.',
   build: 'shows faces one by one as frame runs from start 0 over length 60 frames (frame 0; give the current frame, e.g. from your film clock): order index (default), random (seed 0) or axis (axis y, lowest centroid first); reverse true unbuilds. Unused vertices drop; while none shows, one zero-area triangle stays.',
   ocean: 'seeded sea: lifts axis (y) by waves of windSpeed 10 m/s (0-60) toward direction 0 deg, size 100 m (repeats), seed 0, time 0 s, resolution 8 (1-16); choppiness 1 (0-4) pulls points to crests; foam is where the surface folds (Jacobian), sized to the whitecap share of the wind W = 3.84e-6 U^3.41 (Monahan 1980); coverage 0 (-1 to 1, the foam strength knob) is that physical sea, negative keeps only the top peaks, positive multiplies the foam by 6^coverage; foamMemory 0 s by default (off, opt-in; 0-30, costs 8 extra evaluations per vertex) lets foam fade behind crests, so an oceanTime track leaves a trail. Writes group foam; spray true also writes group spray (foam where the surface rises) and the vector spray (surface velocity m/s) for particles emitter group spray + velocityFrom spray. Spray depends on time, size, resolution, windSpeed and choppiness: a sea with no spray at its time makes the emitter refuse ("no weight in vertex group spray"); a sea with an oceanTime geometry track is followed (droplets leave the crests of their birth time). A water material draws foam as lace, or as a painted shape with foamEdge hard (foamWidth 0.25-4, foamColor [r,g,b]); foamVeins {amount 0-1, scale 0.25-4} adds a net of foam veins trailing out behind the crests; contactFoam {width px, hardness, noise, drift 0-1 tears the rim and slides it with time, rim false draws no contact line, color} draws a line where blended water (alphaMode blend, any opacity) meets a hull or shore. wake {points up to 64 [x, z, strength, width], height 0.06} adds white foam and a small choppy displacement along a boat trail (physics float.boat.wake fills it).',
+  uv_warp: 'transforms corner uv around center [0.5,0.5] by scale [1,1] (or single number), rotation deg (0) and offset [0,0], optionally weighted per vertex by vertex group name.',
+  mask: 'hides faces touching vertices below threshold 0 (0-1) in group (required); invert true flips kept faces. Compacts geometry and attributes.',
+  data_transfer: 'copies layers [normals|uv|vertex_group|color|edge_marks] from source (primitive or {geometry}) via nearest_surface or nearest_vertex; mixMode replace|mix|add|multiply, mixFactor 1, group, maxDistance.',
+  vertex_weight_edit: 'remaps vertex group with falloff linear|step|smooth|sphere|root|sharp, invertFalloff, normalize, addThreshold, removeThreshold, mask, maskConstant 1.',
+  vertex_weight_mix: 'combines groupB into groupA with mode replace|add|subtract|multiply|divide|difference|average|minimum|maximum, set all|a|b|or|and, defaults, invertA/B, mask.',
+  vertex_weight_proximity: 'writes vertex group from distance (minDistance 0 to maxDistance 1) to target ({geometry} or primitive, or translation in mode object) via geometry vertex|edge|face, falloff, normalize, mask.',
+  normal_edit: 'aims custom corner normals in mode radial|directional (center, offset, target, direction, parallel) blended by mixMode copy|add|subtract|multiply, mixFactor 1, mixLimit 180 deg, optional group.',
+  corrective_smooth: 'Laplacian smooth factor 0.5, iterations 5, smoothType simple|length_weight, pinBoundaries, scale 1, rest ({geometry} or primitive) restoring fine details, optional group.',
+  surface_deform: 'deforms mesh via barycentric tangent binding from restTarget to target (primitives or {geometry} + placement), falloff 4, strength 1, maxDistance, optional group.',
+  laplacian_deform: 'cotangent-Laplacian ARAP deform preserving surface details from anchor group (invertGroup, target|offset|moves), iterations 5, anchorWeight 100.',
+  mesh_deform: '3D Mean Value Coordinates cage deform from restCage to cage ({geometry} or primitive + placement), precision 5, dynamic, optional group.',
+  multires: 'subdivides up to sculptLevel (0-4, default levels), applies optional sculpt strokes or vertex displacements, and subdivides to levels (mode, uvSmooth, boundarySmooth).',
 });
 
 // Vertex colors and groups. Details stay here so the tool schemas stay small.
@@ -229,8 +242,8 @@ export const MESH_ATTRIBUTE_NOTES = Object.freeze({
 
 // UV projection and packing edits. Details stay here so the tool schemas stay small.
 export const MESH_UV_NOTES = Object.freeze({
-  uv_project: 'mode cube (each face by its dominant axis), cylinder (sides wrap around axis, caps flat) or sphere (longitude and latitude); axis x|y|z (y) for the last two, measured from the bounds centre; wrapped faces cut opposite the first radial axis. pack true (default) packs into 0..1 with one scale for every island so texel density is even; false leaves uv in mesh units for a later uv_pack. margin 0-0.2 (0.01); rotate true lays tall islands on their side. Reports islands. Texel density: cube exact, cylinder within about 15 percent, sphere stretches toward the poles.',
-  uv_pack: 'repacks the islands already in uv (faces joined across edges whose two ends share uv) into 0..1 with one scale. margin 0-0.2 (0.01), rotate true. Needs uv from uv_unwrap or uv_project. Reports islands.',
+  uv_project: 'mode cube, cylinder, sphere or smart (angleLimit 1-89 deg, 66); axis x|y|z (y) for cylinder/sphere. pack true (default) packs into 0..1; shape aabb|convex|concave, rotationMethod none|axis_aligned|cardinal|any. margin 0-0.2 (0.01); rotate true. Reports islands.',
+  uv_pack: 'repacks existing uv islands into 0..1 with one scale: shape aabb|convex|concave, rotationMethod none|axis_aligned|cardinal|any, margin 0-0.2 (0.01), rotate true. Reports islands.',
 });
 
 // What an edit can select. Details stay here so the tool schemas stay small.
@@ -243,8 +256,8 @@ export const MESH_SHAPE_KEY_NOTES = Object.freeze({
 
 // Organic shaping edits. Details stay here so the tool schemas stay small.
 export const MESH_SCULPT_NOTES = Object.freeze({
-  sculpt: 'strokes run in order on the vertices of the selected faces; a tag confines them. A stroke has type inflate (along the vertex normal), displace (along direction, needed) or smooth (strength 0-1), center and radius, strength in mesh units. Falloff is smooth to zero at the radius.',
-  shrinkwrap: 'target is a primitive record placed by translation, rotation and scale. mode nearest (default) moves each selected vertex to the closest point; project moves it along direction (needed) to the first hit. offset (0) stands it off along the normal. maxDistance limits the search; onMiss error (default) or keep. For a decal, use enough grid cells, then solidify.',
+  sculpt: 'strokes run in order on the vertices of the selected faces; a tag confines them, and optional symmetry mirrors across ["x","y","z"]. A stroke has type (inflate, displace +direction, smooth, draw, clay, grab +delta, pinch, crease +pinch, flatten, scrape, mask, smooth_mask), center, radius, strength and optional falloff (smooth, sphere, sharp, linear, constant). Mask strokes freeze vertices in mesh.attributes.point.mask.',
+  shrinkwrap: 'target is a primitive or {geometry} placed by translation, rotation, scale. mode: nearest|project|nearest_vertex|target_normal_project; wrapMode: on_surface|outside|outside_surface|inside|above_surface; offset (0), maxDistance, onMiss error|keep, group.',
 });
 
 // Boolean cutters on a recipe mesh. Details stay here so the tool schemas stay small.
@@ -376,7 +389,7 @@ export const AGENT_SCENE_CAPABILITIES = Object.freeze({
   // Authored rigs: armatures expand into bone nodes, and a node `skin` binds a mesh with automatic weights (four influences).
   // Node relations place a mesh node against other mesh nodes (world bounds), solved again after every edit.
   relations: Object.freeze({
-    maxPerNode: 8, maxNodes: 256, sides: Object.freeze(['+x', '-x', '+y', '-y', '+z', '-z']),
+    maxPerNode: 8, maxNodes: 4096, maxPortsPerNode: 32, sides: Object.freeze(['+x', '-x', '+y', '-y', '+z', '-z']),
     kinds: Object.freeze({
       attach: 'to, side, offset: touch the target face on side and centre on the other axes; offset is distance, negative sinks in',
       gap: 'to, side, offset: as attach on that axis only',
@@ -384,8 +397,10 @@ export const AGENT_SCENE_CAPABILITIES = Object.freeze({
       align: 'to, axis, at (min, center, max), offset: anchor on one axis',
       centered: 'to, axes (default x, y, z): centre on those axes',
       level: 'at (bottom, center, top), y: no to; that face of the part sits at world height y',
+      connect: 'to, fromPort, toPort, offset, roll: orient and snap directional node ports face-to-face',
     }),
-    notes: 'Region (mesh tag): target faces only. One relation per axis, no loops, mesh nodes only. A relation sets translation on its axes. set-node with relations [] removes them.',
+    ports: 'node.ports map { name: { position, normal, up?, radius?, category? } } (max 32 per node)',
+    notes: 'Region (mesh tag): target faces only. One relation per axis, no loops. Bounds relations require mesh nodes; connect works on mesh or group nodes with declared ports. set-node with relations [] removes them.',
   }),
   rigging: Object.freeze({ presets: Object.freeze(['humanoid', 'quadruped']), maxArmatures: 16, maxBones: 128, maxInfluences: 4, weights: 'bone-distance' }),
   motionConstraints: Object.freeze(['copy_location', 'copy_rotation', 'copy_scale', 'limit_location', 'limit_rotation', 'track_to', 'child_of', 'floor', 'copy_transforms', 'limit_distance', 'limit_scale', 'stretch_to', 'locked_track', 'transformation', 'action', 'maintain_volume', 'damped_track', 'pivot', 'follow_path', 'clamp_to', 'shrinkwrap', 'armature']),

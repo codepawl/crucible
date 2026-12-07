@@ -1365,11 +1365,12 @@ async function measureAgentCard(page, theme, label) {
     const card = document.querySelector('.crucible-studio-agent').getBoundingClientRect();
     const compact = document.querySelector('.crucible-studio').dataset.compact === 'true';
     const above = [...document.querySelectorAll('.crucible-studio-inspector, .crucible-studio-outliner')].filter(element => getComputedStyle(element).display !== 'none').map(element => element.getBoundingClientRect().bottom).sort((a, b) => b - a)[0];
-    return { height: card.height, gapAbove: compact ? null : Math.round(card.top - above), label: document.querySelector('.crucible-studio-agent button[aria-label]').getAttribute('aria-label'), title: document.querySelector('.crucible-studio-agent button[aria-label]').title };
+    const toggle = document.querySelector('.crucible-studio-agent button[aria-label]');
+    return { height: card.height, gapAbove: compact ? null : Math.round(card.top - above), label: toggle.getAttribute('aria-label'), expanded: toggle.getAttribute('aria-expanded') };
   });
   if (minimized.height > 60) throw new Error(`Agent card layout: it does not fold to its title row: ${JSON.stringify(minimized)}`);
   if (minimized.gapAbove !== null && (minimized.gapAbove < 3 || minimized.gapAbove > 5)) throw new Error(`Agent card layout: the gap above the minimized card is not the column gap: ${JSON.stringify(minimized)}`);
-  if (minimized.label !== 'Expand Agent' || minimized.title !== 'Expand Agent') throw new Error(`Agent card behavior: the minimized button does not say what it does: ${JSON.stringify(minimized)}`);
+  if (minimized.label !== 'Expand Agent' || minimized.expanded !== 'false') throw new Error(`Agent card behavior: the minimized button does not say what it does: ${JSON.stringify(minimized)}`);
   await page.locator('.crucible-studio-agent button[aria-label="Expand Agent"]').click();
   return capture.screens;
 }

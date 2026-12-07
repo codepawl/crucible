@@ -10,7 +10,7 @@ import { estimateFrameBytes } from '../src/budget.js';
 import { recipeAssetNeeds } from '../src/agent-scene-assets.js';
 import { recipeMoves } from '../src/motion-hint.js';
 import { normalizeFilmTimeline, filmTimelineDuration, videoFrameCount } from '../src/film-timeline.js';
-import { OIDN_DEFAULT_SAMPLES, PATH_TRACER_DENOISERS, PATH_TRACER_JOB_LIMITS } from '../src/path-tracer-capabilities.js';
+import { OIDN_DEFAULT_SAMPLES, PATH_TRACER_CAUSTIC_MODES, PATH_TRACER_CAUSTIC_PHOTON_LIMITS, PATH_TRACER_DENOISERS, PATH_TRACER_JOB_LIMITS } from '../src/path-tracer-capabilities.js';
 import { AGENT_ASSET_LIMITS, describeAssetBytes } from '../src/agent-asset-limits.js';
 import { estimateOutputBytes } from './agent-render-estimate.mjs';
 import { iconArtifactNames, normalizeIconSettings } from '../src/icon-sheet.js';
@@ -436,18 +436,37 @@ function qualityFrom(quality, renderer) {
 }
 
 function rendererFrom(renderer, passes) {
-  objectKeys(renderer, ['type', 'backend', 'samples', 'bounces', 'denoise', 'seed', 'maxSeconds', 'noiseThreshold'], 'renderer');
+  objectKeys(renderer, ['type', 'backend', 'samples', 'bounces', 'denoise', 'seed', 'maxSeconds', 'noiseThreshold', 'caustics', 'causticPhotons'], 'renderer');
   if (renderer.type !== 'pathTracer') throw new TypeError('renderer.type must be pathTracer.');
   if (passes !== undefined) throw new RangeError('The path tracer writes the lit image only and has no object ID, depth or normal pass: leave passes out, or leave renderer out to render the passes on the raster renderer.');
   const denoise = renderer.denoise ?? true;
   if (typeof denoise !== 'boolean' && !PATH_TRACER_DENOISERS.includes(denoise)) throw new TypeError(`renderer.denoise must be a boolean or one of ${PATH_TRACER_DENOISERS.join(', ')}.`);
   const backend = renderer.backend ?? 'cpu';
   if (!PATH_TRACER_BACKENDS.includes(backend)) throw new TypeError('renderer.backend must be cpu, gpu or native.');
+  if (renderer.caustics !== undefined && !PATH_TRACER_CAUSTIC_MODES.includes(renderer.caustics)) {
+    throw new TypeError(`renderer.caustics must be one of ${PATH_TRACER_CAUSTIC_MODES.join(', ')}.`);
+  }
+  if (renderer.causticPhotons !== undefined && renderer.caustics !== 'light-tracing') {
+    throw new RangeError('renderer.causticPhotons only applies with renderer.caustics "light-tracing"; set caustics to "light-tracing" or remove causticPhotons.');
+  }
   const result = { type: 'pathTracer', backend, denoise };
   for (const name of Object.keys(PATH_TRACER_JOB_LIMITS)) {
     const { minimum, maximum, default: fallback } = PATH_TRACER_JOB_LIMITS[name];
     const defaultValue = name === 'samples' && denoise === 'oidn' ? OIDN_DEFAULT_SAMPLES : fallback;
     result[name] = boundedNumber(renderer[name] ?? defaultValue, minimum, maximum, `renderer ${name}`, !FRACTIONAL_RENDERER_FIELDS.has(name));
+  }
+  if (renderer.caustics === 'light-tracing') {
+    if (backend !== 'native') {
+      throw new RangeError('renderer.caustics "light-tracing" requires renderer.backend "native"; set backend to "native" or remove caustics.');
+    }
+    if (result.noiseThreshold > 0) {
+      throw new RangeError('renderer.caustics "light-tracing" splats photons across the image and cannot use adaptive stopping; set noiseThreshold to 0 or remove caustics.');
+    }
+    result.caustics = 'light-tracing';
+    const { minimum, maximum, default: defaultPhotons } = PATH_TRACER_CAUSTIC_PHOTON_LIMITS;
+    result.causticPhotons = boundedNumber(renderer.causticPhotons ?? defaultPhotons, minimum, maximum, 'renderer causticPhotons');
+  } else if (renderer.caustics !== undefined) {
+    result.caustics = renderer.caustics;
   }
   return result;
 }

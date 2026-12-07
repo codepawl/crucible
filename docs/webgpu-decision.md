@@ -197,6 +197,65 @@ Without `navigator.gpu`, or with no adapter, the backend throws and names `gpu` 
 
 ## The Glaze backend boundary (issue #901)
 
-`src/glaze-backend.js` names what the real-time renderer asks of a graphics API: create a buffer, a multisample target and a resolve target, start and finish a program, draw indexed and instanced, resolve MSAA, set winding and read pixels. `src/glaze-backend-webgl2.js` is the only implementation and issues the calls the renderer made itself before, in the same order. `CrucibleRenderer` opens its context, allocates and releases its frame targets, resolves MSAA, starts its programs and draws opaque batches through it, and keeps `renderer.context` (the same raw context as `renderer.backend.context`) for the files that have not moved. No WebGPU backend exists yet; nothing is chosen at start-up.
+`src/glaze-backend.js` names what the real-time renderer asks of a graphics API: create buffers and vertex arrays, multisample/resolve targets and auxiliary multisample colour attachments, single-sample colour/depth framebuffer targets and 2D/3D/array/half-float/data textures, upgrade depth stores to 32-bit float, start/finish/compile programs, set uniforms and vertex attributes, bind texture units and mipmaps, draw indexed/instanced or fullscreen passes and texture levels, resolve MSAA, copy depth and framebuffers, control render state/winding/clip-control/depth-clear, query extensions and read pixels or integer textures. `src/glaze-backend-webgl2.js` is the only implementation and issues the calls the renderer and addons made themselves before, in the same order. `CrucibleRenderer` (`src/renderer.js`, including shadow, sky, environment background, ambient occlusion, post, blend, texture, buffer and uniform calls), `src/clip-planes.js`, `src/float-output.js`, `src/reversed-depth.js`, `src/render-passes.js`, `src/cascaded-shadows.js`, `src/environment.js`, `src/post-steps.js` (with `src/camera-effects.js` and `src/post-mask.js`), `src/splat-renderer.js`, `src/mesh-blend.js`, `src/mesh-volume-pass.js`, `src/user-pass.js` (with `src/user-pass-inputs.js`), `src/gaussian-splats.js`, `src/fog-shader.js` (with `src/fog-field.js`), `src/line-art.js` and `src/liquid-renderer.js` all route through `GlazeBackend` (with raw-context fallback via `asGlazeBackend` / `backendFor` for standalone callers and test doubles), while `renderer.context` (the same raw context as `renderer.backend.context`) stays available for the remaining helper modules (`bloom-pyramid.js`, `compact-color.js`, `height-parallax-shader.js`, `texture-upload.js`, `texture-update.js`, `replace-textured-parts.js`, `fog-sky-visibility.js`, `normal-map-variance.js`, `draw-counter.js`). No WebGPU backend exists yet; nothing is chosen at start-up.
 
-Still on the raw context, to move in later parts of slice 1: `src/reversed-depth.js` (respecifies the depth stores), `fog-shader.js`, `line-art.js`, `mesh-blend.js`, `liquid-renderer.js`, `mesh-volume-pass.js`, `user-pass.js`, `gaussian-splats.js`, `splat-renderer.js`, `render-passes.js`, `post-steps.js`, `cascaded-shadows.js`, `environment.js`, `float-output.js` (readback), the shadow, sky, post, bloom and ambient-occlusion draws and the texture and uniform calls inside `src/renderer.js`.
+Slice 1 cleanup moved the shadow, sky, environment background, post, ambient occlusion, blend, geometry, texture and uniform calls inside `src/renderer.js` and `src/clip-planes.js` onto `GlazeBackend`.
+
+Slice 2 extracted `src/webgpu-device.js` from `src/path-tracer-webgpu.js` so Glaze's upcoming WebGPU backend and Cook's WebGPU path tracer acquire and share one `GPUDevice`, coalescing concurrent acquisition, handling `device.lost` invalidation, and keeping 0 B impact on `entry:core`.
+
+Slice 3 (`src/glaze-backend-webgpu.js`, `src/glaze-webgpu-shaders.js`, `src/glaze-webgpu.js`, shipped as `@codepawlhq/crucible/addons/glaze-webgpu`) adds the real-time WebGPU Glaze backend for opaque PBR geometry, directional shadow depth pass with hardware `texture_depth_2d` 3x3 PCF, procedural world sky gradient, point and spot lights, `aces`/`agx`/`neutral`/`standard` view transforms, and 4x MSAA resolve onto the shared `GPUDevice` with 0 B impact on `entry:core`. Headless Chrome 156 on an RTX 3060 (`nvidia ampere`, `validationError: null`, `sharedDeviceOk: true`) measured LDR FLIP against `CrucibleRenderer` (WebGL2): `studio-shadow` 0.0020, `metallic-lights` 0.0020, and `world-sun` 0.0012. Transmissive blends, IBL/HDRI environments, clip planes, float HDR post, and WebGPU/WebGL2 user passes remain follow-up slices behind `supportsWebGpuGlazeScene`.
+
+Slice 4 (`src/glaze-webgpu-environment.js`, `src/glaze-backend-webgpu.js`, `src/glaze-webgpu-shaders.js`) extends the real-time WebGPU Glaze backend with:
+
+- HDRI IBL: float16 equirectangular upload, GGX specular mip chain and box downsampling, 128x128 BRDF LUT viewport pass, 66x32 seam-padded diffuse irradiance grid, bounce approximation, specular anti-aliasing, multiple-scattering gain, and blurred HDR background rendering.
+- HDR and FXAA post pass: `rgba16float` 4x MSAA color target resolving to `rgba16float`, followed by a full-screen FXAA luma edge post pass applying view transforms (`aces`, `agx`, `neutral`, `standard`) and 1/2.2 display encoding.
+- Alpha `mask` / `blend` and tinted shadows: cutout depth pass, `TranslucentOrder` back-to-front sorted draw runs, and `rgba16float` tinted shadow map with slope depth bias matching WebGL2 `polygonOffset(1, 1)` (`MIN` alpha depth, multiplicative `dst * src` RGB transmittance).
+- Runtime parity: dynamic `updateParts(parts)`, camera frustum culling and LOD level selection via indirect `visibleIndices` storage buffer, and `memoryReport()`.
+
+Setup (measured on Windows 11, RTX 3060 `nvidia ampere`, headless Chrome with `--enable-unsafe-webgpu`, `960x540`, `samples: 4`, `hdr: true`, `compactColor: false` so both WebGL2 and WebGPU render to `RGBA16F`, `glError: 0`, `validationError: null`, `sharedDeviceOk: true`, alternating warmup and synced `readPixels` vs `onSubmittedWorkDone` timing):
+
+Default-look reference scenes (LDR FLIP against WebGL2 `CrucibleRenderer`):
+
+| Scene | Mean FLIP | Draw calls (WebGPU) | Triangles |
+| --- | --- | --- | --- |
+| `shapes` | 0.0015 | 8 | 5,272 |
+| `corner` | 0.0013 | 6 | 5,064 |
+| `material-row` | 0.0025 | 6 | 39,948 |
+| `colonnade` | 0.0017 | 8 | 6,308 |
+
+Non-skinned `bench/runtime` scenes (LDR FLIP, median CPU submit, synced GPU frame time, and GPU memory):
+
+| Scene | Mean FLIP | WebGL2 CPU (ms) | WebGPU CPU (ms) | WebGL2 frame (ms) | WebGPU frame (ms) | WebGPU draws | Triangles | WebGPU memory (MB) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `instanced-objects` | 0.0129 | 0.62 | 0.46 | 1.13 | 3.14 | 4 | 49,848 | 44.72 |
+| `large-outdoor` | 0.0025 | 0.83 | 0.60 | 4.82 | 4.06 | 8 | 2,512,530 | 44.93 |
+| `many-materials` | 0.0126 | 0.23 | 0.16 | 1.84 | 3.05 | 6 | 925,452 | 44.05 |
+| `many-lights` | 0.0064 | 0.16 | 0.12 | 1.31 | 3.06 | 6 | 368,652 | 43.94 |
+| `transparency` | 0.0035 | 0.18 | 0.14 | 1.24 | 3.01 | 6 | 288,012 | 51.92 |
+| `moving-shadows` | 0.0054 | 0.13 | 0.09 | 0.69 | 2.98 | 4 | 6,012 | 43.93 |
+| `large-mesh` | 0.0011 | 0.10 | 0.08 | 0.64 | 2.98 | 4 | 1,046,528 | 71.87 |
+
+Skinning, morphs, clip planes, ambient occlusion, bloom, camera effects, cascaded/local shadows, and user passes remain behind `supportsWebGpuGlazeScene` for later slices.
+
+Slice 5 (`src/glaze-webgpu-deformation.js`, `src/glaze-webgpu-pipelines.js`, `src/glaze-webgpu-resources.js`, `src/glaze-webgpu.js`, `src/glaze-backend-webgpu.js`, `src/glaze-webgpu-shaders.js`, `src/glaze-webgpu-environment.js`, `src/webgpu-device.js`, `bench/runtime/*`) adds:
+
+- GPU skinning and morph targets: `@group(3)` normalized skin influences, per-pose joint palette storage buffers, up to 64 morph targets matching `selectMorphSlots`, cofactor normal matrix transform for non-uniform joint blends, and per-batch deformation pipelines compiled lazily only for deformed batches.
+- Slim fragment-side instance lookup and shader specialization: `VertexOutput` carries only `clipPosition`, `worldPosition`, `worldNormal`, flat `instanceId` (plus `textureUv` only when `hasBaseMap` is true); early-outs skip 9-tap shadow sampling when sun lighting/room occlusion is inactive or fragments fall outside shadow bounds; zero-intensity fill lights are skipped.
+- Compact HDR targets and hardware GPU timestamps: opportunistic `rg11b10ufloat-renderable` compact HDR color (`34.04-61.98 MB` VRAM across `bench/runtime`) with `depth24plus` main depth, plus `timestamp-query` hardware GPU timing wired into `bench/runtime` (`resetGpuTimer`/`readGpuTimesMs`).
+- Static shadow caching, `gltf` tag support, and dirty-tracked uploads: `shadowsDirty` plus light/shadow key caching skips `shadowPass` and `tintShadowPass` on static frames (`instanced-objects` 3 draws, `large-outdoor` 6 draws), `updateParts` skips unchanged instance/skin/morph `writeBuffer` uploads, `SUPPORTED_TAGS` accepts `'gltf'` materials from `parseGltf`, and texture/environment views are cached across frames.
+- Start-up backend selection and fallback: `createGlazeRenderer(canvas, parts, { backend: 'auto' | 'webgpu' | 'webgl2', ... })` picks `WebGPUGlazeRenderer` when supported, lazy-imports `CrucibleRenderer` for fallback or explicit `'webgl2'`, and throws actionable errors naming `'webgl2'` on explicit `'webgpu'` failures. Also verified in Chrome with `navigator.gpu` removed (`fellBackToCrucible: true`, `glError: 0`, non-blank output).
+
+Setup (RTX 3060 `nvidia ampere`, Chrome with `--enable-unsafe-webgpu`, `960x540`, `samples: 4`, `hdr: true`, `compactColor: true` defaults plus `compactColor: false` FLIP check, `glError: 0`, `validationError: null`, `sharedDeviceOk: true`, alternating GL/GPU order, 20 warmup + 120 measured pipelined frames ending in one GPU sync, plus `EXT_disjoint_timer_query_webgl2` vs WebGPU `timestamp-query` hardware GPU time):
+
+| Scene | FLIP (rgba16f / rg11b10ufloat) | WebGL2 CPU (ms) | WebGPU CPU (ms) | WebGL2 GPU (ms) | WebGPU GPU (ms) | WebGL2 pipelined (ms) | WebGPU pipelined (ms) | WebGPU draws | Triangles | WebGPU memory (MB) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `instanced-objects` | 0.0129 / 0.0128 | 0.57 | 0.11 | 0.57 | 0.14 | 0.60 | 0.18 | 3 | 49,848 | 34.83 |
+| `large-outdoor` | 0.0025 / 0.0025 | 0.74 | 0.17 | 3.34 | 0.55 | 3.49 | 0.61 | 6 | 2,512,530 | 35.05 |
+| `many-materials` | 0.0126 / 0.0126 | 0.14 | 0.03 | 1.33 | 0.60 | 1.40 | 0.64 | 4 | 925,452 | 34.16 |
+| `many-lights` | 0.0064 / 0.0066 | 0.07 | 0.02 | 0.94 | 0.79 | 1.04 | 0.86 | 4 | 368,652 | 34.05 |
+| `transparency` | 0.0035 / 0.0037 | 0.09 | 0.05 | 0.80 | 0.70 | 0.91 | 0.75 | 4 | 288,012 | 42.04 |
+| `moving-shadows` | 0.0046 / 0.0046 | 0.05 | 0.03 | 0.32 | 0.34 | 0.34 | 0.44 | 4 | 6,012 | 34.04 |
+| `large-mesh` | 0.0011 / 0.0012 | 0.02 | 0.01 | 0.33 | 0.35 | 0.36 | 0.40 | 3 | 1,046,528 | 61.98 |
+| `skinned-characters` | 0.0034 / 0.0033 | 0.52 | 0.11 | 1.65 | 0.34 | 1.75 | 0.79 | 308 | 25,884 | 37.70 |
+
+Notes on Slice 5 measurements: WebGPU beats WebGL2 CPU submission on all 8 scenes (up to 5.2x on `instanced-objects`) and beats WebGL2 hardware GPU and pipelined frame time on 6 of 8 scenes (`instanced-objects` 4.1x, `large-outdoor` 6.1x, `many-materials` 2.2x, `many-lights` 1.19x, `transparency` 1.14x, `skinned-characters` 4.9x), while staying within 0.02 ms GPU time (`~0.34 vs ~0.32 ms`) on the lightweight/single-draw scenes `moving-shadows` and `large-mesh`. Clip planes, ambient occlusion, bloom, camera effects, cascaded/local shadows, crowd instancing, and user passes remain behind `supportsWebGpuGlazeScene` for follow-up slices.

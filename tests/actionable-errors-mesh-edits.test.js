@@ -61,7 +61,7 @@ const CASES = [
   ['src/mesh-deform-modifiers.js', 'curve path with one point', badEdit({ op: 'curve', path: [[0, 0, 0]] }), 'edits[0].path', '[[0,0,0]]'],
   ['src/mesh-deform-modifiers.js', 'curve axis unknown', badEdit({ op: 'curve', path: CURVE_PATH, axis: 'q' }), 'edits[0].axis', '"q"'],
   ['src/mesh-deform-modifiers.js', 'curve path without length', badEdit({ op: 'curve', path: [[1, 1, 1], [1, 1, 1]] }), 'edits[0].path', '[[1,1,1],[1,1,1]]'],
-  ['src/mesh-deform-modifiers.js', 'hook falloff unknown', badEdit({ op: 'hook', falloff: 'sharp' }), 'edits[0].falloff', '"sharp"'],
+  ['src/mesh-deform-modifiers.js', 'hook falloff unknown', badEdit({ op: 'hook', falloff: 'sine' }), 'edits[0].falloff', '"sine"'],
   ['src/mesh-deform-modifiers.js', 'wave axes unknown', badEdit({ op: 'wave', axes: 'z' }), 'edits[0].axes', '"z"'],
   ['src/mesh-deform-modifiers.js', 'wave start with one number', badEdit({ op: 'wave', start: [1] }), 'edits[0].start', '[1]'],
   ['src/mesh-deform-modifiers.js', 'wave cyclic as text', badEdit({ op: 'wave', cyclic: 'yes' }), 'edits[0].cyclic', '"yes"'],

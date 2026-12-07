@@ -127,7 +127,7 @@ Mesh inspection bounds describe authored geometry. Skinning and morphs can move 
 
 ## Compare values of one parameter
 
-`scene_review` with `wedge` {since 0.23.0} draws one field of the scene at two to eight values in one labeled grid, such as roughness 0.1, 0.3, 0.6 and 0.9, or four sun directions. Pass `wedge` instead of `shots`. Each picture is a scratch copy of the scene with that one value set. The source recipe, revision, branches, checkpoints and preview pose stay as they were, so nothing needs undoing afterwards.
+`scene_review` with `wedge` draws one field of the scene at two to eight values in one labeled grid, such as roughness 0.1, 0.3, 0.6 and 0.9, or four sun directions. Pass `wedge` instead of `shots`. Each picture is a scratch copy of the scene with that one value set. The source recipe, revision, branches, checkpoints and preview pose stay as they were, so nothing needs undoing afterwards.
 
 ```json
 {
@@ -148,4 +148,4 @@ The metadata lists each shot with its value. To keep the best value, call `scene
 
 ## Interactive mark review with a person
 
-When a change is easier to point at than describe, `scene_ask_user` opens an annotate view (in the browser or inline in an MCP Apps host) where a person leaves up to 16 marks: `pin` spots, `lasso` region outlines, `color` picks (`color` linear `[r, g, b]` plus `"#rrggbb"` `hex` on the hit part), `view` camera framings (`{ eye, target, fov }` within `5` to `120` degrees) and `transform` {since 0.23.0} deltas (`deltaPosition` `[dx, dy, dz]` in `-1000` to `1000`, `deltaRotation` `[rx, ry, rz]` degrees in `-360` to `360`, or `scaleFactor` positive up to `100` as a number or `[sx, sy, sz]`). When `scene.motion` exists, any mark may also carry a timeline `time` {since 0.23.0} (`0` to `3600` seconds). See [the MCP guide](mcp.md) for the full mark contract.
+When a change is easier to point at than describe, `scene_ask_user` opens an annotate view (in the browser or inline in an MCP Apps host) where a person leaves up to 16 marks: `pin` spots, `lasso` region outlines, `color` picks (`color` linear `[r, g, b]` plus `"#rrggbb"` `hex` on the hit part), `view` camera framings (`{ eye, target, fov }` within `5` to `120` degrees) and `transform` deltas (`deltaPosition` `[dx, dy, dz]` in `-1000` to `1000`, `deltaRotation` `[rx, ry, rz]` degrees in `-360` to `360`, or `scaleFactor` positive up to `100` as a number or `[sx, sy, sz]`). When `scene.motion` exists, any mark may also carry a timeline `time` (`0` to `3600` seconds). See [the MCP guide](mcp.md) for the full mark contract.

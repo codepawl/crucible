@@ -6,7 +6,7 @@ export {
 } from './mesh-data.js';
 export { EditMesh, editMesh, meshData } from './mesh-edit.js';
 export { validateTopology } from './mesh-validate.js';
-export { faceNormals, cornerNormals } from './mesh-normals.js';
+export { faceNormals, cornerNormals, recalculateNormals } from './mesh-normals.js';
 export { triangulateMesh, extractRender, gatherRenderPositions } from './mesh-render.js';
 export { meshFromGeometry, joinTriangles, tagFacesByAxis, weldVertices, rebuildFromCorners, withFaceAttributes } from './mesh-convert.js';
 export { lintMesh } from './mesh-lint.js';
@@ -17,10 +17,11 @@ export { mirrorMesh, arrayMesh, solidifyMesh, removeCoincidentFaces } from './me
 export { bevelEdges, selectEdges } from './mesh-bevel.js';
 export { meshEdgesToSplines } from './mesh-to-curve.js';
 export { loopCut } from './mesh-loopcut.js';
-export { unwrapUv } from './mesh-uv.js';
-export { projectUv, packUvIslands } from './mesh-uv-project.js';
-export { decimateMesh } from './mesh-decimate.js';
-export { remeshMesh, MAX_REMESH_RESOLUTION, MAX_REMESH_CELLS } from './mesh-remesh.js';
+export { unwrapUv, UV_UNWRAP_METHODS, UV_PACK_SHAPES, UV_ROTATION_METHODS } from './mesh-uv.js';
+export { projectUv, packUvIslands, warpUv, UV_PROJECTION_MODES } from './mesh-uv-project.js';
+export { SUBDIVIDE_MODES, SUBDIVIDE_BOUNDARY_SMOOTH, SUBDIVIDE_UV_SMOOTH } from './mesh-subdivide.js';
+export { decimateMesh, DECIMATE_MODES, DECIMATE_DELIMITERS } from './mesh-decimate.js';
+export { remeshMesh, REMESH_MODES, MAX_REMESH_RESOLUTION, MAX_REMESH_CELLS } from './mesh-remesh.js';
 export { generateMeshLods, generateGeometryLods, generateAssetLods, DEFAULT_LOD_RATIOS } from './mesh-lod.js';
 export { surfaceDeviation, signedVolume } from './mesh-surface-distance.js';
 export { loadMeshBooleans, meshBooleansLoaded, meshBoolean, BOOLEAN_OPERATIONS } from './mesh-boolean.js';
@@ -31,3 +32,4 @@ export {
 export { cornerFaces, cornerCycles, edgeCornerTable, faceParts } from './mesh-topology.js';
 export { triangulateFaces, splitSharpEdges } from './mesh-restructure.js';
 export { runModifierEdit, normalizeModifierEdit, SIMPLE_DEFORM_MODES, MAX_SMOOTH_ITERATIONS } from './mesh-modifiers.js';
+export { markEdges, slideElements, ripElements, spinGeometry, connectVertices } from './mesh-hard-surface.js';

@@ -67,7 +67,7 @@ test('hook pulls the vertices inside the radius by the falloff weight and none o
   const soft = run(cube(), { op: 'hook', center: [0.5, 0.5, 0.5], radius: 1.2, translation: [0, 0, 1], strength: 0.5 });
   assert.ok(soft.positions[2 + 3 * 6] > 0.5 && soft.positions[2 + 3 * 6] < 1.1);
   assert.throws(() => normalizeMeshEdits([{ op: 'hook', radius: 0 }]), /edits\[0\]\.radius: got 0; expected a number above 0/);
-  assert.throws(() => normalizeMeshEdits([{ op: 'hook', falloff: 'sharp' }]), /edits\[0\]\.falloff: got "sharp"; expected one of smooth, linear, constant/);
+  assert.throws(() => normalizeMeshEdits([{ op: 'hook', falloff: 'sine' }]), /edits\[0\]\.falloff: got "sine"; expected one of smooth, sphere, root, inverse_square, sharp, linear, constant/);
   assert.throws(() => normalizeMeshEdits([{ op: 'hook', strength: 2 }]), /edits\[0\]\.strength: got 2; expected a number from 0 to 1/);
 });
 

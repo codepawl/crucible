@@ -123,13 +123,19 @@ function liftOntoFace(flatPoint, basis, centre, normal) {
  * Cut the mesh along `path`, a polyline of at least two object-space points, projected along `direction`. Faces split
  * by the cut get `<name>.cut`. Returns { mesh, cutFaces, newVertices }.
  */
-export function knifeCut(mesh, { path, direction, name = 'knife' }) {
+export function knifeCut(mesh, { path, direction, through = true, close = false, name = 'knife' }) {
   if (!Array.isArray(path) || path.length < 2 || path.length > MAX_PATH_POINTS) throw new RangeError(`path needs 2 to ${MAX_PATH_POINTS} points.`);
+  if (typeof through !== 'boolean') throw new TypeError('through must be true or false.');
+  if (typeof close !== 'boolean') throw new TypeError('close must be true or false.');
+  const firstPoint = path[0];
+  const lastPoint = path[path.length - 1];
+  const closedAlready = Math.hypot(firstPoint[0] - lastPoint[0], firstPoint[1] - lastPoint[1], firstPoint[2] - lastPoint[2]) <= 1e-9;
+  const effectivePath = close && !closedAlready ? [...path, firstPoint] : path;
   const basis = projectionBasis(direction);
   const vertexPoint = vertex => [mesh.positions[vertex * 3], mesh.positions[vertex * 3 + 1], mesh.positions[vertex * 3 + 2]];
   const flatten = point => [dot(point, basis.sideways), dot(point, basis.upwards)];
   const flat = Array.from({ length: mesh.vertexCount }, (_, vertex) => flatten(vertexPoint(vertex)));
-  const points = path.map(flatten);
+  const points = effectivePath.map(flatten);
   const lengths = [0];
   for (let index = 1; index < points.length; index++) {
     lengths.push(lengths[index - 1] + Math.hypot(points[index][0] - points[index - 1][0], points[index][1] - points[index - 1][1]));
@@ -141,6 +147,12 @@ export function knifeCut(mesh, { path, direction, name = 'knife' }) {
   const output = [];
   let cutFaces = 0;
   for (const polygon of facePolygons(mesh)) {
+    const corners3d = polygon.vertices.map(vertexPoint);
+    const normal = faceNormal(corners3d);
+    if (!through && dot(normal, basis.along) >= 0) {
+      output.push(polygon);
+      continue;
+    }
     const { outline, events } = outlineWithCrossings(mesh, polygon, crossings);
     const parts = splitFace(mesh, polygon, outline, events, { basis, line, flat, vertexPoint, extraPositions, extraSources, name });
     if (parts.length > 1) cutFaces++;

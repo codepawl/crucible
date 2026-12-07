@@ -137,12 +137,20 @@ function splitRange(triangleBounds, centroids, order, start, end) {
   return middle === start || middle === end ? -1 : middle;
 }
 
+let triangleBvhAccelerator = null;
+
+/** Registers an optional accelerator returning `{ positions, indices, triangleOrder, nodeBounds, rightChild, rangeStart, rangeCount, nodeCount }` or null to fall back. */
+export function setTriangleBvhAccelerator(accelerator) {
+  triangleBvhAccelerator = typeof accelerator === 'function' ? accelerator : null;
+}
+
 /**
  * Builds a hierarchy over the triangles of an indexed mesh. The mesh arrays are kept by reference.
  * `triangleOrder` maps leaf slots back to triangle ids.
  */
 export function buildTriangleBvh(positions, indices, options) {
-  return drainSteps(buildTriangleBvhSteps(positions, indices, options));
+  const steps = buildTriangleBvhSteps(positions, indices, options);
+  return triangleBvhAccelerator?.(positions, indices, options) ?? drainSteps(steps);
 }
 
 /** buildTriangleBvh as steps (#3052): the same hierarchy, with a checkpoint every few thousand triangles for a build run in slices. */

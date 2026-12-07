@@ -3,11 +3,11 @@ import { loadPreviewPage } from './agent-page-load.mjs';
 import { withSnapshotSkyColors } from './snapshot-sky-colors.mjs';
 import { previewCallTimeoutMs, recipeHasGridVolume, operationsAddGridVolume, payloadAssetBytes, slowAssetsNote } from './agent-evaluation-timeout.mjs';
 import { createHash, randomUUID, randomBytes } from 'node:crypto';
-import { existsSync } from 'node:fs';
-import { totalmem } from 'node:os';
+import { existsSync, readFileSync } from 'node:fs';
+import { homedir, totalmem } from 'node:os';
 import { sampleBrowserHeap, memoryGuardLimits, exceedsMemoryGuard, memoryGuardMessage, createNativeMemoryAllowance } from './agent-memory-guard.mjs';
 import { lstat, mkdir, readdir, readFile, rm, unlink, writeFile } from 'node:fs/promises';
-import { dirname, isAbsolute, join } from 'node:path';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import packageMetadata from '../package.json' with { type: 'json' };
@@ -58,6 +58,7 @@ import { RENDER_ESTIMATE_NOTE, addKernelCompile, estimateRenderJob, historyWithJ
 import { objectIdMetrics } from './agent-object-id-metrics.mjs';
 import { renderIconsInPage } from './agent-icon-page.mjs';
 import { ICON_CAPABILITIES } from '../src/icon-sheet.js';
+import { assessMcpSetupHealth } from '../src/mcp-setup-health.js';
 import { renderJobMattes, requireMatteTargets } from './job-mattes.mjs';
 import { encodeRenderOutput, encodeMultilayerExr } from './render-output-encoders.mjs';
 import { createFrameEncoder } from './frame-encoder.mjs';
@@ -237,6 +238,99 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
   // Set by submitJob for the one job that may run; runJob takes it. Kept in the job folder, the history never leaves the machine.
   let estimateForNextJob;
   let gpuTracerWarm = false;
+  let softwareWebGlFallback = false;
+  let cachedNativeCookAvailable;
+  let cachedSkillSyncMismatch;
+  function resolveBundledPackageRoot() {
+    let candidate = dirname(fileURLToPath(import.meta.url));
+    for (let depth = 0; depth < 4; depth += 1) {
+      if (existsSync(join(candidate, 'package.json'))) return candidate;
+      const parent = dirname(candidate);
+      if (parent === candidate) break;
+      candidate = parent;
+    }
+    return null;
+  }
+  function detectNativeCookAvailable() {
+    if (cachedNativeCookAvailable !== undefined) return cachedNativeCookAvailable;
+    if (process.env.COOK_DISABLE === '1' || process.env.JS67_NATIVE_TRACER === 'off') {
+      cachedNativeCookAvailable = false;
+      return cachedNativeCookAvailable;
+    }
+    const overridePath = process.env.COOK_ADDON_PATH;
+    if (overridePath) {
+      cachedNativeCookAvailable = existsSync(overridePath);
+      return cachedNativeCookAvailable;
+    }
+    try {
+      const requireFromHere = createRequire(import.meta.url);
+      const cookDirectory = dirname(requireFromHere.resolve('@codepawlhq/cook/package.json'));
+      cachedNativeCookAvailable = existsSync(join(cookDirectory, 'build', 'render-native.node'))
+        || existsSync(join(cookDirectory, 'build', 'Release'))
+        || existsSync(join(cookDirectory, 'native'));
+    } catch {
+      cachedNativeCookAvailable = false;
+    }
+    return cachedNativeCookAvailable;
+  }
+  function detectSkillSyncMismatch() {
+    if (cachedSkillSyncMismatch !== undefined) return cachedSkillSyncMismatch;
+    const bundledRoot = resolveBundledPackageRoot();
+    if (!bundledRoot) {
+      cachedSkillSyncMismatch = null;
+      return cachedSkillSyncMismatch;
+    }
+    const home = homedir();
+    const skillRoots = [
+      join(process.cwd(), '.claude', 'skills'),
+      join(process.cwd(), '.agents', 'skills'),
+      join(home, '.claude', 'skills'),
+      join(home, '.gemini', 'config', 'skills'),
+      join(home, '.agents', 'skills'),
+    ];
+    const mismatched = [];
+    for (const skillName of ['build-crucible-scene', 'render-crucible-media']) {
+      const bundledSkillPath = join(bundledRoot, 'skills', skillName, 'SKILL.md');
+      if (!existsSync(bundledSkillPath)) continue;
+      let bundledText;
+      try {
+        bundledText = readFileSync(bundledSkillPath, 'utf8');
+      } catch {
+        continue;
+      }
+      for (const rootPath of skillRoots) {
+        const installedSkillPath = join(rootPath, skillName, 'SKILL.md');
+        if (!existsSync(installedSkillPath)) continue;
+        try {
+          if (readFileSync(installedSkillPath, 'utf8') !== bundledText) {
+            mismatched.push(skillName);
+            break;
+          }
+        } catch {
+          // Ignore unreadable user skill files.
+        }
+      }
+    }
+    cachedSkillSyncMismatch = mismatched.length > 0 ? `${mismatched.join(', ')} differ from ${packageMetadata.version}` : null;
+    return cachedSkillSyncMismatch;
+  }
+  function recordRendererGraphics(graphics) {
+    if (backend === 'gpu' && typeof graphics === 'string' && /swiftshader|llvmpipe|software/i.test(graphics)) {
+      softwareWebGlFallback = true;
+    }
+  }
+  function buildSetupHealth() {
+    return assessMcpSetupHealth({
+      backend,
+      memory,
+      totalMemoryBytes,
+      assetsConfigured: Boolean(assetRoot),
+      jobsConfigured: Boolean(jobRoot),
+      nativeCookAvailable: detectNativeCookAvailable(),
+      softwareWebGl: softwareWebGlFallback,
+      skillSyncMismatch: detectSkillSyncMismatch(),
+    });
+  }
   async function readRenderHistory() {
     try {
       return parseHistory(await readFile(join(jobRoot, RENDER_HISTORY_FILE), 'utf8'));
@@ -1152,7 +1246,8 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
             const blendsOverTime = usesSession && settings.kind === 'video' && chooseNativeKernel() === 'cycles' && chooseNativeTemporal();
             const frameSeed = blendsOverTime ? temporalFrameSeed(tracerOptions.seed, frame) : tracerOptions.seed;
             try {
-              const exported = await fetchNativeExport(jobPage, { ...frameInput, options: { width, height, bounces: tracerOptions.bounces, seed: frameSeed, fireflyClamp: 20, noiseThreshold: tracerOptions.noiseThreshold, samples: tracerOptions.samples, instancing: chooseNativeInstancing(), kernel: chooseNativeKernel() } }, { capacity: readNativeCapacity(trace.tracer).capacity, session, baseline: usesSession ? nativeExportBaseline : undefined });
+              const exported = await fetchNativeExport(jobPage, { ...frameInput, options: { width, height, bounces: tracerOptions.bounces, seed: frameSeed, fireflyClamp: 20, noiseThreshold: tracerOptions.noiseThreshold, samples: tracerOptions.samples, instancing: chooseNativeInstancing(), kernel: chooseNativeKernel(),
+                ...(tracerOptions.caustics === 'light-tracing' ? { caustics: 'light-tracing', causticPhotons: tracerOptions.causticPhotons } : {}) } }, { capacity: readNativeCapacity(trace.tracer).capacity, session, baseline: usesSession ? nativeExportBaseline : undefined });
               exportedScene = true;
               if (usesSession) nativeSequence ??= createNativeSequence({ tracer: trace.tracer });
               if (blendsOverTime) {
@@ -1236,6 +1331,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
         metrics.renderSeconds += drawSeconds;
         metrics.captureSeconds += roundTripSeconds - drawSeconds;
         if (backend === 'cpu' && !/swiftshader/i.test(rendered.graphics)) throw new Error('CPU job did not select SwiftShader.');
+        recordRendererGraphics(rendered.graphics);
         metrics.graphics = rendered.graphics;
         metrics.width = width;
         metrics.height = height;
@@ -1406,6 +1502,9 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
   }
 
   return Object.freeze({
+    setupHealth() {
+      return buildSetupHealth();
+    },
     async capabilities() {
       const deviceTiers = async () => {
         nativeTracerLocator ??= createNativeTracerLocator();
@@ -1444,6 +1543,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
           ...(await jobRecords()) },
         export: GLB_EXPORT_NOTES,
         addons: addonCapabilities({ addons: addonSet.addons.filter(addon => !refusedAddons.some(refused => refused.name === addon.name)), skipped: addonSet.skipped, registered: registeredByAddon, refused: refusedAddons }),
+        setupHealth: buildSetupHealth(),
         unsupported: ['remote asset providers', 'arbitrary code execution', 'imported morph track authoring'],
       };
     },
@@ -1588,6 +1688,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
         result.metadata.requestedWidth = width;
         result.metadata.requestedHeight = height;
         result.metadata.backend = backend;
+        recordRendererGraphics(result.metadata.graphics);
         const capped = stepWidth !== width || stepHeight !== height;
         result.metadata.size = { requested: { width, height }, returned: { width: stepWidth, height: stepHeight }, capped, maximumBytes: MAXIMUM_IMAGE_BYTES };
         if (capped) {
@@ -1780,6 +1881,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
               const rendered = await reviewEvaluate('reviewShot', { sessionId: privateSessionId, shot: settings.shots[index], index,
                 width: settings.width, height: settings.height, columns: settings.columns, labels: settings.labels });
               if (backend === 'cpu' && !/swiftshader/i.test(rendered.graphics)) throw new Error('CPU review did not select SwiftShader.');
+              recordRendererGraphics(rendered.graphics);
               peakNodeBytes = Math.max(peakNodeBytes, process.memoryUsage().rss);
               peakBrowserHeap = Math.max(peakBrowserHeap, await sampleBrowserHeap(session, memoryGuardLimits(memory).browserHeapBytes));
               const sample = { nodeBytes: peakNodeBytes, browserHeapBytes: peakBrowserHeap, nativeAllowanceBytes: nativeMemoryAllowance.bytes, memoryMiB: memory };

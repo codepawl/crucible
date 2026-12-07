@@ -195,3 +195,114 @@ export function planMeshSymmetrize(_mesh, _mode, _selected, { axis = 'x', keep =
   }
   return { op: 'symmetrize', axis, keep };
 }
+
+function roundCoordinate(value) {
+  return Number(value.toFixed(4));
+}
+
+function roundPoint(point) {
+  return [roundCoordinate(point[0]), roundCoordinate(point[1]), roundCoordinate(point[2])];
+}
+
+/** The log entry for Shift+N (Recalculate normals). */
+export function planMeshRecalcNormals({ inside = false } = {}) {
+  return { op: 'recalc_normals', inside: Boolean(inside) };
+}
+
+/** The log entry for Shift+E (Toggle edge crease between 1 and 0 on the selected edges). */
+export function planMeshCrease(mesh, mode, selected) {
+  const edges = edgesOfSelection(mesh, mode, selected);
+  if (edges.length === 0) {
+    throw new RangeError('Pick at least one edge, face, or two connected vertices to toggle crease.');
+  }
+  refuseTooManyElements(edges.length, 'edges', 'Creasing');
+  const existing = mesh.attributes.edge?.crease?.data;
+  const allCreased = existing ? edges.every(edge => existing[edge] >= 0.5) : false;
+  return { op: 'mark_edge', edges: { edges: edgePairsOf(mesh, edges) }, crease: allCreased ? 0 : 1 };
+}
+
+/** The log entry for toggling boolean edge attributes (`seam` or `sharp`) via `mark_edge`. */
+export function planMeshMarkEdge(mesh, mode, selected, attribute) {
+  if (attribute !== 'seam' && attribute !== 'sharp') {
+    throw new RangeError(`Unknown edge attribute "${String(attribute)}"; use seam or sharp.`);
+  }
+  const edges = edgesOfSelection(mesh, mode, selected);
+  if (edges.length === 0) {
+    throw new RangeError(`Pick at least one edge, face, or two connected vertices to toggle ${attribute}.`);
+  }
+  refuseTooManyElements(edges.length, 'edges', `Marking ${attribute} on`);
+  const existing = mesh.attributes.edge?.[attribute]?.data;
+  const allMarked = existing ? edges.every(edge => existing[edge] !== 0) : false;
+  return { op: 'mark_edge', edges: { edges: edgePairsOf(mesh, edges) }, [attribute]: !allMarked };
+}
+
+/** The log entry for J (Connect two or more vertices along faces). */
+export function planMeshConnectVerts(mesh, mode, selected) {
+  const vertices = pickedVerticesInOrder(mesh, mode, selected);
+  if (vertices.length < 2) {
+    throw new RangeError('Pick at least two vertices to connect.');
+  }
+  refuseTooManyElements(vertices.length, 'vertices', 'Connecting');
+  return { op: 'connect_verts', vertices };
+}
+
+/** The log entry for V (Rip vertices or edges apart). */
+export function planMeshRip(mesh, mode, selected) {
+  if (mode === 'edge') {
+    const edges = edgesOfSelection(mesh, mode, selected);
+    if (edges.length === 0) {
+      throw new RangeError('Pick at least one edge to rip.');
+    }
+    refuseTooManyElements(edges.length, 'edges', 'Ripping');
+    return { op: 'rip', edges: { edges: edgePairsOf(mesh, edges) } };
+  }
+  const vertices = pickedVerticesInOrder(mesh, mode, selected);
+  if (vertices.length === 0) {
+    throw new RangeError('Pick at least one vertex, edge or face to rip.');
+  }
+  refuseTooManyElements(vertices.length, 'vertices', 'Ripping');
+  return { op: 'rip', verts: { vertices } };
+}
+
+/** The log entry for GG / Shift+V (Slide edges or vertices by factor in [-1, 1]). */
+export function planMeshSlide(mesh, mode, selected, factor = 0) {
+  if (!Number.isFinite(factor)) {
+    throw new RangeError('Slide factor must be a finite number.');
+  }
+  const clamped = roundCoordinate(Math.max(-1, Math.min(1, factor)));
+  if (mode === 'edge') {
+    const edges = edgesOfSelection(mesh, mode, selected);
+    if (edges.length === 0) {
+      throw new RangeError('Pick at least one edge to slide.');
+    }
+    refuseTooManyElements(edges.length, 'edges', 'Sliding');
+    return { op: 'slide', edges: { edges: edgePairsOf(mesh, edges) }, factor: clamped };
+  }
+  const vertices = pickedVerticesInOrder(mesh, mode, selected);
+  if (vertices.length === 0) {
+    throw new RangeError('Pick at least one vertex, edge or face to slide.');
+  }
+  refuseTooManyElements(vertices.length, 'vertices', 'Sliding');
+  return { op: 'slide', verts: { vertices }, factor: clamped };
+}
+
+/** The log entry for K (Knife cut across faces along local polyline `points` in `direction`). */
+export function planMeshKnife(points, direction, { through = false } = {}) {
+  if (!Array.isArray(points) || points.length < 2 || points.length > 64) {
+    throw new RangeError('Knife cut needs between 2 and 64 points.');
+  }
+  for (const point of points) {
+    if (!Array.isArray(point) || point.length !== 3 || !point.every(Number.isFinite)) {
+      throw new TypeError('Knife cut points must be finite [x, y, z] coordinates.');
+    }
+  }
+  if (!Array.isArray(direction) || direction.length !== 3 || !direction.every(Number.isFinite) || direction.every(value => value === 0)) {
+    throw new TypeError('Knife cut direction must be a nonzero finite [x, y, z] vector.');
+  }
+  return {
+    op: 'knife_project',
+    path: points.map(roundPoint),
+    direction: roundPoint(direction),
+    through: Boolean(through),
+  };
+}

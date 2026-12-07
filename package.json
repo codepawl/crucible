@@ -1,10 +1,11 @@
 {
   "name": "@codepawlhq/crucible",
-  "version": "0.22.0",
+  "mcpName": "io.github.codepawl/crucible",
+  "version": "0.26.0",
   "private": false,
   "type": "module",
   "description": "3D engine that AI agents drive: a WebGL2 rasterizer, a path tracer on CPU and WebGL2 (Vulkan with an optional package, WebGPU opt-in), an MCP server, and PNG, MP4 and GLB export",
-  "keywords": ["webgl2", "webgpu", "path-tracing", "mcp", "ai-agents", "3d"],
+  "keywords": ["crucible", "3d", "3d-engine", "webgl2", "webgpu", "path-tracing", "mcp", "mcp-server", "ai-agents", "gltf", "glb", "threejs-alternative"],
   "license": "MIT",
   "homepage": "https://crucible.codepawl.com",
   "repository": {
@@ -31,6 +32,7 @@
     "docs/agent-render-jobs.md",
     "docs/agent-review.md",
     "docs/agent-scene.md",
+    "docs/cli-agent.md",
     "docs/clip-planes.md",
     "docs/export-glb.md",
     "docs/gltf.md",
@@ -63,7 +65,11 @@
     "docs/skeleton-pose.md",
     "docs/prop-grip.md",
     "docs/studio.md",
-    "docs/verification.md"
+    "docs/showcase.md",
+    "docs/verification.md",
+    "docs/scene-audit.md",
+    "templates/showcase",
+    "templates/addon-starter"
   ],
   "main": "./build/crucible.module.js",
   "module": "./build/crucible.module.js",
@@ -128,6 +134,9 @@
     "./addons/mesh-blend": "./build/mesh-blend.js",
     "./addons/kinetic-text": "./build/kinetic-text.js",
     "./addons/coplanar-overlap": "./build/coplanar-overlap.js",
+    "./addons/scene-audit": "./build/scene-audit.js",
+    "./addons/dev-scene-hints": "./build/dev-scene-hints.js",
+    "./addons/glaze-webgpu": "./build/glaze-webgpu.js",
     "./addons/meshlets": "./build/meshlets.js",
     "./addons/reversed-depth": "./build/reversed-depth.js",
     "./addons/material-layer-shaders": "./build/material-layer-shaders.js",
@@ -172,6 +181,7 @@
     "./addons/three-bridge": "./build/three-bridge.js",
     "./addons/denoise-oidn": "./build/denoise-oidn.js",
     "./addons/studio": "./build/studio.js",
+    "./addons/showcase": "./build/showcase.js",
     "./package.json": "./package.json"
   },
   "scripts": {
@@ -274,6 +284,9 @@
     "check:guide-fields": "node scripts/guide-fields.mjs check",
     "check:links": "node scripts/check-links.mjs",
     "check:names": "node scripts/check-names.mjs",
+    "build:check-names-rs": "node scripts/build-check-names-rs.mjs",
+    "build:gas-sim-rs": "node scripts/build-gas-sim-rs.mjs",
+    "build:mesh-kernel-rs": "node scripts/build-mesh-kernel-rs.mjs",
     "check:outside-names": "node scripts/check-outside-names.mjs",
     "check:large-file-growth": "node scripts/check-large-file-growth.mjs",
     "changes": "node scripts/changelog-fragments.mjs",
@@ -317,7 +330,7 @@
   },
   "devDependencies": {
     "@codepawlhq/crucible-denoise-oidn": "file:packages/denoise-oidn",
-    "@codepawlhq/cook": "git+https://github.com/codepawl/cook.git#7121681d94c434e3f293885a4eb31981354bdecd",
+    "@codepawlhq/cook": "git+https://github.com/codepawl/cook.git#3a1cebc44c94649ab6f10f6f92e69973fbd446ae",
     "@dimforge/rapier3d-compat": "0.21.0",
     "@modelcontextprotocol/client": "2.4.0",
     "@modelcontextprotocol/server": "2.4.0",

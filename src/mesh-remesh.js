@@ -2,30 +2,41 @@ import { createMeshData, meshBounds } from './mesh-data.js';
 import { lintMesh } from './mesh-lint.js';
 import { edgeCornerTable } from './mesh-topology.js';
 import { createSurfaceDistance, triangulatedSurface } from './mesh-surface-distance.js';
+import { closestPointOnTriangle } from './triangle-math.js';
 import { requireFiniteInRange } from './modeling-limits.js';
 import { placeCellVertices, quadsAroundEdges, splitSaddleVertices } from './surface-nets.js';
 
-// Voxel remesh: sample the signed distance to the surface on a grid, then place one vertex in each cell the surface
-// crosses (surface nets) and join the four cells around each crossing grid edge into a quad. The result is a closed
-// quad surface with even cells. Only cells near the surface take a BVH query; the rest are inside or outside by a
-// flood fill from the grid corner. Tags and attributes of the input are not carried over.
+// Voxel remesh modes (voxel, blocks, smooth, sharp): sample the signed distance on a regular grid, extract the
+// closed quad surface, and optionally refine sharp corners or apply volume-preserving Taubin smoothing.
 
-export const MAX_REMESH_RESOLUTION = 192;
-export const MAX_REMESH_CELLS = 4_194_304;
+export const MAX_REMESH_RESOLUTION = 256;
+export const MAX_REMESH_CELLS = 16_777_216;
+export const REMESH_MODES = Object.freeze(['voxel', 'blocks', 'smooth', 'sharp']);
 const BAND_VOXELS = 2;
 const PADDING_VOXELS = 3;
-// The outermost layer of grid points is never in the band, so the flood fill from the corner always reaches all of the
-// outside. Rounding when a surface lies exactly on a grid plane used to put the band on that layer and cut the flood off.
 const OUTER_LAYER = 1;
 const SURFACE_TOLERANCE = 1e-3;
+const CELL_CORNERS = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0], [0, 0, 1], [1, 0, 1], [0, 1, 1], [1, 1, 1]];
+const CELL_EDGES = [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]];
+const AXIS_BASES = [[1, 2], [2, 0], [0, 1]];
+const TAUBIN_LAMBDA = 0.5;
+const TAUBIN_MU = -0.53;
+
+let remeshAccelerator = null;
+
+/** Registers an optional native/WASM accelerator for `remeshMesh`, or pass null to clear. */
+export function setRemeshAccelerator(accelerator) {
+  if (accelerator !== null && typeof accelerator !== 'function') {
+    throw new TypeError('Remesh accelerator must be a function or null.');
+  }
+  remeshAccelerator = accelerator;
+}
 
 function assertOutward(mesh) {
   const inverted = lintMesh(mesh).problems.find(problem => problem.kind === 'inverted-part');
   if (inverted) throw new RangeError(`remesh needs outward-facing normals: ${inverted.count} inverted part. ${inverted.fix}`);
 }
 
-// An edge with one quad is a hole, and a hole would pass for a solid in every later edit, so it fails. Saddle edges with
-// four quads are split before this check, or fail there when no pairing separates them (splitSaddleVertices).
 export function assertNoHoles(mesh) {
   const table = edgeCornerTable(mesh);
   for (let edge = 0; edge < mesh.edgeCount; edge++) {
@@ -85,7 +96,6 @@ function markBand(surface, grid) {
   return marked;
 }
 
-/** Marks the unmarked points reachable from the grid corner as outside; the remaining unmarked points are inside. */
 function floodOutside(marked, points) {
   const [pointsX, pointsY, pointsZ] = points;
   const outside = new Uint8Array(marked.length);
@@ -109,8 +119,6 @@ function floodOutside(marked, points) {
   return outside;
 }
 
-// A grid point on the surface (a cube face on a grid plane) has a distance of zero with a sign decided by rounding.
-// Reading it as just outside keeps neighbouring points consistent, so no cell sees a diagonal sign pattern.
 function onSurfaceAsOutside(distance, edge) {
   const tolerance = SURFACE_TOLERANCE * edge;
   return Math.abs(distance) < tolerance ? tolerance : distance;
@@ -121,7 +129,7 @@ function sampleDistances(mesh, surface, grid) {
   const marked = markBand(surface, grid);
   const outside = floodOutside(marked, grid.points);
   const distances = new Float32Array(marked.length);
-  const query = createSurfaceDistance(mesh, { signed: true }).query;
+  const distanceService = createSurfaceDistance(mesh, { signed: true });
   const farValue = (BAND_VOXELS + 1) * grid.edge;
   const origin = grid.bounds.min.map(value => value - PADDING_VOXELS * grid.edge);
   const point = [0, 0, 0];
@@ -133,29 +141,301 @@ function sampleDistances(mesh, surface, grid) {
     point[0] = origin[0] + (index % pointsX) * grid.edge;
     point[1] = origin[1] + (Math.floor(index / pointsX) % pointsY) * grid.edge;
     point[2] = origin[2] + Math.floor(index / (pointsX * pointsY)) * grid.edge;
-    distances[index] = onSurfaceAsOutside(query(point).distance, grid.edge);
+    distances[index] = onSurfaceAsOutside(distanceService.query(point).distance, grid.edge);
   }
-  return { distances, origin };
+  return { distances, origin, distanceService };
+}
+
+function extractBlocksSurface(distances, grid, origin) {
+  const [pointsX, pointsY, pointsZ] = grid.points;
+  const cornerDims = [pointsX + 1, pointsY + 1, pointsZ + 1];
+  const strides = [1, pointsX, pointsX * pointsY];
+  const cornerMap = new Map();
+  const positions = [];
+  const quads = [];
+  const insidePoints = [];
+  const outsidePoints = [];
+
+  function getCorner(cx, cy, cz) {
+    const key = (cz * cornerDims[1] + cy) * cornerDims[0] + cx;
+    const existing = cornerMap.get(key);
+    if (existing !== undefined) return existing;
+    const cornerIndex = positions.length / 3;
+    positions.push(
+      origin[0] + (cx - 0.5) * grid.edge,
+      origin[1] + (cy - 0.5) * grid.edge,
+      origin[2] + (cz - 0.5) * grid.edge,
+    );
+    cornerMap.set(key, cornerIndex);
+    return cornerIndex;
+  }
+
+  const cornerOffsets = [[0, 0], [1, 0], [1, 1], [0, 1]];
+  for (let z = 0; z < pointsZ; z++) {
+    for (let y = 0; y < pointsY; y++) {
+      for (let x = 0; x < pointsX; x++) {
+        const index = (z * pointsY + y) * pointsX + x;
+        if (distances[index] >= 0) continue;
+        const coords = [x, y, z];
+        for (let axis = 0; axis < 3; axis++) {
+          const [axisU, axisV] = AXIS_BASES[axis];
+          for (const step of [-1, 1]) {
+            const neighborCoord = coords[axis] + step;
+            if (neighborCoord < 0 || neighborCoord >= grid.points[axis]) continue;
+            const neighborIndex = step > 0 ? index + strides[axis] : index - strides[axis];
+            if (distances[neighborIndex] < 0) continue;
+            const planeCoord = step > 0 ? coords[axis] + 1 : coords[axis];
+            const quad = cornerOffsets.map(([offsetU, offsetV]) => {
+              const cornerCoord = [0, 0, 0];
+              cornerCoord[axis] = planeCoord;
+              cornerCoord[axisU] = coords[axisU] + offsetU;
+              cornerCoord[axisV] = coords[axisV] + offsetV;
+              return getCorner(cornerCoord[0], cornerCoord[1], cornerCoord[2]);
+            });
+            if (step < 0) quad.reverse();
+            quads.push(quad);
+            insidePoints.push(index);
+            outsidePoints.push(neighborIndex);
+          }
+        }
+      }
+    }
+  }
+  return splitSaddleVertices(quads, insidePoints, positions, outsidePoints);
+}
+
+function taubinSmoothPositions(quads, positions, iterations) {
+  if (iterations <= 0 || positions.length === 0) return positions;
+  const vertexCount = positions.length / 3;
+  const neighbors = Array.from({ length: vertexCount }, () => []);
+  for (const quad of quads) {
+    for (let corner = 0; corner < 4; corner++) {
+      const first = quad[corner];
+      const second = quad[(corner + 1) % 4];
+      if (!neighbors[first].includes(second)) neighbors[first].push(second);
+      if (!neighbors[second].includes(first)) neighbors[second].push(first);
+    }
+  }
+
+  const next = positions.slice();
+  const scratch = new Array(positions.length);
+  for (let pass = 0; pass < iterations; pass++) {
+    for (const factor of [TAUBIN_LAMBDA, TAUBIN_MU]) {
+      for (let vertex = 0; vertex < vertexCount; vertex++) {
+        const adjacent = neighbors[vertex];
+        const base = vertex * 3;
+        if (adjacent.length === 0) {
+          scratch[base] = next[base];
+          scratch[base + 1] = next[base + 1];
+          scratch[base + 2] = next[base + 2];
+          continue;
+        }
+        let sumX = 0;
+        let sumY = 0;
+        let sumZ = 0;
+        for (const other of adjacent) {
+          const otherBase = other * 3;
+          sumX += next[otherBase];
+          sumY += next[otherBase + 1];
+          sumZ += next[otherBase + 2];
+        }
+        const scale = 1 / adjacent.length;
+        scratch[base] = next[base] + factor * (sumX * scale - next[base]);
+        scratch[base + 1] = next[base + 1] + factor * (sumY * scale - next[base + 1]);
+        scratch[base + 2] = next[base + 2] + factor * (sumZ * scale - next[base + 2]);
+      }
+      for (let slot = 0; slot < next.length; slot++) next[slot] = scratch[slot];
+    }
+  }
+  return next;
+}
+
+function solveSharpCellPoint(cellX, cellY, cellZ, meanPoint, crossings, grid, origin, sharpness, surface, distanceService) {
+  if (sharpness <= 0 || crossings.length === 0) return meanPoint;
+  const ata = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+  const atb = [0, 0, 0];
+  const triangleCoords = new Float64Array(9);
+  const closest = [0, 0, 0];
+  const { positions, indices } = surface;
+
+  for (const samplePoint of crossings) {
+    const triIndex = distanceService.query(samplePoint).triangle;
+    if (triIndex < 0) continue;
+    for (let corner = 0; corner < 3; corner++) {
+      const offset = indices[triIndex * 3 + corner] * 3;
+      triangleCoords[corner * 3] = positions[offset];
+      triangleCoords[corner * 3 + 1] = positions[offset + 1];
+      triangleCoords[corner * 3 + 2] = positions[offset + 2];
+    }
+    closestPointOnTriangle(samplePoint, triangleCoords, closest);
+    const ux = triangleCoords[3] - triangleCoords[0];
+    const uy = triangleCoords[4] - triangleCoords[1];
+    const uz = triangleCoords[5] - triangleCoords[2];
+    const vx = triangleCoords[6] - triangleCoords[0];
+    const vy = triangleCoords[7] - triangleCoords[1];
+    const vz = triangleCoords[8] - triangleCoords[2];
+    const nx = uy * vz - uz * vy;
+    const ny = uz * vx - ux * vz;
+    const nz = ux * vy - uy * vx;
+    const length = Math.hypot(nx, ny, nz);
+    if (length <= 1e-18) continue;
+    const unit = [nx / length, ny / length, nz / length];
+    const rhs = unit[0] * (closest[0] - meanPoint[0])
+      + unit[1] * (closest[1] - meanPoint[1])
+      + unit[2] * (closest[2] - meanPoint[2]);
+    for (let row = 0; row < 3; row++) {
+      for (let column = 0; column < 3; column++) {
+        ata[row][column] += unit[row] * unit[column];
+      }
+      atb[row] += unit[row] * rhs;
+    }
+  }
+
+  const regularization = 0.02 / Math.max(sharpness, 0.05);
+  ata[0][0] += regularization;
+  ata[1][1] += regularization;
+  ata[2][2] += regularization;
+
+  const determinant = ata[0][0] * (ata[1][1] * ata[2][2] - ata[1][2] * ata[2][1])
+    - ata[0][1] * (ata[1][0] * ata[2][2] - ata[1][2] * ata[2][0])
+    + ata[0][2] * (ata[1][0] * ata[2][1] - ata[1][1] * ata[2][0]);
+  if (Math.abs(determinant) <= 1e-18) return meanPoint;
+
+  const dx = (atb[0] * (ata[1][1] * ata[2][2] - ata[1][2] * ata[2][1])
+    - ata[0][1] * (atb[1] * ata[2][2] - ata[1][2] * atb[2])
+    + ata[0][2] * (atb[1] * ata[2][1] - ata[1][1] * atb[2])) / determinant;
+  const dy = (ata[0][0] * (atb[1] * ata[2][2] - ata[1][2] * atb[2])
+    - atb[0] * (ata[1][0] * ata[2][2] - ata[1][2] * ata[2][0])
+    + ata[0][2] * (ata[1][0] * atb[2] - atb[1] * ata[2][0])) / determinant;
+  const dz = (ata[0][0] * (ata[1][1] * atb[2] - atb[1] * ata[2][1])
+    - ata[0][1] * (ata[1][0] * atb[2] - atb[1] * ata[2][0])
+    + atb[0] * (ata[1][0] * ata[2][1] - ata[1][1] * ata[2][0])) / determinant;
+  if (!Number.isFinite(dx) || !Number.isFinite(dy) || !Number.isFinite(dz)) return meanPoint;
+
+  const gain = Math.min(sharpness, 1.5);
+  const minX = origin[0] + cellX * grid.edge;
+  const minY = origin[1] + cellY * grid.edge;
+  const minZ = origin[2] + cellZ * grid.edge;
+  return [
+    Math.min(minX + grid.edge, Math.max(minX, meanPoint[0] + dx * gain)),
+    Math.min(minY + grid.edge, Math.max(minY, meanPoint[1] + dy * gain)),
+    Math.min(minZ + grid.edge, Math.max(minZ, meanPoint[2] + dz * gain)),
+  ];
+}
+
+function refineSharpCellPositions(distances, grid, origin, placed, surface, distanceService, sharpness) {
+  const [pointsX, pointsY, pointsZ] = grid.points;
+  const cellsX = pointsX - 1;
+  const cellsY = pointsY - 1;
+  const values = new Float64Array(8);
+  const positions = placed.positions.slice();
+  for (let z = 0; z < pointsZ - 1; z++) {
+    for (let y = 0; y < cellsY; y++) {
+      for (let x = 0; x < cellsX; x++) {
+        const vertexIndex = placed.cellVertex[(z * cellsY + y) * cellsX + x];
+        if (vertexIndex < 0) continue;
+        for (let corner = 0; corner < 8; corner++) {
+          const [dx, dy, dz] = CELL_CORNERS[corner];
+          values[corner] = distances[((z + dz) * pointsY + y + dy) * pointsX + x + dx];
+        }
+        const crossings = [];
+        for (const [start, end] of CELL_EDGES) {
+          if ((values[start] < 0) === (values[end] < 0)) continue;
+          const fraction = values[start] / (values[start] - values[end]);
+          crossings.push([
+            origin[0] + (x + CELL_CORNERS[start][0] + fraction * (CELL_CORNERS[end][0] - CELL_CORNERS[start][0])) * grid.edge,
+            origin[1] + (y + CELL_CORNERS[start][1] + fraction * (CELL_CORNERS[end][1] - CELL_CORNERS[start][1])) * grid.edge,
+            origin[2] + (z + CELL_CORNERS[start][2] + fraction * (CELL_CORNERS[end][2] - CELL_CORNERS[start][2])) * grid.edge,
+          ]);
+        }
+        const meanPoint = [
+          positions[vertexIndex * 3],
+          positions[vertexIndex * 3 + 1],
+          positions[vertexIndex * 3 + 2],
+        ];
+        const refined = solveSharpCellPoint(x, y, z, meanPoint, crossings, grid, origin, sharpness, surface, distanceService);
+        positions[vertexIndex * 3] = refined[0];
+        positions[vertexIndex * 3 + 1] = refined[1];
+        positions[vertexIndex * 3 + 2] = refined[2];
+      }
+    }
+  }
+  return positions;
 }
 
 /**
  * Rebuild a closed mesh as a quad surface on a grid of `voxelSize` (or `resolution` cells along the longest side).
- * Returns the mesh and the grid it used. `buildQuads` replaces the quad builder so a test can feed it a broken surface.
+ * Supports `mode` in `'voxel'`, `'blocks'`, `'smooth'` (`smoothIterations`), and `'sharp'` (`sharpness`).
  */
 export function remeshMesh(mesh, options, buildQuads = quadsAroundEdges) {
+  const mode = options?.mode ?? 'voxel';
+  if (!REMESH_MODES.includes(mode)) {
+    throw new RangeError(`remesh: mode was "${mode}"; pass one of ${REMESH_MODES.join(', ')}.`);
+  }
+  const smoothIterations = options?.smoothIterations ?? 2;
+  const sharpness = options?.sharpness ?? 1;
+  requireFiniteInRange('remesh', 'smoothIterations', smoothIterations, 0, 8, true);
+  requireFiniteInRange('remesh', 'sharpness', sharpness, 0, 2);
+
   assertClosed(mesh);
   assertOutward(mesh);
   const grid = remeshGridSize(mesh, options);
+
+  if (buildQuads === quadsAroundEdges && remeshAccelerator) {
+    const accelerated = remeshAccelerator(mesh, {
+      mode,
+      voxelSize: options.voxelSize,
+      resolution: options.resolution,
+      smoothIterations,
+      sharpness,
+      cells: grid.cells,
+    });
+    if (accelerated) return accelerated;
+  }
+
   const surface = triangulatedSurface(mesh);
-  const { distances, origin } = sampleDistances(mesh, surface, grid);
-  const placed = placeCellVertices(distances, grid, origin);
-  const insidePoints = [];
-  const outsidePoints = [];
-  const builtQuads = buildQuads(distances, grid, placed.cellVertex, insidePoints, outsidePoints);
-  const { quads, positions } = splitSaddleVertices(builtQuads, insidePoints, placed.positions, outsidePoints);
+  const { distances, origin, distanceService } = sampleDistances(mesh, surface, grid);
+
+  let quads;
+  let positions;
+  if (mode === 'blocks') {
+    ({ quads, positions } = extractBlocksSurface(distances, grid, origin));
+  } else {
+    const placed = placeCellVertices(distances, grid, origin);
+    const basePositions = mode === 'sharp'
+      ? refineSharpCellPositions(distances, grid, origin, placed, surface, distanceService, sharpness)
+      : placed.positions;
+    const insidePoints = [];
+    const outsidePoints = [];
+    const builtQuads = buildQuads(distances, grid, placed.cellVertex, insidePoints, outsidePoints);
+    ({ quads, positions } = splitSaddleVertices(builtQuads, insidePoints, basePositions, outsidePoints));
+    if (mode === 'smooth') {
+      positions = taubinSmoothPositions(quads, positions, smoothIterations);
+    }
+  }
+
   if (!quads.length) throw new RangeError('remesh found no surface: the voxel size is larger than the mesh.');
+
+  const used = new Uint8Array(positions.length / 3);
+  for (const quad of quads) {
+    for (const vertex of quad) used[vertex] = 1;
+  }
+  const remap = new Uint32Array(used.length);
+  const compactPositions = [];
+  for (let vertex = 0; vertex < used.length; vertex++) {
+    if (!used[vertex]) continue;
+    remap[vertex] = compactPositions.length / 3;
+    compactPositions.push(positions[vertex * 3], positions[vertex * 3 + 1], positions[vertex * 3 + 2]);
+  }
+  const cornerVertices = new Uint32Array(quads.length * 4);
+  for (let quadIndex = 0; quadIndex < quads.length; quadIndex++) {
+    for (let corner = 0; corner < 4; corner++) {
+      cornerVertices[quadIndex * 4 + corner] = remap[quads[quadIndex][corner]];
+    }
+  }
+
   const faceOffsets = Uint32Array.from({ length: quads.length + 1 }, (value, index) => index * 4);
-  const remeshed = createMeshData({ positions: Float32Array.from(positions), faceOffsets, cornerVertices: Uint32Array.from(quads.flat()) });
+  const remeshed = createMeshData({ positions: Float32Array.from(compactPositions), faceOffsets, cornerVertices });
   assertNoHoles(remeshed);
   return { mesh: remeshed, voxelSize: grid.edge, cells: grid.cells };
 }

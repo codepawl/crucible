@@ -133,18 +133,23 @@ export function generateMeshGeometry(baseGeometry, edits, {
   const editsKey = cacheKey === undefined ? undefined : `${cacheKey}|edits|${JSON.stringify(edits)}`;
   const editsCacheKey = editsKey === undefined ? undefined : `${editsKey}|${maxVertices}`;
   let edited = editsCacheKey === undefined ? undefined : evaluationCache.get(editsCacheKey);
+  const resolveMeshCutter = resolveCutter && (cutter => meshFromGeometry(resolveCutter(cutter)));
+  const resolveJoin = resolveCutter && (geometry => polygonMeshOf(resolveCutter({ geometry })));
   if (!edited) {
     const base = meshFromGeometry(baseGeometry());
     const outcome = applyMeshEdits(base, edits, {
       maxVertices, maxFaces: maxVertices,
-      resolveCutter: resolveCutter && (cutter => meshFromGeometry(resolveCutter(cutter))), resolveHeight,
+      resolveCutter: resolveMeshCutter, resolveHeight,
       // A joined geometry brings its own polygon mesh, tags and uv included, not a copy rebuilt from its triangles.
-      resolveJoinMesh: resolveCutter && (geometry => polygonMeshOf(resolveCutter({ geometry }))),
+      resolveJoinMesh: resolveJoin,
     });
     edited = { mesh: outcome.mesh, result: outcome.results };
     if (editsCacheKey !== undefined) evaluationCache.set(editsCacheKey, edited);
   }
-  const evaluated = evaluateMeshStack(edited.mesh, stack, { maxVertices, maxFaces: maxVertices, cache: evaluationCache, cacheKey: editsKey, resolveHeight });
+  const evaluated = evaluateMeshStack(edited.mesh, stack, {
+    maxVertices, maxFaces: maxVertices, cache: evaluationCache, cacheKey: editsKey,
+    resolveHeight, resolveCutter: resolveMeshCutter, resolveJoinMesh: resolveJoin,
+  });
   const { geometry, renderVertexSource, triangleFaces } = extractRender(evaluated.mesh, { sharpAngle: smoothAngle * Math.PI / 180 });
   if (slots) {
     checkFaceSlots(evaluated.mesh, slots.length);

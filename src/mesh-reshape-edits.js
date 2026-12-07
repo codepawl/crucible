@@ -4,16 +4,18 @@ import { unsubdivideMesh } from './mesh-unsubdivide.js';
 import { selectEdges, edgeFaces } from './mesh-bevel.js';
 import { selectFaces, countSelected } from './mesh-select.js';
 import { invalidField } from './field-error.js';
-import { editField, editRuleObject, editEdgeRule } from './mesh-edit-field.js';
+import { editField, editRuleObject, editEdgeRule, editBoolean, editInteger } from './mesh-edit-field.js';
 import { EDGE_RULE_HINT } from './mesh-cut-edits.js';
 import { mergeVertices } from './mesh-merge.js';
 import { MERGE_TARGETS, MAX_SELECTED_ELEMENTS } from './mesh-operations.js';
+import { MAX_CREASE_SHARPNESS } from './mesh-subdivide.js';
+import { markEdges, ripElements, slideElements, spinGeometry } from './mesh-hard-surface.js';
 import { pokeFaces, dualMesh, trisToQuads, symmetrizeMesh, scaleElements, extrudeEdges } from './mesh-reshape.js';
 
 // The reshaping edits as recipe operations: validation of their fields and running them on MeshData. The geometry
 // lives in mesh-reshape.js; this file only connects it to the edit log.
 
-export const RESHAPE_OPERATIONS = Object.freeze(['poke', 'dual', 'tris_to_quads', 'symmetrize', 'scale_elements', 'extrude_edges', 'split_edges', 'delete_loose', 'flatten', 'unsubdivide', 'circularize', 'merge_verts']);
+export const RESHAPE_OPERATIONS = Object.freeze(['poke', 'dual', 'tris_to_quads', 'symmetrize', 'scale_elements', 'extrude_edges', 'split_edges', 'delete_loose', 'flatten', 'unsubdivide', 'circularize', 'merge_verts', 'mark_edge', 'slide', 'rip', 'spin']);
 
 const SYMMETRIZE_SIDES = Object.freeze(['positive', 'negative']);
 const MAX_SCALE = 1000;
@@ -69,6 +71,59 @@ export function normalizeReshapeEdit(edit, normalized, index, { finiteNumber, ve
       normalized.edges = editEdgeRule(edit.edges, index, 'edges', EDGE_RULE_HINT);
       normalized.offset = vector(edit.offset, index, 'offset');
       break;
+    case 'mark_edge':
+      normalized.edges = editEdgeRule(edit.edges, index, 'edges', EDGE_RULE_HINT);
+      if (edit.seam === undefined && edit.sharp === undefined && edit.crease === undefined && edit.bevelWeight === undefined) {
+        throw editField(index, 'seam', undefined, 'at least one of seam, sharp, crease or bevelWeight');
+      }
+      if (edit.seam !== undefined) normalized.seam = editBoolean(edit.seam, index, 'seam');
+      if (edit.sharp !== undefined) normalized.sharp = editBoolean(edit.sharp, index, 'sharp');
+      if (edit.crease !== undefined) normalized.crease = finiteNumber(edit.crease, index, 'crease', { minimum: 0, maximum: MAX_CREASE_SHARPNESS });
+      if (edit.bevelWeight !== undefined) normalized.bevelWeight = finiteNumber(edit.bevelWeight, index, 'bevelWeight', { minimum: 0, maximum: 1 });
+      break;
+    case 'slide': {
+      if ((edit.edges === undefined) === (edit.verts === undefined)) {
+        throw editField(index, 'edges', edit.edges, 'exactly one of edges or verts');
+      }
+      if (edit.edges !== undefined) normalized.edges = editEdgeRule(edit.edges, index, 'edges', EDGE_RULE_HINT);
+      else normalized.verts = editRuleObject(edit.verts, index, 'verts', VERTEX_RULE_HINT);
+      const clamp = edit.clamp === undefined ? true : editBoolean(edit.clamp, index, 'clamp');
+      normalized.clamp = clamp;
+      const limit = clamp ? 1 : 10;
+      normalized.factor = finiteNumber(edit.factor, index, 'factor', { minimum: -limit, maximum: limit });
+      if (edit.even !== undefined) normalized.even = editBoolean(edit.even, index, 'even');
+      if (edit.flipped !== undefined) normalized.flipped = editBoolean(edit.flipped, index, 'flipped');
+      break;
+    }
+    case 'rip':
+      if ((edit.edges === undefined) === (edit.verts === undefined)) {
+        throw editField(index, 'edges', edit.edges, 'exactly one of edges or verts');
+      }
+      if (edit.edges !== undefined) normalized.edges = editEdgeRule(edit.edges, index, 'edges', EDGE_RULE_HINT);
+      else normalized.verts = editRuleObject(edit.verts, index, 'verts', VERTEX_RULE_HINT);
+      normalized.offset = edit.offset === undefined ? [0, 0, 0] : vector(edit.offset, index, 'offset');
+      normalized.fill = editBoolean(edit.fill, index, 'fill') ?? false;
+      break;
+    case 'spin':
+      if (edit.edges !== undefined && edit.select !== undefined) {
+        throw editField(index, 'edges', edit.edges, 'left out when select is given (pass select or edges, not both)');
+      }
+      if (edit.edges !== undefined) {
+        normalized.edges = editEdgeRule(edit.edges, index, 'edges', EDGE_RULE_HINT);
+      }
+      normalized.center = edit.center === undefined ? [0, 0, 0] : vector(edit.center, index, 'center');
+      normalized.axis = edit.axis === undefined ? [0, 1, 0] : vector(edit.axis, index, 'axis');
+      if (normalized.axis.every(component => component === 0)) {
+        throw editField(index, 'axis', edit.axis, 'a nonzero axis, such as [0, 1, 0]');
+      }
+      normalized.angle = edit.angle === undefined ? 360 : finiteNumber(edit.angle, index, 'angle', { minimum: -3600, maximum: 3600 });
+      if (Math.abs(normalized.angle) <= 1e-9) {
+        throw editField(index, 'angle', edit.angle, 'a nonzero angle in degrees, such as 360 or 90');
+      }
+      normalized.steps = edit.steps === undefined ? 12 : editInteger(edit.steps, index, 'steps', 1, 256);
+      normalized.dupli = editBoolean(edit.dupli, index, 'dupli') ?? false;
+      normalized.autoMerge = editBoolean(edit.autoMerge, index, 'autoMerge') ?? true;
+      break;
   }
 }
 
@@ -106,7 +161,7 @@ function faceMaskOf(mesh, rule) {
 }
 
 /** Run a reshaping edit. Returns { mesh, result } where result holds the counts to report. */
-export function runReshapeEdit(mesh, edit) {
+export function runReshapeEdit(mesh, edit, limits) {
   switch (edit.op) {
     case 'poke': {
       const outcome = pokeFaces(mesh, faceMaskOf(mesh, edit.select), { offset: edit.offset, relative: edit.relative, name: edit.name });
@@ -155,6 +210,47 @@ export function runReshapeEdit(mesh, edit) {
     case 'circularize': {
       const outcome = circularizeVertices(mesh, selectVertices(mesh, edit.verts), { factor: edit.factor, regular: edit.regular });
       return { mesh: outcome.mesh, result: { circularizedVertices: outcome.circularizedVertices } };
+    }
+    case 'mark_edge': {
+      const outcome = markEdges(mesh, selectEdges(mesh, edit.edges, edgeFaces(mesh)), edit);
+      return { mesh: outcome.mesh, result: { markedEdges: outcome.markedEdges } };
+    }
+    case 'slide': {
+      const outcome = slideElements(mesh, {
+        edgeMask: edit.edges ? selectEdges(mesh, edit.edges, edgeFaces(mesh)) : undefined,
+        vertexMask: edit.verts ? selectVertices(mesh, edit.verts) : undefined,
+        factor: edit.factor,
+        clamp: edit.clamp,
+        even: edit.even,
+        flipped: edit.flipped,
+      });
+      return { mesh: outcome.mesh, result: { movedVertices: outcome.movedVertices } };
+    }
+    case 'rip': {
+      const outcome = ripElements(mesh, {
+        edgeMask: edit.edges ? selectEdges(mesh, edit.edges, edgeFaces(mesh)) : undefined,
+        vertexMask: edit.verts ? selectVertices(mesh, edit.verts) : undefined,
+        offset: edit.offset,
+        fill: edit.fill,
+        name: edit.name,
+      });
+      return { mesh: outcome.mesh, result: { rippedVertices: outcome.rippedVertices, addedFaces: outcome.addedFaces } };
+    }
+    case 'spin': {
+      const outcome = spinGeometry(mesh, {
+        faceMask: edit.edges ? undefined : faceMaskOf(mesh, edit.select),
+        edgeMask: edit.edges ? selectEdges(mesh, edit.edges, edgeFaces(mesh)) : undefined,
+        center: edit.center,
+        axis: edit.axis,
+        angle: edit.angle,
+        steps: edit.steps,
+        dupli: edit.dupli,
+        autoMerge: edit.autoMerge,
+        name: edit.name,
+        maxVertices: limits?.maxVertices,
+        maxFaces: limits?.maxFaces,
+      });
+      return { mesh: outcome.mesh, result: { steps: outcome.steps, addedFaces: outcome.addedFaces } };
     }
   }
   throw new TypeError(`Not a reshaping edit: ${edit.op}`);
