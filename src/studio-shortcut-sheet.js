@@ -9,7 +9,7 @@ const SHEET_SECTIONS = Object.freeze([
   Object.freeze({ title: 'Objects', icon: 'duplicate', groups: Object.freeze(['Clipboard and objects', 'Hierarchy']) }),
   Object.freeze({ title: 'Transform', icon: 'translate', groups: Object.freeze(['Transform and tools', 'Holding an object', 'Axis or plane while holding']) }),
   Object.freeze({ title: 'View', icon: 'camera', groups: Object.freeze(['View']) }),
-  Object.freeze({ title: 'Mesh', icon: 'meshVertex', groups: Object.freeze(['Mesh editing', 'Mesh selection', 'Mesh tools']) }),
+  Object.freeze({ title: 'Mesh', icon: 'meshVertex', groups: Object.freeze(['Mesh editing', 'Mesh selection', 'Mesh tools', 'Mesh surface']) }),
   Object.freeze({ title: 'Animation', icon: 'keyframe', groups: Object.freeze(['Animation']) }),
 ]);
 
