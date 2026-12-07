@@ -1,7 +1,7 @@
 import nodeTest from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, readFile, readdir, rm, link, unlink, open, rename as renameFile } from 'node:fs/promises';
-import { watch, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { tmpdir, constants, setPriority } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
@@ -554,20 +554,19 @@ test('incomplete admissions remain quarantined while completed jobs reopen and s
 test('a real initial status write failure publishes no job and leaves admission available', async context => {
   const root = await temporary(context);
   let calls = 0;
-  const controller = await createAgentRenderJobs({ root, limits, async run(argumentsValue) {
+  let staging;
+  // The hook plants the conflicting file just before the store writes status.json, so the write fails with a real EEXIST on
+  // every platform; racing fs.watch for the staging folder lost on macOS, whose watch events arrive late (#3713).
+  const beforeInitialStatusWrite = stagingDirectory => {
+    if (staging) return;
+    staging = stagingDirectory;
+    writeFileSync(join(staging, 'status.json'), 'preserve conflicting file', { flag: 'wx' });
+  };
+  const controller = await createAgentRenderJobs({ root, limits, lockTakeoverHooks: { beforeInitialStatusWrite }, async run(argumentsValue) {
     calls++;
     return writeImage(argumentsValue);
   } });
-  let staging;
-  const watcher = watch(root, (event, name) => {
-    if (!staging && String(name).startsWith('.pending-')) {
-      staging = join(root, String(name));
-      writeFileSync(join(staging, 'status.json'), 'preserve conflicting file', { flag: 'wx' });
-      watcher.close();
-    }
-  });
-  try { await assert.rejects(controller.submit(request()), /EEXIST/); }
-  finally { watcher.close(); }
+  await assert.rejects(controller.submit(request()), /EEXIST/);
   assert.ok(staging);
   assert.equal(controller.list().length, 0);
   assert.equal(calls, 0);

@@ -678,7 +678,8 @@ async function hashFile(path, maximum) {
 
 /** Persistent controller. The trusted runner must stop its owned browser and encoder when aborted. */
 // `lockTakeoverHooks` is a seam for tests that need to pause a process at a chosen point of the lock takeover, or to replace how a
-// job file is deleted (`removeJobFile`).
+// job file is deleted (`removeJobFile`), or to act on a new job's staging folder just before its first status.json is written
+// (`beforeInitialStatusWrite`).
 export async function createAgentRenderJobs({ root, run, acquireGpu, limits: inputLimits = {}, lockTakeoverHooks = {} }) {
   if (typeof root !== 'string' || !isAbsolute(root)) throw new TypeError('Job root must be an explicit absolute directory.');
   if (typeof run !== 'function') throw new TypeError('run must be an async render callback.');
@@ -1423,6 +1424,7 @@ export async function createAgentRenderJobs({ root, run, acquireGpu, limits: inp
         await writeFile(join(staging, 'snapshot.json'), snapshotText, { flag: 'wx', mode: 0o600 });
         if (snapshot.assetBytes) await writeFile(join(staging, 'asset.glb'), snapshot.assetBytes, { flag: 'wx', mode: 0o600 });
         const record = { schemaVersion: 1, jobId, sourceRevision, state: 'queued', settings, progress: { frames: 0, maximumPendingFrames: 0 }, artifacts: [] };
+        await lockTakeoverHooks.beforeInitialStatusWrite?.(staging);
         await writeFile(join(staging, 'status.json'), JSON.stringify(record), { flag: 'wx', mode: 0o600 });
         await rename(staging, directory);
         const job = { record, sessionId: input.sessionId, controller: new AbortController(), persistence: Promise.resolve(), otherJobsBytes, reservedBytes: snapshotBytes + reservedOutputBytes + SNAPSHOT_RESERVATION_BYTES };
