@@ -120,6 +120,18 @@ function hitNearestLamp(ray) {
   return ray.direction[0] < -0.2 ? null : { id: 'lamp', point: [0, 1, 0], normal: [0, 1, 0], distance: 10, material: 'brass' };
 }
 
+// The Node RSS guard reads process.memoryUsage().rss. This file runs dozens of runtimes in one test process, whose RSS
+// (over 900 MiB on macOS) is far above one MCP server's (about 90 MiB), so the harness reports a server-sized RSS instead
+// of the test process's own (#3713). A test about the guard passes its own process in contextOverrides.
+const HARNESS_NODE_RSS_BYTES = 128 * 1024 ** 2;
+const harnessProcess = new Proxy(process, {
+  get(target, key) {
+    if (key === 'memoryUsage') return () => ({ ...target.memoryUsage(), rss: HARNESS_NODE_RSS_BYTES });
+    const value = Reflect.get(target, key);
+    return typeof value === 'function' ? value.bind(target) : value;
+  },
+});
+
 async function reviewRuntimeHarness({ failShot, blockShot = false, oversize = false, deadlineMs,
   failDispose = false, heapSize = 1024, stallPrivatePage = false, blockPrivateCreate = false, resumeDelayMs = 0, suspendDelayMs = 0, failResume = false, hangMethod, delayMethod, methodDelayMs = 0, failPrivateCreate = false, failPrivateCreateMessage, failSourceCreateMessage, disposeGate, disposeLostBridge = false, disposeWithoutScene = false, hangBrowserClose = false, closeTimeoutMs, failFirstGoto = false, jobRender, sceneBake, exportedRecipe, runtimeOptions = {}, contextOverrides = {}, lookBytesPerPixel = 0, inspection, snapshotRecipe } = {}) {
   const events = [];
@@ -238,7 +250,7 @@ async function reviewRuntimeHarness({ failShot, blockShot = false, oversize = fa
     createNativeTracerLocator: () => ({ find: async () => ({ reason: 'no native tracer in tests' }) }),
     createAgentRenderJobs: async () => ({ list: () => [], close: async () => {} }), resolveJobRoot: path => path,
     chromium: { launch: async () => { browserConnected = true; return browser; } },
-    launchWithShaderCache: async () => { browserConnected = true; return browser; }, URL, Buffer, AbortController, process, performance, clearTimeout, runtimeOptions, ...contextOverrides,
+    launchWithShaderCache: async () => { browserConnected = true; return browser; }, URL, Buffer, AbortController, process: harnessProcess, performance, clearTimeout, runtimeOptions, ...contextOverrides,
     setTimeout: (callback, delay) => {
       deadlines.push(delay);
       const timer = setTimeout(callback, delay);

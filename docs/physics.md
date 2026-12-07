@@ -147,6 +147,8 @@ An active motor needs at least one directly attached dynamic body.
 | `position` | `target`, positive `stiffness`, nonnegative `damping`, positive `maxForce` | Drives toward the relative coordinate with zero target velocity. |
 | `velocity` | `target`, positive `damping`, positive `maxForce` | Drives toward the relative speed without a position target. `stiffness` is unsupported. |
 
+A `position` motor is the spring drive of a revolute or prismatic joint: `stiffness` pulls toward `target` and `damping` resists speed, capped by `maxForce`. For a spring between two anchor points with no axis, use the `spring` joint type.
+
 For revolute motors, `target` uses radians or radians per second, and `maxForce` caps torque.
 For prismatic motors, `target` uses distance or distance per second, and `maxForce` caps force.
 Motor response depends on mass, inertia, contacts and the force cap. Targets are not prescribed poses.

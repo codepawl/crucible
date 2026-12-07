@@ -675,6 +675,31 @@ test('cylinder and cone colliders, spring joints and force fields bake determini
   }), /spring joint/);
 });
 
+test('cylinder, cone and offset compound colliders rest on a floor at the heights their shapes give', async () => {
+  const scene = await createPhysicsScene({
+    bodies: [
+      { name: 'floor', type: 'fixed' },
+      { name: 'cylinder', translation: [-3, 2, 0] },
+      { name: 'cone', translation: [0, 2, 0] },
+      { name: 'stack', translation: [3, 2, 0] },
+    ],
+    colliders: [
+      { name: 'floor', body: 'floor', shape: 'cuboid', halfExtents: [10, 0.5, 10], translation: [0, -0.5, 0] },
+      { name: 'cylinder', body: 'cylinder', shape: 'cylinder', radius: 0.4, halfHeight: 0.5 },
+      { name: 'cone', body: 'cone', shape: 'cone', radius: 0.5, halfHeight: 0.6 },
+      { name: 'stack-base', body: 'stack', shape: 'cuboid', halfExtents: [0.5, 0.25, 0.5], translation: [0, 0.25, 0] },
+      { name: 'stack-top', body: 'stack', shape: 'ball', radius: 0.2, translation: [0, 0.7, 0] },
+    ],
+  }, { frameCount: 181 });
+  const expectedHeights = { cylinder: 0.5, cone: 0.6, stack: 0 };
+  for (const [name, expectedHeight] of Object.entries(expectedHeights)) {
+    const pose = bodyPose(scene, scene.duration, name);
+    assert.ok(Math.abs(pose[1] - expectedHeight) < 0.05, `${name} rests at y ${expectedHeight}, got ${pose[1]}`);
+    assert.ok(Math.hypot(pose[3], pose[5]) < 0.05, `${name} rests upright, got rotation ${Array.from(pose.slice(3))}`);
+  }
+  scene.dispose();
+});
+
 // The hash was recorded from the bake on main before createRapierWorld and applyForceFieldImpulses were extracted.
 test('a force-field and spring bake matches the output recorded before the live-physics refactor', async () => {
   const definition = {
