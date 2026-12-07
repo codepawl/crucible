@@ -401,7 +401,7 @@ const CINEMA_4D_BINDINGS = Object.freeze({
 
 /**
  * The keymaps a person can pick. `crucible` is the default: the keys that pick an object up under the pointer (G, R, S) and the
- * mouse that spreads the work over all three buttons. `blender` has the same keys with that program's mouse. In `maya` and
+ * mouse that spreads the work over all three buttons. The Blender preset has the same keys with that program's mouse. In the Maya preset and
  * `cinema4d` a tool key only selects the tool (`toolKeysGrab` false), because those programs show handles to drag instead of
  * picking the object up. `mouse` is extra camera navigation (Alt and a button) on top of the button map of the preset;
  * `mouseMap` and `wheelMap` are that map and the wheel rows (src/studio-mouse-presets.js).

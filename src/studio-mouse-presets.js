@@ -25,7 +25,7 @@ const CRUCIBLE_WHEEL_MAP = Object.freeze([
   wheelRow('timeline.altWheel', ['alt'], 'timeline.step'),
 ]);
 
-// Blender, the 3D viewport of its default keymap (docs.blender.org manual "Navigation" and scripts/presets/keyconfig/keymap_data/blender_default.py):
+// The Blender preset, after the default keymap of that program's 3D viewport (its manual's Navigation page and its default keymap file):
 // MMB orbits, Shift+MMB pans, Ctrl+MMB zooms, Alt+MMB click centres the view on the point under the pointer, the wheel zooms,
 // Ctrl+wheel pans sideways, Shift+wheel pans up and down and Alt+wheel steps the frame. LMB drag is the Select Box tool and RMB opens the context menu.
 const BLENDER_MOUSE_MAP = mouseMapOf(['select.boxLeft', 'orbit.middle', 'pan.shiftMiddle', 'zoom.ctrlMiddle', 'pivot.altMiddle', 'undo.back', 'redo.forward']);
@@ -36,7 +36,7 @@ const BLENDER_WHEEL_MAP = Object.freeze([
   wheelRow('timeline.altWheel', ['alt'], 'timeline.step'),
 ]);
 
-/** The button rows and wheel rows each preset starts from; Maya and Cinema 4D keep the map they always had (`DEFAULT_MOUSE_MAP`). */
+/** The button rows and wheel rows each preset starts from; the Maya preset and the Cinema 4D preset keep the map they always had (`DEFAULT_MOUSE_MAP`). */
 export const MOUSE_PRESETS = Object.freeze({
   crucible: Object.freeze({ mouseMap: CRUCIBLE_MOUSE_MAP, wheelMap: CRUCIBLE_WHEEL_MAP }),
   blender: Object.freeze({ mouseMap: BLENDER_MOUSE_MAP, wheelMap: BLENDER_WHEEL_MAP }),

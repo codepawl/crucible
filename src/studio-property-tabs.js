@@ -1,6 +1,6 @@
 import { hasStudioTab, registerStudioTab } from './studio-registry.js';
 
-// The tabs of the Properties card, drawn as a column of icons down its left edge the way Blender's Properties editor
+// The tabs of the Properties card, drawn as a column of icons down its left edge the way the Properties editor of a desktop 3D suite
 // does: the scene-wide tabs first (Render, Looks, World, Effects), a gap, then the tabs of the selected object (Object,
 // Modifiers, Camera, Material). Every tab is in every workspace except Export; a workspace only picks the tab it opens on.
 

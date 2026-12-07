@@ -56,7 +56,7 @@ export function mouseMapOf(rowIds) {
   }));
 }
 
-/** The map of Maya and Cinema 4D: left drag orbits, Shift + left, right and middle drag pan. */
+/** The map of the Maya preset and the Cinema 4D preset: left drag orbits, Shift + left, right and middle drag pan. */
 export const DEFAULT_MOUSE_MAP = mouseMapOf(['orbit.left', 'pan.shiftLeft', 'pan.right', 'pan.middle', 'pan.spaceLeft', 'pivot.middle', 'pivot.altRight', 'undo.back', 'redo.forward']);
 
 function heldModifierNames(modifiers) {
