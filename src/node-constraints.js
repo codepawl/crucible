@@ -2,6 +2,7 @@ import { mat3, mat4, quat, vec3 } from 'gl-matrix';
 import { compileMotionExpression } from './motion-expression.js';
 import { createPropertyReader, propertyKinds } from './motion-properties.js';
 import { bounded, denseArray, knownKeys, valueFrom } from './motion-validation.js';
+import { checkGeometryElement, GEOMETRY_ATTRIBUTE_CHANNELS, GEOMETRY_ATTRIBUTE_DOMAINS, GEOMETRY_ATTRIBUTE_MIXES, geometryElementFrame, geometryElementMatrix, MAX_GEOMETRY_ELEMENT_INDEX } from './geometry-attribute-constraint.js';
 import { eulerFromQuaternion, quaternionFromEuler } from './rotation-euler.js';
 
 // Node constraints and drivers, evaluated in this order for any time, with no state kept between calls:
@@ -55,6 +56,7 @@ const CONSTRAINT_FIELDS = {
   clamp_to: ['points', 'mainAxis', 'cyclic'],
   shrinkwrap: ['target', 'mode', 'projectAxis', 'distance'],
   armature: ['targets'],
+  geometry_attribute: ['target', 'domain', 'index', 'apply', 'attribute', 'mix', 'space'],
 };
 const PROPERTIES = ['translation', 'rotation', 'scale'];
 const MAX_ACTION_KEYS = 16;
@@ -99,7 +101,7 @@ function influenceFrom(value, nodeIds, label, properties) {
   return structuredClone(value);
 }
 
-const ARGUMENT_TYPES = ['copy_transforms', 'limit_distance', 'limit_scale', 'stretch_to', 'locked_track', 'transformation', 'action', 'maintain_volume', 'damped_track', 'pivot', 'follow_path', 'clamp_to', 'shrinkwrap', 'armature'];
+const ARGUMENT_TYPES = ['copy_transforms', 'limit_distance', 'limit_scale', 'stretch_to', 'locked_track', 'transformation', 'action', 'maintain_volume', 'damped_track', 'pivot', 'follow_path', 'clamp_to', 'shrinkwrap', 'armature', 'geometry_attribute'];
 
 // The newer types may carry their own fields in `args`, so the MCP schema stays small; they merge into the flat shape.
 function withArguments(input, label) {
@@ -250,6 +252,9 @@ function normalizeExtraConstraint(input, result, label, visibleIds) {
       result.projectAxis = oneOf(input.projectAxis, SIGNED_AXES, '-y', `${label} projectAxis`);
       result.distance = input.distance === undefined ? 0 : bounded(input.distance, -MAX_COORDINATE, MAX_COORDINATE, `${label} distance`);
       break;
+    case 'geometry_attribute':
+      normalizeGeometryAttribute(input, result, label);
+      break;
     case 'armature':
       denseArray(input.targets, 8, `${label} targets`);
       if (!input.targets.length) throw new RangeError(`${label} targets needs at least 1 target.`);
@@ -263,6 +268,25 @@ function normalizeExtraConstraint(input, result, label, visibleIds) {
     default:
       normalizeActionConstraint(input, result, label);
   }
+}
+
+function normalizeGeometryAttribute(input, result, label) {
+  result.domain = oneOf(input.domain, GEOMETRY_ATTRIBUTE_DOMAINS, 'point', `${label} domain`);
+  result.index = input.index === undefined ? 0 : bounded(input.index, 0, MAX_GEOMETRY_ELEMENT_INDEX, `${label} index`);
+  if (!Number.isInteger(result.index)) throw new RangeError(`${label} index must be a whole number from 0 to ${MAX_GEOMETRY_ELEMENT_INDEX}.`);
+  if (input.apply !== undefined) {
+    denseArray(input.apply, GEOMETRY_ATTRIBUTE_CHANNELS.length, `${label} apply`);
+    if (!input.apply.length || input.apply.some(channel => !GEOMETRY_ATTRIBUTE_CHANNELS.includes(channel)) || new Set(input.apply).size !== input.apply.length) {
+      throw new RangeError(`${label} apply must list distinct channels from ${GEOMETRY_ATTRIBUTE_CHANNELS.join(', ')}.`);
+    }
+  }
+  result.apply = input.apply === undefined ? ['position'] : [...input.apply];
+  if (input.attribute !== undefined) {
+    if (typeof input.attribute !== 'string' || !input.attribute.length || input.attribute.length > 64) throw new RangeError(`${label} attribute must be a vector attribute name of the target mesh, 1 to 64 characters.`);
+    if (result.domain !== 'point') throw new RangeError(`${label} attribute is read on the point domain; pass domain "point" or leave attribute out.`);
+    result.attribute = input.attribute;
+  }
+  result.mix = oneOf(input.mix, GEOMETRY_ATTRIBUTE_MIXES, 'replace', `${label} mix`);
 }
 
 function normalizeActionConstraint(input, result, label) {
@@ -701,6 +725,19 @@ function shrinkwrapConstraint(ownerWorld, targetWorld, constraint) {
   return moved;
 }
 
+function geometryAttributeConstraint(ownerFrame, targetMatrix, geometry, constraint) {
+  const element = geometryElementFrame(geometry, constraint);
+  const placed = geometryElementMatrix(element, constraint.apply, targetMatrix);
+  if (constraint.mix === 'before') return mat4.multiply(new Float64Array(16), compose(ownerFrame), placed);
+  if (constraint.mix === 'after') return mat4.multiply(new Float64Array(16), placed, compose(ownerFrame));
+  const frame = decompose(placed);
+  return compose({
+    translation: constraint.apply.includes('position') ? frame.translation : ownerFrame.translation,
+    rotation: constraint.apply.includes('rotation') ? frame.rotation : ownerFrame.rotation,
+    scale: constraint.apply.includes('scale') ? frame.scale : ownerFrame.scale,
+  });
+}
+
 function armatureConstraint(ownerWorld, worlds, restWorlds, indexById, constraint) {
   let totalWeight = 0;
   const translations = new Float64Array(3);
@@ -763,7 +800,7 @@ function wantsEvaluation(constraints, drivers) {
  * { translation, rotation, scale } (missing parts use the rest pose) and returns the final local frames of every node
  * a driver or constraint writes, plus driven material values and `looks`, the { target, value } of each driven light or morph. The base arrays are not changed.
  */
-export function createNodeConstraintEvaluator({ hierarchy, rootMatrix, constraints = [], drivers = [], materials = [], properties = [] }) {
+export function createNodeConstraintEvaluator({ hierarchy, rootMatrix, constraints = [], drivers = [], materials = [], properties = [], geometryOf = null }) {
   if (!wantsEvaluation(constraints, drivers)) return null;
   const indexById = new Map(hierarchy.map((node, index) => [node.id, index]));
   const order = topologicalOrder(hierarchy, indexById);
@@ -774,6 +811,11 @@ export function createNodeConstraintEvaluator({ hierarchy, rootMatrix, constrain
   const kindsByNode = propertyKinds(properties);
   const readProperty = createPropertyReader(properties);
   const compiledDrivers = drivers.map(driver => ({ ...driver, compiled: compileMotionExpression(driver.expression, nodeIds, 'Motion driver expression', kindsByNode) }));
+  if (geometryOf) {
+    for (const constraint of constraints.filter(item => item.type === 'geometry_attribute')) {
+      checkGeometryElement(geometryOf(constraint.target), constraint, `The geometry_attribute constraint on node ${constraint.node}`);
+    }
+  }
   const compiledConstraints = constraints.map(constraint => ({
     ...constraint,
     compiledInfluence: typeof constraint.influence === 'number' ? null : compileMotionExpression(constraint.influence, nodeIds, `The influence of the ${constraint.type} constraint on node ${constraint.node}`, kindsByNode),
@@ -847,6 +889,17 @@ export function createNodeConstraintEvaluator({ hierarchy, rootMatrix, constrain
     frame[property][index] = value;
   }
 
+  // Poses read without built geometry, such as an editor's authored-pose lookup, leave the node where it is.
+  function geometryAttributeResult(constraint, locals, worlds, ownerIndex, targetIndex, parentWorld, ownerWorld) {
+    const geometry = geometryOf?.(constraint.target);
+    if (!geometry) return ownerWorld;
+    if (constraint.space === 'local') {
+      const local = geometryAttributeConstraint(copyFrame(locals[ownerIndex]), null, geometry, constraint);
+      return mat4.multiply(new Float64Array(16), parentWorld, local);
+    }
+    return geometryAttributeConstraint(decompose(ownerWorld), worlds[targetIndex], geometry, constraint);
+  }
+
   function applyConstraint(constraint, locals, context) {
     const worlds = computeWorlds(locals);
     const ownerIndex = indexById.get(constraint.node);
@@ -886,6 +939,8 @@ export function createNodeConstraintEvaluator({ hierarchy, rootMatrix, constrain
       result = clampToConstraint(ownerWorld, constraint);
     } else if (constraint.type === 'shrinkwrap') {
       result = shrinkwrapConstraint(ownerWorld, worlds[targetIndex], constraint);
+    } else if (constraint.type === 'geometry_attribute') {
+      result = geometryAttributeResult(constraint, locals, worlds, ownerIndex, targetIndex, parentWorld, ownerWorld);
     } else if (constraint.type === 'armature') {
       result = armatureConstraint(ownerWorld, worlds, restWorlds, indexById, constraint);
     } else {
