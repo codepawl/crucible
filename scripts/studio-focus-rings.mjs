@@ -18,8 +18,12 @@ async function inspectFocusedRing() {
     const style = getComputedStyle(element);
     return style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) > 0;
   };
-  // A control may mark focus with a bar of its own drawn by ::after (the panel grips do); it fades in, so wait for it.
-  if (getComputedStyle(active, '::after').content !== 'none') await new Promise(resolve => setTimeout(resolve, 400));
+  // A control may mark focus with a bar of its own drawn by ::after (the panel grips do). The bar fades in, and a slow
+  // machine can still be on the fade's first frame after any fixed wait, so finish the fade and read its end state.
+  // Reading the style first starts the fade, so getAnimations sees it.
+  if (getComputedStyle(active, '::after').content !== 'none') {
+    for (const animation of active.getAnimations({ subtree: true })) animation.finish();
+  }
   const afterMark = getComputedStyle(active, '::after');
   if (!hasOutline(active) && afterMark.content !== 'none' && parseFloat(afterMark.opacity) > 0) return null;
   let ringOwner = active;
