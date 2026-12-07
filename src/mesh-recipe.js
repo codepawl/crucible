@@ -49,6 +49,7 @@ import './mesh-join.js';
 import './mesh-ocean-modifier.js';
 import './mesh-build-modifier.js';
 import './mesh-zone-modifiers.js';
+import './mesh-points-modifier.js';
 import './mesh-data-transfer.js';
 import './mesh-weight-modifiers.js';
 import './mesh-surface-deform.js';
