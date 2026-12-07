@@ -1,5 +1,6 @@
-import { mat3, mat4 } from 'gl-matrix';
-import { HAIR_LIMITS, buildHairMesh, createStrandRoots } from './hair.js';
+import { mat3, mat4, vec3 } from 'gl-matrix';
+import { HAIR_LIMITS, buildHairMesh, createStrandRoots, shapeStrands } from './hair.js';
+import { normalizeGroomFields } from './hair-groom.js';
 import { normalizeForceFields } from './force-fields.js';
 import { PARTICLE_LIMITS, buildParticleMesh, createParticleLaunches } from './particles.js';
 import { createCollisionSurface } from './particle-collision.js';
@@ -44,7 +45,7 @@ const SPARK_PRESETS = Object.freeze({
   // A blast: a few hundred sparks thrown in every direction from a small ball, fast, light enough for drag to pull them in, living 0.5 to 2 s.
   explosion: Object.freeze({ count: 800, speed: [6, 24], spread: 180, lifetime: [0.5, 2], size: [0.006, 0.014], drag: 0.9, emitter: Object.freeze({ shape: 'sphere', radius: 0.2 }) }),
 });
-const HAIR_FIELDS = ['type', 'node', 'surface', 'seed', 'count', 'length', 'segments', 'width', 'droop', 'lean', 'sway', 'swayRate'];
+const HAIR_FIELDS = ['type', 'node', 'surface', 'seed', 'count', 'length', 'segments', 'width', 'droop', 'lean', 'sway', 'swayRate', 'guides', 'clump', 'groom'];
 const EMITTER_FIELDS = ['shape', 'position', 'halfExtents', 'radius', 'mesh', 'from', 'group', 'sharpAngle', 'normalSpeed', 'velocityFrom', 'velocityScale', 'groupThreshold', 'region', 'follow'];
 const EMITTER_SHAPES = ['point', 'box', 'sphere', 'disc', 'mesh'];
 const ORIENT_MODES = ['none', 'random', 'normal', 'billboard'];
@@ -401,6 +402,7 @@ function normalizeHairSystem(input, context, path) {
     width: finiteNumber(input.width ?? 0.004, `${path}.width`, 0.0001, 10),
     droop: finiteNumber(input.droop ?? 0.5, `${path}.droop`, 0, 10),
     lean: finiteNumber(input.lean ?? 0.2, `${path}.lean`, 0, 2),
+    ...normalizeGroomFields(input, path),
   };
   if (input.sway === undefined && input.swayRate !== undefined) {
     throw invalidField(`${path}.swayRate`, input.swayRate, `left out unless ${path}.sway is set`);
@@ -855,14 +857,33 @@ function prepareSparks(system, node, forces, emitter) {
   };
 }
 
+// Guides and strokes are written in the surface node's space; the strands are built in world space.
+function worldShaping(system, matrix) {
+  const linear = mat3.fromMat4(mat3.create(), matrix);
+  const point = value => [...vec3.transformMat4(vec3.create(), value, matrix)];
+  const direction = value => [...vec3.normalize(vec3.create(), vec3.transformMat3(vec3.create(), value, linear))];
+  const radiusScale = Math.cbrt(Math.abs(mat4.determinant(matrix))) || 1;
+  return {
+    guides: system.guides?.map(guide => guide.map(point)),
+    clump: system.clump,
+    groom: system.groom?.map(stroke => ({
+      ...stroke,
+      center: point(stroke.center),
+      radius: stroke.radius * radiusScale,
+      ...(stroke.direction && { direction: direction(stroke.direction) }),
+    })),
+  };
+}
+
 function prepareHair(system, node, surfaceNode, surfaceGeometry, forces) {
   const world = surfaceInWorld(surfaceGeometry, nodeMatrix(surfaceNode));
-  const strands = createStrandRoots({ ...system, spread: system.lean }, world.positions, world.normals, surfaceGeometry.indices);
+  const roots = createStrandRoots({ ...system, spread: system.lean }, world.positions, world.normals, surfaceGeometry.indices);
   const settings = {
     segments: system.segments, width: system.width, droop: system.droop,
     fields: forces.fields,
     sway: system.sway ? { amplitude: system.sway, rate: system.swayRate, direction: horizontalDirection(forces.wind) } : undefined,
   };
+  const strands = shapeStrands(roots, settings, worldShaping(system, nodeMatrix(surfaceNode)));
   const verticesPerStrand = (system.segments + 1) * HAIR_LIMITS.ringSides;
   let staticMesh = null;
   return {
