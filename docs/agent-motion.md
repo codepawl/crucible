@@ -341,12 +341,15 @@ own transform under its parent.
 | `clamp_to` | `points` (2 to 64 `[x, y, z]`), `mainAxis` (`auto`, `x`, `y`, `z`), `cyclic` | Place the node along the curve where its coordinate on `mainAxis` sits within the curve's span |
 | `shrinkwrap` | `target`, `mode` (`nearest`, `project`, `surface`), `projectAxis` (default `-y`), `distance` (default `0`) | Snap the node onto the target's bounding surface or along `projectAxis` at `distance` |
 | `armature` | `targets` (1 to 8 of `{ target, weight }`) | Blend `child_of` transforms from multiple target nodes by their weights |
+| `geometry_attribute` | `target` (a node with a mesh), `domain` (`point` default, `face`), `index` (whole number, default `0`), `apply` (distinct channels from `position` default, `rotation`, `scale`), `attribute` (point domain only), `mix` (`replace` default, `before`, `after`), `space` | Place the node at one element of the target's mesh, as described below |
 
-Over MCP, `scene_create` and `scene_apply` take the fourteen newest types (`copy_transforms` to `armature`) with their fields flat beside
+`geometry_attribute` reads the mesh as it is drawn: a `point` is a render vertex and a `face` a render triangle, in the order of the mesh's positions and indices, so a box with hard edges has 24 points and 12 faces. `position` is the point, the named `attribute` (a vector attribute of the mesh such as the ocean's `spray`) or the centre of the face. `rotation` makes +z the element normal and +x the first triangle edge (a stable tangent for a point). `scale` is uniform: the square root of the face area, 1 for a point, times the cube root of the target's world volume scale. In `world` space the element goes through the target's world matrix; in `local` space it stays in the target's own frame under the node's parent. `replace` sets only the channels in `apply`; `before` and `after` multiply the element, with identity for the other channels, before or after the node's matrix as in `copy_transforms`. An index outside the mesh, a target without a mesh or an unknown attribute is an error that names the valid range or the vectors the mesh has.
+
+Over MCP, `scene_create` and `scene_apply` take the fifteen newest types (`copy_transforms` to `geometry_attribute`) with their fields flat beside
 `node` and `type`, or inside `args`, an object holding every other field above (`target`, `influence` and the type's own); the
 validator names the allowed fields when one is wrong. Giving the same key both ways is an error.
 
-Not covered yet: `use_*` switches on `child_of`, `damped_track`, bone sub-targets and `head_tail`.
+Not covered yet: `use_*` switches on `child_of`, `damped_track`, bone sub-targets and `head_tail`, and on `geometry_attribute` the corner and instance domains, scalar attributes, and rotation or scale read from a named attribute.
 
 ## Drivers
 

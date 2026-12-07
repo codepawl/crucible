@@ -156,10 +156,14 @@ const CONSTRAINT_FORMS = {
     check: scene => assertClose(positionOf(scene, 'lid'), [2.5, 0, 0], 'the node sits on the surface of a'),
   },
   armature: { constraint: { targets: [{ target: 'a', weight: 1 }] }, check: scene => assert.ok(positionOf(scene, 'lid').every(Number.isFinite)) },
+  geometry_attribute: {
+    constraint: { target: 'a', domain: 'point', index: 0 },
+    check: scene => assert.ok(positionOf(scene, 'lid').every(Number.isFinite)),
+  },
 };
 
-test('scene_create takes the seven constraint types it used to refuse, flat and in args', async () => {
-  assert.deepEqual(Object.keys(CONSTRAINT_FORMS), CONSTRAINT_TYPE_NAMES.slice(-7));
+test('scene_create takes the eight constraint types it used to refuse, flat and in args', async () => {
+  assert.deepEqual(Object.keys(CONSTRAINT_FORMS), CONSTRAINT_TYPE_NAMES.slice(-8));
   await withClient(async (client, getScene) => {
     for (const [type, form] of Object.entries(CONSTRAINT_FORMS)) {
       for (const shape of ['flat', 'args']) {
