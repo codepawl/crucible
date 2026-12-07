@@ -1582,15 +1582,15 @@ export async function probeSelectionBehavior(page) {
   await record('main screen: drag that starts on the canvas', 'none');
   await page.locator('.crucible-studio button:visible').filter({ hasText: /\w/ }).first().dblclick();
   await record('main screen: double click on a label', 'none');
-  await page.keyboard.press('Control+a');
-  await record('main screen: Ctrl+A', 'none');
+  await page.keyboard.press('ControlOrMeta+a');
+  await record('main screen: select all', 'none');
 
   await page.locator('.crucible-studio-tree-label').first().dblclick();
   await record('scene list: double click on a row', 'none');
   await dragAcross(await boxOf('.crucible-studio-tree-section'));
   await record('scene list: drag across the rows', 'none');
-  await page.keyboard.press('Control+a');
-  await record('scene list: Ctrl+A', 'none');
+  await page.keyboard.press('ControlOrMeta+a');
+  await record('scene list: select all', 'none');
 
   await page.keyboard.press('Control+,');
   await page.waitForSelector('dialog.crucible-studio-settings-dialog[open]');
@@ -1599,8 +1599,8 @@ export async function probeSelectionBehavior(page) {
   await record('Settings dialog: drag across the dialog', 'none');
   await page.locator('dialog.crucible-studio-settings-dialog label').first().dblclick();
   await record('Settings dialog: double click on a label', 'none');
-  await page.keyboard.press('Control+a');
-  await record('Settings dialog: Ctrl+A', 'none');
+  await page.keyboard.press('ControlOrMeta+a');
+  await record('Settings dialog: select all', 'none');
   await page.evaluate(() => document.querySelectorAll('dialog[open]').forEach(dialog => dialog.close()));
 
   await page.evaluate(() => {
@@ -1610,8 +1610,8 @@ export async function probeSelectionBehavior(page) {
   });
   await page.waitForTimeout(250);
   await page.locator('textarea[aria-label="Scene recipe JSON"]').click();
-  await page.keyboard.press('Control+a');
-  await record('Recipe JSON dialog: Ctrl+A inside the text', 'text');
+  await page.keyboard.press('ControlOrMeta+a');
+  await record('Recipe JSON dialog: select all inside the text', 'text');
   await page.evaluate(() => document.querySelectorAll('dialog[open]').forEach(dialog => dialog.close()));
 
   const selectAllPrevented = selector => page.evaluate(target => {
