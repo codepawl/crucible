@@ -57,11 +57,28 @@ test('an outside contributor pull request is assigned to the maintainer too', ()
   assert.deepEqual(planPullRequest('pull-request-outside-contributor', undefined).addAssignees, ['anxuanng']);
 });
 
-test('an opened issue gets the maintainer only when nobody is assigned', () => {
-  const unassigned = planMetadataChanges({ eventName: 'issues', payload: loadFixture('issue-opened-unassigned') });
-  const assigned = planMetadataChanges({ eventName: 'issues', payload: loadFixture('issue-opened-assigned') });
-  assert.deepEqual(unassigned, { addLabels: [], addAssignees: ['anxuanng'] });
-  assert.deepEqual(assigned, { addLabels: [], addAssignees: [] });
+function openedIssue(fixtureName, authorAssociation) {
+  const payload = loadFixture(fixtureName);
+  payload.issue.author_association = authorAssociation;
+  return planMetadataChanges({ eventName: 'issues', payload });
+}
+
+test('a maintainer issue gets the maintainer only when nobody is assigned', () => {
+  for (const association of ['OWNER', 'MEMBER', 'COLLABORATOR']) {
+    assert.deepEqual(openedIssue('issue-opened-unassigned', association), { addLabels: [], addAssignees: ['anxuanng'] }, association);
+  }
+  assert.deepEqual(openedIssue('issue-opened-assigned', 'OWNER'), { addLabels: [], addAssignees: [] });
+});
+
+test('an outside issue waits under needs-triage with no assignee until someone checks it (#3705)', () => {
+  for (const association of ['NONE', 'CONTRIBUTOR', 'FIRST_TIME_CONTRIBUTOR', undefined]) {
+    assert.deepEqual(openedIssue('issue-opened-unassigned', association), { addLabels: ['needs-triage'], addAssignees: [] }, String(association));
+  }
+  assert.deepEqual(openedIssue('issue-opened-assigned', 'NONE'), { addLabels: [], addAssignees: [] });
+  const payload = loadFixture('issue-opened-unassigned');
+  payload.issue.author_association = 'NONE';
+  payload.issue.labels = [{ name: 'needs-triage' }];
+  assert.deepEqual(planMetadataChanges({ eventName: 'issues', payload }), { addLabels: [], addAssignees: [] });
 });
 
 test('an opened starter issue stays unassigned so newcomers can take it', () => {
@@ -149,17 +166,18 @@ test('a body reference to a missing issue is treated as no link', async () => {
   assert.deepEqual(writes.map((call) => call.path), ['/repos/codepawl/crucible/issues/2001/assignees']);
 });
 
-test('an issue event makes no GraphQL call', async () => {
+test('an issue event makes no GraphQL call, and an outside issue only gets needs-triage', async () => {
   const { promise, calls } = runSync('issue-opened-unassigned', {}, 'issues');
   await promise;
-  assert.deepEqual(calls.map((call) => `${call.method} ${call.path}`), ['POST /repos/codepawl/crucible/issues/2002/assignees']);
+  assert.deepEqual(calls.map((call) => `${call.method} ${call.path}`), ['POST /repos/codepawl/crucible/issues/2002/labels']);
+  assert.deepEqual(calls[0].body, { labels: ['needs-triage'] });
 });
 
 test('an API failure rejects with the status and path, and a missing token or repository is refused', async () => {
   const failingFetch = async () => ({ ok: false, status: 403, text: async () => 'forbidden', json: async () => ({}) });
   await assert.rejects(
     syncMetadata({ eventName: 'issues', payload: loadFixture('issue-opened-unassigned'), repository: 'codepawl/crucible', token: 't', fetchImplementation: failingFetch }),
-    /POST \/repos\/codepawl\/crucible\/issues\/2002\/assignees failed with 403: forbidden/,
+    /POST \/repos\/codepawl\/crucible\/issues\/2002\/labels failed with 403: forbidden/,
   );
   await assert.rejects(syncMetadata({ eventName: 'issues', payload: {}, repository: 'codepawl/crucible' }), /GITHUB_TOKEN is not set/);
   await assert.rejects(syncMetadata({ eventName: 'issues', payload: {}, repository: 'nope', token: 't' }), /owner\/name/);
