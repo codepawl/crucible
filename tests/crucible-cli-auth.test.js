@@ -365,6 +365,39 @@ test('getValidAccessToken refreshes within 60s margin, rotates refresh token, cl
   }
 });
 
+test('an expired session from another issuer is cleared without sending its refresh token anywhere (#3707)', async () => {
+  const configuredServer = await startMockOAuthServer();
+  const storedServer = await startMockOAuthServer();
+  const temporaryDirectory = await createTempDirectory('crucible-auth-other-issuer-');
+  try {
+    const environment = {
+      CRUCIBLE_CONFIG_DIR: temporaryDirectory,
+      CRUCIBLE_ACCOUNTS_ISSUER: configuredServer.issuer,
+      CRUCIBLE_AGENT_PROXY: configuredServer.proxyUrl,
+    };
+    await writeAuthSession({
+      issuer: storedServer.issuer,
+      proxyUrl: configuredServer.proxyUrl,
+      clientId: OAUTH_CLIENT_ID,
+      accessToken: 'expired-access',
+      refreshToken: 'refresh-from-file',
+      expiresAt: 1000,
+    }, { environment });
+
+    await assert.rejects(
+      () => getValidAccessToken({ environment, now: () => 10_000 }),
+      error => error instanceof AuthExpiredError && error.message.includes('crucible auth login'),
+    );
+    assert.equal(storedServer.tokenRequests.length, 0);
+    assert.equal(configuredServer.tokenRequests.length, 0);
+    assert.equal(await readAuthSession({ environment }), null);
+  } finally {
+    await configuredServer.close();
+    await storedServer.close();
+    await rm(temporaryDirectory, { recursive: true, force: true });
+  }
+});
+
 test('crucible auth status and logout report credits, promo tips, CRUCIBLE_NO_PROMO, and clear store', async () => {
   const mockServer = await startMockOAuthServer({ usageCredits: 187 });
   const temporaryDirectory = await createTempDirectory('crucible-auth-cli-');
