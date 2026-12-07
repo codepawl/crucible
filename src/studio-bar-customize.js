@@ -69,6 +69,7 @@ export function createBarCustomizer({ documentReference, bar, items, key, storag
   resetButton.type = 'button';
   resetButton.className = 'crucible-studio-bar-options-reset';
   resetButton.textContent = 'Show all';
+  resetButton.setAttribute('aria-label', 'Show all');
   resetButton.addEventListener('click', () => {
     hiddenIds.clear();
     applyVisibility();
