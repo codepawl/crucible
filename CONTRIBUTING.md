@@ -42,13 +42,13 @@ Start with an issue labelled [`good first issue`](https://github.com/codepawl/cr
 After you open it, a bot leaves one comment about the format. It is a hint, not a review. A maintainer reviews the diff, answers within about 7 days and merges it when the checks pass. If you are stuck, ask on the issue. The release notes thank every outside contributor by name.
 
 ### Open the pull request
-One command opens a pull request that passes the `PR metadata` check on its first run. Write the description to a file first (what changed, `Closes #N`, `## How I checked it`, `## Evidence`):
+One command opens a pull request that passes the `PR metadata` check on its first run. Write the description to a file first (what changed, `Closes #N`, `## How I checked it`):
 
 ```sh
-node scripts/open-pr.mjs --title "Add mesh bevel to mesh_edit (#412)" --body-file artifacts/pr-body.md --labels enhancement,goal:capable --milestone "0 Measure" --evidence artifacts/before.png artifacts/after.png
+node scripts/open-pr.mjs --title "Add mesh bevel to mesh_edit (#412)" --body-file artifacts/pr-body.md --labels enhancement,goal:capable --milestone "0 Measure"
 ```
 
-It runs the metadata checks locally on the description and the files changed against `origin/main` (pictures passed with `--evidence` count as evidence) and stops with every finding and its fix. It refuses an empty description or `-`. Then it pushes the branch if needed, runs one `gh pr create`, pushes the evidence with `push-evidence.mjs`, adds the pictures under `## Evidence` and reads the stored description back to check it. `--base <branch>` changes the base, and `--dry-run` prints the commands and the final description without writing anything on GitHub.
+It runs the metadata checks locally on the description and the files changed against `origin/main` and stops with every finding and its fix. It refuses an empty description or `-`. Then it pushes the branch if needed, runs one `gh pr create` and reads the stored description back to check it. `--base <branch>` changes the base, and `--dry-run` prints the commands and the final description without writing anything on GitHub.
 
 While you still expect review rounds, pass `--draft`. CI runs no job on a draft, so the pushes of each round take no runner time. Run `gh pr ready <number>` when the work is done: that starts the full `Test` run, and a maintainer merges only a ready pull request.
 
@@ -66,23 +66,9 @@ The `Test` workflow runs this check on every pull request, so `git push --no-ver
 
 Under **How I checked it** (or **Ran**, **Checks**, **Checked**, **Tests**, **Verification**), paste the commands you ran and what they printed. A line such as `npm run preflight: 14 checks ok` is enough. This applies to agents too: show the commands and their results.
 
-### Show the evidence
+### Check a look change
 
-Under **Evidence**, show what changed from old to new. This applies to every pull request that changes shipped code, from maintainers, outside contributors and agents alike.
-
-- For a change people can see, add a before and an after picture or a short clip rendered by Crucible.
-- For a change that can be measured, give the numbers before and after: frame time, load time, bundle bytes, memory, a quality score or the bench table.
-- If nothing can be seen or measured, write one line that says so, such as "Nothing to see or measure: an internal rename."
-
-Drag pictures and clips into the description box on GitHub. A coding agent that cannot upload pushes them to the one branch named `evidence` and links the raw file URLs (`https://raw.githubusercontent.com/codepawl/crucible/evidence/pr-<number>/<name>`). One command does it without touching your working tree, index or branch, and prints the Markdown image lines to paste:
-
-```sh
-node scripts/push-evidence.mjs 1234 artifacts/before.png artifacts/after.png
-```
-
-Files land at `pr-1234/<name>` on `evidence`; the first push creates the branch, later pushes add on top of its tip (a push that loses a race is rebuilt and retried), and other pull requests' folders and files already there stay. The old `evidence-pr-<number>` branches stay as they are. Pictures and clips (png, jpg, gif, webp, mp4, webm) up to 20 MB, from inside the repository or the temp folder. Add `--dry-run` to see the links first. Put the same picture or clip in the change note when the change is visible.
-
-For a look or feature change, one command renders the scene on the branch (and on `origin/main` with `--base`), writes labelled side-by-side stills and a clip with a JSON sidecar per file under `artifacts/<issue>/`, measures every frame and prints a PASS or FAIL checklist (also in `checks.json`): subject fully in frame with a margin, no blown highlights or crushed shadows, and no single-frame jump over 5 levels in luma or saturation over every frame of a clip (a smaller step above 3 times the median is printed as a note, not a failure). Paste the checklist into the pull request and push the pictures with the command above:
+For a look or feature change, one command renders the scene on the branch (and on `origin/main` with `--base`), writes labelled side-by-side stills and a clip with a JSON sidecar per file under `artifacts/<issue>/`, measures every frame and prints a PASS or FAIL checklist (also in `checks.json`): subject fully in frame with a margin, no blown highlights or crushed shadows, and no single-frame jump over 5 levels in luma or saturation over every frame of a clip (a smaller step above 3 times the median is printed as a note, not a failure). It is a check for you; the pull request needs no pictures:
 
 ```sh
 node scripts/evidence.mjs --issue 1234 --recipe scene.json --cameras cameras.json --subject -1,0,-1,1,2,1 --clip 0-29 --base origin/main
@@ -187,7 +173,7 @@ Name the task ids you ran in the pull request (`--dry-run` lists them). Skipped 
 
 ### Look changes
 
-A change to shaders, lighting, materials, the default render or a post step changes how every scene looks. Add a before and an after picture to the pull request. Run every picture and clip through `node scripts/check-preview.mjs <file> [--reference <Cook or Cycles still>]` before you send it for review, and fix what it fails ([docs/check-preview.md](docs/check-preview.md)). A bot adds the label `hold:look-approval`. Only the owner removes it, and nothing with that label merges. Once the owner removes it, the check counts the look as approved and stops asking for pictures. A file named like a look file that only gains a thrown message or an input check (every changed line is a throw, its guard, a comment or a plain `const`) is not counted as a look change. A maintainer (owner, member or collaborator) whose change touches a look file without changing a pixel, such as a compile fix, a refactor or a test, writes "The look is unchanged." in the description, and the bot adds no hold and asks for no picture. Outside pull requests keep the hold.
+A change to shaders, lighting, materials, the default render or a post step changes how every scene looks. Render it and run the stills and clips through `node scripts/check-preview.mjs <file> [--reference <Cook or Cycles still>]` and `node scripts/evidence.mjs` (see [Check a look change](#check-a-look-change)) before you send it for review, and fix what they fail ([docs/check-preview.md](docs/check-preview.md)). A pull request needs no pictures. A bot adds the label `hold:look-approval`. Only the owner removes it, and nothing with that label merges. Once the owner removes it, the check counts the look as approved. A file named like a look file that only gains a thrown message or an input check (every changed line is a throw, its guard, a comment or a plain `const`) is not counted as a look change. A maintainer (owner, member or collaborator) whose change touches a look file without changing a pixel, such as a compile fix, a refactor or a test, writes "The look is unchanged." in the description, and the bot adds no hold. Outside pull requests keep the hold.
 
 ### Studio changes
 
@@ -252,9 +238,7 @@ The `PR metadata` workflow checks each pull request against this guide. It posts
 
 - The description links an issue and says how you checked.
 - Shipped code has a change note.
-- Shipped code shows its evidence: pictures, numbers before and after, or a line that there is nothing to show.
 - Tool and skill changes have a bench table.
-- Look changes have a picture.
 - The description holds no local path.
 
 Docs-only, CI-only and test-only pull requests skip everything except the local path check.
