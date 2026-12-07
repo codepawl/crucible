@@ -39,6 +39,8 @@ export const MODIFIER_OPERATIONS = /* @__PURE__ */ Object.freeze({
   bounding_box: operation(),
   convex_hull: operation(),
   build: operation(['order', 'axis', 'seed', 'frame', 'start', 'length', 'reverse']),
+  repeat: operation(['count', 'state', 'steps']),
+  simulate: operation(['frame', 'fps', 'substeps', 'state', 'steps']),
   ocean: operation(['axis', 'windSpeed', 'direction', 'choppiness', 'size', 'seed', 'time', 'resolution', 'coverage', 'foamMemory', 'wake', 'spray']),
   uv_warp: operation(['offset', 'scale', 'rotation', 'center', 'group']),
   mask: operation(['group', 'threshold', 'invert']),
@@ -154,7 +156,7 @@ export const FIELD_OPERATOR_NAMES = /* @__PURE__ */ Object.freeze([
   'rotate', 'align', 'transform',
   'compose', 'matmul', 'invert', 'transpose', 'determinant', 'apply', 'applyDirection', 'project', 'translationOf', 'eulerOf', 'scaleOf',
   'list', 'item', 'listLength', 'listSum', 'listMin', 'listMax',
-  'attr', 'noise', 'voronoi', 'random', 'nearest', 'raycast',
+  'attr', 'noise', 'voronoi', 'random', 'nearest', 'raycast', 'state', 'zone',
   'faceArea', 'edgeAngle', 'island', 'neighbors', 'accumulate', 'statistic', 'blur', 'sampleIndex', 'rank',
 ]);
 export const INSTANCE_SOURCES = /* @__PURE__ */ Object.freeze(['grid', 'scatter', 'surface', 'curve']);
