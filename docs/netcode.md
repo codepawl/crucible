@@ -103,6 +103,6 @@ A transport is a plain object `{ id, peers(), send(peerId, message), receive(cal
 
 `tests/netcode-two-browsers.test.js` opens the host and client in two headless Chrome pages over each of the three transports with 50 ms injected per direction. It asserts that both pages end within 0.05 units of each other and that a move shows on the other page in under 450 ms. Measured on a loaded machine: a host move shows on the client after about 200 to 230 ms and a client move shows on the host after about 130 to 150 ms, the same over every transport. The 2026-11-18 run of this test, with the sample's 20 ms snapshots and 40 ms interpolation delay, measured a host move showing on the client after 80 to 88 ms and a client move showing on the host after 127 to 134 ms from the key press, over BroadcastChannel, WebSocket and WebRTC alike. The client's own player never waits, since it is predicted, and the largest correction was 0. The host-to-client figure holds the 50 ms line, up to one snapshot interval (40 ms) and the 100 ms interpolation delay.
 
-## Not yet
+## What it does not include
 
-A WebTransport transport and a relay on a real free host come in later work on #778. The data channel test covers a host with two clients and an ownerless prop driven by game code. Use the same `fixedRate` on the authority and every client.
+There is no WebTransport transport and no hosted relay; they are not planned (#778). The data channel test covers a host with two clients and an ownerless prop driven by game code. Use the same `fixedRate` on the authority and every client.
