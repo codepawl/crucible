@@ -81,7 +81,7 @@ export const MESH_EDIT_OPERATIONS = /* @__PURE__ */ Object.freeze({
   solidify: operation(['name', 'thickness', 'offset', 'evenThickness'], ['inner', 'rim']),
   bevel: operation(['name', 'edges', 'width', 'segments', 'profile', 'clampOverlap', 'affect', 'verts', 'offsetType', 'vmeshMethod', 'miterOuter', 'miterInner', 'spread', 'loopSlide', 'markSeam', 'markSharp', 'useWeights'], ['strip', 'corner']),
   loop_cut: operation(['name', 'edges', 'cuts', 'factor'], ['band-<k>']),
-  uv_unwrap: operation(['seams', 'margin', 'maxDistortion', 'method', 'shape', 'rotationMethod']),
+  uv_unwrap: operation(['seams', 'margin', 'maxDistortion', 'method', 'shape', 'rotationMethod', 'fast', 'raysPerEdge']),
   uv_project: operation(['mode', 'axis', 'pack', 'margin', 'rotate', 'angleLimit', 'shape', 'rotationMethod']),
   uv_pack: operation(['margin', 'rotate', 'shape', 'rotationMethod']),
   subdivide: operation(['levels', 'crease', 'sharpness', 'mode', 'uvSmooth', 'boundarySmooth']),

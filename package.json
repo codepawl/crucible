@@ -25,6 +25,7 @@
     "THIRD-PARTY-NOTICES.md",
     "skills",
     "assets/looks",
+    "assets/wasm",
     "docs/agent-asset.md",
     "docs/agent-character-motion.md",
     "docs/agent-look.md",

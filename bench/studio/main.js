@@ -1,6 +1,7 @@
 import '../../src/brand-fonts.css';
 import { loadAllAgentSceneModules } from '../../src/agent-scene.js';
 import { createStudio } from '../../src/studio.js';
+import { registerSemanticUvWasm } from '../../src/seam-uv-wasm.js';
 import { reportStudioLoadingProgress, reportStudioModulesLoaded, revealStudio, showStudioLoadingFailure, STUDIO_LOADING_MILESTONES } from '../../src/studio-boot.js';
 import { createCatalogHooks } from './catalog-hooks.js';
 
@@ -47,6 +48,15 @@ async function mountStudioPage() {
   reportProgress('modulesLoaded');
   const parameters = new URLSearchParams(window.location.search);
   await loadAllAgentSceneModules({ onModuleLoaded: (loaded, total) => reportStudioModulesLoaded(document, loaded, total) });
+  try {
+    const semanticWasmUrl = new URL('../../assets/wasm/seam_uv_wasm.wasm', import.meta.url);
+    const wasmResponse = await fetch(semanticWasmUrl, { credentials: 'omit' });
+    if (wasmResponse.ok) {
+      registerSemanticUvWasm(await wasmResponse.arrayBuffer());
+    }
+  } catch {
+    // Semantic UV remains optional if WASM loading is unavailable.
+  }
   reportProgress('sceneModulesLoaded');
   const studio = createStudio(root, { catalog: catalogHooksFor(parameters.get('catalog'), parameters.get('catalogStore')) });
   reportProgress('studioCreated');

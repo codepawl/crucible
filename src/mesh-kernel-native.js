@@ -44,6 +44,7 @@ import { setTriangleBvhAccelerator } from './triangle-bvh.js';
 import { setSubdivideAccelerator, subdivisionSize } from './mesh-subdivide.js';
 import { setUvUnwrapAccelerator } from './mesh-uv.js';
 import { setUvPackAccelerator } from './mesh-uv-project.js';
+import { registerSemanticUvWasm } from './seam-uv-wasm.js';
 
 const BINARY_NAME = process.platform === 'win32' ? 'crucible-mesh-kernel.exe' : 'crucible-mesh-kernel';
 const RUST_SOURCE_FILES = Object.freeze([
@@ -265,6 +266,15 @@ export function defaultMeshKernelWasmPath(rootDirectory = defaultRootDirectory()
   return isArtifactFresh(candidate, rootDirectory, wasmSources) ? candidate : null;
 }
 
+/** Resolves the bundled seam_uv_wasm.wasm asset path when present. */
+export function defaultSemanticUvWasmPath(rootDirectory = defaultRootDirectory()) {
+  if (typeof rootDirectory !== 'string' || rootDirectory.length === 0) {
+    return null;
+  }
+  const candidate = join(rootDirectory, 'assets', 'wasm', 'seam_uv_wasm.wasm');
+  return existsSync(candidate) ? candidate : null;
+}
+
 /**
  * Installs the Rust mesh kernel globally onto `triangle-bvh` and `mesh-subdivide`.
  * Prefers the zero-spawn in-process WASM module when fresh, falling back to the native CLI subprocess only on large
@@ -275,6 +285,14 @@ export function installNativeMeshKernelAccelerators(options = {}) {
   const disabled = environment.CRUCIBLE_MESH_KERNEL_JS;
   if (disabled === '1' || disabled === 'true') {
     return false;
+  }
+  const semanticWasmPath = defaultSemanticUvWasmPath(options.rootDirectory);
+  if (semanticWasmPath) {
+    try {
+      registerSemanticUvWasm(readFileSync(semanticWasmPath));
+    } catch {
+      // Leave optional semantic UV unregistered if instantiation fails.
+    }
   }
   const wasmPath = defaultMeshKernelWasmPath(options.rootDirectory);
   if (wasmPath) {
