@@ -2,7 +2,6 @@
 // `jolt-physics` package, an optional peer dependency: nothing in the core imports it. The adapter has the same shape as
 // `rapierAdapter` and passes the same runtime tests, so a game picks an engine with `createPhysicsSystem(definition,
 // { adapter: joltAdapter })`. See docs/physics-runtime.md for what it supports.
-import { quat, vec3 } from 'gl-matrix';
 import { evaluateForceFields } from './force-fields.js';
 import { GENERIC_JOINT_AXES, principalAxisIndex } from './physics-joint-axes.js';
 
@@ -87,8 +86,49 @@ const IDENTITY_ROTATION = [0, 0, 0, 1];
 
 // The frame a revolute, prismatic or generic joint shares on both bodies: +X is the joint axis, and +Y follows the
 // shortest turn from the X axis onto it (the frame Rapier builds), so both engines free the same lines and planes.
+// The same shortest-turn rule as gl-matrix quat.rotationTo, written out so this entry does not bundle gl-matrix.
 function axisFrame(axis) {
-  return quat.rotationTo(quat.create(), X_AXIS, axis);
+  const [x, y, z] = axis;
+  const dot = x;
+  if (dot > 0.999999) return [0, 0, 0, 1];
+  if (dot < -0.999999) {
+    const turnAround = Math.hypot(z, y) > 1e-6 ? normalizeVector([0, -z, y]) : [0, 0, 1];
+    return [...turnAround, 0];
+  }
+  return normalizeVector([0, -z, y, 1 + dot]);
+}
+
+function normalizeVector(vector) {
+  const length = Math.hypot(...vector);
+  return vector.map(component => component / length);
+}
+
+
+function multiplyQuaternions(a, b) {
+  const [ax, ay, az, aw] = a;
+  const [bx, by, bz, bw] = b;
+  return [
+    ax * bw + aw * bx + ay * bz - az * by,
+    ay * bw + aw * by + az * bx - ax * bz,
+    az * bw + aw * bz + ax * by - ay * bx,
+    aw * bw - ax * bx - ay * by - az * bz,
+  ];
+}
+
+function rotateByQuaternion(vector, rotation) {
+  const [x, y, z] = vector;
+  const [qx, qy, qz, qw] = rotation;
+  const crossX = qy * z - qz * y;
+  const crossY = qz * x - qx * z;
+  const crossZ = qx * y - qy * x;
+  const doubleCrossX = qy * crossZ - qz * crossY;
+  const doubleCrossY = qz * crossX - qx * crossZ;
+  const doubleCrossZ = qx * crossY - qy * crossX;
+  return [
+    x + 2 * (qw * crossX + doubleCrossX),
+    y + 2 * (qw * crossY + doubleCrossY),
+    z + 2 * (qw * crossZ + doubleCrossZ),
+  ];
 }
 
 function createJoltWorld(prepared) {
@@ -257,12 +297,13 @@ function createJoltWorld(prepared) {
   // has on Rapier, local to its own body.
   function worldPoint(bodyIndex, anchor) {
     const body = prepared.bodies[bodyIndex];
-    return vec3.add(vec3.create(), vec3.transformQuat(vec3.create(), anchor, body.rotation), body.translation);
+    const rotated = rotateByQuaternion(anchor, body.rotation);
+    return rotated.map((component, index) => component + body.translation[index]);
   }
 
   function worldDirection(bodyIndex, frame, direction) {
-    const rotation = quat.multiply(quat.create(), prepared.bodies[bodyIndex].rotation, frame);
-    return vec3.transformQuat(vec3.create(), direction, rotation);
+    const rotation = multiplyQuaternions(prepared.bodies[bodyIndex].rotation, frame);
+    return rotateByQuaternion(direction, rotation);
   }
 
   function asPoint(vector) {
