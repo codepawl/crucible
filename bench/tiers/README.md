@@ -1,6 +1,6 @@
 # Tier benchmark (issue #904)
 
-Each row says what ran. The tier names are working names from the render roadmap (#890): `draft`, `realtime`, `realtime-high`, `final`. `realtime-high` is planned (#901, #902) and cannot be measured.
+Each row says what ran. The tier names are working names from the render roadmap (#890): `draft`, `realtime`, `realtime-high`, `final`. `realtime-high` is Glaze at 8 samples with a finer level of detail; this suite does not measure it yet, and its cached global illumination (#902) is not planned.
 
 Depends on #921 (`bench/cycles-parity`, [`docs/cycles-parity.md`](../../docs/cycles-parity.md)): the Cycles script, the native trace script, `compare.py` and `measure-gpu-run.py` are reused. The Cook against Cycles numbers on one scene are in that document; this suite repeats them with the other Cook backends beside them.
 
@@ -33,7 +33,7 @@ One scene, as the first step. The other five scenes of `bench/reference/scenes.j
 | --- | --- | --- | --- | --- | --- | --- |
 | draft (planned name) | A quick look while editing | Glaze, 0.5 render scale, 1 sample, light shading (measured before the 8 bit target and level of detail change below) | 1.20 ms a frame (0.88 to 2.43), first frame 11.9 ms | EEVEE 5.3, 1 sample: 99 ms a render call (76 to 157) | Glaze 0.188, EEVEE 0.562 | Glaze +62 MiB (render targets 39 MB), EEVEE +2,218 MiB |
 | realtime | Interactive use | Glaze, default settings | 1.11 ms a frame (1.05 to 1.24), first frame 9.7 ms | EEVEE 5.3 defaults, 64 samples: 1,127 ms a render call (716 to 1,891) | Glaze 0.197, EEVEE 0.562 | Glaze +119 MiB (render targets 65.7 MB), EEVEE +2,503 MiB |
-| realtime-high | Interactive, higher quality | Planned (#902), not measurable yet | none | none | none | none |
+| realtime-high | Interactive, higher quality | Glaze, 8 samples, finer level of detail; not measured yet | none | none | none | none |
 | (not realtime-high) experimental real-time path tracer, WebGPU | Research | `src/path-tracer-realtime*.js`, not reachable from MCP | 5.6 ms a frame; FLIP under 0.20 after 16 frames (0.15 s), under 0.10 after 64 frames (0.41 s) | none | 0.056 after 256 frames | +243 MiB |
 | (not realtime-high) same tracer, WebGL2 fallback | Research | same | 6.7 ms a frame, first frame 6.1 s (shader compile); under 0.10 after 64 frames (6.6 s with the compile) | none | 0.056 after 256 frames | +67 MiB |
 | final | Offline images | Cook native (`@codepawlhq/cook`, Vulkan ray queries; its own repository, https://github.com/codepawl/cook) | 6.05 ms a sample (4.7 to 6.4), total 1.9 s at 256 samples | Cycles 5.3 OptiX: 36.2 ms a sample (28.7 to 220); 12.6 s at 256 samples (8.9 to 58.6) | at 256 samples 0.080 (Cycles 0.039); at equal error about equal (below) | +622 MiB (Cycles +733 MiB) |

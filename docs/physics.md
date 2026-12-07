@@ -147,6 +147,8 @@ An active motor needs at least one directly attached dynamic body.
 | `position` | `target`, positive `stiffness`, nonnegative `damping`, positive `maxForce` | Drives toward the relative coordinate with zero target velocity. |
 | `velocity` | `target`, positive `damping`, positive `maxForce` | Drives toward the relative speed without a position target. `stiffness` is unsupported. |
 
+A `position` motor is the spring drive of a revolute or prismatic joint: `stiffness` pulls toward `target` and `damping` resists speed, capped by `maxForce`. For a spring between two anchor points with no axis, use the `spring` joint type.
+
 For revolute motors, `target` uses radians or radians per second, and `maxForce` caps torque.
 For prismatic motors, `target` uses distance or distance per second, and `maxForce` caps force.
 Motor response depends on mass, inertia, contacts and the force cap. Targets are not prescribed poses.
@@ -798,7 +800,8 @@ A recipe `particles` section holds up to 4 systems (`src/particles.js`, `src/hai
 ```
 
   `scripts/cycles-volume-reference.py` takes an optional `sparks` block (written by `scripts/make-spark-spec.mjs` from the same launch values) that draws the same streaks in Cycles, camera-visible only, for a side-by-side with the rasterizer. See the pull request for the early, peak and late stills of the #1735 explosion and the frame cost at 1080p.
-- Not included: collision between particles, collision with a moving node, particles that follow a moving node, hair collision, combing, clumping, children, hair on a skinned surface, UVs on hair (so textured materials do not apply) and fur shading.
+- Hair shaping (#3723, `src/hair-groom.js`), all optional and in the surface node's space: `guides` (up to 64 polylines of 2 to 9 points, root first; a strand takes the blended root-relative shape of its 3 nearest guides by root distance, so a strand rooted on a guide copies it), `clump` `{ count, amount, taper, seed }` (each strand is pulled toward the strand of its nearest of `count` seeded centres, more toward the tip as `taper` rises, root fixed) and `groom` (up to 32 strokes applied in order: `{ type, center, radius, strength, falloff, direction }` with `comb` toward `direction`, `puff` along the root normal, `smooth` toward the straight root-to-tip line, `pinch` toward `center`, `cut` and `length` scaling strands whose tip is inside the sphere). Strokes turn segments and keep their lengths. Without these fields the bytes are unchanged.
+- Not included: collision between particles, collision with a moving node, particles that follow a moving node, hair collision, an interactive brush, adding or sliding strands, hair density painting, children, hair on a skinned surface, UVs on hair (so textured materials do not apply) and fur shading.
 - Measured on the dev machine: creating a scene with 4000 box particles (96000 vertices) takes about 57 ms, and each seek takes 8 to 15 ms; the test bounds a seek at 150 ms.
 
 No Blender parity is claimed for either kind: Blender's particle physics, force fields, children and hair dynamics are not reproduced, and no comparison against a Blender render was run.

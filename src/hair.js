@@ -3,6 +3,7 @@
 
 import { createGenerator, cross, normalized } from './particles.js';
 import { addFieldAcceleration } from './force-fields.js';
+import { groomStrands } from './hair-groom.js';
 
 export const HAIR_LIMITS = Object.freeze({ maxSegments: 8, ringSides: 3, taperAtTip: 0.15 });
 
@@ -112,6 +113,36 @@ function strandPoints(strands, index, settings, time) {
   return points;
 }
 
+// Ring centres of an already shaped strand, with the same sway and field offsets as a plain one.
+function controlledPoints(strands, index, settings, time) {
+  const controls = strands.controls[index];
+  const swing = settings.sway ? settings.sway.amplitude * Math.sin(Math.PI * 2 * settings.sway.rate * time + strands.phases[index]) : 0;
+  const swayDirection = settings.sway?.direction ?? [0, 0, 0];
+  const pushed = settings.fields?.length ? fieldOffset(strands, index, settings.fields, time) : NO_VELOCITY;
+  return controls.map((point, ring) => {
+    const along = ring / settings.segments;
+    const last = ring === controls.length - 1;
+    const from = last ? controls[ring - 1] : point;
+    const to = last ? point : controls[ring + 1];
+    return {
+      center: point.map((value, axis) => value + (swayDirection[axis] * swing + pushed[axis]) * along * along),
+      direction: normalized(to.map((value, axis) => value - from[axis])),
+    };
+  });
+}
+
+/**
+ * Shape the strands with optional `guides`, `clump` and `groom` strokes (world space). With none of them the strands
+ * come back unchanged, so the mesh bytes do not move.
+ */
+export function shapeStrands(strands, settings, shaping) {
+  if (!shaping.guides && !shaping.clump && !shaping.groom?.length) return strands;
+  const rest = { ...settings, sway: undefined, fields: undefined };
+  const basePoints = Array.from({ length: strands.count }, (_, index) => strandPoints(strands, index, rest, 0).map(ring => ring.center));
+  const rootDirections = Array.from({ length: strands.count }, (_, index) => [...strands.directions.subarray(index * 3, index * 3 + 3)]);
+  return { ...strands, controls: groomStrands(basePoints, rootDirections, settings.segments, shaping) };
+}
+
 /** The mesh of every strand: a tapering triangular tube of `segments` sections, in world space. */
 export function buildHairMesh(strands, settings, time) {
   const rings = settings.segments + 1;
@@ -122,7 +153,7 @@ export function buildHairMesh(strands, settings, time) {
   const indices = new Uint32Array(strands.count * settings.segments * sides * 6);
   let indexOffset = 0;
   for (let strand = 0; strand < strands.count; strand++) {
-    const points = strandPoints(strands, strand, settings, time);
+    const points = strands.controls ? controlledPoints(strands, strand, settings, time) : strandPoints(strands, strand, settings, time);
     points.forEach(({ center, direction }, ring) => {
       const helper = Math.abs(direction[1]) < 0.99 ? [0, 1, 0] : [1, 0, 0];
       const side = normalized(cross(direction, helper));
