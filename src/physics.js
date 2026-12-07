@@ -160,12 +160,27 @@ function jointLimits(value, type) {
   return bounds;
 }
 
+// The six degrees of freedom a generic joint can leave free, in the order the solvers number them.
+export const GENERIC_JOINT_AXES = Object.freeze(['linX', 'linY', 'linZ', 'angX', 'angY', 'angZ']);
+
+function genericFreeAxes(value) {
+  if (!Array.isArray(value) || value.length > GENERIC_JOINT_AXES.length || value.some(name => !GENERIC_JOINT_AXES.includes(name)) || new Set(value).size !== value.length) {
+    throw new TypeError(`generic joint free must list up to 6 different axes from ${GENERIC_JOINT_AXES.join(', ')}; pass free: ["linX"] to slide along the joint axis`);
+  }
+  return GENERIC_JOINT_AXES.filter(name => value.includes(name));
+}
+
+/** Index 0-2 of the body A axis a spherical joint motor drives. */
+export function principalAxisIndex(axis) {
+  return axis.findIndex(component => component === 1);
+}
+
 function jointMotor(value, joint) {
   if (value === null) return null;
   fields(value, ['mode', 'target', 'stiffness', 'damping', 'maxForce'], 'motor');
   if (!['position', 'velocity'].includes(value.mode)) throw new TypeError('motor mode must be position or velocity');
   if (value.mode === 'velocity' && value.stiffness !== undefined) throw new TypeError('velocity motors do not accept stiffness');
-  const maximum = value.mode === 'velocity' ? MAX_MOTOR_SPEED : joint.type === 'revolute' ? MAX_JOINT_ANGLE : MAX_JOINT_DISTANCE;
+  const maximum = value.mode === 'velocity' ? MAX_MOTOR_SPEED : joint.type === 'prismatic' ? MAX_JOINT_DISTANCE : MAX_JOINT_ANGLE;
   const target = scalar(value.target, 'motor target', -maximum, maximum);
   if (value.target !== 0 && target === 0) throw new RangeError('motor target must not collapse to zero in Float32');
   if (value.mode === 'position' && joint.limits && (target < joint.limits[0] || target > joint.limits[1])) {
@@ -467,11 +482,11 @@ function prepare(definition, options) {
     }
   }
   const joints = rawJoints.map(joint => {
-    fields(joint, ['name', 'type', 'bodyA', 'bodyB', 'anchorA', 'anchorB', 'axis', 'frameA', 'frameB', 'contactsEnabled', 'limits', 'motor', 'restLength', 'stiffness', 'damping', 'breakImpulse'], `joint ${joint.name}`);
+    fields(joint, ['name', 'type', 'bodyA', 'bodyB', 'anchorA', 'anchorB', 'axis', 'frameA', 'frameB', 'contactsEnabled', 'limits', 'motor', 'restLength', 'stiffness', 'damping', 'breakImpulse', 'free'], `joint ${joint.name}`);
     if (joint.breakImpulse !== undefined && joint.type !== 'fixed') {
       throw new TypeError('breakImpulse requires a fixed joint');
     }
-    if (!['spherical', 'revolute', 'prismatic', 'fixed', 'spring'].includes(joint.type)) {
+    if (!['spherical', 'revolute', 'prismatic', 'fixed', 'spring', 'generic'].includes(joint.type)) {
       throw new TypeError('unsupported joint type');
     }
     const bodyA = bodyIndex(joint.bodyA);
@@ -483,17 +498,23 @@ function prepare(definition, options) {
       throw new TypeError('contactsEnabled must be boolean');
     }
     const unitJoint = joint.type === 'revolute' || joint.type === 'prismatic';
-    if (!unitJoint && joint.axis !== undefined) {
-      throw new TypeError('axis requires a revolute or prismatic joint');
+    const sphericalMotor = joint.type === 'spherical' && joint.motor !== undefined;
+    const hasAxis = unitJoint || joint.type === 'generic' || (joint.type === 'spherical' && joint.axis !== undefined);
+    if (!hasAxis && joint.axis !== undefined) {
+      throw new TypeError('axis requires a revolute, prismatic or generic joint, or a spherical joint with a motor');
     }
-    if (!unitJoint && (joint.limits !== undefined || joint.motor !== undefined)) throw new TypeError('limits and motors require a revolute or prismatic joint');
+    if (joint.type === 'generic' && joint.axis === undefined) throw new TypeError('generic joint requires an axis, the joint X axis; pass axis: [1, 0, 0] for body-local X');
+    if (sphericalMotor && joint.axis === undefined) throw new TypeError('a spherical joint motor needs the body A axis it turns about; pass axis: [1, 0, 0], [0, 1, 0] or [0, 0, 1]');
+    if (joint.free !== undefined && joint.type !== 'generic') throw new TypeError('free requires a generic joint');
+    if (!unitJoint && joint.limits !== undefined) throw new TypeError('limits require a revolute or prismatic joint; a generic joint has no per-axis limits');
+    if (!unitJoint && !sphericalMotor && joint.motor !== undefined) throw new TypeError('motors require a revolute, prismatic or spherical joint; a generic joint has no per-axis motors');
     if (joint.type !== 'fixed' && (joint.frameA !== undefined || joint.frameB !== undefined)) {
       throw new TypeError('joint frames require a fixed joint');
     }
     if (joint.type !== 'spring' && (joint.restLength !== undefined || joint.stiffness !== undefined || joint.damping !== undefined)) {
       throw new TypeError('restLength, stiffness and damping require a spring joint');
     }
-    const axis = unitJoint ? vector(joint.axis, 3, 'axis') : undefined;
+    const axis = hasAxis ? vector(joint.axis, 3, 'axis') : undefined;
     if (axis && Math.abs(Math.hypot(...axis) - 1) > 1e-4) {
       throw new RangeError('axis must be a unit vector');
     }
@@ -521,10 +542,14 @@ function prepare(definition, options) {
       if (result.stiffness > MAX_MOTOR_GAIN) throw new RangeError('spring stiffness exceeds the supported gain bound');
       result.damping = scalar(joint.damping ?? 0, 'damping', 0, MAX_MOTOR_GAIN);
     }
+    if (joint.type === 'generic') result.free = genericFreeAxes(joint.free ?? []);
+    if (joint.type === 'spherical' && axis && principalAxisIndex(axis) < 0) {
+      throw new RangeError('a spherical joint axis must be body A axis [1, 0, 0], [0, 1, 0] or [0, 0, 1]');
+    }
     if (joint.breakImpulse !== undefined) result.breakImpulse = positive(joint.breakImpulse, 'breakImpulse');
     if (joint.limits !== undefined) result.limits = jointLimits(joint.limits, joint.type);
     if (joint.motor !== undefined) result.motor = jointMotor(joint.motor, result);
-    if (joint.type === 'prismatic' || joint.limits !== undefined || joint.motor !== undefined) initialJointCoordinate(result, bodies);
+    if (joint.type === 'prismatic' || joint.limits !== undefined || (joint.motor !== undefined && !sphericalMotor)) initialJointCoordinate(result, bodies);
     return result;
   });
   for (const joint of joints) {
@@ -542,8 +567,8 @@ function prepare(definition, options) {
       fields(event, ['tick', 'type', 'joint', 'motor'], `event ${order}`);
       if (!jointIndices.has(event.joint)) throw new TypeError(`unknown joint ${event.joint}`);
       const joint = jointIndices.get(event.joint);
-      if (!['revolute', 'prismatic'].includes(joints[joint].type)) throw new TypeError('motor events require a revolute or prismatic joint');
-      initialJointCoordinate(joints[joint], bodies);
+      if (!['revolute', 'prismatic', 'spherical'].includes(joints[joint].type) || (joints[joint].type === 'spherical' && !joints[joint].axis)) throw new TypeError('motor events require a revolute or prismatic joint, or a spherical joint with an axis');
+      if (joints[joint].type !== 'spherical') initialJointCoordinate(joints[joint], bodies);
       return { tick, type, order, joint, motor: jointMotor(event.motor, joints[joint]) };
     }
     if (type === 'spawn' || type === 'enable') {
@@ -763,12 +788,19 @@ export function planPhysicsScene(definition, options = {}) {
 const xyz = array => ({ x: array[0], y: array[1], z: array[2] });
 const xyzw = array => ({ ...xyz(array), w: array[3] });
 
-function applyJointMotor(rapier, joint, motor) {
-  joint.configureMotorModel(rapier.MotorModel.ForceBased);
-  joint.setMotorMaxForce(motor?.maxForce ?? 0);
-  if (!motor) joint.configureMotor(0, 0, 0, 0);
-  else if (motor.mode === 'position') joint.configureMotorPosition(motor.target, motor.stiffness, motor.damping);
-  else joint.configureMotorVelocity(motor.target, motor.damping);
+function applyJointMotor(rapier, joint, motor, definition) {
+  let driven = joint;
+  let axisArguments = [];
+  if (definition.type === 'spherical') {
+    // Rapier 0.21 wraps a spherical joint as a generic one that has no motor methods; the spherical wrapper reads the same joint, and its motors take an angular axis first.
+    driven = new rapier.SphericalImpulseJoint(joint.rawSet, joint.bodySet, joint.handle);
+    axisArguments = [rapier.JointAxis.AngX + principalAxisIndex(definition.axis)];
+  }
+  driven.configureMotorModel(...axisArguments, rapier.MotorModel.ForceBased);
+  driven.setMotorMaxForce(...axisArguments, motor?.maxForce ?? 0);
+  if (!motor) driven.configureMotor(...axisArguments, 0, 0, 0, 0);
+  else if (motor.mode === 'position') driven.configureMotorPosition(...axisArguments, motor.target, motor.stiffness, motor.damping);
+  else driven.configureMotorVelocity(...axisArguments, motor.target, motor.damping);
   joint.body1().wakeUp();
   joint.body2().wakeUp();
 }
@@ -880,6 +912,10 @@ export function createRapierWorld(rapier, preparedScene) {
         descriptor = rapier.JointData.revolute(anchorA, anchorB, xyz(joint.axis));
       } else if (joint.type === 'prismatic') {
         descriptor = rapier.JointData.prismatic(anchorA, anchorB, xyz(joint.axis));
+      } else if (joint.type === 'generic') {
+        // Rapier's mask lists the locked axes.
+        const lockedMask = GENERIC_JOINT_AXES.reduce((mask, name, index) => (joint.free.includes(name) ? mask : mask | (1 << index)), 0);
+        descriptor = rapier.JointData.generic(anchorA, anchorB, xyz(joint.axis), lockedMask);
       } else if (joint.type === 'spring') {
         descriptor = rapier.JointData.spring(joint.restLength, joint.stiffness, joint.damping, anchorA, anchorB);
       } else {
@@ -888,7 +924,7 @@ export function createRapierWorld(rapier, preparedScene) {
       const created = world.createImpulseJoint(descriptor, bodies[joint.bodyA], bodies[joint.bodyB], true);
       created.setContactsEnabled(joint.contactsEnabled);
       if (joint.limits) created.setLimits(...joint.limits);
-      if (joint.motor !== undefined) applyJointMotor(rapier, created, joint.motor);
+      if (joint.motor !== undefined) applyJointMotor(rapier, created, joint.motor, joint);
       return created;
     });
     for (let bodyIndex = 0; bodyIndex < bodies.length; bodyIndex++) {
@@ -978,7 +1014,7 @@ function bakePrepared(preparedScene) {
           const event = preparedScene.events[eventIndex];
           eventIndex++;
           if (event.type === 'jointMotor') {
-            applyJointMotor(rapier, joints[event.joint], event.motor);
+            applyJointMotor(rapier, joints[event.joint], event.motor, preparedScene.joints[event.joint]);
             continue;
           }
           if (event.type === 'spawn') {

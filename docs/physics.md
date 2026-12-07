@@ -90,10 +90,11 @@ Connected bodies do not collide unless `contactsEnabled` is `true`.
 
 | Joint type | Additional fields |
 | --- | --- |
-| `spherical` | None. The joint permits relative rotation. |
+| `spherical` | The joint permits relative rotation. Optional `axis` of `[1, 0, 0]`, `[0, 1, 0]` or `[0, 0, 1]` (a principal axis of body A) with a `motor` that drives rotation about that axis. |
 | `revolute` | Required unit `axis` expressed in both bodies' local frames. Optional `limits` and `motor`. |
 | `prismatic` | Required unit `axis` expressed in both bodies' local frames. Optional `limits` and `motor`. |
 | `fixed` | Optional unit `frameA` and `frameB` quaternions, both default to identity, and optional `breakImpulse` (see Fracture and breakable glue). |
+| `generic` | Required unit `axis`, the joint X axis in both bodies' local frames, and `free`: up to 6 different names from `linX`, `linY`, `linZ`, `angX`, `angY`, `angZ`. Every axis not listed is locked. The joint Y axis follows the shortest turn from X onto `axis`. No per-axis limits, motors or springs. |
 | `spring` | `restLength` (default `0`), positive `stiffness` and nonnegative `damping` (default `0`). |
 
 An articulated ragdoll is a graph of dynamic bodies, colliders, and joints.
@@ -157,9 +158,8 @@ Motor response depends on mass, inertia, contacts and the force cap. Targets are
 It retains momentum and joint constraints instead of holding the current pose.
 Disabling an already disabled motor is a valid no-op.
 
-Spherical and fixed joints reject these single-coordinate limits and motor fields, including `motor: null`.
-Rapier `0.21.0` exposes per-axis spherical motor methods, but this addon does not yet define their multi-axis data contract.
-Its spherical binding does not expose the single-coordinate limit methods used here.
+Fixed and generic joints reject limits and motor fields, including `motor: null`. Spherical joints reject `limits`; their `motor` drives the rotation about `axis` only, with `target` in radians or radians per second and `maxForce` capping torque, and it needs that `axis`.
+A spherical motor has no initial-coordinate check: its other two rotations stay free.
 
 ## Tick events
 
@@ -194,7 +194,7 @@ definition.events = [
 ];
 ```
 
-A `jointMotor` event replaces the complete motor snapshot of a named revolute or prismatic joint.
+A `jointMotor` event replaces the complete motor snapshot of a named revolute, prismatic or spherical joint (a spherical one needs its `axis`).
 Its fields are `tick`, `type`, `joint` and `motor`. Body impulse and pose fields are unsupported.
 The replacement persists until another motor event, and both attached bodies wake when the event runs.
 Same-tick snapshots preserve declaration order, so the final snapshot controls that tick's integration.

@@ -2,7 +2,7 @@ import { mat4, vec3 } from 'gl-matrix';
 import { invalidField } from './field-error.js';
 import { restWorldMatrix, boneTails, boneNodeId } from './rig.js';
 import { createRagdoll, ragdollPatches, ragdollReport } from './ragdoll.js';
-import { bakePhysicsScene, loadPhysicsEngine, physicsEngineLoaded, setPhysicsModuleLoader } from './physics.js';
+import { GENERIC_JOINT_AXES, bakePhysicsScene, loadPhysicsEngine, physicsEngineLoaded, setPhysicsModuleLoader } from './physics.js';
 import { normalizeForceFields } from './force-fields.js';
 import { normalizeFloat, normalizeOcean, seaHeightAt } from './physics-buoyancy.js';
 import { rotateByQuaternion } from './physics-values.js';
@@ -28,10 +28,10 @@ const MAX_COMPOUND_SHAPES = 16;
 const BODY_TYPES = ['dynamic', 'fixed', 'kinematic'];
 const SHAPES = PHYSICS_BODY_SHAPES;
 export const COMPOUND_PART_SHAPES = ['box', 'ball', 'capsule', 'cylinder', 'cone'];
-const JOINT_TYPES = ['spherical', 'revolute', 'prismatic', 'fixed', 'spring'];
+const JOINT_TYPES = ['spherical', 'revolute', 'prismatic', 'fixed', 'spring', 'generic'];
 const BODY_FIELDS = ['node', 'type', 'shape', 'shapes', 'mass', 'density', 'friction', 'restitution', 'sensor', 'velocity', 'angularVelocity', 'layer', 'collidesWith', 'float', 'enabled'];
 const COMPOUND_PART_FIELDS = ['shape', 'translation', 'rotation', 'halfExtents', 'radius', 'halfHeight'];
-const JOINT_FIELDS = ['name', 'type', 'bodyA', 'bodyB', 'anchorA', 'anchorB', 'axis', 'limits', 'motor', 'restLength', 'stiffness', 'damping', 'contactsEnabled', 'breakImpulse'];
+const JOINT_FIELDS = ['name', 'type', 'bodyA', 'bodyB', 'anchorA', 'anchorB', 'axis', 'limits', 'motor', 'restLength', 'stiffness', 'damping', 'contactsEnabled', 'breakImpulse', 'free'];
 const MOTOR_FIELDS = ['mode', 'target', 'stiffness', 'damping', 'maxForce'];
 const EVENT_FIELDS = ['time', 'tick', 'type', 'body', 'joint', 'impulse', 'torqueImpulse', 'point', 'translation', 'rotation', 'motor'];
 const PHYSICS_FIELDS = ['duration', 'gravity', 'bodies', 'joints', 'events', 'fields', 'ragdoll', 'ocean'];
@@ -250,6 +250,12 @@ function normalizeJoint(input, bodyNodeIds, jointNames, path) {
     }
   }
   if (input.motor !== undefined) joint.motor = normalizeMotor(input.motor, `${path}.motor`);
+  if (input.free !== undefined) {
+    if (input.type !== 'generic' || !Array.isArray(input.free) || input.free.some(name => !GENERIC_JOINT_AXES.includes(name))) {
+      throw invalidField(`${path}.free`, input.free, `a field left out unless joint type is "generic", then a list of ${GENERIC_JOINT_AXES.join(', ')} such as ["linX"]`, TypeError);
+    }
+    joint.free = [...input.free];
+  }
   if (input.type === 'spring') {
     joint.restLength = finiteNumber(input.restLength ?? 0, `${path}.restLength`, 0, 1e6);
     joint.stiffness = finiteNumber(input.stiffness, `${path}.stiffness`, 1e-6, 1e6);

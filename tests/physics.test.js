@@ -529,11 +529,12 @@ test('joint controls reject unknown fields, unsupported joints, out-of-limit tar
     delete definition.joints[0].axis;
     for (const field of ['motor', 'limits']) {
       definition.joints[0][field] = field === 'motor' ? null : [-1, 1];
-      assert.throws(() => planPhysicsScene(definition), /revolute or prismatic/);
+      const expected = field === 'motor' ? /revolute, prismatic or spherical joint|spherical joint motor needs the body A axis/ : /limits require a revolute or prismatic/;
+      assert.throws(() => planPhysicsScene(definition), expected);
       delete definition.joints[0][field];
     }
     definition.events = [{ tick: 0, type: 'jointMotor', joint: 'actuator', motor: null }];
-    assert.throws(() => planPhysicsScene(definition), /revolute or prismatic/);
+    assert.throws(() => planPhysicsScene(definition), /motor events require a revolute or prismatic joint, or a spherical joint with an axis/);
   }
   for (const limits of [[1, -1], [0, 0], [1, 1 + 1e-8], [-1e40, 1], [-1e7, 1], [0, NaN]]) {
     const definition = actuatorDefinition();
@@ -759,4 +760,111 @@ test('a disabled body with an authored velocity counts as resting while it waits
   const restFrame = spawned.restFrames[spawned.bodyIndex('box')];
   assert.ok(restFrame > 20 && restFrame < 180, `the box slides after its spawn and then rests, got frame ${restFrame}`);
   spawned.dispose();
+});
+
+function sphericalMotorDefinition() {
+  const definition = actuatorDefinition('spherical');
+  definition.joints[0].axis = [0, 1, 0];
+  return definition;
+}
+
+const turnAboutY = (scene, time) => {
+  const pose = bodyPose(scene, time, 'driven');
+  return 2 * Math.atan2(pose[4], pose[6]);
+};
+
+test('a spherical joint motor follows tick target changes through jointMotor events', async () => {
+  const definition = sphericalMotorDefinition();
+  definition.joints[0].motor = positionMotor(0);
+  definition.events = [
+    { tick: 120, type: 'jointMotor', joint: 'actuator', motor: positionMotor(0.5) },
+    { tick: 240, type: 'jointMotor', joint: 'actuator', motor: { mode: 'velocity', target: -1, damping: 8, maxForce: 10 } },
+    { tick: 300, type: 'jointMotor', joint: 'actuator', motor: null },
+  ];
+  const scene = await createPhysicsScene(definition, { frameCount: 361 });
+  near(turnAboutY(scene, scene.timestep * 119), 0, 0.02);
+  near(turnAboutY(scene, scene.timestep * 239), 0.5, 0.03);
+  assert.ok(turnAboutY(scene, scene.timestep * 299) < 0.3, 'the velocity motor turns it back');
+  scene.dispose();
+});
+
+test('a spherical joint motor needs a principal body A axis and names the fix', () => {
+  const definition = sphericalMotorDefinition();
+  definition.joints[0].motor = positionMotor(0.5);
+  definition.joints[0].axis = [Math.SQRT1_2, Math.SQRT1_2, 0];
+  assert.throws(() => planPhysicsScene(definition), /spherical joint axis must be body A axis \[1, 0, 0\]/);
+  delete definition.joints[0].axis;
+  assert.throws(() => planPhysicsScene(definition), /spherical joint motor needs the body A axis.*\[0, 0, 1\]/);
+});
+
+function genericDefinition(free, axis = [1, 0, 0]) {
+  return {
+    gravity: [0, 0, 0],
+    bodies: [{ name: 'base', type: 'fixed' }, { name: 'driven', linearVelocity: [1, 1, 1], angularVelocity: [1, 1, 1] }],
+    colliders: [{ name: 'driven', body: 'driven', shape: 'ball', radius: 1, mass: 1 }],
+    joints: [{ name: 'free', type: 'generic', bodyA: 'base', bodyB: 'driven', axis, free }],
+  };
+}
+
+test('a generic joint locks every axis its free list leaves out', async () => {
+  const sliding = await createPhysicsScene(genericDefinition(['linX']), { frameCount: 61 });
+  const slid = bodyPose(sliding, sliding.duration, 'driven');
+  near(slid[0], 1, 0.03);
+  near(slid[1], 0, 0.03);
+  near(slid[2], 0, 0.03);
+  near(Math.hypot(slid[3], slid[4], slid[5]), 0, 0.03);
+  sliding.dispose();
+  const turning = await createPhysicsScene(genericDefinition(['angX', 'angZ']), { frameCount: 61 });
+  const turned = bodyPose(turning, turning.duration, 'driven');
+  near(Math.hypot(turned[0], turned[1], turned[2]), 0, 0.03);
+  near(turned[4], 0, 0.03);
+  assert.ok(Math.abs(turned[3]) > 0.1 && Math.abs(turned[5]) > 0.1, 'angX and angZ turn');
+  turning.dispose();
+  const locked = await createPhysicsScene(genericDefinition([]), { frameCount: 61 });
+  near(Math.hypot(...bodyPose(locked, locked.duration, 'driven').slice(0, 6)), 0, 0.03);
+  locked.dispose();
+  const diagonal = await createPhysicsScene(genericDefinition(['linX'], [0, 1, 0]), { frameCount: 61 });
+  const along = bodyPose(diagonal, diagonal.duration, 'driven');
+  near(along[1], 1, 0.03);
+  near(along[0], 0, 0.03);
+  diagonal.dispose();
+});
+
+test('a generic joint rejects what it does not carry and names what to pass instead', () => {
+  assert.throws(() => planPhysicsScene(genericDefinition(['linW'])), /free must list up to 6 different axes from linX.*free: \["linX"\]/);
+  assert.throws(() => planPhysicsScene(genericDefinition(['linX', 'linX'])), /free must list up to 6 different axes/);
+  const noAxis = genericDefinition(['linX']);
+  delete noAxis.joints[0].axis;
+  assert.throws(() => planPhysicsScene(noAxis), /generic joint requires an axis.*axis: \[1, 0, 0\]/);
+  const limited = genericDefinition(['linX']);
+  limited.joints[0].limits = [-1, 1];
+  assert.throws(() => planPhysicsScene(limited), /no per-axis limits/);
+  const motorized = genericDefinition(['linX']);
+  motorized.joints[0].motor = positionMotor(0.5);
+  assert.throws(() => planPhysicsScene(motorized), /no per-axis motors/);
+  const fixed = actuatorDefinition('fixed');
+  delete fixed.joints[0].axis;
+  fixed.joints[0].free = ['linX'];
+  assert.throws(() => planPhysicsScene(fixed), /free requires a generic joint/);
+});
+
+test('an articulated recipe with revolute, spherical and spring joints bakes the same poses as before generic joints existed', async () => {
+  const scene = await createPhysicsScene({
+    gravity: [0, -9.81, 0],
+    bodies: [{ name: 'post', type: 'fixed', translation: [0, 3, 0] }, { name: 'link', translation: [0.5, 3, 0] }, { name: 'tip', translation: [1.5, 3, 0] }],
+    colliders: [
+      { name: 'post', body: 'post', shape: 'ball', radius: 0.1 },
+      { name: 'link', body: 'link', shape: 'cuboid', halfExtents: [0.5, 0.05, 0.05], mass: 1 },
+      { name: 'tip', body: 'tip', shape: 'cuboid', halfExtents: [0.5, 0.05, 0.05], mass: 1 },
+    ],
+    joints: [
+      { name: 'shoulder', type: 'revolute', bodyA: 'post', bodyB: 'link', axis: [0, 0, 1], anchorB: [-0.5, 0, 0], limits: [-1, 1], motor: { mode: 'velocity', target: 0.5, damping: 4, maxForce: 50 } },
+      { name: 'elbow', type: 'spherical', bodyA: 'link', bodyB: 'tip', anchorA: [0.5, 0, 0], anchorB: [-0.5, 0, 0] },
+      { name: 'spring', type: 'spring', bodyA: 'post', bodyB: 'tip', restLength: 1, stiffness: 20, damping: 1 },
+    ],
+  }, { frameCount: 61 });
+  // Recorded from the Rapier bake on origin/main before the generic joint and the spherical motor were added.
+  const recorded = [0, 3, 0, 0, 0, 0, 1, 0.27015, 2.57926, 0, 0, 0, -0.47943, 0.87758, 0.04063, 2.17769, 0, 0, 0, -0.99981, -0.01926];
+  scene.sample(scene.duration).forEach((value, index) => near(value, recorded[index], 2e-5));
+  scene.dispose();
 });
