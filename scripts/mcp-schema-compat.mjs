@@ -1,7 +1,13 @@
-// Normalizes MCP tool JSON Schemas at `tools/list` time for stricter client validators (Gemini, OpenAI strict)
-// while keeping default/Claude schemas and server-side Zod runtime validation unchanged.
+// Normalizes MCP tool JSON Schemas at `tools/list` time for stricter client validators (Gemini, OpenAI strict,
+// VS Code's draft-07 Ajv) while keeping default/Claude schemas and server-side Zod runtime validation unchanged.
 
-export const SCHEMA_COMPAT_PROFILES = Object.freeze(['auto', 'off', 'gemini', 'openai-strict']);
+export const SCHEMA_COMPAT_PROFILES = Object.freeze(['auto', 'off', 'gemini', 'openai-strict', 'vscode']);
+
+// The keywords whose value is one schema, a list of schemas, or a map from names to schemas. The VS Code pass walks only
+// these, so a `const`, `enum`, `default` or `examples` value is never rewritten, and a property named `$schema` stays.
+const SINGLE_SCHEMA_KEYWORDS = ['items', 'additionalProperties', 'not', 'if', 'then', 'else', 'contains', 'propertyNames', 'additionalItems', 'unevaluatedItems', 'unevaluatedProperties'];
+const SCHEMA_LIST_KEYWORDS = ['anyOf', 'oneOf', 'allOf', 'prefixItems'];
+const SCHEMA_MAP_KEYWORDS = ['properties', '$defs', 'definitions', 'patternProperties', 'dependentSchemas'];
 
 const ANNOTATION_KEYS = new Set(['description', 'title', 'default', '$comment', 'examples']);
 const TYPE_KEYS = ['type', '$ref', 'anyOf', 'oneOf', 'allOf', 'const', 'enum', 'not'];
@@ -38,7 +44,43 @@ export function detectSchemaCompatProfile(clientName) {
   if (typeof clientName !== 'string' || !clientName) return 'off';
   if (/gemini|antigravity|google/i.test(clientName)) return 'gemini';
   if (/openai|chatgpt/i.test(clientName)) return 'openai-strict';
+  if (/visual studio code|vscode|copilot/i.test(clientName)) return 'vscode';
   return 'off';
+}
+
+function mapSchemaValues(schemaMap) {
+  if (!isPlainObject(schemaMap)) return schemaMap;
+  return Object.fromEntries(Object.entries(schemaMap).map(([name, schema]) => [name, normalizeNodeForVsCode(schema)]));
+}
+
+// Draft-07 has no `prefixItems`: a fixed-length tuple becomes `items` holding its element schema (or the anyOf of the
+// distinct ones), and `minItems`/`maxItems` keep the length. `items: true` or `false` becomes `{}`, which older VS Code
+// builds accept; the server's Zod check still holds every call to the exact shape.
+function tupleItemsForDraft07(node) {
+  if (Array.isArray(node.prefixItems)) {
+    node.items = collapseTuplePrefixItems(node.prefixItems);
+    delete node.prefixItems;
+    return;
+  }
+  if (node.items === true || node.items === false) node.items = {};
+}
+
+/** Rewrites one schema node for VS Code's validator, plain Ajv with its draft-07 default (#3698). Returns a copy. */
+function normalizeNodeForVsCode(node) {
+  if (!isPlainObject(node)) return node;
+  const output = { ...node };
+  if (typeof output.$schema === 'string') delete output.$schema;
+  for (const keyword of SCHEMA_LIST_KEYWORDS) {
+    if (Array.isArray(output[keyword])) output[keyword] = output[keyword].map(normalizeNodeForVsCode);
+  }
+  for (const keyword of SCHEMA_MAP_KEYWORDS) {
+    if (keyword in output) output[keyword] = mapSchemaValues(output[keyword]);
+  }
+  tupleItemsForDraft07(output);
+  for (const keyword of SINGLE_SCHEMA_KEYWORDS) {
+    if (isPlainObject(output[keyword])) output[keyword] = normalizeNodeForVsCode(output[keyword]);
+  }
+  return output;
 }
 
 function resolveRef(reference, definitions, visited) {
@@ -232,7 +274,7 @@ function normalizeNodeForOpenAiStrict(node, definitions, visited) {
 }
 
 /**
- * Normalize one tool's JSON Schema for the requested compatibility profile (`'off'`, `'gemini'`, `'openai-strict'`).
+ * Normalize one tool's JSON Schema for the requested compatibility profile (`'off'`, `'gemini'`, `'openai-strict'`, `'vscode'`).
  * Returns the input unchanged when profile is `'off'`.
  */
 export function normalizeToolSchema(schema, profile = 'off') {
@@ -252,6 +294,7 @@ export function normalizeToolSchema(schema, profile = 'off') {
     }
     return normalized;
   }
+  if (profile === 'vscode') return normalizeNodeForVsCode(schema);
   throw new RangeError(`Unknown schema compatibility profile: ${profile}. Use ${SCHEMA_COMPAT_PROFILES.join(', ')}.`);
 }
 
