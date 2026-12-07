@@ -96,20 +96,9 @@ test('shipped code without changes/<issue>.md is a contributor fix, and a size n
   assert.deepEqual(fixIds({ pr: pullRequest(), files: [file('packages/x/index.js'), file('changes/12-edges.md')] }), []);
 });
 
-test('shipped code needs evidence: pictures, before and after numbers, or a line that there is nothing to show', () => {
-  assert.deepEqual(fixIds({ pr: pullRequest({ body: withoutEvidence }), files: shippedFiles }), ['missing-evidence']);
-  const templateOnly = `${withoutEvidence}## Evidence\n\n<!-- Before and after. -->\n`;
-  assert.deepEqual(fixIds({ pr: pullRequest({ body: templateOnly }), files: shippedFiles }), ['missing-evidence']);
-  const picture = `${withoutEvidence}![after](https://github.com/user-attachments/assets/after.png)\n`;
-  assert.deepEqual(fixIds({ pr: pullRequest({ body: picture }), files: shippedFiles }), []);
-  const nothingToShow = `${withoutEvidence}## Evidence\n\nNothing to see or measure: a rename inside one function.\n`;
-  assert.deepEqual(fixIds({ pr: pullRequest({ body: nothingToShow }), files: shippedFiles }), []);
-  assert.deepEqual(fixIds({ pr: pullRequest({ body: withoutEvidence }), files: [file('docs/guide.md')] }), []);
-});
-
-test('a look change without a picture asks for the picture once, not also for evidence', () => {
-  const fixes = fixIds({ pr: pullRequest({ body: withoutEvidence }), files: [file('src/shaders.js'), file('changes/12.md')] });
-  assert.deepEqual(fixes, ['look-without-image']);
+test('a pull request needs no evidence section or picture, for shipped code or a look change', () => {
+  assert.deepEqual(fixIds({ pr: pullRequest({ body: withoutEvidence }), files: shippedFiles }), []);
+  assert.deepEqual(fixIds({ pr: pullRequest({ body: withoutEvidence }), files: [file('src/shaders.js'), file('changes/12.md')] }), []);
 });
 
 test('a local path in the body is a contributor fix, for every kind of path', () => {
@@ -238,26 +227,22 @@ test('a number tuned or added on a const line beside a throw is still a look cha
   assert.ok(!isLookFile({ filename: 'src/shaders.js', patch: unchangedNumber }));
 });
 
-test('a message-only or validation-only change to a look file gets no hold label and asks for no picture', () => {
+test('a message-only or validation-only change to a look file gets no hold label', () => {
   const files = [{ ...file('src/shader-registry.js'), patch: messageOnlyPatch }, { ...file('src/tree-sky.js'), patch: validationOnlyPatch }, file('changes/12.md')];
   const result = checkPullRequest({ pr: pullRequest(), files });
   assert.ok(!result.addLabels.includes('hold:look-approval'));
-  assert.ok(!result.contributorFixes.some(item => item.id === 'look-without-image'));
   assert.ok(!result.maintainerTodos.some(todo => /^Look change/.test(todo)));
   const mathFiles = [{ ...file('src/shaders.js'), patch: shaderMathPatch }, file('changes/12.md')];
   const mathResult = checkPullRequest({ pr: pullRequest(), files: mathFiles });
   assert.ok(mathResult.addLabels.includes('hold:look-approval'));
-  assert.deepEqual(mathResult.contributorFixes.map(item => item.id), ['look-without-image']);
 });
 
-test('a look change adds hold:look-approval once and needs an image', () => {
+test('a look change adds hold:look-approval once and asks for no picture', () => {
   const files = [file('src/lighting.js'), file('changes/12.md')];
-  const result = checkPullRequest({ pr: pullRequest(), files });
-  assert.deepEqual(result.contributorFixes.map(item => item.id), ['look-without-image']);
+  const result = checkPullRequest({ pr: pullRequest({ body: withoutEvidence }), files });
+  assert.deepEqual(result.contributorFixes, []);
   assert.ok(result.addLabels.includes('hold:look-approval'));
-  const withImage = `${goodBody}\n![after](https://github.com/user-attachments/assets/abc)\n`;
-  assert.deepEqual(fixIds({ pr: pullRequest({ body: withImage }), files }), []);
-  const held = checkPullRequest({ pr: pullRequest({ body: withImage, labels: ['goal:ai', 'enhancement', 'hold:look-approval'] }), files });
+  const held = checkPullRequest({ pr: pullRequest({ labels: ['goal:ai', 'enhancement', 'hold:look-approval'] }), files });
   assert.ok(!held.addLabels.includes('hold:look-approval'));
 });
 
@@ -449,18 +434,17 @@ test('a dry run changes nothing and a hold label that was added before is not ad
   const approved = await checkOnePullRequest({ github: removedByOwner, repo: {}, number: 5, now: 0, reopened: false, dryRun: false, log() {} });
   const added = removedByOwner.calls.filter(call => call.name === 'addLabels').flatMap(call => call.params.labels);
   assert.ok(!added.includes('hold:look-approval'));
-  assert.ok(!approved.result.contributorFixes.some(item => item.id === 'look-without-image'));
   assert.ok(!approved.result.maintainerTodos.some(todo => todo.startsWith('Look change')));
 });
 
-test('a look change the owner approved by removing the hold label needs no picture', () => {
+test('a look change the owner approved by removing the hold label gets no hold again', () => {
   const files = [file('src/lighting.js'), file('changes/12.md')];
   const approved = checkPullRequest({ pr: pullRequest({ lookApproved: true }), files });
   assert.deepEqual(approved.contributorFixes, []);
   assert.ok(!approved.addLabels.includes('hold:look-approval'));
   assert.ok(!approved.maintainerTodos.some(todo => todo.startsWith('Look change')));
   const waiting = checkPullRequest({ pr: pullRequest({ lookApproved: false }), files });
-  assert.deepEqual(waiting.contributorFixes.map(item => item.id), ['look-without-image']);
+  assert.ok(waiting.addLabels.includes('hold:look-approval'));
 });
 
 test('the CI gate fails a shipped change without a note and a protected file edit', () => {
@@ -487,14 +471,6 @@ test('a draft left past the close time is reminded before it closes once it is m
   assert.equal(earlyDraft.statusState.firstFailedAt, '2026-11-01T00:00:00.000Z');
 });
 
-test('a look change whose only picture sits inside an HTML comment still asks for a picture', () => {
-  const hidden = `${withoutEvidence}<!-- ![after](https://github.com/user-attachments/assets/after.png) -->\n`;
-  const lookFiles = [file('src/shaders.js'), file('changes/12.md')];
-  assert.deepEqual(fixIds({ pr: pullRequest({ body: hidden }), files: lookFiles }), ['look-without-image']);
-  const visible = `${withoutEvidence}![after](https://github.com/user-attachments/assets/after.png)\n`;
-  assert.deepEqual(fixIds({ pr: pullRequest({ body: visible }), files: lookFiles }), []);
-});
-
 test('GitHub also links a closing keyword followed by a colon', () => {
   for (const line of ['Closes: #12', 'Fixes: #12', 'Part of: #12', 'CLOSES: #12']) {
     const body = goodBody.replace('Closes #12', line);
@@ -509,7 +485,6 @@ test('a maintainer who states the look is unchanged gets no hold; an outside aut
   const unchangedBody = `${goodBody}\nThe look is unchanged: the shader declares one uniform once.\n`;
   const maintainer = checkPullRequest({ pr: pullRequest({ body: unchangedBody, author: 'anxuanng', authorAssociation: 'OWNER' }), files });
   assert.ok(!maintainer.addLabels.includes('hold:look-approval'));
-  assert.ok(!maintainer.contributorFixes.some(item => item.id === 'look-without-image'));
   assert.ok(!maintainer.maintainerTodos.some(todo => todo.startsWith('Look change')));
   const member = checkPullRequest({ pr: pullRequest({ body: unchangedBody, authorAssociation: 'MEMBER' }), files });
   assert.ok(!member.addLabels.includes('hold:look-approval'));
