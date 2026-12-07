@@ -144,7 +144,7 @@ function rowsForScene(scene) {
       flipText([glazeFlip(draftGlaze, 'Glaze'), plainFlip(draftEevee, 'EEVEE 1 sample')])],
     ['realtime', 'Interactive use', 'Glaze, default settings', 'No path-traced global illumination: indirect light is approximate', glazeText(realtimeGlaze), eeveeText(realtimeEevee),
       flipText([glazeFlip(realtimeGlaze, 'Glaze'), plainFlip(realtimeEevee, 'EEVEE 64 samples')])],
-    ['realtime-high', 'Interactive, higher quality', 'Planned (#902), not measurable yet', 'none', 'none', 'none', 'none'],
+    ['realtime-high', 'Interactive, higher quality', 'Glaze, 8 samples, finer level of detail; not measured yet', 'none', 'none', 'none', 'none'],
     ['final', 'Offline images', 'Cook native (Vulkan ray queries)', 'Error against samples is in the equal-error note below', countedText(nativeAt), `Cycles: ${countedText(cyclesAt)}`,
       flipText([plainFlip(nativeAt, 'Cook native'), plainFlip(cyclesAt, 'Cycles')])],
   ];
