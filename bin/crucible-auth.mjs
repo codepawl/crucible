@@ -377,8 +377,12 @@ export async function getValidAccessToken({
     await clearAuthSession(mergedStoreOptions);
     return null;
   }
-  const sessionIssuer = session.issuer || issuer;
-  const endpoints = await discoverOAuthEndpoints(sessionIssuer, { fetchImplementation });
+  // The refresh token goes only to the configured issuer, never to one the stored file names (#3707).
+  if (session.issuer && session.issuer !== issuer) {
+    await clearAuthSession(mergedStoreOptions);
+    throw new AuthExpiredError(`Your Crucible session was issued by ${session.issuer}, not ${issuer}. Run \`crucible auth login\` to sign in again.`);
+  }
+  const endpoints = await discoverOAuthEndpoints(issuer, { fetchImplementation });
   try {
     const tokenPayload = await exchangeToken(endpoints.tokenEndpoint, {
       grant_type: 'refresh_token',
@@ -387,7 +391,7 @@ export async function getValidAccessToken({
       resource: proxyUrl,
     }, { fetchImplementation });
     const updatedSession = buildStoredSession(tokenPayload, {
-      issuer: sessionIssuer,
+      issuer,
       proxyUrl,
       previousRefreshToken: session.refreshToken,
       now,
