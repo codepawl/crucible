@@ -1,25 +1,19 @@
 // Opens a pull request that passes the `PR metadata` check on its first run.
-// Usage: node scripts/open-pr.mjs --title <text> --body-file <file> [--labels a,b] [--milestone <name>] [--base main]
-//                                 [--evidence <files...>] [--draft] [--dry-run]
+// Usage: node scripts/open-pr.mjs --title <text> --body-file <file> [--labels a,b] [--milestone <name>] [--base main] [--draft] [--dry-run]
 // Steps: run the metadata checks locally on the body and the changed files, make sure the branch is pushed, run one
-// `gh pr create`, push evidence for the new number and insert it under "## Evidence", then read the body back.
+// `gh pr create`, then read the body back.
 // --draft opens a draft, which CI skips until `gh pr ready` (#3267).
 // --dry-run runs the local checks and prints the commands and the final body; it writes nothing on the network.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { checkPullRequest } from './pr-metadata-check.mjs';
-import { formatReport, pushEvidence } from './push-evidence.mjs';
 
-const USAGE = 'Usage: node scripts/open-pr.mjs --title <text> --body-file <file> [--labels a,b] [--milestone <name>] [--base main] [--evidence <files...>] [--draft] [--dry-run]';
-const EVIDENCE_HEADING = '## Evidence';
-const PLACEHOLDER_PR_NUMBER = '<pr>';
-const CLIP_EXTENSIONS = ['.mp4', '.webm'];
+const USAGE = 'Usage: node scripts/open-pr.mjs --title <text> --body-file <file> [--labels a,b] [--milestone <name>] [--base main] [--draft] [--dry-run]';
 
 export function parseArguments(argv) {
-  const options = { title: '', bodyFile: '', labels: [], milestone: '', base: 'main', evidence: [], draft: false, dryRun: false };
+  const options = { title: '', bodyFile: '', labels: [], milestone: '', base: 'main', draft: false, dryRun: false };
   const needValue = (flag, index) => {
     const value = argv[index + 1];
     if (value === undefined || value.startsWith('--')) throw new Error(`${flag} needs a value. ${USAGE}`);
@@ -46,12 +40,6 @@ export function parseArguments(argv) {
     } else if (argument === '--base') {
       options.base = needValue(argument, index);
       index += 1;
-    } else if (argument === '--evidence') {
-      while (index + 1 < argv.length && !argv[index + 1].startsWith('--')) {
-        options.evidence.push(argv[index + 1]);
-        index += 1;
-      }
-      if (options.evidence.length === 0) throw new Error(`--evidence needs at least one picture or clip. ${USAGE}`);
     } else {
       throw new Error(`Unknown argument "${argument}". ${USAGE}`);
     }
@@ -65,36 +53,10 @@ export function parseArguments(argv) {
 export function validateBody(body) {
   const trimmed = body.trim();
   if (trimmed === '' || trimmed === '-') {
-    throw new Error('The description is empty or "-". Write the description to a file (what changed, "Closes #N", "## How I checked it", "## Evidence") and pass it with --body-file.');
+    throw new Error('The description is empty or "-". Write the description to a file (what changed, "Closes #N", "## How I checked it") and pass it with --body-file.');
   }
 }
 
-export function evidenceMarkdown(links) {
-  return links
-    .map(({ name, url }) => {
-      if (!url) return `- ${name}`;
-      const isClip = CLIP_EXTENSIONS.some(extension => name.toLowerCase().endsWith(extension));
-      return isClip ? `- [${name}](${url})` : `![${name}](${url})`;
-    })
-    .join('\n');
-}
-
-// Appends the evidence to an existing "## Evidence" section, or adds the section at the end.
-export function insertEvidence(body, markdown) {
-  const lines = body.replace(/\r\n/g, '\n').replace(/\n+$/, '').split('\n');
-  const start = lines.findIndex(line => /^##\s+Evidence\s*$/i.test(line));
-  if (start === -1) return `${lines.join('\n')}\n\n${EVIDENCE_HEADING}\n\n${markdown}\n`;
-  let end = lines.length;
-  for (let index = start + 1; index < lines.length; index += 1) {
-    if (/^##\s+/.test(lines[index])) {
-      end = index;
-      break;
-    }
-  }
-  const before = lines.slice(0, end).join('\n').replace(/\n+$/, '');
-  const after = lines.slice(end).join('\n');
-  return `${before}\n\n${markdown}\n${after ? `\n${after}\n` : ''}`;
-}
 
 function normalizeBody(text) {
   return text.replace(/\r\n/g, '\n').trim();
@@ -117,14 +79,6 @@ export function defaultServices(cwd = process.cwd()) {
     git: args => run('git', args, cwd),
     gh: args => run('gh', args, cwd),
     currentLogin: () => run('gh', ['api', 'user', '-q', '.login'], cwd),
-    pushEvidence: options => pushEvidence({ ...options, cwd }),
-    writeTempBody: text => {
-      const folder = mkdtempSync(join(tmpdir(), 'open-pr-'));
-      process.once('exit', () => rmSync(folder, { recursive: true, force: true }));
-      const path = join(folder, 'body.md');
-      writeFileSync(path, text);
-      return path;
-    },
     readFile: path => (existsSync(resolve(cwd, path)) ? readFileSync(resolve(cwd, path), 'utf8') : null),
   };
 }
@@ -163,15 +117,10 @@ export function openPullRequest(options, services = defaultServices()) {
   if (rawBody === null) throw new Error(`Body file not found: ${options.bodyFile}. Pass the path of the description file with --body-file.`);
   validateBody(rawBody);
 
-  const previewLinks = options.evidence.length > 0
-    ? services.pushEvidence({ prNumber: PLACEHOLDER_PR_NUMBER, files: options.evidence, dryRun: true }).links
-    : [];
-  const checkedBody = options.evidence.length > 0 ? insertEvidence(rawBody, evidenceMarkdown(previewLinks)) : rawBody;
-
   const files = changedFiles(services, options.base);
   if (files.length === 0) throw new Error(`No changed files against origin/${options.base}. Commit your change on this branch first.`);
   const report = checkPullRequest({
-    pr: { body: checkedBody, title: options.title, author: services.currentLogin(), labels: options.labels, milestone: options.milestone || null },
+    pr: { body: rawBody, title: options.title, author: services.currentLogin(), labels: options.labels, milestone: options.milestone || null },
     files,
   });
   if (report.contributorFixes.length > 0) {
@@ -183,31 +132,19 @@ export function openPullRequest(options, services = defaultServices()) {
   if (options.dryRun) {
     log.push(`git push -u origin HEAD  (${branchState.pushed ? 'needed' : 'branch already pushed, skipped'})`);
     log.push(commandLine(createArguments));
-    if (options.evidence.length > 0) {
-      log.push(`node scripts/push-evidence.mjs ${PLACEHOLDER_PR_NUMBER} ${options.evidence.join(' ')}`);
-      log.push(`gh pr edit ${PLACEHOLDER_PR_NUMBER} --body-file <final body>`);
-    }
-    return { dryRun: true, log, finalBody: checkedBody, url: null };
+    return { dryRun: true, log, finalBody: rawBody, url: null };
   }
 
   const url = services.gh(createArguments).split('\n').pop().trim();
   const prNumber = (/\/pull\/(\d+)/.exec(url) ?? [])[1];
   if (!prNumber) throw new Error(`gh pr create did not print a pull request URL (got "${url}"). Check the pull request on GitHub.`);
 
-  let finalBody = rawBody;
-  if (options.evidence.length > 0) {
-    const pushed = services.pushEvidence({ prNumber: Number(prNumber), files: options.evidence });
-    log.push(formatReport(pushed));
-    finalBody = insertEvidence(rawBody, evidenceMarkdown(pushed.links));
-    services.gh(['pr', 'edit', prNumber, '--body-file', services.writeTempBody(finalBody)]);
-  }
-
   const storedBody = JSON.parse(services.gh(['pr', 'view', prNumber, '--json', 'body'])).body ?? '';
-  if (normalizeBody(storedBody) !== normalizeBody(finalBody)) {
-    throw new Error(`The body of ${url} does not match the file that was sent (stored ${storedBody.length} characters, sent ${finalBody.length}). Open the pull request and fix the description with gh pr edit ${prNumber} --body-file <file>.`);
+  if (normalizeBody(storedBody) !== normalizeBody(rawBody)) {
+    throw new Error(`The body of ${url} does not match the file that was sent (stored ${storedBody.length} characters, sent ${rawBody.length}). Open the pull request and fix the description with gh pr edit ${prNumber} --body-file <file>.`);
   }
   log.push(`Opened ${url}`);
-  return { dryRun: false, log, finalBody, url };
+  return { dryRun: false, log, finalBody: rawBody, url };
 }
 
 const isMainModule = process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href;

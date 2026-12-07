@@ -37,14 +37,11 @@ const localPathPatterns = [
   /(?:^|[\s`"'(=])\/home\/[A-Za-z0-9._-]+/,
   /(?:^|[\s`"'(=])\/Users\/[A-Za-z0-9._-]+/,
 ];
-const imagePattern = /!\[[^\]]*\]\([^)]+\)|<img\b|github\.com\/user-attachments\//i;
 // Accepts the natural ways to say "I cannot run the bench": no login, no access, cannot run it, a maintainer runs it.
 const benchOptOutPattern = /(?:\bno|\bwithout|not have|n't have|\bcannot|can't|can not|\bunable to)\b[^.\n]*\b(?:claude code|bench)\b|\bmaintainers?\b[^.\n]*\b(?:run|runs|running)\b[^.\n]*\bbench|\bbench\b[^.\n]*\bmaintainers?\b[^.\n]*\brun/i;
 // A body that says the tool schemas did not change needs no bench table.
 const schemasUnchangedPattern = /\bschemas?\b[^.\n]*\b(?:unchanged|not changed|did not change|do not change|don't change|are the same|stay the same)\b|\bno (?:tool )?schema changes?\b|\bunchanged\b[^.\n]*\bschemas?\b/i;
 const checkedHeadings = ['How I checked it', 'Ran', 'Checks', 'Checked', 'Tests', 'Verification', 'How I tested it'];
-// Pictures, a clip link, numbers from old to new, or one line saying there is nothing to see or measure.
-const evidenceHeadings = ['Evidence', 'Before and after', 'Look change'];
 const fencedBlockPattern = /```/;
 const commandLinePattern = /^\s*(?:[$>]\s*)?(?:npm|node|npx)\s+\S/m;
 
@@ -87,12 +84,6 @@ function hasContent(sectionText) {
 function describesChecks(body, visibleBody) {
   if (checkedHeadings.some(heading => hasContent(sectionOf(body, heading)))) return true;
   return fencedBlockPattern.test(visibleBody) || commandLinePattern.test(visibleBody);
-}
-
-// Evidence is a picture anywhere in the description, or content under an evidence heading.
-function showsEvidence(body, visibleBody) {
-  if (imagePattern.test(visibleBody)) return true;
-  return evidenceHeadings.some(heading => hasContent(sectionOf(body, heading)));
 }
 
 function normalizePath(path) {
@@ -249,19 +240,6 @@ function contributorFixesFor(pr, files, light) {
     ));
   }
 
-  if (needsLookReview(pr, files) && !imagePattern.test(visibleBody)) {
-    fixes.push(fix(
-      'look-without-image',
-      'This changes how a scene looks, so add a before and an after picture to the description.',
-      'look-changes',
-    ));
-  } else if (needsNote && !showsEvidence(body, visibleBody)) {
-    fixes.push(fix(
-      'missing-evidence',
-      'Under **Evidence**, show what changed from old to new: a before and an after picture or clip for what can be seen, or the numbers before and after for what can be measured (speed, size, memory, a score). When nothing can be seen or measured, write one line that says so.',
-      'show-the-evidence',
-    ));
-  }
   return fixes;
 }
 
@@ -272,7 +250,7 @@ function maintainerTodosFor(pr, files, contributorFixes) {
   if (!labels.some(label => ['bug', 'enhancement', 'documentation'].includes(label))) todos.push('Set a type label (bug, enhancement or documentation).');
   if (!pr.milestone) todos.push('Set a milestone.');
   const paths = files.map(file => normalizePath(file.filename));
-  if (needsLookReview(pr, files)) todos.push('Look change: only the owner removes hold:look-approval after seeing the pictures.');
+  if (needsLookReview(pr, files)) todos.push('Look change: only the owner removes hold:look-approval after checking the look.');
   const needsToolBench = paths.some(path => toolOrSkillPathPattern.test(path));
   if (needsToolBench && contributorFixes.length === 0 && benchOptOutPattern.test(pr.body ?? '')) {
     todos.push('Run the agent bench for this pull request (bench/agent-modeling).');

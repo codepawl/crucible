@@ -51,10 +51,10 @@ Use `pattern: { "type": "layers", "resolution": 1024, "bump": 1.2, "size": 1.5, 
 
 One layer (`stone` alone) versus two height-blended layers (rock base + soil with `heightBlend: 0.92` filling lower crevices while rock ridges poke through).
 
-![One layer rock before](https://raw.githubusercontent.com/codepawl/crucible/evidence/pr-3493/material-layers-before.png)
+![One layer rock before](/docs-media/material-layers-before.webp)
 
-![Two-layer height-blended rock and soil after](https://raw.githubusercontent.com/codepawl/crucible/evidence/pr-3493/material-layers-after.png)
+![Two-layer height-blended rock and soil after](/docs-media/material-layers-after.webp)
 
-![Comparison: one layer, soft heightBlend 0, and crisp heightBlend 0.92](https://raw.githubusercontent.com/codepawl/crucible/evidence/pr-3493/material-layers-compare.png)
+![Comparison: one layer, soft heightBlend 0, and crisp heightBlend 0.92](/docs-media/material-layers-compare.webp)
 
 See also [material maps](material-maps.md).

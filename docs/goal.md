@@ -8,7 +8,7 @@ Crucible makes 3D easy to understand and easy to do. Designers and AI agents wor
 
 Every surface follows from this:
 
-- **Show, then tell.** The README, docs, changelog and release notes lead with renders and clips made by Crucible. A reader sees what a feature makes before reading how it works. A change that people can see ships with a picture or a short clip.
+- **Show, then tell.** The README, docs, changelog and release notes lead with renders and clips made by Crucible. A reader sees what a feature makes before reading how it works.
 - **Plain words.** Copy says what the person can make and what the agent does for them. Code comes after that.
 - **The person stays in the loop.** Designers adjust framing, transforms, lights and materials directly in the web Studio. Agent tools also return previews, review grids and `scene_ask_user` choices.
 
