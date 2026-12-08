@@ -3,7 +3,9 @@ name: PR metadata
 # A friendly check of the pull request description, files and labels against CONTRIBUTING.md. It is not a required check.
 # It runs on pull_request_target so that it can comment on pull requests from forks. For that reason it NEVER checks out,
 # builds or runs the pull request's code: the checkout is the base branch (the default for this event), and the pull request
-# is read through the API only. Keep it that way. The hourly schedule sends the reminder 24 hours before the close and closes pull requests
+# is read through the API only. Keep it that way. The repository does not let `workflow_run` start workflows, so a passing
+# `pixels unchanged` check of the Look diff workflow takes the look hold off on the next run here: the hourly sweep or any
+# change to the pull request (#3761). The hourly schedule sends the reminder 24 hours before the close and closes pull requests
 # that stayed unfixed for 72 hours. How it works and how to test it: CONTRIBUTING.md#the-pull-request-check.
 on:
   pull_request_target:
@@ -21,6 +23,7 @@ permissions:
   contents: read
   pull-requests: write
   issues: write
+  checks: read
 
 concurrency:
   # One queue per pull request, so a run for one pull request never replaces the pending run of another.

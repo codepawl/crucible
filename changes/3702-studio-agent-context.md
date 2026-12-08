@@ -1,0 +1,1 @@
+- Studio tells a host agent what is selected and adds Ask the agent… and Add to chat to the object menu when the host page provides `crucibleShell.agentContext`; Ask the agent opens a small request box at the pointer. (#3702)

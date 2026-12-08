@@ -1,4 +1,6 @@
 import { MATERIAL_GRAPH_LIMITS, MATERIAL_GRAPH_OUTPUTS, MATERIAL_GRAPH_OPERATORS, MESH_MAP_NAMES, SURFACE_OUTPUTS, SURFACE_SPACES } from './material-name-lists.js';
+import { expandNodeGroups } from './material-graph-groups.js';
+import { paintMapKey, readPaintSettings } from './paint-map.js';
 import { EMISSION_FRESNEL_IOR_RANGE } from './material-layers.js';
 import { clampUnit, smoothStep, wrapCell, hashCell, cellularNoise, smoothCellularDistance, linearToSrgbByte, createImage, normalMapFromHeightFunction } from './material-texture-kit.js';
 
@@ -676,7 +678,8 @@ function sampleImageChannel(image, positionU, positionV, channel, decode) {
  * The catalog image asset IDs a graph reads with `image` nodes, in the order they first appear. The host decodes these
  * (the same pool as texture sequence frames) before the graph is baked.
  */
-export function graphImageAssets(graph) {
+export function graphImageAssets(groupedGraph) {
+  const graph = expandNodeGroups(groupedGraph);
   const assets = new Set();
   const visit = (value, depth) => {
     if (!value || typeof value !== 'object' || depth > MATERIAL_GRAPH_LIMITS.maxDepth * 3) return;
@@ -767,7 +770,8 @@ function compileVertexGroup(node, state) {
 }
 
 /** The vertex group names a graph reads with `vertexGroup` nodes, in the order they first appear. */
-export function graphVertexGroupNames(graph) {
+export function graphVertexGroupNames(groupedGraph) {
+  const graph = expandNodeGroups(groupedGraph);
   const names = new Set();
   const visit = (value, depth) => {
     if (!value || typeof value !== 'object' || depth > MATERIAL_GRAPH_LIMITS.maxDepth * 3) return;
@@ -799,7 +803,8 @@ function compileMeshMap(node, state) {
 }
 
 /** The mesh map names a graph reads with `meshMap` nodes, in the order they first appear. */
-export function graphMeshMapNames(graph) {
+export function graphMeshMapNames(groupedGraph) {
+  const graph = expandNodeGroups(groupedGraph);
   const names = new Set();
   const visit = (value, depth) => {
     if (!value || typeof value !== 'object' || depth > MATERIAL_GRAPH_LIMITS.maxDepth * 3) return;
@@ -850,13 +855,47 @@ function compileSurface(node, state) {
 }
 
 /** The distinct `surface` settings a graph reads, in the order they first appear. */
-export function graphSurfaceSettings(graph) {
+export function graphSurfaceSettings(groupedGraph) {
+  const graph = expandNodeGroups(groupedGraph);
   const found = new Map();
   const visit = (value, depth) => {
     if (!value || typeof value !== 'object' || depth > MATERIAL_GRAPH_LIMITS.maxDepth * 3) return;
     if (!Array.isArray(value) && isPlainObject(value.surface)) {
       const settings = readSurfaceSettings(value);
       found.set(surfaceMapKey(settings), settings);
+    }
+    for (const child of Array.isArray(value) ? value : Object.values(value)) visit(child, depth + 1);
+  };
+  visit(graph, 0);
+  return [...found.values()];
+}
+
+// A paint node draws strokes (positions and radii in the node) into UV space; the host bakes each distinct output, space
+// and stroke list (paint-map.js) and hands the maps in under paintMapKey, so the node reads it at the texel's own u and v.
+export { paintMapKey };
+const PAINT_SETTING_FIELDS = ['strokes', 'output', 'space'];
+
+function compilePaint(node, state) {
+  const settings = readPaintSettings(textureSettings(node, 'paint', PAINT_SETTING_FIELDS));
+  state.cost += SURFACE_COST;
+  const isColor = settings.output === 'color';
+  if (!state.groups) return isColor ? vectorValue(() => 0, () => 0, () => 0) : scalarValue(() => 0);
+  const map = state.groups.get(paintMapKey(settings));
+  if (!map) throw graphError('paint was not baked for this mesh. Bake the material through a part whose mesh has UVs.');
+  const at = (channel, decode) => (u, v) => sampleImageChannel(map, u, v, channel, decode);
+  if (isColor) return vectorValue(at(0, srgbToLinear), at(1, srgbToLinear), at(2, srgbToLinear));
+  return scalarValue(at(0, byte => byte / 255));
+}
+
+/** The distinct `paint` settings a graph reads, in the order they first appear. */
+export function graphPaintSettings(groupedGraph) {
+  const graph = expandNodeGroups(groupedGraph);
+  const found = new Map();
+  const visit = (value, depth) => {
+    if (!value || typeof value !== 'object' || depth > MATERIAL_GRAPH_LIMITS.maxDepth * 3) return;
+    if (!Array.isArray(value) && isPlainObject(value.paint)) {
+      const settings = readPaintSettings(textureSettings(value, 'paint', PAINT_SETTING_FIELDS));
+      found.set(paintMapKey(settings), settings);
     }
     for (const child of Array.isArray(value) ? value : Object.values(value)) visit(child, depth + 1);
   };
@@ -900,7 +939,8 @@ function compileBase(node, state) {
 }
 
 /** The distinct `base` outputs a graph reads, in the order they first appear. */
-export function graphBaseOutputs(graph) {
+export function graphBaseOutputs(groupedGraph) {
+  const graph = expandNodeGroups(groupedGraph);
   const found = new Set();
   const visit = (value, depth) => {
     if (!value || typeof value !== 'object' || depth > MATERIAL_GRAPH_LIMITS.maxDepth * 3) return;
@@ -916,6 +956,7 @@ const TEXTURE_COMPILERS = new Map([
   ['vertexGroup', compileVertexGroup],
   ['meshMap', compileMeshMap],
   ['surface', compileSurface],
+  ['paint', compilePaint],
   ['base', compileBase],
   ['image', compileImage], ['noise', compileNoise], ['whiteNoise', compileWhiteNoise], ['brick', compileBrick], ['voronoi', compileVoronoi], ['wave', compileWave], ['checker', compileChecker], ['gradient', compileGradient],
 ]);
@@ -1077,7 +1118,8 @@ function bumpExtraCost(heightNode, state, addedCost) {
  * Check a graph and compile each output. `size` is the metres one texture tile covers, which object and world coordinates report. Limits on nodes, depth and work per pixel are enforced here, before any
  * pixel is evaluated. Returns { outputs: { name: compiled }, emissionFresnel (an IOR, or undefined), nodeCount, cost }.
  */
-export function compileMaterialGraph(graph, { size = 1, images, groups } = {}) {
+export function compileMaterialGraph(groupedGraph, { size = 1, images, groups } = {}) {
+  const graph = expandNodeGroups(groupedGraph);
   if (!isPlainObject(graph)) throw graphError(`graph must be an object with outputs: ${MATERIAL_GRAPH_OUTPUTS.join(', ')}.`);
   onlyKeys(graph, MATERIAL_GRAPH_OUTPUTS, 'graph');
   const names = Object.keys(graph);

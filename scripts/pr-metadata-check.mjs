@@ -1,9 +1,12 @@
 // Checks the description and the files of a pull request against CONTRIBUTING.md. Pure: it reads no network and no disk,
 // so tests call it with plain objects. The `PR metadata` workflow (.github/workflows/pr-metadata.yml) runs it on the base branch.
 //
-// Input:  { pr: { body, title, author, authorAssociation, labels, milestone, draft, lookApproved }, files: [{ filename, additions, deletions }] }
+// Input:  { pr: { body, title, author, authorAssociation, labels, milestone, draft, lookApproved, pixelsUnchanged, holdAddedByBot },
+//           files: [{ filename, additions, deletions }] }
 //         lookApproved is true when hold:look-approval was added and the owner removed it later. The pictures were then
 //         reviewed, so the look change needs no picture in the description and no new hold label.
+//         pixelsUnchanged is true when the `pixels unchanged` check of the Look diff workflow passed on the head commit (#3761).
+//         holdAddedByBot is true when this bot added the hold label that is on the pull request now.
 // Output: { contributorFixes: [{ id, message, docsAnchor }], maintainerTodos: [string], addLabels: [string], removeLabels: [string] }
 //
 // A contributor fix is something the author can change. Labels and the milestone are the maintainer's job, so a gap there
@@ -15,8 +18,9 @@ export const LOOK_HOLD_LABEL = 'hold:look-approval';
 export const NEEDS_TRIAGE_LABEL = 'needs-triage';
 export const NEEDS_AUTHOR_LABEL = 'status:needs-author';
 export const NEEDS_OWNER_DECISION_LABEL = 'needs-owner-decision';
+export const LOOK_IDENTICAL_LABEL = 'look:identical';
 
-const OWNER_LOGIN = 'anxuanng';
+export const OWNER_LOGIN = 'anxuanng';
 const TRUSTED_ASSOCIATIONS = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
 
 const shippedPathPattern = /^(src|bin|packages|skills)\//;
@@ -37,14 +41,11 @@ const localPathPatterns = [
   /(?:^|[\s`"'(=])\/home\/[A-Za-z0-9._-]+/,
   /(?:^|[\s`"'(=])\/Users\/[A-Za-z0-9._-]+/,
 ];
-const imagePattern = /!\[[^\]]*\]\([^)]+\)|<img\b|github\.com\/user-attachments\//i;
 // Accepts the natural ways to say "I cannot run the bench": no login, no access, cannot run it, a maintainer runs it.
 const benchOptOutPattern = /(?:\bno|\bwithout|not have|n't have|\bcannot|can't|can not|\bunable to)\b[^.\n]*\b(?:claude code|bench)\b|\bmaintainers?\b[^.\n]*\b(?:run|runs|running)\b[^.\n]*\bbench|\bbench\b[^.\n]*\bmaintainers?\b[^.\n]*\brun/i;
 // A body that says the tool schemas did not change needs no bench table.
 const schemasUnchangedPattern = /\bschemas?\b[^.\n]*\b(?:unchanged|not changed|did not change|do not change|don't change|are the same|stay the same)\b|\bno (?:tool )?schema changes?\b|\bunchanged\b[^.\n]*\bschemas?\b/i;
 const checkedHeadings = ['How I checked it', 'Ran', 'Checks', 'Checked', 'Tests', 'Verification', 'How I tested it'];
-// Pictures, a clip link, numbers from old to new, or one line saying there is nothing to see or measure.
-const evidenceHeadings = ['Evidence', 'Before and after', 'Look change'];
 const fencedBlockPattern = /```/;
 const commandLinePattern = /^\s*(?:[$>]\s*)?(?:npm|node|npx)\s+\S/m;
 
@@ -89,27 +90,30 @@ function describesChecks(body, visibleBody) {
   return fencedBlockPattern.test(visibleBody) || commandLinePattern.test(visibleBody);
 }
 
-// Evidence is a picture anywhere in the description, or content under an evidence heading.
-function showsEvidence(body, visibleBody) {
-  if (imagePattern.test(visibleBody)) return true;
-  return evidenceHeadings.some(heading => hasContent(sectionOf(body, heading)));
-}
-
 function normalizePath(path) {
   return path.replace(/\\/g, '/');
 }
 
+function isMaintainer(pr) {
+  const author = (pr.author ?? '').toLowerCase();
+  return author === OWNER_LOGIN || TRUSTED_ASSOCIATIONS.has(pr.authorAssociation ?? '');
+}
+
 // Only a maintainer's word counts: outside pull requests that touch a look path always wait for the owner.
 export function statesLookUnchanged(pr) {
-  const author = (pr.author ?? '').toLowerCase();
-  const trusted = author === OWNER_LOGIN || TRUSTED_ASSOCIATIONS.has(pr.authorAssociation ?? '');
-  return trusted && lookUnchangedPattern.test(stripHtmlComments(pr.body ?? ''));
+  return isMaintainer(pr) && lookUnchangedPattern.test(stripHtmlComments(pr.body ?? ''));
+}
+
+// The Look diff render runs the pull request's own code, so its verdict counts only for a maintainer, whose written word
+// "The look is unchanged." already counts (#3761). An outside pull request keeps the hold whatever the render says.
+export function rendersPixelsUnchanged(pr) {
+  return isMaintainer(pr) && pr.pixelsUnchanged === true;
 }
 
 // The owner looks at the pictures when a look path changed, the look is not approved yet, and no maintainer said the
 // pixels stay the same.
 function needsLookReview(pr, files) {
-  return !pr.lookApproved && !statesLookUnchanged(pr) && files.some(isLookFile);
+  return !pr.lookApproved && !statesLookUnchanged(pr) && !rendersPixelsUnchanged(pr) && files.some(isLookFile);
 }
 
 export function isLookPath(path) {
@@ -249,19 +253,6 @@ function contributorFixesFor(pr, files, light) {
     ));
   }
 
-  if (needsLookReview(pr, files) && !imagePattern.test(visibleBody)) {
-    fixes.push(fix(
-      'look-without-image',
-      'This changes how a scene looks, so add a before and an after picture to the description.',
-      'look-changes',
-    ));
-  } else if (needsNote && !showsEvidence(body, visibleBody)) {
-    fixes.push(fix(
-      'missing-evidence',
-      'Under **Evidence**, show what changed from old to new: a before and an after picture or clip for what can be seen, or the numbers before and after for what can be measured (speed, size, memory, a score). When nothing can be seen or measured, write one line that says so.',
-      'show-the-evidence',
-    ));
-  }
   return fixes;
 }
 
@@ -272,12 +263,21 @@ function maintainerTodosFor(pr, files, contributorFixes) {
   if (!labels.some(label => ['bug', 'enhancement', 'documentation'].includes(label))) todos.push('Set a type label (bug, enhancement or documentation).');
   if (!pr.milestone) todos.push('Set a milestone.');
   const paths = files.map(file => normalizePath(file.filename));
-  if (needsLookReview(pr, files)) todos.push('Look change: only the owner removes hold:look-approval after seeing the pictures.');
+  if (needsLookReview(pr, files)) todos.push('Look change: only the owner removes hold:look-approval after checking the look.');
   const needsToolBench = paths.some(path => toolOrSkillPathPattern.test(path));
   if (needsToolBench && contributorFixes.length === 0 && benchOptOutPattern.test(pr.body ?? '')) {
     todos.push('Run the agent bench for this pull request (bench/agent-modeling).');
   }
   return todos;
+}
+
+// A render that proved the pixels unchanged takes off the hold this bot added (never one a person added) and marks the pull
+// request look:identical. A later push without that proof drops the mark, and the hold comes back through needsLookReview.
+function planPixelsUnchangedLabels({ pr, files, labels, addLabels, removeLabels }) {
+  const proven = files.some(isLookFile) && rendersPixelsUnchanged(pr) && !pr.lookApproved;
+  if (proven && !labels.includes(LOOK_IDENTICAL_LABEL)) addLabels.push(LOOK_IDENTICAL_LABEL);
+  if (!proven && labels.includes(LOOK_IDENTICAL_LABEL)) removeLabels.push(LOOK_IDENTICAL_LABEL);
+  if (proven && labels.includes(LOOK_HOLD_LABEL) && pr.holdAddedByBot) removeLabels.push(LOOK_HOLD_LABEL);
 }
 
 export function checkPullRequest({ pr, files }) {
@@ -294,6 +294,7 @@ export function checkPullRequest({ pr, files }) {
 
   const needsHold = needsLookReview(pr, files);
   if (needsHold && !labels.includes(LOOK_HOLD_LABEL)) addLabels.push(LOOK_HOLD_LABEL);
+  planPixelsUnchangedLabels({ pr, files, labels, addLabels, removeLabels });
 
   if (!isAutoCloseExempt(pr)) {
     if (contributorFixes.length > 0 && !labels.includes(NEEDS_AUTHOR_LABEL)) addLabels.push(NEEDS_AUTHOR_LABEL);

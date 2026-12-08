@@ -7,7 +7,7 @@ import { requireFiniteInRange } from './modeling-limits.js';
 
 /** The gap between islands, as a share of the square: NaN gives non-finite uv and 0.5 or more leaves no room. */
 export const MAX_UV_MARGIN = 0.2;
-export const UV_UNWRAP_METHODS = Object.freeze(['conformal', 'angle_based']);
+export const UV_UNWRAP_METHODS = Object.freeze(['conformal', 'angle_based', 'semantic']);
 export const UV_PACK_SHAPES = Object.freeze(['aabb', 'convex', 'concave']);
 export const UV_ROTATION_METHODS = Object.freeze(['none', 'axis_aligned', 'cardinal', 'any']);
 
@@ -16,10 +16,16 @@ export function requireUvMargin(functionName, margin) {
 }
 
 let uvUnwrapAccelerator = null;
+let semanticUvAccelerator = null;
 
 /** Registers an optional accelerator for `unwrapUv`, returning null to fall back to JavaScript. */
 export function setUvUnwrapAccelerator(accelerator) {
   uvUnwrapAccelerator = typeof accelerator === 'function' ? accelerator : null;
+}
+
+/** Registers the semantic auto-seam UV accelerator (`method: 'semantic'`). */
+export function setSemanticUvAccelerator(accelerator) {
+  semanticUvAccelerator = typeof accelerator === 'function' ? accelerator : null;
 }
 
 // Automatic UV unwrapping: seams from an edge rule, extra cuts until every island is a disk, least-squares conformal
@@ -1103,7 +1109,7 @@ function splitIntoAxisCharts(mesh, islands, seam, table, faceNormal) {
  * (projected, not disks), flipped triangles, areaDistortion (area-weighted mean of |uv area / mesh area - 1| after one
  * global scale), and utilization (share of the square islands cover).
  */
-export function unwrapUv(mesh, { seams, margin = 0.01, maxDistortion = 0.25, method = 'conformal', shape = 'aabb', rotationMethod = 'axis_aligned' } = {}) {
+export function unwrapUv(mesh, { seams, margin = 0.01, maxDistortion = 0.25, method = 'conformal', shape = 'aabb', rotationMethod = 'axis_aligned', fast = false, raysPerEdge = 0 } = {}) {
   requireUvMargin('unwrapUv', margin);
   requireFiniteInRange('unwrapUv', 'maxDistortion', maxDistortion, 0, 100);
   if (!UV_UNWRAP_METHODS.includes(method)) throw new RangeError(`unwrapUv: method was ${method}; pass one of ${UV_UNWRAP_METHODS.join(', ')}.`);
@@ -1114,6 +1120,17 @@ export function unwrapUv(mesh, { seams, margin = 0.01, maxDistortion = 0.25, met
   const facesOfCorners = cornerFaces(mesh);
   const existingSeams = mesh.attributes.edge.seam?.data;
   const hasExistingSeams = seams === undefined && existingSeams && existingSeams.some(flag => flag !== 0);
+  if (method === 'semantic') {
+    const semanticSeamMask = hasExistingSeams
+      ? Uint8Array.from(existingSeams, flag => (flag ? 1 : 0))
+      : seams !== undefined
+        ? selectEdges(mesh, seams, edgeFaces(mesh))
+        : new Uint8Array(mesh.edgeCount);
+    if (!semanticUvAccelerator) {
+      throw new Error("unwrapUv: method 'semantic' requires registering seam_uv_wasm via setSemanticUvAccelerator or registerSemanticUvWasm.");
+    }
+    return semanticUvAccelerator(mesh, semanticSeamMask, { margin, maxDistortion, fast, raysPerEdge });
+  }
   const seam = hasExistingSeams
     ? Uint8Array.from(existingSeams, flag => (flag ? 1 : 0))
     : selectEdges(mesh, seams ?? { angle: 60 }, edgeFaces(mesh));

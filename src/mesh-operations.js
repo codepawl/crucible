@@ -39,9 +39,13 @@ export const MODIFIER_OPERATIONS = /* @__PURE__ */ Object.freeze({
   bounding_box: operation(),
   convex_hull: operation(),
   build: operation(['order', 'axis', 'seed', 'frame', 'start', 'length', 'reverse']),
+  repeat: operation(['count', 'state', 'steps']),
+  simulate: operation(['frame', 'fps', 'substeps', 'state', 'steps']),
   ocean: operation(['axis', 'windSpeed', 'direction', 'choppiness', 'size', 'seed', 'time', 'resolution', 'coverage', 'foamMemory', 'wake', 'spray']),
   uv_warp: operation(['offset', 'scale', 'rotation', 'center', 'group']),
   mask: operation(['group', 'threshold', 'invert']),
+  points: operation(['at', 'count', 'seed', 'radius', 'radiusField', 'shape', 'where']),
+  to_curve: operation(['edges', 'radius', 'profile', 'taper', 'resolution', 'radialSegments']),
   data_transfer: operation(['source', 'translation', 'rotation', 'scale', 'mapping', 'layers', 'mixMode', 'mixFactor', 'group', 'maxDistance']),
   vertex_weight_edit: operation(['group', 'defaultWeight', 'falloff', 'invertFalloff', 'normalize', 'addThreshold', 'removeThreshold', 'mask', 'maskConstant']),
   vertex_weight_mix: operation(['groupA', 'groupB', 'defaultA', 'defaultB', 'mode', 'set', 'invertA', 'invertB', 'mask', 'maskConstant']),
@@ -81,7 +85,7 @@ export const MESH_EDIT_OPERATIONS = /* @__PURE__ */ Object.freeze({
   solidify: operation(['name', 'thickness', 'offset', 'evenThickness'], ['inner', 'rim']),
   bevel: operation(['name', 'edges', 'width', 'segments', 'profile', 'clampOverlap', 'affect', 'verts', 'offsetType', 'vmeshMethod', 'miterOuter', 'miterInner', 'spread', 'loopSlide', 'markSeam', 'markSharp', 'useWeights'], ['strip', 'corner']),
   loop_cut: operation(['name', 'edges', 'cuts', 'factor'], ['band-<k>']),
-  uv_unwrap: operation(['seams', 'margin', 'maxDistortion', 'method', 'shape', 'rotationMethod']),
+  uv_unwrap: operation(['seams', 'margin', 'maxDistortion', 'method', 'shape', 'rotationMethod', 'fast', 'raysPerEdge']),
   uv_project: operation(['mode', 'axis', 'pack', 'margin', 'rotate', 'angleLimit', 'shape', 'rotationMethod']),
   uv_pack: operation(['margin', 'rotate', 'shape', 'rotationMethod']),
   subdivide: operation(['levels', 'crease', 'sharpness', 'mode', 'uvSmooth', 'boundarySmooth']),
@@ -116,6 +120,7 @@ export const MESH_EDIT_OPERATIONS = /* @__PURE__ */ Object.freeze({
   displace: operation(['select', 'field', 'source', 'strength', 'midlevel', 'direction', 'group']),
   vertex_group: operation(['select', 'name', 'weight', 'field', 'gradient', 'measure', 'gain', 'angle', 'rays', 'distance', 'seed']),
   vertex_color: operation(['select', 'color', 'field', 'gradient']),
+  store_attribute: operation(['select', 'name', 'type', 'value']),
   decimate: operation(['mode', 'ratio', 'angleLimit', 'delimit', 'allBoundaries', 'iterations']),
   remesh: operation(['mode', 'voxelSize', 'resolution', 'smoothIterations', 'sharpness', 'shellThickness']),
   sculpt: operation(['select', 'strokes', 'symmetry']),
@@ -145,14 +150,16 @@ export const MAX_FIELD_NODES = 64;
 export const MAX_FIELD_DEPTH = 12;
 export const MAX_FIELD_ELEMENTS = 250_000;
 export const MAX_FIELD_WORK = 8_000_000;
-export const FIELD_ATTRIBUTES = /* @__PURE__ */ Object.freeze(['position', 'normal', 'index', 'tag', 'group']);
+export const FIELD_ATTRIBUTES = /* @__PURE__ */ Object.freeze(['position', 'normal', 'index', 'tag', 'group', 'attribute']);
 export const FIELD_OPERATOR_NAMES = /* @__PURE__ */ Object.freeze([
   'add', 'mul', 'min', 'max', 'sub', 'div', 'mod', 'pow', 'atan2', 'clamp', 'mix', 'smoothstep',
   'neg', 'abs', 'sqrt', 'sin', 'cos', 'floor', 'ceil', 'round', 'fract', 'sign', 'saturate',
   'lt', 'lte', 'gt', 'gte', 'eq', 'and', 'or', 'not', 'if',
   'vec', 'dot', 'cross', 'distance', 'length', 'normalize', 'x', 'y', 'z',
   'rotate', 'align', 'transform',
-  'attr', 'noise', 'voronoi', 'random', 'nearest', 'raycast',
+  'compose', 'matmul', 'invert', 'transpose', 'determinant', 'apply', 'applyDirection', 'project', 'translationOf', 'eulerOf', 'scaleOf',
+  'list', 'item', 'listLength', 'listSum', 'listMin', 'listMax',
+  'attr', 'noise', 'voronoi', 'random', 'nearest', 'raycast', 'state', 'zone',
   'faceArea', 'edgeAngle', 'island', 'neighbors', 'accumulate', 'statistic', 'blur', 'sampleIndex', 'rank',
 ]);
 export const INSTANCE_SOURCES = /* @__PURE__ */ Object.freeze(['grid', 'scatter', 'surface', 'curve']);

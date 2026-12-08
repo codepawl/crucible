@@ -198,14 +198,16 @@ function settingsFrom(input, clips = [], recipe) {
   const largeFrame = input.kind === 'image';
   const maximumSide = largeFrame ? MAXIMUM_JOB_SIDE : MAXIMUM_SEQUENCE_JOB_SIDE;
   const maximumPixels = largeFrame ? MAXIMUM_JOB_PIXELS : MAXIMUM_SEQUENCE_JOB_PIXELS;
-  const width = boundedNumber(input.width, 64, maximumSide, 'width', true);
-  const height = boundedNumber(input.height, 64, maximumSide, 'height', true);
+  // A job that leaves the size or fps out takes the scene's own output record.
+  const sceneOutput = recipe?.format === 'crucible.scene' ? recipe.output : undefined;
+  const width = boundedNumber(input.width ?? sceneOutput?.width, 64, maximumSide, 'width', true);
+  const height = boundedNumber(input.height ?? sceneOutput?.height, 64, maximumSide, 'height', true);
   if (width * height > maximumPixels) {
     const limit = largeFrame ? '3840x2160' : `1920x1080 (only an image job goes up to 3840x2160; a square frame fits up to ${MAXIMUM_SQUARE_SEQUENCE_JOB_SIDE}x${MAXIMUM_SQUARE_SEQUENCE_JOB_SIDE})`;
     throw new RangeError(`width x height must not exceed ${limit} pixels.`);
   }
   if (input.kind === 'video' && (width % 2 || height % 2)) throw new RangeError('Video dimensions must be even.');
-  const fps = boundedNumber(input.fps ?? 24, 1, MAXIMUM_JOB_FPS, 'fps', true);
+  const fps = boundedNumber(input.fps ?? sceneOutput?.fps ?? 24, 1, MAXIMUM_JOB_FPS, 'fps', true);
   const timelineStart = timelineStartFrom(input, recipe);
   // A physics-only film runs as long as its bake, counted from the motion start.
   const bakeSeconds = recipe?.format === 'crucible.scene' && !recipe.motion ? bakedPhysicsDuration(recipe) : undefined;
@@ -678,7 +680,8 @@ async function hashFile(path, maximum) {
 
 /** Persistent controller. The trusted runner must stop its owned browser and encoder when aborted. */
 // `lockTakeoverHooks` is a seam for tests that need to pause a process at a chosen point of the lock takeover, or to replace how a
-// job file is deleted (`removeJobFile`).
+// job file is deleted (`removeJobFile`), or to act on a new job's staging folder just before its first status.json is written
+// (`beforeInitialStatusWrite`).
 export async function createAgentRenderJobs({ root, run, acquireGpu, limits: inputLimits = {}, lockTakeoverHooks = {} }) {
   if (typeof root !== 'string' || !isAbsolute(root)) throw new TypeError('Job root must be an explicit absolute directory.');
   if (typeof run !== 'function') throw new TypeError('run must be an async render callback.');
@@ -1423,6 +1426,7 @@ export async function createAgentRenderJobs({ root, run, acquireGpu, limits: inp
         await writeFile(join(staging, 'snapshot.json'), snapshotText, { flag: 'wx', mode: 0o600 });
         if (snapshot.assetBytes) await writeFile(join(staging, 'asset.glb'), snapshot.assetBytes, { flag: 'wx', mode: 0o600 });
         const record = { schemaVersion: 1, jobId, sourceRevision, state: 'queued', settings, progress: { frames: 0, maximumPendingFrames: 0 }, artifacts: [] };
+        await lockTakeoverHooks.beforeInitialStatusWrite?.(staging);
         await writeFile(join(staging, 'status.json'), JSON.stringify(record), { flag: 'wx', mode: 0o600 });
         await rename(staging, directory);
         const job = { record, sessionId: input.sessionId, controller: new AbortController(), persistence: Promise.resolve(), otherJobsBytes, reservedBytes: snapshotBytes + reservedOutputBytes + SNAPSHOT_RESERVATION_BYTES };

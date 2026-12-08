@@ -3,11 +3,12 @@ name: Sync PR metadata
 # Fills the assignee, the milestone and the linked issue's priority and goal labels on new pull requests and issues (#1944).
 # It runs on pull_request_target, so it NEVER checks out, builds or runs the pull request's code: the checkout is the
 # default branch, and the pull request is read from the event file. It only adds, never removes, and posts no comments.
+# When an issue is labeled or milestoned, its priority, goal and milestone are copied to the open pull requests linked to it (#3753).
 on:
   pull_request_target:
     types: [opened, edited, reopened, ready_for_review]
   issues:
-    types: [opened]
+    types: [opened, labeled, milestoned]
 
 permissions:
   contents: read

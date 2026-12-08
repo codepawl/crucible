@@ -22,7 +22,8 @@ import { runKernel, KernelDeferred } from './kernel-offload.js';
 import { validateField } from './mesh-fields.js';
 import { setPosition, displaceMesh, DISPLACE_DIRECTIONS } from './mesh-field-edits.js';
 import { normalizeDisplaceSource } from './mesh-displace-keys.js';
-import { normalizeVertexColorEdit, normalizeVertexGroupEdit, setVertexColor, setVertexGroup } from './mesh-attribute-edits.js';
+import { normalizeVertexColorEdit, normalizeVertexGroupEdit, setNamedAttribute, setVertexColor, setVertexGroup } from './mesh-attribute-edits.js';
+import { normalizeStoreAttributeEdit } from './mesh-named-attributes.js';
 import {
   subdivideMesh,
   subdivisionSize,
@@ -40,12 +41,17 @@ import { triangulatedSurface } from './mesh-surface-distance.js';
 import { createTriangleSurfaceIndex } from './mesh-query.js';
 import './mesh-field-surfaces.js';
 import './field-rotation.js';
+import './field-matrix.js';
+import './field-list.js';
 import './field-mesh-inputs.js';
 import './field-voronoi.js';
 import './mesh-hull-modifiers.js';
 import './mesh-join.js';
 import './mesh-ocean-modifier.js';
 import './mesh-build-modifier.js';
+import './mesh-zone-modifiers.js';
+import './mesh-points-modifier.js';
+import './mesh-to-curve-modifier.js';
 import './mesh-data-transfer.js';
 import './mesh-weight-modifiers.js';
 import './mesh-surface-deform.js';
@@ -260,7 +266,7 @@ export function normalizeMeshEdits(edits) {
       normalized.select = edit.select ?? { all: true };
     }
     if (definition.fields.includes('name')) {
-      const name = edit.name ?? (['tag', 'vertex_group'].includes(edit.op) ? undefined : `${edit.op.split('_')[0]}-${index + 1}`);
+      const name = edit.name ?? (['tag', 'vertex_group', 'store_attribute'].includes(edit.op) ? undefined : `${edit.op.split('_')[0]}-${index + 1}`);
       if (typeof name !== 'string' || !NAME_PATTERN.test(name)) throw editField(index, 'name', name, '1 to 48 letters, digits, dots, dashes or underscores, such as "lid.cap"');
       normalized.name = name;
     }
@@ -411,7 +417,9 @@ export function normalizeMeshEdits(edits) {
         if (normalized.factor === 0 || normalized.factor === 1) throw editField(index, 'factor', normalized.factor, 'a number above 0 and below 1, such as 0.5');
         break;
       case 'uv_unwrap':
-        normalized.seams = edit.seams === undefined ? { angle: 60 } : editEdgeRule(edit.seams, index, 'seams', 'an edge rule such as { "angle": 60 } or { "boundaryOf": { "tag": "lid.cap" } }');
+        if (edit.method !== 'semantic' || edit.seams !== undefined) {
+          normalized.seams = edit.seams === undefined ? { angle: 60 } : editEdgeRule(edit.seams, index, 'seams', 'an edge rule such as { "angle": 60 } or { "boundaryOf": { "tag": "lid.cap" } }');
+        }
         normalized.margin = edit.margin === undefined ? 0.01 : finiteNumber(edit.margin, index, 'margin', { minimum: 0, maximum: 0.2 });
         normalized.maxDistortion = edit.maxDistortion === undefined ? 0.25 : finiteNumber(edit.maxDistortion, index, 'maxDistortion', { minimum: 0, maximum: 100 });
         if (edit.method !== undefined) {
@@ -426,6 +434,8 @@ export function normalizeMeshEdits(edits) {
           if (!UV_ROTATION_METHODS.includes(edit.rotationMethod)) throw editField(index, 'rotationMethod', edit.rotationMethod, `one of ${UV_ROTATION_METHODS.join(', ')}`);
           normalized.rotationMethod = edit.rotationMethod;
         }
+        if (edit.fast !== undefined) normalized.fast = editBoolean(edit.fast, index, 'fast');
+        if (edit.raysPerEdge !== undefined) normalized.raysPerEdge = editInteger(edit.raysPerEdge, index, 'raysPerEdge', 4, 64);
         break;
       case 'uv_project':
         if (!UV_PROJECTION_MODES.includes(edit.mode)) throw editField(index, 'mode', edit.mode, `one of ${UV_PROJECTION_MODES.join(', ')}`);
@@ -504,6 +514,9 @@ export function normalizeMeshEdits(edits) {
         break;
       case 'vertex_group':
         normalizeVertexGroupEdit(edit, normalized, index, { finiteNumber, checkedField });
+        break;
+      case 'store_attribute':
+        normalizeStoreAttributeEdit(edit, normalized, index, checkedField);
         break;
       case 'vertex_color':
         normalizeVertexColorEdit(edit, normalized, index, { finiteNumber, checkedField });
@@ -751,6 +764,17 @@ function runEdit(current, edit, index, { resolveCutter, resolveHeight, resolveJo
     } else {
       result.assignedCorners = outcome.assignedCorners;
     }
+    return { mesh: outcome.mesh, result };
+  }
+  if (edit.op === 'store_attribute') {
+    let outcome;
+    try {
+      outcome = setNamedAttribute(current, edit, loadSurface);
+    } catch (error) {
+      throw editFailure(error, index, 'store_attribute');
+    }
+    result.attribute = edit.name;
+    result.storedVertices = outcome.storedVertices;
     return { mesh: outcome.mesh, result };
   }
   if (edit.op === 'sculpt' || edit.op === 'shrinkwrap') {

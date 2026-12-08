@@ -1,13 +1,13 @@
 import { popoverOpeningStyle } from './studio-popover-motion.js';
-import { MODIFIER_CHOICES, addModifier, modifierRefusalOf } from './studio-modifier-panel.js';
+import { addModifier, modifierMenuGroups, modifierRefusalOf } from './studio-modifier-panel.js';
+import { createSubmenuRow, fillCascadeMenu, wireMenuKeyboard } from './studio-cascade-menu.js';
+
+export { createSubmenuRow, wireMenuKeyboard };
 
 // The right click menus of the viewport. The object menu (Frame, Duplicate, Hide, Delete and the rest) is built in studio.js from the
 // Edit menu's own rows; this file adds what it lacked: an Add Modifier submenu that does what the Modifiers tab's Add Modifier does,
 // a scene menu for a right click on empty space, which object a right click acts on, arrow-key use of every such menu, and the
 // keyboard way to open them (the Menu key or Shift+F10) for a mouse whose right button is set to select.
-
-// The rows a key can land on: a dimmed or hidden row is skipped.
-const chooseRowsOf = popover => [...popover.querySelectorAll('button')].filter(row => row.getAttribute('aria-disabled') !== 'true' && !row.hidden);
 
 /**
  * The object a right click at this point acts on. An object already in the selection keeps the selection as it is, so a
@@ -21,28 +21,6 @@ export function selectForContextMenu(controller, pixelX, pixelY) {
     controller.selectNodes([controller.selectedNodeId]);
   }
   return controller.selectedNodeId;
-}
-
-/** Arrow keys, Home and End move between the rows of a menu popover; Enter runs the row (a button does that itself). */
-export function wireMenuKeyboard(popover) {
-  popover.addEventListener('keydown', event => {
-    const rows = chooseRowsOf(popover);
-    if (rows.length === 0) return;
-    const current = rows.indexOf(popover.ownerDocument.activeElement);
-    let next = null;
-    if (event.key === 'ArrowDown') next = current < 0 ? 0 : (current + 1) % rows.length;
-    else if (event.key === 'ArrowUp') next = current < 0 ? rows.length - 1 : (current - 1 + rows.length) % rows.length;
-    else if (event.key === 'Home') next = 0;
-    else if (event.key === 'End') next = rows.length - 1;
-    if (next === null) return;
-    event.preventDefault();
-    rows[next].focus();
-  });
-  // A menu opened from the keyboard or the pointer puts the focus on its first row, so the arrow keys work at once.
-  popover.addEventListener('toggle', event => {
-    if (event.newState !== 'open') return;
-    chooseRowsOf(popover)[0]?.focus?.({ preventScroll: true });
-  });
 }
 
 /**
@@ -61,9 +39,16 @@ export function createViewportContextMenus({ createMenuPopover, createMenuItem, 
     announce(`${title} added`);
   }
 
-  const modifierRows = MODIFIER_CHOICES.map(choice => createMenuItem(choice.title, '', () => chooseModifier(choice.operation, choice.title), choice.icon));
-  const modifierPopover = createMenuPopover('crucible-studio-pop-add-modifier', ...modifierRows);
+  // The modifiers are too many for one list beside the viewport, so each group of the tab's menu is a row with its list beside it.
+  const modifierPopover = createMenuPopover('crucible-studio-pop-add-modifier');
   modifierPopover.setAttribute('role', 'menu');
+  const documentReference = modifierPopover.ownerDocument;
+  fillCascadeMenu(modifierPopover, {
+    documentReference,
+    createMenuItem,
+    groups: modifierMenuGroups(choice => chooseModifier(choice.operation, choice.title)),
+    searchLabel: "Search the modifiers",
+  });
   const addModifierRow = createMenuItem('Add Modifier…', '', () => {
     const refusal = modifierRefusalOf(controller, controller.selectedNodeId);
     if (refusal) announceError(refusal);

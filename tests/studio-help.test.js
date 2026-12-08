@@ -2,7 +2,8 @@ import './support/load-agent-scene-modules.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createStudio } from '../src/studio.js';
-import { balanceSheetColumns, openStudioGuide, sheetColumnCount, shortcutSheetGroups, STUDIO_GUIDE_URL, watchScrollFades } from '../src/studio-help.js';
+import { openStudioGuide, shortcutSheetGroups, STUDIO_GUIDE_URL, watchScrollFades } from '../src/studio-help.js';
+import { sectionedSheetGroups, sheetRowMatches } from '../src/studio-shortcut-sheet.js';
 import { STUDIO_ICON_PATHS } from '../src/studio-icons.js';
 import { DEFAULT_KEYMAP_ACTIONS, keyLabel, resolveKeymap, resolveKeymapPreset } from '../src/studio-keymap.js';
 import { byText, createFakeRenderer, dispatch, installStudioDom } from './support/studio-dom.mjs';
@@ -77,17 +78,18 @@ function keysOf(keymap, item) {
   return labels.join(', ');
 }
 
-test('the groups follow what a person is doing, each with a few rows, in two balanced columns', () => {
+test('the groups follow what a person is doing, each with a few rows, and every group lands in a section', () => {
   const groups = shortcutSheetGroups(resolveKeymap());
   const names = groups.map(group => group.title);
   for (const expected of ['File', 'History', 'Selection', 'Clipboard and objects', 'Transform and tools', 'View', 'Mesh editing', 'Help and settings']) {
     assert.ok(names.includes(expected), expected);
   }
-  for (const group of groups) assert.ok(group.rows.length >= 2 && group.rows.length <= 8, `${group.title} has ${group.rows.length} rows`);
-  const [left, right] = balanceSheetColumns(groups);
-  assert.deepEqual([...left, ...right].map(group => group.title), names, 'order kept, no group cut or lost');
-  const height = column => column.reduce((sum, group) => sum + group.rows.length + 1, 0);
-  assert.ok(Math.abs(height(left) - height(right)) <= 8);
+  for (const group of groups) assert.ok(group.rows.length >= 2, `${group.title} has ${group.rows.length} rows`);
+  const sectioned = sectionedSheetGroups(groups);
+  assert.deepEqual(sectioned.map(group => group.title).sort(), [...names].sort(), 'no group lost');
+  const sections = sectioned.map(group => group.section);
+  assert.deepEqual([...new Set(sections)], ['Basics', 'Mouse', 'Objects', 'Transform', 'View', 'Mesh', 'Animation']);
+  assert.deepEqual(sections, [...sections].sort((first, second) => sections.indexOf(first) - sections.indexOf(second)), 'a section is one run of groups');
 });
 
 test('a rebound key shows its new label on the sheet', testContext => {
@@ -140,22 +142,22 @@ test('openStudioGuide does nothing harmful when no window or host exists', () =>
   assert.equal(openStudioGuide({}), null);
 });
 
-test('the sheet takes four columns in a desktop window and tapers down on narrower ones, with balanced columns', () => {
-  assert.equal(sheetColumnCount(1280), 4);
-  assert.equal(sheetColumnCount(1120), 4);
-  assert.equal(sheetColumnCount(1000), 3);
-  assert.equal(sheetColumnCount(900), 3);
-  assert.equal(sheetColumnCount(800), 2);
-  assert.equal(sheetColumnCount(720), 1);
-  const groups = shortcutSheetGroups(resolveKeymap());
-  for (const columnCount of [4, 3, 2]) {
-    const columns = balanceSheetColumns(groups, columnCount);
-    assert.equal(columns.length, columnCount);
-    assert.deepEqual(columns.flat().map(group => group.title), groups.map(group => group.title));
-    const height = column => column.reduce((sum, group) => sum + group.rows.length + 1, 0);
-    const total = groups.reduce((sum, group) => sum + group.rows.length + 1, 0);
-    assert.ok(Math.max(...columns.map(height)) <= Math.ceil(total / columnCount) + 4, `${columnCount} columns stay balanced`);
-  }
+test('the search field keeps the rows whose name or key holds every word, and hides empty groups', testContext => {
+  assert.equal(sheetRowMatches({ label: 'Save as', keys: 'Ctrl+Shift+S' }, 'save shift'), true);
+  assert.equal(sheetRowMatches({ label: 'Save as', keys: 'Ctrl+Shift+S' }, 'undo'), false);
+  assert.equal(sheetRowMatches({ label: 'Undo', keys: 'Ctrl+Z' }, '   '), true);
+  const ui = mountStudio(testContext);
+  byText(ui.helpMenu, 'Keyboard shortcuts').click();
+  const search = ui.sheet.querySelector('.crucible-studio-shortcuts-search');
+  search.value = 'undo';
+  search.dispatchEvent(ui.dom.document.createEvent('input'));
+  const shown = ui.sheet.querySelectorAll('.crucible-studio-shortcut-item').filter(item => !item.hidden).map(item => item.querySelector('span').textContent);
+  assert.ok(shown.includes('Undo'));
+  assert.ok(!shown.includes('Save'));
+  assert.equal(ui.sheet.querySelectorAll('.crucible-studio-shortcut-group').find(group => group.dataset.group === 'File').hidden, true);
+  search.value = 'no such shortcut';
+  search.dispatchEvent(ui.dom.document.createEvent('input'));
+  assert.equal(ui.sheet.querySelector('.crucible-studio-shortcuts-empty').hidden, false);
 });
 
 test('no sheet label is long enough to wrap in a third of the dialog, and Documentation leads with a book', testContext => {
@@ -196,7 +198,9 @@ test('a menu button of the bar is marked expanded while its menu is open', testC
 });
 
 test('the sheet shows every press of the mouse map, in every preset', () => {
-  for (const presetId of ['crucible', 'maya', 'cinema4d']) {
+  const crucibleRows = shortcutSheetGroups(resolveKeymapPreset('crucible')).find(group => group.title === 'Mouse view').rows.map(row => `${row.label}: ${row.keys}`);
+  assert.deepEqual(crucibleRows.slice(0, 5), ['Orbit: Alt + left drag', 'Pan: Space + left drag', 'Orbit: Middle drag', 'Pan: Shift + middle drag', 'Zoom: Ctrl + middle drag']);
+  for (const presetId of ['maya', 'cinema4d']) {
     const groups = shortcutSheetGroups(resolveKeymapPreset(presetId));
     const rowsOf = title => groups.find(group => group.title === title).rows.map(row => `${row.label}: ${row.keys}`);
     assert.deepEqual(rowsOf('Mouse view'), [

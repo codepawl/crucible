@@ -610,6 +610,7 @@ const meshEdit = z.discriminatedUnion('op', [
   }).describe('Brush strokes on selected faces. See meshSculpt.'),
   z.strictObject({ op: z.literal('vertex_group'), name: z.string().max(48), select: shortSelect.optional(), weight: unit.optional(), field: shortField.optional(), gradient: z.record(z.string(), z.unknown()).optional() }).describe('Vertex group weights 0-1. See meshAttributes.'),
   z.strictObject({ op: z.literal('vertex_color'), select: shortSelect.optional(), color: vector3.optional(), field: shortField.optional(), gradient: z.record(z.string(), z.unknown()).optional() }).describe('Vertex colors. See meshAttributes.'),
+  z.strictObject({ op: z.literal('store_attribute'), name: z.string().max(48), type: z.enum(['number', 'vector']), value: shortField, select: shortSelect.optional() }).describe('Any number or vector per vertex. See meshAttributes.'),
 ]);
 const stackNodes = [
   z.strictObject({
@@ -924,12 +925,13 @@ const physicsBody = z.strictObject({
   float: z.record(z.string(), z.unknown()).optional().describe('Floats on physics.ocean (dynamic bodies only): drag 2 and angularDrag 2 (1/s, 0-100) damp the body while it is under water; points is 1-16 [x,y,z] in body space (default a 2 x 2 grid at mid height). Each point pushes up by waterDensity x gravity x (volume / points) x its submerged fraction, so density 500 settles at half depth; spread points over a hull so it rolls upright. Needs a volume: not trimesh. boat: {thrust 4 and rudder 1 (m/s2 at the stern), keelDrag 4, forward "-z", stern [x,y,z], controls up to 256 {time, throttle, rudder} keyframes (-1..1), wake {width 1.2, strength 1, height 0.06, lifetime 5} (needs an oceanTime track on the sea)} makes it a steerable boat.'),
 });
 const physicsJoint = z.strictObject({
-  type: z.enum(['spherical', 'revolute', 'prismatic', 'fixed', 'spring']),
+  type: z.enum(['spherical', 'revolute', 'prismatic', 'fixed', 'spring', 'generic']),
   bodyA: identifier,
   bodyB: identifier,
   anchorA: vector3.optional(),
   anchorB: vector3.optional(),
-  axis: vector3.optional().describe('Unit vector for revolute and prismatic joints.'),
+  axis: vector3.optional().describe('Unit vector; generic: joint X axis; spherical motor: a principal axis.'),
+  free: z.array(z.enum(['linX', 'linY', 'linZ', 'angX', 'angY', 'angZ'])).max(6).optional().describe('Generic joints only: axes left free.'),
   limits: z.tuple([finite, finite]).optional().describe('Radians for revolute, metres for prismatic.'),
   name: identifier.optional().describe('Joint name that physics.events jointMotor events refer to; fracture-node writes glue-a-b.'),
   breakImpulse: positive.optional().describe('Fixed joints only: contact impulse in N s that breaks the joint in one step.'),
@@ -1025,6 +1027,7 @@ const recipe = z.strictObject({
   postPassesAntialias: z.enum(['fxaa', 'off']).optional(),
   pixelGrid: z.record(z.string(), z.unknown()).nullable().optional().describe('{width,height,pad}: low-res pixel-art render.'),
   game: gameReference.nullable().optional(),
+  output: z.record(z.string(), z.unknown()).nullable().optional().describe('{width,height,fps}: job default.'),
 }).describe('Bounded scene recipe; the backend validates it.');
 const assetRecipe = z.strictObject({
   format: z.literal('crucible.asset'),

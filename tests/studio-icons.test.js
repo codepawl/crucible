@@ -103,8 +103,9 @@ test('add menu entries lead with their icon and keep their label as the name', t
   }
 });
 
-test('the add menu is one column, so every label starts at the same x and the menu is no wider than its longest entry', () => {
-  assert.ok(STUDIO_CSS.includes('#crucible-studio-pop-add .crucible-studio-popover-grid { grid-template-columns: minmax(0, 1fr); }'));
+test('the cascading menus are small: 24px rows and 12px text', () => {
+  assert.ok(STUDIO_CSS.includes('.crucible-studio .crucible-studio-cascade button { min-block-size: 24px;'));
+  assert.ok(STUDIO_CSS.includes('.crucible-studio-popover.crucible-studio-cascade {'));
 });
 
 test('each property section title carries its chevron and exactly one section icon', async testContext => {

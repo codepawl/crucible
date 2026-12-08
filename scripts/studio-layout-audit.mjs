@@ -19,6 +19,7 @@ import { existsSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { probeFocusRings } from './studio-focus-rings.mjs';
 import { SELECTABLE_SELECTOR, findSelectionProblems, findSpacingProblems } from './studio-layout-rules.mjs';
 
 const projectRoot = fileURLToPath(new URL('..', import.meta.url));
@@ -935,6 +936,22 @@ export async function runSelectionBehavior({ origin } = {}) {
   }
 }
 
+/** Focuses every visible control of the Studio page with an object selected and returns the focus rings drawn wrong. */
+export async function runFocusRingCheck({ origin, browser, extraCss = '' } = {}) {
+  const server = origin ? { origin, stop: () => {} } : await startDevServer();
+  const ownedBrowser = browser ? null : await launchBrowser();
+  const activeBrowser = browser ?? ownedBrowser;
+  try {
+    const { context, page } = await openStudio(activeBrowser, server.origin, 'dark', extraCss);
+    const result = await probeFocusRings(page);
+    await context.close();
+    return result;
+  } finally {
+    await ownedBrowser?.close();
+    server.stop();
+  }
+}
+
 // The Edit menu open, with its History row. When STUDIO_AUDIT_STILLS names a folder, each screen is also saved there as a picture.
 async function measureEditMenu(page, theme, label) {
   const capture = createCapture(page, theme, label);
@@ -1435,68 +1452,69 @@ async function measureWorkspaceTabs(page, theme, viewport) {
 }
 
 // `extraCss` is added to the page before measuring: the test uses it to seed a spacing mistake the audit must catch.
-export async function runAudit({ origin, only, extraCss, viewport = VIEWPORT } = {}) {
+export async function runAudit({ origin, browser, only, extraCss, viewport = VIEWPORT } = {}) {
   const server = origin ? { origin, stop: () => {} } : await startDevServer();
-  const browser = await launchBrowser();
+  const ownedBrowser = browser ? null : await launchBrowser();
+  const activeBrowser = browser ?? ownedBrowser;
   try {
     const screens = [];
     for (const theme of THEMES) {
-      const { context, page } = await openStudio(browser, server.origin, theme, extraCss, { viewport });
+      const { context, page } = await openStudio(activeBrowser, server.origin, theme, extraCss, { viewport });
       screens.push(...await measureScreens(page, theme, only));
       if (!only || only === 'export') screens.push(...await measureExportScreens(page, theme, VIEWPORT));
       await context.close();
       if (!only || only === 'studio') {
-        const narrowMenus = await openStudio(browser, server.origin, theme, extraCss, { viewport: NARROW_VIEWPORT });
+        const narrowMenus = await openStudio(activeBrowser, server.origin, theme, extraCss, { viewport: NARROW_VIEWPORT });
         screens.push(await probeNarrowMenus(narrowMenus.page, theme));
         await narrowMenus.context.close();
       }
       if (!only || only === 'export') {
-        const narrow = await openStudio(browser, server.origin, theme, extraCss, { viewport: NARROW_VIEWPORT });
+        const narrow = await openStudio(activeBrowser, server.origin, theme, extraCss, { viewport: NARROW_VIEWPORT });
         screens.push(...await measureExportScreens(narrow.page, theme, NARROW_VIEWPORT));
         await narrow.context.close();
       }
       if (!only || only === 'workspaces') {
         for (const targetViewport of [VIEWPORT, NARROW_VIEWPORT]) {
-          const opened = await openStudio(browser, server.origin, theme, extraCss, { viewport: targetViewport });
+          const opened = await openStudio(activeBrowser, server.origin, theme, extraCss, { viewport: targetViewport });
           screens.push(...await measureWorkspaceTabs(opened.page, theme, targetViewport));
           await opened.context.close();
         }
       }
       if (!only || only === 'editmenu') {
         for (const [viewport, label] of [[VIEWPORT, ''], [NARROW_VIEWPORT, ' 720']]) {
-          const opened = await openStudio(browser, server.origin, theme, extraCss, { viewport });
+          const opened = await openStudio(activeBrowser, server.origin, theme, extraCss, { viewport });
           screens.push(...await measureEditMenu(opened.page, theme, label));
           await opened.context.close();
         }
       }
       if (!only || only === 'history') {
         for (const [viewport, label] of [[VIEWPORT, ''], [NARROW_VIEWPORT, ' 720']]) {
-          const opened = await openStudio(browser, server.origin, theme, extraCss, { viewport });
+          const opened = await openStudio(activeBrowser, server.origin, theme, extraCss, { viewport });
           screens.push(...await measureHistoryPanel(opened.page, theme, label));
           await opened.context.close();
         }
       }
       if (!only || only === 'agent') {
         for (const [viewport, label] of [[VIEWPORT, ''], [NARROW_VIEWPORT, ' 720'], [{ width: 1920, height: 1080 }, ' 1080']]) {
-          const opened = await openStudio(browser, server.origin, theme, extraCss, { viewport, chatHost: true });
+          const opened = await openStudio(activeBrowser, server.origin, theme, extraCss, { viewport, chatHost: true });
           screens.push(...await measureAgentCard(opened.page, theme, label));
           await opened.context.close();
         }
       }
-      if (!only || only === 'notice') screens.push(await measureDraftNotice(browser, server.origin, theme, extraCss));
+      if (!only || only === 'notice') screens.push(await measureDraftNotice(activeBrowser, server.origin, theme, extraCss));
       if (!only || only === 'helpmenu') {
         for (const [viewport, label] of [[VIEWPORT, ''], [NARROW_VIEWPORT, ' 720']]) {
-          const opened = await openStudio(browser, server.origin, theme, extraCss, { viewport });
+          const opened = await openStudio(activeBrowser, server.origin, theme, extraCss, { viewport });
           screens.push(...await measureHelpMenu(opened.page, theme, label));
           await opened.context.close();
         }
-        const shortWindow = await openStudio(browser, server.origin, theme, extraCss, { viewport: { width: 720, height: 480 } });
+        const shortWindow = await openStudio(activeBrowser, server.origin, theme, extraCss, { viewport: { width: 720, height: 480 } });
         screens.push(await probeShortWindow(shortWindow.page));
         await shortWindow.context.close();
       }
       if (!only || only === 'notices') {
         for (const [viewport, label] of [[VIEWPORT, ''], [NARROW_VIEWPORT, ' 720']]) {
-          const opened = await openStudio(browser, server.origin, theme, extraCss, { viewport, draft: true });
+          const opened = await openStudio(activeBrowser, server.origin, theme, extraCss, { viewport, draft: true });
           screens.push(...await measureNoticesAndDialogs(opened.page, theme, label));
           await opened.context.close();
         }
@@ -1504,7 +1522,7 @@ export async function runAudit({ origin, only, extraCss, viewport = VIEWPORT } =
     }
     return screens;
   } finally {
-    await browser.close();
+    await ownedBrowser?.close();
     server.stop();
   }
 }
@@ -1582,15 +1600,15 @@ export async function probeSelectionBehavior(page) {
   await record('main screen: drag that starts on the canvas', 'none');
   await page.locator('.crucible-studio button:visible').filter({ hasText: /\w/ }).first().dblclick();
   await record('main screen: double click on a label', 'none');
-  await page.keyboard.press('Control+a');
-  await record('main screen: Ctrl+A', 'none');
+  await page.keyboard.press('ControlOrMeta+a');
+  await record('main screen: select all', 'none');
 
   await page.locator('.crucible-studio-tree-label').first().dblclick();
   await record('scene list: double click on a row', 'none');
   await dragAcross(await boxOf('.crucible-studio-tree-section'));
   await record('scene list: drag across the rows', 'none');
-  await page.keyboard.press('Control+a');
-  await record('scene list: Ctrl+A', 'none');
+  await page.keyboard.press('ControlOrMeta+a');
+  await record('scene list: select all', 'none');
 
   await page.keyboard.press('Control+,');
   await page.waitForSelector('dialog.crucible-studio-settings-dialog[open]');
@@ -1599,8 +1617,8 @@ export async function probeSelectionBehavior(page) {
   await record('Settings dialog: drag across the dialog', 'none');
   await page.locator('dialog.crucible-studio-settings-dialog label').first().dblclick();
   await record('Settings dialog: double click on a label', 'none');
-  await page.keyboard.press('Control+a');
-  await record('Settings dialog: Ctrl+A', 'none');
+  await page.keyboard.press('ControlOrMeta+a');
+  await record('Settings dialog: select all', 'none');
   await page.evaluate(() => document.querySelectorAll('dialog[open]').forEach(dialog => dialog.close()));
 
   await page.evaluate(() => {
@@ -1610,8 +1628,8 @@ export async function probeSelectionBehavior(page) {
   });
   await page.waitForTimeout(250);
   await page.locator('textarea[aria-label="Scene recipe JSON"]').click();
-  await page.keyboard.press('Control+a');
-  await record('Recipe JSON dialog: Ctrl+A inside the text', 'text');
+  await page.keyboard.press('ControlOrMeta+a');
+  await record('Recipe JSON dialog: select all inside the text', 'text');
   await page.evaluate(() => document.querySelectorAll('dialog[open]').forEach(dialog => dialog.close()));
 
   const selectAllPrevented = selector => page.evaluate(target => {
@@ -1655,6 +1673,8 @@ async function main() {
   const overlaps = screens.flatMap(screen => (screen.overlaps ?? []).map(problem => `${screen.name}: ${problem}`));
   const behavior = await runSelectionBehavior({ origin: flags.origin });
   for (const check of behavior.filter(item => !item.passed)) findings.push({ kind: 'selectable-chrome', message: `behaviour: ${check.name} left ${check.selected} characters selected where the rule says otherwise.`, surfaces: ['behaviour'] });
+  const focusRings = await runFocusRingCheck({ origin: flags.origin });
+  for (const problem of focusRings.problems) findings.push({ kind: 'focus-ring', message: problem, surfaces: ['studio'] });
   const bySurface = countBySurface(findings);
   if (flags.json) {
     console.log(JSON.stringify({ screens: screens.length, failures: findings.length, overlaps, bySurface, findings, allowlist: ALLOWLIST, allowlistUsed: allowed }, null, 2));
@@ -1663,6 +1683,7 @@ async function main() {
     for (const overlap of overlaps) console.log(`[top-bar-overlap] ${overlap}`);
     console.log(`\nStudio layout audit: ${screens.length} screens, ${findings.length} spacing failures, ${overlaps.length} top bar overlaps (${Object.entries(bySurface).map(([surface, count]) => `${surface} ${count}`).join(', ') || 'none'}).`);
     for (const screen of screens) console.log(`  selection read ${screen.name}: ${screen.records.filter(record => record.ownText).length} elements with text, ${screen.records.filter(record => record.selectable).length} on the allowed list`);
+    console.log(`  focus rings: ${focusRings.controlCount} controls focused, ${focusRings.problems.length} drawn wrong`);
     for (const check of behavior) console.log(`  selection ${check.passed ? 'ok  ' : 'FAIL'} ${check.name}: ${check.selected} characters`);
     console.log(`Allowlist: ${ALLOWLIST.length} declared, ${allowed.length} used.`);
     for (const entry of ALLOWLIST) console.log(`  ${entry.kind} ${entry.selector}: ${entry.reason}`);

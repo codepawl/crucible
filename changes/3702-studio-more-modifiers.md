@@ -1,0 +1,1 @@
+- Studio's Add Modifier menu lists all 32 modifiers the engine runs, grouped as Generate, Deform, Normals and UV, among them screw, wireframe, decimate, remesh, twist, bend, taper, noise displace, wave and ocean, each with its own settings (#3702)

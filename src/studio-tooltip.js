@@ -108,6 +108,18 @@ export function createStudioTooltip({ root, documentReference, toolbarSelector =
     element.style.top = `${Math.round(top)}px`;
   }
 
+  // Opening one menu closes another, and the closed menu hands the focus back to its button while the browser is still
+  // showing the new one; a popover cannot open in that moment, so the tip opens on the next task instead.
+  function showSoon() {
+    try {
+      element.showPopover?.();
+    } catch {
+      setTimeout(() => {
+        if (visible && !element.matches?.(':popover-open')) element.showPopover?.();
+      }, 0);
+    }
+  }
+
   function show(button) {
     const tip = readTip(button, registeredReaders);
     if (!tip?.name) return;
@@ -117,7 +129,7 @@ export function createStudioTooltip({ root, documentReference, toolbarSelector =
     anchor = button;
     fill(tip);
     element.dataset.instant = visible || warm ? 'true' : 'false';
-    if (!visible) element.showPopover?.();
+    if (!visible) showSoon();
     visible = true;
     // Measured after the content is in, so a longer name still lines up with its button.
     place(button);

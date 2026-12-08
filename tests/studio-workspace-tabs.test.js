@@ -13,6 +13,7 @@ import {
   STUDIO_SCENE_TABS_KEY,
   syncWorkspaceToolbar,
 } from '../src/studio-workspace-tabs.js';
+import { defaultWorkspaces } from '../src/studio-workspace-set.js';
 import { byDataset, byLabel, byText, createFakeRenderer, dispatch, installStudioDom } from './support/studio-dom.mjs';
 
 function makeRecipe({ withMaterials = true, withNodes = true } = {}) {
@@ -57,12 +58,14 @@ function mount(testContext, options = {}) {
     studio,
     controller: studio.controller,
     root,
-    workspaceTab: id => byDataset(root, 'workspace', id),
+    workspaceTab: id => byDataset(root, 'kind', id),
     tab: id => byDataset(root, 'tab', id),
     panel: id => root.querySelector(`#crucible-studio-panel-${id}`),
     tool: id => byDataset(root, 'tool', id),
   };
 }
+
+const PROPERTY_TABS = ['render', 'looks', 'look', 'effects', 'node', 'modifiers', 'camera', 'material'];
 
 test('workspace tabs stay ordered Build, Look, Animate, Export with distinct icons and fixed panels', () => {
   const workspaces = registeredStudioWorkspaces(BASE_STUDIO_WORKSPACES);
@@ -72,9 +75,9 @@ test('workspace tabs stay ordered Build, Look, Animate, Export with distinct ico
   assert.equal(new Set(icons).size, 4, 'all four workspace tabs use distinct icons');
   assert.deepEqual(icons, ['node', 'material', 'play', 'export']);
   assert.deepEqual(workspaces.map(workspace => [workspace.id, workspace.tabs]), [
-    ['build', ['node', 'modifiers']],
-    ['look', ['looks', 'material', 'look']],
-    ['animate', ['camera', 'node']],
+    ['build', ['node', 'render', 'looks', 'look', 'effects', 'modifiers', 'camera', 'material']],
+    ['look', ['looks', 'render', 'look', 'effects', 'node', 'modifiers', 'camera', 'material']],
+    ['animate', ['camera', 'render', 'looks', 'look', 'effects', 'node', 'modifiers', 'material']],
     ['export', ['export']],
   ]);
   assert.deepEqual(workspaces.map(workspace => [workspace.id, workspace.allowsMeshEdit]), [
@@ -89,32 +92,28 @@ test('each workspace shows only its fixed set of panels and left-rail tools', te
   const ui = mount(testContext);
   const visiblePanels = () => STUDIO_TABS.filter(id => !ui.tab(id).hasAttribute('hidden'));
   const visibleTools = () => STUDIO_TOOLS.filter(id => !ui.tool(id).hasAttribute('hidden'));
-  const snapVisible = () => !byDataset(ui.root, 'snapToggle', 'true').hasAttribute('hidden');
   const addVisible = () => !byLabel(ui.root, 'Add an object or a light').hasAttribute('hidden');
   const seeThroughVisible = () => !ui.root.querySelector('[data-icon="seeThrough"]')?.closest('button')
     ? !byLabel(ui.root, 'See through the surface (Alt+Z)').hasAttribute('hidden')
     : !ui.root.querySelector('[data-icon="seeThrough"]').hasAttribute('hidden');
 
   assert.equal(ui.studio.activeWorkspace, 'build');
-  assert.deepEqual(visiblePanels(), ['node', 'modifiers']);
+  assert.deepEqual(visiblePanels(), PROPERTY_TABS);
   assert.deepEqual(visibleTools(), ['select', 'translate', 'rotate', 'scale']);
-  assert.equal(snapVisible(), true);
   assert.equal(addVisible(), true);
   assert.equal(seeThroughVisible(), true);
 
   ui.workspaceTab('look').click();
   assert.equal(ui.studio.activeWorkspace, 'look');
-  assert.deepEqual(visiblePanels(), ['looks', 'material', 'look']);
+  assert.deepEqual(visiblePanels(), PROPERTY_TABS);
   assert.deepEqual(visibleTools(), ['select', 'translate']);
-  assert.equal(snapVisible(), true);
   assert.equal(addVisible(), true);
   assert.equal(seeThroughVisible(), false);
 
   ui.workspaceTab('animate').click();
   assert.equal(ui.studio.activeWorkspace, 'animate');
-  assert.deepEqual(visiblePanels(), ['node', 'camera']);
+  assert.deepEqual(visiblePanels(), PROPERTY_TABS);
   assert.deepEqual(visibleTools(), ['select', 'translate', 'rotate', 'scale']);
-  assert.equal(snapVisible(), true);
   assert.equal(addVisible(), true);
   assert.equal(seeThroughVisible(), false);
 
@@ -122,11 +121,9 @@ test('each workspace shows only its fixed set of panels and left-rail tools', te
   assert.equal(ui.studio.activeWorkspace, 'export');
   assert.deepEqual(visiblePanels(), ['export']);
   assert.deepEqual(visibleTools(), []);
-  assert.equal(snapVisible(), false);
   assert.equal(addVisible(), false);
   assert.equal(seeThroughVisible(), false);
   assert.equal(byLabel(ui.root, 'Transform tool').hasAttribute('hidden'), true);
-  assert.equal(byLabel(ui.root, 'Snapping').hasAttribute('hidden'), true);
   assert.throws(() => syncWorkspaceToolbar(null, {}), TypeError);
 });
 
@@ -177,19 +174,16 @@ test('no tab ever opens onto an empty panel when nothing or a non-mesh/empty sce
   assert.equal(modPrompt.hidden, false);
   assert.match(modPrompt.textContent, /Select a shape or a mesh/);
 
-  // Look > Material in a scene with no materials shows prompt and hides disabled controls.
+  // Look > stack tab in an empty scene shows the dashed empty slot, so there is nothing disabled to look at.
   const emptyContainer = ui.dom.document.createElement('div');
   ui.dom.document.body.append(emptyContainer);
   const emptyStudio = createStudio(emptyContainer, { recipe: makeRecipe({ withMaterials: false, withNodes: false }), renderer: createFakeRenderer() });
   try {
-    emptyStudio.setWorkspace('look', 'material');
-    const matPanel = emptyContainer.firstElementChild.querySelector('#crucible-studio-panel-material');
-    const matEmptySlot = matPanel.querySelectorAll('.crucible-studio-empty-slot').find(slot => /No materials yet/.test(slot.textContent) && !slot.hidden);
-    assert.ok(matEmptySlot, 'the Material panel shows the "No materials yet" slot');
-    const matControls = matPanel.querySelector('.crucible-studio-panel-controls');
-    assert.match(matEmptySlot.textContent, /No materials yet/);
-    assert.match(matEmptySlot.textContent, /New material/);
-    assert.equal(matControls.hidden, true);
+    emptyStudio.setWorkspace('look', 'modifiers');
+    emptyStudio.renderNow();
+    const stackPanel = emptyContainer.firstElementChild.querySelector('#crucible-studio-panel-modifiers');
+    assert.equal(stackPanel.querySelector('.crucible-studio-modifier-empty').hidden, false, 'the stack tab says what to select');
+    assert.equal(stackPanel.querySelector('.crucible-studio-material-block'), null, 'the material editor has its own tab, not a block in the stack');
   } finally {
     emptyStudio.dispose();
   }
@@ -221,8 +215,9 @@ test('active workspace and inspector tab persist and restore per scene and with 
     sceneKey: 'name:a.scene.json',
     startWorkspace: 'build',
     workspaces: registeredStudioWorkspaces(BASE_STUDIO_WORKSPACES),
+    workspaceItems: defaultWorkspaces(),
   });
-  assert.deepEqual(initial, { workspace: 'look', activeTab: 'look', restored: true });
+  assert.deepEqual(initial, { workspace: 'shading', activeTab: 'look', restored: true }, 'a tab saved as look opens Shading');
 
   const sceneStorage = memoryStorage();
   const first = mount(testContext, { preferenceStorage: sceneStorage, fileName: 'castle.scene.json' });

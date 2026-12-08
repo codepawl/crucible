@@ -1,4 +1,7 @@
-import { loopedClipTime } from './hero-lab/loop/clip-time.js';
+export function loopedClipTime(seconds, clipDuration) {
+  if (!(clipDuration > 0) || !Number.isFinite(seconds)) return 0;
+  return seconds % clipDuration;
+}
 
 // Key times are stored as float32, so a clip's length can be a rounding step shorter than the frame time of its last key
 // (frame / fps in doubles). That frame must pose the last key, not wrap to the first (#3232). The slack is far below one frame.

@@ -2,13 +2,16 @@
 // icon at its title, so a person finds a place by its picture. The Account section exists only when the host page
 // offers an account (studio-account.js).
 import { KEYMAP_PRESETS } from './studio-keymap.js';
-import { STUDIO_PREFERENCE_CHOICES } from './studio-preferences.js';
+import { STUDIO_PREFERENCE_CHOICES, STUDIO_SNAP_STEP_RANGES } from './studio-preferences.js';
+import { createSnapStepField } from './studio-step-field.js';
 import { createAccountSection, STUDIO_SETTINGS_ACTION_ICONS } from './studio-account.js';
 import { leadWithActionIcon } from './studio-icons.js';
 import { createKeyboardSection } from './studio-keyboard-settings.js';
 import { watchScrollFades } from './studio-help.js';
 import { STUDIO_LENGTH_UNIT_LABELS } from './studio-units.js';
 
+// Rows a host has to offer: the interface size zooms the page, which only the desktop app can do.
+const HOST_ROWS = Object.freeze({ interfaceScale: shell => typeof shell?.setInterfaceZoom === 'function' });
 const capitalised = value => value[0].toUpperCase() + value.slice(1);
 const MOTION_LABELS = Object.freeze({ system: 'Follow system', reduced: 'Reduced' });
 const ZOOM_LABELS = Object.freeze({ normal: 'Normal', inverted: 'Inverted' });
@@ -21,9 +24,11 @@ export const STUDIO_SETTING_SECTIONS = Object.freeze([
     icon: 'panels',
     rows: [
       ['theme', 'Theme', capitalised],
+      ['interfaceScale', 'Interface size', value => `${value}%`],
       ['startWorkspace', 'Open in', capitalised],
       ['panelsFloating', 'Floating panels'],
       ['motion', 'Motion', value => MOTION_LABELS[value]],
+      ['chatTextSize', 'Chat text', capitalised],
     ],
   },
   {
@@ -33,6 +38,7 @@ export const STUDIO_SETTING_SECTIONS = Object.freeze([
     rows: [
       ['performance', 'Performance', capitalised],
       ['gridVisible', 'Grid'],
+      ['frameGuideVisible', 'Output frame'],
       ['readoutVisible', 'Camera and size readout'],
       ['viewWidgetVisible', 'Axis widget'],
       ['agentCursorVisible', 'Agent cursor'],
@@ -45,8 +51,8 @@ export const STUDIO_SETTING_SECTIONS = Object.freeze([
     title: 'Editing',
     icon: 'translate',
     rows: [
-      ['moveSnapStep', 'Move snap step', value => `${value} m`],
-      ['rotateSnapDegrees', 'Rotate snap angle', value => `${value}°`],
+      ['moveSnapStep', 'Move snap step'],
+      ['rotateSnapDegrees', 'Rotate snap angle'],
       ['lengthUnit', 'Units', value => STUDIO_LENGTH_UNIT_LABELS[value]],
     ],
   },
@@ -69,9 +75,30 @@ export const STUDIO_SETTING_SECTIONS = Object.freeze([
  */
 export function createStudioSettings({ documentReference, createElement, createIcon, shell, onChange, onReset, onRunSetup, onOpenShortcuts, keyboard }) {
   const controls = new Map();
+  const describers = new Map();
   const account = createAccountSection({ documentReference, createElement, createIcon, shell });
 
+  // The values last shown, so the step fields can redraw in the length unit in force.
+  const shownPreferences = {};
+  const stepFields = new Map();
+
+  function createStepRow(name, label) {
+    const field = createSnapStepField({
+      documentReference,
+      name,
+      label,
+      read: () => shownPreferences[name],
+      readUnit: () => shownPreferences.lengthUnit ?? 'm',
+      commit: value => onChange(name, value),
+    });
+    field.element.className = 'crucible-studio-setting crucible-studio-step-field';
+    field.input.dataset.setting = name;
+    stepFields.set(name, field);
+    return field.element;
+  }
+
   function createRow([name, label, describeChoice]) {
+    if (STUDIO_SNAP_STEP_RANGES[name]) return createStepRow(name, label);
     const choices = STUDIO_PREFERENCE_CHOICES[name];
     const control = choices
       ? createElement(documentReference, 'select', {}, ...choices.map(choice => createElement(documentReference, 'option', { value: String(choice), textContent: describeChoice(choice) })))
@@ -81,7 +108,9 @@ export function createStudioSettings({ documentReference, createElement, createI
       onChange(name, choices ? choices.find(choice => String(choice) === control.value) : control.checked);
     });
     controls.set(name, control);
-    return createElement(documentReference, 'label', { className: 'crucible-studio-setting' }, createElement(documentReference, 'span', { textContent: label }), control);
+    if (choices) describers.set(name, describeChoice);
+    const offered = HOST_ROWS[name]?.(shell) ?? true;
+    return createElement(documentReference, 'label', { className: 'crucible-studio-setting', hidden: !offered }, createElement(documentReference, 'span', { textContent: label }), control);
   }
 
   function createKeyboardBody(section) {
@@ -193,6 +222,25 @@ export function createStudioSettings({ documentReference, createElement, createI
   return {
     dialog,
     controls,
+    // A choice list also takes a typed value (a snap step): it gets an option of its own so the list shows it.
+    showChoice(name, value) {
+      const control = controls.get(name);
+      if (![...control.children].some(option => option.value === String(value))) {
+        control.append(createElement(documentReference, 'option', { value: String(value), textContent: describers.get(name)(value) }));
+      }
+      control.value = String(value);
+    },
+    /** Shows every preference in its control: a choice, a switch or a step field. */
+    showPreferences(preferences) {
+      Object.assign(shownPreferences, preferences);
+      for (const [name, control] of controls) {
+        if (STUDIO_PREFERENCE_CHOICES[name]) this.showChoice(name, preferences[name]);
+        else control.checked = preferences[name];
+      }
+      for (const [name, field] of stepFields) {
+        if (documentReference.activeElement !== field.input) field.show();
+      }
+    },
     account,
     showSection,
     refreshKeyboard: () => keyboardSection.refresh(),

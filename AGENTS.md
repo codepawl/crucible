@@ -7,7 +7,7 @@ To build scenes with Crucible rather than change it, use the MCP server and the 
 
 Crucible makes 3D easy to understand and easy to do. The agent carries the heavy steps, and the person keeps the creative choices and stays active ([docs/goal.md](docs/goal.md#stance)). So:
 
-- A change that people can see ships with a still or a clip rendered by Crucible. Put it in the pull request and in its change note.
+- Check a change that people can see on a still or a clip rendered by Crucible before you ship it. The pull request needs no pictures.
 - Docs and copy show the result first and explain in plain words before code.
 - Agent-facing features return previews and choices, and ask on matters of taste instead of deciding them.
 
@@ -31,7 +31,7 @@ Node 20.19 or later, Node 24 on CI. Chrome is needed for the smoke scripts and t
 
 ## Before you open a pull request
 
-Open the pull request with `node scripts/open-pr.mjs --title ... --body-file ... [--labels ...] [--milestone ...] [--evidence <files>]` ([CONTRIBUTING.md](CONTRIBUTING.md#open-the-pull-request)). It runs the metadata checks locally, creates the PR with its labels and milestone, pushes evidence and verifies the stored description; `--dry-run` shows what it would do.
+Open the pull request with `node scripts/open-pr.mjs --title ... --body-file ... [--labels ...] [--milestone ...]` ([CONTRIBUTING.md](CONTRIBUTING.md#open-the-pull-request)). It runs the metadata checks locally, creates the PR with its labels and milestone and verifies the stored description; `--dry-run` shows what it would do.
 
 ```sh
 npm run preflight
@@ -60,8 +60,7 @@ Between one file and the full pass, while you iterate (each prints at most about
 
 - Add `changes/<issue>.md` with one bullet when you change `src/`, `bin/`, `packages/` or `skills/` ([changes/README.md](changes/README.md) has the naming rule).
 - Name the branch `<issue>-<slug>` and the pull request `<imperative sentence> (#<issue>)`. Put `Closes #N` or `Part of #N` in the description and paste the commands you ran with their results.
-- A bot fills the assignee, the milestone and the linked issue's `priority:*` and `goal:*` labels on pull requests and issues, so do not hand-edit them; still name the issue in the description.
-- Put the evidence in the pull request under **Evidence**: before and after pictures or clips for what can be seen, numbers from old to new for what can be measured, or one line that there is nothing to show. Push pictures to the single `evidence` branch (`pr-<number>/<name>`; old `evidence-pr-*` branches stay) and link the raw URLs ([CONTRIBUTING.md](CONTRIBUTING.md#show-the-evidence)).
+- A bot fills the assignee, the milestone and the linked issue's `priority:*` and `goal:*` labels on pull requests and issues, so do not hand-edit them; still name the issue in the description. An outside issue starts with `needs-triage` and no assignee: reproduce it on `main` before you assign it or remove the label.
 - A change to an MCP tool schema or a skill needs the Haiku bench table in the pull request ([CONTRIBUTING.md](CONTRIBUTING.md#tool-schema-and-skill-changes)).
 - Look changes (shaders, lighting, materials, default render, post steps) carry `hold:look-approval`. Never remove it and never merge: only the maintainer merges.
 - Never edit `CHANGELOG.md`, `bench/size/budgets.json`, `bench/size/baseline.json` or `bench/tool-cost-budgets.json`. Maintainers reset them at release.
@@ -90,3 +89,4 @@ ran and what you saw. If you cannot run one, say that instead.
 - Stop only processes you started, by their PID. Other jobs may share the machine.
 - Issues and pull requests are public. Keep local paths, tokens and personal data out of them.
 - Set explicit short `retention-days` (`1` for intra-run shard artifacts, `3` to `7` at most for logs and reports) on every `actions/upload-artifact` step in `.github/workflows/` so CI never keeps 90-day artifacts by default.
+- Clean up after yourself and prune dead weight you spot: delete temporary probe workflows/runs, stale PR caches, unused tags, one-off proof scripts and old benchmark dumps once their issue closes. `tests/repo-hygiene.test.js` guards against unused dependencies, unignored build copies, orphan script harnesses, internal docs and dead `src/` files.

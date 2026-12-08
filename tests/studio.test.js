@@ -14,6 +14,7 @@ import {
   createStudioController,
 } from '../src/studio.js';
 import { STUDIO_ICON_NAMES, STUDIO_ICON_PATHS, studioIconPath } from '../src/studio-icons.js';
+import { registeredStudioTabs } from '../src/studio-registry.js';
 import { primitiveGeometrySpec } from '../src/studio-templates.js';
 
 function makeStudioRecipe({ animated = false, loop = true } = {}) {
@@ -75,7 +76,7 @@ test('createStudioController validates inputs and enforces tool, tab and node bo
 
   const controller = createStudioController({ scene, viewportWidth: 800, viewportHeight: 600 });
   assert.deepEqual(STUDIO_TOOLS, ['select', 'translate', 'rotate', 'scale']);
-  assert.deepEqual(STUDIO_TABS, ['node', 'looks', 'modifiers', 'material', 'look', 'camera', 'export']);
+  assert.deepEqual(STUDIO_TABS, ['render', 'looks', 'look', 'effects', 'node', 'modifiers', 'camera', 'material', 'export']);
   assert.throws(() => controller.selectNode('missing-node'), /Unknown node/);
   assert.throws(() => controller.setTool('sculpt'), /Unknown Studio tool/);
   assert.throws(() => controller.setActiveTab('physics'), /Unknown Studio tab/);
@@ -347,6 +348,7 @@ test('pro studio operations add objects, drag planar gizmos, edit materials, len
   // Camera view presets, ortho toggle, lens focal length & keyframe insertion
   controller.setCameraViewPreset('front');
   assert.ok(controller.scene.camera.eye[2] > controller.scene.camera.target[2]);
+  controller.toggleCameraProjection(); // leaves the axis view for the saved perspective
   controller.toggleCameraProjection();
   assert.equal(controller.scene.camera.projection, 'orthographic');
   controller.setCameraLensMillimetres(85);
@@ -408,6 +410,45 @@ test('an axis view centres the selection and looks at it straight along the axis
     const onScreen = controller.projectWorldPoint(centre);
     assert.ok(Math.abs(onScreen.x - 400) < 0.5 && Math.abs(onScreen.y - 300) < 0.5, `${view} view puts the orb in the middle of the viewport`);
   }
+  controller.dispose();
+});
+
+test('an axis view is orthographic for the viewport only and ends when the camera orbits or the projection is switched', () => {
+  const controller = createStudioController({ scene: createAgentScene(makeStudioRecipe()), viewportWidth: 800, viewportHeight: 600 });
+  const savedBefore = controller.exportRecipe().camera;
+  assert.equal(savedBefore.projection ?? 'perspective', 'perspective');
+  for (const view of ['front', 'back', 'right', 'left', 'top']) {
+    controller.setCameraViewPreset(view);
+    assert.equal(controller.viewCamera.projection, 'orthographic', `${view} view is orthographic`);
+    assert.equal(controller.scene.camera.projection ?? 'perspective', 'perspective', `${view} view does not write the projection`);
+    assert.equal(controller.exportRecipe().camera.projection ?? 'perspective', 'perspective');
+    assert.equal(controller.axisViewName, view[0].toUpperCase() + view.slice(1));
+  }
+  controller.setCameraViewPreset('front');
+  const eyeOffset = () => controller.scene.camera.eye.map((value, axis) => value - controller.scene.camera.target[axis]);
+  const straightOffset = eyeOffset();
+  controller.orbitCamera({ panX: 0.1, panY: 0.05 });
+  assert.deepEqual(eyeOffset(), straightOffset, 'a pan keeps the view straight');
+  assert.equal(controller.inAxisView, true);
+  const widthBefore = controller.viewCamera.orthoScale;
+  controller.orbitCamera({ zoomScale: 0.5 });
+  assert.ok(Math.abs(controller.viewCamera.orthoScale / widthBefore - 0.5) < 1e-3, 'a zoom scales the view width');
+  assert.equal(controller.scene.camera.projection ?? 'perspective', 'perspective');
+  controller.orbitCamera({ deltaAzimuth: 0.2 });
+  assert.equal(controller.inAxisView, false);
+  assert.equal(controller.viewCamera.projection ?? 'perspective', 'perspective', 'orbiting restores the previous projection');
+  assert.equal(controller.axisViewName, null);
+
+  controller.setCameraViewPreset('right');
+  assert.equal(controller.toggleCameraProjection().projection ?? 'perspective', 'perspective', 'the projection switch leaves the axis view');
+  assert.equal(controller.axisViewName, null);
+  assert.equal(controller.toggleCameraProjection().projection, 'orthographic', 'the next switch makes the saved camera orthographic');
+  controller.setCameraViewPreset('top');
+  assert.equal(controller.viewCamera.projection, 'orthographic');
+  assert.equal(controller.undo(), true);
+  assert.equal(controller.axisViewName, null, 'undo leaves the view the camera no longer looks along');
+  controller.setCameraViewPreset('isometric');
+  assert.equal(controller.axisViewName, null);
   controller.dispose();
 });
 
@@ -520,8 +561,12 @@ test('a recipe holding shapes the add menu no longer offers still loads, lists, 
 });
 
 test('every Studio tool and tab has an icon, and an unknown icon name lists the valid ones', () => {
-  for (const name of [...STUDIO_TOOLS, ...STUDIO_TABS]) {
+  for (const name of STUDIO_TOOLS) {
     assert.match(studioIconPath(name), /^M[\d.]/, `${name} has no path`);
+  }
+  const tabIcons = new Map(registeredStudioTabs().map(tab => [tab.id, tab.icon]));
+  for (const tabId of STUDIO_TABS) {
+    assert.match(studioIconPath(tabIcons.get(tabId)), /^M[\d.]/, `the ${tabId} tab has no icon`);
   }
   for (const name of ['camera', 'sun', 'pointLight', 'spotLight', 'areaLight']) {
     assert.match(studioIconPath(name), /^M[\d.]/, `${name} has no path`);
@@ -602,7 +647,7 @@ test('the Studio controller stops lights when the shadow atlas is full and refus
   controller.dispose();
 });
 
-test('an axis that points almost at the camera is drawn long enough to grab', () => {
+test('every gizmo arrow covers the same length on screen at any camera angle, so each one is as easy to grab', () => {
   const controller = createStudioController({ scene: createAgentScene(makeStudioRecipe()), viewportWidth: 800, viewportHeight: 600 });
   controller.selectNode('hero');
   controller.setTool('translate');
@@ -610,22 +655,17 @@ test('an axis that points almost at the camera is drawn long enough to grab', ()
     const handles = controller.gizmoHandles();
     return Math.hypot(handles.axes[axis].x - handles.origin.x, handles.axes[axis].y - handles.origin.y);
   };
-  const longest = () => Math.max(screenLength('x'), screenLength('y'));
 
   controller.setCameraViewPreset('front');
-  assert.ok(screenLength('z') < 1, 'an axis straight at the camera has no length to stretch');
-  controller.orbitCamera({ deltaAzimuth: 0.3 });
-  const plain = controller.projectWorldPoint(controller.gizmoHandles().pivot.map((value, index) => value + controller.gizmoHandles().basis.z[index] * controller.gizmoHandles().handleLength));
-  const origin = controller.gizmoHandles().origin;
-  const unstretched = Math.hypot(plain.x - origin.x, plain.y - origin.y);
-  assert.ok(unstretched < longest() * 0.4, 'without help the axis would be a stub');
-  assert.ok(screenLength('z') > unstretched * 1.5, 'the axis is stretched');
-  assert.ok(screenLength('z') >= longest() * 0.55 && screenLength('z') <= longest() * 1.05, 'and ends near the length of the others');
-
-  controller.orbitCamera({ deltaAzimuth: 0.6 });
-  const settled = controller.gizmoHandles();
-  const settledTip = controller.projectWorldPoint(settled.pivot.map((value, index) => value + settled.basis.z[index] * settled.handleLength));
-  assert.ok(Math.abs(settledTip.x - settled.axes.z.x) < 0.01 && Math.abs(settledTip.y - settled.axes.z.y) < 0.01, 'an axis seen from the side keeps its true length');
+  assert.ok(screenLength('z') < 1, 'an axis straight at the camera stays a stub');
+  for (const step of [0.3, 0.6, 0.5, 0.4]) {
+    controller.orbitCamera({ deltaAzimuth: step, deltaElevation: 0.15 });
+    const lengths = ['x', 'y', 'z'].map(screenLength);
+    const longest = Math.max(...lengths);
+    for (const length of lengths) {
+      assert.ok(length >= longest * 0.95, `arrows of ${lengths.map(value => value.toFixed(1)).join(', ')} px match`);
+    }
+  }
   controller.dispose();
 });
 

@@ -1,0 +1,1 @@
+- The Studio modifier catalog names `repeat`, `simulate` and `points` as agent-only, so every stack operation is covered again (#3753)

@@ -1,0 +1,1 @@
+- Studio folds a docked panel column to a strip of icons when its edge is pushed past the narrowest width or its fold button is pressed, opens it from any icon, keeps the fold between visits, and packs the card head buttons closer. (#3702)

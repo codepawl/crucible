@@ -1,9 +1,10 @@
 import { hashCell, seededRandom } from './seeded-random.js';
 import { TAG_PREFIX, meshTags, vertexGroupWeights } from './mesh-data.js';
+import { isValidAttributeName, readNamedAttribute } from './mesh-named-attributes.js';
 import { MAX_FIELD_NODES, MAX_FIELD_DEPTH, MAX_FIELD_ELEMENTS, MAX_FIELD_WORK, FIELD_ATTRIBUTES } from './mesh-operations.js';
 import { faceCentroids, faceNormals, vertexNormals } from './mesh-normals.js';
 import {
-  COMPONENTS, compileNode, createOperators, describeKey, isBoundedNumber, isPlainObject, requireScalar, scalarValue, vectorValue,
+  COMPONENTS, compileNode, createOperators, describeKey, describeKind, isBoundedNumber, isPlainObject, requireScalar, scalarValue, vectorValue,
 } from './expression.js';
 
 export { seededRandom };
@@ -195,13 +196,28 @@ function onlyKeys(node, allowed, label) {
   }
 }
 
+function compileNamedAttribute(node, context) {
+  if (!isValidAttributeName(node.name)) throw fieldError('attribute needs the name of a stored attribute (1 to 48 letters, digits, dots, dashes or underscores) and a "type" of number or vector.');
+  const type = node.type ?? 'number';
+  if (type !== 'number' && type !== 'vector') throw fieldError('attribute type must be number or vector.');
+  if (type === 'number' && node.component !== undefined) throw fieldError('a number attribute takes no component; use "type": "vector" to read x, y or z.');
+  const values = context.attribute(node.name, type === 'vector' ? 3 : 1);
+  if (type === 'number') return scalarValue(index => values[index]);
+  if (node.component === undefined) return vectorValue(index => values[index * 3], index => values[index * 3 + 1], index => values[index * 3 + 2]);
+  if (typeof node.component !== 'string' || !Object.hasOwn(COMPONENTS, node.component)) throw fieldError('component must be x, y or z.');
+  const offset = COMPONENTS[node.component];
+  return scalarValue(index => values[index * 3 + offset]);
+}
+
 function compileAttribute(node, context) {
-  onlyKeys(node, ['attr', 'component', 'name'], 'attr');
+  onlyKeys(node, ['attr', 'component', 'name', 'type'], 'attr');
   if (typeof node.attr !== 'string' || !FIELD_ATTRIBUTES.includes(node.attr)) throw fieldError(`attr must be one of ${FIELD_ATTRIBUTES.join(', ')}.`);
   if (node.attr === 'index') {
     if (node.component !== undefined || node.name !== undefined) throw fieldError('index takes no component or name.');
     return scalarValue(index => index);
   }
+  if (node.attr === 'attribute') return compileNamedAttribute(node, context);
+  if (node.type !== undefined) throw fieldError(`${node.attr} takes no type.`);
   if (node.attr === 'group') {
     if (typeof node.name !== 'string' || !TAG_NAME_PATTERN.test(node.name) || node.component !== undefined) {
       throw fieldError('group needs the name of a vertex group.');
@@ -296,6 +312,7 @@ const FIELD_DIALECT = Object.freeze({
 export function compileField(expression, context = null) {
   const state = { dialect: FIELD_DIALECT, nodeCount: 0, context: context ?? VALIDATION_CONTEXT };
   const compiled = compileNode(expression, state, 0);
+  if (!KIND_NAMES[compiled.kind]) throw fieldError(`the result is ${describeKind(compiled)}, which is only a step inside an expression; end with a number or a vector (apply, translationOf, eulerOf, scaleOf, item, listSum).`);
   if (context) {
     if (context.count > MAX_FIELD_ELEMENTS) throw new RangeError(`Field expression: ${context.count} elements is over the limit of ${MAX_FIELD_ELEMENTS}.`);
     if (context.count * state.nodeCount > MAX_FIELD_WORK) throw new RangeError(`Field expression: ${state.nodeCount} nodes over ${context.count} elements is over the work limit of ${MAX_FIELD_WORK}.`);
@@ -311,7 +328,7 @@ export function validateField(expression, { kind } = {}) {
 }
 
 const EMPTY = new Float64Array(0);
-const VALIDATION_CONTEXT = Object.freeze({ count: 0, positions: () => EMPTY, normals: () => EMPTY, tag: () => EMPTY, group: () => EMPTY, loadSurface: null, validationOnly: true });
+const VALIDATION_CONTEXT = Object.freeze({ count: 0, positions: () => EMPTY, normals: () => EMPTY, tag: () => EMPTY, group: () => EMPTY, attribute: () => EMPTY, loadSurface: null, validationOnly: true });
 
 function finiteValues(source, count, width) {
   const values = new Float64Array(count * width);
@@ -338,6 +355,7 @@ export function meshFieldContext(mesh, domain, loadSurface) {
       const weights = vertexGroupWeights(mesh, name);
       return isPoint ? weights : faceGroupAverage(mesh, weights);
     },
+    attribute: (name, width) => readNamedAttribute(mesh, name, width, isPoint),
     tag: name => {
       const attribute = mesh.attributes.face[TAG_PREFIX + name];
       if (!attribute) throw new RangeError(`Unknown tag ${name}. Known tags: ${meshTags(mesh).join(', ') || 'none'}.`);
@@ -381,6 +399,9 @@ export function pointSetContext(positions, normals, loadSurface) {
     loadSurface,
     group: name => {
       throw new RangeError(`Unknown vertex group ${name}. Point sets carry no groups.`);
+    },
+    attribute: name => {
+      throw new RangeError(`Unknown attribute ${name}. Point sets carry no attributes.`);
     },
     tag: name => {
       throw new RangeError(`Unknown tag ${name}. Point sets carry no tags.`);

@@ -131,10 +131,11 @@ test('first number pad press shows a one-time notice that switches view keys whe
   const frontChip = viewCube.querySelectorAll('button').find(button => button.dataset.view === 'front');
   assert.equal(frontChip.title, 'Front view (Numpad 1)');
 
-  const projectionChip = viewCube.querySelectorAll('button').find(button => button.textContent === 'Perspective' || button.textContent === 'Orthographic');
+  const projectionChip = viewCube.querySelectorAll('button').find(button => /(^|, )(Perspective|Orthographic)$/u.test(button.textContent));
   assert.equal(projectionChip.title, 'Perspective / Orthographic (Numpad 5)');
 
   dispatch(ui.dom.document, 'keydown', { key: '1', code: 'Numpad1' });
+  finishCameraFlight(ui);
   const frontEye = ui.controller.scene.camera.eye;
   assert.ok(frontEye[2] > 1 && Math.abs(frontEye[0]) < 0.05, `Numpad 1 sets Front view, got eye=${frontEye}`);
 });
@@ -154,6 +155,12 @@ test('dismissing the number pad notice once keeps the number row and never promp
   dispatch(ui.dom.document, 'keydown', { key: '3', code: 'Numpad3' });
   assert.equal(notice.hidden, true);
 });
+
+// A view key turns the camera over a few frames; the first frame starts the clock and the next lands it.
+function finishCameraFlight(ui) {
+  ui.dom.runAnimationFrames(0);
+  ui.dom.runAnimationFrames(10000);
+}
 
 async function untilEditing(ui, wanted = 'true') {
   for (let attempt = 0; attempt < 2000 && ui.root.dataset.meshEdit !== wanted; attempt += 1) {
@@ -183,6 +190,7 @@ test('toggling Number pad in Settings updates menus, tooltips, Help sheet and ed
   dispatch(ui.dom.document, 'keydown', { key: 'Tab' });
   await untilEditing(ui, 'true');
   dispatch(ui.dom.document, 'keydown', { key: '3', code: 'Numpad3' });
+  finishCameraFlight(ui);
   const rightEye = ui.controller.scene.camera.eye;
   assert.ok(rightEye[0] > 1 && Math.abs(rightEye[2]) < 0.05, `Numpad 3 triggers Right view in edit mode, got eye=${rightEye}`);
 });

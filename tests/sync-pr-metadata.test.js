@@ -57,11 +57,28 @@ test('an outside contributor pull request is assigned to the maintainer too', ()
   assert.deepEqual(planPullRequest('pull-request-outside-contributor', undefined).addAssignees, ['anxuanng']);
 });
 
-test('an opened issue gets the maintainer only when nobody is assigned', () => {
-  const unassigned = planMetadataChanges({ eventName: 'issues', payload: loadFixture('issue-opened-unassigned') });
-  const assigned = planMetadataChanges({ eventName: 'issues', payload: loadFixture('issue-opened-assigned') });
-  assert.deepEqual(unassigned, { addLabels: [], addAssignees: ['anxuanng'] });
-  assert.deepEqual(assigned, { addLabels: [], addAssignees: [] });
+function openedIssue(fixtureName, authorAssociation) {
+  const payload = loadFixture(fixtureName);
+  payload.issue.author_association = authorAssociation;
+  return planMetadataChanges({ eventName: 'issues', payload });
+}
+
+test('a maintainer issue gets the maintainer only when nobody is assigned', () => {
+  for (const association of ['OWNER', 'MEMBER', 'COLLABORATOR']) {
+    assert.deepEqual(openedIssue('issue-opened-unassigned', association), { addLabels: [], addAssignees: ['anxuanng'] }, association);
+  }
+  assert.deepEqual(openedIssue('issue-opened-assigned', 'OWNER'), { addLabels: [], addAssignees: [] });
+});
+
+test('an outside issue waits under needs-triage with no assignee until someone checks it (#3705)', () => {
+  for (const association of ['NONE', 'CONTRIBUTOR', 'FIRST_TIME_CONTRIBUTOR', undefined]) {
+    assert.deepEqual(openedIssue('issue-opened-unassigned', association), { addLabels: ['needs-triage'], addAssignees: [] }, String(association));
+  }
+  assert.deepEqual(openedIssue('issue-opened-assigned', 'NONE'), { addLabels: [], addAssignees: [] });
+  const payload = loadFixture('issue-opened-unassigned');
+  payload.issue.author_association = 'NONE';
+  payload.issue.labels = [{ name: 'needs-triage' }];
+  assert.deepEqual(planMetadataChanges({ eventName: 'issues', payload }), { addLabels: [], addAssignees: [] });
 });
 
 test('an opened starter issue stays unassigned so newcomers can take it', () => {
@@ -149,23 +166,122 @@ test('a body reference to a missing issue is treated as no link', async () => {
   assert.deepEqual(writes.map((call) => call.path), ['/repos/codepawl/crucible/issues/2001/assignees']);
 });
 
-test('an issue event makes no GraphQL call', async () => {
+test('an issue event makes no GraphQL call, and an outside issue only gets needs-triage', async () => {
   const { promise, calls } = runSync('issue-opened-unassigned', {}, 'issues');
   await promise;
-  assert.deepEqual(calls.map((call) => `${call.method} ${call.path}`), ['POST /repos/codepawl/crucible/issues/2002/assignees']);
+  assert.deepEqual(calls.map((call) => `${call.method} ${call.path}`), ['POST /repos/codepawl/crucible/issues/2002/labels']);
+  assert.deepEqual(calls[0].body, { labels: ['needs-triage'] });
 });
 
 test('an API failure rejects with the status and path, and a missing token or repository is refused', async () => {
   const failingFetch = async () => ({ ok: false, status: 403, text: async () => 'forbidden', json: async () => ({}) });
   await assert.rejects(
     syncMetadata({ eventName: 'issues', payload: loadFixture('issue-opened-unassigned'), repository: 'codepawl/crucible', token: 't', fetchImplementation: failingFetch }),
-    /POST \/repos\/codepawl\/crucible\/issues\/2002\/assignees failed with 403: forbidden/,
+    /POST \/repos\/codepawl\/crucible\/issues\/2002\/labels failed with 403: forbidden/,
   );
   await assert.rejects(syncMetadata({ eventName: 'issues', payload: {}, repository: 'codepawl/crucible' }), /GITHUB_TOKEN is not set/);
   await assert.rejects(syncMetadata({ eventName: 'issues', payload: {}, repository: 'nope', token: 't' }), /owner\/name/);
 });
 
-const workflowText = readFileSync(new URL('../.github/workflows/sync-pr-metadata.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+function createLinkedPullRequestFetch({ closingNodes = [], searchItems = [] }) {
+  const calls = [];
+  async function fakeFetch(url, options) {
+    const parsed = new URL(url);
+    calls.push({ method: options.method, path: parsed.pathname, search: parsed.search, body: options.body ? JSON.parse(options.body) : undefined });
+    const respond = (value) => ({ ok: true, status: 200, json: async () => value, text: async () => JSON.stringify(value) });
+    if (parsed.pathname === '/graphql') {
+      return respond({ data: { repository: { issue: { closedByPullRequestsReferences: { nodes: closingNodes } } } } });
+    }
+    if (parsed.pathname === '/search/issues') {
+      return respond({ items: searchItems });
+    }
+    return respond({});
+  }
+  return { fakeFetch, calls };
+}
+
+function labeledIssuePayload(action) {
+  return {
+    action,
+    issue: {
+      number: 3753,
+      assignees: [],
+      author_association: 'NONE',
+      milestone: { number: 6, title: '5 Agent surface' },
+      labels: [{ name: 'bug' }, { name: 'goal:ai' }, { name: 'priority:should' }],
+    },
+  };
+}
+
+async function runIssueLabeled({ closingNodes, searchItems, action = 'labeled' }) {
+  const { fakeFetch, calls } = createLinkedPullRequestFetch({ closingNodes, searchItems });
+  const logLines = [];
+  await syncMetadata({
+    eventName: 'issues',
+    payload: labeledIssuePayload(action),
+    repository: 'codepawl/crucible',
+    token: 'test-token',
+    fetchImplementation: fakeFetch,
+    log: (line) => logLines.push(line),
+  });
+  const writeCalls = calls.filter((call) => call.method !== 'GET' && call.path !== '/graphql');
+  return { calls, writes: writeCalls.map((call) => `${call.method} ${call.path}`), writeCalls, logLines };
+}
+
+function openClosingNode(number, labelNames = [], milestone = null, state = 'OPEN') {
+  return { number, state, milestone, labels: { nodes: labelNames.map((name) => ({ name })) } };
+}
+
+test('a labeled issue copies priority, goal and milestone to a linked open pull request and never touches the issue (#3753)', async () => {
+  const { writes, writeCalls, logLines } = await runIssueLabeled({ closingNodes: [openClosingNode(3756, ['needs-triage'])] });
+  assert.deepEqual(writes, ['PATCH /repos/codepawl/crucible/issues/3756', 'POST /repos/codepawl/crucible/issues/3756/labels']);
+  assert.deepEqual(writeCalls[0].body, { milestone: 6 });
+  assert.deepEqual(writeCalls[1].body, { labels: ['priority:should', 'goal:ai'] });
+  assert.deepEqual(logLines, [
+    '#3756: set milestone "5 Agent surface"',
+    '#3756: add label priority:should',
+    '#3756: add label goal:ai',
+  ]);
+});
+
+test('a milestoned issue does the same, and a pull request that already has a priority and milestone keeps them', async () => {
+  const keeper = openClosingNode(3757, ['priority:must'], { number: 9, title: 'Later' });
+  const { writes, writeCalls } = await runIssueLabeled({ action: 'milestoned', closingNodes: [keeper] });
+  assert.deepEqual(writes, ['POST /repos/codepawl/crucible/issues/3757/labels']);
+  assert.deepEqual(writeCalls[0].body, { labels: ['goal:ai'] });
+});
+
+test('a pull request linked only by Part of #N is found by search, and one that mentions the number elsewhere is not touched', async () => {
+  const searchItems = [
+    { number: 3760, state: 'open', body: 'Part of #3753', labels: [], milestone: null },
+    { number: 3761, state: 'open', body: 'Unrelated to #3753, see also Part of #99', labels: [], milestone: null },
+    { number: 3762, state: 'open', body: 'mentions 3753 in passing', labels: [], milestone: null },
+  ];
+  const { calls, writes } = await runIssueLabeled({ searchItems });
+  const search = calls.find((call) => call.path === '/search/issues');
+  assert.match(decodeURIComponent(search.search), /q=repo:codepawl\/crucible is:pr is:open 3753 in:body/);
+  assert.deepEqual(writes, ['PATCH /repos/codepawl/crucible/issues/3760', 'POST /repos/codepawl/crucible/issues/3760/labels']);
+});
+
+test('a pull request found by both routes is updated once', async () => {
+  const searchItems = [{ number: 3756, state: 'open', body: 'Closes #3753', labels: [], milestone: null }];
+  const { writes } = await runIssueLabeled({ closingNodes: [openClosingNode(3756)], searchItems });
+  assert.deepEqual(writes, ['PATCH /repos/codepawl/crucible/issues/3756', 'POST /repos/codepawl/crucible/issues/3756/labels']);
+});
+
+test('a closed or merged pull request is not touched', async () => {
+  const searchItems = [{ number: 3770, state: 'closed', body: 'Closes #3753', labels: [], milestone: null }];
+  const { writes } = await runIssueLabeled({ closingNodes: [openClosingNode(3771, [], null, 'MERGED')], searchItems });
+  assert.deepEqual(writes, []);
+});
+
+test('an opened issue event still makes no pull request lookup', async () => {
+  const { promise, calls } = runSync('issue-opened-unassigned', {}, 'issues');
+  await promise;
+  assert.equal(calls.some((call) => call.path === '/graphql' || call.path.startsWith('/search')), false);
+});
+
+const workflowText =readFileSync(new URL('../.github/workflows/sync-pr-metadata.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 
 test('the workflow never checks out pull request code and holds exactly the agreed permissions', () => {
   assert.doesNotMatch(workflowText, /^\s*ref:/m);
@@ -174,7 +290,7 @@ test('the workflow never checks out pull request code and holds exactly the agre
   const permissionsBlock = /^permissions:\n((?: {2}.+\n)+)/m.exec(workflowText)[1];
   assert.deepEqual(permissionsBlock.trim().split('\n').map((line) => line.trim()).sort(), ['contents: read', 'issues: write', 'pull-requests: write']);
   assert.match(workflowText, /pull_request_target:\n {4}types: \[opened, edited, reopened, ready_for_review\]/);
-  assert.match(workflowText, /issues:\n {4}types: \[opened\]/);
+  assert.match(workflowText, /issues:\n {4}types: \[opened, labeled, milestoned\]/);
   assert.match(workflowText, /concurrency:\n {2}group: sync-pr-metadata-/);
   assert.match(workflowText, /uses: actions\/checkout@[0-9a-f]{40}/);
 });

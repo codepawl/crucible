@@ -1,3 +1,4 @@
+import { DEFAULT_SCENE_OUTPUT, SCENE_OUTPUT_LIMITS, sceneOutputOf } from './scene-output.js';
 import { cameraFieldOfView } from './camera.js';
 import { DEFAULT_SUN_ANGULAR_RADIUS } from './environment-shading.js';
 import { BUNDLED_ENVIRONMENT_NAMES } from './look-catalog.js';
@@ -47,10 +48,11 @@ export const PROPERTY_SECTIONS = Object.freeze({
   effects: 'Effects',
   sceneShadow: 'Shadows',
   quality: 'Quality',
+  output: 'Output',
 });
 
 // The scene-level kinds read one record of the recipe: the environment (world, quality), the effects or the shadow.
-export const PROPERTY_SCENE_KINDS = Object.freeze(['world', 'quality', 'effects', 'shadow']);
+export const PROPERTY_SCENE_KINDS = Object.freeze(['world', 'quality', 'effects', 'shadow', 'output']);
 const DEFAULT_SUN_BOUNCE = 1;
 // Recipe values stay as the recipe spells them; these are only the names a person reads.
 const CHOICE_DISPLAY_LABELS = Object.freeze({ aces: 'ACES', agx: 'AgX', neutral: 'Neutral', standard: 'Standard' });
@@ -451,8 +453,40 @@ const SHADOW_ROWS = [
   shadowRow('far', 'Clip end', 'number', { name: 'Shadow clip end', unit: 'm', min: 0.001, max: 1e6, step: 0.5, read: shadow => shadow.far ?? 15 }),
 ];
 
+// The frame sizes people pick most: a wide film, 4K, a phone story, a square post and a portrait post. Any other size reads as Custom.
+const OUTPUT_SIZE_CHOICES = Object.freeze([
+  { value: '1920x1080', label: '1080p' },
+  { value: '3840x2160', label: '4K' },
+  { value: '1280x720', label: '720p' },
+  { value: '1080x1920', label: '9:16' },
+  { value: '1080x1080', label: '1:1' },
+  { value: '1080x1350', label: '4:5' },
+  { value: 'custom', label: 'Custom' },
+]);
+
+function outputSizeChoice(output) {
+  const size = `${output.width}x${output.height}`;
+  return OUTPUT_SIZE_CHOICES.some(choice => choice.value === size) ? size : 'custom';
+}
+
+function outputSizeFromChoice(value) {
+  const [width, height] = String(value).split('x').map(Number);
+  return Number.isInteger(width) && Number.isInteger(height) ? { width, height } : {};
+}
+
+function outputRow(field, label, control, extra = {}) {
+  return { id: field, label, control, section: 'output', appliesTo: ['output'], write: value => ({ [field]: value }), ...extra };
+}
+
+const OUTPUT_ROWS = [
+  outputRow('size', 'Size', 'select', { name: 'Output size', choices: OUTPUT_SIZE_CHOICES, read: output => outputSizeChoice(sceneOutputOf({ output: output.width ? output : null })), write: outputSizeFromChoice }),
+  outputRow('width', 'Width', 'number', { name: 'Output width', unit: 'px', min: SCENE_OUTPUT_LIMITS.minimumSide, max: SCENE_OUTPUT_LIMITS.maximumSide, step: 1, read: output => output.width ?? DEFAULT_SCENE_OUTPUT.width }),
+  outputRow('height', 'Height', 'number', { name: 'Output height', unit: 'px', min: SCENE_OUTPUT_LIMITS.minimumSide, max: SCENE_OUTPUT_LIMITS.maximumSide, step: 1, read: output => output.height ?? DEFAULT_SCENE_OUTPUT.height }),
+  outputRow('fps', 'Frame rate', 'number', { name: 'Output frame rate', unit: 'fps', min: 1, max: SCENE_OUTPUT_LIMITS.maximumFps, step: 1, read: output => output.fps ?? DEFAULT_SCENE_OUTPUT.fps }),
+];
+
 export const PROPERTY_FIELDS = Object.freeze([
-  ...CAMERA_ROWS, ...SUN_ROWS, ...LIGHT_ROWS, ...WORLD_ROWS, ...EFFECT_ROWS, ...QUALITY_ROWS, ...SHADOW_ROWS,
+  ...CAMERA_ROWS, ...SUN_ROWS, ...LIGHT_ROWS, ...WORLD_ROWS, ...EFFECT_ROWS, ...QUALITY_ROWS, ...SHADOW_ROWS, ...OUTPUT_ROWS,
 ].map(row => Object.freeze(row)));
 
 /** The rows that apply to one kind of scene object, in the order the panel shows them. */

@@ -207,8 +207,7 @@ MCP render jobs take the Cook backends cpu, gpu and native only.
 The roadmap in [issue 890](https://github.com/codepawl/crucible/issues/890) groups the renderers into four tiers.
 The tier names are working names.
 The `quality` setting that picks a tier ships: `scene_render_submit` takes `settings.quality` ([Render quality](docs/mcp.md#render-quality)).
-Refine-at-rest is planned ([issue 903](https://github.com/codepawl/crucible/issues/903)).
-The path tracer planned for realtime-high does not exist yet ([issue 901](https://github.com/codepawl/crucible/issues/901) and [issue 902](https://github.com/codepawl/crucible/issues/902)).
+realtime-high is Glaze at 8 samples with a finer level of detail. A cached global illumination pass and upscaling for it are not planned ([issue 902](https://github.com/codepawl/crucible/issues/902)), and neither is refining the viewport at rest ([issue 903](https://github.com/codepawl/crucible/issues/903)).
 
 Six scenes at 960x540, medians over 3 interleaved runs on an idle card.
 FLIP is the error against a Cycles 4096-sample reference, and lower is better.
@@ -221,7 +220,7 @@ The full per-scene tables are in the [bench/tiers folder](https://github.com/cod
 | --- | --- | --- | --- | --- | --- | --- |
 | draft | A quick look while editing | Glaze, 0.5 render scale, 1 sample, light shading, 8 bit target | Aliased edges, no environment lookup, a quarter of the pixels enlarged | 0.54 to 1.04 ms a frame with the pixel read; 0.26 to 0.33 ms queued back to back | EEVEE 5.3, 1 sample: 56 to 59 ms a render call | Glaze 0.045 to 0.188, EEVEE 0.041 to 0.562 |
 | realtime | Interactive use | Glaze, default settings | Indirect light is approximate | 0.77 to 0.98 ms a frame with the pixel read; 0.35 to 0.50 ms queued back to back | EEVEE 5.3, 64 samples: 288 to 363 ms a render call | Glaze 0.030 to 0.197, EEVEE 0.042 to 0.562 |
-| realtime-high | Better interactive frames | Planned: Glaze on WebGPU with a GI cache and upscaling ([issue 901](https://github.com/codepawl/crucible/issues/901), [issue 902](https://github.com/codepawl/crucible/issues/902)) | More VRAM | not measurable yet | none | none |
+| realtime-high | Better interactive frames | Glaze, 8 samples, finer level of detail (0.5 pixels of error), a hardware GPU | More GPU time a frame | not measured yet | none | none |
 | final | Finished stills | Cook native, 256 samples (Vulkan ray queries, the optional `@codepawlhq/cook` package) | More samples than Cycles for the same noise | 1.73 to 4.24 ms a sample; 0.71 to 1.32 s for 256 samples with setup | Cycles 5.3 OptiX: 6.81 to 26.41 ms a sample; 3.43 to 8.46 s for 256 samples with setup | Cook native 0.019 to 0.080, Cycles 0.010 to 0.039 |
 | final | Finished stills | Cook webgpu, 256 samples (WGSL compute, software BVH, library only) | Slower per sample than native, same image | 5.88 to 17.33 ms a sample; 1.94 to 4.86 s for 256 samples with setup | same Cycles | Same as native: FLIP between the two images 0.0000 to 0.0003 |
 
