@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { deflateSync } from 'node:zlib';
-import { assertCapturedPngSize, captureClip, readPngSize } from '../scripts/render-capture-size.mjs';
+import { assertCapturedPngSize, captureClip, readPngSize, setCanvasToFrameSize } from '../scripts/render-capture-size.mjs';
 
 function pngOfSize(width, height) {
   const header = Buffer.alloc(13);
@@ -31,4 +31,22 @@ test('a PNG of the requested size passes the guard', () => {
 
 test('a PNG 87 rows short fails and names both sizes', () => {
   assert.throws(() => assertCapturedPngSize({ bytes: pngOfSize(1920, 1113), width: 1920, height: 1200 }), /1920x1113.*1920x1200/s);
+});
+
+test('the job canvas keeps the frame size in pixels, so a short window cannot squeeze the capture (#3761)', () => {
+  const canvas = { style: { width: '100vw', height: '100vh' } };
+  const previousDocument = globalThis.document;
+  globalThis.document = { querySelector: selector => (selector === 'canvas' ? canvas : null) };
+  try {
+    setCanvasToFrameSize({ width: 640, height: 360 });
+  } finally {
+    globalThis.document = previousDocument;
+  }
+  assert.deepEqual(canvas.style, { width: '640px', height: '360px' });
+});
+
+test('the render job sets the canvas size right after it sizes the viewport', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const runtime = await readFile(new URL('../scripts/agent-runtime.mjs', import.meta.url), 'utf8');
+  assert.match(runtime, /await jobPage\.setViewportSize\(\{ width, height \}\);\n\s+await jobPage\.evaluate\(setCanvasToFrameSize, \{ width, height \}\);/);
 });

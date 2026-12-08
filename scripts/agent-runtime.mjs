@@ -82,7 +82,7 @@ import { sessionProblem, SCENE_STORE_LIMITS } from '../src/agent-errors.js';
 import { GLB_EXPORT_NOTES } from '../src/glb-export-omissions.js';
 import { MOTION_NOT_SET_HINT, recipeMoves } from '../src/motion-hint.js';
 import { previewDeadlineMilliseconds } from './preview-deadline.mjs';
-import { assertCapturedPngSize, captureClip } from './render-capture-size.mjs';
+import { assertCapturedPngSize, captureClip, setCanvasToFrameSize } from './render-capture-size.mjs';
 import { realismReport, reviewTilingFindings } from './review-realism.mjs';
 
 const SCENE_LIMITS = AGENT_SCENE_DEFAULT_LIMITS;
@@ -1158,6 +1158,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
         plan: created.render, memoryMiB: memory, maximumMemoryMiB: maximumMemory });
       if (oversizeError) throw oversizeError;
       await jobPage.setViewportSize({ width, height });
+      await jobPage.evaluate(setCanvasToFrameSize, { width, height });
       session = await jobPage.context().newCDPSession(jobPage);
       const region = settings.region;
       if ((settings.format && settings.format !== 'png') || settings.mattes) await jobPage.evaluate(prepareInput => window.__agentPreview.prepareFloatOutput(prepareInput), { sessionId: jobId });
