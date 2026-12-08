@@ -581,13 +581,13 @@ export const STUDIO_PROPERTY_PANELS_CSS = `/* The Properties card: a column of t
   border-radius: 8px;
   overflow: hidden;
   background:
-    linear-gradient(to right, color-mix(in srgb, var(--studio-text) 13%, transparent) var(--studio-range-edge), transparent var(--studio-range-edge)),
+    linear-gradient(to right, color-mix(in srgb, var(--studio-text) 42%, transparent) var(--studio-range-edge), transparent var(--studio-range-edge)) 0 100% / 100% 2px no-repeat,
     color-mix(in srgb, var(--studio-text) 7%, transparent);
   cursor: ew-resize;
 }
 .crucible-studio-prop > input[type="range"]:hover:not(:disabled) {
   background:
-    linear-gradient(to right, color-mix(in srgb, var(--studio-text) 16%, transparent) var(--studio-range-edge), transparent var(--studio-range-edge)),
+    linear-gradient(to right, color-mix(in srgb, var(--studio-text) 56%, transparent) var(--studio-range-edge), transparent var(--studio-range-edge)) 0 100% / 100% 2px no-repeat,
     color-mix(in srgb, var(--studio-text) 10%, transparent);
 }
 .crucible-studio-prop > input[type="range"]::-webkit-slider-runnable-track {

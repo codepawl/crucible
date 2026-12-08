@@ -158,6 +158,7 @@ export function createSubmenuRow({ documentReference, createMenuItem, createIcon
     const focused = documentReference.activeElement;
     if (focused && !wrapper.contains(focused) && wrapper.parentNode?.contains(focused)) trigger.focus?.({ preventScroll: true });
   });
+  wrapper.addEventListener('focusin', placeList);
   wrapper.addEventListener('pointerleave', () => setOpen(false));
   wrapper.append(trigger, list);
   return wrapper;

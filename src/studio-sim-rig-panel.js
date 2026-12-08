@@ -383,6 +383,16 @@ export function createSimRigPanel({ documentReference, controller, announce, bui
   function setPopoverOpen(open) {
     popoverOpen = Boolean(open);
     popoverElement.hidden = !popoverOpen;
+    if (popoverOpen) {
+      const box = addButton.getBoundingClientRect?.();
+      const viewportHeight = documentReference.defaultView?.innerHeight ?? 0;
+      if (box && viewportHeight && viewportHeight - box.bottom < 220 && box.top > 220) {
+        popoverElement.dataset.placement = 'above';
+      } else {
+        delete popoverElement.dataset.placement;
+      }
+      popoverElement.scrollTop = 0;
+    }
     addButton.setAttribute('aria-expanded', popoverOpen ? 'true' : 'false');
     return popoverOpen;
   }

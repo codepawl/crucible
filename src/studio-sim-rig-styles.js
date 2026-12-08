@@ -32,6 +32,11 @@ export const SIM_RIG_PANEL_CSS = `
   background: var(--studio-panel);
   border: 1px solid var(--studio-border);
   box-shadow: var(--studio-shadow);
+  max-block-size: min(360px, calc(100dvh - 160px));
+  overflow-y: auto;
+}
+.crucible-studio-sim-popover[data-placement="above"] {
+  order: -1;
 }
 .crucible-studio-sim-popover-group {
   display: grid;

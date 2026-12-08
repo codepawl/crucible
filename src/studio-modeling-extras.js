@@ -53,6 +53,13 @@ export const MODELING_EXTRAS_CSS = `
   font-weight: 600;
   color: var(--studio-muted);
 }
+.crucible-studio-cascade .crucible-studio-submenu-list {
+  max-block-size: calc(100dvh - 24px);
+  overflow-y: auto;
+}
+.crucible-studio-submenu[data-open="true"] > .crucible-studio-submenu-list {
+  display: grid;
+}
 .crucible-studio-modifier {
   grid-template-columns: minmax(0, 1fr);
 }
@@ -63,12 +70,42 @@ export const MODELING_EXTRAS_CSS = `
 .crucible-studio-modifier-head {
   gap: 2px;
 }
+.crucible-studio .crucible-studio-modifier-head button[data-icon] {
+  inline-size: 22px;
+  min-inline-size: 22px;
+  min-block-size: 22px;
+}
+.crucible-studio .crucible-studio-modifier-head button.crucible-studio-modifier-grip {
+  inline-size: 18px;
+  min-inline-size: 18px;
+}
+.crucible-studio button.crucible-studio-modifier-switch {
+  inline-size: 28px;
+  min-inline-size: 28px;
+  min-block-size: 18px;
+  block-size: 18px;
+}
+.crucible-studio-modifier-switch .crucible-studio-switch-knob {
+  inline-size: 10px;
+  block-size: 10px;
+}
+.crucible-studio-modifier-switch[aria-checked="true"] .crucible-studio-switch-knob {
+  transform: translateX(10px);
+}
 .crucible-studio button.crucible-studio-modifier-title {
+  flex: 1 1 auto;
+  min-inline-size: 0;
   gap: 4px;
   overflow: hidden;
 }
+.crucible-studio-modifier-title .crucible-studio-icon:first-child {
+  inline-size: 13px;
+  block-size: 13px;
+}
 .crucible-studio-modifier-title > span {
   min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 .crucible-studio-modifier .crucible-studio-prop:has(> select) {

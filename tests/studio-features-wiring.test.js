@@ -632,6 +632,11 @@ test('createStudio end-to-end wires generators, PBR panel, Edit Mode R/S, timeli
   studio.setActiveTab('modifiers');
   studio.setActiveTab('sim-rig');
   assert.equal(studio.controller.activeTab, 'sim-rig');
+  const simAddButton = byDataset(root, 'tab', 'sim-rig') && root.querySelector('.crucible-studio-sim-add');
+  simAddButton.getBoundingClientRect = () => ({ top: 600, bottom: 640, left: 640, right: 860, width: 220, height: 40 });
+  simAddButton.click();
+  assert.equal(root.querySelector('.crucible-studio-sim-popover').dataset.placement, 'above');
+  simAddButton.click();
 
   // Sculpt bar labels Res and Sym controls cleanly
   studio.selectNode('box-1');
