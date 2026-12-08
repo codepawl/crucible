@@ -1,0 +1,57 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+
+language: en-US
+
+reviews:
+  profile: chill
+  request_changes_workflow: false
+  high_level_summary: true
+  collapse_walkthrough: true
+  changed_files_summary: false
+  sequence_diagrams: false
+  estimate_code_review_effort: false
+  suggested_labels: false
+  auto_apply_labels: false
+  suggested_reviewers: false
+  in_progress_fortune: false
+  poem: false
+  enable_prompt_for_ai_agents: true
+  auto_review:
+    enabled: true
+    auto_incremental_review: true
+    drafts: false
+  path_filters:
+    - "!**/package-lock.json"
+    - "!**/Cargo.lock"
+    - "!**/dist/**"
+    - "!**/artifacts/**"
+    - "!**/bench/size/**"
+    - "!**/changes/**"
+  path_instructions:
+    - path: "src/**"
+      instructions: |
+        Focus on real correctness bugs, WebGL/WebGPU resource leaks, seed determinism (same seed must yield byte-identical geometry), and public boundary input validation with actionable error messages. Core src/ must not add runtime dependencies. Skip subjective style nits and visual shader taste calls.
+    - path: "src/agent-*.js"
+      instructions: |
+        Verify MCP security invariants: no arbitrary code execution, no remote asset URLs, and bounded counts and sizes on all inputs.
+    - path: "src/mcp*"
+      instructions: |
+        Verify MCP security invariants: no arbitrary code execution, no remote asset URLs, and bounded counts and sizes on all inputs.
+    - path: "packages/**"
+      instructions: |
+        Focus on correctness, memory/GPU resource cleanup, determinism, and public API input validation. Skip subjective style nitpicks.
+    - path: "tests/**"
+      instructions: |
+        Flag weakened assertions, skipped tests, or timing-sensitive flakiness.
+
+chat:
+  auto_reply: true
+  art: false
+
+knowledge_base:
+  code_guidelines:
+    enabled: true
+    filePatterns:
+      - "AGENTS.md"
+      - "CONTRIBUTING.md"
+      - ".claude/rules/**/*.md"
