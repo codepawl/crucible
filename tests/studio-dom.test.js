@@ -5470,11 +5470,6 @@ test('Studio does not open the setup on its own, and Skip and Done both mark it 
 
   ui.studio.setPreference('setupDone', false);
   ui.studio.openSetup();
-  setupButton(ui, 'Next').click();
-  setupButton(ui, 'Next').click();
-  setupButton(ui, 'Next').click();
-  setupButton(ui, 'Next').click();
-  setupButton(ui, 'Next').click();
   setupButton(ui, 'Done').click();
   assert.equal(ui.studio.setupDone, true);
 
@@ -5484,36 +5479,24 @@ test('Studio does not open the setup on its own, and Skip and Done both mark it 
   assert.equal(ui.studio.setupDone, true, 'Esc closes the dialog the same way');
 });
 
-test('the setup shows one group a page, with Back, Next and Done (#2847)', testContext => {
+test('the setup shows Theme, Keys and AI agent together on one page (#2847)', testContext => {
   const ui = mountStudio(testContext);
-  const groups = ui.root.querySelectorAll('.crucible-studio-setup-group');
-  const visibleTitles = () => groups.filter(group => !group.inert).map(group => group.children[0].textContent);
+  const sections = ui.root.querySelectorAll('.crucible-studio-setup-section');
   ui.studio.openSetup();
-  assert.deepEqual(visibleTitles(), ['Theme']);
-  assert.equal(setupButton(ui, 'Back').hidden, true);
-  assert.equal(setupButton(ui, 'Done').hidden, true);
-  setupButton(ui, 'Next').click();
-  assert.deepEqual(visibleTitles(), ['Performance']);
-  setupButton(ui, 'Next').click();
-  setupButton(ui, 'Next').click();
-  setupButton(ui, 'Next').click();
-  setupButton(ui, 'Next').click();
-  assert.deepEqual(visibleTitles(), ['Work with an AI agent']);
-  assert.equal(setupButton(ui, 'Next').hidden, true);
+  assert.deepEqual(sections.map(section => section.querySelector('h3').textContent), ['Theme', 'Keys', 'AI agent']);
+  assert.equal(ui.root.querySelectorAll('.crucible-studio-setup-step').length, 0);
+  assert.equal(setupButton(ui, 'Back'), undefined);
+  assert.equal(setupButton(ui, 'Next'), undefined);
   assert.equal(setupButton(ui, 'Done').hidden, false);
-  setupButton(ui, 'Back').click();
-  assert.deepEqual(visibleTitles(), ['Number pad']);
-  setupButton(ui, 'Back').click();
-  assert.deepEqual(visibleTitles(), ['Keys']);
   setupButton(ui, 'Skip').click();
 });
 
-test('openSetup takes no layout: one call shows the steps, whatever it is given (#2847)', testContext => {
+test('openSetup takes no layout: one call shows every quick setup section (#2847)', testContext => {
   const ui = mountStudio(testContext);
   assert.equal(ui.studio.openSetup.length, 0);
   ui.studio.openSetup({ layout: 'sheet' });
-  assert.equal(ui.root.querySelectorAll('.crucible-studio-setup-group').filter(group => !group.inert).length, 1);
-  assert.equal(setupButton(ui, 'Next').hidden, false);
+  assert.equal(ui.root.querySelectorAll('.crucible-studio-setup-section').length, 3);
+  assert.equal(setupButton(ui, 'Done').hidden, false);
   assert.equal(ui.root.querySelector('.crucible-studio-setup-dialog').dataset.layout, undefined);
 });
 
@@ -5528,15 +5511,11 @@ test('choosing a card in the setup applies at once and the cards show the curren
   assert.equal(setupCard(ui, 'theme', 'dark').parentNode.dataset.selected, 'true');
   assert.equal(setupCard(ui, 'theme', 'system').parentNode.dataset.selected, 'false');
 
-  const snap = setupCard(ui, 'moveSnapStep', 1);
-  snap.checked = true;
-  dispatch(snap, 'change');
-  assert.equal(ui.controller.interactionSettings.moveSnapStep, 1);
-  const sharp = setupCard(ui, 'performance', 'sharp');
-  sharp.checked = true;
-  dispatch(sharp, 'change');
-  assert.equal(ui.studio.preferences.performance, 'sharp');
-  assert.ok(setupCard(ui, 'performance', 'automatic'), 'Automatic is a card of its own');
+  const blender = setupCard(ui, 'keymap', 'blender');
+  blender.checked = true;
+  dispatch(blender, 'change');
+  assert.equal(ui.studio.preferences.keymap, 'blender');
+  assert.equal(setupCard(ui, 'keymap', 'blender').parentNode.dataset.selected, 'true');
 });
 
 test('the Help menu reopens the setup and the Agent group copies the same prompt as the Agent menu (#2847)', async testContext => {
@@ -5666,25 +5645,15 @@ test("without a host the AI agent step is one finished card for an agent of one'
   assert.ok(hasIcon(agentCards(ui)[0].querySelector('.crucible-studio-setup-agent-head')));
 });
 
-test('the AI agent step uses a different icon for each part: tab, both cards, sign in and copy (#3311)', testContext => {
+test('the AI agent section uses a different icon for each part: heading, both cards, sign in and copy (#3311)', testContext => {
   withHostAgent(testContext);
   const ui = mountStudio(testContext);
   ui.studio.openSetup();
-  const tabIcon = iconPathOf(ui.root.querySelectorAll('.crucible-studio-setup-step')[5]);
+  const headingIcon = iconPathOf(ui.root.querySelector('.crucible-studio-setup-dialog h2'));
   const cardIcons = agentCards(ui).map(card => iconPathOf(card.querySelector('.crucible-studio-setup-agent-head')));
   const signInIcon = iconPathOf(setupButton(ui, 'Sign in'));
   const copyIcon = iconPathOf(setupButton(ui, 'Copy prompt'));
-  assert.equal(new Set([tabIcon, ...cardIcons, signInIcon, copyIcon]).size, 5, 'five places, five icons');
-});
-
-test('the prompt and its copy button are one box, and a long prompt stays inside it (#3311)', testContext => {
-  const ui = mountStudio(testContext);
-  ui.studio.openSetup();
-  const box = ui.root.querySelector('.crucible-studio-setup-prompt-box');
-  assert.ok(box.querySelector('textarea.crucible-studio-setup-prompt'), 'the text is in the box');
-  assert.equal(setupButton(ui, 'Copy prompt').parentNode, box, 'the copy control sits on the box itself');
-  assert.match(STUDIO_CSS, /textarea\.crucible-studio-setup-prompt \{[^}]*overflow: auto;[^}]*overflow-wrap: anywhere;/, 'long text wraps or scrolls inside the box');
-  assert.match(STUDIO_CSS, /textarea\.crucible-studio-setup-prompt \{[^}]*max-block-size: 160px;/);
+  assert.equal(new Set([headingIcon, ...cardIcons, signInIcon, copyIcon]).size, 5, 'five places, five icons');
 });
 
 test('Reset in Settings keeps the setup marked done (#2847)', testContext => {
@@ -5696,17 +5665,11 @@ test('Reset in Settings keeps the setup marked done (#2847)', testContext => {
   assert.equal(ui.studio.setupDone, true);
 });
 
-test('the setup names its steps in a row, jumps between them and rests focus on the primary button (#2847)', testContext => {
+test('the setup rests initial focus on the dialog itself and keeps all three sections visible (#2847)', testContext => {
   const ui = mountStudio(testContext);
-  const stepNames = () => ui.root.querySelectorAll('.crucible-studio-setup-step').map(button => button.textContent);
   ui.studio.openSetup();
-  assert.deepEqual(stepNames(), ['Theme', 'Performance', 'Modelling', 'Keys', 'Number pad', 'AI agent']);
+  assert.deepEqual(ui.root.querySelectorAll('.crucible-studio-setup-section').map(section => section.querySelector('h3').textContent), ['Theme', 'Keys', 'AI agent']);
   assert.equal(ui.dom.document.activeElement, ui.root.querySelector('.crucible-studio-setup-dialog'), 'the dialog holds the focus, so no control starts with a ring');
-  const performanceStep = ui.root.querySelectorAll('.crucible-studio-setup-step')[1];
-  performanceStep.click();
-  assert.equal(performanceStep.getAttribute('aria-current'), 'step');
-  assert.equal(ui.root.querySelectorAll('.crucible-studio-setup-group').filter(group => !group.inert).length, 1);
-  ui.root.querySelectorAll('.crucible-studio-setup-step')[5].click();
   assert.equal(setupButton(ui, 'Done').hidden, false);
 });
 
@@ -5753,44 +5716,20 @@ test('the miniatures are built once, when the setup first opens, and the dialog 
   assert.ok(STUDIO_CSS.includes('.crucible-studio-miniature[data-half="left"]'));
 });
 
-test('every performance tier card and every modelling row carries an icon, and each step names its icon (#2847)', testContext => {
-  const ui = mountStudio(testContext);
-  ui.studio.openSetup();
-  for (const tier of ['automatic', 'light', 'balanced', 'sharp']) {
-    assert.ok(hasIcon(setupCard(ui, 'performance', tier).parentNode.querySelector('.crucible-studio-setup-card-name')), `the ${tier} tier has an icon`);
-  }
-  const tierIcons = ['automatic', 'light', 'balanced', 'sharp'].map(tier => setupCard(ui, 'performance', tier).parentNode.querySelector('.crucible-studio-icon path').getAttribute('d'));
-  assert.equal(new Set(tierIcons).size, 4, 'the four tiers have four different icons');
-  const rows = ui.root.querySelectorAll('.crucible-studio-setup-row');
-  assert.equal(rows.length, 4);
-  rows.forEach(row => assert.ok(hasIcon(row.querySelector('.crucible-studio-setup-row-label')), 'a modelling row has an icon on its label'));
-  ui.root.querySelectorAll('.crucible-studio-setup-step').forEach(step => assert.ok(hasIcon(step), 'a step has an icon'));
-  ['build', 'look', 'animate'].forEach(workspace => assert.ok(hasIcon(setupCard(ui, 'startWorkspace', workspace).parentNode), `the ${workspace} chip has an icon`));
-  agentCards(ui).forEach(card => assert.ok(hasIcon(card.querySelector('.crucible-studio-setup-agent-head')), 'each card of the agent step has an icon on its title'));
-});
-
-test('each tier card shows its pixel ratio and anti-aliasing on this screen, and Automatic names the tier it took instead of repeating its numbers (#2847)', testContext => {
+test('the setup shows the automatic graphics tier and hardware summary in the footer (#2847)', testContext => {
   const ui = mountStudio(testContext);
   ui.dom.document.defaultView.devicePixelRatio = 1;
   ui.studio.openSetup();
-  const facts = card => card.querySelectorAll('.crucible-studio-setup-fact').map(fact => fact.textContent);
-  const cardOf = value => setupCard(ui, 'performance', value).parentNode;
-  assert.deepEqual(facts(cardOf('light')), ['0.75x', 'AA 2x']);
-  assert.deepEqual(facts(cardOf('balanced')), ['1x', 'AA 2x']);
-  assert.deepEqual(facts(cardOf('sharp')), ['1x', 'AA 4x']);
-  assert.deepEqual(facts(cardOf('automatic')), [], 'Automatic repeats no numbers');
-  assert.equal(cardOf('automatic').querySelector('.crucible-studio-setup-facts').textContent, 'Balanced on this machine');
-  assert.equal(ui.root.querySelectorAll('.crucible-studio-setup-pick').length, 0, 'no dot marks a tier card');
-  assert.equal(cardOf('automatic').querySelector('.crucible-studio-setup-card-detail').textContent, 'Hardware not reported');
-  assert.equal(cardOf('automatic').querySelector('.crucible-studio-setup-card-detail').title, 'Hardware not reported');
+  const hardwareNote = ui.root.querySelector('.crucible-studio-setup-hardware');
+  assert.equal(hardwareNote.textContent, 'Auto graphics: Balanced');
+  assert.equal(hardwareNote.title, 'Hardware not reported');
+  assert.equal(ui.root.querySelectorAll('.crucible-studio-setup-pick').length, 0, 'no dot marks a card');
+  agentCards(ui).forEach(card => assert.ok(hasIcon(card.querySelector('.crucible-studio-setup-agent-head')), 'each card of the agent section has an icon on its title'));
 });
 
-test('the agent step shows the prompt and the copy button says Copied with a check once it is on the clipboard (#2847)', async testContext => {
+test('the agent section copies the prompt cleanly and says Copied with a check once it is on the clipboard (#2847)', async testContext => {
   const ui = mountStudio(testContext);
   ui.studio.openSetup();
-  const prompt = ui.root.querySelector('.crucible-studio-setup-prompt');
-  assert.equal(prompt.readOnly, true);
-  assert.match(prompt.value, /Edit Crucible scene/);
   const copyButton = setupButton(ui, 'Copy prompt');
   const copyIcon = iconPathOf(copyButton);
   copyButton.click();
@@ -5798,7 +5737,7 @@ test('the agent step shows the prompt and the copy button says Copied with a che
   const copied = setupButton(ui, 'Copied');
   assert.ok(copied, 'the button shows Copied');
   assert.notEqual(iconPathOf(copied), copyIcon, 'with a check mark instead of the copy icon');
-  assert.equal(ui.dom.clipboardTexts[0], prompt.value);
+  assert.match(ui.dom.clipboardTexts[0], /Edit Crucible scene/);
   assert.equal(ui.status(), '', 'the button says it, so no status toast says it again (#3311)');
 });
 
@@ -5927,11 +5866,9 @@ test('Settings has a Keys row with Crucible, Blender, Maya and Cinema 4D', testC
   assert.equal(control.value, 'crucible');
 });
 
-test('the setup has a Keys step after Modelling with a card per program, each with its logo and its real keys', testContext => {
+test('the Keys section holds a card per program, each with its logo and its real keys', testContext => {
   const ui = mountStudio(testContext);
   ui.studio.openSetup();
-  const names = ui.root.querySelectorAll('.crucible-studio-setup-step').map(button => button.textContent);
-  assert.deepEqual(names.slice(2, 6), ['Modelling', 'Keys', 'Number pad', 'AI agent']);
   const expectedKeys = { crucible: ['G', 'R', 'S', 'F'], blender: ['G', 'R', 'S', 'F'], maya: ['W', 'E', 'R', 'F'], cinema4d: ['E', 'R', 'T', 'O'] };
   const expectedLabels = { crucible: 'Crucible', blender: 'Blender', maya: 'Maya', cinema4d: 'Cinema 4D' };
   for (const [preset, keys] of Object.entries(expectedKeys)) {

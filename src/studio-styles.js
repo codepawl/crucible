@@ -2678,9 +2678,31 @@ ${STUDIO_PROPERTY_PANELS_CSS}
   .crucible-studio dialog button.crucible-studio-settings-section span { display: none; }
 }
 .crucible-studio dialog.crucible-studio-setup-dialog {
-  width: min(780px, calc(100vw - 32px));
+  position: relative;
+  overflow: hidden;
+  width: min(620px, calc(100vw - 32px));
   max-block-size: calc(100vh - 48px);
   border: 1px solid var(--studio-border);
+  border-radius: 16px;
+}
+.crucible-studio dialog.crucible-studio-setup-dialog::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  block-size: 96px;
+  pointer-events: none;
+  z-index: 0;
+  background-image:
+    radial-gradient(circle, color-mix(in srgb, var(--studio-accent) 26%, transparent) 1.25px, transparent 1.35px),
+    radial-gradient(circle, color-mix(in srgb, #fc9132 18%, transparent) 1.25px, transparent 1.35px);
+  background-size: 8px 8px;
+  background-position: 0 0, 4px 4px;
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, rgb(0 0 0 / 35%) 55%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0%, rgb(0 0 0 / 35%) 55%, transparent 100%);
+}
+.crucible-studio dialog.crucible-studio-setup-dialog > * {
+  position: relative;
+  z-index: 1;
 }
 .crucible-studio dialog.crucible-studio-setup-dialog:focus { outline: none; }
 .crucible-studio dialog.crucible-studio-setup-dialog[open] {
@@ -2689,23 +2711,19 @@ ${STUDIO_PROPERTY_PANELS_CSS}
   gap: var(--studio-space-16);
   padding: var(--studio-space-24);
 }
-.crucible-studio dialog.crucible-studio-setup-dialog h2 { margin: 0; }
-.crucible-studio-setup-steps {
-  display: flex;
-  flex-wrap: wrap;
+.crucible-studio-setup-header {
+  display: grid;
   gap: var(--studio-space-4);
-  margin-inline-start: calc(var(--studio-space-8) * -1);
 }
-.crucible-studio dialog button.crucible-studio-setup-step {
-  padding-inline: var(--studio-space-8);
-  background: transparent;
+.crucible-studio dialog.crucible-studio-setup-dialog h2 {
+  margin: 0;
+  font-family: var(--studio-font-heading);
+  letter-spacing: -0.02em;
+}
+.crucible-studio-setup-subtitle {
+  margin: 0;
   color: var(--studio-muted);
-  font-weight: 600;
-}
-/* The step you are on is told apart by its text colour and a soft fill, not by weight, so no label changes width. */
-.crucible-studio dialog button.crucible-studio-setup-step[data-current="true"] {
-  background: color-mix(in srgb, var(--studio-text) 8%, transparent);
-  color: var(--studio-text);
+  font-size: 12px;
 }
 .crucible-studio-setup-body {
   flex: 1 1 auto;
@@ -2718,40 +2736,33 @@ ${STUDIO_PROPERTY_PANELS_CSS}
   scrollbar-width: thin;
   scrollbar-color: var(--studio-muted) transparent;
 }
-.crucible-studio-setup-group {
+.crucible-studio-setup-section {
   display: grid;
-  gap: var(--studio-space-16);
+  gap: var(--studio-space-12);
 }
-/* Every step shares one grid cell, so the dialog takes the height of the tallest step and never jumps. A step that is not
-   shown is invisible and inert, not removed. A step with one block (the theme cards, the tiers, the prompt) fills the cell. */
-.crucible-studio-setup-body { grid-template-columns: minmax(0, 1fr); }
-.crucible-studio-setup-group {
-  grid-area: 1 / 1;
-  align-content: start;
+.crucible-studio dialog .crucible-studio-setup-section h3 {
+  margin: 0;
+  color: var(--studio-muted);
+  font-size: 12px;
+  font-weight: 600;
 }
-.crucible-studio-setup-group[data-fill="true"] { grid-template-rows: minmax(0, 1fr); }
-.crucible-studio-setup-group[inert] { visibility: hidden; }
-/* The step row names the step, so a heading would say it twice. */
-.crucible-studio dialog .crucible-studio-setup-group h3 { display: none; }
 .crucible-studio-setup-cards {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   align-items: start;
-  gap: var(--studio-space-16);
+  gap: var(--studio-space-8);
 }
-/* A card has one inset on all four sides. Its groups (logo and name, the keys, the numbers) sit one step apart, wider than
-   the 8px inside a group, and its content fills the width, so the right inset is the same as the left. */
 .crucible-studio-setup-card {
   position: relative;
   display: grid;
   align-content: start;
   justify-items: stretch;
-  gap: var(--studio-space-16);
+  gap: var(--studio-space-8);
   min-inline-size: 0;
-  padding: var(--studio-space-16);
+  padding: var(--studio-space-12);
   border: 1px solid var(--studio-border);
   border-radius: 10px;
-  background: color-mix(in srgb, var(--studio-text) 6%, transparent);
+  background: var(--studio-surface, color-mix(in srgb, var(--studio-text) 6%, transparent));
   cursor: pointer;
 }
 .crucible-studio-setup-card input {
@@ -2767,57 +2778,37 @@ ${STUDIO_PROPERTY_PANELS_CSS}
   border-color: var(--studio-text);
   box-shadow: inset 0 0 0 1px var(--studio-text);
 }
-/* Keyboard focus is one ring that takes the selected border's place, never a second ring beside it. */
 .crucible-studio-setup-card:has(input:focus-visible) {
   border-color: var(--studio-accent);
   box-shadow: inset 0 0 0 1px var(--studio-accent);
 }
 .crucible-studio-setup-card-name {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: var(--studio-space-4);
+  min-inline-size: 0;
   max-inline-size: 100%;
   padding-inline-end: var(--studio-space-24);
 }
-.crucible-studio-setup-card-label { font-weight: 600; }
-.crucible-studio-setup-card-name > .crucible-studio-icon { align-self: center; }
-/* A tier card is tall, so its icon is the picture of the tier: large, above the name. */
-.crucible-studio-setup-cards-wide .crucible-studio-setup-card-name,
-.crucible-studio-setup-cards-keys .crucible-studio-setup-card-name {
-  flex-direction: column;
-  align-items: start;
-  gap: var(--studio-space-8);
-}
-.crucible-studio-setup-cards-wide .crucible-studio-setup-card-name > .crucible-studio-icon,
-.crucible-studio-setup-cards-keys .crucible-studio-setup-card-name > .crucible-studio-icon {
-  align-self: start;
-  inline-size: 44px;
-  block-size: 44px;
-}
-.crucible-studio-setup-cards-wide .crucible-studio-setup-card-detail { white-space: normal; }
-.crucible-studio-setup-card-detail {
-  inline-size: 100%;
-  overflow: hidden;
-  color: var(--studio-muted);
-  font-size: 11.5px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.crucible-studio-setup-facts {
-  display: flex;
-  gap: var(--studio-space-12);
-  font-family: var(--studio-font-heading);
-  font-size: 15px;
+.crucible-studio-setup-card-label {
+  font-size: 12.5px;
   font-weight: 600;
-  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.crucible-studio-setup-card-name > .crucible-studio-icon {
+  flex: none;
+  inline-size: 16px;
+  block-size: 16px;
 }
 .crucible-studio-setup-check {
   position: absolute;
-  inset-block-start: var(--studio-space-16);
-  inset-inline-end: var(--studio-space-16);
+  inset-block-start: var(--studio-space-12);
+  inset-inline-end: var(--studio-space-12);
   display: none;
-  inline-size: 18px;
-  block-size: 18px;
+  inline-size: 16px;
+  block-size: 16px;
   place-items: center;
   border-radius: 999px;
   background: var(--studio-text);
@@ -2825,24 +2816,14 @@ ${STUDIO_PROPERTY_PANELS_CSS}
 }
 .crucible-studio-setup-card[data-selected="true"] .crucible-studio-setup-check { display: grid; }
 .crucible-studio-setup-check .crucible-studio-icon {
-  inline-size: 12px;
-  block-size: 12px;
+  inline-size: 10px;
+  block-size: 10px;
   stroke-width: 2.4;
 }
-/* The three theme cards fill the row. Each card holds a miniature of the real Studio at the real window's proportions. */
-.crucible-studio-setup-cards-theme {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-.crucible-studio-setup-cards-theme .crucible-studio-setup-card { justify-items: stretch; }
-/* The tick sits beside the label under the miniature, the same place on every card, never over a half that may be dark. */
 .crucible-studio-setup-cards-theme .crucible-studio-setup-check {
   inset-block-start: auto;
-  inset-block-end: var(--studio-space-16);
+  inset-block-end: var(--studio-space-12);
 }
-/* The miniature is a Studio root laid out at 960 by 600 pixels and scaled to the card's width, so every proportion is the
-   real one. It is a root of its own with a forced theme, so its tokens resolve again on that element and it shows its
-   own theme whatever theme the Studio around the dialog is in. The outer border takes the dialog's theme, so Light stays
-   visible on a light dialog and Dark on a dark one. The fixed scale is the fallback for a browser without typed arithmetic. */
 .crucible-studio-setup-preview {
   position: relative;
   display: block;
@@ -2863,206 +2844,159 @@ ${STUDIO_PROPERTY_PANELS_CSS}
   min-block-size: 0;
   --studio-side-width: 284px;
   transform-origin: 0 0;
-  scale: 0.22;
+  scale: 0.16;
   scale: calc(100cqw / 960px);
 }
 .crucible-studio-miniature[data-half="left"] { clip-path: inset(0 50% 0 0); }
 .crucible-studio-miniature[data-half="right"] { clip-path: inset(0 0 0 50%); }
-.crucible-studio-setup-cards-wide {
+.crucible-studio-setup-cards-keys {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
-.crucible-studio-setup-cards-keys {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-/* The key caps of a keymap card: each tool's icon over its key, the same four in every card so the rows compare. */
 .crucible-studio-setup-keycaps {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--studio-space-8);
+  min-inline-size: 0;
+  gap: var(--studio-space-4);
 }
 .crucible-studio-setup-keycap {
   display: grid;
   justify-items: center;
-  gap: var(--studio-space-8);
+  gap: var(--studio-space-4);
   color: var(--studio-text);
 }
 .crucible-studio-setup-keycap > .crucible-studio-icon {
-  inline-size: 18px;
-  block-size: 18px;
+  inline-size: 12px;
+  block-size: 12px;
+  color: var(--studio-muted);
 }
-.crucible-studio .crucible-studio-setup-keycap kbd {
+.crucible-studio .crucible-studio-setup-keycap kbd,
+.crucible-studio .crucible-studio-setup-numpad-key kbd {
   box-sizing: border-box;
-  inline-size: 100%;
-  padding: var(--studio-space-12) 0;
+  padding: var(--studio-space-4);
   border: 1px solid var(--studio-border);
   border-radius: 6px;
   background: var(--studio-bg);
   color: var(--studio-text);
-  font-family: var(--studio-font);
-  font-size: 16px;
+  font-family: var(--studio-font-mono);
+  font-size: 11px;
   font-weight: 600;
-  line-height: 1.2;
+  line-height: 1.1;
   text-align: center;
 }
-.crucible-studio-setup-row {
-  display: grid;
-  grid-template-columns: 120px minmax(0, 1fr);
-  align-items: start;
+.crucible-studio .crucible-studio-setup-keycap kbd { inline-size: 100%; }
+.crucible-studio-setup-numpad-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: var(--studio-space-12);
+  padding: var(--studio-space-12);
+  border: 1px solid var(--studio-border);
+  border-radius: 10px;
+  background: var(--studio-surface, color-mix(in srgb, var(--studio-text) 6%, transparent));
 }
-.crucible-studio-setup-row-label {
-  display: flex;
-  align-items: center;
-  gap: var(--studio-space-8);
-  min-block-size: 36px;
-}
-/* One chip grid for every row: six equal columns, each row starting at the first, so a row is one line and the
-   columns line up from row to row. The tick has a box of its own after the label in every chip, selected or not and
-   only transparent when not (visibility would show through a hidden step), so a chip never changes width and the label and tick keep one even gap. */
-.crucible-studio-setup-chips {
+.crucible-studio-setup-numpad-info {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: var(--studio-space-8);
+  min-inline-size: 0;
+}
+.crucible-studio-setup-numpad-title {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.crucible-studio-setup-numpad-keys {
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--studio-space-8);
 }
-.crucible-studio-setup-chips .crucible-studio-setup-card {
-  display: flex;
+.crucible-studio-setup-numpad-key {
+  display: inline-flex;
   align-items: center;
-  justify-content: center;
   gap: var(--studio-space-4);
-  block-size: 36px;
-  padding: 0 var(--studio-space-8);
 }
-.crucible-studio-setup-chips .crucible-studio-setup-card-name { padding-inline-end: 0; }
-.crucible-studio-setup-chips .crucible-studio-setup-card-label { font-weight: 500; }
-.crucible-studio-setup-chips .crucible-studio-setup-check {
-  position: static;
-  display: grid;
-  flex: none;
-  inline-size: 12px;
-  block-size: 12px;
-  opacity: 0;
+.crucible-studio-setup-numpad-name {
+  color: var(--studio-muted);
+  font-size: 11.5px;
 }
-.crucible-studio-setup-chips .crucible-studio-setup-card[data-selected="true"] .crucible-studio-setup-check { opacity: 1; }
-/* A handle chip carries a dot and a workspace chip an icon beside the name and the tick, which one column cannot hold, so they take two. */
-.crucible-studio-setup-chips .crucible-studio-setup-card:has(.crucible-studio-setup-handle),
-.crucible-studio-setup-chips .crucible-studio-setup-card:has(.crucible-studio-setup-card-name > .crucible-studio-icon) { grid-column: span 2; }
-.crucible-studio-setup-chips .crucible-studio-setup-check .crucible-studio-icon {
-  inline-size: 9px;
-  block-size: 9px;
-}
-/* The dot sits in a box of one size, so the labels of the three sizes share a baseline. */
-.crucible-studio-setup-handle {
-  display: grid;
-  place-items: center;
-  flex: none;
-  inline-size: 18px;
-  block-size: 18px;
-}
-.crucible-studio-setup-handle::before {
-  content: "";
-  border-radius: 999px;
-  background: var(--studio-text);
-}
-.crucible-studio-setup-handle[data-size="small"]::before { inline-size: 8px; block-size: 8px; }
-.crucible-studio-setup-handle[data-size="medium"]::before { inline-size: 12px; block-size: 12px; }
-.crucible-studio-setup-handle[data-size="large"]::before { inline-size: 18px; block-size: 18px; }
-/* The AI agent step is one or two cards 24px apart, twice the 12px inside a card. A card has one inset on all
-   four sides and a head row: its icon, its title and, for the built-in AI, its one control. The own agent's one action, the copy
-   button, sits on the prompt box, so the text and the way to copy it are one thing. */
 .crucible-studio-setup-agent {
   display: grid;
-  align-content: start;
-  gap: var(--studio-space-24);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
+  gap: var(--studio-space-8);
+}
+.crucible-studio-setup-agent[data-count="1"] {
+  grid-template-columns: minmax(0, 1fr);
 }
 .crucible-studio-setup-agent-card {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--studio-space-12);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--studio-space-8);
   min-inline-size: 0;
-  padding: var(--studio-space-16);
+  padding: var(--studio-space-12);
+  border: 1px solid var(--studio-border);
   border-radius: 10px;
-  box-shadow: inset 0 0 0 1px var(--studio-border);
-  background: color-mix(in srgb, var(--studio-text) 6%, transparent);
+  background: var(--studio-surface, color-mix(in srgb, var(--studio-text) 6%, transparent));
 }
-/* The card's own button is a button on the card: the dialog's 7% wash is as light as the card, so it takes the prompt box's
-   fill and a muted outline, which stay clear of the card in both themes. */
 .crucible-studio dialog .crucible-studio-setup-agent-card button {
-  border: 1px solid var(--studio-muted);
+  flex: none;
+  border: 1px solid var(--studio-border);
   background: var(--studio-bg);
   color: var(--studio-text);
+  padding: var(--studio-space-4) var(--studio-space-12);
 }
 .crucible-studio-setup-agent-head {
   display: flex;
   align-items: center;
   gap: var(--studio-space-8);
+  min-inline-size: 0;
 }
 .crucible-studio-setup-agent-head > .crucible-studio-icon {
   flex: none;
-  inline-size: 20px;
-  block-size: 20px;
+  inline-size: 18px;
+  block-size: 18px;
 }
 .crucible-studio-setup-agent-title {
-  flex: none;
+  font-size: 12.5px;
   font-weight: 600;
   white-space: nowrap;
-  line-height: 20px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .crucible-studio-setup-sign-in {
   display: inline-flex;
-  margin-inline-start: auto;
+  flex: none;
   align-items: center;
   gap: var(--studio-space-8);
   min-inline-size: 0;
 }
-/* The signed-in status keeps the height of the button it replaces, so the card does not shrink at the moment of signing in. */
 .crucible-studio-setup-sign-in[data-state="signed-in"] {
-  min-block-size: 32px;
+  min-block-size: 28px;
+  font-size: 12px;
   font-weight: 600;
 }
 .crucible-studio-setup-sign-in[data-state="signed-in"] > .crucible-studio-icon {
   flex: none;
-  /* Mixed toward the text colour, so the mark stays clear on the pale card of the light theme. */
   color: color-mix(in srgb, var(--studio-ok) 60%, var(--studio-text));
 }
 .crucible-studio-setup-sign-in[data-state="signed-in"] > span {
   min-inline-size: 0;
+  max-inline-size: 120px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.crucible-studio-setup-prompt-box {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start;
-  gap: var(--studio-space-12);
-  padding: var(--studio-space-12);
-  border: 1px solid var(--studio-border);
-  border-radius: 6px;
-  background: var(--studio-bg);
+.crucible-studio-setup-actions {
+  align-items: center;
 }
-.crucible-studio-setup-prompt-box > button { inline-size: 10em; }
-@media (max-width: 520px) {
-  .crucible-studio-setup-prompt-box { grid-template-columns: minmax(0, 1fr); }
-  .crucible-studio-setup-prompt-box > button { justify-self: start; }
+.crucible-studio-setup-hardware {
+  margin-inline-end: auto;
+  color: var(--studio-muted);
+  font-size: 11.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.crucible-studio textarea.crucible-studio-setup-prompt {
-  inline-size: 100%;
-  field-sizing: content;
-  max-block-size: 160px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--studio-text);
-  font-family: var(--studio-font-mono);
-  font-size: 12px;
-  line-height: 1.5;
-  overflow: auto;
-  overflow-wrap: anywhere;
-  resize: none;
-}
-.crucible-studio-setup-actions { align-items: center; margin-top: 10px; }
 .crucible-studio dialog button.crucible-studio-setup-skip {
-  margin-inline: -11px auto;
   background: transparent;
   color: var(--studio-text);
 }

@@ -1,9 +1,7 @@
-// The first-run setup dialog: five steps of choice cards (theme, performance, modelling, keys, working with an agent) that
-// change the live Studio behind it, one step a page. It is built from the preferences Studio already keeps, so nothing
-// here is saved anywhere new.
+// The first-run setup dialog: one compact page of the essentials (theme, keymap and number pad views, and connecting an AI
+// agent) that updates the live Studio behind it. Graphics quality starts at Automatic; everything else lives in Settings.
 import { STUDIO_ACTION_ICONS } from './studio-icons.js';
 import { KEYMAP_PRESET_IDS, KEYMAP_PRESETS, keyLabel, resolveKeymapPreset } from './studio-keymap.js';
-import { createKeyboardDrawing } from './studio-numpad.js';
 import { STUDIO_PREFERENCE_CHOICES } from './studio-preferences.js';
 import { STUDIO_TOOLS } from './studio-templates.js';
 
@@ -11,20 +9,6 @@ const THEME_CHOICES = Object.freeze([
   { value: 'system', label: 'System' },
   { value: 'light', label: 'Light' },
   { value: 'dark', label: 'Dark' },
-]);
-
-const PERFORMANCE_CHOICES = Object.freeze([
-  { value: 'automatic', label: 'Automatic', icon: 'tierAutomatic' },
-  { value: 'light', label: 'Light', icon: 'tierLight' },
-  { value: 'balanced', label: 'Balanced', icon: 'tierBalanced' },
-  { value: 'sharp', label: 'Sharp', icon: 'tierSharp' },
-]);
-
-const MODELLING_ROWS = Object.freeze([
-  { name: 'moveSnapStep', label: 'Move snap', icon: 'translate', describe: value => `${value} m` },
-  { name: 'rotateSnapDegrees', label: 'Rotate snap', icon: 'rotate', describe: value => `${value}°` },
-  { name: 'gizmoSize', label: 'Handle size', icon: 'handle', describe: capitalize },
-  { name: 'startWorkspace', label: 'Open in', icon: 'panels', describe: capitalize },
 ]);
 
 // Each keymap shows the logo of the program whose keys it follows and four of its real keys: the three tools and Frame.
@@ -35,19 +19,12 @@ const KEYMAP_SAMPLE_KEYS = Object.freeze([
   { icon: 'scale', actionId: 'tool.scale' },
   { icon: 'frame', actionId: 'view.frame' },
 ]);
-const NUMPAD_CHOICES = Object.freeze([
-  { value: true, label: 'With number pad' },
-  { value: false, label: 'Without number pad' },
-]);
 const NUMPAD_VIEW_SAMPLE_KEYS = Object.freeze([
   { label: 'Front view', actionId: 'view.front' },
   { label: 'Right view', actionId: 'view.right' },
   { label: 'Top view', actionId: 'view.top' },
   { label: 'Proj. mode', actionId: 'view.projection' },
 ]);
-
-// The icons Studio's own workspace tabs use, so a chip shows the workspace it opens.
-const WORKSPACE_ICONS = Object.freeze({ build: 'node', look: 'material', animate: 'play' });
 
 // What the rail of a miniature holds, grouped as the real rail groups them: the tools, the scene edits, the switches.
 const MINIATURE_RAIL_GROUPS = Object.freeze([STUDIO_TOOLS, ['add', 'undo', 'redo'], ['grid', 'panels']]);
@@ -56,10 +33,6 @@ let setupInstanceCount = 0;
 
 function capitalize(word) {
   return word[0].toUpperCase() + word.slice(1);
-}
-
-function formatRatio(pixelRatio) {
-  return `${Number(pixelRatio.toFixed(2))}x`;
 }
 
 /**
@@ -127,13 +100,10 @@ function fillThemePreview(documentReference, createElement, createIcon, preview,
 }
 
 /**
- * The AI agent step is one or two cards, each with its own icon and title: the host's built-in AI, only when the page runs
- * inside a host that offers it (the desktop app), and an agent of one's own, whose prompt and copy button are one box.
- * builtInAgent is { isSignedIn(), signIn() }, both async; signIn resolves to { signedIn }. A host may also offer
- * account.get(), which resolves to { signedIn, name?, email? } and says who is signed in; without it isSignedIn() decides.
- * Nothing forces either: Skip still closes the setup, and the prompt stays the free route.
+ * The AI agent section holds one or two compact cards: the host's built-in AI (only when the desktop host offers it)
+ * and your own MCP-connected agent with a one-click prompt copy button. Nothing blocks entering the viewport.
  */
-function createAgentCard(documentReference, createElement, createIcon, { titleId, iconName, title, control = null, content = [] }) {
+function createAgentCard(documentReference, createElement, createIcon, { titleId, iconName, title, control = null, action = null }) {
   return createElement(
     documentReference,
     'div',
@@ -144,9 +114,9 @@ function createAgentCard(documentReference, createElement, createIcon, { titleId
       { className: 'crucible-studio-setup-agent-head' },
       createIcon(documentReference, iconName),
       createElement(documentReference, 'span', { id: titleId, className: 'crucible-studio-setup-agent-title', textContent: title }),
-      ...(control ? [control] : []),
     ),
-    ...content,
+    ...(control ? [control] : []),
+    ...(action ? [action] : []),
   );
 }
 
@@ -204,8 +174,6 @@ export function createStudioSetup({
   readPreferences,
   changePreferences,
   describeHardware,
-  viewportSettingsForTier,
-  agentPromptText,
   copyAgentPrompt,
   builtInAgent,
   account,
@@ -214,12 +182,10 @@ export function createStudioSetup({
   setupInstanceCount += 1;
   const instanceId = setupInstanceCount;
   const radios = [];
-  let stepIndex = 0;
   let previewsFilled = false;
   const themePreviews = [];
 
-  // One radio per card, so the arrow keys, Tab and a screen reader work without any script. The radio sits invisibly
-  // over the card; the card shows a check mark when chosen, so the choice is never shown by colour alone.
+  // One radio per card, so the arrow keys, Tab and a screen reader work natively.
   function createChoiceCard({ groupName, preferenceName, value, preview, iconName, label, details = [] }) {
     const radio = createElement(documentReference, 'input', { type: 'radio', name: `crucible-studio-setup-${instanceId}-${groupName}`, value: String(value) });
     radio.dataset.setup = preferenceName;
@@ -265,54 +231,7 @@ export function createStudioSetup({
     return createChoiceCard({ groupName: 'theme', preferenceName: 'theme', value, label, preview });
   });
 
-  // Each tier card shows what the tier gives on this screen: the pixel ratio and the anti-aliasing samples.
-  const performanceFacts = [];
-  function createFacts(tier) {
-    const ratio = createElement(documentReference, 'span', { className: 'crucible-studio-setup-fact' });
-    const antiAliasing = createElement(documentReference, 'span', { className: 'crucible-studio-setup-fact' });
-    performanceFacts.push({ tier, ratio, antiAliasing });
-    return createElement(documentReference, 'span', { className: 'crucible-studio-setup-facts' }, ratio, antiAliasing);
-  }
-  // Automatic gives no numbers of its own: it names the tier it picks here and the hardware that decided it.
-  const automaticPick = createElement(documentReference, 'span', { className: 'crucible-studio-setup-facts' });
-  const hardwareLine = createElement(documentReference, 'span', { className: 'crucible-studio-setup-card-detail' });
-  const performanceCards = PERFORMANCE_CHOICES.map(({ value, label, icon }) => {
-    const automatic = value === 'automatic';
-    return createChoiceCard({
-      groupName: 'performance',
-      preferenceName: 'performance',
-      value,
-      label,
-      iconName: icon,
-      details: automatic ? [automaticPick, hardwareLine] : [createFacts(value)],
-    });
-  });
-
-  const modellingRows = MODELLING_ROWS.map(({ name, label, icon, describe }) => {
-    const cards = STUDIO_PREFERENCE_CHOICES[name].map(value => createChoiceCard({
-      groupName: name,
-      preferenceName: name,
-      value,
-      label: describe(value),
-      iconName: name === 'startWorkspace' ? WORKSPACE_ICONS[value] : null,
-      preview: name === 'gizmoSize' ? createElement(documentReference, 'span', { className: 'crucible-studio-setup-handle', dataset: { size: value } }) : null,
-    }));
-    return createElement(
-      documentReference,
-      'div',
-      { className: 'crucible-studio-setup-row' },
-      createElement(
-        documentReference,
-        'span',
-        { className: 'crucible-studio-setup-row-label' },
-        createIcon(documentReference, icon),
-        createElement(documentReference, 'span', { textContent: label }),
-      ),
-      createCardGroup(label, cards, 'crucible-studio-setup-chips'),
-    );
-  });
-
-  // Each key cap is read from the resolved keymap, so a card never shows a key the preset does not have.
+  // Compact keymap cards: each key cap is read from the resolved keymap.
   function createKeycaps(presetId) {
     const presetKeymap = resolveKeymapPreset(presetId);
     return createElement(
@@ -337,49 +256,52 @@ export function createStudioSetup({
     details: [createKeycaps(presetId)],
   }));
 
-  const numberPadKeycaps = [];
-  function createNumberPadPreview(withNumberPad) {
-    const preview = createElement(documentReference, 'span', {
-      className: 'crucible-studio-setup-preview crucible-studio-setup-keyboard-preview',
-      attributes: { 'aria-hidden': 'true' },
-    });
-    preview.inert = true;
-    preview.append(createKeyboardDrawing(documentReference, withNumberPad));
-    return preview;
-  }
-  function createNumberPadKeycaps(withNumberPad) {
-    const keycaps = NUMPAD_VIEW_SAMPLE_KEYS.map(({ label, actionId }) => {
-      const cap = createElement(documentReference, 'kbd');
-      return {
-        actionId,
+  // Number pad view keys inline toggle + live view key caps.
+  const numberPadTitleId = `crucible-studio-setup-${instanceId}-numpad`;
+  const numberPadPreviewKeys = NUMPAD_VIEW_SAMPLE_KEYS.map(({ label, actionId }) => {
+    const cap = createElement(documentReference, 'kbd');
+    return {
+      actionId,
+      cap,
+      element: createElement(
+        documentReference,
+        'span',
+        { className: 'crucible-studio-setup-numpad-key' },
+        createElement(documentReference, 'span', { className: 'crucible-studio-setup-numpad-name', textContent: label }),
         cap,
-        element: createElement(
-          documentReference,
-          'span',
-          { className: 'crucible-studio-setup-keycap' },
-          createElement(documentReference, 'span', { className: 'crucible-studio-setup-keycap-name', textContent: label }),
-          cap,
-        ),
-      };
-    });
-    numberPadKeycaps.push({ withNumberPad, keycaps });
-    return createElement(documentReference, 'span', { className: 'crucible-studio-setup-keycaps' }, ...keycaps.map(item => item.element));
-  }
-  const numberPadCards = NUMPAD_CHOICES.map(({ value, label }) => createChoiceCard({
-    groupName: 'numberPad',
-    preferenceName: 'numberPad',
-    value,
-    label,
-    details: [createNumberPadPreview(value), createNumberPadKeycaps(value)],
-  }));
-
-  // The agent step shows the prompt itself, and the copy button sits on the same box.
-  const promptBlock = createElement(documentReference, 'textarea', {
-    className: 'crucible-studio-setup-prompt',
-    readOnly: true,
-    rows: 5,
-    attributes: { 'aria-label': 'Prompt for the agent' },
+      ),
+    };
   });
+  const numberPadSwitch = createElement(
+    documentReference,
+    'button',
+    {
+      type: 'button',
+      className: 'crucible-studio-switch',
+      dataset: { setup: 'numberPad' },
+      attributes: { role: 'switch', 'aria-checked': 'false', 'aria-labelledby': numberPadTitleId },
+    },
+    createElement(documentReference, 'span', { className: 'crucible-studio-switch-knob' }),
+  );
+  numberPadSwitch.addEventListener('click', () => {
+    const nextValue = !readPreferences().numberPad;
+    changePreferences({ numberPad: nextValue });
+  });
+  const numberPadRow = createElement(
+    documentReference,
+    'div',
+    { className: 'crucible-studio-setup-numpad-row' },
+    createElement(
+      documentReference,
+      'div',
+      { className: 'crucible-studio-setup-numpad-info' },
+      createElement(documentReference, 'span', { id: numberPadTitleId, className: 'crucible-studio-setup-numpad-title', textContent: 'Number pad view keys' }),
+      createElement(documentReference, 'span', { className: 'crucible-studio-setup-numpad-keys' }, ...numberPadPreviewKeys.map(item => item.element)),
+    ),
+    numberPadSwitch,
+  );
+
+  // One-click prompt copy for any local MCP client.
   const copyPromptButton = createElement(documentReference, 'button', { type: 'button', className: 'crucible-studio-setup-action' });
   function showCopied(copied) {
     copyPromptButton.replaceChildren(
@@ -389,7 +311,6 @@ export function createStudioSetup({
   }
   showCopied(false);
   copyPromptButton.addEventListener('click', async () => {
-    // The button shows Copied itself, so the status toast would say it twice.
     showCopied(await copyAgentPrompt({ announceResult: false }));
   });
   const builtInCard = builtInAgent
@@ -404,106 +325,64 @@ export function createStudioSetup({
     titleId: `crucible-studio-setup-${instanceId}-own-agent`,
     iconName: 'code',
     title: 'Your own agent',
-    content: [createElement(documentReference, 'div', { className: 'crucible-studio-setup-prompt-box' }, promptBlock, copyPromptButton)],
+    action: copyPromptButton,
   });
 
-  const groups = [
-    { title: 'Theme', stepName: 'Theme', icon: 'theme', content: [createCardGroup('Theme', themeCards, 'crucible-studio-setup-cards-theme')] },
-    { title: 'Performance', stepName: 'Performance', icon: 'speed', content: [createCardGroup('Performance', performanceCards, 'crucible-studio-setup-cards-wide')] },
-    { title: 'Modelling', stepName: 'Modelling', icon: 'node', content: modellingRows },
-    { title: 'Keys', stepName: 'Keys', icon: 'keyboard', content: [createCardGroup('Keys', keymapCards, 'crucible-studio-setup-cards-keys')] },
-    { title: 'Number pad', stepName: 'Number pad', icon: 'keyboard', content: [createCardGroup('Number pad', numberPadCards, 'crucible-studio-setup-cards-numpad')] },
-    { title: 'Work with an AI agent', stepName: 'AI agent', icon: 'agent', content: [createElement(
+  function createSection(title, content) {
+    return createElement(
       documentReference,
-      'div',
-      { className: 'crucible-studio-setup-agent' },
-      ...(builtInCard ? [builtInCard] : []),
-      ownAgentCard,
-    )] },
-  ];
-  const sections = groups.map(({ title, content }, index) => createElement(
-    documentReference,
-    'section',
-    { className: 'crucible-studio-setup-group', dataset: { fill: String(content.length === 1) }, attributes: { 'aria-labelledby': `crucible-studio-setup-${instanceId}-title-${index}` } },
-    createElement(documentReference, 'h3', { id: `crucible-studio-setup-${instanceId}-title-${index}`, textContent: title }),
-    ...content,
-  ));
-
-  const stepButtons = groups.map(({ stepName, icon }, index) => {
-    const button = createElement(
-      documentReference,
-      'button',
-      { type: 'button', className: 'crucible-studio-setup-step' },
-      createIcon(documentReference, icon),
-      createElement(documentReference, 'span', { textContent: stepName }),
+      'section',
+      { className: 'crucible-studio-setup-section' },
+      createElement(documentReference, 'h3', { textContent: title }),
+      ...content,
     );
-    button.addEventListener('click', () => {
-      stepIndex = index;
-      showStep();
-      focusDialog();
-    });
-    return button;
-  });
-  const stepRow = createElement(documentReference, 'div', { className: 'crucible-studio-setup-steps' }, ...stepButtons);
+  }
+
+  const hardwareNote = createElement(documentReference, 'span', { className: 'crucible-studio-setup-hardware' });
   const skipButton = createElement(documentReference, 'button', { type: 'button', className: 'crucible-studio-setup-skip', textContent: 'Skip' });
-  const backButton = createElement(documentReference, 'button', { type: 'button', textContent: 'Back' });
-  const nextButton = createElement(documentReference, 'button', { type: 'button', className: 'crucible-studio-setup-primary', textContent: 'Next' });
   const doneButton = createElement(documentReference, 'button', { type: 'button', className: 'crucible-studio-setup-primary', textContent: 'Done' });
 
   const setupHeading = createElement(documentReference, 'h2', { id: `crucible-studio-setup-${instanceId}-heading`, textContent: 'Set up Studio' });
   setupHeading.prepend(createIcon(documentReference, 'agent'));
+  const setupHeader = createElement(
+    documentReference,
+    'div',
+    { className: 'crucible-studio-setup-header' },
+    setupHeading,
+    createElement(documentReference, 'p', { className: 'crucible-studio-setup-subtitle', textContent: 'Change any of these later in Settings.' }),
+  );
+  const setupBody = createElement(
+    documentReference,
+    'div',
+    { className: 'crucible-studio-setup-body' },
+    createSection('Theme', [createCardGroup('Theme', themeCards, 'crucible-studio-setup-cards-theme')]),
+    createSection('Keys', [createCardGroup('Keys', keymapCards, 'crucible-studio-setup-cards-keys'), numberPadRow]),
+    createSection('AI agent', [createElement(
+      documentReference,
+      'div',
+      { className: 'crucible-studio-setup-agent', dataset: { count: builtInCard ? '2' : '1' } },
+      ...(builtInCard ? [builtInCard] : []),
+      ownAgentCard,
+    )]),
+  );
+
   const dialog = createElement(
     documentReference,
     'dialog',
     { className: 'crucible-studio-setup-dialog', tabIndex: -1, attributes: { 'aria-labelledby': `crucible-studio-setup-${instanceId}-heading` } },
-    setupHeading,
-    stepRow,
-    createElement(documentReference, 'div', { className: 'crucible-studio-setup-body' }, ...sections),
-    createElement(documentReference, 'div', { className: 'crucible-studio-dialog-actions crucible-studio-setup-actions' }, skipButton, backButton, nextButton, doneButton),
+    setupHeader,
+    setupBody,
+    createElement(documentReference, 'div', { className: 'crucible-studio-dialog-actions crucible-studio-setup-actions' }, hardwareNote, skipButton, doneButton),
   );
   dialog.addEventListener('close', () => {
     dialog.returnValue = '';
     onClose();
   });
 
-  function showStep() {
-    const lastStep = stepIndex === groups.length - 1;
-    sections.forEach((section, index) => {
-      // Every step sits in one grid cell, so the dialog is as tall as the tallest and never jumps; a step that is not shown is invisible and inert.
-      section.inert = index !== stepIndex;
-    });
-    stepButtons.forEach((button, index) => {
-      button.dataset.current = String(index === stepIndex);
-      if (index === stepIndex) {
-        button.setAttribute('aria-current', 'step');
-      } else {
-        button.removeAttribute('aria-current');
-      }
-    });
-    backButton.hidden = stepIndex === 0;
-    nextButton.hidden = lastStep;
-    doneButton.hidden = !lastStep;
-  }
-
-  // Focus rests on the dialog itself, so no control opens with a focus ring and the first Tab lands on the first control.
-  function focusDialog() {
-    dialog.focus();
-  }
-
   skipButton.addEventListener('click', () => dialog.close());
   doneButton.addEventListener('click', () => dialog.close());
-  backButton.addEventListener('click', () => {
-    stepIndex = Math.max(0, stepIndex - 1);
-    showStep();
-    focusDialog();
-  });
-  nextButton.addEventListener('click', () => {
-    stepIndex = Math.min(groups.length - 1, stepIndex + 1);
-    showStep();
-    focusDialog();
-  });
 
-  /** Shows the chosen preferences in the cards, what each tier gives on this screen and the hardware found. */
+  /** Reflects saved preferences, live resolved view keys, and the automatic graphics tier. */
   function refresh() {
     const preferences = readPreferences();
     for (const radio of radios) {
@@ -511,20 +390,14 @@ export function createStudioSetup({
       radio.checked = chosen;
       radio.parentNode.dataset.selected = String(chosen);
     }
-    for (const { withNumberPad, keycaps } of numberPadKeycaps) {
-      const previewKeymap = resolveKeymapPreset(preferences.keymap, {}, { numberPad: withNumberPad });
-      for (const { actionId, cap } of keycaps) cap.textContent = keyLabel(previewKeymap, actionId);
+    numberPadSwitch.setAttribute('aria-checked', String(Boolean(preferences.numberPad)));
+    const resolvedKeymap = resolveKeymapPreset(preferences.keymap, {}, { numberPad: Boolean(preferences.numberPad) });
+    for (const { actionId, cap } of numberPadPreviewKeys) {
+      cap.textContent = keyLabel(resolvedKeymap, actionId);
     }
     const { tier: detectedTier, summary } = describeHardware();
-    for (const { tier, ratio, antiAliasing } of performanceFacts) {
-      const { pixelRatio, samples } = viewportSettingsForTier(tier);
-      ratio.textContent = formatRatio(pixelRatio);
-      antiAliasing.textContent = `AA ${samples}x`;
-    }
-    automaticPick.textContent = `${capitalize(detectedTier)} on this machine`;
-    hardwareLine.textContent = summary;
-    hardwareLine.title = summary;
-    promptBlock.value = agentPromptText();
+    hardwareNote.textContent = `Auto graphics: ${capitalize(detectedTier)}`;
+    hardwareNote.title = summary;
     showCopied(false);
   }
 
@@ -540,13 +413,11 @@ export function createStudioSetup({
 
   function open() {
     fillPreviewsOnce();
-    stepIndex = 0;
     refresh();
-    showStep();
     if (!dialog.open) {
       dialog.showModal();
     }
-    focusDialog();
+    dialog.focus();
   }
 
   return { dialog, open, refresh };

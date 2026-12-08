@@ -73,33 +73,26 @@ test('numpad key recording and formatting preserve physical Numpad codes (#3391)
   assert.equal(formatBinding({ code: 'NumpadAdd', ctrl: true }), 'Ctrl+Numpad +');
 });
 
-test('first-run setup includes a Number pad step with keyboard drawings and saves the choice (#3391)', testContext => {
+test('first-run setup includes an inline Number pad toggle with live view key previews and saves the choice (#3391)', testContext => {
   const storage = memoryStorage();
   const ui = mountStudio(testContext, { preferenceStorage: storage });
   ui.studio.openSetup();
-  const stepNames = ui.root.querySelectorAll('.crucible-studio-setup-step').map(button => button.textContent);
-  assert.ok(stepNames.includes('Number pad'));
 
-  const radioFor = value => ui.root.querySelector('.crucible-studio-setup-dialog')
+  const toggle = ui.root.querySelector('.crucible-studio-setup-dialog')
     .descendants()
-    .find(element => element.tagName === 'INPUT' && element.dataset.setup === 'numberPad' && element.value === String(value));
+    .find(element => element.dataset?.setup === 'numberPad');
+  assert.ok(toggle, 'number pad switch exists in quick setup');
+  assert.equal(toggle.getAttribute('aria-checked'), 'false');
 
-  assert.equal(radioFor(false).checked, true);
-  assert.equal(radioFor(true).checked, false);
+  const viewKeys = () => ui.root.querySelectorAll('.crucible-studio-setup-numpad-key kbd').map(key => key.textContent);
+  assert.equal(viewKeys().length, 4);
+  const offKeys = viewKeys();
 
-  for (const choice of [true, false]) {
-    const card = radioFor(choice).parentNode;
-    const svg = card.querySelector('.crucible-studio-keyboard-svg');
-    assert.ok(svg, `drawing exists for numberPad=${choice}`);
-    assert.equal(svg.querySelectorAll('.crucible-studio-kb-active').length, choice ? 5 : 4, 'highlights view keys');
-    const serialized = svg.outerHTML ?? '';
-    assert.doesNotMatch(serialized, /#[0-9a-f]{3}|rgb\(/i, 'uses CSS tokens rather than literal colours');
-  }
-
-  radioFor(true).checked = true;
-  dispatch(radioFor(true), 'change');
+  toggle.click();
+  assert.equal(toggle.getAttribute('aria-checked'), 'true');
   assert.equal(ui.studio.preferences.numberPad, true);
   assert.equal(JSON.parse(storage.saved.get('crucible-studio-preferences')).numberPad, true);
+  assert.notDeepEqual(viewKeys(), offKeys, 'view key preview updates for number pad mode');
 });
 
 test('first number pad press shows a one-time notice that switches view keys when accepted (#3391)', testContext => {
