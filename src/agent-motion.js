@@ -953,7 +953,7 @@ function sweepTrackValues(sampler, bindings, cameraPath, stagedCamera, duration)
   }
 }
 
-export function compileAgentMotion(input, recipe, { normalized = false } = {}) {
+export function compileAgentMotion(input, recipe, { normalized = false, geometries = null } = {}) {
   const motion = normalized ? input : normalizeAgentMotion(input, recipe);
   if (motion === null) {
     return null;
@@ -1001,6 +1001,7 @@ export function compileAgentMotion(input, recipe, { normalized = false } = {}) {
   const constraintEvaluator = createNodeConstraintEvaluator({
     hierarchy: ikHierarchy(recipe), rootMatrix: recipe.ikRootMatrix,
     constraints: motion.constraints, drivers: motion.drivers, materials: recipe.materials ?? [], properties: motion.properties,
+    geometryOf: geometries ? nodeId => geometries.get(recipe.nodes.find(node => node.id === nodeId)?.geometry) : null,
   });
   // An imported asset's base pose comes from its decoder, so it asks for IK and constraints itself with solveStagedPose.
   const ikUsesStagedPose = Boolean((ikEvaluator || constraintEvaluator) && recipe.ikHierarchy);

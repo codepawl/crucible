@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ALLOWLIST, launchBrowser, openStudio, runAudit, startDevServer, summarize, waitForSettledLayout } from '../scripts/studio-layout-audit.mjs';
+import { ALLOWLIST, launchBrowser, openStudio, runAudit, runFocusRingCheck, startDevServer, summarize, waitForSettledLayout } from '../scripts/studio-layout-audit.mjs';
 
 // The audit measures the real DOM of the setup dialog in headless Chrome, as the CI runners have it. Without a browser the
 // test skips, like the other Chrome tests.
@@ -121,7 +121,11 @@ test('the Export frame is the canvas, nothing moves when a result appears, block
       assert.deepEqual(after.buttons, before.buttons, `${viewport.width}: the buttons stay where they were when results appear`);
       assert.deepEqual(after.facts, before.facts, `${viewport.width}: the facts keep their rows`);
       assert.deepEqual(after.gridButton, { disabled: 'true', background: 'rgba(0, 0, 0, 0)' }, `${viewport.width}: the grid toggle looks disabled and not pressed`);
-      assert.deepEqual(after.guide, after.canvas, `${viewport.width}: the frame encloses exactly the canvas pixels`);
+      // Export draws the scene's output frame (Render ▸ Output), centred inside the canvas with room around it.
+      assert.ok(after.guide.left >= after.canvas.left && after.guide.right <= after.canvas.right, `${viewport.width}: the frame sits inside the canvas across`);
+      assert.ok(after.guide.top >= after.canvas.top && after.guide.bottom <= after.canvas.bottom, `${viewport.width}: the frame sits inside the canvas down`);
+      assert.ok(Math.abs((after.guide.left + after.guide.right) - (after.canvas.left + after.canvas.right)) <= 2, `${viewport.width}: the frame is centred across the canvas`);
+      assert.ok(Math.abs((after.guide.top + after.guide.bottom) - (after.canvas.top + after.canvas.bottom)) <= 2, `${viewport.width}: the frame is centred down the canvas`);
       if (viewport.width < 820) {
         assert.ok(after.viewport.right <= after.inspector.left, `${viewport.width}: the panel sits beside the picture, not over it`);
       }
@@ -184,4 +188,31 @@ test('a top bar that keeps changing makes the audit fail instead of measuring it
   let frame = 0;
   const neverSettles = { evaluate: async () => `frame ${frame++}` };
   await assert.rejects(() => waitForSettledLayout(neverSettles, { timeoutMs: 50 }), /still changing size/);
+});
+
+async function checkFocusRings(context, extraCss) {
+  try {
+    return await runFocusRingCheck({ extraCss });
+  } catch (error) {
+    context.skip(`Chrome or the dev server did not start: ${String(error.message).split('\n')[0]}`);
+    return null;
+  }
+}
+
+test('every focus ring on the Studio page shows whole and goes round the whole row it belongs to', { timeout: 240000 }, async context => {
+  const result = await checkFocusRings(context);
+  if (!result) return;
+  assert.ok(result.controlCount > 50, `the check focused ${result.controlCount} controls`);
+  assert.deepEqual(result.problems, []);
+});
+
+test('a ring round only the name of a Scene row, or a canvas ring cut by the viewport edge, fails the focus ring check', { timeout: 240000 }, async context => {
+  const seeded = `
+    .crucible-studio .crucible-studio-tree-row > button.crucible-studio-tree-select:focus-visible { outline: 2px solid red; outline-offset: 2px; }
+    .crucible-studio .crucible-studio-tree-row { outline: none !important; }
+    .crucible-studio .crucible-studio-canvas:focus-visible { outline-offset: 2px; }`;
+  const result = await checkFocusRings(context, seeded);
+  if (!result) return;
+  assert.ok(result.problems.some(problem => problem.includes('crucible-studio-tree-select') && problem.includes('part of row')), result.problems.join('\n'));
+  assert.ok(result.problems.some(problem => problem.includes('crucible-studio-canvas') && problem.includes('clipped')), result.problems.join('\n'));
 });

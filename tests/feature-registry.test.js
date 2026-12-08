@@ -44,7 +44,7 @@ function assertSortedUnique(items, label) {
 }
 
 test('studio-registry validates inputs and keeps built-in tabs and workspaces ordered', () => {
-  assert.deepEqual(STUDIO_TABS, ['node', 'looks', 'modifiers', 'material', 'look', 'camera', 'export']);
+  assert.deepEqual(STUDIO_TABS, ['render', 'looks', 'look', 'effects', 'node', 'modifiers', 'camera', 'material', 'export']);
   assert.deepEqual(registeredStudioTabIds(), STUDIO_TABS);
   assert.equal(hasStudioTab('modifiers'), true);
   assert.equal(hasStudioTab('export'), true);
@@ -56,9 +56,9 @@ test('studio-registry validates inputs and keeps built-in tabs and workspaces or
     { id: 'export', label: 'Export', icon: 'export' },
   ]);
   assert.deepEqual(workspaces.map(workspace => [workspace.id, workspace.tabs]), [
-    ['build', ['node', 'modifiers']],
-    ['look', ['looks', 'material', 'look']],
-    ['animate', ['camera', 'node']],
+    ['build', ['node', 'render', 'looks', 'look', 'effects', 'modifiers', 'camera', 'material']],
+    ['look', ['looks', 'render', 'look', 'effects', 'node', 'modifiers', 'camera', 'material']],
+    ['animate', ['camera', 'render', 'looks', 'look', 'effects', 'node', 'modifiers', 'material']],
     ['export', ['export']],
   ]);
 

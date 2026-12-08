@@ -5,12 +5,14 @@
 export const MOUSE_BUTTON_NAMES = Object.freeze(['left', 'middle', 'right', 'back', 'forward']);
 export const MOUSE_MODIFIER_NAMES = Object.freeze(['shift', 'alt', 'ctrl', 'space']);
 export const MOUSE_GESTURES = Object.freeze(['click', 'drag']);
-export const MOUSE_ACTION_IDS = Object.freeze(['view.orbit', 'view.pan', 'view.setPivot', 'edit.undo', 'edit.redo']);
+export const MOUSE_ACTION_IDS = Object.freeze(['view.orbit', 'view.pan', 'view.zoom', 'view.setPivot', 'view.boxSelect', 'edit.undo', 'edit.redo']);
 
 const MOUSE_ACTION_LABELS = Object.freeze({
   'view.orbit': 'Orbit',
   'view.pan': 'Pan',
+  'view.zoom': 'Zoom',
   'view.setPivot': 'Set the orbit point',
+  'view.boxSelect': 'Box select (Shift adds)',
   'edit.undo': 'Undo',
   'edit.redo': 'Redo',
 });
@@ -20,7 +22,11 @@ function mouseRow(id, button, modifierNames, gesture, action) {
   return Object.freeze({ id, button, modifiers: Object.freeze(modifiers), gesture, action });
 }
 
-export const DEFAULT_MOUSE_MAP = Object.freeze([
+/**
+ * Every row any keymap preset uses, by id. A row id always means the same default press, so a change a person stored for it
+ * applies wherever a preset has that row. `src/studio-mouse-presets.js` picks which rows each preset has.
+ */
+export const MOUSE_ROW_CATALOG = Object.freeze(Object.fromEntries([
   mouseRow('orbit.left', 0, [], 'drag', 'view.orbit'),
   mouseRow('pan.shiftLeft', 0, ['shift'], 'drag', 'view.pan'),
   mouseRow('pan.right', 2, [], 'drag', 'view.pan'),
@@ -30,7 +36,28 @@ export const DEFAULT_MOUSE_MAP = Object.freeze([
   mouseRow('pivot.altRight', 2, ['alt'], 'click', 'view.setPivot'),
   mouseRow('undo.back', 3, [], 'click', 'edit.undo'),
   mouseRow('redo.forward', 4, [], 'click', 'edit.redo'),
-]);
+  mouseRow('select.boxLeft', 0, [], 'drag', 'view.boxSelect'),
+  mouseRow('orbit.altLeft', 0, ['alt'], 'drag', 'view.orbit'),
+  mouseRow('orbit.right', 2, [], 'drag', 'view.orbit'),
+  mouseRow('pan.shiftRight', 2, ['shift'], 'drag', 'view.pan'),
+  mouseRow('zoom.ctrlRight', 2, ['ctrl'], 'drag', 'view.zoom'),
+  mouseRow('orbit.middle', 1, [], 'drag', 'view.orbit'),
+  mouseRow('pan.shiftMiddle', 1, ['shift'], 'drag', 'view.pan'),
+  mouseRow('zoom.ctrlMiddle', 1, ['ctrl'], 'drag', 'view.zoom'),
+  mouseRow('pivot.altMiddle', 1, ['alt'], 'click', 'view.setPivot'),
+].map(row => [row.id, row])));
+
+/** The rows of a preset, picked from the catalog by id in the order given. */
+export function mouseMapOf(rowIds) {
+  return Object.freeze(rowIds.map(rowId => {
+    const row = MOUSE_ROW_CATALOG[rowId];
+    if (!row) throw new RangeError(`Unknown mouse row "${rowId}": pass one of ${Object.keys(MOUSE_ROW_CATALOG).join(', ')}.`);
+    return row;
+  }));
+}
+
+/** The map of the Maya preset and the Cinema 4D preset: left drag orbits, Shift + left, right and middle drag pan. */
+export const DEFAULT_MOUSE_MAP = mouseMapOf(['orbit.left', 'pan.shiftLeft', 'pan.right', 'pan.middle', 'pan.spaceLeft', 'pivot.middle', 'pivot.altRight', 'undo.back', 'redo.forward']);
 
 function heldModifierNames(modifiers) {
   return MOUSE_MODIFIER_NAMES.filter(name => modifiers?.[name] === true);
@@ -194,24 +221,27 @@ function cleanMousePress(defaultRow, candidate) {
   }
 }
 
-/** The rows in force for the stored changes. */
-export function resolveMouseMap(overrides) {
-  return applyMouseOverrides(DEFAULT_MOUSE_MAP, overrides).map;
+/** The rows of `baseMap` in force for the stored changes; a change for a row that preset does not have waits for a preset that does. */
+export function resolveMouseMap(overrides, baseMap = DEFAULT_MOUSE_MAP) {
+  const baseIds = new Set(baseMap.map(row => row.id));
+  const applicable = Object.fromEntries(Object.entries(overrides ?? {}).filter(([rowId]) => baseIds.has(rowId)));
+  return applyMouseOverrides(baseMap, applicable).map;
 }
 
 /**
  * The stored changes that are valid: `{ rowId: { button, modifiers } }`. A row that is unknown, malformed, refused, equal to its default or
- * on the same press as another row is dropped (the changed rows that clash go back to their defaults), never thrown.
+ * on the same press as another row of any of `maps` (the maps of the presets) is dropped (the changed rows that clash go back to their
+ * defaults), never thrown.
  */
-export function normalizeMouseOverrides(value) {
+export function normalizeMouseOverrides(value, maps = [DEFAULT_MOUSE_MAP]) {
   const overrides = {};
   if (!isPlainObject(value)) return overrides;
-  for (const defaultRow of DEFAULT_MOUSE_MAP) {
+  for (const defaultRow of Object.values(MOUSE_ROW_CATALOG)) {
     const press = cleanMousePress(defaultRow, value[defaultRow.id]);
     if (press) overrides[defaultRow.id] = press;
   }
-  for (let pass = 0; pass < DEFAULT_MOUSE_MAP.length; pass += 1) {
-    const clashing = new Set(findMouseMapConflicts(resolveMouseMap(overrides)).flat());
+  for (let pass = 0; pass < Object.keys(MOUSE_ROW_CATALOG).length; pass += 1) {
+    const clashing = new Set(maps.flatMap(map => findMouseMapConflicts(resolveMouseMap(overrides, map)).flat()));
     const changedClashing = Object.keys(overrides).filter(rowId => clashing.has(rowId));
     if (changedClashing.length === 0) break;
     for (const rowId of changedClashing) delete overrides[rowId];
@@ -222,8 +252,7 @@ export function normalizeMouseOverrides(value) {
 /** `overrides` with one row set to `press`; a press equal to the row's default removes its entry. */
 export function withMousePress(overrides, rowId, press) {
   const next = { ...overrides, [rowId]: { button: press.button, modifiers: { ...press.modifiers } } };
-  const defaultRow = DEFAULT_MOUSE_MAP.find(row => row.id === rowId);
-  if (samePress(next[rowId], defaultRow)) delete next[rowId];
+  if (samePress(next[rowId], MOUSE_ROW_CATALOG[rowId])) delete next[rowId];
   return next;
 }
 

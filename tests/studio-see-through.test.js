@@ -110,12 +110,12 @@ test('box select needs a rectangle of finite pixels and the toggle needs a boole
 
 test('Alt+Z and B are free in every keymap and bound to the see-through and box select actions', () => {
   const byId = new Map(DEFAULT_KEYMAP_ACTIONS.map(item => [item.id, item]));
-  assert.deepEqual(byId.get('view.seeThrough').bindings.map(item => ({ ...item })), [{ code: 'KeyZ', alt: true }]);
+  assert.deepEqual(byId.get('view.seeThrough').bindings.map(item => ({ ...item })), [{ code: 'KeyZ', alt: true, shift: false }]);
   assert.equal(byId.get('mesh.boxSelect').bindings[0].key, 'b');
   for (const item of DEFAULT_KEYMAP_ACTIONS) {
     if (item.id === 'view.seeThrough') continue;
     for (const binding of item.bindings) {
-      assert.equal(binding.code === 'KeyZ' && binding.alt === true, false, `${item.id} also uses Alt+Z`);
+      assert.equal(binding.code === 'KeyZ' && binding.alt === true && binding.shift !== true, false, `${item.id} also uses Alt+Z`);
     }
   }
 });

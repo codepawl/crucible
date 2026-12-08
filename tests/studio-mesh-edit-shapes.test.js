@@ -144,11 +144,11 @@ test('a box whose geometry a twin shares becomes its own mesh and the twin keeps
   editor.enter();
   const recipe = controller.exportRecipe();
   assert.equal(recipe.nodes.find(node => node.id === 'twin').geometry, 'geo-hero');
-  assert.deepEqual(geometryOf(controller, 'geo-hero'), { id: 'geo-hero', type: 'box', bevel: 0.04 });
+  assert.deepEqual(geometryOf(controller, 'geo-hero'), { id: 'geo-hero', type: 'box', bevel: 0 });
   assert.equal(geometryOf(controller, heroNode(controller).geometry).type, 'mesh');
   pickAnyFace(controller, editor);
   dragSelection(controller);
-  assert.deepEqual(geometryOf(controller, 'geo-hero'), { id: 'geo-hero', type: 'box', bevel: 0.04 }, 'the twin did not move');
+  assert.deepEqual(geometryOf(controller, 'geo-hero'), { id: 'geo-hero', type: 'box', bevel: 0 }, 'the twin did not move');
   controller.undo();
   controller.undo();
   assert.equal(heroNode(controller).geometry, 'geo-hero');

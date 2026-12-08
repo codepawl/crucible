@@ -44,7 +44,7 @@ export const GRID_PART_PREFIX = 'studio-grid-';
 export const AXIS_COLORS = Object.freeze({ x: '#ee7a6c', y: '#5fc48a', z: '#5ea8ff' });
 const AXIS_VECTORS = Object.freeze({ x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] });
 // The view each end of an axis snaps to. Looking up from below has no preset, so the low end of Y only shows.
-const AXIS_VIEWS = Object.freeze({ x: ['right', 'left'], y: ['top', null], z: ['front', 'back'] });
+const AXIS_VIEWS = Object.freeze({ x: ['right', 'left'], y: ['top', 'bottom'], z: ['front', 'back'] });
 
 /** How much of the world the camera sees from top to bottom at its target, in metres. The grid sizes itself from it. */
 export function cameraVisibleHeight(camera) {
@@ -94,9 +94,12 @@ export function gridLayout({ visibleHeight, viewportHeight, target, eye } = DEFA
         sheets.push({ id, translation: [0, GRID_PARKED_HEIGHT, 0], scale: [1e-3, 1, 1e-3], opacity: 0 });
         continue;
       }
+      // A line is the first texel of its cell, so its middle lies half a texel past the cell edge; the sheet moves back by
+      // that much so the line is centred on the edge, where the objects it measures have theirs.
+      const halfTexel = spacing / (2 * size);
       sheets.push({
         id,
-        translation: [Math.round(target[0] / spacing) * spacing, height, Math.round(target[2] / spacing) * spacing],
+        translation: [Math.round(target[0] / spacing) * spacing - halfTexel, height, Math.round(target[2] / spacing) * spacing - halfTexel],
         scale: [spacing, 1, spacing],
         opacity: opacities[sheetIndex],
       });
@@ -105,9 +108,11 @@ export function gridLayout({ visibleHeight, viewportHeight, target, eye } = DEFA
   const axisLength = GRID_SHEET_REACH * 2 * step * 10 ** (GRID_SHEETS - 1);
   // An axis strip is one texture cell wide and its line one texel of it, so the strip is this much wider than the line.
   const axisWidth = pixel * GRID_AXIS_PIXELS * nearShare * GRID_AXIS_TEXTURE_SIZE;
+  // The line of a strip is its first texel across, so the strip moves back half a texel to centre the line on the axis.
+  const axisHalfTexel = axisWidth / (2 * GRID_AXIS_TEXTURE_SIZE);
   const lines = [
-    { id: `${GRID_PART_PREFIX}axis-x`, translation: [Math.round(target[0] / step) * step, height + lift * 0.5, 0], scale: [axisLength, 1, axisWidth] },
-    { id: `${GRID_PART_PREFIX}axis-z`, translation: [0, height + lift * 0.5, Math.round(target[2] / step) * step], scale: [axisWidth, 1, axisLength] },
+    { id: `${GRID_PART_PREFIX}axis-x`, translation: [Math.round(target[0] / step) * step, height + lift * 0.5, -axisHalfTexel], scale: [axisLength, 1, axisWidth] },
+    { id: `${GRID_PART_PREFIX}axis-z`, translation: [-axisHalfTexel, height + lift * 0.5, Math.round(target[2] / step) * step], scale: [axisWidth, 1, axisLength] },
   ];
   return { step, sheets, lines };
 }
@@ -116,7 +121,7 @@ export function gridLayout({ visibleHeight, viewportHeight, target, eye } = DEFA
 // the camera, with the floor's axis line across it. A view tilted less than this from level counts as straight.
 const STANDING_GRID_TOLERANCE = 1e-3;
 
-function straightSideView(camera) {
+export function straightSideView(camera) {
   const direction = camera.target.map((value, axis) => value - camera.eye[axis]);
   const distance = Math.hypot(...direction);
   if (distance === 0 || Math.abs(direction[1]) / distance > STANDING_GRID_TOLERANCE) {
@@ -156,8 +161,9 @@ export function viewportGridLayout(camera, viewportHeight, { sizeForEye = true }
     ? sheet
     : { ...sheet, basis: [acrossAxis, normalAxis, 1], translation: worldPoint(sheet.translation[0], sheet.translation[2], depth) }));
   const [floorAxisX, floorAxisZ] = floor.lines;
-  // The axis line lies a pixel in front of the sheets, just above the floor so the floor does not hide it, across the view.
-  const lineAt = worldPoint(floorAxisX.translation[0], floorAxisX.translation[1], depth - sign * (planeHeight / Math.max(1, viewportHeight)));
+  // The axis line lies a pixel in front of the sheets, across the view at ground level: the floor is hidden in this view, so
+  // the line does not need the lift that keeps it above the floor from above. Its across offset centres the strip's line.
+  const lineAt = worldPoint(floorAxisX.translation[0], floorAxisX.translation[2], depth - sign * (planeHeight / Math.max(1, viewportHeight)));
   const parked = line => ({ ...line, translation: [0, GRID_PARKED_HEIGHT, 0], scale: [1e-3, 1, 1e-3] });
   // Each strip stays long along its own axis and turns its width upright.
   const lines = normalAxis === 2
@@ -410,15 +416,42 @@ export function createViewWidget(documentReference, { onPickView }) {
   return { element: widget, update };
 }
 
-/** The camera half of the readout, such as "Perspective · 50 mm" or "Orthographic". */
-export function describeCamera(camera) {
+/** The camera lines of the readout, one fact a line, such as ["Perspective", "50 mm"] or ["Front", "Orthographic"]. */
+export function describeCamera(camera, axisViewName = null) {
   if (camera.projection === 'orthographic') {
-    return 'Orthographic';
+    return axisViewName ? [axisViewName, 'Orthographic'] : ['Orthographic'];
   }
-  return Number.isFinite(camera.focalLength) ? `Perspective · ${Math.round(camera.focalLength)} mm` : `Perspective · ${Math.round(camera.fov ?? 45)}°`;
+  return Number.isFinite(camera.focalLength) ? ['Perspective', `${Math.round(camera.focalLength)} mm`] : ['Perspective', `${Math.round(camera.fov ?? 45)}°`];
 }
 
 /** The selection half of the readout: the object's size in the chosen length unit, width × height × depth. */
 export function describeBounds(bounds, lengthUnit = 'm') {
   return formatLengthTuple(bounds.size, lengthUnit);
+}
+
+/**
+ * The renderer's floor as the one extra part a frame updates. It is hidden while the viewport shows a plain look (the
+ * backdrop is then one even grey under the grid) and, in any look, in a straight side view, where the standing grid is drawn
+ * behind the target and the floor would cover its lower half. Returns [] when the renderer holds no floor.
+ */
+export function floorForViewport(floor, camera, gridShown, plainLook = false) {
+  if (!floor || Object.isFrozen(floor)) {
+    return [];
+  }
+  floor.visible = !(plainLook || (gridShown && straightSideView(camera)));
+  return [floor];
+}
+
+/** The grid parts of one viewport: built the first time they are asked for, then moved to the layout of the camera each time. */
+export function createGridPartsKeeper() {
+  let parts = null;
+  let partsByName = null;
+  return {
+    placedFor(camera, viewportHeight) {
+      parts ??= buildGridParts();
+      partsByName ??= new Map(parts.map(part => [part.name, part]));
+      placeGridParts(partsByName, viewportGridLayout(camera, viewportHeight));
+      return parts;
+    },
+  };
 }

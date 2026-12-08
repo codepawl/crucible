@@ -3,6 +3,7 @@
 // `rapierAdapter` and passes the same runtime tests, so a game picks an engine with `createPhysicsSystem(definition,
 // { adapter: joltAdapter })`. See docs/physics-runtime.md for what it supports.
 import { evaluateForceFields } from './force-fields.js';
+import { GENERIC_JOINT_AXES, principalAxisIndex } from './physics-joint-axes.js';
 
 export const JOLT_ADAPTER_LIMITS = Object.freeze({
   maximumCollisionLayers: 256,
@@ -58,9 +59,6 @@ function collectCollisionLayers(prepared) {
 }
 
 function validateSupported(prepared) {
-  if (prepared.joints.length) {
-    throw new TypeError('The jolt adapter does not build joints yet. Remove the joints or create the system with rapierAdapter.');
-  }
   const colliderCount = new Array(prepared.bodies.length).fill(0);
   for (const collider of prepared.colliders) {
     if (!SUPPORTED_SHAPES.includes(collider.shape)) {
@@ -80,6 +78,57 @@ function validateSupported(prepared) {
       throw new TypeError(`A dynamic body needs a collider for the jolt adapter; body "${body.name}" has none.`);
     }
   });
+}
+
+const X_AXIS = [1, 0, 0];
+const Y_AXIS = [0, 1, 0];
+const IDENTITY_ROTATION = [0, 0, 0, 1];
+
+// The frame a revolute, prismatic or generic joint shares on both bodies: +X is the joint axis, and +Y follows the
+// shortest turn from the X axis onto it (the frame Rapier builds), so both engines free the same lines and planes.
+// The same shortest-turn rule as gl-matrix quat.rotationTo, written out so this entry does not bundle gl-matrix.
+function axisFrame(axis) {
+  const [x, y, z] = axis;
+  const dot = x;
+  if (dot > 0.999999) return [0, 0, 0, 1];
+  if (dot < -0.999999) {
+    const turnAround = Math.hypot(z, y) > 1e-6 ? normalizeVector([0, -z, y]) : [0, 0, 1];
+    return [...turnAround, 0];
+  }
+  return normalizeVector([0, -z, y, 1 + dot]);
+}
+
+function normalizeVector(vector) {
+  const length = Math.hypot(...vector);
+  return vector.map(component => component / length);
+}
+
+
+function multiplyQuaternions(a, b) {
+  const [ax, ay, az, aw] = a;
+  const [bx, by, bz, bw] = b;
+  return [
+    ax * bw + aw * bx + ay * bz - az * by,
+    ay * bw + aw * by + az * bx - ax * bz,
+    az * bw + aw * bz + ax * by - ay * bx,
+    aw * bw - ax * bx - ay * by - az * bz,
+  ];
+}
+
+function rotateByQuaternion(vector, rotation) {
+  const [x, y, z] = vector;
+  const [qx, qy, qz, qw] = rotation;
+  const crossX = qy * z - qz * y;
+  const crossY = qz * x - qx * z;
+  const crossZ = qx * y - qy * x;
+  const doubleCrossX = qy * crossZ - qz * crossY;
+  const doubleCrossY = qz * crossX - qx * crossZ;
+  const doubleCrossZ = qx * crossY - qy * crossX;
+  return [
+    x + 2 * (qw * crossX + doubleCrossX),
+    y + 2 * (qw * crossY + doubleCrossY),
+    z + 2 * (qw * crossZ + doubleCrossZ),
+  ];
 }
 
 function createJoltWorld(prepared) {
@@ -121,6 +170,15 @@ function createJoltWorld(prepared) {
   scratchVector.Set(...prepared.gravity);
   physicsSystem.SetGravity(scratchVector);
 
+  // Jolt keeps joined bodies colliding unless a group filter says otherwise; Rapier skips them unless contactsEnabled.
+  let groupFilter;
+  const silencedJoints = prepared.joints.filter(joint => !joint.contactsEnabled);
+  if (silencedJoints.length) {
+    // Reference counted: the bodies' collision groups hold it, so destroying it here as well would free it twice.
+    groupFilter = new Jolt.GroupFilterTable(prepared.bodies.length);
+    for (const joint of silencedJoints) groupFilter.DisableCollision(joint.bodyA, joint.bodyB);
+  }
+  const constraints = [];
   const bodies = [];
   const bodyIds = [];
   const colliderOfBodyIndex = new Map();
@@ -183,6 +241,7 @@ function createJoltWorld(prepared) {
   }
 
   function freeWorld() {
+    for (const constraint of constraints) physicsSystem.RemoveConstraint(constraint);
     for (const bodyId of bodyIds) {
       bodyInterface.RemoveBody(bodyId);
       bodyInterface.DestroyBody(bodyId);
@@ -207,6 +266,7 @@ function createJoltWorld(prepared) {
     own(position);
     own(rotation);
     own(creation);
+    if (groupFilter) creation.mCollisionGroup = own(new Jolt.CollisionGroup(groupFilter, 0, bodyIndex));
     if (collider) {
       creation.mIsSensor = collider.sensor === true;
       creation.mFriction = collider.friction;
@@ -233,9 +293,177 @@ function createJoltWorld(prepared) {
     if (collider) colliderOfBodyIndex.set(created.GetID().GetIndex(), colliderIndex);
   }
 
+  // Joints are built from the bodies' start poses: each anchor and axis goes to world space, so it keeps the meaning it
+  // has on Rapier, local to its own body.
+  function worldPoint(bodyIndex, anchor) {
+    const body = prepared.bodies[bodyIndex];
+    const rotated = rotateByQuaternion(anchor, body.rotation);
+    return rotated.map((component, index) => component + body.translation[index]);
+  }
+
+  function worldDirection(bodyIndex, frame, direction) {
+    const rotation = multiplyQuaternions(prepared.bodies[bodyIndex].rotation, frame);
+    return rotateByQuaternion(direction, rotation);
+  }
+
+  function asPoint(vector) {
+    scratchPosition.Set(...vector);
+    return scratchPosition;
+  }
+
+  function asDirection(vector) {
+    scratchVector.Set(...vector);
+    return scratchVector;
+  }
+
+  // Both bodies' anchors and frames, written under the field names each Jolt settings class uses.
+  function placeJoint(settings, joint, fieldNames, frame) {
+    const [pointA, xA, yA, pointB, xB, yB] = fieldNames;
+    const frameA = frame ?? joint.frameA;
+    const frameB = frame ?? joint.frameB;
+    settings.mSpace = Jolt.EConstraintSpace_WorldSpace;
+    settings[pointA] = asPoint(worldPoint(joint.bodyA, joint.anchorA));
+    settings[xA] = asDirection(worldDirection(joint.bodyA, frameA, X_AXIS));
+    settings[yA] = asDirection(worldDirection(joint.bodyA, frameA, Y_AXIS));
+    settings[pointB] = asPoint(worldPoint(joint.bodyB, joint.anchorB));
+    settings[xB] = asDirection(worldDirection(joint.bodyB, frameB, X_AXIS));
+    settings[yB] = asDirection(worldDirection(joint.bodyB, frameB, Y_AXIS));
+  }
+
+  function configureMotorSettings(motorSettings, motor) {
+    const spring = motorSettings.mSpringSettings;
+    spring.mMode = Jolt.ESpringMode_StiffnessAndDamping;
+    spring.mStiffness = motor.stiffness;
+    spring.mDamping = motor.damping;
+    motorSettings.mMinForceLimit = -motor.maxForce;
+    motorSettings.mMaxForceLimit = motor.maxForce;
+    motorSettings.mMinTorqueLimit = -motor.maxForce;
+    motorSettings.mMaxTorqueLimit = motor.maxForce;
+  }
+
+  function createFixed(joint) {
+    const settings = own(new Jolt.FixedConstraintSettings());
+    settings.mAutoDetectPoint = false;
+    placeJoint(settings, joint, ['mPoint1', 'mAxisX1', 'mAxisY1', 'mPoint2', 'mAxisX2', 'mAxisY2']);
+    return { settings };
+  }
+
+  function createPoint(joint) {
+    const settings = own(new Jolt.PointConstraintSettings());
+    settings.mSpace = Jolt.EConstraintSpace_WorldSpace;
+    settings.mPoint1 = asPoint(worldPoint(joint.bodyA, joint.anchorA));
+    settings.mPoint2 = asPoint(worldPoint(joint.bodyB, joint.anchorB));
+    return { settings };
+  }
+
+  function createHinge(joint) {
+    const settings = own(new Jolt.HingeConstraintSettings());
+    placeJoint(settings, joint, ['mPoint1', 'mHingeAxis1', 'mNormalAxis1', 'mPoint2', 'mHingeAxis2', 'mNormalAxis2'], axisFrame(joint.axis));
+    if (joint.limits) {
+      settings.mLimitsMin = joint.limits[0];
+      settings.mLimitsMax = joint.limits[1];
+    }
+    if (joint.motor) configureMotorSettings(settings.mMotorSettings, joint.motor);
+    const setup = constraint => {
+      if (!joint.motor) return;
+      const hinge = Jolt.castObject(constraint, Jolt.HingeConstraint);
+      const position = joint.motor.mode === 'position';
+      hinge.SetMotorState(position ? Jolt.EMotorState_Position : Jolt.EMotorState_Velocity);
+      if (position) hinge.SetTargetAngle(joint.motor.target);
+      else hinge.SetTargetAngularVelocity(joint.motor.target);
+    };
+    return { settings, setup };
+  }
+
+  function createSlider(joint) {
+    const settings = own(new Jolt.SliderConstraintSettings());
+    settings.mAutoDetectPoint = false;
+    placeJoint(settings, joint, ['mPoint1', 'mSliderAxis1', 'mNormalAxis1', 'mPoint2', 'mSliderAxis2', 'mNormalAxis2'], axisFrame(joint.axis));
+    if (joint.limits) {
+      settings.mLimitsMin = joint.limits[0];
+      settings.mLimitsMax = joint.limits[1];
+    }
+    if (joint.motor) configureMotorSettings(settings.mMotorSettings, joint.motor);
+    const setup = constraint => {
+      if (!joint.motor) return;
+      const slider = Jolt.castObject(constraint, Jolt.SliderConstraint);
+      const position = joint.motor.mode === 'position';
+      slider.SetMotorState(position ? Jolt.EMotorState_Position : Jolt.EMotorState_Velocity);
+      if (position) slider.SetTargetPosition(joint.motor.target);
+      else slider.SetTargetVelocity(joint.motor.target);
+    };
+    return { settings, setup };
+  }
+
+  // A spring is a distance joint whose minimum and maximum are both the rest length, softened by spring settings.
+  function createSpring(joint) {
+    const settings = own(new Jolt.DistanceConstraintSettings());
+    settings.mSpace = Jolt.EConstraintSpace_WorldSpace;
+    settings.mPoint1 = asPoint(worldPoint(joint.bodyA, joint.anchorA));
+    settings.mPoint2 = asPoint(worldPoint(joint.bodyB, joint.anchorB));
+    settings.mMinDistance = joint.restLength;
+    settings.mMaxDistance = joint.restLength;
+    const spring = settings.mLimitsSpringSettings;
+    spring.mMode = Jolt.ESpringMode_StiffnessAndDamping;
+    spring.mStiffness = joint.stiffness;
+    spring.mDamping = joint.damping;
+    return { settings };
+  }
+
+  // A six degree of freedom joint with every axis locked except the free ones. A spherical joint with a motor uses it
+  // too: its three rotations are free and the motor drives the one the joint axis names.
+  function createSixDegrees(joint) {
+    const settings = own(new Jolt.SixDOFConstraintSettings());
+    const generic = joint.type === 'generic';
+    placeJoint(settings, joint, ['mPosition1', 'mAxisX1', 'mAxisY1', 'mPosition2', 'mAxisX2', 'mAxisY2'], generic ? axisFrame(joint.axis) : IDENTITY_ROTATION);
+    const axisIds = [Jolt.SixDOFConstraintSettings_EAxis_TranslationX, Jolt.SixDOFConstraintSettings_EAxis_TranslationY, Jolt.SixDOFConstraintSettings_EAxis_TranslationZ, Jolt.SixDOFConstraintSettings_EAxis_RotationX, Jolt.SixDOFConstraintSettings_EAxis_RotationY, Jolt.SixDOFConstraintSettings_EAxis_RotationZ];
+    const freeAxes = generic ? joint.free : ['angX', 'angY', 'angZ'];
+    GENERIC_JOINT_AXES.forEach((name, index) => {
+      if (freeAxes.includes(name)) settings.MakeFreeAxis(axisIds[index]);
+      else settings.MakeFixedAxis(axisIds[index]);
+    });
+    if (generic || !joint.motor) return { settings };
+    const axisIndex = principalAxisIndex(joint.axis);
+    const motorAxis = axisIds[3 + axisIndex];
+    configureMotorSettings(settings.get_mMotorSettings(motorAxis), joint.motor);
+    const setup = constraint => {
+      const sixDegrees = Jolt.castObject(constraint, Jolt.SixDOFConstraint);
+      if (joint.motor.mode === 'position') {
+        const half = joint.motor.target / 2;
+        const orientation = [0, 0, 0, Math.cos(half)];
+        orientation[axisIndex] = Math.sin(half);
+        scratchRotation.Set(...orientation);
+        sixDegrees.SetTargetOrientationCS(scratchRotation);
+        sixDegrees.SetMotorState(motorAxis, Jolt.EMotorState_Position);
+      } else {
+        const velocity = [0, 0, 0];
+        velocity[axisIndex] = joint.motor.target;
+        sixDegrees.SetTargetAngularVelocityCS(asDirection(velocity));
+        sixDegrees.SetMotorState(motorAxis, Jolt.EMotorState_Velocity);
+      }
+    };
+    return { settings, setup };
+  }
+
+  // breakImpulse is not built: the live runtime breaks no joint on any engine (docs/physics.md).
+  function addJoint(joint) {
+    let built;
+    if (joint.type === 'fixed') built = createFixed(joint);
+    else if (joint.type === 'revolute') built = createHinge(joint);
+    else if (joint.type === 'prismatic') built = createSlider(joint);
+    else if (joint.type === 'spring') built = createSpring(joint);
+    else if (joint.type === 'generic' || joint.motor) built = createSixDegrees(joint);
+    else built = createPoint(joint);
+    const constraint = built.settings.Create(bodies[joint.bodyA], bodies[joint.bodyB]);
+    built.setup?.(constraint);
+    physicsSystem.AddConstraint(constraint);
+    constraints.push(constraint);
+  }
+
   // A throw while building must not leave the Jolt interface, bodies or owned objects alive: no caller holds the world yet.
   try {
     prepared.bodies.forEach(addBody);
+    prepared.joints.forEach(addJoint);
   } catch (error) {
     freeWorld();
     throw error;

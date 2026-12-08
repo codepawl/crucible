@@ -81,6 +81,18 @@ const splats = await createGaussianSplatsAsync(data, options);
 
 Data written by code, not parsed, is checked at the call. `count` must be a whole number, `positions` and `scales` need `count * 3` values (Float32Array or Float64Array), `rotations` `count * 4` (w, x, y, z) and `colors` `count * 4` bytes (Uint8Array, starting on a 4-byte boundary of its buffer). A longer array is fine, a shorter or missing one throws an error that names the field, the length it needs and the length it got. `bounds` must be `{ minimum, maximum }`, each three finite numbers (the parse result carries it), or a `TypeError` says so. A rotation of any length counts as its unit version, and all zero as no rotation. `matrix` and the options object must be left out or be a 16-number array and an object; `null` throws. The same checks run in `createGaussianSplatsAsync` before any splat is packed.
 
+## Point clouds
+
+A point cloud is points with a radius and a colour, from `crucible/addons/gaussian-splats` too. `createPointCloud({ positions, radius | radii, colors })` takes up to 2,000,000 points. `pointCloudFromMesh(geometry, { at, count, seed })` samples a mesh (MeshData, or `{ positions, indices }` triangles): `at: 'vertices'` gives one point per vertex, `'faces'` one per face centre, and `'surface'` exactly `count` points spread over the faces by area, the same for the same `seed`.
+
+```js
+const cloud = pointCloudFromMesh(mesh, { at: 'surface', count: 20_000, seed: 1, radius: 0.02 });
+const discs = createGaussianSplats(pointCloudToSplatData(cloud), { alphaCut: 0.5 }); // hard discs with depth, WebGL2 only
+const geometry = pointCloudToMesh(cloud, { shape: 'octahedron', maxVertices: 250_000 }); // every backend and the GLB export
+```
+
+`pointCloudToSplatData` makes round splats whose hard edge sits at each point's radius, so the discs only look right with `alphaCut: 0.5`. `pointCloudToMesh` builds an octahedron (6 vertices) or tetrahedron (4) per point as render geometry with vertex colours, and throws when the result would pass `maxVertices`. A recipe reaches the same points with the `points` modifier ([mesh guide](mesh.md)).
+
 ## What it draws
 
 - Each splat is a screen-space quad shaped by its 3D covariance, projected through the camera as in the original paper. Colour is the stored colour, as 3DGS viewers show it, not converted from sRGB. The opacity falls off as a Gaussian toward the quad edge.

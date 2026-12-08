@@ -131,12 +131,6 @@ test('collision groups and masks decide which colliders touch', async () => {
 });
 
 test('unsupported scenes fail with a message that names the fix', async () => {
-  const jointed = {
-    bodies: [{ name: 'a', type: 'fixed' }, { name: 'b', translation: [0, 1, 0] }],
-    colliders: [{ name: 'a', body: 'a', shape: 'ball', radius: 0.5 }, { name: 'b', body: 'b', shape: 'ball', radius: 0.5, mass: 1 }],
-    joints: [{ name: 'hinge', type: 'spherical', bodyA: 'a', bodyB: 'b' }],
-  };
-  await assert.rejects(createPhysicsSystem(jointed, { adapter: joltAdapter }), /does not build joints yet.*rapierAdapter/);
   const trimesh = {
     bodies: [{ name: 'a', type: 'fixed' }],
     colliders: [{ name: 'ground', body: 'a', shape: 'trimesh', vertices: [0, 0, 0, 1, 0, 0, 0, 0, 1], indices: [0, 1, 2] }],
@@ -300,4 +294,134 @@ test('the jolt adapter refuses a body that starts disabled and names what to pas
   active.bodies[1] = { ...active.bodies[1], enabled: true };
   const system = await createPhysicsSystem(active, { adapter: joltAdapter });
   system.dispose();
+});
+
+// Joints. The same definitions run on both engines, and each must hold the same constraint within the tolerances below.
+const ENGINES = [['rapier', rapierAdapter], ['jolt', joltAdapter]];
+const JOINT_TOLERANCE = 0.04;
+
+async function jointPoses(adapter, joint, { steps = 60, gravity = [0, 0, 0], bodyB = {} } = {}) {
+  const system = await createPhysicsSystem({
+    gravity,
+    bodies: [{ name: 'a', type: 'fixed' }, { name: 'b', ...bodyB }],
+    colliders: [
+      { name: 'a', body: 'a', shape: 'ball', radius: 0.2 },
+      { name: 'b', body: 'b', shape: 'cuboid', halfExtents: [0.3, 0.3, 0.3], mass: 1 },
+    ],
+    joints: [{ name: 'joint', bodyA: 'a', bodyB: 'b', ...joint }],
+  }, { adapter });
+  const poses = [];
+  for (let step = 0; step < steps; step++) {
+    system.fixedUpdate(STEP, { mode: 'fixed' });
+    poses.push(system.getPose('b'));
+  }
+  system.dispose();
+  return poses;
+}
+
+const turnAbout = (pose, axisIndex) => 2 * Math.atan2(pose.rotation[axisIndex], pose.rotation[3]);
+const near = (actual, expected, tolerance, label) => assert.ok(Math.abs(actual - expected) <= tolerance, `${label}: ${actual} is not within ${tolerance} of ${expected}`);
+const POSITION_MOTOR = { mode: 'position', stiffness: 50, damping: 8, maxForce: 100 };
+const VELOCITY_MOTOR = { mode: 'velocity', target: 1, damping: 5, maxForce: 100 };
+
+for (const [engine, adapter] of ENGINES) {
+  test(`a fixed joint holds its body against gravity on ${engine}`, async () => {
+    const poses = await jointPoses(adapter, { type: 'fixed' }, { gravity: [0, -9.81, 0] });
+    near(poses.at(-1).translation[1], 0, JOINT_TOLERANCE, 'height');
+  });
+
+  test(`a spherical joint keeps its two anchors together while the body swings on ${engine}`, async () => {
+    const joint = { type: 'spherical', anchorA: [0, 1, 0], anchorB: [-1, 0, 0] };
+    const poses = await jointPoses(adapter, joint, { steps: 90, gravity: [0, -9.81, 0], bodyB: { translation: [1, 1, 0] } });
+    let lowest = Infinity;
+    for (const pose of poses) {
+      const turn = turnAbout(pose, 2);
+      near(Math.hypot(pose.translation[0] - Math.cos(turn), pose.translation[1] - Math.sin(turn) - 1), 0, JOINT_TOLERANCE, 'anchor distance');
+      lowest = Math.min(lowest, pose.translation[1]);
+    }
+    assert.ok(lowest < 0.5, `the body swung down, lowest ${lowest}`);
+  });
+
+  test(`a revolute joint stops at its limit, and its motors reach their targets on ${engine}`, async () => {
+    const pendulum = { type: 'revolute', axis: [0, 0, 1], limits: [-0.5, 0.5], anchorA: [0, 1, 0], anchorB: [-1, 0, 0] };
+    const limited = await jointPoses(adapter, pendulum, { steps: 120, gravity: [0, -9.81, 0], bodyB: { translation: [1, 1, 0] } });
+    near(turnAbout(limited.at(-1), 2), -0.5, JOINT_TOLERANCE * 2, 'limit angle');
+    const velocity = await jointPoses(adapter, { type: 'revolute', axis: [0, 1, 0], motor: VELOCITY_MOTOR });
+    near(turnAbout(velocity.at(-1), 1), 1, 0.1, 'angle after one second at 1 rad/s');
+    const position = await jointPoses(adapter, { type: 'revolute', axis: [0, 1, 0], motor: { ...POSITION_MOTOR, target: 0.5 } }, { steps: 240 });
+    near(turnAbout(position.at(-1), 1), 0.5, JOINT_TOLERANCE, 'position target');
+  });
+
+  test(`a prismatic joint slides only along its axis inside its limits, and its motors reach their targets on ${engine}`, async () => {
+    const limited = await jointPoses(adapter, { type: 'prismatic', axis: [1, 0, 0], limits: [-0.5, 0.5] }, { steps: 120, gravity: [0, -9.81, 0], bodyB: { linearVelocity: [3, 0, 0] } });
+    for (const pose of limited) {
+      near(pose.translation[1], 0, JOINT_TOLERANCE, 'off-axis y');
+      near(pose.translation[2], 0, JOINT_TOLERANCE, 'off-axis z');
+      assert.ok(pose.translation[0] <= 0.5 + JOINT_TOLERANCE, `inside the limit, x ${pose.translation[0]}`);
+    }
+    near(limited.at(-1).translation[0], 0.5, JOINT_TOLERANCE, 'resting at the limit');
+    const velocity = await jointPoses(adapter, { type: 'prismatic', axis: [1, 0, 0], motor: VELOCITY_MOTOR });
+    near(velocity.at(-1).translation[0], 0.9, 0.15, 'distance after one second at 1 m/s');
+    const position = await jointPoses(adapter, { type: 'prismatic', axis: [0, 1, 0], motor: { ...POSITION_MOTOR, target: 0.5 } }, { steps: 240 });
+    near(position.at(-1).translation[1], 0.5, JOINT_TOLERANCE, 'position target');
+  });
+
+  test(`a spring joint settles a little below its rest length under load on ${engine}`, async () => {
+    const poses = await jointPoses(adapter, { type: 'spring', restLength: 1, stiffness: 100, damping: 5 }, { steps: 600, gravity: [0, -9.81, 0], bodyB: { translation: [0, -1, 0] } });
+    near(poses.at(-1).translation[1], -1 - 9.81 / 100, JOINT_TOLERANCE, 'sagged length');
+  });
+
+  test(`a generic joint with only linX free moves along the joint axis alone on ${engine}`, async () => {
+    const push = { linearVelocity: [1, 1, 1] };
+    const alongX = (await jointPoses(adapter, { type: 'generic', axis: [1, 0, 0], free: ['linX'] }, { bodyB: push })).at(-1);
+    near(alongX.translation[0], 1, JOINT_TOLERANCE, 'free axis');
+    near(alongX.translation[1], 0, JOINT_TOLERANCE, 'locked y');
+    near(alongX.translation[2], 0, JOINT_TOLERANCE, 'locked z');
+    const alongY = (await jointPoses(adapter, { type: 'generic', axis: [0, 1, 0], free: ['linX'] }, { bodyB: push })).at(-1);
+    near(alongY.translation[1], 1, JOINT_TOLERANCE, 'joint axis y');
+    near(alongY.translation[0], 0, JOINT_TOLERANCE, 'locked x');
+    const none = (await jointPoses(adapter, { type: 'generic', axis: [1, 0, 0], free: [] }, { bodyB: { ...push, angularVelocity: [1, 1, 1] } })).at(-1);
+    near(Math.hypot(...none.translation), 0, JOINT_TOLERANCE, 'fully locked');
+    near(Math.hypot(...none.rotation.slice(0, 3)), 0, JOINT_TOLERANCE, 'fully locked turn');
+    const turning = (await jointPoses(adapter, { type: 'generic', axis: [1, 0, 0], free: ['angY'] }, { bodyB: { angularVelocity: [1, 1, 1] } })).at(-1);
+    near(turnAbout(turning, 1), 1, 0.1, 'free turn');
+    near(turnAbout(turning, 0), 0, JOINT_TOLERANCE, 'locked turn x');
+  });
+
+  test(`a spherical joint motor turns the body about a principal axis of body A on ${engine}`, async () => {
+    const velocity = await jointPoses(adapter, { type: 'spherical', axis: [0, 0, 1], motor: VELOCITY_MOTOR });
+    near(turnAbout(velocity.at(-1), 2), 1, 0.1, 'angle after one second at 1 rad/s');
+    const position = await jointPoses(adapter, { type: 'spherical', axis: [1, 0, 0], motor: { ...POSITION_MOTOR, target: 0.5 } }, { steps: 240 });
+    near(turnAbout(position.at(-1), 0), 0.5, JOINT_TOLERANCE, 'position target');
+  });
+
+  test(`joined bodies stop colliding unless contactsEnabled is true on ${engine}`, async () => {
+    const overlapped = contactsEnabled => jointPoses(adapter, { type: 'fixed', contactsEnabled });
+    near((await overlapped(false)).at(-1).translation[1], 0, JOINT_TOLERANCE, 'filtered pair');
+    if (engine === 'jolt') assert.ok((await overlapped(true)).at(-1).translation[1] > 0.1, 'a colliding pair pushes the body out');
+  });
+}
+
+test('an articulated recipe that already ran on rapier ends in the same place on the jolt adapter', async () => {
+  const definition = {
+    gravity: [0, -9.81, 0],
+    bodies: [{ name: 'post', type: 'fixed', translation: [0, 3, 0] }, { name: 'link', translation: [0.5, 3, 0] }, { name: 'tip', translation: [1.5, 3, 0] }],
+    colliders: [
+      { name: 'post', body: 'post', shape: 'ball', radius: 0.1 },
+      { name: 'link', body: 'link', shape: 'cuboid', halfExtents: [0.5, 0.05, 0.05], mass: 1 },
+      { name: 'tip', body: 'tip', shape: 'cuboid', halfExtents: [0.5, 0.05, 0.05], mass: 1 },
+    ],
+    joints: [
+      { name: 'shoulder', type: 'revolute', bodyA: 'post', bodyB: 'link', axis: [0, 0, 1], anchorA: [0, 0, 0], anchorB: [-0.5, 0, 0] },
+      { name: 'elbow', type: 'spherical', bodyA: 'link', bodyB: 'tip', anchorA: [0.5, 0, 0], anchorB: [-0.5, 0, 0] },
+    ],
+  };
+  const finals = [];
+  for (const [, adapter] of ENGINES) {
+    const physics = await createPhysicsSystem(definition, { adapter });
+    stepMany(physics, 40);
+    finals.push(physics.getPose('tip').translation);
+    physics.dispose();
+  }
+  for (let axis = 0; axis < 3; axis++) near(finals[1][axis], finals[0][axis], 0.15, `tip axis ${axis}`);
 });

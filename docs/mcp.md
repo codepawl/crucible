@@ -292,8 +292,8 @@ The runtime estimates these candidates with the cost model above (history correc
 | --- | --- | --- |
 | `draft` | A quick look | Glaze with light shading, no multisampling and coarse level of detail (a mesh switches at 4 pixels of error) |
 | `realtime` | Interactive use | Glaze at the preview's own settings: 4 samples, full shading |
-| `realtime-high` | The best frame Glaze draws | Glaze with 8 samples and fine level of detail (0.5 pixels of error). Needs a hardware GPU. The real-time path tracer planned for this tier (#901, #902) is not reachable from the MCP tools yet |
-| `final` | Offline images | The path tracer at 256 samples with `denoise: true` (OIDN when `@codepawlhq/crucible-denoise-oidn` and its binary are installed, else the wavelet filter, named in `denoiserNote`), on `native` when the optional package and a ray query adapter exist, else `gpu`, else `cpu` |
+| `realtime-high` | The best frame Glaze draws | Glaze with 8 samples and fine level of detail (0.5 pixels of error). Needs a hardware GPU. |
+| `final` | Offline images | The path tracer at 256 samples with `denoise: true` (OIDN when the `@codepawlhq/crucible/addons/denoise-oidn` binary is fetched with `npx crucible-oidn-fetch`, else the wavelet filter, named in `denoiserNote`), on `native` when the optional package and a ray query adapter exist, else `gpu`, else `cpu` |
 
 `quality` picks the renderer, so leave `renderer` and `budget` out: `budget` picks the tier from a limit (`picked.tier` in its report), `quality` fixes it. `width`, `height` and the rest keep their meaning.
 

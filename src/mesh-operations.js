@@ -39,9 +39,12 @@ export const MODIFIER_OPERATIONS = /* @__PURE__ */ Object.freeze({
   bounding_box: operation(),
   convex_hull: operation(),
   build: operation(['order', 'axis', 'seed', 'frame', 'start', 'length', 'reverse']),
+  repeat: operation(['count', 'state', 'steps']),
+  simulate: operation(['frame', 'fps', 'substeps', 'state', 'steps']),
   ocean: operation(['axis', 'windSpeed', 'direction', 'choppiness', 'size', 'seed', 'time', 'resolution', 'coverage', 'foamMemory', 'wake', 'spray']),
   uv_warp: operation(['offset', 'scale', 'rotation', 'center', 'group']),
   mask: operation(['group', 'threshold', 'invert']),
+  points: operation(['at', 'count', 'seed', 'radius', 'radiusField', 'shape', 'where']),
   data_transfer: operation(['source', 'translation', 'rotation', 'scale', 'mapping', 'layers', 'mixMode', 'mixFactor', 'group', 'maxDistance']),
   vertex_weight_edit: operation(['group', 'defaultWeight', 'falloff', 'invertFalloff', 'normalize', 'addThreshold', 'removeThreshold', 'mask', 'maskConstant']),
   vertex_weight_mix: operation(['groupA', 'groupB', 'defaultA', 'defaultB', 'mode', 'set', 'invertA', 'invertB', 'mask', 'maskConstant']),
@@ -152,7 +155,9 @@ export const FIELD_OPERATOR_NAMES = /* @__PURE__ */ Object.freeze([
   'lt', 'lte', 'gt', 'gte', 'eq', 'and', 'or', 'not', 'if',
   'vec', 'dot', 'cross', 'distance', 'length', 'normalize', 'x', 'y', 'z',
   'rotate', 'align', 'transform',
-  'attr', 'noise', 'voronoi', 'random', 'nearest', 'raycast',
+  'compose', 'matmul', 'invert', 'transpose', 'determinant', 'apply', 'applyDirection', 'project', 'translationOf', 'eulerOf', 'scaleOf',
+  'list', 'item', 'listLength', 'listSum', 'listMin', 'listMax',
+  'attr', 'noise', 'voronoi', 'random', 'nearest', 'raycast', 'state', 'zone',
   'faceArea', 'edgeAngle', 'island', 'neighbors', 'accumulate', 'statistic', 'blur', 'sampleIndex', 'rank',
 ]);
 export const INSTANCE_SOURCES = /* @__PURE__ */ Object.freeze(['grid', 'scatter', 'surface', 'curve']);

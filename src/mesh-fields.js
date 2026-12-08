@@ -3,7 +3,7 @@ import { TAG_PREFIX, meshTags, vertexGroupWeights } from './mesh-data.js';
 import { MAX_FIELD_NODES, MAX_FIELD_DEPTH, MAX_FIELD_ELEMENTS, MAX_FIELD_WORK, FIELD_ATTRIBUTES } from './mesh-operations.js';
 import { faceCentroids, faceNormals, vertexNormals } from './mesh-normals.js';
 import {
-  COMPONENTS, compileNode, createOperators, describeKey, isBoundedNumber, isPlainObject, requireScalar, scalarValue, vectorValue,
+  COMPONENTS, compileNode, createOperators, describeKey, describeKind, isBoundedNumber, isPlainObject, requireScalar, scalarValue, vectorValue,
 } from './expression.js';
 
 export { seededRandom };
@@ -296,6 +296,7 @@ const FIELD_DIALECT = Object.freeze({
 export function compileField(expression, context = null) {
   const state = { dialect: FIELD_DIALECT, nodeCount: 0, context: context ?? VALIDATION_CONTEXT };
   const compiled = compileNode(expression, state, 0);
+  if (!KIND_NAMES[compiled.kind]) throw fieldError(`the result is ${describeKind(compiled)}, which is only a step inside an expression; end with a number or a vector (apply, translationOf, eulerOf, scaleOf, item, listSum).`);
   if (context) {
     if (context.count > MAX_FIELD_ELEMENTS) throw new RangeError(`Field expression: ${context.count} elements is over the limit of ${MAX_FIELD_ELEMENTS}.`);
     if (context.count * state.nodeCount > MAX_FIELD_WORK) throw new RangeError(`Field expression: ${state.nodeCount} nodes over ${context.count} elements is over the work limit of ${MAX_FIELD_WORK}.`);

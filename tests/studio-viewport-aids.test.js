@@ -83,11 +83,15 @@ test('gridLayout grows its step tenfold as the view widens, keeps lines about a 
   assert.ok(gridLayout(view(12)).sheets.every(sheet => sheet.opacity >= 0 && sheet.opacity < 1));
   assert.ok(shown(far, 0)[0].translation[1] > shown(near, 0)[0].translation[1], 'the grid lifts off the floor as the view widens');
   const moved = gridLayout(view(4, [37.4, 0, -12.2]));
-  assert.deepEqual(shown(moved, 0)[0].translation.filter((unused, axis) => axis !== 1), [37, -12], 'the fine sheet follows the target in whole cells');
-  assert.deepEqual(shown(moved, 1)[0].translation.filter((unused, axis) => axis !== 1), [40, -10], 'and the middle sheet in whole cells of its own');
+  // A sheet sits half a texel back from its cell edges so its lines are centred on them.
+  const cellCorner = sheet => [0, 2].map(axis => Number((sheet.translation[axis] + sheet.scale[axis] / (2 * Number(sheet.id.split('-').at(-1)))).toFixed(9)));
+  assert.deepEqual(cellCorner(shown(moved, 0)[0]), [37, -12], 'the fine sheet follows the target in whole cells');
+  assert.deepEqual(cellCorner(shown(moved, 1)[0]), [40, -10], 'and the middle sheet in whole cells of its own');
   const axis = name => moved.lines.find(line => line.id === `${GRID_PART_PREFIX}${name}`);
-  assert.equal(axis('axis-z').translation[0], 0, 'the Z axis stays on the world origin');
-  assert.equal(axis('axis-x').translation[2], 0, 'and so does the X axis');
+  const axisHalfTexel = axis('axis-x').scale[2] / 512;
+  assert.ok(axisHalfTexel > 0 && axisHalfTexel < 0.01);
+  assert.equal(axis('axis-z').translation[0], -axisHalfTexel, 'the Z axis stays on the world origin, its line centred on it');
+  assert.equal(axis('axis-x').translation[2], -axisHalfTexel, 'and so does the X axis');
   assert.ok(axis('axis-x').scale[0] > 1000 && axis('axis-x').scale[2] < 10, 'the X strip is long along X and narrow across');
   assert.ok(axis('axis-x').translation[1] > shown(moved, 2)[0].translation[1], 'the axes lie above the sheets');
   assert.equal(describeGridStep(0.1), '10 cm');
@@ -114,7 +118,12 @@ test('a view straight along X or Z stands the grid up behind the target, facing 
   assert.ok(frontSheet[0] > 0 && frontSheet[9] > 0, 'its cells run along X and up Y');
   const frontAxes = front.lines.filter(line => line.translation[1] !== -1e5);
   assert.deepEqual(frontAxes.map(line => line.id), [`${GRID_PART_PREFIX}axis-x`], 'the red X axis runs across the front view');
-  assert.ok(frontAxes[0].translation[1] > 0.019 && frontAxes[0].translation[1] < 0.05, 'just above the floor');
+  const axisHalfTexel = frontAxes[0].scale[2] / 512;
+  assert.ok(Math.abs(frontAxes[0].translation[1] + axisHalfTexel) < 1e-9, 'at ground level, its line centred on it, since the floor is hidden here');
+  const sheet = shownSheet(front);
+  const sheetSize = Number(sheet.id.split('-').at(-1));
+  const cellEdgeOffset = sheet.translation[0] / sheet.scale[0] - Math.round(sheet.translation[0] / sheet.scale[0]);
+  assert.ok(Math.abs(cellEdgeOffset + 1 / (2 * sheetSize)) < 1e-9, 'a sheet sits half a texel back, so its lines are centred on the cell edges');
   assert.ok(frontAxes[0].translation[2] > -6, 'in front of the sheets');
   const right = viewportGridLayout({ eye: [8, 0.5, 0], target: [0, 0.5, 0], projection: 'orthographic', orthoScale: 4 }, 720);
   const rightSheet = matrixOf(shownSheet(right));
@@ -163,17 +172,18 @@ test('axisWidgetEnds places the axes as the camera sees them, far ends first', (
   near(find(front, 'z', false).depth, -1);
   assert.deepEqual(front.map(end => end.depth), [...front.map(end => end.depth)].sort((first, second) => first - second));
   assert.equal(front.at(-1).view, 'front');
-  assert.deepEqual(front.map(end => end.view).filter(Boolean).sort(), ['back', 'front', 'left', 'right', 'top']);
+  assert.deepEqual(front.map(end => end.view).filter(Boolean).sort(), ['back', 'bottom', 'front', 'left', 'right', 'top']);
   const right = axisWidgetEnds({ eye: [5, 0, 0], target: [0, 0, 0] });
   near(find(right, 'x', true).depth, 1);
   near(find(right, 'z', true).x, -1);
 });
 
 test('describeCamera and describeBounds write the readout lines', () => {
-  assert.equal(describeCamera({ projection: 'orthographic', fov: 40 }), 'Orthographic');
-  assert.equal(describeCamera({ focalLength: 49.6 }), 'Perspective · 50 mm');
-  assert.equal(describeCamera({ fov: 41.6 }), 'Perspective · 42°');
-  assert.equal(describeCamera({}), 'Perspective · 45°');
+  assert.deepEqual(describeCamera({ projection: 'orthographic', fov: 40 }), ['Orthographic']);
+  assert.deepEqual(describeCamera({ projection: 'orthographic', fov: 40 }, 'Front'), ['Front', 'Orthographic']);
+  assert.deepEqual(describeCamera({ focalLength: 49.6 }), ['Perspective', '50 mm']);
+  assert.deepEqual(describeCamera({ fov: 41.6 }), ['Perspective', '42°']);
+  assert.deepEqual(describeCamera({}), ['Perspective', '45°']);
   assert.equal(describeBounds({ size: [0.42, 0.9, 0.42] }), '0.42 × 0.90 × 0.42 m');
   assert.equal(describeBounds({ size: [120.4, 3, 0.005] }), '120 × 3.00 × 0.01 m');
 });

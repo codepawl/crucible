@@ -15,7 +15,10 @@ import { denseArray } from './motion-validation.js';
 // A context rejects the other's inputs with a message that says so.
 //
 // A compiled value is { kind: 'scalar', evaluate(argument) } or { kind: 'vector', parts: [evaluateX, evaluateY,
-// evaluateZ] }. The argument is an element index or a motion context. Only fields make vectors.
+// evaluateZ] }. The argument is an element index or a motion context. Only fields make vectors, and only fields make
+// the two other kinds: { kind: 'matrix', cells: 16 evaluators, row major } (`src/field-matrix.js`) and
+// { kind: 'list', itemKind, items: compiled values } (`src/field-list.js`). Operators that take numbers and vectors
+// reject those two here, with a message that names the operator and the operator to use instead.
 //
 // A dialect is { name, accepts, maxNodes, maxDepth, operators, sourceNames, reject(message, state), compileInput(node,
 // state, depth) }. `accepts` completes "use ...", `operators` is a Map, `reject` returns the Error to throw, and
@@ -34,8 +37,24 @@ export const scalarValue = evaluate => ({ kind: 'scalar', evaluate });
 export const constantScalar = number => scalarValue(() => number);
 export const vectorValue = (partX, partY, partZ) => ({ kind: 'vector', parts: [partX, partY, partZ] });
 
+const KIND_PHRASES = Object.freeze({ scalar: 'a number', vector: 'a vector', matrix: 'a matrix', list: 'a list' });
+const KIND_REMEDIES = Object.freeze({ matrix: 'use matmul or apply', list: 'use item, listSum, listMin or listMax' });
+
+/** "a number", "a vector", "a matrix" or "a list". */
+export function describeKind(value) {
+  return KIND_PHRASES[value.kind] ?? `a ${value.kind}`;
+}
+
+const isNumberOrVector = value => value.kind === 'scalar' || value.kind === 'vector';
+
+function rejectedKindMessage(value) {
+  return `not ${describeKind(value)}; ${KIND_REMEDIES[value.kind] ?? 'use a number or a vector'}`;
+}
+
 export function partsOf(value) {
-  return value.kind === 'vector' ? value.parts : [value.evaluate, value.evaluate, value.evaluate];
+  if (value.kind === 'vector') return value.parts;
+  if (value.kind !== 'scalar') throw new TypeError(`Field expression: needs a number or a vector, ${rejectedKindMessage(value)}.`);
+  return [value.evaluate, value.evaluate, value.evaluate];
 }
 
 export function isBoundedNumber(value) {
@@ -77,11 +96,11 @@ export function liftOperator(min, max, compute) {
     return vectorValue(vectorPart(0), vectorPart(1), vectorPart(2));
   };
   const build = max <= 3 ? lifted : operands => operands.slice(1).reduce((total, next) => lifted([total, next]), operands[0]);
-  return { min, max, build };
+  return { min, max, build, takesNumbers: true };
 }
 
 export function requireScalar(value, label) {
-  if (value.kind !== 'scalar') throw new TypeError(`${label} needs a number, not a vector.`);
+  if (value.kind !== 'scalar') throw new TypeError(`${label} needs a number, not ${describeKind(value)}.`);
   return value.evaluate;
 }
 
@@ -91,7 +110,7 @@ function compareOperator(compute) {
     const rightEvaluate = requireScalar(right, 'a comparison');
     return scalarValue(argument => (compute(leftEvaluate(argument), rightEvaluate(argument)) ? 1 : 0));
   };
-  return { min: 2, max: 2, build };
+  return { min: 2, max: 2, build, takesNumbers: true };
 }
 
 function logicOperator(isAnd) {
@@ -106,7 +125,7 @@ function logicOperator(isAnd) {
       return isAnd ? 1 : 0;
     });
   };
-  return { min: 2, max: MAX_OPERANDS, build };
+  return { min: 2, max: MAX_OPERANDS, build, takesNumbers: true };
 }
 
 function notOperator() {
@@ -114,7 +133,7 @@ function notOperator() {
     const evaluate = requireScalar(operand, 'not');
     return scalarValue(argument => (evaluate(argument) === 0 ? 1 : 0));
   };
-  return { min: 1, max: 1, build };
+  return { min: 1, max: 1, build, takesNumbers: true };
 }
 
 function ifOperator() {
@@ -131,7 +150,7 @@ function ifOperator() {
       argument => (test(argument) !== 0 ? trueZ(argument) : falseZ(argument)),
     );
   };
-  return { min: 3, max: 3, build };
+  return { min: 3, max: 3, build, takesNumbers: true };
 }
 
 function finiteOrZero(number) {
@@ -200,9 +219,12 @@ function compileOperator(name, operand, state, depth) {
   const operands = isBare ? [operand] : operand;
   const arityMessage = `${name} takes ${describeOperandCount(operator)}.`;
   if (!Array.isArray(operands)) throw dialect.reject(arityMessage, state);
-  denseArray(operands, MAX_OPERANDS, `${name} operands`);
+  denseArray(operands, Math.max(MAX_OPERANDS, operator.max), `${name} operands`);
   if (operands.length < operator.min || operands.length > operator.max) throw dialect.reject(arityMessage, state);
-  return operator.build(operands.map(child => compileNode(child, state, depth + 1)));
+  const values = operands.map(child => compileNode(child, state, depth + 1));
+  const rejected = operator.takesNumbers ? values.find(value => !isNumberOrVector(value)) : undefined;
+  if (rejected) throw dialect.reject(`${name} takes numbers and vectors, ${rejectedKindMessage(rejected)}.`, state);
+  return operator.build(values);
 }
 
 // The context an input belongs to, when it is not an operator.

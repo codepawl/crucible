@@ -55,8 +55,8 @@ test('Settings groups its rows into titled sections that each have an icon, and 
     assert.ok(ui.pane(button.dataset.section).querySelector('h3 svg'), `${button.dataset.section} has an icon at its title`);
   }
   const rowsOf = id => ui.pane(id).descendants().filter(element => element.dataset?.setting).map(element => element.dataset.setting);
-  assert.deepEqual(rowsOf('interface'), ['theme', 'startWorkspace', 'panelsFloating', 'motion']);
-  assert.deepEqual(rowsOf('viewport'), ['performance', 'gridVisible', 'readoutVisible', 'viewWidgetVisible', 'agentCursorVisible', 'gizmoSize', 'zoomDirection']);
+  assert.deepEqual(rowsOf('interface'), ['theme', 'interfaceScale', 'startWorkspace', 'panelsFloating', 'motion', 'chatTextSize']);
+  assert.deepEqual(rowsOf('viewport'), ['performance', 'gridVisible', 'frameGuideVisible', 'readoutVisible', 'viewWidgetVisible', 'agentCursorVisible', 'gizmoSize', 'zoomDirection']);
   assert.deepEqual(rowsOf('editing'), ['moveSnapStep', 'rotateSnapDegrees', 'lengthUnit']);
   assert.deepEqual(rowsOf('keys'), ['keymap', 'numberPad']);
   const shownRows = STUDIO_SETTING_SECTIONS.flatMap(section => section.rows.map(row => row[0]));
@@ -112,7 +112,7 @@ test('the Zoom direction preference inverts the wheel and pinch zoom, is saved a
   dispatch(ui.canvas, 'wheel', { deltaY: 100 });
   assert.ok(distance() < before, 'inverted: scrolling down brings the camera closer');
   before = distance();
-  dispatch(ui.canvas, 'wheel', { deltaY: -100, ctrlKey: true });
+  dispatch(ui.canvas, 'wheel', { deltaY: -2.5, ctrlKey: true });
   assert.ok(distance() > before, 'a pinch (a wheel with Ctrl) follows the same direction');
   assert.equal(ui.studio.preferences.zoomDirection, 'inverted');
 });
@@ -140,6 +140,25 @@ test('motion and zoom direction are normalised: an unknown value falls back to t
   assert.equal(normalised.zoomDirection, STUDIO_PREFERENCE_DEFAULTS.zoomDirection);
   assert.equal(normalised.moveSnapStep, 1);
   assert.equal(normalizeStudioPreferences({ motion: 'reduced', zoomDirection: 'inverted' }).motion, 'reduced');
+});
+
+test('Interface size zooms the desktop page, where 100% is smaller than the page at its own size, and a browser hides the row', testContext => {
+  const zooms = [];
+  withShell(testContext, { setInterfaceZoom: factor => zooms.push(factor) });
+  const ui = mountStudio(testContext);
+  const row = ui.control('interfaceScale').parentNode;
+  assert.equal(row.hidden, false);
+  assert.equal(zooms.at(-1), 0.9, '100% draws the page a little smaller');
+  ui.control('interfaceScale').value = '125';
+  dispatch(ui.control('interfaceScale'), 'change');
+  assert.equal(ui.studio.preferences.interfaceScale, 125);
+  assert.equal(zooms.at(-1), 1.13);
+  assert.equal(normalizeStudioPreferences({ interfaceScale: 300 }).interfaceScale, 100, 'a size outside the choices falls back');
+});
+
+test('a browser page offers no Interface size, since only the desktop app can zoom', testContext => {
+  const ui = mountStudio(testContext);
+  assert.equal(ui.control('interfaceScale').parentNode.hidden, true);
 });
 
 test('without a host account there is no Account section and no function reads one (#3310)', () => {
@@ -515,4 +534,12 @@ test('the signed-out Account offers Sign in with a door-in icon, also while it w
   ui.accountButton('Sign in').click();
   await ui.dom.settle();
   assertActionIcons(ui.settingsDialog.querySelectorAll('.crucible-studio-account button'), { Waiting: 'signIn' }, 'waiting');
+});
+
+test('the Chat text setting sets the chat font size a host reads, and keeps a size it does not know out', async testContext => {
+  const { STUDIO_CHAT_TEXT_PIXELS, normalizeStudioPreferences } = await import('../src/studio-preferences.js');
+  assert.equal(normalizeStudioPreferences({ chatTextSize: 'large' }).chatTextSize, 'large');
+  assert.equal(normalizeStudioPreferences({ chatTextSize: 'huge' }).chatTextSize, 'medium');
+  const ui = mountStudio(testContext);
+  assert.equal(ui.root.style.getPropertyValue('--studio-chat-font-size'), `${STUDIO_CHAT_TEXT_PIXELS.medium}px`);
 });

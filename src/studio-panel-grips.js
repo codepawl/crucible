@@ -14,6 +14,7 @@ import {
   STUDIO_SCENE_SHARE,
   normalizeStudioPreferences,
 } from './studio-preferences.js';
+import { railAfterDrag, rightColumnFolded, unfoldRightColumn } from './studio-panel-rail.js';
 
 const PANEL_WIDTH_KEY_STEP = 16;
 const SCENE_SHARE_KEY_STEP = 5;
@@ -98,7 +99,8 @@ export function createPanelGrips({ documentReference, createElement, root, outli
     setRootVariable('--studio-scene-height', `${sizes.sceneHeight}px`);
     setRootVariable('--studio-properties-height', `${sizes.propertiesHeight}px`);
     setRootVariable('--studio-agent-height', `${sizes.agentHeight || STUDIO_AGENT_CARD.automaticHeight}px`);
-    root.dataset.sceneSized = sizes.sceneShare > STUDIO_SCENE_SHARE.automatic ? 'true' : 'false';
+    root.dataset.panelRailed = rightColumnFolded(sizes) ? 'true' : 'false';
+    root.dataset.sceneSized =sizes.sceneShare > STUDIO_SCENE_SHARE.automatic ? 'true' : 'false';
     root.dataset.sceneHeightSized = sizes.sceneHeight > STUDIO_CARD_SIZE.automatic ? 'true' : 'false';
     root.dataset.propertiesHeightSized = sizes.propertiesHeight > STUDIO_CARD_SIZE.automatic ? 'true' : 'false';
     widthGrip.setAttribute('aria-valuenow', String(sizes.panelWidth));
@@ -191,15 +193,24 @@ export function createPanelGrips({ documentReference, createElement, root, outli
 
   const gripBehaviours = [
     // The column is on the right, so its inner edge moving left makes it wider.
+    // Pushed far enough past its narrowest width the column folds to icons, and pulled out of the fold it opens again.
     {
       grip: widthGrip,
       axis: 'x',
       keyStep: PANEL_WIDTH_KEY_STEP,
       growKey: 'ArrowLeft',
       shrinkKey: 'ArrowRight',
-      startSizes: currentWidths,
-      changesAfterGrowth: (start, growth) => ({ panelWidth: start.panelWidth + growth }),
-      resetChanges: () => ({ panelWidth: STUDIO_PREFERENCE_DEFAULTS.panelWidth }),
+      startSizes: () => ({ ...currentWidths(), panelRailed: rightColumnFolded(readPreferences()) }),
+      changesAfterGrowth: (start, growth) => {
+        const { railed, width } = railAfterDrag({ width: start.panelWidth, railed: start.panelRailed }, growth);
+        // Pulled out of a fold its minimized cards made, the column opens them too.
+        if (railed || !start.panelRailed) return { panelRailed: railed, panelWidth: width };
+        return { ...unfoldRightColumn('scene'), ...unfoldRightColumn('properties'), panelWidth: width };
+      },
+      resetChanges: () => {
+        const opened = rightColumnFolded(readPreferences()) ? { ...unfoldRightColumn('scene'), ...unfoldRightColumn('properties') } : { panelRailed: false };
+        return { ...opened, panelWidth: STUDIO_PREFERENCE_DEFAULTS.panelWidth };
+      },
     },
     {
       grip: splitGrip,
