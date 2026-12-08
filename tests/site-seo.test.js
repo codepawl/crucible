@@ -8,7 +8,7 @@ const packageMetadata = JSON.parse(readFileSync(new URL('../package.json', impor
 
 test('the home page publishes Schema.org JSON-LD and canonical Open Graph metadata for Crucible', () => {
   assert.match(homePage, /<meta property="og:site_name" content="Crucible" \/>/);
-  assert.match(homePage, /<meta name="twitter:site" content="@anxuanng" \/>/);
+  assert.match(homePage, /<meta name="twitter:site" content="@codepawl" \/>/);
   assert.match(homePage, /<link rel="canonical" href="https:\/\/crucible\.codepawl\.com\/" \/>/);
 
   const structuredDataMatch = homePage.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
@@ -18,6 +18,9 @@ test('the home page publishes Schema.org JSON-LD and canonical Open Graph metada
   assert.equal(structuredData['@context'], 'https://schema.org');
   const graph = structuredData['@graph'];
   assert.ok(Array.isArray(graph), 'JSON-LD @graph must be an array');
+
+  const org = graph.find((node) => node['@id'] === 'https://codepawl.com/#organization');
+  assert.ok(org?.sameAs?.includes('https://www.linkedin.com/company/codepawl/'));
 
   const software = graph.find((node) => node['@id'] === 'https://crucible.codepawl.com/#software');
   assert.ok(software, 'Crucible SoftwareApplication/SoftwareSourceCode node is missing');
