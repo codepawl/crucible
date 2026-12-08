@@ -937,16 +937,17 @@ export async function runSelectionBehavior({ origin } = {}) {
 }
 
 /** Focuses every visible control of the Studio page with an object selected and returns the focus rings drawn wrong. */
-export async function runFocusRingCheck({ origin, extraCss = '' } = {}) {
+export async function runFocusRingCheck({ origin, browser, extraCss = '' } = {}) {
   const server = origin ? { origin, stop: () => {} } : await startDevServer();
-  const browser = await launchBrowser();
+  const ownedBrowser = browser ? null : await launchBrowser();
+  const activeBrowser = browser ?? ownedBrowser;
   try {
-    const { context, page } = await openStudio(browser, server.origin, 'dark', extraCss);
+    const { context, page } = await openStudio(activeBrowser, server.origin, 'dark', extraCss);
     const result = await probeFocusRings(page);
     await context.close();
     return result;
   } finally {
-    await browser.close();
+    await ownedBrowser?.close();
     server.stop();
   }
 }
@@ -1451,68 +1452,69 @@ async function measureWorkspaceTabs(page, theme, viewport) {
 }
 
 // `extraCss` is added to the page before measuring: the test uses it to seed a spacing mistake the audit must catch.
-export async function runAudit({ origin, only, extraCss, viewport = VIEWPORT } = {}) {
+export async function runAudit({ origin, browser, only, extraCss, viewport = VIEWPORT } = {}) {
   const server = origin ? { origin, stop: () => {} } : await startDevServer();
-  const browser = await launchBrowser();
+  const ownedBrowser = browser ? null : await launchBrowser();
+  const activeBrowser = browser ?? ownedBrowser;
   try {
     const screens = [];
     for (const theme of THEMES) {
-      const { context, page } = await openStudio(browser, server.origin, theme, extraCss, { viewport });
+      const { context, page } = await openStudio(activeBrowser, server.origin, theme, extraCss, { viewport });
       screens.push(...await measureScreens(page, theme, only));
       if (!only || only === 'export') screens.push(...await measureExportScreens(page, theme, VIEWPORT));
       await context.close();
       if (!only || only === 'studio') {
-        const narrowMenus = await openStudio(browser, server.origin, theme, extraCss, { viewport: NARROW_VIEWPORT });
+        const narrowMenus = await openStudio(activeBrowser, server.origin, theme, extraCss, { viewport: NARROW_VIEWPORT });
         screens.push(await probeNarrowMenus(narrowMenus.page, theme));
         await narrowMenus.context.close();
       }
       if (!only || only === 'export') {
-        const narrow = await openStudio(browser, server.origin, theme, extraCss, { viewport: NARROW_VIEWPORT });
+        const narrow = await openStudio(activeBrowser, server.origin, theme, extraCss, { viewport: NARROW_VIEWPORT });
         screens.push(...await measureExportScreens(narrow.page, theme, NARROW_VIEWPORT));
         await narrow.context.close();
       }
       if (!only || only === 'workspaces') {
         for (const targetViewport of [VIEWPORT, NARROW_VIEWPORT]) {
-          const opened = await openStudio(browser, server.origin, theme, extraCss, { viewport: targetViewport });
+          const opened = await openStudio(activeBrowser, server.origin, theme, extraCss, { viewport: targetViewport });
           screens.push(...await measureWorkspaceTabs(opened.page, theme, targetViewport));
           await opened.context.close();
         }
       }
       if (!only || only === 'editmenu') {
         for (const [viewport, label] of [[VIEWPORT, ''], [NARROW_VIEWPORT, ' 720']]) {
-          const opened = await openStudio(browser, server.origin, theme, extraCss, { viewport });
+          const opened = await openStudio(activeBrowser, server.origin, theme, extraCss, { viewport });
           screens.push(...await measureEditMenu(opened.page, theme, label));
           await opened.context.close();
         }
       }
       if (!only || only === 'history') {
         for (const [viewport, label] of [[VIEWPORT, ''], [NARROW_VIEWPORT, ' 720']]) {
-          const opened = await openStudio(browser, server.origin, theme, extraCss, { viewport });
+          const opened = await openStudio(activeBrowser, server.origin, theme, extraCss, { viewport });
           screens.push(...await measureHistoryPanel(opened.page, theme, label));
           await opened.context.close();
         }
       }
       if (!only || only === 'agent') {
         for (const [viewport, label] of [[VIEWPORT, ''], [NARROW_VIEWPORT, ' 720'], [{ width: 1920, height: 1080 }, ' 1080']]) {
-          const opened = await openStudio(browser, server.origin, theme, extraCss, { viewport, chatHost: true });
+          const opened = await openStudio(activeBrowser, server.origin, theme, extraCss, { viewport, chatHost: true });
           screens.push(...await measureAgentCard(opened.page, theme, label));
           await opened.context.close();
         }
       }
-      if (!only || only === 'notice') screens.push(await measureDraftNotice(browser, server.origin, theme, extraCss));
+      if (!only || only === 'notice') screens.push(await measureDraftNotice(activeBrowser, server.origin, theme, extraCss));
       if (!only || only === 'helpmenu') {
         for (const [viewport, label] of [[VIEWPORT, ''], [NARROW_VIEWPORT, ' 720']]) {
-          const opened = await openStudio(browser, server.origin, theme, extraCss, { viewport });
+          const opened = await openStudio(activeBrowser, server.origin, theme, extraCss, { viewport });
           screens.push(...await measureHelpMenu(opened.page, theme, label));
           await opened.context.close();
         }
-        const shortWindow = await openStudio(browser, server.origin, theme, extraCss, { viewport: { width: 720, height: 480 } });
+        const shortWindow = await openStudio(activeBrowser, server.origin, theme, extraCss, { viewport: { width: 720, height: 480 } });
         screens.push(await probeShortWindow(shortWindow.page));
         await shortWindow.context.close();
       }
       if (!only || only === 'notices') {
         for (const [viewport, label] of [[VIEWPORT, ''], [NARROW_VIEWPORT, ' 720']]) {
-          const opened = await openStudio(browser, server.origin, theme, extraCss, { viewport, draft: true });
+          const opened = await openStudio(activeBrowser, server.origin, theme, extraCss, { viewport, draft: true });
           screens.push(...await measureNoticesAndDialogs(opened.page, theme, label));
           await opened.context.close();
         }
@@ -1520,7 +1522,7 @@ export async function runAudit({ origin, only, extraCss, viewport = VIEWPORT } =
     }
     return screens;
   } finally {
-    await browser.close();
+    await ownedBrowser?.close();
     server.stop();
   }
 }

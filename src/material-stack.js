@@ -6,6 +6,7 @@ import {
   graphImageAssets,
   graphVertexGroupNames,
   graphMeshMapNames,
+  graphPaintSettings,
   graphSurfaceSettings,
   graphBaseOutputs,
 } from './material-graph.js';
@@ -228,6 +229,11 @@ export function stackMeshMapNames(layers) {
 /** Distinct baked surface settings referenced by any graph channel or mask in the layer stack. */
 export function stackSurfaceSettings(layers) {
   return collectAcrossLayers(layers, graphSurfaceSettings);
+}
+
+/** Distinct paint settings referenced by any graph channel or mask in the layer stack. */
+export function stackPaintSettings(layers) {
+  return collectAcrossLayers(layers, graphPaintSettings);
 }
 
 /** Distinct placed-asset base outputs referenced by any graph channel or mask in the layer stack. */

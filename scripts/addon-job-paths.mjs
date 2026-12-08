@@ -38,6 +38,9 @@ export const ALWAYS_RUN_PREFIXES = Object.freeze([
   '.github/actions/setup/',
 ]);
 
+export const MANIFEST_PATHS = new Set(['package.json', 'package-lock.json']);
+const NATIVE_MANIFEST_PATTERN = /@codepawlhq\/cook|denoise-oidn|"cook:[^"]*"|"playwright-core"|"engines"/;
+
 // `from '...'`, bare `import '...'`, `import('...')` and `require('...')` with a relative literal path.
 const IMPORT_PATTERN = /(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)(['"])(\.{1,2}\/[^'"\n]+)\1/g;
 
@@ -111,14 +114,41 @@ export function isAlwaysRunPath(filePath) {
   return ALWAYS_RUN_PATHS.has(normalized) || ALWAYS_RUN_PREFIXES.some((prefix) => normalized.startsWith(prefix));
 }
 
+/** True when added or removed lines in a package manifest diff mention Cook, OIDN, Playwright, or engine pins. */
+export function manifestDiffTouchesNative(diffText) {
+  if (!diffText) return false;
+  for (const line of diffText.split(/\r?\n/)) {
+    if (!line.startsWith('+') && !line.startsWith('-')) continue;
+    if (line.startsWith('+++') || line.startsWith('---')) continue;
+    if (NATIVE_MANIFEST_PATTERN.test(line)) return true;
+  }
+  return false;
+}
+
+/** Deterministically assigns sorted addon test files to shard `1..shardCount`. */
+export function shardAddonTests(shardIndex, shardCount, testFiles = addonTestFiles()) {
+  if (!Number.isInteger(shardCount) || shardCount < 1) {
+    throw new Error(`Shard count must be a positive integer, received ${shardCount}.`);
+  }
+  if (!Number.isInteger(shardIndex) || shardIndex < 1 || shardIndex > shardCount) {
+    throw new Error(`Shard index must be between 1 and ${shardCount}, received ${shardIndex}.`);
+  }
+  const sortedFiles = [...testFiles].sort();
+  return sortedFiles.filter((filePath, index) => index % shardCount === shardIndex - 1);
+}
+
 /** Decides whether the Cook addon job needs to run for a list of changed repository paths. */
-export function shouldRunAddonJob(changedPaths, tracedFiles = traceAddonFiles()) {
+export function shouldRunAddonJob(changedPaths, tracedFiles = traceAddonFiles(), { manifestDiff = null } = {}) {
   const normalized = changedPaths.map(toPosix).filter(Boolean);
   if (normalized.length === 0) {
     return { run: true, matches: [], reason: 'no changed files were found, running as a safeguard' };
   }
+  const skipManifestPaths = manifestDiff !== null && !manifestDiffTouchesNative(manifestDiff);
   const tracedSet = new Set(tracedFiles.map(toPosix));
-  const matches = normalized.filter((file) => tracedSet.has(file) || isAlwaysRunPath(file));
+  const matches = normalized.filter((file) => {
+    if (skipManifestPaths && MANIFEST_PATHS.has(file)) return false;
+    return tracedSet.has(file) || isAlwaysRunPath(file);
+  });
   if (matches.length > 0) {
     const preview = matches.slice(0, 5).join(', ');
     const suffix = matches.length > 5 ? `, and ${matches.length - 5} more` : '';
@@ -191,14 +221,35 @@ export function changedFilesFromGit({
     .filter(Boolean);
 }
 
+/** Reads unified-0 diff lines for package.json and package-lock.json, or null when git cannot determine them. */
+export function manifestDiffFromGit({
+  baseRef = null,
+  eventPath = process.env.GITHUB_EVENT_PATH ?? null,
+  runGit = (args) => defaultRunGit(args),
+} = {}) {
+  const comparisonBase = resolveComparisonBase({ baseRef, eventPath, runGit });
+  if (!comparisonBase) return null;
+  const diffResult = runGit(['diff', '--unified=0', '--no-renames', comparisonBase, 'HEAD', '--', 'package.json', 'package-lock.json']);
+  return diffResult.status === 0 ? diffResult.stdout : null;
+}
+
 function parseArguments(argv) {
   let checkChanged = false;
+  let shardArguments = null;
   let baseRef = null;
   const files = [];
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index];
     if (argument === '--should-run' || argument === '--check-changed') {
       checkChanged = true;
+    } else if (argument === '--shard') {
+      const shardValue = Number(argv[index + 1]);
+      const countValue = Number(argv[index + 2]);
+      if (!Number.isInteger(shardValue) || !Number.isInteger(countValue)) {
+        throw new Error('Pass <shard 1..count> <count> after --shard.');
+      }
+      shardArguments = { shardIndex: shardValue, shardCount: countValue };
+      index += 2;
     } else if (argument === '--base') {
       const next = argv[index + 1];
       if (!next || next.startsWith('-')) {
@@ -207,16 +258,22 @@ function parseArguments(argv) {
       baseRef = next;
       index += 1;
     } else if (argument.startsWith('-')) {
-      throw new Error(`Unknown flag: ${argument}. Use --should-run (or --check-changed) and optional --base <ref>.`);
+      throw new Error(`Unknown flag: ${argument}. Use --should-run (or --check-changed), --shard <1..count> <count>, and optional --base <ref>.`);
     } else {
       files.push(argument);
     }
   }
-  return { checkChanged, baseRef, files };
+  return { checkChanged, shardArguments, baseRef, files };
 }
 
 function main() {
-  const { checkChanged, baseRef, files } = parseArguments(process.argv.slice(2));
+  const { checkChanged, shardArguments, baseRef, files } = parseArguments(process.argv.slice(2));
+  if (shardArguments !== null) {
+    for (const filePath of shardAddonTests(shardArguments.shardIndex, shardArguments.shardCount)) {
+      console.log(filePath);
+    }
+    return;
+  }
   if (!checkChanged) {
     const traced = traceAddonFiles();
     const tracedSource = traced.filter((file) => file.startsWith('src/'));
@@ -226,9 +283,11 @@ function main() {
     return;
   }
   const changed = files.length > 0 ? files : changedFilesFromGit({ baseRef });
+  const shouldInspectManifest = files.length === 0 && changed !== null && changed.some((file) => MANIFEST_PATHS.has(file));
+  const manifestDiff = shouldInspectManifest ? manifestDiffFromGit({ baseRef }) : null;
   const decision = changed === null
     ? { run: true, matches: [], reason: 'could not determine changed files from git, running as a safeguard' }
-    : shouldRunAddonJob(changed);
+    : shouldRunAddonJob(changed, traceAddonFiles(), { manifestDiff });
   console.log(`run=${decision.run}`);
   console.log(`reason=${decision.reason}`);
 }

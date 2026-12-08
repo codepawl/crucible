@@ -45,6 +45,7 @@ export const MODIFIER_OPERATIONS = /* @__PURE__ */ Object.freeze({
   uv_warp: operation(['offset', 'scale', 'rotation', 'center', 'group']),
   mask: operation(['group', 'threshold', 'invert']),
   points: operation(['at', 'count', 'seed', 'radius', 'radiusField', 'shape', 'where']),
+  to_curve: operation(['edges', 'radius', 'profile', 'taper', 'resolution', 'radialSegments']),
   data_transfer: operation(['source', 'translation', 'rotation', 'scale', 'mapping', 'layers', 'mixMode', 'mixFactor', 'group', 'maxDistance']),
   vertex_weight_edit: operation(['group', 'defaultWeight', 'falloff', 'invertFalloff', 'normalize', 'addThreshold', 'removeThreshold', 'mask', 'maskConstant']),
   vertex_weight_mix: operation(['groupA', 'groupB', 'defaultA', 'defaultB', 'mode', 'set', 'invertA', 'invertB', 'mask', 'maskConstant']),
@@ -119,6 +120,7 @@ export const MESH_EDIT_OPERATIONS = /* @__PURE__ */ Object.freeze({
   displace: operation(['select', 'field', 'source', 'strength', 'midlevel', 'direction', 'group']),
   vertex_group: operation(['select', 'name', 'weight', 'field', 'gradient', 'measure', 'gain', 'angle', 'rays', 'distance', 'seed']),
   vertex_color: operation(['select', 'color', 'field', 'gradient']),
+  store_attribute: operation(['select', 'name', 'type', 'value']),
   decimate: operation(['mode', 'ratio', 'angleLimit', 'delimit', 'allBoundaries', 'iterations']),
   remesh: operation(['mode', 'voxelSize', 'resolution', 'smoothIterations', 'sharpness']),
   sculpt: operation(['select', 'strokes', 'symmetry']),
@@ -148,7 +150,7 @@ export const MAX_FIELD_NODES = 64;
 export const MAX_FIELD_DEPTH = 12;
 export const MAX_FIELD_ELEMENTS = 250_000;
 export const MAX_FIELD_WORK = 8_000_000;
-export const FIELD_ATTRIBUTES = /* @__PURE__ */ Object.freeze(['position', 'normal', 'index', 'tag', 'group']);
+export const FIELD_ATTRIBUTES = /* @__PURE__ */ Object.freeze(['position', 'normal', 'index', 'tag', 'group', 'attribute']);
 export const FIELD_OPERATOR_NAMES = /* @__PURE__ */ Object.freeze([
   'add', 'mul', 'min', 'max', 'sub', 'div', 'mod', 'pow', 'atan2', 'clamp', 'mix', 'smoothstep',
   'neg', 'abs', 'sqrt', 'sin', 'cos', 'floor', 'ceil', 'round', 'fract', 'sign', 'saturate',

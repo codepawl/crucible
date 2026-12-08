@@ -8,7 +8,15 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { addonTestFiles, changedFilesFromGit, shouldRunAddonJob, traceAddonFiles } from '../scripts/addon-job-paths.mjs';
+import {
+  addonTestFiles,
+  changedFilesFromGit,
+  manifestDiffFromGit,
+  manifestDiffTouchesNative,
+  shardAddonTests,
+  shouldRunAddonJob,
+  traceAddonFiles,
+} from '../scripts/addon-job-paths.mjs';
 
 const repositoryRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 const workflowText = readFileSync(join(repositoryRoot, '.github/workflows/cook-addon.yml'), 'utf8').replace(/\r\n/g, '\n');
@@ -213,4 +221,49 @@ test('addon-job-paths CLI --should-run and --check-changed print run=true/false 
     encoding: 'utf8',
   });
   assert.match(runOutput, /^run=true$/m);
+});
+
+test('unrelated package.json diffs skip Cook addon while Cook or OIDN diffs trigger it and unreadable diffs fail safe', () => {
+  const unrelatedDiff = [
+    'diff --git a/package.json b/package.json',
+    '--- a/package.json',
+    '+++ b/package.json',
+    '@@ -351 +350 @@',
+    '-    "three-mesh-bvh": "0.9.18",',
+  ].join('\n');
+  assert.equal(manifestDiffTouchesNative(unrelatedDiff), false);
+  const skipped = shouldRunAddonJob(['package.json', 'package-lock.json'], [], { manifestDiff: unrelatedDiff });
+  assert.equal(skipped.run, false);
+
+  const cookDiff = [
+    'diff --git a/package.json b/package.json',
+    '--- a/package.json',
+    '+++ b/package.json',
+    '@@ -335 +335 @@',
+    '+    "@codepawlhq/cook": "git+https://github.com/codepawl/cook.git#deadbeef",',
+  ].join('\n');
+  assert.equal(manifestDiffTouchesNative(cookDiff), true);
+  assert.equal(shouldRunAddonJob(['package.json'], [], { manifestDiff: cookDiff }).run, true);
+  assert.equal(shouldRunAddonJob(['package.json'], [], { manifestDiff: null }).run, true);
+
+  const gitDiffText = manifestDiffFromGit({
+    runGit: (args) => {
+      if (args[0] === 'rev-parse') return { status: 0, stdout: '' };
+      if (args[0] === 'rev-list') return { status: 0, stdout: 'headsha basesha prheadsha\n' };
+      if (args[0] === 'diff') return { status: 0, stdout: unrelatedDiff };
+      return { status: 1, stdout: '' };
+    },
+  });
+  assert.equal(gitDiffText, unrelatedDiff);
+});
+
+test('shardAddonTests partitions all addon tests evenly with zero gaps or duplicates and matches cook-addon.yml', () => {
+  const allAddonTests = addonTestFiles();
+  const combined = [1, 2, 3, 4, 5].flatMap((shardIndex) => shardAddonTests(shardIndex, 5, allAddonTests)).sort();
+  assert.deepEqual(combined, allAddonTests);
+  assert.equal(new Set(combined).size, allAddonTests.length);
+
+  assert.match(workflowText, /matrix:\n\s+shard: \[1, 2, 3, 4, 5\]/);
+  assert.match(workflowText, /addon-job-paths\.mjs --shard \$\{\{ matrix\.shard \}\} 5/);
+  assert.match(workflowText, /^ {2}first-native-job:\n {4}needs: paths/m);
 });

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { parseGltf } from '../src/gltf.js';
-import { loopedClipTime } from '../src/hero-lab/loop/clip-time.js';
+import { loopedClipTime } from '../src/file-scene-clip.js';
 import { patrolLegTime, patrolTurnAmount, readClipChannels, readGlb, sampleChannel } from '../scripts/hero-clip-loop.mjs';
 
 const CHIPFAB_GLB = new URL('../public/showcase/chipfab/scene.glb', import.meta.url);
