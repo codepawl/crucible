@@ -3268,29 +3268,29 @@ ${STUDIO_PROPERTY_PANELS_CSS}
 .crucible-studio[data-floating="false"]:not([data-compact="true"]) {
   --studio-dock-gutter: 8px;
   --studio-viewport-start: max(var(--studio-dock-left, 0px), var(--studio-dock-gutter));
-  background: var(--studio-panel);
+  background: var(--studio-bg);
 }
 .crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-viewport {
   inset: calc(var(--studio-dock-bar) + var(--studio-dock-gutter)) max(var(--studio-dock-side), var(--studio-dock-gutter)) var(--studio-dock-gutter) var(--studio-viewport-start);
-  border-radius: 8px;
+  border-radius: 12px;
 }
 .crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-menubar {
   inset: 0 0 auto;
   box-sizing: border-box;
   block-size: var(--studio-dock-bar);
   padding-inline: 4px;
-  background: var(--studio-panel);
+  background: var(--studio-bg);
   pointer-events: auto;
 }
-/* In the desktop app the docked bar is the title bar: its file island keeps clear of the window buttons (above). */
 .crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-menubar .crucible-studio-island {
   border-color: transparent;
   border-radius: 0;
+  background: transparent;
   box-shadow: none;
 }
-/* The Scene list and Properties keep their outline and a gap in the docked column, so they read as two cards. */
+/* The Scene list and Properties sit as raised cards on the outer shell colour. */
 .crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-side > .crucible-studio-dock {
-  border-radius: 8px;
+  border-radius: 12px;
   box-shadow: none;
 }
 /* The tool strip is a floating panel in the viewport in every layout, so the docked layout reserves no rail for it. */
@@ -3305,9 +3305,9 @@ ${STUDIO_PROPERTY_PANELS_CSS}
   max-inline-size: none;
   box-sizing: border-box;
   padding: 8px;
-  gap: 4px;
+  gap: 8px;
   align-items: stretch;
-  background: var(--studio-panel);
+  background: var(--studio-bg);
   pointer-events: auto;
 }
 /* One column width and one split: the cards fill the column whatever the floating cards were sized to. */
@@ -3323,9 +3323,9 @@ ${STUDIO_PROPERTY_PANELS_CSS}
 .crucible-studio[data-floating="false"][data-outliner-collapsed="true"][data-inspector-collapsed="true"][data-history-collapsed="true"]:not([data-agent-collapsed="false"]) .crucible-studio-side {
   display: none;
 }
-/* A docked column runs the whole window height, so the Scene list takes more of it and less is left empty under a short Properties panel. */
+/* Keep Scene compact so Properties shows transform and shape controls without scrolling on launch. */
 .crucible-studio[data-floating="false"]:not([data-compact="true"]):not([data-scene-sized="true"]):not([data-outliner-minimized="true"]) .crucible-studio-side > .crucible-studio-outliner {
-  flex-basis: 45%;
+  flex-basis: 28%;
 }
 /* Inside the docked viewport nothing has to step around the rail or the bar. */
 .crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-readout {

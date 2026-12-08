@@ -79,12 +79,12 @@ registerStudioStyle(`
   max-inline-size: none;
   box-sizing: border-box;
   padding: 8px;
-  background: var(--studio-panel);
+  background: var(--studio-bg);
   pointer-events: auto;
 }
 .crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-side-left > .crucible-studio-dock {
   flex: 1 1 0;
-  border-radius: 8px;
+  border-radius: 12px;
   box-shadow: none;
 }
 .crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-side-left > .crucible-studio-dock-card[data-minimized="true"] { flex: 0 0 auto; }
