@@ -29,7 +29,40 @@ export function readPngSize(bytes) {
 }
 
 export function assertCapturedPngSize({ bytes, width, height }) {
-  const captured = readPngSize(bytes);
+  assertCapturedImageSize({ bytes, width, height, format: 'png' });
+}
+
+const JPEG_FRAME_MARKERS = new Set([0xc0, 0xc1, 0xc2, 0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd, 0xce, 0xcf]);
+
+export function readJpegSize(bytes) {
+  if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[2] !== 0xff) throw new Error('The captured frame is not a JPEG, so its size cannot be checked.');
+  let offset = 2;
+  while (offset + 9 < bytes.length) {
+    if (bytes[offset] !== 0xff) throw new Error('The captured JPEG has a broken marker, so its size cannot be checked.');
+    const marker = bytes[offset + 1];
+    if (JPEG_FRAME_MARKERS.has(marker)) return { width: bytes.readUInt16BE(offset + 7), height: bytes.readUInt16BE(offset + 5) };
+    offset += 2 + bytes.readUInt16BE(offset + 2);
+  }
+  throw new Error('The captured JPEG has no frame header, so its size cannot be checked.');
+}
+
+export function readWebpSize(bytes) {
+  const isWebp = bytes.length >= 30 && bytes.toString('latin1', 0, 4) === 'RIFF' && bytes.toString('latin1', 8, 12) === 'WEBP';
+  if (!isWebp) throw new Error('The captured frame is not a WebP, so its size cannot be checked.');
+  const chunk = bytes.toString('latin1', 12, 16);
+  if (chunk === 'VP8X') return { width: 1 + bytes.readUIntLE(24, 3), height: 1 + bytes.readUIntLE(27, 3) };
+  if (chunk === 'VP8L') {
+    const packed = bytes.readUInt32LE(21);
+    return { width: 1 + (packed & 0x3fff), height: 1 + ((packed >> 14) & 0x3fff) };
+  }
+  if (chunk === 'VP8 ') return { width: bytes.readUInt16LE(26) & 0x3fff, height: bytes.readUInt16LE(28) & 0x3fff };
+  throw new Error('The captured WebP has an unknown chunk, so its size cannot be checked.');
+}
+
+const SIZE_READERS = { png: readPngSize, jpeg: readJpegSize, webp: readWebpSize };
+
+export function assertCapturedImageSize({ bytes, width, height, format = 'png' }) {
+  const captured = SIZE_READERS[format](bytes);
   if (captured.width === width && captured.height === height) return;
   throw new Error(`The browser returned a ${captured.width}x${captured.height} frame for a ${width}x${height} render, so the job failed instead of keeping a cropped image. `
     + 'The page window was probably smaller than the requested size; request a smaller size or run the server with --backend cpu.');

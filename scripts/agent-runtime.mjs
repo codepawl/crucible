@@ -82,7 +82,8 @@ import { sessionProblem, SCENE_STORE_LIMITS } from '../src/agent-errors.js';
 import { GLB_EXPORT_NOTES } from '../src/glb-export-omissions.js';
 import { MOTION_NOT_SET_HINT, recipeMoves } from '../src/motion-hint.js';
 import { previewDeadlineMilliseconds } from './preview-deadline.mjs';
-import { assertCapturedPngSize, captureClip, previewPageHtml, setCanvasToFrameSize } from './render-capture-size.mjs';
+import { COMPRESSED_IMAGE_FORMATS, IMAGE_QUALITY_RANGE } from './render-compressed-formats.mjs';
+import { assertCapturedImageSize, captureClip, previewPageHtml, setCanvasToFrameSize } from './render-capture-size.mjs';
 import { realismReport, reviewTilingFindings } from './review-realism.mjs';
 
 const SCENE_LIMITS = AGENT_SCENE_DEFAULT_LIMITS;
@@ -109,6 +110,7 @@ const EXPORTED_GLB_NAME = /^[0-9a-f-]{36}\.glb$/;
 const EXPORTED_WEB_BUILD_NAME = /^web-[0-9a-f-]{36}$/;
 // 30 seconds unless a test harness that starts the server asks for longer (#2741).
 const EVALUATION_TIMEOUT_MS = previewDeadlineMilliseconds();
+const HIGH_PRECISION_FORMATS = new Set(['png16', 'exr']);
 // Idempotent read-only preview calls tolerate one extra grace window when a shared GPU stalls past the first deadline
 // instead of immediately discarding every open scene (#3462).
 const READ_ONLY_PREVIEW_METHODS = new Set(['inspect', 'inspectMeshes', 'walkMap', 'look', 'exportRecipe', 'snapshot', 'branchRecipe', 'matteTargets', 'wedgeRecipes']);
@@ -1160,7 +1162,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
       await jobPage.evaluate(setCanvasToFrameSize, { width, height });
       session = await jobPage.context().newCDPSession(jobPage);
       const region = settings.region;
-      if ((settings.format && settings.format !== 'png') || settings.mattes) await jobPage.evaluate(prepareInput => window.__agentPreview.prepareFloatOutput(prepareInput), { sessionId: jobId });
+      if (HIGH_PRECISION_FORMATS.has(settings.format) || settings.mattes) await jobPage.evaluate(prepareInput => window.__agentPreview.prepareFloatOutput(prepareInput), { sessionId: jobId });
       if (settings.passes?.includes('wireframe')) await jobPage.evaluate(prepareInput => window.__agentPreview.prepareWireframe(prepareInput), { sessionId: jobId });
       // A memory budget can shrink the frame below the size the region was chosen for.
       if (region && (region.x + region.width > width || region.y + region.height > height)) {
@@ -1170,9 +1172,10 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
       const outputWidth = region?.width ?? width;
       const outputHeight = region?.height ?? height;
       const format = settings.format ?? 'png';
-      const highPrecision = format !== 'png';
-      const artifactExtension = format === 'exr' ? 'exr' : 'png';
-      const artifactMimeType = format === 'exr' ? 'image/x-exr' : 'image/png';
+      const highPrecision = HIGH_PRECISION_FORMATS.has(format);
+      const compressedFormat = COMPRESSED_IMAGE_FORMATS[format];
+      const artifactExtension = compressedFormat?.extension ?? (format === 'exr' ? 'exr' : 'png');
+      const artifactMimeType = compressedFormat?.mimeType ?? (format === 'exr' ? 'image/x-exr' : 'image/png');
       // A transparent canvas shows the page behind it in a screenshot, so the page and the browser's default are made clear.
       if (settings.transparent) {
         await session.send('Emulation.setDefaultBackgroundColorOverride', { color: { r: 0, g: 0, b: 0, a: 0 } });
@@ -1344,11 +1347,11 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
           }
           const captureStarted = performance.now();
           const captured = await session.send('Page.captureScreenshot', { fromSurface: true,
-            format: settings.kind === 'video' ? 'jpeg' : 'png',
+            format: settings.kind === 'video' ? 'jpeg' : (compressedFormat ? format : 'png'),
             clip: captureClip({ region, width, height }), captureBeyondViewport: true,
-            ...(settings.kind === 'video' ? { quality: 95 } : { optimizeForSpeed: true }) });
+            ...(settings.kind === 'video' ? { quality: 95 } : compressedFormat ? { quality: settings.imageQuality ?? IMAGE_QUALITY_RANGE.default } : { optimizeForSpeed: true }) });
           const captureBytes = Buffer.from(captured.data, 'base64');
-          if (settings.kind !== 'video') assertCapturedPngSize({ bytes: captureBytes, width: outputWidth, height: outputHeight });
+          if (settings.kind !== 'video') assertCapturedImageSize({ bytes: captureBytes, width: outputWidth, height: outputHeight, format: compressedFormat ? format : 'png' });
           metrics.captureSeconds += (performance.now() - captureStarted) / 1000;
           if (captureBytes.length > frameByteLimit) throw new Error(`Captured job frame exceeded ${frameByteLimit / 1024 ** 2} MiB.`);
           signal.throwIfAborted();
@@ -1537,7 +1540,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
         },
         jobs: { configured: Boolean(jobRoot), kinds: ['image', 'stills', 'video', 'icons'], icons: ICON_CAPABILITIES, passes: RENDER_PASS_NAMES, pathTracer: PATH_TRACER_CAPABILITIES, maximumActiveJobs: 1, estimate: RENDER_ESTIMATE_NOTE, budget: RENDER_BUDGET_NOTE, quality: RENDER_QUALITY_NOTE, tiers: await deviceTiers(),
           maximumWidth: MAXIMUM_JOB_SIDE, maximumHeight: MAXIMUM_JOB_SIDE, maximumPixels: MAXIMUM_JOB_PIXELS, maximumSequenceWidth: MAXIMUM_SEQUENCE_JOB_SIDE, maximumSequenceHeight: MAXIMUM_SEQUENCE_JOB_SIDE, maximumSequencePixels: MAXIMUM_SEQUENCE_JOB_PIXELS, maximumSquareSide: MAXIMUM_SQUARE_JOB_SIDE, maximumSquareSequenceSide: MAXIMUM_SQUARE_SEQUENCE_JOB_SIDE,
-          maximumDuration: MAXIMUM_VIDEO_SECONDS, maximumFps: MAXIMUM_JOB_FPS, maximumFrames: MAXIMUM_JOB_FRAMES, maximumStills: 8, maximumStillCount: MAXIMUM_STILLS_FRAMES, maximumOutputBytes: MAXIMUM_JOB_OUTPUT_BYTES, maximumFrameBytes: MAXIMUM_JOB_FRAME_BYTES, stillCountNote: 'a stills job with stillCount (2 to maximumStillCount) and fps writes frame-0.png and on, one per 1 / fps s of the motion clock from motion.start; with transparent each is RGBA. Without stillCount it is 8 spread over duration.', timeWarpNote: 'motion.timeWarp takes 2-64 {time, value} keyframes mapping output seconds to scene seconds (stills/video).',
+          maximumDuration: MAXIMUM_VIDEO_SECONDS, maximumFps: MAXIMUM_JOB_FPS, maximumFrames: MAXIMUM_JOB_FRAMES, maximumStills: 8, maximumStillCount: MAXIMUM_STILLS_FRAMES, maximumOutputBytes: MAXIMUM_JOB_OUTPUT_BYTES, maximumFrameBytes: MAXIMUM_JOB_FRAME_BYTES, stillCountNote: 'a stills job with stillCount (2 to maximumStillCount) and fps writes frame-0 (in its format) and on, one per 1 / fps s of the motion clock from motion.start; with transparent each is RGBA. Without stillCount it is 8 spread over duration.', timeWarpNote: 'motion.timeWarp takes 2-64 {time, value} keyframes mapping output seconds to scene seconds (stills/video).',
           encoder: 'H.264', encoders: VIDEO_ENCODERS, audio: Boolean(audioRoot), timeline: true, previewSuspendedDuringJob: true,
           glbExport: { maximumBytes: MAXIMUM_GLB_BYTES, maximumKept: MAXIMUM_KEPT_GLBS, maximumTextureSize: 4096 },
           ...(await jobRecords()) },

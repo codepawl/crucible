@@ -224,7 +224,7 @@ To move to a new Blender release, run `node scripts/parity-manual-snapshot.mjs`.
 | Assets, Files, & Data System > File Paths | out of scope | The MCP server allows only a configured catalog. | | |
 | Assets, Files, & Data System > Linked Libraries | out of scope | Blender file internals. | | |
 | Assets, Files, & Data System > Asset Libraries | partial | A local GLB catalog. There is no library of reusable parts. | [agent-asset-catalog](../tests/agent-asset-catalog.test.js) | #68 |
-| Assets, Files, & Data System > Media Formats | partial | Common web images in, and PNG and MP4 out. | | #3752 |
+| Assets, Files, & Data System > Media Formats | partial | Common web images in, and PNG, JPEG, WebP, 16-bit PNG, EXR and MP4 out. Not yet: AVIF or GIF stills, WebM clips, HDR image encoders beyond EXR. | | #3752 |
 | Assets, Files, & Data System > Importing & Exporting Files | out of scope | Decided in `docs/goal.md`: GLB is the exchange format. | | |
 | Add-ons > Node Wrangler | out of scope | Interface for a mouse. | | |
 | Add-ons > Rigify | partial | Humanoid and quadruped armature presets fit recipe meshes or bounds; full Rigify modular metarig limb generators stay missing. | [rigging](../tests/rigging.test.js), [player-rigs](../tests/player-rigs.test.js) | #46 |
