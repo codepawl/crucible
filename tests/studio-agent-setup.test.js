@@ -12,6 +12,7 @@ import {
 } from '../src/studio-agent-setup.js';
 import { ACCOUNT_CHANGED_EVENT } from '../src/studio-account.js';
 import { studioIconPath } from '../src/studio-icons.js';
+import { registeredStudioStyles } from '../src/studio-registry.js';
 import { byDataset, installStudioDom } from './support/studio-dom.mjs';
 
 function createHelpers(documentReference) {
@@ -155,6 +156,13 @@ test('createCrucibleSignInControl handles browser-only mode, sign-in flow, error
   await dom.settle();
   assert.equal(failing.element.dataset.state, 'signed-out');
   failing.dispose();
+});
+
+test('agent setup CSS hides empty/hidden error banners and uses responsive auto-fit status cards', () => {
+  const styles = registeredStudioStyles();
+  assert.match(styles, /\.crucible-studio-agent-error\[hidden\],\s*\.crucible-studio-agent-error:empty\s*\{\s*display:\s*none;/);
+  assert.match(styles, /\.crucible-studio-agent-status-strip\s*\{[^}]*repeat\(auto-fit,\s*minmax\(230px,\s*1fr\)\)/);
+  assert.match(styles, /\.crucible-studio-setup-dialog\s+\.crucible-studio-harness-list\s*\{[^}]*repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
 });
 
 test('createAgentSetupPanel works gracefully in browser-only mode when agentHarnesses is undefined', async testContext => {

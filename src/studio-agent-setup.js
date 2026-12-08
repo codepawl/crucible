@@ -50,13 +50,10 @@ registerStudioStyle(`
 }
 .crucible-studio-agent-status-strip {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
   align-items: start;
   gap: var(--studio-space-8);
   min-inline-size: 0;
-}
-@media (max-width: 520px) {
-  .crucible-studio-agent-status-strip { grid-template-columns: minmax(0, 1fr); }
 }
 .crucible-studio-agent-status-card {
   display: flex;
@@ -79,6 +76,7 @@ registerStudioStyle(`
 .crucible-studio-agent-status-label {
   color: var(--studio-muted);
   font-size: 11.5px;
+  white-space: nowrap;
 }
 .crucible-studio-agent-status-value {
   display: inline-flex;
@@ -126,6 +124,7 @@ registerStudioStyle(`
 .crucible-studio-agent-sign-in-status {
   color: var(--studio-muted);
   font-size: 12px;
+  white-space: nowrap;
 }
 .crucible-studio-harness-list {
   display: grid;
@@ -133,6 +132,18 @@ registerStudioStyle(`
   gap: var(--studio-space-8);
   min-inline-size: 0;
 }
+.crucible-studio-setup-dialog .crucible-studio-agent-setup { gap: var(--studio-space-12); }
+.crucible-studio-setup-dialog .crucible-studio-harness-list {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+@media (max-width: 520px) {
+  .crucible-studio-setup-dialog .crucible-studio-harness-list { grid-template-columns: minmax(0, 1fr); }
+}
+.crucible-studio-setup-dialog .crucible-studio-harness-row[data-harness="other"],
+.crucible-studio-setup-dialog .crucible-studio-agent-note {
+  grid-column: 1 / -1;
+}
+.crucible-studio-setup-dialog .crucible-studio-setting { min-block-size: 28px; }
 .crucible-studio-harness-row {
   display: flex;
   align-items: center;
@@ -198,6 +209,10 @@ registerStudioStyle(`
   margin: 0;
   color: var(--studio-muted);
   font-size: 12px;
+}
+.crucible-studio-agent-error[hidden],
+.crucible-studio-agent-error:empty {
+  display: none;
 }
 .crucible-studio-agent-error {
   display: flex;

@@ -34,6 +34,20 @@ const MINIATURE_RAIL_GROUPS = Object.freeze([STUDIO_TOOLS, ['add', 'undo', 'redo
 let setupInstanceCount = 0;
 
 registerStudioStyle(`
+.crucible-studio dialog.crucible-studio-setup-dialog[open] {
+  padding: var(--studio-space-16) var(--studio-space-24);
+}
+.crucible-studio-setup-steps,
+.crucible-studio-setup-header,
+.crucible-studio-setup-actions {
+  flex: none;
+}
+.crucible-studio-setup-body {
+  gap: var(--studio-space-12);
+  padding-inline-end: var(--studio-space-4);
+  padding-block-end: var(--studio-space-8);
+  scrollbar-gutter: stable;
+}
 .crucible-studio-setup-steps {
   display: flex;
   align-items: center;
@@ -58,7 +72,7 @@ registerStudioStyle(`
 .crucible-studio-setup-step-pane {
   display: grid;
   align-content: start;
-  gap: var(--studio-space-16);
+  gap: var(--studio-space-12);
 }
 .crucible-studio-setup-step-pane[hidden] { display: none; }
 .crucible-studio-setup-welcome-signin {

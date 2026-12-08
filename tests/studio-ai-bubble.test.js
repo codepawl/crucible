@@ -2,7 +2,7 @@ import './support/load-agent-scene-modules.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createStudio } from '../src/studio.js';
-import { computeBubblePlacement, createQuickAiBubble } from '../src/studio-ai-bubble.js';
+import { computeAskBoxPoint, computeBubblePlacement, createQuickAiBubble } from '../src/studio-ai-bubble.js';
 import { byDataset, createFakeRenderer, dispatch, installStudioDom } from './support/studio-dom.mjs';
 
 const RECIPE = {
@@ -179,11 +179,12 @@ test('Quick AI Bubble appears on selection, triggers Edit with AI / Material / R
   assert.equal(asked.length, 2);
   assert.match(asked[1].prompt, /refine/i);
 
-  // Edit with AI opens askBox beside the bubble and submits
-  bubble.box = { left: 200, top: 150, width: 320, height: 36, right: 520, bottom: 186 };
+  // Edit with AI opens askBox above the bubble when room permits and submits
+  bubble.box = { left: 200, top: 200, width: 320, height: 36, right: 520, bottom: 236 };
   byDataset(bubble, 'aiAction', 'ask').click();
   const box = ui.askBox();
   assert.equal(box.hidden, false);
+  assert.ok(parseFloat(box.style.top) < 200, 'askBox opens above the bubble so it clears the selection gizmo');
   assert.equal(box.querySelector('.crucible-studio-ask-target').textContent, 'Hero crate');
   const input = box.querySelector('input');
   input.value = 'bevel the edges';
@@ -222,4 +223,23 @@ test('Quick AI Bubble appears on selection, triggers Edit with AI / Material / R
   // Preference aiBubbleOnSelect = false hides the bubble
   ui.studio.setPreference('aiBubbleOnSelect', false);
   assert.equal(bubble.hidden, true);
+});
+
+test('computeAskBoxPoint places askBox above the bubble when room permits, or beside near top edge', () => {
+  assert.deepEqual(
+    computeAskBoxPoint({ bubbleLeft: 240, bubbleTop: 220, bubbleRight: 560, bubbleBottom: 256, askWidth: 300, askHeight: 84, viewportWidth: 1280, viewportHeight: 720 }),
+    [240, 128],
+  );
+  assert.deepEqual(
+    computeAskBoxPoint({ bubbleLeft: 240, bubbleTop: 76, bubbleRight: 560, bubbleBottom: 112, askWidth: 300, askHeight: 84, viewportWidth: 1280, viewportHeight: 720 }),
+    [568, 76],
+  );
+  assert.deepEqual(
+    computeAskBoxPoint({ bubbleLeft: 900, bubbleTop: 76, bubbleRight: 1220, bubbleBottom: 112, askWidth: 300, askHeight: 84, viewportWidth: 1280, viewportHeight: 720 }),
+    [592, 76],
+  );
+  assert.deepEqual(
+    computeAskBoxPoint({ bubbleLeft: 100, bubbleTop: 76, bubbleRight: 420, bubbleBottom: 112, askWidth: 300, askHeight: 84, viewportWidth: 500, viewportHeight: 720 }),
+    [100, 120],
+  );
 });

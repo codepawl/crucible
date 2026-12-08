@@ -6,7 +6,9 @@ import { registerStudioStyle } from './studio-registry.js';
 
 const BUBBLE_SAFE_MARGIN = Object.freeze({ left: 68, right: 16, top: 76, bottom: 64 });
 const DEFAULT_BUBBLE_SIZE = Object.freeze({ width: 320, height: 36 });
+const DEFAULT_ASK_SIZE = Object.freeze({ width: 300, height: 84 });
 const GIZMO_CLEAR_PADDING = 20;
+const ASK_GAP = 8;
 
 registerStudioStyle(`
 .crucible-studio-ai-bubble {
@@ -123,6 +125,33 @@ export function computeBubblePlacement({
 }
 
 /**
+ * Places `createAskBox` above the bubble when vertical room permits so it stays clear of selection gizmos,
+ * or beside the bubble when near the top viewport edge.
+ */
+export function computeAskBoxPoint({
+  bubbleLeft,
+  bubbleTop,
+  bubbleRight = bubbleLeft + DEFAULT_BUBBLE_SIZE.width,
+  bubbleBottom = bubbleTop + DEFAULT_BUBBLE_SIZE.height,
+  askWidth = DEFAULT_ASK_SIZE.width,
+  askHeight = DEFAULT_ASK_SIZE.height,
+  viewportWidth = 1280,
+  viewportHeight = 720,
+}) {
+  const aboveTop = bubbleTop - askHeight - ASK_GAP;
+  if (aboveTop >= 12) {
+    return [bubbleLeft, aboveTop];
+  }
+  if (bubbleRight + ASK_GAP + askWidth <= viewportWidth - 8) {
+    return [bubbleRight + ASK_GAP, Math.max(12, bubbleTop)];
+  }
+  if (bubbleLeft - ASK_GAP - askWidth >= 8) {
+    return [bubbleLeft - ASK_GAP - askWidth, Math.max(12, bubbleTop)];
+  }
+  return [bubbleLeft, Math.min(bubbleBottom + ASK_GAP, Math.max(12, viewportHeight - askHeight - 8))];
+}
+
+/**
  * Mounts the Quick AI Bubble inside `viewportElement` when `agentContext.canAsk` is true. Returns `{ element, sync, dispose }`.
  */
 export function createQuickAiBubble({
@@ -181,15 +210,36 @@ export function createQuickAiBubble({
     if (currentItems.length === 0 || !agentContext.askBox) return;
     const bubbleRect = bubble.getBoundingClientRect?.();
     const viewportRect = viewportElement.getBoundingClientRect?.();
-    let clientX = 68;
-    let clientY = 108;
-    if (bubbleRect && Number.isFinite(bubbleRect.left) && Number.isFinite(bubbleRect.bottom) && bubbleRect.width > 0) {
-      clientX = bubbleRect.left;
-      clientY = bubbleRect.bottom + 8;
+    const view = documentReference.defaultView;
+    const viewportWidth = view?.innerWidth || viewportRect?.width || 1280;
+    const viewportHeight = view?.innerHeight || viewportRect?.height || 720;
+    const askWidth = Math.max(DEFAULT_ASK_SIZE.width, agentContext.askBox.element.offsetWidth || 0);
+    const askHeight = Math.max(DEFAULT_ASK_SIZE.height, agentContext.askBox.element.offsetHeight || 0);
+    let bubbleLeft = 68;
+    let bubbleTop = 200;
+    let bubbleRight = bubbleLeft + DEFAULT_BUBBLE_SIZE.width;
+    let bubbleBottom = bubbleTop + DEFAULT_BUBBLE_SIZE.height;
+    if (bubbleRect && Number.isFinite(bubbleRect.left) && Number.isFinite(bubbleRect.top) && bubbleRect.width > 0) {
+      bubbleLeft = bubbleRect.left;
+      bubbleTop = bubbleRect.top;
+      bubbleRight = Number.isFinite(bubbleRect.right) ? bubbleRect.right : bubbleLeft + bubbleRect.width;
+      bubbleBottom = Number.isFinite(bubbleRect.bottom) ? bubbleRect.bottom : bubbleTop + (bubbleRect.height || DEFAULT_BUBBLE_SIZE.height);
     } else if (viewportRect && Number.isFinite(viewportRect.left)) {
-      clientX = viewportRect.left + (parseFloat(bubble.style.left) || 68);
-      clientY = viewportRect.top + (parseFloat(bubble.style.top) || 68) + 40;
+      bubbleLeft = viewportRect.left + (parseFloat(bubble.style.left) || 68);
+      bubbleTop = viewportRect.top + (parseFloat(bubble.style.top) || 200);
+      bubbleRight = bubbleLeft + DEFAULT_BUBBLE_SIZE.width;
+      bubbleBottom = bubbleTop + DEFAULT_BUBBLE_SIZE.height;
     }
+    const [clientX, clientY] = computeAskBoxPoint({
+      bubbleLeft,
+      bubbleTop,
+      bubbleRight,
+      bubbleBottom,
+      askWidth,
+      askHeight,
+      viewportWidth,
+      viewportHeight,
+    });
     agentContext.askBox.open(currentItems, clientX, clientY);
   }
 
