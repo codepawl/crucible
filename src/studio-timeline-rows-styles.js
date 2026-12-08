@@ -65,12 +65,19 @@ const STUDIO_TIMELINE_ROWS_CSS = `
   overflow-y: auto;
 }
 .crucible-studio[data-workspace="animate"]:has(.crucible-studio-motion-drawer:not([hidden])) .crucible-studio-bottombar {
-  inset-inline-start: max(calc(var(--studio-viewport-start, var(--studio-edge, 12px)) + 168px), calc((100% - var(--studio-dock-side, 0px)) / 2));
-  inline-size: min(620px, calc(100% - var(--studio-viewport-start, var(--studio-edge, 12px)) - 180px - var(--studio-dock-side, 0px)));
+  transform: none;
+  inset-inline-start: max(244px, calc((100% - var(--studio-side-width, 284px) - 24px - 620px) / 2));
+  inline-size: min(620px, calc(100% - var(--studio-side-width, 284px) - 280px));
+  max-block-size: min(260px, calc(100dvh - 200px));
+  overflow-y: auto;
 }
 .crucible-studio[data-workspace="animate"][data-floating="false"]:not([data-compact="true"]):has(.crucible-studio-motion-drawer:not([hidden])) .crucible-studio-bottombar {
-  inset-inline-start: calc(var(--studio-viewport-start, 8px) + 168px + (100% - var(--studio-viewport-start, 8px) - 168px - var(--studio-dock-side, 0px)) / 2);
-  inline-size: min(620px, calc(100% - var(--studio-viewport-start, 8px) - 180px - var(--studio-dock-side, 0px)));
+  transform: none;
+  inset-inline-start: auto;
+  inset-inline-end: calc(var(--studio-edge, 12px) + var(--studio-dock-side, 0px));
+  inline-size: min(620px, calc(100% - var(--studio-viewport-start, 8px) - var(--studio-dock-side, 0px) - 208px));
+  max-block-size: min(260px, calc(100dvh - 200px));
+  overflow-y: auto;
 }
 .crucible-studio[data-workspace="animate"]:has(.crucible-studio-motion-drawer:not([hidden])) .crucible-studio-readout {
   inset-block-end: var(--studio-edge);
@@ -78,7 +85,7 @@ const STUDIO_TIMELINE_ROWS_CSS = `
 }
 @media (max-width: 1000px) {
   .crucible-studio[data-workspace="animate"]:has(.crucible-studio-motion-drawer:not([hidden])) .crucible-studio-readout {
-    inset-block-end: calc(var(--studio-edge, 12px) + 272px);
+    inset-block-end: calc(var(--studio-edge, 12px) + 280px);
     inset-inline-start: calc(var(--studio-edge, 12px) * 2 + 52px);
   }
 }

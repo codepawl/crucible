@@ -94,6 +94,25 @@ export function createSubmenuRow({ documentReference, createMenuItem, createIcon
   function placeList() {
     const box = wrapper.getBoundingClientRect?.();
     const windowWidth = documentReference.defaultView?.innerWidth ?? Infinity;
+    const windowHeight = documentReference.defaultView?.innerHeight;
+    if (box && (box.width > 0 || box.height > 0)) {
+      list.style.display = 'grid';
+      const listBox = list.getBoundingClientRect?.();
+      list.style.display = '';
+      const listWidth = listBox?.width > 0 ? listBox.width : SUBMENU_WIDTH;
+      const listHeight = listBox?.height > 0 ? listBox.height : 0;
+      const fitsRight = box.right + 4 + listWidth <= windowWidth - SUBMENU_WINDOW_MARGIN;
+      const left = fitsRight
+        ? Math.min(box.right + 4, windowWidth - listWidth - SUBMENU_WINDOW_MARGIN)
+        : Math.max(SUBMENU_WINDOW_MARGIN, box.left - listWidth - 4);
+      wrapper.dataset.side = fitsRight ? 'end' : 'start';
+      const maxTop = windowHeight ? windowHeight - listHeight - SUBMENU_WINDOW_MARGIN : Infinity;
+      const top = Math.max(SUBMENU_WINDOW_MARGIN, Math.min(box.top - 4, maxTop));
+      list.style.left = `${Math.round(left)}px`;
+      list.style.top = `${Math.round(top)}px`;
+      list.style.insetBlockStart = '';
+      return;
+    }
     wrapper.dataset.side = box && box.right + SUBMENU_WIDTH > windowWidth ? 'start' : 'end';
     placeListVertically();
   }

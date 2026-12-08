@@ -633,9 +633,40 @@ test('createStudio end-to-end wires generators, PBR panel, Edit Mode R/S, timeli
   studio.setActiveTab('sim-rig');
   assert.equal(studio.controller.activeTab, 'sim-rig');
   const simAddButton = byDataset(root, 'tab', 'sim-rig') && root.querySelector('.crucible-studio-sim-add');
-  simAddButton.getBoundingClientRect = () => ({ top: 600, bottom: 640, left: 640, right: 860, width: 220, height: 40 });
+  const simPopover = root.querySelector('.crucible-studio-sim-popover');
+  simAddButton.box = { top: 600, bottom: 640, left: 640, right: 860, width: 220, height: 40 };
+  simPopover.box = { top: 0, bottom: 380, left: 0, right: 240, width: 240, height: 380 };
   simAddButton.click();
-  assert.equal(root.querySelector('.crucible-studio-sim-popover').dataset.placement, 'above');
+  assert.equal(simPopover.dataset.placement, 'above');
+  assert.equal(simPopover.style.left, '640px');
+  assert.equal(simPopover.style.width, '220px');
+  assert.ok(Number.parseInt(simPopover.style.top, 10) >= 12);
+  simAddButton.click();
+
+  // Generators cascade submenu uses fixed viewport-clamped coordinates so overflow:auto ancestors never clip it
+  const generatorsSubmenu = root.querySelectorAll('#crucible-studio-pop-add .crucible-studio-submenu').find(item => item.children[0]?.textContent?.includes('Generators'));
+  assert.ok(generatorsSubmenu);
+  const generatorsList = generatorsSubmenu.querySelector('.crucible-studio-submenu-list');
+  generatorsSubmenu.box = { top: 200, bottom: 224, left: 100, right: 280, width: 180, height: 24 };
+  generatorsList.box = { top: 0, bottom: 320, left: 0, right: 200, width: 200, height: 320 };
+  dispatch(generatorsSubmenu, 'pointerenter');
+  assert.equal(generatorsSubmenu.dataset.side, 'end');
+  assert.equal(generatorsList.style.left, '284px');
+  assert.equal(generatorsList.style.top, '196px');
+  // Near right/bottom viewport edge flips left and clamps vertically inside viewport
+  dom.document.defaultView.innerWidth = 900;
+  dom.document.defaultView.innerHeight = 680;
+  generatorsSubmenu.box = { top: 520, bottom: 544, left: 680, right: 860, width: 180, height: 24 };
+  dispatch(generatorsSubmenu, 'focusin');
+  assert.equal(generatorsSubmenu.dataset.side, 'start');
+  assert.equal(generatorsList.style.left, '476px');
+  assert.equal(generatorsList.style.top, '352px');
+  // Below-anchored fixed sim popover clamps inside 900x680 viewport too
+  simAddButton.box = { top: 100, bottom: 132, left: 720, right: 940, width: 220, height: 32 };
+  simAddButton.click();
+  assert.equal(simPopover.dataset.placement, undefined);
+  assert.equal(simPopover.style.left, '648px');
+  assert.equal(simPopover.style.top, '136px');
   simAddButton.click();
 
   // Sculpt bar labels Res and Sym controls cleanly

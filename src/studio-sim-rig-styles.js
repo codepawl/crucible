@@ -25,6 +25,9 @@ export const SIM_RIG_PANEL_CSS = `
   background: color-mix(in srgb, var(--studio-text) 10%, transparent);
 }
 .crucible-studio-sim-popover {
+  position: fixed;
+  inset: auto;
+  z-index: 40;
   display: grid;
   gap: var(--studio-space-8);
   padding: var(--studio-space-8);
@@ -32,8 +35,11 @@ export const SIM_RIG_PANEL_CSS = `
   background: var(--studio-panel);
   border: 1px solid var(--studio-border);
   box-shadow: var(--studio-shadow);
-  max-block-size: min(360px, calc(100dvh - 160px));
+  min-inline-size: 220px;
+  max-inline-size: calc(100vw - 24px);
+  max-block-size: min(440px, calc(100dvh - 32px));
   overflow-y: auto;
+  box-sizing: border-box;
 }
 .crucible-studio-sim-popover[data-placement="above"] {
   order: -1;
