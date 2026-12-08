@@ -545,6 +545,28 @@ test('built Native and WASM mesh kernels match JS geometry, attributes, BVH, wel
       assert.ok(maxPositionDelta(rsRem.mesh, jsRem.mesh) < 1e-4, `${name} remesh ${mode} positions`);
     }
 
+    const soupInvertedCube = buildUnitCubeMesh({ invertFirstTwoFaces: true });
+    const soupCrackedCube = createMeshData({
+      positions: cubeForRemesh.positions,
+      faceOffsets: cubeForRemesh.faceOffsets.slice(0, 6),
+      cornerVertices: cubeForRemesh.cornerVertices.slice(0, 20),
+    });
+    const soupCases = [
+      { label: 'inverted-solid', mesh: soupInvertedCube, options: { mode: 'soup', resolution: 12, sharpness: 1, shellThickness: 0 } },
+      { label: 'cracked-solid', mesh: soupCrackedCube, options: { mode: 'soup', resolution: 12, sharpness: 1, shellThickness: 0 } },
+      { label: 'open-box-shell', mesh: soupCrackedCube, options: { mode: 'soup', resolution: 14, sharpness: 1, shellThickness: 0.16 } },
+    ];
+    for (const soupCase of soupCases) {
+      const jsRem = remeshMesh(soupCase.mesh, soupCase.options);
+      const rsRem = kernel.remeshMesh(soupCase.mesh, soupCase.options);
+      assert.ok(Math.abs(rsRem.voxelSize - jsRem.voxelSize) < 1e-9, `${name} remesh soup ${soupCase.label} voxelSize`);
+      assert.equal(rsRem.cells, jsRem.cells, `${name} remesh soup ${soupCase.label} cells`);
+      assert.equal(rsRem.mesh.faceCount, jsRem.mesh.faceCount, `${name} remesh soup ${soupCase.label} faceCount`);
+      assert.equal(rsRem.mesh.vertexCount, jsRem.mesh.vertexCount, `${name} remesh soup ${soupCase.label} vertexCount`);
+      assert.ok(meshSignedVolume(rsRem.mesh) > 0.25, `${name} remesh soup ${soupCase.label} volume`);
+      assert.ok(maxPositionDelta(rsRem.mesh, jsRem.mesh) < 1e-4, `${name} remesh soup ${soupCase.label} positions`);
+    }
+
     const uvSphere = meshFromGeometry(sphere(16, 8));
     for (const method of ['conformal', 'angle_based']) {
       const jsUnwrap = unwrapUv(uvSphere, { method });

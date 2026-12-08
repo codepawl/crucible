@@ -673,7 +673,7 @@ const stackNodes = [
   }).describe('Edge collapse, planar dissolve or unsubdivide. Tags stay on collapse/planar.'),
   z.looseObject({
     op: z.literal('remesh'),
-    mode: z.enum(['voxel', 'blocks', 'smooth', 'sharp']).optional().describe('Mode (default voxel); smoothIterations and sharpness in docs/mesh.md.'),
+    mode: z.enum(['voxel', 'blocks', 'smooth', 'sharp', 'soup']).optional().describe('Mode (default voxel); smoothIterations, sharpness and shellThickness in docs/mesh.md.'),
     voxelSize: z.number().positive().optional().describe('Grid cell size; give this or resolution.'),
     resolution: z.number().int().min(4).max(256).optional().describe('Cells per longest side (up to 256).'),
   }).describe('Closed quad remesh on a grid.'),

@@ -4,13 +4,14 @@ use std::collections::{BinaryHeap, HashMap};
 use crate::bmesh::{derive_edges, MeshAttributes, MeshData};
 use crate::bvh::{build_triangle_bvh, TriangleBvh};
 use crate::decimate::triangulate_mesh_with_faces;
+use crate::soup_field::{sample_soup_distances, solve_soup_hermite_cell_point, SoupFieldKind};
 
 pub const MAX_REMESH_RESOLUTION: usize = 256;
 pub const MAX_REMESH_CELLS: usize = 16_777_216;
-const BAND_VOXELS: isize = 2;
-const PADDING_VOXELS: usize = 3;
-const OUTER_LAYER: isize = 1;
-const SURFACE_TOLERANCE: f64 = 1e-3;
+pub(crate) const BAND_VOXELS: isize = 2;
+pub(crate) const PADDING_VOXELS: usize = 3;
+pub(crate) const OUTER_LAYER: isize = 1;
+pub(crate) const SURFACE_TOLERANCE: f64 = 1e-3;
 const SPLIT_PULL: f64 = 0.1;
 const TAUBIN_LAMBDA: f64 = 0.5;
 const TAUBIN_MU: f64 = -0.53;
@@ -51,6 +52,7 @@ pub enum RemeshMode {
     Blocks = 1,
     Smooth = 2,
     Sharp = 3,
+    Soup = 4,
 }
 
 impl RemeshMode {
@@ -60,6 +62,7 @@ impl RemeshMode {
             1 => Ok(RemeshMode::Blocks),
             2 => Ok(RemeshMode::Smooth),
             3 => Ok(RemeshMode::Sharp),
+            4 => Ok(RemeshMode::Soup),
             other => Err(format!("Unknown remesh mode id {other}.")),
         }
     }
@@ -72,11 +75,11 @@ pub struct RemeshResult {
     pub cells: usize,
 }
 
-struct RemeshGrid {
-    edge: f64,
-    points: [usize; 3],
-    cells: usize,
-    origin: [f64; 3],
+pub(crate) struct RemeshGrid {
+    pub(crate) edge: f64,
+    pub(crate) points: [usize; 3],
+    pub(crate) cells: usize,
+    pub(crate) origin: [f64; 3],
 }
 
 fn validate_closed_outward(mesh: &MeshData) -> Result<(), String> {
@@ -125,7 +128,13 @@ fn validate_closed_outward(mesh: &MeshData) -> Result<(), String> {
     Ok(())
 }
 
-fn compute_grid(mesh: &MeshData, voxel_size: Option<f64>, resolution: Option<f64>) -> Result<RemeshGrid, String> {
+fn compute_grid(
+    mesh: &MeshData,
+    mode: RemeshMode,
+    voxel_size: Option<f64>,
+    resolution: Option<f64>,
+    shell_thickness: f64,
+) -> Result<RemeshGrid, String> {
     if mesh.positions.is_empty() {
         return Err("remesh needs a mesh with volume.".to_string());
     }
@@ -162,9 +171,14 @@ fn compute_grid(mesh: &MeshData, voxel_size: Option<f64>, resolution: Option<f64
         }
         _ => return Err("remesh takes either voxelSize or resolution.".to_string()),
     };
+    let padding = if mode == RemeshMode::Soup && shell_thickness > 0.0 {
+        PADDING_VOXELS.max(((0.5 * shell_thickness) / edge).ceil() as usize + 2)
+    } else {
+        PADDING_VOXELS
+    };
     let mut points = [0usize; 3];
     for axis in 0..3 {
-        points[axis] = (extent[axis] / edge).ceil() as usize + 1 + PADDING_VOXELS * 2;
+        points[axis] = (extent[axis] / edge).ceil() as usize + 1 + padding * 2;
     }
     let cells = (points[0] - 1)
         .checked_mul(points[1] - 1)
@@ -177,9 +191,9 @@ fn compute_grid(mesh: &MeshData, voxel_size: Option<f64>, resolution: Option<f64
         ));
     }
     let origin = [
-        min_bound[0] - PADDING_VOXELS as f64 * edge,
-        min_bound[1] - PADDING_VOXELS as f64 * edge,
-        min_bound[2] - PADDING_VOXELS as f64 * edge,
+        min_bound[0] - padding as f64 * edge,
+        min_bound[1] - padding as f64 * edge,
+        min_bound[2] - padding as f64 * edge,
     ];
     Ok(RemeshGrid { edge, points, cells, origin })
 }
@@ -252,9 +266,9 @@ fn flood_outside(marked: &[u8], points: [usize; 3]) -> Vec<u8> {
 }
 
 #[derive(Clone, Copy)]
-struct HeapNode {
-    distance_sq: f64,
-    node: usize,
+pub(crate) struct HeapNode {
+    pub(crate) distance_sq: f64,
+    pub(crate) node: usize,
 }
 
 impl PartialEq for HeapNode {
@@ -281,7 +295,7 @@ impl Ord for HeapNode {
 }
 
 #[inline]
-fn point_box_distance_sq(point: [f64; 3], bounds: &[f64], offset: usize) -> f64 {
+pub(crate) fn point_box_distance_sq(point: [f64; 3], bounds: &[f64], offset: usize) -> f64 {
     let mut dist_sq = 0.0_f64;
     for axis in 0..3 {
         let coord = point[axis];
@@ -297,7 +311,7 @@ fn point_box_distance_sq(point: [f64; 3], bounds: &[f64], offset: usize) -> f64 
 }
 
 #[inline]
-fn closest_point_on_triangle(point: [f64; 3], tri: [[f64; 3]; 3]) -> [f64; 3] {
+pub(crate) fn closest_point_on_triangle(point: [f64; 3], tri: [[f64; 3]; 3]) -> [f64; 3] {
     let [first, second, third] = tri;
     let ab = [second[0] - first[0], second[1] - first[1], second[2] - first[2]];
     let ac = [third[0] - first[0], third[1] - first[1], third[2] - first[2]];
@@ -478,7 +492,7 @@ fn angle_weighted_vertex_normals(vertex_count: usize, positions: &[f64], indices
     normals
 }
 
-fn nearest_surface_query(
+pub(crate) fn nearest_surface_query(
     point: [f64; 3],
     positions: &[f64],
     indices: &[u32],
@@ -618,6 +632,53 @@ fn sample_distances(
     distances
 }
 
+pub(crate) fn solve_regularized_qef(
+    ata: &mut [[f64; 3]; 3],
+    atb: &[f64; 3],
+    mean_point: [f64; 3],
+    sharpness: f64,
+    cell_x: usize,
+    cell_y: usize,
+    cell_z: usize,
+    grid: &RemeshGrid,
+) -> [f64; 3] {
+    let reg = 0.02 / sharpness.max(0.05);
+    ata[0][0] += reg;
+    ata[1][1] += reg;
+    ata[2][2] += reg;
+
+    let determinant = ata[0][0] * (ata[1][1] * ata[2][2] - ata[1][2] * ata[2][1])
+        - ata[0][1] * (ata[1][0] * ata[2][2] - ata[1][2] * ata[2][0])
+        + ata[0][2] * (ata[1][0] * ata[2][1] - ata[1][1] * ata[2][0]);
+    if determinant.abs() <= 1e-18 {
+        return mean_point;
+    }
+    let dx = (atb[0] * (ata[1][1] * ata[2][2] - ata[1][2] * ata[2][1])
+        - ata[0][1] * (atb[1] * ata[2][2] - ata[1][2] * atb[2])
+        + ata[0][2] * (atb[1] * ata[2][1] - ata[1][1] * atb[2]))
+        / determinant;
+    let dy = (ata[0][0] * (atb[1] * ata[2][2] - ata[1][2] * atb[2])
+        - atb[0] * (ata[1][0] * ata[2][2] - ata[1][2] * ata[2][0])
+        + ata[0][2] * (ata[1][0] * atb[2] - atb[1] * ata[2][0]))
+        / determinant;
+    let dz = (ata[0][0] * (ata[1][1] * atb[2] - atb[1] * ata[2][1])
+        - ata[0][1] * (ata[1][0] * atb[2] - atb[1] * ata[2][0])
+        + atb[0] * (ata[1][0] * ata[2][1] - ata[1][1] * ata[2][0]))
+        / determinant;
+    if !dx.is_finite() || !dy.is_finite() || !dz.is_finite() {
+        return mean_point;
+    }
+    let gain = sharpness.min(1.5);
+    let min_x = grid.origin[0] + cell_x as f64 * grid.edge;
+    let min_y = grid.origin[1] + cell_y as f64 * grid.edge;
+    let min_z = grid.origin[2] + cell_z as f64 * grid.edge;
+    [
+        (mean_point[0] + dx * gain).clamp(min_x, min_x + grid.edge),
+        (mean_point[1] + dy * gain).clamp(min_y, min_y + grid.edge),
+        (mean_point[2] + dz * gain).clamp(min_z, min_z + grid.edge),
+    ]
+}
+
 fn solve_hermite_cell_point(
     cell_x: usize,
     cell_y: usize,
@@ -665,47 +726,30 @@ fn solve_hermite_cell_point(
             atb[row] += unit[row] * rhs;
         }
     }
-    let reg = 0.02 / sharpness.max(0.05);
-    ata[0][0] += reg;
-    ata[1][1] += reg;
-    ata[2][2] += reg;
+    solve_regularized_qef(&mut ata, &atb, mean_point, sharpness, cell_x, cell_y, cell_z, grid)
+}
 
-    let determinant = ata[0][0] * (ata[1][1] * ata[2][2] - ata[1][2] * ata[2][1])
-        - ata[0][1] * (ata[1][0] * ata[2][2] - ata[1][2] * ata[2][0])
-        + ata[0][2] * (ata[1][0] * ata[2][1] - ata[1][1] * ata[2][0]);
-    if determinant.abs() <= 1e-18 {
-        return mean_point;
-    }
-    let dx = (atb[0] * (ata[1][1] * ata[2][2] - ata[1][2] * ata[2][1])
-        - ata[0][1] * (atb[1] * ata[2][2] - ata[1][2] * atb[2])
-        + ata[0][2] * (atb[1] * ata[2][1] - ata[1][1] * atb[2]))
-        / determinant;
-    let dy = (ata[0][0] * (atb[1] * ata[2][2] - ata[1][2] * atb[2])
-        - atb[0] * (ata[1][0] * ata[2][2] - ata[1][2] * ata[2][0])
-        + ata[0][2] * (ata[1][0] * atb[2] - atb[1] * ata[2][0]))
-        / determinant;
-    let dz = (ata[0][0] * (ata[1][1] * atb[2] - atb[1] * ata[2][1])
-        - ata[0][1] * (ata[1][0] * atb[2] - atb[1] * ata[2][0])
-        + atb[0] * (ata[1][0] * ata[2][1] - ata[1][1] * ata[2][0]))
-        / determinant;
-    if !dx.is_finite() || !dy.is_finite() || !dz.is_finite() {
-        return mean_point;
-    }
-    let gain = sharpness.min(1.5);
-    let min_x = grid.origin[0] + cell_x as f64 * grid.edge;
-    let min_y = grid.origin[1] + cell_y as f64 * grid.edge;
-    let min_z = grid.origin[2] + cell_z as f64 * grid.edge;
-    [
-        (mean_point[0] + dx * gain).clamp(min_x, min_x + grid.edge),
-        (mean_point[1] + dy * gain).clamp(min_y, min_y + grid.edge),
-        (mean_point[2] + dz * gain).clamp(min_z, min_z + grid.edge),
-    ]
+enum SharpRefiner<'a> {
+    None,
+    Hermite {
+        sharpness: f64,
+        positions: &'a [f64],
+        indices: &'a [u32],
+        bvh: &'a TriangleBvh,
+    },
+    Soup {
+        sharpness: f64,
+        positions: &'a [f64],
+        indices: &'a [u32],
+        bvh: &'a TriangleBvh,
+        field_kind: &'a SoupFieldKind,
+    },
 }
 
 fn place_cell_vertices(
     distances: &[f64],
     grid: &RemeshGrid,
-    sharpness: Option<(f64, &[f64], &[u32], &TriangleBvh)>,
+    refiner: SharpRefiner<'_>,
 ) -> (Vec<i32>, Vec<f64>) {
     let [points_x, points_y, points_z] = grid.points;
     let cells_x = points_x - 1;
@@ -716,6 +760,7 @@ fn place_cell_vertices(
     let mut values = [0.0_f64; 8];
     let mut heap = BinaryHeap::with_capacity(64);
     let mut crossings_buf = Vec::with_capacity(12);
+    let collect_crossings = !matches!(refiner, SharpRefiner::None);
 
     for gz in 0..cells_z {
         for gy in 0..cells_y {
@@ -745,7 +790,7 @@ fn place_cell_vertices(
                             + fraction * (CELL_CORNERS[end][axis] as f64 - CELL_CORNERS[start][axis] as f64);
                         sum[axis] += local[axis];
                     }
-                    if sharpness.is_some() {
+                    if collect_crossings {
                         crossings_buf.push([
                             grid.origin[0] + (gx as f64 + local[0]) * grid.edge,
                             grid.origin[1] + (gy as f64 + local[1]) * grid.edge,
@@ -759,21 +804,46 @@ fn place_cell_vertices(
                     grid.origin[1] + (gy as f64 + sum[1] / crossings as f64) * grid.edge,
                     grid.origin[2] + (gz as f64 + sum[2] / crossings as f64) * grid.edge,
                 ];
-                let final_point = match sharpness {
-                    Some((sharp_factor, surf_pos, surf_idx, bvh)) => solve_hermite_cell_point(
+                let final_point = match &refiner {
+                    SharpRefiner::None => mean_point,
+                    SharpRefiner::Hermite {
+                        sharpness,
+                        positions,
+                        indices,
+                        bvh,
+                    } => solve_hermite_cell_point(
                         gx,
                         gy,
                         gz,
                         mean_point,
                         &crossings_buf,
                         grid,
-                        sharp_factor,
-                        surf_pos,
-                        surf_idx,
+                        *sharpness,
+                        positions,
+                        indices,
                         bvh,
                         &mut heap,
                     ),
-                    None => mean_point,
+                    SharpRefiner::Soup {
+                        sharpness,
+                        positions,
+                        indices,
+                        bvh,
+                        field_kind,
+                    } => solve_soup_hermite_cell_point(
+                        gx,
+                        gy,
+                        gz,
+                        mean_point,
+                        &crossings_buf,
+                        grid,
+                        *sharpness,
+                        positions,
+                        indices,
+                        bvh,
+                        field_kind,
+                        &mut heap,
+                    ),
                 };
                 cell_vertex[(gz * cells_y + gy) * cells_x + gx] = (out_positions.len() / 3) as i32;
                 out_positions.extend_from_slice(&final_point);
@@ -1141,44 +1211,81 @@ pub fn remesh_mesh(
     resolution: Option<f64>,
     smooth_iterations: usize,
     sharpness: f64,
+    shell_thickness: f64,
 ) -> Result<RemeshResult, String> {
     if !sharpness.is_finite() || !(0.0..=2.0).contains(&sharpness) {
         return Err("remesh: sharpness must be from 0 to 2.".to_string());
     }
+    if !shell_thickness.is_finite() || shell_thickness < 0.0 {
+        return Err("remesh: shellThickness must be a non-negative number.".to_string());
+    }
     if smooth_iterations > 8 {
         return Err("remesh: smoothIterations must be an integer from 0 to 8.".to_string());
     }
-    validate_closed_outward(mesh)?;
-    let grid = compute_grid(mesh, voxel_size, resolution)?;
+    if mode != RemeshMode::Soup {
+        validate_closed_outward(mesh)?;
+    } else if mesh.face_count() == 0 {
+        return Err("remesh needs at least one face.".to_string());
+    }
+    let grid = compute_grid(mesh, mode, voxel_size, resolution, shell_thickness)?;
     let (triangle_corners, _) = triangulate_mesh_with_faces(mesh)?;
     let indices: Vec<u32> = triangle_corners
         .into_iter()
         .map(|corner| mesh.corner_vertices[corner as usize])
         .collect();
+    if indices.is_empty() {
+        return Err("remesh needs at least one non-degenerate triangle.".to_string());
+    }
     let surface_positions: Vec<f64> = mesh.positions.iter().map(|&value| value as f64).collect();
     let bvh = build_triangle_bvh(&surface_positions, &indices, 8, 64)?;
-    let vertex_normals = angle_weighted_vertex_normals(mesh.vertex_count(), &surface_positions, &indices);
-    let distances = sample_distances(&surface_positions, &indices, &vertex_normals, &bvh, &grid);
 
-    let (quads, mut out_positions) = match mode {
-        RemeshMode::Blocks => extract_blocks_surface(&distances, &grid)?,
-        RemeshMode::Voxel | RemeshMode::Smooth => {
-            let (cell_vertex, placed_positions) = place_cell_vertices(&distances, &grid, None);
-            let (built_quads, inside_pts, outside_pts) = quads_around_edges(&distances, &grid, &cell_vertex);
-            let (final_quads, mut final_pos) = split_saddle_vertices(built_quads, &inside_pts, placed_positions, &outside_pts)?;
-            if mode == RemeshMode::Smooth {
-                taubin_smooth_positions(&final_quads, &mut final_pos, smooth_iterations);
+    let (quads, mut out_positions) = if mode == RemeshMode::Soup {
+        let (distances, field_kind) =
+            sample_soup_distances(&surface_positions, &indices, &bvh, &grid, shell_thickness);
+        let (cell_vertex, placed_positions) = place_cell_vertices(
+            &distances,
+            &grid,
+            SharpRefiner::Soup {
+                sharpness,
+                positions: &surface_positions,
+                indices: &indices,
+                bvh: &bvh,
+                field_kind: &field_kind,
+            },
+        );
+        let (built_quads, inside_pts, outside_pts) = quads_around_edges(&distances, &grid, &cell_vertex);
+        split_saddle_vertices(built_quads, &inside_pts, placed_positions, &outside_pts)?
+    } else {
+        let vertex_normals = angle_weighted_vertex_normals(mesh.vertex_count(), &surface_positions, &indices);
+        let distances = sample_distances(&surface_positions, &indices, &vertex_normals, &bvh, &grid);
+
+        match mode {
+            RemeshMode::Blocks => extract_blocks_surface(&distances, &grid)?,
+            RemeshMode::Voxel | RemeshMode::Smooth => {
+                let (cell_vertex, placed_positions) = place_cell_vertices(&distances, &grid, SharpRefiner::None);
+                let (built_quads, inside_pts, outside_pts) = quads_around_edges(&distances, &grid, &cell_vertex);
+                let (final_quads, mut final_pos) =
+                    split_saddle_vertices(built_quads, &inside_pts, placed_positions, &outside_pts)?;
+                if mode == RemeshMode::Smooth {
+                    taubin_smooth_positions(&final_quads, &mut final_pos, smooth_iterations);
+                }
+                (final_quads, final_pos)
             }
-            (final_quads, final_pos)
-        }
-        RemeshMode::Sharp => {
-            let (cell_vertex, placed_positions) = place_cell_vertices(
-                &distances,
-                &grid,
-                Some((sharpness, &surface_positions, &indices, &bvh)),
-            );
-            let (built_quads, inside_pts, outside_pts) = quads_around_edges(&distances, &grid, &cell_vertex);
-            split_saddle_vertices(built_quads, &inside_pts, placed_positions, &outside_pts)?
+            RemeshMode::Sharp => {
+                let (cell_vertex, placed_positions) = place_cell_vertices(
+                    &distances,
+                    &grid,
+                    SharpRefiner::Hermite {
+                        sharpness,
+                        positions: &surface_positions,
+                        indices: &indices,
+                        bvh: &bvh,
+                    },
+                );
+                let (built_quads, inside_pts, outside_pts) = quads_around_edges(&distances, &grid, &cell_vertex);
+                split_saddle_vertices(built_quads, &inside_pts, placed_positions, &outside_pts)?
+            }
+            RemeshMode::Soup => unreachable!(),
         }
     };
 
@@ -1273,15 +1380,61 @@ mod tests {
     #[test]
     fn remeshes_cube_across_all_four_modes_closed() {
         let cube = unit_cube();
-        let voxel = remesh_mesh(&cube, RemeshMode::Voxel, None, Some(12.0), 2, 1.0).expect("voxel");
-        let blocks = remesh_mesh(&cube, RemeshMode::Blocks, None, Some(12.0), 2, 1.0).expect("blocks");
-        let smooth = remesh_mesh(&cube, RemeshMode::Smooth, None, Some(12.0), 2, 1.0).expect("smooth");
-        let sharp = remesh_mesh(&cube, RemeshMode::Sharp, None, Some(12.0), 2, 1.0).expect("sharp");
+        let voxel = remesh_mesh(&cube, RemeshMode::Voxel, None, Some(12.0), 2, 1.0, 0.0).expect("voxel");
+        let blocks = remesh_mesh(&cube, RemeshMode::Blocks, None, Some(12.0), 2, 1.0, 0.0).expect("blocks");
+        let smooth = remesh_mesh(&cube, RemeshMode::Smooth, None, Some(12.0), 2, 1.0, 0.0).expect("smooth");
+        let sharp = remesh_mesh(&cube, RemeshMode::Sharp, None, Some(12.0), 2, 1.0, 0.0).expect("sharp");
         for outcome in [&voxel, &blocks, &smooth, &sharp] {
             assert!(outcome.mesh.face_count() >= 6);
         }
         let max_voxel_coord = voxel.mesh.positions.iter().map(|v| v.abs()).fold(0.0_f32, f32::max);
         let max_sharp_coord = sharp.mesh.positions.iter().map(|v| v.abs()).fold(0.0_f32, f32::max);
         assert!(max_sharp_coord >= max_voxel_coord);
+    }
+
+    fn signed_mesh_volume(mesh: &MeshData) -> f64 {
+        let mut volume = 0.0_f64;
+        for face in 0..mesh.face_count() {
+            let start = mesh.face_offsets[face] as usize;
+            let end = mesh.face_offsets[face + 1] as usize;
+            let a = mesh.corner_vertices[start] as usize * 3;
+            let ax = mesh.positions[a] as f64;
+            let ay = mesh.positions[a + 1] as f64;
+            let az = mesh.positions[a + 2] as f64;
+            for corner in (start + 1)..(end - 1) {
+                let b = mesh.corner_vertices[corner] as usize * 3;
+                let c = mesh.corner_vertices[corner + 1] as usize * 3;
+                let (bx, by, bz) = (mesh.positions[b] as f64, mesh.positions[b + 1] as f64, mesh.positions[b + 2] as f64);
+                let (cx, cy, cz) = (mesh.positions[c] as f64, mesh.positions[c + 1] as f64, mesh.positions[c + 2] as f64);
+                volume += (ax * (by * cz - bz * cy) + ay * (bz * cx - bx * cz) + az * (bx * cy - by * cx)) / 6.0;
+            }
+        }
+        volume
+    }
+
+    #[test]
+    fn remeshes_inverted_cracked_and_thin_shell_soups_cleanly() {
+        let mut inverted = unit_cube();
+        inverted.corner_vertices.reverse();
+        let out_inv = remesh_mesh(&inverted, RemeshMode::Soup, None, Some(12.0), 2, 1.0, 0.0).expect("inverted soup");
+        assert!(out_inv.mesh.face_count() >= 24);
+        assert!(signed_mesh_volume(&out_inv.mesh) > 0.7);
+
+        let cube = unit_cube();
+        let cracked = MeshData {
+            positions: cube.positions.clone(),
+            face_offsets: vec![0, 4, 8, 12, 16, 20],
+            corner_vertices: cube.corner_vertices[..20].to_vec(),
+            edge_vertices: Vec::new(),
+            corner_edges: Vec::new(),
+            attributes: MeshAttributes::default(),
+        };
+        let out_cracked = remesh_mesh(&cracked, RemeshMode::Soup, None, Some(12.0), 2, 1.0, 0.0).expect("cracked soup");
+        assert!(signed_mesh_volume(&out_cracked.mesh) > 0.7);
+
+        let out_tray = remesh_mesh(&cracked, RemeshMode::Soup, None, Some(14.0), 2, 1.0, 0.16).expect("thin shell soup");
+        assert!(out_tray.mesh.face_count() >= 48);
+        let max_coord = out_tray.mesh.positions.iter().map(|v| v.abs()).fold(0.0_f32, f32::max);
+        assert!(max_coord > 0.56, "expected outward shell offset beyond 0.5, got {max_coord}");
     }
 }

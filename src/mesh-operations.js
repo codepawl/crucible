@@ -122,7 +122,7 @@ export const MESH_EDIT_OPERATIONS = /* @__PURE__ */ Object.freeze({
   vertex_color: operation(['select', 'color', 'field', 'gradient']),
   store_attribute: operation(['select', 'name', 'type', 'value']),
   decimate: operation(['mode', 'ratio', 'angleLimit', 'delimit', 'allBoundaries', 'iterations']),
-  remesh: operation(['mode', 'voxelSize', 'resolution', 'smoothIterations', 'sharpness']),
+  remesh: operation(['mode', 'voxelSize', 'resolution', 'smoothIterations', 'sharpness', 'shellThickness']),
   sculpt: operation(['select', 'strokes', 'symmetry']),
   shrinkwrap: operation(['select', 'target', 'translation', 'rotation', 'scale', 'mode', 'wrapMode', 'direction', 'offset', 'maxDistance', 'onMiss', 'group']),
   ...MODIFIER_OPERATIONS,

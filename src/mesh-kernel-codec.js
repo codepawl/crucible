@@ -480,7 +480,7 @@ export function decodeDecimateResponse(responseBytes) {
   return { mesh, triangles: { before, after }, reachedTarget };
 }
 
-const REMESH_MODE_BYTES = Object.freeze({ voxel: 0, blocks: 1, smooth: 2, sharp: 3 });
+const REMESH_MODE_BYTES = Object.freeze({ voxel: 0, blocks: 1, smooth: 2, sharp: 3, soup: 4 });
 
 export function encodeRemeshRequest(mesh, options = {}) {
   const mode = options.mode ?? 'voxel';
@@ -496,6 +496,7 @@ export function encodeRemeshRequest(mesh, options = {}) {
   writer.writeFloat64(sizeOrResolution);
   writer.writeUint32(options.smoothIterations ?? 2);
   writer.writeFloat64(options.sharpness ?? 1);
+  writer.writeFloat64(options.shellThickness ?? 0);
   writeMeshSection(writer, mesh);
   return writer.finishFrame(MESH_KERNEL_OPS.REMESH);
 }
