@@ -316,6 +316,7 @@ export const STUDIO_PROPERTY_PANELS_CSS = `/* The Properties card: a column of t
   inline-size: 24px;
   color: var(--studio-muted);
 }
+.crucible-studio button.crucible-studio-mini-btn:focus-visible { outline-offset: -2px; }
 .crucible-studio button.crucible-studio-mini-btn[aria-pressed="true"] { color: var(--studio-text); }
 .crucible-studio-mini-btn .crucible-studio-icon {
   inline-size: 14px;

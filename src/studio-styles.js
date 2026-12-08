@@ -1606,6 +1606,7 @@ export const STUDIO_CSS = `
   color: var(--studio-muted);
   opacity: 0;
 }
+.crucible-studio button.crucible-studio-tree-eye:focus-visible { outline-offset: -2px; }
 .crucible-studio-tree-row:hover .crucible-studio-tree-eye,
 .crucible-studio-tree-row:focus-within .crucible-studio-tree-eye,
 .crucible-studio-tree-row[data-selected="true"] .crucible-studio-tree-eye,
