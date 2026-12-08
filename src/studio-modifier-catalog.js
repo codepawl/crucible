@@ -395,6 +395,9 @@ export const AGENT_ONLY_OPERATIONS = Object.freeze({
   multires: 'sculpted strokes and displacements',
   // A mesh has no UVs to pack until a step makes them, and UV project and UV unwrap pack their own.
   uv_pack: 'UVs an earlier step made',
+  repeat: 'named state and field expression steps',
+  simulate: 'named state and field expression steps run frame by frame',
+  points: 'a point source with field expressions for radius and selection',
 });
 
 export const MODIFIER_NAMES = Object.freeze(Object.keys(MODIFIERS));
