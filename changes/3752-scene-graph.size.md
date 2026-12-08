@@ -1,0 +1,6 @@
+- scene:agent-scene: collections need one node field hook and one recipe hook in the core; the checks live in a lazy module.
+- scene:agent-scene+lazy: the lazy collections module (set-collections and the node collections field) loads only for recipes that name collections.
+- goal:agent-scene: the core grows by a few bytes for the two hooks; the logic is lazy and the parity gap needs them.
+- tool-total: collections add one short field to nodes and to the recipe and one scene_apply operation; their detail moved to scene_capabilities topic collections.
+- tool:scene_apply: the set-collections operation and the node collections field, each a one-line pointer to topic collections.
+- tool:scene_create: the recipe and node collections fields, each a one-line pointer to topic collections.

@@ -1,0 +1,4 @@
+// The detail of recipe collections, served by scene_capabilities topic collections so the tool schemas stay short.
+import { MAXIMUM_COLLECTIONS, MAXIMUM_NODE_COLLECTIONS } from './scene-collections.js';
+
+export const COLLECTIONS_CAPABILITY_NOTE = `recipe.collections is a list of named node sets, at most ${MAXIMUM_COLLECTIONS}: [{ id, label?, visible? }] with distinct ids (visible defaults to true). A node joins with its collections field, up to ${MAXIMUM_NODE_COLLECTIONS} ids; [] leaves them all. A node in a hidden collection is hidden like visible: false, with its children, and casts no shadow. scene_apply set-collections { collections: [...] or null } replaces or clears the list; it is refused while a node still names a removed id, so take the id off the node in the same batch first. scene_inspect lists each node's collections. Guide: docs/agent-scene.md.`;

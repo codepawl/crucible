@@ -110,6 +110,7 @@ const nodeFields = {
   blend: z.strictObject({ radius: z.number().min(0.005).max(2) }).optional().describe('Soft seam into another mesh, radius in m; docs/mesh-blend.md.'),
   label: z.string().max(256).optional().describe('Human-readable label.'),
   properties: z.record(z.string(), z.unknown()).nullable().optional(),
+  collections: z.array(z.string()).max(4).optional().describe('Topic collections.'),
   parent: identifier.nullable().optional().describe('Parent node ID, or null for a root. Local transforms stay unchanged.'),
   translation: vector3.optional().describe('Local XYZ of the node centre in metres, Y up, relative to its parent.'),
   rotation: quaternion.optional().describe('Nonzero local XYZW quaternion. The backend normalizes it.'),
@@ -1028,6 +1029,7 @@ const recipe = z.strictObject({
   pixelGrid: z.record(z.string(), z.unknown()).nullable().optional().describe('{width,height,pad}: low-res pixel-art render.'),
   game: gameReference.nullable().optional(),
   output: z.record(z.string(), z.unknown()).nullable().optional().describe('{width,height,fps}: job default.'),
+  collections: z.array(z.record(z.string(), z.unknown())).nullable().optional().describe('Node sets to hide together. Topic collections.'),
 }).describe('Bounded scene recipe; the backend validates it.');
 const assetRecipe = z.strictObject({
   format: z.literal('crucible.asset'),

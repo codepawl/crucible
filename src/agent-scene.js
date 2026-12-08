@@ -90,6 +90,7 @@ const NODE_FIELDS = [
   'billboard',
   'blend',
   'rayVisibility',
+  'collections',
   ...RENDER_FLAG_FIELDS,
 ];
 // Optional/newer material fields join this sorted list (one per line) so parallel pull requests never collide while core packed key order stays identical.
@@ -473,11 +474,9 @@ function nodeFrom(value) {
   if (result.label !== undefined && (typeof result.label !== 'string' || result.label.length > 256)) {
     throw invalidField('label', result.label, 'a string of at most 256 characters, such as "left wall"', TypeError);
   }
-  if (value.properties !== undefined) {
-    const normalizedProperties = normalizeNodeProperties(value.properties);
-    if (normalizedProperties === undefined) delete result.properties;
-    else result.properties = normalizedProperties;
-  }
+  if (value.properties !== undefined) result.properties = normalizeNodeProperties(value.properties);
+  if (result.properties === undefined) delete result.properties;
+  if (value.collections !== undefined) agentSceneModule('collections').applyNodeCollections(result, value.collections);
   if (result.scale.some(component => component <= 0 || Math.fround(component) <= 0)) {
     throw invalidField('scale', result.scale, 'three positive numbers, such as [1, 1, 1]');
   }
@@ -1273,7 +1272,7 @@ const NORMALIZED_NODES = new WeakSet();
 
 function normalizeRecipe(input, limits, { alreadyCopied = false } = {}) {
   let recipe = alreadyCopied ? input : copiedJson(input, limits.maxRecipeBytes);
-  knownKeys(recipe, ['format', 'schemaVersion', 'geometries', 'materials', 'nodes', 'armatures', 'camera', 'environment', 'effects', 'shadow', 'motion', 'physics', 'cloth', 'timeline', 'particles', 'bake', 'postPasses', 'postPassesAntialias', 'pixelGrid', 'game', 'output'], 'recipe');
+  knownKeys(recipe, ['format', 'schemaVersion', 'geometries', 'materials', 'nodes', 'armatures', 'camera', 'environment', 'effects', 'shadow', 'collections', 'motion', 'physics', 'cloth', 'timeline', 'particles', 'bake', 'postPasses', 'postPassesAntialias', 'pixelGrid', 'game', 'output'], 'recipe');
   if (recipe.format !== 'crucible.scene' || recipe.schemaVersion !== 1) {
     throw invalidField(recipe.format !== 'crucible.scene' ? 'format' : 'schemaVersion', recipe.format !== 'crucible.scene' ? recipe.format : recipe.schemaVersion, recipe.format !== 'crucible.scene' ? '"crucible.scene"' : '1');
   }
@@ -1371,6 +1370,7 @@ function normalizeRecipe(input, limits, { alreadyCopied = false } = {}) {
     if (recipe[section] === null) delete recipe[section];
     else recipe[section] = agentSceneModule(moduleName)[normalizer](recipe[section], extra);
   }
+  if (Object.hasOwn(recipe, 'collections') || recipe.nodes.some(node => node.collections !== undefined)) agentSceneModule('collections').applyRecipeCollections(recipe);
   if (Object.hasOwn(recipe, 'output')) {
     if (recipe.output === null) delete recipe.output;
     else recipe.output = normalizeSceneOutput(recipe.output);
@@ -2953,9 +2953,8 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
           vertices: geometry ? geometry.positions.length / 3 : 0,
           triangles: geometry ? geometry.indices.length / 3 : 0,
         };
-        if (node.properties) {
-          result.properties = structuredClone(node.properties);
-        }
+        if (node.properties) result.properties = structuredClone(node.properties);
+        if (node.collections) result.collections = [...node.collections];
         if (options.includeBounds) {
           result.bounds = geometry ? boundsFor(geometry, state.graph.getNode(node.id).worldMatrix) : null;
         }
