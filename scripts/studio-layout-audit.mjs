@@ -21,6 +21,10 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { probeFocusRings } from './studio-focus-rings.mjs';
 import { SELECTABLE_SELECTOR, findSelectionProblems, findSpacingProblems } from './studio-layout-rules.mjs';
+import { defaultWorkspaces } from '../src/studio-workspace-set.js';
+
+const DEFAULT_WORKSPACE_IDS = defaultWorkspaces().map(workspace => workspace.id);
+const DEFAULT_WORKSPACE_NAMES = defaultWorkspaces().map(workspace => workspace.name);
 
 const projectRoot = fileURLToPath(new URL('..', import.meta.url));
 const STUDIO_PAGE = '/bench/studio/index.html?setup=off';
@@ -1394,7 +1398,7 @@ async function measureNoticesAndDialogs(page, theme, label) {
   return screens;
 }
 
-// The four workspace tabs in order with icons, plus the empty-selection panel state in Build/Look/Animate/Export at 1280 and 720 px (#3370).
+// The five default workspace tabs in order with icons, plus the empty-selection panel state in each at 1280 and 720 px (#3370, #3762).
 async function measureWorkspaceTabs(page, theme, viewport) {
   const screens = [];
   await page.evaluate(() => {
@@ -1402,9 +1406,9 @@ async function measureWorkspaceTabs(page, theme, viewport) {
     window.__studioPage.setInspectorCollapsed(false);
   });
   await waitForSettledLayout(page);
-  for (const workspaceId of ['build', 'look', 'animate', 'export']) {
+  for (const workspaceId of DEFAULT_WORKSPACE_IDS) {
     await page.click(`.crucible-studio-workspaces button[data-workspace="${workspaceId}"]`);
-    if (workspaceId === 'animate') {
+    if (workspaceId === 'animation') {
       await page.click('#crucible-studio-tab-node');
     }
     await waitForSettledLayout(page);
@@ -1429,7 +1433,7 @@ async function measureWorkspaceTabs(page, theme, viewport) {
         }),
       };
     });
-    if (barState.order.join(',') !== 'build,look,animate,export' || barState.labels.join(',') !== 'Build,Look,Animate,Export') {
+    if (barState.order.join(',') !== DEFAULT_WORKSPACE_IDS.join(',') || barState.labels.join(',') !== DEFAULT_WORKSPACE_NAMES.join(',')) {
       throw new Error(`Workspace tab order mismatch at ${viewport.width} (${theme}): ${JSON.stringify(barState)}`);
     }
     for (const item of barState.items) {
