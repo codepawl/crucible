@@ -67,7 +67,9 @@ jobs:
     needs: paths
     if: ${{ needs.paths.outputs.run == 'true' && !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # The cold first native render below took from 9 to 30 minutes on the same runner type (#3734), and the tests after it
+    # take about 15 to 20, so 45 minutes cut slow runs off before the tests finished.
+    timeout-minutes: 75
     env:
       # Tests failed on Intel and AMD runners with AVX2 and AVX-512 and passed on others (#1760). lavapipe's JIT gives a different
       # result for the Cook kernel on a CPU with AVX2 (a magnified mip read off by 8 to 80, the albedo sum 0.9 percent low, the light
