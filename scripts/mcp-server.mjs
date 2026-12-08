@@ -610,6 +610,7 @@ const meshEdit = z.discriminatedUnion('op', [
   }).describe('Brush strokes on selected faces. See meshSculpt.'),
   z.strictObject({ op: z.literal('vertex_group'), name: z.string().max(48), select: shortSelect.optional(), weight: unit.optional(), field: shortField.optional(), gradient: z.record(z.string(), z.unknown()).optional() }).describe('Vertex group weights 0-1. See meshAttributes.'),
   z.strictObject({ op: z.literal('vertex_color'), select: shortSelect.optional(), color: vector3.optional(), field: shortField.optional(), gradient: z.record(z.string(), z.unknown()).optional() }).describe('Vertex colors. See meshAttributes.'),
+  z.strictObject({ op: z.literal('store_attribute'), name: z.string().max(48), type: z.enum(['number', 'vector']), value: shortField, select: shortSelect.optional() }).describe('Any number or vector per vertex. See meshAttributes.'),
 ]);
 const stackNodes = [
   z.strictObject({

@@ -22,7 +22,8 @@ import { runKernel, KernelDeferred } from './kernel-offload.js';
 import { validateField } from './mesh-fields.js';
 import { setPosition, displaceMesh, DISPLACE_DIRECTIONS } from './mesh-field-edits.js';
 import { normalizeDisplaceSource } from './mesh-displace-keys.js';
-import { normalizeVertexColorEdit, normalizeVertexGroupEdit, setVertexColor, setVertexGroup } from './mesh-attribute-edits.js';
+import { normalizeVertexColorEdit, normalizeVertexGroupEdit, setNamedAttribute, setVertexColor, setVertexGroup } from './mesh-attribute-edits.js';
+import { normalizeStoreAttributeEdit } from './mesh-named-attributes.js';
 import {
   subdivideMesh,
   subdivisionSize,
@@ -50,6 +51,7 @@ import './mesh-ocean-modifier.js';
 import './mesh-build-modifier.js';
 import './mesh-zone-modifiers.js';
 import './mesh-points-modifier.js';
+import './mesh-to-curve-modifier.js';
 import './mesh-data-transfer.js';
 import './mesh-weight-modifiers.js';
 import './mesh-surface-deform.js';
@@ -264,7 +266,7 @@ export function normalizeMeshEdits(edits) {
       normalized.select = edit.select ?? { all: true };
     }
     if (definition.fields.includes('name')) {
-      const name = edit.name ?? (['tag', 'vertex_group'].includes(edit.op) ? undefined : `${edit.op.split('_')[0]}-${index + 1}`);
+      const name = edit.name ?? (['tag', 'vertex_group', 'store_attribute'].includes(edit.op) ? undefined : `${edit.op.split('_')[0]}-${index + 1}`);
       if (typeof name !== 'string' || !NAME_PATTERN.test(name)) throw editField(index, 'name', name, '1 to 48 letters, digits, dots, dashes or underscores, such as "lid.cap"');
       normalized.name = name;
     }
@@ -513,6 +515,9 @@ export function normalizeMeshEdits(edits) {
       case 'vertex_group':
         normalizeVertexGroupEdit(edit, normalized, index, { finiteNumber, checkedField });
         break;
+      case 'store_attribute':
+        normalizeStoreAttributeEdit(edit, normalized, index, checkedField);
+        break;
       case 'vertex_color':
         normalizeVertexColorEdit(edit, normalized, index, { finiteNumber, checkedField });
         break;
@@ -758,6 +763,17 @@ function runEdit(current, edit, index, { resolveCutter, resolveHeight, resolveJo
     } else {
       result.assignedCorners = outcome.assignedCorners;
     }
+    return { mesh: outcome.mesh, result };
+  }
+  if (edit.op === 'store_attribute') {
+    let outcome;
+    try {
+      outcome = setNamedAttribute(current, edit, loadSurface);
+    } catch (error) {
+      throw editFailure(error, index, 'store_attribute');
+    }
+    result.attribute = edit.name;
+    result.storedVertices = outcome.storedVertices;
     return { mesh: outcome.mesh, result };
   }
   if (edit.op === 'sculpt' || edit.op === 'shrinkwrap') {

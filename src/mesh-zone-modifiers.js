@@ -64,7 +64,7 @@ function newZone(kind) {
 }
 
 function validationContext(zone) {
-  return { count: 0, positions: () => EMPTY, normals: () => EMPTY, tag: () => EMPTY, group: () => EMPTY, loadSurface: null, validationOnly: true, zone };
+  return { count: 0, positions: () => EMPTY, normals: () => EMPTY, tag: () => EMPTY, group: () => EMPTY, attribute: () => EMPTY, loadSurface: null, validationOnly: true, zone };
 }
 
 function checkedZoneField(expression, zone, index, label, kind) {

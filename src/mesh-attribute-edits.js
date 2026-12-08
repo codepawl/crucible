@@ -4,6 +4,7 @@ import { evaluateField, meshFieldContext } from './mesh-fields.js';
 import { selectedVertices } from './mesh-field-edits.js';
 import { selectFaces } from './mesh-select.js';
 import { editField } from './mesh-edit-field.js';
+import { storeNamedAttribute } from './mesh-named-attributes.js';
 
 // Vertex colors (the corner attribute "color", three floats in 0 to 1) and vertex groups (the point attributes
 // "group:<name>", one weight in 0 to 1 per vertex). Both are set by one value, a field expression or a gradient along
@@ -192,4 +193,10 @@ export function setVertexColor(mesh, { select, color, field, gradient }, loadSur
     }
   }
   return { mesh: withAttribute(mesh, 'corner', COLOR_ATTRIBUTE, { data: colors, size: 3 }), assignedCorners };
+}
+
+/** Store a named number or vector attribute (see mesh-named-attributes.js) for the vertices of the selected faces. */
+export function setNamedAttribute(mesh, { select, name, type, value }, loadSurface) {
+  const values = evaluateField(value, meshFieldContext(mesh, 'point', loadSurface), { kind: type === 'vector' ? 'vector' : 'scalar' }).values;
+  return storeNamedAttribute(mesh, { name, type, values, flags: selectedVertices(mesh, select) });
 }

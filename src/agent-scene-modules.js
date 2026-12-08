@@ -6,6 +6,7 @@
 const MODULE_LOADERS = {
   mesh: () => import('./agent-mesh-engine.js'),
   modeling: () => import('./modeling.js'),
+  toCurve: () => import('./mesh-to-curve-sweep.js'),
   text: () => import('./text-geometry.js'),
   motion: () => import('./agent-motion.js'),
   motionBake: () => import('./agent-motion-bake.js'),
@@ -101,6 +102,7 @@ const MODULE_MARKERS = {
   meshParts: ['"separate-faces"', '"join-meshes"', '"assign-face-material"'],
   applyTransform: ['"apply-transform"', '"set-origin"'],
   modeling: ['"type":"lathe"', '"type":"extrude"', '"type":"tube"', '"type":"curve"', '"type":"sdf"', '"type":"cloud"'],
+  toCurve: ['"op":"to_curve"'],
   text: ['"type":"text"'],
   motion: ['"motion":{', '"bake-motion"', '"add-explosion"'],
   motionBake: ['"bake-motion"'],
