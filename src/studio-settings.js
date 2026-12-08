@@ -5,6 +5,7 @@ import { KEYMAP_PRESETS } from './studio-keymap.js';
 import { STUDIO_PREFERENCE_CHOICES, STUDIO_SNAP_STEP_RANGES } from './studio-preferences.js';
 import { createSnapStepField } from './studio-step-field.js';
 import { createAccountSection, STUDIO_SETTINGS_ACTION_ICONS } from './studio-account.js';
+import { createAgentSetupPanel } from './studio-agent-setup.js';
 import { leadWithActionIcon } from './studio-icons.js';
 import { createKeyboardSection } from './studio-keyboard-settings.js';
 import { watchScrollFades } from './studio-help.js';
@@ -73,7 +74,7 @@ export const STUDIO_SETTING_SECTIONS = Object.freeze([
  * active preset (`getKeymap`, `getPresetId`, `getOverrides`, `onOverridesChange`). Returns the dialog, a map of preference to its
  * control, `refreshKeyboard()`, `open()` and `dispose()`.
  */
-export function createStudioSettings({ documentReference, createElement, createIcon, shell, onChange, onReset, onRunSetup, onOpenShortcuts, keyboard }) {
+export function createStudioSettings({ documentReference, createElement, createIcon, shell, copyAgentPrompt, onChange, onReset, onRunSetup, onOpenShortcuts, keyboard }) {
   const controls = new Map();
   const describers = new Map();
   const account = createAccountSection({ documentReference, createElement, createIcon, shell });
@@ -81,6 +82,26 @@ export function createStudioSettings({ documentReference, createElement, createI
   // The values last shown, so the step fields can redraw in the length unit in force.
   const shownPreferences = {};
   const stepFields = new Map();
+  const agentSetup = createAgentSetupPanel({
+    documentReference,
+    createElement,
+    createIcon,
+    readPreferences: () => shownPreferences,
+    changePreferences: changes => {
+      for (const [name, value] of Object.entries(changes)) onChange(name, value);
+    },
+    copyAgentPrompt,
+    builtInAgent: shell?.builtInAgent,
+    account: shell?.account,
+    agentHarnesses: shell?.agentHarnesses,
+    showAccountStatus: true,
+    showCustomization: true,
+    lazy: true,
+    listenAccountChanged: false,
+  });
+  for (const [name, control] of agentSetup.controls) {
+    if (!controls.has(name)) controls.set(name, control);
+  }
 
   function createStepRow(name, label) {
     const field = createSnapStepField({
@@ -134,6 +155,7 @@ export function createStudioSettings({ documentReference, createElement, createI
     ...section,
     body: section.id === 'keys' ? createKeyboardBody(section) : section.rows.map(createRow),
   }));
+  sections.push({ id: 'ai-agents', title: 'AI Agents', icon: 'agent', body: [agentSetup.element] });
   if (account) {
     sections.push({ id: 'account', title: 'Account', icon: 'account', body: [account.element] });
   }
@@ -175,6 +197,9 @@ export function createStudioSettings({ documentReference, createElement, createI
       pane.dataset.current = String(current);
       navButtons.get(id).dataset.current = String(current);
       navButtons.get(id).setAttribute('aria-current', current ? 'true' : 'false');
+    }
+    if (sectionId === 'ai-agents') {
+      agentSetup.refresh();
     }
     syncFades();
   }
@@ -240,8 +265,10 @@ export function createStudioSettings({ documentReference, createElement, createI
       for (const [name, field] of stepFields) {
         if (documentReference.activeElement !== field.input) field.show();
       }
+      agentSetup.syncPreferences();
     },
     account,
+    agentSetup,
     showSection,
     refreshKeyboard: () => keyboardSection.refresh(),
     // Every opening looks the same: the first section, with focus on the dialog itself, so no control carries a focus ring and the
@@ -256,6 +283,7 @@ export function createStudioSettings({ documentReference, createElement, createI
     },
     dispose() {
       account?.dispose();
+      agentSetup.dispose();
     },
   };
 }

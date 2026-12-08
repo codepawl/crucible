@@ -852,6 +852,9 @@ async function measureScreens(page, theme, only) {
     await page.waitForSelector('dialog.crucible-studio-setup-dialog[open]');
     await page.waitForTimeout(200);
     screens.push({ name: `setup (${theme})`, records: await measure(page, 'dialog.crucible-studio-setup-dialog') });
+    await page.locator('dialog.crucible-studio-setup-dialog button[data-step="agents"]').click();
+    await page.waitForTimeout(200);
+    screens.push({ name: `setup agents (${theme})`, records: await measure(page, 'dialog.crucible-studio-setup-dialog') });
     await page.evaluate(() => document.querySelector('dialog.crucible-studio-setup-dialog').close());
   }
   if (!only || only === 'newscene') screens.push(...await measureNewSceneScreens(page, theme));

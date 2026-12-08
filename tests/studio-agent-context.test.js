@@ -128,3 +128,18 @@ test('Escape closes the box without asking', testContext => {
   assert.equal(box.hidden, true);
   assert.deepEqual(record.asked, []);
 });
+
+test('aiAutoAttachSelection gates automatic selectionChanged forwarding without blocking manual Add to chat', testContext => {
+  const { host, record } = createRecordingHost();
+  const ui = mount(testContext, host);
+  ui.studio.setPreference('aiAutoAttachSelection', false);
+  const countBefore = record.selections.length;
+  ui.controller.selectNode('hero');
+  assert.equal(record.selections.length, countBefore, 'selectionChanged is not forwarded when auto-attach is off');
+  byText(ui.objectMenu(), 'Add to chat').click();
+  assert.deepEqual(record.added, [[{ kind: 'node', id: 'hero', label: 'Hero crate' }]]);
+  ui.studio.setPreference('aiAutoAttachSelection', true);
+  ui.controller.selectNode('prop');
+  assert.equal(record.selections.length, countBefore + 1);
+  assert.deepEqual(record.selections.at(-1), [{ kind: 'node', id: 'prop', label: 'prop' }]);
+});

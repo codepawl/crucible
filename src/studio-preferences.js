@@ -39,6 +39,7 @@ export const STUDIO_PREFERENCE_CHOICES = Object.freeze({
   motion: Object.freeze(['system', 'reduced']),
   // Which way the wheel and a pinch zoom: normal brings the scene closer when the wheel scrolls up.
   zoomDirection: Object.freeze(['normal', 'inverted']),
+  aiBubblePosition: Object.freeze(['selection', 'corner']),
 });
 
 // The snap steps are the presets above or any number in these bounds (0.0001 m is a tenth of a millimetre), so a step can be typed.
@@ -149,6 +150,10 @@ export const STUDIO_PREFERENCE_DEFAULTS = Object.freeze({
   readoutVisible: true,
   viewWidgetVisible: true,
   agentCursorVisible: true,
+  aiBubbleOnSelect: true,
+  aiAutoAttachSelection: true,
+  aiPanelCollapsedOnStart: false,
+  aiBubblePosition: 'selection',
 });
 
 // Which property groups a person opened or folded, by group id. Only true and false entries are kept.

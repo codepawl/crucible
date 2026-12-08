@@ -44,7 +44,7 @@ export function selectedAgentItems(controller) {
     .map(nodeId => ({ kind: 'node', id: nodeId, label: boundedLabel(nodesById.get(nodeId)?.label, nodeId) }));
 }
 
-function itemsSummary(items) {
+export function itemsSummary(items) {
   if (items.length === 1) return items[0].label;
   return `${items[0].label} and ${items.length - 1} more`;
 }
@@ -115,7 +115,7 @@ export function createAskBox({ documentReference, createElement, createIcon, cre
  * Wires the host's agent to the selection. `menuEntries(readMenuPoint)` returns the object menu rows the host supports;
  * `syncSelection()` tells the host when the selection changed. A host with problems is ignored and its problems reported.
  */
-export function createAgentContext({ host, controller, documentReference, createElement, createIcon, createIconButton, root, announceError = () => {} }) {
+export function createAgentContext({ host, controller, documentReference, createElement, createIcon, createIconButton, root, announceError = () => {}, shouldAttachSelection = () => true }) {
   const problems = host === undefined ? [] : agentContextHostProblems(host);
   const usableHost = host !== undefined && problems.length === 0 ? host : null;
   if (problems.length > 0) announceError(problems.join(' '));
@@ -126,6 +126,7 @@ export function createAgentContext({ host, controller, documentReference, create
 
   function syncSelection() {
     if (typeof usableHost?.selectionChanged !== 'function') return;
+    if (!shouldAttachSelection()) return;
     const items = selectedAgentItems(controller);
     const selectionKey = JSON.stringify(items);
     if (selectionKey === lastSelectionKey) return;
@@ -156,7 +157,14 @@ export function createAgentContext({ host, controller, documentReference, create
     return entries;
   }
 
-  return { menuEntries, syncSelection, askBox, problems };
+  return {
+    menuEntries,
+    syncSelection,
+    askBox,
+    canAsk: Boolean(askBox),
+    submitAsk: askBox ? request => usableHost.ask(request) : null,
+    problems,
+  };
 }
 
 export const AGENT_CONTEXT_CSS = `

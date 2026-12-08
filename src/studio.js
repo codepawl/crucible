@@ -18,6 +18,7 @@ import { STUDIO_CSS } from './studio-styles.js';
 import { AGENT_CHAT_CSS, createAgentPanel } from './studio-agent-chat.js';
 import { createApplyMenus } from './studio-apply-menu.js';
 import { createAgentContext } from './studio-agent-context.js';
+import { createQuickAiBubble } from './studio-ai-bubble.js';
 import { createNoteTool } from './studio-note-tool.js';
 import { createSubmenuRow, createViewportContextMenus, createViewportMenuOpening, openPopoverNearPointer, selectForContextMenu } from './studio-viewport-context-menu.js';
 import { fillCascadeMenu, wireMenuKeyboard } from './studio-cascade-menu.js';
@@ -1484,8 +1485,7 @@ export function createStudio(container, {
     openPopoverAtMenuPoint: popover => openPopoverAt(popover, ...(lastObjectMenuPoint ?? [0, 0])),
     getAddPopover: () => addPopover, onPaste: () => pasteCopy(), onShowAll: () => showAllHidden(),
   });
-  // A host agent that takes the selection adds Ask the agent and Add to chat to the object menu (studio-agent-context.js).
-  const agentContext = createAgentContext({ host: globalThis.crucibleShell?.agentContext, controller, documentReference, createElement, createIcon, createIconButton, root, announceError: message => announceError(message) });
+  const agentContext = createAgentContext({ host: globalThis.crucibleShell?.agentContext, controller, documentReference, createElement, createIcon, createIconButton, root, announceError: message => announceError(message), shouldAttachSelection: () => Boolean(preferences.aiAutoAttachSelection) });
   // Rows that undo each other share one place in the object menu, which shows the one that changes the selection:
   // a hidden object offers Show, and one object with a parent offers Clear parent.
   const hideRow = createMenuItem('Hide', 'edit.hide', () => hideSelection(), 'eyeOff');
@@ -2147,6 +2147,7 @@ export function createStudio(container, {
   const showToolPressed = () => toolButtons.forEach(button => button.setAttribute('aria-pressed', button.dataset.tool === controller.tool && !noteTool?.isActive() ? 'true' : 'false'));
   const noteTool = createNoteTool({ host: globalThis.crucibleShell?.agentContext, controller, documentReference, createElement, createIcon, createIconButton, root, viewportElement, localCoordinates, announce, onActiveChange: showToolPressed });
   if (noteTool) toolGroup.append(noteTool.button);
+  const quickAiBubble = createQuickAiBubble({ agentContext, controller, documentReference, createElement, createIcon, viewportElement, readPreferences: () => preferences });
   const toolbarElement = createElement(
     documentReference,
     'div',
@@ -2929,7 +2930,7 @@ export function createStudio(container, {
     documentReference,
     createElement,
     createIcon,
-    shell: globalThis.crucibleShell,
+    shell: globalThis.crucibleShell, copyAgentPrompt,
     onChange: (name, value) => setPreference(name, value),
     onReset: () => {
       const previousLengthUnit = preferences.lengthUnit;
@@ -2969,19 +2970,13 @@ export function createStudio(container, {
     readPreferences: () => preferences,
     changePreferences: changes => setPreferences(changes),
     describeHardware: detectedHardware,
-    viewportSettingsForTier,
-    agentPromptText,
     copyAgentPrompt,
-    // A host page (the desktop app) may offer its own built-in agent; the setup's AI agent step then offers its sign-in.
     builtInAgent: globalThis.crucibleShell?.builtInAgent,
     account: globalThis.crucibleShell?.account,
-    onClose: () => {
-      if (!preferences.setupDone) setPreference('setupDone', true);
-    },
+    agentHarnesses: globalThis.crucibleShell?.agentHarnesses,
+    onClose: () => { if (!preferences.setupDone) setPreference('setupDone', true); },
   });
-  function openSetup() {
-    setup.open();
-  }
+  function openSetup() { setup.open(); }
 
   function storePreferences() {
     if (preferenceStorage) {
@@ -3034,6 +3029,7 @@ export function createStudio(container, {
     agentPanel?.syncCard();
     settings.showPreferences(preferences);
     viewportBars.sync();
+    quickAiBubble.sync();
   }
 
   // Every place that names a key, written again for the keymap now in force: menu rows, tooltips, the shortcuts dialog and the hint bar.
@@ -4619,6 +4615,7 @@ export function createStudio(container, {
     meshModeGroup.hidden = !editingMesh;
     proportionalButton.setAttribute('aria-pressed', editingMesh && meshEditor.proportional?.enabled ? 'true' : 'false');
     viewportBars.sync();
+    quickAiBubble.sync();
     const meshMode = editingMesh ? meshEditor.mode : null;
     if (meshMode !== shownMeshMode) {
       shownMeshMode = meshMode;
@@ -6149,6 +6146,7 @@ export function createStudio(container, {
       syncCompactLayout();
       reclampBars(viewportElement);
       agentPanel?.syncRoom();
+      quickAiBubble.sync();
       refitHistoryList();
       refitTreeToWholeRows();
       requestFrame();
@@ -6261,6 +6259,8 @@ export function createStudio(container, {
       stopWatchingDockCards();
       tooltip.dispose();
       settings.dispose();
+      setup.dispose();
+      quickAiBubble.dispose();
       systemSchemeQuery?.removeEventListener?.('change', onSystemSchemeChange);
       if (frameHandle) globalThis.cancelAnimationFrame?.(frameHandle);
       stopFlight();

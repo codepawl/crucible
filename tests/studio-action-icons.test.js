@@ -49,7 +49,16 @@ const EXPECTED = {
   recipe: { 'Load file…': 'loadFile', Close: null, 'Apply JSON': 'applyJson' },
   settings: { 'Reset settings': 'resetSettings', Done: null },
   shortcuts: {},
-  setup: { Skip: null, Done: null, 'Sign in': 'signIn', 'Copy prompt': 'copyPrompt' },
+  setup: {
+    'Skip setup': null,
+    'Next: AI Agents': null,
+    Back: null,
+    Skip: null,
+    'Start modeling': null,
+    'Sign in to Crucible': 'signIn',
+    Refresh: 'reload',
+    'Copy setup prompt': 'copyPrompt',
+  },
 };
 
 test('every main action of a notice or dialog leads with its own icon and a dismissal has none', testContext => {

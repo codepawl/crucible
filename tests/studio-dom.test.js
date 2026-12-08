@@ -3210,6 +3210,10 @@ test('Settings change the snap, the handles and what the viewport shows, and are
     readoutVisible: false,
     viewWidgetVisible: false,
     agentCursorVisible: true,
+    aiBubbleOnSelect: true,
+    aiAutoAttachSelection: true,
+    aiPanelCollapsedOnStart: false,
+    aiBubblePosition: 'selection',
   });
 
   ui.label('Show or hide the grid').click();
@@ -5456,7 +5460,7 @@ test('Automatic performance takes the detected tier and a screen below the cap k
   assert.equal(ui.renderer.pixelRatio, 1.5, 'hardware the browser does not report is the balanced tier');
 });
 
-test('Studio does not open the setup on its own, and Skip and Done both mark it done (#2847)', testContext => {
+test('Studio does not open the setup on its own, and Skip setup and Start modeling both mark it done (#2847)', testContext => {
   const ui = mountStudio(testContext);
   const dialog = ui.root.querySelector('.crucible-studio-setup-dialog');
   assert.notEqual(dialog.open, true, 'no modal until the host asks');
@@ -5464,13 +5468,14 @@ test('Studio does not open the setup on its own, and Skip and Done both mark it 
 
   ui.studio.openSetup();
   assert.equal(dialog.open, true);
-  setupButton(ui, 'Skip').click();
+  setupButton(ui, 'Skip setup').click();
   assert.equal(dialog.open, false);
   assert.equal(ui.studio.setupDone, true);
 
   ui.studio.setPreference('setupDone', false);
   ui.studio.openSetup();
-  setupButton(ui, 'Done').click();
+  setupButton(ui, 'Next: AI Agents').click();
+  setupButton(ui, 'Start modeling').click();
   assert.equal(ui.studio.setupDone, true);
 
   ui.studio.setPreference('setupDone', false);
@@ -5479,25 +5484,35 @@ test('Studio does not open the setup on its own, and Skip and Done both mark it 
   assert.equal(ui.studio.setupDone, true, 'Esc closes the dialog the same way');
 });
 
-test('the setup shows Theme, Keys and AI agent together on one page (#2847)', testContext => {
+test('Step 1 shows Welcome sign-in, Theme and Keys with no AI Agents list, and Next opens Step 2 AI Agents (#2847)', testContext => {
   const ui = mountStudio(testContext);
-  const sections = ui.root.querySelectorAll('.crucible-studio-setup-section');
+  const dialog = ui.root.querySelector('.crucible-studio-setup-dialog');
   ui.studio.openSetup();
-  assert.deepEqual(sections.map(section => section.querySelector('h3').textContent), ['Theme', 'Keys', 'AI agent']);
-  assert.equal(ui.root.querySelectorAll('.crucible-studio-setup-step').length, 0);
-  assert.equal(setupButton(ui, 'Back'), undefined);
-  assert.equal(setupButton(ui, 'Next'), undefined);
-  assert.equal(setupButton(ui, 'Done').hidden, false);
+  assert.equal(dialog.dataset.step, 'welcome');
+  const welcomePane = dialog.descendants().find(element => element.dataset?.stepPane === 'welcome');
+  const agentsPane = dialog.descendants().find(element => element.dataset?.stepPane === 'agents');
+  assert.deepEqual(
+    welcomePane.querySelectorAll('.crucible-studio-setup-section').map(section => section.querySelector('h3').textContent),
+    ['Theme', 'Keys'],
+  );
+  assert.equal(agentsPane.hidden, true);
+  assert.equal(setupButton(ui, 'Back').hidden, true);
+  assert.equal(setupButton(ui, 'Next: AI Agents').hidden, false);
+  setupButton(ui, 'Next: AI Agents').click();
+  assert.equal(dialog.dataset.step, 'agents');
+  assert.equal(agentsPane.hidden, false);
+  assert.equal(setupButton(ui, 'Start modeling').hidden, false);
   setupButton(ui, 'Skip').click();
 });
 
-test('openSetup takes no layout: one call shows every quick setup section (#2847)', testContext => {
+test('openSetup takes no layout and always opens on Step 1 Welcome (#2847)', testContext => {
   const ui = mountStudio(testContext);
   assert.equal(ui.studio.openSetup.length, 0);
   ui.studio.openSetup({ layout: 'sheet' });
-  assert.equal(ui.root.querySelectorAll('.crucible-studio-setup-section').length, 3);
-  assert.equal(setupButton(ui, 'Done').hidden, false);
-  assert.equal(ui.root.querySelector('.crucible-studio-setup-dialog').dataset.layout, undefined);
+  const dialog = ui.root.querySelector('.crucible-studio-setup-dialog');
+  assert.equal(dialog.dataset.step, 'welcome');
+  assert.equal(dialog.dataset.layout, undefined);
+  assert.equal(setupButton(ui, 'Next: AI Agents').hidden, false);
 });
 
 test('choosing a card in the setup applies at once and the cards show the current choice (#2847)', testContext => {
@@ -5518,11 +5533,12 @@ test('choosing a card in the setup applies at once and the cards show the curren
   assert.equal(setupCard(ui, 'keymap', 'blender').parentNode.dataset.selected, 'true');
 });
 
-test('the Help menu reopens the setup and the Agent group copies the same prompt as the Agent menu (#2847)', async testContext => {
+test('the Help menu reopens the setup and Step 2 copies the same prompt as the Agent menu (#2847)', async testContext => {
   const ui = mountStudio(testContext);
   byText(ui.root.querySelector('#crucible-studio-pop-help'), 'Set up Studio…').click();
   assert.equal(ui.root.querySelector('.crucible-studio-setup-dialog').open, true);
-  setupButton(ui, 'Copy prompt').click();
+  setupButton(ui, 'Next: AI Agents').click();
+  setupButton(ui, 'Copy setup prompt').click();
   await ui.dom.settle();
   assert.equal(ui.dom.clipboardTexts.length, 1);
   assert.match(ui.dom.clipboardTexts[0], /Edit Crucible scene/);
@@ -5546,114 +5562,92 @@ function withHostAgent(testContext, { signedIn = false, signInAnswer = { signedI
   return { calls, finishSignIn: () => resolveSignIn() };
 }
 
-function agentCards(ui) {
-  return ui.root.querySelectorAll('.crucible-studio-setup-agent-card');
-}
-
-function agentCardTitles(ui) {
-  return agentCards(ui).map(card => card.querySelector('.crucible-studio-setup-agent-title').textContent);
-}
-
-function signInControl(ui) {
-  return ui.root.querySelector('.crucible-studio-setup-sign-in');
+function welcomeSignInControl(ui) {
+  return ui.root.querySelector('.crucible-studio-setup-welcome-signin .crucible-studio-agent-sign-in');
 }
 
 function iconPathOf(element) {
   return element.querySelector('.crucible-studio-icon path').getAttribute('d');
 }
 
-test("the AI agent step has two titled cards when a host offers a built-in agent, and its sign-in works (#3311)", async testContext => {
+test('Step 1 Welcome offers Crucible sign-in with green check when signed in, and Step 2 mirrors it (#3311)', async testContext => {
   const host = withHostAgent(testContext);
   const ui = mountStudio(testContext);
   ui.studio.openSetup();
-  assert.deepEqual(agentCardTitles(ui), ['Built-in AI', 'Your own agent']);
-  agentCards(ui).forEach(card => {
-    assert.equal(card.getAttribute('role'), 'group');
-    assert.equal(card.getAttribute('aria-labelledby'), card.querySelector('.crucible-studio-setup-agent-title').id, 'a card is named by its title');
-    assert.ok(hasIcon(card.querySelector('.crucible-studio-setup-agent-head')), 'a card title has an icon');
-  });
-  assert.equal(signInControl(ui).dataset.state, 'signed-out');
-  const signIn = setupButton(ui, 'Sign in');
-  assert.ok(signIn, 'the built-in card offers the sign-in');
-  assert.ok(setupButton(ui, 'Copy prompt'), "the prompt for an agent of one's own stays");
+  await ui.dom.settle();
+  assert.equal(welcomeSignInControl(ui).dataset.state, 'signed-out');
+  const signIn = setupButton(ui, 'Sign in to Crucible');
+  assert.ok(signIn, 'Welcome card offers Sign in to Crucible');
   signIn.click();
-  assert.equal(signInControl(ui).dataset.state, 'waiting');
+  assert.equal(welcomeSignInControl(ui).dataset.state, 'waiting');
   assert.equal(signIn.disabled, true);
   assert.deepEqual(host.calls, ['signIn']);
   host.finishSignIn();
   await ui.dom.settle();
-  const control = signInControl(ui);
+  const control = welcomeSignInControl(ui);
   assert.equal(control.dataset.state, 'signed-in');
   assert.equal(control.textContent, 'Signed in');
-  assert.equal(setupButton(ui, 'Sign in'), undefined, 'the signed-in state is a status, not a button');
-  assert.notEqual(iconPathOf(control), iconPathOf(signIn), 'signed in shows a different mark than signed out');
+  assert.equal(setupButton(ui, 'Sign in to Crucible'), undefined);
+  assert.notEqual(iconPathOf(control), iconPathOf(signIn));
+  setupButton(ui, 'Next: AI Agents').click();
+  await ui.dom.settle();
+  const setupDialog = ui.root.querySelector('.crucible-studio-setup-dialog');
+  assert.equal(setupDialog.descendants().find(element => element.dataset?.status === 'account').querySelector('.crucible-studio-agent-sign-in').dataset.state, 'signed-in');
 });
 
-test('a host that is already signed in shows the built-in card as signed in (#3311)', async testContext => {
+test('a host that is already signed in shows Welcome as signed in (#3311)', async testContext => {
   withHostAgent(testContext, { signedIn: true });
   const ui = mountStudio(testContext);
   ui.studio.openSetup();
   await ui.dom.settle();
-  assert.equal(signInControl(ui).dataset.state, 'signed-in');
-  assert.equal(signInControl(ui).textContent, 'Signed in');
+  assert.equal(welcomeSignInControl(ui).dataset.state, 'signed-in');
+  assert.equal(welcomeSignInControl(ui).textContent, 'Signed in');
 });
 
-test('the built-in card names who is signed in when the host says so, and the account answer wins (#3311)', async testContext => {
+test('the Welcome sign-in card names who is signed in when the host says so, and the account answer wins (#3311)', async testContext => {
   withHostAgent(testContext, { account: { signedIn: true, name: 'Ada Lovelace', email: 'ada@example.com' } });
   const named = mountStudio(testContext);
   named.studio.openSetup();
   await named.dom.settle();
-  assert.equal(signInControl(named).textContent, 'Signed in as Ada Lovelace');
+  assert.equal(welcomeSignInControl(named).textContent, 'Signed in as Ada Lovelace');
 
   withHostAgent(testContext, { account: { signedIn: true, email: 'ada@example.com' } });
   const emailOnly = mountStudio(testContext);
   emailOnly.studio.openSetup();
   await emailOnly.dom.settle();
-  assert.equal(signInControl(emailOnly).textContent, 'Signed in as ada@example.com');
+  assert.equal(welcomeSignInControl(emailOnly).textContent, 'Signed in as ada@example.com');
 
   withHostAgent(testContext, { account: { signedIn: true } });
   const anonymous = mountStudio(testContext);
   anonymous.studio.openSetup();
   await anonymous.dom.settle();
-  assert.equal(signInControl(anonymous).textContent, 'Signed in', 'no name and no email leaves the plain status');
+  assert.equal(welcomeSignInControl(anonymous).textContent, 'Signed in', 'no name and no email leaves the plain status');
 
   withHostAgent(testContext, { signedIn: true, account: { signedIn: false } });
   const signedOut = mountStudio(testContext);
   signedOut.studio.openSetup();
   await signedOut.dom.settle();
-  assert.equal(signInControl(signedOut).dataset.state, 'signed-out', 'account.get() decides when the host offers it');
+  assert.equal(welcomeSignInControl(signedOut).dataset.state, 'signed-out', 'account.get() decides when the host offers it');
 });
 
-test('a refused sign-in returns the built-in card to its first state, so it can be tried again (#3311)', async testContext => {
+test('a refused sign-in returns Welcome sign-in to its first state, so it can be tried again (#3311)', async testContext => {
   const host = withHostAgent(testContext, { signInAnswer: { signedIn: false } });
   const ui = mountStudio(testContext);
   ui.studio.openSetup();
-  setupButton(ui, 'Sign in').click();
+  await ui.dom.settle();
+  setupButton(ui, 'Sign in to Crucible').click();
   host.finishSignIn();
   await ui.dom.settle();
-  assert.equal(signInControl(ui).dataset.state, 'signed-out');
-  assert.equal(setupButton(ui, 'Sign in').disabled, false);
+  assert.equal(welcomeSignInControl(ui).dataset.state, 'signed-out');
+  assert.equal(setupButton(ui, 'Sign in to Crucible').disabled, false);
 });
 
-test("without a host the AI agent step is one finished card for an agent of one's own (#3311)", testContext => {
+test('without a host Step 2 falls back cleanly to browser mode with Copy setup prompt (#3311)', testContext => {
   const ui = mountStudio(testContext);
   ui.studio.openSetup();
-  assert.deepEqual(agentCardTitles(ui), ['Your own agent']);
-  assert.equal(signInControl(ui), null);
-  assert.equal(setupButton(ui, 'Sign in'), undefined);
-  assert.ok(setupButton(ui, 'Copy prompt'));
-  assert.ok(hasIcon(agentCards(ui)[0].querySelector('.crucible-studio-setup-agent-head')));
-});
-
-test('the AI agent section uses a different icon for each part: heading, both cards, sign in and copy (#3311)', testContext => {
-  withHostAgent(testContext);
-  const ui = mountStudio(testContext);
-  ui.studio.openSetup();
-  const headingIcon = iconPathOf(ui.root.querySelector('.crucible-studio-setup-dialog h2'));
-  const cardIcons = agentCards(ui).map(card => iconPathOf(card.querySelector('.crucible-studio-setup-agent-head')));
-  const signInIcon = iconPathOf(setupButton(ui, 'Sign in'));
-  const copyIcon = iconPathOf(setupButton(ui, 'Copy prompt'));
-  assert.equal(new Set([headingIcon, ...cardIcons, signInIcon, copyIcon]).size, 5, 'five places, five icons');
+  setupButton(ui, 'Next: AI Agents').click();
+  assert.ok(setupButton(ui, 'Copy setup prompt'));
+  assert.match(ui.root.descendants().find(element => element.dataset?.stepPane === 'agents').textContent, /desktop app/i);
 });
 
 test('Reset in Settings keeps the setup marked done (#2847)', testContext => {
@@ -5665,12 +5659,16 @@ test('Reset in Settings keeps the setup marked done (#2847)', testContext => {
   assert.equal(ui.studio.setupDone, true);
 });
 
-test('the setup rests initial focus on the dialog itself and keeps all three sections visible (#2847)', testContext => {
+test('the setup rests initial focus on the dialog itself and keeps Step 1 sections visible (#2847)', testContext => {
   const ui = mountStudio(testContext);
   ui.studio.openSetup();
-  assert.deepEqual(ui.root.querySelectorAll('.crucible-studio-setup-section').map(section => section.querySelector('h3').textContent), ['Theme', 'Keys', 'AI agent']);
+  const welcomePane = ui.root.descendants().find(element => element.dataset?.stepPane === 'welcome');
+  assert.deepEqual(
+    welcomePane.querySelectorAll('.crucible-studio-setup-section').map(section => section.querySelector('h3').textContent),
+    ['Theme', 'Keys'],
+  );
   assert.equal(ui.dom.document.activeElement, ui.root.querySelector('.crucible-studio-setup-dialog'), 'the dialog holds the focus, so no control starts with a ring');
-  assert.equal(setupButton(ui, 'Done').hidden, false);
+  assert.equal(setupButton(ui, 'Next: AI Agents').hidden, false);
 });
 
 function hasIcon(element) {
@@ -5709,7 +5707,7 @@ test('the miniatures are built once, when the setup first opens, and the dialog 
   assert.equal(ui.root.querySelectorAll('.crucible-studio-miniature').length, 0, 'nothing is built before the dialog opens');
   ui.studio.openSetup();
   assert.equal(ui.root.querySelectorAll('.crucible-studio-miniature').length, 4);
-  setupButton(ui, 'Skip').click();
+  setupButton(ui, 'Skip setup').click();
   ui.studio.openSetup();
   assert.equal(ui.root.querySelectorAll('.crucible-studio-miniature').length, 4, 'a second open builds nothing new');
   assert.equal(ui.root.querySelectorAll('.crucible-studio-setup-sketch-part').length, 0);
@@ -5724,13 +5722,13 @@ test('the setup shows the automatic graphics tier and hardware summary in the fo
   assert.equal(hardwareNote.textContent, 'Auto graphics: Balanced');
   assert.equal(hardwareNote.title, 'Hardware not reported');
   assert.equal(ui.root.querySelectorAll('.crucible-studio-setup-pick').length, 0, 'no dot marks a card');
-  agentCards(ui).forEach(card => assert.ok(hasIcon(card.querySelector('.crucible-studio-setup-agent-head')), 'each card of the agent section has an icon on its title'));
 });
 
-test('the agent section copies the prompt cleanly and says Copied with a check once it is on the clipboard (#2847)', async testContext => {
+test('Step 2 copies the setup prompt cleanly and says Copied with a check once it is on the clipboard (#2847)', async testContext => {
   const ui = mountStudio(testContext);
   ui.studio.openSetup();
-  const copyButton = setupButton(ui, 'Copy prompt');
+  setupButton(ui, 'Next: AI Agents').click();
+  const copyButton = setupButton(ui, 'Copy setup prompt');
   const copyIcon = iconPathOf(copyButton);
   copyButton.click();
   await ui.dom.settle();
@@ -5744,10 +5742,11 @@ test('the agent section copies the prompt cleanly and says Copied with a check o
 test('a blocked clipboard leaves the copy button as it was instead of saying Copied (#3311)', async testContext => {
   const ui = mountStudio(testContext, { domOptions: { clipboardFails: true } });
   ui.studio.openSetup();
-  setupButton(ui, 'Copy prompt').click();
+  setupButton(ui, 'Next: AI Agents').click();
+  setupButton(ui, 'Copy setup prompt').click();
   await ui.dom.settle();
   assert.equal(setupButton(ui, 'Copied'), undefined);
-  assert.ok(setupButton(ui, 'Copy prompt'));
+  assert.ok(setupButton(ui, 'Copy setup prompt'));
 });
 
 // Keymap presets (#2847): the preference swaps the keys live.
