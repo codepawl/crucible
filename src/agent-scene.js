@@ -89,7 +89,8 @@ const NODE_FIELDS = [
   'depthLayer',
   'billboard',
   'blend',
-  'rayVisibility', 'collections',
+  'rayVisibility',
+  'collections',
   ...RENDER_FLAG_FIELDS,
 ];
 // Optional/newer material fields join this sorted list (one per line) so parallel pull requests never collide while core packed key order stays identical.
