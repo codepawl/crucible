@@ -403,6 +403,30 @@ test('Manage billing shows the bounded reason when it did not open, and the mess
   assert.match(problem().textContent, /The billing page is down\./);
 });
 
+test('Buy more shows the bounded reason when it did not open, and the message when it rejects (#3765)', async testContext => {
+  const outcomes = [{ opened: false, reason: 'No checkout available' }, new Error('The checkout page is down.')];
+  withShell(testContext, {
+    account: {
+      isSignedIn: async () => true,
+      buyCredits: async () => {
+        const outcome = outcomes.shift();
+        if (outcome instanceof Error) throw outcome;
+        return outcome;
+      },
+    },
+  });
+  const ui = mountStudio(testContext);
+  await ui.dom.settle();
+  const problem = () => ui.account().querySelector('.crucible-studio-account-error');
+  ui.accountButton('Buy more').click();
+  await ui.dom.settle();
+  assert.match(problem().textContent, /^No checkout available$/);
+  assert.equal(problem().getAttribute('role'), 'alert');
+  ui.accountButton('Buy more').click();
+  await ui.dom.settle();
+  assert.match(problem().textContent, /The checkout page is down\./);
+});
+
 test('Account drops a slower answer that comes after a newer one (#3460)', async testContext => {
   const [first, second] = [deferred(), deferred()];
   const answers = [first, second];

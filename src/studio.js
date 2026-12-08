@@ -1287,6 +1287,7 @@ export function createStudio(container, {
       inspectorCollapsed: 'false',
     },
   });
+  if (desktop) root.dataset.desktopPlatform = desktop.platform ?? globalThis.crucibleShell?.platform ?? '';
   // A slider or colour drag fires many input events; they are one undo step, closed by the change event.
   const isContinuousInput = target => target?.tagName === 'INPUT' && (target.type === 'range' || target.type === 'color');
   root.addEventListener('input', event => {
@@ -6133,9 +6134,8 @@ export function createStudio(container, {
   // Below the compact width the panels start closed, so the scene keeps the screen.
   function syncCompactLayout() {
     const compact = root.clientWidth > 0 && root.clientWidth < COMPACT_WIDTH;
-    if ((root.dataset.compact === 'true') === compact) {
-      return;
-    }
+    dockCards.syncViewportRoom(root.clientWidth, compact);
+    if ((root.dataset.compact === 'true') === compact) return;
     root.dataset.compact = compact ? 'true' : 'false';
     setOutlinerCollapsed(compact);
     setInspectorCollapsed(compact);

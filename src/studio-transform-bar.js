@@ -220,6 +220,12 @@ export const STUDIO_TRANSFORM_BAR_CSS = `
   gap: 2px;
 }
 .crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-transform-bar { inset-block-start: var(--studio-edge); }
+@media (max-width: 1120px) {
+  .crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-transform-bar {
+    inset-inline: calc(var(--studio-edge) * 2 + 44px) auto;
+    margin-inline: 0;
+  }
+}
 .crucible-studio[data-workspace="export"] .crucible-studio-transform-bar { display: none; }
 .crucible-studio-transform-bar button[aria-pressed="true"] .crucible-studio-icon { fill: currentColor; }
 .crucible-studio-transform-bar button[aria-disabled="true"] { opacity: 0.45; }

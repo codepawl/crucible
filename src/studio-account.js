@@ -165,10 +165,10 @@ export function createAccountSection({ documentReference, createElement, createI
     await refresh({ keepError: true });
   }
 
-  /** Billing resolves with { opened, reason? }; `opened: false` shows the reason the way a failed action shows its message. */
-  async function openBilling() {
+  /** An external flow (billing or checkout) resolves with { opened, reason? }; `opened: false` shows the reason in the error row. */
+  async function openExternalAction(action) {
     errorText = '';
-    const outcome = await host.manageBilling();
+    const outcome = await action();
     if (outcome?.opened === false) {
       errorText = boundedMessage(outcome.reason) ?? FALLBACK_BILLING_ERROR;
       render();
@@ -185,8 +185,8 @@ export function createAccountSection({ documentReference, createElement, createI
     const buttons = [];
     if (phase === 'signed-in') {
       if (host.signOut) buttons.push(actionButton('Sign out', STUDIO_SETTINGS_ACTION_ICONS.signOut, () => runThenRefresh(host.signOut), FALLBACK_ACTION_ERROR));
-      if (host.buyCredits) buttons.push(actionButton('Buy more', STUDIO_SETTINGS_ACTION_ICONS.buyCredits, async () => host.buyCredits(), FALLBACK_ACTION_ERROR));
-      if (host.manageBilling) buttons.push(actionButton('Manage billing', STUDIO_SETTINGS_ACTION_ICONS.manageBilling, openBilling, FALLBACK_ACTION_ERROR));
+      if (host.buyCredits) buttons.push(actionButton('Buy more', STUDIO_SETTINGS_ACTION_ICONS.buyCredits, () => openExternalAction(host.buyCredits), FALLBACK_ACTION_ERROR));
+      if (host.manageBilling) buttons.push(actionButton('Manage billing', STUDIO_SETTINGS_ACTION_ICONS.manageBilling, () => openExternalAction(host.manageBilling), FALLBACK_ACTION_ERROR));
     } else if (host.signIn && phase !== 'loading') {
       buttons.push(actionButton(phase === 'waiting' ? 'Waiting' : 'Sign in', STUDIO_SETTINGS_ACTION_ICONS.signIn, signIn, FALLBACK_SIGN_IN_ERROR, { disabled: phase === 'waiting' }));
     }

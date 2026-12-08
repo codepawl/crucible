@@ -7,6 +7,7 @@ import { registerStudioStyle } from './studio-registry.js';
 import { railAfterDrag } from './studio-panel-rail.js';
 
 const WIDTH_KEY_STEP = 16;
+const NARROW_LEFT_RAIL_WIDTH = 1040;
 const DOCK_CARD_SIDES = Object.freeze(['left', 'right']);
 const MAX_CARD_ID_LENGTH = 60;
 
@@ -29,6 +30,15 @@ registerStudioStyle(`
 }
 .crucible-studio[data-floating="false"]:not([data-compact="true"])[data-left-panel-railed="true"] .crucible-studio-side-left {
   padding: 8px 6px;
+}
+.crucible-studio[data-floating="false"]:not([data-compact="true"])[data-left-panel-railed="true"] .crucible-studio-side-left > .crucible-studio-panel-rail > button {
+  background: var(--studio-panel);
+  border: 1px solid var(--studio-border);
+  border-radius: 8px;
+  color: var(--studio-text);
+}
+.crucible-studio[data-floating="false"]:not([data-compact="true"])[data-left-panel-railed="true"] .crucible-studio-side-left > .crucible-studio-panel-rail > button:hover {
+  border-color: var(--studio-text);
 }
 .crucible-studio[data-floating="false"]:not([data-compact="true"])[data-left-panel-railed="true"] .crucible-studio-side-left > .crucible-studio-dock-card { display: none; }
 .crucible-studio-side-left[hidden],
@@ -78,12 +88,12 @@ registerStudioStyle(`
   max-inline-size: none;
   box-sizing: border-box;
   padding: 8px;
-  background: var(--studio-panel);
+  background: var(--studio-bg);
   pointer-events: auto;
 }
 .crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-side-left > .crucible-studio-dock {
   flex: 1 1 0;
-  border-radius: 8px;
+  border-radius: 12px;
   box-shadow: none;
 }
 .crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-side-left > .crucible-studio-dock-card[data-minimized="true"] { flex: 0 0 auto; }
@@ -115,15 +125,19 @@ export function createDockCards({ documentReference, createElement, createIcon, 
   const minimizedById = new Map();
   const changeListeners = new Set();
   let leftHiddenByPerson = false;
+  let hiddenForCompact = false;
+  let lastViewportWidth = 0;
 
-  // Folded by the person, or folded by itself because every card in it is minimized to its head.
+  // Folded by the person, automatically folded on narrow viewports, or folded because every card is minimized to its head.
   let railedByPerson = false;
+  let railedForNarrow = false;
+  let openedInNarrow = false;
   function leftCardsAllMinimized() {
     const cards = Array.from(leftColumn.querySelectorAll('.crucible-studio-dock-card')).filter(card => !card.hasAttribute('hidden'));
     return cards.length > 0 && cards.every(card => card.dataset.minimized === 'true');
   }
   function leftFolded() {
-    return railedByPerson || leftCardsAllMinimized();
+    return railedByPerson || railedForNarrow || leftCardsAllMinimized();
   }
   function showFold() {
     root.dataset.leftPanelRailed = leftFolded() ? 'true' : 'false';
@@ -132,6 +146,11 @@ export function createDockCards({ documentReference, createElement, createIcon, 
   const openCardById = new Map();
   function openColumn(cardIds) {
     for (const id of cardIds) openCardById.get(id)?.();
+    if (railedForNarrow) {
+      openedInNarrow = true;
+      railedForNarrow = false;
+    }
+    showFold();
     changePreferences({ leftPanelRailed: false });
   }
 
@@ -161,14 +180,33 @@ export function createDockCards({ documentReference, createElement, createIcon, 
   function syncColumn() {
     syncRail();
     showFold();
-    const shown = holdsLeftCard() && !leftHiddenByPerson;
+    const shown = holdsLeftCard() && !leftHiddenByPerson && !hiddenForCompact;
     leftColumn.toggleAttribute('hidden', !shown);
     root.dataset.leftDock = shown ? 'true' : 'false';
     for (const listener of changeListeners) listener();
   }
 
+  function syncViewportRoom(viewportWidth, compact) {
+    lastViewportWidth = viewportWidth;
+    const compactChanged = hiddenForCompact !== Boolean(compact);
+    hiddenForCompact = Boolean(compact);
+    const narrow = !hiddenForCompact && viewportWidth > 0 && viewportWidth < NARROW_LEFT_RAIL_WIDTH;
+    if (!narrow) openedInNarrow = false;
+    const nextAutoRail = narrow && holdsLeftCard() && !leftHiddenByPerson && !openedInNarrow;
+    const railChanged = nextAutoRail !== railedForNarrow;
+    railedForNarrow = nextAutoRail;
+    if (compactChanged || railChanged) syncColumn();
+  }
+
   function setLeftShown(shown) {
     leftHiddenByPerson = !shown;
+    if (shown) {
+      hiddenForCompact = false;
+      if (railedForNarrow) {
+        openedInNarrow = true;
+        railedForNarrow = false;
+      }
+    }
     syncColumn();
   }
 
@@ -177,7 +215,10 @@ export function createDockCards({ documentReference, createElement, createIcon, 
     const card = cardsById.get(id)?.element;
     if (!card) return;
     card.toggleAttribute('hidden', !shown);
-    if (shown && card.parentNode === leftColumn) leftHiddenByPerson = false;
+    if (shown && card.parentNode === leftColumn) {
+      leftHiddenByPerson = false;
+      hiddenForCompact = false;
+    }
     syncColumn();
   }
 
@@ -302,11 +343,12 @@ export function createDockCards({ documentReference, createElement, createIcon, 
     };
     cardsById.set(id, handle);
     syncColumn();
+    syncViewportRoom(lastViewportWidth, hiddenForCompact);
     return handle;
   }
 
   syncColumn();
-  return { leftColumn, showWidth, addDockCard, adoptDockCardElements, panelState };
+  return { leftColumn, showWidth, addDockCard, adoptDockCardElements, panelState, syncViewportRoom };
 
   /**
    * Takes in every element under `scope` marked `data-crucible-dock-card="<id>"` (with `data-title`, and optional `data-icon`

@@ -316,6 +316,7 @@ export const STUDIO_PROPERTY_PANELS_CSS = `/* The Properties card: a column of t
   inline-size: 24px;
   color: var(--studio-muted);
 }
+.crucible-studio button.crucible-studio-mini-btn:focus-visible { outline-offset: -2px; }
 .crucible-studio button.crucible-studio-mini-btn[aria-pressed="true"] { color: var(--studio-text); }
 .crucible-studio-mini-btn .crucible-studio-icon {
   inline-size: 14px;
@@ -323,18 +324,23 @@ export const STUDIO_PROPERTY_PANELS_CSS = `/* The Properties card: a column of t
 }
 .crucible-studio-viewcube {
   display: flex;
+  flex-wrap: wrap;
   gap: 4px;
 }
 .crucible-studio-viewcube-row {
-  flex: 1 1 auto;
+  flex: 1 1 140px;
+  min-inline-size: 0;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 4px;
 }
+.crucible-studio-viewcube > button {
+  flex: 0 1 auto;
+}
 .crucible-studio-viewcube button {
   min-inline-size: 0;
   min-block-size: 26px;
-  padding: 2px 8px;
+  padding: 2px 5px;
   font-size: 11px;
 }
 /* The property panels: one line per property, the label on the left and the control in a value column on the right. */
@@ -640,6 +646,7 @@ export const STUDIO_PROPERTY_PANELS_CSS = `/* The Properties card: a column of t
 }
 .crucible-studio-prop > .crucible-studio-switch { justify-self: end; }
 .crucible-studio button.crucible-studio-switch {
+  position: relative;
   justify-content: flex-start;
   min-inline-size: 34px;
   inline-size: 34px;
@@ -649,6 +656,12 @@ export const STUDIO_PROPERTY_PANELS_CSS = `/* The Properties card: a column of t
   border: 1.5px solid color-mix(in srgb, var(--studio-text) 55%, transparent);
   border-radius: 999px;
   background: color-mix(in srgb, var(--studio-text) 10%, transparent);
+}
+.crucible-studio button.crucible-studio-switch::before {
+  content: "";
+  position: absolute;
+  inset-block: -4px;
+  inset-inline: -2px;
 }
 .crucible-studio-switch-knob {
   inline-size: 13px;

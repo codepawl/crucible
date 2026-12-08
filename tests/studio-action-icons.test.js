@@ -49,7 +49,7 @@ const EXPECTED = {
   recipe: { 'Load file…': 'loadFile', Close: null, 'Apply JSON': 'applyJson' },
   settings: { 'Reset settings': 'resetSettings', Done: null },
   shortcuts: {},
-  setup: { Skip: null, Back: null, Next: null, Done: null, 'Sign in': 'signIn', 'Copy prompt': 'copyPrompt' },
+  setup: { Skip: null, Done: null, 'Sign in': 'signIn', 'Copy prompt': 'copyPrompt' },
 };
 
 test('every main action of a notice or dialog leads with its own icon and a dismissal has none', testContext => {

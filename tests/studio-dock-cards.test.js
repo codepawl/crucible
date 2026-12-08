@@ -84,3 +84,43 @@ test('an element a host script appends with data-crucible-dock-card becomes a ca
   assert.ok(card.querySelector('.crucible-studio-dock-body').children[0] === hostElement, 'the host element is the card body');
   assert.equal(root.dataset.leftDock, 'true');
 });
+
+test('the left dock records desktop platform, folds to a rail on narrow viewports, and hides when compact (#3765)', testContext => {
+  const previousShell = globalThis.crucibleShell;
+  globalThis.crucibleShell = { platform: 'darwin' };
+  testContext.after(() => {
+    if (previousShell === undefined) delete globalThis.crucibleShell;
+    else globalThis.crucibleShell = previousShell;
+  });
+  const ui = mount(testContext, { desktop: {} });
+  assert.equal(ui.root.dataset.desktop, 'true');
+  assert.equal(ui.root.dataset.desktopPlatform, 'darwin');
+  ui.studio.addDockCard({ id: 'agent', title: 'Agent', icon: 'agent', element: ui.dom.document.createElement('div') });
+  const resize = () => ui.dom.observers.resize.forEach(observer => observer.callback([]));
+
+  ui.root.clientWidth = 1280;
+  resize();
+  assert.notEqual(ui.root.dataset.compact, 'true');
+  assert.equal(ui.root.dataset.leftPanelRailed, 'false');
+  assert.equal(ui.leftColumn.hasAttribute('hidden'), false);
+
+  ui.root.clientWidth = 900;
+  resize();
+  assert.notEqual(ui.root.dataset.compact, 'true');
+  assert.equal(ui.root.dataset.leftPanelRailed, 'true');
+  assert.equal(ui.leftColumn.hasAttribute('hidden'), false);
+  ui.leftColumn.querySelector('.crucible-studio-panel-rail button').click();
+  assert.equal(ui.root.dataset.leftPanelRailed, 'false', 'clicking the folded rail icon opens the left dock on narrow viewports');
+
+  ui.root.clientWidth = 720;
+  resize();
+  assert.equal(ui.root.dataset.compact, 'true');
+  assert.equal(ui.leftColumn.hasAttribute('hidden'), true);
+  assert.equal(ui.root.dataset.leftDock, 'false');
+
+  ui.root.clientWidth = 1280;
+  resize();
+  assert.notEqual(ui.root.dataset.compact, 'true');
+  assert.equal(ui.root.dataset.leftPanelRailed, 'false');
+  assert.equal(ui.leftColumn.hasAttribute('hidden'), false);
+});
