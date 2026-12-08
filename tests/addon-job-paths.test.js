@@ -259,14 +259,11 @@ test('unrelated package.json diffs skip Cook addon while Cook or OIDN diffs trig
 
 test('shardAddonTests partitions all addon tests evenly with zero gaps or duplicates and matches cook-addon.yml', () => {
   const allAddonTests = addonTestFiles();
-  const shardOne = shardAddonTests(1, 3, allAddonTests);
-  const shardTwo = shardAddonTests(2, 3, allAddonTests);
-  const shardThree = shardAddonTests(3, 3, allAddonTests);
-  const combined = [...shardOne, ...shardTwo, ...shardThree].sort();
+  const combined = [1, 2, 3, 4, 5].flatMap((shardIndex) => shardAddonTests(shardIndex, 5, allAddonTests)).sort();
   assert.deepEqual(combined, allAddonTests);
   assert.equal(new Set(combined).size, allAddonTests.length);
 
-  assert.match(workflowText, /matrix:\n\s+shard: \[1, 2, 3\]/);
-  assert.match(workflowText, /addon-job-paths\.mjs --shard \$\{\{ matrix\.shard \}\} 3/);
+  assert.match(workflowText, /matrix:\n\s+shard: \[1, 2, 3, 4, 5\]/);
+  assert.match(workflowText, /addon-job-paths\.mjs --shard \$\{\{ matrix\.shard \}\} 5/);
   assert.match(workflowText, /^ {2}first-native-job:\n {4}needs: paths/m);
 });
