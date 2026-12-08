@@ -89,3 +89,4 @@ ran and what you saw. If you cannot run one, say that instead.
 - Stop only processes you started, by their PID. Other jobs may share the machine.
 - Issues and pull requests are public. Keep local paths, tokens and personal data out of them.
 - Set explicit short `retention-days` (`1` for intra-run shard artifacts, `3` to `7` at most for logs and reports) on every `actions/upload-artifact` step in `.github/workflows/` so CI never keeps 90-day artifacts by default.
+- Clean up after yourself and prune dead weight you spot: delete temporary probe workflows/runs, stale PR caches, unused tags, one-off proof scripts and old benchmark dumps once their issue closes. `tests/repo-hygiene.test.js` guards against unused dependencies, unignored build copies, orphan script harnesses, internal docs and dead `src/` files.
