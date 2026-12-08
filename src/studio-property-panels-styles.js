@@ -323,18 +323,23 @@ export const STUDIO_PROPERTY_PANELS_CSS = `/* The Properties card: a column of t
 }
 .crucible-studio-viewcube {
   display: flex;
+  flex-wrap: wrap;
   gap: 4px;
 }
 .crucible-studio-viewcube-row {
-  flex: 1 1 auto;
+  flex: 1 1 140px;
+  min-inline-size: 0;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 4px;
 }
+.crucible-studio-viewcube > button {
+  flex: 0 1 auto;
+}
 .crucible-studio-viewcube button {
   min-inline-size: 0;
   min-block-size: 26px;
-  padding: 2px 8px;
+  padding: 2px 5px;
   font-size: 11px;
 }
 /* The property panels: one line per property, the label on the left and the control in a value column on the right. */

@@ -31,6 +31,15 @@ registerStudioStyle(`
 .crucible-studio[data-floating="false"]:not([data-compact="true"])[data-left-panel-railed="true"] .crucible-studio-side-left {
   padding: 8px 6px;
 }
+.crucible-studio[data-floating="false"]:not([data-compact="true"])[data-left-panel-railed="true"] .crucible-studio-side-left > .crucible-studio-panel-rail > button {
+  background: var(--studio-panel);
+  border: 1px solid var(--studio-border);
+  border-radius: 8px;
+  color: var(--studio-text);
+}
+.crucible-studio[data-floating="false"]:not([data-compact="true"])[data-left-panel-railed="true"] .crucible-studio-side-left > .crucible-studio-panel-rail > button:hover {
+  border-color: var(--studio-text);
+}
 .crucible-studio[data-floating="false"]:not([data-compact="true"])[data-left-panel-railed="true"] .crucible-studio-side-left > .crucible-studio-dock-card { display: none; }
 .crucible-studio-side-left[hidden],
 .crucible-studio-dock-card[hidden] { display: none; }
