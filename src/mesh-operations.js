@@ -45,6 +45,7 @@ export const MODIFIER_OPERATIONS = /* @__PURE__ */ Object.freeze({
   uv_warp: operation(['offset', 'scale', 'rotation', 'center', 'group']),
   mask: operation(['group', 'threshold', 'invert']),
   points: operation(['at', 'count', 'seed', 'radius', 'radiusField', 'shape', 'where']),
+  to_curve: operation(['edges', 'radius', 'profile', 'taper', 'resolution', 'radialSegments']),
   data_transfer: operation(['source', 'translation', 'rotation', 'scale', 'mapping', 'layers', 'mixMode', 'mixFactor', 'group', 'maxDistance']),
   vertex_weight_edit: operation(['group', 'defaultWeight', 'falloff', 'invertFalloff', 'normalize', 'addThreshold', 'removeThreshold', 'mask', 'maskConstant']),
   vertex_weight_mix: operation(['groupA', 'groupB', 'defaultA', 'defaultB', 'mode', 'set', 'invertA', 'invertB', 'mask', 'maskConstant']),
