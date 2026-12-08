@@ -1,8 +1,9 @@
 import { MATERIAL_PATTERN_TYPES, MATERIAL_MAPPINGS } from './material-name-lists.js';
-import { bakeMaterialGraph, graphBaseOutputs, graphImageData, graphMeshMapNames, graphSurfaceSettings, graphVertexGroupNames, MESH_MAP_KEY_PREFIX, normalizeMaterialGraph, surfaceMapKey } from './material-graph.js';
-import { bakeMaterialLayerStack, normalizeMaterialLayerStack, stackBaseOutputs, stackImageData, stackMeshMapNames, stackSurfaceSettings, stackVertexGroupNames } from './material-stack.js';
+import { bakeMaterialGraph, graphBaseOutputs, graphImageData, graphMeshMapNames, graphPaintSettings, graphSurfaceSettings, graphVertexGroupNames, MESH_MAP_KEY_PREFIX, normalizeMaterialGraph, paintMapKey, surfaceMapKey } from './material-graph.js';
+import { bakeMaterialLayerStack, normalizeMaterialLayerStack, stackBaseOutputs, stackImageData, stackMeshMapNames, stackPaintSettings, stackSurfaceSettings, stackVertexGroupNames } from './material-stack.js';
 import { meshMapForGeometry } from './mesh-map-bake.js';
 import { requireSurfaceUvs, surfaceMap } from './material-surface-map.js';
+import { checkPaintWork, paintMap, requirePaintUvs } from './paint-map.js';
 import { vertexGroupMap } from './material-vertex-group-map.js';
 import { forEachDeferring, kernelKey, runKernel } from './kernel-offload.js';
 
@@ -181,9 +182,10 @@ function normalizeGraphPattern(value, mappingField, { allowBase = false } = {}) 
   if (!RESOLUTIONS.includes(resolution)) throw patternError(`resolution must be one of ${RESOLUTIONS.join(', ')}.`);
   const graph = normalizeMaterialGraph(value.graph, resolution);
   if (!allowBase && graphBaseOutputs(graph).length > 0) throw patternError('uses a base node, which reads the imported textures of a placed asset part: put the graph in asset.materials[].pattern or asset.pattern, not on a recipe material.');
-  if ((graphVertexGroupNames(graph).length > 0 || graphMeshMapNames(graph).length > 0 || graphSurfaceSettings(graph).length > 0) && mappingField.mapping !== 'uv') {
-    throw patternError('uses a vertexGroup node, a meshMap node or a surface node, which reads the mesh in UV space: set "mapping": "uv" on the pattern (the mesh needs UVs).');
+  if ((graphVertexGroupNames(graph).length > 0 || graphMeshMapNames(graph).length > 0 || graphSurfaceSettings(graph).length > 0 || graphPaintSettings(graph).length > 0) && mappingField.mapping !== 'uv') {
+    throw patternError('uses a vertexGroup node, a meshMap node, a surface node or a paint node, which reads the mesh in UV space: set "mapping": "uv" on the pattern (the mesh needs UVs, for example from a uv_project edit).');
   }
+  checkPaintWork(graphPaintSettings(graph), resolution);
   return {
     type: GRAPH_TYPE,
     graph,
@@ -207,9 +209,10 @@ function normalizeLayersPattern(value, mappingField, options = {}) {
   if (!RESOLUTIONS.includes(resolution)) throw patternError(`resolution must be one of ${RESOLUTIONS.join(', ')}.`);
   const layers = normalizeMaterialLayerStack(value.layers, resolution, preset => normalizeMaterialPattern({ resolution, ...preset }, options));
   if (!allowBase && stackBaseOutputs(layers).length > 0) throw patternError('uses a base node, which reads the imported textures of a placed asset part: put the graph in asset.materials[].pattern or asset.pattern, not on a recipe material.');
-  if ((stackVertexGroupNames(layers).length > 0 || stackMeshMapNames(layers).length > 0 || stackSurfaceSettings(layers).length > 0) && mappingField.mapping !== 'uv') {
-    throw patternError('uses a vertexGroup node, a meshMap node or a surface node, which reads the mesh in UV space: set "mapping": "uv" on the pattern (the mesh needs UVs).');
+  if ((stackVertexGroupNames(layers).length > 0 || stackMeshMapNames(layers).length > 0 || stackSurfaceSettings(layers).length > 0 || stackPaintSettings(layers).length > 0) && mappingField.mapping !== 'uv') {
+    throw patternError('uses a vertexGroup node, a meshMap node, a surface node or a paint node, which reads the mesh in UV space: set "mapping": "uv" on the pattern (the mesh needs UVs, for example from a uv_project edit).');
   }
+  checkPaintWork(stackPaintSettings(layers), resolution);
   return {
     type: LAYERS_TYPE,
     layers,
@@ -415,6 +418,18 @@ function vertexGroupNamesOf(pattern) {
   return names;
 }
 
+const paintSettingsByPattern = new WeakMap();
+
+function paintSettingsOf(pattern) {
+  if (!pattern?.graph && !pattern?.layers) return [];
+  let settings = paintSettingsByPattern.get(pattern);
+  if (!settings) {
+    settings = pattern.graph ? graphPaintSettings(pattern.graph) : stackPaintSettings(pattern.layers);
+    paintSettingsByPattern.set(pattern, settings);
+  }
+  return settings;
+}
+
 const surfaceSettingsByPattern = new WeakMap();
 
 function surfaceSettingsOf(pattern) {
@@ -436,6 +451,7 @@ export function checkGroupInputs(pattern, geometry, nodeId) {
   for (const name of vertexGroupNamesOf(pattern)) vertexGroupMap(geometry, name, pattern.resolution, nodeId);
   for (const name of meshMapNamesOf(pattern)) meshMapForGeometry(geometry, name, pattern.resolution);
   for (const settings of surfaceSettingsOf(pattern)) requireSurfaceUvs(geometry, settings, nodeId);
+  if (paintSettingsOf(pattern).length > 0) requirePaintUvs(geometry, nodeId);
 }
 
 export function groupMapsOf(pattern, geometry, nodeId, worldMatrix) {
@@ -446,6 +462,7 @@ export function groupMapsOf(pattern, geometry, nodeId, worldMatrix) {
   forEachDeferring(surfaceSettingsOf(pattern), settings => {
     maps[surfaceMapKey(settings)] = surfaceMap(geometry, settings, pattern.resolution, nodeId, worldMatrix);
   });
+  for (const settings of paintSettingsOf(pattern)) maps[paintMapKey(settings)] = paintMap(geometry, settings, pattern.resolution, nodeId, worldMatrix);
   return maps;
 }
 
@@ -458,7 +475,7 @@ export function groupMapsOf(pattern, geometry, nodeId, worldMatrix) {
  */
 export function materialViewForGeometry(material, geometry, nodeId, imagePool, worldMatrix) {
   const pattern = material.pattern;
-  const surfaceSettings = surfaceSettingsOf(pattern);
+  const surfaceSettings = [...surfaceSettingsOf(pattern), ...paintSettingsOf(pattern)];
   if (vertexGroupNamesOf(pattern).length === 0 && meshMapNamesOf(pattern).length === 0 && surfaceSettings.length === 0) return material;
   // The groups are checked now, so a mesh without UVs or without the group fails when the part is built. The maps,
   // surface masks included, are baked when a texture is first read.

@@ -10,7 +10,7 @@ export const MATERIAL_GRAPH_OUTPUTS = Object.freeze(['color', 'roughness', 'meta
 export const MATERIAL_GRAPH_OPERATORS = Object.freeze([
   'uv', 'coord', 'mapping', 'vec', 'ramp', 'image', 'noise', 'whiteNoise', 'brick', 'voronoi', 'wave', 'checker', 'gradient',
   'add', 'sub', 'mul', 'div', 'min', 'max', 'pow', 'abs', 'floor', 'fract', 'sqrt', 'invert', 'clamp', 'smoothstep', 'mix',
-  'layer', 'hue', 'curve', 'fresnel', 'vertexGroup', 'meshMap', 'surface', 'base',
+  'layer', 'hue', 'curve', 'fresnel', 'vertexGroup', 'meshMap', 'surface', 'paint', 'base',
 ]);
 export const MESH_MAP_NAMES = Object.freeze(['curvature', 'ao', 'thickness']);
 export const SURFACE_OUTPUTS = Object.freeze(['slope', 'normalY', 'height']);
