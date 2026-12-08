@@ -635,11 +635,11 @@ test('createStudio end-to-end wires generators, PBR panel, Edit Mode R/S, timeli
   const simAddButton = byDataset(root, 'tab', 'sim-rig') && root.querySelector('.crucible-studio-sim-add');
   const simPopover = root.querySelector('.crucible-studio-sim-popover');
   simAddButton.box = { top: 600, bottom: 640, left: 640, right: 860, width: 220, height: 40 };
-  simPopover.box = { top: 0, bottom: 380, left: 0, right: 240, width: 240, height: 380 };
+  simPopover.box = { top: 0, bottom: 240, left: 0, right: 350, width: 350, height: 240 };
   simAddButton.click();
   assert.equal(simPopover.dataset.placement, 'above');
   assert.equal(simPopover.style.left, '640px');
-  assert.equal(simPopover.style.width, '220px');
+  assert.equal(simPopover.style.width, '');
   assert.ok(Number.parseInt(simPopover.style.top, 10) >= 12);
   simAddButton.click();
 
@@ -665,7 +665,7 @@ test('createStudio end-to-end wires generators, PBR panel, Edit Mode R/S, timeli
   simAddButton.box = { top: 100, bottom: 132, left: 720, right: 940, width: 220, height: 32 };
   simAddButton.click();
   assert.equal(simPopover.dataset.placement, undefined);
-  assert.equal(simPopover.style.left, '648px');
+  assert.equal(simPopover.style.left, '538px');
   assert.equal(simPopover.style.top, '136px');
   simAddButton.click();
 

@@ -380,47 +380,47 @@ export function createSimRigPanel({ documentReference, controller, announce, bui
     };
   }
 
+  function placePopover() {
+    const box = addButton.getBoundingClientRect?.();
+    const viewportWidth = documentReference.defaultView?.innerWidth ?? 0;
+    const viewportHeight = documentReference.defaultView?.innerHeight ?? 0;
+    const margin = 12;
+    if (box && viewportHeight && viewportHeight - box.bottom < 220 && box.top > 220) {
+      popoverElement.dataset.placement = 'above';
+    } else {
+      delete popoverElement.dataset.placement;
+    }
+    if (box && (box.width > 0 || box.height > 0)) {
+      const popBox = popoverElement.getBoundingClientRect?.();
+      const width = popBox?.width > 0 ? popBox.width : Math.min(350, viewportWidth ? viewportWidth - margin * 2 : 350);
+      const maxLeft = viewportWidth ? Math.max(margin, viewportWidth - width - margin) : Infinity;
+      const left = Math.max(margin, Math.min(box.left, maxLeft));
+      const popoverHeight = popBox?.height > 0 ? popBox.height : 260;
+      const spaceBelow = viewportHeight ? viewportHeight - box.bottom - margin - 4 : Infinity;
+      const spaceAbove = viewportHeight ? box.top - margin - 4 : Infinity;
+      const placeAbove = Boolean(viewportHeight && spaceBelow < popoverHeight && spaceAbove > spaceBelow);
+      const effectiveHeight = viewportHeight ? Math.min(popoverHeight, viewportHeight - margin * 2) : popoverHeight;
+      const preferredTop = placeAbove ? box.top - effectiveHeight - 4 : box.bottom + 4;
+      const maxTop = viewportHeight ? Math.max(margin, viewportHeight - effectiveHeight - margin) : Infinity;
+      const top = Math.max(margin, Math.min(preferredTop, maxTop));
+      if (placeAbove) popoverElement.dataset.placement = 'above';
+      popoverElement.style.left = `${Math.round(left)}px`;
+      popoverElement.style.top = `${Math.round(top)}px`;
+      popoverElement.style.width = '';
+      popoverElement.style.maxBlockSize = '';
+    } else {
+      popoverElement.style.left = '';
+      popoverElement.style.top = '';
+      popoverElement.style.width = '';
+      popoverElement.style.maxBlockSize = '';
+    }
+  }
+
   function setPopoverOpen(open) {
     popoverOpen = Boolean(open);
     popoverElement.hidden = !popoverOpen;
     if (popoverOpen) {
-      const box = addButton.getBoundingClientRect?.();
-      const viewportWidth = documentReference.defaultView?.innerWidth ?? 0;
-      const viewportHeight = documentReference.defaultView?.innerHeight ?? 0;
-      const margin = 12;
-      if (box && viewportHeight && viewportHeight - box.bottom < 220 && box.top > 220) {
-        popoverElement.dataset.placement = 'above';
-      } else {
-        delete popoverElement.dataset.placement;
-      }
-      if (box && (box.width > 0 || box.height > 0)) {
-        popoverElement.style.maxBlockSize = '';
-        const popBox = popoverElement.getBoundingClientRect?.();
-        const width = Math.max(box.width, popBox?.width ?? 0, 220);
-        const maxLeft = viewportWidth ? Math.max(margin, viewportWidth - width - margin) : Infinity;
-        const left = Math.max(margin, Math.min(box.left, maxLeft));
-        const spaceBelow = viewportHeight ? Math.max(0, viewportHeight - box.bottom - margin - 4) : Infinity;
-        const spaceAbove = viewportHeight ? Math.max(0, box.top - margin - 4) : Infinity;
-        const rawHeight = popBox?.height > 0 ? popBox.height : 400;
-        const placeAbove = Boolean(viewportHeight && spaceBelow < rawHeight && spaceAbove > spaceBelow);
-        const available = placeAbove ? spaceAbove : spaceBelow;
-        const clampedHeight = viewportHeight ? Math.min(rawHeight, 440, Math.max(available, Math.min(rawHeight, viewportHeight - margin * 2))) : rawHeight;
-        const preferredTop = placeAbove ? box.top - clampedHeight - 4 : box.bottom + 4;
-        const maxTop = viewportHeight ? Math.max(margin, viewportHeight - clampedHeight - margin) : Infinity;
-        const top = Math.max(margin, Math.min(preferredTop, maxTop));
-        if (placeAbove) popoverElement.dataset.placement = 'above';
-        popoverElement.style.left = `${Math.round(left)}px`;
-        popoverElement.style.top = `${Math.round(top)}px`;
-        popoverElement.style.width = `${Math.round(box.width > 0 ? box.width : width)}px`;
-        if (viewportHeight) {
-          popoverElement.style.maxBlockSize = `${Math.round(Math.min(440, Math.max(available, viewportHeight - margin * 2)))}px`;
-        }
-      } else {
-        popoverElement.style.left = '';
-        popoverElement.style.top = '';
-        popoverElement.style.width = '';
-        popoverElement.style.maxBlockSize = '';
-      }
+      placePopover();
       popoverElement.scrollTop = 0;
     }
     addButton.setAttribute('aria-expanded', popoverOpen ? 'true' : 'false');

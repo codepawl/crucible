@@ -35,11 +35,19 @@ export const SIM_RIG_PANEL_CSS = `
   background: var(--studio-panel);
   border: 1px solid var(--studio-border);
   box-shadow: var(--studio-shadow);
-  min-inline-size: 220px;
-  max-inline-size: calc(100vw - 24px);
-  max-block-size: min(440px, calc(100dvh - 32px));
+  inline-size: min(350px, calc(100dvw - 24px));
+  max-inline-size: calc(100dvw - 24px);
+  max-block-size: calc(100dvh - 24px);
   overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--studio-muted) transparent;
   box-sizing: border-box;
+}
+.crucible-studio-sim-popover::-webkit-scrollbar { inline-size: 6px; }
+.crucible-studio-sim-popover::-webkit-scrollbar-track { background: transparent; }
+.crucible-studio-sim-popover::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--studio-muted) 65%, transparent);
 }
 .crucible-studio-sim-popover[data-placement="above"] {
   order: -1;
@@ -57,7 +65,7 @@ export const SIM_RIG_PANEL_CSS = `
 }
 .crucible-studio-sim-popover-items {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--studio-space-4);
 }
 .crucible-studio .crucible-studio-sim-popover-items > button {
@@ -65,9 +73,12 @@ export const SIM_RIG_PANEL_CSS = `
   min-inline-size: 0;
   justify-content: flex-start;
   text-align: start;
-  white-space: normal;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.25;
   min-block-size: 28px;
-  padding: var(--studio-space-4) var(--studio-space-8);
+  padding: 5px 8px;
   font-size: 11.5px;
   border-radius: var(--studio-radius-control);
   background: var(--studio-surface);
