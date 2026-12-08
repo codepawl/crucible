@@ -11,6 +11,7 @@ import {
   readSignInState,
 } from '../src/studio-agent-setup.js';
 import { ACCOUNT_CHANGED_EVENT } from '../src/studio-account.js';
+import '../src/studio-setup.js';
 import { studioIconPath } from '../src/studio-icons.js';
 import { registeredStudioStyles } from '../src/studio-registry.js';
 import { byDataset, installStudioDom } from './support/studio-dom.mjs';
@@ -163,6 +164,8 @@ test('agent setup CSS hides empty/hidden error banners and uses responsive auto-
   assert.match(styles, /\.crucible-studio-agent-error\[hidden\],\s*\.crucible-studio-agent-error:empty\s*\{\s*display:\s*none;/);
   assert.match(styles, /\.crucible-studio-agent-status-strip\s*\{[^}]*repeat\(auto-fit,\s*minmax\(230px,\s*1fr\)\)/);
   assert.match(styles, /\.crucible-studio-setup-dialog\s+\.crucible-studio-harness-list\s*\{[^}]*repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
+  assert.match(styles, /\.crucible-studio-setup-dialog\s+\.crucible-studio-agent-prefs\s*\{[^}]*repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
+  assert.match(styles, /\.crucible-studio-setup-body::-webkit-scrollbar-thumb/);
 });
 
 test('createAgentSetupPanel works gracefully in browser-only mode when agentHarnesses is undefined', async testContext => {

@@ -48,6 +48,16 @@ registerStudioStyle(`
   padding-block-end: var(--studio-space-8);
   scrollbar-gutter: stable;
 }
+.crucible-studio-setup-body::-webkit-scrollbar { width: 8px; }
+.crucible-studio-setup-body::-webkit-scrollbar-button { display: none; }
+.crucible-studio-setup-body::-webkit-scrollbar-track { background: transparent; }
+.crucible-studio-setup-body::-webkit-scrollbar-thumb {
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--studio-text) 38%, transparent);
+}
+.crucible-studio[data-theme="light"] .crucible-studio-setup-body::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--studio-text) 54%, transparent);
+}
 .crucible-studio-setup-steps {
   display: flex;
   align-items: center;

@@ -133,14 +133,26 @@ registerStudioStyle(`
   min-inline-size: 0;
 }
 .crucible-studio-setup-dialog .crucible-studio-agent-setup { gap: var(--studio-space-12); }
+.crucible-studio-setup-dialog .crucible-studio-agent-status-card {
+  padding: var(--studio-space-8) var(--studio-space-12);
+}
 .crucible-studio-setup-dialog .crucible-studio-harness-list {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
+.crucible-studio-setup-dialog .crucible-studio-harness-row {
+  padding: var(--studio-space-4) var(--studio-space-8);
+}
+.crucible-studio-setup-dialog .crucible-studio-agent-prefs {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--studio-space-8);
+}
 @media (max-width: 520px) {
-  .crucible-studio-setup-dialog .crucible-studio-harness-list { grid-template-columns: minmax(0, 1fr); }
+  .crucible-studio-setup-dialog .crucible-studio-harness-list,
+  .crucible-studio-setup-dialog .crucible-studio-agent-prefs { grid-template-columns: minmax(0, 1fr); }
 }
 .crucible-studio-setup-dialog .crucible-studio-harness-row[data-harness="other"],
-.crucible-studio-setup-dialog .crucible-studio-agent-note {
+.crucible-studio-setup-dialog .crucible-studio-agent-note,
+.crucible-studio-setup-dialog .crucible-studio-agent-prefs > :last-child {
   grid-column: 1 / -1;
 }
 .crucible-studio-setup-dialog .crucible-studio-setting { min-block-size: 28px; }
