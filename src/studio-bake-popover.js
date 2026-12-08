@@ -52,7 +52,7 @@ export const STUDIO_BAKE_POPOVER_CSS = `
 .crucible-studio-bake-title {
   display: inline-flex;
   align-items: center;
-  gap: var(--studio-space-6, 6px);
+  gap: var(--studio-space-4, 4px);
   font-family: var(--studio-font-heading);
   font-size: 12.5px;
   font-weight: 600;
@@ -86,7 +86,7 @@ export const STUDIO_BAKE_POPOVER_CSS = `
 .crucible-studio-bake-fields {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--studio-space-6, 6px);
+  gap: var(--studio-space-4, 4px);
 }
 .crucible-studio-bake-fields[data-columns="2"] {
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -103,7 +103,7 @@ export const STUDIO_BAKE_POPOVER_CSS = `
   inline-size: 100%;
   min-inline-size: 0;
   box-sizing: border-box;
-  padding: 3px 6px;
+  padding: var(--studio-space-4, 4px) var(--studio-space-8, 8px);
   border: 1px solid var(--studio-border);
   border-radius: 6px;
   background: var(--studio-bg, var(--studio-panel));
@@ -114,10 +114,10 @@ export const STUDIO_BAKE_POPOVER_CSS = `
 .crucible-studio-bake-actions {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--studio-space-6, 6px);
+  gap: var(--studio-space-4, 4px);
 }
 .crucible-studio-bake-trigger {
-  padding: 6px 8px;
+  padding: var(--studio-space-4, 4px) var(--studio-space-8, 8px);
   border: 1px solid var(--studio-border);
   border-radius: 8px;
   background: color-mix(in srgb, var(--studio-text) 6%, transparent);
@@ -136,7 +136,7 @@ export const STUDIO_BAKE_POPOVER_CSS = `
 }
 .crucible-studio-bake-progress {
   display: grid;
-  gap: var(--studio-space-6, 6px);
+  gap: var(--studio-space-4, 4px);
   padding: var(--studio-space-8, 8px);
   border-radius: 8px;
   background: color-mix(in srgb, var(--studio-text) 5%, transparent);
@@ -165,7 +165,7 @@ export const STUDIO_BAKE_POPOVER_CSS = `
   background: var(--studio-accent);
 }
 .crucible-studio-bake-cancel {
-  padding: 3px 8px;
+  padding: var(--studio-space-4, 4px) var(--studio-space-8, 8px);
   border: 1px solid var(--studio-border);
   border-radius: 6px;
   background: transparent;

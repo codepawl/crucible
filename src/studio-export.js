@@ -44,7 +44,7 @@ const MAXIMUM_VIDEO_DURATION = 60;
 export const STUDIO_EXPORT_CONTROLS_CSS = `
 .crucible-studio-export-controls {
   display: grid;
-  gap: var(--studio-space-6, 6px);
+  gap: var(--studio-space-4, 4px);
 }
 .crucible-studio-export-pills {
   display: flex;
@@ -55,7 +55,7 @@ export const STUDIO_EXPORT_CONTROLS_CSS = `
   position: relative;
   display: inline-flex;
   align-items: center;
-  padding: 3px 8px;
+  padding: var(--studio-space-4, 4px) var(--studio-space-8, 8px);
   border: 1px solid var(--studio-border);
   border-radius: 999px;
   background: transparent;
@@ -86,8 +86,8 @@ export const STUDIO_EXPORT_CONTROLS_CSS = `
 .crucible-studio-export-fields {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--studio-space-6, 6px);
-  padding: var(--studio-space-6, 6px) var(--studio-space-8, 8px);
+  gap: var(--studio-space-4, 4px);
+  padding: var(--studio-space-4, 4px) var(--studio-space-8, 8px);
   border-radius: 8px;
   background: color-mix(in srgb, var(--studio-text) 4%, transparent);
 }
@@ -105,7 +105,7 @@ export const STUDIO_EXPORT_CONTROLS_CSS = `
   inline-size: 100%;
   min-inline-size: 0;
   box-sizing: border-box;
-  padding: 3px 6px;
+  padding: var(--studio-space-4, 4px) var(--studio-space-8, 8px);
   border: 1px solid var(--studio-border);
   border-radius: 6px;
   background: var(--studio-panel);
@@ -116,9 +116,9 @@ export const STUDIO_EXPORT_CONTROLS_CSS = `
 .crucible-studio-export-toggle {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--studio-space-4, 4px);
   align-self: end;
-  padding-block: 4px;
+  padding-block: var(--studio-space-4, 4px);
   font-size: 11px;
   color: var(--studio-text);
   cursor: pointer;

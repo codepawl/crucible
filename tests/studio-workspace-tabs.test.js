@@ -65,7 +65,7 @@ function mount(testContext, options = {}) {
   };
 }
 
-const PROPERTY_TABS = ['render', 'looks', 'look', 'effects', 'node', 'modifiers', 'camera', 'material'];
+const PROPERTY_TABS = ['render', 'looks', 'look', 'effects', 'node', 'modifiers', 'camera', 'material', 'sim-rig'];
 
 test('workspace tabs stay ordered Build, Look, Animate, Export with distinct icons and fixed panels', () => {
   const workspaces = registeredStudioWorkspaces(BASE_STUDIO_WORKSPACES);
@@ -75,9 +75,9 @@ test('workspace tabs stay ordered Build, Look, Animate, Export with distinct ico
   assert.equal(new Set(icons).size, 4, 'all four workspace tabs use distinct icons');
   assert.deepEqual(icons, ['node', 'material', 'play', 'export']);
   assert.deepEqual(workspaces.map(workspace => [workspace.id, workspace.tabs]), [
-    ['build', ['node', 'render', 'looks', 'look', 'effects', 'modifiers', 'camera', 'material']],
-    ['look', ['looks', 'render', 'look', 'effects', 'node', 'modifiers', 'camera', 'material']],
-    ['animate', ['camera', 'render', 'looks', 'look', 'effects', 'node', 'modifiers', 'material']],
+    ['build', ['node', 'render', 'looks', 'look', 'effects', 'modifiers', 'camera', 'material', 'sim-rig']],
+    ['look', ['looks', 'render', 'look', 'effects', 'node', 'modifiers', 'camera', 'material', 'sim-rig']],
+    ['animate', ['camera', 'render', 'looks', 'look', 'effects', 'node', 'modifiers', 'material', 'sim-rig']],
     ['export', ['export']],
   ]);
   assert.deepEqual(workspaces.map(workspace => [workspace.id, workspace.allowsMeshEdit]), [
