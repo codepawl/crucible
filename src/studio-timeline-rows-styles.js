@@ -1,18 +1,118 @@
-// Styles of the Animate timeline's property rows and key editor (studio-timeline-rows.js) and of the key button on the
-// Object panel's rows (studio-property-key-buttons.js).
+// Styles of the Animate timeline's controls bar, collapsible Motion & Constraints drawer, property rows and key editor
+// (studio-timeline-panel.js, studio-timeline-rows.js) and of the key buttons on inspector rows (studio-property-key-buttons.js).
 import { SCRUB_THUMB_WIDTH } from './studio-timeline-keys.js';
 import { registerStudioStyle } from './studio-registry.js';
 
 const STUDIO_TIMELINE_ROWS_CSS = `
-/* The rows sit above the scrub row, so the bar wraps: rows and editor take a full line, the scrub row and bookmarks share the last. */
+/* The rows sit above the scrub row, so the bar wraps: controls, drawer, rows and editor take a full line, the scrub row and bookmarks share the last. */
 .crucible-studio-bottombar { flex-wrap: wrap; }
+.crucible-studio-timeline-controls,
+.crucible-studio-motion-drawer,
 .crucible-studio-keyrows,
 .crucible-studio-keyeditor {
   flex: 0 0 100%;
   min-inline-size: 0;
 }
+.crucible-studio-timeline-controls[hidden],
+.crucible-studio-motion-drawer[hidden],
 .crucible-studio-keyrows[hidden],
 .crucible-studio-keyeditor[hidden] { display: none; }
+.crucible-studio-timeline-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--studio-space-8);
+  padding-block-end: var(--studio-space-4);
+}
+.crucible-studio-timeline-group {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--studio-space-4);
+}
+.crucible-studio-timeline-label {
+  font-size: 11.5px;
+  color: var(--studio-muted);
+}
+.crucible-studio-timeline-controls input[type="number"] {
+  inline-size: 56px;
+  min-block-size: 28px;
+  font-family: var(--studio-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11.5px;
+}
+.crucible-studio-timeline-controls select {
+  min-block-size: 28px;
+  font-size: 11.5px;
+}
+.crucible-studio button.crucible-studio-timeline-toggle {
+  min-block-size: 28px;
+  padding: var(--studio-space-4) var(--studio-space-8);
+  font-size: 11.5px;
+}
+.crucible-studio button.crucible-studio-timeline-toggle[aria-pressed="true"],
+.crucible-studio button.crucible-studio-timeline-toggle[aria-expanded="true"] {
+  color: var(--studio-accent);
+  background: color-mix(in srgb, var(--studio-accent) 14%, transparent);
+}
+.crucible-studio-motion-drawer {
+  display: grid;
+  gap: var(--studio-space-8);
+  padding: var(--studio-space-8);
+  margin-block-end: var(--studio-space-4);
+  border-radius: var(--studio-radius-control);
+  background: var(--studio-surface);
+  max-block-size: 220px;
+  overflow-y: auto;
+}
+.crucible-studio-motion-section {
+  display: grid;
+  gap: var(--studio-space-4);
+  padding: var(--studio-space-8);
+  border-radius: var(--studio-radius-control);
+  background: var(--studio-panel);
+}
+.crucible-studio-motion-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--studio-space-8);
+  font-family: var(--studio-font-heading);
+  font-size: 12px;
+  font-weight: 600;
+}
+.crucible-studio-motion-list {
+  display: grid;
+  gap: var(--studio-space-4);
+}
+.crucible-studio-motion-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--studio-space-8);
+  padding: var(--studio-space-4) var(--studio-space-8);
+  border-radius: var(--studio-radius-control);
+  background: var(--studio-surface);
+  font-size: 11.5px;
+}
+.crucible-studio-motion-add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--studio-space-4);
+}
+.crucible-studio-motion-add select,
+.crucible-studio-motion-add input {
+  min-block-size: 28px;
+  font-size: 11.5px;
+}
+.crucible-studio-motion-empty {
+  margin: 0;
+  padding: var(--studio-space-8);
+  border: 1px dashed color-mix(in srgb, var(--studio-text) 28%, transparent);
+  border-radius: var(--studio-radius-control);
+  font-size: 11.5px;
+  color: var(--studio-muted);
+}
 .crucible-studio-keyrows {
   display: flex;
   flex-direction: column;
@@ -31,6 +131,9 @@ const STUDIO_TIMELINE_ROWS_CSS = `
   padding-inline-start: var(--studio-space-8);
   font-size: 11.5px;
   color: var(--studio-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .crucible-studio-keylane {
   position: relative;
@@ -90,6 +193,7 @@ const STUDIO_TIMELINE_ROWS_CSS = `
   font-variant-numeric: tabular-nums;
   font-size: 11.5px;
 }
+.crucible-studio-keyeditor input[hidden] { display: none; }
 .crucible-studio-keyeditor select {
   flex: 2 1 0;
   min-inline-size: 0;

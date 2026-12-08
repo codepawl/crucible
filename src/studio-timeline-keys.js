@@ -40,6 +40,21 @@ export function snapKeyTime(time, duration) {
   return Math.min(duration, Math.max(0, Math.round(snapped * 1000) / 1000));
 }
 
+/** Duration of one frame in seconds for `fps` (default 24). */
+export function frameStepFromFps(fps) {
+  if (typeof fps !== 'number' || !Number.isFinite(fps) || fps <= 0) {
+    throw new RangeError(`FPS must be a positive finite number, got ${JSON.stringify(fps)}.`);
+  }
+  return 1 / fps;
+}
+
+/** A time snapped to the nearest frame at `fps` and kept inside `[0, duration]`. */
+export function snapTimeToFrame(time, duration, fps) {
+  const step = frameStepFromFps(fps);
+  const frameIndex = Math.round(time / step);
+  return Math.min(duration, Math.max(0, Math.round(frameIndex * step * 1000) / 1000));
+}
+
 /** The label a screen reader hears for a marker. */
 export function keyMarkerLabel(time) {
   return `Key at ${time.toFixed(2)} s`;

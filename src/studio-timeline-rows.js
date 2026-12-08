@@ -1,33 +1,95 @@
-// The Animate timeline's property rows: one row per animated property of the selected object (position, rotation, scale),
-// its keys as diamonds. A click selects a key, a drag along the row retimes it, and a small editor under the rows changes its
-// time, value and easing or deletes it. Every change is one controller call, so it is one undo step and lands in the recipe.
+// The Animate timeline's dope-sheet rows: one row per animated property of the selected object (or every animated track
+// across the scene in "All animated" mode), with keys as diamonds. Clicking selects a key, dragging retimes it, and the
+// inline editor edits time, value, easing, or deletes the key as one undo step.
 import { EASING_NAMES } from './easing.js';
 import './studio-timeline-rows-styles.js';
 import { eulerDegreesToQuaternion, quaternionToEulerDegrees } from './studio-controller.js';
+import { nodeAnimatedEntries, POSE_PROPERTIES } from './studio-property-keys.js';
 import { KEY_NUDGE_STEP, KEY_TIME_STEP, keyMarkerOffset, keyTimeFromPointer, snapKeyTime } from './studio-timeline-keys.js';
 
-const ROW_TITLES = Object.freeze({ translation: 'Position', rotation: 'Rotation', scale: 'Scale' });
+const ROW_TITLES = Object.freeze({
+  translation: 'Position',
+  rotation: 'Rotation',
+  scale: 'Scale',
+  visible: 'Visible',
+  opacity: 'Opacity',
+  color: 'Color',
+  emissiveColor: 'Emissive',
+  emission: 'Emission',
+  metallic: 'Metallic',
+  roughness: 'Roughness',
+  eye: 'Camera Eye',
+  target: 'Camera Target',
+  fov: 'FOV',
+  roll: 'Roll',
+  weight: 'Weight',
+  position: 'Position',
+  direction: 'Direction',
+  intensity: 'Intensity',
+  oceanTime: 'Ocean Time',
+});
+const KIND_LABELS = Object.freeze({
+  camera: 'Camera',
+  sun: 'Sun',
+  environment: 'World',
+  effects: 'Effects',
+});
 const AXIS_NAMES = Object.freeze(['X', 'Y', 'Z']);
 const KEY_TIME_TOLERANCE = 0.005;
 const DRAG_THRESHOLD_PIXELS = 3;
 const NUDGE_DIRECTION_BY_KEY = Object.freeze({ ArrowLeft: -1, ArrowRight: 1 });
 const LINEAR_EASING = 'linear';
+const DOPE_SHEET_SCOPES = Object.freeze(['selected', 'all']);
 
 function sameTime(first, second) {
   return Math.abs(first - second) < KEY_TIME_TOLERANCE;
 }
 
-/** The numbers an editor shows for a key value: rotation as degrees, the rest as they are. */
+function sameTrack(first, second) {
+  return Boolean(first && second && first.kind === second.kind && first.id === second.id && first.property === second.property);
+}
+
+function propertyTitle(property) {
+  return ROW_TITLES[property] ?? property;
+}
+
+function rowTitleFor(entry, scope) {
+  const title = propertyTitle(entry.property);
+  if (scope !== 'all') {
+    return title;
+  }
+  const owner = entry.id ?? KIND_LABELS[entry.kind] ?? entry.kind;
+  return `${owner}: ${title}`;
+}
+
+/** The numbers an editor shows for a key value: rotation as degrees, scalars as [value], vectors as they are. */
 export function keyValueForEditor(property, value) {
-  return property === 'rotation' ? quaternionToEulerDegrees(value) : value;
+  if (property === 'rotation') {
+    return quaternionToEulerDegrees(value);
+  }
+  return typeof value === 'number' ? [value] : value;
 }
 
 /** The key value a controller stores for editor numbers: the inverse of keyValueForEditor. */
-export function keyValueFromEditor(property, numbers) {
-  return property === 'rotation' ? eulerDegreesToQuaternion(numbers) : numbers;
+export function keyValueFromEditor(property, numbers, scalar = false) {
+  if (property === 'rotation') {
+    return eulerDegreesToQuaternion(numbers);
+  }
+  return scalar ? numbers[0] : numbers;
 }
 
-export function createTimelineRows({ documentReference, createElement, createIcon, createIconButton, controller, announce, isDeleteKey }) {
+export function createTimelineRows({
+  documentReference,
+  createElement,
+  createIcon,
+  createIconButton,
+  controller,
+  announce,
+  isDeleteKey,
+  initialScope = 'selected',
+  onSelectionChange = null,
+}) {
+  let scope = DOPE_SHEET_SCOPES.includes(initialScope) ? initialScope : 'selected';
   let selection = null;
   let shownSignature = '';
   let shownDuration = 4;
@@ -50,12 +112,28 @@ export function createTimelineRows({ documentReference, createElement, createIco
     deleteButton,
   );
 
-  function selectedProperty() {
-    return controller.nodePropertyKeys().find(entry => entry.property === selection?.property) ?? null;
+  function visibleEntries() {
+    if (scope === 'all') {
+      return controller.allPropertyKeys();
+    }
+    const nodeId = controller.selectedNodeId;
+    if (!nodeId) {
+      return [];
+    }
+    const tracks = controller.exportRecipe().motion?.tracks ?? [];
+    return nodeAnimatedEntries(tracks, nodeId);
   }
 
-  function selectedKey() {
-    return selectedProperty()?.keys.find(key => sameTime(key.time, selection.time)) ?? null;
+  function selectedEntry(entries = visibleEntries()) {
+    return selection ? entries.find(entry => sameTrack(entry, selection)) ?? null : null;
+  }
+
+  function selectedKey(entry = selectedEntry()) {
+    return entry?.keys.find(key => sameTime(key.time, selection.time)) ?? null;
+  }
+
+  function notifySelection() {
+    onSelectionChange?.(selection ? { kind: selection.kind, id: selection.id, property: selection.property } : null);
   }
 
   function run(change) {
@@ -66,28 +144,51 @@ export function createTimelineRows({ documentReference, createElement, createIco
     }
   }
 
-  function selectKey(property, time) {
-    selection = { property, time };
+  function isLegacyPoseTrack(target) {
+    return target.kind === 'node' && POSE_PROPERTIES.includes(target.property);
+  }
+
+  function commitKeyUpdate(target, fromTime, patch) {
+    if (isLegacyPoseTrack(target)) {
+      controller.updatePropertyKeyframe(target.id, target.property, fromTime, patch);
+    } else {
+      controller.updateChannelKeyframe(target, fromTime, patch);
+    }
+  }
+
+  function commitKeyDelete(target, time) {
+    if (isLegacyPoseTrack(target)) {
+      controller.deletePropertyKeyframe(target.id, target.property, time);
+    } else {
+      controller.deleteChannelKeyframe(target, time);
+    }
+  }
+
+  function selectKey(target, time) {
+    selection = { kind: target.kind, id: target.id, property: target.property, time };
     run(() => controller.setMotionTime(time));
+    notifySelection();
     sync(shownDuration);
   }
 
-  function retimeKey(nodeId, property, fromTime, toTime) {
+  function retimeKey(target, fromTime, toTime) {
     if (sameTime(fromTime, toTime)) {
       return;
     }
     run(() => {
-      controller.updatePropertyKeyframe(nodeId, property, fromTime, { time: toTime });
-      selection = { property, time: toTime };
+      commitKeyUpdate(target, fromTime, { time: toTime });
+      selection = { kind: target.kind, id: target.id, property: target.property, time: toTime };
       controller.setMotionTime(toTime);
+      notifySelection();
     });
   }
 
-  function deleteKey(nodeId, property, time) {
+  function deleteKey(target, time) {
     run(() => {
-      controller.deletePropertyKeyframe(nodeId, property, time);
+      commitKeyDelete(target, time);
       selection = null;
-      announce(`Deleted the ${ROW_TITLES[property].toLowerCase()} key at ${time.toFixed(2)} s`);
+      notifySelection();
+      announce(`Deleted the ${propertyTitle(target.property).toLowerCase()} key at ${time.toFixed(2)} s`);
     });
   }
 
@@ -105,7 +206,7 @@ export function createTimelineRows({ documentReference, createElement, createIco
       }, 0);
     }
     if (commit && finished.moved) {
-      retimeKey(finished.nodeId, finished.property, finished.time, finished.previewTime);
+      retimeKey(finished.target, finished.time, finished.previewTime);
     } else {
       finished.marker.style.insetInlineStart = keyMarkerOffset(finished.time, finished.duration);
     }
@@ -131,42 +232,44 @@ export function createTimelineRows({ documentReference, createElement, createIco
     dragState.marker.style.insetInlineStart = keyMarkerOffset(dragState.previewTime, dragState.duration);
   }
 
-  function handleKeydown(event, nodeId, property, time, duration) {
+  function handleKeydown(event, target, time, duration) {
     const direction = NUDGE_DIRECTION_BY_KEY[event.key];
     if (direction !== undefined) {
       event.preventDefault();
       event.stopPropagation();
-      retimeKey(nodeId, property, time, snapKeyTime(time + direction * (event.shiftKey ? KEY_TIME_STEP : KEY_NUDGE_STEP), duration));
+      retimeKey(target, time, snapKeyTime(time + direction * (event.shiftKey ? KEY_TIME_STEP : KEY_NUDGE_STEP), duration));
     } else if (isDeleteKey(event)) {
       event.preventDefault();
       event.stopPropagation();
-      deleteKey(nodeId, property, time);
+      deleteKey(target, time);
     } else if (event.key === 'Enter' || event.key === ' ') {
       event.stopPropagation();
     }
   }
 
-  function createKeyMarker({ nodeId, property, time, duration, lane }) {
-    const label = `${ROW_TITLES[property]} key at ${time.toFixed(2)} s`;
+  function createKeyMarker({ target, time, duration, lane }) {
+    const title = rowTitleFor(target, scope);
+    const label = `${title} key at ${time.toFixed(2)} s`;
+    const pressed = sameTrack(selection, target) && sameTime(selection.time, time);
     const marker = createElement(documentReference, 'button', {
       type: 'button',
       className: 'crucible-studio-lane-key',
       title: label,
-      dataset: { property, time: String(time) },
-      attributes: { 'aria-label': label, 'aria-pressed': selection?.property === property && sameTime(selection.time, time) ? 'true' : 'false' },
+      dataset: { property: target.property, kind: target.kind, targetId: target.id ?? '', time: String(time) },
+      attributes: { 'aria-label': label, 'aria-pressed': pressed ? 'true' : 'false' },
     }, createIcon(documentReference, 'keyframe'));
     marker.style.insetInlineStart = keyMarkerOffset(time, duration);
     marker.addEventListener('click', () => {
       if (!suppressClick) {
-        selectKey(property, time);
+        selectKey(target, time);
       }
     });
-    marker.addEventListener('keydown', event => handleKeydown(event, nodeId, property, time, duration));
+    marker.addEventListener('keydown', event => handleKeydown(event, target, time, duration));
     marker.addEventListener('pointerdown', event => {
       if (event.button !== 0) {
         return;
       }
-      dragState = { marker, lane, nodeId, property, time, duration, startX: event.clientX, moved: false, previewTime: time };
+      dragState = { marker, lane, target, time, duration, startX: event.clientX, moved: false, previewTime: time };
       marker.setPointerCapture?.(event.pointerId);
       documentReference.addEventListener('keydown', cancelDragOnEscape, true);
     });
@@ -177,16 +280,21 @@ export function createTimelineRows({ documentReference, createElement, createIco
     return marker;
   }
 
-  function createRow(nodeId, entry, duration) {
+  function createRow(entry, duration) {
+    const target = { kind: entry.kind, id: entry.id, property: entry.property };
     const lane = createElement(documentReference, 'div', { className: 'crucible-studio-keylane' });
     const playhead = createElement(documentReference, 'span', { className: 'crucible-studio-keyplayhead', attributes: { 'aria-hidden': 'true' } });
     playheads.push(playhead);
-    lane.append(playhead, ...entry.keys.map(key => createKeyMarker({ nodeId, property: entry.property, time: key.time, duration, lane })));
+    lane.append(playhead, ...entry.keys.map(key => createKeyMarker({ target, time: key.time, duration, lane })));
+    const titleText = rowTitleFor(entry, scope);
     return createElement(
       documentReference,
       'div',
-      { className: 'crucible-studio-keyrow', dataset: { property: entry.property } },
-      createElement(documentReference, 'span', { className: 'crucible-studio-keyrow-title', textContent: ROW_TITLES[entry.property] }),
+      {
+        className: 'crucible-studio-keyrow',
+        dataset: { property: entry.property, kind: entry.kind, targetId: entry.id ?? '' },
+      },
+      createElement(documentReference, 'span', { className: 'crucible-studio-keyrow-title', textContent: titleText, title: titleText }),
       lane,
     );
   }
@@ -205,18 +313,23 @@ export function createTimelineRows({ documentReference, createElement, createIco
     return names.map(name => createElement(documentReference, 'option', { value: name, textContent: name }));
   }
 
-  function syncEditor() {
-    const entry = selection ? selectedProperty() : null;
-    const key = entry ? selectedKey() : null;
+  function syncEditor(entries) {
+    const entry = selectedEntry(entries);
+    const key = entry ? selectedKey(entry) : null;
     editorElement.hidden = !key;
     if (!key) {
       return;
     }
     const easing = key.easing ?? LINEAR_EASING;
+    const isScalar = typeof key.value === 'number';
     const numbers = keyValueForEditor(entry.property, key.value);
     timeInput.value = String(key.time);
     valueInputs.forEach((input, index) => {
-      input.value = String(numbers[index]);
+      const shown = !isScalar || index === 0;
+      input.hidden = !shown;
+      if (shown) {
+        input.value = String(numbers[index]);
+      }
     });
     easingSelect.replaceChildren(...easingOptionsFor(easing));
     easingSelect.value = easing;
@@ -224,16 +337,18 @@ export function createTimelineRows({ documentReference, createElement, createIco
   }
 
   function editSelectedKey(buildPatch) {
-    const nodeId = controller.selectedNodeId;
-    if (!nodeId || !selection) {
+    const entry = selectedEntry();
+    const key = entry ? selectedKey(entry) : null;
+    if (!entry || !key) {
       return;
     }
-    const { property, time } = selection;
+    const target = { kind: entry.kind, id: entry.id, property: entry.property };
+    const isScalar = typeof key.value === 'number';
     run(() => {
-      const patch = buildPatch(property);
-      controller.updatePropertyKeyframe(nodeId, property, time, patch);
+      const patch = buildPatch(entry.property, isScalar);
+      commitKeyUpdate(target, selection.time, patch);
       if (patch.time !== undefined) {
-        selection = { property, time: patch.time };
+        selection = { ...target, time: patch.time };
         controller.setMotionTime(patch.time);
       }
     });
@@ -241,34 +356,54 @@ export function createTimelineRows({ documentReference, createElement, createIco
   }
 
   timeInput.addEventListener('change', () => editSelectedKey(() => ({ time: snapKeyTime(Number(timeInput.value), Math.max(shownDuration, Number(timeInput.value))) })));
-  valueInputs.forEach(input => input.addEventListener('change', () => editSelectedKey(property => ({
-    value: keyValueFromEditor(property, valueInputs.map(valueInput => Number(valueInput.value))),
+  valueInputs.forEach(input => input.addEventListener('change', () => editSelectedKey((property, isScalar) => ({
+    value: keyValueFromEditor(property, valueInputs.map(valueInput => Number(valueInput.value)), isScalar),
   }))));
   easingSelect.addEventListener('change', () => editSelectedKey(() => ({ easing: easingSelect.value === LINEAR_EASING ? null : easingSelect.value })));
   deleteButton.addEventListener('click', () => {
     if (selection) {
-      deleteKey(controller.selectedNodeId, selection.property, selection.time);
+      deleteKey(selection, selection.time);
     }
   });
 
-  /** Rebuilds the rows when the selected object's keys, the duration or the selected key change, and moves the playheads. */
+  function setScope(nextScope) {
+    if (!DOPE_SHEET_SCOPES.includes(nextScope)) {
+      throw new RangeError(`Timeline scope must be "selected" or "all", got ${JSON.stringify(nextScope)}.`);
+    }
+    if (scope === nextScope) {
+      return scope;
+    }
+    scope = nextScope;
+    sync(shownDuration, { force: true });
+    return scope;
+  }
+
+  function getScope() {
+    return scope;
+  }
+
+  function getSelectedTrack() {
+    return selection ? { kind: selection.kind, id: selection.id, property: selection.property } : null;
+  }
+
+  /** Rebuilds the rows when the visible keys, scope, duration or selected key change, and moves the playheads. */
   function sync(duration, { force = false } = {}) {
     shownDuration = duration;
     if (dragState) {
       return;
     }
-    const nodeId = controller.selectedNodeId;
-    const entries = nodeId ? controller.nodePropertyKeys(nodeId) : [];
-    if (selection && !selectedKey()) {
+    const entries = visibleEntries();
+    if (selection && !selectedKey(selectedEntry(entries))) {
       selection = null;
+      notifySelection();
     }
-    const signature = JSON.stringify([nodeId, duration, selection, entries]);
+    const signature = JSON.stringify([scope, controller.selectedNodeId, duration, selection, entries]);
     if (force || signature !== shownSignature) {
       shownSignature = signature;
       playheads = [];
       const keptFocus = documentReference.activeElement?.closest?.('.crucible-studio-keyrows') ?? null;
-      rowsElement.replaceChildren(...entries.map(entry => createRow(nodeId, entry, duration)));
-      syncEditor();
+      rowsElement.replaceChildren(...entries.map(entry => createRow(entry, duration)));
+      syncEditor(entries);
       if (keptFocus) {
         (rowsElement.querySelector('.crucible-studio-lane-key[aria-pressed="true"]') ?? rowsElement.querySelector('.crucible-studio-lane-key'))?.focus();
       }
@@ -277,5 +412,5 @@ export function createTimelineRows({ documentReference, createElement, createIco
     placePlayheads(duration);
   }
 
-  return { rowsElement, editorElement, sync };
+  return { rowsElement, editorElement, setScope, getScope, getSelectedTrack, sync };
 }
