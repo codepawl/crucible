@@ -129,3 +129,11 @@ test('node and work limits count list items', () => {
   assert.throws(() => evaluateField(fifty, context(250_000)), /work limit/);
   assert.throws(() => compileField({ list: Array.from({ length: 65 }, () => 1) }), /list operands must be a bounded dense array/);
 });
+
+test('nested matrix items read each index and matrix once per element, so the work stays linear in nodes', () => {
+  let nested = 0;
+  for (let level = 0; level < 4; level++) nested = { determinant: [{ item: [{ list: [{ compose: [[1, 2, 3]] }] }, nested] }] };
+  const started = performance.now();
+  assert.deepEqual(evaluate(nested, 1000).slice(0, 2), [1, 1]);
+  assert.ok(performance.now() - started < 1000, 'four nested matrix items over 1000 elements must not multiply their work by 16 per level');
+});

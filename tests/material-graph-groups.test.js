@@ -153,3 +153,37 @@ test('definitions are checked: output types, names and reading an input outside 
   assert.throws(() => expandNodeGroups({ nodeGroups: { ok: { outputs: { result: { type: 'number', node: { input: 'missing' } } } } }, roughness: { group: { name: 'ok' } } }), /group input "missing" does not exist/);
   assert.throws(() => expandNodeGroups({ nodeGroups: { ok: { outputs: { result: { type: 'number', node: 0 } } } }, roughness: { group: { name: 'ok', speed: 1 } } }), /group has no field "speed"/);
 });
+
+const WIDE_NUMBER_GROUPS = Object.fromEntries([1, 2, 3, 4].map(level => {
+  const spread = { add: Array.from({ length: 28 }, () => ({ input: 'value' })) };
+  const body = level < 4 ? { group: { name: `level${level + 1}`, inputs: { value: spread } } } : spread;
+  return [`level${level}`, { inputs: { value: NUMBER_INPUT }, outputs: { result: { type: 'number', node: body } } }];
+}));
+
+test('every read of a group input counts against the expanded node limit', () => {
+  const graph = { nodeGroups: WIDE_NUMBER_GROUPS, roughness: { group: { name: 'level1', inputs: { value: 0.5 } } } };
+  assert.throws(() => expandNodeGroups(graph), /expand to more than 1024 nodes/);
+});
+
+test('a default is expanded and counted like a given input, and cannot leak a group or input node', () => {
+  const defaulted = defaultNode => ({
+    nodeGroups: { holder: { inputs: { value: { type: 'number', default: defaultNode } }, outputs: { result: { type: 'number', node: { mul: [{ input: 'value' }, 2] } } } } },
+    roughness: { group: { name: 'holder' } },
+  });
+  assert.deepEqual(expandNodeGroups(defaulted({ add: [1, 2] })).roughness, { mul: [{ add: [1, 2] }, 2] });
+  assert.throws(() => expandNodeGroups(defaulted({ input: 'missing' })), /only works inside a group body/);
+  assert.throws(() => expandNodeGroups(defaulted({ group: { name: 'holder' } })), /nest deeper/);
+  const huge = { add: Array.from({ length: 63 }, (_, index) => ({ add: [index, index] })) };
+  assert.throws(() => expandNodeGroups({
+    nodeGroups: { ...defaulted(huge).nodeGroups },
+    roughness: { add: Array.from({ length: 12 }, () => ({ group: { name: 'holder' } })) },
+  }), /expand to more than 1024 nodes/);
+});
+
+test('group names that match Object.prototype members are unknown groups', () => {
+  const nodeGroups = { g: { inputs: { a: NUMBER_INPUT }, outputs: { r: { type: 'number', node: { input: 'a' } } } } };
+  for (const name of ['constructor', 'toString', '__proto__']) {
+    assert.throws(() => expandNodeGroups({ nodeGroups, roughness: { group: { name: 'g', inputs: { a: { group: { name } } } } } }), /unknown group/);
+    assert.throws(() => expandNodeGroups({ nodeGroups, roughness: { group: { name } } }), /unknown group/);
+  }
+});
