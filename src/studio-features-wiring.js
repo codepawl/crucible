@@ -259,7 +259,7 @@ export async function exportStudioImage({
         output,
         frames: options.turntableFrames,
         angleDegrees: options.turntableAngle,
-        captureFrame: () => capturePngDataUrl(),
+        captureFrame: capturePngDataUrl,
       });
       const manifest = new TextEncoder().encode(JSON.stringify(turntable, null, 2));
       const fileName = `${baseName}-turntable.json`;
@@ -278,7 +278,7 @@ export async function exportStudioImage({
         output,
         fps: options.videoFps,
         durationSeconds: options.videoDuration,
-        captureFrame: () => capturePngDataUrl(),
+        captureFrame: capturePngDataUrl,
       });
       const payload = video.bytes ?? new TextEncoder().encode(JSON.stringify(video, null, 2));
       const fileName = video.bytes ? `${baseName}.mp4` : `${baseName}-frames.json`;
@@ -366,7 +366,11 @@ export function attachShellCommandBridge({ documentReference, handlers, onError 
       return;
     }
     event.preventDefault?.();
-    Promise.resolve(handlers[command](event.detail)).catch(onError);
+    try {
+      Promise.resolve(handlers[command](event.detail)).catch(onError);
+    } catch (error) {
+      onError(error);
+    }
   };
   documentReference.addEventListener('crucible-shell:command', onShellCommand);
   return {

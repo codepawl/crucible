@@ -498,11 +498,49 @@ function environmentRow(field, label, control, kind, section, extra = {}) {
 }
 
 function volumeFogRow(field, label, control, extra = {}) {
+  const { fallback, ...rest } = extra;
   return {
     id: `volumeFog.${field}`, label, control, section: 'atmosphere', appliesTo: ['world'],
+    ...(fallback !== undefined ? { read: environment => volumeFogOf(environment)[field] ?? fallback } : {}),
     write: value => ({ volumeFog: { [field]: value } }),
-    ...extra,
+    ...rest,
   };
+}
+
+function skyRow(field, label, control, fallback, extra = {}) {
+  return environmentRow(`sky.${field}`, label, control, 'world', 'world', {
+    subgroup: 'physicalSky',
+    enabledWhen: isPhysicalSkyEnabled,
+    read: environment => (field === 'sunDisc' ? physicalSkyOf(environment)?.sunDisc !== false : physicalSkyOf(environment)?.[field] ?? fallback),
+    write: (value, environment) => patchPhysicalSky(environment, { [field]: value }),
+    ...extra,
+  });
+}
+
+function cloudRow(field, label, control, fallback, extra = {}) {
+  const { integer = false, ...rest } = extra;
+  return environmentRow(`sky.clouds.${field}`, label, control, 'world', 'world', {
+    subgroup: 'skyClouds',
+    enabledWhen: hasSkyClouds,
+    read: environment => (field === 'shadows' ? skyCloudsOf(environment)?.shadows === true : skyCloudsOf(environment)?.[field] ?? fallback),
+    write: (value, environment) => patchSkyClouds(environment, { [field]: integer ? Math.round(value) : value }),
+    ...rest,
+  });
+}
+
+function hasRain(environment) {
+  return Boolean(environment.rain);
+}
+
+function rainRow(field, label, control, fallback, extra = {}) {
+  const { integer = false, ...rest } = extra;
+  return environmentRow(`rain.${field}`, label, control, 'world', 'world', {
+    subgroup: 'wetness',
+    enabledWhen: hasRain,
+    read: environment => (field === 'splashes' ? environment.rain?.splashes !== false : environment.rain?.[field] ?? fallback),
+    write: (value, environment) => ({ rain: { ...(environment.rain ?? {}), [field]: integer ? Math.round(value) : value } }),
+    ...rest,
+  });
 }
 
 function volumeFogOf(environment) {
@@ -562,48 +600,13 @@ const WORLD_ROWS = [
     read: activePhysicalSkyPreset,
     write: value => (value ? { sky: { type: 'physical', preset: value } } : { sky: { type: 'physical' } }),
   }),
-  environmentRow('sky.sunElevation', 'Sun elevation', 'slider', 'world', 'world', {
-    subgroup: 'physicalSky', unit: '°', min: -90, max: 90, step: 1,
-    enabledWhen: isPhysicalSkyEnabled,
-    read: environment => physicalSkyOf(environment)?.sunElevation ?? 45,
-    write: (value, environment) => patchPhysicalSky(environment, { sunElevation: value }),
-  }),
-  environmentRow('sky.sunRotation', 'Sun rotation', 'slider', 'world', 'world', {
-    subgroup: 'physicalSky', unit: '°', min: -360, max: 360, step: 1,
-    enabledWhen: isPhysicalSkyEnabled,
-    read: environment => physicalSkyOf(environment)?.sunRotation ?? 0,
-    write: (value, environment) => patchPhysicalSky(environment, { sunRotation: value }),
-  }),
-  environmentRow('sky.turbidity', 'Turbidity', 'slider', 'world', 'world', {
-    subgroup: 'physicalSky', min: 1, max: 10, step: 0.1,
-    enabledWhen: isPhysicalSkyEnabled,
-    read: environment => physicalSkyOf(environment)?.turbidity ?? 3,
-    write: (value, environment) => patchPhysicalSky(environment, { turbidity: value }),
-  }),
-  environmentRow('sky.groundAlbedo', 'Ground albedo', 'slider', 'world', 'world', {
-    subgroup: 'physicalSky', min: 0, max: 1, step: 0.02,
-    enabledWhen: isPhysicalSkyEnabled,
-    read: environment => physicalSkyOf(environment)?.groundAlbedo ?? 0.3,
-    write: (value, environment) => patchPhysicalSky(environment, { groundAlbedo: value }),
-  }),
-  environmentRow('sky.aerialPerspective', 'Aerial haze', 'slider', 'world', 'world', {
-    subgroup: 'physicalSky', min: 0, max: 4, step: 0.05,
-    enabledWhen: isPhysicalSkyEnabled,
-    read: environment => physicalSkyOf(environment)?.aerialPerspective ?? 1,
-    write: (value, environment) => patchPhysicalSky(environment, { aerialPerspective: value }),
-  }),
-  environmentRow('sky.ozone', 'Ozone', 'slider', 'world', 'world', {
-    subgroup: 'physicalSky', min: 0, max: 10, step: 0.1,
-    enabledWhen: isPhysicalSkyEnabled,
-    read: environment => physicalSkyOf(environment)?.ozone ?? 1,
-    write: (value, environment) => patchPhysicalSky(environment, { ozone: value }),
-  }),
-  environmentRow('sky.sunDisc', 'Sun disc', 'toggle', 'world', 'world', {
-    subgroup: 'physicalSky',
-    enabledWhen: isPhysicalSkyEnabled,
-    read: environment => physicalSkyOf(environment)?.sunDisc !== false,
-    write: (value, environment) => patchPhysicalSky(environment, { sunDisc: value }),
-  }),
+  skyRow('sunElevation', 'Sun elevation', 'slider', 45, { unit: '°', min: -90, max: 90, step: 1 }),
+  skyRow('sunRotation', 'Sun rotation', 'slider', 0, { unit: '°', min: -360, max: 360, step: 1 }),
+  skyRow('turbidity', 'Turbidity', 'slider', 3, { min: 1, max: 10, step: 0.1 }),
+  skyRow('groundAlbedo', 'Ground albedo', 'slider', 0.3, { min: 0, max: 1, step: 0.02 }),
+  skyRow('aerialPerspective', 'Aerial haze', 'slider', 1, { min: 0, max: 4, step: 0.05 }),
+  skyRow('ozone', 'Ozone', 'slider', 1, { min: 0, max: 10, step: 0.1 }),
+  skyRow('sunDisc', 'Sun disc', 'toggle', true),
   environmentRow('sky.clockTime', 'Solar hour', 'number', 'world', 'world', {
     subgroup: 'physicalSky', name: 'Sky solar hour', min: 0, max: 24, step: 0.25, clearable: true, offValue: 12,
     enabledWhen: isPhysicalSkyEnabled,
@@ -621,60 +624,15 @@ const WORLD_ROWS = [
     read: hasSkyClouds,
     write: (value, environment) => (value ? patchSkyClouds(environment, {}) : patchPhysicalSky(environment, { clouds: null })),
   }),
-  environmentRow('sky.clouds.type', 'Cloud type', 'select', 'world', 'world', {
-    subgroup: 'skyClouds', choices: CLOUD_TYPE_CHOICES,
-    enabledWhen: hasSkyClouds,
-    read: environment => skyCloudsOf(environment)?.type ?? 'cumulus',
-    write: (value, environment) => patchSkyClouds(environment, { type: value }),
-  }),
-  environmentRow('sky.clouds.coverage', 'Coverage', 'slider', 'world', 'world', {
-    subgroup: 'skyClouds', name: 'Cloud coverage', min: 0, max: 1, step: 0.02,
-    enabledWhen: hasSkyClouds,
-    read: environment => skyCloudsOf(environment)?.coverage ?? 0.48,
-    write: (value, environment) => patchSkyClouds(environment, { coverage: value }),
-  }),
-  environmentRow('sky.clouds.altitude', 'Altitude', 'number', 'world', 'world', {
-    subgroup: 'skyClouds', name: 'Cloud altitude', unit: 'm', min: 100, max: 20000, step: 50,
-    enabledWhen: hasSkyClouds,
-    read: environment => skyCloudsOf(environment)?.altitude ?? 1500,
-    write: (value, environment) => patchSkyClouds(environment, { altitude: value }),
-  }),
-  environmentRow('sky.clouds.thickness', 'Thickness', 'number', 'world', 'world', {
-    subgroup: 'skyClouds', name: 'Cloud thickness', unit: 'm', min: 50, max: 10000, step: 50,
-    enabledWhen: hasSkyClouds,
-    read: environment => skyCloudsOf(environment)?.thickness ?? 950,
-    write: (value, environment) => patchSkyClouds(environment, { thickness: value }),
-  }),
-  environmentRow('sky.clouds.density', 'Cloud density', 'slider', 'world', 'world', {
-    subgroup: 'skyClouds', min: 0, max: 4, step: 0.05,
-    enabledWhen: hasSkyClouds,
-    read: environment => skyCloudsOf(environment)?.density ?? 0.75,
-    write: (value, environment) => patchSkyClouds(environment, { density: value }),
-  }),
-  environmentRow('sky.clouds.wind', 'Cloud wind', 'vector', 'world', 'world', {
-    subgroup: 'skyClouds', axes: 2, min: -200, max: 200, step: 1,
-    enabledWhen: hasSkyClouds,
-    read: environment => skyCloudsOf(environment)?.wind ?? [0, 0],
-    write: (value, environment) => patchSkyClouds(environment, { wind: value }),
-  }),
-  environmentRow('sky.clouds.seed', 'Cloud seed', 'number', 'world', 'world', {
-    subgroup: 'skyClouds', min: 0, max: 0x7fffffff, step: 1,
-    enabledWhen: hasSkyClouds,
-    read: environment => skyCloudsOf(environment)?.seed ?? 1,
-    write: (value, environment) => patchSkyClouds(environment, { seed: Math.round(value) }),
-  }),
-  environmentRow('sky.clouds.time', 'Cloud time', 'number', 'world', 'world', {
-    subgroup: 'skyClouds', min: -1e6, max: 1e6, step: 0.5,
-    enabledWhen: hasSkyClouds,
-    read: environment => skyCloudsOf(environment)?.time ?? 0,
-    write: (value, environment) => patchSkyClouds(environment, { time: value }),
-  }),
-  environmentRow('sky.clouds.shadows', 'Cloud shadows', 'toggle', 'world', 'world', {
-    subgroup: 'skyClouds',
-    enabledWhen: hasSkyClouds,
-    read: environment => skyCloudsOf(environment)?.shadows === true,
-    write: (value, environment) => patchSkyClouds(environment, { shadows: value }),
-  }),
+  cloudRow('type', 'Cloud type', 'select', 'cumulus', { choices: CLOUD_TYPE_CHOICES }),
+  cloudRow('coverage', 'Coverage', 'slider', 0.48, { name: 'Cloud coverage', min: 0, max: 1, step: 0.02 }),
+  cloudRow('altitude', 'Altitude', 'number', 1500, { name: 'Cloud altitude', unit: 'm', min: 100, max: 20000, step: 50 }),
+  cloudRow('thickness', 'Thickness', 'number', 950, { name: 'Cloud thickness', unit: 'm', min: 50, max: 10000, step: 50 }),
+  cloudRow('density', 'Cloud density', 'slider', 0.75, { min: 0, max: 4, step: 0.05 }),
+  cloudRow('wind', 'Cloud wind', 'vector', [0, 0], { axes: 2, min: -200, max: 200, step: 1 }),
+  cloudRow('seed', 'Cloud seed', 'number', 1, { min: 0, max: 0x7fffffff, step: 1, integer: true }),
+  cloudRow('time', 'Cloud time', 'number', 0, { min: -1e6, max: 1e6, step: 0.5 }),
+  cloudRow('shadows', 'Cloud shadows', 'toggle', false),
   environmentRow('wetness', 'Wetness', 'slider', 'world', 'world', {
     subgroup: 'wetness', min: 0, max: 1, step: 0.02,
     read: environment => environment.wetness ?? 0,
@@ -700,65 +658,43 @@ const WORLD_ROWS = [
   environmentRow('rain.enabled', 'Rain', 'toggle', 'world', 'world', {
     subgroup: 'wetness',
     preparation: value => (value ? { environment: { rain: { intensity: 0.6 } } } : null),
-    read: environment => Boolean(environment.rain),
+    read: hasRain,
     write: value => ({ rain: value ? { intensity: 0.6 } : null }),
   }),
-  environmentRow('rain.intensity', 'Rain intensity', 'slider', 'world', 'world', {
-    subgroup: 'wetness', min: 0, max: 1, step: 0.02,
-    enabledWhen: environment => Boolean(environment.rain),
-    read: environment => environment.rain?.intensity ?? 0.6,
-    write: (value, environment) => ({ rain: { ...(environment.rain ?? {}), intensity: value } }),
-  }),
-  environmentRow('rain.density', 'Rain density', 'number', 'world', 'world', {
-    subgroup: 'wetness', min: 100, max: 6000, step: 100,
-    enabledWhen: environment => Boolean(environment.rain),
-    read: environment => environment.rain?.density ?? 2400,
-    write: (value, environment) => ({ rain: { ...(environment.rain ?? {}), density: Math.round(value) } }),
-  }),
-  environmentRow('rain.speed', 'Rain speed', 'number', 'world', 'world', {
-    subgroup: 'wetness', min: 2, max: 40, step: 0.5,
-    enabledWhen: environment => Boolean(environment.rain),
-    read: environment => environment.rain?.speed ?? 16,
-    write: (value, environment) => ({ rain: { ...(environment.rain ?? {}), speed: value } }),
-  }),
-  environmentRow('rain.splashes', 'Rain splashes', 'toggle', 'world', 'world', {
-    subgroup: 'wetness',
-    enabledWhen: environment => Boolean(environment.rain),
-    read: environment => environment.rain?.splashes !== false,
-    write: (value, environment) => ({ rain: { ...(environment.rain ?? {}), splashes: value } }),
-  }),
+  rainRow('intensity', 'Rain intensity', 'slider', 0.6, { min: 0, max: 1, step: 0.02 }),
+  rainRow('density', 'Rain density', 'number', 2400, { min: 100, max: 6000, step: 100, integer: true }),
+  rainRow('speed', 'Rain speed', 'number', 16, { min: 2, max: 40, step: 0.5 }),
+  rainRow('splashes', 'Rain splashes', 'toggle', true),
   environmentRow('fogDensity', 'Density', 'slider', 'world', 'atmosphere', {
     name: 'Fog density', min: 0, max: 0.1, step: 0.002, read: environment => environment.fogDensity ?? 0 }),
   environmentRow('fogColor', 'Color', 'colour', 'world', 'atmosphere', {
     name: 'Fog color', read: environment => environment.fogColor ?? DEFAULT_LIGHT_COLOR }),
-  volumeFogRow('density', 'Volume density', 'number', {
-    min: 0, max: 10, step: 0.01, motionProperty: 'volumeFogDensity', read: environment => volumeFogOf(environment).density ?? 0,
-  }),
-  volumeFogRow('color', 'Volume color', 'colour', { read: environment => volumeFogOf(environment).color ?? DEFAULT_LIGHT_COLOR }),
-  volumeFogRow('anisotropy', 'Anisotropy', 'slider', { min: -0.9, max: 0.9, step: 0.05, read: environment => volumeFogOf(environment).anisotropy ?? 0.3 }),
-  volumeFogRow('steps', 'Steps', 'number', { name: 'Volume steps', min: 8, max: 48, step: 1, read: environment => volumeFogOf(environment).steps ?? 16 }),
-  volumeFogRow('noiseAmount', 'Noise amount', 'slider', { min: 0, max: 1, step: 0.05, read: environment => volumeFogOf(environment).noiseAmount ?? 0.5 }),
-  volumeFogRow('noiseScale', 'Noise scale', 'number', { unit: 'm', min: 0.001, max: 100, step: 0.05, read: environment => volumeFogOf(environment).noiseScale ?? 0.3 }),
-  volumeFogRow('maxDistance', 'Volume distance', 'number', { unit: 'm', min: 0.01, max: 1e4, step: 1, read: environment => volumeFogOf(environment).maxDistance ?? 100 }),
-  volumeFogRow('minimum', 'Bounds min', 'vector', { subgroup: 'volumeDetail', name: 'Volume bounds min', unit: 'm', min: -1e5, max: 1e5, step: 1, read: environment => volumeFogOf(environment).minimum ?? [-100, 0, -100] }),
-  volumeFogRow('maximum', 'Bounds max', 'vector', { subgroup: 'volumeDetail', name: 'Volume bounds max', unit: 'm', min: -1e5, max: 1e5, step: 1, read: environment => volumeFogOf(environment).maximum ?? [100, 20, 100] }),
-  volumeFogRow('ambient', 'Volume ambient', 'colour', { subgroup: 'volumeDetail', read: environment => volumeFogOf(environment).ambient ?? [0.03, 0.035, 0.04] }),
-  volumeFogRow('drift', 'Volume drift', 'vector', { subgroup: 'volumeDetail', min: -100, max: 100, step: 0.05, read: environment => volumeFogOf(environment).drift ?? [0.03, 0, 0] }),
-  volumeFogRow('heightFalloff', 'Height falloff', 'number', { subgroup: 'volumeDetail', min: 0, max: 1e5, step: 0.05, read: environment => volumeFogOf(environment).heightFalloff ?? 0 }),
-  volumeFogRow('shadowAmbient', 'Shadow ambient', 'slider', { subgroup: 'volumeDetail', min: 0, max: 1, step: 0.02, read: environment => volumeFogOf(environment).shadowAmbient ?? 0.25 }),
-  volumeFogRow('detailOctaves', 'Detail octaves', 'number', { subgroup: 'volumeDetail', min: 1, max: 3, step: 1, read: environment => volumeFogOf(environment).detailOctaves ?? 1 }),
-  volumeFogRow('detailAmount', 'Detail amount', 'slider', { subgroup: 'volumeDetail', min: 0, max: 1, step: 0.05, read: environment => volumeFogOf(environment).detailAmount ?? 0.5 }),
-  volumeFogRow('warp', 'Volume warp', 'slider', { subgroup: 'volumeDetail', min: 0, max: 4, step: 0.05, read: environment => volumeFogOf(environment).warp ?? 0 }),
-  volumeFogRow('contrast', 'Volume contrast', 'slider', { subgroup: 'volumeDetail', min: 0, max: 4, step: 0.05, read: environment => volumeFogOf(environment).contrast ?? 1 }),
-  volumeFogRow('profileSoftness', 'Profile softness', 'slider', { subgroup: 'volumeDetail', min: 0, max: 0.95, step: 0.05, read: environment => volumeFogOf(environment).profileSoftness ?? 0.5 }),
-  volumeFogRow('keyScattering', 'Key scattering', 'number', { subgroup: 'volumeDetail', min: 0, max: 10, step: 0.1, read: environment => volumeFogOf(environment).keyScattering ?? 1 }),
-  volumeFogRow('scatterOctaves', 'Scatter octaves', 'number', { subgroup: 'volumeDetail', min: 1, max: 4, step: 1, read: environment => volumeFogOf(environment).scatterOctaves ?? 1 }),
-  volumeFogRow('multiScatter', 'Multi scatter', 'slider', { subgroup: 'volumeDetail', min: 0, max: 1, step: 0.05, read: environment => volumeFogOf(environment).multiScatter ?? 0.5 }),
-  volumeFogRow('multiExtinction', 'Multi extinction', 'slider', { subgroup: 'volumeDetail', min: 0, max: 1, step: 0.05, read: environment => volumeFogOf(environment).multiExtinction ?? 0.5 }),
-  volumeFogRow('multiAnisotropy', 'Multi anisotropy', 'slider', { subgroup: 'volumeDetail', min: 0, max: 1, step: 0.05, read: environment => volumeFogOf(environment).multiAnisotropy ?? 0.5 }),
-  volumeFogRow('keyTransmittance', 'Key transmit', 'slider', { subgroup: 'volumeDetail', min: 0, max: 1, step: 0.05, read: environment => volumeFogOf(environment).keyTransmittance ?? 0 }),
-  volumeFogRow('surfaceTransmittance', 'Surface transmit', 'slider', { subgroup: 'volumeDetail', min: 0, max: 1, step: 0.05, read: environment => volumeFogOf(environment).surfaceTransmittance ?? 0 }),
-  volumeFogRow('beamRadius', 'Beam radius', 'number', { subgroup: 'volumeDetail', unit: 'm', min: 0, max: 20, step: 0.1, read: environment => volumeFogOf(environment).beamRadius ?? 0 }),
+  volumeFogRow('density', 'Volume density', 'number', { min: 0, max: 10, step: 0.01, motionProperty: 'volumeFogDensity', fallback: 0 }),
+  volumeFogRow('color', 'Volume color', 'colour', { fallback: DEFAULT_LIGHT_COLOR }),
+  volumeFogRow('anisotropy', 'Anisotropy', 'slider', { min: -0.9, max: 0.9, step: 0.05, fallback: 0.3 }),
+  volumeFogRow('steps', 'Steps', 'number', { name: 'Volume steps', min: 8, max: 48, step: 1, fallback: 16 }),
+  volumeFogRow('noiseAmount', 'Noise amount', 'slider', { min: 0, max: 1, step: 0.05, fallback: 0.5 }),
+  volumeFogRow('noiseScale', 'Noise scale', 'number', { unit: 'm', min: 0.001, max: 100, step: 0.05, fallback: 0.3 }),
+  volumeFogRow('maxDistance', 'Volume distance', 'number', { unit: 'm', min: 0.01, max: 1e4, step: 1, fallback: 100 }),
+  volumeFogRow('minimum', 'Bounds min', 'vector', { subgroup: 'volumeDetail', name: 'Volume bounds min', unit: 'm', min: -1e5, max: 1e5, step: 1, fallback: [-100, 0, -100] }),
+  volumeFogRow('maximum', 'Bounds max', 'vector', { subgroup: 'volumeDetail', name: 'Volume bounds max', unit: 'm', min: -1e5, max: 1e5, step: 1, fallback: [100, 20, 100] }),
+  volumeFogRow('ambient', 'Volume ambient', 'colour', { subgroup: 'volumeDetail', fallback: [0.03, 0.035, 0.04] }),
+  volumeFogRow('drift', 'Volume drift', 'vector', { subgroup: 'volumeDetail', min: -100, max: 100, step: 0.05, fallback: [0.03, 0, 0] }),
+  volumeFogRow('heightFalloff', 'Height falloff', 'number', { subgroup: 'volumeDetail', min: 0, max: 1e5, step: 0.05, fallback: 0 }),
+  volumeFogRow('shadowAmbient', 'Shadow ambient', 'slider', { subgroup: 'volumeDetail', min: 0, max: 1, step: 0.02, fallback: 0.25 }),
+  volumeFogRow('detailOctaves', 'Detail octaves', 'number', { subgroup: 'volumeDetail', min: 1, max: 3, step: 1, fallback: 1 }),
+  volumeFogRow('detailAmount', 'Detail amount', 'slider', { subgroup: 'volumeDetail', min: 0, max: 1, step: 0.05, fallback: 0.5 }),
+  volumeFogRow('warp', 'Volume warp', 'slider', { subgroup: 'volumeDetail', min: 0, max: 4, step: 0.05, fallback: 0 }),
+  volumeFogRow('contrast', 'Volume contrast', 'slider', { subgroup: 'volumeDetail', min: 0, max: 4, step: 0.05, fallback: 1 }),
+  volumeFogRow('profileSoftness', 'Profile softness', 'slider', { subgroup: 'volumeDetail', min: 0, max: 0.95, step: 0.05, fallback: 0.5 }),
+  volumeFogRow('keyScattering', 'Key scattering', 'number', { subgroup: 'volumeDetail', min: 0, max: 10, step: 0.1, fallback: 1 }),
+  volumeFogRow('scatterOctaves', 'Scatter octaves', 'number', { subgroup: 'volumeDetail', min: 1, max: 4, step: 1, fallback: 1 }),
+  volumeFogRow('multiScatter', 'Multi scatter', 'slider', { subgroup: 'volumeDetail', min: 0, max: 1, step: 0.05, fallback: 0.5 }),
+  volumeFogRow('multiExtinction', 'Multi extinction', 'slider', { subgroup: 'volumeDetail', min: 0, max: 1, step: 0.05, fallback: 0.5 }),
+  volumeFogRow('multiAnisotropy', 'Multi anisotropy', 'slider', { subgroup: 'volumeDetail', min: 0, max: 1, step: 0.05, fallback: 0.5 }),
+  volumeFogRow('keyTransmittance', 'Key transmit', 'slider', { subgroup: 'volumeDetail', min: 0, max: 1, step: 0.05, fallback: 0 }),
+  volumeFogRow('surfaceTransmittance', 'Surface transmit', 'slider', { subgroup: 'volumeDetail', min: 0, max: 1, step: 0.05, fallback: 0 }),
+  volumeFogRow('beamRadius', 'Beam radius', 'number', { subgroup: 'volumeDetail', unit: 'm', min: 0, max: 20, step: 0.1, fallback: 0 }),
 ];
 
 const QUALITY_ROWS = [

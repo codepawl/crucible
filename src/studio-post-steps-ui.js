@@ -122,328 +122,163 @@ function compositeWithKeyMode(stageValue, mode) {
   return base;
 }
 
+function directField({ fallback, integer = false, ...rest }) {
+  const hasFallback = fallback !== undefined;
+  return Object.freeze({
+    ...rest,
+    read: stage => (hasFallback ? stage[rest.id] ?? fallback : stage[rest.id]),
+    write: (stage, value) => ({ ...stage, [rest.id]: integer ? Math.round(value) : value }),
+  });
+}
+
+function compositeKeyField({ mode, subKey, fallback, ...rest }) {
+  return Object.freeze({
+    ...rest,
+    visibleWhen: stage => compositeKeyMode(stage) === mode,
+    read: stage => (mode === 'luma' && subKey === 'invert' ? stage.key?.luma?.invert === true : stage.key?.[mode]?.[subKey] ?? fallback),
+    write: (stage, value) => ({ ...stage, key: { [mode]: { ...stage.key[mode], [subKey]: value } } }),
+  });
+}
+
+function firstSourceField({ prop, fallback, visibleShape, ...rest }) {
+  const key = prop ?? rest.id;
+  const hasFallback = fallback !== undefined;
+  return Object.freeze({
+    ...rest,
+    ...(visibleShape ? { visibleWhen: stage => stage[0].shape === visibleShape } : {}),
+    read: stage => (hasFallback ? stage[0][key] ?? fallback : stage[0][key]),
+    write: (stage, value) => replaceFirstSource(stage, { ...stage[0], [key]: value }),
+  });
+}
+
+function stageDefinition(id, label, defaultConfig, fields) {
+  return Object.freeze({
+    id,
+    label,
+    defaultValue: () => structuredClone(defaultConfig),
+    fields: Object.freeze(fields),
+  });
+}
+
 /** Declarative schema for all 11 stages of src/post-steps.js. */
 export const POST_STAGE_DEFINITIONS = Object.freeze([
-  Object.freeze({
-    id: 'colorBalance',
-    label: 'Color balance',
-    defaultValue: () => ({ lift: [0, 0, 0], gamma: [1, 1, 1], gain: [1, 1, 1] }),
-    fields: Object.freeze([
-      Object.freeze({ id: 'lift', label: 'Lift', control: 'vector', min: -1, max: 1, step: 0.02, read: stage => stage.lift, write: (stage, value) => ({ ...stage, lift: value }) }),
-      Object.freeze({ id: 'gamma', label: 'Gamma', control: 'vector', min: 0.1, max: 4, step: 0.02, read: stage => stage.gamma, write: (stage, value) => ({ ...stage, gamma: value }) }),
-      Object.freeze({ id: 'gain', label: 'Gain', control: 'vector', min: 0, max: 4, step: 0.02, read: stage => stage.gain, write: (stage, value) => ({ ...stage, gain: value }) }),
-    ]),
-  }),
-  Object.freeze({
-    id: 'colorCorrection',
-    label: 'Color correction',
-    defaultValue: () => ({ brightness: 0, contrast: 0, saturation: 0, tint: [1, 1, 1] }),
-    fields: Object.freeze([
-      Object.freeze({ id: 'brightness', label: 'Brightness', control: 'slider', min: -1, max: 1, step: 0.02, read: stage => stage.brightness, write: (stage, value) => ({ ...stage, brightness: value }) }),
-      Object.freeze({ id: 'contrast', label: 'Contrast', control: 'slider', min: -1, max: 1, step: 0.02, read: stage => stage.contrast, write: (stage, value) => ({ ...stage, contrast: value }) }),
-      Object.freeze({ id: 'saturation', label: 'Saturation', control: 'slider', min: -1, max: 1, step: 0.02, read: stage => stage.saturation, write: (stage, value) => ({ ...stage, saturation: value }) }),
-      Object.freeze({ id: 'tint', label: 'Tint', control: 'colour', read: stage => stage.tint, write: (stage, value) => ({ ...stage, tint: value }) }),
-    ]),
-  }),
-  Object.freeze({
-    id: 'sunRays',
-    label: 'Sun rays',
-    defaultValue: () => ({ intensity: 0.25, spread: 0.8 }),
-    fields: Object.freeze([
-      Object.freeze({ id: 'intensity', label: 'Intensity', control: 'slider', min: 0, max: 4, step: 0.05, read: stage => stage.intensity, write: (stage, value) => ({ ...stage, intensity: value }) }),
-      Object.freeze({ id: 'spread', label: 'Spread', control: 'slider', min: 0, max: 1, step: 0.02, read: stage => stage.spread, write: (stage, value) => ({ ...stage, spread: value }) }),
-    ]),
-  }),
-  Object.freeze({
-    id: 'glare',
-    label: 'Glare',
-    defaultValue: () => ({ streaks: 0.3, count: 4, angle: 0, fogGlow: 0.15, threshold: 1, size: 0.15 }),
-    fields: Object.freeze([
-      Object.freeze({ id: 'streaks', label: 'Streaks', control: 'slider', min: 0, max: 1, step: 0.02, read: stage => stage.streaks, write: (stage, value) => ({ ...stage, streaks: value }) }),
-      Object.freeze({ id: 'count', label: 'Arms', control: 'number', min: 1, max: 8, step: 1, integer: true, read: stage => stage.count, write: (stage, value) => ({ ...stage, count: Math.round(value) }) }),
-      Object.freeze({ id: 'angle', label: 'Angle', control: 'slider', unit: '°', min: -360, max: 360, step: 1, read: stage => stage.angle, write: (stage, value) => ({ ...stage, angle: value }) }),
-      Object.freeze({ id: 'fogGlow', label: 'Fog glow', control: 'slider', min: 0, max: 1, step: 0.02, read: stage => stage.fogGlow, write: (stage, value) => ({ ...stage, fogGlow: value }) }),
-      Object.freeze({ id: 'threshold', label: 'Threshold', control: 'number', min: 0, max: 10, step: 0.05, read: stage => stage.threshold, write: (stage, value) => ({ ...stage, threshold: value }) }),
-      Object.freeze({ id: 'size', label: 'Size', control: 'slider', min: 0.01, max: 1, step: 0.01, read: stage => stage.size, write: (stage, value) => ({ ...stage, size: value }) }),
-    ]),
-  }),
-  Object.freeze({
-    id: 'lensDistortion',
-    label: 'Lens distortion',
-    defaultValue: () => ({ distortion: 0.05, dispersion: 0.1 }),
-    fields: Object.freeze([
-      Object.freeze({ id: 'distortion', label: 'Distortion', control: 'slider', min: -1, max: 1, step: 0.02, read: stage => stage.distortion, write: (stage, value) => ({ ...stage, distortion: value }) }),
-      Object.freeze({ id: 'dispersion', label: 'Dispersion', control: 'slider', min: 0, max: 1, step: 0.02, read: stage => stage.dispersion, write: (stage, value) => ({ ...stage, dispersion: value }) }),
-    ]),
-  }),
-  Object.freeze({
-    id: 'stylize',
-    label: 'Stylize',
-    defaultValue: () => ({ sharpen: 0.35 }),
-    fields: Object.freeze([
-      Object.freeze({ id: 'sharpen', label: 'Sharpen', control: 'slider', min: 0, max: 2, step: 0.05, read: stage => stage.sharpen ?? 0, write: (stage, value) => ({ ...stage, sharpen: value }) }),
-      Object.freeze({ id: 'kuwahara', label: 'Kuwahara', control: 'number', min: 0, max: 8, step: 1, integer: true, read: stage => stage.kuwahara ?? 0, write: (stage, value) => ({ ...stage, kuwahara: Math.round(value) }) }),
-      Object.freeze({ id: 'posterize', label: 'Posterize', control: 'number', min: 0, max: 256, step: 1, integer: true, read: stage => stage.posterize ?? 0, write: (stage, value) => ({ ...stage, posterize: Math.round(value) }) }),
-      Object.freeze({ id: 'pixelate', label: 'Pixelate', control: 'number', min: 0, max: 64, step: 1, integer: true, read: stage => stage.pixelate ?? 0, write: (stage, value) => ({ ...stage, pixelate: Math.round(value) }) }),
-    ]),
-  }),
-  Object.freeze({
-    id: 'composite',
-    label: 'Composite',
-    defaultValue: () => ({ background: { color: [0.05, 0.08, 0.14] } }),
-    fields: Object.freeze([
-      Object.freeze({
-        id: 'backgroundColor',
-        label: 'Backdrop',
-        control: 'colour',
-        read: stage => stage.background.color ?? stage.background.top,
-        write: (stage, value) => ({ ...stage, background: { color: value } }),
-      }),
-      Object.freeze({
-        id: 'keyMode',
-        label: 'Key mode',
-        control: 'select',
-        choices: COMPOSITE_KEY_MODES.map(mode => ({ value: mode, label: choiceDisplayLabel(mode) })),
-        read: compositeKeyMode,
-        write: compositeWithKeyMode,
-      }),
-      Object.freeze({
-        id: 'chromaColor',
-        label: 'Chroma color',
-        control: 'colour',
-        visibleWhen: stage => compositeKeyMode(stage) === 'chroma',
-        read: stage => stage.key?.chroma?.color ?? [0, 0.8, 0],
-        write: (stage, value) => ({ ...stage, key: { chroma: { ...stage.key.chroma, color: value } } }),
-      }),
-      Object.freeze({
-        id: 'chromaTolerance',
-        label: 'Tolerance',
-        control: 'slider',
-        min: 0, max: 1, step: 0.02,
-        visibleWhen: stage => compositeKeyMode(stage) === 'chroma',
-        read: stage => stage.key?.chroma?.tolerance ?? 0.3,
-        write: (stage, value) => ({ ...stage, key: { chroma: { ...stage.key.chroma, tolerance: value } } }),
-      }),
-      Object.freeze({
-        id: 'chromaSoftness',
-        label: 'Softness',
-        control: 'slider',
-        min: 0, max: 1, step: 0.02,
-        visibleWhen: stage => compositeKeyMode(stage) === 'chroma',
-        read: stage => stage.key?.chroma?.softness ?? 0.1,
-        write: (stage, value) => ({ ...stage, key: { chroma: { ...stage.key.chroma, softness: value } } }),
-      }),
-      Object.freeze({
-        id: 'lumaLow',
-        label: 'Luma low',
-        control: 'number',
-        min: 0, max: 9.9, step: 0.05,
-        visibleWhen: stage => compositeKeyMode(stage) === 'luma',
-        read: stage => stage.key?.luma?.low ?? 0,
-        write: (stage, value) => ({ ...stage, key: { luma: { ...stage.key.luma, low: value } } }),
-      }),
-      Object.freeze({
-        id: 'lumaHigh',
-        label: 'Luma high',
-        control: 'number',
-        min: 0.05, max: 10, step: 0.05,
-        visibleWhen: stage => compositeKeyMode(stage) === 'luma',
-        read: stage => stage.key?.luma?.high ?? 0.5,
-        write: (stage, value) => ({ ...stage, key: { luma: { ...stage.key.luma, high: value } } }),
-      }),
-      Object.freeze({
-        id: 'lumaInvert',
-        label: 'Invert key',
-        control: 'toggle',
-        visibleWhen: stage => compositeKeyMode(stage) === 'luma',
-        read: stage => stage.key?.luma?.invert === true,
-        write: (stage, value) => ({ ...stage, key: { luma: { ...stage.key.luma, invert: value } } }),
-      }),
-    ]),
-  }),
-  Object.freeze({
-    id: 'localToneMapping',
-    label: 'Local tone map',
-    defaultValue: () => ({ strength: 0.4, highlightContrast: 0.6, shadowContrast: 0.6, detail: 1, blurRadius: 0.08, midtoneRange: 1.5 }),
-    fields: Object.freeze([
-      Object.freeze({ id: 'strength', label: 'Strength', control: 'slider', min: 0, max: 1, step: 0.02, read: stage => stage.strength, write: (stage, value) => ({ ...stage, strength: value }) }),
-      Object.freeze({ id: 'highlightContrast', label: 'Highlights', control: 'slider', min: 0, max: 1, step: 0.02, read: stage => stage.highlightContrast, write: (stage, value) => ({ ...stage, highlightContrast: value }) }),
-      Object.freeze({ id: 'shadowContrast', label: 'Shadows', control: 'slider', min: 0, max: 1, step: 0.02, read: stage => stage.shadowContrast, write: (stage, value) => ({ ...stage, shadowContrast: value }) }),
-      Object.freeze({ id: 'detail', label: 'Detail', control: 'slider', min: 0, max: 2, step: 0.05, read: stage => stage.detail, write: (stage, value) => ({ ...stage, detail: value }) }),
-      Object.freeze({ id: 'blurRadius', label: 'Blur radius', control: 'slider', min: 0.01, max: 0.25, step: 0.01, read: stage => stage.blurRadius, write: (stage, value) => ({ ...stage, blurRadius: value }) }),
-      Object.freeze({ id: 'midtoneRange', label: 'Midtone range', control: 'slider', min: 0, max: 4, step: 0.1, read: stage => stage.midtoneRange, write: (stage, value) => ({ ...stage, midtoneRange: value }) }),
-    ]),
-  }),
-  Object.freeze({
-    id: 'autoExposure',
-    label: 'Auto exposure',
-    defaultValue: () => ({ metering: 'average', key: 0.18, minimum: 0.25, maximum: 4, speed: 1.5 }),
-    fields: Object.freeze([
-      Object.freeze({ id: 'metering', label: 'Metering', control: 'select', choices: METERING_MODES.map(mode => ({ value: mode, label: choiceDisplayLabel(mode) })), read: stage => stage.metering, write: (stage, value) => ({ ...stage, metering: value }) }),
-      Object.freeze({ id: 'key', label: 'Target key', control: 'slider', min: 0.01, max: 1, step: 0.01, read: stage => stage.key, write: (stage, value) => ({ ...stage, key: value }) }),
-      Object.freeze({ id: 'minimum', label: 'Min exposure', control: 'number', min: 0.01, max: 16, step: 0.05, read: stage => stage.minimum, write: (stage, value) => ({ ...stage, minimum: value }) }),
-      Object.freeze({ id: 'maximum', label: 'Max exposure', control: 'number', min: 0.01, max: 16, step: 0.1, read: stage => stage.maximum, write: (stage, value) => ({ ...stage, maximum: value }) }),
-      Object.freeze({ id: 'speed', label: 'Speed', control: 'number', min: 0.01, max: 100, step: 0.1, read: stage => stage.speed, write: (stage, value) => ({ ...stage, speed: value }) }),
-    ]),
-  }),
-  Object.freeze({
-    id: 'distortion',
-    label: 'Air distortion',
-    defaultValue: () => [defaultRingDistortion()],
-    fields: Object.freeze([
-      Object.freeze({
-        id: 'shape',
-        label: 'Shape',
-        control: 'select',
-        choices: DISTORTION_SHAPES.map(shape => ({ value: shape, label: choiceDisplayLabel(shape) })),
-        read: stage => stage[0].shape,
-        write: (stage, value) => {
-          const current = stage[0];
-          const next = value === 'haze'
-            ? { ...defaultHazeDistortion(), centre: current.centre, time: current.time }
-            : { ...defaultRingDistortion(), centre: current.centre, time: current.time };
-          return replaceFirstSource(stage, next);
-        },
-      }),
-      Object.freeze({
-        id: 'centre',
-        label: 'Centre',
-        control: 'vector',
-        min: -1e5, max: 1e5, step: 0.1,
-        read: stage => stage[0].centre,
-        write: (stage, value) => replaceFirstSource(stage, { ...stage[0], centre: value }),
-      }),
-      Object.freeze({
-        id: 'strength',
-        label: 'Strength',
-        control: 'slider',
-        min: 0, max: 1, step: 0.02,
-        read: stage => stage[0].strength,
-        write: (stage, value) => replaceFirstSource(stage, { ...stage[0], strength: value }),
-      }),
-      Object.freeze({
-        id: 'speed',
-        label: 'Ring speed',
-        control: 'number',
-        min: 0, max: 10000, step: 1,
-        visibleWhen: stage => stage[0].shape === 'ring',
-        read: stage => stage[0].speed ?? 40,
-        write: (stage, value) => replaceFirstSource(stage, { ...stage[0], speed: value }),
-      }),
-      Object.freeze({
-        id: 'thickness',
-        label: 'Thickness',
-        control: 'number',
-        min: 0.01, max: 1000, step: 0.1,
-        visibleWhen: stage => stage[0].shape === 'ring',
-        read: stage => stage[0].thickness ?? 1.5,
-        write: (stage, value) => replaceFirstSource(stage, { ...stage[0], thickness: value }),
-      }),
-      Object.freeze({
-        id: 'region',
-        label: 'Haze region',
-        control: 'select',
-        choices: HAZE_REGIONS.map(region => ({ value: region, label: choiceDisplayLabel(region) })),
-        visibleWhen: stage => stage[0].shape === 'haze',
-        read: stage => stage[0].region ?? 'box',
-        write: (stage, value) => replaceFirstSource(stage, { ...stage[0], region: value }),
-      }),
-      Object.freeze({
-        id: 'size',
-        label: 'Haze size',
-        control: 'vector',
-        min: 0.01, max: 1000, step: 0.1,
-        visibleWhen: stage => stage[0].shape === 'haze',
-        read: stage => stage[0].size ?? [2, 2, 2],
-        write: (stage, value) => replaceFirstSource(stage, { ...stage[0], size: value }),
-      }),
-      Object.freeze({
-        id: 'noiseScale',
-        label: 'Noise scale',
-        control: 'number',
-        min: 0.01, max: 100, step: 0.1,
-        visibleWhen: stage => stage[0].shape === 'haze',
-        read: stage => stage[0].noiseScale ?? 1.5,
-        write: (stage, value) => replaceFirstSource(stage, { ...stage[0], noiseScale: value }),
-      }),
-    ]),
-  }),
-  Object.freeze({
-    id: 'flash',
-    label: 'Air flash',
-    defaultValue: () => [defaultFlashSource()],
-    fields: Object.freeze([
-      Object.freeze({
-        id: 'centre',
-        label: 'Centre',
-        control: 'vector',
-        min: -1e5, max: 1e5, step: 0.1,
-        read: stage => stage[0].centre,
-        write: (stage, value) => replaceFirstSource(stage, { ...stage[0], centre: value }),
-      }),
-      Object.freeze({
-        id: 'intensity',
-        label: 'Intensity',
-        control: 'number',
-        min: 0, max: 1000, step: 0.25,
-        read: stage => stage[0].intensity,
-        write: (stage, value) => replaceFirstSource(stage, { ...stage[0], intensity: value }),
-      }),
-      Object.freeze({
-        id: 'color',
-        label: 'Color',
-        control: 'colour',
-        read: stage => stage[0].color,
-        write: (stage, value) => replaceFirstSource(stage, { ...stage[0], color: value }),
-      }),
-      Object.freeze({
-        id: 'radius',
-        label: 'Radius',
-        control: 'number',
-        min: 0.01, max: 1e5, step: 1,
-        read: stage => stage[0].radius,
-        write: (stage, value) => replaceFirstSource(stage, { ...stage[0], radius: value }),
-      }),
-      Object.freeze({
-        id: 'attack',
-        label: 'Attack',
-        control: 'number',
-        min: 0, max: 60, step: 0.01,
-        read: stage => stage[0].attack,
-        write: (stage, value) => replaceFirstSource(stage, { ...stage[0], attack: value }),
-      }),
-      Object.freeze({
-        id: 'decay',
-        label: 'Decay',
-        control: 'number',
-        min: 0.01, max: 60, step: 0.05,
-        read: stage => stage[0].decay,
-        write: (stage, value) => replaceFirstSource(stage, { ...stage[0], decay: value }),
-      }),
-      Object.freeze({
-        id: 'ambient',
-        label: 'Ambient',
-        control: 'slider',
-        min: 0, max: 0.5, step: 0.02,
-        read: stage => stage[0].ambient,
-        write: (stage, value) => replaceFirstSource(stage, { ...stage[0], ambient: value }),
-      }),
-    ]),
-  }),
+  stageDefinition('colorBalance', 'Color balance', { lift: [0, 0, 0], gamma: [1, 1, 1], gain: [1, 1, 1] }, [
+    directField({ id: 'lift', label: 'Lift', control: 'vector', min: -1, max: 1, step: 0.02 }),
+    directField({ id: 'gamma', label: 'Gamma', control: 'vector', min: 0.1, max: 4, step: 0.02 }),
+    directField({ id: 'gain', label: 'Gain', control: 'vector', min: 0, max: 4, step: 0.02 }),
+  ]),
+  stageDefinition('colorCorrection', 'Color correction', { brightness: 0, contrast: 0, saturation: 0, tint: [1, 1, 1] }, [
+    directField({ id: 'brightness', label: 'Brightness', control: 'slider', min: -1, max: 1, step: 0.02 }),
+    directField({ id: 'contrast', label: 'Contrast', control: 'slider', min: -1, max: 1, step: 0.02 }),
+    directField({ id: 'saturation', label: 'Saturation', control: 'slider', min: -1, max: 1, step: 0.02 }),
+    directField({ id: 'tint', label: 'Tint', control: 'colour' }),
+  ]),
+  stageDefinition('sunRays', 'Sun rays', { intensity: 0.25, spread: 0.8 }, [
+    directField({ id: 'intensity', label: 'Intensity', control: 'slider', min: 0, max: 4, step: 0.05 }),
+    directField({ id: 'spread', label: 'Spread', control: 'slider', min: 0, max: 1, step: 0.02 }),
+  ]),
+  stageDefinition('glare', 'Glare', { streaks: 0.3, count: 4, angle: 0, fogGlow: 0.15, threshold: 1, size: 0.15 }, [
+    directField({ id: 'streaks', label: 'Streaks', control: 'slider', min: 0, max: 1, step: 0.02 }),
+    directField({ id: 'count', label: 'Arms', control: 'number', min: 1, max: 8, step: 1, integer: true }),
+    directField({ id: 'angle', label: 'Angle', control: 'slider', unit: '°', min: -360, max: 360, step: 1 }),
+    directField({ id: 'fogGlow', label: 'Fog glow', control: 'slider', min: 0, max: 1, step: 0.02 }),
+    directField({ id: 'threshold', label: 'Threshold', control: 'number', min: 0, max: 10, step: 0.05 }),
+    directField({ id: 'size', label: 'Size', control: 'slider', min: 0.01, max: 1, step: 0.01 }),
+  ]),
+  stageDefinition('lensDistortion', 'Lens distortion', { distortion: 0.05, dispersion: 0.1 }, [
+    directField({ id: 'distortion', label: 'Distortion', control: 'slider', min: -1, max: 1, step: 0.02 }),
+    directField({ id: 'dispersion', label: 'Dispersion', control: 'slider', min: 0, max: 1, step: 0.02 }),
+  ]),
+  stageDefinition('stylize', 'Stylize', { sharpen: 0.35 }, [
+    directField({ id: 'sharpen', label: 'Sharpen', control: 'slider', min: 0, max: 2, step: 0.05, fallback: 0 }),
+    directField({ id: 'kuwahara', label: 'Kuwahara', control: 'number', min: 0, max: 8, step: 1, integer: true, fallback: 0 }),
+    directField({ id: 'posterize', label: 'Posterize', control: 'number', min: 0, max: 256, step: 1, integer: true, fallback: 0 }),
+    directField({ id: 'pixelate', label: 'Pixelate', control: 'number', min: 0, max: 64, step: 1, integer: true, fallback: 0 }),
+  ]),
+  stageDefinition('composite', 'Composite', { background: { color: [0.05, 0.08, 0.14] } }, [
+    Object.freeze({
+      id: 'backgroundColor',
+      label: 'Backdrop',
+      control: 'colour',
+      read: stage => stage.background.color ?? stage.background.top,
+      write: (stage, value) => ({ ...stage, background: { color: value } }),
+    }),
+    Object.freeze({
+      id: 'keyMode',
+      label: 'Key mode',
+      control: 'select',
+      choices: COMPOSITE_KEY_MODES.map(mode => ({ value: mode, label: choiceDisplayLabel(mode) })),
+      read: compositeKeyMode,
+      write: compositeWithKeyMode,
+    }),
+    compositeKeyField({ id: 'chromaColor', mode: 'chroma', subKey: 'color', label: 'Chroma color', control: 'colour', fallback: [0, 0.8, 0] }),
+    compositeKeyField({ id: 'chromaTolerance', mode: 'chroma', subKey: 'tolerance', label: 'Tolerance', control: 'slider', min: 0, max: 1, step: 0.02, fallback: 0.3 }),
+    compositeKeyField({ id: 'chromaSoftness', mode: 'chroma', subKey: 'softness', label: 'Softness', control: 'slider', min: 0, max: 1, step: 0.02, fallback: 0.1 }),
+    compositeKeyField({ id: 'lumaLow', mode: 'luma', subKey: 'low', label: 'Luma low', control: 'number', min: 0, max: 9.9, step: 0.05, fallback: 0 }),
+    compositeKeyField({ id: 'lumaHigh', mode: 'luma', subKey: 'high', label: 'Luma high', control: 'number', min: 0.05, max: 10, step: 0.05, fallback: 0.5 }),
+    compositeKeyField({ id: 'lumaInvert', mode: 'luma', subKey: 'invert', label: 'Invert key', control: 'toggle', fallback: false }),
+  ]),
+  stageDefinition('localToneMapping', 'Local tone map', { strength: 0.4, highlightContrast: 0.6, shadowContrast: 0.6, detail: 1, blurRadius: 0.08, midtoneRange: 1.5 }, [
+    directField({ id: 'strength', label: 'Strength', control: 'slider', min: 0, max: 1, step: 0.02 }),
+    directField({ id: 'highlightContrast', label: 'Highlights', control: 'slider', min: 0, max: 1, step: 0.02 }),
+    directField({ id: 'shadowContrast', label: 'Shadows', control: 'slider', min: 0, max: 1, step: 0.02 }),
+    directField({ id: 'detail', label: 'Detail', control: 'slider', min: 0, max: 2, step: 0.05 }),
+    directField({ id: 'blurRadius', label: 'Blur radius', control: 'slider', min: 0.01, max: 0.25, step: 0.01 }),
+    directField({ id: 'midtoneRange', label: 'Midtone range', control: 'slider', min: 0, max: 4, step: 0.1 }),
+  ]),
+  stageDefinition('autoExposure', 'Auto exposure', { metering: 'average', key: 0.18, minimum: 0.25, maximum: 4, speed: 1.5 }, [
+    directField({ id: 'metering', label: 'Metering', control: 'select', choices: METERING_MODES.map(mode => ({ value: mode, label: choiceDisplayLabel(mode) })) }),
+    directField({ id: 'key', label: 'Target key', control: 'slider', min: 0.01, max: 1, step: 0.01 }),
+    directField({ id: 'minimum', label: 'Min exposure', control: 'number', min: 0.01, max: 16, step: 0.05 }),
+    directField({ id: 'maximum', label: 'Max exposure', control: 'number', min: 0.01, max: 16, step: 0.1 }),
+    directField({ id: 'speed', label: 'Speed', control: 'number', min: 0.01, max: 100, step: 0.1 }),
+  ]),
+  stageDefinition('distortion', 'Air distortion', [defaultRingDistortion()], [
+    Object.freeze({
+      id: 'shape',
+      label: 'Shape',
+      control: 'select',
+      choices: DISTORTION_SHAPES.map(shape => ({ value: shape, label: choiceDisplayLabel(shape) })),
+      read: stage => stage[0].shape,
+      write: (stage, value) => {
+        const current = stage[0];
+        const next = value === 'haze'
+          ? { ...defaultHazeDistortion(), centre: current.centre, time: current.time }
+          : { ...defaultRingDistortion(), centre: current.centre, time: current.time };
+        return replaceFirstSource(stage, next);
+      },
+    }),
+    firstSourceField({ id: 'centre', label: 'Centre', control: 'vector', min: -1e5, max: 1e5, step: 0.1 }),
+    firstSourceField({ id: 'strength', label: 'Strength', control: 'slider', min: 0, max: 1, step: 0.02 }),
+    firstSourceField({ id: 'speed', label: 'Ring speed', control: 'number', min: 0, max: 10000, step: 1, visibleShape: 'ring', fallback: 40 }),
+    firstSourceField({ id: 'thickness', label: 'Thickness', control: 'number', min: 0.01, max: 1000, step: 0.1, visibleShape: 'ring', fallback: 1.5 }),
+    firstSourceField({ id: 'region', label: 'Haze region', control: 'select', choices: HAZE_REGIONS.map(region => ({ value: region, label: choiceDisplayLabel(region) })), visibleShape: 'haze', fallback: 'box' }),
+    firstSourceField({ id: 'size', label: 'Haze size', control: 'vector', min: 0.01, max: 1000, step: 0.1, visibleShape: 'haze', fallback: [2, 2, 2] }),
+    firstSourceField({ id: 'noiseScale', label: 'Noise scale', control: 'number', min: 0.01, max: 100, step: 0.1, visibleShape: 'haze', fallback: 1.5 }),
+  ]),
+  stageDefinition('flash', 'Air flash', [defaultFlashSource()], [
+    firstSourceField({ id: 'centre', label: 'Centre', control: 'vector', min: -1e5, max: 1e5, step: 0.1 }),
+    firstSourceField({ id: 'intensity', label: 'Intensity', control: 'number', min: 0, max: 1000, step: 0.25 }),
+    firstSourceField({ id: 'color', label: 'Color', control: 'colour' }),
+    firstSourceField({ id: 'radius', label: 'Radius', control: 'number', min: 0.01, max: 1e5, step: 1 }),
+    firstSourceField({ id: 'attack', label: 'Attack', control: 'number', min: 0, max: 60, step: 0.01 }),
+    firstSourceField({ id: 'decay', label: 'Decay', control: 'number', min: 0.01, max: 60, step: 0.05 }),
+    firstSourceField({ id: 'ambient', label: 'Ambient', control: 'slider', min: 0, max: 0.5, step: 0.02 }),
+  ]),
 ]);
 
 /** Declarative schema for Line Art (environment.lines in src/line-art.js). */
 export const LINE_ART_FIELD_DEFINITIONS = Object.freeze([
-  Object.freeze({ id: 'width', label: 'Width', control: 'slider', unit: 'px', min: 0.25, max: 16, step: 0.25, read: lines => lines.width, write: (lines, value) => ({ ...lines, width: value }) }),
-  Object.freeze({ id: 'color', label: 'Color', control: 'colour', read: lines => lines.color, write: (lines, value) => ({ ...lines, color: value }) }),
-  Object.freeze({ id: 'boundaries', label: 'Boundaries', control: 'toggle', read: lines => lines.boundaries, write: (lines, value) => ({ ...lines, boundaries: value }) }),
-  Object.freeze({ id: 'creaseAngle', label: 'Crease angle', control: 'slider', unit: '°', min: 0, max: 180, step: 1, read: lines => lines.creaseAngle, write: (lines, value) => ({ ...lines, creaseAngle: value }) }),
-  Object.freeze({ id: 'depthJump', label: 'Depth jump', control: 'slider', min: 0, max: 10, step: 0.02, read: lines => lines.depthJump, write: (lines, value) => ({ ...lines, depthJump: value }) }),
-  Object.freeze({ id: 'toon', label: 'Toon bands', control: 'number', min: 0, max: 8, step: 1, integer: true, read: lines => lines.toon, write: (lines, value) => ({ ...lines, toon: Math.round(value) }) }),
-  Object.freeze({ id: 'colorMode', label: 'Color mode', control: 'select', choices: LINE_COLOR_MODES.map(mode => ({ value: mode, label: choiceDisplayLabel(mode) })), read: lines => lines.colorMode, write: (lines, value) => ({ ...lines, colorMode: value }) }),
-  Object.freeze({ id: 'darkenFactor', label: 'Darken factor', control: 'slider', min: 0, max: 1, step: 0.02, visibleWhen: lines => lines.colorMode === 'darken', read: lines => lines.darkenFactor, write: (lines, value) => ({ ...lines, darkenFactor: value }) }),
-  Object.freeze({ id: 'silhouetteSide', label: 'Silhouette', control: 'select', choices: LINE_SILHOUETTE_SIDES.map(side => ({ value: side, label: choiceDisplayLabel(side) })), read: lines => lines.silhouetteSide, write: (lines, value) => ({ ...lines, silhouetteSide: value }) }),
-  Object.freeze({ id: 'convexHighlight', label: 'Convex lift', control: 'slider', min: 0, max: 4, step: 0.05, read: lines => lines.convexHighlight, write: (lines, value) => ({ ...lines, convexHighlight: value }) }),
+  directField({ id: 'width', label: 'Width', control: 'slider', unit: 'px', min: 0.25, max: 16, step: 0.25 }),
+  directField({ id: 'color', label: 'Color', control: 'colour' }),
+  directField({ id: 'boundaries', label: 'Boundaries', control: 'toggle' }),
+  directField({ id: 'creaseAngle', label: 'Crease angle', control: 'slider', unit: '°', min: 0, max: 180, step: 1 }),
+  directField({ id: 'depthJump', label: 'Depth jump', control: 'slider', min: 0, max: 10, step: 0.02 }),
+  directField({ id: 'toon', label: 'Toon bands', control: 'number', min: 0, max: 8, step: 1, integer: true }),
+  directField({ id: 'colorMode', label: 'Color mode', control: 'select', choices: LINE_COLOR_MODES.map(mode => ({ value: mode, label: choiceDisplayLabel(mode) })) }),
+  directField({ id: 'darkenFactor', label: 'Darken factor', control: 'slider', min: 0, max: 1, step: 0.02, visibleWhen: lines => lines.colorMode === 'darken' }),
+  directField({ id: 'silhouetteSide', label: 'Silhouette', control: 'select', choices: LINE_SILHOUETTE_SIDES.map(side => ({ value: side, label: choiceDisplayLabel(side) })) }),
+  directField({ id: 'convexHighlight', label: 'Convex lift', control: 'slider', min: 0, max: 4, step: 0.05 }),
 ]);
 
 /** Default environment.lines object when enabling Line Art. */

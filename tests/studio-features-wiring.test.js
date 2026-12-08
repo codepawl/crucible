@@ -8,6 +8,7 @@ import { registeredStudioTabs } from '../src/studio-registry.js';
 import { createStudio, createStudioController } from '../src/studio.js';
 import { createStudioCatalog } from '../src/studio-catalog.js';
 import { STUDIO_IMPORT_ACCEPT as IMPORT_MODULE_ACCEPT } from '../src/studio-import.js';
+import { createMeshMenus } from '../src/studio-mesh-menus.js';
 import {
   STUDIO_IMPORT_ACCEPT,
   attachShellCommandBridge,
@@ -450,9 +451,115 @@ test('attachShellCommandBridge dispatches commands, handles errors and disposes 
   await Promise.resolve();
   assert.deepEqual(errors, ['shell err']);
 
+  // Default onError handler path
+  const defaultErrBridge = attachShellCommandBridge({
+    documentReference: dom.document,
+    handlers: { 'fail.default': () => { throw new Error('ignored'); } },
+  });
+  dispatch(dom.document, 'crucible-shell:command', { detail: { command: 'fail.default' } });
+  defaultErrBridge.dispose();
+
   bridge.dispose();
   dispatch(dom.document, 'crucible-shell:command', { detail: { command: 'file.new' } });
   assert.deepEqual(calls, ['file.new']);
+});
+
+test('createMeshMenus drives tools, topology operations, submenus and null-editor guard', testContext => {
+  const dom = installStudioDom();
+  testContext.after(() => dom.uninstall());
+  const startedTools = [];
+  const calls = [];
+  let topologyCount = 0;
+  let separatedCount = 0;
+  let openPopover = null;
+  let activeEditor = {
+    mode: 'vertex',
+    selectionCentre: [0, 1, 0],
+    deleteFaces: () => calls.push('deleteFaces'),
+    deleteLoose: () => calls.push('deleteLoose'),
+    dissolve: kind => calls.push(`dissolve:${kind}`),
+    merge: kind => calls.push(`merge:${kind}`),
+    mergeByDistance: () => calls.push('mergeByDistance'),
+    symmetrize: spec => calls.push(`symmetrize:${spec.axis}:${spec.keep}`),
+    makeFace: () => calls.push('makeFace'),
+    connectVerts: () => calls.push('connectVerts'),
+    rip: () => calls.push('rip'),
+    fill: () => calls.push('fill'),
+    gridFill: () => calls.push('gridFill'),
+    bridge: () => calls.push('bridge'),
+    subdivide: () => calls.push('subdivide'),
+    toggleCrease: () => calls.push('toggleCrease'),
+    toggleEdgeMark: kind => calls.push(`toggleEdgeMark:${kind}`),
+    recalcNormals: () => calls.push('recalcNormals'),
+    flipNormals: () => calls.push('flipNormals'),
+  };
+  const createMenuPopover = (id, ...items) => {
+    const popover = dom.document.createElement('div');
+    popover.id = id;
+    popover.getBoundingClientRect = () => ({ left: 10, top: 20, width: openPopover === popover ? 100 : 0 });
+    popover.matches = selector => selector === ':popover-open' && openPopover === popover;
+    popover.append(...items);
+    return popover;
+  };
+  const createMenuItem = (label, shortcut, onClick) => {
+    const button = dom.document.createElement('button');
+    button.type = 'button';
+    button.textContent = label;
+    button.dataset.shortcut = shortcut;
+    button.addEventListener('click', onClick);
+    return button;
+  };
+  const menus = createMeshMenus({
+    createMenuPopover,
+    createMenuItem,
+    controller: { projectWorldPoint: () => ({ x: 50, y: 60 }) },
+    getCanvas: () => ({ getBoundingClientRect: () => VIEWPORT_BOX }),
+    openPopoverAt: popover => { openPopover = popover; },
+    getMeshEditor: () => activeEditor,
+    separateMeshSelection: () => { separatedCount += 1; },
+    onStartTool: tool => startedTools.push(tool),
+    onTopologyApplied: () => { topologyCount += 1; },
+  });
+
+  menus.openMeshMenu(menus.meshToolsPopover);
+  assert.equal(menus.isOpen(), true);
+  menus.meshToolsPopover.dispatchEvent(Object.assign(new Event('beforetoggle'), { newState: 'closed' }));
+  // Trigger openSubmenu branch via openToolsAt bounds fallback and no-point fallback
+  openPopover = menus.meshToolsPopover;
+  const subButtons = menus.meshToolsPopover.querySelectorAll('button');
+  for (const button of subButtons) {
+    button.click();
+  }
+  assert.deepEqual(startedTools, ['rotate', 'scale', 'extrudeIndividual', 'insetIndividual', 'bevel', 'bevelVertices', 'loopCut', 'slide', 'knife']);
+  menus.openToolsAt(120, 140);
+  for (const popover of [menus.separatePopover, menus.meshDeletePopover, menus.meshMergePopover, menus.meshSymmetrizePopover]) {
+    for (const button of popover.querySelectorAll('button')) {
+      button.click();
+    }
+  }
+  assert.equal(separatedCount, 1);
+  assert.ok(calls.includes('deleteFaces'));
+  assert.ok(calls.includes('dissolve:edges'));
+  assert.ok(calls.includes('merge:center'));
+  assert.ok(calls.includes('mergeByDistance'));
+  assert.ok(calls.includes('symmetrize:x:positive'));
+  assert.ok(calls.includes('makeFace'));
+  assert.ok(calls.includes('connectVerts'));
+  assert.ok(calls.includes('rip'));
+  assert.ok(calls.includes('gridFill'));
+  assert.ok(calls.includes('toggleEdgeMark:seam'));
+  assert.ok(calls.includes('flipNormals'));
+  assert.ok(topologyCount >= 18);
+
+  // Null editor guard + openSubmenu fallback when tools popover closed & no lastMenuPoint
+  activeEditor = null;
+  openPopover = null;
+  menus.meshToolsPopover.dispatchEvent(Object.assign(new Event('beforetoggle'), { newState: 'closed' }));
+  subButtons.find(button => button.textContent.startsWith('Merge')).click();
+  menus.meshDeletePopover.querySelectorAll('button')[0].click();
+  assert.equal(menus.isOpen(), true);
+  openPopover = { matches: () => { throw new Error('bad selector'); } };
+  assert.equal(menus.isOpen(), false);
 });
 
 test('createStudio end-to-end wires generators, PBR panel, Edit Mode R/S, timeline controls, AOV pass, dither, bake and shell commands', async testContext => {
@@ -525,4 +632,10 @@ test('createStudio end-to-end wires generators, PBR panel, Edit Mode R/S, timeli
   dispatch(dom.document, 'crucible-shell:command', { detail: { command: 'bake.open' } });
   const bakePopover = root.querySelector('.crucible-studio-bake-popover');
   assert.ok(bakePopover && !bakePopover.hidden);
+
+  // Exercise remaining desktop shell bridge commands
+  for (const command of ['edit.preferences', 'help.quickSetup', 'help.shortcuts', 'render.image', 'render.pathTrace', 'render.video', 'bake.lightmap']) {
+    const evt = dispatch(dom.document, 'crucible-shell:command', { detail: { command } });
+    assert.equal(evt.defaultPrevented, true);
+  }
 });
