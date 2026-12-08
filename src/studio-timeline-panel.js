@@ -332,7 +332,24 @@ export function createTimelinePanel({
     { className: 'crucible-studio-motion-section', attributes: { 'aria-label': 'NLA Clip Layers' } },
     createElement(documentReference, 'div', { className: 'crucible-studio-motion-section-head', textContent: 'NLA Clip Layers' }),
     nlaListElement,
-    createElement(documentReference, 'div', { className: 'crucible-studio-motion-add' }, nlaClipInput, nlaWeightInput, nlaBlendSelect, nlaAddButton),
+    createElement(
+      documentReference,
+      'div',
+      { className: 'crucible-studio-motion-add' },
+      createElement(documentReference, 'label', { className: 'crucible-studio-timeline-group' },
+        createElement(documentReference, 'span', { className: 'crucible-studio-timeline-label', textContent: 'Start' }),
+        nlaClipInput,
+      ),
+      createElement(documentReference, 'label', { className: 'crucible-studio-timeline-group' },
+        createElement(documentReference, 'span', { className: 'crucible-studio-timeline-label', textContent: 'Weight' }),
+        nlaWeightInput,
+      ),
+      createElement(documentReference, 'label', { className: 'crucible-studio-timeline-group' },
+        createElement(documentReference, 'span', { className: 'crucible-studio-timeline-label', textContent: 'Blend' }),
+        nlaBlendSelect,
+      ),
+      nlaAddButton,
+    ),
   );
 
   const constraintListElement = createElement(documentReference, 'div', { className: 'crucible-studio-motion-list' });

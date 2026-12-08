@@ -636,9 +636,9 @@ test('Post Steps UI toggles and edits all 11 post stages, Line Art, and .cube LU
     dispatch(doc, control, eventType);
   };
 
-  setStageInput('Color balance Lift X', 0.15, 'change');
-  setStageInput('Color balance Gamma X', 1.2, 'change');
-  setStageInput('Color balance Gain X', 1.1, 'change');
+  setStageInput('Color balance Lift R', 0.15, 'change');
+  setStageInput('Color balance Gamma R', 1.2, 'change');
+  setStageInput('Color balance Gain R', 1.1, 'change');
   await dom.settle();
   assert.equal(controller.exportRecipe().effects.colorBalance.lift[0], 0.15);
 

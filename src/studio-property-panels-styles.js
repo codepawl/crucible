@@ -600,18 +600,19 @@ export const STUDIO_PROPERTY_PANELS_CSS = `/* The Properties card: a column of t
 }
 .crucible-studio-prop > input[type="range"]::-webkit-slider-thumb {
   inline-size: var(--studio-range-thumb);
-  block-size: 28px;
-  margin-block-start: 0;
+  block-size: 3px;
+  margin-block-start: 25px;
   border: 0;
   border-radius: 0;
-  background: var(--studio-muted);
+  background: color-mix(in srgb, var(--studio-text) 45%, transparent);
 }
 .crucible-studio-prop > input[type="range"]::-moz-range-thumb {
   inline-size: var(--studio-range-thumb);
-  block-size: 28px;
+  block-size: 3px;
+  margin-block-start: 25px;
   border: 0;
   border-radius: 0;
-  background: var(--studio-muted);
+  background: color-mix(in srgb, var(--studio-text) 45%, transparent);
 }
 .crucible-studio-prop > input[type="range"]:is(:hover, :active, :focus-visible):not(:disabled)::-webkit-slider-thumb { background: var(--studio-text); box-shadow: none; transform: none; }
 .crucible-studio-prop > input[type="range"]:is(:hover, :active, :focus-visible):not(:disabled)::-moz-range-thumb { background: var(--studio-text); box-shadow: none; transform: none; }
@@ -621,6 +622,8 @@ export const STUDIO_PROPERTY_PANELS_CSS = `/* The Properties card: a column of t
   outline-offset: -1px;
 }
 .crucible-studio-prop[data-control="slider"] > output {
+  position: relative;
+  z-index: 1;
   grid-column: 2;
   grid-row: 1;
   justify-self: end;

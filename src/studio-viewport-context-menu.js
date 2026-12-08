@@ -1,6 +1,7 @@
 import { popoverOpeningStyle } from './studio-popover-motion.js';
 import { addModifier, modifierMenuGroups, modifierRefusalOf } from './studio-modifier-panel.js';
 import { createSubmenuRow, fillCascadeMenu, wireMenuKeyboard } from './studio-cascade-menu.js';
+import { loadMeshBooleans, meshBooleansLoaded } from './agent-scene-modules.js';
 
 export { createSubmenuRow, wireMenuKeyboard };
 
@@ -30,13 +31,25 @@ export function selectForContextMenu(controller, pixelX, pixelY) {
 export function createViewportContextMenus({ createMenuPopover, createMenuItem, controller, announce, announceError, openPopoverAtMenuPoint, getAddPopover, onPaste, onShowAll }) {
   function chooseModifier(operation, title) {
     const nodeId = controller.selectedNodeId;
-    try {
-      addModifier(controller, nodeId, operation);
-    } catch (error) {
-      announceError(error.message);
+    const applySelected = () => {
+      try {
+        addModifier(controller, nodeId, operation);
+      } catch (error) {
+        announceError(error.message);
+        return;
+      }
+      announce(`${title} added`);
+    };
+    if (operation === 'boolean' && !meshBooleansLoaded()) {
+      const refusal = modifierRefusalOf(controller, nodeId);
+      if (refusal) {
+        announceError(refusal);
+        return;
+      }
+      loadMeshBooleans().then(applySelected, error => announceError(error?.message ?? String(error)));
       return;
     }
-    announce(`${title} added`);
+    applySelected();
   }
 
   // The modifiers are too many for one list beside the viewport, so each group of the tab's menu is a row with its list beside it.

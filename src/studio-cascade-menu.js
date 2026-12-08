@@ -65,7 +65,7 @@ const SUBMENU_WINDOW_MARGIN = 8;
  * the Right arrow opens it too, for touch and keys; Left or Escape goes back to the row. `rows` are menu buttons
  * (`createMenuItem`); choosing one closes the whole menu, like any other row.
  */
-export function createSubmenuRow({ documentReference, createMenuItem, createIcon, label, icon, rows }) {
+export function createSubmenuRow({ documentReference, createMenuItem, createIcon, label, icon, rows, sections = null }) {
   const wrapper = documentReference.createElement('div');
   wrapper.className = 'crucible-studio-submenu';
   wrapper.dataset.open = 'false';
@@ -73,7 +73,23 @@ export function createSubmenuRow({ documentReference, createMenuItem, createIcon
   list.className = 'crucible-studio-submenu-list';
   list.setAttribute('role', 'menu');
   list.setAttribute('aria-label', label);
-  list.append(...rows);
+  if (sections) {
+    let lastSection = '';
+    rows.forEach((row, index) => {
+      const sectionTitle = sections[index];
+      if (sectionTitle && sectionTitle !== lastSection) {
+        lastSection = sectionTitle;
+        const heading = documentReference.createElement('div');
+        heading.className = 'crucible-studio-menu-group-title';
+        heading.setAttribute('role', 'presentation');
+        heading.textContent = sectionTitle;
+        list.append(heading);
+      }
+      list.append(row);
+    });
+  } else {
+    list.append(...rows);
+  }
 
   function placeList() {
     const box = wrapper.getBoundingClientRect?.();
@@ -174,7 +190,15 @@ export function fillCascadeMenu(menu, { documentReference, createMenuItem, group
   searchRow.append(createMenuIcon(documentReference, 'search'), search);
   const categories = groups.map(group => (group.entries.length === 1
     ? rowOf(group.entries[0])
-    : createSubmenuRow({ documentReference, createMenuItem, createIcon, label: group.title, icon: group.icon, rows: group.entries.map(rowOf) })));
+    : createSubmenuRow({
+      documentReference,
+      createMenuItem,
+      createIcon,
+      label: group.title,
+      icon: group.icon,
+      rows: group.entries.map(rowOf),
+      sections: group.entries.some(entry => entry.section) ? group.entries.map(entry => entry.section ?? '') : null,
+    })));
   const results = documentReference.createElement('div');
   results.className = 'crucible-studio-menu-results';
   results.setAttribute('role', 'group');
@@ -184,7 +208,7 @@ export function fillCascadeMenu(menu, { documentReference, createMenuItem, group
   noMatch.className = 'crucible-studio-menu-no-match';
   noMatch.textContent = 'No match';
   noMatch.hidden = true;
-  const entries = groups.flatMap(group => group.entries.map(entry => ({ entry, words: `${entry.label} ${group.title}`.toLowerCase() })));
+  const entries = groups.flatMap(group => group.entries.map(entry => ({ entry, words: `${entry.label} ${entry.section ?? group.title}`.toLowerCase() })));
 
   function showMatches() {
     const query = search.value.trim().toLowerCase();

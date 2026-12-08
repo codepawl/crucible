@@ -306,7 +306,7 @@ function createVectorRow(documentReference, title, onInput, { sensitivity = 0.02
       textContent: axis.toUpperCase(),
       title: 'Drag horizontally to scrub value',
     });
-    badge.style.color = AXIS_COLORS[axis];
+    badge.style.color = AXIS_COLORS[axis] ?? AXIS_COLORS[{ r: 'x', g: 'y', b: 'z' }[axis]];
     let scrubState = null;
     badge.addEventListener('pointerdown', event => {
       event.preventDefault();

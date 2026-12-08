@@ -46,11 +46,15 @@ export const SIM_RIG_PANEL_CSS = `
 }
 .crucible-studio-sim-popover-items {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--studio-space-4);
 }
-.crucible-studio-sim-popover-items > button {
+.crucible-studio .crucible-studio-sim-popover-items > button {
+  inline-size: 100%;
+  min-inline-size: 0;
   justify-content: flex-start;
+  text-align: start;
+  white-space: normal;
   min-block-size: 28px;
   padding: var(--studio-space-4) var(--studio-space-8);
   font-size: 11.5px;

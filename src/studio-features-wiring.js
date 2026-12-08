@@ -16,7 +16,7 @@ import { STUDIO_GENERATOR_GROUPS, buildGeneratorAddOperations } from './studio-t
 export const STUDIO_IMPORT_ACCEPT = '.glb,.hdr,.cube,.ply,.spz,.png,.jpg,.jpeg,.webp';
 export { STUDIO_GENERATOR_GROUPS, buildGeneratorAddOperations };
 
-/** Builds categorized procedural generator groups for Studio's Add menu. */
+/** Builds categorized procedural generators under a grouped Generators submenu for Studio's Add menu. */
 export function buildGeneratorAddMenuGroups({
   loadAgentSceneModules,
   controller,
@@ -25,10 +25,11 @@ export function buildGeneratorAddMenuGroups({
   announceError,
   selectInspectorTab,
 }) {
-  return STUDIO_GENERATOR_GROUPS.map(group => ({
-    title: group.label,
-    icon: group.icon,
-    entries: group.generators.map(generatorId => ({
+  return [{
+    title: 'Generators',
+    icon: 'modifierBuild',
+    entries: STUDIO_GENERATOR_GROUPS.flatMap(group => group.generators.map(generatorId => ({
+      section: group.label,
       label: buildGeneratorAddOperations({ nodes: [], geometries: [], materials: [] }, generatorId).label,
       icon: group.icon,
       choose: async () => {
@@ -45,8 +46,8 @@ export function buildGeneratorAddMenuGroups({
           announceError(error.message);
         }
       },
-    })),
-  }));
+    }))),
+  }];
 }
 
 /** Instantiates and mounts the progressive Material PBR panel inside `materialControls`. */

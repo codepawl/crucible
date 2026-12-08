@@ -61,8 +61,38 @@ const STUDIO_TIMELINE_ROWS_CSS = `
   margin-block-end: var(--studio-space-4);
   border-radius: var(--studio-radius-control);
   background: var(--studio-surface);
-  max-block-size: 220px;
+  max-block-size: min(176px, calc(100dvh - 380px));
   overflow-y: auto;
+}
+.crucible-studio[data-workspace="animate"]:has(.crucible-studio-motion-drawer:not([hidden])) .crucible-studio-bottombar {
+  inset-inline-start: max(calc(var(--studio-viewport-start, var(--studio-edge, 12px)) + 136px), calc((100% - var(--studio-dock-side, 0px)) / 2));
+  inline-size: min(620px, calc(100% - var(--studio-viewport-start, var(--studio-edge, 12px)) - 148px - var(--studio-dock-side, 0px)));
+}
+.crucible-studio[data-workspace="animate"][data-floating="false"]:not([data-compact="true"]):has(.crucible-studio-motion-drawer:not([hidden])) .crucible-studio-bottombar {
+  inset-inline-start: calc(var(--studio-viewport-start, 8px) + 136px + (100% - var(--studio-viewport-start, 8px) - 136px - var(--studio-dock-side, 0px)) / 2);
+  inline-size: min(620px, calc(100% - var(--studio-viewport-start, 8px) - 148px - var(--studio-dock-side, 0px)));
+}
+.crucible-studio[data-workspace="animate"]:has(.crucible-studio-motion-drawer:not([hidden])) .crucible-studio-readout {
+  inset-block-end: var(--studio-edge);
+  inset-inline-start: var(--studio-edge);
+}
+.crucible-studio .crucible-studio-motion-add > button,
+.crucible-studio .crucible-studio-motion-item > button {
+  min-block-size: 28px;
+  padding: var(--studio-space-4) var(--studio-space-8);
+  border: 1px solid color-mix(in srgb, var(--studio-text) 16%, transparent);
+  border-radius: var(--studio-radius-control);
+  background: color-mix(in srgb, var(--studio-text) 8%, transparent);
+  color: var(--studio-text);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.crucible-studio .crucible-studio-motion-add > button:hover,
+.crucible-studio .crucible-studio-motion-item > button:hover {
+  background: color-mix(in srgb, var(--studio-text) 14%, transparent);
+}
+.crucible-studio .crucible-studio-motion-add input[type="number"] {
+  inline-size: 56px;
 }
 .crucible-studio-motion-section {
   display: grid;

@@ -113,24 +113,27 @@ export const STUDIO_BAKE_POPOVER_CSS = `
 }
 .crucible-studio-bake-actions {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--studio-space-4, 4px);
 }
-.crucible-studio-bake-trigger {
+.crucible-studio .crucible-studio-bake-trigger {
+  inline-size: 100%;
+  justify-content: center;
+  min-block-size: 28px;
   padding: var(--studio-space-4, 4px) var(--studio-space-8, 8px);
-  border: 1px solid var(--studio-border);
+  border: 1px solid color-mix(in srgb, var(--studio-text) 16%, var(--studio-border));
   border-radius: 8px;
-  background: color-mix(in srgb, var(--studio-text) 6%, transparent);
+  background: color-mix(in srgb, var(--studio-text) 8%, transparent);
   color: var(--studio-text);
   font-size: 11.5px;
   font-weight: 600;
   cursor: pointer;
 }
-.crucible-studio-bake-trigger:hover:not(:disabled) {
+.crucible-studio .crucible-studio-bake-trigger:hover:not(:disabled) {
   border-color: var(--studio-accent);
   background: color-mix(in srgb, var(--studio-accent) 14%, transparent);
 }
-.crucible-studio-bake-trigger:disabled {
+.crucible-studio .crucible-studio-bake-trigger:disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }

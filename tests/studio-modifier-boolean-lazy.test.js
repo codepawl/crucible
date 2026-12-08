@@ -46,10 +46,28 @@ test('Adding Boolean from Add Modifier lazy-loads manifold-3d and reports loader
   assert.equal(meshBooleansLoaded(), false);
   assert.equal(ui.studio.exportRecipe().geometries[0].stack, undefined);
 
-  // Success path: real loader loads manifold-3d and appends the Boolean modifier.
+  // Rejection path on viewport context menu reports error cleanly when booleans are not loaded yet
+  setManifoldModuleLoader(() => Promise.reject(new Error('context manifold offline')));
+  const contextBoolean = ui.root.querySelector('#crucible-studio-pop-add-modifier').descendants().find(item => item.textContent === 'Boolean');
+  assert.ok(contextBoolean);
+  ui.studio.selectNode(null);
+  dispatch(contextBoolean, 'click');
+  assert.match(ui.root.querySelector('.crucible-studio-status').textContent, /Select a shape or a mesh/);
+  ui.studio.selectNode('hero');
+  dispatch(contextBoolean, 'click');
+  await ui.dom.settleUntil(() => /context manifold offline/.test(ui.root.querySelector('.crucible-studio-status').textContent));
+  assert.equal(meshBooleansLoaded(), false);
+
+  // Success path: real loader loads manifold-3d and appends the Boolean modifier from viewport context menu
   setManifoldModuleLoader(() => import('manifold-3d'));
-  clickAddBoolean(ui.panel);
+  dispatch(contextBoolean, 'click');
   await ui.dom.settleUntil(() => (ui.studio.exportRecipe().geometries[0].stack?.length ?? 0) === 1);
   assert.equal(meshBooleansLoaded(), true);
   assert.equal(ui.studio.exportRecipe().geometries[0].stack[0].op, 'boolean');
+
+  // Panel path also succeeds when booleans are already loaded
+  const ui2 = mount(testContext);
+  clickAddBoolean(ui2.panel);
+  await ui2.dom.settleUntil(() => (ui2.studio.exportRecipe().geometries[0].stack?.length ?? 0) === 1);
+  assert.equal(ui2.studio.exportRecipe().geometries[0].stack[0].op, 'boolean');
 });

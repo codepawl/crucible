@@ -61,8 +61,9 @@ test('buildGeneratorAddMenuGroups wires all 6 generator groups and handles error
     selectInspectorTab: tab => { selectedTab = tab; },
   });
 
-  assert.equal(groups.length, 6);
-  assert.deepEqual(groups.map(group => group.title), ['Curve', 'Terrain', 'Tree', 'SDF', 'Floor Plan', 'Instances']);
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0].title, 'Generators');
+  assert.deepEqual(groups[0].entries.map(entry => entry.section), ['Curve', 'Terrain', 'Tree', 'SDF', 'Floor Plan', 'Instances']);
   await groups[0].entries[0].choose();
   assert.equal(hidden, true);
   assert.equal(selectedTab, 'node');
@@ -76,7 +77,7 @@ test('buildGeneratorAddMenuGroups wires all 6 generator groups and handles error
     announceSuccess: () => {},
     announceError: message => errors.push(message),
   });
-  await failingGroups[1].entries[0].choose();
+  await failingGroups[0].entries[1].choose();
   assert.equal(errors[0], 'module load failed');
 });
 
@@ -591,7 +592,11 @@ test('createStudio end-to-end wires generators, PBR panel, Edit Mode R/S, timeli
   assert.ok(importInput);
   assert.equal(importInput.accept, STUDIO_IMPORT_ACCEPT);
 
-  // Add menu generator adds procedural terrain
+  // Add menu renders grouped Generators submenu headers and adds procedural terrain
+  assert.deepEqual(
+    root.querySelectorAll('#crucible-studio-pop-add .crucible-studio-menu-group-title').map(element => element.textContent),
+    ['Curve', 'Terrain', 'Tree', 'SDF', 'Floor Plan', 'Instances'],
+  );
   const terrainButton = root.querySelectorAll('#crucible-studio-pop-add button').find(button => button.textContent === 'Terrain');
   assert.ok(terrainButton);
   terrainButton.click();
@@ -599,6 +604,10 @@ test('createStudio end-to-end wires generators, PBR panel, Edit Mode R/S, timeli
     await new Promise(resolve => setImmediate(resolve));
   }
   assert.ok(studio.exportRecipe().geometries.some(geo => geo.type === 'terrain'));
+
+  // Timeline NLA section labels Start, Weight, and Blend inputs clearly
+  const nlaLabels = footer.querySelector('.crucible-studio-motion-add').querySelectorAll('.crucible-studio-timeline-label').map(element => element.textContent);
+  assert.deepEqual(nlaLabels, ['Start', 'Weight', 'Blend']);
 
   // Effects dither operation works in agent-scene
   studio.controller.applyImportOperations([{ type: 'set-effects', effects: { dither: true } }]);
@@ -623,6 +632,17 @@ test('createStudio end-to-end wires generators, PBR panel, Edit Mode R/S, timeli
   studio.setActiveTab('modifiers');
   studio.setActiveTab('sim-rig');
   assert.equal(studio.controller.activeTab, 'sim-rig');
+
+  // Sculpt bar labels Res and Sym controls cleanly
+  studio.selectNode('box-1');
+  dispatch(dom.document, 'keydown', { key: 'b' });
+  for (let tick = 0; tick < 200 && root.dataset.sculptMode !== 'true'; tick += 1) {
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  const sculptBar = root.querySelector('.crucible-studio-sculpt-bar');
+  assert.ok(sculptBar.querySelectorAll('span').some(span => span.textContent === 'Res'));
+  assert.ok(sculptBar.querySelectorAll('span').some(span => span.textContent === 'Sym'));
+  dispatch(dom.document, 'keydown', { key: 'Escape' });
 
   // Shell command opens export workspace
   dispatch(dom.document, 'crucible-shell:command', { detail: { command: 'file.export' } });

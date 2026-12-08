@@ -163,9 +163,9 @@ function stageDefinition(id, label, defaultConfig, fields) {
 /** Declarative schema for all 11 stages of src/post-steps.js. */
 export const POST_STAGE_DEFINITIONS = Object.freeze([
   stageDefinition('colorBalance', 'Color balance', { lift: [0, 0, 0], gamma: [1, 1, 1], gain: [1, 1, 1] }, [
-    directField({ id: 'lift', label: 'Lift', control: 'vector', min: -1, max: 1, step: 0.02 }),
-    directField({ id: 'gamma', label: 'Gamma', control: 'vector', min: 0.1, max: 4, step: 0.02 }),
-    directField({ id: 'gain', label: 'Gain', control: 'vector', min: 0, max: 4, step: 0.02 }),
+    directField({ id: 'lift', label: 'Lift', control: 'vector', axisNames: ['r', 'g', 'b'], min: -1, max: 1, step: 0.02 }),
+    directField({ id: 'gamma', label: 'Gamma', control: 'vector', axisNames: ['r', 'g', 'b'], min: 0.1, max: 4, step: 0.02 }),
+    directField({ id: 'gain', label: 'Gain', control: 'vector', axisNames: ['r', 'g', 'b'], min: 0, max: 4, step: 0.02 }),
   ]),
   stageDefinition('colorCorrection', 'Color correction', { brightness: 0, contrast: 0, saturation: 0, tint: [1, 1, 1] }, [
     directField({ id: 'brightness', label: 'Brightness', control: 'slider', min: -1, max: 1, step: 0.02 }),
@@ -479,7 +479,7 @@ export function createPostStepsPanel({
       };
     }
     const vectorRow = createVectorRow(documentReference, field.label, values => onCommit(values), {
-      axisNames: ['x', 'y', 'z'],
+      axisNames: field.axisNames ?? ['x', 'y', 'z'],
       accessibleTitle: accessibleName,
       onGestureStart: () => controller.beginUndoGroup?.(),
       onGestureEnd: () => controller.endUndoGroup?.(),
