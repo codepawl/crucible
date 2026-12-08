@@ -392,6 +392,12 @@ Cracks. On a grid sheet, a voronoi field with `output: "f2MinusF1"` and a negati
 cell; the negative `strength` inverts that value and sinks the centres, leaving the border network standing out as
 cracks. Set `strength: 0.3` instead to see the default spikes next to them.
 - Both are also stack nodes, so a late change reuses the cached earlier nodes.
+- `store_attribute` (`name`, `type` of `number` or `vector`, `value`, `select`) writes a named point attribute from a field expression of that type, for the
+  vertices of the selected faces; the others keep their value (0 in a new attribute). Unlike a group it holds any finite number or vector, with no 0 to 1 limit, and a
+  mesh holds up to 16. A later edit reads it with the field input `{ "attr": "attribute", "name": "heat", "type": "number" }` (`type` `vector` reads three
+  numbers, and `component` picks x, y or z), also inside the steps of a `repeat` or `simulate` zone. Like groups it is a point attribute, so edits and modifiers that
+  keep or remap points carry it (`set_position`, `subdivide`), and a stack node that rebuilds the mesh (`mirror`, `array`) drops it. Reading a missing name, or
+  a number as a vector, is an error that says what to do. Over faces a field reads the average of the face's points.
 - `vertex_group` (`name`, `select`, and one of `weight`, `field`, `gradient` or `measure`) writes the weights, 0 to 1, of a named group for the
   vertices of the selected faces; the others keep theirs (0 in a new group). `gradient` is `{ "axis": "y", "range": [0, 1], "weights": [0, 1] }`,
   a straight blend between the weights at the two ends of the range along the axis. Up to 32 groups. `displace` reads one with
