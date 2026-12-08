@@ -1,20 +1,42 @@
 import { AGENT_ASSET_LIMITS, describeAssetBytes, withCatalogLimitAdvice } from './agent-asset-limits.js';
-import { MAXIMUM_CATALOG_ENVIRONMENT_BYTES } from './look-catalog.js';
+import { MAXIMUM_CATALOG_ENVIRONMENT_BYTES, MAXIMUM_CATALOG_LOOK_BYTES, registerCatalogLook } from './look-catalog.js';
 import { NO_STORE_MESSAGE } from './studio-catalog.js';
 import { imageLimitProblem, readImageDimensions } from './image-header.js';
+import { TEXTURE_MAP_FIELD_BY_ROLE, TEXTURE_MAP_FIELDS } from './texture-set-fields.js';
+import { classifyTextureMapName } from './texture-set-names.js';
 import { TEXTURE_SEQUENCE_LIMITS } from './texture-sequence-limits.js';
 
-// Brings one file from disk into the scene: a GLB placed at the origin, a Radiance .hdr as the sky, or a PNG, JPEG or WebP as
-// the base colour of the selected object. The kind comes from the bytes, never the extension. Everything that can be refused is
-// refused before the host stores the file, and the scene changes in one batch, so a refusal leaves the recipe, the undo stack
-// and the pool as they were. This module loads on the first import, so a Studio nobody imports into never downloads it.
+// Brings files from disk into the scene: a GLB placed at the origin, a Gaussian splat (.ply or .spz), a Radiance .hdr sky,
+// a .cube 3D look LUT, or a PNG, JPEG or WebP texture map (assigned to an explicit PBR slot or auto-detected from its file
+// name suffix). The kind comes from the bytes, never the extension. Everything that can be refused is refused before the host
+// stores the file, and the scene changes in one batch, so a refusal leaves the recipe, the undo stack and the pool as they were.
+// This module loads on the first import, so a Studio nobody imports into never downloads it.
 
-const IMPORT_FORMATS = 'a .glb model, a Radiance .hdr sky, or a .png, .jpg or .webp image';
+export const STUDIO_IMPORT_ACCEPT = '.glb,.hdr,.cube,.ply,.spz,.png,.jpg,.jpeg,.webp';
+export const IMPORT_PBR_MAP_SLOTS = TEXTURE_MAP_FIELDS;
+
+const IMPORT_FORMATS = 'a .glb model, a Radiance .hdr sky, or a .png, .jpg or .webp image, plus .ply/.spz Gaussian splats or a .cube 3D LUT';
 const GLB_MAGIC = [0x67, 0x6c, 0x54, 0x46];
+const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47];
+const GZIP_MAGIC = [0x1f, 0x8b];
+const SPZ_RAW_MAGIC = [0x4e, 0x47, 0x53, 0x50];
 const MEBIBYTE = 1024 * 1024;
 const MAXIMUM_NODE_ID_LENGTH = 40;
 const MAXIMUM_LABEL_LENGTH = 64;
-const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47];
+const CUBE_HEADER_SCAN_BYTES = 4096;
+
+const MAP_SLOT_LABELS = Object.freeze({
+  colorMap: 'Colour map',
+  normalMap: 'Normal map',
+  roughnessMap: 'Roughness map',
+  metallicMap: 'Metallic map',
+  occlusionMap: 'Ambient occlusion map',
+  heightMap: 'Height map',
+});
+
+const ROLE_BY_MAP_FIELD = Object.freeze(
+  Object.fromEntries(Object.entries(TEXTURE_MAP_FIELD_BY_ROLE).map(([role, field]) => [field, role])),
+);
 
 function refusal(message) {
   return new Error(message);
@@ -34,7 +56,19 @@ function isWebp(bytes) {
   return bytes.length >= 12 && latin1.decode(bytes.subarray(0, 4)) === 'RIFF' && latin1.decode(bytes.subarray(8, 12)) === 'WEBP';
 }
 
-// 'asset', 'environment' or 'image' with the extension the host stores it under; null when the bytes are none of those.
+function isPlySplat(bytes) {
+  if (bytes.length < 4) return false;
+  const headerPrefix = new TextDecoder('latin1').decode(bytes.subarray(0, 16));
+  return /^ply\r?\n/.test(headerPrefix);
+}
+
+function isCubeLut(bytes) {
+  if (bytes.length < 13) return false;
+  const headerSlice = new TextDecoder('latin1').decode(bytes.subarray(0, Math.min(bytes.length, CUBE_HEADER_SCAN_BYTES)));
+  return /^\s*LUT_3D_SIZE\s+\d+/m.test(headerSlice);
+}
+
+// 'asset', 'splat', 'environment', 'look' or 'image' with the extension the host stores it under; null when none of those.
 function detectKind(bytes) {
   if (hasPrefix(bytes, GLB_MAGIC)) {
     return { kind: 'asset', extension: 'glb' };
@@ -48,6 +82,15 @@ function detectKind(bytes) {
     }
     return { kind: 'image', extension: isWebp(bytes) ? 'webp' : 'jpg' };
   }
+  if (isPlySplat(bytes)) {
+    return { kind: 'splat', extension: 'ply' };
+  }
+  if (hasPrefix(bytes, GZIP_MAGIC) || hasPrefix(bytes, SPZ_RAW_MAGIC)) {
+    return { kind: 'splat', extension: 'spz' };
+  }
+  if (isCubeLut(bytes)) {
+    return { kind: 'look', extension: 'cube' };
+  }
   return null;
 }
 
@@ -55,16 +98,26 @@ function megabytes(size) {
   return `${(size / MEBIBYTE).toFixed(1)} MiB`;
 }
 
+function limitForKind(kind) {
+  if (kind === 'environment') return MAXIMUM_CATALOG_ENVIRONMENT_BYTES;
+  if (kind === 'look') return MAXIMUM_CATALOG_LOOK_BYTES;
+  return AGENT_ASSET_LIMITS.maxBytes;
+}
+
 function sizeProblem(kind, fileName, size) {
-  const limit = kind === 'environment' ? MAXIMUM_CATALOG_ENVIRONMENT_BYTES : AGENT_ASSET_LIMITS.maxBytes;
+  const limit = limitForKind(kind);
   if (size <= limit) {
     return null;
   }
   const advice = kind === 'environment'
     ? 'Use a 2k or smaller HDRI.'
-    : kind === 'asset'
-      ? 'Simplify it first (fewer vertices, meshopt compression, textures at 1k instead of 4k) and import the smaller file.'
-      : 'Save a smaller version of it and import that.';
+    : kind === 'look'
+      ? 'Export a 33-point or 65-point .cube LUT and import that.'
+      : kind === 'asset'
+        ? 'Simplify it first (fewer vertices, meshopt compression, textures at 1k instead of 4k) and import the smaller file.'
+        : kind === 'splat'
+          ? 'Prune low-opacity splats or export a compressed .spz file and import that.'
+          : 'Save a smaller version of it and import that.';
   return `${fileName} is ${megabytes(size)}; Studio imports files up to ${describeAssetBytes(limit)} of this type. ${advice}`;
 }
 
@@ -120,7 +173,44 @@ function uniqueNodeId(fileName, existingIds) {
   return `${base}-${counter}`;
 }
 
-// The material of the selected object, or a sentence saying what to do when it cannot take a colour image.
+/**
+ * Infers the target PBR material slot from a texture file name (such as `brick_normal.png` -> `normalMap`,
+ * `metal_roughness.png` -> `roughnessMap`, `wall_ao.png` -> `occlusionMap`). Unrecognised names default to `colorMap`.
+ */
+export function detectTextureMapSlot(fileName) {
+  const classified = classifyTextureMapName(String(fileName ?? ''));
+  if (!classified) {
+    return { field: 'colorMap', role: 'color' };
+  }
+  const field = TEXTURE_MAP_FIELD_BY_ROLE[classified.role];
+  return classified.convention ? { field, role: classified.role, convention: classified.convention } : { field, role: classified.role };
+}
+
+/**
+ * Resolves an explicit `mapSlot` override (either a recipe field such as `'normalMap'` or a role such as `'normal'`)
+ * or auto-detects from `fileName` when omitted.
+ */
+export function resolveRequestedMapSlot(mapSlot, fileName) {
+  if (mapSlot === undefined || mapSlot === null || mapSlot === 'auto') {
+    return detectTextureMapSlot(fileName);
+  }
+  if (typeof mapSlot !== 'string') {
+    throw new TypeError(`Texture mapSlot must be one of ${TEXTURE_MAP_FIELDS.join(', ')} (or "auto").`);
+  }
+  if (Object.hasOwn(ROLE_BY_MAP_FIELD, mapSlot)) {
+    const detected = detectTextureMapSlot(fileName);
+    const role = ROLE_BY_MAP_FIELD[mapSlot];
+    return role === 'normal' && detected.convention ? { field: mapSlot, role, convention: detected.convention } : { field: mapSlot, role };
+  }
+  if (Object.hasOwn(TEXTURE_MAP_FIELD_BY_ROLE, mapSlot)) {
+    const field = TEXTURE_MAP_FIELD_BY_ROLE[mapSlot];
+    const detected = detectTextureMapSlot(fileName);
+    return mapSlot === 'normal' && detected.convention ? { field, role: mapSlot, convention: detected.convention } : { field, role: mapSlot };
+  }
+  throw new RangeError(`Unknown texture map slot "${mapSlot}". Use one of ${TEXTURE_MAP_FIELDS.join(', ')}.`);
+}
+
+// The material of the selected object, or a sentence saying what to do when it cannot take a texture image.
 function selectedMaterialOrProblem(controller, fileName) {
   const recipe = controller.exportRecipe();
   const node = recipe.nodes.find(candidate => candidate.id === controller.selectedNodeId);
@@ -193,6 +283,29 @@ function placeModel({ controller, fileName, id }) {
   };
 }
 
+function placeGaussianSplat({ controller, fileName, id, extension, decodedSplat }) {
+  const recipe = controller.exportRecipe();
+  const nodeId = uniqueNodeId(fileName, new Set(recipe.nodes.map(node => node.id)));
+  const node = {
+    id: nodeId,
+    label: baseName(fileName).slice(0, MAXIMUM_LABEL_LENGTH) || nodeId,
+    translation: [0, 0, 0],
+    properties: {
+      kind: 'gaussian-splat',
+      splatId: id,
+      splatFormat: extension,
+      splatCount: decodedSplat.count,
+    },
+  };
+  return {
+    nodeId,
+    nextRecipe: { ...recipe, nodes: [...recipe.nodes, node] },
+    operations: [{ type: 'add-node', node }],
+    options: { selectNodeId: nodeId, detail: { kind: 'topology' } },
+    message: `Placed Gaussian splat ${fileName} (${decodedSplat.count} splats)`,
+  };
+}
+
 function setSky({ controller, fileName, id }) {
   const recipe = controller.exportRecipe();
   return {
@@ -203,27 +316,92 @@ function setSky({ controller, fileName, id }) {
   };
 }
 
-// The base colour is multiplied by the image, so the colour goes to white or the old tint would stain the picture.
-function setColorMap({ controller, fileName, id }) {
+function setLookLut({ controller, fileName, id }) {
+  const recipe = controller.exportRecipe();
+  return {
+    nextRecipe: { ...recipe, environment: { ...recipe.environment, look: id } },
+    operations: [{ type: 'set-environment', environment: { look: id } }],
+    options: { detail: { kind: 'look' } },
+    message: `Look LUT set to ${fileName}`,
+  };
+}
+
+// Each PBR texture slot adjusts its matching scalar factor to neutral where needed so the map drives the surface directly.
+function setTextureMap({ controller, fileName, id, resolvedSlot }) {
   const recipe = controller.exportRecipe();
   const { material, problem } = selectedMaterialOrProblem(controller, fileName);
   if (problem) {
     throw refusal(problem);
   }
-  const change = { colorMap: id, color: [1, 1, 1] };
+  const change = { [resolvedSlot.field]: id };
+  if (resolvedSlot.field === 'colorMap') {
+    change.color = [1, 1, 1];
+  } else if (resolvedSlot.field === 'roughnessMap') {
+    change.roughness = 1;
+  } else if (resolvedSlot.field === 'metallicMap') {
+    change.metallic = 1;
+  } else if (resolvedSlot.field === 'normalMap' && resolvedSlot.convention === 'directx') {
+    change.normalConvention = 'directx';
+  }
+  const slotLabel = MAP_SLOT_LABELS[resolvedSlot.field];
   return {
     nextRecipe: { ...recipe, materials: recipe.materials.map(candidate => (candidate.id === material.id ? { ...candidate, ...change } : candidate)) },
     operations: [{ type: 'set-material', id: material.id, ...change }],
     options: { detail: { kind: 'material', materialId: material.id } },
-    message: `Colour map of ${material.id} set from ${fileName}`,
+    message: `${slotLabel} of ${material.id} set from ${fileName}`,
   };
 }
 
-const PLANNERS = Object.freeze({ asset: placeModel, environment: setSky, image: setColorMap });
+const PLANNERS = Object.freeze({
+  asset: placeModel,
+  splat: placeGaussianSplat,
+  environment: setSky,
+  look: setLookLut,
+  image: setTextureMap,
+});
 
-async function stageOrRefuse(catalog, { kind, id, bytes, fileName }) {
+async function defaultLoadGaussianSplats(extension) {
+  return extension === 'ply' ? import('./gaussian-splat-ply.js') : import('./gaussian-splat-spz.js');
+}
+
+async function stageSplat(catalog, { id, bytes, fileName, extension, loadGaussianSplats }) {
   try {
-    return await catalog.stageFile(kind, id, bytes);
+    const splatsModule = await loadGaussianSplats(extension);
+    const decodedSplat = extension === 'ply'
+      ? await splatsModule.parseGaussianSplatPlyAsync(bytes)
+      : await splatsModule.parseGaussianSplatSpzAsync(bytes);
+    return {
+      decodedSplat,
+      register: () => catalog.pool.set(`splat:${id}`, decodedSplat),
+    };
+  } catch (error) {
+    throw refusal(`${fileName} could not be read as a Gaussian splat (.${extension}): ${error.message}`);
+  }
+}
+
+async function stageLookLut({ id, bytes, fileName, loadViewTransform }) {
+  try {
+    const { parseCube } = await loadViewTransform();
+    const text = new TextDecoder('utf-8').decode(bytes);
+    const parsedLook = parseCube(text);
+    return {
+      register: () => registerCatalogLook(id, parsedLook),
+    };
+  } catch (error) {
+    throw refusal(`${fileName} could not be read as a .cube 3D LUT: ${error.message}`);
+  }
+}
+
+async function stageOrRefuse(catalog, { kind, id, bytes, fileName, extension, loadGaussianSplats, loadViewTransform }) {
+  if (kind === 'splat') {
+    return stageSplat(catalog, { id, bytes, fileName, extension, loadGaussianSplats });
+  }
+  if (kind === 'look') {
+    return stageLookLut({ id, bytes, fileName, loadViewTransform });
+  }
+  try {
+    const register = await catalog.stageFile(kind, id, bytes);
+    return { register };
   } catch (error) {
     if (kind === 'asset') {
       throw refusal(glbProblem(error, fileName));
@@ -232,19 +410,34 @@ async function stageOrRefuse(catalog, { kind, id, bytes, fileName }) {
   }
 }
 
+function hintedSizeKind(fileName) {
+  if (/\.hdr$/i.test(fileName)) return 'environment';
+  if (/\.cube$/i.test(fileName)) return 'look';
+  if (/\.(?:ply|spz)$/i.test(fileName)) return 'splat';
+  return 'asset';
+}
+
 /**
  * Imports `file` ({ name, bytes } or a File) into the scene of `controller` and resolves with the sentence to show. A refusal throws an
  * Error whose message says what to do. `catalog` is the Studio catalog, `prepareRecipe` loads the code and files a recipe needs.
+ * Optional `mapSlot` overrides auto-detected PBR map slot for images; optional `onSplatImported` receives decoded splat data.
  */
-export async function importFile(file, { catalog, controller, prepareRecipe }) {
+export async function importFile(file, {
+  catalog,
+  controller,
+  prepareRecipe,
+  mapSlot,
+  onSplatImported,
+  loadGaussianSplats = defaultLoadGaussianSplats,
+  loadViewTransform = () => import('./view-transform.js'),
+}) {
   if (!catalog.canStore || !globalThis.crypto?.subtle) {
     throw refusal(NO_STORE_MESSAGE);
   }
   const fileName = String(file.name || 'file').replace(/^.*[\\/]/, '');
   const knownSize = file.size ?? file.bytes?.byteLength;
   if (knownSize !== undefined) {
-    const hinted = /\.hdr$/i.test(fileName) ? 'environment' : 'asset';
-    const problem = sizeProblem(hinted, fileName, knownSize);
+    const problem = sizeProblem(hintedSizeKind(fileName), fileName, knownSize);
     if (problem) {
       throw refusal(problem);
     }
@@ -259,7 +452,9 @@ export async function importFile(file, { catalog, controller, prepareRecipe }) {
   if (problem) {
     throw refusal(problem);
   }
+  let resolvedSlot = null;
   if (kind === 'image') {
+    resolvedSlot = resolveRequestedMapSlot(mapSlot, fileName);
     const headerProblem = imageLimitProblem(bytes, fileName, TEXTURE_SEQUENCE_LIMITS, 'Resize it and import the smaller picture.');
     const { problem: selectionProblem } = selectedMaterialOrProblem(controller, fileName);
     if (headerProblem ?? selectionProblem) {
@@ -267,11 +462,41 @@ export async function importFile(file, { catalog, controller, prepareRecipe }) {
     }
   }
   const id = await sha256Hex(bytes);
-  const register = await stageOrRefuse(catalog, { kind, id, bytes, fileName });
+  const staged = await stageOrRefuse(catalog, { kind, id, bytes, fileName, extension, loadGaussianSplats, loadViewTransform });
   await catalog.storeFile({ kind, id, name: fileName, extension, bytes });
-  register();
-  const plan = PLANNERS[kind]({ controller, fileName, id });
+  staged.register();
+  const plan = PLANNERS[kind]({
+    controller,
+    fileName,
+    id,
+    extension,
+    decodedSplat: staged.decodedSplat,
+    resolvedSlot,
+  });
   await prepareRecipe(plan.nextRecipe);
   controller.applyImportOperations(plan.operations, plan.options);
+  if (kind === 'splat' && typeof onSplatImported === 'function') {
+    onSplatImported({ nodeId: plan.nodeId, id, fileName, extension, data: staged.decodedSplat });
+  }
   return plan.message;
+}
+
+/**
+ * Imports a batch of dropped or picked files sequentially (such as a multi-slot PBR texture set) and returns
+ * `{ messages, errors }` so one failed file does not block the rest.
+ */
+export async function importFiles(files, context) {
+  const messages = [];
+  const errors = [];
+  for (const entry of files) {
+    const file = entry?.file ?? entry;
+    const slotOverride = entry?.mapSlot ?? context.mapSlot;
+    try {
+      const message = await importFile(file, { ...context, mapSlot: slotOverride });
+      messages.push(message);
+    } catch (error) {
+      errors.push({ fileName: String(file?.name || 'file'), error });
+    }
+  }
+  return { messages, errors };
 }

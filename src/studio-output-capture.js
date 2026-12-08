@@ -1,5 +1,7 @@
 // Draws one still at the scene's output size instead of the viewport's. The canvas is given that size for the one draw,
 // so the camera frames the output's shape, and then gets the viewport size back before the browser paints again.
+// Heavy render and export formats (path tracer, OIDN, 16-bit PNG, multi-layer EXR, turntable, video, OBJ/STL) load
+// lazily through studio-export-pipeline.js so Studio startup stays light.
 
 /**
  * Runs `draw` with the canvas sized to `output` pixels and returns what it returns. The renderer may plan a smaller
@@ -26,4 +28,38 @@ export function drawAtOutputSize({ canvas, controller, renderer, output, draw })
     controller.setViewportSize(viewportWidth, viewportHeight);
     renderer.resize();
   }
+}
+
+async function loadExportPipeline() {
+  return import('./studio-export-pipeline.js');
+}
+
+/** Lazily runs the path tracer (and OIDN denoiser with wavelet fallback) at the requested output dimensions. */
+export async function capturePathTracedOutput(options) {
+  const pipeline = await loadExportPipeline();
+  return pipeline.capturePathTracedOutput(options);
+}
+
+/** Lazily captures a 16-bit PNG or multi-layer EXR from a float framebuffer readback. */
+export async function captureFloatOutput(options) {
+  const pipeline = await loadExportPipeline();
+  return pipeline.captureFloatOutput(options);
+}
+
+/** Lazily captures a multi-angle turntable sequence and restores the camera afterward. */
+export async function captureTurntableOutput(options) {
+  const pipeline = await loadExportPipeline();
+  return pipeline.captureTurntableOutput(options);
+}
+
+/** Lazily captures frames across a timeline span for MP4 video export. */
+export async function captureVideoOutput(options) {
+  const pipeline = await loadExportPipeline();
+  return pipeline.captureVideoOutput(options);
+}
+
+/** Lazily exports scene parts to OBJ + MTL or binary STL. */
+export async function exportMeshOutput(options) {
+  const pipeline = await loadExportPipeline();
+  return pipeline.exportMeshOutput(options);
 }
