@@ -8,6 +8,12 @@ import { createStudio, createStudioController, STUDIO_PRIMITIVES, STUDIO_TABS, S
 import { LIGHTING_SETUP_NAMES } from '../src/agent-scene-capabilities.js';
 import { createAgentScene } from '../src/agent-scene.js';
 import { directionToSunAngles, hexToLinearRgb } from '../src/studio-controller.js';
+
+// A view change turns the camera over a few frames: the first frame starts the clock and a later one lands it.
+function landCameraFlight(ui) {
+  ui.dom.runAnimationFrames(0);
+  ui.dom.runAnimationFrames(10000);
+}
 import { sunMarkPosition } from '../src/studio-sun-mark.js';
 import { buildGridParts } from '../src/studio-viewport-aids.js';
 import { VIEW_TRANSFORM_NAMES } from '../src/view-transform-names.js';
@@ -209,31 +215,34 @@ test('arrow keys move focus along the toolbar and the tab list when the browser 
   dispatch(ui.tool('translate'), 'keydown', { key: 'ArrowUp' });
   assert.equal(ui.dom.document.activeElement, ui.tool('select'));
   dispatch(ui.tool('select'), 'keydown', { key: 'ArrowUp' });
-  assert.equal(ui.dom.document.activeElement, byLabel(toolbar, 'Show or hide the panels'));
+  assert.equal(ui.dom.document.activeElement, byLabel(toolbar, 'Show or hide the right panel'));
   dispatch(ui.dom.document.activeElement, 'keydown', { key: 'Home' });
   assert.equal(ui.dom.document.activeElement, ui.tool('select'));
   dispatch(ui.tool('select'), 'keydown', { key: 'End' });
-  assert.equal(ui.dom.document.activeElement, byLabel(toolbar, 'Show or hide the panels'));
+  assert.equal(ui.dom.document.activeElement, byLabel(toolbar, 'Show or hide the right panel'));
   const ignored = dispatch(ui.dom.document.activeElement, 'keydown', { key: 'a' });
   assert.equal(ignored.defaultPrevented, false);
 
-  // Arrow keys walk only the tabs of the open workspace: Look holds Looks, Material and Look.
+  // Arrow keys walk the tab column top to bottom and wrap: Render first, Material last.
+  byDataset(ui.root, 'workspace', 'shading').click();
+  ui.tab('modifiers').click();
+  ui.tab('modifiers').focus();
+  dispatch(ui.tab('modifiers'), 'keydown', { key: 'ArrowRight' });
+  assert.ok(ui.dom.document.activeElement === ui.tab('camera'));
+  assert.equal(ui.controller.activeTab, 'camera');
   ui.tab('material').click();
   ui.tab('material').focus();
   dispatch(ui.tab('material'), 'keydown', { key: 'ArrowRight' });
-  assert.ok(ui.dom.document.activeElement === ui.tab('look'));
-  assert.equal(ui.controller.activeTab, 'look');
-  dispatch(ui.tab('look'), 'keydown', { key: 'ArrowRight' });
-  assert.equal(ui.controller.activeTab, 'looks', 'the walk wraps inside the workspace and skips the hidden tabs');
-  dispatch(ui.tab('looks'), 'keydown', { key: 'ArrowLeft' });
-  assert.equal(ui.controller.activeTab, 'look');
+  assert.equal(ui.controller.activeTab, 'render', 'the walk wraps around the column');
+  dispatch(ui.tab('render'), 'keydown', { key: 'ArrowLeft' });
+  assert.equal(ui.controller.activeTab, 'material');
 
   ui.dom.document.activeElement = null;
   const stray = dispatch(tabList, 'keydown', { key: 'ArrowRight' });
   assert.equal(stray.defaultPrevented, false);
   const outsideFocus = ui.dom.document.createEvent('focusin', { target: ui.root });
   tabList.dispatchEvent(outsideFocus);
-  assert.equal(ui.tab('look').tabIndex, 0);
+  assert.equal(ui.tab('material').tabIndex, 0);
 });
 
 test('the outliner selects, hides, filters and renames nodes', testContext => {
@@ -297,20 +306,20 @@ test('the Object tab edits visibility, shadows, parent and the three vector fiel
   nameInput.value = 'ignored';
   dispatch(nameInput, 'change');
   dispatch(ui.label('Parent node'), 'change');
-  ui.root.querySelectorAll('button').find(button => button.textContent === 'Casts shadow').click();
+  ui.label('Cast shadow').click();
   assert.equal(ui.controller.selectedNodeId, null);
 
   ui.selectRow('hero');
-  const castShadow = ui.root.querySelectorAll('button').find(button => button.textContent === 'Casts shadow');
-  const receiveShadow = ui.root.querySelectorAll('button').find(button => button.textContent === 'Receives shadow');
+  const castShadow = ui.label('Cast shadow');
+  const receiveShadow = ui.label('Receive shadow');
   castShadow.click();
   assert.equal(ui.node('hero').castShadow, false);
-  assert.equal(castShadow.getAttribute('aria-pressed'), 'false');
+  assert.equal(castShadow.getAttribute('aria-checked'), 'false');
   castShadow.click();
   assert.notEqual(ui.node('hero').castShadow, false);
   receiveShadow.click();
   assert.equal(ui.node('hero').receiveShadow, false);
-  assert.equal(receiveShadow.getAttribute('aria-pressed'), 'false');
+  assert.equal(receiveShadow.getAttribute('aria-checked'), 'false');
 
   const visibility = ui.label('Hide');
   visibility.click();
@@ -477,17 +486,20 @@ test('the add menu opens beside its button and adds every primitive and the thre
   }
 });
 
-test('the add menu lists Mesh, Text and Light in that order, with no caption or divider', testContext => {
+test('the add menu cascades: Search, then Mesh, Text and Light, with Mesh and Light opening their entries beside them', testContext => {
   const ui = mountStudio(testContext);
   ui.label('Add an object or a light').click();
   const addPopover = ui.root.querySelector('#crucible-studio-pop-add');
-  const groups = [...addPopover.querySelectorAll('[role="group"]')];
-  assert.deepEqual(groups.map(group => group.getAttribute('aria-label')), ['Mesh', 'Text', 'Light']);
-  const buttonLabels = group => [...group.querySelectorAll('button')].map(button => button.textContent);
-  assert.deepEqual(buttonLabels(groups[0]), ['Plane', 'Box', 'Circle', 'Sphere', 'Icosphere', 'Cylinder', 'Cone', 'Torus']);
-  assert.deepEqual(buttonLabels(groups[1]), ['Text']);
-  assert.deepEqual(buttonLabels(groups[2]), ['Point light', 'Spot light', 'Area light']);
-  assert.equal(addPopover.children.length, 3, 'only the three groups, no heading or rule between them');
+  const [searchRow, mesh, text, light] = addPopover.children;
+  assert.equal(searchRow.className, 'crucible-studio-menu-search');
+  assert.equal(mesh.children[0].textContent, 'Mesh');
+  assert.equal(text.textContent, 'Text', 'a kind of one entry is that entry');
+  assert.equal(light.children[0].textContent, 'Light');
+  const buttonLabels = list => [...list.querySelectorAll('button')].map(button => button.textContent);
+  assert.deepEqual(buttonLabels(mesh.children[1]), ['Plane', 'Box', 'Circle', 'Sphere', 'Icosphere', 'Cylinder', 'Cone', 'Torus']);
+  assert.deepEqual(buttonLabels(light.children[1]), ['Point light', 'Spot light', 'Area light']);
+  mesh.children[0].click();
+  assert.equal(addPopover.popoverOpen, true, 'opening a kind keeps the menu open');
 });
 
 test('a scene holding a heart and a vase shows both in the Scene list and selects them', testContext => {
@@ -531,7 +543,7 @@ test('popover buttons open each menu, close it again on a click inside and stay 
   assert.equal(syncPopover.style.top, '500px');
 });
 
-test('the material swatches live in the Material tab and show the material of the selection', testContext => {
+test('the material swatches live in the Material block of the stack tab and show the material of the selection', testContext => {
   const ui = mountStudio(testContext);
   const swatches = ui.root.querySelectorAll('.crucible-studio-swatch-btn');
   assert.deepEqual(swatches.map(swatch => swatch.title), ['stone', 'paint']);
@@ -546,10 +558,10 @@ test('the material swatches live in the Material tab and show the material of th
   assert.equal(ui.root.querySelectorAll('.crucible-studio-swatch-btn')[1].getAttribute('aria-pressed'), 'true');
 });
 
-test('Material tab edits colours and sliders as single undo steps', testContext => {
+test('the Material block edits colours and sliders as single undo steps', testContext => {
   const ui = mountStudio(testContext);
   ui.selectRow('hero');
-  ui.tab('material').click();
+  ui.tab('modifiers').click();
   assert.equal(ui.label('Roughness').value, '0.4');
   assert.equal(ui.label('Roughness').parentNode.querySelector('output').textContent, '0.40');
 
@@ -592,12 +604,12 @@ test('Material tab edits colours and sliders as single undo steps', testContext 
   assert.equal(ui.label('Roughness').disabled, false);
 });
 
-test('Material tab edits clearcoat roughness and double sided, each as one undo step', testContext => {
+test('the Material block edits clearcoat roughness and double sided, each as one undo step', testContext => {
   const ui = mountStudio(testContext);
   ui.selectRow('hero');
-  ui.tab('material').click();
+  ui.tab('modifiers').click();
   assert.equal(ui.label('Clearcoat roughness').value, '0');
-  assert.equal(ui.button('Double sided').getAttribute('aria-pressed'), 'false');
+  assert.equal(ui.label('Double sided').getAttribute('aria-checked'), 'false');
 
   ui.setSlider('Clearcoat', 0.5);
   assert.equal(ui.material('paint').clearcoatRoughness, 0.08);
@@ -610,18 +622,18 @@ test('Material tab edits clearcoat roughness and double sided, each as one undo 
   ui.controller.undo();
   assert.equal(ui.material('paint').clearcoatRoughness, 0.08);
 
-  ui.button('Double sided').click();
+  ui.label('Double sided').click();
   assert.equal(ui.material('paint').doubleSided, true);
-  assert.equal(ui.button('Double sided').getAttribute('aria-pressed'), 'true');
+  assert.equal(ui.label('Double sided').getAttribute('aria-checked'), 'true');
   ui.controller.undo();
   assert.equal(ui.material('paint').doubleSided, false);
-  assert.equal(ui.button('Double sided').getAttribute('aria-pressed'), 'false');
+  assert.equal(ui.label('Double sided').getAttribute('aria-checked'), 'false');
 });
 
-test('material presets, the material list and new materials work from the Material tab', testContext => {
+test('material presets, the material list and new materials work from the Material block', testContext => {
   const ui = mountStudio(testContext);
   ui.selectRow('orb');
-  ui.tab('material').click();
+  ui.tab('modifiers').click();
   byDataset(ui.root, 'preset', 'gold').click();
   assert.equal(ui.status(), 'Applied Gold preset');
   assert.equal(ui.material('paint').metallic, 0.96);
@@ -656,6 +668,7 @@ test('material controls without a selection act on the first material', testCont
 
 test('Look tab picks a lighting setup, drags the sun pad as one undo step and moves its sliders', testContext => {
   const ui = mountStudio(testContext);
+  byDataset(ui.root, 'workspace', 'shading').click();
   ui.tab('look').click();
   const setupButtons = LIGHTING_SETUP_NAMES.map(setup => byDataset(ui.root, 'setup', setup));
   const initialSetup = ui.studio.exportRecipe().environment.setup;
@@ -688,6 +701,7 @@ test('Look tab picks a lighting setup, drags the sun pad as one undo step and mo
 
   ui.setSlider('Sun strength', 4.5);
   assert.equal(ui.studio.exportRecipe().environment.keyIntensity, 4.5);
+  ui.tab('effects').click();
   ui.setSlider('Exposure', 1.4);
   assert.equal(ui.studio.exportRecipe().effects.exposure, 1.4);
   ui.setSlider('Contrast', 1.2);
@@ -696,6 +710,7 @@ test('Look tab picks a lighting setup, drags the sun pad as one undo step and mo
   assert.equal(ui.studio.exportRecipe().effects.saturation, 0.6);
   ui.setSlider('Bloom', 0.5);
   assert.equal(ui.studio.exportRecipe().effects.bloom.strength, 0.5);
+  ui.tab('look').click();
   ui.setSlider('Fog density', 0.02);
   assert.equal(ui.studio.exportRecipe().environment.fogDensity, 0.02);
   assert.equal(ui.label('Fog density').parentNode.querySelector('output').textContent, '0.02', 'trailing zeros are trimmed');
@@ -721,18 +736,21 @@ test('Camera tab sets view presets, projection, lens, field of view and orthogra
   const ui = mountStudio(testContext);
   ui.tab('camera').click();
   const eyeBefore = ui.controller.scene.camera.eye.slice();
-  for (const [text, announcement] of [['Front', 'Front view'], ['Right', 'Right view'], ['Top', 'Top view'], ['Iso', 'Iso view']]) {
-    byText(ui.root, text).click();
+  // The readout names an axis view too, so the chips are found inside their own group.
+  const viewChips = ui.root.querySelector('.crucible-studio-viewcube');
+  for (const [text, announcement] of [['Front', 'Front view'], ['Right', 'Right view'], ['Top', 'Top view'], ['Iso', 'Isometric view']]) {
+    byText(viewChips, text).click();
+    landCameraFlight(ui);
     assert.equal(ui.status(), announcement);
-    const activeViewChips = ['Front', 'Right', 'Top', 'Iso'].filter(name => byText(ui.root, name).getAttribute('aria-pressed') === 'true');
+    const activeViewChips = ['Front', 'Right', 'Top', 'Iso'].filter(name => byText(viewChips, name).getAttribute('aria-pressed') === 'true');
     assert.deepEqual(activeViewChips, [text], 'the chip of the current view is active and the others are not');
   }
   assert.notDeepEqual(ui.controller.scene.camera.eye, eyeBefore);
   ui.controller.orbitCamera({ deltaAzimuth: 0.5, deltaElevation: 0.3 });
-  assert.equal(['Front', 'Right', 'Top', 'Iso'].some(name => byText(ui.root, name).getAttribute('aria-pressed') === 'true'), false, 'a free orbit matches no view chip');
-  assert.equal(byText(ui.root, 'Perspective').getAttribute('aria-pressed'), 'true', 'the projection chip names the projection in use');
+  assert.equal(['Front', 'Right', 'Top', 'Iso'].some(name => byText(viewChips, name).getAttribute('aria-pressed') === 'true'), false, 'a free orbit matches no view chip');
+  assert.equal(ui.root.descendants().find(element => element.tagName.toLowerCase() === 'button' && element.ownText === 'Perspective').getAttribute('aria-pressed'), 'true', 'the projection chip names the projection in use');
 
-  const projectionPill = byText(ui.root, 'Perspective');
+  const projectionPill = ui.root.descendants().find(element => element.tagName.toLowerCase() === 'button' && element.ownText === 'Perspective');
   projectionPill.click();
   assert.equal(ui.status(), 'Orthographic view');
   assert.equal(projectionPill.textContent, 'Orthographic');
@@ -923,6 +941,37 @@ test('dragging a gizmo handle with the pointer moves the node, and undo puts it 
   assert.deepEqual(ui.node('hero').translation, [0, 0.5, 0]);
 });
 
+test('Shift slows a handle drag to a tenth, and Alt drags a copy off the selection', testContext => {
+  const ui = mountStudio(testContext);
+  ui.selectRow('hero');
+  ui.tool('translate').click();
+  ui.studio.renderNow();
+  const alongX = distance => {
+    const handles = ui.controller.gizmoHandles();
+    return ui.controller.projectWorldPoint(handles.pivot.map((value, index) => value + handles.basis.x[index] * distance));
+  };
+  const grabLength = ui.controller.gizmoHandles().handleLength;
+
+  let grab = alongX(grabLength);
+  dispatch(ui.gizmoPart('x'), 'pointerdown', { ...ui.clientPoint(grab), pointerId: 5, shiftKey: true });
+  dispatch(ui.canvas, 'pointermove', { ...ui.clientPoint(alongX(grabLength + 0.8)), shiftKey: true });
+  const fineX = ui.node('hero').translation[0];
+  assert.ok(fineX > 0.05 && fineX < 0.11, `Shift moves a tenth of 0.8, got ${fineX}`);
+  dispatch(ui.canvas, 'pointerup', ui.clientPoint(grab));
+
+  ui.studio.renderNow();
+  const nodeCount = ui.controller.exportRecipe().nodes.length;
+  grab = alongX(grabLength);
+  dispatch(ui.gizmoPart('x'), 'pointerdown', { ...ui.clientPoint(grab), pointerId: 6, altKey: true });
+  dispatch(ui.canvas, 'pointermove', ui.clientPoint(alongX(grabLength + 0.5)));
+  dispatch(ui.canvas, 'pointerup', ui.clientPoint(grab));
+  assert.equal(ui.controller.exportRecipe().nodes.length, nodeCount + 1, 'Alt made one copy');
+  assert.notEqual(ui.controller.selectedNodeId, 'hero', 'the copy is what moved');
+  assert.ok(Math.abs(ui.node('hero').translation[0] - fineX) < 1e-6, 'the original stays put');
+  const copyX = ui.node(ui.controller.selectedNodeId).translation[0];
+  assert.ok(Math.abs(copyX - fineX - 0.5) < 0.02, `the copy moved 0.5, got ${copyX - fineX}`);
+});
+
 test('rotate and scale handles turn and stretch the node, and Ctrl snaps the turn', testContext => {
   const ui = mountStudio(testContext);
   ui.selectRow('hero');
@@ -970,16 +1019,16 @@ test('clicking the canvas picks an object or clears the selection, and dragging 
 
   const start = { x: 400, y: 300 };
   const eyeBefore = ui.controller.scene.camera.eye.slice();
-  dispatch(ui.canvas, 'pointerdown', ui.clientPoint(start));
+  dispatch(ui.canvas, 'pointerdown', { ...ui.clientPoint(start), button: 1 });
   assert.equal(ui.canvas.capturedPointerIds.at(-1), 1);
   dispatch(ui.canvas, 'pointermove', ui.clientPoint({ x: 402, y: 301 }));
   assert.deepEqual(ui.controller.scene.camera.eye, eyeBefore);
   dispatch(ui.canvas, 'pointermove', ui.clientPoint({ x: 460, y: 330 }));
-  assert.notDeepEqual(ui.controller.scene.camera.eye, eyeBefore);
-  dispatch(ui.canvas, 'pointerup', ui.clientPoint({ x: 460, y: 330 }));
+  assert.notDeepEqual(ui.controller.scene.camera.eye, eyeBefore, 'a middle drag orbits');
+  dispatch(ui.canvas, 'pointerup', { ...ui.clientPoint({ x: 460, y: 330 }), button: 1 });
   assert.equal(ui.controller.selectedNodeId, null, 'a drag is not a click');
 
-  for (const panGesture of [{ shiftKey: true }, { button: 2 }, { button: 1 }]) {
+  for (const panGesture of [{ shiftKey: true, button: 1 }]) {
     const targetBefore = ui.controller.scene.camera.target.slice();
     dispatch(ui.canvas, 'pointerdown', { ...ui.clientPoint(start), ...panGesture });
     dispatch(ui.canvas, 'pointermove', ui.clientPoint({ x: 480, y: 340 }));
@@ -987,6 +1036,38 @@ test('clicking the canvas picks an object or clears the selection, and dragging 
     assert.notDeepEqual(ui.controller.scene.camera.target, targetBefore, JSON.stringify(panGesture));
   }
   assert.equal(dispatch(ui.canvas, 'contextmenu').defaultPrevented, true);
+});
+
+test('in a straight side view a plain drag pans in 2D and Alt plus a drag orbits out of it', testContext => {
+  const ui = mountStudioSeeingTheSunMark(testContext);
+  ui.controller.selectNode(null);
+  ui.controller.setCameraViewPreset('front');
+  ui.studio.renderNow();
+  assert.equal(ui.controller.scene.camera.projection ?? 'perspective', 'perspective', 'the saved camera keeps its projection');
+  assert.equal(ui.controller.viewCamera.projection, 'orthographic');
+  assert.equal(byText(ui.root, 'Front, Orthographic').getAttribute('aria-pressed'), 'true', 'the chip names the view');
+  const offsetOf = camera => camera.eye.map((value, axis) => value - camera.target[axis]);
+  const offsetBefore = offsetOf(ui.controller.scene.camera);
+  const targetBefore = ui.controller.scene.camera.target.slice();
+  const start = { x: 400, y: 300 };
+  dispatch(ui.canvas, 'pointerdown', { ...ui.clientPoint(start), button: 1 });
+  dispatch(ui.canvas, 'pointermove', ui.clientPoint({ x: 460, y: 330 }));
+  dispatch(ui.canvas, 'pointerup', { ...ui.clientPoint({ x: 460, y: 330 }), button: 1 });
+  assert.deepEqual(offsetOf(ui.controller.scene.camera), offsetBefore, 'the view stays straight');
+  assert.notDeepEqual(ui.controller.scene.camera.target, targetBefore, 'the target moved in the view plane');
+  assert.equal(ui.controller.viewCamera.projection, 'orthographic');
+
+  const orthoSizeBefore = ui.controller.viewCamera.orthoScale;
+  dispatch(ui.canvas, 'wheel', { deltaY: -100 });
+  assert.ok(ui.controller.viewCamera.orthoScale < orthoSizeBefore, 'the wheel zooms the orthographic width');
+  assert.equal(ui.controller.scene.camera.projection ?? 'perspective', 'perspective');
+
+  dispatch(ui.canvas, 'pointerdown', { ...ui.clientPoint(start), altKey: true });
+  dispatch(ui.canvas, 'pointermove', ui.clientPoint({ x: 460, y: 330 }));
+  dispatch(ui.canvas, 'pointerup', ui.clientPoint({ x: 460, y: 330 }));
+  assert.notDeepEqual(offsetOf(ui.controller.scene.camera), offsetBefore.map(value => value * Math.hypot(...offsetOf(ui.controller.scene.camera)) / Math.hypot(...offsetBefore)), 'Alt and a drag orbits');
+  assert.equal(ui.controller.viewCamera.projection ?? 'perspective', 'perspective', 'orbiting out restores the perspective');
+  assert.equal(ui.controller.axisViewName, null);
 });
 
 test('the mouse wheel zooms the camera and the page does not scroll', testContext => {
@@ -1029,25 +1110,25 @@ test('the mouse wheel zooms the camera and the page does not scroll', testContex
   const start = ui.clientPoint(handles.origin);
   const moved = ui.clientPoint({ x: handles.origin.x + 40, y: handles.origin.y + 15 });
   const beforePan = [...ui.controller.viewCamera.target];
-  dispatch(gizmoHandle, 'pointerdown', { ...start, button: 1, pointerId: 21 });
+  dispatch(gizmoHandle, 'pointerdown', { ...start, button: 1, shiftKey: true, pointerId: 21 });
   dispatch(ui.viewport, 'pointermove', { ...moved, pointerId: 21 });
   dispatch(ui.viewport, 'pointerup', { ...moved, button: 1, pointerId: 21 });
-  assert.notDeepEqual(ui.controller.viewCamera.target, beforePan, 'middle drag from a gizmo handle pans the camera');
+  assert.notDeepEqual(ui.controller.viewCamera.target, beforePan, 'Shift + middle drag from a gizmo handle pans the camera');
 
   const viewOffset = () => ui.controller.viewCamera.eye.map((value, index) => Math.round((value - ui.controller.viewCamera.target[index]) * 1e6) / 1e6);
   const beforeShiftOffset = viewOffset();
   const afterPanTarget = [...ui.controller.viewCamera.target];
-  dispatch(lightMark, 'pointerdown', { ...start, button: 0, shiftKey: true, pointerId: 22 });
+  dispatch(lightMark, 'pointerdown', { ...start, button: 1, shiftKey: true, pointerId: 22 });
   dispatch(ui.viewport, 'pointermove', { ...moved, pointerId: 22 });
-  dispatch(ui.viewport, 'pointerup', { ...moved, button: 0, pointerId: 22 });
-  assert.notDeepEqual(ui.controller.viewCamera.target, afterPanTarget, 'Shift + left drag from a mark pans the camera');
-  assert.deepEqual(viewOffset(), beforeShiftOffset, 'Shift + left drag pans rather than orbiting');
+  dispatch(ui.viewport, 'pointerup', { ...moved, button: 1, pointerId: 22 });
+  assert.notDeepEqual(ui.controller.viewCamera.target, afterPanTarget, 'Shift + middle drag from a mark pans the camera');
+  assert.deepEqual(viewOffset(), beforeShiftOffset, 'Shift + middle drag pans rather than orbiting');
 
-  const beforeRightPan = [...ui.controller.viewCamera.target];
-  dispatch(gizmoHandle, 'pointerdown', { ...start, button: 2, pointerId: 23 });
+  const beforeRightOrbit = viewOffset();
+  dispatch(gizmoHandle, 'pointerdown', { ...start, button: 1, pointerId: 23 });
   dispatch(ui.viewport, 'pointermove', { ...moved, pointerId: 23 });
-  dispatch(ui.viewport, 'pointerup', { ...moved, button: 2, pointerId: 23 });
-  assert.notDeepEqual(ui.controller.viewCamera.target, beforeRightPan, 'right drag from a gizmo handle pans the camera');
+  dispatch(ui.viewport, 'pointerup', { ...moved, button: 1, pointerId: 23 });
+  assert.notDeepEqual(viewOffset(), beforeRightOrbit, 'middle drag from a gizmo handle orbits the camera');
 });
 
 test('Move with the Face target drops the selection onto the surface under the pointer', testContext => {
@@ -1134,6 +1215,8 @@ test('keyboard shortcuts edit, undo, redo, duplicate and delete from anywhere in
   assert.equal(ui.studio.exportRecipe().nodes.some(node => node.id === copyId), false);
   ui.selectRow('orb');
   press('Backspace');
+  assert.ok(ui.studio.exportRecipe().nodes.some(node => node.id === 'orb'), 'a delete from Backspace waits a moment for an input method');
+  ui.dom.runTimers();
   assert.equal(ui.studio.exportRecipe().nodes.some(node => node.id === 'orb'), false);
   assert.equal(ui.status(), 'Deleted node');
 
@@ -1185,6 +1268,7 @@ test('a camera view chip marks the file as unsaved', testContext => {
   const ui = mountStudio(testContext);
   ui.tab('camera').click();
   byText(ui.root, 'Top').click();
+  landCameraFlight(ui);
   assert.equal(ui.studio.dirty, true);
 });
 
@@ -2153,7 +2237,7 @@ test('Export packs a web bundle, naming what a still pack leaves out', async tes
 
 test('a narrow container starts with the panels closed and opens them when it grows', testContext => {
   const ui = mountStudio(testContext, { containerWidth: 600 });
-  const toggleDocks = ui.label('Show or hide the panels');
+  const toggleDocks = ui.label('Show or hide the right panel');
   assert.equal(ui.root.dataset.compact, 'true');
   assert.equal(ui.root.dataset.outlinerCollapsed, 'true');
   assert.equal(ui.root.dataset.inspectorCollapsed, 'true');
@@ -2215,11 +2299,49 @@ test('drawing pauses while the Studio is off screen or the tab is hidden, and re
   assert.equal(ui.renderer.frames.length, framesBefore + 1);
 });
 
+test('the shading switcher picks a viewport mode per workspace and never touches the recipe (#3594)', testContext => {
+  const ui = mountStudio(testContext);
+  const switcher = ui.root.querySelector('.crucible-studio-shading');
+  const modeButton = mode => switcher.querySelectorAll('button').find(button => button.dataset.shading === mode);
+  const pressedModes = () => switcher.querySelectorAll('button').filter(button => button.getAttribute('aria-pressed') === 'true').map(button => button.dataset.shading);
+  const recipeBefore = JSON.stringify(ui.controller.exportRecipe());
+  ui.studio.setWorkspace('build');
+  ui.studio.renderNow();
+  assert.deepEqual(switcher.querySelectorAll('button').map(button => button.getAttribute('aria-label')), ['Wireframe', 'Solid', 'Material', 'Rendered']);
+  assert.deepEqual(pressedModes(), ['solid'], 'Build opens in Solid');
+  assert.equal(ui.renderer.shadowsHidden, true);
+
+  modeButton('rendered').click();
+  ui.studio.renderNow();
+  assert.deepEqual(pressedModes(), ['rendered']);
+  assert.equal(ui.renderer.shadowsHidden, false, 'Rendered in Build draws the scene look');
+
+  ui.studio.setWorkspace('look');
+  ui.studio.renderNow();
+  assert.deepEqual(pressedModes(), ['material'], 'Shading opens in Material');
+  assert.equal(ui.renderer.shadowsHidden, true);
+  modeButton('wireframe').click();
+  ui.studio.renderNow();
+  assert.equal(ui.renderer.shadowsHidden, true);
+  ui.studio.setWorkspace('build');
+  ui.studio.renderNow();
+  assert.deepEqual(pressedModes(), ['rendered'], 'Build kept its own choice');
+  ui.studio.setWorkspace('look');
+  ui.studio.renderNow();
+  assert.deepEqual(pressedModes(), ['wireframe'], 'Shading kept its own choice');
+
+  ui.studio.setWorkspace('export');
+  ui.studio.renderNow();
+  assert.equal(switcher.hidden, true, 'Export draws the saved shot, so the switcher is gone');
+  assert.equal(ui.renderer.shadowsHidden, false);
+  assert.equal(JSON.stringify(ui.controller.exportRecipe()), recipeBefore, 'a mode is display only');
+});
+
 test('the viewport follows its element size, and the renderer is kept in step with the scene', testContext => {
   const ui = mountStudio(testContext);
   ui.viewport.box = { left: 0, top: 0, width: 640, height: 360, right: 640, bottom: 360 };
   // The frame carries the scene's own effects only in the workspaces that draw its look; Build draws them off (#3594).
-  ui.studio.setWorkspace('look');
+  ui.studio.setWorkspace('animate');
   ui.studio.renderNow();
   assert.equal(ui.controller.viewportWidth, 640);
   assert.equal(ui.controller.viewportHeight, 360);
@@ -2428,18 +2550,20 @@ test('the view widget follows the camera and its ends snap to the main views', t
   const end = name => widget.descendants().find(element => element.getAttribute('data-axis-end') === name);
   const letters = widget.descendants().filter(element => element.getAttribute('class') === 'crucible-studio-view-letter').map(element => element.textContent);
   assert.deepEqual(letters.sort(), ['X', 'Y', 'Z']);
-  assert.equal(end('-y').getAttribute('data-view'), null, 'there is no view from below');
+  assert.equal(end('-y').getAttribute('data-view'), 'bottom', 'the lower end looks from below, as the far ends of X and Z do');
   const xBefore = end('+x').getAttribute('cx');
   ui.controller.orbitCamera({ deltaAzimuth: 0.7 });
   ui.studio.renderNow();
   assert.notEqual(end('+x').getAttribute('cx'), xBefore);
 
   end('+y').click();
+  landCameraFlight(ui);
   ui.studio.renderNow();
   const camera = ui.controller.scene.camera;
   assert.ok(camera.eye[1] - camera.target[1] > 1, 'the camera looks down from above');
   assert.ok(Math.abs(camera.eye[0] - camera.target[0]) < 0.1);
   end('+x').click();
+  landCameraFlight(ui);
   ui.studio.renderNow();
   assert.ok(ui.controller.scene.camera.eye[0] - ui.controller.scene.camera.target[0] > 1, 'the camera looks from the right');
 });
@@ -2448,10 +2572,15 @@ test('the readout names the camera and gives the size of the selection in metres
   const ui = mountStudio(testContext);
   const selection = ui.viewport.querySelector('.crucible-studio-readout-selection');
   const readout = ui.viewport.querySelector('.crucible-studio-readout');
-  assert.match(readout.textContent, /^Perspective · \d+ ?(mm|°)/u);
+  const lines = element => Array.from(element.querySelectorAll('.crucible-studio-readout-line'), line => line.textContent);
+  const [projection, lens] = lines(readout);
+  assert.equal(projection, 'Perspective', 'each fact sits on its own line, with no dot between them');
+  assert.match(lens, /^\d+ ?(mm|°)$/u);
   ui.controller.selectNode('hero');
   ui.studio.renderNow();
-  assert.match(selection.textContent, /^hero · \d+\.\d\d × \d+\.\d\d × \d+\.\d\d m$/u);
+  const [name, size] = lines(selection);
+  assert.equal(name, 'hero');
+  assert.match(size, /^\d+\.\d\d × \d+\.\d\d × \d+\.\d\d m$/u);
   const bounds = ui.controller.nodeBounds('hero');
   assert.deepEqual(bounds.size.map(value => Number(value.toFixed(4))), bounds.max.map((value, axis) => Number((value - bounds.min[axis]).toFixed(4))));
   const sizeText = selection.textContent;
@@ -2673,27 +2802,28 @@ test('a new object lands beside the ones already there, and ground pieces stay a
 
 test('workspaces run Build, Look, Animate, Export and each shows only the panels its step needs', testContext => {
   const ui = mountStudio(testContext);
-  const workspaceTab = id => byDataset(ui.root, 'workspace', id);
+  const workspaceTab = kind => byDataset(ui.root, 'workspace', { build: 'layout', look: 'shading', animate: 'animation', export: 'rendering' }[kind]);
   const shownTabs = () => STUDIO_TABS.filter(tab => !ui.tab(tab).hasAttribute('hidden'));
   const tabList = ui.root.querySelector('.crucible-studio-tablist');
   const workspaceList = ui.root.querySelector('.crucible-studio-workspaces');
-  assert.deepEqual(workspaceList.querySelectorAll('.crucible-studio-workspace-label').map(label => label.textContent), ['Build', 'Look', 'Animate', 'Export']);
-  assert.deepEqual(workspaceList.querySelectorAll('button').map(button => button.querySelector('svg') !== null), [true, true, true, true], 'each workspace tab leads with an icon');
-  assert.deepEqual(workspaceList.querySelectorAll('button').map(button => button.getAttribute('aria-label')), ['Build', 'Look', 'Animate', 'Export']);
+  assert.deepEqual(workspaceList.querySelectorAll('.crucible-studio-workspace-label').map(label => label.textContent), ['Layout', 'Modeling', 'Shading', 'Animation', 'Rendering']);
+  assert.deepEqual(workspaceList.querySelectorAll('button').map(button => button.querySelector('svg') !== null), [true, true, true, true, true], 'each workspace tab leads with an icon');
+  assert.deepEqual(workspaceList.querySelectorAll('button').map(button => button.getAttribute('aria-label')), ['Layout', 'Modeling', 'Shading', 'Animation', 'Rendering']);
   assert.equal(workspaceList.getAttribute('role'), 'tablist');
-  assert.equal(workspaceList.parentNode.className, 'crucible-studio-menubar', 'the tabs share the menu bar, not a row of their own');
+  assert.equal(workspaceList.parentNode.parentNode.className, 'crucible-studio-menubar', 'the tabs share the menu bar, not a row of their own');
 
   assert.equal(ui.root.dataset.workspace, 'build');
   assert.equal(workspaceTab('build').getAttribute('aria-selected'), 'true');
-  assert.deepEqual(shownTabs(), ['node', 'modifiers']);
-  assert.equal(tabList.hasAttribute('hidden'), false, 'Build holds the Object and Modifiers tabs');
+  assert.deepEqual(shownTabs(), ['render', 'looks', 'look', 'effects', 'node', 'modifiers', 'camera', 'material']);
+  assert.equal(tabList.hasAttribute('hidden'), false, 'Build holds every property tab, scene tabs first');
+  assert.equal(ui.controller.activeTab, 'node', 'Build opens on Object');
 
   const recipeBefore = JSON.stringify(ui.studio.exportRecipe());
   workspaceTab('look').click();
   assert.equal(ui.root.dataset.workspace, 'look');
   assert.equal(workspaceTab('build').getAttribute('aria-selected'), 'false');
   assert.equal(workspaceTab('build').hasAttribute('aria-pressed'), false);
-  assert.deepEqual(shownTabs(), ['looks', 'material', 'look']);
+  assert.deepEqual(shownTabs(), ['render', 'looks', 'look', 'effects', 'node', 'modifiers', 'camera', 'material'], 'every workspace holds the same tab column');
   assert.equal(tabList.hasAttribute('hidden'), false);
   assert.equal(ui.controller.activeTab, 'looks');
   ui.tab('look').click();
@@ -2701,15 +2831,15 @@ test('workspaces run Build, Look, Animate, Export and each shows only the panels
   assert.equal(ui.controller.activeTab, 'look');
 
   workspaceTab('animate').click();
-  assert.deepEqual(shownTabs(), ['node', 'camera'], 'Animate keeps the object panel one tab away, for the object being keyed');
+  assert.deepEqual(shownTabs(), ['render', 'looks', 'look', 'effects', 'node', 'modifiers', 'camera', 'material']);
   assert.equal(ui.controller.activeTab, 'camera', 'a workspace opens on its first panel');
   workspaceTab('look').click();
-  assert.equal(ui.controller.activeTab, 'looks');
+  assert.equal(ui.controller.activeTab, 'look', 'a workspace reopens on the panel the person last chose in it');
   assert.equal(JSON.stringify(ui.studio.exportRecipe()), recipeBefore, 'a workspace is not part of the scene');
   assert.equal(ui.controller.canUndo, false);
 
   ui.studio.setActiveTab('node');
-  assert.equal(ui.root.dataset.workspace, 'build', 'opening a panel brings its workspace forward');
+  assert.equal(ui.root.dataset.workspace, 'look', 'a property tab is in every workspace, so opening it keeps the workspace');
   dispatch(ui.dom.document, 'keydown', { key: 'k' });
   assert.equal(ui.root.dataset.workspace, 'animate', 'a keyframe opens the timeline');
 
@@ -2727,7 +2857,7 @@ test('the Export workspace holds an image, a model and a web pack, each with its
   const ui = mountStudio(testContext, { recipe: animatedRecipe(), fileName: 'castle.scene.json' });
   ui.canvas.width = 640;
   ui.canvas.height = 360;
-  byDataset(ui.root, 'workspace', 'export').click();
+  byDataset(ui.root, 'workspace', 'rendering').click();
   const groups = ui.root.querySelectorAll('.crucible-studio-export-group');
   assert.deepEqual(groups.map(group => group.dataset.kind), ['image', 'model', 'pack']);
   assert.deepEqual(groups.map(group => group.querySelector('.crucible-studio-export-heading span').textContent), ['Image', 'Model', 'Web pack']);
@@ -2740,7 +2870,7 @@ test('the Export workspace holds an image, a model and a web pack, each with its
   const factTexts = kind => groups.find(group => group.dataset.kind === kind).querySelectorAll('.crucible-studio-export-fact').map(fact => fact.textContent);
   assert.ok(factTexts('model').some(text => /parts?$/.test(text)) && factTexts('model').some(text => /triangles$/.test(text)), 'the model names its parts and triangles');
   assert.deepEqual(factTexts('pack'), [factTexts('model')[0], 'motion left out'], 'the pack names its parts and what a static snapshot leaves out');
-  assert.deepEqual(factTexts('image'), ['', '640 × 360'], 'the image shows its shape and names its size in pixels');
+  assert.deepEqual(factTexts('image'), ['', '1920 × 1080'], 'the image shows the shape of the output and names its size in pixels');
 
   byText(ui.root, 'Save PNG').click();
   await ui.dom.settle();
@@ -2771,9 +2901,20 @@ test('the Export workspace holds an image, a model and a web pack, each with its
   assert.equal(failedResult.textContent, 'Disk is full.');
   assert.notEqual(failedResult.querySelector('path').getAttribute('d'), modelResult.querySelector('path').getAttribute('d'), 'success and failure differ in shape');
 
-  byDataset(ui.root, 'workspace', 'build').click();
+  byDataset(ui.root, 'workspace', 'layout').click();
   assert.equal(modelResult.hasAttribute('hidden'), true, 'leaving the workspace clears the results');
-  assert.equal(ui.root.querySelector('.crucible-studio-inspector .crucible-studio-dock-title span').textContent, 'Properties');
+  const selectedTab = ui.root.querySelector('.crucible-studio-tablist [aria-selected="true"]');
+  assert.equal(ui.root.querySelector('.crucible-studio-inspector .crucible-studio-dock-title span').textContent, selectedTab.getAttribute('aria-label'), 'and the card takes the name of its tab again');
+});
+
+test('the inspector card is named after the tab it shows, not Properties', testContext => {
+  const ui = mountStudio(testContext);
+  ui.selectRow('hero');
+  const title = () => ui.root.querySelector('.crucible-studio-inspector .crucible-studio-dock-title span').textContent;
+  byDataset(ui.root, 'tab', 'modifiers').click();
+  assert.equal(title(), 'Modifiers');
+  byDataset(ui.root, 'tab', 'node').click();
+  assert.equal(title(), 'Object');
 });
 
 test('Export is a place to look and save: edits, edit mode, picking and the view are locked, and leaving gives them back (#3343)', testContext => {
@@ -2786,7 +2927,7 @@ test('Export is a place to look and save: edits, edit mode, picking and the view
   ui.studio.renderNow();
   assert.ok(ui.gizmo.children.length > 0, 'Build draws the handles of the selection');
 
-  byDataset(ui.root, 'workspace', 'export').click();
+  byDataset(ui.root, 'workspace', 'rendering').click();
   for (const key of ['Delete', 'x', 'g', 'r', 's', 'Tab', 'k', 'f']) {
     dispatch(ui.dom.document, 'keydown', { key });
   }
@@ -2825,7 +2966,7 @@ test('Export is a place to look and save: edits, edit mode, picking and the view
   byText(popover('edit'), 'Undo').click();
   assert.equal(JSON.stringify(ui.studio.exportRecipe()), recipeBefore, 'undo stays available');
 
-  byDataset(ui.root, 'workspace', 'build').click();
+  byDataset(ui.root, 'workspace', 'layout').click();
   ui.dom.runAnimationFrames(performance.now());
   assert.ok(ui.gizmo.children.length > 0, 'leaving brings the handles back');
   assert.equal(ui.renderer.partCount, sceneParts + GRID_LINE_COUNT, 'and the grid');
@@ -2841,7 +2982,7 @@ test('entering Export asks for a frame, so the viewport shows the shot without t
   const sceneParts = ui.controller.scene.parts.length;
   ui.dom.runAnimationFrames(performance.now());
   assert.equal(ui.renderer.partCount, sceneParts + GRID_LINE_COUNT);
-  byDataset(ui.root, 'workspace', 'export').click();
+  byDataset(ui.root, 'workspace', 'rendering').click();
   assert.ok(ui.dom.pendingAnimationFrameCount > 0, 'a change of workspace asks for a frame');
   ui.dom.runAnimationFrames(performance.now());
   assert.equal(ui.renderer.partCount, sceneParts, 'no grid inside the frame');
@@ -2855,7 +2996,7 @@ test('entering Export asks for a frame, so the viewport shows the shot without t
 test('a result line goes when the scene changes, and when the same action runs again (#3343)', async testContext => {
   const desktop = createDesktop();
   const ui = mountStudio(testContext, { desktop });
-  byDataset(ui.root, 'workspace', 'export').click();
+  byDataset(ui.root, 'workspace', 'rendering').click();
   const modelResult = () => ui.root.querySelectorAll('.crucible-studio-export-group').find(group => group.dataset.kind === 'model').querySelector('.crucible-studio-export-result');
   byText(ui.root, 'Save GLB').click();
   await ui.dom.settle();
@@ -2885,7 +3026,7 @@ test('the Web pack facts are worked out only while Export is open, and a failure
     return realClone(value);
   };
   try {
-    byDataset(ui.root, 'workspace', 'export').click();
+    byDataset(ui.root, 'workspace', 'rendering').click();
   } finally {
     globalThis.structuredClone = realClone;
   }
@@ -2899,7 +3040,7 @@ test('a scene with no parts cannot be saved as a model or a pack, and Studio ref
   const empty = makeRecipe();
   empty.nodes = [];
   const ui = mountStudio(testContext, { recipe: empty });
-  byDataset(ui.root, 'workspace', 'export').click();
+  byDataset(ui.root, 'workspace', 'rendering').click();
   const group = kind => ui.root.querySelectorAll('.crucible-studio-export-group').find(candidate => candidate.dataset.kind === kind);
   for (const kind of ['model', 'pack']) {
     assert.equal(group(kind).querySelector('button').getAttribute('aria-disabled'), 'true', `${kind} is disabled`);
@@ -2965,11 +3106,14 @@ test('Blender keys add, duplicate, delete, deselect, turn the view and fold Prop
 
   const offset = () => ui.controller.scene.camera.eye.map((value, index) => value - ui.controller.scene.camera.target[index]);
   press('7');
+  landCameraFlight(ui);
   assert.ok(offset()[1] > Math.abs(offset()[0]) * 20 && offset()[1] > Math.abs(offset()[2]) * 20, 'top view looks straight down');
   assert.equal(ui.status(), 'Top view');
   press('1');
+  landCameraFlight(ui);
   assert.ok(offset()[2] > 0 && Math.abs(offset()[0]) < 1e-3 && Math.abs(offset()[1]) < 1e-3, 'front view looks along Z');
   press('3');
+  landCameraFlight(ui);
   assert.ok(offset()[0] > 0 && Math.abs(offset()[2]) < 1e-3, 'right view looks along X');
 
   press('n');
@@ -3002,8 +3146,8 @@ test('Settings change the snap, the handles and what the viewport shows, and are
     control(name).checked = checked;
     dispatch(control(name), 'change');
   };
-  assert.deepEqual(ui.controller.interactionSettings, { moveSnapStep: 0.25, rotateSnapDegrees: 15, gizmoPixels: 74, snapEnabled: false, snapTarget: 'increment', lengthUnit: 'm' });
-  assert.equal(control('moveSnapStep').value, '0.25');
+  assert.deepEqual(ui.controller.interactionSettings, { moveSnapStep: 0.25, rotateSnapDegrees: 15, gizmoPixels: 74, snapEnabled: false, snapTarget: 'increment', lengthUnit: 'm', transformOrientation: 'local' });
+  assert.equal(control('moveSnapStep').value, '0.25 m', 'the move step is a field with its unit, like the one in the snapping options');
   assert.equal(control('gridVisible').checked, true);
 
   byText(ui.root, 'Settings…').click();
@@ -3011,7 +3155,7 @@ test('Settings change the snap, the handles and what the viewport shows, and are
   choose('moveSnapStep', 1);
   choose('rotateSnapDegrees', 45);
   choose('gizmoSize', 'large');
-  assert.deepEqual(ui.controller.interactionSettings, { moveSnapStep: 1, rotateSnapDegrees: 45, gizmoPixels: 92, snapEnabled: false, snapTarget: 'increment', lengthUnit: 'm' });
+  assert.deepEqual(ui.controller.interactionSettings, { moveSnapStep: 1, rotateSnapDegrees: 45, gizmoPixels: 92, snapEnabled: false, snapTarget: 'increment', lengthUnit: 'm', transformOrientation: 'local' });
   toggle('gridVisible', false);
   assert.equal(ui.studio.gridVisible, false);
   assert.equal(ui.label('Show or hide the grid').getAttribute('aria-pressed'), 'false');
@@ -3029,6 +3173,8 @@ test('Settings change the snap, the handles and what the viewport shows, and are
     sceneHeight: 0,
     propertiesHeight: 0,
     agentHeight: 0,
+    panelRailed: false,
+    leftPanelRailed: false,
     sceneMinimized: false,
     propertiesMinimized: false,
     historyVisible: false,
@@ -3036,17 +3182,22 @@ test('Settings change the snap, the handles and what the viewport shows, and are
     agentVisible: true,
     agentMinimized: false,
     propertyGroupsOpen: {},
+    hiddenTabs: [],
     panelsFloating: false,
     moveSnapStep: 1,
     rotateSnapDegrees: 45,
     lengthUnit: 'm',
     snapEnabled: false,
     snapTarget: 'increment',
+    transformOrientation: 'local',
     gizmoSize: 'large',
+    chatTextSize: 'medium',
+    interfaceScale: 100,
     startWorkspace: 'animate',
     theme: 'system',
     performance: 'automatic',
     keymap: 'crucible',
+    leftPanelWidth: 284,
     numberPad: false,
     numberPadNoticeShown: false,
     keyOverrides: {},
@@ -3055,6 +3206,7 @@ test('Settings change the snap, the handles and what the viewport shows, and are
     zoomDirection: 'normal',
     setupDone: false,
     gridVisible: false,
+    frameGuideVisible: false,
     readoutVisible: false,
     viewWidgetVisible: false,
     agentCursorVisible: true,
@@ -3069,7 +3221,7 @@ test('Settings change the snap, the handles and what the viewport shows, and are
   assert.equal(next.root.dataset.readout, 'off');
 
   next.button('Reset settings').click();
-  assert.deepEqual(next.controller.interactionSettings, { moveSnapStep: 0.25, rotateSnapDegrees: 15, gizmoPixels: 74, snapEnabled: false, snapTarget: 'increment', lengthUnit: 'm' });
+  assert.deepEqual(next.controller.interactionSettings, { moveSnapStep: 0.25, rotateSnapDegrees: 15, gizmoPixels: 74, snapEnabled: false, snapTarget: 'increment', lengthUnit: 'm', transformOrientation: 'local' });
   assert.equal(next.root.dataset.readout, 'on');
   assert.equal(JSON.parse(saved.get('crucible-studio-preferences')).startWorkspace, 'build');
   assert.throws(() => next.studio.setPreference('colour', 'pink'), /Unknown Studio preference/);
@@ -3094,7 +3246,7 @@ test('Scene and Properties share one column and the Scene head carries its icons
   const ui = mountStudio(testContext);
   const side = ui.root.querySelector('.crucible-studio-side');
   const docks = side.children.map(child => child.getAttribute('aria-label'));
-  assert.deepEqual(docks, ['Panel width', 'Scene outliner', 'Scene card height', 'Scene inspector', 'History']);
+  assert.deepEqual(docks, ['Panel width', 'Folded panel', 'Scene outliner', 'Scene card height', 'Scene inspector', 'History']);
   const head = side.querySelector('.crucible-studio-dock-head');
   assert.ok(head.querySelector('.crucible-studio-dock-title').querySelector('svg'));
   const sideRule = STUDIO_CSS.slice(STUDIO_CSS.indexOf('.crucible-studio-side {'), STUDIO_CSS.indexOf('.crucible-studio-side > .crucible-studio-dock {'));
@@ -3161,7 +3313,7 @@ test('the top bar has File, Edit, View, Agent and Help menus that do what their 
   assert.equal(byText(popover('new'), 'Save').dataset.shortcut, 'Ctrl+S');
   byText(popover('new'), 'Export…').click();
   assert.equal(ui.root.dataset.workspace, 'export', 'the one Export row opens the workspace');
-  byDataset(ui.root, 'workspace', 'build').click();
+  byDataset(ui.root, 'workspace', 'layout').click();
   assert.equal(popover('new').popoverOpen, false, 'a row closes its menu');
 
   menuButton('Edit').click();
@@ -3182,8 +3334,10 @@ test('the top bar has File, Edit, View, Agent and Help menus that do what their 
 
   menuButton('View').click();
   byText(popover('view'), 'Top view').click();
+  landCameraFlight(ui);
   assert.equal(ui.status(), 'Top view');
   byText(popover('view'), 'Perspective / Orthographic').click();
+  byText(popover('view'), 'Perspective / Orthographic').click(); // the first click leaves the axis view, the second sets the saved projection
   assert.equal(ui.controller.scene.camera.projection, 'orthographic');
   byText(popover('view'), 'Grid').click();
   assert.equal(ui.studio.gridVisible, false);
@@ -3195,17 +3349,40 @@ test('the top bar has File, Edit, View, Agent and Help menus that do what their 
   assert.equal(ui.root.querySelectorAll('button').filter(button => ['Settings (Ctrl+,)', 'Keyboard shortcuts (?)'].includes(button.getAttribute('aria-label'))).length, 0);
 });
 
+const isBarChrome = child => child.className.includes('crucible-studio-bar-') || child.dataset.barCustomize === 'true';
+
 test('the rail keeps scene tools above one line and the show and hide switches below it', testContext => {
   const ui = mountStudio(testContext);
   const toolbar = ui.root.querySelector('.crucible-studio-toolbar');
-  const rows = toolbar.children.map(child => child.getAttribute('role') === 'separator' ? 'line' : child.getAttribute('aria-label'));
+  // The grip, the customize button and its list belong to the strip as a bar, not to its rows.
+  const rows = toolbar.children.filter(child => !isBarChrome(child)).map(child => child.getAttribute('role') === 'separator' ? 'line' : child.getAttribute('aria-label'));
   // The mesh selection modes are in the rail but hidden until edit mode starts.
-  assert.deepEqual(rows, ['Transform tool', 'Snapping', 'Mesh selection', 'Edit the scene', 'line', 'Show or hide']);
-  assert.equal(toolbar.children[2].hidden, true);
-  const below = toolbar.children.at(-1).children.map(button => button.getAttribute('aria-label'));
-  assert.deepEqual(below, ['Show or hide the grid', 'See through the surface (Alt+Z)', 'Show or hide the panels']);
-  const above = toolbar.children[3].children.map(button => button.dataset.icon);
+  assert.deepEqual(rows, ['Transform tool', 'Mesh selection', 'Edit the scene', 'line', 'Show or hide']);
+  const rowElements = toolbar.children.filter(child => !isBarChrome(child));
+  assert.equal(rowElements[1].hidden, true);
+  const below = rowElements.at(-1).children.map(button => button.getAttribute('aria-label'));
+  assert.deepEqual(below, ['Show or hide the grid', 'Show or hide the output frame', 'See through the surface (Alt+Z)', 'Show or hide the left panel', 'Show or hide the right panel']);
+  const above = rowElements[2].children.map(button => button.dataset.icon);
   assert.deepEqual(above, ['add', 'undo', 'redo']);
+});
+
+test('the rail shows or hides the left panel and the right panel on its own', testContext => {
+  const ui = mountStudio(testContext);
+  const leftButton = ui.label('Show or hide the left panel');
+  const leftColumn = ui.root.querySelector('.crucible-studio-side-left');
+  assert.equal(leftButton.hasAttribute('hidden'), true, 'with nothing on the left there is nothing to show');
+  const chat = ui.dom.document.createElement('div');
+  ui.studio.addDockCard({ id: 'agent', title: 'Agent', element: chat });
+  assert.equal(leftButton.hasAttribute('hidden'), false);
+  assert.equal(leftButton.getAttribute('aria-pressed'), 'true');
+  leftButton.click();
+  assert.equal(leftButton.getAttribute('aria-pressed'), 'false');
+  assert.equal(leftColumn.hasAttribute('hidden'), true, 'the left column hides');
+  leftButton.click();
+  assert.equal(leftButton.getAttribute('aria-pressed'), 'true');
+  ui.label('Show or hide the right panel').click();
+  assert.equal(ui.root.dataset.inspectorCollapsed, 'true', 'the right button keeps to the right column');
+  assert.equal(leftButton.getAttribute('aria-pressed'), 'true');
 });
 
 test('each card minimizes to its head, apart from the panels switch, and stays that way on the next visit', testContext => {
@@ -3224,8 +3401,8 @@ test('each card minimizes to its head, apart from the panels switch, and stays t
   ui.label('Minimize Properties').click();
   assert.equal(ui.root.dataset.inspectorMinimized, 'true');
 
-  ui.label('Show or hide the panels').click();
-  ui.label('Show or hide the panels').click();
+  ui.label('Show or hide the right panel').click();
+  ui.label('Show or hide the right panel').click();
   assert.equal(ui.root.dataset.outlinerMinimized, 'true', 'hiding and showing the panels keeps a card minimized');
 
   const next = mountStudio(testContext, { preferenceStorage, sharedDom: ui.dom });
@@ -3259,9 +3436,10 @@ test('the panel column resizes by dragging its grips or with the arrow keys, ins
   dispatch(widthGrip, 'pointerup', { clientX: -900 });
   assert.equal(ui.studio.preferences.panelWidth, 520, 'the column stops at its widest');
   dispatch(widthGrip, 'pointerdown', { clientX: 0 });
-  dispatch(widthGrip, 'pointermove', { clientX: 900 });
-  dispatch(widthGrip, 'pointerup', { clientX: 900 });
-  assert.equal(ui.studio.preferences.panelWidth, 240, 'and at its narrowest');
+  dispatch(widthGrip, 'pointermove', { clientX: 330 });
+  dispatch(widthGrip, 'pointerup', { clientX: 330 });
+  assert.equal(ui.studio.preferences.panelWidth, 240, 'and at its narrowest, short of the fold');
+  assert.equal(ui.studio.preferences.panelRailed, false);
 
   const widen = dispatch(widthGrip, 'keydown', { key: 'ArrowLeft' });
   assert.equal(widen.defaultPrevented, true);
@@ -3307,7 +3485,7 @@ test('panels dock to the window edges by default and float over the scene from S
   const docked = '.crucible-studio[data-floating="false"]:not([data-compact="true"])';
   const viewportRule = STUDIO_CSS.slice(STUDIO_CSS.indexOf(docked + ' .crucible-studio-viewport {'));
   assert.ok(viewportRule.startsWith(docked), 'the docked viewport has a rule of its own');
-  assert.ok(viewportRule.slice(0, viewportRule.indexOf('}')).includes('inset: var(--studio-dock-bar) var(--studio-dock-side) 0 var(--studio-rail)'), 'the viewport is the room the panels leave, so the scene is drawn at that size');
+  assert.ok(viewportRule.slice(0, viewportRule.indexOf('}')).includes('inset: calc(var(--studio-dock-bar) + var(--studio-dock-gutter)) max(var(--studio-dock-side), var(--studio-dock-gutter)) var(--studio-dock-gutter) var(--studio-viewport-start)'), 'the viewport is the room the panels leave, inside the same gutter as the cards');
 });
 
 function floatingPanelGrips(testContext, extraOptions = {}) {
@@ -3670,7 +3848,7 @@ test('a right click on an object opens its menu; H hides, Alt+H shows all and Al
   const menu = ui.root.querySelector('#crucible-studio-pop-object');
   const heroNode = () => ui.controller.exportRecipe().nodes.find(node => node.id === 'hero');
   const press = (key, modifiers = {}) => dispatch(ui.dom.document, 'keydown', { key, ...modifiers });
-  assert.deepEqual(menu.querySelectorAll('button').map(button => button.textContent), ['Frame', 'Rename', 'Duplicate', 'Add Modifier…', 'Hide', 'Parent', 'Reset position', 'Reset rotation', 'Reset scale', 'Apply…', 'Set origin…', 'Delete']);
+  assert.deepEqual(menu.querySelectorAll('button').filter(button => !button.hidden).map(button => button.textContent), ['Frame', 'Rename', 'Duplicate', 'Add Modifier…', 'Hide', 'Parent', 'Reset position', 'Reset rotation', 'Reset scale', 'Apply…', 'Set origin…', 'Delete']);
 
   // In the Scene list the row is selected first, then the menu opens on it.
   const heroRow = ui.rows().find(row => row.textContent.includes(heroNode().label ?? 'hero'));
@@ -3887,14 +4065,14 @@ test('the Export workspace draws the viewport as the saved shot: the scene camer
   assert.equal(ui.renderer.partCount, sceneParts + GRID_LINE_COUNT, 'Build draws the grid');
   assert.ok(ui.renderer.frames.at(-1).near !== undefined, 'Build widens the clip planes');
 
-  byDataset(ui.root, 'workspace', 'export').click();
+  byDataset(ui.root, 'workspace', 'rendering').click();
   ui.studio.renderNow();
   assert.deepEqual([...ui.renderer.frames.at(-1).eye], sceneEye, 'Export draws the scene camera, which is what a PNG uses');
   assert.equal(ui.renderer.partCount, sceneParts, 'Export leaves the grid out, as the saved image does');
   assert.equal(ui.renderer.frames.at(-1).near, ui.controller.scene.camera.near, 'Export keeps the scene camera clip planes');
   assert.equal(ui.controller.freeView, true, 'the free view is kept while Export is open');
 
-  byDataset(ui.root, 'workspace', 'build').click();
+  byDataset(ui.root, 'workspace', 'layout').click();
   ui.studio.renderNow();
   assert.deepEqual([...ui.renderer.frames.at(-1).eye], [9, 9, 9], 'leaving Export brings the free view back');
   assert.equal(ui.renderer.partCount, sceneParts + GRID_LINE_COUNT, 'and the grid');
@@ -4615,17 +4793,18 @@ test('property groups fold, start with only the first group open, and stay as a 
   assert.equal(rowsOf(returning, 'sceneShadow').hidden, true);
 });
 
-test('a selected light takes the Look tab alone, and the scene groups return with the sun selected', testContext => {
+test('a selected light takes the World tab alone, and the world groups return with the sun selected', testContext => {
   const ui = mountStudio(testContext);
   ui.controller.addSceneLight('point');
   ui.tab('look').click();
-  const panels = () => ui.root.querySelectorAll('.crucible-studio-properties').slice(0, 5).map(panel => panel.hidden === true);
+  const hiddenGroups = tabId => ui.root.querySelector(`#crucible-studio-panel-${tabId}`).querySelectorAll('.crucible-studio-properties').map(panel => panel.hidden === true);
   ui.controller.selectSceneObject('sun');
-  assert.deepEqual(panels(), [false, false, false, false, false]);
+  assert.deepEqual(hiddenGroups('look'), [false, false]);
   selectSceneObjectRow(ui, 'point:0');
-  assert.deepEqual(panels(), [false, true, false, true, true], 'the world, shadow and quality groups leave; the film and effects stay');
+  assert.deepEqual(hiddenGroups('look'), [false, true], 'the world groups leave while a light is selected');
+  assert.deepEqual(hiddenGroups('render'), [false, false, false], 'the Render tab keeps its output, quality and shadow groups');
   ui.controller.selectSceneObject('sun');
-  assert.deepEqual(panels(), [false, false, false, false, false]);
+  assert.deepEqual(hiddenGroups('look'), [false, false]);
 });
 
 test('fields an environment or effects track drives are disabled with a mark in the Look tab', testContext => {
@@ -4717,8 +4896,27 @@ test('the sun row shows its azimuth and elevation in degrees beside the pad', te
   const ui = mountStudio(testContext);
   ui.tab('look').click();
   const readout = byDataset(ui.root, 'property', 'direction').querySelector('.crucible-studio-sun-readout');
-  assert.match(readout.textContent, /Az-?[0-9]+°/u);
-  assert.match(readout.textContent, /El[0-9]+°/u);
+  assert.match(readout.textContent, /Az°/u);
+  const [azimuthInput, elevationInput] = readout.querySelectorAll('input');
+  assert.match(azimuthInput.value, /^[0-9]+$/u);
+  assert.match(elevationInput.value, /^[0-9]+$/u);
+});
+
+test('typing a sun angle sets it exactly, wraps the azimuth and keeps the elevation above the horizon', testContext => {
+  const ui = mountStudio(testContext);
+  ui.tab('look').click();
+  const readout = byDataset(ui.root, 'property', 'direction').querySelector('.crucible-studio-sun-readout');
+  const [azimuthInput, elevationInput] = readout.querySelectorAll('input');
+  const anglesNow = () => directionToSunAngles(ui.controller.scene.exportRecipe().environment.lightDirection);
+  elevationInput.value = '37';
+  elevationInput.dispatchEvent(ui.dom.document.createEvent('change'));
+  assert.equal(Math.round(anglesNow().elevationDegrees), 37);
+  azimuthInput.value = '400';
+  azimuthInput.dispatchEvent(ui.dom.document.createEvent('change'));
+  assert.equal(Math.round((anglesNow().azimuthDegrees + 360) % 360), 40);
+  elevationInput.value = '-20';
+  elevationInput.dispatchEvent(ui.dom.document.createEvent('change'));
+  assert.equal(Math.round(anglesNow().elevationDegrees), 0);
 });
 
 test('the Color look row is the first row of the Film group', testContext => {
@@ -5044,7 +5242,7 @@ test('choosing a new scene on purpose clears the draft and its notice', async te
 test('New scene works from the Export workspace like Open does: it replaces the scene and Export stays open (#3343)', async testContext => {
   const ui = mountStudio(testContext);
   await ui.studio.ready;
-  byDataset(ui.root, 'workspace', 'export').click();
+  byDataset(ui.root, 'workspace', 'rendering').click();
   assert.equal(ui.root.dataset.workspace, 'export');
   assert.ok(ui.node('hero'), 'the scene has its object before');
   const newSceneRow = byText(ui.root.querySelector('#crucible-studio-pop-new'), 'New scene…');
@@ -5094,19 +5292,19 @@ test('a light added from the menu is selected and its panel opens (#2817)', test
   assert.equal(ui.controller.selectedObjectKey, 'spot:0');
   assert.equal(ui.controller.selectedNodeId, null);
   assert.equal(ui.controller.activeTab, 'look');
-  assert.equal(ui.root.dataset.workspace, 'look');
+  assert.equal(ui.root.dataset.workspace, 'build', 'the World tab is in every workspace, so the workspace stays');
 });
 
 test('picking an object in Animate opens its panel without leaving the workspace (#2817)', testContext => {
   const ui = mountStudio(testContext);
-  byDataset(ui.root, 'workspace', 'animate').click();
+  byDataset(ui.root, 'workspace', 'animation').click();
   assert.equal(ui.controller.activeTab, 'camera');
   ui.selectRow('hero');
   assert.equal(ui.controller.selectedNodeId, 'hero');
   assert.equal(ui.controller.activeTab, 'node', 'the Properties card shows the picked object');
   assert.equal(ui.root.dataset.workspace, 'animate');
-  byDataset(ui.root, 'workspace', 'build').click();
-  byDataset(ui.root, 'workspace', 'animate').click();
+  byDataset(ui.root, 'workspace', 'layout').click();
+  byDataset(ui.root, 'workspace', 'animation').click();
   assert.equal(ui.controller.activeTab, 'camera', 'Animate still opens on the camera');
 });
 
@@ -5722,10 +5920,10 @@ test('the keymap starts from the saved preference', testContext => {
   assert.equal(byText(ui.root.querySelector('#crucible-studio-pop-view'), 'Properties').dataset.shortcut, 'Shift+F5');
 });
 
-test('Settings has a Keys row with Blender, Maya and Cinema 4D', testContext => {
+test('Settings has a Keys row with Crucible, Blender, Maya and Cinema 4D', testContext => {
   const ui = mountStudio(testContext);
   const control = ui.root.querySelector('.crucible-studio-settings-dialog').descendants().find(element => element.dataset?.setting === 'keymap');
-  assert.deepEqual(control.querySelectorAll('option').map(option => [option.value, option.textContent]), [['crucible', 'Blender'], ['maya', 'Maya'], ['cinema4d', 'Cinema 4D']]);
+  assert.deepEqual(control.querySelectorAll('option').map(option => [option.value, option.textContent]), [['crucible', 'Crucible'], ['blender', 'Blender'], ['maya', 'Maya'], ['cinema4d', 'Cinema 4D']]);
   assert.equal(control.value, 'crucible');
 });
 
@@ -5734,14 +5932,16 @@ test('the setup has a Keys step after Modelling with a card per program, each wi
   ui.studio.openSetup();
   const names = ui.root.querySelectorAll('.crucible-studio-setup-step').map(button => button.textContent);
   assert.deepEqual(names.slice(2, 6), ['Modelling', 'Keys', 'Number pad', 'AI agent']);
-  const expectedKeys = { crucible: ['G', 'R', 'S', 'F'], maya: ['W', 'E', 'R', 'F'], cinema4d: ['E', 'R', 'T', 'O'] };
-  const expectedLabels = { crucible: 'Blender', maya: 'Maya', cinema4d: 'Cinema 4D' };
+  const expectedKeys = { crucible: ['G', 'R', 'S', 'F'], blender: ['G', 'R', 'S', 'F'], maya: ['W', 'E', 'R', 'F'], cinema4d: ['E', 'R', 'T', 'O'] };
+  const expectedLabels = { crucible: 'Crucible', blender: 'Blender', maya: 'Maya', cinema4d: 'Cinema 4D' };
   for (const [preset, keys] of Object.entries(expectedKeys)) {
     const card = setupCard(ui, 'keymap', preset).parentNode;
     assert.equal(card.querySelector('.crucible-studio-setup-card-label').textContent, expectedLabels[preset]);
     const logo = card.querySelector('.crucible-studio-setup-card-name svg');
-    assert.equal(logo.dataset.brand, 'true', `${preset} has a brand logo`);
-    assert.equal(logo.querySelectorAll('path').length, 1);
+    if (preset !== 'crucible') {
+      assert.equal(logo.dataset.brand, 'true', `${preset} has a brand logo`);
+      assert.equal(logo.querySelectorAll('path').length, 1);
+    }
     assert.deepEqual(card.querySelectorAll('kbd').map(key => key.textContent), keys);
   }
   assert.equal(setupCard(ui, 'keymap', 'crucible').checked, true);
@@ -5791,59 +5991,79 @@ test('Maya and Cinema 4D navigate with Alt and a mouse button, and the Blender k
   assert.notDeepEqual(ui.controller.scene.camera.eye, eyeBefore);
 
   chooseSetting(ui, 'keymap', 'crucible');
-  targetBefore = ui.controller.scene.camera.target.slice();
-  drag(2, { x: 420, y: 300 });
-  assert.notDeepEqual(ui.controller.scene.camera.target, targetBefore, 'the default right drag still pans, whatever the keymap');
+  eyeBefore = ui.controller.scene.camera.eye.slice();
+  drag(1, { x: 420, y: 300 });
+  assert.notDeepEqual(ui.controller.scene.camera.eye, eyeBefore, 'the Crucible middle drag orbits, with Alt held or not');
+
+  chooseSetting(ui, 'keymap', 'blender');
+  eyeBefore = ui.controller.scene.camera.eye.slice();
+  drag(1, { x: 480, y: 300 });
+  assert.notDeepEqual(ui.controller.scene.camera.eye, eyeBefore, 'the Blender middle drag orbits');
 });
 
-// Snapping is a state on the rail, not a tool (#3342).
+// Snapping is a state on the transform bar, not a tool (#3342): the magnet turns it on, its options open below the bar.
 function snapParts(ui) {
+  const bar = ui.root.querySelector('.crucible-studio-transform-bar');
   return {
-    toggle: byDataset(ui.root, 'snapToggle', 'true'),
-    targetButton: byDataset(ui.root, 'snapTargetButton', 'true'),
-    popover: ui.root.querySelector('#crucible-studio-pop-snap'),
+    bar,
+    toggle: byDataset(bar, 'transformBar', 'snap'),
+    optionsButton: byDataset(bar, 'transformBar', 'snap-options'),
+    panel: bar.descendants().find(element => element.className?.includes?.('crucible-studio-bar-popover') && element.getAttribute('aria-label') === 'Snapping options'),
   };
 }
+const snapChoices = panel => panel.descendants().filter(element => element.dataset?.choice !== undefined);
 
-test('the magnet toggle and its target menu sit on the rail, lit when on, and are kept for the next visit (#3342)', testContext => {
+test('the magnet and its targets sit on the transform bar, lit when on, and are kept for the next visit (#3342)', testContext => {
   const saved = new Map();
   const preferenceStorage = { getItem: key => saved.get(key) ?? null, setItem: (key, value) => saved.set(key, value) };
   const ui = mountStudio(testContext, { preferenceStorage });
-  const { toggle, targetButton, popover } = snapParts(ui);
+  const { toggle, panel } = snapParts(ui);
   assert.equal(toggle.dataset.icon, 'snap');
   assert.equal(toggle.getAttribute('aria-pressed'), 'false');
-  assert.match(toggle.getAttribute('aria-label'), /^Snapping off \(Shift\+Tab\)$/);
-  assert.equal(targetButton.getAttribute('aria-label'), 'Snap to Increment');
-  assert.deepEqual(popover.querySelectorAll('button').map(item => [item.textContent, item.dataset.snapTarget, item.querySelector('svg') !== null]), [
+  assert.match(toggle.getAttribute('aria-label'), /^Snapping \(Shift\+Tab\)$/);
+  assert.deepEqual(snapChoices(panel).map(item => [item.textContent, item.dataset.choice, item.querySelector('svg') !== null]), [
     ['Increment', 'increment', true],
     ['Vertex', 'vertex', true],
     ['Edge', 'edge', true],
     ['Face', 'face', true],
   ]);
-  assert.deepEqual(popover.querySelectorAll('button').map(item => item.getAttribute('aria-checked')), ['true', 'false', 'false', 'false']);
-  assert.ok(STUDIO_CSS.includes('button[data-snap-toggle][aria-pressed="true"] svg'), 'the lit magnet is filled, not only tinted');
+  assert.deepEqual(snapChoices(panel).map(item => item.getAttribute('aria-pressed')), ['true', 'false', 'false', 'false']);
+  assert.ok(STUDIO_CSS.includes('button[data-transform-bar="snap"][aria-pressed="true"] svg'), 'the lit magnet is filled, not only tinted');
 
   toggle.click();
+  ui.studio.renderNow();
   assert.equal(toggle.getAttribute('aria-pressed'), 'true');
   assert.equal(ui.controller.interactionSettings.snapEnabled, true);
-  assert.match(toggle.getAttribute('aria-label'), /^Snapping on/);
   assert.equal(ui.status(), 'Snapping on, to Increment');
 
-  byText(popover, 'Vertex').click();
+  byText(panel, 'Vertex').click();
+  ui.studio.renderNow();
   assert.equal(ui.controller.interactionSettings.snapTarget, 'vertex');
-  assert.equal(targetButton.dataset.icon, 'meshVertex');
-  assert.equal(targetButton.getAttribute('aria-label'), 'Snap to Vertex');
-  assert.deepEqual(popover.querySelectorAll('button').map(item => item.getAttribute('aria-checked')), ['false', 'true', 'false', 'false']);
+  assert.deepEqual(snapChoices(panel).map(item => item.getAttribute('aria-pressed')), ['false', 'true', 'false', 'false']);
 
   const next = mountStudio(testContext, { preferenceStorage, sharedDom: ui.dom });
   const nextParts = snapParts(next);
+  next.studio.renderNow();
   assert.equal(nextParts.toggle.getAttribute('aria-pressed'), 'true', 'the state comes back');
-  assert.equal(nextParts.targetButton.getAttribute('aria-label'), 'Snap to Vertex', 'and so does the target');
   assert.deepEqual([next.controller.interactionSettings.snapEnabled, next.controller.interactionSettings.snapTarget], [true, 'vertex']);
 
   next.button('Reset settings').click();
+  next.studio.renderNow();
   assert.equal(nextParts.toggle.getAttribute('aria-pressed'), 'false', 'Reset turns snapping off');
-  assert.equal(nextParts.targetButton.getAttribute('aria-label'), 'Snap to Increment', 'and back to Increment');
+  assert.deepEqual(snapChoices(nextParts.panel).map(item => item.getAttribute('aria-pressed')), ['true', 'false', 'false', 'false'], 'and back to Increment');
+});
+
+test('the tool strip has no snapping controls, and the snapping options open below the bar under their button', testContext => {
+  const ui = mountStudio(testContext);
+  const { optionsButton, panel } = snapParts(ui);
+  assert.equal(ui.root.querySelector('.crucible-studio-toolbar').descendants().some(element => element.getAttribute?.('aria-label') === 'Snapping' || element.dataset?.icon === 'snap'), false, 'no snapping on the tool strip');
+  assert.equal(ui.root.querySelector('#crucible-studio-pop-snap'), null);
+  assert.equal(optionsButton.dataset.icon, 'expand', 'the chevron points down');
+  assert.equal(panel.dataset.opens, 'below');
+  optionsButton.click();
+  assert.equal(panel.hidden, false);
+  assert.equal(panel.dataset.upward, 'false', 'a bar at the top opens its panel downward');
+  assert.match(STUDIO_CSS, /\[data-opens="below"\] \{\s*inset-block-start: calc\(100% \+ 8px\)/);
 });
 
 test('Shift+Tab toggles snapping from the page or the canvas, and leaves Tab to the browser anywhere else (#3342)', testContext => {
@@ -6037,7 +6257,7 @@ test('in Export the controls that do nothing look disabled, a save draws no toas
   for (const control of [gridButton, ...blockedRows]) assert.notEqual(control.getAttribute('aria-disabled'), 'true', 'live in Build');
   const allowedRows = [rowIn('crucible-studio-pop-new', 'Save'), rowIn('crucible-studio-pop-new', 'Open')];
 
-  byDataset(ui.root, 'workspace', 'export').click();
+  byDataset(ui.root, 'workspace', 'rendering').click();
   for (const control of [gridButton, ...blockedRows]) assert.equal(control.getAttribute('aria-disabled'), 'true', 'dimmed in Export like undo with nothing to undo');
   for (const row of allowedRows) assert.notEqual(row.getAttribute('aria-disabled'), 'true', 'the file rows stay live');
   const gridBefore = ui.controller.scene.revision;
@@ -6056,7 +6276,7 @@ test('in Export the controls that do nothing look disabled, a save draws no toas
   assert.equal(toast.getAttribute('data-quiet'), 'true', 'and nothing is drawn');
   assert.ok(ui.root.querySelectorAll('.crucible-studio-export-result').some(result => result.textContent.includes('.png')), 'the result line is the report');
 
-  byDataset(ui.root, 'workspace', 'build').click();
+  byDataset(ui.root, 'workspace', 'layout').click();
   for (const control of [gridButton, ...blockedRows]) assert.equal(control.getAttribute('aria-disabled'), 'false', 'live again in Build');
 });
 
@@ -6146,16 +6366,6 @@ test('the window losing focus during a handle drag lets go of Ctrl, and a cancel
   assert.equal(heroX(), start, 'a later Ctrl release or blur moves nothing');
   dispatch(ui.canvas, 'pointerup', ui.clientPoint(along(handles.handleLength)));
   assert.equal(heroX(), start);
-});
-
-test('the target button always shows the icon of the active target, open or closed (#3342)', testContext => {
-  const ui = mountStudio(testContext);
-  const { targetButton, popover } = snapParts(ui);
-  assert.equal(targetButton.dataset.icon, 'grid');
-  popover.showPopover();
-  assert.equal(targetButton.dataset.icon, 'grid', 'opening the menu is not a different glyph');
-  byDataset(popover, 'snapTarget', 'vertex').click();
-  assert.equal(targetButton.dataset.icon, 'meshVertex', 'choosing a target changes it for good');
 });
 
 function makeFiveEdits(ui) {
@@ -6363,7 +6573,7 @@ test('a compact window starts with the History panel closed, and History and Pro
   showHistoryFromViewMenu(ui);
   assert.equal(ui.root.dataset.historyCollapsed, 'false');
   assert.equal(ui.root.dataset.inspectorCollapsed, 'true', 'showing History puts Properties away');
-  ui.label('Show or hide the panels').click();
+  ui.label('Show or hide the right panel').click();
   assert.equal(ui.root.dataset.inspectorCollapsed, 'false', 'the panels button brings Properties back');
   assert.equal(ui.root.dataset.historyCollapsed, 'true', 'and puts History away');
   assert.equal(ui.studio.preferences.historyVisible, true, 'the remembered choice is untouched');
@@ -6409,4 +6619,193 @@ test('the History position is validated and names every kind of edit', testConte
   assert.equal(ui.controller.goToHistoryPosition(0), 0);
   assert.equal(ui.controller.goToHistoryPosition(3), 3);
   assert.equal(ui.controller.history.position, 3);
+});
+
+function shadingFixture(testContext) {
+  const ui = mountStudio(testContext);
+  const press = (key, properties = {}) => dispatch(ui.canvas, 'keydown', { key, ...properties });
+  const switcher = ui.root.querySelector('.crucible-studio-shading');
+  const pie = ui.root.querySelector('.crucible-studio-pie');
+  const activeMode = () => switcher.children.find(button => button.getAttribute('aria-pressed') === 'true' && button.dataset.shading)?.dataset.shading;
+  const sync = () => ui.studio.renderNow();
+  return { ui, press, pie, activeMode, sync };
+}
+
+test('Z opens the shading pie with the four modes, and a click on one picks it and closes the pie', testContext => {
+  const { press, pie, activeMode, sync } = shadingFixture(testContext);
+  assert.equal(pie.hidden, true);
+  sync();
+  assert.equal(activeMode(), 'solid');
+  const opened = press('z');
+  assert.equal(opened.defaultPrevented, true);
+  assert.equal(pie.hidden, false);
+  assert.deepEqual(pie.querySelectorAll('.crucible-studio-pie-item').map(item => item.dataset.shading), ['wireframe', 'solid', 'material', 'rendered']);
+  assert.equal(byDataset(pie, 'current', 'true').dataset.shading, 'solid', 'the open mode is marked');
+  byDataset(pie, 'shading', 'material').click();
+  assert.equal(pie.hidden, true);
+  sync();
+  assert.equal(activeMode(), 'material');
+});
+
+test('with the pie open the keys 1 to 4 pick a mode, Esc and a second Z close it', testContext => {
+  const { press, pie, activeMode, sync } = shadingFixture(testContext);
+  press('z');
+  press('1');
+  sync();
+  assert.equal(pie.hidden, true);
+  assert.equal(activeMode(), 'wireframe', 'the key 1 is the first mode, not the Front view');
+  press('z');
+  const escape = press('Escape');
+  assert.equal(escape.defaultPrevented, true);
+  assert.equal(pie.hidden, true);
+  sync();
+  assert.equal(activeMode(), 'wireframe', 'Esc picks nothing');
+  press('z');
+  press('z');
+  assert.equal(pie.hidden, true, 'a second Z is never mind');
+  press('z');
+  press('4');
+  sync();
+  assert.equal(activeMode(), 'rendered');
+});
+
+test('a press anywhere outside the pie closes it without a pick', testContext => {
+  const { ui, press, pie, activeMode, sync } = shadingFixture(testContext);
+  press('z');
+  dispatch(pie.querySelector('.crucible-studio-pie-item'), 'pointerdown');
+  assert.equal(pie.hidden, false, 'a press on the pie itself keeps it open');
+  dispatch(ui.canvas, 'pointerdown');
+  assert.equal(pie.hidden, true);
+  sync();
+  assert.equal(activeMode(), 'solid');
+});
+
+test('Shift+Z turns Wireframe on and a second press goes back to the mode before it', testContext => {
+  const { press, pie, activeMode, sync } = shadingFixture(testContext);
+  const wireframeKey = () => press('Z', { shiftKey: true });
+  wireframeKey();
+  sync();
+  assert.equal(activeMode(), 'wireframe');
+  assert.equal(pie.hidden, true, 'Shift+Z does not open the pie');
+  wireframeKey();
+  sync();
+  assert.equal(activeMode(), 'solid');
+  press('z');
+  press('3');
+  wireframeKey();
+  sync();
+  assert.equal(activeMode(), 'wireframe');
+  wireframeKey();
+  sync();
+  assert.equal(activeMode(), 'material', 'it returns to Material, where the person was');
+});
+
+function snapBarFixture(testContext) {
+  const saved = new Map();
+  const preferenceStorage = { getItem: key => saved.get(key) ?? null, setItem: (key, value) => saved.set(key, value) };
+  const ui = mountStudio(testContext, { preferenceStorage });
+  const bar = ui.root.querySelector('.crucible-studio-transform-bar');
+  const field = name => bar.descendants().find(element => element.dataset?.snapStep === name);
+  const type = (name, text) => {
+    field(name).value = text;
+    dispatch(field(name), 'change');
+  };
+  const problems = () => bar.descendants().filter(element => element.className === 'crucible-studio-step-problem' && !element.hidden).map(element => element.textContent);
+  return { ui, bar, field, type, problems, saved };
+}
+
+test('the transform bar holds the snapping and proportional groups and reads the same preferences as Settings', testContext => {
+  const { ui, bar, field } = snapBarFixture(testContext);
+  assert.equal(bar.getAttribute('role'), 'toolbar');
+  assert.ok(byDataset(bar, 'transformBar', 'snap'));
+  assert.ok(byDataset(bar, 'transformBar', 'proportional'));
+  assert.equal(field('move').value, '0.25 m');
+  assert.equal(field('rotate').value, '15°');
+  ui.studio.setPreference('moveSnapStep', 1);
+  ui.studio.setPreference('snapEnabled', true);
+  ui.studio.renderNow();
+  assert.equal(field('move').value, '1 m', 'a change in Settings shows in the bar');
+  assert.equal(byDataset(bar, 'transformBar', 'snap').getAttribute('aria-pressed'), 'true');
+  assert.equal(bar.descendants().some(element => element.dataset?.snapPreset !== undefined), false, 'the steps are typed or dragged, with no preset chips');
+  field('move').value = '0.1';
+  dispatch(field('move'), 'change');
+  assert.equal(ui.studio.preferences.moveSnapStep, 0.1, 'a step typed in the bar writes the preference');
+  assert.equal(field('rotate').dataset.scrub, 'true', 'the rotate step drags and steps like the other number fields');
+});
+
+test('the move step in the bar is the button that opens the steps, with the move step ready to type', testContext => {
+  const { ui, bar, field } = snapBarFixture(testContext);
+  const stepButton = byDataset(bar, 'transformBar', 'snap-options');
+  const readout = stepButton.descendants().find(element => element.className === 'crucible-studio-transform-readout');
+  assert.equal(readout?.textContent, '0.25 m', 'the step is drawn inside the button');
+  assert.match(stepButton.getAttribute('aria-label'), /move step 0\.25 m/);
+  stepButton.click();
+  assert.equal(stepButton.getAttribute('aria-expanded'), 'true');
+  assert.equal(ui.dom.document.activeElement, field('move'), 'the move step takes the keys at once');
+});
+
+test('a typed move step of 0.0025 m is kept, saved and drives the snap', testContext => {
+  const { ui, type, field, problems, saved } = snapBarFixture(testContext);
+  type('move', '0.0025');
+  assert.equal(ui.studio.preferences.moveSnapStep, 0.0025);
+  assert.equal(field('move').value, '0.0025 m');
+  assert.equal(JSON.parse(saved.get('crucible-studio-preferences')).moveSnapStep, 0.0025);
+  assert.equal(ui.controller.interactionSettings.moveSnapStep, 0.0025);
+  assert.deepEqual(problems(), []);
+  type('move', '5 mm');
+  assert.equal(ui.studio.preferences.moveSnapStep, 0.005, 'a unit typed with the number is understood');
+});
+
+test('a step outside its range is refused with a message that names the range, and the old step stays', testContext => {
+  const { ui, type, field, problems } = snapBarFixture(testContext);
+  type('move', '0.00001');
+  assert.equal(ui.studio.preferences.moveSnapStep, 0.25);
+  assert.equal(field('move').value, '0.25 m', 'the field shows what was kept');
+  assert.equal(field('move').getAttribute('aria-invalid'), 'true');
+  assert.deepEqual(problems(), ['Move step takes a number from 0.0001 m to 100 m.']);
+  type('move', '500');
+  assert.equal(ui.studio.preferences.moveSnapStep, 0.25);
+  type('move', 'banana');
+  assert.equal(ui.studio.preferences.moveSnapStep, 0.25);
+  assert.equal(problems().length, 1);
+  type('rotate', '0');
+  assert.equal(ui.studio.preferences.rotateSnapDegrees, 15);
+  assert.equal(problems().length, 2);
+  assert.equal(problems().at(-1), 'Rotate step takes a number from 0.1° to 180°.');
+  type('rotate', '7.5');
+  assert.equal(ui.studio.preferences.rotateSnapDegrees, 7.5);
+  type('move', '0.5');
+  assert.equal(field('move').getAttribute('aria-invalid'), 'false');
+  assert.deepEqual(problems(), []);
+});
+
+test('Settings refuses a snap step outside the range the bar allows', testContext => {
+  const ui = mountStudio(testContext);
+  ui.studio.setPreference('moveSnapStep', 0.0025);
+  assert.equal(ui.studio.preferences.moveSnapStep, 0.0025);
+  ui.studio.setPreference('moveSnapStep', 1000);
+  assert.equal(ui.studio.preferences.moveSnapStep, 0.25, 'a value out of range falls back to the default');
+});
+
+test('the output frame starts hidden, its button shows it, and Export always shows it', testContext => {
+  const ui = mountStudio(testContext);
+  const guide = ui.root.querySelector('.crucible-studio-export-guide');
+  const button = ui.label('Show or hide the output frame');
+  ui.studio.renderNow();
+  assert.equal(button.getAttribute('aria-pressed'), 'false');
+  assert.equal(ui.controller.viewFrameFit, null);
+  assert.equal(guide.hidden, true);
+  button.click();
+  ui.studio.renderNow();
+  assert.equal(ui.studio.preferences.frameGuideVisible, true);
+  assert.equal(button.getAttribute('aria-pressed'), 'true');
+  assert.equal(guide.hidden, false);
+  assert.equal(ui.controller.viewFrameFit.aspect, 16 / 9, 'the lens takes the output shape');
+  assert.equal(guide.style.width, `${ui.controller.frameGuideRect.width}px`);
+  button.click();
+  byDataset(ui.root, 'workspace', 'rendering').click();
+  ui.studio.renderNow();
+  assert.equal(guide.hidden, false, 'Export shows the frame of the saved picture');
+  button.click();
+  assert.equal(ui.studio.preferences.frameGuideVisible, false, 'the button does nothing in Export');
 });

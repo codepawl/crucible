@@ -24,9 +24,6 @@ registerStudioStyle(`
 .crucible-studio .crucible-studio-mixed-tag[hidden] {
   display: none;
 }
-.crucible-studio .crucible-studio-chips button[aria-pressed="mixed"] {
-  color: var(--studio-text);
-}
 .crucible-studio .crucible-studio-field:has(> input[type="color"]) {
   gap: var(--studio-space-8);
 }
@@ -738,8 +735,8 @@ export function syncColorMixedBadge(badgeElement, fieldElement, isMixed) {
 
 function syncToggleChip(button, label, isMixed, value) {
   button.dataset.mixed = isMixed ? 'true' : 'false';
-  button.textContent = isMixed ? `${label} (${MIXED_PROPERTY_LABEL})` : label;
-  button.setAttribute('aria-pressed', isMixed ? 'mixed' : (value ? 'true' : 'false'));
+  button.setAttribute('aria-label', isMixed ? label + ' (' + MIXED_PROPERTY_LABEL + ')' : label);
+  button.setAttribute('aria-checked', isMixed ? 'mixed' : (value ? 'true' : 'false'));
 }
 
 /** Updates Object and Material panel controls from a single or multi-node selection summary. */
@@ -810,8 +807,8 @@ export function syncObjectAndMaterialPanels({
     visibleToggle.dataset.mixed = summary.visible.mixed ? 'true' : 'false';
     const shownVisible = summary.visible.value !== false;
     setButtonIcon(visibleToggle, shownVisible ? 'eye' : 'eyeOff', summary.visible.mixed ? 'Mixed visibility' : (shownVisible ? 'Hide' : 'Show'));
-    syncToggleChip(castShadowToggle, 'Casts shadow', summary.castShadow.mixed, summary.castShadow.value !== false);
-    syncToggleChip(receiveShadowToggle, 'Receives shadow', summary.receiveShadow.mixed, summary.receiveShadow.value !== false);
+    syncToggleChip(castShadowToggle, 'Cast shadow', summary.castShadow.mixed, summary.castShadow.value !== false);
+    syncToggleChip(receiveShadowToggle, 'Receive shadow', summary.receiveShadow.mixed, summary.receiveShadow.value !== false);
     positionRow.setValues(summary.translation.values);
     positionRow.setMixed(summary.translation.mixed);
     rotationRow.setValues(summary.rotationDegrees.values, degreePrecision);
@@ -829,8 +826,8 @@ export function syncObjectAndMaterialPanels({
     syncSelectMixedOption(nodeParentSelect, documentReference, createElement, false);
     nodeParentSelect.value = '';
     visibleToggle.dataset.mixed = 'false';
-    syncToggleChip(castShadowToggle, 'Casts shadow', false, true);
-    syncToggleChip(receiveShadowToggle, 'Receives shadow', false, true);
+    syncToggleChip(castShadowToggle, 'Cast shadow', false, true);
+    syncToggleChip(receiveShadowToggle, 'Receive shadow', false, true);
     positionRow.setValues([0, 0, 0]);
     positionRow.setMixed([false, false, false]);
     rotationRow.setValues([0, 0, 0], degreePrecision);

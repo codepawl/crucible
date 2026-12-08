@@ -1,0 +1,1 @@
+- Studio: a left dock column for host cards (`studio.addDockCard`) and editable workspaces (rename, reorder, duplicate, delete, add from a template, Ctrl+PageUp/PageDown). (#3702)

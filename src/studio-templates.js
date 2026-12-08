@@ -1,5 +1,5 @@
 export const STUDIO_TOOLS = Object.freeze(['select', 'translate', 'rotate', 'scale']);
-export const STUDIO_TABS = Object.freeze(['node', 'modifiers', 'material', 'look', 'camera', 'export']);
+export const STUDIO_TABS = Object.freeze(['node', 'modifiers', 'look', 'camera', 'export']);
 // The shapes of the add menu, in the groups it shows them in and in the order of Blender's Add menu: the basic meshes, then
 // text. Every id is one lowercase word, because node ids and button labels are made from it. The lights follow in the menu.
 export const STUDIO_PRIMITIVE_GROUPS = Object.freeze([
@@ -7,7 +7,7 @@ export const STUDIO_PRIMITIVE_GROUPS = Object.freeze([
   Object.freeze({ label: 'Text', primitives: Object.freeze(['text']) }),
 ]);
 export const STUDIO_PRIMITIVES = Object.freeze(STUDIO_PRIMITIVE_GROUPS.flatMap(group => group.primitives));
-export const STUDIO_VIEW_PRESETS = Object.freeze(['front', 'back', 'right', 'left', 'top', 'isometric']);
+export const STUDIO_VIEW_PRESETS = Object.freeze(['front', 'back', 'right', 'left', 'top', 'bottom', 'isometric']);
 export const STUDIO_LENS_PRESETS = Object.freeze([24, 35, 50, 85]);
 
 export const STUDIO_MATERIAL_PRESETS = Object.freeze({
@@ -25,7 +25,7 @@ export function primitiveGeometrySpec(primitiveType) {
     case 'box':
       return {
         labelPrefix: 'Box',
-        geometry: { type: 'box', bevel: 0.04 },
+        geometry: { type: 'box', bevel: 0 },
         translation: [0, 0.5, 0],
         rotation: [0, 0, 0, 1],
         scale: [1, 1, 1],
@@ -41,7 +41,7 @@ export function primitiveGeometrySpec(primitiveType) {
     case 'cylinder':
       return {
         labelPrefix: 'Cylinder',
-        geometry: { type: 'cylinder', segments: 48, bevel: 0.025 },
+        geometry: { type: 'cylinder', segments: 48, bevel: 0 },
         translation: [0, 0.5, 0],
         rotation: [0, 0, 0, 1],
         scale: [0.5, 1, 0.5],
@@ -116,7 +116,7 @@ export function buildTemplateRecipe(templateName = 'blockout') {
       format: 'crucible.scene',
       schemaVersion: 1,
       geometries: [
-        { id: 'block', type: 'box', bevel: 0.03 },
+        { id: 'block', type: 'box', bevel: 0 },
         { id: 'ball', type: 'sphere', segments: 48, rings: 24 },
         { id: 'spike', type: 'cone', radiusTop: 0, radiusBottom: 0.5, segments: 48 },
       ],

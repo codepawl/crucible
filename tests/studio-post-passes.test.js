@@ -83,8 +83,9 @@ function mountPassStudio(testContext, recipe, renderer = createPassRenderer(), s
   });
   const root = dom.container.firstElementChild;
   root.querySelector('.crucible-studio-viewport').box = { left: 40, top: 30, width: 800, height: 600, right: 840, bottom: 630 };
-  // Build draws plainly (#3594), so the tests of the full look open Look.
+  // Build draws plainly (#3594) and Look opens in Material, so the tests of the full look open Look in Rendered.
   studio.setWorkspace('look');
+  root.querySelectorAll('button').find(button => button.dataset.shading === 'rendered').click();
   studio.renderNow();
   return {
     dom,

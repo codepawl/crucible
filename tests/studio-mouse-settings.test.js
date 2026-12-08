@@ -25,16 +25,17 @@ const RECIPE = {
 
 const PREFERENCES_KEY = 'crucible-studio-preferences';
 
-function memoryStorage(initial = {}) {
+// These tests rebind the presses of DEFAULT_MOUSE_MAP, the map of the Maya and Cinema 4D presets, so the store starts on Maya.
+function memoryStorage(initial = { [PREFERENCES_KEY]: JSON.stringify({ keymap: 'maya' }) }) {
   const saved = new Map(Object.entries(initial));
   return { saved, getItem: key => saved.get(key) ?? null, setItem: (key, value) => saved.set(key, value) };
 }
 
-function mountStudio(testContext, { sharedDom = null, ...options } = {}) {
+function mountStudio(testContext, { sharedDom = null, preferenceStorage = memoryStorage(), ...options } = {}) {
   const dom = sharedDom ?? installStudioDom();
   const container = sharedDom ? dom.document.createElement('div') : dom.container;
   if (sharedDom) dom.document.body.append(container);
-  const studio = createStudio(container, { recipe: RECIPE, renderer: createFakeRenderer(), ...options });
+  const studio = createStudio(container, { recipe: RECIPE, renderer: createFakeRenderer(), preferenceStorage, ...options });
   testContext.after(() => {
     studio.dispose();
     if (!sharedDom) dom.uninstall();
@@ -88,11 +89,11 @@ test('recording waits for a mouse press, keeps the gesture and stores the new bu
   ui.startRecording('undo.back');
   assert.equal(ui.pressButton('undo.back').dataset.recording, 'true');
   assert.match(ui.pressButton('undo.back').textContent, /Press a button/);
-  const recorded = dispatch(ui.pressButton('undo.back'), 'pointerdown', { button: 1, altKey: true, cancelable: true });
+  const recorded = dispatch(ui.pressButton('undo.back'), 'pointerdown', { button: 1, altKey: true, ctrlKey: true, cancelable: true });
   assert.equal(recorded.defaultPrevented, true);
-  assert.equal(ui.pressButton('undo.back').textContent, 'Alt + middle click');
+  assert.equal(ui.pressButton('undo.back').textContent, 'Alt + Ctrl + middle click');
   assert.equal(ui.mouseRow('undo.back').dataset.changed, 'true');
-  assert.deepEqual(JSON.parse(storage.saved.get(PREFERENCES_KEY)).mouseOverrides, { 'undo.back': { button: 1, modifiers: { alt: true } } });
+  assert.deepEqual(JSON.parse(storage.saved.get(PREFERENCES_KEY)).mouseOverrides, { 'undo.back': { button: 1, modifiers: { alt: true, ctrl: true } } });
 });
 
 test('a held Space counts as a modifier of the recorded press (#3574)', testContext => {
@@ -149,7 +150,7 @@ test('a changed row resets to its default, and Reset shortcuts covers the mouse 
   const storage = memoryStorage();
   const ui = mountStudio(testContext, { preferenceStorage: storage });
   assert.equal(ui.toolButton('Reset shortcuts').disabled, true);
-  ui.recordPress('undo.back', { button: 1, altKey: true });
+  ui.recordPress('undo.back', { button: 1, altKey: true, ctrlKey: true });
   ui.recordPress('redo.forward', { button: 1, ctrlKey: true });
   assert.equal(ui.toolButton('Reset shortcuts').disabled, false);
   ui.mouseRow('undo.back').querySelector('.crucible-studio-keyboard-reset').click();
@@ -165,10 +166,10 @@ test('a changed row resets to its default, and Reset shortcuts covers the mouse 
 test('the changes survive a reload, and stored rows that are unknown or invalid are dropped (#3574)', testContext => {
   const storage = memoryStorage();
   const ui = mountStudio(testContext, { preferenceStorage: storage });
-  ui.recordPress('undo.back', { button: 1, altKey: true });
+  ui.recordPress('undo.back', { button: 1, altKey: true, ctrlKey: true });
   ui.settingsDialog.close();
   const next = mountStudio(testContext, { preferenceStorage: storage, sharedDom: ui.dom });
-  assert.equal(next.pressButton('undo.back').textContent, 'Alt + middle click');
+  assert.equal(next.pressButton('undo.back').textContent, 'Alt + Ctrl + middle click');
   const damaged = memoryStorage({
     [PREFERENCES_KEY]: JSON.stringify({
       mouseOverrides: {
@@ -198,8 +199,8 @@ test('the filter shows the key row and the mouse row of a name, each under its o
 test('a rebound Undo shows in the shortcuts sheet and the viewport handler follows it (#3574)', testContext => {
   const ui = mountStudio(testContext);
   assert.deepEqual(sheetKeysOf(ui, 'Undo'), ['Ctrl+Z', 'Back button click']);
-  ui.recordPress('undo.back', { button: 1, altKey: true });
-  assert.deepEqual(sheetKeysOf(ui, 'Undo'), ['Ctrl+Z', 'Alt + middle click']);
+  ui.recordPress('undo.back', { button: 1, altKey: true, ctrlKey: true });
+  assert.deepEqual(sheetKeysOf(ui, 'Undo'), ['Ctrl+Z', 'Alt + Ctrl + middle click']);
   ui.settingsDialog.close();
   const controller = ui.studio.controller;
   controller.selectNodes(['hero']);
@@ -210,9 +211,9 @@ test('a rebound Undo shows in the shortcuts sheet and the viewport handler follo
   const viewport = ui.root.querySelector('.crucible-studio-viewport');
   viewport.box = { left: 0, top: 0, width: 800, height: 600, right: 800, bottom: 600 };
   const canvas = viewport.querySelector('canvas');
-  dispatch(canvas, 'pointerdown', { button: 1, altKey: true, clientX: 400, clientY: 300 });
-  dispatch(viewport, 'pointerup', { button: 1, altKey: true, clientX: 400, clientY: 300 });
-  assert.equal(controller.exportRecipe().nodes.length, editedCount - 1, 'Alt + middle click undoes once');
+  dispatch(canvas, 'pointerdown', { button: 1, altKey: true, ctrlKey: true, clientX: 400, clientY: 300 });
+  dispatch(viewport, 'pointerup', { button: 1, altKey: true, ctrlKey: true, clientX: 400, clientY: 300 });
+  assert.equal(controller.exportRecipe().nodes.length, editedCount - 1, 'Alt + Ctrl + middle click undoes once');
 });
 
 test('the press rules: refused presses, holders, swaps and stored changes (#3574)', () => {

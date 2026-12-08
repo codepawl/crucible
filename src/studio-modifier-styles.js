@@ -1,4 +1,4 @@
-// Styles of the Modifiers tab (studio-modifier-panel.js). Spacing uses the Studio scale: a card has the same padding on all four
+// Styles of the stack tab (studio-modifier-panel.js). Spacing uses the Studio scale: a card has the same padding on all four
 // sides, the gap inside a card is smaller than the gap between cards, and the gap between the bar and the list is the larger step.
 export const MODIFIER_CSS = `
 .crucible-studio .crucible-studio-modifier-body { padding: var(--studio-space-12); }
@@ -14,6 +14,7 @@ export const MODIFIER_CSS = `
 }
 .crucible-studio-modifiers [hidden],
 .crucible-studio-modifiers .crucible-studio-modifier-menu[hidden] { display: none; }
+.crucible-studio-modifier-add-menu[hidden] { display: none; }
 .crucible-studio-modifier-bar {
   display: flex;
   align-items: center;
@@ -29,18 +30,20 @@ export const MODIFIER_CSS = `
 }
 .crucible-studio-modifier-add > span { flex: 1; text-align: start; }
 .crucible-studio-modifier-add[aria-expanded="true"] > .crucible-studio-icon:last-child { transform: rotate(180deg); }
-.crucible-studio-modifier-menu.crucible-studio-modifier-add-menu {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  flex-basis: 100%;
-  padding: var(--studio-space-8);
-  border-radius: 8px;
-  background: var(--studio-surface);
-}
+/* An empty slot wears a dashed border on a quiet surface, with equal padding on all four sides. */
 .crucible-studio-modifier-empty {
   margin: 0;
+  padding: var(--studio-space-12);
+  border: 1px dashed color-mix(in srgb, var(--studio-text) 30%, transparent);
+  border-radius: 8px;
   color: var(--studio-muted);
 }
+.crucible-studio-material-body {
+  display: grid;
+  gap: var(--studio-space-8);
+  min-inline-size: 0;
+}
+.crucible-studio-material-body .crucible-studio-panel-controls { gap: var(--studio-space-8); }
 .crucible-studio-modifier-list {
   display: grid;
   gap: var(--studio-space-12);

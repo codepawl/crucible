@@ -8,6 +8,7 @@ import { createPartSyncTracker } from './studio-live-parts.js';
 import './studio-look-gallery-styles.js';
 import { choiceDisplayLabel } from './studio-properties.js';
 import { hasStudioTab, registerStudioTab } from './studio-registry.js';
+import { everyPropertyWorkspace } from './studio-property-tabs.js';
 import { studioDrawsFloor, viewportFloorPart } from './studio-viewport-aids.js';
 import { LOOK_NAMES, VIEW_TRANSFORM_NAMES } from './view-transform-names.js';
 
@@ -262,9 +263,10 @@ if (!hasStudioTab(LOOKS_TAB_ID)) {
   registerStudioTab({
     id: LOOKS_TAB_ID,
     label: 'Looks',
-    order: 20,
+    icon: 'looks',
+    order: 8,
     bodyClassName: 'crucible-studio-panel-body',
-    workspaces: ['look'],
+    workspaces: everyPropertyWorkspace(LOOKS_TAB_ID, 8),
     createPanel: ({ documentReference, controller, announce, announceError, builders, createRenderer }) => {
       const gallery = createLookGallery({
         documentReference,

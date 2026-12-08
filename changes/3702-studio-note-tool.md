@@ -1,0 +1,1 @@
+- Studio: a Note tool on the rail pins a point or circles a region on the scene and sends a note about it to the desktop agent, and the rail drops its AI button, which the agent card and the View menu already cover. (#3702)

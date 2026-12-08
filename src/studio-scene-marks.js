@@ -47,7 +47,8 @@ export function intersectPlane(ray, planePoint, planeNormal) {
   return distance > 0 ? ray.origin.map((component, axis) => component + ray.direction[axis] * distance) : null;
 }
 
-function sceneObjectMarkPosition(object, controller) {
+/** Where a scene object's mark sits in the world: the sun's on the sphere round the scene, a light's at the light. */
+export function sceneObjectMarkPosition(object, controller) {
   return object.kind === 'sun' ? sunMarkPosition(controller.sceneBounds(), object.direction) : object.position;
 }
 

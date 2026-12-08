@@ -273,6 +273,20 @@ and a `voronoi` 7.5, plus 2.5 per pixel and 2 for each colour node; a `height` o
 limit, holds an unknown operator or key, or holds any text other than the fixed names above is rejected with a message that
 names the problem. Baking a graph of about 60 units a pixel at 1024 took 2 to 3 seconds in Node.
 
+
+#### Node groups
+
+A graph can declare reusable pieces under `nodeGroups`, each with typed `inputs` (`number` or `vector`, optional `default`) and typed `outputs` (a `type` and the `node` that gives it). `{ "input": "name" }` reads a group input inside a body, and `{ "group": { "name", "inputs", "output" } }` instances a group anywhere a node can go (`output` may be left out when the group has one):
+
+```json
+{ "nodeGroups": { "chip": {
+    "inputs": { "scale": { "type": "number", "default": 6 } },
+    "outputs": { "mask": { "type": "number", "node": { "smoothstep": [0.3, 0.7, { "noise": { "scale": { "input": "scale" }, "seed": 4 } }] } } } } },
+  "roughness": { "mix": [0.9, 0.3, { "group": { "name": "chip", "inputs": { "scale": 9 } } }] } }
+```
+
+Groups are expanded into the plain graph before it compiles, so a grouped graph has the same nodes, cost, and baked pixels as the one written out by hand, and equal copies are shared as usual. Limits: 16 groups, 64 nodes in one group, nesting 4 deep, 1024 nodes in all after expansion. A group that contains itself (directly or through another) is refused, and an unknown group, an unwired or unknown input, a wrong `output` name and a number wired to a vector socket (or the reverse) each fail with what to pass. Socket types are checked for literals, `vec`, inputs and group outputs; any other node is checked by the operator that reads it.
+
 #### Mapping
 
 `mapping` is `box` (default) or `uv`, and it applies to presets as well as graphs. `uv` samples the texture with the

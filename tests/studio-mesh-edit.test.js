@@ -746,6 +746,8 @@ test('undo and redo inside edit mode stay in edit mode with the cage redrawn; th
   assert.equal(ui.root.dataset.meshEdit, 'true', 'redo does not leave edit mode');
   const eyeBefore = [...ui.controller.viewCamera.eye];
   ui.press('7');
+  ui.dom.runAnimationFrames(0);
+  ui.dom.runAnimationFrames(10000);
   assert.notDeepEqual([...ui.controller.viewCamera.eye], eyeBefore, 'the top view key works in edit mode');
   const projectionBefore = ui.controller.viewCamera.projection;
   ui.press('5');
@@ -754,9 +756,13 @@ test('undo and redo inside edit mode stay in edit mode with the cage redrawn; th
   assert.equal(ui.root.dataset.meshEdit, 'false');
   const topEye = [...ui.controller.viewCamera.eye];
   ui.press('1');
+  ui.dom.runAnimationFrames(0);
+  ui.dom.runAnimationFrames(10000);
   assert.notDeepEqual([...ui.controller.viewCamera.eye], topEye, '1 is the front view again');
   const frontEye = [...ui.controller.viewCamera.eye];
   ui.press('3');
+  ui.dom.runAnimationFrames(0);
+  ui.dom.runAnimationFrames(10000);
   assert.notDeepEqual([...ui.controller.viewCamera.eye], frontEye, '3 is the right view again');
 });
 
@@ -1391,7 +1397,7 @@ test('Shift+Tab toggles snapping inside edit mode without leaving edit mode (#33
   assert.equal(ui.controller.interactionSettings.snapEnabled, true, 'Shift+Tab turns snapping on in edit mode');
 });
 
-test('in edit mode a middle click and an Alt + right click set the pivot and leave the mesh selection alone', async testContext => {
+test('in edit mode a middle click sets the pivot and leaves the mesh selection alone, and the right button stays the menu', async testContext => {
   const ui = mountStudioWithMesh(testContext);
   ui.press('Tab');
   await untilEditing(ui);
@@ -1405,6 +1411,6 @@ test('in edit mode a middle click and an Alt + right click set the pivot and lea
   assert.notDeepEqual(targetAfterMiddle, targetBefore, 'the middle click moved the orbit centre');
   dispatch(canvas, 'pointerdown', { ...position, button: 2, altKey: true });
   dispatch(ui.viewport, 'pointerup', { ...position, button: 2, altKey: true });
-  assert.notDeepEqual(Array.from(ui.controller.viewCamera.target), targetAfterMiddle, 'so did the Alt + right click, from the new view');
+  assert.deepEqual(Array.from(ui.controller.viewCamera.target), targetAfterMiddle, 'an Alt + right click leaves the orbit centre, since the right button opens the menu');
   assert.equal(ui.root.dataset.meshEdit, 'true', 'edit mode stays on');
 });
