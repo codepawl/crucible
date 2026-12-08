@@ -47,6 +47,13 @@ test('set-collections toggles a collection and a null clears every collection', 
   assert.deepEqual(hiddenNames(scene), []);
 });
 
+test('an empty collections list on a node leaves every collection, so hiding them no longer hides it', () => {
+  const scene = createAgentScene(recipe({ collections: [{ id: 'clutter', visible: false }, { id: 'set' }] }));
+  apply(scene, [{ type: 'set-node', id: 'crate', collections: [] }]);
+  assert.deepEqual(hiddenNames(scene), ['lamp']);
+  assert.equal(Object.hasOwn(scene.exportRecipe().nodes.find(node => node.id === 'crate'), 'collections'), false);
+});
+
 test('a hidden collection on a group hides the children under it', () => {
   const scene = createAgentScene(recipe());
   apply(scene, [{ type: 'set-node', id: 'props', collections: ['set'] }, { type: 'set-collections', collections: [{ id: 'clutter' }, { id: 'set', visible: false }] }]);
