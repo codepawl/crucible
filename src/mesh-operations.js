@@ -44,6 +44,7 @@ export const MODIFIER_OPERATIONS = /* @__PURE__ */ Object.freeze({
   ocean: operation(['axis', 'windSpeed', 'direction', 'choppiness', 'size', 'seed', 'time', 'resolution', 'coverage', 'foamMemory', 'wake', 'spray']),
   uv_warp: operation(['offset', 'scale', 'rotation', 'center', 'group']),
   mask: operation(['group', 'threshold', 'invert']),
+  to_curve: operation(['edges', 'radius', 'profile', 'taper', 'resolution', 'radialSegments']),
   points: operation(['at', 'count', 'seed', 'radius', 'radiusField', 'shape', 'where']),
   data_transfer: operation(['source', 'translation', 'rotation', 'scale', 'mapping', 'layers', 'mixMode', 'mixFactor', 'group', 'maxDistance']),
   vertex_weight_edit: operation(['group', 'defaultWeight', 'falloff', 'invertFalloff', 'normalize', 'addThreshold', 'removeThreshold', 'mask', 'maskConstant']),

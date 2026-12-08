@@ -383,6 +383,7 @@ export const AGENT_ONLY_OPERATIONS = Object.freeze({
   recalc_normals: 'a mesh with flipped faces to repair',
   uv_warp: 'a UV offset, scale and pivot in two dimensions',
   mask: 'a vertex group',
+  to_curve: 'an edge selection rule or list',
   data_transfer: 'a source mesh of the scene',
   vertex_weight_edit: 'a vertex group',
   vertex_weight_mix: 'two vertex groups',
