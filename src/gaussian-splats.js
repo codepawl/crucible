@@ -11,6 +11,7 @@ import { HARMONIC_SHADER_SOURCE, harmonicCoefficientsPerChannel, harmonicTexelsP
 
 export { GAUSSIAN_SPLAT_HARD_COUNT_LIMIT, GAUSSIAN_SPLAT_LIMITS, parseGaussianSplatPly, parseGaussianSplatPlyAsync, parseGaussianSplatSpz, parseGaussianSplatSpzAsync };
 export { createPointCloud, pointCloudFromMesh, pointCloudToMesh, pointCloudToSplatData, POINT_CLOUD_MAXIMUM_POINTS } from './point-cloud.js';
+export { readGltfPointClouds } from './gltf-points.js';
 
 // Gaussian splats as an optional addon (crucible/addons/gaussian-splats). A splat is an ellipsoid with a colour and an opacity;
 // each is drawn as a screen-space quad whose shape comes from projecting its 3D covariance. The splats are drawn after

@@ -93,6 +93,10 @@ const geometry = pointCloudToMesh(cloud, { shape: 'octahedron', maxVertices: 250
 
 `pointCloudToSplatData` makes round splats whose hard edge sits at each point's radius, so the discs only look right with `alphaCut: 0.5`. `pointCloudToMesh` builds an octahedron (6 vertices) or tetrahedron (4) per point as render geometry with vertex colours, and throws when the result would pass `maxVertices`. A recipe reaches the same points with the `points` modifier ([mesh guide](mesh.md)).
 
+### Point clouds from a glTF file
+
+`await readGltfPointClouds(data, { radius, maxPoints, resources })` reads every POINTS primitive (mode 0) of a GLB, a glTF JSON string or `.gltf` bytes into point clouds, with each node's transform applied. It returns `[{ name, node, mesh, primitive, cloud }]`, and `[]` when the file has no points. `POSITION` is VEC3 float or normalized integer. `COLOR_0` is VEC3 or VEC4, float or normalized unsigned byte or short, and becomes bytes (a file without it gives opaque white). `indices` choose which points stay. A file with outside buffers passes `resources`, a Map from buffer uri to bytes. The whole file is limited to `maxPoints` (default and ceiling 2,000,000), and a bad accessor, an index past the points or a count over the limit throws an error that names the primitive and the fix. `parseGltf` is unchanged: it loads the triangles and still warns about the skipped points, so call both on a file that has both. Draco-compressed points are refused.
+
 ## What it draws
 
 - Each splat is a screen-space quad shaped by its 3D covariance, projected through the camera as in the original paper. Colour is the stored colour, as 3DGS viewers show it, not converted from sRGB. The opacity falls off as a Gaussian toward the quad edge.
