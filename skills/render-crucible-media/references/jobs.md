@@ -127,8 +127,9 @@ Four optional settings, off unless set, so defaults write the same bytes as befo
 
 - `transparent: true` (image, stills): the lit PNG keeps alpha. Sky, environment background and the automatic ground are not
   drawn, so add your own ground or a `shadowCatcher` node; volume fog is refused; passes ignore it.
-- `format` (image, stills): `png` (default), `png16` (16-bit RGB or RGBA) or `exr` (half float, premultiplied alpha). Files are
-  `render.png` or `render.exr` plus `render-<pass>.<ext>`. Depth is a 16-bit gray step in `png16` and float metres in channel `Z`
+- `format` (image, stills): `png` (default), `png16` (16-bit RGB or RGBA), `exr` (half float, premultiplied alpha), or `jpeg` and
+  `webp` (small files for review, with `imageQuality` 1 to 100, default 90; no `transparent`, `passes`, `mattes` or path tracer).
+  Files are `render.png`, `render.exr`, `render.jpg` or `render.webp` plus `render-<pass>.<ext>`. Depth is a 16-bit gray step in `png16` and float metres in channel `Z`
   in `exr`; object IDs are a gray 16-bit PNG (up to 65535 objects) or float channel `id`.
 - `region: { x, y, width, height }` (pixels from the top left, each side 16 or more; even sides for video): the frame is
   rendered whole and cropped, so the look matches the full frame.
