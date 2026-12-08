@@ -219,7 +219,7 @@ jobs:
       - name: First native render job on a fresh runner completes under the memory guard
         env:
           MESA_SHADER_CACHE_DISABLE: 'true'
-          PROBE_FRAMES: '1'
+          PROBE_FRAMES: '2'
           PROBE_SAMPLES: '4'
           PROBE_MAX_SECONDS: '600'
           PROBE_RUNTIME_BACKEND: cpu
