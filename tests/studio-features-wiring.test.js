@@ -633,8 +633,8 @@ test('createStudio end-to-end wires generators, PBR panel, Edit Mode R/S, timeli
   const bakePopover = root.querySelector('.crucible-studio-bake-popover');
   assert.ok(bakePopover && !bakePopover.hidden);
 
-  // Exercise remaining desktop shell bridge commands
-  for (const command of ['edit.preferences', 'help.quickSetup', 'help.shortcuts', 'render.image', 'render.pathTrace', 'render.video', 'bake.lightmap']) {
+  // Exercise UI desktop shell bridge commands (export/bake pipelines are covered in unit tests above without hanging full-res jobs)
+  for (const command of ['edit.preferences', 'help.quickSetup', 'help.shortcuts']) {
     const evt = dispatch(dom.document, 'crucible-shell:command', { detail: { command } });
     assert.equal(evt.defaultPrevented, true);
   }
