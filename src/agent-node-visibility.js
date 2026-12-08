@@ -1,7 +1,7 @@
 import { invalidField } from './field-error.js';
 
 export function recipeUsesVisibility(recipe) {
-  return recipe.nodes.some(node => node.visible !== undefined) || Boolean(recipe.motion?.tracks?.some(track => track.kind === 'node' && track.property === 'visible'));
+  return recipe.collections?.some(collection => collection.visible === false) || recipe.nodes.some(node => node.visible !== undefined) || Boolean(recipe.motion?.tracks?.some(track => track.kind === 'node' && track.property === 'visible'));
 }
 
 /** Node IDs a node opacity track fades: each tracked node and everything under it. Empty when no track animates opacity. */
@@ -60,7 +60,9 @@ export function hiddenNodeIds(recipe, sampled) {
   const hidden = new Set();
   if (!recipeUsesVisibility(recipe)) return hidden;
   const byId = new Map(recipe.nodes.map(node => [node.id, node]));
+  const hiddenCollections = new Set((recipe.collections ?? []).filter(collection => collection.visible === false).map(collection => collection.id));
   const hiddenOwn = node => {
+    if (node.collections?.some(id => hiddenCollections.has(id))) return true;
     const keyed = sampled?.nodes.get(node.id)?.visible;
     return keyed === undefined ? node.visible === false : keyed < 0.5;
   };

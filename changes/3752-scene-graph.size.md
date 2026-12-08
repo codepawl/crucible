@@ -1,0 +1,3 @@
+- scene:agent-scene: collections need one node field hook and one recipe hook in the core; the checks live in a lazy module.
+- scene:agent-scene+lazy: the lazy collections module (set-collections and the node collections field) loads only for recipes that name collections.
+- goal:agent-scene: the core grows by a few bytes for the two hooks; the logic is lazy and the parity gap needs them.
