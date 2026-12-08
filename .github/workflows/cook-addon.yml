@@ -71,7 +71,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4, 5]
     env:
       # Tests failed on Intel and AMD runners with AVX2 and AVX-512 and passed on others (#1760). lavapipe's JIT gives a different
       # result for the Cook kernel on a CPU with AVX2 (a magnified mip read off by 8 to 80, the albedo sum 0.9 percent low, the light
@@ -149,7 +149,7 @@ jobs:
           # passed alone and two runs of one render were byte-identical on lavapipe (#1717).
           set +e
           test_options="--test-concurrency=2 --import ./scripts/test-hang-guard.mjs --test-timeout=300000 --test-reporter=tap"
-          node --test $test_options --test-reporter-destination=addon-tests.tap $(node scripts/addon-job-paths.mjs --shard ${{ matrix.shard }} 3)
+          node --test $test_options --test-reporter-destination=addon-tests.tap $(node scripts/addon-job-paths.mjs --shard ${{ matrix.shard }} 5)
           status=$?
           echo "test_seconds=$(( $(date +%s) - start ))" >> "$GITHUB_ENV"
           echo "node --test exit code $status"
@@ -158,7 +158,7 @@ jobs:
           set +e
           node scripts/summarize-addon-tests.mjs addon-tests.tap --title 'Tests that load Cook, addon built, lavapipe adapter' \n            --gpu-bound 'a process that rendered with the native addon exits with code 0' > summary.md
           status=$?
-          echo "Cook addon (shard ${{ matrix.shard }}/3): ${addon_source:-unknown}. Cargo build ${build_seconds:-?} s, tests ${test_seconds:-?} s." >> summary.md
+          echo "Cook addon (shard ${{ matrix.shard }}/5): ${addon_source:-unknown}. Cargo build ${build_seconds:-?} s, tests ${test_seconds:-?} s." >> summary.md
           cat summary.md >> "$GITHUB_STEP_SUMMARY"
           cat summary.md
           exit $status

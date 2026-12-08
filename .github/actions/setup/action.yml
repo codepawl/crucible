@@ -19,6 +19,7 @@ runs:
         package-manager-cache: false
         cache-dependency-path: package-lock.json
     - run: npm install --global npm@12.1.0
+      if: inputs.registry-url != ''
       shell: bash
     - run: npm ci --ignore-scripts
       shell: bash
