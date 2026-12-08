@@ -1,9 +1,12 @@
 // Checks the description and the files of a pull request against CONTRIBUTING.md. Pure: it reads no network and no disk,
 // so tests call it with plain objects. The `PR metadata` workflow (.github/workflows/pr-metadata.yml) runs it on the base branch.
 //
-// Input:  { pr: { body, title, author, authorAssociation, labels, milestone, draft, lookApproved }, files: [{ filename, additions, deletions }] }
+// Input:  { pr: { body, title, author, authorAssociation, labels, milestone, draft, lookApproved, pixelsUnchanged, holdAddedByBot },
+//           files: [{ filename, additions, deletions }] }
 //         lookApproved is true when hold:look-approval was added and the owner removed it later. The pictures were then
 //         reviewed, so the look change needs no picture in the description and no new hold label.
+//         pixelsUnchanged is true when the `pixels unchanged` check of the Look diff workflow passed on the head commit (#3761).
+//         holdAddedByBot is true when this bot added the hold label that is on the pull request now.
 // Output: { contributorFixes: [{ id, message, docsAnchor }], maintainerTodos: [string], addLabels: [string], removeLabels: [string] }
 //
 // A contributor fix is something the author can change. Labels and the milestone are the maintainer's job, so a gap there
@@ -15,8 +18,9 @@ export const LOOK_HOLD_LABEL = 'hold:look-approval';
 export const NEEDS_TRIAGE_LABEL = 'needs-triage';
 export const NEEDS_AUTHOR_LABEL = 'status:needs-author';
 export const NEEDS_OWNER_DECISION_LABEL = 'needs-owner-decision';
+export const LOOK_IDENTICAL_LABEL = 'look:identical';
 
-const OWNER_LOGIN = 'anxuanng';
+export const OWNER_LOGIN = 'anxuanng';
 const TRUSTED_ASSOCIATIONS = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
 
 const shippedPathPattern = /^(src|bin|packages|skills)\//;
@@ -90,17 +94,26 @@ function normalizePath(path) {
   return path.replace(/\\/g, '/');
 }
 
+function isMaintainer(pr) {
+  const author = (pr.author ?? '').toLowerCase();
+  return author === OWNER_LOGIN || TRUSTED_ASSOCIATIONS.has(pr.authorAssociation ?? '');
+}
+
 // Only a maintainer's word counts: outside pull requests that touch a look path always wait for the owner.
 export function statesLookUnchanged(pr) {
-  const author = (pr.author ?? '').toLowerCase();
-  const trusted = author === OWNER_LOGIN || TRUSTED_ASSOCIATIONS.has(pr.authorAssociation ?? '');
-  return trusted && lookUnchangedPattern.test(stripHtmlComments(pr.body ?? ''));
+  return isMaintainer(pr) && lookUnchangedPattern.test(stripHtmlComments(pr.body ?? ''));
+}
+
+// The Look diff render runs the pull request's own code, so its verdict counts only for a maintainer, whose written word
+// "The look is unchanged." already counts (#3761). An outside pull request keeps the hold whatever the render says.
+export function rendersPixelsUnchanged(pr) {
+  return isMaintainer(pr) && pr.pixelsUnchanged === true;
 }
 
 // The owner looks at the pictures when a look path changed, the look is not approved yet, and no maintainer said the
 // pixels stay the same.
 function needsLookReview(pr, files) {
-  return !pr.lookApproved && !statesLookUnchanged(pr) && files.some(isLookFile);
+  return !pr.lookApproved && !statesLookUnchanged(pr) && !rendersPixelsUnchanged(pr) && files.some(isLookFile);
 }
 
 export function isLookPath(path) {
@@ -258,6 +271,15 @@ function maintainerTodosFor(pr, files, contributorFixes) {
   return todos;
 }
 
+// A render that proved the pixels unchanged takes off the hold this bot added (never one a person added) and marks the pull
+// request look:identical. A later push without that proof drops the mark, and the hold comes back through needsLookReview.
+function planPixelsUnchangedLabels({ pr, files, labels, addLabels, removeLabels }) {
+  const proven = files.some(isLookFile) && rendersPixelsUnchanged(pr) && !pr.lookApproved;
+  if (proven && !labels.includes(LOOK_IDENTICAL_LABEL)) addLabels.push(LOOK_IDENTICAL_LABEL);
+  if (!proven && labels.includes(LOOK_IDENTICAL_LABEL)) removeLabels.push(LOOK_IDENTICAL_LABEL);
+  if (proven && labels.includes(LOOK_HOLD_LABEL) && pr.holdAddedByBot) removeLabels.push(LOOK_HOLD_LABEL);
+}
+
 export function checkPullRequest({ pr, files }) {
   const labels = pr.labels ?? [];
   const light = isLightPullRequest(files);
@@ -272,6 +294,7 @@ export function checkPullRequest({ pr, files }) {
 
   const needsHold = needsLookReview(pr, files);
   if (needsHold && !labels.includes(LOOK_HOLD_LABEL)) addLabels.push(LOOK_HOLD_LABEL);
+  planPixelsUnchangedLabels({ pr, files, labels, addLabels, removeLabels });
 
   if (!isAutoCloseExempt(pr)) {
     if (contributorFixes.length > 0 && !labels.includes(NEEDS_AUTHOR_LABEL)) addLabels.push(NEEDS_AUTHOR_LABEL);

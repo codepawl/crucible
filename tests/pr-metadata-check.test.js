@@ -17,7 +17,7 @@ import {
   parseMarker,
   renderStatusComment,
 } from '../scripts/pr-metadata-flow.mjs';
-import { checkOnePullRequest } from '../scripts/pr-metadata-run.mjs';
+import { checkOnePullRequest, readHoldHistory } from '../scripts/pr-metadata-run.mjs';
 import { failingGatesFor } from '../scripts/check-change-note.mjs';
 
 const goodBody = `## What changed
@@ -429,7 +429,10 @@ test('a dry run changes nothing and a hold label that was added before is not ad
   const removedByOwner = fakeGitHub({
     pullRequest: apiPullRequest(),
     files: [{ filename: 'src/lighting.js' }],
-    events: [{ event: 'labeled', label: { name: 'hold:look-approval' } }],
+    events: [
+      { event: 'labeled', label: { name: 'hold:look-approval' }, actor: { login: 'github-actions[bot]' } },
+      { event: 'unlabeled', label: { name: 'hold:look-approval' }, actor: { login: 'anxuanng' } },
+    ],
   });
   const approved = await checkOnePullRequest({ github: removedByOwner, repo: {}, number: 5, now: 0, reopened: false, dryRun: false, log() {} });
   const added = removedByOwner.calls.filter(call => call.name === 'addLabels').flatMap(call => call.params.labels);
@@ -495,4 +498,66 @@ test('a maintainer who states the look is unchanged gets no hold; an outside aut
   const hidden = `${goodBody}\n<!-- The look is unchanged. -->\n`;
   const commented = checkPullRequest({ pr: pullRequest({ body: hidden, author: 'anxuanng', authorAssociation: 'OWNER' }), files });
   assert.ok(commented.addLabels.includes('hold:look-approval'));
+});
+
+test('a render that proved the pixels unchanged keeps the hold off a maintainer look change and marks it identical (#3761)', () => {
+  const files = [file('src/lighting.js'), file('changes/12.md')];
+  const maintainer = pullRequest({ authorAssociation: 'MEMBER', pixelsUnchanged: true });
+  const proven = checkPullRequest({ pr: maintainer, files });
+  assert.ok(!proven.addLabels.includes('hold:look-approval'));
+  assert.ok(proven.addLabels.includes('look:identical'));
+  assert.ok(!proven.maintainerTodos.some(todo => todo.startsWith('Look change')));
+  const outside = checkPullRequest({ pr: pullRequest({ pixelsUnchanged: true }), files });
+  assert.ok(outside.addLabels.includes('hold:look-approval'), 'an outside pull request keeps the hold whatever its render says');
+  assert.ok(!outside.addLabels.includes('look:identical'));
+  const unproven = checkPullRequest({ pr: pullRequest({ authorAssociation: 'MEMBER', pixelsUnchanged: false }), files });
+  assert.ok(unproven.addLabels.includes('hold:look-approval'));
+  const notLook = checkPullRequest({ pr: pullRequest({ authorAssociation: 'MEMBER', pixelsUnchanged: true }), files: shippedFiles });
+  assert.ok(!notLook.addLabels.includes('look:identical'), 'only a look change is marked');
+});
+
+test('the proof takes off only a hold the bot added, and a push without proof drops the mark and brings the hold back', () => {
+  const files = [file('src/lighting.js'), file('changes/12.md')];
+  const held = labels => pullRequest({ authorAssociation: 'MEMBER', pixelsUnchanged: true, labels: ['goal:ai', 'enhancement', ...labels] });
+  assert.ok(checkPullRequest({ pr: { ...held(['hold:look-approval']), holdAddedByBot: true }, files }).removeLabels.includes('hold:look-approval'));
+  assert.ok(!checkPullRequest({ pr: { ...held(['hold:look-approval']), holdAddedByBot: false }, files }).removeLabels.includes('hold:look-approval'),
+    'a hold a person added stays');
+  const pushedAgain = checkPullRequest({ pr: { ...held(['look:identical']), pixelsUnchanged: false }, files });
+  assert.ok(pushedAgain.removeLabels.includes('look:identical'));
+  assert.ok(pushedAgain.addLabels.includes('hold:look-approval'));
+});
+
+test('only the owner removing the hold approves the look, and the bot knows the hold it added', () => {
+  const added = actor => ({ event: 'labeled', label: { name: 'hold:look-approval' }, actor: { login: actor } });
+  const removed = actor => ({ event: 'unlabeled', label: { name: 'hold:look-approval' }, actor: { login: actor } });
+  assert.deepEqual(readHoldHistory([added('github-actions[bot]'), removed('anxuanng')], []), { lookApproved: true, holdAddedByBot: false });
+  assert.equal(readHoldHistory([added('github-actions[bot]'), removed('github-actions[bot]')], []).lookApproved, false,
+    'the bot taking its hold off after a render approves nothing');
+  assert.equal(readHoldHistory([added('github-actions[bot]'), removed('a-collaborator')], []).lookApproved, false);
+  assert.deepEqual(readHoldHistory([added('github-actions[bot]')], ['hold:look-approval']), { lookApproved: false, holdAddedByBot: true });
+  assert.equal(readHoldHistory([added('github-actions[bot]'), removed('anxuanng'), added('anxuanng')], ['hold:look-approval']).holdAddedByBot, false);
+  assert.equal(readHoldHistory([{ event: 'labeled', label: { name: 'bug' }, actor: { login: 'anxuanng' } }], []).lookApproved, false);
+});
+
+test('the runner reads the pixels unchanged check of the head commit and takes off the hold it added', async () => {
+  const pullRequestWithHold = apiPullRequest({ author_association: 'MEMBER', head: { sha: 'abc123' }, labels: [{ name: 'hold:look-approval' }] });
+  const events = [{ event: 'labeled', label: { name: 'hold:look-approval' }, actor: { login: 'github-actions[bot]' } }];
+  const run = async checkRuns => {
+    const github = fakeGitHub({ pullRequest: pullRequestWithHold, files: [{ filename: 'src/lighting.js' }], events });
+    const queries = [];
+    github.rest.checks = { listForRef: async params => {
+      queries.push(params);
+      return { data: { check_runs: checkRuns } };
+    } };
+    await checkOnePullRequest({ github, repo: { owner: 'o', repo: 'r' }, number: 5, now: 0, reopened: false, dryRun: false, log() {} });
+    return { github, queries };
+  };
+  const passed = await run([{ app: { slug: 'github-actions' }, conclusion: 'success' }]);
+  assert.equal(passed.queries[0].ref, 'abc123');
+  assert.equal(passed.queries[0].check_name, 'pixels unchanged');
+  assert.ok(passed.github.calls.some(call => call.name === 'removeLabel' && call.params.name === 'hold:look-approval'));
+  for (const checkRuns of [[], [{ app: { slug: 'other-app' }, conclusion: 'success' }], [{ app: { slug: 'github-actions' }, conclusion: 'skipped' }]]) {
+    const { github } = await run(checkRuns);
+    assert.ok(!github.calls.some(call => call.name === 'removeLabel' && call.params.name === 'hold:look-approval'));
+  }
 });
