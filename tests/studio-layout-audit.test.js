@@ -59,17 +59,10 @@ test('a card whose key row sits 25px from the bottom while its logo sits 8px fro
   assert.ok(findings.some(finding => finding.kind === 'off-scale' && finding.message.includes('padding-bottom is 25 px')), 'the off-scale padding is reported');
 });
 
-test('the four workspace tabs and empty-selection panels pass the layout audit at 1280 and 720 px in both themes (#3370)', { timeout: 240000 }, async context => {
-  // Preserves origin/main skip behavior while #3762 tracks updating the workspace selectors and tablist inset overflow.
-  let screens;
-  try {
-    screens = await auditSetup(context, '', 'workspaces');
-  } catch (error) {
-    context.skip(`Chrome or the dev server did not start: ${String(error.message).split('\n')[0]}`);
-    return;
-  }
+test('the five default workspace tabs and empty-selection panels pass the layout audit at 1280 and 720 px in both themes (#3370, #3762)', { timeout: 240000 }, async context => {
+  const screens = await auditSetup(context, '', 'workspaces');
   if (!screens) return;
-  assert.equal(screens.length, 16, 'four workspaces at two widths in two themes');
+  assert.equal(screens.length, 20, 'five workspaces at two widths in two themes');
   const { findings } = summarize(screens);
   assert.deepEqual(findings.map(finding => finding.message), []);
   const overlaps = screens.flatMap(screen => (screen.overlaps ?? []).map(problem => `${screen.name}: ${problem}`));

@@ -18,6 +18,10 @@ export const STUDIO_PROPERTY_PANELS_CSS = `/* The Properties card: a column of t
   gap: 2px;
   padding: 4px;
   background: color-mix(in srgb, var(--studio-text) 4%, transparent);
+  /* On a short window the tabs outgrow the card: the strip scrolls instead of spilling past its foot (#3762). */
+  min-block-size: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
 }
 .crucible-studio-tablist button[data-scope="scene"] + button[data-scope="object"] {
   margin-block-start: 16px;
