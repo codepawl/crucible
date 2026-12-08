@@ -3,7 +3,7 @@ import { createMeshData } from './mesh-data.js';
 import { editField } from './mesh-edit-field.js';
 import { meshEdgesToSplines } from './mesh-to-curve.js';
 
-// To-curve modifier (#3739), as Blender's Mesh to Curve followed by a bevelled curve: the selected edge loops and chains
+// To-curve modifier (#3739), as a mesh-to-curve step followed by a bevelled curve: the selected edge loops and chains
 // of the mesh become poly splines (meshEdgesToSplines: in order, closed where the loop is) and the mesh is replaced by
 // those splines swept with the `curve` geometry's round or custom profile. `edges` picks the edges the way
 // meshEdgesToSplines does: an edge rule ({ "open": true }, { "angle": 30 }, ...), { group, minWeight } or
