@@ -11,7 +11,6 @@
 // What it does: finds those tetrahedra in the `sts_house` mesh of scene.rest.glb and removes them, then adds one machinery house
 // mesh (cladding with panel ribs, orange frame bands, a door, an access ladder, a roof rail) to six nodes, one per crane, and an
 // equipment cabinet on top of each A-frame. The new triangles use the materials already in the file, so the world gains no texture.
-// Rebuild the first view afterwards with `node scripts/build-hero-first-view.mjs`.
 // It also removes the loose yellow rail pieces of the old house (see removeLeftoverRails). Running it twice is safe: a world that already
 // has the houses and no leftovers is left alone.
 import { writeFileSync } from 'node:fs';
