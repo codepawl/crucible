@@ -1,6 +1,14 @@
 // Draws a recipe's postPasses in the Studio viewport and names every pass the viewport cannot run. The recipe is never
 // touched: a pass that is not drawn here stays in the scene, is saved unchanged and still draws in the preview and exports.
 import { agentSceneModule, agentSceneModuleLoaded } from './agent-scene-modules.js';
+export {
+  LINE_ART_FIELD_DEFINITIONS,
+  POST_STAGE_DEFINITIONS,
+  activeCubeLutSelection,
+  createPostStepsPanel,
+  defaultLineArtConfig,
+  normalizeCubeLutId,
+} from './studio-post-steps-ui.js';
 
 const COMPILE_FAILURE_HEADER = /^Post pass "([^"]+)" failed to compile as GLSL ES 3\.00\./;
 const READS_SCENE_DEPTH = /\b(?:sceneDepth|depthAt|worldPointAt|worldNormalAt)\b/;

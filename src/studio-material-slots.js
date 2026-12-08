@@ -1,6 +1,22 @@
 // Studio helpers for joining objects with different materials into one slotted mesh and assigning face materials in edit mode.
 import { createEmptySelectState } from './studio-empty-select.js';
 import { MIXED_SELECT_VALUE, syncSelectMixedOption } from './studio-multi-edit.js';
+export {
+  MATERIAL_TEXTURE_MAP_SLOTS,
+  PROCEDURAL_PRESET_LABELS,
+  buildMaterialReplaceOperations,
+  buildProceduralPresetOperations,
+  createMaterialPbrPanel,
+  defaultLayerStack,
+  defaultPatternForType,
+  defaultWearConfig,
+  materialHasAnyTextureMap,
+  normalizeCatalogAssetId,
+  readEmissiveMapId,
+  readMaterialNormalScale,
+  sanitizeMaterialRecord,
+  writeMaterialNormalScale,
+} from './studio-material-pbr-ui.js';
 
 const NO_FACES_TEXT = 'Pick faces';
 const PICK_FACES_SELECT_VALUE = '__pick_faces__';

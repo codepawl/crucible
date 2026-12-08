@@ -2,6 +2,7 @@ import { STUDIO_PROPERTY_SECTION_ICONS } from './studio-icons.js';
 import { directionToSunAngles, hexToLinearRgb, linearRgbToHex } from './studio-controller.js';
 import {
   MIXED_PROPERTY_LABEL,
+  PROPERTY_SUBGROUPS,
   formatPropertyNumber,
   hdriChoiceLabel,
   motionPropertyOf,
@@ -16,6 +17,7 @@ import {
   propertyUnitMark,
   propertyValueText,
 } from './studio-properties.js';
+import { createPostStepsPanel } from './studio-post-steps-ui.js';
 
 // Vector fields show three decimals at most, so a value such as 46.324 fits the field beside its axis letter.
 const VECTOR_DISPLAY_PRECISION = 1000;
@@ -80,6 +82,7 @@ export function createPropertyPanel({ documentReference, controller, announce, b
   let shownKind = null;
   let shownLengthUnit = getLengthUnit();
   let controls = new Map();
+  let postStepsPanel = null;
   // The last number each clearable row showed, so a cleared row can show it again and a switch can write it back.
   let lastShownNumbers = new Map();
 
@@ -116,8 +119,9 @@ export function createPropertyPanel({ documentReference, controller, announce, b
 
   // An edit the recipe refuses (a far plane behind the near one) is told to the person and the controls go back to the recipe.
   function commit(field, value) {
-    if (field.preparation && value !== null && prepareRecipe) {
-      prepareRecipe(field.preparation(value)).then(() => writeField(field, value)).catch(reportRefusal);
+    const preparationPatch = field.preparation ? field.preparation(value) : null;
+    if (preparationPatch && value !== null && prepareRecipe) {
+      prepareRecipe(preparationPatch).then(() => writeField(field, value)).catch(reportRefusal);
       return;
     }
     try {
@@ -378,7 +382,37 @@ export function createPropertyPanel({ documentReference, controller, announce, b
     };
   }
 
-  const CONTROL_BUILDERS = { select: selectControl, number: numberControl, slider: sliderControl, colour: colourControl, toggle: toggleControl, vector: vectorControl, sunpad: sunPadControl };
+  function textControl(field) {
+    const input = createElement(documentReference, 'input', {
+      type: 'text',
+      placeholder: field.placeholder ?? '',
+      attributes: { 'aria-label': propertyNameOf(field) },
+    });
+    input.addEventListener('change', () => {
+      const text = input.value.trim();
+      if (text === '' && field.clearable) {
+        commit(field, null);
+        return;
+      }
+      commit(field, text);
+    });
+    return {
+      container: createPropertyLine(documentReference, createElement, field.label, input),
+      setValue: value => {
+        input.value = value == null ? '' : String(value);
+      },
+      setMixed: mixed => {
+        input.dataset.mixed = mixed ? 'true' : 'false';
+        input.placeholder = mixed ? MIXED_PROPERTY_LABEL : (field.placeholder ?? '');
+        if (mixed) input.value = '';
+      },
+      setDisabled: disabled => {
+        input.disabled = disabled;
+      },
+    };
+  }
+
+  const CONTROL_BUILDERS = { select: selectControl, number: numberControl, slider: sliderControl, colour: colourControl, toggle: toggleControl, vector: vectorControl, sunpad: sunPadControl, text: textControl };
 
   function buildRow(field) {
     const control = CONTROL_BUILDERS[field.control](field);
@@ -393,16 +427,73 @@ export function createPropertyPanel({ documentReference, controller, announce, b
     shownKind = kind;
     controls = new Map();
     lastShownNumbers = new Map();
-    element.replaceChildren(...propertySectionsFor(kind).map(buildSection));
+    postStepsPanel = kind === 'effects'
+      ? createPostStepsPanel({ documentReference, controller, announce, builders, groups, prepareRecipe })
+      : null;
+    const sectionElements = propertySectionsFor(kind).map(buildSection);
+    if (postStepsPanel) {
+      sectionElements.push(postStepsPanel.element);
+    }
+    element.replaceChildren(...sectionElements);
+  }
+
+  function buildSubgroup(sectionId, subgroupId, fields) {
+    const groupKey = `${sectionId}.${subgroupId}`;
+    const chevron = createIcon(documentReference, 'chevron');
+    chevron.setAttribute('class', 'crucible-studio-icon crucible-studio-chevron');
+    const title = createElement(documentReference, 'button', {
+      type: 'button',
+      className: 'crucible-studio-property-subgroup-title',
+      attributes: { 'aria-expanded': 'false' },
+    }, chevron, createElement(documentReference, 'span', { textContent: PROPERTY_SUBGROUPS[subgroupId] ?? subgroupId }));
+    const subgroupRows = createElement(
+      documentReference,
+      'div',
+      { className: 'crucible-studio-property-subgroup-rows', hidden: true },
+      ...fields.map(field => {
+        const row = buildRow(field);
+        controls.set(field.id, { field, ...row });
+        return row.container;
+      }),
+    );
+    const container = createElement(
+      documentReference,
+      'div',
+      { className: 'crucible-studio-property-subgroup', dataset: { subgroup: subgroupId, open: 'false' } },
+      title,
+      subgroupRows,
+    );
+    const showOpen = open => {
+      container.dataset.open = open ? 'true' : 'false';
+      title.setAttribute('aria-expanded', open ? 'true' : 'false');
+      subgroupRows.hidden = !open;
+    };
+    showOpen(groups.isOpen(groupKey, false));
+    title.addEventListener('click', () => {
+      const open = container.dataset.open !== 'true';
+      groups.setOpen(groupKey, open);
+      showOpen(open);
+    });
+    return container;
   }
 
   function buildSection(section, index) {
     const leadingRow = leadingRows[section.id] ? [leadingRows[section.id]] : [];
-    const rows = createElement(documentReference, 'div', { className: 'crucible-studio-property-rows' }, ...leadingRow, ...section.fields.map(field => {
-      const row = buildRow(field);
-      controls.set(field.id, { field, ...row });
-      return row.container;
-    }));
+    const directElements = [];
+    const subgroupFields = new Map();
+    for (const field of section.fields) {
+      if (field.subgroup) {
+        const bucket = subgroupFields.get(field.subgroup) ?? [];
+        bucket.push(field);
+        subgroupFields.set(field.subgroup, bucket);
+      } else {
+        const row = buildRow(field);
+        controls.set(field.id, { field, ...row });
+        directElements.push(row.container);
+      }
+    }
+    const subgroupElements = [...subgroupFields.entries()].map(([subgroupId, fields]) => buildSubgroup(section.id, subgroupId, fields));
+    const rows = createElement(documentReference, 'div', { className: 'crucible-studio-property-rows' }, ...leadingRow, ...directElements, ...subgroupElements);
     const chevron = createIcon(documentReference, 'chevron');
     chevron.setAttribute('class', 'crucible-studio-icon crucible-studio-chevron');
     const sectionIcon = createIcon(documentReference, STUDIO_PROPERTY_SECTION_ICONS[section.id]);
@@ -453,6 +544,7 @@ export function createPropertyPanel({ documentReference, controller, announce, b
       }
       setMixed?.(mixedFields?.has(field.id) ?? false);
     }
+    postStepsPanel?.sync();
   }
 
   return { element, sync };

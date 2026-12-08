@@ -3,6 +3,10 @@ import { cameraFieldOfView } from './camera.js';
 import { DEFAULT_SUN_ANGULAR_RADIUS } from './environment-shading.js';
 import { BUNDLED_ENVIRONMENT_NAMES } from './look-catalog.js';
 import { DEFAULT_SPECULAR_ANTI_ALIASING, MAXIMUM_SPECULAR_ANTI_ALIASING } from './lighting.js';
+import { IES_PROFILE_NAMES, resolveIesProfile } from './light-profile.js';
+import { PHYSICAL_SKY_PRESETS, PHYSICAL_SKY_PRESET_NAMES } from './physical-sky.js';
+import { CLOUD_TYPES } from './sky-clouds.js';
+import { sunAnglesFromClock } from './sun-clock.js';
 import { formatLengthInputValue, lengthFromUnit, lengthToUnit, parseLengthInput } from './studio-units.js';
 
 // The properties of the camera, the sun and the lights that Studio lets a person edit, as one declarative table.
@@ -51,6 +55,14 @@ export const PROPERTY_SECTIONS = Object.freeze({
   output: 'Output',
 });
 
+export const PROPERTY_SUBGROUPS = Object.freeze({
+  physicalSky: 'Physical sky',
+  skyClouds: 'Sky clouds',
+  wetness: 'Wetness and rain',
+  volumeDetail: 'Volume detail',
+  lightLinking: 'Light linking',
+});
+
 // The scene-level kinds read one record of the recipe: the environment (world, quality), the effects or the shadow.
 export const PROPERTY_SCENE_KINDS = Object.freeze(['world', 'quality', 'effects', 'shadow', 'output']);
 const DEFAULT_SUN_BOUNCE = 1;
@@ -67,10 +79,118 @@ export function choiceDisplayLabel(value) {
 }
 
 const HDRI_CHOICES = Object.freeze([{ value: null, label: 'None' }, ...BUNDLED_ENVIRONMENT_NAMES.map(name => ({ value: name, label: choiceDisplayLabel(name) }))]);
+const CUSTOM_IES_CHOICE = '__custom__';
+const DEFAULT_CUSTOM_IES = Object.freeze({ angles: Object.freeze([0, 45, 90]), candela: Object.freeze([1, 0.5, 0]) });
+const IES_CHOICES = Object.freeze([
+  { value: null, label: 'None' },
+  ...IES_PROFILE_NAMES.map(name => ({ value: name, label: choiceDisplayLabel(name) })),
+  { value: CUSTOM_IES_CHOICE, label: 'Custom' },
+]);
+const PHYSICAL_SKY_PRESET_CHOICES = Object.freeze([
+  { value: null, label: 'Custom' },
+  ...PHYSICAL_SKY_PRESET_NAMES.map(name => ({ value: name, label: choiceDisplayLabel(name) })),
+]);
+const CLOUD_TYPE_CHOICES = Object.freeze(CLOUD_TYPES.map(name => ({ value: name, label: choiceDisplayLabel(name) })));
+const PUDDLE_SOURCE_CHOICES = Object.freeze([
+  { value: 'height', label: 'Height' },
+  { value: 'cavity', label: 'Cavity' },
+]);
+const LIGHT_KINDS_WITH_IES = Object.freeze(['spot', 'area']);
 const DEFAULT_F_STOP = 2.8;
 const RADIANS_TO_DEGREES = 180 / Math.PI;
+const DEGREES_TO_RADIANS = Math.PI / 180;
 const MAXIMUM_DISPLAYED_DECIMALS = 3;
 const HDRI_ID_PREFIX_LENGTH = 8;
+
+/** Splits a comma or whitespace separated node ID list; returns undefined when empty. */
+export function parseNodeIdList(rawText) {
+  if (rawText === null || rawText === undefined) {
+    return undefined;
+  }
+  const ids = String(rawText).split(/[\s,]+/u).map(entry => entry.trim()).filter(Boolean);
+  return ids.length > 0 ? [...new Set(ids)] : undefined;
+}
+
+/** Formats a node ID array as a comma-separated string for a text input. */
+export function formatNodeIdList(nodeIds) {
+  return Array.isArray(nodeIds) && nodeIds.length > 0 ? nodeIds.join(', ') : '';
+}
+
+/** Formats a custom IES profile ({ angles, candela }) as "angle:candela, ..." pairs. */
+export function formatCustomIesProfile(profile) {
+  if (!profile || typeof profile !== 'object' || !Array.isArray(profile.angles) || !Array.isArray(profile.candela)) {
+    return '';
+  }
+  return profile.angles.map((angle, index) => `${formatPropertyNumber(angle)}:${formatPropertyNumber(profile.candela[index])}`).join(', ');
+}
+
+/** Parses "angle:candela, ..." text into a validated custom IES profile object. */
+export function parseCustomIesProfile(rawText) {
+  const entries = String(rawText ?? '').split(',').map(part => part.trim()).filter(Boolean);
+  const angles = [];
+  const candela = [];
+  for (const entry of entries) {
+    const [angleText, candelaText, ...extra] = entry.split(':').map(part => part.trim());
+    if (extra.length > 0 || angleText === '' || candelaText === undefined || candelaText === '') {
+      throw new RangeError('Custom IES entries must use angle:candela pairs separated by commas, such as "0:1, 45:0.5, 90:0".');
+    }
+    angles.push(Number(angleText));
+    candela.push(Number(candelaText));
+  }
+  return resolveIesProfile({ angles, candela }, 'ies');
+}
+
+function physicalSkyOf(environment) {
+  return environment.sky?.type === 'physical' ? environment.sky : null;
+}
+
+function isPhysicalSkyEnabled(environment) {
+  return physicalSkyOf(environment) !== null;
+}
+
+function skyCloudsOf(environment) {
+  return physicalSkyOf(environment)?.clouds ?? null;
+}
+
+function hasSkyClouds(environment) {
+  return skyCloudsOf(environment) !== null;
+}
+
+function patchPhysicalSky(environment, patch) {
+  const current = physicalSkyOf(environment) ?? { type: 'physical' };
+  return { sky: { ...current, type: 'physical', ...patch } };
+}
+
+function patchSkyClouds(environment, patch) {
+  const currentClouds = skyCloudsOf(environment) ?? { type: 'cumulus', coverage: 0.48 };
+  return patchPhysicalSky(environment, { clouds: { ...currentClouds, ...patch } });
+}
+
+function activePhysicalSkyPreset(environment) {
+  const sky = physicalSkyOf(environment);
+  if (!sky) {
+    return null;
+  }
+  for (const name of PHYSICAL_SKY_PRESET_NAMES) {
+    const preset = PHYSICAL_SKY_PRESETS[name];
+    if (Math.abs((sky.sunElevation ?? 45) - preset.sunElevation) < 1e-3 && Math.abs((sky.sunRotation ?? 0) - preset.sunRotation) < 1e-3) {
+      return name;
+    }
+  }
+  return null;
+}
+
+function inferSolarHour(environment) {
+  const sky = physicalSkyOf(environment);
+  if (!sky) {
+    return null;
+  }
+  const elevationRadians = (sky.sunElevation ?? 45) * DEGREES_TO_RADIANS;
+  const rotationRadians = (sky.sunRotation ?? 0) * DEGREES_TO_RADIANS;
+  const hourAngleRadians = Math.atan2(-Math.cos(elevationRadians) * Math.sin(rotationRadians), Math.sin(elevationRadians));
+  const hours = 12 + (hourAngleRadians * RADIANS_TO_DEGREES) / 15;
+  return Math.round((((hours % 24) + 24) % 24) * 1000) / 1000;
+}
 
 /** A number as a person reads it: at most three decimals, trailing zeros trimmed, so 0.400 shows as 0.4 and 46.3241 as 46.324. */
 export function formatPropertyNumber(value) {
@@ -213,6 +333,27 @@ const LIGHT_ROWS = [
     read: light => light.penumbra ?? 0.15,
     write: value => ({ penumbra: value }),
   }),
+  lightRow('ies', 'IES profile', 'select', 'shape', LIGHT_KINDS_WITH_IES, {
+    choices: IES_CHOICES,
+    preparation: value => (value ? { environment: { spotLights: [{ position: [0, 1, 0], direction: [0, -1, 0], ies: 'downlight' }] } } : null),
+    read: light => (typeof light.ies === 'string' ? light.ies : light.ies ? CUSTOM_IES_CHOICE : null),
+    write: value => ({
+      ies: value === null ? undefined : value === CUSTOM_IES_CHOICE ? { angles: [...DEFAULT_CUSTOM_IES.angles], candela: [...DEFAULT_CUSTOM_IES.candela] } : value,
+    }),
+  }),
+  lightRow('iesCustom', 'Custom IES', 'text', 'shape', LIGHT_KINDS_WITH_IES, {
+    placeholder: '0:1, 45:0.5, 90:0',
+    visibleWhen: light => typeof light.ies === 'object' && light.ies !== null,
+    read: light => formatCustomIesProfile(light.ies),
+    write: value => ({ ies: parseCustomIesProfile(value) }),
+  }),
+  lightRow('affects', 'Affects nodes', 'text', 'light', LIGHT_KINDS, {
+    subgroup: 'lightLinking',
+    clearable: true,
+    placeholder: 'All nodes',
+    read: light => formatNodeIdList(light.affects),
+    write: value => ({ affects: parseNodeIdList(value) }),
+  }),
   lightRow('castShadow', 'Shadow', 'toggle', 'shadow', LIGHT_KINDS, {
     read: light => light.castShadow === true,
     write: value => ({ castShadow: value }),
@@ -261,6 +402,12 @@ const SUN_ROWS = [
     unit: '°', displayScale: RADIANS_TO_DEGREES, displayStep: 0.05, min: 0.0005, max: 0.2, step: 0.0005,
     read: environment => environment.sunAngularRadius ?? DEFAULT_SUN_ANGULAR_RADIUS,
     write: value => ({ sunAngularRadius: value }),
+  },
+  {
+    id: 'keyAffects', label: 'Affects nodes', name: 'Sun affects nodes', control: 'text', section: 'sun', subgroup: 'lightLinking', appliesTo: ['sun'],
+    clearable: true, placeholder: 'All nodes',
+    read: environment => formatNodeIdList(environment.keyAffects),
+    write: value => ({ keyAffects: parseNodeIdList(value) ?? null }),
   },
 ];
 
@@ -366,6 +513,13 @@ const WORLD_ROWS = [
   environmentRow('hdri', 'HDRI', 'select', 'world', 'world', {
     choices: HDRI_CHOICES, read: environment => environment.hdri ?? null, preparation: value => ({ environment: { hdri: value } }),
   }),
+  environmentRow('reflectionHdri', 'Reflection HDRI', 'select', 'world', 'world', {
+    choices: HDRI_CHOICES, read: environment => environment.reflectionHdri ?? null, preparation: value => ({ environment: { reflectionHdri: value } }),
+  }),
+  environmentRow('keyFromHdri', 'Sun from HDRI', 'toggle', 'world', 'world', {
+    enabledWhen: environment => Boolean(environment.hdri && !environment.sky),
+    read: environment => environment.keyFromHdri === true,
+  }),
   environmentRow('world', 'Show sky', 'toggle', 'world', 'world', { read: environment => environment.world === true }),
   environmentRow('ground', 'Ground', 'toggle', 'world', 'world', { read: environment => environment.ground !== false }),
   environmentRow('environmentIntensity', 'Strength', 'number', 'world', 'world', {
@@ -374,11 +528,205 @@ const WORLD_ROWS = [
   environmentRow('environmentRotation', 'Rotation', 'number', 'world', 'world', {
     name: 'HDRI rotation', unit: '°', displayScale: RADIANS_TO_DEGREES, displayStep: 1, min: -100, max: 100, step: 0.05, read: environment => environment.environmentRotation ?? 0,
   }),
+  environmentRow('environmentDiffuseScale', 'Diffuse scale', 'number', 'world', 'world', {
+    min: 0, max: 100, step: 0.05, read: environment => environment.environmentDiffuseScale ?? 1,
+  }),
   environmentRow('skyTop', 'Sky top', 'colour', 'world', 'world', { read: environment => environment.skyTop ?? DEFAULT_LIGHT_COLOR }),
   environmentRow('skyBottom', 'Sky bottom', 'colour', 'world', 'world', { read: environment => environment.skyBottom ?? DEFAULT_LIGHT_COLOR }),
   environmentRow('daylight', 'Daylight', 'number', 'world', 'world', { min: 0, max: 100, step: 0.05, read: environment => environment.daylight ?? 1 }),
   environmentRow('fillIntensity', 'Fill', 'number', 'world', 'world', { name: 'Fill strength', min: 0, max: 100, step: 0.05, read: environment => environment.fillIntensity ?? 0 }),
+  environmentRow('fillColor', 'Fill color', 'colour', 'world', 'world', {
+    read: environment => (Array.isArray(environment.fillColor?.[0]) ? environment.fillColor[0] : environment.fillColor ?? DEFAULT_LIGHT_COLOR),
+  }),
   environmentRow('ambientIntensity', 'Ambient', 'number', 'world', 'world', { name: 'Ambient strength', min: 0, max: 100, step: 0.05, read: environment => environment.ambientIntensity ?? 0 }),
+  environmentRow('ambientColor', 'Ambient color', 'colour', 'world', 'world', {
+    read: environment => (Array.isArray(environment.ambientColor) ? environment.ambientColor : environment.ambientColor?.sky ?? [0, 0, 0]),
+  }),
+  environmentRow('ambientMix', 'Ambient mix', 'slider', 'world', 'world', {
+    min: 0, max: 1, step: 0.02,
+    enabledWhen: environment => environment.ambientColor !== undefined,
+    read: environment => environment.ambientMix ?? 0,
+    write: (value, environment) => (environment.ambientColor === undefined ? { ambientColor: [0.2, 0.2, 0.2], ambientMix: value } : { ambientMix: value }),
+  }),
+  environmentRow('sky.enabled', 'Physical sky', 'toggle', 'world', 'world', {
+    subgroup: 'physicalSky',
+    preparation: value => (value ? { environment: { sky: { type: 'physical' } } } : null),
+    read: isPhysicalSkyEnabled,
+    write: value => ({ sky: value ? { type: 'physical' } : null }),
+  }),
+  environmentRow('sky.preset', 'Sky preset', 'select', 'world', 'world', {
+    subgroup: 'physicalSky',
+    choices: PHYSICAL_SKY_PRESET_CHOICES,
+    enabledWhen: isPhysicalSkyEnabled,
+    preparation: value => (value ? { environment: { sky: { type: 'physical', preset: value } } } : null),
+    read: activePhysicalSkyPreset,
+    write: value => (value ? { sky: { type: 'physical', preset: value } } : { sky: { type: 'physical' } }),
+  }),
+  environmentRow('sky.sunElevation', 'Sun elevation', 'slider', 'world', 'world', {
+    subgroup: 'physicalSky', unit: '°', min: -90, max: 90, step: 1,
+    enabledWhen: isPhysicalSkyEnabled,
+    read: environment => physicalSkyOf(environment)?.sunElevation ?? 45,
+    write: (value, environment) => patchPhysicalSky(environment, { sunElevation: value }),
+  }),
+  environmentRow('sky.sunRotation', 'Sun rotation', 'slider', 'world', 'world', {
+    subgroup: 'physicalSky', unit: '°', min: -360, max: 360, step: 1,
+    enabledWhen: isPhysicalSkyEnabled,
+    read: environment => physicalSkyOf(environment)?.sunRotation ?? 0,
+    write: (value, environment) => patchPhysicalSky(environment, { sunRotation: value }),
+  }),
+  environmentRow('sky.turbidity', 'Turbidity', 'slider', 'world', 'world', {
+    subgroup: 'physicalSky', min: 1, max: 10, step: 0.1,
+    enabledWhen: isPhysicalSkyEnabled,
+    read: environment => physicalSkyOf(environment)?.turbidity ?? 3,
+    write: (value, environment) => patchPhysicalSky(environment, { turbidity: value }),
+  }),
+  environmentRow('sky.groundAlbedo', 'Ground albedo', 'slider', 'world', 'world', {
+    subgroup: 'physicalSky', min: 0, max: 1, step: 0.02,
+    enabledWhen: isPhysicalSkyEnabled,
+    read: environment => physicalSkyOf(environment)?.groundAlbedo ?? 0.3,
+    write: (value, environment) => patchPhysicalSky(environment, { groundAlbedo: value }),
+  }),
+  environmentRow('sky.aerialPerspective', 'Aerial haze', 'slider', 'world', 'world', {
+    subgroup: 'physicalSky', min: 0, max: 4, step: 0.05,
+    enabledWhen: isPhysicalSkyEnabled,
+    read: environment => physicalSkyOf(environment)?.aerialPerspective ?? 1,
+    write: (value, environment) => patchPhysicalSky(environment, { aerialPerspective: value }),
+  }),
+  environmentRow('sky.ozone', 'Ozone', 'slider', 'world', 'world', {
+    subgroup: 'physicalSky', min: 0, max: 10, step: 0.1,
+    enabledWhen: isPhysicalSkyEnabled,
+    read: environment => physicalSkyOf(environment)?.ozone ?? 1,
+    write: (value, environment) => patchPhysicalSky(environment, { ozone: value }),
+  }),
+  environmentRow('sky.sunDisc', 'Sun disc', 'toggle', 'world', 'world', {
+    subgroup: 'physicalSky',
+    enabledWhen: isPhysicalSkyEnabled,
+    read: environment => physicalSkyOf(environment)?.sunDisc !== false,
+    write: (value, environment) => patchPhysicalSky(environment, { sunDisc: value }),
+  }),
+  environmentRow('sky.clockTime', 'Solar hour', 'number', 'world', 'world', {
+    subgroup: 'physicalSky', name: 'Sky solar hour', min: 0, max: 24, step: 0.25, clearable: true, offValue: 12,
+    enabledWhen: isPhysicalSkyEnabled,
+    read: inferSolarHour,
+    write: (value, environment) => {
+      if (value === null) {
+        return patchPhysicalSky(environment, { sunElevation: 45, sunRotation: 0 });
+      }
+      return patchPhysicalSky(environment, sunAnglesFromClock({ hours: value, latitude: 0, dayOfYear: 80, northOffset: 0 }));
+    },
+  }),
+  environmentRow('sky.clouds.enabled', 'Sky clouds', 'toggle', 'world', 'world', {
+    subgroup: 'skyClouds',
+    preparation: value => (value ? { environment: { sky: { type: 'physical', clouds: { type: 'cumulus', coverage: 0.48 } } } } : null),
+    read: hasSkyClouds,
+    write: (value, environment) => (value ? patchSkyClouds(environment, {}) : patchPhysicalSky(environment, { clouds: null })),
+  }),
+  environmentRow('sky.clouds.type', 'Cloud type', 'select', 'world', 'world', {
+    subgroup: 'skyClouds', choices: CLOUD_TYPE_CHOICES,
+    enabledWhen: hasSkyClouds,
+    read: environment => skyCloudsOf(environment)?.type ?? 'cumulus',
+    write: (value, environment) => patchSkyClouds(environment, { type: value }),
+  }),
+  environmentRow('sky.clouds.coverage', 'Coverage', 'slider', 'world', 'world', {
+    subgroup: 'skyClouds', name: 'Cloud coverage', min: 0, max: 1, step: 0.02,
+    enabledWhen: hasSkyClouds,
+    read: environment => skyCloudsOf(environment)?.coverage ?? 0.48,
+    write: (value, environment) => patchSkyClouds(environment, { coverage: value }),
+  }),
+  environmentRow('sky.clouds.altitude', 'Altitude', 'number', 'world', 'world', {
+    subgroup: 'skyClouds', name: 'Cloud altitude', unit: 'm', min: 100, max: 20000, step: 50,
+    enabledWhen: hasSkyClouds,
+    read: environment => skyCloudsOf(environment)?.altitude ?? 1500,
+    write: (value, environment) => patchSkyClouds(environment, { altitude: value }),
+  }),
+  environmentRow('sky.clouds.thickness', 'Thickness', 'number', 'world', 'world', {
+    subgroup: 'skyClouds', name: 'Cloud thickness', unit: 'm', min: 50, max: 10000, step: 50,
+    enabledWhen: hasSkyClouds,
+    read: environment => skyCloudsOf(environment)?.thickness ?? 950,
+    write: (value, environment) => patchSkyClouds(environment, { thickness: value }),
+  }),
+  environmentRow('sky.clouds.density', 'Cloud density', 'slider', 'world', 'world', {
+    subgroup: 'skyClouds', min: 0, max: 4, step: 0.05,
+    enabledWhen: hasSkyClouds,
+    read: environment => skyCloudsOf(environment)?.density ?? 0.75,
+    write: (value, environment) => patchSkyClouds(environment, { density: value }),
+  }),
+  environmentRow('sky.clouds.wind', 'Cloud wind', 'vector', 'world', 'world', {
+    subgroup: 'skyClouds', axes: 2, min: -200, max: 200, step: 1,
+    enabledWhen: hasSkyClouds,
+    read: environment => skyCloudsOf(environment)?.wind ?? [0, 0],
+    write: (value, environment) => patchSkyClouds(environment, { wind: value }),
+  }),
+  environmentRow('sky.clouds.seed', 'Cloud seed', 'number', 'world', 'world', {
+    subgroup: 'skyClouds', min: 0, max: 0x7fffffff, step: 1,
+    enabledWhen: hasSkyClouds,
+    read: environment => skyCloudsOf(environment)?.seed ?? 1,
+    write: (value, environment) => patchSkyClouds(environment, { seed: Math.round(value) }),
+  }),
+  environmentRow('sky.clouds.time', 'Cloud time', 'number', 'world', 'world', {
+    subgroup: 'skyClouds', min: -1e6, max: 1e6, step: 0.5,
+    enabledWhen: hasSkyClouds,
+    read: environment => skyCloudsOf(environment)?.time ?? 0,
+    write: (value, environment) => patchSkyClouds(environment, { time: value }),
+  }),
+  environmentRow('sky.clouds.shadows', 'Cloud shadows', 'toggle', 'world', 'world', {
+    subgroup: 'skyClouds',
+    enabledWhen: hasSkyClouds,
+    read: environment => skyCloudsOf(environment)?.shadows === true,
+    write: (value, environment) => patchSkyClouds(environment, { shadows: value }),
+  }),
+  environmentRow('wetness', 'Wetness', 'slider', 'world', 'world', {
+    subgroup: 'wetness', min: 0, max: 1, step: 0.02,
+    read: environment => environment.wetness ?? 0,
+  }),
+  environmentRow('puddles.enabled', 'Puddles', 'toggle', 'world', 'world', {
+    subgroup: 'wetness',
+    read: environment => Boolean(environment.puddles),
+    write: value => ({ puddles: value ? { coverage: 0.5, from: 'height' } : null }),
+  }),
+  environmentRow('puddles.coverage', 'Puddle coverage', 'slider', 'world', 'world', {
+    subgroup: 'wetness', min: 0, max: 1, step: 0.02,
+    enabledWhen: environment => Boolean(environment.puddles),
+    read: environment => environment.puddles?.coverage ?? 0.5,
+    write: (value, environment) => ({ puddles: { ...(environment.puddles ?? { from: 'height' }), coverage: value } }),
+  }),
+  environmentRow('puddles.from', 'Puddle source', 'select', 'world', 'world', {
+    subgroup: 'wetness', choices: PUDDLE_SOURCE_CHOICES,
+    enabledWhen: environment => Boolean(environment.puddles),
+    preparation: value => (value === 'cavity' ? { environment: { puddles: { coverage: 0.5, from: 'cavity' } } } : null),
+    read: environment => environment.puddles?.from ?? 'height',
+    write: (value, environment) => ({ puddles: { coverage: environment.puddles?.coverage ?? 0.5, from: value } }),
+  }),
+  environmentRow('rain.enabled', 'Rain', 'toggle', 'world', 'world', {
+    subgroup: 'wetness',
+    preparation: value => (value ? { environment: { rain: { intensity: 0.6 } } } : null),
+    read: environment => Boolean(environment.rain),
+    write: value => ({ rain: value ? { intensity: 0.6 } : null }),
+  }),
+  environmentRow('rain.intensity', 'Rain intensity', 'slider', 'world', 'world', {
+    subgroup: 'wetness', min: 0, max: 1, step: 0.02,
+    enabledWhen: environment => Boolean(environment.rain),
+    read: environment => environment.rain?.intensity ?? 0.6,
+    write: (value, environment) => ({ rain: { ...(environment.rain ?? {}), intensity: value } }),
+  }),
+  environmentRow('rain.density', 'Rain density', 'number', 'world', 'world', {
+    subgroup: 'wetness', min: 100, max: 6000, step: 100,
+    enabledWhen: environment => Boolean(environment.rain),
+    read: environment => environment.rain?.density ?? 2400,
+    write: (value, environment) => ({ rain: { ...(environment.rain ?? {}), density: Math.round(value) } }),
+  }),
+  environmentRow('rain.speed', 'Rain speed', 'number', 'world', 'world', {
+    subgroup: 'wetness', min: 2, max: 40, step: 0.5,
+    enabledWhen: environment => Boolean(environment.rain),
+    read: environment => environment.rain?.speed ?? 16,
+    write: (value, environment) => ({ rain: { ...(environment.rain ?? {}), speed: value } }),
+  }),
+  environmentRow('rain.splashes', 'Rain splashes', 'toggle', 'world', 'world', {
+    subgroup: 'wetness',
+    enabledWhen: environment => Boolean(environment.rain),
+    read: environment => environment.rain?.splashes !== false,
+    write: (value, environment) => ({ rain: { ...(environment.rain ?? {}), splashes: value } }),
+  }),
   environmentRow('fogDensity', 'Density', 'slider', 'world', 'atmosphere', {
     name: 'Fog density', min: 0, max: 0.1, step: 0.002, read: environment => environment.fogDensity ?? 0 }),
   environmentRow('fogColor', 'Color', 'colour', 'world', 'atmosphere', {
@@ -392,6 +740,25 @@ const WORLD_ROWS = [
   volumeFogRow('noiseAmount', 'Noise amount', 'slider', { min: 0, max: 1, step: 0.05, read: environment => volumeFogOf(environment).noiseAmount ?? 0.5 }),
   volumeFogRow('noiseScale', 'Noise scale', 'number', { unit: 'm', min: 0.001, max: 100, step: 0.05, read: environment => volumeFogOf(environment).noiseScale ?? 0.3 }),
   volumeFogRow('maxDistance', 'Volume distance', 'number', { unit: 'm', min: 0.01, max: 1e4, step: 1, read: environment => volumeFogOf(environment).maxDistance ?? 100 }),
+  volumeFogRow('minimum', 'Bounds min', 'vector', { subgroup: 'volumeDetail', name: 'Volume bounds min', unit: 'm', min: -1e5, max: 1e5, step: 1, read: environment => volumeFogOf(environment).minimum ?? [-100, 0, -100] }),
+  volumeFogRow('maximum', 'Bounds max', 'vector', { subgroup: 'volumeDetail', name: 'Volume bounds max', unit: 'm', min: -1e5, max: 1e5, step: 1, read: environment => volumeFogOf(environment).maximum ?? [100, 20, 100] }),
+  volumeFogRow('ambient', 'Volume ambient', 'colour', { subgroup: 'volumeDetail', read: environment => volumeFogOf(environment).ambient ?? [0.03, 0.035, 0.04] }),
+  volumeFogRow('drift', 'Volume drift', 'vector', { subgroup: 'volumeDetail', min: -100, max: 100, step: 0.05, read: environment => volumeFogOf(environment).drift ?? [0.03, 0, 0] }),
+  volumeFogRow('heightFalloff', 'Height falloff', 'number', { subgroup: 'volumeDetail', min: 0, max: 1e5, step: 0.05, read: environment => volumeFogOf(environment).heightFalloff ?? 0 }),
+  volumeFogRow('shadowAmbient', 'Shadow ambient', 'slider', { subgroup: 'volumeDetail', min: 0, max: 1, step: 0.02, read: environment => volumeFogOf(environment).shadowAmbient ?? 0.25 }),
+  volumeFogRow('detailOctaves', 'Detail octaves', 'number', { subgroup: 'volumeDetail', min: 1, max: 3, step: 1, read: environment => volumeFogOf(environment).detailOctaves ?? 1 }),
+  volumeFogRow('detailAmount', 'Detail amount', 'slider', { subgroup: 'volumeDetail', min: 0, max: 1, step: 0.05, read: environment => volumeFogOf(environment).detailAmount ?? 0.5 }),
+  volumeFogRow('warp', 'Volume warp', 'slider', { subgroup: 'volumeDetail', min: 0, max: 4, step: 0.05, read: environment => volumeFogOf(environment).warp ?? 0 }),
+  volumeFogRow('contrast', 'Volume contrast', 'slider', { subgroup: 'volumeDetail', min: 0, max: 4, step: 0.05, read: environment => volumeFogOf(environment).contrast ?? 1 }),
+  volumeFogRow('profileSoftness', 'Profile softness', 'slider', { subgroup: 'volumeDetail', min: 0, max: 0.95, step: 0.05, read: environment => volumeFogOf(environment).profileSoftness ?? 0.5 }),
+  volumeFogRow('keyScattering', 'Key scattering', 'number', { subgroup: 'volumeDetail', min: 0, max: 10, step: 0.1, read: environment => volumeFogOf(environment).keyScattering ?? 1 }),
+  volumeFogRow('scatterOctaves', 'Scatter octaves', 'number', { subgroup: 'volumeDetail', min: 1, max: 4, step: 1, read: environment => volumeFogOf(environment).scatterOctaves ?? 1 }),
+  volumeFogRow('multiScatter', 'Multi scatter', 'slider', { subgroup: 'volumeDetail', min: 0, max: 1, step: 0.05, read: environment => volumeFogOf(environment).multiScatter ?? 0.5 }),
+  volumeFogRow('multiExtinction', 'Multi extinction', 'slider', { subgroup: 'volumeDetail', min: 0, max: 1, step: 0.05, read: environment => volumeFogOf(environment).multiExtinction ?? 0.5 }),
+  volumeFogRow('multiAnisotropy', 'Multi anisotropy', 'slider', { subgroup: 'volumeDetail', min: 0, max: 1, step: 0.05, read: environment => volumeFogOf(environment).multiAnisotropy ?? 0.5 }),
+  volumeFogRow('keyTransmittance', 'Key transmit', 'slider', { subgroup: 'volumeDetail', min: 0, max: 1, step: 0.05, read: environment => volumeFogOf(environment).keyTransmittance ?? 0 }),
+  volumeFogRow('surfaceTransmittance', 'Surface transmit', 'slider', { subgroup: 'volumeDetail', min: 0, max: 1, step: 0.05, read: environment => volumeFogOf(environment).surfaceTransmittance ?? 0 }),
+  volumeFogRow('beamRadius', 'Beam radius', 'number', { subgroup: 'volumeDetail', unit: 'm', min: 0, max: 20, step: 0.1, read: environment => volumeFogOf(environment).beamRadius ?? 0 }),
 ];
 
 const QUALITY_ROWS = [
@@ -428,11 +795,13 @@ const EFFECT_ROWS = [
   effectRow('temperature', 'Temperature', 'slider', 'film', { min: -1, max: 1, step: 0.01, read: effects => effects.temperature ?? 0 }),
   effectRow('vignette', 'Vignette', 'slider', 'film', { min: 0, max: 1, step: 0.01, read: effects => effects.vignette ?? 0 }),
   effectRow('grain', 'Grain', 'slider', 'film', { min: 0, max: 0.1, step: 0.002, read: effects => effects.grain ?? 0 }),
+  effectRow('dither', 'Dither', 'toggle', 'film', { read: effects => effects.dither === true }),
   effectRow('ambientOcclusion', 'Ambient occlusion', 'slider', 'effects', { min: 0, max: 1, step: 0.02, read: effects => effects.ambientOcclusion ?? 0 }),
   effectRow('ambientOcclusionRadius', 'AO radius', 'number', 'effects', { unit: 'm', min: 0.01, max: 100, step: 0.05, read: effects => effects.ambientOcclusionRadius ?? 0.5 }),
   effectGroupRow('bloom', 'strength', 'Bloom', 'slider', { min: 0, max: 8, step: 0.02, read: effects => effects.bloom?.strength ?? 0 }),
   effectGroupRow('bloom', 'threshold', 'Bloom threshold', 'number', { min: 0, max: 10, step: 0.05, read: effects => effects.bloom?.threshold ?? 1 }),
   effectGroupRow('bloom', 'radius', 'Bloom radius', 'number', { min: 0.1, max: 16, step: 0.05, read: effects => effects.bloom?.radius ?? 1 }),
+  effectGroupRow('bloom', 'keepHue', 'Keep bloom hue', 'toggle', { read: effects => effects.bloom?.keepHue === true }),
   effectGroupRow('depthOfField', 'blur', 'DoF blur', 'slider', { min: 0, max: 1, step: 0.02, read: effects => effects.depthOfField?.blur ?? 0 }),
   effectGroupRow('depthOfField', 'focusDistance', 'DoF focus', 'number', {
     unit: 'm', min: 0.01, max: 1e5, step: 0.1, motionProperty: 'focusDistance', read: effects => effects.depthOfField?.focusDistance ?? 5,
@@ -451,6 +820,7 @@ const SHADOW_ROWS = [
   shadowRow('distance', 'Distance', 'number', { name: 'Shadow distance', unit: 'm', min: 0.01, max: 1e6, step: 0.1, read: shadow => shadow.distance ?? 8 }),
   shadowRow('near', 'Clip start', 'number', { name: 'Shadow clip start', unit: 'm', min: 0.001, max: 1e6, step: 0.01, read: shadow => shadow.near ?? 0.1 }),
   shadowRow('far', 'Clip end', 'number', { name: 'Shadow clip end', unit: 'm', min: 0.001, max: 1e6, step: 0.5, read: shadow => shadow.far ?? 15 }),
+  shadowRow('hard', 'Hard shadows', 'toggle', { name: 'Hard sun shadows', read: shadow => shadow.hard === true }),
 ];
 
 // The frame sizes people pick most: a wide film, 4K, a phone story, a square post and a portrait post. Any other size reads as Custom.
