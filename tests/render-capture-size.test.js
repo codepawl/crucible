@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { deflateSync } from 'node:zlib';
-import { assertCapturedPngSize, captureClip, readPngSize, setCanvasToFrameSize } from '../scripts/render-capture-size.mjs';
+import { assertCapturedPngSize, captureClip, previewPageHtml, readPngSize, setCanvasToFrameSize } from '../scripts/render-capture-size.mjs';
 
 function pngOfSize(width, height) {
   const header = Buffer.alloc(13);
@@ -46,7 +46,6 @@ test('the job canvas keeps the frame size in pixels, so a short window cannot sq
 });
 
 test('in a window shorter than the frame, a canvas the page replaces mid job still has the frame size (#3761)', async t => {
-  const { pageHtml } = await import('../scripts/agent-runtime.mjs');
   let browser;
   try {
     const { chromium } = await import('playwright-core');
@@ -58,7 +57,7 @@ test('in a window shorter than the frame, a canvas the page replaces mid job sti
   try {
     const page = await browser.newPage({ viewport: { width: 640, height: 273 } });
     await page.route('**/preview.js', route => route.fulfill({ contentType: 'text/javascript', body: '' }));
-    await page.route('http://job.test/', route => route.fulfill({ contentType: 'text/html', body: pageHtml('') }));
+    await page.route('http://job.test/', route => route.fulfill({ contentType: 'text/html', body: previewPageHtml('') }));
     await page.goto('http://job.test/');
     const replacedSize = () => page.evaluate(() => {
       const replacement = document.createElement('canvas');

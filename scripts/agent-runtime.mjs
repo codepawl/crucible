@@ -82,7 +82,7 @@ import { sessionProblem, SCENE_STORE_LIMITS } from '../src/agent-errors.js';
 import { GLB_EXPORT_NOTES } from '../src/glb-export-omissions.js';
 import { MOTION_NOT_SET_HINT, recipeMoves } from '../src/motion-hint.js';
 import { previewDeadlineMilliseconds } from './preview-deadline.mjs';
-import { assertCapturedPngSize, captureClip, setCanvasToFrameSize } from './render-capture-size.mjs';
+import { assertCapturedPngSize, captureClip, previewPageHtml, setCanvasToFrameSize } from './render-capture-size.mjs';
 import { realismReport, reviewTilingFindings } from './review-realism.mjs';
 
 const SCENE_LIMITS = AGENT_SCENE_DEFAULT_LIMITS;
@@ -134,7 +134,6 @@ function bakeAfterOperations(operations) {
 }
 // The preview page imports engine chunks that sit beside the package entries, one folder above preview.js.
 const ENGINE_CHUNK_URL = /^\/[\w.-]+\.js$/;
-export const pageHtml = importMapScript => '<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;height:100%;background:#182126}canvas{display:block;width:var(--frame-width,100vw);height:var(--frame-height,100vh)}</style></head><body><canvas></canvas>' + importMapScript + '<script type="module" src="/preview.js"></script></body></html>';
 
 /** Local, serialized browser preview. No browser is launched until scene creation. */
 // Optional peer dependencies the page loads from the host's node_modules. Rapier ships its WASM inside rapier.mjs.
@@ -891,7 +890,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
           return;
         }
         response.setHeader('Content-Type', request.url === '/' ? 'text/html; charset=utf-8' : 'application/javascript; charset=utf-8');
-        response.end(request.url === '/' ? pageHtml(importMapScript) : code);
+        response.end(request.url === '/' ? previewPageHtml(importMapScript) : code);
       });
       httpServer.on('upgrade', (request, socket, head) => {
         const accepted = isPreviewHost(request.headers.host, httpServer.address().port)

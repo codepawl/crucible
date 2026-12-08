@@ -11,6 +11,11 @@ export function setCanvasToFrameSize({ width, height }) {
   document.documentElement.style.setProperty('--frame-height', `${height}px`);
 }
 
+// The page the preview and the render jobs draw on. Its canvas fills the window unless setCanvasToFrameSize set the frame size.
+export function previewPageHtml(importMapScript) {
+  return '<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;height:100%;background:#182126}canvas{display:block;width:var(--frame-width,100vw);height:var(--frame-height,100vh)}</style></head><body><canvas></canvas>' + importMapScript + '<script type="module" src="/preview.js"></script></body></html>';
+}
+
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 export function captureClip({ region, width, height }) {
