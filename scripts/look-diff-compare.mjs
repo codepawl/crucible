@@ -82,7 +82,7 @@ export function summaryMarkdown({ base, head, size, backend, frames }) {
     '| --- | --- | --- |',
     ...frames.map(frameRow),
     '',
-    verdict.pixelsUnchanged ? 'These scenes render the same, so the PR metadata bot clears the look hold for a maintainer pull request. A look feature none of them uses is not covered: add a scene to scripts/look-diff-scenes.mjs for it.'
+    verdict.pixelsUnchanged ? 'These scenes render the same, so the PR metadata bot clears the look hold of a maintainer pull request on its next run (hourly, or on any change to the pull request). A look feature none of them uses is not covered: add a scene to scripts/look-diff-scenes.mjs for it.'
       : 'The look hold stays. The `look-diff` artifact has base, branch and changed pixels side by side for each changed frame.',
   ].join('\n');
 }

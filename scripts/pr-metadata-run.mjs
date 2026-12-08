@@ -133,12 +133,7 @@ export async function runPullRequestCheck({ github, context, core, now = Date.no
   const log = message => core.info(message);
   const failures = [];
 
-  if (context.eventName === 'workflow_run') {
-    // The Look diff workflow finished (#3761): check the pull requests it ran for, so a proven render clears the hold at once.
-    for (const pullRequest of context.payload.workflow_run?.pull_requests ?? []) {
-      await checkOnePullRequest({ github, repo, number: pullRequest.number, now, reopened: false, dryRun, log });
-    }
-  } else if (context.eventName === 'pull_request_target') {
+  if (context.eventName === 'pull_request_target') {
     const outcome = await checkOnePullRequest({
       github,
       repo,

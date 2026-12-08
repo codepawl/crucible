@@ -3,16 +3,13 @@ name: PR metadata
 # A friendly check of the pull request description, files and labels against CONTRIBUTING.md. It is not a required check.
 # It runs on pull_request_target so that it can comment on pull requests from forks. For that reason it NEVER checks out,
 # builds or runs the pull request's code: the checkout is the base branch (the default for this event), and the pull request
-# is read through the API only. Keep it that way. The hourly schedule sends the reminder 24 hours before the close and closes pull requests
+# is read through the API only. Keep it that way. The repository does not let `workflow_run` start workflows, so a passing
+# `pixels unchanged` check of the Look diff workflow takes the look hold off on the next run here: the hourly sweep or any
+# change to the pull request (#3761). The hourly schedule sends the reminder 24 hours before the close and closes pull requests
 # that stayed unfixed for 72 hours. How it works and how to test it: CONTRIBUTING.md#the-pull-request-check.
 on:
   pull_request_target:
     types: [opened, edited, synchronize, reopened, labeled, unlabeled, milestoned, demilestoned, ready_for_review]
-  # When the Look diff workflow finishes, its `pixels unchanged` result can take the look hold off (#3761). This runs on the base
-  # branch like every other trigger here and reads the result through the API.
-  workflow_run:
-    workflows: [Look diff]
-    types: [completed]
   schedule:
     - cron: '17 * * * *'
   workflow_dispatch:
@@ -31,9 +28,9 @@ permissions:
 concurrency:
   # One queue per pull request, so a run for one pull request never replaces the pending run of another.
   # A reopen run resets the close timer, so it gets its own group and a later run never cancels it.
-  group: pr-metadata-${{ github.event.pull_request.number || github.event.workflow_run.pull_requests[0].number || 'sweep' }}${{ github.event.action == 'reopened' && '-reopen' || '' }}
+  group: pr-metadata-${{ github.event.pull_request.number || 'sweep' }}${{ github.event.action == 'reopened' && '-reopen' || '' }}
   # A newer run for the same pull request reads the same current state, so it replaces the older one. The sweep is never cut off.
-  cancel-in-progress: ${{ github.event_name == 'pull_request_target' || github.event_name == 'workflow_run' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request_target' }}
 
 jobs:
   check:
