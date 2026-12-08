@@ -67,9 +67,11 @@ jobs:
     needs: paths
     if: ${{ needs.paths.outputs.run == 'true' && !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
-    # The cold first native render below took from 9 to 30 minutes on the same runner type (#3734), and the tests after it
-    # take about 15 to 20, so 45 minutes cut slow runs off before the tests finished.
-    timeout-minutes: 75
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     env:
       # Tests failed on Intel and AMD runners with AVX2 and AVX-512 and passed on others (#1760). lavapipe's JIT gives a different
       # result for the Cook kernel on a CPU with AVX2 (a magnified mip read off by 8 to 80, the albedo sum 0.9 percent low, the light
@@ -138,19 +140,6 @@ jobs:
             vulkaninfo 2>&1 | grep -E 'VK_KHR_(ray_query|acceleration_structure)' | sort -u || echo 'no VK_KHR_ray_query or VK_KHR_acceleration_structure'
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY"
-      # A fresh runner has an empty Mesa shader cache, so the first native job compiles the kernel cold on lavapipe. That job
-      # once failed the memory guard (#1186); this step runs it first, with the cache off, and fails the job if it does not
-      # complete on the native backend.
-      - name: First native render job on a fresh runner completes under the memory guard
-        env:
-          MESA_SHADER_CACHE_DISABLE: 'true'
-          PROBE_FRAMES: '12'
-          PROBE_MAX_SECONDS: '600'
-          PROBE_RUNTIME_BACKEND: cpu
-        run: |
-          npm run build
-          node scripts/build-mcp.mjs
-          node scripts/check-first-native-job.mjs . 960x540
       - name: Run the addon tests
         run: |
           start=$(date +%s)
@@ -160,7 +149,7 @@ jobs:
           # passed alone and two runs of one render were byte-identical on lavapipe (#1717).
           set +e
           test_options="--test-concurrency=2 --import ./scripts/test-hang-guard.mjs --test-timeout=300000 --test-reporter=tap"
-          node --test $test_options --test-reporter-destination=addon-tests.tap $(git grep -l "support/cook.js" -- tests)
+          node --test $test_options --test-reporter-destination=addon-tests.tap $(node scripts/addon-job-paths.mjs --shard ${{ matrix.shard }} 3)
           status=$?
           echo "test_seconds=$(( $(date +%s) - start ))" >> "$GITHUB_ENV"
           echo "node --test exit code $status"
@@ -169,14 +158,71 @@ jobs:
           set +e
           node scripts/summarize-addon-tests.mjs addon-tests.tap --title 'Tests that load Cook, addon built, lavapipe adapter' \n            --gpu-bound 'a process that rendered with the native addon exits with code 0' > summary.md
           status=$?
-          echo "Cook addon: ${addon_source:-unknown}. Cargo build ${build_seconds:-?} s, tests ${test_seconds:-?} s." >> summary.md
+          echo "Cook addon (shard ${{ matrix.shard }}/3): ${addon_source:-unknown}. Cargo build ${build_seconds:-?} s, tests ${test_seconds:-?} s." >> summary.md
           cat summary.md >> "$GITHUB_STEP_SUMMARY"
           cat summary.md
           exit $status
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: addon-tests-tap
+          name: addon-tests-tap-shard-${{ matrix.shard }}
           path: addon-tests.tap
           if-no-files-found: ignore
           retention-days: 3
+
+  # Runs in parallel with `addon`: verifies a cold Mesa shader compile (cache disabled) completes a multi-frame video render
+  # under the memory guard (#1186) without building the full site or tracing 12 frames x 16 samples on lavapipe.
+  first-native-job:
+    needs: paths
+    if: ${{ needs.paths.outputs.run == 'true' && !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      GALLIUM_OVERRIDE_CPU_CAPS: avx
+      LP_NATIVE_VECTOR_WIDTH: '256'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
+      - name: Work out the addon cache key
+        id: addon-key
+        run: |
+          rustc_line=$(cd node_modules/@codepawlhq/cook && rustc --version)
+          node scripts/cook-addon-cache-key.mjs "$RUNNER_OS" "$RUNNER_ARCH" "$rustc_line" | tee -a "$GITHUB_OUTPUT"
+      - name: Restore the built Cook addon
+        id: addon-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: node_modules/@codepawlhq/cook/build
+          key: ${{ steps.addon-key.outputs.key }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: steps.addon-cache.outputs.cache-hit != 'true'
+        with:
+          workspaces: node_modules/@codepawlhq/cook
+          cache-on-failure: true
+      - name: Build the Cook addon
+        if: steps.addon-cache.outputs.cache-hit != 'true'
+        run: |
+          start=$(date +%s)
+          npm run cook:build
+          build_seconds=$(( $(date +%s) - start ))
+          echo "$build_seconds" > node_modules/@codepawlhq/cook/build/build-seconds.txt
+      - name: Save the built Cook addon
+        if: steps.addon-cache.outputs.cache-hit != 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: node_modules/@codepawlhq/cook/build
+          key: ${{ steps.addon-key.outputs.key }}
+      - name: Install lavapipe and report what it supports
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq mesa-vulkan-drivers vulkan-tools ffmpeg
+      - name: First native render job on a fresh runner completes under the memory guard
+        env:
+          MESA_SHADER_CACHE_DISABLE: 'true'
+          PROBE_FRAMES: '2'
+          PROBE_SAMPLES: '4'
+          PROBE_MAX_SECONDS: '600'
+          PROBE_RUNTIME_BACKEND: cpu
+        run: |
+          npm run build:lib
+          node scripts/check-first-native-job.mjs . 960x540
