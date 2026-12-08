@@ -34,15 +34,43 @@ test('a PNG 87 rows short fails and names both sizes', () => {
 });
 
 test('the job canvas keeps the frame size in pixels, so a short window cannot squeeze the capture (#3761)', () => {
-  const canvas = { style: { width: '100vw', height: '100vh' } };
+  const properties = new Map();
   const previousDocument = globalThis.document;
-  globalThis.document = { querySelector: selector => (selector === 'canvas' ? canvas : null) };
+  globalThis.document = { documentElement: { style: { setProperty: (name, value) => properties.set(name, value) } } };
   try {
     setCanvasToFrameSize({ width: 640, height: 360 });
   } finally {
     globalThis.document = previousDocument;
   }
-  assert.deepEqual(canvas.style, { width: '640px', height: '360px' });
+  assert.deepEqual(Object.fromEntries(properties), { '--frame-width': '640px', '--frame-height': '360px' });
+});
+
+test('in a window shorter than the frame, a canvas the page replaces mid job still has the frame size (#3761)', async t => {
+  const { pageHtml } = await import('../scripts/agent-runtime.mjs');
+  let browser;
+  try {
+    const { chromium } = await import('playwright-core');
+    browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  } catch (error) {
+    t.skip(`no Chrome to lay out the job page: ${error.message.split('\n')[0]}`);
+    return;
+  }
+  try {
+    const page = await browser.newPage({ viewport: { width: 640, height: 273 } });
+    await page.route('**/preview.js', route => route.fulfill({ contentType: 'text/javascript', body: '' }));
+    await page.route('http://job.test/', route => route.fulfill({ contentType: 'text/html', body: pageHtml('') }));
+    await page.goto('http://job.test/');
+    const replacedSize = () => page.evaluate(() => {
+      const replacement = document.createElement('canvas');
+      document.querySelector('canvas').replaceWith(replacement);
+      return [replacement.clientWidth, replacement.clientHeight];
+    });
+    assert.deepEqual(await replacedSize(), [640, 273], 'without the frame size the canvas follows the short window');
+    await page.evaluate(setCanvasToFrameSize, { width: 640, height: 360 });
+    assert.deepEqual(await replacedSize(), [640, 360]);
+  } finally {
+    await browser.close();
+  }
 });
 
 test('the render job sets the canvas size right after it sizes the viewport', async () => {

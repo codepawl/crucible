@@ -4,11 +4,11 @@
 
 // The job page sizes its canvas to 100vh, and the screenshot with captureBeyondViewport lays the page out again at the real
 // window height while it captures. On macOS that window is about 90 rows shorter than the frame, so some frames came back
-// squeezed into the top rows over the page background (#3761). The canvas keeps the frame size in pixels instead.
+// squeezed into the top rows over the page background (#3761). The frame size goes into CSS variables on the root element that
+// the page's canvas rule reads, so a canvas the page replaces when it rebuilds its renderer keeps the size too.
 export function setCanvasToFrameSize({ width, height }) {
-  const canvas = document.querySelector('canvas');
-  canvas.style.width = `${width}px`;
-  canvas.style.height = `${height}px`;
+  document.documentElement.style.setProperty('--frame-width', `${width}px`);
+  document.documentElement.style.setProperty('--frame-height', `${height}px`);
 }
 
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
