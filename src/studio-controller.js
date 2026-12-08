@@ -1,10 +1,13 @@
+import { sceneOutputOf } from './scene-output.js';
 import { mat4, quat, vec3 } from 'gl-matrix';
 import { createSceneBoundsCache, measureSceneBounds } from './studio-scene-bounds.js';
-import { applyProjection, cameraFieldOfView } from './camera.js';
-import { viewportClipPlanes } from './studio-viewport-aids.js';
+import { cameraFieldOfView } from './camera.js';
 import { createAgentScene } from './agent-scene.js';
 import { createSceneQuery } from './scene-query.js';
-import { agentSceneModule } from './agent-scene-modules.js';
+import { cameraMatrices, convexHull, projectPointWithMatrix } from './studio-view-projection.js';
+import { WORLD_BASIS, axisInNodeFrame, planeNormalForAxis, rayAxisParameter, rayPlaneIntersection, signedAngleAround, worldBasisOf } from './studio-gizmo-geometry.js';
+import { authoredNodePose, deleteNodeKeysFromTracks, motionWithPoseKeys, moveNodeKeysInTracks, nodeKeyTimesIn, nodeTracksOf, sameVector, sampledNodePose, validatedKeyTime } from './studio-node-poses.js';
+import { roundValue, roundVector } from './studio-rounding.js';
 import { operationsBetweenRecipes, sameRecipeValue } from './studio-history-diff.js';
 import { EDIT_LABEL_FALLBACK, GIZMO_EDIT_LABELS, nameEditOperations, nameEditTarget, nodeLabelIn } from './studio-edit-names.js';
 import { MAX_POINT_LIGHTS, MAX_AREA_LIGHTS, MAX_SPOT_LIGHTS } from './light-limits.js';
@@ -43,6 +46,8 @@ import { formatLength, STUDIO_LENGTH_UNITS } from './studio-units.js';
 import { motionIsEmpty } from './studio-motion-content.js';
 import { KEYFRAME_TIME_TOLERANCE, POSE_PROPERTIES, createPropertyKeyActions, upsertNodeKeyframeTrack } from './studio-property-keys.js';
 import { createOrbitPivot } from './studio-orbit-pivot.js';
+import { axisViewCamera, axisViewHolds, axisViewLabel, enterAxisView } from './studio-axis-view.js';
+import { frameFitFor, frameGuideRect } from './studio-frame-guide.js';
 
 const AXIS_NAMES = Object.freeze(['x', 'y', 'z']);
 // The furthest a typed move may go in metres: the coordinate limit the recipe keeps for positions.
@@ -55,14 +60,15 @@ const SCENE_RECORD_PANELS = Object.freeze({
   quality: Object.freeze({ kind: 'quality', record: 'environment', motionKind: null }),
   effects: Object.freeze({ kind: 'effects', record: 'effects', motionKind: 'effects' }),
   shadow: Object.freeze({ kind: 'shadow', record: 'shadow', motionKind: null }),
+  output: Object.freeze({ kind: 'output', record: 'output', motionKind: null }),
 });
 const SHOT_NAME_PATTERN =/^[A-Za-z0-9_-]{1,24}$/;
 const AUTO_KEY_DEFAULT = true;
 const GIZMO_SCREEN_PIXELS = 74;
 const FLUSH_WATCH_MILLISECONDS = 32;
 const ROTATION_RING_SEGMENTS = 32;
-const WORLD_BASIS = Object.freeze({ x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] });
-const AXIS_PARALLEL_LIMIT = 0.002;
+// The axes the handles follow: the world's, or the selected object's own.
+export const TRANSFORM_ORIENTATIONS = Object.freeze(['global', 'local']);
 const OUTLINE_VERTEX_BUDGET = 4000;
 // Above this many triangles the selection is outlined from a mask the graphics card draws: an SVG path of that many triangles costs seconds a frame.
 const SILHOUETTE_TRIANGLE_BUDGET = 8000;
@@ -71,8 +77,8 @@ const SILHOUETTE_TRIANGLE_BUDGET = 8000;
 const SELECTION_HULL_LIMIT = 11;
 const RING_EDGE_ON_LIMIT = 0.12;
 const RING_RADIUS_FACTOR = 0.92;
-const MINIMUM_AXIS_SCREEN_SHARE = 0.8;
-const MAXIMUM_AXIS_STRETCH = 3;
+const AXIS_LENGTH_CORRECTION_PASSES = 4;
+const MAXIMUM_AXIS_STRETCH = 12;
 const SPAWN_CLEARANCE = 0.75;
 const SPAWN_STEP = 1.25;
 const SPAWN_ATTEMPTS = 16;
@@ -90,16 +96,7 @@ const MAXIMUM_DISTANCE = 400;
 const FRAME_MARGIN = 1.15;
 const FRAME_MINIMUM_RADIUS = 0.25;
 const MAXIMUM_ELEVATION = 1.53;
-const ROUND_PRECISION = 10000;
 const DEGREE_PRECISION = 100;
-
-export function roundValue(value, precision = ROUND_PRECISION) {
-  return Math.round(value * precision) / precision;
-}
-
-export function roundVector(values, precision = ROUND_PRECISION) {
-  return Array.from(values, component => roundValue(component, precision));
-}
 
 const SCENE_LIGHT_FIELDS = Object.freeze({ point: 'pointLights', spot: 'spotLights', area: 'areaLights' });
 
@@ -220,71 +217,6 @@ export function sunAnglesToDirection(azimuthDegrees, elevationDegrees) {
   ];
 }
 
-function cameraMatrices(camera, aspect, worldMode) {
-  const view = mat4.lookAt(mat4.create(), camera.eye, camera.target, camera.up ?? [0, 1, 0]);
-  const projection = mat4.create();
-  applyProjection(
-    projection,
-    {
-      projection: camera.projection ?? 'perspective',
-      fov: camera.fov,
-      focalLength: camera.focalLength,
-      sensorWidth: camera.sensorWidth,
-      orthoScale: camera.orthoScale,
-      shift: camera.shift,
-      // The same planes the viewport draws with, so what shows can be picked and outlined however far the view is.
-      ...viewportClipPlanes({ ...camera, far: camera.far ?? (worldMode ? 600 : 100) }),
-    },
-    aspect,
-    { world: worldMode },
-  );
-  const viewProjection = mat4.multiply(mat4.create(), projection, view);
-  return { view, projection, viewProjection };
-}
-
-function projectPointWithMatrix(viewProjection, point, width, height) {
-  const worldX = point[0];
-  const worldY = point[1];
-  const worldZ = point[2];
-  const clipX = viewProjection[0] * worldX + viewProjection[4] * worldY + viewProjection[8] * worldZ + viewProjection[12];
-  const clipY = viewProjection[1] * worldX + viewProjection[5] * worldY + viewProjection[9] * worldZ + viewProjection[13];
-  const clipZ = viewProjection[2] * worldX + viewProjection[6] * worldY + viewProjection[10] * worldZ + viewProjection[14];
-  const clipW = viewProjection[3] * worldX + viewProjection[7] * worldY + viewProjection[11] * worldZ + viewProjection[15];
-  if (clipW <= 1e-6) {
-    return { x: 0, y: 0, depth: 1, visible: false };
-  }
-  const normalizedX = clipX / clipW;
-  const normalizedY = clipY / clipW;
-  const normalizedZ = clipZ / clipW;
-  return {
-    x: (normalizedX * 0.5 + 0.5) * width,
-    y: (0.5 - normalizedY * 0.5) * height,
-    depth: normalizedZ,
-    visible: normalizedZ >= -1 && normalizedZ <= 1,
-  };
-}
-
-// Andrew's monotone chain over [x, y] points, returned counter-clockwise without the repeated first point.
-function convexHull(points) {
-  const sorted = [...points].sort((first, second) => first[0] - second[0] || first[1] - second[1]);
-  if (sorted.length < 3) {
-    return sorted;
-  }
-  const turn = (origin, first, second) => (first[0] - origin[0]) * (second[1] - origin[1]) - (first[1] - origin[1]) * (second[0] - origin[0]);
-  const buildChain = ordered => {
-    const chain = [];
-    for (const candidate of ordered) {
-      while (chain.length >= 2 && turn(chain[chain.length - 2], chain[chain.length - 1], candidate) <= 0) {
-        chain.pop();
-      }
-      chain.push(candidate);
-    }
-    chain.pop();
-    return chain;
-  };
-  return [...buildChain(sorted), ...buildChain([...sorted].reverse())];
-}
-
 function descendantIdsOf(nodes, rootId) {
   return descendantIdsOfMany(nodes, [rootId]);
 }
@@ -293,7 +225,7 @@ function descendantIdsOf(nodes, rootId) {
 const SCAN_PART_SUFFIX = /\/\d+$/;
 
 // Grown vegetation and placed assets name their parts "<node>/0/bark" and carry the node id in `group`.
-function ownsPart(nodeIds, part) {
+export function ownsPart(nodeIds, part) {
   return nodeIds.has(part.name) || nodeIds.has(part.name.replace(SCAN_PART_SUFFIX, '')) || nodeIds.has(part.group);
 }
 
@@ -394,170 +326,6 @@ function uniqueIdentifier(existingIds, prefix) {
   return `${prefix}-${counter}`;
 }
 
-function rayPlaneIntersection(rayOrigin, rayDirection, planePoint, planeNormal) {
-  const denominator = vec3.dot(rayDirection, planeNormal);
-  if (Math.abs(denominator) < 1e-5) {
-    return null;
-  }
-  const offset = vec3.subtract(vec3.create(), planePoint, rayOrigin);
-  const distance = vec3.dot(offset, planeNormal) / denominator;
-  if (!Number.isFinite(distance) || distance < 0 || distance > 2000) {
-    return null;
-  }
-  return [
-    rayOrigin[0] + rayDirection[0] * distance,
-    rayOrigin[1] + rayDirection[1] * distance,
-    rayOrigin[2] + rayDirection[2] * distance,
-  ];
-}
-
-// The three unit axes of a node in world space, read from its world matrix, so the gizmo follows the object.
-function worldBasisOf(matrix) {
-  const axisAt = (offset, fallback) => {
-    const axis = vec3.fromValues(matrix[offset], matrix[offset + 1], matrix[offset + 2]);
-    if (vec3.length(axis) < 1e-8) {
-      return fallback;
-    }
-    vec3.normalize(axis, axis);
-    return [axis[0], axis[1], axis[2]];
-  };
-  return { x: axisAt(0, [1, 0, 0]), y: axisAt(4, [0, 1, 0]), z: axisAt(8, [0, 0, 1]) };
-}
-
-// Distance along an axis line of the point nearest to a pointer ray. Null when the ray runs along the axis.
-function rayAxisParameter(ray, linePoint, lineDirection) {
-  const between = vec3.subtract(vec3.create(), ray.origin, linePoint);
-  const directionDot = vec3.dot(ray.direction, lineDirection);
-  const denominator = 1 - directionDot * directionDot;
-  if (denominator < AXIS_PARALLEL_LIMIT) {
-    return null;
-  }
-  const alongLine = vec3.dot(between, lineDirection);
-  const alongRay = vec3.dot(between, ray.direction);
-  return (alongLine - directionDot * alongRay) / denominator;
-}
-
-function signedAngleAround(axis, fromVector, toVector) {
-  const crossed = vec3.cross(vec3.create(), fromVector, toVector);
-  return Math.atan2(vec3.dot(crossed, axis), vec3.dot(fromVector, toVector));
-}
-
-function planeNormalForAxis(axis, camera, basis = WORLD_BASIS) {
-  if (axis === 'xy') return basis.z;
-  if (axis === 'xz') return basis.y;
-  if (axis === 'yz') return basis.x;
-  const look = vec3.subtract(vec3.create(), camera.eye, camera.target);
-  if (vec3.length(look) < 1e-6) {
-    return [0, 0, 1];
-  }
-  vec3.normalize(look, look);
-  return [look[0], look[1], look[2]];
-}
-
-const MAX_MOTION_SECONDS = 3600;
-const REST_POSE = Object.freeze({ translation: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] });
-
-function keyframeIndexAt(keyframes, time) {
-  return keyframes.findIndex(keyframe => Math.abs(keyframe.time - time) < KEYFRAME_TIME_TOLERANCE);
-}
-
-function nodeTracksOf(tracks, nodeId) {
-  return tracks.filter(track => track.kind === 'node' && track.id === nodeId);
-}
-
-/** Sorted distinct times at which a node has a keyframe on any of its node tracks. */
-function nodeKeyTimesIn(tracks, nodeId) {
-  const times = [];
-  for (const track of nodeTracksOf(tracks, nodeId)) {
-    for (const keyframe of track.keyframes) {
-      if (!times.some(time => Math.abs(time - keyframe.time) < KEYFRAME_TIME_TOLERANCE)) {
-        times.push(keyframe.time);
-      }
-    }
-  }
-  return times.sort((first, second) => first - second);
-}
-
-// Every key of the node at fromTime moves to toTime; a key already there on the same track is replaced.
-function moveNodeKeysInTracks(tracks, nodeId, fromTime, toTime) {
-  const nextTracks = tracks.map(track => structuredClone(track));
-  for (const track of nodeTracksOf(nextTracks, nodeId)) {
-    const sourceIndex = keyframeIndexAt(track.keyframes, fromTime);
-    if (sourceIndex < 0) {
-      continue;
-    }
-    const [moved] = track.keyframes.splice(sourceIndex, 1);
-    const occupiedIndex = keyframeIndexAt(track.keyframes, toTime);
-    if (occupiedIndex >= 0) {
-      track.keyframes.splice(occupiedIndex, 1);
-    }
-    track.keyframes.push({ ...moved, time: toTime });
-    track.keyframes.sort((first, second) => first.time - second.time);
-  }
-  return nextTracks;
-}
-
-// A track left with no keyframe is dropped.
-function deleteNodeKeysFromTracks(tracks, nodeId, time) {
-  const nextTracks = tracks.map(track => structuredClone(track));
-  for (const track of nodeTracksOf(nextTracks, nodeId)) {
-    const index = keyframeIndexAt(track.keyframes, time);
-    if (index >= 0) {
-      track.keyframes.splice(index, 1);
-    }
-  }
-  return nextTracks.filter(track => track.keyframes.length > 0);
-}
-
-function sameVector(first, second) {
-  return first.length === second.length && first.every((component, index) => component === second[index]);
-}
-
-// The motion with a key at `time` for each property of `pose` that the node already has a track for; null when none has one.
-function motionWithPoseKeys(motion, nodeId, pose, time) {
-  const tracks = motion?.tracks ?? [];
-  const keyedProperties = POSE_PROPERTIES.filter(property => pose[property] !== undefined
-    && nodeTracksOf(tracks, nodeId).some(track => track.property === property));
-  if (keyedProperties.length === 0) {
-    return null;
-  }
-  let nextTracks = tracks;
-  for (const property of keyedProperties) {
-    nextTracks = upsertNodeKeyframeTrack(nextTracks, nodeId, property, time, pose[property]);
-  }
-  return { ...motion, duration: Math.max(motion.duration ?? 0, time), tracks: nextTracks };
-}
-
-// The pose the node shows at `time`: its authored pose, with every animated property taken from the tracks.
-function authoredNodePose(node) {
-  const pose = {};
-  for (const property of POSE_PROPERTIES) {
-    pose[property] = Array.from(node[property] ?? REST_POSE[property]);
-  }
-  return pose;
-}
-
-function sampledNodePose(recipe, node, time) {
-  const pose = authoredNodePose(node);
-  if (nodeTracksOf(recipe.motion?.tracks ?? [], node.id).length === 0) {
-    return pose;
-  }
-  const patch = agentSceneModule('motion').compileAgentMotion(recipe.motion, recipe)?.sample(time).nodes.get(node.id);
-  for (const property of POSE_PROPERTIES) {
-    if (patch?.[property]) {
-      pose[property] = roundVector(patch[property]);
-    }
-  }
-  return pose;
-}
-
-function validatedKeyTime(time, label) {
-  if (typeof time !== 'number' || !Number.isFinite(time) || time > MAX_MOTION_SECONDS) {
-    throw new RangeError(`${label} must be a number of seconds up to ${MAX_MOTION_SECONDS}, got ${JSON.stringify(time)}.`);
-  }
-  return roundValue(Math.max(0, time), 1000);
-}
-
 // A new object lands beside what is already there, not inside it: the first free spot along X from where it would start.
 function freeSpawnTranslation(translation, nodes) {
   const isTaken = offset => nodes.some(node => !node.parent && Math.hypot(
@@ -600,6 +368,7 @@ export function createStudioController({
   let lengthUnit = 'm';
   let snapEnabled = false;
   let snapTarget = SNAP_TARGET_IDS[0];
+  let transformOrientation = 'local';
   let gizmoPixels = GIZMO_SCREEN_PIXELS;
   let width = assertPositiveFinite(viewportWidth, 'viewportWidth');
   let height = assertPositiveFinite(viewportHeight, 'viewportHeight');
@@ -636,8 +405,17 @@ export function createStudioController({
   const redoStack = [];
   let undoGroupOpen = false;
   let undoGroupRecorded = false;
+  let undoGroupLabel = null;
+  // A trial change (an assist suggestion under the pointer) is shown on the scene but never enters history; ending it
+  // puts back the scene it started from.
+  let trialBase = null;
+  let trialRunning = false;
+  let notifyMuted = false;
 
   function notify(detail = {}) {
+    if (notifyMuted) {
+      return;
+    }
     if (onChange) {
       onChange({
         revision: currentScene.revision,
@@ -705,6 +483,12 @@ export function createStudioController({
   // A step that did not touch the camera keeps the viewport where the person left it when it is undone:
   // orbiting is navigation, not an edit, so it must not be rolled back with the edit before it.
   function pushUndoSnapshot(recipe, { restoresCamera = false, label = EDIT_LABEL_FALLBACK, detail = '' } = {}) {
+    if (trialRunning) {
+      return;
+    }
+    if (undoGroupLabel !== null) {
+      label = undoGroupLabel;
+    }
     if (undoGroupOpen) {
       if (undoGroupRecorded) {
         const groupEntry = undoStack[undoStack.length - 1];
@@ -745,9 +529,98 @@ export function createStudioController({
   function endUndoGroup() {
     undoGroupOpen = false;
     undoGroupRecorded = false;
+    undoGroupLabel = null;
+  }
+
+  function restoreRecipeFully(targetRecipe) {
+    if (restoreRecipeInPlace(currentScene.exportRecipe(), targetRecipe, { allowRecordChanges: true })) {
+      return;
+    }
+    if (!restoreWholeRecipe(targetRecipe)) {
+      swapRecipe(targetRecipe);
+    }
+  }
+
+  // The edit calls inside a trial stay quiet, so a page never saves a draft of a scene that is only being shown.
+  function runTrialChange(makeChange) {
+    const wasMuted = notifyMuted;
+    trialRunning = true;
+    notifyMuted = true;
+    try {
+      makeChange();
+    } finally {
+      trialRunning = false;
+      notifyMuted = wasMuted;
+    }
+  }
+
+  function restoreSelection(selection) {
+    commitNodeSelection([...selection.nodeIds], selection.nodeId);
+    selectedObjectKey = selection.objectKey;
+  }
+
+  /** Shows `makeChange` on the scene without a history step; endTrial or any real edit puts the scene back first. */
+  function tryChange(makeChange) {
+    endTrial();
+    trialBase = { recipe: currentScene.exportRecipe(), selection: currentSelection() };
+    try {
+      runTrialChange(makeChange);
+    } catch (error) {
+      endTrial();
+      throw error;
+    }
+    notify({ kind: 'trial' });
+  }
+
+  function endTrial() {
+    if (!trialBase) {
+      return false;
+    }
+    const { recipe, selection } = trialBase;
+    trialBase = null;
+    restoreRecipeFully(recipe);
+    restoreSelection(selection);
+    notify({ kind: 'trial' });
+    return true;
+  }
+
+  /** Reads the scene `makeChange` would leave, then puts it back: no history step, no change event, no lasting edit. */
+  function readSceneAfterChange(makeChange, readScene = scene => scene.exportRecipe()) {
+    endTrial();
+    const base = currentScene.exportRecipe();
+    const selection = currentSelection();
+    notifyMuted = true;
+    try {
+      runTrialChange(makeChange);
+      return readScene(currentScene);
+    } finally {
+      restoreRecipeFully(base);
+      restoreSelection(selection);
+      notifyMuted = false;
+    }
+  }
+
+  /** Runs `makeChange` through the usual edit calls as one history step named `label`. */
+  function changeAsStep(label, makeChange) {
+    if (typeof label !== 'string' || label.trim() === '') {
+      throw new TypeError('changeAsStep needs a label such as "Round the edges", the name History shows for the step.');
+    }
+    endTrial();
+    endUndoGroup();
+    beginUndoGroup();
+    undoGroupLabel = label;
+    try {
+      makeChange();
+    } finally {
+      endUndoGroup();
+    }
+    notify({ kind: 'step', label });
   }
 
   function applySceneOperations(operations, { recordUndo = true } = {}) {
+    if (trialBase && !trialRunning) {
+      endTrial();
+    }
     const before = recordUndo ? currentScene.exportRecipe() : null;
     currentScene.apply(operations, { expectedRevision: currentScene.revision });
     if (before) {
@@ -770,6 +643,7 @@ export function createStudioController({
   }
 
   function stepHistory(sourceStack, targetStack) {
+    endTrial();
     endUndoGroup();
     const entry = sourceStack.pop();
     const currentRecipe = currentScene.exportRecipe();
@@ -831,6 +705,7 @@ export function createStudioController({
   // A camera motion track wins over the recipe camera, so on such a scene an orbit written to the recipe could never show.
   // There the viewport takes this pose of its own and the recipe stays as it is.
   let freeViewPose = null;
+  let axisView = null;
   let drivenCameraCache = { scene: null, revision: -1, driven: false };
 
   function cameraIsDriven() {
@@ -844,9 +719,42 @@ export function createStudioController({
   }
 
   /** The camera the viewport looks through: the scene camera, or the free view while a track drives the scene camera. */
-  function viewCamera() {
+  function viewCamera({ withAxisView = true } = {}) {
     const sceneCamera = currentScene['camera'];
-    return freeViewPose && cameraIsDriven() ? { ...sceneCamera, ...freeViewPose } : sceneCamera;
+    const camera = freeViewPose && cameraIsDriven() ? { ...sceneCamera, ...freeViewPose } : sceneCamera;
+    return withAxisView ? axisViewCamera(axisView, camera, lensAspect()) : camera;
+  }
+
+  // While the frame guide is on, the viewport shows the output frame inside a margin and its lens is built at the output's shape.
+  let frameGuideOn = false;
+  let frameGuideHolds = 0;
+
+  function frameGuideActive() {
+    return frameGuideOn && frameGuideHolds === 0;
+  }
+
+  function frameGuideOutput() {
+    return sceneOutputOf({ output: currentScene.output });
+  }
+
+  /** The camera's frameFit while the guide shows, else null. */
+  function viewFrameFit() {
+    return frameGuideActive() ? frameFitFor(width, height, frameGuideOutput()) : null;
+  }
+
+  /** The aspect the lens is built at: the output's while the guide shows, the viewport's otherwise. */
+  function lensAspect() {
+    return viewFrameFit()?.aspect ?? width / height;
+  }
+
+  /** Runs `draw` with the guide off, as a still at the output size needs, and puts it back after. */
+  function withoutFrameGuide(draw) {
+    frameGuideHolds += 1;
+    try {
+      return draw();
+    } finally {
+      frameGuideHolds -= 1;
+    }
   }
 
   function moveView(posePatch, { recordUndo = false } = {}) {
@@ -884,6 +792,7 @@ export function createStudioController({
   }
 
   function installScene(scene) {
+    axisView = null;
     invalidateQuery();
     stopWatchingFlush();
     // A drag in progress belongs to the scene it began on.
@@ -975,16 +884,18 @@ export function createStudioController({
   function worldLengthPerPixel(pivot) {
     const camera = viewCamera();
     const distance = pivot ? Math.max(0.5, vec3.distance(camera.eye, pivot)) : 5;
+    // The guide shrinks the picture to its rectangle, so one pixel covers more of the world.
+    const pixelSpread = 1 / (viewFrameFit()?.scaleY ?? 1);
     if (camera.projection === 'orthographic') {
-      return (camera.orthoScale ?? 4) / height;
+      return ((camera.orthoScale ?? 4) / height) * pixelSpread;
     }
-    const fieldOfViewDegrees = cameraFieldOfView(camera, width / height);
-    return (2 * distance * Math.tan((fieldOfViewDegrees * Math.PI) / 360)) / height;
+    const fieldOfViewDegrees = cameraFieldOfView(camera, lensAspect());
+    return ((2 * distance * Math.tan((fieldOfViewDegrees * Math.PI) / 360)) / height) * pixelSpread;
   }
 
   // The camera matrices are built once, so a loop over a node's vertices does not read (and copy) the scene's environment for each point (#2842).
   function worldPointProjector() {
-    const { viewProjection } = cameraMatrices(viewCamera(), width / height, Boolean(currentScene.environment?.world));
+    const { viewProjection } = cameraMatrices(viewCamera(), width / height, Boolean(currentScene.environment?.world), viewFrameFit());
     return worldPoint => projectPointWithMatrix(viewProjection, assertFiniteVector(worldPoint, 3, 'worldPoint'), width, height);
   }
 
@@ -996,7 +907,7 @@ export function createStudioController({
     if (!Number.isFinite(pixelX) || !Number.isFinite(pixelY)) {
       throw new TypeError('screenRay requires finite pixelX and pixelY numbers.');
     }
-    const { viewProjection } = cameraMatrices(viewCamera(), width / height, Boolean(currentScene.environment?.world));
+    const { viewProjection } = cameraMatrices(viewCamera(), width / height, Boolean(currentScene.environment?.world), viewFrameFit());
     const inverse = mat4.invert(mat4.create(), viewProjection);
     if (!inverse) {
       throw new Error('Cannot unproject ray from a singular camera matrix.');
@@ -1138,7 +1049,11 @@ export function createStudioController({
       snapEnabled: settings.snapEnabled ?? snapEnabled,
       snapTarget: settings.snapTarget ?? snapTarget,
       lengthUnit: settings.lengthUnit ?? lengthUnit,
+      transformOrientation: settings.transformOrientation ?? transformOrientation,
     };
+    if (!TRANSFORM_ORIENTATIONS.includes(next.transformOrientation)) {
+      throw new RangeError(`transformOrientation must be one of ${TRANSFORM_ORIENTATIONS.join(', ')}, got ${JSON.stringify(next.transformOrientation)}.`);
+    }
     if (typeof next.snapEnabled !== 'boolean') {
       throw new TypeError(`snapEnabled must be true or false, got ${JSON.stringify(next.snapEnabled)}.`);
     }
@@ -1154,13 +1069,15 @@ export function createStudioController({
       }
     }
     const changed = next.moveSnapStep !== moveSnapStep || next.rotateSnapDegrees !== rotateSnapDegrees || next.gizmoPixels !== gizmoPixels
-      || next.snapEnabled !== snapEnabled || next.snapTarget !== snapTarget || next.lengthUnit !== lengthUnit;
+      || next.snapEnabled !== snapEnabled || next.snapTarget !== snapTarget || next.lengthUnit !== lengthUnit
+      || next.transformOrientation !== transformOrientation;
     moveSnapStep = next.moveSnapStep;
     rotateSnapDegrees = next.rotateSnapDegrees;
     gizmoPixels = next.gizmoPixels;
     snapEnabled = next.snapEnabled;
     snapTarget = next.snapTarget;
     lengthUnit = next.lengthUnit;
+    transformOrientation = next.transformOrientation;
     if (changed) {
       notify({ kind: 'tool' });
     }
@@ -1188,13 +1105,13 @@ export function createStudioController({
   }
 
   // A click on an object replaces the selection, or with mode 'add', 'toggle' or 'remove' changes it by that object.
-  // A click on empty space clears a replacing selection and leaves the others alone.
-  function pickAt(pixelX, pixelY, { mode = 'replace' } = {}) {
+  // A click on empty space clears a replacing selection. `through(query, ray, pixelX, pixelY)` names the surface to hit, not the nearest.
+  function pickAt(pixelX, pixelY, { mode = 'replace', through = null } = {}) {
     if (!SELECTION_MODES.includes(mode)) {
       throw new RangeError(`Unknown selection mode "${String(mode)}". Use one of ${SELECTION_MODES.join(', ')}.`);
     }
     const ray = screenRay(pixelX, pixelY);
-    const hit = ensureQuery().raycast(ray);
+    const hit = (through ?? ((query, pixelRay) => query.raycast(pixelRay)))(ensureQuery(), ray, pixelX, pixelY);
     if (!hit) {
       if (mode === 'replace') {
         commitNodeSelection([], null);
@@ -1222,7 +1139,27 @@ export function createStudioController({
     return result;
   }
 
+  // The object surfaces under viewport pixels, without touching the selection: { id, partId, point, normal } or null for each.
+  function surfaceHitsAt(pixels) {
+    const query = ensureQuery();
+    const recipe = currentScene.exportRecipe();
+    return pixels.map(([pixelX, pixelY]) => {
+      const hit = query.raycast(screenRay(pixelX, pixelY));
+      if (!hit) return null;
+      return { id: resolveRecipeNodeId(hit.id, recipe) ?? hit.id, partId: hit.id, point: Array.from(hit.point), normal: Array.from(hit.normal) };
+    });
+  }
+
   const { surfacePointAt, setOrbitPivot } = createOrbitPivot({ ensureQuery, screenRay, viewCamera, moveViewportCamera });
+
+  // Global puts the handles on the world's axes; Scale keeps the object's own, since a size is stored along them.
+  function orientedBasis(tool) {
+    if (transformOrientation === 'global' && tool !== 'scale') {
+      return WORLD_BASIS;
+    }
+    const worldMatrix = selectedWorldMatrix();
+    return worldMatrix ? worldBasisOf(worldMatrix) : WORLD_BASIS;
+  }
 
   function gizmoHandles() {
     const pivot = selectedPivotWorld();
@@ -1232,27 +1169,35 @@ export function createStudioController({
     const handleLength = Math.max(0.25, worldLengthPerPixel(pivot) * gizmoPixels);
     const origin = projectWorldPoint(pivot);
     const planeExtent = handleLength * 0.4;
-    const basis = worldBasisOf(selectedWorldMatrix());
+    const basis = orientedBasis(activeTool);
     const planeCorner = (alongX, alongY, alongZ) => projectWorldPoint([
       pivot[0] + basis.x[0] * alongX + basis.y[0] * alongY + basis.z[0] * alongZ,
       pivot[1] + basis.x[1] * alongX + basis.y[1] * alongY + basis.z[1] * alongZ,
       pivot[2] + basis.x[2] * alongX + basis.y[2] * alongY + basis.z[2] * alongZ,
     ]);
-    // An axis that points at the camera would shrink to a stub nobody can grab, so it is drawn longer in the scene
-    // until it covers a fair share of the handle size on screen.
+    // Every arrow covers the same length on screen whatever the camera angle, so each one is as easy to grab; only an
+    // axis pointing almost straight at the camera stays a stub, since dragging along it could not be steered.
     const axisTip = direction => {
       const tipAt = length => planeCorner(direction[0] * length, direction[1] * length, direction[2] * length);
-      const tip = tipAt(handleLength);
-      if (!tip.visible || !origin.visible) {
-        return tip;
+      let length = handleLength;
+      let tip = tipAt(length);
+      for (let pass = 0; pass < AXIS_LENGTH_CORRECTION_PASSES; pass += 1) {
+        if (!tip.visible || !origin.visible) {
+          return tip;
+        }
+        const screenLength = Math.hypot(tip.x - origin.x, tip.y - origin.y);
+        if (screenLength < 1e-3) {
+          return tip;
+        }
+        const nextLength = Math.min(handleLength * MAXIMUM_AXIS_STRETCH, length * (gizmoPixels / screenLength));
+        const nextTip = tipAt(nextLength);
+        if (!nextTip.visible) {
+          return tip;
+        }
+        length = nextLength;
+        tip = nextTip;
       }
-      const screenLength = Math.hypot(tip.x - origin.x, tip.y - origin.y);
-      const wantedLength = gizmoPixels * MINIMUM_AXIS_SCREEN_SHARE;
-      if (screenLength >= wantedLength || screenLength < 1e-3) {
-        return tip;
-      }
-      const stretched = tipAt(handleLength * Math.min(MAXIMUM_AXIS_STRETCH, wantedLength / screenLength));
-      return stretched.visible ? stretched : tip;
+      return tip;
     };
     const ringPoints = axis => {
       const points = [];
@@ -1427,7 +1372,7 @@ export function createStudioController({
   }
 
   function maskPartsOf(memberParts) {
-    const { viewProjection } = cameraMatrices(viewCamera(), width / height, Boolean(currentScene.environment?.world));
+    const { viewProjection } = cameraMatrices(viewCamera(), width / height, Boolean(currentScene.environment?.world), viewFrameFit());
     return memberParts.map(part => ({
       geometry: part.geometry,
       modelViewProjection: mat4.multiply(new Float32Array(16), viewProjection, part.matrix),
@@ -1604,7 +1549,8 @@ export function createStudioController({
     }
     const basePivot = handles?.pivot ?? Array.from(node.translation ?? [0, 0, 0]);
     const isPlanar = PLANE_AXES.includes(axis) || axis === 'screen';
-    const basis = handles?.basis ?? WORLD_BASIS;
+    const dragTool = elementSession ? 'translate' : activeTool === 'select' ? 'translate' : activeTool;
+    const basis = handles ? orientedBasis(dragTool) : WORLD_BASIS;
     const planeNormal = isPlanar ? planeNormalForAxis(axis, viewCamera(), basis) : null;
     const startRay = screenRay(pixelX, pixelY);
     let planeStartPoint = basePivot;
@@ -1619,7 +1565,7 @@ export function createStudioController({
       ringStartVector = ringHit ? vec3.subtract(vec3.create(), ringHit, basePivot) : null;
     }
     const worldPerPixel = worldLengthPerPixel(basePivot);
-    const toolMode = elementSession ? 'translate' : activeTool === 'select' ? 'translate' : activeTool;
+    const toolMode = dragTool;
     const selectionIds = descendantIdsOfMany(recipe.nodes, selectedNodeIds);
     const ownParts = currentScene.parts.filter(part => ownsPart(descendantIdsOf(recipe.nodes, selectedNodeId), part));
     const sampledOwnPoints = !elementSession && (snapTarget === 'vertex' || snapTarget === 'edge') && toolMode === 'translate' ? sampleVertices(ownParts, OWN_VERTEX_LIMIT) : [];
@@ -1666,6 +1612,7 @@ export function createStudioController({
       axisWorld,
       axisStartParameter,
       ringStartVector,
+      rotationAxisLocal: transformOrientation === 'global' && axisWorld ? axisInNodeFrame(axisWorld, startPose.rotation, parentWorld) : null,
       planeNormal,
       planeStartPoint,
       worldPerPixel,
@@ -1952,7 +1899,7 @@ export function createStudioController({
       const degrees = isTyped ? typedAmount : snapping ? snapDegrees(rawDegrees, rotateSnapDegrees) : rawDegrees;
       dragState.sweepDegrees = degrees;
       const radians = (degrees * Math.PI) / 180;
-      const axisVector = axisIndex === 0 ? [1, 0, 0] : axisIndex === 1 ? [0, 1, 0] : [0, 0, 1];
+      const axisVector = dragState.rotationAxisLocal ?? (axisIndex === 0 ? [1, 0, 0] : axisIndex === 1 ? [0, 1, 0] : [0, 0, 1]);
       // The turn is about the object's own axis, so it is applied after the node's rotation.
       const deltaQuaternion = quat.setAxisAngle(quat.create(), axisVector, radians);
       const nextQuaternion = quat.multiply(quat.create(), dragState.baseRotation, deltaQuaternion);
@@ -2079,8 +2026,7 @@ export function createStudioController({
 
   /** The axis of the selected object that points most nearly at the camera: the one a turn in the screen plane goes around. */
   function axisFacingView() {
-    const worldMatrix = selectedWorldMatrix();
-    const basis = worldMatrix ? worldBasisOf(worldMatrix) : WORLD_BASIS;
+    const basis = orientedBasis(activeTool);
     const camera = viewCamera();
     const viewDirection = vec3.normalize(vec3.create(), vec3.subtract(vec3.create(), camera.target, camera.eye));
     let facingAxis = 'y';
@@ -2530,12 +2476,15 @@ export function createStudioController({
     return activeCopy;
   }
 
-  /** Adds a copy of every selected object as one undo step and selects the copies; returns the copy of the active one. */
-  function duplicateSelected() {
+  /**
+   * Adds a copy of every selected object as one undo step and selects the copies; returns the copy of the active one.
+   * inPlace keeps the copies on the originals, for a copy the pointer then drags away (Alt on a handle).
+   */
+  function duplicateSelected({ inPlace = false } = {}) {
     const activeSource = selectedSourceNode('duplicating');
     const nodesById = new Map(currentScene.exportRecipe().nodes.map(node => [node.id, node]));
     const sources = selectedNodeIds.map(nodeId => nodesById.get(nodeId)).filter(Boolean);
-    return addNodeCopies(sources.length > 0 ? sources : [activeSource], 1, activeSource.id);
+    return addNodeCopies(sources.length > 0 ? sources : [activeSource], inPlace ? 0 : 1, activeSource.id);
   }
 
   /** Remembers every selected object, as it is now, for pasteCopy. The scene is not touched. */
@@ -2680,6 +2629,17 @@ export function createStudioController({
     return structuredClone(currentScene.exportRecipe().shadow);
   }
 
+  /** Sets the output size or frame rate as one undo step; the fields not given keep the scene's current output. */
+  function updateSceneOutput(patch) {
+    if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
+      throw new TypeError('updateSceneOutput expects a patch object such as { width: 1080, height: 1920 }.');
+    }
+    if (Object.keys(patch).length === 0) return sceneOutputOf(currentScene.exportRecipe());
+    applySceneOperations([{ type: 'set-output', output: { ...sceneOutputOf(currentScene.exportRecipe()), ...patch } }]);
+    notify({ kind: 'look' });
+    return sceneOutputOf(currentScene.exportRecipe());
+  }
+
   function setSunAngles({ azimuthDegrees, elevationDegrees, keyIntensity } = {}) {
     const currentEnvironment = currentScene.exportRecipe().environment ?? {};
     const currentAngles = directionToSunAngles(currentEnvironment.lightDirection);
@@ -2697,6 +2657,7 @@ export function createStudioController({
   }
 
   function orbitCamera({ deltaAzimuth = 0, deltaElevation = 0, zoomScale = 1, panX = 0, panY = 0, recordUndo = false } = {}) {
+    axisView = deltaAzimuth !== 0 || deltaElevation !== 0 ? null : axisView;
     const camera = viewCamera();
     const offset = vec3.subtract(vec3.create(), camera.eye, camera.target);
     const radius = Math.max(MINIMUM_DISTANCE, Math.min(MAXIMUM_DISTANCE, vec3.length(offset) * zoomScale));
@@ -2707,24 +2668,11 @@ export function createStudioController({
     const forward = vec3.normalize(vec3.create(), [-offset[0], -offset[1], -offset[2]]);
     const right = vec3.normalize(vec3.create(), vec3.cross(vec3.create(), forward, upVector));
     const cameraUp = vec3.normalize(vec3.create(), vec3.cross(vec3.create(), right, forward));
-    const panOffset = [
-      (right[0] * panX + cameraUp[0] * panY) * radius,
-      (right[1] * panX + cameraUp[1] * panY) * radius,
-      (right[2] * panX + cameraUp[2] * panY) * radius,
-    ];
-    const nextTarget = [
-      camera.target[0] + panOffset[0],
-      camera.target[1] + panOffset[1],
-      camera.target[2] + panOffset[2],
-    ];
+    const nextTarget = camera.target.map((coordinate, axis) => coordinate + (right[axis] * panX + cameraUp[axis] * panY) * radius);
     const horizontal = Math.cos(elevation) * radius;
-    const nextEye = [
-      nextTarget[0] + Math.sin(azimuth) * horizontal,
-      nextTarget[1] + Math.sin(elevation) * radius,
-      nextTarget[2] + Math.cos(azimuth) * horizontal,
-    ];
+    const nextEye = [nextTarget[0] + Math.sin(azimuth) * horizontal, nextTarget[1] + Math.sin(elevation) * radius, nextTarget[2] + Math.cos(azimuth) * horizontal];
     const operation = { eye: roundVector(nextEye), target: roundVector(nextTarget) };
-    if (camera.projection === 'orthographic' && zoomScale !== 1) {
+    if (currentScene['camera'].projection === 'orthographic' && zoomScale !== 1) {
       operation.orthoScale = roundValue(Math.max(0.25, Math.min(100, (camera.orthoScale ?? 4) * zoomScale)));
     }
     return moveView(operation, { recordUndo });
@@ -2768,7 +2716,8 @@ export function createStudioController({
     return viewCamera();
   }
 
-  function setCameraViewPreset(presetName) {
+  /** The pose a view preset moves to, without moving there, so a flight can glide to it first. */
+  function cameraViewPresetPose(presetName) {
     if (!STUDIO_VIEW_PRESETS.includes(presetName)) {
       throw new RangeError(`Unknown camera view "${String(presetName)}". Use ${STUDIO_VIEW_PRESETS.join(', ')}.`);
     }
@@ -2779,16 +2728,28 @@ export function createStudioController({
       back: [0, 0, -1],
       right: [1, 0, 0],
       left: [-1, 0, 0],
-      top: [0.002, 1, 0.002],
+      // Straight down or up, tipped a hair toward Z so the up vector stays defined: the floor shows square, with -Z at the top as X and Z show their planes square.
+      top: [0, 1, 0.002],
+      bottom: [0, -1, -0.002],
       isometric: [1, 0.72, 1],
     };
-    const pose = frameSelectionPose(unitDirections[presetName], { keepDistance: true });
-    return moveView({ ...pose, up: [0, 1, 0] }, { recordUndo: true });
+    return { ...frameSelectionPose(unitDirections[presetName], { keepDistance: true }), up: [0, 1, 0] };
+  }
+
+  function setCameraViewPreset(presetName) {
+    const pose = cameraViewPresetPose(presetName);
+    axisView = enterAxisView(presetName, pose, currentScene['camera']);
+    return moveView(pose, { recordUndo: true });
   }
 
   function toggleCameraProjection() {
     const camera = viewCamera();
-    const aspect = width / height;
+    if (axisView?.overridesProjection && axisViewHolds(axisView, camera)) {
+      axisView = null;
+      notify({ kind: 'camera' });
+      return viewCamera();
+    }
+    const aspect = lensAspect();
     const distance = Math.max(0.5, vec3.distance(camera.eye, camera.target));
     const currentFov = roundValue(cameraFieldOfView(camera, aspect), DEGREE_PRECISION);
     if (camera.projection === 'orthographic') {
@@ -2820,7 +2781,7 @@ export function createStudioController({
    * else keeps the direction it looks from, and stands back just far enough for the object to fit. Returns a set-camera patch.
    */
   function frameSelectionPose(lookFrom = null, { keepDistance = false } = {}) {
-    const camera = viewCamera();
+    const camera = viewCamera({ withAxisView: false });
     const bounds = framedBounds();
     const target = bounds ? bounds.min.map((value, axis) => (value + bounds.max[axis]) / 2) : selectedPivotWorld() ?? [...camera.target];
     const radius = bounds ? Math.max(FRAME_MINIMUM_RADIUS, vec3.distance(bounds.min, bounds.max) / 2) : FRAME_MINIMUM_RADIUS;
@@ -2830,7 +2791,8 @@ export function createStudioController({
       vec3.set(direction, 0.5, 0.4, 0.8);
       vec3.normalize(direction, direction);
     }
-    const aspect = width / height;
+    // With the guide on, the object is fitted inside the output frame rather than the whole viewport.
+    const aspect = lensAspect();
     const narrowSide = Math.min(1, aspect);
     const pose = {};
     let distance = vec3.length(offset);
@@ -3081,13 +3043,14 @@ export function createStudioController({
     return undoStack.length;
   }
 
-  function loadRecipe(recipeInput, { recordUndo = true } = {}) {
+  function loadRecipe(recipeInput, { recordUndo = true, label = 'Open scene' } = {}) {
+    endTrial();
     const before = recordUndo ? currentScene.exportRecipe() : null;
     endUndoGroup();
     freeViewPose = null;
     loadRecipeKeepingScene(recipeInput);
     if (before) {
-      pushUndoSnapshot(before, { restoresCamera: true, label: 'Open scene' });
+      pushUndoSnapshot(before, { restoresCamera: true, label });
     }
     notify({ kind: 'load' });
     return currentScene.revision;
@@ -3096,7 +3059,20 @@ export function createStudioController({
   return Object.freeze({
     get scene() { return currentScene; },
     get viewCamera() { return viewCamera(); },
+    /** The frameFit the viewport draws with while the frame guide shows, or null. */
+    get viewFrameFit() { return viewFrameFit(); },
+    /** The output frame in viewport pixels while the guide shows, or null. */
+    get frameGuideRect() { return frameGuideActive() ? frameGuideRect(width, height, frameGuideOutput()) : null; },
+    get frameGuideOn() { return frameGuideOn; },
+    setFrameGuide(on) {
+      if (frameGuideOn === Boolean(on)) return;
+      frameGuideOn = Boolean(on);
+      notify({ kind: 'camera' });
+    },
+    withoutFrameGuide,
     get cameraDriven() { return cameraIsDriven(); },
+    get axisViewName() { return axisViewLabel(axisView, viewCamera()); },
+    get inAxisView() { return axisViewHolds(axisView, viewCamera()); },
     /** True while an edit shows before its light bake is done; the viewport is told (kind 'flush') when it lands. */
     get bakePending() { return Boolean(currentScene.bakePending); },
     /** Finishes the pending light bake now, so a still or an export has the light a fresh build has. Returns whether it had to. */
@@ -3142,13 +3118,14 @@ export function createStudioController({
     setElementSession,
     screenRay,
     pickAt,
+    surfaceHitsAt,
     surfacePointAt,
     setOrbitPivot,
     gizmoHandles,
     rotationSweep,
     dragTrace,
     setInteractionSettings,
-    get interactionSettings() { return { moveSnapStep, rotateSnapDegrees, gizmoPixels, snapEnabled, snapTarget, lengthUnit }; },
+    get interactionSettings() { return { moveSnapStep, rotateSnapDegrees, gizmoPixels, snapEnabled, snapTarget, lengthUnit, transformOrientation }; },
     selectionOutline,
     selectionOutlineLayers,
     selectionSilhouette,
@@ -3186,6 +3163,7 @@ export function createStudioController({
     applyMaterialsPreset,
     updateLook,
     updateSceneShadow,
+    updateSceneOutput,
     setSunAngles,
     orbitCamera,
     updateCamera,
@@ -3195,6 +3173,7 @@ export function createStudioController({
     setCameraLensMillimetres,
     frameSelection,
     frameSelectionPose,
+    cameraViewPresetPose,
     moveViewportCamera,
     listBookmarks,
     saveBookmark,
@@ -3213,6 +3192,11 @@ export function createStudioController({
     setAutoKey,
     beginUndoGroup,
     endUndoGroup,
+    tryChange,
+    endTrial,
+    get trying() { return trialBase !== null; },
+    readSceneAfterChange,
+    changeAsStep,
     undo: timed('undo', undo),
     redo: timed('redo', redo),
     loadRecipe: timed('load', loadRecipe),
@@ -3228,6 +3212,8 @@ export function createStudioController({
 }
 
 export {
+  roundValue,
+  roundVector,
   freeSpawnTranslation,
   SELECTION_HULL_LIMIT,
   STUDIO_MATERIAL_PRESETS,

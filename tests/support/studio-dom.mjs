@@ -238,7 +238,9 @@ export class FakeNode {
     this.listeners = this.listeners.filter(entry => entry.type !== type || entry.listener !== listener);
   }
 
-  dispatchEvent(event) {
+  dispatchEvent(sentEvent) {
+    // Studio code may send a real Event, whose target is read-only; the fake dispatch works on a plain copy of it.
+    const event = typeof Event !== 'undefined' && sentEvent instanceof Event ? this.ownerDocument.createEvent(sentEvent.type, { bubbles: sentEvent.bubbles }) : sentEvent;
     event.target ??= this;
     const path = [];
     for (let node = this; node; node = node.parentNode) path.push(node);
@@ -251,6 +253,7 @@ export class FakeNode {
         if (!atTarget && entry.capture !== capturePhase) continue;
         if (atTarget && capturePhase) continue;
         entry.listener.call(node, event);
+        if (event.immediatePropagationStopped) break;
       }
     };
     for (const node of [...path].reverse().slice(0, -1)) {
@@ -405,6 +408,10 @@ export class FakeDocument extends FakeNode {
       },
       stopPropagation() {
         this.propagationStopped = true;
+      },
+      stopImmediatePropagation() {
+        this.propagationStopped = true;
+        this.immediatePropagationStopped = true;
       },
       ...properties,
     };

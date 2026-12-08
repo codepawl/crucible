@@ -1,0 +1,1 @@
+- Studio turns the camera to a view along an axis in a fifth of a second instead of jumping, the view widget's lower Y end now looks from below, the top view is square to the screen, and a click on the sun's pointer at the viewport edge slides the view to it. (#3702)

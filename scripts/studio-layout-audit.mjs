@@ -19,6 +19,7 @@ import { existsSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { probeFocusRings } from './studio-focus-rings.mjs';
 import { SELECTABLE_SELECTOR, findSelectionProblems, findSpacingProblems } from './studio-layout-rules.mjs';
 
 const projectRoot = fileURLToPath(new URL('..', import.meta.url));
@@ -935,6 +936,21 @@ export async function runSelectionBehavior({ origin } = {}) {
   }
 }
 
+/** Focuses every visible control of the Studio page with an object selected and returns the focus rings drawn wrong. */
+export async function runFocusRingCheck({ origin, extraCss = '' } = {}) {
+  const server = origin ? { origin, stop: () => {} } : await startDevServer();
+  const browser = await launchBrowser();
+  try {
+    const { context, page } = await openStudio(browser, server.origin, 'dark', extraCss);
+    const result = await probeFocusRings(page);
+    await context.close();
+    return result;
+  } finally {
+    await browser.close();
+    server.stop();
+  }
+}
+
 // The Edit menu open, with its History row. When STUDIO_AUDIT_STILLS names a folder, each screen is also saved there as a picture.
 async function measureEditMenu(page, theme, label) {
   const capture = createCapture(page, theme, label);
@@ -1655,6 +1671,8 @@ async function main() {
   const overlaps = screens.flatMap(screen => (screen.overlaps ?? []).map(problem => `${screen.name}: ${problem}`));
   const behavior = await runSelectionBehavior({ origin: flags.origin });
   for (const check of behavior.filter(item => !item.passed)) findings.push({ kind: 'selectable-chrome', message: `behaviour: ${check.name} left ${check.selected} characters selected where the rule says otherwise.`, surfaces: ['behaviour'] });
+  const focusRings = await runFocusRingCheck({ origin: flags.origin });
+  for (const problem of focusRings.problems) findings.push({ kind: 'focus-ring', message: problem, surfaces: ['studio'] });
   const bySurface = countBySurface(findings);
   if (flags.json) {
     console.log(JSON.stringify({ screens: screens.length, failures: findings.length, overlaps, bySurface, findings, allowlist: ALLOWLIST, allowlistUsed: allowed }, null, 2));
@@ -1663,6 +1681,7 @@ async function main() {
     for (const overlap of overlaps) console.log(`[top-bar-overlap] ${overlap}`);
     console.log(`\nStudio layout audit: ${screens.length} screens, ${findings.length} spacing failures, ${overlaps.length} top bar overlaps (${Object.entries(bySurface).map(([surface, count]) => `${surface} ${count}`).join(', ') || 'none'}).`);
     for (const screen of screens) console.log(`  selection read ${screen.name}: ${screen.records.filter(record => record.ownText).length} elements with text, ${screen.records.filter(record => record.selectable).length} on the allowed list`);
+    console.log(`  focus rings: ${focusRings.controlCount} controls focused, ${focusRings.problems.length} drawn wrong`);
     for (const check of behavior) console.log(`  selection ${check.passed ? 'ok  ' : 'FAIL'} ${check.name}: ${check.selected} characters`);
     console.log(`Allowlist: ${ALLOWLIST.length} declared, ${allowed.length} used.`);
     for (const entry of ALLOWLIST) console.log(`  ${entry.kind} ${entry.selector}: ${entry.reason}`);

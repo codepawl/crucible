@@ -133,6 +133,13 @@ test('the pointer asks for outlines only until it has its stops, and visits the 
   presence.dispose();
 });
 
+// The first stop of a walk flies the pointer in from outside the viewport; this lands it, so a test can follow the hops after.
+function landEntry(pointer) {
+  const entry = pointer.glides.shift();
+  assert.ok(entry, 'a hidden pointer flies in');
+  entry.finish();
+}
+
 function withFakeTimers(body) {
   mock.timers.enable({ apis: ['setTimeout'] });
   try {
@@ -146,7 +153,8 @@ test('a new target glues the pointer there in pixels and starts a glide from whe
   const presence = makePresence({ hero: [100, 200], orb: [400, 300] });
   presence.show({ name: 'Claude', nodeIds: ['hero', 'orb'] });
   const pointer = presence.element;
-  assert.equal(pointer.dataset.travelling, undefined, 'the first appearance snaps in place');
+  landEntry(pointer);
+  assert.equal(pointer.dataset.travelling, undefined, 'the flight in has landed');
   assert.equal(pointer.glides.length, 0);
   assert.equal(pointer.style['--studio-agent-x'], '103.3px');
   assert.equal(pointer.style['--studio-agent-y'], '203.3px');
@@ -167,6 +175,7 @@ test('camera updates during a glide keep it running and keep the pointer glued u
   const presence = makePresence(positions);
   presence.show({ name: 'Claude', nodeIds: ['hero', 'orb'] });
   const pointer = presence.element;
+  landEntry(pointer);
   presence.place();
   assert.equal(pointer.dataset.travelling, undefined, 'a frame with the camera still starts no travel');
   mock.timers.tick(1100);
@@ -190,6 +199,7 @@ test('a second target mid-glide starts the next glide from the visible position 
   const presence = makePresence({ hero: [100, 200], orb: [400, 300], lamp: [600, 100] });
   presence.show({ name: 'Claude', nodeIds: ['hero', 'orb', 'lamp'] });
   const pointer = presence.element;
+  landEntry(pointer);
   mock.timers.tick(1100);
   const firstGlide = pointer.glides[0];
   pointer.glideTransform = 'matrix(1, 0, 0, 1, -120, -40)';
@@ -217,8 +227,10 @@ test('the glide takes its duration and easing from the tokens and the fallback t
       const positions = { hero: [100, 200], orb: [400, 300] };
       const presence = makePresence(positions, { travelToken: token, easingToken: ' ease-in-out ' });
       presence.show({ name: 'Claude', nodeIds: ['hero', 'orb'] });
-      mock.timers.tick(1100);
       const pointer = presence.element;
+      assert.deepEqual(pointer.glides[0].options, { duration: expectedDuration * 2, easing: 'ease-in-out' }, 'the flight in crosses the viewport, so it takes twice a hop');
+      landEntry(pointer);
+      mock.timers.tick(1100);
       assert.deepEqual(pointer.glides[0].options, { duration: expectedDuration, easing: 'ease-in-out' });
       mock.timers.tick(expectedDuration + 39 - 5);
       positions.orb = [410, 300];
@@ -246,6 +258,7 @@ test('a zero travel token, as reduced motion sets it, makes the pointer snap wit
 test('a stop on the object the pointer is already on starts no travel (#3223)', () => withFakeTimers(() => {
   const presence = makePresence({ hero: [100, 200], orb: [400, 300] });
   presence.show({ name: 'Claude', nodeIds: ['hero', 'hero', 'orb'] });
+  landEntry(presence.element);
   mock.timers.tick(1100);
   assert.equal(presence.element.dataset.travelling, undefined, 'the second stop is the same object');
   mock.timers.tick(1100);
@@ -256,7 +269,7 @@ test('a stop on the object the pointer is already on starts no travel (#3223)', 
   presence.dispose();
 }));
 
-test('a target that goes off screen under a running glide ends it, and the pointer shown again appears in place (#3223)', () => withFakeTimers(() => {
+test('a target that goes off screen under a running glide ends it, and the pointer shown again flies in once more (#3223)', () => withFakeTimers(() => {
   const positions = { hero: [100, 200], orb: [400, 300], lamp: [600, 100] };
   const controller = {
     viewportWidth: 800,
@@ -270,6 +283,7 @@ test('a target that goes off screen under a running glide ends it, and the point
   const presence = createAgentPresence(makeFakeDocument({ travelToken: '2s' }), { controller, requestDraw() {} });
   presence.show({ name: 'Claude', nodeIds: ['hero', 'orb', 'lamp'] });
   const pointer = presence.element;
+  landEntry(pointer);
   mock.timers.tick(1100);
   assert.equal(pointer.glides.length, 1);
   assert.equal(pointer.glides[0].cancelled, false, 'a two second glide is still in flight at the next stop');
@@ -283,7 +297,8 @@ test('a target that goes off screen under a running glide ends it, and the point
   controller.lampOffScreen = false;
   presence.show({ name: 'Claude', nodeIds: ['orb'] });
   assert.equal(pointer.hidden, false);
-  assert.equal(pointer.glides.length, 1, 'shown again, it appears in place with no new animation');
+  assert.equal(pointer.glides.length, 2, 'shown again, it flies in once more');
+  assert.deepEqual(pointer.glides[1].keyframes[0], { transform: 'translate(444.7px, 344.7px)' }, 'from past the lower right corner (848, 648) to orb (403.3, 303.3)');
   presence.dispose();
 }));
 
@@ -322,6 +337,7 @@ test('an unreadable token still glides for someone who has not asked for reduced
     withFakeTimers(() => {
       const presence = makePresence({ hero: [100, 200], orb: [400, 300] }, options);
       presence.show({ name: 'Claude', nodeIds: ['hero', 'orb'] });
+      landEntry(presence.element);
       mock.timers.tick(1100);
       assert.equal(presence.element.glides.length, 1);
       assert.equal(presence.element.glides[0].options.duration, 360);
@@ -329,3 +345,50 @@ test('an unreadable token still glides for someone who has not asked for reduced
     });
   }
 });
+
+test('the pointer waits outside the viewport, flies in to its first object and flies back out when the walk ends', () => withFakeTimers(() => {
+  const presence = makePresence({ hero: [100, 200] });
+  const pointer = presence.element;
+  assert.equal(pointer.hidden, true, 'hidden until an edit');
+  presence.show({ name: 'Claude', nodeIds: ['hero'] });
+  assert.equal(pointer.hidden, false);
+  assert.equal(pointer.dataset.travelling, 'true');
+  assert.deepEqual(pointer.glides[0].keyframes, [{ transform: 'translate(744.7px, 444.7px)' }, { transform: 'translate(0px, 0px)' }], 'from (848, 648), past the lower right corner of the 800 by 600 viewport');
+  pointer.glides[0].finish();
+  mock.timers.tick(1600);
+  assert.equal(presence.activeNodeId, null, 'the outline goes as the pointer leaves');
+  assert.equal(pointer.hidden, false, 'still on screen while it flies out');
+  const exit = pointer.glides[1];
+  assert.deepEqual(exit.keyframes.at(-1), { transform: 'translate(744.7px, 444.7px)' }, 'back to past the lower right corner');
+  assert.equal(exit.options.duration, 720);
+  assert.equal(exit.options.fill, 'forwards', 'it stays out of sight until it hides');
+  exit.finish();
+  assert.equal(pointer.hidden, true);
+  assert.equal(pointer.dataset.travelling, undefined);
+  presence.dispose();
+}));
+
+test('an edit while the pointer flies out turns it back from where it is', () => withFakeTimers(() => {
+  const presence = makePresence({ hero: [100, 200], orb: [400, 300] });
+  const pointer = presence.element;
+  presence.show({ name: 'Claude', nodeIds: ['hero'] });
+  landEntry(pointer);
+  mock.timers.tick(1600);
+  const exit = pointer.glides[0];
+  pointer.glideTransform = 'matrix(1, 0, 0, 1, 100, 50)';
+  presence.show({ name: 'Claude', nodeIds: ['orb'] });
+  assert.equal(exit.cancelled, true);
+  assert.equal(pointer.hidden, false, 'it never blinks out');
+  assert.deepEqual(pointer.glides[1].keyframes[0], { transform: 'translate(-200.0px, -50.0px)' }, 'from hero plus the exit so far (203.3, 253.3), to orb');
+  presence.dispose();
+}));
+
+test('under reduced motion the pointer appears and disappears in place', () => withFakeTimers(() => {
+  const presence = makePresence({ hero: [100, 200] }, { reducedMotion: true });
+  presence.show({ name: 'Claude', nodeIds: ['hero'] });
+  assert.equal(presence.element.glides.length, 0);
+  mock.timers.tick(1600);
+  assert.equal(presence.element.hidden, true);
+  assert.equal(presence.element.glides.length, 0);
+  presence.dispose();
+}));

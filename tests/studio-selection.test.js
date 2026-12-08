@@ -434,32 +434,30 @@ test('select all and invert leave no pill over the viewport, the Properties head
   assert.equal(status.textContent, '', 'invert announces nothing');
 });
 
-test('the outline of the rest of the selection is wider than a hairline and apart from the active one by width', () => {
-  const edgeWidths = [...STUDIO_CSS.matchAll(/\.crucible-studio-selection-outline(?:\[data-layer="(others)"\])?\s*{([^}]*)}/g)]
-    .map(match => ({ layer: match[1] ?? 'active', width: Number(/stroke-width:\s*([\d.]+)/.exec(match[2])?.[1]) }));
-  const widthOf = layer => edgeWidths.find(entry => entry.layer === layer && Number.isFinite(entry.width))?.width;
-  assert.ok(widthOf('others') >= 1.5, 'the rest is at least 1.5 px');
-  assert.ok(widthOf('active') >= widthOf('others') * 2, 'the active outline is at least twice as wide, so the two read apart at a glance');
-  assert.doesNotMatch(STUDIO_CSS, /selection-outline\[data-layer="others"\]\s*{[^}]*40%/, 'the rest is no longer faded to 40 percent');
+test('the selection outline is a thin line: 2 px for the active object, 1 px in a deeper shade for the rest', () => {
+  const edgeRules = [...STUDIO_CSS.matchAll(/\.crucible-studio-selection-outline(?:\[data-layer="(others)"\])?\s*{([^}]*)}/g)]
+    .map(match => ({ layer: match[1] ?? 'active', body: match[2] }));
+  const widthOf = layer => Number(/stroke-width:\s*([\d.]+)/.exec(edgeRules.find(rule => rule.layer === layer).body)[1]);
+  assert.equal(widthOf('active'), 2);
+  assert.equal(widthOf('others'), 1);
+  assert.match(edgeRules.find(rule => rule.layer === 'others').body, /stroke: var\(--studio-selection-others\);/, 'the rest reads apart by colour');
+  assert.match(STUDIO_CSS, /\.crucible-studio-silhouette-colour\[data-layer="others"\]\s*{\s*flood-color: var\(--studio-selection-others\);/);
 });
 
-test('the outline carries a casing of the viewport dark, which does not follow the UI theme', () => {
-  assert.match(STUDIO_CSS, /\.crucible-studio-silhouette-casing\s*{\s*flood-color: var\(--studio-trace-edge\);/);
-  assert.match(STUDIO_CSS, /\.crucible-studio-selection-outline-casing\s*{[^}]*stroke: var\(--studio-trace-edge\);/);
-  assert.doesNotMatch(STUDIO_CSS, /(?:silhouette-casing|outline-casing)[^}]*--studio-bg/, 'the light theme must not pale the ring');
+test('the outline has no dark casing round it, and the viewport dark stays the same in both themes', () => {
+  assert.doesNotMatch(STUDIO_CSS, /casing/);
   const root = /\n\.crucible-studio\s*{([^}]*)}/.exec(STUDIO_CSS)[1];
   assert.match(root, /--studio-trace-edge:\s*#17161a;/, 'declared on the root, so the mask filters outside the gizmo resolve it too');
   assert.doesNotMatch(STUDIO_CSS, /\[data-theme="light"\][^{]*{[^}]*--studio-trace-edge/);
 });
 
-test('the outline filters grow the active ring to at least twice the others, on the shape and mask paths alike', testContext => {
+test('the outline filters grow the active ring to 2 px and the others to 1 px, on the shape and mask paths alike', testContext => {
   const ui = mountDenseStudio(testContext, null);
   ui.studio.controller.selectNodes(['hat', 'orb'], { active: 'hat' });
   ui.studio.renderNow();
   const radii = steps => steps.filter(step => step.getAttribute('result') === 'grown').map(step => Number(step.getAttribute('radius')));
   const [others, active] = radii(ui.gizmo.querySelectorAll('feMorphology'));
-  assert.ok(others >= 1.5, 'the others keep at least 1.5 px');
-  assert.ok(active >= others * 2, `active ${active} against others ${others}`);
+  assert.deepEqual([active, others], [2, 1]);
   const maskFilters = ui.viewport.querySelectorAll('.crucible-studio-mask-filters feMorphology');
   const maskRadii = radii(maskFilters);
   assert.deepEqual(maskRadii.slice(0, 2), [active, others], 'the mask filters use the same pair');

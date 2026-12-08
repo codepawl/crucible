@@ -1,0 +1,1 @@
+- Studio draws the selection outline thin: 2 pixels in the accent for the active object and 1 pixel in a deeper shade for the others, with no dark casing. (#3702)

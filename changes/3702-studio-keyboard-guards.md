@@ -1,0 +1,1 @@
+- Studio no longer deletes the selection when a Vietnamese Telex input method rewrites a letter with Backspace, ignores keys an input method is still composing, and shows the viewport's focus ring only after a Tab. (#3702)

@@ -2,7 +2,7 @@ import './support/load-agent-scene-modules.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createStudio } from '../src/studio.js';
-import { MODIFIER_CHOICES, addModifier, modifierRefusalOf } from '../src/studio-modifier-panel.js';
+import { MODIFIER_CHOICE_GROUPS, addModifier, modifierRefusalOf } from '../src/studio-modifier-panel.js';
 import { byText, createFakeRenderer, dispatch, installStudioDom } from './support/studio-dom.mjs';
 
 const VIEWPORT_BOX = { left: 40, top: 30, width: 800, height: 600, right: 840, bottom: 630 };
@@ -98,7 +98,34 @@ test('Add Modifier lists the Modifiers tab choices and adds one the way the tab 
   byText(ui.popover('object'), 'Add Modifier…').click();
   const submenu = ui.popover('add-modifier');
   assert.equal(submenu.popoverOpen, true);
-  assert.deepEqual(submenu.querySelectorAll('button').map(button => button.textContent), MODIFIER_CHOICES.map(choice => choice.title));
+  // One row per group of the tab's menu, each with its modifiers in a list beside it.
+  const groups = submenu.querySelectorAll('.crucible-studio-submenu');
+  assert.deepEqual(groups.map(group => group.children[0].textContent), MODIFIER_CHOICE_GROUPS.map(group => group.title));
+  assert.deepEqual(
+    groups.map(group => group.querySelector('.crucible-studio-submenu-list').querySelectorAll('button').map(button => button.textContent)),
+    MODIFIER_CHOICE_GROUPS.map(group => group.choices.map(choice => choice.title)),
+  );
+
+  // The pointer moving onto another group takes the keyboard focus with it, so the first group's list does not stay
+  // open beside the second through :focus-within.
+  groups[0].children[0].focus();
+  assert.ok(groups[0].contains(ui.dom.document.activeElement), 'the first group holds the focus');
+  dispatch(groups[1], 'pointerenter');
+  assert.ok(ui.dom.document.activeElement === groups[1].children[0], 'the hovered group trigger takes the focus');
+
+  // A long list opened low in the window moves up so its foot stays inside the 800 px window, 8 px from the edge.
+  const longList = groups[0].querySelector('.crucible-studio-submenu-list');
+  longList.box = { left: 300, top: 500, width: 180, height: 560, right: 480, bottom: 1060 };
+  dispatch(groups[0], 'pointerenter');
+  assert.equal(longList.style.insetBlockStart, `${-9 - 268}px`);
+  // Taller than the window: it stops at the window's top edge instead of leaving it.
+  longList.box = { left: 300, top: 500, width: 180, height: 1200, right: 480, bottom: 1700 };
+  dispatch(groups[0], 'pointerenter');
+  assert.equal(longList.style.insetBlockStart, `${-9 - 492}px`);
+  // A list that fits keeps the stylesheet's place.
+  longList.box = { left: 300, top: 100, width: 180, height: 300, right: 480, bottom: 400 };
+  dispatch(groups[0], 'pointerenter');
+  assert.equal(longList.style.insetBlockStart, '');
 
   byText(submenu, 'Bevel').click();
   assert.deepEqual(ui.geometryOf('plank').stack, [{ op: 'bevel', width: 0.05, segments: 2 }]);
@@ -114,7 +141,7 @@ test('addModifier gives the same stack as the panel, refuses a bad name and an e
   const ui = mountStudio(testContext);
   assert.match(modifierRefusalOf(ui.controller, null), /Select a shape or a mesh/);
   assert.throws(() => addModifier(ui.controller, null, 'bevel'), /Select a shape or a mesh/);
-  assert.throws(() => addModifier(ui.controller, 'plank', 'twist'), /Unknown modifier "twist"\. Use one of subdivide, mirror, array, bevel, solidify/);
+  assert.throws(() => addModifier(ui.controller, 'plank', 'melt'), /Unknown modifier "melt"\. Use one of subdivide, mirror, array, bevel, solidify, screw/);
   addModifier(ui.controller, 'plank', 'mirror');
   addModifier(ui.controller, 'plank', 'array');
   assert.deepEqual(ui.geometryOf('plank').stack.map(node => node.op), ['mirror', 'array']);

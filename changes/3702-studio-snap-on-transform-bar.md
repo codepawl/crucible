@@ -1,0 +1,1 @@
+- Studio keeps snapping on the transform bar only: the magnet there turns it on and off, its chevron points down and the options open below the bar, the tool strip no longer has a snapping group, and the falloff and size button has its own icon. (#3702)

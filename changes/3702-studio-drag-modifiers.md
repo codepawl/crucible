@@ -1,0 +1,1 @@
+- Studio drags take Shift for a fine move, turn or scale at a tenth of the speed and Alt on a handle to drag a copy; the docked scene view is a rounded card in the panels' gutter, and its corner readout is pure white or black to suit the theme. (#3702)

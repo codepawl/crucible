@@ -17,13 +17,19 @@ import { PACK_SHADER_MODULES, PACK_UNSUPPORTED_MODULES } from './scene-pack-shad
 import { STUDIO_CSS } from './studio-styles.js';
 import { AGENT_CHAT_CSS, createAgentPanel } from './studio-agent-chat.js';
 import { createApplyMenus } from './studio-apply-menu.js';
-import { createViewportContextMenus, createViewportMenuOpening, openPopoverNearPointer, selectForContextMenu } from './studio-viewport-context-menu.js';
+import { createAgentContext } from './studio-agent-context.js';
+import { createNoteTool } from './studio-note-tool.js';
+import { createSubmenuRow, createViewportContextMenus, createViewportMenuOpening, openPopoverNearPointer, selectForContextMenu } from './studio-viewport-context-menu.js';
+import { fillCascadeMenu, wireMenuKeyboard } from './studio-cascade-menu.js';
+import { createVisibleTabsMenu } from './studio-visible-tabs.js';
 import { createMeshMenus } from './studio-mesh-menus.js';
 import { resolveMouseMap } from './studio-mouse-map.js';
 import { createMouseInput, createViewportTargetFilter, isEditableTarget } from './studio-mouse-input.js';
 import { findKeymapAction, findMouseNavigation, formatShortcutKeys, KEYMAP_PRESETS, keyLabel, lastKeyLabel, resolveKeymapPreset, shortcutRowsFor } from './studio-keymap.js';
-import { balanceSheetColumns, openStudioGuide, sheetColumnCount, shortcutSheetGroups, watchScrollFades } from './studio-help.js';
-import { SCENE_OBJECT_ICONS, dragSceneObject, handleSceneObjectPointerDown, renderSceneObjectMarks } from './studio-scene-marks.js';
+import { openStudioGuide, shortcutSheetGroups } from './studio-help.js';
+import { createShortcutSheet } from './studio-shortcut-sheet.js';
+import { SCENE_OBJECT_ICONS, dragSceneObject, handleSceneObjectPointerDown, renderSceneObjectMarks, sceneObjectMarkPosition } from './studio-scene-marks.js';
+import { CAMERA_FLIGHT, createCameraFlight } from './studio-camera-flight.js';
 import { createSvgElement } from './studio-svg.js';
 import { createStudioCatalog, NO_STORE_MESSAGE } from './studio-catalog.js';
 import { createStudioSetup } from './studio-setup.js';
@@ -32,18 +38,25 @@ import { createNumberPadNotice, isNumpadKeyEvent, resolveStudioKeyAction } from 
 import { withPresetOverrides } from './studio-key-overrides.js';
 import { detectStudioHardware, gatherStudioHardwareInputs, rendererChangeFor, resolveStudioPerformanceTier, studioViewportSettingsFor } from './studio-hardware.js';
 import { createStudioDiagnostics, describeStudioEnvironment, watchStudioDiagnostics } from './studio-diagnostics.js';
-import { STUDIO_GIZMO_PIXELS, STUDIO_PREFERENCE_CHOICES, STUDIO_PREFERENCE_DEFAULTS, loadStudioPreferences, normalizeStudioPreferences, saveStudioPreferences } from './studio-preferences.js';
+import { STUDIO_CHAT_TEXT_PIXELS, STUDIO_GIZMO_PIXELS, interfaceZoomOf, STUDIO_PREFERENCE_DEFAULTS, loadStudioPreferences, normalizeStudioPreferences, saveStudioPreferences } from './studio-preferences.js';
 import { createOutlineMask } from './studio-outline-mask.js';
 import { createPanelGrips } from './studio-panel-grips.js';
+import { createPanelRail } from './studio-panel-rail.js';
+import { createInputMethodGuard, watchCanvasFocusSource } from './studio-keyboard-guards.js';
+import { attachNumberScrub } from './studio-number-scrub.js';
+import { attachRangeSliders } from './studio-range-slider.js';
+import { drawAtOutputSize } from './studio-output-capture.js';
+import { placeFrameGuide } from './studio-frame-guide.js';
+import { sceneOutputOf } from './scene-output.js';
 import { leadWithActionIcon, STUDIO_ACTION_ICONS, STUDIO_BRAND_ICON_NAMES, STUDIO_FILLED_ICON_NAMES, STUDIO_ICON_ACCENTS, STUDIO_LIGHT_ICONS, STUDIO_NOTICE_ICONS, STUDIO_PRIMITIVE_ICONS, studioIconPath } from './studio-icons.js';
-import { createPropertyLine, createPropertyPanel } from './studio-property-panel.js';
+import { createPropertyLine, createPropertyPanel, createSwitchLine } from './studio-property-panel.js';
 import './studio-features.js';
-import { hasStudioTab, registeredStudioMenuEntries, registeredStudioStyles, registeredStudioTabIds, registeredStudioTabs, registeredStudioWorkspaces, registerStudioTab } from './studio-registry.js';
+import { registeredStudioMenuEntries, registeredStudioStyles, registeredStudioTabIds, registeredStudioTabs, registeredStudioWorkspaces } from './studio-registry.js';
 import { createShapeSettings } from './studio-shape-settings.js';
 import { MIXED_PROPERTY_LABEL, MIXED_SELECT_VALUE, summarizeNodeSelection, syncObjectAndMaterialPanels } from './studio-multi-edit.js';
 import { createTimelinePanel } from './studio-timeline-panel.js';
 import { cameraFocalLengthMillimetres, choiceDisplayLabel } from './studio-properties.js';
-import { AXIS_COLORS, buildGridParts, createViewWidget, describeBounds, describeCamera, describeGridStep, placeGridParts, studioDrawsFloor, viewportClipPlanes, viewportFloorPart, viewportGridLayout } from './studio-viewport-aids.js';
+import { AXIS_COLORS, createGridPartsKeeper, createViewWidget, describeBounds, describeCamera, describeGridStep, floorForViewport, studioDrawsFloor, viewportClipPlanes, viewportFloorPart, viewportGridLayout } from './studio-viewport-aids.js';
 import { formatLengthInputValue, lengthFromUnit, parseLengthInput } from './studio-units.js';
 // The grid is textured, and replaceParts takes a textured part only with this module loaded.
 import './replace-textured-parts.js';
@@ -57,7 +70,12 @@ import { SNAP_TARGETS } from './studio-snapping.js';
 import { createOutlinerParentDrag } from './studio-parenting.js';
 import { editIconName } from './studio-edit-names.js';
 import { createPostPassNotice, createPostPassPlanner, installPostPasses, sceneHasPostPasses } from './studio-post-passes.js';
+import { createViewportShadingControls } from './studio-viewport-shading.js';
+import { createViewportBars } from './studio-viewport-bars.js';
+import { createViewChips } from './studio-view-chips.js';
+import { reclampBars } from './studio-movable-bar.js';
 import { applyViewportLook } from './studio-workspace-viewport.js';
+import { createSelectedPartsReader, createThroughPicker, shadingPartsFor, seeThroughWorksIn, shadingPartsKey } from './studio-shading-parts.js';
 import { CONTEXT_LOST_MESSAGE, createPausedPictureNotice, describeFrameFailure, frameFailureReason, watchContextLoss } from './studio-context-loss.js';
 import { assertAgentName, createAgentPresence, DEFAULT_AGENT_NAME, describeAgentEdit, diffRecipeNodes } from './studio-agent-presence.js';
 import { STUDIO_LENS_PRESETS, STUDIO_MATERIAL_PRESETS, STUDIO_PRIMITIVE_GROUPS, STUDIO_PRIMITIVES, primitiveGeometrySpec, STUDIO_TEMPLATES, STUDIO_TOOLS, STUDIO_VIEW_PRESETS, buildTemplateRecipe } from './studio-templates.js';
@@ -69,19 +87,14 @@ import { createMaterialSwatches } from './studio-material-swatches.js';
 import { createEmptySelectState } from './studio-empty-select.js';
 import {
   BASE_STUDIO_WORKSPACES,
-  createWorkspaceTabBar,
   createWorkspaceTabController,
 } from './studio-workspace-tabs.js';
+import { createWorkspaceBar } from './studio-workspace-bar.js';
+import { createDockCards, createPanelToggleButtons, watchForDockCardElements } from './studio-dock-cards.js';
+import { createPrecisePointer } from './studio-precise-drag.js';
+import { SCENE_TAB_IDS, registerCorePropertyTabs } from './studio-property-tabs.js';
 
-const CORE_STUDIO_TABS = [
-  { id: 'node', label: 'Object', order: 10, workspaces: [{ id: 'build', order: 10 }, { id: 'animate', order: 20 }], createPanel: ({ inlinePanels }) => ({ element: inlinePanels.node }) },
-  { id: 'material', label: 'Material', order: 30, workspaces: ['look'], createPanel: ({ inlinePanels }) => ({ element: inlinePanels.material }) },
-  { id: 'look', label: 'Look', order: 40, workspaces: ['look'], createPanel: ({ inlinePanels, syncLookPanels }) => ({ element: inlinePanels.look, sync: syncLookPanels }) },
-  { id: 'camera', label: 'Camera', order: 50, workspaces: [{ id: 'animate', order: 10 }], createPanel: ({ inlinePanels, syncCameraPanel }) => ({ element: inlinePanels.camera, sync: syncCameraPanel }) },
-];
-for (const coreTab of CORE_STUDIO_TABS) {
-  if (!hasStudioTab(coreTab.id)) registerStudioTab(coreTab);
-}
+registerCorePropertyTabs();
 const STUDIO_TABS = registeredStudioTabIds();
 
 export { STUDIO_LENS_PRESETS, STUDIO_MATERIAL_PRESETS, STUDIO_PRIMITIVE_GROUPS, STUDIO_PRIMITIVES, STUDIO_TABS, STUDIO_TEMPLATES, STUDIO_TOOLS, STUDIO_VIEW_PRESETS, buildTemplateRecipe, createStudioController };
@@ -97,7 +110,7 @@ const DEGREE_PRECISION = 100;
 const ROUND_PRECISION = 10000;
 const LENS_CHIP_TOLERANCE_MILLIMETRES = 0.5;
 // A view chip is active while the camera looks along its direction, within about two degrees; a free orbit matches none.
-const VIEW_CHIP_DIRECTIONS = Object.freeze({ front: [0, 0, 1], right: [1, 0, 0], top: [0.002, 1, 0.002], isometric: [1, 0.72, 1] });
+const VIEW_CHIP_DIRECTIONS = Object.freeze({ front: [0, 0, 1], right: [1, 0, 0], top: [0, 1, 0.002], isometric: [1, 0.72, 1] });
 const VIEW_CHIP_MINIMUM_COSINE = 0.9995;
 // A tree row is 28px high with a 4px gap (--studio-space-4 in studio-styles.js); the Scene list stretches its rows a little so a whole number of them fills it.
 const TREE_ROW_GAP_PIXELS = 4;
@@ -118,7 +131,6 @@ function matchingViewChip(camera) {
 const STUDIO_STYLE_ID = 'crucible-studio-styles';
 const COMPACT_WIDTH = 820;
 const TIGHT_WIDTH = 920;
-const STUDIO_WORKSPACES = registeredStudioWorkspaces(BASE_STUDIO_WORKSPACES);
 const DEFAULT_CLEARCOAT_ROUGHNESS = 0.08;
 const PRIMITIVE_LABELS = Object.freeze({ icoSphere: 'Icosphere', disc: 'Circle' });
 const primitiveLabel = primitiveType => PRIMITIVE_LABELS[primitiveType] ?? primitiveType[0].toUpperCase() + primitiveType.slice(1);
@@ -431,8 +443,8 @@ function createSunPad(documentReference, onSunChange, { onDragStart, onDragEnd }
     cy: '60',
     r: '52',
     fill: 'none',
-    stroke: 'color-mix(in srgb, var(--studio-text) 55%, transparent)',
-    'stroke-width': '1.5',
+    stroke: 'var(--studio-sun-tint, color-mix(in srgb, var(--studio-text) 55%, transparent))',
+    'stroke-width': '3',
   });
   const midRing = createSvgElement(documentReference, 'circle', {
     cx: '60',
@@ -448,15 +460,15 @@ function createSunPad(documentReference, onSunChange, { onDragStart, onDragEnd }
     y1: '60',
     x2: '40',
     y2: '34',
-    stroke: 'color-mix(in srgb, var(--studio-text) 70%, transparent)',
+    stroke: 'var(--studio-sun-tint, color-mix(in srgb, var(--studio-text) 70%, transparent))',
     'stroke-width': '2',
   });
   const sunKnob = createSvgElement(documentReference, 'circle', {
     cx: '40',
     cy: '34',
     r: '7',
-    fill: 'var(--studio-text)',
-    stroke: 'var(--studio-panel)',
+    fill: 'var(--studio-sun-tint, var(--studio-text))',
+    stroke: 'color-mix(in srgb, var(--studio-text) 45%, transparent)',
     'stroke-width': '2',
   });
   padSvg.append(outerRing, midRing, sunRay, sunKnob);
@@ -645,36 +657,18 @@ function appendRotationSweep(documentReference, gizmoSvg, sweep) {
 }
 
 // The flight to a framed object: long enough to follow, short enough never to wait for.
-const FLIGHT_MILLISECONDS = 320;
 const SILHOUETTE_FILTER_ID = 'crucible-studio-silhouette';
-// The active object is outlined thicker than the rest of the selection: the two read apart by width, and both keep the full accent.
-const SILHOUETTE_EDGE_PIXELS = { active: 4, others: 2 };
-// A ring of the viewport's dark on each side of the accent (the shape's own edge pixels inside, the ground outside), so the
-// outline holds on a surface as light as the accent, such as a cream model, and on a dark one.
-const SILHOUETTE_CASING_PIXELS = 1;
+// A thin line in the accent marks the selection; the active object's line is a little wider than the rest of the selection.
+const SILHOUETTE_EDGE_PIXELS = { active: 2, others: 1 };
 
-// The steps that turn a filled shape into its outline: the accent ring just outside the shape, with the casing on both sides of it.
+// The steps that turn a filled shape into its outline: the accent ring just outside the shape.
 function silhouetteFilterSteps(documentReference, layer) {
   const edgePixels = SILHOUETTE_EDGE_PIXELS[layer];
-  const merge = createSvgElement(documentReference, 'feMerge');
-  merge.append(
-    createSvgElement(documentReference, 'feMergeNode', { in: 'casing' }),
-    createSvgElement(documentReference, 'feMergeNode', { in: 'innerCasing' }),
-    createSvgElement(documentReference, 'feMergeNode', { in: 'ring' }),
-  );
   return [
     createSvgElement(documentReference, 'feMorphology', { in: 'SourceAlpha', operator: 'dilate', radius: edgePixels, result: 'grown' }),
     createSvgElement(documentReference, 'feComposite', { in: 'grown', in2: 'SourceAlpha', operator: 'out', result: 'edge' }),
     createSvgElement(documentReference, 'feFlood', { class: 'crucible-studio-silhouette-colour', 'data-layer': layer, result: 'colour' }),
     createSvgElement(documentReference, 'feComposite', { in: 'colour', in2: 'edge', operator: 'in', result: 'ring' }),
-    createSvgElement(documentReference, 'feMorphology', { in: 'SourceAlpha', operator: 'dilate', radius: edgePixels + SILHOUETTE_CASING_PIXELS, result: 'wide' }),
-    createSvgElement(documentReference, 'feComposite', { in: 'wide', in2: 'grown', operator: 'out', result: 'casingEdge' }),
-    createSvgElement(documentReference, 'feFlood', { class: 'crucible-studio-silhouette-casing', result: 'casingColour' }),
-    createSvgElement(documentReference, 'feComposite', { in: 'casingColour', in2: 'casingEdge', operator: 'in', result: 'casing' }),
-    createSvgElement(documentReference, 'feMorphology', { in: 'SourceAlpha', operator: 'erode', radius: SILHOUETTE_CASING_PIXELS, result: 'shrunk' }),
-    createSvgElement(documentReference, 'feComposite', { in: 'SourceAlpha', in2: 'shrunk', operator: 'out', result: 'innerEdge' }),
-    createSvgElement(documentReference, 'feComposite', { in: 'casingColour', in2: 'innerEdge', operator: 'in', result: 'innerCasing' }),
-    merge,
   ];
 }
 
@@ -698,7 +692,7 @@ function appendSelectionSilhouette(documentReference, gizmoSvg, triangles, layer
       bottom = Math.max(bottom, triangles[offset + corner + 1]);
     }
   }
-  const margin = SILHOUETTE_EDGE_PIXELS[layer] + SILHOUETTE_CASING_PIXELS + 2;
+  const margin = SILHOUETTE_EDGE_PIXELS[layer] + 2;
   const filter = createSvgElement(documentReference, 'filter', {
     id: filterId,
     filterUnits: 'userSpaceOnUse',
@@ -804,10 +798,7 @@ function appendHullOutline(documentReference, gizmoSvg, points, active) {
     'data-layer': active ? 'active' : 'others',
     points: points.map(point => `${point[0].toFixed(1)},${point[1].toFixed(1)}`).join(' '),
   };
-  gizmoSvg.append(
-    createSvgElement(documentReference, 'polygon', { class: 'crucible-studio-selection-outline-casing', ...attributes }),
-    createSvgElement(documentReference, 'polygon', { class: 'crucible-studio-selection-outline', ...attributes }),
-  );
+  gizmoSvg.append(createSvgElement(documentReference, 'polygon', { class: 'crucible-studio-selection-outline', ...attributes }));
 }
 
 // Over a mask that outlines the whole selection: the active object at its own width, from its shape when it fits the
@@ -1154,7 +1145,7 @@ const MODAL_TOOL_WORDS = Object.freeze({ translate: 'Move', rotate: 'Rotate', sc
 const TRANSFORM_PART_BY_ACTION = Object.freeze({ 'edit.resetPosition': 'translation', 'edit.resetRotation': 'rotation', 'edit.resetScale': 'scale' });
 const TRANSFORM_AT_REST = Object.freeze({ translation: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] });
 const TRANSFORM_PART_WORDS = Object.freeze({ translation: 'Position', rotation: 'Rotation', scale: 'Scale' });
-const VIEW_PRESET_BY_ACTION = Object.freeze({ 'view.front': 'front', 'view.right': 'right', 'view.top': 'top' });
+const VIEW_PRESET_BY_ACTION = Object.freeze({ 'view.front': 'front', 'view.back': 'back', 'view.right': 'right', 'view.left': 'left', 'view.top': 'top' });
 
 function browserPreferenceStorage() {
   try {
@@ -1257,9 +1248,7 @@ export function createStudio(container, {
   let floorDecision = { scene: null, revision: -1, drawsFloor: true };
   const partSync = createPartSyncTracker(initialScene);
   let gridVisible = preferences.gridVisible;
-  let gridParts = null;
-  let gridPartsByName = null;
-  let flightHandle = 0;
+  const gridPartsKeeper = createGridPartsKeeper();
   let capturingStill = false;
   let selectionReadoutStale = true;
   let renderedShadowKey = null;
@@ -1319,7 +1308,7 @@ export function createStudio(container, {
   const keymapOf = () => resolveKeymapPreset(preferences.keymap, preferences.keyOverrides[preferences.keymap], { numberPad: preferences.numberPad });
   const keymapSignature = () => JSON.stringify([preferences.keymap, preferences.numberPad, preferences.keyOverrides[preferences.keymap] ?? {}, preferences.mouseOverrides]);
   let keymap = keymapOf();
-  let mouseMap = resolveMouseMap(preferences.mouseOverrides);
+  let mouseMap = resolveMouseMap(preferences.mouseOverrides, keymap.mouseMap);
   let appliedKeymap = '';
   const menuKeyViews = [];
   const keyTooltipViews = [];
@@ -1421,36 +1410,8 @@ export function createStudio(container, {
     className: 'crucible-studio-popover',
     attributes: { popover: 'auto' },
   }, ...items);
-  // Snapping is a state, not a tool: the magnet turns it on or off, the button under it names what it snaps to.
+  // Snapping is a state, not a tool: the magnet on the transform bar turns it on or off, and its options name what it snaps to.
   const snapTargetOf = id => SNAP_TARGETS.find(target => target.id === id) ?? SNAP_TARGETS[0];
-  const snapToggleButton = createKeyedIconButton('snap', () => `Snapping ${preferences.snapEnabled ? 'on' : 'off'} (${keyLabel(keymap, 'snap.toggle')})`, {
-    dataset: { snapToggle: 'true' },
-    attributes: { 'aria-pressed': preferences.snapEnabled ? 'true' : 'false' },
-  });
-  const snapTargetButton = createIconButton(documentReference, snapTargetOf(preferences.snapTarget).icon, `Snap to ${snapTargetOf(preferences.snapTarget).label}`, {
-    dataset: { snapTargetButton: 'true' },
-    attributes: { popovertarget: 'crucible-studio-pop-snap', 'aria-haspopup': 'menu' },
-  });
-  const snapTargetItems = SNAP_TARGETS.map(target => {
-    const item = createMenuItem(target.label, '', () => {
-      setPreferences({ snapTarget: target.id, snapEnabled: true });
-      announce(`Snapping to ${target.label}`);
-    }, target.icon);
-    item.dataset.snapTarget = target.id;
-    item.setAttribute('role', 'menuitemcheckbox');
-    return item;
-  });
-  const snapPopover = createMenuPopover('crucible-studio-pop-snap', ...snapTargetItems);
-  function syncSnapUi() {
-    const target = snapTargetOf(preferences.snapTarget);
-    snapToggleButton.setAttribute('aria-pressed', preferences.snapEnabled ? 'true' : 'false');
-    setButtonIcon(snapToggleButton, 'snap', `Snapping ${preferences.snapEnabled ? 'on' : 'off'} (${keyLabel(keymap, 'snap.toggle')})`);
-    setButtonIcon(snapTargetButton, target.icon, `Snap to ${target.label}`);
-    for (const item of snapTargetItems) {
-      item.setAttribute('aria-checked', item.dataset.snapTarget === target.id ? 'true' : 'false');
-    }
-  }
-  snapToggleButton.addEventListener('click', () => toggleSnapping());
   function toggleSnapping() {
     setPreference('snapEnabled', !preferences.snapEnabled);
     announce(preferences.snapEnabled ? `Snapping on, to ${snapTargetOf(preferences.snapTarget).label}` : 'Snapping off');
@@ -1460,10 +1421,7 @@ export function createStudio(container, {
   const viewMenuButton = createMenuButton('View', 'crucible-studio-pop-view');
   const aiSyncMenuButton = createMenuButton('Agent', 'crucible-studio-pop-sync', { 'aria-label': 'Work with an AI agent' });
   const helpMenuButton = createMenuButton('Help', 'crucible-studio-pop-help');
-  const showView = presetName => {
-    controller.setCameraViewPreset(presetName);
-    announce(`${presetName[0].toUpperCase()}${presetName.slice(1)} view`);
-  };
+  const showView = presetName => flyToView(presetName);
   const menuContext = {
     controller,
     announce: (message, target, kind, options) => announce(message, target, kind, options),
@@ -1525,13 +1483,37 @@ export function createStudio(container, {
     openPopoverAtMenuPoint: popover => openPopoverAt(popover, ...(lastObjectMenuPoint ?? [0, 0])),
     getAddPopover: () => addPopover, onPaste: () => pasteCopy(), onShowAll: () => showAllHidden(),
   });
+  // A host agent that takes the selection adds Ask the agent and Add to chat to the object menu (studio-agent-context.js).
+  const agentContext = createAgentContext({ host: globalThis.crucibleShell?.agentContext, controller, documentReference, createElement, createIcon, createIconButton, root, announceError: message => announceError(message) });
+  // Rows that undo each other share one place in the object menu, which shows the one that changes the selection:
+  // a hidden object offers Show, and one object with a parent offers Clear parent.
+  const hideRow = createMenuItem('Hide', 'edit.hide', () => hideSelection(), 'eyeOff');
+  const showRow = createMenuItem('Show', '', () => showSelection(), 'eye');
+  const parentRow = createMenuItem('Parent', 'edit.parent', () => parentSelection(), 'node');
+  const clearParentRow = createMenuItem('Clear parent', 'edit.clearParent', () => clearParentSelection(), 'deselect');
+  function showOppositeRows() {
+    const nodesById = new Map(controller.exportRecipe().nodes.map(node => [node.id, node]));
+    const targets = selectedTargets().map(nodeId => nodesById.get(nodeId)).filter(Boolean);
+    const everyHidden = targets.length > 0 && targets.every(node => node.visible === false);
+    hideRow.hidden = everyHidden;
+    showRow.hidden = !everyHidden;
+    const onlyParentedObjects = targets.length === 1 && Boolean(targets[0].parent);
+    parentRow.hidden = onlyParentedObjects;
+    clearParentRow.hidden = !onlyParentedObjects;
+  }
   const objectPopover = buildRegisteredMenuPopover('crucible-studio-pop-object', 'object', [
+    ...agentContext.menuEntries(() => lastObjectMenuPoint, (label, icon, entries) => createSubmenuRow({
+      documentReference, createMenuItem, createIcon, label, icon,
+      rows: entries.map(entry => createMenuItem(entry.label, '', () => entry.onChoose(), entry.icon)),
+    })),
     { order: 10, label: 'Frame', actionId: 'view.frame', icon: 'frame', onChoose: () => flyToSelection() },
     { order: 20, label: 'Rename', actionId: 'edit.rename', icon: 'text', onChoose: () => renameActiveObjectFromMenu() },
     { order: 30, label: 'Duplicate', actionId: 'edit.duplicate', icon: 'duplicateObject', onChoose: () => duplicateSelection() },
     { order: 35, element: viewportMenus.addModifierRow },
-    { order: 40, label: 'Hide', actionId: 'edit.hide', icon: 'eyeOff', onChoose: () => hideSelection() },
-    { order: 45, label: 'Parent', actionId: 'edit.parent', icon: 'node', onChoose: () => parentSelection() },
+    { order: 40, element: hideRow },
+    { order: 41, element: showRow },
+    { order: 45, element: parentRow },
+    { order: 46, element: clearParentRow },
     { order: 50, label: 'Reset position', actionId: 'edit.resetPosition', icon: 'translate', onChoose: () => resetSelectionTransform('translation') },
     { order: 60, label: 'Reset rotation', actionId: 'edit.resetRotation', icon: 'rotate', onChoose: () => resetSelectionTransform('rotation') },
     { order: 70, label: 'Reset scale', actionId: 'edit.resetScale', icon: 'scale', onChoose: () => resetSelectionTransform('scale') },
@@ -1540,6 +1522,10 @@ export function createStudio(container, {
     { order: 100, label: 'Delete', actionId: 'edit.delete', icon: 'remove', onChoose: () => deleteButton.click() },
   ]);
   viewportMenus.watchObjectMenu(objectPopover);
+  objectPopover.addEventListener('beforetoggle', event => {
+    if (event.newState === 'open') showOppositeRows();
+  });
+  showOppositeRows();
   let lastObjectMenuPoint = null;
   const openPopoverAt = (popover, clientX, clientY) => openPopoverNearPointer(documentReference, popover, clientX, clientY);
   const meshMenus = createMeshMenus({
@@ -1570,6 +1556,12 @@ export function createStudio(container, {
     if (targets.length === 0) return;
     controller.updateNodesTransform(targets, { visible: false });
     announce(`Hidden. ${keyLabel(keymap, 'edit.showAll')} shows everything again`);
+  }
+  function showSelection() {
+    const targets = selectedTargets();
+    if (targets.length === 0) return;
+    controller.updateNodesTransform(targets, { visible: true });
+    announce(targets.length === 1 ? 'Shown' : `Showed ${targets.length} objects`);
   }
   function showAllHidden() {
     const hiddenNodes = controller.exportRecipe().nodes.filter(node => node.visible === false);
@@ -1633,37 +1625,16 @@ export function createStudio(container, {
     className: 'crucible-studio-popover',
     attributes: { popover: 'auto' },
   });
-  // A shape or light of the add menu leads with its picture; a shape without one keeps its label alone.
-  const giveEntryIcon = (button, iconName) => {
-    if (iconName) {
-      button.prepend(createIcon(documentReference, iconName));
+  const addPrimitiveFromMenu = async primitiveType => {
+    addPopover.hidePopover?.();
+    try {
+      await loadAgentSceneModules({ geometries: [primitiveGeometrySpec(primitiveType).geometry] });
+      const created = controller.addPrimitive(primitiveType);
+      announceSuccess(`Added ${created.label}`);
+    } catch (error) {
+      announceError(error.message);
     }
   };
-  const addPrimitiveButtonFor = primitiveType => {
-    const addPrimitiveButton = createElement(documentReference, 'button', { type: 'button', textContent: primitiveLabel(primitiveType) });
-    giveEntryIcon(addPrimitiveButton, STUDIO_PRIMITIVE_ICONS[primitiveType]);
-    addPrimitiveButton.addEventListener('click', async () => {
-      addPopover.hidePopover?.();
-      try {
-        await loadAgentSceneModules({ geometries: [primitiveGeometrySpec(primitiveType).geometry] });
-        const created = controller.addPrimitive(primitiveType);
-        announceSuccess(`Added ${created.label}`);
-      } catch (error) {
-        announceError(error.message);
-      }
-    });
-    return addPrimitiveButton;
-  };
-  // The shapes come in groups (Mesh, Text, then Light) with a gap between them and no captions; a screen reader hears each group's name.
-  const primitiveGrids = STUDIO_PRIMITIVE_GROUPS.map(group => createElement(
-    documentReference,
-    'div',
-    { className: 'crucible-studio-popover-grid', attributes: { role: 'group', 'aria-label': group.label } },
-    ...group.primitives.map(addPrimitiveButtonFor),
-  ));
-  const addPointLightButton = createElement(documentReference, 'button', { type: 'button', textContent: 'Point light' });
-  const addSpotLightButton = createElement(documentReference, 'button', { type: 'button', textContent: 'Spot light' });
-  const addAreaLightButton = createElement(documentReference, 'button', { type: 'button', textContent: 'Area light' });
   // The new light is selected, so its panel opens with it, as a new mesh's does.
   const addLightFromMenu = (lightType, countLabel) => {
     addPopover.hidePopover?.();
@@ -1675,20 +1646,32 @@ export function createStudio(container, {
       announceError(error.message);
     }
   };
-  giveEntryIcon(addPointLightButton, STUDIO_LIGHT_ICONS.point);
-  giveEntryIcon(addSpotLightButton, STUDIO_LIGHT_ICONS.spot);
-  giveEntryIcon(addAreaLightButton, STUDIO_LIGHT_ICONS.area);
-  addPointLightButton.addEventListener('click', () => addLightFromMenu('point', 'Point lights'));
-  addSpotLightButton.addEventListener('click', () => addLightFromMenu('spot', 'Spot lights'));
-  addAreaLightButton.addEventListener('click', () => addLightFromMenu('area', 'Area lights'));
-  const lightGrid = createElement(documentReference, 'div', { className: 'crucible-studio-popover-grid', attributes: { role: 'group', 'aria-label': 'Light' } }, addPointLightButton, addSpotLightButton, addAreaLightButton);
+  const ADD_LIGHTS = [['point', 'Point light', 'Point lights'], ['spot', 'Spot light', 'Spot lights'], ['area', 'Area light', 'Area lights']];
+  // The add menu cascades like Add Modifier: Search, then Mesh and Light with their entries beside them; Text is one row of its own.
+  fillCascadeMenu(addPopover, {
+    documentReference,
+    createMenuItem,
+    searchLabel: 'Search what to add',
+    groups: [
+      ...STUDIO_PRIMITIVE_GROUPS.map(group => ({
+        title: group.label,
+        icon: STUDIO_PRIMITIVE_ICONS[group.primitives[0]],
+        entries: group.primitives.map(primitiveType => ({ label: primitiveLabel(primitiveType), icon: STUDIO_PRIMITIVE_ICONS[primitiveType], choose: () => addPrimitiveFromMenu(primitiveType) })),
+      })),
+      {
+        title: 'Light',
+        icon: STUDIO_LIGHT_ICONS.point,
+        entries: ADD_LIGHTS.map(([lightType, label, countLabel]) => ({ label, icon: STUDIO_LIGHT_ICONS[lightType], choose: () => addLightFromMenu(lightType, countLabel) })),
+      },
+    ],
+  });
+  wireMenuKeyboard(addPopover);
   // The tree controls of the inspector load the first time a node that grows a tree is selected, so their code stays out of the core entry.
   let treeToolsPromise = null;
   const loadTreeTools = () => {
     treeToolsPromise ??= import('./studio-trees.js');
     return treeToolsPromise;
   };
-  addPopover.append(...primitiveGrids, lightGrid);
 
   const syncStatusNote = createElement(documentReference, 'p', {
     className: 'crucible-studio-popover-note',
@@ -1770,21 +1753,14 @@ export function createStudio(container, {
     startMenuGroup(importAndExportRows[0]),
     ...importAndExportRows.slice(1),
   );
-  for (const popoverElement of [newPopover, addPopover, editPopover, objectPopover, ...viewportMenus.popovers, ...meshMenus.popovers, applyMenus.applyPopover, applyMenus.originPopover, viewPopover, helpPopover, snapPopover]) {
+  for (const popoverElement of [newPopover, addPopover, editPopover, objectPopover, ...viewportMenus.popovers, ...meshMenus.popovers, applyMenus.applyPopover, applyMenus.originPopover, viewPopover, helpPopover]) {
     popoverElement.addEventListener('click', event => {
       const clickedButton = event.target.closest?.('button');
       if (clickedButton && !clickedButton.dataset.keepsMenu) popoverElement.hidePopover?.();
     });
   }
 
-  const { workspaceButtons, workspaceList } = createWorkspaceTabBar({
-    documentReference,
-    createElement,
-    createIcon,
-    wireRovingFocusFallback,
-    workspaces: STUDIO_WORKSPACES,
-    onSelectWorkspace: workspaceId => selectWorkspace(workspaceId),
-  });
+  const { element: workspaceList, store: workspaceStore, handleKey: handleWorkspaceKey } = createWorkspaceBar({ documentReference, createElement, createIcon, storage: preferenceStorage, onSelectWorkspace: workspaceId => selectWorkspace(workspaceId) });
 
   const menubarElement = createElement(
     documentReference,
@@ -1827,7 +1803,6 @@ export function createStudio(container, {
     applyMenus.originPopover,
     viewPopover,
     helpPopover,
-    snapPopover,
   );
 
   // A hover switch is instant: the bar says so while one menu hides and the next shows, a style read makes the browser
@@ -1855,9 +1830,11 @@ export function createStudio(container, {
     menuPopover.addEventListener('toggle', event => menuButton.setAttribute('aria-expanded', event.newState === 'open' ? 'true' : 'false'));
   }
 
-  function bindPopoverAnchor(triggerButton, popoverElement, { beside = false, topOffset = 8 } = {}) {
+  // `beside` may be a function, for a popover that opens beside one trigger and below another.
+  function bindPopoverAnchor(triggerButton, popoverElement, { beside: besideOption = false, topOffset = 8 } = {}) {
     popoverElement.addEventListener('beforetoggle', event => {
       if (event.newState !== 'open') return;
+      const beside = typeof besideOption === 'function' ? besideOption() : besideOption;
       const rectangle = (typeof triggerButton === 'function' ? triggerButton() : triggerButton).getBoundingClientRect();
       const viewportWidth = documentReference.defaultView?.innerWidth ?? 1280;
       const viewportHeight = documentReference.defaultView?.innerHeight ?? 800;
@@ -1888,7 +1865,6 @@ export function createStudio(container, {
   bindPopoverAnchor(() => addMenuAnchor, addPopover, { beside: true });
   bindPopoverAnchor(aiSyncMenuButton, aiSyncPopover);
   // The menu's top edge is the top edge of the button that opens it.
-  bindPopoverAnchor(snapTargetButton, snapPopover, { beside: true, topOffset: 0 });
 
   // Left Outliner + Material Palette Dock
   const outlinerSearch = createElement(documentReference, 'input', { type: 'search', placeholder: 'Find an object', attributes: { 'aria-label': 'Filter the scene list' } });
@@ -1963,6 +1939,9 @@ export function createStudio(container, {
     tabIndex: 0,
     attributes: { 'aria-label': '3D viewport. Click to select, drag to orbit, scroll to zoom.' },
   });
+  const stopWatchingCanvasFocus = watchCanvasFocusSource(canvas, () => root.dataset.input);
+  const stopNumberScrub = attachNumberScrub(root, { documentReference, beginGesture: () => controller.beginUndoGroup(), endGesture: () => controller.endUndoGroup() });
+  const stopRangeSliders = attachRangeSliders(root);
   if (!canvas.id) {
     canvas.id = `crucible-studio-canvas-${Math.random().toString(36).slice(2, 8)}`;
   }
@@ -2051,6 +2030,7 @@ export function createStudio(container, {
         announce('Edit mode moves the selection; leave it with Tab to rotate or scale.');
         return;
       }
+      noteTool?.setActive(false);
       controller.setTool(button.dataset.tool);
     });
   });
@@ -2079,7 +2059,7 @@ export function createStudio(container, {
   // settings and the popover are made with the editor (studio-proportional.js loads on the first Tab).
   const PROPORTIONAL_POPOVER_ID = 'crucible-studio-pop-proportional';
   const proportionalButton = createKeyedIconButton('proportional', () => `Proportional editing (${keyLabel(keymap, 'mesh.proportional')})`, { dataset: { proportional: 'toggle' }, attributes: { 'aria-pressed': 'false' } });
-  const proportionalMenuButton = createIconButton(documentReference, 'chevron', 'Falloff and size of proportional editing', { dataset: { proportional: 'menu' }, attributes: { popovertarget: PROPORTIONAL_POPOVER_ID } });
+  const proportionalMenuButton = createIconButton(documentReference, 'falloffSize', 'Falloff and size of proportional editing', { dataset: { proportional: 'menu' }, attributes: { popovertarget: PROPORTIONAL_POPOVER_ID } });
   proportionalButton.addEventListener('click', () => toggleProportional());
   const meshToolsButton = createIconButton(documentReference, 'more', 'Mesh tools', { dataset: { meshTools: 'true' }, attributes: { popovertarget: 'crucible-studio-pop-mesh-tools', 'aria-haspopup': 'menu' } });
   bindPopoverAnchor(meshToolsButton, meshMenus.meshToolsPopover, { beside: true });
@@ -2090,7 +2070,14 @@ export function createStudio(container, {
   const duplicateButton = createKeyedIconButton('duplicateObject', () => `Duplicate (${lastKeyLabel(keymap, 'edit.duplicate')})`);
   const deleteButton = createIconButton(documentReference, 'remove', 'Delete (Del)');
   const frameButton = createKeyedIconButton('frame', () => `Frame in view (${keyLabel(keymap, 'view.frame')})`);
-  const toggleDocksButton = createIconButton(documentReference, 'panels', 'Show or hide the panels', { attributes: { 'aria-pressed': 'true' } });
+  const dockCards = createDockCards({ documentReference, createElement, createIcon, createIconButton, root, readPreferences: () => preferences, changePreferences: setPreferences, getRightColumn: () => sideColumn });
+  const panelToggles = createPanelToggleButtons({
+    documentReference, createIconButton, panelState: dockCards.panelState,
+    rightShown: () => root.dataset.outlinerCollapsed !== 'true' || root.dataset.inspectorCollapsed !== 'true',
+    setRightShown: shown => { setOutlinerCollapsed(!shown); setInspectorCollapsed(!shown); },
+  });
+  // The desktop app's Assist card: suggestions and variations that show on hover and land as one named History step.
+  const toggleDocksButton = panelToggles.rightButton;
   const gridButton = createIconButton(documentReference, 'grid', 'Show or hide the grid', { attributes: { 'aria-pressed': 'true' } });
   // View state, not an edit: it never reaches the recipe or the undo history, and every edit-mode pick and select obeys it.
   let seeThrough = false;
@@ -2098,11 +2085,17 @@ export function createStudio(container, {
   function setSeeThrough(enabled) {
     seeThrough = Boolean(enabled);
     seeThroughButton.setAttribute('aria-pressed', seeThrough ? 'true' : 'false');
-    meshEditor?.setSeeThrough(seeThrough);
+    syncSeeThroughToShading(shownShading());
     requestFrame();
   }
+  // Each frame: the toggle rests in Material and Rendered, so it looks unavailable there and edit-mode picks stop going through.
+  function syncSeeThroughToShading(mode) {
+    const works = seeThroughWorksIn(mode);
+    seeThroughButton.setAttribute('aria-disabled', works ? 'false' : 'true');
+    if (meshEditor && meshEditor.seeThrough !== (seeThrough && works)) meshEditor.setSeeThrough(seeThrough && works);
+  }
   seeThroughButton.addEventListener('click', () => {
-    if (seeThroughButton.hidden || viewingShot()) return;
+    if (seeThroughButton.hidden || viewingShot() || seeThroughButton.getAttribute('aria-disabled') === 'true') return;
     setSeeThrough(!seeThrough);
     announce(seeThrough ? 'See-through on' : 'See-through off');
   });
@@ -2110,6 +2103,13 @@ export function createStudio(container, {
     if (viewingShot()) return;
     setPreference('gridVisible', !gridVisible);
     announce(gridVisible ? 'Grid shown' : 'Grid hidden');
+  });
+  // Export always shows the frame, since its viewport is the picture that gets saved.
+  const frameGuideButton = createIconButton(documentReference, 'frameGuide', 'Show or hide the output frame', { attributes: { 'aria-pressed': 'false' } });
+  frameGuideButton.addEventListener('click', () => {
+    if (viewingShot()) return;
+    const shown = setPreference('frameGuideVisible', !preferences.frameGuideVisible);
+    announce(shown ? 'Output frame shown' : 'Output frame hidden');
   });
 
   undoButton.addEventListener('click', () => {
@@ -2141,14 +2141,11 @@ export function createStudio(container, {
     flyToSelection();
     announce('Framed selection');
   });
-  toggleDocksButton.addEventListener('click', () => {
-    const collapsed = root.dataset.outlinerCollapsed === 'true' && root.dataset.inspectorCollapsed === 'true';
-    setOutlinerCollapsed(!collapsed);
-    setInspectorCollapsed(!collapsed);
-  });
 
   const toolGroup = createElement(documentReference, 'div', { className: 'crucible-studio-group', attributes: { role: 'group', 'aria-label': 'Transform tool' } }, ...toolButtons);
-  const snapGroup = createElement(documentReference, 'div', { className: 'crucible-studio-group', attributes: { role: 'group', 'aria-label': 'Snapping' } }, snapToggleButton, snapTargetButton);
+  const showToolPressed = () => toolButtons.forEach(button => button.setAttribute('aria-pressed', button.dataset.tool === controller.tool && !noteTool?.isActive() ? 'true' : 'false'));
+  const noteTool = createNoteTool({ host: globalThis.crucibleShell?.agentContext, controller, documentReference, createElement, createIcon, createIconButton, root, viewportElement, localCoordinates, announce, onActiveChange: showToolPressed });
+  if (noteTool) toolGroup.append(noteTool.button);
   const toolbarElement = createElement(
     documentReference,
     'div',
@@ -2157,49 +2154,30 @@ export function createStudio(container, {
       attributes: { role: 'toolbar', focusgroup: 'toolbar wrap', 'aria-orientation': 'vertical', 'aria-label': 'Tools', 'aria-controls': canvas.id },
     },
     toolGroup,
-    snapGroup,
     meshModeGroup,
     createElement(documentReference, 'div', { className: 'crucible-studio-group', attributes: { role: 'group', 'aria-label': 'Edit the scene' } }, addMenuButton, undoButton, redoButton),
     // Above the line: what changes the scene. Below it: what only shows or hides parts of Studio.
     createElement(documentReference, 'div', { className: 'crucible-studio-toolbar-rule', attributes: { role: 'separator', 'aria-orientation': 'horizontal' } }),
-    createElement(documentReference, 'div', { className: 'crucible-studio-group', attributes: { role: 'group', 'aria-label': 'Show or hide' } }, gridButton, seeThroughButton, toggleDocksButton),
+    createElement(documentReference, 'div', { className: 'crucible-studio-group', attributes: { role: 'group', 'aria-label': 'Show or hide' } }, gridButton, frameGuideButton, seeThroughButton, panelToggles.leftButton, toggleDocksButton),
   );
-  const tooltip = createToolbarTooltip({ root, documentReference }, { toolButtons, meshModeButtons, meshObjectButton, proportionalButton, proportionalMenuButton, meshToolsButton, snapToggleButton, snapTargetButton, addMenuButton, undoButton, redoButton, gridButton, seeThroughButton, toggleDocksButton, duplicateButton, deleteButton, frameButton }, {
+  const tooltip = createToolbarTooltip({ root, documentReference }, { toolButtons, meshModeButtons, meshObjectButton, proportionalButton, proportionalMenuButton, meshToolsButton, addMenuButton, undoButton, redoButton, gridButton, seeThroughButton, toggleDocksButton, leftPanelButton: panelToggles.leftButton, agentButton: panelToggles.agentButton, frameGuideButton, duplicateButton, deleteButton, frameButton }, {
     keyOf: actionId => keyLabel(keymap, actionId),
     lastKeyOf: actionId => lastKeyLabel(keymap, actionId),
     toolActions: TOOL_ACTION_BY_TOOL, meshModes: MESH_MODES,
-    snapState: () => ({ enabled: preferences.snapEnabled, targetLabel: snapTargetOf(preferences.snapTarget).label }),
   });
-  wireRovingFocusFallback(toolbarElement, [...toolButtons, snapToggleButton, snapTargetButton, addMenuButton, undoButton, redoButton, gridButton, seeThroughButton, toggleDocksButton], { vertical: true });
+  wireRovingFocusFallback(toolbarElement, [...toolButtons, ...(noteTool ? [noteTool.button] : []), addMenuButton, undoButton, redoButton, gridButton, frameGuideButton, seeThroughButton, panelToggles.leftButton, toggleDocksButton], { vertical: true });
 
-  // Viewport Top-Right 3D View Widget
-  const viewPresetButtons = ['front', 'right', 'top', 'isometric'].map(preset => {
-    const shortLabels = { front: 'Front', right: 'Right', top: 'Top', isometric: 'Iso' };
-    const button = createElement(documentReference, 'button', { type: 'button', textContent: shortLabels[preset], dataset: { view: preset } });
-    button.addEventListener('click', () => {
-      controller.setCameraViewPreset(preset);
-      announce(`${shortLabels[preset]} view`);
-    });
-    return button;
-  });
-  const projectionPillButton = createElement(documentReference, 'button', { type: 'button', textContent: 'Perspective', attributes: { 'aria-pressed': 'false' } });
-  projectionPillButton.addEventListener('click', () => {
-    const camera = controller.toggleCameraProjection();
-    announce(camera.projection === 'orthographic' ? 'Orthographic view' : 'Perspective view');
-  });
-  const viewCubeElement = createElement(
-    documentReference,
-    'div',
-    { className: 'crucible-studio-viewcube', attributes: { role: 'group', 'aria-label': 'Camera view presets' } },
-    createElement(documentReference, 'div', { className: 'crucible-studio-viewcube-row' }, ...viewPresetButtons),
-    projectionPillButton,
-  );
+  const { viewPresetButtons, projectionPillButton, viewCubeElement } = createViewChips({ documentReference, createElement, controller, announce, onPickView: preset => flyToView(preset) });
 
   const viewWidget = createViewWidget(documentReference, {
-    onPickView: view => {
-      controller.setCameraViewPreset(view);
-      announce(`${view[0].toUpperCase()}${view.slice(1)} view`);
-    },
+    onPickView: view => flyToView(view),
+  });
+  const viewportShading = createViewportShadingControls({ documentReference, createElement, createIconButton, requestFrame: () => requestFrame(), announce, workspace: () => root.dataset.workspace, viewportElement, onPick: mode => workspaceStore.patch(workspaceStore.activeId(), { shading: mode }) });
+  const viewportBars = createViewportBars({
+    documentReference, createElement, createIconButton, createIcon: iconName => createIcon(documentReference, iconName), viewportElement, toolbarElement,
+    preferences: () => preferences, setPreferences, toggleSnapping, keyLabel: actionId => keyLabel(keymap, actionId),
+    proportional: { isAvailable: () => Boolean(meshEditor?.active), isEnabled: () => Boolean(meshEditor?.proportional?.enabled), toggle: toggleProportional },
+    proportionalMenuButton, proportionalPopoverId: PROPORTIONAL_POPOVER_ID,
   });
   const readoutCamera = createElement(documentReference, 'span');
   const readoutSelection = createElement(documentReference, 'span', { className: 'crucible-studio-readout-selection' });
@@ -2240,14 +2218,14 @@ export function createStudio(container, {
   const stopWatchingDiagnostics = watchStudioDiagnostics(studioDiagnostics, { windowReference: documentReference.defaultView, canvas });
   const stopWatchingContextLoss = watchContextLoss(canvas, { onLost: pauseForContextLoss, onRestored: recoverFromContextLoss });
   const exportFrameGuide = createElement(documentReference, 'div', { className: 'crucible-studio-export-guide', attributes: { 'aria-hidden': 'true' } });
-  viewportElement.append(canvas, exportFrameGuide, maskFilterSvg, gizmoSvg, agentPresence.element, viewWidget.element, readout, hintBar, statusRegion, bakeMark.element, dropOverlay, pausedNotice.element, postPassNotice.element, draftNotice.element, numpadNotice.element);
+  viewportElement.append(canvas, exportFrameGuide, maskFilterSvg, gizmoSvg, agentPresence.element, viewWidget.element, viewportShading.element, viewportShading.chooserElement, viewportBars.transformElement, readout, hintBar, statusRegion, bakeMark.element, dropOverlay, pausedNotice.element, postPassNotice.element, draftNotice.element, numpadNotice.element);
 
   // Right Inspector Dock (Modern Web Guidance: tabs pattern)
   const inspectorTabs = registeredStudioTabs();
   const workspaces = registeredStudioWorkspaces(BASE_STUDIO_WORKSPACES);
   const tabButtons = inspectorTabs.map(tab => createIconButton(documentReference, tab.icon, tab.label, {
     id: `crucible-studio-tab-${tab.id}`,
-    dataset: { tab: tab.id },
+    dataset: { tab: tab.id, scope: SCENE_TAB_IDS.includes(tab.id) ? 'scene' : 'object' },
     attributes: {
       'aria-selected': tab.id === controller.activeTab ? 'true' : 'false',
       ...(tab.id === controller.activeTab ? { focusgroupstart: '' } : {}),
@@ -2268,8 +2246,10 @@ export function createStudio(container, {
   const nodeLabelInput = createElement(documentReference, 'input', { type: 'text', placeholder: 'Node label', attributes: { 'aria-label': 'Node label' } });
   const nodeParentSelect = createElement(documentReference, 'select', { attributes: { 'aria-label': 'Parent node' } });
   const visibleToggle = createIconButton(documentReference, 'eye', 'Hide');
-  const castShadowToggle = createElement(documentReference, 'button', { type: 'button', textContent: 'Casts shadow', attributes: { 'aria-pressed': 'true' } });
-  const receiveShadowToggle = createElement(documentReference, 'button', { type: 'button', textContent: 'Receives shadow', attributes: { 'aria-pressed': 'true' } });
+  const castShadowLine = createSwitchLine(documentReference, createElement, 'Cast shadow');
+  const castShadowToggle = castShadowLine.button;
+  const receiveShadowLine = createSwitchLine(documentReference, createElement, 'Receive shadow');
+  const receiveShadowToggle = receiveShadowLine.button;
 
   const applyNodeTargets = patch => {
     const targets = selectedTargets();
@@ -2362,7 +2342,8 @@ export function createStudio(container, {
     positionRow.container,
     rotationRow.container,
     scaleRow.container,
-    createElement(documentReference, 'div', { className: 'crucible-studio-chips' }, castShadowToggle, receiveShadowToggle),
+    castShadowLine.line,
+    receiveShadowLine.line,
   );
   const nodePanelBody = createElement(
     documentReference,
@@ -2372,7 +2353,7 @@ export function createStudio(container, {
     nodeControls,
   );
 
-  // Tab 2: Material Panel
+  // The Material block of the Modifiers tab
   const materialSelect = createElement(documentReference, 'select', { attributes: { 'aria-label': 'Assigned material' } });
   materialSelect.addEventListener('change', () => {
     const targets = selectedTargets();
@@ -2423,7 +2404,8 @@ export function createStudio(container, {
     applyMaterialsPatch(material => (material.clearcoatRoughness === undefined ? { clearcoat: value, clearcoatRoughness: DEFAULT_CLEARCOAT_ROUGHNESS } : { clearcoat: value }));
   });
   const clearcoatRoughnessField = createSliderField(documentReference, 'Clearcoat roughness', { min: 0, max: 1, step: 0.02, value: 0 }, value => applyMaterialsPatch({ clearcoatRoughness: value }));
-  const doubleSidedToggle = createElement(documentReference, 'button', { type: 'button', textContent: 'Double sided', attributes: { 'aria-pressed': 'false' } });
+  const doubleSidedLine = createSwitchLine(documentReference, createElement, 'Double sided');
+  const doubleSidedToggle = doubleSidedLine.button;
   doubleSidedToggle.addEventListener('click', () => {
     const ids = activeMaterialIds();
     if (ids.length === 0) return;
@@ -2464,12 +2446,12 @@ export function createStudio(container, {
     opacityField.container,
     emissionField.container,
     emissiveField,
-    createElement(documentReference, 'div', { className: 'crucible-studio-chips' }, doubleSidedToggle),
+    doubleSidedLine.line,
   );
   const materialPanelBody = createElement(
     documentReference,
     'div',
-    { className: 'crucible-studio-panel-body' },
+    { className: 'crucible-studio-material-body' },
     materialSwatches.element,
     faceMaterialPanel.element,
     materialEmptyState.element,
@@ -2497,8 +2479,9 @@ export function createStudio(container, {
   const worldPanel = createLookPanel(() => 'world');
   const shadowPanel = createLookPanel(() => 'shadow');
   const qualityPanel = createLookPanel(() => 'quality');
-  // The world, shadow and quality groups describe the whole scene, so a selected light's panel takes the tab alone.
-  const scenePanels = [worldPanel, shadowPanel, qualityPanel];
+  const outputPanel = createLookPanel(() => 'output', { opensFirstGroup: true });
+  // The world groups describe the whole scene, so a selected light's panel takes the World tab alone.
+  const scenePanels = [worldPanel];
   const viewTransformSelect = createElement(
     documentReference,
     'select',
@@ -2513,17 +2496,11 @@ export function createStudio(container, {
 
   // The color look is the first row of the Film group.
   const effectsPanel = createLookPanel(() => 'effects', { leadingRows: { film: createPropertyLine(documentReference, createElement, 'Color look', viewTransformSelect) } });
-  const lookPanelBody = createElement(
-    documentReference,
-    'div',
-    { className: 'crucible-studio-panel-body crucible-studio-panel-rows' },
-    createElement(documentReference, 'div', { className: 'crucible-studio-chips crucible-studio-chips-row', attributes: { role: 'group', 'aria-label': 'Lighting setup' } }, ...setupButtons),
-    lightPanel.element,
-    worldPanel.element,
-    effectsPanel.element,
-    shadowPanel.element,
-    qualityPanel.element,
-  );
+  // The World tab holds the light rig and the world, Effects the film look, Render the shadows and the quality.
+  const rowsBody = (...children) => createElement(documentReference, 'div', { className: 'crucible-studio-panel-body crucible-studio-panel-rows' }, ...children);
+  const lookPanelBody = rowsBody(createElement(documentReference, 'div', { className: 'crucible-studio-chips crucible-studio-chips-row crucible-studio-setup-row-chips', attributes: { role: 'group', 'aria-label': 'Lighting setup' } }, ...setupButtons), lightPanel.element, worldPanel.element);
+  const effectsPanelBody = rowsBody(effectsPanel.element);
+  const renderPanelBody = rowsBody(outputPanel.element, qualityPanel.element, shadowPanel.element);
 
   // Tab 4: Camera Panel
   const lensChips = STUDIO_LENS_PRESETS.map(millimetres => {
@@ -2570,7 +2547,7 @@ export function createStudio(container, {
     controller,
     announce, announceError, createRenderer,
     builders: { createElement, createIcon, createIconButton, createVectorRow },
-    inlinePanels: { node: nodePanelBody, material: materialPanelBody, look: lookPanelBody, camera: cameraPanelBody },
+    inlinePanels: { node: nodePanelBody, material: materialPanelBody, look: lookPanelBody, effects: effectsPanelBody, render: renderPanelBody, camera: cameraPanelBody },
     syncLookPanels: () => syncLookPanels(),
     syncCameraPanel: () => cameraPanel.sync(),
   };
@@ -2603,7 +2580,7 @@ export function createStudio(container, {
     root,
     controller,
     workspaces,
-    workspaceButtons,
+    workspaceStore,
     tabButtons,
     tabListElement,
     panelsByTab,
@@ -2611,31 +2588,48 @@ export function createStudio(container, {
     getExportPanel: () => exportPanel,
     getMeshEditor: () => meshEditor,
     leaveMeshEdit: () => leaveMeshEdit(),
-    showInspectorTitle: exporting => showInspectorTitle(exporting),
+    enterMeshEdit: () => enterMeshEdit(),
+    setShading: mode => viewportShading.setMode(mode),
+    showInspectorTitle: (exporting, tabId) => showInspectorTitle(exporting, tabId),
     syncPropertyPanels: () => syncPropertyPanels(),
     requestFrame: () => requestFrame(),
-    getToolbarControls: () => ({ toolButtons, toolGroup, snapToggleButton, snapTargetButton, snapGroup, addMenuButton, seeThroughButton, shotLockedControls, gridButton }),
+    getToolbarControls: () => ({ toolButtons, toolGroup, addMenuButton, seeThroughButton, shotLockedControls, gridButton, frameGuideButton }),
     preferenceStorage,
     getFileContext: () => ({ filePath: activeFilePath, fileName: activeFileName }),
+    isTabHidden: tabId => preferences.hiddenTabs.includes(tabId),
   });
+  const visibleTabs = createVisibleTabsMenu({
+    documentReference, createElement, createIconButton, createMenuItem, tabs: inspectorTabs,
+    openWorkspaceTabs: () => workspaceTabController.openWorkspaceTabs(),
+    readHiddenTabs: () => preferences.hiddenTabs,
+    writeHiddenTabs: ids => {
+      setPreference('hiddenTabs', ids);
+      workspaceTabController.refreshTabs();
+    },
+  });
+  tabListElement.append(visibleTabs.button, visibleTabs.menu);
   const selectInspectorTab = workspaceTabController.selectInspectorTab;
+  const chooseInspectorTab = workspaceTabController.chooseInspectorTab;
   const selectWorkspace = workspaceTabController.selectWorkspace;
   const persistCurrentWorkspaceTab = workspaceTabController.persistCurrent;
   const restoreSavedWorkspaceTab = workspaceTabController.restoreForFile;
   tabButtons.forEach(button => {
-    button.addEventListener('click', () => selectInspectorTab(button.dataset.tab));
+    button.addEventListener('click', () => chooseInspectorTab(button.dataset.tab));
   });
   for (const [tab, panel] of Object.entries(panelsByTab)) {
     panel.addEventListener('beforematch', () => selectInspectorTab(tab));
   }
   wireRovingFocusFallback(tabListElement, tabButtons, {
     followFocus: true,
-    onSelect: button => selectInspectorTab(button.dataset.tab),
+    onSelect: button => chooseInspectorTab(button.dataset.tab),
   });
 
   const inspectorTitle = createElement(documentReference, 'span', { className: 'crucible-studio-dock-title' });
-  function showInspectorTitle(exporting) {
-    inspectorTitle.replaceChildren(createIcon(documentReference, exporting ? 'export' : 'settings'), createElement(documentReference, 'span', { textContent: exporting ? 'Export' : 'Properties' }));
+  // The card is named after the tab it shows (Object, Modifiers, Look, Camera), or Export while exporting.
+  function showInspectorTitle(exporting, tabId = controller.activeTab) {
+    const tab = inspectorTabs.find(candidate => candidate.id === tabId);
+    const name = exporting ? 'Export' : tab?.label ?? 'Properties';
+    inspectorTitle.replaceChildren(createIcon(documentReference, exporting ? 'export' : tab?.icon ?? 'settings'), createElement(documentReference, 'span', { textContent: name }));
   }
   showInspectorTitle(false);
   const panelsElement = createElement(documentReference, 'div', { className: 'crucible-studio-panels crucible-studio-scroll' }, ...inspectorTabs.map(tab => panelsByTab[tab.id]));
@@ -2653,8 +2647,7 @@ export function createStudio(container, {
       createElement(documentReference, 'span', { className: 'crucible-studio-spacer' }),
       propertiesMinimizeButton,
     ),
-    tabListElement,
-    panelsElement,
+    createElement(documentReference, 'div', { className: 'crucible-studio-inspector-body' }, tabListElement, panelsElement),
   );
 
   // The History panel: the edits in the order they were made, oldest at the top, so a recording reads downward. The row of the
@@ -2920,58 +2913,16 @@ export function createStudio(container, {
     }
   });
 
-  const shortcutsHeading = createElement(documentReference, 'h2', { id: 'crucible-studio-shortcuts-title', textContent: 'Studio keyboard shortcuts' });
-  shortcutsHeading.prepend(createIcon(documentReference, 'keyboard'));
-  const shortcutsCloseButton = createIconButton(documentReference, 'close', 'Close the shortcuts');
-  const shortcutsGrid = createElement(documentReference, 'div', { className: 'crucible-studio-shortcuts crucible-studio-fade-scroll' });
-  // One block per area, each with its icon and a row for every key of the active keymap, in two columns of about equal height.
-  const createShortcutGroup = group => createElement(
+  const shortcutSheet = createShortcutSheet({
     documentReference,
-    'section',
-    { className: 'crucible-studio-shortcut-group', dataset: { group: group.title } },
-    createElement(documentReference, 'h3', {}, createIcon(documentReference, group.icon), createElement(documentReference, 'span', { textContent: group.title })),
-    ...group.rows.map(({ keys, label }) => createElement(
-      documentReference,
-      'div',
-      { className: 'crucible-studio-shortcut-item' },
-      createElement(documentReference, 'span', { textContent: label }),
-      createElement(documentReference, 'span', { className: 'crucible-studio-shortcut-keys', textContent: keys }),
-    )),
-  );
-  function fillShortcutsGrid() {
-    const columnCount = sheetColumnCount(documentReference.defaultView?.innerWidth ?? 1280);
-    shortcutsDialog.dataset.columns = String(columnCount);
-    const columns = balanceSheetColumns(shortcutSheetGroups(keymap, { omittedActionIds: agentPanel ? [] : ['view.agent'], mouseMap }), columnCount);
-    shortcutsGrid.replaceChildren(...columns.map(columnGroups => createElement(
-      documentReference,
-      'div',
-      { className: 'crucible-studio-shortcut-column' },
-      ...columnGroups.map(createShortcutGroup),
-    )));
-  }
-  const shortcutsDialog = createElement(
-    documentReference,
-    'dialog',
-    { className: 'crucible-studio-shortcuts-dialog', attributes: { 'aria-labelledby': 'crucible-studio-shortcuts-title', closedby: 'any' } },
-    createElement(documentReference, 'div', { className: 'crucible-studio-shortcuts-head' }, shortcutsHeading, shortcutsCloseButton),
-    shortcutsGrid,
-  );
-  fillShortcutsGrid();
-  const syncShortcutsFade = watchScrollFades(shortcutsGrid);
-  shortcutsCloseButton.addEventListener('click', () => shortcutsDialog.close());
-  // The sheet opened from the Help menu gives the focus back to that button when it closes.
-  let shortcutsFocusTarget = null;
-  function showShortcutsSheet(returnFocusTo = null) {
-    shortcutsFocusTarget = returnFocusTo;
-    fillShortcutsGrid();
-    shortcutsDialog.showModal();
-    syncShortcutsFade();
-  }
-  shortcutsDialog.addEventListener('close', () => {
-    shortcutsDialog.returnValue = '';
-    shortcutsFocusTarget?.focus?.();
-    shortcutsFocusTarget = null;
+    createElement,
+    createIcon,
+    createIconButton,
+    getGroups: () => shortcutSheetGroups(keymap, { omittedActionIds: agentPanel ? [] : ['view.agent'], mouseMap }),
   });
+  const shortcutsDialog = shortcutSheet.dialog;
+  const fillShortcutsGrid = shortcutSheet.fill;
+  const showShortcutsSheet = shortcutSheet.show;
 
   const settings = createStudioSettings({
     documentReference,
@@ -2995,7 +2946,7 @@ export function createStudio(container, {
     },
     onOpenShortcuts: () => {
       settings.dialog.close();
-      shortcutsDialog.showModal();
+      showShortcutsSheet();
     },
     keyboard: {
       getKeymap: () => keymap,
@@ -3042,7 +2993,7 @@ export function createStudio(container, {
     if (keymapSignature() !== appliedKeymap) {
       appliedKeymap = keymapSignature();
       keymap = keymapOf();
-      mouseMap = resolveMouseMap(preferences.mouseOverrides);
+      mouseMap = resolveMouseMap(preferences.mouseOverrides, keymap.mouseMap);
       refreshKeyLabels();
     }
     settings.refreshKeyboard();
@@ -3053,13 +3004,15 @@ export function createStudio(container, {
       snapEnabled: preferences.snapEnabled,
       snapTarget: preferences.snapTarget,
       lengthUnit: preferences.lengthUnit,
+      transformOrientation: preferences.transformOrientation,
     });
-    syncSnapUi();
     applyTheme();
     applyPerformance();
     if (preferences.numberPad) numpadNotice.hide();
     if (setup.dialog.open) setup.refresh();
     root.dataset.motion = preferences.motion;
+    root.style.setProperty('--studio-chat-font-size', STUDIO_CHAT_TEXT_PIXELS[preferences.chatTextSize] + 'px');
+    globalThis.crucibleShell?.setInterfaceZoom?.(interfaceZoomOf(preferences.interfaceScale));
     root.dataset.readout = preferences.readoutVisible ? 'on' : 'off';
     root.dataset.viewWidget = preferences.viewWidgetVisible ? 'on' : 'off';
     // Floating panels lie over a scene that fills the window. Docked ones take the window's edges and the viewport
@@ -3069,16 +3022,17 @@ export function createStudio(container, {
       agentPresence.hide();
     }
     setGridVisible(preferences.gridVisible);
+    frameGuideButton.setAttribute('aria-pressed', preferences.frameGuideVisible ? 'true' : 'false');
+    controller.setFrameGuide(preferences.frameGuideVisible || viewingShot());
     showPanelSizes(preferences);
+    dockCards.showWidth(preferences);
     showPanelMinimized(sceneMinimizeButton, 'outlinerMinimized', 'Scene', preferences.sceneMinimized);
     showPanelMinimized(propertiesMinimizeButton, 'inspectorMinimized', 'Properties', preferences.propertiesMinimized || Boolean(agentPanel?.holdsRoom));
     showPanelMinimized(historyMinimizeButton, 'historyMinimized', 'History', preferences.historyMinimized);
     refitHistoryList();
     agentPanel?.syncCard();
-    for (const [name, control] of settings.controls) {
-      if (STUDIO_PREFERENCE_CHOICES[name]) control.value = String(preferences[name]);
-      else control.checked = preferences[name];
-    }
+    settings.showPreferences(preferences);
+    viewportBars.sync();
   }
 
   // Every place that names a key, written again for the keymap now in force: menu rows, tooltips, the shortcuts dialog and the hint bar.
@@ -3208,6 +3162,7 @@ export function createStudio(container, {
     readPreferences: () => preferences,
     changePreferences: setPreferences,
   });
+  createPanelRail({ documentReference, createElement, createIconButton, sideColumn, outlinerDock, inspectorTabList: tabListElement, readPreferences: () => preferences, changePreferences: setPreferences });
 
   function showPanelMinimized(button, datasetName, panelName, minimized) {
     root.dataset[datasetName] = minimized ? 'true' : 'false';
@@ -3219,7 +3174,9 @@ export function createStudio(container, {
   setHistoryShown(preferences.historyVisible, { remember: false });
   agentPanel?.mount(sideColumn);
   applyPreferences();
-  root.append(viewportElement, menubarElement, toolbarElement, sideColumn, bottomElement, fileInput, importInput, recipeDialog, shortcutsDialog, settingsDialog, setup.dialog);
+  root.append(viewportElement, menubarElement, toolbarElement, dockCards.leftColumn, sideColumn, bottomElement, fileInput, importInput, recipeDialog, shortcutsDialog, settingsDialog, setup.dialog);
+  // A host script in an isolated world hands its cards over through the shared DOM (see adoptDockCardElements).
+  const stopWatchingDockCards = watchForDockCardElements(documentReference.body ?? root, dockCards.adoptDockCardElements);
   container.append(root);
 
   function syncWatchNote() {
@@ -3297,28 +3254,33 @@ export function createStudio(container, {
   // Measured only after a change: the bounds walk every vertex of the selection.
   function describeSelection() {
     const described = describeSelectedObject();
-    return described !== '' && meshEditor?.active ? `Edit ${MESH_MODE_PLURALS[meshEditor.mode]}, ${described}` : described;
+    return described.length > 0 && meshEditor?.active ? [`Edit ${MESH_MODE_PLURALS[meshEditor.mode]}`, ...described] : described;
   }
 
   function describeSelectedObject() {
     const selectedId = controller.selectedNodeId;
     const bounds = selectedId ? controller.nodeBounds(selectedId) : null;
     if (!bounds) {
-      return '';
+      return [];
     }
     const selectedNode = controller.exportRecipe().nodes.find(node => node.id === selectedId);
-    return `${selectedNode?.label ?? selectedId} · ${describeBounds(bounds, preferences.lengthUnit)}`;
+    return [selectedNode?.label ?? selectedId, describeBounds(bounds, preferences.lengthUnit)];
+  }
+
+  // One fact a line: the readout has no separators to read past.
+  function showReadoutLines(element, lines) {
+    element.replaceChildren(...lines.map(line => createElement(documentReference, 'span', { className: 'crucible-studio-readout-line', textContent: line })));
   }
 
   function syncViewportAids() {
     const camera = controller.viewCamera;
     viewWidget.update(camera);
     const gridStep = viewportGridLayout(camera, controller.viewportHeight, { sizeForEye: camera.projection !== 'orthographic' }).step;
-    readoutCamera.textContent = gridVisible ? `${describeCamera(camera)} · Grid ${describeGridStep(gridStep)}` : describeCamera(camera);
+    showReadoutLines(readoutCamera, [...describeCamera(camera, controller.axisViewName), ...(gridVisible ? [`Grid ${describeGridStep(gridStep)}`] : [])]);
     if (controller.activeTab === 'export') syncExportFacts();
     if (selectionReadoutStale) {
       selectionReadoutStale = false;
-      readoutSelection.textContent = describeSelection();
+      showReadoutLines(readoutSelection, describeSelection());
     }
   }
 
@@ -3366,7 +3328,7 @@ export function createStudio(container, {
     // A host or a watched-file reload does not ask first: the scene it replaces stays one undo step away, and this says so.
     const replacedUnsavedChanges = isDirty && recordUndo;
     await prepareRecipe(parsed);
-    controller.loadRecipe(parsed, { recordUndo });
+    controller.loadRecipe(parsed, { recordUndo, label: madeByAgent ? `${agentLabel} edit` : undefined });
     if (madeByAgent) {
       showAgentEdit({ name: agentLabel, ...diffRecipeNodes(recipeBefore, controller.exportRecipe()) });
     } else {
@@ -3742,11 +3704,17 @@ export function createStudio(container, {
     exportPanel.showResult(kindId, { ok: false, text: error.message });
   }
 
+  // The saved still is drawn at the scene's output size (Render ▸ Output), not at the size of the viewport.
+  function captureOutputStill() {
+    const output = sceneOutputOf({ output: controller.scene.output });
+    return drawAtOutputSize({ canvas, controller, renderer, output, draw: () => ({ dataUrl: capturePngDataUrl(), width: canvas.width, height: canvas.height }) });
+  }
+
   exportPanel.onAction('image', async () => {
     try {
-      const dataUrl = capturePngDataUrl();
+      const { dataUrl, width, height } = captureOutputStill();
       const baseName = activeFileName.replace(/\.(scene\.)?json$/i, '') || 'crucible-render';
-      const detail = [`${canvas.width} × ${canvas.height}`, formatFileSize(dataUrlByteLength(dataUrl))];
+      const detail = [`${width} × ${height}`, formatFileSize(dataUrlByteLength(dataUrl))];
       if (desktop?.savePng) {
         const response = await desktop.savePng({ dataUrl, suggestedName: `${baseName}.png` });
         if (!response?.canceled) {
@@ -3883,17 +3851,17 @@ export function createStudio(container, {
     }
   }
 
+  const shownShading = () => (drawingTheShot() ? 'rendered' : viewportShading.currentMode());
+  const throughPicker = createThroughPicker();
+  const readSelectedParts = createSelectedPartsReader();
   // The grid is drawn with the scene so objects hide it, but it is never part of the scene: not picked, saved or exported.
   function partsToDraw() {
-    const sceneParts = meshEditor?.active ? meshEditor.partsToDraw(controller.scene.parts) : controller.scene.parts;
+    const editedParts = meshEditor?.active ? meshEditor.partsToDraw(controller.scene.parts) : controller.scene.parts;
+    const sceneParts = shadingPartsFor(editedParts, shownShading(), seeThrough);
     if (!gridVisible || drawingTheShot()) {
       return sceneParts;
     }
-    gridParts ??= buildGridParts();
-    gridPartsByName ??= new Map(gridParts.map(part => [part.name, part]));
-    const camera = controller.viewCamera;
-    placeGridParts(gridPartsByName, viewportGridLayout(camera, controller.viewportHeight));
-    return [...sceneParts, ...gridParts];
+    return [...sceneParts, ...gridPartsKeeper.placedFor(controller.viewCamera, controller.viewportHeight)];
   }
 
   // F flies the camera to the framed object instead of jumping there, so the eye can follow where the view went. The
@@ -3904,56 +3872,43 @@ export function createStudio(container, {
     return preferences.motion === 'reduced' || (typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   }
 
+  const cameraFlight = createCameraFlight({ controller, motionIsReduced });
+
   function stopFlight() {
-    if (flightHandle) {
-      cancelAnimationFrame(flightHandle);
-      flightHandle = 0;
-    }
+    cameraFlight.stop();
   }
 
   function flyToSelection() {
-    stopFlight();
-    if (motionIsReduced() || typeof requestAnimationFrame !== 'function') {
-      controller.frameSelection();
-      return;
-    }
+    cameraFlight.fly(controller.frameSelectionPose());
+  }
+
+  // A view along an axis turns there quickly and lands as one undo step.
+  function flyToView(preset) {
+    const onArrive = () => controller.setCameraViewPreset(preset);
+    cameraFlight.fly(controller.cameraViewPresetPose(preset), { milliseconds: CAMERA_FLIGHT.viewTurnMilliseconds, onArrive });
+    announce(`${preset[0].toUpperCase()}${preset.slice(1)} view`);
+  }
+
+  // A light or the sun out of view: the view keeps its angle and distance and slides over to look at the mark.
+  function flyToSceneObject(object) {
+    const target = object && sceneObjectMarkPosition(object, controller);
+    if (!target) return;
     const camera = controller.viewCamera;
-    const from = { eye: [...camera.eye], target: [...camera.target], orthoScale: camera.orthoScale ?? 4 };
-    const flownScene = controller.scene;
-    const cameraSignature = () => `${controller.viewCamera.eye}|${controller.viewCamera.target}`;
-    let lastSignature = cameraSignature();
-    const to = controller.frameSelectionPose();
-    const mix = (start, end, progress) => start.map((value, axis) => value + (end[axis] - value) * progress);
-    let startTime = null;
-    const step = timestamp => {
-      if (controller.scene !== flownScene || cameraSignature() !== lastSignature) {
-        flightHandle = 0;
-        return;
-      }
-      startTime ??= timestamp;
-      const elapsed = Math.min(1, (timestamp - startTime) / FLIGHT_MILLISECONDS);
-      const progress = 1 - (1 - elapsed) ** 3;
-      const patch = elapsed === 1 ? to : { eye: mix(from.eye, to.eye, progress), target: mix(from.target, to.target, progress) };
-      if (elapsed < 1 && to.orthoScale !== undefined) {
-        patch.orthoScale = from.orthoScale + (to.orthoScale - from.orthoScale) * progress;
-      }
-      controller.moveViewportCamera(patch);
-      lastSignature = cameraSignature();
-      flightHandle = elapsed < 1 ? requestAnimationFrame(step) : 0;
-    };
-    flightHandle = requestAnimationFrame(step);
+    const eye = target.map((value, axis) => value + camera.eye[axis] - camera.target[axis]);
+    cameraFlight.fly({ eye, target });
   }
 
   function syncRendererParts(activeRenderer) {
-    const topology = `${controller.scene.topologyRevision}|${gridVisible && !drawingTheShot()}|${meshEditor?.active ? meshEditor.viewKey : ''}`;
+    const topology = `${controller.scene.topologyRevision}|${gridVisible && !drawingTheShot()}|${meshEditor?.active ? meshEditor.viewKey : ''}|${shadingPartsKey(shownShading(), seeThrough)}`;
     const revisionKey = `${controller.motionTime}|${controller.scene.motionTime}`;
     const parts = partsToDraw();
+    const floor = floorForViewport(activeRenderer.groundPart, controller.viewCamera, gridVisible && !drawingTheShot(), shownShading() !== 'rendered');
     if (partSync.needsReplace(controller.scene, topology)) {
       partSync.replace(activeRenderer, controller.scene, topology, revisionKey, parts);
       return activeRenderer;
     }
     try {
-      partSync.update(activeRenderer, revisionKey, parts);
+      partSync.update(activeRenderer, revisionKey, [...parts, ...floor]);
       return activeRenderer;
     } catch (error) {
       if (error instanceof ProgramNotReady) {
@@ -4006,8 +3961,12 @@ export function createStudio(container, {
   }
 
   function drawSceneFrame() {
+    controller.setFrameGuide(preferences.frameGuideVisible || viewingShot());
+    placeFrameGuide(exportFrameGuide, controller.frameGuideRect);
     const activeRenderer = syncPartsWithoutStall(ensureRenderer());
-    const { environment, effects, passScene } = applyViewportLook(activeRenderer, controller.scene, root.dataset.workspace, drawingTheShot());
+    const shadingMode = viewportShading.currentMode();
+    syncSeeThroughToShading(shownShading());
+    const { environment, effects, passScene } = applyViewportLook(activeRenderer, controller.scene, shadingMode, drawingTheShot());
     const shadow = fitAgentShadow(controller.scene.shadow, controller.scene.parts);
     const shadowKey = JSON.stringify([environment.lightDirection, shadow]);
     if (renderedShadowKey !== shadowKey) {
@@ -4022,15 +3981,16 @@ export function createStudio(container, {
     activeRenderer.environment = frameEnvironment;
     // A still is the scene's own shot, so it keeps the animated camera even while the viewport looks around freely.
     const frameCamera = drawingTheShot() ? controller.scene.camera : controller.viewCamera;
-    renderWithPostPasses(activeRenderer, passScene, {
+    viewportShading.drawFrame(drawingTheShot() ? 'rendered' : shadingMode, () => renderWithPostPasses(activeRenderer, passScene, {
       ...frameCamera,
+      frameFit: controller.viewFrameFit,
       ...(drawingTheShot() ? {} : viewportClipPlanes(frameCamera)),
       environment: frameEnvironment,
       effects,
       exposure: effects.exposure,
       time: controller.motionTime,
       lines: environment.lines,
-    });
+    }), support => support.drawSceneEdges(activeRenderer, controller.scene.parts, readSelectedParts(controller.scene, controller.selectedNodeIds)));
   }
 
   // A pass that fails to compile is refused and the frame is drawn again without it, so one bad pass never pauses the picture.
@@ -4239,7 +4199,7 @@ export function createStudio(container, {
     select();
     if (!controller.selectedNodeId) return;
     if (tabBefore === 'camera') selectInspectorTab('node');
-    else if (leftSceneObject && tabBefore === 'look') selectInspectorTab('material');
+    else if (leftSceneObject && tabBefore === 'look') selectInspectorTab('node');
   }
 
   function selectAllNodes() {
@@ -4649,7 +4609,7 @@ export function createStudio(container, {
 
   function syncUi() {
     const recipe = controller.exportRecipe();
-    toolButtons.forEach(button => button.setAttribute('aria-pressed', button.dataset.tool === controller.tool ? 'true' : 'false'));
+    showToolPressed();
     const editingMesh = Boolean(meshEditor?.active);
     const sculptingMesh = Boolean(sculptMode?.active);
     root.dataset.meshEdit = editingMesh ? 'true' : 'false';
@@ -4657,6 +4617,7 @@ export function createStudio(container, {
     sculptBar?.sync();
     meshModeGroup.hidden = !editingMesh;
     proportionalButton.setAttribute('aria-pressed', editingMesh && meshEditor.proportional?.enabled ? 'true' : 'false');
+    viewportBars.sync();
     const meshMode = editingMesh ? meshEditor.mode : null;
     if (meshMode !== shownMeshMode) {
       shownMeshMode = meshMode;
@@ -4728,9 +4689,9 @@ export function createStudio(container, {
     setupButtons.forEach(button => button.setAttribute('aria-pressed', button.dataset.setup === activeSetup ? 'true' : 'false'));
     viewTransformSelect.value = environment.viewTransform ?? 'aces';
 
-    const camera = controller.scene.camera;
+    const camera = controller.viewCamera;
     const isOrthographic = camera.projection === 'orthographic';
-    projectionPillButton.textContent = isOrthographic ? 'Orthographic' : 'Perspective';
+    projectionPillButton.textContent = [controller.axisViewName, isOrthographic ? 'Orthographic' : 'Perspective'].filter(Boolean).join(', ');
     // The pill names the projection in use, so it is always the active chip of its row.
     projectionPillButton.setAttribute('aria-pressed', 'true');
     const activeViewChip = matchingViewChip(camera);
@@ -4794,7 +4755,8 @@ export function createStudio(container, {
 
   function syncExportFacts() {
     const scene = controller.scene;
-    exportPanel.showFacts('image', [{ frame: [canvas.width, canvas.height] }, { text: `${canvas.width} × ${canvas.height}` }]);
+    const output = sceneOutputOf({ output: scene.output });
+    exportPanel.showFacts('image', [{ frame: [output.width, output.height] }, { text: `${output.width} × ${output.height}` }]);
     const sceneKey = currentSceneKey();
     if (exportFactsSceneKey === sceneKey) return;
     exportFactsSceneKey = sceneKey;
@@ -4826,6 +4788,9 @@ export function createStudio(container, {
   function syncLookPanels() {
     lightPanel.sync();
     effectsPanel.sync();
+    shadowPanel.sync();
+    qualityPanel.sync();
+    outputPanel.sync();
     const lightSelected = selectedLightKey() !== null;
     for (const panel of scenePanels) {
       panel.element.hidden = lightSelected;
@@ -4885,10 +4850,11 @@ export function createStudio(container, {
 
   function onModalPointerMove(event) {
     const coordinates = localCoordinates(event);
-    modalTransform.lastX = coordinates.x;
-    modalTransform.lastY = coordinates.y;
+    const point = modalTransform.precisePointer.follow(coordinates.x, coordinates.y, event.shiftKey);
+    modalTransform.lastX = point.x;
+    modalTransform.lastY = point.y;
     modalTransform.ctrlKey = event.ctrlKey;
-    controller.updateGizmoDrag(coordinates.x, coordinates.y, { ctrlKey: event.ctrlKey });
+    controller.updateGizmoDrag(point.x, point.y, { ctrlKey: event.ctrlKey });
   }
 
   // Ctrl held or let go flips snapping for the move in hand at once, without waiting for the pointer to move.
@@ -4963,6 +4929,7 @@ export function createStudio(container, {
       lastX: viewportPointer.x,
       lastY: viewportPointer.y,
       ctrlKey: false,
+      precisePointer: createPrecisePointer(viewportPointer.x, viewportPointer.y),
     };
     root.dataset.modal = tool;
     try {
@@ -5113,11 +5080,15 @@ export function createStudio(container, {
 
   gizmoSvg.addEventListener('pointerdown', event => {
     const axis = event.target?.getAttribute?.('data-gizmo-axis');
-    if (!axis || (event.button ?? 0) !== 0 || event.shiftKey || event.altKey) return;
+    if (!axis || (event.button ?? 0) !== 0) return;
+    // Alt drags a copy off the selection, unless the keymap gives Alt with the left button to the camera.
+    const dragsCopy = event.altKey && !meshEditor?.active && findMouseNavigation(keymap, { button: 0, altKey: true }) === null;
+    if (event.altKey && !dragsCopy) return;
     event.preventDefault();
     event.stopPropagation();
     const coordinates = localCoordinates(event);
     gizmoSvg.dataset.hoverAxis = axis;
+    if (dragsCopy) duplicateSelection({ inPlace: true });
     try {
       controller.beginGizmoDrag(axis, coordinates.x, coordinates.y);
     } catch (error) {
@@ -5126,7 +5097,7 @@ export function createStudio(container, {
       announceError(error.message);
       return;
     }
-    pointerState = { mode: 'gizmo', pointerId: event.pointerId, lastX: coordinates.x, lastY: coordinates.y, ctrlKey: event.ctrlKey };
+    pointerState = { mode: 'gizmo', pointerId: event.pointerId, lastX: coordinates.x, lastY: coordinates.y, ctrlKey: event.ctrlKey, precisePointer: createPrecisePointer(coordinates.x, coordinates.y) };
     viewportElement.setPointerCapture?.(event.pointerId);
   });
 
@@ -5146,6 +5117,14 @@ export function createStudio(container, {
 
   // A press on a light, the sun or a reach handle selects it and starts its drag when allowed.
   gizmoSvg.addEventListener('pointerdown', event => {
+    const edgeKey = event.target?.hasAttribute?.('data-edge-pointer') ? event.target.getAttribute('data-scene-object') : null;
+    if (edgeKey && (event.button ?? 0) === 0 && !event.shiftKey && !event.altKey) {
+      event.preventDefault();
+      event.stopPropagation();
+      selectSceneObjectAndShowItsPanel(edgeKey);
+      flyToSceneObject(controller.listSceneObjects().find(candidate => candidate.key === edgeKey));
+      return;
+    }
     const dragState = handleSceneObjectPointerDown(controller, event, localCoordinates(event), selectSceneObjectAndShowItsPanel, announceError);
     if (!dragState) return;
     pointerState = dragState;
@@ -5166,10 +5145,11 @@ export function createStudio(container, {
     if (!pointerState) return;
     const coordinates = localCoordinates(event);
     if (pointerState.mode === 'gizmo') {
-      pointerState.lastX = coordinates.x;
-      pointerState.lastY = coordinates.y;
+      const point = pointerState.precisePointer.follow(coordinates.x, coordinates.y, event.shiftKey);
+      pointerState.lastX = point.x;
+      pointerState.lastY = point.y;
       pointerState.ctrlKey = event.ctrlKey;
-      controller.updateGizmoDrag(coordinates.x, coordinates.y, { ctrlKey: event.ctrlKey });
+      controller.updateGizmoDrag(point.x, point.y, { ctrlKey: event.ctrlKey });
       return;
     }
     if (pointerState.mode === 'light') {
@@ -5187,7 +5167,8 @@ export function createStudio(container, {
     documentReference,
     viewportElement,
     controller,
-    getMouseMap: () => mouseMap,
+    getMouseMap: () => mouseMap, getWheelMap: () => keymap.wheelMap, getZoomDirection: () => preferences.zoomDirection, scrubInput,
+    selectInMeshEditor: ({ left, top, right, bottom }, additive) => Boolean(meshEditor?.active) && (meshEditor.selectInRectangle(left, top, right, bottom, { additive }), updateMeshSelectionView(), true),
     isConnected: () => root.isConnected,
     isInputBlocked: () => anyDialogIsOpen() || Boolean(modalTransform),
     getViewportPointer: () => viewportPointer,
@@ -5217,7 +5198,7 @@ export function createStudio(container, {
       controller.endGizmoDrag();
       return;
     }
-    if (!finished.moved && mouseInput.runClickAction(event)) return;
+    if (mouseInput.finishBoxSelect(finished, event) || (!finished.moved && mouseInput.runClickAction(event))) return;
     if (!finished.moved && !finished.keymapNavigation) {
       const coordinates = localCoordinates(event);
       if (meshEditor?.active) {
@@ -5236,7 +5217,7 @@ export function createStudio(container, {
       } else {
         // Shift or Ctrl (Command) with a left click adds the object under the pointer to the selection, or takes it out.
         const mode = (event.button ?? 0) === 0 && (event.shiftKey || event.ctrlKey || event.metaKey) ? 'toggle' : 'replace';
-        selectNodeAndShowItsPanel(() => (event.button === 2 ? selectForContextMenu(controller, coordinates.x, coordinates.y) : controller.pickAt(coordinates.x, coordinates.y, { mode })));
+        selectNodeAndShowItsPanel(() => (event.button === 2 ? selectForContextMenu(controller, coordinates.x, coordinates.y) : controller.pickAt(coordinates.x, coordinates.y, { mode, through: (seeThrough && seeThroughWorksIn(shownShading())) || shownShading() === 'wireframe' ? throughPicker : null })));
         if (event.button === 2) viewportMenuOpening.openAfterRelease(event);
       }
     }
@@ -5273,8 +5254,7 @@ export function createStudio(container, {
       meshEditor.proportional.resize(event.deltaY < 0 ? 1 : -1);
       return;
     }
-    stopFlight();
-    controller.orbitCamera({ zoomScale: 1 + Math.max(-0.35, Math.min(0.35, event.deltaY * 0.0012 * (preferences.zoomDirection === 'inverted' ? -1 : 1))) });
+    mouseInput.handleWheel(event);
   }, { passive: false });
 
   viewportElement.addEventListener('dragover', event => {
@@ -5317,9 +5297,9 @@ export function createStudio(container, {
     announce(copyCount > 1 ? `Duplicated ${copyCount} objects` : `Duplicated to ${activeCopy.label}`);
   }
 
-  function duplicateSelection() {
+  function duplicateSelection(options) {
     if (controller.selectedNodeId) {
-      const cloned = controller.duplicateSelected();
+      const cloned = controller.duplicateSelected(options);
       announceDuplicated(cloned);
     }
   }
@@ -5369,9 +5349,9 @@ export function createStudio(container, {
       });
       proportionalPopover = createProportionalPopover({ documentReference, settings: proportional, popoverId: PROPORTIONAL_POPOVER_ID });
       root.append(proportionalPopover.popover);
-      bindPopoverAnchor(proportionalMenuButton, proportionalPopover.popover, { beside: true });
+      bindPopoverAnchor(() => viewportBars.proportionalAnchor, proportionalPopover.popover, { beside: () => viewportBars.proportionalAnchor === proportionalMenuButton });
       meshEditor = createMeshEditor({ controller, announce, getRenderer: () => renderer, proportional });
-      meshEditor.setSeeThrough(seeThrough);
+      meshEditor.setSeeThrough(seeThrough && seeThroughWorksIn(shownShading()));
       faceToolInput = createFaceToolInput({ documentReference, editor: meshEditor, localCoordinates, onChange: updateMeshSelectionView });
       return meshEditor;
     });
@@ -5725,7 +5705,8 @@ export function createStudio(container, {
   }
 
   // In edit mode these keys of the normal context still work; every other one would act on the whole object.
-  const MESH_EDIT_PASS_THROUGH = new Set(['edit.undo', 'edit.redo', 'file.open', 'file.save', 'file.saveAs', 'settings.open', 'help.shortcuts', 'snap.toggle', 'tool.translate', 'view.frame', 'view.front', 'view.right', 'view.top', 'view.projection', 'view.properties', 'view.agent', 'view.seeThrough']);
+  const MESH_EDIT_PASS_THROUGH = new Set(['edit.undo', 'edit.redo', 'file.open', 'file.save', 'file.saveAs', 'settings.open', 'help.shortcuts', 'snap.toggle', 'tool.translate', 'view.frame', 'view.front', 'view.right', 'view.back', 'view.left', 'view.top', 'view.projection', 'view.properties', 'view.agent', 'view.seeThrough', 'view.shadingMenu', 'view.wireframe', 'view.grid', 'view.toolStrip']);
+  const inputMethodGuard = createInputMethodGuard();
   const preventDefaultThen = action => event => {
     event.preventDefault();
     action(event);
@@ -5845,7 +5826,8 @@ export function createStudio(container, {
     'edit.delete': event => {
       if (!controller.selectedNodeId && !selectedObjectIsDeletable()) return;
       event.preventDefault();
-      deleteSelection();
+      if (event.key === 'Backspace') inputMethodGuard.deleteAfterBackspace(() => deleteSelection());
+      else deleteSelection();
     },
     'edit.rename': preventDefaultThen(() => renameActiveObject({ byKeyboard: true })),
     'edit.deselect': () => {
@@ -5874,6 +5856,10 @@ export function createStudio(container, {
     'view.frame': () => flyToSelection(),
     'view.projection': () => controller.toggleCameraProjection(),
     'view.seeThrough': preventDefaultThen(() => seeThroughButton.click()),
+    'view.shadingMenu': preventDefaultThen(() => viewportShading.openChooser(viewportPointer)),
+    'view.wireframe': preventDefaultThen(() => viewportShading.toggleWireframe()),
+    'view.grid': preventDefaultThen(() => gridButton.click()),
+    'view.toolStrip': preventDefaultThen(() => announce(viewportBars.toggleToolStrip() ? 'Tool strip shown' : 'Tool strip hidden')),
     'view.properties': preventDefaultThen(() => setInspectorCollapsed(root.dataset.inspectorCollapsed !== 'true')),
     'view.agent': event => {
       if (!agentPanel) return;
@@ -5914,10 +5900,7 @@ export function createStudio(container, {
     };
   }
   for (const [actionId, viewPreset] of Object.entries(VIEW_PRESET_BY_ACTION)) {
-    keyHandlers[actionId] = () => {
-      controller.setCameraViewPreset(viewPreset);
-      announce(`${viewPreset[0].toUpperCase()}${viewPreset.slice(1)} view`);
-    };
+    keyHandlers[actionId] = () => flyToView(viewPreset);
   }
 
   function anyDialogIsOpen() {
@@ -5926,7 +5909,7 @@ export function createStudio(container, {
 
   const onWindowKeyDown = async event => {
     if (!root.isConnected) return;
-    if (faceToolInput?.handleKey(event)) return;
+    if (faceToolInput?.handleKey(event) || viewportShading.handleKey(event) || handleWorkspaceKey(event)) return;
     if (modalTransform) {
       handleModalKey(event);
       return;
@@ -5982,6 +5965,8 @@ export function createStudio(container, {
   // One keydown listener serves both, so the page keeps the single listener it always had.
   const onKeyDown = event => {
     blockPageSelectAll(event);
+    if (inputMethodGuard.isComposing(event)) return;
+    inputMethodGuard.noteKey(event);
     if (!isModifierKey(event.key)) root.dataset.input = 'keyboard';
     if (event.key === 'Control' && !event.repeat) replayDragWithCtrl(true);
     if (mouseInput.holdSpaceForPan(event)) return;
@@ -6112,6 +6097,7 @@ export function createStudio(container, {
 
   handleChange = detail => {
     bakeMark.show(controller.bakePending);
+    agentContext.syncSelection();
     // The deferred near-coplanar search settled (#2905): the parts to draw changed with no edit, so the idle viewport redraws once.
     if (detail.kind === 'flush') {
       requestFrame();
@@ -6161,6 +6147,7 @@ export function createStudio(container, {
   if (typeof ResizeObserver === 'function') {
     resizeObserver = new ResizeObserver(() => {
       syncCompactLayout();
+      reclampBars(viewportElement);
       agentPanel?.syncRoom();
       refitHistoryList();
       refitTreeToWholeRows();
@@ -6233,6 +6220,7 @@ export function createStudio(container, {
     setTool: tool => controller.setTool(tool),
     get activeWorkspace() { return root.dataset.workspace; },
     setWorkspace: (workspace, tab) => selectWorkspace(workspace, tab),
+    addDockCard: options => dockCards.addDockCard(options),
     setActiveTab: tab => selectInspectorTab(tab),
     pickAt: (pixelX, pixelY, options) => controller.pickAt(pixelX, pixelY, options),
     selectNodes: (nodeIds, options) => controller.selectNodes(nodeIds, options),
@@ -6270,10 +6258,11 @@ export function createStudio(container, {
       clearTimeout(awaitedProgramTimer);
       agentPresence.dispose();
       agentPanel?.dispose();
+      stopWatchingDockCards();
       tooltip.dispose();
       settings.dispose();
       systemSchemeQuery?.removeEventListener?.('change', onSystemSchemeChange);
-      if (frameHandle) cancelAnimationFrame(frameHandle);
+      if (frameHandle) globalThis.cancelAnimationFrame?.(frameHandle);
       stopFlight();
       finishModalTransform(false);
       stopWatchingCircleFocus();
@@ -6282,6 +6271,10 @@ export function createStudio(container, {
       documentReference.removeEventListener('click', onModalClick, true);
       documentReference.removeEventListener('pointerdown', onAnyPointerDown, true);
       documentReference.removeEventListener('keydown', onKeyDown);
+      stopWatchingCanvasFocus();
+      stopNumberScrub();
+      stopRangeSliders();
+      inputMethodGuard.dispose();
       documentReference.removeEventListener('keyup', onKeyUp);
       documentReference.defaultView?.removeEventListener?.('blur', onWindowBlur);
       mouseInput.dispose();
@@ -6292,6 +6285,8 @@ export function createStudio(container, {
       stopWatchingBeforeUnload();
       stopWatchingContextLoss();
       stopWatchingDiagnostics();
+      viewportBars.dispose();
+      viewportShading.dispose();
       pausedNotice.hide();
       documentReference.fonts?.removeEventListener?.('loadingdone', refitTreeToWholeRows);
       documentReference.defaultView?.removeEventListener?.('resize', refitTreeToWholeRows);

@@ -1,0 +1,1 @@
+- Studio number fields show their step arrows as buttons under the pointer (a pad, full ink and the hand cursor) and never show the browser's up and down spinner. (#3702)

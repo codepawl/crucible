@@ -4,6 +4,8 @@ import { leadWithActionIcon } from './studio-icons.js';
 export const NUMPAD_VIEW_BINDINGS = Object.freeze({
   'view.front': Object.freeze({ code: 'Numpad1' }),
   'view.right': Object.freeze({ code: 'Numpad3' }),
+  'view.back': Object.freeze({ code: 'Numpad1', ctrl: true }),
+  'view.left': Object.freeze({ code: 'Numpad3', ctrl: true }),
   'view.top': Object.freeze({ code: 'Numpad7' }),
   'view.projection': Object.freeze({ code: 'Numpad5' }),
 });

@@ -71,14 +71,16 @@ const DOC_ROW_LABELS = { 'tool.translate': 'Move', 'tool.rotate': 'Rotate', 'too
 const labelsOf =(keymap, actionId) => keymap.actions.find(item => item.id === actionId).bindings.map(formatBinding);
 
 test('every preset resolves with no two actions on one key, and the default preset is the default keymap', () => {
-  assert.deepEqual(KEYMAP_PRESET_IDS, ['crucible', 'maya', 'cinema4d']);
-  assert.equal(KEYMAP_PRESETS.crucible.label, 'Blender');
+  assert.deepEqual(KEYMAP_PRESET_IDS, ['crucible', 'blender', 'maya', 'cinema4d']);
+  assert.equal(KEYMAP_PRESETS.crucible.label, 'Crucible');
+  assert.equal(KEYMAP_PRESETS.blender.label, 'Blender');
+  assert.deepEqual(resolveKeymapPreset('blender').actions, defaults.actions, 'Blender has the default keys');
   for (const presetId of KEYMAP_PRESET_IDS) {
     const keymap = resolveKeymapPreset(presetId);
     assert.deepEqual(findKeymapConflicts(keymap.actions), [], presetId);
   }
   assert.deepEqual(resolveKeymapPreset('crucible').actions, defaults.actions);
-  assert.throws(() => resolveKeymapPreset('zbrush'), /Unknown keymap preset "zbrush": pass one of crucible, maya, cinema4d/);
+  assert.throws(() => resolveKeymapPreset('zbrush'), /Unknown keymap preset "zbrush": pass one of crucible, blender, maya, cinema4d/);
 });
 
 test('every action is bound in the default keymap and no preset leaves one without a key', () => {

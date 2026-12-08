@@ -4,6 +4,8 @@
 // A binding is `{ key | code, ctrl?, shift?, alt? }`. `ctrl` means Ctrl or Command. A modifier left out must be up,
 // except `shift`: left out it is not looked at, because plain keys such as H or ? also work with Shift held.
 import { NUMPAD_FRAME_BINDINGS, NUMPAD_VIEW_BINDINGS } from './studio-numpad.js';
+import { DEFAULT_MOUSE_MAP } from './studio-mouse-map.js';
+import { MOUSE_PRESETS, ZOOM_ONLY_WHEEL } from './studio-mouse-presets.js';
 
 // `mesh` is edit mode: it is looked up before `normal`, which then only answers the keys studio.js lets through.
 export const KEYMAP_CONTEXTS = Object.freeze(['normal', 'modal', 'mesh']);
@@ -45,16 +47,24 @@ export const DEFAULT_KEYMAP_ACTIONS = Object.freeze([
   action('edit.resetRotation', 'Reset rotation', 'Edit', 'normal', binding('r', { alt: true })),
   action('edit.resetScale', 'Reset scale', 'Edit', 'normal', binding('s', { alt: true })),
   action('edit.undo', 'Undo', 'Edit', 'normal', binding('z', { ctrl: true, shift: false })),
-  action('edit.redo', 'Redo', 'Edit', 'normal', binding('z', { ctrl: true, shift: true })),
+  action('edit.redo', 'Redo', 'Edit', 'normal', binding('z', { ctrl: true, shift: true }), binding('y', { ctrl: true })),
   action('view.frame', 'Frame the selection', 'View', 'normal', binding('f'), binding('.')),
   action('view.front', 'Front view', 'View', 'normal', binding('1')),
   action('view.right', 'Right view', 'View', 'normal', binding('3')),
+  // Back and Left sit on Shift+1 and Shift+3 by code: Ctrl+1 and Ctrl+3 switch browser tabs and no page can take them.
+  action('view.back', 'Back view', 'View', 'normal', { code: 'Digit1', shift: true }),
+  action('view.left', 'Left view', 'View', 'normal', { code: 'Digit3', shift: true }),
   action('view.top', 'Top view', 'View', 'normal', binding('7')),
   action('view.projection', 'Perspective or orthographic', 'View', 'normal', binding('5')),
   action('view.properties', 'Show or hide Properties', 'View', 'normal', binding('n')),
   // By code, because Option+M types a letter of its own on a Mac. Only a host that offers an agent chat gives it an effect.
   action('view.agent', 'Show or hide Agent', 'View', 'normal', { code: 'KeyM', alt: true }),
-  action('view.seeThrough', 'See through the surface', 'View', 'normal', { code: 'KeyZ', alt: true }),
+  action('view.seeThrough', 'See through the surface', 'View', 'normal', { code: 'KeyZ', alt: true, shift: false }),
+  // Z is the shading pie, Shift+Z flips Wireframe, Shift+Alt+Z the grid. Alt+Z keeps See through.
+  action('view.shadingMenu', 'Choose the shading', 'View', 'normal', binding('z', { shift: false })),
+  action('view.wireframe', 'Wireframe on or off', 'View', 'normal', binding('z', { shift: true })),
+  action('view.grid', 'Show or hide the grid', 'View', 'normal', { code: 'KeyZ', alt: true, shift: true }),
+  action('view.toolStrip', 'Show or hide the tool strip', 'View', 'normal', { code: 'KeyT', alt: true }),
   action('animate.keyframe', 'Insert a keyframe', 'Animate', 'normal', binding('i'), binding('k')),
   action('animate.play', 'Play', 'Animate', 'normal', binding(' ')),
   // Shift left up: Shift+Tab is the snapping key.
@@ -118,6 +128,8 @@ export const SHORTCUT_ROWS = Object.freeze([
   Object.freeze({ keys: 'Click or {modal.place} / {modal.cancel}', label: 'While holding: place / put back' }),
   Object.freeze({ keys: '{snap.toggle}', label: 'Snapping on or off' }),
   Object.freeze({ keys: 'Ctrl + drag', label: 'Flip snapping while dragging' }),
+  Object.freeze({ keys: 'Shift + drag', label: 'Move, turn or scale finely' }),
+  Object.freeze({ keys: 'Alt + drag a handle', label: 'Drag a copy' }),
   Object.freeze({ keys: '{add.open}', label: 'Add an object or a light' }),
   Object.freeze({ keys: '{edit.copy} / {edit.paste}', label: 'Copy / Paste' }),
   Object.freeze({ keys: '{edit.duplicate} / {edit.duplicate#1}', label: 'Duplicate' }),
@@ -133,12 +145,15 @@ export const SHORTCUT_ROWS = Object.freeze([
   Object.freeze({ keys: 'Right click', label: 'Menu of the object under the pointer' }),
   Object.freeze({ keys: '{view.frame} / {view.frame#1}', label: 'Frame the selection' }),
   Object.freeze({ keys: '{view.front} / {view.right} / {view.top}', label: 'Front / Right / Top view' }),
+  Object.freeze({ keys: '{view.back} / {view.left}', label: 'Back / Left view' }),
   Object.freeze({ keys: '{view.projection}', label: 'Perspective or orthographic' }),
+  Object.freeze({ keys: '{view.shadingMenu} / {view.wireframe}', label: 'Shading pie (then 1 to 4) / Wireframe on or off' }),
+  Object.freeze({ keys: '{view.grid} / {view.toolStrip}', label: 'Show or hide the grid / the tool strip' }),
   Object.freeze({ keys: '{view.properties}', label: 'Show or hide Properties' }),
   Object.freeze({ keys: '{view.agent}', label: 'Show or hide Agent' }),
   Object.freeze({ keys: '{animate.keyframe} / {animate.keyframe#1}', label: 'Insert a keyframe' }),
   Object.freeze({ keys: '{animate.play}', label: 'Play' }),
-  Object.freeze({ keys: '{edit.undo} / {edit.redo}', label: 'Undo / Redo' }),
+  Object.freeze({ keys: '{edit.undo} / {edit.redo} / {edit.redo#1}', label: 'Undo / Redo' }),
   Object.freeze({ keys: '{file.open} / {file.save}', label: 'Open / Save' }),
   Object.freeze({ keys: '{settings.open}', label: 'Settings' }),
   Object.freeze({ keys: 'Drag X / Y / Z', label: 'Scrub a number' }),
@@ -219,7 +234,7 @@ export function findKeymapConflicts(actions) {
  * The keymap in force: the defaults, with `overrides` (`{ actionId: binding }`, or an array of bindings for an action
  * with several keys) replacing the bindings of the actions it names.
  */
-export function resolveKeymap(overrides = {}, { unbound = [], toolKeysGrab = true, mouse = [] } = {}) {
+export function resolveKeymap(overrides = {}, { unbound = [], toolKeysGrab = true, mouse = [], mouseMap = DEFAULT_MOUSE_MAP, wheelMap = ZOOM_ONLY_WHEEL } = {}) {
   if (overrides === null || typeof overrides !== 'object' || Array.isArray(overrides)) {
     throw new TypeError('Keymap overrides must be an object of { actionId: binding }.');
   }
@@ -248,7 +263,7 @@ export function resolveKeymap(overrides = {}, { unbound = [], toolKeysGrab = tru
     const [first, second] = conflicts[0];
     throw new RangeError(`Keymap actions "${first}" and "${second}" share a key in the same context: give one of them another binding.`);
   }
-  return Object.freeze({ actions: Object.freeze(actions), toolKeysGrab, mouse: Object.freeze(mouse.map(item => Object.freeze({ ...item }))) });
+  return Object.freeze({ actions: Object.freeze(actions), toolKeysGrab, mouse: Object.freeze(mouse.map(item => Object.freeze({ ...item }))), mouseMap, wheelMap });
 }
 
 function bindingMatchesEvent(value, event) {
@@ -385,14 +400,17 @@ const CINEMA_4D_BINDINGS = Object.freeze({
 });
 
 /**
- * The keymaps a person can pick. `crucible` is the default, the keys of Blender. In `maya` and `cinema4d` a tool key only
- * selects the tool (`toolKeysGrab` false), because those programs show handles to drag instead of picking the object up.
- * `mouse` is extra camera navigation on top of the drag, middle drag and wheel that every preset keeps.
+ * The keymaps a person can pick. `crucible` is the default: the keys that pick an object up under the pointer (G, R, S) and the
+ * mouse that spreads the work over all three buttons. The Blender preset has the same keys with that program's mouse. In the Maya preset and
+ * `cinema4d` a tool key only selects the tool (`toolKeysGrab` false), because those programs show handles to drag instead of
+ * picking the object up. `mouse` is extra camera navigation (Alt and a button) on top of the button map of the preset;
+ * `mouseMap` and `wheelMap` are that map and the wheel rows (src/studio-mouse-presets.js).
  */
 export const KEYMAP_PRESETS = Object.freeze({
-  crucible: Object.freeze({ label: 'Blender', bindings: Object.freeze({}), toolKeysGrab: true, mouse: Object.freeze([]) }),
-  maya: Object.freeze({ label: 'Maya', bindings: MAYA_BINDINGS, toolKeysGrab: false, mouse: ALT_MOUSE_NAVIGATION }),
-  cinema4d: Object.freeze({ label: 'Cinema 4D', bindings: CINEMA_4D_BINDINGS, toolKeysGrab: false, mouse: ALT_MOUSE_NAVIGATION }),
+  crucible: Object.freeze({ label: 'Crucible', bindings: Object.freeze({}), toolKeysGrab: true, mouse: Object.freeze([]), ...MOUSE_PRESETS.crucible }),
+  blender: Object.freeze({ label: 'Blender', bindings: Object.freeze({}), toolKeysGrab: true, mouse: Object.freeze([]), ...MOUSE_PRESETS.blender }),
+  maya: Object.freeze({ label: 'Maya', bindings: MAYA_BINDINGS, toolKeysGrab: false, mouse: ALT_MOUSE_NAVIGATION, ...MOUSE_PRESETS.maya }),
+  cinema4d: Object.freeze({ label: 'Cinema 4D', bindings: CINEMA_4D_BINDINGS, toolKeysGrab: false, mouse: ALT_MOUSE_NAVIGATION, ...MOUSE_PRESETS.cinema4d }),
 });
 
 export const KEYMAP_PRESET_IDS = Object.freeze(Object.keys(KEYMAP_PRESETS));
@@ -423,7 +441,7 @@ export function resolveKeymapPreset(presetId, overrides = {}, { numberPad = fals
       unbound.delete(actionId);
     }
   }
-  return resolveKeymap(bindings, { unbound: [...unbound], toolKeysGrab: preset.toolKeysGrab, mouse: preset.mouse });
+  return resolveKeymap(bindings, { unbound: [...unbound], toolKeysGrab: preset.toolKeysGrab, mouse: preset.mouse, mouseMap: preset.mouseMap, wheelMap: preset.wheelMap });
 }
 
 /** The camera move a mouse press starts under this keymap ('orbit', 'pan' or 'zoom'), or null for the default drag. */

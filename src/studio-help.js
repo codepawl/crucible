@@ -2,6 +2,7 @@
 // The sheet reads its labels from the keymap each time it is filled, so a preset or a rebound key shows its new label.
 import { keyLabel, shortcutRowsFor } from './studio-keymap.js';
 import { DEFAULT_MOUSE_MAP, describeMouseAction, formatMousePress } from './studio-mouse-map.js';
+import { describeWheelAction, formatWheelPress } from './studio-mouse-presets.js';
 
 // GitHub shows the guide as a page. The site serves the same file as raw markdown, which a person would read unformatted.
 export const STUDIO_GUIDE_URL = 'https://github.com/codepawl/crucible/blob/main/docs/studio.md';
@@ -110,13 +111,14 @@ function keysOfAction(keymap, actionId, bindingCount) {
   return labels.join(', ');
 }
 
-const MOUSE_VIEW_ACTION_IDS = Object.freeze(['view.orbit', 'view.pan']);
+const MOUSE_VIEW_ACTION_IDS = Object.freeze(['view.orbit', 'view.pan', 'view.zoom']);
 
-// One row per press of the map, so a changed press shows as its own line; the wheel is not in the map and always zooms.
-function mouseMapRows(mouseMap) {
+// One row per press of the map, so a changed press shows as its own line; the wheel rows belong to the preset and cannot be changed.
+function mouseMapRows(mouseMap, wheelMap) {
   const rows = mouseMap.map(row => ({ action: row.action, label: describeMouseAction(row.action), keys: formatMousePress(row), mouseRowId: row.id }));
+  const wheelRows = wheelMap.map(row => ({ label: describeWheelAction(row.action), keys: formatWheelPress(row) }));
   return {
-    view: [...rows.filter(row => MOUSE_VIEW_ACTION_IDS.includes(row.action)), { label: 'Zoom', keys: 'Wheel' }],
+    view: [...rows.filter(row => MOUSE_VIEW_ACTION_IDS.includes(row.action)), ...wheelRows],
     buttons: rows.filter(row => !MOUSE_VIEW_ACTION_IDS.includes(row.action)),
   };
 }
@@ -131,7 +133,7 @@ function mouseRows(keymap) {
  * person is doing. Settings reads the same groups with `includeUnbound`, so an action whose key was cleared can still be set again;
  * the mouse rows have no `actionId`, and the ones in the mouse map carry its `mouseRowId`.
  */
-export function shortcutSheetGroups(keymap, { includeUnbound = false, omittedActionIds = [], mouseMap = DEFAULT_MOUSE_MAP } = {}) {
+export function shortcutSheetGroups(keymap, { includeUnbound = false, omittedActionIds = [], mouseMap = keymap.mouseMap ?? DEFAULT_MOUSE_MAP } = {}) {
   const rowsByGroup = new Map(SHEET_GROUPS.map(group => [group.title, []]));
   for (const item of keymap.actions) {
     if (omittedActionIds.includes(item.id)) continue;
@@ -142,12 +144,12 @@ export function shortcutSheetGroups(keymap, { includeUnbound = false, omittedAct
     const label = sheetLabelOf(keymap, item);
     rowsByGroup.get(title).push({ label, keys: keysOfAction(keymap, item.id, item.bindings.length), actionId: item.id });
   }
-  const mapRows = mouseMapRows(mouseMap);
+  const mapRows = mouseMapRows(mouseMap, keymap.wheelMap ?? []);
   rowsByGroup.get('Mouse view').push(...mapRows.view.map(({ label, keys, mouseRowId }) => ({ label, keys, mouseRowId })));
   rowsByGroup.get('Mouse buttons').push(...mapRows.buttons.map(({ label, keys, mouseRowId }) => ({ label, keys, mouseRowId })));
   rowsByGroup.get('Mouse').push(
     { label: 'Add or remove from the selection', keys: 'Shift + click' },
-    { label: 'Snap to a step or an angle', keys: 'Shift + drag' },
+    { label: 'Flip snapping while moving', keys: 'Ctrl + drag' },
     { label: 'Object menu', keys: 'Right click' },
     { label: 'Scrub a number', keys: 'Drag X, Y or Z' },
     ...mouseRows(keymap).map(({ label, keys }) => ({ label, keys })),
@@ -155,31 +157,6 @@ export function shortcutSheetGroups(keymap, { includeUnbound = false, omittedAct
   return SHEET_GROUPS
     .map(group => ({ ...group, rows: rowsByGroup.get(group.title) }))
     .filter(group => group.rows.length > 0);
-}
-
-/** How many columns the sheet takes in a window this wide: four at desktop width so all groups fit on screen, tapering to one when narrow. */
-export function sheetColumnCount(windowWidth) {
-  if (windowWidth >= 1120) return 4;
-  if (windowWidth >= 900) return 3;
-  return windowWidth > 760 ? 2 : 1;
-}
-
-/** Splits the groups into `columnCount` columns, keeping their order and never cutting a group, so the tallest column is as short as it can be. */
-export function balanceSheetColumns(groups, columnCount = 2) {
-  const weight = group => group.rows.length + 1;
-  const heightOf = (from, to) => groups.slice(from, to).reduce((sum, group) => sum + weight(group), 0);
-  let best = null;
-  const search = (cuts, from) => {
-    if (cuts.length === columnCount - 1) {
-      const bounds = [0, ...cuts, groups.length];
-      const tallest = Math.max(...bounds.slice(1).map((end, index) => heightOf(bounds[index], end)));
-      if (best === null || tallest < best.tallest) best = { tallest, bounds };
-      return;
-    }
-    for (let cut = from; cut <= groups.length; cut += 1) search([...cuts, cut], cut);
-  };
-  search([], 0);
-  return best.bounds.slice(1).map((end, index) => groups.slice(best.bounds[index], end));
 }
 
 /** Marks `element` with data-above and data-more while rows are hidden above or below its visible part, so fades can say that it scrolls. */

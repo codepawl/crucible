@@ -239,3 +239,74 @@ export function withWireframe(renderer, renderFrame, options = {}) {
   if (!report) throw new Error('The wireframe pass drew no frame.');
   return report;
 }
+
+// The edges of the Studio viewport: thin dark lines, and the selection's in orange.
+const SCENE_EDGE_STYLE = resolveStyle({ faults: false, color: [0.08, 0.09, 0.11], halfWidth: 0.6 });
+const SELECTED_EDGE_STYLE = resolveStyle({ faults: false, color: [1, 0.55, 0.1], halfWidth: 0.75 });
+
+// The edge buffers of each renderer, kept between frames: a mesh is turned into edges once, not every frame.
+const sceneEdgeCaches = new WeakMap();
+
+function partIsHidden(part) {
+  return part.visible === false || part.visibility?.visible === false || part.opacityScale?.value === 0;
+}
+
+/**
+ * Draws the polygon edges of `parts` straight onto the canvas, over the frame the renderer just drew: no depth test, so the
+ * edges behind a surface show too, and no surface is drawn. A part in `selectedParts` draws its edges in the selection colour,
+ * after the rest. Parts the person hid are left out. Edge buffers are cached per geometry across frames; geometry that was in
+ * no frame since the last call is deleted, so the cache never outgrows the scene.
+ */
+export function drawSceneEdges(renderer, parts, selectedParts = new Set()) {
+  const context = renderer.context;
+  let cache = sceneEdgeCaches.get(renderer);
+  if (!cache) {
+    cache = new Map();
+    sceneEdgeCaches.set(renderer, cache);
+  }
+  const program = programFor(renderer);
+  const reversed = renderer.reversedDepth === true;
+  const viewProjection = reversed ? renderer.rasterViewProjection : renderer.viewProjection;
+  context.bindFramebuffer(context.FRAMEBUFFER, null);
+  context.viewport(0, 0, renderer.canvas.width, renderer.canvas.height);
+  context.useProgram(program.handle);
+  context.uniform2f(program.viewportSize, renderer.canvas.width, renderer.canvas.height);
+  context.uniform1f(program.depthBias, 0);
+  context.disable(context.DEPTH_TEST);
+  context.disable(context.CULL_FACE);
+  context.disable(context.BLEND);
+  context.depthMask(false);
+  const seen = new Set();
+  const modelViewProjection = mat4.create();
+  let drawn = 0;
+  const drawPart = (part, style) => {
+    seen.add(part.geometry);
+    const entry = cache.get(part.geometry) ?? buffersFor(renderer, part.geometry, cache);
+    if (entry.unreadable || drawn + entry.count > MAXIMUM_WIREFRAME_FRAME_SEGMENTS) return;
+    drawn += entry.count;
+    context.uniform1fv(program.halfWidths, style.halfWidths);
+    context.uniform3fv(program.colors, style.colors);
+    mat4.multiply(modelViewProjection, viewProjection, part.matrix);
+    context.uniformMatrix4fv(program.modelViewProjection, false, modelViewProjection);
+    context.bindVertexArray(entry.vertexArray);
+    context.drawArraysInstanced(context.TRIANGLES, 0, 6, entry.count);
+  };
+  try {
+    const shown = parts.filter(part => !partIsHidden(part) && part.geometry?.positions && part.matrix);
+    for (const part of shown) if (!selectedParts.has(part)) drawPart(part, SCENE_EDGE_STYLE);
+    for (const part of shown) if (selectedParts.has(part)) drawPart(part, SELECTED_EDGE_STYLE);
+  } finally {
+    context.bindVertexArray(null);
+    context.depthMask(true);
+    context.enable(context.DEPTH_TEST);
+    context.enable(context.CULL_FACE);
+  }
+  for (const [geometry, entry] of cache) {
+    if (seen.has(geometry)) continue;
+    if (entry.vertexArray) {
+      context.deleteVertexArray(entry.vertexArray);
+      context.deleteBuffer(entry.buffer);
+    }
+    cache.delete(geometry);
+  }
+}

@@ -58,7 +58,9 @@ async function mountStudioPage() {
     // Semantic UV remains optional if WASM loading is unavailable.
   }
   reportProgress('sceneModulesLoaded');
-  const studio = createStudio(root, { catalog: catalogHooksFor(parameters.get('catalog'), parameters.get('catalogStore')) });
+  // Inside the desktop shell the top bar is the window's title bar: it drags the window and clears the window buttons.
+  const desktop = globalThis.crucibleShell?.isDesktopShell ? {} : null;
+  const studio = createStudio(root, { catalog: catalogHooksFor(parameters.get('catalog'), parameters.get('catalogStore')), desktop });
   reportProgress('studioCreated');
   studio.selectNode('cube');
   window.__studioPage = studio;
