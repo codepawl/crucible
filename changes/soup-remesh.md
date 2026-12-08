@@ -1,0 +1,1 @@
+- `remesh` adds a `soup` mode (plus optional `shellThickness`) to close or thicken open, inverted, or self-intersecting meshes via fast winding numbers and hybrid Prism/L2 offsets

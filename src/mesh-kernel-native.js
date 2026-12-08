@@ -58,6 +58,7 @@ const RUST_SOURCE_FILES = Object.freeze([
   'normals.rs',
   'remesh.rs',
   'sculpt.rs',
+  'soup_field.rs',
   'subdivide.rs',
   'uv.rs',
   'weld.rs',

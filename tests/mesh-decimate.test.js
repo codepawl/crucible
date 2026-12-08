@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createMeshData, applyMeshEdits, evaluateMeshStack, meshTags, facesWithTag, validateTopology, editMesh } from '../src/mesh.js';
+import { createMeshData, applyMeshEdits, evaluateMeshStack, meshTags, facesWithTag, validateTopology, editMesh, lintMesh } from '../src/mesh.js';
 import { decimateMesh } from '../src/mesh-decimate.js';
 import { remeshMesh } from '../src/mesh-remesh.js';
 import { generateMeshLods, generateGeometryLods, generateAssetLods } from '../src/mesh-lod.js';
@@ -128,6 +128,48 @@ test('remesh makes a closed quad surface with positive volume near the input', (
 test('remesh refuses an open surface and a mesh smaller than a voxel', () => {
   assert.throws(() => remeshMesh(sphere(16, 10, { open: true }), { resolution: 16 }), /closed/);
   assert.throws(() => remeshMesh(sphere(16, 10), { voxelSize: 100 }), /no surface|voxel/);
+});
+
+test('remesh soup mode closes open/inverted surfaces and thickens explicit thin shells', () => {
+  const openSphere = sphere(16, 10, { open: true });
+  const closedFromOpen = remeshMesh(openSphere, { mode: 'soup', resolution: 14 });
+  assert.deepEqual(lintMesh(closedFromOpen.mesh).problems, []);
+  assert.equal(validateTopology(editMesh(closedFromOpen.mesh)).euler, 2);
+  assert.ok(signedVolume(closedFromOpen.mesh) > 2.5);
+
+  const invertedCube = createMeshData({
+    positions: new Float32Array([
+      -0.5, -0.5, -0.5, 0.5, -0.5, -0.5, 0.5, 0.5, -0.5, -0.5, 0.5, -0.5,
+      -0.5, -0.5, 0.5, 0.5, -0.5, 0.5, 0.5, 0.5, 0.5, -0.5, 0.5, 0.5,
+    ]),
+    faceOffsets: new Uint32Array([0, 4, 8, 12, 16, 20, 24]),
+    cornerVertices: new Uint32Array([
+      0, 1, 2, 3, 4, 7, 6, 5, 0, 4, 5, 1,
+      1, 5, 6, 2, 2, 6, 7, 3, 3, 7, 4, 0,
+    ]),
+  });
+  const fixedCube = remeshMesh(invertedCube, { mode: 'soup', resolution: 12 });
+  assert.deepEqual(lintMesh(fixedCube.mesh).problems, []);
+  assert.ok(signedVolume(fixedCube.mesh) > 0.7);
+
+  const openBox = createMeshData({
+    positions: invertedCube.positions,
+    faceOffsets: new Uint32Array([0, 4, 8, 12, 16, 20]),
+    cornerVertices: new Uint32Array([
+      0, 3, 2, 1, 4, 5, 6, 7, 0, 1, 5, 4, 1, 2, 6, 5, 2, 3, 7, 6,
+    ]),
+  });
+  const shelledBox = remeshMesh(openBox, { mode: 'soup', resolution: 14, shellThickness: 0.16 });
+  assert.deepEqual(lintMesh(shelledBox.mesh).problems, []);
+  let maxCoord = 0;
+  for (const coord of shelledBox.mesh.positions) maxCoord = Math.max(maxCoord, Math.abs(coord));
+  assert.ok(maxCoord > 0.56, `expected exterior shell beyond 0.5, got ${maxCoord}`);
+
+  const edited = applyMeshEdits(openSphere, [{ op: 'remesh', mode: 'soup', resolution: 12, shellThickness: 0.1 }]);
+  assert.equal(lintMesh(edited.mesh).problems.length, 0);
+  const stacked = evaluateMeshStack(openBox, [{ op: 'remesh', mode: 'soup', resolution: 12, shellThickness: 0.12 }]);
+  assert.ok(stacked.mesh.faceCount >= 48);
+  assert.throws(() => applyMeshEdits(openSphere, [{ op: 'remesh', mode: 'soup', resolution: 12, shellThickness: -0.1 }]), /shellThickness/);
 });
 
 test('generated levels shrink, report a growing error and share the input as level 0', () => {

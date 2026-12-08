@@ -547,6 +547,7 @@ export function normalizeMeshEdits(edits) {
         }
         if (edit.smoothIterations !== undefined) normalized.smoothIterations = editInteger(edit.smoothIterations, index, 'smoothIterations', 0, 8);
         if (edit.sharpness !== undefined) normalized.sharpness = finiteNumber(edit.sharpness, index, 'sharpness', { minimum: 0, maximum: 2 });
+        if (edit.shellThickness !== undefined) normalized.shellThickness = finiteNumber(edit.shellThickness, index, 'shellThickness', { minimum: 0 });
         break;
       case 'material_slot':
         normalized.slot = editInteger(edit.slot, index, 'slot', 0, MAX_MATERIAL_SLOTS - 1);

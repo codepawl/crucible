@@ -443,13 +443,22 @@ pub fn dispatch_cmsh(input: &[u8]) -> Result<Vec<u8>, String> {
             let size_or_resolution = body.read_f64()?;
             let smooth_iterations = body.read_u32()? as usize;
             let sharpness = body.read_f64()?;
+            let shell_thickness = body.read_f64()?;
             let mesh = read_mesh_data(&mut body)?;
             let (voxel_size, resolution) = if has_voxel_size {
                 (Some(size_or_resolution), None)
             } else {
                 (None, Some(size_or_resolution))
             };
-            let outcome = remesh_mesh(&mesh, mode, voxel_size, resolution, smooth_iterations, sharpness)?;
+            let outcome = remesh_mesh(
+                &mesh,
+                mode,
+                voxel_size,
+                resolution,
+                smooth_iterations,
+                sharpness,
+                shell_thickness,
+            )?;
             let mut out_payload = Vec::new();
             write_f64(&mut out_payload, outcome.voxel_size);
             write_u32(&mut out_payload, outcome.cells as u32);

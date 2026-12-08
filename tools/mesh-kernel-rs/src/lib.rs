@@ -12,6 +12,7 @@ pub mod deform;
 pub mod normals;
 pub mod remesh;
 pub mod sculpt;
+pub mod soup_field;
 pub mod subdivide;
 pub mod uv;
 pub mod weld;

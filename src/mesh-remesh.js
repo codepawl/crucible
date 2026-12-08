@@ -5,13 +5,14 @@ import { createSurfaceDistance, triangulatedSurface } from './mesh-surface-dista
 import { closestPointOnTriangle } from './triangle-math.js';
 import { requireFiniteInRange } from './modeling-limits.js';
 import { placeCellVertices, quadsAroundEdges, splitSaddleVertices } from './surface-nets.js';
+import { refineSoupCellPositions, sampleSoupDistances, solveRegularizedQef } from './mesh-soup-field.js';
 
-// Voxel remesh modes (voxel, blocks, smooth, sharp): sample the signed distance on a regular grid, extract the
-// closed quad surface, and optionally refine sharp corners or apply volume-preserving Taubin smoothing.
+// Voxel remesh modes (voxel, blocks, smooth, sharp, soup): sample a signed distance field on a regular grid, extract
+// the closed quad surface, and optionally refine sharp corners, close/thicken soups, or apply Taubin smoothing.
 
 export const MAX_REMESH_RESOLUTION = 256;
 export const MAX_REMESH_CELLS = 16_777_216;
-export const REMESH_MODES = Object.freeze(['voxel', 'blocks', 'smooth', 'sharp']);
+export const REMESH_MODES = Object.freeze(['voxel', 'blocks', 'smooth', 'sharp', 'soup']);
 const BAND_VOXELS = 2;
 const PADDING_VOXELS = 3;
 const OUTER_LAYER = 1;
@@ -56,7 +57,7 @@ function assertClosed(mesh) {
 }
 
 /** Grid size for a voxel edge length; checked before anything is allocated. */
-export function remeshGridSize(mesh, { voxelSize, resolution }) {
+export function remeshGridSize(mesh, { voxelSize, resolution, mode = 'voxel', shellThickness = 0 }) {
   const bounds = meshBounds(mesh);
   const extent = bounds.max.map((value, axis) => value - bounds.min[axis]);
   const longest = Math.max(...extent);
@@ -65,12 +66,15 @@ export function remeshGridSize(mesh, { voxelSize, resolution }) {
   if (resolution !== undefined) requireFiniteInRange('remesh', 'resolution', resolution, 1e-12, 1e12);
   if (!(longest > 0)) throw new RangeError('remesh needs a mesh with volume.');
   const edge = voxelSize ?? longest / resolution;
-  const points = extent.map(value => Math.ceil(value / edge) + 1 + PADDING_VOXELS * 2);
+  const padding = mode === 'soup' && shellThickness > 0
+    ? Math.max(PADDING_VOXELS, Math.ceil((0.5 * shellThickness) / edge) + 2)
+    : PADDING_VOXELS;
+  const points = extent.map(value => Math.ceil(value / edge) + 1 + padding * 2);
   const cells = points.reduce((product, count) => product * (count - 1), 1);
   if (longest / edge > MAX_REMESH_RESOLUTION || cells > MAX_REMESH_CELLS) {
     throw new RangeError(`remesh would use ${cells} cells and ${Math.ceil(longest / edge)} along the longest side, over the limits of ${MAX_REMESH_CELLS} cells and ${MAX_REMESH_RESOLUTION} per side. Use a larger voxelSize or a lower resolution.`);
   }
-  return { bounds, edge, points, cells };
+  return { bounds, edge, points, cells, padding };
 }
 
 function markBand(surface, grid) {
@@ -291,36 +295,7 @@ function solveSharpCellPoint(cellX, cellY, cellZ, meanPoint, crossings, grid, or
     }
   }
 
-  const regularization = 0.02 / Math.max(sharpness, 0.05);
-  ata[0][0] += regularization;
-  ata[1][1] += regularization;
-  ata[2][2] += regularization;
-
-  const determinant = ata[0][0] * (ata[1][1] * ata[2][2] - ata[1][2] * ata[2][1])
-    - ata[0][1] * (ata[1][0] * ata[2][2] - ata[1][2] * ata[2][0])
-    + ata[0][2] * (ata[1][0] * ata[2][1] - ata[1][1] * ata[2][0]);
-  if (Math.abs(determinant) <= 1e-18) return meanPoint;
-
-  const dx = (atb[0] * (ata[1][1] * ata[2][2] - ata[1][2] * ata[2][1])
-    - ata[0][1] * (atb[1] * ata[2][2] - ata[1][2] * atb[2])
-    + ata[0][2] * (atb[1] * ata[2][1] - ata[1][1] * atb[2])) / determinant;
-  const dy = (ata[0][0] * (atb[1] * ata[2][2] - ata[1][2] * atb[2])
-    - atb[0] * (ata[1][0] * ata[2][2] - ata[1][2] * ata[2][0])
-    + ata[0][2] * (ata[1][0] * atb[2] - atb[1] * ata[2][0])) / determinant;
-  const dz = (ata[0][0] * (ata[1][1] * atb[2] - atb[1] * ata[2][1])
-    - ata[0][1] * (ata[1][0] * atb[2] - atb[1] * ata[2][0])
-    + atb[0] * (ata[1][0] * ata[2][1] - ata[1][1] * ata[2][0])) / determinant;
-  if (!Number.isFinite(dx) || !Number.isFinite(dy) || !Number.isFinite(dz)) return meanPoint;
-
-  const gain = Math.min(sharpness, 1.5);
-  const minX = origin[0] + cellX * grid.edge;
-  const minY = origin[1] + cellY * grid.edge;
-  const minZ = origin[2] + cellZ * grid.edge;
-  return [
-    Math.min(minX + grid.edge, Math.max(minX, meanPoint[0] + dx * gain)),
-    Math.min(minY + grid.edge, Math.max(minY, meanPoint[1] + dy * gain)),
-    Math.min(minZ + grid.edge, Math.max(minZ, meanPoint[2] + dz * gain)),
-  ];
+  return solveRegularizedQef(ata, atb, meanPoint, cellX, cellY, cellZ, grid, origin, sharpness);
 }
 
 function refineSharpCellPositions(distances, grid, origin, placed, surface, distanceService, sharpness) {
@@ -364,8 +339,9 @@ function refineSharpCellPositions(distances, grid, origin, placed, surface, dist
 }
 
 /**
- * Rebuild a closed mesh as a quad surface on a grid of `voxelSize` (or `resolution` cells along the longest side).
- * Supports `mode` in `'voxel'`, `'blocks'`, `'smooth'` (`smoothIterations`), and `'sharp'` (`sharpness`).
+ * Rebuild a mesh as a closed quad surface on a grid of `voxelSize` (or `resolution` cells along the longest side).
+ * Supports `mode` in `'voxel'`, `'blocks'`, `'smooth'` (`smoothIterations`), `'sharp'` (`sharpness`), and `'soup'`
+ * (`shellThickness`, closing open/inverted/intersecting polygon soups via Barill FWN and hybrid Prism/L2 thin shells).
  */
 export function remeshMesh(mesh, options, buildQuads = quadsAroundEdges) {
   const mode = options?.mode ?? 'voxel';
@@ -374,12 +350,18 @@ export function remeshMesh(mesh, options, buildQuads = quadsAroundEdges) {
   }
   const smoothIterations = options?.smoothIterations ?? 2;
   const sharpness = options?.sharpness ?? 1;
+  const shellThickness = options?.shellThickness ?? 0;
   requireFiniteInRange('remesh', 'smoothIterations', smoothIterations, 0, 8, true);
   requireFiniteInRange('remesh', 'sharpness', sharpness, 0, 2);
+  requireFiniteInRange('remesh', 'shellThickness', shellThickness, 0, 1e12);
 
-  assertClosed(mesh);
-  assertOutward(mesh);
-  const grid = remeshGridSize(mesh, options);
+  if (mode !== 'soup') {
+    assertClosed(mesh);
+    assertOutward(mesh);
+  } else if (mesh.faceCount === 0) {
+    throw new RangeError('remesh needs at least one face.');
+  }
+  const grid = remeshGridSize(mesh, { ...options, mode, shellThickness });
 
   if (buildQuads === quadsAroundEdges && remeshAccelerator) {
     const accelerated = remeshAccelerator(mesh, {
@@ -388,29 +370,43 @@ export function remeshMesh(mesh, options, buildQuads = quadsAroundEdges) {
       resolution: options.resolution,
       smoothIterations,
       sharpness,
+      shellThickness,
       cells: grid.cells,
     });
     if (accelerated) return accelerated;
   }
 
   const surface = triangulatedSurface(mesh);
-  const { distances, origin, distanceService } = sampleDistances(mesh, surface, grid);
+  if (surface.indices.length === 0) {
+    throw new RangeError('remesh needs at least one non-degenerate triangle.');
+  }
 
   let quads;
   let positions;
-  if (mode === 'blocks') {
-    ({ quads, positions } = extractBlocksSurface(distances, grid, origin));
-  } else {
+  if (mode === 'soup') {
+    const { distances, origin, bvh, fieldKind } = sampleSoupDistances(surface, grid, shellThickness);
     const placed = placeCellVertices(distances, grid, origin);
-    const basePositions = mode === 'sharp'
-      ? refineSharpCellPositions(distances, grid, origin, placed, surface, distanceService, sharpness)
-      : placed.positions;
+    const refined = refineSoupCellPositions(distances, grid, origin, placed, surface, bvh, fieldKind, sharpness);
     const insidePoints = [];
     const outsidePoints = [];
     const builtQuads = buildQuads(distances, grid, placed.cellVertex, insidePoints, outsidePoints);
-    ({ quads, positions } = splitSaddleVertices(builtQuads, insidePoints, basePositions, outsidePoints));
-    if (mode === 'smooth') {
-      positions = taubinSmoothPositions(quads, positions, smoothIterations);
+    ({ quads, positions } = splitSaddleVertices(builtQuads, insidePoints, refined, outsidePoints));
+  } else {
+    const { distances, origin, distanceService } = sampleDistances(mesh, surface, grid);
+    if (mode === 'blocks') {
+      ({ quads, positions } = extractBlocksSurface(distances, grid, origin));
+    } else {
+      const placed = placeCellVertices(distances, grid, origin);
+      const basePositions = mode === 'sharp'
+        ? refineSharpCellPositions(distances, grid, origin, placed, surface, distanceService, sharpness)
+        : placed.positions;
+      const insidePoints = [];
+      const outsidePoints = [];
+      const builtQuads = buildQuads(distances, grid, placed.cellVertex, insidePoints, outsidePoints);
+      ({ quads, positions } = splitSaddleVertices(builtQuads, insidePoints, basePositions, outsidePoints));
+      if (mode === 'smooth') {
+        positions = taubinSmoothPositions(quads, positions, smoothIterations);
+      }
     }
   }
 
