@@ -605,9 +605,9 @@ export const STUDIO_CSS = `
   -webkit-app-region: drag;
   pointer-events: auto;
 }
-/* The room for the window buttons goes on the last island, not the bar, so the two side columns stay equal and the
-   workspace tabs sit at the middle of the window. */
-.crucible-studio[data-desktop="true"] .crucible-studio-menubar > .crucible-studio-spacer + .crucible-studio-island { margin-inline-end: 146px; }
+/* Window button clearance: leading traffic lights on macOS, trailing controls on Windows/Linux. */
+.crucible-studio[data-desktop="true"][data-desktop-platform="darwin"] .crucible-studio-menubar > .crucible-studio-island:first-child { margin-inline-start: 78px; }
+.crucible-studio[data-desktop="true"]:not([data-desktop-platform="darwin"]) .crucible-studio-menubar > .crucible-studio-spacer + .crucible-studio-island { margin-inline-end: 146px; }
 .crucible-studio[data-desktop="true"] .crucible-studio-menubar button,
 .crucible-studio[data-desktop="true"] .crucible-studio-menubar a,
 .crucible-studio[data-desktop="true"] .crucible-studio-menubar [popover],

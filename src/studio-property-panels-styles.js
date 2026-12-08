@@ -640,6 +640,7 @@ export const STUDIO_PROPERTY_PANELS_CSS = `/* The Properties card: a column of t
 }
 .crucible-studio-prop > .crucible-studio-switch { justify-self: end; }
 .crucible-studio button.crucible-studio-switch {
+  position: relative;
   justify-content: flex-start;
   min-inline-size: 34px;
   inline-size: 34px;
@@ -649,6 +650,12 @@ export const STUDIO_PROPERTY_PANELS_CSS = `/* The Properties card: a column of t
   border: 1.5px solid color-mix(in srgb, var(--studio-text) 55%, transparent);
   border-radius: 999px;
   background: color-mix(in srgb, var(--studio-text) 10%, transparent);
+}
+.crucible-studio button.crucible-studio-switch::before {
+  content: "";
+  position: absolute;
+  inset-block: -4px;
+  inset-inline: -2px;
 }
 .crucible-studio-switch-knob {
   inline-size: 13px;
