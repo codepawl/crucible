@@ -24,7 +24,7 @@ import { USER_PASS_CAPABILITIES } from '../src/user-pass.js';
 import { GAME_CAPABILITIES } from '../src/game-setup-notes.js';
 import { MESH_BLEND_CAPABILITIES } from '../src/mesh-blend.js';
 import { MATERIAL_SNIPPET_CAPABILITIES } from '../src/material-snippet.js';
-import { AGENT_SCENE_CAPABILITIES, AGENT_SCENE_DEFAULT_LIMITS, RENDER_PASS_NAMES, RENDER_PASS_DEPTH_RANGE, VIDEO_ENCODERS, MAXIMUM_VIDEO_SECONDS, MAXIMUM_JOB_FPS, MAXIMUM_JOB_FRAMES, MAXIMUM_JOB_SIDE, MAXIMUM_JOB_PIXELS, MAXIMUM_SEQUENCE_JOB_SIDE, MAXIMUM_SEQUENCE_JOB_PIXELS, maximumMemoryMiB, memoryRangeError, agentMemoryBudgetMessage, BAKE_WORKER_MAXIMUM_SECONDS, MAXIMUM_SQUARE_JOB_SIDE, MAXIMUM_SQUARE_SEQUENCE_JOB_SIDE, MAXIMUM_STILLS_FRAMES } from '../src/agent-scene-capabilities.js';
+import { AGENT_SCENE_CAPABILITIES, AGENT_SCENE_DEFAULT_LIMITS, COMPRESSED_IMAGE_FORMATS, IMAGE_QUALITY_RANGE, RENDER_PASS_NAMES, RENDER_PASS_DEPTH_RANGE, VIDEO_ENCODERS, MAXIMUM_VIDEO_SECONDS, MAXIMUM_JOB_FPS, MAXIMUM_JOB_FRAMES, MAXIMUM_JOB_SIDE, MAXIMUM_JOB_PIXELS, MAXIMUM_SEQUENCE_JOB_SIDE, MAXIMUM_SEQUENCE_JOB_PIXELS, maximumMemoryMiB, memoryRangeError, agentMemoryBudgetMessage, BAKE_WORKER_MAXIMUM_SECONDS, MAXIMUM_SQUARE_JOB_SIDE, MAXIMUM_SQUARE_SEQUENCE_JOB_SIDE, MAXIMUM_STILLS_FRAMES } from '../src/agent-scene-capabilities.js';
 import { PATH_TRACER_CAPABILITIES } from '../src/path-tracer-capabilities.js';
 import { chooseDenoiser, finishWithOidn } from './agent-path-trace-denoise.mjs';
 import { createNativeSequence } from './agent-native-sequence.mjs';
@@ -82,7 +82,7 @@ import { sessionProblem, SCENE_STORE_LIMITS } from '../src/agent-errors.js';
 import { GLB_EXPORT_NOTES } from '../src/glb-export-omissions.js';
 import { MOTION_NOT_SET_HINT, recipeMoves } from '../src/motion-hint.js';
 import { previewDeadlineMilliseconds } from './preview-deadline.mjs';
-import { assertCapturedPngSize, captureClip, previewPageHtml, setCanvasToFrameSize } from './render-capture-size.mjs';
+import { assertCapturedImageSize, captureClip, previewPageHtml, setCanvasToFrameSize } from './render-capture-size.mjs';
 import { realismReport, reviewTilingFindings } from './review-realism.mjs';
 
 const SCENE_LIMITS = AGENT_SCENE_DEFAULT_LIMITS;
@@ -109,6 +109,7 @@ const EXPORTED_GLB_NAME = /^[0-9a-f-]{36}\.glb$/;
 const EXPORTED_WEB_BUILD_NAME = /^web-[0-9a-f-]{36}$/;
 // 30 seconds unless a test harness that starts the server asks for longer (#2741).
 const EVALUATION_TIMEOUT_MS = previewDeadlineMilliseconds();
+const HIGH_PRECISION_FORMATS = new Set(['png16', 'exr']);
 // Idempotent read-only preview calls tolerate one extra grace window when a shared GPU stalls past the first deadline
 // instead of immediately discarding every open scene (#3462).
 const READ_ONLY_PREVIEW_METHODS = new Set(['inspect', 'inspectMeshes', 'walkMap', 'look', 'exportRecipe', 'snapshot', 'branchRecipe', 'matteTargets', 'wedgeRecipes']);
@@ -1160,7 +1161,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
       await jobPage.evaluate(setCanvasToFrameSize, { width, height });
       session = await jobPage.context().newCDPSession(jobPage);
       const region = settings.region;
-      if ((settings.format && settings.format !== 'png') || settings.mattes) await jobPage.evaluate(prepareInput => window.__agentPreview.prepareFloatOutput(prepareInput), { sessionId: jobId });
+      if (HIGH_PRECISION_FORMATS.has(settings.format) || settings.mattes) await jobPage.evaluate(prepareInput => window.__agentPreview.prepareFloatOutput(prepareInput), { sessionId: jobId });
       if (settings.passes?.includes('wireframe')) await jobPage.evaluate(prepareInput => window.__agentPreview.prepareWireframe(prepareInput), { sessionId: jobId });
       // A memory budget can shrink the frame below the size the region was chosen for.
       if (region && (region.x + region.width > width || region.y + region.height > height)) {
@@ -1170,9 +1171,10 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
       const outputWidth = region?.width ?? width;
       const outputHeight = region?.height ?? height;
       const format = settings.format ?? 'png';
-      const highPrecision = format !== 'png';
-      const artifactExtension = format === 'exr' ? 'exr' : 'png';
-      const artifactMimeType = format === 'exr' ? 'image/x-exr' : 'image/png';
+      const highPrecision = HIGH_PRECISION_FORMATS.has(format);
+      const compressedFormat = COMPRESSED_IMAGE_FORMATS[format];
+      const artifactExtension = compressedFormat?.extension ?? (format === 'exr' ? 'exr' : 'png');
+      const artifactMimeType = compressedFormat?.mimeType ?? (format === 'exr' ? 'image/x-exr' : 'image/png');
       // A transparent canvas shows the page behind it in a screenshot, so the page and the browser's default are made clear.
       if (settings.transparent) {
         await session.send('Emulation.setDefaultBackgroundColorOverride', { color: { r: 0, g: 0, b: 0, a: 0 } });
@@ -1344,11 +1346,11 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
           }
           const captureStarted = performance.now();
           const captured = await session.send('Page.captureScreenshot', { fromSurface: true,
-            format: settings.kind === 'video' ? 'jpeg' : 'png',
+            format: settings.kind === 'video' ? 'jpeg' : (compressedFormat ? format : 'png'),
             clip: captureClip({ region, width, height }), captureBeyondViewport: true,
-            ...(settings.kind === 'video' ? { quality: 95 } : { optimizeForSpeed: true }) });
+            ...(settings.kind === 'video' ? { quality: 95 } : compressedFormat ? { quality: settings.imageQuality ?? IMAGE_QUALITY_RANGE.default } : { optimizeForSpeed: true }) });
           const captureBytes = Buffer.from(captured.data, 'base64');
-          if (settings.kind !== 'video') assertCapturedPngSize({ bytes: captureBytes, width: outputWidth, height: outputHeight });
+          if (settings.kind !== 'video') assertCapturedImageSize({ bytes: captureBytes, width: outputWidth, height: outputHeight, format: compressedFormat ? format : 'png' });
           metrics.captureSeconds += (performance.now() - captureStarted) / 1000;
           if (captureBytes.length > frameByteLimit) throw new Error(`Captured job frame exceeded ${frameByteLimit / 1024 ** 2} MiB.`);
           signal.throwIfAborted();

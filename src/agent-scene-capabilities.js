@@ -105,8 +105,14 @@ export const RENDER_PASS_NAMES = Object.freeze(['albedo', 'normal', 'emission', 
 // extension, no drive or protocol syntax.
 export const VIDEO_ENCODERS = Object.freeze(['cpu', 'nvenc']);
 export const MAXIMUM_VIDEO_SECONDS = 60;
-// File formats of an image or stills job (8-bit PNG by default, 16-bit PNG, OpenEXR) and the highest video frame rate.
-export const RENDER_OUTPUT_FORMATS = Object.freeze(['png', 'png16', 'exr']);
+// File formats of an image or stills job (8-bit PNG by default, 16-bit PNG, OpenEXR, and JPEG or WebP the browser encodes) and the highest video frame rate.
+export const RENDER_OUTPUT_FORMATS = Object.freeze(['png', 'png16', 'exr', 'jpeg', 'webp']);
+// JPEG and WebP are lossy 8-bit files with no alpha, so they carry the lit image only, at an imageQuality of 1 to 100.
+export const COMPRESSED_IMAGE_FORMATS = Object.freeze({
+  jpeg: Object.freeze({ extension: 'jpg', mimeType: 'image/jpeg' }),
+  webp: Object.freeze({ extension: 'webp', mimeType: 'image/webp' }),
+});
+export const IMAGE_QUALITY_RANGE = Object.freeze({ minimum: 1, maximum: 100, default: 90 });
 export const MAXIMUM_JOB_FPS = 60;
 export const MAXIMUM_JOB_FRAMES = 900;
 // Frames one stills job may write when it sets `frames`; a longer clip is rendered in parts with motion.start.

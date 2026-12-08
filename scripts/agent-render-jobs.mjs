@@ -4,7 +4,7 @@ import { mkdir, open, readFile, writeFile, rename, link, unlink, rmdir, readdir,
 import { randomUUID, createHash } from 'node:crypto';
 import { basename, isAbsolute, join, resolve } from 'node:path';
 
-import { RENDER_PASS_NAMES, RENDER_OUTPUT_FORMATS, MAXIMUM_JOB_FPS, MAXIMUM_JOB_FRAMES, VIDEO_ENCODERS, AUDIO_FILE_PATTERN, audioFileNameError, MAXIMUM_VIDEO_SECONDS, MAXIMUM_JOB_SIDE, MAXIMUM_JOB_PIXELS, MAXIMUM_SEQUENCE_JOB_SIDE, MAXIMUM_SEQUENCE_JOB_PIXELS, MAXIMUM_STILLS_FRAMES, MAXIMUM_SQUARE_SEQUENCE_JOB_SIDE } from '../src/agent-scene-capabilities.js';
+import { RENDER_PASS_NAMES, RENDER_OUTPUT_FORMATS, COMPRESSED_IMAGE_FORMATS, IMAGE_QUALITY_RANGE, MAXIMUM_JOB_FPS, MAXIMUM_JOB_FRAMES, VIDEO_ENCODERS, AUDIO_FILE_PATTERN, audioFileNameError, MAXIMUM_VIDEO_SECONDS, MAXIMUM_JOB_SIDE, MAXIMUM_JOB_PIXELS, MAXIMUM_SEQUENCE_JOB_SIDE, MAXIMUM_SEQUENCE_JOB_PIXELS, MAXIMUM_STILLS_FRAMES, MAXIMUM_SQUARE_SEQUENCE_JOB_SIDE } from '../src/agent-scene-capabilities.js';
 import { parseQuality } from './agent-render-quality.mjs';
 import { estimateFrameBytes } from '../src/budget.js';
 import { recipeAssetNeeds } from '../src/agent-scene-assets.js';
@@ -192,7 +192,7 @@ export function normalizeJobSettings(input, clips, recipe) {
 
 function settingsFrom(input, clips = [], recipe) {
   if (input?.kind === 'icons') return normalizeIconSettings(input);
-  objectKeys(input, ['kind', 'width', 'height', 'fps', 'duration', 'animation', 'motion', 'rendererTime', 'passes', 'renderer', 'timeline', 'audio', 'encoder', 'transparent', 'format', 'multilayer', 'region', 'quality', 'stillCount', 'mattes'], 'settings');
+  objectKeys(input, ['kind', 'width', 'height', 'fps', 'duration', 'animation', 'motion', 'rendererTime', 'passes', 'renderer', 'timeline', 'audio', 'encoder', 'transparent', 'format', 'imageQuality', 'multilayer', 'region', 'quality', 'stillCount', 'mattes'], 'settings');
   if (!['image', 'stills', 'video'].includes(input.kind)) throw new TypeError('kind must be image, stills, video or icons.');
   rejectImageClockFields(input);
   const largeFrame = input.kind === 'image';
@@ -387,6 +387,21 @@ function stillsSequenceDuration(input, frames, fps) {
   return span;
 }
 
+function refuseWhatCompressedFormatsLose(input, { passes }) {
+  if (input.transparent) throw new RangeError(`format ${input.format} has no alpha: use png or png16 with transparent.`);
+  if (passes) throw new RangeError(`format ${input.format} is lossy, so passes would not hold exact values: use png, png16 or exr for passes.`);
+}
+
+/** jpeg and webp write the lit image only, lossy and opaque, so they refuse what needs exact values or alpha. */
+function compressedImageOptions(input) {
+  const compressed = COMPRESSED_IMAGE_FORMATS[input.format] !== undefined;
+  if (input.imageQuality === undefined) return {};
+  if (!compressed) throw new RangeError('imageQuality needs format jpeg or webp. Pass one of them, or leave imageQuality out.');
+  const { minimum, maximum } = IMAGE_QUALITY_RANGE;
+  if (!Number.isInteger(input.imageQuality) || input.imageQuality < minimum || input.imageQuality > maximum) throw new RangeError(`imageQuality must be an integer from ${minimum} to ${maximum}.`);
+  return { imageQuality: input.imageQuality };
+}
+
 /** The optional transparent, format and region settings, kept only when they differ from the defaults so old records read the same. */
 function outputOptionsFrom(input, { kind, width, height, renderer, passes }) {
   const options = {};
@@ -401,8 +416,10 @@ function outputOptionsFrom(input, { kind, width, height, renderer, passes }) {
     if (!RENDER_OUTPUT_FORMATS.includes(input.format)) throw new TypeError(`format must be one of ${RENDER_OUTPUT_FORMATS.join(', ')}.`);
     if (input.format !== 'png' && kind === 'video') throw new RangeError('A video is H.264: format needs kind image or stills.');
     if (input.format !== 'png' && renderer) throw new RangeError(`format cannot combine with renderer. ${tracerNote}`);
+    if (COMPRESSED_IMAGE_FORMATS[input.format]) refuseWhatCompressedFormatsLose(input, { passes });
     if (input.format !== 'png') options.format = input.format;
   }
+  Object.assign(options, compressedImageOptions(input));
   if (input.multilayer !== undefined) {
     if (typeof input.multilayer !== 'boolean') throw new TypeError('multilayer must be boolean.');
     if (input.multilayer && (input.format !== 'exr' || !passes)) throw new RangeError('multilayer requires format exr and passes.');
@@ -530,7 +547,7 @@ export function artifactNames(kind, passes = [], format = 'png', multilayer = fa
   if (kind === 'video') return ['render.mp4'];
   // An icons job has one frame per icon (an item at one angle); a breakdown adds one strip per item.
   if (kind === 'icons') return iconArtifactNames(stillCount, { itemCount: iconSettings.breakdown ? iconSettings.items.length : 0 });
-  const extension = format === 'exr' ? 'exr' : 'png';
+  const extension = COMPRESSED_IMAGE_FORMATS[format]?.extension ?? (format === 'exr' ? 'exr' : 'png');
   const stems = kind === 'image' ? ['render'] : Array.from({ length: stillCount }, (_, index) => `frame-${index}`);
   if (multilayer) return stems.map(stem => `${stem}.${extension}`);
   return stems.flatMap(stem => [`${stem}.${extension}`, ...passes.map(pass => `${stem}-${pass}.${extension}`), ...mattes.map((_, index) => `${stem}-matte-${index}.png`)]);
@@ -598,6 +615,7 @@ function partitionArtifactsByBudget(artifacts, maximumOutputBytes, passes) {
 function artifactMimeType(settings, filename = '') {
   if (settings.kind === 'video') return 'video/mp4';
   if (settings.kind === 'icons' && filename.endsWith('.json')) return 'application/json';
+  if (COMPRESSED_IMAGE_FORMATS[settings.format]) return COMPRESSED_IMAGE_FORMATS[settings.format].mimeType;
   return settings.format === 'exr' ? 'image/x-exr' : 'image/png';
 }
 
@@ -630,12 +648,12 @@ function artifactByteLimit(settings, limits) {
   // The atlas of a full icon set is the largest file; the combined output limit still caps the whole job.
   if (settings.kind === 'video' || settings.kind === 'icons') return limits.maxOutputBytes;
   const frameBytes = frameByteLimitFor(settings.width, settings.height, limits.maxFrameBytes);
-  return settings.format === undefined ? frameBytes : frameBytes * HIGH_PRECISION_FRAME_FACTOR;
+  return settings.format === undefined || COMPRESSED_IMAGE_FORMATS[settings.format] ? frameBytes : frameBytes * HIGH_PRECISION_FRAME_FACTOR;
 }
 
 function allowedFile(name) {
   const passNames = RENDER_PASS_NAMES.join('|');
-  const artifact = new RegExp(`^(?:render\\.(?:png|mp4|exr)|(?:icon-\\d{1,3}|breakdown-\\d{1,3}|atlas)\\.png|icons\\.json|(?:render|frame-\\d{1,3})(?:-(?:${passNames}|matte-[0-7]))?\\.(?:png|exr))(?:\\.partial)?$`);
+  const artifact = new RegExp(`^(?:render\\.(?:png|mp4|exr|jpg|webp)|(?:icon-\\d{1,3}|breakdown-\\d{1,3}|atlas)\\.png|icons\\.json|(?:render|frame-\\d{1,3})(?:-(?:${passNames}|matte-[0-7]))?\\.(?:png|exr|jpg|webp))(?:\\.partial)?$`);
   return INTERNAL_FILES.has(name) || artifact.test(name);
 }
 
