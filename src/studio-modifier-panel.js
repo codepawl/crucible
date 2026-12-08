@@ -3,7 +3,18 @@ import { CONVERTIBLE_PRIMITIVES, planOwnMesh } from './studio-own-mesh.js';
 import { hasStudioTab, registerStudioTab } from './studio-registry.js';
 import { everyPropertyWorkspace } from './studio-property-tabs.js';
 import { fillCascadeMenu, wireMenuKeyboard } from './studio-cascade-menu.js';
-import { MODIFIERS, MODIFIER_LIMITS, MODIFIER_NAMES, MODIFIER_CHOICE_GROUPS, modifierIdOf, modifierFieldValue, withModifierField } from './studio-modifier-catalog.js';
+import { loadMeshBooleans, meshBooleansLoaded } from './agent-scene-modules.js';
+import './studio-modeling-extras.js';
+import {
+  MODIFIERS,
+  MODIFIER_LIMITS,
+  MODIFIER_NAMES,
+  MODIFIER_CHOICE_GROUPS,
+  MODIFIER_TARGET_PRIMITIVES,
+  modifierIdOf,
+  modifierFieldValue,
+  withModifierField,
+} from './studio-modifier-catalog.js';
 
 // The stack tab of the Properties editor: the modifiers as collapsible blocks, each with a header (name, show in
 // viewport, apply, delete, move) and its fields, and the Add Modifier menu under them, grouped by kind (Generate,
@@ -27,6 +38,50 @@ const ADD_MENU_ROOM = 200;
 const NO_SELECTION = 'Select a shape or a mesh to edit its material and modifiers.';
 const NO_MESH = 'This object has no mesh to modify. Select a shape or a mesh.';
 const VECTOR_PRECISION = 1000;
+const SCENE_GEOMETRY_PREFIX = 'geo:';
+const PRIMITIVE_TARGET_PREFIX = 'prim:';
+
+/** Encodes a modifier target record (`{ geometry }` or inline primitive) into a compact `<select>` value. */
+export function encodeSceneTargetValue(record) {
+  if (record && typeof record === 'object' && typeof record.geometry === 'string' && record.geometry.length > 0) {
+    return `${SCENE_GEOMETRY_PREFIX}${record.geometry}`;
+  }
+  const primitiveKey = record && typeof record === 'object' && Object.hasOwn(MODIFIER_TARGET_PRIMITIVES, record.type)
+    ? record.type
+    : 'box';
+  return `${PRIMITIVE_TARGET_PREFIX}${primitiveKey}`;
+}
+
+/** Decodes a `<select>` value back into a recipe target record (`{ geometry }` or cloned inline primitive). */
+export function decodeSceneTargetValue(encoded) {
+  if (typeof encoded === 'string' && encoded.startsWith(SCENE_GEOMETRY_PREFIX)) {
+    const geometryId = encoded.slice(SCENE_GEOMETRY_PREFIX.length);
+    if (geometryId.length > 0) return { geometry: geometryId };
+  }
+  if (typeof encoded === 'string' && encoded.startsWith(PRIMITIVE_TARGET_PREFIX)) {
+    const primitiveKey = encoded.slice(PRIMITIVE_TARGET_PREFIX.length);
+    if (Object.hasOwn(MODIFIER_TARGET_PRIMITIVES, primitiveKey)) {
+      return { ...MODIFIER_TARGET_PRIMITIVES[primitiveKey].spec };
+    }
+  }
+  throw new RangeError(`Unknown scene target value "${String(encoded)}".`);
+}
+
+/** Lists scene nodes (excluding self and same geometry) followed by built-in primitive targets for modifier pickers. */
+export function sceneTargetOptions(recipe, excludedNodeId, excludedGeometryId) {
+  const options = [];
+  const seenGeometries = new Set();
+  for (const node of recipe?.nodes ?? []) {
+    if (!node.geometry || node.id === excludedNodeId || node.geometry === excludedGeometryId) continue;
+    if (seenGeometries.has(node.geometry)) continue;
+    seenGeometries.add(node.geometry);
+    options.push({ value: `${SCENE_GEOMETRY_PREFIX}${node.geometry}`, label: node.label || node.id });
+  }
+  for (const [key, entry] of Object.entries(MODIFIER_TARGET_PRIMITIVES)) {
+    options.push({ value: `${PRIMITIVE_TARGET_PREFIX}${key}`, label: entry.label });
+  }
+  return options;
+}
 
 // A modifier an agent wrote that this panel has no fields for still shows, switches and moves; its name is its operation.
 function titleOf(node, id) {
@@ -177,7 +232,37 @@ export function createModifierPanel({ documentReference, controller, announce, b
     return { container: row.container, setValue: values => row.setValues(values, VECTOR_PRECISION) };
   }
 
-  const CONTROL_BUILDERS = { integer: numberControl, number: numberControl, choice: choiceControl, toggle: toggleControl, vector: vectorControl };
+  function sceneTargetControl(index, field) {
+    const select = createElement(documentReference, 'select', {
+      className: 'crucible-studio-modifier-target',
+      attributes: { 'aria-label': field.label },
+    });
+    let optionsSignature = '';
+    const refreshOptions = currentValue => {
+      const options = sceneTargetOptions(controller.exportRecipe(), target.nodeId, target.geometryId);
+      const encoded = encodeSceneTargetValue(currentValue);
+      if (!options.some(option => option.value === encoded)) {
+        options.unshift({ value: encoded, label: encoded.replace(SCENE_GEOMETRY_PREFIX, '') });
+      }
+      const nextSignature = options.map(option => `${option.value}|${option.label}`).join('\n');
+      if (nextSignature !== optionsSignature) {
+        optionsSignature = nextSignature;
+        select.replaceChildren(...options.map(option => createElement(documentReference, 'option', { value: option.value, textContent: option.label })));
+      }
+      select.value = encoded;
+    };
+    select.addEventListener('change', () => commitField(index, field, decodeSceneTargetValue(select.value)));
+    return { container: createPropertyLine(documentReference, createElement, field.label, select), setValue: refreshOptions };
+  }
+
+  const CONTROL_BUILDERS = {
+    integer: numberControl,
+    number: numberControl,
+    choice: choiceControl,
+    toggle: toggleControl,
+    vector: vectorControl,
+    sceneTarget: sceneTargetControl,
+  };
 
   function headerButton(iconName, label, action) {
     return createIconButton(documentReference, iconName, label, { dataset: { action } });
@@ -370,6 +455,17 @@ export function createModifierPanel({ documentReference, controller, announce, b
     setAddMenuOpen(false);
     addButton.focus?.();
     if (!MODIFIERS[operation] || target.refusal) return;
+    if (operation === 'boolean' && !meshBooleansLoaded()) {
+      const targetNodeId = target.nodeId;
+      loadMeshBooleans().then(() => {
+        const latest = stackTargetOf(controller.exportRecipe(), targetNodeId);
+        if (!latest.refusal) writeStack([...latest.stack, MODIFIERS.boolean.create()]);
+      }, error => {
+        announce(error?.message ?? String(error));
+        sync();
+      });
+      return;
+    }
     writeStack([...target.stack, MODIFIERS[operation].create()]);
   }
 

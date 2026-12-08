@@ -7,6 +7,18 @@ export const STUDIO_PRIMITIVE_GROUPS = Object.freeze([
   Object.freeze({ label: 'Text', primitives: Object.freeze(['text']) }),
 ]);
 export const STUDIO_PRIMITIVES = Object.freeze(STUDIO_PRIMITIVE_GROUPS.flatMap(group => group.primitives));
+
+// Categorized procedural generators for the Add menu (Curve, Terrain, Tree, SDF, Floor Plan, Instances/Scatter).
+// Kept separate from STUDIO_PRIMITIVE_GROUPS so basic mesh primitives stay compact while generators group cleanly.
+export const STUDIO_GENERATOR_GROUPS = Object.freeze([
+  Object.freeze({ label: 'Curve', icon: 'modifierWave', generators: Object.freeze(['bezierCurve']) }),
+  Object.freeze({ label: 'Terrain', icon: 'modifierDisplace', generators: Object.freeze(['terrain']) }),
+  Object.freeze({ label: 'Tree', icon: 'modifierSkin', generators: Object.freeze(['oakTree']) }),
+  Object.freeze({ label: 'SDF', icon: 'sphere', generators: Object.freeze(['sdfBlend']) }),
+  Object.freeze({ label: 'Floor Plan', icon: 'grid', generators: Object.freeze(['floorPlan']) }),
+  Object.freeze({ label: 'Instances', icon: 'modifierBuild', generators: Object.freeze(['scatterInstances']) }),
+]);
+export const STUDIO_GENERATORS = Object.freeze(STUDIO_GENERATOR_GROUPS.flatMap(group => group.generators));
 export const STUDIO_VIEW_PRESETS = Object.freeze(['front', 'back', 'right', 'left', 'top', 'bottom', 'isometric']);
 export const STUDIO_LENS_PRESETS = Object.freeze([24, 35, 50, 85]);
 
@@ -97,6 +109,174 @@ export function primitiveGeometrySpec(primitiveType) {
     default:
       throw new RangeError(`Unknown primitive "${String(primitiveType)}". Use one of ${STUDIO_PRIMITIVES.join(', ')}.`);
   }
+}
+
+/** Starting recipe specification for one categorized procedural generator in the Add menu. */
+export function generatorSpec(generatorType) {
+  switch (generatorType) {
+    case 'bezierCurve':
+      return {
+        id: 'bezierCurve',
+        label: 'Bezier curve',
+        labelPrefix: 'Curve',
+        group: 'Curve',
+        icon: 'modifierWave',
+        geometry: {
+          type: 'curve',
+          points: [
+            { position: [-1, 0, 0], handleOut: [-0.4, 0.8, 0] },
+            { position: [0, 0.7, 0], handleIn: [-0.4, 0.7, 0], handleOut: [0.4, 0.7, 0] },
+            { position: [1, 0, 0], handleIn: [0.4, 0.8, 0] },
+          ],
+          radius: 0.08,
+          radialSegments: 12,
+          resolution: 16,
+        },
+        translation: [0, 0.08, 0],
+        rotation: [0, 0, 0, 1],
+        scale: [1, 1, 1],
+      };
+    case 'terrain':
+      return {
+        id: 'terrain',
+        label: 'Terrain',
+        labelPrefix: 'Terrain',
+        group: 'Terrain',
+        icon: 'modifierDisplace',
+        geometry: { type: 'terrain', size: 16, resolution: 32, amplitude: 1.5, seed: 3 },
+        translation: [0, 0, 0],
+        rotation: [0, 0, 0, 1],
+        scale: [1, 1, 1],
+      };
+    case 'oakTree':
+      return {
+        id: 'oakTree',
+        label: 'Oak tree',
+        labelPrefix: 'Tree',
+        group: 'Tree',
+        icon: 'modifierSkin',
+        vegetation: { preset: 'oak', seed: 1 },
+        translation: [0, 0, 0],
+        rotation: [0, 0, 0, 1],
+        scale: [1, 1, 1],
+      };
+    case 'sdfBlend':
+      return {
+        id: 'sdfBlend',
+        label: 'Smooth SDF',
+        labelPrefix: 'SDF',
+        group: 'SDF',
+        icon: 'sphere',
+        geometry: {
+          type: 'sdf',
+          resolution: 28,
+          root: {
+            op: 'union',
+            smooth: 0.2,
+            children: [
+              { shape: 'sphere', radius: 0.45, position: [-0.28, 0, 0] },
+              { shape: 'sphere', radius: 0.45, position: [0.28, 0, 0] },
+            ],
+          },
+        },
+        translation: [0, 0.5, 0],
+        rotation: [0, 0, 0, 1],
+        scale: [1, 1, 1],
+      };
+    case 'floorPlan':
+      return {
+        id: 'floorPlan',
+        label: 'Floor plan',
+        labelPrefix: 'FloorPlan',
+        group: 'Floor Plan',
+        icon: 'grid',
+        geometry: {
+          type: 'floorPlan',
+          walls: [
+            { from: [-2, -1.5], to: [2, -1.5] },
+            { from: [2, -1.5], to: [2, 1.5] },
+            { from: [2, 1.5], to: [-2, 1.5] },
+            { from: [-2, 1.5], to: [-2, -1.5] },
+          ],
+          openings: [
+            { wall: 0, offset: 1.4, kind: 'door' },
+            { wall: 2, offset: 1.4, kind: 'window' },
+          ],
+        },
+        translation: [0, 0, 0],
+        rotation: [0, 0, 0, 1],
+        scale: [1, 1, 1],
+      };
+    case 'scatterInstances':
+      return {
+        id: 'scatterInstances',
+        label: 'Scatter instances',
+        labelPrefix: 'Scatter',
+        group: 'Instances',
+        icon: 'modifierBuild',
+        geometry: {
+          type: 'mesh',
+          base: { type: 'plane', segments: 4 },
+          stack: [{ op: 'points', at: 'surface', count: 32, seed: 1, radius: 0.08, shape: 'octahedron' }],
+        },
+        translation: [0, 0.08, 0],
+        rotation: [-0.7071, 0, 0, 0.7071],
+        scale: [4, 4, 1],
+      };
+    default:
+      throw new RangeError(`Unknown generator "${String(generatorType)}". Use one of ${STUDIO_GENERATORS.join(', ')}.`);
+  }
+}
+
+function nextUniqueId(taken, base) {
+  if (!taken.has(base)) return base;
+  let suffix = 2;
+  while (taken.has(`${base}-${suffix}`)) suffix += 1;
+  return `${base}-${suffix}`;
+}
+
+/**
+ * Builds one atomic scene operation batch to add a categorized procedural generator to `recipe`.
+ * Returns `{ nodeId, label, geometryId, operations }` ready for `controller.applyImportOperations`.
+ */
+export function buildGeneratorAddOperations(recipe, generatorType, { materialId } = {}) {
+  const spec = generatorSpec(generatorType);
+  const takenNodeIds = new Set((recipe?.nodes ?? []).map(node => node.id));
+  const takenGeometryIds = new Set((recipe?.geometries ?? []).map(geometry => geometry.id));
+  const takenMaterialIds = new Set((recipe?.materials ?? []).map(material => material.id));
+  const baseSlug = spec.labelPrefix.toLowerCase();
+  const nodeId = nextUniqueId(takenNodeIds, baseSlug);
+  const operations = [];
+  let geometryId = null;
+
+  const node = {
+    id: nodeId,
+    label: spec.label,
+    translation: [...spec.translation],
+    rotation: [...spec.rotation],
+    scale: [...spec.scale],
+  };
+
+  if (spec.geometry) {
+    geometryId = nextUniqueId(takenGeometryIds, `geo-${baseSlug}`);
+    operations.push({ type: 'add-geometry', geometry: { id: geometryId, ...spec.geometry } });
+    let resolvedMaterialId = materialId ?? recipe?.materials?.[0]?.id ?? null;
+    if (!resolvedMaterialId || !takenMaterialIds.has(resolvedMaterialId)) {
+      resolvedMaterialId = nextUniqueId(takenMaterialIds, 'clay');
+      operations.push({
+        type: 'add-material',
+        material: { id: resolvedMaterialId, tag: 'surface', color: [0.62, 0.62, 0.64], roughness: 0.7, metallic: 0 },
+      });
+    }
+    node.geometry = geometryId;
+    node.material = resolvedMaterialId;
+  }
+
+  if (spec.vegetation) {
+    node.vegetation = { ...spec.vegetation };
+  }
+  operations.push({ type: 'add-node', node });
+  return { nodeId, label: spec.label, geometryId, operations };
 }
 
 export const STUDIO_TEMPLATES = Object.freeze({

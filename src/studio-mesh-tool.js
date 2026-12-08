@@ -7,11 +7,13 @@
 import { editMesh } from './mesh-edit.js';
 import { MAX_MESH_EDITS } from './mesh-operations.js';
 import { selectFaces } from './mesh-select.js';
-import { connectedRegions, extrudeFaceRegion, insetRegion } from './mesh-ops.js';
+import { connectedRegions, extrudeFaceRegion, extrudeIndividual, insetIndividual, insetRegion } from './mesh-ops.js';
 
 export const FACE_TOOLS = Object.freeze({
   extrude: Object.freeze({ verb: 'extrude', past: 'Extruded', cannotStart: 'These faces cannot extrude as one region: their normals cancel out, as on a ring of faces round a cylinder. Pick faces that face one way.', hint: 'Extrude: move the pointer to set the distance, click or Enter to confirm, Esc or right click to cancel.' }),
+  extrudeIndividual: Object.freeze({ verb: 'extrude', past: 'Extruded individually', cannotStart: 'These faces cannot extrude individually. Pick valid faces.', hint: 'Extrude individual: move the pointer to set the distance, click or Enter to confirm, Esc or right click to cancel.' }),
   inset: Object.freeze({ verb: 'inset', past: 'Inset', cannotStart: 'These faces are too small to inset. Pick larger faces.', hint: 'Inset: move the pointer to set the thickness, click or Enter to confirm, Esc or right click to cancel.' }),
+  insetIndividual: Object.freeze({ verb: 'inset', past: 'Inset individually', cannotStart: 'These faces are too small to inset individually. Pick larger faces.', hint: 'Inset individual: move the pointer to set the thickness, click or Enter to confirm, Esc or right click to cancel.' }),
 });
 
 export const PICK_FACES_FIRST = verb => `Pick whole faces to ${verb}: press 3 for face mode, then click the faces.`;
@@ -33,8 +35,10 @@ export function roundAmount(amount) {
 export function faceToolEdit(kind, faces, amount) {
   const select = { faces: [...faces] };
   if (kind === 'extrude') return { op: 'extrude_face_region', select, offset: roundAmount(amount) };
+  if (kind === 'extrudeIndividual') return { op: 'extrude_individual', select, offset: roundAmount(amount) };
   if (kind === 'inset') return { op: 'inset_region', select, thickness: roundAmount(amount) };
-  throw new RangeError(`Unknown face tool "${String(kind)}"; use extrude or inset.`);
+  if (kind === 'insetIndividual') return { op: 'inset_individual', select, thickness: roundAmount(amount) };
+  throw new RangeError(`Unknown face tool "${String(kind)}"; use extrude, extrudeIndividual, inset or insetIndividual.`);
 }
 
 /**
@@ -45,19 +49,25 @@ export function faceToolEdit(kind, faces, amount) {
 export function faceToolTargets(mesh, kind, faces, amount) {
   const sortedFaces = [...faces].sort((first, second) => first - second);
   const before = editMesh(mesh);
-  const orderedFaces = connectedRegions(before, sortedFaces).flat();
+  const isIndividual = kind === 'extrudeIndividual' || kind === 'insetIndividual';
+  const orderedFaces = isIndividual ? sortedFaces : connectedRegions(before, sortedFaces).flat();
   const after = editMesh(mesh);
   const mask = selectFaces(mesh, { faces: sortedFaces });
+  const isInset = kind === 'inset' || kind === 'insetIndividual';
   const result = kind === 'extrude'
     ? extrudeFaceRegion(after, mask, { offset: amount })
-    : insetRegion(after, mask, { thickness: amount });
+    : kind === 'extrudeIndividual'
+      ? extrudeIndividual(after, mask, { offset: amount })
+      : kind === 'inset'
+        ? insetRegion(after, mask, { thickness: amount })
+        : insetIndividual(after, mask, { thickness: amount });
   const targets = new Map();
   orderedFaces.forEach((face, index) => {
     const corners = before.faceVertices(face);
     const capCorners = after.faceVertices(result.capFaces[index]);
     corners.forEach((vertex, corner) => targets.set(vertex, after.vertexPosition(capCorners[corner])));
   });
-  return { targets, usedAmount: kind === 'inset' ? result.thickness : amount };
+  return { targets, usedAmount: isInset ? result.thickness : amount };
 }
 
 /**
@@ -66,13 +76,14 @@ export function faceToolTargets(mesh, kind, faces, amount) {
  * (for example faces that face opposite ways, whose normals cancel).
  */
 export function faceToolFrame(mesh, kind, faces) {
-  const { targets: unit } = faceToolTargets(mesh, kind, faces, kind === 'extrude' ? 1 : 1e-4);
+  const isExtrude = kind === 'extrude' || kind === 'extrudeIndividual';
+  const { targets: unit } = faceToolTargets(mesh, kind, faces, isExtrude ? 1 : 1e-4);
   const cornerPoints = [...unit.keys()].map(vertex => [0, 1, 2].map(axis => mesh.positions[vertex * 3 + axis]));
   const centre = [0, 1, 2].map(axis => cornerPoints.reduce((sum, point) => sum + point[axis], 0) / cornerPoints.length);
   const radius = Math.max(1e-6, ...cornerPoints.map(point => Math.hypot(...[0, 1, 2].map(axis => point[axis] - centre[axis]))));
-  // An extrude of one unit moves every cap corner by the region normal, which is the direction the pointer follows.
+  // An extrude of one unit moves every cap corner by its normal, which is the direction the pointer follows.
   const [firstVertex, firstTarget] = unit.entries().next().value;
-  const normal = kind === 'extrude' ? [0, 1, 2].map(axis => firstTarget[axis] - mesh.positions[firstVertex * 3 + axis]) : null;
+  const normal = isExtrude ? [0, 1, 2].map(axis => firstTarget[axis] - mesh.positions[firstVertex * 3 + axis]) : null;
   return { centre, normal, radius, cornerPoints };
 }
 
@@ -94,7 +105,7 @@ export function faceToolAmount(kind, frame, project, start, pointer) {
     return Math.hypot(projected.x - origin.x, projected.y - origin.y);
   }));
   const pixelsPerUnit = screenRadius > 1 ? screenRadius / frame.radius : FALLBACK_PIXELS_PER_UNIT;
-  if (kind === 'inset') return Math.hypot(deltaX, deltaY) / pixelsPerUnit;
+  if (kind === 'inset' || kind === 'insetIndividual') return Math.hypot(deltaX, deltaY) / pixelsPerUnit;
   const tip = project([0, 1, 2].map(axis => frame.centre[axis] + frame.normal[axis]));
   const lineX = tip.x - origin.x;
   const lineY = tip.y - origin.y;
@@ -115,11 +126,16 @@ export function createFaceToolInput({ documentReference, editor, localCoordinate
   let swallowClick = false;
   let swallowContextMenu = false;
   const windowReference = documentReference.defaultView;
-  const isTopologyTool = kind => kind === 'bevel' || kind === 'loopCut' || kind === 'slide' || kind === 'knife';
+  const isTopologyTool = kind => kind === 'bevel' || kind === 'bevelVertices' || kind === 'loopCut' || kind === 'slide' || kind === 'knife';
+  const isTransformTool = kind => kind === 'rotate' || kind === 'scale';
 
   // The scene can change under a held tool (a reload, an undo from outside): the editor has put the tool away, so it is over.
   function stopWhenEditorLetGo() {
-    const active = isTopologyTool(activeKind) ? editor.holdingTopologyTool : editor.holdingFaceTool;
+    const active = isTopologyTool(activeKind)
+      ? editor.holdingTopologyTool
+      : isTransformTool(activeKind)
+        ? editor.holdingTransformTool
+        : editor.holdingFaceTool;
     if (held && !active) stop(false);
     return !held;
   }
@@ -128,6 +144,7 @@ export function createFaceToolInput({ documentReference, editor, localCoordinate
     if (stopWhenEditorLetGo()) return;
     const { x, y } = localCoordinates(event);
     if (isTopologyTool(activeKind)) editor.moveTopologyTool(x, y);
+    else if (isTransformTool(activeKind)) editor.moveTransformTool(x, y);
     else editor.moveFaceTool(x, y);
     onChange();
   }
@@ -188,6 +205,9 @@ export function createFaceToolInput({ documentReference, editor, localCoordinate
     if (isTopologyTool(kind)) {
       if (confirmed) editor.finishTopologyTool();
       else editor.cancelTopologyTool();
+    } else if (isTransformTool(kind)) {
+      if (confirmed) editor.finishTransformTool();
+      else editor.cancelTransformTool();
     } else if (confirmed) {
       editor.finishFaceTool();
     } else {
@@ -206,7 +226,9 @@ export function createFaceToolInput({ documentReference, editor, localCoordinate
       if (held || !pointer) return false;
       const result = isTopologyTool(kind)
         ? editor.beginTopologyTool(kind, pointer.x, pointer.y)
-        : editor.beginFaceTool(kind, pointer.x, pointer.y);
+        : isTransformTool(kind)
+          ? editor.beginTransformTool(kind, pointer.x, pointer.y)
+          : editor.beginFaceTool(kind, pointer.x, pointer.y);
       if (!result.ok) {
         onChange();
         return false;
@@ -224,6 +246,12 @@ export function createFaceToolInput({ documentReference, editor, localCoordinate
     handleKey(event) {
       if (stopWhenEditorLetGo()) return false;
       if (event.key !== 'Shift') event.preventDefault();
+      const lowerKey = event.key.toLowerCase();
+      if (isTransformTool(activeKind) && !event.repeat && (lowerKey === 'x' || lowerKey === 'y' || lowerKey === 'z')) {
+        editor.setTransformToolAxis?.(lowerKey);
+        onChange();
+        return true;
+      }
       if (isTopologyTool(activeKind)) {
         if (event.key === '+' || event.key === '=' || event.code === 'NumpadAdd') {
           editor.stepTopologyTool(1);
@@ -235,7 +263,22 @@ export function createFaceToolInput({ documentReference, editor, localCoordinate
           onChange();
           return true;
         }
-        if (activeKind === 'knife' && !event.repeat && event.key.toLowerCase() === 'z') {
+        if ((activeKind === 'bevel' || activeKind === 'bevelVertices') && (event.key === '[' || event.key === ']')) {
+          editor.stepBevelProfile?.(event.key === ']' ? 0.05 : -0.05);
+          onChange();
+          return true;
+        }
+        if ((activeKind === 'bevel' || activeKind === 'bevelVertices') && !event.repeat && lowerKey === 'v') {
+          editor.toggleBevelAffect?.();
+          onChange();
+          return true;
+        }
+        if ((activeKind === 'bevel' || activeKind === 'bevelVertices') && !event.repeat && lowerKey === 'c') {
+          editor.toggleBevelClamp?.();
+          onChange();
+          return true;
+        }
+        if (activeKind === 'knife' && !event.repeat && lowerKey === 'z') {
           editor.toggleKnifeThrough?.();
           onChange();
           return true;

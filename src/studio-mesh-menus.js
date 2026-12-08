@@ -39,6 +39,8 @@ export function createMeshMenus({
   );
   const meshDeletePopover = createMenuPopover(
     'crucible-studio-pop-mesh-delete',
+    createMenuItem('Delete Faces', '', () => applyEdit(editor => editor.deleteFaces()), 'remove'),
+    createMenuItem('Delete Loose', '', () => applyEdit(editor => editor.deleteLoose()), 'deselect'),
     createMenuItem('Dissolve Vertices', '', () => applyEdit(editor => editor.dissolve('vertices')), 'meshVertex'),
     createMenuItem('Dissolve Edges', '', () => applyEdit(editor => editor.dissolve('edges')), 'meshEdge'),
     createMenuItem('Dissolve Faces', '', () => applyEdit(editor => editor.dissolve('faces')), 'meshFace'),
@@ -47,12 +49,14 @@ export function createMeshMenus({
   const meshMergeFirstItem = createMenuItem('At First', '', () => applyEdit(editor => editor.merge('first')), 'meshVertex');
   const meshMergeLastItem = createMenuItem('At Last', '', () => applyEdit(editor => editor.merge('last')), 'meshVertex');
   const meshMergeCollapseItem = createMenuItem('Collapse', '', () => applyEdit(editor => editor.merge('collapse')), 'meshVertex');
+  const meshMergeByDistanceItem = createMenuItem('By Distance', '', () => applyEdit(editor => editor.mergeByDistance()), 'modifierWeld');
   const meshMergePopover = createMenuPopover(
     'crucible-studio-pop-mesh-merge',
     meshMergeCenterItem,
     meshMergeFirstItem,
     meshMergeLastItem,
     meshMergeCollapseItem,
+    meshMergeByDistanceItem,
   );
   const meshSymmetrizePopover = createMenuPopover(
     'crucible-studio-pop-mesh-symmetrize',
@@ -108,7 +112,12 @@ export function createMeshMenus({
 
   const meshToolsPopover = createMenuPopover(
     'crucible-studio-pop-mesh-tools',
+    createMenuItem('Rotate', 'tool.rotate', () => onStartTool('rotate'), 'rotate'),
+    createMenuItem('Scale', 'tool.scale', () => onStartTool('scale'), 'scale'),
+    createMenuItem('Extrude individual', '', () => onStartTool('extrudeIndividual'), 'meshFace'),
+    createMenuItem('Inset individual', '', () => onStartTool('insetIndividual'), 'meshFace'),
     createMenuItem('Bevel', 'mesh.bevel', () => onStartTool('bevel'), 'angle'),
+    createMenuItem('Bevel vertices', '', () => onStartTool('bevelVertices'), 'meshVertex'),
     createMenuItem('Loop cut', 'mesh.loopCut', () => onStartTool('loopCut'), 'meshEdge'),
     createMenuItem('Slide', 'mesh.slide', () => onStartTool('slide'), 'translate'),
     createMenuItem('Knife cut', 'mesh.knife', () => onStartTool('knife'), 'edit'),
@@ -123,10 +132,11 @@ export function createMeshMenus({
     createMenuItem('Mark seam', '', () => applyEdit(editor => editor.toggleEdgeMark('seam')), 'meshEdge'),
     createMenuItem('Mark sharp', '', () => applyEdit(editor => editor.toggleEdgeMark('sharp')), 'tierSharp'),
     createMenuItem('Recalculate normals', 'mesh.recalcNormals', () => applyEdit(editor => editor.recalcNormals()), 'reset'),
+    createMenuItem('Flip normals', '', () => applyEdit(editor => editor.flipNormals()), 'modifierSmoothByAngle'),
     createMenuItem('Symmetrize…', '', () => openSubmenu(meshSymmetrizePopover), 'seeThrough'),
     mergeRow,
     createMenuItem('Separate…', 'mesh.separate', () => openSubmenu(separatePopover), 'duplicate'),
-    createMenuItem('Dissolve…', 'mesh.deleteMenu', () => openSubmenu(meshDeletePopover), 'remove'),
+    createMenuItem('Delete / Dissolve…', 'mesh.deleteMenu', () => openSubmenu(meshDeletePopover), 'remove'),
   );
   meshToolsPopover.addEventListener('beforetoggle', event => {
     if (event.newState === 'closed') {

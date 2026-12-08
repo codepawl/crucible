@@ -306,3 +306,99 @@ export function planMeshKnife(points, direction, { through = false } = {}) {
     through: Boolean(through),
   };
 }
+
+/** The log entry for Delete Faces: removes the selected whole faces (refuses removing every face). */
+export function planMeshDeleteFaces(mesh, mode, selected) {
+  const faces = facesOfSelection(mesh, mode, selected);
+  if (faces.length === 0) {
+    throw new RangeError('Delete Faces needs at least one whole face: pick a face, or every vertex of one.');
+  }
+  if (faces.length >= mesh.faceCount) {
+    throw new RangeError('Cannot delete every face of the mesh; leave at least one face or delete the object in Object mode.');
+  }
+  refuseTooManyElements(faces.length, 'faces', 'Deleting');
+  return { op: 'delete', select: { faces } };
+}
+
+/** The log entry for Delete Loose: removes vertices and edges not attached to any face. */
+export function planMeshDeleteLoose() {
+  return { op: 'delete_loose' };
+}
+
+/** The log entry for Merge by Distance: welds vertices closer than `distance`. */
+export function planMeshMergeByDistance(distance = 0.001) {
+  if (typeof distance !== 'number' || !Number.isFinite(distance) || distance < 0 || distance > 1000) {
+    throw new RangeError(`Merge distance must be a finite number from 0 to 1000, not ${String(distance)}.`);
+  }
+  return { op: 'merge_by_distance', distance: roundCoordinate(distance) };
+}
+
+/** The log entry for Flip Normals: reverses winding on selected whole faces, or all faces when nothing is picked. */
+export function planMeshFlipNormals(mesh, mode, selected) {
+  if (selected.size === 0) {
+    return { op: 'flip_normals', select: { all: true } };
+  }
+  const faces = facesOfSelection(mesh, mode, selected);
+  if (faces.length === 0) {
+    throw new RangeError('Flip Normals needs whole faces or an empty selection: pick faces, or clear the selection to flip all.');
+  }
+  refuseTooManyElements(faces.length, 'faces', 'Flipping');
+  return { op: 'flip_normals', select: { faces } };
+}
+
+function validateScaleComponents(scale) {
+  if (typeof scale === 'number') {
+    if (!Number.isFinite(scale) || scale === 0 || Math.abs(scale) > 1000) {
+      throw new RangeError(`Transform scale must be a non-zero finite number up to 1000, not ${String(scale)}.`);
+    }
+    return roundCoordinate(scale);
+  }
+  if (!Array.isArray(scale) || scale.length !== 3 || !scale.every(value => typeof value === 'number' && Number.isFinite(value) && value !== 0 && Math.abs(value) <= 1000)) {
+    throw new RangeError('Transform scale must be a non-zero number or three non-zero finite numbers [x, y, z].');
+  }
+  return scale.map(roundCoordinate);
+}
+
+/**
+ * The log entry for Edit Mode Rotate / Scale (`transform_selection`): rotates and/or scales the picked vertices
+ * (using `select: { faces }` when they cover whole faces, else `verts: { vertices }`), with optional `pivot` and `falloff`.
+ */
+export function planMeshTransform(mesh, mode, selected, { pivot, rotation, scale, falloff = null } = {}) {
+  const vertexSet = verticesOfSelection(mesh, mode, selected);
+  if (vertexSet.size === 0) {
+    throw new RangeError('Pick a vertex, edge or face to transform first.');
+  }
+  if (rotation === undefined && scale === undefined) {
+    throw new RangeError('Transform selection needs a rotation, a scale, or both.');
+  }
+  const entry = { op: 'transform_selection' };
+  const { faces, covered } = facesInsideVertexSet(mesh, vertexSet);
+  if (faces.length > 0 && covered.size === vertexSet.size) {
+    entry.select = { faces };
+  } else {
+    refuseTooManyElements(vertexSet.size, 'vertices', 'Transforming');
+    entry.verts = { vertices: [...vertexSet].sort((first, second) => first - second) };
+  }
+  if (pivot !== undefined) {
+    if (!Array.isArray(pivot) || pivot.length !== 3 || !pivot.every(Number.isFinite)) {
+      throw new TypeError('Transform pivot must be a finite [x, y, z] point.');
+    }
+    entry.pivot = roundPoint(pivot);
+  }
+  if (rotation !== undefined) {
+    if (!rotation || typeof rotation !== 'object' || !Array.isArray(rotation.axis) || rotation.axis.length !== 3 || !rotation.axis.every(Number.isFinite) || rotation.axis.every(value => value === 0)) {
+      throw new TypeError('Transform rotation axis must be a nonzero finite [x, y, z] vector.');
+    }
+    if (typeof rotation.angle !== 'number' || !Number.isFinite(rotation.angle) || Math.abs(rotation.angle) > 2 * Math.PI) {
+      throw new RangeError('Transform rotation angle must be a finite number in radians between -2*PI and 2*PI.');
+    }
+    entry.rotation = { axis: roundPoint(rotation.axis), angle: roundCoordinate(rotation.angle) };
+  }
+  if (scale !== undefined) {
+    entry.scale = validateScaleComponents(scale);
+  }
+  if (falloff) {
+    entry.falloff = { radius: falloff.radius, curve: falloff.curve };
+  }
+  return entry;
+}

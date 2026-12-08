@@ -8,8 +8,10 @@ import { MAX_ARRAY_COUNT, MAX_STACK_NODES } from '../src/mesh-operations.js';
 import { MAX_BEVEL_SEGMENTS } from '../src/mesh-bevel.js';
 import { MAX_SUBDIVISION_LEVELS } from '../src/mesh-subdivide.js';
 import { evaluateMeshStack, normalizeMeshStack } from '../src/mesh-recipe.js';
-import { createAgentScene } from '../src/agent-scene.js';
+import { createAgentScene, loadMeshBooleans } from '../src/agent-scene.js';
 import { createFakeRenderer, dispatch, installStudioDom } from './support/studio-dom.mjs';
+
+await loadMeshBooleans();
 
 const CAMERA = { eye: [0.8, 1.4, 4.5], target: [0, 0, 0], up: [0, 1, 0], fov: 45, near: 0.1, far: 100 };
 
@@ -397,15 +399,19 @@ function chooseIn(ui, index, label, value) {
 test('every row of the menu adds its modifier as one undo step, titled and with its fields', t => {
   const ui = mount(t);
   for (const id of MODIFIER_NAMES) {
+    const needsUv = id === 'uv_pack' || id === 'uv_warp';
+    if (needsUv) setStack(ui, [{ op: 'uv_project', mode: 'cube', pack: false }]);
     const before = ui.controller.exportRecipe();
     add(ui, id);
     const stack = stackOf(ui);
-    assert.deepEqual(stack, [MODIFIERS[id].create()], `${id} reached the stack`);
-    assert.equal(titleOfSection(ui, 0), MODIFIERS[id].title);
-    const shown = MODIFIERS[id].fields.filter(field => !field.visible || field.visible(stack[0])).map(field => field.key);
-    assert.deepEqual(fieldKeysShown(ui, 0), shown, `${id} shows its fields`);
+    const index = needsUv ? 1 : 0;
+    assert.deepEqual(stack[index], MODIFIERS[id].create(), `${id} reached the stack`);
+    assert.equal(titleOfSection(ui, index), MODIFIERS[id].title);
+    const shown = MODIFIERS[id].fields.filter(field => !field.visible || field.visible(stack[index])).map(field => field.key);
+    assert.deepEqual(fieldKeysShown(ui, index), shown, `${id} shows its fields`);
     ui.controller.undo();
     assert.deepEqual(ui.controller.exportRecipe(), before, `one undo takes ${id} back`);
+    if (needsUv) ui.controller.undo();
   }
 });
 
@@ -445,7 +451,7 @@ test('Displace edits the noise scale inside its field, and a displace the panel 
 
 test('a modifier only agents add shows as a block named by its operation, with no fields', t => {
   const ui = mount(t);
-  setStack(ui, [{ op: 'uv_project', mode: 'cube', pack: false }, { op: 'uv_pack' }]);
-  assert.equal(titleOfSection(ui, 1), 'Uv pack');
+  setStack(ui, [{ op: 'subdivide', levels: 1 }, { op: 'set_position', offset: [0, 0.1, 0] }]);
+  assert.equal(titleOfSection(ui, 1), 'Set position');
   assert.deepEqual(fieldKeysShown(ui, 1), []);
 });

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { box } from '../src/geometry.js';
+import { box, cylinder, sphere } from '../src/geometry.js';
 import { meshFromGeometry, evaluateMeshStack, normalizeMeshStack } from '../src/mesh.js';
+import { loadMeshBooleans } from '../src/mesh-boolean.js';
 import { STACK_OPERATIONS } from '../src/mesh-operations.js';
 import { MAX_SCREW_STEPS, MAX_SCREW_ITERATIONS } from '../src/mesh-generator-modifiers.js';
 import { MAX_SMOOTH_ITERATIONS } from '../src/mesh-modifiers.js';
@@ -15,9 +16,23 @@ import {
   modifierFieldValue, modifierIdOf, withModifierField,
 } from '../src/studio-modifier-catalog.js';
 
-// A sharp cube. A deformer runs on it subdivided twice, so it has vertices to move; the others need its sharp edges.
+await loadMeshBooleans();
+
+// A sharp cube. Deformers run on it subdivided twice so they have vertices to move; UV pack/warp run after a projection
+// so UVs exist; normal repair runs on a cube whose faces were flipped inward.
 const cube = () => meshFromGeometry(box(0));
-const stackBefore = id => (MODIFIERS[id].group === 'deform' ? [{ op: 'subdivide', levels: 2 }] : []);
+const stackBefore = id => {
+  if (MODIFIERS[id].group === 'deform') return [{ op: 'subdivide', levels: 2 }];
+  if (id === 'uv_pack' || id === 'uv_warp') return [{ op: 'uv_project', mode: 'cube', pack: false }];
+  if (id === 'recalc_normals') return [{ op: 'recalc_normals', inside: true }];
+  return [];
+};
+const resolveCutter = spec => {
+  if (spec.type === 'sphere') return meshFromGeometry(sphere(spec.segments ?? 16, spec.rings ?? 12));
+  if (spec.type === 'cylinder') return meshFromGeometry(cylinder(spec.segments ?? 24, 0));
+  return meshFromGeometry(box(0));
+};
+const evalOptions = { resolveCutter, resolveJoinMesh: () => meshFromGeometry(sphere(16, 12)) };
 
 // What a modifier can change: the counts, the positions and the per-corner and per-point data (normals, UVs, groups).
 function fingerprint(mesh) {
@@ -25,7 +40,13 @@ function fingerprint(mesh) {
   for (const [domain, entries] of Object.entries(mesh.attributes ?? {})) {
     for (const [name, attribute] of Object.entries(entries ?? {})) attributes[`${domain}.${name}`] = Array.from(attribute.data, value => Math.round(value * 1e5)).join(',');
   }
-  return JSON.stringify({ vertices: mesh.vertexCount, faces: mesh.faceCount, positions: Array.from(mesh.positions, value => Math.round(value * 1e5)), attributes });
+  return JSON.stringify({
+    vertices: mesh.vertexCount,
+    faces: mesh.faceCount,
+    corners: Array.from(mesh.cornerVertices),
+    positions: Array.from(mesh.positions, value => Math.round(value * 1e5)),
+    attributes,
+  });
 }
 
 test('every stack operation of the recipe has a row in the menu or is named as agent-only with the reason', () => {
@@ -65,10 +86,10 @@ for (const id of MODIFIER_NAMES) {
     const node = MODIFIERS[id].create();
     assert.doesNotThrow(() => normalizeMeshStack([node]));
     assert.equal(modifierIdOf(node), id);
-    const before = evaluateMeshStack(cube(), stackBefore(id)).mesh;
-    const evaluated = evaluateMeshStack(cube(), [...stackBefore(id), node]);
+    const before = evaluateMeshStack(cube(), stackBefore(id), evalOptions).mesh;
+    const evaluated = evaluateMeshStack(cube(), [...stackBefore(id), node], evalOptions);
     assert.notEqual(fingerprint(evaluated.mesh), fingerprint(before), `${id} left the cube as it was`);
-    assert.equal(fingerprint(evaluateMeshStack(cube(), [...stackBefore(id), node]).mesh), fingerprint(evaluated.mesh), `${id} gives the same mesh every time`);
+    assert.equal(fingerprint(evaluateMeshStack(cube(), [...stackBefore(id), node], evalOptions).mesh), fingerprint(evaluated.mesh), `${id} gives the same mesh every time`);
   });
 
   test(`${id}: every field takes its lowest and highest value, and a field left out reads as the recipe's default`, () => {
@@ -123,7 +144,7 @@ test('Displace edits the scale and seed inside its noise and keeps the other noi
 
 test('the four simple deform rows are told apart by their mode, and a node a row cannot edit has none', () => {
   assert.deepEqual(['twist', 'bend', 'taper', 'stretch'].map(mode => modifierIdOf({ op: 'simple_deform', mode })), ['twist', 'bend', 'taper', 'stretch']);
-  assert.equal(modifierIdOf({ op: 'remesh', voxelSize: 0.1 }), null);
+  assert.equal(modifierIdOf({ op: 'remesh', voxelSize: 0.1 }), 'remesh');
   assert.equal(modifierIdOf({ op: 'skin', radius: { attr: 'radius' } }), null);
   assert.equal(modifierIdOf({ op: 'join', geometry: 'other' }), null);
 });
