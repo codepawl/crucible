@@ -2,6 +2,20 @@
 // viewport, and a screenshot without a clip then returns only the rows the window shows. The clip names the
 // frame explicitly, and the check refuses to return a PNG whose size is not the one the job asked for.
 
+// The job page sizes its canvas to 100vh, and the screenshot with captureBeyondViewport lays the page out again at the real
+// window height while it captures. On macOS that window is about 90 rows shorter than the frame, so some frames came back
+// squeezed into the top rows over the page background (#3761). The frame size goes into CSS variables on the root element that
+// the page's canvas rule reads, so a canvas the page replaces when it rebuilds its renderer keeps the size too.
+export function setCanvasToFrameSize({ width, height }) {
+  document.documentElement.style.setProperty('--frame-width', `${width}px`);
+  document.documentElement.style.setProperty('--frame-height', `${height}px`);
+}
+
+// The page the preview and the render jobs draw on. Its canvas fills the window unless setCanvasToFrameSize set the frame size.
+export function previewPageHtml(importMapScript) {
+  return '<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;height:100%;background:#182126}canvas{display:block;width:var(--frame-width,100vw);height:var(--frame-height,100vh)}</style></head><body><canvas></canvas>' + importMapScript + '<script type="module" src="/preview.js"></script></body></html>';
+}
+
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 export function captureClip({ region, width, height }) {

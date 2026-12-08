@@ -1,0 +1,71 @@
+name: Look diff
+
+# Renders a fixed set of scenes on the pull request (its merge ref) and on the base it merges into, on the same runner, and compares
+# every pixel (#3761). When every frame is identical the `pixels unchanged` job passes, and the PR metadata bot takes the look hold
+# off a maintainer's pull request; a frame that changed keeps the hold, and the artifact holds base, branch and the changed pixels
+# side by side. It runs the pull request's code with a read-only token on `pull_request`, never on pull_request_target, and it is
+# not a required check. How to read it: CONTRIBUTING.md#look-changes.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - 'src/**'
+      - 'scripts/**'
+      - 'packages/**'
+      - 'assets/**'
+      - 'public/recipes/**'
+      - '.github/workflows/look-diff.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: look-diff-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  render:
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      pixels_unchanged: ${{ steps.diff.outputs.pixels_unchanged }}
+    steps:
+      # The merge ref of a pull request has the base it merges into as its first parent, so the diff shows only this change.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Check whether the change touches a look file
+        id: paths
+        run: node scripts/look-diff.mjs --should-run | tee -a "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/setup
+        if: steps.paths.outputs.run == 'true'
+      - name: Build the branch
+        if: steps.paths.outputs.run == 'true'
+        run: |
+          npm run build
+          node scripts/build-mcp.mjs
+      - name: Render the branch and the base and compare the pixels
+        id: diff
+        if: steps.paths.outputs.run == 'true'
+        run: |
+          node scripts/look-diff.mjs --out artifacts/look-diff --size 480x270 --backend cpu
+          cat artifacts/look-diff/summary.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && steps.paths.outputs.run == 'true'
+        with:
+          name: look-diff
+          path: artifacts/look-diff
+          if-no-files-found: ignore
+          retention-days: 7
+
+  pixels-unchanged:
+    name: pixels unchanged
+    needs: render
+    if: ${{ needs.render.outputs.pixels_unchanged == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo "Every rendered frame is identical to the base."
