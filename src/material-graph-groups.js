@@ -74,6 +74,10 @@ function referencedGroupNames(node, names = new Set()) {
   return names;
 }
 
+function ownDefinition(definitions, name) {
+  return Object.hasOwn(definitions, name) ? definitions[name] : undefined;
+}
+
 function soleOutputName(definition) {
   const names = definition ? Object.keys(definition.outputs) : [];
   return names.length === 1 ? names[0] : undefined;
@@ -92,8 +96,9 @@ function knownKind(node, definitions, inputTypes) {
   if (Object.hasOwn(node, 'vec')) return 'vector';
   if (isInputReference(node)) return inputTypes?.[node.input];
   if (isGroupInstance(node) && isPlainObject(node.group)) {
-    const definition = definitions[node.group.name];
-    return definition?.outputs[node.group.output ?? soleOutputName(definition)]?.type;
+    const definition = ownDefinition(definitions, node.group.name);
+    const outputName = node.group.output ?? soleOutputName(definition);
+    return definition && Object.hasOwn(definition.outputs, outputName) ? definition.outputs[outputName].type : undefined;
   }
   return undefined;
 }
@@ -148,7 +153,7 @@ function checkNoCycles(definitions) {
       throw groupError(`node groups contain themselves (${chain}). A group cannot instance itself, directly or through another group: remove the instance of ${quoted(name)} from inside ${quoted(path[path.length - 1])}, or move the shared part into a third group.`);
     }
     if (finished.has(name)) return;
-    for (const output of Object.values(definitions[name].outputs)) {
+    for (const output of Object.values(ownDefinition(definitions, name).outputs)) {
       for (const referenced of referencedGroupNames(output.node)) {
         if (!Object.hasOwn(definitions, referenced)) throw groupError(`nodeGroups ${quoted(name)} uses unknown group ${quoted(referenced)}. Declared groups: ${listNames(Object.keys(definitions))}.`);
         visit(referenced, [...path, name]);
@@ -182,7 +187,7 @@ function readInstance(instance, definitions) {
   const declared = listNames(Object.keys(definitions));
   if (typeof instance.name !== 'string') throw groupError(`group needs a "name" string that names a declared group. Declared groups: ${declared}.`);
   if (!Object.hasOwn(definitions, instance.name)) throw groupError(`unknown group ${quoted(instance.name)}. Declared groups: ${declared}. Declare it under "nodeGroups" first.`);
-  const definition = definitions[instance.name];
+  const definition = ownDefinition(definitions, instance.name);
   const outputNames = Object.keys(definition.outputs);
   const outputName = instance.output ?? soleOutputName(definition);
   if (outputName === undefined) throw groupError(`group ${quoted(instance.name)} has ${outputNames.length} outputs, so the instance needs "output": one of ${outputNames.join(', ')}.`);
@@ -228,7 +233,15 @@ export function expandNodeGroups(graph) {
   function readInput(name, scope) {
     if (!scope) throw groupError(`{"input":${quoted(name)}} reads a group input, so it only works inside a group body.`);
     if (!scope.bound.has(name)) throw groupError(`group input ${quoted(name)} does not exist. Inputs of this group: ${listNames([...scope.bound.keys()])}.`);
-    return scope.bound.get(name);
+    const { value, size } = scope.bound.get(name);
+    for (let copy = 0; copy < size; copy++) countExpanded();
+    return value;
+  }
+
+  function expandBound(node, scope, depth) {
+    const before = expandedNodes;
+    const value = expand(node, scope, depth);
+    return { value, size: expandedNodes - before };
   }
 
   function bindInputs(instance, definition, scope, depth) {
@@ -241,10 +254,10 @@ export function expandNodeGroups(graph) {
         throw groupError(`${label} is not wired. Pass it under "inputs", for example {"${name}": ${input.type === 'number' ? '0.5' : '[1, 1, 1]'}}.`);
       }
       if (given[name] === undefined) {
-        bound.set(name, input.default);
+        bound.set(name, expandBound(input.default, undefined, depth + 1));
       } else {
         checkSocketKind(given[name], input.type, definitions, callerTypes, label);
-        bound.set(name, expand(given[name], scope, depth));
+        bound.set(name, expandBound(given[name], scope, depth));
       }
     }
     return bound;

@@ -1,5 +1,5 @@
 import { describeKind, scalarValue, vectorValue } from './expression.js';
-import { matrixValue } from './field-matrix.js';
+import { matrixValue, readCells, sharedCells } from './field-matrix.js';
 import { registerFieldOperator } from './mesh-fields.js';
 
 // The list value of the field language: up to 64 items of one kind (numbers, vectors or matrices), written inside one
@@ -31,10 +31,17 @@ function buildList(items) {
   return { kind: 'list', itemKind: first.kind, items };
 }
 
+// The position is read once per element and shared by every part or cell of the picked item, so an index expression is
+// not re-evaluated for each of the 3 vector parts or 16 matrix cells (that multiplied the work by 16 per nesting level).
 function clampedPosition(indexAt, length) {
+  let cachedArgument = -1;
+  let cachedPosition = 0;
   return argument => {
+    if (argument === cachedArgument) return cachedPosition;
     const position = Math.floor(indexAt(argument));
-    return Number.isNaN(position) ? 0 : Math.min(length - 1, Math.max(0, position));
+    cachedPosition = Number.isNaN(position) ? 0 : Math.min(length - 1, Math.max(0, position));
+    cachedArgument = argument;
+    return cachedPosition;
   };
 }
 
@@ -45,7 +52,7 @@ function buildItem([list, index]) {
   const pick = (read, slot) => argument => read(items[positionAt(argument)], slot)(argument);
   if (itemKind === 'scalar') return scalarValue(pick(item => item.evaluate));
   if (itemKind === 'vector') return vectorValue(...[0, 1, 2].map(slot => pick((item, part) => item.parts[part], slot)));
-  return matrixValue(Array.from({ length: 16 }, (unused, slot) => pick((item, cell) => item.cells[cell], slot)));
+  return matrixValue(sharedCells(16, argument => readCells(items[positionAt(argument)].cells, argument)));
 }
 
 function buildLength([list]) {
