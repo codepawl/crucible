@@ -14,7 +14,8 @@ import { edgeLoop, edgeRing, faceLoop, growSelection, selectLinked, shrinkSelect
 import { DEFAULT_MAX_FALLOFF_VISITS, spatialFalloffWeights } from './mesh-ops.js';
 import { proportionalCirclePath } from './studio-proportional.js';
 import { MAX_SELECTED_ELEMENTS } from './mesh-operations.js';
-import { FACE_TOOLS, MAX_LOG_ENTRIES, PICK_FACES_FIRST, faceToolAmount, faceToolEdit, faceToolFrame, faceToolTargets, roundAmount } from './studio-mesh-tool.js';
+import { MAX_LOG_ENTRIES } from './studio-mesh-tool.js';
+import { createMeshDragTools } from './studio-mesh-transform-tool.js';
 import { CONVERTIBLE_PRIMITIVES, meshGeometryOfPrimitive, planOwnMesh } from './studio-own-mesh.js';
 import { evaluateModifierPreview, modifierPreviewState, previewNormalsOf, previewPartForCage } from './studio-modifier-cage.js';
 import { buildEditSnapSources } from './studio-snapping.js';
@@ -27,49 +28,40 @@ import {
   planMeshBridge,
   planMeshConnectVerts,
   planMeshCrease,
-  planMeshDeleteFaces,
-  planMeshDeleteLoose,
   planMeshDissolve,
   planMeshFill,
-  planMeshFlipNormals,
   planMeshGridFill,
   planMeshKnife,
   planMeshMakeFace,
   planMeshMarkEdge,
   planMeshMerge,
-  planMeshMergeByDistance,
   planMeshRecalcNormals,
   planMeshRip,
   planMeshSlide,
   planMeshSubdivide,
   planMeshSymmetrize,
-  planMeshTransform,
   verticesOfSelection,
 } from './studio-mesh-tools.js';
 
+export { planMeshDeleteFaces, planMeshDeleteLoose, planMeshFlipNormals, planMeshMergeByDistance, planMeshTransform } from './studio-mesh-tools.js';
 export {
   MAX_LOG_ENTRIES,
   meshGeometryOfPrimitive,
   planMeshBridge,
   planMeshConnectVerts,
   planMeshCrease,
-  planMeshDeleteFaces,
-  planMeshDeleteLoose,
   planMeshDissolve,
   planMeshFill,
-  planMeshFlipNormals,
   planMeshGridFill,
   planMeshKnife,
   planMeshMakeFace,
   planMeshMarkEdge,
   planMeshMerge,
-  planMeshMergeByDistance,
   planMeshRecalcNormals,
   planMeshRip,
   planMeshSlide,
   planMeshSubdivide,
   planMeshSymmetrize,
-  planMeshTransform,
   previewNormalsOf,
   verticesOfSelection,
 };
@@ -1139,40 +1131,6 @@ export function createMeshEditor({ controller, announce = () => {}, getRenderer 
     return runTopologyEdit(() => planMeshRip(state.mesh, state.mode, state.selected, options), 'Ripped selection');
   }
 
-  /** Deletes the selected whole faces (X -> Delete Faces): one undo step. */
-  function deleteFaces() {
-    return runTopologyEdit(() => planMeshDeleteFaces(state.mesh, state.mode, state.selected), 'Deleted faces');
-  }
-
-  /** Deletes loose vertices and edges not attached to any face (X -> Delete Loose): one undo step. */
-  function deleteLoose() {
-    return runTopologyEdit(() => planMeshDeleteLoose(), 'Deleted loose elements');
-  }
-
-  /** Welds vertices closer than `distance` across the mesh (M -> By Distance): one undo step. */
-  function mergeByDistance(distance = 0.001) {
-    return runTopologyEdit(() => planMeshMergeByDistance(distance), `Merged vertices within ${roundAmount(distance)}`);
-  }
-
-  /** Reverses winding on selected whole faces, or on all faces when nothing is picked: one undo step. */
-  function flipNormals() {
-    return runTopologyEdit(() => planMeshFlipNormals(state.mesh, state.mode, state.selected), 'Flipped normals');
-  }
-
-  /** Applies one `transform_selection` (rotate and/or scale) directly to the current selection: one undo step. */
-  function transformSelection({ pivot, rotation, scale } = {}) {
-    const falloff = proportional?.falloff() ?? null;
-    return runTopologyEdit(
-      () => planMeshTransform(state.mesh, state.mode, state.selected, {
-        pivot: pivot ?? selectionCentreLocal() ?? undefined,
-        rotation,
-        scale,
-        falloff,
-      }),
-      rotation && scale ? 'Transformed selection' : rotation ? 'Rotated selection' : 'Scaled selection',
-    );
-  }
-
   /**
    * The radius or the curve changed while a move is held: the vertices it reaches are chosen again from where they stood before
    * the move, and the move already made is applied to them, so the hill widens under the pointer.
@@ -1196,263 +1154,44 @@ export function createMeshEditor({ controller, announce = () => {}, getRenderer 
     return true;
   }
 
-  // The faces a pick stands for when it is whole faces, else null: in face mode the picked faces; in vertex and edge mode the faces
-  // whose vertices are all picked, provided no picked vertex is left over.
-  function pickedWholeFaces() {
-    if (state.mode === 'face') return state.selected.size > 0 ? [...state.selected].sort((first, second) => first - second) : null;
-    const picked = selectedVertices();
-    const { faces, covered } = facesInsideVertexSet(state.mesh, picked);
-    return faces.length > 0 && covered.size === picked.size ? faces : null;
-  }
-
-  /**
-   * E (extrude) and I (inset): holds the picked faces under a tool whose amount the pointer sets (`moveFaceTool`) until
-   * `finishFaceTool` writes it as one entry of the log or `cancelFaceTool` puts everything back. `pointerX` and `pointerY` are
-   * where the amount is zero. Refuses, with a notice, a pick that is not whole faces.
-   */
-  function beginFaceTool(kind, pointerX, pointerY) {
-    const tool = FACE_TOOLS[kind];
-    if (!tool) throw new RangeError(`Unknown face tool "${String(kind)}"; use extrude or inset.`);
-    if (!state) return refuse(`Enter edit mode on a mesh to ${tool.verb} faces.`);
-    if (isBusy()) return refuse(`Let go of the move before you ${tool.verb}.`);
-    const faces = pickedWholeFaces();
-    if (!faces) return refuse(PICK_FACES_FIRST(tool.verb));
-    if (state.editCount >= MAX_LOG_ENTRIES) return refuse(LOG_IS_FULL_FOR_TOOL);
-    let frame;
-    try {
-      frame = faceToolFrame(state.mesh, kind, faces);
-    } catch {
-      return refuse(tool.cannotStart);
-    }
-    const vertices = [...verticesOfSelection(state.mesh, 'face', new Set(faces))];
-    drag = { ...createDrag(vertices, null), tool: { kind, faces, frame, start: { x: pointerX, y: pointerY }, amount: 0 } };
-    announce(tool.hint);
-    return { ok: true };
-  }
-
-  /** The pointer moved while a face tool is held: the faces show what the tool does at the amount it now stands for. */
-  function moveFaceTool(pixelX, pixelY) {
-    if (!drag?.tool) return;
-    const { kind, faces, frame, start } = drag.tool;
-    const project = local => controller.worldPointProjector()(transformPoint(state.part.matrix, local[0], local[1], local[2]));
-    const rawAmount = faceToolAmount(kind, frame, project, start, { x: pixelX, y: pixelY });
-    const isInset = kind === 'inset' || kind === 'insetIndividual';
-    const amount = roundAmount(isInset ? Math.max(0, rawAmount) : rawAmount);
-    let result;
-    try {
-      result = faceToolTargets(state.mesh, kind, faces, amount);
-    } catch {
-      return;
-    }
-    const { targets, usedAmount } = result;
-    // The log keeps the amount the engine used, so an inset the pointer pushed past the limit is written at the limit.
-    drag.tool.amount = roundAmount(usedAmount);
-    drag.vertices.forEach(vertex => {
-      const target = targets.get(vertex);
-      for (let axis = 0; axis < 3; axis += 1) state.positions[vertex * 3 + axis] = target[axis];
-    });
-    writePreview();
-  }
-
-  /** Confirms the held face tool: one entry of the log. An amount that rounds to nothing writes nothing. */
-  function finishFaceTool() {
-    if (!drag?.tool) return;
-    const { kind, faces, amount } = drag.tool;
-    restoreDraggedPositions();
-    drag = null;
-    if (amount === 0) return;
-    try {
-      writeEntry(faceToolEdit(kind, faces, amount));
-    } catch (error) {
-      announce(error);
-      return;
-    }
-    announce(`${FACE_TOOLS[kind].past} ${faces.length} ${faces.length === 1 ? 'face' : 'faces'}`);
-  }
-
-  /** Esc or a right click: the faces go back where they stood and nothing is written. */
-  function cancelFaceTool() {
-    if (drag?.tool) cancelDrag();
-  }
-
-  // Rodrigues' rotation of local `point` around unit `axis` by `angle` radians.
-  function rotateOffsetAboutAxis(point, axis, angle) {
-    const cosine = Math.cos(angle);
-    const sine = Math.sin(angle);
-    const along = axis[0] * point[0] + axis[1] * point[1] + axis[2] * point[2];
-    const crossX = axis[1] * point[2] - axis[2] * point[1];
-    const crossY = axis[2] * point[0] - axis[0] * point[2];
-    const crossZ = axis[0] * point[1] - axis[1] * point[0];
-    return [
-      point[0] * cosine + crossX * sine + axis[0] * along * (1 - cosine),
-      point[1] * cosine + crossY * sine + axis[1] * along * (1 - cosine),
-      point[2] * cosine + crossZ * sine + axis[2] * along * (1 - cosine),
-    ];
-  }
-
-  function localViewAxis() {
-    const inverse = mat4.invert(mat4.create(), state.part.matrix);
-    const camera = controller.viewCamera;
-    if (!inverse || !camera?.eye || !camera?.target) return [0, 0, 1];
-    const direction = transformDirection(
-      inverse,
-      camera.eye[0] - camera.target[0],
-      camera.eye[1] - camera.target[1],
-      camera.eye[2] - camera.target[2],
-    );
-    const length = Math.hypot(direction[0], direction[1], direction[2]);
-    return length > 1e-9 ? [direction[0] / length, direction[1] / length, direction[2] / length] : [0, 0, 1];
-  }
-
-  function axisVectorForConstraint(constraint, defaultAxis) {
-    if (constraint === 'x') return [1, 0, 0];
-    if (constraint === 'y') return [0, 1, 0];
-    if (constraint === 'z') return [0, 0, 1];
-    return defaultAxis;
-  }
-
-  function applyTransformPreview() {
-    if (!drag?.transform) return;
-    const { kind, pivot, axis, angle, scale, constraint } = drag.transform;
-    const unitAxis = axisVectorForConstraint(constraint, axis);
-    const factors = kind === 'scale'
-      ? (constraint === 'x' ? [scale, 1, 1] : constraint === 'y' ? [1, scale, 1] : constraint === 'z' ? [1, 1, scale] : [scale, scale, scale])
-      : [1, 1, 1];
-    drag.vertices.forEach((vertex, slot) => {
-      const weight = drag.weights ? drag.weights[slot] : 1;
-      const offset = [
-        (drag.basePositions[slot * 3] - pivot[0]) * (1 + weight * (factors[0] - 1)),
-        (drag.basePositions[slot * 3 + 1] - pivot[1]) * (1 + weight * (factors[1] - 1)),
-        (drag.basePositions[slot * 3 + 2] - pivot[2]) * (1 + weight * (factors[2] - 1)),
-      ];
-      const transformed = kind === 'rotate' ? rotateOffsetAboutAxis(offset, unitAxis, angle * weight) : offset;
-      state.positions[vertex * 3] = pivot[0] + transformed[0];
-      state.positions[vertex * 3 + 1] = pivot[1] + transformed[1];
-      state.positions[vertex * 3 + 2] = pivot[2] + transformed[2];
-    });
-    writePreview();
-  }
-
-  /**
-   * Starts interactive Edit Mode Rotate (`rotate`) or Scale (`scale`) around the selection's local pivot.
-   * Pointer movement previews live; X/Y/Z constrains the axis; click or Enter commits one `transform_selection` edit.
-   */
-  function beginTransformTool(kind, pointerX, pointerY) {
-    if (kind !== 'rotate' && kind !== 'scale') {
-      throw new RangeError(`Unknown edit transform tool "${String(kind)}"; use rotate or scale.`);
-    }
-    if (!state) return refuse(`Enter edit mode on a mesh to ${kind} the selection.`);
-    if (isBusy()) return refuse(`Let go of the current tool before you ${kind}.`);
-    const vertices = [...selectedVertices()];
-    if (vertices.length === 0) return refuse(`Pick a vertex, edge or face to ${kind} first.`);
-    if (state.editCount >= MAX_LOG_ENTRIES) return refuse(LOG_IS_FULL);
-    const pivot = selectionCentreLocal();
-    const falloff = proportional?.falloff() ?? null;
-    try {
-      planMeshTransform(state.mesh, state.mode, state.selected, {
-        pivot,
-        ...(kind === 'rotate' ? { rotation: { axis: [0, 1, 0], angle: 0 } } : { scale: 1 }),
-        falloff,
-      });
-    } catch (error) {
-      return refuse(error.message);
-    }
-    const worldPivot = selectionCentreWorld();
-    const screenPivot = controller.worldPointProjector()(worldPivot);
-    const startVectorX = pointerX - screenPivot.x;
-    const startVectorY = pointerY - screenPivot.y;
-    const startRadius = Math.hypot(startVectorX, startVectorY);
-    drag = {
-      ...createDrag(vertices, falloff),
-      transform: {
-        kind,
-        pivot,
-        axis: localViewAxis(),
-        constraint: null,
-        screenPivot: { x: screenPivot.x, y: screenPivot.y },
-        startPointer: { x: pointerX, y: pointerY },
-        startAngle: startRadius > 4 ? Math.atan2(startVectorY, startVectorX) : 0,
-        startRadius: Math.max(startRadius, 24),
-        hasRadialStart: startRadius > 4,
-        angle: 0,
-        scale: 1,
-      },
-    };
-    announce(kind === 'rotate'
-      ? 'Rotate selection: move pointer, X/Y/Z axis, click or Enter to confirm, Esc or right click to cancel.'
-      : 'Scale selection: move pointer, X/Y/Z axis, click or Enter to confirm, Esc or right click to cancel.');
-    return { ok: true };
-  }
-
-  /** Updates the live Rotate or Scale preview from pointer coordinates in viewport pixels. */
-  function moveTransformTool(pixelX, pixelY) {
-    if (!drag?.transform) return;
-    const sessionData = drag.transform;
-    if (sessionData.kind === 'rotate') {
-      const dx = pixelX - sessionData.screenPivot.x;
-      const dy = pixelY - sessionData.screenPivot.y;
-      let deltaAngle = sessionData.hasRadialStart && Math.hypot(dx, dy) > 4
-        ? Math.atan2(dy, dx) - sessionData.startAngle
-        : (pixelX - sessionData.startPointer.x) / 100;
-      while (deltaAngle > Math.PI) deltaAngle -= 2 * Math.PI;
-      while (deltaAngle < -Math.PI) deltaAngle += 2 * Math.PI;
-      sessionData.angle = roundAmount(deltaAngle);
-      const degrees = Math.round((sessionData.angle * 180) / Math.PI);
-      const axisTag = sessionData.constraint ? ` (${sessionData.constraint.toUpperCase()})` : '';
-      announce(`Rotate selection${axisTag}: ${degrees} deg`);
-    } else {
-      const radius = Math.hypot(pixelX - sessionData.screenPivot.x, pixelY - sessionData.screenPivot.y);
-      const rawScale = sessionData.hasRadialStart
-        ? radius / sessionData.startRadius
-        : 1 + (pixelX - sessionData.startPointer.x) / 120;
-      sessionData.scale = roundAmount(Math.max(0.05, Math.min(100, rawScale)));
-      const axisTag = sessionData.constraint ? ` (${sessionData.constraint.toUpperCase()})` : '';
-      announce(`Scale selection${axisTag}: ${sessionData.scale}x`);
-    }
-    applyTransformPreview();
-  }
-
-  /** Sets or toggles an X, Y or Z axis constraint while Rotate or Scale is active in Edit Mode. */
-  function setTransformToolAxis(axis) {
-    if (!drag?.transform) return false;
-    if (axis !== null && axis !== 'x' && axis !== 'y' && axis !== 'z') {
-      throw new RangeError(`Transform axis must be x, y, z or null, not "${String(axis)}".`);
-    }
-    drag.transform.constraint = drag.transform.constraint === axis ? null : axis;
-    applyTransformPreview();
-    const label = drag.transform.constraint ? drag.transform.constraint.toUpperCase() : 'Free';
-    announce(`${drag.transform.kind === 'rotate' ? 'Rotate' : 'Scale'} axis: ${label}`);
-    return true;
-  }
-
-  /** Confirms the active Edit Mode Rotate or Scale as one atomic `transform_selection` edit. */
-  function finishTransformTool() {
-    if (!drag?.transform) return;
-    const { kind, pivot, axis, constraint, angle, scale } = drag.transform;
-    const { falloff } = drag;
-    restoreDraggedPositions();
-    drag = null;
-    if (kind === 'rotate' && angle === 0) return;
-    if (kind === 'scale' && scale === 1) return;
-    const resolvedAxis = axisVectorForConstraint(constraint, axis);
-    const scaleValue = constraint === 'x' ? [scale, 1, 1] : constraint === 'y' ? [1, scale, 1] : constraint === 'z' ? [1, 1, scale] : scale;
-    try {
-      writeEntry(planMeshTransform(state.mesh, state.mode, state.selected, {
-        pivot,
-        ...(kind === 'rotate' ? { rotation: { axis: resolvedAxis, angle } } : { scale: scaleValue }),
-        falloff,
-      }));
-    } catch (error) {
-      announce(error.message ?? String(error));
-      return;
-    }
-    announce(kind === 'rotate' ? 'Rotated selection' : 'Scaled selection');
-  }
-
-  /** Cancels the active Edit Mode Rotate or Scale and restores vertex positions. */
-  function cancelTransformTool() {
-    if (drag?.transform) cancelDrag();
-  }
+  const {
+    beginFaceTool,
+    moveFaceTool,
+    finishFaceTool,
+    cancelFaceTool,
+    beginTransformTool,
+    moveTransformTool,
+    setTransformToolAxis,
+    finishTransformTool,
+    cancelTransformTool,
+    deleteFaces,
+    deleteLoose,
+    mergeByDistance,
+    flipNormals,
+    transformSelection,
+  } = createMeshDragTools({
+    controller,
+    getState: () => state,
+    getDrag: () => drag,
+    setDrag: value => { drag = value; },
+    createDrag,
+    isBusy,
+    refuse,
+    selectedVertices,
+    selectionCentreLocal,
+    selectionCentreWorld,
+    transformPoint,
+    transformDirection,
+    writePreview,
+    restoreDraggedPositions,
+    writeEntry,
+    cancelDrag,
+    runTopologyEdit,
+    proportional,
+    logIsFullMessage: LOG_IS_FULL,
+    logIsFullForToolMessage: LOG_IS_FULL_FOR_TOOL,
+    announce,
+  });
 
   const session = {
     pivot: () => (state ? selectionCentreWorld() : null),

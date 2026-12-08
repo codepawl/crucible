@@ -2776,7 +2776,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
           knownKeys(operation, ['type', lookField], 'operation');
           const patch = operation[lookField];
           // Spot and area lights, cascades and sun links are absent from a recipe until it sets them.
-          const optionalFields = lookField === 'environment' ? ENVIRONMENT_FIELDS : lookField === 'effects' ? postStepSupport.fields : lookField === 'shadow' ? ['hard'] : [];
+          const optionalFields = lookField === 'environment' ? ENVIRONMENT_FIELDS : lookField === 'effects' ? [...postStepSupport.fields, 'dither'] : lookField === 'shadow' ? ['hard'] : [];
           const allowedLookFields = [...Object.keys(candidate[lookField]), ...optionalFields];
           knownKeys(patch, allowedLookFields, lookField);
           requireChange(Object.keys(patch).length > 0, operation, allowedLookFields);

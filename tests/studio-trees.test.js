@@ -31,7 +31,7 @@ function treeNodeOf(controller, nodeId) {
   return controller.exportRecipe().nodes.find(node => node.id === nodeId);
 }
 
-test('the add menu offers no ready-made tree, and a recipe that holds one still opens, selects and moves it (#3260)', testContext => {
+test('the add menu offers the Oak tree generator without a tree flyout, and a recipe that holds one still opens, selects and moves it (#3260)', testContext => {
   const dom = installStudioDom();
   const studio = createStudio(dom.container, { recipe: recipeWithTree('oak', 'old-oak'), renderer: createFakeRenderer() });
   testContext.after(() => {
@@ -44,7 +44,7 @@ test('the add menu offers no ready-made tree, and a recipe that holds one still 
 
   const addMenuButtons = root.querySelectorAll('#crucible-studio-pop-add button').map(button => button.textContent);
   assert.ok(addMenuButtons.length > 0, 'the add menu still lists its shapes and lights');
-  assert.ok(!addMenuButtons.some(text => /tree/i.test(text)), `the add menu has no tree entry, it lists ${addMenuButtons.join(', ')}`);
+  assert.ok(addMenuButtons.includes('Oak tree'), `the add menu lists the Oak tree generator, it lists ${addMenuButtons.join(', ')}`);
   assert.equal(root.querySelectorAll('.crucible-studio-tree-picker').length, 0, 'no tree flyout is built');
 
   const row = root.querySelectorAll('.crucible-studio-tree-row')

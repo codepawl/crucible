@@ -3,15 +3,16 @@
 // added or already present in the recipe. Every edit commits through controller operations as one undo step.
 import { PHYSICS_BODY_SHAPES } from './agent-scene-capabilities.js';
 import { FORCE_FIELD_TYPES } from './force-fields.js';
-import { MAX_SHAPE_KEYS } from './mesh-shape-keys.js';
 import { IK_SOLVER_TYPE_NAMES } from './motion-ik-solver-types.js';
 import { RIG_PRESETS } from './rig-presets.js';
 import { eulerDegreesToQuaternion, quaternionToEulerDegrees } from './studio-controller.js';
 import { planOwnMesh } from './studio-own-mesh.js';
 import { everyPropertyWorkspace } from './studio-property-tabs.js';
-import { hasStudioTab, registerStudioStyle, registerStudioTab } from './studio-registry.js';
+import { hasStudioTab, registerStudioTab } from './studio-registry.js';
+import { SIM_RIG_PANEL_CSS } from './studio-sim-rig-styles.js';
 
-export { MAX_SHAPE_KEYS };
+export const MAX_SHAPE_KEYS = 16;
+export { SIM_RIG_PANEL_CSS };
 export const RIGID_BODY_TYPES = Object.freeze(['dynamic', 'fixed', 'kinematic']);
 export const RIGID_BODY_SHAPES = PHYSICS_BODY_SHAPES;
 export const PHYSICS_JOINT_TYPES = Object.freeze(['spherical', 'revolute', 'prismatic', 'fixed', 'spring', 'generic']);
@@ -57,147 +58,6 @@ export const SIM_RIG_COMPONENT_GROUPS = Object.freeze([
     ]),
   }),
 ]);
-
-export const SIM_RIG_PANEL_CSS = `
-.crucible-studio .crucible-studio-sim-rig-body { padding: var(--studio-space-12); }
-.crucible-studio-sim-rig {
-  display: grid;
-  align-content: start;
-  gap: var(--studio-space-12);
-  grid-template-columns: minmax(0, 1fr);
-}
-.crucible-studio-sim-rig [hidden] { display: none; }
-.crucible-studio-sim-rig-bar {
-  display: flex;
-  align-items: center;
-  gap: var(--studio-space-8);
-}
-.crucible-studio button.crucible-studio-sim-add {
-  flex: 1;
-  justify-content: space-between;
-  min-block-size: 32px;
-  padding: var(--studio-space-4) var(--studio-space-12);
-  font-weight: 600;
-  border-radius: var(--studio-radius-control);
-  background: color-mix(in srgb, var(--studio-text) 10%, transparent);
-}
-.crucible-studio-sim-popover {
-  display: grid;
-  gap: var(--studio-space-8);
-  padding: var(--studio-space-8);
-  border-radius: var(--studio-radius-control);
-  background: var(--studio-panel);
-  border: 1px solid var(--studio-border);
-  box-shadow: var(--studio-shadow);
-}
-.crucible-studio-sim-popover-group {
-  display: grid;
-  gap: var(--studio-space-4);
-}
-.crucible-studio-sim-popover-title {
-  font-family: var(--studio-font-heading);
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--studio-muted);
-  padding-inline: var(--studio-space-4);
-}
-.crucible-studio-sim-popover-items {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--studio-space-4);
-}
-.crucible-studio-sim-popover-items > button {
-  justify-content: flex-start;
-  min-block-size: 28px;
-  padding: var(--studio-space-4) var(--studio-space-8);
-  font-size: 11.5px;
-  border-radius: var(--studio-radius-control);
-  background: var(--studio-surface);
-}
-.crucible-studio-sim-empty {
-  margin: 0;
-  padding: var(--studio-space-12);
-  border: 1px dashed color-mix(in srgb, var(--studio-text) 28%, transparent);
-  border-radius: var(--studio-radius-control);
-  color: var(--studio-muted);
-  font-size: 12px;
-}
-.crucible-studio-sim-cards {
-  display: grid;
-  gap: var(--studio-space-12);
-}
-.crucible-studio-sim-card {
-  display: grid;
-  gap: var(--studio-space-8);
-  padding: var(--studio-space-8);
-  border-radius: var(--studio-radius-control);
-  background: var(--studio-surface);
-}
-.crucible-studio-sim-card-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--studio-space-8);
-  font-family: var(--studio-font-heading);
-  font-size: 12px;
-  font-weight: 600;
-}
-.crucible-studio-sim-field {
-  display: grid;
-  grid-template-columns: minmax(76px, auto) minmax(0, 1fr);
-  align-items: center;
-  gap: var(--studio-space-8);
-  font-size: 11.5px;
-}
-.crucible-studio-sim-field-label {
-  color: var(--studio-muted);
-}
-.crucible-studio-sim-field input,
-.crucible-studio-sim-field select {
-  min-block-size: 28px;
-  min-inline-size: 0;
-  font-size: 11.5px;
-}
-.crucible-studio-sim-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--studio-space-4);
-}
-.crucible-studio-sim-actions > button {
-  min-block-size: 28px;
-  padding: var(--studio-space-4) var(--studio-space-8);
-  font-size: 11.5px;
-  border-radius: var(--studio-radius-control);
-}
-.crucible-studio-sim-sublist {
-  display: grid;
-  gap: var(--studio-space-4);
-}
-.crucible-studio-sim-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--studio-space-4);
-  padding: var(--studio-space-4) var(--studio-space-8);
-  border-radius: var(--studio-radius-control);
-  background: var(--studio-panel);
-  font-size: 11.5px;
-}
-.crucible-studio-sim-slider-row {
-  display: grid;
-  grid-template-columns: minmax(64px, auto) minmax(0, 1fr) 36px auto;
-  align-items: center;
-  gap: var(--studio-space-4);
-  font-size: 11.5px;
-}
-.crucible-studio-sim-slider-row output {
-  font-family: var(--studio-font-mono);
-  font-variant-numeric: tabular-nums;
-  text-align: end;
-}
-`;
-
-registerStudioStyle(SIM_RIG_PANEL_CSS);
 
 function requireNodeId(nodeId, actionName) {
   if (typeof nodeId !== 'string' || !nodeId.trim()) {
