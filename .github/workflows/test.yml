@@ -130,7 +130,10 @@ jobs:
       - uses: ./.github/actions/setup
       # The live MCP tests need build/ and build/mcp.
       - run: npm run build:lib
-      - run: mkdir -p coverage && npm run test:coverage -- --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/shard-${{ matrix.shard }}.info --test-reporter=./scripts/test-timing-reporter.mjs --test-reporter-destination=coverage/timings-${{ matrix.shard }}.json $(node scripts/shard-test-files.mjs ${{ matrix.shard }} 12)
+      - run: |
+          mkdir -p coverage
+          mapfile -t test_files < <(node scripts/shard-test-files.mjs ${{ matrix.shard }} 12)
+          npm run test:coverage -- --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/shard-${{ matrix.shard }}.info --test-reporter=./scripts/test-timing-reporter.mjs --test-reporter-destination=coverage/timings-${{ matrix.shard }}.json "${test_files[@]}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -159,7 +162,9 @@ jobs:
         run: npm run build:lib
       - name: Run the affected tests
         if: env.AFFECTED_TESTS != ''
-        run: node --test --import ./scripts/test-hang-guard.mjs --test-timeout=300000 --test-reporter=spec $AFFECTED_TESTS
+        run: |
+          read -r -a affected_tests <<< "$AFFECTED_TESTS"
+          node --test --import ./scripts/test-hang-guard.mjs --test-timeout=300000 --test-reporter=spec "${affected_tests[@]}"
 
   coverage:
     needs: unit
@@ -247,7 +252,9 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
       - run: npm run build:lib
-      - run: node --test --import ./scripts/test-hang-guard.mjs --test-timeout=300000 $(git grep -l "support/cook.js" -- tests)
+      - run: |
+          mapfile -t cook_tests < <(git grep -l "support/cook.js" -- tests)
+          node --test --import ./scripts/test-hang-guard.mjs --test-timeout=300000 "${cook_tests[@]}"
 
   # The Blender add-on's Python tests that need no Blender (packages/blender-addon/tests/conftest.py leaves the bpy script out),
   # and the cycles-parity bench tests that need no Blender, named one by one so a future test that needs Blender stays out.
@@ -298,7 +305,7 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           PLAN_MODE: ${{ needs.plan.outputs.mode }}
         run: |
-          echo "$RESULTS" | node -e '
+          echo "$RESULTS" | node <<'EOF'
             const needs = JSON.parse(require("fs").readFileSync(0, "utf8"));
             const lightRun = process.env.PLAN_MODE === "light";
             const fullOnlyJobs = ["unit", "coverage", "bun", "unit-without-cook"];
@@ -312,4 +319,4 @@ jobs:
               if (!ok) failed = true;
             }
             process.exit(failed ? 1 : 0);
-          '
+          EOF
