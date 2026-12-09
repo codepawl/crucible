@@ -36,6 +36,7 @@ import { chooseNativeInstancing, chooseNativeKernel, chooseTraceBackend, createN
 import { addonCapabilities, addonFileFor, addonImportMap } from './mcp-addons.mjs';
 import { createAgentAssetCatalog, fingerprintAssetDirectory } from './agent-asset-catalog.mjs';
 import { launchWithShaderCache, shaderCacheDirectory } from './agent-shader-cache.mjs';
+import { jobBrowserArguments } from './agent-chrome-args.mjs';
 import { createPackRegistry } from './agent-packs.mjs';
 import { VEGETATION_SCANS_PACK, fillVegetationScans, needsVegetationScans, vegetationScansFromPack } from '../src/agent-vegetation-scans.js';
 import { MAXIMUM_INSTALLED_PACKS, MAXIMUM_PACK_BYTES, MAXIMUM_PACK_FILES, MAXIMUM_PACK_FILE_BYTES, MAXIMUM_PACK_JSON_BYTES, MAXIMUM_PACK_ITEMS_PER_KIND, PACK_CONTENT_KINDS } from '../src/pack-manifest.js';
@@ -905,10 +906,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
         httpServer.listen(0, '127.0.0.1', resolve);
       });
       const origin = `http://127.0.0.1:${httpServer.address().port}`;
-      const args = ['--enable-webgl', '--ignore-gpu-blocklist', '--disable-renderer-backgrounding', '--disable-audio-output'];
-      if (backend === 'cpu') {
-        args.push('--use-angle=swiftshader', '--enable-unsafe-swiftshader');
-      }
+      const args = jobBrowserArguments({ backend });
       const launchOptions = { headless: true, args, ...(browserPath ? { executablePath: browserPath } : { channel: 'chrome' }) };
       // The shader cache only helps the GPU backend: the CPU backend compiles in SwiftShader, which has no driver compile to skip.
       const shaderCacheFolder = backend === 'gpu' ? shaderCacheDirectory() : null;
