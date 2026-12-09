@@ -65,7 +65,8 @@ function mount(testContext, options = {}) {
   };
 }
 
-const PROPERTY_TABS = ['render', 'looks', 'look', 'effects', 'node', 'modifiers', 'camera', 'material', 'sim-rig'];
+const BUILD_LOOK_TABS = ['render', 'looks', 'look', 'effects', 'node', 'modifiers', 'camera', 'material', 'sim-rig', 'uv', 'paint'];
+const ANIMATE_TABS = ['render', 'looks', 'look', 'effects', 'node', 'modifiers', 'camera', 'material', 'sim-rig'];
 
 test('workspace tabs stay ordered Build, Look, Animate, Export with distinct icons and fixed panels', () => {
   const workspaces = registeredStudioWorkspaces(BASE_STUDIO_WORKSPACES);
@@ -75,8 +76,8 @@ test('workspace tabs stay ordered Build, Look, Animate, Export with distinct ico
   assert.equal(new Set(icons).size, 4, 'all four workspace tabs use distinct icons');
   assert.deepEqual(icons, ['node', 'material', 'play', 'export']);
   assert.deepEqual(workspaces.map(workspace => [workspace.id, workspace.tabs]), [
-    ['build', ['node', 'render', 'looks', 'look', 'effects', 'modifiers', 'camera', 'material', 'sim-rig']],
-    ['look', ['looks', 'render', 'look', 'effects', 'node', 'modifiers', 'camera', 'material', 'sim-rig']],
+    ['build', ['node', 'render', 'looks', 'look', 'effects', 'modifiers', 'camera', 'material', 'sim-rig', 'uv', 'paint']],
+    ['look', ['looks', 'render', 'look', 'effects', 'node', 'modifiers', 'camera', 'material', 'sim-rig', 'uv', 'paint']],
     ['animate', ['camera', 'render', 'looks', 'look', 'effects', 'node', 'modifiers', 'material', 'sim-rig']],
     ['export', ['export']],
   ]);
@@ -98,21 +99,21 @@ test('each workspace shows only its fixed set of panels and left-rail tools', te
     : !ui.root.querySelector('[data-icon="seeThrough"]').hasAttribute('hidden');
 
   assert.equal(ui.studio.activeWorkspace, 'build');
-  assert.deepEqual(visiblePanels(), PROPERTY_TABS);
+  assert.deepEqual(visiblePanels(), BUILD_LOOK_TABS);
   assert.deepEqual(visibleTools(), ['select', 'translate', 'rotate', 'scale']);
   assert.equal(addVisible(), true);
   assert.equal(seeThroughVisible(), true);
 
   ui.workspaceTab('look').click();
   assert.equal(ui.studio.activeWorkspace, 'look');
-  assert.deepEqual(visiblePanels(), PROPERTY_TABS);
+  assert.deepEqual(visiblePanels(), BUILD_LOOK_TABS);
   assert.deepEqual(visibleTools(), ['select', 'translate']);
   assert.equal(addVisible(), true);
   assert.equal(seeThroughVisible(), false);
 
   ui.workspaceTab('animate').click();
   assert.equal(ui.studio.activeWorkspace, 'animate');
-  assert.deepEqual(visiblePanels(), PROPERTY_TABS);
+  assert.deepEqual(visiblePanels(), ANIMATE_TABS);
   assert.deepEqual(visibleTools(), ['select', 'translate', 'rotate', 'scale']);
   assert.equal(addVisible(), true);
   assert.equal(seeThroughVisible(), false);
