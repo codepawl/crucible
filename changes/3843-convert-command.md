@@ -1,1 +1,2 @@
 - `crucible convert <input> --to obj|stl|ply|glb` turns one mesh file into another with the unit and up axis you pass, with no agent or browser (#3843)
+- A binary or ASCII STL now reads up to 1,000,000 triangles; the reader counted three vertices per triangle and stopped at about 333,000 (#3843)

@@ -251,7 +251,7 @@ function asciiStlVertices(text) {
       if (tokens.length !== 4) throw new SyntaxError(`STL line ${line}: a "vertex" takes x y z, found ${tokens.length - 1} numbers.`);
       vertices.push(...[1, 2, 3].map(slot => number(tokens[slot], 'STL', line, 'a vertex coordinate')));
       facetVertices++;
-      checkLimit(vertices.length / 3, MAX_MESH_IMPORT_VERTICES, 'STL', 'vertices', `${SIMPLIFY_ADVICE} STL keeps three vertices per triangle.`);
+      checkLimit(vertices.length / 9, MAX_MESH_IMPORT_TRIANGLES, 'STL', 'triangles', SIMPLIFY_ADVICE);
     } else if (keyword === 'endfacet') {
       if (facetVertices !== 3) throw new SyntaxError(`STL line ${line}: a facet has ${facetVertices} vertices, not 3. Triangulate the mesh before export.`);
       insideFacet = false;
@@ -273,7 +273,7 @@ export function parseStl(input, options = {}) {
   let vertices;
   let solidName = '';
   if (declared >= 0 && bytes.length >= 84 + declared * 50) {
-    checkLimit(declared * 3, MAX_MESH_IMPORT_VERTICES, 'STL', 'vertices', `${SIMPLIFY_ADVICE} STL keeps three vertices per triangle.`);
+    checkLimit(declared, MAX_MESH_IMPORT_TRIANGLES, 'STL', 'triangles', SIMPLIFY_ADVICE);
     vertices = binaryStlVertices(bytes, declared);
   } else if (new TextDecoder().decode(bytes.subarray(0, 5)).toLowerCase() === 'solid') {
     ({ vertices, solidName } = asciiStlVertices(new TextDecoder().decode(bytes)));

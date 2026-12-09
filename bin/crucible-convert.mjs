@@ -1,7 +1,7 @@
 // `crucible convert`: turns one OBJ, STL or PLY file into an OBJ, STL, PLY or GLB file in the unit and up axis you choose (docs/cli-agent.md).
 // Pure Node: it reads and writes with the library's own mesh readers and writers, so it needs no browser and no other package.
 import { existsSync } from 'node:fs';
-import { readFile, stat, writeFile } from 'node:fs/promises';
+import { readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -83,6 +83,12 @@ function outputFormatFor(options, outputPath) {
   return format;
 }
 
+function checkExtensionMatches(options, format) {
+  const extension = options.out ? extensionOf(options.out) : '';
+  if (options.to === undefined || !OUTPUT_FORMATS.includes(extension) || extension === format) return;
+  throw new ConvertError(`--to ${format} and --out ${options.out} disagree: the file would hold ${format.toUpperCase()} data under a .${extension} name. Change --to to ${extension}, or give --out a .${format} name.`);
+}
+
 function inputFormatFor(inputPath, bytes) {
   const extension = extensionOf(inputPath);
   if (extension === 'glb' || extension === 'gltf' || bytes.subarray(0, 4).toString('latin1') === 'glTF') throw new ConvertError(GLB_INPUT_MESSAGE);
@@ -160,24 +166,42 @@ function materialFileName(outputPath) {
   return /^[A-Za-z0-9_.-]{1,64}\.mtl$/.test(candidate) ? candidate : 'model.mtl';
 }
 
-async function writeOutputs({ format, parts, writer, outputPath, unit, up, force }) {
-  const flag = force ? 'w' : 'wx';
-  const files = [{ path: outputPath, data: null }];
-  let data;
+function outputFilesFor({ format, parts, writer, outputPath, unit, up }) {
   if (format === 'obj') {
     const mtlFilename = materialFileName(outputPath);
     const written = writer.write(parts, { unit, up, mtlFilename });
-    data = written.obj;
-    files.push({ path: join(dirname(outputPath), mtlFilename), data: written.mtl });
-  } else if (format === 'glb') {
-    data = Buffer.from(writer.write(parts));
-  } else {
-    data = Buffer.from(writer.write(parts, { unit, up }));
+    return [{ path: outputPath, data: written.obj }, { path: join(dirname(outputPath), mtlFilename), data: written.mtl }];
   }
-  files[0].data = data;
+  const data = format === 'glb' ? writer.write(parts) : writer.write(parts, { unit, up });
+  return [{ path: outputPath, data: Buffer.from(data) }];
+}
+
+// The folder of a new file may sit behind a link (the macOS temp folder does), so paths are compared by where they really are.
+async function realPathOf(path) {
+  try {
+    return await realpath(path);
+  } catch {
+    return join(await realpath(dirname(path)).catch(() => dirname(path)), basename(path));
+  }
+}
+
+// Every target is checked before the first write, so a refusal never leaves a half-written result.
+async function checkTargets(files, inputPath, force) {
+  const inputReal = await realPathOf(inputPath);
+  for (const file of files) {
+    if (await realPathOf(file.path) === inputReal) {
+      throw new ConvertError(`--out: ${file.path} is the input file, and --force would overwrite it; pass another --out.`);
+    }
+  }
+  for (const file of files) {
+    if (!force && existsSync(file.path)) throw new ConvertError(`${file.path}: the file exists; pass --force to replace it, or --out <file> to write somewhere else.`);
+  }
+}
+
+async function writeOutputs(files, force) {
   for (const file of files) {
     try {
-      await writeFile(file.path, file.data, { flag });
+      await writeFile(file.path, file.data, { flag: force ? 'w' : 'wx' });
     } catch (error) {
       if (error.code === 'EEXIST') throw new ConvertError(`${file.path}: the file exists; pass --force to replace it, or --out <file> to write somewhere else.`);
       if (error.code === 'ENOENT') throw new ConvertError(`${file.path}: the folder does not exist; create it, or pass --out <file> in an existing folder.`);
@@ -202,6 +226,7 @@ export async function convertFile(options) {
   checkChoice('--from-unit', options.fromUnit ?? 'm', UNITS);
   checkChoice('--from-up', options.fromUp ?? 'y', UP_AXES);
   const format = outputFormatFor(options, options.out);
+  checkExtensionMatches(options, format);
   const outputPath = resolve(options.out ?? join(dirname(inputPath), `${basename(inputPath, extname(inputPath))}.${format}`));
   const bytes = await readInput(inputPath);
   const inputFormat = inputFormatFor(inputPath, bytes);
@@ -209,7 +234,10 @@ export async function convertFile(options) {
   const writer = await writerFor(format);
   const outputUnit = format === 'glb' ? 'm' : unit;
   const outputUp = format === 'glb' ? 'y' : up;
-  const files = await writeOutputs({ format, parts, writer, outputPath, unit, up, force: options.force === true });
+  const force = options.force === true;
+  const outputFiles = outputFilesFor({ format, parts, writer, outputPath, unit, up });
+  await checkTargets(outputFiles, inputPath, force);
+  const files = await writeOutputs(outputFiles, force);
   const { triangles, size } = meshStatistics(parts, outputUnit, outputUp);
   return { out: outputPath, files, format, triangles, size, unit: outputUnit, up: outputUp };
 }

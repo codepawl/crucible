@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -166,4 +166,44 @@ test('the main usage and the unknown command error list convert', () => {
   assert.equal(result.status, 1);
   assert.match(result.stderr, /and convert\./);
   assert.match(result.stderr, /crucible convert <input>/);
+});
+
+test('an existing .mtl stops an OBJ run before the .obj is written', async () => {
+  await withTempFolder(async folder => {
+    await writeFile(join(folder, 'box.obj'), BOX_OBJ);
+    assert.equal(runConvert(['box.obj', '--to', 'stl'], folder).code, 0);
+    await writeFile(join(folder, 'box.mtl'), 'keep me');
+    const refused = runConvert(['box.stl', '--to', 'obj', '--from-unit', 'm', '--out', 'copy.obj', '--force'], folder);
+    assert.equal(refused.code, 0, 'with --force both files are replaced');
+    await writeFile(join(folder, 'other.mtl'), 'keep me');
+    const stopped = runConvert(['box.stl', '--to', 'obj', '--out', 'other.obj'], folder);
+    assert.equal(stopped.code, 1);
+    assert.match(stopped.err, /other\.mtl: the file exists; pass --force/);
+    assert.equal(existsSync(join(folder, 'other.obj')), false);
+  });
+});
+
+test('--to and the --out extension must agree, and an unknown extension stays allowed', async () => {
+  await withTempFolder(async folder => {
+    await writeFile(join(folder, 'box.obj'), BOX_OBJ);
+    const refused = runConvert(['box.obj', '--to', 'stl', '--out', 'z.ply'], folder);
+    assert.equal(refused.code, 1);
+    assert.match(refused.err, /--to stl and --out z\.ply disagree.*Change --to to ply, or give --out a \.stl name/);
+    assert.equal(existsSync(join(folder, 'z.ply')), false);
+    assert.equal(runConvert(['box.obj', '--to', 'stl', '--out', 'z.part'], folder).code, 0);
+    assert.equal(runConvert(['box.obj', '--to', 'stl', '--out', 'noextension'], folder).code, 0);
+  });
+});
+
+test('the input file is never an output, even with --force and through a link', async () => {
+  await withTempFolder(async folder => {
+    await writeFile(join(folder, 'box.obj'), BOX_OBJ);
+    await symlink(join(folder, 'box.obj'), join(folder, 'link.obj'));
+    for (const argumentList of [['box.obj', '--to', 'obj', '--force'], ['box.obj', '--to', 'obj', '--out', 'link.obj', '--force']]) {
+      const refused = runConvert(argumentList, folder);
+      assert.equal(refused.code, 1, argumentList.join(' '));
+      assert.match(refused.err, /is the input file.*pass another --out/);
+    }
+    assert.equal(await readFile(join(folder, 'box.obj'), 'utf8'), BOX_OBJ);
+  });
 });
