@@ -124,3 +124,20 @@ test('the left dock records desktop platform, folds to a rail on narrow viewport
   assert.equal(ui.root.dataset.leftPanelRailed, 'false');
   assert.equal(ui.leftColumn.hasAttribute('hidden'), false);
 });
+
+test('a sole left card uses foldLeft and switches to vertical minimize when another left card joins (#3793)', testContext => {
+  const ui = mount(testContext);
+  const agent = ui.studio.addDockCard({ id: 'agent', title: 'Agent', icon: 'agent', element: ui.dom.document.createElement('div'), side: 'left' });
+  const agentBtn = agent.element.querySelector('.crucible-studio-dock-head button');
+  assert.equal(agentBtn.dataset.icon, 'foldLeft');
+
+  const second = ui.studio.addDockCard({ id: 'notes', title: 'Notes', icon: 'note', element: ui.dom.document.createElement('div'), side: 'left' });
+  assert.equal(agentBtn.dataset.icon, 'minimize');
+  assert.equal(second.element.querySelector('.crucible-studio-dock-head button').dataset.icon, 'minimize');
+
+  second.remove();
+  assert.equal(agentBtn.dataset.icon, 'foldLeft');
+
+  const right = ui.studio.addDockCard({ id: 'side-note', title: 'Side', icon: 'note', element: ui.dom.document.createElement('div'), side: 'right' });
+  assert.equal(right.element.querySelector('.crucible-studio-dock-head button').dataset.icon, 'minimize');
+});

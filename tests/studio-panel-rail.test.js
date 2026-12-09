@@ -139,3 +139,10 @@ test('the left column folds by itself once its cards are minimized, and the card
   assert.equal(ui.root.dataset.leftPanelRailed, 'false');
   assert.equal(card.dataset.minimized, 'false', 'the icon opens its card');
 });
+
+test('folded rails drop outer boxes and active tab background fill (#3793)', () => {
+  const styles = registeredStudioStyles();
+  assert.doesNotMatch(styles, /\[data-left-panel-railed="true"\] \.crucible-studio-side-left > \.crucible-studio-panel-rail > button \{\s*background: var\(--studio-panel\);/);
+  assert.match(styles, /\[data-panel-railed="true"\] \.crucible-studio-side > \.crucible-studio-inspector \{[^}]*background:\s*transparent;\s*border:\s*0;/);
+  assert.match(styles, /\[data-panel-railed="true"\] \.crucible-studio-inspector \.crucible-studio-tablist > button\[aria-selected="true"\] \{[^}]*color:\s*var\(--studio-muted\);\s*background:\s*transparent;/);
+});

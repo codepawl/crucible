@@ -34,6 +34,7 @@ export const STUDIO_ICON_PATHS = Object.freeze({
   minimize: 'M6 15l6-6 6 6',
   expand: 'M6 9l6 6 6-6',
   chevron: 'M9 6l6 6-6 6',
+  foldLeft: 'M15 6l-6 6 6 6',
   grid: 'M4 4h16v16H4zM9.33 4v16M14.67 4v16M4 9.33h16M4 14.67h16',
   // The output frame: a wide picture with its corners marked inside the viewport.
   frameGuide: 'M3 5h18v14H3zM7 11V9h3M14 9h3v2M17 13v2h-3M10 15H7v-2',
