@@ -1160,7 +1160,7 @@ export function createAgentAssetScene(asset, inputRecipe, { sources } = {}) {
           return [0, 1, 2].map(axis => Number((matrix[offset + axis] / length).toFixed(3)));
         });
         return {
-          geometry: id, ...agentSceneModule('mesh').importedMeshReport(geometryOf(record), { print: options.print, worldScale: scale }),
+          geometry: id, ...agentSceneModule('mesh').importedMeshReport(geometryOf(record), { print: options.print, placement: { matrix } }),
           ...(edited ? { transfer: edited.transfer } : {}),
           localToWorldScale: scale, localAxesInWorld,
         };

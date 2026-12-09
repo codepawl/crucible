@@ -231,19 +231,22 @@ export function polygonMeshOf(geometry) {
 /**
  * Polygon view and lint of renderer geometry: counts, face sizes, connected parts, face tags, bounds and problems
  * with suggested fixes. The geometry is welded and joined into quads first, as meshFromGeometry does.
- * With `print` ({} or the fields of checkPrintability) the report gains a `print` block, judged at `worldScale`; that block is never cached.
+ * With `print` ({} or the fields of checkPrintability) the report gains a `print` block, judged as posed by `placement` (a world matrix, the node and how many nodes draw it); that block is never cached.
  */
-export function meshReport(geometry, { print, worldScale } = {}) {
+export function meshReport(geometry, { print, placement } = {}) {
   const cached = cachedMeshReport(geometry);
-  return print === undefined ? cached : { ...cached, print: checkPrintability(geometry, print, worldScale) };
+  return print === undefined ? cached : { ...cached, print: printBlock(geometry, print, placement) };
 }
 
-/** The scale the first node drawing this geometry has in the world; a node that scales 2x prints walls twice as thick. */
-export function worldScaleOfGeometry(nodes, graph, geometryId) {
-  const node = nodes.find(candidate => candidate.geometry === geometryId);
-  if (!node) return [1, 1, 1];
-  const matrix = graph.getNode(node.id).worldMatrix;
-  return [0, 4, 8].map(column => Math.hypot(matrix[column], matrix[column + 1], matrix[column + 2]));
+function printBlock(geometry, print, { matrix, node, sharedBy } = {}) {
+  return { ...checkPrintability(geometry, print, matrix), ...(node === undefined ? {} : { node }), ...(sharedBy > 1 ? { sharedBy } : {}) };
+}
+
+/** Where the print check sees a geometry: the world matrix of the first node that draws it, which node that is, and how many draw it. */
+export function printPlacementOf(nodes, graph, geometryId) {
+  const drawing = nodes.filter(candidate => candidate.geometry === geometryId);
+  if (drawing.length === 0) return {};
+  return { matrix: graph.getNode(drawing[0].id).worldMatrix, node: drawing[0].id, sharedBy: drawing.length };
 }
 
 function cachedMeshReport(geometry) {

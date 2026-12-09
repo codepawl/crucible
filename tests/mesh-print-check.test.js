@@ -7,7 +7,15 @@ import { Client } from '@modelcontextprotocol/client';
 import { InMemoryTransport } from '@modelcontextprotocol/server';
 import { createAgentRuntime } from '../scripts/agent-runtime.mjs';
 import { createAgentMcpServer } from '../scripts/mcp-server.mjs';
+import { mat4 } from 'gl-matrix';
+import { exportGlb } from '../src/export.js';
+import { parseGltf } from '../src/gltf.js';
+import { box } from '../src/geometry.js';
+import { createAgentAssetScene } from '../src/agent-asset.js';
+import { loadMeshBooleans } from '../src/agent-scene.js';
 import { checkPrintability } from '../src/mesh-print-check.js';
+
+await loadMeshBooleans();
 
 // Corners of a box: 0-3 at the low z, 4-7 at the high z; each quad is wound to face outward.
 const BOX_QUADS = [[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [3, 7, 6, 2], [0, 4, 7, 3], [1, 2, 6, 5]];
@@ -16,6 +24,21 @@ function boxParts([x0, y0, z0], [x1, y1, z1], { inside = false } = {}) {
   const corners = [[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0], [x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]];
   const triangles = BOX_QUADS.flatMap(([first, second, third, fourth]) => (inside ? [[first, third, second], [first, fourth, third]] : [[first, second, third], [first, third, fourth]]));
   return { corners, triangles };
+}
+
+// A T-shaped profile in x and y, counter-clockwise, split into triangles, pushed out along z into one solid.
+const TEE_PROFILE = [[4, 0], [6, 0], [6, 10], [10, 10], [10, 14], [0, 14], [0, 10], [4, 10]];
+const TEE_PROFILE_TRIANGLES = [[0, 1, 2], [0, 2, 7], [6, 7, 5], [7, 4, 5], [7, 2, 4], [2, 3, 4]];
+
+function teeSolid(depth = 10) {
+  const count = TEE_PROFILE.length;
+  const corners = [...TEE_PROFILE.map(([x, y]) => [x, y, 0]), ...TEE_PROFILE.map(([x, y]) => [x, y, depth])];
+  const caps = TEE_PROFILE_TRIANGLES.flatMap(([first, second, third]) => [[first, third, second], [first + count, second + count, third + count]]);
+  const sides = TEE_PROFILE.flatMap((_, from) => {
+    const to = (from + 1) % count;
+    return [[from, to, to + count], [from, to + count, from + count]];
+  });
+  return { corners, triangles: [...caps, ...sides] };
 }
 
 // Builds metre geometry from boxes given in millimetres.
@@ -31,6 +54,7 @@ function geometryOf(...parts) {
 }
 
 const cube = () => geometryOf(boxParts([0, 0, 0], [10, 10, 10]));
+const hollowBox = wall => geometryOf(boxParts([0, 0, 0], [10, 10, 10]), boxParts([wall, wall, wall], [10 - wall, 10 - wall, 10 - wall], { inside: true }));
 const hollowShell = () => geometryOf(boxParts([0, 0, 0], [10, 10, 10]), boxParts([0.4, 0.4, 0.4], [9.6, 9.6, 9.6], { inside: true }));
 
 test('a cube passes with its volume, size and a measured wall', () => {
@@ -53,23 +77,72 @@ test('a 0.4 mm shell fails at the default 0.8 mm and reports the measured minimu
   assert.equal(checkPrintability(hollowShell(), { minWall: 0.3 }).thinWalls.faces, 0);
 });
 
+const scaling = factor => [factor, 0, 0, 0, 0, factor, 0, 0, 0, 0, factor, 0, 0, 0, 0, 1];
+// Column-major turns: a quarter turn about x sends y to z and z to -y; a half turn flips y and z.
+const QUARTER_TURN_ABOUT_X = [1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1];
+const HALF_TURN_ABOUT_X = [1, 0, 0, 0, 0, -1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1];
+
+test('a wall exactly at the limit passes', () => {
+  const result = checkPrintability(hollowBox(0.8), { minWall: 0.8 });
+  assert.equal(result.thinWalls.faces, 0);
+  assert.equal(result.fails.includes('thinWalls'), false);
+  assert.ok(checkPrintability(hollowBox(0.7), { minWall: 0.8 }).fails.includes('thinWalls'));
+});
+
 test('a scaled node changes the thickness', () => {
   const unscaled = checkPrintability(hollowShell(), { minWall: 0.6 });
-  const doubled = checkPrintability(hollowShell(), { minWall: 0.6 }, [2, 2, 2]);
+  const doubled = checkPrintability(hollowShell(), { minWall: 0.6 }, scaling(2));
   assert.ok(unscaled.thinWalls.faces > 0);
   assert.equal(doubled.thinWalls.faces, 0);
   assert.ok(Math.abs(doubled.thinWalls.minimum - 0.8) < 0.01);
   assert.deepEqual(doubled.size, [20, 20, 20]);
 });
 
+test('a rotated node is checked as posed: extents, bed fit and overhang follow the rotation', () => {
+  const slab = geometryOf(boxParts([0, 0, 0], [10, 20, 30]));
+  const onItsSide = checkPrintability(slab, { bed: [10, 30, 20] }, QUARTER_TURN_ABOUT_X);
+  assert.deepEqual(onItsSide.size, [10, 30, 20]);
+  assert.equal(onItsSide.fitsBed, false, 'posed, the slab is 30 high and 20 deep');
+  assert.equal(checkPrintability(slab, { bed: [10, 20, 30] }, QUARTER_TURN_ABOUT_X).fitsBed, true);
+  const tee = geometryOf(teeSolid());
+  assert.equal(checkPrintability(tee).closed, true);
+  assert.ok(checkPrintability(tee).overhang.faces > 0);
+  const upsideDown = checkPrintability(tee, {}, HALF_TURN_ABOUT_X);
+  assert.equal(upsideDown.overhang.faces, 0);
+  assert.equal(upsideDown.fails.includes('overhang'), false);
+});
+
+test('up names a scene axis: a T that stands along z overhangs for up z and not for up y', () => {
+  const standing = geometryOf(boxParts([4, 0, 0], [6, 10, 10]), boxParts([0, 0, 10], [10, 10, 14]));
+  assert.ok(checkPrintability(standing, { up: 'z' }).overhang.faces > 0);
+  assert.equal(checkPrintability(standing, { up: 'y' }).overhang.faces > 0, false);
+});
+
+test('a cube wound inside out is judged the same as one wound outward', () => {
+  const outward = cube();
+  const flipped = { positions: outward.positions, indices: Uint32Array.from(outward.indices, (_, index) => outward.indices[index - (index % 3) + [0, 2, 1][index % 3]]) };
+  const result = checkPrintability(flipped);
+  assert.equal(result.closed, true);
+  assert.equal(result.ok, true);
+  assert.deepEqual(result, checkPrintability(outward));
+});
+
+test('fails names each check that failed and nothing else', () => {
+  assert.deepEqual(checkPrintability(cube()).fails, []);
+  assert.deepEqual(checkPrintability(cube(), { bed: [5, 5, 5] }).fails, ['bed']);
+  const whole = cube();
+  assert.deepEqual(checkPrintability({ positions: whole.positions, indices: whole.indices.slice(0, 30) }).fails, ['closed']);
+  assert.deepEqual(checkPrintability(geometryOf(teeSolid())).fails, ['overhang']);
+});
+
 test('a T shape overhangs, a cube does not', () => {
-  const tee = geometryOf(boxParts([4, 0, 0], [6, 10, 10]), boxParts([0, 10, 0], [10, 14, 10]));
+  const tee = geometryOf(teeSolid());
   const result = checkPrintability(tee);
   assert.equal(result.ok, false);
   assert.ok(result.overhang.faces > 0 && result.overhang.share > 0);
   assert.equal(result.overhang.samples[0].angle, 90);
   assert.equal(checkPrintability(cube()).overhang.share, 0);
-  assert.equal(checkPrintability(tee, { up: '-y' }).overhang.faces > 0, true);
+  assert.equal(checkPrintability(tee, { up: '-y' }).overhang.faces, 0, 'with -y up the T stands on its bar');
 });
 
 test('a mesh with a hole is not closed and not ok', () => {
@@ -140,6 +213,25 @@ test('a mesh over 20000 faces is measured on an even sample and says so, with th
   assert.equal(checkPrintability(cube()).sampled, undefined);
 });
 
+test('an imported part is checked as posed by its matrix', async () => {
+  const inspect = async matrix => {
+    const part = { name: 'Crate', geometry: box(0, 1), matrix, material: { color: [1, 1, 1], metallic: 0, roughness: 1 } };
+    const asset = await parseGltf(exportGlb([part]));
+    const scene = createAgentAssetScene(asset, { format: 'crucible.asset', schemaVersion: 1, assetId: 'ab'.repeat(32) });
+    const { print } = scene.inspectMeshes({ geometries: ['mesh-0'], print: {} }).meshes[0];
+    asset.dispose();
+    return print;
+  };
+  const plain = await inspect(mat4.create());
+  assert.equal(plain.closed, true);
+  assert.deepEqual(plain.size, [1000, 1000, 1000]);
+  const doubled = await inspect(mat4.fromScaling(mat4.create(), [2, 1, 1]));
+  assert.deepEqual(doubled.size, [2000, 1000, 1000]);
+  const turned = await inspect(mat4.fromRotationTranslationScale(mat4.create(), [Math.SQRT1_2, 0, 0, Math.SQRT1_2], [0, 0, 0], [2, 1, 3]));
+  assert.deepEqual(turned.size, [2000, 3000, 1000]);
+  assert.equal('node' in plain, false);
+});
+
 const directories = [];
 let connection;
 async function connect() {
@@ -172,7 +264,7 @@ test('mesh_inspect adds a print block only when print is given, at the node scal
     format: 'crucible.scene', schemaVersion: 1,
     geometries: [{ id: 'cube', type: 'box', bevel: 0 }],
     materials: [{ id: 'blue', color: [0.1, 0.3, 0.8] }],
-    nodes: [{ id: 'big', geometry: 'cube', material: 'blue', scale: [2, 2, 2] }],
+    nodes: [{ id: 'big', geometry: 'cube', material: 'blue', scale: [2, 2, 2] }, { id: 'small', geometry: 'cube', material: 'blue', translation: [5, 0, 0] }],
   };
   const { sessionId } = await call(client, 'scene_create', { recipe });
   const plain = await call(client, 'mesh_inspect', { sessionId });
@@ -181,6 +273,8 @@ test('mesh_inspect adds a print block only when print is given, at the node scal
   const { print, ...rest } = checked.meshes[0];
   assert.deepEqual(rest, plain.meshes[0]);
   assert.deepEqual(print.size, [2000, 2000, 2000]);
+  assert.equal(print.node, 'big');
+  assert.equal(print.sharedBy, 2);
   assert.equal(print.closed, true);
   assert.equal(print.fitsBed, false);
   assert.equal(print.ok, false);

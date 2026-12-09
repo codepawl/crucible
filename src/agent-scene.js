@@ -3018,7 +3018,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
         if (!geometry) {
           throw invalidField('geometries', id, `one of ${[...state.geometries.keys()].join(', ')}`);
         }
-        return { geometry: id, ...agentSceneModule('mesh').meshReport(geometry, { print: options.print, worldScale: options.print === undefined ? undefined : agentSceneModule('mesh').worldScaleOfGeometry(state.recipe.nodes, state.graph, id) }) };
+        return { geometry: id, ...agentSceneModule('mesh').meshReport(geometry, { print: options.print, placement: options.print === undefined ? undefined : agentSceneModule('mesh').printPlacementOf(state.recipe.nodes, state.graph, id) }) };
       });
       return { revision, meshes, truncated: requested.length > selected.length };
     },

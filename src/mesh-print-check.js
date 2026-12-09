@@ -8,6 +8,9 @@ const MAX_TRIANGLES = 1_000_000;
 const WELD_STEP_PER_MILLIMETRE = 1e4;
 const RAY_NUDGE_MILLIMETRES = 1e-3;
 const FLAT_CONTACT_MILLIMETRES = 1e-3;
+// Float32 positions and the ray nudge make a wall of exactly the limit read a few micrometres short.
+const WALL_TOLERANCE_MILLIMETRES = 5e-3;
+const IDENTITY_MATRIX = Object.freeze([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
 const MINIMUM_AREA_SQUARE_MILLIMETRES = 1e-9;
 const PRINT_FIELDS = ['minWall', 'maxOverhang', 'up', 'bed'];
 const AXIS_OF = { x: 0, y: 1, z: 2 };
@@ -37,10 +40,12 @@ export function resolvePrintOptions(options = {}) {
   return { minWall, maxOverhang, up, bed };
 }
 
-function resolveWorldScale(worldScale) {
-  const valid = Array.isArray(worldScale) && worldScale.length === 3 && worldScale.every(value => finiteInRange(value, 1e-9, 1e9));
-  if (!valid) throw invalidField('worldScale', worldScale, 'three positive numbers, such as [1, 1, 1]');
-  return worldScale;
+function resolveWorldMatrix(worldMatrix) {
+  const listed = ArrayBuffer.isView(worldMatrix) || Array.isArray(worldMatrix);
+  if (!listed || worldMatrix.length !== 16 || !Array.from(worldMatrix).every(value => finiteInRange(value, -1e9, 1e9))) {
+    throw invalidField('worldMatrix', worldMatrix, 'sixteen finite numbers of a column-major 4x4 matrix, such as the identity');
+  }
+  return worldMatrix;
 }
 
 function validateGeometry(geometry) {
@@ -54,12 +59,16 @@ function validateGeometry(geometry) {
   }
 }
 
-function toMillimetres(positions, worldScale) {
-  const scaled = new Float32Array(positions.length);
+// Positions as posed in the scene: the full world matrix (rotation, scale, translation), then metres to millimetres.
+function toMillimetres(positions, matrix) {
+  const posed = new Float32Array(positions.length);
   for (let offset = 0; offset < positions.length; offset += 3) {
-    for (let axis = 0; axis < 3; axis++) scaled[offset + axis] = positions[offset + axis] * worldScale[axis] * MILLIMETRES_PER_METRE;
+    for (let axis = 0; axis < 3; axis++) {
+      const moved = matrix[axis] * positions[offset] + matrix[4 + axis] * positions[offset + 1] + matrix[8 + axis] * positions[offset + 2] + matrix[12 + axis];
+      posed[offset + axis] = moved * MILLIMETRES_PER_METRE;
+    }
   }
-  return scaled;
+  return posed;
 }
 
 function boundsOf(positions) {
@@ -200,7 +209,7 @@ function thinWallsOf({ positions, indices, normals, areas, minWall, flip, diagon
   } finally {
     index.dispose();
   }
-  const thin = measured.filter(entry => entry.thickness < minWall).sort((first, second) => first.thickness - second.thickness || first.face - second.face);
+  const thin = measured.filter(entry => entry.thickness < minWall - WALL_TOLERANCE_MILLIMETRES).sort((first, second) => first.thickness - second.thickness || first.face - second.face);
   return {
     sampled: stride > 1,
     result: {
@@ -215,15 +224,15 @@ function thinWallsOf({ positions, indices, normals, areas, minWall, flip, diagon
 /**
  * Whether a triangle mesh in metres can be printed as it stands, judged in millimetres: closed, walls at least `minWall`
  * thick, no overhang steeper than `maxOverhang` degrees from vertical except faces lying on the bed, and inside `bed`.
- * `worldScale` is the node scale; the bed is the plane under the lowest point along `up`.
+ * `worldMatrix` is the column-major world transform of the node that draws the mesh, so the mesh is judged as posed and `up` is a scene axis;
+ * the bed is the plane under the lowest point along `up`.
  * `bed` is [width, depth, height]: width and depth run along the two axes across the bed in recipe order, height along `up`.
  * Wall thickness is measured on at most 20000 evenly spaced faces; more triangles than that set `sampled: true`.
  */
-export function checkPrintability(geometry, options = {}, worldScale = [1, 1, 1]) {
+export function checkPrintability(geometry, options = {}, worldMatrix = IDENTITY_MATRIX) {
   const { minWall, maxOverhang, up, bed } = resolvePrintOptions(options);
   validateGeometry(geometry);
-  const scale = resolveWorldScale(worldScale);
-  const positions = toMillimetres(geometry.positions, scale);
+  const positions = toMillimetres(geometry.positions, resolveWorldMatrix(worldMatrix));
   const indices = geometry.indices;
   const { low, high } = boundsOf(positions);
   const size = high.map((value, axis) => value - low[axis]);
@@ -238,8 +247,10 @@ export function checkPrintability(geometry, options = {}, worldScale = [1, 1, 1]
   const thinWalls = thinWallsOf({ positions, indices, normals, areas, minWall, flip, diagonal });
   const overhang = overhangOf({ positions, indices, normals, areas, upVector, maxOverhang, flip });
   const fitsBed = bed === undefined ? undefined : bedAxes(upAxis).every((axis, position) => size[axis] <= bed[position] + 1e-6);
+  const fails = [!closed && 'closed', thinWalls.result.faces > 0 && 'thinWalls', overhang.faces > 0 && 'overhang', fitsBed === false && 'bed'].filter(Boolean);
   return {
-    ok: closed && thinWalls.result.faces === 0 && overhang.faces === 0 && fitsBed !== false,
+    ok: fails.length === 0,
+    fails,
     closed,
     volumeCm3: round(Math.abs(volume) / 1000, 4),
     size: roundedPoint(size),
