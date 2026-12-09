@@ -305,8 +305,8 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           PLAN_MODE: ${{ needs.plan.outputs.mode }}
         run: |
-          echo "$RESULTS" | node <<'EOF'
-            const needs = JSON.parse(require("fs").readFileSync(0, "utf8"));
+          node <<'EOF'
+            const needs = JSON.parse(process.env.RESULTS);
             const lightRun = process.env.PLAN_MODE === "light";
             const fullOnlyJobs = ["unit", "coverage", "bun", "unit-without-cook"];
             let failed = false;
