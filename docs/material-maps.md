@@ -74,6 +74,23 @@ const material = {
 
 When `normalMap` is present, the shader reorients `detailNormalMap` onto the primary normal in tangent space via Reoriented Normal Mapping (RNM). When `normalMap` is absent, `detailNormalMap` perturbs the geometric normal directly through the TBN or cotangent frame. The shader code lives in `@codepawlhq/crucible/addons/detail-normal-shader` so scenes without `detailNormalMap` emit identical GLSL; `detailNormalScale`, `detailUvScale`, and `detailRoughnessStrength` require `detailNormalMap`, and procedural tags, `unlit`, and `boxMapScale` reject it. Path tracers ignore `detailNormalMap` and list it under `ignored`.
 
+## Baking a detailed mesh into the material {since 0.28.0}
+
+A recipe material with `bakeFrom` writes the detail of another geometry into the UV space of the meshes that use it, so a low mesh (a `retopo` result, or a flat copy) keeps the sculpted look in every renderer and in the GLB export:
+
+```js
+{ id: 'rock', bakeFrom: { geometry: 'rock-high', maps: ['normal', 'ao'], resolution: 1024 } }
+```
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `geometry` | required | Id of the detailed geometry in the recipe. Both meshes are read in their own object space, so a low copy of the high mesh lines up with it. |
+| `maps` | `['normal']` | Any of `normal`, `ao`, `curvature`. `normal` and `ao` become the material `normalMap` and `occlusionMap`. `curvature` is baked and reported as `curvatureMap` on the built material; no shader reads it yet. |
+| `resolution` | `1024` | Texture side in pixels, a whole number from 8 to 2048. |
+| `cage` | a tenth of the low mesh size | Metres the rays start above the low surface. |
+
+Each texel casts a ray from the low surface at the high mesh and takes its normal at the hit; occlusion and curvature are measured on the high mesh at that hit point (`bakeHighToLowMaps` in `src/mesh-map-bake.js`). The bake runs when the part is built and is kept per pair of geometries and options, so the same input gives the same bytes and a rebuild does not bake again. A low mesh without UVs, an unknown `geometry` or a high mesh out of reach of the low one fails with what to pass. The material takes the surface tag and neither a `pattern` nor its own `normalMap` or `occlusionMap` for a map `bakeFrom` bakes. `scene_inspect` shows the resolved `bakeFrom`; the built material carries `bakedDetail` with the maps, resolution, number of texels that hit and the milliseconds the bake took.
+
 ## Descriptors and batching
 
 A descriptor contains `image`, `uvChannel`, `colorSpace`, `flipY`, `wrapS`, `wrapT`, `minFilter`, and `magFilter`.

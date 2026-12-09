@@ -95,6 +95,7 @@ const NODE_FIELDS = [
 ];
 // Optional/newer material fields join this sorted list (one per line) so parallel pull requests never collide while core packed key order stays identical.
 const EXTRA_MATERIAL_FIELDS = [
+  'bakeFrom',
   'detailNormalMap',
   'detailNormalScale',
   'detailRoughnessStrength',
@@ -345,7 +346,7 @@ function materialFrom(recipeValue) {
     if (hasPattern || value.map !== undefined || value.colorMap !== undefined) throw invalidField('text', value.text?.content, 'nothing besides it: a material draws a text panel, a pattern, a map sequence or a catalog colour map, not two of them', TypeError);
     result.text = agentSceneModule('textPanel').normalizeTextPanel(value.text);
   }
-  if (TEXTURE_SET_RECIPE_FIELDS.some(field => value[field] !== undefined) || DETAIL_NORMAL_FIELDS.some(field => value[field] !== undefined)) agentSceneModule('assets').applyTextureMaps(value, result);
+  if (TEXTURE_SET_RECIPE_FIELDS.some(field => value[field] !== undefined) || DETAIL_NORMAL_FIELDS.some(field => value[field] !== undefined) || value.bakeFrom !== undefined) agentSceneModule('assets').applyTextureMaps(value, result);
   const graphHasOpacity = hasPattern && agentSceneModule('patterns').applyRecipePattern(value, result, invalidField);
   result.opacity = unitRange(defaultValue(value.opacity, 1), 'opacity');
   // A panel without a background is transparent, so it blends unless the recipe says otherwise.
@@ -1484,9 +1485,7 @@ function defineCatalogOnlyTextureFields(output, holder) {
 
 function immutableMaterial(snapshot) {
   for (const field of ['color', 'emissiveColor', 'absorption', 'aov', 'detailNormalScale', 'detailUvScale']) {
-    if (Array.isArray(snapshot[field])) {
-      Object.freeze(snapshot[field]);
-    }
+    if (Array.isArray(snapshot[field])) Object.freeze(snapshot[field]);
   }
   return Object.freeze(snapshot);
 }
@@ -2082,7 +2081,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
       const wholeGeometry = terrainSplat ? maskedGeometry : geometryWithMaterialUvs(maskedGeometry, recipe, materialId, graph, node.id);
       const geometry = slotGroup ? agentSceneModule('mesh').geometryOfSlot(wholeGeometry, slotGroup) : wholeGeometry;
       // A graph with a vertexGroup node bakes with this mesh's weights, so its textures belong to the mesh.
-      const drawnMaterial = terrainSplat ? agentSceneModule('terrain').terrainSplatMaterial(geometryDefinition, options.sequenceFrames) : recipeMaterial.output.assetGraph ? agentSceneModule('assetGraph').assetGraphView(recipeMaterial.output, geometry, node.id, graph.getNode(node.id).worldMatrix) : recipeMaterial.output.pattern ? agentSceneModule('patterns').materialViewForGeometry(recipeMaterial.output, geometry, node.id, recipeMaterial.holder.images, graph.getNode(node.id).worldMatrix) : recipeMaterial.output;
+      const drawnMaterial = terrainSplat ? agentSceneModule('terrain').terrainSplatMaterial(geometryDefinition, options.sequenceFrames) : recipeMaterial.output.assetGraph ? agentSceneModule('assetGraph').assetGraphView(recipeMaterial.output, geometry, node.id, graph.getNode(node.id).worldMatrix) : recipeMaterial.output.pattern ? agentSceneModule('patterns').materialViewForGeometry(recipeMaterial.output, geometry, node.id, recipeMaterial.holder.images, graph.getNode(node.id).worldMatrix) : recipeMaterial.output.bakeFrom ? agentSceneModule('bakeDetail').bakedDetailView(recipeMaterial.output, geometry, node.id, geometries) : recipeMaterial.output;
       const fades = fadedNodeIds.has(node.id);
       const material = fades ? fadeMaterial(drawnMaterial, node.id) : drawnMaterial;
       const assetExtras = assetRuntime.partExtras.get(node.id);
