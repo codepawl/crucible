@@ -269,6 +269,8 @@ export async function loginWithOAuth({
     resolveCallback = resolve;
     rejectCallback = reject;
   });
+  // A refusal can arrive while the browser is still being opened, before anything awaits this promise.
+  callbackPromise.catch(() => {});
 
   const server = createServer((request, response) => {
     const requestUrl = new URL(request.url || '/', 'http://127.0.0.1');
@@ -443,6 +445,16 @@ export async function getValidAccessToken({
     return { token: updatedSession.accessToken, source: 'refresh', proxyUrl, session: updatedSession };
   } catch (error) {
     if (error.oauthError === 'invalid_grant') {
+      // Another crucible process may have refreshed first: its rotated token is on disk and this one is spent.
+      const latestSession = await readAuthSession(mergedStoreOptions).catch(() => null);
+      const refreshedElsewhere = latestSession
+        && typeof latestSession.accessToken === 'string' && latestSession.accessToken
+        && latestSession.refreshToken !== session.refreshToken
+        && typeof latestSession.expiresAt === 'number' && now() < latestSession.expiresAt
+        && (!latestSession.proxyUrl || latestSession.proxyUrl === proxyUrl);
+      if (refreshedElsewhere) {
+        return { token: latestSession.accessToken, source: 'store', proxyUrl, session: latestSession };
+      }
       await clearAuthSession(mergedStoreOptions);
       throw new AuthExpiredError('Your Crucible session expired. Run `crucible auth login` to sign in again.');
     }

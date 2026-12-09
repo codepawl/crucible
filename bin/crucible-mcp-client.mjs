@@ -228,6 +228,7 @@ export async function createCrucibleMcpClient({
   let closed = false;
   const pendingRequests = new Map();
 
+  let stdinBroken = false;
   const rejectAllPending = reason => {
     for (const entry of pendingRequests.values()) {
       clearTimeout(entry.timer);
@@ -248,6 +249,16 @@ export async function createCrucibleMcpClient({
       rejectAllPending(error);
       resolveExit({ error });
     });
+  });
+
+  // Decode as a stream: a character split across two pipe reads must not turn into U+FFFD.
+  child.stdout?.setEncoding?.('utf8');
+  child.stderr?.setEncoding?.('utf8');
+  // A server that stops reading mid-run makes the next write fail; report it on the waiting calls, not as a crash.
+  // The process may still be alive, so this is not `closed`: close() must still end and stop it.
+  child.stdin?.on?.('error', stdinError => {
+    stdinBroken = true;
+    rejectAllPending(new Error(`MCP server stopped reading requests (${stdinError.code ?? stdinError.message}).`));
   });
 
   child.stderr?.on('data', chunk => {
@@ -287,7 +298,7 @@ export async function createCrucibleMcpClient({
   });
 
   const sendMessage = payload => {
-    if (closed || !child.stdin || child.stdin.destroyed) {
+    if (closed || stdinBroken || !child.stdin || child.stdin.destroyed) {
       throw new Error('MCP server connection is closed.');
     }
     child.stdin.write(`${JSON.stringify(payload)}\n`);

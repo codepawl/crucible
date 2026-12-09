@@ -57,7 +57,7 @@ export const NOTICE_TEXT_MAX_LENGTH = 300;
 export const OMITTED_IMAGE_PLACEHOLDER = '[Previous preview image omitted to save context tokens]';
 export const MODEL_ALIASES = MANAGED_MODEL_ALIASES;
 
-export const AGENT_USAGE = `Usage: crucible agent "<prompt>" [--prompt-file <path|->] [--scene <in.json>] [--out <out.json>] [--provider <name>] [--model <name>] [--effort low|medium|high] [--base-url <url>] [--api-format anthropic|openai] [--api-key-env <VAR>] [--fallback <provider[:model]>] [--attribution] [--tools <preset|csv>] [--assets <dir>] [--packs <dir|none>] [--audio <dir>] [--memory <32..4096>] [--gpu-queue <cmd>] [--max-images <0..10>] [--max-tokens <256..64000>] [--timeout <10..600>] [--session <file.json>] [--render <out.png>] [--export-glb <out.glb>] [--export-web <out-dir>] [--events] [--no-stream] [--dry-run] [--max-turns <1..60>] [--backend cpu|gpu] [--jobs <dir>] [--json] [--quiet]`;
+export const AGENT_USAGE = `Usage: crucible agent "<prompt>" [--prompt-file <path|->] [--scene <in.json>] [--out <out.json>] [--provider <name>] [--model <name>] [--effort low|medium|high] [--base-url <url>] [--api-format anthropic|openai] [--api-key-env <VAR>] [--fallback <provider[:model]>] [--attribution] [--tools <preset|csv>] [--assets <dir>] [--packs <dir|none>] [--audio <dir>] [--memory <32..4096>] [--gpu-queue <cmd>] [--max-images <0..10>] [--max-tokens <256..64000>] [--timeout <10..600>] [--session <file.json>] [--render <out.png>] [--export-glb <out.glb>] [--export-web <out-dir>] [--events] [--no-stream] [--dry-run] [--max-turns <1..60>] [--backend cpu|gpu] [--jobs <dir>] [--json] [--quiet] [--debug]`;
 
 const AGENT_VALUE_FLAGS = new Set([
   '--scene',
@@ -87,7 +87,7 @@ const AGENT_VALUE_FLAGS = new Set([
   '--prompt-file',
   '--max-images',
 ]);
-const AGENT_SWITCH_FLAGS = new Set(['--json', '--events', '--no-stream', '--quiet', '--attribution', '--dry-run']);
+const AGENT_SWITCH_FLAGS = new Set(['--json', '--events', '--no-stream', '--quiet', '--attribution', '--dry-run', '--debug']);
 
 /** Resolve a managed Crucible model alias (`haiku`, `sonnet`, `opus`) or pass an explicit model ID through. */
 export function resolveModelId(modelName = DEFAULT_MODEL_ALIAS) {
@@ -99,7 +99,7 @@ export function resolveModelId(modelName = DEFAULT_MODEL_ALIAS) {
 }
 
 function parseIntegerOption(flagName, value, minimum, maximum) {
-  const parsed = Number(value);
+  const parsed = /^-?\d+$/.test(String(value)) ? Number(value) : Number.NaN;
   if (!Number.isInteger(parsed) || parsed < minimum || parsed > maximum) {
     throw new RangeError(`${flagName} must be a whole number from ${minimum} to ${maximum}, got "${value}".`);
   }
@@ -143,6 +143,7 @@ export function parseAgentArguments(argumentList) {
     events: false,
     noStream: false,
     quiet: false,
+    debug: false,
     help: false,
   };
   for (let index = 0; index < argumentList.length; index += 1) {
@@ -225,8 +226,16 @@ export function parseAgentArguments(argumentList) {
       }
       continue;
     }
+    if (argument === '--') {
+      const remaining = argumentList.slice(index + 1);
+      if (remaining.length !== 1 || options.prompt !== null) {
+        throw new TypeError('After "--" pass exactly one prompt string in quotes, and no prompt before it.');
+      }
+      options.prompt = remaining[0];
+      break;
+    }
     if (argument.startsWith('--')) {
-      throw new TypeError(`${argument}: unknown option for crucible agent.`);
+      throw new TypeError(`${argument}: unknown option for crucible agent. A prompt that starts with "--" goes after a lone "--".`);
     }
     if (options.prompt === null) {
       options.prompt = argument;
@@ -642,6 +651,37 @@ function formatDryRunSummary(result) {
   return lines.join('\n');
 }
 
+const DEBUG_TEXT_MAX_LENGTH = 200;
+
+/** The host a route calls, without its path, query or any credentials written into the URL. */
+function describeRouteHost(route) {
+  if (route.managedProxy) {
+    return 'the Crucible proxy';
+  }
+  try {
+    return new URL(route.baseUrl).host;
+  } catch {
+    return 'an unreadable base URL';
+  }
+}
+
+/** One --debug line for a model request: where it went, how it ended and how long it took. */
+export function describeRouteAttempt(event, turn) {
+  const target = `turn ${turn} model ${event.provider} ${event.model} attempt ${event.attempt}`;
+  const duration = typeof event.durationMs === 'number' ? ` in ${event.durationMs} ms` : '';
+  if (event.ok) {
+    const firstToken = typeof event.ttftMs === 'number' ? `, first token after ${event.ttftMs} ms` : '';
+    return `${target}: ok${duration}${firstToken}`;
+  }
+  const next = event.retrying ? ', retrying' : event.failingOver ? ', failing over' : '';
+  return `${target}: failed (${event.status})${duration}${next}: ${String(event.error ?? '').slice(0, DEBUG_TEXT_MAX_LENGTH)}`;
+}
+
+function firstToolText(mcpResult) {
+  const textBlock = Array.isArray(mcpResult?.content) ? mcpResult.content.find(block => typeof block?.text === 'string') : null;
+  return (textBlock?.text ?? 'no message').replace(/\s+/g, ' ').slice(0, DEBUG_TEXT_MAX_LENGTH);
+}
+
 /** Execute one headless agent session from prompt through MCP tool calls and atomic recipe export. */
 export async function runAgentSession(options, {
   environment = process.env,
@@ -730,6 +770,14 @@ export async function runAgentSession(options, {
       progress(message);
     }
   };
+  // --debug lines go to stderr in every output mode, so --json and --events keep a clean stdout. They carry timings,
+  // names, hosts and statuses, never a key, a token or the prompt.
+  const traceStartedAt = performance.now();
+  const trace = message => {
+    if (options.debug) {
+      progress(`[debug +${((performance.now() - traceStartedAt) / 1000).toFixed(2)}s] ${message}`);
+    }
+  };
 
   if (signal?.aborted) {
     emitEvent(buildStatusEventPayload(routePlan.routes[0], routePlan, options));
@@ -786,6 +834,11 @@ export async function runAgentSession(options, {
 
   try {
     emitEvent(buildStatusEventPayload(lastRouteUsed, routePlan, options));
+    trace(`crucible ${packageMetadata.version}, node ${process.version}, ${process.platform} ${process.arch}, run ${runId}`);
+    for (const [routeIndex, route] of routePlan.routes.entries()) {
+      trace(`route ${routeIndex + 1}: ${route.name} ${route.model} (${route.format}) at ${describeRouteHost(route)}`);
+    }
+    const serverStartedAt = performance.now();
     // A session that needs a refresh gets it while the scene server starts, not before the first model request.
     // A failure is left for that request, which reports it the usual way.
     const sessionReady = routePlan.routes[0]?.managedProxy
@@ -807,6 +860,7 @@ export async function runAgentSession(options, {
 
     await sessionReady;
     const enabledToolSet = new Set((mcpClient.tools ?? []).map(tool => tool.name));
+    trace(`scene server ready in ${Math.round(performance.now() - serverStartedAt)} ms with ${enabledToolSet.size} tools`);
     let openingText = promptText;
     const resumeScenePath = options.scene ?? priorSession?.outPath ?? null;
     if (resumeScenePath) {
@@ -830,6 +884,19 @@ export async function runAgentSession(options, {
       ...(priorSession?.messages ?? []),
       { role: 'user', content: openingText },
     ];
+
+    const saveSession = async () => {
+      if (options.sessionPath) {
+        await saveAgentSessionFile(options.sessionPath, {
+          updatedAt: new Date(now()).toISOString(),
+          provider: lastRouteUsed?.name ?? routePlan.primaryProvider,
+          model: lastRouteUsed?.model ?? routePlan.primaryModel,
+          outPath: options.outPath,
+          tools: options.tools ?? 'core',
+          messages,
+        });
+      }
+    };
 
     for (let turn = 0; turn < options.maxTurns; turn += 1) {
       if (signal?.aborted) {
@@ -864,6 +931,7 @@ export async function runAgentSession(options, {
         signedOutMessageBuilder: signedOutAgentMessage,
         outOfCreditsMessageBuilder: outOfCreditsMessage,
         onRouteEvent: event => {
+          trace(describeRouteAttempt(event, turns));
           if (!event.ok && event.failingOver) {
             const noticeText = `${event.provider} unavailable (${event.error}); failing over.`;
             report(`[route] ${noticeText}`);
@@ -960,7 +1028,9 @@ export async function runAgentSession(options, {
         }
 
         report(`[turn ${turns}] ${toolName}`);
+        const toolStartedAt = performance.now();
         const mcpResult = await mcpClient.callTool(toolName, toolInput);
+        trace(`turn ${turns} tool ${toolName}: ${mcpResult?.isError ? `error: ${firstToolText(mcpResult)}` : 'ok'} in ${Math.round(performance.now() - toolStartedAt)} ms`);
         let parsedPayload = null;
         if (!mcpResult?.isError) {
           parsedPayload = parseToolResultPayload(mcpResult);
@@ -990,7 +1060,10 @@ export async function runAgentSession(options, {
       messages.push({ role: 'user', content: toolResultBlocks });
 
       if (turn === options.maxTurns - 1) {
-        throw new Error(`Stopped after reaching --max-turns (${options.maxTurns}). Pass a higher --max-turns up to ${MAX_ALLOWED_TURNS} to continue.`);
+        // The scene file already holds this run's edits; keep the conversation too, so --session can continue it.
+        await saveSession();
+        const resumeHint = options.sessionPath ? ` with --session ${options.sessionPath}` : '';
+        throw new Error(`Stopped after reaching --max-turns (${options.maxTurns}). Pass a higher --max-turns up to ${MAX_ALLOWED_TURNS} to continue${resumeHint}.`);
       }
     }
 
@@ -1028,16 +1101,7 @@ export async function runAgentSession(options, {
       }
     }
 
-    if (options.sessionPath) {
-      await saveAgentSessionFile(options.sessionPath, {
-        updatedAt: new Date(now()).toISOString(),
-        provider: lastRouteUsed?.name ?? routePlan.primaryProvider,
-        model: lastRouteUsed?.model ?? routePlan.primaryModel,
-        outPath: options.outPath,
-        tools: options.tools ?? 'core',
-        messages,
-      });
-    }
+    await saveSession();
 
     let creditsRemaining = null;
     if (lastRouteUsed?.managedProxy && lastManagedSession) {
@@ -1246,6 +1310,9 @@ export async function runAgentCommand(argumentList, {
       log(JSON.stringify({ ok: false, error: failureText }));
     } else {
       error(`crucible agent: ${failureText}`);
+      if (!options.debug) {
+        error('Run it again with --debug to see each model request and tool call with its timing.');
+      }
     }
     return 1;
   } finally {

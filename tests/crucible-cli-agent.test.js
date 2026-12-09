@@ -1556,3 +1556,77 @@ test('crucible agent refreshes an expired session while the scene server starts'
     await rm(temporaryDirectory, { recursive: true, force: true });
   }
 });
+
+test('crucible agent --debug traces routes, model requests and tool calls on stderr without the key', async () => {
+  const temporaryDirectory = await mkdtemp(join(tmpdir(), 'crucible-agent-debug-'));
+  try {
+    const stderrLines = [];
+    const stdoutLines = [];
+    let modelCalls = 0;
+    const fetchImplementation = async () => {
+      modelCalls += 1;
+      const content = modelCalls === 1
+        ? [{ type: 'tool_use', id: 'call-1', name: 'scene_inspect', input: {} }]
+        : [{ type: 'text', text: 'Done.' }];
+      return new Response(JSON.stringify({ content, usage: { input_tokens: 1, output_tokens: 1 } }), { status: 200, headers: { 'content-type': 'application/json' } });
+    };
+    const exitCode = await runAgentCommand(
+      ['Make a cube', '--provider', 'anthropic', '--out', join(temporaryDirectory, 'out.json'), '--json', '--debug', '--no-stream'],
+      {
+        environment: { CRUCIBLE_CONFIG_DIR: temporaryDirectory, ANTHROPIC_API_KEY: 'sk-secret-debug-key' },
+        fetchImplementation,
+        log: line => stdoutLines.push(line),
+        error: line => stderrLines.push(line),
+        createMcpClient: async () => ({
+          tools: [{ name: 'scene_inspect', description: 'Inspect', input_schema: { type: 'object' } }],
+          rawTools: [{ name: 'scene_inspect', description: 'Inspect', inputSchema: { type: 'object' } }],
+          callTool: async () => ({ isError: true, content: [{ type: 'text', text: 'No scene is open.\nCall scene_create first.' }] }),
+          close: async () => {},
+        }),
+      },
+    );
+    assert.equal(exitCode, 0, stderrLines.join('\n'));
+    const trace = stderrLines.join('\n');
+    assert.match(trace, /\[debug \+\d+\.\d\ds\] crucible \S+, node v\d+/);
+    assert.match(trace, /route 1: anthropic \S+ \(anthropic\) at api\.anthropic\.com/);
+    assert.match(trace, /scene server ready in \d+ ms with 1 tools/);
+    assert.match(trace, /turn 1 model anthropic \S+ attempt 1: ok in \d+ ms/);
+    assert.match(trace, /turn 1 tool scene_inspect: error: No scene is open\. Call scene_create first\. in \d+ ms/);
+    assert.equal(trace.includes('sk-secret-debug-key'), false);
+    assert.equal(trace.includes('Make a cube'), false);
+    assert.equal(stdoutLines.length, 1, 'stdout still carries only the JSON result');
+    assert.equal(JSON.parse(stdoutLines[0]).ok, true);
+  } finally {
+    await rm(temporaryDirectory, { recursive: true, force: true });
+  }
+});
+
+test('a failed crucible agent run points at --debug, and a failed model request is traced with its status', async () => {
+  const temporaryDirectory = await mkdtemp(join(tmpdir(), 'crucible-agent-debug-fail-'));
+  try {
+    const run = async extraArguments => {
+      const stderrLines = [];
+      const exitCode = await runAgentCommand(
+        ['Make a cube', '--provider', 'anthropic', '--out', join(temporaryDirectory, 'out.json'), '--no-stream', ...extraArguments],
+        {
+          environment: { CRUCIBLE_CONFIG_DIR: temporaryDirectory, ANTHROPIC_API_KEY: 'sk-secret-debug-key' },
+          fetchImplementation: async () => new Response(JSON.stringify({ error: { message: 'model not found' } }), { status: 404, headers: { 'content-type': 'application/json' } }),
+          log: () => {},
+          error: line => stderrLines.push(line),
+          createMcpClient: async () => ({ tools: [], rawTools: [], callTool: async () => ({}), close: async () => {} }),
+        },
+      );
+      return { exitCode, text: stderrLines.join('\n') };
+    };
+    const plain = await run([]);
+    assert.equal(plain.exitCode, 1);
+    assert.match(plain.text, /Run it again with --debug/);
+    const traced = await run(['--debug']);
+    assert.equal(traced.exitCode, 1);
+    assert.match(traced.text, /turn 1 model anthropic \S+ attempt 1: failed \(404\) in \d+ ms: .*model not found/);
+    assert.equal(traced.text.includes('Run it again with --debug'), false);
+    assert.equal(traced.text.includes('sk-secret-debug-key'), false);
+  } finally {
+    await rm(temporaryDirectory, { recursive: true, force: true });
+  }
+});

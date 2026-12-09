@@ -2,3 +2,7 @@
 - Breaking: `crucible providers import` leaves your default provider alone and prints where each imported provider sends its key; pass `--set-default` to take the default of the bundle (#ISSUE)
 - `crucible agent` answers its first scene call sooner: Chrome starts while the model writes its first answer (about 3 s less on the first `scene_create` on the measured machine), and an expired session refreshes during that start. `crucible-mcp --warm-preview on` gives other clients the same early start (#ISSUE)
 - A tool error shows your home folder as `~`, so a path in it no longer carries your account name to the model provider (#ISSUE)
+- `crucible agent --debug` prints one stderr line per model request and tool call with its provider, status and time, and a failed run now points at it; no key, token or prompt is printed (#ISSUE)
+- `crucible agent` no longer prints an answer twice when a stream breaks partway, and no longer accepts a stream that reported an error or was cut off as a finished answer (#ISSUE)
+- A run that stops at `--max-turns` keeps its `--session` file, a prompt may start with `--` after a lone `--`, a custom `--base-url` with no `--model` asks for one, and blank or non-decimal numbers are refused (#ISSUE)
+- Two `crucible` processes that refresh the session at once no longer sign you out, `crucible providers test crucible` fails when the proxy cannot be reached, and non-ASCII text from the scene server arrives whole (#ISSUE)

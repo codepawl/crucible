@@ -111,6 +111,8 @@ Custom providers store only configuration metadata (endpoint URL, API format, de
 | `--jobs <dir>` | Pass a render job folder to `crucible-mcp`. |
 | `--json` | Print one JSON summary object to stdout. |
 | `--quiet` | Suppress progress lines on stderr. |
+| `--debug` | Print one stderr line per model request and tool call: provider, model, attempt, status and time, plus the version, the run id and the host of each route. It works with `--json` and `--events`, and prints no key, token or prompt. Paste it into a bug report. |
+| `--` | Ends the options: the one argument after it is the prompt, so a prompt may start with `--`. |
 
 ## Environment variables
 

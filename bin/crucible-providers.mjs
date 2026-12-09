@@ -263,6 +263,7 @@ async function probeProviderEntry(provider, {
         fetchImplementation,
         now,
         clientVersion: packageMetadata.version,
+        requireRemote: true,
       }),
       provider.name,
     );
@@ -582,6 +583,7 @@ export async function runProvidersCommand(argumentList, {
         fetchImplementation,
         now,
         clientVersion: packageMetadata.version,
+        requireRemote: true,
       });
       const latencyMs = Math.max(0, now() - startedAt);
       const freeModelsCount = modelResponse.models.filter(modelEntry => modelEntry.free).length;

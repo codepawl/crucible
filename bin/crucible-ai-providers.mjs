@@ -986,7 +986,8 @@ export async function resolveRouteChain({
       format: inferredFormat,
       auth: inferredAuth,
       apiKeyEnv: resolvedEnvName,
-      defaultModel: validateModelString(model ?? envModel, 'model'),
+      // `crucible agent` always passes its default alias; on a custom endpoint only a model the person chose counts.
+      defaultModel: validateModelString(modelExplicit ? model : envModel, 'model'),
       attribution: Boolean(attribution),
     });
     allowGlobalEnvFallback = true;
