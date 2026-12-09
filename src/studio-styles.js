@@ -3265,7 +3265,7 @@ ${STUDIO_PROPERTY_PANELS_CSS}
   inset-inline-start: var(--studio-edge);
 }
 .crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-status {
-  inset-block-start: calc(var(--studio-edge) + 54px);
+  inset-block-start: calc(var(--studio-edge) + 54px); max-inline-size: min(460px, calc(100% - 2 * var(--studio-edge)));
 }
 .crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-bottombar {
   inset-inline-start: calc(var(--studio-rail) + (100% - var(--studio-rail) - var(--studio-dock-side)) / 2);

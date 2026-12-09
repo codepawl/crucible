@@ -46,6 +46,9 @@ registerStudioStyle(`
   gap: var(--studio-space-8);
   min-inline-size: 0;
 }
+.crucible-studio-agent-section[hidden] {
+  display: none;
+}
 .crucible-studio-agent-section-title {
   margin: 0;
   color: var(--studio-muted);

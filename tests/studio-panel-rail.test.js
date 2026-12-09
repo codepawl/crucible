@@ -5,6 +5,7 @@ import { createStudio } from '../src/studio.js';
 import { railAfterDrag } from '../src/studio-panel-rail.js';
 import { STUDIO_PANEL_RAIL, STUDIO_PANEL_WIDTH } from '../src/studio-preferences.js';
 import { registeredStudioStyles } from '../src/studio-registry.js';
+import { STUDIO_CSS } from '../src/studio-styles.js';
 import { createFakeRenderer, dispatch, installStudioDom } from './support/studio-dom.mjs';
 
 function mount(testContext, options = {}) {
@@ -145,4 +146,5 @@ test('folded rails drop outer boxes and active tab background fill (#3793)', () 
   assert.doesNotMatch(styles, /\[data-left-panel-railed="true"\] \.crucible-studio-side-left > \.crucible-studio-panel-rail > button \{\s*background: var\(--studio-panel\);/);
   assert.match(styles, /\[data-panel-railed="true"\] \.crucible-studio-side > \.crucible-studio-inspector \{[^}]*background:\s*transparent;\s*border:\s*0;/);
   assert.match(styles, /\[data-panel-railed="true"\] \.crucible-studio-inspector \.crucible-studio-tablist > button\[aria-selected="true"\] \{[^}]*color:\s*var\(--studio-muted\);\s*background:\s*transparent;/);
+  assert.match(STUDIO_CSS, /\.crucible-studio\[data-floating="false"\]:not\(\[data-compact="true"\]\) \.crucible-studio-status \{[^}]*max-inline-size:\s*min\(460px,\s*calc\(100%\s*-\s*2 \* var\(--studio-edge\)\)\);/);
 });

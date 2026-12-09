@@ -65,6 +65,7 @@ registerStudioStyle(`
   display: flex;
   flex: 1 1 auto;
   align-items: center;
+  justify-content: flex-start;
   gap: var(--studio-space-4);
   min-inline-size: 0;
   min-block-size: 24px;

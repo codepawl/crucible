@@ -395,6 +395,11 @@ test('createAgentSetupPanel auto-minimizes connection and harnesses into a compa
   panel.dispose();
 });
 
+test('hidden AI agent setup sections stay display: none (#3795)', () => {
+  const styles = registeredStudioStyles();
+  assert.match(styles, /\.crucible-studio-agent-section\[hidden\] \{\s*display:\s*none;/);
+});
+
 test('createAgentSetupPanel detects harnesses, auto-configures, picks config file, handles errors, and syncs AI workflow prefs', async testContext => {
   const dom = installStudioDom();
   testContext.after(() => dom.uninstall());
@@ -722,4 +727,9 @@ test('createAgentSetupPanel auto-minimizes connection and harnesses into a compa
   assert.equal(panel.element.querySelectorAll('.crucible-studio-agent-status-row').length, 2);
 
   panel.dispose();
+});
+
+test('hidden AI agent setup sections stay display: none (#3795)', () => {
+  const styles = registeredStudioStyles();
+  assert.match(styles, /\.crucible-studio-agent-section\[hidden\] \{\s*display:\s*none;/);
 });
