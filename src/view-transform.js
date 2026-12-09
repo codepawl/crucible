@@ -8,7 +8,12 @@ import { LOOK_NAMES, VIEW_TRANSFORM_NAMES } from './view-transform-names.js';
 //   older Filament/three.js polynomial put 0.18 grey 0.04 above Blender (0.501 against 0.461).
 // - neutral is the Khronos PBR Neutral tone mapper: base colours below 0.76 pass unchanged.
 // - standard is Blender's Standard: the sRGB encoding of the clipped scene value, with no tone curve. A value above 1 clips.
-// All four take linear sRGB and return display-linear sRGB in 0 to 1; the caller encodes with a power of 1 / 2.2.
+// - filmic is Blender 5.2's Filmic sRGB view at its base contrast (its Medium Contrast look gives the same values). It is one curve
+//   applied to each channel on its own. The table below folds the log shaper, the 33-point cube (a per-channel curve up to about
+//   16 in the largest channel) and the 4096-point 1D table into 49 samples read with linear interpolation. Above that Blender
+//   desaturates a very bright channel toward white (a channel of 20 lifts the others by 0.03 encoded, of 50 by 0.21), which this
+//   curve does not do: a lone channel above 16 stays pure.
+// All five take linear sRGB and return display-linear sRGB in 0 to 1; the caller encodes with a power of 1 / 2.2.
 
 const rowsToColumns = rows => rows[0].map((_, column) => rows.map(row => row[column]));
 
@@ -28,6 +33,22 @@ export const AGX_CONSTANTS = Object.freeze({
   toe: { scale: 0.56474, power: 1.50159 },
   shoulder: { scale: 0.70613, power: 1.53357 },
   encodingPower: 2.4,
+});
+/**
+ * Filmic's output, sRGB encoded, at 49 even steps of the log position t = (log2(x) - minimumEv) / evRange, from 0 to lastPosition;
+ * above lastPosition the curve is 1 (x above about 16). Sampled from filmic_desat_33.cube and filmic_to_0-70_1-03.spi1d of Blender 5.2.
+ * Read with linear interpolation it is within 0.00043 of those files in encoded units.
+ */
+export const FILMIC_CONSTANTS = Object.freeze({
+  minimumEv: -12.473931188,
+  evRange: 25,
+  lastPosition: 0.66,
+  encodedSamples: Object.freeze([
+    0.00001, 0.00126, 0.00274, 0.00448, 0.00653, 0.00895, 0.0118, 0.01514, 0.01907, 0.02368, 0.02908, 0.03539, 0.04277,
+    0.05137, 0.06137, 0.07296, 0.08635, 0.10176, 0.11941, 0.13954, 0.16235, 0.18803, 0.21671, 0.24848, 0.28332, 0.32114,
+    0.36172, 0.40471, 0.44964, 0.49596, 0.5424, 0.58878, 0.63444, 0.67869, 0.72091, 0.76057, 0.79727, 0.83072, 0.86079,
+    0.88742, 0.91069, 0.93073, 0.94775, 0.96197, 0.97364, 0.98303, 0.9904, 0.99598, 1,
+  ]),
 });
 export const NEUTRAL_CONSTANTS = Object.freeze({ startCompression: 0.8 - 0.04, desaturation: 0.15 });
 
@@ -67,6 +88,24 @@ export function agxColor(rgb) {
   return multiply(outset, linear).map(clampUnit);
 }
 
+function srgbDecode(encoded) {
+  return encoded <= 0.04045 ? encoded / 12.92 : ((encoded + 0.055) / 1.055) ** 2.4;
+}
+
+function filmicChannel(value) {
+  const { minimumEv, evRange, lastPosition, encodedSamples } = FILMIC_CONSTANTS;
+  const position = clampUnit((Math.log2(Math.max(value, 1e-10)) - minimumEv) / evRange) / lastPosition;
+  if (position >= 1) return 1;
+  const scaled = position * (encodedSamples.length - 1);
+  const index = Math.floor(scaled);
+  const encoded = encodedSamples[index] + (encodedSamples[index + 1] - encodedSamples[index]) * (scaled - index);
+  return srgbDecode(encoded);
+}
+
+export function filmicColor(rgb) {
+  return rgb.map(filmicChannel);
+}
+
 export function neutralColor(rgb) {
   const { startCompression, desaturation } = NEUTRAL_CONSTANTS;
   const lowest = Math.min(...rgb);
@@ -103,6 +142,7 @@ export function applyViewTransform(name, rgb) {
   if (name === 'agx') return agxColor(finite);
   if (name === 'neutral') return neutralColor(finite);
   if (name === 'standard') return standardColor(finite);
+  if (name === 'filmic') return filmicColor(finite);
   if (name === 'aces' || name === undefined) return finite.map(acesChannel);
   throw new RangeError(`viewTransform must be one of ${VIEW_TRANSFORM_NAMES.join(', ')}.`);
 }

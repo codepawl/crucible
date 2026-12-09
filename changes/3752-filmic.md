@@ -1,0 +1,1 @@
+- `environment.viewTransform` takes `filmic`, a fit of the Blender 5.2 Filmic view (base contrast) that the rasterizer, the WebGPU path and the path tracer share, and Studio lists; the default and the other transforms render the same pixels (#3752)
