@@ -19,8 +19,7 @@ registerStudioStyle(`
   min-inline-size: 0;
 }
 .crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-workspace-bar {
-  align-self: stretch;
-  align-items: flex-end;
+  align-self: center;
   padding: 0;
   gap: 8px;
 }
@@ -35,7 +34,7 @@ registerStudioStyle(`
   gap: 8px;
   min-block-size: 36px;
   block-size: 36px;
-  padding: 8px 12px;
+  padding: 8px 16px;
   border: 0;
   border-radius: 10px 10px 0 0;
   background-color: var(--studio-chrome-tab-bg);
