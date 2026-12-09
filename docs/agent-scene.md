@@ -484,6 +484,10 @@ An asset placement with a `crowd` field fills its group node with `count` (1 to 
 
 Three node fields fix what looks wrong where meshes meet; `add-node` and `set-node` take all of them. `blend: { "radius": 0.15 }` (metres, 0.005 to 2) softens the seam where a rock or trunk cuts into the ground and needs a preview with depth; see [mesh-blend.md](mesh-blend.md). `decal: true` and `depthLayer` (0 to 4) stop z-fighting on flush faces; see `depthBias` in `scene_capabilities`. For an image on a face, see [Face images](#face-images).
 
+### Length unit
+
+`output.units` names the length unit people work in: `m`, `cm`, `mm`, `ft` or `in`. Leave it out and the unit is metres. Every number in the recipe stays in metres whatever it says; `units` only records the unit people work in, for a tool that shows or writes lengths to read. Set it with `set-output`, alone as `{ "type": "set-output", "output": { "units": "mm" } }` (the picture is then 1920 by 1080) or with the picture size to keep another one, since `set-output` replaces the whole record, and it comes back from `exportRecipe`. Any other value is refused with the list of units. `scene_capabilities` topic `units` has the same rule.
+
 ### Collections {since 0.27.0}
 
 A collection is a named set of nodes that show or hide together, like the outliner groups of a 3D editor. `{ "type": "set-collections", "collections": [{ "id": "clutter", "label": "Clutter", "visible": false }] }` replaces the recipe's list (up to 32; `visible` defaults to true; `null` clears it). A node joins up to four collections with `"collections": ["clutter"]` on `add-node` or `set-node`, and `"collections": []` on the node leaves them all. Joining does not move the node, so a collection can cut across the parent tree. A node whose collection is hidden is hidden like `visible: false`: its children go with it, it casts no shadow, and its parts stay in their batches. A node that names a collection the recipe does not list is refused, and the error names `set-collections`. `scene_create` takes the same `collections` list. There are no collection instances and no linking across scenes.
