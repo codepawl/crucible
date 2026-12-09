@@ -643,7 +643,7 @@ export const STUDIO_CSS = `
 .crucible-studio button.crucible-studio-filepill { display: inline-flex; align-items: center; gap: 0; max-inline-size: 220px; padding: 0 4px 0 0; background: transparent; cursor: default; font-family: var(--studio-font-heading); font-weight: 600; font-size: 13px; letter-spacing: -0.01em; line-height: 22px; overflow: hidden; }
 .crucible-studio-filepill-name { flex: 0 1 auto; min-inline-size: 0; padding: 4px 0 4px 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: text; }
 .crucible-studio-filepill-suffix { flex: none; padding-block: 4px; white-space: pre; cursor: default; pointer-events: none; color: var(--studio-name-suffix-color); }
-.crucible-studio button.crucible-studio-filepill:hover { background: transparent; }
+.crucible-studio button.crucible-studio-filepill:not([aria-disabled="true"]):not([aria-pressed="true"]):hover { background: transparent; }
 .crucible-studio-filepill-name:hover,
 .crucible-studio button.crucible-studio-filepill:focus-visible .crucible-studio-filepill-name { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: color-mix(in srgb, var(--studio-text) 42%, transparent); }
 .crucible-studio [data-renaming="true"] { display: none !important; }
