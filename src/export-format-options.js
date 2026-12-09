@@ -1,0 +1,80 @@
+// The options scene_export_glb takes beyond GLB: OBJ, STL or PLY with a unit and up axis, optionally for some nodes only.
+// The checks run before the scene is touched, so a bad request fails with what to pass instead.
+
+import { exportObj, exportPly, exportStl, MAX_MESH_EXPORT_TRIANGLES } from './export-mesh.js';
+
+export const MAXIMUM_EXPORT_NODES = 256;
+export const EXPORT_UNITS = Object.freeze(['m', 'cm', 'mm', 'in', 'ft']);
+export const EXPORT_UP_AXES = Object.freeze(['y', 'z']);
+
+const textEncoder = new TextEncoder();
+
+// PLY has no registered media type of its own, so it travels as plain bytes.
+export const MESH_EXPORT_FORMATS = Object.freeze({
+  obj: Object.freeze({ extension: 'obj', mimeType: 'model/obj', write: (parts, options) => textEncoder.encode(exportObj(parts, options).obj) }),
+  stl: Object.freeze({ extension: 'stl', mimeType: 'model/stl', write: (parts, options) => new Uint8Array(exportStl(parts, options)) }),
+  ply: Object.freeze({ extension: 'ply', mimeType: 'application/octet-stream', write: (parts, options) => new Uint8Array(exportPly(parts, options)) }),
+});
+
+/** Validates the format options of one export request and returns `{ format, unit, up, nodes }`; unit and up are set for the mesh formats only. */
+export function checkExportFormatOptions({ format = 'glb', unit, up, nodes, clip, maxTextureSize } = {}) {
+  if (format === 'glb') {
+    for (const [name, value] of [['unit', unit], ['up', up], ['nodes', nodes]]) {
+      if (value !== undefined) throw new RangeError(`${name} applies to format obj, stl or ply. Pass format: 'obj', 'stl' or 'ply' with it, or omit ${name} for a GLB.`);
+    }
+    return { format };
+  }
+  if (!Object.hasOwn(MESH_EXPORT_FORMATS, format)) throw new RangeError(`format is ${format}; use glb, obj, stl or ply.`);
+  for (const [name, value] of [['clip', clip], ['maxTextureSize', maxTextureSize]]) {
+    if (value !== undefined) throw new RangeError(`${name} applies to format glb only. Omit ${name}, or pass format: 'glb'.`);
+  }
+  const resolvedUnit = unit ?? 'm';
+  const resolvedUp = up ?? 'y';
+  if (!EXPORT_UNITS.includes(resolvedUnit)) throw new RangeError(`unit is ${resolvedUnit}; use ${EXPORT_UNITS.join(', ')}.`);
+  if (!EXPORT_UP_AXES.includes(resolvedUp)) throw new RangeError(`up is ${resolvedUp}; use ${EXPORT_UP_AXES.join(' or ')}.`);
+  if (nodes !== undefined && (!Array.isArray(nodes) || nodes.length === 0 || nodes.length > MAXIMUM_EXPORT_NODES)) {
+    throw new RangeError(`nodes must list 1 to ${MAXIMUM_EXPORT_NODES} node IDs. Pass fewer IDs, or omit nodes to export every part.`);
+  }
+  return { format, unit: resolvedUnit, up: resolvedUp, nodes };
+}
+
+/** The parts of the named nodes and of everything below them, in scene order. `recipeNodes` are the recipe's `{ id, parent }` records. */
+export function partsOfNodes(parts, recipeNodes, nodeIds) {
+  const known = new Set(recipeNodes.map(node => node.id));
+  const missing = nodeIds.filter(id => !known.has(id));
+  if (missing.length) throw new RangeError(`Unknown node ${missing.slice(0, 5).join(', ')}. Pass IDs that scene_inspect lists.`);
+  const selected = new Set(nodeIds);
+  // A recipe may list a child before its parent, so repeat until no node joins.
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const node of recipeNodes) {
+      if (!selected.has(node.id) && selected.has(node.parent)) {
+        selected.add(node.id);
+        grew = true;
+      }
+    }
+  }
+  const chosen = parts.filter(part => selected.has(part.name));
+  if (chosen.length === 0) throw new RangeError(`Nodes ${nodeIds.slice(0, 5).join(', ')} have no geometry. Pass a mesh node, or a group with mesh children.`);
+  return chosen;
+}
+
+function triangleCountOf(parts) {
+  return parts.reduce((total, part) => total + part.geometry.indices.length / 3, 0);
+}
+
+/** Writes the chosen parts as one mesh file: `{ bytes, triangles, parts, unit, up }`. Refuses past the triangle and byte caps. */
+export function writeMeshExport({ parts, recipeNodes, format, unit, up, nodes, maximumBytes }) {
+  const chosen = nodes ? partsOfNodes(parts, recipeNodes, nodes) : parts;
+  if (chosen.length === 0) throw new RangeError('The scene has no geometry to export. Add a mesh node first.');
+  const triangles = triangleCountOf(chosen);
+  if (triangles > MAX_MESH_EXPORT_TRIANGLES) {
+    throw new RangeError(`The scene has ${triangles} triangles, above the ${MAX_MESH_EXPORT_TRIANGLES} limit. Pass nodes for fewer parts, or simplify the scene.`);
+  }
+  const bytes = MESH_EXPORT_FORMATS[format].write(chosen, { unit, up });
+  if (bytes.byteLength > maximumBytes) {
+    throw new RangeError(`The ${format.toUpperCase()} file is ${bytes.byteLength} bytes, above the ${maximumBytes} byte limit. Pass nodes for fewer parts, or simplify the scene.`);
+  }
+  return { bytes, triangles, parts: chosen.length, unit, up };
+}
