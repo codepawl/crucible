@@ -49,6 +49,7 @@ const MODULE_LOADERS = {
   terrain: () => import('./agent-terrain.js'),
   floorPlan: () => import('./agent-floor-plan.js'),
   navigation: () => import('./agent-navigation.js'),
+  measure: () => import('./agent-measure.js'),
   lightLinking: () => import('./light-linking.js'),
   lightParenting: () => import('./light-parenting.js'),
   cascades: () => import('./light-modules.js'),
@@ -152,6 +153,8 @@ const MODULE_MARKERS = {
   floorPlan: ['"type":"floorPlan"'],
   // No recipe text asks for it, only the path option of scene_inspect does, so a host loads it with loadAllAgentSceneModules.
   navigation: [],
+  // Same for the measure option of scene_inspect.
+  measure: [],
   lightLinking: ['"affects"', '"keyAffects"'],
   // A light with a parent or a face, in a recipe or in a later set-environment (#3239).
   lightParenting: [/"(?:pointLights|spotLights|areaLights)":\[(?:[^\[\]]|\[[^\]]*\])*?"(?:parent|face)"/],
