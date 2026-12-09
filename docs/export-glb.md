@@ -208,3 +208,27 @@ Every draw reported zero WebGL errors.
 The original exporter lost vertex channels and produced maximum channel differences of 31, 194 and 185 in those respective fixtures.
 Each draw uses one renderer, which is disposed before the next draw.
 These measurements establish fidelity for the fixtures, not identical rendering across tools or recognizable character quality.
+
+## Reading OBJ, STL and PLY files
+
+`parseObj(textOrBytes, options)`, `parseStl(bytes, options)` and `parsePly(bytes, options)` read a mesh file into the `parts` that `exportGlb` takes, so a scan or a mesh from an AI tool becomes a GLB.
+They live in the `@codepawlhq/crucible/addons/import-mesh` addon. `options` are `{ unit, up, name }`: `unit` and `up` are the ones the writers take, applied in reverse, so a file in millimeters with Z up reads back as meters with Y up.
+
+```js
+import { parseStl } from '@codepawlhq/crucible/addons/import-mesh';
+import { exportGlb } from '@codepawlhq/crucible';
+
+const glb = exportGlb(parseStl(stlBytes, { unit: 'mm', up: 'z' }));
+```
+
+Drop an `.obj`, `.stl` or `.ply` file into the `--assets` folder and `scene_asset_catalog` lists it as a GLB asset (in meters, Y up) that `scene_create_asset` opens.
+
+| Format | Read | Not read |
+| --- | --- | --- |
+| OBJ | Positions, `vt`, `vn`, `v x y z r g b` colors, one part per `o` or `g` name, faces of any size fanned into triangles, negative indices, line continuations | `mtllib` and `usemtl` (every part gets a neutral gray), textures, lines, points, smoothing groups |
+| STL | ASCII and binary, flat face normals computed from the winding (stored normals are ignored) | Colors |
+| PLY | ASCII, little and big endian binary, `x y z`, `nx ny nz`, `red green blue`, face lists of any size | UVs, edges, any element other than vertex and face |
+
+A file without normals gets smooth area-weighted ones. A file past 1,000,000 vertices or triangles, a face or list of more than 65,536 vertices, or a PLY with no `element face` (a point cloud or a splat), throws a `RangeError`. A syntax error is a `SyntaxError` that names the line (or the element row of a binary file) and what to pass. A PLY whose header promises more rows than the file holds fails before any row is read. An STL may carry bytes after its last triangle.
+
+The catalog does not stop on a mesh file it cannot read: an empty, truncated, malformed or over-limit file is skipped and listed under `skipped` with the error as its reason (for example `broken.obj: OBJ line 4: vertex index "9" is outside ...`), so one broken scan never hides the other files. Naming such a file directly still throws that error.
