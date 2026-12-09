@@ -49,7 +49,7 @@ const FULL_REPORT = { signedIn: true, name: 'Sample Person', email: 'sample.pers
 test('Settings groups its rows into titled sections that each have an icon, and shows one section at a time (#3310)', testContext => {
   const ui = mountStudio(testContext);
   const titles = ui.sectionButtons().map(button => button.querySelector('span').textContent);
-  assert.deepEqual(titles, ['Interface', 'Viewport', 'Editing', 'Keyboard'], 'no Account section without a host');
+  assert.deepEqual(titles, ['Interface', 'Viewport', 'Editing', 'Keyboard', 'AI Agents'], 'no Account section without a host');
   for (const button of ui.sectionButtons()) {
     assert.ok(button.querySelector('svg'), `${button.dataset.section} has an icon in the list`);
     assert.ok(ui.pane(button.dataset.section).querySelector('h3 svg'), `${button.dataset.section} has an icon at its title`);
@@ -566,4 +566,45 @@ test('the Chat text setting sets the chat font size a host reads, and keeps a si
   assert.equal(normalizeStudioPreferences({ chatTextSize: 'huge' }).chatTextSize, 'medium');
   const ui = mountStudio(testContext);
   assert.equal(ui.root.style.getPropertyValue('--studio-chat-font-size'), `${STUDIO_CHAT_TEXT_PIXELS.medium}px`);
+});
+
+test('Settings AI Agents section shows live MCP harnesses, toggles AI workflow preferences, and resets cleanly', async testContext => {
+  let harnesses = [{ id: 'cursor', name: 'Cursor', detected: true, connected: false }];
+  withShell(testContext, {
+    agentHarnesses: {
+      detect: async () => harnesses,
+      autoConfigure: async id => {
+        harnesses = harnesses.map(item => (item.id === id ? { ...item, connected: true } : item));
+        return { ok: true };
+      },
+      pickAndConfigure: async () => ({ ok: true }),
+      getSetupPrompt: async () => 'MCP prompt',
+    },
+  });
+  const ui = mountStudio(testContext);
+  ui.sectionButtons().find(button => button.dataset.section === 'ai-agents').click();
+  await ui.dom.settle();
+  const pane = ui.pane('ai-agents');
+  assert.equal(pane.dataset.current, 'true');
+  const mcp = pane.descendants().find(element => element.dataset?.status === 'mcp');
+  assert.match(mcp.textContent, /Not connected/);
+  pane.descendants().find(element => element.dataset?.harnessId === 'cursor').click();
+  await ui.dom.settle();
+  assert.match(mcp.textContent, /Connected \(Cursor\)/);
+
+  const bubbleControl = pane.descendants().find(element => element.dataset?.setting === 'aiBubbleOnSelect');
+  bubbleControl.checked = false;
+  dispatch(bubbleControl, 'change');
+  assert.equal(ui.studio.preferences.aiBubbleOnSelect, false);
+
+  const posControl = pane.descendants().find(element => element.dataset?.setting === 'aiBubblePosition');
+  posControl.value = 'corner';
+  dispatch(posControl, 'change');
+  assert.equal(ui.studio.preferences.aiBubblePosition, 'corner');
+
+  ui.settingsDialog.querySelectorAll('button').find(button => button.textContent === 'Reset settings').click();
+  assert.equal(ui.studio.preferences.aiBubbleOnSelect, true);
+  assert.equal(ui.studio.preferences.aiBubblePosition, 'selection');
+  assert.equal(bubbleControl.checked, true);
+  assert.equal(posControl.value, 'selection');
 });

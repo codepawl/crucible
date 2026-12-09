@@ -278,6 +278,16 @@ test('the card has a minimize button and no close button, and View > Agent and A
   assert.equal(ui.root.dataset.agentCollapsed, 'false');
 });
 
+test('aiPanelCollapsedOnStart starts Studio with the Agent panel collapsed without altering saved agentVisible', testContext => {
+  const saved = new Map([['crucible-studio-preferences', JSON.stringify({ aiPanelCollapsedOnStart: true })]]);
+  const storage = { getItem: key => saved.get(key) ?? null, setItem: (key, value) => saved.set(key, value) };
+  const sample = createSampleHost();
+  const ui = mountWithHost(testContext, { host: sample.host, storage });
+  assert.equal(ui.root.dataset.agentCollapsed, 'true');
+  byText(ui.viewMenu(), 'Agent').click();
+  assert.equal(ui.root.dataset.agentCollapsed, 'false');
+});
+
 test('shown, minimized and height are remembered for the next visit', testContext => {
   const saved = new Map();
   const storage = { getItem: key => saved.get(key) ?? null, setItem: (key, value) => saved.set(key, value) };

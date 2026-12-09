@@ -536,10 +536,12 @@ export function createAgentPanel({
     shortWindow = !compact && root.clientHeight > 0 && root.clientHeight < AGENT_STACK_MINIMUM_HEIGHT;
     const state = compact ? 'compact' : shortWindow ? 'short' : 'tall';
     if (state === roomState) return;
+    const initialRoom = roomState === '';
     roomState = state;
     root.dataset.agentTight = shortWindow ? 'true' : 'false';
     openInShortWindow = false;
-    setShown(compact ? false : readPreferences().agentVisible, { remember: false });
+    const visibleOnStart = readPreferences().agentVisible && !(initialRoom && readPreferences().aiPanelCollapsedOnStart);
+    setShown(compact ? false : visibleOnStart, { remember: false });
     applyPreferences();
   }
 
@@ -555,7 +557,7 @@ export function createAgentPanel({
     setOpenInShortWindow,
     mount(sideColumn) {
       sideColumn.append(card.dock);
-      setShown(readPreferences().agentVisible, { remember: false });
+      setShown(readPreferences().agentVisible && !readPreferences().aiPanelCollapsedOnStart, { remember: false });
     },
     dispose: card.dispose,
   });
