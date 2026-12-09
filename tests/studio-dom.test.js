@@ -3211,10 +3211,8 @@ test('Settings change the snap, the handles and what the viewport shows, and are
     readoutVisible: false,
     viewWidgetVisible: false,
     agentCursorVisible: true,
-    aiBubbleOnSelect: false,
     aiAutoAttachSelection: true,
     aiPanelCollapsedOnStart: false,
-    aiBubblePosition: 'selection',
   });
 
   ui.label('Show or hide the grid').click();
@@ -5648,7 +5646,8 @@ test('without a host Step 2 falls back cleanly to browser mode with Copy setup p
   ui.studio.openSetup();
   setupButton(ui, 'Next: AI Agents').click();
   assert.ok(setupButton(ui, 'Copy setup prompt'));
-  assert.match(ui.root.descendants().find(element => element.dataset?.stepPane === 'agents').textContent, /desktop app/i);
+  const agentsPane = ui.root.descendants().find(element => element.dataset?.stepPane === 'agents');
+  assert.equal(agentsPane.querySelectorAll('.crucible-studio-harness-row').length, 0);
 });
 
 test('Reset in Settings keeps the setup marked done (#2847)', testContext => {

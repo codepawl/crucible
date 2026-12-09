@@ -571,9 +571,7 @@ What is kept is the file name and, where handles are not available, the recipe t
 The setup is two steps, named in a row at the top (**1. Welcome** and **2. AI Agents**).
 
 - **Welcome to Crucible.** Offers Crucible Account sign-in when the host provides `window.crucibleShell.account` or `builtInAgent` (showing a green check when signed in), followed by compact **Theme** cards (with live miniatures), **Keys** preset cards, and the **Number pad view keys** toggle.
-- **AI Agents.** Shows a live status strip for **Crucible Account** and **Your own agent (MCP)** (with **Refresh**), an agent harness manager reading `window.crucibleShell.agentHarnesses` (`detect()`, `autoConfigure(id)`, `pickAndConfigure()`, `getSetupPrompt()`) alongside a **Copy setup prompt** fallback for browser mode, and the AI workflow preferences reused in **Settings ▸ AI Agents** (`aiBubbleOnSelect`, `aiAutoAttachSelection`, `agentCursorVisible`, `aiPanelCollapsedOnStart`, and `aiBubblePosition`).
-
-When `window.crucibleShell.agentContext.ask` is available and `aiBubbleOnSelect` is enabled, selecting a 3D node, light, or camera shows a compact **Quick AI** bubble over the viewport with **Edit with AI**, **Material**, and **Refine** actions that respect `aiBubblePosition` (`selection` or `corner`) without blocking gizmos.
+- **AI Agents.** Shows flat **Crucible Account** sign-in and a self-setup **Copy MCP setup** action (reading `window.crucibleShell.agentHarnesses.getSetupPrompt()` or falling back to Studio's setup prompt) alongside the AI workflow preferences reused in **Settings ▸ AI Agents** (`aiAutoAttachSelection`, `agentCursorVisible`, and `aiPanelCollapsedOnStart`). Right-clicking a viewport object opens **AI Quick Actions** in the context menu.
 
 Finishing, skipping or pressing Esc marks it done. Choices are the Settings preferences, so nothing is stored twice.
 

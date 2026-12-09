@@ -56,7 +56,6 @@ const EXPECTED = {
     Skip: null,
     'Start modeling': null,
     'Sign in to Crucible': 'signIn',
-    Refresh: 'reload',
     'Copy setup prompt': 'copyPrompt',
   },
 };

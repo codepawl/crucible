@@ -18,7 +18,6 @@ import { STUDIO_CSS } from './studio-styles.js';
 import { AGENT_CHAT_CSS, createAgentPanel } from './studio-agent-chat.js';
 import { createApplyMenus } from './studio-apply-menu.js';
 import { createAgentContext } from './studio-agent-context.js';
-import { createQuickAiBubble } from './studio-ai-bubble.js';
 import { createNoteTool } from './studio-note-tool.js';
 import { createSubmenuRow, createViewportContextMenus, createViewportMenuOpening, openPopoverNearPointer, selectForContextMenu } from './studio-viewport-context-menu.js';
 import { fillCascadeMenu, wireMenuKeyboard } from './studio-cascade-menu.js';
@@ -2153,7 +2152,6 @@ export function createStudio(container, {
   const showToolPressed = () => toolButtons.forEach(button => button.setAttribute('aria-pressed', button.dataset.tool === controller.tool && !noteTool?.isActive() ? 'true' : 'false'));
   const noteTool = createNoteTool({ host: globalThis.crucibleShell?.agentContext, controller, documentReference, createElement, createIcon, createIconButton, root, viewportElement, localCoordinates, announce, onActiveChange: showToolPressed });
   if (noteTool) toolGroup.append(noteTool.button);
-  const quickAiBubble = createQuickAiBubble({ agentContext, controller, documentReference, createElement, createIcon, viewportElement, readPreferences: () => preferences });
   const toolbarElement = createElement(
     documentReference,
     'div',
@@ -3039,7 +3037,6 @@ export function createStudio(container, {
     agentPanel?.syncCard();
     settings.showPreferences(preferences);
     viewportBars.sync();
-    quickAiBubble.sync();
   }
 
   // Every place that names a key, written again for the keymap now in force: menu rows, tooltips, the shortcuts dialog and the hint bar.
@@ -4575,7 +4572,6 @@ export function createStudio(container, {
     meshModeGroup.hidden = !editingMesh;
     proportionalButton.setAttribute('aria-pressed', editingMesh && meshEditor.proportional?.enabled ? 'true' : 'false');
     viewportBars.sync();
-    quickAiBubble.sync();
     const meshMode = editingMesh ? meshEditor.mode : null;
     if (meshMode !== shownMeshMode) {
       shownMeshMode = meshMode;
@@ -6117,7 +6113,6 @@ export function createStudio(container, {
       syncCompactLayout();
       reclampBars(viewportElement);
       agentPanel?.syncRoom();
-      quickAiBubble.sync();
       refitHistoryList();
       refitTreeToWholeRows();
       requestFrame();
@@ -6250,7 +6245,6 @@ export function createStudio(container, {
       tooltip.dispose();
       settings.dispose();
       setup.dispose();
-      quickAiBubble.dispose();
       systemSchemeQuery?.removeEventListener?.('change', onSystemSchemeChange);
       if (frameHandle) globalThis.cancelAnimationFrame?.(frameHandle);
       stopFlight();

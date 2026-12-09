@@ -1,6 +1,6 @@
 // The two-step first-run setup dialog:
 //   Step 1: Welcome to Crucible (Crucible sign-in, compact Theme, Keys, and Number pad).
-//   Step 2: AI Agents (live account & MCP status, harness auto-configure, custom config / prompt, AI workflow toggles).
+//   Step 2: AI Agents (Crucible account, self-setup Copy MCP instructions, and AI workflow toggles).
 import { createAgentSetupPanel, createCrucibleSignInControl } from './studio-agent-setup.js';
 import { KEYMAP_PRESET_IDS, KEYMAP_PRESETS, keyLabel, resolveKeymapPreset } from './studio-keymap.js';
 import { STUDIO_PREFERENCE_CHOICES } from './studio-preferences.js';
@@ -67,17 +67,16 @@ registerStudioStyle(`
   flex: none;
   min-block-size: 28px;
   padding: var(--studio-space-4) var(--studio-space-12);
-  border: 1px solid var(--studio-border);
-  border-radius: 999px;
+  border: 0;
+  border-radius: 8px;
   background: transparent;
   color: var(--studio-muted);
   font-size: 12px;
   font-weight: 600;
 }
 .crucible-studio dialog button.crucible-studio-setup-step-pill[aria-current="step"] {
-  border-color: var(--studio-text);
-  background: var(--studio-text);
-  color: var(--studio-bg);
+  background: color-mix(in srgb, var(--studio-text) 9%, transparent);
+  color: var(--studio-text);
 }
 .crucible-studio-setup-step-pane {
   display: grid;
@@ -91,10 +90,9 @@ registerStudioStyle(`
   justify-content: space-between;
   flex-wrap: wrap;
   gap: var(--studio-space-12);
-  padding: var(--studio-space-12);
-  border: 1px solid var(--studio-border);
-  border-radius: 10px;
-  background: var(--studio-surface, color-mix(in srgb, var(--studio-text) 6%, transparent));
+  padding: var(--studio-space-4) 0;
+  border: 0;
+  background: transparent;
 }
 .crucible-studio-setup-welcome-account {
   flex: 1 1 auto;
@@ -357,7 +355,7 @@ export function createStudioSetup({
     createSection('Keys', [createCardGroup('Keys', keymapCards, 'crucible-studio-setup-cards-keys'), numberPadRow]),
   );
 
-  // Step 2: AI Agents (live status strip, harness manager, workflow preferences).
+  // Step 2: AI Agents (Crucible Account, self-setup Copy MCP instructions, workflow preferences).
   const agentSetup = createAgentSetupPanel({
     documentReference,
     createElement,

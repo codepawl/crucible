@@ -26,10 +26,6 @@ function mount(testContext, shell = undefined) {
 
 test('two-step setup opens on Step 1 Welcome to Crucible with no AI Agents list visible and navigates cleanly to Step 2', async testContext => {
   let signedIn = false;
-  let harnesses = [
-    { id: 'claude-code', name: 'Claude Code', detected: true, connected: false },
-    { id: 'cursor', name: 'Cursor', detected: false, connected: false },
-  ];
   const ui = mount(testContext, {
     account: {
       isSignedIn: async () => signedIn,
@@ -37,12 +33,6 @@ test('two-step setup opens on Step 1 Welcome to Crucible with no AI Agents list 
       signIn: async () => { signedIn = true; return { signedIn: true }; },
     },
     agentHarnesses: {
-      detect: async () => harnesses,
-      autoConfigure: async id => {
-        harnesses = harnesses.map(item => (item.id === id ? { ...item, connected: true } : item));
-        return { ok: true };
-      },
-      pickAndConfigure: async () => ({ ok: true }),
       getSetupPrompt: async () => 'Use Crucible MCP',
     },
   });
@@ -83,23 +73,17 @@ test('two-step setup opens on Step 1 Welcome to Crucible with no AI Agents list 
   assert.equal(setupButton(ui, 'Skip').hidden, false);
   assert.equal(setupButton(ui, 'Start modeling').hidden, false);
   assert.match(byDataset(dialog, 'status', 'account').textContent, /Signed in as An/);
-  assert.match(byDataset(dialog, 'status', 'mcp').textContent, /Not connected/);
+  assert.equal(byDataset(dialog, 'status', 'mcp').querySelector('svg').dataset.brandIcon, 'mcp');
 
-  // Auto-add updates live status strip
-  byDataset(dialog, 'harnessId', 'claude-code').click();
+  byDataset(dialog, 'action', 'copy-prompt').click();
   await ui.dom.settle();
-  assert.match(byDataset(dialog, 'status', 'mcp').textContent, /Connected \(Claude Code\)/);
-
-  // Step 2 uses compact disclosure: only detected harnesses at top level, uninstalled in <details>, and secondary AI options in <details>
-  assert.equal(byDataset(dialog, 'agentMore', 'harnesses').open, false);
-  assert.equal(byDataset(dialog, 'agentMore', 'prefs').open, false);
-  assert.equal(byDataset(dialog, 'harness', 'claude-code').querySelector('svg').dataset.brandIcon, 'claude-code');
+  assert.equal(byDataset(dialog, 'action', 'copy-prompt').textContent, 'Copied');
 
   // AI workflow toggles work on Step 2
-  const bubbleToggle = byDataset(dialog, 'setting', 'aiBubbleOnSelect');
-  bubbleToggle.checked = true;
-  dispatch(bubbleToggle, 'change');
-  assert.equal(ui.studio.preferences.aiBubbleOnSelect, true);
+  const attachToggle = byDataset(dialog, 'setting', 'aiAutoAttachSelection');
+  attachToggle.checked = false;
+  dispatch(attachToggle, 'change');
+  assert.equal(ui.studio.preferences.aiAutoAttachSelection, false);
 
   // Back returns to Step 1; step pills switch too
   setupButton(ui, 'Back').click();
