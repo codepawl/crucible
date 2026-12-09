@@ -171,7 +171,7 @@ function propertyGroupStatesOf(candidate) {
 const HIDDEN_TABS_LIMIT = 32;
 function hiddenTabsOf(candidate) {
   if (!Array.isArray(candidate)) return [];
-  const ids = candidate.filter(id => typeof id === 'string' && /^[a-z][a-z0-9-]{0,39}$/.test(id));
+  const ids = candidate.filter(id => typeof id === 'string' && /^[a-z][a-zA-Z0-9-]{0,39}$/.test(id));
   return [...new Set(ids)].slice(0, HIDDEN_TABS_LIMIT);
 }
 
