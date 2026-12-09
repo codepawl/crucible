@@ -1,40 +1,105 @@
-/* The showcase page: one live scene at a time, picked with quiet text tabs. */
+/* The showcase page: one live scene at a time, picked with quiet icon+text tabs. */
 .showcase-stage { display: grid; gap: 16px; }
 .showcase-head { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 16px 24px; }
 .showcase-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .showcase-tabs { display: flex; flex-wrap: wrap; gap: 4px; }
-.site .showcase-controls button { min-height: 36px; padding: 6px 14px; background: transparent; color: var(--muted); font-size: 14px; }
-.site .showcase-controls button:hover:not(:disabled) { background: var(--tint); color: var(--text); }
-.site .showcase-tabs button[aria-pressed=true] { background: var(--surface); color: var(--text); }
+.site .showcase-controls button { display: inline-flex; align-items: center; gap: 7px; min-height: 36px; padding: 6px 14px; background: transparent; color: var(--muted); font-size: 14px; }
+@media (hover: hover) {
+  .site .showcase-controls button:hover:not(:disabled) { background: var(--tint); color: var(--text); }
+}
+.site .showcase-tabs button[aria-pressed=true],
+.site .showcase-tabs button[aria-pressed=true]:hover:not(:disabled) { background: var(--surface); color: var(--text); }
 .site .showcase-tabs button:disabled { opacity: 1; cursor: default; }
 .site .showcase-tabs button[aria-pressed=false]:disabled { opacity: .5; }
+body.site .showcase-tabs .icon { width: 15px; height: 15px; flex: none; }
 .showcase-frame {
+  --showcase-chip-bg: #17161aa6;
+  --showcase-chip-hover: #17161ad9;
+  --showcase-chip-subtle: rgba(254, 254, 253, .14);
+  --showcase-chip-border: rgba(254, 254, 253, .22);
+  --showcase-chip-text: #fefefd;
+  --showcase-ink: #17161a;
+  --showcase-panel-bg: #17161ae0;
+  --showcase-hint-bg: #17161a8a;
   position: relative;
   overflow: hidden;
   border-radius: var(--panel-radius);
   background: var(--surface);
- 
 }
 #showcase-viewport { display: block; width: 100%; height: clamp(360px, 62vh, 760px); touch-action: none; cursor: grab; transition: opacity .25s; }
 #showcase-viewport:active { cursor: grabbing; }
-/* Same glass chip as the hero caption, in the frame's lower left. */
-.site .showcase-frame .showcase-reset {
+/* Bottom-left camera toolbar: Viewpoints + Reset action. */
+.showcase-toolbar {
   position: absolute;
-  z-index: 1;
+  z-index: 2;
   left: 16px;
   bottom: 16px;
-  min-height: 34px;
-  padding: 6px 14px;
-  border: 0;
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px;
+  max-width: calc(100% - 170px);
+  padding: 4px;
   border-radius: var(--round);
-  background: #17161aa6;
-  color: #fefefd;
-  font-size: 13px;
+  background: var(--showcase-chip-bg);
+  color: var(--showcase-chip-text);
   -webkit-backdrop-filter: blur(14px) saturate(1.4);
   backdrop-filter: blur(14px) saturate(1.4);
+}
+.showcase-viewpoints { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 2px; }
+.site .showcase-toolbar button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 30px;
+  min-height: 30px;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: var(--chip-round, 6px);
+  background: transparent;
+  color: var(--showcase-chip-text);
+  font-size: 12.5px;
+  font-weight: 500;
   cursor: pointer;
 }
-.site .showcase-frame .showcase-reset:hover { background: #17161ad9; }
+.site .showcase-toolbar .showcase-reset { margin-inline-start: 2px; opacity: .88; }
+body.site .showcase-toolbar .icon { width: 14px; height: 14px; flex: none; }
+@media (hover: hover) {
+  .site .showcase-toolbar button:hover:not(:disabled) { background: var(--showcase-chip-subtle); opacity: 1; }
+}
+.site .showcase-toolbar button[aria-pressed=true],
+.site .showcase-toolbar button[aria-pressed=true]:hover:not(:disabled),
+.site .showcase-toolbar button[aria-pressed=true]:focus-visible {
+  background: var(--showcase-chip-text);
+  color: var(--showcase-ink);
+  font-weight: 600;
+  opacity: 1;
+}
+/* Desktop-only bottom-center orbit hint pill. */
+.showcase-hint {
+  position: absolute;
+  z-index: 1;
+  left: 50%;
+  bottom: 20px;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  padding: 6px 12px;
+  border-radius: var(--round);
+  background: var(--showcase-hint-bg);
+  color: var(--showcase-chip-text);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  pointer-events: none;
+  opacity: .88;
+  -webkit-backdrop-filter: blur(12px) saturate(1.2);
+  backdrop-filter: blur(12px) saturate(1.2);
+}
+.showcase-hint .hint-item { display: inline-flex; align-items: center; gap: 5px; }
+body.site .showcase-hint .icon { width: 13px; height: 13px; flex: none; opacity: .88; }
 .showcase-atmosphere {
   position: absolute;
   z-index: 2;
@@ -50,12 +115,12 @@
   list-style: none;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  min-height: 34px;
+  gap: 7px;
+  min-height: 36px;
   padding: 6px 14px;
   border-radius: var(--round);
-  background: var(--showcase-chip-bg, #17161aa6);
-  color: var(--showcase-chip-text, #fefefd);
+  background: var(--showcase-chip-bg);
+  color: var(--showcase-chip-text);
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
@@ -63,18 +128,28 @@
   -webkit-backdrop-filter: blur(14px) saturate(1.4);
   backdrop-filter: blur(14px) saturate(1.4);
 }
+body.site .showcase-atmosphere-toggle .icon { width: 15px; height: 15px; flex: none; }
 .showcase-atmosphere-toggle::-webkit-details-marker { display: none; }
-.showcase-atmosphere-toggle:hover,
-.showcase-atmosphere[open] > .showcase-atmosphere-toggle { background: var(--showcase-chip-hover, #17161ad9); }
+@media (hover: hover) {
+  .showcase-atmosphere-toggle:hover { background: var(--showcase-chip-hover); }
+}
+.showcase-atmosphere[open] > .showcase-atmosphere-toggle,
+.showcase-atmosphere[open] > .showcase-atmosphere-toggle:hover {
+  background: var(--showcase-chip-text);
+  color: var(--showcase-ink);
+  font-weight: 600;
+}
 .showcase-atmosphere-toggle:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .showcase-atmosphere-panel {
-  width: min(296px, calc(100vw - 48px));
-  padding: 14px 16px;
+  width: min(316px, calc(100vw - 48px));
+  max-height: clamp(260px, 53vh, 520px);
+  overflow-y: auto;
+  padding: 12px 14px;
   display: grid;
-  gap: 12px;
+  gap: 8px;
   border-radius: var(--panel-radius);
-  background: var(--showcase-panel-bg, #17161ae0);
-  color: var(--showcase-chip-text, #fefefd);
+  background: var(--showcase-panel-bg);
+  color: var(--showcase-chip-text);
   font-size: 13px;
   -webkit-backdrop-filter: blur(16px) saturate(1.4);
   backdrop-filter: blur(16px) saturate(1.4);
@@ -82,27 +157,43 @@
 .atmosphere-field { display: grid; gap: 4px; }
 .atmosphere-field-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .atmosphere-field label,
-.atmosphere-label { font-size: 12px; font-weight: 600; opacity: .9; }
-.atmosphere-field output { font-size: 12px; font-variant-numeric: tabular-nums; opacity: .8; }
-.atmosphere-weather { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 2px; }
-.site .showcase-atmosphere .atmosphere-weather button {
-  min-height: 30px;
-  padding: 4px 10px;
-  border: 1px solid rgba(254, 254, 253, .22);
-  border-radius: var(--radius);
+.atmosphere-label { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; opacity: .92; }
+body.site .atmosphere-field label .icon,
+body.site .atmosphere-label .icon { width: 14px; height: 14px; flex: none; opacity: .9; }
+.atmosphere-field output { font-size: 12px; font-variant-numeric: tabular-nums; opacity: .82; }
+.atmosphere-weather,
+.atmosphere-vfx { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 2px; }
+.site .showcase-atmosphere .atmosphere-weather button,
+.site .showcase-atmosphere .atmosphere-vfx button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 4px 9px;
+  border: 1px solid var(--showcase-chip-border);
+  border-radius: var(--chip-round, 6px);
   background: transparent;
-  color: var(--showcase-chip-text, #fefefd);
+  color: var(--showcase-chip-text);
   font-size: 12px;
+  font-weight: 500;
   cursor: pointer;
 }
-.site .showcase-atmosphere .atmosphere-weather button:hover:not(:disabled) {
-  background: rgba(254, 254, 253, .14);
+body.site .atmosphere-weather .icon,
+body.site .atmosphere-vfx .icon { width: 13px; height: 13px; flex: none; }
+@media (hover: hover) {
+  .site .showcase-atmosphere .atmosphere-weather button:hover:not(:disabled),
+  .site .showcase-atmosphere .atmosphere-vfx button:hover:not(:disabled) {
+    background: var(--showcase-chip-subtle);
+  }
 }
 .site .showcase-atmosphere .atmosphere-weather button[aria-pressed=true],
 .site .showcase-atmosphere .atmosphere-weather button[aria-pressed=true]:hover:not(:disabled),
-.site .showcase-atmosphere .atmosphere-weather button[aria-pressed=true]:focus-visible {
-  background: var(--showcase-chip-text, #fefefd);
-  color: var(--showcase-ink, #17161a);
+.site .showcase-atmosphere .atmosphere-weather button[aria-pressed=true]:focus-visible,
+.site .showcase-atmosphere .atmosphere-vfx button[aria-pressed=true],
+.site .showcase-atmosphere .atmosphere-vfx button[aria-pressed=true]:hover:not(:disabled),
+.site .showcase-atmosphere .atmosphere-vfx button[aria-pressed=true]:focus-visible {
+  background: var(--showcase-chip-text);
+  color: var(--showcase-ink);
   border-color: transparent;
   font-weight: 600;
 }
@@ -110,10 +201,10 @@
   appearance: none;
   min-height: 32px;
   padding: 4px 32px 4px 10px;
-  border: 1px solid rgba(254, 254, 253, .24);
+  border: 1px solid var(--showcase-chip-border);
   border-radius: var(--radius);
   background: rgba(254, 254, 253, .08) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23fefefd' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 10px center;
-  color: var(--showcase-chip-text, #fefefd);
+  color: var(--showcase-chip-text);
   font: inherit;
   font-size: 13px;
   cursor: pointer;
@@ -121,16 +212,29 @@
 .atmosphere-field select option { color: CanvasText; background: Canvas; }
 .atmosphere-actions { display: flex; justify-content: flex-end; }
 .site .atmosphere-reset {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   min-height: 28px;
   padding: 4px 10px;
   border: 0;
   border-radius: var(--radius);
-  background: rgba(254, 254, 253, .1);
-  color: var(--showcase-chip-text, #fefefd);
+  background: var(--showcase-chip-subtle);
+  color: var(--showcase-chip-text);
   font-size: 12px;
   cursor: pointer;
 }
-.site .atmosphere-reset:hover { background: rgba(254, 254, 253, .18); }
+body.site .atmosphere-reset .icon { width: 13px; height: 13px; flex: none; }
+@media (hover: hover) {
+  .site .atmosphere-reset:hover { background: var(--showcase-chip-border); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .site .showcase-toolbar button,
+  .site .showcase-atmosphere .atmosphere-weather button,
+  .site .showcase-atmosphere .atmosphere-vfx button,
+  .showcase-atmosphere-toggle,
+  .showcase-hint { transition: background-color 140ms ease, color 140ms ease, opacity 140ms ease; }
+}
 .showcase-atmosphere-panel input[type="range"] {
   --slider-track-size: 4px;
   --slider-thumb-size: 16px;
@@ -145,7 +249,7 @@
   --slider-progress: calc(progress(var(--control-value), var(--attr-min), var(--attr-max)) * 100%);
   appearance: none;
   inline-size: 100%;
-  block-size: 2rem;
+  block-size: 1.5rem;
   margin: 0;
   padding: 0;
   border: 0;
@@ -252,11 +356,18 @@
   #showcase-viewport { transition: none; }
 }
 .showcase-credits { color: var(--muted); font-size: 14px; }
-.showcase-credits summary { cursor: pointer; width: max-content; }
+.showcase-credits summary { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; width: max-content; }
+body.site .showcase-credits .section-icon { width: 16px; height: 16px; flex: none; }
 .showcase-credits ul { margin: 10px 0 0; padding-left: 18px; display: grid; gap: 4px; }
 body.site .showcase-credits a { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
 body.site.showcase > main { grid-template-columns: minmax(0, 1fr); }
 .showcase-cook { display: grid; gap: 20px; }
+#showcase-cook-title,
+#community-title { display: inline-flex; align-items: center; gap: 10px; }
+body.site #showcase-cook-title .section-icon,
+body.site #community-title .section-icon { width: 22px; height: 22px; flex: none; opacity: .82; }
+#community-email { display: inline-flex; align-items: center; gap: 7px; }
+body.site #community-email .icon { width: 15px; height: 15px; flex: none; }
 .showcase-cook-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; align-items: start; }
 .showcase-cook figure { margin: 0; display: grid; gap: 12px; }
 .showcase-cook img { display: block; width: 100%; height: auto; aspect-ratio: 4 / 3; object-fit: cover; border-radius: var(--panel-radius); background: var(--surface); }
@@ -281,12 +392,25 @@ body.site .community-grid figcaption a { color: var(--text); text-decoration: un
 .site .community-submit-primary:hover { opacity: .88; }
 .community-submit a:not(.community-submit-primary) { color: var(--muted); font-size: 15px; }
 .community-submit a:not(.community-submit-primary):hover { color: var(--text); text-decoration: underline; }
-@media (max-width: 600px) {
-  .community-grid { grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 1180px) {
+  .showcase-frame:has(.showcase-atmosphere[open]) .showcase-hint { opacity: 0; }
+}
+@media (max-width: 1024px) {
+  .showcase-hint { display: none; }
 }
 @media (max-width: 900px) {
   .showcase-cook-grid { grid-template-columns: minmax(0, 1fr); }
 }
-@media (max-width: 600px) {
+@media (max-width: 640px) {
   .showcase-frame { border-radius: var(--panel-radius); }
+  .showcase-toolbar { left: 10px; right: 10px; bottom: 10px; max-width: none; justify-content: space-between; padding: 3px; }
+  .showcase-viewpoints { flex: 1 1 auto; display: flex; }
+  .site .showcase-toolbar button { padding: 4px 7px; font-size: 11.5px; gap: 4px; flex: 1 1 auto; }
+  .site .showcase-toolbar .showcase-reset { flex: 0 0 auto; }
+  .showcase-atmosphere { right: 10px; bottom: 56px; max-width: calc(100% - 20px); }
+  .showcase-atmosphere-panel { max-height: clamp(210px, 40vh, 340px); }
+  .showcase-atmosphere-toggle { min-height: 36px; padding: 6px 12px; font-size: 12px; }
+}
+@media (max-width: 600px) {
+  .community-grid { grid-template-columns: minmax(0, 1fr); }
 }
