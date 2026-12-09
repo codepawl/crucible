@@ -97,14 +97,19 @@ export const STUDIO_GREASE_PENCIL_CSS = `
 }
 .crucible-studio-gp-row > select,
 .crucible-studio-gp-row > input {
-  min-inline-size: 0;
-  flex: 1;
+  min-inline-size: 92px;
+  flex: 1 1 92px;
   padding: var(--studio-space-4) var(--studio-space-8);
   border: 1px solid var(--studio-border);
   border-radius: var(--studio-radius-control);
   background: var(--studio-panel);
   color: var(--studio-text);
   font-size: 11.5px;
+}
+.crucible-studio-gp-row > button {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  white-space: normal;
 }
 .crucible-studio-gp-field {
   display: grid;
@@ -177,9 +182,12 @@ export const STUDIO_GREASE_PENCIL_CSS = `
   gap: var(--studio-space-4);
 }
 .crucible-studio .crucible-studio-gp-ai-presets > button {
+  inline-size: 100%;
   min-inline-size: 0;
   min-block-size: 28px;
   justify-content: flex-start;
+  text-align: start;
+  white-space: normal;
   padding: var(--studio-space-4) var(--studio-space-8);
   font-size: 11px;
   background: var(--studio-panel);

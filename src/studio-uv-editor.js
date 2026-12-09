@@ -187,6 +187,7 @@ export const UV_EDITOR_CSS = `
 }
 .crucible-studio button.crucible-studio-uv-preset {
   justify-content: flex-start;
+  inline-size: 100%;
   min-inline-size: 0;
   min-block-size: 28px;
   padding: var(--studio-space-4) var(--studio-space-8);
@@ -194,6 +195,7 @@ export const UV_EDITOR_CSS = `
   border-radius: 6px;
   font-size: 11.5px;
   text-align: start;
+  white-space: normal;
   color: var(--studio-text);
   background: color-mix(in srgb, var(--studio-accent) 8%, transparent);
 }

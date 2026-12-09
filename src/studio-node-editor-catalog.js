@@ -622,7 +622,7 @@ export const NODE_EDITOR_CSS = `
 }
 .crucible-studio-node-card {
   position: absolute;
-  inline-size: 196px;
+  inline-size: 164px;
   display: grid;
   gap: 0;
   border: 1px solid var(--studio-border);
