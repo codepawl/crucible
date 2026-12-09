@@ -59,7 +59,7 @@ test('a vertex group named after a bone sets its share of the skin, and 0 keeps 
     let total = 0;
     for (let slot = 0; slot < 4; slot++) total += half.weights[vertex * 4 + slot];
     assert.ok(Math.abs(total - 1) < 1e-6);
-    assert.ok(boneShare(half, vertex, headBone) >= 0.5 - 1e-6);
+    assert.ok(Math.abs(boneShare(half, vertex, headBone) - 0.5) < 1e-6, "a painted share is exact");
   }
 });
 
@@ -73,4 +73,28 @@ test('painted shares above one in total are scaled down, and a far vertex painte
   assert.equal(result.weights[4], 1);
   assert.deepEqual(result.unweighted, []);
   assert.deepEqual(computeSkinWeights(options).unweighted, [1]);
+});
+
+test('a painted bone keeps its exact share and its slot, and the rest goes to the bones not painted there', () => {
+  const identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  const twin = { head: [0, 0, 0], tail: [0, 1, 0] };
+  const twins = computeSkinWeights({ positions: [0.1, 0.5, 0], meshMatrix: identity, segments: [twin, twin], maxDistance: 1, softness: 0.05, paintedWeights: [new Float32Array([0.5])] });
+  assert.deepEqual(Array.from(twins.weights.slice(0, 2)), [0.5, 0.5]);
+
+  const near = [0, 1, 2, 3].map(index => ({ head: [0.01 * index, 0, 0], tail: [0.01 * index, 1, 0] }));
+  const far = { head: [50, 0, 0], tail: [50, 1, 0] };
+  const crowded = computeSkinWeights({ positions: [0, 0.5, 0], meshMatrix: identity, segments: [...near, far], maxDistance: 1, softness: 0.05, paintedWeights: [undefined, undefined, undefined, undefined, new Float32Array([0.1])] });
+  const farSlot = Array.from(crowded.indices.slice(0, 4)).indexOf(4);
+  assert.ok(farSlot >= 0, "the painted bone keeps a slot against four nearer bones");
+  assert.ok(Math.abs(crowded.weights[farSlot] - 0.1) < 1e-6);
+
+  const allPainted = computeSkinWeights({ positions: [0.1, 0.5, 0], meshMatrix: identity, segments: [twin, twin], maxDistance: 1, softness: 0.05, paintedWeights: [new Float32Array([0.2]), new Float32Array([0.2])] });
+  assert.deepEqual(Array.from(allPainted.weights.slice(0, 2)), [0.5, 0.5]);
+});
+
+test('a bone named like a built-in property keeps automatic weights when no group carries its name', () => {
+  const recipe = paintedDogRecipe([{ op: 'vertex_group', select: { all: true }, name: 'unrelated', weight: 1 }]);
+  recipe.armatures = [{ id: 'dog', bones: [{ name: 'toString', parent: null, head: [0, 0, 0], tail: [0, 0.5, 0] }] }];
+  const scene = createAgentScene(recipe);
+  assert.equal(scene.inspect().rig[0].skinned[0].paintedBones, undefined);
 });

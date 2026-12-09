@@ -313,6 +313,10 @@ test('a normal bake takes its detail from the other selected mesh, refuses one m
   const startFlatBake = createBakeJobStarter({ controller: flatController, announce: () => {}, announceError: message => errors.push(message) });
   await assert.rejects(() => startFlatBake(job), /zero scale/);
 
+  const canceling = new AbortController();
+  const startCanceledBake = createBakeJobStarter({ controller: { scene, selectedNodeId: 'box-1', selectedNodeIds: ['box-1'] }, announce: () => {}, announceError: () => {}, triggerBlobDownload: () => assert.fail('a canceled bake saves nothing') });
+  await assert.rejects(() => startCanceledBake({ kind: 'curvature', options: { resolution: 16 }, signal: canceling.signal, onProgress: () => canceling.abort() }), /canceled/);
+
   const saved = [];
   const desktop = { savePng: async request => { saved.push(request); return { fileName: request.suggestedName }; } };
   const startDesktopBake = createBakeJobStarter({ controller, announce: () => {}, announceError: () => {}, desktop, triggerBlobDownload: () => assert.fail('the desktop app saves through its own dialog') });

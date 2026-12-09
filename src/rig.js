@@ -235,7 +235,8 @@ function strongestInfluences(weights, count) {
  *
  * `paintedWeights` holds, per bone, the weights (0 to 1 per vertex) of the vertex group named after it, or nothing. A
  * painted weight is the share of the vertex that bone takes; what the painted bones leave goes to the automatic
- * weights, so 0 means automatic and a vertex painted to 1 follows only that bone. Shares above 1 in total are scaled down.
+ * weights of the bones not painted on that vertex, so 0 means automatic and a vertex painted to 1 follows only that bone.
+ * Shares above 1 in total are scaled down, and with more painted bones than influences the strongest are kept.
  */
 export function computeSkinWeights({ positions, meshMatrix, segments, maxInfluences = MAX_INFLUENCES, maxDistance, softness, paintedWeights = [] }) {
   const vertexCount = positions.length / 3;
@@ -248,6 +249,7 @@ export function computeSkinWeights({ positions, meshMatrix, segments, maxInfluen
   const unweighted = [];
   const paintedBones = segments.map((_, bone) => bone).filter(bone => paintedWeights[bone]);
   const mixed = new Float64Array(segments.length);
+  const automatic = new Float64Array(segments.length);
   for (let vertex = 0; vertex < vertexCount; vertex++) {
     vec3.transformMat4(point, [positions[vertex * 3], positions[vertex * 3 + 1], positions[vertex * 3 + 2]], meshMatrix);
     let nearest = Infinity;
@@ -261,11 +263,19 @@ export function computeSkinWeights({ positions, meshMatrix, segments, maxInfluen
     let chosen = strongestInfluences(falloff, maxInfluences);
     let source = falloff;
     if (paintedTotal > 0) {
-      const automaticTotal = chosen.reduce((sum, bone) => sum + falloff[bone], 0);
-      const automaticShare = Math.max(0, 1 - paintedTotal) / automaticTotal;
+      // Painted bones take their slots first and keep their painted share; the automatic weights of the other bones
+      // fill the slots and the share that are left. With no slot or bone left, the painted shares are scaled to one.
       mixed.fill(0);
-      for (const bone of chosen) mixed[bone] = falloff[bone] * automaticShare;
-      for (const bone of paintedBones) mixed[bone] += clampUnit(paintedWeights[bone][vertex]) / Math.max(1, paintedTotal);
+      automatic.set(falloff);
+      for (const bone of paintedBones) {
+        mixed[bone] = clampUnit(paintedWeights[bone][vertex]) / Math.max(1, paintedTotal);
+        if (mixed[bone] > 0) automatic[bone] = 0;
+      }
+      const paintedHere = strongestInfluences(mixed, maxInfluences);
+      const fillers = strongestInfluences(automatic, maxInfluences - paintedHere.length);
+      const automaticTotal = fillers.reduce((sum, bone) => sum + automatic[bone], 0);
+      const remainder = Math.max(0, 1 - paintedTotal);
+      for (const bone of fillers) mixed[bone] = automatic[bone] * remainder / automaticTotal;
       chosen = strongestInfluences(mixed, maxInfluences);
       source = mixed;
     }
@@ -287,7 +297,7 @@ function clampUnit(value) {
 function paintedBoneWeights(armature, geometry, nodeId) {
   const vertexCount = geometry.positions.length / 3;
   return armature.bones.map(bone => {
-    const group = geometry.vertexGroups?.[bone.name];
+    const group = geometry.vertexGroups && Object.hasOwn(geometry.vertexGroups, bone.name) ? geometry.vertexGroups[bone.name] : undefined;
     if (group && group.length !== vertexCount) {
       throw new RangeError(`Node ${nodeId} vertex group ${bone.name} has ${group.length} weights for ${vertexCount} vertices. Paint the group on the mesh this node draws.`);
     }

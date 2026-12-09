@@ -177,9 +177,10 @@ function greyPixels(pixels) {
 }
 
 /** Saves a baked mesh map as a PNG download and returns its file name, or null when the host gives no download. */
-async function saveMeshMap({ result, kind, partName, desktop, triggerBlobDownload }) {
+async function saveMeshMap({ result, kind, partName, desktop, triggerBlobDownload, signal }) {
   if (typeof triggerBlobDownload !== 'function' && !desktop?.savePng) return null;
   const { encodePng } = await import('./export-png.js');
+  if (signal?.aborted) throw new Error(`Baking ${kind} was canceled.`);
   const pixels = kind === 'normal' ? result.map.data : greyPixels(result.map.data);
   const fileName = `${partName}-${kind}.png`;
   // Map row 0 is v = 0, the bottom of the image.
@@ -217,7 +218,7 @@ export function createBakeJobStarter({ controller, announce, announceError, desk
       if (kind === 'normal' && isFlatNormalMap(result.map.data)) {
         throw new Error('The normal bake found no detail: the detailed mesh is out of reach of the low-poly mesh. Move the two meshes so they overlap, then bake again.');
       }
-      const fileName = await saveMeshMap({ result, kind, partName: targetPart.name, desktop, triggerBlobDownload });
+      const fileName = await saveMeshMap({ result, kind, partName: targetPart.name, desktop, triggerBlobDownload, signal });
       const baked = `Baked ${kind} map (${result.width}x${result.height})`;
       const summary = fileName ? `${baked}, saved as ${fileName}` : baked;
       announce(summary);
