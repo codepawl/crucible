@@ -95,6 +95,9 @@ export const STUDIO_PROPERTY_PANELS_CSS = `/* The Properties card: a column of t
   color: var(--studio-text);
   background: var(--studio-tab-active, color-mix(in srgb, var(--studio-text) 12%, transparent));
 }
+.crucible-studio .crucible-studio-tablist > button:focus-visible {
+  outline-offset: -2px;
+}
 @media (hover: hover) {
   .crucible-studio-tablist button:not([aria-selected="true"]):hover,
   .crucible-studio-workspaces button:not([aria-selected="true"]):hover {
