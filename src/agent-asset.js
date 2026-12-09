@@ -1140,7 +1140,7 @@ export function createAgentAssetScene(asset, inputRecipe, { sources } = {}) {
     },
     /** Polygon reports of imported parts, with the edit results and what was transferred to the edited geometry. */
     inspectMeshes(options = {}) {
-      knownKeys(options, ['geometries'], 'mesh inspection');
+      knownKeys(options, ['geometries', 'print'], 'mesh inspection');
       const requested = options.geometries ?? records.slice(0, MAX_MESH_REPORTS).map(record => record.id);
       if (!Array.isArray(requested) || requested.length > MAX_MESH_REPORTS) {
         throw invalidField('geometries', Array.isArray(requested) ? `${requested.length} IDs` : requested, `an array of at most ${MAX_MESH_REPORTS} mesh IDs, such as ["mesh-0"]`);
@@ -1160,7 +1160,7 @@ export function createAgentAssetScene(asset, inputRecipe, { sources } = {}) {
           return [0, 1, 2].map(axis => Number((matrix[offset + axis] / length).toFixed(3)));
         });
         return {
-          geometry: id, ...agentSceneModule('mesh').importedMeshReport(geometryOf(record)),
+          geometry: id, ...agentSceneModule('mesh').importedMeshReport(geometryOf(record), { print: options.print, worldScale: scale }),
           ...(edited ? { transfer: edited.transfer } : {}),
           localToWorldScale: scale, localAxesInWorld,
         };

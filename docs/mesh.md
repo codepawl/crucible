@@ -712,6 +712,28 @@ Reports are cached per generated geometry, so asking again without edits is free
 describes the edited polygon mesh and adds `edits`, the per-edit results. Imported asset scenes are not supported
 yet.
 
+### Check a model before you print it
+
+`mesh_inspect` with `print: {}` adds a `print` block to each mesh that says whether it can be printed as it stands, in millimetres at the scale of the node that draws it (a node scaled 2x prints walls twice as thick). Recipe numbers stay metres.
+
+```json
+{ "print": { "ok": false, "closed": true, "volumeCm3": 1.2, "size": [10, 10, 10], "up": "y",
+  "thinWalls": { "limit": 0.8, "minimum": 0.4, "faces": 24, "samples": [{ "face": 3, "thickness": 0.4, "at": [5, 0, 5] }] },
+  "overhang": { "maxAngle": 45, "share": 0, "area": 0, "faces": 0, "samples": [] },
+  "fitsBed": true } }
+```
+
+`ok` is false when the mesh is open, a wall is thinner than `minWall`, a face overhangs more than `maxOverhang` or the model does not fit `bed`. Without `print` the result is what it was before.
+
+| Field | Meaning |
+| --- | --- |
+| `print.minWall` {since 0.28.0} | Thinnest wall in millimetres (default 0.8). Each sampled face looks straight into the solid and measures how far away the other side is. |
+| `print.maxOverhang` {since 0.28.0} | Steepest overhang in degrees from vertical (default 45): 0 is a wall, 90 a flat ceiling. Faces lying on the bed do not count. |
+| `print.up` {since 0.28.0} | The recipe axis that points away from the bed: `x`, `y`, `z` or the same with a minus (default `y`, the recipe's up axis). The bed is the plane under the lowest point. |
+| `print.bed` {since 0.28.0} | `[width, depth, height]` in millimetres. Width and depth run along the two axes across the bed in recipe order, height along `up`. Adds `fitsBed`. |
+
+`closed` is true when every edge joins exactly two faces. `size` is in recipe axes. `thinWalls.samples` and `overhang.samples` list at most 8 faces each, the thinnest walls and the largest overhangs. Walls are measured on at most 20000 evenly spaced faces; a bigger mesh adds `sampled: true`, and the same mesh always gives the same answer. When several nodes draw one geometry, the first node's scale is used. `scene_capabilities print` lists the fields.
+
 ## Measured speed
 
 `node scripts/benchmark-mesh-core.mjs 1000` on a 1000 x 1000 quad grid (one million faces), Node 24, Ryzen 5 5600X,

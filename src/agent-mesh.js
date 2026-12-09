@@ -8,6 +8,7 @@ import { normalizeShapeKeys, shapeKeyTargets } from './mesh-shape-keys.js';
 import { realizedGeometry } from './mesh-instances.js';
 import { createHeightSourceResolver } from './mesh-displace-source.js';
 import { checkFaceSlots, faceSlotsOf, groupGeometryBySlot } from './mesh-material-slots.js';
+import { checkPrintability } from './mesh-print-check.js';
 import { MESH_SMOOTH_ANGLE_DEFAULT } from './agent-scene-capabilities.js';
 
 export { MESH_SMOOTH_ANGLE_DEFAULT };
@@ -230,8 +231,22 @@ export function polygonMeshOf(geometry) {
 /**
  * Polygon view and lint of renderer geometry: counts, face sizes, connected parts, face tags, bounds and problems
  * with suggested fixes. The geometry is welded and joined into quads first, as meshFromGeometry does.
+ * With `print` ({} or the fields of checkPrintability) the report gains a `print` block, judged at `worldScale`; that block is never cached.
  */
-export function meshReport(geometry) {
+export function meshReport(geometry, { print, worldScale } = {}) {
+  const cached = cachedMeshReport(geometry);
+  return print === undefined ? cached : { ...cached, print: checkPrintability(geometry, print, worldScale) };
+}
+
+/** The scale the first node drawing this geometry has in the world; a node that scales 2x prints walls twice as thick. */
+export function worldScaleOfGeometry(nodes, graph, geometryId) {
+  const node = nodes.find(candidate => candidate.geometry === geometryId);
+  if (!node) return [1, 1, 1];
+  const matrix = graph.getNode(node.id).worldMatrix;
+  return [0, 4, 8].map(column => Math.hypot(matrix[column], matrix[column + 1], matrix[column + 2]));
+}
+
+function cachedMeshReport(geometry) {
   let report = reports.get(geometry);
   if (report) return report;
   const polygon = polygonMeshes.get(geometry);
