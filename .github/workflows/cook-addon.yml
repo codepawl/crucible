@@ -20,6 +20,7 @@ on:
       - 'tests/**'
       - 'packages/**'
       - 'bench/**'
+      - 'config/addon-test-timings.json'
       - '.github/actions/setup/**'
       - '.github/workflows/cook-addon.yml'
   push:
@@ -151,7 +152,7 @@ jobs:
           # passed alone and two runs of one render were byte-identical on lavapipe (#1717).
           set +e
           test_options="--test-concurrency=2 --import ./scripts/test-hang-guard.mjs --test-timeout=300000 --test-reporter=tap"
-          node --test $test_options --test-reporter-destination=addon-tests.tap --test-reporter=./scripts/test-timing-reporter.mjs --test-reporter-destination=addon-timings-${{ matrix.shard }}.json $(node scripts/addon-job-paths.mjs --shard ${{ matrix.shard }} 5)
+          node --test $test_options --test-reporter-destination=addon-tests.tap $(node scripts/addon-job-paths.mjs --shard ${{ matrix.shard }} 5)
           status=$?
           echo "test_seconds=$(( $(date +%s) - start ))" >> "$GITHUB_ENV"
           echo "node --test exit code $status"
@@ -168,9 +169,7 @@ jobs:
         if: always()
         with:
           name: addon-tests-tap-shard-${{ matrix.shard }}
-          path: |
-            addon-tests.tap
-            addon-timings-${{ matrix.shard }}.json
+          path: addon-tests.tap
           if-no-files-found: ignore
           retention-days: 3
 

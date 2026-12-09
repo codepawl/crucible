@@ -1,6 +1,6 @@
 // The two light bake backends against each other (issue #412): on a room whose surfaces are diffuse only, the CPU gatherer and the
 // GPU kernel must bring the same light to the texels.
-// It runs the GPU kernel in headless Chrome (SwiftShader, no GPU) from the Vite dev server, and skips when Chrome cannot start.
+// Exercises src/light-bake-gpu.js and src/geometry.js in headless Chrome (SwiftShader, no GPU), and skips when Chrome cannot start.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { freePort } from './helpers/free-port.js';

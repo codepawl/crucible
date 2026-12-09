@@ -1,6 +1,6 @@
 // The two light bake backends against each other (issue #412): a surface with a specular lobe is where they differ on purpose (the GPU
 // kernel follows the lobe, the CPU gatherer treats every part as Lambertian), and this test pins the size of that gap.
-// It runs the GPU kernel in headless Chrome (SwiftShader, no GPU) from the Vite dev server, and skips when Chrome cannot start.
+// Exercises src/light-bake-gpu.js and src/geometry.js in headless Chrome (SwiftShader, no GPU), and skips when Chrome cannot start.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { freePort } from './helpers/free-port.js';

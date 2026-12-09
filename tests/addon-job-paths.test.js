@@ -112,6 +112,7 @@ test('always-run infrastructure paths trigger run=true and empty changed lists f
     '.github/actions/setup/action.yml',
     'bin/crucible-mcp.mjs',
     'bin/crucible-oidn-fetch.mjs',
+    'config/addon-test-timings.json',
     'scripts/check-first-native-job.mjs',
     'scripts/addon-job-paths.mjs',
     'scripts/import-specifiers.mjs',
@@ -287,4 +288,8 @@ test('shardAddonTests balances uneven measured timings across shards and config/
     assert.ok(file.endsWith('.test.js'), file);
     assert.ok(Number.isFinite(ms) && ms >= 0, `${file}: ${ms}`);
   }
+
+  const zeroTimings = Object.fromEntries(files.map(file => [file, 0]));
+  assert.equal(shardAddonTests(1, 2, files, zeroTimings).length, 2);
+  assert.equal(shardAddonTests(2, 2, files, zeroTimings).length, 2);
 });

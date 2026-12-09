@@ -21,6 +21,7 @@ export const ALWAYS_RUN_PATHS = new Set([
   '.github/workflows/cook-addon.yml',
   'bin/crucible-mcp.mjs',
   'bin/crucible-oidn-fetch.mjs',
+  'config/addon-test-timings.json',
   'scripts/addon-job-paths.mjs',
   'scripts/agent-memory-guard.mjs',
   'scripts/build-mcp.mjs',
@@ -146,9 +147,16 @@ export function shardAddonTests(shardIndex, shardCount, testFiles = addonTestFil
     throw new Error(`Shard index must be between 1 and ${shardCount}, received ${shardIndex}.`);
   }
   const sortedFiles = [...testFiles].sort();
-  if (timings && Object.keys(timings).length > 0) {
-    const shardOfFile = assignShards(sortedFiles, timings, shardCount);
-    return sortedFiles.filter((filePath) => shardOfFile.get(filePath) === shardIndex - 1);
+  const positiveTimings = timings && typeof timings === 'object'
+    ? Object.fromEntries(Object.entries(timings).filter(([, ms]) => Number.isFinite(ms) && ms > 0))
+    : {};
+  if (Object.keys(positiveTimings).length > 0) {
+    const shardOfFile = assignShards(sortedFiles, positiveTimings, shardCount);
+    const counts = new Array(shardCount).fill(0);
+    for (const filePath of sortedFiles) counts[shardOfFile.get(filePath)] += 1;
+    if (sortedFiles.length < shardCount || counts.every((count) => count > 0)) {
+      return sortedFiles.filter((filePath) => shardOfFile.get(filePath) === shardIndex - 1);
+    }
   }
   return sortedFiles.filter((filePath, index) => index % shardCount === shardIndex - 1);
 }
