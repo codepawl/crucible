@@ -391,3 +391,14 @@ test('the catalog index stays bounded: past its cap the error counts files by ex
     return true;
   });
 });
+
+test('a catalog folder reached through a link reads its files, on any platform', async context => {
+  const directory = await boatFixture(context);
+  const linkParent = await mkdtemp(join(tmpdir(), 'crucible-catalog-link-'));
+  context.after(() => rm(linkParent, { recursive: true, force: true }));
+  const linked = join(linkParent, 'assets');
+  await symlink(directory, linked, 'dir');
+  const direct = await readCatalogFile(directory, 'boat-fishing-small.glb');
+  const throughLink = await readCatalogFile(linked, 'boat-fishing-small.glb');
+  assert.deepEqual(throughLink.bytes, direct.bytes);
+});

@@ -7,3 +7,4 @@
 - A run that stops at `--max-turns` keeps its `--session` file, a prompt may start with `--` after a lone `--`, a custom `--base-url` with no `--model` asks for one, and blank or non-decimal numbers are refused (#ISSUE)
 - Two `crucible` processes that refresh the session at once no longer sign you out, `crucible providers test crucible` fails when the proxy cannot be reached, and non-ASCII text from the scene server arrives whole (#ISSUE)
 - Every MCP tool call is refused before any scene code runs when its arguments nest deeper than 64 levels or hold more than 2 million values or 64 MiB of text (#ISSUE)
+- A pack or image sequence in a folder that sits behind a link, such as the macOS temp folder, loads instead of failing with "Asset must remain inside its configured directory" (#ISSUE)
