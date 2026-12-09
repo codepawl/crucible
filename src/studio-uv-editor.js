@@ -38,11 +38,15 @@ export const UV_AI_PRESETS = Object.freeze([
 
 export const UV_EDITOR_CSS = `
 .crucible-studio .crucible-studio-uv-body {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  box-sizing: border-box;
   padding: var(--studio-space-8);
 }
 .crucible-studio-uv,
 .crucible-studio-uv-sections {
   display: grid;
+  min-inline-size: 0;
   gap: var(--studio-space-8);
 }
 .crucible-studio-uv [hidden] {
@@ -50,6 +54,8 @@ export const UV_EDITOR_CSS = `
 }
 .crucible-studio-uv-card {
   display: grid;
+  min-inline-size: 0;
+  box-sizing: border-box;
   gap: var(--studio-space-8);
   padding: var(--studio-space-8);
   border: 1px solid var(--studio-border);
@@ -181,6 +187,7 @@ export const UV_EDITOR_CSS = `
 }
 .crucible-studio button.crucible-studio-uv-preset {
   justify-content: flex-start;
+  inline-size: 100%;
   min-inline-size: 0;
   min-block-size: 28px;
   padding: var(--studio-space-4) var(--studio-space-8);
@@ -188,6 +195,7 @@ export const UV_EDITOR_CSS = `
   border-radius: 6px;
   font-size: 11.5px;
   text-align: start;
+  white-space: normal;
   color: var(--studio-text);
   background: color-mix(in srgb, var(--studio-accent) 8%, transparent);
 }

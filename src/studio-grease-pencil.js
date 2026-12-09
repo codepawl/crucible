@@ -31,31 +31,35 @@ const AI_SKETCH_PRESETS = Object.freeze([
 
 export const STUDIO_GREASE_PENCIL_CSS = `
 /* ${STYLE_MARKER} */
-.crucible-studio .crucible-studio-grease-pencil-body { padding: var(--studio-space-12); }
+.crucible-studio .crucible-studio-grease-pencil-body { min-inline-size: 0; padding: var(--studio-space-12); }
 .crucible-studio-gp {
   display: grid;
+  min-inline-size: 0;
   gap: var(--studio-space-12);
   align-content: start;
 }
 .crucible-studio-gp [hidden] { display: none; }
 .crucible-studio-gp-card {
   display: grid;
+  min-inline-size: 0;
   gap: var(--studio-space-8);
   padding: var(--studio-space-8);
   border-radius: var(--studio-radius-control);
   background: var(--studio-surface);
 }
 .crucible-studio-gp-tools {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--studio-space-4);
 }
 .crucible-studio .crucible-studio-gp-tools > button {
+  flex: 1 1 auto;
   min-inline-size: 0;
   min-block-size: 28px;
   justify-content: flex-start;
   padding: var(--studio-space-4) var(--studio-space-8);
-  font-size: 11.5px;
+  font-size: 11px;
+  white-space: nowrap;
   background: var(--studio-panel);
   border-color: var(--studio-border);
 }
@@ -93,14 +97,19 @@ export const STUDIO_GREASE_PENCIL_CSS = `
 }
 .crucible-studio-gp-row > select,
 .crucible-studio-gp-row > input {
-  min-inline-size: 0;
-  flex: 1;
+  min-inline-size: 92px;
+  flex: 1 1 92px;
   padding: var(--studio-space-4) var(--studio-space-8);
   border: 1px solid var(--studio-border);
   border-radius: var(--studio-radius-control);
   background: var(--studio-panel);
   color: var(--studio-text);
   font-size: 11.5px;
+}
+.crucible-studio-gp-row > button {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  white-space: normal;
 }
 .crucible-studio-gp-field {
   display: grid;
@@ -139,10 +148,12 @@ export const STUDIO_GREASE_PENCIL_CSS = `
 }
 .crucible-studio-gp-layers {
   display: grid;
+  min-inline-size: 0;
   gap: var(--studio-space-4);
 }
 .crucible-studio-gp-layer {
   display: grid;
+  min-inline-size: 0;
   gap: var(--studio-space-4);
   padding: var(--studio-space-8);
   border-radius: var(--studio-radius-control);
@@ -154,6 +165,7 @@ export const STUDIO_GREASE_PENCIL_CSS = `
 }
 .crucible-studio-gp-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--studio-space-4);
@@ -173,9 +185,12 @@ export const STUDIO_GREASE_PENCIL_CSS = `
   gap: var(--studio-space-4);
 }
 .crucible-studio .crucible-studio-gp-ai-presets > button {
+  inline-size: 100%;
   min-inline-size: 0;
   min-block-size: 28px;
   justify-content: flex-start;
+  text-align: start;
+  white-space: normal;
   padding: var(--studio-space-4) var(--studio-space-8);
   font-size: 11px;
   background: var(--studio-panel);

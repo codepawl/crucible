@@ -53,11 +53,11 @@ const AI_MOTION_PRESETS = Object.freeze([
 
 export const STUDIO_ANIMATION_PRO_CSS = `
 /* ${STYLE_MARKER} */
-.crucible-studio .crucible-studio-anim-pro-body { padding: var(--studio-space-12); }
-.crucible-studio-anim-pro { display: grid; gap: var(--studio-space-12); align-content: start; }
+.crucible-studio .crucible-studio-anim-pro-body { min-inline-size: 0; padding: var(--studio-space-12); }
+.crucible-studio-anim-pro { display: grid; min-inline-size: 0; gap: var(--studio-space-12); align-content: start; }
 .crucible-studio-anim-pro [hidden] { display: none; }
-.crucible-studio-anim-subtabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--studio-space-4); padding: var(--studio-space-4); border-radius: var(--studio-radius-control); background: var(--studio-surface); }
-.crucible-studio .crucible-studio-anim-subtabs > button { min-inline-size: 0; min-block-size: 28px; padding: var(--studio-space-4) var(--studio-space-8); font-size: 11px; font-weight: 600; color: var(--studio-muted); border-radius: var(--studio-radius-control); overflow: hidden; text-overflow: ellipsis; }
+.crucible-studio-anim-subtabs { display: flex; flex-wrap: wrap; gap: var(--studio-space-4); padding: var(--studio-space-4); border-radius: var(--studio-radius-control); background: var(--studio-surface); }
+.crucible-studio .crucible-studio-anim-subtabs > button { flex: 1 1 auto; min-inline-size: 0; min-block-size: 28px; padding: var(--studio-space-4) var(--studio-space-8); font-size: 11px; font-weight: 600; color: var(--studio-muted); border-radius: var(--studio-radius-control); white-space: nowrap; }
 .crucible-studio .crucible-studio-anim-subtabs > button[aria-selected="true"] { background: color-mix(in srgb, var(--studio-accent) 18%, var(--studio-panel)); color: var(--studio-text); border-color: color-mix(in srgb, var(--studio-accent) 45%, transparent); }
 .crucible-studio-anim-card { display: grid; gap: var(--studio-space-8); padding: var(--studio-space-8); border-radius: var(--studio-radius-control); background: var(--studio-surface); }
 .crucible-studio-anim-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--studio-space-4); }
@@ -81,8 +81,8 @@ export const STUDIO_ANIMATION_PRO_CSS = `
 .crucible-studio-anim-field { display: grid; grid-template-columns: 74px minmax(0, 1fr); align-items: center; gap: var(--studio-space-8); font-size: 11.5px; color: var(--studio-muted); }
 .crucible-studio-anim-field input, .crucible-studio-anim-field select { inline-size: 100%; min-inline-size: 0; padding: var(--studio-space-4) var(--studio-space-8); border: 1px solid var(--studio-border); border-radius: var(--studio-radius-control); background: var(--studio-panel); color: var(--studio-text); font-size: 11.5px; }
 .crucible-studio-anim-ai { display: grid; gap: var(--studio-space-8); padding: var(--studio-space-8); border-radius: var(--studio-radius-control); background: color-mix(in srgb, var(--studio-accent) 8%, var(--studio-surface)); border: 1px solid color-mix(in srgb, var(--studio-accent) 28%, transparent); }
-.crucible-studio-anim-ai-presets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--studio-space-4); }
-.crucible-studio .crucible-studio-anim-ai-presets > button { min-inline-size: 0; min-block-size: 28px; padding: var(--studio-space-4) var(--studio-space-8); justify-content: flex-start; font-size: 11px; background: var(--studio-panel); border-color: var(--studio-border); overflow: hidden; text-overflow: ellipsis; }
+.crucible-studio-anim-ai-presets { display: grid; grid-template-columns: 1fr; gap: var(--studio-space-4); }
+.crucible-studio .crucible-studio-anim-ai-presets > button { min-inline-size: 0; inline-size: 100%; min-block-size: 28px; padding: var(--studio-space-4) var(--studio-space-8); justify-content: flex-start; text-align: start; font-size: 11px; white-space: normal; background: var(--studio-panel); border-color: var(--studio-border); }
 .crucible-studio-anim-bone-tree { display: grid; gap: 2px; max-block-size: 132px; overflow-y: auto; }
 .crucible-studio .crucible-studio-anim-bone-btn { justify-content: flex-start; min-block-size: 26px; padding: var(--studio-space-4) var(--studio-space-8); font-size: 11.5px; border-radius: var(--studio-radius-control); }
 .crucible-studio .crucible-studio-anim-bone-btn[aria-selected="true"] { background: color-mix(in srgb, var(--studio-accent) 18%, var(--studio-panel)); border-color: var(--studio-accent); }
