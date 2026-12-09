@@ -1,5 +1,5 @@
 import { viewTransformShader } from './shader-registry.js';
-import { AGX_CONSTANTS, NEUTRAL_CONSTANTS, namedLook } from './view-transform.js';
+import { AGX_CONSTANTS, FILMIC_CONSTANTS, NEUTRAL_CONSTANTS, namedLook } from './view-transform.js';
 import { VIEW_TRANSFORM_NAMES, LOOK_NAMES } from './view-transform-names.js';
 import { catalogLook } from './look-catalog.js';
 
@@ -60,7 +60,21 @@ const STANDARD_GLSL = `vec3 selectedViewTransform(vec3 color) {
   return pow(encoded, vec3(2.2));
 }`;
 
-const VIEW_TRANSFORM_GLSL = { agx: AGX_GLSL, neutral: NEUTRAL_GLSL, standard: STANDARD_GLSL };
+const FILMIC_SAMPLE_COUNT = FILMIC_CONSTANTS.encodedSamples.length;
+const FILMIC_GLSL = `const float filmicSamples[${FILMIC_SAMPLE_COUNT}] = float[${FILMIC_SAMPLE_COUNT}](${FILMIC_CONSTANTS.encodedSamples.map(glslNumber).join(', ')});
+float filmicChannel(float value) {
+  float position = clamp((log2(max(value, 1e-10)) - ${glslNumber(FILMIC_CONSTANTS.minimumEv)}) / ${glslNumber(FILMIC_CONSTANTS.evRange)}, 0.0, 1.0) / ${glslNumber(FILMIC_CONSTANTS.lastPosition)};
+  if (position >= 1.0) return 1.0;
+  float scaled = position * ${glslNumber(FILMIC_SAMPLE_COUNT - 1)};
+  int index = int(floor(scaled));
+  float encoded = mix(filmicSamples[index], filmicSamples[index + 1], scaled - float(index));
+  return encoded <= 0.04045 ? encoded / 12.92 : pow((encoded + 0.055) / 1.055, 2.4);
+}
+vec3 selectedViewTransform(vec3 color) {
+  return vec3(filmicChannel(color.r), filmicChannel(color.g), filmicChannel(color.b));
+}`;
+
+const VIEW_TRANSFORM_GLSL = { agx: AGX_GLSL, neutral: NEUTRAL_GLSL, standard: STANDARD_GLSL, filmic: FILMIC_GLSL };
 
 const LOOK_GLSL = `uniform highp sampler3D ${LOOK_UNIFORM};
 vec3 applyLook(vec3 color) {

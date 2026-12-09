@@ -211,7 +211,10 @@ test('WebGPU shaders cover shadow, sky, environment background, post FXAA, and a
     const post = createWebGpuPostShader({ viewTransform: name });
     assert.match(post, /selectedViewTransform/);
     assert.match(post, /pow\(mapped, vec3<f32>\(1\.0 \/ 2\.2\)\)/);
+    assert.doesNotMatch(post, /undefined/, `${name} has a WGSL curve`);
   }
+  assert.match(createWebGpuPostShader({ viewTransform: 'filmic' }), /filmicSamples/);
+  assert.doesNotMatch(createWebGpuPostShader({ viewTransform: 'aces' }), /filmicSamples/);
   assert.throws(() => createWebGpuOpaqueShader({ viewTransform: 'unknown' }), RangeError);
   assert.throws(() => createWebGpuEnvironmentBackgroundShader({ viewTransform: 'unknown' }), RangeError);
   assert.throws(() => createWebGpuPostShader({ viewTransform: 'unknown' }), RangeError);

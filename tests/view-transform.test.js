@@ -8,7 +8,7 @@ import { fragmentShader, liquidFragmentSource, viewTransformShader } from '../sr
 import { environmentBackgroundFragment } from '../src/environment.js';
 import { postFragment } from '../src/post.js';
 import {
-  acesChannel, AGX_CONSTANTS, applyViewTransform, displayColor, namedLook, neutralColor, NEUTRAL_CONSTANTS, parseCube, sampleLook,
+  acesChannel, AGX_CONSTANTS, applyViewTransform, displayColor, FILMIC_CONSTANTS, namedLook, neutralColor, NEUTRAL_CONSTANTS, parseCube, sampleLook,
 } from '../src/view-transform.js';
 import { LOOK_NAMES } from '../src/view-transform-names.js';
 
@@ -21,15 +21,15 @@ const golden = JSON.parse(readFileSync(new URL('./fixtures/blender/view-transfor
 // Blender writes sRGB-encoded 16-bit values; the curves return linear values, so both sides meet in sRGB encoding.
 const srgbEncode = value => (value <= 0.0031308 ? value * 12.92 : 1.055 * value ** (1 / 2.4) - 0.055);
 
-// Tolerance per channel in sRGB-encoded units (0 to 1), measured on this ramp against Blender 5.2.2: neutral 0.0079 at most
+// Tolerance per channel in sRGB-encoded units (0 to 1), measured on this ramp against Blender 5.2.4: filmic 0.00038 at most (mean 0.00017), neutral 0.0079 at most
 // (mean 0.0013), as Blender runs the Khronos formula. agx 0.0247 at most (mean 0.0026) since it is a fit of Blender's
 // AgX_Base_sRGB.cube (the Filament polynomial it replaced was 0.0885 at most, 0.501 at grey 0.18 against Blender's 0.461).
 // The grey patches are within 0.0012; what is left is saturated colour (2.0, 0.8, 0.1 is the worst patch), which a
 // per-channel sigmoid and two matrices cannot follow exactly. The bounds sit just above the measured error so a regression shows.
-const TOLERANCE = { agx: 0.026, neutral: 0.01 };
+const TOLERANCE = { agx: 0.026, neutral: 0.01, filmic: 0.0005 };
 const MID_GREY_TOLERANCE = 0.005;
 
-for (const name of ['agx', 'neutral']) {
+for (const name of ['agx', 'neutral', 'filmic']) {
   test(`${name} matches Blender ${golden.blenderVersion} on the colour ramp within ${TOLERANCE[name]}`, () => {
     let worst = 0;
     for (const patch of golden.patches) {
@@ -84,14 +84,14 @@ test('the GLSL of agx and neutral prints the constants the path tracer uses', ()
 test('the display curve is replaced in all four programs, and the look only in the post pass', () => {
   const sources = { main: fragmentShader, liquid: liquidFragmentShader, background: environmentBackgroundFragment, post: postFragment };
   for (const [kind, source] of Object.entries(sources)) {
-    for (const name of ['agx', 'neutral', 'standard']) {
+    for (const name of ['agx', 'neutral', 'standard', 'filmic']) {
       const changed = viewTransformShader.apply(source, kind, name, false);
       assert.ok(!changed.includes('2.51 * color'), `${kind} ${name} drops the ACES fit`);
       assert.ok(changed.includes('selectedViewTransform(color)'));
     }
     assert.equal(viewTransformShader.apply(source, kind, 'aces', true).includes('applyLook'), kind === 'post');
   }
-  assert.throws(() => viewTransformShader.apply(fragmentShader, 'main', 'filmic', false), /viewTransform must be one of/);
+  assert.throws(() => viewTransformShader.apply(fragmentShader, 'main', 'sepia', false), /viewTransform must be one of/);
 });
 
 test('neutral leaves base colours below the compression start as authored, minus the 0.04 shadow offset', () => {
@@ -104,7 +104,7 @@ test('recipes take a view transform and a named look, and refuse anything else',
   assert.equal(look.environment.viewTransform, 'agx');
   assert.equal(look.environment.look, 'warm');
   assert.equal(normalizeAgentLook({}).environment.viewTransform, undefined);
-  assert.throws(() => normalizeAgentLook({ environment: { viewTransform: 'filmic' } }), /environment\.viewTransform: got "filmic"; expected one of aces, agx, neutral/);
+  assert.throws(() => normalizeAgentLook({ environment: { viewTransform: 'sepia' } }), /environment\.viewTransform: got "sepia"; expected one of aces, agx, neutral/);
   assert.throws(() => normalizeAgentLook({ environment: { look: '../grade.cube' } }), /environment\.look: got "..\/grade\.cube"; expected one of/);
 });
 
@@ -144,4 +144,31 @@ test('every named look is a 17-point cube that changes a mid grey', () => {
     assert.ok(graded.some((value, channel) => Math.abs(value - plain[channel]) > 0.005), `${name} changes the picture`);
   }
   assert.throws(() => namedLook('grade.cube'), /look must be one of/);
+});
+
+test('filmic maps greys and Medium Contrast to what Blender does, and each channel on its own', () => {
+  const grey = golden.patches.find(patch => patch.input.every(value => value === 0.18));
+  const mine = applyViewTransform('filmic', grey.input).map(srgbEncode);
+  for (let channel = 0; channel < 3; channel++) assert.ok(Math.abs(mine[channel] - grey.filmic[channel]) <= 0.0005, `channel ${channel}: ${mine[channel]}`);
+  for (const patch of golden.patches) patch.filmic.forEach((value, channel) => assert.ok(Math.abs(patch.filmicMediumContrast[channel] - value) < 1e-4, 'Blender gives Medium Contrast the base curve'));
+  const [red] = applyViewTransform('filmic', [0.8, 0.1, 0.05]);
+  const [redAlone] = applyViewTransform('filmic', [0.8, 0.8, 0.8]);
+  assert.equal(red, redAlone);
+  assert.deepEqual(applyViewTransform('filmic', [0, 0, 0]).map(value => value < 1e-5), [true, true, true]);
+  assert.deepEqual(applyViewTransform('filmic', [1e6, 1e6, 1e6]), [1, 1, 1]);
+});
+
+test('filmic does not move the other transforms', () => {
+  for (const value of [0.01, 0.18, 1, 4]) {
+    assert.equal(applyViewTransform('aces', [value, value, value])[0], acesChannel(value));
+    assert.equal(applyViewTransform(undefined, [value, value, value])[0], acesChannel(value));
+  }
+  assert.equal(viewTransformShader.apply(fragmentShader, 'main', 'aces', false), fragmentShader);
+});
+
+test('the GLSL of filmic prints the samples the path tracer reads', () => {
+  const filmic = viewTransformShader.apply(fragmentShader, 'main', 'filmic', false);
+  const printed = FILMIC_CONSTANTS.encodedSamples.map(value => (Number.isInteger(value) ? value.toFixed(1) : String(value))).join(', ');
+  assert.ok(filmic.includes(`float[${FILMIC_CONSTANTS.encodedSamples.length}](${printed})`));
+  assert.ok(filmic.includes(String(FILMIC_CONSTANTS.minimumEv)));
 });

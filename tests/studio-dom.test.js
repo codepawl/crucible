@@ -723,7 +723,7 @@ test('the colour look select applies a view transform after loading its module',
   ui.tab('look').click();
   const select = ui.label('View transform');
   assert.deepEqual(select.children.map(option => option.value), [...VIEW_TRANSFORM_NAMES]);
-  assert.deepEqual(select.children.map(option => option.textContent), ['ACES', 'AgX', 'Neutral', 'Standard'], 'the options read as names while the recipe keeps its own values');
+  assert.deepEqual(select.children.map(option => option.textContent), ['ACES', 'AgX', 'Neutral', 'Standard', 'Filmic'], 'the options read as names while the recipe keeps its own values');
   const chosen = VIEW_TRANSFORM_NAMES.find(name => name !== select.value);
   select.value = chosen;
   dispatch(select, 'change');

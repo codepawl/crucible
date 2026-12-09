@@ -5,7 +5,7 @@ import {
   ENVIRONMENT_LOOKUP_HEIGHT,
   ENVIRONMENT_LOOKUP_WIDTH,
 } from './environment-shading.js';
-import { AGX_CONSTANTS, NEUTRAL_CONSTANTS } from './view-transform.js';
+import { AGX_CONSTANTS, FILMIC_CONSTANTS, NEUTRAL_CONSTANTS } from './view-transform.js';
 import { VIEW_TRANSFORM_NAMES } from './view-transform-names.js';
 import { MAX_POINT_LIGHTS, MAX_SPOT_LIGHTS } from './light-limits.js';
 import { WEBGPU_DEFORM_WGSL } from './glaze-webgpu-deformation.js';
@@ -106,6 +106,23 @@ fn selectedViewTransform(inputColor: vec3<f32>) -> vec3<f32> {
   let clipped = clamp(inputColor, vec3<f32>(0.0), vec3<f32>(1.0));
   let encoded = mix(clipped * 12.92, 1.055 * pow(clipped, vec3<f32>(1.0 / 2.4)) - 0.055, step(vec3<f32>(0.0031308), clipped));
   return pow(encoded, vec3<f32>(2.2));
+}`,
+  filmic: `const filmicSamples = array<f32, ${FILMIC_CONSTANTS.encodedSamples.length}>(${FILMIC_CONSTANTS.encodedSamples.map(FORMAT_NUMBER).join(', ')});
+fn filmicChannel(value: f32) -> f32 {
+  let position = clamp((log2(max(value, 1e-10)) - ${FORMAT_NUMBER(FILMIC_CONSTANTS.minimumEv)}) / ${FORMAT_NUMBER(FILMIC_CONSTANTS.evRange)}, 0.0, 1.0) / ${FORMAT_NUMBER(FILMIC_CONSTANTS.lastPosition)};
+  if (position >= 1.0) {
+    return 1.0;
+  }
+  let scaled = position * ${FORMAT_NUMBER(FILMIC_CONSTANTS.encodedSamples.length - 1)};
+  let index = u32(floor(scaled));
+  let encoded = mix(filmicSamples[index], filmicSamples[index + 1u], scaled - f32(index));
+  if (encoded <= 0.04045) {
+    return encoded / 12.92;
+  }
+  return pow((encoded + 0.055) / 1.055, 2.4);
+}
+fn selectedViewTransform(inputColor: vec3<f32>) -> vec3<f32> {
+  return vec3<f32>(filmicChannel(inputColor.r), filmicChannel(inputColor.g), filmicChannel(inputColor.b));
 }`,
 };
 

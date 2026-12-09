@@ -47,7 +47,7 @@ test('the path tracer image and the shader apply it, and the default is untouche
 test('standard is accepted by the recipe, the names and the capabilities text', () => {
   assert.ok(VIEW_TRANSFORM_NAMES.includes('standard'));
   assert.equal(normalizeAgentLook({ environment: { viewTransform: 'standard' } }).environment.viewTransform, 'standard');
-  assert.throws(() => normalizeAgentLook({ environment: { viewTransform: 'filmic' } }), /expected one of aces, agx, neutral, standard/);
+  assert.throws(() => normalizeAgentLook({ environment: { viewTransform: 'sepia' } }), /expected one of aces, agx, neutral, standard/);
 });
 
 test('a native film frame with standard falls back to the JavaScript path, so Cook needs no change', async () => {
