@@ -2,3 +2,4 @@
 // so parallel pull requests adding Studio panels or menu entries land on separate lines.
 import './studio-export.js';
 import './studio-modifier-panel.js';
+import './studio-node-editor-tab.js';
