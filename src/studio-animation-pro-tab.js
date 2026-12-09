@@ -47,6 +47,7 @@ if (!hasStudioTab(TAB_ID)) {
     label: 'Anim Pro',
     icon: 'proportional',
     order: 44,
+    placement: 'drawer',
     workspaces: ['build', 'animate'],
     bodyClassName: 'crucible-studio-panel-body crucible-studio-anim-pro-body',
     createPanel: createLazyAnimProPanel,

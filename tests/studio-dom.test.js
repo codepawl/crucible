@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { decodePack } from '../src/scene-pack-format.js';
 import { STUDIO_CSS } from '../src/studio-styles.js';
 import { createStudio, createStudioController, STUDIO_PRIMITIVES, STUDIO_TABS, STUDIO_TEMPLATES, STUDIO_TOOLS } from '../src/studio.js';
+import { registeredStudioTabs } from '../src/studio-registry.js';
 import { LIGHTING_SETUP_NAMES } from '../src/agent-scene-capabilities.js';
 import { createAgentScene } from '../src/agent-scene.js';
 import { directionToSunAngles, hexToLinearRgb } from '../src/studio-controller.js';
@@ -180,10 +181,11 @@ test('tool buttons, tab buttons and tool keys switch the active tool and inspect
   dispatch(ui.dom.document, 'keydown', { key: 't' });
   assert.equal(ui.controller.tool, 'translate', 'T, the old Snap key, is free');
 
-  for (const tab of STUDIO_TABS) {
+  const propertyTabs = registeredStudioTabs().filter(tab => tab.placement !== 'drawer').map(tab => tab.id);
+  for (const tab of propertyTabs) {
     ui.tab(tab).click();
     assert.equal(ui.controller.activeTab, tab);
-    for (const other of STUDIO_TABS) {
+    for (const other of propertyTabs) {
       assert.equal(ui.tab(other).getAttribute('aria-selected'), other === tab ? 'true' : 'false');
       assert.equal(ui.tab(other).hasAttribute('focusgroupstart'), other === tab);
       assert.equal(ui.panel(other).hasAttribute('hidden'), other !== tab);
@@ -223,26 +225,26 @@ test('arrow keys move focus along the toolbar and the tab list when the browser 
   const ignored = dispatch(ui.dom.document.activeElement, 'keydown', { key: 'a' });
   assert.equal(ignored.defaultPrevented, false);
 
-  // Arrow keys walk the tab column top to bottom and wrap: Render first, Nodes last.
+  // Arrow keys walk the Properties tab column top to bottom and wrap: Render first, Physics & Rig last.
   byDataset(ui.root, 'workspace', 'shading').click();
   ui.tab('modifiers').click();
   ui.tab('modifiers').focus();
   dispatch(ui.tab('modifiers'), 'keydown', { key: 'ArrowRight' });
   assert.ok(ui.dom.document.activeElement === ui.tab('camera'));
   assert.equal(ui.controller.activeTab, 'camera');
-  ui.tab('sequencer').click();
-  ui.tab('sequencer').focus();
-  dispatch(ui.tab('sequencer'), 'keydown', { key: 'ArrowRight' });
+  ui.tab('sim-rig').click();
+  ui.tab('sim-rig').focus();
+  dispatch(ui.tab('sim-rig'), 'keydown', { key: 'ArrowRight' });
   assert.equal(ui.controller.activeTab, 'render', 'the walk wraps around the column');
   dispatch(ui.tab('render'), 'keydown', { key: 'ArrowLeft' });
-  assert.equal(ui.controller.activeTab, 'sequencer');
+  assert.equal(ui.controller.activeTab, 'sim-rig');
 
   ui.dom.document.activeElement = null;
   const stray = dispatch(tabList, 'keydown', { key: 'ArrowRight' });
   assert.equal(stray.defaultPrevented, false);
   const outsideFocus = ui.dom.document.createEvent('focusin', { target: ui.root });
   tabList.dispatchEvent(outsideFocus);
-  assert.equal(ui.tab('sequencer').tabIndex, 0);
+  assert.equal(ui.tab('sim-rig').tabIndex, 0);
 });
 
 test('the outliner selects, hides, filters and renames nodes', testContext => {

@@ -20,11 +20,29 @@ export const WORKSPACE_TEMPLATES = Object.freeze([
   Object.freeze({ id: 'rendering', name: 'Rendering', kind: 'export', icon: 'film', shading: 'rendered', editMode: false }),
 ]);
 
+export const EXTRA_WORKSPACE_TEMPLATES = Object.freeze([
+  Object.freeze({ id: 'sculpting', name: 'Sculpting', kind: 'build', icon: 'edit', shading: 'solid', editMode: false, sculptMode: true }),
+  Object.freeze({ id: 'uv-editing', name: 'UV Editing', kind: 'build', icon: 'modifierUvUnwrap', shading: 'solid', editMode: true, drawerTab: 'uv' }),
+  Object.freeze({ id: 'compositing', name: 'Compositing', kind: 'look', icon: 'film', shading: 'rendered', editMode: false, drawerTab: 'nodes' }),
+  Object.freeze({ id: 'sequencer', name: 'Sequencer', kind: 'animate', icon: 'camera', shading: 'rendered', editMode: false, drawerTab: 'sequencer' }),
+]);
+const ALL_WORKSPACE_TEMPLATES = [...WORKSPACE_TEMPLATES, ...EXTRA_WORKSPACE_TEMPLATES];
+
 // What a saved tab, or the start-workspace preference, named before workspaces were editable.
 const FORMER_WORKSPACE_IDS = Object.freeze({ build: 'layout', look: 'shading', animate: 'animation', export: 'rendering' });
 
 function workspaceFromTemplate(template, id = template.id) {
-  return { id, name: template.name, kind: template.kind, icon: template.icon, shading: template.shading, tab: null, editMode: template.editMode };
+  return {
+    id,
+    name: template.name,
+    kind: template.kind,
+    icon: template.icon,
+    shading: template.shading,
+    tab: null,
+    editMode: template.editMode,
+    ...(template.drawerTab ? { drawerTab: template.drawerTab } : {}),
+    ...(template.sculptMode ? { sculptMode: true } : {}),
+  };
 }
 
 /** A fresh copy of the five default workspaces. */
@@ -50,6 +68,8 @@ function normalizeWorkspace(entry) {
     shading,
     tab: typeof entry.tab === 'string' && entry.tab.length > 0 ? entry.tab : null,
     editMode: entry.kind === 'build' && entry.editMode === true,
+    ...(typeof entry.drawerTab === 'string' && entry.drawerTab.length > 0 ? { drawerTab: entry.drawerTab } : {}),
+    ...(entry.kind === 'build' && entry.sculptMode === true ? { sculptMode: true } : {}),
   };
 }
 
@@ -128,7 +148,7 @@ export function firstWorkspaceOfKind(items, kind) {
 
 /** Adds a copy of a default template at the end. Returns `{ items, added }`; `added` is null when the set is full or the template unknown. */
 export function addWorkspaceFromTemplate(items, templateId) {
-  const template = WORKSPACE_TEMPLATES.find(candidate => candidate.id === templateId);
+  const template = ALL_WORKSPACE_TEMPLATES.find(candidate => candidate.id === templateId);
   if (!template || items.length >= MAX_WORKSPACES) return { items, added: null };
   const added = { ...workspaceFromTemplate(template, uniqueId(template.id, items)), name: uniqueName(template.name, items) };
   return { items: [...items, added], added };

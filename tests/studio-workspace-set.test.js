@@ -178,7 +178,7 @@ test('the plus menu adds a template or a copy of the open workspace; the context
   assert.equal(addButton.getAttribute('aria-haspopup'), 'menu');
   addButton.click();
   const menu = ui.root.querySelector('.crucible-studio-workspace-menu');
-  assert.deepEqual(menu.querySelectorAll('button').map(row => row.textContent.trim()), ['Layout', 'Modeling', 'Shading', 'Animation', 'Rendering', 'Duplicate current']);
+  assert.deepEqual(menu.querySelectorAll('button').map(row => row.textContent.trim()), ['Layout', 'Modeling', 'Shading', 'Animation', 'Rendering', 'Sculpting', 'UV Editing', 'Compositing', 'Sequencer', 'Duplicate current']);
   byText(menu, 'Duplicate current').click();
   assert.equal(ui.labels().length, 6);
   assert.equal(ui.labels()[1], 'Layout copy');
