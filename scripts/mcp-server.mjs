@@ -690,6 +690,10 @@ const stackNodes = [
     voxelSize: z.number().positive().optional().describe('Grid cell size; give this or resolution.'),
     resolution: z.number().int().min(4).max(256).optional().describe('Cells per longest side (up to 256).'),
   }).describe('Closed quad remesh on a grid.'),
+  z.looseObject({
+    op: z.literal('retopo'),
+    targetFaces: z.number().int().min(6).max(100000).describe('Quad count to aim for, within 15%.'),
+  }).describe('Rebuild as uniform quads; mode, relaxIterations: scene_capabilities meshRetopo.'),
 ];
 // A whole-mesh modifier is a free record { op, ...fields }: its ops and fields live in scene_capabilities meshModifiers, so
 // the schema does not grow with each modifier, and the backend validates every field.
