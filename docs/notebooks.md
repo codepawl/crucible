@@ -3,7 +3,7 @@
 Open [the notebook](https://github.com/codepawl/crucible/blob/main/examples/notebooks/crucible-notebook.ipynb) in Colab, Kaggle or a plain Jupyter notebook, run it top to bottom and you get a 3D scene you can orbit inside the notebook and a PNG that Crucible renders on the notebook's graphics card.
 On a machine with no card the render still works, in software.
 
-On Colab, open the notebook from GitHub (File, Open notebook, GitHub tab) and pick a T4 runtime first. On a Colab T4 the render job drew on the card: `ANGLE (NVIDIA Corporation, Tesla T4/PCIe/SSE2, OpenGL ES 3.2)`.
+On Colab, open the notebook from GitHub (File, Open notebook, GitHub tab) and pick a T4 runtime first. On a Colab T4, Chromium launched with the flags a render job uses reported `ANGLE (NVIDIA Corporation, Tesla T4/PCIe/SSE2, OpenGL ES 3.2)`, and the `gpu` job finished.
 
 The notebook has four cells.
 
@@ -15,7 +15,7 @@ It finds out where it runs (Colab, Kaggle or plain Jupyter), then installs what 
 - Crucible from npm, and a Chromium from Playwright. Set `CRUCIBLE_BROWSER` to an installed Chrome to skip the Chromium download.
 - On Linux with an NVIDIA card, a vendor file that lets Chromium find the card's EGL library, and the library folder on `LD_LIBRARY_PATH`. The notebook looks in the usual library folders, so it does not depend on one path.
 
-The npm package is the latest release. A feature added after that release needs a newer version: set `CRUCIBLE_PACKAGE` to a version such as `@codepawlhq/crucible@0.28.0` or to a tarball before you run the cell. The notebook needs the render job change from #3809, so it works from the release that carries that change.
+The npm package is the latest release. A feature added after that release needs a newer version: set `CRUCIBLE_PACKAGE` to a version such as `@codepawlhq/crucible@0.28.0` or to a tarball before you run the cell. A headless graphics card needs the render job change from #3809: with an older release the setup cell says so and the render uses software.
 
 ## 2. Look at the scene
 
@@ -31,7 +31,7 @@ The PNG shows inline.
 
 ## 4. Which renderer drew it
 
-The last cell prints the renderer name the job reported. A name with NVIDIA in it means the notebook's card drew the picture; SwiftShader or llvmpipe means software.
+The last cell prints the backend the job ran and whether the browser fell back to software. A `gpu` job that lands on software stops with an error, so a finished `gpu` job means a graphics card drew the picture.
 
 ## What works where
 
