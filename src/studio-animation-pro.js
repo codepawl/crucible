@@ -53,11 +53,11 @@ const AI_MOTION_PRESETS = Object.freeze([
 
 export const STUDIO_ANIMATION_PRO_CSS = `
 /* ${STYLE_MARKER} */
-.crucible-studio .crucible-studio-anim-pro-body { padding: var(--studio-space-12); }
-.crucible-studio-anim-pro { display: grid; gap: var(--studio-space-12); align-content: start; }
+.crucible-studio .crucible-studio-anim-pro-body { min-inline-size: 0; padding: var(--studio-space-12); }
+.crucible-studio-anim-pro { display: grid; min-inline-size: 0; gap: var(--studio-space-12); align-content: start; }
 .crucible-studio-anim-pro [hidden] { display: none; }
-.crucible-studio-anim-subtabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--studio-space-4); padding: var(--studio-space-4); border-radius: var(--studio-radius-control); background: var(--studio-surface); }
-.crucible-studio .crucible-studio-anim-subtabs > button { min-inline-size: 0; min-block-size: 28px; padding: var(--studio-space-4) var(--studio-space-8); font-size: 11px; font-weight: 600; color: var(--studio-muted); border-radius: var(--studio-radius-control); overflow: hidden; text-overflow: ellipsis; }
+.crucible-studio-anim-subtabs { display: flex; flex-wrap: wrap; gap: var(--studio-space-4); padding: var(--studio-space-4); border-radius: var(--studio-radius-control); background: var(--studio-surface); }
+.crucible-studio .crucible-studio-anim-subtabs > button { flex: 1 1 auto; min-inline-size: 0; min-block-size: 28px; padding: var(--studio-space-4) var(--studio-space-8); font-size: 11px; font-weight: 600; color: var(--studio-muted); border-radius: var(--studio-radius-control); white-space: nowrap; }
 .crucible-studio .crucible-studio-anim-subtabs > button[aria-selected="true"] { background: color-mix(in srgb, var(--studio-accent) 18%, var(--studio-panel)); color: var(--studio-text); border-color: color-mix(in srgb, var(--studio-accent) 45%, transparent); }
 .crucible-studio-anim-card { display: grid; gap: var(--studio-space-8); padding: var(--studio-space-8); border-radius: var(--studio-radius-control); background: var(--studio-surface); }
 .crucible-studio-anim-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--studio-space-4); }

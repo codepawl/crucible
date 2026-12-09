@@ -441,6 +441,8 @@ export const NODE_EDITOR_CSS = `
 .crucible-studio .crucible-studio-nodes-body {
   display: flex;
   flex-direction: column;
+  min-inline-size: 0;
+  max-inline-size: 100%;
   padding: var(--studio-space-8);
   overflow: hidden;
 }
@@ -450,6 +452,7 @@ export const NODE_EDITOR_CSS = `
   flex-direction: column;
   gap: var(--studio-space-8);
   flex: 1 1 auto;
+  min-inline-size: 0;
   min-block-size: 0;
 }
 .crucible-studio-nodes-topbar {
@@ -461,8 +464,16 @@ export const NODE_EDITOR_CSS = `
 }
 .crucible-studio-nodes-domains {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--studio-space-4);
+}
+.crucible-studio .crucible-studio-nodes-domains > button {
+  flex: 0 1 auto;
+  min-inline-size: 0;
+  min-block-size: 26px;
+  padding: 2px var(--studio-space-8);
+  font-size: 11px;
 }
 .crucible-studio-nodes-domains button[aria-pressed="true"] {
   border-color: var(--studio-accent);
@@ -549,6 +560,8 @@ export const NODE_EDITOR_CSS = `
 .crucible-studio-nodes-viewport {
   position: relative;
   flex: 1 1 auto;
+  inline-size: 100%;
+  min-inline-size: 0;
   min-block-size: 260px;
   overflow: hidden;
   border: 1px solid var(--studio-border);

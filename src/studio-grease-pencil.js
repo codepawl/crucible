@@ -31,31 +31,35 @@ const AI_SKETCH_PRESETS = Object.freeze([
 
 export const STUDIO_GREASE_PENCIL_CSS = `
 /* ${STYLE_MARKER} */
-.crucible-studio .crucible-studio-grease-pencil-body { padding: var(--studio-space-12); }
+.crucible-studio .crucible-studio-grease-pencil-body { min-inline-size: 0; padding: var(--studio-space-12); }
 .crucible-studio-gp {
   display: grid;
+  min-inline-size: 0;
   gap: var(--studio-space-12);
   align-content: start;
 }
 .crucible-studio-gp [hidden] { display: none; }
 .crucible-studio-gp-card {
   display: grid;
+  min-inline-size: 0;
   gap: var(--studio-space-8);
   padding: var(--studio-space-8);
   border-radius: var(--studio-radius-control);
   background: var(--studio-surface);
 }
 .crucible-studio-gp-tools {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--studio-space-4);
 }
 .crucible-studio .crucible-studio-gp-tools > button {
+  flex: 1 1 auto;
   min-inline-size: 0;
   min-block-size: 28px;
   justify-content: flex-start;
   padding: var(--studio-space-4) var(--studio-space-8);
-  font-size: 11.5px;
+  font-size: 11px;
+  white-space: nowrap;
   background: var(--studio-panel);
   border-color: var(--studio-border);
 }
