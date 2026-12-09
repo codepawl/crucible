@@ -42,9 +42,9 @@ export const STUDIO_CSS = `
   /* The one spacing scale: every padding and gap in Studio is one of these steps (0 and a 2px hairline between touching controls aside). scripts/studio-layout-audit.mjs checks it. */
   --studio-space-4: 4px;
   --studio-space-8: 8px;
-  --studio-space-12: 12px;
-  --studio-space-16: 16px;
-  --studio-space-24: 24px;
+  --studio-space-12: 12px; --studio-space-16: 16px; --studio-space-24: 24px;
+  --studio-rail-gap: var(--studio-space-8); --studio-rail-btn: 28px;
+  --studio-tab-hover: color-mix(in srgb, var(--studio-text) 8%, transparent); --studio-tab-active: color-mix(in srgb, var(--studio-text) 12%, transparent);
   --studio-scroll-thumb: color-mix(in srgb, var(--studio-text) 40%, transparent);
   --studio-scroll-fade: 16px;
   --studio-top: 68px;
@@ -1229,13 +1229,13 @@ export const STUDIO_CSS = `
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
+  gap: var(--studio-rail-gap);
 }
 .crucible-studio-group[hidden] { display: none; }
 /* Edit mode's own group: set apart from the tools by room around it and read as one unit by the tight spacing inside, in the accent while the mode is on. */
 .crucible-studio-group[data-mesh-group] {
   margin-block: 10px;
-  gap: 2px;
+  gap: var(--studio-space-4);
 }
 .crucible-studio-group[data-mesh-group] button[aria-pressed="true"],
 .crucible-studio button[data-transform-bar="snap"][aria-pressed="true"] {
