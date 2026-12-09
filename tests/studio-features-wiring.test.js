@@ -307,11 +307,9 @@ test('a normal bake takes its detail from the other selected mesh, refuses one m
   const startFarBake = createBakeJobStarter({ controller: farController, announce: () => {}, announceError: message => errors.push(message), triggerBlobDownload: () => assert.fail('a flat map is not saved') });
   await assert.rejects(() => startFarBake(job), /found no detail.*overlap/);
 
-  const flatRecipe = createTestRecipe();
-  flatRecipe.geometries.push({ id: 'detail-geo', type: 'box', bevel: 0 });
-  flatRecipe.nodes.push({ id: 'detail', geometry: 'detail-geo', material: 'clay' });
-  flatRecipe.nodes[0].scale = [1, 0, 1];
-  const flatController = { scene: createAgentScene(flatRecipe), selectedNodeId: 'box-1', selectedNodeIds: ['detail', 'box-1'] };
+  // A recipe refuses a zero scale, but an animated part can reach one.
+  const squashedParts = scene.parts.map(part => (part.name === 'box-1' ? { ...part, matrix: new Float32Array(16) } : part));
+  const flatController = { scene: { parts: squashedParts }, selectedNodeId: 'box-1', selectedNodeIds: ['detail', 'box-1'] };
   const startFlatBake = createBakeJobStarter({ controller: flatController, announce: () => {}, announceError: message => errors.push(message) });
   await assert.rejects(() => startFlatBake(job), /zero scale/);
 
