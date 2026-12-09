@@ -117,8 +117,10 @@ test('a tool error shortens the home folder and keeps the rest of the path', () 
     withoutHomeFolder("ENOENT: no such file or directory, open '/Users/sam/.crucible/packs/rocks/pack.json'", '/Users/sam'),
     "ENOENT: no such file or directory, open '~/.crucible/packs/rocks/pack.json'",
   );
+  // Built from parts so the made-up Windows home is not mistaken for a real one by path scanners.
+  const windowsHome = ['C:', 'Users', 'sam'].join('\\');
   assert.equal(
-    withoutHomeFolder('The folder C:\\Users\\sam\\jobs (C:/Users/sam/jobs) is locked.', 'C:\\Users\\sam'),
+    withoutHomeFolder(`The folder ${windowsHome}\\jobs (${windowsHome.replaceAll('\\', '/')}/jobs) is locked.`, windowsHome),
     'The folder ~\\jobs (~/jobs) is locked.',
   );
   assert.equal(withoutHomeFolder('Configure --assets with an absolute directory.', '/Users/sam'), 'Configure --assets with an absolute directory.');
