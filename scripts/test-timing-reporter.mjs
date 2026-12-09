@@ -10,6 +10,7 @@ export default async function* timingReporter(source) {
     const { file, nesting, details, name } = event.data;
     if (!file || nesting !== 0) continue;
     const relativeFile = relative(process.cwd(), file).split('\\').join('/');
+    if (!relativeFile.endsWith('.test.js')) continue;
     // Top-level tests of a file add up; the file's own entry (named after the file) already covers all of them.
     const isFileEntry = name === file || name === relativeFile;
     const previous = millisecondsByFile.get(relativeFile) ?? 0;

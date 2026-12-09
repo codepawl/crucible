@@ -31,15 +31,6 @@ registerStudioStyle(`
 .crucible-studio[data-floating="false"]:not([data-compact="true"])[data-left-panel-railed="true"] .crucible-studio-side-left {
   padding: 8px 6px;
 }
-.crucible-studio[data-floating="false"]:not([data-compact="true"])[data-left-panel-railed="true"] .crucible-studio-side-left > .crucible-studio-panel-rail > button {
-  background: var(--studio-panel);
-  border: 1px solid var(--studio-border);
-  border-radius: 8px;
-  color: var(--studio-text);
-}
-.crucible-studio[data-floating="false"]:not([data-compact="true"])[data-left-panel-railed="true"] .crucible-studio-side-left > .crucible-studio-panel-rail > button:hover {
-  border-color: var(--studio-text);
-}
 .crucible-studio[data-floating="false"]:not([data-compact="true"])[data-left-panel-railed="true"] .crucible-studio-side-left > .crucible-studio-dock-card { display: none; }
 .crucible-studio-side-left[hidden],
 .crucible-studio-dock-card[hidden] { display: none; }
@@ -144,6 +135,18 @@ export function createDockCards({ documentReference, createElement, createIcon, 
   }
   // Opening the column from an icon, or pulling it out of a fold, opens the minimized cards that folded it.
   const openCardById = new Map();
+  const syncCardIcons = new Set();
+  function visibleLeftCards() {
+    return Array.from(leftColumn.querySelectorAll('.crucible-studio-dock-card')).filter(card => !card.hasAttribute('hidden'));
+  }
+  function cardCollapseIcon(card, minimized) {
+    if (minimized) return 'expand';
+    if (card.parentNode === leftColumn && visibleLeftCards().length === 1) return 'foldLeft';
+    return 'minimize';
+  }
+  function syncAllCardIcons() {
+    for (const syncIcon of syncCardIcons) syncIcon();
+  }
   function openColumn(cardIds) {
     for (const id of cardIds) openCardById.get(id)?.();
     if (railedForNarrow) {
@@ -179,6 +182,7 @@ export function createDockCards({ documentReference, createElement, createIcon, 
 
   function syncColumn() {
     syncRail();
+    syncAllCardIcons();
     showFold();
     const shown = holdsLeftCard() && !leftHiddenByPerson && !hiddenForCompact;
     leftColumn.toggleAttribute('hidden', !shown);
@@ -296,13 +300,19 @@ export function createDockCards({ documentReference, createElement, createIcon, 
       minimizeButton,
     );
     const card = createElement(documentReference, 'aside', { className: 'crucible-studio-dock crucible-studio-dock-card', dataset: { card: id, icon }, attributes: { 'aria-label': title } }, head, body);
+    function syncIcon() {
+      const iconName = cardCollapseIcon(card, card.dataset.minimized === 'true');
+      minimizeButton.dataset.icon = iconName;
+      minimizeButton.replaceChildren(createIcon(documentReference, iconName));
+    }
+    card._syncCollapseIcon = syncIcon;
+    syncCardIcons.add(syncIcon);
     function setMinimized(minimized) {
       minimizedById.set(id, minimized);
       card.dataset.minimized = minimized ? 'true' : 'false';
-      minimizeButton.dataset.icon = minimized ? 'expand' : 'minimize';
-      minimizeButton.replaceChildren(createIcon(documentReference, minimized ? 'expand' : 'minimize'));
       minimizeButton.setAttribute('aria-label', `${minimized ? 'Expand' : 'Minimize'} ${title}`);
       minimizeButton.setAttribute('aria-expanded', minimized ? 'false' : 'true');
+      syncIcon();
       showFold();
     }
     openCardById.set(id, () => setMinimized(false));
@@ -337,6 +347,7 @@ export function createDockCards({ documentReference, createElement, createIcon, 
         if (cardsById.get(id) !== handle) return;
         cardsById.delete(id);
         openCardById.delete(id);
+        syncCardIcons.delete(card._syncCollapseIcon);
         card.remove();
         syncColumn();
       },

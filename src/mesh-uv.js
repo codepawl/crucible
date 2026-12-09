@@ -1127,7 +1127,7 @@ export function unwrapUv(mesh, { seams, margin = 0.01, maxDistortion = 0.25, met
         ? selectEdges(mesh, seams, edgeFaces(mesh))
         : new Uint8Array(mesh.edgeCount);
     if (!semanticUvAccelerator) {
-      throw new Error("unwrapUv: method 'semantic' requires registering seam_uv_wasm via setSemanticUvAccelerator or registerSemanticUvWasm.");
+      throw new Error("unwrapUv: method 'semantic' requires registering foil_wasm via setSemanticUvAccelerator or registerSemanticUvWasm.");
     }
     return semanticUvAccelerator(mesh, semanticSeamMask, { margin, maxDistortion, fast, raysPerEdge });
   }

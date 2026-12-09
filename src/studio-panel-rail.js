@@ -33,8 +33,8 @@ ${DOCKED}[data-left-panel-railed="true"] .crucible-studio-side-left > .crucible-
   gap: 2px;
   padding: 4px 0;
 }
-/* A folded column is a quiet strip of small icons, with no box drawn round it. Both sides draw their icons alike: the
-   right strip's tab icons take the size and colour of the left strip's card icons, the open tab still filled. */
+/* A folded column is a quiet strip of small icons on the shell colour, with no box or active fill drawn round them. Both sides
+   draw their icons alike: the right strip's tab icons take the size and colour of the left strip's card icons. */
 ${DOCKED}[data-panel-railed="true"] .crucible-studio-panel-rail > button,
 ${DOCKED}[data-left-panel-railed="true"] .crucible-studio-panel-rail > button,
 ${DOCKED}[data-panel-railed="true"] .crucible-studio-inspector .crucible-studio-tablist > button {
@@ -45,10 +45,26 @@ ${DOCKED}[data-panel-railed="true"] .crucible-studio-inspector .crucible-studio-
   padding: 0;
   color: var(--studio-muted);
 }
-${DOCKED}[data-panel-railed="true"] .crucible-studio-inspector .crucible-studio-tablist > button[aria-selected="true"] { color: var(--studio-text); }
+${DOCKED}[data-panel-railed="true"] .crucible-studio-inspector .crucible-studio-tablist > button[aria-selected="true"] {
+  color: var(--studio-muted);
+  background: transparent;
+}
+@media (hover: hover) {
+  ${DOCKED}[data-panel-railed="true"] .crucible-studio-panel-rail > button:hover,
+  ${DOCKED}[data-left-panel-railed="true"] .crucible-studio-panel-rail > button:hover,
+  ${DOCKED}[data-panel-railed="true"] .crucible-studio-inspector .crucible-studio-tablist > button:hover {
+    color: var(--studio-text);
+    background: color-mix(in srgb, var(--studio-text) 8%, transparent);
+  }
+}
 ${DOCKED}[data-panel-railed="true"] .crucible-studio-side > .crucible-studio-inspector {
   flex: 0 1 auto;
   display: flex;
+  justify-content: center;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
 }
 ${DOCKED}[data-panel-railed="true"] .crucible-studio-inspector > :not(.crucible-studio-inspector-body),
 ${DOCKED}[data-panel-railed="true"] .crucible-studio-inspector-body > :not(.crucible-studio-tablist) {

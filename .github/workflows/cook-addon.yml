@@ -20,6 +20,7 @@ on:
       - 'tests/**'
       - 'packages/**'
       - 'bench/**'
+      - 'config/addon-test-timings.json'
       - '.github/actions/setup/**'
       - '.github/workflows/cook-addon.yml'
   push:
@@ -128,8 +129,10 @@ jobs:
           echo "addon_source=restored from the cache, cargo skipped, saved about ${recorded} s (the build time recorded when it was cached)" >> "$GITHUB_ENV"
       - name: Install lavapipe and report what it supports
         run: |
+          packages="mesa-vulkan-drivers vulkan-tools"
+          command -v ffmpeg >/dev/null 2>&1 || packages="$packages ffmpeg"
           sudo apt-get update -qq
-          sudo apt-get install -y -qq mesa-vulkan-drivers vulkan-tools ffmpeg
+          sudo apt-get install -y -qq --no-install-recommends $packages
           {
             echo '### Vulkan adapter'
             echo '```'
@@ -214,8 +217,10 @@ jobs:
           key: ${{ steps.addon-key.outputs.key }}
       - name: Install lavapipe and report what it supports
         run: |
+          packages="mesa-vulkan-drivers vulkan-tools"
+          command -v ffmpeg >/dev/null 2>&1 || packages="$packages ffmpeg"
           sudo apt-get update -qq
-          sudo apt-get install -y -qq mesa-vulkan-drivers vulkan-tools ffmpeg
+          sudo apt-get install -y -qq --no-install-recommends $packages
       - name: First native render job on a fresh runner completes under the memory guard
         env:
           MESA_SHADER_CACHE_DISABLE: 'true'

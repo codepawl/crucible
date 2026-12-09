@@ -54,6 +54,17 @@ export const LINE_ART_LIMITS = Object.freeze({
   nodeNameLength: 256,
 });
 
+// Pen hatching (lines.hatch): density is lines per 100 output pixels, width is in output pixels like lines.width, and
+// threshold is the displayed brightness below which hatching starts (a cross direction joins in the darkest part).
+export const LINE_HATCH_DEFAULTS = Object.freeze({ density: 14, angle: 45, width: 1, cross: true, threshold: 0.5 });
+export const LINE_HATCH_LIMITS = Object.freeze({
+  density: Object.freeze([2, 60]),
+  angle: Object.freeze([-180, 180]),
+  width: Object.freeze([0.25, 4]),
+  threshold: Object.freeze([0.05, 1]),
+});
+const LINE_HATCH_FIELDS = Object.keys(LINE_HATCH_DEFAULTS);
+
 export const LINE_COLOR_MODES = Object.freeze(['solid', 'darken']);
 export const LINE_SILHOUETTE_SIDES = Object.freeze(['both', 'front']);
 export const POLYLINE_STYLES = Object.freeze(['solid', 'dashed', 'dotted', 'double']);
@@ -65,7 +76,7 @@ const COPLANAR_NORMAL_COSINE = 0.996;
 // A surface is nearer than another only by more than this relative depth, so depth buffer noise on a flat wall draws nothing.
 const NEARER_DEPTH_MARGIN = 0.005;
 
-const LINE_ART_FIELDS = [...Object.keys(LINE_ART_DEFAULTS), 'polylines', 'nodes'];
+const LINE_ART_FIELDS = [...Object.keys(LINE_ART_DEFAULTS), 'polylines', 'nodes', 'hatch'];
 const POLYLINE_FIELDS = ['points', 'color', 'width', 'depthTest', 'closed', 'style', 'dashLength', 'gapLength', 'dashOffset'];
 const NODE_LINE_FIELDS = ['lines', 'silhouetteOnly', 'color'];
 // How the outline shader reads a node: the mode and the node's index share one float (mode + 4 * index).
@@ -197,6 +208,23 @@ function nodesFrom(input, defaultColor) {
   return Object.fromEntries(names.map(name => [name, nodeLinesFrom(input[name], name, defaultColor)]));
 }
 
+// true takes every default; false, null and a missing field draw no hatching and leave no field behind.
+function hatchFrom(input) {
+  if (input === true) return { ...LINE_HATCH_DEFAULTS };
+  if (input === false || input === null || input === undefined) return null;
+  if (typeof input !== 'object' || Array.isArray(input)) {
+    throw new TypeError('lines.hatch must be true, false or an object such as { "density": 14, "angle": 45 }.');
+  }
+  onlyKeys(input, LINE_HATCH_FIELDS, 'lines.hatch');
+  return {
+    density: numberWithin(input.density ?? LINE_HATCH_DEFAULTS.density, LINE_HATCH_LIMITS.density, 'lines.hatch.density'),
+    angle: numberWithin(input.angle ?? LINE_HATCH_DEFAULTS.angle, LINE_HATCH_LIMITS.angle, 'lines.hatch.angle'),
+    width: numberWithin(input.width ?? LINE_HATCH_DEFAULTS.width, LINE_HATCH_LIMITS.width, 'lines.hatch.width'),
+    cross: booleanValue(input.cross ?? LINE_HATCH_DEFAULTS.cross, 'lines.hatch.cross'),
+    threshold: numberWithin(input.threshold ?? LINE_HATCH_DEFAULTS.threshold, LINE_HATCH_LIMITS.threshold, 'lines.hatch.threshold'),
+  };
+}
+
 function segmentCount(polyline) {
   return polyline.points.length - 1 + (polyline.closed ? 1 : 0);
 }
@@ -230,6 +258,8 @@ export function resolveLineArt(input = {}) {
       throw new RangeError(`lines.polylines hold ${segments} segments; the limit is ${LINE_ART_LIMITS.maxPolylineSegments}.`);
     }
   }
+  const hatch = hatchFrom(input.hatch);
+  if (hatch) resolved.hatch = hatch;
   // null clears the per-node settings, the same as leaving the field out.
   if (input.nodes !== undefined && input.nodes !== null) resolved.nodes = nodesFrom(input.nodes, resolved.color);
   return resolved;
@@ -270,7 +300,7 @@ export function unknownLineNodeNames(lines, recipeNodes) {
 }
 
 function drawsOutlines(lines) {
-  return lines.boundaries || lines.creaseAngle > 0 || lines.depthJump > 0;
+  return lines.boundaries || lines.creaseAngle > 0 || lines.depthJump > 0 || Boolean(lines.hatch);
 }
 
 function needsNormalGuide(lines) {
@@ -297,6 +327,8 @@ uniform float frontOnly;
 uniform float convexLift;
 uniform vec3 cameraRight;
 uniform vec3 cameraUp;
+uniform vec3 hatchShape;
+uniform vec3 hatchDirection;
 out vec4 outputColor;
 ivec2 lastPixel;
 vec3 edgeColor;
@@ -463,6 +495,26 @@ bool ringHasEdge(ivec2 center, int ring, vec3 centerPart, vec3 centerNormal, flo
   }
   return false;
 }
+// Hatching is laid on the output pixel grid, so a still camera never makes the strokes crawl. The strokes grow with the
+// darkness and start faint, and the second direction joins only in the darkest part.
+float hatchStrokes(vec2 position, vec2 direction, float spacing, float halfStroke, float darkness) {
+  float across = dot(position, vec2(-direction.y, direction.x));
+  float phase = across - spacing * floor(across / spacing + 0.5);
+  float reach = halfStroke * (0.25 + 0.75 * darkness);
+  return clamp(reach + 0.5 - abs(phase), 0.0, 1.0) * darkness;
+}
+float hatchCoverage(vec3 litColor) {
+  float brightness = pow(clamp(dot(litColor, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0), 1.0 / 2.2);
+  float darkness = clamp((hatchShape.z - brightness) / hatchShape.z, 0.0, 1.0);
+  if (darkness <= 0.0) return 0.0;
+  float firstDarkness = clamp(darkness / 0.35, 0.0, 1.0);
+  float coverage = hatchStrokes(gl_FragCoord.xy, hatchDirection.xy, hatchShape.x, hatchShape.y, firstDarkness);
+  if (hatchDirection.z < 0.5) return coverage;
+  float crossDarkness = clamp((darkness - 0.25) / 0.25, 0.0, 1.0);
+  if (crossDarkness <= 0.0) return coverage;
+  float crossCoverage = hatchStrokes(gl_FragCoord.xy, vec2(-hatchDirection.y, hatchDirection.x), hatchShape.x, hatchShape.y, crossDarkness);
+  return max(coverage, crossCoverage);
+}
 void main() {
   ivec2 pixel = ivec2(gl_FragCoord.xy);
   lastPixel = textureSize(sourceTexture, 0) - 1;
@@ -495,7 +547,12 @@ void main() {
   vec3 ink = edgeColor;
   if (darkenFactor >= 0.0) ink = source.rgb * darkenFactor;
   if (edgeIsConvex) ink = source.rgb * (1.0 + convexLift);
-  outputColor = vec4(source.rgb * (1.0 - coverage) + ink * coverage, source.a * (1.0 - coverage) + coverage);
+  vec3 body = source.rgb;
+  if (hatchShape.x > 0.0 && hasPart(centerPart) && centerNode.mode != 1.0) {
+    vec3 hatchInk = darkenFactor >= 0.0 ? source.rgb * darkenFactor : centerNode.color;
+    body = mix(source.rgb, hatchInk, hatchCoverage(source.rgb));
+  }
+  outputColor = vec4(body * (1.0 - coverage) + ink * coverage, source.a * (1.0 - coverage) + coverage);
 }`;
 
 const polylineVertex = `#version 300 es
@@ -797,7 +854,7 @@ function createLineArtStage(state, backend) {
       outlineProgram = backend.compileProgram(fullscreenVertex, outlineFragment);
       outlineUniforms = uniformLocations(backend, outlineProgram, ['sourceTexture', 'sceneDepth', 'partTexture', 'normalTexture',
         'projectionDepth', 'halfWidth', 'lineColor', 'useBoundaries', 'creaseCosine', 'depthJump', 'nodeTexture', 'nodeCount',
-        'darkenFactor', 'frontOnly', 'convexLift', 'cameraRight', 'cameraUp']);
+        'darkenFactor', 'frontOnly', 'convexLift', 'cameraRight', 'cameraUp', 'hatchShape', 'hatchDirection']);
     }
     backend.useProgram(outlineProgram);
     const partTexture = guideTarget(renderer, 'part').texture;
@@ -822,7 +879,20 @@ function createLineArtStage(state, backend) {
     const { view } = renderer;
     backend.uniform3f(outlineUniforms.cameraRight, view[0], view[4], view[8]);
     backend.uniform3f(outlineUniforms.cameraUp, view[1], view[5], view[9]);
+    pushHatch(lines.hatch);
     backend.drawFullscreenTriangles();
+  }
+
+  // hatchDirection is the stroke direction and, in z, the cross switch. A spacing of 0 is the shader's "no hatching" switch, so a frame without hatch takes the same path as before.
+  function pushHatch(hatch) {
+    if (!hatch) {
+      backend.uniform3fv(outlineUniforms.hatchShape, [0, 0, 0]);
+      backend.uniform3fv(outlineUniforms.hatchDirection, [1, 0, 0]);
+      return;
+    }
+    const radians = hatch.angle * Math.PI / 180;
+    backend.uniform3fv(outlineUniforms.hatchShape, [100 / hatch.density, hatch.width / 2, hatch.threshold]);
+    backend.uniform3fv(outlineUniforms.hatchDirection, [Math.cos(radians), Math.sin(radians), hatch.cross ? 1 : 0]);
   }
 
   function segmentBufferFor(polyline) {

@@ -17,6 +17,8 @@ const LIGHT_EXAMPLES = [
   ['src/studio.js', 'tests/studio-icons.test.js', 'changes/12.md'],
   ['tests/studio-keymap.test.js'],
   ['src\\studio-styles.js'],
+  ['.coderabbit.yaml'],
+  ['.github/CODEOWNERS', '.github/pull_request_template.md', '.github/ISSUE_TEMPLATE/bug.yml'],
 ];
 
 const FULL_EXAMPLES = [

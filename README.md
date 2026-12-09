@@ -308,7 +308,7 @@ Company sponsors get their logo here from $100 a month.
     </picture>
   </a>
   <br>
-  <sub>Crucible is made by CodePawl, an independent 3D studio in Vietnam.</sub>
+  <sub>Crucible is made by CodePawl, a 3D research company in Vietnam.</sub>
   <br>
   <sub>
     <a href="https://x.com/anxuanng">X (@anxuanng)</a>
@@ -317,5 +317,6 @@ Company sponsors get their logo here from $100 a month.
     <a href="https://www.youtube.com/@codepawlhq">YouTube</a>
     <a href="https://www.threads.com/@codepawl">Threads</a>
     <a href="https://huggingface.co/codepawl">Hugging Face</a>
+    <a href="https://www.linkedin.com/company/codepawl/">LinkedIn</a>
   </sub>
 </p>

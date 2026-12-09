@@ -256,13 +256,22 @@ test('Material PBR UI edits presets, surface lobes, texture maps, UV transform, 
   });
   panel.sync();
 
-  // Collapsible groups start collapsed and toggle cleanly
+  // Collapsible groups start collapsed with leading Studio icons and toggle cleanly
   const groupButtons = panel.element.querySelectorAll('.crucible-studio-pbr-group-title');
   assert.equal(groupButtons.length, 4);
   for (const button of groupButtons) {
+    assert.ok(button.querySelector('.crucible-studio-pbr-icon'), 'group header has a leading Studio icon');
     assert.equal(button.getAttribute('aria-expanded'), 'false');
     button.click();
     assert.equal(button.getAttribute('aria-expanded'), 'true');
+  }
+
+  // Advanced PBR lobes start collapsed on default material, carry Studio icons, and auto-open when non-default values exist
+  const lobeElements = panel.element.querySelectorAll('.crucible-studio-pbr-lobe');
+  assert.equal(lobeElements.length, 4);
+  for (const lobe of lobeElements) {
+    assert.equal(lobe.dataset.open, 'false');
+    assert.ok(lobe.querySelector('.crucible-studio-pbr-lobe-title .crucible-studio-pbr-icon'), 'lobe header has a leading Studio icon');
   }
 
   // 1. All 6 procedural presets
@@ -468,6 +477,34 @@ test('Material PBR UI edits presets, surface lobes, texture maps, UV transform, 
 
   findByAriaLabel(panel.element, 'Height-blended layer stack').click();
   assert.equal(controller.exportRecipe().materials[0].pattern, undefined);
+
+  // Non-default PBR lobes open automatically unless manually collapsed
+  controller.applyImportOperations([
+    {
+      type: 'add-material',
+      material: {
+        id: 'glassMat',
+        tag: 'surface',
+        color: [0.9, 0.95, 1],
+        transmission: 0.9,
+        subsurface: { weight: 0.4, scale: 0.1, radius: [1, 0.5, 0.5] },
+        anisotropy: 0.6,
+        alphaMode: 'mask',
+        alphaCutoff: 0.4,
+      },
+    },
+    { type: 'set-node', id: 'box', material: 'glassMat' },
+  ]);
+  panel.sync();
+  for (const lobe of panel.element.querySelectorAll('.crucible-studio-pbr-lobe')) {
+    assert.equal(lobe.dataset.open, 'true', `${lobe.dataset.pbrLobe} opens for non-default values`);
+  }
+  const transmissionLobe = panel.element.descendants().find(element => element.dataset?.pbrLobe === 'transmission');
+  const transmissionLobeTitle = transmissionLobe.querySelector('.crucible-studio-pbr-lobe-title');
+  transmissionLobeTitle.click();
+  assert.equal(transmissionLobe.dataset.open, 'false');
+  panel.sync();
+  assert.equal(transmissionLobe.dataset.open, 'false', 'manual collapse is remembered across sync');
 });
 
 test('Material PBR UI works without external groups, handles empty selection, and reports preset failures', testContext => {
@@ -875,6 +912,10 @@ test('Studio property panel renders collapsible subgroups, textControl (clearabl
   const postSteps = studioDom.container.descendants().find(element => element.dataset?.postStepsPanel === 'true');
   assert.ok(postSteps, 'Effects tab mounts the Post stages and Line Art panel');
   assert.equal(postSteps.querySelectorAll('.crucible-studio-post-card').length, 12, '11 post stages + Line art');
+  for (const card of postSteps.querySelectorAll('.crucible-studio-post-card')) {
+    assert.equal(card.dataset.open, 'false', `${card.dataset.postStage} starts collapsed when disabled`);
+    assert.ok(card.querySelector('.crucible-studio-post-stage-icon'), `${card.dataset.postStage} header has a Studio icon`);
+  }
 
   // Exercise textControl non-clearable (iesCustom), setMixed(false), null read, and preparation returning null
   const customSpotController = makeController();
@@ -903,7 +944,7 @@ test('Studio property panel renders collapsible subgroups, textControl (clearabl
   assert.equal(customSpotController.exportRecipe().environment.spotLights[0].ies, undefined);
   assert.equal(preparedPatches, 0, 'clearing IES does not invoke async preparation');
 
-  // Composite gradient background (top/bottom) reads background.top cleanly
+  // Composite gradient background (top/bottom) reads background.top cleanly and auto-opens enabled stage
   const gradController = makeController();
   gradController.updateLook({ effects: { composite: { background: { top: [0.1, 0.2, 0.3], bottom: [0, 0, 0] } } } });
   const gradPostPanel = createPostStepsPanel({
@@ -912,6 +953,8 @@ test('Studio property panel renders collapsible subgroups, textControl (clearabl
     builders: { createElement: makeElement, createIcon: makeIcon, createVectorRow: makeVectorRow },
   });
   gradPostPanel.sync();
+  assert.equal(gradPostPanel.element.descendants().find(element => element.dataset?.postStage === 'composite').dataset.open, 'true');
+  assert.equal(gradPostPanel.element.descendants().find(element => element.dataset?.postStage === 'glare').dataset.open, 'false');
   assert.ok(findByAriaLabel(gradPostPanel.element, 'Composite Backdrop').value.startsWith('#'));
 
   // Stylize reads default 0 when unset on an enabled stylize stage without sharpen

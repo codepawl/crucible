@@ -475,20 +475,18 @@ export const STUDIO_CSS = `
 }
 .crucible-studio-agent-cursor[hidden] { display: none; }
 .crucible-studio-agent-cursor svg {
-  flex: none;
-  width: 28px;
-  height: 28px;
+  flex: none; width: 20px; height: 20px;
   fill: currentColor;
-  stroke: var(--studio-bg);
-  stroke-width: 1.2;
-  stroke-linejoin: round;
+  stroke: var(--studio-panel, #fff); stroke-width: 1.75; stroke-linejoin: round;
+  paint-order: stroke fill;
+  filter: drop-shadow(0 2px 4px rgb(0 0 0 / 0.28));
 }
 .crucible-studio-agent-name {
-  margin: 22px 0 0 -8px;
-  padding: 4px 12px;
-  border-radius: 5px 11px 11px 11px;
+  margin: 15px 0 0 -3px; padding: 2px 8px;
+  border-radius: 3px 8px 8px 8px;
   color: #17161a;
-  font: 700 12.5px/1.5 var(--studio-font);
+  font: 600 11px/1.35 var(--studio-font);
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.22);
   white-space: nowrap;
 }
 .crucible-studio-drop-overlay {

@@ -105,7 +105,7 @@ function bindSemanticUvInstance(instance) {
         fast ? 1 : 0,
       );
       if (outputPointer === 0) {
-        throw new Error('seam-uv WASM kernel returned a null output pointer.');
+        throw new Error('Foil WASM kernel returned a null output pointer.');
       }
 
       const headerView = new DataView(exports.memory.buffer, outputPointer, HEADER_BYTES);
@@ -284,7 +284,7 @@ function bindSemanticUvInstance(instance) {
   return { unwrapSemanticUv, runWasmUnwrap };
 }
 
-/** Instantiates `seam_uv_wasm.wasm` asynchronously from raw bytes or a WebAssembly.Module. */
+/** Instantiates `foil_wasm.wasm` asynchronously from raw bytes or a WebAssembly.Module. */
 export async function createSemanticUvKernel(wasmSource) {
   if (wasmSource instanceof WebAssembly.Module) {
     const instance = await WebAssembly.instantiate(wasmSource, {});
@@ -295,7 +295,7 @@ export async function createSemanticUvKernel(wasmSource) {
   return bindSemanticUvInstance(instance);
 }
 
-/** Instantiates `seam_uv_wasm.wasm` synchronously from raw bytes or a WebAssembly.Module. */
+/** Instantiates `foil_wasm.wasm` synchronously from raw bytes or a WebAssembly.Module. */
 export function createSemanticUvKernelSync(wasmSource) {
   const module = wasmSource instanceof WebAssembly.Module
     ? wasmSource
@@ -303,7 +303,7 @@ export function createSemanticUvKernelSync(wasmSource) {
   return bindSemanticUvInstance(new WebAssembly.Instance(module, {}));
 }
 
-/** Registers `seam_uv_wasm.wasm` synchronously as the backend for `unwrapUv(..., { method: 'semantic' })`. */
+/** Registers `foil_wasm.wasm` synchronously as the backend for `unwrapUv(..., { method: 'semantic' })`. */
 export function registerSemanticUvWasm(wasmSource) {
   const kernel = createSemanticUvKernelSync(wasmSource);
   setSemanticUvAccelerator((mesh, seamMask, options = {}) => kernel.unwrapSemanticUv(mesh, seamMask, options));
