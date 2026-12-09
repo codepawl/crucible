@@ -53,13 +53,27 @@ export const MODELING_EXTRAS_CSS = `
   font-weight: 600;
   color: var(--studio-muted);
 }
-.crucible-studio .crucible-studio-cascade .crucible-studio-submenu-list,
-.crucible-studio .crucible-studio-cascade .crucible-studio-submenu[data-side="start"] > .crucible-studio-submenu-list {
+.crucible-studio .crucible-studio-popover .crucible-studio-submenu-list,
+.crucible-studio .crucible-studio-popover .crucible-studio-submenu[data-side="start"] > .crucible-studio-submenu-list {
   position: fixed;
   inset: auto;
   z-index: 50;
   max-block-size: calc(100dvh - 24px);
   overflow-y: auto;
+}
+.crucible-studio-submenu[data-open="true"]::after,
+.crucible-studio-submenu:hover::after {
+  content: "";
+  position: absolute;
+  inset-block: -4px;
+  inset-inline-start: 100%;
+  inline-size: 20px;
+  z-index: 49;
+}
+.crucible-studio-submenu[data-side="start"][data-open="true"]::after,
+.crucible-studio-submenu[data-side="start"]:hover::after {
+  inset-inline-start: auto;
+  inset-inline-end: 100%;
 }
 .crucible-studio-submenu[data-open="true"] > .crucible-studio-submenu-list {
   display: grid;

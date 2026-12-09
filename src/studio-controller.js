@@ -1237,38 +1237,22 @@ export function createStudioController({
     };
   }
 
-  // Screen outline of the selection: the convex hull of its projected vertices, so the selected object reads in the viewport.
-  function selectionOutline() {
-    return selectedNodeId ? nodeOutline(selectedNodeId) : null;
-  }
-
-  // The same hull for the selected objects, the active one marked, for the fallback that cannot draw the real shape.
-  // The active node always has its hull; the others only up to SELECTION_HULL_LIMIT of them, as each costs a pass over its vertices.
+  function selectionOutline() { return selectedNodeId ? nodeOutline(selectedNodeId) : null; }
   function selectionOutlineLayers() {
-    if (selectedNodeIds.length === 0) {
-      return [];
-    }
+    if (selectedNodeIds.length === 0) return [];
     const recipeNodes = currentScene.exportRecipe().nodes;
     const otherIds = selectionRootsIn(recipeNodes).filter(nodeId => nodeId !== selectedNodeId).slice(-SELECTION_HULL_LIMIT);
     const outlinedIds = selectedNodeId ? [...otherIds, selectedNodeId] : otherIds;
-    return outlinedIds
-      .map(nodeId => ({ points: hullOutlineOf(nodeId, recipeNodes), active: nodeId === selectedNodeId }))
-      .filter(layer => layer.points);
+    return outlinedIds.map(nodeId => ({ points: hullOutlineOf(nodeId, recipeNodes), active: nodeId === selectedNodeId })).filter(layer => layer.points);
   }
-
-  // World-space box around a node and its children: { min, max, size }, or null when it draws nothing.
   function nodeBounds(nodeId) {
-    if (typeof nodeId !== 'string' || nodeId === '') {
-      throw new TypeError('nodeBounds requires a node id string.');
-    }
+    if (typeof nodeId !== 'string' || nodeId === '') throw new TypeError('nodeBounds requires a node id string.');
     const memberIds = descendantIdsOf(currentScene.exportRecipe().nodes, nodeId);
     const minimum = [Infinity, Infinity, Infinity];
     const maximum = [-Infinity, -Infinity, -Infinity];
     const point = vec3.create();
     for (const part of currentScene.parts) {
-      if (!ownsPart(memberIds, part) || !part.matrix || !part.geometry?.positions) {
-        continue;
-      }
+      if (!ownsPart(memberIds, part) || !part.matrix || !part.geometry?.positions) continue;
       const positions = part.geometry.positions;
       for (let offset = 0; offset < positions.length; offset += 3) {
         vec3.set(point, positions[offset], positions[offset + 1], positions[offset + 2]);
@@ -1279,28 +1263,17 @@ export function createStudioController({
         }
       }
     }
-    if (minimum[0] === Infinity) {
-      return null;
-    }
-    return { min: minimum, max: maximum, size: maximum.map((value, axis) => value - minimum[axis]) };
+    return minimum[0] === Infinity ? null : { min: minimum, max: maximum, size: maximum.map((value, axis) => value - minimum[axis]) };
   }
-
-  // The same outline for any node, so the viewport can point at an object that is not the selection.
   function nodeOutline(nodeId) {
-    if (typeof nodeId !== 'string' || nodeId === '') {
-      throw new TypeError('nodeOutline requires a node id string.');
-    }
+    if (typeof nodeId !== 'string' || nodeId === '') throw new TypeError('nodeOutline requires a node id string.');
     return hullOutlineOf(nodeId, currentScene.exportRecipe().nodes);
   }
-
-  // The hull of one node over the recipe's nodes, which a caller outlining several nodes reads once.
   function hullOutlineOf(nodeId, recipeNodes) {
     const memberIds = descendantIdsOf(recipeNodes, nodeId);
     const memberParts = currentScene.parts.filter(part => ownsPart(memberIds, part) && part.matrix && part.geometry?.positions);
     const totalVertices = memberParts.reduce((count, part) => count + part.geometry.positions.length / 3, 0);
-    if (totalVertices === 0) {
-      return null;
-    }
+    if (totalVertices === 0) return null;
     const stride = Math.max(1, Math.ceil(totalVertices / OUTLINE_VERTEX_BUDGET));
     const point = vec3.create();
     const screenPoints = [];
@@ -1311,9 +1284,7 @@ export function createStudioController({
         vec3.set(point, positions[offset], positions[offset + 1], positions[offset + 2]);
         vec3.transformMat4(point, point, part.matrix);
         const projected = projectPoint([point[0], point[1], point[2]]);
-        if (!projected.visible) {
-          return null;
-        }
+        if (!projected.visible) return null;
         screenPoints.push([projected.x, projected.y]);
       }
     }
@@ -1322,6 +1293,7 @@ export function createStudioController({
   }
 
   let silhouetteCache = { scene: null, key: '', layers: null };
+  let hoverSilhouetteCache = { scene: null, key: '', points: null };
   let selectionMembersCache = { scene: null, key: '', parts: [], activeParts: [], otherParts: [], triangleCount: 0, activeTriangleCount: 0 };
 
   // The parts of every selected node (all of them, the active node's, the rest) and their triangle count, kept until the
@@ -1417,6 +1389,23 @@ export function createStudioController({
     }
     const needed = [activeExists ? active : [], othersExist ? others : []];
     return needed.some(layer => layer === null || layer === undefined) ? null : needed[0].concat(needed[1]);
+  }
+
+  // Exact projected triangles of a single node when within the silhouette triangle budget, cached for hover outlines.
+  function nodeSilhouette(nodeId) {
+    if (typeof nodeId !== 'string' || nodeId === '') {
+      throw new TypeError('nodeSilhouette requires a node id string.');
+    }
+    const camera = viewCamera();
+    const key = [currentScene.revision, nodeId, width, height, camera.eye, camera.target, camera.fov, camera.focalLength, camera.orthoScale, camera.projection].join('|');
+    if (hoverSilhouetteCache.scene !== currentScene || hoverSilhouetteCache.key !== key) {
+      const memberIds = descendantIdsOf(currentScene.exportRecipe().nodes, nodeId);
+      const memberParts = currentScene.parts.filter(part => ownsPart(memberIds, part) && part.matrix && part.geometry?.positions && part.geometry.indices?.length);
+      const triangleCount = memberParts.reduce((count, part) => count + part.geometry.indices.length / 3, 0);
+      const points = triangleCount > 0 && triangleCount <= SILHOUETTE_TRIANGLE_BUDGET ? computeSilhouetteOf(memberParts) : null;
+      hoverSilhouetteCache = { scene: currentScene, key, points };
+    }
+    return hoverSilhouetteCache.points;
   }
 
   function computeSilhouetteOf(memberParts) {
@@ -3130,6 +3119,7 @@ export function createStudioController({
     selectionOutlineLayers,
     selectionSilhouette,
     selectionSilhouetteLayers,
+    nodeSilhouette,
     selectionMaskSource,
     selectionActiveMaskSource,
     nodeOutline,

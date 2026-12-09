@@ -156,3 +156,28 @@ test('right-click object menu exposes AI Quick Actions submenu (#3802)', testCon
   assert.equal(record.asked.length, 1);
   assert.match(record.asked[0].prompt, /UVs.*Hero crate/);
 });
+
+test('object menu submenus place fixed beside the popover on hover and click, and close siblings (#3836)', testContext => {
+  const { host } = createRecordingHost();
+  const ui = mount(testContext, host);
+  const objectMenu = ui.objectMenu();
+  const submenus = objectMenu.querySelectorAll('.crucible-studio-submenu');
+  assert.equal(submenus.length, 2);
+  objectMenu.box = { left: 580, top: 360, right: 804, bottom: 880, width: 224, height: 520 };
+  submenus[0].box = { left: 589, top: 369, right: 795, bottom: 405, width: 206, height: 36 };
+  submenus[1].box = { left: 589, top: 407, right: 795, bottom: 443, width: 206, height: 36 };
+  for (const submenu of submenus) {
+    submenu.querySelector('.crucible-studio-submenu-list').box = { left: 0, top: 0, right: 176, bottom: 90, width: 176, height: 90 };
+  }
+  dispatch(submenus[0], 'pointerenter');
+  const firstList = submenus[0].querySelector('.crucible-studio-submenu-list');
+  assert.equal(submenus[0].dataset.open, 'true');
+  assert.equal(firstList.style.position, 'fixed');
+  assert.equal(firstList.style.left, '808px');
+  assert.equal(firstList.style.top, '365px');
+  submenus[1].children[0].click();
+  assert.equal(submenus[1].dataset.open, 'true');
+  assert.equal(submenus[0].dataset.open, 'false', 'opening another submenu closes the previous sibling');
+  dispatch(objectMenu, 'toggle', { newState: 'closed' });
+  assert.equal(submenus[1].dataset.open, 'false', 'closing the parent menu closes any open submenu');
+});

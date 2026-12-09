@@ -40,6 +40,7 @@ import { detectStudioHardware, gatherStudioHardwareInputs, rendererChangeFor, re
 import { createStudioDiagnostics, describeStudioEnvironment, watchStudioDiagnostics } from './studio-diagnostics.js';
 import { STUDIO_CHAT_TEXT_PIXELS, STUDIO_GIZMO_PIXELS, interfaceZoomOf, STUDIO_PREFERENCE_DEFAULTS, loadStudioPreferences, normalizeStudioPreferences, saveStudioPreferences } from './studio-preferences.js';
 import { createOutlineMask } from './studio-outline-mask.js';
+import { appendHoverOutline, createViewportHover } from './studio-viewport-hover.js';
 import { createPanelGrips } from './studio-panel-grips.js';
 import { createPanelRail } from './studio-panel-rail.js';
 import { createInputMethodGuard, watchCanvasFocusSource } from './studio-keyboard-guards.js';
@@ -662,7 +663,7 @@ function appendRotationSweep(documentReference, gizmoSvg, sweep) {
 // The flight to a framed object: long enough to follow, short enough never to wait for.
 const SILHOUETTE_FILTER_ID = 'crucible-studio-silhouette';
 // A thin line in the accent marks the selection; the active object's line is a little wider than the rest of the selection.
-const SILHOUETTE_EDGE_PIXELS = { active: 2, others: 1 };
+const SILHOUETTE_EDGE_PIXELS = { active: 2, others: 1, hover: 1 };
 
 // The steps that turn a filled shape into its outline: the accent ring just outside the shape.
 function silhouetteFilterSteps(documentReference, layer) {
@@ -723,7 +724,7 @@ function maskFilterIdFor(filterId, layer) {
 // One filter for a mask that outlines a single object, and one at the lower strength for a mask under the active object's own outline.
 function createMaskFilterSvg(documentReference, filterId) {
   const definitions = createSvgElement(documentReference, 'defs');
-  for (const layer of ['active', 'others']) {
+  for (const layer of ['active', 'others', 'hover']) {
     const filter = createSvgElement(documentReference, 'filter', { id: maskFilterIdFor(filterId, layer), x: '0', y: '0', width: '1', height: '1' });
     filter.append(...silhouetteFilterSteps(documentReference, layer));
     definitions.append(filter);
@@ -914,38 +915,28 @@ export function clearedPlaneCorners(corners, origin, axisTips, clearRadius) {
   return moved;
 }
 
-function renderGizmoMarkup(documentReference, gizmoSvg, controller, outlineMask, activeOutlineMask, { hideSelectionOutline = false, clearRadius = null } = {}) {
+function renderGizmoMarkup(documentReference, gizmoSvg, controller, outlineMask, activeOutlineMask, { hideSelectionOutline = false, clearRadius = null, hoveredNodeId = null } = {}) {
   gizmoSvg.replaceChildren();
   const width = controller.viewportWidth;
   const height = controller.viewportHeight;
   gizmoSvg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+  if (!hideSelectionOutline && hoveredNodeId) appendHoverOutline(documentReference, gizmoSvg, controller, hoveredNodeId, createSvgElement, appendSelectionSilhouette);
   const silhouette = hideSelectionOutline ? null : controller.selectionSilhouette();
   // A dense selection is drawn by the mask; the hull below is only for when the mask cannot draw (no WebGL2).
   const maskSource = silhouette || hideSelectionOutline ? null : controller.selectionMaskSource();
   const maskDrawn = outlineMask.draw(maskSource, width, height);
   if (maskDrawn) {
-    // With others selected the mask is their strength and the active object is drawn over it at its own.
     outlineMask.element.style.filter = `url(#${maskFilterIdFor(`${gizmoSvg.getAttribute('data-silhouette-filter')}-mask`, maskSource.othersExist ? 'others' : 'active')})`;
-    if (maskSource.othersExist) {
-      appendActiveOverMask(documentReference, gizmoSvg, controller, activeOutlineMask, width, height);
-    }
+    if (maskSource.othersExist) appendActiveOverMask(documentReference, gizmoSvg, controller, activeOutlineMask, width, height);
   }
-  if (!maskDrawn || !maskSource.othersExist) {
-    activeOutlineMask.draw(null, width, height);
-  }
+  if (!maskDrawn || !maskSource.othersExist) activeOutlineMask.draw(null, width, height);
   const outlines = silhouette || maskDrawn || hideSelectionOutline ? [] : controller.selectionOutlineLayers();
   if (silhouette) {
     const layers = controller.selectionSilhouetteLayers();
-    if (layers.othersExist) {
-      appendSelectionSilhouette(documentReference, gizmoSvg, layers.others, 'others');
-    }
-    if (layers.activeExists) {
-      appendSelectionSilhouette(documentReference, gizmoSvg, layers.active, 'active');
-    }
+    if (layers.othersExist) appendSelectionSilhouette(documentReference, gizmoSvg, layers.others, 'others');
+    if (layers.activeExists) appendSelectionSilhouette(documentReference, gizmoSvg, layers.active, 'active');
   }
-  for (const outline of outlines.sort((first, second) => Number(first.active) - Number(second.active))) {
-    appendHullOutline(documentReference, gizmoSvg, outline.points, outline.active);
-  }
+  for (const outline of outlines.sort((first, second) => Number(first.active) - Number(second.active))) appendHullOutline(documentReference, gizmoSvg, outline.points, outline.active);
   appendDragTrace(documentReference, gizmoSvg, controller.dragTrace());
   const handles = controller.gizmoHandles();
   if (!handles || !handles.origin.visible) {
@@ -3991,10 +3982,8 @@ export function createStudio(container, {
         clearEditorOverlays();
       } else {
         if (sculptMode?.active) gizmoSvg.replaceChildren();
-        else renderGizmoMarkup(documentReference, gizmoSvg, controller, outlineMask, activeOutlineMask, { hideSelectionOutline: Boolean(meshEditor?.active), clearRadius: meshEditor?.active ? meshEditor.selectionScreenRadius() : null });
-        if (!drawingTheShot()) {
-          renderSceneObjectMarks(documentReference, gizmoSvg, controller);
-        }
+        else renderGizmoMarkup(documentReference, gizmoSvg, controller, outlineMask, activeOutlineMask, { hideSelectionOutline: Boolean(meshEditor?.active), clearRadius: meshEditor?.active ? meshEditor.selectionScreenRadius() : null, hoveredNodeId: drawingTheShot() ? null : viewportHover.hoveredNodeId });
+        if (!drawingTheShot()) renderSceneObjectMarks(documentReference, gizmoSvg, controller);
         drawAgentOutline();
         if (meshEditor?.active && !drawingTheShot()) meshEditor.draw(documentReference, gizmoSvg);
         if (sculptMode?.active && !drawingTheShot()) sculptMode.draw(documentReference, gizmoSvg);
@@ -5158,12 +5147,13 @@ export function createStudio(container, {
       }
     }
   }
-  viewportElement.addEventListener('pointermove', event => {
-    viewportPointer = localCoordinates(event);
+  const anyPopoverIsOpen = () => [...root.querySelectorAll('[popover]')].some(popover => popover.popoverOpen || popover.matches?.(':popover-open'));
+  const viewportHover = createViewportHover({
+    controller, viewportElement, localCoordinates, onChange: () => requestFrame(),
+    canHover: event => !pointerState && !modalTransform && !meshEditor?.active && !sculptMode?.active && !viewingShot() && !anyDialogIsOpen() && !anyPopoverIsOpen() && targetPassesThroughViewport(event.target),
   });
-  viewportElement.addEventListener('pointerleave', () => {
-    viewportPointer = null;
-  });
+  viewportElement.addEventListener('pointermove', event => { viewportPointer = localCoordinates(event); });
+  viewportElement.addEventListener('pointerleave', () => { viewportPointer = null; });
   const viewportMenuOpening = createViewportMenuOpening({
     controller, documentReference, viewportElement, canvas, openObjectMenu, selectInPanel: selectNodeAndShowItsPanel,
     getViewportPointer: () => viewportPointer, isHoldingObject: () => controller.dragging || Boolean(modalTransform),
@@ -6241,6 +6231,7 @@ export function createStudio(container, {
       documentReference.removeEventListener('keyup', onKeyUp);
       documentReference.defaultView?.removeEventListener?.('blur', onWindowBlur);
       mouseInput.dispose();
+      viewportHover.dispose();
       documentReference.removeEventListener('pointerdown', onPointerInput, true);
       documentReference.removeEventListener('visibilitychange', onVisibilityChange);
       documentReference.removeEventListener('visibilitychange', flushDraftWhenHidden);

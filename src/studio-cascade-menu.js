@@ -91,28 +91,40 @@ export function createSubmenuRow({ documentReference, createMenuItem, createIcon
     list.append(...rows);
   }
 
+  let watchedPopover = null;
+
   function placeList() {
     const box = wrapper.getBoundingClientRect?.();
     const windowWidth = documentReference.defaultView?.innerWidth ?? Infinity;
     const windowHeight = documentReference.defaultView?.innerHeight;
     if (box && (box.width > 0 || box.height > 0)) {
+      const popoverBox = wrapper.closest?.('.crucible-studio-popover')?.getBoundingClientRect?.();
+      const anchorBox = popoverBox && (popoverBox.width > 0 || popoverBox.height > 0) ? popoverBox : box;
+      list.style.position = 'fixed';
       list.style.display = 'grid';
       const listBox = list.getBoundingClientRect?.();
       list.style.display = '';
       const listWidth = listBox?.width > 0 ? listBox.width : SUBMENU_WIDTH;
       const listHeight = listBox?.height > 0 ? listBox.height : 0;
-      const fitsRight = box.right + 4 + listWidth <= windowWidth - SUBMENU_WINDOW_MARGIN;
+      const fitsRight = anchorBox.right + 4 + listWidth <= windowWidth - SUBMENU_WINDOW_MARGIN;
       const left = fitsRight
-        ? Math.min(box.right + 4, windowWidth - listWidth - SUBMENU_WINDOW_MARGIN)
-        : Math.max(SUBMENU_WINDOW_MARGIN, box.left - listWidth - 4);
+        ? Math.min(anchorBox.right + 4, windowWidth - listWidth - SUBMENU_WINDOW_MARGIN)
+        : Math.max(SUBMENU_WINDOW_MARGIN, anchorBox.left - listWidth - 4);
       wrapper.dataset.side = fitsRight ? 'end' : 'start';
       const maxTop = windowHeight ? windowHeight - listHeight - SUBMENU_WINDOW_MARGIN : Infinity;
       const top = Math.max(SUBMENU_WINDOW_MARGIN, Math.min(box.top - 4, maxTop));
       list.style.left = `${Math.round(left)}px`;
       list.style.top = `${Math.round(top)}px`;
+      list.style.right = 'auto';
+      list.style.bottom = 'auto';
       list.style.insetBlockStart = '';
       return;
     }
+    list.style.position = '';
+    list.style.left = '';
+    list.style.top = '';
+    list.style.right = '';
+    list.style.bottom = '';
     wrapper.dataset.side = box && box.right + SUBMENU_WIDTH > windowWidth ? 'start' : 'end';
     placeListVertically();
   }
@@ -135,8 +147,30 @@ export function createSubmenuRow({ documentReference, createMenuItem, createIcon
     const shift = Math.max(0, Math.min(overflow, room));
     if (shift > 0) list.style.insetBlockStart = `${offset - shift}px`;
   }
+  function closeSiblingSubmenus() {
+    const siblings = [...(wrapper.parentNode?.children ?? [])];
+    for (const sibling of siblings) {
+      const isSubmenu = sibling !== wrapper && String(sibling.className ?? '').split(/\s+/).includes('crucible-studio-submenu');
+      if (!isSubmenu) continue;
+      sibling.dataset.open = 'false';
+      sibling.children?.[0]?.setAttribute?.('aria-expanded', 'false');
+    }
+  }
+  function watchParentPopover() {
+    if (watchedPopover) return;
+    const popover = wrapper.closest?.('[popover]');
+    if (!popover) return;
+    watchedPopover = popover;
+    popover.addEventListener('toggle', event => {
+      if (event.newState === 'closed') setOpen(false);
+    });
+  }
   function setOpen(open) {
-    if (open) placeList();
+    if (open) {
+      watchParentPopover();
+      closeSiblingSubmenus();
+      placeList();
+    }
     wrapper.dataset.open = open ? 'true' : 'false';
     trigger.setAttribute('aria-expanded', open ? 'true' : 'false');
   }
@@ -173,12 +207,15 @@ export function createSubmenuRow({ documentReference, createMenuItem, createIcon
   // A sibling submenu that holds the keyboard focus stays open through :focus-within, so the pointer takes the focus
   // with it and only the submenu under the pointer shows.
   wrapper.addEventListener('pointerenter', () => {
-    placeList();
+    setOpen(true);
     const focused = documentReference.activeElement;
     if (focused && !wrapper.contains(focused) && wrapper.parentNode?.contains(focused)) trigger.focus?.({ preventScroll: true });
   });
   wrapper.addEventListener('focusin', placeList);
-  wrapper.addEventListener('pointerleave', () => setOpen(false));
+  wrapper.addEventListener('pointerleave', event => {
+    if (event.relatedTarget && wrapper.contains(event.relatedTarget)) return;
+    setOpen(false);
+  });
   wrapper.append(trigger, list);
   return wrapper;
 }
