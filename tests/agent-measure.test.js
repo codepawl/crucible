@@ -43,7 +43,7 @@ test('distance gives centre distance and surface gap, and converts on request', 
   const toPoint = scene.inspect({ measure: { kind: 'distance', from: 'left', to: [0, 4, 0] } }).measure;
   assertClose(toPoint.centreDistance, 4);
   assertClose(toPoint.surfaceGap, 3.5);
-  assert.equal(toPoint.gapMethod, 'exact');
+  assert.equal(toPoint.gapExact, true);
 });
 
 test('angle is read at the middle point in degrees', () => {
@@ -63,4 +63,34 @@ test('a bad query says what failed and what to pass', () => {
   fails({ kind: 'angle', points: [[0, 0, 0]] }, /measure\.points: got .*three points/);
   fails({ kind: 'angle', points: [[1, 0, 0], [1, 0, 0], [0, 1, 0]] }, /measure\.points: .*middle point that differs/);
   assert.throws(() => measureQuery(null, []), /measure: got \[\]; expected an object such as/);
+});
+
+function sceneWithCrossedBeams(upperHeight) {
+  return createAgentScene({
+    format: 'crucible.scene', schemaVersion: 1,
+    geometries: [{ id: 'box', type: 'box', bevel: 0 }],
+    materials: [{ id: 'plain', color: [0.5, 0.5, 0.5] }],
+    nodes: [
+      { id: 'lower', geometry: 'box', material: 'plain', scale: [4, 0.2, 0.2] },
+      { id: 'upper', geometry: 'box', material: 'plain', scale: [0.2, 0.2, 4], translation: [0, upperHeight, 0], rotation: QUARTER_TURN_ABOUT_Z },
+    ],
+  });
+}
+
+test('the gap between crossed beams is the edge to edge gap, and 0 when they cross', () => {
+  const apart = sceneWithCrossedBeams(0.5).inspect({ measure: { kind: 'distance', from: 'lower', to: 'upper' } }).measure;
+  assertClose(apart.surfaceGap, 0.3);
+  assert.equal(apart.gapExact, true);
+  assertClose(apart.centreDistance, 0.5);
+  const crossing = sceneWithCrossedBeams(0.1).inspect({ measure: { kind: 'distance', from: 'lower', to: 'upper' } }).measure;
+  assert.equal(crossing.surfaceGap, 0);
+});
+
+test('distance between two points and an angle with a unit are checked', () => {
+  const scene = sceneWithBoxes();
+  const answer = scene.inspect({ measure: { kind: 'distance', from: [0, 0, 0], to: [3, 4, 0], unit: 'cm' } }).measure;
+  assertClose(answer.centreDistance, 5);
+  assertClose(answer.surfaceGap, 5);
+  assertClose(answer.converted.centreDistance, 500);
+  assert.throws(() => scene.inspect({ measure: { kind: 'angle', unit: 'mm', points: [[1, 0, 0], [0, 0, 0], [0, 1, 0]] } }), /measure\.unit: .*one of kind, points/);
 });

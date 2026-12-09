@@ -1,14 +1,16 @@
 // The measure option of scene_inspect: distance, angle and size answers in metres, read from the authored pose of the
 // scene. A rotated or parented part is measured along its own axes, so an agent never works from raw world bounds.
 // It loads on demand, so the scene entry does not carry it.
-import { createMeshQueryIndex } from './mesh-query.js';
+import { createMeshPairQuery, createMeshQueryIndex } from './mesh-query.js';
 import { invalidField } from './field-error.js';
 
 export const MEASURE_KINDS = ['distance', 'angle', 'size'];
 export const MEASURE_UNITS = Object.freeze({ m: 1, cm: 100, mm: 1000, in: 1 / 0.0254, ft: 1 / 0.3048 });
 
-const MEASURE_FIELDS = Object.freeze({ distance: ['kind', 'unit', 'from', 'to'], angle: ['kind', 'unit', 'points'], size: ['kind', 'unit', 'node'] });
+const MEASURE_FIELDS = Object.freeze({ distance: ['kind', 'unit', 'from', 'to'], angle: ['kind', 'points'], size: ['kind', 'unit', 'node'] });
 const MAXIMUM_SURFACE_VERTICES = 100_000;
+const MAXIMUM_EDGE_PAIRS = 4_000_000;
+const IDENTITY_MATRIX = Float64Array.of(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1);
 const EXAMPLES = Object.freeze({
   distance: '{ "kind": "distance", "from": "table", "to": [0, 1, 0] }',
   angle: '{ "kind": "angle", "points": [[1, 0, 0], [0, 0, 0], [0, 1, 0]] }',
@@ -79,17 +81,91 @@ function nearestVertexDistance(from, toIndex) {
   return best;
 }
 
-function surfaceGap(first, second, firstPoint, secondPoint) {
-  if (isPoint(firstPoint) && isPoint(secondPoint)) return Math.hypot(...firstPoint.map((value, axis) => value - secondPoint[axis]));
-  const firstIndex = !isPoint(firstPoint) && createMeshQueryIndex(worldTriangles(first));
-  const secondIndex = !isPoint(secondPoint) && createMeshQueryIndex(worldTriangles(second));
+function uniqueEdges(indices) {
+  const seen = new Set();
+  const edges = [];
+  for (let corner = 0; corner < indices.length; corner++) {
+    const start = indices[corner];
+    const end = indices[corner % 3 === 2 ? corner - 2 : corner + 1];
+    const key = Math.min(start, end) * 4294967296 + Math.max(start, end);
+    if (!seen.has(key)) {
+      seen.add(key);
+      edges.push(start, end);
+    }
+  }
+  return edges;
+}
+
+function dot(left, right) {
+  return left[0] * right[0] + left[1] * right[1] + left[2] * right[2];
+}
+
+function clampUnit(value) {
+  return Math.min(1, Math.max(0, value));
+}
+
+// Shortest distance between two segments, each given as two vertex numbers of its mesh.
+function segmentDistance(firstPositions, firstStart, firstEnd, secondPositions, secondStart, secondEnd) {
+  const axes = [0, 1, 2];
+  const startA = axes.map(axis => firstPositions[firstStart * 3 + axis]);
+  const directionA = axes.map(axis => firstPositions[firstEnd * 3 + axis] - startA[axis]);
+  const directionC = axes.map(axis => secondPositions[secondEnd * 3 + axis] - secondPositions[secondStart * 3 + axis]);
+  const offset = axes.map(axis => startA[axis] - secondPositions[secondStart * 3 + axis]);
+  const lengthA = dot(directionA, directionA);
+  const lengthC = dot(directionC, directionC);
+  const alignment = dot(directionA, directionC);
+  const projectionA = dot(directionA, offset);
+  const projectionC = dot(directionC, offset);
+  const denominator = lengthA * lengthC - alignment * alignment;
+  let along = denominator > 1e-12 * lengthA * lengthC ? clampUnit((alignment * projectionC - projectionA * lengthC) / denominator) : 0;
+  let across = lengthC > 0 ? (alignment * along + projectionC) / lengthC : 0;
+  if (across < 0 || across > 1) {
+    across = clampUnit(across);
+    along = lengthA > 0 ? clampUnit((alignment * across - projectionA) / lengthA) : 0;
+  }
+  return Math.hypot(...axes.map(axis => offset[axis] + directionA[axis] * along - directionC[axis] * across));
+}
+
+// Infinity when the edge pairs outnumber MAXIMUM_EDGE_PAIRS, so the caller knows the pass did not run.
+function nearestEdgeDistance(first, second) {
+  const firstEdges = uniqueEdges(first.indices);
+  const secondEdges = uniqueEdges(second.indices);
+  if ((firstEdges.length / 2) * (secondEdges.length / 2) > MAXIMUM_EDGE_PAIRS) return Infinity;
+  let best = Infinity;
+  for (let one = 0; one < firstEdges.length; one += 2) {
+    for (let other = 0; other < secondEdges.length; other += 2) {
+      best = Math.min(best, segmentDistance(first.positions, firstEdges[one], firstEdges[one + 1], second.positions, secondEdges[other], secondEdges[other + 1]));
+    }
+  }
+  return best;
+}
+
+function meshGap(first, second) {
+  const firstTriangles = worldTriangles(first);
+  const secondTriangles = worldTriangles(second);
+  const firstIndex = createMeshQueryIndex(firstTriangles);
+  const secondIndex = createMeshQueryIndex(secondTriangles);
   try {
-    if (isPoint(firstPoint)) return secondIndex.nearest(firstPoint).hit?.distance ?? Infinity;
-    if (isPoint(secondPoint)) return firstIndex.nearest(secondPoint).hit?.distance ?? Infinity;
-    return Math.min(nearestVertexDistance(worldTriangles(first), secondIndex), nearestVertexDistance(worldTriangles(second), firstIndex));
+    if (createMeshPairQuery(firstIndex, secondIndex).evaluate(IDENTITY_MATRIX, IDENTITY_MATRIX).kind === 'surface-intersection') return { gap: 0, exact: true };
+    const edgeGap = nearestEdgeDistance(firstTriangles, secondTriangles);
+    const vertexGap = Math.min(nearestVertexDistance(firstTriangles, secondIndex), nearestVertexDistance(secondTriangles, firstIndex));
+    const sampled = Math.max(firstTriangles.positions.length, secondTriangles.positions.length) / 3 > MAXIMUM_SURFACE_VERTICES;
+    return { gap: Math.min(edgeGap, vertexGap), exact: Number.isFinite(edgeGap) && !sampled };
   } finally {
-    firstIndex?.dispose?.();
-    secondIndex?.dispose?.();
+    firstIndex.dispose();
+    secondIndex.dispose();
+  }
+}
+
+// `exact` is false when a part is too large for the edge pass or the vertex sample, so the gap may read high.
+function surfaceGap(first, second, firstPoint, secondPoint) {
+  if (isPoint(firstPoint) && isPoint(secondPoint)) return { gap: Math.hypot(...firstPoint.map((value, axis) => value - secondPoint[axis])), exact: true };
+  if (!isPoint(firstPoint) && !isPoint(secondPoint)) return meshGap(first, second);
+  const index = createMeshQueryIndex(worldTriangles(isPoint(firstPoint) ? second : first));
+  try {
+    return { gap: index.nearest(isPoint(firstPoint) ? firstPoint : secondPoint).hit?.distance ?? Infinity, exact: true };
+  } finally {
+    index.dispose();
   }
 }
 
@@ -109,11 +185,11 @@ function distanceAnswer(scene, query) {
   const from = endpoint(scene, query.from, 'measure.from');
   const to = endpoint(scene, query.to, 'measure.to');
   const centreDistance = Math.hypot(...from.centre.map((value, axis) => value - to.centre[axis]));
-  const gap = surfaceGap(from.node, to.node, from.point, to.point);
+  const { gap, exact } = surfaceGap(from.node, to.node, from.point, to.point);
   const values = { centreDistance, surfaceGap: gap };
   return {
     kind: 'distance', unit: 'm', centreDistance: rounded(centreDistance), surfaceGap: rounded(gap),
-    gapMethod: from.node && to.node ? 'vertices to surface' : 'exact', from: roundedVector(from.centre), to: roundedVector(to.centre),
+    gapExact: exact, from: roundedVector(from.centre), to: roundedVector(to.centre),
     ...converted(query.unit, values),
   };
 }
