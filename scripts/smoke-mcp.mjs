@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { assertRendererMatchesBackend } from './smoke-renderer.mjs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { constants, setPriority } from 'node:os';
@@ -71,7 +72,7 @@ try {
   assert.equal(createdCounts.counts.parts, 19);
   assert.equal(createdCounts.counts.geometries, 7);
   assert.equal(created.revision, 1);
-  assert.match(created.render.graphics, backend === 'gpu' ? /NVIDIA/i : /SwiftShader/i);
+  assertRendererMatchesBackend(created.render.graphics, backend);
   const meshes = (await call('mesh_inspect', { sessionId })).structuredContent;
   assert.equal(meshes.meshes.length, 7);
   assert.ok(meshes.meshes.every(mesh => mesh.counts.faces > 0 && Array.isArray(mesh.problems)));
