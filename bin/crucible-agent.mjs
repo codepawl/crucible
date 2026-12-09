@@ -8,8 +8,10 @@ import {
   MANAGED_MODEL_ALIASES,
   MAX_FALLBACKS,
   VALID_API_FORMATS,
+  readProvidersConfig,
   resolveRouteChain,
   summarizeRoute,
+  withoutCredentialVariables,
 } from './crucible-ai-providers.mjs';
 import {
   VALID_EFFORT_LEVELS,
@@ -666,6 +668,9 @@ export async function runAgentSession(options, {
     ? await readPromptFromSource(options.promptFile, { stdin })
     : options.prompt;
   const toolSelection = buildEffectiveToolSpec(options);
+  const storedProviderProfiles = await readProvidersConfig(mergedStoreOptions)
+    .then(config => Object.values(config.providers))
+    .catch(() => []);
   const routePlan = await resolveRouteChain({
     provider: options.provider,
     model: options.model,
@@ -790,7 +795,8 @@ export async function runAgentSession(options, {
       audioDir: options.audio ?? undefined,
       memoryMiB: options.memory ?? undefined,
       gpuQueue: options.gpuQueue ?? undefined,
-      environment,
+      // The scene server and the browser it starts render scenes; model keys and the session token stay in this process.
+      environment: withoutCredentialVariables(environment, [...routePlan.routes, ...storedProviderProfiles]),
       ...mcpClientOptions,
     });
 

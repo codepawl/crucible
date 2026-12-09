@@ -1,6 +1,6 @@
 // Atomic local session storage for `crucible auth` and `crucible agent`.
 import { randomUUID } from 'node:crypto';
-import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
@@ -28,8 +28,25 @@ export function resolveAuthStorePath(options = {}) {
   return join(resolveConfigDirectory(options), 'auth.json');
 }
 
+// A session file that other accounts on the machine can read (restored from a backup, copied, or written under a loose
+// umask by an older version) is closed to the owner again before its tokens are used.
+async function restrictToOwner(storePath, platform) {
+  if (platform === 'win32') {
+    return;
+  }
+  try {
+    const { mode } = await stat(storePath);
+    if ((mode & 0o077) !== 0) {
+      await chmod(storePath, 0o600);
+    }
+  } catch {
+    // A missing file is reported by the read that follows.
+  }
+}
+
 export async function readAuthSession(options = {}) {
   const storePath = resolveAuthStorePath(options);
+  await restrictToOwner(storePath, options.platform ?? process.platform);
   let rawText;
   try {
     rawText = await readFile(storePath, 'utf8');

@@ -11,6 +11,9 @@ export const OAUTH_CLIENT_ID = 'crucible-studio';
 export const REFRESH_MARGIN_MS = 60 * 1000;
 const LOGIN_TIMEOUT_MS = 5 * 60 * 1000;
 const DISCOVERY_TIMEOUT_MS = 5 * 1000;
+const TOKEN_REQUEST_TIMEOUT_MS = 30 * 1000;
+const USAGE_REQUEST_TIMEOUT_MS = 15 * 1000;
+const REVOCATION_TIMEOUT_MS = 5 * 1000;
 
 export const AUTH_USAGE = `Usage: crucible auth login [--no-browser]
        crucible auth status [--json]
@@ -75,11 +78,34 @@ function constantTimeStringEqual(first, second) {
   return timingSafeEqual(firstBytes, secondBytes);
 }
 
+class OAuthMetadataError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'OAuthMetadataError';
+  }
+}
+
+// The code, the PKCE verifier and the refresh token go to these endpoints, so each one must stay on the issuer's origin.
+function requireIssuerOrigin(endpoint, issuer, fieldName) {
+  let normalized;
+  try {
+    normalized = normalizeEndpointUrl(endpoint, fieldName);
+  } catch (error) {
+    throw new OAuthMetadataError(`OAuth metadata ${error.message}`);
+  }
+  const issuerOrigin = new URL(issuer).origin;
+  if (new URL(normalized).origin !== issuerOrigin) {
+    throw new OAuthMetadataError(`OAuth metadata ${fieldName} "${endpoint}" is not on the issuer origin "${issuerOrigin}".`);
+  }
+  return endpoint;
+}
+
 export async function discoverOAuthEndpoints(issuer, { fetchImplementation = fetch } = {}) {
   const fallback = {
     issuer,
     authorizationEndpoint: `${issuer}/oauth2/authorize`,
     tokenEndpoint: `${issuer}/oauth2/token`,
+    revocationEndpoint: null,
     issRequired: false,
   };
   const candidates = [
@@ -90,6 +116,7 @@ export async function discoverOAuthEndpoints(issuer, { fetchImplementation = fet
     try {
       const response = await fetchImplementation(metadataUrl, {
         headers: { accept: 'application/json' },
+        redirect: 'error',
         signal: AbortSignal.timeout(DISCOVERY_TIMEOUT_MS),
       });
       if (!response.ok) {
@@ -98,17 +125,20 @@ export async function discoverOAuthEndpoints(issuer, { fetchImplementation = fet
       const metadata = await response.json();
       if (typeof metadata?.authorization_endpoint === 'string' && typeof metadata?.token_endpoint === 'string') {
         if (typeof metadata.issuer === 'string' && metadata.issuer.replace(/\/+$/, '') !== issuer) {
-          throw new Error(`OAuth metadata issuer "${metadata.issuer}" does not match expected "${issuer}".`);
+          throw new OAuthMetadataError(`OAuth metadata issuer "${metadata.issuer}" does not match expected "${issuer}".`);
         }
         return {
           issuer,
-          authorizationEndpoint: metadata.authorization_endpoint,
-          tokenEndpoint: metadata.token_endpoint,
+          authorizationEndpoint: requireIssuerOrigin(metadata.authorization_endpoint, issuer, 'authorization_endpoint'),
+          tokenEndpoint: requireIssuerOrigin(metadata.token_endpoint, issuer, 'token_endpoint'),
+          revocationEndpoint: typeof metadata.revocation_endpoint === 'string'
+            ? requireIssuerOrigin(metadata.revocation_endpoint, issuer, 'revocation_endpoint')
+            : null,
           issRequired: metadata.authorization_response_iss_parameter_supported === true,
         };
       }
     } catch (error) {
-      if (error.message?.includes('does not match expected')) {
+      if (error instanceof OAuthMetadataError) {
         throw error;
       }
     }
@@ -177,6 +207,8 @@ async function exchangeToken(tokenEndpoint, parameters, { fetchImplementation = 
       accept: 'application/json',
     },
     body: new URLSearchParams(parameters).toString(),
+    redirect: 'error',
+    signal: AbortSignal.timeout(TOKEN_REQUEST_TIMEOUT_MS),
   });
   if (!response.ok) {
     const payload = await readErrorPayload(response);
@@ -245,12 +277,27 @@ export async function loginWithOAuth({
       response.end('Not found');
       return;
     }
+    // A page on another origin can reach this port through a DNS name it controls; only the loopback names are served.
+    const { port } = server.address();
+    const hostHeader = request.headers.host;
+    if (hostHeader !== `127.0.0.1:${port}` && hostHeader !== `localhost:${port}`) {
+      response.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' });
+      response.end('Bad request');
+      return;
+    }
     if (settled) {
       response.writeHead(409, { 'content-type': 'text/html; charset=utf-8' });
       response.end(callbackHtml('Sign-in already handled', 'Return to your terminal.'));
       return;
     }
     const parameters = requestUrl.searchParams;
+    // Only the browser tab that holds this run's state may end the sign-in. Any other request, such as a local page
+    // probing ports, is answered and ignored, so it cannot cancel a sign-in that is still in progress.
+    if (!constantTimeStringEqual(parameters.get('state'), state)) {
+      response.writeHead(400, { 'content-type': 'text/html; charset=utf-8' });
+      response.end(callbackHtml('Sign-in rejected', 'The callback state did not match. Run crucible auth login again.'));
+      return;
+    }
     const oauthError = parameters.get('error');
     if (oauthError) {
       const description = parameters.get('error_description');
@@ -259,14 +306,6 @@ export async function loginWithOAuth({
       response.writeHead(400, { 'content-type': 'text/html; charset=utf-8' });
       response.end(callbackHtml('Sign-in failed', message));
       rejectCallback(new Error(`Sign-in failed (${message}).`));
-      return;
-    }
-    const callbackState = parameters.get('state');
-    if (!constantTimeStringEqual(callbackState, state)) {
-      settled = true;
-      response.writeHead(400, { 'content-type': 'text/html; charset=utf-8' });
-      response.end(callbackHtml('Sign-in rejected', 'The callback state did not match. Run crucible auth login again.'));
-      rejectCallback(new Error('OAuth callback state did not match.'));
       return;
     }
     const hasIssuerParam = parameters.has('iss');
@@ -369,6 +408,10 @@ export async function getValidAccessToken({
   if (!session || typeof session.accessToken !== 'string' || !session.accessToken) {
     return null;
   }
+  // The stored token was issued for one proxy; an override that names another host must not receive it.
+  if (typeof session.proxyUrl === 'string' && session.proxyUrl && session.proxyUrl !== proxyUrl) {
+    throw new AuthExpiredError(`Your Crucible session was issued for ${session.proxyUrl}, not ${proxyUrl}. Unset CRUCIBLE_AGENT_PROXY, or run \`crucible auth login\` to sign in for this proxy.`);
+  }
   const isFresh = typeof session.expiresAt === 'number' && now() + REFRESH_MARGIN_MS < session.expiresAt;
   if (!forceRefresh && isFresh) {
     return { token: session.accessToken, source: 'store', proxyUrl, session };
@@ -407,6 +450,47 @@ export async function getValidAccessToken({
   }
 }
 
+/**
+ * Asks the issuer to revoke the stored refresh token (RFC 7009) so a copy of auth.json stops working after sign-out.
+ * Best effort: returns false when the issuer offers no revocation endpoint or cannot be reached; the local file is
+ * removed either way. The token goes only to the configured issuer, never to one the stored file names.
+ */
+export async function revokeStoredSession({ environment = process.env, storeOptions = {}, fetchImplementation = fetch } = {}) {
+  let session;
+  try {
+    session = await readAuthSession({ environment, ...storeOptions });
+  } catch {
+    return false;
+  }
+  if (!session || typeof session.refreshToken !== 'string' || !session.refreshToken) {
+    return false;
+  }
+  try {
+    const { issuer } = resolveAuthEndpoints({ environment });
+    if (session.issuer !== issuer) {
+      return false;
+    }
+    const endpoints = await discoverOAuthEndpoints(issuer, { fetchImplementation });
+    if (!endpoints.revocationEndpoint) {
+      return false;
+    }
+    const response = await fetchImplementation(endpoints.revocationEndpoint, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
+      body: new URLSearchParams({
+        token: session.refreshToken,
+        token_type_hint: 'refresh_token',
+        client_id: OAUTH_CLIENT_ID,
+      }).toString(),
+      redirect: 'error',
+      signal: AbortSignal.timeout(REVOCATION_TIMEOUT_MS),
+    });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
 export async function fetchUsage({ proxyUrl, token, fetchImplementation = fetch }) {
   const response = await fetchImplementation(`${proxyUrl}/v1/usage`, {
     method: 'GET',
@@ -414,6 +498,8 @@ export async function fetchUsage({ proxyUrl, token, fetchImplementation = fetch 
       authorization: `Bearer ${token}`,
       accept: 'application/json',
     },
+    redirect: 'error',
+    signal: AbortSignal.timeout(USAGE_REQUEST_TIMEOUT_MS),
   });
   if (!response.ok) {
     const payload = await readErrorPayload(response);
@@ -510,6 +596,7 @@ export async function runAuthCommand(argumentList, {
     }
 
     if (parsed.subcommand === 'logout') {
+      await revokeStoredSession({ environment, storeOptions: mergedStoreOptions, fetchImplementation });
       await clearAuthSession(mergedStoreOptions);
       log('Signed out of Crucible.');
       return 0;

@@ -493,6 +493,10 @@ export function normalizeOpenAiResponse(payload) {
   };
 }
 
+// Every request here carries a key or a session token, and a redirect would replay custom credential headers to the
+// host it names, so each fetch passes `redirect: 'error'`.
+const MAX_ERROR_MESSAGE_LENGTH = 300;
+
 async function readErrorPayload(response) {
   const rawText = await response.text().catch(() => '');
   if (!rawText) {
@@ -501,9 +505,10 @@ async function readErrorPayload(response) {
   try {
     const parsed = JSON.parse(rawText);
     const message = parsed?.error?.message ?? parsed?.message ?? parsed?.error ?? `HTTP ${response.status}`;
-    return { message: typeof message === 'string' ? message : JSON.stringify(message), payload: parsed };
+    const messageText = typeof message === 'string' ? message : JSON.stringify(message);
+    return { message: messageText.slice(0, MAX_ERROR_MESSAGE_LENGTH), payload: parsed };
   } catch {
-    return { message: rawText.slice(0, 300), payload: null };
+    return { message: rawText.slice(0, MAX_ERROR_MESSAGE_LENGTH), payload: null };
   }
 }
 
@@ -594,6 +599,7 @@ export async function fetchProviderModels(route, {
           authorization: `Bearer ${tokenResult.token}`,
           accept: 'application/json',
         },
+        redirect: 'error',
         signal: AbortSignal.timeout(10 * 1000),
       });
       if (!response.ok) {
@@ -637,6 +643,7 @@ export async function fetchProviderModels(route, {
   const response = await fetchImplementation(`${route.baseUrl}/models`, {
     method: 'GET',
     headers,
+    redirect: 'error',
     signal: AbortSignal.timeout(15 * 1000),
   });
   if (!response.ok) {
@@ -1088,6 +1095,7 @@ async function sendManagedProxyRequest({
       'x-crucible-run-id': runId,
     },
     body: JSON.stringify(requestBody),
+    redirect: 'error',
     signal: combineAbortSignals(signal, timeoutMs),
   });
 
@@ -1199,6 +1207,7 @@ async function sendDirectAnthropicRequest({
       messages,
       ...(stream ? { stream: true } : {}),
     }),
+    redirect: 'error',
     signal: combineAbortSignals(signal, timeoutMs),
   });
   if (!response.ok) {
@@ -1270,6 +1279,7 @@ async function sendOpenAiRequest({
       method: 'POST',
       headers,
       body: JSON.stringify(body),
+      redirect: 'error',
       signal: combineAbortSignals(signal, timeoutMs),
     });
   };

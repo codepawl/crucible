@@ -9,9 +9,9 @@ Every scene edit writes an updated recipe JSON file to disk.
 1. Run `npx crucible auth login` to open your browser and sign in for 250 free credits, with no card needed.
 2. Run `npx crucible auth login --no-browser` on a headless machine to print the sign-in URL instead of opening a browser.
 3. Run `npx crucible auth status` to print your remaining credits and account URL (`https://accounts.codepawl.com/account`).
-4. Run `npx crucible auth logout` to remove the saved local session.
+4. Run `npx crucible auth logout` to sign out: it asks the accounts server to revoke the saved session, then removes it from this machine.
 
-The CLI stores your session in `auth.json` inside `CRUCIBLE_CONFIG_DIR`, `%APPDATA%\crucible` on Windows, or `$XDG_CONFIG_HOME/crucible` on Linux and macOS.
+The CLI stores your session in `auth.json` inside `CRUCIBLE_CONFIG_DIR`, `%APPDATA%\crucible` on Windows, or `$XDG_CONFIG_HOME/crucible` on Linux and macOS. Only your own account can read the file. A session is used only with the proxy it was issued for: if `CRUCIBLE_AGENT_PROXY` names another host, the CLI asks you to sign in again instead of sending the token there.
 On POSIX systems, the directory uses mode `0700` and the file uses mode `0600`.
 For headless CI, set `CRUCIBLE_AGENT_TOKEN` instead of signing in with a browser.
 To connect your own external agent without signing in, use [crucible-mcp](mcp.md).
@@ -49,6 +49,9 @@ npx crucible providers test --all
 # Export and import secret-free portable routing profiles
 npx crucible providers export --out team-routing.json
 npx crucible providers import team-routing.json
+# The import prints the host each provider sends to and which key it uses. It leaves your default provider alone;
+# add --set-default to take the bundle's default too.
+npx crucible providers import team-routing.json --set-default
 
 # Run with automatic failover and attribution headers, or preview resolution via --dry-run
 npx crucible agent "Create a faceted crystal pedestal" --provider openrouter --fallback groq:llama-3.3-70b-versatile --dry-run

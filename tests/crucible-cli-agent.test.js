@@ -1472,3 +1472,39 @@ test('crucible agent accumulates gateway-reported usage.cost into summary costUs
     await rm(temporaryDirectory, { recursive: true, force: true });
   }
 });
+
+test('crucible agent starts the scene server without model keys or the session token', async () => {
+  const temporaryDirectory = await mkdtemp(join(tmpdir(), 'crucible-agent-server-env-'));
+  try {
+    let serverEnvironment = null;
+    writeFileSync(join(temporaryDirectory, 'providers.json'), JSON.stringify({
+      version: 1,
+      defaultProvider: 'crucible',
+      providers: { parked: { baseUrl: 'https://parked.example.test/v1', format: 'openai', apiKeyEnv: 'PARKED_API_KEY', defaultModel: 'm' } },
+    }));
+    const exitCode = await runAgentCommand(
+      ['Make a cube', '--base-url', 'http://127.0.0.1:9/v1', '--api-key-env', 'GATEWAY_API_KEY', '--model', 'm', '--out', join(temporaryDirectory, 'out.json')],
+      {
+        environment: {
+          CRUCIBLE_CONFIG_DIR: temporaryDirectory,
+          KEEP_ME: '1',
+          GATEWAY_API_KEY: 'gateway-key',
+          PARKED_API_KEY: 'key of a saved provider this run does not use',
+          OPENAI_API_KEY: 'openai-key',
+          CRUCIBLE_AI_API_KEY: 'global-key',
+          CRUCIBLE_AGENT_TOKEN: 'session-token',
+        },
+        log: () => {},
+        error: () => {},
+        createMcpClient: async options => {
+          serverEnvironment = options.environment;
+          throw new Error('stop before any model request');
+        },
+      },
+    );
+    assert.equal(exitCode, 1);
+    assert.deepEqual(serverEnvironment, { CRUCIBLE_CONFIG_DIR: temporaryDirectory, KEEP_ME: '1' });
+  } finally {
+    await rm(temporaryDirectory, { recursive: true, force: true });
+  }
+});

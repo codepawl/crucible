@@ -1,0 +1,2 @@
+- `crucible auth` and `crucible agent` keep your session and model keys closer: sign-out revokes the session, a shared provider bundle can no longer point a built-in key at another host, and keyed requests refuse redirects (#ISSUE)
+- Breaking: `crucible providers import` leaves your default provider alone and prints where each imported provider sends its key; pass `--set-default` to take the default of the bundle (#ISSUE)

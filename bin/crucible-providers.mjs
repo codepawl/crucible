@@ -30,7 +30,7 @@ export const PROVIDERS_USAGE = `Usage: crucible providers list [--json]
        crucible providers models [<name>] [--free] [--json]
        crucible providers test [<name> | --all] [--model <id>] [--json]
        crucible providers export [--out <file>] [--include-built-in] [--json]
-       crucible providers import <file> [--overwrite] [--no-default] [--json]`;
+       crucible providers import <file> [--overwrite] [--set-default] [--json]`;
 
 const VALUE_FLAGS = new Set([
   '--base-url',
@@ -72,7 +72,7 @@ export function parseProvidersArguments(argumentList) {
     all: false,
     includeBuiltIn: false,
     overwrite: false,
-    applyDefault: true,
+    applyDefault: false,
     out: null,
     defaultFlag: false,
     attribution: false,
@@ -106,6 +106,11 @@ export function parseProvidersArguments(argumentList) {
       options.overwrite = true;
       continue;
     }
+    if (subcommand === 'import' && argument === '--set-default') {
+      options.applyDefault = true;
+      continue;
+    }
+    // Kept so older commands still run: leaving the default alone is what import does now.
     if (subcommand === 'import' && argument === '--no-default') {
       options.applyDefault = false;
       continue;
@@ -647,6 +652,12 @@ export async function runProvidersCommand(argumentList, {
         log(
           `Imported routing bundle: added ${result.added.length}, updated ${result.updated.length}, skipped ${result.skipped.length}. Default provider: ${result.defaultProvider}.`,
         );
+        for (const source of result.keySources) {
+          log(`  ${source.name} sends requests to ${source.origin} with ${source.apiKeyEnv ? `the key in ${source.apiKeyEnv}` : 'no key'}.`);
+        }
+        if (!options.applyDefault && result.offeredDefaultProvider && result.offeredDefaultProvider !== result.defaultProvider) {
+          log(`  The bundle suggests "${result.offeredDefaultProvider}" as default. Check the host above, then run "crucible providers default ${result.offeredDefaultProvider}" to use it.`);
+        }
       }
       return 0;
     }
