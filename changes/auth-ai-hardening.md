@@ -9,3 +9,4 @@
 - Every MCP tool call is refused before any scene code runs when its arguments nest deeper than 64 levels or hold more than 2 million values or 64 MiB of text (#ISSUE)
 - A pack or image sequence in a folder that sits behind a link, such as the macOS temp folder, loads instead of failing with "Asset must remain inside its configured directory" (#ISSUE)
 - Every open JSON field in the MCP tool schemas now has its own bound (32 levels, 250,000 values, 4 MiB of text), refused by the schema with a message that says what to send instead; the JSON schema clients read is unchanged (#ISSUE)
+- `--warm-preview on` no longer delays the tool list: the browser start waited in front of the answer for about a tenth of a second and now starts just after it (#ISSUE)

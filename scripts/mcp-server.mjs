@@ -1329,6 +1329,8 @@ function jsonResult(value) {
   return { content: [{ type: 'text', text: JSON.stringify(value) }], structuredContent: value };
 }
 
+const TOOLS_LISTED_CALLBACK_DELAY_MS = 25;
+
 export function createAgentMcpServer(runtime, { version = packageMetadata.version, branches = true, relations = true, findings = true, schemaCompat = 'auto', tools: selectedTools, callLogPath = readEnvironmentVariable(CALL_LOG_ENVIRONMENT_VARIABLE), updateAvailable = () => null, setupHealth = () => runtime.setupHealth?.() ?? null, onLifecycleEvent = null, onToolsListed = null } = {}) {
   if (!SCHEMA_COMPAT_PROFILES.includes(schemaCompat)) {
     throw new Error(`--schema-compat must be ${SCHEMA_COMPAT_PROFILES.join(', ')}, got "${schemaCompat}".`);
@@ -1547,8 +1549,10 @@ export function createAgentMcpServer(runtime, { version = packageMetadata.versio
   const defaultListToolsHandler = server.server._requestHandlers.get('tools/list');
   server.server.setRequestHandler('tools/list', async (request, extra) => {
     const listed = await defaultListToolsHandler(request, extra);
-    // Scheduled behind the answer, so work started here never delays the list a client waits for.
-    if (onToolsListed) setImmediate(onToolsListed);
+    // Scheduled behind the answer, so work started here never delays the list a client waits for. A timer and not
+    // setImmediate: the answer leaves through the transport a few turns of the loop later, and starting a browser
+    // blocks the loop for about a tenth of a second, which setImmediate put in front of the answer (measured).
+    if (onToolsListed) setTimeout(onToolsListed, TOOLS_LISTED_CALLBACK_DELAY_MS).unref();
     const activeProfile = schemaCompat === 'auto'
       ? detectSchemaCompatProfile(server.server.getClientVersion()?.name)
       : schemaCompat;

@@ -151,6 +151,10 @@ test('onToolsListed runs after tools/list answers, once per listing', async cont
   assert.equal(listedCount, 0, 'nothing starts before a client lists the tools');
   const listed = await client.listTools();
   assert.ok(listed.tools.length > 0);
-  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(listedCount, 0, 'the list has answered and the callback has not run yet, so it cannot have delayed the answer');
+  await new Promise(resolve => setTimeout(resolve, 150));
   assert.equal(listedCount, 1);
+  await client.listTools();
+  await new Promise(resolve => setTimeout(resolve, 150));
+  assert.equal(listedCount, 2, 'once per listing');
 });
