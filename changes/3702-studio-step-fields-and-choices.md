@@ -1,1 +1,0 @@
-- The snap steps in the transform bar and in Settings are now one shared field that you type, drag or step with its arrows instead of picking presets, Settings shows its on and off settings as switches, and dropdowns open as a themed list. (#3702)

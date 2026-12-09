@@ -1,1 +1,0 @@
-- Axis views (Front, Back, Right, Left, Top) draw orthographic for the viewport only, a plain drag pans in the view plane, Alt+drag orbits out, and the chip names the view. (#3702)

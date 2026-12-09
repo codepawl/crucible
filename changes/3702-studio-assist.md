@@ -1,1 +1,0 @@
-- Studio's controller can show a change without keeping it (`tryChange`, `endTrial`) and keep one as a single named History step (`changeAsStep`); an agent edit lands as one step named after the agent. (#3702)

@@ -1,3 +1,0 @@
-- entry:line-art: the hatch shader and its validation are one opt-in feature of the line art addon, loaded only with lines
-- scene:agent-scene+lazy: the lazy line art chunk carries the hatch code
-- goal:agent-scene: the scene_capabilities text names the new hatch field (44 bytes gzip)

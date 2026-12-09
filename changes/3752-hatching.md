@@ -1,1 +1,0 @@
-- `environment.lines.hatch` draws pen hatching in the dark parts of a lit surface, with `density`, `angle`, `width`, `cross` and `threshold`, and a scene without it renders as before (#3752)

@@ -1,2 +1,2 @@
 // Kept as a literal so bundles do not carry all of package.json. tests/version.test.js keeps it in step.
-export const VERSION = '0.26.0';
+export const VERSION = '0.27.0';

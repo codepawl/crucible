@@ -1,1 +1,0 @@
-- `scene_render_submit` writes `jpeg` and `webp` stills with a bounded `imageQuality` (1 to 100), encoded by the browser with no new dependency (#3752)

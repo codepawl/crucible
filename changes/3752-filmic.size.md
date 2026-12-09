@@ -1,5 +1,0 @@
-- entry:view-transform: the 49-sample Filmic table and its channel function, shared by the path tracer and the tests (+395 B gzip)
-- entry:view-transform-shader: the Filmic GLSL with the same table, loaded only for a scene that asks for a view transform (+481 B gzip)
-- scene:agent-scene+lazy: the two entries above and the WebGPU Filmic shader (+616 B gzip)
-- scene:agent-scene: the name `filmic` in the transform list, its capability text and the module marker (+27 B gzip in the core)
-- goal:agent-scene: the filmic name, its capability line and its module marker add 27 B gzip to a core that is over its goal; the curve itself loads lazily
