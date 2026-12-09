@@ -3210,7 +3210,7 @@ test('Settings change the snap, the handles and what the viewport shows, and are
     readoutVisible: false,
     viewWidgetVisible: false,
     agentCursorVisible: true,
-    aiBubbleOnSelect: true,
+    aiBubbleOnSelect: false,
     aiAutoAttachSelection: true,
     aiPanelCollapsedOnStart: false,
     aiBubblePosition: 'selection',

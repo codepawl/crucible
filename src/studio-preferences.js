@@ -150,7 +150,7 @@ export const STUDIO_PREFERENCE_DEFAULTS = Object.freeze({
   readoutVisible: true,
   viewWidgetVisible: true,
   agentCursorVisible: true,
-  aiBubbleOnSelect: true,
+  aiBubbleOnSelect: false,
   aiAutoAttachSelection: true,
   aiPanelCollapsedOnStart: false,
   aiBubblePosition: 'selection',

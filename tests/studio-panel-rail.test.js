@@ -147,4 +147,7 @@ test('folded rails drop outer boxes and active tab background fill (#3793)', () 
   assert.match(styles, /\[data-panel-railed="true"\] \.crucible-studio-side > \.crucible-studio-inspector \{[^}]*background:\s*transparent;\s*border:\s*0;/);
   assert.match(styles, /\[data-panel-railed="true"\] \.crucible-studio-inspector \.crucible-studio-tablist > button\[aria-selected="true"\] \{[^}]*color:\s*var\(--studio-muted\);\s*background:\s*transparent;/);
   assert.match(STUDIO_CSS, /\.crucible-studio\[data-floating="false"\]:not\(\[data-compact="true"\]\) \.crucible-studio-status \{[^}]*max-inline-size:\s*min\(460px,\s*calc\(100%\s*-\s*2 \* var\(--studio-edge\)\)\);/);
+  assert.match(STUDIO_CSS, /--studio-rail-gap:\s*var\(--studio-space-8\);/);
+  assert.match(STUDIO_CSS, /\.crucible-studio-tablist button,\s*\.crucible-studio-workspaces button/);
+  assert.match(styles, /gap:\s*var\(--studio-rail-gap,\s*8px\)/);
 });

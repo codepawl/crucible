@@ -149,20 +149,28 @@ test('without agentContext.ask no Quick AI Bubble is mounted', testContext => {
   noop.dispose();
 });
 
-test('Quick AI Bubble appears on selection, triggers Edit with AI / Material / Refine, and respects preferences and gizmo drag', testContext => {
+test('Quick AI Bubble stays hidden on default selection, and when opted in triggers Edit with AI / Material / Refine', testContext => {
   const asked = [];
   const ui = mountWithHost(testContext, {
     selectionChanged() {},
     ask: request => asked.push(request),
   });
 
+  // Default preference keeps plain selection silent (no auto popup)
+  ui.controller.selectNode('hero');
+  const bubble = ui.bubble();
+  assert.equal(bubble.hidden, true);
+
+  // Explicit opt-in enables the floating quick bubble
+  ui.studio.setPreference('aiBubbleOnSelect', true);
+  assert.equal(bubble.hidden, false);
+
   // No selection -> hidden
   ui.controller.selectNode(null);
-  assert.equal(ui.bubble().hidden, true);
+  assert.equal(bubble.hidden, true);
 
   // Node selected -> visible with label and sparkle icon
   ui.controller.selectNode('hero');
-  const bubble = ui.bubble();
   assert.equal(bubble.hidden, false);
   assert.ok(bubble.querySelector('svg'));
   assert.equal(bubble.querySelector('.crucible-studio-ai-bubble-label').textContent, 'Hero crate');

@@ -30,19 +30,19 @@ ${DOCKED}[data-left-panel-railed="true"] .crucible-studio-side-left > .crucible-
   flex: 0 0 auto;
   flex-direction: column;
   align-items: center;
-  gap: 2px;
-  padding: 4px 0;
+  gap: var(--studio-rail-gap, 8px);
+  padding: var(--studio-space-4) 0;
 }
-/* A folded column is a quiet strip of small icons on the shell colour, with no box or active fill drawn round them. Both sides
-   draw their icons alike: the right strip's tab icons take the size and colour of the left strip's card icons. */
+/* A folded column shares the open tab strip's button sizing, gap, and hover tokens with no outer box or sticky active fill. */
 ${DOCKED}[data-panel-railed="true"] .crucible-studio-panel-rail > button,
 ${DOCKED}[data-left-panel-railed="true"] .crucible-studio-panel-rail > button,
 ${DOCKED}[data-panel-railed="true"] .crucible-studio-inspector .crucible-studio-tablist > button {
-  inline-size: 28px;
-  min-inline-size: 28px;
-  block-size: 28px;
-  min-block-size: 28px;
+  inline-size: var(--studio-rail-btn, 28px);
+  min-inline-size: var(--studio-rail-btn, 28px);
+  block-size: var(--studio-rail-btn, 28px);
+  min-block-size: var(--studio-rail-btn, 28px);
   padding: 0;
+  border-radius: var(--studio-radius-control, 8px);
   color: var(--studio-muted);
 }
 ${DOCKED}[data-panel-railed="true"] .crucible-studio-inspector .crucible-studio-tablist > button[aria-selected="true"] {
@@ -54,7 +54,7 @@ ${DOCKED}[data-panel-railed="true"] .crucible-studio-inspector .crucible-studio-
   ${DOCKED}[data-left-panel-railed="true"] .crucible-studio-panel-rail > button:hover,
   ${DOCKED}[data-panel-railed="true"] .crucible-studio-inspector .crucible-studio-tablist > button:hover {
     color: var(--studio-text);
-    background: color-mix(in srgb, var(--studio-text) 8%, transparent);
+    background: var(--studio-tab-hover, color-mix(in srgb, var(--studio-text) 8%, transparent));
   }
 }
 ${DOCKED}[data-panel-railed="true"] .crucible-studio-side > .crucible-studio-inspector {
