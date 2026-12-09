@@ -4,6 +4,7 @@ import test from 'node:test';
 import { agentSceneModule } from '../src/agent-scene-modules.js';
 import { createStudio } from '../src/studio.js';
 import { STUDIO_ICON_PATHS } from '../src/studio-icons.js';
+import { registeredStudioStyles } from '../src/studio-registry.js';
 import { createFakeRenderer, installStudioDom } from './support/studio-dom.mjs';
 
 const FOAM_FRAGMENT = 'vec4 userPass(vec2 uv) { return texture(sceneColor, uv) * strength; }';
@@ -295,4 +296,11 @@ test('an object ID render that throws never pauses the picture: the object passe
   const framesBefore = ui.renderer.frames.length;
   ui.studio.renderNow();
   assert.equal(ui.renderer.frames.length, framesBefore + 1, 'one frame, with no object ID render tried again');
+});
+
+test('Effects post-stage and Material PBR disclosures left-align their chevron and title (#3795)', () => {
+  const styles = registeredStudioStyles();
+  assert.match(styles, /\.crucible-studio button\.crucible-studio-post-card-toggle \{[^}]*display:\s*grid;\s*grid-template-columns:\s*14px 14px minmax\(0, 1fr\);[^}]*justify-items:\s*start;/);
+  assert.match(styles, /\.crucible-studio button\.crucible-studio-pbr-group-title \{[^}]*display:\s*grid;\s*grid-template-columns:\s*14px 14px minmax\(0, 1fr\);[^}]*justify-items:\s*start;/);
+  assert.match(styles, /\.crucible-studio button\.crucible-studio-pbr-lobe-title \{[^}]*display:\s*grid;\s*grid-template-columns:\s*14px 14px minmax\(0, 1fr\);[^}]*justify-items:\s*start;/);
 });

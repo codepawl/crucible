@@ -62,9 +62,12 @@ registerStudioStyle(`
   gap: var(--studio-space-8);
 }
 .crucible-studio button.crucible-studio-post-card-toggle {
-  display: flex;
+  display: grid;
+  grid-template-columns: 14px 14px minmax(0, 1fr);
   flex: 1 1 auto;
   align-items: center;
+  justify-content: stretch;
+  justify-items: start;
   gap: var(--studio-space-4);
   min-inline-size: 0;
   min-block-size: 24px;
