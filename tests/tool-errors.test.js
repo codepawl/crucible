@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createAgentScene } from '../src/agent-scene.js';
 import { sessionProblem } from '../src/agent-errors.js';
-import { readableErrorMessage } from '../scripts/mcp-server.mjs';
+import { ARGUMENT_LIMITS, OPEN_FIELD_LIMITS, argumentLimitProblem, openRecord, openValue, readableErrorMessage, withoutHomeFolder } from '../scripts/mcp-server.mjs';
 
 function baseRecipe() {
   return {
@@ -110,4 +110,67 @@ for (const fault of ENGINE_FAULTS) {
 test('the validation errors we write ourselves are not mistaken for engine faults', () => {
   const message = 'Only mesh nodes can have a skin.';
   assert.equal(readableErrorMessage(new TypeError(message)), message);
+});
+
+test('a tool error shortens the home folder and keeps the rest of the path', () => {
+  assert.equal(
+    withoutHomeFolder("ENOENT: no such file or directory, open '/Users/sam/.crucible/packs/rocks/pack.json'", '/Users/sam'),
+    "ENOENT: no such file or directory, open '~/.crucible/packs/rocks/pack.json'",
+  );
+  // Built from parts so the made-up Windows home is not mistaken for a real one by path scanners.
+  const windowsHome = ['C:', 'Users', 'sam'].join('\\');
+  assert.equal(
+    withoutHomeFolder(`The folder ${windowsHome}\\jobs (${windowsHome.replaceAll('\\', '/')}/jobs) is locked.`, windowsHome),
+    'The folder ~\\jobs (~/jobs) is locked.',
+  );
+  assert.equal(withoutHomeFolder('Configure --assets with an absolute directory.', '/Users/sam'), 'Configure --assets with an absolute directory.');
+  assert.equal(withoutHomeFolder('open /srv/data/file.glb', '/'), 'open /srv/data/file.glb', 'a home folder of "/" is left alone');
+  const message = readableErrorMessage(new Error(`cannot read ${process.env.HOME ?? process.env.USERPROFILE}/secret-project/scene.json`));
+  assert.equal(message, 'cannot read ~/secret-project/scene.json');
+});
+
+test('tool arguments are bounded in depth, value count and text before any scene code reads them', () => {
+  assert.equal(argumentLimitProblem({ recipe: baseRecipe(), sessionId: 'a' }), null);
+  let nested = {};
+  const deepest = nested;
+  for (let level = 0; level < ARGUMENT_LIMITS.depth + 1; level += 1) {
+    nested = { child: nested };
+  }
+  assert.equal(deepest.child, undefined);
+  assert.match(argumentLimitProblem({ lines: nested }), /nest deeper than 64 levels\. Flatten the nesting/);
+  assert.match(argumentLimitProblem({ ids: Array.from({ length: 50 }, (_, index) => index) }, { depth: 8, values: 20, textCharacters: 100 }), /more than 20 values\. Send a smaller recipe/);
+  assert.match(argumentLimitProblem({ materialGraph: { note: 'x'.repeat(200) } }, { depth: 8, values: 20, textCharacters: 100 }), /more than 100 characters of text\. Put large data in a file under --assets/);
+  assert.match(argumentLimitProblem({ ['k'.repeat(200)]: 1 }, { depth: 8, values: 20, textCharacters: 100 }), /characters of text/, 'key names count as text');
+  assert.equal(argumentLimitProblem(undefined), null);
+});
+
+test('an open JSON field has its own bound in the schema, tighter than the bound on the whole call', () => {
+  assert.ok(OPEN_FIELD_LIMITS.depth < ARGUMENT_LIMITS.depth);
+  assert.ok(OPEN_FIELD_LIMITS.values < ARGUMENT_LIMITS.values);
+  assert.ok(OPEN_FIELD_LIMITS.textCharacters < ARGUMENT_LIMITS.textCharacters);
+  assert.equal(openRecord.safeParse({ type: 'physical', sunElevation: 30, layers: [{ name: 'a' }] }).success, true);
+  assert.equal(openValue.safeParse([1, 2, { any: 'shape' }]).success, true);
+  assert.equal(openValue.safeParse(undefined).success, true);
+
+  let nested = {};
+  for (let level = 0; level < OPEN_FIELD_LIMITS.depth + 1; level += 1) {
+    nested = { child: nested };
+  }
+  const tooDeep = openRecord.safeParse(nested);
+  assert.equal(tooDeep.success, false);
+  assert.match(tooDeep.error.issues[0].message, /This field nests deeper than 32 levels\. Flatten the nesting/);
+
+  const tooMany = openValue.safeParse(Array.from({ length: OPEN_FIELD_LIMITS.values + 1 }, () => 0));
+  assert.equal(tooMany.success, false);
+  assert.match(tooMany.error.issues[0].message, /This field holds more than 250000 values/);
+
+  const tooMuchText = openRecord.safeParse({ note: 'x'.repeat(OPEN_FIELD_LIMITS.textCharacters + 1) });
+  assert.equal(tooMuchText.success, false);
+  assert.match(tooMuchText.error.issues[0].message, /This field holds more than 4194304 characters of text/);
+});
+
+test('the bound on open fields does not change the JSON schema a client reads', async () => {
+  const z = await import('zod/v4');
+  assert.deepEqual(z.toJSONSchema(openRecord), z.toJSONSchema(z.record(z.string(), z.unknown())));
+  assert.deepEqual(z.toJSONSchema(openValue), z.toJSONSchema(z.unknown()));
 });

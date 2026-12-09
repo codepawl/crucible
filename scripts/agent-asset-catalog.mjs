@@ -267,8 +267,11 @@ function bvhFileAsGlb(bytes, filename) {
   }
 }
 
-export async function readCatalogFile(directory, filename, { enforceImageLimits = true, keepKtx2 = true } = {}) {
-  const path = join(directory, filename);
+export async function readCatalogFile(givenDirectory, filename, { enforceImageLimits = true, keepKtx2 = true } = {}) {
+  // The folder itself may sit behind a link (the macOS temp folder does), so files are compared with where the
+  // folder really is. A link inside the folder still moves a file away from that place and is refused.
+  const directory = await realpath(givenDirectory);
+  const path = join(givenDirectory, filename);
   const original = await lstat(path);
   if (!original.isFile() || original.isSymbolicLink()) {
     throw new Error('Catalog assets must be regular files, without links.');

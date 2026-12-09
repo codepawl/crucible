@@ -16,7 +16,7 @@ import { createGpuQueueFromFlags } from './agent-gpu-queue.mjs';
 import { serveStdio, StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import * as z from 'zod/v4';
 import { describeSchemaInputsWithReceivedValues } from './mcp-input-errors.mjs';
-import { setPriority, constants, totalmem } from 'node:os';
+import { setPriority, constants, homedir, totalmem } from 'node:os';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -79,15 +79,27 @@ const skinSpec = z.strictObject({
   maxInfluences: z.number().int().min(1).max(4).optional().describe('Bones that move one vertex. Defaults to 4.'),
   maxDistance: positive.optional().describe('Metres from the nearest bone beyond which a vertex counts as unweighted in scene_inspect rig. Defaults to a quarter of the rig size.'),
 }).describe('Bind this mesh node to an armature with automatic weights: each vertex follows its nearest bones, by distance to the bone segments. Needs the armature at rest where the mesh is.');
-const relationList = z.array(z.record(z.string(), z.unknown())).max(8).describe('Relations against other nodes; fields in scene_capabilities relations. [] removes them.').meta({ id: 'Relations' });
+// Open JSON fields carry their own bound in the schema, far below the bound on a whole call: the scene code checks
+// their fields one by one, and this refuses a value built to exhaust it before any of that code runs. Custom checks
+// do not appear in the JSON schema a client reads, so the tool descriptions cost the same.
+export const OPEN_FIELD_LIMITS = Object.freeze({ depth: 32, values: 250_000, textCharacters: 4 * 1024 * 1024 });
+function refuseOversizedOpenField(value, context) {
+  const problem = argumentLimitProblem(value, OPEN_FIELD_LIMITS);
+  if (problem) {
+    context.addIssue({ code: 'custom', message: problem.replace('The arguments hold', 'This field holds').replace('The arguments nest', 'This field nests') });
+  }
+}
+export const openRecord = z.record(z.string(), z.unknown()).superRefine(refuseOversizedOpenField);
+export const openValue = z.unknown().superRefine(refuseOversizedOpenField);
+const relationList = z.array(openRecord).max(8).describe('Relations against other nodes; fields in scene_capabilities relations. [] removes them.').meta({ id: 'Relations' });
 // Left open here and checked by normalizeNodePorts; fields and limits live in scene_capabilities relations.
-const nodePortsMap = z.unknown();
-const placedAsset = z.record(z.string(), z.unknown()).describe('Catalog GLB placed at this group node: {id or name,materials,clip,drive}; see scene_capabilities placedAssets.').meta({ id: 'PlacedAsset' });
-const placedVegetation = z.record(z.string(), z.unknown()).describe('Trees at this group node: {species} for one, or {mix, scatter:{ground,...}} over a terrain node; see scene_capabilities vegetation.').meta({ id: 'PlacedVegetation' });
-const placedClutter = z.unknown();
-const placedGrass = z.unknown();
+const nodePortsMap = openValue;
+const placedAsset = openRecord.describe('Catalog GLB placed at this group node: {id or name,materials,clip,drive}; see scene_capabilities placedAssets.').meta({ id: 'PlacedAsset' });
+const placedVegetation = openRecord.describe('Trees at this group node: {species} for one, or {mix, scatter:{ground,...}} over a terrain node; see scene_capabilities vegetation.').meta({ id: 'PlacedVegetation' });
+const placedClutter = openValue;
+const placedGrass = openValue;
 // Left open here and checked by the scene (normalizeRayVisibility), whose errors say what to pass; the shape is in scene_capabilities renderFlags.
-const rayVisibility = z.unknown();
+const rayVisibility = openValue;
 const nodeFields = {
   relations: relationList.optional(),
   ports: nodePortsMap.optional(),
@@ -97,8 +109,8 @@ const nodeFields = {
   grass: placedGrass.optional(),
   skin: listed('skin', skinSpec, 'Bind this mesh node to an armature with automatic weights: { armature, maxInfluences, maxDistance }.', coreOf(skinSpec.shape, ['armature'])).optional(),
   decal: z.boolean().optional(),
-  billboard: z.record(z.string(), z.unknown()).optional().describe('Plane that faces the camera; scene_capabilities billboard.'),
-  faceImages: z.array(z.record(z.string(), z.unknown())).max(6).nullable().optional().describe('scene_capabilities faceImages.'),
+  billboard: openRecord.optional().describe('Plane that faces the camera; scene_capabilities billboard.'),
+  faceImages: z.array(openRecord).max(6).nullable().optional().describe('scene_capabilities faceImages.'),
   depthLayer: z.number().int().min(0).max(4).optional(),
   visible: z.boolean().optional().describe('false hides the node and children; keyable in motion. Flags: scene_capabilities renderFlags.'),
   castShadow: z.boolean().optional(),
@@ -109,7 +121,7 @@ const nodeFields = {
   rayVisibility: rayVisibility.optional(),
   blend: z.strictObject({ radius: z.number().min(0.005).max(2) }).optional().describe('Soft seam into another mesh, radius in m; docs/mesh-blend.md.'),
   label: z.string().max(256).optional().describe('Human-readable label.'),
-  properties: z.record(z.string(), z.unknown()).nullable().optional(),
+  properties: openRecord.nullable().optional(),
   collections: z.array(z.string()).max(4).optional().describe('Topic collections.'),
   parent: identifier.nullable().optional().describe('Parent node ID, or null for a root. Local transforms stay unchanged.'),
   translation: vector3.optional().describe('Local XYZ of the node centre in metres, Y up, relative to its parent.'),
@@ -117,7 +129,7 @@ const nodeFields = {
   scale: z.tuple([positive, positive, positive]).optional().describe('Positive XYZ scale.'),
   pivot: vector3.optional(),
 };
-const fieldExpression = z.union([finite, z.boolean(), vector3, z.record(z.string(), z.unknown())]).describe('Field expression, plain JSON and never code; driver expressions use the same language. A number, a boolean or [x,y,z] is a constant; an object holds one operator: math add mul sub div mod pow atan2 min max clamp saturate mix smoothstep neg abs sqrt sin cos floor ceil round fract sign; comparison lt lte gt gte eq; logic and or not if [cond,a,b]; vectors vec [x,y,z] dot cross distance length normalize x y z; sources {"attr":"position"|"normal"|"index"|"tag","component":"x"|"y"|"z","name":tag}, {"noise":{"scale":3,"seed":7,"octaves":1}} in 0..1, {"random":{"seed":1}} per element in 0..1. Limits in scene_capabilities fieldExpressions.');
+const fieldExpression = z.union([finite, z.boolean(), vector3, openRecord]).describe('Field expression, plain JSON and never code; driver expressions use the same language. A number, a boolean or [x,y,z] is a constant; an object holds one operator: math add mul sub div mod pow atan2 min max clamp saturate mix smoothstep neg abs sqrt sin cos floor ceil round fract sign; comparison lt lte gt gte eq; logic and or not if [cond,a,b]; vectors vec [x,y,z] dot cross distance length normalize x y z; sources {"attr":"position"|"normal"|"index"|"tag","component":"x"|"y"|"z","name":tag}, {"noise":{"scale":3,"seed":7,"octaves":1}} in 0..1, {"random":{"seed":1}} per element in 0..1. Limits in scene_capabilities fieldExpressions.');
 const instanceCount = z.number().int().min(1).max(2048);
 const instanceSpec = z.strictObject({
   grid: z.strictObject({ counts: z.tuple([instanceCount, instanceCount, instanceCount]), spacing: vector3 }).optional().describe('Grid of counts[0] x counts[1] x counts[2] points centred on the group.'),
@@ -126,13 +138,13 @@ const instanceSpec = z.strictObject({
   curve: z.strictObject({ points: z.array(vector3).min(2).max(256), count: instanceCount, closed: z.boolean().optional(), fillet: z.number().positive().optional() }).optional().describe('Equal steps along a polyline; fillet is a corner radius.'),
   seed: z.number().int().min(0).max(2147483647).optional(),
   where: fieldExpression.optional().describe('Number expression over the points (position, normal, index); points where it is 0 are dropped.'),
-  place: z.record(z.string(), z.unknown()).optional().describe('scene_capabilities instancing.'),
+  place: openRecord.optional().describe('scene_capabilities instancing.'),
   yaw: z.boolean().optional().describe('Random turn about up.'),
   alignToNormal: z.boolean().optional().describe('Surface or curve: turn up to the normal or direction.'),
   scale: z.tuple([z.number().min(0.001).max(1000), z.number().min(0.001).max(1000)]).optional().describe('Random uniform scale range [min, max].'),
 }).describe('One of grid, scatter, surface or curve. Expands at scene_create into a group node plus one child node per point (<id>.0, <id>.1, ...) that share geometry and material and draw as one instanced batch. At most 2048 candidate points.');
 const nodeRecord = z.strictObject({ armature: identifier.optional().describe('Set on nodes an armature generates, and ignored on input. Edit bones through armatures.'), id: identifier, geometry: identifier.optional(), material: identifier.optional(), instances: listed('instances', instanceSpec, 'Repeat geometry and material at points; needs both ids. Only in scene_create, not in add-node. One of grid {counts, spacing}, scatter {count, min, max}, surface {geometry, count} or curve {points, count, closed, fillet}; also seed, where, yaw, alignToNormal, scale.').optional(), ...nodeFields });
-const materialGraph = z.record(z.string(), z.unknown()).describe('Node graph as plain JSON, never code. Outputs, nodes, inputs and limits are in scene_capabilities materialGraph.');
+const materialGraph = openRecord.describe('Node graph as plain JSON, never code. Outputs, nodes, inputs and limits are in scene_capabilities materialGraph.');
 const materialPattern = z.strictObject({
   type: z.enum([...MATERIAL_PATTERN_TYPES, 'graph']).describe('Surface look: a preset, or graph for your own node graph (give graph). Directional presets (wood, planks, metal) run along axis.'),
   graph: materialGraph.optional().describe('Only with type graph.'),
@@ -204,8 +216,8 @@ const waterFields = {
     rim: z.boolean().optional().describe('false draws no contact line (default true).'),
     color: z.array(z.number().min(0).max(1)).length(3).optional().describe('RGB, white default.'),
   }).optional().describe('Water tag with alphaMode blend: foam line where the water meets other surfaces.'),
-  caustics: z.record(z.string(), z.unknown()).nullable().optional().describe('Water tag: sun caustics on the bed, {scale, speed, intensity, depthFade}; scene_capabilities water.'),
-  waterRamp: z.record(z.string(), z.unknown()).optional().describe('Water tag: flat colour ramp, see scene_capabilities water.'),
+  caustics: openRecord.nullable().optional().describe('Water tag: sun caustics on the bed, {scale, speed, intensity, depthFade}; scene_capabilities water.'),
+  waterRamp: openRecord.optional().describe('Water tag: flat colour ramp, see scene_capabilities water.'),
   ripples: z.strictObject({
     strength: unit.optional().describe('0 calm to 1 (default).'),
     speed: z.number().min(0).max(2).optional().describe('1 default; 0 holds them still.'),
@@ -229,12 +241,12 @@ const materialFields = {
   ...waterFields,
   ...materialLayerFields,
   subsurface: listed('subsurface', subsurface, 'Subsurface scattering (skin, wax, leaves): weight, radius [r,g,b], scale, color [r,g,b]; ranges in scene_capabilities materialSubsurface.').optional(),
-  snippet: z.record(z.string(), z.unknown()).nullable().optional().describe('GLSL fragment hook; scene_capabilities materialSnippet.'),
-  wear: z.record(z.string(), z.unknown()).nullable().optional().describe('Metal showing through paint and dirt, from vertex groups; scene_capabilities materialWear.'),
-  surfaceCover: z.record(z.string(), z.unknown()).nullable().optional().describe('Layer (snow, dust) over a surface that faces up or sits high, masked per pixel so the edge stays sharp on huge meshes; scene_capabilities materialSurfaceCover.'),
-  text: z.record(z.string(), z.unknown()).optional().describe('Text drawn as the colour map; scene_capabilities textPanel.'),
-  retro: z.record(z.string(), z.unknown()).nullable().optional().describe('PS1 look, raster only: vertexSnap [w, h] and affineUV; scene_capabilities materialRetro.'),
-  waterGlint: z.record(z.string(), z.unknown()).nullable().optional().describe('Water tag only, raster only: stylized highlights, edge { threshold } and sparkle { density, size, shape dot or star }; scene_capabilities materialWaterGlint.'),
+  snippet: openRecord.nullable().optional().describe('GLSL fragment hook; scene_capabilities materialSnippet.'),
+  wear: openRecord.nullable().optional().describe('Metal showing through paint and dirt, from vertex groups; scene_capabilities materialWear.'),
+  surfaceCover: openRecord.nullable().optional().describe('Layer (snow, dust) over a surface that faces up or sits high, masked per pixel so the edge stays sharp on huge meshes; scene_capabilities materialSurfaceCover.'),
+  text: openRecord.optional().describe('Text drawn as the colour map; scene_capabilities textPanel.'),
+  retro: openRecord.nullable().optional().describe('PS1 look, raster only: vertexSnap [w, h] and affineUV; scene_capabilities materialRetro.'),
+  waterGlint: openRecord.nullable().optional().describe('Water tag only, raster only: stylized highlights, edge { threshold } and sparkle { density, size, shape dot or star }; scene_capabilities materialWaterGlint.'),
   toonRim: z.strictObject({
     color: z.array(z.number().min(0).max(TOON_COLOR_MAXIMUM)).length(3).optional().describe('Linear RGB [0-4], default [1, 1, 1].'),
     strength: z.number().min(0).max(4).optional().describe('0 to 4, default 1.'),
@@ -336,7 +348,7 @@ const volumeFog = z.strictObject({
   surfaceTransmittance: finite.optional(),
 });
 const affects = z.array(z.string()).optional();
-const iesProfile = z.any().optional();
+const iesProfile = openValue.optional();
 const rain = z.strictObject({
   intensity: unit.optional().describe('Rain scale 0 to 1; default 0.6.'),
   intensityCurve: z.array(z.strictObject({ time: bounded(0, 1e6), value: unit })).min(2).max(64).nullable().optional().describe('Deterministic keyframes [{ time, value }] evaluated on rendererTime.'),
@@ -354,7 +366,7 @@ const rain = z.strictObject({
   wetness: unit.nullable().optional().describe('Pairs with environment.wetness scaled by intensity when environment.wetness is unset.'),
   seed: z.number().int().min(-2147483647).max(2147483647).optional(),
 }).describe('Camera-local rain streaks, splashes and wetness; null clears. Details: scene_capabilities rain.');
-const lines = z.record(z.string(), z.unknown()).describe('Outlines, toon light and polylines as plain JSON; fields and limits in scene_capabilities lineArt. null clears.');
+const lines = openRecord.describe('Outlines, toon light and polylines as plain JSON; fields and limits in scene_capabilities lineArt. null clears.');
 // An invalid name says which names work. The union alone reports only its 64-hex branch (issue 2049).
 function catalogReference(names, fileKind) {
   const error = issue => `Invalid value: expected a built-in name (${names.join(', ')}), or a 64-character ${fileKind} ID from scene_asset_catalog (got ${describeReceived(issue.input)})`;
@@ -429,7 +441,7 @@ const environment = z.strictObject({
   fogColor: color.optional(),
   fogDensity: bounded(0, 10).nullable().optional().describe('Null (what scene_export_recipe writes) leaves the fog density to the setup.'),
   volumeFog: volumeFog.optional().describe('Light-shaft fog; needs HDR.'),
-  localVolumes: z.array(z.record(z.string(), z.unknown())).max(8).optional().describe('Up to 8 absorbing and emitting volumes; fields in scene_capabilities localVolumes.'),
+  localVolumes: z.array(openRecord).max(8).optional().describe('Up to 8 absorbing and emitting volumes; fields in scene_capabilities localVolumes.'),
   liquid: liquidOptics.optional().describe('Optics for materials tagged liquid or foam.'),
   lines: lines.nullable().optional(),
   objectReflections: z.boolean().optional().describe("false turns off reflection probes on smooth metal parts."),
@@ -442,13 +454,13 @@ const environment = z.strictObject({
   resolveCoplanar: z.union([z.literal('offset'), z.literal(false)]).optional().describe("Flush faces are ranked at draw time by default ('offset'); false opts out."),
   viewTransform: z.enum(VIEW_TRANSFORM_NAMES).optional().describe('Display transform, agx or standard to compare with Blender.'),
   look: catalogReference([...LOOK_NAMES, ...BUNDLED_CUBE_LOOK_NAMES], '.cube').nullable().optional().describe('Look preset or .cube; scene_capabilities catalogLooks. null clears.'),
-  sky: z.record(z.string(), z.unknown()).nullable().optional().describe('Physical sky: {type:"physical", sunElevation, sunRotation, turbidity, groundAlbedo, aerialPerspective}; sets key light, sky and fog. Or {type:"gradient", stops:[{at,color}], horizonGlow:{color,width,intensity}}. Fields in scene_capabilities physicalSky, gradientSky.'),
+  sky: openRecord.nullable().optional().describe('Physical sky: {type:"physical", sunElevation, sunRotation, turbidity, groundAlbedo, aerialPerspective}; sets key light, sky and fog. Or {type:"gradient", stops:[{at,color}], horizonGlow:{color,width,intensity}}. Fields in scene_capabilities physicalSky, gradientSky.'),
   wind: z.strictObject({ strength: bounded(0, 4).optional(), direction: bounded(-360, 360).optional().describe('Degrees: 0 toward +x, 90 toward +z.') }).optional().describe('Sway of foliage and grass materials; strength defaults to 0.3.'),
 });
 // Every tool lists the same short environment; the full schema is served by scene_capabilities topic environment.
 const environmentListed = listed('environment', environment, 'Lighting and sky. More fields: sky (physicalSky), hdri, reflectionHdri, look, viewTransform, keyColor, keyIntensity, fillIntensity, ambientIntensity, ambientColor, ambientMix, fillColor, environmentDiffuseScale, daylight, keyAffects, shadowCascades, pointLights, spotLights, areaLights, skyTop, skyBottom, fogColor, fogDensity, volumeFog (density, scatterOctaves, multiScatter, keyTransmittance, surfaceTransmittance and more: scene_capabilities environment), liquid, lines, wind, objectReflections, floorSkyTrace, sunBounce, specularAntiAliasing, wetness, puddles, rain, resolveCoplanar; see scene_capabilities environment.', coreOf(environment.shape, ['setup', 'world', 'ground', 'lightDirection', 'environmentIntensity']));
 // Named post steps are checked by the engine and listed in docs/agent-look.md; every tool that takes a recipe repeats this schema.
-const looseField = z.unknown().optional();
+const looseField = openValue.optional();
 const effects = z.strictObject({
   exposure: bounded(0.01, 16).optional(),
   saturation: bounded(0, 2).optional(),
@@ -493,14 +505,14 @@ const shadow = z.strictObject({
 // engine and listed in scene_capabilities curveText, because every tool that takes a recipe repeats this schema.
 function curveAndTextGeometries(id) {
   return [
-    z.strictObject({ ...id, type: z.literal('curve'), points: z.array(z.unknown()).max(1024).optional(), shape: looseField, splines: z.array(z.unknown()).max(64).optional(), kind: looseField, weights: z.array(z.unknown()).max(1024).optional(), trim: looseField, grow: looseField, closed: looseField, radius: looseField, taper: looseField, profile: looseField, resolution: looseField, radialSegments: looseField })
+    z.strictObject({ ...id, type: z.literal('curve'), points: z.array(openValue).max(1024).optional(), shape: looseField, splines: z.array(openValue).max(64).optional(), kind: looseField, weights: z.array(openValue).max(1024).optional(), trim: looseField, grow: looseField, closed: looseField, radius: looseField, taper: looseField, profile: looseField, resolution: looseField, radialSegments: looseField })
       .refine(curve => curve.points !== undefined || curve.shape !== undefined || curve.splines !== undefined, { message: 'A curve needs one of points (an array of [x, y, z]), shape ({ type: "arc" | "spiral" | "star" }) or splines (an array of up to 64 splines). See scene_capabilities curveText.' })
       .describe('Sweep along points, a shape or splines; see scene_capabilities curveText.'),
-    z.strictObject({ ...id, type: z.literal('sdf'), root: z.record(z.string(), z.unknown()), resolution: looseField }).describe('Signed-distance shapes with smooth union; see scene_capabilities curveText.'),
+    z.strictObject({ ...id, type: z.literal('sdf'), root: openRecord, resolution: looseField }).describe('Signed-distance shapes with smooth union; see scene_capabilities curveText.'),
     z.strictObject({ ...id, type: z.literal('text'), text: z.string().max(256), size: looseField, depth: looseField, font: looseField, align: looseField, curveSegments: looseField }).describe('3D text; see scene_capabilities curveText.'),
-    z.strictObject({ ...id, type: z.literal('cloud'), seed: looseField, puffs: looseField, width: looseField, height: looseField, flatBase: looseField, resolution: looseField, levels: z.array(z.unknown()).max(4).optional(), upBias: looseField, unionSoftness: looseField }).describe('Seeded cumulus of round puffs; see scene_capabilities cloud.'),
-    z.strictObject({ ...id, type: z.literal('terrain'), size: looseField, resolution: looseField, seed: looseField, amplitude: looseField, featureSize: looseField, octaves: looseField, warp: looseField, ridged: looseField, mountainAmplitude: looseField, mountainMask: looseField, chunks: looseField, levels: looseField, paths: z.array(z.unknown()).max(16).optional(), holes: z.array(z.unknown()).max(16).optional(), material: looseField }).describe('Hills with round holes; see scene_capabilities terrain.'),
-    z.strictObject({ ...id, type: z.literal('floorPlan'), walls: z.array(z.unknown()).max(256), openings: z.array(z.unknown()).max(256).optional(), height: looseField, thickness: looseField, part: looseField }).describe('Walls, openings, floor, ceiling and door and window presets from a plan; see scene_capabilities floorPlan.'),
+    z.strictObject({ ...id, type: z.literal('cloud'), seed: looseField, puffs: looseField, width: looseField, height: looseField, flatBase: looseField, resolution: looseField, levels: z.array(openValue).max(4).optional(), upBias: looseField, unionSoftness: looseField }).describe('Seeded cumulus of round puffs; see scene_capabilities cloud.'),
+    z.strictObject({ ...id, type: z.literal('terrain'), size: looseField, resolution: looseField, seed: looseField, amplitude: looseField, featureSize: looseField, octaves: looseField, warp: looseField, ridged: looseField, mountainAmplitude: looseField, mountainMask: looseField, chunks: looseField, levels: looseField, paths: z.array(openValue).max(16).optional(), holes: z.array(openValue).max(16).optional(), material: looseField }).describe('Hills with round holes; see scene_capabilities terrain.'),
+    z.strictObject({ ...id, type: z.literal('floorPlan'), walls: z.array(openValue).max(256), openings: z.array(openValue).max(256).optional(), height: looseField, thickness: looseField, part: looseField }).describe('Walls, openings, floor, ceiling and door and window presets from a plan; see scene_capabilities floorPlan.'),
   ];
 }
 function primitiveGeometries(identified) {
@@ -516,12 +528,12 @@ function primitiveGeometries(identified) {
     ...(identified ? curveAndTextGeometries(id) : []),
   ];
 }
-const selectRule = z.record(z.string(), z.unknown()).describe('Face rule: {"all":true}, {"tag":"top"}, {"normal":[0,1,0],"maxAngle":10}, {"inside":{"min":[x,y,z],"max":[x,y,z]}}, {"faces":[i]}, {"and"|"or":[rules]}, {"not":rule}, {"grow":rule,"steps":1}, {"boundary":rule}, {"sharp_edges":{"angle":30}}, {"similar":{"from":rule,"by":"normal"}}, {"field":expr}. Tags: top, bottom, side, left, right, front, back, <name>.cap|side|rim.');
+const selectRule = openRecord.describe('Face rule: {"all":true}, {"tag":"top"}, {"normal":[0,1,0],"maxAngle":10}, {"inside":{"min":[x,y,z],"max":[x,y,z]}}, {"faces":[i]}, {"and"|"or":[rules]}, {"not":rule}, {"grow":rule,"steps":1}, {"boundary":rule}, {"sharp_edges":{"angle":30}}, {"similar":{"from":rule,"by":"normal"}}, {"field":expr}. Tags: top, bottom, side, left, right, front, back, <name>.cap|side|rim.');
 const editName = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,47}$/).optional().describe('Tag prefix. Defaults to <op>-<index>.');
-const edgeRule = z.record(z.string(), z.unknown()).describe('Edge rule: {"all":true}, {"angle":30}, {"along":[x,y,z]}, {"between":[faceRule,faceRule]}, {"boundaryOf":faceRule}, {"edges":[[a,b],...]} (vertex pairs) or {"open":true} (boundary edges; also {"open":{"inside":{min,max}}}).');
-const shortSelect = z.record(z.string(), z.unknown()).describe('Face rule, as in set_position.');
-const shortField = z.union([finite, z.record(z.string(), z.unknown())]);
-const vertexRule = z.record(z.string(), z.unknown()).describe('Vertex rule: {"all":true}, {"vertices":[indices]}, {"valence":2} or {"inside":{min,max}}.');
+const edgeRule = openRecord.describe('Edge rule: {"all":true}, {"angle":30}, {"along":[x,y,z]}, {"between":[faceRule,faceRule]}, {"boundaryOf":faceRule}, {"edges":[[a,b],...]} (vertex pairs) or {"open":true} (boundary edges; also {"open":{"inside":{min,max}}}).');
+const shortSelect = openRecord.describe('Face rule, as in set_position.');
+const shortField = z.union([finite, openRecord]);
+const vertexRule = openRecord.describe('Vertex rule: {"all":true}, {"vertices":[indices]}, {"valence":2} or {"inside":{min,max}}.');
 const meshEdit = z.discriminatedUnion('op', [
   z.strictObject({ op: z.literal('extrude_face_region'), select: selectRule.optional(), name: editName, offset: finite.describe('Distance along each connected region\'s average normal (negative pushes in).'), direction: vector3.optional().describe('Move along this direction instead of the normal.'), alongNormals: z.boolean().optional().describe('Move each vertex along its own normal instead, keeping the region joined: use for rings and curved bands.') }),
   z.strictObject({ op: z.literal('extrude_individual'), select: selectRule.optional(), name: editName, offset: finite.describe('Distance along each face\'s own normal.'), direction: vector3.optional() }),
@@ -534,7 +546,7 @@ const meshEdit = z.discriminatedUnion('op', [
   z.strictObject({ op: z.literal('merge_by_distance'), distance: finite.optional() }),
   z.strictObject({
     op: z.literal('loop_cut'), name: editName,
-    edges: z.record(z.string(), z.unknown()).describe('Edge rule that picks the ring to cut across, usually {"along":[x,y,z]} for edges parallel to a direction: {"along":[0,1,0]} cuts around a box horizontally. Also between, angle, boundaryOf or all.'),
+    edges: openRecord.describe('Edge rule that picks the ring to cut across, usually {"along":[x,y,z]} for edges parallel to a direction: {"along":[0,1,0]} cuts around a box horizontally. Also between, angle, boundaryOf or all.'),
     cuts: z.number().int().min(1).max(16).optional().describe('New loops per ring, evenly spaced. Defaults to 1.'),
     factor: bounded(0, 1).optional().describe('Single cut only: position from the low side of each ring edge. Defaults to 0.5.'),
   }).describe('Loop cut across quads.'),
@@ -609,8 +621,8 @@ const meshEdit = z.discriminatedUnion('op', [
     })).min(1).max(32),
     symmetry: z.array(z.enum(['x', 'y', 'z'])).max(3).optional(),
   }).describe('Brush strokes on selected faces. See meshSculpt.'),
-  z.strictObject({ op: z.literal('vertex_group'), name: z.string().max(48), select: shortSelect.optional(), weight: unit.optional(), field: shortField.optional(), gradient: z.record(z.string(), z.unknown()).optional() }).describe('Vertex group weights 0-1. See meshAttributes.'),
-  z.strictObject({ op: z.literal('vertex_color'), select: shortSelect.optional(), color: vector3.optional(), field: shortField.optional(), gradient: z.record(z.string(), z.unknown()).optional() }).describe('Vertex colors. See meshAttributes.'),
+  z.strictObject({ op: z.literal('vertex_group'), name: z.string().max(48), select: shortSelect.optional(), weight: unit.optional(), field: shortField.optional(), gradient: openRecord.optional() }).describe('Vertex group weights 0-1. See meshAttributes.'),
+  z.strictObject({ op: z.literal('vertex_color'), select: shortSelect.optional(), color: vector3.optional(), field: shortField.optional(), gradient: openRecord.optional() }).describe('Vertex colors. See meshAttributes.'),
   z.strictObject({ op: z.literal('store_attribute'), name: z.string().max(48), type: z.enum(['number', 'vector']), value: shortField, select: shortSelect.optional() }).describe('Any number or vector per vertex. See meshAttributes.'),
 ]);
 const stackNodes = [
@@ -640,14 +652,14 @@ const stackNodes = [
   }).describe('Manifold boolean. Both the mesh and the cutter must be closed; mesh_inspect lists open edges.'),
   z.looseObject({
     op: z.literal('shrinkwrap'),
-    target: z.record(z.string(), z.unknown()),
+    target: openRecord,
     mode: z.string().optional(),
     wrapMode: z.string().optional(),
     offset: finite.optional(),
   }),
   z.looseObject({
     op: z.literal('bevel'), name: editName,
-    edges: z.record(z.string(), z.unknown()).optional().describe('Edge rule: {"between":[faceRule,faceRule]} (for example top and side for a rim), {"angle":30} (edges bending at least this many degrees, the default), {"boundaryOf":faceRule}, or {"all":true}.'),
+    edges: openRecord.optional().describe('Edge rule: {"between":[faceRule,faceRule]} (for example top and side for a rim), {"angle":30} (edges bending at least this many degrees, the default), {"boundaryOf":faceRule}, or {"all":true}.'),
     width: finite.describe('Distance from the edge into each face, positive. Also supports affect, verts, offsetType, vmeshMethod, miterOuter, miterInner, spread, loopSlide, markSeam, markSharp, useWeights (docs/mesh.md).'),
     segments: z.number().int().min(1).max(16).optional().describe('1 is a flat chamfer; 3 or more reads as round.'),
     profile: bounded(0, 1).optional().describe('0 flat, 0.5 round (default), 1 boxy.'),
@@ -655,7 +667,7 @@ const stackNodes = [
   }),
   z.looseObject({
     op: z.literal('uv_unwrap'),
-    seams: z.record(z.string(), z.unknown()).optional().describe('Edge rule for seams, defaults to {"angle":60}.'),
+    seams: openRecord.optional().describe('Edge rule for seams, defaults to {"angle":60}.'),
     margin: bounded(0, 0.2).optional().describe('Gap between islands (0..0.2).'),
     maxDistortion: bounded(0, 100).optional().describe('Split threshold (default 0.25).'),
   }).describe('UV unwrap.'),
@@ -664,7 +676,7 @@ const stackNodes = [
   z.looseObject({
     op: z.literal('subdivide'),
     levels: z.number().int().min(1).max(4).optional().describe('Levels 1..4; mode, uvSmooth, boundarySmooth in docs/mesh.md.'),
-    crease: z.record(z.string(), z.unknown()).optional().describe('Edge rule for creased edges.'),
+    crease: openRecord.optional().describe('Edge rule for creased edges.'),
     sharpness: bounded(0, 10).optional().describe('Crease strength 0..10.'),
   }).describe('Subdivision.'),
   z.looseObject({
@@ -681,7 +693,7 @@ const stackNodes = [
 ];
 // A whole-mesh modifier is a free record { op, ...fields }: its ops and fields live in scene_capabilities meshModifiers, so
 // the schema does not grow with each modifier, and the backend validates every field.
-const modifierRecord = z.record(z.string(), z.unknown()).describe(`Whole-mesh modifier { op, ...fields }, op one of: ${Object.keys(MODIFIER_OPERATIONS).join(', ')}.`);
+const modifierRecord = openRecord.describe(`Whole-mesh modifier { op, ...fields }, op one of: ${Object.keys(MODIFIER_OPERATIONS).join(', ')}.`);
 const stackNodeUnion = z.union([z.discriminatedUnion('op', stackNodes), modifierRecord]);
 const meshEditUnion = z.union([z.discriminatedUnion('op', [...meshEdit.options, ...stackNodes]), modifierRecord]);
 const stackOperationNames = [...stackNodes.map(node => node.shape.op.value), ...Object.keys(MODIFIER_OPERATIONS)];
@@ -698,8 +710,8 @@ const meshStack = z.array(listed('meshStack', stackNodeUnion, 'Stack node { op, 
 const meshEdits = z.array(listed('meshEdit', meshEditUnion, 'Edit { op, ...fields }, applied in order; fields per op: scene_capabilities meshEdit, or meshEdit.<op> for one op.', { op: z.enum(editOperationNames) })).max(MAX_MESH_EDITS);
 // The full edit and stack schemas live in mesh_edit and mesh_stack. Repeating them in every recipe cost about 45 KB
 // per tool; the backend still validates each item and names the valid ops when one is wrong.
-const recipeMeshEdits = z.array(z.record(z.string(), z.unknown())).max(MAX_MESH_EDITS);
-const recipeMeshStack = z.array(z.record(z.string(), z.unknown())).max(16);
+const recipeMeshEdits = z.array(openRecord).max(MAX_MESH_EDITS);
+const recipeMeshStack = z.array(openRecord).max(16);
 const geometry = z.discriminatedUnion('type', [
   ...primitiveGeometries(true),
   z.strictObject({ id: identifier, type: z.enum(['grid', 'plane']), segments: detail(1, 64) }).describe('Unit sheet in XY facing +Z; plane = grid.'),
@@ -716,7 +728,7 @@ const easingField = z.string().max(80).optional();
 // Fields every motion track takes; the backend (src/animation-modifiers.js) checks the extrapolation rule and each modifier.
 const trackEffectFields = {
   extrapolation: z.enum(['constant', 'linear']).optional().describe('Past the first and last keyframe: constant holds, linear continues the end slope (not for rotation). scene_capabilities motionModifiers.'),
-  modifiers: z.array(z.record(z.string(), z.unknown())).max(8).optional().describe('Up to 8 [{type: cycles|stepped|noise|generator|limits|envelope, ...}]; scene_capabilities motionModifiers.'),
+  modifiers: z.array(openRecord).max(8).optional().describe('Up to 8 [{type: cycles|stepped|noise|generator|limits|envelope, ...}]; scene_capabilities motionModifiers.'),
 };
 function motionTrack(kind, property, value, tangent) {
   return z.strictObject({
@@ -876,7 +888,7 @@ function motionTrackUnionMessage(issue) {
 const motion = z.strictObject({
   duration: z.number().min(0.1).max(30),
   ik: z.array(ikSolver).max(16).optional().describe('Inverse kinematics run after the tracks and any selected clip, in order, on recipes and imported assets. IDs are recipe node IDs or an asset\'s node-N IDs; find them with scene_inspect kind hierarchy. scene_inspect reports motionIk: whether each solver reaches its target across the clip.'),
-  springs: z.record(z.string(), z.unknown()).optional().describe('Spring bones for hair, tails and soft parts, VRM model: { chains: [{ bones, stiffness, dragForce, gravityPower, gravityDir, hitRadius, colliders }], colliders: [{ id, bone, type, offset, radius }] }. scene_capabilities springBones has the ranges.'),
+  springs: openRecord.optional().describe('Spring bones for hair, tails and soft parts, VRM model: { chains: [{ bones, stiffness, dragForce, gravityPower, gravityDir, hitRadius, colliders }], colliders: [{ id, bone, type, offset, radius }] }. scene_capabilities springBones has the ranges.'),
   constraints: z.array(constraint).max(32).optional().describe('Blender-style node constraints, run in order after the tracks, drivers and IK, each on the pose the one before left: copy_location, copy_rotation, copy_scale, limit_location, limit_rotation, track_to, child_of, floor. Euler angles are XYZ in degrees; space defaults to world. Same result at any time, so seeking equals playing.'),
   drivers: z.array(driver).max(32).optional().describe('Drive one node component or material property from a bounded expression over time and other nodes\' values. A driven property cannot also have a track.'),
   properties: z.array(motionProperty).max(32).optional().describe('Custom properties on nodes: named values, constant or keyed, that driver expressions and constraint influence read with {"custom":{"node","name"}}. A property holds one number, vector or colour inside its min and max.'),
@@ -923,7 +935,7 @@ const physicsBody = z.strictObject({
   angularVelocity: vector3.optional(),
   layer: z.number().int().min(0).max(15).optional(),
   collidesWith: z.array(z.number().int().min(0).max(15)).max(16).optional().describe('Layers hit; both bodies must list each other. Defaults to all.'),
-  float: z.record(z.string(), z.unknown()).optional().describe('Floats on physics.ocean (dynamic bodies only): drag 2 and angularDrag 2 (1/s, 0-100) damp the body while it is under water; points is 1-16 [x,y,z] in body space (default a 2 x 2 grid at mid height). Each point pushes up by waterDensity x gravity x (volume / points) x its submerged fraction, so density 500 settles at half depth; spread points over a hull so it rolls upright. Needs a volume: not trimesh. boat: {thrust 4 and rudder 1 (m/s2 at the stern), keelDrag 4, forward "-z", stern [x,y,z], controls up to 256 {time, throttle, rudder} keyframes (-1..1), wake {width 1.2, strength 1, height 0.06, lifetime 5} (needs an oceanTime track on the sea)} makes it a steerable boat.'),
+  float: openRecord.optional().describe('Floats on physics.ocean (dynamic bodies only): drag 2 and angularDrag 2 (1/s, 0-100) damp the body while it is under water; points is 1-16 [x,y,z] in body space (default a 2 x 2 grid at mid height). Each point pushes up by waterDensity x gravity x (volume / points) x its submerged fraction, so density 500 settles at half depth; spread points over a hull so it rolls upright. Needs a volume: not trimesh. boat: {thrust 4 and rudder 1 (m/s2 at the stern), keelDrag 4, forward "-z", stern [x,y,z], controls up to 256 {time, throttle, rudder} keyframes (-1..1), wake {width 1.2, strength 1, height 0.06, lifetime 5} (needs an oceanTime track on the sea)} makes it a steerable boat.'),
 });
 const physicsJoint = z.strictObject({
   type: z.enum(['spherical', 'revolute', 'prismatic', 'fixed', 'spring', 'generic']),
@@ -953,12 +965,12 @@ const physics =z.strictObject({
   gravity: vector3.optional().describe('Defaults to [0, -9.81, 0].'),
   bodies: z.array(physicsBody).min(1).max(64),
   joints: z.array(physicsJoint).max(64).optional().describe('Joint bodies are the node IDs of physics bodies.'),
-  events: z.array(z.record(z.string(), z.unknown())).max(128).optional().describe('Scheduled impulse, kinematicPose and jointMotor events by time or tick; docs/physics.md.'),
-  fields: z.array(z.record(z.string(), z.unknown())).max(8).optional().describe('Force fields: wind, turbulence, vortex, drag, magnet.'),
-  ragdoll: z.record(z.string(), z.unknown()).optional().describe('{ armature, density, friction, restitution, layer }: one body per bone of a recipe armature.'),
-  ocean: z.record(z.string(), z.unknown()).optional().describe('Sea for floating bodies: geometry is a mesh geometry whose stack has an ocean node (axis y) whose waves they ride; level is the world height of the calm sea (leave it out to follow the drawn sea; a different value adds a warning to the scene_inspect physics report); waterDensity 1000 kg/m3. The sea clock at physics time 0 is the ocean node time, so drive an oceanTime track at 1 s per s to keep the drawn sea in step.'),
+  events: z.array(openRecord).max(128).optional().describe('Scheduled impulse, kinematicPose and jointMotor events by time or tick; docs/physics.md.'),
+  fields: z.array(openRecord).max(8).optional().describe('Force fields: wind, turbulence, vortex, drag, magnet.'),
+  ragdoll: openRecord.optional().describe('{ armature, density, friction, restitution, layer }: one body per bone of a recipe armature.'),
+  ocean: openRecord.optional().describe('Sea for floating bodies: geometry is a mesh geometry whose stack has an ocean node (axis y) whose waves they ride; level is the world height of the calm sea (leave it out to follow the drawn sea; a different value adds a warning to the scene_inspect physics report); waterDensity 1000 kg/m3. The sea clock at physics time 0 is the ocean node time, so drive an oceanTime track at 1 s per s to keep the drawn sea in step.'),
 }).describe('Rigid bodies recorded offline with Rapier (optional peer) at 60 fps and seeked by motionTime. scene_inspect reports contacts and resting state. A node cannot have a body and a motion translation or rotation track.');
-const looseRecord = z.record(z.string(), z.unknown()).meta({ id: 'LooseRecord' });
+const looseRecord = openRecord.meta({ id: 'LooseRecord' });
 const clothSheet = z.strictObject({
   node: identifier.describe('Root mesh node.'),
   pin: z.array(z.enum(['top', 'bottom', 'left', 'right', 'topLeft', 'topRight', 'bottomLeft', 'bottomRight'])).max(8).optional(),
@@ -978,7 +990,7 @@ const cloth = z.strictObject({
 // The full motion schema (tracks, ik, constraints, drivers) is in scene_create's recipe. scene_apply and asset recipes
 // take the same object, validated by the backend, without repeating about 35 KB of schema in each tool.
 const packName = z.string().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/).max(64);
-const recipeMotionReference = z.record(z.string(), z.unknown()).describe('The same object as recipe.motion in scene_create: duration, loop, tracks, ik, constraints, drivers. Read that tool for the fields. On an imported asset it also takes layers, up to 8 clips played at motion time before tracks and ik: { clip (scene_inspect animations id), mask: { joints, descendants, exclude } of node IDs, weight, speed, offset, loop, additive, reference, bones: { clip node: asset node } to retarget by name, morph } or from: { asset, clip } for a clip of another catalog asset retargeted onto this humanoid (scale, rootMotion). motion also takes drive (a car along a path, see scene_capabilities motionDrive) and footLock (true or { contactHeight, contactSpeed, blend, ground }) and { kind: "morph", id: target name, property: "weight" } tracks. A masked layer waves while another walks.');
+const recipeMotionReference = openRecord.describe('The same object as recipe.motion in scene_create: duration, loop, tracks, ik, constraints, drivers. Read that tool for the fields. On an imported asset it also takes layers, up to 8 clips played at motion time before tracks and ik: { clip (scene_inspect animations id), mask: { joints, descendants, exclude } of node IDs, weight, speed, offset, loop, additive, reference, bones: { clip node: asset node } to retarget by name, morph } or from: { asset, clip } for a clip of another catalog asset retargeted onto this humanoid (scale, rootMotion). motion also takes drive (a car along a path, see scene_capabilities motionDrive) and footLock (true or { contactHeight, contactSpeed, blend, ground }) and { kind: "morph", id: target name, property: "weight" } tracks. A masked layer waves while another walks.');
 const boneRecord = z.strictObject({
   name: z.string().min(1).max(64).describe('Unique within the armature. Humanoid rigs use the canonical names (hips, spine, chest, neck, head, leftUpperArm, leftLowerArm, leftHand, leftUpperLeg, leftLowerLeg, leftFoot, leftToes, and right...) so retarget works.'),
   parent: z.string().min(1).max(64).nullable().optional().describe('Parent bone name, or null for a root bone.'),
@@ -998,15 +1010,15 @@ const armature = z.strictObject({
   }).optional(),
   bones: z.array(boneRecord).min(1).max(128).optional().describe('Explicit bones, instead of a preset.'),
 }).describe('A skeleton. Each bone becomes a recipe node named after it (parented like the bones, rotating about its head), so motion tracks, motion.ik and set-node address bones by name. Mesh nodes bind with skin. scene_inspect rig lists unweighted vertices, bones with no vertices and joint axis problems.');
-const armaturesReference = z.array(z.record(z.string(), z.unknown())).max(16).describe('The same array as recipe.armatures in scene_create: id, parent, preset, fit, bones. Read that tool for the fields.');
-const timelineReference = z.record(z.string(), z.unknown()).describe('Shots in order, up to 60 s; fields in scene_capabilities filmTimeline.');
+const armaturesReference = z.array(openRecord).max(16).describe('The same array as recipe.armatures in scene_create: id, parent, preset, fit, bones. Read that tool for the fields.');
+const timelineReference = openRecord.describe('Shots in order, up to 60 s; fields in scene_capabilities filmTimeline.');
 const geometryTypes = geometry.options.flatMap(option => option.shape.type.options ?? [option.shape.type.value]);
 const geometryListed = listed('geometries', geometry, 'Geometry { id, type, ...fields of that type }; mesh also takes base, edits, stack, smoothAngle. Fields per type: scene_capabilities geometries. box and cylinder are unit solids (box -0.5..0.5) sized by node scale; their default bevel rounds the edges, so give bevel 0 for exact sizes. uv_unwrap stretches under a non-uniform node scale: bake the size into the vertices first (set_position, position {mul:[{attr:position},[x,y,z]]}).', { id: identifier, type: z.enum(geometryTypes) });
 const motionListed = listed('motion', motion, 'One absolute-time clip: duration in s, loop, tracks [{kind, id, property, interpolation, keyframes [{time, value, easing}]}], ik, constraints, drivers; see scene_capabilities motion.', coreOf(motion.shape, ['duration', 'loop']));
 const physicsListed = listed('physics', physics, 'Rigid bodies recorded offline with Rapier: duration, gravity, bodies [{node, type, shape, mass, ...}], joints; see scene_capabilities physics.', coreOf(physics.shape, ['duration']));
 const clothListed = listed('cloth', cloth, 'Baked cloth sheets: duration, gravity, wind, sheets [{node, pin, pinTo, stiffness, ...}], colliders; see scene_capabilities cloth.', coreOf(cloth.shape, ['duration']));
 const armatureListed = listed('armatures', armature, 'A skeleton { id, parent, preset humanoid|quadruped, fit, bones [{name, parent, head, tail}], prefix, translation, rotation }; see scene_capabilities armatures.', { id: identifier });
-const gameReference = z.record(z.string(), z.unknown()).describe('Playable setup as plain JSON, never code: {player:{node}, camera, input, physics, ground, rules}. Fields and an example: scene_capabilities game.');
+const gameReference = openRecord.describe('Playable setup as plain JSON, never code: {player:{node}, camera, input, physics, ground, rules}. Fields and an example: scene_capabilities game.');
 const recipe = z.strictObject({
   format: z.literal('crucible.scene'),
   schemaVersion: z.literal(1),
@@ -1022,14 +1034,14 @@ const recipe = z.strictObject({
   physics: physicsListed.nullable().optional(),
   cloth: clothListed.nullable().optional(),
   timeline: timelineReference.nullable().optional(),
-  particles: z.record(z.string(), z.unknown()).nullable().optional().describe('Particle emitters and hair, seeked by motionTime. Fields: scene_capabilities particles.'),
-  bake: z.record(z.string(), z.unknown()).nullable().optional().describe('Bounced light baked at build time. Fields: scene_capabilities bake.'),
-  postPasses: z.array(z.record(z.string(), z.unknown())).nullable().optional().describe('Full-screen GLSL passes, [{name, fragment, uniforms, scale}]. Rules: scene_capabilities postPasses.'),
+  particles: openRecord.nullable().optional().describe('Particle emitters and hair, seeked by motionTime. Fields: scene_capabilities particles.'),
+  bake: openRecord.nullable().optional().describe('Bounced light baked at build time. Fields: scene_capabilities bake.'),
+  postPasses: z.array(openRecord).nullable().optional().describe('Full-screen GLSL passes, [{name, fragment, uniforms, scale}]. Rules: scene_capabilities postPasses.'),
   postPassesAntialias: z.enum(['fxaa', 'off']).optional(),
-  pixelGrid: z.record(z.string(), z.unknown()).nullable().optional().describe('{width,height,pad}: low-res pixel-art render.'),
+  pixelGrid: openRecord.nullable().optional().describe('{width,height,pad}: low-res pixel-art render.'),
   game: gameReference.nullable().optional(),
-  output: z.record(z.string(), z.unknown()).nullable().optional().describe('{width,height,fps}: job default.'),
-  collections: z.array(z.record(z.string(), z.unknown())).nullable().optional().describe('Node sets to hide together. Topic collections.'),
+  output: openRecord.nullable().optional().describe('{width,height,fps}: job default.'),
+  collections: z.array(openRecord).nullable().optional().describe('Node sets to hide together. Topic collections.'),
 }).describe('Bounded scene recipe; the backend validates it.');
 const assetRecipe = z.strictObject({
   format: z.literal('crucible.asset'),
@@ -1237,9 +1249,51 @@ async function renderResultContent(result, shown = result, { images } = {}) {
 
 // Errors from the preview page arrive as "page.evaluate: RangeError: <message>\n    at <bundle url>...": the stack
 // names bundle internals the agent cannot act on, so only the message is returned.
+// An error text goes to the model provider with the rest of the conversation. The person's home folder names their account,
+// so it is shortened to "~"; the rest of a path stays, because the agent needs it to say which folder or file is wrong.
+export const ARGUMENT_LIMITS = Object.freeze({ depth: 64, values: 2_000_000, textCharacters: 64 * 1024 * 1024 });
+
+/**
+ * Some tool fields are open JSON (a recipe, a material graph, line art) that the scene code checks field by field.
+ * This is the one bound that holds for all of them before that code runs: how deep the JSON nests, how many values it
+ * holds and how much text. Returns what to send instead, or null.
+ */
+export function argumentLimitProblem(argumentsValue, limits = ARGUMENT_LIMITS) {
+  let values = 0;
+  let textCharacters = 0;
+  const pending = [{ value: argumentsValue, depth: 0 }];
+  while (pending.length > 0) {
+    const { value, depth } = pending.pop();
+    values += 1;
+    if (values > limits.values) {
+      return `The arguments hold more than ${limits.values} values. Send a smaller recipe or split the change into several calls.`;
+    }
+    if (typeof value === 'string') {
+      textCharacters += value.length;
+    } else if (value && typeof value === 'object') {
+      if (depth >= limits.depth) {
+        return `The arguments nest deeper than ${limits.depth} levels. Flatten the nesting; no recipe field needs that depth.`;
+      }
+      const children = Array.isArray(value) ? value : Object.entries(value).flat();
+      for (const child of children) {
+        pending.push({ value: child, depth: depth + 1 });
+      }
+    }
+    if (textCharacters > limits.textCharacters) {
+      return `The arguments hold more than ${limits.textCharacters} characters of text. Put large data in a file under --assets and name the file.`;
+    }
+  }
+  return null;
+}
+
+export function withoutHomeFolder(text, homeFolder = homedir()) {
+  if (typeof homeFolder !== 'string' || homeFolder.length < 2) return text;
+  return text.split(homeFolder).join('~').split(homeFolder.replaceAll('\\', '/')).join('~');
+}
+
 export function readableErrorMessage(error) {
   const message = error instanceof Error ? error.message : String(error);
-  const readable = message.split(/\s+at (?:[^\n(]+ \()?https?:\/\//)[0].replace(/^page\.evaluate: (?:\w*Error: )?/, '').trim();
+  const readable = withoutHomeFolder(message.split(/\s+at (?:[^\n(]+ \()?https?:\/\//)[0].replace(/^page\.evaluate: (?:\w*Error: )?/, '').trim());
   if (!isEngineFault(readable)) {
     return readable;
   }
@@ -1275,7 +1329,9 @@ function jsonResult(value) {
   return { content: [{ type: 'text', text: JSON.stringify(value) }], structuredContent: value };
 }
 
-export function createAgentMcpServer(runtime, { version = packageMetadata.version, branches = true, relations = true, findings = true, schemaCompat = 'auto', tools: selectedTools, callLogPath = readEnvironmentVariable(CALL_LOG_ENVIRONMENT_VARIABLE), updateAvailable = () => null, setupHealth = () => runtime.setupHealth?.() ?? null, onLifecycleEvent = null } = {}) {
+const TOOLS_LISTED_CALLBACK_DELAY_MS = 25;
+
+export function createAgentMcpServer(runtime, { version = packageMetadata.version, branches = true, relations = true, findings = true, schemaCompat = 'auto', tools: selectedTools, callLogPath = readEnvironmentVariable(CALL_LOG_ENVIRONMENT_VARIABLE), updateAvailable = () => null, setupHealth = () => runtime.setupHealth?.() ?? null, onLifecycleEvent = null, onToolsListed = null } = {}) {
   if (!SCHEMA_COMPAT_PROFILES.includes(schemaCompat)) {
     throw new Error(`--schema-compat must be ${SCHEMA_COMPAT_PROFILES.join(', ')}, got "${schemaCompat}".`);
   }
@@ -1354,6 +1410,10 @@ export function createAgentMcpServer(runtime, { version = packageMetadata.versio
         onLifecycleEvent?.({ type: 'tool_call', toolName: name });
       }
       try {
+        const limitProblem = argumentLimitProblem(argumentsValue);
+        if (limitProblem) {
+          return { isError: true, content: [{ type: 'text', text: `${name} failed: ${limitProblem}` }] };
+        }
         return attachPendingNotices(await run(withActiveSession(argumentsValue, inputSchema)));
       } catch (error) {
         const message = withVersionHint(readableErrorMessage(error), version);
@@ -1489,6 +1549,10 @@ export function createAgentMcpServer(runtime, { version = packageMetadata.versio
   const defaultListToolsHandler = server.server._requestHandlers.get('tools/list');
   server.server.setRequestHandler('tools/list', async (request, extra) => {
     const listed = await defaultListToolsHandler(request, extra);
+    // Scheduled behind the answer, so work started here never delays the list a client waits for. A timer and not
+    // setImmediate: the answer leaves through the transport a few turns of the loop later, and starting a browser
+    // blocks the loop for about a tenth of a second, which setImmediate put in front of the answer (measured).
+    if (onToolsListed) setTimeout(onToolsListed, TOOLS_LISTED_CALLBACK_DELAY_MS).unref();
     const activeProfile = schemaCompat === 'auto'
       ? detectSchemaCompatProfile(server.server.getClientVersion()?.name)
       : schemaCompat;
@@ -1531,11 +1595,13 @@ export async function runMcpCli({ argumentsValue = process.argv.slice(2),
   if (!SCHEMA_COMPAT_PROFILES.includes(schemaCompat)) {
     throw new Error(`--schema-compat must be ${SCHEMA_COMPAT_PROFILES.join(', ')}, got "${schemaCompat}".`);
   }
-  for (const flag of ['branches', 'relations', 'findings']) {
+  for (const flag of ['branches', 'relations', 'findings', 'warm-preview']) {
     if (options[flag] !== undefined && !['on', 'off'].includes(options[flag])) {
       throw new Error(`--${flag} must be on or off, got "${options[flag]}".`);
     }
   }
+  const warmPreview = options['warm-preview'] === 'on';
+  delete options['warm-preview'];
   if (options['max-asset-bytes'] !== undefined) {
     configureAssetByteLimit(options['max-asset-bytes']);
     options.maxAssetBytes = options['max-asset-bytes'];
@@ -1583,7 +1649,13 @@ export async function runMcpCli({ argumentsValue = process.argv.slice(2),
   if (!askUserFixture) {
     void recordMcpStatus({ version, lastStartedAt: new Date().toISOString() });
   }
-  const handle = serveStdio(() => createAgentMcpServer(createAgentRuntime({ ...options, previewUrl, askUserFixture }), { version, tools: selectedTools, branches: options.branches !== 'off', relations: options.relations !== 'off', findings: options.findings !== 'off', schemaCompat, updateAvailable: updateCheck.current, onLifecycleEvent: recordLifecycleEvent }), {
+  const startServer = () => {
+    const runtime = createAgentRuntime({ ...options, previewUrl, askUserFixture });
+    const warmAfterToolsList = warmPreview ? () => { void runtime.warm(); } : null;
+    return createAgentMcpServer(runtime, { ...serverOptions, onToolsListed: warmAfterToolsList });
+  };
+  const serverOptions = { version, tools: selectedTools, branches: options.branches !== 'off', relations: options.relations !== 'off', findings: options.findings !== 'off', schemaCompat, updateAvailable: updateCheck.current, onLifecycleEvent: recordLifecycleEvent };
+  const handle = serveStdio(startServer, {
     transport: new StdioServerTransport(process.stdin, process.stdout, { maxBufferSize: 2 * 1024 * 1024 }),
     onerror: error => {
       console.error(`Crucible MCP error: ${error.message}`);

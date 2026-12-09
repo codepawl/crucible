@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { assertRendererMatchesBackend } from './smoke-renderer.mjs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { constants, setPriority } from 'node:os';
 import { createServer } from 'vite';
@@ -120,7 +121,7 @@ try {
     return { changedChannels, added, sharedBuffersRetained, exactRestore, budgetRejected, noFailedAllocations, previousBatchesRetained, failureFrameRetained, liveBuffers: liveBuffers.size, graphics, glError, estimatedBytes };
   });
   assert.deepEqual(errors, []);
-  assert.match(result.graphics, backend === 'gpu' ? /NVIDIA/ : /SwiftShader/);
+  assertRendererMatchesBackend(result.graphics, backend);
   assert.ok(result.changedChannels > 1000);
   assert.deepEqual(result.added, { buffers: 1, arrays: 1, textures: 0, framebuffers: 0, renderbuffers: 0, staticUploads: 0, dynamicUploads: 1 });
   for (const field of ['sharedBuffersRetained', 'exactRestore', 'budgetRejected', 'noFailedAllocations', 'previousBatchesRetained', 'failureFrameRetained']) assert.equal(result[field], true, field);

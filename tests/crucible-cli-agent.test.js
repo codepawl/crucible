@@ -863,6 +863,7 @@ test('createCrucibleMcpClient forwards runtime flags and honors expanded --tools
       assert.equal(spawnedArgs.includes('--audio'), true);
       assert.equal(spawnedArgs[spawnedArgs.indexOf('--memory') + 1], '768');
       assert.equal(spawnedArgs[spawnedArgs.indexOf('--gpu-queue') + 1], 'gpu-lock.sh');
+      assert.equal(spawnedArgs[spawnedArgs.indexOf('--warm-preview') + 1], 'on', 'Chrome starts while the model writes its first answer');
       assert.equal(client.tools.some(tool => tool.name === 'mesh_stack'), true);
       assert.equal(client.tools.some(tool => tool.name === 'scene_export_glb'), true);
       assert.equal(client.tools.some(tool => tool.name === 'scene_render_submit'), false);
@@ -1469,6 +1470,163 @@ test('crucible agent accumulates gateway-reported usage.cost into summary costUs
   } finally {
     routerServer.closeAllConnections?.();
     await new Promise(resolveClose => routerServer.close(resolveClose));
+    await rm(temporaryDirectory, { recursive: true, force: true });
+  }
+});
+
+test('crucible agent starts the scene server without model keys or the session token', async () => {
+  const temporaryDirectory = await mkdtemp(join(tmpdir(), 'crucible-agent-server-env-'));
+  try {
+    let serverEnvironment = null;
+    writeFileSync(join(temporaryDirectory, 'providers.json'), JSON.stringify({
+      version: 1,
+      defaultProvider: 'crucible',
+      providers: { parked: { baseUrl: 'https://parked.example.test/v1', format: 'openai', apiKeyEnv: 'PARKED_API_KEY', defaultModel: 'm' } },
+    }));
+    const exitCode = await runAgentCommand(
+      ['Make a cube', '--base-url', 'http://127.0.0.1:9/v1', '--api-key-env', 'GATEWAY_API_KEY', '--model', 'm', '--out', join(temporaryDirectory, 'out.json')],
+      {
+        environment: {
+          CRUCIBLE_CONFIG_DIR: temporaryDirectory,
+          KEEP_ME: '1',
+          GATEWAY_API_KEY: 'gateway-key',
+          PARKED_API_KEY: 'key of a saved provider this run does not use',
+          OPENAI_API_KEY: 'openai-key',
+          CRUCIBLE_AI_API_KEY: 'global-key',
+          CRUCIBLE_AGENT_TOKEN: 'session-token',
+        },
+        log: () => {},
+        error: () => {},
+        createMcpClient: async options => {
+          serverEnvironment = options.environment;
+          throw new Error('stop before any model request');
+        },
+      },
+    );
+    assert.equal(exitCode, 1);
+    assert.deepEqual(serverEnvironment, { CRUCIBLE_CONFIG_DIR: temporaryDirectory, KEEP_ME: '1' });
+  } finally {
+    await rm(temporaryDirectory, { recursive: true, force: true });
+  }
+});
+
+test('crucible agent refreshes an expired session while the scene server starts', async () => {
+  const temporaryDirectory = await mkdtemp(join(tmpdir(), 'crucible-agent-refresh-early-'));
+  try {
+    writeFileSync(join(temporaryDirectory, 'auth.json'), JSON.stringify({
+      version: 1,
+      issuer: 'https://accounts.codepawl.com/api/auth',
+      proxyUrl: 'https://agent.codepawl.com',
+      clientId: 'crucible-cli',
+      accessToken: 'expired-access-token',
+      refreshToken: 'refresh-token',
+      expiresAt: 1,
+    }));
+    const requestedUrls = [];
+    const fetchImplementation = async url => {
+      requestedUrls.push(String(url));
+      if (String(url).includes('/.well-known/')) {
+        return new Response(JSON.stringify({
+          issuer: 'https://accounts.codepawl.com/api/auth',
+          authorization_endpoint: 'https://accounts.codepawl.com/api/auth/oauth2/authorize',
+          token_endpoint: 'https://accounts.codepawl.com/api/auth/oauth2/token',
+        }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      return new Response(JSON.stringify({ access_token: 'fresh-access-token', refresh_token: 'next-refresh-token', expires_in: 3600 }), { status: 200, headers: { 'content-type': 'application/json' } });
+    };
+    let urlsSeenWhileServerStarted = null;
+    const exitCode = await runAgentCommand(
+      ['Make a cube', '--out', join(temporaryDirectory, 'out.json')],
+      {
+        environment: { CRUCIBLE_CONFIG_DIR: temporaryDirectory },
+        fetchImplementation,
+        log: () => {},
+        error: () => {},
+        createMcpClient: async () => {
+          await new Promise(resolveDelay => setTimeout(resolveDelay, 50));
+          urlsSeenWhileServerStarted = [...requestedUrls];
+          throw new Error('stop before any model request');
+        },
+      },
+    );
+    assert.equal(exitCode, 1);
+    assert.ok(urlsSeenWhileServerStarted.some(url => url.endsWith('/oauth2/token')), `the refresh ran beside the server start: ${urlsSeenWhileServerStarted.join(', ')}`);
+    assert.equal(urlsSeenWhileServerStarted.some(url => new URL(url).hostname === 'agent.codepawl.com'), false, 'no model request yet');
+  } finally {
+    await rm(temporaryDirectory, { recursive: true, force: true });
+  }
+});
+
+test('crucible agent --debug traces routes, model requests and tool calls on stderr without the key', async () => {
+  const temporaryDirectory = await mkdtemp(join(tmpdir(), 'crucible-agent-debug-'));
+  try {
+    const stderrLines = [];
+    const stdoutLines = [];
+    let modelCalls = 0;
+    const fetchImplementation = async () => {
+      modelCalls += 1;
+      const content = modelCalls === 1
+        ? [{ type: 'tool_use', id: 'call-1', name: 'scene_inspect', input: {} }]
+        : [{ type: 'text', text: 'Done.' }];
+      return new Response(JSON.stringify({ content, usage: { input_tokens: 1, output_tokens: 1 } }), { status: 200, headers: { 'content-type': 'application/json' } });
+    };
+    const exitCode = await runAgentCommand(
+      ['Make a cube', '--provider', 'anthropic', '--out', join(temporaryDirectory, 'out.json'), '--json', '--debug', '--no-stream'],
+      {
+        environment: { CRUCIBLE_CONFIG_DIR: temporaryDirectory, ANTHROPIC_API_KEY: 'sk-secret-debug-key' },
+        fetchImplementation,
+        log: line => stdoutLines.push(line),
+        error: line => stderrLines.push(line),
+        createMcpClient: async () => ({
+          tools: [{ name: 'scene_inspect', description: 'Inspect', input_schema: { type: 'object' } }],
+          rawTools: [{ name: 'scene_inspect', description: 'Inspect', inputSchema: { type: 'object' } }],
+          callTool: async () => ({ isError: true, content: [{ type: 'text', text: 'No scene is open.\nCall scene_create first.' }] }),
+          close: async () => {},
+        }),
+      },
+    );
+    assert.equal(exitCode, 0, stderrLines.join('\n'));
+    const trace = stderrLines.join('\n');
+    assert.match(trace, /\[debug \+\d+\.\d\ds\] crucible \S+, node v\d+/);
+    assert.match(trace, /route 1: anthropic \S+ \(anthropic\) at api\.anthropic\.com/);
+    assert.match(trace, /scene server ready in \d+ ms with 1 tools/);
+    assert.match(trace, /turn 1 model anthropic \S+ attempt 1: ok in \d+ ms/);
+    assert.match(trace, /turn 1 tool scene_inspect: error: No scene is open\. Call scene_create first\. in \d+ ms/);
+    assert.equal(trace.includes('sk-secret-debug-key'), false);
+    assert.equal(trace.includes('Make a cube'), false);
+    assert.equal(stdoutLines.length, 1, 'stdout still carries only the JSON result');
+    assert.equal(JSON.parse(stdoutLines[0]).ok, true);
+  } finally {
+    await rm(temporaryDirectory, { recursive: true, force: true });
+  }
+});
+
+test('a failed crucible agent run points at --debug, and a failed model request is traced with its status', async () => {
+  const temporaryDirectory = await mkdtemp(join(tmpdir(), 'crucible-agent-debug-fail-'));
+  try {
+    const run = async extraArguments => {
+      const stderrLines = [];
+      const exitCode = await runAgentCommand(
+        ['Make a cube', '--provider', 'anthropic', '--out', join(temporaryDirectory, 'out.json'), '--no-stream', ...extraArguments],
+        {
+          environment: { CRUCIBLE_CONFIG_DIR: temporaryDirectory, ANTHROPIC_API_KEY: 'sk-secret-debug-key' },
+          fetchImplementation: async () => new Response(JSON.stringify({ error: { message: 'model not found' } }), { status: 404, headers: { 'content-type': 'application/json' } }),
+          log: () => {},
+          error: line => stderrLines.push(line),
+          createMcpClient: async () => ({ tools: [], rawTools: [], callTool: async () => ({}), close: async () => {} }),
+        },
+      );
+      return { exitCode, text: stderrLines.join('\n') };
+    };
+    const plain = await run([]);
+    assert.equal(plain.exitCode, 1);
+    assert.match(plain.text, /Run it again with --debug/);
+    const traced = await run(['--debug']);
+    assert.equal(traced.exitCode, 1);
+    assert.match(traced.text, /turn 1 model anthropic \S+ attempt 1: failed \(404\) in \d+ ms: .*model not found/);
+    assert.equal(traced.text.includes('Run it again with --debug'), false);
+    assert.equal(traced.text.includes('sk-secret-debug-key'), false);
+  } finally {
     await rm(temporaryDirectory, { recursive: true, force: true });
   }
 });

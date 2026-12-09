@@ -1658,3 +1658,28 @@ runTest('an over-budget scene_create that --memory cannot reach says so (#3205)'
     assert.match(failure.message, /--memory cannot reach 999999 on this machine \(at most \d+\)/);
   } finally { await runtime.close(); }
 });
+
+runTest('warm starts the preview browser before the first scene and leaves a failed start to that scene', async () => {
+  const emptyRecipe = { format: 'crucible.scene', schemaVersion: 1, geometries: [], materials: [], nodes: [] };
+  const runtime = createAgentRuntime({ backend: 'cpu', memory: 64 });
+  try {
+    assert.equal((await runtime.capabilities()).phase, 'idle');
+    assert.equal(await runtime.warm(), true);
+    assert.equal((await runtime.capabilities()).phase, 'ready');
+    assert.equal(await runtime.warm(), false, 'a second warm has nothing to start');
+    const created = await runtime.create({ recipe: emptyRecipe });
+    assert.equal(typeof created.sessionId, 'string');
+  } finally {
+    await runtime.close();
+  }
+  assert.equal(await runtime.warm(), false, 'a closed runtime does not start a browser');
+
+  const broken = createAgentRuntime({ backend: 'cpu', memory: 64, browser: process.execPath });
+  try {
+    assert.equal(await broken.warm(), false, 'warm swallows the failure');
+    assert.equal((await broken.capabilities()).phase, 'idle');
+    await assert.rejects(broken.create({ recipe: emptyRecipe }), 'the scene call reports the browser that would not start');
+  } finally {
+    await broken.close();
+  }
+});

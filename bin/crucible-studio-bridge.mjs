@@ -166,8 +166,10 @@ export function createStudioAgentBridge({
     }
   }
 
-  function buildAgentCliArguments(promptText) {
-    const cliArguments = [...resolvedCliArgs, 'agent', promptText, '--events', '--out', outPath];
+  function buildAgentCliArguments() {
+    // The prompt travels on stdin: as an argument it would show in the process list, and one that starts with "--"
+    // would be read as an option.
+    const cliArguments = [...resolvedCliArgs, 'agent', '--prompt-file', '-', '--events', '--out', outPath];
     if (typeof scenePath === 'string' && scenePath.trim() && existsSync(scenePath)) {
       cliArguments.push('--scene', scenePath);
     }
@@ -217,12 +219,20 @@ export function createStudioAgentBridge({
         lastSeenSceneText = null;
       }
 
-      const commandArguments = buildAgentCliArguments(trimmedPrompt);
+      const commandArguments = buildAgentCliArguments();
       const childProcess = spawnProcess(cliCommand, commandArguments, {
-        stdio: ['ignore', 'pipe', 'pipe'],
+        stdio: ['pipe', 'pipe', 'pipe'],
         env: environment,
         windowsHide: true,
       });
+      if (!childProcess.stdin) {
+        childProcess.kill?.();
+        throw new TypeError('createStudioAgentBridge: spawnProcess must return a child with a writable stdin, because the prompt is sent there.');
+      }
+      childProcess.stdin.on('error', () => {
+        // A child that exits before it reads the prompt reports that through its exit code.
+      });
+      childProcess.stdin.end(trimmedPrompt);
 
       const runState = {
         childProcess,

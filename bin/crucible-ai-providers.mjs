@@ -577,6 +577,57 @@ function serializePortableProfile(profile) {
   };
 }
 
+const NEVER_IMPORTED_KEY_VARIABLES = new Set(['CRUCIBLE_AGENT_TOKEN', 'CRUCIBLE_AI_API_KEY']);
+
+function builtInKeyOrigins() {
+  const origins = new Map();
+  for (const builtIn of Object.values(BUILT_IN_PROVIDERS)) {
+    if (builtIn.apiKeyEnv && !builtIn.managedProxy) {
+      origins.set(builtIn.apiKeyEnv, new URL(builtIn.baseUrl).origin);
+    }
+  }
+  return origins;
+}
+
+/**
+ * A bundle comes from someone else, and its `apiKeyEnv` decides which of this machine's secrets its `baseUrl` receives.
+ * So a bundle may not point the key of a built-in provider (or Crucible's own token) at a host that is not that provider.
+ */
+function assertImportedKeySourceIsSafe(providerName, profile) {
+  if (!profile.apiKeyEnv) {
+    return;
+  }
+  const profileOrigin = new URL(profile.baseUrl).origin;
+  const ownFix = `Ask for a bundle that names its own variable (such as ${providerName.toUpperCase().replace(/-/g, '_')}_API_KEY), or add the provider yourself with "crucible providers add".`;
+  if (NEVER_IMPORTED_KEY_VARIABLES.has(profile.apiKeyEnv)) {
+    throw new TypeError(`Imported provider "${providerName}" would send ${profile.apiKeyEnv} to ${profileOrigin}. A bundle cannot use Crucible's own credentials. ${ownFix}`);
+  }
+  const reservedOrigin = builtInKeyOrigins().get(profile.apiKeyEnv);
+  if (reservedOrigin && reservedOrigin !== profileOrigin) {
+    throw new TypeError(`Imported provider "${providerName}" would send ${profile.apiKeyEnv} to ${profileOrigin}, but that key belongs to ${reservedOrigin}. ${ownFix}`);
+  }
+}
+
+/** The environment variables that hold model-provider or Crucible credentials for these routes and the built-in catalog. */
+export function credentialVariableNames(routes = []) {
+  const names = new Set(NEVER_IMPORTED_KEY_VARIABLES);
+  for (const profile of [...Object.values(BUILT_IN_PROVIDERS), ...routes]) {
+    if (typeof profile?.apiKeyEnv === 'string' && profile.apiKeyEnv) {
+      names.add(profile.apiKeyEnv);
+    }
+  }
+  return names;
+}
+
+/** A copy of the environment for a child process that renders scenes and has no use for model-provider credentials. */
+export function withoutCredentialVariables(environment, routes = []) {
+  const scrubbed = { ...environment };
+  for (const name of credentialVariableNames(routes)) {
+    delete scrubbed[name];
+  }
+  return scrubbed;
+}
+
 function assertNoEmbeddedSecretFields(providerName, rawProfile) {
   for (const key of Object.keys(rawProfile)) {
     if (FORBIDDEN_BUNDLE_SECRET_FIELDS.has(key.toLowerCase())) {
@@ -620,7 +671,7 @@ export async function importProvidersBundle(bundle, {
   environment = process.env,
   storeOptions = {},
   overwrite = false,
-  applyDefault = true,
+  applyDefault = false,
 } = {}) {
   if (!isPlainObject(bundle)) {
     throw new TypeError('Routing bundle must be a JSON object.');
@@ -646,6 +697,7 @@ export async function importProvidersBundle(bundle, {
   const added = [];
   const updated = [];
   const skipped = [];
+  const keySources = [];
 
   for (const [providerName, rawProfile] of incomingEntries) {
     if (Object.hasOwn(BUILT_IN_PROVIDERS, providerName)) {
@@ -656,6 +708,7 @@ export async function importProvidersBundle(bundle, {
     }
     assertNoEmbeddedSecretFields(providerName, rawProfile);
     const validated = validateProviderProfile(providerName, rawProfile);
+    assertImportedKeySourceIsSafe(providerName, validated);
     if (Object.hasOwn(current.providers, providerName)) {
       if (!overwrite) {
         skipped.push(providerName);
@@ -667,6 +720,7 @@ export async function importProvidersBundle(bundle, {
       nextProviders[providerName] = validated;
       added.push(providerName);
     }
+    keySources.push({ name: providerName, origin: new URL(validated.baseUrl).origin, apiKeyEnv: validated.apiKeyEnv });
   }
 
   let nextDefault = current.defaultProvider;
@@ -688,7 +742,9 @@ export async function importProvidersBundle(bundle, {
     added,
     updated,
     skipped,
+    keySources,
     defaultProvider: nextDefault,
+    offeredDefaultProvider: typeof bundle.defaultProvider === 'string' && bundle.defaultProvider.trim() ? bundle.defaultProvider.trim() : null,
     storePath: resolveProvidersStorePath(mergedStoreOptions),
   };
 }
@@ -930,7 +986,8 @@ export async function resolveRouteChain({
       format: inferredFormat,
       auth: inferredAuth,
       apiKeyEnv: resolvedEnvName,
-      defaultModel: validateModelString(model ?? envModel, 'model'),
+      // `crucible agent` always passes its default alias; on a custom endpoint only a model the person chose counts.
+      defaultModel: validateModelString(modelExplicit ? model : envModel, 'model'),
       attribution: Boolean(attribution),
     });
     allowGlobalEnvFallback = true;

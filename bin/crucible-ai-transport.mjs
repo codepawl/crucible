@@ -493,6 +493,10 @@ export function normalizeOpenAiResponse(payload) {
   };
 }
 
+// Every request here carries a key or a session token, and a redirect would replay custom credential headers to the
+// host it names, so each fetch passes `redirect: 'error'`.
+const MAX_ERROR_MESSAGE_LENGTH = 300;
+
 async function readErrorPayload(response) {
   const rawText = await response.text().catch(() => '');
   if (!rawText) {
@@ -501,9 +505,10 @@ async function readErrorPayload(response) {
   try {
     const parsed = JSON.parse(rawText);
     const message = parsed?.error?.message ?? parsed?.message ?? parsed?.error ?? `HTTP ${response.status}`;
-    return { message: typeof message === 'string' ? message : JSON.stringify(message), payload: parsed };
+    const messageText = typeof message === 'string' ? message : JSON.stringify(message);
+    return { message: messageText.slice(0, MAX_ERROR_MESSAGE_LENGTH), payload: parsed };
   } catch {
-    return { message: rawText.slice(0, 300), payload: null };
+    return { message: rawText.slice(0, MAX_ERROR_MESSAGE_LENGTH), payload: null };
   }
 }
 
@@ -563,6 +568,7 @@ export async function fetchProviderModels(route, {
   fetchImplementation = fetch,
   now = Date.now,
   clientVersion = '0.24.0',
+  requireRemote = false,
 } = {}) {
   if (route.managedProxy) {
     const aliasModels = Object.entries(MANAGED_MODEL_ALIASES).map(([alias, targetId]) => ({
@@ -594,9 +600,13 @@ export async function fetchProviderModels(route, {
           authorization: `Bearer ${tokenResult.token}`,
           accept: 'application/json',
         },
+        redirect: 'error',
         signal: AbortSignal.timeout(10 * 1000),
       });
       if (!response.ok) {
+        if (requireRemote) {
+          throw new Error(`The Crucible proxy answered HTTP ${response.status} for its model list.${response.status === 401 ? ' Run `crucible auth login` to sign in again.' : ''}`);
+        }
         return { provider: route.name, models: aliasModels, source: 'aliases' };
       }
       const payload = await response.json();
@@ -611,7 +621,12 @@ export async function fetchProviderModels(route, {
         models: remoteModels.length > 0 ? remoteModels : aliasModels,
         source: remoteModels.length > 0 ? 'remote' : 'aliases',
       };
-    } catch {
+    } catch (listError) {
+      if (requireRemote) {
+        throw listError.message?.startsWith('The Crucible proxy answered')
+          ? listError
+          : new Error(`Could not reach the Crucible proxy at ${new URL(tokenResult.proxyUrl).host}: ${listError.cause?.code ?? listError.message}`);
+      }
       return { provider: route.name, models: aliasModels, source: 'aliases' };
     }
   }
@@ -637,6 +652,7 @@ export async function fetchProviderModels(route, {
   const response = await fetchImplementation(`${route.baseUrl}/models`, {
     method: 'GET',
     headers,
+    redirect: 'error',
     signal: AbortSignal.timeout(15 * 1000),
   });
   if (!response.ok) {
@@ -795,6 +811,33 @@ function finalizeAnthropicStreamBlock(slot) {
   }
 }
 
+/** Anthropic-format messages without the fields this client adds to a tool call whose arguments did not parse. */
+export function toAnthropicWireMessages(messages) {
+  return messages.map(message => {
+    if (!Array.isArray(message?.content) || !message.content.some(block => block?.type === 'tool_use' && block.malformed)) {
+      return message;
+    }
+    return {
+      ...message,
+      content: message.content.map(block => (block?.type === 'tool_use' && block.malformed
+        ? { type: 'tool_use', id: block.id, name: block.name, input: isPlainObject(block.input) ? block.input : {} }
+        : block)),
+    };
+  });
+}
+
+const RETRYABLE_STREAM_ERROR_TYPES = new Set(['overloaded_error', 'api_error', 'rate_limit_error', 'timeout_error']);
+
+/** An error a provider reported inside a stream that had already answered 200. */
+function createStreamError(providerError, fallbackType) {
+  const errorType = typeof providerError?.type === 'string' ? providerError.type : fallbackType;
+  const detail = typeof providerError?.message === 'string' && providerError.message ? providerError.message : errorType;
+  const streamError = new Error(`The provider reported an error partway through its answer: ${String(detail).slice(0, MAX_ERROR_MESSAGE_LENGTH)}`);
+  streamError.category = RETRYABLE_STREAM_ERROR_TYPES.has(errorType) || fallbackType === 'stream_error' ? 'retryable' : 'fatal';
+  streamError.status = errorType;
+  return streamError;
+}
+
 /** Consume an Anthropic `/v1/messages` SSE response stream into a canonical normalized turn. */
 export async function consumeAnthropicSseStream(response, {
   onTextDelta = null,
@@ -804,6 +847,8 @@ export async function consumeAnthropicSseStream(response, {
   let responseId = null;
   let responseModel = null;
   let stopReason = 'end_turn';
+  let sawStreamStart = false;
+  let sawStreamEnd = false;
   let ttftMs = null;
   const usage = {
     input_tokens: 0,
@@ -824,7 +869,13 @@ export async function consumeAnthropicSseStream(response, {
       continue;
     }
     const eventType = payload?.type ?? sseEvent.event;
-    if (eventType === 'message_start') {
+    if (eventType === 'error') {
+      throw createStreamError(payload?.error, 'api_error');
+    }
+    if (eventType === 'message_stop') {
+      sawStreamEnd = true;
+    } else if (eventType === 'message_start') {
+      sawStreamStart = true;
       const message = payload?.message ?? {};
       responseId = message.id ?? responseId;
       responseModel = message.model ?? responseModel;
@@ -872,6 +923,7 @@ export async function consumeAnthropicSseStream(response, {
     } else if (eventType === 'message_delta') {
       if (typeof payload?.delta?.stop_reason === 'string') {
         stopReason = payload.delta.stop_reason;
+        sawStreamEnd = true;
       }
       if (isPlainObject(payload?.usage)) {
         if (payload.usage.output_tokens !== undefined) {
@@ -885,6 +937,11 @@ export async function consumeAnthropicSseStream(response, {
         }
       }
     }
+  }
+
+  // A stream that opened a message and closed without a stop reason was cut off: its text is not the whole answer.
+  if (sawStreamStart && !sawStreamEnd) {
+    throw createStreamError({ message: 'the stream ended before the answer was complete' }, 'stream_error');
   }
 
   const content = [...blocks.entries()]
@@ -917,6 +974,7 @@ export async function consumeOpenAiSseStream(response, {
   let usage = {};
   let ttftMs = null;
   const toolCallSlots = new Map();
+  let lastSlotIndex = 0;
 
   for await (const sseEvent of readSseEvents(response.body)) {
     if (!sseEvent.data || sseEvent.data === '[DONE]') {
@@ -927,6 +985,9 @@ export async function consumeOpenAiSseStream(response, {
       chunk = JSON.parse(sseEvent.data);
     } catch {
       continue;
+    }
+    if (isPlainObject(chunk?.error) || (typeof chunk?.error === 'string' && chunk.error)) {
+      throw createStreamError(isPlainObject(chunk.error) ? chunk.error : { message: chunk.error }, 'stream_error');
     }
     responseId = chunk?.id ?? responseId;
     responseModel = chunk?.model ?? responseModel;
@@ -956,7 +1017,14 @@ export async function consumeOpenAiSseStream(response, {
         if (!toolCallPart || typeof toolCallPart !== 'object') {
           continue;
         }
-        const slotIndex = Number.isInteger(toolCallPart.index) ? toolCallPart.index : 0;
+        // Some OpenAI-compatible servers leave out `index`. A part with a new id then starts the next call, and a
+        // part with no id continues the call before it.
+        const startsNextCall = typeof toolCallPart.id === 'string' && toolCallPart.id
+          && toolCallSlots.size > 0 && toolCallSlots.get(lastSlotIndex)?.id !== toolCallPart.id;
+        const slotIndex = Number.isInteger(toolCallPart.index)
+          ? toolCallPart.index
+          : startsNextCall ? lastSlotIndex + 1 : lastSlotIndex;
+        lastSlotIndex = slotIndex;
         const existing = toolCallSlots.get(slotIndex) ?? {
           id: `call_${slotIndex + 1}`,
           type: 'function',
@@ -1075,7 +1143,7 @@ async function sendManagedProxyRequest({
     model: route.model,
     max_tokens: maxTokens,
     tools: anthropicTools,
-    messages,
+    messages: toAnthropicWireMessages(messages),
     cache_control: { type: 'ephemeral' },
     ...(stream ? { stream: true } : {}),
   };
@@ -1088,6 +1156,7 @@ async function sendManagedProxyRequest({
       'x-crucible-run-id': runId,
     },
     body: JSON.stringify(requestBody),
+    redirect: 'error',
     signal: combineAbortSignals(signal, timeoutMs),
   });
 
@@ -1196,9 +1265,10 @@ async function sendDirectAnthropicRequest({
       max_tokens: maxTokens,
       system: DEFAULT_EXTERNAL_SYSTEM_PROMPT,
       tools: anthropicTools,
-      messages,
+      messages: toAnthropicWireMessages(messages),
       ...(stream ? { stream: true } : {}),
     }),
+    redirect: 'error',
     signal: combineAbortSignals(signal, timeoutMs),
   });
   if (!response.ok) {
@@ -1270,6 +1340,7 @@ async function sendOpenAiRequest({
       method: 'POST',
       headers,
       body: JSON.stringify(body),
+      redirect: 'error',
       signal: combineAbortSignals(signal, timeoutMs),
     });
   };
@@ -1368,6 +1439,13 @@ export async function callRoutedModel({
         throw createAbortError();
       }
       const startedAt = now();
+      let attemptShowedText = false;
+      const trackedTextDelta = typeof onTextDelta === 'function'
+        ? chunk => {
+            attemptShowedText = true;
+            onTextDelta(chunk);
+          }
+        : null;
       try {
         let outcome;
         if (route.managedProxy) {
@@ -1379,7 +1457,7 @@ export async function callRoutedModel({
             stream,
             timeoutMs,
             signal,
-            onTextDelta,
+            onTextDelta: trackedTextDelta,
             runId,
             environment,
             storeOptions,
@@ -1400,7 +1478,7 @@ export async function callRoutedModel({
             stream,
             timeoutMs,
             signal,
-            onTextDelta,
+            onTextDelta: trackedTextDelta,
             now,
             startedAt,
             environment,
@@ -1417,7 +1495,7 @@ export async function callRoutedModel({
             effort,
             timeoutMs,
             signal,
-            onTextDelta,
+            onTextDelta: trackedTextDelta,
             now,
             startedAt,
             environment,
@@ -1474,8 +1552,9 @@ export async function callRoutedModel({
         }
         const isNetworkError = !error.category && (error.name === 'AbortError' || error.name === 'TimeoutError' || error.name === 'TypeError' || /fetch failed|timeout|ECONNREFUSED|ENOTFOUND/i.test(error.message ?? ''));
         const category = error.category ?? (isNetworkError ? 'retryable' : 'fatal');
-        const retrying = category === 'retryable' && attempt < MAX_RETRIES_PER_ROUTE;
-        const failingOver = !retrying && hasFallbackRoute;
+        // Text the person has already seen cannot be taken back, so a second attempt would print the answer twice.
+        const retrying = category === 'retryable' && attempt < MAX_RETRIES_PER_ROUTE && !attemptShowedText;
+        const failingOver = !retrying && hasFallbackRoute && !attemptShowedText;
         const record = {
           provider: route.name,
           model: route.model,
@@ -1491,6 +1570,11 @@ export async function callRoutedModel({
         routeHistory.push(record);
         onRouteEvent?.(record);
 
+        if (attemptShowedText) {
+          const cutOffError = new Error(`${route.name} (${route.model}) stopped partway through its answer, so the text above is incomplete: ${error.message} Run the request again.`);
+          cutOffError.category = 'fatal';
+          throw cutOffError;
+        }
         if (category === 'credits' && !hasFallbackRoute) {
           throw error;
         }

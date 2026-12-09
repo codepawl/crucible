@@ -9,7 +9,7 @@ const worker = String.raw`
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
-import { mkdtemp, writeFile, rename, link, mkdir, rm } from 'node:fs/promises';
+import { mkdtemp, writeFile, rename, link, mkdir, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { mat4 } from 'gl-matrix';
@@ -21,7 +21,8 @@ const accepted = scenario === 'unchanged' || scenario === 'windows-device-zero';
 const faked = scenario === 'windows-device-zero' || scenario === 'posix-device-zero';
 // Pin the platform rule on any machine: the real platform and the real path device decide nothing here.
 if (faked) Object.defineProperty(process, 'platform', { value: scenario === 'windows-device-zero' ? 'win32' : 'linux' });
-const directory = await mkdtemp(join(tmpdir(), 'crucible-identity-consumer-'));
+// The real path: the macOS temp folder sits behind a link, and the consumers open the file where it really is.
+const directory = await realpath(await mkdtemp(join(tmpdir(), 'crucible-identity-consumer-')));
 const promises = fs.promises;
 const originalLstat = promises.lstat;
 const originalOpen = promises.open;

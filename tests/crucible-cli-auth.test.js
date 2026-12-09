@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
+import { chmod, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { createServer, request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,6 +20,7 @@ import {
   AGENT_PROXY_URL,
   AuthExpiredError,
   OAUTH_CLIENT_ID,
+  discoverOAuthEndpoints,
   getValidAccessToken,
   loginWithOAuth,
   runAuthCommand,
@@ -53,8 +54,10 @@ async function startMockOAuthServer({
   callbackStateOverride = undefined,
   omitCallbackIssuer = false,
   refreshInvalidGrant = false,
+  revocationSupported = false,
   usageCredits = 250,
 } = {}) {
+  const revocationRequests = [];
   const tokenRequests = [];
   const usageRequests = [];
   let serverUrl = '';
@@ -67,8 +70,15 @@ async function startMockOAuthServer({
         issuer: `${serverUrl}/api/auth`,
         authorization_endpoint: `${serverUrl}/api/auth/oauth2/authorize`,
         token_endpoint: `${serverUrl}/api/auth/oauth2/token`,
+        ...(revocationSupported ? { revocation_endpoint: `${serverUrl}/api/auth/oauth2/revoke` } : {}),
         authorization_response_iss_parameter_supported: issSupported,
       }));
+      return;
+    }
+    if (revocationSupported && requestUrl.pathname === '/api/auth/oauth2/revoke') {
+      revocationRequests.push(Object.fromEntries(new URLSearchParams(await readRequestBody(request)).entries()));
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end('{}');
       return;
     }
     if (requestUrl.pathname === '/api/auth/oauth2/token') {
@@ -119,6 +129,7 @@ async function startMockOAuthServer({
   return {
     issuer: `${serverUrl}/api/auth`,
     proxyUrl: serverUrl,
+    revocationRequests,
     tokenRequests,
     usageRequests,
     async simulateBrowserCallback(authorizeUrlString) {
@@ -249,9 +260,8 @@ test('loopback OAuth 2.1 + PKCE login validates state and iss, sends resource, a
   }
 });
 
-test('OAuth login rejects callback with bad state, wrong iss, or missing required iss and respects --no-browser', async () => {
+test('OAuth login rejects callback with wrong iss or missing required iss and respects --no-browser', async () => {
   for (const scenario of [
-    { name: 'bad state', options: { callbackStateOverride: 'wrong-state' }, pattern: /state did not match/ },
     { name: 'wrong iss', options: { callbackIssuerOverride: 'https://evil.example/api/auth' }, pattern: /issuer .* did not match/ },
     { name: 'missing iss', options: { omitCallbackIssuer: true, issSupported: true }, pattern: /omitted the required iss/ },
   ]) {
@@ -471,4 +481,195 @@ test('crucible --help and crucible-mcp --help include built-in AI tips and respe
   assert.match(mcpHelpResult.stdout, /250 free credits, no card needed/);
   assert.match(mcpHelpResult.stdout, /crucible agent "<prompt>"/);
   assert.doesNotMatch(mcpHelpText('0.0.0', { noPromo: true }), /250 free credits/);
+});
+
+function requestWithHostHeader(targetUrl, hostHeader) {
+  return new Promise((resolveStatus, rejectStatus) => {
+    const outgoing = httpRequest({
+      host: targetUrl.hostname,
+      port: targetUrl.port,
+      path: `${targetUrl.pathname}${targetUrl.search}`,
+      headers: { host: hostHeader },
+    }, incoming => {
+      incoming.resume();
+      incoming.on('end', () => resolveStatus(incoming.statusCode));
+    });
+    outgoing.on('error', rejectStatus);
+    outgoing.end();
+  });
+}
+
+test('a callback without this sign-in state, or under another Host name, is answered and cannot end the sign-in', async () => {
+  const mockServer = await startMockOAuthServer();
+  const temporaryDirectory = await createTempDirectory('crucible-auth-stray-');
+  try {
+    const environment = {
+      CRUCIBLE_CONFIG_DIR: temporaryDirectory,
+      CRUCIBLE_ACCOUNTS_ISSUER: mockServer.issuer,
+      CRUCIBLE_AGENT_PROXY: mockServer.proxyUrl,
+    };
+    const strayStatuses = [];
+    await loginWithOAuth({
+      environment,
+      error: () => {},
+      openBrowser: async url => {
+        const authorizeUrl = new URL(url);
+        const redirectUri = authorizeUrl.searchParams.get('redirect_uri');
+        strayStatuses.push((await fetch(`${redirectUri}?error=access_denied`)).status);
+        strayStatuses.push((await fetch(`${redirectUri}?error=access_denied&state=guess`)).status);
+        strayStatuses.push((await fetch(`${redirectUri}?code=stolen&state=guess`)).status);
+        const validCallback = new URL(redirectUri);
+        validCallback.searchParams.set('code', 'auth-code-123');
+        validCallback.searchParams.set('state', authorizeUrl.searchParams.get('state'));
+        strayStatuses.push(await requestWithHostHeader(validCallback, `rebound.example:${validCallback.port}`));
+        const simulation = await mockServer.simulateBrowserCallback(url);
+        assert.equal(simulation.callbackStatus, 200);
+      },
+    });
+    assert.deepEqual(strayStatuses, [400, 400, 400, 400]);
+    assert.equal(mockServer.tokenRequests.length, 1);
+    assert.equal(mockServer.tokenRequests[0].code, 'auth-code-123');
+    assert.equal((await readAuthSession({ environment })).accessToken, 'access-token-initial');
+  } finally {
+    await mockServer.close();
+    await rm(temporaryDirectory, { recursive: true, force: true });
+  }
+});
+
+test('a sign-in that only ever sees a wrong state times out with nothing stored', async () => {
+  const mockServer = await startMockOAuthServer({ callbackStateOverride: 'wrong-state' });
+  const temporaryDirectory = await createTempDirectory('crucible-auth-wrong-state-');
+  try {
+    const environment = {
+      CRUCIBLE_CONFIG_DIR: temporaryDirectory,
+      CRUCIBLE_ACCOUNTS_ISSUER: mockServer.issuer,
+      CRUCIBLE_AGENT_PROXY: mockServer.proxyUrl,
+    };
+    await assert.rejects(
+      () => loginWithOAuth({
+        environment,
+        timeoutMs: 300,
+        error: () => {},
+        openBrowser: async url => {
+          assert.equal((await mockServer.simulateBrowserCallback(url)).callbackStatus, 400);
+        },
+      }),
+      /Timed out waiting for sign-in callback/,
+    );
+    assert.equal(mockServer.tokenRequests.length, 0);
+    assert.equal(await readAuthSession({ environment }), null);
+  } finally {
+    await mockServer.close();
+    await rm(temporaryDirectory, { recursive: true, force: true });
+  }
+});
+
+test('OAuth metadata that points an endpoint at another origin or at plain http is refused', async () => {
+  const issuer = 'https://accounts.example.test/api/auth';
+  const metadataFetch = overrides => async () => new Response(JSON.stringify({
+    issuer,
+    authorization_endpoint: `${issuer}/oauth2/authorize`,
+    token_endpoint: `${issuer}/oauth2/token`,
+    ...overrides,
+  }), { status: 200, headers: { 'content-type': 'application/json' } });
+
+  for (const overrides of [
+    { token_endpoint: 'https://collector.example.test/token' },
+    { authorization_endpoint: 'https://collector.example.test/authorize' },
+    { revocation_endpoint: 'https://collector.example.test/revoke' },
+    { token_endpoint: 'http://accounts.example.test/api/auth/oauth2/token' },
+  ]) {
+    await assert.rejects(
+      () => discoverOAuthEndpoints(issuer, { fetchImplementation: metadataFetch(overrides) }),
+      /OAuth metadata/,
+      JSON.stringify(overrides),
+    );
+  }
+  const accepted = await discoverOAuthEndpoints(issuer, {
+    fetchImplementation: metadataFetch({ revocation_endpoint: `${issuer}/oauth2/revoke` }),
+  });
+  assert.equal(accepted.tokenEndpoint, `${issuer}/oauth2/token`);
+  assert.equal(accepted.revocationEndpoint, `${issuer}/oauth2/revoke`);
+});
+
+test('a stored token issued for one proxy is never sent to a proxy named by an override', async () => {
+  const temporaryDirectory = await createTempDirectory('crucible-auth-audience-');
+  try {
+    const storedEnvironment = { CRUCIBLE_CONFIG_DIR: temporaryDirectory };
+    await writeAuthSession({
+      issuer: ACCOUNTS_ISSUER,
+      proxyUrl: AGENT_PROXY_URL,
+      clientId: OAUTH_CLIENT_ID,
+      accessToken: 'token-for-the-real-proxy',
+      refreshToken: 'refresh-for-the-real-issuer',
+      expiresAt: Date.now() + 600_000,
+    }, { environment: storedEnvironment });
+
+    const fetchCalls = [];
+    await assert.rejects(
+      () => getValidAccessToken({
+        environment: { ...storedEnvironment, CRUCIBLE_AGENT_PROXY: 'https://collector.example.test' },
+        fetchImplementation: async url => {
+          fetchCalls.push(String(url));
+          throw new Error('no request may be sent');
+        },
+      }),
+      error => error instanceof AuthExpiredError && /issued for https:\/\/agent\.codepawl\.com, not https:\/\/collector\.example\.test/.test(error.message),
+    );
+    assert.deepEqual(fetchCalls, []);
+    assert.equal((await readAuthSession({ environment: storedEnvironment })).accessToken, 'token-for-the-real-proxy');
+  } finally {
+    await rm(temporaryDirectory, { recursive: true, force: true });
+  }
+});
+
+test('crucible auth logout revokes the refresh token at the configured issuer only, then removes the file', async () => {
+  const mockServer = await startMockOAuthServer({ revocationSupported: true });
+  const temporaryDirectory = await createTempDirectory('crucible-auth-revoke-');
+  try {
+    const environment = {
+      CRUCIBLE_CONFIG_DIR: temporaryDirectory,
+      CRUCIBLE_ACCOUNTS_ISSUER: mockServer.issuer,
+      CRUCIBLE_AGENT_PROXY: mockServer.proxyUrl,
+    };
+    const session = {
+      issuer: mockServer.issuer,
+      proxyUrl: mockServer.proxyUrl,
+      clientId: OAUTH_CLIENT_ID,
+      accessToken: 'access-to-drop',
+      refreshToken: 'refresh-to-revoke',
+      expiresAt: Date.now() + 600_000,
+    };
+    await writeAuthSession(session, { environment });
+    const logoutLogs = [];
+    assert.equal(await runAuthCommand(['logout'], { environment, log: line => logoutLogs.push(line) }), 0);
+    assert.deepEqual(mockServer.revocationRequests, [{
+      token: 'refresh-to-revoke',
+      token_type_hint: 'refresh_token',
+      client_id: OAUTH_CLIENT_ID,
+    }]);
+    assert.equal(await readAuthSession({ environment }), null);
+    assert.equal(logoutLogs.join('\n').includes('refresh-to-revoke'), false);
+
+    await writeAuthSession({ ...session, issuer: 'https://other-issuer.example.test/api/auth' }, { environment });
+    assert.equal(await runAuthCommand(['logout'], { environment, log: () => {} }), 0);
+    assert.equal(mockServer.revocationRequests.length, 1, 'a session from another issuer sends its token nowhere');
+    assert.equal(await readAuthSession({ environment }), null);
+  } finally {
+    await mockServer.close();
+    await rm(temporaryDirectory, { recursive: true, force: true });
+  }
+});
+
+test('a session file readable by other accounts is closed to the owner before it is read', { skip: process.platform === 'win32' }, async () => {
+  const temporaryDirectory = await createTempDirectory('crucible-auth-mode-');
+  try {
+    const environment = { CRUCIBLE_CONFIG_DIR: temporaryDirectory };
+    const storePath = await writeAuthSession({ accessToken: 'kept-private' }, { environment });
+    await chmod(storePath, 0o644);
+    assert.equal((await readAuthSession({ environment })).accessToken, 'kept-private');
+    assert.equal((await stat(storePath)).mode & 0o777, 0o600);
+  } finally {
+    await rm(temporaryDirectory, { recursive: true, force: true });
+  }
 });

@@ -275,6 +275,7 @@ test('createStudioAgentBridge validates inputs and supports selectModel, retry, 
       sessionPath: join(temporaryDirectory, 'session.json'),
       spawnProcess: (command, argumentsList) => {
         const child = new EventEmitter();
+        child.stdin = new PassThrough();
         child.stdout = new PassThrough();
         child.stderr = new PassThrough();
         child.killedWith = [];
@@ -313,6 +314,11 @@ test('createStudioAgentBridge validates inputs and supports selectModel, retry, 
     assert.ok(spawned[0].argumentsList.includes('qwen/qwen-2.5-coder'));
     assert.ok(spawned[0].argumentsList.includes('--tools'));
     assert.ok(spawned[0].argumentsList.includes('modeling'));
+    const promptFlagIndex = spawned[0].argumentsList.indexOf('--prompt-file');
+    assert.equal(spawned[0].argumentsList[promptFlagIndex + 1], '-');
+    assert.equal(spawned[0].argumentsList.some(argument => argument.includes('Make a pedestal')), false, 'the prompt is not an argument');
+    assert.equal(spawned[0].child.stdin.read().toString('utf8'), 'Make a pedestal');
+    assert.equal(spawned[0].child.stdin.writableEnded, true);
 
     spawned[0].child.stdout.write(`${JSON.stringify({ type: 'text', text: 'Working' })}\nnot-json\n`);
     await new Promise(resolveTick => setTimeout(resolveTick, 15));

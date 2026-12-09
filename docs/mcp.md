@@ -95,6 +95,8 @@ The server also keeps Chrome's compiled GPU shaders between runs (GPU backend on
 
 `--audio` selects an absolute folder of `.wav`, `.mp3`, `.ogg` or `.flac` files that video jobs may use as a score.
 
+`--warm-preview on` starts Chrome together with the server instead of on the first scene, so the first `scene_create` does not wait for the browser (3.7 to 4.8 s on the measured machine). It is off by default, because a client that only lists tools or reads capabilities never needs a browser; `crucible agent` turns it on, since Chrome then starts while the model writes its first answer. A start that fails is not reported there: the first scene call starts the browser again and reports it.
+
 `--branches`, `--relations` and `--findings` each take `on` or `off` and default to `on`. `off` hides that feature from the tools: the `branch` field from `scene_apply`, the `relations` field from node records, and the findings from `scene_look`. They exist for benchmark control arms; any other value stops the server at startup.
 
 `--schema-compat` (`auto`, `off`, `gemini`, `openai-strict`, `vscode`; default `auto`) normalizes the `tools/list` schemas for Gemini and OpenAI strict function-calling validators and for VS Code, whose validator is plain Ajv with its draft-07 default (`vscode` drops the `$schema` meta-schema line and writes fixed-length tuples as draft-07 `items` with `minItems` and `maxItems`, so every input schema compiles and the client checks arguments before they reach the server). `auto` picks the mode from the client name (`Visual Studio Code` gets `vscode`) and keeps default/Claude Code schemas byte-identical; Zod still validates calls strictly at runtime.

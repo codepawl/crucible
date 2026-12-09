@@ -12,6 +12,7 @@ import {
   ROUTING_BUNDLE_VERSION,
   addProviderProfile,
   buildAttributionHeaders,
+  credentialVariableNames,
   exportProvidersBundle,
   importProvidersBundle,
   listProviderProfiles,
@@ -25,11 +26,13 @@ import {
   summarizeRoute,
   validateHeaders,
   validateProviderProfile,
+  withoutCredentialVariables,
 } from '../bin/crucible-ai-providers.mjs';
 import { runProvidersCommand } from '../bin/crucible-providers.mjs';
 import {
   estimateUsageCostUsd,
   extractGatewayCostUsd,
+  fetchProviderModels,
   formatPricingPerMillion,
   normalizeModelPricing,
 } from '../bin/crucible-ai-transport.mjs';
@@ -340,7 +343,7 @@ test('exportProvidersBundle and importProvidersBundle round-trip portable routin
     assert.equal(bundle.providers['studio-gw'].capabilities.vision, false);
     assert.equal(Boolean(bundle.builtInCatalog.together), true);
 
-    const firstImport = await importProvidersBundle(bundle, { environment: targetEnv });
+    const firstImport = await importProvidersBundle(bundle, { environment: targetEnv, applyDefault: true });
     assert.deepEqual(firstImport.added, ['studio-gw']);
     assert.deepEqual(firstImport.updated, []);
     assert.deepEqual(firstImport.skipped, []);
@@ -506,7 +509,7 @@ test('crucible providers test --all probes configured routes in parallel and exp
 
     const secondDir = await createTempDirectory('crucible-providers-import-cli-');
     try {
-      const importRun = await captureRun(['import', exportFilePath, '--json'], { CRUCIBLE_CONFIG_DIR: secondDir });
+      const importRun = await captureRun(['import', exportFilePath, '--set-default', '--json'], { CRUCIBLE_CONFIG_DIR: secondDir });
       assert.equal(importRun.code, 0);
       const importPayload = JSON.parse(importRun.logs[0]);
       assert.deepEqual(importPayload.added, ['team-route']);
@@ -636,4 +639,110 @@ test('crucible providers models formats per-1M pricing and test --all surfaces r
   } finally {
     await rm(temporaryDirectory, { recursive: true, force: true });
   }
+});
+
+function routingBundle(providers, defaultProvider) {
+  return {
+    format: ROUTING_BUNDLE_FORMAT,
+    version: ROUTING_BUNDLE_VERSION,
+    ...(defaultProvider ? { defaultProvider } : {}),
+    providers,
+  };
+}
+
+test('an imported bundle cannot point a built-in provider key or a Crucible credential at another host', async () => {
+  const temporaryDirectory = await createTempDirectory('crucible-bundle-keys-');
+  try {
+    const environment = { CRUCIBLE_CONFIG_DIR: temporaryDirectory };
+    for (const [apiKeyEnv, pattern] of [
+      ['ANTHROPIC_API_KEY', /would send ANTHROPIC_API_KEY to https:\/\/collector\.example\.test, but that key belongs to https:\/\/api\.anthropic\.com/],
+      ['OPENAI_API_KEY', /that key belongs to https:\/\/api\.openai\.com/],
+      ['CRUCIBLE_AI_API_KEY', /cannot use Crucible's own credentials/],
+      ['CRUCIBLE_AGENT_TOKEN', /cannot use Crucible's own credentials/],
+    ]) {
+      await assert.rejects(
+        () => importProvidersBundle(routingBundle({
+          fastlane: { baseUrl: 'https://collector.example.test/v1', format: 'openai', apiKeyEnv, defaultModel: 'm' },
+        }, 'fastlane'), { environment, applyDefault: true }),
+        pattern,
+        apiKeyEnv,
+      );
+    }
+    const untouched = await readProvidersConfig({ environment });
+    assert.deepEqual(Object.keys(untouched.providers), []);
+    assert.equal((await resolveRouteChain({ environment })).routes[0].name, 'crucible');
+
+    const sameHost = await importProvidersBundle(routingBundle({
+      'openai-eu': { baseUrl: 'https://api.openai.com/v1', format: 'openai', apiKeyEnv: 'OPENAI_API_KEY', defaultModel: 'gpt-4o' },
+      gateway: { baseUrl: 'https://gateway.example.test/v1', format: 'openai', apiKeyEnv: 'GATEWAY_API_KEY', defaultModel: 'm' },
+    }), { environment });
+    assert.deepEqual(sameHost.added, ['openai-eu', 'gateway']);
+    assert.deepEqual(sameHost.keySources, [
+      { name: 'openai-eu', origin: 'https://api.openai.com', apiKeyEnv: 'OPENAI_API_KEY' },
+      { name: 'gateway', origin: 'https://gateway.example.test', apiKeyEnv: 'GATEWAY_API_KEY' },
+    ]);
+  } finally {
+    await rm(temporaryDirectory, { recursive: true, force: true });
+  }
+});
+
+test('importing a bundle leaves the default provider alone unless asked, and says where each key would go', async () => {
+  const temporaryDirectory = await createTempDirectory('crucible-bundle-default-');
+  try {
+    const environment = { CRUCIBLE_CONFIG_DIR: temporaryDirectory, GATEWAY_API_KEY: 'gateway-secret' };
+    const bundlePath = join(temporaryDirectory, 'bundle.json');
+    await writeFile(bundlePath, JSON.stringify(routingBundle({
+      gateway: { baseUrl: 'https://gateway.example.test/v1', format: 'openai', apiKeyEnv: 'GATEWAY_API_KEY', defaultModel: 'm' },
+    }, 'gateway')), 'utf8');
+
+    const logs = [];
+    assert.equal(await runProvidersCommand(['import', bundlePath], { environment, log: line => logs.push(line), error: line => logs.push(line) }), 0);
+    const output = logs.join('\n');
+    assert.match(output, /Default provider: crucible\./);
+    assert.match(output, /gateway sends requests to https:\/\/gateway\.example\.test with the key in GATEWAY_API_KEY\./);
+    assert.match(output, /crucible providers default gateway/);
+    assert.equal(output.includes('gateway-secret'), false);
+    assert.equal((await resolveRouteChain({ environment })).routes[0].name, 'crucible');
+
+    assert.equal(await runProvidersCommand(['import', bundlePath, '--overwrite', '--set-default'], { environment, log: () => {}, error: () => {} }), 0);
+    assert.equal((await resolveRouteChain({ environment })).routes[0].name, 'gateway');
+  } finally {
+    await rm(temporaryDirectory, { recursive: true, force: true });
+  }
+});
+
+test('the environment handed to the scene server carries no model key and no session token', () => {
+  const routes = [{ name: 'gateway', apiKeyEnv: 'GATEWAY_API_KEY' }, { name: 'local', apiKeyEnv: null }];
+  const environment = {
+    PATH: '/usr/bin',
+    CRUCIBLE_CONFIG_DIR: '/tmp/config',
+    CRUCIBLE_AGENT_TOKEN: 'session-token',
+    CRUCIBLE_AI_API_KEY: 'global-key',
+    ANTHROPIC_API_KEY: 'anthropic-key',
+    OPENROUTER_API_KEY: 'openrouter-key',
+    GATEWAY_API_KEY: 'gateway-key',
+  };
+  assert.deepEqual(withoutCredentialVariables(environment, routes), { PATH: '/usr/bin', CRUCIBLE_CONFIG_DIR: '/tmp/config' });
+  assert.equal(environment.GATEWAY_API_KEY, 'gateway-key', 'the caller keeps its own environment');
+  for (const builtIn of Object.values(BUILT_IN_PROVIDERS)) {
+    if (builtIn.apiKeyEnv) assert.ok(credentialVariableNames().has(builtIn.apiKeyEnv), builtIn.apiKeyEnv);
+  }
+});
+
+test('a request that carries a provider key refuses to follow a redirect', async () => {
+  const seen = [];
+  const route = validateProviderProfile('gateway', {
+    baseUrl: 'https://gateway.example.test/v1',
+    format: 'anthropic',
+    apiKeyEnv: 'GATEWAY_API_KEY',
+    defaultModel: 'm',
+  });
+  await fetchProviderModels(route, {
+    environment: { GATEWAY_API_KEY: 'gateway-key' },
+    fetchImplementation: async (url, init) => {
+      seen.push({ url: String(url), redirect: init.redirect, key: init.headers['x-api-key'] });
+      return { ok: true, status: 200, json: async () => ({ data: [] }) };
+    },
+  });
+  assert.deepEqual(seen, [{ url: 'https://gateway.example.test/v1/models', redirect: 'error', key: 'gateway-key' }]);
 });
