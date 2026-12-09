@@ -67,16 +67,6 @@ export const STUDIO_PROPERTY_PANELS_CSS = `/* The Properties card: a column of t
 .crucible-studio-workspaces button[aria-selected="true"] {
   color: var(--studio-text);
 }
-.crucible-studio-workspaces button[aria-selected="true"]::after {
-  content: "";
-  position: absolute;
-  inset-inline-start: calc(50% - 2px);
-  inset-block-start: 1px;
-  inline-size: 4px;
-  block-size: 4px;
-  border-radius: 999px;
-  background: var(--studio-accent);
-}
 .crucible-studio-tablist button,
 .crucible-studio-workspaces button {
   border-radius: var(--studio-radius-control, 8px);

@@ -15,20 +15,85 @@ registerStudioStyle(`
 .crucible-studio-workspaces {
   display: flex;
   align-items: center;
-  gap: var(--studio-rail-gap, 8px);
+  gap: 0;
   min-inline-size: 0;
 }
+.crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-workspace-bar {
+  align-self: center;
+  padding: 0;
+  gap: 8px;
+}
+.crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-workspaces {
+  align-items: flex-end;
+}
+.crucible-studio-workspaces button {
+  --studio-chrome-tab-bg: transparent;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-block-size: 36px;
+  block-size: 36px;
+  padding: 8px 16px;
+  border: 0;
+  border-radius: 10px 10px 0 0;
+  background-color: var(--studio-chrome-tab-bg);
+  color: var(--studio-muted);
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.crucible-studio .crucible-studio-workspaces button:focus-visible {
+  outline-offset: -2px;
+}
+.crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-workspaces button:not(:last-child):not([aria-selected="true"]):not(:hover):not(:has(+ button[aria-selected="true"])):not(:has(+ button:hover)) {
+  background-image: linear-gradient(color-mix(in srgb, var(--studio-text) 16%, transparent), color-mix(in srgb, var(--studio-text) 16%, transparent));
+  background-size: 1px 16px;
+  background-position: right center;
+  background-repeat: no-repeat;
+}
+.crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-workspaces button[aria-selected="true"] {
+  --studio-chrome-tab-bg: var(--studio-panel);
+  color: var(--studio-text);
+  z-index: 2;
+}
+.crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-workspaces button:not([aria-selected="true"]):hover {
+  --studio-chrome-tab-bg: color-mix(in srgb, var(--studio-panel) 84%, transparent);
+  color: var(--studio-text);
+  z-index: 1;
+}
+.crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-workspaces button[aria-selected="true"]::before,
+.crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-workspaces button[aria-selected="true"]::after,
+.crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-workspaces button:not([aria-selected="true"]):hover::before,
+.crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-workspaces button:not([aria-selected="true"]):hover::after {
+  content: "";
+  position: absolute;
+  inset-block-end: 0;
+  inline-size: 8px;
+  block-size: 8px;
+  pointer-events: none;
+}
+.crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-workspaces button[aria-selected="true"]::before,
+.crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-workspaces button:not([aria-selected="true"]):hover::before {
+  inset-inline-start: -8px;
+  background: radial-gradient(circle at 0 0, transparent 7.5px, var(--studio-chrome-tab-bg) 8px);
+}
+.crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-workspaces button[aria-selected="true"]::after,
+.crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-workspaces button:not([aria-selected="true"]):hover::after {
+  inset-inline-end: -8px;
+  background: radial-gradient(circle at 100% 0, transparent 7.5px, var(--studio-chrome-tab-bg) 8px);
+}
 .crucible-studio-workspaces button[data-dragging="true"] { opacity: 0.4; }
-.crucible-studio-workspaces button[data-drop]::before {
+.crucible-studio .crucible-studio-workspaces button[data-drop]::before {
   content: "";
   position: absolute;
   inset-block: 4px;
   inline-size: 2px;
+  block-size: auto;
   border-radius: 999px;
   background: var(--studio-accent);
+  z-index: 4;
 }
-.crucible-studio-workspaces button[data-drop="before"]::before { inset-inline-start: -3px; }
-.crucible-studio-workspaces button[data-drop="after"]::before { inset-inline-end: -3px; }
+.crucible-studio .crucible-studio-workspaces button[data-drop="before"]::before { inset-inline-start: -2px; }
+.crucible-studio .crucible-studio-workspaces button[data-drop="after"]::before { inset-inline-start: auto; inset-inline-end: -2px; }
 .crucible-studio-workspace-name {
   min-block-size: 32px;
   box-sizing: border-box;
@@ -43,7 +108,16 @@ registerStudioStyle(`
   outline: none;
 }
 .crucible-studio-workspace-add {
+  inline-size: 28px;
+  min-inline-size: 28px;
+  block-size: 28px;
+  min-block-size: 28px;
+  padding: 0;
+  border-radius: 999px;
   color: var(--studio-muted);
+}
+.crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-workspace-add {
+  margin-block-end: 4px;
 }
 .crucible-studio-workspace-menu { min-width: 200px; }
 `);
