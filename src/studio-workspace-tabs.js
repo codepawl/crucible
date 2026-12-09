@@ -189,8 +189,13 @@ export function createWorkspaceTabController({
   preferenceStorage,
   getFileContext,
   isTabHidden = () => false,
+  drawerTabIds = [],
+  onSyncDrawerWorkspace = () => {},
+  onOpenDrawerTab = () => false,
+  onEnterSculptMode = () => {},
 }) {
   let persistenceReady = false;
+  const drawerTabSet = new Set(drawerTabIds);
 
   function persistCurrent() {
     if (!persistenceReady) {
@@ -211,6 +216,7 @@ export function createWorkspaceTabController({
       button.toggleAttribute('focusgroupstart', selected);
     }
     for (const [tab, panel] of Object.entries(panelsByTab)) {
+      if (drawerTabSet.has(tab)) continue;
       if (tab === nextTab) {
         panel.removeAttribute('hidden');
         panel.tabIndex = 0;
@@ -233,13 +239,14 @@ export function createWorkspaceTabController({
   }
 
   function visibleTabsOf(workspace) {
-    const shown = workspace.tabs.filter(tab => !isTabHidden(tab));
-    return shown.length > 0 ? shown : workspace.tabs.slice(0, 1);
+    const propertyIds = workspace.tabs.filter(tab => !drawerTabSet.has(tab));
+    const shown = propertyIds.filter(tab => !isTabHidden(tab));
+    return shown.length > 0 ? shown : propertyIds.slice(0, 1);
   }
 
-  /** The tabs of the open workspace, for the Visible Tabs menu. */
+  /** The property tabs of the open workspace, for the Visible Tabs menu. */
   function openWorkspaceTabs() {
-    return workspaces.find(candidate => candidate.id === root.dataset.workspace)?.tabs ?? [];
+    return (workspaces.find(candidate => candidate.id === root.dataset.workspace)?.tabs ?? []).filter(tab => !drawerTabSet.has(tab));
   }
 
   /** Draws the strip again after the person switched a tab on or off; a switched-off open tab hands over to the first shown one. */
@@ -274,11 +281,17 @@ export function createWorkspaceTabController({
       button.toggleAttribute('hidden', !shownTabs.includes(button.dataset.tab));
     }
     tabListElement.toggleAttribute('hidden', workspace.tabs.length < 2);
+    const requestedDrawer = drawerTabSet.has(preferredTab) ? preferredTab : !sameWorkspace ? userWorkspace.drawerTab ?? null : null;
+    const requestedProperty = preferredTab && !drawerTabSet.has(preferredTab) ? preferredTab : null;
     const rememberedTab = userWorkspace.tab && shownTabs.includes(userWorkspace.tab) ? userWorkspace.tab : shownTabs[0];
     const keptTab = sameWorkspace && shownTabs.includes(controller.activeTab) ? controller.activeTab : rememberedTab;
-    showInspectorTab(preferredTab ?? keptTab);
+    showInspectorTab(requestedProperty ?? keptTab);
+    onSyncDrawerWorkspace(workspace.id, workspace.tabs, requestedDrawer);
     if (!sameWorkspace) {
       applyWorkspaceState(userWorkspace);
+      if (userWorkspace.sculptMode) onEnterSculptMode();
+    } else if (requestedDrawer) {
+      onOpenDrawerTab(requestedDrawer);
     }
   }
 

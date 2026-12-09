@@ -47,6 +47,7 @@ if (!hasStudioTab(TAB_ID)) {
     label: 'Sequencer',
     icon: 'film',
     order: 48,
+    placement: 'drawer',
     workspaces: ['look', 'animate'],
     bodyClassName: 'crucible-studio-panel-body crucible-studio-sequencer-body',
     createPanel: createLazySequencerPanel,

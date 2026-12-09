@@ -91,6 +91,8 @@ import {
   createWorkspaceTabController,
 } from './studio-workspace-tabs.js';
 import { createWorkspaceBar } from './studio-workspace-bar.js';
+import { createEditorDrawer, createInspectorTabShell } from './studio-editor-drawer.js';
+import { createStudioModeActions } from './studio-mode-switcher.js';
 import { createDockCards, createPanelToggleButtons, watchForDockCardElements } from './studio-dock-cards.js';
 import { createPrecisePointer } from './studio-precise-drag.js';
 import { SCENE_TAB_IDS, registerCorePropertyTabs } from './studio-property-tabs.js';
@@ -1271,6 +1273,7 @@ export function createStudio(container, {
   // Edit mode (src/studio-mesh-edit.js) is loaded on the first Tab, so the core entry carries none of it.
   let meshEditor = null;
   let meshEditorLoad = null;
+  let sculptMode = null;
   // The held E and I of edit mode (src/studio-mesh-tool.js); set when the editor loads.
   let faceToolInput = null;
   let modalTransform = null;
@@ -2177,11 +2180,13 @@ export function createStudio(container, {
 
   const viewWidget = createViewWidget(documentReference, { onPickView: view => flyToView(view), onOrbit: (dx, dy) => { stopFlight(); controller.orbitCamera({ deltaAzimuth: -dx * 0.008, deltaElevation: dy * 0.008 }); } });
   const viewportShading = createViewportShadingControls({ documentReference, createElement, createIconButton, requestFrame: () => requestFrame(), announce, workspace: () => root.dataset.workspace, viewportElement, onPick: mode => workspaceStore.patch(workspaceStore.activeId(), { shading: mode }) });
+  let editorDrawer = null;
   const viewportBars = createViewportBars({
     documentReference, createElement, createIconButton, createIcon: iconName => createIcon(documentReference, iconName), viewportElement, toolbarElement,
     preferences: () => preferences, setPreferences, toggleSnapping, keyLabel: actionId => keyLabel(keymap, actionId),
     proportional: { isAvailable: () => Boolean(meshEditor?.active), isEnabled: () => Boolean(meshEditor?.proportional?.enabled), toggle: toggleProportional },
     proportionalMenuButton, proportionalPopoverId: PROPORTIONAL_POPOVER_ID,
+    modeSwitcher: createStudioModeActions({ getSculptActive: () => Boolean(sculptMode?.active), getMeshEditActive: () => Boolean(meshEditor?.active), getDrawerTab: () => editorDrawer?.activeTab() ?? null, enterMeshEdit: () => enterMeshEdit(), leaveMeshEdit: () => leaveMeshEdit(), enterSculptMode: () => enterSculptMode(), leaveSculptMode: () => leaveSculptMode(), selectInspectorTab: id => selectInspectorTab(id), collapseDrawer: () => editorDrawer?.collapse(), syncUi: () => syncUi() }),
   });
   const readoutCamera = createElement(documentReference, 'span');
   const readoutSelection = createElement(documentReference, 'span', { className: 'crucible-studio-readout-selection' });
@@ -2230,24 +2235,6 @@ export function createStudio(container, {
   // Right Inspector Dock (Modern Web Guidance: tabs pattern)
   const inspectorTabs = registeredStudioTabs();
   const workspaces = registeredStudioWorkspaces(BASE_STUDIO_WORKSPACES);
-  const tabButtons = inspectorTabs.map(tab => createIconButton(documentReference, tab.icon, tab.label, {
-    id: `crucible-studio-tab-${tab.id}`,
-    dataset: { tab: tab.id, scope: SCENE_TAB_IDS.includes(tab.id) ? 'scene' : 'object' },
-    attributes: {
-      'aria-selected': tab.id === controller.activeTab ? 'true' : 'false',
-      ...(tab.id === controller.activeTab ? { focusgroupstart: '' } : {}),
-    },
-  }));
-  const tabListElement = createElement(
-    documentReference,
-    'div',
-    { className: 'crucible-studio-tablist', attributes: { focusgroup: 'tablist nomemory', 'aria-label': 'Inspector tabs' } },
-    ...tabButtons,
-  );
-  if (!('focusGroup' in HTMLElement.prototype)) {
-    tabListElement.setAttribute('role', 'tablist');
-    tabButtons.forEach(button => button.setAttribute('role', 'tab'));
-  }
 
   // Tab 1: Object Panel
   const nodeLabelInput = createElement(documentReference, 'input', { type: 'text', placeholder: 'Node label', attributes: { 'aria-label': 'Node label' } });
@@ -2559,26 +2546,14 @@ export function createStudio(container, {
     syncLookPanels: () => syncLookPanels(),
     syncCameraPanel: () => cameraPanel.sync(),
   };
-  const panelInstances = {};
-  const panelsByTab = {};
-  for (const tab of inspectorTabs) {
-    const created = tab.createPanel(panelContext);
-    const instance = created && typeof created === 'object' && 'element' in created ? created : { element: created };
-    panelInstances[tab.id] = instance;
-    const body = tab.bodyClassName
-      ? createElement(documentReference, 'div', { className: tab.bodyClassName }, instance.element)
-      : instance.element;
-    const isInitial = tab.id === controller.activeTab;
-    panelsByTab[tab.id] = createElement(documentReference, 'div', {
-      id: `crucible-studio-panel-${tab.id}`,
-      ...(isInitial ? { tabIndex: 0 } : {}),
-      attributes: {
-        role: 'tabpanel',
-        'aria-labelledby': `crucible-studio-tab-${tab.id}`,
-        ...(isInitial ? {} : { hidden: 'until-found' }),
-      },
-    }, body);
-  }
+  const { panelInstances, panelsByTab, propertyTabs, drawerTabs, tabButtons, tabListElement } = createInspectorTabShell({
+    documentReference, createElement, createIconButton, inspectorTabs, sceneTabIds: SCENE_TAB_IDS, panelContext, initialActiveTab: controller.activeTab,
+  });
+  editorDrawer = createEditorDrawer({
+    documentReference, createElement, createIcon: iconName => createIcon(documentReference, iconName), createIconButton, root, viewportElement, tabs: drawerTabs, panelsByTab, panelInstances, preferenceStorage,
+    onSelectDrawerTab: tabId => selectInspectorTab(tabId),
+    onStateChange: () => viewportBars.sync(),
+  });
   const exportPanel = panelInstances.export;
   if (exportPanel) {
     exportPanel.sync = () => syncExportFacts();
@@ -2605,9 +2580,13 @@ export function createStudio(container, {
     preferenceStorage,
     getFileContext: () => ({ filePath: activeFilePath, fileName: activeFileName }),
     isTabHidden: tabId => preferences.hiddenTabs.includes(tabId),
+    drawerTabIds: drawerTabs.map(tab => tab.id),
+    onSyncDrawerWorkspace: (kind, tabIds, preferredDrawerTab) => editorDrawer.syncWorkspace(kind, tabIds, preferredDrawerTab),
+    onOpenDrawerTab: tabId => editorDrawer.openTab(tabId),
+    onEnterSculptMode: () => enterSculptMode(),
   });
   const visibleTabs = createVisibleTabsMenu({
-    documentReference, createElement, createIconButton, createMenuItem, tabs: inspectorTabs,
+    documentReference, createElement, createIconButton, createMenuItem, tabs: propertyTabs,
     openWorkspaceTabs: () => workspaceTabController.openWorkspaceTabs(),
     readHiddenTabs: () => preferences.hiddenTabs,
     writeHiddenTabs: ids => {
@@ -2640,7 +2619,7 @@ export function createStudio(container, {
     inspectorTitle.replaceChildren(createIcon(documentReference, exporting ? 'export' : tab?.icon ?? 'settings'), createElement(documentReference, 'span', { textContent: name }));
   }
   showInspectorTitle(false);
-  const panelsElement = createElement(documentReference, 'div', { className: 'crucible-studio-panels crucible-studio-scroll' }, ...inspectorTabs.map(tab => panelsByTab[tab.id]));
+  const panelsElement = createElement(documentReference, 'div', { className: 'crucible-studio-panels crucible-studio-scroll' }, ...propertyTabs.map(tab => panelsByTab[tab.id]));
   watchScrollFade(panelsElement);
   const inspectorElement = createElement(
     documentReference,
@@ -4698,6 +4677,7 @@ export function createStudio(container, {
   // Only the panel in view is redrawn: orbiting the viewport notifies a change many times a second.
   function syncPropertyPanels() {
     panelInstances[controller.activeTab]?.sync?.();
+    editorDrawer?.syncActivePanel();
     if (controller.activeTab === 'modifiers') materialPbrPanel.sync();
   }
 
@@ -5317,7 +5297,6 @@ export function createStudio(container, {
 
   // The second Tab pressed while the editor is still loading takes the first one back.
   let meshEnterPending = false;
-  let sculptMode = null;
   let sculptBar = null;
   let sculptModeLoad = null;
   let sculptEnterPending = false;
