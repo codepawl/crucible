@@ -45,7 +45,7 @@ registerStudioStyle(`
   align-items: center;
   justify-content: space-between;
   flex-wrap: nowrap;
-  gap: var(--studio-space-12);
+  gap: var(--studio-space-8);
   min-block-size: 32px;
   min-inline-size: 0;
   padding: var(--studio-space-4) 0;
