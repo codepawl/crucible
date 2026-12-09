@@ -27,7 +27,7 @@ export const ADDON_CATALOG = [
   { name: 'surface-attachment', area: 'modeling', summary: 'Stick a part to a triangle that follows a deforming mesh.', doc: true },
   { name: 'shrinkwrap', area: 'modeling', summary: 'Wrap one mesh onto the surface of another.', doc: true },
   { name: 'fracture', area: 'modeling', summary: 'Voronoi fracture of a closed convex mesh, with glue between pieces.' },
-  { name: 'export-mesh', area: 'modeling', summary: 'Export parts to OBJ with MTL, or to binary STL.' },
+  { name: 'export-mesh', area: 'modeling', summary: 'Export parts to OBJ with MTL, binary STL or binary PLY, in any unit and up axis.' },
   { name: 'gltf', area: 'modeling', summary: 'Load glTF and GLB assets, including very large scenes.', doc: true },
   { name: 'agent-asset', area: 'modeling', summary: 'Authoring state and measurements for assets an agent builds.', doc: true },
   { name: 'agent-scene', area: 'modeling', summary: 'Scene editing with revisions, as the MCP tools use it.', doc: true },
