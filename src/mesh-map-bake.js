@@ -246,7 +246,7 @@ function scalarMapValues(name, context, settings) {
   const texelCount = resolution * resolution;
   if (name === 'curvature') {
     const { low, radius } = curvatureReach(settings.radius, surface.geometry.positions);
-    return surfaceCurvature(surface, normals, { lowCorner: low, radius, gain: settings.gain });
+    return surfaceCurvature(surface, normals, { lowCorner: low, radius, gain: settings.gain, spacingGroupOf: surface.spacingGroupOf });
   }
   const extent = meshExtent(surface.geometry.positions);
   const cast = { surface, normals, texelCount, resolution, rays: settings.rays, seed: settings.seed };
@@ -391,7 +391,7 @@ function traceHighToLow(geometry, highMesh, options) {
   } finally {
     index.dispose();
   }
-  return { resolution, highCorners, hitOf, hitPoints, hitNormals, normal: Object.freeze({ width: resolution, height: resolution, data }) };
+  return { resolution, highCorners, lowTriangleOf: surface.triangleOf, hitOf, hitPoints, hitNormals, normal: Object.freeze({ width: resolution, height: resolution, data }) };
 }
 
 /**
@@ -422,7 +422,7 @@ export function bakeHighToLowMaps(geometry, highMesh, options = {}) {
   const result = { hitTexels };
   if (requested.includes('normal')) result.normal = trace.normal;
   if (hitTexels === 0) return result;
-  const surface = { geometry: highMesh, corners: trace.highCorners, triangleOf: trace.hitOf, points: trace.hitPoints };
+  const surface = { geometry: highMesh, corners: trace.highCorners, triangleOf: trace.hitOf, spacingGroupOf: trace.lowTriangleOf, points: trace.hitPoints };
   const context = { surface, normals: trace.hitNormals, resolution: settings.resolution };
   // Without a rays option a full 1024 map would pass the ray limit, so the default thins the rays instead of failing.
   const rays = options.rays ?? Math.max(1, Math.min(settings.rays, Math.floor(MESH_MAP_LIMITS.maxRayCasts / hitTexels)));
