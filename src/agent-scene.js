@@ -2844,12 +2844,8 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
           agentSceneModule('settle').applySettle(candidate, operation);
           continue;
         }
-        if (operation.type === 'apply-transform') {
-          agentSceneModule('applyTransform').applyNodeTransform(candidate, operation);
-          continue;
-        }
-        if (operation.type === 'set-origin') {
-          agentSceneModule('applyTransform').setNodeOrigin(candidate, operation, (recipe, geometryId) => generateOperationGeometry(recipe, geometryId, limits).positions);
+        if (operation.type === 'apply-transform' || operation.type === 'set-origin' || operation.type === 'set-dimensions') {
+          agentSceneModule('applyTransform').applyTransformOperation(candidate, operation, sourceGeometry);
           continue;
         }
         if (operation.type === 'edit-mesh') {

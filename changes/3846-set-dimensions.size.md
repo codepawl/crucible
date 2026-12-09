@@ -1,0 +1,1 @@
+- scene:agent-scene+lazy: the lazy set-dimensions operation and the shared oriented-size helper (about 1 KB gzip) replace the scale arithmetic an agent gets wrong on rotated parts
