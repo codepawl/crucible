@@ -56,7 +56,7 @@ test('Settings groups its rows into titled sections that each have an icon, and 
   }
   const rowsOf = id => ui.pane(id).descendants().filter(element => element.dataset?.setting).map(element => element.dataset.setting);
   assert.deepEqual(rowsOf('interface'), ['theme', 'interfaceScale', 'startWorkspace', 'panelsFloating', 'motion', 'chatTextSize']);
-  assert.deepEqual(rowsOf('viewport'), ['performance', 'gridVisible', 'frameGuideVisible', 'readoutVisible', 'viewWidgetVisible', 'agentCursorVisible', 'gizmoSize', 'zoomDirection']);
+  assert.deepEqual(rowsOf('viewport'), ['performance', 'gridVisible', 'frameGuideVisible', 'readoutVisible', 'viewWidgetVisible', 'agentCursorVisible', 'gizmoSize', 'zoomDirection', 'trackpadNavigation']);
   assert.deepEqual(rowsOf('editing'), ['moveSnapStep', 'rotateSnapDegrees', 'lengthUnit']);
   assert.deepEqual(rowsOf('keys'), ['keymap', 'numberPad']);
   const shownRows = STUDIO_SETTING_SECTIONS.flatMap(section => section.rows.map(row => row[0]));

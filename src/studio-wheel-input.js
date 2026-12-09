@@ -3,6 +3,13 @@
 import { findWheelAction } from './studio-mouse-presets.js';
 
 const ZOOM_PER_PIXEL = 0.0012;
+const PINCH_ZOOM_PER_PIXEL = 0.01;
+const TRACKPAD_ZOOM_PER_PIXEL = 0.0025;
+const TRACKPAD_ORBIT_PER_PIXEL = 0.006;
+const TRACKPAD_PAN_PER_PIXEL = 0.0018;
+const TRACKPAD_LATCH_MS = 450;
+const PINCH_LATCH_MS = 300;
+const NOTCHED_WHEEL_BREAK_MS = 180;
 const LARGEST_ZOOM_STEP = 0.35;
 const PAN_PER_PIXEL = 0.0006;
 
@@ -47,10 +54,13 @@ export function zoomTowardPointer(controller, pointer, zoomScale) {
 }
 
 /**
- * `getWheelMap()` gives the wheel rows in force, `getZoomDirection()` 'normal' or 'inverted', `localCoordinates(event)` the pointer in the
- * viewport and `scrubInput` the timeline slider, whose step is one frame and which is disabled while the scene has no animation.
+ * `getWheelMap()` gives the wheel rows in force, `getZoomDirection()` 'normal' or 'inverted', `getTrackpadNavigation()`
+ * ('auto' | 'trackpad' | 'mouse'), `localCoordinates(event)` the pointer in the viewport and `scrubInput` the timeline slider.
  */
-export function createWheelInput({ controller, getWheelMap, getZoomDirection, localCoordinates, scrubInput, stopFlight }) {
+export function createWheelInput({ controller, getWheelMap, getZoomDirection, getTrackpadNavigation = () => 'auto', localCoordinates, scrubInput, stopFlight }) {
+  let lastTrackpadAt = 0;
+  let lastPinchAt = 0;
+
   function stepTimeline(direction) {
     if (scrubInput.disabled) return;
     const frameSeconds = Number(scrubInput.step) || 0.02;
@@ -58,25 +68,91 @@ export function createWheelInput({ controller, getWheelMap, getZoomDirection, lo
     controller.setMotionTime(Math.round(nextTime * 1000) / 1000);
   }
 
+  function applyZoom(event, amount, sensitivity) {
+    const sign = getZoomDirection() === 'inverted' ? -1 : 1;
+    const zoomScale = 1 + Math.max(-LARGEST_ZOOM_STEP, Math.min(LARGEST_ZOOM_STEP, amount * sensitivity * sign));
+    zoomTowardPointer(controller, localCoordinates(event), zoomScale);
+  }
+
+  function isTrackpadPinch(event, mode, now) {
+    if (!event.ctrlKey || event.altKey || event.metaKey || (event.deltaMode ?? 0) !== 0) return false;
+    const deltaY = event.deltaY || 0;
+    if (mode === 'trackpad') return true;
+    if (!Number.isInteger(deltaY)) return true;
+    if (deltaY !== 0 && Math.abs(deltaY) < 40) return true;
+    return now - lastPinchAt < PINCH_LATCH_MS && Math.abs(deltaY) < 90;
+  }
+
+  function isTrackpadScroll(event, mode, now) {
+    if (mode === 'mouse') return false;
+    if (mode === 'trackpad') return true;
+    if ((event.deltaMode ?? 0) !== 0) {
+      lastTrackpadAt = 0;
+      return false;
+    }
+    const deltaX = event.deltaX || 0;
+    const deltaY = event.deltaY || 0;
+    const wheelDeltaY = event.wheelDeltaY;
+    const hasWheelDelta = typeof wheelDeltaY === 'number' && wheelDeltaY !== 0;
+    const notchedMouse = deltaX === 0 && Number.isInteger(deltaY) && Math.abs(deltaY) >= 50 && (!hasWheelDelta || Math.abs(wheelDeltaY) % 120 === 0);
+    if (notchedMouse && now - lastTrackpadAt > NOTCHED_WHEEL_BREAK_MS) {
+      lastTrackpadAt = 0;
+      return false;
+    }
+    const trackpadLike = (deltaX !== 0 && deltaY !== 0)
+      || (!event.shiftKey && deltaX !== 0)
+      || (Math.abs(deltaY) > 0 && Math.abs(deltaY) < 40)
+      || !Number.isInteger(deltaY)
+      || !Number.isInteger(deltaX)
+      || (hasWheelDelta && Math.abs(wheelDeltaY) % 120 !== 0)
+      || (now - lastTrackpadAt < TRACKPAD_LATCH_MS);
+    if (trackpadLike) {
+      lastTrackpadAt = now;
+      return true;
+    }
+    return false;
+  }
+
   const actions = {
-    'view.zoom': (event, amount) => {
-      const sign = getZoomDirection() === 'inverted' ? -1 : 1;
-      const zoomScale = 1 + Math.max(-LARGEST_ZOOM_STEP, Math.min(LARGEST_ZOOM_STEP, amount * ZOOM_PER_PIXEL * sign));
-      zoomTowardPointer(controller, localCoordinates(event), zoomScale);
-    },
+    'view.zoom': (event, amount) => applyZoom(event, amount, ZOOM_PER_PIXEL),
     'view.panHorizontal': (_event, amount) => controller.orbitCamera({ panX: amount * PAN_PER_PIXEL }),
     'view.panVertical': (_event, amount) => controller.orbitCamera({ panY: -amount * PAN_PER_PIXEL }),
     'timeline.step': (_event, amount) => stepTimeline(Math.sign(amount)),
   };
 
-  /** Runs the wheel action for this turn; returns false when the held keys map to none. */
+  /** Runs the trackpad gesture or mouse wheel action for this turn; returns false when unbound. */
   function handle(event) {
-    // A trackpad pinch arrives as a wheel with Ctrl and a fractional amount: it zooms, whatever Ctrl + wheel does for a mouse.
-    const isPinch = event.ctrlKey && !Number.isInteger(event.deltaY);
-    const action = findWheelAction(getWheelMap(), { shiftKey: event.shiftKey, altKey: event.altKey, ctrlKey: !isPinch && (event.ctrlKey || event.metaKey) });
+    const mode = getTrackpadNavigation() ?? 'auto';
+    const now = Number.isFinite(event.timeStamp) && event.timeStamp > 0 ? event.timeStamp : Date.now();
+    const deltaX = event.deltaX || 0;
+    const deltaY = event.deltaY || 0;
+    if (isTrackpadPinch(event, mode, now)) {
+      lastPinchAt = now;
+      stopFlight();
+      applyZoom(event, deltaY, PINCH_ZOOM_PER_PIXEL);
+      return true;
+    }
+    if (isTrackpadScroll(event, mode, now)) {
+      if (event.altKey) {
+        stepTimeline(Math.sign(deltaY || deltaX));
+        return true;
+      }
+      stopFlight();
+      if (event.metaKey || event.ctrlKey) {
+        applyZoom(event, deltaY || deltaX, TRACKPAD_ZOOM_PER_PIXEL);
+        return true;
+      }
+      if (event.shiftKey) {
+        controller.orbitCamera({ panX: deltaX * TRACKPAD_PAN_PER_PIXEL, panY: -deltaY * TRACKPAD_PAN_PER_PIXEL });
+        return true;
+      }
+      controller.orbitCamera({ deltaAzimuth: deltaX * TRACKPAD_ORBIT_PER_PIXEL, deltaElevation: -deltaY * TRACKPAD_ORBIT_PER_PIXEL });
+      return true;
+    }
+    const action = findWheelAction(getWheelMap(), { shiftKey: event.shiftKey, altKey: event.altKey, ctrlKey: event.ctrlKey || event.metaKey });
     if (!action) return false;
     // A browser turns Shift + wheel into a sideways scroll, so the amount is whichever of the two axes moved.
-    const amount = event.deltaY || event.deltaX;
+    const amount = deltaY || deltaX;
     if (action !== 'timeline.step') stopFlight();
     actions[action](event, amount);
     return true;

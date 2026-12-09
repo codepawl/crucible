@@ -362,16 +362,60 @@ function svgElement(documentReference, tagName, attributes) {
   return element;
 }
 
-/** The view widget: the three world axes as the camera sees them. Clicking an end calls `onPickView` with its view name. */
-export function createViewWidget(documentReference, { onPickView }) {
+/** The view widget: the three world axes as the camera sees them. Clicking an end calls `onPickView`; dragging orbits via `onOrbit`. */
+export function createViewWidget(documentReference, { onPickView, onOrbit = null }) {
   const widget = svgElement(documentReference, 'svg', {
     class: 'crucible-studio-view-widget',
     viewBox: `0 0 ${WIDGET_SIZE} ${WIDGET_SIZE}`,
     role: 'group',
     'aria-label': 'View direction',
   });
+  widget.style.cursor = 'grab';
+  widget.style.touchAction = 'none';
   const centre = WIDGET_SIZE / 2;
   let lastKey = '';
+  let dragState = null;
+  let suppressNextPick = false;
+
+  widget.addEventListener('pointerdown', event => {
+    if (event.button !== 0 || !onOrbit) return;
+    suppressNextPick = false;
+    dragState = {
+      pointerId: event.pointerId,
+      startX: event.clientX ?? 0,
+      startY: event.clientY ?? 0,
+      lastX: event.clientX ?? 0,
+      lastY: event.clientY ?? 0,
+      dragged: false,
+    };
+  });
+  widget.addEventListener('pointermove', event => {
+    if (!dragState) return;
+    const x = event.clientX ?? 0;
+    const y = event.clientY ?? 0;
+    if (!dragState.dragged && Math.hypot(x - dragState.startX, y - dragState.startY) <= 4) return;
+    if (!dragState.dragged) {
+      dragState.dragged = true;
+      suppressNextPick = true;
+      widget.style.cursor = 'grabbing';
+      widget.setPointerCapture?.(dragState.pointerId);
+    }
+    const dx = x - dragState.lastX;
+    const dy = y - dragState.lastY;
+    dragState.lastX = x;
+    dragState.lastY = y;
+    onOrbit(dx, dy);
+  });
+  const endDrag = () => {
+    if (!dragState) return;
+    if (dragState.dragged) {
+      widget.style.cursor = 'grab';
+      widget.releasePointerCapture?.(dragState.pointerId);
+    }
+    dragState = null;
+  };
+  widget.addEventListener('pointerup', endDrag);
+  widget.addEventListener('pointercancel', endDrag);
 
   function update(camera) {
     const ends = axisWidgetEnds(camera);
@@ -402,7 +446,13 @@ export function createViewWidget(documentReference, { onPickView }) {
         knob.setAttribute('data-view', end.view);
         knob.setAttribute('role', 'button');
         knob.setAttribute('aria-label', `${end.view[0].toUpperCase()}${end.view.slice(1)} view`);
-        knob.addEventListener('click', () => onPickView(end.view));
+        knob.addEventListener('click', () => {
+          if (suppressNextPick) {
+            suppressNextPick = false;
+            return;
+          }
+          onPickView(end.view);
+        });
       }
       if (end.positive) {
         const letter = svgElement(documentReference, 'text', { x: x.toFixed(1), y: (y + 3.6).toFixed(1), 'text-anchor': 'middle', class: 'crucible-studio-view-letter' });

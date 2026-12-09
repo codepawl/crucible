@@ -779,10 +779,21 @@ export function createUvEditorPanel({ documentReference, controller, announce = 
 
   canvas.addEventListener('wheel', event => {
     event.preventDefault?.();
+    const dx = event.deltaX ?? 0;
+    const dy = event.deltaY ?? 0;
+    const wheelDeltaY = event.wheelDeltaY;
+    const trackpadPan = !event.ctrlKey && !event.metaKey && ((dx !== 0 && dy !== 0) || dx !== 0 || (Math.abs(dy) > 0 && Math.abs(dy) < 40) || !Number.isInteger(dy) || (typeof wheelDeltaY === 'number' && wheelDeltaY !== 0 && Math.abs(wheelDeltaY) % 120 !== 0));
+    if (trackpadPan) {
+      const span = Math.max(1, Math.min(canvas.width, canvas.height) - 24) * viewState.zoom;
+      viewState.panU += dx / span;
+      viewState.panV -= dy / span;
+      redraw();
+      return;
+    }
     const [cx, cy] = canvasCoords(event);
     const [beforeU, beforeV] = canvasToUv(cx, cy, canvas.width, canvas.height, viewState);
-    const factor = (event.deltaY ?? 0) > 0 ? 0.88 : 1.14;
-    viewState.zoom = Math.min(16, Math.max(0.25, viewState.zoom * factor));
+    const step = event.ctrlKey && Math.abs(dy) < 40 ? Math.exp(-dy * 0.015) : (dy > 0 ? 0.88 : 1.14);
+    viewState.zoom = Math.min(16, Math.max(0.25, viewState.zoom * step));
     const [afterU, afterV] = canvasToUv(cx, cy, canvas.width, canvas.height, viewState);
     viewState.panU += beforeU - afterU;
     viewState.panV += beforeV - afterV;

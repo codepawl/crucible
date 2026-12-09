@@ -47,14 +47,14 @@ const CAMERA_MODE_BY_MOUSE_ACTION = Object.freeze({ 'view.orbit': 'orbit', 'view
 const SIDE_BUTTON_EVENTS = ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'auxclick'];
 
 /**
- * `getMouseMap()` gives the rows in force; it changes when a person rebinds one. `getWheelMap()`, `getZoomDirection()`, `scrubInput` and
+ * `getMouseMap()` gives the rows in force; it changes when a person rebinds one. `getWheelMap()`, `getZoomDirection()`, `getTrackpadNavigation()`, `scrubInput` and
  * `selectInMeshEditor(rectangle, additive)` serve the wheel and the box select (studio-wheel-input.js, studio-box-select.js). The other callbacks: `isConnected()`,
  * `isInputBlocked()` (a dialog is open or an object is held), `getViewportPointer()`, `isPointerActive()`, `isBoundToSpace(event)`,
  * `replayKeyDown(event)`, `localCoordinates(event)`, `announce(text)`, `stopFlight()`, `undo()` and `redo()`.
  */
-export function createMouseInput({ documentReference, viewportElement, controller, getMouseMap, getWheelMap, getZoomDirection, scrubInput, selectInMeshEditor, isConnected, isInputBlocked, getViewportPointer, isPointerActive, isBoundToSpace, replayKeyDown, localCoordinates, announce, stopFlight, undo, redo }) {
+export function createMouseInput({ documentReference, viewportElement, controller, getMouseMap, getWheelMap, getZoomDirection, getTrackpadNavigation = () => 'auto', scrubInput, selectInMeshEditor, isConnected, isInputBlocked, getViewportPointer, isPointerActive, isBoundToSpace, replayKeyDown, localCoordinates, announce, stopFlight, undo, redo }) {
   const boxSelect = createBoxSelect({ documentReference, viewportElement, controller, selectInMeshEditor });
-  const wheelInput = createWheelInput({ controller, getWheelMap, getZoomDirection, localCoordinates, scrubInput, stopFlight });
+  const wheelInput = createWheelInput({ controller, getWheelMap, getZoomDirection, getTrackpadNavigation, localCoordinates, scrubInput, stopFlight });
 
   // Space held with the pointer over the viewport turns a left drag into a pan. A tap with no drag still does what Space is
   // bound to, so that action waits for the key to come up; holding the key long enough to repeat, or Space anywhere but the

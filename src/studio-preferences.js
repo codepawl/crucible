@@ -39,6 +39,8 @@ export const STUDIO_PREFERENCE_CHOICES = Object.freeze({
   motion: Object.freeze(['system', 'reduced']),
   // Which way the wheel and a pinch zoom: normal brings the scene closer when the wheel scrolls up.
   zoomDirection: Object.freeze(['normal', 'inverted']),
+  // How viewport scrolling behaves: auto detects two-finger trackpad orbit vs notched mouse wheel zoom.
+  trackpadNavigation: Object.freeze(['auto', 'trackpad', 'mouse']),
   aiBubblePosition: Object.freeze(['selection', 'corner']),
 });
 
@@ -144,6 +146,7 @@ export const STUDIO_PREFERENCE_DEFAULTS = Object.freeze({
   mouseOverrides: Object.freeze({}),
   motion: 'system',
   zoomDirection: 'normal',
+  trackpadNavigation: 'auto',
   setupDone: false,
   gridVisible: true,
   frameGuideVisible: false,

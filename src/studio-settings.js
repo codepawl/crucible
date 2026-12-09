@@ -16,6 +16,7 @@ const HOST_ROWS = Object.freeze({ interfaceScale: shell => typeof shell?.setInte
 const capitalised = value => value[0].toUpperCase() + value.slice(1);
 const MOTION_LABELS = Object.freeze({ system: 'Follow system', reduced: 'Reduced' });
 const ZOOM_LABELS = Object.freeze({ normal: 'Normal', inverted: 'Inverted' });
+const TRACKPAD_LABELS = Object.freeze({ auto: 'Auto-detect', trackpad: 'Trackpad (two-finger orbit)', mouse: 'Mouse wheel (scroll to zoom)' });
 
 // A row is [preference, label, how a choice reads]; a preference without choices is a switch.
 export const STUDIO_SETTING_SECTIONS = Object.freeze([
@@ -45,6 +46,7 @@ export const STUDIO_SETTING_SECTIONS = Object.freeze([
       ['agentCursorVisible', 'Agent cursor'],
       ['gizmoSize', 'Handle size', capitalised],
       ['zoomDirection', 'Zoom direction', value => ZOOM_LABELS[value]],
+      ['trackpadNavigation', 'Trackpad navigation', value => TRACKPAD_LABELS[value]],
     ],
   },
   {

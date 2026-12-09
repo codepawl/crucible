@@ -3204,6 +3204,7 @@ test('Settings change the snap, the handles and what the viewport shows, and are
     mouseOverrides: {},
     motion: 'system',
     zoomDirection: 'normal',
+    trackpadNavigation: 'auto',
     setupDone: false,
     gridVisible: false,
     frameGuideVisible: false,
