@@ -130,7 +130,10 @@ export const MESH_EDIT_OPERATIONS = /* @__PURE__ */ Object.freeze({
 
 // Limits of the sculpt and shrinkwrap edits, and their vocabulary, as plain data.
 export const SCULPT_STROKE_TYPES = /* @__PURE__ */ Object.freeze([
-  'inflate', 'displace', 'smooth', 'draw', 'clay', 'grab', 'pinch', 'crease', 'flatten', 'scrape', 'mask', 'smooth_mask',
+  'inflate', 'displace', 'smooth', 'draw', 'drawSharp', 'clay', 'clayStrips', 'layer', 'blob',
+  'grab', 'snakeHook', 'elasticDeform', 'thumb', 'rotate', 'pose', 'nudge', 'cloth',
+  'pinch', 'crease', 'flatten', 'scrape', 'multiplaneScrape', 'fill', 'slideRelax',
+  'mask', 'smooth_mask', 'invert_mask', 'faceSet',
 ]);
 export const SCULPT_FALLOFF_TYPES = /* @__PURE__ */ Object.freeze(['smooth', 'sphere', 'sharp', 'linear', 'constant']);
 export const SCULPT_SYMMETRY_AXES = /* @__PURE__ */ Object.freeze(['x', 'y', 'z']);

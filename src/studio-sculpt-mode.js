@@ -10,21 +10,42 @@ import { sculptMesh } from './mesh-sculpt.js';
 import { MAX_LOG_ENTRIES, roundAmount } from './studio-mesh-tool.js';
 import { previewNormalsOf } from './studio-modifier-cage.js';
 import { CONVERTIBLE_PRIMITIVES, planOwnMesh } from './studio-own-mesh.js';
+import {
+  createSculptAssistSection,
+  dispatchSculptAssist,
+  dyntopoRefineEdges,
+  recipeSafeStrokes,
+  roundVector3,
+  visibleFaceRuleOf,
+  wholeMeshCoverage,
+} from './studio-sculpt-assist.js';
 import { updatePartVertices } from './update-part-vertices.js';
 import './studio-modeling-extras.js';
 
-export const SCULPT_BRUSHES = Object.freeze([
-  'draw',
-  'clay',
-  'inflate',
-  'smooth',
-  'grab',
-  'pinch',
-  'crease',
-  'flatten',
-  'scrape',
-  'mask',
+export const SCULPT_BRUSH_GROUPS = Object.freeze([
+  Object.freeze({
+    id: 'form',
+    label: 'Form',
+    brushes: Object.freeze(['draw', 'drawSharp', 'clay', 'clayStrips', 'layer', 'inflate', 'blob']),
+  }),
+  Object.freeze({
+    id: 'detail',
+    label: 'Detail',
+    brushes: Object.freeze(['crease', 'pinch', 'flatten', 'scrape', 'multiplaneScrape', 'fill']),
+  }),
+  Object.freeze({
+    id: 'deform',
+    label: 'Deform',
+    brushes: Object.freeze(['grab', 'snakeHook', 'elasticDeform', 'thumb', 'rotate', 'pose', 'nudge', 'cloth']),
+  }),
+  Object.freeze({
+    id: 'maskRefine',
+    label: 'Mask & Refine',
+    brushes: Object.freeze(['smooth', 'slideRelax', 'mask', 'faceSet']),
+  }),
 ]);
+
+export const SCULPT_BRUSHES = Object.freeze(SCULPT_BRUSH_GROUPS.flatMap(group => group.brushes));
 
 export const SCULPT_FALLOFFS = SCULPT_FALLOFF_TYPES;
 export const DEFAULT_SCULPT_FALLOFF = 'smooth';
@@ -33,6 +54,11 @@ export const DEFAULT_SCULPT_STRENGTH = 0.35;
 export const DEFAULT_SCULPT_REMESH_RESOLUTION = 32;
 export const MIN_SCULPT_REMESH_RESOLUTION = 8;
 export const MAX_SCULPT_REMESH_RESOLUTION = 128;
+export const DEFAULT_SCULPT_MULTIRES_LEVEL = 0;
+export const MAX_SCULPT_MULTIRES_LEVEL = 4;
+export const DEFAULT_SCULPT_DYNTOPO_DETAIL = 0.15;
+export const MIN_SCULPT_DYNTOPO_DETAIL = 0.02;
+export const MAX_SCULPT_DYNTOPO_DETAIL = 1;
 
 const SCULPT_REMESH_MODES = Object.freeze(['voxel', 'blocks', 'smooth', 'sharp']);
 const FALLOFF_LABELS = Object.freeze({
@@ -53,25 +79,41 @@ const FALLBACK_CURSOR_PIXELS = 24;
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
 const NEEDS_A_MESH = 'Sculpt mode needs a mesh geometry or a shape of the Add menu.';
 
+const ANCHORED_DRAG_BRUSHES = new Set(['grab', 'elasticDeform', 'thumb', 'rotate', 'pose', 'nudge', 'cloth']);
+const DELTA_RECIPE_CONVERT_BRUSHES = new Set(['snakeHook', 'elasticDeform', 'thumb', 'pose', 'nudge']);
+const UNIT_CLAMP_BRUSHES = new Set(['smooth', 'slideRelax', 'flatten']);
+const SIGNED_UNIT_BRUSHES = new Set(['pinch', 'scrape', 'fill', 'mask']);
+
 const BRUSH_LABELS = Object.freeze({
   draw: 'Draw',
+  drawSharp: 'Draw Sharp',
   clay: 'Clay',
+  clayStrips: 'Clay Strips',
+  layer: 'Layer',
   inflate: 'Inflate',
-  smooth: 'Smooth',
-  grab: 'Grab',
-  pinch: 'Pinch',
+  blob: 'Blob',
   crease: 'Crease',
+  pinch: 'Pinch',
   flatten: 'Flatten',
   scrape: 'Scrape',
+  multiplaneScrape: 'Multiplane',
+  fill: 'Fill',
+  grab: 'Grab',
+  snakeHook: 'Snake Hook',
+  elasticDeform: 'Elastic',
+  thumb: 'Thumb',
+  rotate: 'Rotate',
+  pose: 'Pose',
+  nudge: 'Nudge',
+  cloth: 'Cloth',
+  smooth: 'Smooth',
+  slideRelax: 'Slide Relax',
   mask: 'Mask',
+  faceSet: 'Face Set',
 });
 
 function clampNumber(value, minimum, maximum) {
   return Math.min(maximum, Math.max(minimum, value));
-}
-
-function roundVector3(vector) {
-  return [roundAmount(vector[0]), roundAmount(vector[1]), roundAmount(vector[2])];
 }
 
 function transformPoint(matrix, x, y, z) {
@@ -150,6 +192,11 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
   let radius = DEFAULT_SCULPT_RADIUS;
   let strength = DEFAULT_SCULPT_STRENGTH;
   let remeshResolution = DEFAULT_SCULPT_REMESH_RESOLUTION;
+  let multiresLevel = DEFAULT_SCULPT_MULTIRES_LEVEL;
+  let dyntopoEnabled = false;
+  let dyntopoDetail = DEFAULT_SCULPT_DYNTOPO_DETAIL;
+  let activeFaceSet = 1;
+  let hiddenMask = null;
   const symmetry = new Set();
   let cursor = null;
   let activeStroke = null;
@@ -175,6 +222,7 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
     const source = part ? meshEditSourceOf(part.geometry) : null;
     if (!source) return NEEDS_A_MESH;
     const inverseWorldMatrix = mat4.invert(mat4.create(), part.matrix) ?? mat4.create();
+    if (hiddenMask && hiddenMask.length !== source.mesh.vertexCount) hiddenMask = null;
     state = {
       nodeId,
       geometryId: spec.id,
@@ -204,6 +252,7 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
       const { operations } = planOwnMesh(recipe, nodeId);
       if (operations.length > 0) controller.applyImportOperations(operations, { detail: { kind: 'topology', nodeId } });
     }
+    hiddenMask = null;
     const error = loadTarget(nodeId);
     if (error) {
       announce(error);
@@ -236,6 +285,7 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
     if (!state) return false;
     cancelStroke();
     state = null;
+    hiddenMask = null;
     cursor = null;
     announce('');
     return true;
@@ -294,6 +344,234 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
     return remeshResolution;
   }
 
+  function runAtomicEdits(edits, successMessage, extraResult = {}) {
+    const { nodeId, geometryId } = state;
+    writingOwnEntry = true;
+    try {
+      controller.applyImportOperations(
+        [{ type: 'edit-mesh', geometry: geometryId, edits }],
+        { detail: { kind: 'topology', nodeId } },
+      );
+    } catch (error) {
+      const message = error?.message ?? String(error);
+      announce(message);
+      return { ok: false, message };
+    } finally {
+      writingOwnEntry = false;
+      refresh();
+    }
+    if (successMessage) announce(successMessage);
+    return { ok: true, ...extraResult };
+  }
+
+  function readyForMeshCommand(actionLabel) {
+    if (!state) {
+      const message = `Enter sculpt mode on a mesh before ${actionLabel}.`;
+      announce(message);
+      return { ok: false, message };
+    }
+    if (activeStroke) {
+      const message = `Finish the current stroke before ${actionLabel}.`;
+      announce(message);
+      return { ok: false, message };
+    }
+    if (state.editCount >= MAX_LOG_ENTRIES) {
+      const message = `This mesh already has ${MAX_LOG_ENTRIES} edits, the most one mesh holds, so it cannot take another edit.`;
+      announce(message);
+      return { ok: false, message };
+    }
+    return null;
+  }
+
+  function setMultiresLevel(value) {
+    if (!Number.isFinite(value)) throw new TypeError('Multires level must be a finite number.');
+    multiresLevel = Math.round(clampNumber(value, DEFAULT_SCULPT_MULTIRES_LEVEL, MAX_SCULPT_MULTIRES_LEVEL));
+    return multiresLevel;
+  }
+
+  function applyMultires({ level = multiresLevel } = {}) {
+    const targetLevel = setMultiresLevel(level);
+    const blocked = readyForMeshCommand('applying multires');
+    if (blocked) return blocked;
+    if (targetLevel === 0) {
+      const message = 'Multires level 0 is the base mesh.';
+      announce(message);
+      return { ok: true, level: 0, message };
+    }
+    return runAtomicEdits(
+      [{ op: 'multires', levels: targetLevel, sculptLevel: targetLevel, mode: 'catmull_clark' }],
+      `Applied Multires level ${targetLevel}`,
+      { level: targetLevel },
+    );
+  }
+
+  function toggleDyntopo(force) {
+    dyntopoEnabled = force === undefined ? !dyntopoEnabled : Boolean(force);
+    if (state) announce(dyntopoEnabled ? `Dyntopo enabled (detail ${dyntopoDetail})` : 'Dyntopo disabled');
+    return dyntopoEnabled;
+  }
+
+  function setDyntopoDetail(value) {
+    if (!Number.isFinite(value)) throw new TypeError('Dyntopo detail size must be a finite number.');
+    dyntopoDetail = roundAmount(clampNumber(value, MIN_SCULPT_DYNTOPO_DETAIL, MAX_SCULPT_DYNTOPO_DETAIL));
+    return dyntopoDetail;
+  }
+
+  function setActiveFaceSet(id) {
+    if (!Number.isFinite(id) || Math.round(id) < 1) throw new RangeError('Face set ID must be a positive integer.');
+    activeFaceSet = Math.round(id);
+    return activeFaceSet;
+  }
+
+  function nextFaceSet() {
+    activeFaceSet += 1;
+    return activeFaceSet;
+  }
+
+  function applyWholeMaskStroke(type, strokeStrength, message) {
+    const blocked = readyForMeshCommand('updating the sculpt mask');
+    if (blocked) return blocked;
+    const coverage = wholeMeshCoverage(state.mesh);
+    const edit = {
+      op: 'sculpt',
+      strokes: [{ type, center: coverage.center, radius: coverage.radius, strength: strokeStrength, falloff: 'constant' }],
+    };
+    return runAtomicEdits([edit], message);
+  }
+
+  function invertMask() {
+    return applyWholeMaskStroke('invert_mask', 1, 'Inverted sculpt mask');
+  }
+
+  function clearMask() {
+    return applyWholeMaskStroke('mask', -1, 'Cleared sculpt mask');
+  }
+
+  function smoothMask() {
+    return applyWholeMaskStroke('smooth_mask', 0.5, 'Smoothed sculpt mask');
+  }
+
+  function hideMasked() {
+    if (!state) {
+      const message = 'Enter sculpt mode on a mesh before hiding masked vertices.';
+      announce(message);
+      return { ok: false, message };
+    }
+    const maskData = state.mesh.attributes.point.mask?.data;
+    if (!maskData) {
+      const message = 'Paint a mask first before hiding masked vertices.';
+      announce(message);
+      return { ok: false, message };
+    }
+    const nextHidden = new Uint8Array(state.mesh.vertexCount);
+    let hiddenVertices = 0;
+    for (let vertex = 0; vertex < state.mesh.vertexCount; vertex++) {
+      if (maskData[vertex] >= 0.5) {
+        nextHidden[vertex] = 1;
+        hiddenVertices += 1;
+      }
+    }
+    if (hiddenVertices === 0) {
+      const message = 'Paint a mask first before hiding masked vertices.';
+      announce(message);
+      return { ok: false, message };
+    }
+    const visibleRule = visibleFaceRuleOf(state.mesh, nextHidden);
+    if (!visibleRule) {
+      const message = 'Leave at least some unmasked faces visible.';
+      announce(message);
+      return { ok: false, message };
+    }
+    hiddenMask = nextHidden;
+    announce(`Hid ${hiddenVertices} masked ${hiddenVertices === 1 ? 'vertex' : 'vertices'}`);
+    return { ok: true, hiddenCount: hiddenVertices, visibleFaceCount: visibleRule.faces.length };
+  }
+
+  function showAllFaceSets() {
+    if (!state) {
+      const message = 'Enter sculpt mode on a mesh before showing all face sets.';
+      announce(message);
+      return { ok: false, message };
+    }
+    const hadHidden = hiddenMask !== null;
+    hiddenMask = null;
+    const faceSetData = state.mesh.attributes.face?.face_set?.data;
+    const sets = new Set();
+    if (faceSetData) {
+      for (let face = 0; face < faceSetData.length; face++) {
+        if (faceSetData[face] > 0) sets.add(faceSetData[face]);
+      }
+    }
+    const message = hadHidden
+      ? `Revealed all faces and face sets (${sets.size})`
+      : `Showing all face sets (${sets.size})`;
+    announce(message);
+    return { ok: true, faceSetCount: sets.size, revealed: hadHidden };
+  }
+
+  function extractActiveFaceSet() {
+    const blocked = readyForMeshCommand('extracting a face set');
+    if (blocked) return blocked;
+    const faceSetData = state.mesh.attributes.face?.face_set?.data;
+    if (!faceSetData) {
+      const message = 'Paint a face set first before extracting.';
+      announce(message);
+      return { ok: false, message };
+    }
+    let targetSet = activeFaceSet;
+    let faces = [];
+    for (let face = 0; face < faceSetData.length; face++) {
+      if (faceSetData[face] === targetSet) faces.push(face);
+    }
+    if (faces.length === 0) {
+      const firstNonZero = faceSetData.find(value => value > 0) ?? 0;
+      if (firstNonZero > 0) {
+        targetSet = firstNonZero;
+        for (let face = 0; face < faceSetData.length; face++) {
+          if (faceSetData[face] === targetSet) faces.push(face);
+        }
+      }
+    }
+    if (faces.length === 0) {
+      const message = 'Paint a face set first before extracting.';
+      announce(message);
+      return { ok: false, message };
+    }
+    if (faces.length >= state.mesh.faceCount) {
+      const message = 'Cannot extract every face; leave at least one face behind.';
+      announce(message);
+      return { ok: false, message };
+    }
+    const { nodeId } = state;
+    const takenIds = new Set(controller.exportRecipe().nodes.map(node => node.id));
+    let partId = `${nodeId}-faceset-${targetSet}`;
+    for (let suffix = 2; takenIds.has(partId); suffix += 1) partId = `${nodeId}-faceset-${targetSet}-${suffix}`;
+    writingOwnEntry = true;
+    try {
+      controller.applyImportOperations(
+        [{ type: 'separate-faces', node: nodeId, faces, id: partId }],
+        { detail: { kind: 'topology', nodeId } },
+      );
+    } catch (error) {
+      const message = error?.message ?? String(error);
+      announce(message);
+      return { ok: false, message };
+    } finally {
+      writingOwnEntry = false;
+      refresh();
+    }
+    announce(`Extracted ${faces.length} ${faces.length === 1 ? 'face' : 'faces'} into ${partId}`);
+    return { ok: true, nodeId: partId, faceSet: targetSet, faceCount: faces.length };
+  }
+
+  function askSculptAssist(prompt) {
+    const activeNodeId = state?.nodeId ?? controller.selectedNodeId ?? null;
+    const nodeLabel = activeNodeId
+      ? controller.exportRecipe().nodes.find(candidate => candidate.id === activeNodeId)?.label ?? activeNodeId
+      : null;
+    return dispatchSculptAssist({ prompt, nodeId: activeNodeId, label: nodeLabel, announce });
+  }
+
   function voxelRemesh({ resolution = remeshResolution, mode = 'voxel' } = {}) {
     if (!state) {
       const message = 'Enter sculpt mode on a mesh before remeshing.';
@@ -314,23 +592,11 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
       throw new RangeError(`Unknown remesh mode "${String(mode)}". Choose one of: ${SCULPT_REMESH_MODES.join(', ')}.`);
     }
     const targetResolution = setRemeshResolution(resolution);
-    const { nodeId, geometryId } = state;
-    writingOwnEntry = true;
-    try {
-      controller.applyImportOperations(
-        [{ type: 'edit-mesh', geometry: geometryId, edits: [{ op: 'remesh', mode, resolution: targetResolution }] }],
-        { detail: { kind: 'topology', nodeId } },
-      );
-    } catch (error) {
-      const message = error?.message ?? String(error);
-      announce(message);
-      return { ok: false, message };
-    } finally {
-      writingOwnEntry = false;
-      refresh();
-    }
-    announce(`Voxel remeshed at resolution ${targetResolution}`);
-    return { ok: true, resolution: targetResolution, mode };
+    return runAtomicEdits(
+      [{ op: 'remesh', mode, resolution: targetResolution }],
+      `Voxel remeshed at resolution ${targetResolution}`,
+      { resolution: targetResolution, mode },
+    );
   }
 
   function toggleSymmetry(axis) {
@@ -437,26 +703,46 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
     return activeStroke.strokes.length >= Math.min(MAX_SCULPT_STROKES, visitLimit);
   }
 
+  function activeSelectRule() {
+    if (!state) return null;
+    return visibleFaceRuleOf(state.mesh, hiddenMask);
+  }
+
   function applyDab(dab) {
     if (!activeStroke || dabBudgetReached()) return false;
     const symmetryAxes = [...symmetry];
-    const result = sculptMesh(activeStroke.workingMesh, { strokes: [dab], symmetry: symmetryAxes });
+    const result = sculptMesh(activeStroke.workingMesh, {
+      select: activeStroke.selectRule,
+      strokes: [dab],
+      symmetry: symmetryAxes,
+    });
     activeStroke.workingMesh = result.mesh;
     activeStroke.strokes.push(dab);
     uploadWorkingPreview();
     return true;
   }
 
-  function buildDab(center, delta = null) {
-    const signedStrength = roundAmount(activeStroke.invert ? -strength : strength);
+  function buildDab(center, delta = null, overrideStrength = null) {
+    const baseStrength = overrideStrength ?? (activeStroke.invert ? -strength : strength);
+    const signedStrength = roundAmount(baseStrength);
+    let resolvedStrength = signedStrength;
+    if (brush === 'faceSet') {
+      resolvedStrength = activeStroke.invert ? -activeFaceSet : activeFaceSet;
+    } else if (UNIT_CLAMP_BRUSHES.has(brush)) {
+      resolvedStrength = clampNumber(Math.abs(signedStrength), 0, 1);
+    } else if (SIGNED_UNIT_BRUSHES.has(brush)) {
+      resolvedStrength = clampNumber(signedStrength, -1, 1);
+    }
     const dab = {
       type: brush,
       center: roundVector3(center),
       radius,
-      strength: brush === 'smooth' || brush === 'flatten' || brush === 'scrape' ? Math.abs(signedStrength) : signedStrength,
+      strength: resolvedStrength,
       falloff,
     };
-    if (brush === 'grab') dab.delta = roundVector3(delta ?? [0, 0, 0]);
+    if (brush === 'grab' || (DELTA_RECIPE_CONVERT_BRUSHES.has(brush) && delta !== null)) {
+      dab.delta = roundVector3(delta ?? [0, 0, 0]);
+    }
     if (brush === 'crease') dab.pinch = 0.5;
     return dab;
   }
@@ -475,6 +761,7 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
     const indices = wholeGeometryOfParts(state.parts).indices;
     activeStroke = {
       invert: Boolean(invert),
+      selectRule: activeSelectRule(),
       workingMesh: state.mesh,
       originalPositions,
       originalNormals,
@@ -484,11 +771,12 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
       strokes: [],
       lastCenter: hit.localPoint,
       grabAnchor: hit.localPoint,
+      lastPlanePoint: hit.localPoint,
       grabMesh: state.mesh,
       grabNormal: viewPlaneNormalLocal(state.inverseWorldMatrix, controller),
     };
     hover(pixelX, pixelY);
-    if (brush !== 'grab') {
+    if (!ANCHORED_DRAG_BRUSHES.has(brush) && brush !== 'snakeHook') {
       applyDab(buildDab(hit.localPoint));
     }
     return true;
@@ -512,7 +800,7 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
   function moveStroke(pixelX, pixelY) {
     if (!activeStroke || !state) return false;
     hover(pixelX, pixelY);
-    if (brush === 'grab') {
+    if (ANCHORED_DRAG_BRUSHES.has(brush)) {
       const point = planePointAtPixel(pixelX, pixelY, activeStroke.grabAnchor, activeStroke.grabNormal);
       if (!point) return false;
       const delta = [
@@ -520,12 +808,37 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
         point[1] - activeStroke.grabAnchor[1],
         point[2] - activeStroke.grabAnchor[2],
       ];
-      const dab = buildDab(activeStroke.grabAnchor, delta);
-      const result = sculptMesh(activeStroke.grabMesh, { strokes: [dab], symmetry: [...symmetry] });
+      let dab;
+      if (brush === 'rotate') {
+        const right = screenRightVector(controller);
+        const projection = delta[0] * right[0] + delta[1] * right[1] + delta[2] * right[2];
+        const signedAngle = clampNumber((projection / Math.max(0.05, radius)) * Math.PI * (activeStroke.invert ? -strength : strength), -Math.PI, Math.PI);
+        dab = buildDab(activeStroke.grabAnchor, null, signedAngle);
+      } else {
+        dab = buildDab(activeStroke.grabAnchor, delta);
+      }
+      const result = sculptMesh(activeStroke.grabMesh, {
+        select: activeStroke.selectRule,
+        strokes: [dab],
+        symmetry: [...symmetry],
+      });
       activeStroke.workingMesh = result.mesh;
       activeStroke.strokes = [dab];
       uploadWorkingPreview();
       return true;
+    }
+    if (brush === 'snakeHook') {
+      const point = planePointAtPixel(pixelX, pixelY, activeStroke.lastPlanePoint, activeStroke.grabNormal);
+      if (!point) return false;
+      const delta = [
+        point[0] - activeStroke.lastPlanePoint[0],
+        point[1] - activeStroke.lastPlanePoint[1],
+        point[2] - activeStroke.lastPlanePoint[2],
+      ];
+      if (Math.hypot(delta[0], delta[1], delta[2]) < radius * DAB_SPACING_RATIO) return false;
+      const dab = buildDab(activeStroke.lastPlanePoint, delta);
+      activeStroke.lastPlanePoint = point;
+      return applyDab(dab);
     }
     const hit = raycastSurface(pixelX, pixelY);
     if (!hit) return false;
@@ -545,13 +858,22 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
       restorePreviewGeometry();
       return false;
     }
-    const edit = { op: 'sculpt', strokes: strokeToCommit.strokes };
-    if (symmetry.size > 0) edit.symmetry = [...symmetry];
+    const symmetryAxes = [...symmetry];
+    const commitStrokes = recipeSafeStrokes(strokeToCommit.strokes);
+    const edit = { op: 'sculpt', strokes: commitStrokes };
+    if (strokeToCommit.selectRule) edit.select = strokeToCommit.selectRule;
+    if (symmetryAxes.length > 0) edit.symmetry = symmetryAxes;
+    const edits = [];
+    if (dyntopoEnabled && state.editCount + 1 < MAX_LOG_ENTRIES) {
+      const edges = dyntopoRefineEdges(state.mesh, commitStrokes, symmetryAxes, dyntopoDetail);
+      if (edges.length > 0) edits.push({ op: 'subdivide_edges', edges: { edges }, cuts: 1 });
+    }
+    edits.push(edit);
     const { nodeId, geometryId } = state;
     writingOwnEntry = true;
     try {
       controller.applyImportOperations(
-        [{ type: 'edit-mesh', geometry: geometryId, edits: [edit] }],
+        [{ type: 'edit-mesh', geometry: geometryId, edits }],
         { detail: { kind: 'topology', nodeId } },
       );
     } finally {
@@ -589,7 +911,20 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
     setStrength,
     setRemeshResolution,
     voxelRemesh,
+    setMultiresLevel,
+    applyMultires,
+    toggleDyntopo,
+    setDyntopoDetail,
     toggleSymmetry,
+    invertMask,
+    clearMask,
+    smoothMask,
+    hideMasked,
+    setActiveFaceSet,
+    nextFaceSet,
+    showAllFaceSets,
+    extractActiveFaceSet,
+    askSculptAssist,
     get active() { return state !== null; },
     get stroking() { return activeStroke !== null; },
     get nodeId() { return state?.nodeId ?? null; },
@@ -598,6 +933,11 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
     get radius() { return radius; },
     get strength() { return strength; },
     get remeshResolution() { return remeshResolution; },
+    get multiresLevel() { return multiresLevel; },
+    get dyntopoEnabled() { return dyntopoEnabled; },
+    get dyntopoDetail() { return dyntopoDetail; },
+    get activeFaceSet() { return activeFaceSet; },
+    get hiddenCount() { return hiddenMask ? hiddenMask.reduce((sum, flag) => sum + flag, 0) : 0; },
     get symmetry() { return [...symmetry]; },
   });
 }
@@ -614,20 +954,46 @@ function createDomElement(documentReference, tag, properties = {}, ...children) 
 
 /** Floating viewport bar shown while Interactive Sculpt Mode is active. */
 export function createSculptBar({ documentReference, sculptMode, onLeave = () => sculptMode.leave(), onUpdate = () => {} } = {}) {
-  const brushButtons = SCULPT_BRUSHES.map(name => {
+  const brushButtons = [];
+  const brushGroups = SCULPT_BRUSH_GROUPS.map(group => {
+    const buttons = group.brushes.map(name => {
+      const button = createDomElement(documentReference, 'button', {
+        className: 'crucible-studio-sculpt-chip',
+        textContent: BRUSH_LABELS[name] ?? name,
+        dataset: { sculptBrush: name, sculptBrushGroup: group.id },
+        attributes: { type: 'button', 'aria-pressed': name === sculptMode.brush ? 'true' : 'false' },
+      });
+      button.addEventListener('click', () => {
+        sculptMode.setBrush(name);
+        sync();
+        onUpdate();
+      });
+      brushButtons.push(button);
+      return button;
+    });
+    return createDomElement(
+      documentReference,
+      'div',
+      { className: 'crucible-studio-sculpt-brush-group', dataset: { sculptGroup: group.id } },
+      createDomElement(documentReference, 'span', { className: 'crucible-studio-sculpt-group-title', textContent: group.label }),
+      ...buttons,
+    );
+  });
+
+  const actionButton = (label, datasetKey, onClick, ariaLabel = label) => {
     const button = createDomElement(documentReference, 'button', {
       className: 'crucible-studio-sculpt-chip',
-      textContent: BRUSH_LABELS[name] ?? name,
-      dataset: { sculptBrush: name },
-      attributes: { type: 'button', 'aria-pressed': name === sculptMode.brush ? 'true' : 'false' },
+      textContent: label,
+      dataset: { [datasetKey]: 'true' },
+      attributes: { type: 'button', 'aria-label': ariaLabel },
     });
     button.addEventListener('click', () => {
-      sculptMode.setBrush(name);
+      onClick();
       sync();
       onUpdate();
     });
     return button;
-  });
+  };
 
   const radiusInput = createDomElement(documentReference, 'input', {
     className: 'crucible-studio-sculpt-slider',
@@ -717,17 +1083,81 @@ export function createSculptBar({ documentReference, sculptMode, onLeave = () =>
     onUpdate();
   });
 
-  const remeshButton = createDomElement(documentReference, 'button', {
-    className: 'crucible-studio-sculpt-chip',
-    textContent: 'Voxel Remesh',
-    dataset: { sculptRemesh: 'true' },
-    attributes: { type: 'button', 'aria-label': 'Voxel remesh sculpt mesh' },
+  const remeshButton = actionButton('Voxel Remesh', 'sculptRemesh', () => sculptMode.voxelRemesh({ resolution: sculptMode.remeshResolution }), 'Voxel remesh sculpt mesh');
+
+  const multiresInput = createDomElement(documentReference, 'input', {
+    className: 'crucible-studio-sculpt-number',
+    dataset: { sculptMultiresLevel: 'true' },
+    attributes: {
+      type: 'number',
+      min: String(DEFAULT_SCULPT_MULTIRES_LEVEL),
+      max: String(MAX_SCULPT_MULTIRES_LEVEL),
+      step: '1',
+      value: String(sculptMode.multiresLevel),
+      'aria-label': 'Multires level',
+    },
   });
-  remeshButton.addEventListener('click', () => {
-    sculptMode.voxelRemesh({ resolution: sculptMode.remeshResolution });
+  multiresInput.addEventListener('change', () => {
+    const parsed = Number(multiresInput.value);
+    if (multiresInput.value !== '' && Number.isFinite(parsed)) sculptMode.setMultiresLevel(parsed);
     sync();
     onUpdate();
   });
+  const multiresButton = actionButton('Apply Multires', 'sculptMultiresApply', () => sculptMode.applyMultires({ level: sculptMode.multiresLevel }), 'Apply multires level');
+
+  const dyntopoToggle = createDomElement(documentReference, 'button', {
+    className: 'crucible-studio-sculpt-chip',
+    textContent: 'Dyntopo',
+    dataset: { sculptDyntopo: 'true' },
+    attributes: { type: 'button', 'aria-pressed': sculptMode.dyntopoEnabled ? 'true' : 'false', 'aria-label': 'Toggle dynamic topology detail' },
+  });
+  dyntopoToggle.addEventListener('click', () => {
+    sculptMode.toggleDyntopo();
+    sync();
+    onUpdate();
+  });
+  const dyntopoDetailInput = createDomElement(documentReference, 'input', {
+    className: 'crucible-studio-sculpt-number',
+    dataset: { sculptDyntopoDetail: 'true' },
+    attributes: {
+      type: 'number',
+      min: String(MIN_SCULPT_DYNTOPO_DETAIL),
+      max: String(MAX_SCULPT_DYNTOPO_DETAIL),
+      step: '0.01',
+      value: String(sculptMode.dyntopoDetail),
+      'aria-label': 'Dyntopo detail size',
+    },
+  });
+  dyntopoDetailInput.addEventListener('change', () => {
+    const parsed = Number(dyntopoDetailInput.value);
+    if (dyntopoDetailInput.value !== '' && Number.isFinite(parsed)) sculptMode.setDyntopoDetail(parsed);
+    sync();
+    onUpdate();
+  });
+
+  const maskButtons = [
+    actionButton('Invert Mask', 'sculptMaskInvert', () => sculptMode.invertMask()),
+    actionButton('Clear Mask', 'sculptMaskClear', () => sculptMode.clearMask()),
+    actionButton('Smooth Mask', 'sculptMaskSmooth', () => sculptMode.smoothMask()),
+    actionButton('Hide Masked', 'sculptMaskHide', () => sculptMode.hideMasked()),
+  ];
+
+  const faceSetIdInput = createDomElement(documentReference, 'input', {
+    className: 'crucible-studio-sculpt-number',
+    dataset: { sculptFaceSetId: 'true' },
+    attributes: { type: 'number', min: '1', max: '999', step: '1', value: String(sculptMode.activeFaceSet), 'aria-label': 'Active face set ID' },
+  });
+  faceSetIdInput.addEventListener('change', () => {
+    const parsed = Number(faceSetIdInput.value);
+    if (faceSetIdInput.value !== '' && Number.isFinite(parsed) && parsed >= 1) sculptMode.setActiveFaceSet(parsed);
+    sync();
+    onUpdate();
+  });
+
+  const faceSetButtons = [
+    actionButton('Show All Face Sets', 'sculptFaceSetsShowAll', () => sculptMode.showAllFaceSets()),
+    actionButton('Extract Active Face Set', 'sculptFaceSetExtract', () => sculptMode.extractActiveFaceSet()),
+  ];
 
   const doneButton = createDomElement(documentReference, 'button', {
     className: 'crucible-studio-sculpt-chip',
@@ -737,6 +1167,8 @@ export function createSculptBar({ documentReference, sculptMode, onLeave = () =>
   });
   doneButton.addEventListener('click', () => onLeave());
 
+  const assistRow = createSculptAssistSection({ documentReference, sculptMode, onUpdate });
+
   const element = createDomElement(
     documentReference,
     'div',
@@ -744,54 +1176,33 @@ export function createSculptBar({ documentReference, sculptMode, onLeave = () =>
       className: 'crucible-studio-sculpt-bar crucible-studio-island',
       attributes: { role: 'toolbar', 'aria-label': 'Sculpt tools' },
     },
-    createDomElement(documentReference, 'div', { className: 'crucible-studio-sculpt-group' }, ...brushButtons),
+    createDomElement(documentReference, 'div', { className: 'crucible-studio-sculpt-brushes' }, ...brushGroups),
     createDomElement(
       documentReference,
       'div',
       { className: 'crucible-studio-sculpt-controls' },
-      createDomElement(
-        documentReference,
-        'label',
-        { className: 'crucible-studio-sculpt-field' },
-        createDomElement(documentReference, 'span', { textContent: 'Size' }),
-        radiusInput,
-      ),
-      createDomElement(
-        documentReference,
-        'label',
-        { className: 'crucible-studio-sculpt-field' },
-        createDomElement(documentReference, 'span', { textContent: 'Strength' }),
-        strengthInput,
-      ),
-      createDomElement(
-        documentReference,
-        'label',
-        { className: 'crucible-studio-sculpt-field' },
-        createDomElement(documentReference, 'span', { textContent: 'Falloff' }),
-        falloffSelect,
-      ),
-      createDomElement(
-        documentReference,
-        'div',
-        { className: 'crucible-studio-sculpt-remesh' },
-        createDomElement(
-          documentReference,
-          'label',
-          { className: 'crucible-studio-sculpt-field' },
-          createDomElement(documentReference, 'span', { textContent: 'Res' }),
-          remeshInput,
-        ),
-        remeshButton,
-      ),
-      createDomElement(
-        documentReference,
-        'div',
-        { className: 'crucible-studio-sculpt-group' },
-        createDomElement(documentReference, 'span', { className: 'crucible-studio-sculpt-label', textContent: 'Sym' }),
-        ...symmetryButtons,
-      ),
+      createDomElement(documentReference, 'label', { className: 'crucible-studio-sculpt-field' }, createDomElement(documentReference, 'span', { textContent: 'Size' }), radiusInput),
+      createDomElement(documentReference, 'label', { className: 'crucible-studio-sculpt-field' }, createDomElement(documentReference, 'span', { textContent: 'Strength' }), strengthInput),
+      createDomElement(documentReference, 'label', { className: 'crucible-studio-sculpt-field' }, createDomElement(documentReference, 'span', { textContent: 'Falloff' }), falloffSelect),
+      createDomElement(documentReference, 'div', { className: 'crucible-studio-sculpt-group' }, createDomElement(documentReference, 'span', { className: 'crucible-studio-sculpt-label', textContent: 'Sym' }), ...symmetryButtons),
       doneButton,
     ),
+    createDomElement(
+      documentReference,
+      'div',
+      { className: 'crucible-studio-sculpt-row' },
+      createDomElement(documentReference, 'div', { className: 'crucible-studio-sculpt-remesh' }, createDomElement(documentReference, 'label', { className: 'crucible-studio-sculpt-field' }, createDomElement(documentReference, 'span', { textContent: 'Res' }), remeshInput), remeshButton),
+      createDomElement(documentReference, 'div', { className: 'crucible-studio-sculpt-remesh' }, createDomElement(documentReference, 'label', { className: 'crucible-studio-sculpt-field' }, createDomElement(documentReference, 'span', { textContent: 'Multires' }), multiresInput), multiresButton),
+      createDomElement(documentReference, 'div', { className: 'crucible-studio-sculpt-remesh' }, dyntopoToggle, createDomElement(documentReference, 'label', { className: 'crucible-studio-sculpt-field' }, createDomElement(documentReference, 'span', { textContent: 'Detail' }), dyntopoDetailInput)),
+    ),
+    createDomElement(
+      documentReference,
+      'div',
+      { className: 'crucible-studio-sculpt-row' },
+      createDomElement(documentReference, 'div', { className: 'crucible-studio-sculpt-group' }, createDomElement(documentReference, 'span', { className: 'crucible-studio-sculpt-label', textContent: 'Mask' }), ...maskButtons),
+      createDomElement(documentReference, 'div', { className: 'crucible-studio-sculpt-group' }, createDomElement(documentReference, 'span', { className: 'crucible-studio-sculpt-label', textContent: 'Set' }), faceSetIdInput, ...faceSetButtons),
+    ),
+    assistRow,
   );
   element.hidden = true;
 
@@ -808,6 +1219,10 @@ export function createSculptBar({ documentReference, sculptMode, onLeave = () =>
     strengthInput.value = String(sculptMode.strength);
     falloffSelect.value = sculptMode.falloff;
     remeshInput.value = String(sculptMode.remeshResolution);
+    multiresInput.value = String(sculptMode.multiresLevel);
+    dyntopoToggle.setAttribute('aria-pressed', sculptMode.dyntopoEnabled ? 'true' : 'false');
+    dyntopoDetailInput.value = String(sculptMode.dyntopoDetail);
+    faceSetIdInput.value = String(sculptMode.activeFaceSet);
   }
 
   return Object.freeze({ element, sync });
