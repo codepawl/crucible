@@ -630,7 +630,7 @@ The vertex positions agree within 0.001 in all four, with no accepted difference
 | Field | Meaning |
 | --- | --- |
 | `seams` | Edge rule for seams, the same rules as bevel; default `{ "angle": 60 }` (omitted by default when `method` is `semantic`, or existing marked `seam` edges when seams exist) |
-| `method` | `conformal` (default, LSCM), `angle_based` (ABF++ angle solver followed by LSCM reconstruction) or `semantic` (visibility-aware auto-seam, free-boundary SLIM and 1024x1024 bitset nesting via `seam_uv_wasm`) |
+| `method` | `conformal` (default, LSCM), `angle_based` (ABF++ angle solver followed by LSCM reconstruction) or `semantic` (visibility-aware auto-seam, free-boundary SLIM and 1024x1024 bitset nesting via `foil_wasm` (Foil)) |
 | `margin` | Gap between islands and around the square, as a fraction of it, 0 to 0.2 (default 0.01) |
 | `maxDistortion` | Islands stretching more than this get split into charts (default 0.25) |
 | `shape` | `aabb` (default, skyline box packing), `convex` (convex hull nesting) or `concave` (exact triangle-level concave cavity nesting) |

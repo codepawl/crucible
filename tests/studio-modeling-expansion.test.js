@@ -136,7 +136,7 @@ test('Modeling extras CSS is registered cleanly without horizontal rules or lite
   assert.equal(MODELING_EXTRAS_CSS.includes('#'), false);
 });
 
-test('UV modifiers expose semantic seam-uv WASM, smart projection, uv_pack and uv_warp fields with tidy cleanup', testContext => {
+test('UV modifiers expose semantic Foil WASM, smart projection, uv_pack and uv_warp fields with tidy cleanup', testContext => {
   // uv_unwrap: semantic method reveals fast and raysPerEdge, switching away drops them.
   let unwrap = MODIFIERS.uv_unwrap.create();
   unwrap = withModifierField(unwrap, 'uv_unwrap', fieldByKey('uv_unwrap', 'method'), 'semantic');
