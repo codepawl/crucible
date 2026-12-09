@@ -230,19 +230,19 @@ test('arrow keys move focus along the toolbar and the tab list when the browser 
   dispatch(ui.tab('modifiers'), 'keydown', { key: 'ArrowRight' });
   assert.ok(ui.dom.document.activeElement === ui.tab('camera'));
   assert.equal(ui.controller.activeTab, 'camera');
-  ui.tab('sim-rig').click();
-  ui.tab('sim-rig').focus();
-  dispatch(ui.tab('sim-rig'), 'keydown', { key: 'ArrowRight' });
+  ui.tab('sequencer').click();
+  ui.tab('sequencer').focus();
+  dispatch(ui.tab('sequencer'), 'keydown', { key: 'ArrowRight' });
   assert.equal(ui.controller.activeTab, 'render', 'the walk wraps around the column');
   dispatch(ui.tab('render'), 'keydown', { key: 'ArrowLeft' });
-  assert.equal(ui.controller.activeTab, 'sim-rig');
+  assert.equal(ui.controller.activeTab, 'sequencer');
 
   ui.dom.document.activeElement = null;
   const stray = dispatch(tabList, 'keydown', { key: 'ArrowRight' });
   assert.equal(stray.defaultPrevented, false);
   const outsideFocus = ui.dom.document.createEvent('focusin', { target: ui.root });
   tabList.dispatchEvent(outsideFocus);
-  assert.equal(ui.tab('sim-rig').tabIndex, 0);
+  assert.equal(ui.tab('sequencer').tabIndex, 0);
 });
 
 test('the outliner selects, hides, filters and renames nodes', testContext => {
@@ -2814,7 +2814,7 @@ test('workspaces run Build, Look, Animate, Export and each shows only the panels
 
   assert.equal(ui.root.dataset.workspace, 'build');
   assert.equal(workspaceTab('build').getAttribute('aria-selected'), 'true');
-  assert.deepEqual(shownTabs(), ['render', 'looks', 'look', 'effects', 'node', 'modifiers', 'camera', 'material', 'sim-rig']);
+  assert.deepEqual(shownTabs(), ['render', 'looks', 'look', 'effects', 'node', 'modifiers', 'camera', 'material', 'sim-rig', 'animPro', 'greasePencil']);
   assert.equal(tabList.hasAttribute('hidden'), false, 'Build holds every property tab, scene tabs first');
   assert.equal(ui.controller.activeTab, 'node', 'Build opens on Object');
 
@@ -2823,7 +2823,7 @@ test('workspaces run Build, Look, Animate, Export and each shows only the panels
   assert.equal(ui.root.dataset.workspace, 'look');
   assert.equal(workspaceTab('build').getAttribute('aria-selected'), 'false');
   assert.equal(workspaceTab('build').hasAttribute('aria-pressed'), false);
-  assert.deepEqual(shownTabs(), ['render', 'looks', 'look', 'effects', 'node', 'modifiers', 'camera', 'material', 'sim-rig'], 'every workspace holds the same tab column');
+  assert.deepEqual(shownTabs(), ['render', 'looks', 'look', 'effects', 'node', 'modifiers', 'camera', 'material', 'sim-rig', 'sequencer']);
   assert.equal(tabList.hasAttribute('hidden'), false);
   assert.equal(ui.controller.activeTab, 'looks');
   ui.tab('look').click();
@@ -2831,7 +2831,7 @@ test('workspaces run Build, Look, Animate, Export and each shows only the panels
   assert.equal(ui.controller.activeTab, 'look');
 
   workspaceTab('animate').click();
-  assert.deepEqual(shownTabs(), ['render', 'looks', 'look', 'effects', 'node', 'modifiers', 'camera', 'material', 'sim-rig']);
+  assert.deepEqual(shownTabs(), ['render', 'looks', 'look', 'effects', 'node', 'modifiers', 'camera', 'material', 'sim-rig', 'animPro', 'greasePencil', 'sequencer']);
   assert.equal(ui.controller.activeTab, 'camera', 'a workspace opens on its first panel');
   workspaceTab('look').click();
   assert.equal(ui.controller.activeTab, 'look', 'a workspace reopens on the panel the person last chose in it');
