@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  BLOOM_RANGE,
   LOOK_PRESETS,
+  SCENE_VIEWPOINTS,
+  VFX_TOGGLES,
   WEATHER_MODES,
   createAtmosphereState,
   formatClockHour,
@@ -80,8 +83,48 @@ test('weather modes and color look populate rain, mist, wetness and look flags c
   });
   assert.equal(mistResult.needsAnimation, false);
   assert.equal(mistResult.needsRainAddon, false);
+  assert.equal(mistResult.needsPostStepsAddon, false);
   assert.equal(mistResult.environment.rain, null);
   assert.ok(mistResult.environment.fogDensity >= 0.0014);
   assert.equal(mistResult.environment.wetness, 0.4);
   assert.equal(mistResult.environment.look, 'cool');
+});
+
+test('viewpoints and VFX defaults match expected schema and resolve post effects cleanly', () => {
+  assert.deepEqual(VFX_TOGGLES.map(toggle => toggle.id), ['sunRays', 'glare', 'puddles', 'grain', 'turntable']);
+  assert.equal(BLOOM_RANGE.defaultPercent, 100);
+  for (const sceneId of ['airport', 'datacenter', 'port']) {
+    const viewpoints = SCENE_VIEWPOINTS[sceneId];
+    assert.deepEqual(viewpoints.map(item => item.id), ['overview', 'walkin', 'closeup']);
+    assert.equal(viewpoints[0].useHome, true);
+    assert.equal(viewpoints[1].eye.length, 3);
+    assert.equal(viewpoints[2].target.length, 3);
+  }
+
+  const baseEffects = { bloom: { strength: 0.4, threshold: 1, radius: 1 }, grain: 0.01, vignette: 0.2 };
+  const activeState = {
+    ...createAtmosphereState('datacenter'),
+    bloom: 130,
+    sunRays: true,
+    glare: true,
+    puddles: true,
+    grain: true,
+    turntable: true,
+  };
+  const enabled = resolveShowcaseAtmosphere({}, null, activeState, baseEffects);
+  assert.equal(enabled.needsPostStepsAddon, true);
+  assert.equal(enabled.needsAnimation, true);
+  assert.deepEqual(enabled.environment.puddles, { coverage: 0.65, from: 'height' });
+  assert.ok(enabled.environment.wetness >= 0.72);
+  assert.equal(enabled.effects.bloom.strength, 0.52);
+  assert.deepEqual(enabled.effects.sunRays, { intensity: 0.45, spread: 0.72 });
+  assert.equal(enabled.effects.glare.count, 4);
+  assert.ok(enabled.effects.grain >= 0.036);
+  assert.ok(enabled.effects.vignette >= 0.34);
+
+  const disabled = resolveShowcaseAtmosphere({}, null, { ...activeState, sunRays: false, glare: false, puddles: false, grain: false, turntable: false }, baseEffects);
+  assert.equal(disabled.needsPostStepsAddon, false);
+  assert.equal('sunRays' in disabled.effects, false);
+  assert.equal('glare' in disabled.effects, false);
+  assert.equal(disabled.environment.puddles, null);
 });

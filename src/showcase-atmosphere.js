@@ -1,6 +1,34 @@
-// Live Time of Day, Weather, Wetness and Color Look presets for the web Showcase stage (#3796).
+// Live Time of Day, Weather, Wetness, Color Look, Camera Viewpoints and VFX presets for the web Showcase stage (#3796, #3810).
 
 export const WEATHER_MODES = Object.freeze(['clear', 'mist', 'rain']);
+
+export const BLOOM_RANGE = Object.freeze({ min: 0, max: 150, step: 10, defaultPercent: 100 });
+
+export const VFX_TOGGLES = Object.freeze([
+  { id: 'sunRays', label: 'Sun rays' },
+  { id: 'glare', label: 'Lens glare' },
+  { id: 'puddles', label: 'Puddles' },
+  { id: 'grain', label: 'Film grain' },
+  { id: 'turntable', label: 'Turntable' },
+]);
+
+export const SCENE_VIEWPOINTS = Object.freeze({
+  airport: [
+    { id: 'overview', label: 'Overview', useHome: true },
+    { id: 'walkin', label: 'Walk-in', eye: [34, 2.4, 24], target: [0, 3.2, -6] },
+    { id: 'closeup', label: 'Close-up', eye: [4.2, 1.4, -22.5], target: [-0.2, 0.9, -28.6] },
+  ],
+  datacenter: [
+    { id: 'overview', label: 'Overview', useHome: true },
+    { id: 'walkin', label: 'Walk-in', eye: [-4.4, 1.75, 0], target: [3.0, 1.35, 0] },
+    { id: 'closeup', label: 'Close-up', eye: [7.5, 4.2, 10.5], target: [0.5, 1.5, -0.5] },
+  ],
+  port: [
+    { id: 'overview', label: 'Overview', useHome: true },
+    { id: 'walkin', label: 'Walk-in', eye: [12, 5.8, -56], target: [52, 6.0, -52] },
+    { id: 'closeup', label: 'Close-up', eye: [120, 18, 120], target: [-20, 12, 24] },
+  ],
+});
 
 export const LOOK_PRESETS = Object.freeze([
   { id: '', label: 'Default' },
@@ -196,7 +224,7 @@ export function formatClockHour(hours) {
   return `${String(wholeHours).padStart(2, '0')}:${String(remainderMinutes).padStart(2, '0')}`;
 }
 
-/** Creates the default atmosphere state for a showcase scene identifier. */
+/** Creates the default atmosphere and VFX state for a showcase scene identifier. */
 export function createAtmosphereState(sceneId) {
   return {
     useSceneTime: true,
@@ -204,25 +232,52 @@ export function createAtmosphereState(sceneId) {
     weather: 'clear',
     wetness: 0,
     look: '',
+    bloom: BLOOM_RANGE.defaultPercent,
+    sunRays: false,
+    glare: false,
+    puddles: false,
+    grain: false,
+    turntable: false,
   };
 }
 
-/** Resolves the live Crucible environment object and addon flags from base scene data and atmosphere controls. */
-export function resolveShowcaseAtmosphere(baseEnvironment = {}, baseMap = null, state = {}) {
+/** Resolves live Crucible environment, post effects, and addon flags from base scene data and controls. */
+export function resolveShowcaseAtmosphere(baseEnvironment = {}, baseMap = null, state = {}, baseEffects = {}) {
   const weather = WEATHER_MODES.includes(state.weather) ? state.weather : 'clear';
   const wetness = typeof state.wetness === 'number' && Number.isFinite(state.wetness)
     ? Math.min(1, Math.max(0, state.wetness))
     : 0;
   const look = typeof state.look === 'string' && state.look ? state.look : null;
   const useSceneTime = state.useSceneTime !== false;
+  const bloom = typeof state.bloom === 'number' && Number.isFinite(state.bloom)
+    ? Math.min(BLOOM_RANGE.max, Math.max(BLOOM_RANGE.min, state.bloom))
+    : BLOOM_RANGE.defaultPercent;
+  const sunRays = state.sunRays === true;
+  const glare = state.glare === true;
+  const puddles = state.puddles === true;
+  const grain = state.grain === true;
+  const turntable = state.turntable === true;
 
-  const isUntouchedDefault = useSceneTime && weather === 'clear' && wetness === 0 && !look;
+  const isUntouchedDefault = (
+    useSceneTime
+    && weather === 'clear'
+    && wetness === 0
+    && !look
+    && bloom === BLOOM_RANGE.defaultPercent
+    && !sunRays
+    && !glare
+    && !puddles
+    && !grain
+    && !turntable
+  );
   if (isUntouchedDefault) {
     return {
       environment: { ...baseEnvironment, ...(baseMap ? { map: baseMap } : {}) },
+      effects: { ...(baseEffects ?? {}) },
       needsAnimation: false,
       needsRainAddon: false,
       needsLookAddon: Boolean(baseEnvironment.look),
+      needsPostStepsAddon: false,
     };
   }
 
@@ -270,19 +325,51 @@ export function resolveShowcaseAtmosphere(baseEnvironment = {}, baseMap = null, 
     nextEnvironment.rain = null;
   }
 
-  if (wetness > 0) {
-    nextEnvironment.wetness = Math.max(nextEnvironment.wetness ?? 0, wetness);
-  } else if (weather !== 'rain') {
-    nextEnvironment.wetness = 0;
+  if (puddles) {
+    nextEnvironment.puddles = { coverage: 0.65, from: 'height' };
+    nextEnvironment.wetness = Math.max(nextEnvironment.wetness ?? 0, wetness, 0.72);
+  } else {
+    nextEnvironment.puddles = null;
+    if (wetness > 0) {
+      nextEnvironment.wetness = Math.max(nextEnvironment.wetness ?? 0, wetness);
+    } else if (weather !== 'rain') {
+      nextEnvironment.wetness = 0;
+    }
   }
 
   nextEnvironment.look = look;
   if (nextMap) nextEnvironment.map = nextMap;
 
+  const nextEffects = { ...(baseEffects ?? {}) };
+  delete nextEffects.sunRays;
+  delete nextEffects.glare;
+
+  if (bloom !== BLOOM_RANGE.defaultPercent) {
+    const baseBloom = (baseEffects && typeof baseEffects.bloom === 'object' && baseEffects.bloom !== null)
+      ? baseEffects.bloom
+      : { strength: 0.25, threshold: 1.0, radius: 1.1 };
+    nextEffects.bloom = {
+      ...baseBloom,
+      strength: Number(((baseBloom.strength ?? 0.25) * (bloom / 100)).toFixed(3)),
+    };
+  }
+  if (sunRays) {
+    nextEffects.sunRays = { intensity: 0.45, spread: 0.72 };
+  }
+  if (glare) {
+    nextEffects.glare = { streaks: 0.55, count: 4, angle: 15, fogGlow: 0.25, threshold: 1.15, size: 0.22 };
+  }
+  if (grain) {
+    nextEffects.grain = Math.max(baseEffects?.grain ?? 0, 0.036);
+    nextEffects.vignette = Math.max(baseEffects?.vignette ?? 0, 0.34);
+  }
+
   return {
     environment: nextEnvironment,
-    needsAnimation: weather === 'rain',
+    effects: nextEffects,
+    needsAnimation: weather === 'rain' || grain || turntable,
     needsRainAddon: weather === 'rain',
     needsLookAddon: Boolean(look || baseEnvironment.look),
+    needsPostStepsAddon: sunRays || glare,
   };
 }
