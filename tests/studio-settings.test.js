@@ -568,16 +568,9 @@ test('the Chat text setting sets the chat font size a host reads, and keeps a si
   assert.equal(ui.root.style.getPropertyValue('--studio-chat-font-size'), `${STUDIO_CHAT_TEXT_PIXELS.medium}px`);
 });
 
-test('Settings AI Agents section shows live MCP harnesses, toggles AI workflow preferences, and resets cleanly', async testContext => {
-  let harnesses = [{ id: 'cursor', name: 'Cursor', detected: true, connected: false }];
+test('Settings AI Agents section copies MCP setup, toggles AI workflow preferences, and resets cleanly', async testContext => {
   withShell(testContext, {
     agentHarnesses: {
-      detect: async () => harnesses,
-      autoConfigure: async id => {
-        harnesses = harnesses.map(item => (item.id === id ? { ...item, connected: true } : item));
-        return { ok: true };
-      },
-      pickAndConfigure: async () => ({ ok: true }),
       getSetupPrompt: async () => 'MCP prompt',
     },
   });
@@ -586,25 +579,19 @@ test('Settings AI Agents section shows live MCP harnesses, toggles AI workflow p
   await ui.dom.settle();
   const pane = ui.pane('ai-agents');
   assert.equal(pane.dataset.current, 'true');
-  const mcp = pane.descendants().find(element => element.dataset?.status === 'mcp');
-  assert.match(mcp.textContent, /Not connected/);
-  pane.descendants().find(element => element.dataset?.harnessId === 'cursor').click();
+  const mcpRow = pane.descendants().find(element => element.dataset?.status === 'mcp');
+  assert.ok(mcpRow);
+  const copyButton = pane.descendants().find(element => element.dataset?.action === 'copy-prompt');
+  copyButton.click();
   await ui.dom.settle();
-  assert.match(mcp.textContent, /Connected \(Cursor\)/);
+  assert.equal(copyButton.textContent, 'Copied');
 
-  const bubbleControl = pane.descendants().find(element => element.dataset?.setting === 'aiBubbleOnSelect');
-  bubbleControl.checked = true;
-  dispatch(bubbleControl, 'change');
-  assert.equal(ui.studio.preferences.aiBubbleOnSelect, true);
-
-  const posControl = pane.descendants().find(element => element.dataset?.setting === 'aiBubblePosition');
-  posControl.value = 'corner';
-  dispatch(posControl, 'change');
-  assert.equal(ui.studio.preferences.aiBubblePosition, 'corner');
+  const attachControl = pane.descendants().find(element => element.dataset?.setting === 'aiAutoAttachSelection');
+  attachControl.checked = false;
+  dispatch(attachControl, 'change');
+  assert.equal(ui.studio.preferences.aiAutoAttachSelection, false);
 
   ui.settingsDialog.querySelectorAll('button').find(button => button.textContent === 'Reset settings').click();
-  assert.equal(ui.studio.preferences.aiBubbleOnSelect, false);
-  assert.equal(ui.studio.preferences.aiBubblePosition, 'selection');
-  assert.equal(bubbleControl.checked, false);
-  assert.equal(posControl.value, 'selection');
+  assert.equal(ui.studio.preferences.aiAutoAttachSelection, true);
+  assert.equal(attachControl.checked, true);
 });

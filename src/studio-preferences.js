@@ -41,7 +41,6 @@ export const STUDIO_PREFERENCE_CHOICES = Object.freeze({
   zoomDirection: Object.freeze(['normal', 'inverted']),
   // How viewport scrolling behaves: auto detects two-finger trackpad orbit vs notched mouse wheel zoom.
   trackpadNavigation: Object.freeze(['auto', 'trackpad', 'mouse']),
-  aiBubblePosition: Object.freeze(['selection', 'corner']),
 });
 
 // The snap steps are the presets above or any number in these bounds (0.0001 m is a tenth of a millimetre), so a step can be typed.
@@ -153,10 +152,8 @@ export const STUDIO_PREFERENCE_DEFAULTS = Object.freeze({
   readoutVisible: true,
   viewWidgetVisible: true,
   agentCursorVisible: true,
-  aiBubbleOnSelect: false,
   aiAutoAttachSelection: true,
   aiPanelCollapsedOnStart: false,
-  aiBubblePosition: 'selection',
 });
 
 // Which property groups a person opened or folded, by group id. Only true and false entries are kept.
