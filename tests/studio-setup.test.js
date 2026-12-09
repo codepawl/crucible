@@ -90,6 +90,11 @@ test('two-step setup opens on Step 1 Welcome to Crucible with no AI Agents list 
   await ui.dom.settle();
   assert.match(byDataset(dialog, 'status', 'mcp').textContent, /Connected \(Claude Code\)/);
 
+  // Step 2 uses compact disclosure: only detected harnesses at top level, uninstalled in <details>, and secondary AI options in <details>
+  assert.equal(byDataset(dialog, 'agentMore', 'harnesses').open, false);
+  assert.equal(byDataset(dialog, 'agentMore', 'prefs').open, false);
+  assert.equal(byDataset(dialog, 'harness', 'claude-code').querySelector('svg').dataset.brandIcon, 'claude-code');
+
   // AI workflow toggles work on Step 2
   const bubbleToggle = byDataset(dialog, 'setting', 'aiBubbleOnSelect');
   bubbleToggle.checked = false;

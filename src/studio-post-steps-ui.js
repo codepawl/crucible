@@ -11,6 +11,21 @@ const COMPOSITE_KEY_MODES = Object.freeze(['none', 'chroma', 'luma']);
 const DISTORTION_SHAPES = Object.freeze(['ring', 'haze']);
 const HAZE_REGIONS = Object.freeze(['box', 'sphere']);
 
+export const POST_STAGE_ICONS = Object.freeze({
+  colorBalance: 'theme',
+  colorCorrection: 'look',
+  sunRays: 'sun',
+  glare: 'agent',
+  lensDistortion: 'depthOfField',
+  stylize: 'looks',
+  composite: 'panels',
+  localToneMapping: 'film',
+  autoExposure: 'camera',
+  distortion: 'fog',
+  flash: 'pointLight',
+  lineArt: 'edit',
+});
+
 registerStudioStyle(`
 .crucible-studio-post-steps {
   display: grid;
@@ -67,6 +82,14 @@ registerStudioStyle(`
   inline-size: 14px;
   block-size: 14px;
   transition: transform var(--studio-motion-quick) var(--studio-ease-out);
+}
+.crucible-studio-post-stage-icon {
+  inline-size: 14px;
+  block-size: 14px;
+  color: var(--studio-muted);
+}
+.crucible-studio-post-card[data-active="true"] .crucible-studio-post-stage-icon {
+  color: var(--studio-text);
 }
 .crucible-studio-post-card[data-open="true"] .crucible-studio-post-card-toggle .crucible-studio-chevron {
   transform: rotate(90deg);
@@ -328,11 +351,11 @@ export function createPostStepsPanel({
   const { createElement, createIcon, createVectorRow } = builders;
   const openState = new Map();
 
-  function isGroupOpen(groupId) {
+  function isGroupOpen(groupId, defaultOpen = false) {
     if (groups) {
-      return groups.isOpen(groupId, false);
+      return groups.isOpen(groupId, defaultOpen);
     }
-    return openState.get(groupId) ?? false;
+    return openState.has(groupId) ? openState.get(groupId) : defaultOpen;
   }
 
   function setGroupOpen(groupId, open) {
@@ -495,11 +518,14 @@ export function createPostStepsPanel({
     const groupKey = `postStage.${id}`;
     const chevron = createIcon(documentReference, 'chevron');
     chevron.setAttribute('class', 'crucible-studio-icon crucible-studio-chevron');
+    const stageIcon = createIcon(documentReference, POST_STAGE_ICONS[id]);
+    stageIcon.setAttribute('class', 'crucible-studio-icon crucible-studio-post-stage-icon');
     const toggleOpenButton = createElement(
       documentReference,
       'button',
       { type: 'button', className: 'crucible-studio-post-card-toggle', attributes: { 'aria-expanded': 'false' } },
       chevron,
+      stageIcon,
       createElement(documentReference, 'span', { textContent: label }),
     );
     const knob = createElement(documentReference, 'span', { className: 'crucible-studio-switch-knob', attributes: { 'aria-hidden': 'true' } });
@@ -547,6 +573,7 @@ export function createPostStepsPanel({
         const active = isEnabled();
         card.dataset.active = active ? 'true' : 'false';
         enableSwitch.setAttribute('aria-checked', active ? 'true' : 'false');
+        showOpen(isGroupOpen(groupKey, active));
         const source = readSource();
         for (const item of fieldControls) {
           item.container.hidden = item.field.visibleWhen ? !item.field.visibleWhen(source) : false;

@@ -73,18 +73,51 @@ registerStudioStyle(`
   text-align: start;
   cursor: pointer;
 }
-.crucible-studio-pbr-group-title .crucible-studio-chevron {
+.crucible-studio-pbr-group-title .crucible-studio-chevron,
+.crucible-studio-pbr-lobe-title .crucible-studio-chevron {
   inline-size: 14px;
   block-size: 14px;
   transition: transform var(--studio-motion-quick) var(--studio-ease-out);
 }
-.crucible-studio-pbr-group[data-open="true"] .crucible-studio-pbr-group-title .crucible-studio-chevron {
+.crucible-studio-pbr-icon {
+  inline-size: 14px;
+  block-size: 14px;
+  color: var(--studio-muted);
+}
+.crucible-studio-pbr-group[data-open="true"] .crucible-studio-pbr-group-title .crucible-studio-chevron,
+.crucible-studio-pbr-lobe[data-open="true"] .crucible-studio-pbr-lobe-title .crucible-studio-chevron {
   transform: rotate(90deg);
 }
-.crucible-studio-pbr-group-body {
+.crucible-studio-pbr-group-body,
+.crucible-studio-pbr-lobe-body {
   display: grid;
   gap: var(--studio-space-4);
   padding-block-start: var(--studio-space-4);
+}
+.crucible-studio-pbr-lobe {
+  display: grid;
+  gap: var(--studio-space-4);
+  padding: var(--studio-space-4) var(--studio-space-8);
+  border: 1px solid var(--studio-border);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--studio-text) 2%, transparent);
+}
+.crucible-studio button.crucible-studio-pbr-lobe-title {
+  display: flex;
+  align-items: center;
+  gap: var(--studio-space-4);
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--studio-muted);
+  font-family: var(--studio-font-heading);
+  font-size: 11.5px;
+  font-weight: 600;
+  text-align: start;
+  cursor: pointer;
 }
 .crucible-studio-pbr-subtitle {
   margin: var(--studio-space-8) 0 0;
@@ -285,6 +318,40 @@ export function writeMaterialNormalScale(material, scale) {
   return material;
 }
 
+function colorDiffers(value, fallback) {
+  return Array.isArray(value) && value.some((component, index) => Math.abs(component - fallback[index]) > 1e-4);
+}
+
+function hasTransmissionValues(material) {
+  return (material.transmission ?? MATERIAL_LAYER_DEFAULTS.transmission) !== MATERIAL_LAYER_DEFAULTS.transmission
+    || (material.ior ?? MATERIAL_LAYER_DEFAULTS.ior) !== MATERIAL_LAYER_DEFAULTS.ior
+    || (material.thickness ?? MATERIAL_LAYER_DEFAULTS.thickness) !== MATERIAL_LAYER_DEFAULTS.thickness
+    || (material.dispersion ?? MATERIAL_LAYER_DEFAULTS.dispersion) !== MATERIAL_LAYER_DEFAULTS.dispersion
+    || material.attenuationDistance !== undefined
+    || colorDiffers(material.attenuationColor, MATERIAL_LAYER_DEFAULTS.attenuationColor);
+}
+
+function hasSubsurfaceValues(material) {
+  return Boolean(material.subsurface && (material.subsurface.weight ?? 0) > 0);
+}
+
+function hasSheenAnisotropyValues(material) {
+  return (material.sheenRoughness ?? MATERIAL_LAYER_DEFAULTS.sheenRoughness) !== MATERIAL_LAYER_DEFAULTS.sheenRoughness
+    || colorDiffers(material.sheenColor, MATERIAL_LAYER_DEFAULTS.sheenColor)
+    || (material.anisotropy ?? MATERIAL_LAYER_DEFAULTS.anisotropy) !== MATERIAL_LAYER_DEFAULTS.anisotropy
+    || (material.anisotropyRotation ?? MATERIAL_LAYER_DEFAULTS.anisotropyRotation) !== MATERIAL_LAYER_DEFAULTS.anisotropyRotation
+    || (material.specular ?? MATERIAL_LAYER_DEFAULTS.specular) !== MATERIAL_LAYER_DEFAULTS.specular
+    || (material.iridescence ?? MATERIAL_LAYER_DEFAULTS.iridescence) !== MATERIAL_LAYER_DEFAULTS.iridescence;
+}
+
+function hasAlphaReliefValues(material) {
+  return (material.alphaMode !== undefined && material.alphaMode !== 'opaque')
+    || material.alphaCutoff !== undefined
+    || material.detailNormalMap !== undefined
+    || material.heightMap !== undefined
+    || material.pattern !== undefined;
+}
+
 /**
  * Creates the progressive-disclosure Material PBR, Texture maps, and Procedural/Layers inspector panel.
  * Mounts inside Studio's Material tab and commits every change in one undo step via `controller.applyImportOperations`.
@@ -307,8 +374,11 @@ export function createMaterialPbrPanel({
 }) {
   const openState = new Map();
 
-  function isGroupOpen(groupId) {
-    return groups ? groups.isOpen(groupId, false) : (openState.get(groupId) ?? false);
+  function isGroupOpen(groupId, defaultOpen = false) {
+    if (groups) {
+      return groups.isOpen(groupId, defaultOpen);
+    }
+    return openState.has(groupId) ? openState.get(groupId) : defaultOpen;
   }
 
   function setGroupOpen(groupId, open) {
@@ -350,22 +420,24 @@ export function createMaterialPbrPanel({
     return createElement(documentReference, 'div', { className: 'crucible-studio-prop' }, head, ...controls);
   }
 
-  function buildCollapsibleGroup(groupId, titleText, children) {
-    const key = `materialPbr.${groupId}`;
+  function buildCollapsibleSection({ key, titleClassName, bodyClassName, containerClassName, dataset, titleText, iconName, children }) {
     const chevron = createIcon(documentReference, 'chevron');
     chevron.setAttribute('class', 'crucible-studio-icon crucible-studio-chevron');
+    const sectionIcon = createIcon(documentReference, iconName);
+    sectionIcon.setAttribute('class', 'crucible-studio-icon crucible-studio-pbr-icon');
     const title = createElement(
       documentReference,
       'button',
-      { type: 'button', className: 'crucible-studio-pbr-group-title', attributes: { 'aria-expanded': 'false' } },
+      { type: 'button', className: titleClassName, attributes: { 'aria-expanded': 'false' } },
       chevron,
+      sectionIcon,
       createElement(documentReference, 'span', { textContent: titleText }),
     );
-    const body = createElement(documentReference, 'div', { className: 'crucible-studio-pbr-group-body', hidden: true }, ...children);
+    const body = createElement(documentReference, 'div', { className: bodyClassName, hidden: true }, ...children);
     const container = createElement(
       documentReference,
       'div',
-      { className: 'crucible-studio-pbr-group', dataset: { pbrGroup: groupId, open: 'false' } },
+      { className: containerClassName, dataset: { ...dataset, open: 'false' } },
       title,
       body,
     );
@@ -380,7 +452,38 @@ export function createMaterialPbrPanel({
       setGroupOpen(key, next);
       showOpen(next);
     });
-    return container;
+    return { container, showOpen };
+  }
+
+  function buildCollapsibleGroup(groupId, titleText, iconName, children) {
+    return buildCollapsibleSection({
+      key: `materialPbr.${groupId}`,
+      titleClassName: 'crucible-studio-pbr-group-title',
+      bodyClassName: 'crucible-studio-pbr-group-body',
+      containerClassName: 'crucible-studio-pbr-group',
+      dataset: { pbrGroup: groupId },
+      titleText,
+      iconName,
+      children,
+    }).container;
+  }
+
+  function buildLobeGroup(lobeId, titleText, iconName, hasNonDefault, children) {
+    const key = `materialPbr.lobe.${lobeId}`;
+    const section = buildCollapsibleSection({
+      key,
+      titleClassName: 'crucible-studio-pbr-lobe-title',
+      bodyClassName: 'crucible-studio-pbr-lobe-body',
+      containerClassName: 'crucible-studio-pbr-lobe',
+      dataset: { pbrLobe: lobeId },
+      titleText,
+      iconName,
+      children,
+    });
+    return {
+      container: section.container,
+      syncOpen: material => section.showOpen(isGroupOpen(key, hasNonDefault(material))),
+    };
   }
 
   function makeSlider(label, { min, max, step, unit = '', accessibleName = label }, onCommit) {
@@ -534,7 +637,7 @@ export function createMaterialPbrPanel({
     });
     return button;
   });
-  const presetGroup = buildCollapsibleGroup('proceduralPresets', 'Procedural presets', [
+  const presetGroup = buildCollapsibleGroup('proceduralPresets', 'Procedural presets', 'look', [
     createElement(documentReference, 'div', { className: 'crucible-studio-chips', attributes: { role: 'group', 'aria-label': 'Procedural material presets' } }, ...proceduralPresetChips),
   ]);
 
@@ -592,30 +695,35 @@ export function createMaterialPbrPanel({
   const alphaCutoffSlider = makeSlider('Alpha cutoff', { min: 0, max: 1, step: 0.02 }, value => commitMaterialChange(material => ({ ...material, alphaMode: 'mask', alphaCutoff: value })));
   const normalScaleSlider = makeSlider('Normal scale', { min: 0, max: 4, step: 0.05 }, value => commitMaterialChange(material => writeMaterialNormalScale(material, value)));
 
-  const lobesGroup = buildCollapsibleGroup('surfaceLobes', 'PBR lobes', [
-    createElement(documentReference, 'p', { className: 'crucible-studio-pbr-subtitle', textContent: 'Transmission and glass' }),
+  const transmissionLobe = buildLobeGroup('transmission', 'Transmission and glass', 'seeThrough', hasTransmissionValues, [
     transmissionSlider.container,
     iorNumber.container,
     thicknessNumber.container,
     dispersionSlider.container,
     attenuationColor.container,
     attenuationDistance.container,
-    createElement(documentReference, 'p', { className: 'crucible-studio-pbr-subtitle', textContent: 'Subsurface' }),
+  ]);
+  const subsurfaceLobe = buildLobeGroup('subsurface', 'Subsurface', 'sun', hasSubsurfaceValues, [
     subsurfaceWeight.container,
     subsurfaceScale.container,
     subsurfaceRadius.container,
-    createElement(documentReference, 'p', { className: 'crucible-studio-pbr-subtitle', textContent: 'Sheen and anisotropy' }),
+  ]);
+  const sheenAnisotropyLobe = buildLobeGroup('sheenAnisotropy', 'Sheen and anisotropy', 'look', hasSheenAnisotropyValues, [
     sheenColor.container,
     sheenRoughness.container,
     anisotropySlider.container,
     anisotropyRotation.container,
     specularSlider.container,
     iridescenceSlider.container,
-    createElement(documentReference, 'p', { className: 'crucible-studio-pbr-subtitle', textContent: 'Alpha and relief' }),
+  ]);
+  const alphaReliefLobe = buildLobeGroup('alphaRelief', 'Alpha and relief', 'globe', hasAlphaReliefValues, [
     alphaModeSelect.container,
     alphaCutoffSlider.container,
     normalScaleSlider.container,
   ]);
+  const lobeGroups = [transmissionLobe, subsurfaceLobe, sheenAnisotropyLobe, alphaReliefLobe];
+
+  const lobesGroup = buildCollapsibleGroup('surfaceLobes', 'PBR lobes', 'sun', lobeGroups.map(lobe => lobe.container));
 
   // 3. Texture maps & UV transform (collapsible)
   const mapInputs = MATERIAL_TEXTURE_MAP_SLOTS.map(slot => {
@@ -667,7 +775,7 @@ export function createMaterialPbrPanel({
   })), { axisNames: ['x', 'y'], accessibleTitle: 'UV offset' });
   const uvRotationSlider = makeSlider('UV rotation', { min: -360, max: 360, step: 1, unit: '°' }, value => commitMaterialChange(material => ({ ...material, uvRotation: value })));
 
-  const textureMapsGroup = buildCollapsibleGroup('textureMaps', 'Texture maps', [
+  const textureMapsGroup = buildCollapsibleGroup('textureMaps', 'Texture maps', 'globe', [
     ...mapInputs.map(entry => entry.container),
     normalConventionSelect.container,
     createElement(documentReference, 'p', { className: 'crucible-studio-pbr-subtitle', textContent: 'UV transform' }),
@@ -853,7 +961,7 @@ export function createMaterialPbrPanel({
     layerListContainer.replaceChildren(...cards);
   }
 
-  const proceduralGroup = buildCollapsibleGroup('proceduralAndLayers', 'Procedural and layers', [
+  const proceduralGroup = buildCollapsibleGroup('proceduralAndLayers', 'Procedural and layers', 'seeThrough', [
     patternTypeSelect.container,
     patternSizeNumber.container,
     patternCountNumber.container,
@@ -889,6 +997,10 @@ export function createMaterialPbrPanel({
     element.hidden = !material;
     if (!material) {
       return;
+    }
+
+    for (const lobe of lobeGroups) {
+      lobe.syncOpen(material);
     }
 
     // Surface lobes

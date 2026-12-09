@@ -57,11 +57,21 @@ export const SIM_RIG_PANEL_CSS = `
   gap: var(--studio-space-4);
 }
 .crucible-studio-sim-popover-title {
+  display: flex;
+  align-items: center;
+  gap: var(--studio-space-4);
   font-family: var(--studio-font-heading);
   font-size: 11px;
   font-weight: 600;
   color: var(--studio-muted);
   padding-inline: var(--studio-space-4);
+}
+.crucible-studio-sim-group-icon,
+.crucible-studio-sim-item-icon,
+.crucible-studio-sim-card-icon {
+  inline-size: 14px;
+  block-size: 14px;
+  color: var(--studio-muted);
 }
 .crucible-studio-sim-popover-items {
   display: grid;
@@ -72,16 +82,22 @@ export const SIM_RIG_PANEL_CSS = `
   inline-size: 100%;
   min-inline-size: 0;
   justify-content: flex-start;
+  gap: var(--studio-space-4);
   text-align: start;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   line-height: 1.25;
   min-block-size: 28px;
-  padding: 5px 8px;
+  padding: var(--studio-space-4) var(--studio-space-8);
   font-size: 11.5px;
   border-radius: var(--studio-radius-control);
   background: var(--studio-surface);
+}
+.crucible-studio .crucible-studio-sim-popover-items > button > span {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .crucible-studio-sim-empty {
   margin: 0;
@@ -110,6 +126,12 @@ export const SIM_RIG_PANEL_CSS = `
   font-family: var(--studio-font-heading);
   font-size: 12px;
   font-weight: 600;
+}
+.crucible-studio-sim-card-title {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--studio-space-4);
+  min-inline-size: 0;
 }
 .crucible-studio-sim-field {
   display: grid;
