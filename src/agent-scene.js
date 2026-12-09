@@ -1890,7 +1890,6 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
     return { geometry, worldMatrix: state.graph.getNode(id).worldMatrix };
   }
 
-  // The route is computed over the authored pose of the ground and of the nodes to avoid, like the bounds in scene_inspect.
   const pathQuery = query => agentSceneModule('navigation').resolvePathQuery(query, drawnNodeGeometry, boundsFor);
 
   function ownedGeometryRecords() {
@@ -2931,7 +2930,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
       }
     },
     inspect(options = {}) {
-      knownKeys(options, ['ids', 'limit', 'includeBounds', 'path'], 'inspection');
+      knownKeys(options, ['ids', 'limit', 'includeBounds', 'path', 'measure'], 'inspection');
       const maximum = integer(options.limit ?? Math.min(64, limits.maxNodes), 1, limits.maxNodes, 'inspection limit');
       optionalBoolean(options.includeBounds, 'includeBounds');
       if (options.ids !== undefined && (!Array.isArray(options.ids) || options.ids.length > limits.maxNodes)) {
@@ -3002,6 +3001,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
         },
         nodes, truncated: selected.length > nodes.length,
         ...(options.path === undefined ? {} : { path: pathQuery(options.path) }),
+        ...(options.measure === undefined ? {} : { measure: agentSceneModule('measure').measureQuery({ recipe: state.recipe, geometries: state.geometries, graph: state.graph }, options.measure) }),
       };
     },
     /** Polygon counts, parts, face tags and lint problems for recipe geometries (all, or the given IDs). */
