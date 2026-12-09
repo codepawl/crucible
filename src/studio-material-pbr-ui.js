@@ -57,8 +57,11 @@ registerStudioStyle(`
   background: color-mix(in srgb, var(--studio-text) 3%, transparent);
 }
 .crucible-studio button.crucible-studio-pbr-group-title {
-  display: flex;
+  display: grid;
+  grid-template-columns: 14px 14px minmax(0, 1fr);
   align-items: center;
+  justify-content: stretch;
+  justify-items: start;
   gap: var(--studio-space-4);
   inline-size: 100%;
   min-inline-size: 0;
@@ -103,8 +106,11 @@ registerStudioStyle(`
   background: color-mix(in srgb, var(--studio-text) 2%, transparent);
 }
 .crucible-studio button.crucible-studio-pbr-lobe-title {
-  display: flex;
+  display: grid;
+  grid-template-columns: 14px 14px minmax(0, 1fr);
   align-items: center;
+  justify-content: stretch;
+  justify-items: start;
   gap: var(--studio-space-4);
   inline-size: 100%;
   min-inline-size: 0;

@@ -298,7 +298,9 @@ test('an object ID render that throws never pauses the picture: the object passe
   assert.equal(ui.renderer.frames.length, framesBefore + 1, 'one frame, with no object ID render tried again');
 });
 
-test('Effects post-stage disclosures left-align their chevron and title (#3795)', () => {
+test('Effects post-stage and Material PBR disclosures left-align their chevron and title (#3795)', () => {
   const styles = registeredStudioStyles();
-  assert.match(styles, /\.crucible-studio button\.crucible-studio-post-card-toggle \{[^}]*justify-content:\s*flex-start;/);
+  assert.match(styles, /\.crucible-studio button\.crucible-studio-post-card-toggle \{[^}]*display:\s*grid;\s*grid-template-columns:\s*14px 14px minmax\(0, 1fr\);[^}]*justify-items:\s*start;/);
+  assert.match(styles, /\.crucible-studio button\.crucible-studio-pbr-group-title \{[^}]*display:\s*grid;\s*grid-template-columns:\s*14px 14px minmax\(0, 1fr\);[^}]*justify-items:\s*start;/);
+  assert.match(styles, /\.crucible-studio button\.crucible-studio-pbr-lobe-title \{[^}]*display:\s*grid;\s*grid-template-columns:\s*14px 14px minmax\(0, 1fr\);[^}]*justify-items:\s*start;/);
 });
