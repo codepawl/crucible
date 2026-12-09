@@ -132,6 +132,8 @@ jobs:
           command -v ffmpeg >/dev/null 2>&1 || packages="$packages ffmpeg"
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends $packages
+          {
+            echo '### Vulkan adapter'
             echo '```'
             grep -m1 'model name' /proc/cpuinfo || true
             echo "avx2: $(grep -o -m1 avx2 /proc/cpuinfo | head -1 | grep . || echo no), avx512f: $(grep -o -m1 avx512f /proc/cpuinfo | head -1 | grep . || echo no), GALLIUM_OVERRIDE_CPU_CAPS=$GALLIUM_OVERRIDE_CPU_CAPS, LP_NATIVE_VECTOR_WIDTH=$LP_NATIVE_VECTOR_WIDTH"
