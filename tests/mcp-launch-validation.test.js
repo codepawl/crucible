@@ -32,8 +32,8 @@ test('runMcpCli rejects a relative --packs, --assets, --audio or --ffmpeg and a 
   }
 });
 
-test('runMcpCli accepts only on or off for --branches, --relations and --findings', async () => {
-  for (const flag of ['--branches', '--relations', '--findings']) {
+test('runMcpCli accepts only on or off for --branches, --relations, --findings and --warm-preview', async () => {
+  for (const flag of ['--branches', '--relations', '--findings', '--warm-preview']) {
     for (const value of ['false', '0', 'OFF']) {
       await assert.rejects(() => runMcpCli({ argumentsValue: [flag, value] }),
         error => error.message.includes(`${flag.slice(2)} must be on or off`) && error.message.includes(`"${value}"`));

@@ -786,6 +786,11 @@ export async function runAgentSession(options, {
 
   try {
     emitEvent(buildStatusEventPayload(lastRouteUsed, routePlan, options));
+    // A session that needs a refresh gets it while the scene server starts, not before the first model request.
+    // A failure is left for that request, which reports it the usual way.
+    const sessionReady = routePlan.routes[0]?.managedProxy
+      ? getValidAccessToken({ environment, storeOptions: mergedStoreOptions, fetchImplementation, now }).catch(() => null)
+      : null;
     mcpClient = await createMcpClient({
       backend: options.backend,
       jobsDir: options.jobs ?? temporaryJobsDirectory ?? undefined,
@@ -800,6 +805,7 @@ export async function runAgentSession(options, {
       ...mcpClientOptions,
     });
 
+    await sessionReady;
     const enabledToolSet = new Set((mcpClient.tools ?? []).map(tool => tool.name));
     let openingText = promptText;
     const resumeScenePath = options.scene ?? priorSession?.outPath ?? null;

@@ -16,7 +16,7 @@ import { createGpuQueueFromFlags } from './agent-gpu-queue.mjs';
 import { serveStdio, StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import * as z from 'zod/v4';
 import { describeSchemaInputsWithReceivedValues } from './mcp-input-errors.mjs';
-import { setPriority, constants, totalmem } from 'node:os';
+import { setPriority, constants, homedir, totalmem } from 'node:os';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -1237,9 +1237,16 @@ async function renderResultContent(result, shown = result, { images } = {}) {
 
 // Errors from the preview page arrive as "page.evaluate: RangeError: <message>\n    at <bundle url>...": the stack
 // names bundle internals the agent cannot act on, so only the message is returned.
+// An error text goes to the model provider with the rest of the conversation. The person's home folder names their account,
+// so it is shortened to "~"; the rest of a path stays, because the agent needs it to say which folder or file is wrong.
+export function withoutHomeFolder(text, homeFolder = homedir()) {
+  if (typeof homeFolder !== 'string' || homeFolder.length < 2) return text;
+  return text.split(homeFolder).join('~').split(homeFolder.replaceAll('\\', '/')).join('~');
+}
+
 export function readableErrorMessage(error) {
   const message = error instanceof Error ? error.message : String(error);
-  const readable = message.split(/\s+at (?:[^\n(]+ \()?https?:\/\//)[0].replace(/^page\.evaluate: (?:\w*Error: )?/, '').trim();
+  const readable = withoutHomeFolder(message.split(/\s+at (?:[^\n(]+ \()?https?:\/\//)[0].replace(/^page\.evaluate: (?:\w*Error: )?/, '').trim());
   if (!isEngineFault(readable)) {
     return readable;
   }
@@ -1275,7 +1282,7 @@ function jsonResult(value) {
   return { content: [{ type: 'text', text: JSON.stringify(value) }], structuredContent: value };
 }
 
-export function createAgentMcpServer(runtime, { version = packageMetadata.version, branches = true, relations = true, findings = true, schemaCompat = 'auto', tools: selectedTools, callLogPath = readEnvironmentVariable(CALL_LOG_ENVIRONMENT_VARIABLE), updateAvailable = () => null, setupHealth = () => runtime.setupHealth?.() ?? null, onLifecycleEvent = null } = {}) {
+export function createAgentMcpServer(runtime, { version = packageMetadata.version, branches = true, relations = true, findings = true, schemaCompat = 'auto', tools: selectedTools, callLogPath = readEnvironmentVariable(CALL_LOG_ENVIRONMENT_VARIABLE), updateAvailable = () => null, setupHealth = () => runtime.setupHealth?.() ?? null, onLifecycleEvent = null, onToolsListed = null } = {}) {
   if (!SCHEMA_COMPAT_PROFILES.includes(schemaCompat)) {
     throw new Error(`--schema-compat must be ${SCHEMA_COMPAT_PROFILES.join(', ')}, got "${schemaCompat}".`);
   }
@@ -1489,6 +1496,8 @@ export function createAgentMcpServer(runtime, { version = packageMetadata.versio
   const defaultListToolsHandler = server.server._requestHandlers.get('tools/list');
   server.server.setRequestHandler('tools/list', async (request, extra) => {
     const listed = await defaultListToolsHandler(request, extra);
+    // Scheduled behind the answer, so work started here never delays the list a client waits for.
+    if (onToolsListed) setImmediate(onToolsListed);
     const activeProfile = schemaCompat === 'auto'
       ? detectSchemaCompatProfile(server.server.getClientVersion()?.name)
       : schemaCompat;
@@ -1531,11 +1540,13 @@ export async function runMcpCli({ argumentsValue = process.argv.slice(2),
   if (!SCHEMA_COMPAT_PROFILES.includes(schemaCompat)) {
     throw new Error(`--schema-compat must be ${SCHEMA_COMPAT_PROFILES.join(', ')}, got "${schemaCompat}".`);
   }
-  for (const flag of ['branches', 'relations', 'findings']) {
+  for (const flag of ['branches', 'relations', 'findings', 'warm-preview']) {
     if (options[flag] !== undefined && !['on', 'off'].includes(options[flag])) {
       throw new Error(`--${flag} must be on or off, got "${options[flag]}".`);
     }
   }
+  const warmPreview = options['warm-preview'] === 'on';
+  delete options['warm-preview'];
   if (options['max-asset-bytes'] !== undefined) {
     configureAssetByteLimit(options['max-asset-bytes']);
     options.maxAssetBytes = options['max-asset-bytes'];
@@ -1583,7 +1594,13 @@ export async function runMcpCli({ argumentsValue = process.argv.slice(2),
   if (!askUserFixture) {
     void recordMcpStatus({ version, lastStartedAt: new Date().toISOString() });
   }
-  const handle = serveStdio(() => createAgentMcpServer(createAgentRuntime({ ...options, previewUrl, askUserFixture }), { version, tools: selectedTools, branches: options.branches !== 'off', relations: options.relations !== 'off', findings: options.findings !== 'off', schemaCompat, updateAvailable: updateCheck.current, onLifecycleEvent: recordLifecycleEvent }), {
+  const startServer = () => {
+    const runtime = createAgentRuntime({ ...options, previewUrl, askUserFixture });
+    const warmAfterToolsList = warmPreview ? () => { void runtime.warm(); } : null;
+    return createAgentMcpServer(runtime, { ...serverOptions, onToolsListed: warmAfterToolsList });
+  };
+  const serverOptions = { version, tools: selectedTools, branches: options.branches !== 'off', relations: options.relations !== 'off', findings: options.findings !== 'off', schemaCompat, updateAvailable: updateCheck.current, onLifecycleEvent: recordLifecycleEvent };
+  const handle = serveStdio(startServer, {
     transport: new StdioServerTransport(process.stdin, process.stdout, { maxBufferSize: 2 * 1024 * 1024 }),
     onerror: error => {
       console.error(`Crucible MCP error: ${error.message}`);

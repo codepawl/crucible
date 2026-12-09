@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createAgentScene } from '../src/agent-scene.js';
 import { sessionProblem } from '../src/agent-errors.js';
-import { readableErrorMessage } from '../scripts/mcp-server.mjs';
+import { readableErrorMessage, withoutHomeFolder } from '../scripts/mcp-server.mjs';
 
 function baseRecipe() {
   return {
@@ -110,4 +110,19 @@ for (const fault of ENGINE_FAULTS) {
 test('the validation errors we write ourselves are not mistaken for engine faults', () => {
   const message = 'Only mesh nodes can have a skin.';
   assert.equal(readableErrorMessage(new TypeError(message)), message);
+});
+
+test('a tool error shortens the home folder and keeps the rest of the path', () => {
+  assert.equal(
+    withoutHomeFolder("ENOENT: no such file or directory, open '/Users/sam/.crucible/packs/rocks/pack.json'", '/Users/sam'),
+    "ENOENT: no such file or directory, open '~/.crucible/packs/rocks/pack.json'",
+  );
+  assert.equal(
+    withoutHomeFolder('The folder C:\\Users\\sam\\jobs (C:/Users/sam/jobs) is locked.', 'C:\\Users\\sam'),
+    'The folder ~\\jobs (~/jobs) is locked.',
+  );
+  assert.equal(withoutHomeFolder('Configure --assets with an absolute directory.', '/Users/sam'), 'Configure --assets with an absolute directory.');
+  assert.equal(withoutHomeFolder('open /srv/data/file.glb', '/'), 'open /srv/data/file.glb', 'a home folder of "/" is left alone');
+  const message = readableErrorMessage(new Error(`cannot read ${process.env.HOME ?? process.env.USERPROFILE}/secret-project/scene.json`));
+  assert.equal(message, 'cannot read ~/secret-project/scene.json');
 });

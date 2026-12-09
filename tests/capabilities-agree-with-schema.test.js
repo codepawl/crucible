@@ -135,3 +135,22 @@ test('scene_review camera schema matches the accepted review camera fields and m
   assert.match(materialsSkill, /alphaCutoff/);
   assert.doesNotMatch(materialsSkill, /has no `mask` mode/i);
 });
+
+test('onToolsListed runs after tools/list answers, once per listing', async context => {
+  const runtime = { async capabilities() { return { scene: AGENT_SCENE_CAPABILITIES, phase: 'idle' }; }, async close() {}, activeSessionId() { return null; } };
+  let listedCount = 0;
+  const server = createAgentMcpServer(runtime, { onToolsListed: () => { listedCount += 1; } });
+  const client = new Client({ name: 'tools-listed-test', version: '1' });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  await server.connect(serverTransport);
+  await client.connect(clientTransport);
+  context.after(async () => {
+    await client.close();
+    await server.close();
+  });
+  assert.equal(listedCount, 0, 'nothing starts before a client lists the tools');
+  const listed = await client.listTools();
+  assert.ok(listed.tools.length > 0);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(listedCount, 1);
+});

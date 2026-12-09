@@ -1509,6 +1509,15 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
     setupHealth() {
       return buildSetupHealth();
     },
+    /** Starts the preview browser ahead of the first scene, so that call does not wait for it. A failed start is left for that call to report. */
+    warm() {
+      if (page || phase !== 'idle') return Promise.resolve(false);
+      return enqueue(async () => {
+        await requirePreviewRenderer();
+        await boot();
+        return true;
+      }).catch(() => false);
+    },
     async capabilities() {
       const deviceTiers = async () => {
         nativeTracerLocator ??= createNativeTracerLocator();

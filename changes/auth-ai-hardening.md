@@ -1,2 +1,4 @@
 - `crucible auth` and `crucible agent` keep your session and model keys closer: sign-out revokes the session, a shared provider bundle can no longer point a built-in key at another host, and keyed requests refuse redirects (#ISSUE)
 - Breaking: `crucible providers import` leaves your default provider alone and prints where each imported provider sends its key; pass `--set-default` to take the default of the bundle (#ISSUE)
+- `crucible agent` answers its first scene call sooner: Chrome starts while the model writes its first answer (about 3 s less on the first `scene_create` on the measured machine), and an expired session refreshes during that start. `crucible-mcp --warm-preview on` gives other clients the same early start (#ISSUE)
+- A tool error shows your home folder as `~`, so a path in it no longer carries your account name to the model provider (#ISSUE)

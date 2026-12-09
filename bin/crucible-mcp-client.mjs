@@ -209,6 +209,9 @@ export async function createCrucibleMcpClient({
     ...(audioDir ? ['--audio', resolve(audioDir)] : []),
     ...(memoryMiB !== undefined && memoryMiB !== null ? ['--memory', String(memoryMiB)] : []),
     ...(gpuQueue ? ['--gpu-queue', gpuQueue] : []),
+    // The model's first answer takes longer than Chrome's start, so the browser is ready when the first scene call arrives.
+    '--warm-preview',
+    'on',
     '--tools',
     toolSelection.allowAll ? 'full' : toolSelection.allowedNames.join(','),
   ];

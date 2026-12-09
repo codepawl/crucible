@@ -863,6 +863,7 @@ test('createCrucibleMcpClient forwards runtime flags and honors expanded --tools
       assert.equal(spawnedArgs.includes('--audio'), true);
       assert.equal(spawnedArgs[spawnedArgs.indexOf('--memory') + 1], '768');
       assert.equal(spawnedArgs[spawnedArgs.indexOf('--gpu-queue') + 1], 'gpu-lock.sh');
+      assert.equal(spawnedArgs[spawnedArgs.indexOf('--warm-preview') + 1], 'on', 'Chrome starts while the model writes its first answer');
       assert.equal(client.tools.some(tool => tool.name === 'mesh_stack'), true);
       assert.equal(client.tools.some(tool => tool.name === 'scene_export_glb'), true);
       assert.equal(client.tools.some(tool => tool.name === 'scene_render_submit'), false);
@@ -1504,6 +1505,53 @@ test('crucible agent starts the scene server without model keys or the session t
     );
     assert.equal(exitCode, 1);
     assert.deepEqual(serverEnvironment, { CRUCIBLE_CONFIG_DIR: temporaryDirectory, KEEP_ME: '1' });
+  } finally {
+    await rm(temporaryDirectory, { recursive: true, force: true });
+  }
+});
+
+test('crucible agent refreshes an expired session while the scene server starts', async () => {
+  const temporaryDirectory = await mkdtemp(join(tmpdir(), 'crucible-agent-refresh-early-'));
+  try {
+    writeFileSync(join(temporaryDirectory, 'auth.json'), JSON.stringify({
+      version: 1,
+      issuer: 'https://accounts.codepawl.com/api/auth',
+      proxyUrl: 'https://agent.codepawl.com',
+      clientId: 'crucible-cli',
+      accessToken: 'expired-access-token',
+      refreshToken: 'refresh-token',
+      expiresAt: 1,
+    }));
+    const requestedUrls = [];
+    const fetchImplementation = async url => {
+      requestedUrls.push(String(url));
+      if (String(url).includes('/.well-known/')) {
+        return new Response(JSON.stringify({
+          issuer: 'https://accounts.codepawl.com/api/auth',
+          authorization_endpoint: 'https://accounts.codepawl.com/api/auth/oauth2/authorize',
+          token_endpoint: 'https://accounts.codepawl.com/api/auth/oauth2/token',
+        }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      return new Response(JSON.stringify({ access_token: 'fresh-access-token', refresh_token: 'next-refresh-token', expires_in: 3600 }), { status: 200, headers: { 'content-type': 'application/json' } });
+    };
+    let urlsSeenWhileServerStarted = null;
+    const exitCode = await runAgentCommand(
+      ['Make a cube', '--out', join(temporaryDirectory, 'out.json')],
+      {
+        environment: { CRUCIBLE_CONFIG_DIR: temporaryDirectory },
+        fetchImplementation,
+        log: () => {},
+        error: () => {},
+        createMcpClient: async () => {
+          await new Promise(resolveDelay => setTimeout(resolveDelay, 50));
+          urlsSeenWhileServerStarted = [...requestedUrls];
+          throw new Error('stop before any model request');
+        },
+      },
+    );
+    assert.equal(exitCode, 1);
+    assert.ok(urlsSeenWhileServerStarted.some(url => url.endsWith('/oauth2/token')), `the refresh ran beside the server start: ${urlsSeenWhileServerStarted.join(', ')}`);
+    assert.equal(urlsSeenWhileServerStarted.some(url => url.includes('agent.codepawl.com')), false, 'no model request yet');
   } finally {
     await rm(temporaryDirectory, { recursive: true, force: true });
   }
