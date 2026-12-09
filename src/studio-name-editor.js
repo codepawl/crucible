@@ -3,9 +3,9 @@
 // name are plain functions at the top; the field itself is `openNameEditor` below.
 
 /** The types of a scene file, longest first. The type of the open file is kept on save and never edited. */
-export const FILE_NAME_SUFFIXES = Object.freeze(['.scene.json', '.json', '.glb']);
+export const FILE_NAME_SUFFIXES = Object.freeze(['.scene.json', '.cru', '.json', '.glb']);
 /** The type a name gets when it has none we know and no file it came from. */
-export const DEFAULT_FILE_SUFFIX = '.scene.json';
+export const DEFAULT_FILE_SUFFIX = '.cru';
 export const FILE_NAME_STEM_LIMIT = 120;
 export const NODE_LABEL_LIMIT = 256;
 export const SHOT_NAME_LIMIT = 24;
@@ -45,7 +45,7 @@ export function extensionOf(fileName) {
 }
 
 /**
- * Splits `a.scene.json` into the name part `a` and the type `.scene.json`. Only a known type, or `contextSuffix` (the
+ * Splits `a.cru` or `a.scene.json` into the name part `a` and its type. Only a known type, or `contextSuffix` (the
  * extension of the file the name came from), is a type; "Scene 1.5" has none, so it gets the default one and keeps its dot.
  */
 export function splitFileName(fileName, contextSuffix = '') {

@@ -327,7 +327,7 @@ test('choosing a card starts that scene in one step and closes the dialog', asyn
   ui.card('pedestal').click();
   await opening;
   assert.equal(ui.chooser().open, false);
-  assert.equal(ui.filePill.textContent, 'pedestal.scene.json');
+  assert.equal(ui.filePill.textContent, 'pedestal.cru');
   assert.ok(ui.studio.exportRecipe().nodes.some(node => node.id === 'hero-sculpt'));
   assert.equal(ui.status(), 'New Product studio');
 });
@@ -348,7 +348,7 @@ test('Escape and the close control cancel and leave the scene alone', async test
   await ui.settle();
   ui.chooser().close('');
   await opening;
-  assert.equal(ui.filePill.textContent, 'untitled.scene.json');
+  assert.equal(ui.filePill.textContent, 'untitled.cru');
   opening = ui.studio.openNewScene();
   await ui.settle();
   ui.chooser().querySelector('.crucible-studio-new-close').click();
@@ -405,11 +405,11 @@ test('unsaved changes are asked about before a new scene replaces them: Cancel k
   const ui = mountNewSceneStudio(testContext);
   const { opening } = await startUnsavedChoice(ui);
   assert.equal(ui.confirm().open, true);
-  assert.match(ui.confirm().querySelector('.crucible-studio-confirm-message').textContent, /untitled\.scene\.json has changes that are not saved/);
+  assert.match(ui.confirm().querySelector('.crucible-studio-confirm-message').textContent, /untitled\.cru has changes that are not saved/);
   byText(ui.confirm(), 'Cancel').click();
   await opening;
   assert.equal(ui.studio.dirty, true);
-  assert.equal(ui.filePill.textContent, 'untitled.scene.json');
+  assert.equal(ui.filePill.textContent, 'untitled.cru');
   assert.deepEqual(ui.studio.exportRecipe().nodes.map(node => node.id), ['hero']);
 });
 
@@ -418,7 +418,7 @@ test('Escape on the question counts as Cancel', async testContext => {
   const { opening } = await startUnsavedChoice(ui);
   ui.confirm().close('');
   await opening;
-  assert.equal(ui.filePill.textContent, 'untitled.scene.json');
+  assert.equal(ui.filePill.textContent, 'untitled.cru');
   assert.equal(ui.studio.dirty, true);
 });
 
@@ -427,7 +427,7 @@ test('Discard replaces the scene, and the replacement is one undo step', async t
   const { opening } = await startUnsavedChoice(ui);
   byText(ui.confirm(), 'Discard').click();
   await opening;
-  assert.equal(ui.filePill.textContent, 'blockout.scene.json');
+  assert.equal(ui.filePill.textContent, 'blockout.cru');
   assert.equal(ui.studio.dirty, false);
   ui.studio.controller.undo();
   assert.deepEqual(ui.studio.exportRecipe().nodes.map(node => node.id), ['hero']);
@@ -438,8 +438,8 @@ test('Save writes the scene first, then starts the new one', async testContext =
   const { opening } = await startUnsavedChoice(ui, 'courtyard');
   byText(ui.confirm(), 'Save').click();
   await opening;
-  assert.equal(ui.dom.document.downloads.at(-1)?.filename, 'untitled.scene.json');
-  assert.equal(ui.filePill.textContent, 'courtyard.scene.json');
+  assert.equal(ui.dom.document.downloads.at(-1)?.filename, 'untitled.cru');
+  assert.equal(ui.filePill.textContent, 'courtyard.cru');
 });
 
 test('a save the host cancels keeps the scene and starts nothing', async testContext => {
@@ -449,7 +449,7 @@ test('a save the host cancels keeps the scene and starts nothing', async testCon
   byText(ui.confirm(), 'Save').click();
   await opening;
   assert.equal(ui.studio.dirty, true);
-  assert.equal(ui.filePill.textContent, 'untitled.scene.json');
+  assert.equal(ui.filePill.textContent, 'untitled.cru');
 });
 
 test('a clean scene is replaced without a question', async testContext => {
@@ -459,7 +459,7 @@ test('a clean scene is replaced without a question', async testContext => {
   ui.card('showcase').click();
   await opening;
   assert.equal(ui.confirm()?.open ?? false, false);
-  assert.equal(ui.filePill.textContent, 'showcase.scene.json');
+  assert.equal(ui.filePill.textContent, 'showcase.cru');
 });
 
 test('Open asks before replacing unsaved changes with a file', async testContext => {
@@ -472,7 +472,7 @@ test('Open asks before replacing unsaved changes with a file', async testContext
   assert.equal(ui.confirm().open, true);
   byText(ui.confirm(), 'Cancel').click();
   await ui.settle();
-  assert.equal(ui.filePill.textContent, 'untitled.scene.json');
+  assert.equal(ui.filePill.textContent, 'untitled.cru');
 });
 
 test('a scene opened or saved shows in Open recent, survives a reload and reopens', async testContext => {
@@ -571,7 +571,7 @@ test('asking for a new scene twice while the chooser is open is one chooser and 
   await ui.settle();
   ui.card('showcase').click();
   await first;
-  assert.equal(ui.filePill.textContent, 'showcase.scene.json');
+  assert.equal(ui.filePill.textContent, 'showcase.cru');
   assert.equal(ui.studio.controller.canUndo, true);
   ui.studio.controller.undo();
   assert.deepEqual(ui.studio.exportRecipe().nodes.map(node => node.id), ['hero'], 'one replacement, not two');

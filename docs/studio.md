@@ -4,7 +4,7 @@ Crucible Studio lets designers and AI agents work on the same `crucible.scene` r
 
 ## Open Studio
 
-An app mounts it with `createStudio(container, options)` (see below). To try it from a checkout, run `npm run dev` and open `/bench/studio/index.html`. Drop a `scene.json` on the window, or open the **File** menu at the top left and choose **Open**.
+An app mounts it with `createStudio(container, options)` (see below). To try it from a checkout, run `npm run dev` and open `/bench/studio/index.html`. Drop a `.cru` or `scene.json` file on the window, or open the **File** menu and choose **Open**.
 
 ## The screen
 
@@ -202,7 +202,7 @@ A name you own is renamed where it is shown: the field replaces the name, Enter 
 
 | Name | How | What changes |
 | --- | --- | --- |
-| The scene file, in the top bar | One click on the name | Only the name part is the field. The type stays beside it as plain text and is kept on save: `.scene.json`, `.json` or `.glb`, or the extension of the open file. Any other dot belongs to the name ("Scene 1.5" stays "Scene 1.5"), and a type typed at the end is dropped. The name stays on the top bar at every width: a long one ends in an ellipsis and its type stays visible. While you edit, the ring surrounds only the name and the type sits after it, outside the ring. |
+| The scene file, in the top bar | One click on the name | Only the name part is the field. The type stays beside it as plain text and is kept on save: `.cru` (the default), `.scene.json`, `.json` or `.glb`, or the extension of the open file. Any other dot belongs to the name ("Scene 1.5" stays "Scene 1.5"), and a type typed at the end is dropped. The name stays on the top bar at every width: a long one ends in an ellipsis and its type stays visible. While you edit, the ring surrounds only the name and the type sits after it, outside the ring. |
 | An object, in the Scene list | Double click, or F2 on the active object (also **Edit ▸ Rename** and the right click menu) | The label changes, the id stays, so two objects may share a label. One undo step. With several selected, F2 renames the active one. |
 | A shot, in the Camera tab | Double click | The shot keeps its place and camera. A name another shot has is refused. One undo step. |
 

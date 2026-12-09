@@ -1176,7 +1176,7 @@ export function createStudio(container, {
   // Fetches the render pass code a post pass with `objects` needs; tests pass their own to control when it arrives.
   renderPassesLoader = undefined,
   desktop = null,
-  fileName: initialFileName = 'untitled.scene.json',
+  fileName: initialFileName = 'untitled.cru',
   homeHref = null,
   watchedPath: initialWatchedPath = null,
   agentName: initialAgentName = DEFAULT_AGENT_NAME,
@@ -2826,7 +2826,7 @@ export function createStudio(container, {
   const keysElement = createElement(documentReference, 'div', { className: 'crucible-studio-keys' });
   const trackElement = createElement(documentReference, 'div', { className: 'crucible-studio-track' }, scrubInput, keysElement);
   const quickBookmarksRow = createElement(documentReference, 'div', { className: 'crucible-studio-shots' });
-  const fileInput = createElement(documentReference, 'input', { type: 'file', accept: '.json,application/json', hidden: true });
+  const fileInput = createElement(documentReference, 'input', { type: 'file', accept: '.cru,.json,application/json', hidden: true });
   const importInput = createElement(documentReference, 'input', { type: 'file', accept: STUDIO_IMPORT_ACCEPT, multiple: true, hidden: true });
 
   playButton.addEventListener('click', () => {
@@ -3319,7 +3319,7 @@ export function createStudio(container, {
       })),
     });
     const posterDataUrl = capturePngDataUrl();
-    const title = activeFileName.replace(/\.(scene\.)?json$/i, '') || 'Crucible scene';
+    const title = activeFileName.replace(/(\.(scene\.)?json|\.cru)$/i, '') || 'Crucible scene';
     return { packBytes, posterDataUrl, title, stripped };
   }
 
@@ -3432,7 +3432,7 @@ export function createStudio(container, {
       controller.loadRecipe(recipe);
       cancelNameEditing();
       activeFilePath = null;
-      activeFileName = `${templateKey}.scene.json`;
+      activeFileName = `${templateKey}.cru`;
       renameWaitsForSave = false;
       activeFileSuffix = '';
       isDirty = false;
@@ -3621,7 +3621,7 @@ export function createStudio(container, {
     }
     if (canKeepFileHandles()) {
       try {
-        const [handle] = await documentReference.defaultView.showOpenFilePicker({ types: [{ description: 'Crucible scene', accept: { 'application/json': ['.json'] } }] });
+        const [handle] = await documentReference.defaultView.showOpenFilePicker({ types: [{ description: 'Crucible scene', accept: { 'application/json': ['.cru', '.json'] } }] });
         const file = await handle.getFile();
         await openPickedFile({ text: await file.text(), fileName: file.name, handle });
         return;
@@ -5226,7 +5226,7 @@ export function createStudio(container, {
     const files = Array.from(event.dataTransfer?.files ?? []);
     const file = files[0];
     if (!file) return;
-    if (files.length > 1 || (!/\.json$/i.test(file.name) && file.type !== 'application/json')) {
+    if (files.length > 1 || (!/\.(cru|json)$/i.test(file.name) && file.type !== 'application/json')) {
       await importFilesIntoScene(files);
       return;
     }
