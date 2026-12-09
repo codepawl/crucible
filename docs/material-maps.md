@@ -89,6 +89,17 @@ A recipe material with `bakeFrom` writes the detail of another geometry into the
 | `resolution` | `1024` | Texture side in pixels, a whole number from 8 to 2048. |
 | `cage` | a tenth of the low mesh size | Metres the rays start above the low surface. |
 
+Build time, measured on one CPU core of a laptop with a high mesh of 50 thousand and of 200 thousand triangles (best of three; other jobs shared the machine, so runs vary by up to a factor of two):
+
+| Maps | 256 | 512 | 1024 |
+| --- | --- | --- | --- |
+| `normal`, 50k triangles | 0.1 s | 0.3 s | 1.4 s |
+| `normal`, 200k triangles | 0.2 s | 0.4 s | 1.2 s |
+| `normal`, `ao`, 50k triangles | 1.2 s | 4.5 s | 18 s or more |
+| `normal`, `ao`, `curvature`, 50k triangles | 1.7 s | 4.9 s | 20 s or more |
+
+The default (`normal` at 1024) stays under the 5 s a build should take. `ao` casts 16 rays for every texel, so it is opt-in: ask for it at 512 or below unless a slow build is fine, or pass `resolution` 256 while you iterate.
+
 Each texel casts a ray from the low surface at the high mesh and takes its normal at the hit; occlusion and curvature are measured on the high mesh at that hit point (`bakeHighToLowMaps` in `src/mesh-map-bake.js`). The bake runs when the part is built and is kept per pair of geometries and options, so the same input gives the same bytes and a rebuild does not bake again. A low mesh without UVs, an unknown `geometry` or a high mesh out of reach of the low one fails with what to pass. The material takes the surface tag and neither a `pattern` nor its own `normalMap` or `occlusionMap` for a map `bakeFrom` bakes. `scene_inspect` shows the resolved `bakeFrom`; the built material carries `bakedDetail` with the maps, resolution, number of texels that hit and the milliseconds the bake took.
 
 ## Descriptors and batching
