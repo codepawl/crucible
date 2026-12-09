@@ -6,6 +6,7 @@ import { FORCE_FIELD_TYPES } from './force-fields.js';
 import { IK_SOLVER_TYPE_NAMES } from './motion-ik-solver-types.js';
 import { RIG_PRESETS } from './rig-presets.js';
 import { eulerDegreesToQuaternion, quaternionToEulerDegrees } from './studio-controller.js';
+import { studioIconPath } from './studio-icons.js';
 import { planOwnMesh } from './studio-own-mesh.js';
 import { everyPropertyWorkspace } from './studio-property-tabs.js';
 import { hasStudioTab, registerStudioTab } from './studio-registry.js';
@@ -30,31 +31,34 @@ export const VISEME_NAMES = Object.freeze(['sil', 'PP', 'FF', 'TH', 'DD', 'kk', 
 export const SIM_RIG_COMPONENT_GROUPS = Object.freeze([
   Object.freeze({
     title: 'Physics & Sim',
+    icon: 'sphere',
     items: Object.freeze([
-      Object.freeze({ id: 'rigid-body', label: 'Rigid Body' }),
-      Object.freeze({ id: 'force-field', label: 'Force Field' }),
-      Object.freeze({ id: 'cloth', label: 'Cloth (PBD)' }),
-      Object.freeze({ id: 'soft-body', label: 'Soft Body' }),
-      Object.freeze({ id: 'particles', label: 'Particles' }),
-      Object.freeze({ id: 'gas', label: 'Gas / Smoke / Fire' }),
-      Object.freeze({ id: 'ocean', label: 'Ocean' }),
+      Object.freeze({ id: 'rigid-body', label: 'Rigid Body', icon: 'box' }),
+      Object.freeze({ id: 'force-field', label: 'Force Field', icon: 'speed' }),
+      Object.freeze({ id: 'cloth', label: 'Cloth (PBD)', icon: 'plane' }),
+      Object.freeze({ id: 'soft-body', label: 'Soft Body', icon: 'sphere' }),
+      Object.freeze({ id: 'particles', label: 'Particles', icon: 'agent' }),
+      Object.freeze({ id: 'gas', label: 'Gas / Smoke / Fire', icon: 'fog' }),
+      Object.freeze({ id: 'ocean', label: 'Ocean', icon: 'modifierOcean' }),
     ]),
   }),
   Object.freeze({
     title: 'Physics Actions',
+    icon: 'play',
     items: Object.freeze([
-      Object.freeze({ id: 'settle', label: 'Settle Props' }),
-      Object.freeze({ id: 'fracture', label: 'Fracture Object' }),
+      Object.freeze({ id: 'settle', label: 'Settle Props', icon: 'play' }),
+      Object.freeze({ id: 'fracture', label: 'Fracture Object', icon: 'modifiers' }),
     ]),
   }),
   Object.freeze({
     title: 'Rigging & Shape Keys',
+    icon: 'handle',
     items: Object.freeze([
-      Object.freeze({ id: 'armature', label: 'Armature & Bones' }),
-      Object.freeze({ id: 'ik', label: 'IK Solver' }),
-      Object.freeze({ id: 'spring-bones', label: 'Spring Bones' }),
-      Object.freeze({ id: 'shape-keys', label: 'Shape Keys' }),
-      Object.freeze({ id: 'face', label: 'Facial & Visemes' }),
+      Object.freeze({ id: 'armature', label: 'Armature & Bones', icon: 'node' }),
+      Object.freeze({ id: 'ik', label: 'IK Solver', icon: 'handle' }),
+      Object.freeze({ id: 'spring-bones', label: 'Spring Bones', icon: 'link' }),
+      Object.freeze({ id: 'shape-keys', label: 'Shape Keys', icon: 'keyframe' }),
+      Object.freeze({ id: 'face', label: 'Facial & Visemes', icon: 'account' }),
     ]),
   }),
 ]);
@@ -334,6 +338,16 @@ function findNodeGeometry(recipe, nodeId) {
  */
 export function createSimRigPanel({ documentReference, controller, announce, builders }) {
   const { createElement } = builders;
+  const createIcon = builders.createIcon ?? ((doc, iconName) => {
+    const svg = doc.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('class', 'crucible-studio-icon');
+    svg.setAttribute('aria-hidden', 'true');
+    const path = doc.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', studioIconPath(iconName));
+    svg.append(path);
+    return svg;
+  });
   let popoverOpen = false;
   let expandedFaceCard = false;
 
@@ -562,20 +576,35 @@ export function createSimRigPanel({ documentReference, controller, announce, bui
 
   for (const group of SIM_RIG_COMPONENT_GROUPS) {
     const itemButtons = group.items.map(item => {
-      const button = createElement(documentReference, 'button', {
-        type: 'button',
-        textContent: item.label,
-        dataset: { component: item.id },
-        attributes: { role: 'menuitem' },
-      });
+      const itemIcon = createIcon(documentReference, item.icon);
+      itemIcon.setAttribute('class', 'crucible-studio-icon crucible-studio-sim-item-icon');
+      const button = createElement(
+        documentReference,
+        'button',
+        {
+          type: 'button',
+          dataset: { component: item.id },
+          attributes: { role: 'menuitem' },
+        },
+        itemIcon,
+        createElement(documentReference, 'span', { textContent: item.label }),
+      );
       button.addEventListener('click', () => addComponent(item.id));
       return button;
     });
+    const groupIcon = createIcon(documentReference, group.icon);
+    groupIcon.setAttribute('class', 'crucible-studio-icon crucible-studio-sim-group-icon');
     popoverElement.append(createElement(
       documentReference,
       'div',
       { className: 'crucible-studio-sim-popover-group' },
-      createElement(documentReference, 'div', { className: 'crucible-studio-sim-popover-title', textContent: group.title }),
+      createElement(
+        documentReference,
+        'div',
+        { className: 'crucible-studio-sim-popover-title' },
+        groupIcon,
+        createElement(documentReference, 'span', { textContent: group.title }),
+      ),
       createElement(documentReference, 'div', { className: 'crucible-studio-sim-popover-items' }, ...itemButtons),
     ));
   }
@@ -606,19 +635,27 @@ export function createSimRigPanel({ documentReference, controller, announce, bui
     );
   }
 
-  function cardShell(title, onRemove, ...children) {
+  function cardShell(title, iconName, onRemove, ...children) {
     const removeButton = createElement(documentReference, 'button', {
       type: 'button',
       textContent: 'Remove',
       attributes: { 'aria-label': `Remove ${title}` },
     });
     removeButton.addEventListener('click', onRemove);
+    const cardIcon = createIcon(documentReference, iconName);
+    cardIcon.setAttribute('class', 'crucible-studio-icon crucible-studio-sim-card-icon');
     return createElement(
       documentReference,
       'section',
       { className: 'crucible-studio-sim-card', attributes: { 'aria-label': title } },
       createElement(documentReference, 'div', { className: 'crucible-studio-sim-card-head' },
-        createElement(documentReference, 'span', { textContent: title }),
+        createElement(
+          documentReference,
+          'span',
+          { className: 'crucible-studio-sim-card-title' },
+          cardIcon,
+          createElement(documentReference, 'span', { textContent: title }),
+        ),
         removeButton,
       ),
       ...children,
@@ -739,6 +776,7 @@ export function createSimRigPanel({ documentReference, controller, announce, bui
 
     return cardShell(
       'Rigid Body',
+      'box',
       () => run(() => {
         const current = controller.exportRecipe();
         const bodies = current.physics.bodies.filter((_, index) => index !== bodyIndex);
@@ -827,6 +865,7 @@ export function createSimRigPanel({ documentReference, controller, announce, bui
     });
     return cardShell(
       'Force Fields',
+      'speed',
       () => run(() => {
         const current = controller.exportRecipe();
         const nextPhysics = { ...current.physics };
@@ -898,6 +937,7 @@ export function createSimRigPanel({ documentReference, controller, announce, bui
 
     return cardShell(
       title,
+      isSoftBody ? 'sphere' : 'plane',
       () => run(() => {
         const current = controller.exportRecipe();
         const nextSheets = current.cloth.sheets.filter((_, index) => index !== sheetIndex);
@@ -966,6 +1006,7 @@ export function createSimRigPanel({ documentReference, controller, announce, bui
 
     return cardShell(
       'Particles',
+      'agent',
       () => run(() => {
         const current = controller.exportRecipe();
         const nextSystems = current.particles.systems.filter((_, index) => index !== systemIndex);
@@ -994,6 +1035,7 @@ export function createSimRigPanel({ documentReference, controller, announce, bui
 
     return cardShell(
       'Gas / Smoke / Fire',
+      'fog',
       () => run(() => {
         const current = controller.exportRecipe();
         const nextVolumes = current.environment.localVolumes.filter((_, index) => index !== volumeIndex);
@@ -1023,6 +1065,7 @@ export function createSimRigPanel({ documentReference, controller, announce, bui
 
     return cardShell(
       'Ocean',
+      'modifierOcean',
       () => run(() => {
         const current = controller.exportRecipe();
         const { geometry: currentGeometry } = findNodeGeometry(current, nodeId);
@@ -1084,6 +1127,7 @@ export function createSimRigPanel({ documentReference, controller, announce, bui
 
     return cardShell(
       `Armature (${armature.id})`,
+      'node',
       () => run(() => {
         const current = controller.exportRecipe();
         const boneNodeIds = new Set((current.armatures ?? []).flatMap(entry => (entry.bones ?? []).map(bone => `${entry.prefix ?? ''}${bone.name}`)));
@@ -1173,6 +1217,7 @@ export function createSimRigPanel({ documentReference, controller, announce, bui
 
     return cardShell(
       'IK Solvers',
+      'handle',
       () => run(() => {
         const nextMotion = baseMotion(controller.exportRecipe());
         delete nextMotion.ik;
@@ -1217,6 +1262,7 @@ export function createSimRigPanel({ documentReference, controller, announce, bui
     });
     return cardShell(
       'Spring Bones',
+      'link',
       () => run(() => {
         const nextMotion = baseMotion(controller.exportRecipe());
         delete nextMotion.springs;
@@ -1280,6 +1326,7 @@ export function createSimRigPanel({ documentReference, controller, announce, bui
 
     return cardShell(
       'Shape Keys',
+      'keyframe',
       () => run(() => {
         const nextRecipe = structuredClone(controller.exportRecipe());
         const targetGeometry = nextRecipe.geometries.find(candidate => candidate.id === geometry.id);
@@ -1343,6 +1390,7 @@ export function createSimRigPanel({ documentReference, controller, announce, bui
 
     return cardShell(
       'Facial & Visemes',
+      'account',
       () => {
         expandedFaceCard = false;
         sync();

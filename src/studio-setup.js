@@ -368,6 +368,7 @@ export function createStudioSetup({
     builtInAgent,
     account,
     agentHarnesses,
+    mode: 'setup',
     showAccountStatus: true,
     showCustomization: true,
     lazy: true,
