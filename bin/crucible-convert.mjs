@@ -1,7 +1,7 @@
 // `crucible convert`: turns one OBJ, STL or PLY file into an OBJ, STL, PLY or GLB file in the unit and up axis you choose (docs/cli-agent.md).
 // Pure Node: it reads and writes with the library's own mesh readers and writers, so it needs no browser and no other package.
 import { existsSync } from 'node:fs';
-import { readFile, realpath, stat, writeFile } from 'node:fs/promises';
+import { open, realpath, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -150,15 +150,21 @@ function transformedPoint(positions, offset, matrix) {
 }
 
 async function readInput(inputPath) {
-  let details;
+  let handle;
   try {
-    details = await stat(inputPath);
+    handle = await open(inputPath, 'r');
   } catch {
     throw new ConvertError(`${inputPath}: no such file; pass the path of an OBJ, STL or PLY file.`);
   }
-  if (!details.isFile()) throw new ConvertError(`${inputPath}: this is not a file; pass the path of an OBJ, STL or PLY file.`);
-  if (details.size > MAX_INPUT_BYTES) throw new ConvertError(`${inputPath}: the file is ${details.size} bytes, above the ${MAX_INPUT_BYTES} byte limit; split or simplify the mesh first.`);
-  return readFile(inputPath);
+  // The size check and the read use one open handle, so the file cannot be swapped between them.
+  try {
+    const details = await handle.stat();
+    if (!details.isFile()) throw new ConvertError(`${inputPath}: this is not a file; pass the path of an OBJ, STL or PLY file.`);
+    if (details.size > MAX_INPUT_BYTES) throw new ConvertError(`${inputPath}: the file is ${details.size} bytes, above the ${MAX_INPUT_BYTES} byte limit; split or simplify the mesh first.`);
+    return await handle.readFile();
+  } finally {
+    await handle.close();
+  }
 }
 
 function materialFileName(outputPath) {
