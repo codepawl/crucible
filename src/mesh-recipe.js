@@ -58,6 +58,8 @@ import './mesh-surface-deform.js';
 import './mesh-advanced-deform.js';
 import { assertSlotsKept } from './mesh-material-slots.js';
 import { remeshMesh, remeshGridSize, REMESH_MODES, MAX_REMESH_RESOLUTION } from './mesh-remesh.js';
+import { retopoMesh } from './mesh-retopo.js';
+import { RETOPO_MODES, MIN_RETOPO_FACES, MAX_RETOPO_FACES, MAX_RETOPO_RELAX_ITERATIONS } from './mesh-operations.js';
 import {
   MESH_EDIT_OPERATIONS, MAX_MESH_EDITS, MAX_MATERIAL_SLOTS, STACK_OPERATIONS, MAX_STACK_NODES, ELEMENT_SELECTION_FIELDS, ELEMENT_MOVE_OPERATIONS, SCULPT_STROKE_TYPES, SCULPT_FALLOFF_TYPES, SCULPT_SYMMETRY_AXES, MAX_SCULPT_STROKES, SHRINKWRAP_MODES, SHRINKWRAP_WRAP_MODES,
   MAX_ARRAY_COUNT,
@@ -562,6 +564,14 @@ export function normalizeMeshEdits(edits) {
         if (edit.sharpness !== undefined) normalized.sharpness = finiteNumber(edit.sharpness, index, 'sharpness', { minimum: 0, maximum: 2 });
         if (edit.shellThickness !== undefined) normalized.shellThickness = finiteNumber(edit.shellThickness, index, 'shellThickness', { minimum: 0 });
         break;
+      case 'retopo':
+        normalized.targetFaces = editInteger(edit.targetFaces, index, 'targetFaces', MIN_RETOPO_FACES, MAX_RETOPO_FACES);
+        if (edit.mode !== undefined) {
+          if (!RETOPO_MODES.includes(edit.mode)) throw editField(index, 'mode', edit.mode, `one of ${RETOPO_MODES.join(', ')}`);
+          normalized.mode = edit.mode;
+        }
+        if (edit.relaxIterations !== undefined) normalized.relaxIterations = editInteger(edit.relaxIterations, index, 'relaxIterations', 0, MAX_RETOPO_RELAX_ITERATIONS);
+        break;
       case 'material_slot':
         normalized.slot = editInteger(edit.slot, index, 'slot', 0, MAX_MATERIAL_SLOTS - 1);
         break;
@@ -827,6 +837,17 @@ function runEdit(current, edit, index, { resolveCutter, resolveHeight, resolveJo
     }
     result.voxelSize = Number(outcome.voxelSize.toPrecision(5));
     if (edit.mode) result.mode = edit.mode;
+    return { mesh: outcome.mesh, result };
+  }
+  if (edit.op === 'retopo') {
+    let outcome;
+    try {
+      outcome = retopoMesh(current, edit);
+    } catch (error) {
+      throw editFailure(error, index, `retopo`);
+    }
+    const { faces, quadShare, deviation, relativeDeviation } = outcome.report;
+    Object.assign(result, { faces, quadShare, deviation, relativeDeviation });
     return { mesh: outcome.mesh, result };
   }
   if (edit.op === 'uv_unwrap') {

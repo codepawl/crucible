@@ -1,4 +1,4 @@
-import { MAX_ARRAY_COUNT, MAX_STACK_NODES } from './mesh-operations.js';
+import { MAX_ARRAY_COUNT, MAX_RETOPO_FACES, MAX_RETOPO_RELAX_ITERATIONS, MAX_STACK_NODES, MIN_RETOPO_FACES, RETOPO_MODES } from './mesh-operations.js';
 
 // The modifiers of the Modifiers tab: what each writes when added, the fields it shows and the menu group it sits in.
 // One entry is one row of the Add Modifier menu. Most entries are one recipe operation; simple_deform is four rows
@@ -57,6 +57,7 @@ const SUBDIVIDE_UV_SMOOTH_CHOICES = choicesOf(['linear', 'keep_corners', 'all'],
 const SUBDIVIDE_BOUNDARY_SMOOTH_CHOICES = choicesOf(['keep_corners', 'all'], mode => ({ keep_corners: 'Keep corners', all: 'All' })[mode]);
 const DECIMATE_MODE_CHOICES = choicesOf(['collapse', 'planar', 'unsubdivide'], mode => ({ collapse: 'Collapse', planar: 'Planar', unsubdivide: 'Unsubdivide' })[mode]);
 const REMESH_MODE_CHOICES = choicesOf(['voxel', 'blocks', 'smooth', 'sharp']);
+const RETOPO_MODE_CHOICES = choicesOf(RETOPO_MODES);
 const REMESH_SIZING_CHOICES = choicesOf(['resolution', 'voxel'], mode => ({ resolution: 'Resolution', voxel: 'Voxel size' })[mode]);
 const CAST_SHAPE_CHOICES = choicesOf(['sphere', 'cylinder', 'cuboid']);
 const BEVEL_AFFECT_CHOICES = choicesOf(['edges', 'vertices']);
@@ -324,6 +325,17 @@ const ENTRIES = {
       { ...positive('voxelSize', 'Voxel size', MODIFIER_LIMITS.distance, 0.01, 0.1), visible: node => node.voxelSize !== undefined },
       whenProp(integer('smoothIterations', 'Smooth passes', 0, 8, 2), 'mode', 'smooth'),
       whenProp(number('sharpness', 'Sharpness', 0, 2, 0.1, 1), 'mode', 'sharp'),
+    ],
+  },
+  retopo: {
+    title: 'Retopo',
+    icon: 'modifierRemesh',
+    group: 'generate',
+    template: { op: 'retopo', targetFaces: 1000 },
+    fields: [
+      integer('targetFaces', 'Target faces', MIN_RETOPO_FACES, MAX_RETOPO_FACES, 1000),
+      choice('mode', 'Mode', RETOPO_MODE_CHOICES, 'sharp'),
+      integer('relaxIterations', 'Relax passes', 0, MAX_RETOPO_RELAX_ITERATIONS, 3),
     ],
   },
   multires: {
