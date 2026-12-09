@@ -18,8 +18,11 @@ import { attachOrbitControls, createOrbitController, orbitFromCamera } from './s
 import { resolveRequestedScene } from './showcase-scene-request.js';
 import { createDownloadMeter, downloadBlob, inWholeWorldOrder, readByteLength, readPartRanks } from './showcase-download.js';
 import {
+  BLOOM_RANGE,
   DEFAULT_SCENE_HOURS,
   LOOK_PRESETS,
+  SCENE_VIEWPOINTS,
+  VFX_TOGGLES,
   WEATHER_MODES,
   createAtmosphereState,
   formatClockHour,
@@ -50,6 +53,28 @@ const BOUNDS_MARGIN = 0.25;
 const MAX_SAMPLED_VERTICES_PER_PART = 4000;
 const KEY_MOVE_PER_SECOND = 0.6;
 
+const SCENE_ICONS = {
+  airport: '<path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2Z"/>',
+  datacenter: '<rect x="2" y="3" width="20" height="8" rx="2"/><rect x="2" y="13" width="20" height="8" rx="2"/><path d="M6 7h.01M6 17h.01M10 7h6M10 17h6"/>',
+  port: '<path d="M12 5a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z"/><path d="M12 22V8M5 12H2a10 10 0 0 0 20 0h-3M8 10h8"/>',
+};
+const WEATHER_ICONS = {
+  clear: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4"/>',
+  mist: '<path d="M17.7 7.7a2.5 2.5 0 1 1 1.8 4.3H2M9.6 4.6A2 2 0 1 1 11 8H2M12.6 19.4A2 2 0 1 0 14 16H2"/>',
+  rain: '<path d="M4 14.9A7 7 0 1 1 15.7 8h1.8a4.5 4.5 0 0 1 2.5 8.2M16 14v6M8 14v6M12 16v6"/>',
+};
+const VFX_ICONS = {
+  sunRays: '<circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M4.9 4.9l2.2 2.2m9.8 9.8 2.2 2.2m0-14.2-2.2 2.2M7.1 16.9l-2.2 2.2"/>',
+  glare: '<path d="m12 2 2.2 7.8L22 12l-7.8 2.2L12 22l-2.2-7.8L2 12l7.8-2.2L12 2Z"/>',
+  puddles: '<path d="M2 10c2-2 4-2 6 0s4 2 6 0 4-2 6 0M2 16c2-2 4-2 6 0s4 2 6 0 4-2 6 0"/>',
+  grain: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 3v18M17 3v18M3 8h4M3 16h4M17 8h4M17 16h4M3 12h18"/>',
+  turntable: '<path d="M21 12a9 9 0 1 1-9-9c2.5 0 4.9 1 6.7 2.7L21 8"/><path d="M21 3v5h-5"/>',
+};
+const VIEWPOINT_ICONS = {
+  overview: '<circle cx="12" cy="12" r="9"/><polygon points="16.2 7.8 14.1 14.1 7.8 16.2 9.9 9.9 16.2 7.8"/>',
+  walkin: '<circle cx="12" cy="10" r="3"/><path d="M12 2a8 8 0 0 0-8 8c0 5.4 7 11.5 7.3 11.8a1 1 0 0 0 1.4 0C13 21.5 20 15.4 20 10a8 8 0 0 0-8-8Z"/>',
+  closeup: '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3M11 8v6M8 11h6"/>',
+};
 const SPINNER_ICON = '<svg class="status-icon spinner" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-opacity=".25" stroke-width="3"/><path d="M21 12a9 9 0 0 0-9-9" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>';
 const WARNING_ICON = '<svg class="status-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 11v5M12 7.8v.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
 const ERROR_ICON = '<svg class="status-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 3 2.5 20h19L12 3Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 10v4.5M12 17.2v.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
@@ -59,6 +84,8 @@ const frame = document.querySelector('.showcase-frame');
 const status = document.querySelector('#showcase-status');
 const notice = document.querySelector('#showcase-notice');
 const tabs = document.querySelector('#showcase-tabs');
+const cameraToolbar = document.querySelector('#showcase-camera-toolbar');
+const viewpointsGroup = document.querySelector('#showcase-viewpoints');
 const resetButton = document.querySelector('#showcase-reset');
 const atmosphereRoot = document.querySelector('#showcase-atmosphere');
 const timeSlider = document.querySelector('#showcase-time');
@@ -67,6 +94,9 @@ const weatherGroup = document.querySelector('#showcase-weather');
 const wetnessSlider = document.querySelector('#showcase-wetness');
 const wetnessOutput = document.querySelector('#showcase-wetness-value');
 const lookSelect = document.querySelector('#showcase-look');
+const bloomSlider = document.querySelector('#showcase-bloom');
+const bloomOutput = document.querySelector('#showcase-bloom-value');
+const vfxGroup = document.querySelector('#showcase-vfx');
 const atmosphereResetButton = document.querySelector('#showcase-atmosphere-reset');
 const title = document.querySelector('#showcase-title');
 const blurb = document.querySelector('#showcase-blurb');
@@ -91,10 +121,28 @@ let loadingAbort = null;
 let scheduledFrame = 0;
 let lastFrameTimestamp = 0;
 let baseEnvironment = null;
+let baseEffects = {};
 let baseMap = null;
 let atmosphereState = createAtmosphereState('airport');
 let atmosphereRequest = 0;
 let continuousAnimation = false;
+let activeViewpoint = 'overview';
+
+function createIcon(pathMarkup) {
+  const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  icon.setAttribute('class', 'icon');
+  icon.setAttribute('viewBox', '0 0 24 24');
+  icon.setAttribute('aria-hidden', 'true');
+  icon.innerHTML = pathMarkup;
+  return icon;
+}
+
+function appendIconLabel(button, pathMarkup, labelText) {
+  const label = document.createElement('span');
+  label.textContent = labelText;
+  if (pathMarkup) button.append(createIcon(pathMarkup), label);
+  else button.append(label);
+}
 
 function syncSliderVars(slider, labelText) {
   if (!slider) return;
@@ -117,8 +165,17 @@ function renderAtmosphereControls() {
   wetnessOutput.textContent = wetnessLabel;
   syncSliderVars(wetnessSlider, wetnessLabel);
 
+  const bloomPercent = Math.round(atmosphereState.bloom ?? BLOOM_RANGE.defaultPercent);
+  const bloomLabel = `${bloomPercent}%`;
+  bloomSlider.value = String(bloomPercent);
+  bloomOutput.textContent = bloomLabel;
+  syncSliderVars(bloomSlider, bloomLabel);
+
   for (const button of weatherGroup.querySelectorAll('button')) {
     button.setAttribute('aria-pressed', String(button.dataset.weather === atmosphereState.weather));
+  }
+  for (const button of vfxGroup.querySelectorAll('button')) {
+    button.setAttribute('aria-pressed', String(Boolean(atmosphereState[button.dataset.vfx])));
   }
   lookSelect.value = atmosphereState.look;
 }
@@ -126,16 +183,21 @@ function renderAtmosphereControls() {
 async function applyAtmosphere() {
   if (!renderer || !scene || !baseEnvironment) return;
   const ticket = ++atmosphereRequest;
-  const resolved = resolveShowcaseAtmosphere(baseEnvironment, baseMap, atmosphereState);
+  const resolved = resolveShowcaseAtmosphere(baseEnvironment, baseMap, atmosphereState, baseEffects);
   if (resolved.needsLookAddon) await import('./view-transform-shader.js');
   if (resolved.needsRainAddon) {
     const { installRain } = await import('./rain.js');
     if (ticket !== atmosphereRequest || !renderer) return;
     installRain(renderer);
   }
+  if (resolved.needsPostStepsAddon) {
+    const { installPostSteps } = await import('./post-steps.js');
+    if (ticket !== atmosphereRequest || !renderer) return;
+    installPostSteps(renderer);
+  }
   if (ticket !== atmosphereRequest || !renderer || !scene) return;
   continuousAnimation = resolved.needsAnimation;
-  scene.frame = { ...scene.frame, environment: resolved.environment };
+  scene.frame = { ...scene.frame, environment: resolved.environment, effects: resolved.effects };
   requestDraw();
 }
 
@@ -145,18 +207,35 @@ function setupAtmosphereControls() {
     const button = document.createElement('button');
     button.type = 'button';
     button.dataset.weather = mode;
-    button.textContent = mode.charAt(0).toUpperCase() + mode.slice(1);
+    appendIconLabel(button, WEATHER_ICONS[mode], mode.charAt(0).toUpperCase() + mode.slice(1));
     button.addEventListener('click', () => {
       atmosphereState.weather = mode;
       if (mode === 'rain' && atmosphereState.wetness < 0.75) {
         atmosphereState.wetness = 0.75;
-      } else if (mode === 'clear' && atmosphereState.wetness === 0.75) {
+      } else if (mode === 'clear' && atmosphereState.wetness === 0.75 && !atmosphereState.puddles) {
         atmosphereState.wetness = 0;
       }
       renderAtmosphereControls();
       applyAtmosphere();
     });
     weatherGroup.append(button);
+  }
+  for (const toggle of VFX_TOGGLES) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.dataset.vfx = toggle.id;
+    button.setAttribute('aria-pressed', 'false');
+    appendIconLabel(button, VFX_ICONS[toggle.id], toggle.label);
+    button.addEventListener('click', () => {
+      const nextValue = !atmosphereState[toggle.id];
+      atmosphereState[toggle.id] = nextValue;
+      if (toggle.id === 'puddles' && nextValue && atmosphereState.wetness < 0.72) {
+        atmosphereState.wetness = 0.72;
+      }
+      renderAtmosphereControls();
+      applyAtmosphere();
+    });
+    vfxGroup.append(button);
   }
   for (const preset of LOOK_PRESETS) {
     const option = document.createElement('option');
@@ -175,6 +254,11 @@ function setupAtmosphereControls() {
     renderAtmosphereControls();
     applyAtmosphere();
   });
+  bloomSlider.addEventListener('input', () => {
+    atmosphereState.bloom = Number(bloomSlider.value);
+    renderAtmosphereControls();
+    applyAtmosphere();
+  });
   lookSelect.addEventListener('change', () => {
     atmosphereState.look = lookSelect.value;
     applyAtmosphere();
@@ -188,6 +272,89 @@ function setupAtmosphereControls() {
     atmosphereRoot.addEventListener(eventName, event => event.stopPropagation());
   }
   renderAtmosphereControls();
+}
+
+function syncViewpointButtons() {
+  if (!viewpointsGroup) return;
+  for (const button of viewpointsGroup.querySelectorAll('button')) {
+    button.setAttribute('aria-pressed', String(button.dataset.viewpoint === activeViewpoint));
+  }
+}
+
+function selectViewpoint(viewpointId) {
+  const list = SCENE_VIEWPOINTS[currentId ?? 'airport'] ?? SCENE_VIEWPOINTS.airport;
+  const preset = list.find(item => item.id === viewpointId);
+  if (!preset || !renderer) return false;
+  const reducedMotion = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+  if (atmosphereState.turntable) {
+    atmosphereState.turntable = false;
+    renderAtmosphereControls();
+    applyAtmosphere();
+  }
+  activeViewpoint = preset.id;
+  syncViewpointButtons();
+  if (preset.useHome) {
+    orbitController.reset({ immediate: reducedMotion });
+  } else {
+    orbitController.setPreset(orbitFromCamera(preset.eye, preset.target), { immediate: reducedMotion });
+  }
+  syncOrbit();
+  requestDraw();
+  return true;
+}
+
+function syncToolbarFocus() {
+  if (!cameraToolbar || 'focusGroup' in HTMLElement.prototype) return;
+  const buttons = [...cameraToolbar.querySelectorAll('button')];
+  const preferred = buttons.find(button => button.getAttribute('aria-pressed') === 'true') ?? buttons[0];
+  for (const button of buttons) {
+    button.tabIndex = button === preferred ? 0 : -1;
+  }
+}
+
+function renderViewpoints(sceneId) {
+  if (!viewpointsGroup) return;
+  const list = SCENE_VIEWPOINTS[sceneId] ?? SCENE_VIEWPOINTS.airport;
+  const buttons = list.map(item => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.dataset.viewpoint = item.id;
+    button.setAttribute('aria-pressed', String(item.id === activeViewpoint));
+    appendIconLabel(button, VIEWPOINT_ICONS[item.id], item.label);
+    button.addEventListener('click', () => selectViewpoint(item.id));
+    return button;
+  });
+  viewpointsGroup.replaceChildren(...buttons);
+  syncToolbarFocus();
+}
+
+function setupToolbarNavigation() {
+  if (!cameraToolbar) return;
+  for (const eventName of ['pointerdown', 'wheel']) {
+    cameraToolbar.addEventListener(eventName, event => event.stopPropagation());
+  }
+  if ('focusGroup' in HTMLElement.prototype) return;
+  cameraToolbar.addEventListener('keydown', event => {
+    const buttons = [...cameraToolbar.querySelectorAll('button:not(:disabled)')];
+    if (!buttons.length) return;
+    const currentIndex = buttons.indexOf(document.activeElement);
+    if (currentIndex === -1) return;
+    let nextIndex = -1;
+    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+      nextIndex = (currentIndex + 1) % buttons.length;
+    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+      nextIndex = (currentIndex - 1 + buttons.length) % buttons.length;
+    } else if (event.key === 'Home') {
+      nextIndex = 0;
+    } else if (event.key === 'End') {
+      nextIndex = buttons.length - 1;
+    }
+    if (nextIndex === -1) return;
+    event.preventDefault();
+    for (const button of buttons) button.tabIndex = -1;
+    buttons[nextIndex].tabIndex = 0;
+    buttons[nextIndex].focus();
+  });
 }
 
 function syncOrbit() {
@@ -276,6 +443,9 @@ function draw(timestamp = performance.now()) {
   if (!renderer || !scene) return;
   const deltaSeconds = lastFrameTimestamp ? Math.min(0.1, Math.max(0.001, (timestamp - lastFrameTimestamp) / 1000)) : 0.016;
   lastFrameTimestamp = timestamp;
+  if (atmosphereState.turntable && !orbitController.isTransitioning()) {
+    orbitController.orbitBy(deltaSeconds * 28, 0);
+  }
   const pose = orbitController.step(deltaSeconds);
   syncOrbit();
   renderer.render({ ...scene.frame, time: timestamp / 1000, eye: pose.eye, target: pose.target });
@@ -291,7 +461,7 @@ function renderTabs() {
     const button = document.createElement('button');
     button.type = 'button';
     button.dataset.scene = id;
-    button.textContent = SCENE_LABELS[id];
+    appendIconLabel(button, SCENE_ICONS[id], SCENE_LABELS[id]);
     button.addEventListener('click', () => selectScene(id));
     tabs.append(button);
   }
@@ -414,12 +584,13 @@ async function selectScene(id) {
     const reflection = description.waterReflection ? applyWaterReflection(asset.parts) : { parts: asset.parts, surface: null };
     const hasBlendedWater = reflection.parts.some(part => part.material.tag === 'water' && part.material.alphaMode === 'blend');
     renderer = new CrucibleRenderer(canvas, reflection.parts, {
-      ground: false, hdr: true, compactColor: !hasBlendedWater, samples: 4, memoryBudgetMiB: 384,
+      ground: false, hdr: true, depth: true, compactColor: !hasBlendedWater, samples: 4, memoryBudgetMiB: 384,
       ...rendererOptions,
       shadowCascades,
       environment,
     });
     const detachReflection = attachWaterReflection(renderer, reflection.surface, WATER_REFLECTION_OPTIONS);
+    baseEffects = structuredClone(description.frame?.effects ?? {});
     scene = { frame: { exposure: description.exposure ?? 1, ...(description.frame ?? {}) } };
     const initialPose = orbitFromCamera(description.eye, description.target);
     orbitController.setLimits({ minDistance: 0.0001, maxDistance: 1e6, boundsMin: null, boundsMax: null });
@@ -432,7 +603,9 @@ async function selectScene(id) {
     baseMap = map;
     atmosphereState = createAtmosphereState(id);
     if (atmosphereState.hour === undefined) atmosphereState.hour = DEFAULT_SCENE_HOURS[id] ?? 16;
+    activeViewpoint = 'overview';
     continuousAnimation = false;
+    renderViewpoints(id);
     renderAtmosphereControls();
     history.replaceState(null, '', `?scene=${id}${location.hash}`);
     title.textContent = description.title;
@@ -450,6 +623,9 @@ async function selectScene(id) {
         Object.assign(atmosphereState, patch);
         renderAtmosphereControls();
         return applyAtmosphere();
+      },
+      setViewpoint(viewpointId) {
+        return selectViewpoint(viewpointId);
       },
     };
     setLoadingState(null);
@@ -471,24 +647,33 @@ async function selectScene(id) {
 
 attachOrbitControls(canvas, orbitController, {
   keyTarget: canvas,
+  onInteract: kind => {
+    if (atmosphereState.turntable) {
+      atmosphereState.turntable = false;
+      renderAtmosphereControls();
+      applyAtmosphere();
+    }
+    const nextViewpoint = kind === 'reset' ? 'overview' : null;
+    if (activeViewpoint !== nextViewpoint) {
+      activeViewpoint = nextViewpoint;
+      syncViewpointButtons();
+    }
+  },
   onChange: () => {
     syncOrbit();
     requestDraw();
   },
 });
 
-resetButton.addEventListener('click', () => {
-  const reducedMotion = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
-  orbitController.reset({ immediate: reducedMotion });
-  syncOrbit();
-  requestDraw();
-});
+resetButton.addEventListener('click', () => selectViewpoint('overview'));
 window.addEventListener('resize', () => {
   renderer?.resize();
   requestDraw();
 });
 
 renderTabs();
+renderViewpoints('airport');
+setupToolbarNavigation();
 setupAtmosphereControls();
 const requestedScene = resolveRequestedScene(new URLSearchParams(location.search).get('scene'), SCENE_IDS);
 if (requestedScene.notice) showNotice(requestedScene.notice);

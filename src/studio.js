@@ -2177,9 +2177,7 @@ export function createStudio(container, {
 
   const { viewPresetButtons, projectionPillButton, viewCubeElement } = createViewChips({ documentReference, createElement, controller, announce, onPickView: preset => flyToView(preset) });
 
-  const viewWidget = createViewWidget(documentReference, {
-    onPickView: view => flyToView(view),
-  });
+  const viewWidget = createViewWidget(documentReference, { onPickView: view => flyToView(view), onOrbit: (dx, dy) => { stopFlight(); controller.orbitCamera({ deltaAzimuth: -dx * 0.008, deltaElevation: dy * 0.008 }); } });
   const viewportShading = createViewportShadingControls({ documentReference, createElement, createIconButton, requestFrame: () => requestFrame(), announce, workspace: () => root.dataset.workspace, viewportElement, onPick: mode => workspaceStore.patch(workspaceStore.activeId(), { shading: mode }) });
   const viewportBars = createViewportBars({
     documentReference, createElement, createIconButton, createIcon: iconName => createIcon(documentReference, iconName), viewportElement, toolbarElement,
@@ -5129,7 +5127,7 @@ export function createStudio(container, {
     documentReference,
     viewportElement,
     controller,
-    getMouseMap: () => mouseMap, getWheelMap: () => keymap.wheelMap, getZoomDirection: () => preferences.zoomDirection, scrubInput,
+    getMouseMap: () => mouseMap, getWheelMap: () => keymap.wheelMap, getZoomDirection: () => preferences.zoomDirection, getTrackpadNavigation: () => preferences.trackpadNavigation, scrubInput,
     selectInMeshEditor: ({ left, top, right, bottom }, additive) => Boolean(meshEditor?.active) && (meshEditor.selectInRectangle(left, top, right, bottom, { additive }), updateMeshSelectionView(), true),
     isConnected: () => root.isConnected,
     isInputBlocked: () => anyDialogIsOpen() || Boolean(modalTransform),

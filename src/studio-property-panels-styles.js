@@ -15,8 +15,8 @@ export const STUDIO_PROPERTY_PANELS_CSS = `/* The Properties card: a column of t
   display: flex;
   flex: 0 0 auto;
   flex-direction: column;
-  gap: 2px;
-  padding: 4px;
+  gap: var(--studio-rail-gap, 8px);
+  padding: var(--studio-space-8) var(--studio-space-4);
   background: color-mix(in srgb, var(--studio-text) 4%, transparent);
   /* On a short window the tabs outgrow the card: the strip scrolls instead of spilling past its foot (#3762). */
   min-block-size: 0;
@@ -77,16 +77,33 @@ export const STUDIO_PROPERTY_PANELS_CSS = `/* The Properties card: a column of t
   border-radius: 999px;
   background: var(--studio-accent);
 }
+.crucible-studio-tablist button,
+.crucible-studio-workspaces button {
+  border-radius: var(--studio-radius-control, 8px);
+  color: var(--studio-muted);
+}
 .crucible-studio-tablist button {
   position: relative;
   flex: 0 0 auto;
-  inline-size: 28px;
-  block-size: 28px;
-  color: var(--studio-muted);
+  inline-size: var(--studio-rail-btn, 28px);
+  min-inline-size: var(--studio-rail-btn, 28px);
+  block-size: var(--studio-rail-btn, 28px);
+  min-block-size: var(--studio-rail-btn, 28px);
+  padding: 0;
 }
 .crucible-studio-tablist button[aria-selected="true"] {
   color: var(--studio-text);
-  background: color-mix(in srgb, var(--studio-text) 11%, transparent);
+  background: var(--studio-tab-active, color-mix(in srgb, var(--studio-text) 12%, transparent));
+}
+.crucible-studio .crucible-studio-tablist > button:focus-visible {
+  outline-offset: -2px;
+}
+@media (hover: hover) {
+  .crucible-studio-tablist button:not([aria-selected="true"]):hover,
+  .crucible-studio-workspaces button:not([aria-selected="true"]):hover {
+    color: var(--studio-text);
+    background: var(--studio-tab-hover, color-mix(in srgb, var(--studio-text) 8%, transparent));
+  }
 }
 /* The panels scroll down only: every row fits the width, so nothing waits behind a sideways scroll. */
 .crucible-studio-panels {

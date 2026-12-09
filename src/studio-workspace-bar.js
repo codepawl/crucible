@@ -7,7 +7,7 @@ import { MAX_WORKSPACES, MAX_WORKSPACE_NAME_LENGTH, WORKSPACE_TEMPLATES, createW
 import { openPopoverNearPointer, wireMenuKeyboard } from './studio-viewport-context-menu.js';
 
 registerStudioStyle(`
-.crucible-studio-workspace-bar { gap: 4px; }
+.crucible-studio-workspace-bar { gap: var(--studio-rail-gap, 8px); }
 /* Below 1100px the bar shares the top row with a long scene name, so each tab keeps its icon and its name moves to the tooltip. */
 @media (max-width: 1100px) {
   .crucible-studio-workspaces .crucible-studio-workspace-label { display: none; }
@@ -15,7 +15,7 @@ registerStudioStyle(`
 .crucible-studio-workspaces {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--studio-rail-gap, 8px);
   min-inline-size: 0;
 }
 .crucible-studio-workspaces button[data-dragging="true"] { opacity: 0.4; }

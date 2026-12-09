@@ -97,9 +97,9 @@ test('two-step setup opens on Step 1 Welcome to Crucible with no AI Agents list 
 
   // AI workflow toggles work on Step 2
   const bubbleToggle = byDataset(dialog, 'setting', 'aiBubbleOnSelect');
-  bubbleToggle.checked = false;
+  bubbleToggle.checked = true;
   dispatch(bubbleToggle, 'change');
-  assert.equal(ui.studio.preferences.aiBubbleOnSelect, false);
+  assert.equal(ui.studio.preferences.aiBubbleOnSelect, true);
 
   // Back returns to Step 1; step pills switch too
   setupButton(ui, 'Back').click();

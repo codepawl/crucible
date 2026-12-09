@@ -51,6 +51,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
+          persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24'
@@ -85,6 +86,8 @@ jobs:
       LP_NATIVE_VECTOR_WIDTH: '256'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/setup
       # The built addon is cached by the Cook pin, the runner and the Rust toolchain (#1800). A hit skips the cargo target restore
       # and the cargo build; a miss builds as before and saves the addon. Fork pull requests may restore but never save, so a fork
@@ -129,10 +132,12 @@ jobs:
           echo "addon_source=restored from the cache, cargo skipped, saved about ${recorded} s (the build time recorded when it was cached)" >> "$GITHUB_ENV"
       - name: Install lavapipe and report what it supports
         run: |
-          packages="mesa-vulkan-drivers vulkan-tools"
-          command -v ffmpeg >/dev/null 2>&1 || packages="$packages ffmpeg"
+          set -- mesa-vulkan-drivers vulkan-tools
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            set -- "$@" ffmpeg
+          fi
           sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends $packages
+          sudo apt-get install -y -qq --no-install-recommends "$@"
           {
             echo '### Vulkan adapter'
             echo '```'
@@ -151,15 +156,17 @@ jobs:
           # and with the default concurrency the light-tree file crashed (SIGSEGV) and byte-for-byte tests differed, while each
           # passed alone and two runs of one render were byte-identical on lavapipe (#1717).
           set +e
-          test_options="--test-concurrency=2 --import ./scripts/test-hang-guard.mjs --test-timeout=300000 --test-reporter=tap"
-          node --test $test_options --test-reporter-destination=addon-tests.tap $(node scripts/addon-job-paths.mjs --shard ${{ matrix.shard }} 5)
+          test_options=(--test-concurrency=2 --import ./scripts/test-hang-guard.mjs --test-timeout=300000 --test-reporter=tap)
+          mapfile -t addon_tests < <(node scripts/addon-job-paths.mjs --shard ${{ matrix.shard }} 5)
+          node --test "${test_options[@]}" --test-reporter-destination=addon-tests.tap "${addon_tests[@]}"
           status=$?
           echo "test_seconds=$(( $(date +%s) - start ))" >> "$GITHUB_ENV"
           echo "node --test exit code $status"
       - name: Write ran and skipped counts to the job summary, fail on a real failure
         run: |
           set +e
-          node scripts/summarize-addon-tests.mjs addon-tests.tap --title 'Tests that load Cook, addon built, lavapipe adapter' \n            --gpu-bound 'a process that rendered with the native addon exits with code 0' > summary.md
+          node scripts/summarize-addon-tests.mjs addon-tests.tap --title 'Tests that load Cook, addon built, lavapipe adapter' \
+            --gpu-bound 'a process that rendered with the native addon exits with code 0' > summary.md
           status=$?
           echo "Cook addon (shard ${{ matrix.shard }}/5): ${addon_source:-unknown}. Cargo build ${build_seconds:-?} s, tests ${test_seconds:-?} s." >> summary.md
           cat summary.md >> "$GITHUB_STEP_SUMMARY"
@@ -185,6 +192,8 @@ jobs:
       LP_NATIVE_VECTOR_WIDTH: '256'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/setup
       - name: Work out the addon cache key
         id: addon-key
@@ -217,10 +226,12 @@ jobs:
           key: ${{ steps.addon-key.outputs.key }}
       - name: Install lavapipe and report what it supports
         run: |
-          packages="mesa-vulkan-drivers vulkan-tools"
-          command -v ffmpeg >/dev/null 2>&1 || packages="$packages ffmpeg"
+          set -- mesa-vulkan-drivers vulkan-tools
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            set -- "$@" ffmpeg
+          fi
           sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends $packages
+          sudo apt-get install -y -qq --no-install-recommends "$@"
       - name: First native render job on a fresh runner completes under the memory guard
         env:
           MESA_SHADER_CACHE_DISABLE: 'true'

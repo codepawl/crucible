@@ -135,6 +135,12 @@ export function createAgentContext({ host, controller, documentReference, create
   }
 
   // With both choices the menu shows one Agent row whose submenu holds them; `makeSubmenu(label, icon, entries)` builds that row.
+  function askWithPreset(buildPrompt) {
+    const items = selectedAgentItems(controller);
+    if (items.length === 0) return;
+    usableHost.ask({ prompt: buildPrompt(itemsSummary(items)), items });
+  }
+
   function menuEntries(readMenuPoint, makeSubmenu) {
     if (!usableHost) return [];
     const entries = [];
@@ -153,8 +159,18 @@ export function createAgentContext({ host, controller, documentReference, create
         if (items.length > 0) usableHost.addToChat(items);
       } });
     }
-    if (grouped) return [{ order: 5, element: makeSubmenu('Agent', 'agent', entries) }];
-    return entries;
+    const result = grouped ? [{ order: 5, element: makeSubmenu('Agent', 'agent', entries) }] : entries;
+    if (typeof usableHost.ask === 'function' && typeof makeSubmenu === 'function') {
+      const quickEntries = [
+        { label: 'Edit material with AI', icon: 'material', onChoose: () => askWithPreset(target => `Improve the material and surface finish of ${target}.`) },
+        { label: 'Refine shape & detail', icon: 'modifiers', onChoose: () => askWithPreset(target => `Refine the geometry, proportions, and detail of ${target}.`) },
+        { label: 'Auto-unwrap UVs', icon: 'grid', onChoose: () => askWithPreset(target => `Unwrap and pack clean UVs with uniform texel density for ${target}.`) },
+        { label: 'Rig & auto-weights', icon: 'handle', onChoose: () => askWithPreset(target => `Generate a clean skeleton rig and smooth weights for ${target}.`) },
+        { label: 'Animate with AI', icon: 'play', onChoose: () => askWithPreset(target => `Create a smooth motion cycle or natural animation for ${target}.`) },
+      ];
+      result.push({ order: 7, element: makeSubmenu('AI Quick Actions', 'agent', quickEntries) });
+    }
+    return result;
   }
 
   return {

@@ -43,9 +43,22 @@ function strokeGroups(mesh, needsNeighbours, initialMask) {
   return groups;
 }
 
-function meshWithSculptResult(mesh, positions, maskArray) {
-  if (!maskArray) {
+function meshWithSculptResult(mesh, positions, maskArray, faceSetArray) {
+  if (!maskArray && !faceSetArray) {
     return withPositions(mesh, positions);
+  }
+  const attributes = { ...mesh.attributes };
+  if (maskArray) {
+    attributes.point = {
+      ...mesh.attributes.point,
+      mask: { data: maskArray, size: 1 },
+    };
+  }
+  if (faceSetArray) {
+    attributes.face = {
+      ...mesh.attributes.face,
+      face_set: { data: faceSetArray, size: 1 },
+    };
   }
   return createMeshData({
     positions,
@@ -53,14 +66,54 @@ function meshWithSculptResult(mesh, positions, maskArray) {
     cornerVertices: mesh.cornerVertices,
     edgeVertices: mesh.edgeVertices,
     cornerEdges: mesh.cornerEdges,
-    attributes: {
-      ...mesh.attributes,
-      point: {
-        ...mesh.attributes.point,
-        mask: { data: maskArray, size: 1 },
-      },
-    },
+    attributes,
   });
+}
+
+function paintFaceSets(mesh, expanded, select) {
+  const existing = mesh.attributes.face?.face_set?.size === 1 ? mesh.attributes.face.face_set.data : null;
+  const faceSetStrokes = expanded.filter(stroke => stroke.type === 'faceSet' && stroke.strength !== 0);
+  if (!existing && faceSetStrokes.length === 0) return null;
+  const faceSets = existing ? Uint32Array.from(existing) : new Uint32Array(mesh.faceCount);
+  if (faceSetStrokes.length === 0) return faceSets;
+  const allowedFaces = select ? selectedVertices(mesh, select) : null;
+  for (const stroke of faceSetStrokes) {
+    const value = stroke.strength > 0 ? Math.max(1, Math.round(stroke.strength)) : 0;
+    const radiusSquared = stroke.radius * stroke.radius;
+    for (let face = 0; face < mesh.faceCount; face++) {
+      const start = mesh.faceOffsets[face];
+      const end = mesh.faceOffsets[face + 1];
+      let sumX = 0;
+      let sumY = 0;
+      let sumZ = 0;
+      let anySelected = !allowedFaces;
+      let anyVertexInRadius = false;
+      const cornerCount = end - start;
+      for (let corner = start; corner < end; corner++) {
+        const vertex = mesh.cornerVertices[corner];
+        if (allowedFaces?.[vertex]) anySelected = true;
+        const base = vertex * 3;
+        const pointX = mesh.positions[base];
+        const pointY = mesh.positions[base + 1];
+        const pointZ = mesh.positions[base + 2];
+        sumX += pointX;
+        sumY += pointY;
+        sumZ += pointZ;
+        const distanceSquared = (pointX - stroke.center[0]) ** 2
+          + (pointY - stroke.center[1]) ** 2
+          + (pointZ - stroke.center[2]) ** 2;
+        if (distanceSquared <= radiusSquared) anyVertexInRadius = true;
+      }
+      if (!anySelected) continue;
+      const centerDeltaX = sumX / cornerCount - stroke.center[0];
+      const centerDeltaY = sumY / cornerCount - stroke.center[1];
+      const centerDeltaZ = sumZ / cornerCount - stroke.center[2];
+      if (anyVertexInRadius || centerDeltaX * centerDeltaX + centerDeltaY * centerDeltaY + centerDeltaZ * centerDeltaZ <= radiusSquared) {
+        faceSets[face] = value;
+      }
+    }
+  }
+  return faceSets;
 }
 
 /** Refuse an edit whose strokes are too many, or whose vertex visits would run too long, before it starts. */
@@ -82,7 +135,7 @@ export function sculptMesh(mesh, { select, strokes, symmetry }) {
     });
     if (accelerated) {
       return {
-        mesh: meshWithSculptResult(mesh, accelerated.positions, accelerated.mask),
+        mesh: meshWithSculptResult(mesh, accelerated.positions, accelerated.mask, null),
         movedVertices: accelerated.movedVertices,
       };
     }
@@ -90,8 +143,8 @@ export function sculptMesh(mesh, { select, strokes, symmetry }) {
 
   const expanded = expandSymmetryStrokes(prepared, symmetryAxes);
   const existingMask = mesh.attributes.point.mask?.size === 1 ? mesh.attributes.point.mask.data : null;
-  const needsMaskOutput = Boolean(existingMask) || expanded.some(stroke => stroke.type === 'mask' || stroke.type === 'smooth_mask');
-  const needsNeighbours = expanded.some(stroke => stroke.type === 'smooth' || stroke.type === 'smooth_mask');
+  const needsMaskOutput = Boolean(existingMask) || expanded.some(stroke => stroke.type === 'mask' || stroke.type === 'smooth_mask' || stroke.type === 'invert_mask');
+  const needsNeighbours = expanded.some(stroke => stroke.type === 'smooth' || stroke.type === 'smooth_mask' || stroke.type === 'slideRelax');
   const groups = strokeGroups(mesh, needsNeighbours, existingMask);
   for (const stroke of expanded) applyStroke(groups, stroke);
   const flags = selectedVertices(mesh, select);
@@ -109,5 +162,6 @@ export function sculptMesh(mesh, { select, strokes, symmetry }) {
     positions.set(moved, vertex * 3);
     if (maskOutput) maskOutput[vertex] = groups[vertex].mask;
   }
-  return { mesh: meshWithSculptResult(mesh, positions, maskOutput), movedVertices };
+  const faceSetOutput = paintFaceSets(mesh, expanded, select);
+  return { mesh: meshWithSculptResult(mesh, positions, maskOutput, faceSetOutput), movedVertices };
 }

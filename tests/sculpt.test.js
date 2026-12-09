@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { sphere, box } from '../src/geometry.js';
+import { SCULPT_STROKE_TYPES } from '../src/mesh-operations.js';
 import { sculptGeometry } from '../src/sculpt.js';
+import { STROKE_TYPES } from '../src/sculpt-strokes.js';
 
 function plane() {
   return {
@@ -155,4 +157,52 @@ test('sculptGeometry supports grab, pinch, draw, clay, crease, flatten, scrape, 
   assert.ok(creased.positions.length === source.positions.length);
   assert.ok(flattened.positions.length === source.positions.length);
   assert.ok(scraped.positions.length === source.positions.length);
+});
+
+test('sculptGeometry supports all 25 Blender-parity brushes and invert_mask deterministically', () => {
+  assert.deepEqual([...STROKE_TYPES], [...SCULPT_STROKE_TYPES]);
+  const source = sphere(16, 12);
+  const strokesByBrush = [
+    { type: 'draw', center: [0, 1, 0], radius: 0.6, strength: 0.12 },
+    { type: 'drawSharp', center: [0, 1, 0], radius: 0.6, strength: 0.12 },
+    { type: 'clay', center: [0, 1, 0], radius: 0.6, strength: 0.12 },
+    { type: 'clayStrips', center: [0, 1, 0], radius: 0.6, strength: 0.12 },
+    { type: 'layer', center: [0, 1, 0], radius: 0.6, strength: 0.12 },
+    { type: 'inflate', center: [0, 1, 0], radius: 0.6, strength: 0.12 },
+    { type: 'blob', center: [0, 1, 0], radius: 0.6, strength: 0.12 },
+    { type: 'crease', center: [0, 1, 0], radius: 0.6, strength: -0.1, pinch: 0.5 },
+    { type: 'pinch', center: [0, 1, 0], radius: 0.6, strength: 0.25 },
+    { type: 'flatten', center: [0, 1, 0], radius: 0.6, strength: 0.5 },
+    { type: 'scrape', center: [0, 1, 0], radius: 0.6, strength: 0.5 },
+    { type: 'multiplaneScrape', center: [0, 1, 0], radius: 0.6, strength: 0.5 },
+    { type: 'fill', center: [0, 1, 0], radius: 0.6, strength: 0.5 },
+    { type: 'grab', center: [0, 1, 0], radius: 0.6, strength: 0.5, delta: [0, 0.2, 0] },
+    { type: 'snakeHook', center: [0, 1, 0], radius: 0.6, strength: 0.5, delta: [0.1, 0.2, 0] },
+    { type: 'elasticDeform', center: [0, 1, 0], radius: 0.6, strength: 0.5, delta: [0, 0.2, 0] },
+    { type: 'thumb', center: [0, 1, 0], radius: 0.6, strength: 0.5, delta: [0.2, 0, 0] },
+    { type: 'rotate', center: [0, 1, 0], radius: 0.6, strength: 0.4 },
+    { type: 'pose', center: [0, 1, 0], radius: 0.6, strength: 0.4, delta: [0.15, 0, 0] },
+    { type: 'nudge', center: [0, 1, 0], radius: 0.6, strength: 0.4, delta: [0.15, 0, 0] },
+    { type: 'cloth', center: [0, 1, 0], radius: 0.6, strength: 0.12 },
+    { type: 'smooth', center: [0, 1, 0], radius: 0.6, strength: 0.5 },
+    { type: 'slideRelax', center: [0, 1, 0], radius: 0.6, strength: 0.5 },
+    { type: 'mask', center: [0, 1, 0], radius: 0.6, strength: 0.8 },
+    { type: 'invert_mask', center: [0, 1, 0], radius: 0.6, strength: 1 },
+    { type: 'faceSet', center: [0, 1, 0], radius: 0.6, strength: 2 },
+  ];
+  for (const stroke of strokesByBrush) {
+    const first = sculptGeometry(source, [stroke]);
+    const second = sculptGeometry(source, [stroke]);
+    assert.deepEqual(first.positions, second.positions, `${stroke.type} must be deterministic`);
+    for (const value of first.positions) assert.ok(Number.isFinite(value), `${stroke.type} finite position`);
+    for (let offset = 0; offset < first.normals.length; offset += 3) {
+      assert.ok(Math.abs(Math.hypot(...first.normals.subarray(offset, offset + 3)) - 1) < 1e-5, `${stroke.type} unit normal`);
+    }
+  }
+  const invertedProtected = sculptGeometry(source, [
+    { type: 'mask', center: [0, 1, 0], radius: 0.6, strength: 1, falloff: 'constant' },
+    { type: 'invert_mask', center: [0, 1, 0], radius: 3, strength: 1, falloff: 'constant' },
+    { type: 'inflate', center: [0, 1, 0], radius: 0.4, strength: 0.2 },
+  ]);
+  assert.ok(invertedProtected.positions[1] > 1.15, 'inverted mask unprotects top pole');
 });
