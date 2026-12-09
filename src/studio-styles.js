@@ -135,13 +135,11 @@ export const STUDIO_CSS = `
   outline-offset: 2px;
 }
 @media (hover: hover) {
-  .crucible-studio button:not([aria-disabled="true"]):not([aria-pressed="true"]):hover {
-    background: color-mix(in srgb, var(--studio-text) 8%, transparent);
-  }
+  .crucible-studio button:not([aria-disabled="true"]):not([aria-pressed="true"]):hover { background: color-mix(in srgb, var(--studio-text) 8%, transparent); }
+  .crucible-studio button[data-icon]:not([aria-disabled="true"]):not([aria-pressed="true"]) { color: var(--studio-muted); }
+  .crucible-studio button[data-icon]:not([aria-disabled="true"]):not([aria-pressed="true"]):hover { background: transparent; color: var(--studio-text); }
   .crucible-studio dialog button.crucible-studio-dialog-primary:not([aria-disabled="true"]):hover,
-  .crucible-studio dialog button.crucible-studio-setup-primary:not([aria-disabled="true"]):hover {
-    background: color-mix(in srgb, var(--studio-text) 86%, var(--studio-bg));
-  }
+  .crucible-studio dialog button.crucible-studio-setup-primary:not([aria-disabled="true"]):hover { background: color-mix(in srgb, var(--studio-text) 86%, var(--studio-bg)); }
 }
 @media (prefers-reduced-motion: no-preference) {
   .crucible-studio button {
@@ -597,14 +595,12 @@ export const STUDIO_CSS = `
   z-index: 6;
 }
 .crucible-studio-menubar > .crucible-studio-island:first-child { justify-self: start; }
+.crucible-studio-menubar > .crucible-studio-workspace-bar { grid-column: 2; justify-self: center; }
 .crucible-studio-menubar > .crucible-studio-spacer { display: none; }
-.crucible-studio-menubar > .crucible-studio-spacer + .crucible-studio-island { justify-self: end; }
-.crucible-studio[data-desktop="true"] .crucible-studio-menubar {
-  -webkit-app-region: drag;
-  pointer-events: auto;
-}
-/* Window button clearance: leading traffic lights on macOS, trailing controls on Windows/Linux. */
-.crucible-studio[data-desktop="true"][data-desktop-platform="darwin"] .crucible-studio-menubar > .crucible-studio-island:first-child { margin-inline-start: 78px; }
+.crucible-studio-menubar > .crucible-studio-spacer + .crucible-studio-island { grid-column: 3; justify-self: end; }
+.crucible-studio[data-desktop="true"] .crucible-studio-menubar { -webkit-app-region: drag; pointer-events: auto; }
+.crucible-studio[data-desktop="true"] .crucible-studio-brand { display: none; }
+.crucible-studio[data-desktop="true"][data-desktop-platform="darwin"] .crucible-studio-menubar > .crucible-studio-island:first-child { display: none; }
 .crucible-studio[data-desktop="true"]:not([data-desktop-platform="darwin"]) .crucible-studio-menubar > .crucible-studio-spacer + .crucible-studio-island { margin-inline-end: 146px; }
 .crucible-studio[data-desktop="true"] .crucible-studio-menubar button,
 .crucible-studio[data-desktop="true"] .crucible-studio-menubar a,
@@ -644,35 +640,12 @@ export const STUDIO_CSS = `
 .crucible-studio-mark-face-shadow { fill: #c8c7ce; }
 .crucible-studio-mark-face { fill: #fefefd; }
 .crucible-studio-mark-eye { fill: #111114; }
-.crucible-studio button.crucible-studio-filepill {
-  display: inline-flex;
-  gap: 0;
-  max-inline-size: 220px;
-  padding: 4px 8px;
-  font-family: var(--studio-font-heading);
-  font-weight: 600;
-  font-size: 13px;
-  letter-spacing: -0.01em;
-  line-height: 22px;
-  overflow: hidden;
-}
-.crucible-studio-filepill-name {
-  flex: 0 1 auto;
-  min-inline-size: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.crucible-studio-filepill-suffix {
-  flex: none;
-  white-space: pre;
-  color: var(--studio-name-suffix-color);
-}
-.crucible-studio button.crucible-studio-filepill { cursor: text; }
-.crucible-studio button.crucible-studio-filepill:hover,
-.crucible-studio button.crucible-studio-filepill:focus-visible {
-  background: color-mix(in srgb, var(--studio-text) 7%, transparent);
-}
+.crucible-studio button.crucible-studio-filepill { display: inline-flex; align-items: center; gap: 0; max-inline-size: 220px; padding: 0 4px 0 0; background: transparent; cursor: default; font-family: var(--studio-font-heading); font-weight: 600; font-size: 13px; letter-spacing: -0.01em; line-height: 22px; overflow: hidden; }
+.crucible-studio-filepill-name { flex: 0 1 auto; min-inline-size: 0; padding: 4px 0 4px 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: text; }
+.crucible-studio-filepill-suffix { flex: none; padding-block: 4px; white-space: pre; cursor: default; pointer-events: none; color: var(--studio-name-suffix-color); }
+.crucible-studio button.crucible-studio-filepill:hover { background: transparent; }
+.crucible-studio-filepill-name:hover,
+.crucible-studio button.crucible-studio-filepill:focus-visible .crucible-studio-filepill-name { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: color-mix(in srgb, var(--studio-text) 42%, transparent); }
 .crucible-studio [data-renaming="true"] { display: none !important; }
 /* The editor of a name. In the top bar it has the box of the name it replaces (same padding, border and line height), holds the
    field, then the type of the file as plain text that cannot be edited, so nothing moves when it opens. */

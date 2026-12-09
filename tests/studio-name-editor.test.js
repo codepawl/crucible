@@ -12,21 +12,23 @@ import {
 } from '../src/studio-name-editor.js';
 import { dispatch, installStudioDom } from './support/studio-dom.mjs';
 
-const SUFFIX = '.scene.json';
+const SUFFIX = '.cru';
 
 test('a file name splits into the name part and its type, which keeps its case (#3344)', () => {
+  assert.deepEqual(splitFileName('untitled.cru'), { stem: 'untitled', suffix: '.cru' });
   assert.deepEqual(splitFileName('untitled.scene.json'), { stem: 'untitled', suffix: '.scene.json' });
   assert.deepEqual(splitFileName('scene.json'), { stem: 'scene', suffix: '.json' });
   assert.deepEqual(splitFileName('Room.SCENE.JSON'), { stem: 'Room', suffix: '.SCENE.JSON' });
   assert.deepEqual(splitFileName('model.glb'), { stem: 'model', suffix: '.glb' });
+  assert.deepEqual(splitFileName('v1.2.cru'), { stem: 'v1.2', suffix: '.cru' });
   assert.deepEqual(splitFileName('v1.2.scene.json'), { stem: 'v1.2', suffix: '.scene.json' });
-  assert.deepEqual(splitFileName('plain'), { stem: 'plain', suffix: '.scene.json' }, 'no file context: the default type');
+  assert.deepEqual(splitFileName('plain'), { stem: 'plain', suffix: '.cru' }, 'no file context: the default type');
 });
 
 test('only a known type, or the extension the file came with, is a type: "Scene 1.5" and "my.scene" keep their dots (#3344)', () => {
-  assert.deepEqual(splitFileName('Scene 1.5'), { stem: 'Scene 1.5', suffix: '.scene.json' });
-  assert.deepEqual(splitFileName('my.scene'), { stem: 'my.scene', suffix: '.scene.json' });
-  assert.deepEqual(splitFileName('notes.txt'), { stem: 'notes.txt', suffix: '.scene.json' });
+  assert.deepEqual(splitFileName('Scene 1.5'), { stem: 'Scene 1.5', suffix: '.cru' });
+  assert.deepEqual(splitFileName('my.scene'), { stem: 'my.scene', suffix: '.cru' });
+  assert.deepEqual(splitFileName('notes.txt'), { stem: 'notes.txt', suffix: '.cru' });
   assert.deepEqual(splitFileName('notes.txt', '.txt'), { stem: 'notes', suffix: '.txt' }, 'the file came with .txt');
   assert.deepEqual(splitFileName('my.scene', '.scene'), { stem: 'my', suffix: '.scene' });
   assert.deepEqual(splitFileName('Scene 1.5', '.5'), { stem: 'Scene 1', suffix: '.5' }, 'a host that really gave .5 decides');
@@ -49,18 +51,20 @@ test('direction controls and zero-width characters are refused with a reason, in
 });
 
 test('a type typed at the end of the name never changes or doubles the saved type (#3344)', () => {
-  for (const typed of ['a.glb', 'a.scene.json', 'a.json', 'A.SCENE.JSON', 'a.scene.json.json', ' a .glb ']) {
+  for (const typed of ['a.glb', 'a.cru', 'a.scene.json', 'a.json', 'A.CRU', 'A.SCENE.JSON', 'a.cru.json', 'a.scene.json.json', ' a .glb ']) {
     const checked = validateFileStem(typed, SUFFIX);
     assert.equal(checked.ok, true, typed);
-    assert.equal(`${checked.value}${SUFFIX}`.toLowerCase(), 'a.scene.json', typed);
+    assert.equal(`${checked.value}${SUFFIX}`.toLowerCase(), 'a.cru', typed);
   }
+  assert.equal(validateFileStem('v1.2', '.scene.json').ok, true);
+  assert.equal(`${validateFileStem('a.scene.json', '.scene.json').value}.scene.json`, 'a.scene.json');
   assert.equal(validateFileStem('v1.2', SUFFIX).value, 'v1.2', 'other dots belong to the name');
   assert.equal(validateFileStem('a.txt', SUFFIX).value, 'a.txt', 'another extension is part of the name, the type stays');
   assert.equal(cleanTypedFileStem('a.png', '.png'), 'a', 'the file own type is dropped too');
 });
 
 test('a trailing dot, only dots, empty and spaces-only names are refused with a reason (#3344)', () => {
-  for (const typed of ['a.', '.', '...', '', '   ', '.json', '.scene.json']) {
+  for (const typed of ['a.', '.', '...', '', '   ', '.cru', '.json', '.scene.json']) {
     const checked = validateFileStem(typed, SUFFIX);
     assert.equal(checked.ok, false, JSON.stringify(typed));
     assert.ok(checked.reason.length > 0);

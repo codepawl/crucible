@@ -201,7 +201,7 @@ export async function exportStudioImage({
   dataUrlByteLength,
 }) {
   try {
-    const baseName = activeFileName.replace(/\.(scene\.)?json$/i, '') || 'crucible-render';
+    const baseName = activeFileName.replace(/(\.(scene\.)?json|\.cru)$/i, '') || 'crucible-render';
     const output = sceneOutputOf({ output: controller.scene.output });
     const renderer = getRenderer();
 
@@ -323,7 +323,7 @@ export async function exportStudioModel({
   triggerBlobDownload,
 }) {
   try {
-    const baseName = activeFileName.replace(/\.(scene\.)?json$/i, '') || 'crucible-scene';
+    const baseName = activeFileName.replace(/(\.(scene\.)?json|\.cru)$/i, '') || 'crucible-scene';
     if (options.modelFormat === 'obj' || options.modelFormat === 'stl') {
       const meshResult = await exportMeshOutput({
         parts: controller.scene.parts,

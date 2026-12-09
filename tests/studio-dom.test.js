@@ -119,7 +119,7 @@ test('mounting Studio builds the three zones, the styles and the first frame', t
   assert.equal(ui.dom.document.head.querySelectorAll('style').length, 1);
   assert.ok(ui.dom.document.getElementById('crucible-studio-styles').textContent.length > 100);
   assert.deepEqual(ui.rowLabels(), ['ground', 'hero', 'orb']);
-  assert.equal(ui.root.querySelector('.crucible-studio-filepill').textContent, 'untitled.scene.json');
+  assert.equal(ui.root.querySelector('.crucible-studio-filepill').textContent, 'untitled.cru');
   assert.equal(ui.root.querySelector('.crucible-studio-filepill').dataset.dirty, 'false');
   assert.equal(ui.root.querySelector('.crucible-studio-watch-pill').hidden, true);
   assert.equal(ui.studio.dirty, false);
@@ -1433,7 +1433,7 @@ test('the Recipe JSON dialog shows the recipe, applies edits and reports bad JSO
 test('Save downloads the recipe in the browser and clears the unsaved mark', async testContext => {
   const changes = [];
   const ui = mountStudio(testContext, { onDirtyChange: change => changes.push(change) });
-  assert.deepEqual(changes.at(-1), { filePath: null, fileName: 'untitled.scene.json', dirty: false });
+  assert.deepEqual(changes.at(-1), { filePath: null, fileName: 'untitled.cru', dirty: false });
   ui.controller.updateNodeTransform('hero', { translation: [1, 0.5, 0] });
   assert.equal(changes.at(-1).dirty, true);
   const filePill = ui.root.querySelector('.crucible-studio-filepill');
@@ -1441,11 +1441,11 @@ test('Save downloads the recipe in the browser and clears the unsaved mark', asy
 
   byText(ui.root.querySelector('#crucible-studio-pop-new'), 'Save').click();
   await ui.dom.settle();
-  assert.equal(ui.status(), 'Downloaded untitled.scene.json');
+  assert.equal(ui.status(), 'Downloaded untitled.cru');
   assert.equal(filePill.dataset.dirty, 'false');
   assert.equal(changes.at(-1).dirty, false);
   const [download] = ui.dom.document.downloads;
-  assert.equal(download.filename, 'untitled.scene.json');
+  assert.equal(download.filename, 'untitled.cru');
   assert.equal(download.blob.type, 'application/json');
   const saved = JSON.parse(await download.blob.text());
   assert.deepEqual(saved.nodes.find(node => node.id === 'hero').translation, [1, 0.5, 0]);
@@ -1482,7 +1482,7 @@ test('a click on the scene name edits its name part in place and keeps the type 
   const input = editor.querySelector('input');
   assert.equal(input.value, 'untitled');
   assert.equal(input.getAttribute('aria-label'), 'Rename scene');
-  assert.equal(editor.querySelector('.crucible-studio-name-suffix').textContent, '.scene.json');
+  assert.equal(editor.querySelector('.crucible-studio-name-suffix').textContent, '.cru');
   assert.equal(input.selected, true);
 
   input.value = 'lounge.glb';
@@ -1490,13 +1490,13 @@ test('a click on the scene name edits its name part in place and keeps the type 
   dispatch(input, 'keydown', { key: 'Enter' });
   await ui.dom.settle();
   assert.equal(sceneNameEditor(ui), null);
-  assert.equal(filePill.textContent, 'lounge.scene.json', 'the typed type is dropped and the original type stays');
+  assert.equal(filePill.textContent, 'lounge.cru', 'the typed type is dropped and the original type stays');
   assert.equal(filePill.dataset.dirty, 'false', 'the name is not part of the recipe, so a rename is not a change of the scene');
   assert.equal(ui.status(), 'Renamed. Saved under this name next time.');
   assert.notEqual(ui.root.querySelector('.crucible-studio-status svg'), null, 'the toast starts with a mark');
   byText(ui.root.querySelector('#crucible-studio-pop-new'), 'Save').click();
   await ui.dom.settle();
-  assert.equal(ui.dom.document.downloads.at(-1).filename, 'lounge.scene.json');
+  assert.equal(ui.dom.document.downloads.at(-1).filename, 'lounge.cru');
 });
 
 test('the scene name editor refuses bad names in place and Escape restores the old name (#3344)', async testContext => {
@@ -1507,13 +1507,13 @@ test('the scene name editor refuses bad names in place and Escape restores the o
     const editor = sceneNameEditor(ui);
     assert.notEqual(editor, null, `${JSON.stringify(bad)} keeps the editor open`);
     assert.equal(editor.querySelector('.crucible-studio-name-error').hidden, false);
-    assert.equal(filePill.textContent, 'untitled.scene.json');
+    assert.equal(filePill.textContent, 'untitled.cru');
     dispatch(editor.querySelector('input'), 'keydown', { key: 'Escape' });
     assert.equal(sceneNameEditor(ui), null);
-    assert.equal(filePill.textContent, 'untitled.scene.json');
+    assert.equal(filePill.textContent, 'untitled.cru');
   }
   await renameSceneTo(ui, 'changed', 'Escape');
-  assert.equal(filePill.textContent, 'untitled.scene.json', 'Escape cancels a valid name too');
+  assert.equal(filePill.textContent, 'untitled.cru', 'Escape cancels a valid name too');
 });
 
 test('a click away keeps a valid scene name and drops an invalid one (#3344)', async testContext => {
@@ -1526,14 +1526,14 @@ test('a click away keeps a valid scene name and drops an invalid one (#3344)', a
   dispatch(input, 'blur');
   await ui.dom.settle();
   assert.equal(sceneNameEditor(ui), null);
-  assert.equal(filePill.textContent, 'untitled.scene.json');
+  assert.equal(filePill.textContent, 'untitled.cru');
   filePill.click();
   input = sceneNameEditor(ui).querySelector('input');
   input.value = 'kept';
   dispatch(input, 'input');
   dispatch(input, 'blur');
   await ui.dom.settle();
-  assert.equal(filePill.textContent, 'kept.scene.json');
+  assert.equal(filePill.textContent, 'kept.cru');
 });
 
 test('studio shortcuts do not fire while a name is typed (#3344)', testContext => {
@@ -1778,7 +1778,7 @@ test('only a known type or the extension the host gave is the fixed type: "Scene
   const named = mountStudio(testContext, { fileName: 'Scene 1.5' });
   named.root.querySelector('.crucible-studio-filepill').click();
   assert.equal(sceneNameEditor(named).querySelector('input').value, 'Scene 1.5', 'no file behind the name: the dot belongs to it');
-  assert.equal(sceneNameEditor(named).querySelector('.crucible-studio-name-suffix').textContent, '.scene.json');
+  assert.equal(sceneNameEditor(named).querySelector('.crucible-studio-name-suffix').textContent, '.cru');
   dispatch(sceneNameEditor(named).querySelector('input'), 'keydown', { key: 'Escape' });
   const ui = mountStudio(testContext);
   ui.studio.setFileContext({ fileName: 'notes.txt' });
@@ -1946,7 +1946,7 @@ test('Save, Save as and Open go through the desktop shell when there is one', as
   byText(ui.root.querySelector('#crucible-studio-pop-new'), 'Save').click();
   await ui.dom.settle();
   assert.equal(desktop.calls[0].name, 'saveFileAs');
-  assert.equal(desktop.calls[0].argument.suggestedName, 'untitled.scene.json');
+  assert.equal(desktop.calls[0].argument.suggestedName, 'untitled.cru');
   assert.deepEqual(JSON.parse(desktop.calls[0].argument.text), ui.studio.exportRecipe());
   assert.equal(ui.status(), 'Saved saved.scene.json');
   assert.equal(ui.root.querySelector('.crucible-studio-filepill').textContent, 'saved.scene.json');
@@ -2104,7 +2104,7 @@ test('the New scene menu replaces the scene with a template and resets the file'
   await ui.dom.settle();
   byText(ui.root.querySelector('.crucible-studio-confirm-dialog'), 'Discard').click();
   await ui.dom.settle();
-  assert.equal(filePill.textContent, `${templateKey}.scene.json`);
+  assert.equal(filePill.textContent, `${templateKey}.cru`);
   assert.equal(filePill.dataset.dirty, 'false');
   assert.equal(ui.status(), `New ${spec.label}`);
   assert.equal(ui.studio.exportRecipe().nodes.some(node => node.id === 'hero'), false);
@@ -2116,7 +2116,7 @@ test('Copy a prompt for the agent uses the clipboard and falls back to the recip
   byText(ui.root, 'Copy a prompt for the agent').click();
   await ui.dom.settle();
   assert.equal(ui.dom.clipboardTexts.length, 1);
-  assert.match(ui.dom.clipboardTexts[0], /Edit Crucible scene "untitled.scene.json" \(format crucible.scene v1, currently at revision \d+, selected node: orb\)/);
+  assert.match(ui.dom.clipboardTexts[0], /Edit Crucible scene "untitled.cru" \(format crucible.scene v1, currently at revision \d+, selected node: orb\)/);
   assert.equal(ui.status(), 'Copied AI prompt to clipboard');
   assert.equal(ui.root.querySelector('#crucible-studio-pop-sync').popoverOpen, false);
 
@@ -5180,7 +5180,7 @@ test('Discard drops the draft, and a draft equal to the opened scene is not offe
   assert.equal(storage.entries.has(DRAFT_KEY), false);
   second.studio.dispose();
 
-  storage.setItem(DRAFT_KEY, JSON.stringify({ fileName: 'untitled.scene.json', recipe: openedRecipe }));
+  storage.setItem(DRAFT_KEY, JSON.stringify({ fileName: 'untitled.cru', recipe: openedRecipe }));
   const third = mountStudio(testContext, { preferenceStorage: storage, sharedDom: first.dom });
   await third.studio.ready;
   assert.equal(third.root.querySelector('.crucible-studio-draft').hidden, true);
