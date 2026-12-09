@@ -214,10 +214,10 @@ export function createBakeJobStarter({ controller, announce, announceError, desk
       }
       const highGeometry = kind === 'normal' ? highGeometryForNormalBake(controller, parts, targetPart) : undefined;
       const result = await runMeshMapBakeJob({ kind, geometry, highGeometry, options, signal, onProgress });
-      const fileName = await saveMeshMap({ result, kind, partName: targetPart.name, desktop, triggerBlobDownload });
       if (kind === 'normal' && isFlatNormalMap(result.map.data)) {
         throw new Error('The normal bake found no detail: the detailed mesh is out of reach of the low-poly mesh. Move the two meshes so they overlap, then bake again.');
       }
+      const fileName = await saveMeshMap({ result, kind, partName: targetPart.name, desktop, triggerBlobDownload });
       const baked = `Baked ${kind} map (${result.width}x${result.height})`;
       const summary = fileName ? `${baked}, saved as ${fileName}` : baked;
       announce(summary);

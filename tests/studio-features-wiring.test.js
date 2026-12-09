@@ -300,6 +300,21 @@ test('a normal bake takes its detail from the other selected mesh, refuses one m
   assert.equal(errors.length, 1);
   assert.equal(downloads.length, 1);
 
+  const farRecipe = createTestRecipe();
+  farRecipe.geometries.push({ id: 'detail-geo', type: 'box', bevel: 0 });
+  farRecipe.nodes.push({ id: 'detail', geometry: 'detail-geo', material: 'clay', translation: [40, 0.5, 0] });
+  const farController = { scene: createAgentScene(farRecipe), selectedNodeId: 'box-1', selectedNodeIds: ['detail', 'box-1'] };
+  const startFarBake = createBakeJobStarter({ controller: farController, announce: () => {}, announceError: message => errors.push(message), triggerBlobDownload: () => assert.fail('a flat map is not saved') });
+  await assert.rejects(() => startFarBake(job), /found no detail.*overlap/);
+
+  const flatRecipe = createTestRecipe();
+  flatRecipe.geometries.push({ id: 'detail-geo', type: 'box', bevel: 0 });
+  flatRecipe.nodes.push({ id: 'detail', geometry: 'detail-geo', material: 'clay' });
+  flatRecipe.nodes[0].scale = [1, 0, 1];
+  const flatController = { scene: createAgentScene(flatRecipe), selectedNodeId: 'box-1', selectedNodeIds: ['detail', 'box-1'] };
+  const startFlatBake = createBakeJobStarter({ controller: flatController, announce: () => {}, announceError: message => errors.push(message) });
+  await assert.rejects(() => startFlatBake(job), /zero scale/);
+
   const saved = [];
   const desktop = { savePng: async request => { saved.push(request); return { fileName: request.suggestedName }; } };
   const startDesktopBake = createBakeJobStarter({ controller, announce: () => {}, announceError: () => {}, desktop, triggerBlobDownload: () => assert.fail('the desktop app saves through its own dialog') });
