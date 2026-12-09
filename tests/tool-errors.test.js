@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createAgentScene } from '../src/agent-scene.js';
 import { sessionProblem } from '../src/agent-errors.js';
-import { ARGUMENT_LIMITS, argumentLimitProblem, readableErrorMessage, withoutHomeFolder } from '../scripts/mcp-server.mjs';
+import { ARGUMENT_LIMITS, OPEN_FIELD_LIMITS, argumentLimitProblem, openRecord, openValue, readableErrorMessage, withoutHomeFolder } from '../scripts/mcp-server.mjs';
 
 function baseRecipe() {
   return {
@@ -140,4 +140,35 @@ test('tool arguments are bounded in depth, value count and text before any scene
   assert.match(argumentLimitProblem({ materialGraph: { note: 'x'.repeat(200) } }, { depth: 8, values: 20, textCharacters: 100 }), /more than 100 characters of text\. Put large data in a file under --assets/);
   assert.match(argumentLimitProblem({ ['k'.repeat(200)]: 1 }, { depth: 8, values: 20, textCharacters: 100 }), /characters of text/, 'key names count as text');
   assert.equal(argumentLimitProblem(undefined), null);
+});
+
+test('an open JSON field has its own bound in the schema, tighter than the bound on the whole call', () => {
+  assert.ok(OPEN_FIELD_LIMITS.depth < ARGUMENT_LIMITS.depth);
+  assert.ok(OPEN_FIELD_LIMITS.values < ARGUMENT_LIMITS.values);
+  assert.ok(OPEN_FIELD_LIMITS.textCharacters < ARGUMENT_LIMITS.textCharacters);
+  assert.equal(openRecord.safeParse({ type: 'physical', sunElevation: 30, layers: [{ name: 'a' }] }).success, true);
+  assert.equal(openValue.safeParse([1, 2, { any: 'shape' }]).success, true);
+  assert.equal(openValue.safeParse(undefined).success, true);
+
+  let nested = {};
+  for (let level = 0; level < OPEN_FIELD_LIMITS.depth + 1; level += 1) {
+    nested = { child: nested };
+  }
+  const tooDeep = openRecord.safeParse(nested);
+  assert.equal(tooDeep.success, false);
+  assert.match(tooDeep.error.issues[0].message, /This field nests deeper than 32 levels\. Flatten the nesting/);
+
+  const tooMany = openValue.safeParse(Array.from({ length: OPEN_FIELD_LIMITS.values + 1 }, () => 0));
+  assert.equal(tooMany.success, false);
+  assert.match(tooMany.error.issues[0].message, /This field holds more than 250000 values/);
+
+  const tooMuchText = openRecord.safeParse({ note: 'x'.repeat(OPEN_FIELD_LIMITS.textCharacters + 1) });
+  assert.equal(tooMuchText.success, false);
+  assert.match(tooMuchText.error.issues[0].message, /This field holds more than 4194304 characters of text/);
+});
+
+test('the bound on open fields does not change the JSON schema a client reads', async () => {
+  const z = await import('zod/v4');
+  assert.deepEqual(z.toJSONSchema(openRecord), z.toJSONSchema(z.record(z.string(), z.unknown())));
+  assert.deepEqual(z.toJSONSchema(openValue), z.toJSONSchema(z.unknown()));
 });
