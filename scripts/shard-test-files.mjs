@@ -16,9 +16,9 @@
 //   node scripts/shard-test-files.mjs --merge-timings <files>
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 
 const rootDirectory = join(import.meta.dirname, '..');
 const timingsPath = join(rootDirectory, 'config', 'test-timings.json');
@@ -72,6 +72,7 @@ export function mergeTimings(paths, destination = timingsPath) {
   const measurements = new Map();
   for (const path of paths) {
     for (const [name, milliseconds] of Object.entries(JSON.parse(readFileSync(path, 'utf8')))) {
+      if (!name.endsWith('.test.js')) continue;
       measurements.set(name, [...(measurements.get(name) ?? []), milliseconds]);
     }
   }
@@ -80,6 +81,66 @@ export function mergeTimings(paths, destination = timingsPath) {
   );
   writeFileSync(destination, `${JSON.stringify(sorted, null, 2)}\n`);
   console.log(`Wrote ${Object.keys(sorted).length} timings to test-timings.json`);
+}
+
+function shardLabel(path) {
+  const match = /timings-(\d+)\.json$/.exec(basename(path));
+  return match ? Number(match[1]) : basename(path);
+}
+
+export function summarizeShardTimings(timingPaths, { imbalanceThreshold = 1.35, slowFileMs = 160000 } = {}) {
+  if (timingPaths.length === 0) throw new Error('--summary needs at least one timings-*.json file.');
+  const shards = [];
+  const allFiles = [];
+  for (const path of timingPaths) {
+    const shard = shardLabel(path);
+    const data = JSON.parse(readFileSync(path, 'utf8'));
+    let totalMs = 0;
+    let fileCount = 0;
+    for (const [file, ms] of Object.entries(data)) {
+      if (!file.endsWith('.test.js') || !Number.isFinite(ms)) continue;
+      totalMs += ms;
+      fileCount += 1;
+      allFiles.push({ file, shard, ms });
+    }
+    shards.push({ shard, totalMs, fileCount });
+  }
+  shards.sort((a, b) => (typeof a.shard === 'number' && typeof b.shard === 'number' ? a.shard - b.shard : String(a.shard).localeCompare(String(b.shard))));
+  allFiles.sort((a, b) => b.ms - a.ms || a.file.localeCompare(b.file));
+  const totals = shards.map(entry => entry.totalMs);
+  const minMs = Math.min(...totals);
+  const maxMs = Math.max(...totals);
+  const ratio = minMs > 0 ? maxMs / minMs : (maxMs > 0 ? Infinity : 1);
+  const topFiles = allFiles.slice(0, 5);
+  const warnings = [];
+  if (ratio > imbalanceThreshold) {
+    warnings.push(`Shard imbalance is ${ratio.toFixed(2)}x (max ${(maxMs / 1000).toFixed(1)} s vs min ${(minMs / 1000).toFixed(1)} s, threshold ${imbalanceThreshold.toFixed(2)}x).`);
+  }
+  if (topFiles[0] && topFiles[0].ms > slowFileMs) {
+    warnings.push(`Slowest test file \`${topFiles[0].file}\` took ${(topFiles[0].ms / 1000).toFixed(1)} s (over ${(slowFileMs / 1000).toFixed(0)} s); consider splitting it.`);
+  }
+  return { shards, minMs, maxMs, ratio, topFiles, warnings };
+}
+
+export function formatShardSummary(summary, { runId = '' } = {}) {
+  const { shards, minMs, maxMs, ratio, topFiles, warnings } = summary;
+  const lines = [
+    '### Test shard balance',
+    '',
+    `Max ${(maxMs / 1000).toFixed(1)} s, min ${(minMs / 1000).toFixed(1)} s (${ratio.toFixed(2)}x spread across ${shards.length} shard(s)).`,
+    '',
+    '| Test file | Shard | Duration |',
+    '| --- | ---: | ---: |',
+    ...topFiles.map(entry => `| \`${entry.file}\` | ${entry.shard} | ${(entry.ms / 1000).toFixed(1)} s |`),
+    '',
+  ];
+  if (warnings.length > 0) {
+    lines.push('> [!WARNING]');
+    for (const warning of warnings) lines.push(`> - ${warning}`);
+    lines.push(`> - Refresh timings with: \`node scripts/shard-test-files.mjs --from-run ${runId || '<run id>'}\``);
+    lines.push('');
+  }
+  return lines.join('\n');
 }
 
 function mergeTimingsFromRun(runId) {
@@ -103,6 +164,17 @@ if (process.argv[1] === import.meta.filename) {
     mergeTimings(arguments_.slice(1));
   } else if (arguments_[0] === '--from-run') {
     mergeTimingsFromRun(arguments_[1]);
+  } else if (arguments_[0] === '--summary') {
+    const folder = arguments_[1];
+    if (!folder) throw new Error('--summary needs a folder: node scripts/shard-test-files.mjs --summary <folder> [--run-id <id>]');
+    const runIdIndex = arguments_.indexOf('--run-id');
+    const runId = runIdIndex >= 0 ? (arguments_[runIdIndex + 1] ?? '') : '';
+    const timingsFiles = readdirSync(folder, { recursive: true })
+      .filter(name => /timings-\d+\.json$/.test(String(name)))
+      .map(name => join(folder, String(name)));
+    const markdown = formatShardSummary(summarizeShardTimings(timingsFiles), { runId });
+    console.log(markdown);
+    if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${markdown}\n`);
   } else {
     const untimed = arguments_.includes('--untimed=hash') ? 'hash' : 'estimate';
     const [shard, count] = arguments_.filter(argument => !argument.startsWith('--')).map(Number);

@@ -16,11 +16,19 @@ const GITHUB_FOLDER = /^\.github\//;
 const SKILLS_FOLDER = /^skills\//;
 const MARKDOWN_FILE = /\.md$/;
 
+const REPO_METADATA_FILES = new Set([
+  '.coderabbit.yaml',
+  '.github/CODEOWNERS',
+  '.github/dependabot.yml',
+  '.github/pull_request_template.md',
+]);
+
 // A path is low risk when no shipped runtime code, build input, workflow or dependency list depends on it.
 const LIGHT_PATH_RULES = [
   { name: 'docs', matches: path => path.startsWith('docs/') },
   { name: 'change notes', matches: path => path.startsWith('changes/') },
   { name: 'markdown outside skills', matches: path => MARKDOWN_FILE.test(path) && !SKILLS_FOLDER.test(path) && !GITHUB_FOLDER.test(path) },
+  { name: 'repo metadata', matches: path => REPO_METADATA_FILES.has(path) || path.startsWith('.github/ISSUE_TEMPLATE/') || path.startsWith('.github/DISCUSSION_TEMPLATE/') },
   { name: 'site pages', matches: path => path.startsWith('site/') },
   { name: 'Studio source', matches: path => /^src\/studio(-[^/]*)?\.(js|css)$/.test(path) },
   { name: 'Studio tests', matches: path => /^tests\/studio(-[^/]*)?\.test\.js$/.test(path) },
