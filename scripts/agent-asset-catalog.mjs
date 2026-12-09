@@ -278,11 +278,14 @@ const MESH_PARSERS = { obj: parseObj, stl: parseStl, ply: parsePly };
 function meshFileAsGlb(bytes, filename) {
   const extension = filename.slice(filename.lastIndexOf('.') + 1).toLowerCase();
   const name = filename.replace(/^.*[\\/]/, '').replace(/\.[^.]+$/, '');
+  let glb;
   try {
-    return Buffer.from(exportGlb(MESH_PARSERS[extension](bytes, { name })));
+    glb = Buffer.from(exportGlb(MESH_PARSERS[extension](bytes, { name })));
   } catch (error) {
     throw new SkippableCatalogFileError(`${filename}: ${error.message}`);
   }
+  if (glb.length > AGENT_ASSET_LIMITS.maxBytes) throw new SkippableCatalogFileError(`${filename}: converted to GLB the mesh reaches ${glb.length} bytes. ${assetBytesLimitMessage(glb.length)}`);
+  return glb;
 }
 
 export async function readCatalogFile(givenDirectory, filename, { enforceImageLimits = true, keepKtx2 = true } = {}) {
@@ -303,7 +306,8 @@ export async function readCatalogFile(givenDirectory, filename, { enforceImageLi
   try {
     const current = await handle.stat();
     if (current.isFile() && current.size > AGENT_ASSET_LIMITS.maxBytes) {
-      throw new RangeError(`${filename}: ${assetBytesLimitMessage(current.size)}`);
+      const message = `${filename}: ${assetBytesLimitMessage(current.size)}`;
+      throw /\.(obj|stl|ply)$/i.test(filename) ? new SkippableCatalogFileError(message) : new RangeError(message);
     }
     if (!current.isFile() || !sameFile(original, current) || current.size < 20 && !/\.(obj|stl|ply)$/i.test(filename)) {
       throw new Error('Asset changed during opening or is too small to be a GLB.');

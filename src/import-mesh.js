@@ -303,7 +303,9 @@ function parsePlyHeader(bytes) {
   const marker = new TextEncoder().encode('end_header');
   let end = -1;
   for (let offset = 0; offset + marker.length <= Math.min(bytes.length, 1 << 20); offset++) {
-    if (marker.every((byte, step) => bytes[offset + step] === byte)) {
+    const startsLine = offset === 0 || bytes[offset - 1] === 10 || bytes[offset - 1] === 13;
+    const endsLine = offset + marker.length === bytes.length || bytes[offset + marker.length] === 10 || bytes[offset + marker.length] === 13;
+    if (startsLine && endsLine && marker.every((byte, step) => bytes[offset + step] === byte)) {
       end = offset;
       break;
     }

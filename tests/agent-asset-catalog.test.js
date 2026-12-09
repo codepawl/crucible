@@ -10,7 +10,7 @@ import { exportGlb } from '../src/export.js';
 import { exportObj, exportPly, exportStl } from '../src/export-mesh.js';
 import { parseStl } from '../src/import-mesh.js';
 import { createAgentAssetCatalog, readCatalogFile } from '../scripts/agent-asset-catalog.mjs';
-import { AGENT_ASSET_LIMITS, agentAssetDecodeOptions, withCatalogLimitAdvice } from '../src/agent-asset-limits.js';
+import { AGENT_ASSET_LIMITS, agentAssetDecodeOptions, configureAssetByteLimit, resetAssetByteLimit, withCatalogLimitAdvice } from '../src/agent-asset-limits.js';
 import { GLTF_CAPABILITIES, parseGltf } from '../src/gltf.js';
 import { createClips } from '../src/gltf-animation.js';
 
@@ -429,4 +429,20 @@ test('OBJ, STL and PLY files list as GLB assets and read back as GLB bytes, with
   assert.deepEqual(withBroken.skipped.map(entry => entry.name), ['broken.obj', 'empty.stl', 'scan.ply']);
   assert.match(withBroken.skipped[0].reason, /^broken\.obj: OBJ line 4: vertex index "9"/);
   await assert.rejects(readCatalogFile(directory, 'broken.obj'), /broken\.obj: OBJ line 4: vertex index "9"/);
+});
+
+test('a mesh file over the byte limit, or one whose converted GLB is over it, is skipped with the reason while the other files list', async context => {
+  const { directory } = await fixture(context);
+  context.after(resetAssetByteLimit);
+  configureAssetByteLimit(1024 * 1024);
+  const vertexLines = Array.from({ length: 45000 }, (_, index) => `v ${index} 0 0`).join('\n');
+  const faceLines = Array.from({ length: 15000 }, (_, index) => `f ${index * 3 + 1} ${index * 3 + 2} ${index * 3 + 3}`).join('\n');
+  await writeFile(join(directory, 'dense.obj'), `${vertexLines}\n${faceLines}\n`);
+  await writeFile(join(directory, 'huge.stl'), Buffer.alloc(1024 * 1024 + 1));
+  const listing = (await createAgentAssetCatalog(directory)).list();
+  assert.deepEqual(listing.assets.map(asset => asset.name), ['cube.glb']);
+  assert.deepEqual(listing.skipped.map(entry => entry.name), ['dense.obj', 'huge.stl']);
+  assert.match(listing.skipped[0].reason, /^dense\.obj: converted to GLB the mesh reaches \d+ bytes/);
+  assert.match(listing.skipped[1].reason, /^huge\.stl: /);
+  await assert.rejects(readCatalogFile(directory, 'huge.stl'), /huge\.stl: /);
 });
