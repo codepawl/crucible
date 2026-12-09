@@ -35,6 +35,166 @@
   cursor: pointer;
 }
 .site .showcase-frame .showcase-reset:hover { background: #17161ad9; }
+.showcase-atmosphere {
+  position: absolute;
+  z-index: 2;
+  right: 16px;
+  bottom: 16px;
+  max-width: calc(100% - 32px);
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: flex-end;
+  gap: 8px;
+}
+.showcase-atmosphere-toggle {
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 6px 14px;
+  border-radius: var(--round);
+  background: var(--showcase-chip-bg, #17161aa6);
+  color: var(--showcase-chip-text, #fefefd);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  user-select: none;
+  -webkit-backdrop-filter: blur(14px) saturate(1.4);
+  backdrop-filter: blur(14px) saturate(1.4);
+}
+.showcase-atmosphere-toggle::-webkit-details-marker { display: none; }
+.showcase-atmosphere-toggle:hover,
+.showcase-atmosphere[open] > .showcase-atmosphere-toggle { background: var(--showcase-chip-hover, #17161ad9); }
+.showcase-atmosphere-toggle:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.showcase-atmosphere-panel {
+  width: min(296px, calc(100vw - 48px));
+  padding: 14px 16px;
+  display: grid;
+  gap: 12px;
+  border-radius: var(--panel-radius);
+  background: var(--showcase-panel-bg, #17161ae0);
+  color: var(--showcase-chip-text, #fefefd);
+  font-size: 13px;
+  -webkit-backdrop-filter: blur(16px) saturate(1.4);
+  backdrop-filter: blur(16px) saturate(1.4);
+}
+.atmosphere-field { display: grid; gap: 4px; }
+.atmosphere-field-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.atmosphere-field label,
+.atmosphere-label { font-size: 12px; font-weight: 600; opacity: .9; }
+.atmosphere-field output { font-size: 12px; font-variant-numeric: tabular-nums; opacity: .8; }
+.atmosphere-weather { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 2px; }
+.site .showcase-atmosphere .atmosphere-weather button {
+  min-height: 30px;
+  padding: 4px 10px;
+  border: 1px solid rgba(254, 254, 253, .22);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--showcase-chip-text, #fefefd);
+  font-size: 12px;
+  cursor: pointer;
+}
+.site .showcase-atmosphere .atmosphere-weather button:hover:not(:disabled) {
+  background: rgba(254, 254, 253, .14);
+}
+.site .showcase-atmosphere .atmosphere-weather button[aria-pressed=true],
+.site .showcase-atmosphere .atmosphere-weather button[aria-pressed=true]:hover:not(:disabled),
+.site .showcase-atmosphere .atmosphere-weather button[aria-pressed=true]:focus-visible {
+  background: var(--showcase-chip-text, #fefefd);
+  color: var(--showcase-ink, #17161a);
+  border-color: transparent;
+  font-weight: 600;
+}
+.atmosphere-field select {
+  appearance: none;
+  min-height: 32px;
+  padding: 4px 32px 4px 10px;
+  border: 1px solid rgba(254, 254, 253, .24);
+  border-radius: var(--radius);
+  background: rgba(254, 254, 253, .08) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23fefefd' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 10px center;
+  color: var(--showcase-chip-text, #fefefd);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.atmosphere-field select option { color: CanvasText; background: Canvas; }
+.atmosphere-actions { display: flex; justify-content: flex-end; }
+.site .atmosphere-reset {
+  min-height: 28px;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: var(--radius);
+  background: rgba(254, 254, 253, .1);
+  color: var(--showcase-chip-text, #fefefd);
+  font-size: 12px;
+  cursor: pointer;
+}
+.site .atmosphere-reset:hover { background: rgba(254, 254, 253, .18); }
+.showcase-atmosphere-panel input[type="range"] {
+  --slider-track-size: 4px;
+  --slider-thumb-size: 16px;
+  --slider-track-radius: 999px;
+  --slider-thumb-radius: 50%;
+  --slider-track-color: rgba(254, 254, 253, .24);
+  --slider-fill-color: var(--showcase-chip-text, #fefefd);
+  --slider-thumb-color: var(--showcase-chip-text, #fefefd);
+  --attr-min: attr(min type(<number>), 0);
+  --attr-max: attr(max type(<number>), 100);
+  --control-value: attr(value type(<number>), 50);
+  --slider-progress: calc(progress(var(--control-value), var(--attr-min), var(--attr-max)) * 100%);
+  appearance: none;
+  inline-size: 100%;
+  block-size: 2rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+@supports not (opacity: progress(1, 0, 100)) {
+  .showcase-atmosphere-panel input[type="range"] {
+    --slider-progress: calc((var(--control-value) - var(--attr-min)) / (var(--attr-max) - var(--attr-min)) * 100%);
+  }
+}
+.showcase-atmosphere-panel input[type="range"]::-webkit-slider-runnable-track {
+  block-size: var(--slider-track-size);
+  border: 0;
+  border-radius: var(--slider-track-radius);
+  background: linear-gradient(to right, var(--slider-fill-color) var(--slider-progress), var(--slider-track-color) var(--slider-progress));
+}
+.showcase-atmosphere-panel input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  inline-size: var(--slider-thumb-size);
+  block-size: var(--slider-thumb-size);
+  margin-block-start: calc((var(--slider-track-size) - var(--slider-thumb-size)) / 2);
+  border: 0;
+  border-radius: var(--slider-thumb-radius);
+  background: var(--slider-thumb-color);
+}
+.showcase-atmosphere-panel input[type="range"]::-moz-range-track {
+  block-size: var(--slider-track-size);
+  border: 0;
+  border-radius: var(--slider-track-radius);
+  background: var(--slider-track-color);
+}
+.showcase-atmosphere-panel input[type="range"]::-moz-range-progress {
+  block-size: var(--slider-track-size);
+  border-radius: var(--slider-track-radius);
+  background: var(--slider-fill-color);
+}
+.showcase-atmosphere-panel input[type="range"]::-moz-range-thumb {
+  inline-size: var(--slider-thumb-size);
+  block-size: var(--slider-thumb-size);
+  border: 0;
+  border-radius: var(--slider-thumb-radius);
+  background: var(--slider-thumb-color);
+}
+.showcase-atmosphere-panel input[type="range"]:focus-visible {
+  outline: 2px solid var(--slider-fill-color);
+  outline-offset: 2px;
+}
 .showcase-frame[data-loading=true] #showcase-viewport { opacity: .45; }
 
 /* The loading and error chip: glass, centred over the canvas. */
