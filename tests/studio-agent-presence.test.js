@@ -8,11 +8,12 @@ function makeFakeDocument({ travelToken = '360ms', easingToken = 'cubic-bezier(0
       dataset: {},
       style: { setProperty(name, value) { this[name] = value; } },
       children: [],
+      attributes: {},
       glides: [],
       glideTransform: 'none',
-      setAttribute() {},
-      append() {},
-      set textContent(value) {},
+      setAttribute(name, value) { this.attributes[name] = value; },
+      append(...nodes) { this.children.push(...nodes); },
+      set textContent(value) { this._textContent = value; },
       animate(keyframes, options) {
         const glide = {
           keyframes,
@@ -392,3 +393,23 @@ test('under reduced motion the pointer appears and disappears in place', () => w
   assert.equal(presence.element.glides.length, 0);
   presence.dispose();
 }));
+
+test('pointer builds a crisp 24x24 collaborator cursor icon and validates show inputs (#3788)', () => {
+  const presence = makePresence({ hero: [100, 200] });
+  const pointer = presence.element;
+  assert.equal(pointer.className, 'crucible-studio-agent-cursor');
+  assert.equal(pointer.attributes['aria-hidden'], 'true');
+  const [icon, nameTag] = pointer.children;
+  assert.equal(icon.attributes.viewBox, '0 0 24 24');
+  assert.equal(icon.attributes['aria-hidden'], 'true');
+  assert.equal(icon.children.length, 1);
+  assert.equal(icon.children[0].attributes.d, 'M4.5 2.5L4.5 18.8L8.9 14.8L12.1 21.2L14.5 20L11.4 13.7L17.6 13.5Z');
+  assert.equal(nameTag.className, 'crucible-studio-agent-name');
+  assert.equal(presence.place(), null);
+  assert.equal(presence.color, AGENT_COLORS[0]);
+  assert.throws(() => presence.show({ name: 'Claude', nodeIds: 'hero' }), /nodeIds must be an array/);
+  assert.throws(() => presence.show({ name: 'Claude', nodeIds: [''] }), /nodeIds must be an array/);
+  assert.equal(presence.show({ name: 'Claude', nodeIds: [] }), 0);
+  assert.equal(pointer.hidden, true);
+  presence.dispose();
+});

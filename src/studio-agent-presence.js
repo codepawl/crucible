@@ -107,10 +107,10 @@ function centreOf(points) {
 
 function createPointerIcon(documentReference) {
   const icon = documentReference.createElementNS(SVG_NAMESPACE, 'svg');
-  icon.setAttribute('viewBox', '0 0 16 16');
+  icon.setAttribute('viewBox', '0 0 24 24');
   icon.setAttribute('aria-hidden', 'true');
   const arrow = documentReference.createElementNS(SVG_NAMESPACE, 'path');
-  arrow.setAttribute('d', 'M2 2 14.6 5.4 9.4 9.4 5.4 14.6Z');
+  arrow.setAttribute('d', 'M4.5 2.5L4.5 18.8L8.9 14.8L12.1 21.2L14.5 20L11.4 13.7L17.6 13.5Z');
   icon.append(arrow);
   return icon;
 }
