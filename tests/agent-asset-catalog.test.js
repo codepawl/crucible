@@ -7,6 +7,8 @@ import { join, dirname } from 'node:path';
 import { mat4 } from 'gl-matrix';
 import { box } from '../src/geometry.js';
 import { exportGlb } from '../src/export.js';
+import { exportObj, exportPly, exportStl } from '../src/export-mesh.js';
+import { parseStl } from '../src/import-mesh.js';
 import { createAgentAssetCatalog, readCatalogFile } from '../scripts/agent-asset-catalog.mjs';
 import { AGENT_ASSET_LIMITS, agentAssetDecodeOptions, withCatalogLimitAdvice } from '../src/agent-asset-limits.js';
 import { GLTF_CAPABILITIES, parseGltf } from '../src/gltf.js';
@@ -401,4 +403,25 @@ test('a catalog folder reached through a link reads its files, on any platform',
   const direct = await readCatalogFile(directory, 'boat-fishing-small.glb');
   const throughLink = await readCatalogFile(linked, 'boat-fishing-small.glb');
   assert.deepEqual(throughLink.bytes, direct.bytes);
+});
+
+test('OBJ, STL and PLY files list as GLB assets and read back as GLB bytes, with a PLY point cloud skipped and a bad OBJ named by line', async context => {
+  const { directory } = await fixture(context);
+  const parts = [{ name: 'Cube', geometry: box(0), matrix: mat4.create(), material: { color: [0.2, 0.5, 0.7], roughness: 0.5, metallic: 0 } }];
+  await writeFile(join(directory, 'crate.obj'), exportObj(parts).obj);
+  await writeFile(join(directory, 'crate.stl'), Buffer.from(exportStl(parts)));
+  await writeFile(join(directory, 'crate.ply'), Buffer.from(exportPly(parts)));
+  await writeFile(join(directory, 'scan.ply'), 'ply\nformat ascii 1.0\nelement vertex 1\nproperty float x\nproperty float y\nproperty float z\nend_header\n0 0 0\n');
+  const catalog = await createAgentAssetCatalog(directory);
+  const listing = catalog.list();
+  assert.deepEqual(listing.assets.map(asset => asset.name), ['crate.obj', 'crate.ply', 'crate.stl', 'cube.glb']);
+  assert.ok(listing.assets.every(asset => asset.kind === 'glb'));
+  assert.equal(listing.skipped.length, 1);
+  assert.match(listing.skipped[0].reason, /^scan\.ply: PLY file has no "element face"/);
+  const stl = listing.assets.find(asset => asset.name === 'crate.stl');
+  const bytes = await catalog.read(stl.assetId);
+  assert.equal(bytes.readUInt32LE(0), 0x46546c67);
+  assert.deepEqual(bytes, Buffer.from(exportGlb(parseStl(await readFile(join(directory, 'crate.stl')), { name: 'crate' }))));
+  await writeFile(join(directory, 'broken.obj'), 'v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 9\n');
+  await assert.rejects(createAgentAssetCatalog(directory), /broken\.obj: OBJ line 4: vertex index "9"/);
 });

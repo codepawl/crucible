@@ -1,0 +1,1 @@
+- `.obj`, `.stl` and `.ply` files in the asset folder list in `scene_asset_catalog` as GLB assets, and the import-mesh addon reads them into parts for `exportGlb` (#3843)

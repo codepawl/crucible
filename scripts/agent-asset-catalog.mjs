@@ -4,6 +4,8 @@ import { open, readdir, realpath, lstat } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 
 import { bvhToGlb } from '../src/bvh-gltf.js';
+import { parseObj, parsePly, parseStl } from '../src/import-mesh.js';
+import { exportGlb } from '../src/export.js';
 import { clipDisplayName } from '../src/clip-name.js';
 import { ASSET_PLACEMENT_LIMITS } from '../src/agent-scene-assets.js';
 import { AGENT_ASSET_LIMITS, assetBytesLimitMessage } from '../src/agent-asset-limits.js';
@@ -267,6 +269,23 @@ function bvhFileAsGlb(bytes, filename) {
   }
 }
 
+const MESH_PARSERS = { obj: parseObj, stl: parseStl, ply: parsePly };
+
+/**
+ * An .obj, .stl or .ply mesh file as the bytes of a GLB (src/import-mesh.js), in meters with Y up, so the catalog stores, hashes and serves it
+ * like any GLB. A syntax error stops the catalog with the line it names; a file over a mesh limit, or a PLY without faces, is skipped with the reason.
+ */
+function meshFileAsGlb(bytes, filename) {
+  const extension = filename.slice(filename.lastIndexOf('.') + 1).toLowerCase();
+  const name = filename.replace(/^.*[\\/]/, '').replace(/\.[^.]+$/, '');
+  try {
+    return Buffer.from(exportGlb(MESH_PARSERS[extension](bytes, { name })));
+  } catch (error) {
+    if (error instanceof RangeError) throw new SkippableCatalogFileError(`${filename}: ${error.message}`);
+    throw new error.constructor(`${filename}: ${error.message}`);
+  }
+}
+
 export async function readCatalogFile(givenDirectory, filename, { enforceImageLimits = true, keepKtx2 = true } = {}) {
   // The folder itself may sit behind a link (the macOS temp folder does), so files are compared with where the
   // folder really is. A link inside the folder still moves a file away from that place and is refused.
@@ -307,10 +326,11 @@ export async function readCatalogFile(givenDirectory, filename, { enforceImageLi
     // The header gives the size, so an oversized frame is refused here, before the preview page decodes its pixels.
     const imageProblem = imageFormat && enforceImageLimits ? imageLimitProblem(bytes, filename, TEXTURE_SEQUENCE_LIMITS, 'Resize it before adding it to the --assets or --packs folder.') : null;
     if (imageProblem) throw new SkippableCatalogFileError(imageProblem);
-    if (!imageFormat && !lookKind && !/\.(glb|bvh)$/i.test(filename)) throw new Error('Catalog files must be GLB, BVH, PNG, JPEG, WebP, HDR or CUBE, with a matching extension.');
+    if (!imageFormat && !lookKind && !/\.(glb|bvh|obj|stl|ply)$/i.test(filename)) throw new Error('Catalog files must be GLB, BVH, OBJ, STL, PLY, PNG, JPEG, WebP, HDR or CUBE, with a matching extension.');
     let document = null;
     if (!imageFormat && !lookKind) {
       if (/\.bvh$/i.test(filename)) bytes = bvhFileAsGlb(bytes, filename);
+      if (/\.(obj|stl|ply)$/i.test(filename)) bytes = meshFileAsGlb(bytes, filename);
       const parsed = selfContainedGlb(bytes);
       document = parsed.document;
       if (document.images?.some(image => Object.hasOwn(image, 'uri'))) {
@@ -500,7 +520,7 @@ export async function fingerprintAssetDirectory(root) {
     // An unreadable folder has no fingerprint; building the catalog reports the real error with its own advice.
     return 'unreadable';
   }
-  const names = listing.filter(entry => /\.(glb|bvh|png|jpe?g|webp|hdr|cube)$/i.test(entry.name)).map(entry => entry.name).sort();
+  const names = listing.filter(entry => /\.(glb|bvh|obj|stl|ply|png|jpe?g|webp|hdr|cube)$/i.test(entry.name)).map(entry => entry.name).sort();
   const parts = [`${names.length}`];
   for (const name of names.slice(0, MAXIMUM_ASSETS + TEXTURE_SEQUENCE_LIMITS.maxFrames + 1)) {
     const status = await lstat(join(directory, name)).catch(() => null);
@@ -545,7 +565,7 @@ export async function createAgentAssetCatalog(root, packFiles = [], { keepKtx2 =
       throw new TypeError('Asset root must be a directory.');
     }
     const files = (await readdir(directory, { withFileTypes: true }))
-      .filter(entry => /\.(glb|bvh|png|jpe?g|webp|hdr|cube)$/i.test(entry.name)).sort((left, right) => left.name.localeCompare(right.name));
+      .filter(entry => /\.(glb|bvh|obj|stl|ply|png|jpe?g|webp|hdr|cube)$/i.test(entry.name)).sort((left, right) => left.name.localeCompare(right.name));
     // Image files are sequence frames, so they have their own cap: a film that changes a texture over time needs thousands.
     const imageFileCount = files.filter(entry => IMAGE_FILE_PATTERN.test(entry.name)).length;
     const otherFileCount = files.length - imageFileCount;
