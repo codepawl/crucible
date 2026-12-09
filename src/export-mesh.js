@@ -212,6 +212,7 @@ function mtlBlock(name, material) {
 
 /**
  * Returns `{ obj, mtl }` as text. The OBJ names the MTL by `mtlFilename` (default `model.mtl`); save both files side by side.
+ * `mtlFilename: null` writes an OBJ with no `mtllib` and no `usemtl` lines, for a caller that saves the OBJ alone.
  * Colors in the MTL are the linear base colors of the parts, with roughness and metallic as `Pr` and `Pm`
  * and the opacity of a mask, blend or add material as `d`.
  */
@@ -222,13 +223,14 @@ function checkAttribute(part, name, expectedLength) {
 export function exportObj(parts, options = {}) {
   checkParts(parts, 'OBJ');
   const target = exportTarget(options, 'OBJ');
-  const mtlFilename = options.mtlFilename ?? 'model.mtl';
-  if (typeof mtlFilename !== 'string' || !/^[A-Za-z0-9_.-]{1,64}\.mtl$/.test(mtlFilename)) {
+  const mtlFilename = options.mtlFilename === undefined ? 'model.mtl' : options.mtlFilename;
+  const writesMaterialLibrary = mtlFilename !== null;
+  if (writesMaterialLibrary && (typeof mtlFilename !== 'string' || !/^[A-Za-z0-9_.-]{1,64}\.mtl$/.test(mtlFilename))) {
     throw new TypeError('OBJ export mtlFilename must be a plain file name ending in .mtl, such as "model.mtl".');
   }
   const materialNames = new Map();
   const materialBlocks = [];
-  const lines = [`Crucible OBJ export`, `mtllib ${mtlFilename}`];
+  const lines = writesMaterialLibrary ? ['Crucible OBJ export', `mtllib ${mtlFilename}`] : ['Crucible OBJ export'];
   let vertexBase = 1;
   let uvBase = 1;
   let normalBase = 1;
@@ -240,7 +242,8 @@ export function exportObj(parts, options = {}) {
       materialNames.set(key, name);
       materialBlocks.push(mtlBlock(name, part.material));
     }
-    lines.push(`o ${safeName(part.name, `part_${partIndex}`)}`, `usemtl ${materialNames.get(key)}`);
+    lines.push(`o ${safeName(part.name, `part_${partIndex}`)}`);
+    if (writesMaterialLibrary) lines.push(`usemtl ${materialNames.get(key)}`);
     const vertexCount = world.length / 3;
     for (let vertex = 0; vertex < vertexCount; vertex++) {
       lines.push(`v ${formatNumber(world[vertex * 3])} ${formatNumber(world[vertex * 3 + 1])} ${formatNumber(world[vertex * 3 + 2])}`);

@@ -11,7 +11,7 @@ const textEncoder = new TextEncoder();
 
 // PLY has no registered media type of its own, so it travels as plain bytes.
 export const MESH_EXPORT_FORMATS = Object.freeze({
-  obj: Object.freeze({ extension: 'obj', mimeType: 'model/obj', write: (parts, options) => textEncoder.encode(exportObj(parts, options).obj) }),
+  obj: Object.freeze({ extension: 'obj', mimeType: 'model/obj', write: (parts, options) => textEncoder.encode(exportObj(parts, { ...options, mtlFilename: null }).obj) }),
   stl: Object.freeze({ extension: 'stl', mimeType: 'model/stl', write: (parts, options) => new Uint8Array(exportStl(parts, options)) }),
   ply: Object.freeze({ extension: 'ply', mimeType: 'application/octet-stream', write: (parts, options) => new Uint8Array(exportPly(parts, options)) }),
 });
@@ -40,6 +40,7 @@ export function checkExportFormatOptions({ format = 'glb', unit, up, nodes, clip
 
 /** The parts of the named nodes and of everything below them, in scene order. `recipeNodes` are the recipe's `{ id, parent }` records. */
 export function partsOfNodes(parts, recipeNodes, nodeIds) {
+  if (recipeNodes.length === 0) throw new RangeError('nodes names recipe nodes, and an imported asset scene has none. Omit nodes to export the whole asset.');
   const known = new Set(recipeNodes.map(node => node.id));
   const missing = nodeIds.filter(id => !known.has(id));
   if (missing.length) throw new RangeError(`Unknown node ${missing.slice(0, 5).join(', ')}. Pass IDs that scene_inspect lists.`);
@@ -64,10 +65,29 @@ function triangleCountOf(parts) {
   return parts.reduce((total, part) => total + part.geometry.indices.length / 3, 0);
 }
 
-/** Writes the chosen parts as one mesh file: `{ bytes, triangles, parts, unit, up }`. Refuses past the triangle and byte caps. */
+// A part under a hidden node carries visibility.visible false for the current pose, ancestors and motion included.
+const isHidden = part => part.visibility?.visible === false;
+
+// A node the caller names is refused when hidden, since writing a part the scene does not show would surprise a slicer user.
+function checkNamedNodesShown(parts, nodeIds) {
+  const hidden = [...new Set(parts.filter(part => nodeIds.includes(part.name) && isHidden(part)).map(part => part.name))];
+  if (hidden.length) throw new RangeError(`Node ${hidden.slice(0, 5).join(', ')} is hidden, so it would not be written. Show it with visible: true, or leave it out of nodes.`);
+}
+
+function omittedFromMesh(hiddenCount, chosen) {
+  const omitted = [];
+  if (hiddenCount) omitted.push(`${hiddenCount} hidden part${hiddenCount === 1 ? '' : 's'}`);
+  const deformed = chosen.filter(part => part.skin || part.morph).length;
+  if (deformed) omitted.push(`${deformed} skinned or morphed part${deformed === 1 ? '' : 's'} written in the rest shape`);
+  return omitted;
+}
+
+/** Writes the visible chosen parts as one mesh file: `{ bytes, triangles, parts, unit, up, omitted }`. Refuses past the triangle and byte caps. */
 export function writeMeshExport({ parts, recipeNodes, format, unit, up, nodes, maximumBytes }) {
-  const chosen = nodes ? partsOfNodes(parts, recipeNodes, nodes) : parts;
-  if (chosen.length === 0) throw new RangeError('The scene has no geometry to export. Add a mesh node first.');
+  const named = nodes ? partsOfNodes(parts, recipeNodes, nodes) : parts;
+  if (nodes) checkNamedNodesShown(named, nodes);
+  const chosen = named.filter(part => !isHidden(part));
+  if (chosen.length === 0) throw new RangeError('The scene has no visible geometry to export. Add a mesh node, or show a hidden one.');
   const triangles = triangleCountOf(chosen);
   if (triangles > MAX_MESH_EXPORT_TRIANGLES) {
     throw new RangeError(`The scene has ${triangles} triangles, above the ${MAX_MESH_EXPORT_TRIANGLES} limit. Pass nodes for fewer parts, or simplify the scene.`);
@@ -76,5 +96,5 @@ export function writeMeshExport({ parts, recipeNodes, format, unit, up, nodes, m
   if (bytes.byteLength > maximumBytes) {
     throw new RangeError(`The ${format.toUpperCase()} file is ${bytes.byteLength} bytes, above the ${maximumBytes} byte limit. Pass nodes for fewer parts, or simplify the scene.`);
   }
-  return { bytes, triangles, parts: chosen.length, unit, up };
+  return { bytes, triangles, parts: chosen.length, unit, up, omitted: omittedFromMesh(named.length - chosen.length, chosen) };
 }

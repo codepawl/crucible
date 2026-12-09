@@ -1714,7 +1714,7 @@ window.__agentPreview = {
     const record = requireSession(sessionId);
     if (motionTime !== undefined) seekForExport(record, motionTime);
     if (format !== 'glb') {
-      const { bytes, ...facts } = writeMeshExport({ parts: record.scene.parts, recipeNodes: record.scene.exportRecipe().nodes, format, unit, up, nodes, maximumBytes });
+      const { bytes, ...facts } = writeMeshExport({ parts: record.scene.parts, recipeNodes: record.scene.exportRecipe().nodes ?? [], format, unit, up, nodes, maximumBytes });
       return { sessionId, revision: record.scene.revision, format, ...facts, bytes: bytes.byteLength, data: bytesToBase64(bytes) };
     }
     const { parts, options, written } = clip === undefined ? posedExport(record, { bakeMotion: motionTime === undefined }) : clipExport(record, clip);

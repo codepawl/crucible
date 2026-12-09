@@ -1,7 +1,7 @@
 // scene_export_glb with format obj, stl or ply (#3843): the option checks, the node selection, and the files through the in-memory MCP server.
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile, readdir, mkdtemp, rm } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, readdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/client';
@@ -30,7 +30,8 @@ let mcp;
 
 before(async () => {
   directory = await mkdtemp(join(tmpdir(), 'crucible-export-formats-'));
-  runtime = createAgentRuntime({ backend: 'cpu', memory: 96, jobs: join(directory, 'jobs') });
+  await mkdir(join(directory, 'assets'));
+  runtime = createAgentRuntime({ backend: 'cpu', memory: 96, jobs: join(directory, 'jobs'), assets: join(directory, 'assets') });
   mcp = createAgentMcpServer(runtime);
   client = new Client({ name: 'export-formats-test', version: '1' });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
@@ -181,4 +182,61 @@ test('without format the call still writes the same GLB each time, and one kept-
   for (let count = 0; count < 10; count++) await succeed('scene_export_glb', { sessionId, format: count % 2 ? 'ply' : 'stl' });
   const kept = (await readdir(join(directory, 'jobs', 'exports'))).filter(name => /\.(glb|obj|stl|ply)$/.test(name));
   assert.equal(kept.length, 8);
+});
+
+const HIDDEN_RECIPE = {
+  ...RECIPE,
+  nodes: [
+    ...RECIPE.nodes,
+    { id: 'shelf', visible: false },
+    { id: 'under-shelf', parent: 'shelf', geometry: 'box', material: 'm', translation: [0, 3, 0] },
+    { id: 'off', geometry: 'box', material: 'm', visible: false, translation: [0, 5, 0] }],
+};
+
+test('hidden parts, and parts under a hidden node, are left out and reported', { timeout: 300000 }, async () => {
+  const { sessionId } = await succeed('scene_create', { recipe: HIDDEN_RECIPE });
+  const result = await succeed('scene_export_glb', { sessionId, format: 'stl' });
+  assert.equal(result.parts, 2);
+  assert.deepEqual(result.omitted, ['2 hidden parts']);
+  const file = boundsOf(parseStl(await readFile(result.path)));
+  assert.ok(file.max[1] < 4, `the hidden boxes at y 3 and 5 must not widen the bounds: ${file.max[1]}`);
+  const allShown = await succeed('scene_export_glb', { sessionId: await createScene(), format: 'stl' });
+  assert.deepEqual(allShown.omitted, []);
+});
+
+test('a hidden node named in nodes is refused with the way out', { timeout: 300000 }, async () => {
+  const { sessionId } = await succeed('scene_create', { recipe: HIDDEN_RECIPE });
+  const refused = await call('scene_export_glb', { sessionId, format: 'stl', nodes: ['off'] });
+  assert.equal(refused.isError, true);
+  assert.match(refused.content[0].text, /Node off is hidden.*visible: true, or leave it out of nodes/);
+  const groupOnly = await call('scene_export_glb', { sessionId, format: 'stl', nodes: ['shelf'] });
+  assert.equal(groupOnly.isError, true);
+  assert.match(groupOnly.content[0].text, /hidden/);
+});
+
+test('an OBJ file carries no material library lines because none is saved', { timeout: 300000 }, async () => {
+  const result = await succeed('scene_export_glb', { sessionId: await createScene(), format: 'obj' });
+  const text = await readFile(result.path, 'utf8');
+  assert.doesNotMatch(text, /^(mtllib|usemtl)/m);
+  assert.match(text, /^o left$/m);
+});
+
+test('skinned parts are reported as written in the rest shape', () => {
+  const part = { name: 'arm', geometry: box(0, 1), skin: {}, matrix: new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]) };
+  const written = writeMeshExport({ parts: [part, { ...part, name: 'plain', skin: undefined }], recipeNodes: [], format: 'ply', unit: 'm', up: 'y', maximumBytes: 1e8 });
+  assert.deepEqual(written.omitted, ['1 skinned or morphed part written in the rest shape']);
+});
+
+test('an imported asset scene exports whole, and nodes there says why it cannot', { timeout: 300000 }, async () => {
+  const source = await succeed('scene_export_glb', { sessionId: await createScene(), format: 'stl' });
+  await copyFile(source.path, join(directory, 'assets', 'two-boxes.stl'));
+  const catalog = await succeed('scene_asset_catalog', {});
+  const asset = catalog.assets.find(entry => /two-boxes/.test(entry.name ?? entry.filename ?? ''));
+  const imported = await succeed('scene_create_asset', { recipe: { format: 'crucible.asset', schemaVersion: 1, assetId: asset.assetId ?? asset.id } });
+  const inspected = (await succeed('scene_inspect', { sessionId: imported.sessionId })).nodes;
+  const everything = await succeed('scene_export_glb', { sessionId: imported.sessionId, format: 'stl' });
+  assert.ok(everything.parts >= 1, JSON.stringify(inspected.map(node => node.id)));
+  const named = await call('scene_export_glb', { sessionId: imported.sessionId, format: 'stl', nodes: [inspected[0].id] });
+  assert.equal(named.isError, true);
+  assert.match(named.content[0].text, /imported asset scene has none\. Omit nodes/);
 });

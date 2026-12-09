@@ -200,7 +200,9 @@ Leave `format` out and the call writes the same GLB as before.
 - `unit` (`m` by default, `cm`, `mm`, `in`, `ft`) and `up` (`y` by default, or `z`) apply to the three mesh formats. With a GLB the call fails and says to pass a mesh `format` or drop them.
 - `nodes` lists up to 256 node IDs. Only those nodes and the nodes below them are written. It is for the mesh formats only; a GLB always holds the whole scene.
 - `motionTime` seeks the motion and writes that pose, as it does for a GLB. `clip` and `maxTextureSize` belong to the GLB and fail with a mesh format.
-- An OBJ call saves the `.obj` only, without the materials file. Skinned parts are written in their bind shape.
+- Hidden parts (a hidden node or a hidden parent, at the pose written) are left out. A hidden node named in `nodes` fails and says to show it. `omitted` lists what was left out, such as `"2 hidden parts"`.
+- An OBJ call saves the `.obj` only, with no material library lines. Skinned and morphed parts are written in the rest shape, and `omitted` says so.
+- `nodes` needs a recipe scene; an imported asset scene exports whole.
 - Past 1,000,000 triangles or 32 MiB the call fails and says to pass `nodes` or simplify the scene.
 - The kept-file limit of eight counts every format together.
 
