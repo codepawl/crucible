@@ -486,7 +486,7 @@ Three node fields fix what looks wrong where meshes meet; `add-node` and `set-no
 
 ### Length unit
 
-`output.units` names the length unit people work in: `m`, `cm`, `mm`, `ft` or `in`. Leave it out and the unit is metres. Every number in the recipe stays in metres whatever it says; `units` only records what people see and the unit mesh files are written in. Set it with `set-output` next to the picture size, for example `{ "type": "set-output", "output": { "width": 1920, "height": 1080, "units": "mm" } }`, and it comes back from `exportRecipe`. Any other value is refused with the list of units. `scene_capabilities` topic `units` has the same rule.
+`output.units` names the length unit people work in: `m`, `cm`, `mm`, `ft` or `in`. Leave it out and the unit is metres. Every number in the recipe stays in metres whatever it says; `units` only records what people see and the unit mesh files are written in. Set it with `set-output`, alone as `{ "type": "set-output", "output": { "units": "mm" } }` (the picture is then 1920 by 1080) or with the picture size to keep another one, since `set-output` replaces the whole record, and it comes back from `exportRecipe`. Any other value is refused with the list of units. `scene_capabilities` topic `units` has the same rule.
 
 ### Collections {since 0.27.0}
 

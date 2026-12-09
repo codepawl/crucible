@@ -81,3 +81,9 @@ test('scene_apply set-output round-trips units through exportRecipe and replaces
   assert.throws(() => scene.apply([{ type: 'set-output', output: { width: 1920, height: 1080, units: 'yd' } }], { expectedRevision: scene.revision }), /output\.units/);
   assert.deepEqual(createAgentScene(scene.exportRecipe()).exportRecipe().output, { width: 1920, height: 1080, fps: 24 });
 });
+
+test('an output that names only the unit keeps the default frame (#3844)', () => {
+  assert.deepEqual(normalizeSceneOutput({ units: 'mm' }), { ...DEFAULT_SCENE_OUTPUT, units: 'mm' });
+  assert.throws(() => normalizeSceneOutput({ units: 'mm', width: 800 }), /output\.height/);
+  assert.throws(() => normalizeSceneOutput({}), /output\.width/);
+});

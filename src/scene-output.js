@@ -29,8 +29,10 @@ export function normalizeSceneOutput(input) {
   const unknownField = Object.keys(input).find(key => !OUTPUT_FIELDS.includes(key));
   if (unknownField !== undefined) throw new TypeError(`output has no field "${unknownField}". Fix: pass only width, height, fps and units.`);
   const { minimumSide, maximumSide, maximumPixels, maximumFps } = SCENE_OUTPUT_LIMITS;
-  const width = wholeNumberWithin('width', input.width, minimumSide, maximumSide, 'the picture width in pixels, for example 1920');
-  const height = wholeNumberWithin('height', input.height, minimumSide, maximumSide, 'the picture height in pixels, for example 1080');
+  // A record that names only the unit keeps the default frame, so a person can pick millimetres before choosing a picture size.
+  const unitOnly = input.units !== undefined && input.width === undefined && input.height === undefined;
+  const width = wholeNumberWithin('width', unitOnly ? DEFAULT_SCENE_OUTPUT.width : input.width, minimumSide, maximumSide, 'the picture width in pixels, for example 1920');
+  const height = wholeNumberWithin('height', unitOnly ? DEFAULT_SCENE_OUTPUT.height : input.height, minimumSide, maximumSide, 'the picture height in pixels, for example 1080');
   if (width * height > maximumPixels) {
     throw new RangeError(`output is ${width} x ${height}, above the ${maximumSide} x ${maximumPixels / maximumSide} pixel limit. Fix: lower width or height.`);
   }
