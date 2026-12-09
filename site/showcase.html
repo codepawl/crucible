@@ -45,6 +45,36 @@
         </div>
         <div class="showcase-frame">
           <button id="showcase-reset" class="showcase-reset" type="button">Reset view</button>
+          <details id="showcase-atmosphere" class="showcase-atmosphere">
+            <summary class="showcase-atmosphere-toggle"><svg class="icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 7h16M4 17h16M9 4v6M15 14v6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>Atmosphere</summary>
+            <div class="showcase-atmosphere-panel">
+              <div class="atmosphere-field">
+                <div class="atmosphere-field-head">
+                  <label for="showcase-time">Time of day</label>
+                  <output id="showcase-time-value" for="showcase-time">Scene default</output>
+                </div>
+                <input id="showcase-time" type="range" min="5" max="23" step="0.25" value="17.75" />
+              </div>
+              <div class="atmosphere-field">
+                <span class="atmosphere-label" id="showcase-weather-label">Weather</span>
+                <div id="showcase-weather" class="atmosphere-weather" role="group" aria-labelledby="showcase-weather-label"></div>
+              </div>
+              <div class="atmosphere-field">
+                <div class="atmosphere-field-head">
+                  <label for="showcase-wetness">Wetness</label>
+                  <output id="showcase-wetness-value" for="showcase-wetness">0%</output>
+                </div>
+                <input id="showcase-wetness" type="range" min="0" max="100" step="5" value="0" />
+              </div>
+              <div class="atmosphere-field">
+                <label for="showcase-look">Color look</label>
+                <select id="showcase-look"></select>
+              </div>
+              <div class="atmosphere-actions">
+                <button id="showcase-atmosphere-reset" class="atmosphere-reset" type="button">Reset atmosphere</button>
+              </div>
+            </div>
+          </details>
           <canvas id="showcase-viewport" tabindex="0" aria-label="Live 3D scene. Drag to orbit, right-drag or shift-drag to pan, scroll to zoom, WASD or arrow keys to move, Q and E to turn."></canvas>
           <p id="showcase-status" role="status"></p>
           <p id="showcase-notice" role="status" hidden></p>

@@ -17,6 +17,14 @@ import { renderCommunity } from './community-showcase.js';
 import { attachOrbitControls, createOrbitController, orbitFromCamera } from './site-controls.js';
 import { resolveRequestedScene } from './showcase-scene-request.js';
 import { createDownloadMeter, downloadBlob, inWholeWorldOrder, readByteLength, readPartRanks } from './showcase-download.js';
+import {
+  DEFAULT_SCENE_HOURS,
+  LOOK_PRESETS,
+  WEATHER_MODES,
+  createAtmosphereState,
+  formatClockHour,
+  resolveShowcaseAtmosphere,
+} from './showcase-atmosphere.js';
 
 // Each scene lives in public/showcase/<id>/scene.json: its GLB, sky, camera, renderer and frame options, and credits.
 // Optional fields: "bounds" ({ min, max } the camera target stays inside), "minDistance" and "maxDistance".
@@ -52,6 +60,14 @@ const status = document.querySelector('#showcase-status');
 const notice = document.querySelector('#showcase-notice');
 const tabs = document.querySelector('#showcase-tabs');
 const resetButton = document.querySelector('#showcase-reset');
+const atmosphereRoot = document.querySelector('#showcase-atmosphere');
+const timeSlider = document.querySelector('#showcase-time');
+const timeOutput = document.querySelector('#showcase-time-value');
+const weatherGroup = document.querySelector('#showcase-weather');
+const wetnessSlider = document.querySelector('#showcase-wetness');
+const wetnessOutput = document.querySelector('#showcase-wetness-value');
+const lookSelect = document.querySelector('#showcase-look');
+const atmosphereResetButton = document.querySelector('#showcase-atmosphere-reset');
 const title = document.querySelector('#showcase-title');
 const blurb = document.querySelector('#showcase-blurb');
 const creditList = document.querySelector('#showcase-credits');
@@ -74,6 +90,105 @@ let loadingRequest = 0;
 let loadingAbort = null;
 let scheduledFrame = 0;
 let lastFrameTimestamp = 0;
+let baseEnvironment = null;
+let baseMap = null;
+let atmosphereState = createAtmosphereState('airport');
+let atmosphereRequest = 0;
+let continuousAnimation = false;
+
+function syncSliderVars(slider, labelText) {
+  if (!slider) return;
+  slider.style.setProperty('--attr-min', slider.min || '0');
+  slider.style.setProperty('--attr-max', slider.max || '100');
+  slider.style.setProperty('--control-value', slider.value);
+  slider.setAttribute('aria-valuetext', labelText);
+}
+
+function renderAtmosphereControls() {
+  if (!atmosphereRoot) return;
+  const clockLabel = atmosphereState.useSceneTime ? 'Scene default' : formatClockHour(atmosphereState.hour);
+  timeSlider.value = String(atmosphereState.hour);
+  timeOutput.textContent = clockLabel;
+  syncSliderVars(timeSlider, clockLabel);
+
+  const wetnessPercent = Math.round(atmosphereState.wetness * 100);
+  const wetnessLabel = `${wetnessPercent}%`;
+  wetnessSlider.value = String(wetnessPercent);
+  wetnessOutput.textContent = wetnessLabel;
+  syncSliderVars(wetnessSlider, wetnessLabel);
+
+  for (const button of weatherGroup.querySelectorAll('button')) {
+    button.setAttribute('aria-pressed', String(button.dataset.weather === atmosphereState.weather));
+  }
+  lookSelect.value = atmosphereState.look;
+}
+
+async function applyAtmosphere() {
+  if (!renderer || !scene || !baseEnvironment) return;
+  const ticket = ++atmosphereRequest;
+  const resolved = resolveShowcaseAtmosphere(baseEnvironment, baseMap, atmosphereState);
+  if (resolved.needsLookAddon) await import('./view-transform-shader.js');
+  if (resolved.needsRainAddon) {
+    const { installRain } = await import('./rain.js');
+    if (ticket !== atmosphereRequest || !renderer) return;
+    installRain(renderer);
+  }
+  if (ticket !== atmosphereRequest || !renderer || !scene) return;
+  continuousAnimation = resolved.needsAnimation;
+  scene.frame = { ...scene.frame, environment: resolved.environment };
+  requestDraw();
+}
+
+function setupAtmosphereControls() {
+  if (!atmosphereRoot) return;
+  for (const mode of WEATHER_MODES) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.dataset.weather = mode;
+    button.textContent = mode.charAt(0).toUpperCase() + mode.slice(1);
+    button.addEventListener('click', () => {
+      atmosphereState.weather = mode;
+      if (mode === 'rain' && atmosphereState.wetness < 0.75) {
+        atmosphereState.wetness = 0.75;
+      } else if (mode === 'clear' && atmosphereState.wetness === 0.75) {
+        atmosphereState.wetness = 0;
+      }
+      renderAtmosphereControls();
+      applyAtmosphere();
+    });
+    weatherGroup.append(button);
+  }
+  for (const preset of LOOK_PRESETS) {
+    const option = document.createElement('option');
+    option.value = preset.id;
+    option.textContent = preset.label;
+    lookSelect.append(option);
+  }
+  timeSlider.addEventListener('input', () => {
+    atmosphereState.useSceneTime = false;
+    atmosphereState.hour = Number(timeSlider.value);
+    renderAtmosphereControls();
+    applyAtmosphere();
+  });
+  wetnessSlider.addEventListener('input', () => {
+    atmosphereState.wetness = Number(wetnessSlider.value) / 100;
+    renderAtmosphereControls();
+    applyAtmosphere();
+  });
+  lookSelect.addEventListener('change', () => {
+    atmosphereState.look = lookSelect.value;
+    applyAtmosphere();
+  });
+  atmosphereResetButton.addEventListener('click', () => {
+    atmosphereState = createAtmosphereState(currentId ?? 'airport');
+    renderAtmosphereControls();
+    applyAtmosphere();
+  });
+  for (const eventName of ['pointerdown', 'wheel']) {
+    atmosphereRoot.addEventListener(eventName, event => event.stopPropagation());
+  }
+  renderAtmosphereControls();
+}
 
 function syncOrbit() {
   const current = orbitController.state();
@@ -163,8 +278,8 @@ function draw(timestamp = performance.now()) {
   lastFrameTimestamp = timestamp;
   const pose = orbitController.step(deltaSeconds);
   syncOrbit();
-  renderer.render({ ...scene.frame, eye: pose.eye, target: pose.target });
-  if (pose.active) requestDraw();
+  renderer.render({ ...scene.frame, time: timestamp / 1000, eye: pose.eye, target: pose.target });
+  if (pose.active || continuousAnimation) requestDraw();
 }
 
 function requestDraw() {
@@ -230,12 +345,12 @@ async function finishWorld(world) {
     attachWaterReflection(renderer, reflection.surface, WATER_REFLECTION_OPTIONS);
     applyLimits(description, allParts, homeView);
     // The renderer was built with the first part's lights; the lights of every part replace them here, under the scene file's own.
-    const environment = withSceneFileLights(mergePartLights(lightsPerPart), description.renderer?.environment);
-    if (fullMap) environment.map = fullMap;
-    scene.frame = { ...scene.frame, environment };
+    baseEnvironment = withSceneFileLights(mergePartLights(lightsPerPart), description.renderer?.environment);
+    if (fullMap) baseMap = fullMap;
+    await applyAtmosphere();
+    if (!isCurrent()) return;
     window.__showcase.complete = true;
     status.hidden = true;
-    requestDraw();
   } catch (error) {
     if (!isCurrent() || abort.signal.aborted) return;
     showStatus('error', `Could not finish loading ${SCENE_LABELS[world.id]}: ${error.message}`);
@@ -313,12 +428,30 @@ async function selectScene(id) {
     applyLimits(description, asset.parts, initialPose);
     Object.assign(homeView, orbitController.home());
     currentId = id;
+    baseEnvironment = environment;
+    baseMap = map;
+    atmosphereState = createAtmosphereState(id);
+    if (atmosphereState.hour === undefined) atmosphereState.hour = DEFAULT_SCENE_HOURS[id] ?? 16;
+    continuousAnimation = false;
+    renderAtmosphereControls();
     history.replaceState(null, '', `?scene=${id}${location.hash}`);
     title.textContent = description.title;
     blurb.textContent = description.blurb;
     showCredits(description.credits);
     const staged = remainingUrls.length > 0 || previewUrl !== null;
-    window.__showcase = { renderer, scene, orbit, draw, limits, complete: !staged };
+    window.__showcase = {
+      renderer,
+      scene,
+      orbit,
+      draw,
+      limits,
+      complete: !staged,
+      setAtmosphere(patch) {
+        Object.assign(atmosphereState, patch);
+        renderAtmosphereControls();
+        return applyAtmosphere();
+      },
+    };
     setLoadingState(null);
     requestDraw();
     if (!staged) {
@@ -356,6 +489,7 @@ window.addEventListener('resize', () => {
 });
 
 renderTabs();
+setupAtmosphereControls();
 const requestedScene = resolveRequestedScene(new URLSearchParams(location.search).get('scene'), SCENE_IDS);
 if (requestedScene.notice) showNotice(requestedScene.notice);
 selectScene(requestedScene.id);

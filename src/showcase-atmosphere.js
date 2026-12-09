@@ -1,0 +1,288 @@
+// Live Time of Day, Weather, Wetness and Color Look presets for the web Showcase stage (#3796).
+
+export const WEATHER_MODES = Object.freeze(['clear', 'mist', 'rain']);
+
+export const LOOK_PRESETS = Object.freeze([
+  { id: '', label: 'Default' },
+  { id: 'warm', label: 'Warm' },
+  { id: 'cool', label: 'Cool' },
+  { id: 'contrast', label: 'Contrast' },
+  { id: 'faded', label: 'Faded' },
+]);
+
+export const DEFAULT_SCENE_HOURS = Object.freeze({
+  airport: 17.75,
+  datacenter: 22.5,
+  port: 18.5,
+});
+
+export const TIME_RANGE = Object.freeze({ min: 5, max: 23, step: 0.25 });
+
+const SOLAR_KEYFRAMES = Object.freeze([
+  {
+    hour: 5.5,
+    elevationDegrees: 8,
+    azimuthRadians: 1.05,
+    keyColor: [2.8, 1.4, 0.8],
+    keyIntensity: 1.05,
+    fillIntensity: 0.4,
+    ambientIntensity: 0.65,
+    environmentIntensity: 0.72,
+    fogColor: [0.35, 0.28, 0.34],
+    fogDensity: 0.00055,
+    ambientSky: [0.48, 0.36, 0.44],
+    ambientGround: [0.16, 0.14, 0.14],
+    ambientMix: 0.55,
+    daylight: 0.35,
+  },
+  {
+    hour: 9.0,
+    elevationDegrees: 38,
+    azimuthRadians: 0.65,
+    keyColor: [2.6, 2.5, 2.35],
+    keyIntensity: 2.1,
+    fillIntensity: 0.65,
+    ambientIntensity: 0.9,
+    environmentIntensity: 1.05,
+    fogColor: [0.62, 0.73, 0.85],
+    fogDensity: 0.00035,
+    ambientSky: [0.55, 0.72, 0.96],
+    ambientGround: [0.24, 0.27, 0.21],
+    ambientMix: 0.85,
+    daylight: 0.9,
+  },
+  {
+    hour: 13.0,
+    elevationDegrees: 64,
+    azimuthRadians: 0.15,
+    keyColor: [2.7, 2.68, 2.6],
+    keyIntensity: 2.35,
+    fillIntensity: 0.72,
+    ambientIntensity: 1.0,
+    environmentIntensity: 1.12,
+    fogColor: [0.68, 0.78, 0.88],
+    fogDensity: 0.00025,
+    ambientSky: [0.62, 0.78, 1.0],
+    ambientGround: [0.26, 0.29, 0.23],
+    ambientMix: 0.92,
+    daylight: 1.0,
+  },
+  {
+    hour: 17.75,
+    elevationDegrees: 14,
+    azimuthRadians: -0.78,
+    keyColor: [3.6, 1.75, 0.75],
+    keyIntensity: 1.45,
+    fillIntensity: 0.45,
+    ambientIntensity: 0.65,
+    environmentIntensity: 0.9,
+    fogColor: [0.46, 0.3, 0.22],
+    fogDensity: 0.00032,
+    ambientSky: [0.46, 0.42, 0.55],
+    ambientGround: [0.18, 0.14, 0.12],
+    ambientMix: 0.45,
+    daylight: 0.4,
+  },
+  {
+    hour: 19.5,
+    elevationDegrees: 4,
+    azimuthRadians: -1.15,
+    keyColor: [1.55, 1.9, 2.8],
+    keyIntensity: 0.85,
+    fillIntensity: 0.52,
+    ambientIntensity: 0.68,
+    environmentIntensity: 0.75,
+    fogColor: [0.14, 0.19, 0.28],
+    fogDensity: 0.00055,
+    ambientSky: [0.14, 0.2, 0.34],
+    ambientGround: [0.06, 0.07, 0.1],
+    ambientMix: 0.35,
+    daylight: 0.12,
+  },
+  {
+    hour: 22.5,
+    elevationDegrees: 22,
+    azimuthRadians: -2.1,
+    keyColor: [0.9, 1.25, 2.1],
+    keyIntensity: 0.45,
+    fillIntensity: 0.28,
+    ambientIntensity: 0.38,
+    environmentIntensity: 0.42,
+    fogColor: [0.06, 0.08, 0.14],
+    fogDensity: 0.00045,
+    ambientSky: [0.06, 0.09, 0.18],
+    ambientGround: [0.03, 0.03, 0.05],
+    ambientMix: 0.2,
+    daylight: 0.04,
+  },
+]);
+
+const NEUTRAL_FILL_COLOR = Object.freeze([[0.58, 0.72, 0.98], [0.55, 0.65, 0.82]]);
+
+function lerpNumber(startValue, endValue, factor) {
+  return startValue + (endValue - startValue) * factor;
+}
+
+function lerpRgb(startColor, endColor, factor) {
+  return [
+    lerpNumber(startColor[0], endColor[0], factor),
+    lerpNumber(startColor[1], endColor[1], factor),
+    lerpNumber(startColor[2], endColor[2], factor),
+  ];
+}
+
+function sampleSolarKeyframe(hour) {
+  const clampedHour = Math.min(TIME_RANGE.max, Math.max(TIME_RANGE.min, hour));
+  for (let frameIndex = 0; frameIndex < SOLAR_KEYFRAMES.length - 1; frameIndex++) {
+    const startFrame = SOLAR_KEYFRAMES[frameIndex];
+    const endFrame = SOLAR_KEYFRAMES[frameIndex + 1];
+    if (clampedHour <= endFrame.hour) {
+      const span = endFrame.hour - startFrame.hour;
+      const factor = span > 0 ? (clampedHour - startFrame.hour) / span : 0;
+      const elevationRadians = (lerpNumber(startFrame.elevationDegrees, endFrame.elevationDegrees, factor) * Math.PI) / 180;
+      const azimuthRadians = lerpNumber(startFrame.azimuthRadians, endFrame.azimuthRadians, factor);
+      const horizontalRadius = Math.cos(elevationRadians);
+      return {
+        lightDirection: [
+          Number((horizontalRadius * Math.sin(azimuthRadians)).toFixed(4)),
+          Number(Math.sin(elevationRadians).toFixed(4)),
+          Number((horizontalRadius * Math.cos(azimuthRadians)).toFixed(4)),
+        ],
+        keyColor: lerpRgb(startFrame.keyColor, endFrame.keyColor, factor),
+        keyIntensity: Number(lerpNumber(startFrame.keyIntensity, endFrame.keyIntensity, factor).toFixed(3)),
+        fillIntensity: Number(lerpNumber(startFrame.fillIntensity, endFrame.fillIntensity, factor).toFixed(3)),
+        ambientIntensity: Number(lerpNumber(startFrame.ambientIntensity, endFrame.ambientIntensity, factor).toFixed(3)),
+        environmentIntensity: Number(lerpNumber(startFrame.environmentIntensity, endFrame.environmentIntensity, factor).toFixed(3)),
+        fogColor: lerpRgb(startFrame.fogColor, endFrame.fogColor, factor),
+        fogDensity: Number(lerpNumber(startFrame.fogDensity, endFrame.fogDensity, factor).toFixed(6)),
+        ambientSky: lerpRgb(startFrame.ambientSky, endFrame.ambientSky, factor),
+        ambientGround: lerpRgb(startFrame.ambientGround, endFrame.ambientGround, factor),
+        ambientMix: Number(lerpNumber(startFrame.ambientMix, endFrame.ambientMix, factor).toFixed(3)),
+        daylight: Number(lerpNumber(startFrame.daylight, endFrame.daylight, factor).toFixed(3)),
+      };
+    }
+  }
+  const lastFrame = SOLAR_KEYFRAMES[SOLAR_KEYFRAMES.length - 1];
+  const elevationRadians = (lastFrame.elevationDegrees * Math.PI) / 180;
+  const horizontalRadius = Math.cos(elevationRadians);
+  return {
+    lightDirection: [
+      Number((horizontalRadius * Math.sin(lastFrame.azimuthRadians)).toFixed(4)),
+      Number(Math.sin(elevationRadians).toFixed(4)),
+      Number((horizontalRadius * Math.cos(lastFrame.azimuthRadians)).toFixed(4)),
+    ],
+    keyColor: [...lastFrame.keyColor],
+    keyIntensity: lastFrame.keyIntensity,
+    fillIntensity: lastFrame.fillIntensity,
+    ambientIntensity: lastFrame.ambientIntensity,
+    environmentIntensity: lastFrame.environmentIntensity,
+    fogColor: [...lastFrame.fogColor],
+    fogDensity: lastFrame.fogDensity,
+    ambientSky: [...lastFrame.ambientSky],
+    ambientGround: [...lastFrame.ambientGround],
+    ambientMix: lastFrame.ambientMix,
+    daylight: lastFrame.daylight,
+  };
+}
+
+/** Formats a decimal hour in [0, 24] into a 24-hour clock label such as "17:45". */
+export function formatClockHour(hours) {
+  if (typeof hours !== 'number' || !Number.isFinite(hours) || hours < 0 || hours > 24) {
+    throw new RangeError(`formatClockHour expects a finite hour from 0 to 24, got ${JSON.stringify(hours)}.`);
+  }
+  const totalMinutes = Math.round(hours * 60);
+  const wholeHours = Math.floor(totalMinutes / 60) % 24;
+  const remainderMinutes = totalMinutes % 60;
+  return `${String(wholeHours).padStart(2, '0')}:${String(remainderMinutes).padStart(2, '0')}`;
+}
+
+/** Creates the default atmosphere state for a showcase scene identifier. */
+export function createAtmosphereState(sceneId) {
+  return {
+    useSceneTime: true,
+    hour: DEFAULT_SCENE_HOURS[sceneId] ?? 16,
+    weather: 'clear',
+    wetness: 0,
+    look: '',
+  };
+}
+
+/** Resolves the live Crucible environment object and addon flags from base scene data and atmosphere controls. */
+export function resolveShowcaseAtmosphere(baseEnvironment = {}, baseMap = null, state = {}) {
+  const weather = WEATHER_MODES.includes(state.weather) ? state.weather : 'clear';
+  const wetness = typeof state.wetness === 'number' && Number.isFinite(state.wetness)
+    ? Math.min(1, Math.max(0, state.wetness))
+    : 0;
+  const look = typeof state.look === 'string' && state.look ? state.look : null;
+  const useSceneTime = state.useSceneTime !== false;
+
+  const isUntouchedDefault = useSceneTime && weather === 'clear' && wetness === 0 && !look;
+  if (isUntouchedDefault) {
+    return {
+      environment: { ...baseEnvironment, ...(baseMap ? { map: baseMap } : {}) },
+      needsAnimation: false,
+      needsRainAddon: false,
+      needsLookAddon: Boolean(baseEnvironment.look),
+    };
+  }
+
+  const nextEnvironment = { ...baseEnvironment };
+  let nextMap = baseMap;
+
+  if (!useSceneTime && typeof state.hour === 'number' && Number.isFinite(state.hour)) {
+    const solar = sampleSolarKeyframe(state.hour);
+    nextEnvironment.lightDirection = solar.lightDirection;
+    nextEnvironment.keyColor = solar.keyColor;
+    nextEnvironment.keyIntensity = solar.keyIntensity;
+    nextEnvironment.fillColor = NEUTRAL_FILL_COLOR.map(channel => [...channel]);
+    nextEnvironment.fillIntensity = solar.fillIntensity;
+    nextEnvironment.ambientIntensity = solar.ambientIntensity;
+    nextEnvironment.ambientColor = { sky: solar.ambientSky, ground: solar.ambientGround };
+    nextEnvironment.ambientMix = solar.ambientMix;
+    nextEnvironment.skyTop = solar.ambientSky;
+    nextEnvironment.skyBottom = solar.fogColor;
+    nextEnvironment.daylight = solar.daylight;
+    nextEnvironment.fogColor = solar.fogColor;
+    nextEnvironment.fogDensity = solar.fogDensity;
+    if (Array.isArray(nextEnvironment.spotLights) && solar.daylight > 0.45) {
+      nextEnvironment.spotLights = nextEnvironment.spotLights.map(spot => ({
+        ...spot,
+        intensity: (spot.intensity ?? 0) * 0.1,
+      }));
+    }
+    if (baseMap) {
+      nextMap = { ...baseMap, intensity: solar.environmentIntensity };
+    }
+  }
+
+  const baseFogDensity = nextEnvironment.fogDensity ?? 0.00025;
+  if (weather === 'mist') {
+    nextEnvironment.fogDensity = Number(Math.max(baseFogDensity * 2.6, 0.0014).toFixed(6));
+    nextEnvironment.fogColor = lerpRgb(nextEnvironment.fogColor ?? [0.55, 0.62, 0.72], [0.68, 0.74, 0.82], 0.45);
+    nextEnvironment.rain = null;
+  } else if (weather === 'rain') {
+    const effectiveWetness = Math.max(wetness, 0.75);
+    nextEnvironment.fogDensity = Number(Math.max(baseFogDensity * 1.9, 0.00085).toFixed(6));
+    nextEnvironment.fogColor = lerpRgb(nextEnvironment.fogColor ?? [0.22, 0.28, 0.36], [0.18, 0.23, 0.32], 0.45);
+    nextEnvironment.wetness = effectiveWetness;
+    nextEnvironment.rain = { intensity: 0.55, wetness: effectiveWetness };
+  } else {
+    nextEnvironment.rain = null;
+  }
+
+  if (wetness > 0) {
+    nextEnvironment.wetness = Math.max(nextEnvironment.wetness ?? 0, wetness);
+  } else if (weather !== 'rain') {
+    nextEnvironment.wetness = 0;
+  }
+
+  nextEnvironment.look = look;
+  if (nextMap) nextEnvironment.map = nextMap;
+
+  return {
+    environment: nextEnvironment,
+    needsAnimation: weather === 'rain',
+    needsRainAddon: weather === 'rain',
+    needsLookAddon: Boolean(look || baseEnvironment.look),
+  };
+}
