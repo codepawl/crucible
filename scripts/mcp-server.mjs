@@ -58,7 +58,7 @@ const finite = z.number().min(-3.4028234663852886e38).max(3.4028234663852886e38)
 const positive = finite.positive();
 const nonnegative = finite.nonnegative();
 const unit = z.number().min(0).max(1);
-const identifier = z.string().min(1).max(128).regex(/\S/).describe('Stable resource or node ID, with at least one non-space character.').meta({ id: 'Identifier' });
+const identifier = z.string().min(1).max(128).regex(/\S/).describe('Stable resource or node ID, not blank.').meta({ id: 'Identifier' });
 const vector3 = z.tuple([finite, finite, finite]).meta({ id: 'Vector3' });
 const color = z.tuple([unit, unit, unit]).meta({ id: 'Color' });
 const quaternion = z.tuple([finite, finite, finite, finite]).meta({ id: 'Quaternion' });
@@ -275,7 +275,7 @@ const materialFields = {
   uvOffset: z.tuple([uvOffsetNumber, uvOffsetNumber]).optional().describe('[u, v] shift of every catalog map, in tiles.'),
   uvRotation: z.number().min(UV_TRANSFORM_LIMITS.rotation[0]).max(UV_TRANSFORM_LIMITS.rotation[1]).optional().describe('Degrees every catalog map turns.'),
   worldScale: z.union([worldScaleNumber, z.tuple([worldScaleNumber, worldScaleNumber])]).optional().describe('Metres one tile covers, number or [u, v]; not with uvScale.'),
-  color: color.optional().describe('Linear RGB base color, each component between zero and one.'),
+  color: color.optional().describe('Linear RGB base color, each component 0 to 1.'),
   metallic: unit.optional(),
   roughness: unit.optional(),
   emission: nonnegative.optional().describe('Emission multiplier. Backend checks Float32 radiance products.'),
@@ -458,7 +458,7 @@ const environment = z.strictObject({
   wind: z.strictObject({ strength: bounded(0, 4).optional(), direction: bounded(-360, 360).optional().describe('Degrees: 0 toward +x, 90 toward +z.') }).optional().describe('Sway of foliage and grass materials; strength defaults to 0.3.'),
 });
 // Every tool lists the same short environment; the full schema is served by scene_capabilities topic environment.
-const environmentListed = listed('environment', environment, 'Lighting and sky. More fields: sky (physicalSky), hdri, reflectionHdri, look, viewTransform, keyColor, keyIntensity, fillIntensity, ambientIntensity, ambientColor, ambientMix, fillColor, environmentDiffuseScale, daylight, keyAffects, shadowCascades, pointLights, spotLights, areaLights, skyTop, skyBottom, fogColor, fogDensity, volumeFog (density, scatterOctaves, multiScatter, keyTransmittance, surfaceTransmittance and more: scene_capabilities environment), liquid, lines, wind, objectReflections, floorSkyTrace, sunBounce, specularAntiAliasing, wetness, puddles, rain, resolveCoplanar; see scene_capabilities environment.', coreOf(environment.shape, ['setup', 'world', 'ground', 'lightDirection', 'environmentIntensity']));
+const environmentListed = listed('environment', environment, 'Lighting and sky. More fields: sky (physicalSky), hdri, reflectionHdri, look, viewTransform, keyColor, keyIntensity, fillIntensity, ambientIntensity, ambientColor, ambientMix, fillColor, environmentDiffuseScale, daylight, keyAffects, shadowCascades, pointLights, spotLights, areaLights, skyTop, skyBottom, fogColor, fogDensity, volumeFog (density, scatterOctaves, multiScatter, keyTransmittance, surfaceTransmittance and more), liquid, lines, wind, objectReflections, floorSkyTrace, sunBounce, specularAntiAliasing, wetness, puddles, rain, resolveCoplanar; see scene_capabilities environment.', coreOf(environment.shape, ['setup', 'world', 'ground', 'lightDirection', 'environmentIntensity']));
 // Named post steps are checked by the engine and listed in docs/agent-look.md; every tool that takes a recipe repeats this schema.
 const looseField = openValue.optional();
 const effects = z.strictObject({
@@ -1016,9 +1016,9 @@ const geometryTypes = geometry.options.flatMap(option => option.shape.type.optio
 const geometryListed = listed('geometries', geometry, 'Geometry { id, type, ...fields of that type }; mesh also takes base, edits, stack, smoothAngle. Fields per type: scene_capabilities geometries. box and cylinder are unit solids (box -0.5..0.5) sized by node scale; their default bevel rounds the edges, so give bevel 0 for exact sizes. uv_unwrap stretches under a non-uniform node scale: bake the size into the vertices first (set_position, position {mul:[{attr:position},[x,y,z]]}).', { id: identifier, type: z.enum(geometryTypes) });
 const motionListed = listed('motion', motion, 'One absolute-time clip: duration in s, loop, tracks [{kind, id, property, interpolation, keyframes [{time, value, easing}]}], ik, constraints, drivers; see scene_capabilities motion.', coreOf(motion.shape, ['duration', 'loop']));
 const physicsListed = listed('physics', physics, 'Rigid bodies recorded offline with Rapier: duration, gravity, bodies [{node, type, shape, mass, ...}], joints; see scene_capabilities physics.', coreOf(physics.shape, ['duration']));
-const clothListed = listed('cloth', cloth, 'Baked cloth sheets: duration, gravity, wind, sheets [{node, pin, pinTo, stiffness, ...}], colliders; see scene_capabilities cloth.', coreOf(cloth.shape, ['duration']));
+const clothListed = listed('cloth', cloth, 'Baked cloth sheets: duration, gravity, wind, sheets [{node, pin, pinTo, ...}], colliders; see scene_capabilities cloth.', coreOf(cloth.shape, ['duration']));
 const armatureListed = listed('armatures', armature, 'A skeleton { id, parent, preset humanoid|quadruped, fit, bones [{name, parent, head, tail}], prefix, translation, rotation }; see scene_capabilities armatures.', { id: identifier });
-const gameReference = openRecord.describe('Playable setup as plain JSON, never code: {player:{node}, camera, input, physics, ground, rules}. Fields and an example: scene_capabilities game.');
+const gameReference = openRecord.describe('Playable setup as plain JSON, never code: {player:{node}, camera, input, physics, ground, rules}. Fields: scene_capabilities game.');
 const recipe = z.strictObject({
   format: z.literal('crucible.scene'),
   schemaVersion: z.literal(1),
@@ -1040,8 +1040,8 @@ const recipe = z.strictObject({
   postPassesAntialias: z.enum(['fxaa', 'off']).optional(),
   pixelGrid: openRecord.nullable().optional().describe('{width,height,pad}: low-res pixel-art render.'),
   game: gameReference.nullable().optional(),
-  output: openRecord.nullable().optional().describe('{width,height,fps}: job default.'),
-  collections: z.array(openRecord).nullable().optional().describe('Node sets to hide together. Topic collections.'),
+  output: openRecord.nullable().optional().describe('{width,height,fps,units m|cm|mm|ft|in}: job default.'),
+  collections: z.array(openRecord).nullable().optional().describe('Nodes hidden together. Topic collections.'),
 }).describe('Bounded scene recipe; the backend validates it.');
 const assetRecipe = z.strictObject({
   format: z.literal('crucible.asset'),
