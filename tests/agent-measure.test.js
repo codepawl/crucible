@@ -94,3 +94,41 @@ test('distance between two points and an angle with a unit are checked', () => {
   assertClose(answer.converted.centreDistance, 500);
   assert.throws(() => scene.inspect({ measure: { kind: 'angle', unit: 'mm', points: [[1, 0, 0], [0, 0, 0], [0, 1, 0]] } }), /measure\.unit: .*one of kind, points/);
 });
+
+function sceneWithBeams(geometry, upperHeight) {
+  return createAgentScene({
+    format: 'crucible.scene', schemaVersion: 1,
+    geometries: [geometry],
+    materials: [{ id: 'plain', color: [0.5, 0.5, 0.5] }],
+    nodes: [
+      { id: 'lower', geometry: 'shape', material: 'plain', scale: [10, 0.2, 0.2] },
+      { id: 'upper', geometry: 'shape', material: 'plain', scale: [0.2, 0.2, 10], translation: [0, upperHeight, 0] },
+    ],
+  });
+}
+
+test('bevelled crossed beams and default boxes get an exact gap', () => {
+  const beams = sceneWithBeams({ id: 'shape', type: 'box' }, 1).inspect({ measure: { kind: 'distance', from: 'lower', to: 'upper' } }).measure;
+  assert.ok(Math.abs(beams.surfaceGap - 0.8) < 1e-6, `${beams.surfaceGap}`);
+  assert.equal(beams.gapExact, true);
+  const boxes = sceneWithBoxes().inspect({ measure: { kind: 'distance', from: 'left', to: 'right' } }).measure;
+  assert.equal(boxes.gapExact, true);
+});
+
+test('two dense spheres are measured exactly in bounded time', () => {
+  const scene = createAgentScene({
+    format: 'crucible.scene', schemaVersion: 1,
+    geometries: [{ id: 'ball', type: 'sphere', segments: 300, rings: 300 }],
+    materials: [{ id: 'plain', color: [0.5, 0.5, 0.5] }],
+    nodes: [{ id: 'near', geometry: 'ball', material: 'plain' }, { id: 'far', geometry: 'ball', material: 'plain', translation: [3.5, 0, 0] }],
+  });
+  const started = performance.now();
+  const answer = scene.inspect({ measure: { kind: 'distance', from: 'near', to: 'far' } }).measure;
+  assert.equal(answer.gapExact, true);
+  assert.ok(Math.abs(answer.surfaceGap - 1.5) < 1e-3, `${answer.surfaceGap}`);
+  assert.ok(performance.now() - started < 5000, 'the gap took over 5 s');
+});
+
+test('size says a group has no size and does not offer a point', () => {
+  assert.throws(() => sceneWithBoxes().inspect({ measure: { kind: 'size', node: 'rig' } }), /measure\.node: got "rig"; expected the ID of a node with a drawn geometry \(a group has no size\); scene_inspect/);
+});
