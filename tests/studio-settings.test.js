@@ -593,9 +593,9 @@ test('Settings AI Agents section shows live MCP harnesses, toggles AI workflow p
   assert.match(mcp.textContent, /Connected \(Cursor\)/);
 
   const bubbleControl = pane.descendants().find(element => element.dataset?.setting === 'aiBubbleOnSelect');
-  bubbleControl.checked = false;
+  bubbleControl.checked = true;
   dispatch(bubbleControl, 'change');
-  assert.equal(ui.studio.preferences.aiBubbleOnSelect, false);
+  assert.equal(ui.studio.preferences.aiBubbleOnSelect, true);
 
   const posControl = pane.descendants().find(element => element.dataset?.setting === 'aiBubblePosition');
   posControl.value = 'corner';
@@ -603,8 +603,8 @@ test('Settings AI Agents section shows live MCP harnesses, toggles AI workflow p
   assert.equal(ui.studio.preferences.aiBubblePosition, 'corner');
 
   ui.settingsDialog.querySelectorAll('button').find(button => button.textContent === 'Reset settings').click();
-  assert.equal(ui.studio.preferences.aiBubbleOnSelect, true);
+  assert.equal(ui.studio.preferences.aiBubbleOnSelect, false);
   assert.equal(ui.studio.preferences.aiBubblePosition, 'selection');
-  assert.equal(bubbleControl.checked, true);
+  assert.equal(bubbleControl.checked, false);
   assert.equal(posControl.value, 'selection');
 });

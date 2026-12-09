@@ -143,3 +143,16 @@ test('aiAutoAttachSelection gates automatic selectionChanged forwarding without 
   assert.equal(record.selections.length, countBefore + 1);
   assert.deepEqual(record.selections.at(-1), [{ kind: 'node', id: 'prop', label: 'prop' }]);
 });
+
+test('right-click object menu exposes AI Quick Actions submenu (#3802)', testContext => {
+  const { host, record } = createRecordingHost();
+  const ui = mount(testContext, host);
+  ui.controller.selectNode('hero');
+  const quickTrigger = ui.objectMenu().querySelectorAll('.crucible-studio-submenu')
+    .map(sub => sub.children[0])
+    .find(button => button.textContent === 'AI Quick Actions');
+  assert.ok(quickTrigger, 'right-click menu includes AI Quick Actions submenu');
+  byText(ui.objectMenu(), 'Auto-unwrap UVs').click();
+  assert.equal(record.asked.length, 1);
+  assert.match(record.asked[0].prompt, /UVs.*Hero crate/);
+});
