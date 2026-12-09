@@ -1,0 +1,1 @@
+- entry:export-mesh: the PLY writer and the unit and up options add 775 bytes gzip; slicers and importers need millimeters with Z up, and PLY carries vertex colors that OBJ and STL cannot.

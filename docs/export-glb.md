@@ -151,19 +151,20 @@ Node `translation`, `rotation` and `scale` tracks, with the bone tracks of a rig
 With `clip` (imported assets, an index or the clip name from `scene_asset_catalog` or `scene_inspect`; an unknown name lists the valid ones) it writes that source clip, translation, rotation, scale and weights, on the source skeleton, so the scene must carry no animation, node overrides or motion.
 `node scripts/smoke-glb-export.mjs cpu` runs a patterned recipe, the robot with IK and its Walking clip through the real server and leaves the files in `artifacts/`.
 
-## OBJ and STL
+## OBJ, STL and PLY
 
-`exportObj(parts, { mtlFilename })` returns `{ obj, mtl }` as text, and `exportStl(parts)` returns a binary STL `ArrayBuffer`.
-Both take the same `parts` as `exportGlb`, apply each part matrix so every vertex is in world space, and write the same bytes for the same input.
+`exportObj(parts, { mtlFilename, unit, up })` returns `{ obj, mtl }` as text, `exportStl(parts, { unit, up })` returns a binary STL `ArrayBuffer`, and `exportPly(parts, { unit, up })` returns a binary little-endian PLY `ArrayBuffer`.
+All three take the same `parts` as `exportGlb`, apply each part matrix so every vertex is in world space, and write the same bytes for the same input.
 Save the OBJ and MTL side by side; the OBJ names the MTL by `mtlFilename` (default `model.mtl`, a plain file name ending in `.mtl`).
 
 They live in the `@codepawlhq/crucible/addons/export-mesh` addon, so the core bundle does not grow.
 
 ```js
-import { exportObj, exportStl } from '@codepawlhq/crucible/addons/export-mesh';
+import { exportObj, exportPly, exportStl } from '@codepawlhq/crucible/addons/export-mesh';
 
 const { obj, mtl } = exportObj(parts);
-const stl = exportStl(parts);
+const stl = exportStl(parts, { unit: 'mm', up: 'z' }); // a slicer reads millimeters with Z up
+const ply = exportPly(parts);
 ```
 
 | Format | Written | Not written |
@@ -171,8 +172,12 @@ const stl = exportStl(parts);
 | OBJ | One `o` object per part, positions, UVs and normals when the geometry has them, faces as triangles | Textures, lights, cameras, animation, skins, morph weights |
 | MTL | One material per distinct base color, emission, roughness and metallic: `Kd`, `Ke` (when emission is positive), `Pr`, `Pm`, and `d` (opacity) for mask, blend and add materials | Texture maps, alpha cutoff, layers, patterns |
 | STL | Triangles with face normals, 80 byte header, no color | Everything but shape |
+| PLY | One vertex list with float32 positions, normals and vertex colors (`red green blue`, 0 to 255) when every part has them, triangle faces | UVs, materials, everything but shape and vertex data |
 
-Y stays up and units stay as authored (Crucible uses meters); set the axis and unit in the importer or slicer.
+By default Y stays up and units stay in meters, which is how Crucible authors a scene.
+`unit` is `'m'` (default), `'cm'`, `'mm'`, `'in'` or `'ft'` and scales the positions, so a 1 m cube exported with `unit: 'mm'` is 1000 wide.
+`up` is `'y'` (default) or `'z'`; `'z'` turns the model a quarter turn about X, which keeps faces pointing outward, so a slicer that expects Z up sees the part upright.
+Any other `unit` or `up` throws an error that lists the allowed values.
 A mirrored part (negative scale) has its winding swapped so faces still point outward.
 A skinned part exports its bind shape.
 Export stops with an error past `MAX_MESH_EXPORT_TRIANGLES` (1,000,000), and names the field it rejected: positions, indices, `part.matrix`, and for OBJ also `geometry.uvs`, `geometry.normals` and the `material` fields.

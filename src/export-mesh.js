@@ -1,5 +1,5 @@
-// OBJ (with MTL) and binary STL export of the same parts `exportGlb` takes, with world transforms applied.
-// Both formats carry triangles only: no lights, cameras, animation, skins, morph weights or textures.
+// OBJ (with MTL), binary STL and binary PLY export of the same parts `exportGlb` takes, with world transforms applied.
+// The formats carry triangles only: no lights, cameras, animation, skins, morph weights or textures.
 
 import { requireOneOf } from './export-checks.js';
 
@@ -7,6 +7,8 @@ export const MAX_MESH_EXPORT_TRIANGLES = 1_000_000;
 const MAX_NAME_LENGTH = 64;
 const STL_HEADER_TEXT = 'Crucible binary STL';
 const ALPHA_MODES = ['opaque', 'mask', 'blend', 'add'];
+const UNIT_METERS = { m: 1, cm: 0.01, mm: 0.001, in: 0.0254, ft: 0.3048 };
+const UP_AXES = ['y', 'z'];
 const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 
 function checkFinite(values, label) {
@@ -74,17 +76,34 @@ function checkParts(parts, format) {
   }
 }
 
-// STL stores float32, so a world coordinate past that range would be written as Infinity; OBJ text needs only finite numbers.
+// Crucible is meters with Y up. The unit and up options convert that to the scale and axis a slicer or importer expects.
+function exportTarget(options, format) {
+  const { unit = 'm', up = 'y' } = options ?? {};
+  requireOneOf(format, 'unit', unit, Object.keys(UNIT_METERS));
+  requireOneOf(format, 'up', up, UP_AXES);
+  return { scale: 1 / UNIT_METERS[unit], zUp: up === 'z' };
+}
+
+// A turn of +90 degrees about X sends Y up to Z up, and a pure rotation keeps winding and normal direction.
+function rotateYUpToZUp(values) {
+  for (let offset = 0; offset < values.length; offset += 3) {
+    const y = values[offset + 1];
+    values[offset + 1] = -values[offset + 2];
+    values[offset + 2] = y;
+  }
+}
+
+// STL and PLY store float32, so a world coordinate past that range would be written as Infinity; OBJ text needs only finite numbers.
 function checkWorldRange(world, format) {
-  const isStl = format === 'STL';
+  const isFloat32 = format !== 'OBJ';
   for (const value of world) {
-    if (!Number.isFinite(isStl ? Math.fround(value) : value)) {
-      throw new RangeError(`${format} export moves a vertex past the ${isStl ? 'float32' : 'finite'} range; scale part.matrix down.`);
+    if (!Number.isFinite(isFloat32 ? Math.fround(value) : value)) {
+      throw new RangeError(`${format} export moves a vertex past the ${isFloat32 ? 'float32' : 'finite'} range; scale part.matrix down or use a larger unit.`);
     }
   }
 }
 
-function worldTriangles(part, format) {
+function worldTriangles(part, format, target) {
   const matrix = part.matrix ?? IDENTITY;
   const { positions, indices } = part.geometry;
   const vertexCount = positions.length / 3;
@@ -97,6 +116,10 @@ function worldTriangles(part, format) {
       world[vertex * 3 + axis] = matrix[axis] * x + matrix[4 + axis] * y + matrix[8 + axis] * z + matrix[12 + axis];
     }
   }
+  if (target.scale !== 1) {
+    for (let index = 0; index < world.length; index++) world[index] *= target.scale;
+  }
+  if (target.zUp) rotateYUpToZUp(world);
   checkWorldRange(world, format);
   const determinant = matrix[0] * (matrix[5] * matrix[10] - matrix[9] * matrix[6])
     - matrix[4] * (matrix[1] * matrix[10] - matrix[9] * matrix[2])
@@ -122,10 +145,11 @@ function faceNormal(world, first, second, third) {
   return length === 0 ? [0, 0, 0] : cross.map(value => value / length);
 }
 
-/** Returns a binary STL `ArrayBuffer` of every part's triangles in world space. Y stays up, units stay as authored. */
-export function exportStl(parts) {
+/** Returns a binary STL `ArrayBuffer` of every part's triangles in world space. `options.unit` ('m' default, 'cm', 'mm', 'in', 'ft') and `options.up` ('y' default, 'z') convert the output. */
+export function exportStl(parts, options = {}) {
   checkParts(parts, 'STL');
-  const prepared = parts.map(part => worldTriangles(part, 'STL'));
+  const target = exportTarget(options, 'STL');
+  const prepared = parts.map(part => worldTriangles(part, 'STL', target));
   const triangleCount = prepared.reduce((total, entry) => total + entry.triangles.length / 3, 0);
   const buffer = new ArrayBuffer(84 + triangleCount * 50);
   const view = new DataView(buffer);
@@ -197,6 +221,7 @@ function checkAttribute(part, name, expectedLength) {
 
 export function exportObj(parts, options = {}) {
   checkParts(parts, 'OBJ');
+  const target = exportTarget(options, 'OBJ');
   const mtlFilename = options.mtlFilename ?? 'model.mtl';
   if (typeof mtlFilename !== 'string' || !/^[A-Za-z0-9_.-]{1,64}\.mtl$/.test(mtlFilename)) {
     throw new TypeError('OBJ export mtlFilename must be a plain file name ending in .mtl, such as "model.mtl".');
@@ -208,7 +233,7 @@ export function exportObj(parts, options = {}) {
   let uvBase = 1;
   let normalBase = 1;
   parts.forEach((part, partIndex) => {
-    const { world, triangles, matrix } = worldTriangles(part, 'OBJ');
+    const { world, triangles, matrix } = worldTriangles(part, 'OBJ', target);
     const key = materialKey(part.material);
     if (!materialNames.has(key)) {
       const name = `material_${materialNames.size}`;
@@ -228,7 +253,7 @@ export function exportObj(parts, options = {}) {
         lines.push(`vt ${formatNumber(uvs[vertex * 2])} ${formatNumber(uvs[vertex * 2 + 1])}`);
       }
     }
-    const normals = part.geometry.normals?.length ? worldNormals(part.geometry.normals, matrix) : null;
+    const normals = part.geometry.normals?.length ? worldNormals(part.geometry.normals, matrix, target) : null;
     if (normals) {
       for (let vertex = 0; vertex < vertexCount; vertex++) {
         lines.push(`vn ${formatNumber(normals[vertex * 3])} ${formatNumber(normals[vertex * 3 + 1])} ${formatNumber(normals[vertex * 3 + 2])}`);
@@ -253,7 +278,7 @@ export function exportObj(parts, options = {}) {
 }
 
 // Normals use the inverse transpose of the upper 3x3 so non-uniform scale keeps them perpendicular to the surface.
-function worldNormals(normals, matrix) {
+function worldNormals(normals, matrix, target) {
   const [r0c0, r1c0, r2c0, , r0c1, r1c1, r2c1, , r0c2, r1c2, r2c2] = matrix;
   const cofactor = [
     r1c1 * r2c2 - r2c1 * r1c2, r2c1 * r0c2 - r0c1 * r2c2, r0c1 * r1c2 - r1c1 * r0c2,
@@ -271,5 +296,72 @@ function worldNormals(normals, matrix) {
     const length = Math.hypot(...transformed) || 1;
     for (let axis = 0; axis < 3; axis++) result[vertex + axis] = transformed[axis] / length;
   }
+  if (target.zUp) rotateYUpToZUp(result);
   return result;
+}
+
+function plyChannelPresent(parts, name) {
+  return parts.every(part => part.geometry[name]?.length === part.geometry.positions.length);
+}
+
+function plyHeader(vertexCount, faceCount, hasNormals, hasColors) {
+  const lines = ['ply', 'format binary_little_endian 1.0', 'comment Crucible PLY export', `element vertex ${vertexCount}`];
+  lines.push('property float x', 'property float y', 'property float z');
+  if (hasNormals) lines.push('property float nx', 'property float ny', 'property float nz');
+  if (hasColors) lines.push('property uchar red', 'property uchar green', 'property uchar blue');
+  lines.push(`element face ${faceCount}`, 'property list uchar uint vertex_indices', 'end_header');
+  return new TextEncoder().encode(`${lines.join('\n')}\n`);
+}
+
+function writePlyVertices(view, startOffset, part, prepared, channels, target) {
+  const { world, matrix } = prepared;
+  const normals = channels.hasNormals ? worldNormals(part.geometry.normals, matrix, target) : null;
+  let offset = startOffset;
+  for (let vertex = 0; vertex < world.length / 3; vertex++) {
+    for (let axis = 0; axis < 3; axis++, offset += 4) view.setFloat32(offset, world[vertex * 3 + axis], true);
+    if (normals) {
+      for (let axis = 0; axis < 3; axis++, offset += 4) view.setFloat32(offset, normals[vertex * 3 + axis], true);
+    }
+    if (!channels.hasColors) continue;
+    for (let channel = 0; channel < 3; channel++, offset += 1) {
+      const clamped = Math.min(1, Math.max(0, part.geometry.colors[vertex * 3 + channel]));
+      view.setUint8(offset, Math.round(clamped * 255));
+    }
+  }
+  return offset;
+}
+
+/**
+ * Returns a binary little-endian PLY `ArrayBuffer`: one vertex list for every part with float32 positions in world space,
+ * normals (`nx ny nz`) and vertex colors (`red green blue`, 0 to 255) when every part's geometry has them, and triangle faces.
+ * Takes the same `unit` and `up` options as `exportStl`.
+ */
+export function exportPly(parts, options = {}) {
+  checkParts(parts, 'PLY');
+  const target = exportTarget(options, 'PLY');
+  const channels = { hasNormals: plyChannelPresent(parts, 'normals'), hasColors: plyChannelPresent(parts, 'colors') };
+  if (channels.hasNormals) parts.forEach(part => checkFinite(part.geometry.normals, 'geometry.normals'));
+  if (channels.hasColors) parts.forEach(part => checkFinite(part.geometry.colors, 'geometry.colors'));
+  const prepared = parts.map(part => worldTriangles(part, 'PLY', target));
+  const vertexCount = prepared.reduce((total, entry) => total + entry.world.length / 3, 0);
+  const faceCount = prepared.reduce((total, entry) => total + entry.triangles.length / 3, 0);
+  const header = plyHeader(vertexCount, faceCount, channels.hasNormals, channels.hasColors);
+  const vertexSize = 12 + (channels.hasNormals ? 12 : 0) + (channels.hasColors ? 3 : 0);
+  const buffer = new ArrayBuffer(header.length + vertexCount * vertexSize + faceCount * 13);
+  new Uint8Array(buffer).set(header);
+  const view = new DataView(buffer);
+  let offset = header.length;
+  parts.forEach((part, partIndex) => {
+    offset = writePlyVertices(view, offset, part, prepared[partIndex], channels, target);
+  });
+  let vertexBase = 0;
+  for (const { world, triangles } of prepared) {
+    for (let corner = 0; corner < triangles.length; corner += 3) {
+      view.setUint8(offset, 3);
+      offset += 1;
+      for (let slot = 0; slot < 3; slot++, offset += 4) view.setUint32(offset, triangles[corner + slot] + vertexBase, true);
+    }
+    vertexBase += world.length / 3;
+  }
+  return buffer;
 }
