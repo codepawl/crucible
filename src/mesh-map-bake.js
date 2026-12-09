@@ -331,11 +331,16 @@ function tangentFrame(geometry, corners, triangle, normal) {
   const length = Math.hypot(...flattened);
   if (length === 0) return null;
   const unitTangent = flattened.map(value => value / length);
-  const bitangent = [
+  const acrossNormalAndTangent = [
     normal[1] * unitTangent[2] - normal[2] * unitTangent[1],
     normal[2] * unitTangent[0] - normal[0] * unitTangent[2],
     normal[0] * unitTangent[1] - normal[1] * unitTangent[0],
   ];
+  // The renderer points the bitangent the way v increases, so the green channel follows it on a mirrored or v-down UV layout too.
+  const towardIncreasingV = [0, 1, 2].map(axis => (edgeTwo[axis] * deltaUOne - edgeOne[axis] * deltaUTwo) / determinant);
+  const alongV = acrossNormalAndTangent[0] * towardIncreasingV[0] + acrossNormalAndTangent[1] * towardIncreasingV[1] + acrossNormalAndTangent[2] * towardIncreasingV[2];
+  const handedness = alongV < 0 ? -1 : 1;
+  const bitangent = acrossNormalAndTangent.map(value => value * handedness);
   return { tangent: unitTangent, bitangent };
 }
 
