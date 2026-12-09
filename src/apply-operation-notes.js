@@ -19,7 +19,7 @@ export const FOLDED_APPLY_OPERATION_NOTES = Object.freeze({
   'set-particles': '{ particles: {...} or null }: the same object as recipe.particles in scene_create. More: topic particles.',
   'set-bake': '{ bake: {...} or null }: the same object as recipe.bake in scene_create. More: topic bake.',
   'set-pixel-grid': '{ pixelGrid: { width, height, pad } or null }: low-res pixel-art render, as recipe.pixelGrid.',
-  'set-output': '{ output: { width, height, fps } or null }: the picture size and frame rate renders start from, as recipe.output; a job passes its own to override.',
+  'set-output': '{ output: { width, height, fps, units } or null }: the picture size and frame rate renders start from, as recipe.output; a job passes its own to override.',
   'set-collections': '{ collections: [{ id, label, visible }] or null }. More: topic collections.',
   'set-post-passes': '{ postPasses: [{ name, fragment, uniforms, scale }] or null }: as recipe.postPasses. More: topic postPasses.',
   'set-game': '{ game: {...} or null }: playable setup as plain JSON, never code, as recipe.game. More: topic game.',

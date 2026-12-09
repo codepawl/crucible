@@ -1018,7 +1018,7 @@ const motionListed = listed('motion', motion, 'One absolute-time clip: duration 
 const physicsListed = listed('physics', physics, 'Rigid bodies recorded offline with Rapier: duration, gravity, bodies [{node, type, shape, mass, ...}], joints; see scene_capabilities physics.', coreOf(physics.shape, ['duration']));
 const clothListed = listed('cloth', cloth, 'Baked cloth sheets: duration, gravity, wind, sheets [{node, pin, pinTo, ...}], colliders; see scene_capabilities cloth.', coreOf(cloth.shape, ['duration']));
 const armatureListed = listed('armatures', armature, 'A skeleton { id, parent, preset humanoid|quadruped, fit, bones [{name, parent, head, tail}], prefix, translation, rotation }; see scene_capabilities armatures.', { id: identifier });
-const gameReference = openRecord.describe('Playable setup as plain JSON, never code: {player:{node}, camera, input, physics, ground, rules}. Fields: scene_capabilities game.');
+const gameReference = openRecord.describe('Playable setup as plain JSON, never code: {player:{node}, camera, input, physics, ground, rules}. Fields and an example: scene_capabilities game.');
 const recipe = z.strictObject({
   format: z.literal('crucible.scene'),
   schemaVersion: z.literal(1),
@@ -1041,7 +1041,7 @@ const recipe = z.strictObject({
   pixelGrid: openRecord.nullable().optional().describe('{width,height,pad}: low-res pixel-art render.'),
   game: gameReference.nullable().optional(),
   output: openRecord.nullable().optional().describe('{width,height,fps,units m|cm|mm|ft|in}: job default.'),
-  collections: z.array(openRecord).nullable().optional().describe('Nodes hidden together. Topic collections.'),
+  collections: z.array(openRecord).nullable().optional().describe('Node sets to hide together. Topic collections.'),
 }).describe('Bounded scene recipe; the backend validates it.');
 const assetRecipe = z.strictObject({
   format: z.literal('crucible.asset'),
