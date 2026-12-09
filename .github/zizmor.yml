@@ -1,0 +1,15 @@
+rules:
+  # These three workflows intentionally use pull_request_target without checking out PR head code
+  # and are covered by dedicated hardening tests in tests/.
+  dangerous-triggers:
+    ignore:
+      - claude-triage.yml
+      - pr-metadata.yml
+      - sync-pr-metadata.yml
+  # Pinned npm CLI version required for OIDC trusted publishing and lockfile parity.
+  adhoc-packages:
+    ignore:
+      - action.yml
+  # Keep standard `./.github/...` local action syntax compatible with actionlint.
+  self-repository:
+    disable: true
