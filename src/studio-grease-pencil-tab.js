@@ -47,6 +47,7 @@ if (!hasStudioTab(TAB_ID)) {
     label: 'Grease Pencil',
     icon: 'note',
     order: 46,
+    placement: 'drawer',
     workspaces: ['build', 'animate'],
     bodyClassName: 'crucible-studio-panel-body crucible-studio-grease-pencil-body',
     createPanel: createLazyGreasePencilPanel,

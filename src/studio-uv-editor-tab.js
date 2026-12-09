@@ -29,6 +29,7 @@ if (!hasStudioTab('uv')) {
     label: 'UV Editor',
     icon: 'modifierUvUnwrap',
     order: 38,
+    placement: 'drawer',
     workspaces: ['build', 'look'],
     bodyClassName: 'crucible-studio-panel-body crucible-studio-uv-body',
     createPanel: context => createLazyUvPanel(context),

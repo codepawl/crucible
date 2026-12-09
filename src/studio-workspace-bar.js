@@ -3,7 +3,7 @@
 // "+" that adds a default workspace or a copy of the open one. Ctrl+PageUp and Ctrl+PageDown cycle the workspaces.
 // The list itself is `studio-workspace-set.js`; this file draws it and sends what the person chose back to the store.
 import { registerStudioStyle } from './studio-registry.js';
-import { MAX_WORKSPACES, MAX_WORKSPACE_NAME_LENGTH, WORKSPACE_TEMPLATES, createWorkspaceStore } from './studio-workspace-set.js';
+import { EXTRA_WORKSPACE_TEMPLATES, MAX_WORKSPACES, MAX_WORKSPACE_NAME_LENGTH, WORKSPACE_TEMPLATES, createWorkspaceStore } from './studio-workspace-set.js';
 import { openPopoverNearPointer, wireMenuKeyboard } from './studio-viewport-context-menu.js';
 
 registerStudioStyle(`
@@ -99,7 +99,7 @@ export function createWorkspaceBar({ documentReference, createElement, createIco
   function openAddMenu() {
     const box = addButton.getBoundingClientRect();
     const full = store.items().length >= MAX_WORKSPACES;
-    const rows = WORKSPACE_TEMPLATES.map(template => menuRow(template.name, template.icon, () => addAndOpen(store.addFromTemplate(template.id)), { disabled: full }));
+    const rows = [...WORKSPACE_TEMPLATES, ...EXTRA_WORKSPACE_TEMPLATES].map(template => menuRow(template.name, template.icon, () => addAndOpen(store.addFromTemplate(template.id)), { disabled: full }));
     const activeId = store.activeId();
     rows.push(menuRow('Duplicate current', 'duplicate', () => addAndOpen(store.duplicate(activeId)), { disabled: full || !activeId }));
     openMenu(rows, box.left, box.bottom + 4, 'add');

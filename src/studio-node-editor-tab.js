@@ -35,6 +35,7 @@ if (!hasStudioTab('nodes')) {
     label: 'Nodes',
     icon: 'handle',
     order: 42,
+    placement: 'drawer',
     workspaces: ['build', 'look'],
     bodyClassName: 'crucible-studio-panel-body crucible-studio-nodes-body',
     createPanel: createLazyNodeEditorPanel,

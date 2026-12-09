@@ -29,6 +29,7 @@ if (!hasStudioTab('paint')) {
     label: 'Paint',
     icon: 'edit',
     order: 40,
+    placement: 'drawer',
     workspaces: ['build', 'look'],
     bodyClassName: 'crucible-studio-panel-body crucible-studio-paint-body',
     createPanel: context => createLazyPaintPanel(context),

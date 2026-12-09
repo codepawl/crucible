@@ -1,4 +1,5 @@
 const STUDIO_MENU_NAMES = new Set(['edit', 'view', 'help', 'object']);
+const STUDIO_TAB_PLACEMENTS = new Set(['properties', 'drawer']);
 
 const registeredTabsById = new Map();
 const registeredMenusByName = new Map();
@@ -53,11 +54,16 @@ export function registerStudioTab(definition) {
     assertFiniteOrder(workspaceOrder, `Studio tab "${definition.id}" workspaces[${index}].order`);
     return Object.freeze({ id: entry.id, order: workspaceOrder });
   }));
+  const placement = definition.placement ?? 'properties';
+  if (!STUDIO_TAB_PLACEMENTS.has(placement)) {
+    throw new RangeError(`Studio tab "${definition.id}" placement must be "properties" or "drawer", got ${JSON.stringify(placement)}.`);
+  }
   const record = Object.freeze({
     id: definition.id,
     label: definition.label,
     icon: definition.icon ?? definition.id,
     order: definition.order,
+    placement,
     workspaces,
     bodyClassName: definition.bodyClassName ?? null,
     createPanel: definition.createPanel,

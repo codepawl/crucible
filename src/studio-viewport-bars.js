@@ -4,6 +4,7 @@ import { createBarCustomizer, STUDIO_BAR_CUSTOMIZE_CSS } from './studio-bar-cust
 import { STUDIO_BAR_POPOVER_CSS } from './studio-bar-popover.js';
 import { browserStorage, makeBarMovable, STUDIO_MOVABLE_BAR_CSS } from './studio-movable-bar.js';
 import { createOrientationGroup, createProportionalGroup, createSnapGroup, createTransformBar, STUDIO_TRANSFORM_BAR_CSS } from './studio-transform-bar.js';
+import { createModeSwitcherGroup } from './studio-mode-switcher.js';
 
 // The groups of the tool strip whose controls a person may hide. Edit-mode controls come and go on their own and stay out.
 const CUSTOMIZABLE_GROUPS = Object.freeze(['Transform tool', 'Snapping', 'Edit the scene', 'Show or hide']);
@@ -30,7 +31,7 @@ function customizableItems(toolbarElement) {
  * preferences as Settings. `proportional` says what the proportional group needs from edit mode, and `proportionalMenuButton`
  * is the strip's own chevron for the popover that edit mode builds.
  */
-export function createViewportBars({ documentReference, createElement, createIconButton, createIcon, viewportElement, toolbarElement, preferences, setPreferences, toggleSnapping, keyLabel, proportional, proportionalMenuButton, proportionalPopoverId }) {
+export function createViewportBars({ documentReference, createElement, createIconButton, createIcon, viewportElement, toolbarElement, preferences, setPreferences, toggleSnapping, keyLabel, proportional, proportionalMenuButton, proportionalPopoverId, modeSwitcher = null }) {
   const storage = browserStorage(documentReference);
   const toolStrip = makeBarMovable({ bar: toolbarElement, bounds: viewportElement, key: 'tools', label: 'the tool strip', axis: 'column', documentReference, storage });
   const customizer = createBarCustomizer({ documentReference, bar: toolbarElement, items: customizableItems(toolbarElement), key: 'tools', storage, createIconButton, onChange: () => toolStrip.reclamp() });
@@ -45,6 +46,7 @@ export function createViewportBars({ documentReference, createElement, createIco
     createElement,
     viewportElement,
     groups: [
+      ...(modeSwitcher ? [createModeSwitcherGroup({ createElement, createIconButton, createIcon, ...modeSwitcher })] : []),
       createOrientationGroup({ createIconButton, createIcon, preferences, setPreferences }),
       createSnapGroup({ createIconButton, createIcon, preferences, setPreferences, toggleSnapping, keyLabel }),
       createProportionalGroup({ createIconButton, ...proportional, keyLabel, popoverId: proportionalPopoverId, onOpenOptions: chevron => { popoverAnchor = chevron; } }),
