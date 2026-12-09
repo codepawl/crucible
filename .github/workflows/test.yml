@@ -36,6 +36,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
+          persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24'
@@ -55,6 +56,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24'
@@ -76,6 +79,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
+          persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24'
@@ -91,6 +95,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
+          persist-credentials: false
       - uses: ./.github/actions/setup
       # The tested tree is the merge of the pull request into the base branch as it was when the merge was built. Its first parent
       # is the base of every size, tool cost and archive check, not the newest tip, which may hold work this tree lacks.
@@ -120,10 +125,15 @@ jobs:
         shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/setup
       # The live MCP tests need build/ and build/mcp.
       - run: npm run build:lib
-      - run: mkdir -p coverage && npm run test:coverage -- --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/shard-${{ matrix.shard }}.info --test-reporter=./scripts/test-timing-reporter.mjs --test-reporter-destination=coverage/timings-${{ matrix.shard }}.json $(node scripts/shard-test-files.mjs ${{ matrix.shard }} 12)
+      - run: |
+          mkdir -p coverage
+          mapfile -t test_files < <(node scripts/shard-test-files.mjs ${{ matrix.shard }} 12)
+          npm run test:coverage -- --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/shard-${{ matrix.shard }}.info --test-reporter=./scripts/test-timing-reporter.mjs --test-reporter-destination=coverage/timings-${{ matrix.shard }}.json "${test_files[@]}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -144,13 +154,17 @@ jobs:
       AFFECTED_TESTS: ${{ needs.plan.outputs.tests }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/setup
       - name: Build the library
         if: env.AFFECTED_TESTS != ''
         run: npm run build:lib
       - name: Run the affected tests
         if: env.AFFECTED_TESTS != ''
-        run: node --test --import ./scripts/test-hang-guard.mjs --test-timeout=300000 --test-reporter=spec $AFFECTED_TESTS
+        run: |
+          read -r -a affected_tests <<< "$AFFECTED_TESTS"
+          node --test --import ./scripts/test-hang-guard.mjs --test-timeout=300000 --test-reporter=spec "${affected_tests[@]}"
 
   coverage:
     needs: unit
@@ -158,6 +172,8 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24'
@@ -184,6 +200,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/setup
       - run: npm run prepare:release
       # The site build is the first step of `npm run deploy`, so a module error in src/home.js must fail here and not at deploy time.
@@ -206,6 +224,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/setup
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
@@ -228,9 +248,13 @@ jobs:
       COOK_DISABLE: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/setup
       - run: npm run build:lib
-      - run: node --test --import ./scripts/test-hang-guard.mjs --test-timeout=300000 $(git grep -l "support/cook.js" -- tests)
+      - run: |
+          mapfile -t cook_tests < <(git grep -l "support/cook.js" -- tests)
+          node --test --import ./scripts/test-hang-guard.mjs --test-timeout=300000 "${cook_tests[@]}"
 
   # The Blender add-on's Python tests that need no Blender (packages/blender-addon/tests/conftest.py leaves the bpy script out),
   # and the cycles-parity bench tests that need no Blender, named one by one so a future test that needs Blender stays out.
@@ -245,6 +269,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
+          persist-credentials: false
       - name: Find changes under packages/blender-addon/ and bench/cycles-parity/
         id: changes
         run: |
@@ -280,8 +305,8 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           PLAN_MODE: ${{ needs.plan.outputs.mode }}
         run: |
-          echo "$RESULTS" | node -e '
-            const needs = JSON.parse(require("fs").readFileSync(0, "utf8"));
+          node <<'EOF'
+            const needs = JSON.parse(process.env.RESULTS);
             const lightRun = process.env.PLAN_MODE === "light";
             const fullOnlyJobs = ["unit", "coverage", "bun", "unit-without-cook"];
             let failed = false;
@@ -294,4 +319,4 @@ jobs:
               if (!ok) failed = true;
             }
             process.exit(failed ? 1 : 0);
-          '
+          EOF
