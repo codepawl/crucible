@@ -8,9 +8,9 @@ import { LOOK_NAMES, VIEW_TRANSFORM_NAMES } from './view-transform-names.js';
 //   older Filament/three.js polynomial put 0.18 grey 0.04 above Blender (0.501 against 0.461).
 // - neutral is the Khronos PBR Neutral tone mapper: base colours below 0.76 pass unchanged.
 // - standard is Blender's Standard: the sRGB encoding of the clipped scene value, with no tone curve. A value above 1 clips.
-// - filmic is Blender 5.2's Filmic sRGB view at its base contrast (its Medium Contrast look gives the same values). It is one curve
+// - filmic is the reference Filmic sRGB view at its base contrast (its Medium Contrast look gives the same values). It is one curve
 //   applied to each channel on its own. The table below folds the log shaper, the 33-point cube (a per-channel curve up to about
-//   16 in the largest channel) and the 4096-point 1D table into 49 samples read with linear interpolation. Above that Blender
+//   16 in the largest channel) and the 4096-point 1D table into 49 samples read with linear interpolation. Above that the reference
 //   desaturates a very bright channel toward white (a channel of 20 lifts the others by 0.03 encoded, of 50 by 0.21), which this
 //   curve does not do: a lone channel above 16 stays pure.
 // All five take linear sRGB and return display-linear sRGB in 0 to 1; the caller encodes with a power of 1 / 2.2.
@@ -36,7 +36,7 @@ export const AGX_CONSTANTS = Object.freeze({
 });
 /**
  * Filmic's output, sRGB encoded, at 49 even steps of the log position t = (log2(x) - minimumEv) / evRange, from 0 to lastPosition;
- * above lastPosition the curve is 1 (x above about 16). Sampled from filmic_desat_33.cube and filmic_to_0-70_1-03.spi1d of Blender 5.2.
+ * above lastPosition the curve is 1 (x above about 16). Sampled from filmic_desat_33.cube and filmic_to_0-70_1-03.spi1d of the reference colour configuration (bench/reference/view-transform-score.py).
  * Read with linear interpolation it is within 0.00043 of those files in encoded units.
  */
 export const FILMIC_CONSTANTS = Object.freeze({
