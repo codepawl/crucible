@@ -229,4 +229,6 @@ Drop an `.obj`, `.stl` or `.ply` file into the `--assets` folder and `scene_asse
 | STL | ASCII and binary, flat face normals computed from the winding (stored normals are ignored) | Colors |
 | PLY | ASCII, little and big endian binary, `x y z`, `nx ny nz`, `red green blue`, face lists of any size | UVs, edges, any element other than vertex and face |
 
-A file without normals gets smooth area-weighted ones. A file past 1,000,000 vertices or triangles, or a PLY with no `element face` (a point cloud or a splat), throws a `RangeError`, and the catalog lists such a file as skipped with that reason. A syntax error is a `SyntaxError` that names the line (or the element row of a binary file) and what to pass.
+A file without normals gets smooth area-weighted ones. A file past 1,000,000 vertices or triangles, a face or list of more than 65,536 vertices, or a PLY with no `element face` (a point cloud or a splat), throws a `RangeError`. A syntax error is a `SyntaxError` that names the line (or the element row of a binary file) and what to pass. A PLY whose header promises more rows than the file holds fails before any row is read. An STL may carry bytes after its last triangle.
+
+The catalog does not stop on a mesh file it cannot read: an empty, truncated, malformed or over-limit file is skipped and listed under `skipped` with the error as its reason (for example `broken.obj: OBJ line 4: vertex index "9" is outside ...`), so one broken scan never hides the other files. Naming such a file directly still throws that error.

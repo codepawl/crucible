@@ -84,7 +84,7 @@ test('an ASCII STL reads, names its solid and refuses a facet that is not a tria
 });
 
 test('STL errors say what to pass', () => {
-  assert.throws(() => parseStl(new Uint8Array(100)), /neither ASCII .* nor binary/);
+  assert.throws(() => parseStl(new Uint8Array(100).fill(1)), /neither ASCII .* nor binary/);
   assert.throws(() => parseStl('solid empty\nendsolid empty\n'), RangeError);
   assert.throws(() => parseStl({}), /ArrayBuffer, a Uint8Array, a Buffer or the file text/);
   assert.throws(() => parseStl(exportStl(cubeParts()), { unit: 'km' }), /unit/);
@@ -184,14 +184,89 @@ test('a PLY without faces is a RangeError, not a guess, and syntax errors name w
   const cloud = 'ply\nformat ascii 1.0\nelement vertex 1\nproperty float x\nproperty float y\nproperty float z\nend_header\n0 0 0\n';
   assert.throws(() => parsePly(cloud), error => error instanceof RangeError && /no "element face"/.test(error.message));
   assert.throws(() => parsePly(asciiPly(['3 0 1 7'])), /PLY face row 1 uses vertex 7, outside the 4 vertices/);
-  assert.throws(() => parsePly(asciiPly(['3 0 1'])), /PLY line 15: a property value needs a finite number/);
+  assert.throws(() => parsePly(asciiPly(['3 0 1'])), /PLY line 15: a list of 3 values has only 2 left on the line/);
   assert.throws(() => parsePly('not a ply'), /no "end_header"/);
   const truncated = exportPly(cubeParts());
-  assert.throws(() => parsePly(truncated.slice(0, truncated.byteLength - 20)), /body ends inside face row \d+: the file is truncated/);
+  assert.throws(() => parsePly(truncated.slice(0, truncated.byteLength - 20)), /body ends inside face row \d+.*the file is truncated/);
   assert.throws(() => parsePly(asciiPly().replace('property float z\n', '')), /no z property/);
 });
 
 test('the same bytes parse to the same parts every time', () => {
   const bytes = exportStl(cubeParts());
   assert.deepEqual(parseStl(bytes), parseStl(bytes));
+});
+
+function binaryPlyWithElement(elementLines, bodyByteCount = 100) {
+  const header = new TextEncoder().encode(`ply\nformat binary_little_endian 1.0\nelement vertex 1\nproperty float x\nproperty float y\nproperty float z\n${elementLines}element face 1\nproperty list uchar uint vertex_indices\nend_header\n`);
+  const bytes = new Uint8Array(header.length + bodyByteCount);
+  bytes.set(header);
+  return bytes;
+}
+
+function timed(action) {
+  const started = performance.now();
+  try {
+    action();
+  } catch (error) {
+    return { error, milliseconds: performance.now() - started };
+  }
+  return { error: null, milliseconds: performance.now() - started };
+}
+
+test('a PLY element that declares more rows than the body holds, or rows with no properties, fails at once', () => {
+  const huge = timed(() => parsePly(binaryPlyWithElement('element edge 4000000000\nproperty int a\nproperty int b\n')));
+  assert.match(huge.error.message, /element edge declares 4000000000 rows, more than the body/);
+  assert.ok(huge.milliseconds < 500, `took ${huge.milliseconds} ms`);
+  const empty = timed(() => parsePly(binaryPlyWithElement('element edge 4000000000\n')));
+  assert.match(empty.error.message, /element edge declares 4000000000 rows but no properties/);
+  assert.ok(empty.milliseconds < 500, `took ${empty.milliseconds} ms`);
+  assert.throws(() => parsePly(asciiPly().replace('element face 1', 'element edge 9000000\nproperty int a\nelement face 1')), /element edge declares 9000000 rows/);
+});
+
+test('a very long ASCII PLY face list, or an OBJ face past the vertex cap, fails quickly with the limit', () => {
+  const count = 200000;
+  const row = `${count} ${Array.from({ length: count }, (_, index) => index % 4).join(' ')}`;
+  const list = timed(() => parsePly(asciiPly([row])));
+  assert.match(list.error.message, /list of 200000 values is over the limit of 65536/);
+  assert.ok(list.milliseconds < 1000, `took ${list.milliseconds} ms`);
+  const shortRow = timed(() => parsePly(asciiPly(['60000 0 1 2'])));
+  assert.match(shortRow.error.message, /a list of 60000 values has only 3 left/);
+  const face = timed(() => parseObj(`v 0 0 0\nv 1 0 0\nv 0 1 0\nf ${'1 '.repeat(count)}\n`));
+  assert.match(face.error.message, /OBJ line 4: a face has 200000 vertices, over the limit of 65536/);
+  assert.ok(face.milliseconds < 1000, `took ${face.milliseconds} ms`);
+});
+
+test('a 50 MB OBJ comment line and many continuation lines parse in linear time', () => {
+  const comment = timed(() => parseObj(`v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n# ${'x'.repeat(50_000_000)}\n`));
+  assert.equal(comment.error, null);
+  assert.ok(comment.milliseconds < 2000, `took ${comment.milliseconds} ms`);
+  const continued = timed(() => parseObj(`v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 \\\n${'1 \\\n'.repeat(60000)}2 3\n`));
+  assert.ok(continued.milliseconds < 2000, `took ${continued.milliseconds} ms`);
+});
+
+test('ASCII STL vertex lines outside a facet are a parser error naming the line', () => {
+  assert.throws(() => parseStl('solid s\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\nendsolid s\n'), error => error instanceof SyntaxError && /STL line 2: a "vertex" comes outside a "facet"/.test(error.message));
+  assert.throws(() => parseStl(TETRA_STL.replace('endfacet\n', '')), /ends inside a facet/);
+});
+
+test('a NaN float color in a binary PLY becomes 0 and never reaches the part', () => {
+  const text = 'ply\nformat binary_little_endian 1.0\nelement vertex 3\nproperty float x\nproperty float y\nproperty float z\nproperty float red\nproperty float green\nproperty float blue\nelement face 1\nproperty list uchar int vertex_indices\nend_header\n';
+  const header = new TextEncoder().encode(text);
+  const body = new DataView(new ArrayBuffer(3 * 24 + 13));
+  [0, 0, 0, NaN, 1, 1, 1, 0, 0, 0.5, 0.5, 0.5, 0, 1, 0, 0, 0, 0].forEach((value, slot) => body.setFloat32(slot * 4, value, true));
+  body.setUint8(72, 3);
+  [0, 1, 2].forEach((value, slot) => body.setInt32(73 + slot * 4, value, true));
+  const bytes = new Uint8Array(header.length + body.byteLength);
+  bytes.set(header);
+  bytes.set(new Uint8Array(body.buffer), header.length);
+  const [part] = parsePly(bytes);
+  assert.deepEqual(Array.from(part.geometry.colors.subarray(0, 3)), [0, 1, 1]);
+  assertExportsAsGlb([part]);
+});
+
+test('a binary STL with bytes after its triangles still reads as binary', () => {
+  const written = new Uint8Array(exportStl(cubeParts()));
+  const padded = new Uint8Array(written.length + 7);
+  padded.set(written);
+  assert.equal(triangleCount(parseStl(padded)), 12);
 });

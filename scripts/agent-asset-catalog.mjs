@@ -273,7 +273,7 @@ const MESH_PARSERS = { obj: parseObj, stl: parseStl, ply: parsePly };
 
 /**
  * An .obj, .stl or .ply mesh file as the bytes of a GLB (src/import-mesh.js), in meters with Y up, so the catalog stores, hashes and serves it
- * like any GLB. A syntax error stops the catalog with the line it names; a file over a mesh limit, or a PLY without faces, is skipped with the reason.
+ * like any GLB. A file that does not parse (the error names the line), is over a mesh limit or is a PLY without faces is skipped with the reason, so one broken scan does not hide the other files.
  */
 function meshFileAsGlb(bytes, filename) {
   const extension = filename.slice(filename.lastIndexOf('.') + 1).toLowerCase();
@@ -281,8 +281,7 @@ function meshFileAsGlb(bytes, filename) {
   try {
     return Buffer.from(exportGlb(MESH_PARSERS[extension](bytes, { name })));
   } catch (error) {
-    if (error instanceof RangeError) throw new SkippableCatalogFileError(`${filename}: ${error.message}`);
-    throw new error.constructor(`${filename}: ${error.message}`);
+    throw new SkippableCatalogFileError(`${filename}: ${error.message}`);
   }
 }
 
@@ -306,7 +305,7 @@ export async function readCatalogFile(givenDirectory, filename, { enforceImageLi
     if (current.isFile() && current.size > AGENT_ASSET_LIMITS.maxBytes) {
       throw new RangeError(`${filename}: ${assetBytesLimitMessage(current.size)}`);
     }
-    if (!current.isFile() || !sameFile(original, current) || current.size < 20) {
+    if (!current.isFile() || !sameFile(original, current) || current.size < 20 && !/\.(obj|stl|ply)$/i.test(filename)) {
       throw new Error('Asset changed during opening or is too small to be a GLB.');
     }
     let bytes = Buffer.alloc(current.size);

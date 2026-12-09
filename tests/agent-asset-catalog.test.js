@@ -423,5 +423,10 @@ test('OBJ, STL and PLY files list as GLB assets and read back as GLB bytes, with
   assert.equal(bytes.readUInt32LE(0), 0x46546c67);
   assert.deepEqual(bytes, Buffer.from(exportGlb(parseStl(await readFile(join(directory, 'crate.stl')), { name: 'crate' }))));
   await writeFile(join(directory, 'broken.obj'), 'v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 9\n');
-  await assert.rejects(createAgentAssetCatalog(directory), /broken\.obj: OBJ line 4: vertex index "9"/);
+  await writeFile(join(directory, 'empty.stl'), '');
+  const withBroken = (await createAgentAssetCatalog(directory)).list();
+  assert.deepEqual(withBroken.assets.map(asset => asset.name), ['crate.obj', 'crate.ply', 'crate.stl', 'cube.glb']);
+  assert.deepEqual(withBroken.skipped.map(entry => entry.name), ['broken.obj', 'empty.stl', 'scan.ply']);
+  assert.match(withBroken.skipped[0].reason, /^broken\.obj: OBJ line 4: vertex index "9"/);
+  await assert.rejects(readCatalogFile(directory, 'broken.obj'), /broken\.obj: OBJ line 4: vertex index "9"/);
 });

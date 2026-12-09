@@ -9,6 +9,7 @@ import { requireOneOf } from './export-checks.js';
 export const MAX_MESH_IMPORT_VERTICES = 1_000_000;
 export const MAX_MESH_IMPORT_TRIANGLES = 1_000_000;
 export const MAX_MESH_IMPORT_PARTS = 4096;
+export const MAX_MESH_IMPORT_FACE_VERTICES = 65536;
 const UNIT_METERS = { m: 1, cm: 0.01, mm: 0.001, in: 0.0254, ft: 0.3048 };
 const UP_AXES = ['y', 'z'];
 const DEFAULT_MATERIAL = { color: [0.8, 0.8, 0.8], roughness: 0.6, metallic: 0 };
@@ -80,7 +81,7 @@ function buildPart(name, { positions, normals, uvs, colors, indices }, target, f
   const finalNormals = normals ? unitNormals(convertAxes(normals, target, 1)) : unitNormals(smoothNormals(world, triangleIndices));
   const geometry = { positions: Float32Array.from(world), normals: finalNormals, indices: triangleIndices };
   if (uvs) geometry.uvs = Float32Array.from(uvs);
-  if (colors) geometry.colors = Float32Array.from(colors, channel => Math.min(1, Math.max(0, channel)));
+  if (colors) geometry.colors = Float32Array.from(colors, channel => (Number.isNaN(channel) ? 0 : Math.min(1, Math.max(0, channel))));
   return { name, geometry, matrix: [...IDENTITY], material: { ...DEFAULT_MATERIAL, color: [...DEFAULT_MATERIAL.color] } };
 }
 
@@ -95,19 +96,19 @@ function number(token, format, line, what) {
 /** Logical lines with their 1-based start line; a trailing backslash joins the next line. */
 function* logicalLines(text) {
   const rows = text.split(/\r\n|\n|\r/);
-  let pending = '';
+  let pieces = [];
   let startLine = 1;
   for (let index = 0; index < rows.length; index++) {
-    if (pending === '') startLine = index + 1;
-    const row = pending + rows[index];
-    if (row.endsWith('\\')) {
-      pending = row.slice(0, -1) + ' ';
+    if (pieces.length === 0) startLine = index + 1;
+    if (rows[index].endsWith('\\')) {
+      pieces.push(rows[index].slice(0, -1), ' ');
       continue;
     }
-    pending = '';
-    yield [startLine, row];
+    pieces.push(rows[index]);
+    yield [startLine, pieces.length === 1 ? pieces[0] : pieces.join('')];
+    pieces = [];
   }
-  if (pending !== '') yield [startLine, pending];
+  if (pieces.length > 0) yield [startLine, pieces.join('')];
 }
 
 // ---------------------------------------------------------------- OBJ
@@ -182,6 +183,7 @@ export function parseObj(input, options = {}) {
       group = null;
     } else if (directive === 'f') {
       if (tokens.length < 4) throw new SyntaxError(`OBJ line ${line}: a face "f" needs at least 3 vertices, found ${tokens.length - 1}.`);
+      if (tokens.length - 1 > MAX_MESH_IMPORT_FACE_VERTICES) throw new RangeError(`OBJ line ${line}: a face has ${tokens.length - 1} vertices, over the limit of ${MAX_MESH_IMPORT_FACE_VERTICES}. Triangulate the mesh before export.`);
       if (!group) {
         group = groups.get(groupName) ?? { name: groupName, corners: [], cornerIndex: new Map(), indices: [] };
         groups.set(groupName, group);
@@ -234,6 +236,7 @@ function binaryStlVertices(bytes, triangleCount) {
 function asciiStlVertices(text) {
   const vertices = [];
   let facetVertices = 0;
+  let insideFacet = false;
   let solidName = '';
   for (const [line, row] of logicalLines(text)) {
     const tokens = row.trim().split(/\s+/);
@@ -242,22 +245,26 @@ function asciiStlVertices(text) {
       solidName = tokens.slice(1).join(' ');
     } else if (keyword === 'facet') {
       facetVertices = 0;
+      insideFacet = true;
     } else if (keyword === 'vertex') {
+      if (!insideFacet) throw new SyntaxError(`STL line ${line}: a "vertex" comes outside a "facet" ... "endfacet" block. Wrap each triangle in facet and endfacet lines.`);
       if (tokens.length !== 4) throw new SyntaxError(`STL line ${line}: a "vertex" takes x y z, found ${tokens.length - 1} numbers.`);
       vertices.push(...[1, 2, 3].map(slot => number(tokens[slot], 'STL', line, 'a vertex coordinate')));
       facetVertices++;
       checkLimit(vertices.length / 3, MAX_MESH_IMPORT_VERTICES, 'STL', 'vertices', `${SIMPLIFY_ADVICE} STL keeps three vertices per triangle.`);
-    } else if (keyword === 'endfacet' && facetVertices !== 3) {
-      throw new SyntaxError(`STL line ${line}: a facet has ${facetVertices} vertices, not 3. Triangulate the mesh before export.`);
+    } else if (keyword === 'endfacet') {
+      if (facetVertices !== 3) throw new SyntaxError(`STL line ${line}: a facet has ${facetVertices} vertices, not 3. Triangulate the mesh before export.`);
+      insideFacet = false;
     }
   }
+  if (insideFacet) throw new SyntaxError('STL file ends inside a facet, with no "endfacet". Pass the complete file.');
   return { vertices: Float64Array.from(vertices), solidName };
 }
 
 /**
  * One part from a binary or ASCII STL, as unwelded triangles with flat face normals computed from the winding (the normals stored
- * in the file are ignored, since many writers leave them zero). The format is told apart by size: a binary file is exactly
- * 84 + 50 bytes per triangle.
+ * in the file are ignored, since many writers leave them zero). The format is told apart by size: a binary file is at least
+ * 84 + 50 bytes per triangle, and bytes after the last triangle are ignored.
  */
 export function parseStl(input, options = {}) {
   const target = importTarget(options, 'STL');
@@ -265,7 +272,7 @@ export function parseStl(input, options = {}) {
   const declared = bytes.length >= 84 ? new DataView(bytes.buffer, bytes.byteOffset + 80, 4).getUint32(0, true) : -1;
   let vertices;
   let solidName = '';
-  if (declared >= 0 && bytes.length === 84 + declared * 50) {
+  if (declared >= 0 && bytes.length >= 84 + declared * 50) {
     checkLimit(declared * 3, MAX_MESH_IMPORT_VERTICES, 'STL', 'vertices', `${SIMPLIFY_ADVICE} STL keeps three vertices per triangle.`);
     vertices = binaryStlVertices(bytes, declared);
   } else if (new TextDecoder().decode(bytes.subarray(0, 5)).toLowerCase() === 'solid') {
@@ -329,18 +336,33 @@ function parsePlyHeader(bytes) {
   return header;
 }
 
+function checkListLength(length) {
+  if (length > MAX_MESH_IMPORT_FACE_VERTICES) throw new RangeError(`PLY list of ${length} values is over the limit of ${MAX_MESH_IMPORT_FACE_VERTICES}. Triangulate the mesh before export.`);
+}
+
 function asciiValueReader(bytes, header) {
   const rows = new TextDecoder().decode(bytes.subarray(header.bodyStart)).split(/\r\n|\n|\r/);
   let rowIndex = -1;
   let tokens = [];
+  let position = 0;
+  const where = () => `PLY line ${header.bodyLine + rowIndex}`;
   return {
+    capacity: rows.length,
+    minimumRowSize: () => 1,
     startRow() {
       rowIndex++;
       tokens = (rows[rowIndex] ?? '').trim().split(/\s+/);
-      if (rowIndex >= rows.length || tokens[0] === '') throw new SyntaxError(`PLY line ${header.bodyLine + rowIndex}: the body ends before every element row is read. Pass the complete file.`);
+      position = 0;
+      if (rowIndex >= rows.length || tokens[0] === '') throw new SyntaxError(`${where()}: the body ends before every element row is read. Pass the complete file.`);
     },
     read() {
-      return number(tokens.shift(), 'PLY', header.bodyLine + rowIndex, 'a property value');
+      return number(tokens[position++], 'PLY', header.bodyLine + rowIndex, 'a property value');
+    },
+    readList() {
+      const length = this.read();
+      checkListLength(length);
+      if (length > tokens.length - position) throw new SyntaxError(`${where()}: a list of ${length} values has only ${tokens.length - position} left on the line. Pass the complete file.`);
+      return Array.from({ length }, () => this.read());
     },
   };
 }
@@ -350,15 +372,27 @@ function binaryValueReader(bytes, header) {
   const littleEndian = header.format === 'binary_little_endian';
   let offset = header.bodyStart;
   let where = '';
+  const ensure = (size, label) => {
+    if (offset + size > bytes.length) throw new SyntaxError(`PLY ${header.format} body ends inside ${where}${label}: the file is truncated. Pass the complete file.`);
+  };
+  const read = ([method, size]) => {
+    ensure(size, '');
+    const value = view[`get${method}`](offset, littleEndian);
+    offset += size;
+    return value;
+  };
   return {
+    capacity: bytes.length - header.bodyStart,
+    minimumRowSize: element => element.properties.reduce((total, property) => total + (property.list ? property.countType : property.type)[1], 0),
     startRow(element, row) {
       where = `${element.name} row ${row + 1}`;
     },
-    read([method, size]) {
-      if (offset + size > bytes.length) throw new SyntaxError(`PLY ${header.format} body ends inside ${where}: the file is truncated. Pass the complete file.`);
-      const value = view[`get${method}`](offset, littleEndian);
-      offset += size;
-      return value;
+    read,
+    readList(property) {
+      const length = read(property.countType);
+      checkListLength(length);
+      ensure(length * property.type[1], ' (a list longer than the bytes left)');
+      return Array.from({ length }, () => read(property.type));
     },
   };
 }
@@ -372,8 +406,7 @@ function readPlyRow(reader, element, row, onValues) {
   const values = {};
   for (const property of element.properties) {
     if (property.list) {
-      const length = reader.read(property.countType);
-      values[property.name] = Array.from({ length }, () => reader.read(property.type));
+      values[property.name] = reader.readList(property);
     } else {
       values[property.name] = reader.read(property.type);
     }
@@ -389,6 +422,17 @@ function plyVertexChannels(element) {
     hasNormals: ['nx', 'ny', 'nz'].every(name => names.has(name)),
     hasColors: ['red', 'green', 'blue'].every(name => names.has(name)),
   };
+}
+
+// An element's declared rows must fit in what is left of the body, so a header that promises billions of rows fails here and not after a long loop.
+function checkPlyElementSizes(header, reader) {
+  let remaining = reader.capacity;
+  for (const element of header.elements) {
+    if (!Number.isInteger(element.count) || element.count < 0) throw new SyntaxError(`PLY element ${element.name} has the row count ${element.count}; it must be a whole number of 0 or more.`);
+    if (element.count > 0 && element.properties.length === 0) throw new SyntaxError(`PLY element ${element.name} declares ${element.count} rows but no properties. Remove the element or add its properties.`);
+    remaining -= element.count * reader.minimumRowSize(element);
+    if (remaining < 0) throw new SyntaxError(`PLY element ${element.name} declares ${element.count} rows, more than the body of the file can hold. Pass the complete file.`);
+  }
 }
 
 /**
@@ -409,6 +453,7 @@ export function parsePly(input, options = {}) {
   checkLimit(vertexElement.count, MAX_MESH_IMPORT_VERTICES, 'PLY', 'vertices', SIMPLIFY_ADVICE);
   const channels = plyVertexChannels(vertexElement);
   const reader = header.format === 'ascii' ? asciiValueReader(bytes, header) : binaryValueReader(bytes, header);
+  checkPlyElementSizes(header, reader);
   const vertexData = { positions: [], normals: [], colors: [] };
   const indices = [];
   for (const element of header.elements) {
