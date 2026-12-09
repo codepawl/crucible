@@ -20,7 +20,7 @@ test('the home page publishes Schema.org JSON-LD and canonical Open Graph metada
   assert.ok(Array.isArray(graph), 'JSON-LD @graph must be an array');
 
   const org = graph.find((node) => node['@id'] === 'https://codepawl.com/#organization');
-  assert.ok(org?.sameAs?.includes('https://www.linkedin.com/company/codepawl/'));
+  assert.ok(Array.isArray(org?.sameAs) && new Set(org.sameAs).has('https://www.linkedin.com/company/codepawl/'));
 
   const software = graph.find((node) => node['@id'] === 'https://crucible.codepawl.com/#software');
   assert.ok(software, 'Crucible SoftwareApplication/SoftwareSourceCode node is missing');
