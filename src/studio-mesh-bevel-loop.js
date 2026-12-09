@@ -10,6 +10,9 @@ import { edgesOfSelection, planMeshKnife, planMeshSlide, verticesOfSelection } f
 
 export { MAX_BEVEL_SEGMENTS, MAX_LOOP_CUTS };
 export const MIN_BEVEL_SEGMENTS = 1;
+export const DEFAULT_BEVEL_PROFILE = 0.5;
+export const MIN_BEVEL_PROFILE = 0;
+export const MAX_BEVEL_PROFILE = 1;
 export const MIN_LOOP_CUTS = 1;
 export const MIN_LOOP_FACTOR = 0.01;
 export const MAX_LOOP_FACTOR = 0.99;
@@ -78,6 +81,25 @@ export function bevelSelectionEdges(mesh, mode, selected) {
   return { edges, pairs, frame: { centre, radius, cornerPoints } };
 }
 
+/**
+ * Resolves the vertices to bevel from `mode` and `selected`, validates them against `bevelEdges` with
+ * `affect: 'vertices'`, and returns `{ vertices, frame }` for interactive dragging.
+ */
+export function bevelSelectionVertices(mesh, mode, selected) {
+  const vertices = [...verticesOfSelection(mesh, mode, selected)].sort((first, second) => first - second);
+  if (vertices.length === 0) {
+    throw new RangeError('Pick at least one vertex, edge or face to bevel vertices.');
+  }
+  if (vertices.length > MAX_SELECTED_ELEMENTS) {
+    throw new RangeError(`Beveling more than ${MAX_SELECTED_ELEMENTS} vertices at once is not possible; pick fewer.`);
+  }
+  bevelEdges(mesh, undefined, { affect: 'vertices', verts: { vertices }, width: PROBE_BEVEL_WIDTH, segments: 1, clampOverlap: true });
+  const cornerPoints = vertices.map(vertex => vertexLocalPosition(mesh, vertex));
+  const centre = [0, 1, 2].map(axis => cornerPoints.reduce((sum, point) => sum + point[axis], 0) / cornerPoints.length);
+  const radius = Math.max(1e-6, ...cornerPoints.map(point => Math.hypot(point[0] - centre[0], point[1] - centre[1], point[2] - centre[2])));
+  return { vertices, frame: { centre, radius, cornerPoints } };
+}
+
 /** The bevel width for a pointer at `pointer`, started at `start`. */
 export function bevelToolWidth(frame, project, start, pointer) {
   const origin = project(frame.centre);
@@ -89,16 +111,34 @@ export function bevelToolWidth(frame, project, start, pointer) {
   return Math.hypot(pointer.x - start.x, pointer.y - start.y) / pixelsPerUnit;
 }
 
-/** The recipe edit entry for beveling the selected edges at `width` and `segments`. */
-export function planMeshBevel(mesh, mode, selected, { width, segments = 1 } = {}) {
+/** The recipe edit entry for beveling the selected edges or vertices at `width`, `segments`, `profile` and `clampOverlap`. */
+export function planMeshBevel(mesh, mode, selected, { width, segments = 1, profile = DEFAULT_BEVEL_PROFILE, affect = 'edges', clampOverlap = true } = {}) {
   if (!Number.isFinite(width) || width <= 0) {
     throw new RangeError(`Bevel width must be a finite number above 0, not ${String(width)}.`);
   }
   if (!Number.isInteger(segments) || segments < MIN_BEVEL_SEGMENTS || segments > MAX_BEVEL_SEGMENTS) {
     throw new RangeError(`Bevel segments must be a whole number from ${MIN_BEVEL_SEGMENTS} to ${MAX_BEVEL_SEGMENTS}, not ${String(segments)}.`);
   }
+  if (!Number.isFinite(profile) || profile < MIN_BEVEL_PROFILE || profile > MAX_BEVEL_PROFILE) {
+    throw new RangeError(`Bevel profile must be a finite number from ${MIN_BEVEL_PROFILE} to ${MAX_BEVEL_PROFILE}, not ${String(profile)}.`);
+  }
+  if (affect !== 'edges' && affect !== 'vertices') {
+    throw new RangeError(`Bevel affect must be "edges" or "vertices", not "${String(affect)}".`);
+  }
+  if (typeof clampOverlap !== 'boolean') {
+    throw new TypeError(`Bevel clampOverlap must be true or false, not ${String(clampOverlap)}.`);
+  }
+  const roundedProfile = roundAmount(profile);
+  const extraOptions = {
+    ...(roundedProfile !== DEFAULT_BEVEL_PROFILE ? { profile: roundedProfile } : {}),
+    ...(!clampOverlap ? { clampOverlap: false } : {}),
+  };
+  if (affect === 'vertices') {
+    const { vertices } = bevelSelectionVertices(mesh, mode, selected);
+    return { op: 'bevel', affect: 'vertices', verts: { vertices }, width: roundAmount(width), segments, ...extraOptions };
+  }
   const { pairs } = bevelSelectionEdges(mesh, mode, selected);
-  return { op: 'bevel', edges: { edges: pairs }, width: roundAmount(width), segments };
+  return { op: 'bevel', edges: { edges: pairs }, width: roundAmount(width), segments, ...extraOptions };
 }
 
 /** The recipe edit entry for a loop cut across the ring of `seedEdge`. */
@@ -333,6 +373,16 @@ export function createBevelLoopTools({
     session.previewPart = null;
   }
 
+  function bevelStatusSummary(current) {
+    const noun = current.affect === 'vertices' ? 'Vertex bevel' : 'Bevel';
+    const profileNote = current.profile !== DEFAULT_BEVEL_PROFILE ? `, profile ${current.profile}` : '';
+    const clampNote = current.clampOverlap ? '' : ', clamp off';
+    if (current.width <= 0) {
+      return `${noun}: move pointer for width, wheel or + / - for segments (${current.segments}), [ / ] profile (${current.profile}), V edges/verts, click or Enter to confirm, Esc or right click to cancel.`;
+    }
+    return `${noun}: width ${current.width}, ${current.segments} ${current.segments === 1 ? 'segment' : 'segments'}${profileNote}${clampNote}.`;
+  }
+
   function updateBevelPreview(rawWidth, segments) {
     const state = getState();
     if (!session || session.kind !== 'bevel' || !state) return;
@@ -340,16 +390,19 @@ export function createBevelLoopTools({
     if (width <= 0) {
       session.width = 0;
       clearPreview();
-      announce(`Bevel: move pointer for width, wheel or + / - for segments (${segments}), click or Enter to confirm, Esc or right click to cancel.`);
+      announce(bevelStatusSummary(session));
       return;
     }
     try {
-      const result = bevelEdges(state.mesh, { edges: session.pairs }, { width, segments, clampOverlap: true });
+      const options = { width, segments, profile: session.profile, clampOverlap: session.clampOverlap };
+      const result = session.affect === 'vertices'
+        ? bevelEdges(state.mesh, undefined, { ...options, affect: 'vertices', verts: { vertices: session.vertices } })
+        : bevelEdges(state.mesh, { edges: session.pairs }, options);
       session.width = roundAmount(result.width);
       session.previewMesh = result.mesh;
       session.previewPart = buildPreviewPart(state, result.mesh);
       viewRevision += 1;
-      announce(`Bevel: width ${session.width}, ${segments} ${segments === 1 ? 'segment' : 'segments'}.`);
+      announce(bevelStatusSummary(session));
     } catch {
       // Keep the last valid bevel preview when a transient pointer position is rejected.
     }
@@ -365,18 +418,43 @@ export function createBevelLoopTools({
 
   function begin(kind, pointerX, pointerY) {
     const state = getState();
-    if (kind === 'bevel') {
+    if (kind === 'bevel' || kind === 'bevelVertices') {
       if (!state) return refuse('Enter edit mode on a mesh to bevel.');
       if (isBusy()) return refuse('Let go of the move before you bevel.');
       if (state.editCount >= MAX_LOG_ENTRIES) return refuse(`This mesh already has ${MAX_LOG_ENTRIES} edits, the most one mesh holds, so it cannot take a bevel.`);
-      let resolved;
+      const affect = kind === 'bevelVertices' ? 'vertices' : 'edges';
+      let pairs = null;
+      let vertices = null;
+      let frame;
       try {
-        resolved = bevelSelectionEdges(state.mesh, state.mode, state.selected);
+        if (affect === 'vertices') {
+          const resolved = bevelSelectionVertices(state.mesh, state.mode, state.selected);
+          vertices = resolved.vertices;
+          frame = resolved.frame;
+        } else {
+          const resolved = bevelSelectionEdges(state.mesh, state.mode, state.selected);
+          pairs = resolved.pairs;
+          frame = resolved.frame;
+          vertices = [...verticesOfSelection(state.mesh, state.mode, state.selected)].sort((first, second) => first - second);
+        }
       } catch (error) {
         return refuse(error.message);
       }
-      session = { kind: 'bevel', pairs: resolved.pairs, frame: resolved.frame, start: { x: pointerX, y: pointerY }, width: 0, segments: 1, previewMesh: null, previewPart: null };
-      announce('Bevel: move pointer for width, wheel or + / - for segments (1), click or Enter to confirm, Esc or right click to cancel.');
+      session = {
+        kind: 'bevel',
+        affect,
+        pairs,
+        vertices,
+        frame,
+        start: { x: pointerX, y: pointerY },
+        width: 0,
+        segments: 1,
+        profile: DEFAULT_BEVEL_PROFILE,
+        clampOverlap: true,
+        previewMesh: null,
+        previewPart: null,
+      };
+      announce(bevelStatusSummary(session));
       return { ok: true };
     }
     if (kind === 'loopCut') {
@@ -436,7 +514,7 @@ export function createBevelLoopTools({
       announce('Knife: click points on surface, Z toggles cut-through, Enter confirms, Esc or right click cancels.');
       return { ok: true };
     }
-    throw new RangeError(`Unknown topology tool "${String(kind)}"; use bevel, loopCut, slide or knife.`);
+    throw new RangeError(`Unknown topology tool "${String(kind)}"; use bevel, bevelVertices, loopCut, slide or knife.`);
   }
 
   function move(pixelX, pixelY) {
@@ -474,13 +552,49 @@ export function createBevelLoopTools({
       if (next === session.segments) return false;
       session.segments = next;
       if (session.width > 0) updateBevelPreview(session.width, session.segments);
-      else announce(`Bevel: move pointer for width, wheel or + / - for segments (${session.segments}), click or Enter to confirm, Esc or right click to cancel.`);
+      else announce(bevelStatusSummary(session));
       return true;
     }
     const next = clampInteger(session.cuts + delta, MIN_LOOP_CUTS, MAX_LOOP_CUTS);
     if (next === session.cuts) return false;
     session.cuts = next;
     announce(`Loop cut: ${session.cuts} ${session.cuts === 1 ? 'cut' : 'cuts'}.`);
+    return true;
+  }
+
+  function stepProfile(delta) {
+    if (!session || session.kind !== 'bevel' || !Number.isFinite(delta) || delta === 0) return false;
+    const next = clampNumber(roundAmount(session.profile + delta), MIN_BEVEL_PROFILE, MAX_BEVEL_PROFILE);
+    if (next === session.profile) return false;
+    session.profile = next;
+    if (session.width > 0) updateBevelPreview(session.width, session.segments);
+    else announce(bevelStatusSummary(session));
+    return true;
+  }
+
+  function toggleAffect() {
+    const state = getState();
+    if (!session || session.kind !== 'bevel' || !state) return false;
+    const targetAffect = session.affect === 'vertices' ? 'edges' : 'vertices';
+    if (targetAffect === 'edges' && (!session.pairs || session.pairs.length === 0)) {
+      try {
+        session.pairs = bevelSelectionEdges(state.mesh, state.mode, state.selected).pairs;
+      } catch (error) {
+        announce(error.message);
+        return false;
+      }
+    }
+    session.affect = targetAffect;
+    if (session.width > 0) updateBevelPreview(session.width, session.segments);
+    else announce(bevelStatusSummary(session));
+    return true;
+  }
+
+  function toggleClamp() {
+    if (!session || session.kind !== 'bevel') return false;
+    session.clampOverlap = !session.clampOverlap;
+    if (session.width > 0) updateBevelPreview(session.width, session.segments);
+    else announce(bevelStatusSummary(session));
     return true;
   }
 
@@ -495,13 +609,22 @@ export function createBevelLoopTools({
         announce('Bevel canceled: move pointer to set a width above 0.');
         return;
       }
+      const extraOptions = {
+        ...(current.profile !== DEFAULT_BEVEL_PROFILE ? { profile: current.profile } : {}),
+        ...(!current.clampOverlap ? { clampOverlap: false } : {}),
+      };
+      const entry = current.affect === 'vertices'
+        ? { op: 'bevel', affect: 'vertices', verts: { vertices: current.vertices }, width: roundAmount(current.width), segments: current.segments, ...extraOptions }
+        : { op: 'bevel', edges: { edges: current.pairs }, width: roundAmount(current.width), segments: current.segments, ...extraOptions };
       try {
-        writeEntry({ op: 'bevel', edges: { edges: current.pairs }, width: roundAmount(current.width), segments: current.segments });
+        writeEntry(entry);
       } catch (error) {
         announce(error.message ?? String(error));
         return;
       }
-      announce(`Beveled ${current.pairs.length} ${current.pairs.length === 1 ? 'edge' : 'edges'} (${current.segments} ${current.segments === 1 ? 'segment' : 'segments'})`);
+      const count = current.affect === 'vertices' ? current.vertices.length : current.pairs.length;
+      const noun = current.affect === 'vertices' ? (count === 1 ? 'vertex' : 'vertices') : (count === 1 ? 'edge' : 'edges');
+      announce(`Beveled ${count} ${noun} (${current.segments} ${current.segments === 1 ? 'segment' : 'segments'})`);
       return;
     }
     if (current.kind === 'slide') {
@@ -663,6 +786,9 @@ export function createBevelLoopTools({
     begin,
     move,
     stepCount,
+    stepProfile,
+    toggleAffect,
+    toggleClamp,
     toggleKnifeThrough,
     click,
     confirm,

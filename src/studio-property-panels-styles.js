@@ -447,6 +447,45 @@ export const STUDIO_PROPERTY_PANELS_CSS = `/* The Properties card: a column of t
   gap: 4px;
   padding-block-end: 2px;
 }
+.crucible-studio-property-subgroup {
+  display: grid;
+  gap: var(--studio-space-4);
+  margin-block-start: var(--studio-space-4);
+  padding: var(--studio-space-4) var(--studio-space-8);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--studio-text) 3%, transparent);
+}
+.crucible-studio button.crucible-studio-property-subgroup-title {
+  display: flex;
+  align-items: center;
+  gap: var(--studio-space-4);
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-family: var(--studio-font-heading);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--studio-text);
+  text-align: start;
+  cursor: pointer;
+}
+.crucible-studio-property-subgroup-title .crucible-studio-chevron {
+  inline-size: 14px;
+  block-size: 14px;
+  transition: transform var(--studio-motion-quick) var(--studio-ease-out);
+}
+.crucible-studio-property-subgroup[data-open="true"] .crucible-studio-property-subgroup-title .crucible-studio-chevron {
+  transform: rotate(90deg);
+}
+.crucible-studio-property-subgroup-rows {
+  display: grid;
+  gap: var(--studio-space-4);
+  padding-block-end: var(--studio-space-4);
+}
+.crucible-studio-property-subgroup-rows[hidden] { display: none; }
 .crucible-studio-properties[hidden], .crucible-studio-properties [hidden] { display: none; }
 /* One value column: numbers end at the same edge with or without a unit, and the unit sits in a fixed slot after them. */
 .crucible-studio-prop {
@@ -478,13 +517,13 @@ export const STUDIO_PROPERTY_PANELS_CSS = `/* The Properties card: a column of t
   white-space: nowrap;
 }
 .crucible-studio-prop > :is(input, select, button, svg) { min-inline-size: 0; }
-.crucible-studio-prop > input:is([type="number"], [data-length="true"]),
+.crucible-studio-prop > input:is([type="number"], [type="text"], [data-length="true"]),
 .crucible-studio-prop > select,
 .crucible-studio-prop > input[type="color"],
 .crucible-studio-prop > .crucible-studio-switch,
 .crucible-studio-prop > .crucible-studio-sun-control,
 .crucible-studio-prop-unit { grid-column: 2; grid-row: 1; }
-.crucible-studio-prop > input:is([type="number"], [data-length="true"]),
+.crucible-studio-prop > input:is([type="number"], [type="text"], [data-length="true"]),
 .crucible-studio-prop > select {
   min-block-size: 28px;
   padding-block: 4px;
@@ -546,13 +585,13 @@ export const STUDIO_PROPERTY_PANELS_CSS = `/* The Properties card: a column of t
   border-radius: 8px;
   overflow: hidden;
   background:
-    linear-gradient(to right, color-mix(in srgb, var(--studio-text) 13%, transparent) var(--studio-range-edge), transparent var(--studio-range-edge)),
+    linear-gradient(to right, color-mix(in srgb, var(--studio-text) 42%, transparent) var(--studio-range-edge), transparent var(--studio-range-edge)) 0 100% / 100% 2px no-repeat,
     color-mix(in srgb, var(--studio-text) 7%, transparent);
   cursor: ew-resize;
 }
 .crucible-studio-prop > input[type="range"]:hover:not(:disabled) {
   background:
-    linear-gradient(to right, color-mix(in srgb, var(--studio-text) 16%, transparent) var(--studio-range-edge), transparent var(--studio-range-edge)),
+    linear-gradient(to right, color-mix(in srgb, var(--studio-text) 56%, transparent) var(--studio-range-edge), transparent var(--studio-range-edge)) 0 100% / 100% 2px no-repeat,
     color-mix(in srgb, var(--studio-text) 10%, transparent);
 }
 .crucible-studio-prop > input[type="range"]::-webkit-slider-runnable-track {
@@ -565,18 +604,19 @@ export const STUDIO_PROPERTY_PANELS_CSS = `/* The Properties card: a column of t
 }
 .crucible-studio-prop > input[type="range"]::-webkit-slider-thumb {
   inline-size: var(--studio-range-thumb);
-  block-size: 28px;
-  margin-block-start: 0;
+  block-size: 3px;
+  margin-block-start: 25px;
   border: 0;
   border-radius: 0;
-  background: var(--studio-muted);
+  background: color-mix(in srgb, var(--studio-text) 45%, transparent);
 }
 .crucible-studio-prop > input[type="range"]::-moz-range-thumb {
   inline-size: var(--studio-range-thumb);
-  block-size: 28px;
+  block-size: 3px;
+  margin-block-start: 25px;
   border: 0;
   border-radius: 0;
-  background: var(--studio-muted);
+  background: color-mix(in srgb, var(--studio-text) 45%, transparent);
 }
 .crucible-studio-prop > input[type="range"]:is(:hover, :active, :focus-visible):not(:disabled)::-webkit-slider-thumb { background: var(--studio-text); box-shadow: none; transform: none; }
 .crucible-studio-prop > input[type="range"]:is(:hover, :active, :focus-visible):not(:disabled)::-moz-range-thumb { background: var(--studio-text); box-shadow: none; transform: none; }
@@ -586,6 +626,8 @@ export const STUDIO_PROPERTY_PANELS_CSS = `/* The Properties card: a column of t
   outline-offset: -1px;
 }
 .crucible-studio-prop[data-control="slider"] > output {
+  position: relative;
+  z-index: 1;
   grid-column: 2;
   grid-row: 1;
   justify-self: end;

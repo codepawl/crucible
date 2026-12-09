@@ -3,7 +3,9 @@
 import { registerStudioStyle } from './studio-registry.js';
 
 registerStudioStyle(`
-.crucible-studio-look-gallery { position: relative; overflow: clip; overflow-clip-margin: 4px; }
+.crucible-studio-look-gallery { position: relative; display: grid; gap: var(--studio-space-12); overflow: clip; overflow-clip-margin: 4px; }
+.crucible-studio-look-lut { display: grid; gap: var(--studio-space-8); }
+.crucible-studio-look-lut [hidden] { display: none; }
 .crucible-studio-look-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

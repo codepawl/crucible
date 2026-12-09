@@ -5,12 +5,13 @@ import { mat4 } from 'gl-matrix';
 import { meshEditSourceOf } from './agent-mesh.js';
 import { gatherRenderPositions } from './mesh-render.js';
 import { wholeGeometryOfParts } from './mesh-material-slots.js';
-import { MAX_SCULPT_STROKES, MAX_SCULPT_VISITS } from './mesh-operations.js';
+import { MAX_SCULPT_STROKES, MAX_SCULPT_VISITS, SCULPT_FALLOFF_TYPES } from './mesh-operations.js';
 import { sculptMesh } from './mesh-sculpt.js';
 import { MAX_LOG_ENTRIES, roundAmount } from './studio-mesh-tool.js';
 import { previewNormalsOf } from './studio-modifier-cage.js';
 import { CONVERTIBLE_PRIMITIVES, planOwnMesh } from './studio-own-mesh.js';
 import { updatePartVertices } from './update-part-vertices.js';
+import './studio-modeling-extras.js';
 
 export const SCULPT_BRUSHES = Object.freeze([
   'draw',
@@ -25,8 +26,22 @@ export const SCULPT_BRUSHES = Object.freeze([
   'mask',
 ]);
 
+export const SCULPT_FALLOFFS = SCULPT_FALLOFF_TYPES;
+export const DEFAULT_SCULPT_FALLOFF = 'smooth';
 export const DEFAULT_SCULPT_RADIUS = 0.25;
 export const DEFAULT_SCULPT_STRENGTH = 0.35;
+export const DEFAULT_SCULPT_REMESH_RESOLUTION = 32;
+export const MIN_SCULPT_REMESH_RESOLUTION = 8;
+export const MAX_SCULPT_REMESH_RESOLUTION = 128;
+
+const SCULPT_REMESH_MODES = Object.freeze(['voxel', 'blocks', 'smooth', 'sharp']);
+const FALLOFF_LABELS = Object.freeze({
+  smooth: 'Smooth',
+  sphere: 'Sphere',
+  sharp: 'Sharp',
+  linear: 'Linear',
+  constant: 'Constant',
+});
 
 const MIN_SCULPT_RADIUS = 0.02;
 const MAX_SCULPT_RADIUS = 5;
@@ -131,8 +146,10 @@ function viewPlaneNormalLocal(inverseWorldMatrix, controller) {
 export function createSculptMode({ controller, announce = () => {}, getRenderer = () => null, updatePart = updatePartVertices } = {}) {
   let state = null;
   let brush = 'draw';
+  let falloff = DEFAULT_SCULPT_FALLOFF;
   let radius = DEFAULT_SCULPT_RADIUS;
   let strength = DEFAULT_SCULPT_STRENGTH;
+  let remeshResolution = DEFAULT_SCULPT_REMESH_RESOLUTION;
   const symmetry = new Set();
   let cursor = null;
   let activeStroke = null;
@@ -263,6 +280,59 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
     return strength;
   }
 
+  function setFalloff(curve) {
+    if (!SCULPT_FALLOFFS.includes(curve)) {
+      throw new RangeError(`Unknown sculpt falloff "${String(curve)}". Choose one of: ${SCULPT_FALLOFFS.join(', ')}.`);
+    }
+    falloff = curve;
+    return falloff;
+  }
+
+  function setRemeshResolution(value) {
+    if (!Number.isFinite(value)) throw new TypeError('Voxel remesh resolution must be a finite number.');
+    remeshResolution = Math.round(clampNumber(value, MIN_SCULPT_REMESH_RESOLUTION, MAX_SCULPT_REMESH_RESOLUTION));
+    return remeshResolution;
+  }
+
+  function voxelRemesh({ resolution = remeshResolution, mode = 'voxel' } = {}) {
+    if (!state) {
+      const message = 'Enter sculpt mode on a mesh before remeshing.';
+      announce(message);
+      return { ok: false, message };
+    }
+    if (activeStroke) {
+      const message = 'Finish the current stroke before remeshing.';
+      announce(message);
+      return { ok: false, message };
+    }
+    if (state.editCount >= MAX_LOG_ENTRIES) {
+      const message = `This mesh already has ${MAX_LOG_ENTRIES} edits, the most one mesh holds, so it cannot take a remesh.`;
+      announce(message);
+      return { ok: false, message };
+    }
+    if (!SCULPT_REMESH_MODES.includes(mode)) {
+      throw new RangeError(`Unknown remesh mode "${String(mode)}". Choose one of: ${SCULPT_REMESH_MODES.join(', ')}.`);
+    }
+    const targetResolution = setRemeshResolution(resolution);
+    const { nodeId, geometryId } = state;
+    writingOwnEntry = true;
+    try {
+      controller.applyImportOperations(
+        [{ type: 'edit-mesh', geometry: geometryId, edits: [{ op: 'remesh', mode, resolution: targetResolution }] }],
+        { detail: { kind: 'topology', nodeId } },
+      );
+    } catch (error) {
+      const message = error?.message ?? String(error);
+      announce(message);
+      return { ok: false, message };
+    } finally {
+      writingOwnEntry = false;
+      refresh();
+    }
+    announce(`Voxel remeshed at resolution ${targetResolution}`);
+    return { ok: true, resolution: targetResolution, mode };
+  }
+
   function toggleSymmetry(axis) {
     if (!['x', 'y', 'z'].includes(axis)) {
       throw new RangeError(`Sculpt symmetry axis must be x, y, or z, not "${axis}".`);
@@ -384,6 +454,7 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
       center: roundVector3(center),
       radius,
       strength: brush === 'smooth' || brush === 'flatten' || brush === 'scrape' ? Math.abs(signedStrength) : signedStrength,
+      falloff,
     };
     if (brush === 'grab') dab.delta = roundVector3(delta ?? [0, 0, 0]);
     if (brush === 'crease') dab.pinch = 0.5;
@@ -512,16 +583,21 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
     cancelStroke,
     draw,
     setBrush,
+    setFalloff,
     setRadius,
     stepRadius,
     setStrength,
+    setRemeshResolution,
+    voxelRemesh,
     toggleSymmetry,
     get active() { return state !== null; },
     get stroking() { return activeStroke !== null; },
     get nodeId() { return state?.nodeId ?? null; },
     get brush() { return brush; },
+    get falloff() { return falloff; },
     get radius() { return radius; },
     get strength() { return strength; },
+    get remeshResolution() { return remeshResolution; },
     get symmetry() { return [...symmetry]; },
   });
 }
@@ -602,6 +678,57 @@ export function createSculptBar({ documentReference, sculptMode, onLeave = () =>
     return button;
   });
 
+  const falloffSelect = createDomElement(
+    documentReference,
+    'select',
+    {
+      className: 'crucible-studio-sculpt-select',
+      dataset: { sculptFalloff: 'true' },
+      attributes: { 'aria-label': 'Sculpt brush falloff' },
+    },
+    ...SCULPT_FALLOFFS.map(curve => createDomElement(documentReference, 'option', {
+      textContent: FALLOFF_LABELS[curve] ?? curve,
+      attributes: { value: curve },
+    })),
+  );
+  falloffSelect.value = sculptMode.falloff;
+  falloffSelect.addEventListener('change', () => {
+    sculptMode.setFalloff(falloffSelect.value);
+    sync();
+    onUpdate();
+  });
+
+  const remeshInput = createDomElement(documentReference, 'input', {
+    className: 'crucible-studio-sculpt-number',
+    dataset: { sculptRemeshResolution: 'true' },
+    attributes: {
+      type: 'number',
+      min: String(MIN_SCULPT_REMESH_RESOLUTION),
+      max: String(MAX_SCULPT_REMESH_RESOLUTION),
+      step: '4',
+      value: String(sculptMode.remeshResolution),
+      'aria-label': 'Voxel remesh resolution',
+    },
+  });
+  remeshInput.addEventListener('change', () => {
+    const parsed = Number(remeshInput.value);
+    if (remeshInput.value !== '' && Number.isFinite(parsed)) sculptMode.setRemeshResolution(parsed);
+    sync();
+    onUpdate();
+  });
+
+  const remeshButton = createDomElement(documentReference, 'button', {
+    className: 'crucible-studio-sculpt-chip',
+    textContent: 'Voxel Remesh',
+    dataset: { sculptRemesh: 'true' },
+    attributes: { type: 'button', 'aria-label': 'Voxel remesh sculpt mesh' },
+  });
+  remeshButton.addEventListener('click', () => {
+    sculptMode.voxelRemesh({ resolution: sculptMode.remeshResolution });
+    sync();
+    onUpdate();
+  });
+
   const doneButton = createDomElement(documentReference, 'button', {
     className: 'crucible-studio-sculpt-chip',
     textContent: 'Done',
@@ -636,7 +763,33 @@ export function createSculptBar({ documentReference, sculptMode, onLeave = () =>
         createDomElement(documentReference, 'span', { textContent: 'Strength' }),
         strengthInput,
       ),
-      createDomElement(documentReference, 'div', { className: 'crucible-studio-sculpt-group' }, ...symmetryButtons),
+      createDomElement(
+        documentReference,
+        'label',
+        { className: 'crucible-studio-sculpt-field' },
+        createDomElement(documentReference, 'span', { textContent: 'Falloff' }),
+        falloffSelect,
+      ),
+      createDomElement(
+        documentReference,
+        'div',
+        { className: 'crucible-studio-sculpt-remesh' },
+        createDomElement(
+          documentReference,
+          'label',
+          { className: 'crucible-studio-sculpt-field' },
+          createDomElement(documentReference, 'span', { textContent: 'Res' }),
+          remeshInput,
+        ),
+        remeshButton,
+      ),
+      createDomElement(
+        documentReference,
+        'div',
+        { className: 'crucible-studio-sculpt-group' },
+        createDomElement(documentReference, 'span', { className: 'crucible-studio-sculpt-label', textContent: 'Sym' }),
+        ...symmetryButtons,
+      ),
       doneButton,
     ),
   );
@@ -653,6 +806,8 @@ export function createSculptBar({ documentReference, sculptMode, onLeave = () =>
     });
     radiusInput.value = String(sculptMode.radius);
     strengthInput.value = String(sculptMode.strength);
+    falloffSelect.value = sculptMode.falloff;
+    remeshInput.value = String(sculptMode.remeshResolution);
   }
 
   return Object.freeze({ element, sync });

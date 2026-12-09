@@ -14,7 +14,8 @@ import { edgeLoop, edgeRing, faceLoop, growSelection, selectLinked, shrinkSelect
 import { DEFAULT_MAX_FALLOFF_VISITS, spatialFalloffWeights } from './mesh-ops.js';
 import { proportionalCirclePath } from './studio-proportional.js';
 import { MAX_SELECTED_ELEMENTS } from './mesh-operations.js';
-import { FACE_TOOLS, MAX_LOG_ENTRIES, PICK_FACES_FIRST, faceToolAmount, faceToolEdit, faceToolFrame, faceToolTargets, roundAmount } from './studio-mesh-tool.js';
+import { MAX_LOG_ENTRIES } from './studio-mesh-tool.js';
+import { createMeshDragTools } from './studio-mesh-transform-tool.js';
 import { CONVERTIBLE_PRIMITIVES, meshGeometryOfPrimitive, planOwnMesh } from './studio-own-mesh.js';
 import { evaluateModifierPreview, modifierPreviewState, previewNormalsOf, previewPartForCage } from './studio-modifier-cage.js';
 import { buildEditSnapSources } from './studio-snapping.js';
@@ -42,6 +43,7 @@ import {
   verticesOfSelection,
 } from './studio-mesh-tools.js';
 
+export { planMeshDeleteFaces, planMeshDeleteLoose, planMeshFlipNormals, planMeshMergeByDistance, planMeshTransform } from './studio-mesh-tools.js';
 export {
   MAX_LOG_ENTRIES,
   meshGeometryOfPrimitive,
@@ -1152,83 +1154,44 @@ export function createMeshEditor({ controller, announce = () => {}, getRenderer 
     return true;
   }
 
-  // The faces a pick stands for when it is whole faces, else null: in face mode the picked faces; in vertex and edge mode the faces
-  // whose vertices are all picked, provided no picked vertex is left over.
-  function pickedWholeFaces() {
-    if (state.mode === 'face') return state.selected.size > 0 ? [...state.selected].sort((first, second) => first - second) : null;
-    const picked = selectedVertices();
-    const { faces, covered } = facesInsideVertexSet(state.mesh, picked);
-    return faces.length > 0 && covered.size === picked.size ? faces : null;
-  }
-
-  /**
-   * E (extrude) and I (inset): holds the picked faces under a tool whose amount the pointer sets (`moveFaceTool`) until
-   * `finishFaceTool` writes it as one entry of the log or `cancelFaceTool` puts everything back. `pointerX` and `pointerY` are
-   * where the amount is zero. Refuses, with a notice, a pick that is not whole faces.
-   */
-  function beginFaceTool(kind, pointerX, pointerY) {
-    const tool = FACE_TOOLS[kind];
-    if (!tool) throw new RangeError(`Unknown face tool "${String(kind)}"; use extrude or inset.`);
-    if (!state) return refuse(`Enter edit mode on a mesh to ${tool.verb} faces.`);
-    if (isBusy()) return refuse(`Let go of the move before you ${tool.verb}.`);
-    const faces = pickedWholeFaces();
-    if (!faces) return refuse(PICK_FACES_FIRST(tool.verb));
-    if (state.editCount >= MAX_LOG_ENTRIES) return refuse(LOG_IS_FULL_FOR_TOOL);
-    let frame;
-    try {
-      frame = faceToolFrame(state.mesh, kind, faces);
-    } catch {
-      return refuse(tool.cannotStart);
-    }
-    const vertices = [...verticesOfSelection(state.mesh, 'face', new Set(faces))];
-    drag = { ...createDrag(vertices, null), tool: { kind, faces, frame, start: { x: pointerX, y: pointerY }, amount: 0 } };
-    announce(tool.hint);
-    return { ok: true };
-  }
-
-  /** The pointer moved while a face tool is held: the faces show what the tool does at the amount it now stands for. */
-  function moveFaceTool(pixelX, pixelY) {
-    if (!drag?.tool) return;
-    const { kind, faces, frame, start } = drag.tool;
-    const project = local => controller.worldPointProjector()(transformPoint(state.part.matrix, local[0], local[1], local[2]));
-    const rawAmount = faceToolAmount(kind, frame, project, start, { x: pixelX, y: pixelY });
-    const amount = roundAmount(kind === 'inset' ? Math.max(0, rawAmount) : rawAmount);
-    let result;
-    try {
-      result = faceToolTargets(state.mesh, kind, faces, amount);
-    } catch {
-      return;
-    }
-    const { targets, usedAmount } = result;
-    // The log keeps the amount the engine used, so an inset the pointer pushed past the limit is written at the limit.
-    drag.tool.amount = roundAmount(usedAmount);
-    drag.vertices.forEach(vertex => {
-      const target = targets.get(vertex);
-      for (let axis = 0; axis < 3; axis += 1) state.positions[vertex * 3 + axis] = target[axis];
-    });
-    writePreview();
-  }
-
-  /** Confirms the held face tool: one entry of the log. An amount that rounds to nothing writes nothing. */
-  function finishFaceTool() {
-    if (!drag?.tool) return;
-    const { kind, faces, amount } = drag.tool;
-    restoreDraggedPositions();
-    drag = null;
-    if (amount === 0) return;
-    try {
-      writeEntry(faceToolEdit(kind, faces, amount));
-    } catch (error) {
-      announce(error);
-      return;
-    }
-    announce(`${FACE_TOOLS[kind].past} ${faces.length} ${faces.length === 1 ? 'face' : 'faces'}`);
-  }
-
-  /** Esc or a right click: the faces go back where they stood and nothing is written. */
-  function cancelFaceTool() {
-    if (drag?.tool) cancelDrag();
-  }
+  const {
+    beginFaceTool,
+    moveFaceTool,
+    finishFaceTool,
+    cancelFaceTool,
+    beginTransformTool,
+    moveTransformTool,
+    setTransformToolAxis,
+    finishTransformTool,
+    cancelTransformTool,
+    deleteFaces,
+    deleteLoose,
+    mergeByDistance,
+    flipNormals,
+    transformSelection,
+  } = createMeshDragTools({
+    controller,
+    getState: () => state,
+    getDrag: () => drag,
+    setDrag: value => { drag = value; },
+    createDrag,
+    isBusy,
+    refuse,
+    selectedVertices,
+    selectionCentreLocal,
+    selectionCentreWorld,
+    transformPoint,
+    transformDirection,
+    writePreview,
+    restoreDraggedPositions,
+    writeEntry,
+    cancelDrag,
+    runTopologyEdit,
+    proportional,
+    logIsFullMessage: LOG_IS_FULL,
+    logIsFullForToolMessage: LOG_IS_FULL_FOR_TOOL,
+    announce,
+  });
 
   const session = {
     pivot: () => (state ? selectionCentreWorld() : null),
@@ -1499,21 +1462,35 @@ export function createMeshEditor({ controller, announce = () => {}, getRenderer 
     moveFaceTool,
     finishFaceTool,
     cancelFaceTool,
+    beginTransformTool,
+    moveTransformTool,
+    setTransformToolAxis,
+    finishTransformTool,
+    cancelTransformTool,
+    transformSelection,
     beginTopologyTool: (kind, pixelX, pixelY) => bevelLoop.begin(kind, pixelX, pixelY),
     moveTopologyTool: (pixelX, pixelY) => bevelLoop.move(pixelX, pixelY),
     stepTopologyTool: delta => bevelLoop.stepCount(delta),
+    stepBevelProfile: delta => bevelLoop.stepProfile(delta),
+    toggleBevelAffect: () => bevelLoop.toggleAffect(),
+    toggleBevelClamp: () => bevelLoop.toggleClamp(),
     clickTopologyTool: (pixelX, pixelY) => bevelLoop.click(pixelX, pixelY),
     toggleKnifeThrough: () => bevelLoop.toggleKnifeThrough(),
     finishTopologyTool: () => bevelLoop.confirm(),
     cancelTopologyTool: () => bevelLoop.cancel(),
+    deleteFaces,
+    deleteLoose,
+    mergeByDistance,
+    flipNormals,
     recalcNormals,
     toggleCrease,
     toggleEdgeMark,
     connectVerts,
     rip,
     get holdingFaceTool() { return Boolean(drag?.tool); },
+    get holdingTransformTool() { return Boolean(drag?.transform); },
     get holdingTopologyTool() { return bevelLoop.active; },
-    get holdingMove() { return drag !== null && !drag.tool; },
+    get holdingMove() { return drag !== null && !drag.tool && !drag.transform; },
     get previewRevision() { return previewRevision; },
     get viewKey() { return `${seeThrough}|${bevelLoop.viewRevision}|${previewRevision}`; },
     proportional,

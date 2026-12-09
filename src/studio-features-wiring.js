@@ -1,0 +1,382 @@
+// Integration wiring for expanded Studio features: procedural generators, material PBR panel,
+// multi-format import/export, path-traced stills, interactive bake jobs, and desktop shell commands.
+import { sceneOutputOf } from './scene-output.js';
+import { formatFileSize } from './studio-export.js';
+import { createMaterialPbrPanel } from './studio-material-slots.js';
+import {
+  captureFloatOutput,
+  capturePathTracedOutput,
+  captureTurntableOutput,
+  captureVideoOutput,
+  exportMeshOutput,
+} from './studio-output-capture.js';
+import './studio-sim-rig-panel.js';
+import { STUDIO_GENERATOR_GROUPS, buildGeneratorAddOperations } from './studio-templates.js';
+
+export const STUDIO_IMPORT_ACCEPT = '.glb,.hdr,.cube,.ply,.spz,.png,.jpg,.jpeg,.webp';
+export { STUDIO_GENERATOR_GROUPS, buildGeneratorAddOperations };
+
+/** Builds categorized procedural generators under a grouped Generators submenu for Studio's Add menu. */
+export function buildGeneratorAddMenuGroups({
+  loadAgentSceneModules,
+  controller,
+  addPopover,
+  announceSuccess,
+  announceError,
+  selectInspectorTab,
+}) {
+  return [{
+    title: 'Generators',
+    icon: 'modifierBuild',
+    entries: STUDIO_GENERATOR_GROUPS.flatMap(group => group.generators.map(generatorId => ({
+      section: group.label,
+      label: buildGeneratorAddOperations({ nodes: [], geometries: [], materials: [] }, generatorId).label,
+      icon: group.icon,
+      choose: async () => {
+        addPopover?.hidePopover?.();
+        try {
+          const { label, operations } = buildGeneratorAddOperations(controller.exportRecipe(), generatorId);
+          const geometries = operations.filter(operation => operation.type === 'add-geometry').map(operation => operation.geometry);
+          const nodes = operations.filter(operation => operation.type === 'add-node').map(operation => operation.node);
+          await loadAgentSceneModules({ geometries, nodes });
+          controller.applyImportOperations(operations);
+          selectInspectorTab?.('node');
+          announceSuccess(`Added ${label}`);
+        } catch (error) {
+          announceError(error.message);
+        }
+      },
+    }))),
+  }];
+}
+
+/** Instantiates and mounts the progressive Material PBR panel inside `materialControls`. */
+export function mountMaterialPbrPanel({
+  documentReference,
+  createElement,
+  createIcon,
+  createVectorRow,
+  controller,
+  groups,
+  announce,
+  announceError,
+  activeMaterialIds,
+  materialControls,
+}) {
+  const panel = createMaterialPbrPanel({
+    documentReference,
+    createElement,
+    createIcon,
+    createVectorRow,
+    controller,
+    groups,
+    announce,
+    announceError,
+    getActiveMaterialIds: activeMaterialIds,
+  });
+  materialControls.append(panel.element);
+  return panel;
+}
+
+async function defaultAttachGaussianSplats(renderer, data) {
+  const { attachGaussianSplats, createGaussianSplats } = await import('./gaussian-splats.js');
+  const splats = data?.packed ? data : createGaussianSplats(data);
+  attachGaussianSplats(renderer, splats);
+}
+
+/** Imports one or more picked or dropped files via `studio-import.js`, attaching Gaussian splats to the renderer. */
+export async function importStudioFiles({
+  files,
+  canImport,
+  noStoreMessage,
+  catalog,
+  controller,
+  prepareRecipe,
+  getRenderer,
+  attachSplats = defaultAttachGaussianSplats,
+  announce,
+  announceWarning,
+  announceError,
+  statusDurationMs,
+}) {
+  if (!canImport) {
+    announceWarning(noStoreMessage);
+    return;
+  }
+  const fileList = Array.from(files ?? []).filter(Boolean);
+  if (fileList.length === 0) return;
+
+  const { importFiles, importMessageDuration } = await import('./studio-import.js');
+  const onSplatImported = async ({ data }) => {
+    const renderer = getRenderer?.();
+    if (!renderer || (!data?.packed && !data?.positions)) return;
+    await attachSplats(renderer, data);
+  };
+  const { messages, errors } = await importFiles(fileList, {
+    catalog,
+    controller,
+    prepareRecipe,
+    onSplatImported,
+  });
+  if (errors.length === 0 && messages.length > 0) {
+    const summary = messages.length === 1 ? messages[0] : `Imported ${messages.length} files`;
+    announce(summary, importMessageDuration(summary, statusDurationMs));
+    return;
+  }
+  if (errors.length > 0) {
+    const firstMessage = errors[0].error?.message ?? String(errors[0].error);
+    const summary = errors.length === 1 ? firstMessage : `${errors.length} files failed to import: ${firstMessage}`;
+    announceError(summary, importMessageDuration(summary, statusDurationMs));
+  }
+}
+
+/** Creates the `onStartBake` handler for `createBakeMark` delegating lightmap and mesh-map bakes. */
+export function createBakeJobStarter({ controller, announce, announceError }) {
+  return async ({ kind, options, signal, onProgress }) => {
+    try {
+      const { runLightmapBakeJob, runMeshMapBakeJob } = await import('./studio-bake-popover.js');
+      if (kind === 'lightmap') {
+        const parts = controller.scene.parts ?? [];
+        const result = await runLightmapBakeJob({
+          parts,
+          lighting: controller.scene.environment ?? {},
+          options,
+          signal,
+          onProgress,
+        });
+        announce(`Baked lightmap (${result.durationMilliseconds} ms)`);
+        return { ...result, summary: `Baked lightmap (${result.durationMilliseconds} ms)` };
+      }
+      const selectedId = controller.selectedNodeId;
+      const parts = controller.scene.parts ?? [];
+      const targetPart = (selectedId ? parts.find(part => part.name === selectedId) : null) ?? parts[0] ?? null;
+      const geometry = targetPart?.geometry ?? targetPart;
+      if (!geometry) {
+        throw new Error('Select a mesh object before baking mesh maps.');
+      }
+      const result = await runMeshMapBakeJob({ kind, geometry, options, signal, onProgress });
+      announce(`Baked ${kind} map (${result.width}x${result.height})`);
+      return { ...result, summary: `Baked ${kind} map (${result.width}x${result.height})` };
+    } catch (error) {
+      if (!signal?.aborted) {
+        announceError(error.message ?? String(error));
+      }
+      throw error;
+    }
+  };
+}
+
+function bytesToPngDataUrl(bytes) {
+  let binary = '';
+  for (let index = 0; index < bytes.byteLength; index += 1) {
+    binary += String.fromCharCode(bytes[index]);
+  }
+  const encoded = globalThis.btoa(binary);
+  return `data:image/png;base64,${encoded}`;
+}
+
+async function saveBinaryExport({ bytes, fileName, mimeType, desktop, desktopSavePng, dataUrl, triggerBlobDownload }) {
+  if (desktopSavePng && desktop?.savePng && dataUrl) {
+    const response = await desktop.savePng({ dataUrl, suggestedName: fileName });
+    return response?.canceled ? null : response.fileName;
+  }
+  triggerBlobDownload(bytes, fileName, mimeType);
+  return fileName;
+}
+
+/** Handles Studio image/render exports across raster PNG, path-traced PNG, float PNG16/EXR, turntable, and MP4. */
+export async function exportStudioImage({
+  options = {},
+  activeFileName,
+  desktop,
+  controller,
+  canvas,
+  getRenderer,
+  captureOutputStill,
+  capturePngDataUrl,
+  reportExport,
+  reportExportFailure,
+  announce,
+  triggerBlobDownload,
+  dataUrlByteLength,
+}) {
+  try {
+    const baseName = activeFileName.replace(/\.(scene\.)?json$/i, '') || 'crucible-render';
+    const output = sceneOutputOf({ output: controller.scene.output });
+    const renderer = getRenderer();
+
+    if (options.renderMode === 'pathtraced') {
+      const [{ encodePng }, traced] = await Promise.all([
+        import('./export-png.js'),
+        capturePathTracedOutput({
+          parts: controller.scene.parts,
+          environment: controller.scene.environment,
+          camera: controller.scene.camera,
+          output,
+          samples: options.samples,
+          oidnDenoise: options.oidnDenoise,
+          viewTransform: controller.scene.environment?.viewTransform ?? 'aces',
+          exposure: controller.scene.effects?.exposure ?? 1,
+        }),
+      ]);
+      const pngBytes = encodePng(traced.rgba, traced.width, traced.height);
+      const dataUrl = bytesToPngDataUrl(pngBytes);
+      const savedName = await saveBinaryExport({
+        bytes: pngBytes,
+        fileName: `${baseName}-pathtraced.png`,
+        mimeType: 'image/png',
+        desktop,
+        desktopSavePng: true,
+        dataUrl,
+        triggerBlobDownload,
+      });
+      if (!savedName) return;
+      const detail = [`${traced.width} × ${traced.height}`, `${traced.denoiserUsed}`, formatFileSize(pngBytes.byteLength)];
+      announce(`Saved ${savedName}`, undefined, 'success', { quiet: true });
+      reportExport('image', { fileName: savedName, detail });
+      return;
+    }
+
+    if (options.imageFormat === 'png16' || options.imageFormat === 'exr') {
+      const floatResult = await captureFloatOutput({
+        record: { renderer, scene: controller.scene },
+        canvas,
+        format: options.imageFormat,
+      });
+      const ext = options.imageFormat === 'exr' ? 'exr' : 'png';
+      const fileName = `${baseName}.${ext}`;
+      triggerBlobDownload(floatResult.bytes, fileName, floatResult.mimeType);
+      const detail = [`${floatResult.width} × ${floatResult.height}`, formatFileSize(floatResult.bytes.byteLength)];
+      announce(`Saved ${fileName}`, undefined, 'success', { quiet: true });
+      reportExport('image', { fileName, detail });
+      return;
+    }
+
+    if (options.imageFormat === 'turntable') {
+      const turntable = await captureTurntableOutput({
+        canvas,
+        controller,
+        renderer,
+        output,
+        frames: options.turntableFrames,
+        angleDegrees: options.turntableAngle,
+        captureFrame: capturePngDataUrl,
+      });
+      const manifest = new TextEncoder().encode(JSON.stringify(turntable, null, 2));
+      const fileName = `${baseName}-turntable.json`;
+      triggerBlobDownload(manifest, fileName, 'application/json');
+      const detail = [`${turntable.frameCount} frames`, `${turntable.width} × ${turntable.height}`];
+      announce(`Saved ${fileName}`, undefined, 'success', { quiet: true });
+      reportExport('image', { fileName, detail });
+      return;
+    }
+
+    if (options.imageFormat === 'mp4') {
+      const video = await captureVideoOutput({
+        canvas,
+        controller,
+        renderer,
+        output,
+        fps: options.videoFps,
+        durationSeconds: options.videoDuration,
+        captureFrame: capturePngDataUrl,
+      });
+      const payload = video.bytes ?? new TextEncoder().encode(JSON.stringify(video, null, 2));
+      const fileName = video.bytes ? `${baseName}.mp4` : `${baseName}-frames.json`;
+      const mimeType = video.bytes ? 'video/mp4' : 'application/json';
+      triggerBlobDownload(payload, fileName, mimeType);
+      const detail = [`${video.frameCount} frames`, `${video.fps} fps`, formatFileSize(payload.byteLength)];
+      announce(`Saved ${fileName}`, undefined, 'success', { quiet: true });
+      reportExport('image', { fileName, detail });
+      return;
+    }
+
+    const { dataUrl, width, height } = captureOutputStill();
+    const detail = [`${width} × ${height}`, formatFileSize(dataUrlByteLength(dataUrl))];
+    if (desktop?.savePng) {
+      const response = await desktop.savePng({ dataUrl, suggestedName: `${baseName}.png` });
+      if (!response?.canceled) {
+        announce(`Saved ${response.fileName}`, undefined, 'success', { quiet: true });
+        reportExport('image', { fileName: response.fileName, detail });
+      }
+      return;
+    }
+    const bytes = Uint8Array.from(globalThis.atob(dataUrl.split(',')[1]), character => character.charCodeAt(0));
+    triggerBlobDownload(bytes, `${baseName}.png`, 'image/png');
+    announce('Saved PNG still', undefined, 'success', { quiet: true });
+    reportExport('image', { fileName: `${baseName}.png`, detail });
+  } catch (error) {
+    reportExportFailure('image', error);
+  }
+}
+
+/** Handles Studio 3D model exports across GLB, OBJ + MTL, and STL. */
+export async function exportStudioModel({
+  options = {},
+  activeFileName,
+  desktop,
+  controller,
+  exportGlbBytes,
+  reportExport,
+  reportExportFailure,
+  announce,
+  triggerBlobDownload,
+}) {
+  try {
+    const baseName = activeFileName.replace(/\.(scene\.)?json$/i, '') || 'crucible-scene';
+    if (options.modelFormat === 'obj' || options.modelFormat === 'stl') {
+      const meshResult = await exportMeshOutput({
+        parts: controller.scene.parts,
+        format: options.modelFormat,
+        mtlFilename: `${baseName}.mtl`,
+      });
+      const fileName = `${baseName}.${options.modelFormat}`;
+      triggerBlobDownload(meshResult.bytes, fileName, meshResult.mimeType);
+      if (meshResult.mtlBytes) {
+        triggerBlobDownload(meshResult.mtlBytes, `${baseName}.mtl`, 'text/plain');
+      }
+      const detail = [formatFileSize(meshResult.bytes.byteLength)];
+      announce(`Exported ${fileName}`, undefined, 'success', { quiet: true });
+      reportExport('model', { fileName, detail });
+      return;
+    }
+
+    const glbBytes = exportGlbBytes();
+    const detail = [formatFileSize(glbBytes.byteLength)];
+    if (desktop?.saveGlb) {
+      const response = await desktop.saveGlb({ bytes: glbBytes, suggestedName: `${baseName}.glb` });
+      if (!response?.canceled) {
+        announce(`Exported ${response.fileName}`, undefined, 'success', { quiet: true });
+        reportExport('model', { fileName: response.fileName, detail });
+      }
+      return;
+    }
+    triggerBlobDownload(glbBytes, `${baseName}.glb`, 'model/gltf-binary');
+    announce('Exported GLB mesh', undefined, 'success', { quiet: true });
+    reportExport('model', { fileName: `${baseName}.glb`, detail });
+  } catch (error) {
+    reportExportFailure('model', error);
+  }
+}
+
+/** Attaches the `crucible-shell:command` listener for desktop OS menu actions and returns `{ dispose }`. */
+export function attachShellCommandBridge({ documentReference, handlers, onError = () => {} }) {
+  const onShellCommand = event => {
+    const command = event?.detail?.command;
+    if (typeof command !== 'string' || !Object.hasOwn(handlers, command)) {
+      return;
+    }
+    event.preventDefault?.();
+    try {
+      Promise.resolve(handlers[command](event.detail)).catch(onError);
+    } catch (error) {
+      onError(error);
+    }
+  };
+  documentReference.addEventListener('crucible-shell:command', onShellCommand);
+  return {
+    dispose() {
+      documentReference.removeEventListener('crucible-shell:command', onShellCommand);
+    },
+  };
+}

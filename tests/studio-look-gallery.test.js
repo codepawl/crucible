@@ -2,7 +2,8 @@ import './support/load-agent-scene-modules.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createStudio } from '../src/studio.js';
-import { STUDIO_LOOK_PRESETS, activeLookPresetId, environmentUnderLook } from '../src/studio-look-gallery.js';
+import { registerCatalogLook } from '../src/look-catalog.js';
+import { STUDIO_LOOK_PRESETS, activeLookPresetId, createLookGallery, environmentUnderLook } from '../src/studio-look-gallery.js';
 import { allByAttribute, byDataset, createFakeRenderer, installStudioDom } from './support/studio-dom.mjs';
 
 const VIEWPORT_BOX = { left: 40, top: 30, width: 800, height: 600, right: 840, bottom: 630 };
@@ -126,4 +127,88 @@ test('an edit to the scene draws the pictures again', testContext => {
   waitForPictures(ui, PRESET_COUNT);
   ui.controller.updateLook({ environment: { lightDirection: [3, 4, 1] } });
   waitForPictures(ui, PRESET_COUNT * 2);
+});
+
+function registerTinyCubeLook(id) {
+  const data = new Float32Array(2 * 2 * 2 * 3);
+  for (let index = 0; index < 8; index += 1) {
+    data[index * 3] = index & 1;
+    data[index * 3 + 1] = (index >> 1) & 1;
+    data[index * 3 + 2] = (index >> 2) & 1;
+  }
+  registerCatalogLook(id, { size: 2, data });
+}
+
+test('the Looks gallery selects bundled and custom .cube LUTs and clears back to none', async testContext => {
+  const customLutId = 'b'.repeat(64);
+  registerTinyCubeLook('teal-orange');
+  registerTinyCubeLook('noir');
+  registerTinyCubeLook(customLutId);
+
+  const ui = mountStudio(testContext);
+  ui.studio.setWorkspace('look', 'looks');
+  waitForPictures(ui, PRESET_COUNT);
+
+  const lutSelect = ui.dom.container.descendants().find(element => element.getAttribute?.('aria-label') === 'Gallery cube LUT');
+  const customInput = ui.dom.container.descendants().find(element => element.getAttribute?.('aria-label') === 'Gallery custom cube LUT ID');
+  assert.ok(lutSelect);
+  assert.ok(customInput);
+
+  lutSelect.value = 'teal-orange';
+  lutSelect.dispatchEvent(ui.dom.container.ownerDocument.createEvent('change'));
+  await ui.dom.settle();
+  assert.equal(ui.controller.scene.environment.look, 'teal-orange');
+  assert.equal(lutSelect.value, 'teal-orange');
+
+  lutSelect.value = '__custom__';
+  lutSelect.dispatchEvent(ui.dom.container.ownerDocument.createEvent('change'));
+  customInput.value = customLutId;
+  customInput.dispatchEvent(ui.dom.container.ownerDocument.createEvent('change'));
+  await ui.dom.settle();
+  assert.equal(ui.controller.scene.environment.look, customLutId);
+  assert.equal(lutSelect.value, '__custom__');
+  assert.equal(customInput.value, customLutId);
+
+  customInput.value = 'invalid-lut-id';
+  customInput.dispatchEvent(ui.dom.container.ownerDocument.createEvent('change'));
+  await ui.dom.settle();
+  assert.equal(ui.controller.scene.environment.look, customLutId, 'invalid custom LUT keeps previous look');
+
+  lutSelect.value = '';
+  lutSelect.dispatchEvent(ui.dom.container.ownerDocument.createEvent('change'));
+  await ui.dom.settle();
+  assert.equal(ui.controller.scene.environment.look, undefined);
+
+  // Direct createLookGallery with rejecting prepareLook reports error cleanly via announceError
+  const galleryErrors = [];
+  const doc = ui.dom.container.ownerDocument;
+  const failingGallery = createLookGallery({
+    documentReference: doc,
+    createElement: (documentReference, tag, options = {}, ...children) => {
+      const element = documentReference.createElement(tag);
+      if (options.className) element.className = options.className;
+      if (options.type) element.type = options.type;
+      if (options.value !== undefined) element.value = options.value;
+      if (options.textContent !== undefined) element.textContent = options.textContent;
+      if (options.hidden !== undefined) element.hidden = options.hidden;
+      if (options.dataset) Object.assign(element.dataset, options.dataset);
+      if (options.attributes) {
+        for (const [key, value] of Object.entries(options.attributes)) element.setAttribute(key, value);
+      }
+      element.append(...children);
+      return element;
+    },
+    controller: ui.controller,
+    announceError: message => galleryErrors.push(message),
+    createPreviewRenderer: () => createFakeRenderer(),
+    prepareLook: async () => {
+      throw new Error('LUT file unavailable');
+    },
+  });
+  const failingSelect = failingGallery.element.descendants().find(element => element.getAttribute?.('aria-label') === 'Gallery cube LUT');
+  failingSelect.value = 'noir';
+  failingSelect.dispatchEvent(doc.createEvent('change'));
+  await ui.dom.settle();
+  assert.equal(galleryErrors.at(-1), 'LUT file unavailable');
+  failingGallery.dispose();
 });

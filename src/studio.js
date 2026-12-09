@@ -51,6 +51,7 @@ import { sceneOutputOf } from './scene-output.js';
 import { leadWithActionIcon, STUDIO_ACTION_ICONS, STUDIO_BRAND_ICON_NAMES, STUDIO_FILLED_ICON_NAMES, STUDIO_ICON_ACCENTS, STUDIO_LIGHT_ICONS, STUDIO_NOTICE_ICONS, STUDIO_PRIMITIVE_ICONS, studioIconPath } from './studio-icons.js';
 import { createPropertyLine, createPropertyPanel, createSwitchLine } from './studio-property-panel.js';
 import './studio-features.js';
+import { STUDIO_IMPORT_ACCEPT, attachShellCommandBridge, buildGeneratorAddMenuGroups, createBakeJobStarter, exportStudioImage, exportStudioModel, importStudioFiles, mountMaterialPbrPanel } from './studio-features-wiring.js';
 import { registeredStudioMenuEntries, registeredStudioStyles, registeredStudioTabIds, registeredStudioTabs, registeredStudioWorkspaces } from './studio-registry.js';
 import { createShapeSettings } from './studio-shape-settings.js';
 import { MIXED_PROPERTY_LABEL, MIXED_SELECT_VALUE, summarizeNodeSelection, syncObjectAndMaterialPanels } from './studio-multi-edit.js';
@@ -305,7 +306,7 @@ function createVectorRow(documentReference, title, onInput, { sensitivity = 0.02
       textContent: axis.toUpperCase(),
       title: 'Drag horizontally to scrub value',
     });
-    badge.style.color = AXIS_COLORS[axis];
+    badge.style.color = AXIS_COLORS[axis] ?? AXIS_COLORS[{ r: 'x', g: 'y', b: 'z' }[axis]];
     let scrubState = null;
     badge.addEventListener('pointerdown', event => {
       event.preventDefault();
@@ -1664,6 +1665,7 @@ export function createStudio(container, {
         icon: STUDIO_LIGHT_ICONS.point,
         entries: ADD_LIGHTS.map(([lightType, label, countLabel]) => ({ label, icon: STUDIO_LIGHT_ICONS[lightType], choose: () => addLightFromMenu(lightType, countLabel) })),
       },
+      ...buildGeneratorAddMenuGroups({ loadAgentSceneModules, controller, addPopover, announceSuccess: message => announceSuccess(message), announceError: message => announceError(message), selectInspectorTab: tab => selectInspectorTab(tab) }),
     ],
   });
   wireMenuKeyboard(addPopover);
@@ -2028,6 +2030,10 @@ export function createStudio(container, {
   toolButtons.forEach(button => {
     button.addEventListener('click', () => {
       if (meshEditor?.active) {
+        if (button.dataset.tool === 'rotate' || button.dataset.tool === 'scale') {
+          startFaceTool(button.dataset.tool);
+          return;
+        }
         announce('Edit mode moves the selection; leave it with Tab to rotate or scale.');
         return;
       }
@@ -2196,7 +2202,10 @@ export function createStudio(container, {
   });
   const bakeMark = createBakeMark({
     documentReference,
+    createElement,
     createIcon: iconName => createIcon(documentReference, iconName),
+    onStartBake: createBakeJobStarter({ controller, announce, announceError }),
+    popoverContainer: viewportElement,
   });
   const draftNotice = createDraftNotice({
     documentReference,
@@ -2473,6 +2482,7 @@ export function createStudio(container, {
     isOpen: (groupId, openByDefault) => preferences.propertyGroupsOpen[groupId] ?? openByDefault,
     setOpen: (groupId, open) => setPreference('propertyGroupsOpen', { ...preferences.propertyGroupsOpen, [groupId]: open }),
   };
+  const materialPbrPanel = mountMaterialPbrPanel({ documentReference, createElement, createIcon, createVectorRow, controller, groups: propertyGroups, announce, announceError, activeMaterialIds, materialControls });
   const createLookPanel = (resolveKey, panelOptions = {}) => createPropertyPanel({ documentReference, controller, announce, builders: propertyBuilders, resolveKey, groups: propertyGroups, prepareRecipe, catalogNames: catalog.names, getLengthUnit: () => preferences.lengthUnit, ...panelOptions });
   const selectedLightKey = () => (/^(point|spot|area):/u.test(controller.selectedObjectKey ?? '') ? controller.selectedObjectKey : null);
   // Only the first group of a tab starts open, so the tab opens on one screen of rows.
@@ -2820,7 +2830,7 @@ export function createStudio(container, {
   const trackElement = createElement(documentReference, 'div', { className: 'crucible-studio-track' }, scrubInput, keysElement);
   const quickBookmarksRow = createElement(documentReference, 'div', { className: 'crucible-studio-shots' });
   const fileInput = createElement(documentReference, 'input', { type: 'file', accept: '.json,application/json', hidden: true });
-  const importInput = createElement(documentReference, 'input', { type: 'file', accept: '.glb,.hdr,.png,.jpg,.jpeg,.webp', hidden: true });
+  const importInput = createElement(documentReference, 'input', { type: 'file', accept: STUDIO_IMPORT_ACCEPT, multiple: true, hidden: true });
 
   playButton.addEventListener('click', () => {
     if (!hasAnimatedData(controller.exportRecipe())) {
@@ -2856,13 +2866,15 @@ export function createStudio(container, {
     createIconButton: (iconName, label, properties) => createIconButton(documentReference, iconName, label, properties),
     isDeleteKey: event => findKeymapAction(keymap, event, 'normal')?.actionId === 'edit.delete',
     fallbackFocus: keyframeButton,
-    propertyRows: { translation: positionRow, rotation: rotationRow, scale: scaleRow },
+    propertyRows: { translation: positionRow, rotation: rotationRow, scale: scaleRow, material: { container: colorField } },
   });
 
   const bottomElement = createElement(
     documentReference,
     'footer',
     { className: 'crucible-studio-bottombar crucible-studio-island', attributes: { 'aria-label': 'Timeline' } },
+    timelinePanel.controlsElement,
+    timelinePanel.drawerElement,
     timelinePanel.rowsElement,
     timelinePanel.editorElement,
     createElement(documentReference, 'div', { className: 'crucible-studio-scrub' }, playButton, keyframeButton, autoKeyButton, trackElement, timeOutput),
@@ -3669,27 +3681,16 @@ export function createStudio(container, {
     await openPickedFile({ text: await file.text(), fileName: file.name, verb: 'Loaded' });
   });
 
-  // The import code loads on the first import; an import is one undo step, and a refusal says what to do and changes nothing.
-  async function importFileIntoScene(file) {
-    if (!canImport) {
-      announceWarning(NO_STORE_MESSAGE);
-      return;
-    }
-    try {
-      const { importFile, importMessageDuration } = await import('./studio-import.js');
-      const message = await importFile(file, { catalog, controller, prepareRecipe });
-      announce(message, importMessageDuration(message, STATUS_DEFAULT_MILLISECONDS));
-    } catch (error) {
-      const { importMessageDuration } = await import('./studio-import.js');
-      announceError(error.message, importMessageDuration(error.message, STATUS_DEFAULT_MILLISECONDS));
-    }
-  }
+  const importFilesIntoScene = files => importStudioFiles({
+    files, canImport, noStoreMessage: NO_STORE_MESSAGE, catalog, controller, prepareRecipe,
+    getRenderer: () => renderer, announce, announceWarning, announceError, statusDurationMs: STATUS_DEFAULT_MILLISECONDS,
+  });
 
   importButton?.addEventListener('click', () => importInput.click());
   importInput.addEventListener('change', async () => {
-    const file = importInput.files?.[0];
+    const files = Array.from(importInput.files ?? []);
     importInput.value = '';
-    if (file) await importFileIntoScene(file);
+    if (files.length > 0) await importFilesIntoScene(files);
   });
 
   // Each action says what it wrote under its button: the file, and its size. A refused or failed export says why instead. A line
@@ -3711,48 +3712,9 @@ export function createStudio(container, {
     return drawAtOutputSize({ canvas, controller, renderer, output, draw: () => ({ dataUrl: capturePngDataUrl(), width: canvas.width, height: canvas.height }) });
   }
 
-  exportPanel.onAction('image', async () => {
-    try {
-      const { dataUrl, width, height } = captureOutputStill();
-      const baseName = activeFileName.replace(/\.(scene\.)?json$/i, '') || 'crucible-render';
-      const detail = [`${width} × ${height}`, formatFileSize(dataUrlByteLength(dataUrl))];
-      if (desktop?.savePng) {
-        const response = await desktop.savePng({ dataUrl, suggestedName: `${baseName}.png` });
-        if (!response?.canceled) {
-          announce(`Saved ${response.fileName}`, undefined, 'success', { quiet: true });
-          reportExport('image', { fileName: response.fileName, detail });
-        }
-        return;
-      }
-      const bytes = Uint8Array.from(atob(dataUrl.split(',')[1]), character => character.charCodeAt(0));
-      triggerBlobDownload(bytes, `${baseName}.png`, 'image/png');
-      announce('Saved PNG still', undefined, 'success', { quiet: true });
-      reportExport('image', { fileName: `${baseName}.png`, detail });
-    } catch (error) {
-      reportExportFailure('image', error);
-    }
-  });
-
-  exportPanel.onAction('model', async () => {
-    try {
-      const glbBytes = exportGlbBytes();
-      const baseName = activeFileName.replace(/\.(scene\.)?json$/i, '') || 'crucible-scene';
-      const detail = [formatFileSize(glbBytes.byteLength)];
-      if (desktop?.saveGlb) {
-        const response = await desktop.saveGlb({ bytes: glbBytes, suggestedName: `${baseName}.glb` });
-        if (!response?.canceled) {
-          announce(`Exported ${response.fileName}`, undefined, 'success', { quiet: true });
-          reportExport('model', { fileName: response.fileName, detail });
-        }
-        return;
-      }
-      triggerBlobDownload(glbBytes, `${baseName}.glb`, 'model/gltf-binary');
-      announce('Exported GLB mesh', undefined, 'success', { quiet: true });
-      reportExport('model', { fileName: `${baseName}.glb`, detail });
-    } catch (error) {
-      reportExportFailure('model', error);
-    }
-  });
+  const exportImageContext = options => ({ options, activeFileName, desktop, controller, canvas, getRenderer: () => renderer, captureOutputStill, capturePngDataUrl, reportExport, reportExportFailure, announce, triggerBlobDownload, dataUrlByteLength });
+  exportPanel.onAction('image', (_event, options) => exportStudioImage(exportImageContext(options)));
+  exportPanel.onAction('model', (_event, options) => exportStudioModel({ options, activeFileName, desktop, controller, exportGlbBytes, reportExport, reportExportFailure, announce, triggerBlobDownload }));
 
   exportPanel.onAction('pack', async () => {
     try {
@@ -4005,7 +3967,7 @@ export function createStudio(container, {
           activeRenderer.render({ ...frame, pass: 'objectId', previousCamera: undefined });
           drawingObjectIds = false;
         }
-        activeRenderer.render(frame);
+        activeRenderer.render({ ...frame, ...viewportShading.framePassFor(activeRenderer) });
         postPassNotice.show(plan.notDrawn);
         return;
       } catch (error) {
@@ -4684,6 +4646,7 @@ export function createStudio(container, {
       },
     });
     faceMaterialPanel.sync();
+    materialPbrPanel.sync();
 
     const environment = recipe.environment ?? {};
     const activeSetup = environment.setup ?? 'daylight';
@@ -4744,6 +4707,7 @@ export function createStudio(container, {
   // Only the panel in view is redrawn: orbiting the viewport notifies a change many times a second.
   function syncPropertyPanels() {
     panelInstances[controller.activeTab]?.sync?.();
+    if (controller.activeTab === 'modifiers') materialPbrPanel.sync();
   }
 
   // What each export will hold. The picture's size follows the window, so it is read each frame; the model and the pack follow the
@@ -5268,10 +5232,11 @@ export function createStudio(container, {
   viewportElement.addEventListener('drop', async event => {
     event.preventDefault();
     delete viewportElement.dataset.dropActive;
-    const file = event.dataTransfer?.files?.[0];
+    const files = Array.from(event.dataTransfer?.files ?? []);
+    const file = files[0];
     if (!file) return;
-    if (!/\.json$/i.test(file.name) && file.type !== 'application/json') {
-      await importFileIntoScene(file);
+    if (files.length > 1 || (!/\.json$/i.test(file.name) && file.type !== 'application/json')) {
+      await importFilesIntoScene(files);
       return;
     }
     await openPickedFile({ text: await file.text(), fileName: file.name, filePath: file.path || null, verb: 'Loaded' });
@@ -5706,7 +5671,7 @@ export function createStudio(container, {
   }
 
   // In edit mode these keys of the normal context still work; every other one would act on the whole object.
-  const MESH_EDIT_PASS_THROUGH = new Set(['edit.undo', 'edit.redo', 'file.open', 'file.save', 'file.saveAs', 'settings.open', 'help.shortcuts', 'snap.toggle', 'tool.translate', 'view.frame', 'view.front', 'view.right', 'view.back', 'view.left', 'view.top', 'view.projection', 'view.properties', 'view.agent', 'view.seeThrough', 'view.shadingMenu', 'view.wireframe', 'view.grid', 'view.toolStrip']);
+  const MESH_EDIT_PASS_THROUGH = new Set(['edit.undo', 'edit.redo', 'file.open', 'file.save', 'file.saveAs', 'settings.open', 'help.shortcuts', 'snap.toggle', 'tool.translate', 'tool.rotate', 'tool.scale', 'view.frame', 'view.front', 'view.right', 'view.back', 'view.left', 'view.top', 'view.projection', 'view.properties', 'view.agent', 'view.seeThrough', 'view.shadingMenu', 'view.wireframe', 'view.grid', 'view.toolStrip']);
   const inputMethodGuard = createInputMethodGuard();
   const preventDefaultThen = action => event => {
     event.preventDefault();
@@ -5892,7 +5857,15 @@ export function createStudio(container, {
   };
   for (const [actionId, tool] of Object.entries(PICK_UP_TOOL_BY_ACTION)) {
     // Blender's keys pick the object up; Maya's and Cinema 4D's only choose the tool, whose handles then appear.
-    keyHandlers[actionId] = () => (keymap.toolKeysGrab ? pickUpWithTool(tool) : controller.setTool(tool));
+    keyHandlers[actionId] = event => {
+      if (meshEditor?.active && (tool === 'rotate' || tool === 'scale')) {
+        event?.preventDefault?.();
+        startFaceTool(tool);
+        return;
+      }
+      if (keymap.toolKeysGrab) pickUpWithTool(tool);
+      else controller.setTool(tool);
+    };
   }
   for (const [actionId, part] of Object.entries(TRANSFORM_PART_BY_ACTION)) {
     keyHandlers[actionId] = event => {
@@ -6183,6 +6156,24 @@ export function createStudio(container, {
   // A host that does not await `ready` still sees the reason in the status line.
   ready.catch(() => {});
   ready.then(offerDraft, () => {});
+  const shellCommandBridge = attachShellCommandBridge({
+    documentReference,
+    onError: error => announceError(error.message ?? String(error)),
+    handlers: {
+      'file.new': () => openNewScene(),
+      'file.save': () => performSaveFile({ forceAs: false }),
+      'file.import': () => importInput.click(),
+      'file.export': () => selectInspectorTab('export'),
+      'edit.preferences': () => settings.open(),
+      'render.image': () => exportStudioImage(exportImageContext(exportPanel?.getOptions?.())),
+      'render.pathTrace': () => exportStudioImage(exportImageContext({ ...(exportPanel?.getOptions?.() ?? {}), renderMode: 'pathtraced' })),
+      'render.video': () => exportStudioImage(exportImageContext({ ...(exportPanel?.getOptions?.() ?? {}), imageFormat: 'mp4' })),
+      'bake.open': () => bakeMark.openPopover(),
+      'bake.lightmap': () => bakeMark.popover.startBake('lightmap'),
+      'help.quickSetup': () => openSetup(),
+      'help.shortcuts': () => showShortcutsSheet(),
+    },
+  });
 
   return {
     get controller() { return controller; },
@@ -6252,6 +6243,7 @@ export function createStudio(container, {
       renderPass();
     },
     dispose() {
+      shellCommandBridge.dispose();
       clearTimeout(draftTimer);
       clearTimeout(statusTimer);
       clearTimeout(statusExitTimer);

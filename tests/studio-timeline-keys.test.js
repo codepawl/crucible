@@ -371,3 +371,50 @@ test('one pointer move of a keyed object on a motion of 20 tracks of 20 keys sta
   console.log(`drag move on 20 tracks x 20 keys: ${millisecondsPerMove.toFixed(2)} ms`);
   assert.ok(millisecondsPerMove < 50, `${millisecondsPerMove} ms per move`);
 });
+
+test('key markers cover zero-width track, non-primary pointer, cancel/lostcapture, Enter/Space, and controller error paths', async testContext => {
+  assert.equal(keyTimeFromPointer({ clientX: 50, left: 0, width: 10, duration: 4 }), 0);
+  const { createKeyMarkers } = await import('../src/studio-timeline-keys.js');
+  const dom = installStudioDom();
+  testContext.after(() => dom.uninstall());
+  const keysElement = dom.document.createElement('div');
+  keysElement.className = 'crucible-studio-keys';
+  const trackElement = dom.document.createElement('div');
+  trackElement.box = { left: 100, top: 0, width: 414, height: 32, right: 514, bottom: 32 };
+  const fallbackFocus = dom.document.createElement('button');
+  dom.container.append(trackElement, keysElement, fallbackFocus);
+  const messages = [];
+  const fakeController = {
+    selectedNodeId: 'hero',
+    nodeKeyframeTimes: () => [0, 2],
+    setMotionTime: () => {},
+    moveNodeKeyframe() { throw new Error('move refused'); },
+    deleteNodeKeyframe() { throw new Error('delete refused'); },
+  };
+  const markers = createKeyMarkers({
+    documentReference: dom.document,
+    controller: fakeController,
+    keysElement,
+    trackElement,
+    announce: error => messages.push(error instanceof Error ? error.message : String(error)),
+    isDeleteKey: event => event.key === 'Delete',
+    fallbackFocus,
+  });
+  markers.sync(4);
+  const second = keysElement.children[1];
+  dispatch(second, 'pointermove', { clientX: 250 });
+  dispatch(second, 'pointerdown', { button: 2, clientX: 300 });
+  dispatch(second, 'pointerup');
+  dispatch(second, 'pointerdown', { button: 0, clientX: 300 });
+  markers.sync(4);
+  dispatch(second, 'pointermove', { clientX: 250 });
+  dispatch(second, 'pointercancel');
+  dom.runTimers?.();
+  dispatch(second, 'pointerdown', { button: 0, clientX: 300 });
+  dispatch(second, 'lostpointercapture');
+  dispatch(second, 'keydown', { key: 'Enter' });
+  dispatch(second, 'keydown', { key: ' ' });
+  dispatch(second, 'keydown', { key: 'ArrowRight' });
+  dispatch(second, 'keydown', { key: 'Delete' });
+  assert.deepEqual(messages, ['move refused', 'delete refused']);
+});

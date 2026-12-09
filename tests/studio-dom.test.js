@@ -100,8 +100,8 @@ function mountStudio(testContext, { recipe = makeRecipe(), containerWidth = 0, d
     },
     gizmoPart: axis => ui.gizmo.descendants().find(element => element.getAttribute('data-gizmo-axis') === axis),
     clientPoint: point => ({ clientX: point.x + VIEWPORT_BOX.left, clientY: point.y + VIEWPORT_BOX.top }),
-    setSlider: (label, value) => {
-      const slider = ui.label(label);
+    setSlider: (label, value, scope = root) => {
+      const slider = byLabel(scope, label);
       slider.value = String(value);
       dispatch(slider, 'input');
       dispatch(slider, 'change');
@@ -223,26 +223,26 @@ test('arrow keys move focus along the toolbar and the tab list when the browser 
   const ignored = dispatch(ui.dom.document.activeElement, 'keydown', { key: 'a' });
   assert.equal(ignored.defaultPrevented, false);
 
-  // Arrow keys walk the tab column top to bottom and wrap: Render first, Material last.
+  // Arrow keys walk the tab column top to bottom and wrap: Render first, Physics & Rig last.
   byDataset(ui.root, 'workspace', 'shading').click();
   ui.tab('modifiers').click();
   ui.tab('modifiers').focus();
   dispatch(ui.tab('modifiers'), 'keydown', { key: 'ArrowRight' });
   assert.ok(ui.dom.document.activeElement === ui.tab('camera'));
   assert.equal(ui.controller.activeTab, 'camera');
-  ui.tab('material').click();
-  ui.tab('material').focus();
-  dispatch(ui.tab('material'), 'keydown', { key: 'ArrowRight' });
+  ui.tab('sim-rig').click();
+  ui.tab('sim-rig').focus();
+  dispatch(ui.tab('sim-rig'), 'keydown', { key: 'ArrowRight' });
   assert.equal(ui.controller.activeTab, 'render', 'the walk wraps around the column');
   dispatch(ui.tab('render'), 'keydown', { key: 'ArrowLeft' });
-  assert.equal(ui.controller.activeTab, 'material');
+  assert.equal(ui.controller.activeTab, 'sim-rig');
 
   ui.dom.document.activeElement = null;
   const stray = dispatch(tabList, 'keydown', { key: 'ArrowRight' });
   assert.equal(stray.defaultPrevented, false);
   const outsideFocus = ui.dom.document.createEvent('focusin', { target: ui.root });
   tabList.dispatchEvent(outsideFocus);
-  assert.equal(ui.tab('material').tabIndex, 0);
+  assert.equal(ui.tab('sim-rig').tabIndex, 0);
 });
 
 test('the outliner selects, hides, filters and renames nodes', testContext => {
@@ -2814,7 +2814,7 @@ test('workspaces run Build, Look, Animate, Export and each shows only the panels
 
   assert.equal(ui.root.dataset.workspace, 'build');
   assert.equal(workspaceTab('build').getAttribute('aria-selected'), 'true');
-  assert.deepEqual(shownTabs(), ['render', 'looks', 'look', 'effects', 'node', 'modifiers', 'camera', 'material']);
+  assert.deepEqual(shownTabs(), ['render', 'looks', 'look', 'effects', 'node', 'modifiers', 'camera', 'material', 'sim-rig']);
   assert.equal(tabList.hasAttribute('hidden'), false, 'Build holds every property tab, scene tabs first');
   assert.equal(ui.controller.activeTab, 'node', 'Build opens on Object');
 
@@ -2823,7 +2823,7 @@ test('workspaces run Build, Look, Animate, Export and each shows only the panels
   assert.equal(ui.root.dataset.workspace, 'look');
   assert.equal(workspaceTab('build').getAttribute('aria-selected'), 'false');
   assert.equal(workspaceTab('build').hasAttribute('aria-pressed'), false);
-  assert.deepEqual(shownTabs(), ['render', 'looks', 'look', 'effects', 'node', 'modifiers', 'camera', 'material'], 'every workspace holds the same tab column');
+  assert.deepEqual(shownTabs(), ['render', 'looks', 'look', 'effects', 'node', 'modifiers', 'camera', 'material', 'sim-rig'], 'every workspace holds the same tab column');
   assert.equal(tabList.hasAttribute('hidden'), false);
   assert.equal(ui.controller.activeTab, 'looks');
   ui.tab('look').click();
@@ -2831,7 +2831,7 @@ test('workspaces run Build, Look, Animate, Export and each shows only the panels
   assert.equal(ui.controller.activeTab, 'look');
 
   workspaceTab('animate').click();
-  assert.deepEqual(shownTabs(), ['render', 'looks', 'look', 'effects', 'node', 'modifiers', 'camera', 'material']);
+  assert.deepEqual(shownTabs(), ['render', 'looks', 'look', 'effects', 'node', 'modifiers', 'camera', 'material', 'sim-rig']);
   assert.equal(ui.controller.activeTab, 'camera', 'a workspace opens on its first panel');
   workspaceTab('look').click();
   assert.equal(ui.controller.activeTab, 'look', 'a workspace reopens on the panel the person last chose in it');
@@ -4649,7 +4649,7 @@ test('the Look tab edits the world, fog, film, effects, shadow box and quality f
   expectOneUndoStep(ui, () => editColour(ui, 'Fog color', '#00ff00'), recipe => assert.deepEqual(environmentOf(recipe).fogColor, [0, 1, 0]));
   expectOneUndoStep(ui, () => editNumber(ui, 'Volume density', 0.3), recipe => assert.equal(environmentOf(recipe).volumeFog.density, 0.3));
   expectOneUndoStep(ui, () => editColour(ui, 'Volume color', '#ffffff'), recipe => assert.deepEqual(environmentOf(recipe).volumeFog.color, [1, 1, 1]));
-  expectOneUndoStep(ui, () => ui.setSlider('Anisotropy', 0.5), recipe => assert.equal(environmentOf(recipe).volumeFog.anisotropy, 0.5));
+  expectOneUndoStep(ui, () => ui.setSlider('Anisotropy', 0.5, ui.panel('look')), recipe => assert.equal(environmentOf(recipe).volumeFog.anisotropy, 0.5));
   expectOneUndoStep(ui, () => editNumber(ui, 'Volume steps', 20), recipe => assert.equal(environmentOf(recipe).volumeFog.steps, 20));
   expectOneUndoStep(ui, () => ui.setSlider('Noise amount', 0.8), recipe => assert.equal(environmentOf(recipe).volumeFog.noiseAmount, 0.8));
   expectOneUndoStep(ui, () => editNumber(ui, 'Noise scale', 0.6), recipe => assert.equal(environmentOf(recipe).volumeFog.noiseScale, 0.6));

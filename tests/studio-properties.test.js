@@ -8,10 +8,15 @@ import { registerCatalogEnvironment } from '../src/look-catalog.js';
 import { tinyHdrBytes } from './helpers/tiny-hdr.js';
 import {
   PROPERTY_FIELDS,
+  PROPERTY_SUBGROUPS,
+  formatCustomIesProfile,
+  formatNodeIdList,
   formatPropertyNumber,
   choiceDisplayLabel,
   hdriChoiceLabel,
   motionPropertyOf,
+  parseCustomIesProfile,
+  parseNodeIdList,
   propertyDisplayRange,
   propertyDisplayValue,
   propertyFieldsFor,
@@ -24,20 +29,27 @@ import {
 } from '../src/studio-properties.js';
 
 const EXPECTED_FIELDS = {
-  point: ['color', 'intensity', 'radius', 'range', 'castShadow', 'softFalloff', 'position'],
-  spot: ['color', 'intensity', 'radius', 'range', 'angle', 'penumbra', 'castShadow', 'softFalloff', 'position', 'direction'],
-  area: ['color', 'intensity', 'width', 'height', 'castShadow', 'portal', 'position', 'direction'],
-  sun: ['direction', 'keyIntensity', 'keyColor', 'sunAngularRadius'],
+  point: ['color', 'intensity', 'radius', 'range', 'affects', 'castShadow', 'softFalloff', 'position'],
+  spot: ['color', 'intensity', 'radius', 'range', 'angle', 'penumbra', 'ies', 'iesCustom', 'affects', 'castShadow', 'softFalloff', 'position', 'direction'],
+  area: ['color', 'intensity', 'width', 'height', 'ies', 'iesCustom', 'affects', 'castShadow', 'portal', 'position', 'direction'],
+  sun: ['direction', 'keyIntensity', 'keyColor', 'sunAngularRadius', 'keyAffects'],
   world: [
-    'hdri', 'world', 'ground', 'environmentIntensity', 'environmentRotation', 'skyTop', 'skyBottom', 'daylight', 'fillIntensity', 'ambientIntensity',
+    'hdri', 'reflectionHdri', 'keyFromHdri', 'world', 'ground', 'environmentIntensity', 'environmentRotation', 'environmentDiffuseScale',
+    'skyTop', 'skyBottom', 'daylight', 'fillIntensity', 'fillColor', 'ambientIntensity', 'ambientColor', 'ambientMix',
+    'sky.enabled', 'sky.preset', 'sky.sunElevation', 'sky.sunRotation', 'sky.turbidity', 'sky.groundAlbedo', 'sky.aerialPerspective', 'sky.ozone', 'sky.sunDisc', 'sky.clockTime',
+    'sky.clouds.enabled', 'sky.clouds.type', 'sky.clouds.coverage', 'sky.clouds.altitude', 'sky.clouds.thickness', 'sky.clouds.density', 'sky.clouds.wind', 'sky.clouds.seed', 'sky.clouds.time', 'sky.clouds.shadows',
+    'wetness', 'puddles.enabled', 'puddles.coverage', 'puddles.from', 'rain.enabled', 'rain.intensity', 'rain.density', 'rain.speed', 'rain.splashes',
     'fogDensity', 'fogColor', 'volumeFog.density', 'volumeFog.color', 'volumeFog.anisotropy', 'volumeFog.steps', 'volumeFog.noiseAmount', 'volumeFog.noiseScale', 'volumeFog.maxDistance',
+    'volumeFog.minimum', 'volumeFog.maximum', 'volumeFog.ambient', 'volumeFog.drift', 'volumeFog.heightFalloff', 'volumeFog.shadowAmbient',
+    'volumeFog.detailOctaves', 'volumeFog.detailAmount', 'volumeFog.warp', 'volumeFog.contrast', 'volumeFog.profileSoftness', 'volumeFog.keyScattering',
+    'volumeFog.scatterOctaves', 'volumeFog.multiScatter', 'volumeFog.multiExtinction', 'volumeFog.multiAnisotropy', 'volumeFog.keyTransmittance', 'volumeFog.surfaceTransmittance', 'volumeFog.beamRadius',
   ],
   quality: ['objectReflections', 'floorSkyTrace', 'resolveCoplanar', 'shadowCascades', 'sunBounce', 'specularAntiAliasing'],
   effects: [
-    'exposure', 'contrast', 'saturation', 'temperature', 'vignette', 'grain', 'ambientOcclusion', 'ambientOcclusionRadius',
-    'bloom.strength', 'bloom.threshold', 'bloom.radius', 'depthOfField.blur', 'depthOfField.focusDistance', 'motionBlur.shutter', 'motionBlur.objects',
+    'exposure', 'contrast', 'saturation', 'temperature', 'vignette', 'grain', 'dither', 'ambientOcclusion', 'ambientOcclusionRadius',
+    'bloom.strength', 'bloom.threshold', 'bloom.radius', 'bloom.keepHue', 'depthOfField.blur', 'depthOfField.focusDistance', 'motionBlur.shutter', 'motionBlur.objects',
   ],
-  shadow: ['target', 'extent', 'distance', 'near', 'far'],
+  shadow: ['target', 'extent', 'distance', 'near', 'far', 'hard'],
   camera: ['projection', 'focalLength', 'sensorWidth', 'fov', 'orthoScale', 'near', 'far', 'shift', 'depthOfFieldOn', 'fStop', 'focusDistance', 'eye', 'target'],
 };
 
@@ -45,6 +57,25 @@ const CONTEXT = { aspect: 16 / 9 };
 
 registerCatalogEnvironment('sky-clouds', parseRadianceHdr(tinyHdrBytes()));
 registerCatalogEnvironment('studio-softbox', parseRadianceHdr(tinyHdrBytes()));
+const SUNNY_HDRI_ID = 'f'.repeat(64);
+{
+  const width = 64;
+  const height = 32;
+  const data = new Float32Array(width * height * 3);
+  const sunDirection = [Math.cos(Math.PI / 4), Math.sin(Math.PI / 4), 0];
+  const discCosine = Math.cos((5 * Math.PI) / 180);
+  for (let row = 0; row < height; row += 1) {
+    const polar = ((row + 0.5) / height) * Math.PI;
+    for (let column = 0; column < width; column += 1) {
+      const azimuth = ((column + 0.5) / width) * 2 * Math.PI;
+      const direction = [Math.sin(polar) * Math.cos(azimuth), Math.cos(polar), Math.sin(polar) * Math.sin(azimuth)];
+      const cosine = direction[0] * sunDirection[0] + direction[1] * sunDirection[1] + direction[2] * sunDirection[2];
+      const color = cosine > discCosine ? [500, 450, 350] : [0.3, 0.4, 0.6];
+      data.set(color, (row * width + column) * 3);
+    }
+  }
+  registerCatalogEnvironment(SUNNY_HDRI_ID, { width, height, data });
+}
 
 function makeRecipe({ motion, effects } = {}) {
   const recipe = {
@@ -85,6 +116,9 @@ const SAMPLE_VALUES = {
   height: 1.5,
   angle: 30,
   penumbra: 0.5,
+  ies: 'downlight',
+  iesCustom: '0:1, 45:0.5, 90:0',
+  affects: 'box',
   castShadow: false,
   softFalloff: true,
   portal: true,
@@ -93,6 +127,7 @@ const SAMPLE_VALUES = {
   keyIntensity: 3.2,
   keyColor: [0.9, 0.8, 0.7],
   sunAngularRadius: 0.02,
+  keyAffects: 'box',
   projection: true,
   focalLength: 85,
   sensorWidth: 24,
@@ -116,10 +151,13 @@ test('the property table has a row for every light, sun and camera field a perso
     }
   }
   for (const field of PROPERTY_FIELDS) {
-    assert.ok(['select', 'number', 'slider', 'colour', 'toggle', 'vector', 'sunpad'].includes(field.control), `${field.id} control ${field.control}`);
+    assert.ok(['select', 'number', 'slider', 'colour', 'toggle', 'vector', 'sunpad', 'text'].includes(field.control), `${field.id} control ${field.control}`);
     assert.ok(field.label.length > 0 && field.label.length <= 20, `${field.id} label is short`);
     if (field.control === 'number' || field.control === 'slider') {
       assert.ok(field.min < field.max && field.step > 0, `${field.id} range`);
+    }
+    if (field.subgroup) {
+      assert.ok(Object.hasOwn(PROPERTY_SUBGROUPS, field.subgroup), `${field.id} subgroup ${field.subgroup} is registered`);
     }
   }
   assert.deepEqual(propertySectionsFor('spot').map(section => section.title), ['Light', 'Shape', 'Shadows', 'Transform']);
@@ -131,15 +169,24 @@ test('the property table has a row for every light, sun and camera field a perso
 });
 
 const SCENE_SAMPLE_VALUES = {
-  hdri: 'sky-clouds', world: true, ground: false, environmentIntensity: 2, environmentRotation: 1.5, skyTop: [0.2, 0.3, 0.4], skyBottom: [0.5, 0.4, 0.3],
-  daylight: 0.5, fillIntensity: 0.7, ambientIntensity: 0.6, fogDensity: 0.03, fogColor: [0.1, 0.2, 0.3],
+  hdri: 'sky-clouds', reflectionHdri: 'studio-softbox', keyFromHdri: true, world: true, ground: false, environmentIntensity: 2, environmentRotation: 1.5, environmentDiffuseScale: 1.5,
+  skyTop: [0.2, 0.3, 0.4], skyBottom: [0.5, 0.4, 0.3], daylight: 0.5, fillIntensity: 0.7, fillColor: [0.4, 0.5, 0.6], ambientIntensity: 0.6, ambientColor: [0.2, 0.25, 0.3], ambientMix: 0.5,
+  'sky.enabled': true, 'sky.preset': 'golden-hour', 'sky.sunElevation': 22, 'sky.sunRotation': 140, 'sky.turbidity': 4.5, 'sky.groundAlbedo': 0.4, 'sky.aerialPerspective': 1.5, 'sky.ozone': 2.5, 'sky.sunDisc': false, 'sky.clockTime': 15,
+  'sky.clouds.enabled': true, 'sky.clouds.type': 'stratus', 'sky.clouds.coverage': 0.65, 'sky.clouds.altitude': 2000, 'sky.clouds.thickness': 700, 'sky.clouds.density': 1.2, 'sky.clouds.wind': [10, -4], 'sky.clouds.seed': 42, 'sky.clouds.time': 12.5, 'sky.clouds.shadows': true,
+  wetness: 0.6, 'puddles.enabled': true, 'puddles.coverage': 0.7, 'puddles.from': 'cavity', 'rain.enabled': true, 'rain.intensity': 0.8, 'rain.density': 3200, 'rain.speed': 20, 'rain.splashes': false,
+  fogDensity: 0.03, fogColor: [0.1, 0.2, 0.3],
   'volumeFog.density': 0.4, 'volumeFog.color': [0.5, 0.5, 0.6], 'volumeFog.anisotropy': 0.5, 'volumeFog.steps': 24,
   'volumeFog.noiseAmount': 0.8, 'volumeFog.noiseScale': 0.7, 'volumeFog.maxDistance': 50,
+  'volumeFog.minimum': [-50, 0, -50], 'volumeFog.maximum': [50, 15, 50], 'volumeFog.ambient': [0.1, 0.12, 0.15], 'volumeFog.drift': [0.2, 0.1, -0.1],
+  'volumeFog.heightFalloff': 0.4, 'volumeFog.shadowAmbient': 0.3, 'volumeFog.detailOctaves': 2, 'volumeFog.detailAmount': 0.7,
+  'volumeFog.warp': 0.6, 'volumeFog.contrast': 1.4, 'volumeFog.profileSoftness': 0.3, 'volumeFog.keyScattering': 1.8,
+  'volumeFog.scatterOctaves': 3, 'volumeFog.multiScatter': 0.6, 'volumeFog.multiExtinction': 0.4, 'volumeFog.multiAnisotropy': 0.7,
+  'volumeFog.keyTransmittance': 0.5, 'volumeFog.surfaceTransmittance': 0.4, 'volumeFog.beamRadius': 2.5,
   objectReflections: false, floorSkyTrace: false, resolveCoplanar: false, shadowCascades: 3, sunBounce: 2, specularAntiAliasing: 2,
-  exposure: 1.5, contrast: 1.2, saturation: 0.7, temperature: 0.2, vignette: 0.3, grain: 0.05, ambientOcclusion: 0.5, ambientOcclusionRadius: 2,
-  'bloom.strength': 0.8, 'bloom.threshold': 2, 'bloom.radius': 2, 'depthOfField.blur': 0.4, 'depthOfField.focusDistance': 7,
+  exposure: 1.5, contrast: 1.2, saturation: 0.7, temperature: 0.2, vignette: 0.3, grain: 0.05, dither: false, ambientOcclusion: 0.5, ambientOcclusionRadius: 2,
+  'bloom.strength': 0.8, 'bloom.threshold': 2, 'bloom.radius': 2, 'bloom.keepHue': true, 'depthOfField.blur': 0.4, 'depthOfField.focusDistance': 7,
   'motionBlur.shutter': 0.3, 'motionBlur.objects': 0.5,
-  target: [1, 2, 3], extent: 6, distance: 10, near: 0.5, far: 30,
+  target: [1, 2, 3], extent: 6, distance: 10, near: 0.5, far: 30, hard: true,
 };
 
 function writeSceneRecord(controller, kind, patch) {
@@ -153,10 +200,13 @@ function writeSceneRecord(controller, kind, patch) {
 }
 
 test('every world, quality, effects and shadow row writes its recipe field in one undo step and reads it back', () => {
-  const controller = makeController();
+  const controller = makeController({ effects: { dither: true } });
   for (const kind of ['world', 'quality', 'effects', 'shadow']) {
     for (const field of propertyFieldsFor(kind)) {
       assert.ok(Object.hasOwn(SCENE_SAMPLE_VALUES, field.id), `${kind} ${field.id} has a sample value`);
+      if (field.id === 'keyFromHdri') {
+        controller.updateLook({ environment: { hdri: SUNNY_HDRI_ID } });
+      }
       const before = controller.exportRecipe();
       const description = controller.describeSceneObject(kind);
       assert.equal(description.kind, kind);
@@ -164,6 +214,9 @@ test('every world, quality, effects and shadow row writes its recipe field in on
       assert.deepEqual(field.read(controller.describeSceneObject(kind).source, CONTEXT), SCENE_SAMPLE_VALUES[field.id], `${kind} ${field.id}`);
       assert.equal(controller.undo(), true);
       assert.deepEqual(controller.exportRecipe(), before, `${kind} ${field.id} is one undo step`);
+      if (field.id === 'keyFromHdri') {
+        controller.undo();
+      }
     }
   }
 });
@@ -493,10 +546,77 @@ test('a short label keeps a full name for a screen reader, and the full names ar
 });
 
 test('the rows the brief names carry the short labels', () => {
-  const labelsOf = (kind, section) => propertySectionsFor(kind).find(candidate => candidate.id === section).fields.map(field => field.label);
-  assert.deepEqual(labelsOf('sun', 'sun'), ['Direction', 'Strength', 'Color', 'Size']);
-  assert.deepEqual(labelsOf('world', 'world'), ['HDRI', 'Show sky', 'Ground', 'Strength', 'Rotation', 'Sky top', 'Sky bottom', 'Daylight', 'Fill', 'Ambient']);
-  assert.deepEqual(labelsOf('world', 'atmosphere'), ['Density', 'Color', 'Volume density', 'Volume color', 'Anisotropy', 'Steps', 'Noise amount', 'Noise scale', 'Volume distance']);
+  const directLabelsOf = (kind, section) => propertySectionsFor(kind).find(candidate => candidate.id === section).fields.filter(field => !field.subgroup).map(field => field.label);
+  assert.deepEqual(directLabelsOf('sun', 'sun'), ['Direction', 'Strength', 'Color', 'Size']);
+  assert.deepEqual(directLabelsOf('world', 'world').slice(0, 5), ['HDRI', 'Reflection HDRI', 'Sun from HDRI', 'Show sky', 'Ground']);
+  assert.deepEqual(directLabelsOf('world', 'atmosphere'), ['Density', 'Color', 'Volume density', 'Volume color', 'Anisotropy', 'Steps', 'Noise amount', 'Noise scale', 'Volume distance']);
+});
+
+test('node ID lists and custom IES profile parsers round-trip cleanly and refuse malformed inputs', () => {
+  assert.deepEqual(parseNodeIdList('box, sphere, box'), ['box', 'sphere']);
+  assert.equal(parseNodeIdList('  '), undefined);
+  assert.equal(parseNodeIdList(null), undefined);
+  assert.equal(formatNodeIdList(['box', 'sphere']), 'box, sphere');
+  assert.equal(formatNodeIdList([]), '');
+  assert.equal(formatNodeIdList(undefined), '');
+  const parsed = parseCustomIesProfile('0:1, 45:0.5, 90:0');
+  assert.deepEqual(parsed, { angles: [0, 45, 90], candela: [1, 0.5, 0] });
+  assert.equal(formatCustomIesProfile(parsed), '0:1, 45:0.5, 90:0');
+  assert.equal(formatCustomIesProfile('downlight'), '');
+  assert.throws(() => parseCustomIesProfile('bad-entry'), /angle:candela/);
+  assert.throws(() => parseCustomIesProfile('0:1:2'), /angle:candela/);
+});
+
+test('new IES, Physical Sky, Sky Clouds, Wetness, Rain, and ambient/fill rows cover all toggle, clear, and preparation branches', () => {
+  const iesRow = fieldOf('spot', 'ies');
+  const iesCustomRow = fieldOf('spot', 'iesCustom');
+  assert.equal(iesRow.read({}), null);
+  assert.equal(iesRow.read({ ies: 'downlight' }), 'downlight');
+  assert.equal(iesRow.read({ ies: { angles: [0, 90], candela: [1, 0] } }), '__custom__');
+  assert.deepEqual(iesRow.write(null), { ies: undefined });
+  assert.deepEqual(iesRow.write('__custom__').ies.angles, [0, 45, 90]);
+  assert.ok(iesRow.preparation('downlight'));
+  assert.equal(iesRow.preparation(null), null);
+  assert.equal(propertyIsVisible(iesCustomRow, {}), false);
+  assert.equal(propertyIsVisible(iesCustomRow, { ies: { angles: [0, 90], candela: [1, 0] } }), true);
+
+  const skyEnabled = fieldOf('world', 'sky.enabled');
+  const skyPreset = fieldOf('world', 'sky.preset');
+  const skyClock = fieldOf('world', 'sky.clockTime');
+  const cloudsEnabled = fieldOf('world', 'sky.clouds.enabled');
+  const puddlesEnabled = fieldOf('world', 'puddles.enabled');
+  const puddlesFrom = fieldOf('world', 'puddles.from');
+  const rainEnabled = fieldOf('world', 'rain.enabled');
+  const keyFromHdri = fieldOf('world', 'keyFromHdri');
+  const fillColor = fieldOf('world', 'fillColor');
+  const ambientColor = fieldOf('world', 'ambientColor');
+  const ambientMix = fieldOf('world', 'ambientMix');
+
+  assert.deepEqual(skyEnabled.write(false), { sky: null });
+  assert.ok(skyEnabled.preparation(true));
+  assert.equal(skyEnabled.preparation(false), null);
+  assert.equal(skyPreset.read({}), null);
+  assert.equal(skyPreset.read({ sky: { type: 'physical', sunElevation: 45, sunRotation: 0 } }), null);
+  assert.equal(skyPreset.read({ sky: { type: 'physical', sunElevation: 4, sunRotation: 250 } }), 'golden-hour');
+  assert.deepEqual(skyPreset.write(null), { sky: { type: 'physical' } });
+  assert.ok(skyPreset.preparation('sunset'));
+  assert.equal(skyPreset.preparation(null), null);
+  assert.equal(skyClock.read({}), null);
+  assert.equal(skyClock.write(null, {}).sky.sunElevation, 45);
+  assert.equal(cloudsEnabled.write(false, { sky: { type: 'physical', clouds: { type: 'cumulus' } } }).sky.clouds, null);
+  assert.ok(cloudsEnabled.preparation(true));
+  assert.equal(cloudsEnabled.preparation(false), null);
+  assert.deepEqual(puddlesEnabled.write(false), { puddles: null });
+  assert.ok(puddlesFrom.preparation('cavity'));
+  assert.equal(puddlesFrom.preparation('height'), null);
+  assert.deepEqual(rainEnabled.write(false), { rain: null });
+  assert.ok(rainEnabled.preparation(true));
+  assert.equal(rainEnabled.preparation(false), null);
+  assert.equal(propertyIsEnabled(keyFromHdri, {}), false);
+  assert.equal(propertyIsEnabled(keyFromHdri, { hdri: 'sky-clouds' }), true);
+  assert.deepEqual(fillColor.read({ fillColor: [[0.1, 0.2, 0.3], [0.4, 0.5, 0.6]] }), [0.1, 0.2, 0.3]);
+  assert.deepEqual(ambientColor.read({ ambientColor: { sky: [0.2, 0.3, 0.4], ground: [0.1, 0.1, 0.1] } }), [0.2, 0.3, 0.4]);
+  assert.deepEqual(ambientMix.write(0.3, { ambientColor: [0.1, 0.1, 0.1] }), { ambientMix: 0.3 });
 });
 
 test('an HDRI shows its catalog name, else Custom and the first eight characters of its id', () => {

@@ -6,6 +6,8 @@ import { loadAgentSceneModules } from './agent-scene.js';
 import { studioFloorHeight } from './renderer.js';
 import { createPartSyncTracker } from './studio-live-parts.js';
 import './studio-look-gallery-styles.js';
+import { BUNDLED_CUBE_LOOK_NAMES } from './look-catalog.js';
+import { activeCubeLutSelection, normalizeCubeLutId } from './studio-post-steps-ui.js';
 import { choiceDisplayLabel } from './studio-properties.js';
 import { hasStudioTab, registerStudioTab } from './studio-registry.js';
 import { everyPropertyWorkspace } from './studio-property-tabs.js';
@@ -21,6 +23,7 @@ const STEP_DELAY_MILLISECONDS = 16;
 const RENDERER_RELEASE_MILLISECONDS = 10000;
 const PREVIEW_SAMPLES = 4;
 const LOOKS_TAB_ID = 'looks';
+const CUSTOM_CUBE_LUT_OPTION = '__custom__';
 
 /** The looks the gallery offers: each display transform plain, and each built-in look over the default transform. */
 export const STUDIO_LOOK_PRESETS = Object.freeze([
@@ -92,11 +95,79 @@ export function createLookGallery({
     card.addEventListener('click', () => applyPreset(preset));
     return { preset, card, image };
   });
+  const lutSelect = createElement(
+    documentReference,
+    'select',
+    { attributes: { 'aria-label': 'Gallery cube LUT' } },
+    createElement(documentReference, 'option', { value: '', textContent: 'None' }),
+    ...BUNDLED_CUBE_LOOK_NAMES.map(name => createElement(documentReference, 'option', { value: name, textContent: choiceDisplayLabel(name) })),
+    createElement(documentReference, 'option', { value: CUSTOM_CUBE_LUT_OPTION, textContent: 'Custom .cube ID' }),
+  );
+  const customLutInput = createElement(documentReference, 'input', {
+    type: 'text',
+    placeholder: '64-hex catalog .cube ID',
+    attributes: { 'aria-label': 'Gallery custom cube LUT ID' },
+  });
+  const customLutField = createElement(
+    documentReference,
+    'div',
+    { className: 'crucible-studio-field', hidden: true },
+    createElement(documentReference, 'span', { className: 'crucible-studio-field-head', textContent: 'Custom LUT ID' }),
+    customLutInput,
+  );
+  async function applyCubeLut(look) {
+    try {
+      const patch = { environment: { look } };
+      if (look) {
+        await prepareLook(patch);
+      }
+      const wasCurrent = picturesAreCurrent();
+      applyingOwnLook = true;
+      try {
+        controller.updateLook(patch);
+      } finally {
+        applyingOwnLook = false;
+      }
+      if (wasCurrent) {
+        pictureScene = controller.scene;
+        pictureRevision = sceneRevision();
+      }
+      markActive();
+      announce(look ? `${choiceDisplayLabel(look)} LUT` : 'Cleared cube LUT');
+    } catch (error) {
+      announceError(error.message);
+      markActive();
+    }
+  }
+  lutSelect.addEventListener('change', () => {
+    if (lutSelect.value === CUSTOM_CUBE_LUT_OPTION) {
+      customLutField.hidden = false;
+      return;
+    }
+    customLutField.hidden = true;
+    applyCubeLut(lutSelect.value === '' ? null : lutSelect.value);
+  });
+  customLutInput.addEventListener('change', () => {
+    try {
+      applyCubeLut(normalizeCubeLutId(customLutInput.value));
+    } catch (error) {
+      announceError(error.message);
+      markActive();
+    }
+  });
+  const lutBar = createElement(
+    documentReference,
+    'div',
+    { className: 'crucible-studio-look-lut', dataset: { lookLut: 'true' } },
+    createElement(documentReference, 'div', { className: 'crucible-studio-field' }, createElement(documentReference, 'span', { className: 'crucible-studio-field-head', textContent: 'Cube LUT' }), lutSelect),
+    customLutField,
+  );
   const element = createElement(
     documentReference,
     'div',
     { className: 'crucible-studio-look-gallery' },
     createElement(documentReference, 'div', { className: 'crucible-studio-look-grid', attributes: { role: 'group', 'aria-label': 'Looks' } }, ...cards.map(({ card }) => card)),
+    lutBar,
     previewCanvas,
   );
 
@@ -117,6 +188,10 @@ export function createLookGallery({
     for (const { preset, card } of cards) {
       card.setAttribute('aria-pressed', preset.id === activeId ? 'true' : 'false');
     }
+    const lutState = activeCubeLutSelection(controller.scene.environment);
+    lutSelect.value = lutState.choice;
+    customLutField.hidden = lutState.choice !== CUSTOM_CUBE_LUT_OPTION;
+    customLutInput.value = lutState.customId;
   }
 
   async function applyPreset(preset) {
