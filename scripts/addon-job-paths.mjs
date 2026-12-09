@@ -7,9 +7,11 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { importsFile } from './import-specifiers.mjs';
+import { assignShards } from './shard-test-files.mjs';
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const COOK_SUPPORT_FILE = 'tests/support/cook.js';
+const ADDON_TIMINGS_FILE = join(repositoryRoot, 'config', 'addon-test-timings.json');
 const MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
 
 // Infrastructure, package, and workflow files that always affect the Cook addon job even when not imported by a test.
@@ -19,6 +21,7 @@ export const ALWAYS_RUN_PATHS = new Set([
   '.github/workflows/cook-addon.yml',
   'bin/crucible-mcp.mjs',
   'bin/crucible-oidn-fetch.mjs',
+  'config/addon-test-timings.json',
   'scripts/addon-job-paths.mjs',
   'scripts/agent-memory-guard.mjs',
   'scripts/build-mcp.mjs',
@@ -26,6 +29,7 @@ export const ALWAYS_RUN_PATHS = new Set([
   'scripts/cook-addon-cache-key.mjs',
   'scripts/import-specifiers.mjs',
   'scripts/scratch-directory.mjs',
+  'scripts/shard-test-files.mjs',
   'scripts/summarize-addon-tests.mjs',
   'scripts/test-hang-guard.mjs',
   'tests/addon-job-paths.test.js',
@@ -125,8 +129,17 @@ export function manifestDiffTouchesNative(diffText) {
   return false;
 }
 
-/** Deterministically assigns sorted addon test files to shard `1..shardCount`. */
-export function shardAddonTests(shardIndex, shardCount, testFiles = addonTestFiles()) {
+export function readAddonTimings(timingsPath = ADDON_TIMINGS_FILE) {
+  if (!existsSync(timingsPath)) return {};
+  try {
+    return JSON.parse(readFileSync(timingsPath, 'utf8'));
+  } catch {
+    return {};
+  }
+}
+
+/** Deterministically assigns sorted addon test files to shard `1..shardCount`, balanced by measured timings when available. */
+export function shardAddonTests(shardIndex, shardCount, testFiles = addonTestFiles(), timings = readAddonTimings()) {
   if (!Number.isInteger(shardCount) || shardCount < 1) {
     throw new Error(`Shard count must be a positive integer, received ${shardCount}.`);
   }
@@ -134,6 +147,17 @@ export function shardAddonTests(shardIndex, shardCount, testFiles = addonTestFil
     throw new Error(`Shard index must be between 1 and ${shardCount}, received ${shardIndex}.`);
   }
   const sortedFiles = [...testFiles].sort();
+  const positiveTimings = timings && typeof timings === 'object'
+    ? Object.fromEntries(Object.entries(timings).filter(([, ms]) => Number.isFinite(ms) && ms > 0))
+    : {};
+  if (Object.keys(positiveTimings).length > 0) {
+    const shardOfFile = assignShards(sortedFiles, positiveTimings, shardCount);
+    const counts = new Array(shardCount).fill(0);
+    for (const filePath of sortedFiles) counts[shardOfFile.get(filePath)] += 1;
+    if (sortedFiles.length < shardCount || counts.every((count) => count > 0)) {
+      return sortedFiles.filter((filePath) => shardOfFile.get(filePath) === shardIndex - 1);
+    }
+  }
   return sortedFiles.filter((filePath, index) => index % shardCount === shardIndex - 1);
 }
 

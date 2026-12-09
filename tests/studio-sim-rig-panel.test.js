@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createAgentScene, loadPhysicsEngine } from '../src/agent-scene.js';
 import { createStudioController } from '../src/studio.js';
+import { studioIconPath } from '../src/studio-icons.js';
 import { hasStudioTab, registeredStudioStyles, registeredStudioTabs } from '../src/studio-registry.js';
 import {
   ARKIT_EXPRESSION_NAMES,
@@ -82,7 +83,7 @@ function makeSceneRecipe({ extraGeometries = [], extraNodes = [], arkitShapeKeys
   };
 }
 
-function makeBuilders(documentReference) {
+function makeBuilders(documentReference, { includeCreateIcon = false } = {}) {
   return {
     createElement(doc, tagName, options = {}, ...children) {
       const element = doc.createElement(tagName);
@@ -100,6 +101,19 @@ function makeBuilders(documentReference) {
       element.append(...children);
       return element;
     },
+    ...(includeCreateIcon
+      ? {
+        createIcon(doc, iconName) {
+          const svg = doc.createElementNS('http://www.w3.org/2000/svg', 'svg');
+          svg.setAttribute('class', 'crucible-studio-icon');
+          svg.setAttribute('aria-hidden', 'true');
+          const path = doc.createElementNS('http://www.w3.org/2000/svg', 'path');
+          path.setAttribute('d', studioIconPath(iconName));
+          svg.append(path);
+          return svg;
+        },
+      }
+      : {}),
   };
 }
 
@@ -223,6 +237,16 @@ test('progressive disclosure: normal object shows zero clutter until Add compone
   addButton.click();
   assert.equal(panel.isPopoverOpen(), true);
   assert.equal(popover.hidden, false);
+  const groupTitles = popover.querySelectorAll('.crucible-studio-sim-popover-title');
+  assert.equal(groupTitles.length, 3);
+  for (const title of groupTitles) {
+    assert.ok(title.querySelector('.crucible-studio-sim-group-icon'), 'popover group title has a Studio icon');
+  }
+  const itemButtons = popover.querySelectorAll('.crucible-studio-sim-popover-items button');
+  assert.equal(itemButtons.length, 14);
+  for (const button of itemButtons) {
+    assert.ok(button.querySelector('.crucible-studio-sim-item-icon'), `${button.dataset.component} popover button has a Studio icon`);
+  }
 
   dispatch(popover, 'keydown', { key: 'Escape' });
   assert.equal(panel.isPopoverOpen(), false);
@@ -586,13 +610,15 @@ test('full branch coverage for sim-rig tab factory, multi-item edits, card actio
   // Two cloth sheets & two particle systems cover non-matching index preservation branches
   const secondDom = installStudioDom();
   const secondController = createStudioController({ scene: createAgentScene(makeSceneRecipe()), viewportWidth: 800, viewportHeight: 600 });
-  const secondPanel = createSimRigPanel({ documentReference: secondDom.document, controller: secondController, announce: () => {}, builders: makeBuilders(secondDom.document) });
+  const secondPanel = createSimRigPanel({ documentReference: secondDom.document, controller: secondController, announce: () => {}, builders: makeBuilders(secondDom.document, { includeCreateIcon: true }) });
   secondDom.container.append(secondPanel.element);
   const pickSecond = id => secondPanel.element.querySelectorAll('button').find(button => button.dataset.component === id).click();
 
   secondController.selectNode('cloth');
   secondPanel.sync();
   pickSecond('cloth');
+  secondPanel.sync();
+  assert.ok(secondPanel.element.querySelector('.crucible-studio-sim-card-icon'), 'active sim card header renders a Studio icon');
   secondController.selectNode('crate');
   secondPanel.sync();
   pickSecond('soft-body');

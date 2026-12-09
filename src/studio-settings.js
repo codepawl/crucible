@@ -94,6 +94,7 @@ export function createStudioSettings({ documentReference, createElement, createI
     builtInAgent: shell?.builtInAgent,
     account: shell?.account,
     agentHarnesses: shell?.agentHarnesses,
+    mode: 'settings',
     showAccountStatus: true,
     showCustomization: true,
     lazy: true,

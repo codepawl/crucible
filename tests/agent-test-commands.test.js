@@ -41,8 +41,8 @@ function makeRepository() {
 
 test('affected tests equal a manual grep over tests/ for a one-file change', () => {
   const root = new URL('..', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
-  const target = 'scripts/shard-test-files.mjs';
-  const manual = listTestFiles(root).filter(file => readFileSync(join(root, file), 'utf8').includes('shard-test-files.mjs'));
+  const target = 'scripts/coverage-gate.mjs';
+  const manual = listTestFiles(root).filter(file => readFileSync(join(root, file), 'utf8').includes('coverage-gate.mjs'));
   assert.ok(manual.length > 0);
   assert.deepEqual(findAffectedTests([target], root), manual);
 });

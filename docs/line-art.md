@@ -6,7 +6,7 @@ Diagrams, cutaways and toon films need lines and a banded shade. One recipe edit
 { "environment": { "lines": { "width": 2 } } }
 ```
 
-That draws a dark outline at silhouettes, part boundaries, creases and depth jumps. Add `"toon": 3` to `lines` to band the light of every material into three steps, or `"toon": 4` on one material. Remove the field (or set `"lines": null` in `set-environment`) and the scene renders as before.
+That draws a dark outline at silhouettes, part boundaries, creases and depth jumps. Add `"hatch": true` for pen strokes in the shadows, or `"toon": 3` to `lines` to band the light of every material into three steps, or `"toon": 4` on one material. Remove the field (or set `"lines": null` in `set-environment`) and the scene renders as before.
 
 ## Fields of `environment.lines`
 
@@ -22,6 +22,7 @@ That draws a dark outline at silhouettes, part boundaries, creases and depth jum
 | `silhouetteSide` | `"both"` | `"front"` draws the boundary and depth-step lines on the nearer surface only: 1 px at `width` 2, where `"both"` draws 1 px on each side. A boundary between two parts at the same depth with parallel normals (a road beside a pavement) draws no line. |
 | `convexHighlight` | 0 | 0 to 4. Above 0, a crease that turns away from the viewer is drawn lighter (the body colour times 1 + this) instead of dark. Concave creases keep the dark line. It needs `creaseAngle` above 0 and applies to creases only, not to the edge between two parts. |
 | `toon` | 0 | Light steps for every material that sets no `toon` of its own, 0 to 8. 0 leaves the smooth light. |
+| `hatch` | none | Pen hatching in the dark parts of the lit image, see below {since 0.27.0}. `true` takes the defaults; leave it out for no hatching. |
 | `polylines` | none | Lines drawn in the world with a screen width, see below. |
 | `nodes` | none | Lines on a subset of nodes, see below. |
 
@@ -38,6 +39,24 @@ The width is in pixels of the output, so a 480 pixel preview and a 1920 pixel re
 `toonRim` on a toon material (`{ color, strength, power }`, needs `toon` above 0) adds a sun-side silver lining rim highlight at grazing view angles (`pow(1 - max(dot(normal, viewDirection), 0), power)` gated toward the sun with `smoothstep(-0.15, 0.55, dot(normal, sunDirection))`). `color` is linear RGB from 0 to 4 (default `[1, 1, 1]`), `strength` is 0 to 4 (default 1) and `power` is 0.5 to 12 (default 3). Raster only.
 
 `toonBase` on a toon material (`{ color, strength }`, needs `toon` above 0) softly lifts and tints downward-facing shaded undersides (`smoothstep(0.1, 0.75, -worldNormal.y)`) toward a sky or sea bounce glow without washing out upper lit steps. `color` is linear RGB from 0 to 4 (default `[0.65, 0.82, 1]`) and `strength` is 0 to 2 (default 0.5). Raster only.
+
+## Hatching {since 0.27.0}
+
+`hatch` lays parallel pen strokes over every surface that is darker than `threshold`. A lit wall stays clean, a wall in shadow gets strokes, and the darkest part gets a second set across the first.
+
+```json
+{ "environment": { "lines": { "width": 2, "toon": 3, "hatch": { "density": 14, "angle": 45, "cross": true } } } }
+```
+
+| Field | Default | What it does |
+| --- | --- | --- |
+| `density` | 14 | Strokes per 100 output pixels, 2 to 60. More strokes sit closer together. |
+| `angle` | 45 | Direction of the strokes on the screen in degrees, -180 to 180. |
+| `width` | 1 | Stroke width in output pixels, 0.25 to 4. Strokes start thin where a surface just passes `threshold` and reach this width in the darkest part. |
+| `cross` | `true` | A second set of strokes at a right angle to the first joins in the darkest part. |
+| `threshold` | 0.5 | Displayed brightness, 0.05 to 1, below which hatching starts. Raise it to hatch more of the picture. |
+
+The strokes use `lines.color` (the colour of the node under them for `nodes`), or the surface colour times `darkenFactor` with `colorMode` `"darken"`. They sit on the output pixel grid, so width and spacing look the same at every size and a still camera never makes them crawl. Hatching draws on opaque surfaces only, never on the sky, and a node with `lines: false` gets none. Outlines are drawn over the strokes.
 
 ## Lines on some nodes
 

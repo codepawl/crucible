@@ -384,7 +384,6 @@
   "tests/vite-site-pages.test.js": 186,
   "tests/volume-build-validation.test.js": 538,
   "tests/volume-grid-blackbody.test.js": 123,
-  "tests/volume-grid-motion-blur.test.js": 463,
   "tests/volume-grid-sequence-clock.test.js": 412,
   "tests/volume-grid-sequence.test.js": 182,
   "tests/volume-grid.test.js": 226,
