@@ -148,10 +148,12 @@ export const STUDIO_GREASE_PENCIL_CSS = `
 }
 .crucible-studio-gp-layers {
   display: grid;
+  min-inline-size: 0;
   gap: var(--studio-space-4);
 }
 .crucible-studio-gp-layer {
   display: grid;
+  min-inline-size: 0;
   gap: var(--studio-space-4);
   padding: var(--studio-space-8);
   border-radius: var(--studio-radius-control);
@@ -163,6 +165,7 @@ export const STUDIO_GREASE_PENCIL_CSS = `
 }
 .crucible-studio-gp-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--studio-space-4);
