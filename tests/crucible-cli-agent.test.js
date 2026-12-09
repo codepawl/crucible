@@ -1551,7 +1551,7 @@ test('crucible agent refreshes an expired session while the scene server starts'
     );
     assert.equal(exitCode, 1);
     assert.ok(urlsSeenWhileServerStarted.some(url => url.endsWith('/oauth2/token')), `the refresh ran beside the server start: ${urlsSeenWhileServerStarted.join(', ')}`);
-    assert.equal(urlsSeenWhileServerStarted.some(url => url.includes('agent.codepawl.com')), false, 'no model request yet');
+    assert.equal(urlsSeenWhileServerStarted.some(url => new URL(url).hostname === 'agent.codepawl.com'), false, 'no model request yet');
   } finally {
     await rm(temporaryDirectory, { recursive: true, force: true });
   }
