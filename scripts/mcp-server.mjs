@@ -1239,6 +1239,41 @@ async function renderResultContent(result, shown = result, { images } = {}) {
 // names bundle internals the agent cannot act on, so only the message is returned.
 // An error text goes to the model provider with the rest of the conversation. The person's home folder names their account,
 // so it is shortened to "~"; the rest of a path stays, because the agent needs it to say which folder or file is wrong.
+export const ARGUMENT_LIMITS = Object.freeze({ depth: 64, values: 2_000_000, textCharacters: 64 * 1024 * 1024 });
+
+/**
+ * Some tool fields are open JSON (a recipe, a material graph, line art) that the scene code checks field by field.
+ * This is the one bound that holds for all of them before that code runs: how deep the JSON nests, how many values it
+ * holds and how much text. Returns what to send instead, or null.
+ */
+export function argumentLimitProblem(argumentsValue, limits = ARGUMENT_LIMITS) {
+  let values = 0;
+  let textCharacters = 0;
+  const pending = [{ value: argumentsValue, depth: 0 }];
+  while (pending.length > 0) {
+    const { value, depth } = pending.pop();
+    values += 1;
+    if (values > limits.values) {
+      return `The arguments hold more than ${limits.values} values. Send a smaller recipe or split the change into several calls.`;
+    }
+    if (typeof value === 'string') {
+      textCharacters += value.length;
+    } else if (value && typeof value === 'object') {
+      if (depth >= limits.depth) {
+        return `The arguments nest deeper than ${limits.depth} levels. Flatten the nesting; no recipe field needs that depth.`;
+      }
+      const children = Array.isArray(value) ? value : Object.entries(value).flat();
+      for (const child of children) {
+        pending.push({ value: child, depth: depth + 1 });
+      }
+    }
+    if (textCharacters > limits.textCharacters) {
+      return `The arguments hold more than ${limits.textCharacters} characters of text. Put large data in a file under --assets and name the file.`;
+    }
+  }
+  return null;
+}
+
 export function withoutHomeFolder(text, homeFolder = homedir()) {
   if (typeof homeFolder !== 'string' || homeFolder.length < 2) return text;
   return text.split(homeFolder).join('~').split(homeFolder.replaceAll('\\', '/')).join('~');
@@ -1361,6 +1396,10 @@ export function createAgentMcpServer(runtime, { version = packageMetadata.versio
         onLifecycleEvent?.({ type: 'tool_call', toolName: name });
       }
       try {
+        const limitProblem = argumentLimitProblem(argumentsValue);
+        if (limitProblem) {
+          return { isError: true, content: [{ type: 'text', text: `${name} failed: ${limitProblem}` }] };
+        }
         return attachPendingNotices(await run(withActiveSession(argumentsValue, inputSchema)));
       } catch (error) {
         const message = withVersionHint(readableErrorMessage(error), version);

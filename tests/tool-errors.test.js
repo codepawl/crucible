@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createAgentScene } from '../src/agent-scene.js';
 import { sessionProblem } from '../src/agent-errors.js';
-import { readableErrorMessage, withoutHomeFolder } from '../scripts/mcp-server.mjs';
+import { ARGUMENT_LIMITS, argumentLimitProblem, readableErrorMessage, withoutHomeFolder } from '../scripts/mcp-server.mjs';
 
 function baseRecipe() {
   return {
@@ -125,4 +125,19 @@ test('a tool error shortens the home folder and keeps the rest of the path', () 
   assert.equal(withoutHomeFolder('open /srv/data/file.glb', '/'), 'open /srv/data/file.glb', 'a home folder of "/" is left alone');
   const message = readableErrorMessage(new Error(`cannot read ${process.env.HOME ?? process.env.USERPROFILE}/secret-project/scene.json`));
   assert.equal(message, 'cannot read ~/secret-project/scene.json');
+});
+
+test('tool arguments are bounded in depth, value count and text before any scene code reads them', () => {
+  assert.equal(argumentLimitProblem({ recipe: baseRecipe(), sessionId: 'a' }), null);
+  let nested = {};
+  const deepest = nested;
+  for (let level = 0; level < ARGUMENT_LIMITS.depth + 1; level += 1) {
+    nested = { child: nested };
+  }
+  assert.equal(deepest.child, undefined);
+  assert.match(argumentLimitProblem({ lines: nested }), /nest deeper than 64 levels\. Flatten the nesting/);
+  assert.match(argumentLimitProblem({ ids: Array.from({ length: 50 }, (_, index) => index) }, { depth: 8, values: 20, textCharacters: 100 }), /more than 20 values\. Send a smaller recipe/);
+  assert.match(argumentLimitProblem({ materialGraph: { note: 'x'.repeat(200) } }, { depth: 8, values: 20, textCharacters: 100 }), /more than 100 characters of text\. Put large data in a file under --assets/);
+  assert.match(argumentLimitProblem({ ['k'.repeat(200)]: 1 }, { depth: 8, values: 20, textCharacters: 100 }), /characters of text/, 'key names count as text');
+  assert.equal(argumentLimitProblem(undefined), null);
 });

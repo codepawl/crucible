@@ -1,7 +1,7 @@
 // Finds the base branch measurement and the size notes of the current pull request. measure-size.mjs and smoke-package.mjs share it.
 import { execFile, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
@@ -72,7 +72,9 @@ function cacheFileFor(baseRef, method) {
 }
 
 async function measureCheckout(baseRef, method) {
-  const folder = mkdtempSync(join(tmpdir(), 'size-base-'));
+  // The real path: on macOS the temp folder sits behind a symlink, and a script started through it does not see itself
+  // as the entry point (its import.meta.url is resolved, its argv path is not), so it would print nothing.
+  const folder = realpathSync(mkdtempSync(join(tmpdir(), 'size-base-')));
   const checkout = join(folder, 'base');
   try {
     mkdirSync(checkout);
