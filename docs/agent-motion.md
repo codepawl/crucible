@@ -432,6 +432,11 @@ segment, `((nearest + softness) / (distance + softness))^4`, with the nearest fo
 or a geodesic falloff would be smoother where two limbs pass close, but needs a sparse solve per bone; this method depends only on
 position, so vertices split at a hard edge get identical weights and seams never open. A vertex farther than `maxDistance`
 (default a quarter of the rig's size) from every bone still binds to its nearest bones and is reported as unweighted.
+
+To set weights by hand, give the mesh a `vertex_group` edit named after a bone. The weight is the share of each vertex that
+bone takes, and what the painted bones leave goes to the automatic weights: 0 keeps a vertex automatic, 1 makes it follow only
+that bone, and shares above 1 in total are scaled down. To take a bone off a vertex, paint the bone that should hold it.
+`scene_inspect` lists the bones set this way as `paintedBones` on the skinned node. Weight Paint in Studio writes these groups.
 `scene_inspect` returns `rig` per armature with `skinned` (vertices and `unweightedVertices` per node), `bonesWithNoVertices`
 and `jointAxisProblems` (`zero-length`, `straight-chain`, `knee-bends-backward`, `elbow-bends-forward`).
 

@@ -267,6 +267,47 @@ test('createBakeJobStarter runs lightmap and mesh map bakes and handles missing 
   assert.equal(errors.length, 1);
 });
 
+test('a normal bake takes its detail from the other selected mesh, refuses one mesh and saves the map (#3835)', async () => {
+  const recipe = createTestRecipe();
+  recipe.geometries.push({ id: 'detail-geo', type: 'box', bevel: 0 });
+  recipe.nodes.push({ id: 'detail', geometry: 'detail-geo', material: 'clay', translation: [0, 0.5, 0], scale: [1.5, 1.5, 1.5] });
+  const scene = createAgentScene(recipe);
+  const errors = [];
+  const downloads = [];
+  const controller = { scene, selectedNodeId: 'box-1', selectedNodeIds: ['detail', 'box-1'] };
+  const startBake = createBakeJobStarter({
+    controller,
+    announce: () => {},
+    announceError: message => errors.push(message),
+    triggerBlobDownload: (bytes, fileName, mimeType) => downloads.push({ bytes, fileName, mimeType }),
+  });
+  const job = { kind: 'normal', options: { resolution: 32 }, signal: new AbortController().signal, onProgress: () => {} };
+
+  const baked = await startBake(job);
+  let bentTexels = 0;
+  for (let offset = 0; offset < baked.map.data.length; offset += 4) {
+    if (Math.abs(baked.map.data[offset] - 128) > 8 || Math.abs(baked.map.data[offset + 1] - 128) > 8) bentTexels += 1;
+  }
+  assert.ok(bentTexels > 100, `the box bends the normals of the sphere, got ${bentTexels} bent texels`);
+  assert.equal(baked.fileName, 'box-1-normal.png');
+  assert.match(baked.summary, /saved as box-1-normal\.png$/);
+  assert.equal(downloads.length, 1);
+  assert.equal(downloads[0].mimeType, 'image/png');
+  assert.deepEqual(Array.from(downloads[0].bytes.slice(1, 4)), [0x50, 0x4e, 0x47]);
+
+  controller.selectedNodeIds = ['box-1'];
+  await assert.rejects(() => startBake(job), /needs two meshes/);
+  assert.equal(errors.length, 1);
+  assert.equal(downloads.length, 1);
+
+  const saved = [];
+  const desktop = { savePng: async request => { saved.push(request); return { fileName: request.suggestedName }; } };
+  const startDesktopBake = createBakeJobStarter({ controller, announce: () => {}, announceError: () => {}, desktop, triggerBlobDownload: () => assert.fail('the desktop app saves through its own dialog') });
+  const curvature = await startDesktopBake({ ...job, kind: 'curvature' });
+  assert.equal(curvature.fileName, 'box-1-curvature.png');
+  assert.match(saved[0].dataUrl, /^data:image\/png;base64,/);
+});
+
 test('exportStudioImage and exportStudioModel cover raster, pathtraced, float, turntable, video, glb, obj, stl and errors', async () => {
   const scene = createAgentScene(createTestRecipe());
   const downloads = [];
