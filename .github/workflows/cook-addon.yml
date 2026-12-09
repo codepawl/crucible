@@ -128,10 +128,10 @@ jobs:
           echo "addon_source=restored from the cache, cargo skipped, saved about ${recorded} s (the build time recorded when it was cached)" >> "$GITHUB_ENV"
       - name: Install lavapipe and report what it supports
         run: |
+          packages="mesa-vulkan-drivers vulkan-tools"
+          command -v ffmpeg >/dev/null 2>&1 || packages="$packages ffmpeg"
           sudo apt-get update -qq
-          sudo apt-get install -y -qq mesa-vulkan-drivers vulkan-tools ffmpeg
-          {
-            echo '### Vulkan adapter'
+          sudo apt-get install -y -qq --no-install-recommends $packages
             echo '```'
             grep -m1 'model name' /proc/cpuinfo || true
             echo "avx2: $(grep -o -m1 avx2 /proc/cpuinfo | head -1 | grep . || echo no), avx512f: $(grep -o -m1 avx512f /proc/cpuinfo | head -1 | grep . || echo no), GALLIUM_OVERRIDE_CPU_CAPS=$GALLIUM_OVERRIDE_CPU_CAPS, LP_NATIVE_VECTOR_WIDTH=$LP_NATIVE_VECTOR_WIDTH"
@@ -149,7 +149,7 @@ jobs:
           # passed alone and two runs of one render were byte-identical on lavapipe (#1717).
           set +e
           test_options="--test-concurrency=2 --import ./scripts/test-hang-guard.mjs --test-timeout=300000 --test-reporter=tap"
-          node --test $test_options --test-reporter-destination=addon-tests.tap $(node scripts/addon-job-paths.mjs --shard ${{ matrix.shard }} 5)
+          node --test $test_options --test-reporter-destination=addon-tests.tap --test-reporter=./scripts/test-timing-reporter.mjs --test-reporter-destination=addon-timings-${{ matrix.shard }}.json $(node scripts/addon-job-paths.mjs --shard ${{ matrix.shard }} 5)
           status=$?
           echo "test_seconds=$(( $(date +%s) - start ))" >> "$GITHUB_ENV"
           echo "node --test exit code $status"
@@ -166,7 +166,9 @@ jobs:
         if: always()
         with:
           name: addon-tests-tap-shard-${{ matrix.shard }}
-          path: addon-tests.tap
+          path: |
+            addon-tests.tap
+            addon-timings-${{ matrix.shard }}.json
           if-no-files-found: ignore
           retention-days: 3
 
@@ -214,8 +216,10 @@ jobs:
           key: ${{ steps.addon-key.outputs.key }}
       - name: Install lavapipe and report what it supports
         run: |
+          packages="mesa-vulkan-drivers vulkan-tools"
+          command -v ffmpeg >/dev/null 2>&1 || packages="$packages ffmpeg"
           sudo apt-get update -qq
-          sudo apt-get install -y -qq mesa-vulkan-drivers vulkan-tools ffmpeg
+          sudo apt-get install -y -qq --no-install-recommends $packages
       - name: First native render job on a fresh runner completes under the memory guard
         env:
           MESA_SHADER_CACHE_DISABLE: 'true'

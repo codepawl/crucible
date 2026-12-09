@@ -6,8 +6,16 @@ name: CodeQL
 # or media skips the scan. The scan is not a required check (only `test` is), so a skipped run blocks no merge.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths-ignore:
       - '**/*.md'
+      - '**/*.yml'
+      - '**/*.yaml'
+      - '**/*.css'
+      - '**/*.py'
+      - 'packages/blender-addon/**'
+      - '.github/ISSUE_TEMPLATE/**'
+      - '.github/DISCUSSION_TEMPLATE/**'
       - 'docs/**'
       - 'changes/**'
       - 'config/**'
@@ -34,6 +42,7 @@ concurrency:
 
 jobs:
   analyze:
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:

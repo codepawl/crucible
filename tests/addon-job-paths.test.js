@@ -267,3 +267,24 @@ test('shardAddonTests partitions all addon tests evenly with zero gaps or duplic
   assert.match(workflowText, /addon-job-paths\.mjs --shard \$\{\{ matrix\.shard \}\} 5/);
   assert.match(workflowText, /^ {2}first-native-job:\n {4}needs: paths/m);
 });
+
+test('shardAddonTests balances uneven measured timings across shards and config/addon-test-timings.json loads cleanly', () => {
+  const timings = {
+    'tests/a-heavy.test.js': 200000,
+    'tests/b-light.test.js': 10000,
+    'tests/c-heavy.test.js': 190000,
+    'tests/d-light.test.js': 20000,
+  };
+  const files = Object.keys(timings).sort();
+  const s1 = shardAddonTests(1, 2, files, timings);
+  const s2 = shardAddonTests(2, 2, files, timings);
+  const sum = list => list.reduce((total, file) => total + timings[file], 0);
+  assert.ok(Math.abs(sum(s1) - sum(s2)) <= 20000, `unbalanced shard totals: ${sum(s1)} vs ${sum(s2)}`);
+
+  const committed = JSON.parse(readFileSync(join(repositoryRoot, 'config/addon-test-timings.json'), 'utf8'));
+  assert.ok(Object.keys(committed).length >= 50);
+  for (const [file, ms] of Object.entries(committed)) {
+    assert.ok(file.endsWith('.test.js'), file);
+    assert.ok(Number.isFinite(ms) && ms >= 0, `${file}: ${ms}`);
+  }
+});

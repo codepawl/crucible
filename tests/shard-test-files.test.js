@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
-import { assignShards, medianOf } from '../scripts/shard-test-files.mjs';
+import { assignShards, formatShardSummary, medianOf, mergeTimings, summarizeShardTimings } from '../scripts/shard-test-files.mjs';
 
 const timings = { 'tests/a.test.js': 90, 'tests/b.test.js': 60, 'tests/c.test.js': 50, 'tests/d.test.js': 40, 'tests/e.test.js': 10 };
 const names = Object.keys(timings);
@@ -71,6 +71,37 @@ test('merging no timings files refuses instead of wiping the timings', async () 
     writeFileSync(first, '{"tests/a.test.js":7,"tests/b.test.js":3}');
     mergeTimings([first], destination);
     assert.deepEqual(JSON.parse(readFileSync(destination, 'utf8')), { 'tests/a.test.js': 7, 'tests/b.test.js': 3 });
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+test('mergeTimings skips non-test helper entries and summarizeShardTimings flags imbalance and slow files', async () => {
+  const { mkdtempSync, writeFileSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const folder = mkdtempSync(join(tmpdir(), 'crucible-summary-'));
+  try {
+    const s1 = join(folder, 'timings-1.json');
+    const s2 = join(folder, 'timings-2.json');
+    const out = join(folder, 'merged.json');
+    writeFileSync(s1, JSON.stringify({ 'tests/slow.test.js': 190000, 'tests/support/cook.js': 5000 }));
+    writeFileSync(s2, JSON.stringify({ 'tests/fast.test.js': 50000 }));
+    mergeTimings([s1, s2], out);
+    assert.deepEqual(JSON.parse(readFileSync(out, 'utf8')), {
+      'tests/fast.test.js': 50000,
+      'tests/slow.test.js': 190000,
+    });
+
+    const summary = summarizeShardTimings([s1, s2]);
+    assert.equal(summary.shards.length, 2);
+    assert.equal(summary.minMs, 50000);
+    assert.equal(summary.maxMs, 190000);
+    assert.equal(summary.warnings.length, 2);
+    const markdown = formatShardSummary(summary, { runId: '999' });
+    assert.match(markdown, /### Test shard balance/);
+    assert.match(markdown, /tests\/slow\.test\.js/);
+    assert.match(markdown, /--from-run 999/);
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
