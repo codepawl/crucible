@@ -2197,7 +2197,7 @@ export function createStudio(container, {
     documentReference,
     createElement,
     createIcon: iconName => createIcon(documentReference, iconName),
-    onStartBake: createBakeJobStarter({ controller, announce, announceError }),
+    onStartBake: createBakeJobStarter({ controller, announce, announceError, desktop, triggerBlobDownload }),
     popoverContainer: viewportElement,
   });
   const draftNotice = createDraftNotice({

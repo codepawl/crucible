@@ -232,8 +232,13 @@ function strongestInfluences(weights, count) {
  * Automatic weights. `segments` are bone { head, tail } in world space and `meshMatrix` carries positions there. A vertex
  * farther than `maxDistance` from every bone still binds to its nearest ones (so it never collapses to the origin) and is
  * counted as unweighted. Returns skin indices and weights (four per vertex), unweighted vertices and each bone's weight total.
+ *
+ * `paintedWeights` holds, per bone, the weights (0 to 1 per vertex) of the vertex group named after it, or nothing. A
+ * painted weight is the share of the vertex that bone takes; what the painted bones leave goes to the automatic
+ * weights of the bones not painted on that vertex, so 0 means automatic and a vertex painted to 1 follows only that bone.
+ * Shares above 1 in total are scaled down, and with more painted bones than influences the strongest are kept.
  */
-export function computeSkinWeights({ positions, meshMatrix, segments, maxInfluences = MAX_INFLUENCES, maxDistance, softness }) {
+export function computeSkinWeights({ positions, meshMatrix, segments, maxInfluences = MAX_INFLUENCES, maxDistance, softness, paintedWeights = [] }) {
   const vertexCount = positions.length / 3;
   const indices = new Uint16Array(vertexCount * 4);
   const weights = new Float32Array(vertexCount * 4);
@@ -242,6 +247,9 @@ export function computeSkinWeights({ positions, meshMatrix, segments, maxInfluen
   const distances = new Float64Array(segments.length);
   const point = vec3.create();
   const unweighted = [];
+  const paintedBones = segments.map((_, bone) => bone).filter(bone => paintedWeights[bone]);
+  const mixed = new Float64Array(segments.length);
+  const automatic = new Float64Array(segments.length);
   for (let vertex = 0; vertex < vertexCount; vertex++) {
     vec3.transformMat4(point, [positions[vertex * 3], positions[vertex * 3 + 1], positions[vertex * 3 + 2]], meshMatrix);
     let nearest = Infinity;
@@ -249,17 +257,52 @@ export function computeSkinWeights({ positions, meshMatrix, segments, maxInfluen
       distances[bone] = Math.sqrt(squaredDistanceToSegment(point[0], point[1], point[2], segment.head, segment.tail));
       nearest = Math.min(nearest, distances[bone]);
     });
-    if (nearest > maxDistance) unweighted.push(vertex);
     for (let bone = 0; bone < segments.length; bone++) falloff[bone] = ((nearest + softness) / (distances[bone] + softness)) ** FALLOFF_POWER;
-    const chosen = strongestInfluences(falloff, maxInfluences);
-    const total = chosen.reduce((sum, bone) => sum + falloff[bone], 0);
+    const paintedTotal = paintedBones.reduce((sum, bone) => sum + clampUnit(paintedWeights[bone][vertex]), 0);
+    if (nearest > maxDistance && paintedTotal < 1) unweighted.push(vertex);
+    let chosen = strongestInfluences(falloff, maxInfluences);
+    let source = falloff;
+    if (paintedTotal > 0) {
+      // Painted bones take their slots first and keep their painted share; the automatic weights of the other bones
+      // fill the slots and the share that are left. With no slot or bone left, the painted shares are scaled to one.
+      mixed.fill(0);
+      automatic.set(falloff);
+      for (const bone of paintedBones) {
+        mixed[bone] = clampUnit(paintedWeights[bone][vertex]) / Math.max(1, paintedTotal);
+        if (mixed[bone] > 0) automatic[bone] = 0;
+      }
+      const paintedHere = strongestInfluences(mixed, maxInfluences);
+      const fillers = strongestInfluences(automatic, maxInfluences - paintedHere.length);
+      const automaticTotal = fillers.reduce((sum, bone) => sum + automatic[bone], 0);
+      const remainder = Math.max(0, 1 - paintedTotal);
+      for (const bone of fillers) mixed[bone] = automatic[bone] * remainder / automaticTotal;
+      chosen = strongestInfluences(mixed, maxInfluences);
+      source = mixed;
+    }
+    const total = chosen.reduce((sum, bone) => sum + source[bone], 0);
     chosen.forEach((bone, slot) => {
       indices[vertex * 4 + slot] = bone;
-      weights[vertex * 4 + slot] = falloff[bone] / total;
-      boneTotals[bone] += falloff[bone] / total;
+      weights[vertex * 4 + slot] = source[bone] / total;
+      boneTotals[bone] += source[bone] / total;
     });
   }
   return { indices, weights, unweighted, boneTotals };
+}
+
+function clampUnit(value) {
+  return Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0;
+}
+
+/** Per bone, the weights of the mesh's vertex group that carries the bone's name, when there is one. */
+function paintedBoneWeights(armature, geometry, nodeId) {
+  const vertexCount = geometry.positions.length / 3;
+  return armature.bones.map(bone => {
+    const group = geometry.vertexGroups && Object.hasOwn(geometry.vertexGroups, bone.name) ? geometry.vertexGroups[bone.name] : undefined;
+    if (group && group.length !== vertexCount) {
+      throw new RangeError(`Node ${nodeId} vertex group ${bone.name} has ${group.length} weights for ${vertexCount} vertices. Paint the group on the mesh this node draws.`);
+    }
+    return group;
+  });
 }
 
 function skinOptions(skin, span) {
@@ -324,9 +367,10 @@ export function bindSkins({ recipe, graph, geometryRecords, cache }) {
     }
     const segments = worldSegments(armature, graph.getNode(armature.id).worldMatrix);
     const span = armatureSpan(segments);
-    const weights = computeSkinWeights({ positions: record.geometry.positions, meshMatrix: meshWorld, segments, ...skinOptions(node.skin, span) });
+    const paintedWeights = paintedBoneWeights(armature, record.geometry, node.id);
+    const weights = computeSkinWeights({ positions: record.geometry.positions, meshMatrix: meshWorld, segments, ...skinOptions(node.skin, span), paintedWeights });
     const geometry = Object.freeze({ ...record.geometry, skinIndices: weights.indices, skinWeights: weights.weights });
-    const report = { node: node.id, armature: armature.id, vertices: record.geometry.positions.length / 3, unweightedVertices: weights.unweighted.length, boneWeight: weights.boneTotals };
+    const report = { node: node.id, armature: armature.id, vertices: record.geometry.positions.length / 3, unweightedVertices: weights.unweighted.length, boneWeight: weights.boneTotals, paintedBones: armature.bones.filter((_, index) => paintedWeights[index]).map(bone => bone.name)};
     const binding = { key, geometry, skin: createSkin(armature, boneWorlds, meshWorld), armature, boneIds, report };
     cache.set(node.id, binding);
     bindings.set(node.id, binding);
@@ -402,7 +446,7 @@ export function rigReport(recipe, bindings) {
     const weightTotals = armature.bones.map((_, index) => skinned.reduce((sum, binding) => sum + binding.report.boneWeight[index], 0));
     return {
       id: armature.id, bones: armature.bones.length,
-      skinned: skinned.map(binding => ({ node: binding.report.node, vertices: binding.report.vertices, unweightedVertices: binding.report.unweightedVertices })),
+      skinned: skinned.map(binding => ({ node: binding.report.node, vertices: binding.report.vertices, unweightedVertices: binding.report.unweightedVertices, ...(binding.report.paintedBones.length > 0 ? { paintedBones: binding.report.paintedBones } : {}) })),
       bonesWithNoVertices: skinned.length ? armature.bones.filter((_, index) => weightTotals[index] < 1e-3).map(bone => bone.name) : [],
       jointAxisProblems: armatureProblems(armature),
     };
