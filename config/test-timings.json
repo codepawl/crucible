@@ -1022,7 +1022,7 @@
   "tests/script-false-greens.test.js": 288,
   "tests/script-temp-folder-hygiene.test.js": 17,
   "tests/sculpt.test.js": 65,
-  "tests/seam-uv-semantic.test.js": 4334,
+  "tests/foil-semantic.test.js": 4334,
   "tests/seed-boundary-guards.test.js": 30,
   "tests/seek-mipmap-history.test.js": 2,
   "tests/set-shadow-hard.test.js": 274,

@@ -7,9 +7,9 @@ import { box, cylinder, sphere, torus } from '../src/geometry.js';
 import { applyMeshEdits, meshFromGeometry, unwrapUv, setSemanticUvAccelerator } from '../src/mesh.js';
 import { createAgentScene } from '../src/agent-scene.js';
 import { installNativeMeshKernelAccelerators } from '../src/mesh-kernel-native.js';
-import { registerSemanticUvWasm } from '../src/seam-uv-wasm.js';
+import { registerSemanticUvWasm } from '../src/foil-wasm.js';
 
-const WASM_PATH = resolve(import.meta.dirname, '../assets/wasm/seam_uv_wasm.wasm');
+const WASM_PATH = resolve(import.meta.dirname, '../assets/wasm/foil_wasm.wasm');
 
 function assertInsideSquare(mesh, margin = 0.01) {
   for (const value of mesh.attributes.corner.uv.data) {

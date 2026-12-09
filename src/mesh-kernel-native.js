@@ -44,7 +44,7 @@ import { setTriangleBvhAccelerator } from './triangle-bvh.js';
 import { setSubdivideAccelerator, subdivisionSize } from './mesh-subdivide.js';
 import { setUvUnwrapAccelerator } from './mesh-uv.js';
 import { setUvPackAccelerator } from './mesh-uv-project.js';
-import { registerSemanticUvWasm } from './seam-uv-wasm.js';
+import { registerSemanticUvWasm } from './foil-wasm.js';
 
 const BINARY_NAME = process.platform === 'win32' ? 'crucible-mesh-kernel.exe' : 'crucible-mesh-kernel';
 const RUST_SOURCE_FILES = Object.freeze([
@@ -267,12 +267,12 @@ export function defaultMeshKernelWasmPath(rootDirectory = defaultRootDirectory()
   return isArtifactFresh(candidate, rootDirectory, wasmSources) ? candidate : null;
 }
 
-/** Resolves the bundled seam_uv_wasm.wasm asset path when present. */
+/** Resolves the bundled foil_wasm.wasm asset path when present. */
 export function defaultSemanticUvWasmPath(rootDirectory = defaultRootDirectory()) {
   if (typeof rootDirectory !== 'string' || rootDirectory.length === 0) {
     return null;
   }
-  const candidate = join(rootDirectory, 'assets', 'wasm', 'seam_uv_wasm.wasm');
+  const candidate = join(rootDirectory, 'assets', 'wasm', 'foil_wasm.wasm');
   return existsSync(candidate) ? candidate : null;
 }
 
