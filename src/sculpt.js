@@ -129,7 +129,7 @@ export function sculptGeometry(geometry, strokes, {
     validateResult(geometry, result);
     return result;
   }
-  const needsNeighbors = expanded.some(stroke => stroke.type === 'smooth' || stroke.type === 'smooth_mask');
+  const needsNeighbors = expanded.some(stroke => stroke.type === 'smooth' || stroke.type === 'smooth_mask' || stroke.type === 'slideRelax');
   const { groups, groupIds } = positionGroups(geometry, count, needsNeighbors);
   for (const stroke of expanded) applyStroke(groups, stroke);
   for (let vertex = 0; vertex < count; vertex++) result.positions.set(groups[groupIds[vertex]].point, vertex * 3);

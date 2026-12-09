@@ -6,7 +6,16 @@ import { meshEditSourceOf } from '../src/agent-mesh.js';
 import { markLiveGeometry } from '../src/live-geometry.js';
 import { createStudio, createStudioController } from '../src/studio.js';
 import { createMeshEditor } from '../src/studio-mesh-edit.js';
-import { DEFAULT_SCULPT_RADIUS, SCULPT_BRUSHES, createSculptBar, createSculptMode } from '../src/studio-sculpt-mode.js';
+import {
+  DEFAULT_SCULPT_DYNTOPO_DETAIL,
+  DEFAULT_SCULPT_MULTIRES_LEVEL,
+  DEFAULT_SCULPT_RADIUS,
+  SCULPT_BRUSHES,
+  SCULPT_BRUSH_GROUPS,
+  createSculptBar,
+  createSculptMode,
+} from '../src/studio-sculpt-mode.js';
+import { SCULPT_AI_PRESETS } from '../src/studio-sculpt-assist.js';
 import { buildEditSnapSources, findEdgePointUnderPointer, resolvePointerSnapDelta } from '../src/studio-snapping.js';
 import { byDataset, createFakeRenderer, dispatch, installStudioDom } from './support/studio-dom.mjs';
 
@@ -77,7 +86,8 @@ function mountEditStudio(testContext, base = { type: 'box', bevel: 0, subdivisio
 
 test('Interactive Sculpt Mode: enters on mesh or primitive, validates settings, draws cursor ring, and commits one undoable stroke', testContext => {
   const { controller, sculptMode, previews } = mountSculptController();
-  assert.equal(SCULPT_BRUSHES.length, 10);
+  assert.equal(SCULPT_BRUSHES.length, 25);
+  assert.deepEqual(SCULPT_BRUSH_GROUPS.map(group => group.label), ['Form', 'Detail', 'Deform', 'Mask & Refine']);
   assert.throws(() => sculptMode.setBrush('unknown'), RangeError);
   assert.throws(() => sculptMode.toggleSymmetry('w'), RangeError);
 
@@ -169,7 +179,7 @@ test('createSculptBar and B keymap toggle sculpt bar and resize radius cleanly',
   bar.sync();
   assert.equal(bar.element.hidden, false);
 
-  const clayButton = bar.element.children[0].children.find(button => button.dataset.sculptBrush === 'clay');
+  const clayButton = byDataset(bar.element, 'sculptBrush', 'clay');
   clayButton.click();
   assert.equal(sculptMode.brush, 'clay');
   assert.equal(clayButton.getAttribute('aria-pressed'), 'true');
@@ -338,4 +348,128 @@ test('Edit mode hard-surface operators: recalcNormals, toggleCrease, toggleEdgeM
   assert.ok(ops.includes('rip'));
   assert.ok(ops.includes('slide'));
   assert.ok(ops.includes('knife_project'));
+});
+
+test('Sculpt Mode 25 brushes across 4 groups commit cleanly through Studio strokes and symmetry X/Y/Z', () => {
+  const { controller, sculptMode } = mountSculptController();
+  sculptMode.enter('hero');
+  const startPixel = controller.projectWorldPoint([0, 0, 1]);
+  const dragPixel = controller.projectWorldPoint([0.3, 0.25, 0.95]);
+  for (const axis of ['x', 'y', 'z']) assert.equal(sculptMode.toggleSymmetry(axis), true);
+  assert.deepEqual(sculptMode.symmetry, ['x', 'y', 'z']);
+
+  for (const brushName of ['drawSharp', 'clayStrips', 'layer', 'blob', 'multiplaneScrape', 'fill', 'snakeHook', 'elasticDeform', 'thumb', 'rotate', 'pose', 'nudge', 'cloth', 'slideRelax']) {
+    sculptMode.setBrush(brushName);
+    assert.equal(sculptMode.beginStroke(startPixel.x, startPixel.y), true, `${brushName} beginStroke`);
+    sculptMode.moveStroke(dragPixel.x, dragPixel.y);
+    assert.equal(sculptMode.endStroke(), true, `${brushName} endStroke`);
+  }
+  const edits = recipeEdits(controller);
+  assert.equal(edits.length, 14);
+  assert.deepEqual(edits[0].symmetry, ['x', 'y', 'z']);
+  assert.equal(controller.undo(), true);
+  assert.equal(recipeEdits(controller).length, 13);
+});
+
+test('Sculpt Mode Mask actions, Face Sets, Multires, Dyntopo, and AI Sculpt Assist work end-to-end', testContext => {
+  const { controller, sculptMode, messages } = mountSculptController();
+  sculptMode.enter('hero');
+  const dom = installStudioDom();
+  testContext.after(() => dom.uninstall());
+  let updates = 0;
+  const bar = createSculptBar({ documentReference: dom.document, sculptMode, onUpdate: () => { updates += 1; } });
+  bar.sync();
+
+  // All 4 brush groups and 25 chips are mounted.
+  assert.equal(SCULPT_BRUSH_GROUPS.reduce((sum, group) => sum + group.brushes.length, 0), 25);
+  for (const brushName of SCULPT_BRUSHES) {
+    assert.ok(byDataset(bar.element, 'sculptBrush', brushName), `missing chip for ${brushName}`);
+  }
+
+  // Paint a mask at the front, then Smooth Mask, Hide Masked, Show All Face Sets, Invert Mask, and Clear Mask.
+  const frontPixel = controller.projectWorldPoint([0, 0, 1]);
+  sculptMode.setBrush('mask');
+  sculptMode.setRadius(0.6);
+  sculptMode.setStrength(1);
+  assert.equal(sculptMode.beginStroke(frontPixel.x, frontPixel.y), true);
+  assert.equal(sculptMode.endStroke(), true);
+  assert.ok(meshEditSourceOf(heroPart(controller).geometry).mesh.attributes.point.mask.data.some(value => value > 0.5));
+
+  byDataset(bar.element, 'sculptMaskSmooth', 'true').click();
+  assert.equal(recipeEdits(controller).at(-1).strokes[0].type, 'smooth_mask');
+
+  byDataset(bar.element, 'sculptMaskHide', 'true').click();
+  assert.ok(sculptMode.hiddenCount > 0);
+  sculptMode.setBrush('draw');
+  assert.equal(sculptMode.beginStroke(frontPixel.x, frontPixel.y), true);
+  assert.equal(sculptMode.endStroke(), true);
+  assert.ok(recipeEdits(controller).at(-1).select?.faces?.length > 0, 'hidden mask confines sculpt stroke to visible faces');
+
+  byDataset(bar.element, 'sculptFaceSetsShowAll', 'true').click();
+  assert.equal(sculptMode.hiddenCount, 0);
+
+  byDataset(bar.element, 'sculptMaskInvert', 'true').click();
+  assert.equal(recipeEdits(controller).at(-1).strokes[0].type, 'invert_mask');
+
+  byDataset(bar.element, 'sculptMaskClear', 'true').click();
+  const clearedMask = meshEditSourceOf(heroPart(controller).geometry).mesh.attributes.point.mask.data;
+  assert.equal(clearedMask.every(value => value === 0), true);
+
+  // Paint Face Set 2 and extract it into a new node.
+  const faceSetInput = byDataset(bar.element, 'sculptFaceSetId', 'true');
+  faceSetInput.value = '2';
+  dispatch(faceSetInput, 'change');
+  assert.equal(sculptMode.activeFaceSet, 2);
+  sculptMode.setBrush('faceSet');
+  sculptMode.setRadius(0.5);
+  assert.equal(sculptMode.beginStroke(frontPixel.x, frontPixel.y), true);
+  assert.equal(sculptMode.endStroke(), true);
+  const extractResult = sculptMode.extractActiveFaceSet();
+  assert.equal(extractResult.ok, true);
+  assert.ok(controller.exportRecipe().nodes.some(node => node.id === extractResult.nodeId));
+
+  // Multires level + Dyntopo detail toggles.
+  assert.equal(sculptMode.multiresLevel, DEFAULT_SCULPT_MULTIRES_LEVEL);
+  assert.equal(sculptMode.dyntopoDetail, DEFAULT_SCULPT_DYNTOPO_DETAIL);
+  const multiresInput = byDataset(bar.element, 'sculptMultiresLevel', 'true');
+  multiresInput.value = '1';
+  dispatch(multiresInput, 'change');
+  assert.equal(sculptMode.multiresLevel, 1);
+  const facesBeforeMultires = meshEditSourceOf(heroPart(controller).geometry).mesh.faceCount;
+  byDataset(bar.element, 'sculptMultiresApply', 'true').click();
+  assert.ok(meshEditSourceOf(heroPart(controller).geometry).mesh.faceCount > facesBeforeMultires);
+
+  byDataset(bar.element, 'sculptDyntopo', 'true').click();
+  assert.equal(sculptMode.dyntopoEnabled, true);
+  const detailInput = byDataset(bar.element, 'sculptDyntopoDetail', 'true');
+  detailInput.value = '0.08';
+  dispatch(detailInput, 'change');
+  assert.equal(sculptMode.dyntopoDetail, 0.08);
+  const edgesBeforeDyntopo = meshEditSourceOf(heroPart(controller).geometry).mesh.edgeCount;
+  sculptMode.setBrush('draw');
+  const sidePixel = controller.projectWorldPoint([0, 0, 1]);
+  assert.equal(sculptMode.beginStroke(sidePixel.x, sidePixel.y), true);
+  assert.equal(sculptMode.endStroke(), true);
+  assert.ok(meshEditSourceOf(heroPart(controller).geometry).mesh.edgeCount > edgesBeforeDyntopo);
+
+  // AI Sculpt Assist: fallback announcement when no host, then ask({ prompt, items }) when host is present.
+  delete globalThis.crucibleShell;
+  const firstPreset = SCULPT_AI_PRESETS[0];
+  byDataset(bar.element, 'sculptAssistPreset', firstPreset).click();
+  assert.ok(messages.at(-1).includes(firstPreset));
+
+  const asked = [];
+  globalThis.crucibleShell = { agentContext: { ask: payload => asked.push(payload) } };
+  testContext.after(() => { delete globalThis.crucibleShell; });
+  for (const preset of SCULPT_AI_PRESETS) {
+    byDataset(bar.element, 'sculptAssistPreset', preset).click();
+  }
+  const assistInput = byDataset(bar.element, 'sculptAssistInput', 'true');
+  assistInput.value = 'Add weathered edge chips';
+  dispatch(byDataset(bar.element, 'sculptAssistForm', 'true'), 'submit');
+  assert.equal(asked.length, 5);
+  assert.equal(asked[1].prompt, 'Clean & retopo mesh');
+  assert.equal(asked[4].prompt, 'Add weathered edge chips');
+  assert.deepEqual(asked[4].items, [{ kind: 'node', id: 'hero', label: 'hero' }]);
+  assert.ok(updates >= 5);
 });

@@ -251,3 +251,36 @@ test('both edits are in the vocabulary agents read', () => {
   assert.ok(MESH_EDIT_OPERATIONS.sculpt.fields.includes('strokes'));
   assert.ok(MESH_EDIT_OPERATIONS.shrinkwrap.fields.includes('target'));
 });
+
+test('sculptMesh supports all 25 brushes, invert_mask, and face_set persistence with symmetry', () => {
+  const mesh = sphere(24, 12);
+  const outcome = run(mesh, [{
+    op: 'sculpt',
+    symmetry: ['x'],
+    strokes: [
+      { type: 'drawSharp', center: [0, 0, 1], radius: 0.5, strength: 0.12 },
+      { type: 'clayStrips', center: [0, 0, 1], radius: 0.6, strength: 0.1 },
+      { type: 'layer', center: [0, 0, 1], radius: 0.6, strength: 0.12 },
+      { type: 'blob', center: [0, 0, 1], radius: 0.5, strength: 0.1 },
+      { type: 'multiplaneScrape', center: [0, 0, 1], radius: 0.6, strength: 0.4 },
+      { type: 'fill', center: [0, 0, 1], radius: 0.6, strength: 0.4 },
+      { type: 'snakeHook', center: [1, 0, 0], radius: 0.4, strength: 0.2 },
+      { type: 'elasticDeform', center: [1, 0, 0], radius: 0.5, strength: 0.15 },
+      { type: 'thumb', center: [0, 1, 0], radius: 0.4, strength: 0.2 },
+      { type: 'rotate', center: [0, 0, 1], radius: 0.5, strength: 0.3 },
+      { type: 'pose', center: [0, 1, 0], radius: 0.5, strength: 0.15 },
+      { type: 'nudge', center: [0, 1, 0], radius: 0.5, strength: 0.2 },
+      { type: 'cloth', center: [0, 0, 1], radius: 0.6, strength: 0.1 },
+      { type: 'slideRelax', center: [0, 0, 1], radius: 0.6, strength: 0.4 },
+      { type: 'mask', center: [0, 0, -1], radius: 0.4, strength: 1, falloff: 'constant' },
+      { type: 'invert_mask', center: [0, 0, -1], radius: 0.4, strength: 1, falloff: 'constant' },
+      { type: 'faceSet', center: [0, 0, 1], radius: 0.5, strength: 3, falloff: 'constant' },
+    ],
+  }]);
+  validateTopology(editMesh(outcome.mesh));
+  assert.ok(outcome.results[0].movedVertices > 0);
+  const bottom = outcome.mesh.vertexCount - 1;
+  assert.equal(outcome.mesh.attributes.point.mask.data[bottom], 0, 'invert_mask resets masked pole back to zero');
+  const faceSets = outcome.mesh.attributes.face.face_set?.data;
+  assert.ok(faceSets && faceSets.some(value => value === 3), 'faceSet stroke persists face_set attribute');
+});
