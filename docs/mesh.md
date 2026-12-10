@@ -547,6 +547,46 @@ These are library functions of `src/mesh-attribute-sampling.js`, loaded on first
 
 A mesh that never calls these functions keeps its bytes.
 
+#### Read, move and tag instances
+
+After scattering copies of a part (rocks on a hill, leaves on a branch) you can read where each copy is, scale the ones near a
+path, turn them to face a point, drop the ones under water and give each copy its own values, such as a colour tint or a random
+phase. These are library functions of `src/instance-attributes.js`, loaded on first use with `await loadInstanceAttributes()` from
+`src/mesh.js`. No recipe field or agent tool reaches them yet, and none of them changes its input: each returns a new set or mesh.
+The same input gives the same bytes.
+
+```js
+const { instancesFromPlacements, alignInstances, filterInstances, randomInstanceAttribute, realizeInstances } = await loadInstanceAttributes();
+let rocks = instancesFromPlacements(placements);           // [{ translation, rotation, scale }] from the instances node
+rocks = filterInstances(rocks, (index, [x, y, z]) => y > 0); // keep the ones above water
+rocks = alignInstances(rocks, { point: [0, 5, 0] });         // turn each one's y axis toward the point
+rocks = randomInstanceAttribute(rocks, { name: 'tint', type: 'color', min: [0.4, 0.4, 0.4], max: [0.8, 0.7, 0.6], seed: 3 });
+const mesh = realizeInstances(rocks, rockMesh);              // one mesh, tint on the points of each copy
+```
+
+- An instance set is `{ count, positions, rotations, scales, attributes }`: `Float32Array`s of 3, 4 (a quaternion `[x, y, z, w]`)
+  and 3 numbers per instance, and the attributes. `createInstances({ positions, rotations?, scales? })` builds one,
+  `instancesFromPlacements` reads the placements the `instances` node makes, `readInstances` returns copies of the arrays and
+  `placementsFromInstances` turns a set back into placements. Placements to a set and back again keep every byte.
+- `transformInstances(set, { translate?, rotate?, scale? })` applies scale, then rotation, then translation. Each is a constant
+  (`translate: [0, 1, 0]`, `scale: 2` or `[1, 2, 1]`, `rotate: [x, y, z, w]`), `{ values }` with one entry per instance (a scale
+  may take one number per instance), or a function of `(index, position)` that returns the entry. A rotation turns the instance in
+  place in world space, and a quaternion of any nonzero length is normalised.
+- `alignInstances(set, { point | normals, axis? })` turns each instance by the shortest turn so its local `axis` (default
+  `[0, 1, 0]`) points at `point`, or along its own entry of `normals` (3 numbers per instance). An instance that sits on `point`
+  stays as it is.
+- `filterInstances(set, mask)` keeps the instances where `mask` (one boolean or number per instance, or a function of
+  `(index, position)`) is true, and keeps every attribute in step.
+- `setInstanceAttribute(set, { name, type, values })` attaches `float` (1 number per instance), `vector` (3) or `color` (4:
+  r, g, b, a) values; length and finiteness are checked. `randomInstanceAttribute(set, { name, type, min?, max?, seed? })` fills one
+  with seeded random numbers (a number or one per component, default 0 and 1; a colour keeps alpha 1 unless you pass four
+  numbers). Value `c` of instance `i` is a hash of `i`, `c` and `seed` alone. `removeInstanceAttribute(set, name)` drops one.
+  Attributes survive every transform. A set holds at most 100000 instances and 16 attributes.
+- `realizeInstances(set, sourceMesh, { maxVertices? })` copies the source mesh once per instance into one mesh, and writes every
+  instance attribute on the points of its copy (a vector as `float3`, a colour as `color`). A copy whose scale mirrors it gets its
+  faces flipped so they keep facing outward. The source mesh's own attributes are not carried over. The result is bounded by
+  `maxVertices` (default 250000); more is an error that says how many vertices it would make. Load `src/mesh.js` before calling it.
+
 Uses:
 
 - `{ "field": expression }` is a selection rule for any face edit: the faces where the expression is not 0.
