@@ -47,6 +47,11 @@ registerStudioStyle(`
   text-align: start;
   cursor: pointer;
 }
+.crucible-studio button.crucible-studio-extras-title:focus-visible {
+  outline: 2px solid var(--studio-accent);
+  outline-offset: -2px;
+  border-radius: 6px;
+}
 .crucible-studio-extras-group[data-open="true"] .crucible-studio-extras-title .crucible-studio-chevron {
   transform: rotate(90deg);
 }
