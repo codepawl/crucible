@@ -94,6 +94,12 @@ function formatLengthMagnitude(metres, unit, { signed = false, fixedDecimals = n
   return `${sign}${zeroed.toFixed(decimals)}`;
 }
 
+// One comma and no dot is a decimal comma ("12,5 mm"); "1,2,3" and "1.2,3" stay unparsable.
+function withDecimalPoint(text) {
+  const commaCount = text.split(',').length - 1;
+  return commaCount === 1 && !text.includes('.') ? text.replace(',', '.') : text;
+}
+
 /**
  * Parses typed length input into metres. A plain number uses `defaultUnit`; an explicit unit suffix (`m`, `cm`, `mm`,
  * `ft`, `in` and common long names or `'`/`"`) converts from that suffix regardless of `defaultUnit`. Unknown text gives null.
@@ -105,7 +111,7 @@ export function parseLengthInput(raw, defaultUnit = 'm') {
   if (typeof raw !== 'string') {
     return null;
   }
-  const trimmed = raw.trim();
+  const trimmed = withDecimalPoint(raw.trim());
   if (trimmed === '') {
     return null;
   }
@@ -123,4 +129,9 @@ export function parseLengthInput(raw, defaultUnit = 'm') {
   }
   const resolvedSuffix = Object.hasOwn(LENGTH_UNIT_ALIASES, suffix) ? LENGTH_UNIT_ALIASES[suffix] : null;
   return resolvedSuffix ? lengthFromUnit(numeric, resolvedSuffix) : null;
+}
+
+/** The unit Studio shows lengths in: the scene's own `output.units` when it sets one, else the person's Settings unit. */
+export function sceneLengthUnit(sceneOutput, preferredUnit = 'm') {
+  return Object.hasOwn(METRES_PER_LENGTH_UNIT, sceneOutput?.units) ? sceneOutput.units : resolveLengthUnit(preferredUnit);
 }

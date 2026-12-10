@@ -30,6 +30,17 @@ function isPlainObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+// `z.array(z.unknown())` emits `items: {}`. A bare object schema would force the model to write `{}` elements.
+const UNCONSTRAINED_ITEM_VARIANTS = Object.freeze([
+  Object.freeze({ type: 'string' }),
+  Object.freeze({ type: 'number' }),
+  Object.freeze({ type: 'boolean' }),
+  // A value in an untyped list can itself be a vector or a colour, such as a sun direction.
+  Object.freeze({ type: 'array', items: Object.freeze({ type: 'number' }) }),
+  // Or a record, such as an ambient colour with a sky and a ground. Listed last so it is one choice among several.
+  Object.freeze({ type: 'object' }),
+]);
+
 function collapsePrefixItems(prefixItems) {
   const seen = new Set();
   const variants = [];
@@ -47,6 +58,26 @@ function collapsePrefixItems(prefixItems) {
   return variants.length === 1 ? variants[0] : { anyOf: variants };
 }
 
+// Zod tuples emit `prefixItems` plus `items: false`, or array-form `items`. Strict validators and
+// grammar-constrained servers need one item schema, so a fixed-length tuple becomes a bounded array.
+function applyTupleItems(schemaNode, output) {
+  const tupleElements = Array.isArray(schemaNode.prefixItems)
+    ? schemaNode.prefixItems
+    : (Array.isArray(schemaNode.items) ? schemaNode.items : null);
+  if (!tupleElements) {
+    return;
+  }
+  const restSchema = Array.isArray(schemaNode.items) ? null : schemaNode.items;
+  const hasOpenRest = isPlainObject(restSchema);
+  const elementSchemas = hasOpenRest ? [...tupleElements, restSchema] : tupleElements;
+  output.items = collapsePrefixItems(elementSchemas);
+  if (hasOpenRest || restSchema === true) {
+    return;
+  }
+  output.minItems ??= tupleElements.length;
+  output.maxItems ??= tupleElements.length;
+}
+
 /** Recursively sanitize a JSON Schema for strict OpenAI Chat Completions tool validators. */
 export function sanitizeSchemaForOpenAi(schemaNode) {
   if (!isPlainObject(schemaNode)) {
@@ -58,9 +89,6 @@ export function sanitizeSchemaForOpenAi(schemaNode) {
       continue;
     }
     if (key === 'prefixItems' && Array.isArray(value)) {
-      if (!('items' in schemaNode)) {
-        output.items = collapsePrefixItems(value);
-      }
       continue;
     }
     if (key === 'properties' && isPlainObject(value)) {
@@ -72,9 +100,11 @@ export function sanitizeSchemaForOpenAi(schemaNode) {
       continue;
     }
     if (key === 'items') {
-      output.items = Array.isArray(value)
-        ? collapsePrefixItems(value)
-        : sanitizeSchemaForOpenAi(value);
+      if (!Array.isArray(value) && !Array.isArray(schemaNode.prefixItems)) {
+        output.items = isPlainObject(value) && Object.keys(value).length === 0
+          ? { anyOf: structuredClone(UNCONSTRAINED_ITEM_VARIANTS) }
+          : sanitizeSchemaForOpenAi(value);
+      }
       continue;
     }
     if ((key === 'anyOf' || key === 'oneOf' || key === 'allOf') && Array.isArray(value)) {
@@ -91,6 +121,7 @@ export function sanitizeSchemaForOpenAi(schemaNode) {
     }
     output[key] = value;
   }
+  applyTupleItems(schemaNode, output);
   const hasSchemaShape = Boolean(
     output.type
     || output.$ref

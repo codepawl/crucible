@@ -83,6 +83,7 @@ import { createSharedGpuCard } from './agent-gpu-queue.mjs';
 import { isBrowserLoss, describeBrowserLoss } from './agent-browser-loss.mjs';
 import { sessionProblem, SCENE_STORE_LIMITS } from '../src/agent-errors.js';
 import { GLB_EXPORT_NOTES } from '../src/glb-export-omissions.js';
+import { checkExportFormatOptions, MESH_EXPORT_FORMATS } from '../src/export-format-options.js';
 import { MOTION_NOT_SET_HINT, recipeMoves } from '../src/motion-hint.js';
 import { previewDeadlineMilliseconds } from './preview-deadline.mjs';
 import { COMPRESSED_IMAGE_FORMATS, IMAGE_QUALITY_RANGE } from './render-compressed-formats.mjs';
@@ -112,7 +113,7 @@ const MAXIMUM_REMEMBERED_EVICTIONS = 32;
 const MAXIMUM_GLB_BYTES = 32 * 1024 * 1024;
 const MAXIMUM_KEPT_GLBS = 8;
 const MAXIMUM_KEPT_WEB_BUILDS = 4;
-const EXPORTED_GLB_NAME = /^[0-9a-f-]{36}\.glb$/;
+const EXPORTED_MODEL_NAME = /^[0-9a-f-]{36}\.(glb|obj|stl|ply)$/;
 const EXPORTED_WEB_BUILD_NAME = /^web-[0-9a-f-]{36}$/;
 // 30 seconds unless a test harness that starts the server asks for longer (#2741).
 const EVALUATION_TIMEOUT_MS = previewDeadlineMilliseconds();
@@ -458,7 +459,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
     if (keptExportsSeeded) return;
     const found = [];
     for (const entry of await readdir(directory, { withFileTypes: true })) {
-      const isGlb = entry.isFile() && EXPORTED_GLB_NAME.test(entry.name);
+      const isGlb = entry.isFile() && EXPORTED_MODEL_NAME.test(entry.name);
       const isWebBuild = entry.isDirectory() && EXPORTED_WEB_BUILD_NAME.test(entry.name);
       if (!isGlb && !isWebBuild) continue;
       const path = join(directory, entry.name);
@@ -470,18 +471,18 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
     keptExportsSeeded = true;
   }
   // The caller never names a path: files get a server-chosen name in the jobs folder, and only the newest few are kept.
-  async function saveGlbExport(bytes) {
+  async function saveGlbExport(bytes, { extension = 'glb', mimeType = 'model/gltf-binary' } = {}) {
     const directory = join(jobRoot, EXPORT_DIRECTORY_NAME);
     await mkdir(directory, { recursive: true, mode: 0o700 });
     const details = await lstat(directory);
     if (!details.isDirectory() || details.isSymbolicLink()) throw new Error('The export folder must be a real directory without links.');
     await seedKeptExports(directory);
     while (savedGlbPaths.length >= MAXIMUM_KEPT_GLBS) await unlink(savedGlbPaths.shift());
-    const filename = `${randomUUID()}.glb`;
+    const filename = `${randomUUID()}.${extension}`;
     const path = join(directory, filename);
     await writeFile(path, bytes, { flag: 'wx', mode: 0o600 });
     savedGlbPaths.push(path);
-    return { path, filename, mimeType: 'model/gltf-binary', bytes: bytes.length,
+    return { path, filename, mimeType, bytes: bytes.length,
       sha256: createHash('sha256').update(bytes).digest('hex'), keptExports: savedGlbPaths.length };
   }
   /** The render job that still holds the renderer: one that has not reached a terminal state. Undefined when the renderer is free. */
@@ -1985,13 +1986,14 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
         return result;
       });
     },
-    exportGlb({ sessionId, clip, motionTime, maxTextureSize }) {
+    exportGlb({ sessionId, clip, motionTime, maxTextureSize, format, unit, up, nodes }) {
+      const chosen = checkExportFormatOptions({ format, unit, up, nodes, clip, maxTextureSize });
       return enqueue(async () => {
         await requirePreviewRenderer();
         await jobs();
-        const exported = await invoke('exportGlb', { sessionId, clip, motionTime, maxTextureSize, maximumBytes: MAXIMUM_GLB_BYTES });
+        const exported = await invoke('exportGlb', { sessionId, clip, motionTime, maxTextureSize, maximumBytes: MAXIMUM_GLB_BYTES, ...chosen });
         const { data, ...summary } = exported;
-        const file = await saveGlbExport(Buffer.from(data, 'base64'));
+        const file = await saveGlbExport(Buffer.from(data, 'base64'), MESH_EXPORT_FORMATS[chosen.format]);
         return { ...summary, ...file };
       });
     },

@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-// The crucible command line: `crucible agent` (docs/cli-agent.md), `crucible auth`, `crucible providers`, `crucible doctor` (docs/mcp.md), `crucible init` (docs/showcase.md), `crucible pack` (docs/pack.md), and `crucible packs` (docs/packs.md).
+// The crucible command line: `crucible agent` (docs/cli-agent.md), `crucible auth`, `crucible providers`, `crucible doctor` (docs/mcp.md), `crucible init` (docs/showcase.md), `crucible pack` (docs/pack.md), `crucible packs` (docs/packs.md), and `crucible convert` (docs/cli-agent.md).
 import { existsSync } from 'node:fs';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { isEntryScript } from './crucible-entry-check.mjs';
 import { formatCliUpdateNotice, readCachedUpdate } from './crucible-update-check.mjs';
 import packageMetadata from '../package.json' with { type: 'json' };
 
@@ -13,7 +14,8 @@ const BASE_USAGE = `Usage: crucible agent "<prompt>" [--prompt-file <path|->] [-
        crucible doctor [--fix] [--client <name>] [--tools <preset>] [--json] [--cwd <path>]
        crucible init [<dir>] [--template showcase|addon] [--out <dir>] [--name <pkg-name>] [--force]
        crucible pack <scene.json> --out <dir> [--poster <picture.webp> | --no-poster] [--poster-size <w>x<h>] [--runtime <crucible-scene.js>]
-       crucible packs add|list|remove [<name>]`;
+       crucible packs add|list|remove [<name>]
+       crucible convert <input> --to obj|stl|ply|glb [--out <file>] [--unit m|cm|mm|in|ft] [--from-unit <unit>] [--up y|z] [--from-up y|z] [--force] [--json]`;
 const PROMO_TIP = 'Tip: Run `crucible auth login` for 250 free credits, no card needed, to use `crucible agent`, or connect your own agent free via `crucible-mcp`.';
 const PACK_FLAGS = Object.freeze(['--out', '--poster', '--poster-size', '--runtime']);
 const PACK_SWITCHES = Object.freeze(['--no-poster']);
@@ -98,9 +100,13 @@ async function main(argumentList) {
     const { runPacksCommand } = await import('./crucible-packs.mjs');
     return runPacksCommand(rest);
   }
+  if (command === 'convert') {
+    const { runConvertCommand } = await import('./crucible-convert.mjs');
+    return runConvertCommand(rest);
+  }
   if (command !== 'pack') {
     const usage = usageText();
-    console.error(command === undefined ? usage : `${command}: unknown command; the commands are agent, auth, providers, doctor, init, pack, and packs.\n${usage}`);
+    console.error(command === undefined ? usage : `${command}: unknown command; the commands are agent, auth, providers, doctor, init, pack, packs, and convert.\n${usage}`);
     return 1;
   }
   try {
@@ -128,7 +134,7 @@ async function main(argumentList) {
   }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isEntryScript(import.meta.url)) {
   const argumentList = process.argv.slice(2);
   const exitCode = await main(argumentList);
   process.exitCode = exitCode;

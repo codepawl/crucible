@@ -100,9 +100,9 @@ const DEFAULT_STAGE_MARKERS = {
 
 // Each test errs on the side of loading: a false positive costs a chunk, a false negative a clear error.
 const MODULE_MARKERS = {
-  mesh: ['"type":"mesh"', '"instances"', '"separate-faces"', '"join-meshes"', '"apply-transform"', '"set-origin"'],
+  mesh: ['"type":"mesh"', '"instances"', '"separate-faces"', '"join-meshes"', '"apply-transform"', '"set-origin"', '"set-dimensions"'],
   meshParts: ['"separate-faces"', '"join-meshes"', '"assign-face-material"'],
-  applyTransform: ['"apply-transform"', '"set-origin"'],
+  applyTransform: ['"apply-transform"', '"set-origin"', '"set-dimensions"'],
   modeling: ['"type":"lathe"', '"type":"extrude"', '"type":"tube"', '"type":"curve"', '"type":"sdf"', '"type":"cloud"'],
   toCurve: ['"op":"to_curve"'],
   text: ['"type":"text"'],

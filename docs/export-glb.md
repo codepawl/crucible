@@ -141,7 +141,7 @@ Every keyframe needs the same nonzero count of finite weights, and the target is
 ## MCP tool
 
 `scene_export_glb` exports the active MCP scene, recipe or imported asset, with `--jobs` configured.
-The file goes to `<jobs>/exports/<uuid>.glb`; the call takes no path and the result has the path, `bytes`, `sha256`, `parts`, `clips` and `omitted`.
+The file goes to `<jobs>/exports/<uuid>.glb` (`.obj`, `.stl` or `.ply` with a mesh `format`); the call takes no path and a GLB result has the path, `bytes`, `sha256`, `parts`, `clips` and `omitted`. A mesh result has no `clips`, and its `omitted` lists only hidden and rest-shape parts, none of the lights, camera and motion entries below.
 `omitted` lists each authored thing the file does not carry, such as `"motion tracks (2: camera 1, material 1)"` and `"area lights (1)"`; whatever the file does carry is not listed. `scene_capabilities` topic `export` says what the GLB writes and drops.
 The newest eight files stay, counting the ones an earlier server run left in the folder, the GLB is at most 32 MiB, and `maxTextureSize` goes up to 4096.
 Without `clip` it writes the current pose: pattern and imported textures, skins, morph weights and IK as posed.
@@ -183,7 +183,28 @@ A skinned part exports its bind shape.
 Export stops with an error past `MAX_MESH_EXPORT_TRIANGLES` (1,000,000), and names the field it rejected: positions, indices, `part.matrix`, and for OBJ also `geometry.uvs`, `geometry.normals` and the `material` fields.
 Colors in the MTL are the linear base colors of the parts.
 Blender 5.2 imports both files with the same triangle count (`File > Import > Wavefront (.obj)` and `STL (.stl)`).
-These two functions are library calls; the `scene_export_glb` tool still writes GLB only.
+These functions are library calls; `scene_export_glb` calls them for you, as the next section says.
+
+### OBJ, STL and PLY from `scene_export_glb` {since 0.28.0}
+
+`format: 'stl'` (or `'obj'`, `'ply'`) writes the current scene as that file in the jobs folder, in the unit and up axis a slicer or another tool expects:
+
+```json
+{ "sessionId": "...", "format": "stl", "unit": "mm", "up": "z" }
+```
+
+The result has the same `path`, `filename`, `mimeType`, `bytes`, `sha256` and `keptExports` as a GLB, with the extension of the format, plus `triangles`, `parts`, `unit` and `up`.
+The media types are `model/obj`, `model/stl` and `application/octet-stream` for PLY.
+Leave `format` out and the call writes the same GLB as before.
+
+- `unit` (`m` by default, `cm`, `mm`, `in`, `ft`) and `up` (`y` by default, or `z`) apply to the three mesh formats. With a GLB the call fails and says to pass a mesh `format` or drop them.
+- `nodes` lists up to 256 node IDs. Only those nodes and the nodes below them are written. It is for the mesh formats only; a GLB always holds the whole scene.
+- `motionTime` seeks the motion and writes that pose, as it does for a GLB. `clip` and `maxTextureSize` belong to the GLB and fail with a mesh format.
+- Hidden parts (a hidden node or a hidden parent, at the pose written) are left out. A hidden node named in `nodes` fails and says to show it. `omitted` lists what was left out, such as `"2 hidden parts"`.
+- An OBJ call saves the `.obj` only, with no material library lines. Skinned and morphed parts are written in the rest shape, and `omitted` says so.
+- `nodes` needs a recipe scene; an imported asset scene exports whole.
+- Past 1,000,000 triangles or 32 MiB the call fails and says to pass `nodes` or simplify the scene.
+- The kept-file limit of eight counts every format together.
 
 ## Limits
 

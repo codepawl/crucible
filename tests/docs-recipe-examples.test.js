@@ -89,6 +89,7 @@ const EXAMPLES = {
     })),
     block => create(baseRecipe({ geometries: [block], nodes: [boxNode('a', { geometry: block.id })] })),
     'a mesh_inspect result, not an input',
+    'the print block of a mesh_inspect result, not an input',
   ],
 };
 

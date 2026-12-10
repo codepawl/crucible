@@ -38,6 +38,7 @@ import { bakeMovingPartTracks, hasBakedNodeTracks, motionClip } from '../src/glb
 import { matrixFrame } from '../src/export-skeleton.js';
 import '../src/texture-update.js';
 import { staleRevisionMessage } from '../src/agent-errors.js';
+import { writeMeshExport } from '../src/export-format-options.js';
 import { sampleMotionAtZeroForGround } from './motion-ground-sample.js';
 import { updatePartVertices } from '../src/update-part-vertices.js';
 import { isLiveGeometry, isReindexedGeometry } from '../src/live-geometry.js';
@@ -1728,9 +1729,13 @@ window.__agentPreview = {
     const record = requireSession(sessionId);
     return { sessionId, revision: record.scene.revision, recipe: record.scene.exportRecipe() };
   },
-  exportGlb({ sessionId, clip, motionTime, maxTextureSize, maximumBytes }) {
+  exportGlb({ sessionId, clip, motionTime, maxTextureSize, maximumBytes, format = 'glb', unit, up, nodes }) {
     const record = requireSession(sessionId);
     if (motionTime !== undefined) seekForExport(record, motionTime);
+    if (format !== 'glb') {
+      const { bytes, ...facts } = writeMeshExport({ parts: record.scene.parts, recipeNodes: record.scene.exportRecipe().nodes ?? [], format, unit, up, nodes, maximumBytes });
+      return { sessionId, revision: record.scene.revision, format, ...facts, bytes: bytes.byteLength, data: bytesToBase64(bytes) };
+    }
     const { parts, options, written } = clip === undefined ? posedExport(record, { bakeMotion: motionTime === undefined }) : clipExport(record, clip);
     const binary = exportGlb(parts, { ...options, ...(maxTextureSize === undefined ? {} : { maxTextureSize }) });
     if (binary.byteLength > maximumBytes) {

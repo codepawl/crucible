@@ -9,10 +9,13 @@ export { BLANK_PAGE_PATH } from './dev-server-browser.js';
 const WEBGPU_ARGUMENTS = [process.platform === 'win32' ? '--use-angle=d3d11' : '--use-angle=swiftshader', '--enable-unsafe-webgpu', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--enable-features=Vulkan'];
 
 async function startServer(port) {
-  const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', String(port), '--strictPort'], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  const server = spawn(process.execPath, ['tests/helpers/vite-dev-server.mjs', '--host', '127.0.0.1', '--port', String(port), '--strictPort'], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  const serverLog = [];
+  server.stderr.on('data', data => serverLog.push(data.toString()));
   await new Promise((resolve, reject) => {
     const timeout = setTimeout(() => reject(new Error('The dev server did not start.')), 30000);
     server.stdout.on('data', data => {
+      serverLog.push(data.toString());
       if (/ready in/.test(data.toString())) {
         clearTimeout(timeout);
         resolve();
@@ -20,7 +23,7 @@ async function startServer(port) {
     });
     server.on('exit', code => {
       clearTimeout(timeout);
-      reject(new Error(`The dev server exited ${code}.`));
+      reject(new Error(`The dev server exited ${code}.\n${serverLog.join('').trim()}`));
     });
   });
   return server;

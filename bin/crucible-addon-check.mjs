@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // Checks a folder against the Crucible third-party addon contract (docs/addons.md).
 // Usage: npx crucible-addon-check <addon-folder> [--version <Crucible version>]
-import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { isEntryScript } from './crucible-entry-check.mjs';
 
 export const ADDON_KEYWORD = 'crucible-addon';
 export const CORE_PACKAGE = '@codepawlhq/crucible';
@@ -252,5 +252,5 @@ Checks the folder against the addon contract in docs/addons.md. --version tests 
   return errors.length === 0 ? 0 : 1;
 }
 
-// npm links bin entries through a symlink or shim, so compare real paths to know this file is the program.
-if (process.argv[1] && realpathSync(resolve(process.argv[1])) === realpathSync(fileURLToPath(import.meta.url))) process.exitCode = main(process.argv.slice(2));
+// npm links bin entries through a symlink or shim; isEntryScript compares real paths.
+if (isEntryScript(import.meta.url)) process.exitCode = main(process.argv.slice(2));
