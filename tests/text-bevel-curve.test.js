@@ -180,6 +180,66 @@ test('curve options name what to pass', () => {
   assert.throws(() => text('A', { curve: circle(), boxWidth: 2 }), /boxWidth cannot be combined with curve/);
 });
 
+function printableCharacters() {
+  const characters = [];
+  for (let code = 33; code < 127; code++) characters.push(String.fromCharCode(code));
+  return [...characters, 'ü'];
+}
+
+test('every printable ASCII glyph and ü bevels at 0.02, 0.05 and 0.08 into a closed solid inside the plain box', () => {
+  const slack = 0.003;
+  for (const character of printableCharacters()) {
+    const plain = text(character, { depth: 0.3 });
+    const plainBounds = boundsOf(plain);
+    const plainVolume = volumeOf(plain);
+    for (const depth of [0.02, 0.05, 0.08]) {
+      const label = `${character} at ${depth}`;
+      const bevelled = text(character, { depth: 0.3, bevel: depth });
+      const report = edgeReport(bevelled);
+      assert.equal(report.notShared, 0, `${label} closed`);
+      assert.equal(report.sameWay, 0, `${label} wound`);
+      const bounds = boundsOf(bevelled);
+      for (let axis = 0; axis < 3; axis++) {
+        assert.ok(bounds[axis * 2] >= plainBounds[axis * 2] - slack && bounds[axis * 2 + 1] <= plainBounds[axis * 2 + 1] + slack, `${label} inside the plain box on axis ${axis}`);
+      }
+      assert.ok(volumeOf(bevelled) < plainVolume, `${label} smaller than plain`);
+    }
+  }
+});
+
+test('every letter of a text shares one rim depth, the largest all of them can take', () => {
+  const mesh = text('case rain', { depth: 0.3, bevel: { depth: 0.02, segments: 3 } });
+  const alone = ['c', 'a', 's', 'e', 'r', 'i', 'n'].map(character => text(character, { depth: 0.3, bevel: 0.02 }).bevel.appliedDepth);
+  assert.equal(mesh.bevel.appliedDepth, Math.min(...alone));
+  assert.equal(mesh.bevel.clamped, mesh.bevel.appliedDepth < 0.02);
+  const heights = new Set();
+  for (let index = 2; index < mesh.positions.length; index += 3) heights.add(mesh.positions[index].toFixed(5));
+  assert.ok(heights.size <= 2 * (3 + 1), `${heights.size} distinct heights: one rim profile for every letter`);
+});
+
+test('justify on a curve spreads the glyphs from the start to the end of the curve', () => {
+  const line = { points: [[0, 0, 0], [5, 0, 0]] };
+  const justified = text('ab cd', { size: 1, curve: line, align: 'justify' }).layout.glyphs;
+  const flat = text('ab cd', { size: 1, curve: line, align: 'left' }).layout.glyphs;
+  assert.ok(justified[4].arcLength > flat[4].arcLength + 0.5, 'the last word moved right');
+  assert.ok(Math.abs(justified[0].arcLength - flat[0].arcLength) < 1e-9, 'the first glyph stays at the start');
+  const halfLastAdvance = 5 - justified[4].arcLength;
+  assert.ok(halfLastAdvance > 0 && halfLastAdvance < 0.5, 'the last glyph ends at the curve end');
+});
+
+test('word spacing moves glyphs along a curve', () => {
+  const line = { points: [[0, 0, 0], [30, 0, 0]] };
+  const tight = text('a b', { curve: line }).layout.glyphs;
+  const loose = text('a b', { curve: line, wordSpacing: 2 }).layout.glyphs;
+  assert.ok(Math.abs(loose[2].arcLength - tight[2].arcLength - 2) < 1e-6);
+});
+
+test('non finite bevel and curveOverflow without curve say what to pass', () => {
+  assert.throws(() => text('A', { bevel: Number.NaN }), /got NaN/);
+  assert.throws(() => text('A', { bevel: { depth: Infinity } }), /got Infinity/);
+  assert.throws(() => text('A', { curveOverflow: 'truncate' }), /curveOverflow needs a curve/);
+});
+
 test('text on a curve is deterministic and bevel works on a curve', () => {
   const options = { size: 0.5, depth: DEPTH, bevel: BEVEL, curve: circle() };
   assert.equal(meshHash(text('Hello', options)), meshHash(text('Hello', options)));

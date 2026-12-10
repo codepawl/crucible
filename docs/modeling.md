@@ -238,17 +238,18 @@ through its depth. `"\n"` starts a new line 1.2 em lower. `size` is the em heigh
 - `bevel` softens the front and back rims so a title catches light. It is a depth, or `{ depth, segments }` with `segments` from 1 to 8
   (default 3). The outline of the letter keeps its size: the bounding box is the one without a bevel and the front and back faces sit
   one `depth` inside the outline, so the volume is slightly smaller. Holes (o, a, e, 8) are bevelled too and the mesh stays closed and
-  outward wound. `depth` must be above 0 and below half the text `depth`. A bevel deeper than a thin stroke or a narrow gap allows
-  (about 0.02 em fits every bundled letter) is halved for that glyph, up to 6 times, instead of folding the outline over itself;
-  the non-enumerable `bevel` on the mesh reports `{ depth, segments, appliedDepth, clamped }` with the smallest depth used. A
-  glyph that cannot fit even then throws a `RangeError` that names it. Without `bevel` the bytes are unchanged.
+  outward wound. `depth` must be above 0 and below half the text `depth`. A bevel deeper than a thin stroke or a narrow gap
+  allows (about 0.02 em fits every bundled letter) is halved, up to 6 times, instead of folding the outline over itself or pushing the
+  rim outside the letter. The whole text uses one depth, the largest of `depth / 2^k` that every letter in it can take, so
+  neighbouring letters never get different rims. The non-enumerable `bevel` on the mesh reports `{ depth, segments, appliedDepth,
+  clamped }`. A glyph that cannot fit even at `depth / 64` throws a `RangeError` that names it. Without `bevel` the bytes are unchanged.
 - `curve` puts one line of text on a path: `text("Hello", { curve: { points: [[x, y, z?], ...], closed } })` (2 to 1024 points,
   or a bare list of points). Each glyph keeps its shape and is placed as one rigid piece: the centre of its advance sits at its
   arc-length position and it turns to the direction of the curve there, so letters never bend. The baseline lies on the curve and
   the letters stand to the left of the direction of travel: a curve running clockwise in the XY plane puts upright letters outside
   the circle, a counter-clockwise one inside. The z of a point moves the glyph, which stays in its XY plane.
   - `align` anchors the text on the curve: `left` at the start, `center` at the middle, `right` at the end. `justify` stretches the
-    spaces (at most 4 em each) so the line fills the curve. `letterSpacing`, `wordSpacing` and `verticalAlign` work as in the layout
+    spaces (at most 4 em each, so a very long curve leaves the line short of the end) and moves the glyphs so the line fills the curve; `wordSpacing` moves them too. `curveOverflow` without `curve` throws. `letterSpacing`, `wordSpacing` and `verticalAlign` work as in the layout
     options. A line break or `boxWidth` throws, because the curve is the box.
   - Text longer than the curve throws a `RangeError` with both lengths. `curveOverflow: "truncate"` keeps the leading characters that fit.
   - The mesh `layout` carries `glyphs` (`character`, `arcLength`, `position`, `angle` of every glyph), `truncated` (the shown text, or null)

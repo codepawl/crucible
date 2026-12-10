@@ -1,11 +1,15 @@
 // Bevel for extruded text: the glyph outline is moved inward by the bevel depth, then extruded with a rim that grows back to the
 // real outline. The outside of the letter keeps its size and the front and back faces sit one bevel depth inside it.
 import { extrude } from './modeling.js';
+import { ringDirections } from './modeling-shapes.js';
 
 export const TEXT_BEVEL_LIMITS = Object.freeze({ segments: [1, 8], defaultSegments: 3, maxHalvings: 6 });
 
 const MITER_LIMIT = Math.SQRT2;
 const MINIMUM_REMAINING_AREA = 1e-3;
+const EXPECTED_SHRINK_SHARE = 0.25;
+const BOUNDS_MARGIN = 0.01;
+const REGROWTH_ALLOWANCE = 0.02;
 
 function signedArea(ring) {
   let area = 0;
@@ -69,11 +73,51 @@ function insetRings(contour, holes, distance) {
   return inset;
 }
 
-function insetIsValid(original, inset) {
+function boundsOf(ring) {
+  const xs = ring.map(point => point[0]);
+  const ys = ring.map(point => point[1]);
+  return { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) };
+}
+
+function perimeterOf(ring) {
+  return ring.reduce((total, point, index) => total + Math.hypot(ring[(index + 1) % ring.length][0] - point[0], ring[(index + 1) % ring.length][1] - point[1]), 0);
+}
+
+function pointInRing(point, ring) {
+  let inside = false;
+  for (let index = 0, previous = ring.length - 1; index < ring.length; previous = index++) {
+    const from = ring[index];
+    const to = ring[previous];
+    if ((from[1] > point[1]) !== (to[1] > point[1]) && point[0] < (to[0] - from[0]) * (point[1] - from[1]) / (to[1] - from[1]) + from[0]) inside = !inside;
+  }
+  return inside;
+}
+
+// The solid's area has to shrink by about the depth times the outline length; an inset that went past the middle of a shape
+// turns inside out and its area grows again, so that is caught here although the area keeps its sign.
+function shrinksEnough(original, inset, distance) {
+  const solidArea = ({ contour, holes }) => Math.abs(signedArea(contour)) - holes.reduce((total, hole) => total + Math.abs(signedArea(hole)), 0);
+  const outline = [original.contour, ...original.holes].reduce((total, ring) => total + perimeterOf(ring), 0);
+  return solidArea(inset) <= solidArea(original) - EXPECTED_SHRINK_SHARE * distance * outline;
+}
+
+function insetIsValid(original, inset, distance) {
   const sameTurn = (before, after) => Math.sign(signedArea(before)) === Math.sign(signedArea(after)) && Math.abs(signedArea(after)) > MINIMUM_REMAINING_AREA * Math.abs(signedArea(before));
   if (!sameTurn(original.contour, inset.contour)) return false;
   if (!original.holes.every((hole, index) => sameTurn(hole, inset.holes[index]))) return false;
-  return !anyCrossing([inset.contour, ...inset.holes]);
+  const limit = boundsOf(original.contour);
+  const inner = boundsOf(inset.contour);
+  const margin = BOUNDS_MARGIN * distance;
+  if (inner.minX < limit.minX - margin || inner.maxX > limit.maxX + margin || inner.minY < limit.minY - margin || inner.maxY > limit.maxY + margin) return false;
+  // The rim grows the inset contour back out with the extrusion's own corner directions, which at a very sharp corner can overshoot the original.
+  const regrown = ringDirections(inset.contour).map((direction, index) => [inset.contour[index][0] + direction[0] * distance, inset.contour[index][1] + direction[1] * distance]);
+  const reach = boundsOf(regrown);
+  const allowance = REGROWTH_ALLOWANCE * distance;
+  if (reach.minX < limit.minX - allowance || reach.maxX > limit.maxX + allowance || reach.minY < limit.minY - allowance || reach.maxY > limit.maxY + allowance) return false;
+  if (!shrinksEnough(original, inset, distance)) return false;
+  if (!inset.holes.every(hole => pointInRing(hole[0], inset.contour))) return false;
+  const holeInsideHole = inset.holes.some((hole, index) => inset.holes.some((other, otherIndex) => index !== otherIndex && pointInRing(hole[0], other)));
+  return !holeInsideHole && !anyCrossing([inset.contour, ...inset.holes]);
 }
 
 /** Checks the `bevel` option: a depth, or `{ depth, segments }`. Returns null for no bevel. */
@@ -84,7 +128,7 @@ export function checkedBevel(bevel, depth) {
   for (const key of Object.keys(options)) if (!['depth', 'segments'].includes(key)) throw new TypeError(`Unknown bevel field: ${key}. Use depth and segments.`);
   const { depth: bevelDepth, segments = TEXT_BEVEL_LIMITS.defaultSegments } = options;
   if (typeof bevelDepth !== 'number' || !Number.isFinite(bevelDepth) || bevelDepth <= 0 || bevelDepth >= depth / 2) {
-    throw new RangeError(`bevel.depth must be a number above 0 and below half the text depth (${depth / 2}), got ${JSON.stringify(bevelDepth)}. Lower it or raise depth.`);
+    throw new RangeError(`bevel.depth must be a number above 0 and below half the text depth (${depth / 2}), got ${String(bevelDepth)}. Lower it or raise depth.`);
   }
   const [minimum, maximum] = TEXT_BEVEL_LIMITS.segments;
   if (!Number.isInteger(segments) || segments < minimum || segments > maximum) {
@@ -93,22 +137,23 @@ export function checkedBevel(bevel, depth) {
   return { depth: bevelDepth, segments };
 }
 
-/**
- * Extrudes one outline with its holes with a rim on both faces. A depth that would fold the inset outline over itself at a
- * sharp corner or a thin stroke is halved until it fits; `applied` reports the depth used.
- */
-export function bevelledExtrusion(contour, holes, { depth, bevel, maxVertices, character }) {
-  const original = { contour, holes };
-  let applied = bevel.depth;
+/** The largest `requested / 2^k` at which every outline of a glyph insets without folding, or throws when even the smallest does not fit. */
+export function validBevelDepth(groups, requested, character) {
+  let applied = requested;
   for (let attempt = 0; attempt <= TEXT_BEVEL_LIMITS.maxHalvings; attempt++, applied /= 2) {
-    const inset = insetRings(contour, holes, applied);
-    if (!insetIsValid(original, inset)) continue;
-    const mesh = extrude(inset.contour, {
-      holes: inset.holes, depth: depth - 2 * applied, bevel: applied, bevelThickness: applied, bevelSegments: bevel.segments, maxVertices,
-    });
-    // The rim reaches `applied` below z = 0 of the shortened extrusion; moving it up makes the text span exactly 0 to `depth`.
-    for (let index = 2; index < mesh.positions.length; index += 3) mesh.positions[index] += applied;
-    return { mesh, applied };
+    const fits = groups.every(({ contour, holes }) => insetIsValid({ contour, holes }, insetRings(contour, holes, applied), applied));
+    if (fits) return applied;
   }
-  throw new RangeError(`bevel.depth ${bevel.depth} does not fit the outline of ${JSON.stringify(character)} even at ${bevel.depth / 2 ** TEXT_BEVEL_LIMITS.maxHalvings}. Pass a smaller depth.`);
+  throw new RangeError(`bevel.depth ${requested} does not fit the outline of ${JSON.stringify(character)} even at ${requested / 2 ** TEXT_BEVEL_LIMITS.maxHalvings}. Pass a smaller depth.`);
+}
+
+/** Extrudes one outline with its holes with a rim of `bevel.depth` on both faces; the depth must already be valid for the glyph. */
+export function bevelledExtrusion(contour, holes, { depth, bevel, maxVertices }) {
+  const inset = insetRings(contour, holes, bevel.depth);
+  const mesh = extrude(inset.contour, {
+    holes: inset.holes, depth: depth - 2 * bevel.depth, bevel: bevel.depth, bevelThickness: bevel.depth, bevelSegments: bevel.segments, maxVertices,
+  });
+  // The rim reaches `bevel.depth` below z = 0 of the shortened extrusion; moving it up makes the text span exactly 0 to `depth`.
+  for (let index = 2; index < mesh.positions.length; index += 3) mesh.positions[index] += bevel.depth;
+  return mesh;
 }
