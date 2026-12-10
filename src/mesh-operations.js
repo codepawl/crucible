@@ -56,6 +56,8 @@ export const MODIFIER_OPERATIONS = /* @__PURE__ */ Object.freeze({
   laplacian_deform: operation(['group', 'invertGroup', 'target', 'offset', 'moves', 'iterations', 'anchorWeight']),
   mesh_deform: operation(['restCage', 'cage', 'translation', 'rotation', 'scale', 'precision', 'dynamic', 'group', 'invertGroup']),
   multires: operation(['levels', 'sculptLevel', 'mode', 'uvSmooth', 'boundarySmooth', 'strokes', 'symmetry', 'displacements']),
+  relax: operation(['iterations', 'strength', 'keepBoundary', 'sharpAngle']),
+  space_loops: operation(['loops']),
 });
 
 // translate and transform_selection take one of these instead of select: the vertices of a vertex rule, or the ends of the

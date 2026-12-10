@@ -99,7 +99,7 @@ function relaxTangentially(mesh, positions, neighbours) {
   return relaxed;
 }
 
-function createSurfaceProjector(source) {
+export function createSurfaceProjector(source) {
   const distanceService = createSurfaceDistance(source);
   const { positions, indices } = triangulatedSurface(source);
   const triangle = new Float64Array(9);
