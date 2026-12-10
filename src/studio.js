@@ -3298,8 +3298,8 @@ export function createStudio(container, {
     // A host or a watched-file reload does not ask first: the scene it replaces stays one undo step away, and this says so.
     const replacedUnsavedChanges = isDirty && recordUndo;
     await prepareRecipe(parsed);
-    if (madeByAgent) await holdAgentEditToLocks(recipeBefore, parsed).catch(error => { announceError(error.message); throw error; });
-    controller.loadRecipe(parsed, { recordUndo, label: madeByAgent ? `${agentLabel} edit` : undefined });
+    const loadable = madeByAgent ? await holdAgentEditToLocks(recipeBefore, parsed).catch(error => { announceError(error.message); throw error; }) : parsed;
+    controller.loadRecipe(loadable, { recordUndo, label: madeByAgent ? `${agentLabel} edit` : undefined });
     if (madeByAgent) showAgentEdit({ name: agentLabel, ...diffRecipeNodes(recipeBefore, controller.exportRecipe()) });
     else agentPresence.hide();
     const sameOpenFile = filePath !== null && filePath === activeFilePath;

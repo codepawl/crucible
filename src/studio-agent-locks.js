@@ -13,11 +13,13 @@ const mentionsLock = recipe => {
 };
 
 /**
- * Throws, with the scene untouched, when loading `incomingRecipe` as an agent edit would change a locked part, a lock, or
- * a locked axis of `currentRecipe`. The message names the part and says the person can unlock it in the scene list.
+ * Returns the recipe to load for an agent edit. Throws, with the scene untouched, when loading `incomingRecipe` would change
+ * a locked part, a lock, or a locked axis of `currentRecipe`. The message names the part and says the person can unlock it in
+ * the scene list. When locks are in play the returned recipe is the one `assertAgentLocks` snapped, so a locked part keeps the
+ * bytes on screen and sub-tolerance drift cannot add up across loads.
  */
 export async function holdAgentEditToLocks(currentRecipe, incomingRecipe) {
-  if (!mentionsLock(currentRecipe) && !mentionsLock(incomingRecipe)) return;
+  if (!mentionsLock(currentRecipe) && !mentionsLock(incomingRecipe)) return incomingRecipe;
   const { assertAgentLocks } = await import('./agent-locks.js');
   // The file may leave out defaults the scene spells out, so both sides are compared in the scene's own form.
   const incoming = createAgentScene(incomingRecipe, {}, { recipeOnly: true }).exportRecipe();
@@ -26,4 +28,5 @@ export async function holdAgentEditToLocks(currentRecipe, incomingRecipe) {
   } catch (error) {
     throw new Error(`The agent's edit was not applied and the scene is unchanged. ${error.message} To let the agent change it, unlock the part in the scene list.`, { cause: error });
   }
+  return incoming;
 }

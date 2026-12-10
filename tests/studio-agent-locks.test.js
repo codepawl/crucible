@@ -100,3 +100,34 @@ test('a file opened by a person is not an agent edit and may replace locked part
   await ui.studio.loadExternalTextFile(JSON.stringify(recipe), { ...FILE, agent: false });
   assert.deepEqual(ui.node('tree').translation, [1, 1, 1]);
 });
+
+test('redo after undoing an agent load brings the agent edit back', async testContext => {
+  const ui = mountStudio(testContext);
+  ui.lock('tree');
+  await ui.agentWrites(ui.moveTo('house', [0, 0, 3]));
+  ui.studio.controller.undo();
+  assert.deepEqual(ui.node('house').translation, [0, 0, 0]);
+  assert.equal(ui.studio.controller.redo(), true);
+  assert.deepEqual(ui.node('house').translation, [0, 0, 3]);
+  assert.equal(ui.node('tree').properties.locked, true);
+});
+
+test('a refused agent load leaves the undo history and the dirty flag as they were', async testContext => {
+  const ui = mountStudio(testContext);
+  ui.lock('tree');
+  const labelsBefore = [...ui.studio.controller.history.labels];
+  const dirtyBefore = ui.studio.dirty;
+  await assert.rejects(ui.agentWrites(ui.moveTo('tree', [9, 0, 0])), /locked/);
+  assert.deepEqual(ui.studio.controller.history.labels, labelsBefore);
+  assert.equal(ui.studio.dirty, dirtyBefore);
+});
+
+test('2000 agent loads that each nudge a locked part by 5e-7 leave its bytes identical to the start', async testContext => {
+  const ui = mountStudio(testContext);
+  ui.lock('tree');
+  const startBytes = JSON.stringify(ui.node('tree'));
+  for (let step = 0; step < 2000; step += 1) {
+    await ui.agentWrites(recipe => { recipe.nodes.find(candidate => candidate.id === 'tree').translation[0] += 5e-7; });
+  }
+  assert.equal(JSON.stringify(ui.node('tree')), startBytes);
+});
