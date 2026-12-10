@@ -3,7 +3,7 @@ import { mat4, quat, vec3 } from 'gl-matrix';
 import { createSceneBoundsCache, measureSceneBounds } from './studio-scene-bounds.js';
 import { cameraFieldOfView } from './camera.js';
 import { createAgentScene } from './agent-scene.js';
-import { createSceneQuery } from './scene-query.js';
+import { createSceneQuery, isUnselectablePart } from './scene-query.js';
 import { cameraMatrices, convexHull, projectPointWithMatrix } from './studio-view-projection.js';
 import { WORLD_BASIS, axisInNodeFrame, planeNormalForAxis, rayAxisParameter, rayPlaneIntersection, signedAngleAround, worldBasisOf } from './studio-gizmo-geometry.js';
 import { authoredNodePose, deleteNodeKeysFromTracks, motionWithPoseKeys, moveNodeKeysInTracks, nodeKeyTimesIn, nodeTracksOf, sameVector, sampledNodePose, validatedKeyTime } from './studio-node-poses.js';
@@ -944,7 +944,7 @@ export function createStudioController({
 
   // Ids a person can select with a click or a key: hidden nodes stay out of Select all and Invert.
   function selectableNodeIds(recipe) {
-    return recipe.nodes.filter(node => node.visible !== false).map(node => node.id);
+    return recipe.nodes.filter(node => node.visible !== false && node.properties?.selectable !== false).map(node => node.id);
   }
 
   /**
@@ -1110,7 +1110,7 @@ export function createStudioController({
       throw new RangeError(`Unknown selection mode "${String(mode)}". Use one of ${SELECTION_MODES.join(', ')}.`);
     }
     const ray = screenRay(pixelX, pixelY);
-    const hit = (through ?? ((query, pixelRay) => query.raycast(pixelRay)))(ensureQuery(), ray, pixelX, pixelY);
+    const hit = (through ?? ((query, pixelRay) => query.raycast({ ...pixelRay, ignorePart: isUnselectablePart })))(ensureQuery(), ray, pixelX, pixelY);
     if (!hit) {
       if (mode === 'replace') {
         commitNodeSelection([], null);

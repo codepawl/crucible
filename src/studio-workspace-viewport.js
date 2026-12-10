@@ -5,6 +5,7 @@ import { agentEnvironmentMap } from './agent-look.js';
 import { EFFECT_PRESETS } from './effects.js';
 import { ProgramNotReady } from './gl-program.js';
 import { lightingSetupFields } from './lighting-setups.js';
+import { applyPartDisplay } from './part-display-draw.js';
 
 /** The shading modes in the order of the switcher: edges only, plain surfaces, materials, the scene's full look. */
 export const SHADING_MODES = Object.freeze([
@@ -82,9 +83,14 @@ export function chooseViewportLook({ shadingMode, drawingTheShot, environment, e
  * Applies the viewport look to the renderer and returns what the frame still needs. shadowsHidden is a display switch on
  * the renderer: when true every surface is lit as if nothing shadowed it. No recipe field sets it.
  */
+// True while the frame has a part that draws as wire or bounds: its edges draw in every shading mode, not only in Wireframe.
+let partsDrawnAsEdges = false;
+
 export function applyViewportLook(renderer, scene, shadingMode, drawingTheShot) {
   const look = chooseViewportLook({ shadingMode, drawingTheShot, environment: scene.environment, effects: scene.effects, scene });
   renderer.shadowsHidden = !look.shadowsVisible;
+  applyPartDisplay(scene.parts, drawingTheShot ? 'render' : 'viewport');
+  partsDrawnAsEdges = scene.parts.some(part => part.partDisplay);
   return look;
 }
 
@@ -138,7 +144,7 @@ export function createViewportShading({ requestFrame = () => {}, loadWireframe =
    */
   function drawFrame(mode, drawBase, drawEdges) {
     const result = drawBase();
-    if (mode !== 'wireframe' || wireframe.state === 'failed') {
+    if ((mode !== 'wireframe' && !partsDrawnAsEdges) || wireframe.state === 'failed') {
       return result;
     }
     if (wireframe.state === 'idle') {
@@ -146,7 +152,9 @@ export function createViewportShading({ requestFrame = () => {}, loadWireframe =
     }
     if (wireframe.state === 'ready') {
       try {
-        drawEdges(wireframe.support);
+        const { drawSceneEdges } = wireframe.support;
+        const onlyDisplayParts = (renderer, parts, selected) => drawSceneEdges(renderer, parts.filter(part => part.partDisplay), selected);
+        drawEdges(mode === 'wireframe' ? wireframe.support : { drawSceneEdges: onlyDisplayParts });
       } catch (error) {
         if (error instanceof ProgramNotReady) {
           throw error;

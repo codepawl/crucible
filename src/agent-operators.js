@@ -4,6 +4,7 @@ import { ALIGN_OPERATORS } from './agent-align.js';
 import { REVERT_OPERATORS } from './agent-revert-operation.js';
 import { OBJECT_DATA_OPERATORS } from './agent-object-data.js';
 import { PART_OPERATORS } from './agent-part-operators.js';
+import { DISPLAY_OPERATORS } from './part-display.js';
 import { PURGEABLE_COLLECTIONS, findUnusedEntries, removeEntries } from './recipe-unused-entries.js';
 
 // One-shot scene operators behind the single scene_apply operation `{ "type": "operator", "name": ..., ...fields }`.
@@ -43,6 +44,7 @@ const OPERATORS = new Map([
   ...Object.entries(REVERT_OPERATORS),
   ...Object.entries(OBJECT_DATA_OPERATORS),
   ...Object.entries(PART_OPERATORS),
+  ...Object.entries(DISPLAY_OPERATORS),
 ]);
 
 export const OPERATOR_NAMES = Object.freeze([...OPERATORS.keys()]);
