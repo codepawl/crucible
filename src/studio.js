@@ -1533,10 +1533,8 @@ export function createStudio(container, {
     getMeshEditor: () => meshEditor,
     separateMeshSelection: () => separateMeshSelection(),
     onStartTool: kind => startFaceTool(kind),
-    onTopologyApplied: () => {
-      syncUi();
-      requestFrame();
-    },
+    announce,
+    onTopologyApplied: () => { syncUi(); requestFrame(); },
   });
   // No menu while an object is in hand: a Ctrl press on a Mac is a right click, and it would open this over the move.
   function openObjectMenu(clientX, clientY) {
@@ -2023,7 +2021,7 @@ export function createStudio(container, {
   }));
   toolButtons.forEach(button => {
     button.addEventListener('click', () => {
-      [noteTool, measureTool].forEach(tool => tool?.setActive(false));
+      [noteTool, measureTool, penTool].forEach(tool => tool?.setActive(false));
       if (meshEditor?.active) {
         if (button.dataset.tool === 'rotate' || button.dataset.tool === 'scale') {
           startFaceTool(button.dataset.tool);
@@ -2144,9 +2142,9 @@ export function createStudio(container, {
   });
 
   const toolGroup = createElement(documentReference, 'div', { className: 'crucible-studio-group', attributes: { role: 'group', 'aria-label': 'Transform tool' } }, ...toolButtons);
-  const showToolPressed = () => toolButtons.forEach(button => button.setAttribute('aria-pressed', button.dataset.tool === controller.tool && !noteTool?.isActive() && !measureTool?.isActive() ? 'true' : 'false'));
-  const { noteTool, measureTool } = createViewportMarkTools({ host: globalThis.crucibleShell?.agentContext, controller, documentReference, createElement, createIcon, createIconButton, root, viewportElement, localCoordinates, announce, onActiveChange: showToolPressed });
-  for (const markTool of [noteTool, measureTool]) if (markTool) toolGroup.append(markTool.button);
+  const showToolPressed = () => toolButtons.forEach(button => button.setAttribute('aria-pressed', button.dataset.tool === controller.tool && !noteTool?.isActive() && !measureTool?.isActive() && !penTool?.isActive() ? 'true' : 'false'));
+  const { noteTool, measureTool, penTool } = createViewportMarkTools({ host: globalThis.crucibleShell?.agentContext, controller, documentReference, createElement, createIcon, createIconButton, root, viewportElement, localCoordinates, announce, onActiveChange: showToolPressed });
+  for (const markTool of [noteTool, measureTool, penTool]) if (markTool) toolGroup.append(markTool.button);
   const toolbarElement = createElement(
     documentReference,
     'div',
@@ -2166,7 +2164,7 @@ export function createStudio(container, {
     lastKeyOf: actionId => lastKeyLabel(keymap, actionId),
     toolActions: TOOL_ACTION_BY_TOOL, meshModes: MESH_MODES,
   });
-  wireRovingFocusFallback(toolbarElement, [...toolButtons, ...[noteTool, measureTool].filter(Boolean).map(markTool => markTool.button), addMenuButton, undoButton, redoButton, gridButton, frameGuideButton, seeThroughButton, panelToggles.leftButton, toggleDocksButton], { vertical: true });
+  wireRovingFocusFallback(toolbarElement, [...toolButtons, ...[noteTool, measureTool, penTool].filter(Boolean).map(markTool => markTool.button), addMenuButton, undoButton, redoButton, gridButton, frameGuideButton, seeThroughButton, panelToggles.leftButton, toggleDocksButton], { vertical: true });
 
   const { viewPresetButtons, projectionPillButton, viewCubeElement } = createViewChips({ documentReference, createElement, controller, announce, onPickView: preset => flyToView(preset) });
 
@@ -5711,9 +5709,9 @@ export function createStudio(container, {
   // otherwise use itself (save, open, copy, undo and so on).
   const keyHandlers = {
     'tool.select': () => controller.setTool('select'),
-    // Tab is also how the keyboard moves between controls, so Shift+Tab snaps only from the page or the canvas.
-    // With the canvas focused, the keys go to the area under the pointer: Shift+Tab with the pointer elsewhere
-    // is the browser's way back out of the canvas.
+    'tool.pen': () => penTool?.setActive(!penTool.isActive()),
+    // Tab also moves between controls, so Shift+Tab snaps only from the page or the canvas, and with the canvas focused the keys
+    // go to the area under the pointer: Shift+Tab with the pointer elsewhere is the browser's way back out of the canvas.
     'snap.toggle': event => {
       const canvasHasFocus = event.target === canvas;
       if (event.key === 'Tab' && (canvasHasFocus ? viewportPointer === null : !tabBelongsToViewport(event.target))) return;
@@ -6200,7 +6198,7 @@ export function createStudio(container, {
       clearTimeout(statusExitTimer);
       clearTimeout(awaitedProgramTimer);
       agentPresence.dispose();
-      [agentPanel, measureTool].forEach(panel => panel?.dispose());
+      [agentPanel, measureTool, penTool].forEach(panel => panel?.dispose());
       stopWatchingDockCards();
       tooltip.dispose();
       settings.dispose();
