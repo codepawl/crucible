@@ -293,6 +293,74 @@ test('a label equal to an entry ID is not a reference, and a true reference stil
   refusesAtomically(scene, [{ type: 'set-material', id: 'red', color: [0.5, 0, 0] }], 'L', /through the shared material "red"/);
 });
 
+function skinnedRecipe() {
+  return {
+    format: 'crucible.scene', schemaVersion: 1,
+    geometries: [{ id: 'block', type: 'box', bevel: 0 }, { id: 'ground', type: 'mesh', base: { type: 'box', bevel: 0 } }],
+    materials: [{ id: 'paint', color: [1, 0, 0] }],
+    armatures: [
+      { id: 'rig', prefix: 'rig-', parent: 'RP', bones: [{ name: 'root', parent: null, head: [0, 0, 0], tail: [0, 0.5, 0] }, { name: 'arm', parent: 'root', head: [0, 0.5, 0], tail: [0, 1, 0] }] },
+      { id: 'free', prefix: 'free-', bones: [{ name: 'root', parent: null, head: [0, 0, 0], tail: [0, 0.5, 0] }] },
+    ],
+    nodes: [
+      { id: 'RP' },
+      { id: 'LK', geometry: 'block', material: 'paint', skin: { armature: 'rig', maxDistance: 5 }, properties: { locked: true } },
+      { id: 'I', geometry: 'ground', material: 'paint', instances: { grid: { counts: [2, 1, 1], spacing: [2, 1, 1] } }, properties: { locked: true } },
+      { id: 'X', geometry: 'ground', material: 'paint', translation: [6, 0, 0] },
+      { id: 'Y', geometry: 'ground', material: 'paint', translation: [7, 0, 0] },
+      { id: 'Q', geometry: 'ground', material: 'paint', translation: [0, 0, 9] },
+      { id: 'LC', parent: 'Q', geometry: 'block', material: 'paint', properties: { locked: true } },
+    ],
+  };
+}
+
+function trackFor(id, property, value) {
+  return { kind: 'node', id, property, keyframes: [{ time: 0, value: property === 'rotation' ? [0, 0, 0, 1] : [0, 0, 0] }, { time: 1, value }] };
+}
+
+const POSE_ROUTES = /part of its armature|a parent of "rig"/;
+
+test('a locked skinned mesh cannot be posed through its bones, its armature root or the root parent', () => {
+  const scene = createAgentScene(skinnedRecipe());
+  const motion = track => [{ type: 'set-motion', motion: { duration: 1, tracks: [track] } }];
+  refusesAtomically(scene, motion(trackFor('rig-arm', 'rotation', [0, 0.7, 0, 0.7])), 'LK', POSE_ROUTES);
+  refusesAtomically(scene, motion(trackFor('rig', 'translation', [0, 3, 0])), 'LK', POSE_ROUTES);
+  const driver = { target: { kind: 'node', id: 'rig-arm', property: 'translation', component: 'x' }, expression: 1 };
+  refusesAtomically(scene, [{ type: 'set-motion', motion: { duration: 1, drivers: [driver] } }], 'LK', POSE_ROUTES);
+  refusesAtomically(scene, [{ type: 'set-node', id: 'RP', translation: [0, 4, 0] }], 'LK', /a parent of "rig"/);
+});
+
+test('an armature that no locked node uses can still be posed', () => {
+  const scene = createAgentScene(skinnedRecipe());
+  agentApply(scene, [{ type: 'set-motion', motion: { duration: 1, tracks: [trackFor('free-root', 'rotation', [0, 0.7, 0, 0.7])] } }]);
+  assert.equal(scene.revision, 1);
+});
+
+test('align works on unrelated nodes and is refused for a locked node or a parent that carries one', () => {
+  const scene = createAgentScene(skinnedRecipe());
+  const align = (nodes, mode = 'max') => [{ type: 'operator', name: 'align', nodes, axis: 'x', mode }];
+  agentApply(scene, align(['X', 'Y']));
+  assert.equal(scene.revision, 1);
+  refusesAtomically(scene, align(['X', 'LC']), 'LC', /would change, move, rename or re-parent it/);
+  refusesAtomically(scene, align(['X', 'Q']), 'LC', /through its parent "Q"/);
+});
+
+test('editing the geometry of an instanced locked node is refused even though an unlocked node uses it', () => {
+  const scene = createAgentScene(skinnedRecipe());
+  refusesAtomically(scene, [{ type: 'edit-mesh', geometry: 'ground', edits: [{ op: 'translate', offset: [0, 0.1, 0] }] }], 'I', /through the shared geometry "ground"/);
+});
+
+test('an agent can still change the camera, the environment lights and an unlocked node in a scene with a lock', () => {
+  const scene = createAgentScene(skinnedRecipe());
+  agentApply(scene, [
+    { type: 'set-camera', eye: [3, 3, 9] },
+    { type: 'set-environment', environment: { pointLights: [{ position: [1, 2, 3], intensity: 12 }] } },
+  ]);
+  agentApply(scene, [{ type: 'set-environment', environment: { pointLights: [{ position: [2, 2, 3], intensity: 5 }] } }]);
+  assert.equal(scene.revision, 2);
+  assert.deepEqual(scene.exportRecipe().camera.eye, [3, 3, 9]);
+});
+
 test('an imported asset scene cannot hold a lock, so no lock goes unenforced there', async () => {
   const asset = await parseGltf(carAsset());
   try {
