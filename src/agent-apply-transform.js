@@ -263,7 +263,7 @@ export function setNodeOrigin(candidate, operation, generatePositions) {
 const DIMENSION_AXES = Object.freeze(['width', 'height', 'depth']);
 
 function worldMatrixOfNode(candidate, node) {
-  const local = mat4.fromRotationTranslationScale(mat4.create(), node.rotation ?? [0, 0, 0, 1], node.translation ?? [0, 0, 0], node.scale ?? [1, 1, 1]);
+  const local = mat4.fromRotationTranslationScale(mat4.create(), readTransform(node).rotation, node.translation ?? [0, 0, 0], node.scale ?? [1, 1, 1]);
   const parent = candidate.nodes.find(candidateNode => candidateNode.id === node.parent);
   return parent ? mat4.multiply(local, worldMatrixOfNode(candidate, parent), local) : local;
 }

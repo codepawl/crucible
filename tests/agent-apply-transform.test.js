@@ -458,3 +458,37 @@ test('set-dimensions is described in the scene_apply report', () => {
   const { results } = describeApplication(before, scene.exportRecipe(), operations);
   assert.equal(results[0].changed, 'sized crate to 120 x 80 x 40 mm');
 });
+
+test('set-dimensions after a non-unit rotation in the same batch measures like separate calls', () => {
+  const doubledQuarterTurn = QUARTER_TURN_ABOUT_Z.map(component => component * 2);
+  const together = crateScene();
+  const apart = crateScene();
+  change(together, [{ type: 'set-node', id: 'rig', rotation: doubledQuarterTurn }, { type: 'set-dimensions', node: 'crate', size: [0.5, 0.4, 0.3] }]);
+  change(apart, [{ type: 'set-node', id: 'rig', rotation: doubledQuarterTurn }]);
+  change(apart, [{ type: 'set-dimensions', node: 'crate', size: [0.5, 0.4, 0.3] }]);
+  assert.deepEqual(together.exportRecipe().nodes[1].scale, apart.exportRecipe().nodes[1].scale);
+  assertSize(measuredSize(together), [0.5, 0.4, 0.3]);
+});
+
+test('the report does not call a set-node that undoes set-dimensions a no-op', () => {
+  const scene = createAgentScene(recipeOf({ geometries: [{ id: 'unit', type: 'box', bevel: 0 }], nodes: [{ id: 'unit', geometry: 'unit' }] }));
+  const before = scene.exportRecipe();
+  const operations = [{ type: 'set-dimensions', node: 'unit', width: 2 }, { type: 'set-node', id: 'unit', scale: [1, 1, 1] }];
+  change(scene, operations);
+  const { results } = describeApplication(before, scene.exportRecipe(), operations);
+  assert.equal(results[1].warning, undefined);
+  assertSize(measuredSize(scene, 'unit'), [1, 1, 1]);
+});
+
+test('set-dimensions sizes a mesh displaced by a material graph height', () => {
+  const ramp = { id: 'ramp', tag: 'surface', pattern: { type: 'graph', mapping: 'uv', resolution: 256, graph: { height: { gradient: { type: 'v' } } } } };
+  const scene = createAgentScene({
+    format: 'crucible.scene', schemaVersion: 1,
+    geometries: [{ id: 'ground', type: 'mesh', base: { type: 'plane', segments: 2 }, edits: [{ op: 'subdivide', levels: 1 }, { op: 'displace', source: { material: 'ramp' }, strength: 1, midlevel: 0, direction: 'z' }] }],
+    materials: [ramp],
+    nodes: [{ id: 'ground', geometry: 'ground', material: 'ramp' }],
+  });
+  const [, , depth] = measuredSize(scene, 'ground');
+  change(scene, [{ type: 'set-dimensions', node: 'ground', depth: depth * 2 }]);
+  assertSize(measuredSize(scene, 'ground').slice(2), [depth * 2]);
+});

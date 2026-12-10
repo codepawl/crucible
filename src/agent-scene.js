@@ -1099,7 +1099,7 @@ function generateOperationGeometry(candidate, geometryId, limits) {
     throw invalidField('node', geometryId, `a node whose geometry exists; add the geometry ${geometryId} first`);
   }
   geometryEstimate(definition, { definitions, chain: [] });
-  return generateGeometry(definition, Math.min(limits.maxVertices, 1_000_000), { definitions, chain: [] });
+  return generateGeometry(definition, Math.min(limits.maxVertices, 1_000_000), { definitions, chain: [], heightSources: heightSourcesOf(candidate) });
 }
 
 function compile(recipe, geometries, localBounds, limits) {

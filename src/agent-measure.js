@@ -112,7 +112,7 @@ function disjointTriangleDistance(first, second, scratchPoint) {
 
 // Closest approach of two triangle hierarchies: pairs of boxes farther apart than the best distance so far are dropped, so
 // the work follows the gap and not the triangle count. `exact` is false when MAXIMUM_TRIANGLE_PAIRS ran out first.
-function meshGap(first, second) {
+export function meshGap(first, second) {
   const firstHierarchy = buildTriangleBvh(first.positions, first.indices);
   const secondHierarchy = buildTriangleBvh(second.positions, second.indices);
   const firstTriangle = new Float64Array(9);
@@ -132,7 +132,7 @@ function meshGap(first, second) {
       for (let firstSlot = firstHierarchy.rangeStart[firstNode]; firstSlot < firstEnd; firstSlot++) {
         readTriangle(first.positions, first.indices, firstHierarchy.triangleOrder[firstSlot], firstTriangle);
         for (let secondSlot = secondHierarchy.rangeStart[secondNode]; secondSlot < secondEnd; secondSlot++) {
-          if (pairsTested++ >= MAXIMUM_TRIANGLE_PAIRS) return { gap: best, exact: false };
+          if (pairsTested++ >= MAXIMUM_TRIANGLE_PAIRS) return { gap: best, exact: false, pairsTested };
           readTriangle(second.positions, second.indices, secondHierarchy.triangleOrder[secondSlot], secondTriangle);
           if (lowerBound === 0 && trianglesIntersect(firstTriangle, secondTriangle)) return { gap: 0, exact: true };
           best = Math.min(best, disjointTriangleDistance(firstTriangle, secondTriangle, scratchPoint));
@@ -147,7 +147,7 @@ function meshGap(first, second) {
     const bounded = children.map(([one, other]) => [one, other, boxDistance(firstHierarchy.nodeBounds, one * 6, secondHierarchy.nodeBounds, other * 6)]);
     stack.push(...bounded.sort((left, right) => right[2] - left[2]));
   }
-  return { gap: best, exact: true };
+  return { gap: best, exact: true, pairsTested };
 }
 
 // `exact` is false only when a very large pair of parts used up the triangle pair budget, so the gap may read high.
