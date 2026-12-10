@@ -163,7 +163,7 @@ export const MAX_FIELD_WORK = 8_000_000;
 export const FIELD_ATTRIBUTES = /* @__PURE__ */ Object.freeze(['position', 'normal', 'index', 'tag', 'group', 'attribute']);
 export const FIELD_OPERATOR_NAMES = /* @__PURE__ */ Object.freeze([
   'add', 'mul', 'min', 'max', 'sub', 'div', 'mod', 'pow', 'atan2', 'clamp', 'mix', 'smoothstep',
-  'neg', 'abs', 'sqrt', 'sin', 'cos', 'floor', 'ceil', 'round', 'fract', 'sign', 'saturate',
+  'neg', 'abs', 'sqrt', 'sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'exp', 'log', 'snap', 'wrap', 'pingpong', 'mapRange', 'floor', 'ceil', 'round', 'fract', 'sign', 'saturate',
   'lt', 'lte', 'gt', 'gte', 'eq', 'and', 'or', 'not', 'if',
   'vec', 'dot', 'cross', 'distance', 'length', 'normalize', 'x', 'y', 'z',
   'rotate', 'align', 'transform',

@@ -1,5 +1,5 @@
 import { MAX_FIELD_ELEMENTS, registerFieldSource } from './mesh-fields.js';
-import { compileNode, constantScalar, isPlainObject, scalarValue } from './expression.js';
+import { compileNode, constantScalar, isPlainObject, nameFailingElement, scalarValue } from './expression.js';
 import { faceNormals } from './mesh-normals.js';
 
 // Field inputs that read the shape of the mesh, and field operators that need every element at once. Both are
@@ -12,13 +12,13 @@ import { faceNormals } from './mesh-normals.js';
 //   { "island": {} }                                     index of the connected piece, counted by first vertex
 //   { "neighbors": { "read": "edges" | "faces" } }       how many edges or faces touch the element
 //   { "accumulate": { "value", "group" } }               running total in index order, restarted for each group
-//   { "statistic": { "value", "mode", "group" } }        min, max, mean, sum or range over all elements or a group
+//   { "statistic": { "value", "mode", "group" } }        min, max, mean, sum, range, variance (population) or median over all elements or a group
 //   { "blur": { "value", "iterations", "weight" } }      mix a value with the mean of its neighbours
 //   { "sampleIndex": { "value", "index" } }              the value of the element another expression names
 //   { "rank": { "value", "descending" } }                position of the element when sorted by the value
 
 const MAX_BLUR_ITERATIONS = 32;
-const STATISTIC_MODES = Object.freeze(['min', 'max', 'mean', 'sum', 'range']);
+const STATISTIC_MODES = Object.freeze(['min', 'max', 'mean', 'sum', 'range', 'variance', 'median']);
 const NEIGHBOR_READS = Object.freeze(['edges', 'faces']);
 
 function fieldError(message) {
@@ -256,7 +256,12 @@ function evaluateEverywhere(settings, key, state, depth, label, { optional = fal
   const count = elementCount(state.context, label);
   const values = new Float64Array(count);
   for (let index = 0; index < count; index++) {
-    const value = compiled.evaluate(index);
+    let value;
+    try {
+      value = compiled.evaluate(index);
+    } catch (error) {
+      throw nameFailingElement(error, index);
+    }
     values[index] = Number.isFinite(value) ? value : 0;
   }
   return values;
@@ -280,9 +285,23 @@ function compileAccumulate(node, state, depth) {
   return scalarValue(index => running[index]);
 }
 
+function median(sorted) {
+  const middle = sorted.length >> 1;
+  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+}
+
+// Population variance: the mean squared distance from the mean, divided by count and not by count - 1.
+function populationVariance(members, mean) {
+  let squares = 0;
+  for (const member of members) squares += (member - mean) * (member - mean);
+  return squares / members.length;
+}
+
 function summarize(mode, group) {
   if (mode === 'mean') return group.sum / group.count;
   if (mode === 'range') return group.max - group.min;
+  if (mode === 'variance') return populationVariance(group.members, group.sum / group.count);
+  if (mode === 'median') return median(Float64Array.from(group.members).sort());
   return group[mode];
 }
 
@@ -294,14 +313,16 @@ function compileStatistic(node, state, depth) {
   const keys = groupKeys(evaluateEverywhere(settings, 'group', state, depth, 'statistic', { optional: true }), values.length);
   const groups = new Map();
   for (let index = 0; index < values.length; index++) {
-    const group = groups.get(keys[index]) ?? { min: Infinity, max: -Infinity, sum: 0, count: 0 };
+    const group = groups.get(keys[index]) ?? { min: Infinity, max: -Infinity, sum: 0, count: 0, members: [] };
     group.min = Math.min(group.min, values[index]);
     group.max = Math.max(group.max, values[index]);
     group.sum += values[index];
     group.count++;
+    group.members.push(values[index]);
     groups.set(keys[index], group);
   }
-  const results = Float64Array.from(keys, key => summarize(mode, groups.get(key)));
+  const summaries = new Map([...groups].map(([key, group]) => [key, summarize(mode, group)]));
+  const results = Float64Array.from(keys, key => summaries.get(key));
   return scalarValue(index => results[index]);
 }
 
