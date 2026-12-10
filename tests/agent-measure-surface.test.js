@@ -90,13 +90,88 @@ test('an L-shaped room reports its inside floor area, in the node scale and a un
   assert.equal(measure(sceneWithLShapedRoom([1, 1, 1]), { kind: 'area', node: 'house', faces: [0] }).rooms, undefined);
 });
 
+test('an edge by two world points snaps to vertices, reports them, and the reported numbers measure the same', () => {
+  const scene = sceneWithSlab();
+  const known = measure(scene, { kind: 'edge', node: 'slab', edge: edgeAlong(scene, 0) });
+  assert.equal(known.snapDistances, undefined);
+  const [start, end] = known.positions;
+  const nudged = point => point.map(value => value + 0.01);
+  const byPoints = measure(scene, { kind: 'edge', node: 'slab', edge: [nudged(start), nudged(end)] });
+  assertClose(byPoints.length, 2);
+  assert.deepEqual(byPoints.positions, known.positions);
+  assert.equal(byPoints.vertices.length, 2);
+  assert.ok(byPoints.snapDistances.every(distance => distance > 0 && distance < 0.02), `${byPoints.snapDistances}`);
+  assertClose(measure(scene, { kind: 'edge', node: 'slab', edge: byPoints.vertices }).length, 2);
+  const far = measure(scene, { kind: 'edge', node: 'slab', edges: [[start, [100, 100, 100]], [0, 1]] });
+  assert.ok(far.edges[0].snapDistances[1] > 100);
+  assert.deepEqual(far.edges[1].snapDistances, undefined);
+  assert.equal(far.edges.length, 2);
+});
+
+function triangleNormalsOf(geometry) {
+  return Array.from({ length: geometry.indices.length / 3 }, (_, triangle) => {
+    const [first, second, third] = [0, 1, 2].map(corner => [0, 1, 2].map(axis => geometry.positions[geometry.indices[triangle * 3 + corner] * 3 + axis]));
+    const left = second.map((value, axis) => value - first[axis]);
+    const right = third.map((value, axis) => value - first[axis]);
+    const normal = [left[1] * right[2] - left[2] * right[1], left[2] * right[0] - left[0] * right[2], left[0] * right[1] - left[1] * right[0]];
+    const length = Math.hypot(...normal);
+    return { area: length / 2, up: normal[1] / length };
+  });
+}
+
+test('side +y of a box turned about y and scaled [2, 1, 3] is its 6 m2 top, with its two triangles listed', () => {
+  const turn = Math.PI / 6;
+  const scene = createAgentScene({
+    format: 'crucible.scene', schemaVersion: 1,
+    geometries: [{ id: 'box', type: 'box', bevel: 0 }],
+    materials: [{ id: 'plain', color: [0.5, 0.5, 0.5] }],
+    nodes: [{ id: 'block', geometry: 'box', material: 'plain', scale: [2, 1, 3], rotation: [0, Math.sin(turn / 2), 0, Math.cos(turn / 2)] }],
+  });
+  const top = measure(scene, { kind: 'area', node: 'block', side: '+y' });
+  assertClose(top.area, 6);
+  assert.equal(top.faces, 2);
+  assert.equal(top.triangles.length, 2);
+  assert.equal(top.side, '+y');
+  assertClose(measure(scene, { kind: 'area', node: 'block', faces: top.triangles }).area, 6);
+  assertClose(measure(scene, { kind: 'area', node: 'block', side: '-y' }).area, 6);
+});
+
+test('side on a sphere counts the cap within 45 degrees of the axis, and a long list gives only the count', () => {
+  const scene = createAgentScene({
+    format: 'crucible.scene', schemaVersion: 1,
+    geometries: [{ id: 'ball', type: 'sphere' }],
+    materials: [{ id: 'plain', color: [0.5, 0.5, 0.5] }],
+    nodes: [{ id: 'ball', geometry: 'ball', material: 'plain' }],
+  });
+  const normals = triangleNormalsOf(scene.parts[0].geometry);
+  const total = normals.reduce((sum, { area }) => sum + area, 0);
+  const expected = normals.filter(({ up }) => up >= Math.SQRT1_2 - 1e-9).reduce((sum, { area }) => sum + area, 0);
+  const cap = measure(scene, { kind: 'area', node: 'ball', side: '+y' });
+  assertClose(cap.area, expected, 1e-4);
+  assert.ok(cap.area > total / 10 && cap.area < total / 3, `${cap.area} of ${total}`);
+  assert.equal(cap.faces, normals.filter(({ up }) => up >= Math.SQRT1_2 - 1e-9).length);
+  if (cap.faces > 64) assert.equal(cap.triangles, undefined);
+});
+
+test('side with faces, a repeated triangle and a group name what to pass', () => {
+  const scene = sceneWithSlab();
+  const fails = (query, pattern) => assert.throws(() => measure(scene, query), pattern);
+  fails({ kind: 'area', node: 'slab', side: '+y', faces: [0] }, /measure\.side: .*either side or faces, not both; pass one/);
+  fails({ kind: 'area', node: 'slab', faces: [3, 5, 3] }, /measure\.faces\[2\]: got 3; expected each triangle number once; 3 is repeated/);
+  fails({ kind: 'area', node: 'slab', side: 'up' }, /measure\.side: got "up"; expected one of \+x, -x, \+y, -y, \+z, -z/);
+  for (const kind of ['edge', 'area', 'volume']) {
+    fails({ kind, node: 'rig', ...(kind === 'edge' ? { edge: [0, 1] } : {}) }, new RegExp(`${kind} needs a mesh node.*scene_inspect lists node IDs`));
+  }
+  fails({ kind: 'edge', node: 'missing', edge: [0, 1] }, /edge needs a mesh node/);
+});
+
 test('a bad edge, face or node says what failed and what to pass', () => {
   const scene = sceneWithSlab();
   const fails = (query, pattern) => assert.throws(() => measure(scene, query), pattern);
-  fails({ kind: 'edge', node: 'slab', edge: [0, 24] }, /measure\.edge\[1\]: got 24; expected a vertex index, a whole number from 0 to 23 \(this node has 24 vertices\)/);
-  fails({ kind: 'edge', node: 'slab', edges: [[0, 1], [-1, 2]] }, /measure\.edges\[1\]\[0\]: got -1; expected a vertex index, a whole number from 0 to 23/);
-  fails({ kind: 'edge', node: 'slab', edge: [0] }, /measure\.edge: got \[0\]; expected two vertex indices \[a, b\]/);
-  fails({ kind: 'edge', node: 'slab' }, /measure\.edge: got undefined; expected two vertex indices, such as/);
+  fails({ kind: 'edge', node: 'slab', edge: [0, 24] }, /measure\.edge\[1\]: got 24; expected a vertex number, a whole number from 0 to 23 \(this node has 24 vertices\)/);
+  fails({ kind: 'edge', node: 'slab', edges: [[0, 1], [-1, 2]] }, /measure\.edges\[1\]\[0\]: got -1; expected a vertex number, a whole number from 0 to 23/);
+  fails({ kind: 'edge', node: 'slab', edge: [0] }, /measure\.edge: got \[0\]; expected two ends \[a, b\]/);
+  fails({ kind: 'edge', node: 'slab' }, /measure\.edge: got undefined; expected two ends, each a vertex number or a world point, such as/);
   fails({ kind: 'edge', node: 'slab', edge: [0, 1], edges: [[0, 1]] }, /measure\.edges: .*either edge: \[a, b\] or edges/);
   fails({ kind: 'edge', node: 'slab', edges: Array.from({ length: 1001 }, () => [0, 1]) }, /measure\.edges: got "1001 edges"; expected a list of 1 to 1000 edges/);
   fails({ kind: 'area', node: 'slab', faces: [12] }, /measure\.faces\[0\]: got 12; expected a triangle number, a whole number from 0 to 11 \(this node has 12 triangles\)/);
