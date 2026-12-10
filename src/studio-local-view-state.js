@@ -1,5 +1,5 @@
 // Local view of the Studio viewport (#3873): what the viewport draws and lets a person pick, apart from the scene. It is view
-// state. It never touches the recipe, the history or the dirty flag, and saving or exporting writes the whole scene. This
+// state kept per Studio. It never touches the recipe, the history or the dirty flag, and saving or exporting writes the whole scene. This
 // file holds the pure transitions and the part filter; studio-local-view.js holds the command and the bar.
 import { collectDescendantIds } from './studio-parenting.js';
 
@@ -86,19 +86,14 @@ export function partsDrawingEdges(parts, state) {
   return parts.filter(part => !partIsOutsideLocalView(state.localView, part));
 }
 
-// The one view state of the page, read by the controller (picking), the shading parts and the command.
-const pageState = { localView: null };
+/** A fresh view state for one Studio: its controller holds it, so two Studios on a page never share a local view. */
+export const createViewState = () => ({ localView: null });
 
-export const viewStateOfPage = () => pageState;
+/** The view state of a Studio that has no local view, for callers that draw scene parts with none. */
+export const NO_VIEW_STATE = Object.freeze({ localView: null });
 
-/** Sets the local view of the page. */
-export function setViewStateOfPage(change) {
-  if ('localView' in change) pageState.localView = change.localView;
-  return pageState;
-}
-
-/** `ignorePart` for picking: a part the scene marks unselectable, or one outside the local view. */
-export const isUnpickablePart = part => part.properties?.selectable === false || partIsOutsideLocalView(pageState.localView, part);
+/** `ignorePart` for picking: a part the scene marks unselectable, or one outside the local view of `state`. */
+export const isUnpickablePart = (part, state) => part.properties?.selectable === false || partIsOutsideLocalView(state.localView, part);
 
 const FRAME_MARGIN = 1.15;
 const FRAME_MINIMUM_RADIUS = 0.25;

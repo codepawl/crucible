@@ -3767,12 +3767,12 @@ export function createStudio(container, {
   }
 
   const shownShading = () => (drawingTheShot() ? 'rendered' : viewportShading.currentMode());
-  const throughPicker = createThroughPicker();
+  const throughPicker = createThroughPicker(controller.viewState);
   const readSelectedParts = createSelectedPartsReader();
   // The grid is drawn with the scene so objects hide it, but it is never part of the scene: not picked, saved or exported.
   function partsToDraw() {
     const editedParts = meshEditor?.active ? meshEditor.partsToDraw(controller.scene.parts) : controller.scene.parts;
-    const sceneParts = shadingPartsFor(editedParts, shownShading(), seeThrough);
+    const sceneParts = shadingPartsFor(editedParts, shownShading(), seeThrough, controller.viewState);
     if (!gridVisible || drawingTheShot()) {
       return sceneParts;
     }
@@ -3814,7 +3814,7 @@ export function createStudio(container, {
   }
 
   function syncRendererParts(activeRenderer) {
-    const topology = `${controller.scene.topologyRevision}|${gridVisible && !drawingTheShot()}|${meshEditor?.active ? meshEditor.viewKey : ''}|${shadingPartsKey(shownShading(), seeThrough)}`;
+    const topology = `${controller.scene.topologyRevision}|${gridVisible && !drawingTheShot()}|${meshEditor?.active ? meshEditor.viewKey : ''}|${shadingPartsKey(shownShading(), seeThrough, controller.viewState)}`;
     const revisionKey = `${controller.motionTime}|${controller.scene.motionTime}`;
     const parts = partsToDraw();
     const floor = floorForViewport(activeRenderer.groundPart, controller.viewCamera, gridVisible && !drawingTheShot(), shownShading() !== 'rendered');
@@ -3904,7 +3904,7 @@ export function createStudio(container, {
       exposure: effects.exposure,
       time: controller.motionTime,
       lines: environment.lines,
-    }), support => support.drawSceneEdges(activeRenderer, partsDrawingEdges(controller.scene.parts), readSelectedParts(controller.scene, controller.selectedNodeIds)));
+    }), support => support.drawSceneEdges(activeRenderer, partsDrawingEdges(controller.scene.parts, controller.viewState), readSelectedParts(controller.scene, controller.selectedNodeIds)));
   }
 
   // A pass that fails to compile is refused and the frame is drawn again without it, so one bad pass never pauses the picture.

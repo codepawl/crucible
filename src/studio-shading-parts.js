@@ -4,7 +4,7 @@
 
 import { collectDescendantIds } from './studio-parenting.js';
 import { ownsPart } from './studio-controller.js';
-import { isUnpickablePart as isUnselectablePart, partsDrawingEdges as edgeParts, partsForViewState, viewStateKey, viewStateOfPage } from './studio-local-view-state.js';
+import { NO_VIEW_STATE, isUnpickablePart, partsDrawingEdges as edgeParts, partsForViewState, viewStateKey } from './studio-local-view-state.js';
 import { partsForTarget } from './part-display-draw.js';
 
 /** Solid: one grey clay for every part, matte, no maps. */
@@ -37,10 +37,10 @@ const STEP_PAST_SURFACE = 1e-3;
  * The pick of the see-through view: the first click on a spot takes the nearest surface as ever, and a click again on the
  * same spot takes the next surface behind it, then wraps to the nearest. Pass it to the controller's `pickAt` as `through`.
  */
-export function createThroughPicker() {
+export function createThroughPicker(viewState = NO_VIEW_STATE) {
   let last = null;
   return (query, pickRay, pixelX, pixelY) => {
-    const ray = { ...pickRay, ignorePart: isUnselectablePart };
+    const ray = { ...pickRay, ignorePart: part => isUnpickablePart(part, viewState) };
     const nearest = query.raycast(ray);
     const sameSpot = last && Math.hypot(last.x - pixelX, last.y - pixelY) <= SAME_SPOT_PIXELS;
     let hit = nearest;
@@ -102,12 +102,12 @@ function standInFor(part, mode, seeThrough) {
 }
 
 /** The scene parts whose edges Wireframe and the wire or bounds display draw: a part outside the local view draws none. */
-export const partsDrawingEdges = parts => edgeParts(parts, viewStateOfPage());
+export const partsDrawingEdges = (parts, viewState = NO_VIEW_STATE) => edgeParts(parts, viewState);
 
 /** The key that changes when the renderer needs its parts replaced: a stand-in can change a part's alpha mode, which only a replace may do. */
-export function shadingPartsKey(mode, seeThrough) {
+export function shadingPartsKey(mode, seeThrough, viewState = NO_VIEW_STATE) {
   const drawsSeeThrough = seeThrough && mode === 'solid';
-  return `${mode}|${drawsSeeThrough}|${viewStateKey(viewStateOfPage())}`;
+  return `${mode}|${drawsSeeThrough}|${viewStateKey(viewState)}`;
 }
 
 /**
@@ -115,8 +115,8 @@ export function shadingPartsKey(mode, seeThrough) {
  * edges are drawn over the frame afterwards). Solid draws the clay in place of every material and Material keeps the
  * materials; with `seeThrough` Solid draws its clay faint. Material and Rendered ignore it (seeThroughWorksIn).
  */
-export function shadingPartsFor(parts, mode, seeThrough) {
-  return partsForViewState(partsForTarget(shadedPartsFor(parts, mode, seeThrough), mode === 'rendered' ? 'render' : 'viewport'), viewStateOfPage());
+export function shadingPartsFor(parts, mode, seeThrough, viewState = NO_VIEW_STATE) {
+  return partsForViewState(partsForTarget(shadedPartsFor(parts, mode, seeThrough), mode === 'rendered' ? 'render' : 'viewport'), viewState);
 }
 
 function shadedPartsFor(parts, mode, seeThrough) {

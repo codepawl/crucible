@@ -1,14 +1,14 @@
 import './support/load-agent-scene-modules.mjs';
 import assert from 'node:assert/strict';
-import test, { afterEach } from 'node:test';
+import test from 'node:test';
 import { createAgentScene } from '../src/agent-scene.js';
 import { createStudioController } from '../src/studio.js';
 import { DEFAULT_KEYMAP_ACTIONS } from '../src/studio-keymap.js';
 import { notifyStudioChange, notifyStudioDisposed, registerStudioKeyHandler, registeredStudioKeyHandlers } from '../src/studio-registry.js';
 import { partsDrawingEdges, shadingPartsFor, shadingPartsKey } from '../src/studio-shading-parts.js';
 import {
-  addToLocalView, enterLocalView, exitLocalView, framePoseForBounds, isUnpickablePart, localViewLabel, partIsOutsideLocalView,
-  partsForViewState, setViewStateOfPage, unionOfBounds, viewPoseOf, viewStateOfPage,
+  addToLocalView, createViewState, enterLocalView, exitLocalView, framePoseForBounds, isUnpickablePart, localViewLabel, partIsOutsideLocalView,
+  partsForViewState, unionOfBounds, viewPoseOf,
 } from '../src/studio-local-view-state.js';
 import '../src/studio-local-view.js';
 
@@ -49,8 +49,6 @@ function makeStudio() {
   const toggle = () => handlers['view.localView']({ preventDefault() {} }, {});
   return { controller, context, handlers, toggle, messages };
 }
-
-afterEach(() => setViewStateOfPage({ localView: null }));
 
 const nodes = makeRecipe().nodes;
 
@@ -123,17 +121,18 @@ test('the frame pose looks from the same direction and stands back far enough fo
 
 test('every shading mode draws nothing for a part outside the local view, Wireframe edges included', () => {
   const parts = [{ name: 'left' }, { name: 'hero' }];
-  const before = shadingPartsKey('material', false);
-  setViewStateOfPage({ localView: enterLocalView(nodes, ['hero'], viewPoseOf(CAMERA)) });
-  assert.notEqual(shadingPartsKey('material', false), before);
+  const state = createViewState();
+  const before = shadingPartsKey('material', false, state);
+  state.localView = enterLocalView(nodes, ['hero'], viewPoseOf(CAMERA));
+  assert.notEqual(shadingPartsKey('material', false, state), before);
   for (const mode of ['rendered', 'material', 'solid', 'wireframe']) {
-    const drawn = shadingPartsFor(parts, mode, false);
+    const drawn = shadingPartsFor(parts, mode, false, state);
     assert.equal(drawn[0].visible, false, `${mode} surface`);
     if (mode !== 'wireframe') assert.notEqual(drawn[1].visible, false, `${mode} keeps the chosen part`);
   }
-  assert.deepEqual(partsDrawingEdges(parts).map(part => part.name), ['hero'], 'Wireframe, wire and bounds edges');
-  setViewStateOfPage({ localView: null });
-  assert.equal(partsDrawingEdges(parts), parts);
+  assert.deepEqual(partsDrawingEdges(parts, state).map(part => part.name), ['hero'], 'Wireframe, wire and bounds edges');
+  state.localView = null;
+  assert.equal(partsDrawingEdges(parts, state), parts);
 });
 
 test('local view leaves the recipe and the history alone, frames the selection and only the selection is picked', () => {
@@ -145,11 +144,11 @@ test('local view leaves the recipe and the history alone, frames the selection a
   assert.equal(JSON.stringify(controller.exportRecipe().nodes), JSON.stringify(JSON.parse(recipeBefore).nodes));
   assert.equal(controller.canUndo, false, 'no history entry');
   assert.notEqual(JSON.stringify(controller.viewCamera.eye), cameraBefore, 'the view frames the selection');
-  assert.equal(isUnpickablePart({ name: 'left' }), true);
-  assert.equal(isUnpickablePart({ name: 'hero' }), false);
+  assert.equal(isUnpickablePart({ name: 'left' }, controller.viewState), true);
+  assert.equal(isUnpickablePart({ name: 'hero' }, controller.viewState), false);
   toggle();
   assert.equal(JSON.stringify(controller.viewCamera.eye), cameraBefore, 'the camera is back');
-  assert.equal(isUnpickablePart({ name: 'left' }), false);
+  assert.equal(isUnpickablePart({ name: 'left' }, controller.viewState), false);
   assert.equal(JSON.stringify(controller.exportRecipe()), recipeBefore, 'the whole scene saves as it was');
 });
 
@@ -167,21 +166,21 @@ test('selecting a hidden part in the Scene list takes it into the view', () => {
   const { controller, toggle } = makeStudio();
   controller.selectNode('hero');
   toggle();
-  assert.equal(isUnpickablePart({ name: 'left' }), true);
+  assert.equal(isUnpickablePart({ name: 'left' }, controller.viewState), true);
   controller.selectNode('left');
-  assert.equal(isUnpickablePart({ name: 'left' }), false);
-  assert.equal(viewStateOfPage().localView.partCount, 3);
-  assert.equal(isUnpickablePart({ name: 'right' }), true);
+  assert.equal(isUnpickablePart({ name: 'left' }, controller.viewState), false);
+  assert.equal(controller.viewState.localView.partCount, 3);
+  assert.equal(isUnpickablePart({ name: 'right' }, controller.viewState), true);
 });
 
 test('loading another scene leaves the local view, and a same-id node in it is not hidden', () => {
   const { controller, context, toggle } = makeStudio();
   controller.selectNode('hero');
   toggle();
-  assert.ok(viewStateOfPage().localView);
+  assert.ok(controller.viewState.localView);
   controller.loadRecipe(makeRecipe());
-  assert.equal(viewStateOfPage().localView, null);
-  assert.equal(isUnpickablePart({ name: 'left' }), false);
+  assert.equal(controller.viewState.localView, null);
+  assert.equal(isUnpickablePart({ name: 'left' }, controller.viewState), false);
   assert.equal(context.root.bars[0].hidden, true, 'the bar is hidden');
 });
 
@@ -191,7 +190,7 @@ test('disposing a Studio leaves the local view and removes its bar', () => {
   toggle();
   const bar = context.root.bars[0];
   notifyStudioDisposed(context);
-  assert.equal(viewStateOfPage().localView, null);
+  assert.equal(controller.viewState.localView, null);
   assert.equal(bar.removed, true);
   notifyStudioChange(context, { kind: 'load' });
 });
@@ -217,7 +216,7 @@ test('deleting a part while in local view, then leaving, works and keeps the del
   controller.deleteSelected();
   assert.ok(!controller.exportRecipe().nodes.some(node => node.id === 'hero'));
   assert.doesNotThrow(toggle);
-  assert.equal(viewStateOfPage().localView, null);
+  assert.equal(controller.viewState.localView, null);
   assert.ok(!controller.exportRecipe().nodes.some(node => node.id === 'hero'));
 });
 
@@ -226,13 +225,13 @@ test('undo and redo while in local view change the scene and not the view', () =
   controller.selectNode('hero');
   controller.updateNodesTransform(['hero'], { translation: [0, 2, 0] });
   toggle();
-  const view = viewStateOfPage().localView;
+  const view = controller.viewState.localView;
   controller.undo();
   assert.deepEqual(controller.exportRecipe().nodes.find(node => node.id === 'hero').translation, [0, 0.5, 0]);
   controller.redo();
   assert.deepEqual(controller.exportRecipe().nodes.find(node => node.id === 'hero').translation, [0, 2, 0]);
-  assert.equal(isUnpickablePart({ name: 'left' }), true);
-  assert.ok(viewStateOfPage().localView);
+  assert.equal(isUnpickablePart({ name: 'left' }, controller.viewState), true);
+  assert.ok(controller.viewState.localView);
   assert.equal(view.hiddenIds.has('left'), true);
 });
 
@@ -256,4 +255,27 @@ test('the keymap names the command once, on a key no other normal action uses', 
   for (const binding of mine.bindings) {
     assert.equal(others.some(other => (other.key ?? other.code) === (binding.key ?? binding.code) && Boolean(other.ctrl) === Boolean(binding.ctrl) && Boolean(other.alt) === Boolean(binding.alt) && other.shift === binding.shift), false);
   }
+});
+
+test('two Studios on one page keep their own local view: entering one hides nothing in the other, and closing one leaves the other', () => {
+  const first = makeStudio();
+  const second = makeStudio();
+  first.controller.selectNode('hero');
+  second.controller.selectNode('left');
+  first.toggle();
+  second.toggle();
+  assert.equal(isUnpickablePart({ name: 'left' }, first.controller.viewState), true);
+  assert.equal(isUnpickablePart({ name: 'left' }, second.controller.viewState), false);
+  assert.deepEqual(first.controller.selectAll().sort(), ['hat', 'hero']);
+  assert.deepEqual(second.controller.selectAll(), ['left']);
+  const parts = first.controller.scene.parts;
+  assert.equal(partsDrawingEdges(parts, second.controller.viewState).some(part => part.name === 'hero'), false);
+  assert.equal(partsDrawingEdges(parts, first.controller.viewState).some(part => part.name === 'left'), false);
+  notifyStudioDisposed(first.context);
+  first.controller.loadRecipe(makeRecipe());
+  assert.equal(first.controller.viewState.localView, null);
+  assert.ok(second.controller.viewState.localView, 'the other Studio keeps its view');
+  assert.equal(isUnpickablePart({ name: 'hero' }, second.controller.viewState), true);
+  second.controller.loadRecipe(makeRecipe());
+  assert.equal(second.controller.viewState.localView, null);
 });

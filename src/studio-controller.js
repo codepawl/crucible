@@ -4,7 +4,7 @@ import { createSceneBoundsCache, measureSceneBounds } from './studio-scene-bound
 import { cameraFieldOfView } from './camera.js';
 import { createAgentScene } from './agent-scene.js';
 import { createSceneQuery } from './scene-query.js';
-import { isUnpickablePart as isUnselectablePart, nodeIsOutsideLocalView, partIsOutsideLocalView, viewStateOfPage } from './studio-local-view-state.js';
+import { createViewState, isUnpickablePart, nodeIsOutsideLocalView, partIsOutsideLocalView } from './studio-local-view-state.js';
 import { cameraMatrices, convexHull, projectPointWithMatrix } from './studio-view-projection.js';
 import { WORLD_BASIS, axisInNodeFrame, planeNormalForAxis, rayAxisParameter, rayPlaneIntersection, signedAngleAround, worldBasisOf } from './studio-gizmo-geometry.js';
 import { authoredNodePose, deleteNodeKeysFromTracks, motionWithPoseKeys, moveNodeKeysInTracks, nodeKeyTimesIn, nodeTracksOf, sameVector, sampledNodePose, validatedKeyTime } from './studio-node-poses.js';
@@ -49,7 +49,6 @@ import { KEYFRAME_TIME_TOLERANCE, POSE_PROPERTIES, createPropertyKeyActions, ups
 import { createOrbitPivot } from './studio-orbit-pivot.js';
 import { axisViewCamera, axisViewHolds, axisViewLabel, enterAxisView } from './studio-axis-view.js';
 import { frameFitFor, frameGuideRect } from './studio-frame-guide.js';
-
 const AXIS_NAMES = Object.freeze(['x', 'y', 'z']);
 // The furthest a typed move may go in metres: the coordinate limit the recipe keeps for positions.
 const MAX_TYPED_TRAVEL = 1e6;
@@ -99,7 +98,6 @@ const FRAME_MINIMUM_RADIUS = 0.25;
 const MAXIMUM_ELEVATION = 1.53;
 const DEGREE_PRECISION = 100;
 const SCENE_LIGHT_FIELDS = Object.freeze({ point: 'pointLights', spot: 'spotLights', area: 'areaLights' });
-
 function assertPositiveFinite(value, label) {
   if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
     throw new RangeError(`${label} must be a positive finite number, got ${JSON.stringify(value)}.`);
@@ -387,6 +385,7 @@ export function createStudioController({
   // active id, so everything that acts on one object acts on the active one. Every write goes through commitNodeSelection.
   let selectedNodeId = null;
   let selectedNodeIds = [];
+  const viewState = createViewState();
   let selectionVersion = 0;
   const firstNodeId = currentScene.exportRecipe().nodes.find(node => node.geometry !== undefined)?.id
     ?? currentScene.exportRecipe().nodes[0]?.id
@@ -944,7 +943,7 @@ export function createStudioController({
 
   // Ids a person can select with a click or a key: hidden nodes stay out of Select all and Invert.
   function selectableNodeIds(recipe) {
-    return recipe.nodes.filter(node => node.visible !== false && node.properties?.selectable !== false && !nodeIsOutsideLocalView(viewStateOfPage().localView, node.id)).map(node => node.id);
+    return recipe.nodes.filter(node => node.visible !== false && node.properties?.selectable !== false && !nodeIsOutsideLocalView(viewState.localView, node.id)).map(node => node.id);
   }
 
   /**
@@ -1110,7 +1109,7 @@ export function createStudioController({
       throw new RangeError(`Unknown selection mode "${String(mode)}". Use one of ${SELECTION_MODES.join(', ')}.`);
     }
     const ray = screenRay(pixelX, pixelY);
-    const hit = (through ?? ((query, pixelRay) => query.raycast({ ...pixelRay, ignorePart: isUnselectablePart })))(ensureQuery(), ray, pixelX, pixelY);
+    const hit = (through ?? ((query, pixelRay) => query.raycast({ ...pixelRay, ignorePart: part => isUnpickablePart(part, viewState) })))(ensureQuery(), ray, pixelX, pixelY);
     if (!hit) {
       if (mode === 'replace') {
         commitNodeSelection([], null);
@@ -1143,7 +1142,7 @@ export function createStudioController({
     const query = ensureQuery();
     const recipe = currentScene.exportRecipe();
     return pixels.map(([pixelX, pixelY]) => {
-      const hit = query.raycast({ ...screenRay(pixelX, pixelY), ...(pickable ? { ignorePart: isUnselectablePart } : {}) });
+      const hit = query.raycast({ ...screenRay(pixelX, pixelY), ...(pickable ? { ignorePart: part => isUnpickablePart(part, viewState) } : {}) });
       if (!hit) return null;
       return { id: resolveRecipeNodeId(hit.id, recipe) ?? hit.id, partId: hit.id, point: Array.from(hit.point), normal: Array.from(hit.normal) };
     });
@@ -1461,7 +1460,7 @@ export function createStudioController({
     const snapQuery = createSceneQuery(supportParts);
     let hit = null;
     try {
-      hit = snapQuery.raycast({ ...ray, ignorePart: part => partIsOutsideLocalView(viewStateOfPage().localView, part) });
+      hit = snapQuery.raycast({ ...ray, ignorePart: part => partIsOutsideLocalView(viewState.localView, part) });
     } finally {
       snapQuery.dispose();
     }
@@ -3069,6 +3068,7 @@ export function createStudioController({
     lookThroughSceneCamera,
     get selectedNodeId() { return selectedNodeId; },
     get selectedNodeIds() { return [...selectedNodeIds]; },
+    viewState,
     selectNodes,
     selectAll,
     invertSelection,

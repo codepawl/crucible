@@ -1,6 +1,6 @@
 // Studio's Local view (#3873): a View menu toggle, its key and one bar that says what is on and takes it off.
 // It is view state held in studio-local-view-state.js. They are not in the recipe, the history or the dirty flag.
-import { addToLocalView, enterLocalView, exitLocalView, framePoseForBounds, localViewLabel, setViewStateOfPage, unionOfBounds, viewPoseOf, viewStateOfPage } from './studio-local-view-state.js';
+import { addToLocalView, enterLocalView, exitLocalView, framePoseForBounds, localViewLabel, unionOfBounds, viewPoseOf } from './studio-local-view-state.js';
 import { registerStudioInstanceHook, registerStudioMenuEntry, registerStudioStyle } from './studio-registry.js';
 
 const BAR_CLASS = 'crucible-studio-view-state';
@@ -30,22 +30,21 @@ registerStudioStyle(`
   line-height: 1.2;
 }
 .${BAR_CLASS}-group[hidden] { display: none; }
-.${BAR_CLASS}-exit {
+.crucible-studio .${BAR_CLASS}-exit {
+  min-block-size: 28px;
+  padding: var(--studio-space-4) var(--studio-space-12);
   border: 1px solid var(--studio-border);
   border-radius: var(--studio-radius-control);
-  background: transparent;
+  background: color-mix(in srgb, var(--studio-text) 10%, transparent);
   color: var(--studio-text);
-  font: inherit;
-  padding: var(--studio-space-4) var(--studio-space-8);
-  cursor: pointer;
+  font-weight: 500;
 }
-.${BAR_CLASS}-exit:hover,
-.${BAR_CLASS}-exit:focus-visible {
-  background: color-mix(in srgb, var(--studio-text) 8%, transparent);
+@media (hover: hover) {
+  .crucible-studio .${BAR_CLASS}-exit:hover { background: color-mix(in srgb, var(--studio-text) 18%, transparent); }
 }
 `);
 
-function createGroup(documentReference, name, exitLabel, onExit) {
+function createGroup(documentReference, name, exitLabel, exitKey, onExit) {
   const group = documentReference.createElement('div');
   group.className = `${BAR_CLASS}-group`;
   group.dataset.group = name;
@@ -55,6 +54,7 @@ function createGroup(documentReference, name, exitLabel, onExit) {
   exit.type = 'button';
   exit.className = `${BAR_CLASS}-exit`;
   exit.textContent = exitLabel;
+  exit.title = `${exitLabel} (${exitKey})`;
   exit.addEventListener('click', onExit);
   group.append(label, exit);
   return { group, label };
@@ -68,7 +68,7 @@ function barFor(context) {
   element.setAttribute('role', 'status');
   element.setAttribute('aria-label', 'View state');
   element.hidden = true;
-  const local = createGroup(documentReference, 'local', 'Exit local view', () => leaveLocalView(context));
+  const local = createGroup(documentReference, 'local', 'Exit local view', '/', () => leaveLocalView(context));
   element.append(local.group);
   context.root.querySelector('.crucible-studio-viewport')?.append(element);
   const bar = { element, local };
@@ -77,7 +77,7 @@ function barFor(context) {
 }
 
 function showState(context) {
-  const { localView } = viewStateOfPage();
+  const { localView } = context.controller.viewState;
   const bar = barFor(context);
   bar.local.group.hidden = !localView;
   if (localView) bar.local.label.textContent = localViewLabel(localView);
@@ -101,7 +101,7 @@ export function enterLocalViewCommand(context) {
   }
   const camera = controller.viewCamera;
   const view = enterLocalView(controller.exportRecipe().nodes, ids, viewPoseOf(camera));
-  setViewStateOfPage({ localView: view });
+  context.controller.viewState.localView = view;
   const bounds = unionOfBounds(ids.map(id => controller.nodeBounds(id)));
   if (bounds) controller.moveViewportCamera(framePoseForBounds(bounds, camera));
   else redraw(context);
@@ -110,37 +110,37 @@ export function enterLocalViewCommand(context) {
 }
 
 export function leaveLocalView(context) {
-  const view = viewStateOfPage().localView;
+  const view = context.controller.viewState.localView;
   if (!view) return;
   const { camera } = exitLocalView(view);
-  setViewStateOfPage({ localView: null });
+  context.controller.viewState.localView = null;
   context.controller.moveViewportCamera(camera);
   showState(context);
   context.announce('Left local view', undefined, 'info', { quiet: true });
 }
 
 export function toggleLocalView(context) {
-  if (viewStateOfPage().localView) leaveLocalView(context);
+  if (context.controller.viewState.localView) leaveLocalView(context);
   else enterLocalViewCommand(context);
 }
 
-registerStudioMenuEntry({ menu: 'view', kind: 'toggle', label: 'Local view', actionId: 'view.localView', icon: 'eye', order: 240, lockInShot: true, isOn: () => Boolean(viewStateOfPage().localView), onChoose: toggleLocalView });
+registerStudioMenuEntry({ menu: 'view', kind: 'toggle', label: 'Local view', actionId: 'view.localView', icon: 'eye', order: 240, lockInShot: true, isOn: context => Boolean(context.controller.viewState.localView), onChoose: toggleLocalView });
 
 /** Drops the local view without moving the camera, for a scene that was just loaded or a Studio that is closing. */
 export function resetLocalView(context) {
-  if (!viewStateOfPage().localView) return;
-  setViewStateOfPage({ localView: null });
+  if (!context.controller.viewState.localView) return;
+  context.controller.viewState.localView = null;
   showState(context);
   redraw(context);
 }
 
 // A part picked in the Scene list that the view hides joins the view, so what is selected is always what is shown.
 function joinSelectedParts(context) {
-  const view = viewStateOfPage().localView;
+  const view = context.controller.viewState.localView;
   if (!view) return;
   const next = addToLocalView(view, context.controller.exportRecipe().nodes, selectedIds(context.controller));
   if (next === view) return;
-  setViewStateOfPage({ localView: next });
+  context.controller.viewState.localView = next;
   showState(context);
   redraw(context);
 }
