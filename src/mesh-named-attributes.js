@@ -13,6 +13,19 @@ export const NAMED_ATTRIBUTE_TYPES = Object.freeze(['number', 'vector']);
 const MAX_STORED_MAGNITUDE = 3e38;
 const NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,47}$/;
 
+/** The values of an attribute of any domain by name, moved onto `domain` and given as numbers (or vectors for width 3). */
+export function readAttributeOnDomain(mesh, name, width, domain, sourceDomain) {
+  if (!attributeReader) throw new RangeError(`Unknown attribute ${name}. Reading attributes of other domains needs the mesh module: it loads with any mesh edit.`);
+  return attributeReader(mesh, name, width, domain, sourceDomain);
+}
+
+let attributeReader = null;
+
+/** mesh-attributes.js registers how a field reads data on any domain; a bundle that never loads it keeps only the point reads below. */
+export function registerAttributeReader(read) {
+  attributeReader = read;
+}
+
 export function isValidAttributeName(name) {
   return typeof name === 'string' && NAME_PATTERN.test(name);
 }
@@ -38,8 +51,9 @@ export function normalizeStoreAttributeEdit(edit, normalized, index, checkedFiel
  * The values of a named attribute for each point (or the average over the corners of each face), as a Float64Array of
  * `width` numbers per element. A name that does not exist, or one stored with the other type, throws and says what to do.
  */
-export function readNamedAttribute(mesh, name, width, isPoint) {
-  const attribute = mesh.attributes.point[NAMED_ATTRIBUTE_PREFIX + name];
+export function readNamedAttribute(mesh, name, width, isPoint, sourceDomain) {
+  const attribute = sourceDomain ? undefined : mesh.attributes.point[NAMED_ATTRIBUTE_PREFIX + name];
+  if (!attribute && attributeReader) return attributeReader(mesh, name, width, isPoint ? 'point' : 'face', sourceDomain);
   if (!attribute) {
     throw new RangeError(`Unknown attribute ${name}. Known attributes: ${namedAttributeNames(mesh).join(', ') || 'none'}. Make one with a store_attribute edit before this one.`);
   }
