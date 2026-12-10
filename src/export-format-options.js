@@ -18,6 +18,12 @@ export const MESH_EXPORT_FORMATS = Object.freeze({
   '3mf': Object.freeze({ extension: '3mf', mimeType: 'model/3mf', write: parts => export3mf(parts) }),
 });
 
+/** The unit a mesh export writes when the caller names none: the recipe's `output.units`, else metres. 3MF is always millimetres. */
+export function defaultMeshExportUnit(format, recipe) {
+  if (format === '3mf') return 'mm';
+  return recipe?.output?.units ?? 'm';
+}
+
 /** Validates the format options of one export request and returns `{ format, unit, up, nodes }`; unit and up are set for the mesh formats only. */
 export function checkExportFormatOptions({ format = 'glb', unit, up, nodes, clip, maxTextureSize } = {}) {
   if (format === 'glb') {
