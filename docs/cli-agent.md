@@ -151,6 +151,16 @@ After each mutating tool succeeds, the CLI exports the recipe and writes it atom
 Your scene file stays valid JSON even if a later turn fails or hits `--max-turns`.
 During long multi-turn runs, older base64 preview images in message history are replaced with compact text placeholders beyond `--max-images` so context usage stays bounded, and optional `--render`, `--export-glb`, or `--export-web` outputs are written after the agent completes.
 
+## Running out of turns
+
+A run ends with a saved scene and a short summary instead of stopping mid-edit.
+When about 20 percent of `--max-turns` is left (at least 1 turn, at most 8), the agent adds one short notice to the next model request.
+It says how many turns remain and asks the model to finish the current edit, save the scene and summarize what is done and what is left.
+With `--max-turns 10` the notice goes out with turn 9. It is added after the previous results and never rewrites earlier messages, so the request cache stays valid, and it works the same on the Anthropic and OpenAI routes. A run that ends before that turn sends exactly the requests it sent before.
+The threshold is `WRAP_UP_TURN_FRACTION` in `bin/crucible-agent-wrap-up.mjs`. There is no total time limit to count: `--timeout` bounds one model request.
+
+If the run still reaches `--max-turns`, it exits with code 1 and prints that it stopped at the limit, where the scene was saved (`--out`), and how to continue: run again with a higher `--max-turns` (up to 60) and the same `--session <file.json>`.
+
 ## Streaming & Studio event bridge (`--events`)
 
 Interactive runs and `--events` runs stream tokens over Server-Sent Events (SSE) on both Anthropic Messages and OpenAI Chat Completions routes, falling back cleanly if an endpoint replies with plain JSON (pass `--no-stream` to opt out). Passing `--events` prints one JSON line per event matching Studio's `crucibleShell.agentChat` contract:

@@ -1,0 +1,3 @@
+- scene:agent-scene+lazy: the edge and face-corner field reads live in the lazy mesh module (about 2.3 KB gzip), so agents can write edge and corner expressions.
+- scene:agent-scene: 71 bytes gzip for the hook that lets the lazy module add edge and corner reads, plus five input names.
+- goal:agent-scene: the core growth is the 71 byte hook; the code itself sits in the lazy mesh module.

@@ -86,7 +86,7 @@ function dimensionsText(operation) {
 }
 
 // Applies one operation to the working copy and says what it changed. Fields it cannot judge count as changed.
-function describeOperation(working, operation, maxText) {
+function describeOperation(working, operation, maxText, after) {
   const { type } = operation;
   const add = /^add-(node|material|geometry)$/.exec(type);
   if (add) {
@@ -135,7 +135,7 @@ function describeOperation(working, operation, maxText) {
     else working[name] = structuredClone(next);
     return { changed: operation[name] === null ? `cleared ${name}` : `set ${name}` };
   }
-  if (type === 'operator') return { changed: operatorRunner.run?.(working, operation).summary ?? `ran operator ${operation.name}` };
+  if (type === 'operator') return { changed: operatorRunner.run?.(working, operation, { reportAgainst: after }).summary ?? `ran operator ${operation.name}` };
   if (type === 'fracture-node') {
     return { changed: `fractured ${operation.node} into ${operation.cells} pieces with glue` };
   }
@@ -192,7 +192,7 @@ export function describeApplication(before, after, operations, limits = APPLY_RE
   const working = structuredClone(before);
   for (const collection of Object.values(COLLECTIONS)) working[collection] ??= [];
   const entries = operations.map((operation, index) => {
-    const outcome = describeOperation(working, operation, limits.maxText);
+    const outcome = describeOperation(working, operation, limits.maxText, after);
     const target = targetOf(operation);
     return { i: index, op: operation.type, ...(target === undefined ? {} : { target }), ...outcome };
   });

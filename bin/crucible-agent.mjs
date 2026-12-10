@@ -34,6 +34,7 @@ import {
   resolveAgentToolSelection,
   writeJsonAtomically,
 } from './crucible-mcp-client.mjs';
+import { buildTurnLimitMessage, buildWrapUpNotice, shouldSendWrapUpNotice } from './crucible-agent-wrap-up.mjs';
 import packageMetadata from '../package.json' with { type: 'json' };
 
 export const DEFAULT_MODEL_ALIAS = DEFAULT_MANAGED_MODEL_ALIAS;
@@ -1057,13 +1058,22 @@ export async function runAgentSession(options, {
         });
       }
 
+      // Appended to the message about to be sent, so earlier messages and the cached prefix stay as they were.
+      if (shouldSendWrapUpNotice({ turnIndex: turn + 1, maxTurns: options.maxTurns })) {
+        toolResultBlocks.push({ type: 'text', text: buildWrapUpNotice({ turnIndex: turn + 1, maxTurns: options.maxTurns }) });
+      }
       messages.push({ role: 'user', content: toolResultBlocks });
 
       if (turn === options.maxTurns - 1) {
         // The scene file already holds this run's edits; keep the conversation too, so --session can continue it.
         await saveSession();
-        const resumeHint = options.sessionPath ? ` with --session ${options.sessionPath}` : '';
-        throw new Error(`Stopped after reaching --max-turns (${options.maxTurns}). Pass a higher --max-turns up to ${MAX_ALLOWED_TURNS} to continue${resumeHint}.`);
+        throw new Error(buildTurnLimitMessage({
+          maxTurns: options.maxTurns,
+          maxAllowedTurns: MAX_ALLOWED_TURNS,
+          recipeUpdated,
+          outPath: options.outPath,
+          sessionPath: options.sessionPath,
+        }));
       }
     }
 

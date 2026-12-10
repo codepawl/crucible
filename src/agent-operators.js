@@ -1,5 +1,6 @@
 import { invalidField } from './field-error.js';
 import { operatorRunner } from './agent-apply-report.js';
+import { ALIGN_OPERATORS } from './agent-align.js';
 import { PURGEABLE_COLLECTIONS, findUnusedEntries, removeEntries } from './recipe-unused-entries.js';
 
 // One-shot scene operators behind the single scene_apply operation `{ "type": "operator", "name": ..., ...fields }`.
@@ -35,6 +36,7 @@ const OPERATORS = new Map([
     describe: 'removes the materials and geometries that no node or other entry names (preview: true lists them and removes nothing); keeps everything referenced',
     run: purgeUnused,
   }],
+  ...Object.entries(ALIGN_OPERATORS),
 ]);
 
 export const OPERATOR_NAMES = Object.freeze([...OPERATORS.keys()]);
@@ -67,12 +69,13 @@ function operatorFields(operation, operator) {
  * Runs one `{ type: 'operator', name, ...fields }` operation on a candidate recipe.
  * @param {object} recipe The candidate recipe scene_apply edits; changed in place.
  * @param {object} operation The operation as the caller sent it.
- * @param {{ removedMaterials?: Set<string> }} [context] Sets the caller fills with what was removed, so it can release them.
+ * @param {{ removedMaterials?: Set<string>, sourceGeometry?: Function, reportAgainst?: object }} [context] removedMaterials is filled with what was removed so the caller can release them; sourceGeometry(geometryId) generates a geometry for operators that measure; reportAgainst is the finished recipe when the apply report replays an operator.
  * @returns {{ summary: string }}
  */
 export function runOperator(recipe, operation, context = {}) {
   const operator = operatorOf(operation);
-  return operator.run(recipe, operatorFields(operation, operator), context);
+  const fields = operatorFields(operation, operator);
+  return context.reportAgainst && operator.report ? operator.report(recipe, fields, context.reportAgainst) : operator.run(recipe, fields, context);
 }
 
 operatorRunner.run = runOperator;

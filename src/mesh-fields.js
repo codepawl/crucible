@@ -347,9 +347,17 @@ function finiteValues(source, count, width) {
 // ---------------------------------------------------------------------------------------------------------------
 // Contexts: the elements an expression runs over.
 
-/** A mesh domain: "point" (one element per vertex) or "face" (one per face). Face values average from points and back. */
+// Domains other modules supply (field-domains.js registers edge and corner), so a bundle that never uses one does not carry its code.
+const DOMAIN_CONTEXTS = new Map();
+
+export function registerFieldDomain(name, build) {
+  DOMAIN_CONTEXTS.set(name, build);
+}
+
+/** A mesh domain: "point" (one element per vertex) or "face" (one per face), plus the registered "edge" and "corner". Face values average from points and back. */
 export function meshFieldContext(mesh, domain, loadSurface) {
-  if (domain !== 'point' && domain !== 'face') throw fieldError('domain must be point or face.');
+  if (DOMAIN_CONTEXTS.has(domain)) return DOMAIN_CONTEXTS.get(domain)(mesh, loadSurface);
+  if (domain !== 'point' && domain !== 'face') throw fieldError('domain must be one of point, face, edge, corner.');
   const isPoint = domain === 'point';
   const cache = {};
   return {

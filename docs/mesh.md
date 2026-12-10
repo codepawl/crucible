@@ -399,6 +399,54 @@ elements). Numbers stay within 1e6, noise scale within 1000 and octaves within 4
 point attribute as the face centre or the face normal, and over points reads a tag as the mean of the faces around
 the point.
 
+### Edges and face corners
+
+A field can read the edges and the face corners of a mesh, so "bevel weight by edge length" and "colour by corner angle"
+are one expression. `{ "onDomain": { "domain": "point" | "edge" | "face" | "corner", "value": expression } }` runs `value`
+over every element of that domain, then moves the result to the domain the edit works on. An edge is one of the mesh's
+edges in stored order, and a corner is one face corner in stored order. Every move is one pass over the mesh, and the
+topology is built once per mesh.
+
+| From | To | Rule |
+| --- | --- | --- |
+| point | edge | mean of the two ends |
+| edge | point | mean of the edges that meet there |
+| point | corner | copy |
+| corner | point | mean of the corners at the point |
+| face | corner | copy |
+| corner | face | mean of the corners of the face |
+| face | edge | mean of the faces around the edge |
+| edge | face | mean of the edges of the face |
+| edge | corner | copy: the edge from that corner to the next corner of its face |
+| corner | edge | mean of the corners whose edge it is |
+| point, face | face, point | mean over the corners that join them |
+
+An element nothing touches reads 0. Inside an edge or corner expression, `position` is the edge midpoint or the corner's
+point, `normal` is the mean of the face normals around an edge (unit length) or the face normal at a corner, and `index` counts
+edges or corners. Vertex groups, named attributes and tags convert by the table. `statistic`, `accumulate`, `rank`
+and `sampleIndex` work on every domain; `blur` works on points and faces only.
+
+Topology reads, over every element of the domain you are in:
+
+| Read | Edge | Point | Face | Corner |
+| --- | --- | --- | --- | --- |
+| `{ "edgeLength": {} }` | length | mean of the edges there | mean of its edges | its edge |
+| `{ "isBoundary": {} }` | 1 when the edge has exactly one face | 1 when an edge there does | 1 when an edge of the face does | its edge |
+| `{ "edgeAngle": {} }` | angle between its two faces in radians, 0 on a border or where it has no pair of faces | sharpest edge there | sharpest edge of the face | its face |
+| `{ "neighbors": { "read": "faces" } }` | faces on the edge: 0, 1, 2 or more | faces around the point | faces that share an edge | its face |
+| `{ "neighbors": { "read": "edges" } }` | edges that share an end | valence | side count | its face |
+| `{ "cornerAngle": {} }` | not defined | mean of its corners | mean of its corners | interior angle in radians, 0 to 2 pi, above pi where the face bends inward |
+| `{ "cornerIndex": {} }` | not defined | not defined | not defined | position inside its face, from 0 |
+
+These cover valence (`neighbors` read `edges` over points), a point's face count (read `faces`), a face's side count
+(read `edges` over faces) and its neighbour count (read `faces` over faces); there is no second name for them.
+An input used on a domain it does not define is refused with the inputs that domain has, and a wrong `domain` is refused with the four valid names.
+
+Limit: edit results are still written to points or faces. `store_attribute`, `vertex_group`, `vertex_color` and the other
+edits cannot store an attribute on edges or corners yet, so an edge or corner expression is used through `onDomain`, which moves
+it to a point or face. For example, `{ "onDomain": { "domain": "edge", "value": { "edgeLength": {} } } }` as a `store_attribute` value stores
+the mean length of the edges at each point.
+
 Uses:
 
 - `{ "field": expression }` is a selection rule for any face edit: the faces where the expression is not 0.
