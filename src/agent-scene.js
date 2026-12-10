@@ -1099,7 +1099,7 @@ function generateOperationGeometry(candidate, geometryId, limits) {
     throw invalidField('node', geometryId, `a node whose geometry exists; add the geometry ${geometryId} first`);
   }
   geometryEstimate(definition, { definitions, chain: [] });
-  return generateGeometry(definition, Math.min(limits.maxVertices, 1_000_000), { definitions, chain: [] });
+  return generateGeometry(definition, Math.min(limits.maxVertices, 1_000_000), { definitions, chain: [], heightSources: heightSourcesOf(candidate) });
 }
 
 function compile(recipe, geometries, localBounds, limits) {
@@ -2844,12 +2844,8 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
           agentSceneModule('settle').applySettle(candidate, operation);
           continue;
         }
-        if (operation.type === 'apply-transform') {
-          agentSceneModule('applyTransform').applyNodeTransform(candidate, operation);
-          continue;
-        }
-        if (operation.type === 'set-origin') {
-          agentSceneModule('applyTransform').setNodeOrigin(candidate, operation, (recipe, geometryId) => generateOperationGeometry(recipe, geometryId, limits).positions);
+        if (operation.type === 'apply-transform' || operation.type === 'set-origin' || operation.type === 'set-dimensions') {
+          agentSceneModule('applyTransform').applyTransformOperation(candidate, operation, sourceGeometry);
           continue;
         }
         if (operation.type === 'edit-mesh') {

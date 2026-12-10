@@ -5,9 +5,10 @@ import { createMeshQueryIndex } from './mesh-query.js';
 import { buildTriangleBvh } from './triangle-bvh.js';
 import { closestPointOnTriangle, readTriangle, trianglesIntersect } from './triangle-math.js';
 import { invalidField } from './field-error.js';
+import { MEASURE_UNITS, columnLength, localBounds, orientedSize } from './oriented-size.js';
 
 export const MEASURE_KINDS = ['distance', 'angle', 'size'];
-export const MEASURE_UNITS = Object.freeze({ m: 1, cm: 100, mm: 1000, in: 1 / 0.0254, ft: 1 / 0.3048 });
+export { MEASURE_UNITS };
 
 const MEASURE_FIELDS = Object.freeze({ distance: ['kind', 'unit', 'from', 'to'], angle: ['kind', 'points'], size: ['kind', 'unit', 'node'] });
 const MAXIMUM_TRIANGLE_PAIRS = 2_000_000;
@@ -38,22 +39,6 @@ function drawnNode(scene, id, path, pointAllowed = false) {
 
 function transformPoint(matrix, x, y, z) {
   return [0, 1, 2].map(axis => matrix[axis] * x + matrix[4 + axis] * y + matrix[8 + axis] * z + matrix[12 + axis]);
-}
-
-function localBounds(positions) {
-  const min = [Infinity, Infinity, Infinity];
-  const max = [-Infinity, -Infinity, -Infinity];
-  for (let offset = 0; offset < positions.length; offset += 3) {
-    for (let axis = 0; axis < 3; axis++) {
-      min[axis] = Math.min(min[axis], positions[offset + axis]);
-      max[axis] = Math.max(max[axis], positions[offset + axis]);
-    }
-  }
-  return { min, max };
-}
-
-function columnLength(matrix, column) {
-  return Math.hypot(matrix[column * 4], matrix[column * 4 + 1], matrix[column * 4 + 2]);
 }
 
 function nodeCentre({ geometry, worldMatrix }) {
@@ -127,7 +112,7 @@ function disjointTriangleDistance(first, second, scratchPoint) {
 
 // Closest approach of two triangle hierarchies: pairs of boxes farther apart than the best distance so far are dropped, so
 // the work follows the gap and not the triangle count. `exact` is false when MAXIMUM_TRIANGLE_PAIRS ran out first.
-function meshGap(first, second) {
+export function meshGap(first, second) {
   const firstHierarchy = buildTriangleBvh(first.positions, first.indices);
   const secondHierarchy = buildTriangleBvh(second.positions, second.indices);
   const firstTriangle = new Float64Array(9);
@@ -147,7 +132,7 @@ function meshGap(first, second) {
       for (let firstSlot = firstHierarchy.rangeStart[firstNode]; firstSlot < firstEnd; firstSlot++) {
         readTriangle(first.positions, first.indices, firstHierarchy.triangleOrder[firstSlot], firstTriangle);
         for (let secondSlot = secondHierarchy.rangeStart[secondNode]; secondSlot < secondEnd; secondSlot++) {
-          if (pairsTested++ >= MAXIMUM_TRIANGLE_PAIRS) return { gap: best, exact: false };
+          if (pairsTested++ >= MAXIMUM_TRIANGLE_PAIRS) return { gap: best, exact: false, pairsTested };
           readTriangle(second.positions, second.indices, secondHierarchy.triangleOrder[secondSlot], secondTriangle);
           if (lowerBound === 0 && trianglesIntersect(firstTriangle, secondTriangle)) return { gap: 0, exact: true };
           best = Math.min(best, disjointTriangleDistance(firstTriangle, secondTriangle, scratchPoint));
@@ -162,7 +147,7 @@ function meshGap(first, second) {
     const bounded = children.map(([one, other]) => [one, other, boxDistance(firstHierarchy.nodeBounds, one * 6, secondHierarchy.nodeBounds, other * 6)]);
     stack.push(...bounded.sort((left, right) => right[2] - left[2]));
   }
-  return { gap: best, exact: true };
+  return { gap: best, exact: true, pairsTested };
 }
 
 // `exact` is false only when a very large pair of parts used up the triangle pair budget, so the gap may read high.
@@ -214,8 +199,7 @@ function angleAnswer(scene, query) {
 
 function sizeAnswer(scene, query) {
   const { geometry, worldMatrix } = drawnNode(scene, query.node, 'measure.node');
-  const { min, max } = localBounds(geometry.positions);
-  const [width, height, depth] = [0, 1, 2].map(axis => (max[axis] - min[axis]) * columnLength(worldMatrix, axis));
+  const [width, height, depth] = orientedSize(geometry.positions, worldMatrix);
   const axes = [0, 1, 2].map(axis => roundedVector([0, 1, 2].map(row => worldMatrix[axis * 4 + row] / (columnLength(worldMatrix, axis) || 1))));
   return {
     kind: 'size', unit: 'm', width: rounded(width), height: rounded(height), depth: rounded(depth),

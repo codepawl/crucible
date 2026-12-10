@@ -2,7 +2,7 @@ import './support/load-agent-scene-modules.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createAgentScene } from '../src/agent-scene.js';
-import { measureQuery } from '../src/agent-measure.js';
+import { measureQuery, meshGap } from '../src/agent-measure.js';
 
 const QUARTER_TURN_ABOUT_Z = [0, 0, Math.sin(Math.PI / 4), Math.cos(Math.PI / 4)];
 
@@ -126,6 +126,20 @@ test('two dense spheres are measured exactly within the triangle pair budget', (
   const answer = scene.inspect({ measure: { kind: 'distance', from: 'near', to: 'far' } }).measure;
   assert.equal(answer.gapExact, true);
   assert.ok(Math.abs(answer.surfaceGap - 1.5) < 1e-3, `${answer.surfaceGap}`);
+});
+
+test('the bounding box hierarchy tests few triangle pairs for two dense spheres', () => {
+  const scene = createAgentScene({
+    format: 'crucible.scene', schemaVersion: 1,
+    geometries: [{ id: 'ball', type: 'sphere', segments: 300, rings: 300 }],
+    materials: [{ id: 'plain', color: [0.5, 0.5, 0.5] }],
+    nodes: [{ id: 'near', geometry: 'ball', material: 'plain' }],
+  });
+  const { positions, indices } = scene.parts[0].geometry;
+  const shifted = positions.map((value, index) => (index % 3 === 0 ? value + 3.5 : value));
+  const result = meshGap({ positions: Float64Array.from(positions), indices }, { positions: Float64Array.from(shifted), indices });
+  assert.equal(result.exact, true);
+  assert.ok(result.pairsTested < 10_000, `${result.pairsTested} pairs tested of 180000 x 180000`);
 });
 
 test('size says a group has no size and does not offer a point', () => {
