@@ -208,6 +208,7 @@ function handSpec({ fingerLength, fingerThickness }) {
 function bipedSpec({ headScale, limbThickness }) {
   const thick = limbThickness;
   const stance = 0.07 * (thick - 1);
+  const wristThick = 1 + 0.25 * (thick - 1);
   const headRadius = 0.0615 * headScale;
   const headCenter = 1 - headRadius;
   const parts = [
@@ -219,7 +220,7 @@ function bipedSpec({ headScale, limbThickness }) {
     ellipsoid('torso', [0, 0.6, 0], [0.066, 0.055, 0.055], 0.05, false),
     ellipsoid('torso', [0, 0.54, -0.003], [0.1, 0.075, 0.07], 0.05, false),
     capsule('arm', [0.105, 0.755, 0], [0.172, 0.6, 0.006], 0.03 * thick, 0.026 * thick, 0.035),
-    capsule('arm', [0.172, 0.6, 0.006], [0.226, 0.475, 0.015], 0.026 * thick, 0.02 * thick, 0.02),
+    capsule('arm', [0.172, 0.6, 0.006], [0.226, 0.475, 0.015], 0.026 * thick, 0.02 * wristThick, 0.02),
     ellipsoid('arm', [0.233, 0.425, 0.02], [0.02, 0.052, 0.014], 0.02),
     capsule('arm', [0.219, 0.455, 0.03], [0.206, 0.41, 0.054], 0.014, 0.0125, 0.015),
     capsule('leg', [0.068 + stance, 0.5, 0], [0.074 + stance, 0.275, 0.008], 0.04 * thick, 0.035 * thick, 0.03),

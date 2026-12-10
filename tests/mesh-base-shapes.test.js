@@ -172,16 +172,20 @@ for (const name of BASE_SHAPE_NAMES) {
     }
   });
 
-  test(`${name} stays solid and symmetric at the ends of every proportion range`, () => {
+  test(`${name} stays solid, symmetric and free of sliver faces at the ends of every proportion range`, () => {
     const parameters = BASE_SHAPES[name].parameters;
     const variants = [];
     for (const [parameter, { min, max }] of Object.entries(parameters)) variants.push({ [parameter]: min }, { [parameter]: max });
     variants.push(Object.fromEntries(Object.entries(parameters).map(([parameter, { min }]) => [parameter, min])));
     variants.push(Object.fromEntries(Object.entries(parameters).map(([parameter, { max }]) => [parameter, max])));
+    const details = name === 'biped' ? [0, 1, 2] : [0, 1];
     for (const variant of variants) {
-      const mesh = createBaseShape(name, { detail: 0, ...variant });
-      assertSolid(mesh, `${name} ${JSON.stringify(variant)}`);
-      if (name !== 'hand') assertMirrorImages(mesh);
+      for (const detail of details) {
+        if (detail === 2 && !('limbThickness' in variant)) continue;
+        const mesh = createBaseShape(name, { detail, ...variant });
+        assertSolid(mesh, `${name} detail ${detail} ${JSON.stringify(variant)}`);
+        if (name !== 'hand' && detail === 0) assertMirrorImages(mesh);
+      }
     }
   });
 }
