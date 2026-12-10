@@ -1,0 +1,3 @@
+- scene:agent-scene: the core gains only a lockedAxes branch in the node property check and one capabilities sentence; the check itself loads on demand.
+- scene:agent-scene+lazy: the axis lock check, its Euler-angle comparison and the lockedAxes validation load only with the locks module, and the person-facing lock needs them.
+- goal:agent-scene: +70 B gzip, the lockedAxes branch that calls the lazy locks module and its capabilities line.

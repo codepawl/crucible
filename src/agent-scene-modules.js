@@ -107,7 +107,7 @@ const MODULE_MARKERS = {
   applyTransform: ['"apply-transform"', '"set-origin"', '"set-dimensions"'],
   operators: ['"operator"'],
   // A recipe that carries a lock needs the check that keeps agent calls off it.
-  locks: ['"locked"'],
+  locks: ['"locked"', '"lockedAxes"'],
   modeling: ['"type":"lathe"', '"type":"extrude"', '"type":"tube"', '"type":"curve"', '"type":"sdf"', '"type":"cloud"'],
   toCurve: ['"op":"to_curve"'],
   text: ['"type":"text"'],

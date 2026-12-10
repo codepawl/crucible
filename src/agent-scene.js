@@ -427,16 +427,16 @@ function normalizeNodeProperties(value) {
     throw invalidField('properties', value, 'a plain object of at most 32 custom properties, such as { "weight": 2.5, "tag": "hero" }', TypeError);
   }
   const entries = Object.entries(value);
-  if (entries.length > MAXIMUM_NODE_PROPERTIES) {
-    throw invalidField('properties', `${entries.length} properties`, `at most ${MAXIMUM_NODE_PROPERTIES} custom properties per node`, RangeError);
-  }
+  if (entries.length > MAXIMUM_NODE_PROPERTIES) throw invalidField('properties', `${entries.length} properties`, `at most ${MAXIMUM_NODE_PROPERTIES} custom properties per node`, RangeError);
   const normalized = {};
   for (const [key, item] of entries) {
     if (key.length === 0 || key.length > MAXIMUM_PROPERTY_KEY_LENGTH) {
       throw invalidField('properties', key, `property names of 1 to ${MAXIMUM_PROPERTY_KEY_LENGTH} characters`, TypeError);
     }
     const field = `properties.${key}`;
-    if (typeof item === 'boolean') {
+    if (key === 'lockedAxes') {
+      normalized[key] = agentSceneModule('locks').normalizeLockedAxes(item);
+    } else if (typeof item === 'boolean') {
       normalized[key] = item;
     } else if (typeof item === 'number') {
       normalized[key] = finite(item, field);

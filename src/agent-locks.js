@@ -1,4 +1,7 @@
 import { stringsIn } from './recipe-unused-entries.js';
+import { assertAxisLockValuesKept, assertAxisLocksKept, hasAxisLockValue, nearNumber } from './agent-axis-locks.js';
+
+export { normalizeLockedAxes } from './agent-axis-locks.js';
 
 // Part locks: a person locks nodes so that no agent call can change them (#3887).
 //
@@ -49,7 +52,6 @@ const sameJson = (first, second) => JSON.stringify(first) === JSON.stringify(sec
 // A relation, constraint or solver rewrites the transform of a node on every publish, and float rounding moves the
 // result by a few millionths. These three fields compare with a tolerance of 1e-6 absolute plus 1e-6 relative; a real move is far larger.
 const TOLERANT_FIELDS = ['translation', 'rotation', 'scale'];
-const nearNumber = (first, second) => Math.abs(first - second) <= 1e-6 + 1e-6 * Math.max(Math.abs(first), Math.abs(second));
 
 function sameTransformField(first, second) {
   if (!Array.isArray(first) || !Array.isArray(second) || first.length !== second.length) return sameJson(first, second);
@@ -245,7 +247,7 @@ function assertReferencesKept(beforeOwners, before, after) {
   }
 }
 
-const hasLockValue = recipe => recipe.nodes.some(node => node.properties && LOCK_KEY in node.properties);
+const hasLockValue = recipe => hasAxisLockValue(recipe) || recipe.nodes.some(node => node.properties && LOCK_KEY in node.properties);
 
 /**
  * Throws when an agent transaction would change what a person locked. The scene calls it, before it publishes anything,
@@ -259,6 +261,7 @@ export function assertAgentLocks({ recipe: before }, { recipe: after }, actor) {
   if (!hasLockValue(before) && !hasLockValue(after)) return;
   const beforeById = recordsById(before.nodes);
   assertLockValuesKept(beforeById, after);
+  assertAxisLockValuesKept(beforeById, after);
   const beforeOwners = lockOwners(before.nodes);
   const afterById = recordsById(after.nodes);
   const walks = dependencyWalks(beforeOwners, beforeById, before);
@@ -268,6 +271,7 @@ export function assertAgentLocks({ recipe: before }, { recipe: after }, actor) {
   assertReferencesKept(beforeOwners, before, after);
   const protectedIds = new Set([...beforeOwners.keys(), ...[...walks.values()].flatMap(({ poseNodes }) => [...poseNodes.keys()])]);
   snapTransforms(protectedIds, beforeById, afterById);
+  assertAxisLocksKept(beforeById, afterById, before, after);
 }
 
 // A protected node's transform may differ from the one in place only by solver rounding (the checks above allow that much),
