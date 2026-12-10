@@ -602,6 +602,15 @@ Anything a node, an instance, a material graph, a modifier, a constraint, a moti
 
 Only a part's translation changes, along the world axes you name, so its children move with it and keep their own transforms; a part under a scaled or turned parent still lands where asked. A part listed together with one of its own ancestors is refused by name, because it already moves with that ancestor: list one of them. Also refused, by name and with the fix: an ID that does not exist, an ID listed twice, a group or other node with no bounds of its own, a node a motion track, driver or constraint moves, and a node that has or sits under a relation. Every refusal leaves the scene unchanged, the call is one undo step, and the same input gives the same result. A part already in line (within a millionth of a unit) is not touched.
 
+#### Take back one operation of a batch
+
+`{ "type": "operator", "name": "revert-operation", "revision": 3, "index": 1 }` takes operation 1 of the batch that made revision 3 back and keeps every other operation, so a person who likes four of five operations does not have to undo the whole revision. The answer names the reverted operation and how many later operations were replayed on top. The result is one new revision, so it can be undone like any edit, and reverting then restoring the earlier revision returns identical bytes.
+
+- `index` is the 0-based position of the operation in its batch. `revision` is the revision that batch produced and defaults to the latest.
+- The scene keeps the operations of the last 4 batches, so `revision` must be one of them; the error lists the kept ones. A revision made by a restore or an undo holds no batch and cannot be split.
+- The scene is rebuilt from the recipe before that batch, the batch is applied without the named operation, and every later batch is applied in order. If a later operation no longer applies because it needed the reverted one, the whole call is refused and names that operation and the revision to revert or undo first.
+- Send it alone in its batch. It runs with the caller's actor, so an agent cannot use it to change a locked part (see Lock parts); a person can.
+
 ### Apply transforms, move the origin and set dimensions
 
 `{ "type": "apply-transform", "node": "plank", "parts": ["scale"] }` folds the node's location, rotation and scale (all three when `parts` is left out) into its geometry: the node then reads 0, no turn and 1, and every vertex stays where it was in the world. The change is written into the node's mesh edit log (`transform_selection` and `translate`), so a basic shape becomes a mesh under its own ID and a geometry other nodes use is copied for this node only. `{ "type": "set-origin", "node": "plank", "to": "bottom" }` moves the point the node turns and scales about, in the object's own space: `geometry` is the middle of the bounds, `bottom` the middle of the lowest face, `point` takes `point: [x, y, z]`. The geometry shifts the other way and the node moves with it, so nothing moves; children keep their world position.

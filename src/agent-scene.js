@@ -2524,7 +2524,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
     }
   }
 
-  function commit(stagedState, incrementRevision, actor) {
+  function commit(stagedState, incrementRevision, actor, operations) {
     if (actor && state) agentSceneModule('locks').assertAgentLocks(state, stagedState, actor);
     // A pose that swaps in new parts (particles, cloth) is a topology change too: a renderer holding the old parts would otherwise try to update parts it never saw, which failed with "Unknown part identity" (#2204).
     const posedPartsChanged = publishPose(stagedState, stagedState.initialPose);
@@ -2532,7 +2532,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
       topologyRevision++;
     }
     if (incrementRevision && state) {
-      revisionHistory.push({ revision, snapshot: snapshotState() });
+      revisionHistory.push({ revision, snapshot: snapshotState(), actor, operations: operations && structuredClone(operations) });
       while (revisionHistory.length > REVISION_HISTORY_LIMIT) {
         revisionHistory.shift();
       }
@@ -2839,7 +2839,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
           continue;
         }
         if (operation.type === 'operator') {
-          agentSceneModule('operators').runOperator(candidate, operation, { removedMaterials, sourceGeometry });
+          agentSceneModule('operators').runOperator(candidate, operation, { removedMaterials, sourceGeometry, history: { entries: revisionHistory, revision, batch: operations, limits, createScene: createAgentScene } });
           continue;
         }
         if (operation.type === 'apply-transform' || operation.type === 'set-origin' || operation.type === 'set-dimensions') {
@@ -2916,7 +2916,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
       assertRemovedResourcesUnused(candidate, removals);
       // Plain field edits put only values the operation copy already checked into the candidate, so the recipe is not copied and checked a second time.
       try {
-        return commit(stage(candidate, null, removedNodes, removedMaterials, onlyFieldEdits, onlyFieldEdits ? poseEditNodeIds(operations) : null), true, options.actor);
+        return commit(stage(candidate, null, removedNodes, removedMaterials, onlyFieldEdits, onlyFieldEdits ? poseEditNodeIds(operations) : null), true, options.actor, operations);
       } catch (error) {
         pendingGraphRestore?.();
         throw error;

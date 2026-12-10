@@ -255,7 +255,7 @@ test('the operators topic lists both with their fields', async () => {
   const runtime = createAgentRuntime({ backend: 'cpu', memory: 64 });
   try {
     const topic = (await runtime.capabilities()).scene.operators;
-    assert.deepEqual(Object.keys(topic).sort(), ['align', 'distribute', 'purge-unused']);
+    assert.deepEqual(Object.keys(topic).sort(), ['align', 'distribute', 'purge-unused', 'revert-operation']);
   } finally {
     await runtime.close();
   }

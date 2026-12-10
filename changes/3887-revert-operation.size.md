@@ -1,0 +1,3 @@
+- scene:agent-scene: the core keeps the operations and actor of each batch next to the revision history it already holds and hands the history to operators; the revert logic is a lazy module, so the core grew 58 bytes gzip.
+- scene:agent-scene+lazy: the replay and its refusals live in their own lazy module (src/agent-revert-operation.js), loaded only with the operators, so the +1.3 KB is the whole feature.
+- goal:agent-scene: the batch record has to be taken when the batch commits, inside the core; it cannot move out without losing the operations.
