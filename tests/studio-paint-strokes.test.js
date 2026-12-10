@@ -14,7 +14,8 @@ import {
   paintStrokesOf,
   planPaintStroke,
 } from '../src/studio-paint-strokes.js';
-import { createFakeRenderer, installStudioDom } from './support/studio-dom.mjs';
+import { createPaintModePanel } from '../src/studio-paint-mode.js';
+import { byDataset, createFakeRenderer, installStudioDom } from './support/studio-dom.mjs';
 
 // Node has no image decoder: decode the exporter's PNGs (unfiltered rows) so parseGltf sees real pixels.
 globalThis.self = globalThis;
@@ -377,4 +378,68 @@ test('a stroke the paint node cannot afford at a high resolution is refused with
   assert.equal(result.ok, false);
   assert.match(messages.at(-1), /This stroke was not added.*fewer strokes/);
   assert.ok(paintStrokesOf(controller.exportRecipe(), 'hero').length < 20);
+});
+
+function refusalMessageFor(parts) {
+  const messages = [];
+  const controller = { selectedNodeId: 'hero', scene: { parts }, exportRecipe: () => boxRecipe(), applyImportOperations: () => assert.fail('a refused object must not be edited') };
+  const paint = createViewportPaint({ controller, announce: message => messages.push(message), getBrush: () => BRUSH, isEnabled: () => true });
+  assert.equal(paint.begin(100, 100), false, 'the click falls through to the viewport');
+  assert.equal(paint.dragging, false);
+  return messages;
+}
+
+test('a skinned object is refused with why, before any stroke starts', () => {
+  const skinnedPart = { name: 'hero', matrix: new Float32Array(16), geometry: { positions: new Float32Array(9) }, skin: { joints: [] } };
+  const messages = refusalMessageFor([skinnedPart]);
+  assert.equal(messages.length, 1);
+  assert.match(messages[0], /skin or shape keys.*before it is rigged/);
+});
+
+test('an object drawn as a material slot or as several parts is refused with why', () => {
+  const geometry = { positions: new Float32Array(9) };
+  const slotPart = { name: 'hero', matrix: new Float32Array(16), geometry, materialSlot: 1 };
+  assert.match(refusalMessageFor([slotPart])[0], /several parts.*one mesh and one material/);
+  const groupPart = { name: 'hero/0/bark', group: 'hero', matrix: new Float32Array(16), geometry };
+  assert.match(refusalMessageFor([groupPart])[0], /several parts/);
+});
+
+test('the stroke toast clears when undo changes the stroke count', testContext => {
+  const dom = installStudioDom();
+  const studio = createStudio(dom.container, { recipe: boxRecipe(), renderer: createFakeRenderer() });
+  testContext.after(() => {
+    studio.dispose();
+    dom.uninstall();
+  });
+  const { controller } = studio;
+  controller.selectNode('hero');
+  const notices = [];
+  const panel = createPaintModePanel({
+    documentReference: dom.document,
+    controller,
+    announce: message => notices.push(message),
+    builders: {
+      createElement: (doc, tag, props = {}, ...children) => {
+        const element = doc.createElement(tag);
+        for (const [key, value] of Object.entries(props)) {
+          if (key === 'attributes') for (const [name, attributeValue] of Object.entries(value)) element.setAttribute(name, String(attributeValue));
+          else if (key === 'dataset') Object.assign(element.dataset, value);
+          else element[key] = value;
+        }
+        element.append(...children);
+        return element;
+      },
+      createIcon: doc => doc.createElement('svg'),
+    },
+  });
+  byDataset(panel.element, 'paintMode', 'texture').click();
+  panel.sync();
+  const result = drag(panel.viewportPaint);
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.match(notices.at(-1), /Painted stroke 1 of 64/);
+  panel.sync();
+  assert.match(notices.at(-1), /Painted stroke 1/, 'an unchanged count keeps the toast');
+  controller.undo();
+  panel.sync();
+  assert.equal(notices.at(-1), '');
 });
