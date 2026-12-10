@@ -70,50 +70,97 @@ function assertNodesKept(beforeOwners, beforeById, afterById, afterOwners) {
   }
 }
 
-// Everything a locked node depends on is part of that node: its geometry and the geometries it cuts with or reads, the
-// materials of those and of its slots, its armature, instancing sources and other nodes it names. The strings come from the
-// same scan purge-unused uses, so both features agree on what a record references.
+// Everything a locked node depends on is part of that node, found by one walk from the node:
+// - entries (geometries, materials, armatures and the nodes it names) must stay record for record: its geometry and the
+//   geometries it cuts with, the materials of those and of its slots, its armature and the bones of it, instancing sources.
+//   The strings come from the same scan purge-unused uses, so both features agree on what a record references.
+// - pose nodes must not move, hide or disappear: its parents, the nodes its relations, constraints and drivers read, its
+//   armature root and bones, and the parents of all of those, and so on down the chain, because a locked part must not move.
 const ENTRY_COLLECTIONS = ['geometries', 'materials', 'armatures', 'nodes'];
 const ENTRY_NOUNS = { geometries: 'geometry', materials: 'material', armatures: 'armature', nodes: 'node' };
+// Free text and fields other rules cover: a label that happens to equal an entry ID is not a reference.
+const NON_REFERENCE_KEYS = new Set(['label', 'name', 'description', 'notes', 'text', 'properties', 'relations', 'parent', 'bones']);
+const PLACEMENT_FIELDS = ['translation', 'rotation', 'scale', 'pivot', 'parent', 'visible', 'relations', 'billboard'];
+const ROUTES = {
+  parent: id => `its parent "${id}"`,
+  follows: id => `"${id}", which it follows`,
+  armature: id => `"${id}", part of its armature`,
+  uses: id => `"${id}", which it uses`,
+};
 
 function entryIndex(recipe) {
   const index = new Map();
+  const add = (key, entry) => {
+    if (!index.has(key)) index.set(key, []);
+    if (!index.get(key).some(known => known[1] === entry[1])) index.get(key).push(entry);
+  };
   for (const collection of ENTRY_COLLECTIONS) {
     for (const record of recipe[collection] ?? []) {
-      if (!index.has(record.id)) index.set(record.id, []);
-      index.get(record.id).push([collection, record]);
+      add(record.id, [collection, record]);
+      if (collection === 'nodes' && typeof record.armature === 'string') add(record.armature, [collection, record]);
     }
   }
   return index;
 }
 
-// Free text and fields other rules cover: a label that happens to equal an entry ID is not a reference.
-const NON_REFERENCE_KEYS = new Set(['label', 'name', 'description', 'notes', 'text', 'properties', 'relations', 'parent']);
+// Nodes whose pose a node reads: the targets of its own relations, constraints and drivers.
+function followedBy(node, before) {
+  const names = (node.relations ?? []).map(relation => relation.to);
+  for (const constraint of before.motion?.constraints ?? []) {
+    if (constraint.node === node.id) names.push(constraint.target, ...(constraint.targets ?? []).map(entry => entry.target));
+  }
+  for (const driver of before.motion?.drivers ?? []) {
+    if (driver.target?.kind === 'node' && driver.target.id === node.id) names.push(...stringsIn({ ...driver, target: null }));
+  }
+  return names.filter(name => typeof name === 'string' && name !== node.id);
+}
 
-function dependenciesOf(startRecord, index) {
-  const seen = new Set([startRecord]);
-  const found = [];
-  const queue = [startRecord];
+function walkDependencies(start, { beforeOwners, beforeById, before, index }) {
+  const entries = [];
+  const poseNodes = new Map();
+  const seen = new Set([start]);
+  const queue = [start];
+  const visit = record => {
+    if (seen.has(record)) return;
+    seen.add(record);
+    queue.push(record);
+  };
+  const addPose = (headId, how) => {
+    for (let node = beforeById.get(headId), trail = new Set(); node && !trail.has(node.id); node = beforeById.get(node.parent)) {
+      trail.add(node.id);
+      if (beforeOwners.has(node.id) || poseNodes.has(node.id)) continue;
+      poseNodes.set(node.id, how === 'parent' || node.id === headId ? ROUTES[how](node.id) : `"${node.id}", a parent of "${headId}" that it depends on`);
+      visit(node);
+    }
+  };
   while (queue.length > 0) {
-    const { id, ...fields } = queue.pop();
+    const record = queue.pop();
+    if (beforeById.get(record.id) === record) {
+      addPose(record.parent, 'parent');
+      for (const name of followedBy(record, before)) addPose(name, 'follows');
+    }
+    const { id, ...fields } = record;
     for (const text of stringsIn(fields, NON_REFERENCE_KEYS)) {
-      for (const entry of index.get(text) ?? []) {
-        if (seen.has(entry[1])) continue;
-        seen.add(entry[1]);
-        found.push(entry);
-        queue.push(entry[1]);
+      for (const [collection, found] of index.get(text) ?? []) {
+        if (found === start || (collection === 'nodes' && beforeOwners.has(found.id))) continue;
+        if (!entries.some(([, known]) => known === found)) entries.push([collection, found]);
+        if (collection === 'nodes') addPose(found.id, typeof found.armature === 'string' ? 'armature' : 'uses');
+        else visit(found);
       }
     }
   }
-  return found;
+  return { entries, poseNodes };
 }
 
-function assertEntriesKept(beforeOwners, beforeById, before, after) {
-  const index = entryIndex(before);
+function dependencyWalks(beforeOwners, beforeById, before) {
+  const context = { beforeOwners, beforeById, before, index: entryIndex(before) };
+  return new Map([...beforeOwners].map(([id, owner]) => [id, { owner, ...walkDependencies(beforeById.get(id), context) }]));
+}
+
+function assertEntriesKept(walks, after) {
   const next = Object.fromEntries(ENTRY_COLLECTIONS.map(collection => [collection, recordsById(after[collection] ?? [])]));
-  for (const [id, owner] of beforeOwners) {
-    for (const [collection, record] of dependenciesOf(beforeById.get(id), index)) {
-      if (collection === 'nodes' && beforeOwners.has(record.id)) continue;
+  for (const [id, { owner, entries }] of walks) {
+    for (const [collection, record] of entries) {
       if (!sameJson(record, next[collection].get(record.id))) {
         throw refusal(id, owner, `change "${id}" through the shared ${ENTRY_NOUNS[collection]} "${record.id}" that it depends on`);
       }
@@ -121,56 +168,23 @@ function assertEntriesKept(beforeOwners, beforeById, before, after) {
   }
 }
 
-// A node above a locked node decides where it is and whether it shows, so the fields that do that stay as they were.
-const PLACEMENT_FIELDS = ['translation', 'rotation', 'scale', 'pivot', 'parent', 'visible', 'relations', 'billboard'];
-
-// Nodes whose pose a locked node reads: the targets of its own relations, constraints and drivers.
-function followedBy(lockedId, beforeById, before) {
-  const names = (beforeById.get(lockedId).relations ?? []).map(relation => relation.to);
-  for (const constraint of before.motion?.constraints ?? []) {
-    if (constraint.node === lockedId) names.push(constraint.target, ...(constraint.targets ?? []).map(entry => entry.target));
+function assertPoseKept(walks, beforeById, afterById, before, after) {
+  const protectedNodes = new Map();
+  for (const [id, { owner, poseNodes }] of walks) {
+    for (const [nodeId, route] of poseNodes) if (!protectedNodes.has(nodeId)) protectedNodes.set(nodeId, { id, owner, route });
   }
-  for (const driver of before.motion?.drivers ?? []) {
-    if (driver.target?.kind === 'node' && driver.target.id === lockedId) names.push(...stringsIn({ ...driver, target: null }));
+  if (protectedNodes.size === 0) return;
+  const refuse = ({ id, owner, route }) => refusal(id, owner, `move or hide it through ${route}`, `Ask the person to unlock "${owner}", or work on parts outside that group.`);
+  for (const [nodeId, locked] of protectedNodes) {
+    const previous = beforeById.get(nodeId);
+    const next = afterById.get(nodeId);
+    if (!next || PLACEMENT_FIELDS.some(field => !sameJson(previous[field], next[field]))) throw refuse(locked);
   }
-  return names.filter(name => typeof name === 'string' && name !== lockedId && beforeById.has(name));
-}
-
-function addChain(found, startId, beforeOwners, beforeById, locked) {
-  const trail = new Set();
-  for (let node = beforeById.get(startId); node && !trail.has(node.id); node = beforeById.get(node.parent)) {
-    trail.add(node.id);
-    if (!beforeOwners.has(node.id) && !found.has(node.id)) found.set(node.id, locked);
-  }
-}
-
-function ancestorsOfLocked(beforeOwners, beforeById, before) {
-  const found = new Map();
-  for (const [id, owner] of beforeOwners) {
-    addChain(found, beforeById.get(id).parent, beforeOwners, beforeById, { id, owner, how: 'parent' });
-    for (const followed of followedBy(id, beforeById, before)) addChain(found, followed, beforeOwners, beforeById, { id, owner, how: 'follows' });
-  }
-  return found;
-}
-
-function refuseAncestor({ id, owner, how }, ancestorId) {
-  const route = how === 'parent' ? `its parent "${ancestorId}"` : `"${ancestorId}", which it follows`;
-  return refusal(id, owner, `move or hide it through ${route}`, `Ask the person to unlock "${owner}", or work on parts outside that group.`);
-}
-
-function assertAncestorsKept(beforeOwners, beforeById, afterById, before, after) {
-  const ancestors = ancestorsOfLocked(beforeOwners, beforeById, before);
-  if (ancestors.size === 0) return;
-  for (const [ancestorId, locked] of ancestors) {
-    const previous = beforeById.get(ancestorId);
-    const next = afterById.get(ancestorId);
-    if (!next || PLACEMENT_FIELDS.some(field => !sameJson(previous[field], next[field]))) throw refuseAncestor(locked, ancestorId);
-  }
-  const ids = new Set(ancestors.keys());
+  const ids = new Set(protectedNodes.keys());
   const previous = referencesTo(before, ids);
   const next = referencesTo(after, ids);
-  for (const [ancestorId, locked] of ancestors) {
-    if (!sameJson(previous.get(ancestorId), next.get(ancestorId))) throw refuseAncestor(locked, ancestorId);
+  for (const [nodeId, locked] of protectedNodes) {
+    if (!sameJson(previous.get(nodeId), next.get(nodeId))) throw refuse(locked);
   }
 }
 
@@ -231,9 +245,10 @@ export function assertAgentLocks({ recipe: before }, { recipe: after }, actor) {
   assertLockValuesKept(beforeById, after);
   const beforeOwners = lockOwners(before.nodes);
   const afterById = recordsById(after.nodes);
-  assertAncestorsKept(beforeOwners, beforeById, afterById, before, after);
+  const walks = dependencyWalks(beforeOwners, beforeById, before);
+  assertPoseKept(walks, beforeById, afterById, before, after);
   assertNodesKept(beforeOwners, beforeById, afterById, lockOwners(after.nodes));
-  assertEntriesKept(beforeOwners, beforeById, before, after);
+  assertEntriesKept(walks, after);
   assertReferencesKept(beforeOwners, before, after);
 }
 

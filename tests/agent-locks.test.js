@@ -290,7 +290,7 @@ test('a label equal to an entry ID is not a reference, and a true reference stil
   const scene = createAgentScene(nestedRecipe());
   agentApply(scene, [{ type: 'set-material', id: 'extra', color: [0.5, 0.5, 0.5] }]);
   assert.equal(scene.revision, 1);
-  refusesAtomically(scene, [{ type: 'set-material', id: 'red', color: [0.5, 0, 0] }], 'M', /through the shared material "red"/);
+  refusesAtomically(scene, [{ type: 'set-material', id: 'red', color: [0.5, 0, 0] }], 'L', /through the shared material "red"/);
 });
 
 test('an imported asset scene cannot hold a lock, so no lock goes unenforced there', async () => {
