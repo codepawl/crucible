@@ -1,0 +1,8 @@
+- entry:physics: the damping cap, axis locks, ball cone and twist limits and the motor stability check are new validation and solver wiring that a recipe needs to build a ragdoll or a machine
+- entry:physics+lazy: the damping cap, axis locks, ball cone and twist limits and the motor stability check are new validation and solver wiring that a recipe needs to build a ragdoll or a machine
+- entry:settle: the damping cap, axis locks, ball cone and twist limits and the motor stability check are new validation and solver wiring that a recipe needs to build a ragdoll or a machine
+- entry:settle+lazy: the damping cap, axis locks, ball cone and twist limits and the motor stability check are new validation and solver wiring that a recipe needs to build a ragdoll or a machine
+- entry:physics-runtime: the damping cap, axis locks, ball cone and twist limits and the motor stability check are new validation and solver wiring that a recipe needs to build a ragdoll or a machine
+- entry:physics-runtime+lazy: the damping cap, axis locks, ball cone and twist limits and the motor stability check are new validation and solver wiring that a recipe needs to build a ragdoll or a machine
+- entry:physics-jolt: the damping cap, axis locks, ball cone and twist limits and the motor stability check are new validation and solver wiring that a recipe needs to build a ragdoll or a machine
+- scene:agent-scene+lazy: the damping cap, axis locks, ball cone and twist limits and the motor stability check are new validation and solver wiring that a recipe needs to build a ragdoll or a machine

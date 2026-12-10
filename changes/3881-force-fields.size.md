@@ -1,0 +1,8 @@
+- entry:physics: the physics entries share the force field evaluation with particles, hair and cloth, so the four new fields (spring, charge, curve guide, noise pattern) ship with every one of them, about 1.7 kB gzip together; the guide uses a small local polyline search instead of the curve module.
+- entry:physics+lazy: same shared force field code as entry:physics.
+- entry:settle: same shared force field code as entry:physics.
+- entry:settle+lazy: same shared force field code as entry:physics.
+- entry:physics-runtime: same shared force field code as entry:physics.
+- entry:physics-runtime+lazy: same shared force field code as entry:physics.
+- entry:physics-jolt: same shared force field code as entry:physics, about 1.1 kB gzip.
+- scene:agent-scene+lazy: the same force field code, counted once in the lazy scene total (+1787 B gzip).

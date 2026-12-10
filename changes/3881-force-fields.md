@@ -1,0 +1,1 @@
+- Add four force fields to particles, hair, cloth and bodies: `harmonic` (a damped spring toward a point or a shell), `charge` (softened inverse square, attract or repel), `guide` (pull, carry and swirl along a curve) and `texture` (gradient or curl of seeded noise), with the same `strength`, `falloff`, `radius` and `seed` options as the older fields.

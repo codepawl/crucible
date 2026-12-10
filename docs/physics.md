@@ -65,6 +65,28 @@ Rotation uses a unit quaternion `[x, y, z, w]`.
 Dynamic bodies also accept `linearVelocity`, `angularVelocity`, `linearDamping`, `angularDamping`, and boolean `ccd`.
 Every dynamic body needs at least one collider.
 
+## Damping and axis locks
+
+A body can lose speed over time and can be held to chosen axes.
+Both are dynamic-body options, in code and in a recipe `physics` body.
+
+| Field | Meaning |
+| --- | --- |
+| `linearDamping`, `angularDamping` | 0 to 1000, in 1/s, default 0. Each step the speed is divided by `1 + damping * step`, so after `t` seconds it is about `exp(-damping * t)` of the start. A damping of 2 leaves about 14 percent after 1 s. |
+| `lockTranslation: [x, y, z]` | Three booleans in the world frame. A `true` axis cannot move: gravity, pushes and a starting `linearVelocity` on it do nothing. |
+| `lockRotation: [x, y, z]` | Three booleans about the world axes. A `true` axis cannot turn, and a starting `angularVelocity` on it is dropped. |
+
+Locks work in the recorded bake and the live Rapier runtime.
+The live Jolt adapter does not build them yet and refuses them with a message; use a prismatic or revolute joint to a fixed body there.
+A lock of any other length, or with anything but booleans, fails with the value and an example.
+
+```js
+{ name: 'cart', lockTranslation: [false, true, true], lockRotation: [true, true, true], linearDamping: 0.5 }
+```
+
+A recipe `physics` body takes the same four fields through `createAgentScene`.
+The MCP tool schema for `physics.bodies` and `physics.joints` is strict and does not list them yet, so an MCP call with them is refused until that schema names them.
+
 Colliders attach to a named body through `body`.
 Their `translation` and `rotation` are relative to that body.
 Multiple colliders form a compound body.
@@ -111,6 +133,12 @@ definition.joints = [{
 ```
 
 ## Joint limits and motors
+
+Revolute and prismatic joints stop at their `limits` (radians or distance) and spring to a `motor` target; the sections below give the fields.
+A ball (`spherical`) joint also takes a cone and a twist limit, in the live Jolt adapter only: `axis` names the body A axis it twists about, `twistMin` and `twistMax` (radians, -pi to pi, `twistMin` below `twistMax`) bound the twist, and `coneAngle` (radians, above 0 up to pi) bounds each of the other two rotations as its own angle, a box-shaped cone close to a true cone for small angles.
+The Rapier bake cannot limit a ball joint and refuses it with a message; use a revolute joint with `limits`.
+A ball joint takes limits or a motor, not both.
+
 
 Revolute joints permit one relative rotation, and prismatic joints permit one relative translation along their axis.
 Their optional `limits: [minimum, maximum]` restrict that coordinate.
@@ -762,6 +790,35 @@ One list of up to 8 fields, `fields` on the `particles` section and on the `clot
 | `turbulence` | smooth seeded value noise, each component within `strength` | `seed`, `scale` (cycles per metre, 1), `rate` (cycles per second, 0.5) |
 
 Every field also takes `strength` (default 1, -1000 to 1000), `position` (default the origin), `falloff` (exponent of 1 / (1 + distance from `position`), 0 means none) and `radius` (cutoff distance, 0 means none). Unknown keys are rejected with the list of known ones.
+
+### Spring, charge, curve and pattern fields
+
+Four more types shape motion without hand animation: a spring that settles things toward a point, charged points that attract or repel, a curve that carries things along it, and a noise pattern that pushes things around. They sit in the same `fields` list and take the same `strength`, `position`, `falloff` and `radius`, so particles, hair, cloth and bodies all read them. A new type name in a recipe needs no other change.
+
+| type | acceleration | keys |
+| --- | --- | --- |
+| `harmonic` | `strength` times `-stiffness * (p - position) - damping * velocity`: a damped spring. With `restLength` above 0 it springs to a shell of that radius around `position`, pushing out from inside it | `stiffness` (1), `damping` (0), `restLength` (0 to 100 m); `strength` must be 0 or more |
+| `charge` | `strength` m3/s2 times `offset / (distance2 + softening2)^1.5`: inverse square, toward `position` when positive, away when negative | `softening` (metres, 0.1; 0.001 to 100) |
+| `guide` | pulls toward the nearest point of a curve with `strength`, pushes along its tangent with `along` and swirls around it with `swirl` (all m/s2; `along` and `swirl` start at 0); `radius` and `falloff` count the distance to the curve, not to `position` | `curve` (2 to 128 points `[x,y,z]`), `closed` (false), `softening` (0.05) |
+| `texture` | `mode: "gradient"` flows downhill of seeded value noise, `"curl"` swirls along its curl and never piles things up; `strength` m/s2 per noise cell | `mode` (`gradient`), `scale` (cycles per metre, 1), `rate` (scroll in cycles per second, 0), `seed` |
+
+```json
+{ "particles": { "fields": [
+  { "type": "guide", "curve": [[-2, 0, 0], [0, 1, 1], [2, 0, 0]], "strength": 6, "along": 2, "radius": 1.5 },
+  { "type": "drag", "strength": 3 }
+] } }
+```
+
+Sparks within 1.5 m of that curve settle onto it and slide along it; farther ones are left alone. The other types read the same way: `{ "type": "harmonic", "position": [0, 2, 0], "stiffness": 20, "damping": 2 }` bobs things around a point, `{ "type": "charge", "strength": -4, "position": [0, 1, 0] }` pushes them away from it, and `{ "type": "texture", "mode": "curl", "strength": 3, "rate": 0.5 }` gives drifting eddies.
+
+- A spring is stable when the sum of `strength * stiffness` over every `harmonic` field of the list is at most `1 / step^2` and the sum of `strength * damping` is at most `1 / step` (springs add, and in the worst case they all overlap). The error names the summed value, the limit for that step and how many spring fields contributed. Each solver checks its own step: particles and hair step at 1/120 s (14400 and 120), cloth substeps at 1/240 s (57600 and 240), bodies at the scene `timestep` (3600 and 60 at 1/60 s; the library `createPhysicsScene` checks against its real `timestep`). A negative `strength` and a `restLength` above 100 m are refused. Nothing clamps a valid spring; only a non-finite acceleration component becomes 0. Code that knows its step passes `{ stepSeconds }` to `normalizeForceFields`; `stableSpringLimits(step)` gives the limits.
+- `charge` is the pull of one source on each particle. Charge between particles is not modelled. The softening length keeps the pull finite at the source (the strongest pull is near `0.38 * strength / softening2`).
+- `guide` finds the nearest point on the polyline through your points (at most 128 segments; `closed` adds the last one back to the first), so give it enough points for the bend you want. The pull and swirl fade to zero within `softening` of the curve so a particle settles instead of jittering.
+- `texture` reads the same seeded value noise as `turbulence`, so the same seed gives the same frames. Image textures are not read; only this procedural noise.
+- Hair rebuilds each frame only for `turbulence` and a `texture` with `rate` above 0. The Studio field panel still lists the five older types.
+- `tests/force-fields-shaped.test.js` checks each against its closed form, the spring period and decay, the stability limit, the charge ratio and softening, the guide pull and carry, curl divergence, every error message and a repeat run.
+
+### How each solver uses fields
 
 - Particles under fields have no closed form, so each one is integrated from its own birth at a fixed 1/120 s (semi-implicit Euler, gravity, drag toward the wind, then the fields) every time it is asked. It is still a pure function of time: a seek back repeats exactly, and the same seed gives the same frames. The floor stops a particle where it lands. Cost grows with age, about the age times 120 steps for each live particle.
 - Cloth adds the fields to the velocity of every particle at each of the four substeps, with the substep time as the turbulence time, so the recording stays deterministic.
