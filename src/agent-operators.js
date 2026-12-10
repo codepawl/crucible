@@ -1,6 +1,7 @@
 import { invalidField } from './field-error.js';
 import { operatorRunner } from './agent-apply-report.js';
 import { ALIGN_OPERATORS } from './agent-align.js';
+import { REVERT_OPERATORS } from './agent-revert-operation.js';
 import { OBJECT_DATA_OPERATORS } from './agent-object-data.js';
 import { PART_OPERATORS } from './agent-part-operators.js';
 import { PURGEABLE_COLLECTIONS, findUnusedEntries, removeEntries } from './recipe-unused-entries.js';
@@ -39,6 +40,7 @@ const OPERATORS = new Map([
     run: purgeUnused,
   }],
   ...Object.entries(ALIGN_OPERATORS),
+  ...Object.entries(REVERT_OPERATORS),
   ...Object.entries(OBJECT_DATA_OPERATORS),
   ...Object.entries(PART_OPERATORS),
 ]);

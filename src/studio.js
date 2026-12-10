@@ -69,6 +69,7 @@ import { extensionOf, openNameEditor, splitFileName, validateFileStem, validateN
 import { isModifierKey, longestTransitionMilliseconds, popoverOpeningStyle } from './studio-popover-motion.js';
 import { SNAP_TARGETS } from './studio-snapping.js';
 import { createOutlinerParentDrag } from './studio-parenting.js';
+import { createNodeRowButtons, lockKeyOf, lockOwnersOf } from './studio-lock-toggle.js';
 import { editIconName } from './studio-edit-names.js';
 import { createPostPassNotice, createPostPassPlanner, installPostPasses, sceneHasPostPasses } from './studio-post-passes.js';
 import { createViewportShadingControls } from './studio-viewport-shading.js';
@@ -4213,7 +4214,7 @@ export function createStudio(container, {
     });
   }
 
-  function createNodeRow(node, depth, iconName) {
+  function createNodeRow(node, depth, iconName, lockContext) {
     const badge = createIcon(documentReference, iconName);
     badge.setAttribute('class', 'crucible-studio-icon crucible-studio-tree-badge');
     badge.setAttribute('data-shape', iconName);
@@ -4239,18 +4240,12 @@ export function createStudio(container, {
       controller.selectNode(node.id);
       startNodeRename(node.id);
     });
-    const hidden = node.visible === false;
-    const eyeButton = createIconButton(documentReference, hidden ? 'eyeOff' : 'eye', `${hidden ? 'Show' : 'Hide'} ${node.label ?? node.id}`, {
-      className: 'crucible-studio-tree-eye',
-      dataset: { hidden: hidden ? 'true' : 'false' },
-    });
-    eyeButton.addEventListener('click', () => controller.updateNodeTransform(node.id, { visible: !(node.visible ?? true) }));
     const element = createElement(
       documentReference,
       'div',
       { className: 'crucible-studio-tree-row', dataset: { selected: 'false' }, attributes: { role: 'treeitem', 'aria-selected': 'false' } },
       selectButton,
-      eyeButton,
+      ...createNodeRowButtons({ documentReference, createIconButton, controller, node, ...lockContext }),
     );
     outlinerDrag.bindRow(element, node.id);
     return { element, badge, appliedFill: '' };
@@ -4361,6 +4356,7 @@ export function createStudio(container, {
     });
     const sceneObjects = controller.listSceneObjects().filter(object => !queryText || object.label.toLowerCase().includes(queryText) || object.key.includes(queryText));
     const selectedNodeIdSet = new Set(controller.selectedNodeIds);
+    const lockContext = { nodeById: new Map(recipe.nodes.map(node => [node.id, node])), owners: lockOwnersOf(recipe.nodes) };
     const wantedRows = [
       ...sceneObjects.map(object => ({
         rowKey: `object:${object.key}`,
@@ -4373,11 +4369,11 @@ export function createStudio(container, {
         const iconName = treeIconName(node, geometriesById);
         return {
           rowKey: `node:${node.id}`,
-          contentKey: `${depth}:${node.label ?? ''}:${node.visible ?? true}:${iconName}`,
+          contentKey: `${depth}:${node.label ?? ''}:${node.visible ?? true}:${iconName}:${lockKeyOf(node, lockContext)}`,
           selected: selectedNodeIdSet.has(node.id),
           active: node.id === controller.selectedNodeId,
           fill: node.material && materialColors.has(node.material) ? materialColors.get(node.material) : '',
-          build: () => createNodeRow(node, depth, iconName),
+          build: () => createNodeRow(node, depth, iconName, lockContext),
         };
       }),
     ];

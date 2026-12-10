@@ -544,7 +544,7 @@ child included) is rejected with the loop spelled out. Solving is deterministic:
 translations, whatever the order of the nodes. A relation that cannot be satisfied, such as an unknown tag, rejects the
 whole edit and names the relation. `relations: []` in `set-node` removes them and keeps the part where it is. The
 exported recipe holds both the relations and the solved translations. Motion and physics move nodes after the solve and
-know nothing of relations. The code loads on demand (`relations`, see On-demand code). The MCP schema only says `relations` is a list; the kinds and fields are in `scene_capabilities` under `relations`.
+know nothing of relations. Solving relations again on a scene that is already solved returns the same translations byte for byte: a part whose gap to its target is under about 5e-7 of the coordinates involved stays where it is, and a smaller move of the target is kept until it passes that step and then moves the part the whole way. The code loads on demand (`relations`, see On-demand code). The MCP schema only says `relations` is a list; the kinds and fields are in `scene_capabilities` under `relations`.
 
 ### Text panels and billboards
 
@@ -601,6 +601,17 @@ Anything a node, an instance, a material graph, a modifier, a constraint, a moti
 - `distribute` takes `nodes` (3 to 64), `axis`, `mode` (`gaps`: equal empty space; `centers`: equal pitch between centres) and an optional `spacing` (0 or more, world units). Parts are ordered along the axis by the centre of their bounds, ties by their order in `nodes`. Without `spacing` the two outermost stay and the rest fit between them; with `spacing` the first stays and each next part follows at that gap (or pitch). Parts that are wider together than the span between the outermost are refused: pass `spacing` or move the outermost apart.
 
 Only a part's translation changes, along the world axes you name, so its children move with it and keep their own transforms; a part under a scaled or turned parent still lands where asked. A part listed together with one of its own ancestors is refused by name, because it already moves with that ancestor: list one of them. Also refused, by name and with the fix: an ID that does not exist, an ID listed twice, a group or other node with no bounds of its own, a node a motion track, driver or constraint moves, and a node that has or sits under a relation. Every refusal leaves the scene unchanged, the call is one undo step, and the same input gives the same result. A part already in line (within a millionth of a unit) is not touched.
+
+#### Take back one operation of a batch
+
+`{ "type": "operator", "name": "revert-operation", "revision": 3, "index": 1 }` takes operation 1 of the batch that made revision 3 back and keeps every other operation, so a person who likes four of five operations does not have to undo the whole revision. The answer names the reverted operation and how many later operations were replayed on top. The result is one new revision, so it can be undone like any edit, and reverting then restoring the earlier revision returns identical bytes.
+
+- `index` is the 0-based position of the operation in its batch. `revision` is the revision that batch produced and defaults to the latest.
+- The scene keeps the operations of the last 4 batches, so `revision` must be one of them; the error lists the kept ones. A revision made by a restore or an undo holds no batch and cannot be split.
+- The scene is rebuilt from the recipe before that batch, the batch is applied without the named operation, and every later batch is applied in order. If a later operation no longer applies because it needed the reverted one, the whole call is refused and names that operation and the revision to revert or undo first.
+- Later steps are run again, and they may land differently without failing: if you moved a part and a later `align` lined three parts up with it, reverting the move runs the `align` again against the part's old place and the other two parts move. The answer lists the replayed operations (revision, position and type or operator name, up to 8, then a count) and `alsoChanged`, the IDs of nodes that differ from the scene before the revert apart from the ones the reverted operation itself changed (up to 8, then a count). Check `alsoChanged` before you keep the result; undo restores everything.
+- A batch that holds a `revert-operation` cannot be replayed from the kept history, so reverting a revision from that point on is refused: restore the revision before it, or revert the newer batch first.
+- Send it alone in its batch. It runs with the caller's actor, so an agent cannot use it to change a locked part (see Lock parts); a person can.
 
 #### Split, share and bake object data
 
