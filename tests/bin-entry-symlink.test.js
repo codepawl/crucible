@@ -9,9 +9,14 @@ import { isEntryScript } from '../bin/crucible-entry-check.mjs';
 
 const binDirectory = resolve('bin');
 const scratch = mkdtempSync(join(tmpdir(), 'crucible-bin-link-'));
+// Creating a symlink needs a privilege most Windows accounts lack; the link tests run on Linux and macOS.
+const canLink = process.platform !== 'win32';
 test.after(() => rmSync(scratch, { recursive: true, force: true }));
 
 function linkedPaths(binName) {
+  if (!canLink) {
+    return {};
+  }
   const fileLink = join(scratch, `${binName}-file-link`);
   symlinkSync(join(binDirectory, binName), fileLink);
   const directoryLink = join(scratch, `${binName}-dir-link`);
@@ -35,7 +40,7 @@ for (const { binName, argumentList, expected } of shippedBins) {
   }
 }
 
-test('isEntryScript compares real paths and does not match other scripts', () => {
+test('isEntryScript compares real paths and does not match other scripts', { skip: !canLink }, () => {
   const realFile = join(binDirectory, 'crucible.mjs');
   const link = join(scratch, 'entry-link');
   symlinkSync(realFile, link);
@@ -44,6 +49,13 @@ test('isEntryScript compares real paths and does not match other scripts', () =>
   assert.equal(isEntryScript(pathToFileURL(realFile).href, undefined), false);
 });
 
-test('isEntryScript still runs the command when the script path cannot be resolved', () => {
-  assert.equal(isEntryScript(pathToFileURL(join(binDirectory, 'crucible.mjs')).href, join(scratch, 'missing')), true);
+test('isEntryScript says no when the script argument is not a file', () => {
+  assert.equal(isEntryScript(pathToFileURL(join(binDirectory, 'crucible.mjs')).href, join(scratch, 'missing')), false);
+});
+
+test('importing the command from inline code with an extra argument does not run it', () => {
+  const moduleUrl = pathToFileURL(join(binDirectory, 'crucible.mjs')).href;
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', `await import(${JSON.stringify(moduleUrl)})`, 'extra'], { encoding: 'utf8' });
+  assert.equal(`${result.stdout}${result.stderr}`.trim(), '');
+  assert.equal(result.status, 0);
 });

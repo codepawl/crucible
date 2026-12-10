@@ -9,7 +9,8 @@ function realPathForComparison(filePath) {
 
 // npm starts bin entries through a symlink (node_modules/.bin on Linux and macOS) or a shim, so argv[1] can be the link
 // while import.meta.url is the real file. Compare real paths; on Windows compare case-insensitively (drive letter case).
-// When either path cannot be resolved, say the file is the entry (when a script path was given) so the command still runs.
+// When a path cannot be resolved (a script argument that is not a file), compare the plain paths: an import of this
+// module from inline code must not start the command.
 export function isEntryScript(moduleUrl, scriptPath = process.argv[1]) {
   if (!scriptPath) {
     return false;
@@ -17,6 +18,6 @@ export function isEntryScript(moduleUrl, scriptPath = process.argv[1]) {
   try {
     return realPathForComparison(scriptPath) === realPathForComparison(fileURLToPath(moduleUrl));
   } catch {
-    return true;
+    return resolve(scriptPath) === fileURLToPath(moduleUrl);
   }
 }
