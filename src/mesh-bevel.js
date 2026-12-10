@@ -3,7 +3,7 @@ import { editMesh } from './mesh-edit.js';
 import { edgePairProblem } from './mesh-edit-field.js';
 import { faceNormals } from './mesh-normals.js';
 import { selectFaces, selectByProblem } from './mesh-select.js';
-import { EDGE_PATTERN_KEYS, requirePatternRules } from './mesh-select-hooks.js';
+import { EDGE_PATTERN_KEYS, VERTEX_PATTERN_KEYS, requirePatternRules } from './mesh-select-hooks.js';
 import { MeshBuilder } from './mesh-stack.js';
 import { requireFiniteInRange } from './modeling-limits.js';
 
@@ -151,6 +151,7 @@ function selectVerticesForBevel(mesh, rule, table) {
     throw new TypeError('Vertex rule takes one of all, vertices, valence, inside.');
   }
   const keys = Object.keys(rule);
+  if (rule.similar !== undefined) return requirePatternRules(rule, VERTEX_PATTERN_KEYS).vertex(mesh, rule, inner => selectVerticesForBevel(mesh, inner, table));
   if (rule.edges !== undefined || rule.along !== undefined || rule.angle !== undefined || rule.between !== undefined || rule.boundaryOf !== undefined || rule.open !== undefined) {
     const edgeMask = selectEdges(mesh, rule, table);
     const vertexMask = new Uint8Array(mesh.vertexCount);
@@ -161,9 +162,7 @@ function selectVerticesForBevel(mesh, rule, table) {
     }
     return vertexMask;
   }
-  if (keys.length !== 1) {
-    throw new TypeError('Vertex rule takes exactly one of all, vertices, valence, inside.');
-  }
+  if (keys.length !== 1) throw new TypeError('Vertex rule takes exactly one of all, vertices, valence, inside.');
   const mask = new Uint8Array(mesh.vertexCount);
   if (rule.all === true) return mask.fill(1);
   if (Array.isArray(rule.vertices)) {

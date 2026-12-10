@@ -3,7 +3,7 @@ import { fieldFaceMask } from './mesh-fields.js';
 import { faceNormals, faceCentroids } from './mesh-normals.js';
 import { cornerFaces, edgeCornerTable } from './mesh-topology.js';
 import { selectByProblem } from './mesh-select-problems.js';
-import { FACE_PATTERN_KEYS, requirePatternRules } from './mesh-select-hooks.js';
+import { FACE_LEAF_KEYS, FACE_PATTERN_KEYS, requirePatternRules } from './mesh-select-hooks.js';
 
 export { selectByProblem };
 
@@ -22,6 +22,7 @@ export { selectByProblem };
 //   { "similar": { "from": rule, "by": "normal" } }  faces similar to the seed selection by normal, area, sides or tag
 //   { "problem": "non-manifold-edge" }                every face of a problem mesh_inspect reports (mesh-select-problems.js)
 //   { "linked": rule }, { "shrink": rule, "steps": 1 }, { "mirror": rule, "axis": "x" }, { "checker": rule, "every": 2 }, { "random": rule, "ratio": 0.5, "seed": 1 }  (mesh-select-rules.js)
+//   { "slot": 1 }, { "faceSet": 3 }                    faces of a material slot or a sculpt face set (mesh-select-slots.js)
 
 export const MAX_RULE_DEPTH = 16;
 const MAX_RULE_NODES = 256;
@@ -250,12 +251,6 @@ export function selectFaces(mesh, rule, report = {}) {
         }
         return mask;
       }
-      case 'linked':
-      case 'shrink':
-      case 'mirror':
-      case 'checker':
-      case 'random':
-        return requirePatternRules(node, FACE_PATTERN_KEYS).face(mesh, kind, node, evaluate(node[kind], depth + 1), { adjacency: adjacency(), centroids: centroids() }, report);
       case 'problem':
         return selectByProblem(mesh, node, 'faces');
       case 'similar': {
@@ -316,7 +311,7 @@ export function selectFaces(mesh, rule, report = {}) {
         return mask;
       }
     }
-    throw ruleError(`unsupported rule ${kind}.`);
+    return requirePatternRules(node, FACE_PATTERN_KEYS).face(mesh, kind, node, FACE_LEAF_KEYS.includes(kind) ? null : evaluate(node[kind], depth + 1), { adjacency: adjacency(), centroids: centroids() }, report);
   }
 
   return evaluate(rule, 0);
