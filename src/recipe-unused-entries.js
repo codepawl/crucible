@@ -20,6 +20,13 @@ function collectStrings(value, found) {
   }
 }
 
+/** Every string of a value: its values and its keys, the same scan that decides which entries are used. */
+export function stringsIn(value) {
+  const found = new Set();
+  collectStrings(value, found);
+  return found;
+}
+
 function referencedStrings(recipe, skippedEntries) {
   const found = new Set();
   for (const [key, value] of Object.entries(recipe)) {

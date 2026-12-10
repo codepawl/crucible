@@ -1,3 +1,5 @@
+import { stringsIn } from './recipe-unused-entries.js';
+
 // Part locks: a person locks nodes so that no agent call can change them (#3887).
 //
 // A lock is `properties.locked: true` on a node of the recipe. It covers the node and every descendant. The scene runs
@@ -34,8 +36,8 @@ function who(id, owner) {
   return id === owner ? `"${id}" is locked` : `"${id}" is part of "${owner}", which is locked`;
 }
 
-function refusal(id, owner, wouldDo) {
-  return new Error(`${who(id, owner)} by a person, so this call is refused because it would ${wouldDo}. Nothing was changed. Work on other parts, or ask the person to unlock "${owner}".`);
+function refusal(id, owner, wouldDo, advice = `Work on other parts, or ask the person to unlock "${owner}".`) {
+  return new Error(`${who(id, owner)} by a person, so this call is refused because it would ${wouldDo}. Nothing was changed. ${advice}`);
 }
 
 function refuseLockEdit(id) {
@@ -61,26 +63,93 @@ function assertNodesKept(beforeOwners, beforeById, afterById, afterOwners) {
   for (const [id, owner] of beforeOwners) {
     const next = afterById.get(id);
     if (!next) throw refusal(id, owner, 'remove it');
-    if (!sameJson(beforeById.get(id), next)) throw refusal(id, owner, 'change it, move it, rename it or re-parent it');
+    if (!sameJson(beforeById.get(id), next)) throw refusal(id, owner, 'change, move, rename or re-parent it');
   }
   for (const [id, owner] of afterOwners) {
     if (!beforeOwners.has(id)) throw refusal(id, owner, 'put a node under it, or move one under it, which changes the locked part');
   }
 }
 
-// A geometry or material that a locked node uses is part of that node, even when other nodes share it.
-function assertResourcesKept(beforeOwners, beforeById, before, after) {
-  const pairs = [['geometry', 'geometries', 'geometry'], ['material', 'materials', 'material']];
-  for (const [field, collection, noun] of pairs) {
-    const previous = recordsById(before[collection]);
-    const next = recordsById(after[collection]);
-    for (const [id, owner] of beforeOwners) {
-      const resourceId = beforeById.get(id)[field];
-      if (typeof resourceId !== 'string' || !previous.has(resourceId)) continue;
-      if (!sameJson(previous.get(resourceId), next.get(resourceId))) {
-        throw refusal(id, owner, `change the ${noun} "${resourceId}" that "${id}" uses`);
+// Everything a locked node depends on is part of that node: its geometry and the geometries it cuts with or reads, the
+// materials of those and of its slots, its armature, instancing sources and other nodes it names. The strings come from the
+// same scan purge-unused uses, so both features agree on what a record references.
+const ENTRY_COLLECTIONS = ['geometries', 'materials', 'armatures', 'nodes'];
+const ENTRY_NOUNS = { geometries: 'geometry', materials: 'material', armatures: 'armature', nodes: 'node' };
+
+function entryIndex(recipe) {
+  const index = new Map();
+  for (const collection of ENTRY_COLLECTIONS) {
+    for (const record of recipe[collection] ?? []) {
+      if (!index.has(record.id)) index.set(record.id, []);
+      index.get(record.id).push([collection, record]);
+    }
+  }
+  return index;
+}
+
+function dependenciesOf(startRecord, index) {
+  const seen = new Set([startRecord]);
+  const found = [];
+  const queue = [startRecord];
+  while (queue.length > 0) {
+    const { id, parent, ...fields } = queue.pop();
+    for (const text of stringsIn(fields)) {
+      for (const entry of index.get(text) ?? []) {
+        if (seen.has(entry[1])) continue;
+        seen.add(entry[1]);
+        found.push(entry);
+        queue.push(entry[1]);
       }
     }
+  }
+  return found;
+}
+
+function assertEntriesKept(beforeOwners, beforeById, before, after) {
+  const index = entryIndex(before);
+  const next = Object.fromEntries(ENTRY_COLLECTIONS.map(collection => [collection, recordsById(after[collection] ?? [])]));
+  for (const [id, owner] of beforeOwners) {
+    for (const [collection, record] of dependenciesOf(beforeById.get(id), index)) {
+      if (collection === 'nodes' && beforeOwners.has(record.id)) continue;
+      if (!sameJson(record, next[collection].get(record.id))) {
+        throw refusal(id, owner, `change "${id}" through the shared ${ENTRY_NOUNS[collection]} "${record.id}" that it depends on`);
+      }
+    }
+  }
+}
+
+// A node above a locked node decides where it is and whether it shows, so the fields that do that stay as they were.
+const PLACEMENT_FIELDS = ['translation', 'rotation', 'scale', 'pivot', 'parent', 'visible', 'relations', 'billboard'];
+
+function ancestorsOfLocked(beforeOwners, beforeById) {
+  const found = new Map();
+  for (const [id, owner] of beforeOwners) {
+    const trail = new Set([id]);
+    for (let node = beforeById.get(beforeById.get(id).parent); node && !trail.has(node.id); node = beforeById.get(node.parent)) {
+      trail.add(node.id);
+      if (!beforeOwners.has(node.id) && !found.has(node.id)) found.set(node.id, { id, owner });
+    }
+  }
+  return found;
+}
+
+function refuseAncestor({ id, owner }, ancestorId) {
+  return refusal(id, owner, `move or hide it through its parent "${ancestorId}"`, `Ask the person to unlock "${owner}", or work on parts outside that group.`);
+}
+
+function assertAncestorsKept(beforeOwners, beforeById, afterById, before, after) {
+  const ancestors = ancestorsOfLocked(beforeOwners, beforeById);
+  if (ancestors.size === 0) return;
+  for (const [ancestorId, locked] of ancestors) {
+    const previous = beforeById.get(ancestorId);
+    const next = afterById.get(ancestorId);
+    if (!next || PLACEMENT_FIELDS.some(field => !sameJson(previous[field], next[field]))) throw refuseAncestor(locked, ancestorId);
+  }
+  const ids = new Set(ancestors.keys());
+  const previous = referencesTo(before, ids);
+  const next = referencesTo(after, ids);
+  for (const [ancestorId, locked] of ancestors) {
+    if (!sameJson(previous.get(ancestorId), next.get(ancestorId))) throw refuseAncestor(locked, ancestorId);
   }
 }
 
@@ -88,18 +157,23 @@ function assertResourcesKept(beforeOwners, beforeById, before, after) {
 // physics bodies, constraints, light parents, and the like. Compared as a list per locked node.
 const NODE_SECTIONS = new Set(['nodes', 'geometries', 'materials']);
 
+// A constraint writes its `node` and only reads its `target` and `targets`, so a node that follows a locked one stays free.
+const CONSTRAINT_READ_KEYS = ['target', 'targets'];
+const isConstraint = value => typeof value.node === 'string' && typeof value.type === 'string';
+
 function collectReferences(value, lockedIds, found) {
   if (Array.isArray(value)) {
     for (const item of value) collectReferences(item, lockedIds, found);
     return;
   }
   if (!value || typeof value !== 'object') return;
-  const mentioned = new Set(Object.values(value).filter(item => typeof item === 'string' && lockedIds.has(item)));
+  const fields = Object.entries(value).filter(([key]) => !(isConstraint(value) && CONSTRAINT_READ_KEYS.includes(key))).map(([, item]) => item);
+  const mentioned = new Set(fields.filter(item => typeof item === 'string' && lockedIds.has(item)));
   if (mentioned.size > 0) {
     const text = JSON.stringify(value);
     for (const id of mentioned) found.get(id).push(text);
   }
-  for (const item of Object.values(value)) collectReferences(item, lockedIds, found);
+  for (const item of fields) collectReferences(item, lockedIds, found);
 }
 
 function referencesTo(recipe, lockedIds) {
@@ -135,8 +209,10 @@ export function assertAgentLocks({ recipe: before }, { recipe: after }, actor) {
   const beforeById = recordsById(before.nodes);
   assertLockValuesKept(beforeById, after);
   const beforeOwners = lockOwners(before.nodes);
-  assertNodesKept(beforeOwners, beforeById, recordsById(after.nodes), lockOwners(after.nodes));
-  assertResourcesKept(beforeOwners, beforeById, before, after);
+  const afterById = recordsById(after.nodes);
+  assertAncestorsKept(beforeOwners, beforeById, afterById, before, after);
+  assertNodesKept(beforeOwners, beforeById, afterById, lockOwners(after.nodes));
+  assertEntriesKept(beforeOwners, beforeById, before, after);
   assertReferencesKept(beforeOwners, before, after);
 }
 

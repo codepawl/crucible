@@ -734,7 +734,7 @@ function initializeRenderer(scene, { memoryBudgetMiB, backend, transparent = fal
   return agentSceneModule('pixelGrid').installPixelGrid(agentSceneModule('userPass').installUserPasses(agentSceneModule('lineArt').installLineArt(agentSceneModule('rain').installRain(installMeshBlend(renderer)))));
 }
 
-// Every scene edit an agent tool makes carries this marker, so a part a person locked refuses it (src/agent-locks.js). An imported asset scene has no locks and its own option check.
+// Every scene edit an agent tool makes carries this marker, so a part a person locked refuses it (src/agent-locks.js). An imported asset scene cannot carry a lock (its recipe has no node properties), so it skips the marker.
 function asAgent(record, options) {
   return record.asset ? options : { ...options, actor: 'agent' };
 }
