@@ -82,11 +82,20 @@ export function nameEditTarget(operations, recipeBefore) {
   return leading?.type === 'set-material' ? String(leading.id) : '';
 }
 
+// A material edit whose pattern holds a paint node is a texture paint stroke, however it was made.
+function isPaintStrokeOperation(operation) {
+  const isMaterialEdit = operation.type === 'set-material' || operation.type === 'add-material';
+  return isMaterialEdit && JSON.stringify(operation.pattern ?? operation.material?.pattern ?? null).includes('"paint":{');
+}
+
 /** A short name for the edit that applied these scene operations, such as "Move", "Add cube" or "Change material". */
 export function nameEditOperations(operations) {
   const leading = leadingOperation(operations);
   if (!leading) {
     return EDIT_LABEL_FALLBACK;
+  }
+  if (operations.some(isPaintStrokeOperation)) {
+    return 'Paint stroke';
   }
   if (leading.type === 'set-node') {
     return nameNodeChange(leading);
@@ -110,6 +119,7 @@ const EDIT_ICON_BY_LABEL = Object.freeze({
   'Change parent': 'group',
   'Change material': 'material',
   'Add material': 'material',
+  'Paint stroke': 'edit',
   'Change environment': 'sun',
   'Change effects': 'look',
   'Change shadows': 'shadow',

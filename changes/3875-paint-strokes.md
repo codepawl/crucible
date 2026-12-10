@@ -1,0 +1,1 @@
+- Studio texture paint: dragging on the selected object in the viewport saves each stroke into a paint node on its base colour, one undo step named Paint stroke, kept on reload and in the GLB export (#3875).

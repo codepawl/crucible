@@ -8,6 +8,7 @@ import { WEIGHT_FALLOFF_TYPES } from './mesh-weight-modifiers.js';
 import { bakePaintMap, readPaintSettings } from './paint-map.js';
 import { hexToLinearRgb } from './studio-controller.js';
 import { planOwnMesh } from './studio-own-mesh.js';
+import { attachViewportPaint, createViewportPaint, describeStoredBrush } from './studio-paint-strokes.js';
 import { registerStudioStyle } from './studio-registry.js';
 
 const PAINT_STYLE_ID = 'crucible-studio-paint-styles';
@@ -443,6 +444,20 @@ export function createPaintModePanel({ documentReference, controller, announce =
   let currentMesh = null;
   let isDrawingTexture = false;
   let activeTextureStrokePoints = [];
+  let detachViewport = null;
+  const viewportPaint = createViewportPaint({
+    controller,
+    announce,
+    getBrush: () => state,
+    isEnabled: () => state.mode === 'texture' && state.textureTool === 'brush' && state.textureChannel === 'color' && currentTarget !== null && !element.closest?.('[hidden]'),
+  });
+
+  // The viewport is outside this panel, so it is looked up once the panel sits in the page.
+  function attachViewport() {
+    if (detachViewport) return;
+    const viewport = element.closest?.('.crucible-studio')?.querySelector?.('.crucible-studio-viewport');
+    if (viewport) detachViewport = attachViewportPaint({ viewport, paint: viewportPaint, onChange: sync });
+  }
 
   function bufferKey(nodeId, channel) {
     return `${nodeId ?? 'scene'}:${channel}`;
@@ -515,8 +530,8 @@ export function createPaintModePanel({ documentReference, controller, announce =
     return { row, input, readout };
   }
 
-  const radiusControl = buildRangeRow('Radius', { min: 0.02, max: 2, step: 0.02, value: state.radius, format: value => value.toFixed(2) }, value => { state.radius = value; });
-  const strengthControl = buildRangeRow('Strength', { min: 0.05, max: 1, step: 0.05, value: state.strength, format: value => `${Math.round(value * 100)}%` }, value => { state.strength = value; });
+  const radiusControl = buildRangeRow('Radius', { min: 0.02, max: 2, step: 0.02, value: state.radius, format: value => value.toFixed(2) }, value => { state.radius = value; showStoredBrush(); });
+  const strengthControl = buildRangeRow('Strength', { min: 0.05, max: 1, step: 0.05, value: state.strength, format: value => `${Math.round(value * 100)}%` }, value => { state.strength = value; showStoredBrush(); });
 
   const falloffSelect = createElement(
     documentReference,
@@ -525,7 +540,7 @@ export function createPaintModePanel({ documentReference, controller, announce =
     ...WEIGHT_FALLOFF_TYPES.map(kind => createElement(documentReference, 'option', { value: kind, textContent: kind[0].toUpperCase() + kind.slice(1) })),
   );
   falloffSelect.value = state.falloff;
-  falloffSelect.addEventListener('change', () => { state.falloff = falloffSelect.value; });
+  falloffSelect.addEventListener('change', () => { state.falloff = falloffSelect.value; showStoredBrush(); });
   const falloffRow = createElement(
     documentReference,
     'div',
@@ -550,11 +565,13 @@ export function createPaintModePanel({ documentReference, controller, announce =
   colorPicker.addEventListener('input', () => {
     state.color = colorPicker.value.toLowerCase();
     colorHexInput.value = state.color;
+    showStoredBrush();
   });
   colorHexInput.addEventListener('change', () => {
     if (/^#[0-9a-fA-F]{6}$/.test(colorHexInput.value.trim())) {
       state.color = colorHexInput.value.trim().toLowerCase();
       colorPicker.value = state.color;
+      showStoredBrush();
     } else {
       colorHexInput.value = state.color;
     }
@@ -905,6 +922,13 @@ export function createPaintModePanel({ documentReference, controller, announce =
     }),
   );
 
+  const storedBrushNote = createElement(documentReference, 'div', { className: 'crucible-studio-paint-stats', dataset: { paintStored: 'brush' } });
+  function showStoredBrush() {
+    storedBrushNote.textContent = state.textureChannel === 'color'
+      ? `Drag on the object to paint. ${describeStoredBrush(state)}`
+      : 'Dragging on the object paints Base Color. Switch the channel to Base Color to paint it.';
+  }
+
   const texCanvas = createElement(documentReference, 'canvas', {
     className: 'crucible-studio-paint-canvas crucible-studio-paint-tex-canvas',
     width: TEXTURE_SIZE,
@@ -1057,6 +1081,7 @@ export function createPaintModePanel({ documentReference, controller, announce =
     createElement(documentReference, 'div', { className: 'crucible-studio-paint-heading' }, createIcon(documentReference, 'material'), createElement(documentReference, 'span', { textContent: 'Texture Paint' })),
     createElement(documentReference, 'div', { className: 'crucible-studio-paint-row' }, createElement(documentReference, 'span', { className: 'crucible-studio-paint-label', textContent: 'Channel' }), channelSelect),
     texToolRow,
+    storedBrushNote,
     texCanvas,
     createElement(documentReference, 'div', { className: 'crucible-studio-paint-actions' }, bakeMapBtn, exportPngBtn),
     createElement(documentReference, 'div', { className: 'crucible-studio-paint-actions' }, aiEdgeWearBtn),
@@ -1112,6 +1137,8 @@ export function createPaintModePanel({ documentReference, controller, announce =
     container.hidden = false;
     drawWeightHeatmap();
     drawTextureCanvas();
+    showStoredBrush();
+    attachViewport();
   }
 
   return {
@@ -1120,6 +1147,7 @@ export function createPaintModePanel({ documentReference, controller, announce =
     setMode,
     getState: () => ({ ...state }),
     exportTexturePng,
-    dispose: () => {},
+    dispose: () => detachViewport?.(),
+    viewportPaint,
   };
 }
