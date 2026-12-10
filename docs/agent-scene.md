@@ -609,7 +609,19 @@ Only a part's translation changes, along the world axes you name, so its childre
 - `index` is the 0-based position of the operation in its batch. `revision` is the revision that batch produced and defaults to the latest.
 - The scene keeps the operations of the last 4 batches, so `revision` must be one of them; the error lists the kept ones. A revision made by a restore or an undo holds no batch and cannot be split.
 - The scene is rebuilt from the recipe before that batch, the batch is applied without the named operation, and every later batch is applied in order. If a later operation no longer applies because it needed the reverted one, the whole call is refused and names that operation and the revision to revert or undo first.
+- Later steps are run again, and they may land differently without failing: if you moved a part and a later `align` lined three parts up with it, reverting the move runs the `align` again against the part's old place and the other two parts move. The answer lists the replayed operations (revision, position and type or operator name, up to 8, then a count) and `alsoChanged`, the IDs of nodes that differ from the scene before the revert apart from the ones the reverted operation itself changed (up to 8, then a count). Check `alsoChanged` before you keep the result; undo restores everything.
+- A batch that holds a `revert-operation` cannot be replayed from the kept history, so reverting a revision from that point on is refused: restore the revision before it, or revert the newer batch first.
 - Send it alone in its batch. It runs with the caller's actor, so an agent cannot use it to change a locked part (see Lock parts); a person can.
+
+#### Split, share and bake object data
+
+One call splits or shares the geometry and material between parts, or bakes a part's relations into its own transform. Each is an `operator` operation; the answer lists what changed.
+
+- `make-single-user` takes `nodes` (1 to 64 IDs) and `what` (`geometry`, `material` or `both`, the default). A listed node whose geometry or material another node also uses gets its own copy, so editing one part no longer changes the others. Materials named in a mesh `slots` list count: the geometry is copied too, with the slot list pointing at the copied materials. Entries one node uses alone are left alone, so a second call changes nothing. Listed nodes are handled in order and a node that is the last user keeps the original, so no entry is orphaned. Animation follows the copies: every motion track and driver on the copied entry's own properties is duplicated for the copy, so each part moves exactly as before, and the answer says how many were copied. What other entries merely use from the original (a boolean cutter, a skin) keeps pointing at the original, and an entry named in any other section the operator cannot duplicate is refused with that section's name. The copy is named `<old id>-<node id>`; when that is taken or longer than 48 characters it is `<old id>-2`, `<old id>-3` and so on, the first free one; the ID is checked against every kind of record.
+- `link-data` takes `from` (a node ID), `to` (1 to 64 node IDs) and `what` (as above). Each `to` node then names the geometry and/or material of `from`. Both sides must be mesh nodes, `from` may not be in `to`, and `from` must have what you ask for; each refusal names the node. A target whose old entry is named by a track, driver or another section is refused, because it would lose that. Entries nothing uses afterwards stay in the recipe, so run `purge-unused` to remove them.
+- `apply-transform-visual` takes `nodes` (1 to 64 IDs). Relations place a part against another part's bounds when the scene is built; this writes the resulting translation and rotation into the node and removes its relations, so it stays where it is drawn. The parent is kept, as relations and `align` do, and a node with no relations is left as it is. A node a motion constraint fixes is refused, because constraints are solved only while playing.
+
+All three apply fully or the whole batch is refused with the recipe unchanged, and the batch is one undo step. Per-axis transform locks are not part of this.
 
 ### Apply transforms, move the origin and set dimensions
 
@@ -749,6 +761,25 @@ A locked or pose-protected node's translation, rotation and scale never change b
 What stays possible: a node outside the lock that follows a locked one, by a relation or a constraint whose target is the locked node, because it reads the locked part and does not change it. `scene_create` opens a separate scene and never touches the locked recipe; `scene_dispose` or the scene cap can close a scene, but they never change what a locked recipe holds.
 
 Who is a person and who is an agent: the MCP tools (`scene_apply`, `mesh_edit`, `scene_restore`, branches) mark every scene edit they make with `actor: 'agent'`. A call from library or Studio code leaves the marker out and is not restricted, which is how a person sets and clears a lock. `scene.apply(operations, { expectedRevision, actor: 'agent' })` shows the same rule from the library. The check runs on the recipe the call would publish, so `purge-unused`, mesh edits, imports into a recipe and restores to a revision from before the lock all meet it with no per-operation list.
+
+### Lock single axes
+
+A person can also lock single axes of one node, so a part slides along one axis only or never turns, whoever edits it: the agent, an operator such as `align` or `distribute`, `apply-transform-visual`, or a relation. The setting is `properties.lockedAxes` on the node:
+
+```js
+// A person's code: a door that moves only along y and never rotates or scales.
+scene.apply([{ type: 'set-node', id: 'door', properties: { lockedAxes: { translation: 'xz', rotation: 'xyz' } } }], { expectedRevision: scene.revision });
+```
+
+- `translation`, `rotation` and `scale` each take a string of the letters `x`, `y`, `z` in that order with no repeats, such as `"xz"`. A missing key or `""` leaves that channel free. Any other key or value is refused with the shape to pass.
+- For translation and scale, a locked axis is that component of the node's local value. For rotation, a locked axis is the XYZ Euler component of the node's rotation (the angles of the quaternion in the order X, then Y, then Z), so locking `x` holds the X angle and a turn that changes only Y or Z passes. Near a quarter turn about Y, the X and Z angles are not separate, so a turn there can be refused on a locked X or Z.
+- An agent call that would change a locked component fails whole. The message names the node, the channel and the axis, and says that a person can change `lockedAxes`. A difference below about a millionth (solver rounding) is written back to the old value, as for a locked part, so it never adds up across calls.
+- The lock is on the node's local values. A parent that moves, or an agent reparenting the node, can still carry the part in world space. Lock the whole part (`locked: true`) to pin it in the world.
+- Animation on a locked channel is refused: an agent call cannot add, change or remove a motion track, driver or constraint that writes a channel with any locked axis, even along a free axis of that channel. Animate another channel of the node instead. A track a person made stays, and a person can add one. Constraint types that are not tied to one channel count for all of them.
+- An agent call cannot remove a node that has a locked axis, because removing it changes every locked component.
+- An agent call cannot set, change or clear `lockedAxes`, like `locked`.
+- A whole lock (`locked: true`) wins: it is checked first and holds every field of the part, whatever `lockedAxes` says.
+- A person's call (no `actor`) is not restricted by `lockedAxes` in this version; the Studio gizmo does not stop at a locked axis yet.
 
 Limits:
 

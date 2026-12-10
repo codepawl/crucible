@@ -7,6 +7,7 @@ import { invalidField } from './field-error.js';
 // through the same lock check as any other edit; a replay that fails refuses the whole call.
 
 let lastSummary = null;
+const MAXIMUM_LISTED = 8;
 
 function keptRevisions(entries) {
   return entries.map(entry => entry.revision + 1);
@@ -61,7 +62,7 @@ function replayRefusal(batch, reverted, failure, error) {
 
 function replay(base, batches, reverted, { createScene, limits }) {
   const scratch = createScene(base.snapshot.recipe, limits);
-  let replayed = 0;
+  const replayed = [];
   for (const batch of batches) {
     if (batch.operations.length === 0) continue;
     try {
@@ -70,9 +71,38 @@ function replay(base, batches, reverted, { createScene, limits }) {
       const retry = createScene(base.snapshot.recipe, limits);
       throw replayRefusal(batch, reverted, locateFailure(batches, batch, retry), error);
     }
-    if (batch.revision !== reverted.revision) replayed += batch.operations.length;
+    if (batch.revision !== reverted.revision) replayed.push(...batch.operations.map((operation, index) => `r${batch.revision}#${index} ${operation.type === 'operator' ? operation.name : operation.type}`));
   }
   return { recipe: scratch.exportRecipe(), replayed };
+}
+
+function nodeJsonById(recipe) {
+  return new Map(recipe.nodes.map(node => [node.id, JSON.stringify(node)]));
+}
+
+function differingNodeIds(first, second) {
+  const firstById = nodeJsonById(first);
+  const secondById = nodeJsonById(second);
+  return [...new Set([...firstById.keys(), ...secondById.keys()])].filter(id => firstById.get(id) !== secondById.get(id));
+}
+
+function listBounded(items) {
+  return items.length > MAXIMUM_LISTED ? `${items.slice(0, MAXIMUM_LISTED).join(', ')} and ${items.length - MAXIMUM_LISTED} more` : items.join(', ');
+}
+
+// Nodes that differ from the scene before the revert, apart from those the reverted operation itself changes in its own batch.
+function nodesAlsoChanged(before, after, base, fields, history) {
+  const whole = replay(base, [{ revision: base.revision + 1, operations: base.operations }], { revision: base.revision + 1, index: fields.index }, history).recipe;
+  const without = replay(base, [{ revision: base.revision + 1, operations: base.operations.filter((operation, position) => position !== fields.index) }], { revision: base.revision + 1, index: fields.index }, history).recipe;
+  const touched = new Set(differingNodeIds(whole, without));
+  return differingNodeIds(before, after).filter(id => !touched.has(id));
+}
+
+function refuseNestedRevert(batches) {
+  const nested = batches.find(batch => batch.operations.some(operation => operation.type === 'operator' && operation.name === 'revert-operation'));
+  if (nested) {
+    throw new Error(`Cannot revert here: revision ${nested.revision} holds a revert-operation, which cannot be replayed from the kept history. Restore the revision before it with scene_restore, or revert the newer batch first.`);
+  }
 }
 
 // A failed batch is atomic and does not say which operation broke, so the same history is replayed one operation at a time.
@@ -101,15 +131,17 @@ function revertOperation(candidate, fields, context) {
   const later = history.entries.filter(entry => entry.revision > base.revision);
   for (const entry of later) requireOperations(entry, entry.revision + 1);
   const kept = base.operations.filter((operation, position) => position !== fields.index);
+  refuseNestedRevert([base, ...later].map(entry => ({ revision: entry.revision + 1, operations: entry.operations })));
   const batches = [base, ...later].map((entry, position) => ({ revision: entry.revision + 1, operations: position === 0 ? kept : entry.operations }));
   const { recipe, replayed } = replay(base, batches, reverted, history);
+  const alsoChanged = nodesAlsoChanged(candidate, recipe, base, fields, history);
   const survivingMaterials = new Set(recipe.materials.map(material => material.id));
   for (const material of candidate.materials) {
     if (!survivingMaterials.has(material.id)) context.removedMaterials?.add(material.id);
   }
   replaceRecipe(candidate, recipe);
   const type = base.operations[fields.index].type;
-  lastSummary = `reverted operation ${fields.index} (${type}) of revision ${reverted.revision}; replayed ${replayed} later ${replayed === 1 ? 'operation' : 'operations'}`;
+  lastSummary = `reverted operation ${fields.index} (${type}) of revision ${reverted.revision}; replayed ${replayed.length} later ${replayed.length === 1 ? 'operation' : 'operations'}${replayed.length ? ` (${listBounded(replayed)})` : ''}; alsoChanged: ${alsoChanged.length ? listBounded(alsoChanged) : 'none'}`;
   return { summary: lastSummary };
 }
 

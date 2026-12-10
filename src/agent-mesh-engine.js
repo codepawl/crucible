@@ -11,3 +11,7 @@ export { loadMeshBooleans, meshBooleansLoaded, setManifoldModuleLoader } from '.
 export { editImportedGeometry } from './mesh-import.js';
 export { meshReport as importedMeshReport, registerEditedMesh } from './agent-mesh.js';
 export { normalizeMaterialSlots, checkMaterialSlots, checkRecipeMaterialSlots, geometryOfSlot } from './mesh-material-slots.js';
+import { registerTaggedFaceReader } from './object-data-hooks.js';
+import { taggedFacePositions } from './agent-mesh.js';
+
+registerTaggedFaceReader(taggedFacePositions);

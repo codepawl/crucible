@@ -149,3 +149,43 @@ test('an agent may revert an operation on a part that is not locked, and a perso
   apply(personScene, [revert({ revision: 1, index: 0 })]);
   assert.deepEqual(personScene.exportRecipe().nodes.find(node => node.id === 'a').translation, [0, 0, 0]);
 });
+
+const lockAxes = (id, translation) => ({ type: 'set-node', id, properties: { lockedAxes: { translation } } });
+
+test('an agent cannot revert the operation that set an axis lock, and a person can', () => {
+  const batches = [[lockAxes('a', 'y'), move('b', 20)]];
+  assert.throws(() => apply(sceneAfter(batches), [revert({ index: 0 })], 'agent'), /lockedAxes|axis/i);
+  const person = sceneAfter(batches);
+  apply(person, [revert({ index: 0 })]);
+  assert.equal(person.exportRecipe().nodes.find(node => node.id === 'a').properties?.lockedAxes, undefined);
+});
+
+test('an agent cannot revert an operation whose removal moves a node along a locked axis, and a person can', () => {
+  const batches = [[move('a', 5)], [lockAxes('a', 'y')]];
+  const agentScene = sceneAfter(batches);
+  const before = bytes(agentScene);
+  assert.throws(() => apply(agentScene, [revert({ revision: 1, index: 0 })], 'agent'), /"a"/);
+  assert.equal(bytes(agentScene), before);
+  const person = sceneAfter(batches);
+  apply(person, [revert({ revision: 1, index: 0 })]);
+  assert.deepEqual(person.exportRecipe().nodes.find(node => node.id === 'a').translation, [0, 0, 0]);
+});
+
+test('the answer lists the replayed operations and the nodes a replayed step now lands differently, under alsoChanged', () => {
+  const align = { type: 'operator', name: 'align', nodes: ['a', 'b', 'c'], axis: 'y', mode: 'max' };
+  const scene = sceneAfter([[move('c', 5)], [align]]);
+  const report = JSON.stringify(apply(scene, [revert({ revision: 1, index: 0 })]));
+  assert.match(report, /replayed 1 later operation \(r2#0 align\)/);
+  assert.match(report, /alsoChanged: a, b/);
+  assert.doesNotMatch(report, /alsoChanged: [^"]*c/);
+});
+
+test('a revert whose replay holds an earlier revert-operation is refused up front with what to do instead', () => {
+  const scene = sceneAfter([[move('a', 1), move('b', 2)], [move('c', 3)]]);
+  apply(scene, [revert({ revision: 1, index: 0 })]);
+  assert.throws(() => apply(scene, [revert({ revision: 2, index: 0 })]), error => {
+    assert.match(error.message, /revision 3 holds a revert-operation/);
+    assert.match(error.message, /Restore the revision before it .* or revert the newer batch first/);
+    return true;
+  });
+});

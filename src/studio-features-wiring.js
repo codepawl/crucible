@@ -2,10 +2,13 @@
 // multi-format import/export, path-traced stills, interactive bake jobs, and desktop shell commands.
 import { mat4, vec3 } from 'gl-matrix';
 import { sceneOutputOf } from './scene-output.js';
+import { mountCollectionsPanel } from './studio-collections-ui.js';
 import { formatFileSize, MESH_EXPORT_FORMAT_IDS } from './studio-export.js';
+import { mountMaterialExtrasPanel } from './studio-material-extras-ui.js';
 import { createMeasureTool } from './studio-measure-tool.js';
 import { createNoteTool } from './studio-note-tool.js';
 import { createMaterialPbrPanel } from './studio-material-slots.js';
+import { mountObjectExtrasPanel } from './studio-object-extras-ui.js';
 import {
   captureFloatOutput,
   capturePathTracedOutput,
@@ -15,8 +18,9 @@ import {
 } from './studio-output-capture.js';
 import './studio-sim-rig-panel.js';
 import { STUDIO_GENERATOR_GROUPS, buildGeneratorAddOperations } from './studio-templates.js';
+import { mountWorldExtrasPanel } from './studio-world-extras-ui.js';
 
-export const STUDIO_IMPORT_ACCEPT = '.glb,.obj,.stl,.hdr,.cube,.ply,.spz,.png,.jpg,.jpeg,.webp';
+export const STUDIO_IMPORT_ACCEPT = '.glb,.obj,.stl,.hdr,.cube,.ply,.spz,.bvh,.png,.jpg,.jpeg,.webp';
 export { STUDIO_GENERATOR_GROUPS, buildGeneratorAddOperations };
 
 /**
@@ -57,8 +61,9 @@ export function buildGeneratorAddMenuGroups({
         try {
           const { label, operations } = buildGeneratorAddOperations(controller.exportRecipe(), generatorId);
           const geometries = operations.filter(operation => operation.type === 'add-geometry').map(operation => operation.geometry);
+          const materials = operations.filter(operation => operation.type === 'add-material').map(operation => operation.material);
           const nodes = operations.filter(operation => operation.type === 'add-node').map(operation => operation.node);
-          await loadAgentSceneModules({ geometries, nodes });
+          await loadAgentSceneModules({ geometries, materials, nodes, operations });
           controller.applyImportOperations(operations);
           selectInspectorTab?.('node');
           announceSuccess(`Added ${label}`);
@@ -313,6 +318,7 @@ export async function exportStudioImage({
           output,
           samples: options.samples,
           oidnDenoise: options.oidnDenoise,
+          backend: options.pathTracerBackend,
           viewTransform: controller.scene.environment?.viewTransform ?? 'aces',
           exposure: controller.scene.effects?.exposure ?? 1,
         }),
@@ -336,10 +342,25 @@ export async function exportStudioImage({
     }
 
     if (options.imageFormat === 'png16' || options.imageFormat === 'exr') {
+      const exrPasses = options.imageFormat === 'exr' && Array.isArray(options.exrPasses) ? options.exrPasses : [];
+      let renderPass = typeof options.renderExrPass === 'function' ? options.renderExrPass : undefined;
+      if (exrPasses.length > 0 && !renderPass && typeof renderer?.draw === 'function') {
+        const { installRenderPasses } = await import('./render-passes.js');
+        installRenderPasses(renderer);
+        renderPass = passName => renderer.draw({
+          camera: controller.viewCamera ?? controller.scene.camera,
+          parts: controller.scene.parts,
+          environment: controller.scene.environment,
+          pass: passName,
+          passFloat: true,
+        });
+      }
       const floatResult = await captureFloatOutput({
         record: { renderer, scene: controller.scene },
         canvas,
         format: options.imageFormat,
+        passes: exrPasses,
+        renderPass,
       });
       const ext = options.imageFormat === 'exr' ? 'exr' : 'png';
       const fileName = `${baseName}.${ext}`;
@@ -458,6 +479,83 @@ export async function exportStudioModel({
   } catch (error) {
     reportExportFailure('model', error);
   }
+}
+
+/** Instantiates and mounts Collections, Object Render & Display/Relations, World Skybox/Local Volumes, and Material Stylized/Water UI. */
+export function mountStudioCoreExtras({
+  documentReference,
+  createElement,
+  createIcon,
+  outlinerDock,
+  nodeControls,
+  lookPanelBody,
+  materialControls,
+  controller,
+  loadAgentSceneModules,
+  catalogNames,
+  selectedNodeIds,
+  selectedLightKey,
+  activeMaterialIds,
+  announce,
+  announceError,
+}) {
+  const collections = mountCollectionsPanel({
+    documentReference,
+    createElement,
+    createIcon,
+    container: outlinerDock,
+    controller,
+    loadAgentSceneModules,
+    selectedNodeIds,
+    announce,
+    announceError,
+  });
+  const objectExtras = mountObjectExtrasPanel({
+    documentReference,
+    createElement,
+    createIcon,
+    container: nodeControls,
+    controller,
+    loadAgentSceneModules,
+    selectedNodeIds,
+    announce,
+    announceError,
+  });
+  const worldExtras = mountWorldExtrasPanel({
+    documentReference,
+    createElement,
+    createIcon,
+    container: lookPanelBody,
+    controller,
+    loadAgentSceneModules,
+    catalogNames,
+    selectedLightKey,
+    announce,
+    announceError,
+  });
+  const materialExtras = mountMaterialExtrasPanel({
+    documentReference,
+    createElement,
+    createIcon,
+    container: materialControls,
+    controller,
+    loadAgentSceneModules,
+    activeMaterialIds,
+    announce,
+    announceError,
+  });
+  return {
+    collections,
+    objectExtras,
+    worldExtras,
+    materialExtras,
+    sync() {
+      collections.sync();
+      objectExtras.sync();
+      worldExtras.sync();
+      materialExtras.sync();
+    },
+  };
 }
 
 /** Attaches the `crucible-shell:command` listener for desktop OS menu actions and returns `{ dispose }`. */

@@ -71,7 +71,7 @@ function readMode(name, mode, allowed) {
   return mode;
 }
 
-function readNodeIds(name, nodes, minimum, recipeNodes) {
+export function readNodeIds(name, nodes, minimum, recipeNodes) {
   if (!Array.isArray(nodes) || nodes.length < minimum || nodes.length > MAXIMUM_NODES) {
     throw invalidField(`${name}.nodes`, nodes, `a list of ${minimum} to ${MAXIMUM_NODES} node IDs, such as ["post-1", "post-2"]`, TypeError);
   }

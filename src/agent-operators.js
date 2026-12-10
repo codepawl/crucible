@@ -2,6 +2,7 @@ import { invalidField } from './field-error.js';
 import { operatorRunner } from './agent-apply-report.js';
 import { ALIGN_OPERATORS } from './agent-align.js';
 import { REVERT_OPERATORS } from './agent-revert-operation.js';
+import { OBJECT_DATA_OPERATORS } from './agent-object-data.js';
 import { PURGEABLE_COLLECTIONS, findUnusedEntries, removeEntries } from './recipe-unused-entries.js';
 
 // One-shot scene operators behind the single scene_apply operation `{ "type": "operator", "name": ..., ...fields }`.
@@ -39,6 +40,7 @@ const OPERATORS = new Map([
   }],
   ...Object.entries(ALIGN_OPERATORS),
   ...Object.entries(REVERT_OPERATORS),
+  ...Object.entries(OBJECT_DATA_OPERATORS),
 ]);
 
 export const OPERATOR_NAMES = Object.freeze([...OPERATORS.keys()]);
