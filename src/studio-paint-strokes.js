@@ -193,7 +193,13 @@ export function createViewportPaint({ controller, getBrush, isEnabled, announce 
       announce(plan.message);
       return plan;
     }
-    controller.applyImportOperations(plan.operations, { detail: { kind: 'material', nodeId: finished.nodeId } });
+    try {
+      controller.applyImportOperations(plan.operations, { detail: { kind: 'material', nodeId: finished.nodeId } });
+    } catch (error) {
+      // The scene refuses a paint node whose texel work is over its budget (more strokes at a high resolution); say so instead of failing silently.
+      announce(`This stroke was not added: ${error.message}`);
+      return { ok: false, message: error.message };
+    }
     announce(`Painted stroke ${plan.strokeCount} of ${PAINT_LIMITS.maxStrokes}`);
     return plan;
   }

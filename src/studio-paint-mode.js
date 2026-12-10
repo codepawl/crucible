@@ -891,6 +891,7 @@ export function createPaintModePanel({ documentReference, controller, announce =
   channelSelect.value = state.textureChannel;
   channelSelect.addEventListener('change', () => {
     state.textureChannel = channelSelect.value;
+    showStoredBrush();
     drawTextureCanvas();
   });
 

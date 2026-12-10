@@ -244,3 +244,17 @@ test('dragging on a plain box says to add UVs and changes nothing', testContext 
   assert.equal(controller.canUndo, false);
   assert.deepEqual(paintStrokesOf(controller.exportRecipe(), 'hero'), []);
 });
+
+test('a stroke the paint node cannot afford at a high resolution is refused with the reason, not thrown', testContext => {
+  const { controller, paint, messages } = mount(testContext);
+  drag(paint);
+  const material = controller.exportRecipe().materials.find(candidate => candidate.pattern);
+  controller.applyImportOperations([{ type: 'set-material', id: material.id, pattern: { ...material.pattern, resolution: 1024 } }]);
+  let result = null;
+  for (let attempt = 0; attempt < 20 && (result === null || result.ok); attempt += 1) {
+    result = drag(paint);
+  }
+  assert.equal(result.ok, false);
+  assert.match(messages.at(-1), /This stroke was not added.*fewer strokes/);
+  assert.ok(paintStrokesOf(controller.exportRecipe(), 'hero').length < 20);
+});
