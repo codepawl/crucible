@@ -236,7 +236,8 @@ These measurements establish fidelity for the fixtures, not identical rendering 
 `export3mf(parts)` returns a 3MF package as a `Uint8Array`: a zip file with no compression, the same bytes for the same parts, holding `[Content_Types].xml`, `_rels/.rels` and `3D/3dmodel.model`.
 The model has `unit="millimeter"`, one object per part with its name (XML characters escaped, at most 64 characters, `part_<n>` when empty), every vertex in world space, and triangles with outward winding.
 The scene's Y up is turned a quarter turn to Z up, and sizes are millimetres whatever the scene unit, so it takes no `unit` or `up`.
-The parts carry no colors, materials or textures. A scene past 1,000,000 triangles is refused, as for STL.
+Parts keep their place in the scene; they are not moved onto a print bed, so move them in the slicer. An open mesh is written as it is, with no repair. A triangle that repeats a vertex is dropped, as the 3MF core specification forbids it, and a part left with no triangle is refused.
+The parts carry no colors, materials or textures. A scene past 1,000,000 triangles is refused, as for STL. One part at that limit (999,698 triangles) writes in about 3 seconds to a 78 MB file.
 It lives in its own addon so the other writers do not grow:
 
 ```js

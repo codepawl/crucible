@@ -11,7 +11,7 @@ export const GLB_EXPORT_NOTES = Object.freeze({
     'Motion tracks of node translation, rotation and scale, and of bones, as one clip named motion baked at 30 frames a second (up to 901 keys and 128 moving parts; a part under a moved group moves with it). Pass motionTime for one pose without a clip.',
     'The camera (a glTF perspective camera at its current pose) and the point and spot lights (KHR_lights_punctual, which scene_asset_catalog reads back).',
     'With clip on an imported asset: that source clip (translation, rotation, scale and morph weights).',
-    'With format obj, stl or ply: triangles only, in the unit and up axis passed, for the nodes passed or all (no textures, skins, lights, camera or animation).',
+    'With format obj, stl, ply or 3mf: triangles only, in the unit and up axis passed (3mf is always mm, Z up), for the nodes passed or all (no textures, skins, lights, camera or animation).',
   ],
   drops: [
     'Motion tracks of node visible and opacity, material, morph, camera, light, sky and effects. The file holds their current pose.',

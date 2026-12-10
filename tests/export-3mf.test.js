@@ -136,3 +136,38 @@ test('the triangle bound is the one the other mesh writers use', () => {
   const geometry = { positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]), indices: new Uint32Array(3 * (MAX_MESH_EXPORT_TRIANGLES + 1)) };
   assert.throws(() => export3mf([{ name: 'big', geometry }]), /limited to 1000000 triangles/);
 });
+
+function gridPart(name, cellsPerSide) {
+  const side = cellsPerSide + 1;
+  const positions = new Float32Array(side * side * 3);
+  for (let row = 0; row < side; row++) {
+    for (let column = 0; column < side; column++) positions.set([column * 0.001, 0, row * 0.001], (row * side + column) * 3);
+  }
+  const indices = new Uint32Array(cellsPerSide * cellsPerSide * 6);
+  let cursor = 0;
+  for (let row = 0; row < cellsPerSide; row++) {
+    for (let column = 0; column < cellsPerSide; column++) {
+      const corner = row * side + column;
+      indices.set([corner, corner + side, corner + 1, corner + 1, corner + side, corner + side + 1], cursor);
+      cursor += 6;
+    }
+  }
+  return { name, geometry: { positions, indices } };
+}
+
+test('one part of 200,000 triangles is written without overflowing the call stack', () => {
+  const bytes = export3mf([gridPart('grid', 317)]);
+  const model = modelOf(bytes);
+  assert.equal(model.match(/<triangle /g).length, 317 * 317 * 2);
+  assert.ok(model.trimEnd().endsWith('</model>'));
+});
+
+test('a triangle that repeats an index is dropped, and a part with none left is refused', () => {
+  const positions = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]);
+  const mixed = { name: 'mixed', geometry: { positions, indices: new Uint32Array([0, 0, 1, 0, 1, 2, 2, 1, 2]) } };
+  const model = modelOf(export3mf([mixed]));
+  assert.equal(model.match(/<triangle /g).length, 1);
+  assert.match(model, /<triangle v1="0" v2="1" v3="2"\/>/);
+  const flat = { name: 'flat', geometry: { positions, indices: new Uint32Array([0, 0, 1]) } };
+  assert.throws(() => export3mf([flat]), /no triangle with three different vertices on part 0 \(flat\)/);
+});

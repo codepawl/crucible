@@ -120,26 +120,70 @@ function objectName(part, index) {
   return xmlText(name) || `part_${index}`;
 }
 
-function objectXml({ world, triangles }, objectId, name) {
-  const lines = [`  <object id="${objectId}" name="${name}" type="model">`, '   <mesh>', '    <vertices>'];
-  for (let vertex = 0; vertex < world.length; vertex += 3) {
-    lines.push(`     <vertex x="${formatNumber(world[vertex])}" y="${formatNumber(world[vertex + 1])}" z="${formatNumber(world[vertex + 2])}"/>`);
-  }
-  lines.push('    </vertices>', '    <triangles>');
+const LINES_PER_CHUNK = 20000;
+
+// Spreading a large array into push overflows the call stack, so lines are added one at a time and joined in chunks.
+function joinInChunks(build) {
+  const chunks = [];
+  let pending = [];
+  const add = line => {
+    pending.push(line);
+    if (pending.length < LINES_PER_CHUNK) return;
+    chunks.push(pending.join('\n'));
+    pending = [];
+  };
+  build(add);
+  if (pending.length > 0) chunks.push(pending.join('\n'));
+  return chunks;
+}
+
+// The core specification forbids a triangle that repeats a vertex, so those are dropped.
+function withoutDegenerateTriangles({ world, triangles }, name, index) {
+  const kept = new Uint32Array(triangles.length);
+  let keptLength = 0;
   for (let corner = 0; corner < triangles.length; corner += 3) {
-    lines.push(`     <triangle v1="${triangles[corner]}" v2="${triangles[corner + 1]}" v3="${triangles[corner + 2]}"/>`);
+    const first = triangles[corner];
+    const second = triangles[corner + 1];
+    const third = triangles[corner + 2];
+    if (first === second || second === third || first === third) continue;
+    kept[keptLength++] = first;
+    kept[keptLength++] = second;
+    kept[keptLength++] = third;
   }
-  lines.push('    </triangles>', '   </mesh>', '  </object>');
-  return lines;
+  if (keptLength === 0) {
+    throw new TypeError(`3MF export found no triangle with three different vertices on part ${index} (${name}). Pass a part with a real triangle.`);
+  }
+  return { world, triangles: kept.subarray(0, keptLength) };
+}
+
+function objectChunks({ world, triangles }, objectId, name) {
+  return joinInChunks(add => {
+    add(`  <object id="${objectId}" name="${name}" type="model">`);
+    add('   <mesh>');
+    add('    <vertices>');
+    for (let vertex = 0; vertex < world.length; vertex += 3) {
+      add(`     <vertex x="${formatNumber(world[vertex])}" y="${formatNumber(world[vertex + 1])}" z="${formatNumber(world[vertex + 2])}"/>`);
+    }
+    add('    </vertices>');
+    add('    <triangles>');
+    for (let corner = 0; corner < triangles.length; corner += 3) {
+      add(`     <triangle v1="${triangles[corner]}" v2="${triangles[corner + 1]}" v3="${triangles[corner + 2]}"/>`);
+    }
+    add('    </triangles>');
+    add('   </mesh>');
+    add('  </object>');
+  });
 }
 
 function modelXml(parts, sourceParts) {
-  const lines = [`${XML_DECLARATION}<model unit="millimeter" xml:lang="en-US" xmlns="${CORE_NAMESPACE}">`, ' <metadata name="Application">Crucible</metadata>', ' <resources>'];
-  parts.forEach((part, index) => lines.push(...objectXml(part, index + 1, objectName(sourceParts[index], index))));
-  lines.push(' </resources>', ' <build>');
-  parts.forEach((part, index) => lines.push(`  <item objectid="${index + 1}"/>`));
-  lines.push(' </build>', '</model>');
-  return `${lines.join('\n')}\n`;
+  const chunks = [`${XML_DECLARATION}<model unit="millimeter" xml:lang="en-US" xmlns="${CORE_NAMESPACE}">\n <metadata name="Application">Crucible</metadata>\n <resources>`];
+  parts.forEach((part, index) => {
+    for (const chunk of objectChunks(part, index + 1, objectName(sourceParts[index], index))) chunks.push(chunk);
+  });
+  chunks.push(' </resources>\n <build>');
+  parts.forEach((part, index) => chunks.push(`  <item objectid="${index + 1}"/>`));
+  chunks.push(' </build>\n</model>');
+  return `${chunks.join('\n')}\n`;
 }
 
 const CONTENT_TYPES_XML = `${XML_DECLARATION}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
@@ -158,7 +202,8 @@ const RELATIONSHIPS_XML = `${XML_DECLARATION}<Relationships xmlns="http://schema
  * The file is always in millimetres with Z up (the scene's Y up is turned a quarter turn), so `options` takes nothing.
  */
 export function export3mf(parts) {
-  const prepared = worldMeshParts(parts, '3MF', { unit: 'mm', up: 'z' });
+  const prepared = worldMeshParts(parts, '3MF', { unit: 'mm', up: 'z' })
+    .map((part, index) => withoutDegenerateTriangles(part, objectName(parts[index], index), index));
   return writeStoredZip([
     { name: '[Content_Types].xml', bytes: textEncoder.encode(CONTENT_TYPES_XML) },
     { name: '_rels/.rels', bytes: textEncoder.encode(RELATIONSHIPS_XML) },
