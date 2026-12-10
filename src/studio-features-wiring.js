@@ -2,7 +2,7 @@
 // multi-format import/export, path-traced stills, interactive bake jobs, and desktop shell commands.
 import { mat4, vec3 } from 'gl-matrix';
 import { sceneOutputOf } from './scene-output.js';
-import { mountCollectionsPanel } from './studio-collections-ui.js';
+import { mountCollectionsPanel } from './studio-collections-panel.js';
 import { formatFileSize, MESH_EXPORT_FORMAT_IDS } from './studio-export.js';
 import { mountMaterialExtrasPanel } from './studio-material-extras-ui.js';
 import { createMeasureTool } from './studio-measure-tool.js';

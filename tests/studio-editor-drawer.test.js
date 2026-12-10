@@ -77,3 +77,10 @@ test('extra Blender workspace templates appear in addWorkspaceFromTemplate and a
   assert.equal(added.drawerTab, 'uv');
   assert.equal(added.editMode, true);
 });
+
+test('bottom editor drawer uses solid Studio panel token and crisp 13px island radius (#3920)', async () => {
+  const { registeredStudioStyles } = await import('../src/studio-registry.js');
+  const styles = registeredStudioStyles();
+  assert.match(styles, /\.crucible-studio-editor-drawer\s*\{[^}]*border-radius:\s*13px;[^}]*background:\s*var\(--studio-panel\);/);
+  assert.doesNotMatch(styles, /\.crucible-studio-editor-drawer\s*\{[^}]*(--studio-panel-blur|--studio-radius-island)/);
+});

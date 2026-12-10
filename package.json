@@ -150,6 +150,7 @@
     "./addons/line-art": "./build/line-art.js",
     "./addons/mesh-blend": "./build/mesh-blend.js",
     "./addons/kinetic-text": "./build/kinetic-text.js",
+    "./addons/curve-shape": "./build/curve-shape.js",
     "./addons/coplanar-overlap": "./build/coplanar-overlap.js",
     "./addons/scene-audit": "./build/scene-audit.js",
     "./addons/dev-scene-hints": "./build/dev-scene-hints.js",

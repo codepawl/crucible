@@ -1,0 +1,1 @@
+- Studio shows the scene's collections as a tree in the Collections panel: fold, hide or show a whole collection, rename, create and delete them, and move parts between them by drag or from the keyboard (#3895)
