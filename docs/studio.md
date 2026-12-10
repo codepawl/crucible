@@ -115,7 +115,8 @@ Select a curve part, turn the Pen on and press **Edit curve** (the Pen bar shows
 - **Click the curve** between two points to add a point there. The new point sits on the curve and its neighbours get shorter handles, so the shape does not change. It is selected, so you can drag it at once.
 - **Click a point** to select it, then press **Delete** or **Backspace** (or **Delete point**) to remove it. A curve keeps at least two points (three when closed); the status line says why a delete did nothing.
 - **Closed** toggles the curve open or closed (three points or more to close).
-- **Esc** during a drag drops it and changes nothing. **Esc** at any other time, or **Done**, leaves the editor and keeps every edit.
+- **Esc** during a drag drops it and changes nothing. The next **Esc**, or **Done**, leaves the editor, keeps every edit and stays in the Pen; one more **Esc** turns the Pen off. A click on empty space only clears the selected point: the part stays selected and the editor stays open.
+- A drag keeps the spot you grabbed under the pointer, the part follows it while you drag (a curve too heavy to rebuild every frame shows the old shape faint beside the new one instead), and a drag that ends within a few pixels of where it began stores nothing.
 
 A drag shows its result as lines and dots while you move and changes the part when you let go. Points move on the horizontal plane through the point you grabbed, the plane the Pen draws on, so a point never leaves its height; to change a height, move the part or draw again. Snapping follows the same rule as the Pen (the magnet, or Ctrl to flip it). A part inside a parent says to clear the parent first, a curve built from splines is not edited, and a curve shared by several parts gets its own copy for the edited part.
 

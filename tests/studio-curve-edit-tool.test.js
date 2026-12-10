@@ -1,6 +1,7 @@
 import './support/load-agent-scene-modules.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { createAgentScene } from '../src/agent-scene.js';
 import { createStudio } from '../src/studio.js';
 import { byLabel, createFakeRenderer, dispatch, installStudioDom } from './support/studio-dom.mjs';
 
@@ -135,7 +136,8 @@ test('the Closed button toggles the curve, and leaving keeps the edits and gives
   assert.equal(ui.studio.exportRecipe().geometries.find(geometry => geometry.id === 'geo-curve').closed, true);
   byLabel(ui.root, 'Leave curve editing and keep the edits').click();
   assert.equal(ui.root.dataset.curveEdit, 'off');
-  assert.equal(ui.root.dataset.penTool, 'off', 'the Pen closes with it');
+  assert.equal(ui.root.dataset.penTool, 'on', 'the Pen stays on after Done');
+  dispatch(ui.root, 'keydown', { key: 'Escape' });
   assert.equal(ui.studio.exportRecipe().geometries.find(geometry => geometry.id === 'geo-curve').closed, true, 'the edit stays');
   assert.equal(ui.keydownListeners(), idleKeydown, 'no document listener is left');
 });
@@ -156,4 +158,91 @@ test('a part that is not a curve is refused with the reason, and disposing mid-e
   assert.equal(ui.keydownListeners(), 0);
   assert.equal(ui.dom.document.querySelector('.crucible-studio-curve-edit-marks'), null);
   assert.equal(ui.dom.document.querySelector('.crucible-studio-curve-edit-bar'), null);
+});
+
+test('Esc leaves the editor and keeps the Pen on, and one more Esc turns the Pen off', t => {
+  const ui = mount(t);
+  const idleKeydown = ui.keydownListeners();
+  openEditor(ui);
+  dispatch(ui.root, 'keydown', { key: 'Escape' });
+  assert.equal(ui.root.dataset.curveEdit, 'off', 'the first Escape leaves the editor');
+  assert.equal(ui.root.dataset.penTool, 'on', 'and stays in the Pen');
+  assert.equal(ui.keydownListeners(), idleKeydown + 1, 'only the Pen listener is left');
+  dispatch(ui.root, 'keydown', { key: 'Escape' });
+  assert.equal(ui.root.dataset.penTool, 'off');
+  assert.equal(ui.keydownListeners(), idleKeydown, 'the next Escape leaves the Pen and no listener is left');
+});
+
+test('a click on empty space keeps the part selected and the editor open, and Delete with no point selected removes nothing', t => {
+  const ui = mount(t);
+  openEditor(ui);
+  const empty = { clientX: BOX.left + 700, clientY: BOX.top + 100 };
+  const canvas = ui.viewport.querySelector('canvas');
+  dispatch(canvas, 'pointerdown', { button: 0, pointerId: 1, ...empty });
+  dispatch(canvas, 'pointerup', { pointerId: 1, ...empty });
+  dispatch(canvas, 'click', { button: 0, ...empty });
+  assert.equal(ui.controller.selectedNodeId, 'curve');
+  assert.equal(ui.root.dataset.curveEdit, 'on');
+  const steps = ui.controller.history.position;
+  dispatch(ui.root, 'keydown', { key: 'Delete' });
+  assert.equal(ui.studio.exportRecipe().nodes.some(node => node.id === 'curve'), true, 'the part is still there');
+  assert.equal(ui.controller.history.position, steps);
+  assert.match(ui.root.querySelector('.crucible-studio-status').textContent, /Click a point to select it/);
+});
+
+test('a drag keeps its grab offset, and a drag that ends within the hit tolerance writes no step', t => {
+  const ui = mount(t);
+  openEditor(ui);
+  const centre = ui.pointOf([0, 0, 0]);
+  const grab = { clientX: centre.clientX + 9, clientY: centre.clientY };
+  const steps = ui.controller.history.position;
+  drag(ui, grab, { clientX: grab.clientX + 4, clientY: grab.clientY + 5 });
+  assert.equal(ui.controller.history.position, steps, 'a short drag stores nothing');
+  drag(ui, grab, { clientX: grab.clientX, clientY: grab.clientY + 40 });
+  const [, middle] = ui.curvePoints();
+  assert.ok(Math.abs(middle.position[0]) < 0.02, `the point did not jump to the pointer: x = ${middle.position[0]}`);
+  assert.ok(middle.position[2] > 0.2);
+});
+
+test('a cancelled pointer drops the drag and leaves the part as it was', t => {
+  const ui = mount(t);
+  openEditor(ui);
+  const before = structuredClone(ui.curvePoints());
+  const centre = ui.pointOf([0, 0, 0]);
+  dispatch(ui.viewport, 'pointerdown', { button: 0, pointerId: 1, ...centre });
+  dispatch(ui.viewport, 'pointermove', { pointerId: 1, clientX: centre.clientX, clientY: centre.clientY + 60 });
+  ui.dom.runAnimationFrames(16);
+  dispatch(ui.viewport, 'pointercancel', { pointerId: 1 });
+  assert.deepEqual(ui.curvePoints(), before);
+});
+
+test('an edited curve rebuilt from the stored scene gives the same geometry', t => {
+  const ui = mount(t);
+  openEditor(ui);
+  drag(ui, ui.pointOf([0, 0, 0]), ui.pointOf([0, 0, 1]));
+  const stored = JSON.parse(JSON.stringify(ui.studio.exportRecipe()));
+  const rebuilt = createAgentScene(structuredClone(stored)).exportRecipe();
+  const geometryOf = recipe => recipe.geometries.find(geometry => geometry.id === 'geo-curve');
+  assert.deepEqual(geometryOf(rebuilt), geometryOf(stored));
+  assert.equal(JSON.stringify(geometryOf(rebuilt)), JSON.stringify(geometryOf(stored)), 'byte for byte');
+});
+
+test('no document listener is left after the part is deleted mid-edit or the tool is switched', t => {
+  const ui = mount(t);
+  const idleKeydown = ui.keydownListeners();
+  ui.dom.document.defaultView.requestAnimationFrame = globalThis.requestAnimationFrame;
+  ui.dom.document.defaultView.cancelAnimationFrame = globalThis.cancelAnimationFrame;
+  openEditor(ui);
+  ui.controller.deleteSelected();
+  ui.dom.runAnimationFrames(16);
+  assert.equal(ui.root.dataset.curveEdit, 'off', 'the editor closes when its part is gone');
+  assert.equal(ui.keydownListeners(), idleKeydown + 1, 'only the Pen listener is left');
+
+  ui.controller.undo();
+  ui.controller.selectNode('curve');
+  byLabel(ui.root, EDIT_LABEL).click();
+  assert.equal(ui.root.dataset.curveEdit, 'on');
+  ui.root.querySelectorAll('button').find(button => button.dataset.tool === 'select').click();
+  assert.equal(ui.root.dataset.curveEdit, 'off');
+  assert.equal(ui.keydownListeners(), idleKeydown, 'switching the tool leaves no listener');
 });

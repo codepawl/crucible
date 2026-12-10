@@ -74,6 +74,17 @@ test('deleting a point keeps the curve valid and says why when it cannot', () =>
   assert.throws(() => removePoint(SMOOTH, false, 7), /Point 7 does not exist/);
 });
 
+test('deleting the first or last point of an open curve collapses the outer handle of the new end', () => {
+  const withoutFirst = removePoint(SMOOTH, false, 0);
+  assert.deepEqual(withoutFirst[0].handleIn, withoutFirst[0].position, 'no dangling in handle at the new start');
+  assert.deepEqual(withoutFirst[0].handleOut, SMOOTH[1].handleOut, 'the handle that still has a span stays');
+  const withoutLast = removePoint(SMOOTH, false, 2);
+  assert.deepEqual(withoutLast.at(-1).handleOut, withoutLast.at(-1).position, 'no dangling out handle at the new end');
+  assert.deepEqual(withoutLast.at(-1).handleIn, SMOOTH[1].handleIn);
+  const closed = removePoint([...SMOOTH, corner([8, 0, -3])], true, 0);
+  assert.deepEqual(closed[0].handleIn, SMOOTH[1].handleIn,'a closed curve has no ends, so nothing collapses');
+});
+
 test('a curve closes only with three points', () => {
   assert.doesNotThrow(() => assertCanSetClosed(3, true));
   assert.doesNotThrow(() => assertCanSetClosed(2, false));

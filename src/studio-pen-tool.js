@@ -71,7 +71,7 @@ export function createPenTool({ controller, documentReference, createElement, cr
   let pointerWorld = null;
   let frameId = 0;
   // The editor changes a drawn curve in place. The Pen stays the active tool while it is open, so the other tools stay off.
-  const editor = createCurveEditor({ controller, documentReference, createElement, root, viewportElement, localCoordinates, announce, onLeave: () => setActive(false) });
+  const editor = createCurveEditor({ controller, documentReference, createElement, root, viewportElement, localCoordinates, announce, onLeave: () => bar.toggleAttribute('hidden', !active) });
 
   const removers = [];
   function listenOnViewport(type, handler) {

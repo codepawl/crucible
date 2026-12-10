@@ -126,6 +126,9 @@ export function removePoint(points, closed, index) {
   }
   const next = copyPoints(points);
   next.splice(index, 1);
+  // The new end of an open curve would otherwise keep a handle that bent the span it no longer has.
+  if (!closed && index === 0) next[0].handleIn = [...next[0].position];
+  if (!closed && index === points.length - 1) next.at(-1).handleOut = [...next.at(-1).position];
   return next;
 }
 

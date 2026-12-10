@@ -1,4 +1,4 @@
-import { assertCanSetClosed, curveStoreOperations, editableCurveOf, hitTestCurve, isHandleCollapsed, movePoint, moveHandle, nodeSpaceOf, pullHandles, removePoint, spanIndices, splitSpan } from './studio-curve-edit-math.js';
+import { CURVE_EDIT_POINT_RADIUS_PIXELS, assertCanSetClosed, curveStoreOperations, editableCurveOf, hitTestCurve, isHandleCollapsed, movePoint, moveHandle, nodeSpaceOf, pullHandles, removePoint, spanIndices, splitSpan } from './studio-curve-edit-math.js';
 import { rayOnHeightPlane, snapPenPosition, spanSamples } from './studio-pen-curve.js';
 import { registerStudioStyle } from './studio-registry.js';
 import { snapIsActive } from './studio-snapping.js';
@@ -9,6 +9,8 @@ import { snapIsActive } from './studio-snapping.js';
 
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
 const DRAG_LEAST_PIXELS = 4;
+// A rebuild of the part slower than this per frame is not shown live; the old shape is drawn faint beside the new one instead.
+const LIVE_REBUILD_BUDGET_MS = 16;
 
 registerStudioStyle(`
 .crucible-studio-curve-edit-marks {
@@ -22,10 +24,15 @@ registerStudioStyle(`
 }
 .crucible-studio-curve-edit-marks[hidden] { display: none; }
 .crucible-studio-curve-edit-marks polyline { fill: none; stroke: var(--studio-accent); stroke-width: 2; stroke-linejoin: round; }
-.crucible-studio-curve-edit-marks line { stroke: var(--studio-text); stroke-width: 1.5; opacity: 0.85; }
-.crucible-studio-curve-edit-marks circle { fill: var(--studio-accent); stroke: var(--studio-panel); stroke-width: 2; }
-.crucible-studio-curve-edit-marks circle[data-handle] { fill: var(--studio-panel); stroke: var(--studio-text); }
-.crucible-studio-curve-edit-marks circle[data-selected] { fill: var(--studio-panel); stroke: var(--studio-accent); stroke-width: 3; }
+.crucible-studio-curve-edit-marks polyline[data-faint] { stroke-dasharray: 6 5; opacity: 0.4; }
+.crucible-studio-curve-edit-marks line { stroke: var(--studio-trace); stroke-width: 1.5; }
+.crucible-studio-curve-edit-marks line[data-under] { stroke: var(--studio-trace-edge); stroke-width: 3.5; }
+.crucible-studio-curve-edit-marks circle { fill: var(--studio-accent); stroke: var(--studio-trace-edge); stroke-width: 2; }
+.crucible-studio-curve-edit-marks circle[data-handle] { fill: none; stroke: var(--studio-trace); stroke-width: 2; }
+.crucible-studio-curve-edit-marks circle[data-handle-under] { fill: none; stroke: var(--studio-trace-edge); stroke-width: 5; }
+.crucible-studio-curve-edit-marks circle[data-selected] { fill: var(--studio-trace); stroke: var(--studio-trace-edge); }
+.crucible-studio-curve-edit-marks circle[data-ring] { fill: none; stroke: var(--studio-accent); stroke-width: 3; }
+.crucible-studio[data-curve-edit="on"] .crucible-studio-gizmo [data-gizmo-axis] { display: none; }
 .crucible-studio-curve-edit-bar {
   position: absolute;
   inset-block-end: 76px;
@@ -73,12 +80,18 @@ export function createCurveEditor({ controller, documentReference, createElement
     return { space, project: point => project(space.toWorld(point)) };
   }
 
-  function worldPointOnPlane(event, height) {
+  function rawPointOnPlane(event, height) {
     const { x, y } = localCoordinates(event);
-    const raw = rayOnHeightPlane(controller.screenRay(x, y), height);
+    return rayOnHeightPlane(controller.screenRay(x, y), height);
+  }
+
+  // The grab offset keeps the point under the pointer where it was grabbed instead of jumping its centre to the pointer.
+  function worldPointOnPlane(event, height, offset = [0, 0, 0]) {
+    const raw = rawPointOnPlane(event, height);
     if (!raw) return null;
     const { snapEnabled, moveSnapStep } = controller.interactionSettings;
-    return snapPenPosition(raw, { active: snapIsActive(snapEnabled, event.ctrlKey || event.metaKey), step: moveSnapStep });
+    const shifted = raw.map((value, axis) => value - offset[axis]);
+    return snapPenPosition(shifted, { active: snapIsActive(snapEnabled, event.ctrlKey || event.metaKey), step: moveSnapStep });
   }
 
   function commit(label, points, closed) {
@@ -117,6 +130,7 @@ export function createCurveEditor({ controller, documentReference, createElement
       onLeave();
       return;
     }
+    showDraftInScene(curve);
     const points = drag?.draft ?? curve.points;
     if (selectedIndex !== null && selectedIndex >= points.length) selectedIndex = null;
     const pixelText = point => {
@@ -124,6 +138,11 @@ export function createCurveEditor({ controller, documentReference, createElement
       return `${Math.round(pixel.x)},${Math.round(pixel.y)}`;
     };
     const shapes = [];
+    if (drag?.draft && !drag.live) {
+      for (const [fromIndex, toIndex] of spanIndices(drag.base.length, curve.closed)) {
+        shapes.push(shapeOf('polyline', { points: spanSamples(drag.base[fromIndex], drag.base[toIndex]).map(pixelText).join(' '), 'data-faint': '' }));
+      }
+    }
     for (const [fromIndex, toIndex] of spanIndices(points.length, curve.closed)) {
       shapes.push(shapeOf('polyline', { points: spanSamples(points[fromIndex], points[toIndex]).map(pixelText).join(' ') }));
     }
@@ -132,11 +151,14 @@ export function createCurveEditor({ controller, documentReference, createElement
       for (const name of ['handleIn', 'handleOut']) {
         if (isHandleCollapsed(point, name)) continue;
         const end = projection.project(point[name]);
-        shapes.push(shapeOf('line', { x1: Math.round(anchor.x), y1: Math.round(anchor.y), x2: Math.round(end.x), y2: Math.round(end.y) }));
-        shapes.push(shapeOf('circle', { cx: Math.round(end.x), cy: Math.round(end.y), r: 4.5, 'data-handle': '' }));
+        const lineEnds = { x1: Math.round(anchor.x), y1: Math.round(anchor.y), x2: Math.round(end.x), y2: Math.round(end.y) };
+        shapes.push(shapeOf('line', { ...lineEnds, 'data-under': '' }), shapeOf('line', lineEnds));
+        const handleCentre = { cx: Math.round(end.x), cy: Math.round(end.y) };
+        shapes.push(shapeOf('circle', { ...handleCentre, r: 5, 'data-handle-under': '' }), shapeOf('circle', { ...handleCentre, r: 5, 'data-handle': '' }));
       }
-      const selected = index === selectedIndex ? { 'data-selected': '' } : {};
-      shapes.push(shapeOf('circle', { cx: Math.round(anchor.x), cy: Math.round(anchor.y), r: 5.5, ...selected }));
+      const pointCentre = { cx: Math.round(anchor.x), cy: Math.round(anchor.y) };
+      if (index === selectedIndex) shapes.push(shapeOf('circle', { ...pointCentre, r: 10, 'data-ring': '' }));
+      shapes.push(shapeOf('circle', { ...pointCentre, r: 5.5, ...(index === selectedIndex ? { 'data-selected': '' } : {}) }));
     });
     marks.replaceChildren(...shapes);
     closedButton.setAttribute('aria-pressed', curve.closed ? 'true' : 'false');
@@ -159,7 +181,7 @@ export function createCurveEditor({ controller, documentReference, createElement
   function draftFor(event) {
     const { node } = currentCurve();
     const space = nodeSpaceOf(node);
-    const world = worldPointOnPlane(event, drag.height);
+    const world = worldPointOnPlane(event, drag.height, drag.offset);
     if (!world) return drag.draft;
     const local = space.toLocal(world);
     const breakAlignment = event.altKey === true;
@@ -173,7 +195,29 @@ export function createCurveEditor({ controller, documentReference, createElement
     const space = nodeSpaceOf(curve.node);
     const anchor = hit.kind === 'point' ? curve.points[hit.index].position : curve.points[hit.index][hit.kind];
     const kind = hit.kind === 'point' && event.altKey ? 'pull' : hit.kind;
-    drag = { kind, index: hit.index, pointerId: event.pointerId, pixel: { x, y }, moved: false, base: curve.points, draft: null, height: space.toWorld(anchor)[1] };
+    const anchorWorld = space.toWorld(anchor);
+    const grabbed = kind === 'pull' ? null : rawPointOnPlane(event, anchorWorld[1]);
+    const offset = grabbed ? grabbed.map((value, axis) => value - anchorWorld[axis]) : [0, 0, 0];
+    drag = { kind, index: hit.index, pointerId: event.pointerId, pixel: { x, y }, moved: false, base: curve.points, baseRecipe: controller.exportRecipe(), draft: null, height: anchorWorld[1], offset, live: true, shown: null };
+  }
+
+  // The part follows the drag as a trial (no history step), at most once a frame, unless a rebuild is too slow for that.
+  function showDraftInScene(curve) {
+    if (!drag?.draft || !drag.live || drag.shown === drag.draft) return;
+    drag.shown = drag.draft;
+    const started = performance.now();
+    try {
+      const operations = curveStoreOperations(drag.baseRecipe, nodeId, { points: drag.draft, closed: curve.closed });
+      controller.tryChange(() => controller.applyImportOperations(operations, { detail: { kind: 'topology' } }));
+    } catch {
+      drag.live = false;
+      controller.endTrial();
+      return;
+    }
+    if (performance.now() - started > LIVE_REBUILD_BUDGET_MS) {
+      drag.live = false;
+      controller.endTrial();
+    }
   }
 
   function insertAt(spanNumber, t) {
@@ -254,13 +298,17 @@ export function createCurveEditor({ controller, documentReference, createElement
   }
 
   function onPointerUp(event) {
-    if (!editing || !drag || event.pointerId !== drag.pointerId) return;
+    if (!editing) return;
     event.stopImmediatePropagation();
+    if (!drag || event.pointerId !== drag.pointerId) return;
     const finished = drag;
     drag = null;
+    controller.endTrial();
+    const { x, y } = localCoordinates(event);
+    const travelled = Math.hypot(x - finished.pixel.x, y - finished.pixel.y);
     if (finished.kind === 'span') {
       if (!finished.moved) insertAt(finished.index, finished.t);
-    } else if (finished.moved && finished.draft) {
+    } else if (finished.draft && travelled > CURVE_EDIT_POINT_RADIUS_PIXELS) {
       const curve = currentCurve();
       const label = finished.kind === 'point' ? 'Move a curve point' : 'Move a curve handle';
       commit(label, finished.draft, curve.closed);
@@ -270,7 +318,14 @@ export function createCurveEditor({ controller, documentReference, createElement
 
   function cancelDrag() {
     drag = null;
+    controller.endTrial();
     redraw();
+  }
+
+  function swallowClick(event) {
+    if (!editing || bar.contains(event.target) || event.target?.closest?.('button, input, select, [role="menu"], [popover]')) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
   }
 
   function onKeyDown(event) {
@@ -311,13 +366,15 @@ export function createCurveEditor({ controller, documentReference, createElement
     listenOnViewport('pointerdown', onPointerDown);
     listenOnViewport('pointermove', onPointerMove);
     listenOnViewport('pointerup', onPointerUp);
-    listenOnViewport('pointercancel', () => { drag = null; });
+    listenOnViewport('pointercancel', cancelDrag);
+    listenOnViewport('click', swallowClick);
     documentReference.addEventListener('keydown', onKeyDown, true);
     redraw();
     return true;
   }
 
   function leave() {
+    if (drag) controller.endTrial();
     editing = false;
     drag = null;
     nodeId = null;
