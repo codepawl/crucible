@@ -344,6 +344,31 @@ function tangentFrame(geometry, corners, triangle, normal) {
   return { tangent: unitTangent, bitangent };
 }
 
+// The barycentric weights of the centre of `texel` in the UV triangle `triangle`, the same ones rasterizeSurface used to cover it.
+function texelWeights(geometry, corners, triangle, texel, resolution) {
+  const { uvs } = geometry;
+  const vertices = [corners[triangle * 3], corners[triangle * 3 + 1], corners[triangle * 3 + 2]];
+  const [[ax, ay], [bx, by], [cx, cy]] = vertices.map(vertex => [uvs[vertex * 2] * resolution, uvs[vertex * 2 + 1] * resolution]);
+  const area = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay);
+  const pointX = (texel % resolution) + 0.5;
+  const pointY = Math.floor(texel / resolution) + 0.5;
+  const weightB = ((pointX - ax) * (cy - ay) - (cx - ax) * (pointY - ay)) / area;
+  const weightC = ((bx - ax) * (pointY - ay) - (pointX - ax) * (by - ay)) / area;
+  return [1 - weightB - weightC, weightB, weightC];
+}
+
+// The normal the renderer shades the texel with: the vertex normals of the triangle blended by the texel's weights. A mesh without
+// vertex normals is shaded flat, so the face normal is the answer there. The map must be encoded in this frame because the renderer
+// decodes it in this frame, and a face normal would tile a curved low mesh into its faces.
+function shadingNormal(geometry, corners, triangle, texel, resolution, faceNormalOfTriangle) {
+  const vertexNormals = geometry.normals;
+  if (!vertexNormals || vertexNormals.length < geometry.positions.length) return faceNormalOfTriangle;
+  const weights = texelWeights(geometry, corners, triangle, texel, resolution);
+  const blended = [0, 1, 2].map(axis => weights.reduce((sum, weight, corner) => sum + weight * vertexNormals[corners[triangle * 3 + corner] * 3 + axis], 0));
+  const length = Math.hypot(...blended);
+  return length > 1e-12 ? blended.map(value => value / length) : faceNormalOfTriangle;
+}
+
 // Casts one ray per covered texel of `geometry` at `highMesh`. Returns the tangent-space normal map as RGBA bytes (flat blue
 // where nothing is in reach) and, for the texels that hit, where they hit and the high face normal turned toward the low surface.
 function traceHighToLow(geometry, highMesh, options) {
@@ -366,7 +391,8 @@ function traceHighToLow(geometry, highMesh, options) {
     for (let texel = 0; texel < texelCount; texel++) {
       const triangle = surface.triangleOf[texel];
       let encoded = flat;
-      const normal = triangle < 0 ? null : [normals[triangle * 3], normals[triangle * 3 + 1], normals[triangle * 3 + 2]];
+      const faceNormalOfTriangle = triangle < 0 ? null : [normals[triangle * 3], normals[triangle * 3 + 1], normals[triangle * 3 + 2]];
+      const normal = faceNormalOfTriangle && shadingNormal(geometry, surface.corners, triangle, texel, resolution, faceNormalOfTriangle);
       const frame = normal ? tangentFrame(geometry, surface.corners, triangle, normal) : null;
       if (frame) {
         const origin = [0, 1, 2].map(axis => surface.points[texel * 3 + axis] + normal[axis] * cage);
