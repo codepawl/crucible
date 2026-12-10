@@ -13,6 +13,11 @@ export { lintMesh } from './mesh-lint.js';
 import './mesh-select-rules.js';
 import './sculpt-filters.js';
 export { sculptFilterMesh, SCULPT_FILTER_NAMES } from './sculpt-filters.js';
+export {
+  faceSetsFromLooseParts, faceSetsFromMaterials, faceSetsFromSeams, faceSetsFromNormals, faceSetsFromSharpEdges, faceSetFromSelection,
+  expandFaceSet, shrinkFaceSet, mergeFaceSets, clearFaceSets, renameFaceSet, summarizeFaceSets,
+  maskFromFaceSet, withFaceSetMask, visibleFacesFromFaceSets, faceSetBoundaryEdges, FACE_SET_ATTRIBUTE,
+} from './sculpt-face-sets.js';
 import './field-domains.js';
 export { selectFaces, countSelected } from './mesh-select.js';
 export { applyMeshEdits, normalizeMeshEdits, transformMesh, MESH_EDIT_OPERATIONS, MAX_MESH_EDITS } from './mesh-recipe.js';

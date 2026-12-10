@@ -87,3 +87,39 @@ A vertex with mask 1 does not move, a vertex with mask 0.5 moves half as far, an
 Limits: at most 64 iterations per filter, and the filters of one edit may visit at most 5,000,000 vertices in total (vertices times iterations); `relax` takes up to 100,000 vertices. Over a limit the edit is refused with the numbers.
 
 Who can reach it: library code, through `sculptFilterMesh` or the `sculpt` edit of a mesh recipe. The agent tool `mesh_edit` validates each sculpt stroke as a brush stroke with `type`, `center`, `radius` and `strength`, so it refuses a filter entry; the filters are not available to agents until that tool's schema learns them.
+
+## Face sets: work on one region at a time
+
+A face set is a named group of faces, such as an arm, a panel or everything facing up. Make the sets from what the mesh already knows, grow or shrink them, then limit a filter to one set or hide the others:
+
+```js
+import { faceSetsFromNormals, expandFaceSet, withFaceSetMask, sculptFilterMesh, visibleFacesFromFaceSets } from '@codepawlhq/crucible/addons/mesh';
+
+const { mesh: sets, summary } = faceSetsFromNormals(mesh, { angle: 30 });   // summary.sets: [{ id: 1, name: null, faces: 24 }, ...]
+const wider = expandFaceSet(sets, 2, 1).mesh;                                // set 2 plus the faces that touch it
+const smoothed = sculptFilterMesh(withFaceSetMask(wider, 2), { filter: 'smooth', iterations: 4 }).mesh; // only set 2 moves
+const { visibleFaces } = visibleFacesFromFaceSets(wider, { hide: [1] });     // every face outside set 1
+```
+
+A set is one whole number per face in the face attribute `face_set` (0 means no set). It is the attribute the Studio face set brush paints and the `{ "faceSet": 3 }` selection rule reads. Names sit in a plain `{ id: name }` record that you pass in as `names` and get back; a mesh attribute holds only numbers, so names are not saved with the mesh. Every function returns `{ mesh, names, summary }` with `summary` as `{ setCount, sets: [{ id, name, faces }], unassigned }`, and never changes the mesh you gave it.
+
+| Make sets | Result |
+| --- | --- |
+| `faceSetsFromLooseParts(mesh)` | one set per connected part |
+| `faceSetsFromMaterials(mesh)` | one set per material slot, named `material slot N` |
+| `faceSetsFromSeams(mesh)` | regions cut by marked `seam` edges or by breaks in the corner UVs; needs one of the two |
+| `faceSetsFromNormals(mesh, { angle })` | a flood fill that joins neighbouring faces while their normals differ by at most `angle` degrees (0 to 180, default 30) |
+| `faceSetsFromSharpEdges(mesh, { angle })` | regions cut by marked `sharp` edges, and by `angle` if you pass it |
+| `faceSetFromSelection(mesh, rule, { id, name })` | the faces of any selection rule; faces leave their old set |
+
+The ids count up from the lowest face index of each region, so one mesh always gives the same ids. If you reorder the faces, the same faces still go together, but the ids follow the new order. The `faceSetsFrom...` generators replace every set the mesh had; only `faceSetFromSelection` adds one and leaves the others. Names may repeat, and there is no cap on the number of sets (only on faces).
+
+`expandFaceSet(mesh, id, steps)` adds the faces that share an edge with the set, `steps` times (1 to 64); it takes them from other sets and stops at open borders. Its summary adds `takenFromOtherSets` (how many faces left another set) and `emptiedSets` (ids of sets that lost their last face); pass `onlyUnassigned: true` to grow only into faces that are in no set. `shrinkFaceSet` removes the faces that touch a face outside the set or an open border, so on an inner region it undoes an expand; faces the expand took from another set stay unassigned, they do not go back. `mergeFaceSets`, `clearFaceSets` and `renameFaceSet` do what they say.
+
+To use a set: `maskFromFaceSet(mesh, id, { invert, feather })` returns the per-vertex mask the filters take (0 lets a vertex move, 1 holds it), so by default only the vertices of the set move, and a vertex on the set's border counts as in the set and moves with it. `invert` protects the set instead, border vertices included (they stay held) and `feather` (0 to 16) softens the edge. `withFaceSetMask` stores that mask on the mesh so a filter with `useMask` obeys it. `visibleFacesFromFaceSets(mesh, { hide: [ids] })` or `{ show: [ids] }` returns a byte per face and the visible face indices, and `faceSetBoundaryEdges(mesh, { id })` lists the edges between sets for drawing an outline.
+
+Edits that keep the sets: `subdivide` (each child face keeps its parent's set), `sculpt` and the filters, `join`, `mirror`, `array`, `solidify`, the extrude and inset edits, `flip_normals`, `merge_by_distance` and `delete` (the other faces keep theirs). `decimate` drops them, so make the sets after you decimate.
+
+Limits: at most 1,000,000 faces, 64 steps, 16 feather rounds and 64 characters in a name. Every error says what failed and what to pass, and an unknown id is listed with the ids that exist.
+
+Who can reach it: library code only. No mesh edit or agent tool takes these functions; the `faceSet` selection rule and the sculpt `faceSet` brush already read and write the same attribute.
