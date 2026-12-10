@@ -130,6 +130,17 @@ Selection rules:
 | `{ "sharp_edges": { "angle": 30, "includeMarked": true } }` | faces bordering a dihedral edge sharper than `angle` degrees (default 30) or a `sharp` edge attribute |
 | `{ "similar": { "from": rule, "by": "normal", "threshold": 10 } }` | faces matching the `from` selection by `normal` (degrees, default 10), `area` (relative tolerance, default 0.1), `sides` (vertex count), or `tag` |
 | `{ "field": expression }` | faces where a [field expression](#field-expressions) is not 0 |
+| `{ "problem": "non-manifold-edge" }` | every face of a problem `mesh_inspect` reports ([select by problem](#select-by-problem)) |
+
+### Select by problem
+
+`{ "problem": code }` picks every element of what `mesh_inspect` reports, not the 8 samples it lists, so one edit can act on all of them. It works in a face rule (`select`), an edge rule (`edges`) and a vertex rule (`verts`), and a code the mesh does not have selects nothing. The elements always come out in index order.
+
+A problem is found on one kind of element, and the other kinds follow from it: the faces on a found edge, the edges and vertices of a found face, the two ends of a found edge. `non-manifold-edge`, `boundary-edge`, `inconsistent-winding` and `folded-face` are found on edges; `degenerate-face`, `non-planar-quad` and `skewed-quad` on faces; `inverted-part` on a part, which selects all its faces; `loose-vertex` on vertices and selects only vertices. For `inconsistent-winding` the faces are the ones to flip. The spatial checks `intersecting-parts`, `self-intersection`, `thin-wall`, `floating-part` and `asymmetric` keep only a bounded sample, so they cannot be selected, and asking for one says so. An unknown code fails with the list of codes.
+
+```json
+{ "op": "delete", "select": { "problem": "degenerate-face" } }
+```
 
 Edits (names follow Blender's `bmesh.ops` where they match):
 
