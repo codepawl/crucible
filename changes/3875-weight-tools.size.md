@@ -1,0 +1,1 @@
+- entry:mesh: the five weight clean-up functions (blur, average, gradient, mirror, normalise) reach library users through the mesh addon, which is the one entry that already holds vertex groups and their edits

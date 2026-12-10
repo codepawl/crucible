@@ -783,6 +783,32 @@ A recipe `mesh` geometry can draw several materials. Name the slots in `slots` (
 - The raster renderer, the path tracer (CPU, WebGL2, WebGPU and native export) and the glTF export all draw each slot with its own material (glTF writes one mesh with one primitive and material per slot).
 - A node with slots is several parts of one name, so `inspect().counts.parts` counts one per slot; world bounds list the node once; a game physics body is built from every slot's triangles. A node with a `skin` cannot use a geometry with slots: the scene refuses it and says to remove one of them.
 
+## Clean up skin weights
+
+After weights are painted or computed, five functions smooth them, even them out, ramp them, copy one side to the other and make every vertex sum to 1. Each takes a mesh whose vertex groups are the weights and returns `{ mesh, weights, summary }`: a new mesh, the edited groups as `Float32Array` by name, and `{ changedVertices, maxChange }`. The mesh you pass in is never changed, and the same input gives the same bytes.
+
+```js
+import { blurWeights, averageWeights, gradientWeights, mirrorWeights, normalizeWeights } from 'crucible/addons/mesh';
+
+const smooth = blurWeights(mesh, { group: 'upperArm.L', iterations: 8, strength: 0.5, selection: { tag: 'shoulder' } });
+const ramp = gradientWeights(mesh, { group: 'spine', from: [0, 0.9, 0], to: [0, 1.4, 0], fromValue: 1, toValue: 0, falloff: 'smooth' });
+const both = mirrorWeights(smooth.mesh, { axis: 'x', direction: '+to-' });
+const clean = normalizeWeights(both.mesh, { maxInfluences: 4, lockedGroups: ['root'] });
+```
+
+- `selection` is a list of vertex indices, a `Uint8Array` with one flag per vertex or a face rule as `vertex_group` takes. Leave it out for every vertex. A selection that holds nothing is refused.
+- Vertices at exactly one position (a seam) are one point: they are read and written together and stay equal.
+- `blurWeights({ group | groups, iterations, strength, selection })`: 1 to 100 iterations (default 1), strength 0 to 1 (default 1). Each step moves a selected vertex by `strength / maxValence` times the sum of (neighbour minus itself) over its edges, the uniform Laplacian. It needs no geometry, stays between its neighbours' values (the cotangent form can go negative on obtuse triangles), and on a closed mesh with everything selected it keeps the total of a group. Vertices outside the selection are read, never changed.
+- `averageWeights({ group | groups, selection })`: the selection gets the mean of the selected values, per group.
+- `gradientWeights({ group, from, to, fromValue = 1, toValue = 0, falloff, selection })`: each vertex is projected on the segment from `from` to `to` in object space and clamped to it; `falloff` is `linear` or `smooth` (ease in and out). The group is created when it is new.
+- `mirrorWeights({ axis = 'x', direction = '+to-', at = 0, tolerance = 0.0001, groups })`: `+to-` copies the positive side onto the negative, `-to+` the other way. Partners are found by position within `tolerance`. Paired group names swap by the rule the rig tools use (`leftArm` and `rightArm`, `Left` and `Right` prefixes, `.L` and `.R`, `_L` and `_R`); a partner group the mesh lacks is made. Vertices on the plane get the mean of the two sides of each pair. Vertices with no partner are left as they are and listed in `summary.unpaired` (`count` and the first 16 indices). Finding partners by mesh topology when the halves differ in position is not built.
+- `normalizeWeights({ groups, lockedGroups, maxInfluences, epsilon = 0.000001, selection })`: values under `epsilon` become 0, only the `maxInfluences` largest stay (locked groups always stay and use slots), and the unlocked groups scale so the vertex sums to 1. Locked groups keep their value. A vertex is left as it was and listed, not invented, in `summary.problems`: `zero` (all weights 0), `lockedOverflow` (locked groups already sum past 1) and `lockedShort` (locked groups sum below 1 and nothing unlocked can fill the rest). Weights are stored as float32, so a vertex sums to 1 within about 1e-6.
+- `autoNormalize: true` (or `{ lockedGroups, maxInfluences, epsilon }`) on the other four runs `normalizeWeights` over every group of the mesh on the edited vertices afterwards; `gradientWeights` locks its own group so the others make room.
+
+Counts are bounded: at most 32 groups, 100 blur iterations, and a blur whose iterations times edges times groups pass 50 million is refused with a message saying what to lower.
+
+These are library functions. Skin weights live in a recipe as the output of a `vertex_group` edit stack (a value, a field, a gradient or a measure), and no edit kind stores an array of per-vertex weights, so a scene operator could not rewrite them deterministically without a new edit kind. There is no `scene_apply` operator for them yet.
+
 ## MCP
 
 A recipe geometry of type `mesh` starts from a primitive or profile and replays an edit log:

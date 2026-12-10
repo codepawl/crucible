@@ -16,6 +16,7 @@ import {
 import { registerStudioStyle } from './studio-registry.js';
 import { buildDefaultConstraint, buildNlaClipLayer } from './studio-timeline-panel.js';
 import { keyValueForEditor, keyValueFromEditor } from './studio-timeline-rows.js';
+import { mirrorBoneName } from './mirror-names.js';
 
 const STYLE_MARKER = 'crucible-studio-anim-pro-styles';
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
@@ -273,18 +274,7 @@ export function mirrorTransformX({ translation = [0, 0, 0], rotation = [0, 0, 0,
   };
 }
 
-/** Finds the opposite left/right bone name if the naming follows a left/right or .L/.R convention. */
-export function mirrorBoneName(name) {
-  if (name.startsWith('left')) return `right${name.slice(4)}`;
-  if (name.startsWith('right')) return `left${name.slice(5)}`;
-  if (name.startsWith('Left')) return `Right${name.slice(4)}`;
-  if (name.startsWith('Right')) return `Left${name.slice(5)}`;
-  if (name.endsWith('.L')) return `${name.slice(0, -2)}.R`;
-  if (name.endsWith('.R')) return `${name.slice(0, -2)}.L`;
-  if (name.endsWith('_L')) return `${name.slice(0, -2)}_R`;
-  if (name.endsWith('_R')) return `${name.slice(0, -2)}_L`;
-  return null;
-}
+export { mirrorBoneName };
 
 /** Builds a clean default humanoid armature when no rig exists yet in the recipe. */
 export function buildDefaultHumanoidArmature(existingArmatures = []) {

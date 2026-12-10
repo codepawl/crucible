@@ -1,0 +1,306 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createMeshData, GROUP_PREFIX, vertexGroupNames, vertexGroupWeights } from '../src/mesh-data.js';
+import { averageWeights, blurWeights, gradientWeights, mirrorWeights, normalizeWeights } from '../src/weight-tools.js';
+import { mirrorBoneName } from '../src/mirror-names.js';
+
+// A closed torus of quads: `around` steps about the y axis, `tube` steps round the tube. Symmetric across x = 0 when around is a multiple of 4.
+function torus(around = 8, tube = 6, extraGroups = {}) {
+  const positions = new Float32Array(around * tube * 3);
+  for (let i = 0; i < around; i++) {
+    for (let j = 0; j < tube; j++) {
+      const theta = (2 * Math.PI * i) / around;
+      const phi = (2 * Math.PI * j) / tube;
+      const ring = 2 + 0.5 * Math.cos(phi);
+      positions.set([ring * Math.cos(theta), 0.5 * Math.sin(phi), ring * Math.sin(theta)], (i * tube + j) * 3);
+    }
+  }
+  const corners = [];
+  for (let i = 0; i < around; i++) {
+    for (let j = 0; j < tube; j++) {
+      const next = (i + 1) % around;
+      const nextJ = (j + 1) % tube;
+      corners.push(i * tube + j, next * tube + j, next * tube + nextJ, i * tube + nextJ);
+    }
+  }
+  const point = {};
+  for (const [name, data] of Object.entries(extraGroups)) point[GROUP_PREFIX + name] = { data: Float32Array.from(data(positions)), size: 1 };
+  return createMeshData({
+    positions,
+    faceOffsets: Uint32Array.from({ length: around * tube + 1 }, (_, face) => face * 4),
+    cornerVertices: Uint32Array.from(corners),
+    attributes: { point },
+  });
+}
+
+function sum(values) {
+  return Array.from(values).reduce((total, value) => total + value, 0);
+}
+
+function spike(positions) {
+  const values = new Float32Array(positions.length / 3);
+  values[0] = 1;
+  return values;
+}
+
+test('blur spreads a spike toward the mean and keeps the total of the group', () => {
+  const mesh = torus(8, 6, { skin: spike });
+  const once = blurWeights(mesh, { group: 'skin', iterations: 1 });
+  assert.ok(once.weights.skin[0] < 1);
+  assert.ok(Math.abs(sum(once.weights.skin) - 1) < 1e-5);
+  const many = blurWeights(mesh, { group: 'skin', iterations: 100 });
+  const mean = 1 / mesh.vertexCount;
+  const spread = Math.max(...many.weights.skin) - Math.min(...many.weights.skin);
+  assert.ok(spread < 0.5 * (Math.max(...once.weights.skin) - Math.min(...once.weights.skin)));
+  assert.ok(Math.abs(sum(many.weights.skin) - 1) < 1e-5);
+  assert.ok(Math.max(...many.weights.skin) - mean < 0.05, String(Math.max(...many.weights.skin)));
+  assert.ok(many.summary.changedVertices > 0 && many.summary.maxChange > 0.5);
+});
+
+test('blur changes only selected vertices and never writes the input', () => {
+  const mesh = torus(8, 6, { skin: spike });
+  const original = Float32Array.from(vertexGroupWeights(mesh, 'skin'));
+  const result = blurWeights(mesh, { group: 'skin', selection: [0, 1, 6, 7] });
+  const after = vertexGroupWeights(result.mesh, 'skin');
+  for (let vertex = 0; vertex < mesh.vertexCount; vertex++) {
+    if (![0, 1, 6, 7].includes(vertex)) assert.equal(after[vertex], original[vertex]);
+  }
+  assert.notEqual(after[0], 1);
+  assert.deepEqual(Array.from(vertexGroupWeights(mesh, 'skin')), Array.from(original));
+});
+
+test('blur keeps a seam equal: vertices at one position get one value', () => {
+  const base = torus(4, 4, { skin: spike });
+  // Duplicate vertex 5 as vertex 16 and move one face onto it, like a UV seam.
+  const positions = new Float32Array(base.positions.length + 3);
+  positions.set(base.positions);
+  positions.set(base.positions.subarray(15, 18), base.positions.length);
+  const corners = Uint32Array.from(base.cornerVertices);
+  corners[corners.indexOf(5)] = 16;
+  const skin = new Float32Array(17);
+  skin[0] = 1;
+  skin[16] = 0;
+  const seamed = createMeshData({
+    positions, faceOffsets: base.faceOffsets, cornerVertices: corners,
+    attributes: { point: { [GROUP_PREFIX + 'skin']: { data: skin, size: 1 } } },
+  });
+  const result = blurWeights(seamed, { group: 'skin', iterations: 3 });
+  const after = vertexGroupWeights(result.mesh, 'skin');
+  assert.equal(after[5], after[16]);
+});
+
+test('average gives the selection its mean per group', () => {
+  const mesh = torus(8, 6, { a: positions => Array.from({ length: positions.length / 3 }, (_, v) => (v % 2 ? 1 : 0)) });
+  const selection = [0, 1, 2, 3];
+  const result = averageWeights(mesh, { groups: ['a'], selection });
+  for (const vertex of selection) assert.equal(result.weights.a[vertex], 0.5);
+  assert.equal(result.weights.a[4], 0);
+  assert.equal(result.summary.changedVertices, 4);
+});
+
+test('gradient hits both ends and the middle for linear and smooth falloff', () => {
+  const mesh = torus(8, 6, { spare: spike });
+  const from = [0, 0, 0];
+  const to = [0, 0, 4];
+  const probe = createMeshData({
+    positions: Float32Array.of(0, 0, -1, 0, 0, 0, 0, 0, 1, 0, 0, 2, 0, 0, 4, 0, 0, 9),
+    faceOffsets: Uint32Array.of(0, 3, 6),
+    cornerVertices: Uint32Array.of(0, 1, 2, 3, 4, 5),
+  });
+  for (const falloff of ['linear', 'smooth']) {
+    const result = gradientWeights(probe, { group: 'ramp', from, to, fromValue: 0.2, toValue: 1, falloff });
+    const ramp = result.weights.ramp;
+    assert.ok(Math.abs(ramp[0] - 0.2) < 1e-7, 'clamped before the start');
+    assert.ok(Math.abs(ramp[1] - 0.2) < 1e-7);
+    assert.ok(Math.abs(ramp[3] - 0.6) < 1e-6, 'midpoint of both falloffs');
+    assert.ok(Math.abs(ramp[4] - 1) < 1e-7);
+    assert.ok(Math.abs(ramp[5] - 1) < 1e-7, 'clamped after the end');
+    if (falloff === 'linear') assert.ok(Math.abs(ramp[2] - 0.4) < 1e-6);
+    else assert.ok(ramp[2] < 0.4 - 0.01);
+  }
+  assert.equal(vertexGroupNames(gradientWeights(mesh, { group: 'ramp', from, to }).mesh).includes('ramp'), true);
+});
+
+test('mirror makes an exactly symmetric result and swaps paired names', () => {
+  const mesh = torus(8, 6, {
+    'arm.L': positions => Array.from({ length: positions.length / 3 }, (_, v) => (positions[v * 3] > 0.5 ? 0.7 + 0.01 * (v % 5) : 0)),
+    spine: () => new Float32Array(48).fill(0.25),
+  });
+  const result = mirrorWeights(mesh, { axis: 'x', direction: '+to-' });
+  const { mesh: out } = result;
+  assert.ok(vertexGroupNames(out).includes('arm.R'));
+  const left = vertexGroupWeights(out, 'arm.L');
+  const right = vertexGroupWeights(out, 'arm.R');
+  const original = vertexGroupWeights(mesh, 'arm.L');
+  let mirrored = 0;
+  for (let vertex = 0; vertex < mesh.vertexCount; vertex++) {
+    const x = mesh.positions[vertex * 3];
+    if (x > 1e-3) {
+      assert.equal(left[vertex], original[vertex]);
+      assert.equal(right[vertex], 0);
+    }
+    if (x < -1e-3) {
+      assert.equal(left[vertex], 0);
+      mirrored++;
+    }
+  }
+  assert.ok(mirrored > 0);
+  // Every positive-side left weight appears at its mirror vertex as a right weight.
+  for (let vertex = 0; vertex < mesh.vertexCount; vertex++) {
+    if (mesh.positions[vertex * 3] <= 1e-3) continue;
+    const i = Math.floor(vertex / 6);
+    const j = vertex % 6;
+    const partner = ((4 - i + 8) % 8) * 6 + j;
+    assert.equal(right[partner], original[vertex]);
+  }
+  assert.equal(result.summary.unpaired.count, 0);
+  assert.equal(mirrorWeights(out, { direction: '+to-' }).summary.maxChange, 0);
+});
+
+test('mirror averages paired groups on the plane and reports vertices with no partner', () => {
+  const mesh = torus(8, 6, {
+    'arm.L': () => new Float32Array(48).fill(0.8),
+    'arm.R': () => new Float32Array(48).fill(0.2),
+  });
+  const result = mirrorWeights(mesh, { direction: '+to-' });
+  const left = vertexGroupWeights(result.mesh, 'arm.L');
+  const right = vertexGroupWeights(result.mesh, 'arm.R');
+  for (let vertex = 0; vertex < mesh.vertexCount; vertex++) {
+    if (Math.abs(mesh.positions[vertex * 3]) <= 1e-4) {
+      assert.ok(Math.abs(left[vertex] - 0.5) < 1e-7);
+      assert.ok(Math.abs(right[vertex] - 0.5) < 1e-7);
+    }
+  }
+  const bent = new Float32Array(mesh.positions);
+  bent[3 * 30] += 0.3;
+  const lopsided = createMeshData({
+    positions: bent, faceOffsets: mesh.faceOffsets, cornerVertices: mesh.cornerVertices,
+    attributes: mesh.attributes,
+  });
+  const report = mirrorWeights(lopsided, { direction: '+to-' }).summary.unpaired;
+  assert.ok(report.count >= 1);
+  assert.ok(report.vertices.includes(30));
+});
+
+test('mirror names follow the rig convention', () => {
+  assert.equal(mirrorBoneName('hand.L'), 'hand.R');
+  assert.equal(mirrorBoneName('LeftFoot'), 'RightFoot');
+  assert.equal(mirrorBoneName('spine'), null);
+});
+
+function skinMesh() {
+  return torus(4, 3, {
+    a: () => [0.5, 0.2, 0, 0, 0.1, 0.4, 0.3, 0, 0, 0, 0, 0],
+    b: () => [0.5, 0.2, 0, 0, 0.1, 0.4, 0.3, 0, 0, 0, 0, 0],
+    c: () => [0.5, 0.2, 0, 0, 0.1, 0.4, 0.3, 0, 0, 0, 0, 0],
+  });
+}
+
+test('normalize makes every nonzero vertex sum to 1 and reports the zero ones', () => {
+  const mesh = skinMesh();
+  const result = normalizeWeights(mesh);
+  for (let vertex = 0; vertex < mesh.vertexCount; vertex++) {
+    const total = ['a', 'b', 'c'].reduce((acc, name) => acc + result.weights[name][vertex], 0);
+    if (vertex === 2 || vertex === 3 || vertex >= 7) assert.equal(total, 0);
+    else assert.ok(Math.abs(total - 1) < 1e-6, `vertex ${vertex} sums to ${total}`);
+  }
+  assert.equal(result.summary.problems.zero.count, 7);
+  assert.deepEqual(result.summary.problems.zero.vertices.slice(0, 3), [2, 3, 7]);
+});
+
+test('normalize keeps locked groups and scales the rest; overflow is reported', () => {
+  const mesh = torus(4, 3, {
+    root: () => [0.4, 0.4, 1.5, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    a: () => [0.3, 0.1, 0.5, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    b: () => [0.1, 0.1, 0.5, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+  });
+  const result = normalizeWeights(mesh, { lockedGroups: ['root'] });
+  assert.ok(Math.abs(result.weights.root[0] - 0.4) < 1e-7);
+  assert.ok(Math.abs(result.weights.root[0] + result.weights.a[0] + result.weights.b[0] - 1) < 1e-6);
+  assert.ok(Math.abs(result.weights.a[0] / result.weights.b[0] - 3) < 1e-4);
+  assert.deepEqual(result.summary.problems.lockedOverflow.vertices, [2]);
+  assert.equal(result.weights.a[2], 0.5);
+  assert.equal(result.summary.problems.lockedShort.count, 0);
+});
+
+test('normalize limits influences and drops tiny values', () => {
+  const mesh = torus(4, 3, {
+    a: () => [0.5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    b: () => [0.3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    c: () => [0.15, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    d: () => [0.05, 1e-9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+  });
+  const limited = normalizeWeights(mesh, { maxInfluences: 2 });
+  assert.equal(limited.weights.c[0], 0);
+  assert.equal(limited.weights.d[0], 0);
+  assert.ok(Math.abs(limited.weights.a[0] - 0.625) < 1e-6);
+  const loose = normalizeWeights(mesh, { epsilon: 0.1 });
+  assert.equal(loose.weights.d[0], 0);
+  assert.equal(loose.summary.problems.zero.vertices.includes(1), true);
+});
+
+test('autoNormalize runs after an edit and locks the gradient group', () => {
+  const mesh = torus(4, 3, {
+    a: () => new Float32Array(12).fill(0.5),
+    b: () => new Float32Array(12).fill(0.5),
+  });
+  const result = gradientWeights(mesh, { group: 'a', from: [-3, 0, 0], to: [3, 0, 0], fromValue: 0, toValue: 1, autoNormalize: true });
+  for (let vertex = 0; vertex < mesh.vertexCount; vertex++) {
+    assert.ok(Math.abs(result.weights.a[vertex] + result.weights.b[vertex] - 1) < 1e-6);
+  }
+  const blurred = blurWeights(mesh, { groups: ['a'], autoNormalize: { maxInfluences: 1 } });
+  assert.ok(blurred.summary.normalize);
+});
+
+test('every tool is deterministic and leaves its input alone', () => {
+  const mesh = torus(8, 6, { 'a.L': spike, 'a.R': spike });
+  const snapshot = JSON.stringify(Array.from(vertexGroupWeights(mesh, 'a.L')));
+  const runs = [
+    () => blurWeights(mesh, { group: 'a.L', iterations: 5, strength: 0.6 }),
+    () => averageWeights(mesh, { group: 'a.L', selection: [0, 1, 2] }),
+    () => gradientWeights(mesh, { group: 'a.L', from: [0, 0, 0], to: [3, 0, 0], falloff: 'smooth' }),
+    () => mirrorWeights(mesh),
+    () => normalizeWeights(mesh, { maxInfluences: 1 }),
+  ];
+  for (const run of runs) {
+    const first = run();
+    const second = run();
+    for (const name of Object.keys(first.weights)) {
+      assert.deepEqual(Buffer.from(first.weights[name].buffer), Buffer.from(second.weights[name].buffer));
+    }
+  }
+  assert.equal(JSON.stringify(Array.from(vertexGroupWeights(mesh, 'a.L'))), snapshot);
+});
+
+test('errors say what to pass', () => {
+  const mesh = torus(4, 3, { a: spike });
+  assert.throws(() => blurWeights({}, {}), /pass a mesh made by createMeshData/);
+  assert.throws(() => blurWeights(mesh, {}), /pass group \(one name\) or groups/);
+  assert.throws(() => blurWeights(mesh, { group: 'nope' }), /unknown vertex group nope. Known groups: a/);
+  assert.throws(() => blurWeights(mesh, { group: 'a', groups: ['a'] }), /not both/);
+  assert.throws(() => blurWeights(mesh, { group: 'a', iterations: 0 }), /iterations must be a whole number from 1 to 100/);
+  assert.throws(() => blurWeights(mesh, { group: 'a', iterations: 101 }), /iterations must be/);
+  assert.throws(() => blurWeights(mesh, { group: 'a', strength: 2 }), /strength must be a number from 0 to 1/);
+  assert.throws(() => blurWeights(mesh, { group: 'a', bogus: 1 }), /unknown option bogus/);
+  assert.throws(() => blurWeights(mesh, { group: 'a', selection: [99] }), /vertices 0 to 11/);
+  assert.throws(() => blurWeights(mesh, { group: 'a', selection: [] }), /selection holds no vertices/);
+  assert.throws(() => averageWeights(mesh, { groups: ['a', 'a'] }), /twice/);
+  assert.throws(() => gradientWeights(mesh, { group: 'a', from: [0, 0, 0], to: [0, 0, 0] }), /same point/);
+  assert.throws(() => gradientWeights(mesh, { group: 'a', from: [0, 0], to: [1, 0, 0] }), /from must be a point/);
+  assert.throws(() => gradientWeights(mesh, { group: 'a', from: [0, 0, 0], to: [1, 0, 0], falloff: 'cubic' }), /falloff must be one of linear, smooth/);
+  assert.throws(() => mirrorWeights(mesh, { axis: 'w' }), /axis must be one of x, y, z/);
+  assert.throws(() => mirrorWeights(mesh, { direction: 'left' }), /direction must be/);
+  assert.throws(() => mirrorWeights(mesh, { tolerance: 5 }), /tolerance must be a number from 0.000001 to 1/);
+  assert.throws(() => normalizeWeights(mesh, { lockedGroups: ['zzz'] }), /unknown locked group zzz/);
+  assert.throws(() => normalizeWeights(mesh, { maxInfluences: 0 }), /maxInfluences must be/);
+});
+
+test('counts are bounded', () => {
+  const manyGroups = count => Object.fromEntries(Array.from({ length: count }, (_, index) => [`g${index}`, positions => new Float32Array(positions.length / 3)]));
+  const names = count => Array.from({ length: count }, (_, index) => `g${index}`);
+  const mesh = torus(4, 3, manyGroups(33));
+  assert.throws(() => blurWeights(mesh, { groups: names(33) }), /at most 32 groups/);
+  const big = torus(100, 100, manyGroups(32));
+  assert.throws(() => blurWeights(big, { groups: names(32), iterations: 100 }), /too much work/);
+  assert.throws(() => gradientWeights(mesh, { group: 'fresh', from: [0, 0, 0], to: [1, 0, 0] }), /at most 32/);
+});
