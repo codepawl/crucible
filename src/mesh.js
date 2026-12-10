@@ -80,3 +80,7 @@ export function loadAttributeSampling() {
 export function loadInstanceAttributes() {
   return import('./instance-attributes.js');
 }
+/** Loads definePart, instantiatePart and describePart (reusable parts with named parameters) on first use. */
+export function loadParametricParts() {
+  return import('./parametric-parts.js');
+}

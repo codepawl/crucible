@@ -1,0 +1,1 @@
+- Keep a reusable part as plain JSON with named parameters that drive node placement and geometry settings, and place it many times with different values, in the library through `loadParametricParts()` (#3885)

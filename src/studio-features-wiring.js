@@ -7,6 +7,7 @@ import { formatFileSize, MESH_EXPORT_FORMAT_IDS } from './studio-export.js';
 import { mountMaterialExtrasPanel } from './studio-material-extras-ui.js';
 import { createMeasureTool } from './studio-measure-tool.js';
 import { createNoteTool } from './studio-note-tool.js';
+import { createPenTool } from './studio-pen-tool.js';
 import { createMaterialPbrPanel } from './studio-material-slots.js';
 import { mountObjectExtrasPanel } from './studio-object-extras-ui.js';
 import {
@@ -25,20 +26,22 @@ export { STUDIO_GENERATOR_GROUPS, buildGeneratorAddOperations };
 export { createMeshOverlays } from './studio-mesh-overlays.js';
 
 /**
- * The viewport tools that only mark the view and never edit the scene: Note (when a host can take it) and Measure. Turning one
- * on turns the other off, since both own the left click. `options` are the Note tool's, which Measure shares.
+ * The viewport tools that own the left click: Note (when a host can take it), Measure (both only mark the view) and Pen. Turning one
+ * on turns the others off. `options` are the Note tool's, which Measure shares.
  */
 export function createViewportMarkTools(options) {
   const { onActiveChange = () => {} } = options;
   let noteTool = null;
   let measureTool = null;
-  const showOnly = (active, other) => {
-    if (active.isActive()) other?.setActive(false);
+  let penTool = null;
+  const showOnly = active => {
+    if (active.isActive()) [noteTool, measureTool, penTool].filter(other => other !== active).forEach(other => other?.setActive(false));
     onActiveChange();
   };
-  noteTool = createNoteTool({ ...options, onActiveChange: () => showOnly(noteTool, measureTool) });
-  measureTool = createMeasureTool({ ...options, onActiveChange: () => showOnly(measureTool, noteTool) });
-  return { noteTool, measureTool };
+  noteTool = createNoteTool({ ...options, onActiveChange: () => showOnly(noteTool) });
+  measureTool = createMeasureTool({ ...options, onActiveChange: () => showOnly(measureTool) });
+  penTool = createPenTool({ ...options, onActiveChange: () => showOnly(penTool) });
+  return { noteTool, measureTool, penTool };
 }
 
 /** Builds categorized procedural generators under a grouped Generators submenu for Studio's Add menu. */
