@@ -1,12 +1,11 @@
 // Four force fields that read the position more closely than wind or drag do: harmonic (a damped spring), charge
 // (softened inverse square), guide (pull along a curve) and texture (gradient or curl of seeded noise). They plug into
 // the same evaluation as the older fields (`force-fields.js`), so particles, hair, cloth and bodies all get them.
-import { sampleTubePath } from './modeling-curve.js';
 import { checkedNumber, checkedVector, distanceWeight, valueNoise } from './force-field-math.js';
 
 export const SHAPED_FORCE_FIELD_TYPES = Object.freeze(['harmonic', 'charge', 'guide', 'texture']);
-export const SHAPED_FIELD_KEYS = Object.freeze(['stiffness', 'damping', 'restLength', 'softening', 'curve', 'closed', 'samples', 'along', 'swirl', 'mode']);
-export const SHAPED_FORCE_FIELD_LIMITS = Object.freeze({ maxCurvePoints: 64, maxCurveSamples: 128, defaultCurveSamples: 32, maxSoftening: 100, minSoftening: 0.001 });
+export const SHAPED_FIELD_KEYS = Object.freeze(['stiffness', 'damping', 'restLength', 'softening', 'curve', 'closed', 'along', 'swirl', 'mode']);
+export const SHAPED_FORCE_FIELD_LIMITS = Object.freeze({ maxCurvePoints: 128, maxSoftening: 100, minSoftening: 0.001, maxSpringAcceleration: 1e7 });
 export const TEXTURE_MODES = Object.freeze(['gradient', 'curl']);
 
 // A step this long is the longest any solver here takes (rigid bodies at 60 Hz); a shorter step allows a stiffer spring.
@@ -23,19 +22,17 @@ export function stableSpringLimits(stepSeconds = DEFAULT_SPRING_STEP_SECONDS) {
   if (typeof stepSeconds !== 'number' || !Number.isFinite(stepSeconds) || stepSeconds <= 0) {
     throw new RangeError('stepSeconds must be a number above 0.');
   }
-  return { stiffness: 1 / (stepSeconds * stepSeconds), damping: 1 / stepSeconds };
+  // Rounded so a step like 1/60 gives 3600, not 3599.9996.
+  return { stiffness: Number((1 / (stepSeconds * stepSeconds)).toPrecision(6)), damping: Number((1 / stepSeconds).toPrecision(6)) };
 }
 
 const pathCache = new WeakMap();
 
-function buildPath(field) {
-  return sampleTubePath(field.curve, field.closed, field.samples);
-}
-
+// The curve is the polyline through the points (closed adds the segment back to the first), so at most 128 segments are searched.
 function pathOf(field) {
   let path = pathCache.get(field);
   if (!path) {
-    path = buildPath(field).map(sample => sample.point);
+    path = field.closed ? [...field.curve, field.curve[0]] : field.curve;
     pathCache.set(field, path);
   }
   return path;
@@ -50,23 +47,35 @@ function normalizeCurve(field, name, maxRange) {
   if (field.closed !== undefined && typeof field.closed !== 'boolean') {
     throw new TypeError(`${name} closed must be true or false.`);
   }
-  const samples = field.samples ?? SHAPED_FORCE_FIELD_LIMITS.defaultCurveSamples;
-  if (!Number.isInteger(samples) || samples < 2 || samples > SHAPED_FORCE_FIELD_LIMITS.maxCurveSamples) {
-    throw new RangeError(`${name} samples must be an integer from 2 to ${SHAPED_FORCE_FIELD_LIMITS.maxCurveSamples}.`);
+  return { curve, closed: field.closed ?? false };
+}
+
+const SPRING_RAW_LIMIT = 1e6;
+
+// The spring that reaches the solver is strength * stiffness and strength * damping (the weight never exceeds strength),
+// so those products are what must stay under the stable limit for the solver's step.
+function normalizeHarmonic(field, name, maxRange, stepSeconds) {
+  const limits = stableSpringLimits(stepSeconds);
+  const strength = field.strength ?? 1;
+  if (strength < 0) {
+    throw new RangeError(`${name} strength must be a number from 0 to 1000 for a harmonic field (a negative spring pushes away and grows without bound).`);
   }
-  return { curve, closed: field.closed ?? false, samples };
+  const stiffness = checkedNumber(field.stiffness ?? 1, `${name} stiffness`, 0, SPRING_RAW_LIMIT);
+  const damping = checkedNumber(field.damping ?? 0, `${name} damping`, 0, SPRING_RAW_LIMIT);
+  const step = `a ${Number(stepSeconds.toPrecision(4))} s step`;
+  if (strength * stiffness > limits.stiffness) {
+    throw new RangeError(`${name} effective stiffness (strength ${strength} * stiffness ${stiffness} = ${strength * stiffness}) must be at most ${limits.stiffness} for ${step}. Lower strength or stiffness.`);
+  }
+  if (strength * damping > limits.damping) {
+    throw new RangeError(`${name} effective damping (strength ${strength} * damping ${damping} = ${strength * damping}) must be at most ${limits.damping} for ${step}. Lower strength or damping.`);
+  }
+  return { stiffness, damping, restLength: checkedNumber(field.restLength ?? 0, `${name} restLength`, 0, maxRange) };
 }
 
 /** The extra checked keys of a harmonic, charge, guide or texture field; `maxStrength` bounds the signed gains. */
 export function normalizeShapedField(field, name, { maxStrength, maxRange, stepSeconds = DEFAULT_SPRING_STEP_SECONDS }) {
   if (field.type === 'harmonic') {
-    const limits = stableSpringLimits(stepSeconds);
-    const hint = `${stepSeconds.toFixed(4)} s steps; pass a shorter stepSeconds to allow more`;
-    return {
-      stiffness: checkedNumber(field.stiffness ?? 1, `${name} stiffness (stable up to ${limits.stiffness} for ${hint})`, 0, limits.stiffness),
-      damping: checkedNumber(field.damping ?? 0, `${name} damping (stable up to ${limits.damping} for ${hint})`, 0, limits.damping),
-      restLength: checkedNumber(field.restLength ?? 0, `${name} restLength`, 0, maxRange),
-    };
+    return normalizeHarmonic(field, name, maxRange, stepSeconds);
   }
   if (field.type === 'charge') {
     const { minSoftening, maxSoftening } = SHAPED_FORCE_FIELD_LIMITS;
@@ -77,7 +86,6 @@ export function normalizeShapedField(field, name, { maxStrength, maxRange, stepS
     result.along = checkedNumber(field.along ?? 0, `${name} along`, -maxStrength, maxStrength);
     result.swirl = checkedNumber(field.swirl ?? 0, `${name} swirl`, -maxStrength, maxStrength);
     result.softening = checkedNumber(field.softening ?? 0.05, `${name} softening`, SHAPED_FORCE_FIELD_LIMITS.minSoftening, SHAPED_FORCE_FIELD_LIMITS.maxSoftening);
-    buildPath(result);
     return result;
   }
   if (field.mode !== undefined && !TEXTURE_MODES.includes(field.mode)) {
@@ -90,13 +98,20 @@ export function normalizeShapedField(field, name, { maxStrength, maxRange, stepS
   };
 }
 
+// Even a spring declared for the wrong step cannot send a value to infinity or NaN: the acceleration is capped, so a runaway grows
+// only quadratically with time. Inside the stable limits the cap is never reached.
 function addHarmonic(field, offsetX, offsetY, offsetZ, velocity, weight, target, targetOffset) {
   const distance = Math.hypot(offsetX, offsetY, offsetZ);
   // Stretch beyond the rest shell pulls inward; a point inside the shell is pushed out. On the shell centre there is no direction.
   const stretch = field.restLength === 0 ? 1 : (distance < TINY ? 0 : 1 - field.restLength / distance);
-  target[targetOffset] -= weight * (field.stiffness * stretch * offsetX + field.damping * velocity[0]);
-  target[targetOffset + 1] -= weight * (field.stiffness * stretch * offsetY + field.damping * velocity[1]);
-  target[targetOffset + 2] -= weight * (field.stiffness * stretch * offsetZ + field.damping * velocity[2]);
+  const accelerationX = -weight * (field.stiffness * stretch * offsetX + field.damping * velocity[0]);
+  const accelerationY = -weight * (field.stiffness * stretch * offsetY + field.damping * velocity[1]);
+  const accelerationZ = -weight * (field.stiffness * stretch * offsetZ + field.damping * velocity[2]);
+  const size = Math.hypot(accelerationX, accelerationY, accelerationZ);
+  const scale = size > SHAPED_FORCE_FIELD_LIMITS.maxSpringAcceleration ? SHAPED_FORCE_FIELD_LIMITS.maxSpringAcceleration / size : 1;
+  target[targetOffset] += accelerationX * scale;
+  target[targetOffset + 1] += accelerationY * scale;
+  target[targetOffset + 2] += accelerationZ * scale;
 }
 
 function addCharge(field, offsetX, offsetY, offsetZ, weight, target, targetOffset) {

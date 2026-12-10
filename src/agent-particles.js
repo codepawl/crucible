@@ -546,7 +546,7 @@ export function normalizeAgentParticles(input, recipe) {
   }
   if (input.gravity !== undefined) result.gravity = vectorOfThree(input.gravity, 'particles.gravity', 1000);
   if (input.wind !== undefined) result.wind = vectorOfThree(input.wind, 'particles.wind', 100);
-  if (input.fields !== undefined) result.fields = normalizeForceFields(input.fields, 'Particle force field');
+  if (input.fields !== undefined) result.fields = normalizeForceFields(input.fields, 'Particle force field', { stepSeconds: PARTICLE_LIMITS.fieldStepSeconds });
   return result;
 }
 

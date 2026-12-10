@@ -5,6 +5,7 @@ import { createAgentScene } from '../src/agent-scene.js';
 import { evaluateForceFields, isTimeVarying, normalizeForceFields } from '../src/force-fields.js';
 import { valueNoise } from '../src/force-field-math.js';
 import { stableSpringLimits } from '../src/force-fields-shaped.js';
+import { createPhysicsScene } from '../src/physics.js';
 import { createParticleLaunches, particleStateAt } from '../src/particles.js';
 
 // Spring, charge, curve guide and pattern fields (#3881).
@@ -61,10 +62,82 @@ test('harmonic stays bounded at the stiffness limit for its step and refuses mor
     const position = particleAt(time, { origin: [1, 0, 0], fields: [{ type: 'harmonic', stiffness: limits.stiffness }] }).map(Math.abs);
     assert.ok(Math.max(...position) <= 1.05, `bounded at ${time} s: ${position}`);
   }
-  assert.throws(() => normalizeForceFields([{ type: 'harmonic', stiffness: 3601 }]), /stiffness .*stable up to 3600.*must be a number from 0 to 3600/);
-  assert.throws(() => normalizeForceFields([{ type: 'harmonic', damping: 61 }]), /damping .*stable up to 60/);
-  assert.throws(() => normalizeForceFields([{ type: 'harmonic', stiffness: 14401 }], 'Force fields', { stepSeconds: 1 / 120 }), /stable up to 14400/);
   assert.throws(() => stableSpringLimits(0), /stepSeconds/);
+});
+
+// Semi-implicit Euler like the solvers: velocity first, then position. Returns the largest |x| and whether all stayed finite.
+function runSpring(fields, stepSeconds, steps = 600, start = [1, 0.5, -0.5]) {
+  const position = [...start];
+  const velocity = [0, 0, 0];
+  const acceleration = [0, 0, 0];
+  let largest = 0;
+  for (let step = 0; step < steps; step++) {
+    evaluateForceFields(fields, position, velocity, step * stepSeconds, acceleration);
+    for (let axis = 0; axis < 3; axis++) {
+      velocity[axis] += acceleration[axis] * stepSeconds;
+      position[axis] += velocity[axis] * stepSeconds;
+      largest = Math.max(largest, Math.abs(position[axis]));
+    }
+  }
+  return { largest, finite: position.concat(velocity).every(Number.isFinite) };
+}
+
+test('the stability limit applies to strength times stiffness and strength times damping', () => {
+  assert.throws(() => normalizeForceFields([{ type: 'harmonic', strength: 10, stiffness: 3600, damping: 60 }]),
+    /effective stiffness \(strength 10 \* stiffness 3600 = 36000\) must be at most 3600 for a 0.01667 s step/);
+  assert.throws(() => normalizeForceFields([{ type: 'harmonic', strength: 10, stiffness: 100, damping: 7 }]),
+    /effective damping \(strength 10 \* damping 7 = 70\) must be at most 60/);
+  assert.throws(() => normalizeForceFields([{ type: 'harmonic', strength: -1 }]), /strength must be a number from 0 to 1000 for a harmonic field/);
+  assert.doesNotThrow(() => normalizeForceFields([{ type: 'harmonic', strength: 10, stiffness: 360, damping: 6 }]));
+});
+
+test('a 600 step run stays finite and bounded at each accepted limit and a wrong step cannot make NaN', () => {
+  for (const stepSeconds of [1 / 60, 1 / 120, 1 / 240]) {
+    const { stiffness, damping } = stableSpringLimits(stepSeconds);
+    for (const [strength, share] of [[1, 1], [10, 1], [1000, 1], [0.5, 1], [10, 0.1]]) {
+      const input = { type: 'harmonic', strength, stiffness: stiffness * share / strength, damping: damping * share / strength, falloff: 0.5, position: [0.2, 0, 0] };
+      const run = runSpring(normalizeForceFields([input], 'Force fields', { stepSeconds }), stepSeconds);
+      assert.ok(run.finite && run.largest < 3, `step ${stepSeconds}, strength ${strength}: ${JSON.stringify(run)}`);
+    }
+  }
+  const wrong = normalizeForceFields([{ type: 'harmonic', strength: 1, stiffness: 1e6, damping: 900 }], 'Force fields', { stepSeconds: 1e-4 });
+  const run = runSpring(wrong, 1 / 30, 600, [100, 0, 0]);
+  assert.ok(run.finite, 'the acceleration cap keeps a mis-declared step finite');
+});
+
+function recipeWith(particleFields, clothFields) {
+  return () => createAgentScene(sceneWithFields(particleFields, clothFields));
+}
+
+test('every solver checks the spring against its own step', () => {
+  const spring = stiffness => [{ type: 'harmonic', stiffness }];
+  assert.doesNotThrow(recipeWith(spring(14400), []), 'particles step at 1/120 s');
+  assert.throws(recipeWith(spring(14401), []), /effective stiffness .* must be at most 14400 for a 0.008333 s step/);
+  assert.doesNotThrow(recipeWith([], spring(57600)), 'cloth substeps at 1/240 s');
+  assert.throws(recipeWith([], spring(57601)), /must be at most 57600 for a 0.004167 s step/);
+  const hair = stiffness => () => createAgentScene({
+    format: 'crucible.scene', schemaVersion: 1,
+    geometries: [{ id: 'head', type: 'sphere', segments: 12, rings: 8 }, { id: 'strands', type: 'box' }],
+    materials: [{ id: 'fur', color: [0.3, 0.2, 0.1] }],
+    nodes: [{ id: 'head', geometry: 'head', material: 'fur' }, { id: 'fur', geometry: 'strands', material: 'fur' }],
+    particles: { fields: spring(stiffness), systems: [{ type: 'hair', node: 'fur', surface: 'head', seed: 5, count: 4, length: 0.2, segments: 4 }] },
+  });
+  assert.doesNotThrow(hair(14400), 'hair reads the particle list');
+  assert.throws(hair(14401), /must be at most 14400/);
+});
+
+test('rigid bodies check the spring against the timestep of the scene', async () => {
+  const definition = stiffness => ({
+    bodies: [{ name: 'box', translation: [1, 0, 0] }],
+    colliders: [{ name: 'box', body: 'box', shape: 'cuboid', halfExtents: [0.1, 0.1, 0.1], mass: 1 }],
+    gravity: [0, 0, 0],
+    fields: [{ type: 'harmonic', stiffness }],
+  });
+  const scene = await createPhysicsScene(definition(3600), { frameCount: 601 });
+  const finalPose = Array.from(scene.sample(scene.duration));
+  assert.ok(finalPose.every(Number.isFinite) && Math.abs(finalPose[0]) < 1.5, 'bounded over 600 steps at 1/60 s');
+  await assert.rejects(createPhysicsScene(definition(3600), { frameCount: 61, timestep: 1 / 30 }), /effective stiffness .* must be at most 900 for a 0.03333 s step/);
+  await assert.doesNotReject(createPhysicsScene(definition(900), { frameCount: 61, timestep: 1 / 30 }));
 });
 
 test('charge follows a softened inverse square, flips with the sign and never blows up at the source', () => {
@@ -111,8 +184,8 @@ test('guide brings a particle onto the curve and moves it along', () => {
   assert.deepEqual(plain(particleAt(1, { origin: [0, 3, 0], fields: [outside] })), [0, 3, 0]);
 });
 
-test('guide follows a bent curve and a closed loop through the existing curve sampler', () => {
-  const corner = { type: 'guide', curve: [[0, 0, 0], [4, 0, 0], [4, 4, 0]], samples: 64, along: 1, strength: 0 };
+test('guide follows a bent curve and a closed loop', () => {
+  const corner = { type: 'guide', curve: [[0, 0, 0], [4, 0, 0], [4, 4, 0]], along: 1, strength: 0 };
   const onLeg = accelerationAt(corner, [2, 0, 0]);
   const onSecondLeg = accelerationAt(corner, [4, 3, 0]);
   assert.ok(onLeg[0] > 0.9, `first leg carries along x: ${onLeg}`);
@@ -184,13 +257,11 @@ test('every new error says what to pass', () => {
   bad({ type: 'harmonic', restLength: -1 }, /restLength must be a number from 0 to 10000/);
   bad({ type: 'harmonic', stiffness: 'stiff' }, /stiffness .*must be a number/);
   bad({ type: 'charge', softening: 0 }, /softening must be a number from 0.001 to 100/);
-  bad({ type: 'guide' }, /curve must be a list of 2 to 64 points, each \[x, y, z\]/);
-  bad({ type: 'guide', curve: [[0, 0, 0]] }, /curve must be a list of 2 to 64 points/);
+  bad({ type: 'guide' }, /curve must be a list of 2 to 128 points, each \[x, y, z\]/);
+  bad({ type: 'guide', curve: [[0, 0, 0]] }, /curve must be a list of 2 to 128 points/);
   bad({ type: 'guide', curve: [[0, 0, 0], [1, 0]] }, /curve point 2 must be \[x, y, z\]/);
   bad({ type: 'guide', curve: [[0, 0, 0], [1, 0, NaN]] }, /curve point 2 must be a number/);
-  bad({ type: 'guide', curve: Array.from({ length: 65 }, () => [0, 0, 0]) }, /2 to 64 points/);
-  bad({ type: 'guide', curve: STRAIGHT_LINE, samples: 1 }, /samples must be an integer from 2 to 128/);
-  bad({ type: 'guide', curve: STRAIGHT_LINE, samples: 129 }, /samples must be an integer from 2 to 128/);
+  bad({ type: 'guide', curve: Array.from({ length: 129 }, () => [0, 0, 0]) }, /2 to 128 points/);
   bad({ type: 'guide', curve: STRAIGHT_LINE, closed: 'yes' }, /closed must be true or false/);
   bad({ type: 'guide', curve: STRAIGHT_LINE, along: 2000 }, /along must be a number from -1000 to 1000/);
   bad({ type: 'guide', curve: STRAIGHT_LINE, swirl: Infinity }, /swirl must be a number/);

@@ -603,7 +603,7 @@ function prepare(definition, options) {
       rotation: event.rotation === undefined ? undefined : rotation(event.rotation, 'event rotation'),
     };
   }).sort((firstEvent, secondEvent) => firstEvent.tick - secondEvent.tick || firstEvent.order - secondEvent.order);
-  const forceFields = normalizeForceFields(definition.fields ?? [], 'fields');
+  const forceFields = normalizeForceFields(definition.fields ?? [], 'fields', { stepSeconds: timestep });
   const gravity = vector(definition.gravity, 3, 'gravity', [0, -9.81, 0]);
   validateMotionBounds(bodies, events, gravity, forceFields, timestep, frameCount, massTotals, minimumInertiaTotals, maximumColliderOffsets, joints, inertiaTotals);
   const buoyancy = buoyancyPlan(definition.ocean, bodies, colliders, frameCount);
