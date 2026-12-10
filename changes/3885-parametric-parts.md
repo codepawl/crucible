@@ -1,0 +1,1 @@
+- Keep a reusable part as plain JSON with named parameters and place it many times with different values, in the library through `loadParametricParts()` (#3885)

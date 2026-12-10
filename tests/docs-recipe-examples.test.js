@@ -6,6 +6,7 @@ import { Client } from '@modelcontextprotocol/client';
 import { InMemoryTransport } from '@modelcontextprotocol/server';
 import { createAgentMcpServer } from '../scripts/mcp-server.mjs';
 import { walkerRecipe } from '../bench/agent-modeling/walker.mjs';
+import { loadParametricParts } from '../src/mesh.js';
 import { createAgentScene, loadPhysicsEngine, AGENT_SCENE_CAPABILITIES } from '../src/agent-scene.js';
 
 // Every json example in these docs that targets a recipe or scene_apply goes through the MCP input schema and then the
@@ -13,6 +14,7 @@ import { createAgentScene, loadPhysicsEngine, AGENT_SCENE_CAPABILITIES } from '.
 // one has a wrapper that supplies the nodes, geometries and materials it names. A new example fails the count test
 // until it gets a wrapper here or a reason to be skipped.
 
+const { instantiatePart } = await loadParametricParts();
 await loadPhysicsEngine({ buoyancy: true });
 
 const MATERIALS = ['paint', 'cloth', 'stone', 'rust', 'glow'].map((id, index) => ({ id, color: [0.3 + index * 0.1, 0.5, 0.6] }));
@@ -48,6 +50,11 @@ function ragdollRecipe(physics) {
   recipe.armatures[0].translation = [0, 1, 0];
   recipe.physics = physics;
   return recipe;
+}
+
+function shelfPlacements(part) {
+  const placements = [[{}, 'left'], [{ origin: [2, 0, 0], shelves: 6, finish: 'steel' }, 'middle'], [{ origin: [4, 0, 0], width: 1.6, back: false }, 'right']];
+  return placements.flatMap(([values, idPrefix]) => instantiatePart(part, values, { idPrefix }));
 }
 
 const create = recipe => ({ recipe });
@@ -94,6 +101,11 @@ const EXAMPLES = {
       geometries: [block],
       materials: ['wood', 'gold'].map((id, index) => ({ id, color: [0.4 + index * 0.3, 0.4, 0.2] })),
       nodes: [boxNode('a', { geometry: block.id, material: 'wood' })],
+    })),
+    // The shelf part is placed three times; the wrapper supplies the cube geometry and the two materials it names.
+    block => create(baseRecipe({
+      materials: ['wood', 'metal'].map((id, index) => ({ id, color: [0.4 + index * 0.3, 0.4, 0.2] })),
+      nodes: shelfPlacements(block),
     })),
     block => create(baseRecipe({ geometries: [block], nodes: [boxNode('a', { geometry: block.id })] })),
     'a mesh_inspect result, not an input',
