@@ -1,0 +1,1 @@
+- scene:agent-scene+lazy: the text layout module (spacing, alignment, justify, vertical alignment, box wrap) loads with the on-demand text code and adds about 1.6 KB gzip; nothing in the core entry grows.

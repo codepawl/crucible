@@ -141,6 +141,22 @@ through its depth. `"\n"` starts a new line 1.2 em lower. `size` is the em heigh
   quadratic points. `scripts/build-font.py` makes a table from a TrueType file with fontTools. A glyph is limited to 128 points, a font
   to 2048 glyphs and 400000 points. The MCP never takes a font file or URL.
 - `curveSegments` straight pieces per outline curve (1 to 16). Rings inside an odd number of others become holes.
+- Layout options, all optional; with none of them the result is byte for byte the plain layout. `size` is the em, and every
+  length is in the text's own units. A bad value throws a `RangeError` that names the option, the value and the allowed range.
+  - `letterSpacing` (-0.5 to 2 em, default 0) is extra advance between letters, so an n-letter line grows by (n - 1) times it.
+  - `wordSpacing` (-1 to 4 em, default 0) is extra advance added to every space.
+  - `lineSpacing` (0.25 to 4, default 1) multiplies the 1.2 em line pitch.
+  - `align` is `left`, `center`, `right` or `justify`. The anchor is x = 0: the left edge, the middle or the right edge of each
+    line. `justify` needs `boxWidth`: it stretches the spaces between words so every line but the last of a paragraph is exactly
+    `boxWidth` wide. A line with one word stays left, and without `boxWidth` it is the same as `left`.
+  - `verticalAlign` is `baseline` (default: the first baseline on y = 0), `top` (the first line's ascender on y = 0), `middle`
+    (the block of lines centred on y = 0) or `bottom` (the last line's descender on y = 0).
+  - `boxWidth` (0.001 to 10000) wraps each paragraph greedily at spaces. A word wider than the box stays whole on its own line.
+    The mesh from `text()` carries a non-enumerable `layout` with `rows` (`text`, `x`, `width`, `baseline`, `justified`) and
+    `overlongWords`. Wrapping may make at most 16 lines.
+  - A letter with its combining marks is never split by spacing or wrapping, and widths are advance widths (the pen travel).
+  - Today these options are reached through the library (`text()` from `src/text-geometry.js`); the agent scene schema still lists
+    only `size`, `depth`, `font`, `align` and `curveSegments` for a text geometry.
 - One glyph and a word match Blender 5.2 with the same font in volume, area and bounds to 2e-5. Blender's text size unit is not the em,
   so the golden script calibrates it on the capital I. There is no kerning, bevel or text on a curve.
 
