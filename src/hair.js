@@ -21,7 +21,7 @@ function surfaceTriangles(positions, normals, indices) {
     const usable = points.every(point => point.every(Number.isFinite)) && vertices.every(vertex => [0, 1, 2].every(axis => Number.isFinite(normals[vertex * 3 + axis])));
     if (usable && area > 0) {
       totalArea += area;
-      triangles.push({ vertices, points, area, cumulativeArea: totalArea });
+      triangles.push({ face: corner / 3, vertices, points, area, cumulativeArea: totalArea });
     }
   }
   return { triangles, totalArea, normals };
@@ -43,15 +43,20 @@ function pickTriangle(surface, fraction) {
  * Root point, root direction and phase of every strand on a surface already moved to world space. Strands draw from
  * their own generators in a fixed order, so changing `count` keeps the earlier strands.
  */
-export function createStrandRoots(settings, positions, normals, indices) {
+export function createStrandRoots(settings, positions, normals, indices, density) {
   const surface = surfaceTriangles(positions, normals, indices);
   if (!surface.triangles.length) {
     throw new RangeError('Hair surface has no triangle with area.');
   }
   const roots = new Float64Array(settings.count * 3);
   const directions = new Float64Array(settings.count * 3);
+  const surfaceNormals = new Float64Array(settings.count * 3);
   const lengths = new Float64Array(settings.count);
   const phases = new Float64Array(settings.count);
+  const sources = new Uint32Array(settings.count);
+  const faces = new Uint32Array(settings.count);
+  const barycentrics = new Float64Array(settings.count * 3);
+  let kept = 0;
   for (let index = 0; index < settings.count; index++) {
     const random = createGenerator(settings.seed, index);
     random();
@@ -64,20 +69,41 @@ export function createStrandRoots(settings, positions, normals, indices) {
     }
     const weights = [1 - first - second, first, second];
     const direction = [0, 0, 0];
+    const root = [0, 0, 0];
     for (let corner = 0; corner < 3; corner++) {
       const vertex = triangle.vertices[corner];
       for (let axis = 0; axis < 3; axis++) {
-        roots[index * 3 + axis] += triangle.points[corner][axis] * weights[corner];
+        root[axis] += triangle.points[corner][axis] * weights[corner];
         direction[axis] += normals[vertex * 3 + axis] * weights[corner];
       }
     }
     const lean = [random() * 2 - 1, random() * 2 - 1, random() * 2 - 1].map(value => value * settings.spread);
-    const rooted = normalized(normalized(direction).map((value, axis) => value + lean[axis]));
-    directions.set(rooted, index * 3);
-    lengths[index] = settings.length[0] + (settings.length[1] - settings.length[0]) * random();
-    phases[index] = random() * Math.PI * 2;
+    const surfaceNormal = normalized(direction);
+    const rooted = normalized(surfaceNormal.map((value, axis) => value + lean[axis]));
+    const length = settings.length[0] + (settings.length[1] - settings.length[0]) * random();
+    const phase = random() * Math.PI * 2;
+    // The acceptance draw comes after every other draw, so a density map never changes a strand's own values.
+    if (density && random() >= densityAt(density, triangle, weights)) continue;
+    roots.set(root, kept * 3);
+    directions.set(rooted, kept * 3);
+    surfaceNormals.set(surfaceNormal, kept * 3);
+    barycentrics.set(weights, kept * 3);
+    lengths[kept] = length;
+    phases[kept] = phase;
+    sources[kept] = index;
+    faces[kept] = triangle.face;
+    kept++;
   }
-  return { count: settings.count, roots, directions, lengths, phases };
+  const trimmed = (array, width = 1) => (kept === settings.count ? array : array.slice(0, kept * width));
+  return {
+    count: kept, roots: trimmed(roots, 3), directions: trimmed(directions, 3), lengths: trimmed(lengths), phases: trimmed(phases),
+    surfaceNormals: trimmed(surfaceNormals, 3), sources: trimmed(sources), faces: trimmed(faces), barycentrics: trimmed(barycentrics, 3),
+  };
+}
+
+// The density map's value at a root: its three corner values blended by the root's barycentric weights.
+function densityAt(density, triangle, weights) {
+  return triangle.vertices.reduce((sum, vertex, corner) => sum + density[vertex] * weights[corner], 0);
 }
 
 // Metres of tip displacement for each m/s2 of force field acceleration at a strand's root: a strand is a light, stiff
@@ -137,10 +163,14 @@ function controlledPoints(strands, index, settings, time) {
  */
 export function shapeStrands(strands, settings, shaping) {
   if (!shaping.guides && !shaping.clump && !shaping.groom?.length) return strands;
-  const rest = { ...settings, sway: undefined, fields: undefined };
-  const basePoints = Array.from({ length: strands.count }, (_, index) => strandPoints(strands, index, rest, 0).map(ring => ring.center));
   const rootDirections = Array.from({ length: strands.count }, (_, index) => [...strands.directions.subarray(index * 3, index * 3 + 3)]);
-  return { ...strands, controls: groomStrands(basePoints, rootDirections, settings.segments, shaping) };
+  return { ...strands, controls: groomStrands(restControls(strands, settings), rootDirections, settings.segments, shaping) };
+}
+
+/** The polyline of every strand at rest (no sway, no fields), in world space. */
+export function restControls(strands, settings) {
+  const rest = { ...settings, sway: undefined, fields: undefined };
+  return Array.from({ length: strands.count }, (_, index) => strandPoints(strands, index, rest, 0).map(ring => ring.center));
 }
 
 /** The mesh of every strand: a tapering triangular tube of `segments` sections, in world space. */
