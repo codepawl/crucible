@@ -93,7 +93,7 @@ Build time, measured on one CPU core of a laptop with a high mesh of 50 thousand
 
 | Maps | 256 | 512 | 1024 |
 | --- | --- | --- | --- |
-| `normal`, 50k triangles | 0.1 s | 0.3 s | 1.4 s |
+| `normal`, 50k triangles | 0.1 s | 0.3 s | 1.7 s |
 | `normal`, 122k triangles (smooth vertex normals, padded) | not measured | not measured | 4.7 s |
 | `normal`, `ao`, 50k triangles | 1.2 s | 4.5 s | 18 s or more |
 | `normal`, `ao`, 122k triangles | not measured | 10.6 s | not measured |
