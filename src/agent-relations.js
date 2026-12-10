@@ -533,6 +533,13 @@ function solveConnectRelation({ node, nodeIndex, relation, target, targetWorld, 
   node.translation = [localTranslation[0], localTranslation[1], localTranslation[2]];
 }
 
+// World bounds come from 32-bit matrices and vertices, so a part that already sits where its relations want it still
+// measures a gap of a few 1e-8 per unit of distance from the origin. A gap under this fraction of the part's own coordinates
+// (4.8e-7, about 4 float32 steps) is that measurement noise: the stored translation is kept untouched, so a re-solve
+// returns identical bytes. The gap is always measured from the stored placement, so small moves of the target add up
+// until they pass the tolerance and then move the part the whole way.
+const SOLVED_TOLERANCE = 2 ** -21;
+
 function invalidateSubtree(nodeId, childrenByParent, cache) {
   cache.delete(nodeId);
   const children = childrenByParent.get(nodeId);
@@ -608,6 +615,11 @@ export function solveRelations(nodes, worldBounds) {
         delta[constraint.axis] = constraint.delta;
       }
     });
+    for (let axis = 0; axis < 3; axis++) {
+      if (Math.abs(delta[axis]) <= SOLVED_TOLERANCE * Math.max(1, Math.abs(selfBounds.min[axis]), Math.abs(selfBounds.max[axis]))) {
+        delta[axis] = 0;
+      }
+    }
     const inverse = mat4.invert(mat4.create(), parentWorld);
     if (!inverse) {
       throw invalidField(`nodes[${nodeIndexById.get(node.parent)}].scale`, nodesById.get(node.parent).scale, `a scale with no zero axis, since the relations of nodes[${nodeIndex}] cannot be solved under it, such as [1, 1, 1]`);
