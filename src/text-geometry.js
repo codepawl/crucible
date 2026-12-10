@@ -5,6 +5,7 @@ import { DEFAULT_FONT_DATA } from './font-default.js';
 import { EXTENDED_FONT_DATA } from './font-latin-extended.js';
 import { expandExtendedGlyphs } from './font-compose.js';
 import { CURVE_TEXT_LIMITS } from './curve-text-limits.js';
+import { HORIZONTAL_ALIGNMENTS, checkedLayoutOptions, layoutWithOptions } from './text-layout.js';
 
 export const DEFAULT_FONT_NAME = 'default';
 const MAX_TEXT_CHARACTERS = CURVE_TEXT_LIMITS.maxTextCharacters;
@@ -213,13 +214,14 @@ function lineWidth(line, font, fontName, factor) {
 }
 
 /** Checks the options every text builder shares and returns the font, its lines and the scale from font units to scene units. */
-export function checkedTextInput(content, { size, depth, fontName, align, curveSegments }) {
+export function checkedTextInput(content, { size, depth, fontName, align, curveSegments, allowJustify = false }) {
   if (typeof content !== 'string' || content.length === 0 || [...content].length > MAX_TEXT_CHARACTERS) throw new RangeError(`text needs 1 to ${MAX_TEXT_CHARACTERS} characters.`);
   checkNumber(size, 'size');
   checkNumber(depth, 'depth');
   if (size <= 0 || depth <= 0) throw new RangeError('size and depth must be positive.');
   if (!Number.isInteger(curveSegments) || curveSegments < 1 || curveSegments > 16) throw new RangeError('curveSegments must be an integer from 1 to 16.');
-  if (!ALIGNMENTS.includes(align)) throw new RangeError(`align must be one of ${ALIGNMENTS.join(', ')}.`);
+  const alignments = allowJustify ? HORIZONTAL_ALIGNMENTS : ALIGNMENTS;
+  if (!alignments.includes(align)) throw new RangeError(`align must be one of ${alignments.join(', ')}, got ${JSON.stringify(align)}.`);
   const font = fonts.get(fontName);
   if (!font) throw new RangeError(`Unknown font ${JSON.stringify(fontName)}. Known fonts: ${[...fonts.keys()].join(', ')}.`);
   const lines = content.normalize('NFC').split('\n');
@@ -245,14 +247,20 @@ export function layoutGlyphs(lines, font, fontName, factor, align, size) {
 
 /**
  * Text in the XY plane, its first baseline on y = 0, reading along +X and facing +Z, centred through its depth.
- * Lines split at "\n". Every printable character must exist in the font.
+ * Lines split at "\n". Every printable character must exist in the font. The optional layout options (`letterSpacing`,
+ * `wordSpacing`, `lineSpacing`, `align: 'justify'`, `verticalAlign`, `boxWidth`) are in src/text-layout.js; the result carries a
+ * non-enumerable `layout` with `rows` and `overlongWords` when any of them is given.
  */
-export function text(content, { size = 1, depth = 0.2, font: fontName = DEFAULT_FONT_NAME, align = 'left', curveSegments = 4, maxVertices = 250_000 } = {}) {
-  const { font, lines, factor } = checkedTextInput(content, { size, depth, fontName, align, curveSegments });
+export function text(content, { size = 1, depth = 0.2, font: fontName = DEFAULT_FONT_NAME, align = 'left', curveSegments = 4, maxVertices = 250_000, ...layoutOptions } = {}) {
+  const { font, lines, factor } = checkedTextInput(content, { size, depth, fontName, align, curveSegments, allowJustify: true });
+  const layout = checkedLayoutOptions({ ...layoutOptions, align });
+  const arranged = layout
+    ? layoutWithOptions(lines, { glyphOf: character => glyphRecord(font, fontName, character), factor, size, font }, layout)
+    : { placements: layoutGlyphs(lines, font, fontName, factor, align, size) };
   const cache = new Map();
   const meshes = [];
   let vertexCount = 0;
-  for (const { character, record, x, y } of layoutGlyphs(lines, font, fontName, factor, align, size)) {
+  for (const { character, record, x, y } of arranged.placements) {
     const partContourCounts = fontName === DEFAULT_FONT_NAME ? EXTENDED_GLYPHS.partContourCounts[character] : undefined;
     if (!cache.has(character)) cache.set(character, glyphMesh(record, font.unitsPerEm, { size, depth, curveSegments, maxVertices }, partContourCounts));
     for (const mesh of cache.get(character)) {
@@ -262,5 +270,7 @@ export function text(content, { size = 1, depth = 0.2, font: fontName = DEFAULT_
     }
   }
   if (meshes.length === 0) throw new RangeError('text has no visible characters.');
-  return merged(meshes);
+  const result = merged(meshes);
+  if (layout) Object.defineProperty(result, 'layout', { value: { rows: arranged.rows, overlongWords: arranged.overlongWords }, enumerable: false });
+  return result;
 }
