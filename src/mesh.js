@@ -84,3 +84,7 @@ export function loadInstanceAttributes() {
 export function loadSnapTargets() {
   return import('./snap-targets.js');
 }
+/** Loads definePart, instantiatePart and describePart (reusable parts with named parameters) on first use. */
+export function loadParametricParts() {
+  return import('./parametric-parts.js');
+}

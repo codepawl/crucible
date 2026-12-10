@@ -222,7 +222,7 @@ through its depth. `"\n"` starts a new line 1.2 em lower. `size` is the em heigh
 - Layout options, all optional; with none of them the result is byte for byte the plain layout. `size` is the em, and every
   length is in the text's own units. A bad value throws a `RangeError` that names the option, the value and the allowed range.
   - `letterSpacing` (-0.5 to 2 em, default 0) is extra advance between letters, so an n-letter line grows by (n - 1) times it.
-  - `wordSpacing` (-1 to 4 em, default 0) is extra advance added to every space.
+  - `wordSpacing` (-1 to 4 em, default 0) is extra advance added to every space; a space never moves the pen backwards, so a negative value closes spaces up to nothing and no further.
   - `lineSpacing` (0.25 to 4, default 1) multiplies the 1.2 em line pitch.
   - `align` is `left`, `center`, `right` or `justify`. The anchor is x = 0: the left edge, the middle or the right edge of each
     line. `justify` needs `boxWidth`: it stretches the spaces between words so every line but the last of a paragraph is exactly
