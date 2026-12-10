@@ -389,6 +389,25 @@ node scripts/summarize-mcp-log.mjs calls.jsonl other.jsonl
 
 The script prints calls, errors, error rate and median duration per tool, most called first.
 
+## Problem report
+
+To see what went wrong in a run, set `CRUCIBLE_MCP_PROBLEM_REPORT=<absolute file path>` before starting the server. The file holds the failures the agent hit, grouped, so a person or a bench reads one short file instead of the whole log:
+
+```json
+{
+  "version": 1,
+  "calls": 4,
+  "failedCalls": 3,
+  "otherFailedCalls": 0,
+  "problems": [
+    { "tool": "scene_apply", "message": "scene_apply failed: unknown node", "count": 2, "firstCall": 1, "lastCall": 3 },
+    { "tool": "scene_look", "message": "scene_look failed: no scene", "count": 1, "firstCall": 4, "lastCall": 4 }
+  ]
+}
+```
+
+Each group is one tool and one message, counted by call number, so the same calls write the same bytes. The report keeps at most 50 groups and each message is cut to 200 bytes; failures past the 50th group only add to `otherFailedCalls`. Absolute paths in a message become `<path>` and long token-like strings become `<token>`; arguments and scene content are never written. The file is rewritten after each failure and appears only once a call fails. It works with or without `CRUCIBLE_MCP_LOG`, and with the variable unset nothing is written. A relative path stops the server at startup and says to pass an absolute one.
+
 ## Limits
 
 | Budget | Limit |
