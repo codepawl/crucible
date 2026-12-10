@@ -215,9 +215,11 @@ test('createExportPanel manages Raster/Path Traced toggle, OIDN, Samples, all im
 
   assert.deepEqual(panel.getOptions(), {
     renderMode: 'raster',
+    pathTracerBackend: 'cpu',
     samples: 64,
     oidnDenoise: true,
     imageFormat: 'png8',
+    exrPasses: [],
     modelFormat: 'glb',
     turntableFrames: 24,
     turntableAngle: 360,
@@ -1583,4 +1585,73 @@ test('createViewportShadingControls manages per-workspace AOV passes and lazily 
   switcher.sync('solid', 'build');
   switcher.sync('solid', 'build');
   assert.equal(switcher.buttons.length, 4);
+});
+
+test('studio-export exposes path tracer backend and EXR passes', testContext => {
+  const dom = installStudioDom();
+  testContext.after(() => dom.uninstall());
+  const exportPanel = createExportPanel({
+    documentReference: dom.document,
+    createElement: (doc, tag, props = {}, ...children) => {
+      const element = doc.createElement(tag);
+      if (props.className) element.className = props.className;
+      if (props.type) element.type = props.type;
+      if (props.name) element.name = props.name;
+      if (props.value !== undefined) element.value = props.value;
+      if (props.checked !== undefined) element.checked = props.checked;
+      if (props.textContent !== undefined) element.textContent = props.textContent;
+      if (props.dataset) Object.assign(element.dataset, props.dataset);
+      if (props.attributes) Object.entries(props.attributes).forEach(([k, v]) => element.setAttribute(k, v));
+      children.forEach(child => element.append(child));
+      return element;
+    },
+    createIcon: () => dom.document.createElement('span'),
+  });
+  exportPanel.setPathTracerBackend('gpu');
+  exportPanel.setImageFormat('exr');
+  exportPanel.setExrPasses(['normal', 'depth', 'cryptomatte']);
+  const exportOptions = exportPanel.getOptions();
+  assert.equal(exportOptions.pathTracerBackend, 'gpu');
+  assert.deepEqual(exportOptions.exrPasses, ['normal', 'depth', 'cryptomatte']);
+});
+
+test('studio-import converts .bvh motion clips into animated GLB placements', async testContext => {
+  assert.ok(STUDIO_IMPORT_ACCEPT.includes('.bvh'));
+  const bvhText = `HIERARCHY
+ROOT Root
+{
+  OFFSET 0 0 0
+  CHANNELS 3 Xposition Yposition Zposition
+  JOINT Child
+  {
+    OFFSET 0 1 0
+    CHANNELS 3 Zrotation Xrotation Yrotation
+    End Site
+    {
+      OFFSET 0 0.5 0
+    }
+  }
+}
+MOTION
+Frames: 2
+Frame Time: 0.04
+0 0 0 0 0 0
+0 0 0 15 0 0
+`;
+  const host = createHost();
+  const catalog = createStudioCatalog(host.hooks);
+  const controller = createStudioController({
+    scene: createAgentScene(baseRecipe(), {}, { assets: catalog.pool, sequenceFrames: catalog.pool }),
+    assets: catalog.pool,
+  });
+  testContext.after(() => {
+    controller.dispose();
+    catalog.dispose();
+  });
+  const message = await importFile(
+    { name: 'walk.bvh', bytes: new TextEncoder().encode(bvhText) },
+    { catalog, controller, prepareRecipe: nextRecipe => catalog.prepare(nextRecipe) },
+  );
+  assert.match(message, /^Placed BVH motion walk\.bvh/);
+  assert.equal(controller.exportRecipe().nodes.some(node => node.id === 'walk' && Boolean(node.asset?.id)), true);
 });

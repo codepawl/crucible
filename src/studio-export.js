@@ -14,6 +14,21 @@ export const EXPORT_RENDER_MODES = Object.freeze([
   Object.freeze({ id: 'pathtraced', label: 'Path Traced' }),
 ]);
 
+export const PATH_TRACER_BACKENDS = Object.freeze([
+  Object.freeze({ id: 'cpu', label: 'CPU' }),
+  Object.freeze({ id: 'gpu', label: 'GPU' }),
+  Object.freeze({ id: 'webgpu', label: 'WebGPU' }),
+]);
+
+export const EXR_PASS_OPTIONS = Object.freeze([
+  Object.freeze({ id: 'normal', label: 'Normal' }),
+  Object.freeze({ id: 'depth', label: 'Depth' }),
+  Object.freeze({ id: 'albedo', label: 'Albedo' }),
+  Object.freeze({ id: 'objectId', label: 'Object ID' }),
+  Object.freeze({ id: 'cryptomatte', label: 'Cryptomatte' }),
+  Object.freeze({ id: 'aov', label: 'AOV' }),
+]);
+
 export const IMAGE_EXPORT_FORMATS = Object.freeze([
   Object.freeze({ id: 'png8', label: 'PNG 8-bit', action: 'Save PNG', extension: 'png', mimeType: 'image/png' }),
   Object.freeze({ id: 'png16', label: 'PNG 16-bit', action: 'Save PNG 16-bit', extension: 'png', mimeType: 'image/png' }),
@@ -94,6 +109,9 @@ export const STUDIO_EXPORT_CONTROLS_CSS = `
 .crucible-studio-export-fields[hidden] {
   display: none;
 }
+.crucible-studio-export-fields .crucible-studio-export-pills {
+  grid-column: 1 / -1;
+}
 .crucible-studio-export-field {
   display: flex;
   flex-direction: column;
@@ -166,9 +184,11 @@ export function createExportPanel({ documentReference, createElement, createIcon
   const radioPrefix = `crucible-export-${radioGroupCounter}`;
   const state = {
     renderMode: 'raster',
+    pathTracerBackend: 'cpu',
     samples: 64,
     oidnDenoise: true,
     imageFormat: 'png8',
+    exrPasses: [],
     modelFormat: 'glb',
     turntableFrames: 24,
     turntableAngle: 360,
@@ -179,7 +199,7 @@ export function createExportPanel({ documentReference, createElement, createIcon
   const parts = {};
 
   function getOptions() {
-    return { ...state };
+    return { ...state, exrPasses: [...state.exrPasses] };
   }
 
   function notifyOptionsChanged() {
@@ -282,18 +302,51 @@ export function createExportPanel({ documentReference, createElement, createIcon
     oidnCheckbox,
     createElement(documentReference, 'span', { textContent: 'OIDN Denoise' }),
   );
+  const backendGroup = createPillGroup('pt-backend', 'Path tracer backend', PATH_TRACER_BACKENDS, state.pathTracerBackend, 'pathTracerBackend', backendId => {
+    setPathTracerBackend(backendId);
+  });
   const pathTracerFields = createElement(
     documentReference,
     'div',
     { className: 'crucible-studio-export-fields', dataset: { exportSection: 'pathtracer' } },
     samplesField.field,
     oidnToggle,
+    backendGroup.container,
   );
   setElementHidden(pathTracerFields, true);
 
   const imageFormatGroup = createPillGroup('image-format', 'Image format', IMAGE_EXPORT_FORMATS, state.imageFormat, 'imageFormat', formatId => {
     setImageFormat(formatId);
   });
+
+  const exrPassCheckboxes = {};
+  const exrPassToggles = EXR_PASS_OPTIONS.map(option => {
+    const checkbox = createElement(documentReference, 'input', {
+      type: 'checkbox',
+      checked: false,
+      dataset: { exportExrPass: option.id },
+      attributes: { 'aria-label': `EXR ${option.label}` },
+    });
+    checkbox.addEventListener('change', () => {
+      const selected = EXR_PASS_OPTIONS.filter(item => Boolean(exrPassCheckboxes[item.id].checked)).map(item => item.id);
+      setExrPasses(selected);
+    });
+    exrPassCheckboxes[option.id] = checkbox;
+    return createElement(
+      documentReference,
+      'label',
+      { className: 'crucible-studio-export-toggle' },
+      checkbox,
+      createElement(documentReference, 'span', { textContent: option.label }),
+    );
+  });
+  const exrFields = createElement(
+    documentReference,
+    'div',
+    { className: 'crucible-studio-export-fields', dataset: { exportSection: 'exr' } },
+    ...exrPassToggles,
+  );
+  setElementHidden(exrFields, true);
 
   const turntableFramesField = createNumberField('Frames', {
     min: MINIMUM_TURNTABLE_FRAMES,
@@ -376,6 +429,7 @@ export function createExportPanel({ documentReference, createElement, createIcon
     renderModeGroup.container,
     pathTracerFields,
     imageFormatGroup.container,
+    exrFields,
     turntableFields,
     videoFields,
   );
@@ -434,6 +488,33 @@ export function createExportPanel({ documentReference, createElement, createIcon
     notifyOptionsChanged();
   }
 
+  function setPathTracerBackend(backendId) {
+    if (!PATH_TRACER_BACKENDS.some(candidate => candidate.id === backendId)) {
+      throw new RangeError(`Unknown path tracer backend "${String(backendId)}". Use ${PATH_TRACER_BACKENDS.map(candidate => candidate.id).join(', ')}.`);
+    }
+    if (state.pathTracerBackend === backendId) return;
+    state.pathTracerBackend = backendId;
+    backendGroup.sync(backendId);
+    notifyOptionsChanged();
+  }
+
+  function setExrPasses(passes) {
+    if (!Array.isArray(passes)) {
+      throw new TypeError('EXR passes must be an array of pass IDs.');
+    }
+    const validIds = new Set(EXR_PASS_OPTIONS.map(item => item.id));
+    for (const id of passes) {
+      if (!validIds.has(id)) {
+        throw new RangeError(`Unknown EXR pass "${String(id)}". Use one of ${[...validIds].join(', ')}.`);
+      }
+    }
+    state.exrPasses = [...new Set(passes)];
+    for (const item of EXR_PASS_OPTIONS) {
+      exrPassCheckboxes[item.id].checked = state.exrPasses.includes(item.id);
+    }
+    notifyOptionsChanged();
+  }
+
   function setImageFormat(formatId) {
     const format = IMAGE_EXPORT_FORMATS.find(candidate => candidate.id === formatId);
     if (!format) {
@@ -442,6 +523,7 @@ export function createExportPanel({ documentReference, createElement, createIcon
     if (state.imageFormat === formatId) return;
     state.imageFormat = formatId;
     imageFormatGroup.sync(formatId);
+    setElementHidden(exrFields, formatId !== 'exr');
     setElementHidden(turntableFields, formatId !== 'turntable');
     setElementHidden(videoFields, formatId !== 'mp4');
     parts.image.action.textContent = format.action;
@@ -575,9 +657,11 @@ export function createExportPanel({ documentReference, createElement, createIcon
     hasResults,
     getOptions,
     setRenderMode,
+    setPathTracerBackend,
     setSamples,
     setOidnDenoise,
     setImageFormat,
+    setExrPasses,
     setModelFormat,
     setTurntableOptions,
     setVideoOptions,
