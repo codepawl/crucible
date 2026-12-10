@@ -52,6 +52,7 @@ export default defineConfig({
         gltf: 'src/gltf.js',
         modeling: 'src/modeling.js',
         'kinetic-text': 'src/kinetic-text.js',
+        'curve-shape': 'src/curve-shape.js',
         sculpt: 'src/sculpt.js',
         surface: 'src/surface.js',
         'mesh-query': 'src/mesh-query.js',

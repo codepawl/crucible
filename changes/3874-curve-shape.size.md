@@ -1,3 +1,1 @@
-- entry:modeling: the sweep ring shaping and the `loadCurveShape` loader (about 1 KB gzip); the fill, offset and edit code sits in an on-demand chunk that only callers of `loadCurveShape()` fetch.
-- entry:kinetic-text: its bundle shares the curve sweep chunks with the modeling addon, and adding the on-demand chunk changed how the build splits them; the added code is not used by text (cause read from the size table only, not traced in the chunk graph).
-- scene:agent-scene+lazy: the agent scene bundle includes the modeling addon, so the new on-demand chunk counts here; no agent tool calls it.
+- scene:agent-scene+lazy: the shared curve sweep gained a clean point at a zero-size end and per-ring size and roll (243 bytes gzip); the new fill, offset and edit code is its own addon, `curve-shape`, and is not in this bundle.

@@ -124,13 +124,11 @@ through MCP.
 ### Thickness, roll, fill and edits
 
 A curve can get thicker and thinner along its length, roll as it goes, be filled into a flat face, and be cut, joined,
-reversed, resampled and offset. These are library calls that `await loadCurveShape()` from `@codepawlhq/crucible/addons/modeling` returns, loaded on demand so the addon stays small; the scene `curve`
+reversed, resampled and offset. These are library calls from their own addon, `@codepawlhq/crucible/addons/curve-shape`, so the modeling addon stays small; the scene `curve`
 geometry and the agent tools do not take these fields yet (their schema lists a fixed set of curve fields).
 
 ```js
-import { loadCurveShape } from '@codepawlhq/crucible/addons/modeling';
-
-const { sweepCurve, fillCurve, offsetCurve, splitCurve, joinCurves } = await loadCurveShape();
+import { sweepCurve, fillCurve, offsetCurve, splitCurve, joinCurves } from '@codepawlhq/crucible/addons/curve-shape';
 
 // A horn: thick at the root, thin at the tip, turning one and a quarter times on the way.
 const horn = sweepCurve(
@@ -156,6 +154,12 @@ const sign = fillCurve(outline, { holes: [round], sides: 'both' });
   turns by itself, also along a helix.
 - A closed curve joins its last ring to its first. Its leftover twist is spread over the loop, `twist` must be a whole number of
   turns (a multiple of 2 pi) and `taper` must start and end on the same factor; otherwise the call fails and says so.
+- A radius of 0 (or a taper factor of 0) at the first or last point of an open curve makes a clean point: one apex vertex
+  and a fan of triangles, no cap and no zero-area faces. In the middle of a curve, or anywhere on a closed one, a size under
+  0.000001 is refused with the point named, since it would pinch the tube shut.
+- A bend tighter than the tube folds the inside of the bend over itself. That is not an error: the result carries
+  `warnings`, an array that names the first such point (`{ code: 'bend-tighter-than-radius', point, bendRadius, radius, message }`)
+  and is empty when no bend is too tight. Spread the points, lower the radius there or round the corner.
 - Up to 256 points, `resolution` 1 to 64, `radialSegments` 3 to 128 (or a `profile` of 3 to 256 points) and `maxVertices`
   (250000). A sweep over the budget fails before it is built.
 
@@ -172,7 +176,8 @@ The edits take and return plain `[x, y, z]` lists, never change their input and 
 - `subdivideSegment(points, segment, { parts, closed })` and `splitCurve(points, fraction, { closed })`. An open curve splits
   into `{ first, second }` that share the cut point; a closed one gives one open curve.
 - `joinCurves(first, second, { tolerance = 1e-6 })` joins the end of `first` to the start of `second`. Ends farther apart
-  fail with the gap; `reverseCurve` turns a curve around first.
+  fail with the gap; `reverseCurve` turns a curve around first. A join point on the straight line between its neighbours is
+  dropped, so splitting in the middle of a segment and joining again gives the original point count.
 - `resamplePoints(points, { count | step, closed })` places points at even arc length. With `step` the spacing is the nearest
   even division of the length, within half a step.
 - `offsetCurve(points, distance, { closed, join = 'miter', arcSegments = 8 })` moves a flat curve sideways in its plane,

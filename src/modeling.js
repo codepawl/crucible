@@ -615,8 +615,3 @@ export { cloudVertexEstimate } from './cloud-geometry.js';
 
 /** The vertex count reserved for an sdf geometry, validated like sdfGeometry. */
 export { sdfVertexEstimate } from './modeling-sdf.js';
-
-/** Loads the curve shaping calls on demand: sweepCurve, fillCurve, offsetCurve and the curve edits. See docs/modeling.md. */
-export function loadCurveShape() {
-  return import('./curve-shape-api.js');
-}

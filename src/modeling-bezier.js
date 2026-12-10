@@ -4,6 +4,8 @@ import { transportFrames } from './modeling-curve.js';
 
 const SMOOTH_NORMAL_COSINE = Math.cos(40 * Math.PI / 180);
 const ZERO_LENGTH = 1e-12;
+// An open end thinner than this collapses to a single apex point.
+const TIP_SIZE = 1e-6;
 
 function add(first, second) {
   return [first[0] + second[0], first[1] + second[1], first[2] + second[2]];
@@ -155,7 +157,7 @@ function profileEdges(profile) {
   });
 }
 
-function taperAt(taper, fraction) {
+export function taperAt(taper, fraction) {
   if (!taper) return 1;
   const position = fraction * (taper.length - 1);
   const lower = Math.min(Math.floor(position), taper.length - 2);
@@ -185,13 +187,26 @@ export function sweepSamples({ points, tangents, closed, radius, taper, profile,
   const uvs = [];
   const indices = [];
   const ringCount = closed ? count + 1 : count;
-  const verticesPerRing = edges.length * 2;
+  const sizes = Array.from({ length: ringCount }, (_, ring) => {
+    const source = ring % count;
+    return radius * taperAt(taper, totalLength > 0 ? distances[source] / totalLength : 0) * (ringScales ? ringScales[source] : 1);
+  });
+  // An open end whose size is zero is one apex vertex with a fan of triangles to the next ring, and no cap.
+  const isTip = ring => !closed && (ring === 0 || ring === count - 1) && count > 2 && sizes[ring] < TIP_SIZE;
+  const ringStart = [];
   for (let ring = 0; ring < ringCount; ring++) {
+    ringStart.push(positions.length / 3);
     const source = ring % count;
     const { normal, binormal } = frames[source];
     const fraction = totalLength > 0 ? distances[source] / totalLength : 0;
     const along = ring === count ? 1 : fraction;
-    const size = radius * taperAt(taper, fraction) * (ringScales ? ringScales[source] : 1);
+    const size = sizes[ring];
+    if (isTip(ring)) {
+      positions.push(...points[source]);
+      normals.push(...(ring === 0 ? scale(tangents[0], -1) : tangents[count - 1]));
+      uvs.push(along, 0.5);
+      continue;
+    }
     const place = (planar, planarNormal, edgeFraction) => {
       for (let axis = 0; axis < 3; axis++) {
         positions.push(points[source][axis] + size * (planar[0] * normal[axis] + planar[1] * binormal[axis]));
@@ -206,16 +221,18 @@ export function sweepSamples({ points, tangents, closed, radius, taper, profile,
   }
   for (let ring = 1; ring < ringCount; ring++) {
     for (let edge = 0; edge < edges.length; edge++) {
-      const a = (ring - 1) * verticesPerRing + edge * 2;
-      const b = ring * verticesPerRing + edge * 2;
-      indices.push(a, a + 1, b, b, a + 1, b + 1);
+      const a = ringStart[ring - 1] + (isTip(ring - 1) ? 0 : edge * 2);
+      const b = ringStart[ring] + (isTip(ring) ? 0 : edge * 2);
+      if (isTip(ring - 1)) indices.push(a, b + 1, b);
+      else if (isTip(ring)) indices.push(a, a + 1, b);
+      else indices.push(a, a + 1, b, b, a + 1, b + 1);
     }
   }
   if (!closed) {
     const startRadius = radius * (ringScales ? ringScales[0] : 1);
     const endRadius = radius * (ringScales ? ringScales[count - 1] : 1);
-    addCap(positions, normals, uvs, indices, { ring: 0, tangent: scale(tangents[0], -1), flip: true, ...capContext(edges, frames, points, startRadius, taper, 0) });
-    addCap(positions, normals, uvs, indices, { ring: count - 1, tangent: tangents[count - 1], flip: false, ...capContext(edges, frames, points, endRadius, taper, 1) });
+    if (!isTip(0)) addCap(positions, normals, uvs, indices, { ring: 0, tangent: scale(tangents[0], -1), flip: true, ...capContext(edges, frames, points, startRadius, taper, 0) });
+    if (!isTip(count - 1)) addCap(positions, normals, uvs, indices, { ring: count - 1, tangent: tangents[count - 1], flip: false, ...capContext(edges, frames, points, endRadius, taper, 1) });
   }
   return { positions: Float32Array.from(positions), normals: Float32Array.from(normals), uvs: Float32Array.from(uvs), indices: Uint32Array.from(indices) };
 }

@@ -89,7 +89,19 @@ function dedupeStart(points) {
   return points.length > 2 && distance(points[0], points[1]) < SAME_POINT ? points.slice(1) : points;
 }
 
-/** Joins the end of `first` to the start of `second`; ends farther apart than `tolerance` are refused with the gap. */
+// A join point that lies on the straight line between its neighbours adds nothing, so it is dropped: that is what
+// gives back the original point count after a split in the middle of a segment.
+function dropStraightJoin(points, joinIndex, tolerance) {
+  if (joinIndex < 1 || joinIndex >= points.length - 1) return points;
+  const [previous, joint, next] = [points[joinIndex - 1], points[joinIndex], points[joinIndex + 1]];
+  const span = distance(previous, next);
+  if (span < SAME_POINT) return points;
+  const along = mix(previous, next, distance(previous, joint) / span);
+  const onLine = distance(along, joint) <= tolerance && distance(previous, joint) + distance(joint, next) - span <= tolerance;
+  return onLine ? points.filter((_, index) => index !== joinIndex) : points;
+}
+
+/** Joins the end of `first` to the start of `second`; ends farther apart than `tolerance` are refused with the gap. A join point on the straight line between its neighbours is dropped. */
 export function joinCurves(first, second, { tolerance = DEFAULT_JOIN_TOLERANCE } = {}) {
   const head = checkPoints('joinCurves', 'first', first, 2, MAX_CURVE_POINTS);
   const tail = checkPoints('joinCurves', 'second', second, 2, MAX_CURVE_POINTS);
@@ -98,7 +110,7 @@ export function joinCurves(first, second, { tolerance = DEFAULT_JOIN_TOLERANCE }
   if (gap > tolerance) {
     throw new RangeError(`joinCurves: the end of the first curve is ${gap} from the start of the second and the tolerance is ${tolerance}. Move the ends together, pass a larger tolerance, or turn one curve around with reverseCurve.`);
   }
-  const joined = [...head, ...tail.slice(1)];
+  const joined = dropStraightJoin([...head, ...tail.slice(1)], head.length - 1, tolerance);
   if (joined.length > MAX_CURVE_POINTS) throw new RangeError(`joinCurves: the result would hold ${joined.length} points; at most ${MAX_CURVE_POINTS}. Resample the curves first.`);
   return joined;
 }

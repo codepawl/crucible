@@ -3,8 +3,7 @@ import { createHash } from 'node:crypto';
 import test from 'node:test';
 import {
   closeCurve, fillCurve, joinCurves, offsetCurve, openCurve, resamplePoints, reverseCurve, setHandleType, splitCurve, subdivideSegment, sweepCurve,
-} from '../src/curve-shape-api.js';
-import { loadCurveShape } from '../src/modeling.js';
+} from '../src/curve-shape.js';
 import { curveLength } from '../src/curve-operations.js';
 
 const ROUND = { radialSegments: 8, resolution: 4 };
@@ -305,6 +304,7 @@ test('split then join is the original within tolerance', () => {
     assert.ok(Math.abs(curveLength(first) / curveLength(original) - fraction) < 1e-9);
     const joined = joinCurves(first, second);
     assert.ok(Math.abs(curveLength(joined) - curveLength(original)) < 1e-9);
+    assert.equal(joined.length, original.length, 'the cut point is dropped again');
     for (const point of original) assert.ok(distanceToPolyline(point, joined) < 1e-9);
     for (const point of joined) assert.ok(distanceToPolyline(point, original) < 1e-9);
   }
@@ -323,8 +323,9 @@ test('split on a corner does not repeat the point, and a closed curve splits int
 
 test('join refuses ends that are apart and says by how much', () => {
   assert.throws(() => joinCurves([[0, 0, 0], [1, 0, 0]], [[1, 0.5, 0], [2, 0, 0]]), /the end of the first curve is 0\.5 from the start of the second and the tolerance is 0\.000001\. Move the ends together, pass a larger tolerance, or turn one curve around with reverseCurve/);
-  assert.equal(joinCurves([[0, 0, 0], [1, 0, 0]], [[1, 0.5, 0], [2, 0, 0]], { tolerance: 1 }).length, 3);
-  assert.deepEqual(joinCurves([[0, 0, 0], [1, 0, 0]], reverseCurve([[2, 0, 0], [1, 0, 0]])), [[0, 0, 0], [1, 0, 0], [2, 0, 0]]);
+  assert.equal(joinCurves([[0, 0, 0], [1, 0, 0]], [[1, 0.5, 0], [2, 0, 0]], { tolerance: 1 }).length, 2, "the join point is on the line, so it is dropped");
+  assert.deepEqual(joinCurves([[0, 0, 0], [1, 0, 0]], reverseCurve([[2, 0, 0], [1, 0, 0]])), [[0, 0, 0], [2, 0, 0]]);
+  assert.equal(joinCurves([[0, 0, 0], [1, 0, 0]], [[1, 0, 0], [1, 1, 0]]).length, 3, "a corner stays");
 });
 
 test('close drops a repeated end point and open cuts a loop at a point', () => {
@@ -472,8 +473,48 @@ test('a filled shape with a hole and a tapered twisted sweep are manifold meshes
   assert.equal(openEdges(horn), 0);
 });
 
-test('the modeling addon loads the curve calls on demand', async () => {
-  const loaded = await loadCurveShape();
-  assert.equal(loaded.sweepCurve, sweepCurve);
-  assert.deepEqual(Object.keys(loaded).sort(), ['closeCurve', 'fillCurve', 'joinCurves', 'offsetCurve', 'openCurve', 'resamplePoints', 'reverseCurve', 'setHandleType', 'splitCurve', 'subdivideSegment', 'sweepCurve']);
+
+function rings(mesh) { return mesh.positions.length / 3; }
+
+function degenerateFaces({ positions, indices }) {
+  let flat = 0;
+  for (let offset = 0; offset < indices.length; offset += 3) {
+    const [first, second, third] = [0, 1, 2].map(side => vertex({ positions }, indices[offset + side]));
+    if (norm(crossOf(minus(second, first), minus(third, first))) < 1e-12) flat++;
+  }
+  return flat;
+}
+
+test('a radius of 0 at an end is a single apex with a fan: no zero-area faces, no cap, manifold', () => {
+  const both = sweepCurve([{ position: [0, 0, 0], radius: 0 }, { position: [4, 1, 0], radius: 0.5 }, { position: [8, 0, 0], radius: 0 }], ROUND);
+  assert.equal(degenerateFaces(both), 0);
+  assert.equal(openEdges(both), 0);
+  const apexes = Array.from({ length: rings(both) }, (_, index) => vertex(both, index)).filter(point => norm(minus(point, [0, 0, 0])) < 1e-9 || norm(minus(point, [8, 0, 0])) < 1e-9);
+  assert.equal(apexes.length, 2, 'one vertex at each tip');
+  const one = sweepCurve([{ position: [0, 0, 0], radius: 0.5 }, { position: [8, 0, 0], radius: 0 }], ROUND);
+  assert.equal(degenerateFaces(one), 0);
+  assert.equal(openEdges(one), 0);
+  const tapered = sweepCurve([[0, 0, 0], [4, 1, 0], [8, 0, 0]], { ...ROUND, radius: 0.5, taper: [1, 0.5, 0] });
+  assert.equal(degenerateFaces(tapered), 0);
+  assert.equal(openEdges(tapered), 0);
+  for (let index = 0; index < both.normals.length; index += 3) assert.ok(Math.abs(norm(Array.from(both.normals.subarray(index, index + 3))) - 1) < 1e-4);
+});
+
+test('a radius of 0 in the middle is refused with what to pass', () => {
+  const middle = [{ position: [0, 0, 0] }, { position: [4, 0, 0], radius: 0 }, { position: [8, 0, 0] }];
+  assert.throws(() => sweepCurve(middle), /points\[1\]\.radius is 0 in the middle of the curve.*Only the first or last point of an open curve may be 0.*at least 0\.000001/);
+  assert.throws(() => sweepCurve([[0, 0, 0], [4, 0, 0], [8, 0, 0]], { taper: [1, 0, 1] }), /taper\[1\] is 0 in the middle of the curve/);
+  assert.throws(() => sweepCurve([{ position: [0, 0, 0], radius: 0 }, [3, 0, 0], [3, 3, 0]], { closed: true }), /points\[0\]\.radius is 0 in the middle of the curve/);
+});
+
+test('a bend tighter than the tube radius gives a warning that names the point, not an error', () => {
+  const sharp = sweepCurve([[0, 0, 0], [4, 0, 0], [4, 0.2, 0], [8, 0.2, 0]], { kind: 'poly', radius: 0.3 });
+  assert.equal(sharp.warnings.length, 1);
+  assert.equal(sharp.warnings[0].code, 'bend-tighter-than-radius');
+  assert.equal(sharp.warnings[0].point, 1);
+  assert.match(sharp.warnings[0].message, /near points\[1\] the bend radius [\d.]+ is smaller than the tube radius 0\.3, so the inside of the bend folds over itself/);
+  const gentle = sweepCurve([[0, 0, 0], [4, 1, 0], [8, 0, 0]], { radius: 0.1 });
+  assert.deepEqual(gentle.warnings, []);
+  const tight = sweepCurve([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]], { radius: 0.4, resolution: 8 });
+  assert.equal(tight.warnings[0]?.code, 'bend-tighter-than-radius');
 });
