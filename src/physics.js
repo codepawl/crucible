@@ -13,6 +13,7 @@ const MAX_JOINT_DISTANCE = 1e6;
 const MAX_MOTOR_SPEED = 1e4;
 const MAX_MOTOR_GAIN = 1e6;
 const MAX_MOTOR_FORCE = 1e8;
+const MAX_BODY_DAMPING = 1000;
 const MAX_JOINT_ANGLE = Math.fround(Math.PI);
 const LIMITS = {
   maxBodies: [256, 4096],
@@ -159,6 +160,36 @@ function jointLimits(value, type) {
   for (const bound of bounds) scalar(bound, 'joint limit', -maximum, maximum);
   if (bounds[0] >= bounds[1]) throw new RangeError('joint limits must remain strictly increasing in Float32');
   return bounds;
+}
+
+function bodyDamping(value, label) {
+  try {
+    return scalar(value ?? 0, label, 0, MAX_BODY_DAMPING);
+  } catch {
+    throw new RangeError(`${label} must be a number from 0 to ${MAX_BODY_DAMPING} (${MAX_BODY_DAMPING} is the maximum), got ${String(value)}; pass ${label}: 0.5 for a slow fade`);
+  }
+}
+
+function axisLocks(value, label) {
+  if (value === undefined) return [false, false, false];
+  if (!Array.isArray(value) || value.length !== 3 || value.some(entry => typeof entry !== 'boolean')) {
+    throw new TypeError(`${label} must be three booleans for x, y and z in the world frame, got ${JSON.stringify(value)}; pass ${label}: [false, true, false] to lock y`);
+  }
+  return [...value];
+}
+
+function ballLimits(joint) {
+  const names = ['coneAngle', 'twistMin', 'twistMax'];
+  if (names.every(name => joint[name] === undefined)) return undefined;
+  if (joint.type !== 'spherical') throw new TypeError('coneAngle, twistMin and twistMax require a spherical (ball) joint; use limits on a revolute or prismatic joint');
+  if (joint.axis === undefined) throw new TypeError('a ball joint with coneAngle or twist limits needs the body A axis it twists about; pass axis: [1, 0, 0], [0, 1, 0] or [0, 0, 1]');
+  if (joint.motor !== undefined) throw new TypeError('a ball joint takes limits or a motor, not both; drop motor or the cone and twist fields');
+  const pi = Math.fround(Math.PI);
+  const coneAngle = scalar(joint.coneAngle ?? Math.PI, 'coneAngle', 1e-3, pi);
+  const twistMin = scalar(joint.twistMin ?? -Math.PI, 'twistMin', -pi, pi);
+  const twistMax = scalar(joint.twistMax ?? Math.PI, 'twistMax', -pi, pi);
+  if (twistMin >= twistMax) throw new RangeError(`twistMin ${twistMin} must stay below twistMax ${twistMax}; pass twistMin: -0.5, twistMax: 0.5`);
+  return { coneAngle, twistMin, twistMax };
 }
 
 function genericFreeAxes(value) {
@@ -319,13 +350,13 @@ function prepare(definition, options) {
     throw new RangeError(`physics memory plan ${estimatedPeakBytes} exceeds maxMemoryBytes ${maxMemoryBytes}`);
   }
   const bodies = rawBodies.map(body => {
-    fields(body, ['name', 'type', 'translation', 'rotation', 'linearVelocity', 'angularVelocity', 'linearDamping', 'angularDamping', 'ccd', 'float', 'enabled'], `body ${body.name}`);
+    fields(body, ['name', 'type', 'translation', 'rotation', 'linearVelocity', 'angularVelocity', 'linearDamping', 'angularDamping', 'lockTranslation', 'lockRotation', 'ccd', 'float', 'enabled'], `body ${body.name}`);
     const type = body.type ?? 'dynamic';
     if (!['dynamic', 'fixed', 'kinematic'].includes(type)) {
       throw new TypeError(`body ${body.name} has unsupported type`);
     }
-    if (type !== 'dynamic' && (body.linearVelocity || body.angularVelocity || body.linearDamping !== undefined || body.angularDamping !== undefined || body.ccd !== undefined)) {
-      throw new TypeError(`body ${body.name} only supports velocity, damping, and CCD when dynamic`);
+    if (type !== 'dynamic' && (body.linearVelocity || body.angularVelocity || body.linearDamping !== undefined || body.angularDamping !== undefined || body.lockTranslation !== undefined || body.lockRotation !== undefined || body.ccd !== undefined)) {
+      throw new TypeError(`body ${body.name} only supports velocity, damping, axis locks, and CCD when dynamic`);
     }
     if (body.ccd !== undefined && typeof body.ccd !== 'boolean') {
       throw new TypeError('ccd must be boolean');
@@ -348,8 +379,10 @@ function prepare(definition, options) {
       rotation: rotation(body.rotation, 'rotation'),
       linearVelocity: vector(body.linearVelocity, 3, 'linearVelocity', ZERO),
       angularVelocity: vector(body.angularVelocity, 3, 'angularVelocity', ZERO),
-      linearDamping: scalar(body.linearDamping ?? 0, 'linearDamping', 0),
-      angularDamping: scalar(body.angularDamping ?? 0, 'angularDamping', 0),
+      linearDamping: bodyDamping(body.linearDamping, 'linearDamping'),
+      angularDamping: bodyDamping(body.angularDamping, 'angularDamping'),
+      lockTranslation: axisLocks(body.lockTranslation, 'lockTranslation'),
+      lockRotation: axisLocks(body.lockRotation, 'lockRotation'),
       ccd: body.ccd ?? false,
     };
   });
@@ -475,7 +508,7 @@ function prepare(definition, options) {
     }
   }
   const joints = rawJoints.map(joint => {
-    fields(joint, ['name', 'type', 'bodyA', 'bodyB', 'anchorA', 'anchorB', 'axis', 'frameA', 'frameB', 'contactsEnabled', 'limits', 'motor', 'restLength', 'stiffness', 'damping', 'breakImpulse', 'free'], `joint ${joint.name}`);
+    fields(joint, ['name', 'type', 'bodyA', 'bodyB', 'anchorA', 'anchorB', 'axis', 'frameA', 'frameB', 'contactsEnabled', 'limits', 'motor', 'restLength', 'stiffness', 'damping', 'breakImpulse', 'free', 'coneAngle', 'twistMin', 'twistMax'], `joint ${joint.name}`);
     if (joint.breakImpulse !== undefined && joint.type !== 'fixed') {
       throw new TypeError('breakImpulse requires a fixed joint');
     }
@@ -540,6 +573,7 @@ function prepare(definition, options) {
       throw new RangeError('a spherical joint axis must be body A axis [1, 0, 0], [0, 1, 0] or [0, 0, 1]');
     }
     if (joint.breakImpulse !== undefined) result.breakImpulse = positive(joint.breakImpulse, 'breakImpulse');
+    Object.assign(result, ballLimits(joint));
     if (joint.limits !== undefined) result.limits = jointLimits(joint.limits, joint.type);
     if (joint.motor !== undefined) result.motor = jointMotor(joint.motor, result);
     if (joint.type === 'prismatic' || joint.limits !== undefined || (joint.motor !== undefined && !sphericalMotor)) initialJointCoordinate(result, bodies);
@@ -879,11 +913,14 @@ export function createRapierWorld(rapier, preparedScene) {
       descriptor.setRotation(xyzw(body.rotation));
       descriptor.setEnabled(body.enabled ?? true);
       if (body.type === 'dynamic') {
-        descriptor.setLinvel(...body.linearVelocity);
-        descriptor.setAngvel(xyz(body.angularVelocity));
+        // A locked axis has no mass in Rapier but keeps a starting speed, so the starting speed on it is dropped.
+        descriptor.setLinvel(...body.linearVelocity.map((speed, axis) => (body.lockTranslation[axis] ? 0 : speed)));
+        descriptor.setAngvel(xyz(body.angularVelocity.map((speed, axis) => (body.lockRotation[axis] ? 0 : speed))));
         descriptor.setLinearDamping(body.linearDamping);
         descriptor.setAngularDamping(body.angularDamping);
         descriptor.setCcdEnabled(body.ccd);
+        descriptor.enabledTranslations(...body.lockTranslation.map(locked => !locked));
+        descriptor.enabledRotations(...body.lockRotation.map(locked => !locked));
       }
       return world.createRigidBody(descriptor);
     });
@@ -898,6 +935,9 @@ export function createRapierWorld(rapier, preparedScene) {
     const joints = preparedScene.joints.map(joint => {
       const anchorA = xyz(joint.anchorA);
       const anchorB = xyz(joint.anchorB);
+      if (joint.coneAngle !== undefined) {
+        throw new TypeError(`joint ${joint.name}: the Rapier solver cannot limit a ball joint's cone or twist; use the Jolt adapter, or a revolute joint with limits`);
+      }
       let descriptor;
       if (joint.type === 'spherical') {
         descriptor = rapier.JointData.spherical(anchorA, anchorB);

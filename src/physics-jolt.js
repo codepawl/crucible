@@ -276,6 +276,9 @@ function createJoltWorld(prepared) {
         creation.mMassPropertiesOverride.mMass = colliderIndices.reduce((total, index) => total + prepared.colliders[index].mass, 0);
       }
     }
+    if (body.lockTranslation?.some(Boolean) || body.lockRotation?.some(Boolean)) {
+      throw new TypeError(`body ${body.name}: the Jolt adapter does not lock translation or rotation axes; use the Rapier adapter, or a prismatic or revolute joint to a fixed body`);
+    }
     if (body.type === 'dynamic') {
       scratchVector.Set(...body.linearVelocity);
       creation.mLinearVelocity = scratchVector;
@@ -410,6 +413,17 @@ function createJoltWorld(prepared) {
     return { settings };
   }
 
+  // Twist about the joint axis is limited to [twistMin, twistMax] and the two swing rotations to +-coneAngle, each as its own
+  // Euler angle: a box-shaped cone, close to a true cone for small angles.
+  function limitBall(settings, joint, axisIds) {
+    const twistIndex = principalAxisIndex(joint.axis);
+    for (let index = 0; index < 3; index++) {
+      const twist = index === twistIndex;
+      settings.SetLimitedAxis(axisIds[3 + index], twist ? joint.twistMin : -joint.coneAngle, twist ? joint.twistMax : joint.coneAngle);
+    }
+    return settings;
+  }
+
   // A six degree of freedom joint with every axis locked except the free ones. A spherical joint with a motor uses it
   // too: its three rotations are free and the motor drives the one the joint axis names.
   function createSixDegrees(joint) {
@@ -422,6 +436,7 @@ function createJoltWorld(prepared) {
       if (freeAxes.includes(name)) settings.MakeFreeAxis(axisIds[index]);
       else settings.MakeFixedAxis(axisIds[index]);
     });
+    if (joint.coneAngle !== undefined) return { settings: limitBall(settings, joint, axisIds) };
     if (generic || !joint.motor) return { settings };
     const axisIndex = principalAxisIndex(joint.axis);
     const motorAxis = axisIds[3 + axisIndex];
@@ -452,7 +467,7 @@ function createJoltWorld(prepared) {
     else if (joint.type === 'revolute') built = createHinge(joint);
     else if (joint.type === 'prismatic') built = createSlider(joint);
     else if (joint.type === 'spring') built = createSpring(joint);
-    else if (joint.type === 'generic' || joint.motor) built = createSixDegrees(joint);
+    else if (joint.type === 'generic' || joint.motor || joint.coneAngle !== undefined) built = createSixDegrees(joint);
     else built = createPoint(joint);
     const constraint = built.settings.Create(bodies[joint.bodyA], bodies[joint.bodyB]);
     built.setup?.(constraint);

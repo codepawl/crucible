@@ -65,6 +65,28 @@ Rotation uses a unit quaternion `[x, y, z, w]`.
 Dynamic bodies also accept `linearVelocity`, `angularVelocity`, `linearDamping`, `angularDamping`, and boolean `ccd`.
 Every dynamic body needs at least one collider.
 
+## Damping and axis locks
+
+A body can lose speed over time and can be held to chosen axes.
+Both are dynamic-body options, in code and in a recipe `physics` body.
+
+| Field | Meaning |
+| --- | --- |
+| `linearDamping`, `angularDamping` | 0 to 1000, in 1/s, default 0. Each step the speed is divided by `1 + damping * step`, so after `t` seconds it is about `exp(-damping * t)` of the start. A damping of 2 leaves about 14 percent after 1 s. |
+| `lockTranslation: [x, y, z]` | Three booleans in the world frame. A `true` axis cannot move: gravity, pushes and a starting `linearVelocity` on it do nothing. |
+| `lockRotation: [x, y, z]` | Three booleans about the world axes. A `true` axis cannot turn, and a starting `angularVelocity` on it is dropped. |
+
+Locks work in the recorded bake and the live Rapier runtime.
+The live Jolt adapter does not build them yet and refuses them with a message; use a prismatic or revolute joint to a fixed body there.
+A lock of any other length, or with anything but booleans, fails with the value and an example.
+
+```js
+{ name: 'cart', lockTranslation: [false, true, true], lockRotation: [true, true, true], linearDamping: 0.5 }
+```
+
+A recipe `physics` body takes the same four fields through `createAgentScene`.
+The MCP tool schema for `physics.bodies` and `physics.joints` is strict and does not list them yet, so an MCP call with them is refused until that schema names them.
+
 Colliders attach to a named body through `body`.
 Their `translation` and `rotation` are relative to that body.
 Multiple colliders form a compound body.
@@ -111,6 +133,12 @@ definition.joints = [{
 ```
 
 ## Joint limits and motors
+
+Revolute and prismatic joints stop at their `limits` (radians or distance) and spring to a `motor` target; the sections below give the fields.
+A ball (`spherical`) joint also takes a cone and a twist limit, in the live Jolt adapter only: `axis` names the body A axis it twists about, `twistMin` and `twistMax` (radians, -pi to pi, `twistMin` below `twistMax`) bound the twist, and `coneAngle` (radians, above 0 up to pi) bounds each of the other two rotations as its own angle, a box-shaped cone close to a true cone for small angles.
+The Rapier bake cannot limit a ball joint and refuses it with a message; use a revolute joint with `limits`.
+A ball joint takes limits or a motor, not both.
+
 
 Revolute joints permit one relative rotation, and prismatic joints permit one relative translation along their axis.
 Their optional `limits: [minimum, maximum]` restrict that coordinate.
