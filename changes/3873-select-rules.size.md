@@ -1,1 +1,2 @@
 - scene:agent-scene+lazy: seven topology and pattern selection rules load with the lazy mesh module, so agents stop hand-listing indices
+- goal:agent-scene: the core adds 40 B gzip for the rule dispatch and one capabilities line that names the rules; the rule code and field notes load lazily
