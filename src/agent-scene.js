@@ -2524,9 +2524,9 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
     }
   }
 
-  function commit(stagedState, incrementRevision) {
-    // A pose that swaps in new parts (particles, cloth) is a topology change too: a renderer holding the old parts would
-    // otherwise try to update parts it never saw, which failed with "Unknown part identity" (#2204).
+  function commit(stagedState, incrementRevision, actor) {
+    if (actor && state) agentSceneModule('locks').assertAgentLocks(state.recipe, stagedState.recipe, actor);
+    // A pose that swaps in new parts (particles, cloth) is a topology change too: a renderer holding the old parts would otherwise try to update parts it never saw, which failed with "Unknown part identity" (#2204).
     const posedPartsChanged = publishPose(stagedState, stagedState.initialPose);
     if (stagedState.topologyChanged || posedPartsChanged) {
       topologyRevision++;
@@ -2573,7 +2573,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
   }
 
   function expected(options) {
-    knownKeys(options, ['expectedRevision'], 'transaction options');
+    knownKeys(options, ['expectedRevision', 'actor'], 'transaction options');
     if (!Number.isSafeInteger(options.expectedRevision) || options.expectedRevision !== revision) {
       throw invalidField('expectedRevision', options.expectedRevision, `the current revision, ${revision}; scene_inspect returns it`);
     }
@@ -2916,7 +2916,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
       assertRemovedResourcesUnused(candidate, removals);
       // Plain field edits put only values the operation copy already checked into the candidate, so the recipe is not copied and checked a second time.
       try {
-        return commit(stage(candidate, null, removedNodes, removedMaterials, onlyFieldEdits, onlyFieldEdits ? poseEditNodeIds(operations) : null), true);
+        return commit(stage(candidate, null, removedNodes, removedMaterials, onlyFieldEdits, onlyFieldEdits ? poseEditNodeIds(operations) : null), true, options.actor);
       } catch (error) {
         pendingGraphRestore?.();
         throw error;
@@ -2952,7 +2952,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
         if (options.includeBounds) {
           result.bounds = geometry ? boundsFor(geometry, state.graph.getNode(node.id).worldMatrix) : null;
         }
-        return result;
+        return agentSceneModuleLoaded('locks') ? agentSceneModule('locks').withLockFlag(result, state.recipe.nodes) : result;
       });
       const resident = geometryStats(ownedGeometryRecords());
       const diagnostics = [...recipeDiagnostics(state.recipe), ...droppedVertexAlphaDiagnostics(state.parts), ...closedRoomProblems(), ...(skyTraceReport ? agentSceneModule('floorSky').skyTraceProblems(skyTraceReport) : []), ...staleBakeProblems(), ...(state.bakeSkipped ? [agentSceneModule('bake').bakeSkippedDiagnostic(state.bakeSkipped)] : []),...(state.reflectionSkipped ? [agentSceneModule('reflections').reflectionSkippedDiagnostic(state.reflectionSkipped)] : []), ...coplanarProblems(), ...(agentSceneModuleLoaded('unsupportedPart') ? agentSceneModule('unsupportedPart').unsupportedPartProblems(state.parts, state.recipe, revision) : []), ...(state.particleSampler?.diagnostics() ?? []), ...(state.assetRuntime.animators.length ? agentSceneModule('assets').placedClipDiagnostics(state.assetRuntime) : [])];
@@ -3031,7 +3031,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
       if (!checkpoint) {
         throw invalidField('checkpointId', handle, 'a checkpointId that scene_checkpoint returned and you have not released');
       }
-      return commit(stage(checkpoint.recipe, checkpoint), true);
+      return commit(stage(checkpoint.recipe, checkpoint), true, options.actor);
     },
     /** Go back to an earlier revision that scene_apply or scene_restore left behind; no checkpoint is needed. */
     restoreRevision(target, options = {}) {
@@ -3043,7 +3043,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
           ? `one of the kept revisions: ${kept.join(', ')} (the last ${REVISION_HISTORY_LIMIT} are kept; older ones are dropped)`
           : 'a revision this session kept, but none is kept yet because nothing has been edited; apply an edit first');
       }
-      return commit(stage(entry.snapshot.recipe, entry.snapshot), true);
+      return commit(stage(entry.snapshot.recipe, entry.snapshot), true, options.actor);
     },
     /**
      * Replace the recipe of this scene with another whole recipe, as one transaction. Geometry, material handles and parts
@@ -3051,7 +3051,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
      */
     restoreRecipe(recipe, options = {}) {
       expected(options);
-      return commit(stage(recipe), true);
+      return commit(stage(recipe), true, options.actor);
     },
     releaseCheckpoint(handle) {
       if (!checkpoints.delete(handle)) {

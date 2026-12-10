@@ -16,6 +16,7 @@ const MODULE_LOADERS = {
   settle: () => import('./agent-settle.js'),
   applyTransform: () => import('./agent-apply-transform.js'),
   operators: () => import('./agent-operators.js'),
+  locks: () => import('./agent-locks.js'),
   drive: () => import('./agent-drive.js'),
   physics: () => import('./agent-physics.js'),
   fracture: () => import('./agent-fracture.js'),
@@ -105,6 +106,8 @@ const MODULE_MARKERS = {
   meshParts: ['"separate-faces"', '"join-meshes"', '"assign-face-material"'],
   applyTransform: ['"apply-transform"', '"set-origin"', '"set-dimensions"'],
   operators: ['"operator"'],
+  // A recipe that carries a lock needs the check that keeps agent calls off it.
+  locks: ['"locked"'],
   modeling: ['"type":"lathe"', '"type":"extrude"', '"type":"tube"', '"type":"curve"', '"type":"sdf"', '"type":"cloud"'],
   toCurve: ['"op":"to_curve"'],
   text: ['"type":"text"'],
