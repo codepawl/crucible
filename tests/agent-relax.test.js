@@ -1,6 +1,10 @@
 import './support/load-agent-scene-modules.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { Client } from '@modelcontextprotocol/client';
+import { InMemoryTransport } from '@modelcontextprotocol/server';
+import { createAgentMcpServer } from '../scripts/mcp-server.mjs';
+import { createAgentScene, AGENT_SCENE_CAPABILITIES } from '../src/agent-scene.js';
 import { icoSphere } from '../src/geometry.js';
 import { applyMeshEdits, createMeshData, evaluateMeshStack, meshFromGeometry } from '../src/mesh.js';
 import { relaxMesh, spaceLoops, MAX_RELAX_VERTICES } from '../src/mesh-relax.js';
@@ -174,4 +178,53 @@ test('relax refuses a mesh over the vertex ceiling and work over the budget', ()
   assert.throws(() => relaxMesh(large, {}), /handles up to 100000 vertices.*decimate or retopo/);
   assert.throws(() => spaceLoops(large), /handles up to 100000 vertices/);
   assert.throws(() => relaxMesh(jitteredPlane(250, 0), { iterations: 100 }), /too much work.*fewer iterations/);
+});
+
+const SESSION_ID = '5b0e7c52-1f3a-4d9e-9a6b-3c8d2e4f6a10';
+
+async function connectMeshTools(context) {
+  let scene;
+  const runtime = {
+    async capabilities() { return { scene: AGENT_SCENE_CAPABILITIES, phase: 'idle', availableIn: 'test' }; },
+    async create({ recipe }) {
+      scene = createAgentScene(recipe);
+      return { sessionId: SESSION_ID, revision: scene.revision, render: { backend: 'fake' } };
+    },
+    async editMesh({ expectedRevision, geometry, edits }) {
+      scene.apply([{ type: 'edit-mesh', geometry, edits }], { expectedRevision });
+      return { sessionId: SESSION_ID, revision: scene.revision, mesh: scene.inspectMeshes({ geometries: [geometry] }).meshes[0] };
+    },
+    async close() {},
+    activeSessionId() { return scene ? SESSION_ID : null; },
+  };
+  const server = createAgentMcpServer(runtime);
+  const client = new Client({ name: 'relax-test', version: '1' });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  await server.connect(serverTransport);
+  await client.connect(clientTransport);
+  context.after(async () => {
+    await client.close();
+    await server.close();
+  });
+  return client;
+}
+
+test('mesh_edit runs relax and space_loops and reports what moved', async context => {
+  const client = await connectMeshTools(context);
+  const bunched = [{ op: 'loop_cut', name: 'low', edges: { along: [1, 0, 0] }, factor: 0.15 }];
+  const recipe = {
+    format: 'crucible.scene', schemaVersion: 1,
+    geometries: [{ id: 'm', type: 'mesh', base: { type: 'grid', segments: 6 }, edits: bunched }],
+    materials: [{ id: 'blue', color: [0.1, 0.3, 0.8] }],
+    nodes: [{ id: 'n', geometry: 'm', material: 'blue' }],
+  };
+  await client.callTool({ name: 'scene_create', arguments: { recipe } });
+  for (const [expectedRevision, edit] of [[0, { op: 'relax', iterations: 20 }], [1, { op: 'space_loops' }]]) {
+    const result = await client.callTool({ name: 'mesh_edit', arguments: { sessionId: SESSION_ID, expectedRevision, geometry: 'm', edits: [edit] } });
+    assert.equal(result.isError, undefined, result.content?.[0]?.text);
+    const report = result.structuredContent.mesh.edits.at(-1);
+    assert.ok(report.movedVertices > 0, JSON.stringify(report));
+    assert.ok(report.largestMove > 0 && report.largestMove < 1);
+    assert.match(result.content[0].text, /movedVertices/);
+  }
 });
