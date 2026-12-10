@@ -248,6 +248,13 @@ export function createMeasureTool({ controller, documentReference, createElement
     frameId = view.requestAnimationFrame(draw);
   }
 
+  // A new pick or answer draws at once; the frame loop then keeps the marks on their points as the camera moves.
+  function redraw() {
+    if (frameId) view?.cancelAnimationFrame?.(frameId);
+    frameId = 0;
+    draw();
+  }
+
   async function finishMeasurement() {
     const { id } = kind();
     try {
@@ -261,7 +268,7 @@ export function createMeasureTool({ controller, documentReference, createElement
     }
     drawnKey = '';
     showPrompt();
-    scheduleDraw();
+    redraw();
   }
 
   function pickAt(event) {
@@ -276,7 +283,7 @@ export function createMeasureTool({ controller, documentReference, createElement
     const point = object ? hit.point : snappedPoint({ parts: controller.scene.parts, project: controller.worldPointProjector(), pointer: { x, y }, hitPoint: hit.point });
     picks.push({ point, nodeId: hit.id, partId: hit.partId, normal: hit.normal, object });
     showPrompt();
-    scheduleDraw();
+    redraw();
     if (picks.length === kind().picks) finishMeasurement();
   }
 

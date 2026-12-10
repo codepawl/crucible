@@ -73,7 +73,7 @@ test('thickness reports no wall where the surface has nothing behind it', () => 
 test('thickness prints in the working unit', () => {
   const picks = [{ point: [0.5, 0.5, 1], partId: 'near', normal: [0, 0, 1] }];
   const result = measureResult({ measureQuery, recipe: recipeOf('cm'), parts: partsOf(), kind: 'thickness', picks });
-  assert.deepEqual(result.lines, ['100 cm']);
+  assert.deepEqual(result.lines, ['100.00 cm']);
 });
 
 test('a click near a vertex snaps to it, and elsewhere keeps the surface point', () => {
@@ -87,4 +87,70 @@ test('the working unit is the scene output unit, metres by default', () => {
   assert.equal(workingUnit({}), 'm');
   assert.equal(workingUnit({ output: unitOutput('ft') }), 'ft');
   assert.deepEqual(STUDIO_MEASURE_KINDS.map(kind => kind.id), ['distance', 'angle', 'thickness']);
+});
+
+const BOX_RECIPE = {
+  format: 'crucible.scene',
+  schemaVersion: 1,
+  geometries: [{ id: 'cube', type: 'box', bevel: 0 }],
+  materials: [{ id: 'paint', tag: 'surface', color: [0.8, 0.25, 0.2], roughness: 0.4, metallic: 0.1 }],
+  nodes: [{ id: 'hero', geometry: 'cube', material: 'paint', translation: [0, 0.5, 0] }],
+  camera: { eye: [0, 2, 6], target: [0, 0.5, 0], up: [0, 1, 0], fov: 45, near: 0.1, far: 100 },
+  environment: { setup: 'studio', lightDirection: [-2, 5, 3] },
+};
+
+async function mountStudio(testContext) {
+  await import('./support/load-agent-scene-modules.mjs');
+  const [{ createStudio }, { createFakeRenderer, dispatch, installStudioDom }] = await Promise.all([import('../src/studio.js'), import('./support/studio-dom.mjs')]);
+  const dom = installStudioDom();
+  const studio = createStudio(dom.container, { recipe: BOX_RECIPE, renderer: createFakeRenderer() });
+  testContext.after(() => {
+    studio.dispose();
+    dom.uninstall();
+  });
+  const root = dom.container.firstElementChild;
+  const viewport = root.querySelector('.crucible-studio-viewport');
+  viewport.box = { left: 0, top: 0, width: 800, height: 600, right: 800, bottom: 600 };
+  studio.renderNow();
+  const group = root.querySelectorAll('.crucible-studio-group').find(candidate => candidate.getAttribute('aria-label') === 'Transform tool');
+  const click = (x, y) => {
+    const canvas = viewport.querySelector('canvas');
+    dispatch(canvas, 'pointerdown', { clientX: x, clientY: y });
+    dispatch(canvas, 'pointerup', { clientX: x, clientY: y });
+  };
+  return { root, viewport, studio, dispatch, click, measureButton: group.children.find(button => button.dataset.measureTool === 'true'), selectButton: group.children.find(button => button.dataset.tool === 'select') };
+}
+
+test('the Measure tool sits on the rail, owns the click, and leaves the scene alone', async testContext => {
+  const ui = await mountStudio(testContext);
+  assert.equal(ui.measureButton.getAttribute('aria-label'), 'Measure');
+  const recipeBefore = JSON.stringify(ui.studio.controller.exportRecipe());
+  const selectedBefore = ui.studio.controller.selectedNodeId;
+  ui.measureButton.click();
+  assert.equal(ui.measureButton.getAttribute('aria-pressed'), 'true');
+  assert.equal(ui.selectButton.getAttribute('aria-pressed'), 'false');
+  assert.equal(ui.root.dataset.measureTool, 'on');
+  ui.click(400, 300);
+  ui.click(430, 320);
+  await import('../src/agent-measure.js');
+  assert.equal(ui.studio.controller.selectedNodeId, selectedBefore, 'a measuring click does not select');
+  assert.equal(JSON.stringify(ui.studio.controller.exportRecipe()), recipeBefore, 'a measurement is not part of the scene');
+  assert.equal(ui.root.querySelectorAll('.crucible-studio-measure-bar').length, 1);
+});
+
+test('Escape clears a measurement and then turns Measure off, and another tool turns it off too', async testContext => {
+  const ui = await mountStudio(testContext);
+  ui.measureButton.click();
+  ui.click(400, 300);
+  const marks = ui.viewport.querySelector('.crucible-studio-measure-marks');
+  assert.equal(marks.hasAttribute('hidden'), false, 'the first point shows');
+  ui.dispatch(globalThis.document, 'keydown', { key: 'Escape' });
+  assert.equal(marks.hasAttribute('hidden'), true, 'Escape clears the picks');
+  assert.equal(ui.root.dataset.measureTool, 'on');
+  ui.dispatch(globalThis.document, 'keydown', { key: 'Escape' });
+  assert.equal(ui.root.dataset.measureTool, 'off');
+  ui.measureButton.click();
+  ui.selectButton.click();
+  assert.equal(ui.measureButton.getAttribute('aria-pressed'), 'false');
+  assert.equal(ui.selectButton.getAttribute('aria-pressed'), 'true');
 });
