@@ -174,3 +174,17 @@ test('the wireframe addon is a stable package subpath built from its own entry',
   assert.match(viteConfig, /'wireframe-pass': 'src\/wireframe-pass\.js'/);
   assert.ok(ADDON_CATALOG.some(addon => addon.name === 'wireframe-pass'));
 });
+
+test('a hidden part contributes no edges, draws and faults to the wireframe', () => {
+  const geometry = openBoxGeometry();
+  const hiddenVariants = [{ visible: false }, { visibility: { visible: false } }, { opacityScale: { value: 0 } }];
+  for (const hiddenState of hiddenVariants) {
+    const calls = [];
+    const parts = [{ name: 'shown', geometry, matrix: identity() }, { name: 'hidden', geometry, matrix: identity(), ...hiddenState }];
+    const renderer = rendererWith(parts, calls);
+    const report = withWireframe(renderer, () => renderer.passSupport.copyToCanvas());
+    assert.deepEqual(report.faultyParts.map(part => part.part), ['shown']);
+    assert.deepEqual(report.edges, { regular: 8, boundary: 4, nonManifold: 0, flipped: 0, degenerate: 0 });
+    assert.equal(calls.filter(call => call[0] === 'drawArraysInstanced').length, 1);
+  }
+});
