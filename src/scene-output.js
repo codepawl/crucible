@@ -44,6 +44,15 @@ export function normalizeSceneOutput(input) {
   return { width, height, fps, units: input.units };
 }
 
+/** A patch laid over the current output; a patch field set to null removes that field (the unit, to follow Settings again). */
+export function mergeSceneOutput(current, patch) {
+  const merged = { ...current, ...patch };
+  for (const field of Object.keys(merged)) {
+    if (merged[field] === null) delete merged[field];
+  }
+  return merged;
+}
+
 /** The output a scene renders at: its own record, or the default frame when it has none. */
 export function sceneOutputOf(recipe) {
   return recipe?.output ? { ...recipe.output } : { ...DEFAULT_SCENE_OUTPUT };

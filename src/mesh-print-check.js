@@ -170,6 +170,39 @@ function isWatertight(indices, areas, welded) {
   return directed.size > 0;
 }
 
+/**
+ * How many edges keep a mesh from being closed: an edge is open when it is not shared by exactly two triangles that
+ * traverse it in opposite directions. A closed mesh has none. Counted on the mesh as posed, welded as the print check welds it.
+ */
+export function countOpenEdges(geometry, worldMatrix = IDENTITY_MATRIX) {
+  validateGeometry(geometry);
+  const { positions } = toMillimetres(morphedPositions(geometry), resolveWorldMatrix(worldMatrix));
+  const { indices } = geometry;
+  const { areas } = triangleFrames(positions, indices);
+  const welded = weldedVertexIds(positions);
+  const forward = new Map();
+  for (let face = 0; face < indices.length / 3; face++) {
+    if (areas[face] <= MINIMUM_AREA_SQUARE_MILLIMETRES) continue;
+    for (let corner = 0; corner < 3; corner++) {
+      const from = welded.ids[indices[face * 3 + corner]];
+      const to = welded.ids[indices[face * 3 + (corner + 1) % 3]];
+      if (from === to) continue;
+      const key = from * welded.count + to;
+      forward.set(key, (forward.get(key) ?? 0) + 1);
+    }
+  }
+  let open = 0;
+  for (const [key, count] of forward) {
+    const from = Math.floor(key / welded.count);
+    const to = key % welded.count;
+    const reverseCount = forward.get(to * welded.count + from) ?? 0;
+    const isPair = count === 1 && reverseCount === 1;
+    // A pair is seen from both sides; count it once, from its smaller end.
+    if (!isPair) open += reverseCount === 0 || from < to ? 1 : 0;
+  }
+  return open;
+}
+
 function signedTetrahedronVolume(positions, indices, face) {
   const [first, second, third] = [0, 1, 2].map(corner => [0, 1, 2].map(axis => positions[indices[face * 3 + corner] * 3 + axis]));
   return (first[0] * (second[1] * third[2] - second[2] * third[1]) - first[1] * (second[0] * third[2] - second[2] * third[0]) + first[2] * (second[0] * third[1] - second[1] * third[0])) / 6;

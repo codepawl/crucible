@@ -76,7 +76,7 @@ export function createSwitchLine(documentReference, createElement, label) {
  * `catalogNames` ({ [id]: name }) names the catalog HDRIs a scene may use.
  * `prepareRecipe` loads what a choice needs before it is written (the file of an HDRI), for a row that names a `preparation`.
  */
-export function createPropertyPanel({ documentReference, controller, announce, builders, resolveKey, groups, prepareRecipe, opensFirstGroup = false, leadingRows = {}, catalogNames = {}, getLengthUnit = () => 'm' }) {
+export function createPropertyPanel({ documentReference, controller, announce, builders, resolveKey, groups, prepareRecipe, opensFirstGroup = false, leadingRows = {}, catalogNames = {}, getLengthUnit = () => 'm', getSettingsLengthUnit = getLengthUnit }) {
   const { createElement, createIcon, createVectorRow, createSunPad } = builders;
   const element = createElement(documentReference, 'div', { className: 'crucible-studio-properties' });
   let shownKind = null;
@@ -304,7 +304,12 @@ export function createPropertyPanel({ documentReference, controller, announce, b
   function selectControl(field) {
     const select = createElement(documentReference, 'select', { attributes: { 'aria-label': propertyNameOf(field) } });
     const optionValue = value => (value === null ? '' : value);
-    select.append(...field.choices.map(choice => createElement(documentReference, 'option', { value: optionValue(choice.value), textContent: choice.label })));
+    const optionOf = choice => createElement(documentReference, 'option', { value: optionValue(choice.value), textContent: choice.label, ...(choice.title ? { title: choice.title } : {}) });
+    const options = field.choices.map(optionOf);
+    select.append(...options);
+    const relabelInherited = () => field.choices.forEach((choice, index) => {
+      if (choice.inheritedLabel) options[index].textContent = choice.inheritedLabel(getSettingsLengthUnit());
+    });
     select.addEventListener('change', () => commit(field, select.value === '' ? null : select.value));
     let unlistedOption = null;
     return {
@@ -312,6 +317,7 @@ export function createPropertyPanel({ documentReference, controller, announce, b
       setValue: value => {
         unlistedOption?.remove();
         unlistedOption = null;
+        relabelInherited();
         if (value !== null && !field.choices.some(choice => choice.value === value)) {
           unlistedOption = createElement(documentReference, 'option', { value, textContent: hdriChoiceLabel(value, catalogNames), disabled: true });
           select.append(unlistedOption);
