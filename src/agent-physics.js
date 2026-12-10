@@ -30,9 +30,9 @@ const BODY_TYPES = ['dynamic', 'fixed', 'kinematic'];
 const SHAPES = PHYSICS_BODY_SHAPES;
 export const COMPOUND_PART_SHAPES = ['box', 'ball', 'capsule', 'cylinder', 'cone'];
 const JOINT_TYPES = ['spherical', 'revolute', 'prismatic', 'fixed', 'spring', 'generic'];
-const BODY_FIELDS = ['node', 'type', 'shape', 'shapes', 'mass', 'density', 'friction', 'restitution', 'sensor', 'velocity', 'angularVelocity', 'layer', 'collidesWith', 'float', 'enabled'];
+const BODY_FIELDS = ['node', 'type', 'shape', 'shapes', 'mass', 'density', 'friction', 'restitution', 'sensor', 'velocity', 'angularVelocity', 'layer', 'collidesWith', 'float', 'enabled', 'linearDamping', 'angularDamping', 'lockTranslation', 'lockRotation'];
 const COMPOUND_PART_FIELDS = ['shape', 'translation', 'rotation', 'halfExtents', 'radius', 'halfHeight'];
-const JOINT_FIELDS = ['name', 'type', 'bodyA', 'bodyB', 'anchorA', 'anchorB', 'axis', 'limits', 'motor', 'restLength', 'stiffness', 'damping', 'contactsEnabled', 'breakImpulse', 'free'];
+const JOINT_FIELDS = ['name', 'type', 'bodyA', 'bodyB', 'anchorA', 'anchorB', 'axis', 'limits', 'motor', 'restLength', 'stiffness', 'damping', 'contactsEnabled', 'breakImpulse', 'free', 'coneAngle', 'twistMin', 'twistMax'];
 const MOTOR_FIELDS = ['mode', 'target', 'stiffness', 'damping', 'maxForce'];
 const EVENT_FIELDS = ['time', 'tick', 'type', 'body', 'joint', 'impulse', 'torqueImpulse', 'point', 'translation', 'rotation', 'motor'];
 const PHYSICS_FIELDS = ['duration', 'gravity', 'bodies', 'joints', 'events', 'fields', 'ragdoll', 'ocean'];
@@ -135,6 +135,19 @@ function normalizeBody(input, recipeNodes, motionNodeIds, claimedNodes, path) {
   if (input.restitution !== undefined) body.restitution = finiteNumber(input.restitution, `${path}.restitution`, 0, 1);
   if (input.velocity !== undefined) body.velocity = numberList(input.velocity, 3, `${path}.velocity`);
   if (input.angularVelocity !== undefined) body.angularVelocity = numberList(input.angularVelocity, 3, `${path}.angularVelocity`);
+  for (const field of ['linearDamping', 'angularDamping']) {
+    if (input[field] === undefined) continue;
+    if (type !== 'dynamic') throw invalidField(`${path}.${field}`, input[field], `no damping since the body is ${type}; only dynamic bodies lose speed, such as type "dynamic"`, TypeError);
+    body[field] = finiteNumber(input[field], `${path}.${field}`, 0, 1000);
+  }
+  for (const field of ['lockTranslation', 'lockRotation']) {
+    if (input[field] === undefined) continue;
+    if (type !== 'dynamic') throw invalidField(`${path}.${field}`, input[field], `no axis lock since the body is ${type}; only dynamic bodies move, such as type "dynamic"`, TypeError);
+    if (!Array.isArray(input[field]) || input[field].length !== 3 || input[field].some(entry => typeof entry !== 'boolean')) {
+      throw invalidField(`${path}.${field}`, input[field], 'three booleans for x, y and z in the world frame, such as [false, true, false] to lock y', TypeError);
+    }
+    body[field] = [...input[field]];
+  }
   if (input.layer !== undefined) body.layer = Math.trunc(finiteNumber(input.layer, `${path}.layer`, 0, MAX_LAYER));
   if (input.float !== undefined) {
     if (type !== 'dynamic') {
@@ -249,6 +262,14 @@ function normalizeJoint(input, bodyNodeIds, jointNames, path) {
     if (Math.fround(joint.limits[0]) >= Math.fround(joint.limits[1])) {
       throw invalidField(`${path}.limits`, joint.limits, 'two numbers, the lower limit first and a gap a 32-bit float can store, such as [-1, 1]');
     }
+  }
+  for (const [field, minimum, maximum] of [['coneAngle', 1e-3, Math.PI], ['twistMin', -Math.PI, Math.PI], ['twistMax', -Math.PI, Math.PI]]) {
+    if (input[field] === undefined) continue;
+    if (input.type !== 'spherical') throw invalidField(`${path}.${field}`, input[field], 'a field left out unless joint type is "spherical"', TypeError);
+    joint[field] = finiteNumber(input[field], `${path}.${field}`, minimum, maximum);
+  }
+  if ((joint.twistMin ?? -Math.PI) >= (joint.twistMax ?? Math.PI)) {
+    throw invalidField(`${path}.twistMin`, joint.twistMin, 'a number below twistMax, such as -0.5 with twistMax 0.5', TypeError);
   }
   if (input.motor !== undefined) joint.motor = normalizeMotor(input.motor, `${path}.motor`);
   if (input.free !== undefined) {
@@ -532,6 +553,7 @@ function physicsDefinition(physics, recipe, geometries, ragdoll) {
       ...(body.velocity ? { linearVelocity: body.velocity } : {}),
       ...(body.angularVelocity ? { angularVelocity: body.angularVelocity } : {}),
       ...(body.enabled === false ? { enabled: false } : {}),
+      ...Object.fromEntries(['linearDamping', 'angularDamping', 'lockTranslation', 'lockRotation'].filter(field => body[field] !== undefined).map(field => [field, body[field]])),
     });
     const commonCollider = {
       body: node.id,
