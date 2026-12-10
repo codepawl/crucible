@@ -18,10 +18,9 @@ registerStudioStyle(`
   display: flex;
   flex-direction: column;
   padding: var(--studio-space-4);
-  border-radius: var(--studio-radius-island);
+  border-radius: 13px;
   border: 1px solid var(--studio-border);
-  background: var(--studio-panel-blur);
-  backdrop-filter: blur(18px);
+  background: var(--studio-panel);
   box-shadow: var(--studio-shadow);
   box-sizing: border-box;
   pointer-events: auto;
@@ -107,7 +106,7 @@ registerStudioStyle(`
 .crucible-studio-drawer-actions {
   display: flex;
   align-items: center;
-  gap: var(--studio-space-2);
+  gap: var(--studio-space-4);
   margin-inline-start: auto;
 }
 .crucible-studio-drawer-actions[hidden] {
