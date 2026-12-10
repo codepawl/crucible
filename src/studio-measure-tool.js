@@ -1,3 +1,4 @@
+import { wholeGeometryOfParts } from './mesh-material-slots.js';
 import { createMeshQueryIndex } from './mesh-query.js';
 import { sceneOutputOf } from './scene-output.js';
 import { findVertexUnderPointer } from './studio-snapping.js';
@@ -17,8 +18,9 @@ export const STUDIO_MEASURE_KINDS = Object.freeze([
 
 // A press that moves farther than this is a drag, not a click.
 const CLICK_LEAST_PIXELS = 4;
-// The inward ray starts this far under the clicked surface, so it does not find the surface it began on.
-const THICKNESS_START_OFFSET_METRES = 1e-4;
+// The inward ray starts this share of the part's depth under the clicked surface, so it does not find the surface it began on
+// and still starts inside a very thin wall.
+const THICKNESS_START_DEPTH_SHARE = 1e-3;
 // Baseline step between label lines: a 16 px and a 4 px step of the spacing scale, so the 3 px outlines of two lines never touch.
 const LABEL_LINE_STEP_PIXELS = 20;
 const NO_WALL_TEXT = 'No opposite wall';
@@ -92,10 +94,10 @@ export function measureSceneOf(recipe, parts) {
   const geometries = new Map();
   const matrices = new Map();
   const nodes = recipe.nodes.map(node => {
-    const part = parts.find(candidate => candidate.name === node.id);
-    if (!part) return node;
-    geometries.set(node.id, part.geometry);
-    matrices.set(node.id, part.matrix);
+    const nodeParts = parts.filter(candidate => candidate.name === node.id);
+    if (nodeParts.length === 0) return node;
+    geometries.set(node.id, wholeGeometryOfParts(nodeParts));
+    matrices.set(node.id, nodeParts[0].matrix);
     return { ...node, geometry: node.id };
   });
   return {
@@ -105,17 +107,34 @@ export function measureSceneOf(recipe, parts) {
   };
 }
 
+function depthAlongNormal({ geometry, matrix }, normal) {
+  let least = Infinity;
+  let most = -Infinity;
+  const { positions } = geometry;
+  for (let offset = 0; offset < positions.length; offset += 3) {
+    const [x, y, z] = [positions[offset], positions[offset + 1], positions[offset + 2]];
+    let along = 0;
+    for (let axis = 0; axis < 3; axis++) along += (matrix[axis] * x + matrix[4 + axis] * y + matrix[8 + axis] * z + matrix[12 + axis]) * normal[axis];
+    least = Math.min(least, along);
+    most = Math.max(most, along);
+  }
+  return most - least;
+}
+
 /**
  * How thick the part is behind a clicked surface point: a ray goes inward, against the surface normal, to the next surface
  * of the same part. Returns `{ distance, farPoint }` in metres, or null when the part has no wall behind that point.
  */
 export function wallThickness({ geometry, matrix }, point, normal) {
+  const depth = depthAlongNormal({ geometry, matrix }, normal);
+  if (!(depth > 0)) return null;
+  const startOffset = depth * THICKNESS_START_DEPTH_SHARE;
   const inward = normal.map(component => -component);
-  const origin = point.map((component, axis) => component + inward[axis] * THICKNESS_START_OFFSET_METRES);
+  const origin = point.map((component, axis) => component + inward[axis] * startOffset);
   const index = createMeshQueryIndex(geometry);
   try {
     const hit = index.raycast(matrix, { origin: Float32Array.from(origin), direction: Float32Array.from(inward) });
-    return hit ? { distance: hit.distance + THICKNESS_START_OFFSET_METRES, farPoint: hit.point } : null;
+    return hit ? { distance: hit.distance + startOffset, farPoint: hit.point } : null;
   } finally {
     index.dispose();
   }
@@ -145,8 +164,8 @@ function angleMeasurement(measureQuery, scene, picks) {
 }
 
 function thicknessMeasurement(parts, [pick], unit) {
-  const part = parts.find(candidate => candidate.name === pick.partId);
-  const wall = part && pick.normal ? wallThickness(part, pick.point, pick.normal) : null;
+  const nodeParts = parts.filter(candidate => candidate.name === pick.partId);
+  const wall = nodeParts.length > 0 && pick.normal ? wallThickness({ geometry: wholeGeometryOfParts(nodeParts), matrix: nodeParts[0].matrix }, pick.point, pick.normal) : null;
   if (!wall) return { anchors: [pick.point], labelAt: pick.point, lines: [NO_WALL_TEXT], values: {} };
   return { anchors: [pick.point, wall.farPoint], labelAt: midpoint(pick.point, wall.farPoint), lines: [formatLength(wall.distance, unit)], values: { thickness: wall.distance } };
 }
@@ -196,14 +215,18 @@ export function createMeasureTool({ controller, documentReference, createElement
   let drawnKey = '';
   let frameId = 0;
   let measureQueryModule = null;
+  // Bumped whenever the picks are cleared, so an answer that was still loading for a cleared measurement is dropped.
+  let operation = 0;
 
   const kind = () => kindOf(kindSelect.value);
 
   function showPrompt() {
-    prompt.textContent = result ? 'Click again to measure something else. Esc clears.' : kind().prompts[picks.length];
+    // The values also go in this live region, because the marks over the viewport are hidden from assistive technology.
+    prompt.textContent = result ? `${result.lines.join(', ')}. Click again to measure something else. Esc clears.` : kind().prompts[picks.length];
   }
 
   function clear() {
+    operation += 1;
     picks = [];
     result = null;
     drawnKey = '';
@@ -262,11 +285,14 @@ export function createMeasureTool({ controller, documentReference, createElement
 
   async function finishMeasurement() {
     const { id } = kind();
+    const finishing = operation;
+    const finishedPicks = picks;
     try {
       measureQueryModule ??= await import('./agent-measure.js');
-      if (!active) return;
-      result = measureResult({ measureQuery: measureQueryModule.measureQuery, recipe: controller.exportRecipe(), parts: controller.scene.parts, kind: id, picks });
+      if (!active || finishing !== operation) return;
+      result = measureResult({ measureQuery: measureQueryModule.measureQuery, recipe: controller.exportRecipe(), parts: controller.scene.parts, kind: id, picks: finishedPicks });
     } catch (error) {
+      if (finishing !== operation) return;
       clear();
       announce(error.message);
       return;
@@ -309,6 +335,10 @@ export function createMeasureTool({ controller, documentReference, createElement
   // Capturing on the viewport runs before the selection and camera handlers, which a measuring click must not reach.
   viewportElement.addEventListener('pointerdown', event => {
     if (!active || event.button !== 0 || bar.contains(event.target)) return;
+    if (root.dataset.workspace === 'export') {
+      setActive(false);
+      return;
+    }
     if (event.target?.closest?.('button, input, select, [role="menu"], [popover]')) return;
     event.preventDefault();
     event.stopImmediatePropagation();
@@ -332,5 +362,15 @@ export function createMeasureTool({ controller, documentReference, createElement
   });
   button.addEventListener('click', () => setActive(!active));
   root.dataset.measureTool = 'off';
-  return { button, isActive: () => active, setActive, clear };
+  // The Export workspace shows the shot, not the scene to work in, so Measure leaves with it.
+  const workspaceWatcher = view?.MutationObserver ? new view.MutationObserver(() => { if (active && root.dataset.workspace === 'export') setActive(false); }) : null;
+  workspaceWatcher?.observe(root, { attributes: true, attributeFilter: ['data-workspace'] });
+  function dispose() {
+    active = false;
+    operation += 1;
+    if (frameId) view?.cancelAnimationFrame?.(frameId);
+    frameId = 0;
+    workspaceWatcher?.disconnect();
+  }
+  return { button, isActive: () => active, setActive, clear, dispose };
 }

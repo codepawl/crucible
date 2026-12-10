@@ -2021,6 +2021,7 @@ export function createStudio(container, {
   }));
   toolButtons.forEach(button => {
     button.addEventListener('click', () => {
+      [noteTool, measureTool].forEach(tool => tool?.setActive(false));
       if (meshEditor?.active) {
         if (button.dataset.tool === 'rotate' || button.dataset.tool === 'scale') {
           startFaceTool(button.dataset.tool);
@@ -2029,7 +2030,6 @@ export function createStudio(container, {
         announce('Edit mode moves the selection; leave it with Tab to rotate or scale.');
         return;
       }
-      [noteTool, measureTool].forEach(tool => tool?.setActive(false));
       controller.setTool(button.dataset.tool);
     });
   });
@@ -6209,7 +6209,7 @@ export function createStudio(container, {
       clearTimeout(statusExitTimer);
       clearTimeout(awaitedProgramTimer);
       agentPresence.dispose();
-      agentPanel?.dispose();
+      [agentPanel, measureTool].forEach(panel => panel?.dispose());
       stopWatchingDockCards();
       tooltip.dispose();
       settings.dispose();

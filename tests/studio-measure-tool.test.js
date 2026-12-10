@@ -62,6 +62,34 @@ test('thickness casts inward against the normal to the opposite wall', () => {
   assert.ok(Math.abs(moved.distance - 1) < 1e-4);
 });
 
+// The cube split by material slot into two parts of one node: the top face alone, and the five other faces.
+const TOP_INDICES = [3, 7, 6, 3, 6, 2];
+const slotParts = () => {
+  const rest = Array.from(CUBE.indices).filter((_, position) => position < 18 || position >= 24);
+  return [
+    { name: 'near', geometry: { ...CUBE, indices: new Uint32Array(rest) }, matrix: moveBy(0, 0, 0) },
+    { name: 'near', geometry: { ...CUBE, indices: new Uint32Array(TOP_INDICES) }, matrix: moveBy(0, 0, 0) },
+  ];
+};
+
+test('an object gap reads every material slot of the node', () => {
+  const picks = [{ point: [0.5, 3, 0.5] }, { point: [0.5, 1, 0.5], nodeId: 'near', object: true }];
+  const result = measureResult({ measureQuery, recipe: recipeOf(), parts: slotParts(), kind: 'distance', picks });
+  assert.equal(result.values.surfaceGap, 2, 'the top face is in the second slot');
+});
+
+test('thickness finds the opposite wall in another material slot', () => {
+  const picks = [{ point: [0.5, 0, 0.5], partId: 'near', normal: [0, -1, 0] }];
+  const result = measureResult({ measureQuery, recipe: recipeOf(), parts: slotParts(), kind: 'thickness', picks });
+  assert.deepEqual(result.lines, ['1.00 m']);
+});
+
+test('thickness reads a wall thinner than a ten-thousandth of a metre', () => {
+  const flat = Float32Array.of(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 5e-5, 0, 0, 0, 0, 1);
+  const wall = wallThickness({ geometry: CUBE, matrix: flat }, [0.5, 0.5, 5e-5], [0, 0, 1]);
+  assert.ok(Math.abs(wall.distance - 5e-5) < 1e-6, `got ${wall?.distance}`);
+});
+
 test('thickness reports no wall where the surface has nothing behind it', () => {
   assert.equal(wallThickness({ geometry: PLANE, matrix: moveBy(0, 0, 0) }, [0.5, 0, 0.5], [0, 1, 0]), null);
   const picks = [{ point: [0.5, 0, 0.5], partId: 'sheet', normal: [0, 1, 0] }];
@@ -73,7 +101,7 @@ test('thickness reports no wall where the surface has nothing behind it', () => 
 test('thickness prints in the working unit', () => {
   const picks = [{ point: [0.5, 0.5, 1], partId: 'near', normal: [0, 0, 1] }];
   const result = measureResult({ measureQuery, recipe: recipeOf('cm'), parts: partsOf(), kind: 'thickness', picks });
-  assert.deepEqual(result.lines, ['100.00 cm']);
+  assert.deepEqual(result.lines, ['100 cm']);
 });
 
 test('a click near a vertex snaps to it, and elsewhere keeps the surface point', () => {
@@ -154,6 +182,46 @@ test('a tool key turns Measure off, the rail shows the new tool and the next cli
   ui.studio.controller.selectNode(null);
   ui.click(400, 300);
   assert.equal(ui.studio.controller.selectedNodeId, 'hero', 'the click selects again');
+});
+
+test('the measured value is also in the status text, which assistive technology reads', async testContext => {
+  const ui = await mountStudio(testContext);
+  ui.measureButton.click();
+  ui.click(400, 300);
+  ui.click(430, 320);
+  await import('../src/agent-measure.js');
+  await new Promise(resolve => setImmediate(resolve));
+  const status = ui.viewport.querySelector('.crucible-studio-measure-bar [role="status"]');
+  assert.match(status.textContent, /^\d+\.\d\d m\. Click again/);
+});
+
+test('an answer that was still loading when the measurement was cleared is dropped', async testContext => {
+  const ui = await mountStudio(testContext);
+  ui.measureButton.click();
+  ui.click(400, 300);
+  ui.click(430, 320);
+  ui.dispatch(ui.root, 'keydown', { key: 'Escape' });
+  ui.click(400, 300);
+  await import('../src/agent-measure.js');
+  await new Promise(resolve => setImmediate(resolve));
+  const marks = ui.viewport.querySelector('.crucible-studio-measure-marks');
+  assert.equal(marks.querySelectorAll('circle').length, 1, 'the new first point stays');
+  assert.equal(marks.querySelectorAll('text').length, 0, 'the old answer does not draw');
+});
+
+test('Measure turns off when the workspace is Export, and when another rail tool is chosen in edit mode', async testContext => {
+  const ui = await mountStudio(testContext);
+  ui.measureButton.click();
+  ui.root.dataset.workspace = 'export';
+  ui.click(400, 300);
+  assert.equal(ui.root.dataset.measureTool, 'off');
+  ui.root.dataset.workspace = 'layout';
+  ui.studio.controller.selectNode('hero');
+  ui.dispatch(globalThis.document, 'keydown', { key: 'Tab' });
+  ui.measureButton.click();
+  assert.equal(ui.root.dataset.measureTool, 'on');
+  ui.selectButton.click();
+  assert.equal(ui.root.dataset.measureTool, 'off', 'the guard for edit mode does not skip the cleanup');
 });
 
 test('Escape clears a measurement and then turns Measure off, and another tool turns it off too', async testContext => {
