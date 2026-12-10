@@ -125,11 +125,11 @@ const hasLockValue = recipe => recipe.nodes.some(node => node.properties && LOCK
 /**
  * Throws when an agent transaction would change what a person locked. The scene calls it, before it publishes anything,
  * with the recipe in place and the recipe the transaction would publish.
- * @param {object} before The recipe now.
- * @param {object} after The recipe the transaction would publish.
+ * @param {{ recipe: object }} currentState The scene state in place.
+ * @param {{ recipe: object }} stagedState The state the transaction would publish.
  * @param {string} actor Who is calling; only 'agent' is restricted, so any other value is refused as a typo.
  */
-export function assertAgentLocks(before, after, actor) {
+export function assertAgentLocks({ recipe: before }, { recipe: after }, actor) {
   if (actor !== AGENT_ACTOR) throw new TypeError(`actor must be 'agent' for an agent call, or left out for a person; got ${JSON.stringify(actor)}.`);
   if (!hasLockValue(before) && !hasLockValue(after)) return;
   const beforeById = recordsById(before.nodes);
@@ -143,7 +143,7 @@ export function assertAgentLocks(before, after, actor) {
 const ownersByNodeList = new WeakMap();
 
 /** The scene_inspect answer for one node, with `locked: true` when a lock covers it and `lockedBy` when an ancestor holds the lock. Unlocked nodes come back untouched. */
-export function withLockFlag(inspected, nodes) {
+export function withLockFlag(inspected, { nodes }) {
   if (!ownersByNodeList.has(nodes)) ownersByNodeList.set(nodes, nodes.some(ownLock) ? lockOwners(nodes) : new Map());
   const owner = ownersByNodeList.get(nodes).get(inspected.id);
   if (owner === undefined) return inspected;

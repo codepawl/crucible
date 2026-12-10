@@ -2525,7 +2525,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
   }
 
   function commit(stagedState, incrementRevision, actor) {
-    if (actor && state) agentSceneModule('locks').assertAgentLocks(state.recipe, stagedState.recipe, actor);
+    if (actor && state) agentSceneModule('locks').assertAgentLocks(state, stagedState, actor);
     // A pose that swaps in new parts (particles, cloth) is a topology change too: a renderer holding the old parts would otherwise try to update parts it never saw, which failed with "Unknown part identity" (#2204).
     const posedPartsChanged = publishPose(stagedState, stagedState.initialPose);
     if (stagedState.topologyChanged || posedPartsChanged) {
@@ -2952,7 +2952,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
         if (options.includeBounds) {
           result.bounds = geometry ? boundsFor(geometry, state.graph.getNode(node.id).worldMatrix) : null;
         }
-        return agentSceneModuleLoaded('locks') ? agentSceneModule('locks').withLockFlag(result, state.recipe.nodes) : result;
+        return agentSceneModuleLoaded('locks') ? agentSceneModule('locks').withLockFlag(result, state.recipe) : result;
       });
       const resident = geometryStats(ownedGeometryRecords());
       const diagnostics = [...recipeDiagnostics(state.recipe), ...droppedVertexAlphaDiagnostics(state.parts), ...closedRoomProblems(), ...(skyTraceReport ? agentSceneModule('floorSky').skyTraceProblems(skyTraceReport) : []), ...staleBakeProblems(), ...(state.bakeSkipped ? [agentSceneModule('bake').bakeSkippedDiagnostic(state.bakeSkipped)] : []),...(state.reflectionSkipped ? [agentSceneModule('reflections').reflectionSkippedDiagnostic(state.reflectionSkipped)] : []), ...coplanarProblems(), ...(agentSceneModuleLoaded('unsupportedPart') ? agentSceneModule('unsupportedPart').unsupportedPartProblems(state.parts, state.recipe, revision) : []), ...(state.particleSampler?.diagnostics() ?? []), ...(state.assetRuntime.animators.length ? agentSceneModule('assets').placedClipDiagnostics(state.assetRuntime) : [])];
