@@ -249,6 +249,6 @@ crucible inspect open-box.obj
 - An error makes the exit code 1: a non-manifold edge, inconsistent winding, an inside-out part, a zero-area face. A warning, such as an open surface (`boundary-edge`) or a loose vertex, is listed but leaves the exit code 0. `--strict` makes warnings fail too, so a script can demand a closed surface. The split is the one `mesh_inspect` draws, where `ok` is false only for errors.
 - A file with several objects gets one total at the top and one verdict with its problems for each object. The exit code follows the worst of them.
 - `--max-problems <n>` (default 20) caps the listed problems and warnings and says how many more there are.
-- `--json` prints one JSON object and nothing else: `ok`, `errors`, `warnings`, `values`, `problems` and `objects`, each object with the same fields.
+- `--json` prints one JSON object and nothing else: `ok`, `errors`, `warnings`, `values`, `problems` and `objects`, each object with the same fields. A usage or read error still exits 2 with a plain message on stderr and nothing on stdout. STL and PLY vertices are welded on read, so a closed mesh reports as closed.
 - Exit code 0 means sound, 1 means a problem was found (with `--strict`, a warning too), and 2 means the command or the file cannot be used, such as a missing file, an unknown extension or a file over 256 MiB. The output has no colour.
 - In a script, `lintMeshWithValues(mesh)` from `crucible/addons/mesh` returns the same `values`, and every `lintMesh` result carries `warnings`, the number of findings that do not turn `ok` off.
