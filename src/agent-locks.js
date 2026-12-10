@@ -266,6 +266,21 @@ export function assertAgentLocks({ recipe: before }, { recipe: after }, actor) {
   assertNodesKept(beforeOwners, beforeById, afterById, lockOwners(after.nodes));
   assertEntriesKept(walks, after);
   assertReferencesKept(beforeOwners, before, after);
+  const protectedIds = new Set([...beforeOwners.keys(), ...[...walks.values()].flatMap(({ poseNodes }) => [...poseNodes.keys()])]);
+  snapTransforms(protectedIds, beforeById, afterById);
+}
+
+// A protected node's transform may differ from the one in place only by solver rounding (the checks above allow that much),
+// and each call is compared with the one before it, so the rounding would add up across calls. Writing the old numbers back
+// makes the bytes of a protected transform identical after any number of agent calls.
+function snapTransforms(ids, beforeById, afterById) {
+  for (const id of ids) {
+    const previous = beforeById.get(id);
+    const next = afterById.get(id);
+    for (const field of TOLERANT_FIELDS) {
+      if (!sameJson(previous[field], next[field])) next[field] = structuredClone(previous[field]);
+    }
+  }
 }
 
 const ownersByNodeList = new WeakMap();

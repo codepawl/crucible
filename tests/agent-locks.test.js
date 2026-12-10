@@ -382,9 +382,44 @@ test('a locked node that a relation places keeps accepting unrelated agent calls
   agentApply(scene, [{ type: 'set-camera', eye: [3, 3, 9] }]);
   for (let step = 0; step < 50; step += 1) agentApply(scene, [{ type: 'set-node', id: 'U', translation: [5 + step, 0, 0] }]);
   assert.equal(scene.revision, 52);
-  read().forEach((value, axis) => assert.ok(Math.abs(value - start[axis]) < 1e-5));
+  assert.equal(JSON.stringify(read()), JSON.stringify(start));
   refusesAtomically(scene, [{ type: 'set-node', id: 'LF', scale: [1.001, 1, 1] }], 'LF', /would change, move, rename or re-parent it/);
 });
+
+function walkRecipe() {
+  return {
+    format: 'crucible.scene', schemaVersion: 1,
+    geometries: [{ id: 'box', type: 'box', bevel: 0 }],
+    materials: [{ id: 'paint', color: [1, 0, 0] }],
+    nodes: [
+      { id: 'G', geometry: 'box', material: 'paint', translation: [1, 2, 3], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+      { id: 'C', parent: 'G', geometry: 'box', material: 'paint', translation: [0, 1, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+    ],
+  };
+}
+
+for (const [lockedId, walkedId] of [['G', 'G'], ['C', 'G']]) {
+  for (const field of ['translation', 'scale', 'rotation']) {
+    test(`2000 agent steps of 5e-7 on the ${field} of ${walkedId === lockedId ? 'a locked node' : 'a pose-protected parent'} leave its bytes as they were`, () => {
+      const scene = createAgentScene(walkRecipe());
+      setPartsLocked(scene, [lockedId]);
+      const read = () => scene.exportRecipe().nodes.find(node => node.id === walkedId)[field];
+      const start = JSON.stringify(read());
+      for (let step = 0; step < 2000; step += 1) {
+        const next = [...read()];
+        next[0] += 5e-7;
+        try {
+          agentApply(scene, [{ type: 'set-node', id: walkedId, [field]: next }]);
+        } catch (error) {
+          assert.match(error.message, /by a person/);
+        }
+        assert.equal(JSON.stringify(read()), start);
+      }
+      personApply(scene, [{ type: 'set-node', id: walkedId, [field]: field === 'rotation' ? [0, 0, 0.1, 0.99] : [2, 2, 2] }]);
+      assert.notEqual(JSON.stringify(read()), start, 'a person call still moves it');
+    });
+  }
+}
 
 test('an imported asset scene cannot hold a lock, so no lock goes unenforced there', async () => {
   const asset = await parseGltf(carAsset());
