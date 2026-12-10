@@ -84,6 +84,16 @@ Shift no longer does anything during a drag: it used to snap to a step, which is
 
 One drag is one undo step, and undo leaves the viewport camera where you put it. Undo and redo of an edit, of adding or duplicating an object, and of deleting one change the scene already built instead of building it again, so a large scene stays responsive. That holds for putting a deleted object back into the middle of the list and for undoing a lens change too.
 
+## Measure
+
+The ruler button on the left rail turns on Measure. Pick what to measure from the box at the foot of the viewport, then click in the viewport; the line and its value stay over the scene, follow the camera and never become part of it. Nothing you measure is saved, undone, rendered or exported.
+
+- **Distance**: click two points on surfaces. A click within about 12 pixels of a corner snaps to it. Shift+click an object instead of a point to measure to the whole object: the label then gives the gap between the surfaces and the distance between the centres, the same numbers as `scene_inspect` with `measure`.
+- **Angle**: click the end of the first arm, the corner, then the end of the second arm. The label shows degrees at the corner.
+- **Thickness**: click a surface. A ray goes into the object, against the surface normal, to the next surface of the same part and the label shows that distance. A single sheet with nothing behind the click reads "No opposite wall".
+
+Lengths use the scene's working unit (`output.units`, metres when none is set). Escape (with focus in Studio) clears the measurement; Escape again, or choosing another tool, turns Measure off. A left drag with Measure on does not orbit; use the middle button or the wheel.
+
 ## Apply transforms and set the origin
 
 Stretch a cube to a plank and its **Scale** reads 2, 0.5, 3. Ctrl+A (or **Apply…** in the right-click menu) opens the Apply menu: **Location**, **Rotation**, **Scale** or **All transforms**. The object looks the same and the chosen rows read 0, no turn and 1, so a mirror, bevel or array added later works on the real size. **Set origin…** in the same menu moves the point the object turns and scales about: **Origin to geometry** puts it in the middle of the bounds, **Origin to bottom centre** under the object, and, in edit mode with something picked, **Origin to selection** at the middle of the picked vertices. After the move, a turn swings the object about the new point and nothing moves on screen; objects parented to it stay where they are. Each choice is one undo step.

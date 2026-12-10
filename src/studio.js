@@ -18,7 +18,6 @@ import { STUDIO_CSS } from './studio-styles.js';
 import { AGENT_CHAT_CSS, createAgentPanel } from './studio-agent-chat.js';
 import { createApplyMenus } from './studio-apply-menu.js';
 import { createAgentContext } from './studio-agent-context.js';
-import { createNoteTool } from './studio-note-tool.js';
 import { createSubmenuRow, createViewportContextMenus, createViewportMenuOpening, openPopoverNearPointer, selectForContextMenu } from './studio-viewport-context-menu.js';
 import { fillCascadeMenu, wireMenuKeyboard } from './studio-cascade-menu.js';
 import { createVisibleTabsMenu } from './studio-visible-tabs.js';
@@ -52,7 +51,7 @@ import { sceneOutputOf } from './scene-output.js';
 import { leadWithActionIcon, STUDIO_ACTION_ICONS, STUDIO_BRAND_ICON_NAMES, STUDIO_FILLED_ICON_NAMES, STUDIO_ICON_ACCENTS, STUDIO_LIGHT_ICONS, STUDIO_NOTICE_ICONS, STUDIO_PRIMITIVE_ICONS, studioIconPath } from './studio-icons.js';
 import { createPropertyLine, createPropertyPanel, createSwitchLine } from './studio-property-panel.js';
 import './studio-features.js';
-import { STUDIO_IMPORT_ACCEPT, attachShellCommandBridge, buildGeneratorAddMenuGroups, createBakeJobStarter, exportStudioImage, exportStudioModel, importStudioFiles, mountMaterialPbrPanel } from './studio-features-wiring.js';
+import { STUDIO_IMPORT_ACCEPT, attachShellCommandBridge, buildGeneratorAddMenuGroups, createBakeJobStarter, createViewportMarkTools, exportStudioImage, exportStudioModel, importStudioFiles, mountMaterialPbrPanel } from './studio-features-wiring.js';
 import { registeredStudioMenuEntries, registeredStudioStyles, registeredStudioTabIds, registeredStudioTabs, registeredStudioWorkspaces } from './studio-registry.js';
 import { createShapeSettings } from './studio-shape-settings.js';
 import { MIXED_PROPERTY_LABEL, MIXED_SELECT_VALUE, summarizeNodeSelection, syncObjectAndMaterialPanels } from './studio-multi-edit.js';
@@ -2022,6 +2021,7 @@ export function createStudio(container, {
   }));
   toolButtons.forEach(button => {
     button.addEventListener('click', () => {
+      [noteTool, measureTool].forEach(tool => tool?.setActive(false));
       if (meshEditor?.active) {
         if (button.dataset.tool === 'rotate' || button.dataset.tool === 'scale') {
           startFaceTool(button.dataset.tool);
@@ -2030,7 +2030,6 @@ export function createStudio(container, {
         announce('Edit mode moves the selection; leave it with Tab to rotate or scale.');
         return;
       }
-      noteTool?.setActive(false);
       controller.setTool(button.dataset.tool);
     });
   });
@@ -2143,9 +2142,9 @@ export function createStudio(container, {
   });
 
   const toolGroup = createElement(documentReference, 'div', { className: 'crucible-studio-group', attributes: { role: 'group', 'aria-label': 'Transform tool' } }, ...toolButtons);
-  const showToolPressed = () => toolButtons.forEach(button => button.setAttribute('aria-pressed', button.dataset.tool === controller.tool && !noteTool?.isActive() ? 'true' : 'false'));
-  const noteTool = createNoteTool({ host: globalThis.crucibleShell?.agentContext, controller, documentReference, createElement, createIcon, createIconButton, root, viewportElement, localCoordinates, announce, onActiveChange: showToolPressed });
-  if (noteTool) toolGroup.append(noteTool.button);
+  const showToolPressed = () => toolButtons.forEach(button => button.setAttribute('aria-pressed', button.dataset.tool === controller.tool && !noteTool?.isActive() && !measureTool?.isActive() ? 'true' : 'false'));
+  const { noteTool, measureTool } = createViewportMarkTools({ host: globalThis.crucibleShell?.agentContext, controller, documentReference, createElement, createIcon, createIconButton, root, viewportElement, localCoordinates, announce, onActiveChange: showToolPressed });
+  for (const markTool of [noteTool, measureTool]) if (markTool) toolGroup.append(markTool.button);
   const toolbarElement = createElement(
     documentReference,
     'div',
@@ -2165,7 +2164,7 @@ export function createStudio(container, {
     lastKeyOf: actionId => lastKeyLabel(keymap, actionId),
     toolActions: TOOL_ACTION_BY_TOOL, meshModes: MESH_MODES,
   });
-  wireRovingFocusFallback(toolbarElement, [...toolButtons, ...(noteTool ? [noteTool.button] : []), addMenuButton, undoButton, redoButton, gridButton, frameGuideButton, seeThroughButton, panelToggles.leftButton, toggleDocksButton], { vertical: true });
+  wireRovingFocusFallback(toolbarElement, [...toolButtons, ...[noteTool, measureTool].filter(Boolean).map(markTool => markTool.button), addMenuButton, undoButton, redoButton, gridButton, frameGuideButton, seeThroughButton, panelToggles.leftButton, toggleDocksButton], { vertical: true });
 
   const { viewPresetButtons, projectionPillButton, viewCubeElement } = createViewChips({ documentReference, createElement, controller, announce, onPickView: preset => flyToView(preset) });
 
@@ -6031,6 +6030,7 @@ export function createStudio(container, {
 
   handleChange = detail => {
     bakeMark.show(controller.bakePending);
+    if (detail.kind === 'tool') measureTool?.setActive(false);
     agentContext.syncSelection();
     // The deferred near-coplanar search settled (#2905): the parts to draw changed with no edit, so the idle viewport redraws once.
     if (detail.kind === 'flush') {
@@ -6209,7 +6209,7 @@ export function createStudio(container, {
       clearTimeout(statusExitTimer);
       clearTimeout(awaitedProgramTimer);
       agentPresence.dispose();
-      agentPanel?.dispose();
+      [agentPanel, measureTool].forEach(panel => panel?.dispose());
       stopWatchingDockCards();
       tooltip.dispose();
       settings.dispose();
