@@ -102,6 +102,19 @@ The Print check tab says whether the selected mesh can be printed as it stands. 
 
 The Mesh problems tab shows where the selected mesh is broken. It lists one row per kind of problem the mesh check finds, such as edges shared by three or more faces, open edges, flipped faces, faces with no area and loose vertices, each with its count. A mesh with none shows one line saying so. Click a row to enter Edit mode on the mesh and select the faces of that problem (the vertices, for loose vertices), so the highlight shows where it is; it is the same selection as the `{ "problem": code }` rule in [Select by problem](mesh.md#select-by-problem). A problem that only reports a sample, such as thin walls, shows its count as plain text because a selection would miss some of it. The check runs while the tab is open, a moment after the mesh stops changing, so an edit or an undo refreshes the list and a large mesh never holds up a selection change. The tab is in Build only.
 
+## Check a mesh in the viewport
+
+Four View menu toggles draw what a person needs to see before export on the selected mesh. All are off by default and kept in the browser.
+
+- **Face orientation** tints a face green when its front is outside and red when its front is inside, so a flipped face or an inside-out part shows at once, also from outside. A face is inside when its part has negative volume or its winding disagrees with its neighbours.
+- **Normals** draws a line from the centre of each face along its normal. **Normal length** in the View menu cycles short, medium and long: 4, 8 and 16 percent of the mesh's bounding diagonal, never shorter than 10 pixels on screen.
+- **Mesh statistics** shows vertices, edges and faces (triangles, quads, other) for the object and, in Edit mode, for the selection, then the problem counts of the mesh check with a check or warning icon.
+- **Seams and sharp edges** draws marked edges in two colours, with a legend line in the readout. Sharp includes the edges where shading is split, which is how a flat shaded mesh reads. When every edge is sharp the overlay draws none of them and the readout says "Sharp: all edges (flat shaded)".
+
+The overlays are drawn over the picture and do not hide behind other parts. They draw only faces whose outer side faces the camera, and an edge only when one of its faces does or it lies on the border of the mesh.
+
+The overlays draw at most 2,500 faces, 2,500 normals and 6,000 marked edges per kind. Past that they draw a sample (inward faces first) and the readout says how many of how many. The polygon mesh, face orientation and the problem check wait for the mesh to rest for 150 ms and run outside the frame, so a drag in Edit mode hides the geometry overlays until it stops.
+
 ## Scene unit
 
 The Scene unit row in the Render tab sets `output.units` (metres, centimetres, millimetres, feet or inches) as one undo step. Size readouts, drag labels, number fields, Measure and the Print check then use it. Auto (the first choice) removes the scene's unit, so it follows the unit in Settings; the row names it, for example Auto (cm).
@@ -193,6 +206,18 @@ In code, `controller.history` gives `{ labels, details, position, reachesStart }
 ## Lock a part against agent changes
 
 Every row of the Scene list has a lock button next to the eye. It shows when the pointer is over the row or the row has focus, and it stays on while the part is locked. Press it to lock the part: no agent call can change it or anything below it until a person unlocks it again. The button is named "Lock <name> against agent changes" or "Unlock <name>" and reports its state with `aria-pressed`. A part under a locked part shows a dimmed lock that cannot be pressed; its tooltip names the part that locks it. A lock is `properties.locked: true` on the node, so an agent can read it ([Lock parts](agent-scene.md#lock-parts)), and unlocking removes the key. Locking and unlocking are ordinary edits you can undo. Your own edits (gizmo, inspector, menus, undo and redo) work on a locked part as always. An agent's edit reaches Studio as a loaded scene file (`loadExternalTextFile` with `agent` set, or a reload of the watched file), and Studio holds that load to the locks: if it would move, change or remove a locked part, change a locked axis, or drop a lock, nothing loads, the status line says which part is locked and that you can unlock it in the scene list, and the host gets the same message as a rejection. An agent's change to an unlocked part loads as before, and a locked part keeps exactly the bytes on screen. A host that loads an agent's recipe must use the watched-file load with `agent: true`. `studio.loadRecipe` and `studio.openRecipe` are person loads and locks do not hold them. The chat card only shows what the host reports and writes nothing to the scene.
+
+## Collections as a tree
+
+The Collections panel under the Scene list shows the scene's collections with the parts in each, so you can see the grouping, fold it, hide a whole group and move parts between groups without typing. Open it with its heading; a collection row has a fold button, its name, how many parts it holds, an eye and a menu button. Parts in no collection sit under "No collection". A part that joins two collections shows under both, and selecting either row selects the same part, in the viewport and in the Scene list too.
+
+- Fold or open a collection with its arrow button, or Left and Right on the row. Folds last for the session and are never written into the scene.
+- The eye hides or shows every part of the collection through the collection's own `visible` flag. It is one undo step named "Hide collection Props".
+- New collection adds "Collection" (then "Collection 2" and so on) and opens its name for typing. Double click a name, or press F2 on the row, to rename it in place: Enter commits, Escape cancels, and a name another collection uses is refused.
+- Drag a part onto a collection to move it there, hold Alt to add it and keep its other collections, or drop it on "No collection" to release it. From the keyboard, press M (or the menu key) on a part row, or press its menu button, and pick Move to, Also add to or Remove from. The menu of a collection renames it or deletes it: an empty collection goes at once, and one with parts is deleted with its parts released, each as one undo step named after what it did.
+- A part joins at most four collections and a scene holds at most 32. A refused edit shows its message where Studio shows other edit errors.
+
+The recipe's collections are flat (`{ id, label?, visible? }`), so collections do not nest and do not carry a lock, and there is no cycle to refuse. Part rows keep the eye and the lock of the Scene list. Every edit is an ordinary scene operation with no agent actor, so a part locked against agents still moves.
 
 ## Camera and lights in the Scene list
 

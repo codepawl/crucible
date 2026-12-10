@@ -20,6 +20,7 @@ export const ADDON_CATALOG = [
   { name: 'modeling', area: 'modeling', summary: 'Lathe, sweep and other agent modeling geometry.', doc: true },
   { name: 'mesh', area: 'modeling', summary: 'Polygon mesh core: half-edge edit mesh, normals and lint.', doc: true },
   { name: 'mesh-query', area: 'modeling', summary: 'Ray, closest-point and distance queries on meshes.', doc: true },
+  { name: 'curve-shape', area: 'modeling', summary: 'Sweep a curve with varying thickness and roll, fill it, offset it and edit it.' },
   { name: 'kinetic-text', area: 'motion', summary: 'Split 3D text into letters or words and stagger one animation across them.', doc: true },
   { name: 'mesh-blend', area: 'modeling', summary: 'Soften the seam where one mesh cuts into another.', doc: true },
   { name: 'sculpt', area: 'modeling', summary: 'Serializable brush strokes that sculpt a mesh.', doc: true },

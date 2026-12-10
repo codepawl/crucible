@@ -63,6 +63,7 @@ Pick the form by how a person reaches the feature:
 | Perspective or orthographic | operator | `src/studio-keymap.js:47`, `src/studio.js:2043` | One switch of the projection, from a key or the pill on the viewport bar. |
 | Navigation gizmo | setting | `src/studio.js:1188`, `src/studio.js:2056` | A stored choice made once in Settings, not a state a person flips while working. |
 | Grid | toggle | `toggle:grid`, `src/studio.js:1976`, `src/studio.js:1505` | A state every tool obeys. The rail button, the View menu item and a Settings row show the same state. |
+| Mesh overlays: face orientation, normals, mesh statistics, seams and sharp edges | toggle | View menu entries, `src/studio-mesh-overlays.js` | Four states a person leaves on while checking a model, like the grid: each is a View menu toggle, off by default and kept in the browser. |
 | Statistics readout | setting | `src/studio.js:1189`, `src/studio.js:2064` | The camera and size readout is a stored choice in Settings. |
 | Show or hide the panels | toggle | `toggle:toggleDocks`, `src/studio.js:1975`, `src/studio-keymap.js:48` | A state of the layout. The rail button and the N key flip the same state. |
 | Export workspace | mode | the Export tab, `src/studio.js`, `src/studio-export.js` | One action per export. The scene is read-only and navigation is off there, because the viewport shows exactly the saved shot. |
@@ -98,6 +99,7 @@ Pick the form by how a person reaches the feature:
 | --- | --- | --- | --- |
 | Scene list | panel | `src/studio.js:1806`, `src/studio.js:3522`, `src/studio.js:3529` | A tree by parent, an eye per row, a search filter and a right click menu. It shows what exists and picks it. |
 | Lock toggle | toggle | `src/studio-lock-toggle.js`, a button on each Scene list row | A state that stays on while a person works elsewhere: a locked part cannot be changed by agent calls, and the lock covers its children. A row under a locked part shows a dimmed lock that names the part and cannot be clicked. It is one undo step. |
+| Collections tree | panel + operator | `src/studio-collections-panel.js`, the Collections panel under the Scene list | A person looks at the grouping, so it is a panel: a tree with a fold button, an eye and a count per collection. Moving a part is a single action with a drag and a keyboard menu (M on a row), so it is an operator, and each edit is one undo step. |
 | Properties | panel | `src/studio.js:2091`, `src/studio-properties.js` | Object, Material, Look and Camera tabs hold the values of the selection. |
 | Materials | panel | `src/studio.js:1810`, `src/studio.js:2367` | A Material tab that starts with a row of colour swatches (a click opens a colour picker): a material is a value of an object, so it is picked and edited with the other values. |
 | Auto keying | toggle | `src/studio.js:2450`, `src/studio-controller.js:2816` | A state that every edit obeys: while it is on, each change writes a keyframe. |

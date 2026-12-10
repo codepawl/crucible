@@ -3359,11 +3359,12 @@ const isBarChrome = child => child.className.includes('crucible-studio-bar-') ||
 test('the rail keeps scene tools above one line and the show and hide switches below it', testContext => {
   const ui = mountStudio(testContext);
   const toolbar = ui.root.querySelector('.crucible-studio-toolbar');
+  const rail = toolbar.querySelector('.crucible-studio-toolbar-rail');
   // The grip, the customize button and its list belong to the strip as a bar, not to its rows.
-  const rows = toolbar.children.filter(child => !isBarChrome(child)).map(child => child.getAttribute('role') === 'separator' ? 'line' : child.getAttribute('aria-label'));
+  const rows = rail.children.filter(child => !isBarChrome(child)).map(child => child.getAttribute('role') === 'separator' ? 'line' : child.getAttribute('aria-label'));
   // The mesh selection modes are in the rail but hidden until edit mode starts.
   assert.deepEqual(rows, ['Transform tool', 'Mesh selection', 'Edit the scene', 'line', 'Show or hide']);
-  const rowElements = toolbar.children.filter(child => !isBarChrome(child));
+  const rowElements = rail.children.filter(child => !isBarChrome(child));
   assert.equal(rowElements[1].hidden, true);
   const below = rowElements.at(-1).children.map(button => button.getAttribute('aria-label'));
   assert.deepEqual(below, ['Show or hide the grid', 'Show or hide the output frame', 'See through the surface (Alt+Z)', 'Show or hide the left panel', 'Show or hide the right panel']);
@@ -6746,4 +6747,29 @@ test('the output frame starts hidden, its button shows it, and Export always sho
   assert.equal(guide.hidden, false, 'Export shows the frame of the saved picture');
   button.click();
   assert.equal(ui.studio.preferences.frameGuideVisible, false, 'the button does nothing in Export');
+});
+
+test('scene toolbar puts tool groups in a bounded scroll rail while keeping Customize unclipped', testContext => {
+  const ui = mountStudio(testContext);
+  const toolbar = ui.root.querySelector('.crucible-studio-toolbar');
+  const rail = toolbar.querySelector('.crucible-studio-toolbar-rail');
+  const customizeButton = byDataset(toolbar, 'barCustomize', 'true');
+  const customizePanel = toolbar.querySelector('.crucible-studio-bar-popover');
+  assert.ok(rail, 'toolbar mounts inner scrollable rail');
+  assert.equal(rail.parentNode === toolbar, true);
+  assert.equal(customizeButton.parentNode === toolbar, true, 'Customize stays pinned outside scroll rail');
+  assert.equal(customizePanel.parentNode === toolbar, true, 'Customize popover stays outside scroll rail so it cannot clip');
+  assert.equal(rail.children.filter(child => child.className.includes('crucible-studio-group')).length > 0, true);
+
+  rail.scrollHeight = 900;
+  rail.clientHeight = 500;
+  rail.scrollTop = 0;
+  dispatch(rail, 'scroll');
+  assert.equal(rail.dataset.overflowTop, 'false');
+  assert.equal(rail.dataset.overflowBottom, 'true');
+
+  rail.scrollTop = 120;
+  dispatch(rail, 'scroll');
+  assert.equal(rail.dataset.overflowTop, 'true');
+  assert.equal(rail.dataset.overflowBottom, 'true');
 });
