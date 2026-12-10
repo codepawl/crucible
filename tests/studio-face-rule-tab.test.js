@@ -101,7 +101,7 @@ test('picked faces are described, attached and sent as one line; the chat shows 
   assert.equal(panel.querySelector('.crucible-studio-facerule-rule').open, false, 'the rule sits behind a closed disclosure');
   assert.equal(ui.chip().hidden, false);
   assert.equal(panel.querySelector('.crucible-studio-facerule-chip-label').textContent, sentence, 'the chip shows what is attached');
-  assert.match(panel.querySelector('.crucible-studio-facerule-chip-note').textContent, /Goes with your message/);
+  assert.match(panel.querySelector('.crucible-studio-facerule-chip-note').textContent, /With next message/);
   const recipeBefore = JSON.stringify(ui.studio.controller.exportRecipe());
 
   await ui.say('paint this part red');

@@ -10,7 +10,7 @@ const NOT_EDITING = 'Press Tab to edit the mesh, then 3 for face mode, and pick 
 const NOT_FACE_MODE = 'Press 3 for face mode, then pick the faces to describe.';
 const NOTHING_PICKED = 'Pick one or more faces to describe.';
 const DESCRIBING = 'Finding a rule for the picked faces.';
-const CHIP_NOTE = 'Goes with your message';
+const CHIP_NOTE = 'With next message';
 
 registerStudioStyle(`
 .crucible-studio .crucible-studio-facerule-body { padding: var(--studio-space-12); }
