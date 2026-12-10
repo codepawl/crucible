@@ -55,7 +55,7 @@ registerStudioStyle(`
 }
 .crucible-studio-measure-bar {
   position: absolute;
-  inset-block-end: var(--studio-space-16);
+  inset-block-end: calc(var(--studio-space-24) * 2 + var(--studio-space-16));
   inset-inline-start: 50%;
   transform: translateX(-50%);
   z-index: 4;
@@ -64,7 +64,8 @@ registerStudioStyle(`
   color: var(--studio-text);
 }
 .crucible-studio-measure-bar[hidden] { display: none; }
-.crucible-studio-measure-bar select { min-inline-size: 0; }
+.crucible-studio-measure-bar select { flex: none; inline-size: auto; min-inline-size: 0; }
+.crucible-studio-measure-bar span { white-space: nowrap; }
 .crucible-studio[data-measure-tool="on"] .crucible-studio-viewport canvas { cursor: crosshair; }
 `);
 
