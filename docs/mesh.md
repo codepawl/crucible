@@ -447,6 +447,75 @@ edits cannot store an attribute on edges or corners yet, so an edge or corner ex
 it to a point or face. For example, `{ "onDomain": { "domain": "edge", "value": { "edgeLength": {} } } }` as a `store_attribute` value stores
 the mean length of the edges at each point.
 
+### Mesh data on every domain
+
+A mesh can carry your own data on points, edges, faces and corners: a material index per face, a crease mark per edge,
+a colour per corner, a weight per point. The library lists it, adds it, renames it, converts it between domains and types,
+and fills it from a field. These are library functions of `src/mesh.js`; no recipe edit reaches them yet (see the end of this section).
+
+| Type | Stored as | Numbers |
+| --- | --- | --- |
+| `float` | `Float32Array` | 1 |
+| `float2`, `float3` | `Float32Array` | 2, 3 |
+| `color` | `Float32Array` | 4: red, green, blue, alpha in linear light, alpha not multiplied in |
+| `int` | `Int32Array` (a `Uint16Array` or `Uint32Array` also reads as `int`) | 1 |
+| `bool` | `Uint8Array` | 1, 0 or 1 |
+
+The type is read from the array, so it cannot go stale when an edit rebuilds the mesh. The three-float vertex colour `color`
+that `vertex_color` writes is a `float3`. Indexing is the one the mesh already has: a point is a vertex; an edge is a pair in
+`mesh.edgeVertices`, in the order that array stores them; a corner is one entry of `mesh.cornerVertices`, the corners of face
+`f` are `faceOffsets[f]` to `faceOffsets[f + 1] - 1`, and corner `c` starts the edge `mesh.cornerEdges[c]`.
+
+- `listAttributes(mesh)` returns `{ name, domain, type, size, count, builtin }` for everything stored. Built-in names are `uv`,
+  `color`, `normal`, `sharp`, `seam`, `crease`, `bevel_weight`, `smooth`, `mask`, `material_slot`, `face_strength`, `face_set`
+  and the prefixes `tag:`, `group:` and `vector:`; everything else, including `store_attribute` data, is yours.
+- `getAttribute(mesh, name, domain?)` returns the data; a name on two domains needs `domain`.
+- `setAttribute(mesh, { name, domain, type, values | value })` sets all values or one constant and replaces a same-named attribute
+  on that domain. A name is 1 to 48 letters, digits, dots, dashes or underscores. A mesh holds up to 32 of your attributes.
+- `removeAttribute(mesh, name, domain?)` and `renameAttribute(mesh, from, to, domain?)` refuse built-in names and a new name that is taken.
+- `convertAttribute(mesh, name, { domain, type, from?, threshold? })` moves the attribute to another domain and type; the old
+  one is gone. It works on up to 1,000,000 elements.
+- `captureField(mesh, expression, { name, domain, type })` runs a field expression over that domain and stores the result.
+
+Moving between domains, each target element collects the source elements and takes their mean (`float`, `float2`, `float3`,
+`color`) or their mode (`int`, `bool`); a target nothing reaches gets 0.
+
+| From | To | Collected from |
+| --- | --- | --- |
+| point | edge | both ends |
+| edge | point | the edges that meet there |
+| point | face | the vertices of the face |
+| face | point | the faces around the point, a plain mean (not by area) |
+| point, face, edge | corner | copy |
+| corner | point, face, edge | the corners at the point, of the face, or whose edge it is |
+| edge | face | the edges of the face |
+| face | edge | the faces around the edge |
+
+The mode is the value seen most often, the smaller one on a tie. A `bool` is true when more than half are true.
+Between types: to `float`, `float2` and `float3` give their length and `color` its luminance (0.2126 r + 0.7152 g + 0.0722 b);
+to `int`, the float rounds to the nearest whole number; to `bool`, true above `threshold` (default 0.5); a `float` becomes a
+vector or a grey colour by repeating, `float2` to `float3` pads 0, and a vector becomes a colour with alpha 1.
+
+A field reads any of it with `{ "attr": "attribute", "name": "slot", "type": "number" }`, on the domain it runs on. When the name
+is on that domain it reads there; otherwise it takes the first domain that has it (point, edge, face, corner) and moves it by the
+table above, always by the mean. `"domain": "face"` on the same input names the stored domain. `int` and `bool` enter as numbers,
+`float2` and `float3` as vectors (`float2` has z of 0), and `color` as a vector of red, green, blue with `"type": "number"` giving
+its luminance; a number read of a vector, or a vector read of a number, is refused with the fix.
+
+What each edit does with this data (every array keeps the right length):
+
+| Edit | Point | Edge | Face | Corner |
+| --- | --- | --- | --- | --- |
+| `subdivide` | kept, interpolated | kept on the halves of old edges, new edges 0 | kept, children inherit | kept, interpolated |
+| `extrude` | kept, new points copy | kept, new edges 0 | kept, new faces copy the face they grow from | kept, new corners copy |
+| `delete` | kept | kept for the edges left | kept | kept |
+| `merge_by_distance` | kept from the surviving point | kept | kept | kept |
+| `triangulate` | dropped | kept, new diagonals 0 | kept, pieces inherit | kept |
+
+Left out for now: recipe edits that write an edge or corner attribute (`store_attribute` still writes a point attribute),
+`attribute-remove`, `attribute-rename` and `attribute-convert` scene operators (scene operators change the recipe, and a new edit kind needs a
+tool-schema change), and file export and import of these attributes.
+
 Uses:
 
 - `{ "field": expression }` is a selection rule for any face edit: the faces where the expression is not 0.

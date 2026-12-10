@@ -2,6 +2,7 @@
 export { meshReport, generateMeshGeometry, taggedFacePositions, waterFoamGeometry, applySetMeshStack, printPlacementOf } from './agent-mesh.js';
 import './mesh-select-rules.js';
 import './field-domains.js';
+import './mesh-attributes.js';
 export { normalizeMeshEdits, normalizeMeshStack } from './mesh-recipe.js';
 export { checkDisplaceMaterials, displaceHeightSignature } from './mesh-displace-keys.js';
 export { normalizeShapeKeys } from './mesh-shape-keys.js';

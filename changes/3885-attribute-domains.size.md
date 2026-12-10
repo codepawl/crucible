@@ -1,0 +1,1 @@
+- scene:agent-scene+lazy: the new mesh data module (list, set, convert and capture on four domains, six types) loads with the mesh code on demand; the core and agent-scene bundles do not grow (#3885)

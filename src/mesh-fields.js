@@ -209,7 +209,7 @@ function compileNamedAttribute(node, context) {
   const type = node.type ?? 'number';
   if (type !== 'number' && type !== 'vector') throw fieldError('attribute type must be number or vector.');
   if (type === 'number' && node.component !== undefined) throw fieldError('a number attribute takes no component; use "type": "vector" to read x, y or z.');
-  const values = context.attribute(node.name, type === 'vector' ? 3 : 1);
+  const values = context.attribute(node.name, type === 'vector' ? 3 : 1, node.domain);
   if (type === 'number') return scalarValue(index => values[index]);
   if (node.component === undefined) return vectorValue(index => values[index * 3], index => values[index * 3 + 1], index => values[index * 3 + 2]);
   if (typeof node.component !== 'string' || !Object.hasOwn(COMPONENTS, node.component)) throw fieldError('component must be x, y or z.');
@@ -218,7 +218,7 @@ function compileNamedAttribute(node, context) {
 }
 
 function compileAttribute(node, context) {
-  onlyKeys(node, ['attr', 'component', 'name', 'type'], 'attr');
+  onlyKeys(node, ['attr', 'component', 'name', 'type', 'domain'], 'attr');
   if (typeof node.attr !== 'string' || !FIELD_ATTRIBUTES.includes(node.attr)) throw fieldError(`attr must be one of ${FIELD_ATTRIBUTES.join(', ')}.`);
   if (node.attr === 'index') {
     if (node.component !== undefined || node.name !== undefined) throw fieldError('index takes no component or name.');
@@ -371,7 +371,7 @@ export function meshFieldContext(mesh, domain, loadSurface) {
       const weights = vertexGroupWeights(mesh, name);
       return isPoint ? weights : faceGroupAverage(mesh, weights);
     },
-    attribute: (name, width) => readNamedAttribute(mesh, name, width, isPoint),
+    attribute: (name, width, sourceDomain) => readNamedAttribute(mesh, name, width, isPoint, sourceDomain),
     tag: name => {
       const attribute = mesh.attributes.face[TAG_PREFIX + name];
       if (!attribute) throw new RangeError(`Unknown tag ${name}. Known tags: ${meshTags(mesh).join(', ') || 'none'}.`);

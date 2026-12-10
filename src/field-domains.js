@@ -1,5 +1,5 @@
 import { TAG_PREFIX, meshTags, vertexGroupWeights } from './mesh-data.js';
-import { readNamedAttribute } from './mesh-named-attributes.js';
+import { NAMED_ATTRIBUTE_PREFIX, readAttributeOnDomain, readNamedAttribute } from './mesh-named-attributes.js';
 import { faceNormals } from './mesh-normals.js';
 import { MAX_FIELD_ELEMENTS, MAX_FIELD_WORK, meshFieldContext, registerFieldDomain, registerFieldSource } from './mesh-fields.js';
 import { compileNode, constantScalar, nameFailingElement, scalarValue, vectorValue } from './expression.js';
@@ -205,7 +205,10 @@ function domainContext(mesh, domain, loadSurface) {
     },
     loadSurface,
     group: name => fromPoints(vertexGroupWeights(mesh, name), 1),
-    attribute: (name, width) => fromPoints(readNamedAttribute(mesh, name, width, true), width),
+    attribute: (name, width, sourceDomain) => {
+      if (!sourceDomain && mesh.attributes.point[NAMED_ATTRIBUTE_PREFIX + name]) return fromPoints(readNamedAttribute(mesh, name, width, true), width);
+      return readAttributeOnDomain(mesh, name, width, domain, sourceDomain);
+    },
     tag: name => {
       const attribute = mesh.attributes.face[TAG_PREFIX + name];
       if (!attribute) throw new RangeError(`Unknown tag ${name}. Known tags: ${meshTags(mesh).join(', ') || 'none'}.`);

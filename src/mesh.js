@@ -19,6 +19,7 @@ export {
   maskFromFaceSet, withFaceSetMask, visibleFacesFromFaceSets, faceSetBoundaryEdges, FACE_SET_ATTRIBUTE,
 } from './sculpt-face-sets.js';
 import './field-domains.js';
+export { listAttributes, getAttribute, setAttribute, removeAttribute, renameAttribute, convertAttribute, captureField, ATTRIBUTE_TYPES } from './mesh-attributes.js';
 export { selectFaces, countSelected } from './mesh-select.js';
 export { applyMeshEdits, normalizeMeshEdits, transformMesh, MESH_EDIT_OPERATIONS, MAX_MESH_EDITS } from './mesh-recipe.js';
 export { evaluateMeshStack, normalizeMeshStack, STACK_OPERATIONS, MAX_STACK_NODES } from './mesh-recipe.js';
