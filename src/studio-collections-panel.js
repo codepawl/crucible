@@ -748,7 +748,9 @@ registerStudioStyle(`
 .crucible-studio button.crucible-studio-collection-fold .crucible-studio-icon { transition: transform 120ms; }
 .crucible-studio button.crucible-studio-collection-fold[data-folded="false"] .crucible-studio-icon { transform: rotate(90deg); }
 .crucible-studio button.crucible-studio-collection-fold:focus-visible,
-.crucible-studio button.crucible-studio-collection-more:focus-visible { outline-offset: -2px; }
+.crucible-studio button.crucible-studio-collection-more:focus-visible,
+.crucible-studio button.crucible-studio-collections-head:focus-visible,
+.crucible-studio button.crucible-studio-collections-new:focus-visible { outline-offset: -2px; }
 .crucible-studio-collection-count { color: var(--studio-muted); font-size: 12px; text-align: end; padding-inline: 0 var(--studio-space-4); }
 .crucible-studio-collection-row button.crucible-studio-collection-more[data-icon] { color: var(--studio-text); }
 .crucible-studio-collection-row button.crucible-studio-tree-eye[data-icon],
