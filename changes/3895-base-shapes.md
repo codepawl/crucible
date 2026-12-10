@@ -1,0 +1,1 @@
+- `loadBaseShapes()` on `crucible/addons/mesh` loads `createBaseShape`, which builds starter base meshes (head, bust, hand, biped, quadruped) as closed, symmetric quad meshes with region tags and groups (#3895)

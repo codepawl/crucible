@@ -852,6 +852,50 @@ A recipe `mesh` geometry can draw several materials. Name the slots in `slots` (
 - The raster renderer, the path tracer (CPU, WebGL2, WebGPU and native export) and the glTF export all draw each slot with its own material (glTF writes one mesh with one primitive and material per slot).
 - A node with slots is several parts of one name, so `inspect().counts.parts` counts one per slot; world bounds list the node once; a game physics body is built from every slot's triangles. A node with a `skin` cannot use a geometry with slots: the scene refuses it and says to remove one of them.
 
+## Starter base meshes
+
+A sculpt or a model starts faster from a clean head, hand, body or animal than from a cube.
+`createBaseShape(name, options)`, from `await loadBaseShapes()`, returns a closed, all-quad mesh with even edges, ready for the edits, subdivision and
+sculpt tools above. It is a library call on `crucible/addons/mesh`; `loadBaseShapes()` loads the shape code on first use, so the rest of the entry stays small. It is not a mesh recipe `base` and not an MCP
+argument, because the recipe `base` and its MCP schema list a fixed set of primitives.
+
+```js
+import { loadBaseShapes, facesWithTag } from 'crucible/addons/mesh';
+
+const { createBaseShape, BASE_SHAPES } = await loadBaseShapes();
+
+const body = createBaseShape('biped', { size: 1.8, detail: 1, limbThickness: 1.1 });
+facesWithTag(body, 'arm.L');           // the faces of the left arm (left is +x)
+BASE_SHAPES.biped.regions;             // ['head', 'neck', 'torso', 'arm.L', 'arm.R', 'leg.L', 'leg.R']
+```
+
+| Shape | What you get | Proportions (range, default 1) |
+| --- | --- | --- |
+| `head` | Cranium, a soft brow, shallow eye sockets, nose, a defined jaw line and chin, ears and a short neck that flares at the base | `jawWidth` 0.8 to 1.2, `noseSize` 0.5 to 1.5 |
+| `bust` | A head on a clear neck column about half its width, a trapezius slope into shoulders as wide as the chest, cut flat below | `headScale` 0.7 to 1.3, `shoulderWidth` 0.8 to 1.3 |
+| `hand` | Palm with a thenar mound, a wrist stub, four fingers of three segments with rounded tips and a shorter thumb angled forward | `fingerLength` 0.8 to 1.2, `fingerThickness` 0.8 to 1.1, `side` `left` or `right` |
+| `biped` | About 7.2 heads tall: head, neck, shoulders wider than the hips, a waist, arms with mitten hands and a thumb, legs with a gap up to the crotch and feet about one head long, in a relaxed A pose | `headScale` 0.7 to 1.5, `limbThickness` 0.8 to 1.4 |
+| `quadruped` | Body with shoulder and hip masses, a rising neck, a head with a snout and ears, four legs with paws and a tail | `headScale` 0.7 to 1.4, `limbThickness` 0.8 to 1.4, `tailLength` 0.5 to 1.5 |
+
+Every shape is a blockout, not a finished character. Shapes face +z, stand on `y = 0`, and are exactly mirror
+symmetric across `x = 0`. The hand is the one exception: it is a left hand (thumb on +x) or, with `side: 'right'`, its
+exact mirror image, because a hand has no mirror plane of its own.
+
+Options every shape takes:
+
+- `size` (0.01 to 4, default 1) is the height of the bounding box.
+- `detail` (0 to 3, default 1) is the number of subdivision levels. Detail 0 is the cage of about 3,500 to 6,000 quads. Each
+  level multiplies the quads by four.
+- `maxVertices` (100 to 1,000,000, default 400,000). A call that would clearly pass the cap throws within milliseconds, from an estimate made before the cage is built. The
+  exact count is checked again once the cage exists, and either error gives both numbers. Detail 3 of the bust, the largest, builds about 380,000 vertices.
+
+Regions are face tags (`tag:head`, `tag:arm.L`) and vertex groups (`group:head`, weight 1 for the region a vertex
+belongs to, blended across region borders by the subdivision). Use them as selection rules and as sculpt masks. Pairs
+use `.L` for +x and `.R` for -x, which is the character's left for a character that faces +z.
+
+How they are built: each shape is a smooth union of capsules and ellipsoids written out in `src/mesh-base-shapes.js`.
+The union is sampled on a grid, turned into one quad mesh by surface nets, relaxed onto the surface, and refined by the
+Catmull-Clark subdivision above. A bad option throws and says what to pass.
 ## Clean up skin weights
 
 `loadWeightTools()` loads the five functions on first use, so the mesh entry stays small. After weights are painted or computed, five functions smooth them, even them out, ramp them, copy one side to the other and make every vertex sum to 1. Each takes a mesh whose vertex groups are the weights and returns `{ mesh, weights, summary }`: a new mesh, the edited groups as `Float32Array` by name, and `{ changedVertices, maxChange }`. The mesh you pass in is never changed, and the same input gives the same bytes.
