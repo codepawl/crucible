@@ -80,16 +80,13 @@ export function loadAttributeSampling() {
 export function loadInstanceAttributes() {
   return import('./instance-attributes.js');
 }
-<<<<<<< HEAD
 /** Loads simulateStrands, stepStrands, readStrands and bakeStrands (swinging, colliding hair strands) on first use. */
 export function loadStrandDynamics() {
   return import('./hair-dynamics.js');
-||||||| a04f26b19
-=======
+}
 /** Loads the snap search (`buildSnapIndex`, `snapPoint`, `snapRay`) and the pivot helpers (`pivotForSelection`, `transformAboutPivot`) on first use. */
 export function loadSnapTargets() {
   return import('./snap-targets.js');
->>>>>>> origin/main
 }
 /** Loads definePart, instantiatePart and describePart (reusable parts with named parameters) on first use. */
 export function loadParametricParts() {
