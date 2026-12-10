@@ -115,7 +115,7 @@ function buffersFor(renderer, geometry, frameEntries) {
 }
 
 function drawnParts(renderer) {
-  return renderer.batches.filter(batch => renderer.drawsInOpaqueLoop(batch)).flatMap(batch => batch.parts);
+  return renderer.batches.filter(batch => renderer.drawsInOpaqueLoop(batch)).flatMap(batch => batch.parts).filter(part => !partIsHidden(part));
 }
 
 function releaseEntries(context, frameEntries) {
