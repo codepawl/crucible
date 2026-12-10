@@ -492,6 +492,12 @@ Three node fields fix what looks wrong where meshes meet; `add-node` and `set-no
 
 A collection is a named set of nodes that show or hide together, like the outliner groups of a 3D editor. `{ "type": "set-collections", "collections": [{ "id": "clutter", "label": "Clutter", "visible": false }] }` replaces the recipe's list (up to 32; `visible` defaults to true; `null` clears it). A node joins up to four collections with `"collections": ["clutter"]` on `add-node` or `set-node`, and `"collections": []` on the node leaves them all. Joining does not move the node, so a collection can cut across the parent tree. A node whose collection is hidden is hidden like `visible: false`: its children go with it, it casts no shadow, and its parts stay in their batches. A node that names a collection the recipe does not list is refused, and the error names `set-collections`. `scene_create` takes the same `collections` list. There are no collection instances and no linking across scenes.
 
+### Reference images
+
+A person who models from a drawing can pin it behind the model. `environment.referenceImages` is a list of up to 8 entries `{ id, image, view, opacity, size, offset }`: `image` is the 64 character ID of a catalog image (`scene_asset_catalog` lists them; URLs and file paths are refused), `view` is `front`, `side` or `top`, `opacity` runs from 0 to 1 (default 0.5), `size` is the height of the picture in metres (the width follows its aspect ratio) and `offset` moves it by `[x, y, z]` metres. The picture is an unlit see-through plane that faces its view, past the far side of the model, centered on it.
+
+`scene_look` and `scene_review` draw it. `scene_render_submit` and every export (GLB and mesh files, web builds, packs) never do: the plane is handed to the preview renderer next to the scene parts and is not one of them. Set the list with `scene_create` or `{ "type": "set-environment", "environment": { "referenceImages": [...] } }`; `null` or `[]` removes them. `scene_inspect` lists each one as id, view, opacity and size. The Studio viewport does not draw it yet.
+
 ### Visibility and render flags
 
 Five node fields change how a node renders; `add-node` and `set-node` take them, and `scene_capabilities` lists them as `renderFlags`.
