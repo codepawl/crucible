@@ -321,7 +321,7 @@ export function createMeasureTool({ controller, documentReference, createElement
   }, true);
   viewportElement.addEventListener('pointercancel', () => { press = null; }, true);
   kindSelect.addEventListener('change', clear);
-  documentReference.addEventListener('keydown', event => {
+  root.addEventListener('keydown', event => {
     if (!active || event.key !== 'Escape') return;
     if (picks.length > 0 || result) clear();
     else setActive(false);

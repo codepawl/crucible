@@ -92,7 +92,7 @@ The ruler button on the left rail turns on Measure. Pick what to measure from th
 - **Angle**: click the end of the first arm, the corner, then the end of the second arm. The label shows degrees at the corner.
 - **Thickness**: click a surface. A ray goes into the object, against the surface normal, to the next surface of the same part and the label shows that distance. A single sheet with nothing behind the click reads "No opposite wall".
 
-Lengths use the scene's working unit (`output.units`, metres when none is set). Escape clears the measurement; Escape again, or choosing another tool, turns Measure off. A left drag with Measure on does not orbit; use the middle button or the wheel.
+Lengths use the scene's working unit (`output.units`, metres when none is set). Escape (with focus in Studio) clears the measurement; Escape again, or choosing another tool, turns Measure off. A left drag with Measure on does not orbit; use the middle button or the wheel.
 
 ## Apply transforms and set the origin
 

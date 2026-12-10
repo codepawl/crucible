@@ -144,10 +144,10 @@ test('Escape clears a measurement and then turns Measure off, and another tool t
   ui.click(400, 300);
   const marks = ui.viewport.querySelector('.crucible-studio-measure-marks');
   assert.equal(marks.hasAttribute('hidden'), false, 'the first point shows');
-  ui.dispatch(globalThis.document, 'keydown', { key: 'Escape' });
+  ui.dispatch(ui.root, 'keydown', { key: 'Escape' });
   assert.equal(marks.hasAttribute('hidden'), true, 'Escape clears the picks');
   assert.equal(ui.root.dataset.measureTool, 'on');
-  ui.dispatch(globalThis.document, 'keydown', { key: 'Escape' });
+  ui.dispatch(ui.root, 'keydown', { key: 'Escape' });
   assert.equal(ui.root.dataset.measureTool, 'off');
   ui.measureButton.click();
   ui.selectButton.click();
