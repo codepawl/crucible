@@ -128,7 +128,7 @@ extrudes glyph outlines. The text lies in the XY plane with its first baseline o
 through its depth. `"\n"` starts a new line 1.2 em lower. `size` is the em height. At most 256 characters and 16 lines.
 
 - The bundled font is DejaVu Sans. It sets printable ASCII, Latin-1 (U+00A1 to U+00FF), Latin Extended-A (U+0100 to U+017F), every
-  Vietnamese letter with its tone marks (so "Tiếng Việt, Đà Nẵng, Phở" builds) and the dong sign. Type the letter either precomposed
+  Vietnamese letter with its tone marks and the dong sign. Type the letter either precomposed
   or as a base letter plus a combining mark: the text is normalised (NFC) first, so both give the same bytes. The ASCII outlines are
   20 KB of data, about 7 KB gzipped; the extended letters add about 11 KB gzipped. Both load on demand with the text code and are
   never in the core, model or mesh entries. A character outside these ranges (a tab, an emoji, a CJK character) throws a `RangeError`
