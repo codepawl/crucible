@@ -65,7 +65,7 @@ function mount(testContext, options = {}) {
   };
 }
 
-const BUILD_TABS = ['render', 'looks', 'look', 'effects', 'node', 'modifiers', 'camera', 'material', 'print', 'sim-rig', 'uv', 'paint', 'nodes', 'animPro', 'greasePencil'];
+const BUILD_TABS = ['render', 'looks', 'look', 'effects', 'node', 'modifiers', 'camera', 'material', 'print', 'mesh-problems', 'sim-rig', 'uv', 'paint', 'nodes', 'animPro', 'greasePencil'];
 const LOOK_TABS = ['render', 'looks', 'look', 'effects', 'node', 'modifiers', 'camera', 'material', 'sim-rig', 'uv', 'paint', 'nodes', 'sequencer'];
 const ANIMATE_TABS = ['render', 'looks', 'look', 'effects', 'node', 'modifiers', 'camera', 'material', 'sim-rig', 'animPro', 'greasePencil', 'sequencer'];
 
@@ -77,7 +77,7 @@ test('workspace tabs stay ordered Build, Look, Animate, Export with distinct ico
   assert.equal(new Set(icons).size, 4, 'all four workspace tabs use distinct icons');
   assert.deepEqual(icons, ['node', 'material', 'play', 'export']);
   assert.deepEqual(workspaces.map(workspace => [workspace.id, workspace.tabs]), [
-    ['build', ['node', 'render', 'looks', 'look', 'effects', 'modifiers', 'camera', 'material', 'print', 'sim-rig', 'uv', 'paint', 'nodes', 'animPro', 'greasePencil']],
+    ['build', ['node', 'render', 'looks', 'look', 'effects', 'modifiers', 'camera', 'material', 'print', 'mesh-problems', 'sim-rig', 'uv', 'paint', 'nodes', 'animPro', 'greasePencil']],
     ['look', ['looks', 'render', 'look', 'effects', 'node', 'modifiers', 'camera', 'material', 'sim-rig', 'uv', 'paint', 'nodes', 'sequencer']],
     ['animate', ['camera', 'render', 'looks', 'look', 'effects', 'node', 'modifiers', 'material', 'sim-rig', 'animPro', 'greasePencil', 'sequencer']],
     ['export', ['export']],

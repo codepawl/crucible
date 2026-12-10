@@ -35,6 +35,11 @@ const NOT_SELECTABLE_PROBLEMS = Object.freeze({
 
 const KIND_LABELS = Object.freeze({ faces: 'faces (select)', edges: 'edges', verts: 'vertices (verts)' });
 
+/** The element kinds ('faces', 'edges', 'verts') a problem code can be selected as, or null when it cannot be selected. */
+export function selectableKindsOf(code) {
+  return Object.hasOwn(SELECTABLE_PROBLEMS, code) ? SELECTABLE_PROBLEMS[code].kinds : null;
+}
+
 function listSelectable() {
   return Object.keys(SELECTABLE_PROBLEMS).join(', ');
 }
