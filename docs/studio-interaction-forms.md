@@ -97,6 +97,7 @@ Pick the form by how a person reaches the feature:
 | Studio feature | Form | Where | Reason |
 | --- | --- | --- | --- |
 | Scene list | panel | `src/studio.js:1806`, `src/studio.js:3522`, `src/studio.js:3529` | A tree by parent, an eye per row, a search filter and a right click menu. It shows what exists and picks it. |
+| Lock toggle | toggle | `src/studio-lock-toggle.js`, a button on each Scene list row | A state that stays on while a person works elsewhere: a locked part cannot be changed by agent calls, and the lock covers its children. A row under a locked part shows a dimmed lock that names the part and cannot be clicked. It is one undo step. |
 | Properties | panel | `src/studio.js:2091`, `src/studio-properties.js` | Object, Material, Look and Camera tabs hold the values of the selection. |
 | Materials | panel | `src/studio.js:1810`, `src/studio.js:2367` | A Material tab that starts with a row of colour swatches (a click opens a colour picker): a material is a value of an object, so it is picked and edited with the other values. |
 | Auto keying | toggle | `src/studio.js:2450`, `src/studio-controller.js:2816` | A state that every edit obeys: while it is on, each change writes a keyframe. |
