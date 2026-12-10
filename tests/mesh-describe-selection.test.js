@@ -40,6 +40,49 @@ function assertSameRegionWhenSubdivided(mesh, pickedFaces, rule) {
   assert.equal(indicesOf(selectFaces(finer, rule)).length, pickedFaces.length * 4, JSON.stringify(rule));
 }
 
+function selectedArea(mesh, mask) {
+  let area = 0;
+  for (let face = 0; face < mesh.faceCount; face++) {
+    if (!mask[face]) continue;
+    const base = mesh.cornerVertices[mesh.faceOffsets[face]] * 3;
+    for (let corner = mesh.faceOffsets[face] + 1; corner + 1 < mesh.faceOffsets[face + 1]; corner++) {
+      const first = mesh.cornerVertices[corner] * 3;
+      const second = mesh.cornerVertices[corner + 1] * 3;
+      const ax = mesh.positions[first] - mesh.positions[base];
+      const az = mesh.positions[first + 2] - mesh.positions[base + 2];
+      const bx = mesh.positions[second] - mesh.positions[base];
+      const bz = mesh.positions[second + 2] - mesh.positions[base + 2];
+      area += Math.abs(ax * bz - az * bx) / 2;
+    }
+  }
+  return area;
+}
+
+function assertSameAreaAtThreeLevels(mesh, pickedFaces, label) {
+  const result = describeFaceSelection(mesh, pickedFaces);
+  assert.equal(result.exact, true, label);
+  assert.equal(result.robust, true, `${label}: ${JSON.stringify(result.rule)}`);
+  const expected = selectedArea(mesh, selectFaces(mesh, result.rule));
+  let copy = mesh;
+  for (let level = 1; level <= 3; level++) {
+    copy = subdivideMesh(copy, { levels: 1, mode: 'simple' });
+    const found = selectedArea(copy, selectFaces(copy, result.rule));
+    assert.ok(Math.abs(found - expected) <= 0.02 * expected, `${label}, level ${level}: ${found} against ${expected} with ${JSON.stringify(result.rule)}`);
+  }
+}
+
+test('box and region rules keep their area on copies subdivided once, twice and three times', () => {
+  const grid = gridMesh(6);
+  assertSameAreaAtThreeLevels(grid, [14], 'a single quad');
+  assertSameAreaAtThreeLevels(grid, [12, 13, 14, 15], 'a row of four');
+  assertSameAreaAtThreeLevels(grid, grid.faceCount > 0 ? Array.from({ length: 36 }, (_, face) => face).filter(face => face % 6 < 3) : [], 'half the grid');
+  const left = gridPositionsAndFaces(3, 0, 0);
+  const right = gridPositionsAndFaces(3, 3, 16);
+  const touching = meshOfFaces([...left.positions, ...right.positions], [...left.faces, ...right.faces]);
+  assertSameAreaAtThreeLevels(touching, [0, 1, 2, 3, 4, 5, 6, 7, 8], 'a 3 by 3 island touching another');
+  assertSameAreaAtThreeLevels(touching, [9, 10, 11, 12, 13, 14, 15, 16, 17], 'the other island');
+});
+
 test('two touching islands: each is found again on a subdivided copy', () => {
   const left = gridPositionsAndFaces(2, 0, 0);
   const right = gridPositionsAndFaces(2, 2, 9);
@@ -79,7 +122,7 @@ test('half a grid is described by a box in object space', () => {
   assert.equal(result.exact, true);
   assert.equal(result.robust, true);
   assert.ok(result.rule.inside, JSON.stringify(result.rule));
-  assert.match(result.sentence, /^the 8 faces inside the box x -[\d.]+ to 2\.\d+, y -[\d.]+ to [\d.]+, z -?[\d.]+ to [\d.]+ in the part's own space$/);
+  assert.match(result.sentence, /^the 8 faces inside the box x -[\d.]+ to 2, y -[\d.]+ to [\d.]+, z -[\d.]+ to [\d.]+ in the part's own space$/);
   assertSameRegionWhenSubdivided(mesh, leftHalf, result.rule);
 });
 

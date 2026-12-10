@@ -15,8 +15,8 @@ import './mesh-select-rules.js';
 // not to fit as tightly as possible.
 //
 // `exact` says the rule selects exactly the picked faces on this mesh. `robust` says it also selects the same region (area
-// within 2 percent, same centre) on a copy of the mesh subdivided once; that copy is built only when the mesh has at most
-// `robustFaceCap` faces (the copy has four times as many, and building it plus one evaluation per exact candidate is the
+// within 2 percent, same centre) on copies of the mesh subdivided once and twice (flat, so areas compare); those copies are built only when the mesh has at most
+// `robustFaceCap` faces (the copies have four and sixteen times as many, and building them plus two evaluations per exact candidate is the
 // whole cost), and above the cap `robust` is false and `robustChecked` is false. A robust candidate beats a simpler fragile one.
 // Without an exact rule the result is the closest rule with its precision and recall and `exact: false`, plus the explicit
 // indices as `fallback` (flagged `fragile`, since they break when the mesh is rebuilt).
@@ -120,14 +120,23 @@ function normalRule(mesh, picked, list) {
   return { normal: direction.map(value => Math.round(value * 1e3) / 1e3), maxAngle };
 }
 
-// Each side moves out by a quarter of the gap to the nearest unpicked centroid it could capture (at most 5 percent of the
-// mesh, and 2 percent of it when nothing is in the way), so a rebuilt copy with centroids a little off still falls inside while
-// the next face stays outside. A quarter, not half: the children of a subdivided neighbour sit half the gap away.
+// Bounds written out to a grid a hundred thousandth of the mesh size wide, rounded away from the faces, so the numbers read cleanly
+// and still hold every vertex of the picked faces.
+function outwardBounds(min, max, size) {
+  const step = 10 ** Math.floor(Math.log10(size * 1e-5));
+  const decimals = Math.max(0, -Math.log10(step));
+  const clean = value => Number(value.toFixed(decimals));
+  return { min: min.map(value => clean(Math.floor(value / step) * step)), max: max.map(value => clean(Math.ceil(value / step) * step)) };
+}
+
+// A box is exact by construction: each side sits on the picked faces' own vertex bounds, so the children of a picked face, at any
+// depth of subdivision, have centroids inside and the children of an unpicked neighbour have centroids outside. A side with no
+// unpicked face beyond it (the edge of the mesh) moves out by a quarter of the mesh size so growth cannot escape.
 function paddedBox(mesh, picked, list, size) {
   const bounds = faceBounds(mesh, list);
   const centroids = faceCentroids(mesh);
-  const gapBelow = [Infinity, Infinity, Infinity];
-  const gapAbove = [Infinity, Infinity, Infinity];
+  const blockedBelow = [false, false, false];
+  const blockedAbove = [false, false, false];
   for (let face = 0; face < mesh.faceCount; face++) {
     if (picked[face]) continue;
     for (const axis of AXES) {
@@ -135,19 +144,18 @@ function paddedBox(mesh, picked, list, size) {
       const reachable = others.every(other => centroids[face * 3 + other] >= bounds.min[other] && centroids[face * 3 + other] <= bounds.max[other]);
       if (!reachable) continue;
       const value = centroids[face * 3 + axis];
-      if (value > bounds.max[axis]) gapAbove[axis] = Math.min(gapAbove[axis], value - bounds.max[axis]);
-      if (value < bounds.min[axis]) gapBelow[axis] = Math.min(gapBelow[axis], bounds.min[axis] - value);
+      if (value > bounds.max[axis]) blockedAbove[axis] = true;
+      if (value < bounds.min[axis]) blockedBelow[axis] = true;
     }
   }
-  const pad = gap => (gap === Infinity ? 0.02 * size : Math.min(gap / 4, 0.05 * size));
-  return {
-    min: bounds.min.map((value, axis) => Math.floor((value - pad(gapBelow[axis])) * 1e4) / 1e4),
-    max: bounds.max.map((value, axis) => Math.ceil((value + pad(gapAbove[axis])) * 1e4) / 1e4),
-  };
+  const open = size / 4;
+  const min = bounds.min.map((value, axis) => (blockedBelow[axis] ? value : value - open));
+  const max = bounds.max.map((value, axis) => (blockedAbove[axis] ? value : value + open));
+  return outwardBounds(min, max, size);
 }
 
-// The picked face nearest the centre of the pick seeds a connected-part rule; its box grows by 10 percent of the face size.
-function seedBoxRule(mesh, list) {
+// The picked face nearest the centre of the pick seeds a connected-part rule; its box is that face's own vertex bounds.
+function seedBoxRule(mesh, list, size) {
   const centroids = faceCentroids(mesh);
   const centre = AXES.map(axis => list.reduce((sum, face) => sum + centroids[face * 3 + axis], 0) / list.length);
   let seed = list[0];
@@ -160,13 +168,7 @@ function seedBoxRule(mesh, list) {
     }
   }
   const { min, max } = faceBounds(mesh, [seed]);
-  const margin = AXES.map(axis => Math.max((max[axis] - min[axis]) * 0.1, 1e-4));
-  return {
-    inside: {
-      min: min.map((value, axis) => Math.floor((value - margin[axis]) * 1e4) / 1e4),
-      max: max.map((value, axis) => Math.ceil((value + margin[axis]) * 1e4) / 1e4),
-    },
-  };
+  return { inside: outwardBounds(min, max, size) };
 }
 
 function leafCandidates(mesh, picked, list) {
@@ -185,7 +187,7 @@ function leafCandidates(mesh, picked, list) {
     if (normal) candidates.push({ rule: normal, kind: 'normal' });
     const box = paddedBox(mesh, picked, list, meshSize(mesh));
     candidates.push({ rule: { inside: box }, kind: 'inside' });
-    const seedBox = seedBoxRule(mesh, list);
+    const seedBox = seedBoxRule(mesh, list, meshSize(mesh));
     candidates.push({ rule: { linked: seedBox }, kind: 'linked', seedBox: seedBox.inside });
   }
   return candidates;
@@ -297,15 +299,16 @@ export function describeFaceSelection(mesh, faceIndices, options = {}) {
 
   const size = meshSize(mesh);
   const checkRobust = mesh.faceCount <= limits.robustFaceCap;
-  let finer = null;
+  let copies = null;
   let original = null;
   const robustnessOf = rule => {
     if (!checkRobust) return false;
-    if (!finer) {
-      finer = { mesh: subdivideMesh(mesh, { levels: 1, mode: 'simple' }) };
+    if (!copies) {
+      const once = subdivideMesh(mesh, { levels: 1, mode: 'simple' });
+      copies = [once, subdivideMesh(once, { levels: 1, mode: 'simple' })];
       original = regionOf(mesh, picked);
     }
-    return holdsOnFinerCopy(rule, original, finer, size);
+    return copies.every(copy => holdsOnFinerCopy(rule, original, { mesh: copy }, size));
   };
 
   const leaves = leafCandidates(mesh, picked, list)

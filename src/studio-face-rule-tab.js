@@ -10,7 +10,7 @@ const NOT_EDITING = 'Press Tab to edit the mesh, then 3 for face mode, and pick 
 const NOT_FACE_MODE = 'Press 3 for face mode, then pick the faces to describe.';
 const NOTHING_PICKED = 'Pick one or more faces to describe.';
 const DESCRIBING = 'Finding a rule for the picked faces.';
-const CHIP_TEXT = 'Will be sent with your next message';
+const CHIP_NOTE = 'Goes with your message';
 
 registerStudioStyle(`
 .crucible-studio .crucible-studio-facerule-body { padding: var(--studio-space-12); }
@@ -75,7 +75,9 @@ registerStudioStyle(`
   background: var(--studio-surface);
 }
 .crucible-studio-facerule-chip > .crucible-studio-icon { inline-size: 16px; block-size: 16px; color: var(--studio-accent); }
-.crucible-studio-facerule-chip-label { min-inline-size: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.crucible-studio-facerule-chip-text { display: grid; min-inline-size: 0; }
+.crucible-studio-facerule-chip-label { min-inline-size: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: anywhere; }
+.crucible-studio-facerule-chip-note { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--studio-muted); font-size: 11px; }
 .crucible-studio-facerule-empty {
   margin: 0;
   padding: var(--studio-space-12);
@@ -116,7 +118,8 @@ export function createFaceRulePanel({ documentReference, announce, builders, get
   const emptySlot = createElement(documentReference, 'p', { className: 'crucible-studio-facerule-empty' });
   const button = (className, text) => createElement(documentReference, 'button', { type: 'button', className: `crucible-studio-facerule-button ${className}`, textContent: text });
   const describeButton = button('crucible-studio-facerule-describe', 'Describe for the agent');
-  const attachButton = button('crucible-studio-facerule-attach', 'Attach to next message');
+  const attachButton = button('crucible-studio-facerule-attach', 'Attach');
+  attachButton.setAttribute('aria-label', 'Attach to next message');
   const copyButton = button('crucible-studio-facerule-copy', 'Copy rule');
   const countLine = createElement(documentReference, 'p', { className: 'crucible-studio-facerule-count' });
   const sentence = createElement(documentReference, 'p', { className: 'crucible-studio-facerule-sentence', attributes: { 'aria-live': 'polite' } });
@@ -125,9 +128,11 @@ export function createFaceRulePanel({ documentReference, announce, builders, get
   const status = createElement(documentReference, 'p', { className: 'crucible-studio-facerule-status' }, statusIcon, statusText);
   const ruleText = createElement(documentReference, 'pre');
   const ruleDisclosure = createElement(documentReference, 'details', { className: 'crucible-studio-facerule-rule' }, createElement(documentReference, 'summary', { textContent: 'Show rule' }), ruleText);
-  const chipLabel = createElement(documentReference, 'span', { className: 'crucible-studio-facerule-chip-label', textContent: CHIP_TEXT });
+  const chipLabel = createElement(documentReference, 'span', { className: 'crucible-studio-facerule-chip-label' });
+  const chipNote = createElement(documentReference, 'span', { className: 'crucible-studio-facerule-chip-note', textContent: CHIP_NOTE });
+  const chipText = createElement(documentReference, 'span', { className: 'crucible-studio-facerule-chip-text' }, chipLabel, chipNote);
   const removeButton = createIconButton(documentReference, 'close', 'Remove the face rule from the next message', { className: 'crucible-studio-facerule-remove' });
-  const chip = createElement(documentReference, 'div', { className: 'crucible-studio-facerule-chip' }, createIcon(documentReference, 'agent'), chipLabel, removeButton);
+  const chip = createElement(documentReference, 'div', { className: 'crucible-studio-facerule-chip' }, createIcon(documentReference, 'agent'), chipText, removeButton);
   const resultGroup = createElement(documentReference, 'div', { className: 'crucible-studio-facerule-group' },
     sentence, status, ruleDisclosure,
     createElement(documentReference, 'div', { className: 'crucible-studio-facerule-actions' }, attachButton, copyButton));
@@ -177,7 +182,10 @@ export function createFaceRulePanel({ documentReference, announce, builders, get
       ruleText.textContent = JSON.stringify(shown.result.rule);
     }
     chip.hidden = !attached;
-    if (attached) chipLabel.title = `${CHIP_TEXT}: ${attached.label}`;
+    if (attached) {
+      chipLabel.textContent = attached.label;
+      chip.title = `${attached.label}. ${CHIP_NOTE}.`;
+    }
   }
 
   async function describe() {
@@ -201,7 +209,7 @@ export function createFaceRulePanel({ documentReference, announce, builders, get
     if (usedChatPath) setAgentAttachment(attached);
     else host().addToChat([attached]);
     render();
-    announce(`${CHIP_TEXT}.`);
+    announce(`${CHIP_NOTE}.`);
     return attached;
   }
 
