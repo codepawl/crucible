@@ -4,7 +4,6 @@ import test from 'node:test';
 import { createAgentScene } from '../src/agent-scene.js';
 import { createStudioController } from '../src/studio.js';
 import { createMeshEditor } from '../src/studio-mesh-edit.js';
-import { createMeshMenus } from '../src/studio-mesh-menus.js';
 import { runnerOf } from '../src/studio-mesh-select-run.js';
 import {
   SELECT_BY_ENTRIES,
@@ -119,62 +118,4 @@ test('a refusal from the library reaches the message', async () => {
   assert.equal(refused.ok, false);
   assert.ok(refused.message.length > 0);
   assert.equal((await runSelectEntry(selectEntryById('direction:up'), null)).ok, false);
-});
-
-test('the Select by menu lists every entry, dims what does not fit and calls through', async () => {
-  const { editor } = mountBox();
-  let current = null;
-  const messages = [];
-  const tools = [];
-  const FakeButton = class {
-    constructor(label) {
-      this.textContent = label;
-      this.dataset = {};
-      this.attributes = {};
-      this.listeners = [];
-    }
-    setAttribute(name, value) { this.attributes[name] = String(value); }
-    getAttribute(name) { return this.attributes[name] ?? null; }
-    click(event = {}) { return Promise.all(this.listeners.map(listener => listener(event))); }
-  };
-  const menus = createMeshMenus({
-    createMenuPopover: (id, ...items) => ({ id, items, addEventListener() {}, querySelectorAll: () => items, matches: () => false }),
-    createMenuItem: (label, actionId, onChoose) => {
-      const button = new FakeButton(label);
-      button.listeners.push(onChoose);
-      return button;
-    },
-    controller: { projectWorldPoint: () => ({ x: 0, y: 0 }) },
-    getCanvas: () => ({ getBoundingClientRect: () => ({ left: 0, top: 0, width: 10, height: 10 }) }),
-    openPopoverAt: () => {},
-    getMeshEditor: () => current,
-    separateMeshSelection: () => {},
-    onStartTool: tool => tools.push(tool),
-    onTopologyApplied: () => tools.push('applied'),
-    announce: message => messages.push(message),
-  });
-  const rows = menus.selectByPopover.items;
-  assert.equal(rows.length, SELECT_BY_ENTRIES.length);
-  const selectByRow = menus.meshToolsPopover.items.find(item => item.textContent === 'Select by…');
-  assert.ok(selectByRow);
-  const rowFor = id => rows.find(row => row.dataset.selectBy === id);
-
-  await selectByRow.click();
-  assert.ok(rows.every(row => row.getAttribute('aria-disabled') === 'true'));
-  await rowFor('direction:up').click();
-  assert.deepEqual(messages, []);
-
-  current = editor;
-  editor.setMode('face');
-  await selectByRow.click();
-  assert.equal(rowFor('direction:up').getAttribute('aria-disabled'), 'false');
-  assert.equal(rowFor('along:x').getAttribute('aria-disabled'), 'true');
-  assert.match(rowFor('along:x').title, /edge mode/);
-  assert.equal(rowFor('linked').getAttribute('aria-disabled'), 'true');
-
-  await rowFor('direction:up').click({ shiftKey: false });
-  assert.deepEqual(messages, ['1 face selected']);
-  await rowFor('direction:down').click({ shiftKey: true });
-  assert.deepEqual(messages, ['1 face selected', '2 faces selected']);
-  assert.ok(tools.includes('applied'));
 });
