@@ -110,6 +110,38 @@ test('a mesh with 260000 vertices is checked, one over the limit is refused with
   assert.throws(() => checkPrintability({ positions: tooMany, indices: whole.indices }), /got "1000001 vertices"; expected at most 1000000 vertices/);
 });
 
+test('a wall thinner than a micrometre still reads thin: the ray starts just inside the face', () => {
+  const result = checkPrintability(hollowBox(0.0005));
+  assert.ok(result.thinWalls.faces > 0);
+  assert.ok(result.thinWalls.minimum < 0.01, `minimum ${result.thinWalls.minimum}`);
+});
+
+test('two separate solids are oriented one by one: an inward second solid is not read inside out', () => {
+  const inwardBeside = geometryOf(boxParts([0, 0, 0], [10, 10, 10]), boxParts([20, 0, 0], [24, 10, 10], { inside: true }));
+  const result = checkPrintability(inwardBeside);
+  assert.equal(result.closed, true);
+  assert.equal(result.volumeCm3, 1.4);
+  assert.equal(result.thinWalls.minimum, 4);
+  assert.equal(result.overhang.faces, 0);
+  assert.equal(checkPrintability(hollowShell()).volumeCm3, 0.2213, 'a cavity inside a solid keeps its winding and takes volume away');
+});
+
+test('a closed shell with no inside is not printable', () => {
+  const corners = [[0, 0, 0], [10, 0, 0], [0, 10, 0]];
+  const flat = geometryOf({ corners, triangles: [[0, 1, 2], [0, 2, 1]] });
+  const result = checkPrintability(flat);
+  assert.equal(result.closed, true);
+  assert.equal(result.ok, false);
+  assert.ok(result.fails.includes('volume'));
+});
+
+test('an active morph target is part of the shape that is checked', () => {
+  const whole = cube();
+  const morphed = { ...whole, morphTargets: [{ positions: Float32Array.from(whole.positions) }], morphTargetValues: Float32Array.of(1) };
+  assert.deepEqual(checkPrintability(morphed).size, [20, 20, 20]);
+  assert.deepEqual(checkPrintability({ ...morphed, morphTargetValues: Float32Array.of(0) }).size, [10, 10, 10]);
+});
+
 test('a scaled node changes the thickness', () => {
   const unscaled = checkPrintability(hollowShell(), { minWall: 0.6 });
   const doubled = checkPrintability(hollowShell(), { minWall: 0.6 }, scaling(2));

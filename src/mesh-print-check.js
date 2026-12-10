@@ -7,7 +7,8 @@ const MAX_THIN_WALL_RAYS = 20_000;
 const MAX_TRIANGLES = 1_000_000;
 const MAX_VERTICES = 1_000_000;
 const WELD_STEP_PER_MILLIMETRE = 1e4;
-const RAY_NUDGE_MILLIMETRES = 1e-3;
+const MINIMUM_RAY_NUDGE_MILLIMETRES = 1e-5;
+const RAY_NUDGE_PER_DIAGONAL = 1e-6;
 const FLAT_CONTACT_MILLIMETRES = 1e-3;
 // Float32 positions and the ray nudge make a wall of exactly the limit read a few micrometres short.
 const WALL_TOLERANCE_MILLIMETRES = 5e-3;
@@ -39,6 +40,19 @@ export function resolvePrintOptions(options = {}) {
     throw invalidField('print.bed', bed, 'three millimetre sizes [width, depth, height], such as [220, 220, 250]');
   }
   return { minWall, maxOverhang, up, bed };
+}
+
+/** The rest positions with every morph target added at its current value, so the check sees the shape that is drawn. */
+function morphedPositions(geometry) {
+  const { morphTargets, morphTargetValues } = geometry;
+  if (!Array.isArray(morphTargets) || !morphTargetValues) return geometry.positions;
+  const morphed = Float32Array.from(geometry.positions);
+  morphTargets.forEach((target, index) => {
+    const weight = morphTargetValues[index] ?? 0;
+    if (weight === 0 || target.positions?.length !== morphed.length) return;
+    for (let offset = 0; offset < morphed.length; offset++) morphed[offset] += weight * target.positions[offset];
+  });
+  return morphed;
 }
 
 function resolveWorldMatrix(worldMatrix) {
@@ -156,13 +170,57 @@ function isWatertight(indices, areas, welded) {
   return directed.size > 0;
 }
 
-function signedVolume(positions, indices, origin) {
-  let sum = 0;
-  for (let face = 0; face < indices.length / 3; face++) {
-    const [first, second, third] = [0, 1, 2].map(corner => [0, 1, 2].map(axis => positions[indices[face * 3 + corner] * 3 + axis] - origin[axis]));
-    sum += first[0] * (second[1] * third[2] - second[2] * third[1]) - first[1] * (second[0] * third[2] - second[2] * third[0]) + first[2] * (second[0] * third[1] - second[1] * third[0]);
+function signedTetrahedronVolume(positions, indices, face) {
+  const [first, second, third] = [0, 1, 2].map(corner => [0, 1, 2].map(axis => positions[indices[face * 3 + corner] * 3 + axis]));
+  return (first[0] * (second[1] * third[2] - second[2] * third[1]) - first[1] * (second[0] * third[2] - second[2] * third[0]) + first[2] * (second[0] * third[1] - second[1] * third[0])) / 6;
+}
+
+function findRoot(parents, vertex) {
+  let root = vertex;
+  while (parents[root] !== root) root = parents[root];
+  while (parents[vertex] !== root) [parents[vertex], vertex] = [root, parents[vertex]];
+  return root;
+}
+
+/**
+ * Faces are grouped into separate solids by shared vertices. A solid wound inward is turned around (orientation -1), except a
+ * hollow: an inward solid inside the bounds of an outward one is a cavity and keeps its winding.
+ * Returns the orientation of each face and the volume of the material, in cubic millimetres.
+ */
+function solidOrientations(positions, indices, areas, welded) {
+  const parents = Uint32Array.from({ length: welded.count }, (_, vertex) => vertex);
+  const faceCount = indices.length / 3;
+  for (let face = 0; face < faceCount; face++) {
+    const first = findRoot(parents, welded.ids[indices[face * 3]]);
+    parents[findRoot(parents, welded.ids[indices[face * 3 + 1]])] = first;
+    parents[findRoot(parents, welded.ids[indices[face * 3 + 2]])] = first;
   }
-  return sum / 6;
+  const solids = new Map();
+  const solidOf = new Int32Array(faceCount).fill(-1);
+  for (let face = 0; face < faceCount; face++) {
+    if (areas[face] <= MINIMUM_AREA_SQUARE_MILLIMETRES) continue;
+    const root = findRoot(parents, welded.ids[indices[face * 3]]);
+    if (!solids.has(root)) solids.set(root, { volume: 0, low: [Infinity, Infinity, Infinity], high: [-Infinity, -Infinity, -Infinity] });
+    const solid = solids.get(root);
+    solid.volume += signedTetrahedronVolume(positions, indices, face);
+    for (let corner = 0; corner < 3; corner++) {
+      for (let axis = 0; axis < 3; axis++) {
+        const value = positions[indices[face * 3 + corner] * 3 + axis];
+        solid.low[axis] = Math.min(solid.low[axis], value);
+        solid.high[axis] = Math.max(solid.high[axis], value);
+      }
+    }
+    solidOf[face] = root;
+  }
+  const outward = [...solids.values()].filter(solid => solid.volume >= 0);
+  const holds = (outer, inner) => [0, 1, 2].every(axis => outer.low[axis] <= inner.low[axis] && inner.high[axis] <= outer.high[axis]);
+  let volume = 0;
+  for (const solid of solids.values()) {
+    solid.orientation = solid.volume < 0 && !outward.some(outer => holds(outer, solid)) ? -1 : 1;
+    volume += solid.orientation * solid.volume;
+  }
+  const orientation = Int8Array.from(solidOf, root => (root < 0 ? 1 : solids.get(root).orientation));
+  return { orientation, volume };
 }
 
 function faceCentre(positions, indices, face) {
@@ -180,7 +238,7 @@ function bedAxes(upAxis) {
   return [...[0, 1, 2].filter(axis => axis !== upAxis), upAxis];
 }
 
-function overhangOf({ positions, indices, normals, areas, upVector, maxOverhang, flip, origin }) {
+function overhangOf({ positions, indices, normals, areas, upVector, maxOverhang, orientation, origin }) {
   const limit = Math.sin(maxOverhang * Math.PI / 180);
   const height = vertex => positions[vertex * 3] * upVector[0] + positions[vertex * 3 + 1] * upVector[1] + positions[vertex * 3 + 2] * upVector[2];
   let lowest = Infinity;
@@ -190,7 +248,7 @@ function overhangOf({ positions, indices, normals, areas, upVector, maxOverhang,
   let overhangArea = 0;
   for (let face = 0; face < areas.length; face++) {
     totalArea += areas[face];
-    const downward = -flip * (normals[face * 3] * upVector[0] + normals[face * 3 + 1] * upVector[1] + normals[face * 3 + 2] * upVector[2]);
+    const downward = -orientation[face] * (normals[face * 3] * upVector[0] + normals[face * 3 + 1] * upVector[1] + normals[face * 3 + 2] * upVector[2]);
     if (areas[face] <= MINIMUM_AREA_SQUARE_MILLIMETRES || downward <= limit + 1e-9) continue;
     const resting = [0, 1, 2].every(corner => height(indices[face * 3 + corner]) - lowest <= FLAT_CONTACT_MILLIMETRES);
     if (resting) continue;
@@ -207,7 +265,9 @@ function overhangOf({ positions, indices, normals, areas, upVector, maxOverhang,
   };
 }
 
-function thinWallsOf({ positions, indices, normals, areas, minWall, flip, diagonal, origin }) {
+// The ray starts just inside the face; a larger step could start beyond a thin wall and read it as thick.
+function thinWallsOf({ positions, indices, normals, areas, minWall, orientation, diagonal, origin }) {
+  const nudge = Math.max(MINIMUM_RAY_NUDGE_MILLIMETRES, diagonal * RAY_NUDGE_PER_DIAGONAL);
   const solid = [];
   for (let face = 0; face < areas.length; face++) {
     if (areas[face] > MINIMUM_AREA_SQUARE_MILLIMETRES) solid.push(face);
@@ -218,10 +278,10 @@ function thinWallsOf({ positions, indices, normals, areas, minWall, flip, diagon
   try {
     for (let position = 0; position < solid.length; position += stride) {
       const face = solid[position];
-      const inward = [0, 1, 2].map(axis => -flip * normals[face * 3 + axis]);
-      const origin = faceCentre(positions, indices, face).map((value, axis) => value + inward[axis] * RAY_NUDGE_MILLIMETRES);
+      const inward = [0, 1, 2].map(axis => -orientation[face] * normals[face * 3 + axis]);
+      const origin = faceCentre(positions, indices, face).map((value, axis) => value + inward[axis] * nudge);
       const hit = index.firstHit(origin, inward, diagonal);
-      if (hit) measured.push({ face, thickness: hit.distance + RAY_NUDGE_MILLIMETRES });
+      if (hit) measured.push({ face, thickness: hit.distance + nudge });
     }
   } finally {
     index.dispose();
@@ -249,27 +309,28 @@ function thinWallsOf({ positions, indices, normals, areas, minWall, flip, diagon
 export function checkPrintability(geometry, options = {}, worldMatrix = IDENTITY_MATRIX) {
   const { minWall, maxOverhang, up, bed } = resolvePrintOptions(options);
   validateGeometry(geometry);
-  const { positions, origin } = toMillimetres(geometry.positions, resolveWorldMatrix(worldMatrix));
+  const { positions, origin } = toMillimetres(morphedPositions(geometry), resolveWorldMatrix(worldMatrix));
   const indices = geometry.indices;
   const { low, high } = boundsOf(positions);
   const size = high.map((value, axis) => value - low[axis]);
   const diagonal = Math.hypot(...size);
   const { normals, areas } = triangleFrames(positions, indices);
-  const closed = isWatertight(indices, areas, weldedVertexIds(positions));
-  const volume = signedVolume(positions, indices, low);
-  const flip = volume < 0 ? -1 : 1;
+  const welded = weldedVertexIds(positions);
+  const closed = isWatertight(indices, areas, welded);
+  const { orientation, volume } = solidOrientations(positions, indices, areas, welded);
+  const hasVolume = Math.abs(volume) > 1e-9 * diagonal ** 3;
   const upAxis = AXIS_OF[up.slice(-1)];
   const upVector = [0, 0, 0];
   upVector[upAxis] = up.startsWith('-') ? -1 : 1;
-  const thinWalls = thinWallsOf({ positions, indices, normals, areas, minWall, flip, diagonal, origin });
-  const overhang = overhangOf({ positions, indices, normals, areas, upVector, maxOverhang, flip, origin });
+  const thinWalls = thinWallsOf({ positions, indices, normals, areas, minWall, orientation, diagonal, origin });
+  const overhang = overhangOf({ positions, indices, normals, areas, upVector, maxOverhang, orientation, origin });
   const fitsBed = bed === undefined ? undefined : bedAxes(upAxis).every((axis, position) => size[axis] <= bed[position] + 1e-6);
-  const fails = [!closed && 'closed', thinWalls.result.faces > 0 && 'thinWalls', overhang.faces > 0 && 'overhang', fitsBed === false && 'bed'].filter(Boolean);
+  const fails = [!closed && 'closed', closed && !hasVolume && 'volume', thinWalls.result.faces > 0 && 'thinWalls', overhang.faces > 0 && 'overhang', fitsBed === false && 'bed'].filter(Boolean);
   return {
     ok: fails.length === 0,
     fails,
     closed,
-    volumeCm3: round(Math.abs(volume) / 1000, 4),
+    volumeCm3: round(volume / 1000, 4),
     size: roundedPoint(size),
     up,
     thinWalls: thinWalls.result,

@@ -725,7 +725,7 @@ yet.
   "fitsBed": true } }
 ```
 
-`ok` is false when the mesh is open, a wall is thinner than `minWall` (a wall exactly at the limit passes), a face overhangs more than `maxOverhang` or the model does not fit `bed`; `fails` lists which of `closed`, `thinWalls`, `overhang` and `bed` failed. Most shapes with a curved or bevelled underside need supports, so a sphere or a bevelled box fails on `overhang` alone. Without `print` the result is what it was before.
+`ok` is false when the mesh is open, a wall is thinner than `minWall` (a wall exactly at the limit passes), a face overhangs more than `maxOverhang` or the model does not fit `bed`; `fails` lists which of `closed`, `volume` (a closed but flat shell with no inside), `thinWalls`, `overhang` and `bed` failed. Separate solids in one mesh are each turned outward when wound inward; an inward solid inside the bounds of another is a cavity. Morph targets count at their current values. Most shapes with a curved or bevelled underside need supports, so a sphere or a bevelled box fails on `overhang` alone. Without `print` the result is what it was before.
 
 | Field | Meaning |
 | --- | --- |
@@ -734,7 +734,7 @@ yet.
 | `print.up` {since 0.28.0} | The scene axis that points away from the bed: `x`, `y`, `z` or the same with a minus (default `y`, the recipe's up axis). The bed is the plane under the lowest point. |
 | `print.bed` {since 0.28.0} | `[width, depth, height]` in millimetres. Width and depth run along the two axes across the bed in recipe order, height along `up`. Adds `fitsBed`. |
 
-`closed` is true when every edge joins exactly two faces and those two faces cross the edge in opposite directions, so the surface has an inside. `size` is in recipe axes. `thinWalls.samples` and `overhang.samples` list at most 8 faces each, the thinnest walls and the largest overhangs. Walls are measured on at most 20000 evenly spaced faces; a bigger mesh adds `sampled: true`, and the same mesh always gives the same answer, though a sampled check can miss a small thin region. When several nodes draw one geometry the block is measured on the first one: `node` names it and `sharedBy` says how many draw the geometry. `scene_capabilities print` lists the fields.
+`closed` is true when every edge joins exactly two faces and those two faces cross the edge in opposite directions, so the surface has an inside. `size` is in recipe axes. `thinWalls.samples` and `overhang.samples` list at most 8 triangles each (`face` is a triangle number), the thinnest walls and the largest overhangs. Walls are measured on at most 20000 evenly spaced faces; a bigger mesh adds `sampled: true`, and the same mesh always gives the same answer, though a sampled check can miss a small thin region. When several nodes draw one geometry the block is measured on the first one: `node` names it and `sharedBy` says how many draw the geometry. `scene_capabilities print` lists the fields.
 
 ## Measured speed
 
