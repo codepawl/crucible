@@ -59,7 +59,7 @@ test('a flat low plane under a bumpy high plane gets a non-flat normal map bound
   assert.equal(material.normalMap.colorSpace, 'linear');
   assert.equal(material.normalMap.image.width, 32);
   assert.ok(hasNonFlatPixel(material.normalMap.image));
-  assert.deepEqual({ ...material.bakedDetail, milliseconds: 0 }, { from: 'high', maps: ['normal'], resolution: 32, hitTexels: material.bakedDetail.hitTexels, milliseconds: 0 });
+  assert.deepEqual({ ...material.bakedDetail, milliseconds: 0 }, { from: 'high', maps: ['normal'], resolution: 32, hitTexels: material.bakedDetail.hitTexels, coveredTexels: material.bakedDetail.coveredTexels, milliseconds: 0 });
   assert.ok(material.bakedDetail.hitTexels > 0);
   assert.equal(scene.parts.find(part => part.name === 'high').material.normalMap, undefined);
 });
