@@ -33,6 +33,7 @@ function mirrored(stroke, axisIndexes) {
  * The strokes a stored stroke is replayed as: itself first, then one mirrored copy for every non-empty combination of its
  * symmetry axes (["x"] gives 2 strokes, ["x", "z"] gives 4, all three give 8), in a fixed order. A stroke without
  * symmetry gives `[stroke]` itself. Mirroring negates the coordinate on each chosen axis, so the mirror plane is 0 in the part's space.
+ * A copy whose points equal an earlier copy's is left out, so a stroke that lies on a mirror plane is not drawn twice.
  */
 export function expandSymmetry(stroke) {
   const axes = stroke.symmetry;
@@ -40,8 +41,13 @@ export function expandSymmetry(stroke) {
   const indexes = axes.map(axis => PAINT_SYMMETRY_AXES.indexOf(axis));
   const { symmetry: _symmetry, ...original } = stroke;
   const copies = [original];
+  const seenPoints = new Set([JSON.stringify(original.points)]);
   for (let mask = 1; mask < 2 ** indexes.length; mask++) {
-    copies.push(mirrored(stroke, indexes.filter((_, position) => mask & (1 << position))));
+    const copy = mirrored(stroke, indexes.filter((_, position) => mask & (1 << position)));
+    const key = JSON.stringify(copy.points);
+    if (seenPoints.has(key)) continue;
+    seenPoints.add(key);
+    copies.push(copy);
   }
   return copies;
 }

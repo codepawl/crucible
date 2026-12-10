@@ -83,7 +83,8 @@ test('x and z together paint four places and one stored stroke stays one stroke'
   assert.deepEqual(pixel(image, 4, 4).slice(3), [0]);
   assert.equal(expandSymmetry(stroke).length, 4);
   assert.deepEqual(stroke.symmetry, ['z', 'x']);
-  assert.equal(expandSymmetry({ ...stroke, symmetry: ['x', 'y', 'z'] }).length, 8);
+  assert.equal(expandSymmetry({ ...stroke, points: [[-0.5, 0.2, -0.5]], symmetry: ['x', 'y', 'z'] }).length, 8);
+  assert.equal(expandSymmetry({ ...stroke, symmetry: ['x', 'y', 'z'] }).length, 4);
 });
 
 test('the paint node mirrors a symmetric stroke the same way', () => {
@@ -116,7 +117,14 @@ test('boundary errors say what to pass', () => {
   assert.throws(() => flattenPaintStrokes(QUAD, [stroke], { ...options, base: 'red' }), /hex colour/);
   assert.throws(() => flattenPaintStrokes({ positions: QUAD.positions }, [stroke], options), /no UVs|uvs/);
   assert.throws(() => flattenPaintStrokes(QUAD, 'no', options), /list of 0 to 64/);
-  const many = Array.from({ length: 64 }, () => ({ ...stroke, symmetry: ['x', 'y', 'z'] }));
+  const many = Array.from({ length: 64 }, () => ({ ...stroke, points: [[0.5, 0.2, 0.5]], symmetry: ['x', 'y', 'z'] }));
   assert.throws(() => flattenPaintStrokes(QUAD, many, { width: 1024, height: 1024 }), /Use a smaller image/);
   assert.deepEqual(pixel(flattenPaintStrokes(QUAD, [], options), 0, 0), [0, 0, 0, 0]);
+});
+
+test('a stroke lying on the mirror plane is drawn once', () => {
+  const onPlane = { points: [[0, 0.5, 0.25], [0, 0.5, 0.75]], radius: 0.1, strength: 0.5, symmetry: ['x'] };
+  assert.equal(expandSymmetry(onPlane).length, 1);
+  const onTwoPlanes = { ...onPlane, points: [[0, 0.5, 0]], symmetry: ['x', 'y', 'z'] };
+  assert.equal(expandSymmetry(onTwoPlanes).length, 2);
 });
