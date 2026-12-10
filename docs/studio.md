@@ -260,8 +260,15 @@ Select a light in the Scene list and the World tab lists what the agent can set 
 
 A field that a motion track or driver animates is locked, shown in the muted color and marked with a keyframe diamond named "Animated by a track": edit its keyframes instead. Each of the three rows has a key diamond in its heading, filled when the object has a key on that property at the playhead: a click puts one there from the pose shown, or removes it. A keyed object's Position, Rotation and Scale are editable with Auto-key on, where an edit writes the key at the playhead, and locked with it off. When an agent changes the scene file, Studio reloads it and the controls show the new values. Not shown yet: a light's `ies` profile, `affects` links and `lines`. In code, `controller.updateSceneLight(key, patch, { recordUndo })`, `controller.updateSceneCamera(patch)` and `controller.describeSceneObject(key)` do the same, and the rows come from the table in `src/studio-properties.js`, so a later area adds rows and no panel code.
 
-## Selecting several objects
+## Local view
 
+Work inside a crowded scene by looking at only what you picked. It is in the View menu and only changes what the viewport shows.
+
+**Local view** (`/`) shows the selected parts and everything under them, frames them and puts a bar at the top of the viewport: "Local view: 2 parts" with an **Exit local view** button. Press `/` again, or the button, to leave: every part is shown as before and the camera is back where it was. Clicks, box select and Select all only reach the parts in the view. A part you add while it is on joins it. A part you had hidden stays hidden afterwards. A part hidden by the view draws nothing in any shading mode (Wireframe edges included) and is skipped by snapping. Select a hidden part in the Scene list and it joins the view. Loading another scene leaves local view.
+
+It is not in the scene: it adds no history step, does not mark the scene as changed, and Save and Export write the whole scene. It resets when you reload the page.
+
+## Selecting several objects
 Click an object to select it. Shift+click (or Ctrl or Command+click) adds an object to the selection, or takes it out if it is already in; the one you added last is the **active** object. A click on empty space clears the selection, and Shift+click on empty space leaves it alone. Select all (A) takes every visible object, Select none (Alt+A) clears the selection and Invert (Ctrl+I) swaps selected and not selected.
 
 Every selected object has a thin outline with nothing round it: the active object 2 px in the accent colour, the others 1 px in a deeper shade of it (`--studio-selection-others`), so the two read apart by colour. Hovering over an unselected object in Object mode draws a lighter 1 px hover silhouette around it until the pointer leaves or presses down. In the Scene list every selected row is tinted, the active one more strongly (it also carries `aria-current`); a click on a row selects only that node, and Shift or Ctrl or Command+click on a row adds it or takes it out, as in the viewport. Where the shape outline cannot draw (no WebGL2, or part of the selection is behind the camera) Studio outlines the active node and at most 11 of the others by their convex hull, because each hull costs a pass over its vertices. A selection too dense for the shape outline (past 8,000 triangles) is drawn by the mask at the 1 px of the others, and the active object is drawn over it at 2 px: from its own shape when it alone fits the 8,000 triangles, else from a second mask of its own, so a dense imported model gets its true silhouette and not a hull across its holes. Only when that second mask cannot draw (no WebGL2) is the active object marked by its hull. One dense object selected alone is the mask at 2 px. Delete removes every selected object (with what hangs below it) and Duplicate, Copy and Paste copy every selected object, each as one undo step: the copies are selected and the copy of the active object is active, and the copy of an object whose parent is copied too hangs from the parent's copy in the same place relative to it. Move, rotate, scale, hide, reset transforms, shape settings (when every selected object shares the same basic shape type), material assignment and the Object and Material panels act on all selected objects as one undo step, with differing values marked as **Mixed** and shared values shown directly; editing a field writes it across the selection while keeping untouched axes on each object intact. The Properties head says how many are selected; the viewport readout and keyframes still follow the active object, and Tab edits the mesh of the active object.
@@ -329,6 +336,7 @@ The bars over the viewport can be moved. Each has a grip of three dots at its ed
 | Shift+V, K | In edit mode: slide selected vertices or edges (or press G twice while moving), or draw a knife cut (Z flips cut-through, click or Enter confirms, Esc cancels) |
 | Shift+E, Shift+N | In edit mode: toggle full crease on selected edges, or recalculate normals outside |
 | Alt+Z | See through the surface |
+| / | Local view of the selection on or off (see Local view) |
 | Z, Shift+Z | **Z** opens the shading pie at the pointer: press 1 to 4 or click a mode, Esc or a press elsewhere closes it. **Shift+Z** turns Wireframe on, and again goes back to the mode before it |
 | Shift+Alt+Z, Alt+T | Show or hide the grid, show or hide the tool strip |
 | H, Alt+H | Hide the selection, show everything that is hidden |
@@ -392,6 +400,7 @@ The last menu of the top bar, **Help**, has four rows, each with an icon.
 | Show or hide Properties | N | Ctrl+A | Shift+F5 |
 | Apply transforms | Ctrl+A | Ctrl+Alt+A | Ctrl+A |
 | See through the surface | Alt+Z | Alt+Z | Alt+Z |
+| Local view of the selection | / | / | / |
 | Shading pie, Wireframe on or off | Z, Shift+Z | Z, Shift+Z | Z, Shift+Z |
 | Back view, Left view | Shift+1, Shift+3 | Shift+1, Shift+3 | Shift+1, Shift+3 |
 | Show or hide the grid, the tool strip | Shift+Alt+Z, Alt+T | Shift+Alt+Z, Alt+T | Shift+Alt+Z, Alt+T |

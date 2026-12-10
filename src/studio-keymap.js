@@ -64,6 +64,7 @@ export const DEFAULT_KEYMAP_ACTIONS = Object.freeze([
   // Z is the shading pie, Shift+Z flips Wireframe, Shift+Alt+Z the grid. Alt+Z keeps See through.
   action('view.shadingMenu', 'Choose the shading', 'View', 'normal', binding('z', { shift: false })),
   action('view.wireframe', 'Wireframe on or off', 'View', 'normal', binding('z', { shift: true })),
+  action('view.localView', 'Local view of the selection', 'View', 'normal', binding('/')),
   action('view.grid', 'Show or hide the grid', 'View', 'normal', { code: 'KeyZ', alt: true, shift: true }),
   action('view.toolStrip', 'Show or hide the tool strip', 'View', 'normal', { code: 'KeyT', alt: true }),
   action('animate.keyframe', 'Insert a keyframe', 'Animate', 'normal', binding('i'), binding('k')),

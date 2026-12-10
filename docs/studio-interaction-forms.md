@@ -65,6 +65,7 @@ Pick the form by how a person reaches the feature:
 | Navigation gizmo | setting | `src/studio.js:1188`, `src/studio.js:2056` | A stored choice made once in Settings, not a state a person flips while working. |
 | Grid | toggle | `toggle:grid`, `src/studio.js:1976`, `src/studio.js:1505` | A state every tool obeys. The rail button, the View menu item and a Settings row show the same state. |
 | Mesh overlays: face orientation, normals, mesh statistics, seams and sharp edges | toggle | View menu entries, `src/studio-mesh-overlays.js` | Four states a person leaves on while checking a model, like the grid: each is a View menu toggle, off by default and kept in the browser. |
+| Local view | toggle | View menu entry and `/`, `src/studio-local-view.js` | A view state a person turns on while working: it shows only the selected parts and frames them, and a bar at the top of the viewport names it and takes it off. It never enters the scene, the history or a saved file. |
 | Statistics readout | setting | `src/studio.js:1189`, `src/studio.js:2064` | The camera and size readout is a stored choice in Settings. |
 | Show or hide the panels | toggle | `toggle:toggleDocks`, `src/studio.js:1975`, `src/studio-keymap.js:48` | A state of the layout. The rail button and the N key flip the same state. |
 | Export workspace | mode | the Export tab, `src/studio.js`, `src/studio-export.js` | One action per export. The scene is read-only and navigation is off there, because the viewport shows exactly the saved shot. |

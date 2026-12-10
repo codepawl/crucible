@@ -421,6 +421,8 @@ The manual rows above keep one line for a whole page. This section lists each fe
 | Vertex and edge rules for edits | done | library; agent (`verts`, `edges` of `translate` and `transform_selection`) | `vertices`, `all`, `valence` and `inside` for vertices; any edge rule for edges. | [mesh-select-rules](../tests/mesh-select-rules.test.js), [guide](mesh.md#selection-and-edits) | |
 | Select by distance along a surface, by colour or by UV region | missing | | No rule picks by walking distance, by a colour or by a UV region. | | #3873 |
 | Hand a picked selection to the agent | missing | | A selection made in Studio is not given to the agent as a rule. | | #3873 |
+| Local view | partial | Studio | View menu or `/` shows only the selected parts and their children, frames them, shows "Local view: N parts" with an exit button, and puts the camera back on exit. Picking, box select and select all skip the parts outside it. View state only: the recipe, history and saved files are untouched. Hidden parts draw nothing in every shading mode, including Wireframe edges, and snapping skips them. Selecting a hidden part in the Scene list takes it into the view. The Scene list rows are not dimmed. | [studio-local-view](../tests/studio-local-view.test.js), [source](../src/studio-local-view-state.js) | #3873 |
+| Clip the view to a box | missing | Studio | Studio has no clip box. The clip planes of the renderer exist, but turning them on from the viewport did not show the cut in a headless run, so the command is not shipped yet. | | #3873 |
 
 ### Cloth, bodies and forces
 
