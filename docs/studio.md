@@ -102,6 +102,19 @@ The Print check tab says whether the selected mesh can be printed as it stands. 
 
 The Mesh problems tab shows where the selected mesh is broken. It lists one row per kind of problem the mesh check finds, such as edges shared by three or more faces, open edges, flipped faces, faces with no area and loose vertices, each with its count. A mesh with none shows one line saying so. Click a row to enter Edit mode on the mesh and select the faces of that problem (the vertices, for loose vertices), so the highlight shows where it is; it is the same selection as the `{ "problem": code }` rule in [Select by problem](mesh.md#select-by-problem). A problem that only reports a sample, such as thin walls, shows its count as plain text because a selection would miss some of it. The check runs while the tab is open, a moment after the mesh stops changing, so an edit or an undo refreshes the list and a large mesh never holds up a selection change. The tab is in Build only.
 
+## Check a mesh in the viewport
+
+Four View menu toggles draw what a person needs to see before export on the selected mesh. All are off by default and kept in the browser.
+
+- **Face orientation** tints a face green when its front is outside and red when its front is inside, so a flipped face or an inside-out part shows at once, also from outside. A face is inside when its part has negative volume or its winding disagrees with its neighbours.
+- **Normals** draws a line from the centre of each face along its normal. **Normal length** in the View menu cycles short, medium and long: 4, 8 and 16 percent of the mesh's bounding diagonal, never shorter than 10 pixels on screen.
+- **Mesh statistics** shows vertices, edges and faces (triangles, quads, other) for the object and, in Edit mode, for the selection, then the problem counts of the mesh check with a check or warning icon.
+- **Seams and sharp edges** draws marked edges in two colours, with a legend line in the readout. Sharp includes the edges where shading is split, which is how a flat shaded mesh reads. When every edge is sharp the overlay draws none of them and the readout says "Sharp: all edges (flat shaded)".
+
+The overlays are drawn over the picture and do not hide behind other parts. They draw only faces whose outer side faces the camera, and an edge only when one of its faces does or it lies on the border of the mesh.
+
+The overlays draw at most 2,500 faces, 2,500 normals and 6,000 marked edges per kind. Past that they draw a sample (inward faces first) and the readout says how many of how many. The polygon mesh, face orientation and the problem check wait for the mesh to rest for 150 ms and run outside the frame, so a drag in Edit mode hides the geometry overlays until it stops.
+
 ## Scene unit
 
 The Scene unit row in the Render tab sets `output.units` (metres, centimetres, millimetres, feet or inches) as one undo step. Size readouts, drag labels, number fields, Measure and the Print check then use it. Auto (the first choice) removes the scene's unit, so it follows the unit in Settings; the row names it, for example Auto (cm).
