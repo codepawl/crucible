@@ -130,7 +130,7 @@ function distanceToSegment(point, start, end) {
   return Math.hypot(offset[0] - share * along[0], offset[1] - share * along[1], offset[2] - share * along[2]);
 }
 
-function strokeCoverage(stroke, point) {
+export function strokeCoverage(stroke, point) {
   const { points } = stroke;
   let distance = distanceToSegment(point, points[0], points[0]);
   for (let index = 0; index + 1 < points.length; index++) {

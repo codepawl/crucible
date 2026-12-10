@@ -82,8 +82,9 @@ export function nameEditTarget(operations, recipeBefore) {
   return leading?.type === 'set-material' ? String(leading.id) : '';
 }
 
-// A material edit whose pattern holds a paint node is a texture paint stroke, however it was made.
+// A mesh edit that is a vertex_color brush is a vertex paint stroke; a material edit whose pattern holds a paint node is a texture one.
 function isPaintStrokeOperation(operation) {
+  if (operation.type === 'edit-mesh') return (operation.edits ?? []).some(edit => edit.op === 'vertex_color' && edit.brush !== undefined);
   const isMaterialEdit = operation.type === 'set-material' || operation.type === 'add-material';
   return isMaterialEdit && JSON.stringify(operation.pattern ?? operation.material?.pattern ?? null).includes('"paint":{');
 }

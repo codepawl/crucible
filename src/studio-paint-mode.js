@@ -9,6 +9,16 @@ import { bakePaintMap, readPaintSettings } from './paint-map.js';
 import { hexToLinearRgb } from './studio-controller.js';
 import { planOwnMesh } from './studio-own-mesh.js';
 import { attachViewportPaint, createViewportPaint, paintStrokesOf } from './studio-paint-strokes.js';
+import { planWhiteTint, vertexColorNote, vertexStrokeCount } from './studio-vertex-paint-strokes.js';
+
+export const PAINT_TARGETS = Object.freeze([
+  Object.freeze({ id: 'texture', label: 'Texture' }),
+  Object.freeze({ id: 'vertex', label: 'Vertex colors' }),
+]);
+
+function strokeCountOf(recipe, nodeId) {
+  return paintStrokesOf(recipe, nodeId).length + vertexStrokeCount(recipe, nodeId);
+}
 import { registerStudioStyle } from './studio-registry.js';
 
 const PAINT_STYLE_ID = 'crucible-studio-paint-styles';
@@ -436,6 +446,7 @@ export function createPaintModePanel({ documentReference, controller, announce =
     blendMode: 'mix',
     textureChannel: 'color',
     textureTool: 'brush',
+    paintTarget: 'texture',
     textureBuffers: new Map(),
     textureStrokes: new Map(),
   };
@@ -449,11 +460,11 @@ export function createPaintModePanel({ documentReference, controller, announce =
   let strokeToast = null;
   function announceStroke(message, savedStrokeNodeId) {
     announce(message);
-    strokeToast = savedStrokeNodeId ? { nodeId: savedStrokeNodeId, count: paintStrokesOf(controller.exportRecipe(), savedStrokeNodeId).length } : null;
+    strokeToast = savedStrokeNodeId ? { nodeId: savedStrokeNodeId, count: strokeCountOf(controller.exportRecipe(), savedStrokeNodeId) } : null;
   }
   function clearStaleStrokeToast() {
     if (!strokeToast) return;
-    if (paintStrokesOf(controller.exportRecipe(), strokeToast.nodeId).length === strokeToast.count) return;
+    if (strokeCountOf(controller.exportRecipe(), strokeToast.nodeId) === strokeToast.count) return;
     announce('');
     strokeToast = null;
   }
@@ -461,7 +472,8 @@ export function createPaintModePanel({ documentReference, controller, announce =
     controller,
     announce: announceStroke,
     getBrush: () => state,
-    isEnabled: () => state.mode === 'texture' && state.textureTool === 'brush' && state.textureChannel === 'color' && currentTarget !== null && !element.closest?.('[hidden]'),
+    getTarget: () => state.paintTarget,
+    isEnabled: () => state.mode === 'texture' && (state.paintTarget === 'vertex' || (state.textureTool === 'brush' && state.textureChannel === 'color')) && currentTarget !== null && !element.closest?.('[hidden]'),
   });
 
   // The viewport is outside this panel, so it is looked up once the panel sits in the page.
@@ -938,6 +950,10 @@ export function createPaintModePanel({ documentReference, controller, announce =
   // The radius and strength readouts above show exactly what a stroke stores; the falloff sets its hardness.
   const storedBrushNote = createElement(documentReference, 'div', { className: 'crucible-studio-paint-label', dataset: { paintStored: 'brush' } });
   function showStoredBrush() {
+    if (state.paintTarget === 'vertex') {
+      storedBrushNote.textContent = 'Drag on the object to blend the brush color into the vertices under the brush.';
+      return;
+    }
     storedBrushNote.textContent = state.textureChannel === 'color'
       ? 'Drag on the object to paint a stroke into its material.'
       : 'Dragging on the object paints Base Color. Switch the channel to Base Color to paint it.';
@@ -1088,18 +1104,82 @@ export function createPaintModePanel({ documentReference, controller, announce =
   });
   aiEdgeWearBtn.addEventListener('click', () => askPaintAi('Paint realistic edge wear and weathering onto the active texture channel', `Channel: ${state.textureChannel}, Strokes: ${activeStrokesList().length}`));
 
+  // Where a stroke goes: into the material's texture, or onto the vertices of the mesh (no UVs needed).
+  const targetButtons = new Map();
+  const targetRow = createElement(
+    documentReference,
+    'div',
+    { className: 'crucible-studio-paint-actions', attributes: { role: 'group', 'aria-label': 'Paint onto' } },
+    ...PAINT_TARGETS.map(target => {
+      const button = createElement(documentReference, 'button', {
+        type: 'button',
+        className: 'crucible-studio-paint-btn',
+        textContent: target.label,
+        dataset: { paintTarget: target.id },
+        attributes: { 'aria-pressed': target.id === state.paintTarget ? 'true' : 'false' },
+      });
+      button.addEventListener('click', () => setPaintTarget(target.id));
+      targetButtons.set(target.id, button);
+      return button;
+    }),
+  );
+
+  const tintNote = createElement(documentReference, 'div', { className: 'crucible-studio-paint-label', dataset: { paintNote: 'vertex-tint' } });
+  const whiteTintBtn = createElement(documentReference, 'button', {
+    type: 'button',
+    className: 'crucible-studio-paint-btn',
+    textContent: 'Set tint to white',
+    dataset: { paintAction: 'white-tint' },
+  });
+  whiteTintBtn.addEventListener('click', () => {
+    if (!currentTarget) return;
+    const operations = planWhiteTint(controller.exportRecipe(), currentTarget.nodeId);
+    if (operations.length === 0) return;
+    controller.applyImportOperations(operations, { detail: { kind: 'material', nodeId: currentTarget.nodeId } });
+    announce('Set the material tint to white');
+    sync();
+  });
+  const tintBlock = createElement(documentReference, 'div', { className: 'crucible-studio-paint-sections', hidden: true }, tintNote, createElement(documentReference, 'div', { className: 'crucible-studio-paint-actions' }, whiteTintBtn));
+
+  const textureOnly = createElement(
+    documentReference,
+    'div',
+    { className: 'crucible-studio-paint-sections' },
+    createElement(documentReference, 'div', { className: 'crucible-studio-paint-row' }, createElement(documentReference, 'span', { className: 'crucible-studio-paint-label', textContent: 'Channel' }), channelSelect),
+    texToolRow,
+    texCanvas,
+    createElement(documentReference, 'div', { className: 'crucible-studio-paint-actions' }, bakeMapBtn, exportPngBtn),
+    createElement(documentReference, 'div', { className: 'crucible-studio-paint-actions' }, aiEdgeWearBtn),
+  );
+
   const textureSection = createElement(
     documentReference,
     'div',
     { className: 'crucible-studio-paint-card', hidden: true },
     createElement(documentReference, 'div', { className: 'crucible-studio-paint-heading' }, createIcon(documentReference, 'material'), createElement(documentReference, 'span', { textContent: 'Texture Paint' })),
-    createElement(documentReference, 'div', { className: 'crucible-studio-paint-row' }, createElement(documentReference, 'span', { className: 'crucible-studio-paint-label', textContent: 'Channel' }), channelSelect),
-    texToolRow,
+    targetRow,
     storedBrushNote,
-    texCanvas,
-    createElement(documentReference, 'div', { className: 'crucible-studio-paint-actions' }, bakeMapBtn, exportPngBtn),
-    createElement(documentReference, 'div', { className: 'crucible-studio-paint-actions' }, aiEdgeWearBtn),
+    tintBlock,
+    textureOnly,
   );
+
+  function setPaintTarget(nextTarget) {
+    if (!PAINT_TARGETS.some(target => target.id === nextTarget)) {
+      throw new RangeError(`Unknown paint target "${String(nextTarget)}".`);
+    }
+    state.paintTarget = nextTarget;
+    viewportPaint.cancel();
+    for (const [id, button] of targetButtons) button.setAttribute('aria-pressed', id === nextTarget ? 'true' : 'false');
+    textureOnly.hidden = nextTarget === 'vertex';
+    showStoredBrush();
+    showTintNote();
+  }
+
+  function showTintNote() {
+    const note = state.paintTarget === 'vertex' && currentTarget ? vertexColorNote(controller.exportRecipe(), currentTarget.nodeId) : null;
+    tintBlock.hidden = note === null;
+    tintNote.textContent = note ?? '';
+  }
 
   function setMode(nextMode) {
     if (!PAINT_MODES.some(entry => entry.id === nextMode)) {
@@ -1154,6 +1234,7 @@ export function createPaintModePanel({ documentReference, controller, announce =
     drawWeightHeatmap();
     drawTextureCanvas();
     showStoredBrush();
+    showTintNote();
     attachViewport();
   }
 
@@ -1161,6 +1242,7 @@ export function createPaintModePanel({ documentReference, controller, announce =
     element,
     sync,
     setMode,
+    setPaintTarget,
     getState: () => ({ ...state }),
     exportTexturePng,
     dispose: () => detachViewport?.(),

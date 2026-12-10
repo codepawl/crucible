@@ -1,0 +1,1 @@
+- Studio can paint vertex colors with a brush: the Paint onto switch in Texture Paint sends a viewport drag to the mesh, blending the brush colour into the vertices within the radius as one undo step saved in the scene (#3875).
