@@ -877,6 +877,14 @@ export function createMeshEditor({ controller, announce = () => {}, getRenderer 
     return state.selected.size;
   }
 
+  /** Selects exactly these elements in this mode (a panel row that points at a problem). Returns how many are selected, or null when it cannot. */
+  function selectElements(mode, indices) {
+    if (!state || isBusy()) return null;
+    setMode(mode);
+    applySelection(indices, false);
+    return state.selected.size;
+  }
+
   /** Ctrl+L: everything joined to the selection joins it. Returns how many are selected. */
   function selectLinkedFromSelection() {
     if (!state || isBusy() || state.selected.size === 0) return 0;
@@ -1451,6 +1459,7 @@ export function createMeshEditor({ controller, announce = () => {}, getRenderer 
     pickLoop,
     selectLinkedAt,
     selectLinkedFromSelection,
+    selectElements,
     growSelection: () => stepSelection(1),
     shrinkSelection: () => stepSelection(-1),
     refresh,
