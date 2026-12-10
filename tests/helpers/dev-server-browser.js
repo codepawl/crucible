@@ -5,7 +5,7 @@ import { freePort } from './free-port.js';
 const CHROME_ARGUMENTS = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--enable-webgl', '--ignore-gpu-blocklist'];
 
 async function startServer(port, serverLog) {
-  const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', String(port), '--strictPort'], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  const server = spawn(process.execPath, ['tests/helpers/vite-dev-server.mjs', '--host', '127.0.0.1', '--port', String(port), '--strictPort'], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
   server.stdout.on('data', (data) => serverLog.push(data.toString()));
   server.stderr.on('data', (data) => serverLog.push(data.toString()));
   await new Promise((resolve, reject) => {
@@ -18,7 +18,7 @@ async function startServer(port, serverLog) {
     });
     server.on('exit', (code) => {
       clearTimeout(timeout);
-      reject(new Error(`The dev server exited ${code}.`));
+      reject(new Error(`The dev server exited ${code}.\n${serverLog.join('').trim()}`));
     });
   });
   return server;

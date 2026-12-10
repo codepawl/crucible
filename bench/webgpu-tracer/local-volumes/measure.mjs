@@ -9,7 +9,7 @@ const outputFolder = `${process.argv[2] ?? 'artifacts/webgpu-local-volumes'}/`;
 mkdirSync(outputFolder, { recursive: true });
 const save = (name, linear) => writeFileSync(`${outputFolder}${name}.f32`, Buffer.from(new Float32Array(linear).buffer));
 const port = await freePort();
-const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', String(port), '--strictPort'], { stdio: ['ignore', 'pipe', 'pipe'] });
+const server = spawn(process.execPath, ['tests/helpers/vite-dev-server.mjs', '--host', '127.0.0.1', '--port', String(port), '--strictPort'], { stdio: ['ignore', 'pipe', 'pipe'] });
 await new Promise(resolve => server.stdout.on('data', data => /ready in/.test(data.toString()) && resolve()));
 const browser = await chromium.launch({ headless: true, channel: 'chrome', args: ['--use-angle=d3d11', '--enable-unsafe-webgpu', '--ignore-gpu-blocklist'] });
 const page = await browser.newPage();

@@ -55,7 +55,7 @@ test('angle is read at the middle point in degrees', () => {
 test('a bad query says what failed and what to pass', () => {
   const scene = sceneWithBoxes();
   const fails = (measure, pattern) => assert.throws(() => scene.inspect({ measure }), pattern);
-  fails({ kind: 'volume' }, /measure\.kind: got "volume"; expected one of distance, angle, size/);
+  fails({ kind: 'mass' }, /measure\.kind: got "mass"; expected one of distance, angle, size, edge, area, volume/);
   fails({ kind: 'size', node: 'ghost' }, /measure\.node: got "ghost"; expected the ID of a node with a drawn geometry/);
   fails({ kind: 'size', node: 'rig' }, /measure\.node: got "rig"/);
   fails({ kind: 'size', node: 'left', unit: 'yard' }, /measure\.unit: got "yard"; expected one of m, cm, mm, in, ft/);

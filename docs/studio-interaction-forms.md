@@ -45,6 +45,7 @@ Pick the form by how a person reaches the feature:
 | Add primitive | operator | `src/studio.js:1375` | One action that drops a shape in at a default size. |
 | Add menu | operator | `src/studio-keymap.js:26`, `src/studio-templates.js:5` | Shift+A and the rail button open the same menu of eight mesh shapes, 3D text and three lights. |
 | Measure readout | panel | `src/studio.js:2064` | The size of the selected object is a value to read, so it sits in a panel and owns no pointer. |
+| Size fields | setting + toggle | `src/studio-size-fields.js`, the Size rows under Scale in the node panel | A person types a length such as 120 mm and presses Enter, a stored value like the rows around it, so it is a field in the panel and owns no pointer. Keeping the proportions is a state that stays on while they work, so it is a lock toggle beside the title. |
 | Axis lock | operator | `src/studio-keymap.js:65` | X, Y and Z are the held phase of G, R and S. The key locks to the object's own axis and the same key frees it. |
 
 ## Selecting, view and display
@@ -65,6 +66,8 @@ Pick the form by how a person reaches the feature:
 | Statistics readout | setting | `src/studio.js:1189`, `src/studio.js:2064` | The camera and size readout is a stored choice in Settings. |
 | Show or hide the panels | toggle | `toggle:toggleDocks`, `src/studio.js:1975`, `src/studio-keymap.js:48` | A state of the layout. The rail button and the N key flip the same state. |
 | Export workspace | mode | the Export tab, `src/studio.js`, `src/studio-export.js` | One action per export. The scene is read-only and navigation is off there, because the viewport shows exactly the saved shot. |
+| Mesh file import step | setting | `src/studio-mesh-import-dialog.js`, `src/studio-import.js`, `src/studio-features-wiring.js` | A choice made once per file, because an OBJ, STL or PLY does not say what unit it was written in. The step shows the size the mesh gets in the scene unit under the unit and up axis choices, so a wrong unit is plain before the mesh lands. A PLY with no faces is a splat and skips it. |
+| Mesh file export unit and up axis | setting | `src/studio-export.js` (the Model group), `src/studio-features-wiring.js` | Two choices that appear in the Model group only for OBJ, STL and PLY. The unit starts as the scene unit until you pick one; a GLB has neither. |
 
 ## Object mode operators
 
