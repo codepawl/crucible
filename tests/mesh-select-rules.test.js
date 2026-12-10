@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { spawnSync } from 'node:child_process';
+import { PATTERN_SELECTION_NOTES } from '../src/mesh-select-rules.js';
+import { getPatternRules, registerPatternRules } from '../src/mesh-select-hooks.js';
 import { createMeshData } from '../src/mesh-data.js';
 import { selectFaces, countSelected } from '../src/mesh-select.js';
 import { selectEdges, edgeFaces } from '../src/mesh-bevel.js';
@@ -172,7 +175,47 @@ test('a delete edit runs on a checker rule end to end', () => {
   assert.ok(results.length === 1);
 });
 
-test('the capabilities text names the new rules', () => {
+test('the core capabilities name the rules in one short line and the notes carry the fields', () => {
   const notes = AGENT_SCENE_CAPABILITIES.meshEdits.selections;
-  for (const word of ['linked', 'shrink', 'mirror', 'loop', 'ring', 'checker', 'random']) assert.ok(notes.includes(`"${word}"`), word);
+  for (const word of ['linked', 'shrink', 'mirror', 'loop', 'ring', 'checker', 'random']) assert.ok(notes.includes(word), word);
+  assert.ok(!notes.includes(PATTERN_SELECTION_NOTES));
+  assert.match(PATTERN_SELECTION_NOTES, /no face loop rule/);
+});
+
+test('edge rules nested deeper than 16 are refused instead of overflowing the stack', () => {
+  const mesh = grid();
+  let rule = { all: true };
+  for (let level = 0; level < 3000; level += 1) rule = { checker: rule };
+  assert.throws(() => selectEdges(mesh, rule, edgeFaces(mesh)), /nesting deeper than 16/);
+  let allowed = { all: true };
+  for (let level = 0; level < 16; level += 1) allowed = { checker: allowed, every: 1 };
+  assert.doesNotThrow(() => selectEdges(mesh, allowed, edgeFaces(mesh)));
+});
+
+test('a rule without the registered module says how to load it', () => {
+  const registered = getPatternRules();
+  registerPatternRules(null);
+  try {
+    assert.throws(() => selectFaces(grid(), { checker: { all: true } }), /"checker" needs the mesh module/);
+    assert.throws(() => selectEdges(grid(), { loop: { all: true } }, edgeFaces(grid())), /"loop" needs the mesh module/);
+  } finally {
+    registerPatternRules(registered);
+  }
+});
+
+test('a scene_apply edit with a new rule works when only the lazy mesh module is loaded', () => {
+  const script = `
+    import { createAgentScene } from '${new URL('../src/agent-scene.js', import.meta.url).href}';
+    import { loadAgentSceneModules } from '${new URL('../src/agent-scene-modules.js', import.meta.url).href}';
+    const recipe = { format: 'crucible.scene', schemaVersion: 1, geometries: [{ id: 'block', type: 'mesh', base: { type: 'box', bevel: 0 } }], materials: [{ id: 'plain', color: [0.5, 0.5, 0.5] }], nodes: [{ id: 'body', geometry: 'block', material: 'plain' }] };
+    await loadAgentSceneModules(recipe);
+    const scene = createAgentScene(recipe);
+    const operation = { type: 'edit-mesh', geometry: 'block', edits: [{ op: 'delete', select: { checker: { all: true }, every: 2 } }] };
+    await loadAgentSceneModules(operation);
+    await scene.apply([operation], { expectedRevision: 0 });
+    console.log('ok');
+  `;
+  const run = spawnSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8' });
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /ok/);
 });

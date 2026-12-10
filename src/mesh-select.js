@@ -3,7 +3,7 @@ import { fieldFaceMask } from './mesh-fields.js';
 import { faceNormals, faceCentroids } from './mesh-normals.js';
 import { cornerFaces, edgeCornerTable } from './mesh-topology.js';
 import { selectByProblem } from './mesh-select-problems.js';
-import { FACE_PATTERN_KEYS, selectFacePattern } from './mesh-select-rules.js';
+import { FACE_PATTERN_KEYS, requirePatternRules } from './mesh-select-hooks.js';
 
 export { selectByProblem };
 
@@ -255,7 +255,7 @@ export function selectFaces(mesh, rule, report = {}) {
       case 'mirror':
       case 'checker':
       case 'random':
-        return selectFacePattern(mesh, kind, node, evaluate(node[kind], depth + 1), { adjacency: adjacency(), centroids: centroids() }, report);
+        return requirePatternRules(node, FACE_PATTERN_KEYS).face(mesh, kind, node, evaluate(node[kind], depth + 1), { adjacency: adjacency(), centroids: centroids() }, report);
       case 'problem':
         return selectByProblem(mesh, node, 'faces');
       case 'similar': {

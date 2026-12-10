@@ -1,5 +1,6 @@
 import { allEdgeLoops, edgeRing, selectLinked } from './mesh-select-topology.js';
 import { seededRandom } from './seeded-random.js';
+import { EDGE_PATTERN_KEYS, MAX_PATTERN_DEPTH, registerPatternRules } from './mesh-select-hooks.js';
 
 // Selection rules that walk the topology or pick by pattern. Face rules (mesh-select.js) and edge rules (mesh-bevel.js)
 // hand their already evaluated inner selection to the functions here; every one is deterministic and linear in the mesh
@@ -13,8 +14,6 @@ import { seededRandom } from './seeded-random.js';
 //   either     { "checker": rule, "every": 2, "offset": 0 }       every Nth selected element in index order, starting at offset
 //   either     { "random": rule, "ratio": 0.25, "seed": 1 }        each selected element kept with probability ratio, from the seed
 
-export const FACE_PATTERN_KEYS = Object.freeze(['linked', 'shrink', 'mirror', 'checker', 'random']);
-export const EDGE_PATTERN_KEYS = Object.freeze(['loop', 'ring', 'checker', 'random']);
 export const MAX_SHRINK_STEPS = 64;
 export const MAX_CHECKER_EVERY = 1000000;
 export const MAX_RING_SEEDS = 256;
@@ -24,7 +23,7 @@ const MIN_MIRROR_TOLERANCE = 1e-6;
 const MAX_MIRROR_TOLERANCE = 1;
 const RANDOM_CHANNEL = 0x5e1ec7;
 
-export const PATTERN_SELECTION_NOTES = `Topology and pattern rules wrap another rule. Face rules: {"linked":rule} (whole parts holding a selected face, joined through shared vertices), {"shrink":rule,"steps":1} (1 to 64; drops faces touching an unselected face or an open edge, so it undoes grow on an inner region), {"mirror":rule,"axis":"x","at":0,"tolerance":0.0001} (the faces whose centres mirror the selected ones across the plane axis = at; selected faces with no partner are counted, not selected). Edge rules: {"loop":edgeRule} and {"ring":edgeRule} (walk across quads, stop at poles, triangles and boundaries; a ring seed list holds at most ${MAX_RING_SEEDS} edges). Either kind: {"checker":rule,"every":2,"offset":0} (every Nth selected element in index order, every 1 to ${MAX_CHECKER_EVERY}, offset 0 to every-1) and {"random":rule,"ratio":0.25,"seed":1} (ratio 0 to 1, whole-number seed; same seed, same result).`;
+export const PATTERN_SELECTION_NOTES = `Topology and pattern rules wrap another rule. Loops and rings are edge rules (edges, not select); there is no face loop rule. Face rules: {"linked":rule} (whole parts holding a selected face, joined through shared vertices), {"shrink":rule,"steps":1} (1 to 64; drops faces touching an unselected face or an open edge, so it undoes grow on an inner region), {"mirror":rule,"axis":"x","at":0,"tolerance":0.0001} (the faces whose centres mirror the selected ones across the plane axis = at; selected faces with no partner are counted, not selected). Edge rules: {"loop":edgeRule} and {"ring":edgeRule} (walk across quads, stop at poles, triangles and boundaries; a ring seed list holds at most ${MAX_RING_SEEDS} edges). Either kind: {"checker":rule,"every":2,"offset":0} (every Nth selected element in index order, every 1 to ${MAX_CHECKER_EVERY}, offset 0 to every-1) and {"random":rule,"ratio":0.25,"seed":1} (ratio 0 to 1, whole-number seed; same seed, same result).`;
 
 function ruleError(name, message) {
   return new TypeError(`Selection rule ${name}: ${message}`);
@@ -192,7 +191,8 @@ function ringMask(mesh, seeds) {
 }
 
 /** An edge rule of loop, ring, checker or random; `selectInner` evaluates the inner edge rule to a mask over edges. */
-export function selectEdgePattern(mesh, rule, selectInner) {
+export function selectEdgePattern(mesh, rule, selectInner, depth = 0) {
+  if (depth >= MAX_PATTERN_DEPTH) throw new RangeError(`Edge rule nesting deeper than ${MAX_PATTERN_DEPTH}; flatten the loop, ring, checker and random wrappers.`);
   const kind = EDGE_PATTERN_KEYS.find(key => rule[key] !== undefined);
   assertOnlyKeys(kind, rule, kind === 'checker' ? ['every', 'offset'] : kind === 'random' ? ['ratio', 'seed'] : []);
   const inner = selectInner(rule[kind]);
@@ -201,3 +201,5 @@ export function selectEdgePattern(mesh, rule, selectInner) {
   const seeds = selectedEdges(inner);
   return kind === 'loop' ? loopMask(mesh, seeds) : ringMask(mesh, seeds);
 }
+
+registerPatternRules({ face: selectFacePattern, edge: selectEdgePattern });

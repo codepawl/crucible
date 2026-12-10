@@ -1,9 +1,0 @@
-- entry:light-bake: the edge selection rules ride in the shared bevel and mesh code that this entry bundles
-- entry:light-bake-gpu: the same shared mesh code
-- entry:light-bake-gpu+lazy: the same shared mesh code
-- entry:ground-bounce: the same shared mesh code
-- entry:water-reflection: the same shared mesh code
-- entry:agent-scene: seven topology and pattern selection rules with errors that name the rule, value and range, so agents stop hand-listing indices
-- scene:agent-scene: the same rules, one module, no new dependency
-- scene:agent-scene+lazy: the same rules, counted once per bundle that carries the mesh edits
-- goal:agent-scene: agents asked for rule-based selection; the bytes are the rule code, the loop and ring walkers it reuses and its capabilities text

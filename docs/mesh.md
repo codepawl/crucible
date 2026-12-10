@@ -162,7 +162,9 @@ Edge rules (`edges`), seeded by any edge rule such as `{ "edges": [[11, 12]] }`:
 - `loop` walks from each seed edge through vertices with four edges to the edge straight across, in both directions. It stops at a pole, a boundary, a triangle or a larger polygon, and closes when it returns to the start.
 - `ring` walks across the quads on both sides of each seed edge to the opposite edge, and stops at a boundary, a triangle or a larger polygon. A ring seed may lie on at most 256 different rings.
 
-Either kind of rule can be thinned with `checker` (`every` 1 to 1000000, `offset` 0 to `every` minus 1; counts the selected elements in index order) or `random` (`ratio` 0 to 1, whole-number `seed`). Bad values are refused with the rule name, the value and the allowed range.
+Either kind of rule can be thinned with `checker` (`every` 1 to 1000000, `offset` 0 to `every` minus 1; counts the selected elements in index order) or `random` (`ratio` 0 to 1, whole-number `seed`). Bad values are refused with the rule name, the value and the allowed range. Loops and rings are edge rules only; there is no face loop rule. Edge rules nest at most 16 deep, like face rules.
+
+The rules load with the mesh module: edits through `scene_apply` and the `mesh` entry have them. A bundle that imports `selectFaces` or `selectEdges` from the source files directly adds one line, `import './mesh-select-rules.js'`, to use them; without it the rule throws an error that says so.
 
 Edits (names follow Blender's `bmesh.ops` where they match):
 

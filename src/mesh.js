@@ -10,6 +10,7 @@ export { faceNormals, cornerNormals, recalculateNormals } from './mesh-normals.j
 export { triangulateMesh, extractRender, gatherRenderPositions } from './mesh-render.js';
 export { meshFromGeometry, joinTriangles, tagFacesByAxis, weldVertices, rebuildFromCorners, withFaceAttributes } from './mesh-convert.js';
 export { lintMesh } from './mesh-lint.js';
+import './mesh-select-rules.js';
 export { selectFaces, countSelected } from './mesh-select.js';
 export { applyMeshEdits, normalizeMeshEdits, transformMesh, MESH_EDIT_OPERATIONS, MAX_MESH_EDITS } from './mesh-recipe.js';
 export { evaluateMeshStack, normalizeMeshStack, STACK_OPERATIONS, MAX_STACK_NODES } from './mesh-recipe.js';
