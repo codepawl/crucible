@@ -118,8 +118,69 @@ selection is several splines that meet there. The order is by first vertex and d
 64 splines, 1024 points in one and 4096 in all; a selection past that fails and says to pick fewer edges. It is a library
 call; a recipe curve takes the resulting splines in `splines`.
 
-Not covered: trim ranges that wrap around the start of a closed curve, a spline fill, and reading the edges of a scene part
+Not covered: trim ranges that wrap around the start of a closed curve, and reading the edges of a scene part
 through MCP.
+
+### Thickness, roll, fill and edits
+
+A curve can get thicker and thinner along its length, roll as it goes, be filled into a flat face, and be cut, joined,
+reversed, resampled and offset. These are library calls that `await loadCurveShape()` from `@codepawlhq/crucible/addons/modeling` returns, loaded on demand so the addon stays small; the scene `curve`
+geometry and the agent tools do not take these fields yet (their schema lists a fixed set of curve fields).
+
+```js
+import { loadCurveShape } from '@codepawlhq/crucible/addons/modeling';
+
+const { sweepCurve, fillCurve, offsetCurve, splitCurve, joinCurves } = await loadCurveShape();
+
+// A horn: thick at the root, thin at the tip, turning one and a quarter times on the way.
+const horn = sweepCurve(
+  [{ position: [0, 0, 0], radius: 0.4 }, { position: [1, 2, 0], radius: 0.3 }, { position: [2, 3, 1], radius: 0.2 }],
+  { taper: [1, 0.05], twist: Math.PI * 2.5, profile: [[1, 0], [0.3, 0.45], [-0.5, 0.4], [-1, 0], [-0.5, -0.4], [0.3, -0.45]] },
+);
+
+// A sign with a hole: the first list is the outline, `holes` are closed curves inside it.
+const sign = fillCurve(outline, { holes: [round], sides: 'both' });
+```
+
+`sweepCurve(points, options)` returns `{ positions, normals, uvs, indices }`.
+- A point is `[x, y, z]` or `{ position, radius, tilt }` (with `handleIn` and `handleOut` for the default `kind: 'bezier'`;
+  `kind: 'poly'` keeps straight segments). `radius` defaults to the option `radius` (0.05). `tilt` turns the profile about
+  the direction of the curve, in radians (default 0).
+- The values are interpolated linearly in the span parameter between neighbouring points. That is the equal-step parameter
+  in which the samples sit, so a value is reached exactly at its point and a ring halfway along a span has the average.
+  A poly curve has one ring per point.
+- `taper` is 2 to 64 size factors spread over the arc length, as for `curve`; `[1, 0.2]` is a ramp from full size to a fifth.
+  `twist` is the extra roll, in radians, from the start to the end of the curve.
+- One ring is sized `radius(point values) x taper(length fraction)` and rolled `tilt(point values) + twist x length fraction`
+  about the tangent. The frames come from parallel transport (minimum twist), so without `tilt` or `twist` the profile never
+  turns by itself, also along a helix.
+- A closed curve joins its last ring to its first. Its leftover twist is spread over the loop, `twist` must be a whole number of
+  turns (a multiple of 2 pi) and `taper` must start and end on the same factor; otherwise the call fails and says so.
+- Up to 256 points, `resolution` 1 to 64, `radialSegments` 3 to 128 (or a `profile` of 3 to 256 points) and `maxVertices`
+  (250000). A sweep over the budget fails before it is built.
+
+`fillCurve(outline, { holes = [], sides = 'front', tolerance })` fills a closed flat curve into triangles. The front faces
+the right-hand-rule normal of the outline's winding (counter-clockwise seen from the front); `sides` is `front`, `back`
+or `both`. Points, `[x, y, z]` and a repeated last point is dropped. The curves must be flat: the farthest point from their
+best-fit plane may be at most `tolerance` (default 1e-4 of the bounding box diagonal), and a failure reports the measured
+distance and the tolerance. A curve that crosses itself or another, a hole outside the outline or inside another hole is
+refused, not repaired. At most 1024 points in all and 16 holes.
+
+The edits take and return plain `[x, y, z]` lists, never change their input and are deterministic.
+- `reverseCurve(points)`, `closeCurve(points)` (drops a last point that repeats the first) and `openCurve(points, { index })`
+  (cuts a loop at a point; the result starts and ends there).
+- `subdivideSegment(points, segment, { parts, closed })` and `splitCurve(points, fraction, { closed })`. An open curve splits
+  into `{ first, second }` that share the cut point; a closed one gives one open curve.
+- `joinCurves(first, second, { tolerance = 1e-6 })` joins the end of `first` to the start of `second`. Ends farther apart
+  fail with the gap; `reverseCurve` turns a curve around first.
+- `resamplePoints(points, { count | step, closed })` places points at even arc length. With `step` the spacing is the nearest
+  even division of the length, within half a step.
+- `offsetCurve(points, distance, { closed, join = 'miter', arcSegments = 8 })` moves a flat curve sideways in its plane,
+  to the left of the direction of travel for a positive distance (inward for a counter-clockwise loop). Corners that open up are mitered, cut flat past 4 distances, or
+  rounded with `join: 'round'`. A distance that turns a segment inside out or makes the curve cross itself fails.
+- `setHandleType(knots, indices | 'all', type)` for Bezier knots `{ position, handleIn, handleOut }`: `auto`, `vector`,
+  `aligned` or `free`.
+Every edit takes up to 256 points.
 
 ## Text
 

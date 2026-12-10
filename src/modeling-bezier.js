@@ -173,9 +173,9 @@ export function buildBezierSweep({ handles, closed, radius, taper, profile, reso
 }
 
 /** The sweep of buildBezierSweep along any samples: points with unit tangents, a closed curve not repeating its first point. */
-export function sweepSamples({ points, tangents, closed, radius, taper, profile, radialSegments }) {
+export function sweepSamples({ points, tangents, closed, radius, taper, profile, radialSegments, ringScales = null, ringRolls = null }) {
   const count = points.length;
-  const frames = transportFrames(closed ? [...tangents, tangents[0]] : tangents, closed);
+  const frames = rollFrames(transportFrames(closed ? [...tangents, tangents[0]] : tangents, closed), ringRolls);
   const distances = [0];
   for (let index = 1; index < count; index++) distances.push(distances[index - 1] + lengthOf(subtract(points[index], points[index - 1])));
   const totalLength = closed ? distances[count - 1] + lengthOf(subtract(points[0], points[count - 1])) : distances[count - 1];
@@ -191,7 +191,7 @@ export function sweepSamples({ points, tangents, closed, radius, taper, profile,
     const { normal, binormal } = frames[source];
     const fraction = totalLength > 0 ? distances[source] / totalLength : 0;
     const along = ring === count ? 1 : fraction;
-    const size = radius * taperAt(taper, fraction);
+    const size = radius * taperAt(taper, fraction) * (ringScales ? ringScales[source] : 1);
     const place = (planar, planarNormal, edgeFraction) => {
       for (let axis = 0; axis < 3; axis++) {
         positions.push(points[source][axis] + size * (planar[0] * normal[axis] + planar[1] * binormal[axis]));
@@ -212,10 +212,25 @@ export function sweepSamples({ points, tangents, closed, radius, taper, profile,
     }
   }
   if (!closed) {
-    addCap(positions, normals, uvs, indices, { ring: 0, tangent: scale(tangents[0], -1), flip: true, ...capContext(edges, frames, points, radius, taper, 0) });
-    addCap(positions, normals, uvs, indices, { ring: count - 1, tangent: tangents[count - 1], flip: false, ...capContext(edges, frames, points, radius, taper, 1) });
+    const startRadius = radius * (ringScales ? ringScales[0] : 1);
+    const endRadius = radius * (ringScales ? ringScales[count - 1] : 1);
+    addCap(positions, normals, uvs, indices, { ring: 0, tangent: scale(tangents[0], -1), flip: true, ...capContext(edges, frames, points, startRadius, taper, 0) });
+    addCap(positions, normals, uvs, indices, { ring: count - 1, tangent: tangents[count - 1], flip: false, ...capContext(edges, frames, points, endRadius, taper, 1) });
   }
   return { positions: Float32Array.from(positions), normals: Float32Array.from(normals), uvs: Float32Array.from(uvs), indices: Uint32Array.from(indices) };
+}
+
+// Turns each frame about its tangent by that sample's roll (radians), so the profile rolls along the path.
+function rollFrames(frames, rolls) {
+  if (!rolls) return frames;
+  return frames.map(({ normal, binormal }, index) => {
+    const cosine = Math.cos(rolls[index % rolls.length]);
+    const sine = Math.sin(rolls[index % rolls.length]);
+    return {
+      normal: add(scale(normal, cosine), scale(binormal, sine)),
+      binormal: add(scale(binormal, cosine), scale(normal, -sine)),
+    };
+  });
 }
 
 function capContext(edges, frames, points, radius, taper, fraction) {
