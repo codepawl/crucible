@@ -5991,7 +5991,7 @@ test('the magnet and its targets sit on the transform bar, lit when on, and are 
   next.button('Reset settings').click();
   next.studio.renderNow();
   assert.equal(nextParts.toggle.getAttribute('aria-pressed'), 'false', 'Reset turns snapping off');
-  assert.deepEqual(snapChoices(nextParts.panel).map(item => item.getAttribute('aria-pressed')), ['true', 'false', 'false', 'false'], 'and back to Increment');
+  assert.deepEqual(snapChoices(nextParts.panel).map(item => item.getAttribute('aria-pressed')), ['true', 'false', 'false', 'false', 'false', 'false'], 'and back to Increment');
 });
 
 test('the tool strip has no snapping controls, and the snapping options open below the bar under their button', testContext => {
