@@ -1,0 +1,1 @@
+- scene:agent-scene+lazy: the hook that lets the lazy sculpt filter module plug into the sculpt edit and the recipe check costs about 220 bytes gzip in the mesh engine; the filters themselves live only in the mesh entry and add nothing to the agent bundle.

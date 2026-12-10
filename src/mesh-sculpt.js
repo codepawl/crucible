@@ -3,6 +3,7 @@ import { createMeshData } from './mesh-data.js';
 import { vertexNormals } from './mesh-normals.js';
 import { selectedVertices, withPositions } from './mesh-field-edits.js';
 import { MAX_SCULPT_STROKES, MAX_SCULPT_VISITS } from './mesh-operations.js';
+import { isSculptFilterEntry, requireSculptFilters } from './sculpt-filter-hooks.js';
 
 // The sculpt mesh edit: brush strokes on the vertices of the selected faces. The stroke maths is shared with
 // sculptGeometry. Vertices outside the selection stay where they are, so a tag confines a stroke to a region;
@@ -125,9 +126,10 @@ export function checkSculptBudget(mesh, strokeCount) {
 /** Apply strokes to the vertices of the faces `select` picks (every face without a rule). */
 export function sculptMesh(mesh, { select, strokes, symmetry }) {
   if (!Array.isArray(strokes)) throw new TypeError('A sculpt edit needs strokes: an array such as [{ "type": "inflate", "center": [0, 0, 0], "radius": 1, "strength": 0.1 }].');
-  const prepared = prepareStrokes(strokes);
+  const hasFilters = strokes.some(isSculptFilterEntry);
+  const prepared = hasFilters ? null : prepareStrokes(strokes);
   const symmetryAxes = normalizeSymmetry(symmetry);
-  if (sculptAccelerator) {
+  if (sculptAccelerator && !hasFilters) {
     const selectionMask = select ? selectedVertices(mesh, select) : null;
     const accelerated = sculptAccelerator(mesh, prepared, {
       selectionMask,
@@ -141,13 +143,16 @@ export function sculptMesh(mesh, { select, strokes, symmetry }) {
     }
   }
 
-  const expanded = expandSymmetryStrokes(prepared, symmetryAxes);
+  const expanded = hasFilters ? requireSculptFilters(strokes.find(isSculptFilterEntry)).expand(mesh, strokes, symmetryAxes) : expandSymmetryStrokes(prepared, symmetryAxes);
   const existingMask = mesh.attributes.point.mask?.size === 1 ? mesh.attributes.point.mask.data : null;
   const needsMaskOutput = Boolean(existingMask) || expanded.some(stroke => stroke.type === 'mask' || stroke.type === 'smooth_mask' || stroke.type === 'invert_mask');
   const needsNeighbours = expanded.some(stroke => stroke.type === 'smooth' || stroke.type === 'smooth_mask' || stroke.type === 'slideRelax');
   const groups = strokeGroups(mesh, needsNeighbours, existingMask);
-  for (const stroke of expanded) applyStroke(groups, stroke);
   const flags = selectedVertices(mesh, select);
+  for (const stroke of expanded) {
+    if (stroke.filter) requireSculptFilters(stroke).run(mesh, groups, stroke, flags);
+    else applyStroke(groups, stroke);
+  }
   const positions = new Float32Array(mesh.positions);
   const maskOutput = needsMaskOutput ? new Float32Array(mesh.vertexCount) : null;
   let movedVertices = 0;
