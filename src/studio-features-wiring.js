@@ -2,7 +2,7 @@
 // multi-format import/export, path-traced stills, interactive bake jobs, and desktop shell commands.
 import { mat4, vec3 } from 'gl-matrix';
 import { sceneOutputOf } from './scene-output.js';
-import { formatFileSize } from './studio-export.js';
+import { formatFileSize, MESH_EXPORT_FORMAT_IDS } from './studio-export.js';
 import { createMeasureTool } from './studio-measure-tool.js';
 import { createNoteTool } from './studio-note-tool.js';
 import { createMaterialPbrPanel } from './studio-material-slots.js';
@@ -16,7 +16,7 @@ import {
 import './studio-sim-rig-panel.js';
 import { STUDIO_GENERATOR_GROUPS, buildGeneratorAddOperations } from './studio-templates.js';
 
-export const STUDIO_IMPORT_ACCEPT = '.glb,.hdr,.cube,.ply,.spz,.png,.jpg,.jpeg,.webp';
+export const STUDIO_IMPORT_ACCEPT = '.glb,.obj,.stl,.hdr,.cube,.ply,.spz,.png,.jpg,.jpeg,.webp';
 export { STUDIO_GENERATOR_GROUPS, buildGeneratorAddOperations };
 
 /**
@@ -104,6 +104,16 @@ async function defaultAttachGaussianSplats(renderer, data) {
   attachGaussianSplats(renderer, splats);
 }
 
+// The unit and up axis question for mesh files: one dialog for each Studio root, built when the first mesh file arrives.
+const meshImportDialogs = new WeakMap();
+async function meshImportDialogFor(host) {
+  if (!meshImportDialogs.has(host)) {
+    const { createMeshImportDialog } = await import('./studio-mesh-import-dialog.js');
+    meshImportDialogs.set(host, createMeshImportDialog({ documentReference: host.ownerDocument, host }));
+  }
+  return meshImportDialogs.get(host);
+}
+
 /** Imports one or more picked or dropped files via `studio-import.js`, attaching Gaussian splats to the renderer. */
 export async function importStudioFiles({
   files,
@@ -118,6 +128,7 @@ export async function importStudioFiles({
   announceWarning,
   announceError,
   statusDurationMs,
+  dialogHost,
 }) {
   if (!canImport) {
     announceWarning(noStoreMessage);
@@ -127,6 +138,7 @@ export async function importStudioFiles({
   if (fileList.length === 0) return;
 
   const { importFiles, importMessageDuration } = await import('./studio-import.js');
+  const chooseMeshOptions = dialogHost ? async request => (await meshImportDialogFor(dialogHost)).ask(request) : undefined;
   const onSplatImported = async ({ data }) => {
     const renderer = getRenderer?.();
     if (!renderer || (!data?.packed && !data?.positions)) return;
@@ -137,6 +149,7 @@ export async function importStudioFiles({
     controller,
     prepareRecipe,
     onSplatImported,
+    chooseMeshOptions,
   });
   if (errors.length === 0 && messages.length > 0) {
     const summary = messages.length === 1 ? messages[0] : `Imported ${messages.length} files`;
@@ -409,10 +422,13 @@ export async function exportStudioModel({
 }) {
   try {
     const baseName = activeFileName.replace(/(\.(scene\.)?json|\.cru)$/i, '') || 'crucible-scene';
-    if (options.modelFormat === 'obj' || options.modelFormat === 'stl') {
+    if (MESH_EXPORT_FORMAT_IDS.includes(options.modelFormat)) {
+      const unit = options.modelUnit ?? controller.interactionSettings?.lengthUnit;
       const meshResult = await exportMeshOutput({
         parts: controller.scene.parts,
         format: options.modelFormat,
+        unit,
+        up: options.modelUp,
         mtlFilename: `${baseName}.mtl`,
       });
       const fileName = `${baseName}.${options.modelFormat}`;
@@ -420,7 +436,7 @@ export async function exportStudioModel({
       if (meshResult.mtlBytes) {
         triggerBlobDownload(meshResult.mtlBytes, `${baseName}.mtl`, 'text/plain');
       }
-      const detail = [formatFileSize(meshResult.bytes.byteLength)];
+      const detail = [formatFileSize(meshResult.bytes.byteLength), `${unit ?? 'm'}, ${(options.modelUp ?? 'y').toUpperCase()} up`];
       announce(`Exported ${fileName}`, undefined, 'success', { quiet: true });
       reportExport('model', { fileName, detail });
       return;

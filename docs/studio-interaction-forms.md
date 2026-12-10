@@ -45,6 +45,7 @@ Pick the form by how a person reaches the feature:
 | Add primitive | operator | `src/studio.js:1375` | One action that drops a shape in at a default size. |
 | Add menu | operator | `src/studio-keymap.js:26`, `src/studio-templates.js:5` | Shift+A and the rail button open the same menu of eight mesh shapes, 3D text and three lights. |
 | Measure readout | panel | `src/studio.js:2064` | The size of the selected object is a value to read, so it sits in a panel and owns no pointer. |
+| Size fields | setting + toggle | `src/studio-size-fields.js`, the Size rows under Scale in the node panel | A person types a length such as 120 mm and presses Enter, a stored value like the rows around it, so it is a field in the panel and owns no pointer. Keeping the proportions is a state that stays on while they work, so it is a lock toggle beside the title. |
 | Axis lock | operator | `src/studio-keymap.js:65` | X, Y and Z are the held phase of G, R and S. The key locks to the object's own axis and the same key frees it. |
 
 ## Selecting, view and display
@@ -65,6 +66,8 @@ Pick the form by how a person reaches the feature:
 | Statistics readout | setting | `src/studio.js:1189`, `src/studio.js:2064` | The camera and size readout is a stored choice in Settings. |
 | Show or hide the panels | toggle | `toggle:toggleDocks`, `src/studio.js:1975`, `src/studio-keymap.js:48` | A state of the layout. The rail button and the N key flip the same state. |
 | Export workspace | mode | the Export tab, `src/studio.js`, `src/studio-export.js` | One action per export. The scene is read-only and navigation is off there, because the viewport shows exactly the saved shot. |
+| Mesh file import step | setting | `src/studio-mesh-import-dialog.js`, `src/studio-import.js`, `src/studio-features-wiring.js` | A choice made once per file, because an OBJ, STL or PLY does not say what unit it was written in. The step shows the size the mesh gets in the scene unit under the unit and up axis choices, so a wrong unit is plain before the mesh lands. A PLY with no faces is a splat and skips it. |
+| Mesh file export unit and up axis | setting | `src/studio-export.js` (the Model group), `src/studio-features-wiring.js` | Two choices that appear in the Model group only for OBJ, STL and PLY. The unit starts as the scene unit until you pick one; a GLB has neither. |
 
 ## Object mode operators
 
@@ -115,3 +118,5 @@ Pick the form by how a person reaches the feature:
 | Viewport mode switcher | mode | `src/studio-mode-switcher.js` (first control of the transform bar: Object, Edit, Sculpt, Paint, Draw) | Mode determines how pointer drags and the left tool strip behave, so one switcher at the top of the viewport exposes every mode in one place without hiding Sculpt or Paint behind keys. |
 | Modifier stack | modifier + panel | the Modifiers tab, Add Modifier… in the right-click menu; `src/studio-modifier-panel.js`, `src/studio-modifier-catalog.js` | Each modifier is a step the mesh keeps under it: it can be turned off, reordered, edited or applied later, so it lives in a stack and not as a one-shot edit. The Add Modifier menu groups the 32 kinds as Generate, Deform, Normals and UV so a long list stays easy to scan. |
 | Agent | panel | `src/studio-agent-chat.js` (the Agent card at the foot of the right column), View > Agent, Alt+M | A conversation with an agent the host runs stays on screen while the person works on the scene, so it is a card of its own under Scene, Properties and History, not a dialog that hides the viewport. It exists only when the host offers a chat, and it is hidden and shown by a toggle, like History. |
+| Scene unit | setting | the Scene unit row of the Render tab; `src/studio-properties.js`, `src/studio-units.js` | The unit belongs to the scene (`output.units`), so it is saved with the file and one undo step restores it, unlike the Settings unit, which is a personal default that a scene's own unit overrides; Auto removes the scene unit. |
+| Print check | panel | the Print check tab (Build workspace only); `src/studio-print-check.js` | Measuring walls on a large mesh takes a moment, so it runs only when the person presses Check and shows the panel's busy state. The result is a list to read and act on beside the viewport, which is why it is a panel and not a one-shot menu command. |

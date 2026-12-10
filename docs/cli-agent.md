@@ -89,7 +89,7 @@ Custom providers store only configuration metadata (endpoint URL, API format, de
 | `--api-key-env <VAR>` | Name the environment variable supplying the route API key. |
 | `--fallback <target>` | Append a fallback route (`<provider>` or `<provider>:<model>`, up to 4). |
 | `--attribution` | Send `HTTP-Referer` and `X-Title` attribution headers on non-managed routes. |
-| `--effort low\|medium\|high` | Pass reasoning effort to compatible providers and include it in Studio `--events` status. |
+| `--effort low\|medium\|high` | Pass reasoning effort to compatible providers and include it in Studio `--events` status. On Claude routes it turns thinking on (see [Effort on Claude routes](#effort-on-claude-routes)). |
 | `--tools <preset\|csv>` | Select `core` (15, default), `modeling` (19), `export` (21), `render` (24), `full` (all), or comma-separated tool names. |
 | `--assets <dir>` | Forward a local GLB asset directory to `crucible-mcp`. |
 | `--packs <dir\|none>` | Forward a data-only packs folder (or `none`) to `crucible-mcp`. |
@@ -113,6 +113,20 @@ Custom providers store only configuration metadata (endpoint URL, API format, de
 | `--quiet` | Suppress progress lines on stderr. |
 | `--debug` | Print one stderr line per model request and tool call: provider, model, attempt, status and time, plus the version, the run id and the host of each route. It works with `--json` and `--events`, and prints no key, token or prompt. Paste it into a bug report. |
 | `--` | Ends the options: the one argument after it is the prompt, so a prompt may start with `--`. |
+
+## Effort on Claude routes
+
+`--effort low|medium|high` makes the agent think before it answers on the `crucible` provider and on any direct Claude route (`--api-format anthropic`). Without `--effort` the request is the same as before.
+
+| Claude model | Fields sent with `--effort <level>` |
+| --- | --- |
+| Opus 4.6 and later, Sonnet 4.6 and later, Haiku 5 and later, Fable, Mythos (the `haiku`, `sonnet` and `opus` aliases included) | `thinking: {"type": "adaptive"}` and `output_config: {"effort": "<level>"}` |
+| Claude 3.7 to 4.5 (fixed thinking budget) | `thinking: {"type": "enabled", "budget_tokens": N}` with N of 1024, 4096 or 16000 for `low`, `medium` or `high`, cut to `--max-tokens` minus 1 when that is lower. No `output_config`, because these models reject it. |
+| Claude 3.5 and older | Nothing: these models have no thinking, so `--effort` is ignored. |
+
+An older model needs `--max-tokens` above 1024 to think. With less, the agent stops before sending and says so. A model id it does not recognise is treated as a current model.
+
+The agent keeps the model's thinking blocks, streamed or not, and sends them back unchanged on the next tool-use turn, as the Claude API requires. It sends no sampling settings, so thinking has no sampling conflict. Other providers keep `reasoning_effort`.
 
 ## Environment variables
 
@@ -166,3 +180,24 @@ crucible convert box.stl --to obj --from-unit mm
 - The command stops when an output file already exists. Pass `--force` to replace it.
 - `--json` prints one object with `out`, `files`, `format`, `triangles`, `size`, `unit` and `up`.
 - A read error is the reader's own message, such as the OBJ line that is wrong. A file over 256 MiB, or with more vertices or triangles than the readers allow (1,000,000 each), is refused. Exit code 1 means the command failed.
+
+## Check a mesh file before you print it (`crucible check-print`)
+
+Run `npx crucible check-print part.stl` and Crucible says on the first line whether the file is ready to print, then gives one line for each check with the measured number. No agent, browser or app is needed.
+
+```sh
+crucible check-print part.stl --up z --bed 220x220x250
+# Not ready: 1 problem
+# part.stl, read as mm, z up.
+# Fail  Closed surface: no, the surface has holes or loose edges. Fill the holes in your modelling program so the slicer can tell inside from outside.
+# Pass  Wall thickness: thinnest wall 29.94 mm, at least 0.8 mm everywhere it was measured.
+# Pass  Overhang: 0% of the surface leans past 45 degrees.
+# Pass  Size: 30 x 10 x 30 mm, fits the bed.
+```
+
+- The input is an OBJ, STL or PLY file. GLB input is not supported yet. An OBJ with several objects is checked as one merged object, and the output says how many parts it merged.
+- STL and OBJ files carry no unit, so the command reads them as millimetres. Pass `--unit cm|m|in|ft` when the file uses another unit. The output names the unit it assumed. `--up z` turns a Z up file upright, as `convert --from-up z` does.
+- `--min-wall` (default 0.8 mm) and `--bed <x>x<y>x<z>` are lengths in the file unit. `--max-overhang` is an angle in degrees from vertical (default 45). The checks are the ones `mesh_inspect` runs with `print` (see [mesh.md](mesh.md#check-a-model-before-you-print-it)).
+- A failing check adds one sentence on what to do. The output has no colour when it is not a terminal or when `NO_COLOR` is set.
+- `--json` prints the result of the library check as one JSON object, plus `file`, `unit`, `fileUp` and `parts`, and nothing else.
+- Exit code 0 means the file is ready, 1 means a check failed, and 2 means the command or the file cannot be used, such as a missing file, a wrong `--unit` or a file over 256 MiB.

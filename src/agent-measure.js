@@ -6,11 +6,13 @@ import { buildTriangleBvh } from './triangle-bvh.js';
 import { closestPointOnTriangle, readTriangle, trianglesIntersect } from './triangle-math.js';
 import { invalidField } from './field-error.js';
 import { MEASURE_UNITS, columnLength, localBounds, orientedSize } from './oriented-size.js';
+import { areaAnswer, edgeAnswer, volumeAnswer } from './agent-measure-surface.js';
+import { agentSceneModule } from './agent-scene-modules.js';
 
-export const MEASURE_KINDS = ['distance', 'angle', 'size'];
+export const MEASURE_KINDS = ['distance', 'angle', 'size', 'edge', 'area', 'volume'];
 export { MEASURE_UNITS };
 
-const MEASURE_FIELDS = Object.freeze({ distance: ['kind', 'unit', 'from', 'to'], angle: ['kind', 'points'], size: ['kind', 'unit', 'node'] });
+const MEASURE_FIELDS = Object.freeze({ distance: ['kind', 'unit', 'from', 'to'], angle: ['kind', 'points'], size: ['kind', 'unit', 'node'], edge: ['kind', 'unit', 'node', 'edge', 'edges'], area: ['kind', 'unit', 'node', 'faces', 'side'], volume: ['kind', 'unit', 'node'] });
 const MAXIMUM_TRIANGLE_PAIRS = 2_000_000;
 const EXAMPLES = Object.freeze({
   distance: '{ "kind": "distance", "from": "table", "to": [0, 1, 0] }',
@@ -30,10 +32,10 @@ function isPoint(value) {
   return Array.isArray(value) && value.length === 3 && value.every(Number.isFinite);
 }
 
-function drawnNode(scene, id, path, pointAllowed = false) {
+function drawnNode(scene, id, path, pointAllowed = false, surfaceKind = undefined) {
   const node = typeof id === 'string' ? scene.recipe.nodes.find(value => value.id === id) : undefined;
   const geometry = node && scene.geometries.get(node.geometry);
-  if (!geometry) throw invalidField(path, id, `the ID of a node with a drawn geometry${pointAllowed ? ', or a point [x, y, z] in metres' : ' (a group has no size)'}; scene_inspect lists node IDs`);
+  if (!geometry) throw invalidField(path, id, `the ID of a node with a drawn geometry${pointAllowed ? ', or a point [x, y, z] in metres' : surfaceKind ? `; ${surfaceKind} needs a mesh node, and a group or a missing node has none` : ' (a group has no size)'}; scene_inspect lists node IDs`);
   return { geometry, worldMatrix: scene.graph.getNode(id).worldMatrix };
 }
 
@@ -208,6 +210,14 @@ function sizeAnswer(scene, query) {
   };
 }
 
+function areaAnswerOfNode(scene, query) {
+  const drawn = drawnNode(scene, query.node, 'measure.node', false, 'area');
+  const geometryId = scene.recipe.nodes.find(value => value.id === query.node).geometry;
+  const spec = scene.recipe.geometries.find(value => value.id === geometryId);
+  const planAreas = spec?.type === 'floorPlan' ? agentSceneModule('floorPlan').floorPlanRoomAreas(spec) : undefined;
+  return areaAnswer(drawn, query, planAreas);
+}
+
 /**
  * `query` is the measure option of scene_inspect. `scene` holds the recipe, its geometries and the scene graph;
  * answers are in metres from the authored pose, with the same values in `unit` under `converted` when one is asked for.
@@ -221,5 +231,8 @@ export function measureQuery(scene, query) {
   if (query.unit !== undefined && !Object.hasOwn(MEASURE_UNITS, query.unit)) throw invalidField('measure.unit', query.unit, `one of ${Object.keys(MEASURE_UNITS).join(', ')}, such as "mm"`);
   if (query.kind === 'distance') return distanceAnswer(scene, query);
   if (query.kind === 'angle') return angleAnswer(scene, query);
+  if (query.kind === 'edge') return edgeAnswer(drawnNode(scene, query.node, 'measure.node', false, 'edge'), query);
+  if (query.kind === 'volume') return volumeAnswer(drawnNode(scene, query.node, 'measure.node', false, 'volume'), query);
+  if (query.kind === 'area') return areaAnswerOfNode(scene, query);
   return sizeAnswer(scene, query);
 }

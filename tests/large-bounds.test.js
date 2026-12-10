@@ -10,7 +10,7 @@ const MODEL_SIZES = [4, 26, 65, 400, 4000];
 const BACKGROUND = [37, 41, 45];
 
 async function startServer(port) {
-  const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', String(port), '--strictPort'], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  const server = spawn(process.execPath, ['tests/helpers/vite-dev-server.mjs', '--host', '127.0.0.1', '--port', String(port), '--strictPort'], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
   await new Promise((resolve, reject) => {
     const timeout = setTimeout(() => reject(new Error('The dev server did not start.')), 30000);
     server.stdout.on('data', (data) => {

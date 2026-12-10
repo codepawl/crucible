@@ -15,6 +15,7 @@ import {
   sanitizeSchemaForOpenAi,
   toOpenAiToolDefinitions,
 } from '../bin/crucible-ai-transport.mjs';
+import { classifyClaudeThinkingMode } from '../bin/crucible-claude-reasoning.mjs';
 import { listTools } from '../scripts/measure-tool-cost.mjs';
 
 test('sanitizeSchemaForOpenAi and toOpenAiToolDefinitions strip $schema, collapse prefixItems, and keep object schemas valid', () => {
@@ -560,4 +561,188 @@ test('callRoutedModel streams OpenAI SSE over HTTP, falls back on JSON, forwards
     server.closeAllConnections?.();
     await new Promise(resolveClose => server.close(resolveClose));
   }
+});
+
+const CLAUDE_ANSWER = {
+  id: 'msg_1',
+  model: 'claude-sonnet-5-5',
+  stop_reason: 'end_turn',
+  content: [{ type: 'text', text: 'done' }],
+  usage: { input_tokens: 3, output_tokens: 2 },
+};
+
+function createRecordingFetch(answerBuilder = () => new Response(JSON.stringify(CLAUDE_ANSWER), {
+  status: 200,
+  headers: { 'content-type': 'application/json' },
+})) {
+  const requests = [];
+  const fetchImplementation = async (url, init) => {
+    requests.push({ url, bodyText: init.body, body: JSON.parse(init.body) });
+    return answerBuilder(requests.length);
+  };
+  return { requests, fetchImplementation };
+}
+
+function claudeRoutes(model) {
+  return {
+    managed: {
+      name: 'crucible',
+      format: 'anthropic',
+      auth: 'oauth',
+      managedProxy: true,
+      model,
+      headers: {},
+    },
+    direct: {
+      name: 'claude-direct',
+      format: 'anthropic',
+      auth: 'anthropic-key',
+      managedProxy: false,
+      baseUrl: 'https://claude.example.test/v1',
+      apiKeyEnv: 'CLAUDE_KEY',
+      model,
+      attribution: false,
+      headers: {},
+    },
+  };
+}
+
+const CLAUDE_ENVIRONMENT = {
+  CLAUDE_KEY: 'key',
+  CRUCIBLE_AGENT_TOKEN: 'token',
+  CRUCIBLE_AGENT_PROXY: 'https://proxy.example.test',
+};
+
+async function sendClaudeTurn(route, { effort, stream = false, maxTokens = 4096, messages, fetchImplementation }) {
+  return callRoutedModel({
+    routes: [route],
+    messages: messages ?? [{ role: 'user', content: 'Hi' }],
+    anthropicTools: [],
+    maxTokens,
+    stream,
+    effort,
+    environment: CLAUDE_ENVIRONMENT,
+    fetchImplementation,
+    runId: 'run-effort',
+  });
+}
+
+test('Claude request bodies carry adaptive thinking and output_config.effort per level on the managed and direct routes', async () => {
+  for (const routeKind of ['managed', 'direct']) {
+    for (const stream of [false, true]) {
+      for (const effort of ['low', 'medium', 'high']) {
+        const recording = createRecordingFetch();
+        await sendClaudeTurn(claudeRoutes('claude-sonnet-5-5')[routeKind], { effort, stream, fetchImplementation: recording.fetchImplementation });
+        const { body } = recording.requests[0];
+        assert.deepEqual(body.thinking, { type: 'adaptive' }, `${routeKind} stream=${stream} ${effort}`);
+        assert.deepEqual(body.output_config, { effort });
+        assert.equal(body.temperature, undefined);
+        assert.equal(body.stream, stream ? true : undefined);
+      }
+    }
+  }
+});
+
+test('Claude request bodies are byte-identical to the pre-effort shape when --effort is not set', async () => {
+  const baseline = {
+    managed: '{"model":"claude-sonnet-5-5","max_tokens":4096,"tools":[],"messages":[{"role":"user","content":"Hi"}],"cache_control":{"type":"ephemeral"}}',
+    direct: `{"model":"claude-sonnet-5-5","max_tokens":4096,"system":${JSON.stringify(
+      JSON.parse((await captureDirectBody()).bodyText).system,
+    )},"tools":[],"messages":[{"role":"user","content":"Hi"}]}`,
+  };
+  for (const routeKind of ['managed', 'direct']) {
+    const recording = createRecordingFetch();
+    await sendClaudeTurn(claudeRoutes('claude-sonnet-5-5')[routeKind], { fetchImplementation: recording.fetchImplementation });
+    assert.equal(recording.requests[0].bodyText, baseline[routeKind], routeKind);
+  }
+});
+
+async function captureDirectBody() {
+  const recording = createRecordingFetch();
+  await sendClaudeTurn(claudeRoutes('claude-sonnet-5-5').direct, { fetchImplementation: recording.fetchImplementation });
+  return recording.requests[0];
+}
+
+test('Claude models with a fixed thinking budget get budget_tokens below max_tokens and no effort field', async () => {
+  const route = claudeRoutes('claude-haiku-4-5').direct; // house-lint-disable-line code/no-old-claude-model -- fixed-budget models are the case under test
+  const recording = createRecordingFetch();
+  await sendClaudeTurn(route, { effort: 'high', maxTokens: 4096, fetchImplementation: recording.fetchImplementation });
+  assert.deepEqual(recording.requests[0].body.thinking, { type: 'enabled', budget_tokens: 4095 });
+  assert.equal(recording.requests[0].body.output_config, undefined);
+
+  await sendClaudeTurn(route, { effort: 'low', maxTokens: 64000, fetchImplementation: recording.fetchImplementation });
+  assert.deepEqual(recording.requests[1].body.thinking, { type: 'enabled', budget_tokens: 1024 });
+
+  await assert.rejects(
+    () => sendClaudeTurn(route, { effort: 'medium', maxTokens: 1024, fetchImplementation: recording.fetchImplementation }),
+    error => /--max-tokens above 1024/.test(error.message),
+  );
+  assert.equal(recording.requests.length, 2, 'the refused request never reaches the network');
+});
+
+test('classifyClaudeThinkingMode separates adaptive-thinking models from fixed-budget ones', () => {
+  const adaptive = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-2', 'claude-opus-4-8', 'claude-opus-4-6', 'claude-sonnet-4-6', 'anthropic/claude-sonnet-5-5', 'sonnet', 'opus']; // house-lint-disable-line code/no-old-claude-model -- the classifier is tested on old ids
+  const budget = ['claude-haiku-4-5', 'claude-sonnet-4-5', 'claude-opus-4-5', 'claude-opus-4-1', 'claude-sonnet-4-5-20250929', 'claude-3-7-sonnet-20250219']; // house-lint-disable-line code/no-old-claude-model -- the classifier is tested on old ids
+  for (const model of adaptive) {
+    assert.equal(classifyClaudeThinkingMode(model), 'adaptive', model);
+  }
+  for (const model of budget) {
+    assert.equal(classifyClaudeThinkingMode(model), 'budget', model);
+  }
+  assert.equal(classifyClaudeThinkingMode('claude-3-5-sonnet-20241022'), 'none'); // house-lint-disable-line code/no-old-claude-model -- models with no thinking are the case under test
+  assert.equal(classifyClaudeThinkingMode('claude-3-haiku-20240307'), 'none'); // house-lint-disable-line code/no-old-claude-model -- models with no thinking are the case under test
+});
+
+test('thinking blocks from a non-streaming Claude answer go back unmodified on the next tool-use turn', async () => {
+  const thinkingBlock = { type: 'thinking', thinking: 'plan the cube', signature: 'sig-abc==' };
+  const redactedBlock = { type: 'redacted_thinking', data: 'opaque' };
+  const toolUse = { type: 'tool_use', id: 'toolu_1', name: 'scene_create', input: { recipe: {} } };
+  const answer = { ...CLAUDE_ANSWER, stop_reason: 'tool_use', content: [thinkingBlock, redactedBlock, toolUse] };
+  const recording = createRecordingFetch(() => new Response(JSON.stringify(answer), {
+    status: 200,
+    headers: { 'content-type': 'application/json' },
+  }));
+  const route = claudeRoutes('claude-sonnet-5-5').direct;
+  const firstTurn = await sendClaudeTurn(route, { effort: 'high', fetchImplementation: recording.fetchImplementation });
+  assert.deepEqual(firstTurn.payload.content, [thinkingBlock, redactedBlock, toolUse]);
+
+  const history = [
+    { role: 'user', content: 'Hi' },
+    { role: 'assistant', content: firstTurn.payload.content },
+    { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_1', content: [{ type: 'text', text: 'ok' }] }] },
+  ];
+  await sendClaudeTurn(route, { effort: 'high', messages: history, fetchImplementation: recording.fetchImplementation });
+  assert.deepEqual(recording.requests[1].body.messages[1].content, [thinkingBlock, redactedBlock, toolUse]);
+});
+
+test('a streamed Claude answer rebuilds thinking blocks with their signature in order before the tool call', async () => {
+  const events = [
+    ['message_start', { type: 'message_start', message: { id: 'msg_s', model: 'claude-sonnet-5-5', usage: { input_tokens: 5 } } }],
+    ['content_block_start', { type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '', signature: '' } }],
+    ['content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: 'plan ' } }],
+    ['content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: 'it' } }],
+    ['content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'signature_delta', signature: 'sig-' } }],
+    ['content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'signature_delta', signature: 'xyz' } }],
+    ['content_block_start', { type: 'content_block_start', index: 1, content_block: { type: 'redacted_thinking', data: 'opaque' } }],
+    ['content_block_start', { type: 'content_block_start', index: 2, content_block: { type: 'tool_use', id: 'toolu_9', name: 'scene_create', input: {} } }],
+    ['content_block_delta', { type: 'content_block_delta', index: 2, delta: { type: 'input_json_delta', partial_json: '{"a":1}' } }],
+    ['message_delta', { type: 'message_delta', delta: { stop_reason: 'tool_use' }, usage: { output_tokens: 7 } }],
+    ['message_stop', { type: 'message_stop' }],
+  ];
+  const sseText = events.map(([name, data]) => `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`).join('');
+  const recording = createRecordingFetch(() => new Response(sseText, {
+    status: 200,
+    headers: { 'content-type': 'text/event-stream' },
+  }));
+  const turn = await sendClaudeTurn(claudeRoutes('claude-sonnet-5-5').managed, {
+    effort: 'medium',
+    stream: true,
+    fetchImplementation: recording.fetchImplementation,
+  });
+  assert.equal(turn.streamed, true);
+  assert.deepEqual(turn.payload.content, [
+    { type: 'thinking', thinking: 'plan it', signature: 'sig-xyz' },
+    { type: 'redacted_thinking', data: 'opaque' },
+    { type: 'tool_use', id: 'toolu_9', name: 'scene_create', input: { a: 1 } },
+  ]);
 });

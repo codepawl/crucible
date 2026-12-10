@@ -1,4 +1,4 @@
-import { sceneOutputOf } from './scene-output.js';
+import { mergeSceneOutput, sceneOutputOf } from './scene-output.js';
 import { mat4, quat, vec3 } from 'gl-matrix';
 import { createSceneBoundsCache, measureSceneBounds } from './studio-scene-bounds.js';
 import { cameraFieldOfView } from './camera.js';
@@ -1068,9 +1068,9 @@ export function createStudioController({
         throw new RangeError(`${name} must be a positive number, got ${JSON.stringify(value)}.`);
       }
     }
+    const unitChanged = next.lengthUnit !== lengthUnit;
     const changed = next.moveSnapStep !== moveSnapStep || next.rotateSnapDegrees !== rotateSnapDegrees || next.gizmoPixels !== gizmoPixels
-      || next.snapEnabled !== snapEnabled || next.snapTarget !== snapTarget || next.lengthUnit !== lengthUnit
-      || next.transformOrientation !== transformOrientation;
+      || next.snapEnabled !== snapEnabled || next.snapTarget !== snapTarget || next.transformOrientation !== transformOrientation;
     moveSnapStep = next.moveSnapStep;
     rotateSnapDegrees = next.rotateSnapDegrees;
     gizmoPixels = next.gizmoPixels;
@@ -1078,9 +1078,8 @@ export function createStudioController({
     snapTarget = next.snapTarget;
     lengthUnit = next.lengthUnit;
     transformOrientation = next.transformOrientation;
-    if (changed) {
-      notify({ kind: 'tool' });
-    }
+    // A unit change alone is not a tool change: it must not switch the active tool (Measure) off.
+    if (changed || unitChanged) notify({ kind: changed ? 'tool' : 'units' });
     return next;
   }
 
@@ -2624,7 +2623,7 @@ export function createStudioController({
       throw new TypeError('updateSceneOutput expects a patch object such as { width: 1080, height: 1920 }.');
     }
     if (Object.keys(patch).length === 0) return sceneOutputOf(currentScene.exportRecipe());
-    applySceneOperations([{ type: 'set-output', output: { ...sceneOutputOf(currentScene.exportRecipe()), ...patch } }]);
+    applySceneOperations([{ type: 'set-output', output: mergeSceneOutput(sceneOutputOf(currentScene.exportRecipe()), patch) }]);
     notify({ kind: 'look' });
     return sceneOutputOf(currentScene.exportRecipe());
   }

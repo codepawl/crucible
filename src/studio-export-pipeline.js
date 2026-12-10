@@ -1,12 +1,12 @@
 // Lazy-loaded capture and encoding pipeline for Studio exports: path-traced stills with OIDN/wavelet denoising,
-// 16-bit PNG and multi-layer OpenEXR float readback, turntable and MP4 video frame capture, and OBJ/STL mesh export.
+// 16-bit PNG and multi-layer OpenEXR float readback, turntable and MP4 video frame capture, and OBJ/STL/PLY mesh export.
 // Loaded on demand from studio-output-capture.js so initial Studio startup stays lean.
 
 import { PNG_SIGNATURE, pngChunk } from './export-png.js';
 import { drawAtOutputSize } from './studio-output-capture.js';
 
 export const FLOAT_EXPORT_FORMATS = Object.freeze(['png16', 'exr']);
-export const MESH_EXPORT_FORMATS = Object.freeze(['obj', 'stl']);
+export const MESH_EXPORT_FORMATS = Object.freeze(['obj', 'stl', 'ply']);
 
 const MAXIMUM_STORED_ZLIB_BLOCK = 65535;
 const PNG_COLOR_TYPES = Object.freeze({ 1: 0, 3: 2, 4: 6 });
@@ -620,11 +620,14 @@ export async function captureVideoOutput({
 }
 
 /**
- * Lazily loads `src/export-mesh.js` and exports scene parts as OBJ + MTL or binary STL.
+ * Lazily loads `src/export-mesh.js` and exports scene parts as OBJ + MTL, binary STL or binary PLY, written in `unit` ('m', 'cm', 'mm',
+ * 'in' or 'ft'; the library default when omitted) with `up` ('y' or 'z') pointing up.
  */
 export async function exportMeshOutput({
   parts,
   format,
+  unit,
+  up,
   mtlFilename = 'model.mtl',
   loadExportMesh = defaultLoadExportMesh,
 }) {
@@ -633,7 +636,7 @@ export async function exportMeshOutput({
   }
   const meshExporter = await loadExportMesh();
   if (format === 'obj') {
-    const exported = meshExporter.exportObj(parts, { mtlFilename });
+    const exported = meshExporter.exportObj(parts, { mtlFilename, unit, up });
     const encoder = new TextEncoder();
     return {
       format: 'obj',
@@ -645,7 +648,14 @@ export async function exportMeshOutput({
       mimeType: 'text/plain',
     };
   }
-  const buffer = meshExporter.exportStl(parts);
+  if (format === 'ply') {
+    return {
+      format: 'ply',
+      bytes: new Uint8Array(meshExporter.exportPly(parts, { unit, up })),
+      mimeType: 'application/octet-stream',
+    };
+  }
+  const buffer = meshExporter.exportStl(parts, { unit, up });
   return {
     format: 'stl',
     bytes: new Uint8Array(buffer),

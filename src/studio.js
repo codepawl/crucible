@@ -53,12 +53,12 @@ import { createPropertyLine, createPropertyPanel, createSwitchLine } from './stu
 import './studio-features.js';
 import { STUDIO_IMPORT_ACCEPT, attachShellCommandBridge, buildGeneratorAddMenuGroups, createBakeJobStarter, createViewportMarkTools, exportStudioImage, exportStudioModel, importStudioFiles, mountMaterialPbrPanel } from './studio-features-wiring.js';
 import { registeredStudioMenuEntries, registeredStudioStyles, registeredStudioTabIds, registeredStudioTabs, registeredStudioWorkspaces } from './studio-registry.js';
-import { createShapeSettings } from './studio-shape-settings.js';
+import { createShapeAndSizeSettings } from './studio-size-fields.js';
 import { MIXED_PROPERTY_LABEL, MIXED_SELECT_VALUE, summarizeNodeSelection, syncObjectAndMaterialPanels } from './studio-multi-edit.js';
 import { createTimelinePanel } from './studio-timeline-panel.js';
 import { cameraFocalLengthMillimetres, choiceDisplayLabel } from './studio-properties.js';
 import { AXIS_COLORS, createGridPartsKeeper, createViewWidget, describeBounds, describeCamera, describeGridStep, floorForViewport, studioDrawsFloor, viewportClipPlanes, viewportFloorPart, viewportGridLayout } from './studio-viewport-aids.js';
-import { formatLengthInputValue, lengthFromUnit, parseLengthInput } from './studio-units.js';
+import { formatLengthInputValue, lengthFromUnit, parseLengthInput, sceneLengthUnit } from './studio-units.js';
 // The grid is textured, and replaceParts takes a textured part only with this module loaded.
 import './replace-textured-parts.js';
 import { clearStudioDraft, createDraftNotice, DRAFT_SAVE_DELAY_MILLISECONDS, draftDiffersFrom, loadStudioDraft, saveStudioDraft, watchBeforeUnload } from './studio-draft.js';
@@ -2173,7 +2173,7 @@ export function createStudio(container, {
   let editorDrawer = null;
   const viewportBars = createViewportBars({
     documentReference, createElement, createIconButton, createIcon: iconName => createIcon(documentReference, iconName), viewportElement, toolbarElement,
-    preferences: () => preferences, setPreferences, toggleSnapping, keyLabel: actionId => keyLabel(keymap, actionId),
+    preferences: () => ({ ...preferences, lengthUnit: sceneLengthUnit(controller.scene.output, preferences.lengthUnit) }), setPreferences, toggleSnapping, keyLabel: actionId => keyLabel(keymap, actionId),
     proportional: { isAvailable: () => Boolean(meshEditor?.active), isEnabled: () => Boolean(meshEditor?.proportional?.enabled), toggle: toggleProportional },
     proportionalMenuButton, proportionalPopoverId: PROPORTIONAL_POPOVER_ID,
     modeSwitcher: createStudioModeActions({ getSculptActive: () => Boolean(sculptMode?.active), getMeshEditActive: () => Boolean(meshEditor?.active), getDrawerTab: () => editorDrawer?.activeTab() ?? null, enterMeshEdit: () => enterMeshEdit(), leaveMeshEdit: () => leaveMeshEdit(), enterSculptMode: () => enterSculptMode(), leaveSculptMode: () => leaveSculptMode(), selectInspectorTab: id => selectInspectorTab(id), collapseDrawer: () => editorDrawer?.collapse(), syncUi: () => syncUi() }),
@@ -2278,7 +2278,7 @@ export function createStudio(container, {
 
   const positionRow = createVectorRow(documentReference, 'Position', (values, axisIndex, extra) => {
     if (controller.selectedNodeId) applyNodeTargets({ translation: vectorPatchFor(values, axisIndex, extra) });
-  }, { sensitivity: 0.015, getLengthUnit: () => preferences.lengthUnit });
+  }, { sensitivity: 0.015, getLengthUnit: () => sceneLengthUnit(controller.scene.output, preferences.lengthUnit) });
   const rotationRow = createVectorRow(documentReference, 'Rotation °', (values, axisIndex, extra) => {
     if (controller.selectedNodeId) applyNodeTargets({ rotationDegrees: vectorPatchFor(values, axisIndex, extra) });
   }, { sensitivity: 0.5 });
@@ -2308,8 +2308,7 @@ export function createStudio(container, {
     });
   }
 
-  const shapeSettings = createShapeSettings({ documentReference, createElement, createPropertyLine, controller, announce: announceError });
-
+  const shapeSettings = createShapeAndSizeSettings({ documentReference, createElement, createIconButton, createPropertyLine, controller, announce: announceError, getLengthUnit: () => preferences.lengthUnit });
   const nodeEmptyPrompt = createElement(documentReference, 'p', {
     className: 'crucible-studio-panel-empty',
     textContent: 'Select an object in the viewport or Scene list to edit its transform and settings.',
@@ -2326,6 +2325,7 @@ export function createStudio(container, {
     positionRow.container,
     rotationRow.container,
     scaleRow.container,
+    shapeSettings.sizeElement,
     castShadowLine.line,
     receiveShadowLine.line,
   );
@@ -2457,7 +2457,7 @@ export function createStudio(container, {
     setOpen: (groupId, open) => setPreference('propertyGroupsOpen', { ...preferences.propertyGroupsOpen, [groupId]: open }),
   };
   const materialPbrPanel = mountMaterialPbrPanel({ documentReference, createElement, createIcon, createVectorRow, controller, groups: propertyGroups, announce, announceError, activeMaterialIds, materialControls });
-  const createLookPanel = (resolveKey, panelOptions = {}) => createPropertyPanel({ documentReference, controller, announce, builders: propertyBuilders, resolveKey, groups: propertyGroups, prepareRecipe, catalogNames: catalog.names, getLengthUnit: () => preferences.lengthUnit, ...panelOptions });
+  const createLookPanel = (resolveKey, panelOptions = {}) => createPropertyPanel({ documentReference, controller, announce, builders: propertyBuilders, resolveKey, groups: propertyGroups, prepareRecipe, catalogNames: catalog.names, getLengthUnit: () => sceneLengthUnit(controller.scene.output, preferences.lengthUnit), getSettingsLengthUnit: () => preferences.lengthUnit, ...panelOptions });
   const selectedLightKey = () => (/^(point|spot|area):/u.test(controller.selectedObjectKey ?? '') ? controller.selectedObjectKey : null);
   // Only the first group of a tab starts open, so the tab opens on one screen of rows.
   const lightPanel = createLookPanel(() => selectedLightKey() ?? 'sun', { opensFirstGroup: true });
@@ -2976,7 +2976,7 @@ export function createStudio(container, {
       gizmoPixels: STUDIO_GIZMO_PIXELS[preferences.gizmoSize],
       snapEnabled: preferences.snapEnabled,
       snapTarget: preferences.snapTarget,
-      lengthUnit: preferences.lengthUnit,
+      lengthUnit: sceneLengthUnit(controller.scene.output, preferences.lengthUnit),
       transformOrientation: preferences.transformOrientation,
     });
     applyTheme();
@@ -3236,8 +3236,7 @@ export function createStudio(container, {
     if (!bounds) {
       return [];
     }
-    const selectedNode = controller.exportRecipe().nodes.find(node => node.id === selectedId);
-    return [selectedNode?.label ?? selectedId, describeBounds(bounds, preferences.lengthUnit)];
+    return [controller.exportRecipe().nodes.find(node => node.id === selectedId)?.label ?? selectedId, describeBounds(bounds, sceneLengthUnit(controller.scene.output, preferences.lengthUnit))];
   }
 
   // One fact a line: the readout has no separators to read past.
@@ -3643,7 +3642,7 @@ export function createStudio(container, {
 
   const importFilesIntoScene = files => importStudioFiles({
     files, canImport, noStoreMessage: NO_STORE_MESSAGE, catalog, controller, prepareRecipe,
-    getRenderer: () => renderer, announce, announceWarning, announceError, statusDurationMs: STATUS_DEFAULT_MILLISECONDS,
+    getRenderer: () => renderer, announce, announceWarning, announceError, statusDurationMs: STATUS_DEFAULT_MILLISECONDS, dialogHost: root,
   });
 
   importButton?.addEventListener('click', () => importInput.click());
@@ -4680,6 +4679,7 @@ export function createStudio(container, {
   function syncExportFacts() {
     const scene = controller.scene;
     const output = sceneOutputOf({ output: scene.output });
+    exportPanel.followSceneOutput(output);
     exportPanel.showFacts('image', [{ frame: [output.width, output.height] }, { text: `${output.width} × ${output.height}` }]);
     const sceneKey = currentSceneKey();
     if (exportFactsSceneKey === sceneKey) return;
@@ -4690,8 +4690,7 @@ export function createStudio(container, {
     }
     const partCount = scene.parts.length;
     const noParts = partCount === 0;
-    exportPanel.setBlocked('model', noParts);
-    exportPanel.setBlocked('pack', noParts);
+    for (const kindId of ['model', 'pack']) exportPanel.setBlocked(kindId, noParts);
     if (noParts) {
       const reason = [{ icon: 'warning', text: 'No parts to save' }];
       exportPanel.showFacts('model', reason);
@@ -4741,7 +4740,7 @@ export function createStudio(container, {
       key.setAttribute('aria-pressed', lockedAxes.includes(axis) ? 'true' : 'false');
       return key;
     });
-    const typedUnit = modalTransform.tool === 'translate' ? ` ${preferences.lengthUnit}` : MODAL_TYPED_UNITS[modalTransform.tool];
+    const typedUnit = modalTransform.tool === 'translate' ? ` ${sceneLengthUnit(controller.scene.output, preferences.lengthUnit)}` : MODAL_TYPED_UNITS[modalTransform.tool];
     const typedReadout = modalTransform.typed === ''
       ? []
       : [createElement(documentReference, 'span', { className: 'crucible-studio-hint-typed', textContent: `= ${modalTransform.typed}${typedUnit}` })];
@@ -4909,7 +4908,7 @@ export function createStudio(container, {
     if (modalTransform.typed === '' || !Number.isFinite(amount)) {
       return null;
     }
-    return modalTransform.tool === 'translate' ? lengthFromUnit(amount, preferences.lengthUnit) : amount;
+    return modalTransform.tool === 'translate' ? lengthFromUnit(amount, sceneLengthUnit(controller.scene.output, preferences.lengthUnit)) : amount;
   }
 
   // Numeric input: digits, a point and a minus sign build the amount, Backspace takes the last one back.
@@ -6044,6 +6043,7 @@ export function createStudio(container, {
       sculptMode.refresh();
     }
     selectionReadoutStale = true;
+    controller.setInteractionSettings({ lengthUnit: sceneLengthUnit(controller.scene.output, preferences.lengthUnit) });
     if (activeNameEditor?.isStale()) cancelNameEditing();
     if (detail.kind === 'load') {
       sceneLoadedSinceFloorFit = true;
