@@ -56,9 +56,21 @@ export function partsOfNodes(parts, recipeNodes, nodeIds) {
       }
     }
   }
-  const chosen = parts.filter(part => selected.has(part.name));
-  if (chosen.length === 0) throw new RangeError(`Nodes ${nodeIds.slice(0, 5).join(', ')} have no geometry. Pass a mesh node, or a group with mesh children.`);
-  return chosen;
+  // An asset placement expands to parts named "<id>/<index>", so a node owns the parts named after it too.
+  const ownedBy = (part, id) => part.name === id || part.name.startsWith(`${id}/`);
+  const ownsPart = id => parts.some(part => ownedBy(part, id));
+  const nodesBelow = id => recipeNodes.filter(node => selected.has(node.id) && isBelow(recipeNodes, node.id, id)).map(node => node.id);
+  const silent = nodeIds.filter(id => ![id, ...nodesBelow(id)].some(ownsPart));
+  if (silent.length) throw new RangeError(`Node ${silent.slice(0, 5).join(', ')} has no geometry. Pass a mesh node, an asset placement, or a group with mesh children.`);
+  return parts.filter(part => [...selected].some(id => ownedBy(part, id)));
+}
+
+function isBelow(recipeNodes, id, ancestorId) {
+  const parentOf = new Map(recipeNodes.map(node => [node.id, node.parent]));
+  for (let cursor = id, steps = 0; cursor !== undefined && steps <= recipeNodes.length; cursor = parentOf.get(cursor), steps++) {
+    if (cursor === ancestorId) return true;
+  }
+  return false;
 }
 
 function triangleCountOf(parts) {
@@ -69,8 +81,10 @@ function triangleCountOf(parts) {
 const isHidden = part => part.visibility?.visible === false;
 
 // A node the caller names is refused when hidden, since writing a part the scene does not show would surprise a slicer user.
-function checkNamedNodesShown(parts, nodeIds) {
-  const hidden = [...new Set(parts.filter(part => nodeIds.includes(part.name) && isHidden(part)).map(part => part.name))];
+function checkNamedNodesShown(parts, recipeNodes, nodeIds) {
+  const hiddenGroups = nodeIds.filter(id => recipeNodes.some(node => node.visible === false && isBelow(recipeNodes, id, node.id)));
+  const hiddenParts = parts.filter(part => nodeIds.includes(part.name) && isHidden(part)).map(part => part.name);
+  const hidden = [...new Set([...hiddenGroups, ...hiddenParts])];
   if (hidden.length) throw new RangeError(`Node ${hidden.slice(0, 5).join(', ')} is hidden, so it would not be written. Show it with visible: true, or leave it out of nodes.`);
 }
 
@@ -85,7 +99,7 @@ function omittedFromMesh(hiddenCount, chosen) {
 /** Writes the visible chosen parts as one mesh file: `{ bytes, triangles, parts, unit, up, omitted }`. Refuses past the triangle and byte caps. */
 export function writeMeshExport({ parts, recipeNodes, format, unit, up, nodes, maximumBytes }) {
   const named = nodes ? partsOfNodes(parts, recipeNodes, nodes) : parts;
-  if (nodes) checkNamedNodesShown(named, nodes);
+  if (nodes) checkNamedNodesShown(named, recipeNodes, nodes);
   const chosen = named.filter(part => !isHidden(part));
   if (chosen.length === 0) throw new RangeError('The scene has no visible geometry to export. Add a mesh node, or show a hidden one.');
   const triangles = triangleCountOf(chosen);

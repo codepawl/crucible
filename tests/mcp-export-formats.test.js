@@ -103,7 +103,7 @@ test('partsOfNodes takes the named nodes and everything below them, and refuses 
   assert.deepEqual(partsOfNodes(parts, nodes, ['rack']).map(part => part.name), ['left', 'deep']);
   assert.deepEqual(partsOfNodes(parts, nodes, ['right']).map(part => part.name), ['right']);
   assert.throws(() => partsOfNodes(parts, nodes, ['missing']), /Unknown node missing\. Pass IDs that scene_inspect lists/);
-  assert.throws(() => partsOfNodes([{ name: 'right' }], nodes, ['rack']), /have no geometry/);
+  assert.throws(() => partsOfNodes([{ name: 'right' }], nodes, ['rack']), /has no geometry/);
 });
 
 test('writeMeshExport reports triangles and refuses past the byte cap', () => {
@@ -225,6 +225,45 @@ test('skinned parts are reported as written in the rest shape', () => {
   const part = { name: 'arm', geometry: box(0, 1), skin: {}, matrix: new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]) };
   const written = writeMeshExport({ parts: [part, { ...part, name: 'plain', skin: undefined }], recipeNodes: [], format: 'ply', unit: 'm', up: 'y', maximumBytes: 1e8 });
   assert.deepEqual(written.omitted, ['1 skinned or morphed part written in the rest shape']);
+});
+
+async function placedAssetScene() {
+  const source = await succeed('scene_export_glb', { sessionId: await createScene(), format: 'stl' });
+  await copyFile(source.path, join(directory, 'assets', 'placed-boxes.stl'));
+  const catalog = await succeed('scene_asset_catalog', {});
+  const asset = catalog.assets.find(entry => /placed-boxes/.test(entry.name ?? entry.filename ?? ''));
+  const recipe = { ...RECIPE, nodes: [{ id: 'left', geometry: 'box', material: 'm', translation: [-2, 0.5, 0] }, { id: 'prop', asset: { id: asset.assetId ?? asset.id }, translation: [0, 0, 6] }] };
+  return (await succeed('scene_create', { recipe })).sessionId;
+}
+
+test('selecting an asset placement writes the parts it expands to, and an ID with no part is refused', { timeout: 300000 }, async () => {
+  const sessionId = await placedAssetScene();
+  const everything = await succeed('scene_export_glb', { sessionId, format: 'stl' });
+  const prop = await succeed('scene_export_glb', { sessionId, format: 'stl', nodes: ['prop'] });
+  assert.ok(prop.parts >= 1 && prop.parts < everything.parts, `${prop.parts} of ${everything.parts}`);
+  const both = await succeed('scene_export_glb', { sessionId, format: 'stl', nodes: ['prop', 'left'] });
+  assert.equal(both.parts, everything.parts);
+  const empty = await call('scene_export_glb', { sessionId: await createScene(), format: 'stl', nodes: ['rack', 'right'] });
+  assert.equal(empty.isError, undefined);
+});
+
+test('a selected ID that contributes no part is refused by name', () => {
+  const parts = [{ name: 'left' }];
+  const nodes = [{ id: 'left' }, { id: 'empty-group' }];
+  assert.throws(() => partsOfNodes(parts, nodes, ['left', 'empty-group']), /empty-group.*no geometry/);
+});
+
+test('a hidden group named in nodes is refused like a hidden mesh', { timeout: 300000 }, async () => {
+  const { sessionId } = await succeed('scene_create', { recipe: HIDDEN_RECIPE });
+  const refused = await call('scene_export_glb', { sessionId, format: 'stl', nodes: ['shelf', 'right'] });
+  assert.equal(refused.isError, true);
+  assert.match(refused.content[0].text, /Node shelf is hidden.*visible: true, or leave it out of nodes/);
+});
+
+test('an OBJ export ignores a material that only a material library could not hold', () => {
+  const part = { name: 'lamp', geometry: box(0, 1), matrix: new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]), material: { color: [1, 1, 1], emissiveColor: [4, 2, 1], emission: 3 } };
+  const written = writeMeshExport({ parts: [part], recipeNodes: [], format: 'obj', unit: 'm', up: 'y', maximumBytes: 1e8 });
+  assert.equal(written.parts, 1);
 });
 
 test('an imported asset scene exports whole, and nodes there says why it cannot', { timeout: 300000 }, async () => {
