@@ -712,6 +712,28 @@ function frame(deltaSeconds) {
 - A particle index is a welded particle (`weldVertices` maps mesh vertices to them), as in `bakeCloth`.
 - `step(deltaSeconds)` takes 0 to 1 second; 0 changes nothing, and a negative, NaN or longer step throws a `RangeError`. `bakeCloth` needs a whole `frameCount` of at least 1 and `framesPerSecond` of at least 1.
 
+### Mesh colliders, sewing, pressure and pin weights
+
+A live or baked sheet can now drape over any static triangle mesh, pull seams shut, inflate and hold on a pin with a strength. These are options of `createCloth` and `bakeCloth` (library only, not in the recipe `cloth` section). A sheet that sets none of them bakes the same bytes as before (`tests/cloth-options.test.js` pins a hash).
+
+```js
+import { createCloth, createMeshCollider } from '@codepawlhq/crucible/addons/cloth';
+
+const body = createMeshCollider(bodyPositions, bodyTriangles, { margin: 0.005 });
+const cloth = createCloth(positions, triangles, {
+  colliders: [body],
+  thickness: 0.01,
+  sewing: { pairs: [[leftSeam0, rightSeam0], [leftSeam1, rightSeam1]], steps: 60, stiffness: 0.5 },
+  pinWeights, // one 0 to 1 number per particle, used for the particles you pin
+  pinned: [collarLeft, collarRight],
+});
+```
+
+- Mesh collider: `createMeshCollider(positions, triangles, { margin })` keeps every particle outside a static mesh (counterclockwise faces seen from outside). A particle is pushed to the closest point of the surface plus the sheet `thickness` plus `margin`. It uses a uniform grid, takes up to 20000 triangles and fails with the count when there are more. A particle that sinks deeper than about one grid cell in a single substep is missed, so keep the sheet well outside the mesh when it starts. Only points are pushed, not whole triangles: use a sheet grid finer than the detail you want to keep. It can go in `colliders` of a single `step(deltaSeconds, { colliders })` too.
+- Sewing: `sewing: { pairs, steps, stiffness }` joins up to 5000 pairs of particle numbers with springs. Each pair starts at its current distance and the rest length shrinks to 0 over `steps` calls of `step` (or frames of `bakeCloth`), so a seam closes smoothly. `stiffness` is above 0 and at most 1 (default 0.5). Edge groups are not a separate input: list the pairs.
+- Pressure: this already exists as `softBody: { pressure }` (see the recipe section). A closed sheet holds that multiple of its rest volume, so 1.5 inflates a cube cloth to about half again its volume; it needs a closed mesh and fails naming the open edge otherwise.
+- Pin weights: `pinWeights` gives each particle a number from 0 to 1. A pinned particle of weight 1 is the hard pin it always was. A lower weight keeps the particle simulated and blends its position toward the pin target by that weight every substep, so 0.5 hangs between a free particle and a pinned one and 0 is free. `pinForce` measures hard pins only.
+
 ## Deforming a drawn part in place
 
 `updatePartVertices(renderer, part, positions, normals)` writes new vertex positions, and normals when given, into the buffers a rigid part already uses, with `bufferSubData`. It needs no `replaceParts`, no new geometry object and no new draw batch. It comes from `@codepawlhq/crucible/addons/update-part-vertices`, takes the renderer as its first argument and imports nothing from the renderer, so a scene that never deforms a mesh does not carry it.

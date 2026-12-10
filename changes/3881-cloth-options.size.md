@@ -1,0 +1,2 @@
+- entry:cloth: a triangle mesh collider (grid, closest point on triangle), sewing springs and pin weights are one new module the cloth entry loads; the closest-point helper comes from the shared triangle math, so the bytes are the first mesh collision in cloth.
+- scene:agent-scene+lazy: the lazy cloth module in the agent scene bundle carries the same new module; nothing in the recipe schema or tool surface changed.
