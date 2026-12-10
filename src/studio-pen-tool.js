@@ -199,6 +199,9 @@ export function createPenTool({ controller, documentReference, createElement, cr
     active = Boolean(next);
     button.setAttribute('aria-pressed', active ? 'true' : 'false');
     root.dataset.penTool = active ? 'on' : 'off';
+    // The key listener lives only while the Pen is on, so an idle Studio adds nothing to the page.
+    documentReference.removeEventListener('keydown', onKeyDown, true);
+    if (active) documentReference.addEventListener('keydown', onKeyDown, true);
     bar.toggleAttribute('hidden', !active);
     reset();
     onActiveChange(active);
@@ -266,7 +269,6 @@ export function createPenTool({ controller, documentReference, createElement, cr
     event.preventDefault();
     event.stopImmediatePropagation();
   };
-  documentReference.addEventListener('keydown', onKeyDown, true);
   button.addEventListener('click', () => setActive(!active));
   root.dataset.penTool = 'off';
   const workspaceWatcher = view?.MutationObserver ? new view.MutationObserver(() => { if (active && root.dataset.workspace === 'export') setActive(false); }) : null;

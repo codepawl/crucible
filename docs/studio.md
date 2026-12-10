@@ -96,7 +96,7 @@ Lengths use the scene's working unit (`output.units`, metres when none is set). 
 
 ## Pen
 
-The pen button on the left rail (or **P**) draws a curve point by point. Click to place a corner point. Press, drag and release to place a smooth point: its two handles mirror the drag, in a plane at the height of the point. A point lands on the surface under the pointer when there is one, otherwise on the ground at the height of the first point. With snapping on (the magnet, or Ctrl held to flip it), points land on the snap step.
+The pen button on the left rail (or **Shift+P**) draws a curve point by point. Click to place a corner point. Press, drag and release to place a smooth point: its two handles mirror the drag, in a plane at the height of the point. A point lands on the surface under the pointer when there is one, otherwise on the ground at the height of the first point. With snapping on (the magnet, or Ctrl held to flip it), points land on the snap step.
 
 While you draw, the curve so far is a solid line and a dashed line runs from the last point to the pointer. The hint at the foot of the viewport names the next action.
 
@@ -298,7 +298,7 @@ The bars over the viewport can be moved. Each has a grip of three dots at its ed
 | Key | Action |
 | --- | --- |
 | Q | Select |
-| P | Pen: draw a curve point by point |
+| Shift+P | Pen: draw a curve point by point |
 | Shift+Tab | Snapping on or off. Ctrl held during a drag flips it for that drag |
 | G, R, S | Pick the selected object up to move, rotate or scale it |
 | X, Y, Z | While holding an object: keep it to that axis; the same key again frees it |

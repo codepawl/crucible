@@ -139,8 +139,8 @@ test('undo removes the drawn curve and redo restores the same recipe bytes', () 
   }
 });
 
-test('the Pen shortcut is P and collides with no other normal-context action', () => {
+test('the Pen shortcut is Shift+P, leaving plain P to edit mode, and collides with no other normal-context action', () => {
   const keymap = resolveKeymap();
-  const event = { key: 'p', code: 'KeyP', ctrlKey: false, metaKey: false, altKey: false, shiftKey: false };
+  const event = { key: 'P', code: 'KeyP', ctrlKey: false, metaKey: false, altKey: false, shiftKey: true };
   assert.equal(findKeymapAction(keymap, event, 'normal')?.actionId, 'tool.pen');
 });

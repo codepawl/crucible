@@ -25,7 +25,7 @@ export const DEFAULT_KEYMAP_ACTIONS = Object.freeze([
   action('tool.translate', 'Pick up to move', 'Tools', 'normal', binding('g')),
   action('tool.rotate', 'Pick up to rotate', 'Tools', 'normal', binding('r')),
   action('tool.scale', 'Pick up to scale', 'Tools', 'normal', binding('s')),
-  action('tool.pen', 'Draw a curve with the Pen', 'Tools', 'normal', binding('p', { shift: false })),
+  action('tool.pen', 'Draw a curve with the Pen', 'Tools', 'normal', binding('p', { shift: true })),
   action('snap.toggle', 'Snapping on or off', 'Tools', 'normal', binding('Tab', { shift: true })),
   action('add.open', 'Add an object or a light', 'Tools', 'normal', binding('a', { shift: true })),
   action('edit.copy', 'Copy', 'Edit', 'normal', binding('c', { ctrl: true, shift: false })),
