@@ -30,7 +30,9 @@ function mapScaledByAmbient(map, ambientIntensity) {
  * The recipe environment with the map a path trace lights with. A camera ray keeps seeing the sky at the map's own strength
  * (`cameraIntensity`, read by the native kernel) so that turning the ambient light down does not blacken the view.
  */
-export function pathTraceEnvironment(environment) {
+export function pathTraceEnvironment(environmentWithPreviewFields) {
+  // Reference images are for previews only (src/reference-images.js); the path tracer scene refuses fields it does not know.
+  const { referenceImages: _previewOnly, ...environment } = environmentWithPreviewFields;
   const map = agentEnvironmentMap(environment, { withReflection: false });
   const ambientIntensity = environment.ambientIntensity ?? 1;
   if (ambientIntensity === 1) return { ...environment, map };

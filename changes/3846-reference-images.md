@@ -1,0 +1,1 @@
+- `environment.referenceImages` pins a front, side or top drawing behind the model in `scene_look` and `scene_review`, and never in a final render or an export (#3846)

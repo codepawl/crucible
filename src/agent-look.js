@@ -17,6 +17,8 @@ import { splitHdriSun } from './hdri.js';
 import { lightShapeSupport, postStepSupport } from './shader-registry.js';
 import { VIEW_TRANSFORM_NAMES, LOOK_NAMES } from './view-transform-names.js';
 import { BUNDLED_ENVIRONMENT_NAMES, BUNDLED_CUBE_LOOK_NAMES, isEnvironmentReference, isCubeLookReference } from './look-catalog.js';
+import { normalizeReferenceImages } from './reference-images.js';
+export { describeReferenceImages } from './reference-images.js';
 import { DEFAULT_LIGHTING_SETUP, LIGHTING_SETUP_NAMES, DEFAULT_AMBIENT_OCCLUSION } from './agent-scene-capabilities.js';
 
 // Grid volumes resolve in the volumeGrid module, which loads when a recipe names shape "grid".
@@ -34,7 +36,7 @@ const MAX_LOOK_ARRAY_ENTRIES = Math.max(MAX_POINT_LIGHTS, MAX_SPOT_LIGHTS, MAX_A
 
 export const ENVIRONMENT_FIELDS = [
   'world', 'ground', 'setup', 'hdri', 'reflectionHdri', 'keyFromHdri', 'environmentIntensity', 'environmentRotation', 'lightDirection', 'keyColor', 'keyIntensity', 'fillIntensity', 'ambientIntensity', 'ambientColor', 'ambientMix', 'fillColor', 'environmentDiffuseScale', 'skybox',
-  'daylight', 'pointLights', 'spotLights', 'areaLights', 'skyTop', 'skyBottom', 'fogColor', 'fogDensity', 'volumeFog', 'localVolumes', 'liquid', 'shadowCascades', 'keyAffects', 'objectReflections', 'floorSkyTrace', 'sunBounce', 'specularAntiAliasing', 'sunAngularRadius', 'lines', 'resolveCoplanar', 'viewTransform', 'look', 'wind', 'sky', 'wetness', 'puddles', 'rain',
+  'daylight', 'pointLights', 'spotLights', 'areaLights', 'skyTop', 'skyBottom', 'fogColor', 'fogDensity', 'volumeFog', 'localVolumes', 'liquid', 'shadowCascades', 'keyAffects', 'objectReflections', 'floorSkyTrace', 'sunBounce', 'specularAntiAliasing', 'sunAngularRadius', 'lines', 'resolveCoplanar', 'viewTransform', 'look', 'wind', 'sky', 'wetness', 'puddles', 'rain', 'referenceImages',
 ];
 const EFFECT_FIELDS = ['exposure', 'saturation', 'contrast', 'temperature', 'vignette', 'grain', 'dither', 'ambientOcclusion', 'ambientOcclusionRadius', 'bloom', 'depthOfField', 'motionBlur'];
 const SHADOW_FIELDS = ['target', 'extent', 'distance', 'near', 'far', 'hard'];
@@ -415,6 +417,11 @@ function environmentFrom(input = {}) {
   if (input.puddles !== undefined) {
     environment.puddles = normalizePuddles(input.puddles);
     if (environment.puddles && environment.puddles.from !== 'height') agentSceneModule('wetnessPuddles');
+  }
+  // Drawings shown in previews only (src/reference-images.js); null or [] leaves the key out.
+  if (input.referenceImages !== undefined) {
+    const referenceImages = normalizeReferenceImages(input.referenceImages);
+    if (referenceImages) environment.referenceImages = referenceImages;
   }
   for (const [field, moduleName, resolver] of [['lines', 'lineArt', 'resolveLineArt'], ['rain', 'rain', 'resolveRain']]) {
     if (isSet(input[field])) environment[field] = copiedJson(agentSceneModule(moduleName)[resolver](input[field]));

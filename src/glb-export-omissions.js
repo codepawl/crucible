@@ -16,6 +16,7 @@ export const GLB_EXPORT_NOTES = Object.freeze({
   drops: [
     'Motion tracks of node visible and opacity, material, morph, camera, light, sky and effects. The file holds their current pose.',
     'Area lights, the sun, sky, fog and effects.',
+    'Reference images, which are drawn in previews only.',
   ],
   result: 'The result lists each authored thing left out in omitted, such as "motion tracks (3: camera 1, material 1, node 1)" or "area lights (2)". An empty omitted list means nothing authored was dropped.',
 });
@@ -43,5 +44,7 @@ export function omittedFromGlb(recipe, { boneIds = [], nodeTracks = false, camer
   const unwrittenPointAndSpot = lights ? 0 : (environment.pointLights?.length ?? 0) + (environment.spotLights?.length ?? 0);
   if (unwrittenPointAndSpot) omitted.push(`lights (${unwrittenPointAndSpot + areaLightCount})`);
   else if (areaLightCount) omitted.push(`area lights (${areaLightCount})`);
+  const referenceImageCount = environment.referenceImages?.length ?? 0;
+  if (referenceImageCount) omitted.push(`reference images (${referenceImageCount})`);
   return omitted;
 }

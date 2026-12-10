@@ -44,7 +44,8 @@ import { geometryOnlyGlb } from './agent-query-asset.mjs';
 import { AGENT_ASSET_LIMITS, MAX_CHECKED_TRIANGLES, configureAssetByteLimit, assertCombinedAssetBytes, assertCombinedByteTotal, sceneAssetBytesLimitMessage } from '../src/agent-asset-limits.js';
 import { recipeAssetNeeds } from '../src/agent-scene-assets.js';
 import { namesCatalogFiles, resolveAssetPlacementNames, namesCatalogSequences, resolveCatalogSequenceNames, namesCatalogTextureMaps, resolveTextureSetNames } from '../src/agent-asset-names.js';
-import { sequenceFrameIds, hasStreamedSequence } from '../src/agent-texture-sequence.js';
+import { sequenceFrameIds as sequenceFrameIdsOf, hasStreamedSequence } from '../src/agent-texture-sequence.js';
+import { referenceImageIds } from '../src/reference-images.js';
 import { readVolumeGridFiles, volumeGridFileBytes } from '../src/mcp-volume-grids.js';
 import { catalogLookReferences, BUNDLED_ENVIRONMENT_NAMES, BUNDLED_CUBE_LOOK_NAMES } from '../src/look-catalog.js';
 import { FACE_IMAGE_CAPABILITIES, TEXTURE_SEQUENCE_CAPABILITIES, TEXTURE_SEQUENCE_LIMITS } from '../src/texture-sequence-limits.js';
@@ -88,6 +89,9 @@ import { previewDeadlineMilliseconds } from './preview-deadline.mjs';
 import { COMPRESSED_IMAGE_FORMATS, IMAGE_QUALITY_RANGE } from './render-compressed-formats.mjs';
 import { assertCapturedImageSize, captureClip, previewPageHtml, setCanvasToFrameSize } from './render-capture-size.mjs';
 import { realismReport, reviewTilingFindings } from './review-realism.mjs';
+
+// The preview host decodes reference images with the map frames; a web export or pack never asks for them (src/reference-images.js).
+const sequenceFrameIds = value => [...sequenceFrameIdsOf(value), ...referenceImageIds(value)];
 
 const SCENE_LIMITS = AGENT_SCENE_DEFAULT_LIMITS;
 const MAXIMUM_IMAGE_BYTES = 1024 * 1024;
@@ -1598,7 +1602,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
         const bytes = await (await catalog()).read(recipe.assetId);
         await boot();
         const sessionId = randomUUID();
-        const createAssetInput = { recipe, checkMesh, data: bytes.toString('base64'), sessionId, memoryBudgetMiB: memory, backend, ...(await motionSources([recipe.motion])) };
+        const createAssetInput = { recipe, checkMesh, data: bytes.toString('base64'), sessionId, memoryBudgetMiB: memory, backend, ...(await motionSources([recipe.motion])), ...(await sequenceFrameData(recipe)) };
         const result = await evaluate('createAsset', createAssetInput, page, callTimeoutMs({ assetBytes: payloadAssetBytes(createAssetInput) }));
         registerCreatedScene(sessionId, result, false);
         return result;
@@ -1814,7 +1818,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
       return gpuUnit('light', () => enqueue(async () => {
         await requirePreviewRenderer();
         requireSession(settings.sessionId);
-        const snapshot = withSnapshotSkyColors(await invoke('snapshot', settings));
+        const snapshot = withSnapshotSkyColors(await invoke('snapshot', { ...settings, keepReferenceImages: true }));
         await assertSceneFitsBeforeJob(snapshot.recipe);
         const branchRecipes = new Map();
         for (const name of settings.branchNames) {
