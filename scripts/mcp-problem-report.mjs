@@ -1,4 +1,5 @@
-import { lstatSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { closeSync, lstatSync, openSync, renameSync, unlinkSync, writeSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 
 export const PROBLEM_REPORT_ENVIRONMENT_VARIABLE = 'MCP_PROBLEM_REPORT';
@@ -8,12 +9,14 @@ export const FAILURES_PER_WRITE = 10;
 export const WRITE_DELAY_MS = 1000;
 
 const URL_PATTERN = /\b[A-Za-z][A-Za-z0-9+.-]*:\/\/[^\s'"`<>)]*/g;
-const QUOTED_PATTERN = /"([^"]*)"|'([^']*)'|`([^`]*)`/g;
+const CONTROL_PATTERN = /[\u0000-\u001f\u007f-\u009f]/g;
+const QUOTED_PATTERN = /"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|`((?:[^`\\]|\\.)*)`/g;
+const KEPT_OR_UNBALANCED_PATTERN = /(\u0001[^\u0002]*\u0002)|["'`][\s\S]*$/g;
 const PLAIN_IDENTIFIER_PATTERN = /^[A-Za-z0-9_.-]{1,40}$/;
 const EMAIL_PATTERN = /[^\s@<>"'`]+@[^\s@<>"'`]+/g;
 const AUTHORIZATION_PATTERN = /\b(?:Bearer|Basic)\s+\S+/gi;
 const JWT_PATTERN = /\beyJ[A-Za-z0-9_.-]*/g;
-const KEY_PREFIX_PATTERN = /\b(?:sk-|ghp_|gho_|github_pat_|xox|AKIA)\S*/g;
+const KEY_PREFIX_PATTERN = /\b(?:sk-|sk_|pk_|rk_|ghp_|gho_|github_pat_|xox|AKIA)\S*/g;
 const LONG_RUN_PATTERN = /[A-Za-z0-9+]{16,}/g;
 const PATH_PATTERN = /(?<![\w<])(?:\\\\|[A-Za-z]:[\\/]|~\/|\.{1,2}\/|\/)(?:.*?(?=[,;:)\]}"'](?:\s|$))|.*)/g;
 const NUMBER_PATTERN = /\d+(?:\.\d+)?/g;
@@ -21,7 +24,7 @@ const NUMBER_PATTERN = /\d+(?:\.\d+)?/g;
 function keepShortIdentifiers(match, doubleQuoted, singleQuoted, backtickQuoted) {
   const inner = doubleQuoted ?? singleQuoted ?? backtickQuoted;
   const quote = match[0];
-  return PLAIN_IDENTIFIER_PATTERN.test(inner) ? `${quote}${inner}${quote}` : '<value>';
+  return PLAIN_IDENTIFIER_PATTERN.test(inner) ? `\u0001${quote}${inner}${quote}\u0002` : '<value>';
 }
 
 function cutToByteLimit(text, limit) {
@@ -42,8 +45,11 @@ function cutToByteLimit(text, limit) {
 // secrets, paths and numbers. When unsure it redacts more.
 export function normalizeProblemMessage(rawText) {
   const redacted = String(rawText ?? '')
+    .replace(CONTROL_PATTERN, ' ')
     .replace(URL_PATTERN, '<url>')
     .replace(QUOTED_PATTERN, keepShortIdentifiers)
+    .replace(KEPT_OR_UNBALANCED_PATTERN, (match, kept) => kept ?? '<value>')
+    .replace(/[\u0001\u0002]/g, '')
     .replace(EMAIL_PATTERN, '<email>')
     .replace(AUTHORIZATION_PATTERN, '<token>')
     .replace(JWT_PATTERN, '<token>')
@@ -79,23 +85,48 @@ function targetIsSymbolicLink(reportPath) {
   }
 }
 
-// The temp file sits in the same folder so the rename is atomic: a reader sees the old report or the new one.
-function replaceFileAtomically(reportPath, text) {
+function randomSuffix() {
+  return randomBytes(8).toString('hex');
+}
+
+function writeNewFile(temporaryPath, text) {
+  const descriptor = openSync(temporaryPath, 'wx', 0o600);
+  try {
+    writeSync(descriptor, text);
+  } finally {
+    closeSync(descriptor);
+  }
+}
+
+// The temp file sits in the same folder so the rename is atomic: a reader sees the old report or the new one. It is
+// created exclusively with a random name, so a planted symbolic link is never written through; a clash gets one new name.
+export function replaceFileAtomically(reportPath, text, nextSuffix = randomSuffix) {
   if (targetIsSymbolicLink(reportPath)) {
     console.error('Crucible problem report skipped: the target became a symbolic link.');
     return;
   }
-  const temporaryPath = join(dirname(reportPath), `.${basename(reportPath)}.${process.pid}.tmp`);
-  try {
-    writeFileSync(temporaryPath, text);
-    renameSync(temporaryPath, reportPath);
-  } catch (error) {
-    console.error(`Crucible problem report write failed: ${error.message}`);
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const temporaryPath = join(dirname(reportPath), `.${basename(reportPath)}.${nextSuffix()}.tmp`);
     try {
-      unlinkSync(temporaryPath);
-    } catch {
-      // The temp file may never have been created.
+      writeNewFile(temporaryPath, text);
+    } catch (error) {
+      if (error.code === 'EEXIST' && attempt === 0) {
+        continue;
+      }
+      console.error(`Crucible problem report write failed: ${error.message}`);
+      return;
     }
+    try {
+      renameSync(temporaryPath, reportPath);
+    } catch (error) {
+      console.error(`Crucible problem report write failed: ${error.message}`);
+      try {
+        unlinkSync(temporaryPath);
+      } catch {
+        // Already gone.
+      }
+    }
+    return;
   }
 }
 

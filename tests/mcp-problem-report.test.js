@@ -10,7 +10,7 @@ import { Client } from '@modelcontextprotocol/client';
 import { InMemoryTransport } from '@modelcontextprotocol/server';
 import { createAgentMcpServer } from '../scripts/mcp-server.mjs';
 import { createCallLogger } from '../scripts/mcp-call-log.mjs';
-import { createProblemReporter, MAX_PROBLEM_ENTRIES, MAX_PROBLEM_MESSAGE_BYTES, normalizeProblemMessage } from '../scripts/mcp-problem-report.mjs';
+import { createProblemReporter, MAX_PROBLEM_ENTRIES, MAX_PROBLEM_MESSAGE_BYTES, normalizeProblemMessage, replaceFileAtomically } from '../scripts/mcp-problem-report.mjs';
 
 const PROBLEM_MODULE = new URL('../scripts/mcp-problem-report.mjs', import.meta.url).href;
 
@@ -142,6 +142,11 @@ const SECRET_CASES = [
   ['copy /home/alice/one.glb to /home/bob/two.glb', ['alice', 'bob', 'one.glb', 'two.glb']],
   ['auth failed with token=abcdefghijklmnopqrstuvwxyz and more', ['abcdefghijkl']],
   ['bad value "my secret value" for field', ['my secret']],
+  ['bad "hunter2 \\" pass" x', ['hunter', 'pass']],
+  ['"abc\\"hunter2"', ['hunter']],
+  ['can\'t read hunter2 now', ['hunter']],
+  ['key sk_live_abc and pk_test_xyz and rk_live_q', ['live', 'abc', 'xyz']],
+  ['line one\nhunter-line\ttab \u0085 next', ['\n', '\t', '\u0085']],
 ];
 
 test('redaction keeps the shape of a message and no secret fragment', () => {
@@ -169,6 +174,31 @@ test('five failures that differ only in numbers make one group', async context =
   const report = readReport(reportPath);
   assert.equal(report.problems.length, 1);
   assert.equal(report.problems[0].count, 5);
+});
+
+test('60 groups of worst-case messages stay under the documented 32 KB', async context => {
+  const reportPath = await temporaryReportPath(context);
+  const record = createProblemReporter(reportPath);
+  for (let index = 0; index < 60; index += 1) {
+    const worstCase = `${'\\'.repeat(100)}${'x'.repeat(index)}${'\n'.repeat(60)}${'"'.repeat(40)}`;
+    record('scene_create_asset', `${String.fromCharCode(97 + (index % 26))}${String.fromCharCode(97 + Math.floor(index / 26))} ${worstCase}`);
+  }
+  record.flush();
+  assert.ok(statSync(reportPath).size < 32 * 1024, `size ${statSync(reportPath).size}`);
+  assert.ok(!readFileSync(reportPath, 'utf8').includes('\\n\\n\\n'));
+});
+
+test('a symbolic link planted at a temp name is never written through and the report lands', async context => {
+  const reportPath = await temporaryReportPath(context);
+  const folder = join(reportPath, '..');
+  const victim = join(folder, 'victim.txt');
+  writeFileSync(victim, 'VICTIM');
+  symlinkSync(victim, join(folder, '.problems.json.planted.tmp'));
+  const suffixes = ['planted', 'fresh'];
+  replaceFileAtomically(reportPath, '{"ok":true}\n', () => suffixes.shift());
+  assert.equal(readFileSync(victim, 'utf8'), 'VICTIM');
+  assert.deepEqual(readReport(reportPath), { ok: true });
+  assert.deepEqual(readdirSync(folder).sort(), ['.problems.json.planted.tmp', 'problems.json', 'victim.txt']);
 });
 
 test('a relative path is refused with what to pass', () => {
