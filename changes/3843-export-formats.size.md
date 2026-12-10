@@ -1,0 +1,2 @@
+- tool-total: scene_export_glb gains four optional fields (format, unit, up, nodes), 381 bytes, so an agent can hand a slicer an STL in millimeters with Z up without a new tool.
+- tool:scene_export_glb: the same four fields; a new tool would cost more bytes than extending this one.

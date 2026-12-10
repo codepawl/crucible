@@ -1,0 +1,1 @@
+- `mesh_inspect` takes `print` to check a model for 3D printing in millimetres: closed, wall thickness, overhang and bed fit (#3844)

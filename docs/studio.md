@@ -84,6 +84,30 @@ Shift no longer does anything during a drag: it used to snap to a step, which is
 
 One drag is one undo step, and undo leaves the viewport camera where you put it. Undo and redo of an edit, of adding or duplicating an object, and of deleting one change the scene already built instead of building it again, so a large scene stays responsive. That holds for putting a deleted object back into the middle of the list and for undoing a lens change too.
 
+## Measure
+
+The ruler button on the left rail turns on Measure. Pick what to measure from the box at the foot of the viewport, then click in the viewport; the line and its value stay over the scene, follow the camera and never become part of it. Nothing you measure is saved, undone, rendered or exported.
+
+- **Distance**: click two points on surfaces. A click within about 12 pixels of a corner snaps to it. Shift+click an object instead of a point to measure to the whole object: the label then gives the gap between the surfaces and the distance between the centres, the same numbers as `scene_inspect` with `measure`.
+- **Angle**: click the end of the first arm, the corner, then the end of the second arm. The label shows degrees at the corner.
+- **Thickness**: click a surface. A ray goes into the object, against the surface normal, to the next surface of the same part and the label shows that distance. A single sheet with nothing behind the click reads "No opposite wall".
+
+Lengths use the scene's working unit (`output.units`, metres when none is set). Escape (with focus in Studio) clears the measurement; Escape again, or choosing another tool, turns Measure off. A left drag with Measure on does not orbit; use the middle button or the wheel.
+
+## Print check
+
+The Print check tab says whether the selected mesh can be printed as it stands. Press Check: the tab lists each failing check with its count and measured value, or shows Ready to print when all pass. It uses the same check as `mesh_inspect` with `print` ([docs/mesh.md](mesh.md#check-a-model-before-you-print-it)): the surface is closed (with the number of open edges), walls are at least the minimum wall thick, no face overhangs more than 45 degrees, and the model fits the bed when you give one. Minimum wall (0.8 mm by default, the same in every unit) and the bed width, depth and height are typed in the scene unit; leave the bed empty to skip it. The mesh is judged as posed. Choosing a failing row selects the part and flies the viewport to the first triangle the check names; Studio has no highlight for a triangle list outside Edit mode, so the triangle itself is not marked. The tab is in Build only: Export locks the outliner and shows the saved shot, so choosing a row would show nothing there. The Check button names the object it will measure ("Check Part"); a group is measured through its mesh children together, and with several objects selected the tab says it checks the active one. Changing the selection or editing the mesh clears the list. The check runs on the main thread after the busy state paints, so a mesh of a few hundred thousand triangles holds the page for about two seconds.
+
+## Scene unit
+
+The Scene unit row in the Render tab sets `output.units` (metres, centimetres, millimetres, feet or inches) as one undo step. Size readouts, drag labels, number fields, Measure and the Print check then use it. Auto (the first choice) removes the scene's unit, so it follows the unit in Settings; the row names it, for example Auto (cm).
+
+## Type a size
+
+Select one object and the node panel shows **Size** under Scale: Width, Height and Depth, in the unit set under Settings (millimetres, centimetres, metres, feet or inches). Type a length such as `120` and press Enter, or leave the field, and the object is sized to it; the change is one undo step called Resize. The numbers are the size the object measures along its own axes in the scene, so a turned part under a stretched parent still reads and comes out the size you typed. A plain number uses the shown unit and a suffix such as `0.05 m` or `2 in` wins; a single comma works as the decimal mark (`12,5 mm`). Hover **Size** to read that the three numbers run along the object's own X, Y and Z. Escape puts the shown number back and makes no step. A size that would round to 0 shows its first digits instead, and a size outside 1 micrometre to 1000 km is refused with the range in your unit.
+
+The link button beside **Size** keeps proportions: with it on, the other two axes grow or shrink by the same factor as the one you typed. A flat part with no extent along an axis, an object with relations (connect, attach and the rest) and an object a motion track moves are refused with a message under the row that says why and what to do (the field is marked invalid until your next edit), and the scene stays as it was. Pressing the lock with a number half typed switches the lock first, and the number then applies with the new setting. The rows are hidden for a group and while several objects or none are selected. In code, `controller.applyImportOperations([{ type: "set-dimensions", node, width, keepProportions }])` does the same sizing as the agent operation, in metres.
+
 ## Apply transforms and set the origin
 
 Stretch a cube to a plank and its **Scale** reads 2, 0.5, 3. Ctrl+A (or **Apply…** in the right-click menu) opens the Apply menu: **Location**, **Rotation**, **Scale** or **All transforms**. The object looks the same and the chosen rows read 0, no turn and 1, so a mirror, bevel or array added later works on the real size. **Set origin…** in the same menu moves the point the object turns and scales about: **Origin to geometry** puts it in the middle of the bounds, **Origin to bottom centre** under the object, and, in edit mode with something picked, **Origin to selection** at the middle of the picked vertices. After the move, a turn swings the object about the new point and nothing moves on screen; objects parented to it stay where they are. Each choice is one undo step.
@@ -643,6 +667,7 @@ await studio.ready;
 With a `store` hook (and `crypto.subtle`, which browsers give secure pages), the File menu has **Import…** and the viewport takes a dropped file. Studio tells the kind from the bytes, not the extension:
 
 - a **GLB** is placed at the origin as a new node named after the file, and selected;
+- an **OBJ, STL or PLY** with faces becomes a mesh node after one small step: pick the unit the file was written in (millimetres, centimetres, metres or inches; metres to start) and its up axis (Y or Z). Under the choices Studio shows the size the mesh gets in the scene unit, so a millimetre file read as metres is plainly wrong before it lands. The same reader as the MCP tools does the conversion. A PLY without faces is a Gaussian splat and goes the splat way. A malformed or too large file shows the reader's error in the status line, and Cancel leaves the scene as it was;
 - a Radiance **.hdr** becomes the sky (`environment.hdri`); the World group shows it by the file name, or `Custom` and the first characters of the id when no name is known;
 - a **PNG, JPEG or WebP** becomes the base colour image (`colorMap`) of the selected object's material, and that material's colour goes to white so the old tint does not stain the picture. A material shared with other objects changes for all of them, as it does in the Material tab. A picture needs UV coordinates, which sphere, box (bevelled or not), cylinder, cone, torus, plane, grid and unwrapped meshes have (a box, cylinder or cone gets them when the picture goes on); an icosphere or an unedited mesh has none, and the renderer would pause the viewport on it. So the import is refused when any object wearing the selected material lacks UVs, and the refusal names those objects. Give them their own material, or pick a geometry with UVs.
 
@@ -655,6 +680,8 @@ Refused, each with a sentence that says what to do:
 - a GLB or glTF JSON that points at separate `.bin` or image files (export one self-contained `.glb`);
 - an image with nothing selected, or whose material takes a pattern or a map sequence;
 - any other file type. A scene.json still opens with Open or a drop.
+
+Export writes the same three formats. In the Export tab, choose **OBJ + MTL**, **STL** or **PLY** under Model, and a unit and an up axis appear (a GLB has neither). The unit starts as the scene unit; an OBJ saves its material file next to it. An STL in millimetres with Z up opens in a slicer at the right size and the right way up, and reads back into Studio with the same choices to the same size.
 
 Without `store`, or without `crypto.subtle`, the Import row is hidden and a dropped binary file gets one sentence saying so. A web pack of a scene that places an imported GLB carries the decoded geometry and its colour, and one with an imported image on a material carries the decoded pixels. Only `crucible pack` on the command line refuses a material that holds a catalog image, because it cannot read the catalog; its message says to export the web pack from Studio.
 

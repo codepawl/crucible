@@ -7,6 +7,7 @@ export const GIZMO_EDIT_LABELS = Object.freeze({ translate: 'Move', rotate: 'Rot
 
 const OPERATION_LABELS = Object.freeze({
   'remove-node': 'Delete',
+  'set-dimensions': 'Resize',
   'set-material': 'Change material',
   'add-material': 'Add material',
   'set-environment': 'Change environment',
@@ -100,6 +101,7 @@ const EDIT_ICON_BY_LABEL = Object.freeze({
   Move: 'translate',
   Rotate: 'rotate',
   Scale: 'scale',
+  Resize: 'scale',
   Transform: 'translate',
   Delete: 'remove',
   Hide: 'eyeOff',

@@ -137,6 +137,20 @@ test('OBJ stops at the vertex cap with a RangeError that says what to do', () =>
   assert.throws(() => parseObj(text), error => error instanceof RangeError && /more than 1000000 vertices\. Decimate/.test(error.message));
 });
 
+test('a binary STL of 400000 triangles reads, since the STL cap counts triangles and not three vertices each', () => {
+  const triangleCount = 400000;
+  const bytes = new Uint8Array(84 + triangleCount * 50);
+  new DataView(bytes.buffer).setUint32(80, triangleCount, true);
+  const [part] = parseStl(bytes);
+  assert.equal(part.geometry.indices.length, triangleCount * 3);
+});
+
+test('a binary STL past 1000000 triangles is refused with a message that counts triangles', () => {
+  const bytes = new Uint8Array(84 + 1000001 * 50);
+  new DataView(bytes.buffer).setUint32(80, 1000001, true);
+  assert.throws(() => parseStl(bytes), error => error instanceof RangeError && /more than 1000000 triangles\. Decimate/.test(error.message));
+});
+
 test('binary PLY written by exportPly reads back with normals and colors', () => {
   const geometry = { ...box(0), colors: new Float32Array(24 * 3).fill(0.5) };
   const parts = [{ name: 'Painted', geometry, matrix: [...IDENTITY], material }];

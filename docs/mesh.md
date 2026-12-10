@@ -718,6 +718,30 @@ Reports are cached per generated geometry, so asking again without edits is free
 describes the edited polygon mesh and adds `edits`, the per-edit results. Imported asset scenes are not supported
 yet.
 
+### Check a model before you print it
+
+From a terminal, `npx crucible check-print model.stl` runs the same check on an OBJ, STL or PLY file ([cli-agent.md](cli-agent.md#check-a-mesh-file-before-you-print-it-crucible-check-print)).
+
+`mesh_inspect` with `print: { "bed": [220, 220, 250] }` adds a `print` block to each mesh that says whether it can be printed as it stands, in millimetres, as posed by the node that draws it: rotation and scale, parents included, so a part turned on its side is checked on its side and a node scaled 2x prints walls twice as thick. Recipe numbers stay metres.
+
+```json
+{ "print": { "ok": false, "fails": ["thinWalls"], "node": "box", "closed": true, "volumeCm3": 1.2, "size": [10, 10, 10], "up": "y",
+  "thinWalls": { "limit": 0.8, "minimum": 0.4, "faces": 24, "samples": [{ "face": 3, "thickness": 0.4, "at": [5, 0, 5] }] },
+  "overhang": { "maxAngle": 45, "share": 0, "area": 0, "faces": 0, "samples": [] },
+  "fitsBed": true } }
+```
+
+`ok` is false when the mesh is open, a wall is thinner than `minWall` (a wall exactly at the limit passes), a face overhangs more than `maxOverhang` or the model does not fit `bed`; `fails` lists which of `closed`, `volume` (a closed but flat shell with no inside), `thinWalls`, `overhang` and `bed` failed. Separate solids in one mesh are each turned outward when wound inward; an inward solid inside the bounds of another is a cavity. Morph targets count at their current values. Most shapes with a curved or bevelled underside need supports, so a sphere or a bevelled box fails on `overhang` alone. Without `print` the result is what it was before.
+
+| Field | Meaning |
+| --- | --- |
+| `print.minWall` {since 0.28.0} | Thinnest wall in millimetres (default 0.8). From the centre of each sampled face a ray runs straight into the solid, and the distance to the nearest surface it meets is that face's wall thickness. This is a measurement at those points, not a proof that no spot is thinner. |
+| `print.maxOverhang` {since 0.28.0} | Steepest overhang in degrees from vertical (default 45): 0 is a wall, 90 a flat ceiling. Faces lying on the bed do not count. |
+| `print.up` {since 0.28.0} | The scene axis that points away from the bed: `x`, `y`, `z` or the same with a minus (default `y`, the recipe's up axis). The bed is the plane under the lowest point. |
+| `print.bed` {since 0.28.0} | `[width, depth, height]` in millimetres. Width and depth run along the two axes across the bed in recipe order, height along `up`. Adds `fitsBed`. |
+
+`closed` is true when every edge joins exactly two faces and those two faces cross the edge in opposite directions, so the surface has an inside. `size` is in recipe axes. `thinWalls.samples` and `overhang.samples` list at most 8 triangles each (`face` is a triangle number), the thinnest walls and the largest overhangs. Walls are measured on at most 20000 evenly spaced faces; a bigger mesh adds `sampled: true`, and the same mesh always gives the same answer, though a sampled check can miss a small thin region. When several nodes draw one geometry the block is measured on the first one: `node` names it and `sharedBy` says how many draw the geometry. `scene_capabilities print` lists the fields.
+
 ## Measured speed
 
 `node scripts/benchmark-mesh-core.mjs 1000` on a 1000 x 1000 quad grid (one million faces), Node 24, Ryzen 5 5600X,

@@ -150,3 +150,40 @@ Interactive runs and `--events` runs stream tokens over Server-Sent Events (SSE)
 ## Setup diagnostics (`crucible doctor`)
 
 Run `npx crucible doctor` to audit Node.js, browser availability, MCP configs across all documented harnesses, a live MCP handshake probe, recent MCP activity/errors, `--assets` / `--jobs` directories, `--memory`, optional packages, Crucible skills, active AI provider credentials, and update status, or `npx crucible doctor --fix [--client <name>] [--tools <preset>]` to create missing directories and register or configure MCP clients safely with a `.bak` backup (see [mcp.md](mcp.md)).
+
+## Convert a mesh file (`crucible convert`)
+
+Run `npx crucible convert chair.obj --to stl --unit mm --up z` and Crucible writes `chair.stl` next to the input, then prints the triangle count and the size of the box around the mesh in the output unit. No agent, browser or app is needed.
+
+```sh
+crucible convert box.stl --to obj --from-unit mm
+# Wrote /work/box.obj (with /work/box.mtl): 12 triangles, 2 x 1 x 3 m (x, y, z).
+```
+
+- The input is an OBJ, STL or PLY file. GLB input is not supported yet.
+- The output is OBJ, STL, PLY or GLB. `--to` names it, or the extension of `--out` does. Without `--out` the file gets the input name and the new extension. An OBJ also writes its `.mtl` file beside it.
+- `--from-unit` and `--from-up` describe the input file. `--unit` and `--up` describe the output file. The defaults are metres and Y up. Many STL files are in millimetres, so pass `--from-unit mm` for those. GLB output is always metres with Y up.
+- The command stops when an output file already exists. Pass `--force` to replace it.
+- `--json` prints one object with `out`, `files`, `format`, `triangles`, `size`, `unit` and `up`.
+- A read error is the reader's own message, such as the OBJ line that is wrong. A file over 256 MiB, or with more vertices or triangles than the readers allow (1,000,000 each), is refused. Exit code 1 means the command failed.
+
+## Check a mesh file before you print it (`crucible check-print`)
+
+Run `npx crucible check-print part.stl` and Crucible says on the first line whether the file is ready to print, then gives one line for each check with the measured number. No agent, browser or app is needed.
+
+```sh
+crucible check-print part.stl --up z --bed 220x220x250
+# Not ready: 1 problem
+# part.stl, read as mm, z up.
+# Fail  Closed surface: no, the surface has holes or loose edges. Fill the holes in your modelling program so the slicer can tell inside from outside.
+# Pass  Wall thickness: thinnest wall 29.94 mm, at least 0.8 mm everywhere it was measured.
+# Pass  Overhang: 0% of the surface leans past 45 degrees.
+# Pass  Size: 30 x 10 x 30 mm, fits the bed.
+```
+
+- The input is an OBJ, STL or PLY file. GLB input is not supported yet. An OBJ with several objects is checked as one merged object, and the output says how many parts it merged.
+- STL and OBJ files carry no unit, so the command reads them as millimetres. Pass `--unit cm|m|in|ft` when the file uses another unit. The output names the unit it assumed. `--up z` turns a Z up file upright, as `convert --from-up z` does.
+- `--min-wall` (default 0.8 mm) and `--bed <x>x<y>x<z>` are lengths in the file unit. `--max-overhang` is an angle in degrees from vertical (default 45). The checks are the ones `mesh_inspect` runs with `print` (see [mesh.md](mesh.md#check-a-model-before-you-print-it)).
+- A failing check adds one sentence on what to do. The output has no colour when it is not a terminal or when `NO_COLOR` is set.
+- `--json` prints the result of the library check as one JSON object, plus `file`, `unit`, `fileUp` and `parts`, and nothing else.
+- Exit code 0 means the file is ready, 1 means a check failed, and 2 means the command or the file cannot be used, such as a missing file, a wrong `--unit` or a file over 256 MiB.

@@ -1099,7 +1099,7 @@ function generateOperationGeometry(candidate, geometryId, limits) {
     throw invalidField('node', geometryId, `a node whose geometry exists; add the geometry ${geometryId} first`);
   }
   geometryEstimate(definition, { definitions, chain: [] });
-  return generateGeometry(definition, Math.min(limits.maxVertices, 1_000_000), { definitions, chain: [] });
+  return generateGeometry(definition, Math.min(limits.maxVertices, 1_000_000), { definitions, chain: [], heightSources: heightSourcesOf(candidate) });
 }
 
 function compile(recipe, geometries, localBounds, limits) {
@@ -2844,12 +2844,8 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
           agentSceneModule('settle').applySettle(candidate, operation);
           continue;
         }
-        if (operation.type === 'apply-transform') {
-          agentSceneModule('applyTransform').applyNodeTransform(candidate, operation);
-          continue;
-        }
-        if (operation.type === 'set-origin') {
-          agentSceneModule('applyTransform').setNodeOrigin(candidate, operation, (recipe, geometryId) => generateOperationGeometry(recipe, geometryId, limits).positions);
+        if (operation.type === 'apply-transform' || operation.type === 'set-origin' || operation.type === 'set-dimensions') {
+          agentSceneModule('applyTransform').applyTransformOperation(candidate, operation, sourceGeometry);
           continue;
         }
         if (operation.type === 'edit-mesh') {
@@ -3006,7 +3002,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
     },
     /** Polygon counts, parts, face tags and lint problems for recipe geometries (all, or the given IDs). */
     inspectMeshes(options = {}) {
-      knownKeys(options, ['geometries'], 'mesh inspection');
+      knownKeys(options, ['geometries', 'print'], 'mesh inspection');
       const requested = options.geometries ?? [...state.geometries.keys()];
       if (!Array.isArray(requested) || (options.geometries !== undefined && requested.length > MAX_MESH_REPORTS)) {
         throw invalidField('geometries', Array.isArray(requested) ? `${requested.length} IDs` : requested, `a list of at most ${MAX_MESH_REPORTS} geometry IDs, such as ["block"]`);
@@ -3018,7 +3014,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
         if (!geometry) {
           throw invalidField('geometries', id, `one of ${[...state.geometries.keys()].join(', ')}`);
         }
-        return { geometry: id, ...agentSceneModule('mesh').meshReport(geometry) };
+        return { geometry: id, ...agentSceneModule('mesh').meshReport(geometry, { print: options.print, placement: options.print === undefined ? undefined : agentSceneModule('mesh').printPlacementOf(state.recipe.nodes, state.poseGraph ?? state.graph, id) }) };
       });
       return { revision, meshes, truncated: requested.length > selected.length };
     },

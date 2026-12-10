@@ -1,0 +1,1 @@
+- `scene_export_glb` takes `format` (`obj`, `stl`, `ply`), `unit`, `up` and `nodes` to write a mesh file for 3D printing or other tools (#3843)

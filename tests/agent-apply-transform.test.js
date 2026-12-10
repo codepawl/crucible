@@ -1,7 +1,7 @@
 import './support/load-agent-scene-modules.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createAgentScene } from '../src/agent-scene.js';
+import { createAgentScene, describeApplication } from '../src/agent-scene.js';
 
 const CAMERA = { eye: [0, 2, 8], target: [0, 0, 0], up: [0, 1, 0], fov: 45, near: 0.1, far: 100 };
 const TOLERANCE = 1e-5;
@@ -379,4 +379,133 @@ test('apply-transform and set-origin preserve world positions when a node has pi
   assert.equal(originScene.exportRecipe().nodes[0].pivot, undefined);
   assertSamePoints(worldPositions(originScene, 'parent'), parentBefore);
   assertSamePoints(worldPositions(originScene, 'child'), childBefore);
+});
+
+const TWENTY_DEGREES_ABOUT_X = [Math.sin(Math.PI / 9), 0, 0, Math.cos(Math.PI / 9)];
+
+function crateScene() {
+  const recipe = recipeOf({
+    geometries: [{ id: 'crate-shape', type: 'box', bevel: 0 }],
+    nodes: [
+      { id: 'rig', rotation: QUARTER_TURN_ABOUT_Z, scale: [2, 1.5, 3], translation: [0, 4, 0] },
+      { id: 'crate', parent: 'rig', geometry: 'crate-shape', rotation: TWENTY_DEGREES_ABOUT_X, scale: [1, 2, 3] },
+    ],
+  });
+  delete recipe.nodes[0].material;
+  return createAgentScene(recipe);
+}
+
+function measuredSize(scene, node = 'crate') {
+  const { width, height, depth } = scene.inspect({ measure: { kind: 'size', node } }).measure;
+  return [width, height, depth];
+}
+
+function assertSize(actual, expected) {
+  expected.forEach((value, axis) => assert.ok(Math.abs(actual[axis] - value) < 1e-6, `axis ${axis} is ${actual[axis]}, wanted ${value}`));
+}
+
+test('set-dimensions makes a rotated part under a scaled, rotated parent measure the asked size', () => {
+  const scene = crateScene();
+  change(scene, [{ type: 'set-dimensions', node: 'crate', size: [0.12, 0.08, 0.04] }]);
+  assertSize(measuredSize(scene), [0.12, 0.08, 0.04]);
+});
+
+test('set-dimensions in millimetres gives the same scale as metres', () => {
+  const inMetres = crateScene();
+  const inMillimetres = crateScene();
+  change(inMetres, [{ type: 'set-dimensions', node: 'crate', size: [0.12, 0.08, 0.04] }]);
+  change(inMillimetres, [{ type: 'set-dimensions', node: 'crate', size: [120, 80, 40], unit: 'mm' }]);
+  assertSize(measuredSize(inMillimetres), [0.12, 0.08, 0.04]);
+  const scaleOf = scene => scene.exportRecipe().nodes[1].scale;
+  scaleOf(inMetres).forEach((value, axis) => assert.ok(Math.abs(value - scaleOf(inMillimetres)[axis]) < 1e-12));
+});
+
+test('set-dimensions with one axis leaves the others, unless keepProportions scales them by the same factor', () => {
+  const before = measuredSize(crateScene());
+  const alone = crateScene();
+  change(alone, [{ type: 'set-dimensions', node: 'crate', height: 0.5 }]);
+  assertSize(measuredSize(alone), [before[0], 0.5, before[2]]);
+  const kept = crateScene();
+  const factor = 0.5 / before[1];
+  change(kept, [{ type: 'set-dimensions', node: 'crate', height: 0.5, keepProportions: true }]);
+  assertSize(measuredSize(kept), [before[0] * factor, 0.5, before[2] * factor]);
+});
+
+test('set-dimensions names the field and the fix when its input is wrong', () => {
+  const scene = crateScene();
+  const refuses = (operation, pattern) => assert.throws(() => change(scene, [{ type: 'set-dimensions', node: 'crate', ...operation }]), pattern);
+  refuses({}, /size: \[width, height, depth\], or at least one of width/);
+  refuses({ width: 0 }, /width.*positive, finite length/);
+  refuses({ size: [1, -2, 1] }, /size.*positive, finite length/);
+  refuses({ size: [1, 2] }, /three lengths/);
+  refuses({ size: [1, 1, 1], width: 1 }, /either size or width/);
+  refuses({ width: 1, unit: 'cubit' }, /unit.*one of m, cm, mm, in, ft/);
+  refuses({ width: 1, height: 1, keepProportions: true }, /exactly one of width, height or depth/);
+  assert.throws(() => change(scene, [{ type: 'set-dimensions', node: 'missing', width: 1 }]), /existing node/);
+  assert.throws(() => change(scene, [{ type: 'set-dimensions', node: 'rig', width: 1 }]), /group/);
+});
+
+test('set-dimensions refuses an axis that measures zero and names it', () => {
+  const scene = createAgentScene(recipeOf({ geometries: [{ id: 'flat', type: 'plane' }], nodes: [{ id: 'flat', geometry: 'flat', rotation: QUARTER_TURN_ABOUT_Y }] }));
+  assert.throws(() => change(scene, [{ type: 'set-dimensions', node: 'flat', depth: 1 }]), /depth of "flat" measures 0/);
+});
+
+test('set-dimensions is described in the scene_apply report', () => {
+  const scene = crateScene();
+  const before = scene.exportRecipe();
+  const operations = [{ type: 'set-dimensions', node: 'crate', size: [120, 80, 40], unit: 'mm' }];
+  change(scene, operations);
+  const { results } = describeApplication(before, scene.exportRecipe(), operations);
+  assert.equal(results[0].changed, 'sized crate to 120 x 80 x 40 mm');
+});
+
+test('set-dimensions after a non-unit rotation in the same batch measures like separate calls', () => {
+  const doubledQuarterTurn = QUARTER_TURN_ABOUT_Z.map(component => component * 2);
+  const together = crateScene();
+  const apart = crateScene();
+  change(together, [{ type: 'set-node', id: 'rig', rotation: doubledQuarterTurn }, { type: 'set-dimensions', node: 'crate', size: [0.5, 0.4, 0.3] }]);
+  change(apart, [{ type: 'set-node', id: 'rig', rotation: doubledQuarterTurn }]);
+  change(apart, [{ type: 'set-dimensions', node: 'crate', size: [0.5, 0.4, 0.3] }]);
+  assert.deepEqual(together.exportRecipe().nodes[1].scale, apart.exportRecipe().nodes[1].scale);
+  assertSize(measuredSize(together), [0.5, 0.4, 0.3]);
+});
+
+test('the report does not call a set-node that undoes set-dimensions a no-op', () => {
+  const scene = createAgentScene(recipeOf({ geometries: [{ id: 'unit', type: 'box', bevel: 0 }], nodes: [{ id: 'unit', geometry: 'unit' }] }));
+  const before = scene.exportRecipe();
+  const operations = [{ type: 'set-dimensions', node: 'unit', width: 2 }, { type: 'set-node', id: 'unit', scale: [1, 1, 1] }];
+  change(scene, operations);
+  const { results } = describeApplication(before, scene.exportRecipe(), operations);
+  assert.equal(results[1].warning, undefined);
+  assertSize(measuredSize(scene, 'unit'), [1, 1, 1]);
+});
+
+test('set-dimensions sizes a mesh displaced by a material graph height', () => {
+  const ramp = { id: 'ramp', tag: 'surface', pattern: { type: 'graph', mapping: 'uv', resolution: 256, graph: { height: { gradient: { type: 'v' } } } } };
+  const scene = createAgentScene({
+    format: 'crucible.scene', schemaVersion: 1,
+    geometries: [{ id: 'ground', type: 'mesh', base: { type: 'plane', segments: 2 }, edits: [{ op: 'subdivide', levels: 1 }, { op: 'displace', source: { material: 'ramp' }, strength: 1, midlevel: 0, direction: 'z' }] }],
+    materials: [ramp],
+    nodes: [{ id: 'ground', geometry: 'ground', material: 'ramp' }],
+  });
+  const [, , depth] = measuredSize(scene, 'ground');
+  change(scene, [{ type: 'set-dimensions', node: 'ground', depth: depth * 2 }]);
+  assertSize(measuredSize(scene, 'ground').slice(2), [depth * 2]);
+});
+
+test('set-dimensions refuses a node a relation moves, in the same batch or before, and says to size without it', () => {
+  const recipe = recipeOf({
+    geometries: [{ id: 'cube', type: 'box', bevel: 0 }],
+    nodes: [
+      { id: 'rig', scale: [2, 1, 1] },
+      { id: 'manifold', geometry: 'cube', ports: { outlet: { position: [0.5, 0, 0], normal: [-1, 0, 0], up: [0, 1, 0] } } },
+      { id: 'pipe', parent: 'rig', geometry: 'cube', ports: { inlet: { position: [0, 0, 0.5], normal: [0, 0, 1], up: [0, 1, 0] } } },
+    ],
+  });
+  delete recipe.nodes[0].material;
+  const scene = createAgentScene(recipe);
+  const connect = { type: 'set-node', id: 'pipe', relations: [{ kind: 'connect', to: 'manifold', fromPort: 'inlet', toPort: 'outlet' }] };
+  assert.throws(() => change(scene, [connect, { type: 'set-dimensions', node: 'pipe', width: 2 }]), /relations are removed first/);
+  change(scene, [connect]);
+  assert.throws(() => change(scene, [{ type: 'set-dimensions', node: 'pipe', width: 2 }]), /relations/);
 });

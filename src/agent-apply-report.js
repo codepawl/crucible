@@ -77,6 +77,11 @@ function targetOf(operation) {
   return operation.type === 'set-camera' ? 'camera' : undefined;
 }
 
+function dimensionsText(operation) {
+  const lengths = Array.isArray(operation.size) ? operation.size.join(' x ') : ['width', 'height', 'depth'].filter(axis => operation[axis] !== undefined).map(axis => `${axis} ${operation[axis]}`).join(', ');
+  return `${lengths} ${operation.unit ?? 'm'}${operation.keepProportions ? ' (others in proportion)' : ''}`;
+}
+
 // Applies one operation to the working copy and says what it changed. Fields it cannot judge count as changed.
 function describeOperation(working, operation, maxText) {
   const { type } = operation;
@@ -135,6 +140,11 @@ function describeOperation(working, operation, maxText) {
   }
   if (type === 'apply-transform') {
     return { changed: `applied ${Array.isArray(operation.parts) ? operation.parts.join(', ') : 'location, rotation, scale'} of ${operation.node} into its geometry` };
+  }
+  if (type === 'set-dimensions') {
+    // The sizing changed the node's scale to a value the report cannot see, so a later set-node must not compare against the old one.
+    delete working.nodes.find(record => record.id === operation.node)?.scale;
+    return { changed: `sized ${operation.node} to ${dimensionsText(operation)}` };
   }
   if (type === 'set-origin') {
     return { changed: `moved the origin of ${operation.node} to ${operation.to}` };
