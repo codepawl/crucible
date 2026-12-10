@@ -45,7 +45,7 @@ Unreferenced vertices retain their original normals. Cancelling normals at refer
 
 Defaults are `maxVertices: 250000`, `maxTriangles: 500000`, `maxStrokes: 256`, and `maxVertexVisits: 20000000`. Each limit is checked before copying geometry. `maxVertexVisits` bounds vertex count multiplied by stroke count. Smoothing also visits bounded triangle adjacency. These limits bound inputs and work, not total browser memory. Exact-position maps, neighbor sets and normal reconstruction require additional temporary memory.
 
-Nonfinite data and newly collapsed triangles throw. Strong strokes can still fold or intersect surfaces. Sculpting does not detect those intersections, remesh, perform Boolean operations, update rig weights or provide a viewport brush editor.
+Nonfinite data and newly collapsed triangles throw. Strong strokes can still fold or intersect surfaces. Sculpting does not detect those intersections, remesh, perform Boolean operations, update rig weights or provide a viewport brush editor. Studio Sculpt mode is that editor, and the `sculpt` mesh edit of a recipe takes 28 stroke types, so the three brushes above are the addon's own.
 
 Renderer geometry buffers remain static. Rebuilding this mesh every animation frame causes CPU work and new GPU uploads. Compatible relative targets can instead be constructed once and animated through [morph poses](./morph-targets.md).
 
