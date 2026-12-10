@@ -1,6 +1,6 @@
 import { invalidField } from './field-error.js';
 import { rasterizeUvTriangles } from './material-vertex-group-map.js';
-import { expandSymmetry, readBlendMode, readSymmetryAxes } from './paint-stroke-modes.js';
+import { blendOver, expandSymmetry, readBlendMode, readSymmetryAxes } from './paint-stroke-modes.js';
 
 // Strokes painted into UV space for the material graph `paint` node (#3727):
 //
@@ -13,15 +13,16 @@ import { expandSymmetry, readBlendMode, readSymmetryAxes } from './paint-stroke-
 // stroke also paints the far side of a thin part inside its radius. Inside the radius the coverage is `strength`
 // up to `hardness` of the way out, then eases to 0 at the radius. Strokes combine as "over": the mask is the union
 // coverage, the colour composites in stroke order (blended in sRGB, unpainted texels read black). A stroke may name
-// `symmetry` axes and is then replayed with mirrored copies. Its `blend` is stored but this node always draws "over";
-// paint-flatten.js draws every blend mode.
+// `symmetry` axes and is then replayed with mirrored copies. A stroke with a `blend` other than normal, or a node with a
+// `base` colour (a hex colour the strokes are laid over), is drawn with paint-stroke-modes.js's `blendOver`, so this node and
+// `flattenPaintStrokes` give the same colour; strokes with neither draw "over" as they always did.
 
 export const PAINT_LIMITS = Object.freeze({ maxStrokes: 64, maxPoints: 32, maxWork: 64 * 1024 * 1024, maxCoordinate: 1e6, maxRadius: 1e4 });
 export const PAINT_OUTPUTS = Object.freeze(['mask', 'color']);
 export const PAINT_SPACES = Object.freeze(['object', 'world']);
 const PAINT_KEY_PREFIX = 'paint:';
 const STROKE_FIELDS = ['points', 'radius', 'strength', 'hardness', 'color', 'blend', 'symmetry'];
-const NODE_FIELDS = ['strokes', 'output', 'space'];
+const NODE_FIELDS = ['strokes', 'output', 'space', 'base'];
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
 const PAINT_EXAMPLE = '{"paint":{"strokes":[{"points":[[0,1,0]],"radius":0.3,"color":"#ff3300"}],"output":"mask"}}';
 
@@ -86,12 +87,17 @@ export function readPaintSettings(settings) {
   if (!PAINT_OUTPUTS.includes(output)) throw paintError(`paint output must be one of ${PAINT_OUTPUTS.join(', ')}, got ${JSON.stringify(String(output))}.`);
   const space = settings.space ?? 'object';
   if (!PAINT_SPACES.includes(space)) throw paintError(`paint space must be one of ${PAINT_SPACES.join(', ')}, got ${JSON.stringify(String(space))}.`);
-  return { strokes: strokes.map(readStroke), output, space };
+  const read = { strokes: strokes.map(readStroke), output, space };
+  if (settings.base !== undefined) {
+    if (typeof settings.base !== 'string' || !HEX_COLOR.test(settings.base)) throw paintError(`paint base must be a hex colour such as "#808080", got ${JSON.stringify(settings.base)}.`);
+    read.base = settings.base.toLowerCase();
+  }
+  return read;
 }
 
 /** The key a baked paint map is handed to the graph under: one per output, space and stroke list. */
-export function paintMapKey({ strokes, output, space }) {
-  return `${PAINT_KEY_PREFIX}${output}|${space}|${JSON.stringify(strokes)}`;
+export function paintMapKey({ strokes, output, space, base }) {
+  return `${PAINT_KEY_PREFIX}${output}|${space}|${JSON.stringify(strokes)}${base ? `|${base}` : ''}`;
 }
 
 /** Texels times strokes over all distinct paint maps of a graph at `resolution` (a colour map is three passes). */
@@ -191,8 +197,17 @@ function strokesNearTriangle(bounds, positions, corners) {
   return near;
 }
 
+function blendedTexel(scene, candidates, point, base) {
+  const texel = base ? [...colorChannels(base), 1] : [0, 0, 0, 0];
+  for (const index of candidates) {
+    const coverage = strokeCoverage(scene.strokes[index], point);
+    if (coverage > 0) blendOver(texel, scene.colors[index], coverage, scene.strokes[index].blend ?? 'normal');
+  }
+  return texel;
+}
+
 // `channel` is -1 for the coverage, or 0, 1, 2 for a colour channel.
-function bakeChannel(mesh, scene, positions, resolution, channel) {
+function bakeChannel(mesh, scene, positions, resolution, channel, base) {
   let cullCorners;
   let candidates = [];
   const point = [0, 0, 0];
@@ -201,9 +216,14 @@ function bakeChannel(mesh, scene, positions, resolution, channel) {
       cullCorners = corners;
       candidates = strokesNearTriangle(scene.bounds, positions, corners);
     }
-    if (candidates.length === 0) return 0;
+    const blended = scene.blended;
+    if (candidates.length === 0 && !(blended && base && channel >= 0)) return 0;
     for (let axis = 0; axis < 3; axis++) {
       point[axis] = weightA * positions[corners[0] * 3 + axis] + weightB * positions[corners[1] * 3 + axis] + weightC * positions[corners[2] * 3 + axis];
+    }
+    if (blended) {
+      const texel = blendedTexel(scene, candidates, point, channel < 0 ? undefined : base);
+      return channel < 0 ? texel[3] : texel[channel];
     }
     const texel = paintTexel(scene.strokes, scene.colors, candidates, point);
     return channel < 0 ? texel.alpha : texel.color[channel];
@@ -219,9 +239,10 @@ function bakeChannel(mesh, scene, positions, resolution, channel) {
 export function bakePaintMap(mesh, settings, resolution, matrix) {
   const positions = settings.space === 'world' && matrix ? placedPositions(mesh.positions, matrix) : mesh.positions;
   const strokes = settings.strokes.flatMap(expandSymmetry);
-  const scene = { strokes, bounds: strokes.map(strokeBounds), colors: strokes.map(stroke => colorChannels(stroke.color)) };
+  const blended = Boolean(settings.base) || strokes.some(stroke => stroke.blend && stroke.blend !== 'normal');
+  const scene = { strokes, blended, bounds: strokes.map(strokeBounds), colors: strokes.map(stroke => colorChannels(stroke.color)) };
   if (settings.output === 'mask') return bakeChannel(mesh, scene, positions, resolution, -1);
-  const channels = [0, 1, 2].map(channel => bakeChannel(mesh, scene, positions, resolution, channel));
+  const channels = [0, 1, 2].map(channel => bakeChannel(mesh, scene, positions, resolution, channel, settings.base));
   const data = new Uint8ClampedArray(resolution * resolution * 4);
   for (let pixel = 0; pixel < resolution * resolution; pixel++) {
     for (let channel = 0; channel < 3; channel++) data[pixel * 4 + channel] = channels[channel].data[pixel * 4];

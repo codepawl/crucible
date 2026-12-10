@@ -8,6 +8,7 @@ import { WEIGHT_FALLOFF_TYPES } from './mesh-weight-modifiers.js';
 import { bakePaintMap, readPaintSettings } from './paint-map.js';
 import { hexToLinearRgb } from './studio-controller.js';
 import { planOwnMesh } from './studio-own-mesh.js';
+import { buildStrokeModeRows, defaultStrokeModes } from './studio-paint-stroke-modes.js';
 import { attachViewportPaint, createViewportPaint, paintStrokesOf } from './studio-paint-strokes.js';
 import { planWhiteTint, vertexColorNote, vertexStrokeCount } from './studio-vertex-paint-strokes.js';
 
@@ -447,6 +448,7 @@ export function createPaintModePanel({ documentReference, controller, announce =
     textureChannel: 'color',
     textureTool: 'brush',
     paintTarget: 'texture',
+    ...defaultStrokeModes(),
     textureBuffers: new Map(),
     textureStrokes: new Map(),
   };
@@ -1147,6 +1149,7 @@ export function createPaintModePanel({ documentReference, controller, announce =
     { className: 'crucible-studio-paint-sections' },
     createElement(documentReference, 'div', { className: 'crucible-studio-paint-row' }, createElement(documentReference, 'span', { className: 'crucible-studio-paint-label', textContent: 'Channel' }), channelSelect),
     texToolRow,
+    ...buildStrokeModeRows({ documentReference, createElement, brushState: state }),
     texCanvas,
     createElement(documentReference, 'div', { className: 'crucible-studio-paint-actions' }, bakeMapBtn, exportPngBtn),
     createElement(documentReference, 'div', { className: 'crucible-studio-paint-actions' }, aiEdgeWearBtn),

@@ -51,3 +51,33 @@ export function expandSymmetry(stroke) {
   }
   return copies;
 }
+
+function blendChannel(mode, backdrop, source) {
+  switch (mode) {
+    case 'multiply': return backdrop * source;
+    case 'screen': return backdrop + source - backdrop * source;
+    case 'overlay': return backdrop <= 0.5 ? 2 * backdrop * source : 1 - 2 * (1 - backdrop) * (1 - source);
+    case 'add': return Math.min(1, backdrop + source);
+    case 'subtract': return Math.max(0, backdrop - source);
+    case 'darken': return Math.min(backdrop, source);
+    case 'lighten': return Math.max(backdrop, source);
+    default: return source;
+  }
+}
+
+/** One stroke of colour `color` (0 to 1 each) and coverage `sourceAlpha` laid over `backdrop` [r, g, b, a] in place. */
+export function blendOver(backdrop, color, sourceAlpha, mode) {
+  const backdropAlpha = backdrop[3];
+  if (mode === 'erase') {
+    backdrop[3] = backdropAlpha * (1 - sourceAlpha);
+    return;
+  }
+  const resultAlpha = sourceAlpha + backdropAlpha * (1 - sourceAlpha);
+  if (resultAlpha <= 0) return;
+  for (let channel = 0; channel < 3; channel++) {
+    const blended = blendChannel(mode, backdrop[channel], color[channel]);
+    const mixedSource = (1 - backdropAlpha) * color[channel] + backdropAlpha * blended;
+    backdrop[channel] = ((1 - sourceAlpha) * backdropAlpha * backdrop[channel] + sourceAlpha * mixedSource) / resultAlpha;
+  }
+  backdrop[3] = resultAlpha;
+}
