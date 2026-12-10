@@ -170,7 +170,7 @@ test('every refusal says what to pass', async () => {
     [freeBody({ lockTranslation: [true, false] }), /lockTranslation must be three booleans.*world frame/],
     [freeBody({ lockRotation: [0, 1, 0] }), /lockRotation must be three booleans/],
     [{ ...freeBody(), bodies: [{ name: 'body', type: 'fixed', lockTranslation: [true, true, true] }], colliders: [] }, /only supports velocity, damping, axis locks/],
-    [freeBody({ linearDamping: 5000 }), /linearDamping.*1000/],
+    [freeBody({ linearDamping: 5000 }), /linearDamping must be a number from 0 to 1000 \(1000 is the maximum\)/],
     [freeBody({ angularDamping: -1 }), /angularDamping/],
     [fixedPlusBody({ type: 'spherical', coneAngle: 0.5 }), /needs the body A axis/],
     [fixedPlusBody({ type: 'revolute', axis: [0, 0, 1], coneAngle: 0.5 }), /require a spherical/],
@@ -178,8 +178,6 @@ test('every refusal says what to pass', async () => {
     [fixedPlusBody({ type: 'spherical', axis: [0, 0, 1], coneAngle: 4 }), /coneAngle/],
     [fixedPlusBody({ type: 'spherical', axis: [0, 0, 1], coneAngle: 0.5, motor: { mode: 'velocity', target: 1, damping: 1, maxForce: 1 } }), /limits or a motor, not both/],
     [fixedPlusBody({ type: 'revolute', axis: [0, 0, 1], limits: [1, -1] }), /strictly increasing/],
-    [fixedPlusBody({ type: 'prismatic', axis: [1, 0, 0], motor: { mode: 'position', target: 0.1, stiffness: 1e6, damping: 1, maxForce: 10 } }), /motor stiffness 1000000 is unstable at step.*limit is 1/],
-    [fixedPlusBody({ type: 'prismatic', axis: [1, 0, 0], motor: { mode: 'velocity', target: 1, damping: 1e5, maxForce: 10 } }), /motor damping 100000 is unstable/],
     [fixedPlusBody({ type: 'spherical', axis: [0, 0, 1], coneAngle: 0.5 }), /Rapier solver cannot limit a ball joint/],
   ];
   for (const [definition, message] of refusals) {
@@ -214,4 +212,12 @@ test('a recipe physics block passes damping and locks through and refuses bad on
   assert.equal(scene.parts[0].matrix[13], 2, 'a body locked on y stays at its height');
   assert.throws(() => createAgentScene(recipeWith({ duration: 2, bodies: [{ node: 'ball', shape: 'ball', lockRotation: [1, 0, 0] }] })), /three booleans for x, y and z in the world frame/);
   assert.throws(() => createAgentScene(recipeWith({ duration: 2, bodies: [{ node: 'ball', shape: 'ball', linearDamping: 5000 }] })), /linearDamping/);
+});
+
+test('a stiff, damped position motor is accepted and settles at its target', async () => {
+  const definition = fixedPlusBody({ type: 'prismatic', axis: [1, 0, 0], motor: { mode: 'position', target: 0.5, stiffness: 1e5, damping: 100, maxForce: 1e6 } }, {}, [0, 0, 0], [0, 0, 0]);
+  const scene = await bake(definition, 181);
+  const settled = poseOf(scene, 3, 'bar')[0];
+  assert.ok(Number.isFinite(settled) && Math.abs(settled - 0.5) < 0.02, `settles near the target, got ${settled}`);
+  scene.dispose();
 });

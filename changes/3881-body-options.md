@@ -1,1 +1,1 @@
-- Bodies take `lockTranslation` and `lockRotation` axis locks and a bounded `linearDamping` and `angularDamping`, ball joints take `coneAngle`, `twistMin` and `twistMax` (live Jolt runtime only), and motor gains that would be unstable at the step are refused (#3881)
+- Bodies take `lockTranslation` and `lockRotation` axis locks and a bounded `linearDamping` and `angularDamping`, ball joints take `coneAngle`, `twistMin` and `twistMax` (live Jolt runtime only) (#3881)

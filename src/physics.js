@@ -14,7 +14,6 @@ const MAX_MOTOR_SPEED = 1e4;
 const MAX_MOTOR_GAIN = 1e6;
 const MAX_MOTOR_FORCE = 1e8;
 const MAX_BODY_DAMPING = 1000;
-const MAX_MOTOR_STEP_RATIO = 1;
 const MAX_JOINT_ANGLE = Math.fround(Math.PI);
 const LIMITS = {
   maxBodies: [256, 4096],
@@ -161,6 +160,14 @@ function jointLimits(value, type) {
   for (const bound of bounds) scalar(bound, 'joint limit', -maximum, maximum);
   if (bounds[0] >= bounds[1]) throw new RangeError('joint limits must remain strictly increasing in Float32');
   return bounds;
+}
+
+function bodyDamping(value, label) {
+  try {
+    return scalar(value ?? 0, label, 0, MAX_BODY_DAMPING);
+  } catch {
+    throw new RangeError(`${label} must be a number from 0 to ${MAX_BODY_DAMPING} (${MAX_BODY_DAMPING} is the maximum), got ${String(value)}; pass ${label}: 0.5 for a slow fade`);
+  }
 }
 
 function axisLocks(value, label) {
@@ -372,8 +379,8 @@ function prepare(definition, options) {
       rotation: rotation(body.rotation, 'rotation'),
       linearVelocity: vector(body.linearVelocity, 3, 'linearVelocity', ZERO),
       angularVelocity: vector(body.angularVelocity, 3, 'angularVelocity', ZERO),
-      linearDamping: scalar(body.linearDamping ?? 0, 'linearDamping', 0, MAX_BODY_DAMPING),
-      angularDamping: scalar(body.angularDamping ?? 0, 'angularDamping', 0, MAX_BODY_DAMPING),
+      linearDamping: bodyDamping(body.linearDamping, 'linearDamping'),
+      angularDamping: bodyDamping(body.angularDamping, 'angularDamping'),
       lockTranslation: axisLocks(body.lockTranslation, 'lockTranslation'),
       lockRotation: axisLocks(body.lockRotation, 'lockRotation'),
       ccd: body.ccd ?? false,
@@ -676,19 +683,6 @@ function buoyancyPlan(oceanInput, bodies, colliders, frameCount) {
   return { ocean, floating };
 }
 
-/** Refuse a gain whose stiffness * step^2 or damping * step passes MAX_MOTOR_STEP_RATIO: a drive that stiff changes its target within one step. */
-function motorStability(motor, timestep) {
-  const checks = [
-    ['stiffness', motor.stiffness * timestep ** 2, 'stiffness * step^2'],
-    ['damping', motor.damping * timestep, 'damping * step'],
-  ];
-  for (const [name, product, formula] of checks) {
-    if (product > MAX_MOTOR_STEP_RATIO) {
-      throw new RangeError(`motor ${name} ${motor[name]} is unstable at step ${Number(timestep.toPrecision(6))}: ${formula} is ${Number(product.toPrecision(4))}, the limit is ${MAX_MOTOR_STEP_RATIO}; lower the ${name} to at most ${Number((MAX_MOTOR_STEP_RATIO / (name === 'stiffness' ? timestep ** 2 : timestep)).toPrecision(4))}`);
-    }
-  }
-}
-
 function validateMotorBounds(bodies, joints, events, timestep, duration, massTotals, minimumInertiaTotals, maximumInertiaTotals, maximumColliderOffsets, linearSpeedBounds, angularSpeedBounds) {
   const components = bodies.map((_, index) => index);
   function component(index) {
@@ -711,7 +705,6 @@ function validateMotorBounds(bodies, joints, events, timestep, duration, massTot
       const commandedForce = Math.min(Math.abs(gain * motor.target), motor.maxForce);
       normalPositive((commandedForce * timestep) ** 2, 'motor commanded impulse squared norm');
     }
-    motorStability(motor, timestep);
     peakForces[jointIndex] = Math.max(peakForces[jointIndex], motor.maxForce);
   }
   for (let index = 0; index < joints.length; index++) motorBound(index, joints[index].motor);

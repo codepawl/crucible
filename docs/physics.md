@@ -139,8 +139,6 @@ A ball (`spherical`) joint also takes a cone and a twist limit, in the live Jolt
 The Rapier bake cannot limit a ball joint and refuses it with a message; use a revolute joint with `limits`.
 A ball joint takes limits or a motor, not both.
 
-A motor gain that would be unstable at the scene step is refused: `stiffness * step^2` and `damping * step` must each stay at or below 1, so at the default 1/60 s step stiffness is at most 3600 and damping at most 60.
-The message names the gain, the computed value, the limit and the largest gain that passes.
 
 Revolute joints permit one relative rotation, and prismatic joints permit one relative translation along their axis.
 Their optional `limits: [minimum, maximum]` restrict that coordinate.
