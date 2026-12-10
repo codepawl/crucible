@@ -1,4 +1,4 @@
-import { MAX_ARRAY_COUNT, MAX_STACK_NODES } from './mesh-operations.js';
+import { MAX_ARRAY_COUNT, MAX_RETOPO_FACES, MAX_RETOPO_RELAX_ITERATIONS, MAX_STACK_NODES, MIN_RETOPO_FACES, RETOPO_MODES } from './mesh-operations.js';
 
 // The modifiers of the Modifiers tab: what each writes when added, the fields it shows and the menu group it sits in.
 // One entry is one row of the Add Modifier menu. Most entries are one recipe operation; simple_deform is four rows
@@ -57,6 +57,7 @@ const SUBDIVIDE_UV_SMOOTH_CHOICES = choicesOf(['linear', 'keep_corners', 'all'],
 const SUBDIVIDE_BOUNDARY_SMOOTH_CHOICES = choicesOf(['keep_corners', 'all'], mode => ({ keep_corners: 'Keep corners', all: 'All' })[mode]);
 const DECIMATE_MODE_CHOICES = choicesOf(['collapse', 'planar', 'unsubdivide'], mode => ({ collapse: 'Collapse', planar: 'Planar', unsubdivide: 'Unsubdivide' })[mode]);
 const REMESH_MODE_CHOICES = choicesOf(['voxel', 'blocks', 'smooth', 'sharp']);
+const RETOPO_MODE_CHOICES = choicesOf(RETOPO_MODES);
 const REMESH_SIZING_CHOICES = choicesOf(['resolution', 'voxel'], mode => ({ resolution: 'Resolution', voxel: 'Voxel size' })[mode]);
 const CAST_SHAPE_CHOICES = choicesOf(['sphere', 'cylinder', 'cuboid']);
 const BEVEL_AFFECT_CHOICES = choicesOf(['edges', 'vertices']);
@@ -326,6 +327,17 @@ const ENTRIES = {
       whenProp(number('sharpness', 'Sharpness', 0, 2, 0.1, 1), 'mode', 'sharp'),
     ],
   },
+  retopo: {
+    title: 'Retopo',
+    icon: 'modifierRemesh',
+    group: 'generate',
+    template: { op: 'retopo', targetFaces: 1000 },
+    fields: [
+      integer('targetFaces', 'Target faces', MIN_RETOPO_FACES, MAX_RETOPO_FACES, 1000),
+      choice('mode', 'Mode', RETOPO_MODE_CHOICES, 'sharp'),
+      integer('relaxIterations', 'Relax passes', 0, MAX_RETOPO_RELAX_ITERATIONS, 3),
+    ],
+  },
   multires: {
     title: 'Multiresolution',
     icon: 'tierBalanced',
@@ -486,6 +498,13 @@ const ENTRIES = {
       toggle('preserveVolume', 'Keep volume', true),
       toggle('pinBoundary', 'Pin open edges', true),
     ],
+  },
+  relax: {
+    title: 'Relax',
+    icon: 'modifierSmooth',
+    group: 'deform',
+    template: { op: 'relax', iterations: 10, strength: 0.5, keepBoundary: true, sharpAngle: 30 },
+    fields: [integer('iterations', 'Repeat', 1, 100, 10), number('strength', 'Strength', 0, 1, 0.05, 0.5), toggle('keepBoundary', 'Pin open edges', true), number('sharpAngle', 'Sharp angle', 0, 180, 5, 30)],
   },
   corrective_smooth: {
     title: 'Corrective smooth',
@@ -756,6 +775,7 @@ export const AGENT_ONLY_OPERATIONS = Object.freeze({
   repeat: 'named state and field expression steps',
   simulate: 'named state and field expression steps run frame by frame',
   points: 'a point source with field expressions for radius and selection',
+  space_loops: 'a mesh of quads, since it refuses a mesh with no quad edge loop',
 });
 
 export const MODIFIER_NAMES = Object.freeze(Object.keys(MODIFIERS));

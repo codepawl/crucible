@@ -4,7 +4,7 @@ import { isValidAttributeName, readNamedAttribute } from './mesh-named-attribute
 import { MAX_FIELD_NODES, MAX_FIELD_DEPTH, MAX_FIELD_ELEMENTS, MAX_FIELD_WORK, FIELD_ATTRIBUTES } from './mesh-operations.js';
 import { faceCentroids, faceNormals, vertexNormals } from './mesh-normals.js';
 import {
-  COMPONENTS, compileNode, createOperators, describeKey, describeKind, isBoundedNumber, isPlainObject, requireScalar, scalarValue, vectorValue,
+  COMPONENTS, compileNode, createOperators, describeKey, describeKind, isBoundedNumber, isPlainObject, nameFailingElement, requireScalar, scalarValue, vectorValue,
 } from './expression.js';
 
 export { seededRandom };
@@ -28,6 +28,14 @@ const MAX_NOISE_SCALE = 1000;
 const MAX_SEED = 0x7fffffff;
 const TAG_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,47}$/;
 const KIND_NAMES = Object.freeze({ scalar: 'number', vector: 'vector' });
+
+function evaluateAt(evaluate, index) {
+  try {
+    return evaluate(index);
+  } catch (error) {
+    throw nameFailingElement(error, index);
+  }
+}
 
 function fieldError(message) {
   return new TypeError(`Field expression: ${message}`);
@@ -339,9 +347,17 @@ function finiteValues(source, count, width) {
 // ---------------------------------------------------------------------------------------------------------------
 // Contexts: the elements an expression runs over.
 
-/** A mesh domain: "point" (one element per vertex) or "face" (one per face). Face values average from points and back. */
+// Domains other modules supply (field-domains.js registers edge and corner), so a bundle that never uses one does not carry its code.
+const DOMAIN_CONTEXTS = new Map();
+
+export function registerFieldDomain(name, build) {
+  DOMAIN_CONTEXTS.set(name, build);
+}
+
+/** A mesh domain: "point" (one element per vertex) or "face" (one per face), plus the registered "edge" and "corner". Face values average from points and back. */
 export function meshFieldContext(mesh, domain, loadSurface) {
-  if (domain !== 'point' && domain !== 'face') throw fieldError('domain must be point or face.');
+  if (DOMAIN_CONTEXTS.has(domain)) return DOMAIN_CONTEXTS.get(domain)(mesh, loadSurface);
+  if (domain !== 'point' && domain !== 'face') throw fieldError('domain must be one of point, face, edge, corner.');
   const isPoint = domain === 'point';
   const cache = {};
   return {
@@ -419,15 +435,15 @@ export function evaluateField(expression, context, { kind } = {}) {
   const count = context.count;
   if (compiled.kind === 'scalar') {
     const values = new Float64Array(count);
-    for (let index = 0; index < count; index++) values[index] = compiled.evaluate(index);
+    for (let index = 0; index < count; index++) values[index] = evaluateAt(compiled.evaluate, index);
     return { kind: compiled.kind, values: finiteValues(values, count, 1), nodeCount: compiled.nodeCount };
   }
   const [partX, partY, partZ] = compiled.parts;
   const values = new Float64Array(count * 3);
   for (let index = 0; index < count; index++) {
-    values[index * 3] = partX(index);
-    values[index * 3 + 1] = partY(index);
-    values[index * 3 + 2] = partZ(index);
+    values[index * 3] = evaluateAt(partX, index);
+    values[index * 3 + 1] = evaluateAt(partY, index);
+    values[index * 3 + 2] = evaluateAt(partZ, index);
   }
   return { kind: compiled.kind, values: finiteValues(values, count, 3), nodeCount: compiled.nodeCount };
 }

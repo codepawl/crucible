@@ -125,6 +125,8 @@
     "./addons/terrain": "./build/terrain.js",
     "./addons/heightfield": "./build/heightfield.js",
     "./addons/export-mesh": "./build/export-mesh.js",
+    "./addons/import-mesh": "./build/import-mesh.js",
+    "./addons/export-3mf": "./build/export-3mf.js",
     "./addons/navmesh": "./build/navmesh.js",
     "./addons/grass": "./build/grass.js",
     "./addons/clutter": "./build/clutter.js",
@@ -321,7 +323,7 @@
     "three": "0.187.0"
   },
   "dependencies": {
-    "playwright-core": "1.65.1"
+    "playwright-core": "1.65.2"
   },
   "peerDependenciesMeta": {
     "@dimforge/rapier3d-compat": {

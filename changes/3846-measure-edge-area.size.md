@@ -1,0 +1,3 @@
+- scene:agent-scene+lazy: the measure query gains edge length, face area, volume and floorPlan room area, which an agent otherwise computes wrongly from raw vertices on scaled or rotated parts; the code loads on demand with the measure module.
+- scene:agent-scene: the measure capabilities line grows by about 180 bytes gzip so a model that never saw the code can call edge (vertex number or snapping world point), area (side or faces) and volume; without those words an agent cannot find the numbers the kinds need.
+- goal:agent-scene: the growth is one capabilities line and the code itself loads on demand, so the core stays flat otherwise.

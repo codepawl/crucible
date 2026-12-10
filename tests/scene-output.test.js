@@ -16,7 +16,7 @@ test('an output record keeps its size, fills in 24 fps and refuses a size or rat
   assert.throws(() => normalizeSceneOutput({ width: 1280.5, height: 720 }), /output\.width/);
   assert.throws(() => normalizeSceneOutput({ width: 3840, height: 3840 }), /pixel limit\. Fix: lower width or height/);
   assert.throws(() => normalizeSceneOutput({ width: 1280, height: 720, fps: 120 }), /output\.fps must be a whole number from 1 to 60/);
-  assert.throws(() => normalizeSceneOutput({ width: 1280, height: 720, format: 'mp4' }), /no field "format"\. Fix: pass only width, height and fps/);
+  assert.throws(() => normalizeSceneOutput({ width: 1280, height: 720, format: 'mp4' }), /no field "format"\. Fix: pass only width, height, fps and units/);
   assert.throws(() => normalizeSceneOutput([1280, 720]), /output must be an object like/);
 });
 
@@ -52,7 +52,7 @@ test('a render job takes the scene output for any size or fps it leaves out, and
 test('the Output rows read the default frame, name a preset size and write a whole size from a preset', async () => {
   const { propertyFieldsFor } = await import('../src/studio-properties.js');
   const rows = Object.fromEntries(propertyFieldsFor('output').map(row => [row.id, row]));
-  assert.deepEqual(Object.keys(rows), ['size', 'width', 'height', 'fps']);
+  assert.deepEqual(Object.keys(rows), ['size', 'width', 'height', 'units', 'fps']);
   assert.equal(rows.size.read({}), '1920x1080', 'a scene without an output shows the default frame');
   assert.deepEqual([rows.width.read({}), rows.height.read({}), rows.fps.read({})], [1920, 1080, 24]);
   assert.equal(rows.size.read({ width: 1080, height: 1920, fps: 30 }), '1080x1920');
@@ -60,4 +60,30 @@ test('the Output rows read the default frame, name a preset size and write a who
   assert.deepEqual(rows.size.write('1080x1350'), { width: 1080, height: 1350 });
   assert.deepEqual(rows.size.write('custom'), {}, 'Custom changes nothing by itself');
   assert.deepEqual(rows.fps.write(60), { fps: 60 });
+});
+
+test('output.units accepts the five length units, stays absent when not given and names the values when refused', () => {
+  for (const units of ['m', 'cm', 'mm', 'ft', 'in']) {
+    assert.deepEqual(normalizeSceneOutput({ width: 1280, height: 720, units }), { width: 1280, height: 720, fps: 24, units });
+  }
+  assert.equal(Object.hasOwn(normalizeSceneOutput({ width: 1280, height: 720 }), 'units'), false);
+  assert.throws(() => normalizeSceneOutput({ width: 1280, height: 720, units: 'km' }), /output\.units must be one of m, cm, mm, ft, in, got "km"/);
+  assert.throws(() => normalizeSceneOutput({ width: 1280, height: 720, units: 5 }), /output\.units must be one of/);
+  assert.throws(() => normalizeSceneOutput({ width: 1280, height: 720, unit: 'mm' }), /pass only width, height, fps and units/);
+});
+
+test('scene_apply set-output round-trips units through exportRecipe and replaces them', () => {
+  const scene = createAgentScene({ ...EMPTY_RECIPE });
+  scene.apply([{ type: 'set-output', output: { width: 1920, height: 1080, units: 'mm' } }], { expectedRevision: scene.revision });
+  assert.deepEqual(scene.exportRecipe().output, { width: 1920, height: 1080, fps: 24, units: 'mm' });
+  scene.apply([{ type: 'set-output', output: { width: 1920, height: 1080 } }], { expectedRevision: scene.revision });
+  assert.equal(Object.hasOwn(scene.exportRecipe().output, 'units'), false);
+  assert.throws(() => scene.apply([{ type: 'set-output', output: { width: 1920, height: 1080, units: 'yd' } }], { expectedRevision: scene.revision }), /output\.units/);
+  assert.deepEqual(createAgentScene(scene.exportRecipe()).exportRecipe().output, { width: 1920, height: 1080, fps: 24 });
+});
+
+test('an output that names only the unit keeps the default frame (#3844)', () => {
+  assert.deepEqual(normalizeSceneOutput({ units: 'mm' }), { ...DEFAULT_SCENE_OUTPUT, units: 'mm' });
+  assert.throws(() => normalizeSceneOutput({ units: 'mm', width: 800 }), /output\.height/);
+  assert.throws(() => normalizeSceneOutput({}), /output\.width/);
 });

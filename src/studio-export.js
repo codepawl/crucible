@@ -2,6 +2,7 @@
 // render/format controls, facts about what will be written, one action button and the result of the last run.
 // Heavy export engines load lazily from studio-output-capture.js so the panel itself stays light.
 import { hasStudioTab, registerStudioStyle, registerStudioTab } from './studio-registry.js';
+import { STUDIO_LENGTH_UNITS } from './studio-units.js';
 
 const KIND_ROWS = Object.freeze([
   Object.freeze({ id: 'image', title: 'Image', icon: 'image', action: 'Save PNG' }),
@@ -41,6 +42,14 @@ export const MODEL_EXPORT_FORMATS = Object.freeze([
   Object.freeze({ id: 'glb', label: 'GLB', action: 'Save GLB', extension: 'glb', mimeType: 'model/gltf-binary' }),
   Object.freeze({ id: 'obj', label: 'OBJ + MTL', action: 'Save OBJ + MTL', extension: 'obj', mimeType: 'text/plain' }),
   Object.freeze({ id: 'stl', label: 'STL', action: 'Save STL', extension: 'stl', mimeType: 'model/stl' }),
+  Object.freeze({ id: 'ply', label: 'PLY', action: 'Save PLY', extension: 'ply', mimeType: 'application/octet-stream' }),
+]);
+
+// OBJ, STL and PLY carry no unit of their own, so the person says which one to write and which axis points up.
+export const MESH_EXPORT_FORMAT_IDS = Object.freeze(['obj', 'stl', 'ply']);
+export const MESH_EXPORT_UP_CHOICES = Object.freeze([
+  Object.freeze({ id: 'y', label: 'Y up' }),
+  Object.freeze({ id: 'z', label: 'Z up' }),
 ]);
 
 const KILOBYTE = 1024;
@@ -60,6 +69,9 @@ export const STUDIO_EXPORT_CONTROLS_CSS = `
 .crucible-studio-export-controls {
   display: grid;
   gap: var(--studio-space-4, 4px);
+}
+.crucible-studio-export-controls[hidden] {
+  display: none;
 }
 .crucible-studio-export-pills {
   display: flex;
@@ -97,6 +109,15 @@ export const STUDIO_EXPORT_CONTROLS_CSS = `
 .crucible-studio-export-pill:focus-within {
   outline: 2px solid var(--studio-accent);
   outline-offset: 1px;
+}
+.crucible-studio-export-labelled {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.crucible-studio-export-label {
+  font-size: 11px;
+  color: var(--studio-muted);
 }
 .crucible-studio-export-fields {
   display: grid;
@@ -190,6 +211,8 @@ export function createExportPanel({ documentReference, createElement, createIcon
     imageFormat: 'png8',
     exrPasses: [],
     modelFormat: 'glb',
+    modelUnit: 'm',
+    modelUp: 'y',
     turntableFrames: 24,
     turntableAngle: 360,
     videoFps: 30,
@@ -437,12 +460,29 @@ export function createExportPanel({ documentReference, createElement, createIcon
   const modelFormatGroup = createPillGroup('model-format', 'Model format', MODEL_EXPORT_FORMATS, state.modelFormat, 'modelFormat', formatId => {
     setModelFormat(formatId);
   });
+  const modelUnitGroup = createPillGroup('model-unit', 'Unit', STUDIO_LENGTH_UNITS.map(unit => ({ id: unit, label: unit })), state.modelUnit, 'modelUnit', unitId => {
+    setModelUnit(unitId);
+  });
+  const modelUpGroup = createPillGroup('model-up', 'Up axis', MESH_EXPORT_UP_CHOICES, state.modelUp, 'modelUp', axisId => {
+    setModelUp(axisId);
+  });
+  const labelled = (text, group) => createElement(documentReference, 'div', { className: 'crucible-studio-export-labelled' }, createElement(documentReference, 'span', { className: 'crucible-studio-export-label', textContent: text }), group.container);
+  const meshFields = createElement(
+    documentReference,
+    'div',
+    { className: 'crucible-studio-export-controls', dataset: { exportSection: 'mesh' } },
+    labelled('Unit', modelUnitGroup),
+    labelled('Up axis', modelUpGroup),
+  );
+  setElementHidden(meshFields, true);
   const modelControls = createElement(
     documentReference,
     'div',
     { className: 'crucible-studio-export-controls', dataset: { exportControls: 'model' } },
     modelFormatGroup.container,
+    meshFields,
   );
+  let unitChosenByPerson = false;
 
   const extraControlsByKind = { image: imageControls, model: modelControls };
 
@@ -538,7 +578,43 @@ export function createExportPanel({ documentReference, createElement, createIcon
     if (state.modelFormat === formatId) return;
     state.modelFormat = formatId;
     modelFormatGroup.sync(formatId);
+    setElementHidden(meshFields, !MESH_EXPORT_FORMAT_IDS.includes(formatId));
     parts.model.action.textContent = format.action;
+    notifyOptionsChanged();
+  }
+
+  function setModelUnit(unitId) {
+    if (!STUDIO_LENGTH_UNITS.includes(unitId)) {
+      throw new RangeError(`Unknown export unit "${String(unitId)}". Use one of ${STUDIO_LENGTH_UNITS.join(', ')}.`);
+    }
+    unitChosenByPerson = true;
+    applyModelUnit(unitId);
+  }
+
+  function applyModelUnit(unitId) {
+    if (state.modelUnit === unitId) return;
+    state.modelUnit = unitId;
+    modelUnitGroup.sync(unitId);
+    notifyOptionsChanged();
+  }
+
+  /** The unit follows the scene's length unit until the person picks one here; the scene's unit is the default of a mesh file. */
+  function followSceneUnit(unitId) {
+    if (!unitChosenByPerson && STUDIO_LENGTH_UNITS.includes(unitId)) applyModelUnit(unitId);
+  }
+
+  /** A scene that sets `output.units` starts the export on it; any other scene starts on metres. */
+  function followSceneOutput(output) {
+    followSceneUnit(output?.units ?? 'm');
+  }
+
+  function setModelUp(axisId) {
+    if (!MESH_EXPORT_UP_CHOICES.some(choice => choice.id === axisId)) {
+      throw new RangeError(`Unknown up axis "${String(axisId)}". Use one of ${MESH_EXPORT_UP_CHOICES.map(choice => choice.id).join(', ')}.`);
+    }
+    if (state.modelUp === axisId) return;
+    state.modelUp = axisId;
+    modelUpGroup.sync(axisId);
     notifyOptionsChanged();
   }
 
@@ -663,6 +739,10 @@ export function createExportPanel({ documentReference, createElement, createIcon
     setImageFormat,
     setExrPasses,
     setModelFormat,
+    setModelUnit,
+    setModelUp,
+    followSceneUnit,
+    followSceneOutput,
     setTurntableOptions,
     setVideoOptions,
     onOptionsChange,

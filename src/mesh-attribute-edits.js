@@ -5,6 +5,7 @@ import { selectedVertices } from './mesh-field-edits.js';
 import { selectFaces } from './mesh-select.js';
 import { editField } from './mesh-edit-field.js';
 import { storeNamedAttribute } from './mesh-named-attributes.js';
+import { normalizeVertexBrush, paintBrushIntoColors } from './mesh-vertex-brush.js';
 
 // Vertex colors (the corner attribute "color", three floats in 0 to 1) and vertex groups (the point attributes
 // "group:<name>", one weight in 0 to 1 per vertex). Both are set by one value, a field expression or a gradient along
@@ -101,8 +102,10 @@ export function normalizeVertexColorEdit(edit, normalized, index, { finiteNumber
     if (!Array.isArray(value) || value.length !== 3) throw editField(index, label, value, 'an array of three numbers from 0 to 1, such as [1, 0.5, 0]');
     return value.map(channel => unitNumber(channel, index, label, finiteNumber));
   };
-  const source = rejectSecondSource(edit, index, ['color', 'field', 'gradient']);
-  if (source === 'field') {
+  const source = rejectSecondSource(edit, index, ['color', 'field', 'gradient', 'brush']);
+  if (source === 'brush') {
+    normalized.brush = normalizeVertexBrush(edit.brush, index, finiteNumber);
+  } else if (source === 'field') {
     normalized.field = checkedField(edit.field, index, 'field', 'vector');
   } else if (source === 'gradient') {
     normalizeGradient(edit.gradient, normalized, index, { finiteNumber, valuesKey: 'colors', readValue: readColor });
@@ -170,8 +173,12 @@ export function setVertexGroup(mesh, { select, name, weight, field, gradient, me
 }
 
 /** Set the corner colors of the selected faces; corners of other faces keep their color (white when the mesh had none). */
-export function setVertexColor(mesh, { select, color, field, gradient }, loadSurface) {
+export function setVertexColor(mesh, { select, color, field, gradient, brush }, loadSurface) {
   const existing = mesh.attributes.corner[COLOR_ATTRIBUTE];
+  if (brush) {
+    const painted = paintBrushIntoColors(mesh, existing?.size === 3 ? existing.data : null, brush, select ? selectFaces(mesh, select) : null);
+    return { mesh: withAttribute(mesh, 'corner', COLOR_ATTRIBUTE, { data: painted.colors, size: 3 }), assignedCorners: painted.reachedVertices };
+  }
   const colors = existing?.size === 3 ? Float32Array.from(existing.data) : new Float32Array(mesh.cornerCount * 3).fill(1);
   const faceMask = select ? selectFaces(mesh, select) : null;
   const fieldValues = field === undefined ? null : evaluateField(field, meshFieldContext(mesh, 'point', loadSurface), { kind: 'vector' }).values;

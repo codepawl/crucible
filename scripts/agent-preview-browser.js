@@ -23,6 +23,8 @@ import { listAddedControllerKinds, listAddedCameraRigKinds, listControllerKinds,
 import { fitAgentShadow, resolveAgentShadow, agentEnvironmentMap } from '../src/agent-look.js';
 import { pathTraceEnvironment } from '../src/path-trace-terms.js';
 import { agentSceneModule, agentSceneModuleLoaded } from '../src/agent-scene-modules.js';
+import { referenceImageParts, referencePartsKey } from '../src/reference-image-parts.js';
+import { referenceImageIds, withoutReferenceImages } from '../src/reference-images.js';
 import { agentGroundPlacement, createAgentGround, placeAgentGround, FLOOR_COLOR } from '../src/agent-ground.js';
 import { groundBounceEnvironment } from '../src/ground-bounce.js';
 import { createAgentAssetScene } from '../src/agent-asset.js';
@@ -36,13 +38,14 @@ import { bakeMovingPartTracks, hasBakedNodeTracks, motionClip } from '../src/glb
 import { matrixFrame } from '../src/export-skeleton.js';
 import '../src/texture-update.js';
 import { staleRevisionMessage } from '../src/agent-errors.js';
+import { writeMeshExport } from '../src/export-format-options.js';
 import { sampleMotionAtZeroForGround } from './motion-ground-sample.js';
 import { updatePartVertices } from '../src/update-part-vertices.js';
 import { isLiveGeometry, isReindexedGeometry } from '../src/live-geometry.js';
 import { rasterOptionsFor } from './agent-render-quality.mjs';
 import { hasPatternTextures } from './agent-preview-textures.js';
 import { TEXTURE_SEQUENCE_LIMITS } from '../src/texture-sequence-limits.js';
-import { missingStreamedFrames, supplyStreamedFrame, retainStreamedWindow } from '../src/agent-texture-sequence.js';
+import { missingStreamedFrames, supplyStreamedFrame, retainStreamedWindow, sequenceFrameIds as textureFrameIds } from '../src/agent-texture-sequence.js';
 import { decodeCatalogImage } from '../src/decode-catalog-image.js';
 import { LOOK_VIEW_PASSES, resolveLookView } from '../src/look-views.js';
 import { registerCatalogEnvironment, registerCatalogLook } from '../src/look-catalog.js';
@@ -305,6 +308,36 @@ async function loadSequenceFrames(pool, sequenceData) {
   return pool;
 }
 
+// A drawing that only a reference image needed stays in the pool for undo and checkpoints until the pool is full; then the ones
+// the scene no longer names are dropped, and a restored state that names one draws no plane for it.
+function reclaimUnusedReferenceFrames(record) {
+  const recipe = record.scene.exportRecipe();
+  const needed = new Set([...referenceImageIds(recipe), ...textureFrameIds(recipe)]);
+  let reclaimed = false;
+  for (const id of record.referenceOnlyFrames) {
+    if (needed.has(id)) continue;
+    record.sequenceFrames.delete(id);
+    record.referenceOnlyFrames.delete(id);
+    reclaimed = true;
+  }
+  return reclaimed;
+}
+
+async function loadFramesForEdit(record, sequenceData, operations) {
+  record.referenceOnlyFrames ??= new Set();
+  const fresh = Object.keys(sequenceData).filter(id => !record.sequenceFrames.has(id));
+  try {
+    await loadSequenceFrames(record.sequenceFrames, sequenceData);
+  } catch (error) {
+    if (!(error instanceof RangeError) || !reclaimUnusedReferenceFrames(record)) throw error;
+    await loadSequenceFrames(record.sequenceFrames, sequenceData);
+  }
+  const textureIds = new Set(textureFrameIds(operations));
+  for (const id of record.referenceOnlyFrames) if (textureIds.has(id)) record.referenceOnlyFrames.delete(id);
+  const referenceIds = new Set(referenceImageIds(operations));
+  for (const id of fresh) if (referenceIds.has(id) && !textureIds.has(id)) record.referenceOnlyFrames.add(id);
+}
+
 // Each frame change is one updateTexture per renderer. A renderer starts on frame 0, the image its descriptor holds.
 const uploadedFrames = new WeakMap();
 function syncSequenceTextures(record) {
@@ -429,6 +462,30 @@ function forgetShadowFitsOfMovedSea(record) {
   if (scene.parts.some(part => isReindexedGeometry(part.geometry))) renderer.shadowCascades.forgetFits();
 }
 
+// Reference images (src/reference-images.js) are planes the renderer gets beside the scene parts, never inside them. A preview draw
+// asks for them (referenceImages: true), a render job frame says false, and any other draw keeps what the renderer holds.
+// A renderer takes its parts at construction, so a change of the planes builds a new one, and a final render never carries them.
+function syncReferenceImages(record, shown) {
+  const entries = shown ? record.scene.environment.referenceImages : null;
+  const parts = referenceImageParts(entries, record.sequenceFrames, record.scene.parts);
+  const key = referencePartsKey(entries, parts);
+  if (key === (record.referenceKey ?? referencePartsKey(null, []))) return;
+  const previous = { key: record.referenceKey, options: record.options };
+  record.referenceKey = key;
+  record.options = { ...record.options, referenceParts: parts };
+  try {
+    rebuildRenderer(record);
+  } catch (error) {
+    // The next call rebuilds the renderer from these options, so a plane set the budget refuses must not stay in them.
+    record.referenceKey = previous.key;
+    record.options = previous.options;
+    throw error;
+  }
+  record.renderer.resize();
+  record.rendererTopology = record.scene.topologyRevision;
+  record.rendererTextured = sceneIsTextured(record.scene);
+}
+
 function draw(record, time = 0, camera = record.scene.camera, frameOptions = {}) {
   // A heavy edit ranks its coplanar triangles right after it returns (#2905); a frame never draws them unranked.
   record.scene.settleFlush?.();
@@ -438,11 +495,12 @@ function draw(record, time = 0, camera = record.scene.camera, frameOptions = {})
   }
   // Shrink the existing target first so a smaller look can recover a staging-budget failure.
   record.renderer.resize();
+  if (frameOptions.referenceImages !== undefined) syncReferenceImages(record, frameOptions.referenceImages);
   if (record.rendererTopology !== record.scene.topologyRevision) {
     const textured = sceneIsTextured(record.scene);
     // replaceParts refuses skinned and morphed parts, so an edited imported part takes a new renderer as well.
     const replacedInPlace = textured && record.rendererTextured && replacedBesideTextures(record);
-    if (!replacedInPlace && (textured || record.rendererTextured || record.asset)) {
+    if (!replacedInPlace && (textured || record.rendererTextured || record.asset || record.options.referenceParts?.length)) {
       rebuildRenderer(record);
     } else if (!replacedInPlace) {
       record.renderer.replaceParts(record.scene.parts);
@@ -479,7 +537,7 @@ function draw(record, time = 0, camera = record.scene.camera, frameOptions = {})
   record.renderer.userPasses?.setAntialias(record.scene.postPassesAntialias);
   record.renderer.pixelGrid?.set(record.scene.pixelGrid);
   applyRecipeWindHeading(record.renderer, environment);
-  const { objectMotion, ...renderOptions } = frameOptions;
+  const { objectMotion, referenceImages: _referenceImages, ...renderOptions } = frameOptions;
   const frame = { ...camera, environment: litEnvironment(record.scene.parts, environment, Boolean(record.renderer.groundPart)), effects, exposure: effects.exposure, time, lines: environment.lines, ...windFrame(environment), ...renderOptions, effects: effectsWithFStop(renderOptions.effects ?? effects, camera) };
   // Object motion blur, a mask by parts and a user pass with `objects` all read the object ID pass.
   let needsObjectIds = Boolean(objectMotion) || postPasses.some(pass => pass.objects);
@@ -641,11 +699,11 @@ function coplanarCarryFor(scene) {
   return { held: coplanarHeldByScene.get(scene), key: () => (scene.motionTime == null ? undefined : scene.revision) };
 }
 
-function initializeRenderer(scene, { memoryBudgetMiB, backend, transparent = false, tier = 'realtime' }) {
+function initializeRenderer(scene, { memoryBudgetMiB, backend, transparent = false, tier = 'realtime', referenceParts = [] }) {
   probeSnippets(scene);
   const placement = automaticGroundPlacement(scene);
   const hasBlendedWater = scene.parts.some(part => part.material.tag === 'water' && part.material.alphaMode === 'blend');
-  const renderer = installCoplanarDiagnostics(installRenderPasses(installCameraEffects(new CrucibleRenderer(canvas, scene.parts, {
+  const renderer = installCoplanarDiagnostics(installRenderPasses(installCameraEffects(new CrucibleRenderer(canvas, [...scene.parts, ...referenceParts], {
     ground: placement ? createAgentGround(placement) : false,
     hdr: true,
     compactColor: !hasBlendedWater,
@@ -1108,7 +1166,7 @@ window.__agentPreview = {
     // The post pass clock is the pose's motion time, as in a look and a render job frame, so a pass anchored to a moving
     // part stays on it.
     const poseTime = record.scene.motionTime ?? undefined;
-    draw(record, shot.rendererTime, camera, poseTime === undefined ? {} : { passTime: poseTime });
+    draw(record, shot.rendererTime, camera, { referenceImages: true, ...(poseTime === undefined ? {} : { passTime: poseTime }) });
     const render = renderInfo(record.renderer, viewProblems(record, camera, record.scene.effects.exposure));
     if (render.width < 64 || render.height < 64) throw new Error('Render budget reduced review below its minimum output size.');
     const context = reviewGrid.getContext('2d');
@@ -1128,10 +1186,10 @@ window.__agentPreview = {
   reviewResult() {
     return { data: reviewGrid.toDataURL('image/png').split(',')[1], mimeType: 'image/png' };
   },
-  snapshot({ sessionId, expectedRevision }) {
+  snapshot({ sessionId, expectedRevision, keepReferenceImages = false }) {
     const record = requireSession(sessionId);
     if (record.scene.revision !== expectedRevision) throw new Error(staleRevisionMessage('render snapshot', expectedRevision, record.scene.revision));
-    return { sourceRevision: record.scene.revision, recipe: record.scene.exportRecipe(),
+    return { sourceRevision: record.scene.revision, recipe: keepReferenceImages ? record.scene.exportRecipe() : withoutReferenceImages(record.scene.exportRecipe()),
       clips: record.asset ? record.asset.animations.map(clip => ({ duration: clip.duration })) : record.scene.placedClipEnds().map(duration => ({ duration })) };
   },
   // The part and material names an ID matte can name, read from the loaded scene so a job submit can refuse a name no frame will contain.
@@ -1194,7 +1252,7 @@ window.__agentPreview = {
       ? { ...record.scene.effects, depthOfField: { ...record.scene.effects.depthOfField, ...depthOfFieldOverrides } }
       : undefined;
     const outputFramebuffer = floatOutput && !pass ? record.floatModule.outputFor(record, canvas).framebuffer : undefined;
-    const drawFrame = () => draw(record, rendererTime, shotCamera, { pass, passDepthRange, passFloat, previousCamera, outputFramebuffer, ...(motionTime === undefined ? {} : { passTime: motionTime }), ...(objectMotion ? { objectMotion } : {}),
+    const drawFrame = () => draw(record, rendererTime, shotCamera, { referenceImages: false, pass, passDepthRange, passFloat, previousCamera, outputFramebuffer, ...(motionTime === undefined ? {} : { passTime: motionTime }), ...(objectMotion ? { objectMotion } : {}),
       ...(brightness === 1 ? {} : { exposure }), ...(shotEffects ? { effects: shotEffects } : {}) });
     const wireframe = pass === 'wireframe' ? record.wireframeModule.withWireframe(record.renderer, drawFrame) : drawFrame();
     // The first lit frame of a job is checked; a pass or a fade has no exposure to judge.
@@ -1371,7 +1429,8 @@ window.__agentPreview = {
       // Labels, mesh reports and motion read the on-demand modules on any asset, not only one with mesh edits.
       await loadAllAgentSceneModules();
       asset = await parseCatalogAsset(bytes.buffer, { checkMesh: input.checkMesh === true });
-      const preview = createPreview(createAgentAssetScene(asset, input.recipe, { sources: await decodeMotionSources(input.sources) }), input, asset);
+      const sequenceFrames = await loadSequenceFrames(new Map(), input.sequenceData);
+      const preview = createPreview(createAgentAssetScene(asset, input.recipe, { sources: await decodeMotionSources(input.sources) }), input, asset, undefined, sequenceFrames);
       // The decoder's warnings, with the mesh-check counts among them, come back only when the caller asked for the checks.
       return input.checkMesh === true ? { ...preview, assetWarnings: asset.warnings } : preview;
     } catch (error) {
@@ -1412,9 +1471,9 @@ window.__agentPreview = {
     registerLookData(input.lookData);
     registerGridData(input.gridData);
     if (input.sequenceData) {
-      const { sequenceFrames } = requireSession(input.sessionId);
-      if (!sequenceFrames) throw new Error('This scene was created from an imported asset and has no image sequences.');
-      return loadSequenceFrames(sequenceFrames, input.sequenceData).then(() => this.apply({ ...input, sequenceData: undefined }));
+      const record = requireSession(input.sessionId);
+      if (!record.sequenceFrames) throw new Error('This scene was created from an imported asset and has no image sequences.');
+      return loadFramesForEdit(record, input.sequenceData, input.operations).then(() => this.apply({ ...input, sequenceData: undefined }));
     }
     if (input.sources) {
       const { scene } = requireSession(input.sessionId);
@@ -1482,7 +1541,7 @@ window.__agentPreview = {
     }
     // The post pass clock is the pose's motion time, as in a render job frame, so a pass anchored to a moving part stays on it.
     const poseTime = record.scene.motionTime ?? undefined;
-    draw(record, 0, record.scene.camera, { ...(poseTime === undefined ? {} : { passTime: poseTime }), ...(viewPass ? { pass: viewPass } : {}) });
+    draw(record, 0, record.scene.camera, { referenceImages: !viewPass, ...(poseTime === undefined ? {} : { passTime: poseTime }), ...(viewPass ? { pass: viewPass } : {}) });
     // The exposure findings read the lit frame, so a channel view leaves them out.
     const render = renderInfo(record.renderer, viewProblems(record, record.scene.camera, viewPass ? undefined : record.scene.effects.exposure, { placement: true }));
     record.lastRender = render;
@@ -1550,7 +1609,7 @@ window.__agentPreview = {
       sampleMotionTime(record.scene, motionTime);
     }
     const poseTime = record.scene.motionTime ?? undefined;
-    draw(record, 0, overrideCamera, poseTime === undefined ? {} : { passTime: poseTime });
+    draw(record, 0, overrideCamera, { referenceImages: true, ...(poseTime === undefined ? {} : { passTime: poseTime }) });
     const dataUrl = canvas.toDataURL('image/png');
     const motion = annotateMotion();
     return {
@@ -1709,9 +1768,13 @@ window.__agentPreview = {
     const record = requireSession(sessionId);
     return { sessionId, revision: record.scene.revision, recipe: record.scene.exportRecipe() };
   },
-  exportGlb({ sessionId, clip, motionTime, maxTextureSize, maximumBytes }) {
+  exportGlb({ sessionId, clip, motionTime, maxTextureSize, maximumBytes, format = 'glb', unit, up, nodes }) {
     const record = requireSession(sessionId);
     if (motionTime !== undefined) seekForExport(record, motionTime);
+    if (format !== 'glb') {
+      const { bytes, ...facts } = writeMeshExport({ parts: record.scene.parts, recipeNodes: record.scene.exportRecipe().nodes ?? [], format, unit, up, nodes, maximumBytes });
+      return { sessionId, revision: record.scene.revision, format, ...facts, bytes: bytes.byteLength, data: bytesToBase64(bytes) };
+    }
     const { parts, options, written } = clip === undefined ? posedExport(record, { bakeMotion: motionTime === undefined }) : clipExport(record, clip);
     const binary = exportGlb(parts, { ...options, ...(maxTextureSize === undefined ? {} : { maxTextureSize }) });
     if (binary.byteLength > maximumBytes) {

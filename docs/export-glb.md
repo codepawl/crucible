@@ -141,7 +141,7 @@ Every keyframe needs the same nonzero count of finite weights, and the target is
 ## MCP tool
 
 `scene_export_glb` exports the active MCP scene, recipe or imported asset, with `--jobs` configured.
-The file goes to `<jobs>/exports/<uuid>.glb`; the call takes no path and the result has the path, `bytes`, `sha256`, `parts`, `clips` and `omitted`.
+The file goes to `<jobs>/exports/<uuid>.glb` (`.obj`, `.stl` or `.ply` with a mesh `format`); the call takes no path and a GLB result has the path, `bytes`, `sha256`, `parts`, `clips` and `omitted`. A mesh result has no `clips`, and its `omitted` lists only hidden and rest-shape parts, none of the lights, camera and motion entries below.
 `omitted` lists each authored thing the file does not carry, such as `"motion tracks (2: camera 1, material 1)"` and `"area lights (1)"`; whatever the file does carry is not listed. `scene_capabilities` topic `export` says what the GLB writes and drops.
 The newest eight files stay, counting the ones an earlier server run left in the folder, the GLB is at most 32 MiB, and `maxTextureSize` goes up to 4096.
 Without `clip` it writes the current pose: pattern and imported textures, skins, morph weights and IK as posed.
@@ -151,19 +151,20 @@ Node `translation`, `rotation` and `scale` tracks, with the bone tracks of a rig
 With `clip` (imported assets, an index or the clip name from `scene_asset_catalog` or `scene_inspect`; an unknown name lists the valid ones) it writes that source clip, translation, rotation, scale and weights, on the source skeleton, so the scene must carry no animation, node overrides or motion.
 `node scripts/smoke-glb-export.mjs cpu` runs a patterned recipe, the robot with IK and its Walking clip through the real server and leaves the files in `artifacts/`.
 
-## OBJ and STL
+## OBJ, STL and PLY
 
-`exportObj(parts, { mtlFilename })` returns `{ obj, mtl }` as text, and `exportStl(parts)` returns a binary STL `ArrayBuffer`.
-Both take the same `parts` as `exportGlb`, apply each part matrix so every vertex is in world space, and write the same bytes for the same input.
+`exportObj(parts, { mtlFilename, unit, up })` returns `{ obj, mtl }` as text, `exportStl(parts, { unit, up })` returns a binary STL `ArrayBuffer`, and `exportPly(parts, { unit, up })` returns a binary little-endian PLY `ArrayBuffer`.
+All three take the same `parts` as `exportGlb`, apply each part matrix so every vertex is in world space, and write the same bytes for the same input.
 Save the OBJ and MTL side by side; the OBJ names the MTL by `mtlFilename` (default `model.mtl`, a plain file name ending in `.mtl`).
 
 They live in the `@codepawlhq/crucible/addons/export-mesh` addon, so the core bundle does not grow.
 
 ```js
-import { exportObj, exportStl } from '@codepawlhq/crucible/addons/export-mesh';
+import { exportObj, exportPly, exportStl } from '@codepawlhq/crucible/addons/export-mesh';
 
 const { obj, mtl } = exportObj(parts);
-const stl = exportStl(parts);
+const stl = exportStl(parts, { unit: 'mm', up: 'z' }); // a slicer reads millimeters with Z up
+const ply = exportPly(parts);
 ```
 
 | Format | Written | Not written |
@@ -171,14 +172,40 @@ const stl = exportStl(parts);
 | OBJ | One `o` object per part, positions, UVs and normals when the geometry has them, faces as triangles | Textures, lights, cameras, animation, skins, morph weights |
 | MTL | One material per distinct base color, emission, roughness and metallic: `Kd`, `Ke` (when emission is positive), `Pr`, `Pm`, and `d` (opacity) for mask, blend and add materials | Texture maps, alpha cutoff, layers, patterns |
 | STL | Triangles with face normals, 80 byte header, no color | Everything but shape |
+| PLY | One vertex list with float32 positions, normals and vertex colors (`red green blue`, 0 to 255) when every part has them, triangle faces | UVs, materials, everything but shape and vertex data |
 
-Y stays up and units stay as authored (Crucible uses meters); set the axis and unit in the importer or slicer.
+By default Y stays up and units stay in meters, which is how Crucible authors a scene.
+`unit` is `'m'` (default), `'cm'`, `'mm'`, `'in'` or `'ft'` and scales the positions, so a 1 m cube exported with `unit: 'mm'` is 1000 wide.
+`up` is `'y'` (default) or `'z'`; `'z'` turns the model a quarter turn about X, which keeps faces pointing outward, so a slicer that expects Z up sees the part upright.
+Any other `unit` or `up` throws an error that lists the allowed values.
 A mirrored part (negative scale) has its winding swapped so faces still point outward.
 A skinned part exports its bind shape.
 Export stops with an error past `MAX_MESH_EXPORT_TRIANGLES` (1,000,000), and names the field it rejected: positions, indices, `part.matrix`, and for OBJ also `geometry.uvs`, `geometry.normals` and the `material` fields.
 Colors in the MTL are the linear base colors of the parts.
 Blender 5.2 imports both files with the same triangle count (`File > Import > Wavefront (.obj)` and `STL (.stl)`).
-These two functions are library calls; the `scene_export_glb` tool still writes GLB only.
+These functions are library calls; `scene_export_glb` calls them for you, as the next section says.
+
+### OBJ, STL and PLY from `scene_export_glb` {since 0.28.0}
+
+`format: 'stl'` (or `'obj'`, `'ply'`) writes the current scene as that file in the jobs folder, in the unit and up axis a slicer or another tool expects:
+
+```json
+{ "sessionId": "...", "format": "stl", "unit": "mm", "up": "z" }
+```
+
+The result has the same `path`, `filename`, `mimeType`, `bytes`, `sha256` and `keptExports` as a GLB, with the extension of the format, plus `triangles`, `parts`, `unit` and `up`.
+The media types are `model/obj`, `model/stl`, `model/3mf` and `application/octet-stream` for PLY.
+Leave `format` out and the call writes the same GLB as before.
+
+- `unit` (`m` by default, `cm`, `mm`, `in`, `ft`) and `up` (`y` by default, or `z`) apply to OBJ, STL and PLY. With a GLB the call fails and says to pass a mesh `format` or drop them.
+- `format: '3mf'` writes a 3MF file, the file most slicers prefer, because it carries its unit and a part never arrives 1000 times too small. It is always in millimetres with Z up, so passing `unit` or `up` with it fails and says so. Each exported part is one named object. `nodes`, `motionTime` and the hidden-part rules work as for the other mesh formats.
+- `nodes` lists up to 256 node IDs. Only those nodes and the nodes below them are written. It is for the mesh formats only; a GLB always holds the whole scene.
+- `motionTime` seeks the motion and writes that pose, as it does for a GLB. `clip` and `maxTextureSize` belong to the GLB and fail with a mesh format.
+- Hidden parts (a hidden node or a hidden parent, at the pose written) are left out. A hidden node named in `nodes` fails and says to show it. `omitted` lists what was left out, such as `"2 hidden parts"`.
+- An OBJ call saves the `.obj` only, with no material library lines. Skinned and morphed parts are written in the rest shape, and `omitted` says so.
+- `nodes` needs a recipe scene; an imported asset scene exports whole.
+- Past 1,000,000 triangles or 32 MiB the call fails and says to pass `nodes` or simplify the scene.
+- The kept-file limit of eight counts every format together.
 
 ## Limits
 
@@ -203,3 +230,44 @@ Every draw reported zero WebGL errors.
 The original exporter lost vertex channels and produced maximum channel differences of 31, 194 and 185 in those respective fixtures.
 Each draw uses one renderer, which is disposed before the next draw.
 These measurements establish fidelity for the fixtures, not identical rendering across tools or recognizable character quality.
+
+## 3MF
+
+`export3mf(parts)` returns a 3MF package as a `Uint8Array`: a zip file with no compression, the same bytes for the same parts, holding `[Content_Types].xml`, `_rels/.rels` and `3D/3dmodel.model`.
+The model has `unit="millimeter"`, one object per part with its name (XML characters escaped, at most 64 characters, `part_<n>` when empty), every vertex in world space, and triangles with outward winding.
+The scene's Y up is turned a quarter turn to Z up, and sizes are millimetres whatever the scene unit, so it takes no `unit` or `up`.
+Parts keep their place in the scene; they are not moved onto a print bed, so move them in the slicer. An open mesh is written as it is, with no repair. A triangle that repeats a vertex is dropped, as the 3MF core specification forbids it, and a part left with no triangle is refused.
+The parts carry no colors, materials or textures. A scene past 1,000,000 triangles is refused, as for STL. One part at that limit (999,698 triangles) writes in about 3 seconds to a 78 MB file.
+It lives in its own addon so the other writers do not grow:
+
+```js
+import { export3mf } from '@codepawlhq/crucible/addons/export-3mf';
+
+const bytes = export3mf(parts); // save as part.3mf
+```
+
+Reading 3MF is not supported: `crucible convert` refuses a `.3mf` input and says so.
+
+## Reading OBJ, STL and PLY files
+
+`parseObj(textOrBytes, options)`, `parseStl(bytes, options)` and `parsePly(bytes, options)` read a mesh file into the `parts` that `exportGlb` takes, so a scan or a mesh from an AI tool becomes a GLB.
+They live in the `@codepawlhq/crucible/addons/import-mesh` addon. `options` are `{ unit, up, name }`: `unit` and `up` are the ones the writers take, applied in reverse, so a file in millimeters with Z up reads back as meters with Y up.
+
+```js
+import { parseStl } from '@codepawlhq/crucible/addons/import-mesh';
+import { exportGlb } from '@codepawlhq/crucible';
+
+const glb = exportGlb(parseStl(stlBytes, { unit: 'mm', up: 'z' }));
+```
+
+Drop an `.obj`, `.stl` or `.ply` file into the `--assets` folder and `scene_asset_catalog` lists it as a GLB asset (in meters, Y up) that `scene_create_asset` opens.
+
+| Format | Read | Not read |
+| --- | --- | --- |
+| OBJ | Positions, `vt`, `vn`, `v x y z r g b` colors, one part per `o` or `g` name, faces of any size fanned into triangles, negative indices, line continuations | `mtllib` and `usemtl` (every part gets a neutral gray), textures, lines, points, smoothing groups |
+| STL | ASCII and binary, flat face normals computed from the winding (stored normals are ignored) | Colors |
+| PLY | ASCII, little and big endian binary, `x y z`, `nx ny nz`, `red green blue`, face lists of any size | UVs, edges, any element other than vertex and face |
+
+A file without normals gets smooth area-weighted ones. A file past 1,000,000 vertices or triangles, a face or list of more than 65,536 vertices, or a PLY with no `element face` (a point cloud or a splat), throws a `RangeError`. A syntax error is a `SyntaxError` that names the line (or the element row of a binary file) and what to pass. A PLY whose header promises more rows than the file holds fails before any row is read. An STL may carry bytes after its last triangle.
+
+The catalog does not stop on a mesh file it cannot read: an empty, truncated, malformed or over-limit file is skipped and listed under `skipped` with the error as its reason (for example `broken.obj: OBJ line 4: vertex index "9" is outside ...`), so one broken scan never hides the other files. Naming such a file directly still throws that error.

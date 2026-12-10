@@ -130,6 +130,57 @@ Selection rules:
 | `{ "sharp_edges": { "angle": 30, "includeMarked": true } }` | faces bordering a dihedral edge sharper than `angle` degrees (default 30) or a `sharp` edge attribute |
 | `{ "similar": { "from": rule, "by": "normal", "threshold": 10 } }` | faces matching the `from` selection by `normal` (degrees, default 10), `area` (relative tolerance, default 0.1), `sides` (vertex count), or `tag` |
 | `{ "field": expression }` | faces where a [field expression](#field-expressions) is not 0 |
+| `{ "problem": "non-manifold-edge" }` | every face of a problem `mesh_inspect` reports ([select by problem](#select-by-problem)) |
+| `{ "linked": rule }` | every face of each connected part that holds a selected face ([select by topology and pattern](#select-by-topology-and-pattern)) |
+| `{ "shrink": rule, "steps": 1 }` | the selection minus faces touching an unselected face or an open edge, repeated (1 to 64) |
+| `{ "mirror": rule, "axis": "x", "at": 0, "tolerance": 0.0001 }` | the faces whose centres mirror the selected faces' centres across the plane `axis = at` |
+| `{ "checker": rule, "every": 2, "offset": 0 }` | every Nth selected face in index order |
+| `{ "random": rule, "ratio": 0.25, "seed": 1 }` | each selected face kept with probability `ratio`, decided by the seed |
+| `{ "slot": 1 }` | faces assigned to material slot 1, the position in the geometry `slots` list ([select by slot and face set](#select-by-slot-and-face-set)) |
+| `{ "faceSet": 3 }` | faces of sculpt face set 3 |
+
+### Select by problem
+
+`{ "problem": code }` picks every element of what `mesh_inspect` reports, not the 8 samples it lists, so one edit can act on all of them. It works in a face rule (`select`), an edge rule (`edges`) and a vertex rule (`verts`), and a code the mesh does not have selects nothing. The elements always come out in index order.
+
+A problem is found on one kind of element, and the other kinds follow from it: the faces on a found edge, the edges and vertices of a found face, the two ends of a found edge. `non-manifold-edge`, `boundary-edge`, `inconsistent-winding` and `folded-face` are found on edges; `degenerate-face`, `non-planar-quad` and `skewed-quad` on faces; `inverted-part` on a part, which selects all its faces; `loose-vertex` on vertices and selects only vertices. For `inconsistent-winding` the faces are the ones to flip. The spatial checks `intersecting-parts`, `self-intersection`, `thin-wall`, `floating-part` and `asymmetric` keep only a bounded sample, so they cannot be selected, and asking for one says so. An unknown code fails with the list of codes.
+
+```json
+{ "op": "delete", "select": { "problem": "degenerate-face" } }
+```
+
+### Select by topology and pattern
+
+Agents pick faces and edges by how they connect or where they sit in the order, so no index list is needed. Every rule wraps another rule, is deterministic (same mesh and rule, same result), and an inner rule that selects nothing gives an empty selection.
+
+Face rules (`select`):
+
+- `linked` joins faces through shared vertices, so two cubes that touch only at a corner count as one part.
+- `shrink` is the opposite of `grow`: a face stays only when every face sharing an edge with it is selected and none of its edges is open. Growing an interior region by n and shrinking by n returns it.
+- `mirror` picks, for each selected face, the face whose centre is its reflection across the plane `axis = at` (axis `x`, `y` or `z`, `at` default 0), within `tolerance` (default 0.0001, range 0.000001 to 1). A selected face with no partner is not selected; `selectFaces(mesh, rule, report)` fills `report.mirrorUnmatched` with how many there were. A face centred on the plane is its own partner.
+
+Edge rules (`edges`), seeded by any edge rule such as `{ "edges": [[11, 12]] }`:
+
+- `loop` walks from each seed edge through vertices with four edges to the edge straight across, in both directions. It stops at a pole, a boundary, a triangle or a larger polygon, and closes when it returns to the start.
+- `ring` walks across the quads on both sides of each seed edge to the opposite edge, and stops at a boundary, a triangle or a larger polygon. A ring seed may lie on at most 256 different rings.
+
+Either kind of rule can be thinned with `checker` (`every` 1 to 1000000, `offset` 0 to `every` minus 1; counts the selected elements in index order) or `random` (`ratio` 0 to 1, whole-number `seed`). Bad values are refused with the rule name, the value and the allowed range. Loops and rings are edge rules only; there is no face loop rule. Edge rules nest at most 16 deep, like face rules.
+
+The rules load with the mesh module: edits through `scene_apply` and the `mesh` entry have them. A bundle that imports `selectFaces` or `selectEdges` from the source files directly adds one line, `import './mesh-select-rules.js'`, to use them; without it the rule throws an error that says so.
+
+### Select by slot and face set
+
+`slot` and `faceSet` pick faces by what they were given earlier, so an edit can act on "the blade faces" or "the region I painted" with no index list. They sit inside `and`, `or` and `not` like any face rule.
+
+- `slot` takes the whole number position of a slot in the geometry `slots` list (0 to 15). A mesh with no slots has every face in slot 0. A slot that no face uses is refused with the slots in use and their face counts. A material ID is refused too: a mesh edit sees slot positions, so pass the position of the ID in `slots`.
+- `faceSet` takes a face set ID written by a sculpt `faceSet` stroke. An ID with no faces is refused with the IDs present (at most 16 listed, then a count).
+
+`similar` also works on edges and vertices, seeded by any rule of the same kind through `from` (an empty seed selects nothing):
+
+- Edges, `by` `length` (relative tolerance, default 0.1), `angle` (degrees between the two faces, default 10; boundary edges have no angle and never match), `sharp` (same marked or unmarked state as a seed, no threshold) or `crease` (absolute tolerance, default 0.01). `sharp` and `crease` need those marks on the mesh and say so when they are missing. On a 2 by 1 by 1 box, one long edge as the seed selects the 4 long edges.
+- Vertices, `by` `valence` (same number of edges as a seed, no threshold) or `normal` (degrees between vertex normals, default 10; at most 256 seed vertices). A pole is found by seeding one vertex and matching its valence.
+
+Bad values are refused with the rule name, the value and what to pass. The rules load with the mesh module, like the topology and pattern rules above.
 
 Edits (names follow Blender's `bmesh.ops` where they match):
 
@@ -237,7 +288,7 @@ These four (and `bevel`, below) work as edits and as stack nodes:
 
 ### Modifier stack
 
-A recipe mesh may carry `stack`, a list of `mirror`, `array`, `solidify`, `bevel`, `boolean`, `shrinkwrap`, `subdivide`, `uv_unwrap`, `uv_project`, `uv_pack`, `uv_warp`, `set_position`, `displace`, `decimate`, `remesh`, `weld`, `triangulate`, `edge_split`, `smooth`, `simple_deform`, `cast`, `screw`, `wireframe`, `skin`, `lattice`, `curve`, `hook`, `wave`, `smooth_laplacian`, `warp`, `build`, `repeat`, `simulate`, `weighted_normal`, `smooth_by_angle`, `normal_edit`, `recalc_normals`, `bounding_box`, `convex_hull`, `ocean`, `mask`, `to_curve`, `points`, `data_transfer`, `vertex_weight_edit`, `vertex_weight_mix`, `vertex_weight_proximity`, `corrective_smooth` and `surface_deform` nodes (up to 16) evaluated after the
+A recipe mesh may carry `stack`, a list of `mirror`, `array`, `solidify`, `bevel`, `boolean`, `shrinkwrap`, `subdivide`, `uv_unwrap`, `uv_project`, `uv_pack`, `uv_warp`, `set_position`, `displace`, `decimate`, `remesh`, `retopo`, `relax`, `space_loops`, `weld`, `triangulate`, `edge_split`, `smooth`, `simple_deform`, `cast`, `screw`, `wireframe`, `skin`, `lattice`, `curve`, `hook`, `wave`, `smooth_laplacian`, `warp`, `build`, `repeat`, `simulate`, `weighted_normal`, `smooth_by_angle`, `normal_edit`, `recalc_normals`, `bounding_box`, `convex_hull`, `ocean`, `mask`, `to_curve`, `points`, `data_transfer`, `vertex_weight_edit`, `vertex_weight_mix`, `vertex_weight_proximity`, `corrective_smooth` and `surface_deform` nodes (up to 16) evaluated after the
 edits without changing them, as Blender's modifier stack. Every prefix (the edit result, then each node) is cached
 by its recipe text in a least-recently-used cache bounded at 64 entries and 64 MiB, so changing a late node reuses
 the earlier work. Results list one entry per node with `cached: true` when reused. `meshCacheStats()` reports hits
@@ -330,7 +381,7 @@ Operators that take numbers also take vectors and work on each component; a numb
 
 | Group | Operators |
 | --- | --- |
-| Math | `add` `mul` `min` `max` (2 to 8 operands), `sub` `div` `mod` `pow` `atan2`, `clamp` `mix` `smoothstep` (3), `neg` `abs` `sqrt` `sin` `cos` `floor` `ceil` `round` `fract` `sign` `saturate` (1). `div` and `mod` by 0, a negative `sqrt` and an overflowing `pow` give 0; `smoothstep` with equal edges is a step. |
+| Math | `add` `mul` `min` `max` (2 to 8 operands), `sub` `div` `mod` `pow` `atan2`, `clamp` `mix` `smoothstep` (3), `neg` `abs` `sqrt` `sin` `cos` `floor` `ceil` `round` `fract` `sign` `saturate` `tan` `atan` `exp` (1). `div` and `mod` by 0, a negative `sqrt` and an overflowing `pow` or `exp` give 0; `smoothstep` with equal edges is a step. Their domain is checked when the expression runs, and an out of range value is refused with the operator, the value, the allowed range and the first failing element: `asin` and `acos` (1) take -1 to 1; `log` takes a value above 0 and an optional second operand, the base (natural by default; above 0 and not 1); `snap [value, step]` rounds to the nearest multiple of a `step` above 0; `wrap [value, min, max]` folds the value into `min` up to but not including `max` (`max` above `min`), also for negative values; `pingpong [value, length]` is a triangle wave from 0 up to `length` and back, with `length` above 0; `mapRange [value, fromMin, fromMax, toMin, toMax, clamp]` maps the value linearly from one range to the other (`fromMin` and `fromMax` must differ, and the last operand is optional: any value but 0 keeps the result inside the target range). |
 | Comparison and logic | `lt` `lte` `gt` `gte` `eq` give 1 or 0; `and` `or` `not`; `if: [condition, a, b]` |
 | Motion only | `"time"` and `{ "node", "property", "component", "space" }` read time and node values in a driver; a field rejects them, and a driver rejects the field inputs below. |
 | Vectors | `vec: [x, y, z]`, `dot` `cross` `distance`, `length` `normalize`, `x` `y` `z` read a component |
@@ -340,13 +391,61 @@ Operators that take numbers also take vectors and work on each component; a numb
 | Zone | `{ "state": name }` is a named value of the surrounding `repeat` or `simulate` modifier; `{ "zone": "iteration" }` counts passes from 0, and in `simulate` `"frame"`, `"time"` and `"delta"` give the position of the run. Outside those modifiers both throw an error that says to use them inside one. |
 | Attributes | `{ "attr": "position" \| "normal" }` with optional `component`, `{ "attr": "index" }`, `{ "attr": "tag", "name": "top" }` |
 | Mesh shape | `{ "faceArea": {} }` area of the face (over points, the mean of the faces around); `{ "edgeAngle": {} }` the sharpest angle between two faces over the element's edges, in radians, 0 on a border; `{ "island": {} }` the index of the connected piece, counted by its first vertex; `{ "neighbors": { "read": "edges" \| "faces" } }` how many edges (default) or faces touch the element. They need a mesh, so a point set rejects them. |
-| Whole domain | Each takes one object and reads every element before it answers. `{ "accumulate": { "value", "group" } }` running total in index order, restarted for each whole-number `group`; `{ "statistic": { "value", "mode": "min" \| "max" \| "mean" \| "sum" \| "range", "group" } }` that statistic over all elements or the group; `{ "blur": { "value", "iterations": 1 to 32, "weight": 0 to 1 } }` mixes the value with the mean of its neighbours (edges over points, shared edges over faces) once per iteration; `{ "sampleIndex": { "value", "index" } }` the value at the element `index` names, clamped to the range; `{ "rank": { "value", "descending" } }` the position of the element when sorted by the value, ties in index order (Blender's Sort Elements index). `value` and `group` are number expressions. |
+| Whole domain | Each takes one object and reads every element before it answers. `{ "accumulate": { "value", "group" } }` running total in index order, restarted for each whole-number `group`; `{ "statistic": { "value", "mode": "min" \| "max" \| "mean" \| "sum" \| "range" \| "variance" \| "median", "group" } }` that statistic over all elements or the group (`variance` is the population variance, divided by the count; `median` of an even count is the mean of the two middle values); `{ "blur": { "value", "iterations": 1 to 32, "weight": 0 to 1 } }` mixes the value with the mean of its neighbours (edges over points, shared edges over faces) once per iteration; `{ "sampleIndex": { "value", "index" } }` the value at the element `index` names, clamped to the range; `{ "rank": { "value", "descending" } }` the position of the element when sorted by the value, ties in index order. `value` and `group` are number expressions. |
 | Random | `{ "noise": { "scale", "seed", "octaves", "kind", "lacunarity", "gain", "at" } }` smooth value noise in 0 to 1 at a position (default the element's); `kind` is `fbm` (default, soft), `ridged` (sharp crests, for rock and mountains) or `billow` (rounded hills), `lacunarity` 1 to 4 is the frequency step per octave and `gain` 0 to 1 the amplitude step, defaults 2 and 0.5; `{ "voronoi": { "scale", "seed", "output", "jitter", "smoothness", "at" } }` cellular noise in 3D with the outputs of the material graph voronoi (`distance`, `edge` or `f2MinusF1`, `f2`, `cell`, `smoothF1`), 0 to 1, `scale` cells per unit, a node that counts as 8 against the 64 node and work limits; `{ "random": { "seed" } }` a number in 0 to 1 per element |
 
 Limits, checked before evaluation: 64 nodes, depth 12, 250,000 elements, and 8,000,000 node-evaluations (nodes times
 elements). Numbers stay within 1e6, noise scale within 1000 and octaves within 4. An expression over faces reads a
 point attribute as the face centre or the face normal, and over points reads a tag as the mean of the faces around
 the point.
+
+### Edges and face corners
+
+A field can read the edges and the face corners of a mesh, so "bevel weight by edge length" and "colour by corner angle"
+are one expression. `{ "onDomain": { "domain": "point" | "edge" | "face" | "corner", "value": expression } }` runs `value`
+over every element of that domain, then moves the result to the domain the edit works on. An edge is one of the mesh's
+edges in stored order, and a corner is one face corner in stored order. Every move is one pass over the mesh, and the
+topology is built once per mesh.
+
+| From | To | Rule |
+| --- | --- | --- |
+| point | edge | mean of the two ends |
+| edge | point | mean of the edges that meet there |
+| point | corner | copy |
+| corner | point | mean of the corners at the point |
+| face | corner | copy |
+| corner | face | mean of the corners of the face |
+| face | edge | mean of the faces around the edge |
+| edge | face | mean of the edges of the face |
+| edge | corner | copy: the edge from that corner to the next corner of its face |
+| corner | edge | mean of the corners whose edge it is |
+| point, face | face, point | mean over the corners that join them |
+
+An element nothing touches reads 0. Inside an edge or corner expression, `position` is the edge midpoint or the corner's
+point, `normal` is the mean of the face normals around an edge (unit length) or the face normal at a corner, and `index` counts
+edges or corners. Vertex groups, named attributes and tags convert by the table. `statistic`, `accumulate`, `rank`
+and `sampleIndex` work on every domain; `blur` works on points and faces only.
+
+Topology reads, over every element of the domain you are in:
+
+| Read | Edge | Point | Face | Corner |
+| --- | --- | --- | --- | --- |
+| `{ "edgeLength": {} }` | length | mean of the edges there | mean of its edges | its edge |
+| `{ "isBoundary": {} }` | 1 when the edge has exactly one face | 1 when an edge there does | 1 when an edge of the face does | its edge |
+| `{ "edgeAngle": {} }` | angle between its two faces in radians, 0 on a border or where it has no pair of faces | sharpest edge there | sharpest edge of the face | its face |
+| `{ "neighbors": { "read": "faces" } }` | faces on the edge: 0, 1, 2 or more | faces around the point | faces that share an edge | its face |
+| `{ "neighbors": { "read": "edges" } }` | edges that share an end | valence | side count | its face |
+| `{ "cornerAngle": {} }` | not defined | mean of its corners | mean of its corners | interior angle in radians, 0 to 2 pi, above pi where the face bends inward |
+| `{ "cornerIndex": {} }` | not defined | not defined | not defined | position inside its face, from 0 |
+
+These cover valence (`neighbors` read `edges` over points), a point's face count (read `faces`), a face's side count
+(read `edges` over faces) and its neighbour count (read `faces` over faces); there is no second name for them.
+An input used on a domain it does not define is refused with the inputs that domain has, and a wrong `domain` is refused with the four valid names.
+
+Limit: edit results are still written to points or faces. `store_attribute`, `vertex_group`, `vertex_color` and the other
+edits cannot store an attribute on edges or corners yet, so an edge or corner expression is used through `onDomain`, which moves
+it to a point or face. For example, `{ "onDomain": { "domain": "edge", "value": { "edgeLength": {} } } }` as a `store_attribute` value stores
+the mean length of the edges at each point.
 
 Uses:
 
@@ -569,6 +668,12 @@ result until an earlier node changes.
 
 `remesh` (`mode`: `voxel` default, `blocks`, `smooth` with `smoothIterations` 0..8, `sharp` with `sharpness` 0..2, or `soup` with optional `shellThickness` >= 0; `voxelSize`, or `resolution` cells along the longest side up to 256) samples a signed distance field to the surface on a grid (accelerated in Rust/WASM) and builds a closed quad surface. The first four modes require a closed, outward-facing mesh: an inside-out mesh (lint `inverted-part`) fails with a `flip_normals` hint, and cells away from the triangle narrow band take their sign from a flood fill. `soup` mode accepts open, inverted, or self-intersecting polygon soups directly: with `shellThickness` left at `0`, it uses Barill fast winding numbers to close cracked/inverted solids while preserving sharp corners (`sharpness`) and automatically switches open thin sheets to a hybrid per-triangle Prism/L2 shell offset (`shellThickness` controls wall thickness directly when positive). The grid is checked before it is allocated (256 per side, 16,777,216 cells). The result carries no tags or attributes, and a grid that cannot close the surface fails instead of returning a damaged mesh. Where a thin, bumpy surface leaves a saddle face (four crossing edges), the cell vertices are split into one copy for each sheet, paired by the shared inside point or, for a concave saddle, the shared outside point, so every edge joins exactly two quads. When neither pairing separates the sheets, remesh fails with an error that asks for another `voxelSize` instead of returning the four-quad edge. The `sdf` geometry splits saddles the same way and asks for another `resolution`, or for parts that overlap instead of touching at an edge, when it cannot separate them.
 
+`retopo` (`targetFaces` 6 to 100000, `mode` `sharp` default for a closed outward mesh or `soup` for open or messy ones, `relaxIterations` 0..16, default 3) rebuilds a dense mesh as a closed, all-quad mesh of about `targetFaces` faces. A target below about 60 faces is usually refused, because the coarsest grid already gives more; the error lists the counts it tried. It searches the remesh resolution (up to 256 cells along the longest side) until the face count lands within 15% of the target, relaxes each vertex along the surface and pulls it back onto the source after every pass, and fails with the counts it tried when no resolution lands inside the 15%. It works as a mesh edit, a stack node and a Studio modifier, and reports `faces`, `quadShare`, `deviation` and `relativeDeviation` (the farthest vertex distance both ways, over the bounds diagonal); calling `retopoMesh` returns the same report with `topologyScore` and `quadQuality` from `lintMesh`. On a bumpy sphere and a torus it gives 100% quads within 15% of the target and under 1% relative deviation. The quads are uniform: they come from a grid, so they do not follow edge flow yet, and thin parts narrower than a grid cell can be lost like in `remesh`. Like `remesh`, it cannot keep material slots, so run it before the `material_slot` edits.
+
+`relax` {since 0.28.0} (`iterations` 1 to 100, default 10; `strength` 0 to 1, default 0.5; `keepBoundary` default true; `sharpAngle` 0 to 180 degrees, default 30) evens out the spacing of the vertices without changing the faces, UVs or attributes. Each pass moves a vertex toward the mean of the vertices it shares an edge with, drops the part of the step that points off the surface, and puts the vertex back on the nearest point of the mesh it started from, so a closed shape keeps its volume approximately (about 1% off on a coarse sphere), not exactly. An edge whose two faces meet at more than `sharpAngle` degrees is a sharp edge: a vertex on a sharp edge slides along it, and a corner where three or more sharp edges meet, or where one ends, stays put. `sharpAngle: 180` turns the hold off, so the edges and corners of a box can round off a little as the neighbouring vertices move. Vertices that share a position, such as the two sides of a UV seam, move together, so a seam never cracks. With `keepBoundary` the vertices on an open border stay exactly where they are; with `keepBoundary: false` the border can shrink inward. Two sheets closer together than about one edge length can swap sides when projected back, so relax them separately. Use it after `retopo` or a hand edit left bunched or uneven edges. It refuses a mesh over 100,000 vertices, and a count of vertices times iterations over 5,000,000 with the largest iteration count that fits, so a large mesh caps at 50 iterations (100,000 vertices at 10 iterations take about 4.7 s). As a mesh edit or stack node it reports `movedVertices` and `largestMove` (in scene units, metres by default).
+
+`space_loops` {since 0.28.0} (`loops`: `all`, the only value) spaces the vertices along every quad edge loop an equal arc length apart, measured along the loop itself. A loop runs straight through 4-valent vertices of four quads and stops at a pole, a boundary or a triangle. The border rings stay fixed and the loops between them are spaced; the ends of an open loop stay, and a closed loop keeps its first (lowest numbered) vertex in place. A vertex on two loops moves to the mean of their two targets, and the pass repeats 10 times with each result projected back onto the starting surface. The spacing comes out close to even in one run, not exact, and you can run it again to tighten it. Vertices that share a position move together, as in `relax`. It refuses a mesh with no quad loop and says to run `retopo` first, refuses a mesh over 100,000 vertices, and reports `movedVertices` and `largestMove` like `relax`.
+
 `generateMeshLods(mesh, { ratios })` (also `generateGeometryLods` for renderer geometry such as a recipe part, and
 `generateAssetLods` for a static imported asset) returns level 0, the input, and one level for each ratio, from strictly
 decreasing ratios in (0, 1), up to 8. Each level has `triangles`, `error` (the farthest its vertices lie from the input surface, in
@@ -673,7 +778,7 @@ A recipe `mesh` geometry can draw several materials. Name the slots in `slots` (
 
 - Each slot draws with its own material, and the node's `material` is not used for that mesh. A slot no face uses draws nothing. A recipe with no `slots` is unchanged.
 - The slot is a face attribute, so extrude, inset, subdivide, mirror, array, solidify, loop cut, bevel, triangulate, weld, delete, `separate-faces` and `join-meshes` carry it with the face: a face made from a slot-1 face is in slot 1. Faces a boolean or a fill creates start in slot 0.
-- An operation that rebuilds the mesh from its shape cannot keep slots yet and throws instead of dropping them: `decimate`, `remesh`, `wireframe`, `screw`, `convex_hull` and `bounding_box`. Run them before the `material_slot` edits. A bare `join` edit without `slotMap` also refuses slotted meshes.
+- An operation that rebuilds the mesh from its shape cannot keep slots yet and throws instead of dropping them: `decimate`, `remesh`, `retopo`, `wireframe`, `screw`, `convex_hull` and `bounding_box`. Run them before the `material_slot` edits. A bare `join` edit without `slotMap` also refuses slotted meshes.
 - A slot ID must name a material of the recipe, a `material_slot` edit needs `slots`, and every face must point at a slot the list names. Each error says what to pass.
 - The raster renderer, the path tracer (CPU, WebGL2, WebGPU and native export) and the glTF export all draw each slot with its own material (glTF writes one mesh with one primitive and material per slot).
 - A node with slots is several parts of one name, so `inspect().counts.parts` counts one per slot; world bounds list the node once; a game physics body is built from every slot's triangles. A node with a `skin` cannot use a geometry with slots: the scene refuses it and says to remove one of them.
@@ -711,6 +816,30 @@ compact record per geometry:
 Reports are cached per generated geometry, so asking again without edits is free. For `mesh` geometries the report
 describes the edited polygon mesh and adds `edits`, the per-edit results. Imported asset scenes are not supported
 yet.
+
+### Check a model before you print it
+
+From a terminal, `npx crucible check-print model.stl` runs the same check on an OBJ, STL or PLY file ([cli-agent.md](cli-agent.md#check-a-mesh-file-before-you-print-it-crucible-check-print)).
+
+`mesh_inspect` with `print: { "bed": [220, 220, 250] }` adds a `print` block to each mesh that says whether it can be printed as it stands, in millimetres, as posed by the node that draws it: rotation and scale, parents included, so a part turned on its side is checked on its side and a node scaled 2x prints walls twice as thick. Recipe numbers stay metres.
+
+```json
+{ "print": { "ok": false, "fails": ["thinWalls"], "node": "box", "closed": true, "volumeCm3": 1.2, "size": [10, 10, 10], "up": "y",
+  "thinWalls": { "limit": 0.8, "minimum": 0.4, "faces": 24, "samples": [{ "face": 3, "thickness": 0.4, "at": [5, 0, 5] }] },
+  "overhang": { "maxAngle": 45, "share": 0, "area": 0, "faces": 0, "samples": [] },
+  "fitsBed": true } }
+```
+
+`ok` is false when the mesh is open, a wall is thinner than `minWall` (a wall exactly at the limit passes), a face overhangs more than `maxOverhang` or the model does not fit `bed`; `fails` lists which of `closed`, `volume` (a closed but flat shell with no inside), `thinWalls`, `overhang` and `bed` failed. Separate solids in one mesh are each turned outward when wound inward; an inward solid inside the bounds of another is a cavity. Morph targets count at their current values. Most shapes with a curved or bevelled underside need supports, so a sphere or a bevelled box fails on `overhang` alone. Without `print` the result is what it was before.
+
+| Field | Meaning |
+| --- | --- |
+| `print.minWall` {since 0.28.0} | Thinnest wall in millimetres (default 0.8). From the centre of each sampled face a ray runs straight into the solid, and the distance to the nearest surface it meets is that face's wall thickness. This is a measurement at those points, not a proof that no spot is thinner. |
+| `print.maxOverhang` {since 0.28.0} | Steepest overhang in degrees from vertical (default 45): 0 is a wall, 90 a flat ceiling. Faces lying on the bed do not count. |
+| `print.up` {since 0.28.0} | The scene axis that points away from the bed: `x`, `y`, `z` or the same with a minus (default `y`, the recipe's up axis). The bed is the plane under the lowest point. |
+| `print.bed` {since 0.28.0} | `[width, depth, height]` in millimetres. Width and depth run along the two axes across the bed in recipe order, height along `up`. Adds `fitsBed`. |
+
+`closed` is true when every edge joins exactly two faces and those two faces cross the edge in opposite directions, so the surface has an inside. `size` is in recipe axes. `thinWalls.samples` and `overhang.samples` list at most 8 triangles each (`face` is a triangle number), the thinnest walls and the largest overhangs. Walls are measured on at most 20000 evenly spaced faces; a bigger mesh adds `sampled: true`, and the same mesh always gives the same answer, though a sampled check can miss a small thin region. When several nodes draw one geometry the block is measured on the first one: `node` names it and `sharedBy` says how many draw the geometry. `scene_capabilities print` lists the fields.
 
 ## Measured speed
 

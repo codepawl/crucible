@@ -1,9 +1,12 @@
 // Integration wiring for expanded Studio features: procedural generators, material PBR panel,
 // multi-format import/export, path-traced stills, interactive bake jobs, and desktop shell commands.
+import { mat4, vec3 } from 'gl-matrix';
 import { sceneOutputOf } from './scene-output.js';
 import { mountCollectionsPanel } from './studio-collections-ui.js';
-import { formatFileSize } from './studio-export.js';
+import { formatFileSize, MESH_EXPORT_FORMAT_IDS } from './studio-export.js';
 import { mountMaterialExtrasPanel } from './studio-material-extras-ui.js';
+import { createMeasureTool } from './studio-measure-tool.js';
+import { createNoteTool } from './studio-note-tool.js';
 import { createMaterialPbrPanel } from './studio-material-slots.js';
 import { mountObjectExtrasPanel } from './studio-object-extras-ui.js';
 import {
@@ -17,8 +20,25 @@ import './studio-sim-rig-panel.js';
 import { STUDIO_GENERATOR_GROUPS, buildGeneratorAddOperations } from './studio-templates.js';
 import { mountWorldExtrasPanel } from './studio-world-extras-ui.js';
 
-export const STUDIO_IMPORT_ACCEPT = '.glb,.hdr,.cube,.ply,.spz,.bvh,.png,.jpg,.jpeg,.webp';
+export const STUDIO_IMPORT_ACCEPT = '.glb,.obj,.stl,.hdr,.cube,.ply,.spz,.bvh,.png,.jpg,.jpeg,.webp';
 export { STUDIO_GENERATOR_GROUPS, buildGeneratorAddOperations };
+
+/**
+ * The viewport tools that only mark the view and never edit the scene: Note (when a host can take it) and Measure. Turning one
+ * on turns the other off, since both own the left click. `options` are the Note tool's, which Measure shares.
+ */
+export function createViewportMarkTools(options) {
+  const { onActiveChange = () => {} } = options;
+  let noteTool = null;
+  let measureTool = null;
+  const showOnly = (active, other) => {
+    if (active.isActive()) other?.setActive(false);
+    onActiveChange();
+  };
+  noteTool = createNoteTool({ ...options, onActiveChange: () => showOnly(noteTool, measureTool) });
+  measureTool = createMeasureTool({ ...options, onActiveChange: () => showOnly(measureTool, noteTool) });
+  return { noteTool, measureTool };
+}
 
 /** Builds categorized procedural generators under a grouped Generators submenu for Studio's Add menu. */
 export function buildGeneratorAddMenuGroups({
@@ -89,6 +109,16 @@ async function defaultAttachGaussianSplats(renderer, data) {
   attachGaussianSplats(renderer, splats);
 }
 
+// The unit and up axis question for mesh files: one dialog for each Studio root, built when the first mesh file arrives.
+const meshImportDialogs = new WeakMap();
+async function meshImportDialogFor(host) {
+  if (!meshImportDialogs.has(host)) {
+    const { createMeshImportDialog } = await import('./studio-mesh-import-dialog.js');
+    meshImportDialogs.set(host, createMeshImportDialog({ documentReference: host.ownerDocument, host }));
+  }
+  return meshImportDialogs.get(host);
+}
+
 /** Imports one or more picked or dropped files via `studio-import.js`, attaching Gaussian splats to the renderer. */
 export async function importStudioFiles({
   files,
@@ -103,6 +133,7 @@ export async function importStudioFiles({
   announceWarning,
   announceError,
   statusDurationMs,
+  dialogHost,
 }) {
   if (!canImport) {
     announceWarning(noStoreMessage);
@@ -112,6 +143,7 @@ export async function importStudioFiles({
   if (fileList.length === 0) return;
 
   const { importFiles, importMessageDuration } = await import('./studio-import.js');
+  const chooseMeshOptions = dialogHost ? async request => (await meshImportDialogFor(dialogHost)).ask(request) : undefined;
   const onSplatImported = async ({ data }) => {
     const renderer = getRenderer?.();
     if (!renderer || (!data?.packed && !data?.positions)) return;
@@ -122,6 +154,7 @@ export async function importStudioFiles({
     controller,
     prepareRecipe,
     onSplatImported,
+    chooseMeshOptions,
   });
   if (errors.length === 0 && messages.length > 0) {
     const summary = messages.length === 1 ? messages[0] : `Imported ${messages.length} files`;
@@ -135,8 +168,66 @@ export async function importStudioFiles({
   }
 }
 
+/**
+ * The detail source of a normal bake: the other selected mesh, with its positions moved into the local space of the
+ * mesh that receives the map. A normal bake of a mesh against itself is flat, so one selected mesh is refused.
+ */
+function highGeometryForNormalBake(controller, parts, targetPart) {
+  const otherIds = (controller.selectedNodeIds ?? []).filter(nodeId => nodeId !== targetPart.name);
+  const highPart = otherIds.map(nodeId => parts.find(part => part.name === nodeId)).find(part => part?.geometry?.positions);
+  if (!highPart) {
+    throw new Error('A normal bake needs two meshes. Select the detailed mesh, then add the low-poly mesh to the selection (the last one selected receives the map), then bake again.');
+  }
+  const toTarget = mat4.create();
+  if (!mat4.invert(toTarget, targetPart.matrix)) {
+    throw new Error(`The low-poly mesh ${targetPart.name} has a zero scale, so nothing can be baked onto it. Give it a scale above zero.`);
+  }
+  mat4.multiply(toTarget, toTarget, highPart.matrix);
+  const source = highPart.geometry.positions;
+  const positions = new Float32Array(source.length);
+  const point = vec3.create();
+  for (let offset = 0; offset < source.length; offset += 3) {
+    vec3.transformMat4(point, [source[offset], source[offset + 1], source[offset + 2]], toTarget);
+    positions.set(point, offset);
+  }
+  return { positions, indices: highPart.geometry.indices };
+}
+
+/** True when every texel of a tangent-space normal map points straight out, which is what a bake that met nothing returns. */
+function isFlatNormalMap(pixels) {
+  for (let offset = 0; offset < pixels.length; offset += 4) {
+    if (Math.abs(pixels[offset] - 128) > 1 || Math.abs(pixels[offset + 1] - 128) > 1) return false;
+  }
+  return true;
+}
+
+/** A scalar mesh map keeps its value in the red channel; a saved image shows it as grey. */
+function greyPixels(pixels) {
+  const grey = new Uint8ClampedArray(pixels.length);
+  for (let offset = 0; offset < pixels.length; offset += 4) {
+    grey[offset] = pixels[offset];
+    grey[offset + 1] = pixels[offset];
+    grey[offset + 2] = pixels[offset];
+    grey[offset + 3] = 255;
+  }
+  return grey;
+}
+
+/** Saves a baked mesh map as a PNG download and returns its file name, or null when the host gives no download. */
+async function saveMeshMap({ result, kind, partName, desktop, triggerBlobDownload, signal }) {
+  if (typeof triggerBlobDownload !== 'function' && !desktop?.savePng) return null;
+  const { encodePng } = await import('./export-png.js');
+  if (signal?.aborted) throw new Error(`Baking ${kind} was canceled.`);
+  const pixels = kind === 'normal' ? result.map.data : greyPixels(result.map.data);
+  const fileName = `${partName}-${kind}.png`;
+  // Map row 0 is v = 0, the bottom of the image.
+  const bytes = encodePng(pixels, result.width, result.height, { flipRows: true });
+  const dataUrl = desktop?.savePng ? bytesToPngDataUrl(bytes) : null;
+  return saveBinaryExport({ bytes, fileName, mimeType: 'image/png', desktop, desktopSavePng: true, dataUrl, triggerBlobDownload });
+}
+
 /** Creates the `onStartBake` handler for `createBakeMark` delegating lightmap and mesh-map bakes. */
-export function createBakeJobStarter({ controller, announce, announceError }) {
+export function createBakeJobStarter({ controller, announce, announceError, desktop, triggerBlobDownload }) {
   return async ({ kind, options, signal, onProgress }) => {
     try {
       const { runLightmapBakeJob, runMeshMapBakeJob } = await import('./studio-bake-popover.js');
@@ -159,9 +250,16 @@ export function createBakeJobStarter({ controller, announce, announceError }) {
       if (!geometry) {
         throw new Error('Select a mesh object before baking mesh maps.');
       }
-      const result = await runMeshMapBakeJob({ kind, geometry, options, signal, onProgress });
-      announce(`Baked ${kind} map (${result.width}x${result.height})`);
-      return { ...result, summary: `Baked ${kind} map (${result.width}x${result.height})` };
+      const highGeometry = kind === 'normal' ? highGeometryForNormalBake(controller, parts, targetPart) : undefined;
+      const result = await runMeshMapBakeJob({ kind, geometry, highGeometry, options, signal, onProgress });
+      if (kind === 'normal' && isFlatNormalMap(result.map.data)) {
+        throw new Error('The normal bake found no detail: the detailed mesh is out of reach of the low-poly mesh. Move the two meshes so they overlap, then bake again.');
+      }
+      const fileName = await saveMeshMap({ result, kind, partName: targetPart.name, desktop, triggerBlobDownload, signal });
+      const baked = `Baked ${kind} map (${result.width}x${result.height})`;
+      const summary = fileName ? `${baked}, saved as ${fileName}` : baked;
+      announce(summary);
+      return { ...result, fileName, summary };
     } catch (error) {
       if (!signal?.aborted) {
         announceError(error.message ?? String(error));
@@ -345,10 +443,13 @@ export async function exportStudioModel({
 }) {
   try {
     const baseName = activeFileName.replace(/(\.(scene\.)?json|\.cru)$/i, '') || 'crucible-scene';
-    if (options.modelFormat === 'obj' || options.modelFormat === 'stl') {
+    if (MESH_EXPORT_FORMAT_IDS.includes(options.modelFormat)) {
+      const unit = options.modelUnit ?? controller.interactionSettings?.lengthUnit;
       const meshResult = await exportMeshOutput({
         parts: controller.scene.parts,
         format: options.modelFormat,
+        unit,
+        up: options.modelUp,
         mtlFilename: `${baseName}.mtl`,
       });
       const fileName = `${baseName}.${options.modelFormat}`;
@@ -356,7 +457,7 @@ export async function exportStudioModel({
       if (meshResult.mtlBytes) {
         triggerBlobDownload(meshResult.mtlBytes, `${baseName}.mtl`, 'text/plain');
       }
-      const detail = [formatFileSize(meshResult.bytes.byteLength)];
+      const detail = [formatFileSize(meshResult.bytes.byteLength), `${unit ?? 'm'}, ${(options.modelUp ?? 'y').toUpperCase()} up`];
       announce(`Exported ${fileName}`, undefined, 'success', { quiet: true });
       reportExport('model', { fileName, detail });
       return;

@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { gamePhysicsProblem, hasTexturedMaterial, parentTranslation } from '../src/game-needs.js';
 import { gameImageIds } from '../src/game-assets.js';
+import { withoutReferenceImages } from '../src/reference-images.js';
 
 // Writes a playable game as one folder that any static host can serve: index.html, game.json (the recipe with its game
 // section) and engine/ (the built Crucible modules that index.html imports, found by following the import statements from
@@ -116,7 +117,8 @@ window.__game = await startGame(canvas, recipe, { replay, touchControls, assetUr
  * Write the web build of a recipe into `outputDirectory` (created, must not hold a build already) and return its summary.
  * `buildDirectory` is the package's build/ folder.
  */
-export async function writeWebBuild({ recipe, buildDirectory, outputDirectory, title, assets = new Map(), images = new Map() }) {
+export async function writeWebBuild({ recipe: authoredRecipe, buildDirectory, outputDirectory, title, assets = new Map(), images = new Map() }) {
+  const recipe = withoutReferenceImages(authoredRecipe);
   if (!recipe?.game) throw new Error('This scene has no game. Add one with scene_apply set-game (fields: scene_capabilities topic game), then export again.');
   // A node can be given a rotated parent after set-game ran, and the page would throw where no agent reads it.
   const nodes = recipe.nodes ?? [];

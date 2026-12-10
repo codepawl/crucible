@@ -1,5 +1,7 @@
 import { faceNormals } from './mesh-normals.js';
 import { requireFiniteInRange } from './modeling-limits.js';
+import { selectByProblem } from './mesh-select-problems.js';
+import { VERTEX_PATTERN_KEYS, requirePatternRules } from './mesh-select-hooks.js';
 import {
   facePolygons, buildPolygonMesh, boundaryLoops, edgeFaces, vertexNeighbors, faceOfCorner,
 } from './mesh-polygons.js';
@@ -237,11 +239,13 @@ function removeStraightWherePossible(polygons, straight) {
   removeVertices(polygons, straight);
 }
 
-/** Vertex rules: { "all": true }, { "vertices": [indices] }, { "valence": n } or { "inside": { min, max } }. */
+/** Vertex rules: { "all": true }, { "vertices": [indices] }, { "valence": n }, { "inside": { min, max } } or { "problem": code } (see mesh-select-problems.js). */
 export function selectVertices(mesh, rule) {
   if (!rule || typeof rule !== 'object' || Array.isArray(rule) || Object.keys(rule).length !== 1) {
-    throw new TypeError('Vertex rule takes exactly one of all, vertices, valence, inside.');
+    throw new TypeError('Vertex rule takes exactly one of all, vertices, valence, inside, problem.');
   }
+  if (rule.problem !== undefined) return selectByProblem(mesh, rule, 'verts');
+  if (rule.similar !== undefined) return requirePatternRules(rule, VERTEX_PATTERN_KEYS).vertex(mesh, rule, inner => selectVertices(mesh, inner));
   const mask = new Uint8Array(mesh.vertexCount);
   if (rule.all === true) return mask.fill(1);
   if (Array.isArray(rule.vertices)) {
@@ -267,5 +271,5 @@ export function selectVertices(mesh, rule) {
     }
     return mask;
   }
-  throw new TypeError('Vertex rule takes exactly one of all, vertices (indices), valence (integer), inside ({ min, max }).');
+  throw new TypeError('Vertex rule takes exactly one of all, vertices (indices), valence (integer), inside ({ min, max }), problem (a mesh_inspect code).');
 }

@@ -77,6 +77,7 @@ const EXAMPLES = {
     block => create(mergedRecipe(block)),
   ],
   'docs/mesh.md': [
+    'one mesh edit of the select by problem section, not a recipe',
     'field expressions, not a recipe',
     // The Cracks example is a whole scene, so it goes to scene_create unchanged (#3245).
     block => create(block),
@@ -89,6 +90,7 @@ const EXAMPLES = {
     })),
     block => create(baseRecipe({ geometries: [block], nodes: [boxNode('a', { geometry: block.id })] })),
     'a mesh_inspect result, not an input',
+    'the print block of a mesh_inspect result, not an input',
   ],
 };
 

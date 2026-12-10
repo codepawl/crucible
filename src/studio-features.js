@@ -3,8 +3,10 @@
 import './studio-animation-pro-tab.js';
 import './studio-export.js';
 import './studio-grease-pencil-tab.js';
+import './studio-mesh-problems.js';
 import './studio-modifier-panel.js';
 import './studio-node-editor-tab.js';
 import './studio-paint-mode-tab.js';
+import './studio-print-check.js';
 import './studio-sequencer-tab.js';
 import './studio-uv-editor-tab.js';

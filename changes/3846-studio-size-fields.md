@@ -1,0 +1,1 @@
+- The Size rows under Scale in the node panel let you type a width, height or depth in the scene's unit, with a proportions lock, as one undo step (#3846)

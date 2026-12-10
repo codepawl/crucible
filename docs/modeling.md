@@ -127,13 +127,36 @@ through MCP.
 extrudes glyph outlines. The text lies in the XY plane with its first baseline on `y = 0`, reads along +X, faces +Z and is centred
 through its depth. `"\n"` starts a new line 1.2 em lower. `size` is the em height. At most 256 characters and 16 lines.
 
-- The bundled font is DejaVu Sans, printable ASCII only: 94 glyphs, 20 KB of data, about 7 KB gzipped. It loads on demand
-  with the text code and is never in the core, model or mesh entries. A character outside it (an accent, a tab, an emoji) throws a `RangeError` that names the character and the font.
+- The bundled font is DejaVu Sans. It sets printable ASCII, Latin-1 (U+00A1 to U+00FF), Latin Extended-A (U+0100 to U+017F), every
+  Vietnamese letter with its tone marks and the dong sign. Type the letter either precomposed
+  or as a base letter plus a combining mark: the text is normalised (NFC) first, so both give the same bytes. The ASCII outlines are
+  20 KB of data, about 7 KB gzipped; the extended letters add about 11 KB gzipped. Both load on demand with the text code and are
+  never in the core, model or mesh entries. A character outside these ranges (a tab, an emoji, a CJK character) throws a `RangeError`
+  that names the character, the font and the supported ranges.
+- An accented letter is stored as the font stores it: the outline of its base letter and the outlines of its marks, each with its
+  position. A mark that touches its letter (a hook, a cedilla) is built as its own solid beside the letter, never as a hole of it.
+  `scripts/build-font.py` writes both tables from `DejaVuSans.ttf`.
 - `registerFont(name, table)` (or `await registerAgentSceneFont(name, table)` from the agent scene entry) adds a font table:
   `{ unitsPerEm, ascender, descender, glyphs: { "A": [advance, contour...] } }` where a contour is `x, y, onCurve` repeated, in TrueType
   quadratic points. `scripts/build-font.py` makes a table from a TrueType file with fontTools. A glyph is limited to 128 points, a font
   to 2048 glyphs and 400000 points. The MCP never takes a font file or URL.
 - `curveSegments` straight pieces per outline curve (1 to 16). Rings inside an odd number of others become holes.
+- Layout options, all optional; with none of them the result is byte for byte the plain layout. `size` is the em, and every
+  length is in the text's own units. A bad value throws a `RangeError` that names the option, the value and the allowed range.
+  - `letterSpacing` (-0.5 to 2 em, default 0) is extra advance between letters, so an n-letter line grows by (n - 1) times it.
+  - `wordSpacing` (-1 to 4 em, default 0) is extra advance added to every space.
+  - `lineSpacing` (0.25 to 4, default 1) multiplies the 1.2 em line pitch.
+  - `align` is `left`, `center`, `right` or `justify`. The anchor is x = 0: the left edge, the middle or the right edge of each
+    line. `justify` needs `boxWidth`: it stretches the spaces between words so every line but the last of a paragraph is exactly
+    `boxWidth` wide. A line with one word stays left, and without `boxWidth` it is the same as `left`.
+  - `verticalAlign` is `baseline` (default: the first baseline on y = 0), `top` (the first line's ascender on y = 0), `middle`
+    (the block of lines centred on y = 0) or `bottom` (the last line's descender on y = 0).
+  - `boxWidth` (0.001 to 10000) wraps each paragraph greedily at spaces. A word wider than the box stays whole on its own line.
+    The mesh from `text()` carries a non-enumerable `layout` with `rows` (`text`, `x`, `width`, `baseline`, `justified`) and
+    `overlongWords`. Wrapping may make at most 16 lines.
+  - A letter with its combining marks is never split by spacing or wrapping, and widths are advance widths (the pen travel).
+  - Today these options are reached through the library (`text()` from `src/text-geometry.js`); the agent scene schema still lists
+    only `size`, `depth`, `font`, `align` and `curveSegments` for a text geometry.
 - One glyph and a word match Blender 5.2 with the same font in volume, area and bounds to 2e-5. Blender's text size unit is not the em,
   so the golden script calibrates it on the capital I. There is no kerning, bevel or text on a curve.
 

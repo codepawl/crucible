@@ -4,6 +4,9 @@
 
 import { motionAfterRemoval } from './motion-track-selector.js';
 
+// agent-operators.js puts its runner here when it loads, so the core entry carries none of the operators.
+export const operatorRunner = { run: null };
+
 export const APPLY_REPORT_LIMITS = Object.freeze({ maxEntries: 20, maxDiffIds: 8, maxText: 48 });
 
 const COLLECTIONS = Object.freeze({ node: 'nodes', material: 'materials', geometry: 'geometries' });
@@ -77,6 +80,11 @@ function targetOf(operation) {
   return operation.type === 'set-camera' ? 'camera' : undefined;
 }
 
+function dimensionsText(operation) {
+  const lengths = Array.isArray(operation.size) ? operation.size.join(' x ') : ['width', 'height', 'depth'].filter(axis => operation[axis] !== undefined).map(axis => `${axis} ${operation[axis]}`).join(', ');
+  return `${lengths} ${operation.unit ?? 'm'}${operation.keepProportions ? ' (others in proportion)' : ''}`;
+}
+
 // Applies one operation to the working copy and says what it changed. Fields it cannot judge count as changed.
 function describeOperation(working, operation, maxText) {
   const { type } = operation;
@@ -127,6 +135,7 @@ function describeOperation(working, operation, maxText) {
     else working[name] = structuredClone(next);
     return { changed: operation[name] === null ? `cleared ${name}` : `set ${name}` };
   }
+  if (type === 'operator') return { changed: operatorRunner.run?.(working, operation).summary ?? `ran operator ${operation.name}` };
   if (type === 'fracture-node') {
     return { changed: `fractured ${operation.node} into ${operation.cells} pieces with glue` };
   }
@@ -135,6 +144,11 @@ function describeOperation(working, operation, maxText) {
   }
   if (type === 'apply-transform') {
     return { changed: `applied ${Array.isArray(operation.parts) ? operation.parts.join(', ') : 'location, rotation, scale'} of ${operation.node} into its geometry` };
+  }
+  if (type === 'set-dimensions') {
+    // The sizing changed the node's scale to a value the report cannot see, so a later set-node must not compare against the old one.
+    delete working.nodes.find(record => record.id === operation.node)?.scale;
+    return { changed: `sized ${operation.node} to ${dimensionsText(operation)}` };
   }
   if (type === 'set-origin') {
     return { changed: `moved the origin of ${operation.node} to ${operation.to}` };

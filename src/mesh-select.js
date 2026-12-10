@@ -2,6 +2,10 @@ import { TAG_PREFIX, meshTags } from './mesh-data.js';
 import { fieldFaceMask } from './mesh-fields.js';
 import { faceNormals, faceCentroids } from './mesh-normals.js';
 import { cornerFaces, edgeCornerTable } from './mesh-topology.js';
+import { selectByProblem } from './mesh-select-problems.js';
+import { FACE_LEAF_KEYS, FACE_PATTERN_KEYS, requirePatternRules } from './mesh-select-hooks.js';
+
+export { selectByProblem };
 
 // Semantic face selection for agents. A rule is plain JSON; the result is a Uint8Array mask with one byte per face.
 //
@@ -16,10 +20,13 @@ import { cornerFaces, edgeCornerTable } from './mesh-topology.js';
 //   { "boundary": rule }                             faces of the selection that touch an unselected face or an open edge
 //   { "sharp_edges": { "angle": 30 } }               faces bordering edges bent past angle degrees or marked sharp
 //   { "similar": { "from": rule, "by": "normal" } }  faces similar to the seed selection by normal, area, sides or tag
+//   { "problem": "non-manifold-edge" }                every face of a problem mesh_inspect reports (mesh-select-problems.js)
+//   { "linked": rule }, { "shrink": rule, "steps": 1 }, { "mirror": rule, "axis": "x" }, { "checker": rule, "every": 2 }, { "random": rule, "ratio": 0.5, "seed": 1 }  (mesh-select-rules.js)
+//   { "slot": 1 }, { "faceSet": 3 }                    faces of a material slot or a sculpt face set (mesh-select-slots.js)
 
 export const MAX_RULE_DEPTH = 16;
 const MAX_RULE_NODES = 256;
-const RULE_KEYS = ['all', 'tag', 'normal', 'inside', 'faces', 'and', 'or', 'not', 'grow', 'boundary', 'field', 'sharp_edges', 'similar'];
+const RULE_KEYS = ['all', 'tag', 'normal', 'inside', 'faces', 'and', 'or', 'not', 'grow', 'boundary', 'field', 'sharp_edges', 'similar', 'problem', ...FACE_PATTERN_KEYS];
 
 function ruleError(message) {
   return new TypeError(`Selection rule: ${message}`);
@@ -86,7 +93,7 @@ const SIMILAR_METRICS = ['normal', 'area', 'sides', 'tag'];
  * Evaluate a selection rule on a mesh. Throws a TypeError naming the bad part of the rule, and a RangeError for an
  * unknown tag (listing the known ones).
  */
-export function selectFaces(mesh, rule) {
+export function selectFaces(mesh, rule, report = {}) {
   const cache = {};
   let nodes = 0;
   const normals = () => (cache.normals ??= faceNormals(mesh).normals);
@@ -244,6 +251,8 @@ export function selectFaces(mesh, rule) {
         }
         return mask;
       }
+      case 'problem':
+        return selectByProblem(mesh, node, 'faces');
       case 'similar': {
         if (keys.length !== 1 || !node.similar || typeof node.similar !== 'object' || Array.isArray(node.similar)) {
           throw ruleError('"similar" needs { from, by, threshold? }.');
@@ -302,7 +311,7 @@ export function selectFaces(mesh, rule) {
         return mask;
       }
     }
-    throw ruleError(`unsupported rule ${kind}.`);
+    return requirePatternRules(node, FACE_PATTERN_KEYS).face(mesh, kind, node, FACE_LEAF_KEYS.includes(kind) ? null : evaluate(node[kind], depth + 1), { adjacency: adjacency(), centroids: centroids() }, report);
   }
 
   return evaluate(rule, 0);

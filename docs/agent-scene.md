@@ -484,9 +484,21 @@ An asset placement with a `crowd` field fills its group node with `count` (1 to 
 
 Three node fields fix what looks wrong where meshes meet; `add-node` and `set-node` take all of them. `blend: { "radius": 0.15 }` (metres, 0.005 to 2) softens the seam where a rock or trunk cuts into the ground and needs a preview with depth; see [mesh-blend.md](mesh-blend.md). `decal: true` and `depthLayer` (0 to 4) stop z-fighting on flush faces; see `depthBias` in `scene_capabilities`. For an image on a face, see [Face images](#face-images).
 
+### Length unit
+
+`output.units` names the length unit people work in: `m`, `cm`, `mm`, `ft` or `in`. Leave it out and the unit is metres. Every number in the recipe stays in metres whatever it says; `units` only records the unit people work in, for a tool that shows or writes lengths to read. Set it with `set-output`, alone as `{ "type": "set-output", "output": { "units": "mm" } }` (the picture is then 1920 by 1080) or with the picture size to keep another one, since `set-output` replaces the whole record, and it comes back from `exportRecipe`. Any other value is refused with the list of units. `scene_capabilities` topic `units` has the same rule.
+
 ### Collections {since 0.27.0}
 
 A collection is a named set of nodes that show or hide together, like the outliner groups of a 3D editor. `{ "type": "set-collections", "collections": [{ "id": "clutter", "label": "Clutter", "visible": false }] }` replaces the recipe's list (up to 32; `visible` defaults to true; `null` clears it). A node joins up to four collections with `"collections": ["clutter"]` on `add-node` or `set-node`, and `"collections": []` on the node leaves them all. Joining does not move the node, so a collection can cut across the parent tree. A node whose collection is hidden is hidden like `visible: false`: its children go with it, it casts no shadow, and its parts stay in their batches. A node that names a collection the recipe does not list is refused, and the error names `set-collections`. `scene_create` takes the same `collections` list. There are no collection instances and no linking across scenes.
+
+### Reference images
+
+A person who models from a drawing can pin it behind the model. `environment.referenceImages` is a list of up to 8 entries `{ id, image, view, opacity, size, offset }`: `image` is the 64 character ID of a catalog image (`scene_asset_catalog` lists them; URLs and file paths are refused), `view` is `front`, `side` or `top`, `opacity` runs from 0 to 1 (default 0.5), `size` is the height of the picture in metres, from 0.001 to 1000 (the width follows its aspect ratio), and `offset` moves it by `[x, y, z]` metres, each from -10000 to 10000. The picture is an unlit see-through plane that faces its view, past the far side of the model, centered on it.
+
+`scene_look` and `scene_review` draw it, except in the `albedo` and `normal` views of `scene_look`. `scene_render_submit` and every export (GLB and mesh files, web builds, packs) never do: the plane is handed to the preview renderer next to the scene parts and is not one of them. Set the list with `scene_create` or `{ "type": "set-environment", "environment": { "referenceImages": [...] } }`; `null` or `[]` removes them. `scene_inspect` lists each one as id, view, opacity and size. The Studio viewport does not draw it yet.
+
+A `top` drawing lies just above the floor at the foot of the model, so the floor does not hide it. The plane is drawn on both sides: at opacity 1 it hides the model when seen from behind, and from the back the picture reads mirrored. The picture is scaled to `size`, so a small image looks soft. `scene_export_recipe` keeps the list, so a saved scene keeps its drawings; renders (raster, path-traced, video), GLB export and the web build leave it out.
 
 ### Visibility and render flags
 
@@ -575,11 +587,19 @@ Final resource references and hierarchy must be valid before publication.
 | `remove-node` | `id`, optional boolean `recursive`, default `false` |
 | `add-explosion` | `id`, `center`, `size`, optional `start`, `seed`, `fuel`, `debris`, `shake`, `ground`, `sparks`, `motionBlur` (see Explosions below) |
 
-### Apply transforms and move the origin
+### Operators
+
+One `operator` operation runs a named one-shot edit, so new ones arrive without a new operation or a larger tool schema. `{ "type": "operator", "name": "purge-unused" }` removes the materials and geometries that nothing names, and the answer lists them. `"preview": true` lists them and removes nothing.
+
+Anything a node, an instance, a material graph, a modifier, a constraint, a motion track or an asset override names by ID is kept, and so is an entry whose ID merely appears as a string anywhere else in the recipe. An entry only another unused entry names goes with it. The environment is not an entry and stays. An operator applies fully or the whole batch is refused, and the batch is one undo step. A wrong name or field is refused with the list of operators or fields. `scene_capabilities` topic `operators` gives each operator's fields and what it does.
+
+### Apply transforms, move the origin and set dimensions
 
 `{ "type": "apply-transform", "node": "plank", "parts": ["scale"] }` folds the node's location, rotation and scale (all three when `parts` is left out) into its geometry: the node then reads 0, no turn and 1, and every vertex stays where it was in the world. The change is written into the node's mesh edit log (`transform_selection` and `translate`), so a basic shape becomes a mesh under its own ID and a geometry other nodes use is copied for this node only. `{ "type": "set-origin", "node": "plank", "to": "bottom" }` moves the point the node turns and scales about, in the object's own space: `geometry` is the middle of the bounds, `bottom` the middle of the lowest face, `point` takes `point: [x, y, z]`. The geometry shifts the other way and the node moves with it, so nothing moves; children keep their world position.
 
 Both refuse, with the fix in the message, a node with children (apply only), a mesh with a modifier stack, text and other geometries that are not a mesh or basic shape, an imported or placed node, a node a motion track moves, a rotation-only apply on an unevenly scaled node (it would shear), and a mesh whose edit log already holds 64 entries. A scale factor of `transform_selection` may now be negative: it mirrors the selection and turns its faces back outward (not together with a falloff).
+
+A part comes out exactly the size you ask for, in metres or in `cm`, `mm`, `ft` or `in`, without working out a scale by hand. `{ "type": "set-dimensions", "node": "plank", "size": [120, 80, 40], "unit": "mm" }` {since 0.28.0} makes the part measure exactly that size: width along its own x, height along y, depth along z, with its own rotation and every parent's scale counted, the same size `scene_inspect` `measure: { "kind": "size" }` reports. It solves the node's `scale`, so the part grows or shrinks about its own origin, its children scale with it, and the geometry stays as it is. Lengths are metres unless `unit` is `m`, `cm`, `mm`, `ft` or `in`. Give `width`, `height` or `depth` alone to size one axis; the others keep their size, or follow by the same factor with `keepProportions: true` (exactly one axis). The report line says the size it set. It is refused, with the field named, for a length that is zero, negative or not a number, an unknown unit, an axis that measures 0, a group (it has no size of its own), a node a motion track drives, a node that has or sits under a relation (remove it with `set-node` `relations: []`, size the part, then add it back, because a relation moves the part after the size is measured) and an imported or placed node, which has no recipe geometry to size; procedural scenes come first.
 
 ### Explosions
 

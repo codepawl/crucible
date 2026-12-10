@@ -56,6 +56,8 @@ export const MODIFIER_OPERATIONS = /* @__PURE__ */ Object.freeze({
   laplacian_deform: operation(['group', 'invertGroup', 'target', 'offset', 'moves', 'iterations', 'anchorWeight']),
   mesh_deform: operation(['restCage', 'cage', 'translation', 'rotation', 'scale', 'precision', 'dynamic', 'group', 'invertGroup']),
   multires: operation(['levels', 'sculptLevel', 'mode', 'uvSmooth', 'boundarySmooth', 'strokes', 'symmetry', 'displacements']),
+  relax: operation(['iterations', 'strength', 'keepBoundary', 'sharpAngle']),
+  space_loops: operation(['loops']),
 });
 
 // translate and transform_selection take one of these instead of select: the vertices of a vertex rule, or the ends of the
@@ -119,10 +121,11 @@ export const MESH_EDIT_OPERATIONS = /* @__PURE__ */ Object.freeze({
   set_position: operation(['select', 'position', 'offset']),
   displace: operation(['select', 'field', 'source', 'strength', 'midlevel', 'direction', 'group']),
   vertex_group: operation(['select', 'name', 'weight', 'field', 'gradient', 'measure', 'gain', 'angle', 'rays', 'distance', 'seed']),
-  vertex_color: operation(['select', 'color', 'field', 'gradient']),
+  vertex_color: operation(['select', 'color', 'field', 'gradient', 'brush']),
   store_attribute: operation(['select', 'name', 'type', 'value']),
   decimate: operation(['mode', 'ratio', 'angleLimit', 'delimit', 'allBoundaries', 'iterations']),
   remesh: operation(['mode', 'voxelSize', 'resolution', 'smoothIterations', 'sharpness', 'shellThickness']),
+  retopo: operation(['targetFaces', 'mode', 'relaxIterations']),
   sculpt: operation(['select', 'strokes', 'symmetry']),
   shrinkwrap: operation(['select', 'target', 'translation', 'rotation', 'scale', 'mode', 'wrapMode', 'direction', 'offset', 'maxDistance', 'onMiss', 'group']),
   ...MODIFIER_OPERATIONS,
@@ -143,8 +146,12 @@ export const SHRINKWRAP_MODES = /* @__PURE__ */ Object.freeze(['nearest', 'proje
 export const SHRINKWRAP_WRAP_MODES = /* @__PURE__ */ Object.freeze(['on_surface', 'outside', 'outside_surface', 'inside', 'above_surface']);
 export const MAX_SHRINKWRAP_TRIANGLE_TESTS = 20_000_000;
 
-export const STACK_OPERATIONS = /* @__PURE__ */ Object.freeze(['mirror', 'array', 'solidify', 'bevel', 'boolean', 'shrinkwrap', 'uv_unwrap', 'uv_project', 'uv_pack', 'subdivide', 'set_position', 'displace', 'decimate', 'remesh', ...Object.keys(MODIFIER_OPERATIONS)]);
+export const STACK_OPERATIONS = /* @__PURE__ */ Object.freeze(['mirror', 'array', 'solidify', 'bevel', 'boolean', 'shrinkwrap', 'uv_unwrap', 'uv_project', 'uv_pack', 'subdivide', 'set_position', 'displace', 'decimate', 'remesh', 'retopo', ...Object.keys(MODIFIER_OPERATIONS)]);
 export const MAX_STACK_NODES = 16;
+export const RETOPO_MODES = /* @__PURE__ */ Object.freeze(['sharp', 'soup']);
+export const MIN_RETOPO_FACES = 6;
+export const MAX_RETOPO_FACES = 100_000;
+export const MAX_RETOPO_RELAX_ITERATIONS = 16;
 export const MAX_ARRAY_COUNT = 256;
 
 // Field expressions (mesh-fields.js) and instancing (mesh-instances.js): limits and names as plain data. A test
@@ -156,14 +163,14 @@ export const MAX_FIELD_WORK = 8_000_000;
 export const FIELD_ATTRIBUTES = /* @__PURE__ */ Object.freeze(['position', 'normal', 'index', 'tag', 'group', 'attribute']);
 export const FIELD_OPERATOR_NAMES = /* @__PURE__ */ Object.freeze([
   'add', 'mul', 'min', 'max', 'sub', 'div', 'mod', 'pow', 'atan2', 'clamp', 'mix', 'smoothstep',
-  'neg', 'abs', 'sqrt', 'sin', 'cos', 'floor', 'ceil', 'round', 'fract', 'sign', 'saturate',
+  'neg', 'abs', 'sqrt', 'sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'exp', 'log', 'snap', 'wrap', 'pingpong', 'mapRange', 'floor', 'ceil', 'round', 'fract', 'sign', 'saturate',
   'lt', 'lte', 'gt', 'gte', 'eq', 'and', 'or', 'not', 'if',
   'vec', 'dot', 'cross', 'distance', 'length', 'normalize', 'x', 'y', 'z',
   'rotate', 'align', 'transform',
   'compose', 'matmul', 'invert', 'transpose', 'determinant', 'apply', 'applyDirection', 'project', 'translationOf', 'eulerOf', 'scaleOf',
   'list', 'item', 'listLength', 'listSum', 'listMin', 'listMax',
   'attr', 'noise', 'voronoi', 'random', 'nearest', 'raycast', 'state', 'zone',
-  'faceArea', 'edgeAngle', 'island', 'neighbors', 'accumulate', 'statistic', 'blur', 'sampleIndex', 'rank',
+  'faceArea', 'edgeAngle', 'island', 'neighbors', 'edgeLength', 'isBoundary', 'cornerAngle', 'cornerIndex', 'onDomain', 'accumulate', 'statistic', 'blur', 'sampleIndex', 'rank',
 ]);
 export const INSTANCE_SOURCES = /* @__PURE__ */ Object.freeze(['grid', 'scatter', 'surface', 'curve']);
 export const MAX_INSTANCE_CANDIDATES = 2048;

@@ -71,6 +71,8 @@ export default defineConfig({
         terrain: 'src/terrain.js',
         heightfield: 'src/heightfield.js',
         'export-mesh': 'src/export-mesh.js',
+        'import-mesh': 'src/import-mesh.js',
+        'export-3mf': 'src/export-3mf.js',
         navmesh: 'src/navmesh.js',
         grass: 'src/grass.js',
         clutter: 'src/clutter.js',

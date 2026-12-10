@@ -9,6 +9,7 @@ import {
   buildAttributionHeaders,
   resolveRouteApiKey,
 } from './crucible-ai-providers.mjs';
+import { buildClaudeReasoningFields } from './crucible-claude-reasoning.mjs';
 
 export const DEFAULT_EXTERNAL_SYSTEM_PROMPT = [
   'You are a Crucible 3D scene authoring agent operating over MCP tools.',
@@ -30,6 +31,17 @@ function isPlainObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+// `z.array(z.unknown())` emits `items: {}`. A bare object schema would force the model to write `{}` elements.
+const UNCONSTRAINED_ITEM_VARIANTS = Object.freeze([
+  Object.freeze({ type: 'string' }),
+  Object.freeze({ type: 'number' }),
+  Object.freeze({ type: 'boolean' }),
+  // A value in an untyped list can itself be a vector or a colour, such as a sun direction.
+  Object.freeze({ type: 'array', items: Object.freeze({ type: 'number' }) }),
+  // Or a record, such as an ambient colour with a sky and a ground. Listed last so it is one choice among several.
+  Object.freeze({ type: 'object' }),
+]);
+
 function collapsePrefixItems(prefixItems) {
   const seen = new Set();
   const variants = [];
@@ -47,6 +59,26 @@ function collapsePrefixItems(prefixItems) {
   return variants.length === 1 ? variants[0] : { anyOf: variants };
 }
 
+// Zod tuples emit `prefixItems` plus `items: false`, or array-form `items`. Strict validators and
+// grammar-constrained servers need one item schema, so a fixed-length tuple becomes a bounded array.
+function applyTupleItems(schemaNode, output) {
+  const tupleElements = Array.isArray(schemaNode.prefixItems)
+    ? schemaNode.prefixItems
+    : (Array.isArray(schemaNode.items) ? schemaNode.items : null);
+  if (!tupleElements) {
+    return;
+  }
+  const restSchema = Array.isArray(schemaNode.items) ? null : schemaNode.items;
+  const hasOpenRest = isPlainObject(restSchema);
+  const elementSchemas = hasOpenRest ? [...tupleElements, restSchema] : tupleElements;
+  output.items = collapsePrefixItems(elementSchemas);
+  if (hasOpenRest || restSchema === true) {
+    return;
+  }
+  output.minItems ??= tupleElements.length;
+  output.maxItems ??= tupleElements.length;
+}
+
 /** Recursively sanitize a JSON Schema for strict OpenAI Chat Completions tool validators. */
 export function sanitizeSchemaForOpenAi(schemaNode) {
   if (!isPlainObject(schemaNode)) {
@@ -58,9 +90,6 @@ export function sanitizeSchemaForOpenAi(schemaNode) {
       continue;
     }
     if (key === 'prefixItems' && Array.isArray(value)) {
-      if (!('items' in schemaNode)) {
-        output.items = collapsePrefixItems(value);
-      }
       continue;
     }
     if (key === 'properties' && isPlainObject(value)) {
@@ -72,9 +101,11 @@ export function sanitizeSchemaForOpenAi(schemaNode) {
       continue;
     }
     if (key === 'items') {
-      output.items = Array.isArray(value)
-        ? collapsePrefixItems(value)
-        : sanitizeSchemaForOpenAi(value);
+      if (!Array.isArray(value) && !Array.isArray(schemaNode.prefixItems)) {
+        output.items = isPlainObject(value) && Object.keys(value).length === 0
+          ? { anyOf: structuredClone(UNCONSTRAINED_ITEM_VARIANTS) }
+          : sanitizeSchemaForOpenAi(value);
+      }
       continue;
     }
     if ((key === 'anyOf' || key === 'oneOf' || key === 'allOf') && Array.isArray(value)) {
@@ -91,6 +122,7 @@ export function sanitizeSchemaForOpenAi(schemaNode) {
     }
     output[key] = value;
   }
+  applyTupleItems(schemaNode, output);
   const hasSchemaShape = Boolean(
     output.type
     || output.$ref
@@ -768,6 +800,12 @@ export async function* readSseEvents(responseBody) {
 }
 
 function finalizeAnthropicStreamBlock(slot) {
+  if (slot.type === 'thinking') {
+    return { type: 'thinking', thinking: slot.thinking, signature: slot.signature };
+  }
+  if (slot.type === 'redacted_thinking') {
+    return slot.block;
+  }
   if (slot.type !== 'tool_use') {
     return { type: 'text', text: slot.text };
   }
@@ -895,6 +933,14 @@ export async function consumeAnthropicSseStream(response, {
           rawJson: '',
           input: isPlainObject(startBlock.input) && Object.keys(startBlock.input).length > 0 ? startBlock.input : null,
         });
+      } else if (startBlock.type === 'thinking') {
+        blocks.set(blockIndex, {
+          type: 'thinking',
+          thinking: typeof startBlock.thinking === 'string' ? startBlock.thinking : '',
+          signature: typeof startBlock.signature === 'string' ? startBlock.signature : '',
+        });
+      } else if (startBlock.type === 'redacted_thinking') {
+        blocks.set(blockIndex, { type: 'redacted_thinking', block: startBlock });
       } else {
         const initialText = typeof startBlock.text === 'string' ? startBlock.text : '';
         if (initialText) {
@@ -917,6 +963,10 @@ export async function consumeAnthropicSseStream(response, {
           ttftMs = Math.max(0, now() - startedAt);
         }
         onTextDelta?.(delta.text);
+      } else if (delta.type === 'thinking_delta' && typeof delta.thinking === 'string' && slot?.type === 'thinking') {
+        slot.thinking += delta.thinking;
+      } else if (delta.type === 'signature_delta' && typeof delta.signature === 'string' && slot?.type === 'thinking') {
+        slot.signature += delta.signature;
       } else if (delta.type === 'input_json_delta' && typeof delta.partial_json === 'string' && slot?.type === 'tool_use') {
         slot.rawJson += delta.partial_json;
       }
@@ -1107,6 +1157,7 @@ async function sendManagedProxyRequest({
   anthropicTools,
   maxTokens,
   stream = false,
+  effort,
   timeoutMs = REQUEST_TIMEOUT_MS,
   signal,
   onTextDelta,
@@ -1146,6 +1197,7 @@ async function sendManagedProxyRequest({
     messages: toAnthropicWireMessages(messages),
     cache_control: { type: 'ephemeral' },
     ...(stream ? { stream: true } : {}),
+    ...buildClaudeReasoningFields({ model: route.model, effort, maxTokens, validLevels: VALID_EFFORT_LEVELS }),
   };
   const executeFetch = tokenValue => fetchImplementation(`${auth.proxyUrl}/v1/messages`, {
     method: 'POST',
@@ -1227,6 +1279,7 @@ async function sendDirectAnthropicRequest({
   anthropicTools,
   maxTokens,
   stream = false,
+  effort,
   timeoutMs = REQUEST_TIMEOUT_MS,
   signal,
   onTextDelta,
@@ -1267,6 +1320,7 @@ async function sendDirectAnthropicRequest({
       tools: anthropicTools,
       messages: toAnthropicWireMessages(messages),
       ...(stream ? { stream: true } : {}),
+      ...buildClaudeReasoningFields({ model: route.model, effort, maxTokens, validLevels: VALID_EFFORT_LEVELS }),
     }),
     redirect: 'error',
     signal: combineAbortSignals(signal, timeoutMs),
@@ -1455,6 +1509,7 @@ export async function callRoutedModel({
             anthropicTools,
             maxTokens,
             stream,
+            effort,
             timeoutMs,
             signal,
             onTextDelta: trackedTextDelta,
@@ -1476,6 +1531,7 @@ export async function callRoutedModel({
             anthropicTools,
             maxTokens,
             stream,
+            effort,
             timeoutMs,
             signal,
             onTextDelta: trackedTextDelta,

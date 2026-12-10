@@ -15,6 +15,7 @@ const MODULE_LOADERS = {
   face: () => import('./face-animation.js'),
   settle: () => import('./agent-settle.js'),
   applyTransform: () => import('./agent-apply-transform.js'),
+  operators: () => import('./agent-operators.js'),
   drive: () => import('./agent-drive.js'),
   physics: () => import('./agent-physics.js'),
   fracture: () => import('./agent-fracture.js'),
@@ -49,6 +50,7 @@ const MODULE_LOADERS = {
   terrain: () => import('./agent-terrain.js'),
   floorPlan: () => import('./agent-floor-plan.js'),
   navigation: () => import('./agent-navigation.js'),
+  measure: () => import('./agent-measure.js'),
   lightLinking: () => import('./light-linking.js'),
   lightParenting: () => import('./light-parenting.js'),
   cascades: () => import('./light-modules.js'),
@@ -99,9 +101,10 @@ const DEFAULT_STAGE_MARKERS = {
 
 // Each test errs on the side of loading: a false positive costs a chunk, a false negative a clear error.
 const MODULE_MARKERS = {
-  mesh: ['"type":"mesh"', '"instances"', '"separate-faces"', '"join-meshes"', '"apply-transform"', '"set-origin"'],
+  mesh: ['"type":"mesh"', '"instances"', '"separate-faces"', '"join-meshes"', '"apply-transform"', '"set-origin"', '"set-dimensions"'],
   meshParts: ['"separate-faces"', '"join-meshes"', '"assign-face-material"'],
-  applyTransform: ['"apply-transform"', '"set-origin"'],
+  applyTransform: ['"apply-transform"', '"set-origin"', '"set-dimensions"'],
+  operators: ['"operator"'],
   modeling: ['"type":"lathe"', '"type":"extrude"', '"type":"tube"', '"type":"curve"', '"type":"sdf"', '"type":"cloud"'],
   toCurve: ['"op":"to_curve"'],
   text: ['"type":"text"'],
@@ -152,6 +155,8 @@ const MODULE_MARKERS = {
   floorPlan: ['"type":"floorPlan"'],
   // No recipe text asks for it, only the path option of scene_inspect does, so a host loads it with loadAllAgentSceneModules.
   navigation: [],
+  // Same for the measure option of scene_inspect.
+  measure: [],
   lightLinking: ['"affects"', '"keyAffects"'],
   // A light with a parent or a face, in a recipe or in a later set-environment (#3239).
   lightParenting: [/"(?:pointLights|spotLights|areaLights)":\[(?:[^\[\]]|\[[^\]]*\])*?"(?:parent|face)"/],

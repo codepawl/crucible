@@ -1,0 +1,1 @@
+- Field expressions read mesh edges and face corners with `onDomain`, `edgeLength`, `isBoundary`, `cornerAngle` and `cornerIndex`, and `neighbors` and `edgeAngle` now work on them (#3885)

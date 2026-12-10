@@ -1,0 +1,1 @@
+- `scene_apply` takes a `set-dimensions` operation that makes a part exactly the size you ask, in metres or in `cm`, `mm`, `ft` or `in`, so an agent no longer works a scale out from bounds (#3846)
