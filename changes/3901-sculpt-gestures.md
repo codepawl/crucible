@@ -1,1 +1,1 @@
-- Studio sculpt drags a box, lasso or line to mask, clear the mask, hide, show or make a face set of the faces under it (#3901)
+- Studio sculpt drags a box, lasso or line to mask, clear the mask or make a face set of the faces under it, and shows the mask darker on the model (#3901)

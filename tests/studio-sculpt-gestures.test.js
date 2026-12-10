@@ -16,6 +16,7 @@ import {
   selectIndicesFromProjected,
   sideOfLine,
 } from '../src/studio-sculpt-gestures.js';
+import { maskOverlayPath, maskedFacesOf } from '../src/studio-sculpt-overlay.js';
 import { byDataset, installStudioDom } from './support/studio-dom.mjs';
 
 test('pointInBox includes its edges and rejects outside points', () => {
@@ -170,23 +171,57 @@ test('a zero-area gesture and Escape change nothing; a face set gesture takes on
   assert.ok(messages.some(message => message.startsWith('Put in face set 3')));
 });
 
-test('a line Hide gesture hides the left side and Show reveals it; hidden faces take no mask gesture', () => {
+test('a line Mask gesture masks the left of the drag; Hide and Show are not offered', () => {
   const { controller, sculptMode } = mountGrid();
   sculptMode.gestures.setShape('line');
-  sculptMode.gestures.setAction('hide');
+  sculptMode.gestures.setAction('mask');
+  assert.throws(() => sculptMode.gestures.setAction('hide'), /mask|clearMask|faceSet/);
+  assert.throws(() => sculptMode.gestures.setAction('show'), /mask|clearMask|faceSet/);
   const points = projectedVertices(controller);
-  const centreX = (Math.min(...points.map(point => point.x)) + Math.max(...points.map(point => point.x))) / 2;
+  const centreX = projectedVertices(controller)[40].x;
   const top = Math.min(...points.map(point => point.y)) - 10;
   const bottom = Math.max(...points.map(point => point.y)) + 10;
   assert.equal(sculptMode.beginStroke(centreX, bottom), true);
   sculptMode.moveStroke(centreX, top);
   assert.equal(sculptMode.endStroke(), true);
-  assert.ok(sculptMode.hiddenCount > 0 && sculptMode.hiddenCount < points.length);
-  sculptMode.gestures.setAction('show');
-  assert.equal(sculptMode.beginStroke(centreX, bottom), true);
-  sculptMode.moveStroke(centreX, top);
-  assert.equal(sculptMode.endStroke(), true);
-  assert.equal(sculptMode.hiddenCount, 0);
+  const mask = meshOf(controller).attributes.point.mask.data;
+  points.forEach((point, vertex) => {
+    if (point.x < centreX - 0.5) assert.equal(mask[vertex], 1, 'left of an upward drag is the left of the screen');
+    if (point.x > centreX + 0.5) assert.equal(mask[vertex], 0);
+  });
+});
+
+function maskedFaceList(controller) {
+  return [...maskedFacesOf(meshOf(controller))];
+}
+
+test('the mask picture comes from the stored mask: it follows undo, redo and reload and never changes the scene geometry or material', () => {
+  const { controller, sculptMode } = mountGrid();
+  const part = controller.scene.parts.find(candidate => candidate.name === 'hero');
+  const geometryBefore = [Float32Array.from(part.geometry.positions), Float32Array.from(part.geometry.normals)];
+  const materialBefore = JSON.stringify(controller.exportRecipe().materials);
+  assert.deepEqual(maskedFaceList(controller), [], 'no mask, nothing to draw');
+  sculptMode.gestures.setShape('box');
+  const points = projectedVertices(controller);
+  const columns = [...new Set(points.map(point => Math.round(point.x * 100) / 100))].sort((first, second) => first - second);
+  dragBox(sculptMode, { x: columns[0] - 20, y: -1000 }, { x: columns[4], y: 5000 });
+  const stored = controller.exportRecipe().geometries[0].edits.at(-1).select.faces;
+  assert.deepEqual(maskedFaceList(controller), stored, 'the tinted faces are the stored faces');
+  const project = controller.worldPointProjector();
+  const matrix = controller.scene.parts.find(candidate => candidate.name === 'hero').matrix;
+  const path = maskOverlayPath(meshOf(controller), maskedFacesOf(meshOf(controller)), matrix, project);
+  assert.equal(path.split('M').length - 1, stored.length, 'one polygon per masked front face');
+  const recipe = controller.exportRecipe();
+  assert.equal(controller.undo(), true);
+  assert.deepEqual(maskedFaceList(controller), [], 'undo clears the picture');
+  assert.equal(controller.redo(), true);
+  assert.deepEqual(maskedFaceList(controller), stored, 'redo brings it back');
+  const reloaded = createStudioController({ scene: createAgentScene(recipe), viewportWidth: 800, viewportHeight: 600 });
+  assert.deepEqual(maskedFaceList(reloaded), stored, 'a reload shows the same faces');
+  const afterPart = controller.scene.parts.find(candidate => candidate.name === 'hero');
+  assert.deepEqual(Float32Array.from(afterPart.geometry.positions), geometryBefore[0], 'a mask moves no vertex');
+  assert.deepEqual(Float32Array.from(afterPart.geometry.normals), geometryBefore[1]);
+  assert.equal(JSON.stringify(controller.exportRecipe().materials), materialBefore, 'a mask changes no material');
 });
 
 test('Front faces only skips faces turned away from the camera', () => {

@@ -1,22 +1,23 @@
-// Box, lasso and line gestures for Studio sculpt mode: drag a shape over the mesh and mask, clear the mask, hide, show or
+// Box, lasso and line gestures for Studio sculpt mode: drag a shape over the mesh and mask, clear the mask or
 // make a face set of the faces under it, in one move. A face counts when the centre of its corners, seen from the camera,
 // falls inside the box or lasso, or on the left of the line's drag direction. Faces that point away from the camera are
 // skipped by default. Occlusion is not tested: a face behind another face is taken when it is inside the shape.
 // Mask, clear mask and face set commit ONE `sculpt` edit (a `select` rule of the chosen faces plus one whole-mesh stroke),
-// so they are one undo step and a reload or an agent reads the same stored recipe. Hide and show change the session's
-// hidden vertices, which no recipe stores (the same as Hide Masked).
-import { SCULPT_ASSIST_CSS, visibleFaceRuleOf, wholeMeshCoverage } from './studio-sculpt-assist.js';
+// so they are one undo step and a reload or an agent reads the same stored recipe. Hide and show are not offered: hidden faces
+// cannot be drawn without changing the real render path, so a gesture with no visible effect is not shipped.
+import { SCULPT_ASSIST_CSS, wholeMeshCoverage } from './studio-sculpt-assist.js';
 import { registerStudioStyle } from './studio-registry.js';
+import { MASK_OVERLAY_CSS } from './studio-sculpt-overlay.js';
 
 export const GESTURE_SHAPES = Object.freeze(['off', 'box', 'lasso', 'line']);
-export const GESTURE_ACTIONS = Object.freeze(['mask', 'clearMask', 'hide', 'show', 'faceSet']);
+export const GESTURE_ACTIONS = Object.freeze(['mask', 'clearMask', 'faceSet']);
 export const MAX_LASSO_POINTS = 256;
 export const MIN_LASSO_SPACING_PIXELS = 3;
 export const MIN_GESTURE_EXTENT_PIXELS = 2;
-const HALF_PLANE_EXTENT_PIXELS = 20000;
+const HALF_PLANE_EXTENT_PIXELS = 4000;
 
 const SHAPE_LABELS = { off: 'Off (brush)', box: 'Box', lasso: 'Lasso', line: 'Line' };
-const ACTION_LABELS = { mask: 'Mask', clearMask: 'Clear mask', hide: 'Hide', show: 'Show', faceSet: 'Face set' };
+const ACTION_LABELS = { mask: 'Mask', clearMask: 'Clear mask', faceSet: 'Face set' };
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
 
 /** True when `point` lies inside `box` ({ left, right, top, bottom }), edges included. */
@@ -201,14 +202,6 @@ export function viewerOf(controller) {
   return sameOrigin ? { eye: first.origin } : { direction: first.direction };
 }
 
-function vertexFlagsOfFaces(mesh, faces) {
-  const flags = new Uint8Array(mesh.vertexCount);
-  for (const face of faces) {
-    for (let corner = mesh.faceOffsets[face]; corner < mesh.faceOffsets[face + 1]; corner++) flags[mesh.cornerVertices[corner]] = 1;
-  }
-  return flags;
-}
-
 function faceIsHidden(mesh, face, hiddenMask) {
   for (let corner = mesh.faceOffsets[face]; corner < mesh.faceOffsets[face + 1]; corner++) {
     if (hiddenMask[mesh.cornerVertices[corner]]) return true;
@@ -228,8 +221,7 @@ export function gestureEdit(mesh, action, faces, faceSetId) {
 
 /**
  * The gesture state machine behind the sculpt bar. `host` gives it the sculpt mode's own parts:
- * `target()` ({ mesh, worldMatrix } or null), `ready()` (null or a refusal), `commit(edits, message)`, `hiddenMask()`,
- * `setHiddenMask(mask | null)` and `activeFaceSet()`.
+ * `target()` ({ mesh, worldMatrix } or null), `ready()` (null or a refusal), `commit(edits, message)`, `hiddenMask()` (faces touching a hidden vertex are skipped) and `activeFaceSet()`.
  */
 export function createSculptGestures({ controller, announce = () => {}, host }) {
   let shape = 'off';
@@ -241,29 +233,6 @@ export function createSculptGestures({ controller, announce = () => {}, host }) 
     const target = host.target();
     const { mesh } = target;
     const hidden = host.hiddenMask();
-    const label = `${faces.length} ${faces.length === 1 ? 'face' : 'faces'}`;
-    if (action === 'show') {
-      if (!hidden) return { ok: true, message: 'Nothing is hidden.' };
-      const flags = vertexFlagsOfFaces(mesh, faces);
-      const next = hidden.slice();
-      for (let vertex = 0; vertex < next.length; vertex++) if (flags[vertex]) next[vertex] = 0;
-      host.setHiddenMask(next.some(Boolean) ? next : null);
-      announce(`Showed ${label}`);
-      return { ok: true, faceCount: faces.length };
-    }
-    if (action === 'hide') {
-      const next = hidden ? hidden.slice() : new Uint8Array(mesh.vertexCount);
-      const flags = vertexFlagsOfFaces(mesh, faces);
-      for (let vertex = 0; vertex < next.length; vertex++) if (flags[vertex]) next[vertex] = 1;
-      if (!visibleFaceRuleOf(mesh, next)) {
-        const message = 'Leave at least some faces visible.';
-        announce(message);
-        return { ok: false, message };
-      }
-      host.setHiddenMask(next);
-      announce(`Hid ${label}`);
-      return { ok: true, faceCount: faces.length };
-    }
     const blocked = host.ready();
     if (blocked) return blocked;
     const open = hidden ? faces.filter(face => !faceIsHidden(mesh, face, hidden)) : faces;
@@ -308,15 +277,21 @@ export function createSculptGestures({ controller, announce = () => {}, host }) 
     svg.append(element);
   }
 
+  // A thin contrasting stroke goes under the accent stroke so the shape reads on a light or a dark surface.
+  function appendOutlined(documentReference, svg, tag, attributes) {
+    appendSvg(documentReference, svg, tag, 'crucible-studio-sculpt-gesture-under', attributes);
+    appendSvg(documentReference, svg, tag, 'crucible-studio-sculpt-gesture', attributes);
+  }
+
   function draw(documentReference, svg) {
     if (!points || points.length === 0) return;
     const last = points[points.length - 1];
     if (shape === 'box' && points.length > 1) {
       const box = boxOfPoints(points[0], last);
-      appendSvg(documentReference, svg, 'rect', 'crucible-studio-sculpt-gesture', { x: box.left, y: box.top, width: box.right - box.left, height: box.bottom - box.top });
+      appendOutlined(documentReference, svg, 'rect', { x: box.left, y: box.top, width: box.right - box.left, height: box.bottom - box.top });
     } else if (shape === 'lasso') {
       const listed = points.map(point => `${point.x.toFixed(1)},${point.y.toFixed(1)}`).join(' ');
-      appendSvg(documentReference, svg, 'polygon', 'crucible-studio-sculpt-gesture', { points: listed });
+      appendOutlined(documentReference, svg, 'polygon', { points: listed });
     } else if (shape === 'line' && points.length > 1) {
       const start = points[0];
       const length = Math.hypot(last.x - start.x, last.y - start.y);
@@ -331,7 +306,7 @@ export function createSculptGestures({ controller, announce = () => {}, host }) 
         [start.x - along.x * far + left.x * far, start.y - along.y * far + left.y * far],
       ];
       appendSvg(documentReference, svg, 'polygon', 'crucible-studio-sculpt-gesture-side', { points: corners.map(corner => corner.join(',')).join(' ') });
-      appendSvg(documentReference, svg, 'line', 'crucible-studio-sculpt-gesture', { x1: start.x, y1: start.y, x2: last.x, y2: last.y });
+      appendOutlined(documentReference, svg, 'line', { x1: start.x, y1: start.y, x2: last.x, y2: last.y });
     }
   }
 
@@ -449,16 +424,22 @@ export function createSculptGestureControls({ documentReference, gestures, onUpd
   return Object.freeze({ element, sync });
 }
 
-const GESTURE_CSS = `
+const GESTURE_CSS = `${MASK_OVERLAY_CSS}
+.crucible-studio-sculpt-gesture-under {
+  fill: none;
+  stroke: var(--studio-trace-edge);
+  stroke-width: 3.5;
+  stroke-opacity: 0.55;
+  pointer-events: none;
+}
 .crucible-studio-sculpt-gesture {
-  fill: color-mix(in srgb, var(--studio-trace) 14%, transparent);
-  stroke: var(--studio-trace);
+  fill: color-mix(in srgb, var(--studio-accent) 16%, transparent);
+  stroke: var(--studio-accent);
   stroke-width: 1.5;
-  stroke-dasharray: 5 3;
   pointer-events: none;
 }
 .crucible-studio-sculpt-gesture-side {
-  fill: color-mix(in srgb, var(--studio-trace) 12%, transparent);
+  fill: color-mix(in srgb, var(--studio-accent) 16%, transparent);
   stroke: none;
   pointer-events: none;
 }

@@ -20,6 +20,7 @@ import {
   wholeMeshCoverage,
 } from './studio-sculpt-assist.js';
 import { createSculptGestureControls, createSculptGestures } from './studio-sculpt-gestures.js';
+import { createMaskOverlay } from './studio-sculpt-overlay.js';
 import { updatePartVertices } from './update-part-vertices.js';
 import './studio-modeling-extras.js';
 
@@ -890,6 +891,7 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
   }
 
   function draw(documentReference, svg) {
+    if (state) maskOverlay.draw(documentReference, svg, { mesh: state.mesh, worldMatrix: state.worldMatrix, project: controller.worldPointProjector?.() });
     if (state && gestures.active) {
       gestures.draw(documentReference, svg);
       return;
@@ -903,6 +905,7 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
     svg.append(path);
   }
 
+  const maskOverlay = createMaskOverlay();
   const gestures = createSculptGestures({
     controller,
     announce,
@@ -911,7 +914,6 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
       ready: () => readyForMeshCommand('applying a gesture'),
       commit: (edits, message, extra) => runAtomicEdits(edits, message, extra),
       hiddenMask: () => hiddenMask,
-      setHiddenMask: mask => { hiddenMask = mask; },
       activeFaceSet: () => activeFaceSet,
     },
   });
