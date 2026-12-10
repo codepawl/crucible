@@ -102,6 +102,17 @@ The Print check tab says whether the selected mesh can be printed as it stands. 
 
 The Mesh problems tab shows where the selected mesh is broken. It lists one row per kind of problem the mesh check finds, such as edges shared by three or more faces, open edges, flipped faces, faces with no area and loose vertices, each with its count. A mesh with none shows one line saying so. Click a row to enter Edit mode on the mesh and select the faces of that problem (the vertices, for loose vertices), so the highlight shows where it is; it is the same selection as the `{ "problem": code }` rule in [Select by problem](mesh.md#select-by-problem). A problem that only reports a sample, such as thin walls, shows its count as plain text because a selection would miss some of it. The check runs while the tab is open, a moment after the mesh stops changing, so an edit or an undo refreshes the list and a large mesh never holds up a selection change. The tab is in Build only.
 
+## Check a mesh in the viewport
+
+Four View menu toggles draw what a person needs to see before export on the selected mesh. All are off by default and kept in the browser.
+
+- **Face orientation** tints faces that look at the camera green and inward-facing faces red, so a flipped part shows at once. A part counts as inward when its volume is negative or its winding disagrees with its neighbours.
+- **Normals** draws a short line from the centre of each face along its normal. **Normal length** in the View menu cycles short, medium and long, a share of the mesh size.
+- **Mesh statistics** shows vertices, edges and faces (triangles, quads, other) for the object and, in Edit mode, for the selection, then the problem counts of the mesh check with a check or warning icon.
+- **Seams and sharp edges** draws marked edges in two colours, with a legend line in the readout.
+
+The overlays draw at most 2,500 faces, 2,500 normals and 6,000 marked edges per kind. Past that they draw a sample (inward faces first) and the readout says how many of how many. The polygon mesh, face orientation and the problem check wait for the mesh to rest for 150 ms and run outside the frame, so a drag in Edit mode hides the geometry overlays until it stops.
+
 ## Scene unit
 
 The Scene unit row in the Render tab sets `output.units` (metres, centimetres, millimetres, feet or inches) as one undo step. Size readouts, drag labels, number fields, Measure and the Print check then use it. Auto (the first choice) removes the scene's unit, so it follows the unit in Settings; the row names it, for example Auto (cm).

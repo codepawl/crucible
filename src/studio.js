@@ -51,7 +51,7 @@ import { sceneOutputOf } from './scene-output.js';
 import { leadWithActionIcon, STUDIO_ACTION_ICONS, STUDIO_BRAND_ICON_NAMES, STUDIO_FILLED_ICON_NAMES, STUDIO_ICON_ACCENTS, STUDIO_LIGHT_ICONS, STUDIO_NOTICE_ICONS, STUDIO_PRIMITIVE_ICONS, studioIconPath } from './studio-icons.js';
 import { createPropertyLine, createPropertyPanel, createSwitchLine } from './studio-property-panel.js';
 import './studio-features.js';
-import { STUDIO_IMPORT_ACCEPT, attachShellCommandBridge, buildGeneratorAddMenuGroups, createBakeJobStarter, createViewportMarkTools, exportStudioImage, exportStudioModel, importStudioFiles, mountMaterialPbrPanel, mountStudioCoreExtras } from './studio-features-wiring.js';
+import { STUDIO_IMPORT_ACCEPT, attachShellCommandBridge, buildGeneratorAddMenuGroups, createBakeJobStarter, createViewportMarkTools, exportStudioImage, exportStudioModel, importStudioFiles, mountMaterialPbrPanel, mountStudioCoreExtras, createMeshOverlays } from './studio-features-wiring.js';
 import { registeredStudioMenuEntries, registeredStudioStyles, registeredStudioTabIds, registeredStudioTabs, registeredStudioWorkspaces } from './studio-registry.js';
 import { createShapeAndSizeSettings } from './studio-size-fields.js';
 import { MIXED_PROPERTY_LABEL, MIXED_SELECT_VALUE, summarizeNodeSelection, syncObjectAndMaterialPanels } from './studio-multi-edit.js';
@@ -2215,10 +2215,9 @@ export function createStudio(container, {
       setPreferences({ numberPad: true, numberPadNoticeShown: true });
       announce('View keys moved to the number pad');
     },
-    onKeep: () => {
-      numpadNotice.hide();
-    },
+    onKeep: () => numpadNotice.hide(),
   });
+  const meshOverlays = createMeshOverlays({ documentReference, controller, viewportElement, requestFrame: () => requestFrame() });
   const stopWatchingDiagnostics = watchStudioDiagnostics(studioDiagnostics, { windowReference: documentReference.defaultView, canvas });
   const stopWatchingContextLoss = watchContextLoss(canvas, { onLost: pauseForContextLoss, onRestored: recoverFromContextLoss });
   const exportFrameGuide = createElement(documentReference, 'div', { className: 'crucible-studio-export-guide', attributes: { 'aria-hidden': 'true' } });
@@ -3693,9 +3692,7 @@ export function createStudio(container, {
     }
   });
 
-  editJsonButton.addEventListener('click', () => {
-    openImportDialog();
-  });
+  editJsonButton.addEventListener('click', () => openImportDialog());
 
   // Renderer Lifecycle
   // Volume fog reads scene depth, which the viewport otherwise does without. A scene that turns fog on gets a renderer
@@ -3980,6 +3977,7 @@ export function createStudio(container, {
         if (!drawingTheShot()) renderSceneObjectMarks(documentReference, gizmoSvg, controller);
         drawAgentOutline();
         if (meshEditor?.active && !drawingTheShot()) meshEditor.draw(documentReference, gizmoSvg);
+        if (!drawingTheShot()) meshOverlays.draw(gizmoSvg, meshEditor);
         if (sculptMode?.active && !drawingTheShot()) sculptMode.draw(documentReference, gizmoSvg);
         appendSnapMarker(documentReference, gizmoSvg, controller.snapMarker());
       }
@@ -6225,6 +6223,7 @@ export function createStudio(container, {
       documentReference.defaultView?.removeEventListener?.('blur', onWindowBlur);
       mouseInput.dispose();
       viewportHover.dispose();
+      meshOverlays.dispose();
       documentReference.removeEventListener('pointerdown', onPointerInput, true);
       documentReference.removeEventListener('visibilitychange', onVisibilityChange);
       documentReference.removeEventListener('visibilitychange', flushDraftWhenHidden);
