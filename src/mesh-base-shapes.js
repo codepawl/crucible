@@ -125,7 +125,7 @@ function headParts({ jawWidth = 1, noseSize = 1, neck = true }) {
   const jaw = jawWidth;
   const parts = [
     ellipsoid('cranium', [0, 0.7, -0.02], [0.255, 0.3, 0.285], 0, false),
-    ellipsoid('cranium', [0, 0.665, 0.215], [0.165, 0.035, 0.06], 0.05, false),
+    ellipsoid('cranium', [0, 0.665, 0.205], [0.13, 0.028, 0.05], 0.09, false),
     ellipsoid('jaw', [0, 0.46, 0.09], [0.18 * jaw, 0.17, 0.19], 0.1, false),
     ellipsoid('jaw', [0.12 * jaw, 0.56, 0.15], [0.055, 0.04, 0.05], 0.06, false),
     capsule('jaw', [0.16 * jaw, 0.52, 0], [0.07 * jaw, 0.325, 0.16], 0.055, 0.05, 0.07, false),
@@ -136,7 +136,7 @@ function headParts({ jawWidth = 1, noseSize = 1, neck = true }) {
     ellipsoid('ear', [0.25, 0.585, -0.02], [0.03, 0.07, 0.05], 0.03),
   ];
   if (neck) parts.push(capsule('neck', [0, 0.16, -0.03], [0, 0.36, -0.02], 0.15, 0.1, 0.08, false));
-  parts.push(dent([0.095, 0.635, 0.285], 0.055, 0.03));
+  parts.push(dent([0.09, 0.633, 0.3], 0.04, 0.08));
   if (neck) parts.push(floorCut(0.11));
   return parts;
 }
@@ -151,17 +151,16 @@ function bustSpec({ headScale, shoulderWidth }) {
   const chinHeight = 0.47;
   const head = placed(headParts({ neck: false }), [0, chinHeight - 0.3 * headSize, 0], headSize);
   const parts = [
-    ellipsoid('chest', [0, 0.28, 0], [0.255 * width, 0.17, 0.14], 0.06, false),
-    ellipsoid('chest', [0, 0.1, 0], [0.23 * width, 0.2, 0.13], 0.06, false),
-    ellipsoid('chest', [0.085 * width, 0.28, 0.075], [0.1, 0.07, 0.07], 0.05, false),
-    capsule('shoulder', [0, 0.405, -0.025], [0.285 * width, 0.33, -0.005], 0.085, 0.075, 0.09),
-    ellipsoid('shoulder', [0.27 * width, 0.31, -0.005], [0.05, 0.075, 0.06], 0.07),
-    capsule('neck', [0, 0.4, -0.015], [0, 0.53, 0], 0.082, 0.072, 0.09, false),
-    capsule('chest', [0.03, 0.405, 0.085], [0.19 * width, 0.375, 0.05], 0.018, 0.015, 0.03, false),
+    ellipsoid('chest', [0, 0.15, 0], [0.27 * width, 0.18, 0.14], 0.08, false),
+    ellipsoid('chest', [0, 0.08, 0], [0.26 * width, 0.14, 0.13], 0.06, false),
+    ellipsoid('chest', [0.085 * width, 0.23, 0.08], [0.1, 0.07, 0.07], 0.05, false),
+    capsule('shoulder', [0.04, 0.33, -0.02], [0.2 * width, 0.27, -0.01], 0.06, 0.06, 0.08),
+    ellipsoid('shoulder', [0.22 * width, 0.2, -0.005], [0.06, 0.1, 0.075], 0.07),
+    capsule('neck', [0, 0.3, -0.015], [0, 0.47, 0], 0.058, 0.055, 0.05, false),
     ...head,
     floorCut(0.03),
   ];
-  return { mirrored: true, resolution: 0.0165, parts };
+  return { mirrored: true, resolution: 0.0148, parts };
 }
 
 // Each finger is three tapered segments; the tip is the round end of the last capsule.
@@ -204,31 +203,32 @@ function handSpec({ fingerLength, fingerThickness }) {
   return { mirrored: false, resolution: 0.016, parts: placed(parts, [0, 0, 0], 0.85) };
 }
 
-// About 7.5 heads tall. Wrists reach the hip line; hands are flattened ellipsoids with a thumb nub.
+// About 7.3 heads tall. A neck, a ribcage that narrows to a waist above a wider pelvis, legs with a gap up to the crotch,
+// mitten hands with a thumb and feet about one head long.
 function bipedSpec({ headScale, limbThickness }) {
   const thick = limbThickness;
   const stance = 0.07 * (thick - 1);
-  const headRadius = 0.0667 * headScale;
+  const headRadius = 0.0615 * headScale;
   const headCenter = 1 - headRadius;
   const parts = [
-    ellipsoid('head', [0, headCenter, 0.005], [headRadius * 0.88, headRadius, headRadius * 1.05], 0.03, false),
-    ellipsoid('head', [0, headCenter - headRadius * 0.5, 0.02], [headRadius * 0.65, headRadius * 0.6, headRadius * 0.75], 0.03, false),
-    capsule('neck', [0, 0.805, -0.003], [0, headCenter - headRadius * 0.6, 0], 0.034, 0.03, 0.04, false),
-    capsule('torso', [0, 0.79, -0.005], [0.09, 0.78, 0], 0.03, 0.032, 0.03, false),
-    ellipsoid('torso', [0, 0.7, -0.005], [0.1, 0.115, 0.068], 0.05, false),
-    ellipsoid('torso', [0, 0.62, 0], [0.078, 0.06, 0.058], 0.05, false),
-    ellipsoid('torso', [0, 0.545, -0.003], [0.098, 0.075, 0.07], 0.05, false),
-    capsule('arm', [0.118, 0.795, 0], [0.19, 0.645, 0.008], 0.033 * thick, 0.029 * thick, 0.035),
-    capsule('arm', [0.19, 0.645, 0.008], [0.245, 0.5, 0.02], 0.029 * thick, 0.021 * thick, 0.02),
-    ellipsoid('arm', [0.25, 0.455, 0.022], [0.016, 0.052, 0.024], 0.02),
-    ellipsoid('arm', [0.24, 0.468, 0.05], [0.011, 0.02, 0.014], 0.012),
-    capsule('leg', [0.062 + stance, 0.53, 0], [0.072 + stance, 0.285, 0.01], 0.05 * thick, 0.04 * thick, 0.04),
-    capsule('leg', [0.072 + stance, 0.285, 0.01], [0.078 + stance, 0.065, -0.005], 0.04 * thick, 0.027 * thick, 0.02),
-    ellipsoid('leg', [0.078 + stance, 0.035, 0.045], [0.032, 0.035, 0.075], 0.02),
-    ellipsoid('leg', [0.078 + stance, 0.025, 0.095], [0.026, 0.022, 0.045], 0.02),
+    ellipsoid('head', [0, headCenter, 0.005], [headRadius * 0.9, headRadius, headRadius * 1.05], 0.03, false),
+    ellipsoid('head', [0, headCenter - headRadius * 0.5, 0.02], [headRadius * 0.6, headRadius * 0.6, headRadius * 0.75], 0.03, false),
+    capsule('neck', [0, 0.785, -0.003], [0, headCenter - headRadius * 0.5, 0], 0.027, 0.026, 0.03, false),
+    capsule('torso', [0.03, 0.775, -0.005], [0.1, 0.757, -0.003], 0.03, 0.03, 0.04, false),
+    ellipsoid('torso', [0, 0.705, -0.005], [0.108, 0.085, 0.07], 0.05, false),
+    ellipsoid('torso', [0, 0.6, 0], [0.066, 0.055, 0.055], 0.05, false),
+    ellipsoid('torso', [0, 0.54, -0.003], [0.1, 0.075, 0.07], 0.05, false),
+    capsule('arm', [0.105, 0.755, 0], [0.172, 0.6, 0.006], 0.03 * thick, 0.026 * thick, 0.035),
+    capsule('arm', [0.172, 0.6, 0.006], [0.226, 0.475, 0.015], 0.026 * thick, 0.02 * thick, 0.02),
+    ellipsoid('arm', [0.233, 0.425, 0.02], [0.02, 0.052, 0.014], 0.02),
+    capsule('arm', [0.219, 0.455, 0.03], [0.206, 0.41, 0.054], 0.014, 0.0125, 0.015),
+    capsule('leg', [0.068 + stance, 0.5, 0], [0.074 + stance, 0.275, 0.008], 0.04 * thick, 0.035 * thick, 0.03),
+    capsule('leg', [0.074 + stance, 0.275, 0.008], [0.076 + stance, 0.065, -0.005], 0.035 * thick, 0.025 * thick, 0.02),
+    ellipsoid('leg', [0.076 + stance, 0.032, 0.02], [0.03, 0.032, 0.05], 0.02),
+    ellipsoid('leg', [0.076 + stance, 0.024, 0.062], [0.026, 0.022, 0.04], 0.02),
     floorCut(0.006),
   ];
-  return { mirrored: true, resolution: 0.0165, parts };
+  return { mirrored: true, resolution: 0.0135, parts };
 }
 
 function quadrupedSpec({ headScale, limbThickness, tailLength }) {

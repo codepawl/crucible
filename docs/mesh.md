@@ -802,10 +802,10 @@ BASE_SHAPES.biped.regions;             // ['head', 'neck', 'torso', 'arm.L', 'ar
 
 | Shape | What you get | Proportions (range, default 1) |
 | --- | --- | --- |
-| `head` | Cranium, brow, eye sockets, nose, a defined jaw line and chin, ears and a short neck that flares at the base | `jawWidth` 0.8 to 1.2, `noseSize` 0.5 to 1.5 |
-| `bust` | A large head on a short thick neck, a trapezius slope into the shoulders, a chest with a collar, cut flat below | `headScale` 0.7 to 1.3, `shoulderWidth` 0.8 to 1.3 |
+| `head` | Cranium, a soft brow, shallow eye sockets, nose, a defined jaw line and chin, ears and a short neck that flares at the base | `jawWidth` 0.8 to 1.2, `noseSize` 0.5 to 1.5 |
+| `bust` | A head on a clear neck column about half its width, a trapezius slope into shoulders as wide as the chest, cut flat below | `headScale` 0.7 to 1.3, `shoulderWidth` 0.8 to 1.3 |
 | `hand` | Palm with a thenar mound, a wrist stub, four fingers of three segments with rounded tips and a shorter thumb angled forward | `fingerLength` 0.8 to 1.2, `fingerThickness` 0.8 to 1.1, `side` `left` or `right` |
-| `biped` | About 7.5 heads tall: head, neck, ribcage and pelvis with a waist, arms that reach the hip line, mitten hands, legs and wedge feet in a relaxed A pose | `headScale` 0.7 to 1.5, `limbThickness` 0.8 to 1.4 |
+| `biped` | About 7.2 heads tall: head, neck, shoulders wider than the hips, a waist, arms with mitten hands and a thumb, legs with a gap up to the crotch and feet about one head long, in a relaxed A pose | `headScale` 0.7 to 1.5, `limbThickness` 0.8 to 1.4 |
 | `quadruped` | Body with shoulder and hip masses, a rising neck, a head with a snout and ears, four legs with paws and a tail | `headScale` 0.7 to 1.4, `limbThickness` 0.8 to 1.4, `tailLength` 0.5 to 1.5 |
 
 Every shape is a blockout, not a finished character. Shapes face +z, stand on `y = 0`, and are exactly mirror
@@ -815,10 +815,10 @@ exact mirror image, because a hand has no mirror plane of its own.
 Options every shape takes:
 
 - `size` (0.01 to 4, default 1) is the height of the bounding box.
-- `detail` (0 to 3, default 1) is the number of subdivision levels. Detail 0 is the cage of about 3,000 to 5,500 quads. Each
+- `detail` (0 to 3, default 1) is the number of subdivision levels. Detail 0 is the cage of about 3,500 to 6,000 quads. Each
   level multiplies the quads by four.
 - `maxVertices` (100 to 1,000,000, default 400,000). A call that would clearly pass the cap throws within milliseconds, from an estimate made before the cage is built. The
-  exact count is checked again once the cage exists, and either error gives both numbers. Detail 3 of the quadruped builds about 342,000 vertices.
+  exact count is checked again once the cage exists, and either error gives both numbers. Detail 3 of the bust, the largest, builds about 380,000 vertices.
 
 Regions are face tags (`tag:head`, `tag:arm.L`) and vertex groups (`group:head`, weight 1 for the region a vertex
 belongs to, blended across region borders by the subdivision). Use them as selection rules and as sculpt masks. Pairs

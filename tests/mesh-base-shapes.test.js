@@ -200,6 +200,98 @@ test('the proportion parameters change the shape', () => {
   assert.ok(palmShare(fingerTop) < palmShare(shortFingers), 'longer fingers leave the palm a smaller share of the surface');
 });
 
+function tagExtent(mesh, tag, axis) {
+  const flags = mesh.attributes.face[`tag:${tag}`].data;
+  let low = Infinity;
+  let high = -Infinity;
+  for (let face = 0; face < mesh.faceCount; face++) {
+    if (!flags[face]) continue;
+    for (let corner = mesh.faceOffsets[face]; corner < mesh.faceOffsets[face + 1]; corner++) {
+      const value = mesh.positions[mesh.cornerVertices[corner] * 3 + axis];
+      low = Math.min(low, value);
+      high = Math.max(high, value);
+    }
+  }
+  return { low, high, length: high - low };
+}
+
+function widthAt(mesh, tag, low, high) {
+  const flags = mesh.attributes.face[`tag:${tag}`].data;
+  let left = Infinity;
+  let right = -Infinity;
+  for (let face = 0; face < mesh.faceCount; face++) {
+    if (!flags[face]) continue;
+    for (let corner = mesh.faceOffsets[face]; corner < mesh.faceOffsets[face + 1]; corner++) {
+      const vertex = mesh.cornerVertices[corner] * 3;
+      const height = mesh.positions[vertex + 1];
+      if (height < low || height > high) continue;
+      left = Math.min(left, mesh.positions[vertex]);
+      right = Math.max(right, mesh.positions[vertex]);
+    }
+  }
+  return { width: right - left, gap: left };
+}
+
+test('the head sockets are mirror symmetric: every vertex has a mirror vertex within 1e-6', () => {
+  for (const name of ['head', 'bust']) {
+    const mesh = shapeAt(name, 1);
+    const positions = mesh.positions;
+    const cells = new Map();
+    const cellOf = (x, y, z) => `${Math.round(x * 1e4)}|${Math.round(y * 1e4)}|${Math.round(z * 1e4)}`;
+    for (let offset = 0; offset < positions.length; offset += 3) {
+      const key = cellOf(positions[offset], positions[offset + 1], positions[offset + 2]);
+      if (!cells.has(key)) cells.set(key, []);
+      cells.get(key).push(offset);
+    }
+    let unmatched = 0;
+    for (let offset = 0; offset < positions.length; offset += 3) {
+      const x = -positions[offset];
+      const y = positions[offset + 1];
+      const z = positions[offset + 2];
+      let found = false;
+      for (const dx of [-1, 0, 1]) {
+        for (const dy of [-1, 0, 1]) {
+          for (const dz of [-1, 0, 1]) {
+            const candidates = cells.get(cellOf(x + dx * 1e-4, y + dy * 1e-4, z + dz * 1e-4)) ?? [];
+            if (candidates.some(other => Math.hypot(positions[other] - x, positions[other + 1] - y, positions[other + 2] - z) < 1e-6)) found = true;
+          }
+        }
+      }
+      if (!found) unmatched++;
+    }
+    assert.equal(unmatched, 0, `${name}: ${unmatched} vertices have no mirror vertex within 1e-6`);
+  }
+});
+
+test('the bust has a neck column about half the head width, with shoulders as wide as the chest and no step', () => {
+  const mesh = shapeAt('bust', 1);
+  const head = tagExtent(mesh, 'cranium', 1);
+  const headWidth = widthAt(mesh, 'cranium', head.low, head.high).width;
+  const jawLow = tagExtent(mesh, 'jaw', 1).low;
+  const neckWidth = widthAt(mesh, 'neck', jawLow - 0.06, jawLow - 0.02).width;
+  assert.ok(neckWidth > 0.4 * headWidth && neckWidth < 0.65 * headWidth, `neck ${neckWidth} against head ${headWidth}`);
+  const chest = widthAt(mesh, 'chest', 0.05, 0.2).width;
+  const shoulders = widthAt(mesh, 'shoulder.L', 0.1, 0.4).width * 2;
+  assert.ok(chest > 0.85 * shoulders, `chest ${chest} against shoulders ${shoulders}`);
+});
+
+test('the biped is 7 to 7.5 heads tall with a neck, a waist, a gap between the legs and feet about one head long', () => {
+  const mesh = shapeAt('biped', 1);
+  const head = tagExtent(mesh, 'head', 1);
+  const headsTall = 1 / head.length;
+  assert.ok(headsTall >= 7 && headsTall <= 7.5, `${headsTall} heads tall`);
+  const neck = tagExtent(mesh, 'neck', 1);
+  assert.ok(neck.length > 0.05, 'a neck column shows below the chin');
+  const chest = widthAt(mesh, 'torso', 0.72, 0.78).width;
+  const waist = widthAt(mesh, 'torso', 0.6, 0.62).width;
+  const pelvis = widthAt(mesh, 'torso', 0.5, 0.52).width;
+  assert.ok(chest > pelvis, `shoulders ${chest} wider than pelvis ${pelvis}`);
+  assert.ok(waist < 0.85 * Math.min(chest, pelvis), `waist ${waist} narrower than chest ${chest} and pelvis ${pelvis}`);
+  for (const height of [0.3, 0.4, 0.45]) assert.ok(2 * widthAt(mesh, 'leg.L', height, height + 0.01).gap > 0.03, `legs are apart at ${height}`);
+  const footLength = tagExtent(mesh, 'leg.L', 2).length;
+  assert.ok(footLength > 0.8 * head.length && footLength < 1.3 * head.length, `foot ${footLength} against head ${head.length}`);
+});
+
 test('a right hand is the exact mirror image of the left hand with the same faces', () => {
   const left = shapeAt('hand', 1);
   const right = createBaseShape('hand', { detail: 1, side: 'right' });
