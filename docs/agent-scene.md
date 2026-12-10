@@ -751,6 +751,22 @@ What stays possible: a node outside the lock that follows a locked one, by a rel
 
 Who is a person and who is an agent: the MCP tools (`scene_apply`, `mesh_edit`, `scene_restore`, branches) mark every scene edit they make with `actor: 'agent'`. A call from library or Studio code leaves the marker out and is not restricted, which is how a person sets and clears a lock. `scene.apply(operations, { expectedRevision, actor: 'agent' })` shows the same rule from the library. The check runs on the recipe the call would publish, so `purge-unused`, mesh edits, imports into a recipe and restores to a revision from before the lock all meet it with no per-operation list.
 
+### Lock single axes
+
+A person can also lock single axes of one node, so a part slides along one axis only or never turns, whoever edits it: the agent, an operator such as `align` or `distribute`, `apply-transform-visual`, or a relation. The setting is `properties.lockedAxes` on the node:
+
+```js
+// A person's code: a door that moves only along y and never rotates or scales.
+scene.apply([{ type: 'set-node', id: 'door', properties: { lockedAxes: { translation: 'xz', rotation: 'xyz' } } }], { expectedRevision: scene.revision });
+```
+
+- `translation`, `rotation` and `scale` each take a string of the letters `x`, `y`, `z` in that order with no repeats, such as `"xz"`. A missing key or `""` leaves that channel free. Any other key or value is refused with the shape to pass.
+- For translation and scale, a locked axis is that component of the node's local value. For rotation, a locked axis is the XYZ Euler component of the node's rotation (the angles of the quaternion in the order X, then Y, then Z), so locking `x` holds the X angle and a turn that changes only Y or Z passes. Near a quarter turn about Y, the X and Z angles are not separate, so a turn there can be refused on a locked X or Z.
+- An agent call that would change a locked component fails whole. The message names the node, the channel and the axis, and says that a person can change `lockedAxes`. A difference below about a millionth (solver rounding) is written back to the old value, as for a locked part, so it never adds up across calls.
+- An agent call cannot set, change or clear `lockedAxes`, like `locked`.
+- A whole lock (`locked: true`) wins: it is checked first and holds every field of the part, whatever `lockedAxes` says.
+- A person's call (no `actor`) is not restricted by `lockedAxes` in this version; the Studio gizmo does not stop at a locked axis yet.
+
 Limits:
 
 - A new scene made with `scene_create` from a recipe without the lock is a new scene; the lock belongs to the scene a person locked.
