@@ -79,6 +79,7 @@ import { reclampBars } from './studio-movable-bar.js';
 import { applyViewportLook } from './studio-workspace-viewport.js';
 import { createSelectedPartsReader, createThroughPicker, shadingPartsFor, seeThroughWorksIn, shadingPartsKey } from './studio-shading-parts.js';
 import { CONTEXT_LOST_MESSAGE, createPausedPictureNotice, describeFrameFailure, frameFailureReason, watchContextLoss } from './studio-context-loss.js';
+import { holdAgentEditToLocks } from './studio-agent-locks.js';
 import { assertAgentName, createAgentPresence, DEFAULT_AGENT_NAME, describeAgentEdit, diffRecipeNodes } from './studio-agent-presence.js';
 import { STUDIO_LENS_PRESETS, STUDIO_MATERIAL_PRESETS, STUDIO_PRIMITIVE_GROUPS, STUDIO_PRIMITIVES, primitiveGeometrySpec, STUDIO_TEMPLATES, STUDIO_TOOLS, STUDIO_VIEW_PRESETS, buildTemplateRecipe } from './studio-templates.js';
 import { createStudioController, hasAnimatedData, linearRgbToHex, quaternionToEulerDegrees, roundValue } from './studio-controller.js';
@@ -3297,12 +3298,10 @@ export function createStudio(container, {
     // A host or a watched-file reload does not ask first: the scene it replaces stays one undo step away, and this says so.
     const replacedUnsavedChanges = isDirty && recordUndo;
     await prepareRecipe(parsed);
+    if (madeByAgent) await holdAgentEditToLocks(recipeBefore, parsed).catch(error => { announceError(error.message); throw error; });
     controller.loadRecipe(parsed, { recordUndo, label: madeByAgent ? `${agentLabel} edit` : undefined });
-    if (madeByAgent) {
-      showAgentEdit({ name: agentLabel, ...diffRecipeNodes(recipeBefore, controller.exportRecipe()) });
-    } else {
-      agentPresence.hide();
-    }
+    if (madeByAgent) showAgentEdit({ name: agentLabel, ...diffRecipeNodes(recipeBefore, controller.exportRecipe()) });
+    else agentPresence.hide();
     const sameOpenFile = filePath !== null && filePath === activeFilePath;
     cancelNameEditing();
     activeFilePath = filePath;
