@@ -41,6 +41,12 @@ export function lockStateOf(node, owners) {
 
 const nameOf = node => node.label ?? node.id;
 
+/** What a row must rebuild on: the state, and for an inherited lock the name of the ancestor its title shows. */
+export function lockKeyOf(node, { nodeById, owners }) {
+  const owner = nodeById.get(owners.get(node.id));
+  return `${lockStateOf(node, owners)}:${owner?.id ?? ''}:${owner ? nameOf(owner) : ''}`;
+}
+
 function createLockButton({ documentReference, createIconButton, controller, node, nodeById, owners }) {
   const state = lockStateOf(node, owners);
   const owner = nodeById.get(owners.get(node.id));
@@ -61,7 +67,10 @@ function createLockButton({ documentReference, createIconButton, controller, nod
   button.addEventListener('click', () => {
     const current = controller.exportRecipe().nodes.find(candidate => candidate.id === node.id);
     if (!current) return;
-    controller.applyImportOperations([lockOperationFor(current, !isLockedNode(current))], { detail: { kind: 'look' } });
+    const locking = !isLockedNode(current);
+    controller.changeAsStep(`${locking ? 'Lock' : 'Unlock'} ${nameOf(current)}`, () => {
+      controller.applyImportOperations([lockOperationFor(current, locking)], { detail: { kind: 'look' } });
+    });
   });
   return button;
 }
@@ -82,14 +91,21 @@ registerStudioStyle(`
   min-inline-size: 28px;
   min-block-size: 28px;
   inline-size: 28px;
-  color: var(--studio-muted);
   opacity: 0;
 }
 .crucible-studio button.crucible-studio-tree-lock:focus-visible { outline-offset: -2px; }
 .crucible-studio-tree-row:hover .crucible-studio-tree-lock:not([data-lock="inherited"]),
 .crucible-studio-tree-row:focus-within .crucible-studio-tree-lock:not([data-lock="inherited"]),
-.crucible-studio button.crucible-studio-tree-lock[data-lock="own"] { opacity: 1; color: var(--studio-text); }
-.crucible-studio button.crucible-studio-tree-lock[data-lock="inherited"] { opacity: 0.45; cursor: default; }
+.crucible-studio button.crucible-studio-tree-lock[data-lock="own"],
+.crucible-studio button.crucible-studio-tree-lock[data-lock="inherited"] { opacity: 1; }
+/* The idle eye and lock use the label-icon token; the plain button rule would set the muted colour over them. */
+.crucible-studio .crucible-studio-tree .crucible-studio-tree-row button.crucible-studio-tree-eye[data-icon],
+.crucible-studio .crucible-studio-tree .crucible-studio-tree-row button.crucible-studio-tree-lock[data-icon] { color: var(--studio-icon); }
+.crucible-studio .crucible-studio-tree .crucible-studio-tree-row button.crucible-studio-tree-eye[data-icon]:hover,
+.crucible-studio .crucible-studio-tree .crucible-studio-tree-row button.crucible-studio-tree-lock[data-icon]:hover { color: var(--studio-text); }
+.crucible-studio .crucible-studio-tree .crucible-studio-tree-row button.crucible-studio-tree-lock[data-lock="own"] { color: var(--studio-text); }
+/* Locked by a part above: always visible, in the muted text colour (at least 4.9:1 on the row in both themes), and not pressable. */
+.crucible-studio .crucible-studio-tree .crucible-studio-tree-row button.crucible-studio-tree-lock[data-lock="inherited"] { color: var(--studio-muted); cursor: default; }
 @media (hover: none) {
   .crucible-studio button.crucible-studio-tree-lock[data-lock="none"] { opacity: 1; }
 }

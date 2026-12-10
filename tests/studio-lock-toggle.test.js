@@ -106,3 +106,38 @@ test('an agent edit to a node is refused after the person locks it, and allowed 
   scene.apply([move], { expectedRevision: scene.revision, actor: 'agent' });
   assert.deepEqual(ui.node('tree').translation, [9, 0, 0]);
 });
+
+test('locking a node that has lockedAxes and another property keeps both, and unlocking removes only the lock', testContext => {
+  const recipe = makeRecipe();
+  recipe.nodes[2].properties = { lockedAxes: { translation: 'y' }, note: 'keep' };
+  const ui = mountStudio(testContext, recipe);
+  ui.lockButton('Tree').click();
+  assert.deepEqual(ui.node('tree').properties, { lockedAxes: { translation: 'y' }, note: 'keep', locked: true });
+  ui.lockButton('Tree').click();
+  assert.deepEqual(ui.node('tree').properties, { lockedAxes: { translation: 'y' }, note: 'keep' });
+});
+
+test('lock then unlock on a node with no properties returns the recipe bytes of the start', testContext => {
+  const ui = mountStudio(testContext);
+  const start = JSON.stringify(ui.studio.exportRecipe());
+  ui.lockButton('Tree').click();
+  ui.lockButton('Tree').click();
+  assert.equal(JSON.stringify(ui.studio.exportRecipe()), start);
+  assert.equal('properties' in ui.node('tree'), false);
+});
+
+test('the undo step is named Lock <name> or Unlock <name>', testContext => {
+  const ui = mountStudio(testContext);
+  ui.lockButton('Tree').click();
+  ui.lockButton('Tree').click();
+  const { labels } = ui.studio.controller.history;
+  assert.deepEqual(labels.slice(-2), ['Lock Tree', 'Unlock Tree']);
+});
+
+test('renaming the locking ancestor refreshes the title of its child', testContext => {
+  const ui = mountStudio(testContext);
+  ui.lockButton('House').click();
+  assert.match(ui.lockButton('Door').getAttribute('title'), /House/);
+  ui.studio.controller.updateNodeTransform('house', { label: 'Villa' });
+  assert.match(ui.lockButton('Door').getAttribute('title'), /Villa/);
+});

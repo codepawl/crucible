@@ -69,7 +69,7 @@ import { extensionOf, openNameEditor, splitFileName, validateFileStem, validateN
 import { isModifierKey, longestTransitionMilliseconds, popoverOpeningStyle } from './studio-popover-motion.js';
 import { SNAP_TARGETS } from './studio-snapping.js';
 import { createOutlinerParentDrag } from './studio-parenting.js';
-import { createNodeRowButtons, lockOwnersOf, lockStateOf } from './studio-lock-toggle.js';
+import { createNodeRowButtons, lockKeyOf, lockOwnersOf } from './studio-lock-toggle.js';
 import { editIconName } from './studio-edit-names.js';
 import { createPostPassNotice, createPostPassPlanner, installPostPasses, sceneHasPostPasses } from './studio-post-passes.js';
 import { createViewportShadingControls } from './studio-viewport-shading.js';
@@ -4369,7 +4369,7 @@ export function createStudio(container, {
         const iconName = treeIconName(node, geometriesById);
         return {
           rowKey: `node:${node.id}`,
-          contentKey: `${depth}:${node.label ?? ''}:${node.visible ?? true}:${iconName}:${lockStateOf(node, lockContext.owners)}:${lockContext.owners.get(node.id) ?? ''}`,
+          contentKey: `${depth}:${node.label ?? ''}:${node.visible ?? true}:${iconName}:${lockKeyOf(node, lockContext)}`,
           selected: selectedNodeIdSet.has(node.id),
           active: node.id === controller.selectedNodeId,
           fill: node.material && materialColors.has(node.material) ? materialColors.get(node.material) : '',
