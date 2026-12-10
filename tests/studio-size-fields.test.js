@@ -41,7 +41,8 @@ function mount(testContext, recipe, options = {}) {
   const status = () => root.querySelector('.crucible-studio-status').textContent;
   const lock = () => everything().find(element => element.dataset.sizeLock === 'true');
   const section = () => everything().find(element => element.dataset.sizeFields === 'true');
-  return { root, section, controller, field, type, heroSize, status, lock };
+  const problem = () => everything().find(element => element.dataset.sizeProblem === 'true');
+  return { root, section, controller, field, type, heroSize, status, lock, problem };
 }
 
 function closeTo(actual, expected, message) {
@@ -109,14 +110,83 @@ test('a refused size shows its message and changes nothing', testContext => {
   assert.ok(flat, 'a plane has one axis with no extent');
   const before = JSON.stringify(ui.controller.exportRecipe());
   ui.type(flat, '50');
-  assert.match(ui.status(), /measures 0/u);
+  assert.match(ui.problem().textContent, /measures 0/u);
   assert.equal(JSON.stringify(ui.controller.exportRecipe()), before);
   assert.equal(ui.field(flat).value, '0', 'the field goes back to the measured size');
   ui.type('width', 'wide');
-  assert.match(ui.status(), /Width must be a length/u);
+  assert.match(ui.problem().textContent, /Width must be a length/u);
   ui.type('width', '-3');
-  assert.match(ui.status(), /Width must be a length above zero/u);
+  assert.match(ui.problem().textContent, /Width must be a length above zero/u);
   assert.equal(JSON.stringify(ui.controller.exportRecipe()), before);
+});
+
+test('a refusal shows under the row once, marks the field invalid until the next edit and leaves the toast empty', testContext => {
+  const ui = mount(testContext, recipeOf([PLANK]));
+  const toastBefore = ui.status();
+  assert.equal(ui.problem().hidden, true);
+  ui.type('width', 'wide');
+  assert.equal(ui.problem().hidden, false);
+  assert.equal(ui.problem().getAttribute('role'), 'alert');
+  assert.equal(ui.field('width').getAttribute('aria-invalid'), 'true');
+  assert.equal(ui.status(), toastBefore, 'the message is not announced a second time as a toast');
+  dispatch(ui.field('width'), 'input');
+  assert.equal(ui.problem().hidden, true);
+  assert.equal(ui.field('width').getAttribute('aria-invalid'), 'false');
+});
+
+test('Escape puts the shown size back, so leaving the field commits nothing', testContext => {
+  const ui = mount(testContext, recipeOf([PLANK]));
+  const shown = ui.field('width').value;
+  const before = JSON.stringify(ui.controller.exportRecipe());
+  ui.field('width').value = '9';
+  dispatch(ui.field('width'), 'keydown', { key: 'Escape' });
+  assert.equal(ui.field('width').value, shown);
+  dispatch(ui.field('width'), 'change');
+  assert.equal(JSON.stringify(ui.controller.exportRecipe()), before);
+  assert.equal(ui.field('width').value, shown);
+});
+
+test('pressing the lock with a half-typed value toggles first, then the value commits proportionally', testContext => {
+  const ui = mount(testContext, recipeOf([PLANK]));
+  const [width, height, depth] = ui.heroSize();
+  ui.field('width').value = String(width * 2);
+  const press = dispatch(ui.lock(), 'mousedown');
+  if (!press.defaultPrevented) dispatch(ui.field('width'), 'change');
+  ui.lock().click();
+  dispatch(ui.field('width'), 'change');
+  const after = ui.heroSize();
+  closeTo(after[0], width * 2, 'width');
+  closeTo(after[1], height * 2, 'height follows');
+  closeTo(after[2], depth * 2, 'depth follows');
+});
+
+test('a comma decimal is a number, and a size that would show 0 shows its digits', testContext => {
+  const ui = mount(testContext, recipeOf([PLANK]));
+  ui.type('width', '12,5 mm');
+  closeTo(ui.heroSize()[0], 0.0125, 'width');
+  ui.type('height', '0,4 mm');
+  closeTo(ui.heroSize()[1], 0.0004, 'height');
+  assert.equal(ui.field('height').value, '0.0004');
+  assert.equal(ui.problem().hidden, true);
+  ui.type('depth', '1,2,3');
+  assert.match(ui.problem().textContent, /Depth must be a length/u);
+});
+
+test('a size outside 1 micrometre to 1000 km is refused with the range in the display unit', testContext => {
+  const ui = mount(testContext, recipeOf([PLANK]), { preferences: { lengthUnit: 'mm' } });
+  const before = JSON.stringify(ui.controller.exportRecipe());
+  ui.type('width', '0.0005');
+  assert.match(ui.problem().textContent, /Width must be from 0\.001 to 1000000000 mm\./u);
+  ui.type('width', '2000000 m');
+  assert.match(ui.problem().textContent, /from 0\.001 to 1000000000 mm/u);
+  assert.equal(JSON.stringify(ui.controller.exportRecipe()), before);
+});
+
+test('the row says which axes it measures and every field keeps its own name', testContext => {
+  const ui = mount(testContext, recipeOf([PLANK]));
+  assert.match(ui.section().title, /Size along the object's own X, Y and Z/u);
+  const names = ['width', 'height', 'depth'].map(axis => ui.field(axis).getAttribute('aria-label'));
+  assert.deepEqual(names, ['Object width', 'Object height', 'Object depth']);
 });
 
 test('a node with relations is refused in plain words and stays as it was', testContext => {
@@ -128,7 +198,7 @@ test('a node with relations is refused in plain words and stays as it was', test
   const before = JSON.stringify(ui.controller.exportRecipe());
   const shown = ui.field('width').value;
   ui.type('width', '3');
-  assert.match(ui.status(), /relations/u);
+  assert.match(ui.problem().textContent, /relations/u);
   assert.equal(JSON.stringify(ui.controller.exportRecipe()), before);
   assert.equal(ui.field('width').value, shown);
 });
