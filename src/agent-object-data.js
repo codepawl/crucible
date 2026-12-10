@@ -1,7 +1,6 @@
 import { invalidField } from './field-error.js';
 import { readNodeIds } from './agent-align.js';
-import { solveRelations } from './agent-relations.js';
-import { taggedFacePositions } from './agent-mesh-engine.js';
+import { requireRelationSolver, requireTaggedFaceReader } from './object-data-hooks.js';
 
 // The make-single-user, link-data and apply-transform-visual scene operators (#3895).
 // Data is shared by ID: several nodes may name one geometry or one material. make-single-user gives a node its own copy so editing
@@ -230,7 +229,7 @@ function boundsOfNode(context, node, worldMatrix, region) {
     throw invalidField('apply-transform-visual.nodes', node.id, `a node whose relations can be measured, but "${node.id}" or a node it relates to has no geometry; relate parts, not groups`);
   }
   const geometry = context.sourceGeometry(node.geometry);
-  const source = region === undefined ? geometry : taggedFacePositions(geometry, region);
+  const source = region === undefined ? geometry : requireTaggedFaceReader()(geometry, region);
   const min = [Infinity, Infinity, Infinity];
   const max = [-Infinity, -Infinity, -Infinity];
   for (let offset = 0; offset < source.positions.length; offset += 3) {
@@ -259,7 +258,7 @@ function applyTransformVisual(recipe, fields, context) {
   if (typeof context.sourceGeometry !== 'function') {
     throw new TypeError('apply-transform-visual needs the generated geometry; run it through scene_apply.');
   }
-  const solved = new Map(solveRelations(recipe.nodes.map(withDefaults), (node, matrix, region) => boundsOfNode(context, node, matrix, region)).map(node => [node.id, node]));
+  const solved = new Map(requireRelationSolver()(recipe.nodes.map(withDefaults), (node, matrix, region) => boundsOfNode(context, node, matrix, region)).map(node => [node.id, node]));
   for (const id of related) {
     const node = recipeNodes.get(id);
     node.translation = [...solved.get(id).translation];

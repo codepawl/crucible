@@ -1,1 +1,1 @@
-- scene:agent-scene+lazy: the three object data operators (about 3.3 KB gzip) load only when a scene_apply operation names an operator; the core entries do not grow.
+- scene:agent-scene+lazy: the three object data operators (about 3.0 KB gzip) load only when a scene_apply operation names an operator; the core entries do not grow.
