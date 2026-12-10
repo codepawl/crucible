@@ -198,7 +198,7 @@ function skinMesh() {
 
 test('normalize makes every nonzero vertex sum to 1 and reports the zero ones', () => {
   const mesh = skinMesh();
-  const result = normalizeWeights(mesh);
+  const result = normalizeWeights(mesh, { groups: ['a', 'b', 'c'] });
   for (let vertex = 0; vertex < mesh.vertexCount; vertex++) {
     const total = ['a', 'b', 'c'].reduce((acc, name) => acc + result.weights[name][vertex], 0);
     if (vertex === 2 || vertex === 3 || vertex >= 7) assert.equal(total, 0);
@@ -210,11 +210,12 @@ test('normalize makes every nonzero vertex sum to 1 and reports the zero ones', 
 
 test('normalize keeps locked groups and scales the rest; overflow is reported', () => {
   const mesh = torus(4, 3, {
-    root: () => [0.4, 0.4, 1.5, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    root: () => [0.4, 0.4, 0.8, 0, 0, 0, 0, 0, 0, 0, 0, 0],
     a: () => [0.3, 0.1, 0.5, 0, 0, 0, 0, 0, 0, 0, 0, 0],
     b: () => [0.1, 0.1, 0.5, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    pin: () => [0, 0, 0.6, 0, 0, 0, 0, 0, 0, 0, 0, 0],
   });
-  const result = normalizeWeights(mesh, { lockedGroups: ['root'] });
+  const result = normalizeWeights(mesh, { groups: ['root', 'a', 'b', 'pin'], lockedGroups: ['root', 'pin'] });
   assert.ok(Math.abs(result.weights.root[0] - 0.4) < 1e-7);
   assert.ok(Math.abs(result.weights.root[0] + result.weights.a[0] + result.weights.b[0] - 1) < 1e-6);
   assert.ok(Math.abs(result.weights.a[0] / result.weights.b[0] - 3) < 1e-4);
@@ -230,11 +231,11 @@ test('normalize limits influences and drops tiny values', () => {
     c: () => [0.15, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
     d: () => [0.05, 1e-9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
   });
-  const limited = normalizeWeights(mesh, { maxInfluences: 2 });
+  const limited = normalizeWeights(mesh, { groups: ['a', 'b', 'c', 'd'], maxInfluences: 2 });
   assert.equal(limited.weights.c[0], 0);
   assert.equal(limited.weights.d[0], 0);
   assert.ok(Math.abs(limited.weights.a[0] - 0.625) < 1e-6);
-  const loose = normalizeWeights(mesh, { epsilon: 0.1 });
+  const loose = normalizeWeights(mesh, { groups: ['a', 'b', 'c', 'd'], epsilon: 0.1 });
   assert.equal(loose.weights.d[0], 0);
   assert.equal(loose.summary.problems.zero.vertices.includes(1), true);
 });
@@ -244,11 +245,11 @@ test('autoNormalize runs after an edit and locks the gradient group', () => {
     a: () => new Float32Array(12).fill(0.5),
     b: () => new Float32Array(12).fill(0.5),
   });
-  const result = gradientWeights(mesh, { group: 'a', from: [-3, 0, 0], to: [3, 0, 0], fromValue: 0, toValue: 1, autoNormalize: true });
+  const result = gradientWeights(mesh, { group: 'a', from: [-3, 0, 0], to: [3, 0, 0], fromValue: 0, toValue: 1, autoNormalize: { groups: ['a', 'b'] } });
   for (let vertex = 0; vertex < mesh.vertexCount; vertex++) {
     assert.ok(Math.abs(result.weights.a[vertex] + result.weights.b[vertex] - 1) < 1e-6);
   }
-  const blurred = blurWeights(mesh, { groups: ['a'], autoNormalize: { maxInfluences: 1 } });
+  const blurred = blurWeights(mesh, { groups: ['a'], autoNormalize: { groups: ['a', 'b'], maxInfluences: 1 } });
   assert.ok(blurred.summary.normalize);
 });
 
@@ -260,7 +261,7 @@ test('every tool is deterministic and leaves its input alone', () => {
     () => averageWeights(mesh, { group: 'a.L', selection: [0, 1, 2] }),
     () => gradientWeights(mesh, { group: 'a.L', from: [0, 0, 0], to: [3, 0, 0], falloff: 'smooth' }),
     () => mirrorWeights(mesh),
-    () => normalizeWeights(mesh, { maxInfluences: 1 }),
+    () => normalizeWeights(mesh, { groups: ['a.L', 'a.R'], maxInfluences: 1 }),
   ];
   for (const run of runs) {
     const first = run();
@@ -291,8 +292,8 @@ test('errors say what to pass', () => {
   assert.throws(() => mirrorWeights(mesh, { axis: 'w' }), /axis must be one of x, y, z/);
   assert.throws(() => mirrorWeights(mesh, { direction: 'left' }), /direction must be/);
   assert.throws(() => mirrorWeights(mesh, { tolerance: 5 }), /tolerance must be a number from 0.000001 to 1/);
-  assert.throws(() => normalizeWeights(mesh, { lockedGroups: ['zzz'] }), /unknown locked group zzz/);
-  assert.throws(() => normalizeWeights(mesh, { maxInfluences: 0 }), /maxInfluences must be/);
+  assert.throws(() => normalizeWeights(mesh, { groups: ['a'], lockedGroups: ['zzz'] }), /unknown locked group zzz/);
+  assert.throws(() => normalizeWeights(mesh, { groups: ['a'], maxInfluences: 0 }), /maxInfluences must be/);
 });
 
 test('counts are bounded', () => {
@@ -303,4 +304,90 @@ test('counts are bounded', () => {
   const big = torus(100, 100, manyGroups(32));
   assert.throws(() => blurWeights(big, { groups: names(32), iterations: 100 }), /too much work/);
   assert.throws(() => gradientWeights(mesh, { group: 'fresh', from: [0, 0, 0], to: [1, 0, 0] }), /at most 32/);
+});
+
+function withOthers() {
+  return torus(8, 6, {
+    'arm.L': positions => Array.from({ length: positions.length / 3 }, (_, v) => (v % 3) / 4),
+    'arm.R': positions => Array.from({ length: positions.length / 3 }, (_, v) => ((v + 1) % 3) / 4),
+    mask: positions => new Float32Array(positions.length / 3).fill(0.9),
+    density: positions => new Float32Array(positions.length / 3).fill(0.5),
+  });
+}
+
+function sameBytes(left, right) {
+  return Buffer.compare(Buffer.from(left.buffer, left.byteOffset, left.byteLength), Buffer.from(right.buffer, right.byteOffset, right.byteLength)) === 0;
+}
+
+test('autoNormalize and normalizeWeights never touch groups outside the skin list', () => {
+  const mesh = withOthers();
+  const auto = { groups: ['arm.L', 'arm.R'] };
+  const results = [
+    blurWeights(mesh, { group: 'arm.L', iterations: 2, autoNormalize: auto }),
+    averageWeights(mesh, { group: 'arm.L', selection: [0, 1, 2, 3], autoNormalize: auto }),
+    gradientWeights(mesh, { group: 'arm.L', from: [-2, 0, 0], to: [2, 0, 0], autoNormalize: auto }),
+    mirrorWeights(mesh, { groups: ['arm.L', 'arm.R'], autoNormalize: auto }),
+    normalizeWeights(mesh, { groups: ['arm.L', 'arm.R'] }),
+    blurWeights(mesh, { group: 'arm.L', autoNormalize: { bones: ['arm.L', 'arm.R', 'unknown'] } }),
+  ];
+  for (const result of results) {
+    for (const name of ['mask', 'density']) {
+      assert.ok(sameBytes(vertexGroupWeights(result.mesh, name), vertexGroupWeights(mesh, name)), `${name} changed`);
+      assert.equal(result.weights[name], undefined);
+    }
+  }
+  const blurred = results[0].mesh;
+  for (let vertex = 0; vertex < mesh.vertexCount; vertex++) {
+    const total = vertexGroupWeights(blurred, 'arm.L')[vertex] + vertexGroupWeights(blurred, 'arm.R')[vertex];
+    if (total > 0) assert.ok(Math.abs(total - 1) < 1e-6);
+  }
+});
+
+test('normalising without naming the skin groups is refused', () => {
+  const mesh = withOthers();
+  assert.throws(() => normalizeWeights(mesh), /pass groups \(the names of the skin weight groups.*or bones/);
+  assert.throws(() => blurWeights(mesh, { group: 'arm.L', autoNormalize: true }), /autoNormalize: true cannot tell skin groups from masks. Pass autoNormalize: \{ groups/);
+  assert.throws(() => blurWeights(mesh, { group: 'arm.L', autoNormalize: {} }), /autoNormalize: pass groups/);
+  assert.throws(() => blurWeights(mesh, { group: 'arm.L', autoNormalize: { groups: ['arm.R'] } }), /must include every group the edit changes; arm.L is missing/);
+  assert.throws(() => normalizeWeights(mesh, { bones: ['spine'] }), /none of the bones \["spine"\] has a vertex group/);
+});
+
+test('non-finite numbers are named in errors', () => {
+  const mesh = torus(4, 3, { a: spike });
+  assert.throws(() => blurWeights(mesh, { group: 'a', strength: NaN }), /got NaN/);
+  assert.throws(() => blurWeights(mesh, { group: 'a', iterations: Infinity }), /got Infinity/);
+});
+
+test('a locked weight outside 0 to 1 is an input error naming group and vertex', () => {
+  const mesh = torus(4, 3, {
+    root: () => [0, 0, -0.3, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    a: () => new Float32Array(12).fill(0.5),
+  });
+  assert.throws(() => normalizeWeights(mesh, { groups: ['root', 'a'], lockedGroups: ['root'] }), /locked group root holds weight -0.3\d* at vertex 2/);
+  assert.doesNotThrow(() => normalizeWeights(mesh, { groups: ['root', 'a'], lockedGroups: ['root'], selection: [0, 1] }));
+});
+
+test('mirror refuses a tolerance past 10 percent of the mesh size', () => {
+  const mesh = torus(8, 6, { 'arm.L': spike });
+  assert.throws(() => mirrorWeights(mesh, { tolerance: 0.9 }), /more than 10 percent of the mesh size.*Pass at most 0\.\d+/);
+});
+
+test('mirror gives a centre vertex the mean of different left and right weights', () => {
+  const mesh = torus(8, 6, {
+    'arm.L': positions => Array.from({ length: positions.length / 3 }, (_, v) => 0.1 + 0.01 * (v % 7)),
+    'arm.R': positions => Array.from({ length: positions.length / 3 }, (_, v) => 0.6 - 0.02 * (v % 5)),
+  });
+  const result = mirrorWeights(mesh);
+  const leftBefore = vertexGroupWeights(mesh, 'arm.L');
+  const rightBefore = vertexGroupWeights(mesh, 'arm.R');
+  let centre = 0;
+  for (let vertex = 0; vertex < mesh.vertexCount; vertex++) {
+    if (Math.abs(mesh.positions[vertex * 3]) > 1e-4) continue;
+    centre++;
+    const mean = (leftBefore[vertex] + rightBefore[vertex]) / 2;
+    assert.ok(Math.abs(result.weights['arm.L'][vertex] - mean) < 1e-6);
+    assert.ok(Math.abs(result.weights['arm.R'][vertex] - mean) < 1e-6);
+    assert.notEqual(leftBefore[vertex], rightBefore[vertex]);
+  }
+  assert.ok(centre > 0);
 });

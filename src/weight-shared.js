@@ -15,6 +15,37 @@ export function toolError(tool, message) {
   return new TypeError(`${tool}: ${message}`);
 }
 
+/** A value as an error message shows it: NaN and Infinity by name (JSON would print null), strings and lists as JSON. */
+export function describeValue(value) {
+  if (typeof value === 'number' && !Number.isFinite(value)) return String(value);
+  if (value === undefined) return 'nothing';
+  return JSON.stringify(value);
+}
+
+/**
+ * The groups a normalise may touch, and only those: an explicit `groups` list, or `bones` (the bone names; each group named
+ * after a bone is a skin group). Nothing is guessed from the other groups of the mesh, which can hold masks and densities.
+ */
+export function readSkinGroups(tool, mesh, { groups, bones }, where = '') {
+  if (groups === undefined && bones === undefined) {
+    throw toolError(tool, `${where}pass groups (the names of the skin weight groups, such as ["hips", "spine"]) or bones (the bone names, whose groups are the skin groups). Other groups, such as masks, are never normalised.`);
+  }
+  if (groups !== undefined) return readGroups(tool, mesh, { groups }, { required: true });
+  if (!Array.isArray(bones) || bones.some(name => typeof name !== 'string' || name === '')) {
+    throw toolError(tool, `${where}bones must be a list of bone names such as ["hips", "spine"]; got ${describeValue(bones)}.`);
+  }
+  const known = new Set(vertexGroupNames(mesh));
+  const names = [...new Set(bones)].filter(name => known.has(name));
+  if (names.length === 0) throw toolError(tool, `${where}none of the bones ${describeValue(bones)} has a vertex group of its name. Known groups: ${[...known].join(', ') || 'none'}.`);
+  return readGroups(tool, mesh, { groups: names }, { required: true });
+}
+
+export function pointValues(welded, column) {
+  const values = new Float64Array(welded.pointCount);
+  for (let point = 0; point < welded.pointCount; point++) values[point] = column[welded.members[welded.memberOffsets[point]]];
+  return values;
+}
+
 export function requireMesh(tool, mesh) {
   if (!mesh || !(mesh.positions instanceof Float32Array) || !mesh.attributes?.point) {
     throw toolError(tool, 'pass a mesh made by createMeshData as the first argument.');
@@ -33,7 +64,7 @@ export function readBoundedNumber(tool, name, value, { minimum, maximum, integer
   const given = value === undefined ? fallback : value;
   const valid = Number.isFinite(given) && given >= minimum && given <= maximum && (!integer || Number.isInteger(given));
   if (!valid) {
-    throw toolError(tool, `${name} must be ${integer ? 'a whole number' : 'a number'} from ${minimum} to ${maximum}; got ${JSON.stringify(value)}.`);
+    throw toolError(tool, `${name} must be ${integer ? 'a whole number' : 'a number'} from ${minimum} to ${maximum}; got ${describeValue(value)}.`);
   }
   return given;
 }
@@ -47,7 +78,7 @@ export function readGroups(tool, mesh, { group, groups }, { required, fallbackAl
     names = vertexGroupNames(mesh);
   }
   if (!Array.isArray(names) || names.some(name => typeof name !== 'string' || name === '')) {
-    throw toolError(tool, `groups must be a list of group names such as ["arm.L", "arm.R"]; got ${JSON.stringify(names)}.`);
+    throw toolError(tool, `groups must be a list of group names such as ["arm.L", "arm.R"]; got ${describeValue(names)}.`);
   }
   if (new Set(names).size !== names.length) throw toolError(tool, `groups lists a name twice: ${JSON.stringify(names)}. List each group once.`);
   if (names.length > MAX_VERTEX_GROUPS) throw toolError(tool, `at most ${MAX_VERTEX_GROUPS} groups at a time; got ${names.length}.`);
@@ -67,7 +98,7 @@ export function readSelection(tool, mesh, selection) {
   } else if (Array.isArray(selection)) {
     for (const vertex of selection) {
       if (!Number.isInteger(vertex) || vertex < 0 || vertex >= mesh.vertexCount) {
-        throw toolError(tool, `selection lists vertex ${JSON.stringify(vertex)}, but the mesh has vertices 0 to ${mesh.vertexCount - 1}. Pass whole numbers in that range.`);
+        throw toolError(tool, `selection lists vertex ${describeValue(vertex)}, but the mesh has vertices 0 to ${mesh.vertexCount - 1}. Pass whole numbers in that range.`);
       }
       flags[vertex] = 1;
     }

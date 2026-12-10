@@ -37,4 +37,7 @@ export { cornerFaces, cornerCycles, edgeCornerTable, faceParts } from './mesh-to
 export { triangulateFaces, splitSharpEdges } from './mesh-restructure.js';
 export { runModifierEdit, normalizeModifierEdit, SIMPLE_DEFORM_MODES, MAX_SMOOTH_ITERATIONS } from './mesh-modifiers.js';
 export { markEdges, slideElements, ripElements, spinGeometry, connectVertices } from './mesh-hard-surface.js';
-export { blurWeights, averageWeights, gradientWeights, mirrorWeights, normalizeWeights } from './weight-tools.js';
+/** Loads blurWeights, averageWeights, gradientWeights, mirrorWeights and normalizeWeights on first use, so the entry stays small. */
+export function loadWeightTools() {
+  return import('./weight-tools.js');
+}

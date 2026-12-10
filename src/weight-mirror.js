@@ -2,8 +2,21 @@ import { vertexGroupNames } from './mesh-data.js';
 import { MAX_VERTEX_GROUPS } from './mesh-attribute-edits.js';
 import { mirrorBoneName } from './mirror-names.js';
 import {
-  boundedList, finishEdit, groupColumns, readBoundedNumber, readGroups, requireMesh, requireOptions, toolError,
+  boundedList, describeValue, groupColumns, readBoundedNumber, readGroups, requireMesh, requireOptions, toolError,
 } from './weight-shared.js';
+import { finishWithNormalize, prepareAutoNormalize } from './weight-normalize.js';
+
+const MAX_TOLERANCE_SHARE = 0.1;
+
+function boundsDiagonal(positions) {
+  const low = [Infinity, Infinity, Infinity];
+  const high = [-Infinity, -Infinity, -Infinity];
+  for (let index = 0; index < positions.length; index++) {
+    low[index % 3] = Math.min(low[index % 3], positions[index]);
+    high[index % 3] = Math.max(high[index % 3], positions[index]);
+  }
+  return Math.hypot(high[0] - low[0], high[1] - low[1], high[2] - low[2]);
+}
 
 // mirrorWeights: copies the weights of one side of a mesh to the other across a plane, swapping the names of paired groups
 // by the left/right convention the rig tools already use (mirror-names.js: leftArm/rightArm, Left/Right prefixes, .L/.R, _L/_R).
@@ -68,19 +81,24 @@ function groupClosure(names) {
 export function mirrorWeights(mesh, options = {}) {
   const tool = 'mirrorWeights';
   requireMesh(tool, mesh);
-  requireOptions(tool, options, ['axis', 'direction', 'at', 'tolerance', 'groups']);
+  requireOptions(tool, options, ['axis', 'direction', 'at', 'tolerance', 'groups', 'autoNormalize']);
   const axisName = options.axis ?? 'x';
-  if (!(axisName in AXES)) throw toolError(tool, `axis must be one of ${Object.keys(AXES).join(', ')}; got ${JSON.stringify(options.axis)}.`);
+  if (!(axisName in AXES)) throw toolError(tool, `axis must be one of ${Object.keys(AXES).join(', ')}; got ${describeValue(options.axis)}.`);
   const direction = options.direction ?? '+to-';
-  if (!DIRECTIONS.includes(direction)) throw toolError(tool, `direction must be "+to-" (copy the positive side to the negative) or "-to+"; got ${JSON.stringify(options.direction)}.`);
+  if (!DIRECTIONS.includes(direction)) throw toolError(tool, `direction must be "+to-" (copy the positive side to the negative) or "-to+"; got ${describeValue(options.direction)}.`);
   const at = readBoundedNumber(tool, 'at', options.at, { minimum: -1e6, maximum: 1e6, fallback: 0 });
   const tolerance = readBoundedNumber(tool, 'tolerance', options.tolerance, { minimum: 1e-6, maximum: 1, fallback: 1e-4 });
+  const largest = MAX_TOLERANCE_SHARE * boundsDiagonal(mesh.positions);
+  if (tolerance > largest) {
+    throw toolError(tool, `tolerance ${tolerance} is more than ${MAX_TOLERANCE_SHARE * 100} percent of the mesh size, which would match unrelated vertices and be slow. Pass at most ${largest}.`);
+  }
   const listed = readGroups(tool, mesh, { groups: options.groups }, { required: false, fallbackAll: true });
   if (listed.length === 0) throw toolError(tool, 'the mesh has no vertex groups to mirror. Paint or compute some weights first.');
   const names = groupClosure(listed);
   if (names.length > MAX_VERTEX_GROUPS || new Set([...vertexGroupNames(mesh), ...names]).size > MAX_VERTEX_GROUPS) {
     throw toolError(tool, `mirroring would need more than ${MAX_VERTEX_GROUPS} vertex groups once the missing partner groups are added. Pass fewer groups.`);
   }
+  const auto = prepareAutoNormalize(tool, mesh, options.autoNormalize, names);
   const axis = AXES[axisName];
   const sign = direction === '+to-' ? 1 : -1;
   const existing = new Set(vertexGroupNames(mesh));
@@ -111,5 +129,15 @@ export function mirrorWeights(mesh, options = {}) {
     }
   }
   const baseline = new Map(names.map(name => [name, source(name)]));
-  return finishEdit(tool, mesh, baseline, columns, { unpaired: boundedList(unpaired), direction, axis: axisName });
+  const extra = { unpaired: boundedList(unpaired), direction, axis: axisName };
+  return finishWithNormalize(tool, mesh, baseline, columns, extra, changedVertices(mesh, baseline, columns), auto);
+}
+
+function changedVertices(mesh, baseline, columns) {
+  const flags = new Uint8Array(mesh.vertexCount);
+  for (const [name, column] of columns) {
+    const original = baseline.get(name);
+    for (let vertex = 0; vertex < mesh.vertexCount; vertex++) if (column[vertex] !== original[vertex]) flags[vertex] = 1;
+  }
+  return flags.includes(1) ? flags : null;
 }

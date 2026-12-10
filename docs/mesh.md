@@ -785,15 +785,17 @@ A recipe `mesh` geometry can draw several materials. Name the slots in `slots` (
 
 ## Clean up skin weights
 
-After weights are painted or computed, five functions smooth them, even them out, ramp them, copy one side to the other and make every vertex sum to 1. Each takes a mesh whose vertex groups are the weights and returns `{ mesh, weights, summary }`: a new mesh, the edited groups as `Float32Array` by name, and `{ changedVertices, maxChange }`. The mesh you pass in is never changed, and the same input gives the same bytes.
+`loadWeightTools()` loads the five functions on first use, so the mesh entry stays small. After weights are painted or computed, five functions smooth them, even them out, ramp them, copy one side to the other and make every vertex sum to 1. Each takes a mesh whose vertex groups are the weights and returns `{ mesh, weights, summary }`: a new mesh, the edited groups as `Float32Array` by name, and `{ changedVertices, maxChange }`. The mesh you pass in is never changed, and the same input gives the same bytes.
 
 ```js
-import { blurWeights, averageWeights, gradientWeights, mirrorWeights, normalizeWeights } from 'crucible/addons/mesh';
+import { loadWeightTools } from 'crucible/addons/mesh';
+
+const { blurWeights, gradientWeights, mirrorWeights, normalizeWeights } = await loadWeightTools();
 
 const smooth = blurWeights(mesh, { group: 'upperArm.L', iterations: 8, strength: 0.5, selection: { tag: 'shoulder' } });
 const ramp = gradientWeights(mesh, { group: 'spine', from: [0, 0.9, 0], to: [0, 1.4, 0], fromValue: 1, toValue: 0, falloff: 'smooth' });
 const both = mirrorWeights(smooth.mesh, { axis: 'x', direction: '+to-' });
-const clean = normalizeWeights(both.mesh, { maxInfluences: 4, lockedGroups: ['root'] });
+const clean = normalizeWeights(both.mesh, { groups: skinGroups, maxInfluences: 4, lockedGroups: ['root'] });
 ```
 
 - `selection` is a list of vertex indices, a `Uint8Array` with one flag per vertex or a face rule as `vertex_group` takes. Leave it out for every vertex. A selection that holds nothing is refused.
@@ -802,8 +804,9 @@ const clean = normalizeWeights(both.mesh, { maxInfluences: 4, lockedGroups: ['ro
 - `averageWeights({ group | groups, selection })`: the selection gets the mean of the selected values, per group.
 - `gradientWeights({ group, from, to, fromValue = 1, toValue = 0, falloff, selection })`: each vertex is projected on the segment from `from` to `to` in object space and clamped to it; `falloff` is `linear` or `smooth` (ease in and out). The group is created when it is new.
 - `mirrorWeights({ axis = 'x', direction = '+to-', at = 0, tolerance = 0.0001, groups })`: `+to-` copies the positive side onto the negative, `-to+` the other way. Partners are found by position within `tolerance`. Paired group names swap by the rule the rig tools use (`leftArm` and `rightArm`, `Left` and `Right` prefixes, `.L` and `.R`, `_L` and `_R`); a partner group the mesh lacks is made. Vertices on the plane get the mean of the two sides of each pair. Vertices with no partner are left as they are and listed in `summary.unpaired` (`count` and the first 16 indices). Finding partners by mesh topology when the halves differ in position is not built.
-- `normalizeWeights({ groups, lockedGroups, maxInfluences, epsilon = 0.000001, selection })`: values under `epsilon` become 0, only the `maxInfluences` largest stay (locked groups always stay and use slots), and the unlocked groups scale so the vertex sums to 1. Locked groups keep their value. A vertex is left as it was and listed, not invented, in `summary.problems`: `zero` (all weights 0), `lockedOverflow` (locked groups already sum past 1) and `lockedShort` (locked groups sum below 1 and nothing unlocked can fill the rest). Weights are stored as float32, so a vertex sums to 1 within about 1e-6.
-- `autoNormalize: true` (or `{ lockedGroups, maxInfluences, epsilon }`) on the other four runs `normalizeWeights` over every group of the mesh on the edited vertices afterwards; `gradientWeights` locks its own group so the others make room.
+- `normalizeWeights({ groups | bones, lockedGroups, maxInfluences, epsilon = 0.000001, selection })`: `groups` names the skin groups, or `bones` the bone names whose groups are the skin groups. With neither it refuses, because masks and densities on the same mesh must never be rescaled; groups outside the list are never read into a sum and never written. Values under `epsilon` become 0, only the `maxInfluences` largest stay (locked groups always stay and use slots), and the unlocked groups scale so the vertex sums to 1. Locked groups keep their value and must hold 0 to 1 on the selected vertices, otherwise the call throws naming the group and vertex. A vertex is left as it was and listed, not invented, in `summary.problems`: `zero` (all weights 0), `lockedOverflow` (locked groups already sum past 1) and `lockedShort` (locked groups sum below 1 and nothing unlocked can fill the rest). Weights are stored as float32, so a vertex sums to 1 within about 1e-6.
+- `autoNormalize: { groups | bones, lockedGroups, maxInfluences, epsilon }` on the other four runs `normalizeWeights` on the vertices the edit changed. `autoNormalize: true` is refused with a message to pass `groups` or `bones`. The skin list must include every group the edit changes; `gradientWeights` locks its own group so the others make room. Masks and densities stay byte for byte as they were.
+- Mirror refuses a `tolerance` above 10 percent of the mesh's bounding diagonal and says the largest it accepts. Errors name non-finite numbers (`got NaN`).
 
 Counts are bounded: at most 32 groups, 100 blur iterations, and a blur whose iterations times edges times groups pass 50 million is refused with a message saying what to lower.
 
