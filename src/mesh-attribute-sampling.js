@@ -1,5 +1,4 @@
-import { DOMAINS } from './mesh-data.js';
-import { MAX_ATTRIBUTE_ELEMENTS, getAttribute, removeAttribute, setAttribute, sourceLists } from './mesh-attributes.js';
+import { attributeTools, isRotationData, markRotationData } from './mesh-attribute-tools.js';
 import { buildPointTree } from './point-kd-tree.js';
 import { requireWholeSeed, seededRandom } from './seeded-random.js';
 
@@ -15,8 +14,31 @@ const IDENTITY_ROTATION = Object.freeze([0, 0, 0, 1]);
 const MINIMUM_LENGTH = 1e-12;
 const INT_RANGE = 2 ** 31;
 
+function getAttribute(...args) {
+  return attributeTools().getAttribute(...args);
+}
+
+function removeAttribute(...args) {
+  return attributeTools().removeAttribute(...args);
+}
+
+function sourceLists(...args) {
+  return attributeTools().sourceLists(...args);
+}
+
+function setAttribute(...args) {
+  return attributeTools().setAttribute(...args);
+}
+
+function setRotationData(mesh, { name, domain, values }) {
+  const stored = setAttribute(mesh, { name, domain, type: 'color', values });
+  markRotationData(getAttribute(stored, name, domain).data);
+  return stored;
+}
+
 function requireDomain(domain, label) {
-  if (!DOMAINS.includes(domain)) throw new TypeError(`${label} must be one of ${DOMAINS.join(', ')}; got ${JSON.stringify(domain)}.`);
+  const { DOMAINS } = attributeTools();
+  if (!DOMAINS.includes(domain)) throw new TypeError(`${label} must be one of ${attributeTools().DOMAINS.join(', ')}; got ${JSON.stringify(domain)}.`);
   return domain;
 }
 
@@ -29,7 +51,8 @@ function domainCount(mesh, domain) {
 
 function requireRoom(mesh, domain, label) {
   const count = domainCount(mesh, domain);
-  if (count > MAX_ATTRIBUTE_ELEMENTS) throw new RangeError(`${label}: a ${domain} domain of ${count} elements is over the limit of ${MAX_ATTRIBUTE_ELEMENTS}; split the mesh first.`);
+  const limit = attributeTools().MAX_ATTRIBUTE_ELEMENTS;
+  if (count > limit) throw new RangeError(`${label}: a ${domain} domain of ${count} elements is over the limit of ${limit}; split the mesh first.`);
   return count;
 }
 
@@ -167,7 +190,7 @@ export function setRotationAttribute(mesh, { name, domain, values, eulers, value
       data.set(normalizeQuaternion(values[element * 4], values[element * 4 + 1], values[element * 4 + 2], values[element * 4 + 3], `rotation ${element} of ${name}`), element * 4);
     }
   }
-  return setAttribute(mesh, { name, domain, type: 'color', values: data });
+  return setRotationData(mesh, { name, domain, values: data });
 }
 
 function blendedRotation(rows, sources) {
@@ -198,7 +221,7 @@ export function convertRotationAttribute(mesh, name, { domain, from }) {
   const moved = new Float32Array(lists.length * 4);
   for (let target = 0; target < lists.length; target++) moved.set(blendedRotation(source.data, lists[target]), target * 4);
   const without = removeAttribute(mesh, name, source.domain);
-  return setAttribute(without, { name, domain, type: 'color', values: moved });
+  return setRotationData(without, { name, domain, values: moved });
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -266,7 +289,9 @@ export function sampleNearest(targetMesh, sourceMesh, { attribute, domain, as, s
     const nearest = tree.nearest(queries[element * 3], queries[element * 3 + 1], queries[element * 3 + 2]);
     values.set(source.data.subarray(nearest * size, (nearest + 1) * size), element * size);
   }
-  return setAttribute(targetMesh, { name: as ?? attribute, domain, type: source.type, values });
+  const target = as ?? attribute;
+  if (isRotationData(source.data)) return setRotationData(targetMesh, { name: target, domain, values });
+  return setAttribute(targetMesh, { name: target, domain, type: source.type, values });
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -340,5 +365,6 @@ export function randomAttribute(mesh, { name, domain, type, min, max, seed = 0, 
       else values[element * size + channel] = low[channel] + unit * (high[channel] - low[channel]);
     }
   }
-  return setAttribute(mesh, { name, domain, type: type === 'rotation' ? 'color' : type, values });
+  if (type === 'rotation') return setRotationData(mesh, { name, domain, values });
+  return setAttribute(mesh, { name, domain, type, values });
 }

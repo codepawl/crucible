@@ -543,6 +543,8 @@ These are library functions of `src/mesh-attribute-sampling.js`, loaded on first
   and `seed` alone, so the same seed gives the same bytes and adding another attribute, or changing the other domains, never
   changes it.
 
+`convertAttribute` refuses a rotation (it would average it as a colour) and points to `convertRotationAttribute`; the mark is kept on the data array, so an edit that rebuilds the array turns it back into a plain colour. The module reaches the attribute functions through `src/mesh-attribute-tools.js`, so load `src/mesh.js` before calling it.
+
 A mesh that never calls these functions keeps its bytes.
 
 Uses:

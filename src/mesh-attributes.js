@@ -1,5 +1,6 @@
 import { DOMAINS, GROUP_PREFIX, TAG_PREFIX, VECTOR_PREFIX, createMeshData } from './mesh-data.js';
 import { NAMED_ATTRIBUTE_PREFIX, isValidAttributeName, registerAttributeReader } from './mesh-named-attributes.js';
+import { isRotationData, registerAttributeTools } from './mesh-attribute-tools.js';
 import { MAX_FIELD_ELEMENTS, evaluateField, meshFieldContext } from './mesh-fields.js';
 
 // Mesh data on points, edges, faces and corners, with six value types (#3885). Storage is the existing one: every
@@ -321,6 +322,7 @@ function requireConvertible(entry, name) {
 export function convertAttribute(mesh, name, { domain, type, from, threshold = 0.5 } = {}) {
   const source = getAttribute(mesh, name, from);
   requireConvertible(source, name);
+  if (isRotationData(source.data)) throw new RangeError(`${name} is a rotation; convertAttribute would average it as a colour. Use convertRotationAttribute(mesh, name, { domain }) from loadAttributeSampling() instead.`);
   const targetDomain = domain === undefined ? source.domain : requireDomain(domain);
   const targetType = type === undefined ? source.type : requireType(type);
   if (typeof threshold !== 'number' || !Number.isFinite(threshold)) throw new TypeError(`threshold must be a finite number, got ${JSON.stringify(threshold)}.`);
@@ -385,6 +387,7 @@ function readForField(mesh, name, width, domain, sourceDomain) {
 }
 
 registerAttributeReader(readForField);
+registerAttributeTools({ DOMAINS, MAX_ATTRIBUTE_ELEMENTS, getAttribute, setAttribute, removeAttribute, sourceLists });
 
 /**
  * Capture a field expression into an attribute of `domain` and `type`: the expression runs over that domain's elements and

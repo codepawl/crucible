@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createMeshData } from '../src/mesh-data.js';
-import { getAttribute, setAttribute } from '../src/mesh-attributes.js';
+import { convertAttribute, getAttribute, setAttribute } from '../src/mesh-attributes.js';
 import { buildPointTree } from '../src/point-kd-tree.js';
 import { loadAttributeSampling } from '../src/mesh.js';
 import {
@@ -231,4 +231,13 @@ test('the module loads on demand from the mesh entry', async () => {
   const loaded = await loadAttributeSampling();
   assert.equal(loaded.sampleNearest, sampleNearest);
   assert.equal(loaded.randomAttribute, randomAttribute);
+});
+
+test('the generic convertAttribute refuses a rotation and names the function that blends it', () => {
+  const spun = randomAttribute(grid(1), { name: 'spin', domain: 'point', type: 'rotation', seed: 2 });
+  assert.throws(() => convertAttribute(spun, 'spin', { domain: 'face' }), /is a rotation.*convertRotationAttribute/);
+  const sampled = sampleNearest(grid(1), spun, { attribute: 'spin', domain: 'face', as: 'copied' });
+  assert.throws(() => convertAttribute(sampled, 'copied', { domain: 'point' }), /convertRotationAttribute/);
+  const colored = randomAttribute(grid(1), { name: 'tint', domain: 'point', type: 'color', seed: 2 });
+  assert.equal(getAttribute(convertAttribute(colored, 'tint', { domain: 'face' }), 'tint').domain, 'face');
 });
