@@ -126,15 +126,49 @@ function checkRotation(id, owner, previous, next) {
   next.rotation = owner.length === 3 ? [...before] : quaternionFromEuler(written);
 }
 
+// What writes a channel besides the node record: motion tracks and drivers name the channel, a constraint by its type.
+// A constraint type that is not listed may write any channel, so it counts for all three.
+const CONSTRAINT_CHANNELS = {
+  copy_location: 'translation', limit_location: 'translation',
+  copy_rotation: 'rotation', limit_rotation: 'rotation', track_to: 'rotation', damped_track: 'rotation', locked_track: 'rotation',
+  copy_scale: 'scale', limit_scale: 'scale',
+};
+
+const writesChannel = (property, channel) => typeof property === 'string' && (property === channel || property.startsWith(`${channel}.`));
+
+function animationWriters(recipe, id, channel) {
+  const motion = recipe.motion ?? {};
+  const tracks = (motion.tracks ?? []).filter(track => track.kind === 'node' && track.id === id && writesChannel(track.property, channel));
+  const drivers = (motion.drivers ?? []).filter(driver => driver.target?.kind === 'node' && driver.target.id === id && writesChannel(driver.target.property, channel));
+  const constraints = (motion.constraints ?? []).filter(constraint => constraint.node === id && (CONSTRAINT_CHANNELS[constraint.type] ?? channel) === channel);
+  return [...tracks, ...drivers, ...constraints].map(entry => JSON.stringify(entry)).sort();
+}
+
+function assertAnimationKept(id, locks, before, after) {
+  for (const channel of CHANNELS) {
+    if (!locks[channel]) continue;
+    if (sameJson(animationWriters(before, id, channel), animationWriters(after, id, channel))) continue;
+    throw new Error(`"${id}" has ${channel} locked on axis ${locks[channel]} by a person, so this call is refused because it would add, change or remove a motion track, driver or constraint that writes its ${channel}, and animation on a channel with a locked axis is refused even along a free axis. Nothing was changed. Animate another channel of the node, or ask a person to change properties.lockedAxes.`);
+  }
+}
+
+function refuseRemoval(id, locks) {
+  const channels = CHANNELS.filter(channel => locks[channel]).join(', ');
+  return new Error(`"${id}" has ${channels} locked by a person, so this call is refused because it would remove it, which changes every locked component. Nothing was changed. Keep the node, or ask a person to change properties.lockedAxes.`);
+}
+
 /**
- * Throws when an agent transaction would change a locked axis of a node, and writes the old numbers back over
- * differences below the tolerance so solver rounding never adds up across calls. Runs after the whole-part lock check.
+ * Throws when an agent transaction would change a locked axis of a node, remove the node, or change the animation that
+ * writes a locked channel; it writes the old numbers back over differences below the tolerance so solver rounding never
+ * adds up across calls. Runs after the whole-part lock check.
  */
-export function assertAxisLocksKept(beforeById, afterById) {
+export function assertAxisLocksKept(beforeById, afterById, before, after) {
   for (const [id, previous] of beforeById) {
     const locks = previous.properties?.[AXIS_LOCK_KEY];
+    if (!locks || CHANNELS.every(channel => !locks[channel])) continue;
     const next = afterById.get(id);
-    if (!locks || !next) continue;
+    if (!next) throw refuseRemoval(id, locks);
+    assertAnimationKept(id, locks, before, after);
     if (locks.translation) checkLinearChannel(id, 'translation', locks.translation, previous, next);
     if (locks.scale) checkLinearChannel(id, 'scale', locks.scale, previous, next);
     if (locks.rotation) checkRotation(id, locks.rotation, previous, next);

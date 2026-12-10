@@ -180,6 +180,79 @@ test('align refuses a move along a locked axis and allows one along a free axis'
   assert.ok(Math.abs(scene.exportRecipe().nodes[1].translation[0]) < 1e-6);
 });
 
+function trackOn(property, value) {
+  const rest = property === 'rotation' ? [0, 0, 0, 1] : [1, 2, 3];
+  return { kind: 'node', id: 'door', property, keyframes: [{ time: 0, value: rest }, { time: 1, value }] };
+}
+
+const motionOf = motion => [{ type: 'set-motion', motion: { duration: 1, ...motion } }];
+
+test('animation that writes a locked channel is refused, and a free channel of the same node can be animated', () => {
+  const scene = sceneWith({ translation: 'x', rotation: 'y', scale: 'z' }, {}, [{ id: 'other' }]);
+  const refusal = /would add, change or remove a motion track, driver or constraint that writes its/;
+  refuses(scene, () => agentApply(scene, motionOf({ tracks: [trackOn('translation', [4, 2, 3])] })), refusal);
+  refuses(scene, () => agentApply(scene, motionOf({ tracks: [trackOn('rotation', [0, QUARTER_TURN, 0, QUARTER_TURN])] })), refusal);
+  refuses(scene, () => agentApply(scene, motionOf({ tracks: [trackOn('scale', [1, 2, 9])] })), refusal);
+  refuses(scene, () => agentApply(scene, motionOf({ drivers: [{ target: { kind: 'node', id: 'door', property: 'translation', component: 'x' }, expression: 1 }] })), refusal);
+  refuses(scene, () => agentApply(scene, motionOf({ constraints: [{ type: 'copy_location', node: 'door', target: 'other' }] })), refusal);
+  refuses(scene, () => agentApply(scene, motionOf({ constraints: [{ type: 'child_of', node: 'door', target: 'other' }] })), refusal);
+  const free = sceneWith({ translation: 'x' });
+  agentApply(free, motionOf({ tracks: [trackOn('rotation', [0, QUARTER_TURN, 0, QUARTER_TURN])] }));
+  assert.equal(free.exportRecipe().motion.tracks.length, 1);
+});
+
+test('a track a person made stays, an agent cannot edit or delete it, and a person can add one', () => {
+  const scene = sceneWith({ translation: 'x' });
+  scene.apply(motionOf({ tracks: [trackOn('translation', [4, 2, 3])] }), { expectedRevision: scene.revision });
+  assert.equal(scene.exportRecipe().motion.tracks.length, 1);
+  agentApply(scene, [{ type: 'set-node', id: 'door', label: 'kept' }]);
+  refuses(scene, () => agentApply(scene, motionOf({ tracks: [trackOn('translation', [8, 2, 3])] })), /motion track, driver or constraint/);
+  refuses(scene, () => agentApply(scene, [{ type: 'set-motion', motion: null }]), /motion track, driver or constraint/);
+});
+
+test('an agent cannot remove a node that has a locked axis', () => {
+  const scene = sceneWith({ scale: 'x' }, {}, [{ id: 'other' }]);
+  refuses(scene, () => agentApply(scene, [{ type: 'remove-node', id: 'door' }]), /"door" has scale locked by a person.*would remove it/s);
+  agentApply(scene, [{ type: 'remove-node', id: 'other' }]);
+  const unlocked = sceneWith({});
+  agentApply(unlocked, [{ type: 'remove-node', id: 'door' }]);
+});
+
+test('distribute refuses a move along a locked axis and allows one along a free axis', () => {
+  const scene = createAgentScene(recipeWith([
+    { id: 'p1', translation: [0, 0, 0] },
+    { id: 'p2', translation: [1, 0, 0], properties: { lockedAxes: { translation: 'x' } } },
+    { id: 'p3', translation: [10, 0, 0] },
+  ]));
+  const distribute = axis => agentApply(scene, [{ type: 'operator', name: 'distribute', nodes: ['p1', 'p2', 'p3'], axis, mode: 'centers' }]);
+  refuses(scene, () => distribute('x'), /"p2" has translation locked on axis x/);
+  distribute('y');
+  assert.equal(scene.exportRecipe().nodes[1].translation[0], 1);
+});
+
+test('apply-transform-visual leaves a locked component alone', () => {
+  const scene = createAgentScene(recipeWith([
+    { id: 'base', translation: [2, 0, 1], scale: [2, 1, 3] },
+    { id: 'plate', translation: [9, 5, 9], relations: [{ kind: 'attach', to: 'base', side: '+y' }] },
+  ]));
+  const stored = scene.exportRecipe().nodes[1].translation;
+  scene.apply([{ type: 'set-node', id: 'plate', properties: { lockedAxes: { translation: 'xyz' } } }], { expectedRevision: scene.revision });
+  agentApply(scene, [{ type: 'operator', name: 'apply-transform-visual', nodes: ['plate'] }]);
+  assert.deepEqual(scene.exportRecipe().nodes[1].translation, stored);
+  assert.equal(scene.exportRecipe().nodes[1].relations, undefined);
+});
+
+test('a walk of 2000 sub-tolerance rotation requests against the current value ends byte-identical', () => {
+  const scene = sceneWith({ rotation: 'xyz' });
+  const bytes = nodeBytes(scene);
+  for (let step = 0; step < 2000; step++) {
+    const [x, y, z, w] = scene.exportRecipe().nodes[0].rotation;
+    const length = Math.hypot(x + 5e-7, y, z, w);
+    move(scene, { rotation: [(x + 5e-7) / length, y / length, z / length, w / length] });
+  }
+  assert.equal(nodeBytes(scene), bytes);
+});
+
 test('the whole lock wins over an axis lock', () => {
   const scene = sceneWith({ translation: 'x' }, { properties: { lockedAxes: { translation: 'x' }, locked: true } });
   refuses(scene, () => move(scene, { translation: [1, 9, 3] }), /"door" is locked by a person/);

@@ -271,7 +271,7 @@ export function assertAgentLocks({ recipe: before }, { recipe: after }, actor) {
   assertReferencesKept(beforeOwners, before, after);
   const protectedIds = new Set([...beforeOwners.keys(), ...[...walks.values()].flatMap(({ poseNodes }) => [...poseNodes.keys()])]);
   snapTransforms(protectedIds, beforeById, afterById);
-  assertAxisLocksKept(beforeById, afterById);
+  assertAxisLocksKept(beforeById, afterById, before, after);
 }
 
 // A protected node's transform may differ from the one in place only by solver rounding (the checks above allow that much),
