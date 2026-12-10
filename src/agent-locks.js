@@ -46,6 +46,22 @@ function refuseLockEdit(id) {
 
 const sameJson = (first, second) => JSON.stringify(first) === JSON.stringify(second);
 
+// A relation, constraint or solver rewrites the transform of a node on every publish, and float rounding moves the
+// result by a few millionths. These three fields compare with a tolerance of 1e-6 absolute plus 1e-6 relative; a real move is far larger.
+const TOLERANT_FIELDS = ['translation', 'rotation', 'scale'];
+const nearNumber = (first, second) => Math.abs(first - second) <= 1e-6 + 1e-6 * Math.max(Math.abs(first), Math.abs(second));
+
+function sameTransformField(first, second) {
+  if (!Array.isArray(first) || !Array.isArray(second) || first.length !== second.length) return sameJson(first, second);
+  return first.every((value, index) => (typeof value === 'number' && typeof second[index] === 'number' ? nearNumber(value, second[index]) : sameJson(value, second[index])));
+}
+
+function sameNode(first, second, onlyFields) {
+  if (!first || !second) return first === second;
+  const keys = onlyFields ?? new Set([...Object.keys(first), ...Object.keys(second)]);
+  return [...keys].every(key => (TOLERANT_FIELDS.includes(key) ? sameTransformField(first[key], second[key]) : sameJson(first[key], second[key])));
+}
+
 function recordsById(records) {
   return new Map(records.map(record => [record.id, record]));
 }
@@ -63,7 +79,7 @@ function assertNodesKept(beforeOwners, beforeById, afterById, afterOwners) {
   for (const [id, owner] of beforeOwners) {
     const next = afterById.get(id);
     if (!next) throw refusal(id, owner, 'remove it');
-    if (!sameJson(beforeById.get(id), next)) throw refusal(id, owner, 'change, move, rename or re-parent it');
+    if (!sameNode(beforeById.get(id), next)) throw refusal(id, owner, 'change, move, rename or re-parent it');
   }
   for (const [id, owner] of afterOwners) {
     if (!beforeOwners.has(id)) throw refusal(id, owner, 'put a node under it, or move one under it, which changes the locked part');
@@ -161,7 +177,7 @@ function assertEntriesKept(walks, after) {
   const next = Object.fromEntries(ENTRY_COLLECTIONS.map(collection => [collection, recordsById(after[collection] ?? [])]));
   for (const [id, { owner, entries }] of walks) {
     for (const [collection, record] of entries) {
-      if (!sameJson(record, next[collection].get(record.id))) {
+      if (!(collection === 'nodes' ? sameNode : sameJson)(record, next[collection].get(record.id))) {
         throw refusal(id, owner, `change "${id}" through the shared ${ENTRY_NOUNS[collection]} "${record.id}" that it depends on`);
       }
     }
@@ -178,7 +194,7 @@ function assertPoseKept(walks, beforeById, afterById, before, after) {
   for (const [nodeId, locked] of protectedNodes) {
     const previous = beforeById.get(nodeId);
     const next = afterById.get(nodeId);
-    if (!next || PLACEMENT_FIELDS.some(field => !sameJson(previous[field], next[field]))) throw refuse(locked);
+    if (!next || !sameNode(previous, next, PLACEMENT_FIELDS)) throw refuse(locked);
   }
   const ids = new Set(protectedNodes.keys());
   const previous = referencesTo(before, ids);

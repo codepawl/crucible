@@ -361,6 +361,31 @@ test('an agent can still change the camera, the environment lights and an unlock
   assert.deepEqual(scene.exportRecipe().camera.eye, [3, 3, 9]);
 });
 
+function relatedRecipe() {
+  return {
+    format: 'crucible.scene', schemaVersion: 1,
+    geometries: [{ id: 'box', type: 'box', bevel: 0 }],
+    materials: [{ id: 'paint', color: [1, 0, 0] }],
+    nodes: [
+      { id: 'FL', geometry: 'box', material: 'paint', scale: [10, 0.1, 10] },
+      { id: 'LF', geometry: 'box', material: 'paint', relations: [{ kind: 'attach', to: 'FL', side: '+y' }] },
+      { id: 'U', geometry: 'box', material: 'paint', translation: [5, 0, 0] },
+    ],
+  };
+}
+
+test('a locked node that a relation places keeps accepting unrelated agent calls despite float drift in the solve', () => {
+  const scene = createAgentScene(relatedRecipe());
+  setPartsLocked(scene, ['LF']);
+  const read = () => scene.exportRecipe().nodes.find(node => node.id === 'LF').translation;
+  const start = read();
+  agentApply(scene, [{ type: 'set-camera', eye: [3, 3, 9] }]);
+  for (let step = 0; step < 50; step += 1) agentApply(scene, [{ type: 'set-node', id: 'U', translation: [5 + step, 0, 0] }]);
+  assert.equal(scene.revision, 52);
+  read().forEach((value, axis) => assert.ok(Math.abs(value - start[axis]) < 1e-5));
+  refusesAtomically(scene, [{ type: 'set-node', id: 'LF', scale: [1.001, 1, 1] }], 'LF', /would change, move, rename or re-parent it/);
+});
+
 test('an imported asset scene cannot hold a lock, so no lock goes unenforced there', async () => {
   const asset = await parseGltf(carAsset());
   try {
