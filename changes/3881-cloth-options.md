@@ -1,0 +1,1 @@
+- `createCloth` and `bakeCloth` take a triangle mesh collider (`createMeshCollider`), `sewing` pairs that close over a number of steps, and `pinWeights` for pins that hold with a strength (#3881)
