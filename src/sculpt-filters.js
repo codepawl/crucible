@@ -4,7 +4,8 @@ import { edgeCornerTable } from './mesh-topology.js';
 import { createSurfaceProjector } from './mesh-retopo.js';
 import { MAX_SCULPT_VISITS } from './mesh-operations.js';
 import { MAX_RELAX_VERTICES, weldByPosition, findFeatures, relaxPass, restoreStill } from './mesh-relax.js';
-import { registerSculptFilters } from './sculpt-filter-hooks.js';
+import { prepareStrokes, expandSymmetryStrokes } from './sculpt-strokes.js';
+import { registerSculptFilters, isSculptFilterEntry } from './sculpt-filter-hooks.js';
 
 // Whole-mesh sculpt filters: smooth, inflate, relax and sharpen. A filter is an entry in the same list as the brush
 // strokes, { filter, strength, iterations, useMask }, so it runs in order with them and a replay gives the same bytes.
@@ -246,9 +247,25 @@ export function sculptFilterMesh(mesh, entry) {
   return { mesh: withPositions(mesh, positions), movedVertices };
 }
 
-registerSculptFilters({
-  normalize: normalizeFilterEntry,
-  prepare: prepareFilterEntry,
-  check: checkFilterBudget,
-  apply: applyFilter,
-});
+/** Strokes and filter entries in their given order, validated; strokes are mirrored by `symmetryAxes`, filters are not. */
+function expandEntries(mesh, entries, symmetryAxes) {
+  const prepared = entries.map(entry => (isSculptFilterEntry(entry) ? prepareFilterEntry(entry) : prepareStrokes([entry])[0]));
+  checkFilterBudget(mesh, prepared);
+  return prepared.flatMap(entry => (entry.filter ? [entry] : expandSymmetryStrokes([entry], symmetryAxes)));
+}
+
+/** Run a filter entry on the stroke groups of the sculpt edit: selected vertices move, held back by their mask unless the entry ignores it. */
+function runOnGroups(mesh, groups, entry, selection) {
+  const weights = new Float64Array(mesh.vertexCount);
+  for (let vertex = 0; vertex < weights.length; vertex++) {
+    weights[vertex] = selection[vertex] ? (entry.useMask ? 1 - (groups[vertex].mask ?? 0) : 1) : 0;
+  }
+  const current = new Float32Array(mesh.vertexCount * 3);
+  groups.forEach((group, vertex) => current.set(group.point, vertex * 3));
+  const moved = applyFilter(withPositions(mesh, current), entry, weights);
+  for (let vertex = 0; vertex < weights.length; vertex++) {
+    if (weights[vertex] > 0) groups[vertex].point = Array.from(moved.subarray(vertex * 3, vertex * 3 + 3));
+  }
+}
+
+registerSculptFilters({ normalize: normalizeFilterEntry, expand: expandEntries, run: runOnGroups });

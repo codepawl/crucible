@@ -3,7 +3,7 @@
 
 let filterRules = null;
 
-/** Install `{ normalize, prepare, check, apply }`, or null to clear. */
+/** Install `{ normalize, expand, run }`, or null to clear. */
 export function registerSculptFilters(api) {
   filterRules = api;
 }

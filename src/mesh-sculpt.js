@@ -123,28 +123,6 @@ export function checkSculptBudget(mesh, strokeCount) {
   if (mesh.vertexCount * strokeCount > MAX_SCULPT_VISITS) throw new RangeError('Sculpting would visit too many vertices. Use fewer strokes or a coarser mesh.');
 }
 
-/** Strokes and whole-mesh filter entries (sculpt-filters.js) in their given order; filters are not mirrored. */
-function prepareEntries(mesh, entries, symmetryAxes) {
-  const rules = requireSculptFilters(entries.find(isSculptFilterEntry));
-  const prepared = entries.map(entry => (isSculptFilterEntry(entry) ? rules.prepare(entry) : prepareStrokes([entry])[0]));
-  rules.check(mesh, prepared);
-  return prepared.flatMap(entry => (entry.filter ? [entry] : expandSymmetryStrokes([entry], symmetryAxes)));
-}
-
-/** Run a filter entry on the stroke groups: the selected vertices move, held back by their mask unless the entry ignores it. */
-function applyFilterEntry(mesh, groups, entry, selection) {
-  const weights = new Float64Array(mesh.vertexCount);
-  for (let vertex = 0; vertex < weights.length; vertex++) {
-    weights[vertex] = selection[vertex] ? (entry.useMask ? 1 - (groups[vertex].mask ?? 0) : 1) : 0;
-  }
-  const current = new Float32Array(mesh.vertexCount * 3);
-  groups.forEach((group, vertex) => current.set(group.point, vertex * 3));
-  const moved = requireSculptFilters(entry).apply(withPositions(mesh, current), entry, weights);
-  for (let vertex = 0; vertex < weights.length; vertex++) {
-    if (weights[vertex] > 0) groups[vertex].point = Array.from(moved.subarray(vertex * 3, vertex * 3 + 3));
-  }
-}
-
 /** Apply strokes to the vertices of the faces `select` picks (every face without a rule). */
 export function sculptMesh(mesh, { select, strokes, symmetry }) {
   if (!Array.isArray(strokes)) throw new TypeError('A sculpt edit needs strokes: an array such as [{ "type": "inflate", "center": [0, 0, 0], "radius": 1, "strength": 0.1 }].');
@@ -165,14 +143,14 @@ export function sculptMesh(mesh, { select, strokes, symmetry }) {
     }
   }
 
-  const expanded = hasFilters ? prepareEntries(mesh, strokes, symmetryAxes) : expandSymmetryStrokes(prepared, symmetryAxes);
+  const expanded = hasFilters ? requireSculptFilters(strokes.find(isSculptFilterEntry)).expand(mesh, strokes, symmetryAxes) : expandSymmetryStrokes(prepared, symmetryAxes);
   const existingMask = mesh.attributes.point.mask?.size === 1 ? mesh.attributes.point.mask.data : null;
   const needsMaskOutput = Boolean(existingMask) || expanded.some(stroke => stroke.type === 'mask' || stroke.type === 'smooth_mask' || stroke.type === 'invert_mask');
   const needsNeighbours = expanded.some(stroke => stroke.type === 'smooth' || stroke.type === 'smooth_mask' || stroke.type === 'slideRelax');
   const groups = strokeGroups(mesh, needsNeighbours, existingMask);
   const flags = selectedVertices(mesh, select);
   for (const stroke of expanded) {
-    if (stroke.filter) applyFilterEntry(mesh, groups, stroke, flags);
+    if (stroke.filter) requireSculptFilters(stroke).run(mesh, groups, stroke, flags);
     else applyStroke(groups, stroke);
   }
   const positions = new Float32Array(mesh.positions);
