@@ -124,6 +124,7 @@ test('a clean cube selects nothing for any selectable code', () => {
 
 test('an unknown code fails with the list of codes, and a spatial code says why it cannot be selected', () => {
   assert.throws(() => selectFaces(cube(), { problem: 'bumpy' }), /Unknown problem code "bumpy"\. Selectable codes: non-manifold-edge, boundary-edge, inconsistent-winding, degenerate-face, inverted-part, loose-vertex, folded-face, non-planar-quad, skewed-quad\. Not selectable: .*thin-wall/);
+  assert.throws(() => selectFaces(cube(), { problem: 'toString' }), /Unknown problem code "toString"/);
   assert.throws(() => selectVertices(cube(), { problem: 'thin-wall' }), /thin-wall cannot be selected: it keeps at most 256 sampled faces/);
   assert.throws(() => selectFaces(cube(), { problem: 'loose-vertex', tag: 'top' }), /Problem rule takes only "problem"/);
 });

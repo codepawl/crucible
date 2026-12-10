@@ -43,7 +43,7 @@ function listSelectable() {
 export const PROBLEM_SELECTION_NOTES = `{"problem": code} in a face rule (select), an edge rule (edges) or a vertex rule (verts) picks every element of what mesh_inspect reports for that code, not its 8 samples, in index order: faces on a found edge, edges of a found face and the ends of either follow from it. Codes (kinds): ${Object.entries(SELECTABLE_PROBLEMS).map(([code, spec]) => `${code} (${spec.kinds.map(kind => (kind === 'verts' ? 'vertices' : kind)).join(', ')})`).join('; ')}. inconsistent-winding selects the faces to flip, as mesh_inspect samples them. Not selectable: ${Object.entries(NOT_SELECTABLE_PROBLEMS).map(([code, reason]) => `${code} (${reason})`).join('; ')}. A code the mesh does not have selects nothing.`;
 
 function unknownProblemError(code) {
-  const refused = NOT_SELECTABLE_PROBLEMS[code];
+  const refused = Object.hasOwn(NOT_SELECTABLE_PROBLEMS, code) ? NOT_SELECTABLE_PROBLEMS[code] : undefined;
   if (refused) return new RangeError(`Problem ${code} cannot be selected: ${refused}. Selectable codes: ${listSelectable()}.`);
   return new RangeError(`Unknown problem code ${JSON.stringify(code)}. Selectable codes: ${listSelectable()}. Not selectable: ${Object.keys(NOT_SELECTABLE_PROBLEMS).join(', ')}.`);
 }
