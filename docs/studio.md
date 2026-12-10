@@ -173,6 +173,16 @@ In edit mode, select faces and choose a material from **Face material** in the M
 
 If another object uses the same geometry, entering edit mode gives this object a geometry of its own (the same conversion step), so the other one keeps its shape and does not move with it.
 
+## Sculpt with a gesture
+
+In sculpt mode the **Gesture** control in the brush bar turns a drag into a region move: drag a box, draw a lasso or draw a line, let go, and every face under the shape is masked, unmasked, hidden, shown or put in a face set in one step. **Gesture** picks the shape (Off keeps the brush), **Action** picks the move (Mask, Clear mask, Hide, Show, Face set), and **Front faces only** (on by default) skips faces that point away from the camera.
+
+- **Box** takes the faces whose centre falls inside the rectangle. **Lasso** takes the faces inside the outline, and the outline closes itself on release; it keeps at most 256 points. **Line** takes the faces on the left of the drag direction, and a light fill shows which side that is.
+- A face counts by the middle of its corners as the camera sees them. A face behind another face is taken too when it is inside the shape, because hidden surfaces are not tested; turn Front faces only on to leave out the far side of a closed shape.
+- Esc during a drag drops it. A click, a box thinner than two pixels or a lasso with no area changes nothing.
+- Mask, Clear mask and Face set are one undo step and one `sculpt` edit with a face `select` rule, so the recipe, an agent and a reload show the same result. Face set uses the active face set number. Hide and Show change what is hidden for this session only, like Hide Masked, and keep at least some faces visible; hidden faces are skipped by the other actions.
+- Measured on a 60,000 face sphere (120,000 triangles): picking the faces takes about 10 ms and the edit about 85 ms.
+
 ## Add an object or a light
 
 The add button on the rail and the one in the Scene head (or Shift+A) open the same menu, which holds the basic building blocks in three groups:

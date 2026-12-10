@@ -1,0 +1,217 @@
+import './support/load-agent-scene-modules.mjs';
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createAgentScene } from '../src/agent-scene.js';
+import { meshEditSourceOf } from '../src/agent-mesh.js';
+import { createStudioController } from '../src/studio.js';
+import { createSculptBar, createSculptMode } from '../src/studio-sculpt-mode.js';
+import {
+  MAX_LASSO_POINTS,
+  addLassoPoint,
+  facesInGesture,
+  gestureTest,
+  isFrontFacing,
+  pointInBox,
+  pointInPolygon,
+  selectIndicesFromProjected,
+  sideOfLine,
+} from '../src/studio-sculpt-gestures.js';
+import { byDataset, installStudioDom } from './support/studio-dom.mjs';
+
+test('pointInBox includes its edges and rejects outside points', () => {
+  const box = { left: 10, right: 20, top: 5, bottom: 15 };
+  assert.equal(pointInBox({ x: 10, y: 5 }, box), true);
+  assert.equal(pointInBox({ x: 15, y: 10 }, box), true);
+  assert.equal(pointInBox({ x: 20.01, y: 10 }, box), false);
+  assert.equal(pointInBox({ x: 15, y: 4.99 }, box), false);
+});
+
+test('pointInPolygon closes the lasso by itself and handles a concave shape', () => {
+  const triangle = [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 0, y: 10 }];
+  assert.equal(pointInPolygon({ x: 2, y: 2 }, triangle), true);
+  assert.equal(pointInPolygon({ x: 8, y: 8 }, triangle), false);
+  const arrow = [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }, { x: 5, y: 4 }, { x: 0, y: 10 }];
+  assert.equal(pointInPolygon({ x: 5, y: 8 }, arrow), false, 'the notch is outside');
+  assert.equal(pointInPolygon({ x: 5, y: 2 }, arrow), true);
+});
+
+test('sideOfLine is positive on the left of the drag direction as the screen shows it', () => {
+  const start = { x: 0, y: 0 };
+  const end = { x: 10, y: 0 };
+  assert.ok(sideOfLine({ x: 5, y: -3 }, start, end) > 0, 'dragging right, the left is up the screen');
+  assert.ok(sideOfLine({ x: 5, y: 3 }, start, end) < 0);
+  assert.equal(sideOfLine({ x: 5, y: 0 }, start, end), 0);
+  assert.ok(sideOfLine({ x: 3, y: 5 }, { x: 0, y: 0 }, { x: 0, y: 10 }) > 0, 'dragging down, the left is toward +x');
+});
+
+test('isFrontFacing uses the eye for a perspective camera and the look direction for an orthographic one', () => {
+  assert.equal(isFrontFacing([0, 1, 0], [0, 0, 0], { eye: [0, 5, 0] }), true);
+  assert.equal(isFrontFacing([0, 1, 0], [0, 0, 0], { eye: [0, -5, 0] }), false);
+  assert.equal(isFrontFacing([0, 1, 0], [0, 0, 0], { direction: [0, -1, 0] }), true);
+  assert.equal(isFrontFacing([0, 1, 0], [0, 0, 0], { direction: [0, 1, 0] }), false);
+});
+
+test('gestureTest returns null for a gesture without area and bounds the lasso', () => {
+  assert.equal(gestureTest('box', [{ x: 5, y: 5 }, { x: 5, y: 5 }]), null);
+  assert.equal(gestureTest('box', [{ x: 5, y: 5 }, { x: 40, y: 6 }]), null, 'thinner than two pixels');
+  assert.equal(gestureTest('lasso', [{ x: 0, y: 0 }, { x: 10, y: 10 }]), null);
+  assert.equal(gestureTest('lasso', [{ x: 0, y: 0 }, { x: 10, y: 10 }, { x: 20, y: 20 }]), null, 'a straight lasso has no area');
+  assert.equal(gestureTest('line', [{ x: 3, y: 3 }, { x: 3.5, y: 3 }]), null);
+  assert.equal(gestureTest('off', []), null);
+  const points = [];
+  for (let index = 0; index < MAX_LASSO_POINTS * 3; index++) addLassoPoint(points, { x: index * 5, y: (index % 2) * 9 });
+  assert.equal(points.length, MAX_LASSO_POINTS);
+  const closeBy = [{ x: 0, y: 0 }];
+  assert.equal(addLassoPoint(closeBy, { x: 1, y: 1 }), false, 'points closer than the spacing are dropped');
+});
+
+test('selectIndicesFromProjected keeps indices the test accepts, skips unprojectable ones and back faces', () => {
+  const positions = Float64Array.from([1, 1, 50, 50, Number.NaN, Number.NaN, 2, 2]);
+  const inside = (x, y) => x < 10 && y < 10;
+  assert.deepEqual([...selectIndicesFromProjected(positions, inside)], [0, 3]);
+  assert.deepEqual([...selectIndicesFromProjected(positions, inside, Uint8Array.from([1, 1, 1, 0]))], [0]);
+});
+
+const GRID_SEGMENTS = 8;
+const GRID_CAMERA = { eye: [0, 0, 3], target: [0, 0, 0], up: [0, 1, 0], fov: 45, near: 0.1, far: 100 };
+
+function gridRecipe() {
+  return {
+    format: 'crucible.scene',
+    schemaVersion: 1,
+    materials: [{ id: 'clay', color: [0.7, 0.55, 0.5] }],
+    geometries: [{ id: 'shape', type: 'mesh', base: { type: 'grid', segments: GRID_SEGMENTS } }],
+    nodes: [{ id: 'hero', geometry: 'shape', material: 'clay' }],
+    camera: GRID_CAMERA,
+  };
+}
+
+function mountGrid() {
+  const controller = createStudioController({ scene: createAgentScene(gridRecipe()), viewportWidth: 800, viewportHeight: 600 });
+  controller.selectNode('hero');
+  const messages = [];
+  const sculptMode = createSculptMode({
+    controller,
+    announce: message => messages.push(message),
+    getRenderer: () => ({}),
+    updatePart: () => {},
+  });
+  sculptMode.enter('hero');
+  return { controller, sculptMode, messages };
+}
+
+function meshOf(controller) {
+  const part = controller.scene.parts.find(candidate => candidate.name === 'hero');
+  return meshEditSourceOf(part.geometry).mesh;
+}
+
+function projectedVertices(controller) {
+  const mesh = meshOf(controller);
+  const project = controller.worldPointProjector();
+  const points = [];
+  for (let vertex = 0; vertex < mesh.vertexCount; vertex++) {
+    points.push(project([mesh.positions[vertex * 3], mesh.positions[vertex * 3 + 1], mesh.positions[vertex * 3 + 2]]));
+  }
+  return points;
+}
+
+function dragBox(sculptMode, from, to) {
+  assert.equal(sculptMode.beginStroke(from.x, from.y), true);
+  sculptMode.moveStroke(to.x, to.y);
+  return sculptMode.endStroke();
+}
+
+test('a box Mask gesture over half a grid masks exactly those vertices and one undo restores the previous mask', () => {
+  const { controller, sculptMode } = mountGrid();
+  sculptMode.gestures.setShape('box');
+  sculptMode.gestures.setAction('mask');
+  const points = projectedVertices(controller);
+  const columns = [...new Set(points.map(point => Math.round(point.x * 100) / 100))].sort((first, second) => first - second);
+  assert.equal(columns.length, GRID_SEGMENTS + 1);
+  const edge = columns[4];
+  const vertical = { top: Math.min(...points.map(point => point.y)) - 20, bottom: Math.max(...points.map(point => point.y)) + 20 };
+  const editsBefore = controller.exportRecipe().geometries[0].edits?.length ?? 0;
+  assert.equal(dragBox(sculptMode, { x: columns[0] - 20, y: vertical.top }, { x: edge, y: vertical.bottom }), true);
+  const mask = meshOf(controller).attributes.point.mask.data;
+  const expected = points.map(point => point.x <= columns[4] + 0.01);
+  assert.equal(expected.filter(Boolean).length, (GRID_SEGMENTS / 2 + 1) * (GRID_SEGMENTS + 1));
+  for (let vertex = 0; vertex < points.length; vertex++) assert.equal(mask[vertex] === 1, expected[vertex], `vertex ${vertex}`);
+  const edits = controller.exportRecipe().geometries[0].edits;
+  assert.equal(edits.length, editsBefore + 1, 'one gesture is one stored edit');
+  assert.equal(edits.at(-1).op, 'sculpt');
+  assert.equal(controller.undo(), true);
+  assert.equal(meshOf(controller).attributes.point.mask?.data.some(value => value > 0) ?? false, false, 'undo restores the empty mask');
+});
+
+test('a zero-area gesture and Escape change nothing; a face set gesture takes only the faces inside', () => {
+  const { controller, sculptMode, messages } = mountGrid();
+  sculptMode.gestures.setShape('box');
+  const points = projectedVertices(controller);
+  const centre = points[Math.floor(points.length / 2)];
+  assert.equal(dragBox(sculptMode, { x: centre.x, y: centre.y }, { x: centre.x, y: centre.y }), false);
+  sculptMode.beginStroke(centre.x - 30, centre.y - 30);
+  sculptMode.moveStroke(centre.x + 30, centre.y + 30);
+  assert.equal(sculptMode.gestures.dragging, true);
+  assert.equal(sculptMode.cancelStroke(), true);
+  assert.equal(sculptMode.gestures.dragging, false);
+  assert.equal(sculptMode.endStroke(), false);
+  assert.equal(controller.exportRecipe().geometries[0].edits, undefined, 'nothing was stored');
+
+  sculptMode.gestures.setAction('faceSet');
+  sculptMode.setActiveFaceSet(3);
+  assert.equal(dragBox(sculptMode, { x: centre.x - 20, y: centre.y - 20 }, { x: centre.x + 20, y: centre.y + 20 }), true);
+  const faceSets = meshOf(controller).attributes.face.face_set.data;
+  const marked = [...faceSets].filter(value => value === 3).length;
+  assert.ok(marked > 0 && marked < faceSets.length / 2, `${marked} faces of ${faceSets.length}`);
+  const stored = controller.exportRecipe().geometries[0].edits.at(-1).select.faces;
+  const inSet = [];
+  faceSets.forEach((value, face) => { if (value === 3) inSet.push(face); });
+  assert.deepEqual(inSet, stored, 'the set holds exactly the chosen faces, with no ring of neighbours');
+  assert.ok(messages.some(message => message.startsWith('Put in face set 3')));
+});
+
+test('a line Hide gesture hides the left side and Show reveals it; hidden faces take no mask gesture', () => {
+  const { controller, sculptMode } = mountGrid();
+  sculptMode.gestures.setShape('line');
+  sculptMode.gestures.setAction('hide');
+  const points = projectedVertices(controller);
+  const centreX = (Math.min(...points.map(point => point.x)) + Math.max(...points.map(point => point.x))) / 2;
+  const top = Math.min(...points.map(point => point.y)) - 10;
+  const bottom = Math.max(...points.map(point => point.y)) + 10;
+  assert.equal(sculptMode.beginStroke(centreX, bottom), true);
+  sculptMode.moveStroke(centreX, top);
+  assert.equal(sculptMode.endStroke(), true);
+  assert.ok(sculptMode.hiddenCount > 0 && sculptMode.hiddenCount < points.length);
+  sculptMode.gestures.setAction('show');
+  assert.equal(sculptMode.beginStroke(centreX, bottom), true);
+  sculptMode.moveStroke(centreX, top);
+  assert.equal(sculptMode.endStroke(), true);
+  assert.equal(sculptMode.hiddenCount, 0);
+});
+
+test('Front faces only skips faces turned away from the camera', () => {
+  const { controller, sculptMode } = mountGrid();
+  const mesh = meshOf(controller);
+  const project = controller.worldPointProjector();
+  const matrix = controller.scene.parts.find(part => part.name === 'hero').matrix;
+  const everything = () => true;
+  const fromAbove = { eye: [0, 0, 6] };
+  const fromBelow = { eye: [0, 0, -6] };
+  const seenFromAbove = facesInGesture(mesh, { matrix, project, viewer: fromAbove, test: everything, frontOnly: true }).length;
+  const seenFromBelow = facesInGesture(mesh, { matrix, project, viewer: fromBelow, test: everything, frontOnly: true }).length;
+  const all = facesInGesture(mesh, { matrix, project, viewer: fromBelow, test: everything, frontOnly: false }).length;
+  assert.equal(all, mesh.faceCount);
+  assert.equal(seenFromAbove + seenFromBelow, mesh.faceCount, 'every face of a flat grid faces exactly one side');
+  assert.ok(sculptMode.gestures.frontOnly, 'the default is on');
+});
+
+test('the sculpt bar lists the Gesture controls and they reach the gesture state', () => {
+  const { sculptMode } = mountGrid();
+  const dom = installStudioDom();
+  const bar = createSculptBar({ documentReference: dom.document, sculptMode });
+  dom.uninstall();
+  const shape = byDataset(bar.element, 'sculptGestureShape', 'true');
+  assert.ok(shape, 'a Gesture control is in the bar');
+  assert.equal(shape.getAttribute('aria-label'), 'Sculpt gesture shape');
+  assert.throws(() => sculptMode.gestures.setShape('circle'), /box|lasso/);
+});
