@@ -76,7 +76,7 @@ test('createStudioController validates inputs and enforces tool, tab and node bo
 
   const controller = createStudioController({ scene, viewportWidth: 800, viewportHeight: 600 });
   assert.deepEqual(STUDIO_TOOLS, ['select', 'translate', 'rotate', 'scale']);
-  assert.deepEqual(STUDIO_TABS, ['render', 'looks', 'look', 'effects', 'node', 'modifiers', 'camera', 'material', 'print', 'mesh-problems', 'sim-rig', 'uv', 'maps', 'paint', 'nodes', 'animPro', 'greasePencil', 'sequencer', 'export']);
+  assert.deepEqual(STUDIO_TABS, ['render', 'looks', 'look', 'effects', 'node', 'modifiers', 'camera', 'material', 'print', 'mesh-problems', 'sim-rig', 'uv', 'face-rule', 'maps', 'paint', 'nodes', 'animPro', 'greasePencil', 'sequencer', 'export']);
   assert.throws(() => controller.selectNode('missing-node'), /Unknown node/);
   assert.throws(() => controller.setTool('sculpt'), /Unknown Studio tool/);
   assert.throws(() => controller.setActiveTab('physics'), /Unknown Studio tab/);

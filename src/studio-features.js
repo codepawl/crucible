@@ -2,6 +2,7 @@
 // so parallel pull requests adding Studio panels or menu entries land on separate lines.
 import './studio-animation-pro-tab.js';
 import './studio-export.js';
+import './studio-face-rule-tab.js';
 import './studio-grease-pencil-tab.js';
 import './studio-map-viewer-tab.js';
 import './studio-mesh-problems.js';
