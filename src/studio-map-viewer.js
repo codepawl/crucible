@@ -6,92 +6,84 @@ import { paintMap, readPaintSettings } from './paint-map.js';
 import { registerStudioStyle } from './studio-registry.js';
 import { paintStrokesOf } from './studio-paint-strokes.js';
 import {
-  clampView, emptyStateText, fitView, mapChannelsOf, readoutText, screenToImage, uvEdgesOf, zoomViewAt,
+  clampView, emptyStateText, fitView, mapChannelsOf, readoutText, screenToImage, uvEdgesOf, wireEdgesFor, zoomViewAt,
 } from './studio-map-viewer-image.js';
 
 const PAINT_MASK_RESOLUTION = 256;
-const CANVAS_HEIGHT = 190;
+const FALLBACK_CANVAS = Object.freeze({ width: 280, height: 190 });
 const WHEEL_ZOOM_STEP = 1.0015;
 const KEY_ZOOM_FACTOR = 1.25;
 const KEY_PAN_PIXELS = 32;
 const CHECKER_CELL = 8;
+const VALUE_HINT = 'Colours show stored sRGB hex; roughness, metallic, height and mask run 0 to 1.';
+const MINIMUM_HEIGHT = 160;
+const PANEL_PADDING = 16;
 
 export const MAP_VIEWER_CSS = `
 .crucible-studio .crucible-studio-map-body {
   min-inline-size: 0;
   max-inline-size: 100%;
+  block-size: 100%;
   box-sizing: border-box;
   padding: var(--studio-space-8);
 }
+.crucible-studio-map-host,
 .crucible-studio-map-viewer {
   display: grid;
   min-inline-size: 0;
-  gap: var(--studio-space-8);
+  block-size: 100%;
 }
 .crucible-studio-map-viewer [hidden] {
   display: none;
 }
 .crucible-studio-map-body-grid {
   display: grid;
-  grid-template-columns: minmax(150px, 220px) minmax(0, 1fr);
-  align-items: start;
+  grid-template-columns: minmax(170px, 220px) minmax(0, 1fr);
+  min-block-size: 0;
+  block-size: var(--map-viewer-height, 200px);
   gap: var(--studio-space-8);
 }
 .crucible-studio-map-side {
   display: grid;
+  align-content: start;
   min-inline-size: 0;
   gap: var(--studio-space-8);
-}
-.crucible-studio-map-controls {
-  display: grid;
-  gap: var(--studio-space-4);
 }
 .crucible-studio-map-buttons {
   display: flex;
   flex-wrap: wrap;
   gap: var(--studio-space-4);
 }
-.crucible-studio-map-controls label {
-  display: grid;
-  gap: var(--studio-space-4);
-  font-size: 11px;
-  color: var(--studio-muted);
-}
-.crucible-studio-map-controls select {
-  min-block-size: 24px;
-  max-inline-size: 100%;
-  padding: 2px var(--studio-space-8);
-  border: 1px solid var(--studio-border);
-  border-radius: 6px;
-  font-size: 11px;
-  color: var(--studio-text);
-  background: var(--studio-bg);
-}
-.crucible-studio button.crucible-studio-map-chip {
+.crucible-studio button.crucible-studio-map-button {
   min-inline-size: 0;
-  min-block-size: 24px;
+  min-block-size: 28px;
   padding: 2px var(--studio-space-8);
   border: 1px solid var(--studio-border);
-  border-radius: 6px;
-  font-size: 11px;
-  color: var(--studio-muted);
-  background: transparent;
-}
-.crucible-studio button.crucible-studio-map-chip[aria-pressed="true"] {
+  border-radius: var(--studio-radius-control);
+  font-size: 11.5px;
   color: var(--studio-text);
+}
+.crucible-studio button.crucible-studio-map-button:hover {
+  background: color-mix(in srgb, var(--studio-text) 8%, transparent);
+}
+.crucible-studio button.crucible-studio-map-button[aria-pressed="true"] {
   background: color-mix(in srgb, var(--studio-accent) 18%, transparent);
   border-color: color-mix(in srgb, var(--studio-accent) 55%, var(--studio-border));
 }
 .crucible-studio-map-canvas-wrap {
+  position: relative;
+  min-block-size: 0;
   border: 1px solid var(--studio-border);
-  border-radius: 6px;
+  border-radius: var(--studio-radius-control);
   background: var(--studio-bg);
   overflow: hidden;
 }
 .crucible-studio-map-canvas {
+  position: absolute;
+  inset: 0;
   display: block;
   inline-size: 100%;
-  block-size: ${CANVAS_HEIGHT}px;
+  block-size: 100%;
   cursor: grab;
   touch-action: none;
 }
@@ -100,10 +92,10 @@ export const MAP_VIEWER_CSS = `
   outline-offset: -2px;
 }
 .crucible-studio-map-readout {
-  min-block-size: 18px;
+  min-block-size: 32px;
   font-size: 11px;
   font-variant-numeric: tabular-nums;
-  color: var(--studio-muted);
+  color: var(--studio-text);
   overflow-wrap: anywhere;
 }
 .crucible-studio-map-note {
@@ -148,19 +140,14 @@ export function resolveMapTarget(controller) {
   const nodeId = controller.selectedNodeId;
   const part = nodeId ? controller.scene?.parts?.find(candidate => candidate.name === nodeId) : null;
   if (!part) return { nodeId: null, channels: [], uv: null, emptyText: emptyStateText({ hasPart: false }) };
-  const uv = part.geometry ? uvEdgesCached(part.geometry) : { edges: new Float32Array(0), truncated: false, hasUvs: false };
+  const uv = part.geometry ? uvEdgesCached(part.geometry) : { edges: new Float32Array(0), boundary: new Float32Array(0), meanLength: 0, truncated: false, hasUvs: false };
   const channels = uv.hasUvs ? mapChannelsOf(part.material, paintMaskOf(controller, part, nodeId)) : [];
   return { nodeId, channels, uv, emptyText: emptyStateText({ hasPart: true, hasUvs: uv.hasUvs, channelCount: channels.length }) };
 }
 
-const rendered = new WeakMap();
-function renderedImage(documentReference, channel) {
-  let byChannel = rendered.get(channel.image);
-  if (!byChannel) {
-    byChannel = new Map();
-    rendered.set(channel.image, byChannel);
-  }
-  if (byChannel.has(channel.id)) return byChannel.get(channel.id);
+function renderedImage(documentReference, cache, channel) {
+  const remembered = cache.get(channel.id);
+  if (remembered?.image === channel.image) return remembered.surface;
   const { width, height, data } = channel.image;
   const surface = documentReference.createElement('canvas');
   surface.width = width;
@@ -177,41 +164,44 @@ function renderedImage(documentReference, channel) {
     }
   }
   context.putImageData(new ImageData(pixels, width, height), 0, 0);
-  byChannel.set(channel.id, surface);
+  cache.set(channel.id, { image: channel.image, surface });
   return surface;
 }
 
 export function createMapViewerPanel({ documentReference, controller, builders }) {
   const { createElement } = builders;
   ensureMapStyles(documentReference);
-  const state = { channelId: null, overlay: true, view: { zoom: 1, panX: 0, panY: 0 }, fitted: true, target: null, lastKey: '' };
+  const state = { channelId: null, overlay: true, view: { zoom: 1, panX: 0, panY: 0 }, fitted: true, target: null, lastKey: '', syncedScene: null, syncedRevision: -1, syncedNode: null };
+  const surfaceCache = new Map();
   let drag = null;
+  let observer = null;
 
   const element = createElement(documentReference, 'div', { className: 'crucible-studio-map-viewer' });
   const emptyMessage = createElement(documentReference, 'p', { className: 'crucible-studio-panel-empty', dataset: { mapEmpty: 'true' } });
-  const channelSelect = createElement(documentReference, 'select', { id: 'crucible-studio-map-channel', dataset: { mapChannel: 'true' } });
-  const channelLabel = createElement(documentReference, 'label', { textContent: 'Map' }, channelSelect);
-  channelLabel.htmlFor = 'crucible-studio-map-channel';
-  const overlayButton = createElement(documentReference, 'button', { type: 'button', className: 'crucible-studio-map-chip', textContent: 'UV wire', title: 'Draw the part\'s UV edges over the map', attributes: { 'aria-pressed': 'true' }, dataset: { mapOverlay: 'true' } });
-  const fitButton = createElement(documentReference, 'button', { type: 'button', className: 'crucible-studio-map-chip', textContent: 'Fit', title: 'Fit the map to the panel (0)', dataset: { mapFit: 'true' } });
+  const channelSelect = createElement(documentReference, 'select', { dataset: { mapChannel: 'true' }, attributes: { 'aria-label': 'Map' } });
+  const channelHead = createElement(documentReference, 'div', { className: 'crucible-studio-prop-head' }, createElement(documentReference, 'span', { className: 'crucible-studio-prop-label', textContent: 'Map' }));
+  const channelRow = createElement(documentReference, 'div', { className: 'crucible-studio-prop' }, channelHead, channelSelect);
+  const overlayButton = createElement(documentReference, 'button', { type: 'button', className: 'crucible-studio-map-button', textContent: 'UV wire', title: 'Draw the part\'s UV edges over the map', attributes: { 'aria-pressed': 'true' }, dataset: { mapOverlay: 'true' } });
+  const fitButton = createElement(documentReference, 'button', { type: 'button', className: 'crucible-studio-map-button', textContent: 'Fit', title: 'Fit the map to the panel (0)', dataset: { mapFit: 'true' } });
   const buttons = createElement(documentReference, 'div', { className: 'crucible-studio-map-buttons' }, overlayButton, fitButton);
-  const controls = createElement(documentReference, 'div', { className: 'crucible-studio-map-controls' }, channelLabel, buttons);
   const canvas = createElement(documentReference, 'canvas', {
     className: 'crucible-studio-map-canvas',
-    width: 280,
-    height: CANVAS_HEIGHT,
+    width: FALLBACK_CANVAS.width,
+    height: FALLBACK_CANVAS.height,
     tabIndex: 0,
     attributes: { 'aria-label': 'Map. Plus and minus zoom, arrow keys pan, zero fits.', role: 'img' },
   });
   const canvasWrap = createElement(documentReference, 'div', { className: 'crucible-studio-map-canvas-wrap' }, canvas);
   const readout = createElement(documentReference, 'div', { className: 'crucible-studio-map-readout', dataset: { mapReadout: 'true' } });
   const note = createElement(documentReference, 'div', { className: 'crucible-studio-map-note', dataset: { mapNote: 'true' } });
-  const side = createElement(documentReference, 'div', { className: 'crucible-studio-map-side' }, controls, readout, note);
+  const hint = createElement(documentReference, 'div', { className: 'crucible-studio-map-note', textContent: VALUE_HINT, dataset: { mapHint: 'true' } });
+  const side = createElement(documentReference, 'div', { className: 'crucible-studio-map-side' }, channelRow, buttons, readout, note, hint);
   const body = createElement(documentReference, 'div', { className: 'crucible-studio-map-body-grid', hidden: true }, side, canvasWrap);
   element.append(emptyMessage, body);
 
   const currentChannel = () => state.target?.channels.find(channel => channel.id === state.channelId) ?? null;
-  const boxOf = () => ({ width: canvas.clientWidth || canvas.width, height: canvas.clientHeight || canvas.height });
+  const pixelRatio = () => globalThis.devicePixelRatio || 1;
+  const boxOf = () => ({ width: canvas.clientWidth || FALLBACK_CANVAS.width, height: canvas.clientHeight || FALLBACK_CANVAS.height });
 
   function tokenColor(name) {
     const resolved = globalThis.getComputedStyle?.(canvas)?.getPropertyValue(name)?.trim();
@@ -235,21 +225,38 @@ export function createMapViewerPanel({ documentReference, controller, builders }
     context.restore();
   }
 
-  function drawOverlay(context, channel) {
-    const { edges } = state.target.uv;
-    if (!state.overlay || edges.length === 0) return;
+  // Snapping to device pixels keeps a 1 px line one pixel wide and unbroken.
+  function tracePath(context, edges, channel) {
     const { width, height } = channel.image;
     const { zoom, panX, panY } = state.view;
+    const ratio = pixelRatio();
+    const snap = value => (Math.round(value * ratio) + 0.5) / ratio;
     context.beginPath();
     for (let index = 0; index < edges.length; index += 4) {
-      context.moveTo(edges[index] * width * zoom + panX, edges[index + 1] * height * zoom + panY);
-      context.lineTo(edges[index + 2] * width * zoom + panX, edges[index + 3] * height * zoom + panY);
+      context.moveTo(snap(edges[index] * width * zoom + panX), snap(edges[index + 1] * height * zoom + panY));
+      context.lineTo(snap(edges[index + 2] * width * zoom + panX), snap(edges[index + 3] * height * zoom + panY));
     }
-    context.strokeStyle = tokenColor('--studio-accent') ?? 'currentColor';
-    context.lineWidth = 0.5;
-    context.globalAlpha = 0.45;
+  }
+
+  // Two passes, a wider one in the panel colour under a 1 px one in the text colour, so the wire reads on a light or a dark map.
+  function drawOverlay(context, channel) {
+    const uv = state.target.uv;
+    note.textContent = '';
+    if (!state.overlay || uv.edges.length === 0) return;
+    const wire = wireEdgesFor(uv, Math.max(channel.image.width, channel.image.height), state.view.zoom);
+    tracePath(context, wire.edges, channel);
+    context.lineJoin = 'round';
+    context.lineWidth = 3;
+    context.globalAlpha = 0.55;
+    context.strokeStyle = tokenColor('--studio-bg') ?? 'black';
+    context.stroke();
+    context.lineWidth = 1;
+    context.globalAlpha = 0.9;
+    context.strokeStyle = tokenColor('--studio-text') ?? 'white';
     context.stroke();
     context.globalAlpha = 1;
+    if (wire.outline) note.textContent = 'Island borders only. Zoom in for every edge.';
+    else if (uv.truncated) note.textContent = 'The wire shows the first edges only; this part has more than the viewer draws.';
   }
 
   function redraw() {
@@ -257,12 +264,14 @@ export function createMapViewerPanel({ documentReference, controller, builders }
     const context = canvas.getContext?.('2d');
     if (!channel || !context) return;
     const box = boxOf();
+    const ratio = canvas.width / box.width || 1;
     if (state.fitted) state.view = fitView(box.width, box.height, channel.image.width, channel.image.height);
-    context.clearRect(0, 0, canvas.width, canvas.height);
+    context.setTransform(ratio, 0, 0, ratio, 0, 0);
+    context.clearRect(0, 0, box.width, box.height);
     const { zoom, panX, panY } = state.view;
     const { width, height } = channel.image;
     drawChecker(context, { x: panX, y: panY, width: width * zoom, height: height * zoom });
-    const surface = renderedImage(documentReference, channel);
+    const surface = renderedImage(documentReference, surfaceCache, channel);
     if (surface) {
       context.imageSmoothingEnabled = zoom < 2;
       context.drawImage(surface, panX, panY, width * zoom, height * zoom);
@@ -270,11 +279,22 @@ export function createMapViewerPanel({ documentReference, controller, builders }
     drawOverlay(context, channel);
   }
 
+  // The drawer decides the height: the map panel takes what its scroller shows, so a taller drawer gives a taller canvas.
+  function fitToDrawer() {
+    const scroller = element.closest?.('.crucible-studio-drawer-body');
+    const height = Math.max(MINIMUM_HEIGHT, (scroller?.clientHeight || FALLBACK_CANVAS.height + PANEL_PADDING) - PANEL_PADDING);
+    body.style.setProperty('--map-viewer-height', `${height}px`);
+  }
+
   function resizeCanvas() {
-    const box = boxOf();
-    if (canvas.width !== box.width || canvas.height !== box.height) {
-      canvas.width = box.width;
-      canvas.height = box.height;
+    fitToDrawer();
+    if (!canvas.clientWidth || !canvas.clientHeight) return;
+    const ratio = pixelRatio();
+    const width = Math.round(canvas.clientWidth * ratio);
+    const height = Math.round(canvas.clientHeight * ratio);
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width;
+      canvas.height = height;
     }
   }
 
@@ -351,16 +371,17 @@ export function createMapViewerPanel({ documentReference, controller, builders }
     state.channelId = channelSelect.value;
     readout.textContent = '';
     fit();
-    updateNote();
   });
-  globalThis.ResizeObserver && new globalThis.ResizeObserver(() => {
-    resizeCanvas();
-    redraw();
-  }).observe(canvasWrap);
-
-  function updateNote() {
-    const truncated = state.target?.uv?.truncated;
-    note.textContent = truncated ? 'The UV wire shows the first edges only; this part has more than the viewer draws.' : '';
+  if (globalThis.ResizeObserver) {
+    observer = new globalThis.ResizeObserver(() => {
+      resizeCanvas();
+      redraw();
+    });
+    observer.observe(canvasWrap);
+    queueMicrotask(() => {
+      const scroller = element.closest?.('.crucible-studio-drawer-body');
+      if (scroller && observer) observer.observe(scroller);
+    });
   }
 
   function fillChannelPicker(channels) {
@@ -368,10 +389,21 @@ export function createMapViewerPanel({ documentReference, controller, builders }
     channelSelect.value = state.channelId;
   }
 
+  // Studio calls sync on every controller notification, orbiting included. The maps change only with the scene revision or
+  // the selection, so an unchanged pair costs nothing: no recipe export and no bake.
+  function unchanged() {
+    const scene = controller.scene;
+    return state.target !== null && state.syncedScene === scene && state.syncedRevision === scene?.revision && state.syncedNode === controller.selectedNodeId;
+  }
+
   function sync() {
+    if (unchanged()) return;
     const target = resolveMapTarget(controller);
     const previousNode = state.target?.nodeId;
     state.target = target;
+    state.syncedScene = controller.scene;
+    state.syncedRevision = controller.scene?.revision;
+    state.syncedNode = controller.selectedNodeId;
     emptyMessage.textContent = target.emptyText;
     emptyMessage.hidden = target.emptyText === '';
     body.hidden = target.emptyText !== '';
@@ -384,10 +416,17 @@ export function createMapViewerPanel({ documentReference, controller, builders }
       fillChannelPicker(target.channels);
     }
     channelSelect.value = state.channelId;
-    updateNote();
     resizeCanvas();
     redraw();
   }
 
-  return { element, sync, getState: () => ({ channelId: state.channelId, overlay: state.overlay, view: { ...state.view }, fitted: state.fitted }), dispose: () => {} };
+  function dispose() {
+    observer?.disconnect();
+    observer = null;
+    surfaceCache.clear();
+    state.target = null;
+    state.syncedScene = null;
+  }
+
+  return { element, sync, getState: () => ({ channelId: state.channelId, overlay: state.overlay, view: { ...state.view }, fitted: state.fitted }), dispose };
 }

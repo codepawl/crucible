@@ -132,8 +132,8 @@ export function readoutText(channel, imageX, imageY) {
 export function uvEdgesOf(geometry, maximumEdges = MAP_VIEW_LIMITS.maximumEdges) {
   const uvs = geometry?.uvs;
   const indices = geometry?.indices;
-  if (!uvs || !indices || indices.length < 3) return { edges: new Float32Array(0), truncated: false, hasUvs: Boolean(uvs && uvs.length >= 2) };
-  const seen = new Set();
+  if (!uvs || !indices || indices.length < 3) return { edges: new Float32Array(0), boundary: new Float32Array(0), meanLength: 0, truncated: false, hasUvs: Boolean(uvs && uvs.length >= 2) };
+  const seen = new Map();
   const edges = [];
   let truncated = false;
   const vertexCount = uvs.length / 2;
@@ -143,16 +143,42 @@ export function uvEdgesOf(geometry, maximumEdges = MAP_VIEW_LIMITS.maximumEdges)
       const second = indices[corner + ((side + 1) % 3)];
       if (first >= vertexCount || second >= vertexCount) continue;
       const key = first < second ? first * vertexCount + second : second * vertexCount + first;
-      if (seen.has(key)) continue;
+      if (seen.has(key)) {
+        seen.get(key).uses += 1;
+        continue;
+      }
       if (seen.size >= maximumEdges) {
         truncated = true;
         break;
       }
-      seen.add(key);
+      seen.set(key, { uses: 1, start: edges.length });
       edges.push(uvs[first * 2], uvs[first * 2 + 1], uvs[second * 2], uvs[second * 2 + 1]);
     }
   }
-  return { edges: Float32Array.from(edges), truncated, hasUvs: true };
+  return { edges: Float32Array.from(edges), boundary: boundaryEdgesOf(edges, seen), meanLength: meanEdgeLength(edges), truncated, hasUvs: true };
+}
+
+// An edge only one triangle uses is an island border (a seam or an open edge); the diagonals of a dense mesh are not.
+function boundaryEdgesOf(edges, seen) {
+  const border = [];
+  for (const { uses, start } of seen.values()) {
+    if (uses === 1) border.push(edges[start], edges[start + 1], edges[start + 2], edges[start + 3]);
+  }
+  return Float32Array.from(border);
+}
+
+function meanEdgeLength(edges) {
+  if (edges.length === 0) return 0;
+  let total = 0;
+  for (let index = 0; index < edges.length; index += 4) total += Math.hypot(edges[index + 2] - edges[index], edges[index + 3] - edges[index + 1]);
+  return total / (edges.length / 4);
+}
+
+/** Which edges to draw at a zoom: all of them, or only the island borders when the edges would be closer than `minimumPixels` apart. */
+export function wireEdgesFor(uv, imageSize, zoom, minimumPixels = 6) {
+  const edgePixels = uv.meanLength * imageSize * zoom;
+  const outline = edgePixels < minimumPixels && uv.boundary.length > 0;
+  return { edges: outline ? uv.boundary : uv.edges, outline };
 }
 
 /** The empty-state sentence for a part, or an empty string when the viewer has something to show. */

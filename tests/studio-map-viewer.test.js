@@ -5,7 +5,7 @@ import { createStudio } from '../src/studio.js';
 import { createMapViewerPanel, MAP_VIEWER_CSS, resolveMapTarget } from '../src/studio-map-viewer.js';
 import {
   clampView, emptyStateText, fitView, formatTexelValue, mapChannelsOf, MAP_CHANNEL_IDS, readoutText, screenToImage,
-  imageToScreen, texelToUv, uvEdgesOf, uvToTexel, zoomLimits, zoomViewAt,
+  imageToScreen, texelToUv, uvEdgesOf, uvToTexel, wireEdgesFor, zoomLimits, zoomViewAt,
 } from '../src/studio-map-viewer-image.js';
 import { hasStudioTab, registeredStudioStyles, registeredStudioTabs } from '../src/studio-registry.js';
 import { byDataset, createFakeRenderer, dispatch, installStudioDom } from './support/studio-dom.mjs';
@@ -195,4 +195,56 @@ test('the panel shows the empty state, lists the channels, switches channel, tog
   controller.selectNode(null);
   panel.sync();
   assert.equal(byDataset(panel.element, 'mapEmpty', 'true').hidden, false);
+});
+
+test('uvEdgesOf marks island borders and wireEdgesFor falls back to them when edges are too close', () => {
+  const geometry = { uvs: Float32Array.from([0, 0, 1, 0, 1, 1, 0, 1]), indices: Uint32Array.from([0, 1, 2, 0, 2, 3]) };
+  const uv = uvEdgesOf(geometry);
+  assert.equal(uv.boundary.length / 4, 4, 'the shared diagonal is not a border');
+  assert.ok(uv.meanLength > 1 && uv.meanLength < 1.1);
+  assert.equal(wireEdgesFor(uv, 100, 1).outline, false);
+  const dense = wireEdgesFor({ ...uv, meanLength: 0.01 }, 100, 1);
+  assert.equal(dense.outline, true);
+  assert.equal(dense.edges, uv.boundary);
+  assert.equal(wireEdgesFor({ ...uv, meanLength: 0.01, boundary: new Float32Array(0) }, 100, 1).outline, false, 'no border to fall back to');
+});
+
+test('sync does no export and no bake while nothing changed, and bakes again when the scene changes', async testContext => {
+  const { dom, controller } = mountStudio(testContext, recipeWith({ id: 'ball', type: 'sphere' }, PAINTED));
+  let exports = 0;
+  const counting = {
+    get scene() { return controller.scene; },
+    get selectedNodeId() { return controller.selectedNodeId; },
+    exportRecipe: () => {
+      exports += 1;
+      return controller.exportRecipe();
+    },
+  };
+  const panel = createMapViewerPanel({ documentReference: dom.document, controller: counting, builders: builders() });
+  controller.selectNode('hero');
+  panel.sync();
+  assert.equal(exports, 1, 'the first sync bakes once');
+  exports = 0;
+  for (let call = 0; call < 50; call += 1) panel.sync();
+  assert.equal(exports, 0, 'fifty syncs with nothing changed export nothing');
+  controller.applyImportOperations([{ type: 'set-node', id: 'hero', label: 'Renamed' }], { detail: { kind: 'topology' } });
+  panel.sync();
+  assert.equal(exports, 1, 'a scene change exports and bakes once');
+  panel.sync();
+  assert.equal(exports, 1);
+  controller.selectNode(null);
+  panel.sync();
+  panel.dispose();
+  assert.equal(panel.getState().channelId !== undefined, true);
+});
+
+test('dispose disconnects the resize observer', testContext => {
+  const { dom, controller } = mountStudio(testContext, recipeWith({ id: 'ball', type: 'sphere' }, BRICKS));
+  const original = globalThis.ResizeObserver;
+  const calls = [];
+  globalThis.ResizeObserver = class { observe() { calls.push('observe'); } disconnect() { calls.push('disconnect'); } };
+  testContext.after(() => { globalThis.ResizeObserver = original; });
+  const panel = createMapViewerPanel({ documentReference: dom.document, controller, builders: builders() });
+  panel.dispose();
+  assert.deepEqual(calls, ['observe', 'disconnect']);
 });
