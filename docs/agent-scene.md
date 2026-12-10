@@ -595,10 +595,10 @@ Anything a node, an instance, a material graph, a modifier, a constraint, a moti
 
 #### Draw a part as wire or bounds, and keep it from being picked
 
-`{ "type": "operator", "name": "set-display", "parts": ["reference-car"], "display": "bounds" }` draws a reference object or a collision proxy as the twelve edges of its box, so it stops hiding the model; `"display": "wire"` draws its polygon edges. `{ ..., "parts": ["ground"], "selectable": false }` makes viewport clicks, box select and select all pass the part by, so a click lands on what is behind it. `"render": false` skips the part in a final render. The three fields are separate:
+`{ "type": "operator", "name": "set-display", "parts": ["reference-car"], "display": "bounds" }` draws a reference object or a collision proxy as the twelve edges of its box, so it stops hiding the model; `"display": "wire"` draws its polygon edges. `{ ..., "parts": ["ground"], "selectable": false }` makes viewport clicks, box select and select all pass the part by, so a click lands on what is behind it. `"render": false` skips the part in the Studio shot. The three fields are separate:
 
 - `display` (`solid` is the default) changes only how a viewport or a preview draws the part. A final render ignores `wire` and `bounds` and draws the part solid.
-- `render` (`true` is the default) is the only way to leave a part out of a final render while the viewport still draws it. `visible: false` hides it everywhere.
+- `render` (`true` is the default) leaves a part out of the Studio shot and the Rendered viewport mode while the other viewport modes still draw it. The headless `scene_render` tool does not read it yet and draws the part; use `visible: false` there, which hides it everywhere.
 - `selectable` (`true` is the default) refuses picks, not edits. A part that is not selectable is still chosen from the Scene list and by an agent that names it.
 - A lock refuses edits, not picks. A locked part can be picked; a part that is not selectable can be edited. The two do not imply each other.
 

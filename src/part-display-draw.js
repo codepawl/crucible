@@ -51,10 +51,13 @@ const standIns = new WeakMap();
 // everything from the real part and answers `visible: false` itself. The stand-in is made once per part and kept, because the
 // renderer knows a part by identity. The edges of a wire or bounds part are drawn afterwards (wireframe-pass.js).
 export function partsForTarget(parts, target) {
-  return parts.map(part => {
-    const draw = drawFor(part, target);
-    if (draw === 'solid') return part;
-    if (!standIns.has(part)) standIns.set(part, Object.create(part, { visible: { value: false } }));
-    return standIns.get(part);
-  });
+  // A scene that uses no display mode keeps its own list, so the renderer sees the same array as before.
+  if (parts.every(part => drawFor(part, target) === 'solid')) return parts;
+  return parts.map(part => standInFor(part, target));
+}
+
+function standInFor(part, target) {
+  if (drawFor(part, target) === 'solid') return part;
+  if (!standIns.has(part)) standIns.set(part, Object.create(part, { visible: { value: false } }));
+  return standIns.get(part);
 }
