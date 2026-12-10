@@ -94,6 +94,19 @@ The ruler button on the left rail turns on Measure. Pick what to measure from th
 
 Lengths use the scene's working unit (`output.units`, metres when none is set). Escape (with focus in Studio) clears the measurement; Escape again, or choosing another tool, turns Measure off. A left drag with Measure on does not orbit; use the middle button or the wheel.
 
+## Pen
+
+The pen button on the left rail (or **P**) draws a curve point by point. Click to place a corner point. Press, drag and release to place a smooth point: its two handles mirror the drag, in a plane at the height of the point. A point lands on the surface under the pointer when there is one, otherwise on the ground at the height of the first point. With snapping on (the magnet, or Ctrl held to flip it), points land on the snap step.
+
+While you draw, the curve so far is a solid line and a dashed line runs from the last point to the pointer. The hint at the foot of the viewport names the next action.
+
+- **Enter**, a **double click**, a click on the last point or the **Finish** button ends an open curve.
+- A click on the first point closes the curve (three points or more).
+- **Backspace** removes the last point. **Esc** or **Cancel** drops the whole curve.
+- Fewer than two points adds nothing.
+
+Finishing adds one `curve` part to the recipe, one undo step named "Draw a curve", selects it, and switches to Move so you can place it. The part stands at the first point, so the move handle sits on the curve. Undo removes it, and redo brings back the same recipe. A left drag with the Pen on does not orbit; use the middle button or the wheel. Editing the points of a finished curve is not part of the Pen yet.
+
 ## Print check
 
 The Print check tab says whether the selected mesh can be printed as it stands. Press Check: the tab lists each failing check with its count and measured value, or shows Ready to print when all pass. It uses the same check as `mesh_inspect` with `print` ([docs/mesh.md](mesh.md#check-a-model-before-you-print-it)): the surface is closed (with the number of open edges), walls are at least the minimum wall thick, no face overhangs more than 45 degrees, and the model fits the bed when you give one. Minimum wall (0.8 mm by default, the same in every unit) and the bed width, depth and height are typed in the scene unit; leave the bed empty to skip it. The mesh is judged as posed. Choosing a failing row selects the part and flies the viewport to the first triangle the check names; Studio has no highlight for a triangle list outside Edit mode, so the triangle itself is not marked. The tab is in Build only: Export locks the outliner and shows the saved shot, so choosing a row would show nothing there. The Check button names the object it will measure ("Check Part"); a group is measured through its mesh children together, and with several objects selected the tab says it checks the active one. Changing the selection or editing the mesh clears the list. The check runs on the main thread after the busy state paints, so a mesh of a few hundred thousand triangles holds the page for about two seconds.
@@ -285,6 +298,7 @@ The bars over the viewport can be moved. Each has a grip of three dots at its ed
 | Key | Action |
 | --- | --- |
 | Q | Select |
+| P | Pen: draw a curve point by point |
 | Shift+Tab | Snapping on or off. Ctrl held during a drag flips it for that drag |
 | G, R, S | Pick the selected object up to move, rotate or scale it |
 | X, Y, Z | While holding an object: keep it to that axis; the same key again frees it |

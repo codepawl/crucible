@@ -1,0 +1,1 @@
+- Draw a curve point by point with the new Pen tool in Studio: click for corners, drag for smooth points, Enter to finish, and one undo step adds and selects it (#3874)
