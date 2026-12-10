@@ -37,3 +37,4 @@ export { cornerFaces, cornerCycles, edgeCornerTable, faceParts } from './mesh-to
 export { triangulateFaces, splitSharpEdges } from './mesh-restructure.js';
 export { runModifierEdit, normalizeModifierEdit, SIMPLE_DEFORM_MODES, MAX_SMOOTH_ITERATIONS } from './mesh-modifiers.js';
 export { markEdges, slideElements, ripElements, spinGeometry, connectVertices } from './mesh-hard-surface.js';
+export { createBaseShape, BASE_SHAPES, BASE_SHAPE_NAMES } from './mesh-base-shapes.js';

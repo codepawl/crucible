@@ -1,0 +1,1 @@
+- entry:mesh: five starter shapes need their part tables and the grid, surface-nets and relaxation builder (about 4.9 KB gzip); core is unchanged and the code loads only with the mesh addon

@@ -783,6 +783,49 @@ A recipe `mesh` geometry can draw several materials. Name the slots in `slots` (
 - The raster renderer, the path tracer (CPU, WebGL2, WebGPU and native export) and the glTF export all draw each slot with its own material (glTF writes one mesh with one primitive and material per slot).
 - A node with slots is several parts of one name, so `inspect().counts.parts` counts one per slot; world bounds list the node once; a game physics body is built from every slot's triangles. A node with a `skin` cannot use a geometry with slots: the scene refuses it and says to remove one of them.
 
+## Starter base meshes
+
+A sculpt or a model starts faster from a clean head, hand, body or animal than from a cube.
+`createBaseShape(name, options)` returns a closed, all-quad mesh with even edges, ready for the edits, subdivision and
+sculpt tools above. It is a library call on `crucible/addons/mesh`. It is not a mesh recipe `base` and not an MCP
+argument, because the recipe `base` and its MCP schema list a fixed set of primitives.
+
+```js
+import { createBaseShape, BASE_SHAPES, facesWithTag } from 'crucible/addons/mesh';
+
+const body = createBaseShape('biped', { size: 1.8, detail: 1, limbThickness: 1.1 });
+facesWithTag(body, 'arm.L');           // the faces of the left arm (left is +x)
+BASE_SHAPES.biped.regions;             // ['head', 'neck', 'torso', 'arm.L', 'arm.R', 'leg.L', 'leg.R']
+```
+
+| Shape | What you get | Proportions (range, default 1) |
+| --- | --- | --- |
+| `head` | Cranium, jaw, neck stub, ears, a nose and shallow eye sockets | `jawWidth` 0.8 to 1.2, `noseSize` 0.5 to 1.5 |
+| `bust` | The head with a neck, shoulders and chest | `headScale` 0.7 to 1.3, `shoulderWidth` 0.8 to 1.3 |
+| `hand` | Palm, wrist, four fingers and a thumb of three segments each, flat | `fingerLength` 0.8 to 1.2, `fingerThickness` 0.8 to 1.1, `side` `left` or `right` |
+| `biped` | Head, neck, torso, arms and legs in a relaxed A pose | `headScale` 0.7 to 1.5, `limbThickness` 0.8 to 1.4 |
+| `quadruped` | Body, neck, head with ears, four legs and a tail | `headScale` 0.7 to 1.4, `limbThickness` 0.8 to 1.4, `tailLength` 0.5 to 1.5 |
+
+Every shape is a blockout, not a finished character. Shapes face +z, stand on `y = 0`, and are exactly mirror
+symmetric across `x = 0`. The hand is the one exception: it is a left hand (thumb on +x) or, with `side: 'right'`, its
+exact mirror image, because a hand has no mirror plane of its own.
+
+Options every shape takes:
+
+- `size` (0.01 to 4, default 1) is the height of the bounding box.
+- `detail` (0 to 3, default 1) is the number of subdivision levels. Detail 0 is the cage of 3,000 to 5,000 quads. Each
+  level multiplies the quads by four.
+- `maxVertices` (100 to 1,000,000, default 400,000). The vertex count is known from the cage before the subdivision runs, and
+  a call that would pass the cap throws with both numbers. Detail 3 of the quadruped builds about 342,000 vertices.
+
+Regions are face tags (`tag:head`, `tag:arm.L`) and vertex groups (`group:head`, weight 1 for the region a vertex
+belongs to, blended across region borders by the subdivision). Use them as selection rules and as sculpt masks. Pairs
+use `.L` for +x and `.R` for -x.
+
+How they are built: each shape is a smooth union of capsules and ellipsoids written out in `src/mesh-base-shapes.js`.
+The union is sampled on a grid, turned into one quad mesh by surface nets, relaxed onto the surface, and refined by the
+Catmull-Clark subdivision above. A bad option throws and says what to pass.
+
 ## MCP
 
 A recipe geometry of type `mesh` starts from a primitive or profile and replays an edit log:
