@@ -81,7 +81,7 @@ test('sanitizeSchemaForOpenAi turns a closed number tuple into a bounded number 
 
 test('sanitizeSchemaForOpenAi gives an array of unknown values scalar or number list items instead of empty objects', () => {
   assert.deepEqual(sanitizeSchemaForOpenAi({ type: 'array', items: {} }).items, {
-    anyOf: [{ type: 'string' }, { type: 'number' }, { type: 'boolean' }, { type: 'array', items: { type: 'number' } }],
+    anyOf: [{ type: 'string' }, { type: 'number' }, { type: 'boolean' }, { type: 'array', items: { type: 'number' } }, { type: 'object' }],
   });
 });
 

@@ -37,6 +37,8 @@ const UNCONSTRAINED_ITEM_VARIANTS = Object.freeze([
   Object.freeze({ type: 'boolean' }),
   // A value in an untyped list can itself be a vector or a colour, such as a sun direction.
   Object.freeze({ type: 'array', items: Object.freeze({ type: 'number' }) }),
+  // Or a record, such as an ambient colour with a sky and a ground. Listed last so it is one choice among several.
+  Object.freeze({ type: 'object' }),
 ]);
 
 function collapsePrefixItems(prefixItems) {
