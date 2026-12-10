@@ -26,7 +26,7 @@ function boxesTouch(first, second) {
 export function nodeIdsInRectangle(controller, rectangle) {
   const project = controller.worldPointProjector();
   return controller.exportRecipe().nodes
-    .filter(node => node.visible !== false)
+    .filter(node => node.visible !== false && node.properties?.selectable !== false)
     .filter(node => {
       const bounds = controller.nodeBounds(node.id);
       const box = bounds && screenBoxOfBounds(bounds, project);

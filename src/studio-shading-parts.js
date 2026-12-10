@@ -4,6 +4,8 @@
 
 import { collectDescendantIds } from './studio-parenting.js';
 import { ownsPart } from './studio-controller.js';
+import { isUnselectablePart } from './scene-query.js';
+import { partsForTarget } from './part-display-draw.js';
 
 /** Solid: one grey clay for every part, matte, no maps. */
 export const CLAY_MATERIAL = Object.freeze({ color: Object.freeze([0.58, 0.58, 0.58]), metallic: 0, roughness: 0.7, emission: 0, tag: 'surface' });
@@ -37,7 +39,8 @@ const STEP_PAST_SURFACE = 1e-3;
  */
 export function createThroughPicker() {
   let last = null;
-  return (query, ray, pixelX, pixelY) => {
+  return (query, pickRay, pixelX, pixelY) => {
+    const ray = { ...pickRay, ignorePart: isUnselectablePart };
     const nearest = query.raycast(ray);
     const sameSpot = last && Math.hypot(last.x - pixelX, last.y - pixelY) <= SAME_SPOT_PIXELS;
     let hit = nearest;
@@ -110,6 +113,10 @@ export function shadingPartsKey(mode, seeThrough) {
  * materials; with `seeThrough` Solid draws its clay faint. Material and Rendered ignore it (seeThroughWorksIn).
  */
 export function shadingPartsFor(parts, mode, seeThrough) {
+  return partsForTarget(shadedPartsFor(parts, mode, seeThrough), mode === 'rendered' ? 'render' : 'viewport');
+}
+
+function shadedPartsFor(parts, mode, seeThrough) {
   const drawsSeeThrough = seeThrough && mode === 'solid';
   if (mode === 'rendered' || mode === 'material') {
     return parts;

@@ -186,6 +186,8 @@ function readWalkOptions(options) {
  * Each part gets a BVH on its first query and keeps it, so repeated queries only pay for traversal.
  * Parts the mesh query rejects (skinned or morphed meshes, degenerate matrices) are listed in `skipped`, never hit.
  */
+export const isUnselectablePart = part => part.properties?.selectable === false;
+
 export function createSceneQuery(parts, options = {}) {
   if (!Array.isArray(parts)) throw new TypeError('createSceneQuery requires an array of parts.');
   const indexOptions = { ...INDEX_OPTIONS, ...options };
@@ -229,6 +231,7 @@ export function createSceneQuery(parts, options = {}) {
     }
     const candidates = [];
     for (const entry of entries) {
+      if (ray.ignorePart?.(entry.part)) continue;
       const enter = enterDistance(origin, unit, currentBounds(entry), maxDistance);
       if (enter !== Infinity) candidates.push({ entry, enter });
     }

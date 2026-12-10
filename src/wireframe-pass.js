@@ -1,6 +1,7 @@
 import { mat4 } from 'gl-matrix';
 import { compileProgram } from './gl-program.js';
 import { polygonMeshOf } from './agent-mesh.js';
+import { boundsSegments, edgeDisplayOf } from './part-display-draw.js';
 import { MAXIMUM_WIREFRAME_SEGMENTS, WIREFRAME_KINDS, WIREFRAME_SEGMENT_STRIDE, meshWireframe } from './mesh-wireframe.js';
 
 // The wireframe render pass: the shaded surface of the diffuse pass with every polygon edge drawn over it, and the edges
@@ -82,6 +83,22 @@ function programFor(renderer) {
   return program;
 }
 
+function uploadSegments(renderer, wireframe) {
+  const context = renderer.context;
+  const buffer = context.createBuffer();
+  context.bindBuffer(context.ARRAY_BUFFER, buffer);
+  context.bufferData(context.ARRAY_BUFFER, wireframe.segments, context.STATIC_DRAW);
+  const vertexArray = context.createVertexArray();
+  context.bindVertexArray(vertexArray);
+  const stride = WIREFRAME_SEGMENT_STRIDE * 4;
+  for (const [location, size, offset] of [[0, 3, 0], [1, 3, 12], [2, 1, 24]]) {
+    context.enableVertexAttribArray(location);
+    context.vertexAttribPointer(location, size, context.FLOAT, false, stride, offset);
+    context.vertexAttribDivisor(location, 1);
+  }
+  return { buffer, vertexArray, count: wireframe.count, counts: wireframe.counts, truncated: wireframe.truncated };
+}
+
 // One instanced vertex array per geometry for the frame being drawn: each segment is an instance of the six corners of a
 // screen-space quad. The entries live in `frameEntries` and drawWireframe deletes their GL objects when the frame is done.
 function buffersFor(renderer, geometry, frameEntries) {
@@ -97,19 +114,7 @@ function buffersFor(renderer, geometry, frameEntries) {
     frameEntries.set(geometry, entry);
     return entry;
   }
-  const context = renderer.context;
-  const buffer = context.createBuffer();
-  context.bindBuffer(context.ARRAY_BUFFER, buffer);
-  context.bufferData(context.ARRAY_BUFFER, wireframe.segments, context.STATIC_DRAW);
-  const vertexArray = context.createVertexArray();
-  context.bindVertexArray(vertexArray);
-  const stride = WIREFRAME_SEGMENT_STRIDE * 4;
-  for (const [location, size, offset] of [[0, 3, 0], [1, 3, 12], [2, 1, 24]]) {
-    context.enableVertexAttribArray(location);
-    context.vertexAttribPointer(location, size, context.FLOAT, false, stride, offset);
-    context.vertexAttribDivisor(location, 1);
-  }
-  entry = { buffer, vertexArray, count: wireframe.count, counts: wireframe.counts, truncated: wireframe.truncated };
+  entry = uploadSegments(renderer, wireframe);
   frameEntries.set(geometry, entry);
   return entry;
 }
@@ -247,6 +252,25 @@ const SELECTED_EDGE_STYLE = resolveStyle({ faults: false, color: [1, 0.55, 0.1],
 // The edge buffers of each renderer, kept between frames: a mesh is turned into edges once, not every frame.
 const sceneEdgeCaches = new WeakMap();
 
+// A bounds part draws the twelve edges of its local box; its buffers are cached under a key object of their own per geometry.
+const boundsKeys = new WeakMap();
+
+function boundsEntry(renderer, geometry, cache) {
+  if (!boundsKeys.has(geometry)) boundsKeys.set(geometry, {});
+  const key = boundsKeys.get(geometry);
+  if (!cache.has(key)) {
+    const segments = boundsSegments(geometry.positions);
+    cache.set(key, segments ? uploadSegments(renderer, { segments, count: segments.length / WIREFRAME_SEGMENT_STRIDE, counts: {}, truncated: false }) : { unreadable: true, count: 0 });
+  }
+  return { key, entry: cache.get(key) };
+}
+
+// A part that wire or bounds hid from the surface pass still draws its edges, unless a node track or fade hides it.
+function partDrawsNoEdges(part) {
+  if (edgeDisplayOf(part)) return part.visibility?.visible === false || part.opacityScale?.value === 0;
+  return partIsHidden(part);
+}
+
 function partIsHidden(part) {
   return part.visible === false || part.visibility?.visible === false || part.opacityScale?.value === 0;
 }
@@ -280,8 +304,15 @@ export function drawSceneEdges(renderer, parts, selectedParts = new Set()) {
   const modelViewProjection = mat4.create();
   let drawn = 0;
   const drawPart = (part, style) => {
-    seen.add(part.geometry);
-    const entry = cache.get(part.geometry) ?? buffersFor(renderer, part.geometry, cache);
+    let entry;
+    if (edgeDisplayOf(part) === 'bounds') {
+      const bounds = boundsEntry(renderer, part.geometry, cache);
+      seen.add(bounds.key);
+      entry = bounds.entry;
+    } else {
+      seen.add(part.geometry);
+      entry = cache.get(part.geometry) ?? buffersFor(renderer, part.geometry, cache);
+    }
     if (entry.unreadable || drawn + entry.count > MAXIMUM_WIREFRAME_FRAME_SEGMENTS) return;
     drawn += entry.count;
     context.uniform1fv(program.halfWidths, style.halfWidths);
@@ -292,7 +323,7 @@ export function drawSceneEdges(renderer, parts, selectedParts = new Set()) {
     context.drawArraysInstanced(context.TRIANGLES, 0, 6, entry.count);
   };
   try {
-    const shown = parts.filter(part => !partIsHidden(part) && part.geometry?.positions && part.matrix);
+    const shown = parts.filter(part => !partDrawsNoEdges(part) && part.geometry?.positions && part.matrix);
     for (const part of shown) if (!selectedParts.has(part)) drawPart(part, SCENE_EDGE_STYLE);
     for (const part of shown) if (selectedParts.has(part)) drawPart(part, SELECTED_EDGE_STYLE);
   } finally {

@@ -593,6 +593,17 @@ One `operator` operation runs a named one-shot edit, so new ones arrive without 
 
 Anything a node, an instance, a material graph, a modifier, a constraint, a motion track or an asset override names by ID is kept, and so is an entry whose ID merely appears as a string anywhere else in the recipe. An entry only another unused entry names goes with it. The environment is not an entry and stays. An operator applies fully or the whole batch is refused, and the batch is one undo step. A wrong name or field is refused with the list of operators or fields. `scene_capabilities` topic `operators` gives each operator's fields and what it does.
 
+#### Draw a part as wire or bounds, and keep it from being picked
+
+`{ "type": "operator", "name": "set-display", "parts": ["reference-car"], "display": "bounds" }` draws a reference object or a collision proxy as the twelve edges of its box, so it stops hiding the model; `"display": "wire"` draws its polygon edges. `{ ..., "parts": ["ground"], "selectable": false }` makes viewport clicks, box select and select all pass the part by, so a click lands on what is behind it. `"render": false` skips the part in the Studio shot. The three fields are separate:
+
+- `display` (`solid` is the default) changes only how a viewport or a preview draws the part. A final render ignores `wire` and `bounds` and draws the part solid.
+- `render` (`true` is the default) leaves a part out of the Studio shot and the Rendered viewport mode while the other viewport modes still draw it. The headless `scene_render` tool does not read it yet and draws the part; use `visible: false` there, which hides it everywhere.
+- `selectable` (`true` is the default) refuses picks, not edits. A part that is not selectable is still chosen from the Scene list and by an agent that names it.
+- A lock refuses edits, not picks. A locked part can be picked; a part that is not selectable can be edited. The two do not imply each other.
+
+The fields sit in the node's `properties` (`display`, `selectable`, `render`), and a default is stored as no key, so a recipe that never sets them keeps its bytes. They save, load and undo with the recipe. The operator takes 1 to 64 parts, refuses an unknown part, a bad value or a call with no field, applies fully or not at all, and is one undo step. A locked part refuses the change from an agent, as it refuses `visible`; a person can still set it with `setPartsDisplay(scene, { parts, display, selectable, render })` from `src/part-display.js`. `display` and `selectable` cover the node itself, not its children.
+
 #### Align and distribute
 
 `{ "type": "operator", "name": "align", "nodes": ["post-1", "post-2", "post-3"], "axis": "x", "mode": "min" }` lines the parts up so the lowest world x of each one's bounds lands on the same value, however each part is turned or sized. `{ "type": "operator", "name": "distribute", "nodes": ["post-1", "post-2", "post-3", "post-4"], "axis": "x", "mode": "gaps" }` spaces them so the empty space between neighbouring bounds is equal. The answer lists each moved node with its new world position (the first 8, then a count).
