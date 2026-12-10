@@ -160,9 +160,9 @@ crucible convert box.stl --to obj --from-unit mm
 # Wrote /work/box.obj (with /work/box.mtl): 12 triangles, 2 x 1 x 3 m (x, y, z).
 ```
 
-- The input is an OBJ, STL or PLY file. GLB input is not supported yet.
-- The output is OBJ, STL, PLY or GLB. `--to` names it, or the extension of `--out` does. Without `--out` the file gets the input name and the new extension. An OBJ also writes its `.mtl` file beside it.
-- `--from-unit` and `--from-up` describe the input file. `--unit` and `--up` describe the output file. The defaults are metres and Y up. Many STL files are in millimetres, so pass `--from-unit mm` for those. GLB output is always metres with Y up.
+- The input is an OBJ, STL or PLY file. GLB and 3MF input are not supported yet: reading 3MF is out of scope, and a `.3mf` input is refused with a message that says so.
+- The output is OBJ, STL, PLY, 3MF or GLB. `--to` names it, or the extension of `--out` does. Without `--out` the file gets the input name and the new extension. An OBJ also writes its `.mtl` file beside it.
+- `--from-unit` and `--from-up` describe the input file. `--unit` and `--up` describe the output file. The defaults are metres and Y up. Many STL files are in millimetres, so pass `--from-unit mm` for those. GLB output is always metres with Y up, and 3MF output is always millimetres with Z up, so `--unit` and `--up` with `--to 3mf` are refused. Slicers prefer 3MF because it carries the unit: `crucible convert chair.obj --out chair.3mf`.
 - The command stops when an output file already exists. Pass `--force` to replace it.
 - `--json` prints one object with `out`, `files`, `format`, `triangles`, `size`, `unit` and `up`.
 - A read error is the reader's own message, such as the OBJ line that is wrong. A file over 256 MiB, or with more vertices or triangles than the readers allow (1,000,000 each), is refused. Exit code 1 means the command failed.

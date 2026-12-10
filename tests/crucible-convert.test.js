@@ -116,6 +116,9 @@ test('bad input gives exit code 1 and a message that names the flag or file', as
       [['box.obj'], /--to: pass the output format/],
       [['missing.obj', '--to', 'stl'], /missing\.obj: no such file/],
       [['notes.txt', '--to', 'stl'], /notes\.txt: ".txt" is not an input format/],
+      [['model.3mf', '--to', 'obj'], /3MF input is not supported; crucible convert only writes 3MF\. Pass an OBJ, STL or PLY file/],
+      [['box.obj', '--to', '3mf', '--unit', 'mm'], /--unit does not apply to 3mf: the file is always in millimetres with Z up/],
+      [['box.obj', '--to', '3mf', '--up', 'z'], /--up does not apply to 3mf: the file is always in millimetres with Z up/],
       [['scene.glb', '--to', 'obj'], /GLB input is not supported yet; pass an OBJ, STL or PLY file/],
       [['box.obj', '--to', 'stl', '--bogus'], /--bogus: unknown option/],
       [['box.obj', '--to'], /--to: pass a value/],
@@ -205,6 +208,29 @@ test('the input file is never an output, even with --force and through a link', 
       assert.match(refused.err, /is the input file.*pass another --out/);
     }
     assert.equal(await readFile(join(folder, 'box.obj'), 'utf8'), BOX_OBJ);
+  });
+});
+
+test('OBJ becomes a 3MF in millimetres with Z up, and unzip accepts the package', async () => {
+  await withTempFolder(async folder => {
+    await writeFile(join(folder, 'box.obj'), BOX_OBJ);
+    const result = runConvert(['box.obj', '--out', 'box.3mf'], folder);
+    assert.equal(result.code, 0, result.err);
+    assert.match(result.out, /box\.3mf: 12 triangles, 2000 x 3000 x 1000 mm/);
+    const bytes = await readFile(join(folder, 'box.3mf'));
+    const text = bytes.toString('latin1');
+    assert.match(text, /<model unit="millimeter"/);
+    assert.equal([...text.matchAll(/<vertex /g)].length, 8);
+    assert.equal([...text.matchAll(/<triangle /g)].length, 12);
+    // The box is 2 x 1 x 3 m in X, Y, Z; with Z up the file reads 2000 x 3000 x 1000 mm, and the top vertex sits at z = 1000.
+    assert.match(text, /<vertex x="2000" y="-3000" z="1000"\/>/);
+    const listing = spawnSync('unzip', ['-t', join(folder, 'box.3mf')], { encoding: 'utf8' });
+    if (listing.error) return;
+    assert.equal(listing.status, 0, listing.stdout);
+    assert.match(listing.stdout, /No errors detected/);
+    const again = runConvert(['box.obj', '--to', '3mf', '--out', 'again.3mf'], folder);
+    assert.equal(again.code, 0, again.err);
+    assert.deepEqual(await readFile(join(folder, 'again.3mf')), bytes);
   });
 });
 

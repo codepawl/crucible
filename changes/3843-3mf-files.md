@@ -1,0 +1,1 @@
+- `scene_export_glb` and `crucible convert` write 3MF files, in millimetres with Z up, for slicers (#3843)

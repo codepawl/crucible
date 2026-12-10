@@ -126,6 +126,7 @@
     "./addons/heightfield": "./build/heightfield.js",
     "./addons/export-mesh": "./build/export-mesh.js",
     "./addons/import-mesh": "./build/import-mesh.js",
+    "./addons/export-3mf": "./build/export-3mf.js",
     "./addons/navmesh": "./build/navmesh.js",
     "./addons/grass": "./build/grass.js",
     "./addons/clutter": "./build/clutter.js",

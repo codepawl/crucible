@@ -90,7 +90,11 @@ test('format options without a mesh format, or with one that does not fit, say w
   assert.throws(() => checkExportFormatOptions({ format: 'glb', nodes: ['a'] }), /nodes applies to format obj/);
   assert.throws(() => checkExportFormatOptions({ format: 'stl', clip: 0 }), /clip applies to format glb only/);
   assert.throws(() => checkExportFormatOptions({ format: 'ply', maxTextureSize: 64 }), /maxTextureSize applies to format glb only/);
-  assert.throws(() => checkExportFormatOptions({ format: 'step' }), /use glb, obj, stl or ply/);
+  assert.throws(() => checkExportFormatOptions({ format: 'step' }), /use glb, obj, stl, ply or 3mf/);
+  assert.deepEqual(checkExportFormatOptions({ format: '3mf' }), { format: '3mf', unit: 'mm', up: 'z', nodes: undefined });
+  assert.throws(() => checkExportFormatOptions({ format: '3mf', unit: 'mm' }), /unit does not apply to format 3mf: the file is always in millimetres with Z up/);
+  assert.throws(() => checkExportFormatOptions({ format: '3mf', up: 'z' }), /up does not apply to format 3mf: the file is always in millimetres with Z up/);
+  assert.throws(() => checkExportFormatOptions({ format: '3mf', clip: 0 }), /clip applies to format glb only/);
   assert.throws(() => checkExportFormatOptions({ format: 'stl', unit: 'km' }), /use m, cm, mm, in, ft/);
   assert.throws(() => checkExportFormatOptions({ format: 'stl', up: 'x' }), /use y or z/);
   assert.throws(() => checkExportFormatOptions({ format: 'stl', nodes: [] }), /1 to 256 node IDs/);
@@ -156,6 +160,30 @@ test('nodes exports only the named node and its children', { timeout: 300000 }, 
   const scene = await sceneBounds(sessionId, ['left']);
   assertClose(file.min, scene.min, 'min');
   assertClose(file.max, scene.max, 'max');
+});
+
+test('format 3mf writes a zip of two named objects in millimetres, and refuses unit and up', { timeout: 300000 }, async () => {
+  const sessionId = await createScene();
+  const result = await succeed('scene_export_glb', { sessionId, format: '3mf' });
+  assert.match(result.filename, /^[0-9a-f-]{36}\.3mf$/);
+  assert.equal(result.mimeType, 'model/3mf');
+  assert.equal(result.parts, 2);
+  assert.equal(result.unit, 'mm');
+  assert.equal(result.up, 'z');
+  const bytes = await readFile(result.path);
+  assert.equal(bytes.length, result.bytes);
+  assert.equal(bytes.subarray(0, 4).toString('latin1'), 'PK\u0003\u0004');
+  const text = bytes.toString('latin1');
+  assert.match(text, /<model unit="millimeter"/);
+  assert.equal([...text.matchAll(/<object id=/g)].length, 2);
+  const nodesOnly = await succeed('scene_export_glb', { sessionId, format: '3mf', nodes: ['right'] });
+  assert.equal(nodesOnly.parts, 1);
+  const withUnit = await call('scene_export_glb', { sessionId, format: '3mf', unit: 'cm' });
+  assert.equal(withUnit.isError, true);
+  assert.match(withUnit.content[0].text, /always in millimetres with Z up/);
+  const withUp = await call('scene_export_glb', { sessionId, format: '3mf', up: 'y' });
+  assert.equal(withUp.isError, true);
+  assert.match(withUp.content[0].text, /always in millimetres with Z up/);
 });
 
 test('mesh options on a GLB or GLB options on a mesh format fail by name', { timeout: 300000 }, async () => {

@@ -1,4 +1,4 @@
-// `crucible convert`: turns one OBJ, STL or PLY file into an OBJ, STL, PLY or GLB file in the unit and up axis you choose (docs/cli-agent.md).
+// `crucible convert`: turns one OBJ, STL or PLY file into an OBJ, STL, PLY, 3MF or GLB file in the unit and up axis you choose (docs/cli-agent.md).
 // Pure Node: it reads and writes with the library's own mesh readers and writers, so it needs no browser and no other package.
 import { existsSync } from 'node:fs';
 import { open, realpath, stat, writeFile } from 'node:fs/promises';
@@ -9,20 +9,21 @@ const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const UNITS = Object.freeze(['m', 'cm', 'mm', 'in', 'ft']);
 const UP_AXES = Object.freeze(['y', 'z']);
 const INPUT_FORMATS = Object.freeze(['obj', 'stl', 'ply']);
-const OUTPUT_FORMATS = Object.freeze(['obj', 'stl', 'ply', 'glb']);
+const OUTPUT_FORMATS = Object.freeze(['obj', 'stl', 'ply', '3mf', 'glb']);
 const UNIT_METERS = Object.freeze({ m: 1, cm: 0.01, mm: 0.001, in: 0.0254, ft: 0.3048 });
 // Reading a file into memory stops here; the readers then apply their own vertex and triangle limits.
 const MAX_INPUT_BYTES = 256 * 1024 * 1024;
 const VALUE_FLAGS = Object.freeze(['--to', '--out', '--unit', '--from-unit', '--up', '--from-up']);
 const SWITCH_FLAGS = Object.freeze(['--force', '--json', '--help', '-h']);
 const GLB_INPUT_MESSAGE = 'GLB input is not supported yet; pass an OBJ, STL or PLY file.';
+const THREE_MF_INPUT_MESSAGE = '3MF input is not supported; crucible convert only writes 3MF. Pass an OBJ, STL or PLY file.';
 
-export const CONVERT_USAGE = `Usage: crucible convert <input> --to obj|stl|ply|glb [--out <file>] [--unit m|cm|mm|in|ft] [--from-unit <unit>] [--up y|z] [--from-up y|z] [--force] [--json]
-Reads an OBJ, STL or PLY file and writes the same mesh as OBJ, STL, PLY or GLB.
+export const CONVERT_USAGE = `Usage: crucible convert <input> --to obj|stl|ply|3mf|glb [--out <file>] [--unit m|cm|mm|in|ft] [--from-unit <unit>] [--up y|z] [--from-up y|z] [--force] [--json]
+Reads an OBJ, STL or PLY file and writes the same mesh as OBJ, STL, PLY, 3MF or GLB.
   --to          output format; when you leave it out, the extension of --out decides
   --out         output file; the default is the input name with the new extension, next to the input
-  --unit        length unit of the output file (default m); GLB is always metres
-  --up          up axis of the output file (default y); GLB is always Y up
+  --unit        length unit of the output file (default m); GLB is always metres, 3MF always millimetres
+  --up          up axis of the output file (default y); GLB is always Y up, 3MF always Z up
   --from-unit   length unit of the input file (default m); STL files are often millimetres, so pass --from-unit mm for those
   --from-up     up axis of the input file (default y)
   --force       replace the output file when it exists
@@ -89,6 +90,14 @@ function checkExtensionMatches(options, format) {
   throw new ConvertError(`--to ${format} and --out ${options.out} disagree: the file would hold ${format.toUpperCase()} data under a .${extension} name. Change --to to ${extension}, or give --out a .${format} name.`);
 }
 
+// A 3MF file always holds millimetres with Z up, so a unit or up axis passed with it is a mistake the caller should hear about.
+function checkFixedUnitAndUp(options, format) {
+  if (format !== '3mf') return;
+  for (const flag of ['unit', 'up']) {
+    if (options[flag] !== undefined) throw new ConvertError(`--${flag} does not apply to 3mf: the file is always in millimetres with Z up. Omit --${flag}, or write obj, stl or ply to choose it.`);
+  }
+}
+
 function inputFormatFor(inputPath, bytes) {
   const extension = extensionOf(inputPath);
   if (extension === 'glb' || extension === 'gltf' || bytes.subarray(0, 4).toString('latin1') === 'glTF') throw new ConvertError(GLB_INPUT_MESSAGE);
@@ -112,6 +121,7 @@ async function loadLibraryModule(builtName, sourceName) {
 
 async function writerFor(format) {
   if (format === 'glb') return { write: (await loadLibraryModule('crucible.module.js', 'export.js')).exportGlb };
+  if (format === '3mf') return { write: (await loadLibraryModule('export-3mf.js', 'export-3mf.js')).export3mf };
   const { exportObj, exportPly, exportStl } = await loadLibraryModule('export-mesh.js', 'export-mesh.js');
   return { write: { obj: exportObj, stl: exportStl, ply: exportPly }[format] };
 }
@@ -178,7 +188,7 @@ function outputFilesFor({ format, parts, writer, outputPath, unit, up }) {
     const written = writer.write(parts, { unit, up, mtlFilename });
     return [{ path: outputPath, data: written.obj }, { path: join(dirname(outputPath), mtlFilename), data: written.mtl }];
   }
-  const data = format === 'glb' ? writer.write(parts) : writer.write(parts, { unit, up });
+  const data = ['glb', '3mf'].includes(format) ? writer.write(parts) : writer.write(parts, { unit, up });
   return [{ path: outputPath, data: Buffer.from(data) }];
 }
 
@@ -229,7 +239,7 @@ async function writeOutputs(files, force) {
 
 function describe(result) {
   const [width, depth, height] = result.size;
-  const unitNote = result.format === 'glb' ? 'm' : result.unit;
+  const unitNote = result.unit;
   const extra = result.files.length > 1 ? ` (with ${result.files.slice(1).join(', ')})` : '';
   return `Wrote ${result.out}${extra}: ${result.triangles} triangles, ${width} x ${depth} x ${height} ${unitNote} (x, y, z).`;
 }
@@ -243,13 +253,15 @@ export async function convertFile(options) {
   checkChoice('--from-up', options.fromUp ?? 'y', UP_AXES);
   const format = outputFormatFor(options, options.out);
   checkExtensionMatches(options, format);
+  checkFixedUnitAndUp(options, format);
   const outputPath = resolve(options.out ?? join(dirname(inputPath), `${basename(inputPath, extname(inputPath))}.${format}`));
+  if (extensionOf(inputPath) === '3mf') throw new ConvertError(THREE_MF_INPUT_MESSAGE);
   const bytes = await readInput(inputPath);
   const inputFormat = inputFormatFor(inputPath, bytes);
   const parts = await readParts(inputFormat, bytes, options, basename(inputPath, extname(inputPath)));
   const writer = await writerFor(format);
-  const outputUnit = format === 'glb' ? 'm' : unit;
-  const outputUp = format === 'glb' ? 'y' : up;
+  const outputUnit = { glb: 'm', '3mf': 'mm' }[format] ?? unit;
+  const outputUp = { glb: 'y', '3mf': 'z' }[format] ?? up;
   const force = options.force === true;
   const outputFiles = outputFilesFor({ format, parts, writer, outputPath, unit, up });
   await checkTargets(outputFiles, inputPath, force);

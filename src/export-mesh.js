@@ -137,6 +137,13 @@ function worldTriangles(part, format, target) {
   return { world, triangles, matrix };
 }
 
+/** Validated parts in world space for a writer in another module: `[{ world, triangles }]` with Float64 XYZ and corner indices, in the unit and up axis of `options`. */
+export function worldMeshParts(parts, format, options) {
+  checkParts(parts, format);
+  const target = exportTarget(options, format);
+  return parts.map(part => worldTriangles(part, format, target));
+}
+
 function faceNormal(world, first, second, third) {
   const edgeA = [0, 1, 2].map(axis => world[second * 3 + axis] - world[first * 3 + axis]);
   const edgeB = [0, 1, 2].map(axis => world[third * 3 + axis] - world[first * 3 + axis]);
@@ -177,7 +184,7 @@ export function exportStl(parts, options = {}) {
   return buffer;
 }
 
-function formatNumber(value) {
+export function formatNumber(value) {
   // Nine significant digits (more than Float32 holds), shortest text, no "-0": the same input always gives the same bytes.
   const rounded = Number(value.toPrecision(9));
   return String(rounded === 0 ? 0 : rounded);
