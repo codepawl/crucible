@@ -5,7 +5,8 @@ import { closestPointOnTriangle, triangleNormal } from './triangle-math.js';
 
 export const MESH_COLLIDER_LIMITS = Object.freeze({
   maxTriangles: 20000,
-  maxCellsPerAxis: 48,
+  maxCellsPerAxis: 128,
+  maxCells: 65536,
 });
 export const SEWING_LIMITS = Object.freeze({
   maxPairs: 5000,
@@ -19,8 +20,9 @@ const OUTSIDE_EPSILON = 1e-9;
  * A static triangle mesh the cloth cannot enter. Pass it in `colliders` of `createCloth`.
  * `positions` are world-space (3 numbers per vertex), `triangles` index them counterclockwise seen from outside.
  * Particles are pushed to the closest point of the surface plus the cloth `thickness` plus `margin` (metres, default 0).
- * A particle that went deeper than one grid cell (about the mesh size over the cube root of its triangle count) in a
- * single substep is not found, so keep the cloth speed and substep length small next to the mesh.
+ * Each substep the path of a particle from where it stood to where it went is tested against the triangles it crosses,
+ * so a fast particle cannot pass a thin wall: it is put back on the side it came from. A particle that starts inside
+ * the mesh, never having crossed a face, is not found.
  */
 export function createMeshCollider(positions, triangles, { margin = 0 } = {}) {
   const triangleCount = triangles.length / 3;
@@ -72,12 +74,8 @@ function buildGrid(corners, triangleCount) {
       upper[axis] = Math.max(upper[axis], corners[index + axis]);
     }
   }
-  const perAxis = Math.min(MESH_COLLIDER_LIMITS.maxCellsPerAxis, Math.max(1, Math.ceil(Math.cbrt(triangleCount / 2))));
-  const cellSize = [0, 0, 0];
-  for (let axis = 0; axis < 3; axis++) {
-    cellSize[axis] = Math.max((upper[axis] - lower[axis]) / perAxis, 1e-6);
-  }
-  const lists = Array.from({ length: perAxis ** 3 }, () => []);
+  const { counts, cellSize } = chooseCells(corners, triangleCount, lower, upper);
+  const lists = Array.from({ length: counts[0] * counts[1] * counts[2] }, () => []);
   for (let triangle = 0; triangle < triangleCount; triangle++) {
     const minimum = [Infinity, Infinity, Infinity];
     const maximum = [-Infinity, -Infinity, -Infinity];
@@ -88,84 +86,174 @@ function buildGrid(corners, triangleCount) {
         maximum[axis] = Math.max(maximum[axis], value);
       }
     }
-    const from = minimum.map((value, axis) => cellOf(value, lower[axis], cellSize[axis], perAxis));
-    const to = maximum.map((value, axis) => cellOf(value, lower[axis], cellSize[axis], perAxis));
+    const from = minimum.map((value, axis) => cellOf(value, lower[axis], cellSize[axis], counts[axis]));
+    const to = maximum.map((value, axis) => cellOf(value, lower[axis], cellSize[axis], counts[axis]));
     for (let z = from[2]; z <= to[2]; z++) {
       for (let y = from[1]; y <= to[1]; y++) {
-        for (let x = from[0]; x <= to[0]; x++) lists[(z * perAxis + y) * perAxis + x].push(triangle);
+        for (let x = from[0]; x <= to[0]; x++) lists[(z * counts[1] + y) * counts[0] + x].push(triangle);
       }
     }
   }
-  return { lower, upper, cellSize, perAxis, lists, reach: Math.max(...cellSize) };
+  return { lower, upper, cellSize, counts, lists };
 }
 
-function cellOf(value, lower, size, perAxis) {
-  return Math.min(Math.max(Math.floor((value - lower) / size), 0), perAxis - 1);
+// A cell is about one triangle across, so a query that reaches a few millimetres around a particle meets a handful of
+// triangles however many the mesh has. A flat mesh gets one layer of cells instead of a cube of mostly empty ones.
+function chooseCells(corners, triangleCount, lower, upper) {
+  let longestSum = 0;
+  for (let triangle = 0; triangle < triangleCount; triangle++) {
+    let longest = 0;
+    for (let axis = 0; axis < 3; axis++) {
+      const base = triangle * TRIANGLE_FLOATS + axis;
+      const values = [corners[base], corners[base + 3], corners[base + 6]];
+      longest = Math.max(longest, Math.max(...values) - Math.min(...values));
+    }
+    longestSum += longest;
+  }
+  let target = Math.max(longestSum / triangleCount, 1e-6);
+  for (;;) {
+    const counts = [0, 1, 2].map(axis => Math.min(MESH_COLLIDER_LIMITS.maxCellsPerAxis, Math.max(1, Math.ceil((upper[axis] - lower[axis]) / target))));
+    if (counts[0] * counts[1] * counts[2] <= MESH_COLLIDER_LIMITS.maxCells) {
+      const cellSize = counts.map((count, axis) => Math.max((upper[axis] - lower[axis]) / count, 1e-6));
+      return { counts, cellSize };
+    }
+    target *= 1.5;
+  }
+}
+
+function cellOf(value, lower, size, count) {
+  return Math.min(Math.max(Math.floor((value - lower) / size), 0), count - 1);
 }
 
 const closest = [0, 0, 0];
+const hit = [0, 0, 0];
+const nearestPoint = [0, 0, 0];
+const cellFrom = [0, 0, 0];
+const cellTo = [0, 0, 0];
 
-function nearestTriangle(point, collider, searchRadius) {
-  const { lower, upper, cellSize, perAxis, lists } = collider.grid;
-  const from = [0, 0, 0];
-  const to = [0, 0, 0];
+// The cells the segment from `origin` to `point` and the reach around it touch; false when that box misses the grid.
+function cellRangeOfSegment(grid, origin, point, reach) {
   for (let axis = 0; axis < 3; axis++) {
-    if (point[axis] < lower[axis] - searchRadius || point[axis] > upper[axis] + searchRadius) return -1;
-    from[axis] = cellOf(point[axis] - searchRadius, lower[axis], cellSize[axis], perAxis);
-    to[axis] = cellOf(point[axis] + searchRadius, lower[axis], cellSize[axis], perAxis);
+    const low = Math.min(origin[axis], point[axis]) - reach;
+    const high = Math.max(origin[axis], point[axis]) + reach;
+    if (high < grid.lower[axis] || low > grid.upper[axis]) return false;
+    cellFrom[axis] = cellOf(low, grid.lower[axis], grid.cellSize[axis], grid.counts[axis]);
+    cellTo[axis] = cellOf(high, grid.lower[axis], grid.cellSize[axis], grid.counts[axis]);
   }
-  let best = -1;
-  let bestSquared = Infinity;
-  const bestPoint = [0, 0, 0];
-  for (let z = from[2]; z <= to[2]; z++) {
-    for (let y = from[1]; y <= to[1]; y++) {
-      for (let x = from[0]; x <= to[0]; x++) {
-        for (const triangle of lists[(z * perAxis + y) * perAxis + x]) {
-          closestPointOnTriangle(point, collider.views[triangle], closest);
+  return true;
+}
+
+function planeDistanceOf(view, normals, triangle, position) {
+  return (position[0] - view[0]) * normals[triangle * 3] + (position[1] - view[1]) * normals[triangle * 3 + 1] + (position[2] - view[2]) * normals[triangle * 3 + 2];
+}
+
+// Where the segment origin to point crosses the triangle, as a share of the segment, or -1 when it stays on one side
+// of the plane or passes outside the triangle's edges.
+function segmentCrossing(view, normals, triangle, origin, point) {
+  const before = planeDistanceOf(view, normals, triangle, origin);
+  const after = planeDistanceOf(view, normals, triangle, point);
+  if (!((before >= 0 && after < 0) || (before <= 0 && after > 0))) return -1;
+  const share = before / (before - after);
+  for (let axis = 0; axis < 3; axis++) hit[axis] = origin[axis] + (point[axis] - origin[axis]) * share;
+  const normalX = normals[triangle * 3];
+  const normalY = normals[triangle * 3 + 1];
+  const normalZ = normals[triangle * 3 + 2];
+  for (let corner = 0; corner < 3; corner++) {
+    const start = corner * 3;
+    const end = ((corner + 1) % 3) * 3;
+    const edgeX = view[end] - view[start];
+    const edgeY = view[end + 1] - view[start + 1];
+    const edgeZ = view[end + 2] - view[start + 2];
+    const toX = hit[0] - view[start];
+    const toY = hit[1] - view[start + 1];
+    const toZ = hit[2] - view[start + 2];
+    const turn = (edgeY * toZ - edgeZ * toY) * normalX + (edgeZ * toX - edgeX * toZ) * normalY + (edgeX * toY - edgeY * toX) * normalZ;
+    if (turn < -OUTSIDE_EPSILON) return -1;
+  }
+  return share;
+}
+
+/**
+ * Same contract as the ball, capsule and box pushes in cloth.js: move `point` out, write the outward normal, return
+ * whether it moved. `origin` is where the particle stood before this substep: a move that crosses a triangle is put
+ * back on the side it came from, so a thin wall cannot be passed. Without a crossing, a particle within the reach of
+ * the surface is pushed along the line from its closest point.
+ */
+export function pushOutOfMesh(point, collider, thickness, normal, origin = point) {
+  if (!collider.grid) {
+    throw new TypeError("Cloth collider { kind: 'mesh' } must come from createMeshCollider(positions, triangles).");
+  }
+  const reach = thickness + collider.margin;
+  const { grid, views, normals: faceNormals } = collider;
+  if (!cellRangeOfSegment(grid, origin, point, reach)) return false;
+  let crossingShare = Infinity;
+  let crossingTriangle = -1;
+  let nearestSquared = reach * reach;
+  let nearestTriangle = -1;
+  for (let z = cellFrom[2]; z <= cellTo[2]; z++) {
+    for (let y = cellFrom[1]; y <= cellTo[1]; y++) {
+      for (let x = cellFrom[0]; x <= cellTo[0]; x++) {
+        for (const triangle of grid.lists[(z * grid.counts[1] + y) * grid.counts[0] + x]) {
+          const view = views[triangle];
+          const share = segmentCrossing(view, faceNormals, triangle, origin, point);
+          if (share >= 0) {
+            if (share < crossingShare) {
+              crossingShare = share;
+              crossingTriangle = triangle;
+            }
+            continue;
+          }
+          if (Math.abs(planeDistanceOf(view, faceNormals, triangle, point)) >= reach) continue;
+          closestPointOnTriangle(point, view, closest);
           const squared = (point[0] - closest[0]) ** 2 + (point[1] - closest[1]) ** 2 + (point[2] - closest[2]) ** 2;
-          if (squared < bestSquared) {
-            bestSquared = squared;
-            best = triangle;
-            bestPoint[0] = closest[0];
-            bestPoint[1] = closest[1];
-            bestPoint[2] = closest[2];
+          if (squared < nearestSquared) {
+            nearestSquared = squared;
+            nearestTriangle = triangle;
+            nearestPoint[0] = closest[0];
+            nearestPoint[1] = closest[1];
+            nearestPoint[2] = closest[2];
           }
         }
       }
     }
   }
-  closest[0] = bestPoint[0];
-  closest[1] = bestPoint[1];
-  closest[2] = bestPoint[2];
-  return best;
+  if (crossingTriangle >= 0) return putBackOnOriginSide(point, collider, crossingTriangle, crossingShare, origin, reach, normal);
+  if (nearestTriangle < 0) return false;
+  return pushAlongOffset(point, collider, nearestTriangle, origin, reach, normal);
 }
 
-/** Same contract as the ball, capsule and box pushes in cloth.js: move `point` out, write the outward normal, return whether it moved. */
-export function pushOutOfMesh(point, collider, thickness, normal) {
-  if (!collider.grid) {
-    throw new TypeError("Cloth collider { kind: 'mesh' } must come from createMeshCollider(positions, triangles).");
-  }
-  const reach = thickness + collider.margin;
-  const triangle = nearestTriangle(point, collider, reach + collider.grid.reach);
-  if (triangle < 0) return false;
-  const faceX = collider.normals[triangle * 3];
-  const faceY = collider.normals[triangle * 3 + 1];
-  const faceZ = collider.normals[triangle * 3 + 2];
-  const offsetX = point[0] - closest[0];
-  const offsetY = point[1] - closest[1];
-  const offsetZ = point[2] - closest[2];
-  const distance = Math.hypot(offsetX, offsetY, offsetZ);
-  const outside = offsetX * faceX + offsetY * faceY + offsetZ * faceZ >= -OUTSIDE_EPSILON;
-  if (outside && distance >= reach) return false;
-  const useOffset = outside && distance > 1e-12;
-  normal[0] = useOffset ? offsetX / distance : faceX;
-  normal[1] = useOffset ? offsetY / distance : faceY;
-  normal[2] = useOffset ? offsetZ / distance : faceZ;
+function sideOfOrigin(collider, triangle, origin) {
+  return planeDistanceOf(collider.views[triangle], collider.normals, triangle, origin) >= 0 ? 1 : -1;
+}
+
+function putBackOnOriginSide(point, collider, triangle, share, origin, reach, normal) {
+  const side = sideOfOrigin(collider, triangle, origin);
   for (let axis = 0; axis < 3; axis++) {
-    point[axis] = closest[axis] + normal[axis] * reach;
+    normal[axis] = collider.normals[triangle * 3 + axis] * side;
+    point[axis] = origin[axis] + (point[axis] - origin[axis]) * share + normal[axis] * reach;
   }
   return true;
 }
+
+function pushAlongOffset(point, collider, triangle, origin, reach, normal) {
+  const offsetX = point[0] - nearestPoint[0];
+  const offsetY = point[1] - nearestPoint[1];
+  const offsetZ = point[2] - nearestPoint[2];
+  const distance = Math.hypot(offsetX, offsetY, offsetZ);
+  if (distance > 1e-12) {
+    normal[0] = offsetX / distance;
+    normal[1] = offsetY / distance;
+    normal[2] = offsetZ / distance;
+  } else {
+    const side = sideOfOrigin(collider, triangle, origin);
+    for (let axis = 0; axis < 3; axis++) normal[axis] = collider.normals[triangle * 3 + axis] * side;
+  }
+  for (let axis = 0; axis < 3; axis++) {
+    point[axis] = nearestPoint[axis] + normal[axis] * reach;
+  }
+  return true;
+}
+
 
 /** Checks the sewing option and returns the springs, or null when there is none. */
 export function createSewing(sewing, positions, particleCount, substeps) {
@@ -184,6 +272,7 @@ export function createSewing(sewing, positions, particleCount, substeps) {
   const firsts = new Int32Array(pairs.length);
   const seconds = new Int32Array(pairs.length);
   const startLengths = new Float64Array(pairs.length);
+  const seen = new Set();
   pairs.forEach((pair, index) => {
     const [first, second] = pair ?? [];
     for (const particle of [first, second]) {
@@ -192,6 +281,9 @@ export function createSewing(sewing, positions, particleCount, substeps) {
       }
     }
     if (first === second) throw new RangeError(`Cloth sewing pair ${index} joins particle ${first} to itself; pass two different particles.`);
+    const key = `${Math.min(first, second)},${Math.max(first, second)}`;
+    if (seen.has(key)) throw new RangeError(`Cloth sewing pair ${index} repeats particles ${first} and ${second}, in either order; list each pair once.`);
+    seen.add(key);
     firsts[index] = first;
     seconds[index] = second;
     startLengths[index] = Math.hypot(

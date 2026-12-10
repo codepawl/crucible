@@ -221,3 +221,78 @@ test('a mesh collider checks its triangles, indices and margin', () => {
   assert.throws(() => createMeshCollider(ball.positions, Uint32Array.from([0, 1])), /at least one triangle and 3 indices/);
   assert.throws(() => createMeshCollider(ball.positions, ball.triangles, { margin: -1 }), /margin must be a number from 0 to 1 metre/);
 });
+
+// Counterclockwise box seen from outside.
+function boxMesh(minimum, maximum) {
+  const [x0, y0, z0] = minimum;
+  const [x1, y1, z1] = maximum;
+  return {
+    positions: [x0, y0, z0, x1, y0, z0, x1, y1, z0, x0, y1, z0, x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1],
+    triangles: [0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 3, 7, 6, 3, 6, 2, 0, 4, 7, 0, 7, 3, 1, 2, 6, 1, 6, 5],
+  };
+}
+
+function mergeMeshes(...meshes) {
+  const positions = [];
+  const triangles = [];
+  for (const mesh of meshes) {
+    const base = positions.length / 3;
+    positions.push(...mesh.positions);
+    triangles.push(...mesh.triangles.map(index => index + base));
+  }
+  return { positions: Float64Array.from(positions), triangles: Uint32Array.from(triangles) };
+}
+
+function squareSheet(side, size, height, zShift = 0) {
+  const sheet = flatSheet(side, size / (side - 1), height);
+  for (let particle = 0; particle < side * side; particle++) sheet.positions[particle * 3 + 2] += zShift;
+  return sheet;
+}
+
+test('a fast drop onto a 2 cm slab stays on top, from 3, 5 and 8 metres', () => {
+  const slab = boxMesh([-1, -0.02, -1], [1, 0, 1]);
+  const collider = createMeshCollider(Float64Array.from(slab.positions), Uint32Array.from(slab.triangles));
+  for (const height of [3, 5, 8]) {
+    const sheet = squareSheet(7, 1, height);
+    const cloth = createCloth(sheet.positions, sheet.triangles, { colliders: [collider], thickness: 0.01 });
+    stepMany(cloth, 160);
+    const lowest = Math.min(...Array.from({ length: cloth.particleCount }, (_, particle) => cloth.positions[particle * 3 + 1]));
+    assert.ok(lowest >= -1e-3, `dropped from ${height} m the lowest particle is at ${lowest}, under the slab top`);
+  }
+});
+
+test('a sheet resting across the seam of two touching boxes does not move', () => {
+  const corner = mergeMeshes(boxMesh([-1, -1, -1], [0, 0, 1]), boxMesh([0, -1, -1], [1, 0, 0]));
+  const collider = createMeshCollider(corner.positions, corner.triangles);
+  const sheet = squareSheet(10, 0.8, 0.3, -0.45);
+  const cloth = createCloth(sheet.positions, sheet.triangles, { colliders: [collider] });
+  stepMany(cloth, 240);
+  const before = Float32Array.from(cloth.positions);
+  stepMany(cloth, 10);
+  let largest = 0;
+  for (let index = 0; index < before.length; index++) largest = Math.max(largest, Math.abs(cloth.positions[index] - before[index]));
+  assert.ok(largest < 1e-4, `the sheet moved ${largest} m in 10 steps at rest`);
+});
+
+test('a mesh of 1500 triangles with a 30 by 30 sheet runs fast and bakes the same twice', () => {
+  const ball = sphereMesh(0.5, 38, 40);
+  assert.ok(ball.triangles.length / 3 >= 1500);
+  const sheet = squareSheet(30, 1.6, 0.9);
+  const run = () => {
+    const cloth = createCloth(sheet.positions, sheet.triangles, { colliders: [createMeshCollider(ball.positions, ball.triangles)], thickness: 0.01 });
+    stepMany(cloth, 30);
+    return Buffer.from(cloth.positions.buffer.slice(0));
+  };
+  const started = performance.now();
+  const first = run();
+  const seconds = (performance.now() - started) / 1000;
+  assert.ok(seconds < 4, `30 steps took ${seconds} s`);
+  assert.deepEqual(run(), first);
+});
+
+test('a sewing pair listed twice, in either order, is refused', () => {
+  const sheet = flatSheet(3, 0.2, 1);
+  const make = pairs => () => createCloth(sheet.positions, sheet.triangles, { sewing: { pairs, steps: 5 } });
+  assert.throws(make([[0, 8], [0, 8]]), /pair 1 repeats particles 0 and 8, in either order; list each pair once/);
+  assert.throws(make([[0, 8], [8, 0]]), /pair 1 repeats particles 8 and 0/);
+});

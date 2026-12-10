@@ -309,9 +309,13 @@ function collide(state, previous, colliders, thickness, friction, contactNormals
   const { positions, inverseMasses, particleCount } = state;
   const point = [0, 0, 0];
   const normal = [0, 0, 0];
+  const origin = [0, 0, 0];
   for (let particle = 0; particle < particleCount; particle++) {
     if (inverseMasses[particle] === 0) continue;
     const offset = particle * 3;
+    origin[0] = previous[offset];
+    origin[1] = previous[offset + 1];
+    origin[2] = previous[offset + 2];
     point[0] = positions[offset];
     point[1] = positions[offset + 1];
     point[2] = positions[offset + 2];
@@ -319,7 +323,7 @@ function collide(state, previous, colliders, thickness, friction, contactNormals
       const beforeX = point[0];
       const beforeY = point[1];
       const beforeZ = point[2];
-      const touched = PUSH_OUT[collider.kind](point, collider, thickness, normal);
+      const touched = PUSH_OUT[collider.kind](point, collider, thickness, normal, origin);
       if (!touched) continue;
       if (contactNormals) {
         contactNormals[offset] = normal[0];
