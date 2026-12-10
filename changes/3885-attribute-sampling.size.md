@@ -1,0 +1,2 @@
+- entry:mesh+lazy: the on-demand module adds nearest-element sampling with a k-d tree, rotation attributes and seeded random attributes; the eager entry grows by about 640 B gzip for the loader, the rotation check in `convertAttribute`, and two small shared chunks (`src/mesh-attribute-tools.js` and `src/seeded-random.js`) that the bundler splits out because the lazy module imports them.
+- scene:agent-scene+lazy: the total after every on-demand chunk includes the new attribute sampling module that the mesh entry loads on demand.

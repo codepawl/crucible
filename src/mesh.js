@@ -63,3 +63,7 @@ export function loadBaseShapes() {
 export function loadWeightTools() {
   return import('./weight-tools.js');
 }
+/** Loads sampleNearest, randomAttribute, setRotationAttribute, convertRotationAttribute and the rotation helpers on first use. */
+export function loadAttributeSampling() {
+  return import('./mesh-attribute-sampling.js');
+}
