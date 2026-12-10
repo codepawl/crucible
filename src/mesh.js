@@ -76,3 +76,7 @@ export function loadWeightTools() {
 export function loadAttributeSampling() {
   return import('./mesh-attribute-sampling.js');
 }
+/** Loads the instance set functions (read, re-transform, filter, per-instance attributes, realize) on first use. */
+export function loadInstanceAttributes() {
+  return import('./instance-attributes.js');
+}
