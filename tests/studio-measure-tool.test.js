@@ -133,9 +133,27 @@ test('the Measure tool sits on the rail, owns the click, and leaves the scene al
   ui.click(400, 300);
   ui.click(430, 320);
   await import('../src/agent-measure.js');
+  await new Promise(resolve => setImmediate(resolve));
+  const label = ui.viewport.querySelector('.crucible-studio-measure-marks text');
+  assert.match(label?.textContent ?? '', /^\d+\.\d\d m$/, 'the label shows the distance in metres');
   assert.equal(ui.studio.controller.selectedNodeId, selectedBefore, 'a measuring click does not select');
   assert.equal(JSON.stringify(ui.studio.controller.exportRecipe()), recipeBefore, 'a measurement is not part of the scene');
   assert.equal(ui.root.querySelectorAll('.crucible-studio-measure-bar').length, 1);
+});
+
+test('a tool key turns Measure off, the rail shows the new tool and the next click selects', async testContext => {
+  const ui = await mountStudio(testContext);
+  ui.measureButton.click();
+  ui.click(400, 300);
+  const marks = ui.viewport.querySelector('.crucible-studio-measure-marks');
+  ui.dispatch(ui.root.ownerDocument ?? globalThis.document, 'keydown', { key: 'q' });
+  assert.equal(ui.root.dataset.measureTool, 'off');
+  assert.equal(ui.measureButton.getAttribute('aria-pressed'), 'false');
+  assert.equal(ui.selectButton.getAttribute('aria-pressed'), 'true');
+  assert.equal(marks.hasAttribute('hidden'), true, 'the marks are cleared');
+  ui.studio.controller.selectNode(null);
+  ui.click(400, 300);
+  assert.equal(ui.studio.controller.selectedNodeId, 'hero', 'the click selects again');
 });
 
 test('Escape clears a measurement and then turns Measure off, and another tool turns it off too', async testContext => {

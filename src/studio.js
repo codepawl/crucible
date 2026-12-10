@@ -6030,6 +6030,7 @@ export function createStudio(container, {
 
   handleChange = detail => {
     bakeMark.show(controller.bakePending);
+    if (detail.kind === 'tool') measureTool?.setActive(false);
     agentContext.syncSelection();
     // The deferred near-coplanar search settled (#2905): the parts to draw changed with no edit, so the idle viewport redraws once.
     if (detail.kind === 'flush') {

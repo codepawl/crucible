@@ -19,6 +19,8 @@ export const STUDIO_MEASURE_KINDS = Object.freeze([
 const CLICK_LEAST_PIXELS = 4;
 // The inward ray starts this far under the clicked surface, so it does not find the surface it began on.
 const THICKNESS_START_OFFSET_METRES = 1e-4;
+// Baseline step between label lines: a 16 px and a 4 px step of the spacing scale, so the 3 px outlines of two lines never touch.
+const LABEL_LINE_STEP_PIXELS = 20;
 const NO_WALL_TEXT = 'No opposite wall';
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
 
@@ -47,12 +49,13 @@ registerStudioStyle(`
 .crucible-studio-measure-marks text {
   fill: var(--studio-text);
   stroke: var(--studio-panel);
-  stroke-width: 4;
+  stroke-width: 3;
   stroke-linejoin: round;
   paint-order: stroke;
   font: 600 13px/1 var(--studio-font, inherit);
   text-anchor: middle;
 }
+.crucible-studio-measure-marks text[data-secondary] { fill: var(--studio-muted); font-size: 11px; font-weight: 500; }
 .crucible-studio-measure-bar {
   position: absolute;
   inset-block-end: calc(var(--studio-space-24) * 2 + var(--studio-space-16));
@@ -231,7 +234,8 @@ export function createMeasureTool({ controller, documentReference, createElement
       for (const point of shown) shapes.push(shapeOf('circle', { cx: Math.round(point.x), cy: Math.round(point.y), r: 4 }));
       if (result && labelAt?.visible !== false) {
         result.lines.forEach((line, row) => {
-          const text = shapeOf('text', { x: Math.round(labelAt.x), y: Math.round(labelAt.y) - 10 + row * 16 - (result.lines.length - 1) * 16 });
+          const text = shapeOf('text', { x: Math.round(labelAt.x), y: Math.round(labelAt.y) - 10 + (row - (result.lines.length - 1)) * LABEL_LINE_STEP_PIXELS });
+          if (row > 0) text.setAttribute('data-secondary', '');
           text.textContent = line;
           shapes.push(text);
         });
