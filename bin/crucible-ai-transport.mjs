@@ -35,6 +35,8 @@ const UNCONSTRAINED_ITEM_VARIANTS = Object.freeze([
   Object.freeze({ type: 'string' }),
   Object.freeze({ type: 'number' }),
   Object.freeze({ type: 'boolean' }),
+  // A value in an untyped list can itself be a vector or a colour, such as a sun direction.
+  Object.freeze({ type: 'array', items: Object.freeze({ type: 'number' }) }),
 ]);
 
 function collapsePrefixItems(prefixItems) {
@@ -98,7 +100,7 @@ export function sanitizeSchemaForOpenAi(schemaNode) {
     if (key === 'items') {
       if (!Array.isArray(value) && !Array.isArray(schemaNode.prefixItems)) {
         output.items = isPlainObject(value) && Object.keys(value).length === 0
-          ? { anyOf: UNCONSTRAINED_ITEM_VARIANTS.map(variant => ({ ...variant })) }
+          ? { anyOf: structuredClone(UNCONSTRAINED_ITEM_VARIANTS) }
           : sanitizeSchemaForOpenAi(value);
       }
       continue;
