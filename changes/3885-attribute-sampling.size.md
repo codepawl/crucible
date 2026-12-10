@@ -1,0 +1,1 @@
+- entry:mesh+lazy: the on-demand module adds nearest-element sampling with a k-d tree, rotation attributes and seeded random attributes, and loads only when a caller asks for it.

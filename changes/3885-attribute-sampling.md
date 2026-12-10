@@ -1,0 +1,1 @@
+- Sample an attribute from the nearest point, edge or face of another mesh, store rotations as quaternion data with Euler and axis-angle conversion and blended domain moves, and fill an attribute with seeded random values in a range, loaded on demand from `src/mesh-attribute-sampling.js` ([mesh guide](../docs/mesh.md#sample-from-another-mesh-rotations-and-random-values)) (#3885)

@@ -516,6 +516,35 @@ Left out for now: recipe edits that write an edge or corner attribute (`store_at
 `attribute-remove`, `attribute-rename` and `attribute-convert` scene operators (scene operators change the recipe, and a new edit kind needs a
 tool-schema change), and file export and import of these attributes.
 
+#### Sample from another mesh, rotations and random values
+
+A mesh can take its values from a second mesh, carry orientations as data and fill an attribute with seeded random numbers.
+These are library functions of `src/mesh-attribute-sampling.js`, loaded on first use with `await loadAttributeSampling()` from
+`src/mesh.js` so the core entry stays small. No recipe edit or agent tool reaches them yet.
+
+- `sampleNearest(targetMesh, sourceMesh, { attribute, domain, as?, sourceDomain?, targetMatrix?, sourceMatrix? })` returns a copy
+  of the target where every element of `domain` holds the value of the source attribute at the nearest source element, stored as
+  `as` (default: the source name). A source element is a point, the middle of an edge, the centre of a face, or on the corner
+  domain the point of that corner; the source domain is the one the attribute lives on. A tie goes to the lowest source index.
+  The matrices are column-major 4x4 (16 numbers) and place each mesh in one shared space before distances are measured. The
+  search uses a k-d tree: 99,856 target points against 99,856 source points took about 130 ms on an Apple M5 laptop.
+- A rotation is a unit quaternion `[x, y, z, w]`, four floats per element stored like a colour, so `listAttributes` reports it as
+  `color`; the rotation functions take its name. `setRotationAttribute(mesh, { name, domain, values | eulers | value })`
+  normalises on write and refuses a zero quaternion. `quaternionFromEuler`, `eulerFromQuaternion` (radians, XYZ order),
+  `quaternionFromAxisAngle`, `axisAngleFromQuaternion` and `normalizeRotation` convert one rotation, and
+  `rotationFromNormalAndTangent(normal, tangent)` turns +z to the normal and +x to the part of the tangent across it.
+  `convertRotationAttribute(mesh, name, { domain, from? })` moves it between domains by the table above, but each target sums the
+  quaternions it collects with every one flipped to the side of the first (q and -q are one rotation) and normalises; an element
+  nothing reaches gets `[0, 0, 0, 1]`.
+- `randomAttribute(mesh, { name, domain, type, min?, max?, seed?, probability? })` fills `float`, `float2`, `float3`, `color`,
+  `int`, `bool` or `rotation`. `min` and `max` are a number or one number per component (default 0 and 1; a colour keeps alpha 1
+  unless you pass four numbers); an `int` takes whole numbers from `min` to `max`, both included; a `bool` is true with
+  `probability` (default 0.5); a `rotation` is uniform over all orientations. Component `c` of element `i` is a hash of `i`, `c`
+  and `seed` alone, so the same seed gives the same bytes and adding another attribute, or changing the other domains, never
+  changes it.
+
+A mesh that never calls these functions keeps its bytes.
+
 Uses:
 
 - `{ "field": expression }` is a selection rule for any face edit: the faces where the expression is not 0.

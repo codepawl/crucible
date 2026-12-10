@@ -210,7 +210,7 @@ function elementOfCorner(mesh, domain) {
   return Uint32Array.from({ length: mesh.cornerCount }, (_, corner) => corner);
 }
 
-function sourceLists(mesh, from, to) {
+export function sourceLists(mesh, from, to) {
   const lists = Array.from({ length: domainCount(mesh, to) }, () => []);
   if (from === 'point' && to === 'edge') {
     for (let edge = 0; edge < mesh.edgeCount; edge++) lists[edge].push(mesh.edgeVertices[edge * 2], mesh.edgeVertices[edge * 2 + 1]);
