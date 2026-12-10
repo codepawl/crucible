@@ -55,6 +55,8 @@ export const MODIFIER_OPERATIONS = /* @__PURE__ */ Object.freeze({
   surface_deform: operation(['restTarget', 'target', 'translation', 'rotation', 'scale', 'falloff', 'strength', 'maxDistance', 'group', 'invertGroup']),
   laplacian_deform: operation(['group', 'invertGroup', 'target', 'offset', 'moves', 'iterations', 'anchorWeight']),
   mesh_deform: operation(['restCage', 'cage', 'translation', 'rotation', 'scale', 'precision', 'dynamic', 'group', 'invertGroup']),
+  relax: operation(['iterations', 'strength', 'keepBoundary']),
+  space_loops: operation(['loops']),
   multires: operation(['levels', 'sculptLevel', 'mode', 'uvSmooth', 'boundarySmooth', 'strokes', 'symmetry', 'displacements']),
 });
 

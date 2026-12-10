@@ -237,6 +237,8 @@ export const MESH_MODIFIER_NOTES = Object.freeze({
   laplacian_deform: 'cotangent-Laplacian ARAP deform preserving surface details from anchor group (invertGroup, target|offset|moves), iterations 5, anchorWeight 100.',
   mesh_deform: '3D Mean Value Coordinates cage deform from restCage to cage ({geometry} or primitive + placement), precision 5, dynamic, optional group.',
   multires: 'subdivides up to sculptLevel (0-4, default levels), applies optional sculpt strokes or vertex displacements, and subdivides to levels (mode, uvSmooth, boundarySmooth).',
+  relax: 'evens vertex spacing and keeps the surface: iterations 1-100 (10), strength 0-1 (0.5), keepBoundary true. Faces and UVs unchanged. Result: movedVertices, largestMove.',
+  space_loops: 'spaces each quad edge loop evenly by arc length, loops "all"; open loop ends stay. Refuses a mesh with no quad loops (run retopo first). Result: movedVertices, largestMove.',
 });
 
 // Vertex colors and groups. Details stay here so the tool schemas stay small.

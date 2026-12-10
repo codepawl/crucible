@@ -55,6 +55,7 @@ import './mesh-to-curve-modifier.js';
 import './mesh-data-transfer.js';
 import './mesh-weight-modifiers.js';
 import './mesh-surface-deform.js';
+import './mesh-relax.js';
 import './mesh-advanced-deform.js';
 import { assertSlotsKept } from './mesh-material-slots.js';
 import { remeshMesh, remeshGridSize, REMESH_MODES, MAX_REMESH_RESOLUTION } from './mesh-remesh.js';
