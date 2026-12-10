@@ -26,7 +26,7 @@ function sceneTopics(scene) {
   const flags = {};
   for (const [name, value] of Object.entries(scene)) {
     if (isScalar(value)) flags[name] = value;
-    else topics.set(name, name === 'meshEdits' ? { ...value, selections: `${value.selections.replace(/ Rules that wrap a rule:.*$/, '')} ${PATTERN_SELECTION_NOTES}` } : value);
+    else topics.set(name, name === 'meshEdits' ? { ...value, selections: `${value.selections.replace(/ Wrapping rules:.*$/, '')} ${PATTERN_SELECTION_NOTES}` } : value);
   }
   topics.set('examples', AGENT_TOOL_EXAMPLES);
   topics.set(FLAGS_TOPIC, flags);

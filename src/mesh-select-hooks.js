@@ -19,5 +19,5 @@ export function getPatternRules() {
 export function requirePatternRules(rule, keys) {
   if (patternRules) return patternRules;
   const key = keys.find(name => rule[name] !== undefined);
-  throw new Error(`The selection rule "${key}" needs the mesh module, which is not loaded yet; edit the mesh through scene_apply or import './mesh-select-rules.js' (the mesh entry does) first, or select by index.`);
+  throw new Error(`The selection rule "${key}" needs the mesh module: import './mesh-select-rules.js' first, or select by index.`);
 }
