@@ -20,6 +20,9 @@ const CAGE_SYMMETRY_TOLERANCE = 1e-3;
 const RESOLUTION_NUDGES = Object.freeze([1, 0.97, 1.03, 0.94, 1.06, 0.91, 1.09, 0.88, 1.12]);
 const SYMMETRY_BUCKET = 1e-3;
 const PLANE_TOLERANCE = 1e-7;
+const ESTIMATE_COARSENING = 2;
+// The estimate counts cells on a coarse grid, so it refuses early only when it is clearly over the cap; the exact count after the cage still decides.
+const ESTIMATE_REFUSAL_MARGIN = 1.25;
 
 // ---------------------------------------------------------------------------------------------------------------
 // Parts: capsule (tapered) and ellipsoid, each with a region name, a blend radius and an add or cut operation.
@@ -111,19 +114,30 @@ function placed(parts, origin, scale) {
     : { ...part, from: move(part.from), to: move(part.to), radiusFrom: part.radiusFrom * scale, radiusTo: part.radiusTo * scale, blend: part.blend * scale });
 }
 
-function headParts({ jawWidth = 1, noseSize = 1, features = true }) {
+// A big sphere cut away below `height` leaves a flat face there; its curvature is too small to see.
+const FLOOR_CUT_RADIUS = 8;
+
+function floorCut(height) {
+  return { ...ellipsoid('dent', [0, height - FLOOR_CUT_RADIUS, 0], [FLOOR_CUT_RADIUS, FLOOR_CUT_RADIUS, FLOOR_CUT_RADIUS], 0), cut: true };
+}
+
+function headParts({ jawWidth = 1, noseSize = 1, neck = true }) {
+  const jaw = jawWidth;
   const parts = [
-    ellipsoid('cranium', [0, 0.7, -0.02], [0.255, 0.3, 0.285], 0),
-    ellipsoid('jaw', [0, 0.47, 0.06], [0.19 * jawWidth, 0.17, 0.2], 0.09, false),
-    ellipsoid('jaw', [0, 0.36, 0.14], [0.09 * jawWidth, 0.07, 0.08], 0.05, false),
-    capsule('neck', [0, 0.13, -0.03], [0, 0.34, -0.02], 0.115, 0.105, 0.08, false),
+    ellipsoid('cranium', [0, 0.7, -0.02], [0.255, 0.3, 0.285], 0, false),
+    ellipsoid('cranium', [0, 0.665, 0.215], [0.165, 0.035, 0.06], 0.05, false),
+    ellipsoid('jaw', [0, 0.46, 0.09], [0.18 * jaw, 0.17, 0.19], 0.1, false),
+    ellipsoid('jaw', [0.12 * jaw, 0.56, 0.15], [0.055, 0.04, 0.05], 0.06, false),
+    capsule('jaw', [0.16 * jaw, 0.52, 0], [0.07 * jaw, 0.325, 0.16], 0.055, 0.05, 0.07, false),
+    ellipsoid('jaw', [0, 0.335, 0.2], [0.085 * jaw, 0.055, 0.08], 0.06, false),
+    ellipsoid('jaw', [0, 0.405, 0.235], [0.065 * jaw, 0.025, 0.04], 0.04, false),
+    capsule('nose', [0, 0.61, 0.245], [0, 0.505, 0.28 + 0.02 * noseSize], 0.02 * noseSize, 0.036 * noseSize, 0.04, false),
+    ellipsoid('nose', [0.028 * noseSize, 0.49, 0.255], [0.022 * noseSize, 0.02 * noseSize, 0.025 * noseSize], 0.03, false),
+    ellipsoid('ear', [0.25, 0.585, -0.02], [0.03, 0.07, 0.05], 0.03),
   ];
-  if (!features) return parts;
-  parts.push(
-    ellipsoid('nose', [0, 0.52, 0.25], [0.035 * noseSize, 0.075 * noseSize, 0.06 * noseSize], 0.04, false),
-    ellipsoid('ear', [0.25, 0.6, -0.03], [0.035, 0.075, 0.05], 0.03),
-    dent([0.095, 0.62, 0.27], 0.05, 0.03),
-  );
+  if (neck) parts.push(capsule('neck', [0, 0.16, -0.03], [0, 0.36, -0.02], 0.15, 0.1, 0.08, false));
+  parts.push(dent([0.095, 0.635, 0.285], 0.055, 0.03));
+  if (neck) parts.push(floorCut(0.11));
   return parts;
 }
 
@@ -133,91 +147,119 @@ function headSpec({ jawWidth, noseSize }) {
 
 function bustSpec({ headScale, shoulderWidth }) {
   const width = shoulderWidth;
+  const headSize = 0.5 * headScale;
+  const chinHeight = 0.47;
+  const head = placed(headParts({ neck: false }), [0, chinHeight - 0.3 * headSize, 0], headSize);
   const parts = [
-    ellipsoid('chest', [0, 0.2, -0.01], [0.27 * width, 0.22, 0.15], 0),
-    capsule('shoulder', [0.12 * width, 0.33, -0.01], [0.31 * width, 0.26, -0.01], 0.075, 0.07, 0.07),
-    ...placed(headParts({ features: true }), [0, 0.42 + 0.02 * (headScale - 1), 0.0], 0.52 * headScale),
+    ellipsoid('chest', [0, 0.28, 0], [0.255 * width, 0.17, 0.14], 0.06, false),
+    ellipsoid('chest', [0, 0.1, 0], [0.23 * width, 0.2, 0.13], 0.06, false),
+    ellipsoid('chest', [0.085 * width, 0.28, 0.075], [0.1, 0.07, 0.07], 0.05, false),
+    capsule('shoulder', [0, 0.405, -0.025], [0.285 * width, 0.33, -0.005], 0.085, 0.075, 0.09),
+    ellipsoid('shoulder', [0.27 * width, 0.31, -0.005], [0.05, 0.075, 0.06], 0.07),
+    capsule('neck', [0, 0.4, -0.015], [0, 0.53, 0], 0.082, 0.072, 0.09, false),
+    capsule('chest', [0.03, 0.405, 0.085], [0.19 * width, 0.375, 0.05], 0.018, 0.015, 0.03, false),
+    ...head,
+    floorCut(0.03),
   ];
-  return { mirrored: true, resolution: 0.02, parts };
+  return { mirrored: true, resolution: 0.0165, parts };
 }
 
+// Each finger is three tapered segments; the tip is the round end of the last capsule.
+const FINGER_SHARES = [0.45, 0.3, 0.25];
+const FINGER_TAPER = [1, 0.93, 0.86, 0.8];
+
 function finger(region, base, spread, length, radius, curl) {
-  const proportions = [0.45, 0.3, 0.25];
   const parts = [];
   let [x, y, z] = base;
-  let thickness = radius;
-  proportions.forEach((share, joint) => {
+  FINGER_SHARES.forEach((share, joint) => {
     const reach = length * share;
-    const next = [x + spread * reach, y + reach, z + curl * (joint + 1) * reach];
-    const nextThickness = radius * (1 - 0.18 * (joint + 1));
-    parts.push(capsule(region, [x, y, z], next, thickness, nextThickness, 0.012, false));
+    const next = [x + spread * reach, y + reach, z + curl * reach];
+    parts.push(capsule(region, [x, y, z], next, radius * FINGER_TAPER[joint], radius * FINGER_TAPER[joint + 1], 0.012, false));
     [x, y, z] = next;
-    thickness = nextThickness;
   });
   return parts;
 }
 
+// Palm faces +z with the thumb on +x. Designed at a larger size and scaled down so the grid keeps the gaps between fingers.
 function handSpec({ fingerLength, fingerThickness }) {
-  const reach = fingerLength;
-  const radius = 0.039 * fingerThickness;
+  const radius = 0.057 * fingerThickness;
+  const fan = 1 + 0.8 * Math.max(0, fingerThickness - 1);
+  const knuckleHeight = 0.62;
+  const longest = fingerLength;
   const parts = [
-    ellipsoid('palm', [0, 0.3, 0], [0.235, 0.27, 0.08], 0, false),
-    ellipsoid('wrist', [0, 0.06, 0], [0.11, 0.14, 0.072], 0.06, false),
-    ...finger('index', [0.1575, 0.52, 0], 0.02, 0.38 * reach, radius, 0.1),
-    ...finger('middle', [0.0525, 0.55, 0], 0.0, 0.42 * reach, radius * 1.03, 0.1),
-    ...finger('ring', [-0.0525, 0.54, 0], -0.01, 0.4 * reach, radius * 0.98, 0.1),
-    ...finger('pinky', [-0.1575, 0.5, 0], -0.03, 0.31 * reach, radius * 0.88, 0.1),
-    capsule('thumb', [0.19, 0.2, 0.03], [0.295, 0.31, 0.06], 0.056, 0.048, 0.03, false),
-    capsule('thumb', [0.295, 0.31, 0.06], [0.35, 0.43, 0.08], 0.048, 0.041, 0.012, false),
-    capsule('thumb', [0.35, 0.43, 0.08], [0.375, 0.53, 0.1], 0.041, 0.034, 0.012, false),
+    capsule('wrist', [-0.04, 0, 0], [-0.04, 0.25, 0], 0.095, 0.095, 0.04, false),
+    capsule('wrist', [0.04, 0, 0], [0.04, 0.25, 0], 0.095, 0.095, 0.04, false),
+    ellipsoid('palm', [0, 0.43, 0], [0.27, 0.28, 0.095], 0, false),
+    capsule('palm', [-0.17, 0.6, 0], [0.17, 0.6, 0], 0.085, 0.085, 0.05, false),
+    ellipsoid('palm', [0.17, 0.3, 0.05], [0.1, 0.15, 0.085], 0.06, false),
+    ...finger('index', [0.204 * fan, knuckleHeight, 0], 0.04, 0.43 * longest, radius, 0.06),
+    ...finger('middle', [0.068 * fan, knuckleHeight + 0.01, 0], 0, 0.47 * longest, radius * 1.03, 0.06),
+    ...finger('ring', [-0.068 * fan, knuckleHeight, 0], -0.03, 0.44 * longest, radius * 0.98, 0.06),
+    ...finger('pinky', [-0.204 * fan, knuckleHeight - 0.03, 0], -0.07, 0.35 * longest, radius * 0.88, 0.06),
+    capsule('thumb', [0.2, 0.3, 0.06], [0.3, 0.42, 0.09], 0.078, 0.068, 0.03, false),
+    capsule('thumb', [0.3, 0.42, 0.09], [0.36, 0.54, 0.12], 0.068, 0.06, 0.012, false),
+    capsule('thumb', [0.36, 0.54, 0.12], [0.385, 0.62, 0.14], 0.06, 0.055, 0.012, false),
+    floorCut(0),
   ];
-  return { mirrored: false, resolution: 0.016, parts };
+  return { mirrored: false, resolution: 0.016, parts: placed(parts, [0, 0, 0], 0.85) };
 }
 
+// About 7.5 heads tall. Wrists reach the hip line; hands are flattened ellipsoids with a thumb nub.
 function bipedSpec({ headScale, limbThickness }) {
   const thick = limbThickness;
-  const headTop = 1;
-  const headRadius = 0.07 * headScale;
-  const headCenter = headTop - headRadius;
+  const stance = 0.07 * (thick - 1);
+  const headRadius = 0.0667 * headScale;
+  const headCenter = 1 - headRadius;
   const parts = [
     ellipsoid('head', [0, headCenter, 0.005], [headRadius * 0.88, headRadius, headRadius * 1.05], 0.03, false),
-    ellipsoid('head', [0, headCenter - headRadius * 0.55, 0.02], [headRadius * 0.62, headRadius * 0.55, headRadius * 0.7], 0.03, false),
-    capsule('neck', [0, headCenter - headRadius * 0.9, 0], [0, 0.8, 0], 0.036, 0.04, 0.03, false),
-    ellipsoid('torso', [0, 0.69, 0], [0.125, 0.13, 0.078], 0.05, false),
-    ellipsoid('torso', [0, 0.56, 0], [0.105, 0.09, 0.07], 0.05, false),
-    ellipsoid('torso', [0, 0.48, 0], [0.115, 0.07, 0.074], 0.05, false),
-    capsule('arm', [0.14, 0.77, 0], [0.265, 0.58, 0], 0.038 * thick, 0.032 * thick, 0.035),
-    capsule('arm', [0.265, 0.58, 0], [0.355, 0.4, 0.025], 0.032 * thick, 0.026 * thick, 0.02),
-    capsule('arm', [0.355, 0.4, 0.025], [0.385, 0.3, 0.025], 0.026 * thick, 0.02 * Math.max(thick, 1), 0.02),
-    capsule('leg', [0.06, 0.5, 0], [0.078, 0.27, 0.012], 0.056 * thick, 0.042 * thick, 0.04),
-    capsule('leg', [0.078, 0.27, 0.012], [0.09, 0.055, 0], 0.042 * thick, 0.03 * thick, 0.02),
-    capsule('leg', [0.09, 0.04, 0.0], [0.095, 0.03, 0.095], 0.03 * thick, 0.025 * thick, 0.02),
+    ellipsoid('head', [0, headCenter - headRadius * 0.5, 0.02], [headRadius * 0.65, headRadius * 0.6, headRadius * 0.75], 0.03, false),
+    capsule('neck', [0, 0.805, -0.003], [0, headCenter - headRadius * 0.6, 0], 0.034, 0.03, 0.04, false),
+    capsule('torso', [0, 0.79, -0.005], [0.09, 0.78, 0], 0.03, 0.032, 0.03, false),
+    ellipsoid('torso', [0, 0.7, -0.005], [0.1, 0.115, 0.068], 0.05, false),
+    ellipsoid('torso', [0, 0.62, 0], [0.078, 0.06, 0.058], 0.05, false),
+    ellipsoid('torso', [0, 0.545, -0.003], [0.098, 0.075, 0.07], 0.05, false),
+    capsule('arm', [0.118, 0.795, 0], [0.19, 0.645, 0.008], 0.033 * thick, 0.029 * thick, 0.035),
+    capsule('arm', [0.19, 0.645, 0.008], [0.245, 0.5, 0.02], 0.029 * thick, 0.021 * thick, 0.02),
+    ellipsoid('arm', [0.25, 0.455, 0.022], [0.016, 0.052, 0.024], 0.02),
+    ellipsoid('arm', [0.24, 0.468, 0.05], [0.011, 0.02, 0.014], 0.012),
+    capsule('leg', [0.062 + stance, 0.53, 0], [0.072 + stance, 0.285, 0.01], 0.05 * thick, 0.04 * thick, 0.04),
+    capsule('leg', [0.072 + stance, 0.285, 0.01], [0.078 + stance, 0.065, -0.005], 0.04 * thick, 0.027 * thick, 0.02),
+    ellipsoid('leg', [0.078 + stance, 0.035, 0.045], [0.032, 0.035, 0.075], 0.02),
+    ellipsoid('leg', [0.078 + stance, 0.025, 0.095], [0.026, 0.022, 0.045], 0.02),
+    floorCut(0.006),
   ];
-  return { mirrored: true, resolution: 0.0185, parts };
+  return { mirrored: true, resolution: 0.0165, parts };
 }
 
 function quadrupedSpec({ headScale, limbThickness, tailLength }) {
   const thick = limbThickness;
   const head = placed([
-    ellipsoid('head', [0, 0, 0], [0.1, 0.1, 0.12], 0.04, false),
-    ellipsoid('head', [0, -0.04, 0.14], [0.062, 0.055, 0.11], 0.04, false),
-    ellipsoid('ear', [0.065, 0.1, -0.03], [0.026, 0.07, 0.03], 0.02),
-  ], [0, 0.84, 0.55], headScale);
+    ellipsoid('head', [0, 0, 0], [0.075, 0.07, 0.085], 0.04, false),
+    ellipsoid('head', [0, -0.03, 0.105], [0.046, 0.04, 0.09], 0.09, false),
+    ellipsoid('ear', [0.045, 0.085, -0.03], [0.026, 0.065, 0.022], 0.02),
+  ], [0, 0.85, 0.57], 1.25 * headScale);
   const parts = [
-    ellipsoid('body', [0, 0.62, 0.0], [0.17, 0.17, 0.3], 0.07, false),
-    ellipsoid('body', [0, 0.6, 0.2], [0.16, 0.17, 0.17], 0.07, false),
-    ellipsoid('body', [0, 0.6, -0.2], [0.15, 0.16, 0.16], 0.07, false),
-    capsule('neck', [0, 0.65, 0.3], [0, 0.78, 0.47], 0.11, 0.075, 0.06, false),
+    ellipsoid('body', [0, 0.58, 0.14], [0.15, 0.17, 0.24], 0.07, false),
+    ellipsoid('body', [0, 0.57, -0.12], [0.12, 0.14, 0.2], 0.07, false),
+    ellipsoid('body', [0, 0.6, -0.31], [0.11, 0.12, 0.12], 0.06, false),
+    ellipsoid('leg.front', [0.1, 0.52, 0.24], [0.07, 0.14, 0.12], 0.06),
+    ellipsoid('leg.back', [0.1, 0.54, -0.3], [0.075, 0.13, 0.13], 0.06),
+    capsule('neck', [0, 0.65, 0.32], [0, 0.78, 0.48], 0.095, 0.07, 0.06, false),
     ...head,
-    capsule('leg.front', [0.09, 0.52, 0.22], [0.095, 0.27, 0.23], 0.065 * thick, 0.04 * thick, 0.05),
-    capsule('leg.front', [0.095, 0.27, 0.23], [0.095, 0.05, 0.235], 0.04 * thick, 0.032 * thick, 0.02),
-    capsule('leg.back', [0.09, 0.52, -0.22], [0.1, 0.3, -0.26], 0.075 * thick, 0.042 * thick, 0.05),
-    capsule('leg.back', [0.1, 0.3, -0.26], [0.095, 0.05, -0.235], 0.042 * thick, 0.032 * thick, 0.02),
-    capsule('tail', [0, 0.66, -0.33], [0, 0.6, -0.33 - 0.12 * tailLength], 0.045, 0.036, 0.04, false),
-    capsule('tail', [0, 0.6, -0.33 - 0.12 * tailLength], [0, 0.64, -0.33 - 0.3 * tailLength], 0.036, 0.026, 0.02, false),
+    capsule('leg.front', [0.09, 0.5, 0.24], [0.092, 0.14, 0.235], 0.065 * thick, 0.045 * thick, 0.05),
+    capsule('leg.front', [0.092, 0.14, 0.235], [0.092, 0.06, 0.24], 0.045 * thick, 0.04 * thick, 0.03),
+    ellipsoid('leg.front', [0.092, 0.04, 0.255], [0.05, 0.042, 0.068], 0.03),
+    capsule('leg.back', [0.1, 0.55, -0.3], [0.095, 0.3, -0.25], 0.085 * thick, 0.05 * thick, 0.05),
+    capsule('leg.back', [0.095, 0.3, -0.25], [0.09, 0.17, -0.34], 0.05 * thick, 0.042 * thick, 0.04),
+    capsule('leg.back', [0.09, 0.17, -0.34], [0.09, 0.06, -0.32], 0.042 * thick, 0.04 * thick, 0.03),
+    ellipsoid('leg.back', [0.09, 0.04, -0.3], [0.05, 0.042, 0.068], 0.03),
+    capsule('tail', [0, 0.66, -0.38], [0, 0.72, -0.38 - 0.13 * tailLength], 0.05, 0.042, 0.04, false),
+    capsule('tail', [0, 0.72, -0.38 - 0.13 * tailLength], [0, 0.8, -0.38 - 0.28 * tailLength], 0.042, 0.03, 0.02, false),
+    floorCut(0.005),
   ];
-  return { mirrored: true, resolution: 0.02, parts };
+  return { mirrored: true, resolution: 0.022, parts };
 }
+
 
 const SHAPES = Object.freeze({
   head: { build: headSpec, parameters: { jawWidth: [0.8, 1.2, 1], noseSize: [0.5, 1.5, 1] } },
@@ -548,6 +590,28 @@ function sampleCage(spec, field, resolution) {
   return hasSaddleEdge(quads) ? null : { quads, positions };
 }
 
+// Counts the cells a surface passes through on a grid twice as coarse as the real one. The real grid has four times as
+// many surface cells, and a closed quad mesh has two more vertices than faces, so the subdivided size follows from it.
+function estimateVertices(spec, detail) {
+  const coarse = spec.resolution * ESTIMATE_COARSENING;
+  const { grid, origin } = gridFor(spec, coarse);
+  const distances = sampleField(createField(spec), grid, origin);
+  const [nx, ny, nz] = grid.points;
+  let crossing = 0;
+  for (let z = 0; z + 1 < nz; z++) {
+    for (let y = 0; y + 1 < ny; y++) {
+      for (let x = 0; x + 1 < nx; x++) {
+        const first = (z * ny + y) * nx + x;
+        const signs = [distances[first], distances[first + 1], distances[first + nx], distances[first + nx + 1],
+          distances[first + nx * ny], distances[first + nx * ny + 1], distances[first + nx * ny + nx], distances[first + nx * ny + nx + 1]];
+        if (signs.some(value => value < 0) && signs.some(value => value >= 0)) crossing++;
+      }
+    }
+  }
+  const cageVertices = crossing * ESTIMATE_COARSENING * ESTIMATE_COARSENING;
+  return { cageVertices, vertices: 4 ** detail * (cageVertices - 2) + 2 };
+}
+
 function buildCage(spec) {
   const field = createField(spec);
   let sampled = null;
@@ -580,6 +644,10 @@ export function createBaseShape(name, options) {
   const resolved = resolveOptions(name, options);
   const spec = SHAPES[name].build(resolved.parameters);
   const names = regionNames(spec);
+  const estimate = estimateVertices(spec, resolved.detail);
+  if (estimate.vertices > resolved.maxVertices * ESTIMATE_REFUSAL_MARGIN) {
+    throw new RangeError(`createBaseShape(${name}): detail ${resolved.detail} would build about ${Math.round(estimate.vertices)} vertices, over maxVertices ${resolved.maxVertices}; pass a smaller detail (the cage is about ${Math.round(estimate.cageVertices)} vertices at detail 0) or a larger maxVertices up to ${MAX_BASE_SHAPE_VERTEX_CAP}.`);
+  }
   const { faces, positions } = buildCage(spec);
   const attributes = regionAttributes(spec, names, faces, positions);
   const cage = createMeshData(flatMesh(faces, positions, attributes));

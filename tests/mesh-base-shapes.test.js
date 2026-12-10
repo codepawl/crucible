@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createBaseShape, BASE_SHAPES, BASE_SHAPE_NAMES, DEFAULT_BASE_SHAPE_VERTEX_CAP } from '../src/mesh-base-shapes.js';
-import { createBaseShape as createBaseShapeFromEntry, lintMesh, meshTags } from '../src/mesh.js';
+import { loadBaseShapes, lintMesh, meshTags } from '../src/mesh.js';
 import { vertexGroupNames } from '../src/mesh-data.js';
 
 // Stated quality bounds. Measured values are in the pull request.
@@ -209,16 +209,31 @@ test('a right hand is the exact mirror image of the left hand with the same face
   assert.notDeepEqual(Buffer.from(right.positions.buffer), Buffer.from(left.positions.buffer));
 });
 
-test('the mesh entry exposes createBaseShape and the result passes the mesh lint', () => {
-  assert.equal(createBaseShapeFromEntry, createBaseShape);
+test('the mesh entry loads the base shapes on demand and the result passes the mesh lint', async () => {
+  const loaded = await loadBaseShapes();
+  assert.equal(loaded.createBaseShape, createBaseShape);
+  assert.equal(loaded.BASE_SHAPES, BASE_SHAPES);
+  assert.deepEqual(loaded.BASE_SHAPE_NAMES, BASE_SHAPE_NAMES);
+  assert.equal(await loadBaseShapes(), loaded, 'repeated calls share one module');
   for (const name of BASE_SHAPE_NAMES) assert.equal(lintMesh(shapeAt(name, 0)).ok, true, name);
 });
 
 test('a detail level that would pass the vertex cap is refused with the counts', () => {
-  assert.throws(() => createBaseShape('biped', { detail: 3, maxVertices: 20000 }), /createBaseShape\(biped\): detail 3 would build \d{5,} vertices, over maxVertices 20000; pass a smaller detail \(the cage has \d+ vertices at detail 0\)/);
+  assert.throws(() => createBaseShape('biped', { detail: 3, maxVertices: 20000 }), /createBaseShape\(biped\): detail 3 would build about \d{5,} vertices, over maxVertices 20000; pass a smaller detail \(the cage is about \d+ vertices at detail 0\)/);
   const cageVertices = shapeAt('biped', 0).vertexCount;
   assert.doesNotThrow(() => createBaseShape('biped', { detail: 1, maxVertices: cageVertices * 4 + 100 }));
   assert.throws(() => createBaseShape('biped', { detail: 1, maxVertices: cageVertices * 2 }), /over maxVertices/);
+});
+
+test('a call far over the cap is refused from an estimate, before the cage is built', () => {
+  const cageVertices = shapeAt('quadruped', 0).vertexCount;
+  const refusedAt = performance.now();
+  assert.throws(() => createBaseShape('quadruped', { detail: 3, maxVertices: 1000 }), /would build about (\d+) vertices/);
+  const refusalMilliseconds = performance.now() - refusedAt;
+  const message = (() => { try { createBaseShape('quadruped', { detail: 3, maxVertices: 1000 }); } catch (error) { return error.message; } return ''; })();
+  const cageEstimate = Number(/the cage is about (\d+) vertices/.exec(message)?.[1]);
+  assert.ok(Math.abs(cageEstimate - cageVertices) / cageVertices < 0.15, `estimated cage ${cageEstimate} against built ${cageVertices}`);
+  assert.ok(refusalMilliseconds < 500, `refusal took ${refusalMilliseconds} ms; building the cage takes about a second`);
 });
 
 test('bad options name the option, what was passed and what to pass', () => {
