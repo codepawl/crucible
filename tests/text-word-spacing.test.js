@@ -62,3 +62,28 @@ test('box wrap measures with the spacing', () => {
   assert.equal(text('aa bb', { boxWidth }).layout.rows.length, 1);
   assert.equal(text('aa bb', { boxWidth, wordSpacing: 1 }).layout.rows.length, 2);
 });
+
+test('glyphs on a curve sit where they did before the flat layout moved the pen', () => {
+  const line = { points: [[0, 0, 0], [30, 0, 0]] };
+  const golden = [
+    [{}, [0.306396484, 0.771728516, 1.248046875, 1.724365234, 2.158203125]],
+    [{ wordSpacing: 2 }, [0.306396484, 0.771728516, 3.248046875, 3.724365234, 6.158203125]],
+    [{ wordSpacing: 0.5, size: 2 }, [0.612792969, 1.543457031, 3.49609375, 4.448730469, 6.31640625]],
+  ];
+  for (const [options, expected] of golden) {
+    const glyphs = text('a b c', { curve: line, ...options }).layout.glyphs;
+    glyphs.forEach((glyph, index) => assert.ok(Math.abs(glyph.arcLength - expected[index]) < 1e-6, `${JSON.stringify(options)} glyph ${index}`));
+  }
+});
+
+test('a negative wordSpacing closes spaces up but never moves the pen backwards', () => {
+  const closed = text('a b c', { wordSpacing: -1 });
+  const xs = closed.layout.rows[0];
+  const letters = text('abc', { boxWidth: 100 }).layout.rows[0].width;
+  assert.ok(xs.width >= letters - TOLERANCE, `width ${xs.width} keeps the glyphs' own width ${letters}`);
+  const plainWidth = text('a b c', { boxWidth: 100 }).layout.rows[0].width;
+  assert.ok(xs.width < plainWidth);
+  const line = { points: [[0, 0, 0], [30, 0, 0]] };
+  const arcs = text('a b c', { curve: line, wordSpacing: -1 }).layout.glyphs.map(glyph => glyph.arcLength);
+  arcs.forEach((arc, index) => index > 0 && assert.ok(arc > arcs[index - 1], 'glyph centres keep their order'));
+});

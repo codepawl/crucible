@@ -57,7 +57,9 @@ function clustersOf(line, advanceOf, wordExtra) {
       continue;
     }
     const isSpace = character === ' ';
-    clusters.push({ characters: [{ character, advance }], advance: isSpace ? advance + wordExtra : advance, isSpace, wordExtra: isSpace ? wordExtra : 0 });
+    // A space never moves the pen backwards, so a negative word spacing stops at the space closing up.
+    const spaceExtra = isSpace ? Math.max(wordExtra, -advance) : 0;
+    clusters.push({ characters: [{ character, advance }], advance: advance + spaceExtra, isSpace, wordExtra: spaceExtra });
   }
   return clusters;
 }

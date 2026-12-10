@@ -286,6 +286,9 @@ export function createEditorDrawer({
         panel.removeAttribute('tabindex');
       }
     }
+    // A maximised drawer covers the whole tool rail, so its buttons must not take focus from under it.
+    const toolRail = root.querySelector?.('.crucible-studio-toolbar');
+    if (toolRail) toolRail.inert = open && maximized;
     syncLayoutVars();
     onStateChange();
   }
