@@ -925,6 +925,25 @@ Counts are bounded: at most 32 groups, 100 blur iterations, and a blur whose ite
 
 These are library functions. Skin weights live in a recipe as the output of a `vertex_group` edit stack (a value, a field, a gradient or a measure), and no edit kind stores an array of per-vertex weights, so a scene operator could not rewrite them deterministically without a new edit kind. There is no `scene_apply` operator for them yet.
 
+## Scatter points on a surface, in a volume, and into a curve
+
+Three functions put many points on or in a shape (grass on ground, bubbles in a jar) and turn a row of points into a path. `loadScatterPoints()` loads them on first use, so the mesh entry stays small. They are library calls: the same mesh and seed give the same bytes, and the mesh you pass in is never changed.
+
+```js
+import { loadScatterPoints } from 'crucible/addons/mesh';
+
+const { scatterOnSurface, scatterInVolume, pointsToCurve } = await loadScatterPoints();
+
+const grass = scatterOnSurface(ground, { density: 40, weights: 'group:grass', minDistance: 0.05, seed: 3 });
+const bubbles = scatterInVolume(jar, { density: 200, seed: 3 });
+const path = pointsToCurve(grass.positions.subarray(0, 30), { kind: 'smooth' });
+```
+
+- `scatterOnSurface(mesh, { density, weights, minDistance, seed, maxPoints })` makes about area times `density` points (`density` is points per square unit). `weights` is a point attribute name such as `group:grass`, or one number from 0 to 1 per vertex: a point is kept with the weight interpolated at its place, so a weight of 0 stays empty. `minDistance` drops a point that lands closer than that to one already kept, so the count can fall below area times density. It returns `{ positions, normals, faces, count }`: `Float32Array` xyz, the unit normal of the face each point sits on, and that face's index.
+- `scatterInVolume(mesh, { count | density, seed, maxPoints })` makes seeded points inside a closed mesh. `density` is points per cubic unit, times the mesh volume. A point is inside when a ray from it crosses the surface an odd number of times. An open mesh is refused with a message that says it must be closed. It returns `{ positions, count, volume }`.
+- `pointsToCurve(points, { kind = 'poly', closed = false })` takes an ordered list of `[x, y, z]` (or a flat `Float32Array`) and returns `{ kind, closed, points }`, the spline the `curve` geometry takes. `kind: 'smooth'` gives a bezier curve with automatic handles. Both pass through every point in the order given. It needs 2 to 1024 points (3 when closed) and refuses a repeated point.
+- Counts are bounded: at most 100,000 points unless `maxPoints` says more (up to 1,000,000). An over-cap request is refused before any point is made, with a message that names the cap and the density to lower to.
+
 ## MCP
 
 A recipe geometry of type `mesh` starts from a primitive or profile and replays an edit log:
