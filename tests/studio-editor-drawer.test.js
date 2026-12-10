@@ -21,7 +21,7 @@ function makeRecipe() {
 test('wide 2D/graph/timeline editors register in drawer placement while Properties keeps focused scene/object tabs (#3833)', testContext => {
   const tabs = registeredStudioTabs();
   const drawerIds = tabs.filter(tab => tab.placement === 'drawer').map(tab => tab.id).sort();
-  assert.deepEqual(drawerIds, ['animPro', 'greasePencil', 'nodes', 'paint', 'sequencer', 'uv']);
+  assert.deepEqual(drawerIds, ['animPro', 'greasePencil', 'maps', 'nodes', 'paint', 'sequencer', 'uv']);
 
   const dom = installStudioDom();
   const studio = createStudio(dom.container, { recipe: makeRecipe(), renderer: createFakeRenderer() });
