@@ -1,1 +1,1 @@
-- A mesh export (OBJ, STL or PLY) from `scene_export_glb` now writes in the recipe's `output.units` when you pass no `unit`, and the result says where the unit came from in `unitFrom` (#3844)
+- A mesh export (OBJ, STL or PLY) from `scene_export_glb` now writes in the recipe's `output.units` when you pass no `unit`, and the result says where the unit came from in `unitFrom`. A recipe that sets `output.units` to anything but metres gets a file at a different scale than before; pass `unit: 'm'` to keep the old one (#3844)
