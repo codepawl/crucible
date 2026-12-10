@@ -3,6 +3,7 @@ import { fieldFaceMask } from './mesh-fields.js';
 import { faceNormals, faceCentroids } from './mesh-normals.js';
 import { cornerFaces, edgeCornerTable } from './mesh-topology.js';
 import { selectByProblem } from './mesh-select-problems.js';
+import { FACE_PATTERN_KEYS, requirePatternRules } from './mesh-select-hooks.js';
 
 export { selectByProblem };
 
@@ -20,10 +21,11 @@ export { selectByProblem };
 //   { "sharp_edges": { "angle": 30 } }               faces bordering edges bent past angle degrees or marked sharp
 //   { "similar": { "from": rule, "by": "normal" } }  faces similar to the seed selection by normal, area, sides or tag
 //   { "problem": "non-manifold-edge" }                every face of a problem mesh_inspect reports (mesh-select-problems.js)
+//   { "linked": rule }, { "shrink": rule, "steps": 1 }, { "mirror": rule, "axis": "x" }, { "checker": rule, "every": 2 }, { "random": rule, "ratio": 0.5, "seed": 1 }  (mesh-select-rules.js)
 
 export const MAX_RULE_DEPTH = 16;
 const MAX_RULE_NODES = 256;
-const RULE_KEYS = ['all', 'tag', 'normal', 'inside', 'faces', 'and', 'or', 'not', 'grow', 'boundary', 'field', 'sharp_edges', 'similar', 'problem'];
+const RULE_KEYS = ['all', 'tag', 'normal', 'inside', 'faces', 'and', 'or', 'not', 'grow', 'boundary', 'field', 'sharp_edges', 'similar', 'problem', ...FACE_PATTERN_KEYS];
 
 function ruleError(message) {
   return new TypeError(`Selection rule: ${message}`);
@@ -90,7 +92,7 @@ const SIMILAR_METRICS = ['normal', 'area', 'sides', 'tag'];
  * Evaluate a selection rule on a mesh. Throws a TypeError naming the bad part of the rule, and a RangeError for an
  * unknown tag (listing the known ones).
  */
-export function selectFaces(mesh, rule) {
+export function selectFaces(mesh, rule, report = {}) {
   const cache = {};
   let nodes = 0;
   const normals = () => (cache.normals ??= faceNormals(mesh).normals);
@@ -248,6 +250,12 @@ export function selectFaces(mesh, rule) {
         }
         return mask;
       }
+      case 'linked':
+      case 'shrink':
+      case 'mirror':
+      case 'checker':
+      case 'random':
+        return requirePatternRules(node, FACE_PATTERN_KEYS).face(mesh, kind, node, evaluate(node[kind], depth + 1), { adjacency: adjacency(), centroids: centroids() }, report);
       case 'problem':
         return selectByProblem(mesh, node, 'faces');
       case 'similar': {

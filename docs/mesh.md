@@ -131,6 +131,11 @@ Selection rules:
 | `{ "similar": { "from": rule, "by": "normal", "threshold": 10 } }` | faces matching the `from` selection by `normal` (degrees, default 10), `area` (relative tolerance, default 0.1), `sides` (vertex count), or `tag` |
 | `{ "field": expression }` | faces where a [field expression](#field-expressions) is not 0 |
 | `{ "problem": "non-manifold-edge" }` | every face of a problem `mesh_inspect` reports ([select by problem](#select-by-problem)) |
+| `{ "linked": rule }` | every face of each connected part that holds a selected face ([select by topology and pattern](#select-by-topology-and-pattern)) |
+| `{ "shrink": rule, "steps": 1 }` | the selection minus faces touching an unselected face or an open edge, repeated (1 to 64) |
+| `{ "mirror": rule, "axis": "x", "at": 0, "tolerance": 0.0001 }` | the faces whose centres mirror the selected faces' centres across the plane `axis = at` |
+| `{ "checker": rule, "every": 2, "offset": 0 }` | every Nth selected face in index order |
+| `{ "random": rule, "ratio": 0.25, "seed": 1 }` | each selected face kept with probability `ratio`, decided by the seed |
 
 ### Select by problem
 
@@ -141,6 +146,25 @@ A problem is found on one kind of element, and the other kinds follow from it: t
 ```json
 { "op": "delete", "select": { "problem": "degenerate-face" } }
 ```
+
+### Select by topology and pattern
+
+Agents pick faces and edges by how they connect or where they sit in the order, so no index list is needed. Every rule wraps another rule, is deterministic (same mesh and rule, same result), and an inner rule that selects nothing gives an empty selection.
+
+Face rules (`select`):
+
+- `linked` joins faces through shared vertices, so two cubes that touch only at a corner count as one part.
+- `shrink` is the opposite of `grow`: a face stays only when every face sharing an edge with it is selected and none of its edges is open. Growing an interior region by n and shrinking by n returns it.
+- `mirror` picks, for each selected face, the face whose centre is its reflection across the plane `axis = at` (axis `x`, `y` or `z`, `at` default 0), within `tolerance` (default 0.0001, range 0.000001 to 1). A selected face with no partner is not selected; `selectFaces(mesh, rule, report)` fills `report.mirrorUnmatched` with how many there were. A face centred on the plane is its own partner.
+
+Edge rules (`edges`), seeded by any edge rule such as `{ "edges": [[11, 12]] }`:
+
+- `loop` walks from each seed edge through vertices with four edges to the edge straight across, in both directions. It stops at a pole, a boundary, a triangle or a larger polygon, and closes when it returns to the start.
+- `ring` walks across the quads on both sides of each seed edge to the opposite edge, and stops at a boundary, a triangle or a larger polygon. A ring seed may lie on at most 256 different rings.
+
+Either kind of rule can be thinned with `checker` (`every` 1 to 1000000, `offset` 0 to `every` minus 1; counts the selected elements in index order) or `random` (`ratio` 0 to 1, whole-number `seed`). Bad values are refused with the rule name, the value and the allowed range. Loops and rings are edge rules only; there is no face loop rule. Edge rules nest at most 16 deep, like face rules.
+
+The rules load with the mesh module: edits through `scene_apply` and the `mesh` entry have them. A bundle that imports `selectFaces` or `selectEdges` from the source files directly adds one line, `import './mesh-select-rules.js'`, to use them; without it the rule throws an error that says so.
 
 Edits (names follow Blender's `bmesh.ops` where they match):
 
