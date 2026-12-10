@@ -533,10 +533,10 @@ An id is the name in the `###` heading of its block, not a file name: `drive.mjs
 - Drive: none: not a page
 
 ### `crucible-convert`
-- Name: Converts one OBJ, STL or PLY mesh file to OBJ, STL, PLY or GLB in the unit and up axis you choose (docs/cli-agent.md)
+- Name: Converts one OBJ, STL or PLY mesh file to OBJ, STL, PLY, 3MF or GLB in the unit and up axis you choose (docs/cli-agent.md)
 - Surface: CLI
-- Reach: command `npx crucible convert <input> --to obj|stl|ply|glb [--out <file>] [--unit <unit>] [--up y|z]`
-- Source: `bin/crucible-convert.mjs`, `src/import-mesh.js`, `src/export-mesh.js`, `src/export.js`
+- Reach: command `npx crucible convert <input> --to obj|stl|ply|3mf|glb [--out <file>] [--unit <unit>] [--up y|z]`
+- Source: `bin/crucible-convert.mjs`, `src/import-mesh.js`, `src/export-mesh.js`, `src/export-3mf.js`, `src/export.js`
 - Drive: none: not a page
 
 ### `crucible-check-print`

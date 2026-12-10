@@ -194,10 +194,11 @@ These functions are library calls; `scene_export_glb` calls them for you, as the
 ```
 
 The result has the same `path`, `filename`, `mimeType`, `bytes`, `sha256` and `keptExports` as a GLB, with the extension of the format, plus `triangles`, `parts`, `unit` and `up`.
-The media types are `model/obj`, `model/stl` and `application/octet-stream` for PLY.
+The media types are `model/obj`, `model/stl`, `model/3mf` and `application/octet-stream` for PLY.
 Leave `format` out and the call writes the same GLB as before.
 
-- `unit` (`m` by default, `cm`, `mm`, `in`, `ft`) and `up` (`y` by default, or `z`) apply to the three mesh formats. With a GLB the call fails and says to pass a mesh `format` or drop them.
+- `unit` (`m` by default, `cm`, `mm`, `in`, `ft`) and `up` (`y` by default, or `z`) apply to OBJ, STL and PLY. With a GLB the call fails and says to pass a mesh `format` or drop them.
+- `format: '3mf'` writes a 3MF file, the file most slicers prefer, because it carries its unit and a part never arrives 1000 times too small. It is always in millimetres with Z up, so passing `unit` or `up` with it fails and says so. Each exported part is one named object. `nodes`, `motionTime` and the hidden-part rules work as for the other mesh formats.
 - `nodes` lists up to 256 node IDs. Only those nodes and the nodes below them are written. It is for the mesh formats only; a GLB always holds the whole scene.
 - `motionTime` seeks the motion and writes that pose, as it does for a GLB. `clip` and `maxTextureSize` belong to the GLB and fail with a mesh format.
 - Hidden parts (a hidden node or a hidden parent, at the pose written) are left out. A hidden node named in `nodes` fails and says to show it. `omitted` lists what was left out, such as `"2 hidden parts"`.
@@ -229,6 +230,23 @@ Every draw reported zero WebGL errors.
 The original exporter lost vertex channels and produced maximum channel differences of 31, 194 and 185 in those respective fixtures.
 Each draw uses one renderer, which is disposed before the next draw.
 These measurements establish fidelity for the fixtures, not identical rendering across tools or recognizable character quality.
+
+## 3MF
+
+`export3mf(parts)` returns a 3MF package as a `Uint8Array`: a zip file with no compression, the same bytes for the same parts, holding `[Content_Types].xml`, `_rels/.rels` and `3D/3dmodel.model`.
+The model has `unit="millimeter"`, one object per part with its name (XML characters escaped, at most 64 characters, `part_<n>` when empty), every vertex in world space, and triangles with outward winding.
+The scene's Y up is turned a quarter turn to Z up, and sizes are millimetres whatever the scene unit, so it takes no `unit` or `up`.
+Parts keep their place in the scene; they are not moved onto a print bed, so move them in the slicer. An open mesh is written as it is, with no repair. A triangle that repeats a vertex is dropped, as the 3MF core specification forbids it, and a part left with no triangle is refused.
+The parts carry no colors, materials or textures. A scene past 1,000,000 triangles is refused, as for STL. One part at that limit (999,698 triangles) writes in about 3 seconds to a 78 MB file.
+It lives in its own addon so the other writers do not grow:
+
+```js
+import { export3mf } from '@codepawlhq/crucible/addons/export-3mf';
+
+const bytes = export3mf(parts); // save as part.3mf
+```
+
+Reading 3MF is not supported: `crucible convert` refuses a `.3mf` input and says so.
 
 ## Reading OBJ, STL and PLY files
 

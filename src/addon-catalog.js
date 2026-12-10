@@ -28,6 +28,7 @@ export const ADDON_CATALOG = [
   { name: 'shrinkwrap', area: 'modeling', summary: 'Wrap one mesh onto the surface of another.', doc: true },
   { name: 'fracture', area: 'modeling', summary: 'Voronoi fracture of a closed convex mesh, with glue between pieces.' },
   { name: 'import-mesh', area: 'modeling', summary: 'Read OBJ, STL and PLY files into parts for exportGlb, in any unit and up axis.' },
+  { name: 'export-3mf', area: 'modeling', summary: 'Export parts to a 3MF file for slicers: one object per part, millimetres, Z up.' },
   { name: 'export-mesh', area: 'modeling', summary: 'Export parts to OBJ with MTL, binary STL or binary PLY, in any unit and up axis.' },
   { name: 'gltf', area: 'modeling', summary: 'Load glTF and GLB assets, including very large scenes.', doc: true },
   { name: 'agent-asset', area: 'modeling', summary: 'Authoring state and measurements for assets an agent builds.', doc: true },
