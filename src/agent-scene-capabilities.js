@@ -288,6 +288,7 @@ export const AGENT_SCENE_CAPABILITIES = Object.freeze({
   meshEdits: Object.freeze({ operations: Object.freeze(Object.keys(MESH_EDIT_OPERATIONS)), maxEdits: MAX_MESH_EDITS, selections: MESH_SELECTION_NOTES }),
   meshStack: Object.freeze({ operations: STACK_OPERATIONS, maxNodes: MAX_STACK_NODES }),
   meshModifiers: MESH_MODIFIER_NOTES,
+  meshRetopo: 'retopo {targetFaces 6-100000, mode sharp|soup (sharp), relaxIterations 0-16 (3)}: a closed uniform quad mesh within 15% of targetFaces, pulled back onto the source; sharp needs a closed outward mesh, soup takes open or messy ones. Result: faces, quadShare, deviation, relativeDeviation. The quads do not follow edge flow yet.',
   meshSculpt: MESH_SCULPT_NOTES,
   meshAttributes: MESH_ATTRIBUTE_NOTES,
   meshUv: MESH_UV_NOTES,
