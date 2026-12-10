@@ -713,6 +713,39 @@ Studio undo and redo use it for a step no list of operations expresses.
 Released geometry references leave session ownership unless the active scene or another checkpoint still needs them.
 There is no separate unbounded geometry history cache.
 
+## Lock parts
+
+A person can lock parts of a scene. A call from an agent then cannot edit, move, re-parent, rename, re-material or delete a locked part, and it cannot set or clear a lock. The call fails whole with a message that names the part and says what to do instead, and the scene stays as it was.
+
+```js
+// A person's code: no `actor`, so nothing is restricted.
+scene.apply([{ type: 'set-node', id: 'door', properties: { locked: true } }], { expectedRevision: scene.revision });
+// Clear it by setting properties without `locked`.
+```
+
+In this repository, `setPartsLocked(scene, ['door'], true | false)` in `src/agent-locks.js` does the same for a list of nodes and keeps each node's other properties; Studio uses it.
+
+The lock is `properties.locked: true` on a node of the recipe, so it is saved with the scene. It covers the node and all of its children. `scene_inspect` lists `locked: true` on each covered node, and `lockedBy` on a child, so an agent can plan around it. Nodes that nothing locks answer exactly as before.
+
+What a lock holds:
+
+- The node record: transform, parent, label, material, flags and every other field.
+- Everything the node depends on: its geometry, the geometries that geometry cuts with, its materials (including the ones in its slots), and the armature it is skinned to together with the armature's root and bone nodes, followed all the way down. An entry that a locked node shares with an unlocked one counts as the locked node's, so editing it is refused and the message names the locked node and the shared entry. Free text such as a label or a name never counts as a reference.
+- Motion tracks, physics bodies, constraints and light parents that name the node.
+- Its place in the tree. Adding a node under a locked group, or moving one under it, is refused because it changes the locked part. Nodes anywhere else can still be added.
+- Where it is and whether it shows. A locked part does not move or deform, so an agent call cannot pose anything it depends on: its parents, the nodes its own relations, constraints or drivers read, the armature root and the bones of its armature, and the parents of all of those. For each of those nodes the call may not change its translation, rotation, scale, pivot, parent, visibility or relations, delete it, or add or change a motion track, driver or constraint that writes to it. The message names the node, the locked part and how it depends on it (its parent, its armature, which it follows), and says to ask the person to unlock the part or to work on parts outside that group. The node's material, its name and an unlocked sibling added under it stay allowed, and an armature that no locked part uses can still be posed.
+
+A locked or pose-protected node's translation, rotation and scale never change by even one byte in an agent call: a difference below about a millionth (solver rounding of a relation, for instance) is written back to the old value, and a larger one is refused.
+
+What stays possible: a node outside the lock that follows a locked one, by a relation or a constraint whose target is the locked node, because it reads the locked part and does not change it. `scene_create` opens a separate scene and never touches the locked recipe; `scene_dispose` or the scene cap can close a scene, but they never change what a locked recipe holds.
+
+Who is a person and who is an agent: the MCP tools (`scene_apply`, `mesh_edit`, `scene_restore`, branches) mark every scene edit they make with `actor: 'agent'`. A call from library or Studio code leaves the marker out and is not restricted, which is how a person sets and clears a lock. `scene.apply(operations, { expectedRevision, actor: 'agent' })` shows the same rule from the library. The check runs on the recipe the call would publish, so `purge-unused`, mesh edits, imports into a recipe and restores to a revision from before the lock all meet it with no per-operation list.
+
+Limits:
+
+- A new scene made with `scene_create` from a recipe without the lock is a new scene; the lock belongs to the scene a person locked.
+- Imported asset scenes cannot hold a lock: their recipe takes only transforms on the root and its overrides, so there is no `properties.locked` to set there.
+
 ## Budgets and inspection
 
 The optional second constructor argument overrides the following positive integer limits.

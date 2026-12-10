@@ -734,6 +734,11 @@ function initializeRenderer(scene, { memoryBudgetMiB, backend, transparent = fal
   return agentSceneModule('pixelGrid').installPixelGrid(agentSceneModule('userPass').installUserPasses(agentSceneModule('lineArt').installLineArt(agentSceneModule('rain').installRain(installMeshBlend(renderer)))));
 }
 
+// Every scene edit an agent tool makes carries this marker, so a part a person locked refuses it (src/agent-locks.js). An imported asset scene cannot carry a lock (its recipe has no node properties), so it skips the marker.
+function asAgent(record, options) {
+  return record.asset ? options : { ...options, actor: 'agent' };
+}
+
 // Camera fields from a timeline shot on top of the sampled camera, checked with the scene's own camera rules.
 // A fov override replaces the lens of a focalLength camera (applyCameraFields drops focalLength and sensorWidth), as scene_apply does.
 function withCameraOverrides(camera, overrides) {
@@ -1503,7 +1508,7 @@ window.__agentPreview = {
       throw new Error('Volumetric fog requires HDR support; this preview cannot enable it.');
     }
     const before = typeof record.scene.exportRecipe === 'function' ? record.scene.exportRecipe() : null;
-    record.scene.apply(operations, { expectedRevision });
+    record.scene.apply(operations, asAgent(record, { expectedRevision }));
     const report = before ? describeApplication(before, record.scene.exportRecipe(), operations) : {};
     return { ...mutationStatus(record), ...report };
   },
@@ -1571,12 +1576,12 @@ window.__agentPreview = {
     const record = requireSession(sessionId);
     if (record.asset) throw new TypeError('scene_fit_look supports procedural recipe scenes, not an imported asset scene.');
     validatePreviewCamera(candidateCamera(record, operations));
-    record.scene.apply(operations, { expectedRevision: record.scene.revision });
+    record.scene.apply(operations, asAgent(record, { expectedRevision: record.scene.revision }));
     return this.look({ sessionId });
   },
   restoreRecipe({ sessionId, recipe }) {
     const record = requireSession(sessionId);
-    record.scene.restoreRecipe(recipe, { expectedRevision: record.scene.revision });
+    record.scene.restoreRecipe(recipe, asAgent(record, { expectedRevision: record.scene.revision }));
     return mutationStatus(record);
   },
   // One frame for scene_ask_user: the look, plus the camera it was drawn with so the marks can be turned into rays later.
@@ -1691,7 +1696,7 @@ window.__agentPreview = {
   restore({ sessionId, checkpointId, revision, expectedRevision }) {
     const record = requireSession(sessionId);
     if (revision !== undefined) {
-      record.scene.restoreRevision(revision, { expectedRevision });
+      record.scene.restoreRevision(revision, asAgent(record, { expectedRevision }));
       return mutationStatus(record);
     }
     requireCheckpoint(record, checkpointId);
@@ -1699,7 +1704,7 @@ window.__agentPreview = {
     if (checkpoint.fogDensity > 0 && !record.renderer.capabilities.hdr) {
       throw new Error('Volumetric fog requires HDR support; this preview cannot restore it.');
     }
-    record.scene.restore(checkpoint.handle, { expectedRevision });
+    record.scene.restore(checkpoint.handle, asAgent(record, { expectedRevision }));
     return mutationStatus(record);
   },
   releaseCheckpoint({ sessionId, checkpointId }) {
@@ -1720,7 +1725,7 @@ window.__agentPreview = {
       const baseRecipe = record.scene.exportRecipe();
       const scratch = createAgentScene(baseRecipe, {}, { assets: record.placedAssets, sequenceFrames: record.sequenceFrames });
       validatePreviewCamera(candidateCamera(record, operations));
-      scratch.apply(operations, { expectedRevision: scratch.revision });
+      scratch.apply(operations, asAgent(record, { expectedRevision: scratch.revision }));
       const { shared } = record.branches.fork(name, { recipe: scratch.exportRecipe(), baseRecipe, operations, baseRevision: expectedRevision });
       return { sessionId, branch: name, sourceRevision: record.scene.revision, shared,
         branches: record.branches.names(), snapshots: record.branches.snapshotCount() };
@@ -1738,7 +1743,7 @@ window.__agentPreview = {
         const operation = wedgeOperation({ target, field, value }, baseRecipe);
         const scratch = createAgentScene(baseRecipe, {}, { assets: record.placedAssets, sequenceFrames: record.sequenceFrames });
         try {
-          scratch.apply([operation], { expectedRevision: scratch.revision });
+          scratch.apply([operation], asAgent(record, { expectedRevision: scratch.revision }));
         } catch (error) {
           error.message = `values[${index}] (${JSON.stringify(value).slice(0, 80)}) was refused: ${error.message}`;
           throw error;
