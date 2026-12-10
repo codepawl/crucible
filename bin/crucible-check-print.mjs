@@ -65,16 +65,18 @@ function checkChoice(flag, value, allowed) {
   return value;
 }
 
+const PLAIN_DECIMAL = /^[+-]?(\d+\.?\d*|\.\d+)$/;
+
 function parseNumber(flag, text, minimum, maximum, description) {
-  const value = Number(text);
-  if (text.trim() === '' || !Number.isFinite(value) || value < minimum || value > maximum) {
+  const value = PLAIN_DECIMAL.test(text.trim()) ? Number(text) : Number.NaN;
+  if (!Number.isFinite(value) || value < minimum || value > maximum) {
     throw new CheckPrintError(`${flag} is ${text}; pass ${description}, such as ${flag} ${EXAMPLE_VALUES[flag]}.`);
   }
   return value;
 }
 
 function parseBed(text, millimetresPerUnit) {
-  const sizes = text.split(/x/i).map(Number);
+  const sizes = text.split(/x/i).map(part => (PLAIN_DECIMAL.test(part.trim()) ? Number(part) : Number.NaN));
   const valid = sizes.length === 3 && sizes.every(size => Number.isFinite(size) && size > 0);
   if (!valid) throw new CheckPrintError(`--bed is ${text}; pass three sizes joined by x, such as --bed 220x220x250.`);
   return sizes.map(size => size * millimetresPerUnit);
@@ -158,10 +160,17 @@ export function mergeParts(parts) {
   return { positions, indices };
 }
 
+const MINIMUM_WALL_RANGE_MILLIMETRES = [0.01, 1000];
+
 function printOptionsFor(options, unit) {
   const millimetresPerUnit = MILLIMETRES_PER_UNIT[unit];
   const printOptions = { up: 'y' };
-  if (options.minWall !== undefined) printOptions.minWall = parseNumber('--min-wall', options.minWall, 0, Infinity, 'a wall thickness above 0') * millimetresPerUnit;
+  if (options.minWall !== undefined) {
+    const smallest = MINIMUM_WALL_RANGE_MILLIMETRES[0] / millimetresPerUnit;
+    const largest = MINIMUM_WALL_RANGE_MILLIMETRES[1] / millimetresPerUnit;
+    const description = `a wall thickness from ${Number(smallest.toPrecision(3))} to ${Number(largest.toPrecision(3))} ${unit}`;
+    printOptions.minWall = parseNumber('--min-wall', options.minWall, smallest, largest, description) * millimetresPerUnit;
+  }
   if (options.maxOverhang !== undefined) printOptions.maxOverhang = parseNumber('--max-overhang', options.maxOverhang, 0, 90, 'an angle from 0 to 90 degrees');
   if (options.bed !== undefined) printOptions.bed = parseBed(options.bed, millimetresPerUnit);
   return printOptions;

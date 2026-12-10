@@ -195,3 +195,18 @@ test('argument parsing rejects a second file and an unknown option', () => {
   assert.throws(() => parseCheckPrintArguments(['--wat']), /unknown option/);
   assert.throws(() => parseCheckPrintArguments(['a.stl', '--bed']), /pass a value/);
 });
+
+test('--min-wall takes a plain decimal inside the wall range and the refusal names the flag and the unit', async () => {
+  await withFiles({ 'cube.stl': stlText(closedBox([0, 0, 0], [20, 20, 20])) }, async folder => {
+    const hexadecimal = runCheck(['cube.stl', '--min-wall', '0x10'], folder);
+    assert.equal(hexadecimal.code, 2);
+    assert.match(hexadecimal.err, /--min-wall is 0x10; pass a wall thickness from 0\.01 to 1000 mm/);
+    const zero = runCheck(['cube.stl', '--min-wall', '0'], folder);
+    assert.equal(zero.code, 2);
+    assert.match(zero.err, /--min-wall is 0; pass a wall thickness from 0\.01 to 1000 mm/);
+    const inches = runCheck(['cube.stl', '--unit', 'in', '--min-wall', '0'], folder);
+    assert.match(inches.err, /from 0\.000394 to 39\.4 in/);
+    const hexadecimalBed = runCheck(['cube.stl', '--bed', '0x10x20x30'], folder);
+    assert.equal(hexadecimalBed.code, 2);
+  });
+});
