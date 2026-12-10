@@ -45,6 +45,7 @@ Pick the form by how a person reaches the feature:
 | Add primitive | operator | `src/studio.js:1375` | One action that drops a shape in at a default size. |
 | Add menu | operator | `src/studio-keymap.js:26`, `src/studio-templates.js:5` | Shift+A and the rail button open the same menu of eight mesh shapes, 3D text and three lights. |
 | Measure readout | panel | `src/studio.js:2064` | The size of the selected object is a value to read, so it sits in a panel and owns no pointer. |
+| Size fields | setting + toggle | `src/studio-size-fields.js`, the Size rows under Scale in the node panel | A person types a length such as 120 mm and presses Enter, a stored value like the rows around it, so it is a field in the panel and owns no pointer. Keeping the proportions is a state that stays on while they work, so it is a lock toggle beside the title. |
 | Axis lock | operator | `src/studio-keymap.js:65` | X, Y and Z are the held phase of G, R and S. The key locks to the object's own axis and the same key frees it. |
 
 ## Selecting, view and display

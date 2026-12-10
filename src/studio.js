@@ -53,7 +53,7 @@ import { createPropertyLine, createPropertyPanel, createSwitchLine } from './stu
 import './studio-features.js';
 import { STUDIO_IMPORT_ACCEPT, attachShellCommandBridge, buildGeneratorAddMenuGroups, createBakeJobStarter, createViewportMarkTools, exportStudioImage, exportStudioModel, importStudioFiles, mountMaterialPbrPanel } from './studio-features-wiring.js';
 import { registeredStudioMenuEntries, registeredStudioStyles, registeredStudioTabIds, registeredStudioTabs, registeredStudioWorkspaces } from './studio-registry.js';
-import { createShapeSettings } from './studio-shape-settings.js';
+import { createShapeAndSizeSettings } from './studio-size-fields.js';
 import { MIXED_PROPERTY_LABEL, MIXED_SELECT_VALUE, summarizeNodeSelection, syncObjectAndMaterialPanels } from './studio-multi-edit.js';
 import { createTimelinePanel } from './studio-timeline-panel.js';
 import { cameraFocalLengthMillimetres, choiceDisplayLabel } from './studio-properties.js';
@@ -2308,8 +2308,7 @@ export function createStudio(container, {
     });
   }
 
-  const shapeSettings = createShapeSettings({ documentReference, createElement, createPropertyLine, controller, announce: announceError });
-
+  const shapeSettings = createShapeAndSizeSettings({ documentReference, createElement, createIconButton, createPropertyLine, controller, announce: announceError, getLengthUnit: () => preferences.lengthUnit });
   const nodeEmptyPrompt = createElement(documentReference, 'p', {
     className: 'crucible-studio-panel-empty',
     textContent: 'Select an object in the viewport or Scene list to edit its transform and settings.',
@@ -2326,6 +2325,7 @@ export function createStudio(container, {
     positionRow.container,
     rotationRow.container,
     scaleRow.container,
+    shapeSettings.sizeElement,
     castShadowLine.line,
     receiveShadowLine.line,
   );
