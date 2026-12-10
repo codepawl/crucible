@@ -52,7 +52,7 @@ function topPaintOf(controller) {
   return controller.exportRecipe().materials[0].pattern.graph.color.layer.top.paint;
 }
 
-const MULTIPLY_X = { radius: 0.3, strength: 0.8, falloff: 'step', color: '#ff3300', blend: 'multiply', symmetry: ['x'] };
+const MULTIPLY_X = { radius: 0.3, strength: 1, falloff: 'step', color: '#ff3300', blend: 'multiply', symmetry: ['x'] };
 
 test('a stroke carries the chosen blend and symmetry, and a plain brush adds neither field', () => {
   const stroke = strokeFromBrush([[0, 0, 0]], MULTIPLY_X);
@@ -150,4 +150,45 @@ test('the panel offers the library blend modes and X, Y, Z toggles that reach th
   const [stroke] = paintStrokesOf(controller.exportRecipe(), 'hero');
   assert.equal(stroke.blend, 'screen');
   assert.deepEqual(stroke.symmetry, ['x', 'z']);
+});
+
+const PLANE = {
+  positions: new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]),
+  uvs: new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]),
+  indices: new Uint32Array([0, 1, 2, 0, 2, 3]),
+};
+const SOFT = { points: [[-0.5, 0, 0]], radius: 0.4, strength: 0.7, hardness: 0.25, color: '#ff3300' };
+
+function bakeOutputs(strokes, base) {
+  const settings = output => readPaintSettings({ strokes, output, ...(base ? { base } : {}) });
+  return { color: bakePaintMap(PLANE, settings('color'), SIDE), mask: bakePaintMap(PLANE, settings('mask'), SIDE) };
+}
+
+test('adding a non-normal stroke elsewhere leaves an earlier soft stroke compositing as it did', () => {
+  const material = [0.85, 0.45, 0.2].map(channel => Math.round(channel * 255));
+  const alone = bakeOutputs([SOFT]);
+  const withMultiply = bakeOutputs([SOFT, { points: [[0.6, 0, 0]], radius: 0.2, strength: 1, hardness: 1, color: '#3a7bff', blend: 'multiply' }], '#d9733a');
+  let compared = 0;
+  for (let pixel = 0; pixel < SIDE * SIDE; pixel++) {
+    const maskAlone = alone.mask.data[pixel * 4];
+    if (maskAlone === 0 || withMultiply.mask.data[pixel * 4] !== maskAlone) continue;
+    compared++;
+    for (let channel = 0; channel < 3; channel++) {
+      const composite = map => material[channel] + (map.color.data[pixel * 4 + channel] - material[channel]) * (map.mask.data[pixel * 4] / 255);
+      assert.ok(Math.abs(composite(alone) - composite(withMultiply)) <= 1, `pixel ${pixel} channel ${channel}`);
+    }
+  }
+  assert.ok(compared > 50, `compared ${compared} texels`);
+});
+
+test('an erase stroke removes the paint under it from the mask in the paint node', () => {
+  const erase = { points: [[-0.5, 0, 0]], radius: 0.15, strength: 1, hardness: 1, color: '#ffffff', blend: 'erase' };
+  const solid = { ...SOFT, strength: 1, hardness: 1 };
+  const painted = bakeOutputs([solid]).mask;
+  const erased = bakeOutputs([solid, erase]).mask;
+  const centre = (Math.floor(SIDE / 2) * SIDE + Math.floor(SIDE * 0.25)) * 4;
+  assert.equal(painted.data[centre], 255);
+  assert.equal(erased.data[centre], 0);
+  const edge = (Math.floor(SIDE / 2) * SIDE + Math.floor(SIDE * 0.1)) * 4;
+  assert.equal(erased.data[edge], painted.data[edge]);
 });

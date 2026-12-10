@@ -197,13 +197,26 @@ function strokesNearTriangle(bounds, positions, corners) {
   return near;
 }
 
-function blendedTexel(scene, candidates, point, base) {
-  const texel = base ? [...colorChannels(base), 1] : [0, 0, 0, 0];
+function replayStrokes(scene, candidates, point, texel) {
   for (const index of candidates) {
     const coverage = strokeCoverage(scene.strokes[index], point);
     if (coverage > 0) blendOver(texel, scene.colors[index], coverage, scene.strokes[index].blend ?? 'normal');
   }
   return texel;
+}
+
+// The layer that reads this map mixes its base towards the colour by the coverage, so with a `base` the colour is the one
+// that mix must reach: base + (result over base - base) / coverage. Without that the coverage would apply twice at a soft
+// edge, and a first non-normal stroke would shrink the strokes before it.
+function blendedTexel(scene, candidates, point, base) {
+  const covered = replayStrokes(scene, candidates, point, [0, 0, 0, 0]);
+  if (!base) return covered;
+  const baseColor = colorChannels(base);
+  const alpha = covered[3];
+  const overBase = replayStrokes(scene, candidates, point, [...baseColor, 1]);
+  if (alpha >= 1) return overBase;
+  const color = baseColor.map((channel, index) => (alpha <= 0 ? channel : Math.min(1, Math.max(0, channel + (overBase[index] - channel) / alpha))));
+  return [...color, alpha];
 }
 
 // `channel` is -1 for the coverage, or 0, 1, 2 for a colour channel.
@@ -222,7 +235,7 @@ function bakeChannel(mesh, scene, positions, resolution, channel, base) {
       point[axis] = weightA * positions[corners[0] * 3 + axis] + weightB * positions[corners[1] * 3 + axis] + weightC * positions[corners[2] * 3 + axis];
     }
     if (blended) {
-      const texel = blendedTexel(scene, candidates, point, channel < 0 ? undefined : base);
+      const texel = blendedTexel(scene, candidates, point, base);
       return channel < 0 ? texel[3] : texel[channel];
     }
     const texel = paintTexel(scene.strokes, scene.colors, candidates, point);
