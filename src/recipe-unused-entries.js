@@ -8,22 +8,25 @@ export const PURGEABLE_COLLECTIONS = Object.freeze(['materials', 'geometries']);
 const RECORD_COLLECTIONS = Object.freeze(['materials', 'geometries', 'nodes']);
 const MAXIMUM_PASSES = 16;
 
-function collectStrings(value, found) {
+const NO_KEYS = new Set();
+
+function collectStrings(value, found, skippedKeys = NO_KEYS) {
   if (typeof value === 'string') {
     found.add(value);
     return;
   }
   if (value === null || typeof value !== 'object') return;
   for (const [key, child] of Object.entries(value)) {
+    if (skippedKeys.has(key)) continue;
     if (!Array.isArray(value)) found.add(key);
-    collectStrings(child, found);
+    collectStrings(child, found, skippedKeys);
   }
 }
 
-/** Every string of a value: its values and its keys, the same scan that decides which entries are used. */
-export function stringsIn(value) {
+/** Every string of a value: its values and its keys, the same scan that decides which entries are used. `skippedKeys` leaves out those fields, such as free text. */
+export function stringsIn(value, skippedKeys = NO_KEYS) {
   const found = new Set();
-  collectStrings(value, found);
+  collectStrings(value, found, skippedKeys);
   return found;
 }
 

@@ -217,13 +217,15 @@ function nestedRecipe() {
       { id: 'slotted', type: 'mesh', base: { type: 'box', bevel: 0 }, slots: ['red', 'blue'], edits: [{ op: 'material_slot', select: { tag: 'top' }, slot: 1 }] },
       { id: 'plain', type: 'box' },
     ],
-    materials: [{ id: 'red', color: [1, 0, 0] }, { id: 'blue', color: [0, 0, 1] }, { id: 'green', color: [0, 1, 0] }],
+    materials: [{ id: 'red', color: [1, 0, 0] }, { id: 'blue', color: [0, 0, 1] }, { id: 'green', color: [0, 1, 0] }, { id: 'extra', color: [1, 1, 1] }],
     nodes: [
       { id: 'Gp', translation: [1, 0, 0] },
       { id: 'P', parent: 'Gp' },
       { id: 'L', parent: 'P', geometry: 'host', material: 'red', properties: { locked: true } },
-      { id: 'M', geometry: 'slotted', material: 'red', translation: [0, 0, 4], properties: { locked: true } },
+      { id: 'M', label: 'extra', geometry: 'slotted', material: 'red', translation: [0, 0, 4], properties: { locked: true } },
       { id: 'U', geometry: 'cutter', material: 'green', translation: [5, 0, 0] },
+      { id: 'T', geometry: 'plain', material: 'green', translation: [8, 0, 0] },
+      { id: 'F', geometry: 'plain', material: 'red', translation: [0, 0, 8], relations: [{ kind: 'attach', to: 'T', side: '+x' }], properties: { locked: true } },
     ],
   };
 }
@@ -270,6 +272,25 @@ test('an unlocked node that follows a locked one by a relation stays allowed, be
   agentApply(scene, [{ type: 'set-node', id: 'U', relations: [{ kind: 'attach', to: 'M', side: '+x' }] }]);
   assert.equal(scene.revision, 1);
   assert.equal(scene.exportRecipe().nodes.find(node => node.id === 'M').translation[2], 4);
+});
+
+test('a node that a locked node follows cannot be moved, hidden, deleted or driven, and its other fields stay free', () => {
+  const scene = createAgentScene(nestedRecipe());
+  const FOLLOWS = /through "T", which it follows/;
+  refusesAtomically(scene, [{ type: 'set-node', id: 'T', translation: [9, 0, 0] }], 'F', FOLLOWS);
+  refusesAtomically(scene, [{ type: 'set-node', id: 'T', visible: false }], 'F', FOLLOWS);
+  assert.throws(() => agentApply(scene, [{ type: 'remove-node', id: 'T' }]), /relations\[0\]\.to/);
+  const track = { kind: 'node', id: 'T', property: 'translation', keyframes: [{ time: 0, value: [8, 0, 0] }, { time: 1, value: [9, 0, 0] }] };
+  refusesAtomically(scene, [{ type: 'set-motion', motion: { duration: 1, tracks: [track] } }], 'F', FOLLOWS);
+  agentApply(scene, [{ type: 'set-node', id: 'T', material: 'blue' }]);
+  assert.equal(scene.revision, 1);
+});
+
+test('a label equal to an entry ID is not a reference, and a true reference still blocks', () => {
+  const scene = createAgentScene(nestedRecipe());
+  agentApply(scene, [{ type: 'set-material', id: 'extra', color: [0.5, 0.5, 0.5] }]);
+  assert.equal(scene.revision, 1);
+  refusesAtomically(scene, [{ type: 'set-material', id: 'red', color: [0.5, 0, 0] }], 'M', /through the shared material "red"/);
 });
 
 test('an imported asset scene cannot hold a lock, so no lock goes unenforced there', async () => {

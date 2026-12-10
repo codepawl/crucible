@@ -87,13 +87,16 @@ function entryIndex(recipe) {
   return index;
 }
 
+// Free text and fields other rules cover: a label that happens to equal an entry ID is not a reference.
+const NON_REFERENCE_KEYS = new Set(['label', 'name', 'description', 'notes', 'text', 'properties', 'relations', 'parent']);
+
 function dependenciesOf(startRecord, index) {
   const seen = new Set([startRecord]);
   const found = [];
   const queue = [startRecord];
   while (queue.length > 0) {
-    const { id, parent, ...fields } = queue.pop();
-    for (const text of stringsIn(fields)) {
+    const { id, ...fields } = queue.pop();
+    for (const text of stringsIn(fields, NON_REFERENCE_KEYS)) {
       for (const entry of index.get(text) ?? []) {
         if (seen.has(entry[1])) continue;
         seen.add(entry[1]);
@@ -121,24 +124,42 @@ function assertEntriesKept(beforeOwners, beforeById, before, after) {
 // A node above a locked node decides where it is and whether it shows, so the fields that do that stay as they were.
 const PLACEMENT_FIELDS = ['translation', 'rotation', 'scale', 'pivot', 'parent', 'visible', 'relations', 'billboard'];
 
-function ancestorsOfLocked(beforeOwners, beforeById) {
+// Nodes whose pose a locked node reads: the targets of its own relations, constraints and drivers.
+function followedBy(lockedId, beforeById, before) {
+  const names = (beforeById.get(lockedId).relations ?? []).map(relation => relation.to);
+  for (const constraint of before.motion?.constraints ?? []) {
+    if (constraint.node === lockedId) names.push(constraint.target, ...(constraint.targets ?? []).map(entry => entry.target));
+  }
+  for (const driver of before.motion?.drivers ?? []) {
+    if (driver.target?.kind === 'node' && driver.target.id === lockedId) names.push(...stringsIn({ ...driver, target: null }));
+  }
+  return names.filter(name => typeof name === 'string' && name !== lockedId && beforeById.has(name));
+}
+
+function addChain(found, startId, beforeOwners, beforeById, locked) {
+  const trail = new Set();
+  for (let node = beforeById.get(startId); node && !trail.has(node.id); node = beforeById.get(node.parent)) {
+    trail.add(node.id);
+    if (!beforeOwners.has(node.id) && !found.has(node.id)) found.set(node.id, locked);
+  }
+}
+
+function ancestorsOfLocked(beforeOwners, beforeById, before) {
   const found = new Map();
   for (const [id, owner] of beforeOwners) {
-    const trail = new Set([id]);
-    for (let node = beforeById.get(beforeById.get(id).parent); node && !trail.has(node.id); node = beforeById.get(node.parent)) {
-      trail.add(node.id);
-      if (!beforeOwners.has(node.id) && !found.has(node.id)) found.set(node.id, { id, owner });
-    }
+    addChain(found, beforeById.get(id).parent, beforeOwners, beforeById, { id, owner, how: 'parent' });
+    for (const followed of followedBy(id, beforeById, before)) addChain(found, followed, beforeOwners, beforeById, { id, owner, how: 'follows' });
   }
   return found;
 }
 
-function refuseAncestor({ id, owner }, ancestorId) {
-  return refusal(id, owner, `move or hide it through its parent "${ancestorId}"`, `Ask the person to unlock "${owner}", or work on parts outside that group.`);
+function refuseAncestor({ id, owner, how }, ancestorId) {
+  const route = how === 'parent' ? `its parent "${ancestorId}"` : `"${ancestorId}", which it follows`;
+  return refusal(id, owner, `move or hide it through ${route}`, `Ask the person to unlock "${owner}", or work on parts outside that group.`);
 }
 
 function assertAncestorsKept(beforeOwners, beforeById, afterById, before, after) {
-  const ancestors = ancestorsOfLocked(beforeOwners, beforeById);
+  const ancestors = ancestorsOfLocked(beforeOwners, beforeById, before);
   if (ancestors.size === 0) return;
   for (const [ancestorId, locked] of ancestors) {
     const previous = beforeById.get(ancestorId);
