@@ -1139,11 +1139,11 @@ export function createStudioController({
   }
 
   // The object surfaces under viewport pixels, without touching the selection: { id, partId, point, normal } or null for each.
-  function surfaceHitsAt(pixels) {
+  function surfaceHitsAt(pixels, { pickable = false } = {}) {
     const query = ensureQuery();
     const recipe = currentScene.exportRecipe();
     return pixels.map(([pixelX, pixelY]) => {
-      const hit = query.raycast(screenRay(pixelX, pixelY));
+      const hit = query.raycast({ ...screenRay(pixelX, pixelY), ...(pickable ? { ignorePart: isUnselectablePart } : {}) });
       if (!hit) return null;
       return { id: resolveRecipeNodeId(hit.id, recipe) ?? hit.id, partId: hit.id, point: Array.from(hit.point), normal: Array.from(hit.normal) };
     });

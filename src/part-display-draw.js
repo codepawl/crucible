@@ -39,23 +39,22 @@ export function describePartDraw(parts, target, { wireEdges } = {}) {
   });
 }
 
-/**
- * Marks renderer parts for one frame: a part that draws as wire or bounds, or is skipped, is hidden from the surface pass
- * (`visible: false`) and a wire or bounds part carries `partDisplay` for the edge pass. A part that returns to solid is shown
- * again. Reads only the parts' `properties`, so the same call serves the viewport and the shot.
- */
-export function applyPartDisplay(parts, target) {
-  for (const part of parts) {
+/** 'wire' or 'bounds' when the part draws as edges in a viewport, otherwise null. */
+export function edgeDisplayOf(part) {
+  const display = drawFor(part, 'viewport');
+  return display === 'solid' ? null : display;
+}
+
+const standIns = new WeakMap();
+
+// The scene's parts are frozen, so a part that draws as edges, or is skipped, goes to the renderer as a stand-in that reads
+// everything from the real part and answers `visible: false` itself. The stand-in is made once per part and kept, because the
+// renderer knows a part by identity. The edges of a wire or bounds part are drawn afterwards (wireframe-pass.js).
+export function partsForTarget(parts, target) {
+  return parts.map(part => {
     const draw = drawFor(part, target);
-    const edges = draw === 'wire' || draw === 'bounds';
-    if (edges) part.partDisplay = draw;
-    else delete part.partDisplay;
-    if (edges || draw === 'skip') {
-      part.visible = false;
-      part.hiddenByDisplay = true;
-    } else if (part.hiddenByDisplay) {
-      delete part.visible;
-      delete part.hiddenByDisplay;
-    }
-  }
+    if (draw === 'solid') return part;
+    if (!standIns.has(part)) standIns.set(part, Object.create(part, { visible: { value: false } }));
+    return standIns.get(part);
+  });
 }

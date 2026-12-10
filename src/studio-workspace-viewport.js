@@ -5,7 +5,7 @@ import { agentEnvironmentMap } from './agent-look.js';
 import { EFFECT_PRESETS } from './effects.js';
 import { ProgramNotReady } from './gl-program.js';
 import { lightingSetupFields } from './lighting-setups.js';
-import { applyPartDisplay } from './part-display-draw.js';
+import { edgeDisplayOf } from './part-display-draw.js';
 
 /** The shading modes in the order of the switcher: edges only, plain surfaces, materials, the scene's full look. */
 export const SHADING_MODES = Object.freeze([
@@ -89,8 +89,7 @@ let partsDrawnAsEdges = false;
 export function applyViewportLook(renderer, scene, shadingMode, drawingTheShot) {
   const look = chooseViewportLook({ shadingMode, drawingTheShot, environment: scene.environment, effects: scene.effects, scene });
   renderer.shadowsHidden = !look.shadowsVisible;
-  applyPartDisplay(scene.parts, drawingTheShot ? 'render' : 'viewport');
-  partsDrawnAsEdges = scene.parts.some(part => part.partDisplay);
+  partsDrawnAsEdges = !drawingTheShot && scene.parts.some(part => edgeDisplayOf(part));
   return look;
 }
 
@@ -153,7 +152,7 @@ export function createViewportShading({ requestFrame = () => {}, loadWireframe =
     if (wireframe.state === 'ready') {
       try {
         const { drawSceneEdges } = wireframe.support;
-        const onlyDisplayParts = (renderer, parts, selected) => drawSceneEdges(renderer, parts.filter(part => part.partDisplay), selected);
+        const onlyDisplayParts = (renderer, parts, selected) => drawSceneEdges(renderer, parts.filter(part => edgeDisplayOf(part)), selected);
         drawEdges(mode === 'wireframe' ? wireframe.support : { drawSceneEdges: onlyDisplayParts });
       } catch (error) {
         if (error instanceof ProgramNotReady) {

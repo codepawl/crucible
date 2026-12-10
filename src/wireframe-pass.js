@@ -1,7 +1,7 @@
 import { mat4 } from 'gl-matrix';
 import { compileProgram } from './gl-program.js';
 import { polygonMeshOf } from './agent-mesh.js';
-import { boundsSegments } from './part-display-draw.js';
+import { boundsSegments, edgeDisplayOf } from './part-display-draw.js';
 import { MAXIMUM_WIREFRAME_SEGMENTS, WIREFRAME_KINDS, WIREFRAME_SEGMENT_STRIDE, meshWireframe } from './mesh-wireframe.js';
 
 // The wireframe render pass: the shaded surface of the diffuse pass with every polygon edge drawn over it, and the edges
@@ -267,7 +267,7 @@ function boundsEntry(renderer, geometry, cache) {
 
 // A part that wire or bounds hid from the surface pass still draws its edges, unless a node track or fade hides it.
 function partDrawsNoEdges(part) {
-  if (part.partDisplay) return part.visibility?.visible === false || part.opacityScale?.value === 0;
+  if (edgeDisplayOf(part)) return part.visibility?.visible === false || part.opacityScale?.value === 0;
   return partIsHidden(part);
 }
 
@@ -305,7 +305,7 @@ export function drawSceneEdges(renderer, parts, selectedParts = new Set()) {
   let drawn = 0;
   const drawPart = (part, style) => {
     let entry;
-    if (part.partDisplay === 'bounds') {
+    if (edgeDisplayOf(part) === 'bounds') {
       const bounds = boundsEntry(renderer, part.geometry, cache);
       seen.add(bounds.key);
       entry = bounds.entry;
