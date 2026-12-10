@@ -659,6 +659,7 @@ await studio.ready;
 With a `store` hook (and `crypto.subtle`, which browsers give secure pages), the File menu has **Import…** and the viewport takes a dropped file. Studio tells the kind from the bytes, not the extension:
 
 - a **GLB** is placed at the origin as a new node named after the file, and selected;
+- an **OBJ, STL or PLY** with faces becomes a mesh node after one small step: pick the unit the file was written in (millimetres, centimetres, metres or inches; metres to start) and its up axis (Y or Z). Under the choices Studio shows the size the mesh gets in the scene unit, so a millimetre file read as metres is plainly wrong before it lands. The same reader as the MCP tools does the conversion. A PLY without faces is a Gaussian splat and goes the splat way. A malformed or too large file shows the reader's error in the status line, and Cancel leaves the scene as it was;
 - a Radiance **.hdr** becomes the sky (`environment.hdri`); the World group shows it by the file name, or `Custom` and the first characters of the id when no name is known;
 - a **PNG, JPEG or WebP** becomes the base colour image (`colorMap`) of the selected object's material, and that material's colour goes to white so the old tint does not stain the picture. A material shared with other objects changes for all of them, as it does in the Material tab. A picture needs UV coordinates, which sphere, box (bevelled or not), cylinder, cone, torus, plane, grid and unwrapped meshes have (a box, cylinder or cone gets them when the picture goes on); an icosphere or an unedited mesh has none, and the renderer would pause the viewport on it. So the import is refused when any object wearing the selected material lacks UVs, and the refusal names those objects. Give them their own material, or pick a geometry with UVs.
 
@@ -671,6 +672,8 @@ Refused, each with a sentence that says what to do:
 - a GLB or glTF JSON that points at separate `.bin` or image files (export one self-contained `.glb`);
 - an image with nothing selected, or whose material takes a pattern or a map sequence;
 - any other file type. A scene.json still opens with Open or a drop.
+
+Export writes the same three formats. In the Export tab, choose **OBJ + MTL**, **STL** or **PLY** under Model, and a unit and an up axis appear (a GLB has neither). The unit starts as the scene unit; an OBJ saves its material file next to it. An STL in millimetres with Z up opens in a slicer at the right size and the right way up, and reads back into Studio with the same choices to the same size.
 
 Without `store`, or without `crypto.subtle`, the Import row is hidden and a dropped binary file gets one sentence saying so. A web pack of a scene that places an imported GLB carries the decoded geometry and its colour, and one with an imported image on a material carries the decoded pixels. Only `crucible pack` on the command line refuses a material that holds a catalog image, because it cannot read the catalog; its message says to export the web pack from Studio.
 
