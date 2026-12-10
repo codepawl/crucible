@@ -2816,7 +2816,7 @@ test('workspaces run Build, Look, Animate, Export and each shows only the panels
 
   assert.equal(ui.root.dataset.workspace, 'build');
   assert.equal(workspaceTab('build').getAttribute('aria-selected'), 'true');
-  assert.deepEqual(shownTabs(), ['render', 'looks', 'look', 'effects', 'node', 'modifiers', 'camera', 'material', 'sim-rig', 'uv', 'paint', 'nodes', 'animPro', 'greasePencil']);
+  assert.deepEqual(shownTabs(), ['render', 'looks', 'look', 'effects', 'node', 'modifiers', 'camera', 'material', 'print', 'sim-rig', 'uv', 'paint', 'nodes', 'animPro', 'greasePencil']);
   assert.equal(tabList.hasAttribute('hidden'), false, 'Build holds every property tab, scene tabs first');
   assert.equal(ui.controller.activeTab, 'node', 'Build opens on Object');
 
@@ -2848,8 +2848,8 @@ test('workspaces run Build, Look, Animate, Export and each shows only the panels
   workspaceTab('export').click();
   assert.equal(ui.root.dataset.workspace, 'export');
   assert.equal(workspaceTab('export').getAttribute('aria-selected'), 'true');
-  assert.deepEqual(shownTabs(), ['export'], 'Export shows its own panel alone');
-  assert.ok(tabList.hasAttribute('hidden'), 'one panel needs no tab row');
+  assert.deepEqual(shownTabs(), ['print', 'export'], 'Export shows its panel and the print check');
+  assert.equal(tabList.hasAttribute('hidden'), false, 'two panels need the tab row');
   assert.equal(ui.controller.activeTab, 'export');
   assert.equal(JSON.stringify(ui.studio.exportRecipe()), recipeBefore, 'entering Export keeps the scene');
   assert.equal(ui.controller.canUndo, false);

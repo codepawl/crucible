@@ -784,7 +784,7 @@ function outputRow(field, label, control, extra = {}) {
   return { id: field, label, control, section: 'output', appliesTo: ['output'], write: value => ({ [field]: value }), ...extra };
 }
 
-const UNIT_CHOICES = STUDIO_LENGTH_UNITS.map(unit => ({ value: unit, label: `${STUDIO_LENGTH_UNIT_LABELS[unit]} (${unit})` }));
+const UNIT_CHOICES = STUDIO_LENGTH_UNITS.map(unit => ({ value: unit, label: unit, title: STUDIO_LENGTH_UNIT_LABELS[unit] }));
 
 const OUTPUT_ROWS = [
   outputRow('size', 'Size', 'select', { name: 'Output size', choices: OUTPUT_SIZE_CHOICES, read: output => outputSizeChoice(sceneOutputOf({ output: output.width ? output : null })), write: outputSizeFromChoice }),

@@ -2173,7 +2173,7 @@ export function createStudio(container, {
   let editorDrawer = null;
   const viewportBars = createViewportBars({
     documentReference, createElement, createIconButton, createIcon: iconName => createIcon(documentReference, iconName), viewportElement, toolbarElement,
-    preferences: () => preferences, setPreferences, toggleSnapping, keyLabel: actionId => keyLabel(keymap, actionId),
+    preferences: () => ({ ...preferences, lengthUnit: sceneLengthUnit(controller.scene.output, preferences.lengthUnit) }), setPreferences, toggleSnapping, keyLabel: actionId => keyLabel(keymap, actionId),
     proportional: { isAvailable: () => Boolean(meshEditor?.active), isEnabled: () => Boolean(meshEditor?.proportional?.enabled), toggle: toggleProportional },
     proportionalMenuButton, proportionalPopoverId: PROPORTIONAL_POPOVER_ID,
     modeSwitcher: createStudioModeActions({ getSculptActive: () => Boolean(sculptMode?.active), getMeshEditActive: () => Boolean(meshEditor?.active), getDrawerTab: () => editorDrawer?.activeTab() ?? null, enterMeshEdit: () => enterMeshEdit(), leaveMeshEdit: () => leaveMeshEdit(), enterSculptMode: () => enterSculptMode(), leaveSculptMode: () => leaveSculptMode(), selectInspectorTab: id => selectInspectorTab(id), collapseDrawer: () => editorDrawer?.collapse(), syncUi: () => syncUi() }),

@@ -1068,9 +1068,9 @@ export function createStudioController({
         throw new RangeError(`${name} must be a positive number, got ${JSON.stringify(value)}.`);
       }
     }
+    const unitChanged = next.lengthUnit !== lengthUnit;
     const changed = next.moveSnapStep !== moveSnapStep || next.rotateSnapDegrees !== rotateSnapDegrees || next.gizmoPixels !== gizmoPixels
-      || next.snapEnabled !== snapEnabled || next.snapTarget !== snapTarget || next.lengthUnit !== lengthUnit
-      || next.transformOrientation !== transformOrientation;
+      || next.snapEnabled !== snapEnabled || next.snapTarget !== snapTarget || next.transformOrientation !== transformOrientation;
     moveSnapStep = next.moveSnapStep;
     rotateSnapDegrees = next.rotateSnapDegrees;
     gizmoPixels = next.gizmoPixels;
@@ -1078,9 +1078,8 @@ export function createStudioController({
     snapTarget = next.snapTarget;
     lengthUnit = next.lengthUnit;
     transformOrientation = next.transformOrientation;
-    if (changed) {
-      notify({ kind: 'tool' });
-    }
+    // A unit change alone is not a tool change: it must not switch the active tool (Measure) off.
+    if (changed || unitChanged) notify({ kind: changed ? 'tool' : 'units' });
     return next;
   }
 

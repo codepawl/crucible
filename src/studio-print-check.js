@@ -3,7 +3,7 @@
 // and flies the viewport to the first triangle the check names, because no highlight takes a triangle list without Edit mode.
 import { checkPrintability, countOpenEdges } from './mesh-print-check.js';
 import { wholeGeometryOfParts } from './mesh-material-slots.js';
-import { everyPropertyWorkspace } from './studio-property-tabs.js';
+import { collectDescendantIds } from './studio-parenting.js';
 import { hasStudioTab, registerStudioStyle, registerStudioTab } from './studio-registry.js';
 import { formatLengthInputValue, lengthToUnit, parseLengthInput, sceneLengthUnit } from './studio-units.js';
 
@@ -15,7 +15,9 @@ const NO_MESH = 'This object draws no mesh to check.';
 const IDLE_MESSAGE = 'Press Check to measure the selected mesh.';
 const MINIMUM_FLIGHT_DISTANCE = 0.05;
 const FLIGHT_DISTANCE_PER_SIZE = 1.2;
-const BED_LABELS = Object.freeze(['Bed width', 'Bed depth', 'Bed height']);
+const CHECK_LABEL = 'Check';
+const NO_BREAK_SPACE = ' ';
+const BED_LABELS =Object.freeze(['Bed width', 'Bed depth', 'Bed height']);
 
 registerStudioStyle(`
 .crucible-studio .crucible-studio-print-body { padding: var(--studio-space-12); }
@@ -39,6 +41,10 @@ registerStudioStyle(`
 .crucible-studio button.crucible-studio-print-check {
   justify-content: center;
   font-weight: 600;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   background: color-mix(in srgb, var(--studio-text) 10%, transparent);
 }
 .crucible-studio-print[data-busy="true"] button.crucible-studio-print-check { cursor: progress; }
@@ -77,7 +83,7 @@ export function formatPrintLength(millimetres, unit) {
   const scaled = lengthToUnit(millimetres / MILLIMETRES_PER_METRE, unit);
   const magnitude = Math.abs(scaled);
   const decimals = magnitude >= 100 ? 0 : magnitude >= 1 ? 2 : 4;
-  return `${Number(scaled.toFixed(decimals))} ${unit}`;
+  return `${Number(scaled.toFixed(decimals))}${NO_BREAK_SPACE}${unit}`;
 }
 
 const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
@@ -113,7 +119,7 @@ export function printCheckRows(result, { unit, openEdges = 0 }) {
     rows.push({
       id: 'overhang',
       title: 'Overhangs',
-      detail: `${plural(faces, 'face')} lean out more than ${maxAngle} degrees and need supports.`,
+      detail: `${plural(faces, 'face')} lean out more than ${maxAngle}${NO_BREAK_SPACE}degrees and need supports.`,
       count: faces,
       samples,
     });
@@ -122,16 +128,58 @@ export function printCheckRows(result, { unit, openEdges = 0 }) {
     rows.push({
       id: 'bed',
       title: 'Does not fit the bed',
-      detail: `The model is ${result.size.map(shown).join(' by ')}.`,
-      count: 0,
+      detail: `The model is ${result.size.map(shown).join(' by ')}.`,      count: 0,
       samples: [],
     });
   }
   return rows;
 }
 
-function partsOfNode(scene, nodeId) {
-  return scene.parts.filter(part => part.name === nodeId || part.name.startsWith(`${nodeId}/`));
+/** The parts a node draws and its descendants draw (a part is named by its node's id, with a slot or instance suffix after a slash). */
+function partsOfNodeAndDescendants(scene, nodes, nodeId) {
+  const memberIds = collectDescendantIds(nodes, [nodeId]);
+  return scene.parts.filter(part => memberIds.has(part.name) || memberIds.has(part.name.split('/')[0]));
+}
+
+/** One geometry for parts that draw different meshes: every vertex moved to world space, so the check measures them together. */
+export function mergedWorldGeometry(parts) {
+  const vertexTotal = parts.reduce((total, part) => total + part.geometry.positions.length / 3, 0);
+  const positions = new Float32Array(vertexTotal * 3);
+  const indices = new Uint32Array(parts.reduce((total, part) => total + part.geometry.indices.length, 0));
+  let vertexOffset = 0;
+  let indexOffset = 0;
+  for (const part of parts) {
+    const matrix = part.matrix ?? IDENTITY_MATRIX;
+    const source = part.geometry.positions;
+    for (let vertex = 0; vertex < source.length / 3; vertex++) {
+      const [x, y, z] = [source[vertex * 3], source[vertex * 3 + 1], source[vertex * 3 + 2]];
+      for (let axis = 0; axis < 3; axis++) {
+        positions[(vertexOffset + vertex) * 3 + axis] = matrix[axis] * x + matrix[4 + axis] * y + matrix[8 + axis] * z + matrix[12 + axis];
+      }
+    }
+    part.geometry.indices.forEach((index, position) => { indices[indexOffset + position] = index + vertexOffset; });
+    vertexOffset += source.length / 3;
+    indexOffset += part.geometry.indices.length;
+  }
+  return { positions, indices };
+}
+
+const IDENTITY_MATRIX = Object.freeze([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+
+/** The geometry and world matrix to check: one mesh as posed, or several merged in world space. */
+function checkInputOf(parts) {
+  const sharesOneMesh = parts.every(part => part.geometry.positions === parts[0].geometry.positions);
+  if (sharesOneMesh) return { geometry: wholeGeometryOfParts(parts), matrix: parts[0].matrix };
+  return { geometry: mergedWorldGeometry(parts), matrix: IDENTITY_MATRIX };
+}
+
+/** Resolves after the browser has painted a frame, so a busy state set just before is on screen before the check blocks the thread. */
+function afterPaint() {
+  return new Promise(resolve => {
+    const later = () => setTimeout(resolve, 0);
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(later);
+    else later();
+  });
 }
 
 export function createPrintCheckPanel({ documentReference, controller, announce, builders }) {
@@ -145,27 +193,47 @@ export function createPrintCheckPanel({ documentReference, controller, announce,
   const wallLabel = labelSpan('Minimum wall');
   const bed = createElement(documentReference, 'div', { className: 'crucible-studio-print-bed' }, ...bedInputs.map((input, index) => field(labelSpan(BED_LABELS[index]), input)));
   const fields = createElement(documentReference, 'div', { className: 'crucible-studio-print-fields' }, field(wallLabel, wallInput), bed);
-  const checkButton = createElement(documentReference, 'button', { type: 'button', className: 'crucible-studio-print-check', textContent: 'Check' });
+  const checkButton = createElement(documentReference, 'button', { type: 'button', className: 'crucible-studio-print-check', textContent: CHECK_LABEL });
+  const scopeNote = createElement(documentReference, 'p', { className: 'crucible-studio-print-facts', hidden: true });
   const emptySlot = createElement(documentReference, 'p', { className: 'crucible-studio-print-empty' });
   const results = createElement(documentReference, 'div', { className: 'crucible-studio-print-results', attributes: { 'aria-live': 'polite' } });
   const facts = createElement(documentReference, 'p', { className: 'crucible-studio-print-facts' });
-  element.append(fields, checkButton, emptySlot, results, facts);
+  element.append(fields, checkButton, scopeNote, emptySlot, results, facts);
 
   let shownUnit = null;
   let wallEdited = false;
   let shown = null;
   let running = false;
+  let nodesCache = { revision: -1, nodes: [] };
 
-  const unitNow = () => sceneLengthUnit(controller.scene.output, 'm');
+  // The unit the rest of Studio shows: the scene's own, else the Settings unit (the controller keeps both resolved).
+  const unitNow = () => sceneLengthUnit(controller.scene.output, controller.interactionSettings.lengthUnit);
+
+  function recipeNodes() {
+    const { revision } = controller.scene;
+    if (nodesCache.revision !== revision) nodesCache = { revision, nodes: controller.exportRecipe().nodes };
+    return nodesCache.nodes;
+  }
 
   function targetOf() {
     const nodeId = controller.selectedNodeId;
     if (!nodeId) return { refusal: NO_SELECTION };
-    const parts = partsOfNode(controller.scene, nodeId).filter(part => part.geometry?.indices?.length > 0);
-    return parts.length === 0 ? { refusal: NO_MESH } : { nodeId, parts };
+    const nodes = recipeNodes();
+    const parts = partsOfNodeAndDescendants(controller.scene, nodes, nodeId).filter(part => part.geometry?.indices?.length > 0);
+    const name = nodes.find(node => node.id === nodeId)?.label ?? nodeId;
+    return parts.length === 0 ? { refusal: NO_MESH, name } : { nodeId, parts, name };
   }
 
-  const stateKeyOf = target => `${target.nodeId}|${controller.scene.topologyRevision ?? 0}|${Array.from(target.parts[0].matrix ?? []).join(',')}`;
+  // The scene revision also moves for a camera flight, so the key reads the mesh itself: a vertex move in Edit mode keeps the topology
+  // but hands the part new vertex arrays, and a live drag moves a part's matrix before it commits.
+  const arrayIds = new WeakMap();
+  let arrayCounter = 0;
+  const idOfArray = array => {
+    if (!array) return 0;
+    if (!arrayIds.has(array)) arrayIds.set(array, ++arrayCounter);
+    return arrayIds.get(array);
+  };
+  const stateKeyOf = target => `${target.nodeId}|${controller.scene.topologyRevision ?? 0}|${target.parts.map(part => `${idOfArray(part.geometry.positions)}:${idOfArray(part.geometry.indices)}:${Array.from(part.matrix ?? []).join(',')}`).join(';')}`;
 
   function readMillimetres(input, label, unit) {
     const metres = parseLengthInput(input.value, unit);
@@ -227,7 +295,8 @@ export function createPrintCheckPanel({ documentReference, controller, announce,
     const { result } = shown;
     const rows = result.ok ? [passRow()] : shown.rows.map(rowElement);
     results.replaceChildren(...rows);
-    facts.textContent = `Size ${result.size.map(value => formatPrintLength(value, unit)).join(' by ')}. Volume ${result.volumeCm3} cm3.`;
+    const size = `Size ${result.size.map(value => formatPrintLength(value, unit)).join(' by ')}.`;
+    facts.textContent = result.closed ? `${size} Volume ${result.volumeCm3}${NO_BREAK_SPACE}cm3.` : size;
     facts.hidden = false;
   }
 
@@ -246,9 +315,15 @@ export function createPrintCheckPanel({ documentReference, controller, announce,
       for (const input of bedInputs) input.placeholder = `none (${unit})`;
       // A typed wall was meant in the old unit, so a new unit starts again from the default.
       wallEdited = false;
-      wallInput.value = formatLengthInputValue(DEFAULT_MINIMUM_WALL_MILLIMETRES / MILLIMETRES_PER_METRE, unit, 4);
+      // 0.8 mm reads 0.8 mm, 0.08 cm, 0.0008 m and 0.03 in (inches round to two places so the default stays a round number).
+      wallInput.value = formatLengthInputValue(DEFAULT_MINIMUM_WALL_MILLIMETRES / MILLIMETRES_PER_METRE, unit, unit === 'in' ? 2 : 4);
     }
     const target = targetOf();
+    const selectedCount = controller.selectedNodeIds.length;
+    scopeNote.hidden = selectedCount < 2 || !target.name;
+    if (!scopeNote.hidden) scopeNote.textContent = `The check runs on one object at a time: ${target.name}, the active one.`;
+    if (!running) checkButton.textContent = target.name && !target.refusal ? `${CHECK_LABEL} ${target.name}` : CHECK_LABEL;
+    checkButton.title = checkButton.textContent;
     checkButton.disabled = Boolean(target.refusal) || running;
     checkButton.setAttribute('aria-disabled', checkButton.disabled ? 'true' : 'false');
     if (shown && (target.refusal || shown.key !== stateKeyOf(target) || shown.unit !== unit)) shown = null;
@@ -264,7 +339,7 @@ export function createPrintCheckPanel({ documentReference, controller, announce,
     running = busy;
     element.dataset.busy = busy ? 'true' : 'false';
     element.setAttribute('aria-busy', busy ? 'true' : 'false');
-    checkButton.textContent = busy ? 'Checking' : 'Check';
+    if (busy) checkButton.textContent = 'Checking';
     checkButton.disabled = busy;
   }
 
@@ -280,11 +355,10 @@ export function createPrintCheckPanel({ documentReference, controller, announce,
       return null;
     }
     setBusy(true);
-    // The panel paints its busy state before the measuring blocks the thread.
-    await new Promise(resolve => setTimeout(resolve, 0));
+    // The panel paints its busy state before the measuring blocks the thread. The check itself stays synchronous: the library has no sliced or worker form.
+    await afterPaint();
     try {
-      const geometry = wholeGeometryOfParts(target.parts);
-      const matrix = target.parts[0].matrix;
+      const { geometry, matrix } = checkInputOf(target.parts);
       const result = checkPrintability(geometry, options, matrix);
       const openEdges = result.closed ? 0 : countOpenEdges(geometry, matrix);
       shown = { nodeId: target.nodeId, key: stateKeyOf(target), unit, result, rows: printCheckRows(result, { unit, openEdges }) };
@@ -311,7 +385,8 @@ if (!hasStudioTab(TAB_ID)) {
     label: 'Print check',
     icon: 'box',
     order: 37,
-    workspaces: everyPropertyWorkspace(TAB_ID, 37),
+    // A print check is about the mesh and sending it out: Build beside the Object tab, Export after the Export tab.
+    workspaces: [{ id: 'build', order: 37 }, { id: 'export', order: 61 }],
     bodyClassName: 'crucible-studio-panel-body crucible-studio-print-body',
     createPanel: createPrintCheckPanel,
   });

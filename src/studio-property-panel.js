@@ -304,7 +304,7 @@ export function createPropertyPanel({ documentReference, controller, announce, b
   function selectControl(field) {
     const select = createElement(documentReference, 'select', { attributes: { 'aria-label': propertyNameOf(field) } });
     const optionValue = value => (value === null ? '' : value);
-    select.append(...field.choices.map(choice => createElement(documentReference, 'option', { value: optionValue(choice.value), textContent: choice.label })));
+    select.append(...field.choices.map(choice => createElement(documentReference, 'option', { value: optionValue(choice.value), textContent: choice.label, ...(choice.title ? { title: choice.title } : {}) })));
     select.addEventListener('change', () => commit(field, select.value === '' ? null : select.value));
     let unlistedOption = null;
     return {
