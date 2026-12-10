@@ -1,1 +1,1 @@
-- Studio sculpt drags a box, lasso or line to mask, clear the mask or make a face set of the faces under it, and shows the mask darker on the model (#3901)
+- Studio sculpt drags a box, lasso or line to mask or make a face set, and a `faceSet` stroke with a face rule now sets only the selected faces (#3901)

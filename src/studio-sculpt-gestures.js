@@ -6,7 +6,6 @@
 // so they are one undo step and a reload or an agent reads the same stored recipe. Hide and show are not offered: hidden faces
 // cannot be drawn without changing the real render path, so a gesture with no visible effect is not shipped.
 import { SCULPT_ASSIST_CSS, wholeMeshCoverage } from './studio-sculpt-assist.js';
-import { registerStudioStyle } from './studio-registry.js';
 import { MASK_OVERLAY_CSS } from './studio-sculpt-overlay.js';
 
 export const GESTURE_SHAPES = Object.freeze(['off', 'box', 'lasso', 'line']);
@@ -52,17 +51,63 @@ export function isFrontFacing(normal, position, viewer) {
   return normal[0] * viewer.direction[0] + normal[1] * viewer.direction[1] + normal[2] * viewer.direction[2] < 0;
 }
 
-/** Add a lasso point when it is far enough from the last one and the bound allows it. Returns true when it was added. */
-export function addLassoPoint(points, point) {
-  if (points.length >= MAX_LASSO_POINTS) return false;
-  const last = points[points.length - 1];
-  if (last && Math.hypot(point.x - last.x, point.y - last.y) < MIN_LASSO_SPACING_PIXELS) return false;
-  points.push({ x: point.x, y: point.y });
-  return true;
+/**
+ * Records a lasso without ever losing the end of the drag. A point is stored when it is far enough from the last stored one;
+ * when MAX_LASSO_POINTS are stored, every second one is dropped and the spacing doubles, so the polygon keeps the whole shape
+ * at a coarser step. `points()` is the stored points plus the latest pointer position.
+ */
+export function createLassoRecorder() {
+  let stored = [];
+  let spacing = MIN_LASSO_SPACING_PIXELS;
+  let tail = null;
+  function thin() {
+    stored = stored.filter((_, index) => index % 2 === 0);
+    spacing *= 2;
+  }
+  return Object.freeze({
+    add(point) {
+      tail = { x: point.x, y: point.y };
+      const last = stored[stored.length - 1];
+      if (last && Math.hypot(point.x - last.x, point.y - last.y) < spacing) return false;
+      if (stored.length >= MAX_LASSO_POINTS) thin();
+      stored.push({ x: point.x, y: point.y });
+      return true;
+    },
+    points() {
+      const last = stored[stored.length - 1];
+      return tail && last && (tail.x !== last.x || tail.y !== last.y) ? [...stored, tail] : stored.slice();
+    },
+  });
 }
 
 export function boxOfPoints(first, second) {
   return { left: Math.min(first.x, second.x), right: Math.max(first.x, second.x), top: Math.min(first.y, second.y), bottom: Math.max(first.y, second.y) };
+}
+
+/** Clip a polygon of [x, y] pairs to the rectangle 0..width by 0..height (Sutherland-Hodgman), so the side fill stays inside the viewport. */
+export function clipPolygonToRectangle(polygon, width, height) {
+  const edges = [
+    { inside: point => point[0] >= 0, cross: (from, to) => [0, from[1] + ((to[1] - from[1]) * (0 - from[0])) / (to[0] - from[0])] },
+    { inside: point => point[0] <= width, cross: (from, to) => [width, from[1] + ((to[1] - from[1]) * (width - from[0])) / (to[0] - from[0])] },
+    { inside: point => point[1] >= 0, cross: (from, to) => [from[0] + ((to[0] - from[0]) * (0 - from[1])) / (to[1] - from[1]), 0] },
+    { inside: point => point[1] <= height, cross: (from, to) => [from[0] + ((to[0] - from[0]) * (height - from[1])) / (to[1] - from[1]), height] },
+  ];
+  let output = polygon;
+  for (const edge of edges) {
+    const input = output;
+    output = [];
+    for (let index = 0; index < input.length; index++) {
+      const current = input[index];
+      const previous = input[(index + input.length - 1) % input.length];
+      if (edge.inside(current)) {
+        if (!edge.inside(previous)) output.push(edge.cross(previous, current));
+        output.push(current);
+      } else if (edge.inside(previous)) {
+        output.push(edge.cross(previous, current));
+      }
+    }
+  }
+  return output;
 }
 
 function polygonArea(points) {
@@ -228,6 +273,20 @@ export function createSculptGestures({ controller, announce = () => {}, host }) 
   let action = 'mask';
   let frontOnly = true;
   let points = null;
+  let lasso = null;
+  let dragListener = () => {};
+
+  function currentPoints() {
+    return lasso ? lasso.points() : points;
+  }
+
+  function setDragging(dragging) {
+    if (!dragging) {
+      points = null;
+      lasso = null;
+    }
+    dragListener(dragging);
+  }
 
   function apply(faces) {
     const target = host.target();
@@ -248,8 +307,8 @@ export function createSculptGestures({ controller, announce = () => {}, host }) 
   }
 
   function finish() {
-    const drawn = points;
-    points = null;
+    const drawn = currentPoints();
+    setDragging(false);
     const test = gestureTest(shape, drawn);
     if (!test) return false;
     const target = host.target();
@@ -266,7 +325,7 @@ export function createSculptGestures({ controller, announce = () => {}, host }) 
 
   function update(pixelX, pixelY) {
     const point = { x: pixelX, y: pixelY };
-    if (shape === 'lasso') addLassoPoint(points, point);
+    if (lasso) lasso.add(point);
     else points[1] = point;
   }
 
@@ -284,6 +343,7 @@ export function createSculptGestures({ controller, announce = () => {}, host }) 
   }
 
   function draw(documentReference, svg) {
+    const points = currentPoints();
     if (!points || points.length === 0) return;
     const last = points[points.length - 1];
     if (shape === 'box' && points.length > 1) {
@@ -305,7 +365,8 @@ export function createSculptGestures({ controller, announce = () => {}, host }) 
         [last.x + along.x * far + left.x * far, last.y + along.y * far + left.y * far],
         [start.x - along.x * far + left.x * far, start.y - along.y * far + left.y * far],
       ];
-      appendSvg(documentReference, svg, 'polygon', 'crucible-studio-sculpt-gesture-side', { points: corners.map(corner => corner.join(',')).join(' ') });
+      const clipped = clipPolygonToRectangle(corners, svg.clientWidth || far, svg.clientHeight || far);
+      if (clipped.length >= 3) appendSvg(documentReference, svg, 'polygon', 'crucible-studio-sculpt-gesture-side', { points: clipped.map(corner => corner.join(',')).join(' ') });
       appendOutlined(documentReference, svg, 'line', { x1: start.x, y1: start.y, x2: last.x, y2: last.y });
     }
   }
@@ -314,6 +375,11 @@ export function createSculptGestures({ controller, announce = () => {}, host }) 
     begin(pixelX, pixelY) {
       if (shape === 'off' || !host.target()) return false;
       points = [{ x: pixelX, y: pixelY }];
+      if (shape === 'lasso') {
+        lasso = createLassoRecorder();
+        lasso.add(points[0]);
+      }
+      dragListener(true);
       return true;
     },
     move(pixelX, pixelY) {
@@ -327,13 +393,16 @@ export function createSculptGestures({ controller, announce = () => {}, host }) 
     },
     cancel() {
       const wasDragging = points !== null;
-      points = null;
+      if (wasDragging) setDragging(false);
       return wasDragging;
     },
     draw,
+    onDragChange(listener) {
+      dragListener = listener;
+    },
     setShape(value) {
       if (!GESTURE_SHAPES.includes(value)) throw new RangeError(`Gesture shape must be one of ${GESTURE_SHAPES.join(', ')}; got ${JSON.stringify(value)}.`);
-      points = null;
+      if (points !== null) setDragging(false);
       shape = value;
       return shape;
     },
@@ -378,6 +447,7 @@ export function createSculptGestureControls({ documentReference, gestures, onUpd
   ensureStyles(documentReference);
   const shapeField = labelledSelect(documentReference, 'Gesture', 'Sculpt gesture shape', 'sculptGestureShape', GESTURE_SHAPES, SHAPE_LABELS);
   const actionField = labelledSelect(documentReference, 'Action', 'Sculpt gesture action', 'sculptGestureAction', GESTURE_ACTIONS, ACTION_LABELS);
+  actionField.select.title = 'Mask adds to the faces already masked. Clear mask removes the mask from the faces under the shape.';
   const frontInput = documentReference.createElement('input');
   frontInput.type = 'checkbox';
   frontInput.checked = gestures.frontOnly;
@@ -413,13 +483,17 @@ export function createSculptGestureControls({ documentReference, gestures, onUpd
     gestures.setFrontOnly(frontInput.checked);
     onUpdate();
   });
-  documentReference.addEventListener('keydown', event => {
-    if (event.key !== 'Escape' || !gestures.dragging) return;
+  const dropOnEscape = event => {
+    if (event.key !== 'Escape') return;
     event.preventDefault();
     event.stopImmediatePropagation();
     gestures.cancel();
     onUpdate();
-  }, true);
+  };
+  gestures.onDragChange(dragging => {
+    if (dragging) documentReference.addEventListener('keydown', dropOnEscape, true);
+    else documentReference.removeEventListener('keydown', dropOnEscape, true);
+  });
   sync();
   return Object.freeze({ element, sync });
 }
@@ -428,18 +502,18 @@ const GESTURE_CSS = `${MASK_OVERLAY_CSS}
 .crucible-studio-sculpt-gesture-under {
   fill: none;
   stroke: var(--studio-trace-edge);
-  stroke-width: 3.5;
+  stroke-width: 4.5;
   stroke-opacity: 0.55;
   pointer-events: none;
 }
 .crucible-studio-sculpt-gesture {
   fill: color-mix(in srgb, var(--studio-accent) 16%, transparent);
   stroke: var(--studio-accent);
-  stroke-width: 1.5;
+  stroke-width: 2;
   pointer-events: none;
 }
 .crucible-studio-sculpt-gesture-side {
-  fill: color-mix(in srgb, var(--studio-accent) 16%, transparent);
+  fill: color-mix(in srgb, var(--studio-accent) 12%, transparent);
   stroke: none;
   pointer-events: none;
 }
@@ -450,9 +524,9 @@ const GESTURE_CSS = `${MASK_OVERLAY_CSS}
   gap: var(--studio-space-12);
 }
 `;
-registerStudioStyle(GESTURE_CSS);
 
-// This module loads when sculpt mode first opens, after Studio has read the registered styles, so it adds its own (and the assist row's) once.
+// This module loads when sculpt mode first opens, after Studio has read the registered styles, so the one place that styles the
+// sculpt bar's extra rows (the gesture row, the mask picture and the assist row) adds them once.
 function ensureStyles(documentReference) {
   if (documentReference.querySelector?.('style[data-sculpt-gestures]')) return;
   const style = documentReference.createElement('style');

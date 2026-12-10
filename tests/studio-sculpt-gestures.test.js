@@ -1,13 +1,15 @@
 import './support/load-agent-scene-modules.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { sculptMesh } from '../src/mesh-sculpt.js';
 import { createAgentScene } from '../src/agent-scene.js';
 import { meshEditSourceOf } from '../src/agent-mesh.js';
 import { createStudioController } from '../src/studio.js';
 import { createSculptBar, createSculptMode } from '../src/studio-sculpt-mode.js';
 import {
   MAX_LASSO_POINTS,
-  addLassoPoint,
+  clipPolygonToRectangle,
+  createLassoRecorder,
   facesInGesture,
   gestureTest,
   isFrontFacing,
@@ -16,7 +18,7 @@ import {
   selectIndicesFromProjected,
   sideOfLine,
 } from '../src/studio-sculpt-gestures.js';
-import { maskOverlayPath, maskedFacesOf } from '../src/studio-sculpt-overlay.js';
+import { CAMERA_STILL_MS, createMaskOverlay, maskOverlayPath, maskedFacesOf } from '../src/studio-sculpt-overlay.js';
 import { byDataset, installStudioDom } from './support/studio-dom.mjs';
 
 test('pointInBox includes its edges and rejects outside points', () => {
@@ -59,11 +61,9 @@ test('gestureTest returns null for a gesture without area and bounds the lasso',
   assert.equal(gestureTest('lasso', [{ x: 0, y: 0 }, { x: 10, y: 10 }, { x: 20, y: 20 }]), null, 'a straight lasso has no area');
   assert.equal(gestureTest('line', [{ x: 3, y: 3 }, { x: 3.5, y: 3 }]), null);
   assert.equal(gestureTest('off', []), null);
-  const points = [];
-  for (let index = 0; index < MAX_LASSO_POINTS * 3; index++) addLassoPoint(points, { x: index * 5, y: (index % 2) * 9 });
-  assert.equal(points.length, MAX_LASSO_POINTS);
-  const closeBy = [{ x: 0, y: 0 }];
-  assert.equal(addLassoPoint(closeBy, { x: 1, y: 1 }), false, 'points closer than the spacing are dropped');
+  const closeBy = createLassoRecorder();
+  closeBy.add({ x: 0, y: 0 });
+  assert.equal(closeBy.add({ x: 1, y: 1 }), false, 'points closer than the spacing are dropped');
 });
 
 test('selectIndicesFromProjected keeps indices the test accepts, skips unprojectable ones and back faces', () => {
@@ -249,4 +249,72 @@ test('the sculpt bar lists the Gesture controls and they reach the gesture state
   assert.ok(shape, 'a Gesture control is in the bar');
   assert.equal(shape.getAttribute('aria-label'), 'Sculpt gesture shape');
   assert.throws(() => sculptMode.gestures.setShape('circle'), /box|lasso/);
+});
+
+test('a long lasso keeps the whole shape: it thins at the cap and the end of the drag stays inside', () => {
+  const radius = 175;
+  const recorder = createLassoRecorder();
+  const samples = Math.round(2 * Math.PI * radius);
+  for (let index = 0; index <= samples; index++) {
+    const angle = (index / samples) * 2 * Math.PI * 0.995;
+    recorder.add({ x: 400 + radius * Math.cos(angle), y: 300 + radius * Math.sin(angle) });
+  }
+  const points = recorder.points();
+  assert.ok(points.length <= MAX_LASSO_POINTS + 1, `${points.length} points`);
+  const test = gestureTest('lasso', points);
+  const nearEnd = { x: 400 + radius * 0.9 * Math.cos(2 * Math.PI * 0.97), y: 300 + radius * 0.9 * Math.sin(2 * Math.PI * 0.97) };
+  assert.equal(test(nearEnd.x, nearEnd.y), true, 'a point near the end of the drag is inside');
+  assert.equal(test(400, 300), true);
+  assert.equal(test(400 + radius * 1.2, 300), false);
+});
+
+test('clipPolygonToRectangle keeps a half plane inside the viewport', () => {
+  const clipped = clipPolygonToRectangle([[-4000, -4000], [4000, -4000], [4000, 100], [-4000, 100]], 800, 600);
+  const xs = clipped.map(point => point[0]);
+  const ys = clipped.map(point => point[1]);
+  assert.deepEqual([Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)], [0, 800, 0, 100]);
+});
+
+test('a face set stroke with a face rule sets exactly the selected faces, not the faces touching their vertices', () => {
+  const scene = createAgentScene({
+    format: 'crucible.scene',
+    schemaVersion: 1,
+    materials: [{ id: 'clay', color: [0.7, 0.55, 0.5] }],
+    geometries: [{ id: 'shape', type: 'mesh', base: { type: 'grid', segments: 10 } }],
+    nodes: [{ id: 'hero', geometry: 'shape', material: 'clay' }],
+    camera: GRID_CAMERA,
+  });
+  const mesh = meshEditSourceOf(scene.parts[0].geometry).mesh;
+  const stroke = { type: 'faceSet', center: [0, 0, 0], radius: 10, strength: 3, falloff: 'constant' };
+  const result = sculptMesh(mesh, { select: { faces: [44, 45, 54] }, strokes: [stroke] }).mesh;
+  const painted = [];
+  result.attributes.face.face_set.data.forEach((value, face) => { if (value === 3) painted.push(face); });
+  assert.deepEqual(painted, [44, 45, 54]);
+});
+
+test('the mask picture is hidden while the camera moves and comes back once it has been still', () => {
+  const { controller, sculptMode } = mountGrid();
+  sculptMode.gestures.setShape('box');
+  dragBox(sculptMode, { x: -1000, y: -1000 }, { x: 5000, y: 5000 });
+  const mesh = meshOf(controller);
+  const matrix = controller.scene.parts[0].matrix;
+  let clock = 1000;
+  const timers = [];
+  let wakes = 0;
+  const overlay = createMaskOverlay({ now: () => clock, setTimer: callback => timers.push(callback) - 1, clearTimer: () => {} });
+  overlay.setWake(() => { wakes += 1; });
+  const drawn = [];
+  const documentReference = { createElementNS: () => ({ setAttribute() {} }) };
+  const svg = { append: element => drawn.push(element) };
+  const draw = project => overlay.draw(documentReference, svg, { mesh, worldMatrix: matrix, project });
+  const still = controller.worldPointProjector();
+  draw(still);
+  assert.equal(drawn.length, 1, 'a new mesh draws at once');
+  const shifted = point => { const result = still(point); return { ...result, x: result.x + 40 }; };
+  draw(shifted);
+  assert.equal(drawn.length, 1, 'while the camera moves nothing is drawn');
+  assert.equal(timers.length, 1, 'one wake is scheduled');
+  clock += CAMERA_STILL_MS + 20;
+  draw(shifted);
+  assert.equal(drawn.length, 2, 'it comes back when the camera has been still');
 });

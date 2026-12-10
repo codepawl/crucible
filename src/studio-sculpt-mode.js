@@ -288,6 +288,7 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
     if (!state) return false;
     cancelStroke();
     gestures.cancel();
+    maskOverlay.dispose();
     state = null;
     hiddenMask = null;
     cursor = null;
@@ -905,7 +906,7 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
     svg.append(path);
   }
 
-  const maskOverlay = createMaskOverlay();
+  const maskOverlay = createMaskOverlay({ announce });
   const gestures = createSculptGestures({
     controller,
     announce,
@@ -920,6 +921,7 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
 
   return Object.freeze({
     gestures,
+    setRedrawWake: callback => maskOverlay.setWake(callback),
     conversionOf,
     enter,
     leave,
@@ -1193,6 +1195,7 @@ export function createSculptBar({ documentReference, sculptMode, onLeave = () =>
   });
   doneButton.addEventListener('click', () => onLeave());
 
+  sculptMode.setRedrawWake(onUpdate);
   const gestureControls = createSculptGestureControls({ documentReference, gestures: sculptMode.gestures, onUpdate });
   const assistRow = createSculptAssistSection({ documentReference, sculptMode, onUpdate });
 

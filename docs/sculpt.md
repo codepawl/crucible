@@ -101,6 +101,8 @@ const smoothed = sculptFilterMesh(withFaceSetMask(wider, 2), { filter: 'smooth',
 const { visibleFaces } = visibleFacesFromFaceSets(wider, { hide: [1] });     // every face outside set 1
 ```
 
+A `faceSet` stroke with a face rule in `select` (such as `{ "faces": [44, 45, 54] }`) sets exactly the selected faces. Before #3901 it also set every face that touched a vertex of the selection, so a recipe written for that spill now sets fewer faces.
+
 A set is one whole number per face in the face attribute `face_set` (0 means no set). It is the attribute the Studio face set brush paints and the `{ "faceSet": 3 }` selection rule reads. Names sit in a plain `{ id: name }` record that you pass in as `names` and get back; a mesh attribute holds only numbers, so names are not saved with the mesh. Every function returns `{ mesh, names, summary }` with `summary` as `{ setCount, sets: [{ id, name, faces }], unassigned }`, and never changes the mesh you gave it.
 
 | Make sets | Result |
