@@ -173,6 +173,11 @@ export function restControls(strands, settings) {
   return Array.from({ length: strands.count }, (_, index) => strandPoints(strands, index, rest, 0).map(ring => ring.center));
 }
 
+/** The ring centres and directions of one strand at a time, shaped or plain. */
+export function strandRingPoints(strands, index, settings, time) {
+  return strands.controls ? controlledPoints(strands, index, settings, time) : strandPoints(strands, index, settings, time);
+}
+
 /** The mesh of every strand: a tapering triangular tube of `segments` sections, in world space. */
 export function buildHairMesh(strands, settings, time) {
   const rings = settings.segments + 1;
@@ -183,7 +188,7 @@ export function buildHairMesh(strands, settings, time) {
   const indices = new Uint32Array(strands.count * settings.segments * sides * 6);
   let indexOffset = 0;
   for (let strand = 0; strand < strands.count; strand++) {
-    const points = strands.controls ? controlledPoints(strands, strand, settings, time) : strandPoints(strands, strand, settings, time);
+    const points = strandRingPoints(strands, strand, settings, time);
     points.forEach(({ center, direction }, ring) => {
       const helper = Math.abs(direction[1]) < 0.99 ? [0, 1, 0] : [1, 0, 0];
       const side = normalized(cross(direction, helper));

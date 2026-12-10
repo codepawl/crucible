@@ -45,6 +45,12 @@ function faceFrame(positions, indices, face) {
 
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
+// A direction carried from the rest face frame to the posed one, the way each strand point is.
+function carryVector(vector, rest, posed) {
+  const along = [dot(vector, rest.tangent), dot(vector, rest.bitangent), dot(vector, rest.normal)];
+  return [0, 1, 2].map(axis => along[0] * posed.tangent[axis] + along[1] * posed.bitangent[axis] + along[2] * posed.normal[axis]);
+}
+
 /**
  * Follow the skin: `restPositions` is the surface at rest in world space, `indices` its triangles. Returns
  * `at(strands, time)`, the strands carried onto the surface posed at `time`.
@@ -58,10 +64,12 @@ export function createSkinFollower({ restPositions, indices, binding, surfaceId,
       return frames.get(face);
     };
     const roots = new Float64Array(strands.count * 3);
+    const surfaceNormals = new Float64Array(strands.count * 3);
     const controls = strands.controls.map((points, strand) => {
       const { rest, posed } = framesOf(strands.faces[strand]);
       if (!rest || !posed) {
         roots.set(points[0], strand * 3);
+        surfaceNormals.set(strands.surfaceNormals.subarray(strand * 3, strand * 3 + 3), strand * 3);
         return points;
       }
       const anchorRest = strands.anchors.subarray(strand * 3, strand * 3 + 3);
@@ -72,8 +80,9 @@ export function createSkinFollower({ restPositions, indices, binding, surfaceId,
         return anchorPosed.map((value, axis) => value + along[0] * posed.tangent[axis] + along[1] * posed.bitangent[axis] + along[2] * posed.normal[axis]);
       });
       roots.set(carried[0], strand * 3);
+      surfaceNormals.set(carryVector(strands.surfaceNormals.subarray(strand * 3, strand * 3 + 3), rest, posed), strand * 3);
       return carried;
     });
-    return { ...strands, roots, controls };
+    return { ...strands, roots, controls, surfaceNormals };
   };
 }
