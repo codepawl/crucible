@@ -116,7 +116,7 @@ function clampNumber(value, minimum, maximum) {
   return Math.min(maximum, Math.max(minimum, value));
 }
 
-function transformPoint(matrix, x, y, z) {
+export function transformPoint(matrix, x, y, z) {
   return [
     matrix[0] * x + matrix[4] * y + matrix[8] * z + matrix[12],
     matrix[1] * x + matrix[5] * y + matrix[9] * z + matrix[13],
@@ -124,7 +124,7 @@ function transformPoint(matrix, x, y, z) {
   ];
 }
 
-function rayTriangleDistance(origin, direction, cornerA, cornerB, cornerC) {
+export function rayTriangleDistance(origin, direction, cornerA, cornerB, cornerC) {
   const edgeOne = [cornerB[0] - cornerA[0], cornerB[1] - cornerA[1], cornerB[2] - cornerA[2]];
   const edgeTwo = [cornerC[0] - cornerA[0], cornerC[1] - cornerA[1], cornerC[2] - cornerA[2]];
   const pVector = [
