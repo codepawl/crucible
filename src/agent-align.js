@@ -21,7 +21,7 @@ function nodeIndex(recipe) {
   return new Map(recipe.nodes.map(node => [node.id, node]));
 }
 
-function localMatrixOf(node) {
+export function localMatrixOf(node) {
   const matrix = mat4.fromRotationTranslationScale(mat4.create(), node.rotation ?? [0, 0, 0, 1], node.translation ?? [0, 0, 0], node.scale ?? [1, 1, 1]);
   const pivot = node.pivot ?? [0, 0, 0];
   for (let axis = 0; axis < 3; axis++) {
