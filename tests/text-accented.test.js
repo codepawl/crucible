@@ -130,3 +130,12 @@ test('a character with no glyph names itself and the supported ranges', () => {
       && error.message.includes(JSON.stringify([...content.normalize('NFC')].find(character => !/[ -~¡-ſ]/.test(character)))), content);
   }
 });
+
+test('no composed letter holds the same part twice at one spot', async () => {
+  const { EXTENDED_FONT_DATA } = await import('../src/font-latin-extended.js');
+  for (const [character, entry] of Object.entries(EXTENDED_FONT_DATA.composed)) {
+    const placements = [];
+    for (let index = 1; index < entry.length; index += 3) placements.push(entry.slice(index, index + 3).join('|'));
+    assert.equal(new Set(placements).size, placements.length, `${character} repeats a part at the same place`);
+  }
+});

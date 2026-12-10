@@ -94,7 +94,11 @@ def extended_table(font, cmap):
             else:
                 reference = leaf_name
                 parts[leaf_name] = glyph_record(font, leaf_name)
-            entry.extend([reference, offset_x, offset_y])
+            placement = [reference, offset_x, offset_y]
+            # DejaVu draws some marks twice at one spot (for example the dot below in the circumflex letters); a second copy is a coplanar duplicate solid.
+            if any(entry[index:index + 3] == placement for index in range(1, len(entry), 3)):
+                continue
+            entry.extend(placement)
         composed[character] = entry
     return {"glyphs": glyphs, "parts": parts, "composed": composed}
 
