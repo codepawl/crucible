@@ -1,0 +1,1 @@
+- scene:agent-scene+lazy: seven topology and pattern selection rules load with the lazy mesh module, so agents stop hand-listing indices
