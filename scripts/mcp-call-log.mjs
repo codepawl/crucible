@@ -31,7 +31,7 @@ export function createCallLogger(logPath, { now = () => performance.now(), clock
   if (!logPath && !recordProblem) {
     return null;
   }
-  return async function logCall(toolName, run) {
+  const logCall = async function logCall(toolName, run) {
     const startedAt = now();
     let result;
     let thrown;
@@ -66,4 +66,6 @@ export function createCallLogger(logPath, { now = () => performance.now(), clock
     }
     return result;
   };
+  logCall.flushProblemReport = recordProblem?.flush;
+  return logCall;
 }
