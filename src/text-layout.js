@@ -57,7 +57,9 @@ function clustersOf(line, advanceOf, wordExtra) {
       continue;
     }
     const isSpace = character === ' ';
-    clusters.push({ characters: [{ character, advance }], advance: isSpace ? advance + wordExtra : advance, isSpace });
+    // A space never moves the pen backwards, so a negative word spacing stops at the space closing up.
+    const spaceExtra = isSpace ? Math.max(wordExtra, -advance) : 0;
+    clusters.push({ characters: [{ character, advance }], advance: advance + spaceExtra, isSpace, wordExtra: spaceExtra });
   }
   return clusters;
 }
@@ -148,6 +150,7 @@ function placeRow(row, { start, letterGap, extra, gaps, glyphOf, lineIndex, base
       cursor += advance;
       text += character;
     }
+    cursor += cluster.wordExtra;
     if (index < row.length - 1) cursor += letterGap;
     if (extra > 0 && gaps.has(index)) cursor += extra;
   });
