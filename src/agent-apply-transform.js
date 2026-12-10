@@ -268,6 +268,15 @@ function worldMatrixOfNode(candidate, node) {
   return parent ? mat4.multiply(local, worldMatrixOfNode(candidate, parent), local) : local;
 }
 
+// A relation (connect, attach) turns or moves its node when the scene is built, after the size here is measured from the authored pose.
+function requireNoRelations(candidate, node) {
+  for (let owner = node; owner; owner = candidate.nodes.find(candidateNode => candidateNode.id === owner.parent)) {
+    if (owner.relations?.length > 0) {
+      throw invalidField('node', node.id, `a node whose own and parents' relations are removed first, because "${owner.id}" has relations that move the part when the scene is built; remove them with set-node relations: [], size the part, then add the relations back`);
+    }
+  }
+}
+
 function lengthInMetres(field, value, unitsPerMetre) {
   if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
     throw invalidField(field, value, `a positive, finite length, such as ${field === 'size' ? '[0.12, 0.08, 0.04]' : '0.12'}`, TypeError);
@@ -332,6 +341,7 @@ function growthPerAxis(wanted, current, keepProportions, node) {
 export function setNodeDimensions(candidate, operation, generatePositions) {
   knownKeys(operation, ['type', 'node', 'size', ...DIMENSION_AXES, 'keepProportions', 'unit'], 'operation');
   const node = nodeToChange(candidate, operation);
+  requireNoRelations(candidate, node);
   const wanted = wantedDimensions(operation);
   const keepProportions = wantsKeepProportions(operation, wanted);
   const current = orientedSize(generatePositions(candidate, node.geometry), worldMatrixOfNode(candidate, node));

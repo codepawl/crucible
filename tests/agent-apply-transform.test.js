@@ -492,3 +492,20 @@ test('set-dimensions sizes a mesh displaced by a material graph height', () => {
   change(scene, [{ type: 'set-dimensions', node: 'ground', depth: depth * 2 }]);
   assertSize(measuredSize(scene, 'ground').slice(2), [depth * 2]);
 });
+
+test('set-dimensions refuses a node a relation moves, in the same batch or before, and says to size without it', () => {
+  const recipe = recipeOf({
+    geometries: [{ id: 'cube', type: 'box', bevel: 0 }],
+    nodes: [
+      { id: 'rig', scale: [2, 1, 1] },
+      { id: 'manifold', geometry: 'cube', ports: { outlet: { position: [0.5, 0, 0], normal: [-1, 0, 0], up: [0, 1, 0] } } },
+      { id: 'pipe', parent: 'rig', geometry: 'cube', ports: { inlet: { position: [0, 0, 0.5], normal: [0, 0, 1], up: [0, 1, 0] } } },
+    ],
+  });
+  delete recipe.nodes[0].material;
+  const scene = createAgentScene(recipe);
+  const connect = { type: 'set-node', id: 'pipe', relations: [{ kind: 'connect', to: 'manifold', fromPort: 'inlet', toPort: 'outlet' }] };
+  assert.throws(() => change(scene, [connect, { type: 'set-dimensions', node: 'pipe', width: 2 }]), /relations are removed first/);
+  change(scene, [connect]);
+  assert.throws(() => change(scene, [{ type: 'set-dimensions', node: 'pipe', width: 2 }]), /relations/);
+});
