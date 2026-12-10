@@ -546,6 +546,13 @@ An id is the name in the `###` heading of its block, not a file name: `drive.mjs
 - Source: `bin/crucible-check-print.mjs`, `src/mesh-print-check.js`, `src/import-mesh.js`
 - Drive: none: not a page
 
+### `crucible-inspect`
+- Name: Says whether one OBJ, STL, PLY, GLB or glTF mesh file is sound, with the numbers behind the verdict and what to fix; exit code 1 on a problem (docs/cli-agent.md)
+- Surface: CLI
+- Reach: command `npx crucible inspect <file> [--json] [--strict] [--max-problems <n>]`
+- Source: `bin/crucible-inspect.mjs`, `src/mesh-lint-values.js`, `src/mesh-lint.js`, `src/import-mesh.js`
+- Drive: none: not a page
+
 ### `crucible-addon-check`
 - Name: Checks an addon folder against the addon contract (docs/addons.md)
 - Surface: CLI
