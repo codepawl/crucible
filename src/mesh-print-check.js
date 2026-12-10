@@ -5,6 +5,7 @@ const MILLIMETRES_PER_METRE = 1000;
 const SAMPLE_LIMIT = 8;
 const MAX_THIN_WALL_RAYS = 20_000;
 const MAX_TRIANGLES = 1_000_000;
+const MAX_VERTICES = 1_000_000;
 const WELD_STEP_PER_MILLIMETRE = 1e4;
 const RAY_NUDGE_MILLIMETRES = 1e-3;
 const FLAT_CONTACT_MILLIMETRES = 1e-3;
@@ -54,21 +55,34 @@ function validateGeometry(geometry) {
   if (!shaped || positions.length % 3 !== 0 || indices.length % 3 !== 0) {
     throw invalidField('mesh', geometry, 'geometry with a Float32Array of xyz positions and a Uint32Array of triangle indices');
   }
+  if (positions.length / 3 > MAX_VERTICES) {
+    throw invalidField('mesh', `${positions.length / 3} vertices`, `at most ${MAX_VERTICES} vertices; reduce the mesh before the print check`);
+  }
   if (indices.length / 3 > MAX_TRIANGLES) {
     throw invalidField('mesh', `${indices.length / 3} triangles`, `at most ${MAX_TRIANGLES} triangles; reduce the mesh before the print check`);
   }
 }
 
-// Positions as posed in the scene: the full world matrix (rotation, scale, translation), then metres to millimetres.
+/**
+ * Positions as posed in the scene: the full world matrix (rotation, scale, translation), then metres to millimetres.
+ * The pose is computed in double precision and stored relative to its lowest corner (`origin`), because a Float32 buffer
+ * far from the world origin rounds away the thin walls it is meant to measure.
+ */
 function toMillimetres(positions, matrix) {
-  const posed = new Float32Array(positions.length);
+  const posed = new Float64Array(positions.length);
+  const origin = [Infinity, Infinity, Infinity];
   for (let offset = 0; offset < positions.length; offset += 3) {
     for (let axis = 0; axis < 3; axis++) {
       const moved = matrix[axis] * positions[offset] + matrix[4 + axis] * positions[offset + 1] + matrix[8 + axis] * positions[offset + 2] + matrix[12 + axis];
       posed[offset + axis] = moved * MILLIMETRES_PER_METRE;
+      origin[axis] = Math.min(origin[axis], posed[offset + axis]);
     }
   }
-  return posed;
+  const relative = new Float32Array(positions.length);
+  for (let offset = 0; offset < positions.length; offset += 3) {
+    for (let axis = 0; axis < 3; axis++) relative[offset + axis] = posed[offset + axis] - origin[axis];
+  }
+  return { positions: relative, origin };
 }
 
 function boundsOf(positions) {
@@ -158,12 +172,15 @@ function faceCentre(positions, indices, face) {
 const round = (value, places = 3) => Number(value.toFixed(places));
 const roundedPoint = point => point.map(value => round(value));
 
+// A face centre in scene millimetres: the buffer is relative to its lowest corner, so the corner is added back.
+const sceneCentre = (positions, indices, face, origin) => roundedPoint(faceCentre(positions, indices, face).map((value, axis) => value + origin[axis]));
+
 /** Axes of [width, depth, height] in recipe order: the two axes across the bed, then the axis that points up. */
 function bedAxes(upAxis) {
   return [...[0, 1, 2].filter(axis => axis !== upAxis), upAxis];
 }
 
-function overhangOf({ positions, indices, normals, areas, upVector, maxOverhang, flip }) {
+function overhangOf({ positions, indices, normals, areas, upVector, maxOverhang, flip, origin }) {
   const limit = Math.sin(maxOverhang * Math.PI / 180);
   const height = vertex => positions[vertex * 3] * upVector[0] + positions[vertex * 3 + 1] * upVector[1] + positions[vertex * 3 + 2] * upVector[2];
   let lowest = Infinity;
@@ -186,17 +203,17 @@ function overhangOf({ positions, indices, normals, areas, upVector, maxOverhang,
     share: totalArea > 0 ? round(overhangArea / totalArea, 4) : 0,
     area: round(overhangArea),
     faces: found.length,
-    samples: found.slice(0, SAMPLE_LIMIT).map(({ face, area, angle }) => ({ face, angle: round(angle, 1), area: round(area), at: roundedPoint(faceCentre(positions, indices, face)) })),
+    samples: found.slice(0, SAMPLE_LIMIT).map(({ face, area, angle }) => ({ face, angle: round(angle, 1), area: round(area), at: sceneCentre(positions, indices, face, origin) })),
   };
 }
 
-function thinWallsOf({ positions, indices, normals, areas, minWall, flip, diagonal }) {
+function thinWallsOf({ positions, indices, normals, areas, minWall, flip, diagonal, origin }) {
   const solid = [];
   for (let face = 0; face < areas.length; face++) {
     if (areas[face] > MINIMUM_AREA_SQUARE_MILLIMETRES) solid.push(face);
   }
   const stride = Math.max(1, Math.ceil(solid.length / MAX_THIN_WALL_RAYS));
-  const index = createMeshQueryIndex(withoutDegenerateTriangles({ positions, indices }), { maxTriangles: MAX_TRIANGLES, memoryBudgetMiB: 512 });
+  const index = createMeshQueryIndex(withoutDegenerateTriangles({ positions, indices }), { maxTriangles: MAX_TRIANGLES, maxVertices: MAX_VERTICES, memoryBudgetMiB: 512 });
   const measured = [];
   try {
     for (let position = 0; position < solid.length; position += stride) {
@@ -216,7 +233,7 @@ function thinWallsOf({ positions, indices, normals, areas, minWall, flip, diagon
       limit: minWall,
       minimum: measured.length > 0 ? round(Math.min(...measured.map(entry => entry.thickness))) : null,
       faces: thin.length,
-      samples: thin.slice(0, SAMPLE_LIMIT).map(({ face, thickness }) => ({ face, thickness: round(thickness), at: roundedPoint(faceCentre(positions, indices, face)) })),
+      samples: thin.slice(0, SAMPLE_LIMIT).map(({ face, thickness }) => ({ face, thickness: round(thickness), at: sceneCentre(positions, indices, face, origin) })),
     },
   };
 }
@@ -232,7 +249,7 @@ function thinWallsOf({ positions, indices, normals, areas, minWall, flip, diagon
 export function checkPrintability(geometry, options = {}, worldMatrix = IDENTITY_MATRIX) {
   const { minWall, maxOverhang, up, bed } = resolvePrintOptions(options);
   validateGeometry(geometry);
-  const positions = toMillimetres(geometry.positions, resolveWorldMatrix(worldMatrix));
+  const { positions, origin } = toMillimetres(geometry.positions, resolveWorldMatrix(worldMatrix));
   const indices = geometry.indices;
   const { low, high } = boundsOf(positions);
   const size = high.map((value, axis) => value - low[axis]);
@@ -244,8 +261,8 @@ export function checkPrintability(geometry, options = {}, worldMatrix = IDENTITY
   const upAxis = AXIS_OF[up.slice(-1)];
   const upVector = [0, 0, 0];
   upVector[upAxis] = up.startsWith('-') ? -1 : 1;
-  const thinWalls = thinWallsOf({ positions, indices, normals, areas, minWall, flip, diagonal });
-  const overhang = overhangOf({ positions, indices, normals, areas, upVector, maxOverhang, flip });
+  const thinWalls = thinWallsOf({ positions, indices, normals, areas, minWall, flip, diagonal, origin });
+  const overhang = overhangOf({ positions, indices, normals, areas, upVector, maxOverhang, flip, origin });
   const fitsBed = bed === undefined ? undefined : bedAxes(upAxis).every((axis, position) => size[axis] <= bed[position] + 1e-6);
   const fails = [!closed && 'closed', thinWalls.result.faces > 0 && 'thinWalls', overhang.faces > 0 && 'overhang', fitsBed === false && 'bed'].filter(Boolean);
   return {

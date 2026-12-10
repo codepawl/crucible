@@ -12,7 +12,7 @@ import { exportGlb } from '../src/export.js';
 import { parseGltf } from '../src/gltf.js';
 import { box } from '../src/geometry.js';
 import { createAgentAssetScene } from '../src/agent-asset.js';
-import { loadMeshBooleans } from '../src/agent-scene.js';
+import { createAgentScene, loadMeshBooleans } from '../src/agent-scene.js';
 import { checkPrintability } from '../src/mesh-print-check.js';
 
 await loadMeshBooleans();
@@ -87,6 +87,27 @@ test('a wall exactly at the limit passes', () => {
   assert.equal(result.thinWalls.faces, 0);
   assert.equal(result.fails.includes('thinWalls'), false);
   assert.ok(checkPrintability(hollowBox(0.7), { minWall: 0.8 }).fails.includes('thinWalls'));
+});
+
+test('a part far from the world origin keeps its walls: they are measured relative to the part, not rounded at 1e7 mm', () => {
+  const far = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 10_000, 10_000, 10_000, 1];
+  const result = checkPrintability(hollowBox(0.8), { minWall: 0.9 }, far);
+  assert.ok(result.thinWalls.faces > 0, 'a 0.8 mm wall is under 0.9 mm even at 10 km');
+  assert.ok(Math.abs(result.thinWalls.minimum - 0.8) < 0.01, `minimum ${result.thinWalls.minimum}`);
+  assert.ok(Math.abs(result.thinWalls.samples[0].at[0] - 1e7) < 20, 'samples are reported in scene millimetres');
+  assert.equal(checkPrintability(hollowBox(0.8), { minWall: 0.8 }, far).thinWalls.faces, 0);
+});
+
+test('a mesh with 260000 vertices is checked, one over the limit is refused with the limit named', () => {
+  const whole = cube();
+  const padded = new Float32Array(260_000 * 3);
+  padded.set(whole.positions);
+  const result = checkPrintability({ positions: padded, indices: whole.indices });
+  assert.equal(result.closed, true);
+  assert.equal(result.ok, true);
+  const tooMany = new Float32Array(1_000_001 * 3);
+  tooMany.set(whole.positions);
+  assert.throws(() => checkPrintability({ positions: tooMany, indices: whole.indices }), /got "1000001 vertices"; expected at most 1000000 vertices/);
 });
 
 test('a scaled node changes the thickness', () => {
@@ -230,6 +251,38 @@ test('an imported part is checked as posed by its matrix', async () => {
   const turned = await inspect(mat4.fromRotationTranslationScale(mat4.create(), [Math.SQRT1_2, 0, 0, Math.SQRT1_2], [0, 0, 0], [2, 1, 3]));
   assert.deepEqual(turned.size, [2000, 3000, 1000]);
   assert.equal('node' in plain, false);
+});
+
+const doublingTrack = id => ({ kind: 'node', id, property: 'scale', keyframes: [{ time: 0, value: [1, 1, 1] }, { time: 1, value: [2, 2, 2] }] });
+
+test('after a motion seek the print check sees the node as drawn, not as authored', () => {
+  const scene = createAgentScene({
+    format: 'crucible.scene', schemaVersion: 1,
+    geometries: [{ id: 'cube', type: 'box', bevel: 0 }],
+    materials: [{ id: 'blue', color: [0.1, 0.3, 0.8] }],
+    nodes: [{ id: 'a', geometry: 'cube', material: 'blue' }],
+    motion: { duration: 1, tracks: [doublingTrack('a')] },
+  });
+  const sizeAt = time => {
+    scene.sampleMotion(time);
+    return scene.inspectMeshes({ print: { bed: [1500, 1500, 1500] } }).meshes[0].print;
+  };
+  assert.deepEqual(sizeAt(null).size, [1000, 1000, 1000]);
+  const doubled = sizeAt(1);
+  assert.deepEqual(doubled.size, [2000, 2000, 2000]);
+  assert.equal(doubled.fitsBed, false);
+});
+
+test('after a motion seek an imported part is checked as drawn', async () => {
+  const part = { name: 'Crate', geometry: box(0, 1), matrix: mat4.create(), material: { color: [1, 1, 1], metallic: 0, roughness: 1 } };
+  const asset = await parseGltf(exportGlb([part]));
+  try {
+    const hierarchy = createAgentAssetScene(asset, { format: 'crucible.asset', schemaVersion: 1, assetId: 'ab'.repeat(32) }).inspect({ kind: 'hierarchy' });
+    const nodeId = hierarchy.nodes[0].id;
+    const scene = createAgentAssetScene(asset, { format: 'crucible.asset', schemaVersion: 1, assetId: 'ab'.repeat(32), motion: { duration: 1, tracks: [doublingTrack(nodeId)] } });
+    scene.sampleMotion(1);
+    assert.deepEqual(scene.inspectMeshes({ geometries: ['mesh-0'], print: {} }).meshes[0].print.size, [2000, 2000, 2000]);
+  } finally { asset.dispose(); }
 });
 
 const directories = [];

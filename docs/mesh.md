@@ -716,7 +716,7 @@ yet.
 
 ### Check a model before you print it
 
-`mesh_inspect` with `print: {}` adds a `print` block to each mesh that says whether it can be printed as it stands, in millimetres, as posed by the node that draws it: rotation and scale, parents included, so a part turned on its side is checked on its side and a node scaled 2x prints walls twice as thick. Recipe numbers stay metres.
+`mesh_inspect` with `print: { "bed": [220, 220, 250] }` adds a `print` block to each mesh that says whether it can be printed as it stands, in millimetres, as posed by the node that draws it: rotation and scale, parents included, so a part turned on its side is checked on its side and a node scaled 2x prints walls twice as thick. Recipe numbers stay metres.
 
 ```json
 { "print": { "ok": false, "fails": ["thinWalls"], "node": "box", "closed": true, "volumeCm3": 1.2, "size": [10, 10, 10], "up": "y",
@@ -729,12 +729,12 @@ yet.
 
 | Field | Meaning |
 | --- | --- |
-| `print.minWall` {since 0.28.0} | Thinnest wall in millimetres (default 0.8). Each sampled face looks straight into the solid and measures how far away the other side is. |
+| `print.minWall` {since 0.28.0} | Thinnest wall in millimetres (default 0.8). From the centre of each sampled face a ray runs straight into the solid, and the distance to the nearest surface it meets is that face's wall thickness. This is a measurement at those points, not a proof that no spot is thinner. |
 | `print.maxOverhang` {since 0.28.0} | Steepest overhang in degrees from vertical (default 45): 0 is a wall, 90 a flat ceiling. Faces lying on the bed do not count. |
 | `print.up` {since 0.28.0} | The scene axis that points away from the bed: `x`, `y`, `z` or the same with a minus (default `y`, the recipe's up axis). The bed is the plane under the lowest point. |
 | `print.bed` {since 0.28.0} | `[width, depth, height]` in millimetres. Width and depth run along the two axes across the bed in recipe order, height along `up`. Adds `fitsBed`. |
 
-`closed` is true when every edge joins exactly two faces. `size` is in recipe axes. `thinWalls.samples` and `overhang.samples` list at most 8 faces each, the thinnest walls and the largest overhangs. Walls are measured on at most 20000 evenly spaced faces; a bigger mesh adds `sampled: true`, and the same mesh always gives the same answer, though a sampled check can miss a small thin region. When several nodes draw one geometry the block is measured on the first one: `node` names it and `sharedBy` says how many draw the geometry. `scene_capabilities print` lists the fields.
+`closed` is true when every edge joins exactly two faces and those two faces cross the edge in opposite directions, so the surface has an inside. `size` is in recipe axes. `thinWalls.samples` and `overhang.samples` list at most 8 faces each, the thinnest walls and the largest overhangs. Walls are measured on at most 20000 evenly spaced faces; a bigger mesh adds `sampled: true`, and the same mesh always gives the same answer, though a sampled check can miss a small thin region. When several nodes draw one geometry the block is measured on the first one: `node` names it and `sharedBy` says how many draw the geometry. `scene_capabilities print` lists the fields.
 
 ## Measured speed
 
