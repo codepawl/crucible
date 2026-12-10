@@ -41,7 +41,7 @@ Pick the form by how a person reaches the feature:
 | Rotate | tool + operator | `tool:rotate`, `src/studio-keymap.js:23` | Same as Move: handles from the tool, a held phase from the R key. |
 | Scale | tool + operator | `tool:scale`, `src/studio-keymap.js:24` | Same as Move: handles from the tool, a held phase from the S key. |
 | Measure | tool | the ruler button on the rail, `src/studio-measure-tool.js`, `src/studio-features-wiring.js` | A person keeps clicking points in the viewport until they pick another tool, so it owns the pointer. The kind (Distance, Angle, Thickness) is a choice in its box, and what it draws is a sketch that never enters the scene. |
-| Snapping | toggle + setting | the magnet on the rail, Shift+Tab, `src/studio-snapping.js` | A state every transform obeys; the target (Increment, Vertex, Edge, Face) is a setting of that state. |
+| Snapping | toggle + setting | the magnet on the rail, Shift+Tab, `src/studio-snapping.js`, `src/snap-targets.js` | A state every transform obeys; the target (Increment, Vertex, Edge, Edge centre, Face, Face centre) is a setting of that state. |
 | Add primitive | operator | `src/studio.js:1375` | One action that drops a shape in at a default size. |
 | Add menu | operator | `src/studio-keymap.js:26`, `src/studio-templates.js:5` | Shift+A and the rail button open the same menu of eight mesh shapes, 3D text and three lights. |
 | Measure readout | panel | `src/studio.js:2064` | The size of the selected object is a value to read, so it sits in a panel and owns no pointer. |
