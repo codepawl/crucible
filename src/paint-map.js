@@ -1,5 +1,6 @@
 import { invalidField } from './field-error.js';
 import { rasterizeUvTriangles } from './material-vertex-group-map.js';
+import { expandSymmetry, readBlendMode, readSymmetryAxes } from './paint-stroke-modes.js';
 
 // Strokes painted into UV space for the material graph `paint` node (#3727):
 //
@@ -11,13 +12,15 @@ import { rasterizeUvTriangles } from './material-vertex-group-map.js';
 // within `radius` of the stroke's polyline (a capsule around it). That is a distance in 3D, not along the surface, so a
 // stroke also paints the far side of a thin part inside its radius. Inside the radius the coverage is `strength`
 // up to `hardness` of the way out, then eases to 0 at the radius. Strokes combine as "over": the mask is the union
-// coverage, the colour composites in stroke order (blended in sRGB, unpainted texels read black).
+// coverage, the colour composites in stroke order (blended in sRGB, unpainted texels read black). A stroke may name
+// `symmetry` axes and is then replayed with mirrored copies. Its `blend` is stored but this node always draws "over";
+// paint-flatten.js draws every blend mode.
 
 export const PAINT_LIMITS = Object.freeze({ maxStrokes: 64, maxPoints: 32, maxWork: 64 * 1024 * 1024, maxCoordinate: 1e6, maxRadius: 1e4 });
 export const PAINT_OUTPUTS = Object.freeze(['mask', 'color']);
 export const PAINT_SPACES = Object.freeze(['object', 'world']);
 const PAINT_KEY_PREFIX = 'paint:';
-const STROKE_FIELDS = ['points', 'radius', 'strength', 'hardness', 'color'];
+const STROKE_FIELDS = ['points', 'radius', 'strength', 'hardness', 'color', 'blend', 'symmetry'];
 const NODE_FIELDS = ['strokes', 'output', 'space'];
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
 const PAINT_EXAMPLE = '{"paint":{"strokes":[{"points":[[0,1,0]],"radius":0.3,"color":"#ff3300"}],"output":"mask"}}';
@@ -50,13 +53,24 @@ function readStroke(stroke, index) {
   }
   const color = stroke.color ?? '#ffffff';
   if (typeof color !== 'string' || !HEX_COLOR.test(color)) throw paintError(`paint ${label} color must be a hex colour such as "#ff3300".`);
-  return {
+  const read = {
     points: readPoints(stroke.points, label),
     radius: numberIn(stroke.radius, Number.MIN_VALUE, PAINT_LIMITS.maxRadius, `${label} radius`),
     strength: numberIn(stroke.strength ?? 1, 0, 1, `${label} strength`),
     hardness: numberIn(stroke.hardness ?? 0.5, 0, 1, `${label} hardness`),
     color: color.toLowerCase(),
   };
+  if (stroke.blend !== undefined) read.blend = readBlendMode(stroke.blend, `paint ${label}`, paintError);
+  if (stroke.symmetry !== undefined) read.symmetry = readSymmetryAxes(stroke.symmetry, `paint ${label}`, paintError);
+  return read;
+}
+
+/** A stroke list checked and normalised as a `paint` node does, for callers that draw strokes without a node (0 to 64 strokes). */
+export function readPaintStrokes(strokes) {
+  if (!Array.isArray(strokes) || strokes.length > PAINT_LIMITS.maxStrokes) {
+    throw paintError(`paint strokes must be a list of 0 to ${PAINT_LIMITS.maxStrokes} strokes, such as ${PAINT_EXAMPLE}.`);
+  }
+  return strokes.map(readStroke);
 }
 
 /** The settings of a `paint` node body `{ strokes, output, space }`, with defaults filled in, or a TypeError saying what to pass. */
@@ -204,7 +218,8 @@ function bakeChannel(mesh, scene, positions, resolution, channel) {
  */
 export function bakePaintMap(mesh, settings, resolution, matrix) {
   const positions = settings.space === 'world' && matrix ? placedPositions(mesh.positions, matrix) : mesh.positions;
-  const scene = { strokes: settings.strokes, bounds: settings.strokes.map(strokeBounds), colors: settings.strokes.map(stroke => colorChannels(stroke.color)) };
+  const strokes = settings.strokes.flatMap(expandSymmetry);
+  const scene = { strokes, bounds: strokes.map(strokeBounds), colors: strokes.map(stroke => colorChannels(stroke.color)) };
   if (settings.output === 'mask') return bakeChannel(mesh, scene, positions, resolution, -1);
   const channels = [0, 1, 2].map(channel => bakeChannel(mesh, scene, positions, resolution, channel));
   const data = new Uint8ClampedArray(resolution * resolution * 4);

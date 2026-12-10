@@ -44,6 +44,10 @@ export { cornerFaces, cornerCycles, edgeCornerTable, faceParts } from './mesh-to
 export { triangulateFaces, splitSharpEdges } from './mesh-restructure.js';
 export { runModifierEdit, normalizeModifierEdit, SIMPLE_DEFORM_MODES, MAX_SMOOTH_ITERATIONS } from './mesh-modifiers.js';
 export { markEdges, slideElements, ripElements, spinGeometry, connectVertices } from './mesh-hard-surface.js';
+/** Loads flattenPaintStrokes, blendOver and the blend and symmetry lists on first use, so the entry stays small. */
+export function loadPaintFlatten() {
+  return import('./paint-flatten.js');
+}
 
 let baseShapesPromise = null;
 
