@@ -80,6 +80,10 @@ export function loadAttributeSampling() {
 export function loadInstanceAttributes() {
   return import('./instance-attributes.js');
 }
+/** Loads simulateStrands, stepStrands, readStrands and bakeStrands (swinging, colliding hair strands) on first use. */
+export function loadStrandDynamics() {
+  return import('./hair-dynamics.js');
+}
 /** Loads definePart, instantiatePart and describePart (reusable parts with named parameters) on first use. */
 export function loadParametricParts() {
   return import('./parametric-parts.js');
