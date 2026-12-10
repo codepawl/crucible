@@ -4,6 +4,7 @@ import './studio-animation-pro-tab.js';
 import './studio-export.js';
 import './studio-face-rule-tab.js';
 import './studio-grease-pencil-tab.js';
+import './studio-local-view.js';
 import './studio-map-viewer-tab.js';
 import './studio-mesh-problems.js';
 import './studio-modifier-panel.js';
