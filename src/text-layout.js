@@ -57,7 +57,7 @@ function clustersOf(line, advanceOf, wordExtra) {
       continue;
     }
     const isSpace = character === ' ';
-    clusters.push({ characters: [{ character, advance }], advance: isSpace ? advance + wordExtra : advance, isSpace });
+    clusters.push({ characters: [{ character, advance }], advance: isSpace ? advance + wordExtra : advance, isSpace, wordExtra: isSpace ? wordExtra : 0 });
   }
   return clusters;
 }
@@ -148,6 +148,7 @@ function placeRow(row, { start, letterGap, extra, gaps, glyphOf, lineIndex, base
       cursor += advance;
       text += character;
     }
+    cursor += cluster.wordExtra;
     if (index < row.length - 1) cursor += letterGap;
     if (extra > 0 && gaps.has(index)) cursor += extra;
   });

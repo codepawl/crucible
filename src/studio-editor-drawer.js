@@ -42,6 +42,10 @@ registerStudioStyle(`
   inset-block-start: var(--studio-edge);
   block-size: auto;
 }
+/* Like the properties column, the tool rail goes under an open drawer instead of cutting into its tabs and left controls. */
+.crucible-studio[data-drawer-open="true"] .crucible-studio-toolbar {
+  z-index: 4;
+}
 .crucible-studio-drawer-grip {
   flex: none;
   block-size: 8px;
