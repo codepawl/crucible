@@ -3002,7 +3002,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
     },
     /** Polygon counts, parts, face tags and lint problems for recipe geometries (all, or the given IDs). */
     inspectMeshes(options = {}) {
-      knownKeys(options, ['geometries'], 'mesh inspection');
+      knownKeys(options, ['geometries', 'print'], 'mesh inspection');
       const requested = options.geometries ?? [...state.geometries.keys()];
       if (!Array.isArray(requested) || (options.geometries !== undefined && requested.length > MAX_MESH_REPORTS)) {
         throw invalidField('geometries', Array.isArray(requested) ? `${requested.length} IDs` : requested, `a list of at most ${MAX_MESH_REPORTS} geometry IDs, such as ["block"]`);
@@ -3014,7 +3014,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
         if (!geometry) {
           throw invalidField('geometries', id, `one of ${[...state.geometries.keys()].join(', ')}`);
         }
-        return { geometry: id, ...agentSceneModule('mesh').meshReport(geometry) };
+        return { geometry: id, ...agentSceneModule('mesh').meshReport(geometry, { print: options.print, placement: options.print === undefined ? undefined : agentSceneModule('mesh').printPlacementOf(state.recipe.nodes, state.poseGraph ?? state.graph, id) }) };
       });
       return { revision, meshes, truncated: requested.length > selected.length };
     },

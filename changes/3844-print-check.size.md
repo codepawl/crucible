@@ -1,0 +1,5 @@
+- tool:mesh_inspect: the open `print` record lets an agent ask whether a model is closed, thick enough and printable before export; its fields live in scene_capabilities
+- tool-total: the same `print` field on mesh_inspect, the only schema growth of the print check
+- scene:agent-scene: the `print` capabilities topic, so the options of the print check are found without a tool schema field list
+- scene:agent-scene+lazy: the print check (closed test, wall rays, overhang, bed fit) loads with the mesh module, only for the scenes that ask for it
+- goal:agent-scene: the same `print` capabilities topic; the check itself is in the lazy mesh module
