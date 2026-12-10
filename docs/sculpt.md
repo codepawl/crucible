@@ -50,3 +50,40 @@ Nonfinite data and newly collapsed triangles throw. Strong strokes can still fol
 Renderer geometry buffers remain static. Rebuilding this mesh every animation frame causes CPU work and new GPU uploads. Compatible relative targets can instead be constructed once and animated through [morph poses](./morph-targets.md).
 
 The brush model follows the normal displacement and neighborhood smoothing described in the [Blender sculpting manual](https://docs.blender.org/manual/en/latest/sculpt_paint/sculpting/index.html). This API is a bounded code tool, not Blender feature parity.
+
+## Whole-mesh filters: smooth, inflate, relax and sharpen
+
+One call evens out, puffs up or crisps a whole polygon mesh instead of a brush patch. A filter is an entry in the same `strokes` list of a `sculpt` mesh edit, so it runs in order with the brush strokes and a replay gives the same bytes:
+
+```js
+import { applyMeshEdits, sculptFilterMesh } from '@codepawlhq/crucible/addons/mesh';
+
+const smoothed = sculptFilterMesh(mesh, { filter: 'smooth', strength: 0.5, iterations: 4 }).mesh;
+
+const edited = applyMeshEdits(mesh, [{
+  op: 'sculpt',
+  strokes: [
+    { type: 'inflate', center: [0, 0, 1], radius: 0.7, strength: 0.1 },
+    { filter: 'relax', iterations: 8 },
+    { type: 'smooth', center: [1, 0, 0], radius: 0.5, strength: 0.3 },
+  ],
+}]).mesh;
+```
+
+| Field | Values | Default |
+| --- | --- | --- |
+| `filter` | `smooth`, `inflate`, `relax`, `sharpen` | required |
+| `strength` | 0 to 1 (`inflate`: -1 to 1) | 0.5 |
+| `iterations` | whole number, 1 to 64 | 1 |
+| `useMask` | `true` holds masked vertices back | `true` |
+
+- `smooth` moves each vertex toward the mean of its neighbours (the same uniform step as the `smooth` brush). A vertex on an open border moves only along the border, and a border corner stays.
+- `inflate` moves each vertex along its normal by `strength` times the mean edge length, so it grows the same way on a small and a large mesh. Negative strength deflates. On a closed mesh the mean radius grows by almost exactly `strength` times the mean edge length per iteration.
+- `relax` slides vertices along the surface to even out triangles or quads and projects them back onto it, so the shape stays. It is the `relax` mesh edit's step (borders held, edges sharper than 30 degrees keep their line); a vertex stays within about the size of one triangle's sag of the surface.
+- `sharpen` is the opposite of `smooth` on detail: each vertex moves away from its neighbour mean, then the moves are averaged once with the neighbours' moves so no single vertex spikes. A vertex moves at most 0.1 times the mean edge length per iteration, so 64 iterations at strength 1 stay finite and within 6.4 mean edge lengths of where they began.
+
+A vertex with mask 1 does not move, a vertex with mask 0.5 moves half as far, and a vertex outside the edit's `select` does not move. Meshes have no separate hidden flag; `select` (or a tag) is how a region is kept still. Vertices at the same position (a UV seam) move together, and isolated vertices and collapsed faces are left alone, so the result is always finite. The brush `symmetry` setting does not mirror a filter: filters act on the whole mesh, and a mirror-symmetric mesh stays symmetric (to 1e-6 for `smooth`, `inflate` and `sharpen`; `relax` projects onto triangulated quads, so it matches only to about 5e-3).
+
+Limits: at most 64 iterations per filter, and the filters of one edit may visit at most 5,000,000 vertices in total (vertices times iterations); `relax` takes up to 100,000 vertices. Over a limit the edit is refused with the numbers.
+
+Who can reach it: library code, through `sculptFilterMesh` or the `sculpt` edit of a mesh recipe. The agent tool `mesh_edit` validates each sculpt stroke as a brush stroke with `type`, `center`, `radius` and `strength`, so it refuses a filter entry; the filters are not available to agents until that tool's schema learns them.

@@ -43,7 +43,7 @@ function assertWithinCeiling(name, mesh, work = 0) {
 }
 
 /** The mesh with vertices at equal positions merged: `{ mesh, groupOfVertex }`. Faces that collapse to fewer than 3 corners are dropped. */
-function weldByPosition(mesh) {
+export function weldByPosition(mesh) {
   const groupOfVertex = new Uint32Array(mesh.vertexCount);
   const groupOfKey = new Map();
   const groupPositions = [];
@@ -72,7 +72,7 @@ function weldByPosition(mesh) {
   return { mesh: welded, groupOfVertex };
 }
 
-function expandToVertices(positions, groupOfVertex) {
+export function expandToVertices(positions, groupOfVertex) {
   const expanded = new Float32Array(groupOfVertex.length * 3);
   for (let vertex = 0; vertex < groupOfVertex.length; vertex++) {
     for (let axis = 0; axis < 3; axis++) expanded[vertex * 3 + axis] = positions[groupOfVertex[vertex] * 3 + axis];
@@ -118,7 +118,7 @@ function vertexDirections(mesh, positions) {
  * A sharp edge has two faces that meet at more than `sharpAngle` degrees. A vertex with exactly two sharp edges slides along that
  * line; one with one sharp edge (a feature ends) or three or more (a corner) stays. An open border is held when `keepBoundary`.
  */
-function findFeatures(mesh, { keepBoundary, sharpAngle }) {
+export function findFeatures(mesh, { keepBoundary, sharpAngle }) {
   const { edgeOffsets, edgeCorners } = edgeCornerTable(mesh);
   const faceOfCorner = cornerFaces(mesh);
   const vectors = faceVectors(mesh, mesh.positions);
@@ -154,7 +154,7 @@ function meanOf(positions, vertices) {
 }
 
 /** One relax pass: smooth vertices step toward the neighbour mean with the normal part removed, sharp-line vertices toward the mean of their two line neighbours. */
-function relaxPass(mesh, positions, { neighbours, sharpNeighbours, pinned }, strength) {
+export function relaxPass(mesh, positions, { neighbours, sharpNeighbours, pinned }, strength) {
   const directions = vertexDirections(mesh, positions);
   const relaxed = Float32Array.from(positions);
   for (let vertex = 0; vertex < mesh.vertexCount; vertex++) {
@@ -175,7 +175,7 @@ function relaxPass(mesh, positions, { neighbours, sharpNeighbours, pinned }, str
 }
 
 /** Put back the vertices that were meant to stay, since a projection can nudge them by float noise. */
-function restoreStill(projected, previous, still) {
+export function restoreStill(projected, previous, still) {
   for (let vertex = 0; vertex < still.length; vertex++) {
     if (!still[vertex]) continue;
     for (let axis = 0; axis < 3; axis++) projected[vertex * 3 + axis] = previous[vertex * 3 + axis];
