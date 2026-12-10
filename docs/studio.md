@@ -187,6 +187,17 @@ In edit mode, select faces and choose a material from **Face material** in the M
 
 If another object uses the same geometry, entering edit mode gives this object a geometry of its own (the same conversion step), so the other one keeps its shape and does not move with it.
 
+## Sculpt with a gesture
+
+In sculpt mode the **Gesture** control in the brush bar turns a drag into a region move: drag a box, draw a lasso or draw a line, let go, and every face under the shape is masked, unmasked or put in a face set in one step, and the masked faces show darker on the model. **Gesture** picks the shape (Off keeps the brush), **Action** picks the move (Mask, Clear mask, Face set), and **Front faces only** (on by default) skips faces that point away from the camera.
+
+- **Box** takes the faces whose centre falls inside the rectangle. **Lasso** takes the faces inside the outline, and the outline closes itself on release; it keeps at most 256 points and, on a long drag, thins them and widens the step so the whole shape stays. **Line** takes the faces on the left of the drag direction, and a light accent tint (12%) inside the viewport shows which side that is. Every shape has a 2 px accent stroke over a dark under-stroke, so it reads on a light or a dark surface.
+- A face counts by the middle of its corners as the camera sees them. A face behind another face is taken too when it is inside the shape, because hidden surfaces are not tested; turn Front faces only on to leave out the far side of a closed shape.
+- Esc during a drag drops it. A click, a box thinner than two pixels or a lasso with no area changes nothing.
+- Mask adds to the mask the faces already have; Clear mask removes it from the faces under the shape. Mask, Clear mask and Face set are one undo step and one `sculpt` edit with a face `select` rule, so the recipe, an agent and a reload show the same result. The edit lists the chosen face numbers, about 6 bytes a face (176 KB for 30,000 faces; the rule takes no ranges). The numbers mean the faces as they were when the gesture ran: a brush stroke stores a position and a radius and so survives a change of topology earlier in the edit log, but a gesture does not, so change earlier topology and the stored faces may point at other faces. Face set uses the active face set number. Faces hidden with Hide Masked are skipped. There is no Hide or Show gesture: the viewport cannot hide faces without changing the real render path, so an action with no visible effect is not offered.
+- The darker faces are an editor-only picture drawn over the viewport from the stored mask (a face shows when all its corners are masked, front faces only, one flat tint with no lines between faces). It follows a gesture, a mask brush stroke, undo, redo and reload, and a render or an export is the same with and without a mask. It is hidden while the camera moves and comes back about 0.12 s after it stops. Past 30,000 masked faces it shows the first 30,000 and the status line says so. Face sets are not coloured yet.
+- Measured on a 60,000 face sphere (120,000 triangles): picking the faces takes about 10 ms and the edit about 85 ms.
+
 ## Add an object or a light
 
 The add button on the rail and the one in the Scene head (or Shift+A) open the same menu, which holds the basic building blocks in three groups:

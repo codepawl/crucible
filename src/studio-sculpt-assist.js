@@ -1,6 +1,5 @@
 import { expandSymmetryStrokes } from './sculpt-strokes.js';
 import { roundAmount } from './studio-mesh-tool.js';
-import { registerStudioStyle } from './studio-registry.js';
 
 export const SCULPT_AI_PRESETS = Object.freeze([
   'Add organic micro-detail',
@@ -177,7 +176,6 @@ export const SCULPT_ASSIST_CSS = `
 }
 `;
 
-registerStudioStyle(SCULPT_ASSIST_CSS);
 
 function createElement(documentReference, tag, properties = {}, ...children) {
   const element = documentReference.createElement(tag);

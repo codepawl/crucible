@@ -19,6 +19,8 @@ import {
   visibleFaceRuleOf,
   wholeMeshCoverage,
 } from './studio-sculpt-assist.js';
+import { createSculptGestureControls, createSculptGestures } from './studio-sculpt-gestures.js';
+import { createMaskOverlay } from './studio-sculpt-overlay.js';
 import { updatePartVertices } from './update-part-vertices.js';
 import './studio-modeling-extras.js';
 
@@ -275,6 +277,7 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
   }
 
   function cancelStroke() {
+    if (gestures.cancel()) return true;
     if (!activeStroke) return false;
     restorePreviewGeometry();
     activeStroke = null;
@@ -284,6 +287,8 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
   function leave() {
     if (!state) return false;
     cancelStroke();
+    gestures.cancel();
+    maskOverlay.dispose();
     state = null;
     hiddenMask = null;
     cursor = null;
@@ -749,6 +754,7 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
 
   function beginStroke(pixelX, pixelY, { invert = false } = {}) {
     if (!state) return false;
+    if (gestures.active) return gestures.begin(pixelX, pixelY);
     if (state.editCount >= MAX_LOG_ENTRIES) {
       announce(`This mesh already has ${MAX_LOG_ENTRIES} edits, the most one mesh holds, so it cannot take another sculpt.`);
       return false;
@@ -798,6 +804,7 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
   }
 
   function moveStroke(pixelX, pixelY) {
+    if (gestures.dragging) return gestures.move(pixelX, pixelY);
     if (!activeStroke || !state) return false;
     hover(pixelX, pixelY);
     if (ANCHORED_DRAG_BRUSHES.has(brush)) {
@@ -851,6 +858,7 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
   }
 
   function endStroke() {
+    if (gestures.dragging) return gestures.end();
     if (!activeStroke || !state) return false;
     const strokeToCommit = activeStroke;
     activeStroke = null;
@@ -884,6 +892,11 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
   }
 
   function draw(documentReference, svg) {
+    if (state) maskOverlay.draw(documentReference, svg, { mesh: state.mesh, worldMatrix: state.worldMatrix, project: controller.worldPointProjector?.() });
+    if (state && gestures.active) {
+      gestures.draw(documentReference, svg);
+      return;
+    }
     if (!state || !cursor) return;
     const { pixelX, pixelY, screenRadius } = cursor;
     const diameter = screenRadius * 2;
@@ -893,7 +906,22 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
     svg.append(path);
   }
 
+  const maskOverlay = createMaskOverlay({ announce });
+  const gestures = createSculptGestures({
+    controller,
+    announce,
+    host: {
+      target: () => (state ? { mesh: state.mesh, worldMatrix: state.worldMatrix } : null),
+      ready: () => readyForMeshCommand('applying a gesture'),
+      commit: (edits, message, extra) => runAtomicEdits(edits, message, extra),
+      hiddenMask: () => hiddenMask,
+      activeFaceSet: () => activeFaceSet,
+    },
+  });
+
   return Object.freeze({
+    gestures,
+    setRedrawWake: callback => maskOverlay.setWake(callback),
     conversionOf,
     enter,
     leave,
@@ -1167,6 +1195,8 @@ export function createSculptBar({ documentReference, sculptMode, onLeave = () =>
   });
   doneButton.addEventListener('click', () => onLeave());
 
+  sculptMode.setRedrawWake(onUpdate);
+  const gestureControls = createSculptGestureControls({ documentReference, gestures: sculptMode.gestures, onUpdate });
   const assistRow = createSculptAssistSection({ documentReference, sculptMode, onUpdate });
 
   const element = createDomElement(
@@ -1202,6 +1232,7 @@ export function createSculptBar({ documentReference, sculptMode, onLeave = () =>
       createDomElement(documentReference, 'div', { className: 'crucible-studio-sculpt-group' }, createDomElement(documentReference, 'span', { className: 'crucible-studio-sculpt-label', textContent: 'Mask' }), ...maskButtons),
       createDomElement(documentReference, 'div', { className: 'crucible-studio-sculpt-group' }, createDomElement(documentReference, 'span', { className: 'crucible-studio-sculpt-label', textContent: 'Set' }), faceSetIdInput, ...faceSetButtons),
     ),
+    gestureControls.element,
     assistRow,
   );
   element.hidden = true;
@@ -1223,6 +1254,7 @@ export function createSculptBar({ documentReference, sculptMode, onLeave = () =>
     dyntopoToggle.setAttribute('aria-pressed', sculptMode.dyntopoEnabled ? 'true' : 'false');
     dyntopoDetailInput.value = String(sculptMode.dyntopoDetail);
     faceSetIdInput.value = String(sculptMode.activeFaceSet);
+    gestureControls.sync();
   }
 
   return Object.freeze({ element, sync });
