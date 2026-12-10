@@ -2816,7 +2816,7 @@ test('workspaces run Build, Look, Animate, Export and each shows only the panels
 
   assert.equal(ui.root.dataset.workspace, 'build');
   assert.equal(workspaceTab('build').getAttribute('aria-selected'), 'true');
-  assert.deepEqual(shownTabs(), ['render', 'looks', 'look', 'effects', 'node', 'modifiers', 'camera', 'material', 'print', 'mesh-problems', 'sim-rig', 'uv', 'paint', 'nodes', 'animPro', 'greasePencil']);
+  assert.deepEqual(shownTabs(), ['render', 'looks', 'look', 'effects', 'node', 'modifiers', 'camera', 'material', 'print', 'mesh-problems', 'sim-rig', 'uv', 'maps', 'paint', 'nodes', 'animPro', 'greasePencil']);
   assert.equal(tabList.hasAttribute('hidden'), false, 'Build holds every property tab, scene tabs first');
   assert.equal(ui.controller.activeTab, 'node', 'Build opens on Object');
 
@@ -2825,7 +2825,7 @@ test('workspaces run Build, Look, Animate, Export and each shows only the panels
   assert.equal(ui.root.dataset.workspace, 'look');
   assert.equal(workspaceTab('build').getAttribute('aria-selected'), 'false');
   assert.equal(workspaceTab('build').hasAttribute('aria-pressed'), false);
-  assert.deepEqual(shownTabs(), ['render', 'looks', 'look', 'effects', 'node', 'modifiers', 'camera', 'material', 'sim-rig', 'uv', 'paint', 'nodes', 'sequencer'], 'Build and Look share the UV, Paint, and Nodes tabs');
+  assert.deepEqual(shownTabs(), ['render', 'looks', 'look', 'effects', 'node', 'modifiers', 'camera', 'material', 'sim-rig', 'uv', 'maps', 'paint', 'nodes', 'sequencer'], 'Build and Look share the UV, Paint, and Nodes tabs');
   assert.equal(tabList.hasAttribute('hidden'), false);
   assert.equal(ui.controller.activeTab, 'looks');
   ui.tab('look').click();
