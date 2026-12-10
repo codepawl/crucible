@@ -506,13 +506,6 @@ const ENTRIES = {
     template: { op: 'relax', iterations: 10, strength: 0.5, keepBoundary: true },
     fields: [integer('iterations', 'Repeat', 1, 100, 10), number('strength', 'Strength', 0, 1, 0.05, 0.5), toggle('keepBoundary', 'Pin open edges', true)],
   },
-  space_loops: {
-    title: 'Space loops',
-    icon: 'modifierSmooth',
-    group: 'deform',
-    template: { op: 'space_loops' },
-    fields: [],
-  },
   corrective_smooth: {
     title: 'Corrective smooth',
     icon: 'modifierSmooth',
@@ -782,6 +775,7 @@ export const AGENT_ONLY_OPERATIONS = Object.freeze({
   repeat: 'named state and field expression steps',
   simulate: 'named state and field expression steps run frame by frame',
   points: 'a point source with field expressions for radius and selection',
+  space_loops: 'a mesh of quads, since it refuses a mesh with no quad edge loop',
 });
 
 export const MODIFIER_NAMES = Object.freeze(Object.keys(MODIFIERS));
