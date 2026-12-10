@@ -25,6 +25,7 @@ export const FOLDED_APPLY_OPERATION_NOTES = Object.freeze({
   'set-post-passes': '{ postPasses: [{ name, fragment, uniforms, scale }] or null }: as recipe.postPasses. More: topic postPasses.',
   'set-game': '{ game: {...} or null }: playable setup as plain JSON, never code, as recipe.game. More: topic game.',
   'set-shadow': '{ shadow: { target [x,y,z], extent, distance, near, far, hard } }: directional shadow coverage; only the fields given change.',
+  operator: '{ name, ...fields }: runs one named one-shot operator, one undo step, all or nothing. The operators, their fields and what they do: topic operators.',
   'remove-material': '{ id }: removes a material that no node uses.',
 });
 

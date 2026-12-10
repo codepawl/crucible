@@ -1,0 +1,78 @@
+import { invalidField } from './field-error.js';
+import { operatorRunner } from './agent-apply-report.js';
+import { PURGEABLE_COLLECTIONS, findUnusedEntries, removeEntries } from './recipe-unused-entries.js';
+
+// One-shot scene operators behind the single scene_apply operation `{ "type": "operator", "name": ..., ...fields }`.
+// A new operator is one entry below: its field names, one line of what it does, and run(recipe, fields, context).
+// run edits the candidate recipe scene_apply hands it, so it either applies fully or the whole batch is discarded, and the
+// batch is one undo step. run returns { summary } for the answer of scene_apply.
+
+const MAXIMUM_LISTED_IDS = 8;
+
+function listIds(ids) {
+  const shown = ids.slice(0, MAXIMUM_LISTED_IDS).join(', ');
+  return ids.length > MAXIMUM_LISTED_IDS ? `${shown} and ${ids.length - MAXIMUM_LISTED_IDS} more` : shown;
+}
+
+function purgeSummary(unused, preview) {
+  const parts = PURGEABLE_COLLECTIONS.filter(collection => unused[collection].length > 0).map(collection => `${collection} ${listIds(unused[collection])}`);
+  if (parts.length === 0) return 'nothing unused to remove';
+  return `${preview ? 'would remove' : 'removed'} ${parts.join('; ')}`;
+}
+
+function purgeUnused(recipe, fields, context) {
+  const unused = findUnusedEntries(recipe);
+  if (fields.preview !== true) {
+    removeEntries(recipe, unused);
+    for (const id of unused.materials) context.removedMaterials?.add(id);
+  }
+  return { summary: purgeSummary(unused, fields.preview === true), removed: unused };
+}
+
+const OPERATORS = new Map([
+  ['purge-unused', {
+    fields: ['preview'],
+    describe: 'removes the materials and geometries that no node or other entry names (preview: true lists them and removes nothing); keeps everything referenced',
+    run: purgeUnused,
+  }],
+]);
+
+export const OPERATOR_NAMES = Object.freeze([...OPERATORS.keys()]);
+
+/** Each operator's name, field names and one line of what it does, for scene_capabilities topic operators. */
+export const OPERATOR_CAPABILITIES = Object.freeze(Object.fromEntries([...OPERATORS].map(([name, { fields, describe }]) => [name, `{ ${fields.join(', ')} }: ${describe}`])));
+
+function operatorOf(operation) {
+  const known = OPERATOR_NAMES.join(', ');
+  if (typeof operation.name !== 'string' || !OPERATORS.has(operation.name)) {
+    throw invalidField('name', operation.name, `one of the operators ${known}; scene_capabilities operators describes them`, TypeError);
+  }
+  return OPERATORS.get(operation.name);
+}
+
+function operatorFields(operation, operator) {
+  const { type, name, ...fields } = operation;
+  for (const key of Object.keys(fields)) {
+    if (!operator.fields.includes(key)) {
+      throw invalidField(`${name}.${key}`, fields[key], `one of the fields ${operator.fields.join(', ')} of operator ${name}; remove ${key}`, TypeError);
+    }
+  }
+  if (fields.preview !== undefined && typeof fields.preview !== 'boolean') {
+    throw invalidField(`${name}.preview`, fields.preview, 'true or false', TypeError);
+  }
+  return fields;
+}
+
+/**
+ * Runs one `{ type: 'operator', name, ...fields }` operation on a candidate recipe.
+ * @param {object} recipe The candidate recipe scene_apply edits; changed in place.
+ * @param {object} operation The operation as the caller sent it.
+ * @param {{ removedMaterials?: Set<string> }} [context] Sets the caller fills with what was removed, so it can release them.
+ * @returns {{ summary: string }}
+ */
+export function runOperator(recipe, operation, context = {}) {
+  const operator = operatorOf(operation);
+  return operator.run(recipe, operatorFields(operation, operator), context);
+}
+
+operatorRunner.run = runOperator;

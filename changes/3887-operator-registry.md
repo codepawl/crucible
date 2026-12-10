@@ -1,0 +1,1 @@
+- `scene_apply` takes one `operator` operation that runs a named one-shot operator, starting with `purge-unused`, and `scene_capabilities` topic `operators` lists them (#3887)
