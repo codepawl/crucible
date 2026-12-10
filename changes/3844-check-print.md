@@ -1,0 +1,1 @@
+- A mesh export (OBJ, STL or PLY) from `scene_export_glb` now writes in the recipe's `output.units` when you pass no `unit`, and the result says where the unit came from in `unitFrom` (#3844)

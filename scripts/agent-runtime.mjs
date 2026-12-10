@@ -1992,7 +1992,8 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
       return enqueue(async () => {
         await requirePreviewRenderer();
         await jobs();
-        const exported = await invoke('exportGlb', { sessionId, clip, motionTime, maxTextureSize, maximumBytes: MAXIMUM_GLB_BYTES, ...chosen });
+        // A mesh export that names no unit gets the scene's own unit on the page, so the unit is sent as asked (#3844).
+        const exported = await invoke('exportGlb', { sessionId, clip, motionTime, maxTextureSize, maximumBytes: MAXIMUM_GLB_BYTES, ...chosen, ...(chosen.format === '3mf' ? {} : { unit }) });
         const { data, ...summary } = exported;
         const file = await saveGlbExport(Buffer.from(data, 'base64'), MESH_EXPORT_FORMATS[chosen.format]);
         return { ...summary, ...file };
