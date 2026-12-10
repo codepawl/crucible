@@ -1015,6 +1015,99 @@ const path = pointsToCurve(grass.positions.subarray(0, 30), { kind: 'smooth' });
 - `pointsToCurve(points, { kind = 'poly', closed = false })` takes an ordered list of `[x, y, z]` (or a flat `Float32Array`) and returns `{ kind, closed, points }`, the spline the `curve` geometry takes. `kind: 'smooth'` gives a bezier curve with automatic handles. Both pass through every point in the order given. It needs 2 to 1024 points (3 when closed) and refuses a repeated point.
 - Counts are bounded: at most 100,000 points unless `maxPoints` says more (up to 1,000,000). An over-cap request is refused before any point is made, with a message that names the cap and the density to lower to.
 
+## Reusable parts with named parameters
+
+Build a shelf, a bolt or a chair leg once, keep it as a part with a few named parameters, and place it as many times as you like with different values. A part is plain JSON, so an agent can write it, save it and read it back, and a form can be drawn from it. `loadParametricParts()` loads the three functions on first use. They are library calls: a part makes recipe nodes, it adds no recipe field and no MCP tool.
+
+This part is a shelf. The `shelves` count, the `finish` choice and the `back` switch are parameters, and so is where it stands (`origin`). The board is a geometry of the part itself: a rectangle extruded by the shelf depth, so `width` and `depth` change the real size of the mesh and not a stretch of a unit box. The sides and the back use the scene geometry `cube`, and the materials `wood` and `metal` come from the scene.
+
+```json
+{
+  "format": "crucible.part",
+  "schemaVersion": 1,
+  "name": "shelf",
+  "parameters": [
+    { "name": "width", "type": "number", "default": 1, "min": 0.4, "max": 3 },
+    { "name": "depth", "type": "number", "default": 0.3, "min": 0.15, "max": 0.8 },
+    { "name": "height", "type": "number", "default": 1.8, "min": 0.5, "max": 3 },
+    { "name": "shelves", "type": "integer", "default": 4, "min": 2, "max": 8 },
+    { "name": "finish", "type": "choice", "choices": ["oak", "steel"], "default": "oak" },
+    { "name": "back", "type": "boolean", "default": true },
+    { "name": "origin", "type": "vector", "default": [0, 0, 0], "min": -100, "max": 100 }
+  ],
+  "geometries": [
+    {
+      "id": "plank", "type": "extrude", "depth": { "param": "depth" },
+      "contour": [
+        [{ "op": "mul", "args": [{ "param": "width" }, -0.5] }, -0.015],
+        [{ "op": "mul", "args": [{ "param": "width" }, 0.5] }, -0.015],
+        [{ "op": "mul", "args": [{ "param": "width" }, 0.5] }, 0.015],
+        [{ "op": "mul", "args": [{ "param": "width" }, -0.5] }, 0.015]
+      ]
+    }
+  ],
+  "nodes": [
+    { "id": "frame", "translation": { "param": "origin" } },
+    {
+      "id": "side", "parent": "frame", "geometry": "cube",
+      "material": { "op": "select", "args": [{ "param": "finish" }, { "oak": "wood", "steel": "metal" }] },
+      "repeat": { "count": 2, "as": "s" },
+      "translation": [
+        { "op": "mul", "args": [{ "op": "sub", "args": [{ "param": "width" }, 0.03] }, { "op": "sub", "args": [{ "index": "s" }, 0.5] }] },
+        { "op": "mul", "args": [{ "param": "height" }, 0.5] },
+        0
+      ],
+      "scale": [0.03, { "param": "height" }, { "param": "depth" }]
+    },
+    {
+      "id": "board", "parent": "frame", "geometry": "plank",
+      "material": { "op": "select", "args": [{ "param": "finish" }, { "oak": "wood", "steel": "metal" }] },
+      "repeat": { "count": { "param": "shelves" }, "as": "i" },
+      "translation": [
+        0,
+        { "op": "add", "args": [0.015, { "op": "mul", "args": [{ "op": "sub", "args": [{ "param": "height" }, 0.03] }, { "op": "div", "args": [{ "index": "i" }, { "op": "sub", "args": [{ "param": "shelves" }, 1] }] }] }] },
+        { "op": "mul", "args": [{ "param": "depth" }, -0.5] }
+      ]
+    },
+    {
+      "id": "back", "parent": "frame", "geometry": "cube", "material": "metal",
+      "include": { "param": "back" },
+      "translation": [0, { "op": "mul", "args": [{ "param": "height" }, 0.5] }, { "op": "mul", "args": [{ "param": "depth" }, -0.5] }],
+      "scale": [{ "param": "width" }, { "param": "height" }, 0.01]
+    }
+  ]
+}
+```
+
+- `parameters` is a list of up to 32. A `number` or `integer` has `min` and `max`, a `vector` (2 to 4 numbers) has them for each component, a `choice` lists its `choices` (1 to 32 strings) and a `boolean` has neither. Every parameter has a `default` that passes its own range.
+- Any value in a node may be `{ "param": "name" }` or an expression `{ "op", "args" }`. The ops are `add`, `mul`, `min` and `max` (2 to 8 args), `sub` and `div` (2), `neg` (1), `at` (a vector and a whole index) and `select`. `select` takes `[condition, whenTrue, whenFalse]` for a boolean or a number (0 is false), or `[choice, { "oak": ..., "steel": ... }]` with an optional third arg for any other choice. Nothing is run as code: an unknown op is refused and a string such as `"1 + 1"` stays a string.
+- `geometries` (up to 64, optional) lists geometry records in the same form as a recipe's `geometries`, each with a literal `id` and `type`, and any other value may be `{ "param": ... }` or an expression, also inside lists such as a `contour`. A node whose `geometry` names one of them is rewritten to the placed id.
+- A node may carry `include` (`true`, `false`, or an expression that gives one, such as a boolean parameter: any other value is refused with the node named; the node is left out when it is false) and `repeat` (`{ "count": <0 to 64>, "as": "i" }`, which makes `board-0`, `board-1` and so on and lets `{ "index": "i" }` read the position). A node with `part` and `values` places another part from `library`; it makes a group node with the placed part's nodes under it, and a part that places itself is refused. Nesting goes 4 levels below the top part, so a chain is at most 5 parts, and a longer one is refused with the chain.
+- Ids that name a node of the same part are written with the placement's prefix. These are the node fields that name another node: `parent` and `relations[].to` (a literal id inside the part, or `to` from an expression). A `to` that names a node of the part gets the prefix, a `to` that names a node of the part that repeats is refused, and any other `to` is kept as written, so it can point at a scene node outside the part. `collections` and `instances` name collections and geometries, not nodes, so they are not changed.
+- Ids cannot collide: a literal id that looks like an id a repeating node makes (`board-3` next to a repeating `board`) is refused when the part is defined, and a node or geometry id made twice in one call is refused with both sources named.
+
+```js
+import { loadParametricParts } from 'crucible/addons/mesh';
+
+const { definePart, instantiatePartWithGeometries, describePart } = await loadParametricParts();
+
+const shelf = definePart(shelfJson);
+const form = describePart(shelf); // name, label, type, default, min, max, choices and step for each parameter
+const registry = new Map(); // shares a geometry between placements that resolve to the same values
+const placed = [
+  instantiatePartWithGeometries(shelf, { origin: [0, 0, 0] }, { idPrefix: 'left', registry }),
+  instantiatePartWithGeometries(shelf, { origin: [2, 0, 0], shelves: 6, finish: 'steel' }, { idPrefix: 'middle', registry }),
+  instantiatePartWithGeometries(shelf, { origin: [4, 0, 0], width: 1.6, back: false }, { idPrefix: 'right', registry }),
+];
+const geometries = placed.flatMap(result => result.geometries); // add these to the recipe's geometries
+const nodes = placed.flatMap(result => result.nodes);
+```
+
+- `definePart(definition, { library })` checks the part and returns a copy as plain JSON. It refuses an undeclared parameter, a default outside its range, a reserved name such as `__proto__`, an expression nested deeper than 12 levels, a part with more than 128 nodes and a loop of parts, and the message says what to pass instead.
+- `instantiatePart(part, values, { idPrefix, library })` returns a new list of recipe nodes with every reference resolved and every id put after `idPrefix` and a dot (`left.board-2`), so two placements never collide. Each value is checked against its type and range, and the message names the parameter and the allowed range. A parameter left out takes its default. The same inputs give the same bytes, and the part is never changed. One placement makes at most 512 nodes.
+- `instantiatePartWithGeometries` takes the same arguments and returns `{ geometries, nodes }` for a part that has `geometries` (`instantiatePart` refuses such a part and names this function). Geometry ids follow the node rule (`left.plank`). Geometries with the same resolved content share one record: in one call, and across calls when you pass the same `registry` (a `Map`), which then returns each record only once. A call that fails leaves the `registry` as it was, so 100 identical bolts add one geometry. A call makes at most 256 geometries, counted apart from the 512 nodes, and an error names the geometry and the field, such as `geometries[0] "plank".depth`.
+- A part is saved as the JSON above, next to the recipe or in your own script. A recipe has no field for it today (node `properties` take only short strings and numbers), so the recipe keeps only the nodes that `instantiatePart` made, and the part stays the place where you change the shelf for all placements.
+
 ## MCP
 
 A recipe geometry of type `mesh` starts from a primitive or profile and replays an edit log:
