@@ -251,7 +251,7 @@ A field that a motion track or driver animates is locked, shown in the muted col
 
 Work inside a crowded scene by looking at only what you picked. It is in the View menu and only changes what the viewport shows.
 
-**Local view** (`/`) shows the selected parts and everything under them, frames them and puts a bar at the top of the viewport: "Local view: 2 parts" with an **Exit local view** button. Press `/` again, or the button, to leave: every part is shown as before and the camera is back where it was. Clicks, box select and Select all only reach the parts in the view. A part you add while it is on joins it. A part you had hidden stays hidden afterwards.
+**Local view** (`/`) shows the selected parts and everything under them, frames them and puts a bar at the top of the viewport: "Local view: 2 parts" with an **Exit local view** button. Press `/` again, or the button, to leave: every part is shown as before and the camera is back where it was. Clicks, box select and Select all only reach the parts in the view. A part you add while it is on joins it. A part you had hidden stays hidden afterwards. A part hidden by the view draws nothing in any shading mode (Wireframe edges included) and is skipped by snapping. Select a hidden part in the Scene list and it joins the view. Loading another scene leaves local view.
 
 It is not in the scene: it adds no history step, does not mark the scene as changed, and Save and Export write the whole scene. It resets when you reload the page.
 

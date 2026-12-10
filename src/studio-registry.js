@@ -169,20 +169,58 @@ export function registeredStudioStyles() {
 }
 
 const registeredKeyHandlersByAction = new Map();
+const registeredInstanceHooks = new Set();
+const instancesByContext = new Map();
 
-/** Registers what a keymap action does, for an action that studio.js has no handler for. `handler(event, binding)` runs with the Studio context given to `registeredStudioKeyHandlers`. */
+/**
+ * Registers what a keymap action does, for an action that studio.js has no handler for. `handler(event, binding, context)` runs
+ * with the Studio context given to `registeredStudioKeyHandlers`. Returns a function that takes the handler away again.
+ */
 export function registerStudioKeyHandler(actionId, handler) {
   assertNonEmptyString(actionId, 'Studio key handler action ID');
   if (typeof handler !== 'function') {
     throw new TypeError(`Studio key handler "${actionId}" must be a function.`);
   }
   if (registeredKeyHandlersByAction.has(actionId)) {
-    throw new RangeError(`Studio key handler "${actionId}" is already registered.`);
+    throw new RangeError(`Studio key handler "${actionId}" is already registered. Fix: call the function the first registration returned before registering again.`);
   }
   registeredKeyHandlersByAction.set(actionId, handler);
+  return () => {
+    if (registeredKeyHandlersByAction.get(actionId) === handler) registeredKeyHandlersByAction.delete(actionId);
+  };
 }
 
-/** The registered key handlers by action ID, each bound to `context`. */
+/**
+ * Registers a feature that keeps state for each open Studio. `hook(context)` runs when a Studio is created and returns
+ * `{ keyHandlers?, onChange?(detail), dispose?() }`: key handlers by action ID, a listener of the controller's changes, and
+ * the cleanup that runs when that Studio is disposed. Returns a function that stops the hook running for new Studios.
+ */
+export function registerStudioInstanceHook(hook) {
+  if (typeof hook !== 'function') {
+    throw new TypeError('registerStudioInstanceHook requires a function.');
+  }
+  registeredInstanceHooks.add(hook);
+  return () => registeredInstanceHooks.delete(hook);
+}
+
+/** The registered key handlers by action ID, each bound to `context`, and the handlers of every instance hook (which run now). */
 export function registeredStudioKeyHandlers(context) {
-  return Object.fromEntries([...registeredKeyHandlersByAction].map(([actionId, handler]) => [actionId, (event, binding) => handler(event, binding, context)]));
+  const handlers = Object.fromEntries([...registeredKeyHandlersByAction].map(([actionId, handler]) => [actionId, (event, binding) => handler(event, binding, context)]));
+  const instances = [...registeredInstanceHooks].map(hook => hook(context) ?? {});
+  instancesByContext.set(context, instances);
+  for (const instance of instances) {
+    for (const [actionId, handler] of Object.entries(instance.keyHandlers ?? {})) handlers[actionId] = handler;
+  }
+  return handlers;
+}
+
+/** Tells the instance hooks of a Studio that its controller changed. */
+export function notifyStudioChange(context, detail) {
+  for (const instance of instancesByContext.get(context) ?? []) instance.onChange?.(detail);
+}
+
+/** Runs the cleanup of the instance hooks of a Studio that is being disposed. */
+export function notifyStudioDisposed(context) {
+  for (const instance of instancesByContext.get(context) ?? []) instance.dispose?.();
+  instancesByContext.delete(context);
 }

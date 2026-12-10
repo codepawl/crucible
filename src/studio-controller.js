@@ -4,7 +4,7 @@ import { createSceneBoundsCache, measureSceneBounds } from './studio-scene-bound
 import { cameraFieldOfView } from './camera.js';
 import { createAgentScene } from './agent-scene.js';
 import { createSceneQuery } from './scene-query.js';
-import { isUnpickablePart as isUnselectablePart, nodeIsOutsideLocalView, viewStateOfPage } from './studio-local-view-state.js';
+import { isUnpickablePart as isUnselectablePart, nodeIsOutsideLocalView, partIsOutsideLocalView, viewStateOfPage } from './studio-local-view-state.js';
 import { cameraMatrices, convexHull, projectPointWithMatrix } from './studio-view-projection.js';
 import { WORLD_BASIS, axisInNodeFrame, planeNormalForAxis, rayAxisParameter, rayPlaneIntersection, signedAngleAround, worldBasisOf } from './studio-gizmo-geometry.js';
 import { authoredNodePose, deleteNodeKeysFromTracks, motionWithPoseKeys, moveNodeKeysInTracks, nodeKeyTimesIn, nodeTracksOf, sameVector, sampledNodePose, validatedKeyTime } from './studio-node-poses.js';
@@ -1461,7 +1461,7 @@ export function createStudioController({
     const snapQuery = createSceneQuery(supportParts);
     let hit = null;
     try {
-      hit = snapQuery.raycast(ray);
+      hit = snapQuery.raycast({ ...ray, ignorePart: part => partIsOutsideLocalView(viewStateOfPage().localView, part) });
     } finally {
       snapQuery.dispose();
     }

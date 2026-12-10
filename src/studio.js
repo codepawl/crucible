@@ -52,7 +52,7 @@ import { leadWithActionIcon, STUDIO_ACTION_ICONS, STUDIO_BRAND_ICON_NAMES, STUDI
 import { createPropertyLine, createPropertyPanel, createSwitchLine } from './studio-property-panel.js';
 import './studio-features.js';
 import { STUDIO_IMPORT_ACCEPT, attachShellCommandBridge, buildGeneratorAddMenuGroups, createBakeJobStarter, createViewportMarkTools, exportStudioImage, exportStudioModel, importStudioFiles, mountMaterialPbrPanel, mountStudioCoreExtras, createMeshOverlays } from './studio-features-wiring.js';
-import { registeredStudioKeyHandlers, registeredStudioMenuEntries, registeredStudioStyles, registeredStudioTabIds, registeredStudioTabs, registeredStudioWorkspaces } from './studio-registry.js';
+import { notifyStudioChange, notifyStudioDisposed, registeredStudioKeyHandlers, registeredStudioMenuEntries, registeredStudioStyles, registeredStudioTabIds, registeredStudioTabs, registeredStudioWorkspaces } from './studio-registry.js';
 import { createShapeAndSizeSettings } from './studio-size-fields.js';
 import { MIXED_PROPERTY_LABEL, MIXED_SELECT_VALUE, summarizeNodeSelection, syncObjectAndMaterialPanels } from './studio-multi-edit.js';
 import { createTimelinePanel } from './studio-timeline-panel.js';
@@ -77,7 +77,7 @@ import { createViewportBars } from './studio-viewport-bars.js';
 import { createViewChips } from './studio-view-chips.js';
 import { reclampBars } from './studio-movable-bar.js';
 import { applyViewportLook } from './studio-workspace-viewport.js';
-import { createSelectedPartsReader, createThroughPicker, shadingPartsFor, seeThroughWorksIn, shadingPartsKey } from './studio-shading-parts.js';
+import { createSelectedPartsReader, createThroughPicker, partsDrawingEdges, shadingPartsFor, seeThroughWorksIn, shadingPartsKey } from './studio-shading-parts.js';
 import { CONTEXT_LOST_MESSAGE, createPausedPictureNotice, describeFrameFailure, frameFailureReason, watchContextLoss } from './studio-context-loss.js';
 import { holdAgentEditToLocks } from './studio-agent-locks.js';
 import { assertAgentName, createAgentPresence, DEFAULT_AGENT_NAME, describeAgentEdit, diffRecipeNodes } from './studio-agent-presence.js';
@@ -3837,7 +3837,6 @@ export function createStudio(container, {
       throw error;
     }
   }
-
   // Only the part sync runs while the context is preparing: it rolls back when a program is not ready, and a frame half drawn would not.
   function syncPartsWithoutStall(activeRenderer) {
     const context = activeRenderer.context;
@@ -3905,7 +3904,7 @@ export function createStudio(container, {
       exposure: effects.exposure,
       time: controller.motionTime,
       lines: environment.lines,
-    }), support => support.drawSceneEdges(activeRenderer, controller.scene.parts, readSelectedParts(controller.scene, controller.selectedNodeIds)));
+    }), support => support.drawSceneEdges(activeRenderer, partsDrawingEdges(controller.scene.parts), readSelectedParts(controller.scene, controller.selectedNodeIds)));
   }
 
   // A pass that fails to compile is refused and the frame is drawn again without it, so one bad pass never pauses the picture.
@@ -6018,6 +6017,7 @@ export function createStudio(container, {
   }
 
   handleChange = detail => {
+    notifyStudioChange(menuContext, detail);
     bakeMark.show(controller.bakePending);
     if (detail.kind === 'tool') measureTool?.setActive(false);
     agentContext.syncSelection();
@@ -6223,6 +6223,7 @@ export function createStudio(container, {
       mouseInput.dispose();
       viewportHover.dispose();
       meshOverlays.dispose();
+      notifyStudioDisposed(menuContext);
       documentReference.removeEventListener('pointerdown', onPointerInput, true);
       documentReference.removeEventListener('visibilitychange', onVisibilityChange);
       documentReference.removeEventListener('visibilitychange', flushDraftWhenHidden);

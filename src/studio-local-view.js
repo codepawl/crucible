@@ -1,7 +1,7 @@
 // Studio's Local view (#3873): a View menu toggle, its key and one bar that says what is on and takes it off.
 // It is view state held in studio-local-view-state.js. They are not in the recipe, the history or the dirty flag.
-import { enterLocalView, exitLocalView, framePoseForBounds, localViewLabel, setViewStateOfPage, unionOfBounds, viewPoseOf, viewStateOfPage } from './studio-local-view-state.js';
-import { registerStudioKeyHandler, registerStudioMenuEntry, registerStudioStyle } from './studio-registry.js';
+import { addToLocalView, enterLocalView, exitLocalView, framePoseForBounds, localViewLabel, setViewStateOfPage, unionOfBounds, viewPoseOf, viewStateOfPage } from './studio-local-view-state.js';
+import { registerStudioInstanceHook, registerStudioMenuEntry, registerStudioStyle } from './studio-registry.js';
 
 const BAR_CLASS = 'crucible-studio-view-state';
 const barsByRoot = new WeakMap();
@@ -125,7 +125,40 @@ export function toggleLocalView(context) {
 }
 
 registerStudioMenuEntry({ menu: 'view', kind: 'toggle', label: 'Local view', actionId: 'view.localView', icon: 'eye', order: 240, lockInShot: true, isOn: () => Boolean(viewStateOfPage().localView), onChoose: toggleLocalView });
-registerStudioKeyHandler('view.localView', (event, binding, context) => {
-  event.preventDefault();
-  toggleLocalView(context);
-});
+
+/** Drops the local view without moving the camera, for a scene that was just loaded or a Studio that is closing. */
+export function resetLocalView(context) {
+  if (!viewStateOfPage().localView) return;
+  setViewStateOfPage({ localView: null });
+  showState(context);
+  redraw(context);
+}
+
+// A part picked in the Scene list that the view hides joins the view, so what is selected is always what is shown.
+function joinSelectedParts(context) {
+  const view = viewStateOfPage().localView;
+  if (!view) return;
+  const next = addToLocalView(view, context.controller.exportRecipe().nodes, selectedIds(context.controller));
+  if (next === view) return;
+  setViewStateOfPage({ localView: next });
+  showState(context);
+  redraw(context);
+}
+
+registerStudioInstanceHook(context => ({
+  keyHandlers: {
+    'view.localView': event => {
+      event.preventDefault();
+      toggleLocalView(context);
+    },
+  },
+  onChange: detail => {
+    if (detail.kind === 'load') resetLocalView(context);
+    else if (detail.kind === 'selection') joinSelectedParts(context);
+  },
+  dispose: () => {
+    resetLocalView(context);
+    barsByRoot.get(context.root)?.element.remove();
+    barsByRoot.delete(context.root);
+  },
+}));

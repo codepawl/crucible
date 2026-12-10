@@ -4,7 +4,7 @@
 
 import { collectDescendantIds } from './studio-parenting.js';
 import { ownsPart } from './studio-controller.js';
-import { isUnpickablePart as isUnselectablePart, partsForViewState, viewStateKey, viewStateOfPage } from './studio-local-view-state.js';
+import { isUnpickablePart as isUnselectablePart, partsDrawingEdges as edgeParts, partsForViewState, viewStateKey, viewStateOfPage } from './studio-local-view-state.js';
 import { partsForTarget } from './part-display-draw.js';
 
 /** Solid: one grey clay for every part, matte, no maps. */
@@ -100,6 +100,9 @@ function standInFor(part, mode, seeThrough) {
   }
   return Object.create(part, { material: { get: seeThroughMaterialReader(part) } });
 }
+
+/** The scene parts whose edges Wireframe and the wire or bounds display draw: a part outside the local view draws none. */
+export const partsDrawingEdges = parts => edgeParts(parts, viewStateOfPage());
 
 /** The key that changes when the renderer needs its parts replaced: a stand-in can change a part's alpha mode, which only a replace may do. */
 export function shadingPartsKey(mode, seeThrough) {

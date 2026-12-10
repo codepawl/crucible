@@ -1,13 +1,11 @@
-// Local view and the clip box of the Studio viewport (#3873): what the viewport draws and lets a person pick, apart from the
-// scene. Both are view state. They never touch the recipe, the history or the dirty flag, and saving or exporting writes the
-// whole scene. This file holds the pure transitions and the part filter; studio-local-view.js holds the commands and the bar.
+// Local view of the Studio viewport (#3873): what the viewport draws and lets a person pick, apart from the scene. It is view
+// state. It never touches the recipe, the history or the dirty flag, and saving or exporting writes the whole scene. This
+// file holds the pure transitions and the part filter; studio-local-view.js holds the command and the bar.
 import { collectDescendantIds } from './studio-parenting.js';
 
 let nextViewId = 1;
-export const MAXIMUM_CLIP_PLANES = 4;
-export const CLIP_MARGIN_SHARE = 0.05;
-export const CLIP_MINIMUM_MARGIN = 0.05;
 const SCAN_PART_SUFFIX = /\/\d+$/;
+const hiddenStandIns = new WeakMap();
 
 /**
  * Starts a local view on the chosen nodes (and everything under them). `hiddenIds` holds every other node that exists now,
@@ -22,8 +20,21 @@ export function enterLocalView(nodes, selectedIds, camera) {
   if (chosen.length === 0) throw new RangeError('Local view needs at least one selected part. Fix: select one or more parts, then run Local view.');
   const members = collectDescendantIds(nodes, chosen);
   const hiddenIds = new Set(nodes.filter(node => !members.has(node.id)).map(node => node.id));
+  return Object.freeze({ id: nextViewId++, hiddenIds, partCount: countDrawnNodes(nodes, members), camera: structuredClone(camera) });
+}
+
+function countDrawnNodes(nodes, members) {
   const drawn = nodes.filter(node => members.has(node.id) && node.geometry !== undefined).length;
-  return Object.freeze({ id: nextViewId++, hiddenIds, partCount: drawn > 0 ? drawn : members.size, camera: structuredClone(camera) });
+  return drawn > 0 ? drawn : members.size;
+}
+
+/** The view with the chosen nodes (and everything under them) taken in, as when a person selects a hidden part in the Scene list. */
+export function addToLocalView(view, nodes, ids) {
+  const joining = collectDescendantIds(nodes, ids.filter(id => view.hiddenIds.has(id)));
+  if (joining.size === 0) return view;
+  const hiddenIds = new Set([...view.hiddenIds].filter(id => !joining.has(id)));
+  const members = new Set(nodes.map(node => node.id).filter(id => !hiddenIds.has(id)));
+  return Object.freeze({ ...view, id: nextViewId++, hiddenIds, partCount: countDrawnNodes(nodes, members) });
 }
 
 /** Ends a local view: no view, and the camera it saved. */
@@ -49,81 +60,40 @@ export function nodeIsOutsideLocalView(view, nodeId) {
   return Boolean(view) && view.hiddenIds.has(nodeId);
 }
 
-/**
- * The planes that keep the inside of a box grown by a margin. A renderer applies 4 planes, so the box is cut on its two
- * x sides and its two z sides and stays open above and below. Each plane keeps a point p when dot(normal, p) + constant >= 0.
- * @param {{ min: number[], max: number[] }} bounds
- * @returns {{ normal: number[], constant: number }[]}
- */
-export function clipPlanesForBounds(bounds, { marginShare = CLIP_MARGIN_SHARE, minimumMargin = CLIP_MINIMUM_MARGIN } = {}) {
-  if (!bounds || bounds.min?.length !== 3 || bounds.max?.length !== 3 || [...bounds.min, ...bounds.max].some(value => !Number.isFinite(value))) {
-    throw new TypeError('A clip box needs bounds as { min: [x, y, z], max: [x, y, z] } with finite numbers. Fix: pass the bounds of the selection or of the visible parts.');
-  }
-  const diagonal = Math.hypot(bounds.max[0] - bounds.min[0], bounds.max[1] - bounds.min[1], bounds.max[2] - bounds.min[2]);
-  const margin = Math.max(minimumMargin, diagonal * marginShare);
-  const planes = [];
-  for (const axis of [0, 2]) {
-    const low = [0, 0, 0];
-    const high = [0, 0, 0];
-    low[axis] = 1;
-    high[axis] = -1;
-    planes.push({ normal: low, constant: -(bounds.min[axis] - margin) });
-    planes.push({ normal: high, constant: bounds.max[axis] + margin });
-  }
-  return planes;
-}
-
-/** True when a world point survives every plane. */
-export function clipKeepsPoint(planes, point) {
-  return planes.every(plane => plane.normal[0] * point[0] + plane.normal[1] * point[1] + plane.normal[2] * point[2] + plane.constant >= 0);
-}
-
-/** The words of the clip bar for a box. */
-export function clipLabel(planes) {
-  return planes.length === 0 ? 'Clip box off' : 'Clip box on';
-}
-
-const hiddenStandIns = new WeakMap();
-
-/** A clip box as view state: the planes in one array the renderer reads, and the id that tells the viewport to rebuild. */
-export function createClipBox(bounds, options) {
-  return Object.freeze({ id: nextViewId++, planes: clipPlanesForBounds(bounds, options), standIns: new WeakMap() });
-}
-
 /** The key that changes when the viewport must replace its parts. */
 export function viewStateKey(state) {
-  return `${state.localView?.id ?? 0}|${state.clipBox?.id ?? 0}`;
+  return `${state.localView?.id ?? 0}`;
 }
 
 /**
- * The parts the viewport draws and picks. A hidden part goes to the renderer as a stand-in that reads everything from the
- * real part and answers `visible: false`; a clipped part is a stand-in that carries the clip planes. Stand-ins are made once
- * per part, because the renderer knows a part by identity. With no view state the same array comes back.
+ * The parts the viewport draws and picks. A part outside the local view goes to the renderer as a stand-in that reads
+ * everything from the real part and answers `visible: false`; stand-ins are made once per part, because the renderer knows a
+ * part by identity. With no local view the same array comes back.
  */
 export function partsForViewState(parts, state) {
-  const { localView, clipBox } = state;
-  if (!localView && !clipBox) return parts;
-  const clipStandIns = clipBox?.standIns;
+  const { localView } = state;
+  if (!localView) return parts;
   return parts.map(part => {
-    if (partIsOutsideLocalView(localView, part)) {
-      if (!hiddenStandIns.has(part)) hiddenStandIns.set(part, Object.create(part, { visible: { value: false } }));
-      return hiddenStandIns.get(part);
-    }
-    if (!clipBox) return part;
-    if (!clipStandIns.has(part)) clipStandIns.set(part, Object.create(part, { clipPlanes: { value: clipBox.planes } }));
-    return clipStandIns.get(part);
+    if (!partIsOutsideLocalView(localView, part)) return part;
+    if (!hiddenStandIns.has(part)) hiddenStandIns.set(part, Object.create(part, { visible: { value: false } }));
+    return hiddenStandIns.get(part);
   });
 }
 
-// The one view state of the page, read by the controller (picking), the shading parts and the commands.
-const pageState = { localView: null, clipBox: null };
+/** The parts whose edges Wireframe and the wire or bounds display may draw: none of the parts outside the local view. */
+export function partsDrawingEdges(parts, state) {
+  if (!state.localView) return parts;
+  return parts.filter(part => !partIsOutsideLocalView(state.localView, part));
+}
+
+// The one view state of the page, read by the controller (picking), the shading parts and the command.
+const pageState = { localView: null };
 
 export const viewStateOfPage = () => pageState;
 
-/** Sets the local view and the clip box of the page. Pass the fields to change. */
+/** Sets the local view of the page. */
 export function setViewStateOfPage(change) {
   if ('localView' in change) pageState.localView = change.localView;
-  if ('clipBox' in change) pageState.clipBox = change.clipBox;
   return pageState;
 }
 

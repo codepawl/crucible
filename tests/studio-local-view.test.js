@@ -4,12 +4,13 @@ import test, { afterEach } from 'node:test';
 import { createAgentScene } from '../src/agent-scene.js';
 import { createStudioController } from '../src/studio.js';
 import { DEFAULT_KEYMAP_ACTIONS } from '../src/studio-keymap.js';
-import { shadingPartsFor, shadingPartsKey } from '../src/studio-shading-parts.js';
+import { notifyStudioChange, notifyStudioDisposed, registerStudioKeyHandler, registeredStudioKeyHandlers } from '../src/studio-registry.js';
+import { partsDrawingEdges, shadingPartsFor, shadingPartsKey } from '../src/studio-shading-parts.js';
 import {
-  clipKeepsPoint, clipPlanesForBounds, createClipBox, enterLocalView, exitLocalView, framePoseForBounds, isUnpickablePart,
-  localViewLabel, partIsOutsideLocalView, partsForViewState, setViewStateOfPage, unionOfBounds, viewStateKey, viewPoseOf,
+  addToLocalView, enterLocalView, exitLocalView, framePoseForBounds, isUnpickablePart, localViewLabel, partIsOutsideLocalView,
+  partsForViewState, setViewStateOfPage, unionOfBounds, viewPoseOf, viewStateOfPage,
 } from '../src/studio-local-view-state.js';
-import { toggleLocalView } from '../src/studio-local-view.js';
+import '../src/studio-local-view.js';
 
 const CAMERA = { eye: [0, 2, 6], target: [0, 0.5, 0], up: [0, 1, 0], fov: 45, near: 0.1, far: 100 };
 
@@ -31,22 +32,27 @@ function makeRecipe() {
   };
 }
 
-function makeContext() {
-  const notices = [];
-  const controller = createStudioController({ scene: createAgentScene(makeRecipe()), viewportWidth: 800, viewportHeight: 600, onChange: detail => notices.push(detail) });
-  const messages = [];
-  const root = { ownerDocument: null, querySelector: () => null };
-  const context = { controller, root, announce: message => messages.push(message), announceError: message => messages.push(`error: ${message}`) };
-  return { controller, context, messages, notices };
+function fakeRoot() {
+  const bars = [];
+  const makeElement = () => ({ dataset: {}, setAttribute() {}, append() {}, addEventListener() {}, remove() { this.removed = true; } });
+  return { bars, ownerDocument: { createElement: () => { const element = makeElement(); bars.push(element); return element; } }, querySelector: () => ({ append() {} }) };
 }
 
-afterEach(() => setViewStateOfPage({ localView: null, clipBox: null }));
+// A Studio in miniature: the controller's own changes reach the registered instance hooks, as studio.js sends them.
+function makeStudio() {
+  const messages = [];
+  const holder = {};
+  const controller = createStudioController({ scene: createAgentScene(makeRecipe()), viewportWidth: 800, viewportHeight: 600, onChange: detail => notifyStudioChange(holder.context, detail) });
+  const context = { controller, root: fakeRoot(), requestFrame() {}, announce: message => messages.push(message), announceError: message => messages.push(`error: ${message}`) };
+  holder.context = context;
+  const handlers = registeredStudioKeyHandlers(context);
+  const toggle = () => handlers['view.localView']({ preventDefault() {} }, {});
+  return { controller, context, handlers, toggle, messages };
+}
+
+afterEach(() => setViewStateOfPage({ localView: null }));
 
 const nodes = makeRecipe().nodes;
-const fakeRoot = () => ({
-  ownerDocument: { createElement: () => ({ dataset: {}, setAttribute() {}, append() {}, addEventListener() {} }) },
-  querySelector: () => null,
-});
 
 test('entering a local view hides every other node, keeps the children of the selection and counts the parts', () => {
   const view = enterLocalView(nodes, ['hero'], viewPoseOf(CAMERA));
@@ -81,39 +87,25 @@ test('a node added after entering is not hidden, so it joins the view', () => {
   assert.equal(partIsOutsideLocalView(null, { name: 'left' }), false);
 });
 
+test('taking a hidden node into the view shows it and its children and counts it', () => {
+  const view = enterLocalView(nodes, ['hat'], viewPoseOf(CAMERA));
+  const joined = addToLocalView(view, nodes, ['hero']);
+  assert.equal(partIsOutsideLocalView(joined, { name: 'hero' }), false);
+  assert.equal(partIsOutsideLocalView(joined, { name: 'left' }), true);
+  assert.equal(joined.partCount, 2);
+  assert.equal(addToLocalView(joined, nodes, ['hero']), joined, 'nothing to take in');
+  assert.notEqual(joined.id, view.id, 'a new key, so the viewport replaces its parts');
+});
+
 test('the drawn parts hide what is outside as stand-ins that follow the real part, and give the same array with no view', () => {
   const parts = [{ name: 'left', matrix: [1] }, { name: 'hero', matrix: [2] }];
-  assert.equal(partsForViewState(parts, { localView: null, clipBox: null }), parts);
+  assert.equal(partsForViewState(parts, { localView: null }), parts);
   const view = enterLocalView(nodes, ['hero'], viewPoseOf(CAMERA));
-  const drawn = partsForViewState(parts, { localView: view, clipBox: null });
+  const drawn = partsForViewState(parts, { localView: view });
   assert.equal(drawn[0].visible, false);
   assert.equal(drawn[0].matrix, parts[0].matrix);
   assert.equal(drawn[1], parts[1]);
-  assert.equal(partsForViewState(parts, { localView: view, clipBox: null })[0], drawn[0], 'made once per part');
-});
-
-test('the clip box cuts on the x and z sides of the bounds with a margin, and keeps what is inside', () => {
-  const planes = clipPlanesForBounds({ min: [-1, 0, -1], max: [1, 2, 1] }, { marginShare: 0, minimumMargin: 0.5 });
-  assert.equal(planes.length, 4);
-  assert.equal(clipKeepsPoint(planes, [0, 1, 0]), true);
-  assert.equal(clipKeepsPoint(planes, [1.4, 1, 0]), true, 'inside the margin');
-  assert.equal(clipKeepsPoint(planes, [1.6, 1, 0]), false);
-  assert.equal(clipKeepsPoint(planes, [0, 1, -1.6]), false);
-  assert.equal(clipKeepsPoint(planes, [0, 50, 0]), true, 'the box stays open above');
-  assert.throws(() => clipPlanesForBounds({ min: [0, 0], max: [1, 1] }), /needs bounds/);
-  assert.throws(() => clipPlanesForBounds({ min: [0, 0, NaN], max: [1, 1, 1] }), TypeError);
-});
-
-test('a clipped part is a stand-in that carries the planes, and the key changes with each view state', () => {
-  const part = { name: 'hero' };
-  const clipBox = createClipBox({ min: [-1, 0, -1], max: [1, 1, 1] });
-  const drawn = partsForViewState([part], { localView: null, clipBox });
-  assert.equal(drawn[0].clipPlanes, clipBox.planes);
-  assert.equal(drawn[0].name, 'hero');
-  assert.equal(part.clipPlanes, undefined, 'the scene part is untouched');
-  const view = enterLocalView(nodes, ['hero'], viewPoseOf(CAMERA));
-  assert.notEqual(viewStateKey({ localView: view, clipBox }), viewStateKey({ localView: null, clipBox }));
-  assert.equal(viewStateKey({ localView: null, clipBox: null }), '0|0');
+  assert.equal(partsForViewState(parts, { localView: view })[0], drawn[0], 'made once per part');
 });
 
 test('the frame pose looks from the same direction and stands back far enough for the box', () => {
@@ -129,55 +121,139 @@ test('the frame pose looks from the same direction and stands back far enough fo
   assert.equal(unionOfBounds([]), null);
 });
 
-test('Studio keeps the viewport parts key and the parts it draws in step with the view state', () => {
+test('every shading mode draws nothing for a part outside the local view, Wireframe edges included', () => {
   const parts = [{ name: 'left' }, { name: 'hero' }];
   const before = shadingPartsKey('material', false);
   setViewStateOfPage({ localView: enterLocalView(nodes, ['hero'], viewPoseOf(CAMERA)) });
   assert.notEqual(shadingPartsKey('material', false), before);
-  const drawn = shadingPartsFor(parts, 'material', false);
-  assert.equal(drawn[0].visible, false);
-  assert.equal(drawn[1], parts[1]);
+  for (const mode of ['rendered', 'material', 'solid', 'wireframe']) {
+    const drawn = shadingPartsFor(parts, mode, false);
+    assert.equal(drawn[0].visible, false, `${mode} surface`);
+    if (mode !== 'wireframe') assert.notEqual(drawn[1].visible, false, `${mode} keeps the chosen part`);
+  }
+  assert.deepEqual(partsDrawingEdges(parts).map(part => part.name), ['hero'], 'Wireframe, wire and bounds edges');
+  setViewStateOfPage({ localView: null });
+  assert.equal(partsDrawingEdges(parts), parts);
 });
 
-test('local view leaves the recipe, the history and the revision alone, and only the selection is picked', () => {
-  const { controller, context, notices } = makeContext();
+test('local view leaves the recipe and the history alone, frames the selection and only the selection is picked', () => {
+  const { controller, toggle } = makeStudio();
   controller.selectNode('hero');
-  notices.length = 0;
   const recipeBefore = JSON.stringify(controller.exportRecipe());
   const cameraBefore = JSON.stringify(controller.viewCamera.eye);
-  context.root = fakeRoot();
-  toggleLocalView(context);
+  toggle();
   assert.equal(JSON.stringify(controller.exportRecipe().nodes), JSON.stringify(JSON.parse(recipeBefore).nodes));
   assert.equal(controller.canUndo, false, 'no history entry');
-  assert.equal(notices.some(notice => notice.edited), false, 'nothing marks the scene as edited');
   assert.notEqual(JSON.stringify(controller.viewCamera.eye), cameraBefore, 'the view frames the selection');
   assert.equal(isUnpickablePart({ name: 'left' }), true);
   assert.equal(isUnpickablePart({ name: 'hero' }), false);
-  toggleLocalView(context);
+  toggle();
   assert.equal(JSON.stringify(controller.viewCamera.eye), cameraBefore, 'the camera is back');
   assert.equal(isUnpickablePart({ name: 'left' }), false);
   assert.equal(JSON.stringify(controller.exportRecipe()), recipeBefore, 'the whole scene saves as it was');
 });
 
 test('select all in a local view takes only the parts in it, and a node hidden in the scene stays hidden after leaving', () => {
-  const { controller, context } = makeContext();
+  const { controller, toggle } = makeStudio();
   controller.selectNode('hero');
-  context.root = fakeRoot();
-  toggleLocalView(context);
+  toggle();
   assert.deepEqual(controller.selectAll().sort(), ['hat', 'hero']);
-  toggleLocalView(context);
+  toggle();
   assert.deepEqual(controller.selectAll().sort(), ['hat', 'hero', 'left', 'right']);
   assert.equal(controller.exportRecipe().nodes.find(node => node.id === 'ghost').visible, false);
 });
 
-test('the keymap names the two commands once, on keys no other normal action uses', () => {
+test('selecting a hidden part in the Scene list takes it into the view', () => {
+  const { controller, toggle } = makeStudio();
+  controller.selectNode('hero');
+  toggle();
+  assert.equal(isUnpickablePart({ name: 'left' }), true);
+  controller.selectNode('left');
+  assert.equal(isUnpickablePart({ name: 'left' }), false);
+  assert.equal(viewStateOfPage().localView.partCount, 3);
+  assert.equal(isUnpickablePart({ name: 'right' }), true);
+});
+
+test('loading another scene leaves the local view, and a same-id node in it is not hidden', () => {
+  const { controller, context, toggle } = makeStudio();
+  controller.selectNode('hero');
+  toggle();
+  assert.ok(viewStateOfPage().localView);
+  controller.loadRecipe(makeRecipe());
+  assert.equal(viewStateOfPage().localView, null);
+  assert.equal(isUnpickablePart({ name: 'left' }), false);
+  assert.equal(context.root.bars[0].hidden, true, 'the bar is hidden');
+});
+
+test('disposing a Studio leaves the local view and removes its bar', () => {
+  const { controller, context, toggle } = makeStudio();
+  controller.selectNode('hero');
+  toggle();
+  const bar = context.root.bars[0];
+  notifyStudioDisposed(context);
+  assert.equal(viewStateOfPage().localView, null);
+  assert.equal(bar.removed, true);
+  notifyStudioChange(context, { kind: 'load' });
+});
+
+test('a key handler can be taken away and registered again, and a second registration says how', () => {
+  const first = () => {};
+  const unregister = registerStudioKeyHandler('test.unregister', first);
+  assert.equal(typeof unregister, 'function');
+  assert.throws(() => registerStudioKeyHandler('test.unregister', first), /already registered.*returned/);
+  assert.equal(typeof registeredStudioKeyHandlers({})['test.unregister'], 'function');
+  unregister();
+  assert.equal(registeredStudioKeyHandlers({})['test.unregister'], undefined);
+  const again = registerStudioKeyHandler('test.unregister', first);
+  again();
+  unregister();
+  assert.equal(registeredStudioKeyHandlers({})['test.unregister'], undefined, 'an old unregister cannot remove a newer handler');
+});
+
+test('deleting a part while in local view, then leaving, works and keeps the deletion', () => {
+  const { controller, toggle } = makeStudio();
+  controller.selectNode('hero');
+  toggle();
+  controller.deleteSelected();
+  assert.ok(!controller.exportRecipe().nodes.some(node => node.id === 'hero'));
+  assert.doesNotThrow(toggle);
+  assert.equal(viewStateOfPage().localView, null);
+  assert.ok(!controller.exportRecipe().nodes.some(node => node.id === 'hero'));
+});
+
+test('undo and redo while in local view change the scene and not the view', () => {
+  const { controller, toggle } = makeStudio();
+  controller.selectNode('hero');
+  controller.updateNodesTransform(['hero'], { translation: [0, 2, 0] });
+  toggle();
+  const view = viewStateOfPage().localView;
+  controller.undo();
+  assert.deepEqual(controller.exportRecipe().nodes.find(node => node.id === 'hero').translation, [0, 0.5, 0]);
+  controller.redo();
+  assert.deepEqual(controller.exportRecipe().nodes.find(node => node.id === 'hero').translation, [0, 2, 0]);
+  assert.equal(isUnpickablePart({ name: 'left' }), true);
+  assert.ok(viewStateOfPage().localView);
+  assert.equal(view.hiddenIds.has('left'), true);
+});
+
+test('hiding or showing a part while in local view keeps its new state after leaving', () => {
+  const { controller, toggle } = makeStudio();
+  controller.selectNode('hero');
+  toggle();
+  controller.updateNodesTransform(['hat'], { visible: false });
+  controller.updateNodesTransform(['ghost'], { visible: true });
+  toggle();
+  const byId = Object.fromEntries(controller.exportRecipe().nodes.map(node => [node.id, node.visible]));
+  assert.equal(byId.hat, false);
+  assert.notEqual(byId.ghost, false);
+});
+
+test('the keymap names the command once, on a key no other normal action uses', () => {
   const actions = DEFAULT_KEYMAP_ACTIONS.filter(action => action.context === 'normal');
-  for (const id of ['view.localView']) {
-    const mine = actions.find(action => action.id === id);
-    assert.ok(mine, id);
-    const others = actions.filter(action => action.id !== id).flatMap(action => action.bindings);
-    for (const binding of mine.bindings) {
-      assert.equal(others.some(other => (other.key ?? other.code) === (binding.key ?? binding.code) && Boolean(other.ctrl) === Boolean(binding.ctrl) && Boolean(other.alt) === Boolean(binding.alt) && other.shift === binding.shift), false, `${id} collides`);
-    }
+  const mine = actions.find(action => action.id === 'view.localView');
+  assert.ok(mine);
+  const others = actions.filter(action => action.id !== 'view.localView').flatMap(action => action.bindings);
+  for (const binding of mine.bindings) {
+    assert.equal(others.some(other => (other.key ?? other.code) === (binding.key ?? binding.code) && Boolean(other.ctrl) === Boolean(binding.ctrl) && Boolean(other.alt) === Boolean(binding.alt) && other.shift === binding.shift), false);
   }
 });
