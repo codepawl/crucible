@@ -499,6 +499,20 @@ const ENTRIES = {
       toggle('pinBoundary', 'Pin open edges', true),
     ],
   },
+  relax: {
+    title: 'Relax',
+    icon: 'modifierSmooth',
+    group: 'deform',
+    template: { op: 'relax', iterations: 10, strength: 0.5, keepBoundary: true },
+    fields: [integer('iterations', 'Repeat', 1, 100, 10), number('strength', 'Strength', 0, 1, 0.05, 0.5), toggle('keepBoundary', 'Pin open edges', true)],
+  },
+  space_loops: {
+    title: 'Space loops',
+    icon: 'modifierSmooth',
+    group: 'deform',
+    template: { op: 'space_loops' },
+    fields: [],
+  },
   corrective_smooth: {
     title: 'Corrective smooth',
     icon: 'modifierSmooth',
