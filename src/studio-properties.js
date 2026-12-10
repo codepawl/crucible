@@ -7,7 +7,7 @@ import { IES_PROFILE_NAMES, resolveIesProfile } from './light-profile.js';
 import { PHYSICAL_SKY_PRESETS, PHYSICAL_SKY_PRESET_NAMES } from './physical-sky.js';
 import { CLOUD_TYPES } from './sky-clouds.js';
 import { sunAnglesFromClock } from './sun-clock.js';
-import { formatLengthInputValue, lengthFromUnit, lengthToUnit, parseLengthInput } from './studio-units.js';
+import { formatLengthInputValue, lengthFromUnit, lengthToUnit, parseLengthInput, STUDIO_LENGTH_UNIT_LABELS, STUDIO_LENGTH_UNITS } from './studio-units.js';
 
 // The properties of the camera, the sun and the lights that Studio lets a person edit, as one declarative table.
 // Studio draws its property panels from these rows, so a later area (world, effects) adds rows and no panel code.
@@ -784,10 +784,13 @@ function outputRow(field, label, control, extra = {}) {
   return { id: field, label, control, section: 'output', appliesTo: ['output'], write: value => ({ [field]: value }), ...extra };
 }
 
+const UNIT_CHOICES = STUDIO_LENGTH_UNITS.map(unit => ({ value: unit, label: `${STUDIO_LENGTH_UNIT_LABELS[unit]} (${unit})` }));
+
 const OUTPUT_ROWS = [
   outputRow('size', 'Size', 'select', { name: 'Output size', choices: OUTPUT_SIZE_CHOICES, read: output => outputSizeChoice(sceneOutputOf({ output: output.width ? output : null })), write: outputSizeFromChoice }),
   outputRow('width', 'Width', 'number', { name: 'Output width', unit: 'px', min: SCENE_OUTPUT_LIMITS.minimumSide, max: SCENE_OUTPUT_LIMITS.maximumSide, step: 1, read: output => output.width ?? DEFAULT_SCENE_OUTPUT.width }),
   outputRow('height', 'Height', 'number', { name: 'Output height', unit: 'px', min: SCENE_OUTPUT_LIMITS.minimumSide, max: SCENE_OUTPUT_LIMITS.maximumSide, step: 1, read: output => output.height ?? DEFAULT_SCENE_OUTPUT.height }),
+  outputRow('units', 'Scene unit', 'select', { name: 'Scene unit', choices: UNIT_CHOICES, read: output => output.units ?? 'm' }),
   outputRow('fps', 'Frame rate', 'number', { name: 'Output frame rate', unit: 'fps', min: 1, max: SCENE_OUTPUT_LIMITS.maximumFps, step: 1, read: output => output.fps ?? DEFAULT_SCENE_OUTPUT.fps }),
 ];
 

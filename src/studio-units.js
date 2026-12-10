@@ -124,3 +124,8 @@ export function parseLengthInput(raw, defaultUnit = 'm') {
   const resolvedSuffix = Object.hasOwn(LENGTH_UNIT_ALIASES, suffix) ? LENGTH_UNIT_ALIASES[suffix] : null;
   return resolvedSuffix ? lengthFromUnit(numeric, resolvedSuffix) : null;
 }
+
+/** The unit Studio shows lengths in: the scene's own `output.units` when it sets one, else the person's Settings unit. */
+export function sceneLengthUnit(sceneOutput, preferredUnit = 'm') {
+  return Object.hasOwn(METRES_PER_LENGTH_UNIT, sceneOutput?.units) ? sceneOutput.units : resolveLengthUnit(preferredUnit);
+}

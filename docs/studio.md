@@ -94,6 +94,14 @@ The ruler button on the left rail turns on Measure. Pick what to measure from th
 
 Lengths use the scene's working unit (`output.units`, metres when none is set). Escape (with focus in Studio) clears the measurement; Escape again, or choosing another tool, turns Measure off. A left drag with Measure on does not orbit; use the middle button or the wheel.
 
+## Print check
+
+The Print check tab says whether the selected mesh can be printed as it stands. Press Check: the tab lists each failing check with its count and measured value, or shows Ready to print when all pass. It uses the same check as `mesh_inspect` with `print` ([docs/mesh.md](mesh.md#check-a-model-before-you-print-it)): the surface is closed (with the number of open edges), walls are at least the minimum wall thick, no face overhangs more than 45 degrees, and the model fits the bed when you give one. Minimum wall and the bed width, depth and height are typed in the scene unit; leave the bed empty to skip it. The mesh is judged as posed. Choosing a failing row selects the part and flies the viewport to the first triangle the check names; Studio has no highlight for a triangle list outside Edit mode, so the triangle itself is not marked. Changing the selection or editing the mesh clears the list.
+
+## Scene unit
+
+The Scene unit row in the Render tab sets `output.units` (metres, centimetres, millimetres, feet or inches) as one undo step. Size readouts, drag labels, number fields, Measure and the Print check then use it. A scene with no unit uses the unit in Settings.
+
 ## Apply transforms and set the origin
 
 Stretch a cube to a plank and its **Scale** reads 2, 0.5, 3. Ctrl+A (or **Apply…** in the right-click menu) opens the Apply menu: **Location**, **Rotation**, **Scale** or **All transforms**. The object looks the same and the chosen rows read 0, no turn and 1, so a mirror, bevel or array added later works on the real size. **Set origin…** in the same menu moves the point the object turns and scales about: **Origin to geometry** puts it in the middle of the bounds, **Origin to bottom centre** under the object, and, in edit mode with something picked, **Origin to selection** at the middle of the picked vertices. After the move, a turn swings the object about the new point and nothing moves on screen; objects parented to it stay where they are. Each choice is one undo step.
