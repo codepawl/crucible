@@ -1,0 +1,1 @@
+- A scene operator takes back one operation of an earlier batch and keeps the rest, as one undoable revision (#3887)
