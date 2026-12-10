@@ -1,5 +1,9 @@
 // Edit-mode menus of Studio: Delete (X), Merge (M), Separate (P), Symmetrize and the Mesh tools context menu
 // (right-click in the edit-mode viewport or the rail button). Kept separate so studio.js stays focused on layout.
+import { fillCascadeMenu } from './studio-cascade-menu.js';
+import { SELECT_BY_ENTRIES, runSelectEntry, selectEntryAvailability, selectEntryById } from './studio-mesh-select-entries.js';
+
+const SELECT_ICONS = Object.freeze({ vertex: 'meshVertex', edge: 'meshEdge', face: 'meshFace' });
 
 const SYMMETRIZE_DIRECTIONS = Object.freeze([
   Object.freeze({ axis: 'x', keep: 'positive', label: '+X to -X' }),
@@ -21,6 +25,7 @@ export function createMeshMenus({
   separateMeshSelection,
   onStartTool = () => {},
   onTopologyApplied,
+  announce = () => {},
 }) {
   let lastMenuPoint = null;
 
@@ -68,6 +73,45 @@ export function createMeshMenus({
     )),
   );
 
+  // Select by: the cascading menu of Add Modifier, one row per group that opens its rules beside it, with search on top. A rule row
+  // dims, with its reason as the tooltip, when the mode or the selection does not fit.
+  const selectByPopover = createMenuPopover('crucible-studio-pop-mesh-select-by');
+  const groupTitles = [...new Set(SELECT_BY_ENTRIES.map(candidate => candidate.group))];
+  fillCascadeMenu(selectByPopover, {
+    documentReference: selectByPopover.ownerDocument,
+    createMenuItem,
+    searchLabel: 'Search the selection rules',
+    groups: groupTitles.map(title => ({
+      title,
+      icon: 'deselect',
+      entries: SELECT_BY_ENTRIES.filter(candidate => candidate.group === title).map(candidate => ({
+        label: candidate.label,
+        icon: SELECT_ICONS[candidate.modes[0]],
+        dataset: { selectBy: candidate.id },
+        choose: event => chooseSelectEntry(candidate, event),
+      })),
+    })),
+  });
+
+  async function chooseSelectEntry(candidate, event) {
+    const editor = getMeshEditor();
+    if (!editor || event?.currentTarget?.getAttribute?.('aria-disabled') === 'true') return;
+    const outcome = await runSelectEntry(candidate, editor, { extend: Boolean(event?.shiftKey) });
+    announce(outcome.ok ? outcome.message : `${candidate.label}: ${outcome.message}`);
+    if (outcome.ok) onTopologyApplied();
+  }
+
+  function syncSelectByRows() {
+    const editor = getMeshEditor();
+    const state = { active: Boolean(editor?.active), mode: editor?.mode, selectedCount: editor?.selection?.indices.length ?? 0 };
+    for (const row of [...selectByPopover.querySelectorAll('button')].filter(button => button.dataset.selectBy)) {
+      const { enabled, reason } = selectEntryAvailability(selectEntryById(row.dataset.selectBy), state);
+      row.setAttribute('aria-disabled', enabled ? 'false' : 'true');
+      row.title = reason;
+    }
+  }
+  selectByPopover.addEventListener('input', syncSelectByRows);
+
   function syncMergeItems() {
     const editor = getMeshEditor();
     const isAtFirstOrLastAvailable = editor?.mode === 'vertex';
@@ -90,6 +134,7 @@ export function createMeshMenus({
 
   function openSubmenu(popover) {
     syncMergeItems();
+    syncSelectByRows();
     if (lastMenuPoint) {
       openPopoverAt(popover, ...lastMenuPoint);
       return;
@@ -109,6 +154,9 @@ export function createMeshMenus({
 
   const mergeRow = createMenuItem('Merge…', 'mesh.mergeMenu', () => openSubmenu(meshMergePopover), 'meshVertex');
   mergeRow.dataset.groupStart = 'true';
+
+  const selectByRow = createMenuItem('Select by…', '', () => openSubmenu(selectByPopover), 'deselect');
+  selectByRow.dataset.groupStart = 'true';
 
   const meshToolsPopover = createMenuPopover(
     'crucible-studio-pop-mesh-tools',
@@ -137,6 +185,7 @@ export function createMeshMenus({
     mergeRow,
     createMenuItem('Separate…', 'mesh.separate', () => openSubmenu(separatePopover), 'duplicate'),
     createMenuItem('Delete / Dissolve…', 'mesh.deleteMenu', () => openSubmenu(meshDeletePopover), 'remove'),
+    selectByRow,
   );
   meshToolsPopover.addEventListener('beforetoggle', event => {
     if (event.newState === 'closed') {
@@ -144,7 +193,7 @@ export function createMeshMenus({
     }
   });
 
-  const popovers = [separatePopover, meshDeletePopover, meshMergePopover, meshSymmetrizePopover, meshToolsPopover];
+  const popovers = [separatePopover, meshDeletePopover, meshMergePopover, meshSymmetrizePopover, selectByPopover, meshToolsPopover];
   const isOpen = () => popovers.some(popover => {
     try {
       return popover.matches(':popover-open');
@@ -158,6 +207,7 @@ export function createMeshMenus({
     meshDeletePopover,
     meshMergePopover,
     meshSymmetrizePopover,
+    selectByPopover,
     meshToolsPopover,
     popovers,
     openMeshMenu,

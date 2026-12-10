@@ -2,6 +2,7 @@ import { prepareStrokes, expandSymmetryStrokes, normalizeSymmetry, applyStroke }
 import { createMeshData } from './mesh-data.js';
 import { vertexNormals } from './mesh-normals.js';
 import { selectedVertices, withPositions } from './mesh-field-edits.js';
+import { selectFaces } from './mesh-select.js';
 import { MAX_SCULPT_STROKES, MAX_SCULPT_VISITS } from './mesh-operations.js';
 import { isSculptFilterEntry, requireSculptFilters } from './sculpt-filter-hooks.js';
 
@@ -77,7 +78,7 @@ function paintFaceSets(mesh, expanded, select) {
   if (!existing && faceSetStrokes.length === 0) return null;
   const faceSets = existing ? Uint32Array.from(existing) : new Uint32Array(mesh.faceCount);
   if (faceSetStrokes.length === 0) return faceSets;
-  const allowedFaces = select ? selectedVertices(mesh, select) : null;
+  const allowedFaces = select ? selectFaces(mesh, select) : null;
   for (const stroke of faceSetStrokes) {
     const value = stroke.strength > 0 ? Math.max(1, Math.round(stroke.strength)) : 0;
     const radiusSquared = stroke.radius * stroke.radius;
@@ -87,12 +88,11 @@ function paintFaceSets(mesh, expanded, select) {
       let sumX = 0;
       let sumY = 0;
       let sumZ = 0;
-      let anySelected = !allowedFaces;
+      const anySelected = !allowedFaces || allowedFaces[face] === 1;
       let anyVertexInRadius = false;
       const cornerCount = end - start;
       for (let corner = start; corner < end; corner++) {
         const vertex = mesh.cornerVertices[corner];
-        if (allowedFaces?.[vertex]) anySelected = true;
         const base = vertex * 3;
         const pointX = mesh.positions[base];
         const pointY = mesh.positions[base + 1];

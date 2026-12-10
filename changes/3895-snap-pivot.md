@@ -1,0 +1,1 @@
+- Studio snaps a move to the middle of an edge or the middle of a whole flat face, and `snap-targets` finds the nearest vertex, edge, face or grid point for a point or a pointer ray and computes pivots for a selection (#3895)

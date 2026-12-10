@@ -3,7 +3,8 @@ import { mat4, quat, vec3 } from 'gl-matrix';
 import { createSceneBoundsCache, measureSceneBounds } from './studio-scene-bounds.js';
 import { cameraFieldOfView } from './camera.js';
 import { createAgentScene } from './agent-scene.js';
-import { createSceneQuery, isUnselectablePart } from './scene-query.js';
+import { createSceneQuery } from './scene-query.js';
+import { createViewState, isUnpickablePart, nodeIsOutsideLocalView, partIsOutsideLocalView } from './studio-local-view-state.js';
 import { cameraMatrices, convexHull, projectPointWithMatrix } from './studio-view-projection.js';
 import { WORLD_BASIS, axisInNodeFrame, planeNormalForAxis, rayAxisParameter, rayPlaneIntersection, signedAngleAround, worldBasisOf } from './studio-gizmo-geometry.js';
 import { authoredNodePose, deleteNodeKeysFromTracks, motionWithPoseKeys, moveNodeKeysInTracks, nodeKeyTimesIn, nodeTracksOf, sameVector, sampledNodePose, validatedKeyTime } from './studio-node-poses.js';
@@ -20,7 +21,7 @@ import {
   resolvePointerSnapDelta,
   sampleVertices,
   snapDegrees,
-  snapIsActive,
+  snapIsActive, usesOwnPoints,
   snapScaleFactor,
   snapToStep,
 } from './studio-snapping.js';
@@ -48,7 +49,6 @@ import { KEYFRAME_TIME_TOLERANCE, POSE_PROPERTIES, createPropertyKeyActions, ups
 import { createOrbitPivot } from './studio-orbit-pivot.js';
 import { axisViewCamera, axisViewHolds, axisViewLabel, enterAxisView } from './studio-axis-view.js';
 import { frameFitFor, frameGuideRect } from './studio-frame-guide.js';
-
 const AXIS_NAMES = Object.freeze(['x', 'y', 'z']);
 // The furthest a typed move may go in metres: the coordinate limit the recipe keeps for positions.
 const MAX_TYPED_TRAVEL = 1e6;
@@ -97,9 +97,7 @@ const FRAME_MARGIN = 1.15;
 const FRAME_MINIMUM_RADIUS = 0.25;
 const MAXIMUM_ELEVATION = 1.53;
 const DEGREE_PRECISION = 100;
-
 const SCENE_LIGHT_FIELDS = Object.freeze({ point: 'pointLights', spot: 'spotLights', area: 'areaLights' });
-
 function assertPositiveFinite(value, label) {
   if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
     throw new RangeError(`${label} must be a positive finite number, got ${JSON.stringify(value)}.`);
@@ -387,6 +385,7 @@ export function createStudioController({
   // active id, so everything that acts on one object acts on the active one. Every write goes through commitNodeSelection.
   let selectedNodeId = null;
   let selectedNodeIds = [];
+  const viewState = createViewState();
   let selectionVersion = 0;
   const firstNodeId = currentScene.exportRecipe().nodes.find(node => node.geometry !== undefined)?.id
     ?? currentScene.exportRecipe().nodes[0]?.id
@@ -944,7 +943,7 @@ export function createStudioController({
 
   // Ids a person can select with a click or a key: hidden nodes stay out of Select all and Invert.
   function selectableNodeIds(recipe) {
-    return recipe.nodes.filter(node => node.visible !== false && node.properties?.selectable !== false).map(node => node.id);
+    return recipe.nodes.filter(node => node.visible !== false && node.properties?.selectable !== false && !nodeIsOutsideLocalView(viewState.localView, node.id)).map(node => node.id);
   }
 
   /**
@@ -1110,7 +1109,7 @@ export function createStudioController({
       throw new RangeError(`Unknown selection mode "${String(mode)}". Use one of ${SELECTION_MODES.join(', ')}.`);
     }
     const ray = screenRay(pixelX, pixelY);
-    const hit = (through ?? ((query, pixelRay) => query.raycast({ ...pixelRay, ignorePart: isUnselectablePart })))(ensureQuery(), ray, pixelX, pixelY);
+    const hit = (through ?? ((query, pixelRay) => query.raycast({ ...pixelRay, ignorePart: part => isUnpickablePart(part, viewState) })))(ensureQuery(), ray, pixelX, pixelY);
     if (!hit) {
       if (mode === 'replace') {
         commitNodeSelection([], null);
@@ -1143,7 +1142,7 @@ export function createStudioController({
     const query = ensureQuery();
     const recipe = currentScene.exportRecipe();
     return pixels.map(([pixelX, pixelY]) => {
-      const hit = query.raycast({ ...screenRay(pixelX, pixelY), ...(pickable ? { ignorePart: isUnselectablePart } : {}) });
+      const hit = query.raycast({ ...screenRay(pixelX, pixelY), ...(pickable ? { ignorePart: part => isUnpickablePart(part, viewState) } : {}) });
       if (!hit) return null;
       return { id: resolveRecipeNodeId(hit.id, recipe) ?? hit.id, partId: hit.id, point: Array.from(hit.point), normal: Array.from(hit.normal) };
     });
@@ -1461,7 +1460,7 @@ export function createStudioController({
     const snapQuery = createSceneQuery(supportParts);
     let hit = null;
     try {
-      hit = snapQuery.raycast(ray);
+      hit = snapQuery.raycast({ ...ray, ignorePart: part => partIsOutsideLocalView(viewState.localView, part) });
     } finally {
       snapQuery.dispose();
     }
@@ -1556,7 +1555,7 @@ export function createStudioController({
     const toolMode = dragTool;
     const selectionIds = descendantIdsOfMany(recipe.nodes, selectedNodeIds);
     const ownParts = currentScene.parts.filter(part => ownsPart(descendantIdsOf(recipe.nodes, selectedNodeId), part));
-    const sampledOwnPoints = !elementSession && (snapTarget === 'vertex' || snapTarget === 'edge') && toolMode === 'translate' ? sampleVertices(ownParts, OWN_VERTEX_LIMIT) : [];
+    const sampledOwnPoints = !elementSession && usesOwnPoints(snapTarget) && toolMode === 'translate' ? sampleVertices(ownParts, OWN_VERTEX_LIMIT) : [];
     // An animated node shows its sampled pose, not its authored one, so with auto-key on the drag starts from what is shown.
     const authoredPose = authoredNodePose(node);
     const startPose = autoKey ? sampledNodePose(recipe, node, motionTime) : authoredPose;
@@ -1690,12 +1689,12 @@ export function createStudioController({
   // The world move that snapping a free move onto a vertex or a surface makes of it, or null when nothing is in reach: the
   // move is then left free. `freeWorldDelta` is the free move from where the drag began.
   function snappedWorldDelta(target, pixelX, pixelY, freeWorldDelta) {
-    if (dragState.elementDrag || target === 'vertex' || target === 'edge') {
+    if (dragState.elementDrag || usesOwnPoints(target)) {
       const editSources = dragState.elementDrag ? (elementSession?.snapSources?.() ?? null) : null;
       const excludedIds = dragState.elementDrag ? new Set([dragState.nodeId]) : dragState.selectionIds;
       const otherParts = currentScene.parts.filter(part => !ownsPart(excludedIds, part));
       const ownPart = editSources
-        ? (target === 'vertex' ? editSources.unmovedVertexPart : (target === 'edge' ? editSources.unmovedEdgePart : editSources.unmovedFacePart))
+        ? (target === 'vertex' ? editSources.unmovedVertexPart : (target.startsWith('edge') ? editSources.unmovedEdgePart : editSources.unmovedFacePart))
         : null;
       const candidateParts = ownPart ? [...otherParts, ownPart] : otherParts;
       const resolved = resolvePointerSnapDelta({
@@ -3069,6 +3068,7 @@ export function createStudioController({
     lookThroughSceneCamera,
     get selectedNodeId() { return selectedNodeId; },
     get selectedNodeIds() { return [...selectedNodeIds]; },
+    viewState,
     selectNodes,
     selectAll,
     invertSelection,

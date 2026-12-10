@@ -9,6 +9,7 @@ export const STUDIO_ICON_PATHS = Object.freeze({
   redo: 'M16 5l5 5-5 5M21 10H10a5.5 5.5 0 0 0 0 11h3',
   add: 'M12 5v14M5 12h14',
   edit: 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4',
+  pen: 'M12 19l7-7-3-3-7 7zM9 16l-5 4 4-5M16 9l2-2a1.5 1.5 0 0 0-2-2l-2 2',
   measure: 'M3 15L15 3l6 6L9 21zM7.5 13.5l2 2M10.5 10.5l2 2M13.5 7.5l2 2',
   note: 'M5 17l9.5-9.5 3 3L8 20H5zM12.5 9.5l3 3M3 21h3M14 21c2-1.5 3.5-1.5 5 0',
   close: 'M6 6l12 12M18 6L6 18',

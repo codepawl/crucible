@@ -52,7 +52,7 @@ import { leadWithActionIcon, STUDIO_ACTION_ICONS, STUDIO_BRAND_ICON_NAMES, STUDI
 import { createPropertyLine, createPropertyPanel, createSwitchLine } from './studio-property-panel.js';
 import './studio-features.js';
 import { STUDIO_IMPORT_ACCEPT, attachShellCommandBridge, buildGeneratorAddMenuGroups, createBakeJobStarter, createViewportMarkTools, exportStudioImage, exportStudioModel, importStudioFiles, mountMaterialPbrPanel, mountStudioCoreExtras, createMeshOverlays } from './studio-features-wiring.js';
-import { registeredStudioMenuEntries, registeredStudioStyles, registeredStudioTabIds, registeredStudioTabs, registeredStudioWorkspaces } from './studio-registry.js';
+import { notifyStudioChange, notifyStudioDisposed, registeredStudioKeyHandlers, registeredStudioMenuEntries, registeredStudioStyles, registeredStudioTabIds, registeredStudioTabs, registeredStudioWorkspaces } from './studio-registry.js';
 import { createShapeAndSizeSettings } from './studio-size-fields.js';
 import { MIXED_PROPERTY_LABEL, MIXED_SELECT_VALUE, summarizeNodeSelection, syncObjectAndMaterialPanels } from './studio-multi-edit.js';
 import { createTimelinePanel } from './studio-timeline-panel.js';
@@ -77,7 +77,7 @@ import { createViewportBars } from './studio-viewport-bars.js';
 import { createViewChips } from './studio-view-chips.js';
 import { reclampBars } from './studio-movable-bar.js';
 import { applyViewportLook } from './studio-workspace-viewport.js';
-import { createSelectedPartsReader, createThroughPicker, shadingPartsFor, seeThroughWorksIn, shadingPartsKey } from './studio-shading-parts.js';
+import { createSelectedPartsReader, createThroughPicker, partsDrawingEdges, shadingPartsFor, seeThroughWorksIn, shadingPartsKey } from './studio-shading-parts.js';
 import { CONTEXT_LOST_MESSAGE, createPausedPictureNotice, describeFrameFailure, frameFailureReason, watchContextLoss } from './studio-context-loss.js';
 import { holdAgentEditToLocks } from './studio-agent-locks.js';
 import { assertAgentName, createAgentPresence, DEFAULT_AGENT_NAME, describeAgentEdit, diffRecipeNodes } from './studio-agent-presence.js';
@@ -1423,7 +1423,7 @@ export function createStudio(container, {
     controller,
     announce: (message, target, kind, options) => announce(message, target, kind, options),
     announceError: message => announceError(message),
-    root,
+    root, requestFrame: () => requestFrame(),
     agentPanel,
     selectInspectorTab: tab => selectInspectorTab(tab),
   };
@@ -1533,10 +1533,8 @@ export function createStudio(container, {
     getMeshEditor: () => meshEditor,
     separateMeshSelection: () => separateMeshSelection(),
     onStartTool: kind => startFaceTool(kind),
-    onTopologyApplied: () => {
-      syncUi();
-      requestFrame();
-    },
+    announce,
+    onTopologyApplied: () => { syncUi(); requestFrame(); },
   });
   // No menu while an object is in hand: a Ctrl press on a Mac is a right click, and it would open this over the move.
   function openObjectMenu(clientX, clientY) {
@@ -2023,7 +2021,7 @@ export function createStudio(container, {
   }));
   toolButtons.forEach(button => {
     button.addEventListener('click', () => {
-      [noteTool, measureTool].forEach(tool => tool?.setActive(false));
+      [noteTool, measureTool, penTool].forEach(tool => tool?.setActive(false));
       if (meshEditor?.active) {
         if (button.dataset.tool === 'rotate' || button.dataset.tool === 'scale') {
           startFaceTool(button.dataset.tool);
@@ -2144,9 +2142,9 @@ export function createStudio(container, {
   });
 
   const toolGroup = createElement(documentReference, 'div', { className: 'crucible-studio-group', attributes: { role: 'group', 'aria-label': 'Transform tool' } }, ...toolButtons);
-  const showToolPressed = () => toolButtons.forEach(button => button.setAttribute('aria-pressed', button.dataset.tool === controller.tool && !noteTool?.isActive() && !measureTool?.isActive() ? 'true' : 'false'));
-  const { noteTool, measureTool } = createViewportMarkTools({ host: globalThis.crucibleShell?.agentContext, controller, documentReference, createElement, createIcon, createIconButton, root, viewportElement, localCoordinates, announce, onActiveChange: showToolPressed });
-  for (const markTool of [noteTool, measureTool]) if (markTool) toolGroup.append(markTool.button);
+  const showToolPressed = () => toolButtons.forEach(button => button.setAttribute('aria-pressed', button.dataset.tool === controller.tool && !noteTool?.isActive() && !measureTool?.isActive() && !penTool?.isActive() ? 'true' : 'false'));
+  const { noteTool, measureTool, penTool } = createViewportMarkTools({ host: globalThis.crucibleShell?.agentContext, controller, documentReference, createElement, createIcon, createIconButton, root, viewportElement, localCoordinates, announce, onActiveChange: showToolPressed });
+  for (const markTool of [noteTool, measureTool, penTool]) if (markTool) toolGroup.append(markTool.button);
   const toolbarElement = createElement(
     documentReference,
     'div',
@@ -2166,7 +2164,7 @@ export function createStudio(container, {
     lastKeyOf: actionId => lastKeyLabel(keymap, actionId),
     toolActions: TOOL_ACTION_BY_TOOL, meshModes: MESH_MODES,
   });
-  wireRovingFocusFallback(toolbarElement, [...toolButtons, ...[noteTool, measureTool].filter(Boolean).map(markTool => markTool.button), addMenuButton, undoButton, redoButton, gridButton, frameGuideButton, seeThroughButton, panelToggles.leftButton, toggleDocksButton], { vertical: true });
+  wireRovingFocusFallback(toolbarElement, [...toolButtons, ...[noteTool, measureTool, penTool].filter(Boolean).map(markTool => markTool.button), addMenuButton, undoButton, redoButton, gridButton, frameGuideButton, seeThroughButton, panelToggles.leftButton, toggleDocksButton], { vertical: true });
 
   const { viewPresetButtons, projectionPillButton, viewCubeElement } = createViewChips({ documentReference, createElement, controller, announce, onPickView: preset => flyToView(preset) });
 
@@ -3767,12 +3765,12 @@ export function createStudio(container, {
   }
 
   const shownShading = () => (drawingTheShot() ? 'rendered' : viewportShading.currentMode());
-  const throughPicker = createThroughPicker();
+  const throughPicker = createThroughPicker(controller.viewState);
   const readSelectedParts = createSelectedPartsReader();
   // The grid is drawn with the scene so objects hide it, but it is never part of the scene: not picked, saved or exported.
   function partsToDraw() {
     const editedParts = meshEditor?.active ? meshEditor.partsToDraw(controller.scene.parts) : controller.scene.parts;
-    const sceneParts = shadingPartsFor(editedParts, shownShading(), seeThrough);
+    const sceneParts = shadingPartsFor(editedParts, shownShading(), seeThrough, controller.viewState);
     if (!gridVisible || drawingTheShot()) {
       return sceneParts;
     }
@@ -3814,7 +3812,7 @@ export function createStudio(container, {
   }
 
   function syncRendererParts(activeRenderer) {
-    const topology = `${controller.scene.topologyRevision}|${gridVisible && !drawingTheShot()}|${meshEditor?.active ? meshEditor.viewKey : ''}|${shadingPartsKey(shownShading(), seeThrough)}`;
+    const topology = `${controller.scene.topologyRevision}|${gridVisible && !drawingTheShot()}|${meshEditor?.active ? meshEditor.viewKey : ''}|${shadingPartsKey(shownShading(), seeThrough, controller.viewState)}`;
     const revisionKey = `${controller.motionTime}|${controller.scene.motionTime}`;
     const parts = partsToDraw();
     const floor = floorForViewport(activeRenderer.groundPart, controller.viewCamera, gridVisible && !drawingTheShot(), shownShading() !== 'rendered');
@@ -3837,7 +3835,6 @@ export function createStudio(container, {
       throw error;
     }
   }
-
   // Only the part sync runs while the context is preparing: it rolls back when a program is not ready, and a frame half drawn would not.
   function syncPartsWithoutStall(activeRenderer) {
     const context = activeRenderer.context;
@@ -3905,7 +3902,7 @@ export function createStudio(container, {
       exposure: effects.exposure,
       time: controller.motionTime,
       lines: environment.lines,
-    }), support => support.drawSceneEdges(activeRenderer, controller.scene.parts, readSelectedParts(controller.scene, controller.selectedNodeIds)));
+    }), support => support.drawSceneEdges(activeRenderer, partsDrawingEdges(controller.scene.parts, controller.viewState), readSelectedParts(controller.scene, controller.selectedNodeIds)));
   }
 
   // A pass that fails to compile is refused and the frame is drawn again without it, so one bad pass never pauses the picture.
@@ -5711,9 +5708,9 @@ export function createStudio(container, {
   // otherwise use itself (save, open, copy, undo and so on).
   const keyHandlers = {
     'tool.select': () => controller.setTool('select'),
-    // Tab is also how the keyboard moves between controls, so Shift+Tab snaps only from the page or the canvas.
-    // With the canvas focused, the keys go to the area under the pointer: Shift+Tab with the pointer elsewhere
-    // is the browser's way back out of the canvas.
+    'tool.pen': () => penTool?.setActive(!penTool.isActive()),
+    // Tab also moves between controls, so Shift+Tab snaps only from the page or the canvas, and with the canvas focused the keys
+    // go to the area under the pointer: Shift+Tab with the pointer elsewhere is the browser's way back out of the canvas.
     'snap.toggle': event => {
       const canvasHasFocus = event.target === canvas;
       if (event.key === 'Tab' && (canvasHasFocus ? viewportPointer === null : !tabBelongsToViewport(event.target))) return;
@@ -5822,9 +5819,8 @@ export function createStudio(container, {
       resetSelectionTransform(part);
     };
   }
-  for (const [actionId, viewPreset] of Object.entries(VIEW_PRESET_BY_ACTION)) {
-    keyHandlers[actionId] = () => flyToView(viewPreset);
-  }
+  Object.assign(keyHandlers, registeredStudioKeyHandlers(menuContext));
+  for (const [actionId, viewPreset] of Object.entries(VIEW_PRESET_BY_ACTION)) keyHandlers[actionId] = () => flyToView(viewPreset);
 
   function anyDialogIsOpen() {
     return recipeDialog.open || shortcutsDialog.open || settingsDialog.open || setup.dialog.open || Boolean(newSceneDialogs?.dialogs.some(dialog => dialog.open));
@@ -6019,6 +6015,7 @@ export function createStudio(container, {
   }
 
   handleChange = detail => {
+    notifyStudioChange(menuContext, detail);
     bakeMark.show(controller.bakePending);
     if (detail.kind === 'tool') measureTool?.setActive(false);
     agentContext.syncSelection();
@@ -6200,7 +6197,7 @@ export function createStudio(container, {
       clearTimeout(statusExitTimer);
       clearTimeout(awaitedProgramTimer);
       agentPresence.dispose();
-      [agentPanel, measureTool].forEach(panel => panel?.dispose());
+      [agentPanel, measureTool, penTool].forEach(panel => panel?.dispose());
       stopWatchingDockCards();
       tooltip.dispose();
       settings.dispose();
@@ -6224,6 +6221,7 @@ export function createStudio(container, {
       mouseInput.dispose();
       viewportHover.dispose();
       meshOverlays.dispose();
+      notifyStudioDisposed(menuContext);
       documentReference.removeEventListener('pointerdown', onPointerInput, true);
       documentReference.removeEventListener('visibilitychange', onVisibilityChange);
       documentReference.removeEventListener('visibilitychange', flushDraftWhenHidden);

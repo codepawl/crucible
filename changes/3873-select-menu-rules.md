@@ -1,0 +1,1 @@
+- Studio mesh edit mode selects by rule from Mesh tools, Select by…: problems, direction, sharp edges, similar, loops, rings, linked, every Nth, random and mirror (#3873)
