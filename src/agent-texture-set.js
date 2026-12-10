@@ -93,6 +93,8 @@ function applyBakeFrom(value, result) {
   const requested = given.maps ?? ['normal'];
   const named = Array.isArray(requested) && requested.length > 0 && requested.every(name => BAKE_FROM_LIMITS.maps.includes(name));
   if (!named) throw invalidField('bakeFrom.maps', requested, `a non-empty list of ${BAKE_FROM_LIMITS.maps.join(', ')}, such as ["normal", "ao"]`, TypeError);
+  const duplicate = requested.find((name, position) => requested.indexOf(name) !== position);
+  if (duplicate) throw invalidField('bakeFrom.maps', requested, `each map name once; ${duplicate} is listed twice, so remove the repeat`, TypeError);
   const maps = BAKE_FROM_LIMITS.maps.filter(name => requested.includes(name));
   const resolution = given.resolution ?? BAKE_FROM_LIMITS.defaultResolution;
   const [lowest, highest] = BAKE_FROM_LIMITS.resolution;

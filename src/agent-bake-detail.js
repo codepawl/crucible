@@ -7,6 +7,7 @@ import { descriptorOf } from './agent-texture-set.js';
 // Both meshes are read in their own object space, so a low copy of the high mesh (a retopo result) lines up with it.
 
 const FLAT_NORMAL_BYTE = 128;
+const DETAIL_FOUND_SHARE = 0.9;
 
 const bakesByLowGeometry = new WeakMap();
 const viewsByLowGeometry = new WeakMap();
@@ -45,13 +46,33 @@ function isFlatNormalMap(map) {
   return true;
 }
 
+// The bake counts the share of rays that hit (0 on an open texel); the renderer and glTF read occlusion as 1 = unoccluded.
+function unoccludedShare(map) {
+  const data = new Uint8ClampedArray(map.data.length);
+  for (let offset = 0; offset < data.length; offset += 4) {
+    for (let channel = 0; channel < 3; channel++) data[offset + channel] = 255 - map.data[offset + channel];
+    data[offset + 3] = map.data[offset + 3];
+  }
+  return Object.freeze({ width: map.width, height: map.height, data });
+}
+
 function bakeOnce(low, high, bakeFrom) {
   const started = performance.now();
   const maps = bakeHighToLowMaps(low, high, { maps: bakeFrom.maps, resolution: bakeFrom.resolution, cage: bakeFrom.cage });
-  if (maps.hitTexels === 0 || (maps.normal && isFlatNormalMap(maps.normal))) {
+  if (maps.hitTexels === 0) {
     throw new Error(`The bake from ${bakeFrom.geometry} found no detail: the detailed mesh is out of reach of the low mesh. Move the two meshes so they overlap, raise bakeFrom.cage, or pick the right geometry, then bake again.`);
   }
-  return Object.freeze({ ...maps, milliseconds: Math.round(performance.now() - started) });
+  if (maps.normal && isFlatNormalMap(maps.normal)) {
+    throw new Error(`The bake from ${bakeFrom.geometry} found nothing to bake: its shape matches the low mesh, so every normal stays flat. Use a high mesh with more detail than the low one.`);
+  }
+  const baked = { ...maps, milliseconds: Math.round(performance.now() - started) };
+  if (baked.ao) baked.ao = unoccludedShare(baked.ao);
+  return Object.freeze(baked);
+}
+
+function detailNote(maps, from) {
+  if (maps.hitTexels >= maps.coveredTexels * DETAIL_FOUND_SHARE) return undefined;
+  return `Only ${maps.hitTexels} of ${maps.coveredTexels} covered texels found detail on ${from}: the rest sit out of reach of the low mesh and stay flat. Raise bakeFrom.cage or line the two meshes up.`;
 }
 
 /** The maps of `bakeFrom` for one low geometry, baked once per pair of geometries and options so a rebuild reuses them. */
@@ -77,6 +98,9 @@ function definePassThrough(output, material) {
 export function bakedDetailView(material, low, nodeId, geometries) {
   const { bakeFrom } = material;
   requireUvs(low, nodeId);
+  if (geometries.get(bakeFrom.geometry) === low) {
+    throw invalidField('bakeFrom.geometry', bakeFrom.geometry, `the id of a different, more detailed geometry: node ${nodeId} already draws ${bakeFrom.geometry}, so the bake would read the mesh it bakes onto`);
+  }
   const maps = bakedDetailMaps(bakeFrom, low, highGeometryOf(bakeFrom, geometries));
   const views = innerMap(viewsByLowGeometry, low, () => new WeakMap());
   const remembered = views.get(material);
@@ -91,7 +115,8 @@ export function bakedDetailView(material, low, nodeId, geometries) {
   for (const [field, descriptor] of Object.entries(descriptors)) {
     if (descriptor) Object.defineProperty(output, field, { enumerable: true, configurable: true, value: descriptor });
   }
-  const report = Object.freeze({ from: bakeFrom.geometry, maps: bakeFrom.maps, resolution: bakeFrom.resolution, hitTexels: maps.hitTexels, milliseconds: maps.milliseconds });
+  const note = detailNote(maps, bakeFrom.geometry);
+  const report = Object.freeze({ from: bakeFrom.geometry, maps: bakeFrom.maps, resolution: bakeFrom.resolution, hitTexels: maps.hitTexels, coveredTexels: maps.coveredTexels, milliseconds: maps.milliseconds, ...(note ? { note } : {}) });
   Object.defineProperty(output, 'bakedDetail', { enumerable: true, configurable: true, value: report });
   const view = Object.freeze(output);
   views.set(material, { maps, view });

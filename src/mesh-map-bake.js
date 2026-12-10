@@ -485,7 +485,8 @@ function traceHighToLow(geometry, highMesh, options) {
     index.dispose();
   }
   padWrittenTexels(data, surface.triangleOf, resolution);
-  return { resolution, highCorners, lowTriangleOf: surface.triangleOf, hitOf, hitPoints, hitNormals, normal: Object.freeze({ width: resolution, height: resolution, data }) };
+  const coveredTexels = surface.triangleOf.reduce((count, triangle) => count + (triangle >= 0 ? 1 : 0), 0);
+  return { resolution, coveredTexels, highCorners, lowTriangleOf: surface.triangleOf, hitOf, hitPoints, hitNormals, normal: Object.freeze({ width: resolution, height: resolution, data }) };
 }
 
 /**
@@ -513,7 +514,7 @@ export function bakeHighToLowMaps(geometry, highMesh, options = {}) {
   const settings = checkedSettings({ ...options, resolution: options.resolution ?? 512 });
   const trace = traceHighToLow(geometry, highMesh, options);
   const hitTexels = trace.hitOf.reduce((count, texel) => count + (texel >= 0 ? 1 : 0), 0);
-  const result = { hitTexels };
+  const result = { hitTexels, coveredTexels: trace.coveredTexels };
   if (requested.includes('normal')) result.normal = trace.normal;
   if (hitTexels === 0) return result;
   const surface = { geometry: highMesh, corners: trace.highCorners, triangleOf: trace.hitOf, spacingGroupOf: trace.lowTriangleOf, points: trace.hitPoints };

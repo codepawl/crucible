@@ -72,3 +72,48 @@ test('a high sphere of the low sphere\'s own shape bakes to a map within a few l
   }
   assert.ok(worst <= 24, `worst texel is ${worst} levels from flat blue`);
 });
+
+function planeRecipe(bakeFrom, highStack = [], lowGeometry = { type: 'grid', segments: 1 }) {
+  return {
+    format: 'crucible.scene', schemaVersion: 1,
+    geometries: [{ id: 'high', type: 'mesh', base: { type: 'grid', segments: 32 }, stack: highStack }, { id: 'low', ...lowGeometry }],
+    materials: [{ id: 'plain', color: [0.6, 0.6, 0.6] }, { id: 'baked', color: [0.6, 0.6, 0.6], bakeFrom }],
+    nodes: [{ id: 'high', geometry: 'high', material: 'plain' }, { id: 'low', geometry: 'low', material: 'baked' }],
+  };
+}
+
+const lowMaterial = recipe => createAgentScene(recipe).parts.find(candidate => candidate.name === 'low').material;
+
+function redOf(map) {
+  const values = [];
+  for (let offset = 0; offset < map.data.length; offset += 4) values.push(map.data[offset]);
+  return values;
+}
+
+test('the baked occlusion map is white on an open plane and darker at the bottom of a groove', () => {
+  const bakeFrom = { geometry: 'high', maps: ['ao'], resolution: 32 };
+  const open = redOf(lowMaterial(planeRecipe(bakeFrom)).occlusionMap.image);
+  assert.ok(Math.min(...open) >= 250, `an open plane reads ${Math.min(...open)} at its darkest, where 255 is unoccluded`);
+  const groove = [{ op: 'wave', height: -0.3, width: 0.08, narrowness: 5, cyclic: false, axes: 'x', start: [0, 0] }];
+  const grooved = redOf(lowMaterial(planeRecipe(bakeFrom, groove)).occlusionMap.image);
+  assert.ok(Math.min(...grooved) < 230, `the groove reads ${Math.min(...grooved)} at its darkest: the map is not darker inside it`);
+});
+
+test('a bake that reaches under 90 percent of the covered texels says how many found detail', () => {
+  const bump = [{ op: 'wave', height: 0.2, width: 0.2, narrowness: 5, cyclic: false, axes: 'xy', start: [0, 0] }];
+  const material = lowMaterial(planeRecipe({ geometry: 'high', resolution: 32, cage: 0.0001 }, bump));
+  assert.match(material.bakedDetail.note ?? '', /Only \d+ of \d+ covered texels found detail/);
+  assert.equal(lowMaterial(planeRecipe({ geometry: 'high', resolution: 32 }, bump)).bakedDetail.note, undefined);
+});
+
+test('baking from the geometry the node draws names that', () => {
+  assert.throws(() => createAgentScene(planeRecipe({ geometry: 'low', resolution: 16 })), /already draws low/);
+});
+
+test('a map named twice is refused', () => {
+  assert.throws(() => createAgentScene(planeRecipe({ geometry: 'high', maps: ['normal', 'normal'], resolution: 16 })), /listed twice/);
+});
+
+test('a high mesh of the low mesh\'s own shape says the shapes match', () => {
+  assert.throws(() => createAgentScene(planeRecipe({ geometry: 'high', resolution: 16 })), /its shape matches the low mesh/);
+});
