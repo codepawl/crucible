@@ -4680,7 +4680,7 @@ export function createStudio(container, {
   function syncExportFacts() {
     const scene = controller.scene;
     const output = sceneOutputOf({ output: scene.output });
-    exportPanel.followSceneUnit(preferences.lengthUnit);
+    exportPanel.followSceneOutput(output);
     exportPanel.showFacts('image', [{ frame: [output.width, output.height] }, { text: `${output.width} × ${output.height}` }]);
     const sceneKey = currentSceneKey();
     if (exportFactsSceneKey === sceneKey) return;

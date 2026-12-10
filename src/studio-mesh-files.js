@@ -6,7 +6,7 @@ import { parseObj, parsePly, parseStl } from './import-mesh.js';
 import { formatLengthInputValue } from './studio-units.js';
 
 /** The units the import step offers, and the one the library reads when none is given. */
-export const MESH_IMPORT_UNITS = Object.freeze(['mm', 'cm', 'm', 'in']);
+export const MESH_IMPORT_UNITS = Object.freeze(['mm', 'cm', 'm', 'ft', 'in']);
 export const DEFAULT_MESH_IMPORT_UNIT = 'm';
 export const MESH_IMPORT_UP_AXES = Object.freeze(['y', 'z']);
 export const DEFAULT_MESH_IMPORT_UP = 'y';

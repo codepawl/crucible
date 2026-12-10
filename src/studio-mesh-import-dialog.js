@@ -88,12 +88,24 @@ export function createMeshImportDialog({ documentReference, host }) {
   cancelButton.addEventListener('click', () => dialog.close('cancel'));
   importButton.addEventListener('click', () => dialog.close('import'));
 
-  // A second call while the step is open gets the same answer, so no promise is left that never settles.
-  let pending = null;
+  // One question at a time: asking again while one is open answers the open one as cancelled, so no promise is left that never settles.
+  let settleOpen = null;
+
+  function settle(answer) {
+    const settleNow = settleOpen;
+    settleOpen = null;
+    settleNow?.(answer);
+  }
+
+  // Escape fires cancel, and some browsers never follow it with close, so both settle the question.
+  dialog.addEventListener('cancel', () => settle(null));
+  dialog.addEventListener('close', () => settle(dialog.returnValue === 'import' ? { unit: unitRow.select.value, up: upRow.select.value } : null));
 
   /** `{ fileName, format, bytes, name, lengthUnit, initial? }`: the file, its kind, its bytes, the node name, the scene's length unit and the size already read on the defaults. */
   function ask(nextRequest) {
-    pending ??= new Promise(resolve => {
+    settle(null);
+    return new Promise(resolve => {
+      settleOpen = resolve;
       request = nextRequest;
       measuredByChoice = new Map(nextRequest.initial ? [[`${DEFAULT_MESH_IMPORT_UNIT}|${DEFAULT_MESH_IMPORT_UP}`, nextRequest.initial]] : []);
       fileLine.textContent = `${nextRequest.fileName} (${nextRequest.format.toUpperCase()})`;
@@ -101,14 +113,9 @@ export function createMeshImportDialog({ documentReference, host }) {
       upRow.select.value = DEFAULT_MESH_IMPORT_UP;
       showSize();
       dialog.returnValue = '';
-      dialog.addEventListener('close', () => {
-        pending = null;
-        resolve(dialog.returnValue === 'import' ? { unit: unitRow.select.value, up: upRow.select.value } : null);
-      }, { once: true });
-      dialog.showModal();
+      if (!dialog.open) dialog.showModal();
       importButton.focus();
     });
-    return pending;
   }
 
   return { ask, dialog };

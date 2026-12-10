@@ -12,7 +12,7 @@ import { importFile } from '../src/studio-import.js';
 import { createMeshImportDialog } from '../src/studio-mesh-import-dialog.js';
 import { describeMeshImport, detectMeshFormat, measureMeshParts, MESH_IMPORT_UNITS } from '../src/studio-mesh-files.js';
 import { byDataset, dispatch, installStudioDom } from './support/studio-dom.mjs';
-import { baseRecipe, createHost, installImmediateScheduler } from './support/studio-import-fixtures.mjs';
+import { baseRecipe, createHost, installImmediateScheduler, tinyPng, triangleGlb } from './support/studio-import-fixtures.mjs';
 
 const CLOSE_TO = 1e-4;
 
@@ -176,7 +176,86 @@ test('the unit and axis controls show only for OBJ, STL and PLY', testContext =>
   assert.equal(panel.getOptions().modelUp, 'z');
   assert.throws(() => panel.setModelUnit('furlong'), /Use one of m, cm, mm, ft, in/);
   assert.throws(() => panel.setModelUp('x'), /Use one of y, z/);
-  assert.deepEqual(MESH_IMPORT_UNITS, ['mm', 'cm', 'm', 'in']);
+  assert.deepEqual(MESH_IMPORT_UNITS, ['mm', 'cm', 'm', 'ft', 'in']);
+});
+
+function exportPanelIn(dom) {
+  const createElement = (documentReference, tagName, properties = {}, ...children) => {
+    const element = documentReference.createElement(tagName);
+    const { dataset, attributes, ...rest } = properties;
+    Object.assign(element, rest);
+    Object.assign(element.dataset, dataset ?? {});
+    for (const [name, value] of Object.entries(attributes ?? {})) element.setAttribute(name, String(value));
+    element.append(...children);
+    return element;
+  };
+  const panel = createExportPanel({ documentReference: dom.document, createElement, createIcon: name => dom.document.createElement(name) });
+  dom.document.body.append(panel.element);
+  return panel;
+}
+
+test('the export unit starts as the scene unit when the scene sets one, else metres', testContext => {
+  const dom = installStudioDom();
+  testContext.after(() => dom.uninstall());
+  const panel = exportPanelIn(dom);
+  assert.equal(panel.getOptions().modelUnit, 'm');
+  panel.followSceneOutput({ units: 'cm' });
+  assert.equal(panel.getOptions().modelUnit, 'cm');
+  const other = exportPanelIn(dom);
+  other.followSceneOutput({ width: 800 });
+  assert.equal(other.getOptions().modelUnit, 'm');
+});
+
+test('the export unit and up axis rows are labelled, and import and export offer the same five units', testContext => {
+  const dom = installStudioDom();
+  testContext.after(() => dom.uninstall());
+  const panel = exportPanelIn(dom);
+  const labels = panel.element.descendants().filter(element => element.className === 'crucible-studio-export-label').map(element => element.textContent);
+  assert.deepEqual(labels, ['Unit', 'Up axis']);
+  const groupNames = panel.element.descendants().filter(element => element.getAttribute('role') === 'radiogroup').map(element => element.getAttribute('aria-label'));
+  assert.ok(groupNames.includes('Unit') && groupNames.includes('Up axis'));
+  const exportUnits = panel.element.descendants().filter(element => element.dataset?.modelUnit).map(element => element.dataset.modelUnit);
+  assert.deepEqual([...exportUnits].sort(), [...MESH_IMPORT_UNITS].sort());
+});
+
+test('a real File, which has a bytes() method, imports as a GLB, an STL and a PNG', async testContext => {
+  assert.equal(typeof new File([new Uint8Array(1)], 'probe').bytes, 'function', 'this runtime gives every File a bytes() method, the case that was refused');
+  const session = createSession(testContext);
+  const importReal = (name, bytes) => importFile(new File([bytes], name), { catalog: session.catalog, controller: session.controller, prepareRecipe: recipe => session.catalog.prepare(recipe), chooseMeshOptions: async () => ({ unit: 'mm', up: 'y' }) });
+  assert.equal(await importReal('part.glb', triangleGlb()), 'Placed part.glb');
+  assert.match(await importReal('bracket.stl', boxStlInMillimetres()), /^Placed bracket\.stl/);
+  await assert.rejects(importReal('wall.png', tinyPng()), /Select the object that should wear wall\.png first/, 'a real PNG is read as an image, which then needs an object to wear it');
+});
+
+test('Escape on the import step settles it as a cancel even when no close follows, and the next file asks again', async testContext => {
+  const dom = installStudioDom();
+  testContext.after(() => dom.uninstall());
+  const host = dom.document.createElement('div');
+  dom.document.body.append(host);
+  const dialog = createMeshImportDialog({ documentReference: dom.document, host });
+  const bytes = boxStlInMillimetres();
+  const ask = () => dialog.ask({ fileName: 'a.stl', format: 'stl', bytes, name: 'a', lengthUnit: 'm' });
+  const first = ask();
+  dispatch(dialog.dialog, 'cancel');
+  assert.equal(await first, null, 'cancel alone settles the question');
+  dialog.dialog.close('cancel');
+  const second = ask();
+  dialog.dialog.close('import');
+  assert.deepEqual(await second, { unit: 'm', up: 'y' }, 'the next question is a new one');
+});
+
+test('asking again while a question is open answers the open one as cancelled', async testContext => {
+  const dom = installStudioDom();
+  testContext.after(() => dom.uninstall());
+  const host = dom.document.createElement('div');
+  dom.document.body.append(host);
+  const dialog = createMeshImportDialog({ documentReference: dom.document, host });
+  const bytes = boxStlInMillimetres();
+  const first = dialog.ask({ fileName: 'a.stl', format: 'stl', bytes, name: 'a', lengthUnit: 'm' });
+  const second = dialog.ask({ fileName: 'b.stl', format: 'stl', bytes, name: 'b', lengthUnit: 'm' });
+  assert.equal(await first, null);
+  dialog.dialog.close('import');
+  assert.deepEqual(await second, { unit: 'm', up: 'y' });
 });
 
 test('exporting a box to STL in millimetres with Z up reads back through the library to the same size', async testContext => {

@@ -159,9 +159,11 @@ async function sha256Hex(bytes) {
 }
 
 async function readBytes(file) {
-  if (file.bytes) {
-    return file.bytes instanceof Uint8Array ? file.bytes : new Uint8Array(file.bytes);
-  }
+  // A real File or Blob has a bytes() method, not a bytes property: only an array, buffer or view counts as the bytes themselves.
+  const held = file.bytes;
+  if (held instanceof Uint8Array) return held;
+  if (ArrayBuffer.isView(held)) return new Uint8Array(held.buffer, held.byteOffset, held.byteLength);
+  if (held instanceof ArrayBuffer) return new Uint8Array(held);
   return new Uint8Array(await file.arrayBuffer());
 }
 
@@ -465,7 +467,7 @@ export async function importFile(file, {
     throw refusal(NO_STORE_MESSAGE);
   }
   const fileName = String(file.name || 'file').replace(/^.*[\\/]/, '');
-  const knownSize = file.size ?? file.bytes?.byteLength;
+  const knownSize = file.size ?? (typeof file.bytes === 'function' ? undefined : file.bytes?.byteLength);
   if (knownSize !== undefined) {
     const problem = sizeProblem(hintedSizeKind(fileName), fileName, knownSize);
     if (problem) {

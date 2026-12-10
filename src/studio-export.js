@@ -95,6 +95,15 @@ export const STUDIO_EXPORT_CONTROLS_CSS = `
   outline: 2px solid var(--studio-accent);
   outline-offset: 1px;
 }
+.crucible-studio-export-labelled {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.crucible-studio-export-label {
+  font-size: 11px;
+  color: var(--studio-muted);
+}
 .crucible-studio-export-fields {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -403,12 +412,13 @@ export function createExportPanel({ documentReference, createElement, createIcon
   const modelUpGroup = createPillGroup('model-up', 'Up axis', MESH_EXPORT_UP_CHOICES, state.modelUp, 'modelUp', axisId => {
     setModelUp(axisId);
   });
+  const labelled = (text, group) => createElement(documentReference, 'div', { className: 'crucible-studio-export-labelled' }, createElement(documentReference, 'span', { className: 'crucible-studio-export-label', textContent: text }), group.container);
   const meshFields = createElement(
     documentReference,
     'div',
     { className: 'crucible-studio-export-controls', dataset: { exportSection: 'mesh' } },
-    modelUnitGroup.container,
-    modelUpGroup.container,
+    labelled('Unit', modelUnitGroup),
+    labelled('Up axis', modelUpGroup),
   );
   setElementHidden(meshFields, true);
   const modelControls = createElement(
@@ -509,6 +519,11 @@ export function createExportPanel({ documentReference, createElement, createIcon
   /** The unit follows the scene's length unit until the person picks one here; the scene's unit is the default of a mesh file. */
   function followSceneUnit(unitId) {
     if (!unitChosenByPerson && STUDIO_LENGTH_UNITS.includes(unitId)) applyModelUnit(unitId);
+  }
+
+  /** A scene that sets `output.units` starts the export on it; any other scene starts on metres. */
+  function followSceneOutput(output) {
+    followSceneUnit(output?.units ?? 'm');
   }
 
   function setModelUp(axisId) {
@@ -643,6 +658,7 @@ export function createExportPanel({ documentReference, createElement, createIcon
     setModelUnit,
     setModelUp,
     followSceneUnit,
+    followSceneOutput,
     setTurntableOptions,
     setVideoOptions,
     onOptionsChange,
