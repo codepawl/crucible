@@ -84,6 +84,13 @@ export function referenceImageIds(value) {
   return [...ids];
 }
 
+/** A recipe without its reference images, for a final render or an export: they are for previews only. Returns the recipe itself when it has none. */
+export function withoutReferenceImages(recipe) {
+  if (!recipe?.environment || !Object.hasOwn(recipe.environment, 'referenceImages')) return recipe;
+  const { referenceImages: _previewOnly, ...environment } = recipe.environment;
+  return { ...recipe, environment };
+}
+
 /** The reference images as scene_inspect lists them: id, view, opacity and size. */
 export function describeReferenceImages(entries) {
   return (entries ?? []).map(({ id, view, opacity, size }) => ({ id, view, opacity, size }));

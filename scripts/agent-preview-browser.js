@@ -24,6 +24,7 @@ import { fitAgentShadow, resolveAgentShadow, agentEnvironmentMap } from '../src/
 import { pathTraceEnvironment } from '../src/path-trace-terms.js';
 import { agentSceneModule, agentSceneModuleLoaded } from '../src/agent-scene-modules.js';
 import { referenceImageParts, referencePartsKey } from '../src/reference-image-parts.js';
+import { withoutReferenceImages } from '../src/reference-images.js';
 import { agentGroundPlacement, createAgentGround, placeAgentGround, FLOOR_COLOR } from '../src/agent-ground.js';
 import { groundBounceEnvironment } from '../src/ground-bounce.js';
 import { createAgentAssetScene } from '../src/agent-asset.js';
@@ -1149,7 +1150,7 @@ window.__agentPreview = {
   snapshot({ sessionId, expectedRevision }) {
     const record = requireSession(sessionId);
     if (record.scene.revision !== expectedRevision) throw new Error(staleRevisionMessage('render snapshot', expectedRevision, record.scene.revision));
-    return { sourceRevision: record.scene.revision, recipe: record.scene.exportRecipe(),
+    return { sourceRevision: record.scene.revision, recipe: withoutReferenceImages(record.scene.exportRecipe()),
       clips: record.asset ? record.asset.animations.map(clip => ({ duration: clip.duration })) : record.scene.placedClipEnds().map(duration => ({ duration })) };
   },
   // The part and material names an ID matte can name, read from the loaded scene so a job submit can refuse a name no frame will contain.

@@ -498,6 +498,8 @@ A person who models from a drawing can pin it behind the model. `environment.ref
 
 `scene_look` and `scene_review` draw it. `scene_render_submit` and every export (GLB and mesh files, web builds, packs) never do: the plane is handed to the preview renderer next to the scene parts and is not one of them. Set the list with `scene_create` or `{ "type": "set-environment", "environment": { "referenceImages": [...] } }`; `null` or `[]` removes them. `scene_inspect` lists each one as id, view, opacity and size. The Studio viewport does not draw it yet.
 
+A `top` drawing lies just above the floor at the foot of the model, so the floor does not hide it. The plane is drawn on both sides: at opacity 1 it hides the model when seen from behind, and from the back the picture reads mirrored. The picture is scaled to `size`, so a small image looks soft. `scene_export_recipe` keeps the list, so a saved scene keeps its drawings; renders (raster, path-traced, video), GLB export and the web build leave it out.
+
 ### Visibility and render flags
 
 Five node fields change how a node renders; `add-node` and `set-node` take them, and `scene_capabilities` lists them as `renderFlags`.

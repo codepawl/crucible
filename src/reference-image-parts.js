@@ -71,7 +71,8 @@ export function referenceImageParts(entries, pool, sceneParts) {
     const axes = VIEW_AXES[entry.view];
     const along = axes.toward.findIndex(component => component !== 0);
     const position = [...center];
-    position[along] = bounds.minimum[along] - gap;
+    // A top drawing lies just above the floor the preview draws at the foot of the model, or the floor would hide it.
+    position[along] = along === 1 ? bounds.minimum[1] + gap : bounds.minimum[along] - gap;
     const offset = entry.offset ?? [0, 0, 0];
     const placed = position.map((component, axis) => component + offset[axis]);
     parts.push({

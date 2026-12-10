@@ -12,6 +12,7 @@ import sharp from 'sharp';
 import { createAgentScene } from '../src/agent-scene.js';
 import { normalizeReferenceImages, referenceImageIds } from '../src/reference-images.js';
 import { referenceImageParts } from '../src/reference-image-parts.js';
+import { withoutReferenceImages } from '../src/reference-images.js';
 import { sequenceFrameIds } from '../src/agent-texture-sequence.js';
 
 const IMAGE_ID = 'ab'.repeat(32);
@@ -94,8 +95,8 @@ function sceneRecipe(referenceImages) {
   };
 }
 
-async function finalRenderBytes(sessionId) {
-  const submitted = (await call('scene_render_submit', { sessionId, expectedRevision: 0, settings: { kind: 'image', width: 192, height: 128 } })).structuredContent;
+async function finalRenderBytes(sessionId, extra = {}, settings = { kind: 'image', width: 192, height: 128 }) {
+  const submitted = (await call('scene_render_submit', { sessionId, expectedRevision: 0, settings, ...extra })).structuredContent;
   for (let attempt = 0; attempt < 900; attempt++) {
     const record = (await call('scene_render_status', { jobId: submitted.jobId })).structuredContent;
     if (record.state === 'completed') break;
@@ -148,4 +149,29 @@ test('a preview shows the drawing; a final render and a GLB export are byte-iden
 
   const glbOf = async sessionId => readFile((await call('scene_export_glb', { sessionId })).structuredContent.path);
   assert.deepEqual(await glbOf(withReference.sessionId), await glbOf(without.sessionId), 'an export never holds a reference image');
+});
+
+test('a path-traced render, a video and a web export carry no reference image and match the scene without it', { timeout: 900000 }, async () => {
+  const imageId = (await call('scene_asset_catalog', {})).structuredContent.assets.find(asset => (asset.name ?? asset.filename) === 'drawing.png');
+  const reference = [{ id: 'side-drawing', image: imageId.id ?? imageId.assetId, view: 'side', size: 2 }];
+  const withReference = (await call('scene_create', { recipe: sceneRecipe(reference) })).structuredContent;
+  const without = (await call('scene_create', { recipe: sceneRecipe() })).structuredContent;
+  const pathTraced = {};
+  const small = { kind: 'image', width: 64, height: 64, renderer: { type: 'pathTracer', samples: 4, bounces: 1, seed: 1, backend: 'cpu', maxSeconds: 60 } };
+  assert.deepEqual(await finalRenderBytes(withReference.sessionId, pathTraced, small), await finalRenderBytes(without.sessionId, pathTraced, small), 'a path-traced render never reads a reference image');
+  const clip = { kind: 'video', width: 64, height: 64, fps: 2, duration: 1 };
+  assert.deepEqual(await finalRenderBytes(withReference.sessionId, {}, clip), await finalRenderBytes(without.sessionId, {}, clip), 'a video never draws a reference image');
+  const recipe = withoutReferenceImages(createAgentScene(sceneRecipe(reference)).exportRecipe());
+  assert.equal('referenceImages' in recipe.environment, false);
+  assert.equal(withoutReferenceImages(baseRecipe()).environment, undefined);
+});
+
+test('a top drawing shows above the default ground', { timeout: 300000 }, async () => {
+  const imageId = (await call('scene_asset_catalog', {})).structuredContent.assets.find(asset => (asset.name ?? asset.filename) === 'drawing.png');
+  const top = { ...sceneRecipe([{ id: 'top-drawing', image: imageId.id ?? imageId.assetId, view: 'top', size: 3 }]), camera: { eye: [0, 7, 0.01], target: [0, 0, 0], fov: 40 } };
+  const plain = { ...sceneRecipe(), camera: top.camera };
+  const lookOf = async recipe => (await call('scene_look', { sessionId: (await call('scene_create', { recipe })).structuredContent.sessionId })).content.find(part => part.type === 'image').data;
+  const shown = await lookOf(top);
+  assert.notEqual(shown, await lookOf(plain));
+  if (process.env.REFERENCE_EVIDENCE_DIRECTORY) await writeFile(join(process.env.REFERENCE_EVIDENCE_DIRECTORY, 'preview-top-default-ground.png'), Buffer.from(shown, 'base64'));
 });
