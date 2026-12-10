@@ -76,13 +76,13 @@ test('the preview holds the drawn curve and a rubber band to the pointer', () =>
 });
 
 test('the hint names the next action', () => {
-  assert.match(penHint(0), /place the first point/);
+  assert.match(penHint(0), /Click a point/);
   assert.match(penHint(1), /next point/);
-  assert.match(penHint(3, true), /first to close. Enter finishes/);
+  assert.match(penHint(3, true), /add or close. Enter finishes/);
 });
 
 test('fewer than two points commits nothing, and a closed curve needs three', () => {
-  assert.throws(() => buildPenCurveOperations(BASE_RECIPE, { points: penPointsOf(gestures.slice(0, 1)) }), /at least 2 points/);
+  assert.throws(() => buildPenCurveOperations(BASE_RECIPE, { points: penPointsOf(gestures.slice(0, 1)) }), /at least 2 different points/);
   assert.throws(() => buildPenCurveOperations(BASE_RECIPE, { points: penPointsOf(gestures.slice(0, 2)), closed: true }), /closed curve needs at least 3/);
 });
 

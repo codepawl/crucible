@@ -11,6 +11,8 @@ const CLOSE_LEAST_POINTS = 3;
 const POSITION_DECIMALS = 1e4;
 const DEFAULT_RADIUS = 0.05;
 const SPAN_SAMPLES = 12;
+// Two points closer than this (metres) are one point: a click that snapped onto the point before it adds nothing.
+const SAME_POINT_EPSILON = 1e-4;
 
 const roundNumber = value => Math.round(value * POSITION_DECIMALS) / POSITION_DECIMALS;
 const roundVector = vector => vector.map(roundNumber);
@@ -20,6 +22,11 @@ function assertVector(value, name) {
   if (!Array.isArray(value) || value.length !== 3 || value.some(component => !Number.isFinite(component))) {
     throw new TypeError(`${name} must be three finite numbers [x, y, z]; received ${JSON.stringify(value)}.`);
   }
+}
+
+/** True when two world positions are the same point within a tenth of a millimetre. */
+export function isSamePoint(first, second) {
+  return first.every((value, axis) => Math.abs(value - second[axis]) <= SAME_POINT_EPSILON);
 }
 
 /** One recipe curve point from one gesture: handles are absolute positions, a corner has both on its position. */
@@ -86,10 +93,9 @@ export function penPreview(points, pointer = null, { closed = false } = {}) {
 
 /** The sentence that says the next action in plain words. */
 export function penHint(pointCount, closable = false) {
-  if (pointCount === 0) return 'Click to place the first point. Drag to make it smooth.';
+  if (pointCount === 0) return 'Click a point. Drag for a smooth one.';
   if (pointCount === 1) return 'Click the next point. Esc cancels.';
-  const next = closable ? 'Click the next point, or the first to close.' : 'Click the next point.';
-  return `${next} Enter finishes, Esc cancels.`;
+  return closable ? 'Click to add or close. Enter finishes.' : 'Click to add. Enter finishes.';
 }
 
 function nextFreeId(taken, base) {
@@ -112,8 +118,9 @@ function relativePoint(point, origin) {
  * sits on the curve) and a material when the scene has none. Returns `{ nodeId, label, operations }`. Fewer than two points is
  * an error, and the caller commits nothing; a closed curve needs three.
  */
-export function buildPenCurveOperations(recipe, { points, closed = false, radius = DEFAULT_RADIUS }) {
-  if (points.length < 2) throw new RangeError(`A curve needs at least 2 points; received ${points.length}. Click a second point.`);
+export function buildPenCurveOperations(recipe, { points: drawnPoints, closed = false, radius = DEFAULT_RADIUS }) {
+  const points = drawnPoints.filter((point, index) => index === 0 || !isSamePoint(point.position, drawnPoints[index - 1].position));
+  if (points.length < 2) throw new RangeError(`A curve needs at least 2 different points; received ${points.length}. Click a second point somewhere else.`);
   if (closed && points.length < CLOSE_LEAST_POINTS) throw new RangeError(`A closed curve needs at least ${CLOSE_LEAST_POINTS} points; received ${points.length}.`);
   const takenNodeIds = new Set((recipe?.nodes ?? []).map(node => node.id));
   const takenGeometryIds = new Set((recipe?.geometries ?? []).map(geometry => geometry.id));

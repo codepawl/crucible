@@ -1,4 +1,4 @@
-import { buildPenCurveOperations, isClosingClick, isFinishingClick, penHint, penPointsOf, penPreview, PEN_MAX_POINTS, rayOnHeightPlane, snapPenPosition } from './studio-pen-curve.js';
+import { buildPenCurveOperations, isClosingClick, isFinishingClick, isSamePoint, penHint, penPointsOf, penPreview, PEN_MAX_POINTS, rayOnHeightPlane, snapPenPosition } from './studio-pen-curve.js';
 import { registerStudioStyle } from './studio-registry.js';
 import { snapIsActive } from './studio-snapping.js';
 
@@ -26,13 +26,13 @@ registerStudioStyle(`
   stroke-width: 2;
   stroke-linejoin: round;
 }
-.crucible-studio-pen-marks polyline[data-band] { stroke: var(--studio-muted); stroke-dasharray: 6 4; }
-.crucible-studio-pen-marks line { stroke: var(--studio-muted); stroke-width: 1; }
+.crucible-studio-pen-marks polyline[data-band] { stroke-dasharray: 8 6; stroke-linecap: round; opacity: 0.6; }
+.crucible-studio-pen-marks line { stroke: var(--studio-text); stroke-width: 1.5; opacity: 0.85; }
 .crucible-studio-pen-marks circle { fill: var(--studio-accent); stroke: var(--studio-panel); stroke-width: 2; }
-.crucible-studio-pen-marks circle[data-handle] { fill: var(--studio-panel); stroke: var(--studio-accent); stroke-width: 1.5; }
+.crucible-studio-pen-marks circle[data-handle] { fill: var(--studio-panel); stroke: var(--studio-text); stroke-width: 2; }
 .crucible-studio-pen-bar {
   position: absolute;
-  inset-block-end: calc(var(--studio-space-24) * 2 + var(--studio-space-16));
+  inset-block-end: 76px;
   inset-inline-start: 50%;
   transform: translateX(-50%);
   z-index: 4;
@@ -50,7 +50,7 @@ registerStudioStyle(`
  * gives viewport pixels, and `onActiveChange(active)` lets the page show the other tools as off.
  */
 export function createPenTool({ controller, documentReference, createElement, createIconButton, root, viewportElement, localCoordinates, announce, onActiveChange = () => {} }) {
-  const button = createIconButton(documentReference, 'pen', 'Pen (P)', { dataset: { penTool: 'true' }, attributes: { 'aria-pressed': 'false' } });
+  const button = createIconButton(documentReference, 'pen', 'Pen', { dataset: { penTool: 'true' }, attributes: { 'aria-pressed': 'false' } });
   const marks = documentReference.createElementNS(SVG_NAMESPACE, 'svg');
   marks.setAttribute('class', 'crucible-studio-pen-marks');
   marks.setAttribute('aria-hidden', 'true');
@@ -69,6 +69,14 @@ export function createPenTool({ controller, documentReference, createElement, cr
   let pointerWorld = null;
   let frameId = 0;
 
+  const removers = [];
+  function listenOnViewport(type, handler) {
+    viewportElement.addEventListener(type, handler, true);
+    removers.push(() => viewportElement.removeEventListener(type, handler, true));
+  }
+  // A scene that was opened, or a step undone, while drawing makes the points stale, so the draw is dropped.
+  const sceneStamp = () => `${controller.history.position}|${controller.history.labels.at(-1) ?? ''}`;
+  let drawStamp = '';
   const planeHeight = () => gestures[0]?.position[1] ?? 0;
 
   // A handle drag stays on the plane through its point, so a smooth point never tilts out of it by chance of what lies behind.
@@ -100,6 +108,11 @@ export function createPenTool({ controller, documentReference, createElement, cr
   function draw() {
     frameId = 0;
     if (!active || (gestures.length === 0 && !press)) return;
+    if (sceneStamp() !== drawStamp) {
+      reset();
+      announce('The scene changed, so the curve was dropped.');
+      return;
+    }
     const project = controller.worldPointProjector();
     const points = penPointsOf(press ? [...gestures, { position: press.position, dragTo: press.dragTo }] : gestures);
     const { drawn, rubberBand } = penPreview(points, press ? null : pointerWorld);
@@ -112,10 +125,10 @@ export function createPenTool({ controller, documentReference, createElement, cr
         for (const handle of [point.handleIn, point.handleOut]) {
           const end = project(handle);
           shapes.push(shapeOf('line', { x1: Math.round(anchor.x), y1: Math.round(anchor.y), x2: Math.round(end.x), y2: Math.round(end.y) }));
-          shapes.push(shapeOf('circle', { cx: Math.round(end.x), cy: Math.round(end.y), r: 3, 'data-handle': '' }));
+          shapes.push(shapeOf('circle', { cx: Math.round(end.x), cy: Math.round(end.y), r: 4.5, 'data-handle': '' }));
         }
       }
-      shapes.push(shapeOf('circle', { cx: Math.round(anchor.x), cy: Math.round(anchor.y), r: 4 }));
+      shapes.push(shapeOf('circle', { cx: Math.round(anchor.x), cy: Math.round(anchor.y), r: 5 }));
     }
     marks.replaceChildren(...shapes);
     marks.toggleAttribute('hidden', false);
@@ -149,6 +162,11 @@ export function createPenTool({ controller, documentReference, createElement, cr
   function finish(closed = false) {
     if (gestures.length < 2) {
       announce('A curve needs at least 2 points. Click a second point, or press Esc to cancel.');
+      return;
+    }
+    if (sceneStamp() !== drawStamp) {
+      reset();
+      announce('The scene changed, so the curve was dropped.');
       return;
     }
     const points = penPointsOf(gestures);
@@ -186,7 +204,7 @@ export function createPenTool({ controller, documentReference, createElement, cr
     onActiveChange(active);
   }
 
-  viewportElement.addEventListener('pointerdown', event => {
+  listenOnViewport('pointerdown', event => {
     if (!active || event.button !== 0 || bar.contains(event.target)) return;
     if (root.dataset.workspace === 'export') {
       setActive(false);
@@ -198,14 +216,16 @@ export function createPenTool({ controller, documentReference, createElement, cr
     const pixel = addPoint(event);
     if (!pixel || !active) return;
     const position = worldPointAt(event);
+    if (position && gestures.length > 0 && isSamePoint(position, gestures.at(-1).position)) return;
     if (!position) {
       announce('That point is off the ground. Click lower in the view, or on an object.');
       return;
     }
+    if (gestures.length === 0) drawStamp = sceneStamp();
     press = { pointerId: event.pointerId, pixel, position, dragTo: null };
     try { viewportElement.setPointerCapture?.(event.pointerId); } catch { /* a synthetic pointer cannot be captured */ }
   }, true);
-  viewportElement.addEventListener('pointermove', event => {
+  listenOnViewport('pointermove', event => {
     if (!active) return;
     if (press && event.pointerId === press.pointerId) {
       const { x, y } = localCoordinates(event);
@@ -218,7 +238,7 @@ export function createPenTool({ controller, documentReference, createElement, cr
     pointerWorld = worldPointAt(event);
     if (gestures.length > 0) redraw();
   }, true);
-  viewportElement.addEventListener('pointerup', event => {
+  listenOnViewport('pointerup', event => {
     if (!press || event.pointerId !== press.pointerId) return;
     event.stopImmediatePropagation();
     gestures = [...gestures, { position: press.position, dragTo: press.dragTo }];
@@ -228,7 +248,7 @@ export function createPenTool({ controller, documentReference, createElement, cr
     showHint();
     redraw();
   }, true);
-  viewportElement.addEventListener('pointercancel', () => { press = null; }, true);
+  listenOnViewport('pointercancel', () => { press = null; }, true);
   finishButton.addEventListener('click', () => finish(false));
   cancelButton.addEventListener('click', () => setActive(false));
 
@@ -254,6 +274,11 @@ export function createPenTool({ controller, documentReference, createElement, cr
   showHint();
   function dispose() {
     active = false;
+    reset();
+    removers.forEach(remove => remove());
+    marks.remove();
+    bar.remove();
+    root.dataset.penTool = 'off';
     if (frameId) view?.cancelAnimationFrame?.(frameId);
     frameId = 0;
     workspaceWatcher?.disconnect();
