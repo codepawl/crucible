@@ -144,7 +144,7 @@ const SCULPT_STROKE_EXTRA_FIELDS = Object.freeze({
 
 function normalizeStroke(stroke, index, strokeIndex) {
   const label = `strokes[${strokeIndex}]`;
-  if (isSculptFilterEntry(stroke)) return requireSculptFilters(stroke).normalize(stroke, (field, value, expected) => editField(index, `${label}.${field}`, value, expected));
+  if (isSculptFilterEntry(stroke)) return requireSculptFilters(stroke).normalize(stroke, index, label);
   if (!stroke || typeof stroke !== 'object' || Array.isArray(stroke)) throw editField(index, label, stroke, `an object such as { "type": "${SCULPT_STROKE_TYPES[0]}", "center": [0, 0, 0], "radius": 0.5, "strength": 0.2 }`);
   if (!SCULPT_STROKE_TYPES.includes(stroke.type)) throw editField(index, `${label}.type`, stroke.type, `one of ${SCULPT_STROKE_TYPES.join(', ')}`);
   const allowed = ['type', 'center', 'radius', 'strength', 'falloff', ...(SCULPT_STROKE_EXTRA_FIELDS[stroke.type] ?? [])];

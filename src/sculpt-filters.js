@@ -2,6 +2,7 @@ import { vertexNormals } from './mesh-normals.js';
 import { withPositions } from './mesh-field-edits.js';
 import { edgeCornerTable } from './mesh-topology.js';
 import { createSurfaceProjector } from './mesh-retopo.js';
+import { editField } from './mesh-edit-field.js';
 import { MAX_SCULPT_VISITS } from './mesh-operations.js';
 import { MAX_RELAX_VERTICES, weldByPosition, findFeatures, relaxPass, restoreStill } from './mesh-relax.js';
 import { prepareStrokes, expandSymmetryStrokes } from './sculpt-strokes.js';
@@ -247,6 +248,11 @@ export function sculptFilterMesh(mesh, entry) {
   return { mesh: withPositions(mesh, positions), movedVertices };
 }
 
+/** The recipe form: errors name `edits[index].strokes[n].field`. */
+function normalizeAtPath(entry, index, label) {
+  return normalizeFilterEntry(entry, (field, value, expected) => editField(index, `${label}.${field}`, value, expected));
+}
+
 /** Strokes and filter entries in their given order, validated; strokes are mirrored by `symmetryAxes`, filters are not. */
 function expandEntries(mesh, entries, symmetryAxes) {
   const prepared = entries.map(entry => (isSculptFilterEntry(entry) ? prepareFilterEntry(entry) : prepareStrokes([entry])[0]));
@@ -268,4 +274,4 @@ function runOnGroups(mesh, groups, entry, selection) {
   }
 }
 
-registerSculptFilters({ normalize: normalizeFilterEntry, expand: expandEntries, run: runOnGroups });
+registerSculptFilters({ normalize: normalizeAtPath, expand: expandEntries, run: runOnGroups });

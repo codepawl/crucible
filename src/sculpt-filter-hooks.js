@@ -15,5 +15,5 @@ export function isSculptFilterEntry(entry) {
 
 export function requireSculptFilters(entry) {
   if (filterRules) return filterRules;
-  throw new Error(`The sculpt filter "${String(entry.filter).slice(0, 32)}" needs the sculpt filter module: import './sculpt-filters.js' (the mesh entry loads it), or sculpt with strokes.`);
+  throw new Error(`The sculpt filter "${String(entry.filter).slice(0, 32)}" needs import "./sculpt-filters.js" first (the mesh entry loads it).`);
 }
