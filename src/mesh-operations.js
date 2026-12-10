@@ -170,7 +170,7 @@ export const FIELD_OPERATOR_NAMES = /* @__PURE__ */ Object.freeze([
   'compose', 'matmul', 'invert', 'transpose', 'determinant', 'apply', 'applyDirection', 'project', 'translationOf', 'eulerOf', 'scaleOf',
   'list', 'item', 'listLength', 'listSum', 'listMin', 'listMax',
   'attr', 'noise', 'voronoi', 'random', 'nearest', 'raycast', 'state', 'zone',
-  'faceArea', 'edgeAngle', 'island', 'neighbors', 'accumulate', 'statistic', 'blur', 'sampleIndex', 'rank',
+  'faceArea', 'edgeAngle', 'island', 'neighbors', 'edgeLength', 'isBoundary', 'cornerAngle', 'cornerIndex', 'onDomain', 'accumulate', 'statistic', 'blur', 'sampleIndex', 'rank',
 ]);
 export const INSTANCE_SOURCES = /* @__PURE__ */ Object.freeze(['grid', 'scatter', 'surface', 'curve']);
 export const MAX_INSTANCE_CANDIDATES = 2048;
