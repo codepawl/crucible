@@ -17,6 +17,7 @@ export const MAX_FACE_SET_STEPS = 64;
 export const MAX_FACE_SET_FEATHER = 16;
 export const MAX_FACE_SET_NAME_LENGTH = 64;
 const MAX_LISTED_IDS = 16;
+const MAX_PAIRED_EDGE_FACES = 4;
 const UV_TOLERANCE = 1e-6;
 const COSINE_TOLERANCE = 1e-9;
 
@@ -94,23 +95,35 @@ function finish(mesh, ids, names, extra = {}) {
   return { mesh: next, names: keptNames(names, counts), summary: summarizeFaceSets(next, names), ...extra };
 }
 
-/** Faces that share an edge, as rows: `neighbors` and `edges` hold the other face and the shared edge, `open` marks faces with a border edge. */
-function faceAdjacency(mesh) {
+/** The faces on each edge: face `faceAt(index)` for index from `offsets[edge]` to `offsets[edge + 1]`. */
+function edgeFaceRows(mesh) {
   const table = edgeCornerTable(mesh);
   const facesOfCorners = cornerFaces(mesh);
+  const faceAt = index => facesOfCorners[table.edgeCorners[index]];
+  return { offsets: table.edgeOffsets, faceAt };
+}
+
+/**
+ * Faces that share an edge, as rows: `neighbors` and `edges` hold the other face and the shared edge. An edge shared by
+ * more than 4 faces links its faces in a chain instead of in every pair, so the table stays linear in the corners.
+ */
+function faceAdjacency(mesh) {
+  const { offsets: edgeOffsets, faceAt } = edgeFaceRows(mesh);
   const offsets = new Uint32Array(mesh.faceCount + 1);
-  const open = new Uint8Array(mesh.faceCount);
-  const forEachPair = visit => {
+  const forEachLink = visit => {
     for (let edge = 0; edge < mesh.edgeCount; edge++) {
-      const start = table.edgeOffsets[edge];
-      const end = table.edgeOffsets[edge + 1];
-      if (end - start === 1) open[facesOfCorners[table.edgeCorners[start]]] = 1;
+      const start = edgeOffsets[edge];
+      const end = edgeOffsets[edge + 1];
+      if (end - start > MAX_PAIRED_EDGE_FACES) {
+        for (let index = start + 1; index < end; index++) visit(faceAt(index - 1), faceAt(index), edge);
+        continue;
+      }
       for (let first = start; first < end; first++) {
-        for (let second = first + 1; second < end; second++) visit(facesOfCorners[table.edgeCorners[first]], facesOfCorners[table.edgeCorners[second]], edge);
+        for (let second = first + 1; second < end; second++) visit(faceAt(first), faceAt(second), edge);
       }
     }
   };
-  forEachPair((first, second) => {
+  forEachLink((first, second) => {
     offsets[first + 1]++;
     offsets[second + 1]++;
   });
@@ -118,13 +131,13 @@ function faceAdjacency(mesh) {
   const neighbors = new Uint32Array(offsets[mesh.faceCount]);
   const edges = new Uint32Array(offsets[mesh.faceCount]);
   const fill = offsets.slice(0, mesh.faceCount);
-  forEachPair((first, second, edge) => {
+  forEachLink((first, second, edge) => {
     neighbors[fill[first]] = second;
     edges[fill[first]++] = edge;
     neighbors[fill[second]] = first;
     edges[fill[second]++] = edge;
   });
-  return { offsets, neighbors, edges, open };
+  return { offsets, neighbors, edges };
 }
 
 /** Flood fill across edges where `joins(face, neighbor, edge)` holds; region ids count up from the lowest seed face index. */
@@ -152,8 +165,10 @@ function labelRegions(mesh, joins) {
 }
 
 /** One set per connected part (faces joined through shared edges). */
-export function faceSetsFromLooseParts(mesh, { names } = {}) {
+export function faceSetsFromLooseParts(mesh, options = {}) {
   checkMesh(mesh, 'faceSetsFromLooseParts');
+  checkOptions(options, ['names'], 'faceSetsFromLooseParts');
+  const { names } = options;
   return finish(mesh, labelRegions(mesh, () => true), readNames(names, 'faceSetsFromLooseParts'));
 }
 
@@ -199,8 +214,10 @@ function uvContinuousAcross(mesh, uv, edge, first, second) {
 }
 
 /** Regions bounded by edges marked in the edge attribute `seam` or where the corner UVs break; needs one of the two. */
-export function faceSetsFromSeams(mesh, { names } = {}) {
+export function faceSetsFromSeams(mesh, options = {}) {
   checkMesh(mesh, 'faceSetsFromSeams');
+  checkOptions(options, ['names'], 'faceSetsFromSeams');
+  const { names } = options;
   const marks = mesh.attributes.edge.seam?.data;
   const uv = mesh.attributes.corner.uv?.size === 2 ? mesh.attributes.corner.uv.data : null;
   if (!marks && !uv) throw fail('faceSetsFromSeams', 'the mesh has no UVs (corner attribute "uv") and no seam marks (edge attribute "seam"), so there is nothing to split on. Add UVs or mark seam edges first, or use faceSetsFromNormals.');
@@ -219,15 +236,19 @@ function angleJoiner(mesh, angle) {
 }
 
 /** Flood fill: a face joins its neighbour while the angle between their normals is at most `angle` degrees (default 30). */
-export function faceSetsFromNormals(mesh, { angle = 30, names } = {}) {
+export function faceSetsFromNormals(mesh, options = {}) {
   checkMesh(mesh, 'faceSetsFromNormals');
+  checkOptions(options, ['angle', 'names'], 'faceSetsFromNormals');
+  const { angle = 30, names } = options;
   checkAngle(angle, 'faceSetsFromNormals');
   return finish(mesh, labelRegions(mesh, angleJoiner(mesh, angle)), readNames(names, 'faceSetsFromNormals'));
 }
 
 /** Regions bounded by edges marked in the edge attribute `sharp`; `angle` also splits where the faces bend past it. */
-export function faceSetsFromSharpEdges(mesh, { angle, names } = {}) {
+export function faceSetsFromSharpEdges(mesh, options = {}) {
   checkMesh(mesh, 'faceSetsFromSharpEdges');
+  checkOptions(options, ['angle', 'names'], 'faceSetsFromSharpEdges');
+  const { angle, names } = options;
   const marks = mesh.attributes.edge.sharp?.data;
   if (angle !== undefined) checkAngle(angle, 'faceSetsFromSharpEdges');
   if (!marks && angle === undefined) throw fail('faceSetsFromSharpEdges', 'the mesh has no sharp marks (edge attribute "sharp"); mark edges sharp or pass { angle } in degrees, such as 30.');
@@ -237,8 +258,10 @@ export function faceSetsFromSharpEdges(mesh, { angle, names } = {}) {
 }
 
 /** Put the faces of any selection rule (see selectFaces) into one set: `id` (default the next free id), `name`. Faces leave their old set. */
-export function faceSetFromSelection(mesh, rule, { id, name, names } = {}) {
+export function faceSetFromSelection(mesh, rule, options = {}) {
   checkMesh(mesh, 'faceSetFromSelection');
+  checkOptions(options, ['id', 'name', 'names'], 'faceSetFromSelection');
+  const { id, name, names } = options;
   const mask = selectFaces(mesh, rule);
   const ids = readIds(mesh);
   const known = readNames(names, 'faceSetFromSelection');
@@ -255,45 +278,67 @@ function checkSetName(name, functionName) {
   if (typeof name !== 'string' || name.trim() === '' || name.length > MAX_FACE_SET_NAME_LENGTH) throw fail(functionName, `a face set name must be 1 to ${MAX_FACE_SET_NAME_LENGTH} characters; got ${JSON.stringify(name)?.slice(0, 40)}.`);
 }
 
-/** Grow a set by `steps` rings of faces that share an edge (1 to 64). Faces of other sets that the ring reaches join this set. Stops at open borders. */
-export function expandFaceSet(mesh, id, steps = 1, { names } = {}) {
+/**
+ * Grow a set by `steps` rings of faces that share an edge (1 to 64); stops at open borders. By default the ring takes faces of
+ * other sets too; `onlyUnassigned: true` grows only into faces that are in no set. The summary adds `takenFromOtherSets` (faces
+ * that left another set) and `emptiedSets` (ids of sets that lost their last face).
+ */
+export function expandFaceSet(mesh, id, steps = 1, options = {}) {
   checkMesh(mesh, 'expandFaceSet');
+  checkOptions(options, ['names', 'onlyUnassigned'], 'expandFaceSet');
+  const { onlyUnassigned = false, names } = options;
   checkWholeNumber(steps, 1, MAX_FACE_SET_STEPS, 'steps', 'expandFaceSet');
+  if (typeof onlyUnassigned !== 'boolean') throw fail('expandFaceSet', `onlyUnassigned must be true or false; got ${JSON.stringify(onlyUnassigned)}.`);
   const ids = readIds(mesh);
+  const original = ids.slice();
   requireKnownIds(ids, [id], 'expandFaceSet');
-  const { offsets, neighbors } = faceAdjacency(mesh);
+  const { offsets, faceAt } = edgeFaceRows(mesh);
   for (let step = 0; step < steps; step++) {
-    const inside = ids.map(value => (value === id ? 1 : 0));
-    for (let face = 0; face < mesh.faceCount; face++) {
-      if (!inside[face]) continue;
-      for (let index = offsets[face]; index < offsets[face + 1]; index++) ids[neighbors[index]] = id;
+    const before = ids.slice();
+    for (let edge = 0; edge < mesh.edgeCount; edge++) {
+      let touchesSet = false;
+      for (let index = offsets[edge]; index < offsets[edge + 1]; index++) if (before[faceAt(index)] === id) touchesSet = true;
+      if (!touchesSet) continue;
+      for (let index = offsets[edge]; index < offsets[edge + 1]; index++) {
+        const face = faceAt(index);
+        if (!onlyUnassigned || before[face] === 0) ids[face] = id;
+      }
     }
   }
-  return finish(mesh, ids, readNames(names, 'expandFaceSet'));
+  const result = finish(mesh, ids, readNames(names, 'expandFaceSet'));
+  const remaining = faceCountsById(ids);
+  const taken = original.reduce((total, value, face) => total + (value !== 0 && value !== id && ids[face] === id ? 1 : 0), 0);
+  const emptied = [...faceCountsById(original).keys()].filter(other => !remaining.has(other));
+  return { ...result, summary: { ...result.summary, takenFromOtherSets: taken, emptiedSets: emptied } };
 }
 
-/** Peel `steps` rings off a set (1 to 64): faces that touch a face outside the set, or an open border, leave it. On an inner region this undoes expandFaceSet. */
-export function shrinkFaceSet(mesh, id, steps = 1, { names } = {}) {
+/** Peel `steps` rings off a set (1 to 64): faces that touch a face outside the set, or an open border, leave it and become unassigned. On an inner region this undoes expandFaceSet, but faces an expand took from another set stay unassigned. */
+export function shrinkFaceSet(mesh, id, steps = 1, options = {}) {
   checkMesh(mesh, 'shrinkFaceSet');
+  checkOptions(options, ['names'], 'shrinkFaceSet');
+  const { names } = options;
   checkWholeNumber(steps, 1, MAX_FACE_SET_STEPS, 'steps', 'shrinkFaceSet');
   const ids = readIds(mesh);
   requireKnownIds(ids, [id], 'shrinkFaceSet');
-  const { offsets, neighbors, open } = faceAdjacency(mesh);
+  const { offsets, faceAt } = edgeFaceRows(mesh);
   for (let step = 0; step < steps; step++) {
     const before = ids.slice();
-    for (let face = 0; face < mesh.faceCount; face++) {
-      if (before[face] !== id) continue;
-      let touchesOutside = open[face] === 1;
-      for (let index = offsets[face]; index < offsets[face + 1]; index++) if (before[neighbors[index]] !== id) touchesOutside = true;
-      if (touchesOutside) ids[face] = 0;
+    for (let edge = 0; edge < mesh.edgeCount; edge++) {
+      const count = offsets[edge + 1] - offsets[edge];
+      let leaving = count === 1;
+      for (let index = offsets[edge]; index < offsets[edge + 1]; index++) if (before[faceAt(index)] !== id) leaving = true;
+      if (!leaving) continue;
+      for (let index = offsets[edge]; index < offsets[edge + 1]; index++) if (before[faceAt(index)] === id) ids[faceAt(index)] = 0;
     }
   }
   return finish(mesh, ids, readNames(names, 'shrinkFaceSet'));
 }
 
-/** Fold several sets into one: `into` (default the lowest of `idList`). Its name stays; the other names go. */
-export function mergeFaceSets(mesh, idList, { into, names } = {}) {
+/** Fold several sets into one: `into` (default the lowest of `idList`). It keeps its own name; without one it takes the first name among the merged sets (lowest id first). */
+export function mergeFaceSets(mesh, idList, options = {}) {
   checkMesh(mesh, 'mergeFaceSets');
+  checkOptions(options, ['into', 'names'], 'mergeFaceSets');
+  const { into, names } = options;
   if (!Array.isArray(idList) || idList.length < 2) throw fail('mergeFaceSets', 'pass an array of at least two face set ids, such as [1, 2].');
   const ids = readIds(mesh);
   requireKnownIds(ids, idList, 'mergeFaceSets');
@@ -301,12 +346,16 @@ export function mergeFaceSets(mesh, idList, { into, names } = {}) {
   if (!idList.includes(target)) throw fail('mergeFaceSets', `into must be one of the merged ids ${idList.join(', ')}; got ${JSON.stringify(target)}.`);
   const merging = new Set(idList);
   for (let face = 0; face < mesh.faceCount; face++) if (merging.has(ids[face])) ids[face] = target;
-  return finish(mesh, ids, readNames(names, 'mergeFaceSets'));
+  const known = readNames(names, 'mergeFaceSets');
+  const carriedName = known[target] ?? [...idList].sort((first, second) => first - second).map(other => known[other]).find(label => label !== undefined);
+  return finish(mesh, ids, carriedName === undefined ? known : { ...known, [target]: carriedName });
 }
 
 /** Remove every face set (the attribute goes), or only the sets in `idList`. */
-export function clearFaceSets(mesh, idList, { names } = {}) {
+export function clearFaceSets(mesh, idList, options = {}) {
   checkMesh(mesh, 'clearFaceSets');
+  checkOptions(options, ['names'], 'clearFaceSets');
+  const { names } = options;
   const known = readNames(names, 'clearFaceSets');
   if (idList === undefined) {
     const attributes = Object.fromEntries(DOMAINS.map(domain => [domain, { ...mesh.attributes[domain] }]));
@@ -326,8 +375,10 @@ export function clearFaceSets(mesh, idList, { names } = {}) {
 }
 
 /** Give a set a name. The mesh comes back unchanged; the new names record has the name under the id. */
-export function renameFaceSet(mesh, id, name, { names } = {}) {
+export function renameFaceSet(mesh, id, name, options = {}) {
   checkMesh(mesh, 'renameFaceSet');
+  checkOptions(options, ['names'], 'renameFaceSet');
+  const { names } = options;
   const ids = readIds(mesh);
   const counts = requireKnownIds(ids, [id], 'renameFaceSet');
   checkSetName(name, 'renameFaceSet');
@@ -374,8 +425,10 @@ function featherVertexValues(mesh, values, rounds) {
  * set and 1 elsewhere, so a filter only touches the set. `invert` swaps that to protect the set; `feather` (0 to 16 rounds)
  * softens the edge of the region.
  */
-export function maskFromFaceSet(mesh, id, { invert = false, feather = 0 } = {}) {
+export function maskFromFaceSet(mesh, id, options = {}) {
   checkMesh(mesh, 'maskFromFaceSet');
+  checkOptions(options, ['invert', 'feather'], 'maskFromFaceSet');
+  const { invert = false, feather = 0 } = options;
   if (typeof invert !== 'boolean') throw fail('maskFromFaceSet', `invert must be true or false; got ${JSON.stringify(invert)}.`);
   checkWholeNumber(feather, 0, MAX_FACE_SET_FEATHER, 'feather', 'maskFromFaceSet');
   const ids = readIds(mesh);
@@ -425,8 +478,10 @@ export function visibleFacesFromFaceSets(mesh, options = {}) {
 }
 
 /** Edge indices (ascending) that separate two different face sets, for drawing outlines; `id` keeps only the outline of that set. */
-export function faceSetBoundaryEdges(mesh, { id } = {}) {
+export function faceSetBoundaryEdges(mesh, options = {}) {
   checkMesh(mesh, 'faceSetBoundaryEdges');
+  checkOptions(options, ['id'], 'faceSetBoundaryEdges');
+  const { id } = options;
   const ids = readIds(mesh);
   if (id !== undefined) requireKnownIds(ids, [id], 'faceSetBoundaryEdges');
   const table = edgeCornerTable(mesh);

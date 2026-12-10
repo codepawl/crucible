@@ -349,3 +349,71 @@ test('summarizeFaceSets counts sets, faces per set and unassigned faces', () => 
   const partial = faceSetFromSelection(gridMesh(3), { faces: [0, 1, 2, 3] }, { name: 'row' });
   assert.deepEqual(summarizeFaceSets(partial.mesh, partial.names), { setCount: 1, sets: [{ id: 1, name: 'row', faces: 4 }], unassigned: 5 });
 });
+
+test('an unknown option name throws and lists the allowed ones, in every function family', () => {
+  const sets = faceSetsFromNormals(cube()).mesh;
+  assert.throws(() => faceSetsFromNormals(cube(), { angel: 3 }), /unknown option angel; this function takes angle, names/);
+  assert.throws(() => faceSetsFromLooseParts(cube(), { angle: 3 }), /unknown option angle; this function takes names/);
+  assert.throws(() => faceSetsFromSeams(cube(), { x: 1 }), /unknown option x/);
+  assert.throws(() => faceSetsFromSharpEdges(cube(), { angel: 3 }), /unknown option angel; this function takes angle, names/);
+  assert.throws(() => faceSetFromSelection(cube(), { all: true }, { nmae: 'a' }), /unknown option nmae; this function takes id, name, names/);
+  assert.throws(() => expandFaceSet(sets, 1, 1, { onlyUnassgined: true }), /unknown option onlyUnassgined; this function takes names, onlyUnassigned/);
+  assert.throws(() => shrinkFaceSet(sets, 1, 1, { x: 1 }), /unknown option x/);
+  assert.throws(() => mergeFaceSets(sets, [1, 2], { intoo: 1 }), /unknown option intoo; this function takes into, names/);
+  assert.throws(() => clearFaceSets(sets, [1], { x: 1 }), /unknown option x/);
+  assert.throws(() => renameFaceSet(sets, 1, 'a', { x: 1 }), /unknown option x/);
+  assert.throws(() => maskFromFaceSet(sets, 1, { feathr: 1 }), /unknown option feathr; this function takes invert, feather/);
+  assert.throws(() => withFaceSetMask(sets, 1, { feathr: 1 }), /unknown option feathr/);
+  assert.throws(() => faceSetBoundaryEdges(sets, { ids: 1 }), /unknown option ids; this function takes id/);
+  assert.throws(() => faceSetsFromNormals(cube(), null), /options must be an object/);
+});
+
+test('expanding reports the faces it took from other sets and the sets it emptied', () => {
+  const strip = gridMesh(4);
+  const first = faceSetFromSelection(strip, { faces: [0, 1] }).mesh;
+  const second = faceSetFromSelection(first, { faces: [2] }).mesh;
+  const third = faceSetFromSelection(second, { faces: [3] }).mesh;
+  const taken = expandFaceSet(third, 1, 1);
+  assert.deepEqual(faceSetIds(taken.mesh).slice(0, 4), [1, 1, 1, 3]);
+  assert.equal(taken.summary.takenFromOtherSets, 1);
+  assert.deepEqual(taken.summary.emptiedSets, [2]);
+  assert.equal(taken.summary.setCount, 2);
+  const free = expandFaceSet(first, 1, 1);
+  assert.equal(free.summary.takenFromOtherSets, 0);
+  assert.deepEqual(free.summary.emptiedSets, []);
+});
+
+test('onlyUnassigned grows into faces in no set and leaves other sets whole', () => {
+  const strip = gridMesh(4);
+  const base = faceSetFromSelection(faceSetFromSelection(strip, { faces: [0, 1] }).mesh, { faces: [2] }).mesh;
+  const grown = expandFaceSet(base, 1, 3, { onlyUnassigned: true });
+  assert.deepEqual(faceSetIds(grown.mesh).slice(0, 4), [1, 1, 2, 0]);
+  assert.equal(grown.summary.takenFromOtherSets, 0);
+  assert.equal(grown.summary.sets[1].faces, 1, 'set 2 keeps its single face');
+  assert.throws(() => expandFaceSet(base, 1, 1, { onlyUnassigned: 'yes' }), /onlyUnassigned must be true or false/);
+});
+
+test('merging keeps the target name, or carries the merged set name over when the target has none', () => {
+  const sets = faceSetsFromNormals(cube()).mesh;
+  assert.deepEqual(mergeFaceSets(sets, [1, 2], { names: { 1: 'a', 2: 'b' } }).names, { 1: 'a' });
+  assert.deepEqual(mergeFaceSets(sets, [1, 2], { names: { 2: 'b' } }).names, { 1: 'b' });
+  assert.deepEqual(mergeFaceSets(sets, [3, 5], { into: 5, names: { 3: 'side' } }).names, { 5: 'side' });
+  assert.deepEqual(mergeFaceSets(sets, [1, 2], { names: { 6: 'other' } }).names, { 6: 'other' });
+});
+
+test('a 3000-face fan on one edge gives one region and expands in one step', () => {
+  const count = 3000;
+  const positions = [0, 0, 0, 1, 0, 0];
+  const faces = [];
+  for (let index = 0; index < count; index++) {
+    positions.push(Math.cos(index), Math.sin(index), 1 + index * 0.001);
+    faces.push([0, 1, 2 + index]);
+  }
+  const fan = buildMesh({ positions, faces });
+  const parts = faceSetsFromLooseParts(fan);
+  assert.equal(parts.summary.setCount, 1);
+  assert.equal(parts.summary.sets[0].faces, count);
+  const seeded = faceSetFromSelection(fan, { faces: [0] }).mesh;
+  assert.equal(expandFaceSet(seeded, 1, 1).summary.sets[0].faces, count, 'every face on the shared edge is a neighbour');
+  assert.equal(faceSetsFromNormals(fan, { angle: 180 }).summary.setCount, 1);
+});
