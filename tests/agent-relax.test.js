@@ -298,6 +298,27 @@ test('relax keeps the corners of a cube in place and every edge vertex on its ed
   assert.equal(corners, 8);
 });
 
+test('relax with sharpAngle 180 turns the sharp-edge hold off and lets cube edges round off', () => {
+  const source = gridCube(6);
+  const uneven = Float32Array.from(source.positions);
+  for (let vertex = 0; vertex < source.vertexCount; vertex++) {
+    const [x, , z] = coordinatesAt(source, vertex);
+    const insideTopFace = facesTouched(coordinatesAt(source, vertex)) === 1 && Math.abs(z - 1) < 1e-6;
+    if (insideTopFace && x > 0.3) uneven[vertex * 3] = 0.3 + (x - 0.3) * 0.5;
+  }
+  const bunched = createMeshData({ positions: uneven, faceOffsets: source.faceOffsets, cornerVertices: source.cornerVertices });
+  const edgeVerticesOffTheirEdge = sharpAngle => {
+    const { mesh } = relaxMesh(bunched, { iterations: 20, sharpAngle });
+    let off = 0;
+    for (let vertex = 0; vertex < source.vertexCount; vertex++) {
+      if (facesTouched(coordinatesAt(source, vertex)) === 2 && facesTouched(coordinatesAt(mesh, vertex), 1e-5) < 2) off++;
+    }
+    return off;
+  };
+  assert.equal(edgeVerticesOffTheirEdge(30), 0);
+  assert.ok(edgeVerticesOffTheirEdge(180) > 0);
+});
+
 // A tube with its seam column duplicated, as a UV seam makes it: columns 0 and `segments` share positions.
 function seamTube(segments, heights) {
   const columns = segments + 1;
