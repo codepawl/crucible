@@ -246,3 +246,20 @@ test('no document listener is left after the part is deleted mid-edit or the too
   assert.equal(ui.root.dataset.curveEdit, 'off');
   assert.equal(ui.keydownListeners(), idleKeydown, 'switching the tool leaves no listener');
 });
+
+test('the part follows a drag as a trial with no history step, and a rest after a rebuild skips the next one', t => {
+  const ui = mount(t);
+  openEditor(ui);
+  const centre = ui.pointOf([0, 0, 0]);
+  const steps = ui.controller.history.position;
+  dispatch(ui.viewport, 'pointerdown', { button: 0, pointerId: 1, ...centre });
+  dispatch(ui.viewport, 'pointermove', { pointerId: 1, clientX: centre.clientX, clientY: centre.clientY + 40 });
+  const [, shown] = ui.curvePoints();
+  assert.ok(shown.position[2] > 0.2, `the scene shows the dragged point before release: z = ${shown.position[2]}`);
+  assert.equal(ui.controller.history.position, steps, 'a trial adds no history step');
+  dispatch(ui.viewport, 'pointermove', { pointerId: 1, clientX: centre.clientX, clientY: centre.clientY + 80 });
+  dispatch(ui.viewport, 'pointerup', { pointerId: 1, clientX: centre.clientX, clientY: centre.clientY + 80 });
+  assert.equal(ui.controller.history.position, steps + 1, 'the release stores one step');
+  const [, final] = ui.curvePoints();
+  assert.ok(final.position[2] > shown.position[2], 'the stored point is the latest draft, even when a rest skipped the last live rebuild');
+});

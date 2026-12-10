@@ -9,8 +9,10 @@ import { snapIsActive } from './studio-snapping.js';
 
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
 const DRAG_LEAST_PIXELS = 4;
-// A rebuild of the part slower than this per frame is not shown live; the old shape is drawn faint beside the new one instead.
-const LIVE_REBUILD_BUDGET_MS = 16;
+// A rebuild costing c ms is followed by a rest of 3c ms, so the part is rebuilt at most a quarter of the time; a rebuild slower
+// than the give-up limit stops the live view for that drag and the old shape is drawn faint beside the new one instead.
+const LIVE_REBUILD_REST_FACTOR = 3;
+const LIVE_REBUILD_GIVE_UP_MS = 250;
 
 registerStudioStyle(`
 .crucible-studio-curve-edit-marks {
@@ -198,14 +200,18 @@ export function createCurveEditor({ controller, documentReference, createElement
     const anchorWorld = space.toWorld(anchor);
     const grabbed = kind === 'pull' ? null : rawPointOnPlane(event, anchorWorld[1]);
     const offset = grabbed ? grabbed.map((value, axis) => value - anchorWorld[axis]) : [0, 0, 0];
-    drag = { kind, index: hit.index, pointerId: event.pointerId, pixel: { x, y }, moved: false, base: curve.points, baseRecipe: controller.exportRecipe(), draft: null, height: anchorWorld[1], offset, live: true, shown: null };
+    drag = { kind, index: hit.index, pointerId: event.pointerId, pixel: { x, y }, moved: false, base: curve.points, baseRecipe: controller.exportRecipe(), draft: null, height: anchorWorld[1], offset, live: true, shown: null, restUntil: 0 };
   }
 
   // The part follows the drag as a trial (no history step), at most once a frame, unless a rebuild is too slow for that.
   function showDraftInScene(curve) {
     if (!drag?.draft || !drag.live || drag.shown === drag.draft) return;
-    drag.shown = drag.draft;
     const started = performance.now();
+    if (started < drag.restUntil) {
+      scheduleDraw();
+      return;
+    }
+    drag.shown = drag.draft;
     try {
       const operations = curveStoreOperations(drag.baseRecipe, nodeId, { points: drag.draft, closed: curve.closed });
       controller.tryChange(() => controller.applyImportOperations(operations, { detail: { kind: 'topology' } }));
@@ -214,7 +220,9 @@ export function createCurveEditor({ controller, documentReference, createElement
       controller.endTrial();
       return;
     }
-    if (performance.now() - started > LIVE_REBUILD_BUDGET_MS) {
+    const cost = performance.now() - started;
+    drag.restUntil = started + cost * (1 + LIVE_REBUILD_REST_FACTOR);
+    if (cost > LIVE_REBUILD_GIVE_UP_MS) {
       drag.live = false;
       controller.endTrial();
     }
