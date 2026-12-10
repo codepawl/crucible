@@ -1,0 +1,159 @@
+import './support/load-agent-scene-modules.mjs';
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createStudio } from '../src/studio.js';
+import { byLabel, createFakeRenderer, dispatch, installStudioDom } from './support/studio-dom.mjs';
+
+const BOX = { left: 40, top: 30, width: 800, height: 600, right: 840, bottom: 630 };
+const EDIT_LABEL = 'Edit the points and handles of the selected curve';
+const corner = position => ({ position, handleIn: [...position], handleOut: [...position] });
+
+const RECIPE = {
+  format: 'crucible.scene',
+  schemaVersion: 1,
+  geometries: [
+    { id: 'geo-curve', type: 'curve', radius: 0.05, closed: false, points: [corner([-1.5, 0, 0]), { position: [0, 0, 0], handleIn: [-0.6, 0, 0.2], handleOut: [0.6, 0, -0.2] }, corner([1.5, 0, 0])] },
+    { id: 'cube', type: 'box', bevel: 0 },
+  ],
+  materials: [{ id: 'clay', tag: 'surface', color: [0.5, 0.5, 0.5], roughness: 0.8, metallic: 0 }],
+  nodes: [
+    { id: 'curve', geometry: 'geo-curve', material: 'clay', translation: [0, 0, 0] },
+    { id: 'box', geometry: 'cube', material: 'clay', translation: [3, 0.5, 0] },
+  ],
+  camera: { eye: [0, 6, 4], target: [0, 0, 0], up: [0, 1, 0], fov: 45, near: 0.1, far: 100 },
+  environment: { setup: 'studio', lightDirection: [-2, 5, 3] },
+};
+
+function mount(testContext) {
+  const dom = installStudioDom();
+  testContext.after(() => dom.uninstall());
+  const studio = createStudio(dom.container, { recipe: structuredClone(RECIPE), renderer: createFakeRenderer() });
+  testContext.after(() => studio.dispose());
+  const root = dom.container.firstElementChild;
+  const viewport = root.querySelector('.crucible-studio-viewport');
+  viewport.box = BOX;
+  studio.renderNow();
+  const controller = studio.controller;
+  const pointOf = world => {
+    const pixel = controller.projectWorldPoint(world);
+    return { clientX: Math.round(pixel.x) + BOX.left, clientY: Math.round(pixel.y) + BOX.top };
+  };
+  const curvePoints = () => studio.exportRecipe().geometries.find(geometry => geometry.id === 'geo-curve').points;
+  const keydownListeners = () => dom.document.listeners.filter(entry => entry.type === 'keydown').length;
+  return { dom, studio, root, viewport, controller, pointOf, curvePoints, keydownListeners };
+}
+
+function openEditor(ui) {
+  ui.controller.selectNode('curve');
+  byLabel(ui.root, 'Pen').click();
+  byLabel(ui.root, EDIT_LABEL).click();
+}
+
+function drag(ui, from, to) {
+  dispatch(ui.viewport, 'pointerdown', { button: 0, pointerId: 1, ...from });
+  dispatch(ui.viewport, 'pointermove', { pointerId: 1, ...to });
+  dispatch(ui.viewport, 'pointerup', { pointerId: 1, ...to });
+}
+
+test('the editor opens from the Pen on a curve, drags a point as one undo step, and undo restores it', t => {
+  const ui = mount(t);
+  const idleKeydown = ui.keydownListeners();
+  openEditor(ui);
+  assert.equal(ui.root.dataset.curveEdit, 'on');
+  assert.equal(ui.keydownListeners(), idleKeydown + 2, 'the Pen and the editor each add one document key listener while they are open');
+  assert.ok(ui.viewport.querySelectorAll('.crucible-studio-curve-edit-marks circle').length >= 5, 'points and handles are drawn');
+
+  const before = structuredClone(ui.curvePoints());
+  const steps = ui.controller.history.position;
+  const middle = ui.pointOf([0, 0, 0]);
+  const target = ui.pointOf([0, 0, 1]);
+  drag(ui, middle, target);
+  const after = ui.curvePoints();
+  assert.equal(ui.controller.history.position, steps + 1, 'one drag is one undo step');
+  assert.ok(after[1].position[2] > 0.5, `the point moved on the plane: ${after[1].position}`);
+  assert.ok(Math.abs(after[1].position[1]) < 1e-6, 'it stays on the plane it was drawn on');
+  assert.ok(Math.abs(after[1].handleOut[2] - after[1].position[2] - -0.2) < 1e-6, 'its handles moved with it');
+  assert.deepEqual(after[0], before[0], 'the other points are not touched');
+  assert.deepEqual(JSON.parse(JSON.stringify(after)), after, 'stored as plain numbers, the form the Pen writes');
+
+  ui.controller.undo();
+  assert.deepEqual(ui.curvePoints(), before);
+});
+
+test('a handle drag keeps the other handle aligned, and Escape cancels a drag', t => {
+  const ui = mount(t);
+  openEditor(ui);
+  const handle = ui.pointOf([0.6, 0, -0.2]);
+  const steps = ui.controller.history.position;
+  dispatch(ui.viewport, 'pointerdown', { button: 0, pointerId: 1, ...handle });
+  dispatch(ui.viewport, 'pointermove', { pointerId: 1, ...ui.pointOf([0.6, 0, 0.8]) });
+  const key = dispatch(ui.root, 'keydown', { key: 'Escape' });
+  dispatch(ui.viewport, 'pointerup', { pointerId: 1, ...ui.pointOf([0.6, 0, 0.8]) });
+  assert.equal(key.defaultPrevented, true);
+  assert.equal(ui.root.dataset.curveEdit, 'on', 'Escape during a drag cancels the drag and stays in the editor');
+  assert.equal(ui.controller.history.position, steps, 'nothing was stored');
+
+  drag(ui, handle, ui.pointOf([0.6, 0, 0.8]));
+  const [, middle] = ui.curvePoints();
+  const outward = middle.handleOut.map((value, axis) => value - middle.position[axis]);
+  const inward = middle.handleIn.map((value, axis) => value - middle.position[axis]);
+  assert.ok(outward[2] > 0.5);
+  assert.ok(Math.abs(outward[0] * inward[2] - outward[2] * inward[0]) < 1e-4, 'the two handles stay on one line');
+  assert.ok(outward[0] * inward[0] + outward[2] * inward[2] < 0, 'and point opposite ways');
+});
+
+test('a click on the curve adds a point, Delete removes the selected one and the last two points stay', t => {
+  const ui = mount(t);
+  openEditor(ui);
+  const shapeBefore = ui.curvePoints().length;
+  const click = ui.pointOf([-0.975, 0, 0.075]);
+  dispatch(ui.viewport, 'pointerdown', { button: 0, pointerId: 1, ...click });
+  dispatch(ui.viewport, 'pointerup', { pointerId: 1, ...click });
+  assert.equal(ui.curvePoints().length, shapeBefore + 1, 'the click inserted a point');
+
+  const deleted = dispatch(ui.root, 'keydown', { key: 'Delete' });
+  assert.equal(deleted.defaultPrevented, true);
+  assert.equal(ui.curvePoints().length, shapeBefore, 'the inserted point was selected, so Delete removed it');
+
+  for (const index of [0, 1]) {
+    const point = ui.curvePoints()[index === 0 ? 0 : 1].position;
+    const pixel = ui.pointOf(point);
+    dispatch(ui.viewport, 'pointerdown', { button: 0, pointerId: 1, ...pixel });
+    dispatch(ui.viewport, 'pointerup', { pointerId: 1, ...pixel });
+    dispatch(ui.root, 'keydown', { key: 'Delete' });
+  }
+  assert.equal(ui.curvePoints().length, 2, 'a curve keeps at least two points');
+  const text = ui.root.querySelector('.crucible-studio-status').textContent;
+  assert.match(text, /at least 2 points/);
+});
+
+test('the Closed button toggles the curve, and leaving keeps the edits and gives the keys back', t => {
+  const ui = mount(t);
+  const idleKeydown = ui.keydownListeners();
+  openEditor(ui);
+  byLabel(ui.root, 'Close or open the curve').click();
+  assert.equal(ui.studio.exportRecipe().geometries.find(geometry => geometry.id === 'geo-curve').closed, true);
+  byLabel(ui.root, 'Leave curve editing and keep the edits').click();
+  assert.equal(ui.root.dataset.curveEdit, 'off');
+  assert.equal(ui.root.dataset.penTool, 'off', 'the Pen closes with it');
+  assert.equal(ui.studio.exportRecipe().geometries.find(geometry => geometry.id === 'geo-curve').closed, true, 'the edit stays');
+  assert.equal(ui.keydownListeners(), idleKeydown, 'no document listener is left');
+});
+
+test('a part that is not a curve is refused with the reason, and disposing mid-edit frees the page', t => {
+  const ui = mount(t);
+  const idleKeydown = ui.keydownListeners();
+  ui.controller.selectNode('box');
+  byLabel(ui.root, 'Pen').click();
+  byLabel(ui.root, EDIT_LABEL).click();
+  assert.equal(ui.root.dataset.curveEdit, 'off');
+  assert.match(ui.root.querySelector('.crucible-studio-status').textContent, /not a curve/);
+
+  ui.controller.selectNode('curve');
+  byLabel(ui.root, EDIT_LABEL).click();
+  assert.equal(ui.keydownListeners(), idleKeydown + 2);
+  ui.studio.dispose();
+  assert.equal(ui.keydownListeners(), 0);
+  assert.equal(ui.dom.document.querySelector('.crucible-studio-curve-edit-marks'), null);
+  assert.equal(ui.dom.document.querySelector('.crucible-studio-curve-edit-bar'), null);
+});
