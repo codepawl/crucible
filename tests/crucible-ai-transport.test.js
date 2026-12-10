@@ -15,6 +15,7 @@ import {
   sanitizeSchemaForOpenAi,
   toOpenAiToolDefinitions,
 } from '../bin/crucible-ai-transport.mjs';
+import { listTools } from '../scripts/measure-tool-cost.mjs';
 
 test('sanitizeSchemaForOpenAi and toOpenAiToolDefinitions strip $schema, collapse prefixItems, and keep object schemas valid', () => {
   const sanitized = sanitizeSchemaForOpenAi({
@@ -35,6 +36,8 @@ test('sanitizeSchemaForOpenAi and toOpenAiToolDefinitions strip $schema, collaps
   assert.deepEqual(sanitized.properties.position, {
     type: 'array',
     items: { type: 'number' },
+    minItems: 3,
+    maxItems: 3,
   });
   assert.deepEqual(sanitized.properties.metadata, {
     description: 'Arbitrary key-value metadata',
@@ -55,6 +58,109 @@ test('sanitizeSchemaForOpenAi and toOpenAiToolDefinitions strip $schema, collaps
       parameters: { type: 'object', properties: {} },
     },
   }]);
+});
+
+const TRANSLATION_TUPLE_SCHEMA = {
+  type: 'array',
+  prefixItems: [{ type: 'number' }, { type: 'number' }, { type: 'number' }],
+  items: false,
+  minItems: 3,
+  maxItems: 3,
+  description: 'Translation in meters',
+};
+
+test('sanitizeSchemaForOpenAi turns a closed number tuple into a bounded number array and keeps its description', () => {
+  assert.deepEqual(sanitizeSchemaForOpenAi(TRANSLATION_TUPLE_SCHEMA), {
+    type: 'array',
+    items: { type: 'number' },
+    minItems: 3,
+    maxItems: 3,
+    description: 'Translation in meters',
+  });
+});
+
+test('sanitizeSchemaForOpenAi gives an array of unknown values scalar items instead of empty objects', () => {
+  assert.deepEqual(sanitizeSchemaForOpenAi({ type: 'array', items: {} }).items, {
+    anyOf: [{ type: 'string' }, { type: 'number' }, { type: 'boolean' }],
+  });
+});
+
+test('sanitizeSchemaForOpenAi bounds a tuple that carries no length and reads the array form of items', () => {
+  const expected = { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 };
+  assert.deepEqual(sanitizeSchemaForOpenAi({ type: 'array', items: [{ type: 'number' }, { type: 'number' }] }), expected);
+  assert.deepEqual(sanitizeSchemaForOpenAi({ type: 'array', prefixItems: [{ type: 'number' }, { type: 'number' }], items: false }), expected);
+});
+
+test('sanitizeSchemaForOpenAi unions the element schemas of a mixed tuple', () => {
+  const sanitized = sanitizeSchemaForOpenAi({
+    type: 'array',
+    prefixItems: [{ type: 'string' }, { type: 'number' }],
+    items: false,
+  });
+  assert.deepEqual(sanitized.items, { anyOf: [{ type: 'string' }, { type: 'number' }] });
+  assert.equal(sanitized.minItems, 2);
+  assert.equal(sanitized.maxItems, 2);
+});
+
+test('sanitizeSchemaForOpenAi reaches tuples inside objects, arrays, unions with null and $defs', () => {
+  const sanitized = sanitizeSchemaForOpenAi({
+    type: 'object',
+    properties: {
+      nodes: { type: 'array', items: { type: 'object', properties: { translation: TRANSLATION_TUPLE_SCHEMA } } },
+      optional: { anyOf: [TRANSLATION_TUPLE_SCHEMA, { type: 'null' }] },
+    },
+    $defs: { Vector3: TRANSLATION_TUPLE_SCHEMA },
+  });
+  const expectedItems = { type: 'number' };
+  assert.deepEqual(sanitized.properties.nodes.items.properties.translation.items, expectedItems);
+  assert.deepEqual(sanitized.properties.optional.anyOf[0].items, expectedItems);
+  assert.deepEqual(sanitized.properties.optional.anyOf[1], { type: 'null' });
+  assert.deepEqual(sanitized.$defs.Vector3.items, expectedItems);
+});
+
+function isPlainObjectValue(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function isEmptyItemSchema(value) {
+  if (!isPlainObjectValue(value)) {
+    return false;
+  }
+  const keys = Object.keys(value);
+  const isBareObject = value.type === 'object' && keys.length === 2 && isPlainObjectValue(value.properties)
+    && Object.keys(value.properties).length === 0;
+  return keys.length === 0 || isBareObject;
+}
+
+function findEmptyArrayItems(schemaNode, path, findings) {
+  if (Array.isArray(schemaNode)) {
+    schemaNode.forEach((entry, index) => findEmptyArrayItems(entry, `${path}[${index}]`, findings));
+    return;
+  }
+  if (!isPlainObjectValue(schemaNode)) {
+    return;
+  }
+  const { items } = schemaNode;
+  const hasEmptyItems = Array.isArray(items) ? items.some(isEmptyItemSchema) : isEmptyItemSchema(items);
+  if (hasEmptyItems) {
+    findings.push(path);
+  }
+  for (const [key, value] of Object.entries(schemaNode)) {
+    findEmptyArrayItems(value, `${path}.${key}`, findings);
+  }
+}
+
+test('no tool schema sent to the OpenAI format has an array whose items are an empty object', async () => {
+  const definitions = toOpenAiToolDefinitions(await listTools());
+  assert.ok(definitions.length > 0);
+  const findings = [];
+  for (const definition of definitions) {
+    findEmptyArrayItems(definition.function.parameters, definition.function.name, findings);
+  }
+  assert.deepEqual(findings, []);
+  const sceneCreate = definitions.find(definition => definition.function.name === 'scene_create');
+  assert.equal(sceneCreate.function.parameters.$defs.Vector3.items.type, 'number');
+  assert.equal(sceneCreate.function.parameters.$defs.Vector3.maxItems, 3);
 });
 
 test('convertMessagesToOpenAi converts assistant tool_calls, tool results, and optional base64 vision images', () => {
