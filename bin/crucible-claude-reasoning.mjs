@@ -6,12 +6,12 @@ const CLAUDE_MODEL_PATTERN = /^claude-(opus|sonnet|haiku|fable|mythos)-(\d+)(?:-
 const LEGACY_THINKING_BUDGET_TOKENS = Object.freeze({ low: 1024, medium: 4096, high: 16000 });
 const MIN_LEGACY_THINKING_BUDGET_TOKENS = 1024;
 
-/** `adaptive` for models that take adaptive thinking and effort, `budget` for Claude 4.5 and older. */
+/** `adaptive` for models that take adaptive thinking and effort, `budget` for Claude 3.7 to 4.5, `none` for older models with no thinking. */
 export function classifyClaudeThinkingMode(modelName) {
   const resolvedName = MANAGED_MODEL_ALIASES[modelName] ?? modelName;
   const bareName = String(resolvedName).split('/').pop();
   if (/^claude-(?:\d|instant)/.test(bareName)) {
-    return 'budget';
+    return bareName.startsWith('claude-3-7-') ? 'budget' : 'none';
   }
   const match = CLAUDE_MODEL_PATTERN.exec(bareName);
   if (!match) {
@@ -32,7 +32,11 @@ export function buildClaudeReasoningFields({ model, effort, maxTokens, validLeve
   if (!validLevels.includes(effort)) {
     return {};
   }
-  if (classifyClaudeThinkingMode(model) === 'adaptive') {
+  const thinkingMode = classifyClaudeThinkingMode(model);
+  if (thinkingMode === 'none') {
+    return {};
+  }
+  if (thinkingMode === 'adaptive') {
     return { thinking: { type: 'adaptive' }, output_config: { effort } };
   }
   const budgetTokens = Math.min(LEGACY_THINKING_BUDGET_TOKENS[effort], maxTokens - 1);

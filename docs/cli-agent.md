@@ -89,7 +89,7 @@ Custom providers store only configuration metadata (endpoint URL, API format, de
 | `--api-key-env <VAR>` | Name the environment variable supplying the route API key. |
 | `--fallback <target>` | Append a fallback route (`<provider>` or `<provider>:<model>`, up to 4). |
 | `--attribution` | Send `HTTP-Referer` and `X-Title` attribution headers on non-managed routes. |
-| `--effort low\|medium\|high` | Pass reasoning effort to compatible providers and include it in Studio `--events` status. |
+| `--effort low\|medium\|high` | Pass reasoning effort to compatible providers and include it in Studio `--events` status. On Claude routes it turns thinking on (see [Effort on Claude routes](#effort-on-claude-routes)). |
 | `--tools <preset\|csv>` | Select `core` (15, default), `modeling` (19), `export` (21), `render` (24), `full` (all), or comma-separated tool names. |
 | `--assets <dir>` | Forward a local GLB asset directory to `crucible-mcp`. |
 | `--packs <dir\|none>` | Forward a data-only packs folder (or `none`) to `crucible-mcp`. |
@@ -113,6 +113,20 @@ Custom providers store only configuration metadata (endpoint URL, API format, de
 | `--quiet` | Suppress progress lines on stderr. |
 | `--debug` | Print one stderr line per model request and tool call: provider, model, attempt, status and time, plus the version, the run id and the host of each route. It works with `--json` and `--events`, and prints no key, token or prompt. Paste it into a bug report. |
 | `--` | Ends the options: the one argument after it is the prompt, so a prompt may start with `--`. |
+
+## Effort on Claude routes
+
+`--effort low|medium|high` makes the agent think before it answers on the `crucible` provider and on any direct Claude route (`--api-format anthropic`). Without `--effort` the request is the same as before.
+
+| Claude model | Fields sent with `--effort <level>` |
+| --- | --- |
+| Opus 4.6 and later, Sonnet 4.6 and later, Haiku 5 and later, Fable, Mythos (the `haiku`, `sonnet` and `opus` aliases included) | `thinking: {"type": "adaptive"}` and `output_config: {"effort": "<level>"}` |
+| Claude 3.7 to 4.5 (fixed thinking budget) | `thinking: {"type": "enabled", "budget_tokens": N}` with N of 1024, 4096 or 16000 for `low`, `medium` or `high`, cut to `--max-tokens` minus 1 when that is lower. No `output_config`, because these models reject it. |
+| Claude 3.5 and older | Nothing: these models have no thinking, so `--effort` is ignored. |
+
+An older model needs `--max-tokens` above 1024 to think. With less, the agent stops before sending and says so. A model id it does not recognise is treated as a current model.
+
+The agent keeps the model's thinking blocks, streamed or not, and sends them back unchanged on the next tool-use turn, as the Claude API requires. It sends no sampling settings, so thinking has no sampling conflict. Other providers keep `reasoning_effort`.
 
 ## Environment variables
 

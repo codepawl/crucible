@@ -9,6 +9,7 @@ import {
   buildAttributionHeaders,
   resolveRouteApiKey,
 } from './crucible-ai-providers.mjs';
+import { buildClaudeReasoningFields } from './crucible-claude-reasoning.mjs';
 
 export const DEFAULT_EXTERNAL_SYSTEM_PROMPT = [
   'You are a Crucible 3D scene authoring agent operating over MCP tools.',
@@ -799,6 +800,12 @@ export async function* readSseEvents(responseBody) {
 }
 
 function finalizeAnthropicStreamBlock(slot) {
+  if (slot.type === 'thinking') {
+    return { type: 'thinking', thinking: slot.thinking, signature: slot.signature };
+  }
+  if (slot.type === 'redacted_thinking') {
+    return slot.block;
+  }
   if (slot.type !== 'tool_use') {
     return { type: 'text', text: slot.text };
   }
@@ -926,6 +933,14 @@ export async function consumeAnthropicSseStream(response, {
           rawJson: '',
           input: isPlainObject(startBlock.input) && Object.keys(startBlock.input).length > 0 ? startBlock.input : null,
         });
+      } else if (startBlock.type === 'thinking') {
+        blocks.set(blockIndex, {
+          type: 'thinking',
+          thinking: typeof startBlock.thinking === 'string' ? startBlock.thinking : '',
+          signature: typeof startBlock.signature === 'string' ? startBlock.signature : '',
+        });
+      } else if (startBlock.type === 'redacted_thinking') {
+        blocks.set(blockIndex, { type: 'redacted_thinking', block: startBlock });
       } else {
         const initialText = typeof startBlock.text === 'string' ? startBlock.text : '';
         if (initialText) {
@@ -948,6 +963,10 @@ export async function consumeAnthropicSseStream(response, {
           ttftMs = Math.max(0, now() - startedAt);
         }
         onTextDelta?.(delta.text);
+      } else if (delta.type === 'thinking_delta' && typeof delta.thinking === 'string' && slot?.type === 'thinking') {
+        slot.thinking += delta.thinking;
+      } else if (delta.type === 'signature_delta' && typeof delta.signature === 'string' && slot?.type === 'thinking') {
+        slot.signature += delta.signature;
       } else if (delta.type === 'input_json_delta' && typeof delta.partial_json === 'string' && slot?.type === 'tool_use') {
         slot.rawJson += delta.partial_json;
       }
@@ -1138,6 +1157,7 @@ async function sendManagedProxyRequest({
   anthropicTools,
   maxTokens,
   stream = false,
+  effort,
   timeoutMs = REQUEST_TIMEOUT_MS,
   signal,
   onTextDelta,
@@ -1177,6 +1197,7 @@ async function sendManagedProxyRequest({
     messages: toAnthropicWireMessages(messages),
     cache_control: { type: 'ephemeral' },
     ...(stream ? { stream: true } : {}),
+    ...buildClaudeReasoningFields({ model: route.model, effort, maxTokens, validLevels: VALID_EFFORT_LEVELS }),
   };
   const executeFetch = tokenValue => fetchImplementation(`${auth.proxyUrl}/v1/messages`, {
     method: 'POST',
@@ -1258,6 +1279,7 @@ async function sendDirectAnthropicRequest({
   anthropicTools,
   maxTokens,
   stream = false,
+  effort,
   timeoutMs = REQUEST_TIMEOUT_MS,
   signal,
   onTextDelta,
@@ -1298,6 +1320,7 @@ async function sendDirectAnthropicRequest({
       tools: anthropicTools,
       messages: toAnthropicWireMessages(messages),
       ...(stream ? { stream: true } : {}),
+      ...buildClaudeReasoningFields({ model: route.model, effort, maxTokens, validLevels: VALID_EFFORT_LEVELS }),
     }),
     redirect: 'error',
     signal: combineAbortSignals(signal, timeoutMs),
@@ -1486,6 +1509,7 @@ export async function callRoutedModel({
             anthropicTools,
             maxTokens,
             stream,
+            effort,
             timeoutMs,
             signal,
             onTextDelta: trackedTextDelta,
@@ -1507,6 +1531,7 @@ export async function callRoutedModel({
             anthropicTools,
             maxTokens,
             stream,
+            effort,
             timeoutMs,
             signal,
             onTextDelta: trackedTextDelta,
