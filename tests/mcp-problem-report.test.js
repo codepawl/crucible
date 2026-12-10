@@ -184,8 +184,9 @@ test('60 groups of worst-case messages stay under the documented 32 KB', async c
     record('scene_create_asset', `${String.fromCharCode(97 + (index % 26))}${String.fromCharCode(97 + Math.floor(index / 26))} ${worstCase}`);
   }
   record.flush();
-  assert.ok(statSync(reportPath).size < 32 * 1024, `size ${statSync(reportPath).size}`);
-  assert.ok(!readFileSync(reportPath, 'utf8').includes('\\n\\n\\n'));
+  const reportBytes = readFileSync(reportPath);
+  assert.ok(reportBytes.length < 32 * 1024, `size ${reportBytes.length}`);
+  assert.ok(!reportBytes.toString('utf8').includes('\\n\\n\\n'));
 });
 
 test('a symbolic link planted at a temp name is never written through and the report lands', async context => {
