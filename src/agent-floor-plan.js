@@ -188,6 +188,15 @@ function addGlass(builder, opening) {
   addBox(builder, frame, [opening.start + post, opening.end - post], [-GLASS_THICKNESS / 2, GLASS_THICKNESS / 2], [opening.sill + post, top - post]);
 }
 
+/** The floor area in square metres of every closed room of a floorPlan record, in the order the rooms are traced. */
+export function floorPlanRoomAreas(value) {
+  const rooms = traceRooms(layoutWalls(resolveFloorPlan(value).walls));
+  return rooms.map(room => Math.abs(room.reduce((total, point, index) => {
+    const next = room[(index + 1) % room.length];
+    return total + point[0] * next[1] - next[0] * point[1];
+  }, 0)) / 2);
+}
+
 /** The mesh of a recipe floorPlan record, as { positions, normals, uvs, indices }. */
 export function generateFloorPlanGeometry(value, maxVertices) {
   const plan = resolveFloorPlan(value);

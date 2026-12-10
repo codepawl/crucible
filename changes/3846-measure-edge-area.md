@@ -1,0 +1,1 @@
+- `scene_inspect` measure reports an edge's length, a node's or face list's area, a closed node's volume and each floorPlan room's floor area, all in world metres (#3846)

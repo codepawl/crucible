@@ -1,0 +1,1 @@
+- scene:agent-scene+lazy: the measure query gains edge length, face area, volume and floorPlan room area, which an agent otherwise computes wrongly from raw vertices on scaled or rotated parts; the code loads on demand with the measure module.
