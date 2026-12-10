@@ -24,7 +24,7 @@ import { fitAgentShadow, resolveAgentShadow, agentEnvironmentMap } from '../src/
 import { pathTraceEnvironment } from '../src/path-trace-terms.js';
 import { agentSceneModule, agentSceneModuleLoaded } from '../src/agent-scene-modules.js';
 import { referenceImageParts, referencePartsKey } from '../src/reference-image-parts.js';
-import { withoutReferenceImages } from '../src/reference-images.js';
+import { referenceImageIds, withoutReferenceImages } from '../src/reference-images.js';
 import { agentGroundPlacement, createAgentGround, placeAgentGround, FLOOR_COLOR } from '../src/agent-ground.js';
 import { groundBounceEnvironment } from '../src/ground-bounce.js';
 import { createAgentAssetScene } from '../src/agent-asset.js';
@@ -45,7 +45,7 @@ import { isLiveGeometry, isReindexedGeometry } from '../src/live-geometry.js';
 import { rasterOptionsFor } from './agent-render-quality.mjs';
 import { hasPatternTextures } from './agent-preview-textures.js';
 import { TEXTURE_SEQUENCE_LIMITS } from '../src/texture-sequence-limits.js';
-import { missingStreamedFrames, supplyStreamedFrame, retainStreamedWindow } from '../src/agent-texture-sequence.js';
+import { missingStreamedFrames, supplyStreamedFrame, retainStreamedWindow, sequenceFrameIds as textureFrameIds } from '../src/agent-texture-sequence.js';
 import { decodeCatalogImage } from '../src/decode-catalog-image.js';
 import { LOOK_VIEW_PASSES, resolveLookView } from '../src/look-views.js';
 import { registerCatalogEnvironment, registerCatalogLook } from '../src/look-catalog.js';
@@ -308,6 +308,36 @@ async function loadSequenceFrames(pool, sequenceData) {
   return pool;
 }
 
+// A drawing that only a reference image needed stays in the pool for undo and checkpoints until the pool is full; then the ones
+// the scene no longer names are dropped, and a restored state that names one draws no plane for it.
+function reclaimUnusedReferenceFrames(record) {
+  const recipe = record.scene.exportRecipe();
+  const needed = new Set([...referenceImageIds(recipe), ...textureFrameIds(recipe)]);
+  let reclaimed = false;
+  for (const id of record.referenceOnlyFrames) {
+    if (needed.has(id)) continue;
+    record.sequenceFrames.delete(id);
+    record.referenceOnlyFrames.delete(id);
+    reclaimed = true;
+  }
+  return reclaimed;
+}
+
+async function loadFramesForEdit(record, sequenceData, operations) {
+  record.referenceOnlyFrames ??= new Set();
+  const fresh = Object.keys(sequenceData).filter(id => !record.sequenceFrames.has(id));
+  try {
+    await loadSequenceFrames(record.sequenceFrames, sequenceData);
+  } catch (error) {
+    if (!(error instanceof RangeError) || !reclaimUnusedReferenceFrames(record)) throw error;
+    await loadSequenceFrames(record.sequenceFrames, sequenceData);
+  }
+  const textureIds = new Set(textureFrameIds(operations));
+  for (const id of record.referenceOnlyFrames) if (textureIds.has(id)) record.referenceOnlyFrames.delete(id);
+  const referenceIds = new Set(referenceImageIds(operations));
+  for (const id of fresh) if (referenceIds.has(id) && !textureIds.has(id)) record.referenceOnlyFrames.add(id);
+}
+
 // Each frame change is one updateTexture per renderer. A renderer starts on frame 0, the image its descriptor holds.
 const uploadedFrames = new WeakMap();
 function syncSequenceTextures(record) {
@@ -440,9 +470,17 @@ function syncReferenceImages(record, shown) {
   const parts = referenceImageParts(entries, record.sequenceFrames, record.scene.parts);
   const key = referencePartsKey(entries, parts);
   if (key === (record.referenceKey ?? referencePartsKey(null, []))) return;
+  const previous = { key: record.referenceKey, options: record.options };
   record.referenceKey = key;
   record.options = { ...record.options, referenceParts: parts };
-  rebuildRenderer(record);
+  try {
+    rebuildRenderer(record);
+  } catch (error) {
+    // The next call rebuilds the renderer from these options, so a plane set the budget refuses must not stay in them.
+    record.referenceKey = previous.key;
+    record.options = previous.options;
+    throw error;
+  }
   record.renderer.resize();
   record.rendererTopology = record.scene.topologyRevision;
   record.rendererTextured = sceneIsTextured(record.scene);
@@ -1148,10 +1186,10 @@ window.__agentPreview = {
   reviewResult() {
     return { data: reviewGrid.toDataURL('image/png').split(',')[1], mimeType: 'image/png' };
   },
-  snapshot({ sessionId, expectedRevision }) {
+  snapshot({ sessionId, expectedRevision, keepReferenceImages = false }) {
     const record = requireSession(sessionId);
     if (record.scene.revision !== expectedRevision) throw new Error(staleRevisionMessage('render snapshot', expectedRevision, record.scene.revision));
-    return { sourceRevision: record.scene.revision, recipe: withoutReferenceImages(record.scene.exportRecipe()),
+    return { sourceRevision: record.scene.revision, recipe: keepReferenceImages ? record.scene.exportRecipe() : withoutReferenceImages(record.scene.exportRecipe()),
       clips: record.asset ? record.asset.animations.map(clip => ({ duration: clip.duration })) : record.scene.placedClipEnds().map(duration => ({ duration })) };
   },
   // The part and material names an ID matte can name, read from the loaded scene so a job submit can refuse a name no frame will contain.
@@ -1391,7 +1429,8 @@ window.__agentPreview = {
       // Labels, mesh reports and motion read the on-demand modules on any asset, not only one with mesh edits.
       await loadAllAgentSceneModules();
       asset = await parseCatalogAsset(bytes.buffer, { checkMesh: input.checkMesh === true });
-      const preview = createPreview(createAgentAssetScene(asset, input.recipe, { sources: await decodeMotionSources(input.sources) }), input, asset);
+      const sequenceFrames = await loadSequenceFrames(new Map(), input.sequenceData);
+      const preview = createPreview(createAgentAssetScene(asset, input.recipe, { sources: await decodeMotionSources(input.sources) }), input, asset, undefined, sequenceFrames);
       // The decoder's warnings, with the mesh-check counts among them, come back only when the caller asked for the checks.
       return input.checkMesh === true ? { ...preview, assetWarnings: asset.warnings } : preview;
     } catch (error) {
@@ -1432,9 +1471,9 @@ window.__agentPreview = {
     registerLookData(input.lookData);
     registerGridData(input.gridData);
     if (input.sequenceData) {
-      const { sequenceFrames } = requireSession(input.sessionId);
-      if (!sequenceFrames) throw new Error('This scene was created from an imported asset and has no image sequences.');
-      return loadSequenceFrames(sequenceFrames, input.sequenceData).then(() => this.apply({ ...input, sequenceData: undefined }));
+      const record = requireSession(input.sessionId);
+      if (!record.sequenceFrames) throw new Error('This scene was created from an imported asset and has no image sequences.');
+      return loadFramesForEdit(record, input.sequenceData, input.operations).then(() => this.apply({ ...input, sequenceData: undefined }));
     }
     if (input.sources) {
       const { scene } = requireSession(input.sessionId);

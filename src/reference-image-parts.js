@@ -1,5 +1,6 @@
 import { createImage } from './material-texture-kit.js';
 import { skinnedWorldBounds } from './skinning.js';
+import { MAX_MORPH_TARGETS, selectMorphSlots } from './morph.js';
 import { REFERENCE_PART_PREFIX } from './reference-images.js';
 
 // The planes of the reference images (src/reference-images.js), built only by a preview host: nothing in the scene bundle imports this file.
@@ -15,11 +16,28 @@ const VIEW_AXES = Object.freeze({
   top: { right: [1, 0, 0], up: [0, 0, -1], toward: [0, 1, 0] },
 });
 
+// The renderer adds the weighted shape key deltas before skinning and the world matrix, so the bounds do too.
+function morphedGeometryOf(part) {
+  const targets = part.geometry.morphTargets;
+  const weights = part.morph?.weights;
+  if (!targets?.length || !weights) return part.geometry;
+  const slotTargets = new Float32Array(MAX_MORPH_TARGETS);
+  const slotWeights = new Float32Array(MAX_MORPH_TARGETS);
+  const slotCount = selectMorphSlots(weights, slotTargets, slotWeights);
+  if (slotCount === 0) return part.geometry;
+  const positions = Float32Array.from(part.geometry.positions);
+  for (let slot = 0; slot < slotCount; slot++) {
+    const deltas = targets[slotTargets[slot]].positions;
+    for (let index = 0; index < positions.length; index++) positions[index] += deltas[index] * slotWeights[slot];
+  }
+  return { ...part.geometry, positions };
+}
+
 function worldBoundsOf(parts) {
   const minimum = [Infinity, Infinity, Infinity];
   const maximum = [-Infinity, -Infinity, -Infinity];
   for (const part of parts) {
-    const bounds = skinnedWorldBounds(part.geometry, part.skin, part.matrix);
+    const bounds = skinnedWorldBounds(morphedGeometryOf(part), part.skin, part.matrix);
     for (let axis = 0; axis < 3; axis++) {
       if (!Number.isFinite(bounds.minimum[axis]) || !Number.isFinite(bounds.maximum[axis])) continue;
       minimum[axis] = Math.min(minimum[axis], bounds.minimum[axis]);

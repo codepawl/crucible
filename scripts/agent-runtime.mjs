@@ -1602,7 +1602,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
         const bytes = await (await catalog()).read(recipe.assetId);
         await boot();
         const sessionId = randomUUID();
-        const createAssetInput = { recipe, checkMesh, data: bytes.toString('base64'), sessionId, memoryBudgetMiB: memory, backend, ...(await motionSources([recipe.motion])) };
+        const createAssetInput = { recipe, checkMesh, data: bytes.toString('base64'), sessionId, memoryBudgetMiB: memory, backend, ...(await motionSources([recipe.motion])), ...(await sequenceFrameData(recipe)) };
         const result = await evaluate('createAsset', createAssetInput, page, callTimeoutMs({ assetBytes: payloadAssetBytes(createAssetInput) }));
         registerCreatedScene(sessionId, result, false);
         return result;
@@ -1818,7 +1818,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
       return gpuUnit('light', () => enqueue(async () => {
         await requirePreviewRenderer();
         requireSession(settings.sessionId);
-        const snapshot = withSnapshotSkyColors(await invoke('snapshot', settings));
+        const snapshot = withSnapshotSkyColors(await invoke('snapshot', { ...settings, keepReferenceImages: true }));
         await assertSceneFitsBeforeJob(snapshot.recipe);
         const branchRecipes = new Map();
         for (const name of settings.branchNames) {
