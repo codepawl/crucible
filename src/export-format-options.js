@@ -44,34 +44,51 @@ export function partsOfNodes(parts, recipeNodes, nodeIds) {
   const known = new Set(recipeNodes.map(node => node.id));
   const missing = nodeIds.filter(id => !known.has(id));
   if (missing.length) throw new RangeError(`Unknown node ${missing.slice(0, 5).join(', ')}. Pass IDs that scene_inspect lists.`);
-  const selected = new Set(nodeIds);
-  // A recipe may list a child before its parent, so repeat until no node joins.
-  let grew = true;
-  while (grew) {
-    grew = false;
-    for (const node of recipeNodes) {
-      if (!selected.has(node.id) && selected.has(node.parent)) {
-        selected.add(node.id);
-        grew = true;
-      }
-    }
+  const { parentOf, childrenOf } = nodeLinks(recipeNodes);
+  const owners = new Set(parts.map(ownerOf));
+  const selected = new Set();
+  const silent = [];
+  for (const id of nodeIds) {
+    const subtree = subtreeOf(childrenOf, id);
+    for (const below of subtree) selected.add(below);
+    if (!owners.has(id) && !subtree.some(below => owners.has(below))) silent.push(id);
   }
-  // An asset placement expands to parts named "<id>/<index>", so a node owns the parts named after it too.
-  const ownedBy = (part, id) => part.name === id || part.name.startsWith(`${id}/`);
-  const ownsPart = id => parts.some(part => ownedBy(part, id));
-  const nodesBelow = id => recipeNodes.filter(node => selected.has(node.id) && isBelow(recipeNodes, node.id, id)).map(node => node.id);
-  const silent = nodeIds.filter(id => ![id, ...nodesBelow(id)].some(ownsPart));
   if (silent.length) throw new RangeError(`Node ${silent.slice(0, 5).join(', ')} has no geometry. Pass a mesh node, an asset placement, or a group with mesh children.`);
-  return parts.filter(part => [...selected].some(id => ownedBy(part, id)));
+  return parts.filter(part => selected.has(ownerOf(part)));
 }
 
-function isBelow(recipeNodes, id, ancestorId) {
-  const parentOf = new Map(recipeNodes.map(node => [node.id, node.parent]));
-  for (let cursor = id, steps = 0; cursor !== undefined && steps <= recipeNodes.length; cursor = parentOf.get(cursor), steps++) {
-    if (cursor === ancestorId) return true;
+// A placed asset's parts are named "<id>/<index>" and carry group: <id>; an ordinary mesh is its own owner, so ids such as "a" and "a/b" never mix.
+function ownerOf(part) {
+  return part.group ?? part.name;
+}
+
+function nodeLinks(recipeNodes) {
+  const parentOf = new Map();
+  const childrenOf = new Map();
+  for (const node of recipeNodes) {
+    parentOf.set(node.id, node.parent);
+    if (node.parent === undefined) continue;
+    if (!childrenOf.has(node.parent)) childrenOf.set(node.parent, []);
+    childrenOf.get(node.parent).push(node.id);
+  }
+  return { parentOf, childrenOf };
+}
+
+function subtreeOf(childrenOf, rootId) {
+  const found = [rootId];
+  for (let index = 0; index < found.length; index++) found.push(...(childrenOf.get(found[index]) ?? []));
+  return found;
+}
+
+function hasHiddenAncestor(parentOf, hiddenIds, id) {
+  const seen = new Set();
+  for (let cursor = id; cursor !== undefined && !seen.has(cursor); cursor = parentOf.get(cursor)) {
+    if (hiddenIds.has(cursor)) return true;
+    seen.add(cursor);
   }
   return false;
 }
+
 
 function triangleCountOf(parts) {
   return parts.reduce((total, part) => total + part.geometry.indices.length / 3, 0);
@@ -82,8 +99,10 @@ const isHidden = part => part.visibility?.visible === false;
 
 // A node the caller names is refused when hidden, since writing a part the scene does not show would surprise a slicer user.
 function checkNamedNodesShown(parts, recipeNodes, nodeIds) {
-  const hiddenGroups = nodeIds.filter(id => recipeNodes.some(node => node.visible === false && isBelow(recipeNodes, id, node.id)));
-  const hiddenParts = parts.filter(part => nodeIds.includes(part.name) && isHidden(part)).map(part => part.name);
+  const { parentOf } = nodeLinks(recipeNodes);
+  const hiddenIds = new Set(recipeNodes.filter(node => node.visible === false).map(node => node.id));
+  const hiddenGroups = nodeIds.filter(id => hasHiddenAncestor(parentOf, hiddenIds, id));
+  const hiddenParts = parts.filter(part => nodeIds.includes(ownerOf(part)) && isHidden(part)).map(ownerOf);
   const hidden = [...new Set([...hiddenGroups, ...hiddenParts])];
   if (hidden.length) throw new RangeError(`Node ${hidden.slice(0, 5).join(', ')} is hidden, so it would not be written. Show it with visible: true, or leave it out of nodes.`);
 }

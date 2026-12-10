@@ -253,6 +253,24 @@ test('a selected ID that contributes no part is refused by name', () => {
   assert.throws(() => partsOfNodes(parts, nodes, ['left', 'empty-group']), /empty-group.*no geometry/);
 });
 
+test('a node ID that is a prefix of another mesh ID selects only itself', () => {
+  const parts = [{ name: 'a' }, { name: 'a/b' }, { name: 'prop/0', group: 'prop' }];
+  const nodes = [{ id: 'a' }, { id: 'a/b' }, { id: 'prop' }];
+  assert.deepEqual(partsOfNodes(parts, nodes, ['a']).map(part => part.name), ['a']);
+  assert.deepEqual(partsOfNodes(parts, nodes, ['prop']).map(part => part.name), ['prop/0']);
+});
+
+test('selecting 256 of 2048 chained nodes finishes without rebuilding the parent map per pair', { timeout: 5000 }, () => {
+  const nodes = Array.from({ length: 2048 }, (_, index) => ({ id: `n${index}`, ...(index ? { parent: `n${index - 1}` } : {}) }));
+  const parts = nodes.map(node => ({ name: node.id }));
+  const requested = nodes.slice(1024, 1280).map(node => node.id);
+  let passes = 0;
+  const counted = Object.assign([...nodes], { map(...argumentsList) { passes++; return Array.prototype.map.apply(this, argumentsList); }, filter(...argumentsList) { passes++; return Array.prototype.filter.apply(this, argumentsList); } });
+  const chosen = partsOfNodes(parts, counted, requested);
+  assert.equal(chosen.length, 2048 - 1024);
+  assert.ok(passes <= 3, `the node list was scanned ${passes} times; build the lookups once per export`);
+});
+
 test('a hidden group named in nodes is refused like a hidden mesh', { timeout: 300000 }, async () => {
   const { sessionId } = await succeed('scene_create', { recipe: HIDDEN_RECIPE });
   const refused = await call('scene_export_glb', { sessionId, format: 'stl', nodes: ['shelf', 'right'] });
