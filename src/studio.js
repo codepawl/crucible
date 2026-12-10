@@ -1533,10 +1533,8 @@ export function createStudio(container, {
     getMeshEditor: () => meshEditor,
     separateMeshSelection: () => separateMeshSelection(),
     onStartTool: kind => startFaceTool(kind),
-    onTopologyApplied: () => {
-      syncUi();
-      requestFrame();
-    },
+    announce,
+    onTopologyApplied: () => { syncUi(); requestFrame(); },
   });
   // No menu while an object is in hand: a Ctrl press on a Mac is a right click, and it would open this over the move.
   function openObjectMenu(clientX, clientY) {
