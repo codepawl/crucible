@@ -1,3 +1,4 @@
+import { registerRelationSolver } from './object-data-hooks.js';
 import { mat3, mat4, quat, vec3 } from 'gl-matrix';
 import { invalidField } from './field-error.js';
 
@@ -621,3 +622,5 @@ export function solveRelations(nodes, worldBounds) {
   }
   return result;
 }
+
+registerRelationSolver(solveRelations);
