@@ -69,6 +69,30 @@ test('the Scene unit row writes output.units as one undo step and undo restores 
   assert.equal(ui.controller.interactionSettings.lengthUnit, 'm');
 });
 
+test('with no scene unit the row reads Auto and the unit in effect, and choosing it clears output.units in one undo step', () => {
+  const dom = installStudioDom();
+  const studio = createStudio(dom.container, { recipe: recipeWith(TWENTY_MILLIMETRES), renderer: createFakeRenderer(), preferences: { lengthUnit: 'cm' } });
+  try {
+    studio.renderNow();
+    studio.setActiveTab('render');
+    const select = byLabel(dom.container, 'Scene unit');
+    assert.equal(select.value, '');
+    assert.equal(select.querySelectorAll('option').find(option => option.value === '').textContent, 'Auto (cm)');
+    select.value = 'in';
+    dispatch(select, 'change');
+    assert.equal(studio.controller.exportRecipe().output.units, 'in');
+    select.value = '';
+    dispatch(select, 'change');
+    assert.equal(studio.controller.exportRecipe().output.units, undefined);
+    studio.controller.undo();
+    assert.equal(studio.controller.exportRecipe().output.units, 'in');
+    assert.equal(select.querySelectorAll('option').find(option => option.value === '').textContent, 'Auto (cm)');
+  } finally {
+    studio.dispose();
+    dom.uninstall();
+  }
+});
+
 test('a scene unit wins over the Settings unit, and a scene with none keeps the Settings unit', () => {
   assert.equal(sceneLengthUnit({ units: 'in' }, 'cm'), 'in');
   assert.equal(sceneLengthUnit(undefined, 'cm'), 'cm');
@@ -166,10 +190,19 @@ test('the minimum wall follows the Settings unit when the scene sets none', test
   assert.match(ui.panel.textContent, /Minimum wall \(cm\)/);
 });
 
-test('the default minimum wall reads as a round number in inches', testContext => {
+test('the default minimum wall reads 0.0315 in inches', testContext => {
   const ui = mount(testContext, recipeWith(TWENTY_MILLIMETRES, { units: 'in' }));
-  assert.equal(byLabel(ui.panel, 'Minimum wall').value, '0.03');
+  assert.equal(byLabel(ui.panel, 'Minimum wall').value, '0.0315');
 });
+
+for (const unit of ['mm', 'cm', 'm', 'ft', 'in']) {
+  test(`the untouched default wall is 0.0008 m in ${unit}`, async testContext => {
+    // A wall of exactly 0.8 mm passes only when the check ran with 0.8 mm, not with a rounded copy of the typed text.
+    const ui = mount(testContext, recipeWith([0.02, 0.0008, 0.02], { units: unit }));
+    await runCheck(ui);
+    assert.equal(rowsOf(ui).some(candidate => candidate.dataset.check === 'thinWalls'), false);
+  });
+}
 
 test('a group with mesh children is checked through its descendants', async testContext => {
   const ui = mount(testContext, groupRecipe());
@@ -231,7 +264,7 @@ test('changing the scene unit leaves the Measure tool on', testContext => {
   assert.equal(measure.getAttribute('aria-pressed'), 'true', 'a unit change is not a tool change');
 });
 
-test('the Print check tab shows in Build and Export only', () => {
+test('the Print check tab shows in Build only', () => {
   const tab = registeredStudioTabs().find(candidate => candidate.id === 'print');
-  assert.deepEqual(tab.workspaces.map(workspace => workspace.id), ['build', 'export']);
+  assert.deepEqual(tab.workspaces.map(workspace => workspace.id), ['build']);
 });

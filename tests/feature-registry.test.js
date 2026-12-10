@@ -59,7 +59,7 @@ test('studio-registry validates inputs and keeps built-in tabs and workspaces or
     ['build', ['node', 'render', 'looks', 'look', 'effects', 'modifiers', 'camera', 'material', 'print', 'sim-rig', 'uv', 'paint', 'nodes', 'animPro', 'greasePencil']],
     ['look', ['looks', 'render', 'look', 'effects', 'node', 'modifiers', 'camera', 'material', 'sim-rig', 'uv', 'paint', 'nodes', 'sequencer']],
     ['animate', ['camera', 'render', 'looks', 'look', 'effects', 'node', 'modifiers', 'material', 'sim-rig', 'animPro', 'greasePencil', 'sequencer']],
-    ['export', ['export', 'print']],
+    ['export', ['export']],
   ]);
 
   assert.throws(() => registerStudioTab(null), TypeError);

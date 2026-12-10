@@ -80,7 +80,7 @@ test('workspace tabs stay ordered Build, Look, Animate, Export with distinct ico
     ['build', ['node', 'render', 'looks', 'look', 'effects', 'modifiers', 'camera', 'material', 'print', 'sim-rig', 'uv', 'paint', 'nodes', 'animPro', 'greasePencil']],
     ['look', ['looks', 'render', 'look', 'effects', 'node', 'modifiers', 'camera', 'material', 'sim-rig', 'uv', 'paint', 'nodes', 'sequencer']],
     ['animate', ['camera', 'render', 'looks', 'look', 'effects', 'node', 'modifiers', 'material', 'sim-rig', 'animPro', 'greasePencil', 'sequencer']],
-    ['export', ['export', 'print']],
+    ['export', ['export']],
   ]);
   assert.deepEqual(workspaces.map(workspace => [workspace.id, workspace.allowsMeshEdit]), [
     ['build', true],
@@ -121,7 +121,7 @@ test('each workspace shows only its fixed set of panels and left-rail tools', te
 
   ui.workspaceTab('export').click();
   assert.equal(ui.studio.activeWorkspace, 'export');
-  assert.deepEqual(visiblePanels(), ['print', 'export']);
+  assert.deepEqual(visiblePanels(), ['export']);
   assert.deepEqual(visibleTools(), []);
   assert.equal(addVisible(), false);
   assert.equal(seeThroughVisible(), false);

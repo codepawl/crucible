@@ -1,4 +1,4 @@
-import { sceneOutputOf } from './scene-output.js';
+import { mergeSceneOutput, sceneOutputOf } from './scene-output.js';
 import { mat4, quat, vec3 } from 'gl-matrix';
 import { createSceneBoundsCache, measureSceneBounds } from './studio-scene-bounds.js';
 import { cameraFieldOfView } from './camera.js';
@@ -2623,7 +2623,7 @@ export function createStudioController({
       throw new TypeError('updateSceneOutput expects a patch object such as { width: 1080, height: 1920 }.');
     }
     if (Object.keys(patch).length === 0) return sceneOutputOf(currentScene.exportRecipe());
-    applySceneOperations([{ type: 'set-output', output: { ...sceneOutputOf(currentScene.exportRecipe()), ...patch } }]);
+    applySceneOperations([{ type: 'set-output', output: mergeSceneOutput(sceneOutputOf(currentScene.exportRecipe()), patch) }]);
     notify({ kind: 'look' });
     return sceneOutputOf(currentScene.exportRecipe());
   }

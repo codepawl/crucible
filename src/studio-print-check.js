@@ -39,7 +39,8 @@ registerStudioStyle(`
 .crucible-studio-print-field > input[aria-invalid="true"] { border-color: var(--studio-warning); }
 .crucible-studio-print-bed { display: grid; gap: var(--studio-space-8); }
 .crucible-studio button.crucible-studio-print-check {
-  justify-content: center;
+  display: block;
+  text-align: center;
   font-weight: 600;
   min-inline-size: 0;
   overflow: hidden;
@@ -210,8 +211,9 @@ export function createPrintCheckPanel({ documentReference, controller, announce,
   const unitNow = () => sceneLengthUnit(controller.scene.output, controller.interactionSettings.lengthUnit);
 
   function recipeNodes() {
-    const { revision } = controller.scene;
-    if (nodesCache.revision !== revision) nodesCache = { revision, nodes: controller.exportRecipe().nodes };
+    const { scene } = controller;
+    const { revision } = scene;
+    if (nodesCache.scene !== scene || nodesCache.revision !== revision) nodesCache = { scene, revision, nodes: controller.exportRecipe().nodes };
     return nodesCache.nodes;
   }
 
@@ -244,7 +246,8 @@ export function createPrintCheckPanel({ documentReference, controller, announce,
   }
 
   function readOptions(unit) {
-    const options = { minWall: readMillimetres(wallInput, 'Minimum wall', unit) };
+    // Untouched, the wall is exactly 0.8 mm whatever unit the box rounds it to; only a typed value is parsed.
+    const options = { minWall: wallEdited ? readMillimetres(wallInput, 'Minimum wall', unit) : DEFAULT_MINIMUM_WALL_MILLIMETRES };
     const filled = bedInputs.filter(input => input.value.trim() !== '');
     for (const input of bedInputs) input.setAttribute('aria-invalid', 'false');
     if (filled.length === 0) return options;
@@ -315,8 +318,8 @@ export function createPrintCheckPanel({ documentReference, controller, announce,
       for (const input of bedInputs) input.placeholder = `none (${unit})`;
       // A typed wall was meant in the old unit, so a new unit starts again from the default.
       wallEdited = false;
-      // 0.8 mm reads 0.8 mm, 0.08 cm, 0.0008 m and 0.03 in (inches round to two places so the default stays a round number).
-      wallInput.value = formatLengthInputValue(DEFAULT_MINIMUM_WALL_MILLIMETRES / MILLIMETRES_PER_METRE, unit, unit === 'in' ? 2 : 4);
+      // 0.8 mm reads 0.8 mm, 0.08 cm, 0.0008 m, 0.0315 in and 0.00262 ft: enough digits to round-trip.
+      wallInput.value = formatLengthInputValue(DEFAULT_MINIMUM_WALL_MILLIMETRES / MILLIMETRES_PER_METRE, unit, unit === 'ft' ? 5 : 4);
     }
     const target = targetOf();
     const selectedCount = controller.selectedNodeIds.length;
@@ -385,8 +388,8 @@ if (!hasStudioTab(TAB_ID)) {
     label: 'Print check',
     icon: 'box',
     order: 37,
-    // A print check is about the mesh and sending it out: Build beside the Object tab, Export after the Export tab.
-    workspaces: [{ id: 'build', order: 37 }, { id: 'export', order: 61 }],
+    // Build only: Export locks the outliner and shows the saved shot, so choosing a failing row would change nothing visible.
+    workspaces: [{ id: 'build', order: 37 }],
     bodyClassName: 'crucible-studio-panel-body crucible-studio-print-body',
     createPanel: createPrintCheckPanel,
   });
