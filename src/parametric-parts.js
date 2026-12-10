@@ -233,6 +233,15 @@ function normalizeNodes(rawNodes, parameters) {
     if (ids.has(node.id)) throw partError(`nodes[${index}] repeats id "${node.id}". Ids must be unique inside a part.`);
     ids.add(node.id);
   });
+  rawNodes.forEach((node, index) => {
+    if (node.repeat === undefined) return;
+    for (const other of ids) {
+      const rest = other.slice(node.id.length + 1);
+      if (other.startsWith(`${node.id}-`) && /^\d+$/.test(rest)) {
+        throw partError(`nodes[${index}] "${node.id}" repeats and makes "${other}", which is also the literal id of another node. Rename "${other}" so it does not end in "${node.id}-<number>".`);
+      }
+    }
+  });
   const budget = { count: 0 };
   const nodes = rawNodes.map((node, index) => cloneJson(node, `nodes[${index}]`, budget));
   nodes.forEach((node, index) => {
@@ -293,8 +302,12 @@ export function definePart(definition, { library } = {}) {
   return part;
 }
 
+function nestingMessage(chain) {
+  return `parts nest ${chain.length - 1} levels deep (${chain.join(' > ')}). A part may place parts down to ${MAX_NESTING_DEPTH} levels below it, so a chain is at most ${MAX_NESTING_DEPTH + 1} parts. Flatten it.`;
+}
+
 function checkNesting(part, library, stack) {
-  if (stack.length > MAX_NESTING_DEPTH + 1) throw partError(`parts nest deeper than ${MAX_NESTING_DEPTH} levels (${stack.join(' > ')}). Flatten them.`);
+  if (stack.length > MAX_NESTING_DEPTH + 1) throw partError(nestingMessage(stack));
   for (const node of part.nodes) {
     if (node.part === undefined) continue;
     if (stack.includes(node.part)) throw partError(`part "${node.part}" places itself (${[...stack, node.part].join(' > ')}). Break the loop.`);
@@ -401,6 +414,21 @@ function repeatCount(node, scope, where) {
   return count;
 }
 
+function claimId(claimed, id, source, kind) {
+  if (claimed.has(id)) throw partError(`${kind} id "${id}" is made twice: by ${claimed.get(id)} and by ${source}. Rename one of them, or give the placements different idPrefix values.`);
+  claimed.set(id, source);
+}
+
+function rewriteReferences(resolved, node, refs, where) {
+  if (node.parent !== undefined) resolved.parent = joinId(refs.prefix, node.parent);
+  if (!Array.isArray(resolved.relations)) return;
+  resolved.relations = resolved.relations.map((relation, index) => {
+    if (!isPlainObject(relation) || typeof relation.to !== 'string') return relation;
+    if (refs.repeating.has(relation.to)) throw partError(`${where}.relations[${index}].to names "${relation.to}", which repeats. Point at a node that does not repeat.`);
+    return refs.ids.has(relation.to) ? { ...relation, to: joinId(refs.prefix, relation.to) } : relation;
+  });
+}
+
 function emitGeometries(part, values, prefix, context) {
   const localIds = new Map();
   for (const geometry of part.geometries ?? []) {
@@ -410,10 +438,11 @@ function emitGeometries(part, values, prefix, context) {
       if (key !== 'id') resolved[key] = evaluate(geometry[key], { values, index: undefined }, `${where}.${key}`);
     }
     const content = JSON.stringify(resolved);
-    let id = context.registry.get(content);
+    let id = context.pending.get(content) ?? context.registry.get(content);
     if (id === undefined) {
       id = joinId(prefix, geometry.id);
-      context.registry.set(content, id);
+      claimId(context.geometryIds, id, `${where}`, 'geometry');
+      context.pending.set(content, id);
       context.geometries.push({ id, ...resolved });
       if (context.geometries.length > MAX_OUTPUT_GEOMETRIES) throw partError(`"${context.stack[0]}" makes more than ${MAX_OUTPUT_GEOMETRIES} geometries. Place fewer different values, or share a registry.`);
     }
@@ -425,16 +454,19 @@ function emitGeometries(part, values, prefix, context) {
 function emitNodes(part, values, prefix, context, stack, output) {
   const scope = { values, index: undefined };
   const localGeometries = emitGeometries(part, values, prefix, { ...context, stack });
+  const refs = { prefix, ids: new Set(part.nodes.map(node => node.id)), repeating: new Set(part.nodes.filter(node => node.repeat).map(node => node.id)) };
   part.nodes.forEach((node, nodeIndex) => {
     const where = `${part.name}.nodes[${nodeIndex}]`;
     const include = node.include === undefined ? true : evaluate(node.include, scope, `${where}.include`);
-    if (include === false || include === 0) return;
+    if (typeof include !== 'boolean') throw partError(`${where} "${node.id}" include must resolve to true or false, got ${JSON.stringify(include)}. Use a boolean parameter, or select with true and false.`);
+    if (!include) return;
     const count = node.repeat ? repeatCount(node, scope, where) : 1;
     for (let index = 0; index < count; index++) {
       const local = node.repeat ? { values, index } : scope;
       const id = joinId(prefix, node.repeat ? `${node.id}-${index}` : node.id);
-      if (node.part !== undefined) emitPlacedPart(node, local, id, prefix, context, stack, output, where);
-      else emitPlainNode(node, local, id, prefix, output, where, localGeometries);
+      claimId(context.nodeIds, id, `${where} "${node.id}"${node.repeat ? ` (repeat ${index})` : ''}`, 'node');
+      if (node.part !== undefined) emitPlacedPart(node, local, id, refs, context, stack, output, where);
+      else emitPlainNode(node, local, id, refs, output, where, localGeometries);
       if (output.length > MAX_OUTPUT_NODES) throw partError(`"${stack[0]}" makes more than ${MAX_OUTPUT_NODES} nodes. Lower a count or place fewer parts.`);
     }
   });
@@ -449,22 +481,22 @@ function stripDirectives(node, scope, where) {
   return resolved;
 }
 
-function emitPlainNode(node, scope, id, prefix, output, where, localGeometries) {
+function emitPlainNode(node, scope, id, refs, output, where, localGeometries) {
   const resolved = { id, ...stripDirectives(node, scope, where) };
   if (typeof resolved.geometry === 'string' && localGeometries.has(resolved.geometry)) resolved.geometry = localGeometries.get(resolved.geometry);
-  if (node.parent !== undefined) resolved.parent = joinId(prefix, node.parent);
+  rewriteReferences(resolved, node, refs, where);
   output.push(resolved);
 }
 
-function emitPlacedPart(node, scope, id, prefix, context, stack, output, where) {
+function emitPlacedPart(node, scope, id, refs, context, stack, output, where) {
   const { library } = context;
   const child = library && Object.hasOwn(library, node.part) ? definePart(library[node.part]) : null;
   if (!child) throw partError(`${where} places part "${node.part}" that is not in the library. Pass { library } to instantiatePart.`);
   if (stack.includes(child.name)) throw partError(`part "${child.name}" places itself (${[...stack, child.name].join(' > ')}). Break the loop.`);
-  if (stack.length > MAX_NESTING_DEPTH) throw partError(`parts nest deeper than ${MAX_NESTING_DEPTH} levels (${stack.join(' > ')}). Flatten them.`);
+  if (stack.length > MAX_NESTING_DEPTH) throw partError(nestingMessage([...stack, child.name]));
   const childValues = readValues(child, evaluate(node.values ?? {}, scope, `${where}.values`));
   const group = { id, ...stripDirectives(node, scope, where) };
-  if (node.parent !== undefined) group.parent = joinId(prefix, node.parent);
+  rewriteReferences(group, node, refs, where);
   output.push(group);
   const start = output.length;
   emitNodes(child, childValues, id, context, [...stack, child.name], output);
@@ -479,8 +511,9 @@ function instantiate(definition, values, { idPrefix = '', library, registry } = 
   if (library !== undefined && !isPlainObject(library)) throw partError('library must be an object of part name to definition.');
   if (registry !== undefined && !(registry instanceof Map)) throw partError('registry must be a Map, such as new Map().');
   const nodes = [];
-  const context = { library, registry: registry ?? new Map(), geometries: [] };
+  const context = { library, registry: registry ?? new Map(), pending: new Map(), geometries: [], nodeIds: new Map(), geometryIds: new Map() };
   emitNodes(part, readValues(part, values), idPrefix, context, [part.name], nodes);
+  for (const [content, id] of context.pending) context.registry.set(content, id);
   return { geometries: context.geometries, nodes };
 }
 
@@ -491,7 +524,7 @@ function instantiate(definition, values, { idPrefix = '', library, registry } = 
  * (itself or a nested one) is refused here: use instantiatePartWithGeometries, which returns them too.
  */
 export function instantiatePart(definition, values = {}, options = {}) {
-  const { geometries, nodes } = instantiate(definition, values, options);
+  const { geometries, nodes } = instantiate(definition, values, { ...options, registry: undefined });
   if (geometries.length > 0) throw partError(`"${definePart(definition).name}" defines geometries, so its nodes need them. Call instantiatePartWithGeometries, which returns { geometries, nodes }.`);
   return nodes;
 }

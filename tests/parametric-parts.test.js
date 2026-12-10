@@ -195,8 +195,13 @@ test('parts nest to a bounded depth and a loop is refused', () => {
 
   const chain = Object.fromEntries(Array.from({ length: 7 }, (_, index) => [`p${index}`, { name: `p${index}`, nodes: [{ id: 'x', part: `p${index + 1}` }] }]));
   chain.p7 = { name: 'p7', nodes: [{ id: 'leaf' }] };
-  assert.throws(() => instantiatePart(chain.p0, {}, { library: chain }), /nest deeper than 4 levels/);
-  assert.throws(() => definePart(chain.p0, { library: chain }), /nest deeper than 4 levels/);
+  assert.throws(() => instantiatePart(chain.p0, {}, { library: chain }), /nest 5 levels deep .* at most 5 parts/);
+  assert.throws(() => definePart(chain.p0, { library: chain }), /nest 5 levels deep .* at most 5 parts/);
+  // Five parts in a chain (four placement levels) is the documented limit and works; a sixth is refused.
+  const five = { ...chain, p4: { name: 'p4', nodes: [{ id: 'leaf' }] } };
+  assert.equal(instantiatePart(chain.p0, {}, { library: five }).length, 5);
+  assert.equal(definePart(chain.p0, { library: five }).name, 'p0');
+  assert.throws(() => instantiatePart(chain.p0, {}, { library: { ...chain, p5: { name: 'p5', nodes: [{ id: 'leaf' }] } } }), /nest 5 levels deep/);
 });
 
 test('describePart lists the parameters as a form', () => {
@@ -338,4 +343,61 @@ test('a part geometry changes the real vertex extent of the built mesh, and the 
   assert.ok(Math.abs(build({ length: 0.12 }) - 0.12) < 1e-6);
   const loaded = JSON.parse(JSON.stringify(definePart(boltPart())));
   assert.deepEqual(definePart(loaded), definePart(boltPart()));
+});
+
+test('output ids never collide: a repeat next to a literal id is refused at define time, and geometry ids stay apart', () => {
+  const clash = { name: 'clash', nodes: [{ id: 'a', repeat: { count: 3, as: 'i' } }, { id: 'a-1' }] };
+  assert.throws(() => definePart(clash), /nodes\[0\] "a" repeats and makes "a-1".*Rename "a-1"/);
+  assert.equal(definePart({ name: 'ok', nodes: [{ id: 'a', repeat: { count: 3, as: 'i' } }, { id: 'a-x' }, { id: 'a2' }] }).nodes.length, 3);
+  assert.throws(() => definePart({ name: 'bad', nodes: [{ id: 'a' }, { id: 'a' }] }), /repeats id "a"/);
+  const geometryClash = { name: 'g', geometries: [{ id: 'a', type: 'box' }, { id: 'b', type: 'box', bevel: 1 }], nodes: [{ id: 'n', part: 'g2' }] };
+  const second = { name: 'g2', geometries: [{ id: 'a', type: 'box', bevel: 2 }], nodes: [{ id: 'm' }] };
+  assert.equal(instantiatePartWithGeometries(geometryClash, {}, { library: { g2: second } }).geometries.length, 3);
+  const direct = { name: 'h', geometries: [{ id: 'n', type: 'box' }, { id: 'p', type: 'box', bevel: 1 }], nodes: [{ id: 'x', geometry: 'n' }] };
+  assert.equal(instantiatePartWithGeometries(direct, {}, { idPrefix: 'q' }).geometries.map(geometry => geometry.id).join(), 'q.n,q.p');
+});
+
+test('a failing call leaves the registry untouched, and the next good call returns the geometry', () => {
+  const registry = new Map();
+  const failing = boltPart({ nodes: [{ id: 'body', geometry: 'shaft' }, { id: 'bad', scale: { op: 'div', args: [1, { op: 'sub', args: [{ param: 'length' }, 0.04] }] } }] });
+  const before = JSON.stringify([...registry]);
+  assert.throws(() => instantiatePartWithGeometries(failing, {}, { idPrefix: 'a', registry }), /divides by zero/);
+  assert.equal(JSON.stringify([...registry]), before);
+  const good = instantiatePartWithGeometries(failing, { length: 0.1 }, { idPrefix: 'b', registry });
+  assert.equal(good.geometries.length, 1);
+  assert.equal(good.nodes[0].geometry, good.geometries[0].id);
+  assert.equal(registry.size, 1);
+  const again = instantiatePartWithGeometries(failing, { length: 0.1 }, { idPrefix: 'c', registry });
+  assert.equal(again.geometries.length, 0);
+  assert.equal(again.nodes[0].geometry, good.geometries[0].id);
+  assert.throws(() => instantiatePart(boltPart(), {}, { registry }), /instantiatePartWithGeometries/);
+  assert.equal(registry.size, 1);
+});
+
+test('node references: parent and relations.to name nodes of the part and get the prefix, other ids are kept', () => {
+  const part = {
+    name: 'rack',
+    nodes: [
+      { id: 'base' },
+      { id: 'arm', parent: 'base', geometry: 'cube', material: 'm', relations: [{ kind: 'attach', to: 'base', side: '+x' }, { kind: 'attach', to: 'floor', side: '-y' }] },
+      { id: 'pegs', repeat: { count: 2, as: 'i' }, relations: [{ kind: 'attach', to: 'arm' }] },
+      { id: 'bad', relations: [{ kind: 'attach', to: 'pegs' }] },
+    ],
+  };
+  assert.throws(() => instantiatePart(part, {}, { idPrefix: 'r' }), /nodes\[3\]\.relations\[0\]\.to names "pegs", which repeats/);
+  part.nodes.pop();
+  const nodes = instantiatePart(part, {}, { idPrefix: 'r' });
+  assert.equal(nodes[1].parent, 'r.base');
+  assert.deepEqual(nodes[1].relations.map(relation => relation.to), ['r.base', 'floor']);
+  assert.equal(nodes[2].relations[0].to, 'r.arm');
+  assert.equal(part.nodes[1].relations[0].to, 'base', 'the definition keeps its own ids');
+});
+
+test('include must resolve to true or false', () => {
+  const part = include => ({ name: 'inc', parameters: [{ name: 'flag', type: 'boolean', default: true }, { name: 'n', type: 'integer', default: 1, min: 0, max: 3 }], nodes: [{ id: 'x', include }] });
+  assert.equal(instantiatePart(part({ param: 'flag' })).length, 1);
+  assert.equal(instantiatePart(part({ op: 'select', args: [{ param: 'flag' }, false, true] })).length, 0);
+  assert.throws(() => instantiatePart(part({ param: 'n' })), /nodes\[0\] "x" include must resolve to true or false, got 1/);
+  assert.throws(() => instantiatePart(part('yes')), /include must resolve to true or false, got "yes"/);
+  assert.throws(() => instantiatePart(part(0)), /got 0/);
 });
