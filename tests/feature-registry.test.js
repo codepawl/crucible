@@ -44,7 +44,7 @@ function assertSortedUnique(items, label) {
 }
 
 test('studio-registry validates inputs and keeps built-in tabs and workspaces ordered', () => {
-  assert.deepEqual(STUDIO_TABS, ['render', 'looks', 'look', 'effects', 'node', 'modifiers', 'camera', 'material', 'print', 'sim-rig', 'uv', 'paint', 'nodes', 'animPro', 'greasePencil', 'sequencer', 'export']);
+  assert.deepEqual(STUDIO_TABS, ['render', 'looks', 'look', 'effects', 'node', 'modifiers', 'camera', 'material', 'print', 'mesh-problems', 'sim-rig', 'uv', 'paint', 'nodes', 'animPro', 'greasePencil', 'sequencer', 'export']);
   assert.deepEqual(registeredStudioTabIds(), STUDIO_TABS);
   assert.equal(hasStudioTab('modifiers'), true);
   assert.equal(hasStudioTab('export'), true);
@@ -56,7 +56,7 @@ test('studio-registry validates inputs and keeps built-in tabs and workspaces or
     { id: 'export', label: 'Export', icon: 'export' },
   ]);
   assert.deepEqual(workspaces.map(workspace => [workspace.id, workspace.tabs]), [
-    ['build', ['node', 'render', 'looks', 'look', 'effects', 'modifiers', 'camera', 'material', 'print', 'sim-rig', 'uv', 'paint', 'nodes', 'animPro', 'greasePencil']],
+    ['build', ['node', 'render', 'looks', 'look', 'effects', 'modifiers', 'camera', 'material', 'print', 'mesh-problems', 'sim-rig', 'uv', 'paint', 'nodes', 'animPro', 'greasePencil']],
     ['look', ['looks', 'render', 'look', 'effects', 'node', 'modifiers', 'camera', 'material', 'sim-rig', 'uv', 'paint', 'nodes', 'sequencer']],
     ['animate', ['camera', 'render', 'looks', 'look', 'effects', 'node', 'modifiers', 'material', 'sim-rig', 'animPro', 'greasePencil', 'sequencer']],
     ['export', ['export']],
