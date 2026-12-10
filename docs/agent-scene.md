@@ -587,6 +587,12 @@ Final resource references and hierarchy must be valid before publication.
 | `remove-node` | `id`, optional boolean `recursive`, default `false` |
 | `add-explosion` | `id`, `center`, `size`, optional `start`, `seed`, `fuel`, `debris`, `shake`, `ground`, `sparks`, `motionBlur` (see Explosions below) |
 
+### Operators
+
+One `operator` operation runs a named one-shot edit, so new ones arrive without a new operation or a larger tool schema. `{ "type": "operator", "name": "purge-unused" }` removes the materials and geometries that nothing names, and the answer lists them. `"preview": true` lists them and removes nothing.
+
+Anything a node, an instance, a material graph, a modifier, a constraint, a motion track or an asset override names by ID is kept, and so is an entry whose ID merely appears as a string anywhere else in the recipe. An entry only another unused entry names goes with it. The environment is not an entry and stays. An operator applies fully or the whole batch is refused, and the batch is one undo step. A wrong name or field is refused with the list of operators or fields. `scene_capabilities` topic `operators` gives each operator's fields and what it does.
+
 ### Apply transforms, move the origin and set dimensions
 
 `{ "type": "apply-transform", "node": "plank", "parts": ["scale"] }` folds the node's location, rotation and scale (all three when `parts` is left out) into its geometry: the node then reads 0, no turn and 1, and every vertex stays where it was in the world. The change is written into the node's mesh edit log (`transform_selection` and `translate`), so a basic shape becomes a mesh under its own ID and a geometry other nodes use is copied for this node only. `{ "type": "set-origin", "node": "plank", "to": "bottom" }` moves the point the node turns and scales about, in the object's own space: `geometry` is the middle of the bounds, `bottom` the middle of the lowest face, `point` takes `point: [x, y, z]`. The geometry shifts the other way and the node moves with it, so nothing moves; children keep their world position.

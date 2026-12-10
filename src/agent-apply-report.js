@@ -4,6 +4,9 @@
 
 import { motionAfterRemoval } from './motion-track-selector.js';
 
+// agent-operators.js puts its runner here when it loads, so the core entry carries none of the operators.
+export const operatorRunner = { run: null };
+
 export const APPLY_REPORT_LIMITS = Object.freeze({ maxEntries: 20, maxDiffIds: 8, maxText: 48 });
 
 const COLLECTIONS = Object.freeze({ node: 'nodes', material: 'materials', geometry: 'geometries' });
@@ -132,6 +135,7 @@ function describeOperation(working, operation, maxText) {
     else working[name] = structuredClone(next);
     return { changed: operation[name] === null ? `cleared ${name}` : `set ${name}` };
   }
+  if (type === 'operator') return { changed: operatorRunner.run?.(working, operation).summary ?? `ran operator ${operation.name}` };
   if (type === 'fracture-node') {
     return { changed: `fractured ${operation.node} into ${operation.cells} pieces with glue` };
   }

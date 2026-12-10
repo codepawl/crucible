@@ -180,7 +180,6 @@ function assertRemovedResourcesUnused(candidate, removals) {
   }
 }
 
-
 function knownKeys(value, allowed, label) {
   rejectThreeObject(value, label);
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
@@ -2807,13 +2806,9 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
           const record = operation[field];
           rejectThreeObject(record, field);
           identifier(record?.id);
-          if (operation.type === 'add-geometry') {
-            geometryEstimate(record);
-          } else if (operation.type === 'add-material') {
-            materialFrom(record);
-          } else {
-            nodeFrom(record);
-          }
+          if (operation.type === 'add-geometry') geometryEstimate(record);
+          else if (operation.type === 'add-material') materialFrom(record);
+          else nodeFrom(record);
           if (candidate[collection].some(existing => existing.id === record.id)) {
             throw invalidField(`${field}.id`, record.id, `an ID no ${collection} entry uses yet; pick a new ID, or remove the existing one first`);
           }
@@ -2841,6 +2836,10 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
         }
         if (operation.type === 'settle') {
           agentSceneModule('settle').applySettle(candidate, operation);
+          continue;
+        }
+        if (operation.type === 'operator') {
+          agentSceneModule('operators').runOperator(candidate, operation, { removedMaterials });
           continue;
         }
         if (operation.type === 'apply-transform' || operation.type === 'set-origin' || operation.type === 'set-dimensions') {
