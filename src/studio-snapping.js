@@ -2,13 +2,68 @@
 // transform. This file holds the pure parts. The controller feeds it world-space numbers, so a node move, a key-driven
 // move and an edit-mode element move all snap the same way.
 import { createSceneQuery } from './scene-query.js';
+import { SNAP_LIMITS, buildSnapIndex, listSnapPoints } from './snap-targets.js';
 
 export const SNAP_TARGETS = Object.freeze([
   Object.freeze({ id: 'increment', label: 'Increment', icon: 'grid' }),
   Object.freeze({ id: 'vertex', label: 'Vertex', icon: 'meshVertex' }),
   Object.freeze({ id: 'edge', label: 'Edge', icon: 'meshEdge' }),
+  Object.freeze({ id: 'edge-center', label: 'Edge centre', icon: 'meshEdge' }),
   Object.freeze({ id: 'face', label: 'Face', icon: 'meshFace' }),
+  Object.freeze({ id: 'face-center', label: 'Face centre', icon: 'meshFace' }),
 ]);
+
+/** Targets that land one of the moved object's own vertices on a point, so the move samples those vertices first. */
+export function usesOwnPoints(target) {
+  return target === 'vertex' || target === 'edge' || target === 'edge-center' || target === 'face-center';
+}
+
+const CENTRE_POINT_KINDS = Object.freeze(['edge-center', 'face-center']);
+
+function sameParts(first, second) {
+  return Boolean(first) && first.length === second.length && first.every((part, position) => part === second[position]);
+}
+
+// One index per drag, rebuilt only when the searched parts change, so each pointer move only projects the points.
+function centreIndexFor(parts, queryCache) {
+  const cache = queryCache ?? {};
+  if (!sameParts(cache.centreIndexParts, parts)) {
+    const meshes = parts.slice(0, SNAP_LIMITS.meshes).map(part => ({
+      positions: part.geometry.positions,
+      indices: part.geometry.indices,
+      edgeVertices: part.geometry.edgeVertices,
+      matrix: part.matrix,
+    }));
+    try {
+      cache.centreIndex = buildSnapIndex(meshes);
+    } catch (error) {
+      if (!(error instanceof RangeError)) {
+        throw error;
+      }
+      cache.centreIndex = null;
+    }
+    cache.centreIndexParts = parts;
+  }
+  return cache.centreIndex;
+}
+
+function findCentreUnderPointer({ kind, parts, queryCache, project, pointer }) {
+  const index = centreIndexFor(usableParts(parts), queryCache);
+  if (!index) {
+    return null;
+  }
+  const entries = listSnapPoints(index, kind);
+  let best = null;
+  for (const position of evenIndices(entries.length, VERTEX_SNAP_MAX_VERTICES)) {
+    const screen = project(entries[position].point);
+    const distance = screen ? Math.hypot(screen.x - pointer.x, screen.y - pointer.y) : Infinity;
+    const depth = screen?.depth ?? 0;
+    if (distance <= VERTEX_SNAP_RADIUS_PIXELS && (!best || isBetterCandidate(distance, depth, best))) {
+      best = { point: entries[position].point, distance, depth };
+    }
+  }
+  return best;
+}
 
 export const SNAP_TARGET_IDS = Object.freeze(SNAP_TARGETS.map(target => target.id));
 
@@ -360,6 +415,22 @@ export function resolvePointerSnapDelta({ target, pointer, ray, freeWorldDelta, 
   if (target === 'vertex') {
     const found = findVertexUnderPointer({
       parts: candidateParts,
+      pointer,
+      project: worldPoint => {
+        const projected = projectPoint(worldPoint);
+        return projected.visible ? projected : null;
+      },
+    });
+    return {
+      delta: found ? moveToLandVertex(ownPoints, freeWorldDelta, found.point) : null,
+      marker: found ? found.point : null,
+    };
+  }
+  if (CENTRE_POINT_KINDS.includes(target)) {
+    const found = findCentreUnderPointer({
+      kind: target,
+      parts: candidateParts,
+      queryCache,
       pointer,
       project: worldPoint => {
         const projected = projectPoint(worldPoint);
