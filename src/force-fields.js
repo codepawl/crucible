@@ -3,7 +3,7 @@
 // bodies all read the same fields. There is no state and no random call outside the seeded lattice hash, so the same
 // seed gives the same frames.
 import { checkedNumber, checkedVector, distanceWeight, valueNoise } from './force-field-math.js';
-import { SHAPED_FIELD_KEYS, SHAPED_FORCE_FIELD_TYPES, addShapedAcceleration, normalizeShapedField } from './force-fields-shaped.js';
+import { SHAPED_FIELD_KEYS, SHAPED_FORCE_FIELD_TYPES, addShapedAcceleration, checkSpringSum, normalizeShapedField } from './force-fields-shaped.js';
 
 export const FORCE_FIELD_TYPES = Object.freeze(['wind', 'turbulence', 'vortex', 'drag', 'magnet']);
 export const FORCE_FIELD_LIMITS = Object.freeze({ maxFields: 8, maxStrength: 1000, maxRange: 10000 });
@@ -30,7 +30,7 @@ export function normalizeForceFields(input, label = 'Force fields', { stepSecond
   if (!Array.isArray(input) || input.length > FORCE_FIELD_LIMITS.maxFields) {
     throw new RangeError(`${label} must be a list of at most ${FORCE_FIELD_LIMITS.maxFields} fields.`);
   }
-  return input.map((field, index) => {
+  const fields = input.map((field, index) => {
     const name = `${label} ${index + 1}`;
     if (field === null || typeof field !== 'object' || Array.isArray(field)) {
       throw new TypeError(`${name} must be an object.`);
@@ -69,6 +69,8 @@ export function normalizeForceFields(input, label = 'Force fields', { stepSecond
     }
     return Object.freeze(result);
   });
+  checkSpringSum(fields, label, stepSeconds);
+  return fields;
 }
 
 // Distance weight of one field at a point: 1 at the field's position, shrinking with the falloff exponent.

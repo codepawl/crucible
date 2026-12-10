@@ -91,7 +91,7 @@ test('the stability limit applies to strength times stiffness and strength times
   assert.doesNotThrow(() => normalizeForceFields([{ type: 'harmonic', strength: 10, stiffness: 360, damping: 6 }]));
 });
 
-test('a 600 step run stays finite and bounded at each accepted limit and a wrong step cannot make NaN', () => {
+test('a 600 step run stays finite and bounded at each accepted limit', () => {
   for (const stepSeconds of [1 / 60, 1 / 120, 1 / 240]) {
     const { stiffness, damping } = stableSpringLimits(stepSeconds);
     for (const [strength, share] of [[1, 1], [10, 1], [1000, 1], [0.5, 1], [10, 0.1]]) {
@@ -100,9 +100,43 @@ test('a 600 step run stays finite and bounded at each accepted limit and a wrong
       assert.ok(run.finite && run.largest < 3, `step ${stepSeconds}, strength ${strength}: ${JSON.stringify(run)}`);
     }
   }
-  const wrong = normalizeForceFields([{ type: 'harmonic', strength: 1, stiffness: 1e6, damping: 900 }], 'Force fields', { stepSeconds: 1e-4 });
-  const run = runSpring(wrong, 1 / 30, 600, [100, 0, 0]);
-  assert.ok(run.finite, 'the acceleration cap keeps a mis-declared step finite');
+  const shell = normalizeForceFields([{ type: 'harmonic', stiffness: 3600, damping: 60, restLength: 100 }]);
+  const shellRun = runSpring(shell, 1 / 60, 600, [5, 0, 0]);
+  assert.ok(shellRun.finite && shellRun.largest < 500, `a shell at the limit stays bounded, got ${shellRun.largest}`);
+});
+
+test('springs on one list add up: the limit holds for the sum of their effective values', () => {
+  const spring = (stiffness, damping = 0) => ({ type: 'harmonic', stiffness, damping });
+  assert.throws(() => normalizeForceFields([spring(3600), spring(3600)]), /2 harmonic fields add up to an effective stiffness of 7200, over the limit 3600 for a 0.01667 s step/);
+  assert.throws(() => normalizeForceFields([spring(1, 30), spring(1, 31)]), /2 harmonic fields add up to an effective damping of 61, over the limit 60/);
+  assert.throws(() => normalizeForceFields([spring(900), spring(900), spring(900), spring(900), spring(1)]), /5 harmonic fields add up to an effective stiffness of 3601/);
+  assert.throws(() => normalizeForceFields([spring(1)], 'Force fields', { stepSeconds: 0 }), /stepSeconds/);
+  assert.throws(() => normalizeForceFields([{ type: 'harmonic', restLength: 101 }]), /restLength \(metres\) must be a number from 0 to 100/);
+  for (const stepSeconds of [1 / 60, 1 / 120, 1 / 240]) {
+    const limits = stableSpringLimits(stepSeconds);
+    const half = normalizeForceFields([spring(limits.stiffness / 2, limits.damping / 2), spring(limits.stiffness / 2, limits.damping / 2)], 'Force fields', { stepSeconds });
+    const quarters = normalizeForceFields(Array.from({ length: 4 }, () => spring(limits.stiffness / 4)), 'Force fields', { stepSeconds });
+    for (const fields of [half, quarters]) {
+      const run = runSpring(fields, stepSeconds, 600, [100, 0, 0]);
+      assert.ok(run.finite && run.largest <= 100.5, `step ${stepSeconds}: ${JSON.stringify(run)}`);
+    }
+  }
+});
+
+test('the cloth bake that reached 2.7e30 is refused, and so is a physics scene whose springs add past its step', async () => {
+  const strong = [{ type: 'harmonic', strength: 10, stiffness: 3600, damping: 60 }];
+  assert.throws(() => createAgentScene(sceneWithFields([], strong)), /effective damping \(strength 10 \* damping 60 = 600\) must be at most 240 for a 0.004167 s step/);
+  const definition = fields => ({
+    bodies: [{ name: 'box', translation: [1, 0, 0] }],
+    colliders: [{ name: 'box', body: 'box', shape: 'cuboid', halfExtents: [0.1, 0.1, 0.1], mass: 1 }],
+    gravity: [0, 0, 0],
+    fields,
+  });
+  const halves = [{ type: 'harmonic', stiffness: 1800 }, { type: 'harmonic', stiffness: 1800 }];
+  const scene = await createPhysicsScene(definition(halves), { frameCount: 601 });
+  assert.ok(Array.from(scene.sample(scene.duration)).every(Number.isFinite));
+  await assert.rejects(createPhysicsScene(definition([...halves, { type: 'harmonic', stiffness: 1 }]), { frameCount: 61 }), /3 harmonic fields add up to an effective stiffness of 3601/);
+  await assert.rejects(createPhysicsScene(definition([{ type: 'harmonic', stiffness: 500 }, { type: 'harmonic', stiffness: 500 }]), { frameCount: 61, timestep: 1 / 30 }), /2 harmonic fields add up to an effective stiffness of 1000, over the limit 900 for a 0.03333 s step/);
 });
 
 function recipeWith(particleFields, clothFields) {
@@ -254,7 +288,7 @@ test('falloff and radius shape the new fields like the older ones', () => {
 
 test('every new error says what to pass', () => {
   const bad = (field, pattern) => assert.throws(() => normalizeForceFields([field]), pattern);
-  bad({ type: 'harmonic', restLength: -1 }, /restLength must be a number from 0 to 10000/);
+  bad({ type: 'harmonic', restLength: -1 }, /restLength \(metres\) must be a number from 0 to 100/);
   bad({ type: 'harmonic', stiffness: 'stiff' }, /stiffness .*must be a number/);
   bad({ type: 'charge', softening: 0 }, /softening must be a number from 0.001 to 100/);
   bad({ type: 'guide' }, /curve must be a list of 2 to 128 points, each \[x, y, z\]/);

@@ -5,7 +5,7 @@ import { checkedNumber, checkedVector, distanceWeight, valueNoise } from './forc
 
 export const SHAPED_FORCE_FIELD_TYPES = Object.freeze(['harmonic', 'charge', 'guide', 'texture']);
 export const SHAPED_FIELD_KEYS = Object.freeze(['stiffness', 'damping', 'restLength', 'softening', 'curve', 'closed', 'along', 'swirl', 'mode']);
-export const SHAPED_FORCE_FIELD_LIMITS = Object.freeze({ maxCurvePoints: 128, maxSoftening: 100, minSoftening: 0.001, maxSpringAcceleration: 1e7 });
+export const SHAPED_FORCE_FIELD_LIMITS = Object.freeze({ maxCurvePoints: 128, maxSoftening: 100, minSoftening: 0.001, maxRestLength: 100 });
 export const TEXTURE_MODES = Object.freeze(['gradient', 'curl']);
 
 // A step this long is the longest any solver here takes (rigid bodies at 60 Hz); a shorter step allows a stiffer spring.
@@ -69,7 +69,26 @@ function normalizeHarmonic(field, name, maxRange, stepSeconds) {
   if (strength * damping > limits.damping) {
     throw new RangeError(`${name} effective damping (strength ${strength} * damping ${damping} = ${strength * damping}) must be at most ${limits.damping} for ${step}. Lower strength or damping.`);
   }
-  return { stiffness, damping, restLength: checkedNumber(field.restLength ?? 0, `${name} restLength`, 0, maxRange) };
+  return { stiffness, damping, restLength: checkedNumber(field.restLength ?? 0, `${name} restLength (metres)`, 0, SHAPED_FORCE_FIELD_LIMITS.maxRestLength) };
+}
+
+/**
+ * Springs on one object add, and in the worst case they all overlap, so the stable limit applies to the sum of
+ * strength * stiffness and the sum of strength * damping over every harmonic field of the list.
+ */
+export function checkSpringSum(fields, label, stepSeconds = DEFAULT_SPRING_STEP_SECONDS) {
+  const springs = fields.filter(field => field.type === 'harmonic');
+  if (springs.length < 2) return;
+  const limits = stableSpringLimits(stepSeconds);
+  const step = `a ${Number(stepSeconds.toPrecision(4))} s step`;
+  const stiffness = springs.reduce((total, field) => total + field.strength * field.stiffness, 0);
+  const damping = springs.reduce((total, field) => total + field.strength * field.damping, 0);
+  if (stiffness > limits.stiffness) {
+    throw new RangeError(`${label}: the ${springs.length} harmonic fields add up to an effective stiffness of ${stiffness}, over the limit ${limits.stiffness} for ${step}. Lower their strength or stiffness.`);
+  }
+  if (damping > limits.damping) {
+    throw new RangeError(`${label}: the ${springs.length} harmonic fields add up to an effective damping of ${damping}, over the limit ${limits.damping} for ${step}. Lower their strength or damping.`);
+  }
 }
 
 /** The extra checked keys of a harmonic, charge, guide or texture field; `maxStrength` bounds the signed gains. */
@@ -98,20 +117,17 @@ export function normalizeShapedField(field, name, { maxStrength, maxRange, stepS
   };
 }
 
-// Even a spring declared for the wrong step cannot send a value to infinity or NaN: the acceleration is capped, so a runaway grows
-// only quadratically with time. Inside the stable limits the cap is never reached.
+// A non-finite component (from a non-finite input a solver already lost) becomes 0 instead of spreading. Nothing else is clamped:
+// inside the checked limits the spring is a stable linear system, so a valid run is never altered.
+const finiteOrZero = value => (Number.isFinite(value) ? value : 0);
+
 function addHarmonic(field, offsetX, offsetY, offsetZ, velocity, weight, target, targetOffset) {
   const distance = Math.hypot(offsetX, offsetY, offsetZ);
   // Stretch beyond the rest shell pulls inward; a point inside the shell is pushed out. On the shell centre there is no direction.
   const stretch = field.restLength === 0 ? 1 : (distance < TINY ? 0 : 1 - field.restLength / distance);
-  const accelerationX = -weight * (field.stiffness * stretch * offsetX + field.damping * velocity[0]);
-  const accelerationY = -weight * (field.stiffness * stretch * offsetY + field.damping * velocity[1]);
-  const accelerationZ = -weight * (field.stiffness * stretch * offsetZ + field.damping * velocity[2]);
-  const size = Math.hypot(accelerationX, accelerationY, accelerationZ);
-  const scale = size > SHAPED_FORCE_FIELD_LIMITS.maxSpringAcceleration ? SHAPED_FORCE_FIELD_LIMITS.maxSpringAcceleration / size : 1;
-  target[targetOffset] += accelerationX * scale;
-  target[targetOffset + 1] += accelerationY * scale;
-  target[targetOffset + 2] += accelerationZ * scale;
+  target[targetOffset] += finiteOrZero(-weight * (field.stiffness * stretch * offsetX + field.damping * velocity[0]));
+  target[targetOffset + 1] += finiteOrZero(-weight * (field.stiffness * stretch * offsetY + field.damping * velocity[1]));
+  target[targetOffset + 2] += finiteOrZero(-weight * (field.stiffness * stretch * offsetZ + field.damping * velocity[2]));
 }
 
 function addCharge(field, offsetX, offsetY, offsetZ, weight, target, targetOffset) {
