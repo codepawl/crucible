@@ -55,7 +55,7 @@ export function createSizeFields({ documentReference, createElement, createIconB
   const inputs = SIZE_AXES.map(axis => createElement(documentReference, 'input', {
     type: 'text',
     dataset: { length: 'true', sizeAxis: axis.id },
-    attributes: { 'aria-label': axis.label, inputmode: 'decimal' },
+    attributes: { 'aria-label': `Object ${axis.label.toLowerCase()}`, inputmode: 'decimal' },
   }));
   const rows = inputs.map((input, index) => createElement(documentReference, 'label', {}, createElement(documentReference, 'span', { className: 'crucible-studio-axis-scrub', textContent: SIZE_AXES[index].short, title: SIZE_AXES[index].label }), input));
   const vector = createElement(documentReference, 'div', { className: 'crucible-studio-vector', dataset: { axes: '3' } }, ...rows);
