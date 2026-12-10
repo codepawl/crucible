@@ -1,7 +1,8 @@
 // The Face rule tab: with faces picked in Edit mode, "Describe for the agent" turns the pick into a selection rule that finds the
-// same faces again after the mesh is rebuilt, shows it as a sentence with whether it is exact, and hands it to the host's agent as
-// context for the next message. Nothing here changes the recipe or the history.
+// same faces again after the mesh is rebuilt, shows it as a sentence with whether it holds up, and attaches it to the next message
+// to the agent. Nothing here changes the recipe or the history. Outside Edit mode the tab is one dashed line that says how to start.
 import { AGENT_CONTEXT_LIMITS } from './studio-agent-context.js';
+import { setAgentAttachment, subscribeAgentAttachment } from './studio-agent-attachments.js';
 import { hasStudioTab, registerStudioStyle, registerStudioTab } from './studio-registry.js';
 
 const TAB_ID = 'face-rule';
@@ -9,7 +10,7 @@ const NOT_EDITING = 'Press Tab to edit the mesh, then 3 for face mode, and pick 
 const NOT_FACE_MODE = 'Press 3 for face mode, then pick the faces to describe.';
 const NOTHING_PICKED = 'Pick one or more faces to describe.';
 const DESCRIBING = 'Finding a rule for the picked faces.';
-const ATTACHED = 'Attached to the next message to the agent.';
+const CHIP_TEXT = 'Will be sent with your next message';
 
 registerStudioStyle(`
 .crucible-studio .crucible-studio-facerule-body { padding: var(--studio-space-12); }
@@ -22,16 +23,44 @@ registerStudioStyle(`
 .crucible-studio-facerule [hidden] { display: none; }
 .crucible-studio-facerule-group { display: grid; gap: var(--studio-space-8); }
 .crucible-studio-facerule-actions { display: flex; flex-wrap: wrap; gap: var(--studio-space-8); }
-.crucible-studio-facerule-sentence { margin: 0; overflow-wrap: anywhere; }
-.crucible-studio-facerule-status { margin: 0; color: var(--studio-muted); overflow-wrap: anywhere; }
-.crucible-studio-facerule-status[data-exact="true"] { color: var(--studio-ok); }
-.crucible-studio-facerule-status[data-exact="false"] { color: var(--studio-warning); }
-.crucible-studio-facerule-rule {
+.crucible-studio-facerule-count { margin: 0; color: var(--studio-muted); }
+.crucible-studio-facerule-sentence { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+.crucible-studio-facerule-status {
+  display: flex;
+  align-items: center;
+  gap: var(--studio-space-8);
+  min-inline-size: 0;
   margin: 0;
+  color: var(--studio-text);
+  font-size: 12px;
+}
+.crucible-studio-facerule-status span { min-inline-size: 0; overflow-wrap: anywhere; line-height: 1.35; }
+.crucible-studio-facerule-status .crucible-studio-icon { flex: none; inline-size: 14px; block-size: 14px; }
+.crucible-studio-facerule-status[data-outcome="pass"] .crucible-studio-icon { color: var(--studio-ok); }
+.crucible-studio-facerule-status[data-outcome="warning"] .crucible-studio-icon { color: var(--studio-warning); }
+.crucible-studio .crucible-studio-facerule-button {
+  padding-inline: 12px;
+  border: 1px solid var(--studio-border);
+  background: transparent;
+  color: var(--studio-text);
+  font-weight: 500;
+}
+.crucible-studio .crucible-studio-facerule-button[data-primary='true'] {
+  border-color: transparent;
+  background: var(--studio-text);
+  color: var(--studio-panel);
+  font-weight: 600;
+}
+@media (hover: hover) {
+  .crucible-studio button.crucible-studio-facerule-button:hover { background: color-mix(in srgb, var(--studio-text) 7%, transparent); }
+  .crucible-studio button.crucible-studio-facerule-button[data-primary='true']:hover { background: var(--studio-text); opacity: 0.88; }
+}
+.crucible-studio-facerule-rule summary { cursor: pointer; color: var(--studio-muted); font-size: 12px; }
+.crucible-studio-facerule-rule pre {
+  margin: var(--studio-space-8) 0 0;
   padding: var(--studio-space-8);
   border-radius: var(--studio-radius-control);
   background: var(--studio-surface);
-  font-family: var(--studio-mono, ui-monospace, monospace);
   font-size: 12px;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
@@ -45,8 +74,8 @@ registerStudioStyle(`
   border-radius: var(--studio-radius-control);
   background: var(--studio-surface);
 }
-.crucible-studio-facerule-chip .crucible-studio-icon { inline-size: 16px; block-size: 16px; color: var(--studio-accent); }
-.crucible-studio-facerule-chip-label { min-inline-size: 0; overflow-wrap: anywhere; }
+.crucible-studio-facerule-chip > .crucible-studio-icon { inline-size: 16px; block-size: 16px; color: var(--studio-accent); }
+.crucible-studio-facerule-chip-label { min-inline-size: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .crucible-studio-facerule-empty {
   margin: 0;
   padding: var(--studio-space-12);
@@ -60,49 +89,59 @@ function percent(fraction) {
   return `${Math.round(fraction * 100)}%`;
 }
 
-/** The status line under the sentence: exact, or how far off the closest rule is. */
+/** The one-line status under the sentence, with the outcome that picks its icon. */
 export function describeStatus(result) {
-  if (result.exact) return 'Exact: this rule finds these faces again after the mesh is rebuilt.';
-  return `Not exact: it finds ${percent(result.recall)} of the picked faces (recall) and ${percent(result.precision)} of what it selects is picked (precision). The explicit face numbers are the exact fallback, and they break when the mesh is rebuilt.`;
+  if (!result.exact) {
+    return { outcome: 'warning', text: `Not exact: finds ${percent(result.recall)} of the picked faces, ${percent(result.precision)} of it is picked.` };
+  }
+  if (result.robust) return { outcome: 'pass', text: 'Exact, and holds when the mesh is rebuilt' };
+  return { outcome: 'warning', text: 'Exact on this mesh; may drift after a rebuild' };
 }
 
-/** The context item a host's agent receives: the sentence for the person, the rule for the tools' `select` field. */
+/** The context item for the agent: the sentence for the person, the rule for a `select` field, and how far to trust it. */
 export function faceRuleItem(nodeId, result) {
   return {
     kind: 'faces',
     id: nodeId,
-    label: result.sentence.slice(0, AGENT_CONTEXT_LIMITS.labelLength),
+    label: result.sentence.slice(0, AGENT_CONTEXT_LIMITS.labelLength * 2),
     rule: result.rule,
     exact: result.exact,
+    robust: result.robust === true,
   };
 }
 
 export function createFaceRulePanel({ documentReference, announce, builders, getMeshEditor }) {
-  const { createElement, createIcon } = builders;
+  const { createElement, createIcon, createIconButton } = builders;
   const element = createElement(documentReference, 'div', { className: 'crucible-studio-facerule' });
   const emptySlot = createElement(documentReference, 'p', { className: 'crucible-studio-facerule-empty' });
-  const describeButton = createElement(documentReference, 'button', { type: 'button', className: 'crucible-studio-facerule-describe', textContent: 'Describe for the agent' });
-  const countLine = createElement(documentReference, 'p', { className: 'crucible-studio-facerule-status' });
+  const button = (className, text) => createElement(documentReference, 'button', { type: 'button', className: `crucible-studio-facerule-button ${className}`, textContent: text });
+  const describeButton = button('crucible-studio-facerule-describe', 'Describe for the agent');
+  const attachButton = button('crucible-studio-facerule-attach', 'Attach to next message');
+  const copyButton = button('crucible-studio-facerule-copy', 'Copy rule');
+  const countLine = createElement(documentReference, 'p', { className: 'crucible-studio-facerule-count' });
   const sentence = createElement(documentReference, 'p', { className: 'crucible-studio-facerule-sentence', attributes: { 'aria-live': 'polite' } });
-  const status = createElement(documentReference, 'p', { className: 'crucible-studio-facerule-status' });
-  const ruleText = createElement(documentReference, 'pre', { className: 'crucible-studio-facerule-rule' });
-  const attachButton = createElement(documentReference, 'button', { type: 'button', className: 'crucible-studio-facerule-attach', textContent: 'Attach to next message' });
-  const copyButton = createElement(documentReference, 'button', { type: 'button', className: 'crucible-studio-facerule-copy', textContent: 'Copy rule' });
-  const chipLabel = createElement(documentReference, 'span', { className: 'crucible-studio-facerule-chip-label' });
-  const removeButton = createElement(documentReference, 'button', { type: 'button', className: 'crucible-studio-facerule-remove', textContent: 'Remove', attributes: { 'aria-label': 'Remove the face rule from the next message' } });
+  const statusIcon = createIcon(documentReference, 'check');
+  const statusText = createElement(documentReference, 'span');
+  const status = createElement(documentReference, 'p', { className: 'crucible-studio-facerule-status' }, statusIcon, statusText);
+  const ruleText = createElement(documentReference, 'pre');
+  const ruleDisclosure = createElement(documentReference, 'details', { className: 'crucible-studio-facerule-rule' }, createElement(documentReference, 'summary', { textContent: 'Show rule' }), ruleText);
+  const chipLabel = createElement(documentReference, 'span', { className: 'crucible-studio-facerule-chip-label', textContent: CHIP_TEXT });
+  const removeButton = createIconButton(documentReference, 'close', 'Remove the face rule from the next message', { className: 'crucible-studio-facerule-remove' });
   const chip = createElement(documentReference, 'div', { className: 'crucible-studio-facerule-chip' }, createIcon(documentReference, 'agent'), chipLabel, removeButton);
   const resultGroup = createElement(documentReference, 'div', { className: 'crucible-studio-facerule-group' },
-    sentence, status, ruleText,
+    sentence, status, ruleDisclosure,
     createElement(documentReference, 'div', { className: 'crucible-studio-facerule-actions' }, attachButton, copyButton));
   const pickGroup = createElement(documentReference, 'div', { className: 'crucible-studio-facerule-group' }, countLine, describeButton);
   element.append(emptySlot, pickGroup, resultGroup, chip);
 
   let shown = null;
   let attached = null;
+  let usedChatPath = false;
   let pending = 0;
 
   const host = () => globalThis.crucibleShell?.agentContext;
-  const canAttach = () => typeof host()?.addToChat === 'function';
+  const hasChat = () => Boolean(globalThis.crucibleShell?.agentChat);
+  const canAttach = () => hasChat() || typeof host()?.addToChat === 'function';
 
   function pickedFaces() {
     const editor = getMeshEditor();
@@ -125,15 +164,20 @@ export function createFaceRulePanel({ documentReference, announce, builders, get
       if (shown && shown.key !== picked.key) shown = null;
     }
     resultGroup.hidden = !shown;
+    describeButton.dataset.primary = 'true';
+    describeButton.hidden = Boolean(shown);
+    attachButton.dataset.primary = 'true';
     attachButton.hidden = !canAttach();
     if (shown) {
+      const { outcome, text } = describeStatus(shown.result);
       sentence.textContent = shown.result.sentence;
-      status.textContent = describeStatus(shown.result);
-      status.dataset.exact = String(shown.result.exact);
+      statusText.textContent = text;
+      status.title = text;
+      status.dataset.outcome = outcome;
       ruleText.textContent = JSON.stringify(shown.result.rule);
     }
     chip.hidden = !attached;
-    if (attached) chipLabel.textContent = attached.label;
+    if (attached) chipLabel.title = `${CHIP_TEXT}: ${attached.label}`;
   }
 
   async function describe() {
@@ -146,23 +190,27 @@ export function createFaceRulePanel({ documentReference, announce, builders, get
     const result = describeFaceSelection(picked.editor.cage.mesh, picked.indices);
     shown = { key: picked.key, nodeId: picked.editor.nodeId, result };
     render();
-    announce(`${result.sentence}. ${result.exact ? 'Exact.' : 'Not exact.'}`);
+    announce(`${result.sentence}. ${describeStatus(result).text}.`);
     return result;
   }
 
   function attach() {
     if (!shown || !canAttach()) return null;
     attached = faceRuleItem(shown.nodeId, shown.result);
-    host().addToChat([attached]);
+    usedChatPath = hasChat();
+    if (usedChatPath) setAgentAttachment(attached);
+    else host().addToChat([attached]);
     render();
-    announce(ATTACHED);
+    announce(`${CHIP_TEXT}.`);
     return attached;
   }
 
   function remove() {
     if (!attached) return;
-    if (typeof host()?.removeFromChat === 'function') host().removeFromChat([attached]);
+    const item = attached;
     attached = null;
+    if (usedChatPath) setAgentAttachment(null);
+    else if (typeof host()?.removeFromChat === 'function') host().removeFromChat([item]);
     render();
     announce('Removed the face rule from the next message.');
   }
@@ -174,17 +222,24 @@ export function createFaceRulePanel({ documentReference, announce, builders, get
       await globalThis.navigator?.clipboard?.writeText(text);
       announce('Copied the face rule.');
     } catch {
-      announce('Could not copy; select the rule text and copy it by hand.');
+      announce('Could not copy; open Show rule and copy the text by hand.');
     }
   }
 
+  // Sending a message takes the attachment, so the chip goes with it.
+  const unsubscribe = subscribeAgentAttachment(pendingAttachment => {
+    if (pendingAttachment === null && attached && usedChatPath) {
+      attached = null;
+      render();
+    }
+  });
   describeButton.addEventListener('click', () => { void describe(); });
   attachButton.addEventListener('click', attach);
   removeButton.addEventListener('click', remove);
   copyButton.addEventListener('click', () => { void copy(); });
   render();
 
-  return { element, sync: render, describe, attach, remove, attachment: () => attached, dispose: () => { pending++; } };
+  return { element, sync: render, describe, attach, remove, attachment: () => attached, dispose: () => { pending++; unsubscribe(); } };
 }
 
 if (!hasStudioTab(TAB_ID)) {

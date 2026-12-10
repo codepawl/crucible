@@ -34,6 +34,24 @@ function cubeMesh() {
   return meshOfFaces(positions, faces);
 }
 
+// Every quad becomes four, so the same region on the subdivided copy has four times the faces.
+function assertSameRegionWhenSubdivided(mesh, pickedFaces, rule) {
+  const finer = subdivideMesh(mesh, { levels: 1, mode: 'simple' });
+  assert.equal(indicesOf(selectFaces(finer, rule)).length, pickedFaces.length * 4, JSON.stringify(rule));
+}
+
+test('two touching islands: each is found again on a subdivided copy', () => {
+  const left = gridPositionsAndFaces(2, 0, 0);
+  const right = gridPositionsAndFaces(2, 2, 9);
+  const mesh = meshOfFaces([...left.positions, ...right.positions], [...left.faces, ...right.faces]);
+  for (const island of [[0, 1, 2, 3], [4, 5, 6, 7]]) {
+    const result = describeFaceSelection(mesh, island);
+    assert.equal(result.exact, true);
+    assert.equal(result.robust, true, JSON.stringify(result.rule));
+    assertSameRegionWhenSubdivided(mesh, island, result.rule);
+  }
+});
+
 function indicesOf(mask) {
   const indices = [];
   mask.forEach((flag, index) => { if (flag) indices.push(index); });
@@ -47,8 +65,10 @@ test('the top face of a cube is described by the direction it faces', () => {
   const result = describeFaceSelection(mesh, top);
   assert.equal(result.exact, true);
   assert.equal(result.fragile, false);
-  assert.deepEqual(result.rule.normal, [0, 1, 0]);
+  assert.deepEqual(result.rule, { normal: [0, 1, 0], maxAngle: 45 });
+  assert.equal(result.robust, true);
   assert.equal(result.sentence, 'the 1 face facing up');
+  assertSameRegionWhenSubdivided(mesh, top, result.rule);
 });
 
 test('half a grid is described by a box in object space', () => {
@@ -57,8 +77,10 @@ test('half a grid is described by a box in object space', () => {
   assert.equal(leftHalf.length, 8);
   const result = describeFaceSelection(mesh, leftHalf);
   assert.equal(result.exact, true);
-  assert.deepEqual(result.rule, { inside: { min: [0, 0, 0], max: [2, 0, 4] } });
-  assert.match(result.sentence, /^the 8 faces inside the box x 0 to 2, y 0 to 0, z 0 to 4$/);
+  assert.equal(result.robust, true);
+  assert.ok(result.rule.inside, JSON.stringify(result.rule));
+  assert.match(result.sentence, /^the 8 faces inside the box x -[\d.]+ to 2\.\d+, y -[\d.]+ to [\d.]+, z -?[\d.]+ to [\d.]+ in the part's own space$/);
+  assertSameRegionWhenSubdivided(mesh, leftHalf, result.rule);
 });
 
 test('the faces of one material are described by that material slot', () => {

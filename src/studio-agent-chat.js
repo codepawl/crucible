@@ -4,6 +4,7 @@
 //
 // The host object has `send(text)` (a promise that settles when the run ends), `stop()` and `subscribe(listener)` (returns the
 // function that unsubscribes). The listener gets plain events; `parseAgentChatEvent` checks each one at this boundary.
+import { takeAgentAttachmentText } from './studio-agent-attachments.js';
 import { AGENT_STATUS_CSS, createAgentStatusBar, parseAgentStatus, parseAgentUsage } from './studio-agent-status.js';
 
 export const AGENT_CHAT_LIMITS = Object.freeze({
@@ -409,10 +410,11 @@ export function createAgentChatCard({ documentReference, createElement, createIc
     const text = field.value.trim();
     if (!text || conversation.running) return;
     field.value = '';
-    conversation.addPersonMessage(text);
+    const sent = text + takeAgentAttachmentText();
+    conversation.addPersonMessage(sent);
     render();
     try {
-      await host.send(text);
+      await host.send(sent);
     } catch (error) {
       receive({ type: 'error', message: errorText(error) });
     }

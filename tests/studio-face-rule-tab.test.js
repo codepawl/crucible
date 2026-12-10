@@ -2,6 +2,7 @@ import './support/load-agent-scene-modules.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createStudio } from '../src/studio.js';
+import { faceRuleMessageBlock, getAgentAttachment, setAgentAttachment, takeAgentAttachmentText } from '../src/studio-agent-attachments.js';
 import { describeStatus, faceRuleItem } from '../src/studio-face-rule-tab.js';
 import { registeredStudioTabs } from '../src/studio-registry.js';
 import { createFakeRenderer, dispatch, installStudioDom } from './support/studio-dom.mjs';
@@ -21,27 +22,44 @@ function recipe() {
   };
 }
 
+const RULE_RESULT = { sentence: 'the 3 faces facing up', rule: { normal: [0, 1, 0], maxAngle: 45 }, exact: true, robust: true };
+
 test('the tab is registered for Build', () => {
   const tab = registeredStudioTabs().find(candidate => candidate.id === 'face-rule');
   assert.equal(tab.label, 'Face rule');
   assert.deepEqual(tab.workspaces.map(workspace => workspace.id), ['build']);
 });
 
-test('the status line says exact, or how far off the closest rule is', () => {
-  assert.match(describeStatus({ exact: true }), /^Exact: .*rebuilt/);
-  assert.match(describeStatus({ exact: false, recall: 0.5, precision: 0.25 }), /50% of the picked faces .* 25% of what it selects/);
+test('the status is one short line that says whether the rule holds when the mesh is rebuilt', () => {
+  assert.deepEqual(describeStatus({ exact: true, robust: true }), { outcome: 'pass', text: 'Exact, and holds when the mesh is rebuilt' });
+  assert.deepEqual(describeStatus({ exact: true, robust: false }), { outcome: 'warning', text: 'Exact on this mesh; may drift after a rebuild' });
+  assert.match(describeStatus({ exact: false, recall: 0.5, precision: 0.25 }).text, /^Not exact: finds 50% .* 25%/);
 });
 
-test('the context item carries the sentence as its label and the rule for a select field', () => {
-  const item = faceRuleItem('hero', { sentence: 'the 3 faces facing up', rule: { normal: [0, 1, 0], maxAngle: 5 }, exact: true });
-  assert.deepEqual(item, { kind: 'faces', id: 'hero', label: 'the 3 faces facing up', rule: { normal: [0, 1, 0], maxAngle: 5 }, exact: true });
+test('the context item carries the sentence, the rule and how far to trust it', () => {
+  assert.deepEqual(faceRuleItem('hero', RULE_RESULT), { kind: 'faces', id: 'hero', label: RULE_RESULT.sentence, rule: RULE_RESULT.rule, exact: true, robust: true });
 });
 
-test('picked faces are described, attached to the next message and removed, with no recipe change', async testContext => {
+test('the message block names the part, the sentence, the rule and the quality; taking it clears it', () => {
+  const item = faceRuleItem('hero', RULE_RESULT);
+  const block = faceRuleMessageBlock(item);
+  assert.match(block, /part "hero": the 3 faces facing up/);
+  assert.ok(block.includes(JSON.stringify(RULE_RESULT.rule)));
+  assert.match(block, /holds when the mesh is rebuilt/);
+  setAgentAttachment(item);
+  assert.equal(getAgentAttachment(), item);
+  assert.ok(takeAgentAttachmentText().includes(JSON.stringify(RULE_RESULT.rule)));
+  assert.equal(getAgentAttachment(), null);
+  assert.equal(takeAgentAttachmentText(), '');
+  assert.throws(() => setAgentAttachment({ kind: 'nodes' }), /kind: "faces"/);
+});
+
+test('picked faces are described, attached, sent with the next chat message and the chip clears', async testContext => {
   const dom = installStudioDom();
-  const added = [];
-  const removed = [];
-  globalThis.crucibleShell = { agentContext: { addToChat: items => added.push(...items), removeFromChat: items => removed.push(...items) } };
+  const sent = [];
+  globalThis.crucibleShell = {
+    agentChat: { send: text => { sent.push(text); return Promise.resolve(); }, stop() {}, subscribe: () => () => {} },
+  };
   const studio = createStudio(dom.container, { recipe: recipe(), renderer: createFakeRenderer() });
   testContext.after(() => {
     studio.dispose();
@@ -64,27 +82,69 @@ test('picked faces are described, attached to the next message and removed, with
   const row = root.querySelectorAll('.crucible-studio-problems-row').find(candidate => candidate.dataset.code === 'non-manifold-edge');
   dispatch(row, 'click');
   await dom.settleUntil(() => root.dataset.meshEdit === 'true' && /Selected/.test(root.querySelector('.crucible-studio-status').textContent));
-  const historyBefore = JSON.stringify(studio.controller.exportRecipe());
+  const recipeBefore = JSON.stringify(studio.controller.exportRecipe());
 
   studio.setActiveTab('face-rule');
-  assert.match(panel.querySelector('.crucible-studio-facerule-status').textContent, /^3 faces picked\.$/);
-  dispatch(panel.querySelector('.crucible-studio-facerule-describe'), 'click');
+  assert.match(panel.querySelector('.crucible-studio-facerule-count').textContent, /^3 faces picked\.$/);
+  const describeButton = panel.querySelector('.crucible-studio-facerule-describe');
+  assert.equal(describeButton.dataset.primary, 'true', 'Describe is the primary action before a description exists');
+  dispatch(describeButton, 'click');
   await dom.settleUntil(() => panel.querySelector('.crucible-studio-facerule-sentence').textContent !== '');
   const sentence = panel.querySelector('.crucible-studio-facerule-sentence').textContent;
-  assert.match(sentence, /face/);
-  const ruleJson = panel.querySelector('.crucible-studio-facerule-rule').textContent;
+  const ruleJson = panel.querySelector('.crucible-studio-facerule-rule pre').textContent;
   assert.doesNotThrow(() => JSON.parse(ruleJson));
+  assert.equal(panel.querySelector('.crucible-studio-facerule-rule').open, false, 'the rule sits behind a closed disclosure');
+  assert.equal(describeButton.hidden, true, 'the Attach button takes over as the primary action');
 
+  dispatch(panel.querySelector('.crucible-studio-facerule-attach'), 'click');
+  assert.equal(getAgentAttachment().kind, 'faces');
+  assert.equal(panel.querySelector('.crucible-studio-facerule-chip').hidden, false);
+  assert.equal(panel.querySelector('.crucible-studio-facerule-chip-label').textContent, 'Will be sent with your next message');
+
+  const field = root.querySelector('.crucible-studio-agent-field');
+  field.value = 'paint this part red';
+  dispatch(field, 'keydown', { key: 'Enter' });
+  await dom.settle();
+  assert.equal(sent.length, 1);
+  assert.ok(sent[0].startsWith('paint this part red'));
+  assert.ok(sent[0].includes(ruleJson), 'the sent text carries the rule');
+  assert.ok(sent[0].includes('part "hero"'));
+  assert.ok(root.querySelectorAll('.crucible-studio-agent-message').some(message => message.textContent.includes(ruleJson)), 'the chat shows what was sent');
+  assert.equal(panel.querySelector('.crucible-studio-facerule-chip').hidden, true, 'the chip clears after the send');
+  assert.equal(getAgentAttachment(), null);
+  assert.equal(JSON.stringify(studio.controller.exportRecipe()), recipeBefore, 'describing and attaching never edit the recipe');
+});
+
+test('without a Studio chat, a host that takes context gets the item and its removal', async testContext => {
+  const dom = installStudioDom();
+  const added = [];
+  const removed = [];
+  globalThis.crucibleShell = { agentContext: { addToChat: items => added.push(...items), removeFromChat: items => removed.push(...items) } };
+  const studio = createStudio(dom.container, { recipe: recipe(), renderer: createFakeRenderer() });
+  testContext.after(() => {
+    studio.dispose();
+    dom.uninstall();
+    delete globalThis.crucibleShell;
+  });
+  const root = dom.container.firstElementChild;
+  studio.renderNow();
+  studio.controller.selectNode('hero');
+  studio.setActiveTab('mesh-problems');
+  dom.runAnimationFrames(0);
+  dom.runTimers();
+  await dom.settle();
+  const row = root.querySelectorAll('.crucible-studio-problems-row').find(candidate => candidate.dataset.code === 'non-manifold-edge');
+  dispatch(row, 'click');
+  await dom.settleUntil(() => root.dataset.meshEdit === 'true' && /Selected/.test(root.querySelector('.crucible-studio-status').textContent));
+  studio.setActiveTab('face-rule');
+  const panel = root.querySelector('.crucible-studio-facerule');
+  dispatch(panel.querySelector('.crucible-studio-facerule-describe'), 'click');
+  await dom.settleUntil(() => panel.querySelector('.crucible-studio-facerule-sentence').textContent !== '');
   dispatch(panel.querySelector('.crucible-studio-facerule-attach'), 'click');
   assert.equal(added.length, 1);
   assert.equal(added[0].kind, 'faces');
-  assert.equal(added[0].id, 'hero');
-  assert.equal(added[0].label, sentence.slice(0, 120));
-  assert.equal(JSON.stringify(added[0].rule), ruleJson);
-  assert.equal(panel.querySelector('.crucible-studio-facerule-chip').hidden, false);
-
+  assert.equal(getAgentAttachment(), null, 'the Studio chat slot is not used');
   dispatch(panel.querySelector('.crucible-studio-facerule-remove'), 'click');
   assert.equal(removed.length, 1);
   assert.equal(panel.querySelector('.crucible-studio-facerule-chip').hidden, true);
-  assert.equal(JSON.stringify(studio.controller.exportRecipe()), historyBefore, 'describing and attaching never edit the recipe');
 });

@@ -1,7 +1,8 @@
 import { TAG_PREFIX, meshTags } from './mesh-data.js';
 import { MATERIAL_SLOT_ATTRIBUTE } from './mesh-operations.js';
-import { faceNormals } from './mesh-normals.js';
+import { faceCentroids, faceNormals } from './mesh-normals.js';
 import { selectFaces } from './mesh-select.js';
+import { subdivideMesh } from './mesh-subdivide.js';
 import './mesh-select-rules.js';
 
 // Turns a set of picked face numbers into a face selection rule that finds the same faces again after the mesh is rebuilt,
@@ -10,11 +11,17 @@ import './mesh-select-rules.js';
 //
 // Candidates run from the simplest to the most specific and each is judged by the library's own evaluator:
 // all faces, a tag, a material slot, a face set, a normal direction, a box in object space, the connected part that holds
-// the pick, then any two of those joined with `and`. The first that selects exactly the picked faces wins. Without one the
-// result is the closest rule with its precision and recall and `exact: false`, plus the explicit indices as `fallback`
-// (flagged `fragile`, since they break when the mesh is rebuilt).
+// the pick, then any two of those joined with `and`. Margins are chosen to survive a rebuild (a wide angle, a padded box),
+// not to fit as tightly as possible.
+//
+// `exact` says the rule selects exactly the picked faces on this mesh. `robust` says it also selects the same region (area
+// within 2 percent, same centre) on a copy of the mesh subdivided once; that copy is built only when the mesh has at most
+// `robustFaceCap` faces (the copy has four times as many, and building it plus one evaluation per exact candidate is the
+// whole cost), and above the cap `robust` is false and `robustChecked` is false. A robust candidate beats a simpler fragile one.
+// Without an exact rule the result is the closest rule with its precision and recall and `exact: false`, plus the explicit
+// indices as `fallback` (flagged `fragile`, since they break when the mesh is rebuilt).
 
-export const DESCRIBE_SELECTION_LIMITS = Object.freeze({ maxFaces: 400_000, maxCandidates: 120, axisSnapDegrees: 8 });
+export const DESCRIBE_SELECTION_LIMITS = Object.freeze({ maxFaces: 400_000, maxCandidates: 120, axisSnapDegrees: 8, robustFaceCap: 20_000 });
 const NICE_ANGLES = Object.freeze([1, 2, 3, 5, 8, 10, 15, 20, 25, 30, 40, 45, 60, 75, 90, 120, 150]);
 const AXIS_WORDS = Object.freeze([
   { direction: [0, 1, 0], words: 'facing up' },
@@ -25,6 +32,9 @@ const AXIS_WORDS = Object.freeze([
   { direction: [0, 0, -1], words: 'facing the back' },
 ]);
 const FACE_SET_ATTRIBUTE = 'face_set';
+const AREA_TOLERANCE = 0.02;
+const CENTRE_TOLERANCE = 0.02;
+const AXES = Object.freeze([0, 1, 2]);
 
 function plural(count, one, many) {
   return count === 1 ? one : many;
@@ -66,20 +76,24 @@ function faceBounds(mesh, faces) {
   for (const face of faces) {
     for (let corner = mesh.faceOffsets[face]; corner < mesh.faceOffsets[face + 1]; corner++) {
       const base = mesh.cornerVertices[corner] * 3;
-      for (let axis = 0; axis < 3; axis++) {
+      for (const axis of AXES) {
         min[axis] = Math.min(min[axis], mesh.positions[base + axis]);
         max[axis] = Math.max(max[axis], mesh.positions[base + axis]);
       }
     }
   }
-  // Rounded outward so the rule reads cleanly and still holds every picked face.
-  return { min: min.map(value => Math.floor(value * 1e4) / 1e4), max: max.map(value => Math.ceil(value * 1e4) / 1e4) };
+  return { min, max };
+}
+
+function meshSize(mesh) {
+  const { min, max } = faceBounds(mesh, Array.from({ length: mesh.faceCount }, (_, face) => face));
+  return Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]) || 1;
 }
 
 function normalRule(mesh, picked, list) {
   const normals = faceNormals(mesh).normals;
   const mean = [0, 0, 0];
-  for (const face of list) for (let axis = 0; axis < 3; axis++) mean[axis] += normals[face * 3 + axis];
+  for (const face of list) for (const axis of AXES) mean[axis] += normals[face * 3 + axis];
   const length = Math.hypot(...mean);
   if (length < 1e-6) return null;
   let direction = mean.map(value => value / length);
@@ -98,17 +112,61 @@ function normalRule(mesh, picked, list) {
     if (picked[face]) widest = Math.max(widest, degrees);
     else nearestOutside = Math.min(nearestOutside, degrees);
   }
-  // Halfway between the picked and the nearest other face keeps the rule right on a rebuilt mesh with slightly different normals.
-  const nice = NICE_ANGLES.find(angle => angle >= widest + 0.5 && angle <= nearestOutside - 0.5);
-  const midpoint = nearestOutside === Infinity ? 180 : (widest + nearestOutside) / 2;
-  const maxAngle = nice ?? Math.min(180, Math.max(Math.ceil(widest * 10) / 10, Math.round(midpoint * 10) / 10));
-  const rounded = direction.map(value => Math.round(value * 1e3) / 1e3);
-  return { normal: rounded, maxAngle };
+  // The largest nice angle that is at most half the gap to the nearest unpicked normal: wide enough for a rebuilt mesh whose
+  // normals drift a little, and far enough from the other faces not to leak into them.
+  const half = nearestOutside === Infinity ? 90 : widest + (nearestOutside - widest) / 2;
+  const nice = [...NICE_ANGLES].reverse().find(angle => angle > widest && angle <= half);
+  const maxAngle = nice ?? Math.min(180, Math.max(Math.ceil(widest * 10) / 10, Math.round(half * 10) / 10));
+  return { normal: direction.map(value => Math.round(value * 1e3) / 1e3), maxAngle };
 }
 
-function seedBoxRule(mesh, face) {
-  const { min, max } = faceBounds(mesh, [face]);
-  return { inside: { min, max } };
+// Each side moves out by a quarter of the gap to the nearest unpicked centroid it could capture (at most 5 percent of the
+// mesh, and 2 percent of it when nothing is in the way), so a rebuilt copy with centroids a little off still falls inside while
+// the next face stays outside. A quarter, not half: the children of a subdivided neighbour sit half the gap away.
+function paddedBox(mesh, picked, list, size) {
+  const bounds = faceBounds(mesh, list);
+  const centroids = faceCentroids(mesh);
+  const gapBelow = [Infinity, Infinity, Infinity];
+  const gapAbove = [Infinity, Infinity, Infinity];
+  for (let face = 0; face < mesh.faceCount; face++) {
+    if (picked[face]) continue;
+    for (const axis of AXES) {
+      const others = AXES.filter(other => other !== axis);
+      const reachable = others.every(other => centroids[face * 3 + other] >= bounds.min[other] && centroids[face * 3 + other] <= bounds.max[other]);
+      if (!reachable) continue;
+      const value = centroids[face * 3 + axis];
+      if (value > bounds.max[axis]) gapAbove[axis] = Math.min(gapAbove[axis], value - bounds.max[axis]);
+      if (value < bounds.min[axis]) gapBelow[axis] = Math.min(gapBelow[axis], bounds.min[axis] - value);
+    }
+  }
+  const pad = gap => (gap === Infinity ? 0.02 * size : Math.min(gap / 4, 0.05 * size));
+  return {
+    min: bounds.min.map((value, axis) => Math.floor((value - pad(gapBelow[axis])) * 1e4) / 1e4),
+    max: bounds.max.map((value, axis) => Math.ceil((value + pad(gapAbove[axis])) * 1e4) / 1e4),
+  };
+}
+
+// The picked face nearest the centre of the pick seeds a connected-part rule; its box grows by 10 percent of the face size.
+function seedBoxRule(mesh, list) {
+  const centroids = faceCentroids(mesh);
+  const centre = AXES.map(axis => list.reduce((sum, face) => sum + centroids[face * 3 + axis], 0) / list.length);
+  let seed = list[0];
+  let nearest = Infinity;
+  for (const face of list) {
+    const distance = Math.hypot(...AXES.map(axis => centroids[face * 3 + axis] - centre[axis]));
+    if (distance < nearest) {
+      nearest = distance;
+      seed = face;
+    }
+  }
+  const { min, max } = faceBounds(mesh, [seed]);
+  const margin = AXES.map(axis => Math.max((max[axis] - min[axis]) * 0.1, 1e-4));
+  return {
+    inside: {
+      min: min.map((value, axis) => Math.floor((value - margin[axis]) * 1e4) / 1e4),
+      max: max.map((value, axis) => Math.ceil((value + margin[axis]) * 1e4) / 1e4),
+    },
+  };
 }
 
 function leafCandidates(mesh, picked, list) {
@@ -125,8 +183,10 @@ function leafCandidates(mesh, picked, list) {
     if (faceSets?.size === 1) candidates.push({ rule: { faceSet: faceSets.data[first] }, kind: 'faceSet', faceSet: faceSets.data[first] });
     const normal = normalRule(mesh, picked, list);
     if (normal) candidates.push({ rule: normal, kind: 'normal' });
-    candidates.push({ rule: { inside: faceBounds(mesh, list) }, kind: 'inside' });
-    candidates.push({ rule: { linked: seedBoxRule(mesh, first) }, kind: 'linked', seedBox: seedBoxRule(mesh, first).inside });
+    const box = paddedBox(mesh, picked, list, meshSize(mesh));
+    candidates.push({ rule: { inside: box }, kind: 'inside' });
+    const seedBox = seedBoxRule(mesh, list);
+    candidates.push({ rule: { linked: seedBox }, kind: 'linked', seedBox: seedBox.inside });
   }
   return candidates;
 }
@@ -157,6 +217,39 @@ function intersect(first, second) {
   return mask;
 }
 
+/** The area and the area-weighted centre of the faces a mask selects. */
+function regionOf(mesh, mask) {
+  const centroids = faceCentroids(mesh);
+  let area = 0;
+  const weighted = [0, 0, 0];
+  for (let face = 0; face < mesh.faceCount; face++) {
+    if (!mask[face]) continue;
+    const start = mesh.faceOffsets[face];
+    const end = mesh.faceOffsets[face + 1];
+    const base = mesh.cornerVertices[start] * 3;
+    let faceArea = 0;
+    for (let corner = start + 1; corner + 1 < end; corner++) {
+      const first = mesh.cornerVertices[corner] * 3;
+      const second = mesh.cornerVertices[corner + 1] * 3;
+      const edgeA = AXES.map(axis => mesh.positions[first + axis] - mesh.positions[base + axis]);
+      const edgeB = AXES.map(axis => mesh.positions[second + axis] - mesh.positions[base + axis]);
+      faceArea += 0.5 * Math.hypot(edgeA[1] * edgeB[2] - edgeA[2] * edgeB[1], edgeA[2] * edgeB[0] - edgeA[0] * edgeB[2], edgeA[0] * edgeB[1] - edgeA[1] * edgeB[0]);
+    }
+    area += faceArea;
+    for (const axis of AXES) weighted[axis] += faceArea * centroids[face * 3 + axis];
+  }
+  return { area, centre: weighted.map(value => (area === 0 ? 0 : value / area)) };
+}
+
+function holdsOnFinerCopy(rule, original, finer, size) {
+  const mask = safeMask(finer.mesh, rule);
+  if (!mask) return false;
+  const after = regionOf(finer.mesh, mask);
+  const before = original;
+  if (Math.abs(after.area - before.area) > AREA_TOLERANCE * Math.max(before.area, 1e-12)) return false;
+  return Math.hypot(...AXES.map(axis => after.centre[axis] - before.centre[axis])) <= CENTRE_TOLERANCE * size;
+}
+
 function clauseOf(candidate) {
   switch (candidate.kind) {
     case 'normal': {
@@ -168,7 +261,7 @@ function clauseOf(candidate) {
     case 'tag': return `tagged ${candidate.tag}`;
     case 'inside': {
       const { min, max } = candidate.rule.inside;
-      return `inside the box ${['x', 'y', 'z'].map((name, axis) => `${name} ${shortNumber(min[axis])} to ${shortNumber(max[axis])}`).join(', ')}`;
+      return `inside the box ${['x', 'y', 'z'].map((name, axis) => `${name} ${shortNumber(min[axis])} to ${shortNumber(max[axis])}`).join(', ')} in the part's own space`;
     }
     case 'linked': {
       const { min, max } = candidate.seedBox;
@@ -189,17 +282,31 @@ function qualityOf(measure) {
 }
 
 /**
- * The simplest selection rule that picks exactly `faceIndices` on `mesh`, with a plain sentence.
- * Returns { rule, exact, precision, recall, fragile, sentence, fallback? }. When no rule is exact, `rule` is the closest
- * one with its honest precision and recall and `fallback` holds the explicit indices (`fragile: true`).
- * options: { maxFaces, maxCandidates }.
+ * The simplest robust selection rule that picks exactly `faceIndices` on `mesh`, with a plain sentence.
+ * Returns { rule, exact, robust, robustChecked, precision, recall, fragile, sentence, fallback? }. When no rule is exact, `rule` is
+ * the closest one with its honest precision and recall and `fallback` holds the explicit indices (`fragile: true`).
+ * options: { maxFaces, maxCandidates, robustFaceCap }.
  */
 export function describeFaceSelection(mesh, faceIndices, options = {}) {
   const limits = { ...DESCRIBE_SELECTION_LIMITS, ...options };
   const picked = validatePick(mesh, faceIndices, limits);
   const list = pickedList(picked);
-  const everything = { rule: { all: true }, exact: true, precision: 1, recall: 1, fragile: false };
-  if (list.length === mesh.faceCount) return { ...everything, sentence: sentenceOf([], list.length, mesh.faceCount) };
+  if (list.length === mesh.faceCount) {
+    return { rule: { all: true }, exact: true, robust: true, robustChecked: false, precision: 1, recall: 1, fragile: false, sentence: sentenceOf([], list.length, mesh.faceCount) };
+  }
+
+  const size = meshSize(mesh);
+  const checkRobust = mesh.faceCount <= limits.robustFaceCap;
+  let finer = null;
+  let original = null;
+  const robustnessOf = rule => {
+    if (!checkRobust) return false;
+    if (!finer) {
+      finer = { mesh: subdivideMesh(mesh, { levels: 1, mode: 'simple' }) };
+      original = regionOf(mesh, picked);
+    }
+    return holdsOnFinerCopy(rule, original, finer, size);
+  };
 
   const leaves = leafCandidates(mesh, picked, list)
     .map(candidate => ({ ...candidate, mask: safeMask(mesh, candidate.rule) }))
@@ -212,6 +319,7 @@ export function describeFaceSelection(mesh, faceIndices, options = {}) {
     }
   }
   let closest = null;
+  let firstExact = null;
   for (const trial of trials.slice(0, limits.maxCandidates)) {
     const measure = compare(trial.mask, picked);
     const rule = trial.parts.length === 1 ? trial.parts[0].rule : { and: trial.parts.map(part => part.rule) };
@@ -219,16 +327,22 @@ export function describeFaceSelection(mesh, faceIndices, options = {}) {
     if (measure.precision === 1 && measure.recall === 1) {
       const verified = compare(selectFaces(mesh, rule), picked);
       if (verified.precision === 1 && verified.recall === 1) {
-        return { rule, exact: true, precision: 1, recall: 1, fragile: false, sentence: sentenceOf(trial.parts, measure.selected, mesh.faceCount) };
+        const exact = { rule, exact: true, robust: robustnessOf(rule), robustChecked: checkRobust, precision: 1, recall: 1, fragile: false, sentence: sentenceOf(trial.parts, measure.selected, mesh.faceCount) };
+        if (exact.robust) return exact;
+        firstExact ??= exact;
+        continue;
       }
     }
     if (!closest || qualityOf(result) > qualityOf(closest)) closest = result;
   }
+  if (firstExact) return firstExact;
   const fallback = { rule: { faces: list }, fragile: true, sentence: `the ${list.length} ${plural(list.length, 'face', 'faces')} with these numbers, which change when the mesh is rebuilt` };
-  if (!closest) return { ...fallback, exact: true, precision: 1, recall: 1 };
+  if (!closest) return { ...fallback, exact: true, robust: false, robustChecked: checkRobust, precision: 1, recall: 1 };
   return {
     rule: closest.rule,
     exact: false,
+    robust: false,
+    robustChecked: checkRobust,
     precision: closest.precision,
     recall: closest.recall,
     fragile: false,
