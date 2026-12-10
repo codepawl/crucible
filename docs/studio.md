@@ -191,6 +191,17 @@ Select a plane, box, circle, sphere, icosphere, cylinder, cone or torus and the 
 
 An edit in edit mode turns the shape into a mesh, which has no such fields. The section then says so instead of showing them; undoing the edit brings them back. A geometry that is not one of these shapes (text, lathe, extrude, terrain and the rest) shows no Shape section.
 
+## Find a part in the Assets tab
+
+The Assets tab in the bottom drawer lists everything the scene can place in one place: the shapes of the Add menu, the generators (curve, terrain, tree, grass, water and the rest) and the parts already in the open scene. Each row shows a name and plain tags. Type in the search box to narrow the list: every word you type has to match the name, a tag or the category, and the best name matches come first. When nothing matches, the list says so in one sentence.
+
+- Click a row, or use the arrow keys, then press Enter or the Add button. The item lands at the origin and becomes the selection. One undo removes it.
+- Drag a row into the viewport. A dashed label follows the pointer on the surface under it, or on the ground when it points at empty space. Drop to place it there. Escape, or a drop outside the viewport, places nothing. A pointer aimed above the horizon has no ground to land on, so the label hides and a drop does nothing.
+- A part of the scene is placed as a renamed copy with its children, through the same `insert-part` operator an agent uses. Shapes and generators use the same recipe forms as the Add menu.
+- The list shows 100 rows and a button for the rest, so a long list stays quick.
+
+The catalog files an agent places by id are not listed yet: Studio has no way to ask the host app for the catalog's names. The starter base meshes are also left out, because the recipe has no form for them.
+
 ## The Edit menu and History
 
 The **Edit** menu sits next to File in the top bar. Its first rows are Undo, Redo, History and, further down, Settings, each with an icon, and Undo and Redo show the keys of the active keymap. Undo and Redo are dimmed while there is nothing to step to.
