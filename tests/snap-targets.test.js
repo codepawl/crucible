@@ -163,6 +163,50 @@ test('a large grid of triangles answers a query by looking at a few of them', ()
   }
 });
 
+test('a huge radius costs the cells in use, not the radius, and still finds the brute-force answer', () => {
+  const oneTriangle = buildSnapIndex([{ positions: [0, 0, 0, 1, 0, 0, 0, 1, 0], indices: [0, 1, 2] }]);
+  for (const radius of [100, 1e4, 1e6]) {
+    const hit = snapPoint(oneTriangle, { point: [3, 3, 3], radius, targets: ['vertex'] });
+    assert.deepEqual(hit.point, [1, 0, 0]);
+  }
+  assert.ok(oneTriangle.lastCellsVisited <= oneTriangle.grid.cells.size, `visited ${oneTriangle.lastCellsVisited} cells`);
+  const cube = buildSnapIndex([cubeMesh()]);
+  const far = snapPoint(cube, { point: [3, 0.3, 0.1], radius: 1e6, targets: ['vertex'] });
+  assert.deepEqual(far.point, [1, 1, 1]);
+  const viaRay = snapRay(cube, { ray: { origin: [0.95, 0.97, 5], direction: [0, 0, -1] }, radius: 1e6, targets: ['vertex'] });
+  assert.deepEqual(viaRay.point, [1, 1, 1]);
+  assert.ok(cube.lastCellsVisited <= cube.grid.cells.size);
+});
+
+test('a huge radius on 100k triangles visits at most the occupied cells and agrees with a small radius', () => {
+  const size = 224;
+  const positions = [];
+  const indices = [];
+  for (let row = 0; row <= size; row += 1) {
+    for (let column = 0; column <= size; column += 1) {
+      positions.push(column * 0.01, 0, row * 0.01);
+    }
+  }
+  for (let row = 0; row < size; row += 1) {
+    for (let column = 0; column < size; column += 1) {
+      const origin = row * (size + 1) + column;
+      indices.push(origin, origin + size + 1, origin + 1, origin + 1, origin + size + 1, origin + size + 2);
+    }
+  }
+  const index = buildSnapIndex([{ positions, indices }]);
+  const query = { point: [1.003, 0, 1.004], targets: ['vertex'] };
+  const small = snapPoint(index, { ...query, radius: 0.02 });
+  const started = performance.now();
+  const huge = snapPoint(index, { ...query, radius: 1e6 });
+  const elapsed = performance.now() - started;
+  assert.deepEqual(huge.point, small.point);
+  assert.ok(index.lastCellsVisited <= index.grid.cells.size, `visited ${index.lastCellsVisited} of ${index.grid.cells.size} cells`);
+  assert.ok(elapsed < 5000, `took ${elapsed} ms`);
+  const viaRay = snapRay(index, { ray: { origin: [1.003, 5, 1.004], direction: [0, -1, 0] }, radius: 1e6, targets: ['face'] });
+  assert.deepEqual(viaRay.point.map(value => Number(value.toFixed(9)) + 0), [1.003, 0, 1.004]);
+  assert.ok(index.lastCellsVisited <= index.grid.cells.size);
+});
+
 const parts = [
   { id: 'a', origin: [0, 0, 0], position: [0, 0, 0], bounds: { min: [-1, -1, -1], max: [1, 1, 1] } },
   { id: 'b', origin: [4, 0, 0], position: [4, 0, 0], bounds: { min: [3, -1, -1], max: [5, 1, 1] } },

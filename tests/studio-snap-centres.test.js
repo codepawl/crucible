@@ -62,3 +62,34 @@ test('nothing in reach leaves the move free, and the index is reused between mov
   resolve('face-center', { x: 0, y: 0 }, cache);
   assert.equal(cache.centreIndex, firstIndex);
 });
+
+// Local x scaled by 2 then turned a quarter about z, y kept, z halved, moved to (3, 2, 1): a point (x, y, z) lands on (3 - y, 2 + 2x, 1 + z / 2).
+const movedPart = () => ({ ...cubePart(), matrix: [0, 2, 0, 0, -1, 0, 0, 0, 0, 0, 0.5, 0, 3, 2, 1, 1] });
+
+function resolveOnMovedPart(target, pointer) {
+  return resolvePointerSnapDelta({
+    target,
+    pointer,
+    ray: null,
+    freeWorldDelta: [0, 0, 0],
+    basePivot: [0, 0, 0],
+    ownPoints: [[0, 0, 0]],
+    candidateParts: [movedPart()],
+    projectPoint,
+    queryCache: {},
+    cacheKey: null,
+  });
+}
+
+test('edge-center of a turned, stretched and moved part is the world midpoint of the edge', () => {
+  const resolved = resolveOnMovedPart('edge-center', { x: 300, y: 400 });
+  assert.deepEqual(resolved.marker, [3, 4, 1.5]);
+  assert.deepEqual(resolved.delta, [3, 4, 1.5]);
+});
+
+test('face-center of a turned, stretched and moved part is the world middle of the face', () => {
+  const side = resolveOnMovedPart('face-center', { x: 300, y: 400 });
+  assert.deepEqual(side.marker, [3, 4, 1]);
+  const front = resolveOnMovedPart('face-center', { x: 300, y: 200 });
+  assert.deepEqual(front.marker, [3, 2, 1.5]);
+});

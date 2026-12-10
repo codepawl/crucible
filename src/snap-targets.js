@@ -120,6 +120,9 @@ class SpatialGrid {
     this.cellSize = cellSize;
     this.cells = new Map();
     this.large = [];
+    this.lowestCell = [Infinity, Infinity, Infinity];
+    this.highestCell = [-Infinity, -Infinity, -Infinity];
+    this.cellsVisited = 0;
   }
 
   cellOf(value) {
@@ -138,28 +141,46 @@ class SpatialGrid {
       for (let y = lowCells[1]; y <= highCells[1]; y += 1) {
         for (let z = lowCells[2]; z <= highCells[2]; z += 1) {
           const key = cellKey(x, y, z);
-          const bucket = this.cells.get(key);
-          if (bucket) {
-            bucket.push(entry);
+          const cell = this.cells.get(key);
+          if (cell) {
+            cell.entries.push(entry);
           } else {
-            this.cells.set(key, [entry]);
+            this.cells.set(key, { x, y, z, entries: [entry] });
           }
+          this.lowestCell = [Math.min(this.lowestCell[0], x), Math.min(this.lowestCell[1], y), Math.min(this.lowestCell[2], z)];
+          this.highestCell = [Math.max(this.highestCell[0], x), Math.max(this.highestCell[1], y), Math.max(this.highestCell[2], z)];
         }
       }
     }
   }
 
+  // The cost follows the occupied cells, never the radius: a box wider than the grid is clipped to the cells in use, and a
+  // box that still covers more cells than are occupied walks the occupied cells instead.
   collect(low, high, into) {
-    const lowCells = low.map(value => this.cellOf(value));
-    const highCells = high.map(value => this.cellOf(value));
+    this.cellsVisited = 0;
+    if (this.cells.size === 0) {
+      return;
+    }
+    const lowCells = low.map((value, axis) => Math.max(this.cellOf(value), this.lowestCell[axis]));
+    const highCells = high.map((value, axis) => Math.min(this.cellOf(value), this.highestCell[axis]));
+    const boxCells = [0, 1, 2].reduce((total, axis) => total * Math.max(0, highCells[axis] - lowCells[axis] + 1), 1);
+    if (boxCells > this.cells.size) {
+      for (const cell of this.cells.values()) {
+        this.cellsVisited += 1;
+        const inside = [cell.x, cell.y, cell.z].every((value, axis) => value >= lowCells[axis] && value <= highCells[axis]);
+        if (inside) {
+          cell.entries.forEach(entry => into.add(entry));
+        }
+      }
+      return;
+    }
     for (let x = lowCells[0]; x <= highCells[0]; x += 1) {
       for (let y = lowCells[1]; y <= highCells[1]; y += 1) {
         for (let z = lowCells[2]; z <= highCells[2]; z += 1) {
-          const bucket = this.cells.get(cellKey(x, y, z));
-          if (bucket) {
-            for (const entry of bucket) {
-              into.add(entry);
-            }
+          this.cellsVisited += 1;
+          const cell = this.cells.get(cellKey(x, y, z));
+          if (cell) {
+            cell.entries.forEach(entry => into.add(entry));
           }
         }
       }
@@ -312,7 +333,7 @@ export function buildSnapIndex(meshes, { cellSize = null, weld = 1e-5 } = {}) {
     const { low, high } = boundsOf([face.a, face.b, face.c]);
     grid.add(low, high, face);
   }
-  return { grid, cellSize: chosenCell, bounds: extent, triangleCount: collected.triangleCount, points: collected.points, lastExamined: 0 };
+  return { grid, cellSize: chosenCell, bounds: extent, triangleCount: collected.triangleCount, points: collected.points, lastExamined: 0, lastCellsVisited: 0 };
 }
 
 /** Every indexed world point of one point kind (`vertex`, `edge-center` or `face-center`), in index order. */
@@ -433,6 +454,7 @@ function nearest(index, region, measure, targets, radius, gridStep, gridReferenc
     found.add(entry);
   }
   index.lastExamined = found.size;
+  index.lastCellsVisited = index.grid.cellsVisited;
   let best = null;
   for (const entry of found) {
     const candidate = evaluate(entry, measure, wanted);

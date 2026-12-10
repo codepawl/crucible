@@ -564,6 +564,17 @@ rocks = randomInstanceAttribute(rocks, { name: 'tint', type: 'color', min: [0.4,
 const mesh = realizeInstances(rocks, rockMesh);              // one mesh, tint on the points of each copy
 ```
 
+### Snap to parts and rotate about a pivot
+
+To land a part exactly on another, ask for the nearest vertex, edge, edge middle, face, face middle or grid point of some meshes, near a point or along a pointer ray. To turn or scale several parts about one point, pick the pivot: the middle of their bounds, their median, the last one's origin, each one's own origin, or a point you give. These are library functions of `src/snap-targets.js`, loaded on first use with `await loadSnapTargets()` from `src/mesh.js`. Studio's Edge centre and Face centre targets use the same index. The search reads a spatial grid, so its cost follows the cells in use and not the radius, and a radius of any size answers like a small one. Up to 512 meshes and 500000 triangles; more throws a RangeError that says so.
+
+```js
+const { buildSnapIndex, snapPoint, transformAboutPivot } = await loadSnapTargets();
+const index = buildSnapIndex([{ positions, indices, matrix: worldMatrix }]); // build once, query many times
+const hit = snapPoint(index, { point: [0.9, 1.1, 1], radius: 0.5, targets: ['vertex', 'edge'] }); // { kind, point, distance, meshIndex, elementIndex }
+const turned = transformAboutPivot({ mode: 'median', parts, rotate: [0, 0, 0.7071, 0.7071] });   // each part: position, rotation, scale
+```
+
 - An instance set is `{ count, positions, rotations, scales, attributes }`: `Float32Array`s of 3, 4 (a quaternion `[x, y, z, w]`)
   and 3 numbers per instance, and the attributes. `createInstances({ positions, rotations?, scales? })` builds one,
   `instancesFromPlacements` reads the placements the `instances` node makes, `readInstances` returns copies of the arrays and
