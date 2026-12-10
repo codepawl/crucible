@@ -6,6 +6,7 @@ import { mat4 } from 'gl-matrix';
 import { PAINT_LIMITS } from './paint-map.js';
 import { ownsPart } from './studio-controller.js';
 import { rayTriangleDistance, transformPoint } from './studio-sculpt-mode.js';
+import { planVertexPaintStroke } from './studio-vertex-paint-strokes.js';
 
 export const PAINT_PATTERN_RESOLUTION = 512;
 const POINT_PRECISION = 10000;
@@ -161,7 +162,7 @@ function surfacePoint(ray, geometry) {
  * Turns pointer drags over the selected object into paint strokes. `begin`, `move` and `end` take viewport pixels; `begin`
  * returns false when the pointer is not over the object, so the click falls through to selection and the camera.
  */
-export function createViewportPaint({ controller, getBrush, isEnabled, announce }) {
+export function createViewportPaint({ controller, getBrush, isEnabled, announce, getTarget = () => 'texture' }) {
   let drag = null;
 
   function hitOf(pixelX, pixelY) {
@@ -182,7 +183,7 @@ export function createViewportPaint({ controller, getBrush, isEnabled, announce 
     }
     const hit = hitOf(pixelX, pixelY);
     if (!hit) return false;
-    drag = { nodeId: hit.nodeId, hasUvs: Boolean(hit.part.geometry.uvs), points: [], spacing: 1 };
+    drag = { nodeId: hit.nodeId, hasUvs: Boolean(hit.part.geometry.uvs), target: getTarget(), points: [], spacing: 1 };
     addDragPoint(drag, hit.point, getBrush().radius);
     return true;
   }
@@ -198,19 +199,23 @@ export function createViewportPaint({ controller, getBrush, isEnabled, announce 
     const finished = drag;
     drag = null;
     if (!isEnabled()) return null;
-    const plan = planPaintStroke(controller.exportRecipe(), finished.nodeId, strokeFromBrush(finished.points, getBrush()), { hasUvs: finished.hasUvs });
+    const stroke = strokeFromBrush(finished.points, getBrush());
+    const vertexTarget = finished.target === 'vertex';
+    const plan = vertexTarget
+      ? planVertexPaintStroke(controller.exportRecipe(), finished.nodeId, stroke)
+      : planPaintStroke(controller.exportRecipe(), finished.nodeId, stroke, { hasUvs: finished.hasUvs });
     if (!plan.ok) {
       announce(plan.message);
       return plan;
     }
     try {
-      controller.applyImportOperations(plan.operations, { detail: { kind: 'material', nodeId: finished.nodeId } });
+      controller.applyImportOperations(plan.operations, { detail: { kind: vertexTarget ? 'topology' : 'material', nodeId: finished.nodeId } });
     } catch (error) {
       // The scene refuses a paint node whose texel work is over its budget (more strokes at a high resolution); say so instead of failing silently.
       announce(`This stroke was not added: ${error.message}`);
       return { ok: false, message: error.message };
     }
-    announce(`Painted stroke ${plan.strokeCount} of ${PAINT_LIMITS.maxStrokes}`, finished.nodeId);
+    announce(vertexTarget ? `Painted vertex color stroke ${plan.strokeCount}` : `Painted stroke ${plan.strokeCount} of ${PAINT_LIMITS.maxStrokes}`, finished.nodeId);
     return plan;
   }
 

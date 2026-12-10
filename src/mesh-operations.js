@@ -121,7 +121,7 @@ export const MESH_EDIT_OPERATIONS = /* @__PURE__ */ Object.freeze({
   set_position: operation(['select', 'position', 'offset']),
   displace: operation(['select', 'field', 'source', 'strength', 'midlevel', 'direction', 'group']),
   vertex_group: operation(['select', 'name', 'weight', 'field', 'gradient', 'measure', 'gain', 'angle', 'rays', 'distance', 'seed']),
-  vertex_color: operation(['select', 'color', 'field', 'gradient']),
+  vertex_color: operation(['select', 'color', 'field', 'gradient', 'brush']),
   store_attribute: operation(['select', 'name', 'type', 'value']),
   decimate: operation(['mode', 'ratio', 'angleLimit', 'delimit', 'allBoundaries', 'iterations']),
   remesh: operation(['mode', 'voxelSize', 'resolution', 'smoothIterations', 'sharpness', 'shellThickness']),
