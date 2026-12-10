@@ -1,0 +1,699 @@
+{
+  "run": "bench-3845-relax-haiku",
+  "model": "claude-haiku-5-5",
+  "date": "2026-12-10T04:55:51.011Z",
+  "skill": false,
+  "skillMode": "none",
+  "promptNote": null,
+  "branches": "on",
+  "relations": "on",
+  "findings": "on",
+  "runsPerTask": 3,
+  "passed": 9,
+  "tasks": 10,
+  "toolCalls": 85,
+  "costUsd": 0.17,
+  "byModel": {
+    "claude-haiku-5-5": {
+      "runs": 10,
+      "passed": 9,
+      "successRate": 0.9,
+      "toolCalls": 85,
+      "toolErrors": 4,
+      "inputTokens": 4641457,
+      "outputTokens": 70524,
+      "costUsd": 0.17,
+      "tasks": {
+        "crate": {
+          "runs": 1,
+          "passed": 1,
+          "successRate": 1,
+          "toolCalls": 11,
+          "toolErrors": 3,
+          "inputTokens": 667568,
+          "outputTokens": 7601,
+          "costUsd": 0.02
+        },
+        "bolt": {
+          "runs": 1,
+          "passed": 1,
+          "successRate": 1,
+          "toolCalls": 7,
+          "toolErrors": 0,
+          "inputTokens": 367455,
+          "outputTokens": 4784,
+          "costUsd": 0.01
+        },
+        "table": {
+          "runs": 1,
+          "passed": 1,
+          "successRate": 1,
+          "toolCalls": 7,
+          "toolErrors": 0,
+          "inputTokens": 342598,
+          "outputTokens": 3394,
+          "costUsd": 0.01
+        },
+        "mug": {
+          "runs": 1,
+          "passed": 1,
+          "successRate": 1,
+          "toolCalls": 9,
+          "toolErrors": 0,
+          "inputTokens": 590417,
+          "outputTokens": 8294,
+          "costUsd": 0.02
+        },
+        "gear": {
+          "runs": 1,
+          "passed": 1,
+          "successRate": 1,
+          "toolCalls": 10,
+          "toolErrors": 0,
+          "inputTokens": 502913,
+          "outputTokens": 10124,
+          "costUsd": 0.02
+        },
+        "pillar-court": {
+          "runs": 1,
+          "passed": 1,
+          "successRate": 1,
+          "toolCalls": 11,
+          "toolErrors": 0,
+          "inputTokens": 533139,
+          "outputTokens": 4178,
+          "costUsd": 0.02
+        },
+        "chair": {
+          "runs": 1,
+          "passed": 1,
+          "successRate": 1,
+          "toolCalls": 5,
+          "toolErrors": 0,
+          "inputTokens": 294115,
+          "outputTokens": 3681,
+          "costUsd": 0.01
+        },
+        "crate-uv": {
+          "runs": 1,
+          "passed": 0,
+          "successRate": 0,
+          "toolCalls": 8,
+          "toolErrors": 1,
+          "inputTokens": 519946,
+          "outputTokens": 11786,
+          "costUsd": 0.02
+        },
+        "crate-revision": {
+          "runs": 1,
+          "passed": 1,
+          "successRate": 1,
+          "toolCalls": 10,
+          "toolErrors": 0,
+          "inputTokens": 421950,
+          "outputTokens": 5941,
+          "costUsd": 0.02
+        },
+        "bracket-revision": {
+          "runs": 1,
+          "passed": 1,
+          "successRate": 1,
+          "toolCalls": 7,
+          "toolErrors": 0,
+          "inputTokens": 401356,
+          "outputTokens": 10741,
+          "costUsd": 0.02
+        }
+      }
+    }
+  },
+  "records": [
+    {
+      "task": "crate",
+      "attempt": 1,
+      "pass": true,
+      "passed": 8,
+      "total": 8,
+      "failed": [],
+      "model": "claude-haiku-5-5",
+      "toolCalls": 11,
+      "toolErrors": 3,
+      "fixRounds": 0,
+      "toolsByName": {
+        "ToolSearch": 1,
+        "scene_capabilities": 3,
+        "scene_create": 4,
+        "mesh_inspect": 1,
+        "scene_look": 1,
+        "scene_export_recipe": 1,
+        "scene_dispose": 1
+      },
+      "branchCalls": 0,
+      "relationCalls": 0,
+      "imagesRead": 1,
+      "pathQueries": 0,
+      "features": {
+        "geometryTypes": [
+          "mesh",
+          "box"
+        ],
+        "meshOperations": [
+          "boolean"
+        ],
+        "motionIk": [],
+        "motionTracks": 0
+      },
+      "look": {
+        "silhouette": {
+          "views": {
+            "front": 1,
+            "side": 1,
+            "three-quarter": 1
+          },
+          "mean": 1
+        },
+        "imagesError": "page.evaluate: RuntimeError: Aborted(both async and sync fetching of the wasm failed). Build with -sASSERTIONS for more info."
+      },
+      "turns": 13,
+      "costUsd": 0.019762880000000003,
+      "inputTokens": 667568,
+      "outputTokens": 7601,
+      "wallSeconds": 48,
+      "exitCode": 0,
+      "stopped": "success"
+    },
+    {
+      "task": "bolt",
+      "attempt": 1,
+      "pass": true,
+      "passed": 7,
+      "total": 7,
+      "failed": [],
+      "model": "claude-haiku-5-5",
+      "toolCalls": 7,
+      "toolErrors": 0,
+      "fixRounds": 0,
+      "toolsByName": {
+        "ToolSearch": 1,
+        "scene_capabilities": 1,
+        "scene_create": 1,
+        "mesh_inspect": 1,
+        "scene_inspect": 1,
+        "scene_look": 1,
+        "scene_export_recipe": 1,
+        "scene_dispose": 1
+      },
+      "branchCalls": 0,
+      "relationCalls": 0,
+      "imagesRead": 1,
+      "pathQueries": 0,
+      "features": {
+        "geometryTypes": [
+          "cylinder",
+          "extrude"
+        ],
+        "meshOperations": [],
+        "motionIk": [],
+        "motionTracks": 0
+      },
+      "look": {
+        "silhouette": {
+          "views": {
+            "front": 0.9621,
+            "side": 0.9621,
+            "three-quarter": 0.9666
+          },
+          "mean": 0.9636
+        },
+        "images": [
+          "artifacts/agent-modeling/bench-3845-relax-haiku/look/1/bolt-front.png",
+          "artifacts/agent-modeling/bench-3845-relax-haiku/look/1/bolt-side.png",
+          "artifacts/agent-modeling/bench-3845-relax-haiku/look/1/bolt-three-quarter.png"
+        ]
+      },
+      "turns": 9,
+      "costUsd": 0.01464992,
+      "inputTokens": 367455,
+      "outputTokens": 4784,
+      "wallSeconds": 35,
+      "exitCode": 0,
+      "stopped": "success"
+    },
+    {
+      "task": "table",
+      "attempt": 1,
+      "pass": true,
+      "passed": 6,
+      "total": 6,
+      "failed": [],
+      "model": "claude-haiku-5-5",
+      "toolCalls": 7,
+      "toolErrors": 0,
+      "fixRounds": 0,
+      "toolsByName": {
+        "ToolSearch": 1,
+        "scene_capabilities": 1,
+        "scene_create": 1,
+        "scene_inspect": 1,
+        "mesh_inspect": 1,
+        "scene_look": 1,
+        "scene_export_recipe": 1,
+        "scene_dispose": 1
+      },
+      "branchCalls": 0,
+      "relationCalls": 0,
+      "imagesRead": 1,
+      "pathQueries": 0,
+      "features": {
+        "geometryTypes": [
+          "box"
+        ],
+        "meshOperations": [],
+        "motionIk": [],
+        "motionTracks": 0
+      },
+      "look": {
+        "silhouette": {
+          "views": {
+            "front": 1,
+            "side": 0.1684,
+            "three-quarter": 0.6073
+          },
+          "mean": 0.5919
+        },
+        "images": [
+          "artifacts/agent-modeling/bench-3845-relax-haiku/look/1/table-front.png",
+          "artifacts/agent-modeling/bench-3845-relax-haiku/look/1/table-side.png",
+          "artifacts/agent-modeling/bench-3845-relax-haiku/look/1/table-three-quarter.png"
+        ]
+      },
+      "turns": 9,
+      "costUsd": 0.012601880000000001,
+      "inputTokens": 342598,
+      "outputTokens": 3394,
+      "wallSeconds": 25,
+      "exitCode": 0,
+      "stopped": "success"
+    },
+    {
+      "task": "mug",
+      "attempt": 1,
+      "pass": true,
+      "passed": 7,
+      "total": 7,
+      "failed": [],
+      "model": "claude-haiku-5-5",
+      "toolCalls": 9,
+      "toolErrors": 0,
+      "fixRounds": 1,
+      "toolsByName": {
+        "ToolSearch": 1,
+        "scene_capabilities": 2,
+        "scene_create": 1,
+        "mesh_inspect": 1,
+        "scene_look": 2,
+        "scene_apply": 1,
+        "scene_export_recipe": 1,
+        "scene_dispose": 1
+      },
+      "branchCalls": 0,
+      "relationCalls": 0,
+      "imagesRead": 2,
+      "pathQueries": 0,
+      "features": {
+        "geometryTypes": [
+          "mesh"
+        ],
+        "meshOperations": [
+          "boolean"
+        ],
+        "motionIk": [],
+        "motionTracks": 0
+      },
+      "look": {
+        "silhouette": {
+          "views": {
+            "front": 0.9202,
+            "side": 1,
+            "three-quarter": 0.9714
+          },
+          "mean": 0.9639
+        },
+        "imagesError": "page.evaluate: RuntimeError: Aborted(both async and sync fetching of the wasm failed). Build with -sASSERTIONS for more info."
+      },
+      "turns": 11,
+      "costUsd": 0.020000229999999997,
+      "inputTokens": 590417,
+      "outputTokens": 8294,
+      "wallSeconds": 54,
+      "exitCode": 0,
+      "stopped": "success"
+    },
+    {
+      "task": "gear",
+      "attempt": 1,
+      "pass": true,
+      "passed": 5,
+      "total": 5,
+      "failed": [],
+      "model": "claude-haiku-5-5",
+      "toolCalls": 10,
+      "toolErrors": 0,
+      "fixRounds": 1,
+      "toolsByName": {
+        "ToolSearch": 1,
+        "scene_capabilities": 2,
+        "scene_create": 1,
+        "mesh_inspect": 1,
+        "scene_inspect": 1,
+        "scene_look": 2,
+        "scene_apply": 1,
+        "scene_export_recipe": 1,
+        "scene_dispose": 1
+      },
+      "branchCalls": 0,
+      "relationCalls": 0,
+      "imagesRead": 2,
+      "pathQueries": 0,
+      "features": {
+        "geometryTypes": [
+          "extrude"
+        ],
+        "meshOperations": [],
+        "motionIk": [],
+        "motionTracks": 0
+      },
+      "look": {
+        "silhouette": {
+          "views": {
+            "front": 0.9868,
+            "side": 0.9868,
+            "three-quarter": 0.8524
+          },
+          "mean": 0.942
+        },
+        "images": [
+          "artifacts/agent-modeling/bench-3845-relax-haiku/look/1/gear-front.png",
+          "artifacts/agent-modeling/bench-3845-relax-haiku/look/1/gear-side.png",
+          "artifacts/agent-modeling/bench-3845-relax-haiku/look/1/gear-three-quarter.png"
+        ]
+      },
+      "turns": 12,
+      "costUsd": 0.019403319999999998,
+      "inputTokens": 502913,
+      "outputTokens": 10124,
+      "wallSeconds": 54,
+      "exitCode": 0,
+      "stopped": "success"
+    },
+    {
+      "task": "pillar-court",
+      "attempt": 1,
+      "pass": true,
+      "passed": 7,
+      "total": 7,
+      "failed": [],
+      "model": "claude-haiku-5-5",
+      "toolCalls": 11,
+      "toolErrors": 0,
+      "fixRounds": 0,
+      "toolsByName": {
+        "ToolSearch": 1,
+        "scene_capabilities": 2,
+        "scene_create": 2,
+        "scene_inspect": 2,
+        "scene_dispose": 2,
+        "mesh_inspect": 1,
+        "scene_look": 1,
+        "scene_export_recipe": 1
+      },
+      "branchCalls": 0,
+      "relationCalls": 0,
+      "imagesRead": 1,
+      "pathQueries": 0,
+      "features": {
+        "geometryTypes": [
+          "box"
+        ],
+        "meshOperations": [],
+        "motionIk": [],
+        "motionTracks": 0
+      },
+      "look": {
+        "silhouette": {
+          "views": {
+            "front": 1,
+            "side": 1,
+            "three-quarter": 1
+          },
+          "mean": 1
+        },
+        "images": [
+          "artifacts/agent-modeling/bench-3845-relax-haiku/look/1/pillar-court-front.png",
+          "artifacts/agent-modeling/bench-3845-relax-haiku/look/1/pillar-court-side.png",
+          "artifacts/agent-modeling/bench-3845-relax-haiku/look/1/pillar-court-three-quarter.png"
+        ]
+      },
+      "turns": 13,
+      "costUsd": 0.01609094,
+      "inputTokens": 533139,
+      "outputTokens": 4178,
+      "wallSeconds": 35,
+      "exitCode": 0,
+      "stopped": "success"
+    },
+    {
+      "task": "chair",
+      "attempt": 1,
+      "pass": true,
+      "passed": 7,
+      "total": 7,
+      "failed": [],
+      "model": "claude-haiku-5-5",
+      "toolCalls": 5,
+      "toolErrors": 0,
+      "fixRounds": 0,
+      "toolsByName": {
+        "ToolSearch": 1,
+        "scene_capabilities": 1,
+        "scene_create": 1,
+        "scene_inspect": 1,
+        "scene_look": 1,
+        "scene_export_recipe": 1
+      },
+      "branchCalls": 0,
+      "relationCalls": 0,
+      "imagesRead": 1,
+      "pathQueries": 0,
+      "features": {
+        "geometryTypes": [
+          "box"
+        ],
+        "meshOperations": [],
+        "motionIk": [],
+        "motionTracks": 0
+      },
+      "look": {
+        "silhouette": {
+          "views": {
+            "front": 1,
+            "side": 1,
+            "three-quarter": 1
+          },
+          "mean": 1
+        },
+        "images": [
+          "artifacts/agent-modeling/bench-3845-relax-haiku/look/1/chair-front.png",
+          "artifacts/agent-modeling/bench-3845-relax-haiku/look/1/chair-side.png",
+          "artifacts/agent-modeling/bench-3845-relax-haiku/look/1/chair-three-quarter.png"
+        ]
+      },
+      "turns": 7,
+      "costUsd": 0.012697560000000002,
+      "inputTokens": 294115,
+      "outputTokens": 3681,
+      "wallSeconds": 30,
+      "exitCode": 0,
+      "stopped": "success"
+    },
+    {
+      "task": "crate-uv",
+      "attempt": 1,
+      "pass": false,
+      "passed": 7,
+      "total": 9,
+      "failed": [
+        "recessed panel on +X: 1 loops at x = 0.29",
+        "recessed panel on -Z: 1 loops at z = -0.29"
+      ],
+      "model": "claude-haiku-5-5",
+      "toolCalls": 8,
+      "toolErrors": 1,
+      "fixRounds": 0,
+      "toolsByName": {
+        "ToolSearch": 1,
+        "scene_capabilities": 2,
+        "scene_create": 2,
+        "mesh_inspect": 1,
+        "scene_look": 1,
+        "scene_export_recipe": 1,
+        "scene_dispose": 1
+      },
+      "branchCalls": 0,
+      "relationCalls": 0,
+      "imagesRead": 1,
+      "pathQueries": 0,
+      "features": {
+        "geometryTypes": [
+          "mesh"
+        ],
+        "meshOperations": [
+          "set_position",
+          "uv_project"
+        ],
+        "motionIk": [],
+        "motionTracks": 0
+      },
+      "look": {
+        "silhouette": {
+          "views": {
+            "front": 1,
+            "side": 1,
+            "three-quarter": 1
+          },
+          "mean": 1
+        },
+        "images": [
+          "artifacts/agent-modeling/bench-3845-relax-haiku/look/1/crate-uv-front.png",
+          "artifacts/agent-modeling/bench-3845-relax-haiku/look/1/crate-uv-side.png",
+          "artifacts/agent-modeling/bench-3845-relax-haiku/look/1/crate-uv-three-quarter.png"
+        ]
+      },
+      "turns": 10,
+      "costUsd": 0.02204435,
+      "inputTokens": 519946,
+      "outputTokens": 11786,
+      "wallSeconds": 63,
+      "exitCode": 0,
+      "stopped": "success"
+    },
+    {
+      "task": "crate-revision",
+      "attempt": 1,
+      "pass": true,
+      "passed": 10,
+      "total": 10,
+      "failed": [],
+      "model": "claude-haiku-5-5",
+      "toolCalls": 10,
+      "toolErrors": 0,
+      "fixRounds": 0,
+      "toolsByName": {
+        "ToolSearch": 1,
+        "scene_capabilities": 1,
+        "scene_create": 1,
+        "mesh_inspect": 1,
+        "scene_inspect": 2,
+        "scene_checkpoint": 1,
+        "mesh_edit": 1,
+        "scene_look": 1,
+        "scene_export_recipe": 1,
+        "scene_dispose": 1
+      },
+      "branchCalls": 0,
+      "relationCalls": 0,
+      "imagesRead": 1,
+      "pathQueries": 0,
+      "features": {
+        "geometryTypes": [
+          "mesh"
+        ],
+        "meshOperations": [
+          "translate",
+          "inset_individual",
+          "extrude_individual",
+          "inset_region",
+          "extrude_face_region",
+          "boolean"
+        ],
+        "motionIk": [],
+        "motionTracks": 0
+      },
+      "look": {
+        "silhouette": {
+          "views": {
+            "front": 1,
+            "side": 1,
+            "three-quarter": 1
+          },
+          "mean": 1
+        },
+        "imagesError": "page.evaluate: RuntimeError: Aborted(both async and sync fetching of the wasm failed). Build with -sASSERTIONS for more info."
+      },
+      "turns": 12,
+      "costUsd": 0.01568292,
+      "inputTokens": 421950,
+      "outputTokens": 5941,
+      "wallSeconds": 40,
+      "exitCode": 0,
+      "stopped": "success"
+    },
+    {
+      "task": "bracket-revision",
+      "attempt": 1,
+      "pass": true,
+      "passed": 7,
+      "total": 7,
+      "failed": [],
+      "model": "claude-haiku-5-5",
+      "toolCalls": 7,
+      "toolErrors": 0,
+      "fixRounds": 0,
+      "toolsByName": {
+        "ToolSearch": 1,
+        "scene_create": 1,
+        "scene_apply": 1,
+        "scene_inspect": 1,
+        "mesh_inspect": 1,
+        "scene_look": 1,
+        "scene_export_recipe": 1,
+        "scene_dispose": 1
+      },
+      "branchCalls": 0,
+      "relationCalls": 0,
+      "imagesRead": 1,
+      "pathQueries": 0,
+      "features": {
+        "geometryTypes": [
+          "box",
+          "extrude"
+        ],
+        "meshOperations": [],
+        "motionIk": [],
+        "motionTracks": 0
+      },
+      "look": {
+        "silhouette": {
+          "views": {
+            "front": 1,
+            "side": 1,
+            "three-quarter": 1
+          },
+          "mean": 1
+        },
+        "images": [
+          "artifacts/agent-modeling/bench-3845-relax-haiku/look/1/bracket-revision-front.png",
+          "artifacts/agent-modeling/bench-3845-relax-haiku/look/1/bracket-revision-side.png",
+          "artifacts/agent-modeling/bench-3845-relax-haiku/look/1/bracket-revision-three-quarter.png"
+        ]
+      },
+      "turns": 9,
+      "costUsd": 0.01853762,
+      "inputTokens": 401356,
+      "outputTokens": 10741,
+      "wallSeconds": 47,
+      "exitCode": 0,
+      "stopped": "success"
+    }
+  ]
+}

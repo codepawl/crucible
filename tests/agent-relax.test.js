@@ -14,13 +14,13 @@ function pseudoRandom(seed) {
   return Math.sin(seed * 12.9898) * 43758.5453 % 1;
 }
 
-function quadFaces(columns, rows) {
+function quadFaces(columns, rows, stride = columns + 1) {
   const faceOffsets = [0];
   const cornerVertices = [];
   for (let row = 0; row < rows; row++) {
     for (let column = 0; column < columns; column++) {
-      const corner = row * (columns + 1) + column;
-      cornerVertices.push(corner, corner + columns + 1, corner + columns + 2, corner + 1);
+      const corner = row * stride + column;
+      cornerVertices.push(corner, corner + stride, corner + stride + 1, corner + 1);
       faceOffsets.push(cornerVertices.length);
     }
   }
@@ -168,6 +168,7 @@ test('relax and space_loops run as mesh edits and as stack nodes and refuse bad 
   assert.throws(() => applyMeshEdits(source, [{ op: 'relax', iterations: 0 }]), /iterations.*1 to 100/);
   assert.throws(() => applyMeshEdits(source, [{ op: 'relax', iterations: 101 }]), /iterations/);
   assert.throws(() => applyMeshEdits(source, [{ op: 'relax', strength: 2 }]), /strength/);
+  assert.throws(() => applyMeshEdits(source, [{ op: 'relax', sharpAngle: 200 }]), /sharpAngle/);
   assert.throws(() => applyMeshEdits(source, [{ op: 'relax', keepBoundary: 'yes' }]), /keepBoundary.*true or false/);
   assert.throws(() => applyMeshEdits(tube, [{ op: 'space_loops', loops: 'some' }]), /loops.*"all"/);
 });
@@ -227,4 +228,118 @@ test('mesh_edit runs relax and space_loops and reports what moved', async contex
     assert.ok(report.largestMove > 0 && report.largestMove < 1);
     assert.match(result.content[0].text, /movedVertices/);
   }
+});
+
+// A cube whose six faces are each a divisions by divisions grid, welded so the faces share their edge vertices.
+function gridCube(divisions) {
+  const positions = [];
+  const vertexOfKey = new Map();
+  const vertexAt = point => {
+    const key = point.join(',');
+    if (!vertexOfKey.has(key)) {
+      vertexOfKey.set(key, positions.length / 3);
+      positions.push(...point);
+    }
+    return vertexOfKey.get(key);
+  };
+  const faceOffsets = [0];
+  const cornerVertices = [];
+  for (let axis = 0; axis < 3; axis++) {
+    for (const sign of [1, -1]) {
+      const [first, second] = [(axis + 1) % 3, (axis + 2) % 3];
+      const pointAt = (row, column) => {
+        const point = [0, 0, 0];
+        point[axis] = sign;
+        point[first] = -1 + 2 * row / divisions;
+        point[second] = -1 + 2 * column / divisions;
+        return vertexAt(point);
+      };
+      for (let row = 0; row < divisions; row++) {
+        for (let column = 0; column < divisions; column++) {
+          const quad = [pointAt(row, column), pointAt(row + 1, column), pointAt(row + 1, column + 1), pointAt(row, column + 1)];
+          cornerVertices.push(...(sign > 0 ? quad : quad.reverse()));
+          faceOffsets.push(cornerVertices.length);
+        }
+      }
+    }
+  }
+  return createMeshData({ positions: Float32Array.from(positions), faceOffsets: Uint32Array.from(faceOffsets), cornerVertices: Uint32Array.from(cornerVertices) });
+}
+
+function coordinatesAt(mesh, vertex) {
+  return [...mesh.positions.slice(vertex * 3, vertex * 3 + 3)];
+}
+
+function facesTouched(coordinates, tolerance = 1e-6) {
+  return coordinates.filter(value => Math.abs(Math.abs(value) - 1) < tolerance).length;
+}
+
+test('relax keeps the corners of a cube in place and every edge vertex on its edge', () => {
+  const source = gridCube(6);
+  const bunchedPositions = Float32Array.from(source.positions);
+  for (let vertex = 0; vertex < source.vertexCount; vertex++) {
+    const coordinates = coordinatesAt(source, vertex);
+    if (facesTouched(coordinates) !== 2) continue;
+    const along = coordinates.findIndex(value => Math.abs(value) < 1);
+    bunchedPositions[vertex * 3 + along] *= 0.8;
+  }
+  const bunched = createMeshData({ positions: bunchedPositions, faceOffsets: source.faceOffsets, cornerVertices: source.cornerVertices });
+  const { mesh } = relaxMesh(bunched, { iterations: 20 });
+  let corners = 0;
+  for (let vertex = 0; vertex < mesh.vertexCount; vertex++) {
+    const before = coordinatesAt(bunched, vertex);
+    const after = coordinatesAt(mesh, vertex);
+    assert.ok(facesTouched(after) >= facesTouched(before), `vertex ${vertex} left its face or edge: ${after}`);
+    if (facesTouched(before) === 3) {
+      corners++;
+      assert.deepEqual(after, before);
+    }
+  }
+  assert.equal(corners, 8);
+});
+
+// A tube with its seam column duplicated, as a UV seam makes it: columns 0 and `segments` share positions.
+function seamTube(segments, heights) {
+  const columns = segments + 1;
+  const positions = new Float32Array(heights.length * columns * 3);
+  heights.forEach((height, ring) => {
+    for (let column = 0; column < columns; column++) {
+      const angle = ((column % segments) / segments) * Math.PI * 2;
+      positions.set([Math.cos(angle), height, Math.sin(angle)], (ring * columns + column) * 3);
+    }
+  });
+  return createMeshData({ positions, ...quadFaces(segments, heights.length - 1) });
+}
+
+function seamGap(mesh, segments, ringCount) {
+  const columns = segments + 1;
+  let largest = 0;
+  for (let ring = 0; ring < ringCount; ring++) {
+    const [first, second] = [ring * columns, ring * columns + segments];
+    largest = Math.max(largest, Math.hypot(...[0, 1, 2].map(axis => mesh.positions[first * 3 + axis] - mesh.positions[second * 3 + axis])));
+  }
+  return largest;
+}
+
+for (const keepBoundary of [true, false]) {
+  test(`relax and space_loops keep a duplicated seam closed with keepBoundary ${keepBoundary} and still move it`, () => {
+    const segments = 16;
+    const heights = [0, 0.05, 0.1, 0.15, 0.7, 0.75, 0.8, 0.85, 0.9, 1];
+    const source = seamTube(segments, heights);
+    const seamHeight = mesh => mesh.positions[(3 * (segments + 1)) * 3 + 1];
+    const relaxed = relaxMesh(source, { iterations: 20, keepBoundary });
+    assert.equal(seamGap(relaxed.mesh, segments, heights.length), 0);
+    assert.notEqual(seamHeight(relaxed.mesh), seamHeight(source), 'the seam is relaxed, not held as a border');
+    const spaced = spaceLoops(source);
+    assert.equal(seamGap(spaced.mesh, segments, heights.length), 0);
+    assert.notEqual(seamHeight(spaced.mesh), seamHeight(source));
+  });
+}
+
+test('space_loops spaces a loop that has two edges', () => {
+  const grid = jitteredPlane(2, 0);
+  const lopsided = Float32Array.from(grid.positions);
+  lopsided[4 * 3] += 0.2;
+  const { mesh } = spaceLoops(createMeshData({ positions: lopsided, faceOffsets: grid.faceOffsets, cornerVertices: grid.cornerVertices }));
+  assert.ok(Math.abs(mesh.positions[4 * 3] - 0.5) < 1e-3);
 });

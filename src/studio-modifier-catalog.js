@@ -503,8 +503,8 @@ const ENTRIES = {
     title: 'Relax',
     icon: 'modifierSmooth',
     group: 'deform',
-    template: { op: 'relax', iterations: 10, strength: 0.5, keepBoundary: true },
-    fields: [integer('iterations', 'Repeat', 1, 100, 10), number('strength', 'Strength', 0, 1, 0.05, 0.5), toggle('keepBoundary', 'Pin open edges', true)],
+    template: { op: 'relax', iterations: 10, strength: 0.5, keepBoundary: true, sharpAngle: 30 },
+    fields: [integer('iterations', 'Repeat', 1, 100, 10), number('strength', 'Strength', 0, 1, 0.05, 0.5), toggle('keepBoundary', 'Pin open edges', true), number('sharpAngle', 'Sharp angle', 0, 180, 5, 30)],
   },
   corrective_smooth: {
     title: 'Corrective smooth',

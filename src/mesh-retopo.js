@@ -63,7 +63,7 @@ function searchResolution(mesh, targetFaces, mode) {
   throw new RangeError(`retopo could not land within ${RETOPO_FACE_TOLERANCE * 100}% of ${targetFaces} faces (tried ${tried.join('; ')}). Pass a targetFaces the remesh grid can reach, up to ${MAX_REMESH_RESOLUTION} cells along the longest side.`);
 }
 
-export function vertexNeighbours(mesh) {
+function vertexNeighbours(mesh) {
   const neighbours = Array.from({ length: mesh.vertexCount }, () => new Set());
   for (let face = 0; face < mesh.faceCount; face++) {
     const start = mesh.faceOffsets[face];
@@ -78,22 +78,22 @@ export function vertexNeighbours(mesh) {
   return neighbours.map(set => [...set].sort((a, b) => a - b));
 }
 
-/** One relax pass: each vertex steps toward the mean of its neighbours, with the step along the normal removed; `pinned` flags hold vertices still. */
-export function relaxTangentially(mesh, positions, neighbours, step = RELAX_STEP, pinned = null) {
+/** One relax pass: each vertex steps toward the mean of its neighbours, with the step along the normal removed. */
+function relaxTangentially(mesh, positions, neighbours) {
   const normals = vertexNormals(createMeshData({ positions, faceOffsets: mesh.faceOffsets, cornerVertices: mesh.cornerVertices }));
   const relaxed = Float32Array.from(positions);
   for (let vertex = 0; vertex < mesh.vertexCount; vertex++) {
     const around = neighbours[vertex];
-    if (around.length === 0 || pinned?.[vertex]) continue;
-    const toMean = [0, 0, 0];
+    if (around.length === 0) continue;
+    const step = [0, 0, 0];
     for (let axis = 0; axis < 3; axis++) {
       let mean = 0;
       for (const other of around) mean += positions[other * 3 + axis];
-      toMean[axis] = mean / around.length - positions[vertex * 3 + axis];
+      step[axis] = mean / around.length - positions[vertex * 3 + axis];
     }
-    const along = toMean[0] * normals[vertex * 3] + toMean[1] * normals[vertex * 3 + 1] + toMean[2] * normals[vertex * 3 + 2];
+    const along = step[0] * normals[vertex * 3] + step[1] * normals[vertex * 3 + 1] + step[2] * normals[vertex * 3 + 2];
     for (let axis = 0; axis < 3; axis++) {
-      relaxed[vertex * 3 + axis] += step * (toMean[axis] - along * normals[vertex * 3 + axis]);
+      relaxed[vertex * 3 + axis] += RELAX_STEP * (step[axis] - along * normals[vertex * 3 + axis]);
     }
   }
   return relaxed;
