@@ -1,3 +1,3 @@
-- scene:agent-scene: child strands, the density map and skin following are pure strand maths that run inside the recipe build next to the existing hair shaping, so they count with the core scene (about 540 bytes gzip in the core, 2.5 KB with lazy chunks); the same bundle counting applied to the hair strokes before.
-- scene:agent-scene+lazy: the same code counted with the lazy chunks.
-- goal:agent-scene: children, density and skinned surfaces are the three missing parts of hair next to strokes; the hair path is not lazy-loadable without a larger change tracked outside this slice.
+- scene:agent-scene: 84 bytes gzip (208160 to 208244), the capabilities line for children, density and skinned plus three one-line hooks in the scene (the bake key includes the hair surface, a skinned system follows its node pose, and the bake gets the skin binding lookup); the hair code itself is in the lazy particles chunk.
+- scene:agent-scene+lazy: 2306 bytes gzip (1027061 to 1029367), the child, density and skin maths in the lazy particles chunk, which this bundle counts.
+- goal:agent-scene: the 84 bytes are the capabilities line and the three hooks that make children, density and skinned surfaces work; nothing else of the hair path is in the core.

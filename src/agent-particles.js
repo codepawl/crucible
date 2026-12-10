@@ -897,12 +897,12 @@ function worldShaping(system, matrix) {
   };
 }
 
-function prepareHair(system, node, surfaceNode, surfaceGeometry, forces, follow) {
+function prepareHair(system, node, surfaceNode, surfaceGeometry, forces, follow, systemPath) {
   const world = surfaceInWorld(surfaceGeometry, nodeMatrix(surfaceNode));
-  const density = system.density ? densityOf(system.density, surfaceGeometry, system.surface, 'particles.systems') : undefined;
+  const density = system.density ? densityOf(system.density, surfaceGeometry, system.surface, systemPath) : undefined;
   const roots = createStrandRoots({ ...system, spread: system.lean }, world.positions, world.normals, surfaceGeometry.indices, density);
   if (!roots.count) {
-    throw invalidField('particles.systems', `density "${system.density.attribute}" kept 0 of ${system.count} roots`, 'a map with values above 0 where hair should grow, or a higher count');
+    throw invalidField(systemPath, `density "${system.density.attribute}" kept 0 of ${system.count} roots`, 'a map with values above 0 where hair should grow, or a higher count');
   }
   const settings = {
     segments: system.segments, width: system.width, droop: system.droop,
@@ -910,7 +910,7 @@ function prepareHair(system, node, surfaceNode, surfaceGeometry, forces, follow)
     sway: system.sway ? { amplitude: system.sway, rate: system.swayRate, direction: horizontalDirection(forces.wind) } : undefined,
   };
   const shaped = shapeStrands(roots, settings, worldShaping(system, nodeMatrix(surfaceNode)));
-  const follower = system.skinned ? createSkinFollower({ restPositions: world.positions, indices: surfaceGeometry.indices, binding: skinBindingOf(follow, system.surface, 'particles.systems'), surfaceId: system.surface, follow }) : null;
+  const follower = system.skinned ? createSkinFollower({ restPositions: world.positions, indices: surfaceGeometry.indices, binding: skinBindingOf(follow, system.surface, systemPath), surfaceId: system.surface, follow }) : null;
   const strands = system.children || follower ? withAnchors(shaped, settings, system.children) : shaped;
   const verticesPerStrand = (system.segments + 1) * HAIR_LIMITS.ringSides;
   let staticMesh = null;
@@ -975,7 +975,7 @@ export function bakeAgentParticles(particles, recipe, geometries, sea, follow) {
     }
     if (system.type === 'hair') {
       const surfaceNode = nodes.get(system.surface);
-      return prepareHair(system, node, surfaceNode, geometries.get(surfaceNode.geometry), forces, follow);
+      return prepareHair(system, node, surfaceNode, geometries.get(surfaceNode.geometry), forces, follow, `particles.systems[${systemIndex}]`);
     }
     if (system.type === 'sparks') return prepareSparks(system, node, forces, meshSourceOf(system, nodes, geometries, systemIndex, sea, follow));
     const templates = templateNodeIds(system).map(nodeId => templateOf(system, nodes.get(nodeId), recipe, geometries));

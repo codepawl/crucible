@@ -3,7 +3,8 @@
 // the unit face normal and their cross product, so a strand turns with its face and its root stays on the surface.
 
 import { cross, normalized } from './particles.js';
-import { createSkinPose, posedVertexPositions, updateSkinPose } from './skinning.js';
+import { createSkinPose, updateSkinPose } from './skinning.js';
+import { skinnedWorldPositions } from './skinning-pose.js';
 import { invalidField } from './field-error.js';
 
 const ZERO_AREA = 1e-18;
@@ -24,7 +25,7 @@ function posedWorldPositions(binding, surfaceId, follow, time) {
   const meshWorld = follow.matrixAt(surfaceId, time);
   const pose = createSkinPose(jointCount);
   updateSkinPose(pose, jointWorlds, binding.skin.inverseBindMatrices, meshWorld, binding.skin.bindMatrix);
-  return posedVertexPositions({ geometry: binding.geometry, matrix: meshWorld, skin: pose });
+  return skinnedWorldPositions(binding.geometry, meshWorld, pose.jointMatrices);
 }
 
 function vertexAt(positions, vertex) {

@@ -230,3 +230,26 @@ test('skinned on a surface with no skin is refused with what to add', () => {
   assert.throws(() => createAgentScene(gridRecipe({ skinned: true })), /skinned[\s\S]*skin \{ armature \}/);
   assert.throws(() => createAgentScene(gridRecipe({ skinned: 'yes' })), /skinned[\s\S]*true or false/);
 });
+
+test('children and density are named when they are not objects, with what to pass', () => {
+  for (const [field, value] of [['children', 5], ['children', null], ['density', 'fuzz'], ['density', null]]) {
+    assert.throws(() => createAgentScene(gridRecipe({ [field]: value }, { weight: 1 })), new RegExp(`particles\\.systems\\[0\\]\\.${field}[\\s\\S]*plain object`));
+  }
+});
+
+test('a refusal about the surface names the particle system it is in', () => {
+  const recipe = gridRecipe({ density: { attribute: 'missing' } }, { weight: 1 });
+  recipe.nodes.push({ id: 'fur0', geometry: 'strands', material: 'fur' });
+  recipe.particles.systems.unshift({ type: 'hair', node: 'fur0', surface: 'skin', count: 5, length: 0.1, segments: SEGMENTS });
+  assert.throws(() => createAgentScene(recipe), /particles\.systems\[1\]\.density\.attribute/);
+});
+
+test('editing the hair surface geometry rebuilds the hair', () => {
+  const scene = createAgentScene(gridRecipe({ count: 20 }, { weight: 1 }));
+  const before = Float32Array.from(furPositions(scene));
+  const edit = { op: 'translate', select: { all: true }, offset: [0, 1, 0] };
+  scene.apply([{ type: 'edit-mesh', geometry: 'skin', edits: [edit] }], { expectedRevision: scene.revision });
+  const after = furPositions(scene);
+  assert.equal(after.length, before.length);
+  assert.ok(after.some((value, index) => Math.abs(value - before[index]) > 0.5), 'the hair stayed where the old surface was');
+});
