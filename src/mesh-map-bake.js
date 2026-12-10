@@ -363,8 +363,10 @@ function texelWeights(geometry, corners, triangle, texel, resolution) {
 function shadingNormal(geometry, corners, triangle, texel, resolution, faceNormalOfTriangle) {
   const vertexNormals = geometry.normals;
   if (!vertexNormals || vertexNormals.length < geometry.positions.length) return faceNormalOfTriangle;
+  // The renderer's normal attribute is four floats a vertex (the fourth carries the tangent), a plain array three.
+  const stride = vertexNormals.length >= (geometry.positions.length / 3) * 4 ? 4 : 3;
   const weights = texelWeights(geometry, corners, triangle, texel, resolution);
-  const blended = [0, 1, 2].map(axis => weights.reduce((sum, weight, corner) => sum + weight * vertexNormals[corners[triangle * 3 + corner] * 3 + axis], 0));
+  const blended = [0, 1, 2].map(axis => weights.reduce((sum, weight, corner) => sum + weight * vertexNormals[corners[triangle * 3 + corner] * stride + axis], 0));
   const length = Math.hypot(...blended);
   return length > 1e-12 ? blended.map(value => value / length) : faceNormalOfTriangle;
 }
