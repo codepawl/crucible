@@ -63,6 +63,11 @@ export function loadBaseShapes() {
   return baseShapesPromise;
 }
 
+/** Loads scatterOnSurface, scatterInVolume and pointsToCurve on first use, so the entry stays small. */
+export function loadScatterPoints() {
+  return import('./scatter-points.js');
+}
+
 /** Loads blurWeights, averageWeights, gradientWeights, mirrorWeights and normalizeWeights on first use, so the entry stays small. */
 export function loadWeightTools() {
   return import('./weight-tools.js');
