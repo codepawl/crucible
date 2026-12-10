@@ -3,6 +3,7 @@
 import { existsSync } from 'node:fs';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { isEntryScript } from './crucible-entry-check.mjs';
 import { formatCliUpdateNotice, readCachedUpdate } from './crucible-update-check.mjs';
 import packageMetadata from '../package.json' with { type: 'json' };
 
@@ -128,7 +129,7 @@ async function main(argumentList) {
   }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isEntryScript(import.meta.url)) {
   const argumentList = process.argv.slice(2);
   const exitCode = await main(argumentList);
   process.exitCode = exitCode;
