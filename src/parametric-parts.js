@@ -5,6 +5,8 @@
 export const PART_FORMAT = 'crucible.part';
 export const MAX_PARAMETERS = 32;
 export const MAX_PART_NODES = 128;
+export const MAX_PART_GEOMETRIES = 64;
+export const MAX_OUTPUT_GEOMETRIES = 256;
 export const MAX_OUTPUT_NODES = 512;
 export const MAX_REPEAT = 64;
 export const MAX_NESTING_DEPTH = 4;
@@ -197,6 +199,28 @@ function checkValueTree(value, context, depth, where) {
   if (isPlainObject(value)) for (const key of ownKeys(value)) checkValueTree(value[key], context, depth + 1, `${where}.${key}`);
 }
 
+function normalizeGeometries(rawGeometries, parameters) {
+  if (!Array.isArray(rawGeometries) || rawGeometries.length === 0 || rawGeometries.length > MAX_PART_GEOMETRIES) {
+    throw partError(`geometries must be a list of 1 to ${MAX_PART_GEOMETRIES} geometry records, got ${Array.isArray(rawGeometries) ? rawGeometries.length : typeof rawGeometries}. Leave it out when the part uses only scene geometries.`);
+  }
+  const ids = new Set();
+  const budget = { count: 0 };
+  return rawGeometries.map((raw, index) => {
+    if (!isPlainObject(raw) || typeof raw.id !== 'string' || !ID_PATTERN.test(raw.id)) {
+      throw partError(`geometries[${index}] needs a literal id of 1 to 64 letters, digits, "_" or "-", got ${JSON.stringify(raw?.id)}.`);
+    }
+    const where = `geometries[${index}] "${raw.id}"`;
+    if (ids.has(raw.id)) throw partError(`${where} repeats an id. Geometry ids must be unique inside a part.`);
+    ids.add(raw.id);
+    if (typeof raw.type !== 'string') throw partError(`${where}.type must be a literal geometry type such as "box" or "extrude", got ${JSON.stringify(raw.type)}.`);
+    const geometry = cloneJson(raw, where, budget);
+    for (const key of ownKeys(geometry)) {
+      if (key !== 'id') checkValueTree(geometry[key], { parameters, repeatName: null }, 0, `${where}.${key}`);
+    }
+    return geometry;
+  });
+}
+
 function normalizeNodes(rawNodes, parameters) {
   if (!Array.isArray(rawNodes) || rawNodes.length === 0 || rawNodes.length > MAX_PART_NODES) {
     throw partError(`nodes must be a list of 1 to ${MAX_PART_NODES} recipe nodes, got ${Array.isArray(rawNodes) ? rawNodes.length : typeof rawNodes}.`);
@@ -251,7 +275,7 @@ function checkRepeat(node, where) {
  */
 export function definePart(definition, { library } = {}) {
   if (!isPlainObject(definition)) throw partError('pass an object such as { name, parameters, nodes }.');
-  const unknown = Object.keys(definition).filter(key => !['format', 'schemaVersion', 'name', 'parameters', 'nodes'].includes(key));
+  const unknown = Object.keys(definition).filter(key => !['format', 'schemaVersion', 'name', 'parameters', 'geometries', 'nodes'].includes(key));
   if (unknown.length) throw partError(`unknown field ${unknown.join(', ')}. Use name, parameters and nodes.`);
   if (definition.format !== undefined && definition.format !== PART_FORMAT) throw partError(`format must be "${PART_FORMAT}", got ${JSON.stringify(definition.format)}.`);
   checkName(definition.name, 'name');
@@ -264,6 +288,7 @@ export function definePart(definition, { library } = {}) {
     byName.set(parameter.name, parameter);
   }
   const part = { format: PART_FORMAT, schemaVersion: 1, name: definition.name, parameters, nodes: normalizeNodes(definition.nodes, byName) };
+  if (definition.geometries !== undefined) part.geometries = normalizeGeometries(definition.geometries, byName);
   if (library) checkNesting(part, library, [part.name]);
   return part;
 }
@@ -376,8 +401,30 @@ function repeatCount(node, scope, where) {
   return count;
 }
 
-function emitNodes(part, values, prefix, library, stack, output) {
+function emitGeometries(part, values, prefix, context) {
+  const localIds = new Map();
+  for (const geometry of part.geometries ?? []) {
+    const where = `${part.name}.geometries "${geometry.id}"`;
+    const resolved = {};
+    for (const key of ownKeys(geometry)) {
+      if (key !== 'id') resolved[key] = evaluate(geometry[key], { values, index: undefined }, `${where}.${key}`);
+    }
+    const content = JSON.stringify(resolved);
+    let id = context.registry.get(content);
+    if (id === undefined) {
+      id = joinId(prefix, geometry.id);
+      context.registry.set(content, id);
+      context.geometries.push({ id, ...resolved });
+      if (context.geometries.length > MAX_OUTPUT_GEOMETRIES) throw partError(`"${context.stack[0]}" makes more than ${MAX_OUTPUT_GEOMETRIES} geometries. Place fewer different values, or share a registry.`);
+    }
+    localIds.set(geometry.id, id);
+  }
+  return localIds;
+}
+
+function emitNodes(part, values, prefix, context, stack, output) {
   const scope = { values, index: undefined };
+  const localGeometries = emitGeometries(part, values, prefix, { ...context, stack });
   part.nodes.forEach((node, nodeIndex) => {
     const where = `${part.name}.nodes[${nodeIndex}]`;
     const include = node.include === undefined ? true : evaluate(node.include, scope, `${where}.include`);
@@ -386,8 +433,8 @@ function emitNodes(part, values, prefix, library, stack, output) {
     for (let index = 0; index < count; index++) {
       const local = node.repeat ? { values, index } : scope;
       const id = joinId(prefix, node.repeat ? `${node.id}-${index}` : node.id);
-      if (node.part !== undefined) emitPlacedPart(node, local, id, prefix, library, stack, output, where);
-      else emitPlainNode(node, local, id, prefix, output, where);
+      if (node.part !== undefined) emitPlacedPart(node, local, id, prefix, context, stack, output, where);
+      else emitPlainNode(node, local, id, prefix, output, where, localGeometries);
       if (output.length > MAX_OUTPUT_NODES) throw partError(`"${stack[0]}" makes more than ${MAX_OUTPUT_NODES} nodes. Lower a count or place fewer parts.`);
     }
   });
@@ -402,13 +449,15 @@ function stripDirectives(node, scope, where) {
   return resolved;
 }
 
-function emitPlainNode(node, scope, id, prefix, output, where) {
+function emitPlainNode(node, scope, id, prefix, output, where, localGeometries) {
   const resolved = { id, ...stripDirectives(node, scope, where) };
+  if (typeof resolved.geometry === 'string' && localGeometries.has(resolved.geometry)) resolved.geometry = localGeometries.get(resolved.geometry);
   if (node.parent !== undefined) resolved.parent = joinId(prefix, node.parent);
   output.push(resolved);
 }
 
-function emitPlacedPart(node, scope, id, prefix, library, stack, output, where) {
+function emitPlacedPart(node, scope, id, prefix, context, stack, output, where) {
+  const { library } = context;
   const child = library && Object.hasOwn(library, node.part) ? definePart(library[node.part]) : null;
   if (!child) throw partError(`${where} places part "${node.part}" that is not in the library. Pass { library } to instantiatePart.`);
   if (stack.includes(child.name)) throw partError(`part "${child.name}" places itself (${[...stack, child.name].join(' > ')}). Break the loop.`);
@@ -418,22 +467,41 @@ function emitPlacedPart(node, scope, id, prefix, library, stack, output, where) 
   if (node.parent !== undefined) group.parent = joinId(prefix, node.parent);
   output.push(group);
   const start = output.length;
-  emitNodes(child, childValues, id, library, [...stack, child.name], output);
+  emitNodes(child, childValues, id, context, [...stack, child.name], output);
   for (let index = start; index < output.length; index++) {
     if (output[index].parent === undefined) output[index].parent = id;
   }
 }
 
-/**
- * Resolve a part into a fresh recipe node list. `values` maps parameter names to values (the defaults fill the rest and every
- * value is checked against its type and range). `idPrefix` is put in front of every id, so two placements never collide.
- * `library` names the parts that a `part` node places. The definition is never changed.
- */
-export function instantiatePart(definition, values = {}, { idPrefix = '', library } = {}) {
+function instantiate(definition, values, { idPrefix = '', library, registry } = {}) {
   const part = definePart(definition);
   if (typeof idPrefix !== 'string' || !PREFIX_PATTERN.test(idPrefix)) throw partError(`idPrefix must be at most 48 letters, digits, ".", "_" or "-", got ${JSON.stringify(idPrefix)}.`);
   if (library !== undefined && !isPlainObject(library)) throw partError('library must be an object of part name to definition.');
-  const output = [];
-  emitNodes(part, readValues(part, values), idPrefix, library, [part.name], output);
-  return output;
+  if (registry !== undefined && !(registry instanceof Map)) throw partError('registry must be a Map, such as new Map().');
+  const nodes = [];
+  const context = { library, registry: registry ?? new Map(), geometries: [] };
+  emitNodes(part, readValues(part, values), idPrefix, context, [part.name], nodes);
+  return { geometries: context.geometries, nodes };
+}
+
+/**
+ * Resolve a part into a fresh recipe node list. `values` maps parameter names to values (the defaults fill the rest and every
+ * value is checked against its type and range). `idPrefix` is put in front of every id, so two placements never collide.
+ * `library` names the parts that a `part` node places. The definition is never changed. A part that defines `geometries`
+ * (itself or a nested one) is refused here: use instantiatePartWithGeometries, which returns them too.
+ */
+export function instantiatePart(definition, values = {}, options = {}) {
+  const { geometries, nodes } = instantiate(definition, values, options);
+  if (geometries.length > 0) throw partError(`"${definePart(definition).name}" defines geometries, so its nodes need them. Call instantiatePartWithGeometries, which returns { geometries, nodes }.`);
+  return nodes;
+}
+
+/**
+ * Like instantiatePart, and returns `{ geometries, nodes }`: the geometry records to add to the recipe, with ids after
+ * `idPrefix`, and nodes whose `geometry` names a part geometry rewritten to the new id. Geometries with the same resolved
+ * content share one record. Pass the same `registry` (a Map) to several calls and a record is returned only the first time
+ * its content is needed, so 100 identical bolts make one geometry.
+ */
+export function instantiatePartWithGeometries(definition, values = {}, options = {}) {
+  return instantiate(definition, values, options);
 }

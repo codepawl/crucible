@@ -6,7 +6,7 @@ import test from 'node:test';
 import { createAgentScene } from '../src/agent-scene.js';
 import { loadParametricParts } from '../src/mesh.js';
 
-const { definePart, instantiatePart, describePart, MAX_PARAMETERS, MAX_OUTPUT_NODES } = await loadParametricParts();
+const { definePart, instantiatePart, instantiatePartWithGeometries, describePart, MAX_PARAMETERS, MAX_OUTPUT_NODES, MAX_PART_GEOMETRIES } = await loadParametricParts();
 
 const docsText = readFileSync(new URL('../docs/mesh.md', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
 const shelfText = [...docsText.matchAll(/```json\n([\s\S]*?)```/g)].map(match => match[1]).find(block => block.includes('"format": "crucible.part"'));
@@ -217,14 +217,15 @@ test('a definition survives a save and load round trip with the same output', ()
   assert.deepEqual(loaded, part);
   assert.deepEqual(definePart(loaded), part);
   const values = { origin: [3, 0, 1], shelves: 5, finish: 'steel' };
-  assert.equal(JSON.stringify(instantiatePart(loaded, values, { idPrefix: 'x' })), JSON.stringify(instantiatePart(part, values, { idPrefix: 'x' })));
+  assert.equal(JSON.stringify(instantiatePartWithGeometries(loaded, values, { idPrefix: 'x' })), JSON.stringify(instantiatePartWithGeometries(part, values, { idPrefix: 'x' })));
 });
 
 function shelfRecipe(placements) {
-  const nodes = placements.flatMap(([values, idPrefix]) => instantiatePart(shelfJson, values, { idPrefix }));
+  const placed = placements.map(([values, idPrefix]) => instantiatePartWithGeometries(shelfJson, values, { idPrefix }));
+  const nodes = placed.flatMap(result => result.nodes);
   return {
     format: 'crucible.scene', schemaVersion: 1,
-    geometries: [{ id: 'cube', type: 'box', bevel: 0 }],
+    geometries: [{ id: 'cube', type: 'box', bevel: 0 }, ...placed.flatMap(result => result.geometries)],
     materials: [{ id: 'wood', color: [0.6, 0.4, 0.2] }, { id: 'metal', color: [0.6, 0.6, 0.7] }],
     nodes,
   };
@@ -245,8 +246,96 @@ test('the documented shelf placed three times builds through the recipe path wit
   const counts = ['left', 'middle', 'right'].map(prefix => first.names.filter(name => name.startsWith(`${prefix}.`)).length);
   assert.deepEqual(counts, [2 + 4 + 1, 2 + 6 + 1, 2 + 4]);
   const boards = prefix => first.names.map((name, index) => [name, first.matrices[index]]).filter(([name]) => name.startsWith(`${prefix}.board`));
-  assert.equal(boards('left')[0][1][0], 1, 'a default shelf board is 1 wide');
-  assert.ok(Math.abs(boards('right')[0][1][0] - 1.6) < 1e-6, 'the wide shelf has wider boards');
+  assert.equal(boards('left')[0][1][0], 1, 'a board is not scaled: its width is in the geometry');
+  assert.ok(Math.abs(boards('right')[0][1][0] - 1) < 1e-6);
   assert.ok(Math.abs(boards('middle')[0][1][12] - 2) < 1e-6, 'the middle shelf stands at x 2');
   assert.notEqual(sceneFingerprint(shelfRecipe([[{ shelves: 5 }, 'left']])).hash, sceneFingerprint(shelfRecipe([[{}, 'left']])).hash);
+});
+
+function boltPart(extra = {}) {
+  return {
+    name: 'bolt',
+    parameters: [
+      { name: 'length', type: 'number', default: 0.04, min: 0.01, max: 0.2 },
+      { name: 'radius', type: 'number', default: 0.005, min: 0.002, max: 0.02 },
+    ],
+    geometries: [{ id: 'shaft', type: 'extrude', depth: { param: 'length' }, contour: [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) => [{ op: 'mul', args: [{ param: 'radius' }, x] }, { op: 'mul', args: [{ param: 'radius' }, y] }]) }],
+    nodes: [{ id: 'body', geometry: 'shaft', material: 'metal' }, { id: 'washer', geometry: 'cube', material: 'metal' }],
+    ...extra,
+  };
+}
+
+test('part geometries resolve their values, get prefixed ids and rewrite the node references', () => {
+  const { geometries, nodes } = instantiatePartWithGeometries(boltPart(), { length: 0.1 }, { idPrefix: 'b1' });
+  assert.equal(geometries.length, 1);
+  assert.equal(geometries[0].id, 'b1.shaft');
+  assert.equal(geometries[0].type, 'extrude');
+  assert.equal(geometries[0].depth, 0.1);
+  assert.deepEqual(geometries[0].contour[2], [0.005, 0.005]);
+  assert.equal(nodes[0].geometry, 'b1.shaft', 'a node that names a part geometry points at the prefixed id');
+  assert.equal(nodes[1].geometry, 'cube', 'a scene geometry is left alone');
+  const other = instantiatePartWithGeometries(boltPart(), { length: 0.1, radius: 0.01 }, { idPrefix: 'b2' });
+  assert.equal(other.geometries[0].id, 'b2.shaft');
+  assert.notDeepEqual(other.geometries[0].contour, geometries[0].contour);
+});
+
+test('equal resolved geometry is shared, and a registry shares it across calls so 100 bolts make one geometry', () => {
+  const single = instantiatePartWithGeometries({ name: 'two', parameters: [], geometries: [{ id: 'a', type: 'box', bevel: 0 }, { id: 'b', type: 'box', bevel: 0 }], nodes: [{ id: 'x', geometry: 'a' }, { id: 'y', geometry: 'b' }] });
+  assert.equal(single.geometries.length, 1);
+  assert.equal(single.nodes[0].geometry, single.nodes[1].geometry);
+  const registry = new Map();
+  const all = Array.from({ length: 100 }, (_, index) => instantiatePartWithGeometries(boltPart(), {}, { idPrefix: "bolt" + index, registry }));
+  assert.equal(all.flatMap(result => result.geometries).length, 1);
+  assert.equal(new Set(all.flatMap(result => result.nodes.map(node => node.geometry))).size, 2);
+  assert.equal(all[99].nodes[0].geometry, 'bolt0.shaft');
+  const longer = instantiatePartWithGeometries(boltPart(), { length: 0.1 }, { idPrefix: 'long', registry });
+  assert.equal(longer.geometries.length, 1);
+  assert.equal(JSON.stringify(instantiatePartWithGeometries(boltPart(), {}, { idPrefix: 'z' })), JSON.stringify(instantiatePartWithGeometries(boltPart(), {}, { idPrefix: 'z' })));
+  assert.throws(() => instantiatePartWithGeometries(boltPart(), {}, { registry: {} }), /registry must be a Map/);
+});
+
+test('instantiatePart refuses a part with geometries and names the function to call', () => {
+  assert.throws(() => instantiatePart(boltPart()), /defines geometries.*instantiatePartWithGeometries/);
+  const holder = { name: 'holder', nodes: [{ id: 'one', part: 'bolt', values: { length: 0.1 } }] };
+  assert.throws(() => instantiatePart(holder, {}, { library: { bolt: boltPart() } }), /instantiatePartWithGeometries/);
+  const placed = instantiatePartWithGeometries(holder, {}, { idPrefix: 'h', library: { bolt: boltPart() } });
+  assert.equal(placed.geometries[0].id, 'h.one.shaft');
+  assert.equal(placed.nodes[1].geometry, 'h.one.shaft');
+});
+
+test('geometry errors name the geometry and the field', () => {
+  assert.throws(() => definePart(boltPart({ geometries: [{ id: 'shaft', type: 'extrude', depth: { param: 'gone' } }] })), /geometries\[0\] "shaft"\.depth refers to unknown parameter "gone"/);
+  const badContour = { id: 'shaft', type: 'extrude', contour: [[0, 0], [{ op: 'eval', args: [1] }, 0]] };
+  assert.throws(() => definePart(boltPart({ geometries: [badContour] })), /geometries\[0\] "shaft"\.contour\[1\]\[0\] uses op "eval"/);
+  assert.throws(() => definePart(boltPart({ geometries: [{ id: 'shaft', type: 'extrude', depth: { index: 'i' } }] })), /geometries\[0\] "shaft"\.depth reads index/);
+  assert.throws(() => definePart(boltPart({ geometries: [{ id: 'a', type: 'box' }, { id: 'a', type: 'box' }] })), /geometries\[1\] "a" repeats an id/);
+  assert.throws(() => definePart(boltPart({ geometries: [{ id: 'a' }] })), /geometries\[0\] "a"\.type must be a literal geometry type/);
+  assert.throws(() => definePart(boltPart({ geometries: [{ type: 'box' }] })), /geometries\[0\] needs a literal id/);
+  assert.throws(() => definePart(boltPart({ geometries: [] })), /1 to 64 geometry records/);
+  const many = Array.from({ length: MAX_PART_GEOMETRIES + 1 }, (_, index) => ({ id: "g" + index, type: 'box' }));
+  assert.throws(() => definePart(boltPart({ geometries: many })), /1 to 64 geometry records, got 65/);
+  assert.equal(definePart(boltPart({ geometries: many.slice(0, MAX_PART_GEOMETRIES) })).geometries.length, MAX_PART_GEOMETRIES);
+  const lengthOutOfRange = () => instantiatePartWithGeometries(boltPart(), { length: 5 });
+  assert.throws(lengthOutOfRange, /parameter "length" value must be a number from 0\.01 to 0\.2/);
+  const divides = boltPart({ geometries: [{ id: 'shaft', type: 'extrude', depth: { op: 'div', args: [1, { op: 'sub', args: [{ param: 'length' }, 0.04] }] } }] });
+  assert.throws(() => instantiatePartWithGeometries(divides), /bolt\.geometries "shaft"\.depth divides by zero/);
+});
+
+test('a part geometry changes the real vertex extent of the built mesh, and the definition still round trips', () => {
+  const build = values => {
+    const { geometries, nodes } = instantiatePartWithGeometries(boltPart(), values, { idPrefix: 'b' });
+    const scene = createAgentScene({
+      format: 'crucible.scene', schemaVersion: 1,
+      geometries: [{ id: 'cube', type: 'box', bevel: 0 }, ...geometries],
+      materials: [{ id: 'metal', color: [0.6, 0.6, 0.7] }],
+      nodes,
+    });
+    const { positions } = scene.parts.find(entry => entry.name === 'b.body').geometry;
+    const zs = Array.from({ length: positions.length / 3 }, (_, index) => positions[index * 3 + 2]);
+    return Math.max(...zs) - Math.min(...zs);
+  };
+  assert.ok(Math.abs(build({}) - 0.04) < 1e-6);
+  assert.ok(Math.abs(build({ length: 0.12 }) - 0.12) < 1e-6);
+  const loaded = JSON.parse(JSON.stringify(definePart(boltPart())));
+  assert.deepEqual(definePart(loaded), definePart(boltPart()));
 });
