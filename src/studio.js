@@ -51,7 +51,7 @@ import { sceneOutputOf } from './scene-output.js';
 import { leadWithActionIcon, STUDIO_ACTION_ICONS, STUDIO_BRAND_ICON_NAMES, STUDIO_FILLED_ICON_NAMES, STUDIO_ICON_ACCENTS, STUDIO_LIGHT_ICONS, STUDIO_NOTICE_ICONS, STUDIO_PRIMITIVE_ICONS, studioIconPath } from './studio-icons.js';
 import { createPropertyLine, createPropertyPanel, createSwitchLine } from './studio-property-panel.js';
 import './studio-features.js';
-import { STUDIO_IMPORT_ACCEPT, attachShellCommandBridge, buildGeneratorAddMenuGroups, createBakeJobStarter, createViewportMarkTools, exportStudioImage, exportStudioModel, importStudioFiles, mountMaterialPbrPanel } from './studio-features-wiring.js';
+import { STUDIO_IMPORT_ACCEPT, attachShellCommandBridge, buildGeneratorAddMenuGroups, createBakeJobStarter, createViewportMarkTools, exportStudioImage, exportStudioModel, importStudioFiles, mountMaterialPbrPanel, mountStudioCoreExtras } from './studio-features-wiring.js';
 import { registeredStudioMenuEntries, registeredStudioStyles, registeredStudioTabIds, registeredStudioTabs, registeredStudioWorkspaces } from './studio-registry.js';
 import { createShapeAndSizeSettings } from './studio-size-fields.js';
 import { MIXED_PROPERTY_LABEL, MIXED_SELECT_VALUE, summarizeNodeSelection, syncObjectAndMaterialPanels } from './studio-multi-edit.js';
@@ -1959,7 +1959,7 @@ export function createStudio(container, {
   const activeOutlineMask = createSelectionMask();
   const statusRegion = createElement(documentReference, 'p', { className: 'crucible-studio-status', attributes: { role: 'status' } });
   const hintBar = createElement(documentReference, 'div', { className: 'crucible-studio-hintbar' });
-  const dropOverlay = createElement(documentReference, 'div', { className: 'crucible-studio-drop-overlay', textContent: canImport ? 'Drop a scene.json, GLB, HDR or image' : 'Drop a scene.json to open it' });
+  const dropOverlay = createElement(documentReference, 'div', { className: 'crucible-studio-drop-overlay', textContent: canImport ? 'Drop a scene.json, BVH, GLB, HDR or image' : 'Drop a scene.json to open it' });
 
   // The box keeps its text through its exit so the fade has something to show; screen readers get the text at once.
   function clearStatus() {
@@ -2468,12 +2468,7 @@ export function createStudio(container, {
   const outputPanel = createLookPanel(() => 'output', { opensFirstGroup: true });
   // The world groups describe the whole scene, so a selected light's panel takes the World tab alone.
   const scenePanels = [worldPanel];
-  const viewTransformSelect = createElement(
-    documentReference,
-    'select',
-    { attributes: { 'aria-label': 'View transform' } },
-    ...VIEW_TRANSFORM_NAMES.map(name => createElement(documentReference, 'option', { value: name, textContent: choiceDisplayLabel(name) })),
-  );
+  const viewTransformSelect = createElement(documentReference, 'select', { attributes: { 'aria-label': 'View transform' } }, ...VIEW_TRANSFORM_NAMES.map(name => createElement(documentReference, 'option', { value: name, textContent: choiceDisplayLabel(name) })));
   viewTransformSelect.addEventListener('change', async () => {
     const viewTransform = viewTransformSelect.value;
     await loadAgentSceneModules({ environment: { viewTransform } });
@@ -2485,6 +2480,7 @@ export function createStudio(container, {
   // The World tab holds the light rig and the world, Effects the film look, Render the shadows and the quality.
   const rowsBody = (...children) => createElement(documentReference, 'div', { className: 'crucible-studio-panel-body crucible-studio-panel-rows' }, ...children);
   const lookPanelBody = rowsBody(createElement(documentReference, 'div', { className: 'crucible-studio-chips crucible-studio-chips-row crucible-studio-setup-row-chips', attributes: { role: 'group', 'aria-label': 'Lighting setup' } }, ...setupButtons), lightPanel.element, worldPanel.element);
+  const coreExtras = mountStudioCoreExtras({ documentReference, createElement, createIcon, outlinerDock, nodeControls, lookPanelBody, materialControls, controller, loadAgentSceneModules, catalogNames: catalog.names, selectedNodeIds: selectedTargets, selectedLightKey, activeMaterialIds, announce, announceError });
   const effectsPanelBody = rowsBody(effectsPanel.element);
   const renderPanelBody = rowsBody(outputPanel.element, qualityPanel.element, shadowPanel.element);
 
@@ -4600,6 +4596,7 @@ export function createStudio(container, {
     });
     faceMaterialPanel.sync();
     materialPbrPanel.sync();
+    coreExtras.sync();
 
     const environment = recipe.environment ?? {};
     const activeSetup = environment.setup ?? 'daylight';
@@ -4662,6 +4659,7 @@ export function createStudio(container, {
     panelInstances[controller.activeTab]?.sync?.();
     editorDrawer?.syncActivePanel();
     if (controller.activeTab === 'modifiers') materialPbrPanel.sync();
+    coreExtras.sync();
   }
 
   // What each export will hold. The picture's size follows the window, so it is read each frame; the model and the pack follow the

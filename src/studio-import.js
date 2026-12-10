@@ -14,10 +14,10 @@ import { DEFAULT_MESH_IMPORT_UNIT, DEFAULT_MESH_IMPORT_UP, detectMeshFormat, mea
 // stores the file, and the scene changes in one batch, so a refusal leaves the recipe, the undo stack and the pool as they were.
 // This module loads on the first import, so a Studio nobody imports into never downloads it.
 
-export const STUDIO_IMPORT_ACCEPT = '.glb,.obj,.stl,.hdr,.cube,.ply,.spz,.png,.jpg,.jpeg,.webp';
+export const STUDIO_IMPORT_ACCEPT = '.glb,.obj,.stl,.hdr,.cube,.ply,.spz,.bvh,.png,.jpg,.jpeg,.webp';
 export const IMPORT_PBR_MAP_SLOTS = TEXTURE_MAP_FIELDS;
 
-const IMPORT_FORMATS = 'a .glb, .obj, .stl or .ply model, a Radiance .hdr sky, or a .png, .jpg or .webp image, plus .ply/.spz Gaussian splats or a .cube 3D LUT';
+const IMPORT_FORMATS = 'a .glb, .obj, .stl or .ply model, a Radiance .hdr sky, or a .png, .jpg or .webp image, plus .ply/.spz Gaussian splats, a .cube 3D LUT, or a .bvh motion clip';
 const GLB_MAGIC = [0x67, 0x6c, 0x54, 0x46];
 const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47];
 const GZIP_MAGIC = [0x1f, 0x8b];
@@ -70,7 +70,13 @@ function isCubeLut(bytes) {
   return /^\s*LUT_3D_SIZE\s+\d+/m.test(headerSlice);
 }
 
-// 'asset', 'splat', 'environment', 'look' or 'image' with the extension the host stores it under; null when none of those.
+function isBvhMotion(bytes) {
+  if (bytes.length < 9) return false;
+  const headerPrefix = new TextDecoder('latin1').decode(bytes.subarray(0, Math.min(bytes.length, 64)));
+  return /^\s*HIERARCHY\b/i.test(headerPrefix);
+}
+
+// 'asset', 'bvh', 'splat', 'environment', 'look' or 'image' with the extension the host stores it under; null when none of those.
 function detectKind(bytes) {
   if (hasPrefix(bytes, GLB_MAGIC)) {
     return { kind: 'asset', extension: 'glb' };
@@ -95,6 +101,9 @@ function detectKind(bytes) {
   }
   if (isCubeLut(bytes)) {
     return { kind: 'look', extension: 'cube' };
+  }
+  if (isBvhMotion(bytes)) {
+    return { kind: 'bvh', extension: 'bvh' };
   }
   const meshFormat = detectMeshFormat(bytes);
   if (meshFormat) {
@@ -461,6 +470,7 @@ export async function importFile(file, {
   onSplatImported,
   loadGaussianSplats = defaultLoadGaussianSplats,
   loadViewTransform = () => import('./view-transform.js'),
+  loadBvhConverter = () => import('./bvh-gltf.js'),
   chooseMeshOptions,
 }) {
   if (!catalog.canStore || !globalThis.crypto?.subtle) {
@@ -468,7 +478,7 @@ export async function importFile(file, {
   }
   const fileName = String(file.name || 'file').replace(/^.*[\\/]/, '');
   const knownSize = file.size ?? (typeof file.bytes === 'function' ? undefined : file.bytes?.byteLength);
-  if (knownSize !== undefined) {
+  if (knownSize !== undefined && !/\.bvh$/i.test(fileName)) {
     const problem = sizeProblem(hintedSizeKind(fileName), fileName, knownSize);
     if (problem) {
       throw refusal(problem);
@@ -479,9 +489,20 @@ export async function importFile(file, {
   if (!detected) {
     throw refusal(unknownTypeMessage(bytes, fileName));
   }
-  const { kind, extension } = detected;
+  let { kind, extension } = detected;
+  let storedName = fileName;
+  let customMessage = null;
   let meshChoice = null;
-  if (detected.meshFormat) {
+  if (kind === 'bvh') {
+    const { bvhToGlb } = await loadBvhConverter();
+    const bvhText = new TextDecoder('utf-8').decode(bytes);
+    const converted = bvhToGlb(bvhText, { name: baseName(fileName) || 'BVH motion' });
+    bytes = converted.glb instanceof Uint8Array ? converted.glb : new Uint8Array(converted.glb);
+    kind = 'asset';
+    extension = 'glb';
+    storedName = `${baseName(fileName) || 'motion'}.glb`;
+    customMessage = `Placed BVH motion ${fileName} (${converted.joints} joints, ${converted.frameCount} frames)`;
+  } else if (detected.meshFormat) {
     const lengthUnit = controller.interactionSettings?.lengthUnit ?? 'm';
     const converted = await meshFileAsGlbBytes({ bytes, fileName, format: detected.meshFormat, chooseMeshOptions, lengthUnit });
     if (!converted) {
@@ -504,8 +525,8 @@ export async function importFile(file, {
     }
   }
   const id = await sha256Hex(bytes);
-  const staged = await stageOrRefuse(catalog, { kind, id, bytes, fileName, extension, loadGaussianSplats, loadViewTransform });
-  await catalog.storeFile({ kind, id, name: fileName, extension, bytes });
+  const staged = await stageOrRefuse(catalog, { kind, id, bytes, fileName: storedName, extension, loadGaussianSplats, loadViewTransform });
+  await catalog.storeFile({ kind, id, name: storedName, extension, bytes });
   staged.register();
   const plan = PLANNERS[kind]({
     controller,
@@ -519,6 +540,9 @@ export async function importFile(file, {
   controller.applyImportOperations(plan.operations, plan.options);
   if (kind === 'splat' && typeof onSplatImported === 'function') {
     onSplatImported({ nodeId: plan.nodeId, id, fileName, extension, data: staged.decodedSplat });
+  }
+  if (customMessage) {
+    return customMessage;
   }
   return meshChoice ? `${plan.message}, read as ${meshChoice.unit} with ${meshChoice.up.toUpperCase()} up` : plan.message;
 }

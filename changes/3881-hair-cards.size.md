@@ -1,0 +1,1 @@
+- scene:agent-scene+lazy: hair cards (flat UV strips with an atlas) are new code in the lazy particles chunk, about 1 KB gzip; the core scene bundle did not grow.

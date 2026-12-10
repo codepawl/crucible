@@ -2,6 +2,7 @@ import { mat3, mat4, vec3 } from 'gl-matrix';
 import { HAIR_LIMITS, buildHairMesh, createStrandRoots, restControls, shapeStrands } from './hair.js';
 import { addChildren, checkChildTotal, densityOf, normalizeChildren, normalizeDensity } from './hair-children.js';
 import { createSkinFollower, skinBindingOf } from './hair-skin.js';
+import { buildHairCards, cardVertices, normalizeCards } from './hair-cards.js';
 import { normalizeGroomFields } from './hair-groom.js';
 import { scaleTextureStroke, TEXTURE_TYPES } from './hair-groom-texture.js';
 import { normalizeForceFields } from './force-fields.js';
@@ -48,7 +49,7 @@ const SPARK_PRESETS = Object.freeze({
   // A blast: a few hundred sparks thrown in every direction from a small ball, fast, light enough for drag to pull them in, living 0.5 to 2 s.
   explosion: Object.freeze({ count: 800, speed: [6, 24], spread: 180, lifetime: [0.5, 2], size: [0.006, 0.014], drag: 0.9, emitter: Object.freeze({ shape: 'sphere', radius: 0.2 }) }),
 });
-const HAIR_FIELDS = ['type', 'node', 'surface', 'seed', 'count', 'length', 'segments', 'width', 'droop', 'lean', 'sway', 'swayRate', 'guides', 'clump', 'groom', 'children', 'density', 'skinned'];
+const HAIR_FIELDS = ['type', 'node', 'surface', 'seed', 'count', 'length', 'segments', 'width', 'droop', 'lean', 'sway', 'swayRate', 'guides', 'clump', 'groom', 'children', 'density', 'skinned', 'cards'];
 const EMITTER_FIELDS = ['shape', 'position', 'halfExtents', 'radius', 'mesh', 'from', 'group', 'sharpAngle', 'normalSpeed', 'velocityFrom', 'velocityScale', 'groupThreshold', 'region', 'follow'];
 const EMITTER_SHAPES = ['point', 'box', 'sphere', 'disc', 'mesh'];
 const ORIENT_MODES = ['none', 'random', 'normal', 'billboard'];
@@ -420,6 +421,7 @@ function normalizeHairSystem(input, context, path) {
     ...normalizeHairExtras(input, path),
   };
   checkChildTotal(system.count, system.children, path);
+  if (input.cards !== undefined) system.cards = normalizeCards(input.cards, `${path}.cards`, system.width, system.segments);
   if (input.sway === undefined && input.swayRate !== undefined) {
     throw invalidField(`${path}.swayRate`, input.swayRate, `left out unless ${path}.sway is set`);
   }
@@ -897,6 +899,11 @@ function worldShaping(system, matrix) {
   };
 }
 
+// A tube has HAIR_LIMITS.ringSides vertices per ring; a card has 2 per point. Both count against the vertex budget.
+function hairVerticesPerStrand(system) {
+  return system.cards ? cardVertices(system.cards) : (system.segments + 1) * HAIR_LIMITS.ringSides;
+}
+
 function prepareHair(system, node, surfaceNode, surfaceGeometry, forces, follow, systemPath) {
   const world = surfaceInWorld(surfaceGeometry, nodeMatrix(surfaceNode));
   const density = system.density ? densityOf(system.density, surfaceGeometry, system.surface, systemPath) : undefined;
@@ -905,23 +912,24 @@ function prepareHair(system, node, surfaceNode, surfaceGeometry, forces, follow,
     throw invalidField(systemPath, `density "${system.density.attribute}" kept 0 of ${system.count} roots`, 'a map with values above 0 where hair should grow, or a higher count');
   }
   const settings = {
-    segments: system.segments, width: system.width, droop: system.droop,
+    segments: system.segments, width: system.width, droop: system.droop, cards: system.cards,
     fields: forces.fields,
     sway: system.sway ? { amplitude: system.sway, rate: system.swayRate, direction: horizontalDirection(forces.wind) } : undefined,
   };
   const shaped = shapeStrands(roots, settings, worldShaping(system, nodeMatrix(surfaceNode)));
   const follower = system.skinned ? createSkinFollower({ restPositions: world.positions, indices: surfaceGeometry.indices, binding: skinBindingOf(follow, system.surface, systemPath), surfaceId: system.surface, follow }) : null;
   const strands = system.children || follower ? withAnchors(shaped, settings, system.children) : shaped;
-  const verticesPerStrand = (system.segments + 1) * HAIR_LIMITS.ringSides;
+  const verticesPerStrand = hairVerticesPerStrand(system);
+  const buildMesh = system.cards ? buildHairCards : buildHairMesh;
   let staticMesh = null;
   return {
     node,
-    report: () => ({ node: system.node, type: 'hair', surface: system.surface, strands: strands.count, segments: system.segments, verticesPerStrand }),
+    report: () => ({ node: system.node, type: 'hair', surface: system.surface, strands: strands.count, segments: system.cards?.segments ?? system.segments, verticesPerStrand, ...(system.cards && { cards: true }) }),
     // Without sway a strand never moves, so one build serves every time.
     build: time => {
-      if (follower) return buildHairMesh(follower(strands, time), settings, time);
-      if (settings.sway || settings.fields.some(field => field.type === 'turbulence')) return buildHairMesh(strands, settings, time);
-      staticMesh ??= buildHairMesh(strands, settings, 0);
+      if (follower) return buildMesh(follower(strands, time), settings, time);
+      if (settings.sway || settings.fields.some(field => field.type === 'turbulence')) return buildMesh(strands, settings, time);
+      staticMesh ??= buildMesh(strands, settings, 0);
       return staticMesh;
     },
   };
@@ -965,7 +973,7 @@ export function bakeAgentParticles(particles, recipe, geometries, sea, follow) {
   let totalVertices = 0;
   const prepared = particles.systems.map((system, systemIndex) => {
     const node = nodes.get(system.node);
-    const verticesPerItem = system.type === 'beam' || system.type === 'trail' ? (system.segments + 1) * 2 : system.type === 'sparks' ? SPARK_VERTICES : system.type === 'hair' ? (system.segments + 1) * HAIR_LIMITS.ringSides : Math.max(...templateNodeIds(system).map(nodeId => templateOf(system, nodes.get(nodeId), recipe, geometries).positions.length / 3));
+    const verticesPerItem = system.type === 'beam' || system.type === 'trail' ? (system.segments + 1) * 2 : system.type === 'sparks' ? SPARK_VERTICES : system.type === 'hair' ? hairVerticesPerStrand(system) : Math.max(...templateNodeIds(system).map(nodeId => templateOf(system, nodes.get(nodeId), recipe, geometries).positions.length / 3));
     const itemCount = (system.count ?? 1) * (1 + (system.children?.count ?? 0));
     totalVertices += verticesPerItem * itemCount;
     checkVertexBudget(verticesPerItem, itemCount, totalVertices, system.node, recipe);

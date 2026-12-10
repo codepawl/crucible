@@ -40,7 +40,7 @@ test('STUDIO_IMPORT_ACCEPT matches studio-import.js', () => {
   assert.equal(STUDIO_IMPORT_ACCEPT, IMPORT_MODULE_ACCEPT);
 });
 
-test('buildGeneratorAddMenuGroups wires all 6 generator groups and handles errors', async () => {
+test('buildGeneratorAddMenuGroups wires all 8 generator groups (including cloud, explosion, grass, water) and handles errors', async () => {
   const scene = createAgentScene(createTestRecipe());
   let appliedOps = null;
   let selectedTab = null;
@@ -63,12 +63,22 @@ test('buildGeneratorAddMenuGroups wires all 6 generator groups and handles error
 
   assert.equal(groups.length, 1);
   assert.equal(groups[0].title, 'Generators');
-  assert.deepEqual(groups[0].entries.map(entry => entry.section), ['Curve', 'Terrain', 'Tree', 'SDF', 'Floor Plan', 'Instances']);
+  assert.deepEqual(
+    groups[0].entries.map(entry => entry.section),
+    ['Curve', 'Terrain', 'Tree', 'SDF', 'Floor Plan', 'Instances', 'Nature', 'Nature', 'FX & Cloud', 'FX & Cloud'],
+  );
   await groups[0].entries[0].choose();
   assert.equal(hidden, true);
   assert.equal(selectedTab, 'node');
   assert.ok(appliedOps.some(op => op.type === 'add-geometry'));
   assert.equal(messages[0], 'Added Bezier curve');
+
+  for (const label of ['Grass field', 'Water surface', 'Cloud', 'Explosion']) {
+    const entry = groups[0].entries.find(candidate => candidate.label === label);
+    assert.ok(entry, `Expected generator menu entry for ${label}`);
+    await entry.choose();
+  }
+  assert.ok(appliedOps.some(op => op.type === 'add-explosion'));
 
   const failingGroups = buildGeneratorAddMenuGroups({
     loadAgentSceneModules: async () => { throw new Error('module load failed'); },
@@ -385,7 +395,7 @@ test('exportStudioImage and exportStudioModel cover raster, pathtraced, float, t
     options: { renderMode: 'raster', imageFormat: 'png' },
   });
 
-  await exportStudioImage({ ...common, options: { renderMode: 'pathtraced', samples: 1, oidnDenoise: false } });
+  await exportStudioImage({ ...common, options: { renderMode: 'pathtraced', pathTracerBackend: 'cpu', samples: 1, oidnDenoise: false } });
   assert.equal(downloads.at(-1).fileName, 'demo-pathtraced.png');
 
   await exportStudioImage({
@@ -397,8 +407,18 @@ test('exportStudioImage and exportStudioModel cover raster, pathtraced, float, t
   await exportStudioImage({ ...common, options: { imageFormat: 'png16' } });
   assert.equal(downloads.at(-1).fileName, 'demo.png');
 
-  await exportStudioImage({ ...common, options: { imageFormat: 'exr' } });
+  const renderedPasses = [];
+  fakeRenderer.passSupport = { framebuffer: {} };
+  await exportStudioImage({
+    ...common,
+    options: {
+      imageFormat: 'exr',
+      exrPasses: ['normal', 'depth'],
+      renderExrPass: passName => renderedPasses.push(passName),
+    },
+  });
   assert.equal(downloads.at(-1).fileName, 'demo.exr');
+  assert.deepEqual(renderedPasses, ['normal', 'depth']);
 
   await exportStudioImage({ ...common, options: { imageFormat: 'turntable', turntableFrames: 2, turntableAngle: 180 } });
   assert.equal(downloads.at(-1).fileName, 'demo-turntable.json');
@@ -653,7 +673,7 @@ test('createStudio end-to-end wires generators, PBR panel, Edit Mode R/S, timeli
   // Add menu renders grouped Generators submenu headers and adds procedural terrain
   assert.deepEqual(
     root.querySelectorAll('#crucible-studio-pop-add .crucible-studio-menu-group-title').map(element => element.textContent),
-    ['Curve', 'Terrain', 'Tree', 'SDF', 'Floor Plan', 'Instances'],
+    ['Curve', 'Terrain', 'Tree', 'SDF', 'Floor Plan', 'Instances', 'Nature', 'FX & Cloud'],
   );
   const terrainButton = root.querySelectorAll('#crucible-studio-pop-add button').find(button => button.textContent === 'Terrain');
   assert.ok(terrainButton);

@@ -92,7 +92,7 @@ export function addChildren(strands, controls, children) {
   const total = strands.count * stride;
   const grown = {
     count: total,
-    roots: new Float64Array(total * 3), directions: new Float64Array(total * 3), anchors: new Float64Array(total * 3),
+    roots: new Float64Array(total * 3), surfaceNormals: new Float64Array(total * 3), directions: new Float64Array(total * 3), anchors: new Float64Array(total * 3),
     lengths: new Float64Array(total), phases: new Float64Array(total),
     faces: new Uint32Array(total), barycentrics: new Float64Array(total * 3),
     controls: new Array(total),
@@ -104,6 +104,7 @@ export function addChildren(strands, controls, children) {
       grown.controls[slot] = child ? child.points : controls[guide];
       grown.roots.set(grown.controls[slot][0], slot * 3);
       grown.directions.set(strands.directions.subarray(guide * 3, guide * 3 + 3), slot * 3);
+      grown.surfaceNormals.set(strands.surfaceNormals.subarray(guide * 3, guide * 3 + 3), slot * 3);
       grown.anchors.set(strands.roots.subarray(guide * 3, guide * 3 + 3), slot * 3);
       grown.barycentrics.set(strands.barycentrics.subarray(guide * 3, guide * 3 + 3), slot * 3);
       grown.lengths[slot] = strands.lengths[guide] * (child ? child.lengthScale : 1);
