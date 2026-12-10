@@ -1,0 +1,2 @@
+- scene:agent-scene+lazy: slot and face set selection and similar edges and vertices load with the lazy mesh module, so agents stop listing indices to reach the same elements
+- goal:agent-scene: the core adds 13 B gzip for the rule dispatch and three words in one capabilities line; the rules and their notes load lazily
