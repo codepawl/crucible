@@ -8,7 +8,7 @@ import { WEIGHT_FALLOFF_TYPES } from './mesh-weight-modifiers.js';
 import { bakePaintMap, readPaintSettings } from './paint-map.js';
 import { hexToLinearRgb } from './studio-controller.js';
 import { planOwnMesh } from './studio-own-mesh.js';
-import { attachViewportPaint, createViewportPaint, describeStoredBrush } from './studio-paint-strokes.js';
+import { attachViewportPaint, createViewportPaint, paintStrokesOf } from './studio-paint-strokes.js';
 import { registerStudioStyle } from './studio-registry.js';
 
 const PAINT_STYLE_ID = 'crucible-studio-paint-styles';
@@ -445,9 +445,21 @@ export function createPaintModePanel({ documentReference, controller, announce =
   let isDrawingTexture = false;
   let activeTextureStrokePoints = [];
   let detachViewport = null;
+  // The toast that says a stroke was saved belongs to that stroke: undo or redo changes the count, and sync then clears it.
+  let strokeToast = null;
+  function announceStroke(message, savedStrokeNodeId) {
+    announce(message);
+    strokeToast = savedStrokeNodeId ? { nodeId: savedStrokeNodeId, count: paintStrokesOf(controller.exportRecipe(), savedStrokeNodeId).length } : null;
+  }
+  function clearStaleStrokeToast() {
+    if (!strokeToast) return;
+    if (paintStrokesOf(controller.exportRecipe(), strokeToast.nodeId).length === strokeToast.count) return;
+    announce('');
+    strokeToast = null;
+  }
   const viewportPaint = createViewportPaint({
     controller,
-    announce,
+    announce: announceStroke,
     getBrush: () => state,
     isEnabled: () => state.mode === 'texture' && state.textureTool === 'brush' && state.textureChannel === 'color' && currentTarget !== null && !element.closest?.('[hidden]'),
   });
@@ -923,10 +935,11 @@ export function createPaintModePanel({ documentReference, controller, announce =
     }),
   );
 
-  const storedBrushNote = createElement(documentReference, 'div', { className: 'crucible-studio-paint-stats', dataset: { paintStored: 'brush' } });
+  // The radius and strength readouts above show exactly what a stroke stores; the falloff sets its hardness.
+  const storedBrushNote = createElement(documentReference, 'div', { className: 'crucible-studio-paint-label', dataset: { paintStored: 'brush' } });
   function showStoredBrush() {
     storedBrushNote.textContent = state.textureChannel === 'color'
-      ? `Drag on the object to paint. ${describeStoredBrush(state)}`
+      ? 'Drag on the object to paint a stroke into its material.'
       : 'Dragging on the object paints Base Color. Switch the channel to Base Color to paint it.';
   }
 
@@ -1093,6 +1106,7 @@ export function createPaintModePanel({ documentReference, controller, announce =
       throw new RangeError(`Unknown paint mode "${String(nextMode)}".`);
     }
     state.mode = nextMode;
+    viewportPaint.cancel();
     for (const [id, button] of modeButtons) {
       button.setAttribute('aria-selected', id === nextMode ? 'true' : 'false');
     }
@@ -1119,6 +1133,7 @@ export function createPaintModePanel({ documentReference, controller, announce =
   }
 
   function sync() {
+    clearStaleStrokeToast();
     const nodeId = controller.selectedNodeId;
     const recipe = controller.exportRecipe();
     const node = nodeId ? recipe.nodes.find(candidate => candidate.id === nodeId) : null;

@@ -4,6 +4,7 @@
 // with the object.
 import { mat4 } from 'gl-matrix';
 import { PAINT_LIMITS } from './paint-map.js';
+import { ownsPart } from './studio-controller.js';
 import { rayTriangleDistance, transformPoint } from './studio-sculpt-mode.js';
 
 export const PAINT_PATTERN_RESOLUTION = 512;
@@ -30,12 +31,6 @@ export function strokeFromBrush(points, { radius, strength, falloff, color }) {
     hardness: hardnessOfFalloff(falloff),
     color,
   };
-}
-
-/** What the panel shows as the brush that will be stored. */
-export function describeStoredBrush(brush) {
-  const stroke = strokeFromBrush([[0, 0, 0]], brush);
-  return `Stores radius ${stroke.radius}, strength ${Math.round(stroke.strength * 100)}%, hardness ${stroke.hardness}`;
 }
 
 function paintLayer(base, strokes) {
@@ -78,11 +73,17 @@ function nextPattern(material, stroke) {
   const existing = material.pattern;
   const previous = existing ? strokesOf(existing.graph.color) : null;
   if (previous) return { pattern: { ...existing, graph: { ...existing.graph, color: paintLayer(existing.graph.color.layer.base, [...previous, stroke]) } } };
-  const base = existing?.graph?.color ?? material.color;
-  const graph = { ...(existing?.graph ?? {}), color: paintLayer(base, [stroke]) };
+  const existingColor = existing?.graph?.color;
+  const graph = { ...(existing?.graph ?? {}), color: paintLayer(existingColor ?? material.color, [stroke]) };
   const pattern = { ...(existing ?? { type: 'graph', resolution: PAINT_PATTERN_RESOLUTION }), mapping: 'uv', graph };
-  // The pattern brings its own colour, so the material tint steps aside and unpainted areas keep their look.
-  return { pattern, color: existing ? material.color : [1, 1, 1] };
+  // The layer's base is the colour the object showed (the pattern's own colour, or else the material tint), so the tint
+  // steps aside either way: kept, it would multiply the base and the picked colour a second time.
+  return { pattern, color: [1, 1, 1] };
+}
+
+function tintsPatternColor(material) {
+  const tint = material.color ?? [1, 1, 1];
+  return Boolean(material.pattern?.graph?.color) && tint.some(channel => channel !== 1);
 }
 
 function uniqueMaterialId(recipe, baseId) {
@@ -107,6 +108,9 @@ export function planPaintStroke(recipe, nodeId, stroke, { hasUvs }) {
   const strokeCount = (material.pattern ? strokesOf(material.pattern.graph.color) : null)?.length ?? 0;
   if (strokeCount >= PAINT_LIMITS.maxStrokes) {
     return refusal(`This object holds ${PAINT_LIMITS.maxStrokes} paint strokes, the most one paint node takes, so this stroke was not added. Undo a stroke to make room.`);
+  }
+  if (strokeCount === 0 && tintsPatternColor(material)) {
+    return refusal('This material multiplies its pattern colour by a tint, which a stroke cannot keep unchanged. Set the material colour to white, then paint again.');
   }
   const change = nextPattern(material, stroke);
   const sharers = recipe.nodes.filter(candidate => candidate.material === material.id);
@@ -162,7 +166,7 @@ export function createViewportPaint({ controller, getBrush, isEnabled, announce 
 
   function hitOf(pixelX, pixelY) {
     const nodeId = controller.selectedNodeId;
-    const part = controller.scene?.parts?.find(candidate => candidate.name === nodeId);
+    const part = paintablePart(controller.scene?.parts ?? [], nodeId);
     if (!part?.geometry?.positions) return null;
     const ray = localRayOf(controller, (mat4.invert(mat4.create(), part.matrix) ?? mat4.create()), pixelX, pixelY);
     const point = ray ? surfacePoint(ray, part.geometry) : null;
@@ -171,6 +175,11 @@ export function createViewportPaint({ controller, getBrush, isEnabled, announce 
 
   function begin(pixelX, pixelY) {
     if (!isEnabled()) return false;
+    const unpaintable = whyUnpaintable(controller.scene?.parts ?? [], controller.selectedNodeId);
+    if (unpaintable) {
+      announce(unpaintable);
+      return false;
+    }
     const hit = hitOf(pixelX, pixelY);
     if (!hit) return false;
     drag = { nodeId: hit.nodeId, hasUvs: Boolean(hit.part.geometry.uvs), points: [], spacing: 1 };
@@ -188,6 +197,7 @@ export function createViewportPaint({ controller, getBrush, isEnabled, announce 
     if (!drag) return null;
     const finished = drag;
     drag = null;
+    if (!isEnabled()) return null;
     const plan = planPaintStroke(controller.exportRecipe(), finished.nodeId, strokeFromBrush(finished.points, getBrush()), { hasUvs: finished.hasUvs });
     if (!plan.ok) {
       announce(plan.message);
@@ -200,11 +210,41 @@ export function createViewportPaint({ controller, getBrush, isEnabled, announce 
       announce(`This stroke was not added: ${error.message}`);
       return { ok: false, message: error.message };
     }
-    announce(`Painted stroke ${plan.strokeCount} of ${PAINT_LIMITS.maxStrokes}`);
+    announce(`Painted stroke ${plan.strokeCount} of ${PAINT_LIMITS.maxStrokes}`, finished.nodeId);
     return plan;
   }
 
-  return { begin, move, end, cancel: () => { drag = null; }, get dragging() { return drag !== null; } };
+  // Nothing is committed and the pointer capture goes back to the viewport.
+  function cancel() {
+    const release = drag?.release;
+    drag = null;
+    release?.();
+  }
+
+  function onRelease(release) {
+    if (drag) drag.release = release;
+  }
+
+  return { begin, move, end, cancel, onRelease, get dragging() { return drag !== null; } };
+}
+
+// The part a stroke is saved for: one whole mesh named for the node. The ray and the stored points use that part's own mesh,
+// the same one the paint map is baked from; a part the renderer deforms or splits would not show the stroke where it was dragged.
+function ownedParts(parts, nodeId) {
+  return parts.filter(part => ownsPart(new Set([nodeId]), part));
+}
+
+function whyUnpaintable(parts, nodeId) {
+  const owned = ownedParts(parts, nodeId);
+  if (owned.length === 0) return null;
+  const [part] = owned;
+  if (owned.length > 1 || part.name !== nodeId || part.materialSlot !== undefined) return 'This object draws as several parts, so a stroke cannot tell which one to paint. Paint an object with one mesh and one material.';
+  if (part.skin || part.morph) return 'This object is deformed by a skin or shape keys, so a stroke dragged on the posed mesh would land elsewhere. Paint it before it is rigged.';
+  return null;
+}
+
+function paintablePart(parts, nodeId) {
+  return whyUnpaintable(parts, nodeId) ? null : ownedParts(parts, nodeId)[0];
 }
 
 /** Listens on the viewport for left drags and hands them to `paint`; a drag that misses the object is left to the viewport. */
@@ -221,6 +261,15 @@ export function attachViewportPaint({ viewport, paint, onChange = () => {} }) {
     if ((event.button ?? 0) !== 0 || event.altKey || event.ctrlKey || event.metaKey || !paint.begin(...local(event))) return;
     claim(event);
     viewport.setPointerCapture?.(event.pointerId);
+    paint.onRelease(() => viewport.releasePointerCapture?.(event.pointerId));
+  };
+  const cancelDrag = () => {
+    if (!paint.dragging) return;
+    paint.cancel();
+    onChange();
+  };
+  const onKeyDown = event => {
+    if (event.key === 'Escape') cancelDrag();
   };
   const onMove = event => {
     if (!paint.dragging) return;
@@ -239,7 +288,16 @@ export function attachViewportPaint({ viewport, paint, onChange = () => {} }) {
   viewport.addEventListener('pointermove', onMove, true);
   viewport.addEventListener('pointerup', onUp, true);
   viewport.addEventListener('pointercancel', onUp, true);
+  viewport.addEventListener('lostpointercapture', cancelDrag, true);
+  const candidateView = viewport.ownerDocument?.defaultView;
+  const view = typeof candidateView?.addEventListener === 'function' ? candidateView : null;
+  view?.addEventListener('keydown', onKeyDown, true);
+  view?.addEventListener('blur', cancelDrag);
   return () => {
+    cancelDrag();
+    viewport.removeEventListener('lostpointercapture', cancelDrag, true);
+    view?.removeEventListener('keydown', onKeyDown, true);
+    view?.removeEventListener('blur', cancelDrag);
     viewport.removeEventListener('pointerdown', onDown, true);
     viewport.removeEventListener('pointermove', onMove, true);
     viewport.removeEventListener('pointerup', onUp, true);
