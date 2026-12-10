@@ -1,5 +1,7 @@
 import { meshBounds, tagCounts } from './mesh-data.js';
 import { lintMeshGeometry } from './mesh-lint-geometry.js';
+import { setProblemSelector } from './mesh-select-problems.js';
+import { selectProblemMask } from './mesh-select-problems-run.js';
 import { faceNormals } from './mesh-normals.js';
 import { cornerFaces, edgeCornerTable, faceParts } from './mesh-topology.js';
 
@@ -9,8 +11,8 @@ const FOLDED_NORMAL_DOT = -0.99;
 
 // Every problem names the operation that usually fixes it, so an agent can act without another lookup.
 export const MESH_PROBLEMS = Object.freeze({
-  'non-manifold-edge': { severity: 'error', fix: 'Delete the extra faces or split the edge; booleans and solidify need two faces per edge.' },
-  'inconsistent-winding': { severity: 'error', fix: 'Run flip_normals with select { faces: sample }: sample lists faces (not edges) that wind against their neighbours, at most 8 of them, so lint again after flipping until it comes back clean.' },
+  'non-manifold-edge': { severity: 'error', fix: 'Delete the extra faces (select { "problem": "non-manifold-edge" } picks every face on those edges) or split the edge; booleans and solidify need two faces per edge.' },
+  'inconsistent-winding': { severity: 'error', fix: 'Run flip_normals with select { "problem": "inconsistent-winding" } to flip every face that winds against its neighbours (sample lists only 8 of them), then inspect again.' },
   'inverted-part': { severity: 'error', fix: 'Run flip_normals on the part; its normals point inward.' },
   'degenerate-face': { severity: 'error', fix: 'Run merge_by_distance, or dissolve_faces on the zero-area faces.' },
   'loose-vertex': { severity: 'warning', fix: 'Run delete_loose to remove them; loose vertices do not render and confuse bounds.' },
@@ -157,6 +159,7 @@ function addQualityProblem(problems, kind, element) {
   }
   problem.count++;
   if (problem.sample.length < SAMPLE_LIMIT) problem.sample.push(element);
+  if (problems.collect) (problem.elements ??= []).push(element);
 }
 
 function addProblem(problems, kind, element) {
@@ -167,6 +170,7 @@ function addProblem(problems, kind, element) {
   }
   problem.count++;
   if (problem.sample.length < SAMPLE_LIMIT) problem.sample.push(element);
+  if (problems.collect) (problem.elements ??= []).push(element);
 }
 
 // An edge shared by two consistently wound faces whose normals point opposite ways is a fold: the surface doubles back.
@@ -300,9 +304,11 @@ function facesWoundAgainstNeighbours(mesh, table, facesOfCorners, facePart, part
  * Returns { ok, counts, parts, tags, bounds, problems }, where each problem has kind, severity, count, a sample of
  * element indices (faces, edges or vertices by kind; for inconsistent-winding the faces to flip) and a suggested fix. ok is false when any error is present.
  * `topology: false` leaves out valence, quadQuality and topologyScore, for callers that read only the problems.
+ * `collect: true` adds every element of a problem as `elements` (and all faces to flip as `flipFaces`), for selecting by problem.
  */
-export function lintMesh(mesh, { geometry = false, topology: withTopology = true } = {}) {
+export function lintMesh(mesh, { geometry = false, topology: withTopology = true, collect = false } = {}) {
   const problems = new Map();
+  problems.collect = collect;
   const table = edgeCornerTable(mesh);
   const facesOfCorners = cornerFaces(mesh);
   const { facePart, partCount } = faceParts(mesh, table, facesOfCorners);
@@ -328,6 +334,7 @@ export function lintMesh(mesh, { geometry = false, topology: withTopology = true
   if (woundEdges.length) {
     const facesToFlip = facesWoundAgainstNeighbours(mesh, table, facesOfCorners, facePart, partWindingBroken);
     problems.get('inconsistent-winding').sample = facesToFlip.slice(0, SAMPLE_LIMIT);
+    if (collect) problems.get('inconsistent-winding').flipFaces = facesToFlip;
   }
   const bounds = meshBounds(mesh);
   const diagonal = Math.hypot(...bounds.max.map((value, axis) => value - bounds.min[axis]));
@@ -392,3 +399,5 @@ function computeTopologyScore(mesh, ok, { valence, quadQuality }) {
   const shapeHealth = (angleHealth + warpHealth) / 2;
   return roundMetric(0.5 * quadShare + 0.25 * regularShare + 0.25 * shapeHealth);
 }
+
+setProblemSelector((mesh, code, spec, kind) => selectProblemMask(mesh, code, spec, kind, lintMesh));

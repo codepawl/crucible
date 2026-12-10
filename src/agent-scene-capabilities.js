@@ -3,6 +3,7 @@ import { VIEW_TRANSFORM_NAMES, LOOK_NAMES } from './view-transform-names.js';
 import { BUNDLED_ENVIRONMENT_NAMES, BUNDLED_CUBE_LOOK_NAMES } from './look-catalog.js';
 import { MAX_POINT_LIGHTS, MAX_SPOT_LIGHTS, MAX_AREA_LIGHTS } from './light-limits.js';
 import { BVH_LIMITS } from './bvh-limits.js';
+import { PROBLEM_SELECTION_NOTES } from './mesh-select-problems.js';
 import {
   MESH_EDIT_OPERATIONS, MAX_MESH_EDITS, MAX_SELECTED_ELEMENTS, STACK_OPERATIONS, MAX_STACK_NODES,
   FIELD_OPERATOR_NAMES, FIELD_ATTRIBUTES, MAX_FIELD_NODES, MAX_FIELD_DEPTH, MAX_FIELD_ELEMENTS, INSTANCE_SOURCES, MAX_INSTANCE_CANDIDATES,
@@ -253,7 +254,7 @@ export const MESH_UV_NOTES = Object.freeze({
 });
 
 // What an edit can select. Details stay here so the tool schemas stay small.
-export const MESH_SELECTION_NOTES = `translate and transform_selection take one of select (a face rule, default every face), verts (a vertex rule such as {"vertices":[0,5]}, {"all":true} or {"inside":{min,max}}) or edges (an edge rule): the selected vertices, or both ends of the selected edges, move once each in the mesh's local space, with the same falloff. Every edge rule also takes {"edges":[[a,b],...]}: an edge named by the two vertices it joins (either order, boundary edges too). Pairs are stable where edge numbers are not. Vertex indices, in verts and in pairs, are those of the mesh just before that edit: after earlier edits, before the modifier stack. An earlier edit that adds or removes vertices (subdivide, merge_by_distance, dissolve, delete) changes the count and can renumber them, and a wrong but valid index moves another corner: after a subdivide of a box, 0 to 7 are still the corners but 8 and up are new midpoints. Out-of-range indices throw with the vertex count. A vertex or pair named twice counts once. At most ${MAX_SELECTED_ELEMENTS} vertices or pairs per selection.`;
+export const MESH_SELECTION_NOTES = `translate and transform_selection take one of select (a face rule, default every face), verts (a vertex rule such as {"vertices":[0,5]}, {"all":true} or {"inside":{min,max}}) or edges (an edge rule): the selected vertices, or both ends of the selected edges, move once each in the mesh's local space, with the same falloff. Every edge rule also takes {"edges":[[a,b],...]}: an edge named by the two vertices it joins (either order, boundary edges too). Pairs are stable where edge numbers are not. Vertex indices, in verts and in pairs, are those of the mesh just before that edit: after earlier edits, before the modifier stack. An earlier edit that adds or removes vertices (subdivide, merge_by_distance, dissolve, delete) changes the count and can renumber them, and a wrong but valid index moves another corner: after a subdivide of a box, 0 to 7 are still the corners but 8 and up are new midpoints. Out-of-range indices throw with the vertex count. A vertex or pair named twice counts once. At most ${MAX_SELECTED_ELEMENTS} vertices or pairs per selection. ${PROBLEM_SELECTION_NOTES}`;
 
 // Shape keys on a recipe mesh. Details stay here so the tool schemas stay small.
 export const MESH_SHAPE_KEY_NOTES = Object.freeze({

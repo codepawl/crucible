@@ -2,6 +2,9 @@ import { TAG_PREFIX, meshTags } from './mesh-data.js';
 import { fieldFaceMask } from './mesh-fields.js';
 import { faceNormals, faceCentroids } from './mesh-normals.js';
 import { cornerFaces, edgeCornerTable } from './mesh-topology.js';
+import { selectByProblem } from './mesh-select-problems.js';
+
+export { selectByProblem };
 
 // Semantic face selection for agents. A rule is plain JSON; the result is a Uint8Array mask with one byte per face.
 //
@@ -16,10 +19,11 @@ import { cornerFaces, edgeCornerTable } from './mesh-topology.js';
 //   { "boundary": rule }                             faces of the selection that touch an unselected face or an open edge
 //   { "sharp_edges": { "angle": 30 } }               faces bordering edges bent past angle degrees or marked sharp
 //   { "similar": { "from": rule, "by": "normal" } }  faces similar to the seed selection by normal, area, sides or tag
+//   { "problem": "non-manifold-edge" }                every face of a problem mesh_inspect reports (mesh-select-problems.js)
 
 export const MAX_RULE_DEPTH = 16;
 const MAX_RULE_NODES = 256;
-const RULE_KEYS = ['all', 'tag', 'normal', 'inside', 'faces', 'and', 'or', 'not', 'grow', 'boundary', 'field', 'sharp_edges', 'similar'];
+const RULE_KEYS = ['all', 'tag', 'normal', 'inside', 'faces', 'and', 'or', 'not', 'grow', 'boundary', 'field', 'sharp_edges', 'similar', 'problem'];
 
 function ruleError(message) {
   return new TypeError(`Selection rule: ${message}`);
@@ -244,6 +248,8 @@ export function selectFaces(mesh, rule) {
         }
         return mask;
       }
+      case 'problem':
+        return selectByProblem(mesh, node, 'faces');
       case 'similar': {
         if (keys.length !== 1 || !node.similar || typeof node.similar !== 'object' || Array.isArray(node.similar)) {
           throw ruleError('"similar" needs { from, by, threshold? }.');
