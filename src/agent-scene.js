@@ -2839,7 +2839,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
           continue;
         }
         if (operation.type === 'operator') {
-          agentSceneModule('operators').runOperator(candidate, operation, { removedMaterials });
+          agentSceneModule('operators').runOperator(candidate, operation, { removedMaterials, sourceGeometry });
           continue;
         }
         if (operation.type === 'apply-transform' || operation.type === 'set-origin' || operation.type === 'set-dimensions') {
