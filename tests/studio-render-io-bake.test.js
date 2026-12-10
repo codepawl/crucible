@@ -205,7 +205,7 @@ test('createExportPanel manages Raster/Path Traced toggle, OIDN, Samples, all im
 
   assert.equal(EXPORT_RENDER_MODES.length, 2);
   assert.deepEqual(IMAGE_EXPORT_FORMATS.map(format => format.id), ['png8', 'png16', 'exr', 'mp4', 'turntable']);
-  assert.deepEqual(MODEL_EXPORT_FORMATS.map(format => format.id), ['glb', 'obj', 'stl']);
+  assert.deepEqual(MODEL_EXPORT_FORMATS.map(format => format.id), ['glb', 'obj', 'stl', 'ply']);
 
   const groups = panel.element.querySelectorAll('.crucible-studio-export-group');
   assert.equal(groups.length, 3);
@@ -219,6 +219,8 @@ test('createExportPanel manages Raster/Path Traced toggle, OIDN, Samples, all im
     oidnDenoise: true,
     imageFormat: 'png8',
     modelFormat: 'glb',
+    modelUnit: 'm',
+    modelUp: 'y',
     turntableFrames: 24,
     turntableAngle: 360,
     videoFps: 30,
@@ -592,7 +594,7 @@ test('captureFloatOutput exports PNG 16-bit and Multi-layer EXR via lazy float-o
 });
 
 test('captureTurntableOutput, captureVideoOutput and exportMeshOutput run end-to-end and restore scene state', async () => {
-  assert.deepEqual(MESH_EXPORT_FORMATS, ['obj', 'stl']);
+  assert.deepEqual(MESH_EXPORT_FORMATS, ['obj', 'stl', 'ply']);
   const canvas = { style: { width: '320px', height: '180px' } };
   const renderer = { pixelRatio: 1, resize() {} };
 

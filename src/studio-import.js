@@ -5,17 +5,19 @@ import { imageLimitProblem, readImageDimensions } from './image-header.js';
 import { TEXTURE_MAP_FIELD_BY_ROLE, TEXTURE_MAP_FIELDS } from './texture-set-fields.js';
 import { classifyTextureMapName } from './texture-set-names.js';
 import { TEXTURE_SEQUENCE_LIMITS } from './texture-sequence-limits.js';
+import { DEFAULT_MESH_IMPORT_UNIT, DEFAULT_MESH_IMPORT_UP, detectMeshFormat, measureMeshParts, meshFileToGlb, plyHasFaces, readMeshFile } from './studio-mesh-files.js';
 
-// Brings files from disk into the scene: a GLB placed at the origin, a Gaussian splat (.ply or .spz), a Radiance .hdr sky,
+// Brings files from disk into the scene: a GLB placed at the origin (an OBJ, STL or PLY with faces becomes one after the person picks
+// its unit and up axis), a Gaussian splat (.ply or .spz), a Radiance .hdr sky,
 // a .cube 3D look LUT, or a PNG, JPEG or WebP texture map (assigned to an explicit PBR slot or auto-detected from its file
 // name suffix). The kind comes from the bytes, never the extension. Everything that can be refused is refused before the host
 // stores the file, and the scene changes in one batch, so a refusal leaves the recipe, the undo stack and the pool as they were.
 // This module loads on the first import, so a Studio nobody imports into never downloads it.
 
-export const STUDIO_IMPORT_ACCEPT = '.glb,.hdr,.cube,.ply,.spz,.png,.jpg,.jpeg,.webp';
+export const STUDIO_IMPORT_ACCEPT = '.glb,.obj,.stl,.hdr,.cube,.ply,.spz,.png,.jpg,.jpeg,.webp';
 export const IMPORT_PBR_MAP_SLOTS = TEXTURE_MAP_FIELDS;
 
-const IMPORT_FORMATS = 'a .glb model, a Radiance .hdr sky, or a .png, .jpg or .webp image, plus .ply/.spz Gaussian splats or a .cube 3D LUT';
+const IMPORT_FORMATS = 'a .glb, .obj, .stl or .ply model, a Radiance .hdr sky, or a .png, .jpg or .webp image, plus .ply/.spz Gaussian splats or a .cube 3D LUT';
 const GLB_MAGIC = [0x67, 0x6c, 0x54, 0x46];
 const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47];
 const GZIP_MAGIC = [0x1f, 0x8b];
@@ -82,6 +84,9 @@ function detectKind(bytes) {
     }
     return { kind: 'image', extension: isWebp(bytes) ? 'webp' : 'jpg' };
   }
+  if (plyHasFaces(bytes)) {
+    return { kind: 'asset', extension: 'glb', meshFormat: 'ply' };
+  }
   if (isPlySplat(bytes)) {
     return { kind: 'splat', extension: 'ply' };
   }
@@ -90,6 +95,10 @@ function detectKind(bytes) {
   }
   if (isCubeLut(bytes)) {
     return { kind: 'look', extension: 'cube' };
+  }
+  const meshFormat = detectMeshFormat(bytes);
+  if (meshFormat) {
+    return { kind: 'asset', extension: 'glb', meshFormat };
   }
   return null;
 }
@@ -410,6 +419,26 @@ async function stageOrRefuse(catalog, { kind, id, bytes, fileName, extension, lo
   }
 }
 
+// A mesh file as the bytes of a GLB in meters with Y up, which then goes down the GLB path. The library reader runs once on the defaults
+// first, so a malformed or too large file is refused with its own error before any question is asked. Null when the person cancels.
+async function meshFileAsGlbBytes({ bytes, fileName, format, chooseMeshOptions, lengthUnit }) {
+  const name = baseName(fileName) || 'mesh';
+  const defaults = { unit: DEFAULT_MESH_IMPORT_UNIT, up: DEFAULT_MESH_IMPORT_UP };
+  let initial;
+  try {
+    initial = measureMeshParts(readMeshFile(bytes, { format, name, ...defaults }));
+  } catch (error) {
+    throw refusal(`${fileName} could not be read as a ${format.toUpperCase()} mesh: ${error.message}`);
+  }
+  const choice = chooseMeshOptions ? await chooseMeshOptions({ fileName, format, bytes, name, lengthUnit, initial }) : defaults;
+  if (!choice) return null;
+  try {
+    return { glb: meshFileToGlb(bytes, { format, name, ...choice }), choice };
+  } catch (error) {
+    throw refusal(`${fileName} could not be read as a ${format.toUpperCase()} mesh: ${error.message}`);
+  }
+}
+
 function hintedSizeKind(fileName) {
   if (/\.hdr$/i.test(fileName)) return 'environment';
   if (/\.cube$/i.test(fileName)) return 'look';
@@ -430,6 +459,7 @@ export async function importFile(file, {
   onSplatImported,
   loadGaussianSplats = defaultLoadGaussianSplats,
   loadViewTransform = () => import('./view-transform.js'),
+  chooseMeshOptions,
 }) {
   if (!catalog.canStore || !globalThis.crypto?.subtle) {
     throw refusal(NO_STORE_MESSAGE);
@@ -442,12 +472,22 @@ export async function importFile(file, {
       throw refusal(problem);
     }
   }
-  const bytes = await readBytes(file);
+  let bytes = await readBytes(file);
   const detected = detectKind(bytes);
   if (!detected) {
     throw refusal(unknownTypeMessage(bytes, fileName));
   }
   const { kind, extension } = detected;
+  let meshChoice = null;
+  if (detected.meshFormat) {
+    const lengthUnit = controller.interactionSettings?.lengthUnit ?? 'm';
+    const converted = await meshFileAsGlbBytes({ bytes, fileName, format: detected.meshFormat, chooseMeshOptions, lengthUnit });
+    if (!converted) {
+      return `Import of ${fileName} cancelled`;
+    }
+    bytes = converted.glb;
+    meshChoice = converted.choice;
+  }
   const problem = sizeProblem(kind, fileName, bytes.byteLength);
   if (problem) {
     throw refusal(problem);
@@ -478,7 +518,7 @@ export async function importFile(file, {
   if (kind === 'splat' && typeof onSplatImported === 'function') {
     onSplatImported({ nodeId: plan.nodeId, id, fileName, extension, data: staged.decodedSplat });
   }
-  return plan.message;
+  return meshChoice ? `${plan.message}, read as ${meshChoice.unit} with ${meshChoice.up.toUpperCase()} up` : plan.message;
 }
 
 /**

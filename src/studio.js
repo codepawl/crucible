@@ -3643,7 +3643,7 @@ export function createStudio(container, {
 
   const importFilesIntoScene = files => importStudioFiles({
     files, canImport, noStoreMessage: NO_STORE_MESSAGE, catalog, controller, prepareRecipe,
-    getRenderer: () => renderer, announce, announceWarning, announceError, statusDurationMs: STATUS_DEFAULT_MILLISECONDS,
+    getRenderer: () => renderer, announce, announceWarning, announceError, statusDurationMs: STATUS_DEFAULT_MILLISECONDS, dialogHost: root,
   });
 
   importButton?.addEventListener('click', () => importInput.click());
@@ -4680,6 +4680,7 @@ export function createStudio(container, {
   function syncExportFacts() {
     const scene = controller.scene;
     const output = sceneOutputOf({ output: scene.output });
+    exportPanel.followSceneUnit(preferences.lengthUnit);
     exportPanel.showFacts('image', [{ frame: [output.width, output.height] }, { text: `${output.width} × ${output.height}` }]);
     const sceneKey = currentSceneKey();
     if (exportFactsSceneKey === sceneKey) return;
@@ -4690,8 +4691,7 @@ export function createStudio(container, {
     }
     const partCount = scene.parts.length;
     const noParts = partCount === 0;
-    exportPanel.setBlocked('model', noParts);
-    exportPanel.setBlocked('pack', noParts);
+    for (const kindId of ['model', 'pack']) exportPanel.setBlocked(kindId, noParts);
     if (noParts) {
       const reason = [{ icon: 'warning', text: 'No parts to save' }];
       exportPanel.showFacts('model', reason);
