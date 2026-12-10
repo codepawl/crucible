@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { link, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -205,5 +205,20 @@ test('the input file is never an output, even with --force and through a link', 
       assert.match(refused.err, /is the input file.*pass another --out/);
     }
     assert.equal(await readFile(join(folder, 'box.obj'), 'utf8'), BOX_OBJ);
+  });
+});
+
+test('a hard link to the input is refused and an --out that collides with the material file is refused', async () => {
+  await withTempFolder(async folder => {
+    await writeFile(join(folder, 'box.obj'), BOX_OBJ);
+    await link(join(folder, 'box.obj'), join(folder, 'alias.obj'));
+    const linked = runConvert(['box.obj', '--to', 'obj', '--out', 'alias.obj', '--force'], folder);
+    assert.equal(linked.code, 1);
+    assert.match(linked.err, /is the input file.*pass another --out/);
+    assert.equal(await readFile(join(folder, 'box.obj'), 'utf8'), BOX_OBJ);
+    const collided = runConvert(['box.obj', '--to', 'obj', '--out', 'model.mtl', '--force'], folder);
+    assert.equal(collided.code, 1);
+    assert.match(collided.err, /both the mesh and its material file/);
+    assert.equal(existsSync(join(folder, 'model.mtl')), false);
   });
 });

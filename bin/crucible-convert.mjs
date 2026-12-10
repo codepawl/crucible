@@ -1,7 +1,7 @@
 // `crucible convert`: turns one OBJ, STL or PLY file into an OBJ, STL, PLY or GLB file in the unit and up axis you choose (docs/cli-agent.md).
 // Pure Node: it reads and writes with the library's own mesh readers and writers, so it needs no browser and no other package.
 import { existsSync } from 'node:fs';
-import { open, realpath, writeFile } from 'node:fs/promises';
+import { open, realpath, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -194,8 +194,18 @@ async function realPathOf(path) {
 // Every target is checked before the first write, so a refusal never leaves a half-written result.
 async function checkTargets(files, inputPath, force) {
   const inputReal = await realPathOf(inputPath);
+  // A hard link has another path but the same file behind it, so an existing target is also compared by identity.
+  const inputDetails = await stat(inputPath);
+  const targetsSeen = new Set();
   for (const file of files) {
-    if (await realPathOf(file.path) === inputReal) {
+    const targetReal = await realPathOf(file.path);
+    if (targetsSeen.has(targetReal)) {
+      throw new ConvertError(`--out: ${file.path} would hold both the mesh and its material file; pass an --out that ends in .obj.`);
+    }
+    targetsSeen.add(targetReal);
+    const targetDetails = await stat(file.path).catch(() => null);
+    const sameFile = targetDetails !== null && targetDetails.dev === inputDetails.dev && targetDetails.ino === inputDetails.ino;
+    if (targetReal === inputReal || sameFile) {
       throw new ConvertError(`--out: ${file.path} is the input file, and --force would overwrite it; pass another --out.`);
     }
   }
