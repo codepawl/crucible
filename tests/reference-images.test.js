@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
@@ -161,7 +162,10 @@ test('a path-traced render, a video and a web export carry no reference image an
   const small = { kind: 'image', width: 64, height: 64, renderer: { type: 'pathTracer', samples: 4, bounces: 1, seed: 1, backend: 'cpu', maxSeconds: 60 } };
   assert.deepEqual(await finalRenderBytes(withReference.sessionId, pathTraced, small), await finalRenderBytes(without.sessionId, pathTraced, small), 'a path-traced render never reads a reference image');
   const clip = { kind: 'video', width: 64, height: 64, fps: 2, duration: 1 };
-  assert.deepEqual(await finalRenderBytes(withReference.sessionId, {}, clip), await finalRenderBytes(without.sessionId, {}, clip), 'a video never draws a reference image');
+  // The video leg needs the encoder, which the unit runners do not install.
+  if (spawnSync('ffmpeg', ['-version'], { windowsHide: true }).status === 0) {
+    assert.deepEqual(await finalRenderBytes(withReference.sessionId, {}, clip), await finalRenderBytes(without.sessionId, {}, clip), 'a video never draws a reference image');
+  }
   const recipe = withoutReferenceImages(createAgentScene(sceneRecipe(reference)).exportRecipe());
   assert.equal('referenceImages' in recipe.environment, false);
   assert.equal(withoutReferenceImages(baseRecipe()).environment, undefined);
