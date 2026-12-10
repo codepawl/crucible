@@ -3,6 +3,8 @@
 import { mat4, vec3 } from 'gl-matrix';
 import { sceneOutputOf } from './scene-output.js';
 import { formatFileSize } from './studio-export.js';
+import { createMeasureTool } from './studio-measure-tool.js';
+import { createNoteTool } from './studio-note-tool.js';
 import { createMaterialPbrPanel } from './studio-material-slots.js';
 import {
   captureFloatOutput,
@@ -16,6 +18,23 @@ import { STUDIO_GENERATOR_GROUPS, buildGeneratorAddOperations } from './studio-t
 
 export const STUDIO_IMPORT_ACCEPT = '.glb,.hdr,.cube,.ply,.spz,.png,.jpg,.jpeg,.webp';
 export { STUDIO_GENERATOR_GROUPS, buildGeneratorAddOperations };
+
+/**
+ * The viewport tools that only mark the view and never edit the scene: Note (when a host can take it) and Measure. Turning one
+ * on turns the other off, since both own the left click. `options` are the Note tool's, which Measure shares.
+ */
+export function createViewportMarkTools(options) {
+  const { onActiveChange = () => {} } = options;
+  let noteTool = null;
+  let measureTool = null;
+  const showOnly = (active, other) => {
+    if (active.isActive()) other?.setActive(false);
+    onActiveChange();
+  };
+  noteTool = createNoteTool({ ...options, onActiveChange: () => showOnly(noteTool, measureTool) });
+  measureTool = createMeasureTool({ ...options, onActiveChange: () => showOnly(measureTool, noteTool) });
+  return { noteTool, measureTool };
+}
 
 /** Builds categorized procedural generators under a grouped Generators submenu for Studio's Add menu. */
 export function buildGeneratorAddMenuGroups({
