@@ -143,5 +143,6 @@ export const STUDIO_VIEWPORT_BARS_CSS = `.crucible-studio-toolbar[hidden] { disp
   mask-image: linear-gradient(to bottom, transparent 0, #000 var(--studio-scroll-fade, 16px), #000 calc(100% - var(--studio-scroll-fade, 16px)), transparent 100%);
 }
 .crucible-studio-toolbar .crucible-studio-group { flex: none; gap: var(--studio-space-4); }
+.crucible-studio .crucible-studio-toolbar-rail button:focus-visible { outline-offset: -2px; }
 .crucible-studio-toolbar-rule { flex: none; }
 ${STUDIO_MOVABLE_BAR_CSS}${STUDIO_BAR_POPOVER_CSS}${STUDIO_BAR_CUSTOMIZE_CSS}${STUDIO_TRANSFORM_BAR_CSS}`;

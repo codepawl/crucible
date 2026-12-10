@@ -32,17 +32,13 @@ registerStudioStyle(`
   position: relative;
   z-index: 1;
 }
-.crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-menubar > .crucible-studio-spacer + .crucible-studio-island {
-  margin-block-end: 4px;
-}
 .crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-workspace-bar {
-  align-self: stretch;
-  align-items: flex-end;
-  padding: 0 0 4px;
+  align-self: flex-end;
+  padding: 0;
+  margin-block-end: 4px;
   gap: 8px;
 }
 .crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-workspaces {
-  align-self: stretch;
   align-items: flex-end;
 }
 .crucible-studio .crucible-studio-workspaces button {
@@ -52,14 +48,14 @@ registerStudioStyle(`
   align-items: center;
   gap: 8px;
   min-block-size: 32px;
-  padding: 6px 12px;
+  padding: var(--studio-space-4) var(--studio-space-12);
   border: 0;
   color: var(--studio-muted);
   transition: background-color 120ms ease, color 120ms ease;
 }
 .crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-workspaces button {
-  min-block-size: 38px;
-  block-size: 38px;
+  min-block-size: 36px;
+  block-size: 36px;
   padding: 8px 16px;
   border-radius: 10px 10px 0 0;
   background-color: var(--studio-chrome-tab-bg);
