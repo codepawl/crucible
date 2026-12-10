@@ -5,7 +5,7 @@ import { createSkinFollower, skinBindingOf } from './hair-skin.js';
 import { buildHairCards, cardVertices, normalizeCards } from './hair-cards.js';
 import { normalizeGroomFields } from './hair-groom.js';
 import { scaleTextureStroke, TEXTURE_TYPES } from './hair-groom-texture.js';
-import { normalizeForceFields } from './force-fields.js';
+import { isTimeVarying, normalizeForceFields } from './force-fields.js';
 import { PARTICLE_LIMITS, buildParticleMesh, createParticleLaunches } from './particles.js';
 import { createCollisionSurface } from './particle-collision.js';
 import { SPARK_DEFAULTS, SPARK_LIMITS, SPARK_VERTICES, buildSparkMesh } from './particle-sparks.js';
@@ -928,7 +928,7 @@ function prepareHair(system, node, surfaceNode, surfaceGeometry, forces, follow,
     // Without sway a strand never moves, so one build serves every time.
     build: time => {
       if (follower) return buildMesh(follower(strands, time), settings, time);
-      if (settings.sway || settings.fields.some(field => field.type === 'turbulence')) return buildMesh(strands, settings, time);
+      if (settings.sway || settings.fields.some(isTimeVarying)) return buildMesh(strands, settings, time);
       staticMesh ??= buildMesh(strands, settings, 0);
       return staticMesh;
     },

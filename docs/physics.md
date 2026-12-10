@@ -763,6 +763,35 @@ One list of up to 8 fields, `fields` on the `particles` section and on the `clot
 
 Every field also takes `strength` (default 1, -1000 to 1000), `position` (default the origin), `falloff` (exponent of 1 / (1 + distance from `position`), 0 means none) and `radius` (cutoff distance, 0 means none). Unknown keys are rejected with the list of known ones.
 
+### Spring, charge, curve and pattern fields
+
+Four more types shape motion without hand animation: a spring that settles things toward a point, charged points that attract or repel, a curve that carries things along it, and a noise pattern that pushes things around. They sit in the same `fields` list and take the same `strength`, `position`, `falloff` and `radius`, so particles, hair, cloth and bodies all read them. A new type name in a recipe needs no other change.
+
+| type | acceleration | keys |
+| --- | --- | --- |
+| `harmonic` | `strength` times `-stiffness * (p - position) - damping * velocity`: a damped spring. With `restLength` above 0 it springs to a shell of that radius around `position`, pushing out from inside it | `stiffness` (1, up to 3600), `damping` (0, up to 60), `restLength` (0) |
+| `charge` | `strength` m3/s2 times `offset / (distance2 + softening2)^1.5`: inverse square, toward `position` when positive, away when negative | `softening` (metres, 0.1; 0.001 to 100) |
+| `guide` | pulls toward the nearest point of a curve with `strength`, pushes along its tangent with `along` and swirls around it with `swirl` (all m/s2; `along` and `swirl` start at 0); `radius` and `falloff` count the distance to the curve, not to `position` | `curve` (2 to 64 points `[x,y,z]`), `closed` (false), `samples` (2 to 128, 32), `softening` (0.05) |
+| `texture` | `mode: "gradient"` flows downhill of seeded value noise, `"curl"` swirls along its curl and never piles things up; `strength` m/s2 per noise cell | `mode` (`gradient`), `scale` (cycles per metre, 1), `rate` (scroll in cycles per second, 0), `seed` |
+
+```json
+{ "particles": { "fields": [
+  { "type": "guide", "curve": [[-2, 0, 0], [0, 1, 1], [2, 0, 0]], "strength": 6, "along": 2, "radius": 1.5 },
+  { "type": "drag", "strength": 3 }
+] } }
+```
+
+Sparks within 1.5 m of that curve settle onto it and slide along it; farther ones are left alone. The other types read the same way: `{ "type": "harmonic", "position": [0, 2, 0], "stiffness": 20, "damping": 2 }` bobs things around a point, `{ "type": "charge", "strength": -4, "position": [0, 1, 0] }` pushes them away from it, and `{ "type": "texture", "mode": "curl", "strength": 3, "rate": 0.5 }` gives drifting eddies.
+
+- A spring is stable when `sqrt(stiffness) * step <= 1` and `damping * step <= 1`. The longest step the solvers take here is 1/60 s (bodies), so `stiffness` is refused above 3600 and `damping` above 60; the error names the limit. Code that knows a shorter step passes `{ stepSeconds }` to `normalizeForceFields`, and `stableSpringLimits(step)` gives the limits (particles step at 1/120 s: 14400 and 120).
+- `charge` is the pull of one source on each particle. Charge between particles is not modelled. The softening length keeps the pull finite at the source (the strongest pull is near `0.38 * strength / softening2`).
+- `guide` finds the nearest point on a polyline of `samples` segments, sampled from your points along the same smooth curve the tube generator uses. The pull and swirl fade to zero within `softening` of the curve so a particle settles instead of jittering.
+- `texture` reads the same seeded value noise as `turbulence`, so the same seed gives the same frames. Image textures are not read; only this procedural noise.
+- Hair rebuilds each frame only for `turbulence` and a `texture` with `rate` above 0. The Studio field panel still lists the five older types.
+- `tests/force-fields-shaped.test.js` checks each against its closed form, the spring period and decay, the stability limit, the charge ratio and softening, the guide pull and carry, curl divergence, every error message and a repeat run.
+
+### How each solver uses fields
+
 - Particles under fields have no closed form, so each one is integrated from its own birth at a fixed 1/120 s (semi-implicit Euler, gravity, drag toward the wind, then the fields) every time it is asked. It is still a pure function of time: a seek back repeats exactly, and the same seed gives the same frames. The floor stops a particle where it lands. Cost grows with age, about the age times 120 steps for each live particle.
 - Cloth adds the fields to the velocity of every particle at each of the four substeps, with the substep time as the turbulence time, so the recording stays deterministic.
 - Hair leans: the strand tip moves by 0.02 m for each m/s2 of field acceleration at the strand root (no velocity, so drag does nothing), clamped to the strand length. A strand without turbulence builds once.
