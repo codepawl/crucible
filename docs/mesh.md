@@ -716,6 +716,8 @@ yet.
 
 ### Check a model before you print it
 
+From a terminal, `npx crucible check-print model.stl` runs the same check on an OBJ, STL or PLY file ([cli-agent.md](cli-agent.md#check-a-mesh-file-before-you-print-it-crucible-check-print)).
+
 `mesh_inspect` with `print: { "bed": [220, 220, 250] }` adds a `print` block to each mesh that says whether it can be printed as it stands, in millimetres, as posed by the node that draws it: rotation and scale, parents included, so a part turned on its side is checked on its side and a node scaled 2x prints walls twice as thick. Recipe numbers stay metres.
 
 ```json

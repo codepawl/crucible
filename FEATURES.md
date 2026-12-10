@@ -539,6 +539,13 @@ An id is the name in the `###` heading of its block, not a file name: `drive.mjs
 - Source: `bin/crucible-convert.mjs`, `src/import-mesh.js`, `src/export-mesh.js`, `src/export.js`
 - Drive: none: not a page
 
+### `crucible-check-print`
+- Name: Says whether one OBJ, STL or PLY mesh file is ready to print: closed surface, wall thickness, overhang, bed fit and volume (docs/cli-agent.md)
+- Surface: CLI
+- Reach: command `npx crucible check-print <file> [--unit <unit>] [--up y|z] [--min-wall <length>] [--max-overhang <deg>] [--bed <x>x<y>x<z>] [--json]`
+- Source: `bin/crucible-check-print.mjs`, `src/mesh-print-check.js`, `src/import-mesh.js`
+- Drive: none: not a page
+
 ### `crucible-addon-check`
 - Name: Checks an addon folder against the addon contract (docs/addons.md)
 - Surface: CLI
