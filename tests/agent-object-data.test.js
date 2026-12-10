@@ -7,7 +7,8 @@ import { createAgentMcpServer } from '../scripts/mcp-server.mjs';
 import { createAgentRuntime } from '../scripts/agent-runtime.mjs';
 import { createAgentScene, describeApplication } from '../src/agent-scene.js';
 import { loadAgentSceneModules } from '../src/agent-scene-modules.js';
-import { OPERATOR_CAPABILITIES } from '../src/agent-operators.js';
+import { compileAgentMotion } from '../src/agent-motion.js';
+import { OPERATOR_CAPABILITIES, runOperator } from '../src/agent-operators.js';
 
 const TOLERANCE = 1e-6;
 
@@ -229,4 +230,106 @@ test('scene_apply runs make-single-user through the MCP server', async context =
   const refusal = await client.callTool({ name: 'scene_apply', arguments: { expectedRevision: scene.inspect().revision, operations: [{ type: 'operator', name: 'make-single-user', nodes: ['zzz'] }] } });
   assert.equal(refusal.isError, true);
   assert.match(refusal.content[0].text, /"zzz" is not one/);
+});
+
+function animatedRecipe() {
+  const recipe = sharedMeshRecipe([{ id: 'c', geometry: 'block', material: 'paint', translation: [6, 0, 0] }]);
+  recipe.motion = {
+    duration: 2,
+    tracks: [{ kind: 'material', id: 'paint', property: 'roughness', keyframes: [{ time: 0, value: 0.1 }, { time: 2, value: 0.9 }] }],
+    drivers: [{ target: { kind: 'material', id: 'paint', property: 'metallic' }, expression: { div: ['time', 2] } }],
+  };
+  return recipe;
+}
+
+function sampledLook(recipe, time) {
+  const sample = compileAgentMotion(recipe.motion, recipe).sample(time);
+  return recipe.nodes.map(node => ({ id: node.id, look: sample.materials.get(node.material) }));
+}
+
+test('make-single-user copies the tracks and drivers of a split material so every part keeps moving', async () => {
+  const scene = await sceneOf(animatedRecipe());
+  const before = scene.exportRecipe();
+  const answer = operate(scene, { name: 'make-single-user', nodes: ['a', 'b'], what: 'material' });
+  assert.match(answer.results[0].changed, /copied 4 motion tracks and drivers/);
+  const after = scene.exportRecipe();
+  assert.deepEqual(after.nodes.map(node => node.material), ['paint-a', 'paint-b', 'paint']);
+  for (const time of [0, 0.5, 1.25, 2]) {
+    assert.deepEqual(sampledLook(after, time), sampledLook(before, time), `look at ${time}`);
+  }
+  assert.equal(after.motion.tracks.filter(track => track.id === 'paint').length, 1);
+});
+
+test('a reference from another section that cannot be copied refuses the split by name', () => {
+  const recipe = animatedRecipe();
+  recipe.assetOverrides = { paint: { roughness: 1 } };
+  const bytes = JSON.stringify(recipe);
+  assert.throws(() => runOperator(recipe, { type: 'operator', name: 'make-single-user', nodes: ['a'], what: 'material' }), /material "paint" is named under "assetOverrides"/);
+  assert.equal(JSON.stringify(recipe), bytes);
+});
+
+test('a copy never takes an ID that any other kind of record uses', async () => {
+  const recipe = sharedMeshRecipe();
+  recipe.materials.push({ id: 'block-a', color: [0, 0, 0] });
+  recipe.nodes.push({ id: 'block-b', geometry: 'block', material: 'block-a' });
+  const scene = await sceneOf(recipe);
+  operate(scene, { name: 'make-single-user', nodes: ['a'], what: 'geometry' });
+  assert.equal(nodeOf(scene, 'a').geometry, 'block-2');
+  operate(scene, { name: 'make-single-user', nodes: ['b'], what: 'geometry' });
+  assert.equal(nodeOf(scene, 'b').geometry, 'block-3');
+});
+
+test('editing the copy of a geometry with an edit leaves the other node built bytes identical', async () => {
+  const recipe = sharedMeshRecipe();
+  recipe.geometries[0].edits = [{ op: 'array', count: 2 }];
+  const scene = await sceneOf(recipe);
+  operate(scene, { name: 'make-single-user', nodes: ['a'], what: 'geometry' });
+  const builtBefore = JSON.stringify(scene.inspect({ ids: ['b'], includeBounds: true }).nodes);
+  const editOperation = { type: 'edit-mesh', geometry: 'block-a', edits: [{ op: 'array', count: 3 }] };
+  await loadAgentSceneModules(editOperation);
+  scene.apply([editOperation], { expectedRevision: scene.inspect().revision });
+  assert.equal(JSON.stringify(scene.inspect({ ids: ['b'], includeBounds: true }).nodes), builtBefore);
+  assert.notEqual(JSON.stringify(scene.inspect({ ids: ['a'], includeBounds: true }).nodes), builtBefore);
+});
+
+test('link-data onto a target with slots and edits takes the source geometry cleanly', async () => {
+  const recipe = sharedMeshRecipe();
+  recipe.materials.push({ id: 'trim', color: [1, 1, 1] });
+  recipe.geometries.push({ id: 'slotted', type: 'mesh', base: { type: 'box', bevel: 0 }, slots: ['paint', 'trim'], edits: [{ op: 'array', count: 2 }] });
+  recipe.nodes.push({ id: 'c', geometry: 'slotted' });
+  const scene = await sceneOf(recipe);
+  operate(scene, { name: 'link-data', from: 'a', to: ['c'], what: 'geometry' });
+  assert.equal(nodeOf(scene, 'c').geometry, 'block');
+  assert.equal(scene.exportRecipe().geometries.find(geometry => geometry.id === 'slotted').slots.length, 2);
+});
+
+test('link-data refuses a target that would lose the animation of its old entry', async () => {
+  const recipe = sharedMeshRecipe();
+  recipe.materials.push({ id: 'glow', color: [1, 1, 0] });
+  recipe.nodes.push({ id: 'c', geometry: 'block', material: 'glow' });
+  recipe.motion = { duration: 1, tracks: [{ kind: 'material', id: 'glow', property: 'roughness', keyframes: [{ time: 0, value: 0 }, { time: 1, value: 1 }] }] };
+  const scene = await sceneOf(recipe);
+  refused(scene, { name: 'link-data', from: 'a', to: ['c'], what: 'material' }, /material "glow" nothing else depends on, but "glow" is named under "motion"/);
+});
+
+test('undo restores the bytes after each operator', async () => {
+  const recipe = animatedRecipe();
+  recipe.geometries.push({ id: 'ball-shape', type: 'sphere' });
+  recipe.nodes.push({ id: 'd', geometry: 'ball-shape', material: 'paint' });
+  const scene = await sceneOf(recipe);
+  for (const operation of [{ name: 'make-single-user', nodes: ['a', 'b'] }, { name: 'link-data', from: 'a', to: ['d'], what: 'geometry' }]) {
+    const bytes = JSON.stringify(scene.exportRecipe());
+    const start = scene.inspect().revision;
+    operate(scene, operation);
+    assert.notEqual(JSON.stringify(scene.exportRecipe()), bytes);
+    scene.restoreRevision(start, { expectedRevision: scene.inspect().revision });
+    assert.equal(JSON.stringify(scene.exportRecipe()), bytes);
+    operate(scene, operation);
+  }
+  const related = await relatedScene();
+  const bytes = JSON.stringify(related.exportRecipe());
+  const start = related.inspect().revision;
+  operate(related, { name: 'apply-transform-visual', nodes: ['plate'] });
+  related.restoreRevision(start, { expectedRevision: related.inspect().revision });
+  assert.equal(JSON.stringify(related.exportRecipe()), bytes);
 });

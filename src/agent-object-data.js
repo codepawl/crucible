@@ -32,9 +32,16 @@ function nodeKind(node) {
   return typeof node.geometry === 'string' ? 'a mesh node' : 'a group or empty node';
 }
 
-// A copy is named `<old id>-<node id>`; when that is not a valid, free ID it is `<old id>-2`, `-3`, and so on.
-function freshId(entries, oldId, nodeId) {
-  const taken = new Set(entries.map(entry => entry.id));
+function collectIds(value, found) {
+  if (value === null || typeof value !== 'object') return;
+  if (!Array.isArray(value) && typeof value.id === 'string') found.add(value.id);
+  for (const child of Object.values(value)) collectIds(child, found);
+}
+
+// A copy is named `<old id>-<node id>`; when that ID is invalid or any record of any kind already uses it, it is `<old id>-2`, `-3`, and so on.
+function freshId(recipe, oldId, nodeId) {
+  const taken = new Set();
+  collectIds(recipe, taken);
   const safeNode = nodeId.replace(/[^A-Za-z0-9._-]/g, '-');
   const preferred = `${oldId}-${safeNode}`;
   if (preferred.length <= MAXIMUM_ID_LENGTH && !taken.has(preferred)) return preferred;
@@ -44,12 +51,51 @@ function freshId(entries, oldId, nodeId) {
   }
 }
 
-function copyEntry(collection, oldId, nodeId) {
-  const original = collection.find(entry => entry.id === oldId);
+const MOTION_KIND_OF = Object.freeze({ materials: 'material', geometries: 'geometry' });
+
+function mentionsId(value, id) {
+  if (typeof value === 'string') return value === id;
+  if (value === null || typeof value !== 'object') return false;
+  return Object.entries(value).some(([key, child]) => (!Array.isArray(value) && key === id) || mentionsId(child, id));
+}
+
+function otherMentionPath(recipe, oldId, includeOwnMotion = false) {
+  const { tracks, drivers, ...otherMotion } = recipe.motion ?? {};
+  const motion = includeOwnMotion ? recipe.motion : otherMotion;
+  const places = { ...recipe, nodes: undefined, geometries: undefined, materials: undefined, motion };
+  return Object.keys(places).find(key => mentionsId(places[key], oldId));
+}
+
+// Sections that name the entry other than nodes, geometry and material records and its own tracks and drivers (asset overrides,
+// variant tables, motion layers) are not duplicated, so the split is refused rather than leaving the copy different.
+function refuseUncopyableReferences(recipe, collection, oldId, nodeId) {
+  const path = otherMentionPath(recipe, oldId);
+  if (!path) return;
+  const kind = collection === 'materials' ? 'material' : 'geometry';
+  throw invalidField('make-single-user.nodes', nodeId, `an entry whose references can all be copied, but ${kind} "${oldId}" is named under "${path}", which this operator does not duplicate; edit that section by hand first, or give "${nodeId}" its own ${kind} with add-${kind}`);
+}
+
+// Tracks and drivers that animate the entry's own properties follow the copy, so the split part keeps moving as before.
+function duplicateMotion(recipe, collection, oldId, newId) {
+  const kind = MOTION_KIND_OF[collection];
+  if (!recipe.motion) return 0;
+  const tracks = (recipe.motion.tracks ?? []).filter(track => track.kind === kind && track.id === oldId);
+  const drivers = (recipe.motion.drivers ?? []).filter(driver => driver.target.kind === kind && driver.target.id === oldId);
+  if (tracks.length > 0) recipe.motion.tracks = [...recipe.motion.tracks, ...tracks.map(track => ({ ...structuredClone(track), id: newId }))];
+  if (drivers.length > 0) {
+    recipe.motion.drivers = [...recipe.motion.drivers, ...drivers.map(driver => ({ ...structuredClone(driver), target: { ...structuredClone(driver.target), id: newId } }))];
+  }
+  return tracks.length + drivers.length;
+}
+
+function copyEntry(recipe, collection, oldId, nodeId, changes) {
+  const original = recipe[collection].find(entry => entry.id === oldId);
   if (!original) return null;
+  refuseUncopyableReferences(recipe, collection, oldId, nodeId);
   const copy = structuredClone(original);
-  copy.id = freshId(collection, oldId, nodeId);
-  collection.push(copy);
+  copy.id = freshId(recipe, oldId, nodeId);
+  recipe[collection].push(copy);
+  changes.motionCopies += duplicateMotion(recipe, collection, oldId, copy.id);
   return copy;
 }
 
@@ -71,7 +117,7 @@ function otherUsersOfMaterial(recipe, node, materialId) {
 
 function splitGeometry(recipe, node, changes) {
   if (typeof node.geometry !== 'string' || !otherUsersOfGeometry(recipe, node, node.geometry)) return;
-  const copy = copyEntry(recipe.geometries, node.geometry, node.id);
+  const copy = copyEntry(recipe, 'geometries', node.geometry, node.id, changes);
   if (!copy) return;
   changes.push(`${node.id} geometry ${node.geometry} -> ${copy.id}`);
   node.geometry = copy.id;
@@ -86,7 +132,7 @@ function splitSlotMaterials(recipe, node, changes) {
   const own = geometryOf(recipe, node);
   own.slots = own.slots.map(id => {
     if (!shared.includes(id)) return id;
-    const copy = copyEntry(recipe.materials, id, node.id);
+    const copy = copyEntry(recipe, 'materials', id, node.id, changes);
     if (!copy) return id;
     changes.push(`${node.id} slot material ${id} -> ${copy.id}`);
     return copy.id;
@@ -95,7 +141,7 @@ function splitSlotMaterials(recipe, node, changes) {
 
 function splitNodeMaterial(recipe, node, changes) {
   if (typeof node.material !== 'string' || !otherUsersOfMaterial(recipe, node, node.material)) return;
-  const copy = copyEntry(recipe.materials, node.material, node.id);
+  const copy = copyEntry(recipe, 'materials', node.material, node.id, changes);
   if (!copy) return;
   changes.push(`${node.id} material ${node.material} -> ${copy.id}`);
   node.material = copy.id;
@@ -118,7 +164,7 @@ function makeSingleUser(recipe, fields) {
       throw invalidField('make-single-user.nodes', node.id, `a node with ${what === 'both' ? 'a geometry or a material' : `a ${what}`} of its own, but "${node.id}" is ${nodeKind(node)} with none`);
     }
   }
-  const changes = [];
+  const changes = Object.assign([], { motionCopies: 0 });
   for (const node of nodes) {
     if (what !== 'material') splitGeometry(recipe, node, changes);
     if (what !== 'geometry') {
@@ -126,7 +172,7 @@ function makeSingleUser(recipe, fields) {
       splitNodeMaterial(recipe, node, changes);
     }
   }
-  return { summary: changes.length === 0 ? 'already single-user, nothing copied' : `made single user: ${listed(changes)}` };
+  return { summary: changes.length === 0 ? 'already single-user, nothing copied' : `made single user: ${listed(changes)}${changes.motionCopies > 0 ? `; copied ${changes.motionCopies} motion tracks and drivers with them` : ''}` };
 }
 
 function readNodeId(name, field, id, recipeNodes) {
@@ -134,6 +180,14 @@ function readNodeId(name, field, id, recipeNodes) {
     throw invalidField(`${name}.${field}`, id, `the ID of an existing node; scene_inspect lists them, and "${id}" is not one`, TypeError);
   }
   return recipeNodes.get(id);
+}
+
+// A target that leaves an entry other sections name (its tracks, a hair or particle system, an override) would silently lose that behaviour.
+function refuseLeavingNamedEntry(recipe, target, field) {
+  const oldId = target[field];
+  const path = typeof oldId === 'string' ? otherMentionPath(recipe, oldId, true) : undefined;
+  if (!path) return;
+  throw invalidField('link-data.to', target.id, `a node whose ${field} "${oldId}" nothing else depends on, but "${oldId}" is named under "${path}" and "${target.id}" would lose that; move or remove it there first, or link a node that does not use it`);
 }
 
 function linkData(recipe, fields) {
@@ -162,6 +216,7 @@ function linkData(recipe, fields) {
   for (const target of targets) {
     for (const field of wanted) {
       if (target[field] === source[field]) continue;
+      refuseLeavingNamedEntry(recipe, target, field);
       changes.push(`${target.id} ${field} ${target[field] ?? 'none'} -> ${source[field]}`);
       target[field] = source[field];
     }
