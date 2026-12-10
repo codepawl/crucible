@@ -306,7 +306,7 @@ The manual rows above keep one line for a whole page. This section lists each fe
 | Weight paint brushes | partial | Studio | Paint, Subtract, Smooth and Normalize on one chosen group, with a weight histogram and heat map. You click a flat preview of the mesh (its x and y), not the 3D surface. | [studio-paint-mode](../tests/studio-paint-mode.test.js), [Studio source](../src/studio-paint-mode.js) | #3875 |
 | Weight edit, mix and proximity | done | agent; library | The `vertex_weight_edit`, `vertex_weight_mix` and `vertex_weight_proximity` edits and stack nodes; see the three modifier rows. | [mesh-weight-modifiers](../tests/mesh-weight-modifiers.test.js) | #46 |
 | Skin binding from painted weights | done | agent; library | A vertex group named after a bone sets that bone's weight when the mesh is bound to an armature. | [rigging-painted-weights](../tests/rigging-painted-weights.test.js) | #46 |
-| Weight blur, average, gradient brush, mirror and auto-normalise across groups | missing | | Normalize works on one group. | | #3875 |
+| Weight blur, average, gradient, mirror and auto-normalise across groups | partial | library | `loadWeightTools()` gives `blurWeights`, `averageWeights`, `gradientWeights`, `mirrorWeights` and `normalizeWeights`. No agent edit and no Studio brush calls them yet. | [weight-tools](../tests/weight-tools.test.js) | #3875 |
 | A pick that hands the agent a face rule | missing | | Studio selection does not give the agent a rule. | | #3875 |
 
 ### Hair and particles
