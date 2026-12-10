@@ -17,6 +17,17 @@ const LINE_HEIGHT_EMS = 1.2;
 const ALIGNMENTS = ['left', 'center', 'right'];
 
 const fonts = new Map();
+let fontFileResolver = null;
+
+function resolvedFontFile(option, content) {
+  if (!fontFileResolver) throw new Error('font.file needs src/font-file.js: import it, then call registerFontFile.');
+  return fontFileResolver.fontTable(option, content, validateGlyph);
+}
+
+/** font-file.js installs `{ fontTable(option, content, checkGlyph) }` here when it loads, so a bundle without font files does not carry the parser. */
+export function registerFontFileResolver(api) {
+  fontFileResolver = api;
+}
 
 function checkNumber(value, name) {
   if (!Number.isFinite(value)) throw new TypeError(`${name} must be a finite number.`);
@@ -214,7 +225,7 @@ function lineWidth(line, font, fontName, factor) {
 }
 
 /** Checks the options every text builder shares and returns the font, its lines and the scale from font units to scene units. */
-export function checkedTextInput(content, { size, depth, fontName, align, curveSegments, allowJustify = false }) {
+export function checkedTextInput(content, { size, depth, fontName, align, curveSegments, allowJustify = false, fontTable }) {
   if (typeof content !== 'string' || content.length === 0 || [...content].length > MAX_TEXT_CHARACTERS) throw new RangeError(`text needs 1 to ${MAX_TEXT_CHARACTERS} characters.`);
   checkNumber(size, 'size');
   checkNumber(depth, 'depth');
@@ -222,7 +233,7 @@ export function checkedTextInput(content, { size, depth, fontName, align, curveS
   if (!Number.isInteger(curveSegments) || curveSegments < 1 || curveSegments > 16) throw new RangeError('curveSegments must be an integer from 1 to 16.');
   const alignments = allowJustify ? HORIZONTAL_ALIGNMENTS : ALIGNMENTS;
   if (!alignments.includes(align)) throw new RangeError(`align must be one of ${alignments.join(', ')}, got ${JSON.stringify(align)}.`);
-  const font = fonts.get(fontName);
+  const font = fontTable ?? fonts.get(fontName);
   if (!font) throw new RangeError(`Unknown font ${JSON.stringify(fontName)}. Known fonts: ${[...fonts.keys()].join(', ')}.`);
   const lines = content.normalize('NFC').split('\n');
   if (lines.length > MAX_TEXT_LINES) throw new RangeError(`text has at most ${MAX_TEXT_LINES} lines.`);
@@ -251,8 +262,10 @@ export function layoutGlyphs(lines, font, fontName, factor, align, size) {
  * `wordSpacing`, `lineSpacing`, `align: 'justify'`, `verticalAlign`, `boxWidth`) are in src/text-layout.js; the result carries a
  * non-enumerable `layout` with `rows` and `overlongWords` when any of them is given.
  */
-export function text(content, { size = 1, depth = 0.2, font: fontName = DEFAULT_FONT_NAME, align = 'left', curveSegments = 4, maxVertices = 250_000, ...layoutOptions } = {}) {
-  const { font, lines, factor } = checkedTextInput(content, { size, depth, fontName, align, curveSegments, allowJustify: true });
+export function text(content, { size = 1, depth = 0.2, font: fontOption = DEFAULT_FONT_NAME, align = 'left', curveSegments = 4, maxVertices = 250_000, ...layoutOptions } = {}) {
+  const fromFile = fontOption !== null && typeof fontOption === 'object' ? resolvedFontFile(fontOption, content) : null;
+  const fontName = fromFile ? fromFile.label : fontOption;
+  const { font, lines, factor } = checkedTextInput(content, { size, depth, fontName, align, curveSegments, allowJustify: true, fontTable: fromFile?.table });
   const layout = checkedLayoutOptions({ ...layoutOptions, align });
   const arranged = layout
     ? layoutWithOptions(lines, { glyphOf: character => glyphRecord(font, fontName, character), factor, size, font }, layout)

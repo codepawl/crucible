@@ -140,6 +140,18 @@ through its depth. `"\n"` starts a new line 1.2 em lower. `size` is the em heigh
   `{ unitsPerEm, ascender, descender, glyphs: { "A": [advance, contour...] } }` where a contour is `x, y, onCurve` repeated, in TrueType
   quadratic points. `scripts/build-font.py` makes a table from a TrueType file with fontTools. A glyph is limited to 128 points, a font
   to 2048 glyphs and 400000 points. The MCP never takes a font file or URL.
+- Your own font file: `text("Hello", { font: { file: "fonts/MyFont.ttf" } })` builds the text from a TrueType-outline font in the scene's asset folder.
+  The file must be a `.ttf`, or an `.otf` that holds TrueType (`glyf`) outlines, 8 MiB at most. It is read from the `cmap` (format 4 or 12),
+  `head`, `hhea`, `hmtx`, `maxp`, `loca` and `glyf` tables; composite glyphs work. Fonts with CFF outlines (most `.otf` files), variable
+  fonts, colour fonts, collections (`.ttc`) and web fonts (`.woff`) are refused with a message that asks for a TrueType-outline font. There is
+  no kerning from the file. The same file and text give the same bytes, and a file is parsed once per content.
+  - A character the font lacks throws a `RangeError` that names it. A glyph may have 128 outline points, the limit of any registered font.
+  - The path is relative to the asset folder: absolute paths, `..`, drive letters and URLs are refused. The host loads the file first:
+    `await loadFontFileFromAssetFolder(assetFolder, "fonts/MyFont.ttf")` from `scripts/load-font-file.mjs` (same folder rules as every
+    catalog file), or `registerFontFile(path, bytes)` from `src/font-file.js`. The parser is its own on-demand module, so no bundle that never
+    loads a font file carries it.
+  - Reach: the library and any host that loads the file. The MCP server does not load fonts yet, so an agent scene that names `font.file`
+    gets a "not loaded" error telling it so; the tool schemas already accept the value and are unchanged.
 - `curveSegments` straight pieces per outline curve (1 to 16). Rings inside an odd number of others become holes.
 - Layout options, all optional; with none of them the result is byte for byte the plain layout. `size` is the em, and every
   length is in the text's own units. A bad value throws a `RangeError` that names the option, the value and the allowed range.

@@ -4,6 +4,7 @@ import { open, readdir, realpath, lstat } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 
 import { bvhToGlb } from '../src/bvh-gltf.js';
+import { MAX_FONT_FILE_BYTES } from '../src/font-file.js';
 import { parseObj, parsePly, parseStl } from '../src/import-mesh.js';
 import { exportGlb } from '../src/export.js';
 import { clipDisplayName } from '../src/clip-name.js';
@@ -322,6 +323,10 @@ export async function readCatalogFile(givenDirectory, filename, { enforceImageLi
     const after = await handle.stat();
     if (after.size !== current.size || after.mtimeMs !== current.mtimeMs || after.ctimeMs !== current.ctimeMs) {
       throw new Error('Asset changed during reading.');
+    }
+    if (/\.(ttf|otf)$/i.test(filename)) {
+      if (bytes.length > MAX_FONT_FILE_BYTES) throw new RangeError(`${filename}: a font file is at most ${MAX_FONT_FILE_BYTES} bytes; this one is ${bytes.length}.`);
+      return { bytes, document: null, assetId: createHash('sha256').update(bytes).digest('hex'), imageFormat: null, lookKind: null, kind: 'font' };
     }
     const lookKind = lookFileKind(filename, bytes);
     const imageFormat = lookKind ? null : imageKind(bytes);
