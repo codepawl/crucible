@@ -906,10 +906,18 @@ const strands = readStrands(hair);                         // the same polylines
 ```
 
   - Each strand is a chain of points with the root pinned to its root transform. Segments keep their groomed length (a test checks every step of a hard swing stays within 1 percent). `stiffness` pulls the points toward the groomed shape carried by the root, and `damping` (1/s, 2), `gravity` ([0, -9.81, 0]) and any force field in `fields` (wind included) move the rest. `rootMotion(time)` returns `{ position, rotation }` (a quaternion about `rootPivot`, optional) and moves every root and the shape.
-  - Colliders take the cloth forms: `ball` (`sphere` is the same), `capsule` and a mesh from `createMeshCollider`; a box is not accepted. Points are pushed out along the surface normal to `strandRadius` (0.002 m) from it, and `friction` (0 to 1, one scalar) removes that share of the sideways travel of a touching point. Colliders do not move: to follow a moving head, step in short pieces and build the collider again.
+  - Colliders take the cloth forms: `ball` (`sphere` is the same), `capsule` and a mesh from `createMeshCollider`; a box is not accepted. Points are pushed out along the surface normal to `strandRadius` (0.002 m) from it, and `friction` (0 to 1, one scalar) removes that share of the sideways travel of a touching point. The roots are pinned and never collided.
+  - Colliders are fixed. Hair on a turning or moving head passes through it unless you pass the collider at the head's new pose with every step: `stepStrands(hair, dt, { colliders })` replaces the state's colliders first, and later calls without the argument keep them.
+
+    ```js
+    for (const pose of headPoses) {
+      stepStrands(hair, 1 / 60, { colliders: [{ kind: 'ball', center: pose.center, radius: 0.5 }] });
+    }
+    ```
+  - Fewer than 2 `substeps` or 2 `iterations` can let a strand pass through a thin mesh, since a point then travels further than the mesh is thick between pushes; keep the defaults (4 and 6) for thin walls.
   - `substeps` (4) of `iterations` (6) constraint passes, fixed point order and no random numbers: the same inputs give the same bytes, and a bake equals the same steps taken by hand. `stepStrands(state, dt)` takes `dt` above 0 and up to 0.1 s.
-  - `bakeStrands(strands, options, { frameCount, framesPerSecond })` returns one Float64Array of points per frame, frame 0 the rest shape. Up to 16,384 strands of 2 to 64 points, and strands times points times frames may not pass 2,000,000; the error names the `frameCount` that fits.
-  - Measured on the dev machine: 10,000 strands of 8 points take about 46 ms for one 1/60 s step (4 substeps, 6 iterations, one ball, one wind field).
+  - `bakeStrands(strands, options, { frameCount, framesPerSecond })` returns one Float64Array of points per frame, frame 0 the input shape (a `seconds` option is ignored, so a bake never pre-rolls). Up to 16,384 strands of 2 to 64 points, and strands times points times frames may not pass 2,000,000; the error names the `frameCount` that fits.
+  - Measured on the dev machine: 10,000 strands of 8 points take about 46 to 58 ms for one 1/60 s step (range over runs) (4 substeps, 6 iterations, one ball, one wind field).
   - Not included: strand to strand collision, moving colliders, a recipe field that turns it on in `particles`, and a bake into the scene's frames.
 - Not included: collision between particles, collision with a moving node, particles that follow a moving node, hair collision in a recipe, an interactive brush, adding or sliding strands, an image texture as a density map, children that borrow their neighbours' shapes, UVs on tube hair, alpha texture generation and fur shading.
 - Measured on the dev machine: creating a scene with 4000 box particles (96000 vertices) takes about 57 ms, and each seek takes 8 to 15 ms; the test bounds a seek at 150 ms.

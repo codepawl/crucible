@@ -151,6 +151,27 @@ test('two runs give identical bytes, and baking matches stepping', () => {
   assert.deepEqual(baked.pointCounts, strands.map(strand => strand.length));
 });
 
+test('frame 0 of a bake is the input shape even when options.seconds asks for a pre-roll', () => {
+  const strands = [line([0, 1, 0], [1, 0, 0])];
+  const baked = bakeStrands(strands, { seconds: 2 }, { frameCount: 3 });
+  assert.deepEqual(Array.from(baked.frames[0]), strands[0].flat());
+  assert.notDeepEqual(Array.from(baked.frames[2]), Array.from(baked.frames[0]));
+});
+
+test('colliders passed to stepStrands replace the state colliders, so hair can follow a moving body', () => {
+  const state = simulateStrands([line([0, 0.55, 0], [1, 0, 0], 10)], { stiffness: 0 });
+  const ballAt = x => [{ kind: 'ball', center: [x, 0, 0], radius: 0.5 }];
+  for (let frame = 0; frame < 120; frame++) stepStrands(state, 1 / 60, { colliders: ballAt(0) });
+  assert.equal(state.options.colliders[0].center[0], 0);
+  for (let frame = 0; frame < 30; frame++) stepStrands(state, 1 / 60, { colliders: ballAt(0.3) });
+  assert.equal(state.options.colliders[0].center[0], 0.3);
+  const tip = readStrands(state)[0][9];
+  assert.ok(Math.hypot(tip[0] - 0.3, tip[1]) >= 0.5 + 0.002 - 5e-3 || tip[1] < -0.45, `tip ${tip}`);
+  assert.throws(() => stepStrands(state, 1 / 60, { colliders: [{ kind: 'cone' }] }), /kind must be one of/);
+  stepStrands(state, 1 / 60);
+  assert.equal(state.options.colliders[0].center[0], 0.3, 'no argument keeps the last colliders');
+});
+
 test('bounds and bad input fail with what to pass', () => {
   const strand = [line([0, 1, 0], [0, -1, 0])];
   assert.throws(() => simulateStrands([], {}), /list of 1 to 16384 polylines/);

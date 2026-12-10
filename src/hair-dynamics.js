@@ -91,6 +91,13 @@ function normalizeCollider(collider, index) {
   return kind === collider.kind ? collider : { ...collider, kind };
 }
 
+function normalizeColliders(colliders) {
+  if (!Array.isArray(colliders) || colliders.length > STRAND_DYNAMICS_LIMITS.maxColliders) {
+    throw new RangeError(`Strand colliders must be a list of at most ${STRAND_DYNAMICS_LIMITS.maxColliders} ball, capsule or mesh colliders.`);
+  }
+  return colliders.map(normalizeCollider);
+}
+
 function normalizeRootMotion(rootMotion) {
   if (rootMotion !== undefined && typeof rootMotion !== 'function') {
     throw new TypeError('Strand rootMotion must be a function (seconds) => { position: [x, y, z], rotation: [x, y, z, w] } (rotation is optional).');
@@ -103,10 +110,6 @@ export function normalizeStrandOptions(options = {}) {
   if (options === null || typeof options !== 'object') {
     throw new TypeError('Strand options must be an object.');
   }
-  const colliders = options.colliders ?? [];
-  if (!Array.isArray(colliders) || colliders.length > STRAND_DYNAMICS_LIMITS.maxColliders) {
-    throw new RangeError(`Strand colliders must be a list of at most ${STRAND_DYNAMICS_LIMITS.maxColliders} ball, capsule or mesh colliders.`);
-  }
   return {
     gravity: checkedVector(options.gravity ?? DEFAULT_GRAVITY, 'Strand gravity'),
     damping: checkedRange(options.damping ?? 2, 'Strand damping (1/s)', 0, 1000),
@@ -116,7 +119,7 @@ export function normalizeStrandOptions(options = {}) {
     substeps: checkedWhole(options.substeps ?? 4, 'Strand substeps', 1, STRAND_DYNAMICS_LIMITS.maxSubsteps),
     iterations: checkedWhole(options.iterations ?? 6, 'Strand iterations', 1, STRAND_DYNAMICS_LIMITS.maxIterations),
     fields: normalizeForceFields(options.fields ?? [], 'Strand force fields'),
-    colliders: colliders.map(normalizeCollider),
+    colliders: normalizeColliders(options.colliders ?? []),
     rootMotion: normalizeRootMotion(options.rootMotion),
     rootPivot: checkedVector(options.rootPivot ?? [0, 0, 0], 'Strand rootPivot'),
   };
@@ -339,12 +342,17 @@ export function simulateStrands(strands, options = {}) {
   return state;
 }
 
-/** Advance the simulation by `dt` seconds (above 0, at most 0.1), as `options.substeps` equal substeps. Returns `state`. */
-export function stepStrands(state, dt) {
+/**
+ * Advance the simulation by `dt` seconds (above 0, at most 0.1), as `options.substeps` equal substeps. Returns `state`.
+ * `{ colliders }` as the third argument replaces the state's colliders first (same forms as the option), which is how
+ * hair follows a body that moves: build the colliders at the new pose and pass them before each step.
+ */
+export function stepStrands(state, dt, { colliders } = {}) {
   if (!state || !state.positions || !state.options) {
     throw new TypeError('stepStrands needs the state that simulateStrands returned.');
   }
   checkedRange(dt, 'Strand step dt (seconds)', 1e-6, STRAND_DYNAMICS_LIMITS.maxStepSeconds);
+  if (colliders !== undefined) state.options.colliders = normalizeColliders(colliders);
   const step = dt / state.options.substeps;
   for (let count = 0; count < state.options.substeps; count++) substep(state, step);
   return state;
@@ -364,12 +372,13 @@ export function readStrands(state) {
 /**
  * Run the simulation for `frameCount` frames at `framesPerSecond` and return `{ frames, strandCount, pointCounts,
  * framesPerSecond }`: `frames[k]` is a Float64Array of every point (3 numbers each, strand after strand) at time
- * k / framesPerSecond, frame 0 being the rest shape. Strands times points times frames may not pass 2,000,000.
+ * k / framesPerSecond, frame 0 being the input shape (`options.seconds` is ignored: a bake never pre-rolls).
+ * Strands times points times frames may not pass 2,000,000.
  */
 export function bakeStrands(strands, options = {}, { frameCount = 60, framesPerSecond = 30 } = {}) {
   checkedWhole(frameCount, 'Strand bake frameCount', 1, STRAND_DYNAMICS_LIMITS.maxBakeFrames);
   checkedRange(framesPerSecond, 'Strand bake framesPerSecond', 10, 240);
-  const state = simulateStrands(strands, options);
+  const state = simulateStrands(strands, { ...options, seconds: 0 });
   const pointTotal = state.positions.length / 3;
   const bakedPoints = pointTotal * frameCount;
   if (bakedPoints > STRAND_DYNAMICS_LIMITS.maxBakedPoints) {
