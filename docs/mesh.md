@@ -136,6 +136,8 @@ Selection rules:
 | `{ "mirror": rule, "axis": "x", "at": 0, "tolerance": 0.0001 }` | the faces whose centres mirror the selected faces' centres across the plane `axis = at` |
 | `{ "checker": rule, "every": 2, "offset": 0 }` | every Nth selected face in index order |
 | `{ "random": rule, "ratio": 0.25, "seed": 1 }` | each selected face kept with probability `ratio`, decided by the seed |
+| `{ "slot": 1 }` | faces assigned to material slot 1, the position in the geometry `slots` list ([select by slot and face set](#select-by-slot-and-face-set)) |
+| `{ "faceSet": 3 }` | faces of sculpt face set 3 |
 
 ### Select by problem
 
@@ -165,6 +167,20 @@ Edge rules (`edges`), seeded by any edge rule such as `{ "edges": [[11, 12]] }`:
 Either kind of rule can be thinned with `checker` (`every` 1 to 1000000, `offset` 0 to `every` minus 1; counts the selected elements in index order) or `random` (`ratio` 0 to 1, whole-number `seed`). Bad values are refused with the rule name, the value and the allowed range. Loops and rings are edge rules only; there is no face loop rule. Edge rules nest at most 16 deep, like face rules.
 
 The rules load with the mesh module: edits through `scene_apply` and the `mesh` entry have them. A bundle that imports `selectFaces` or `selectEdges` from the source files directly adds one line, `import './mesh-select-rules.js'`, to use them; without it the rule throws an error that says so.
+
+### Select by slot and face set
+
+`slot` and `faceSet` pick faces by what they were given earlier, so an edit can act on "the blade faces" or "the region I painted" with no index list. They sit inside `and`, `or` and `not` like any face rule.
+
+- `slot` takes the whole number position of a slot in the geometry `slots` list (0 to 15). A mesh with no slots has every face in slot 0. A slot that no face uses is refused with the slots in use and their face counts. A material ID is refused too: a mesh edit sees slot positions, so pass the position of the ID in `slots`.
+- `faceSet` takes a face set ID written by a sculpt `faceSet` stroke. An ID with no faces is refused with the IDs present (at most 16 listed, then a count).
+
+`similar` also works on edges and vertices, seeded by any rule of the same kind through `from` (an empty seed selects nothing):
+
+- Edges, `by` `length` (relative tolerance, default 0.1), `angle` (degrees between the two faces, default 10; boundary edges have no angle and never match), `sharp` (same marked or unmarked state as a seed, no threshold) or `crease` (absolute tolerance, default 0.01). `sharp` and `crease` need those marks on the mesh and say so when they are missing. On a 2 by 1 by 1 box, one long edge as the seed selects the 4 long edges.
+- Vertices, `by` `valence` (same number of edges as a seed, no threshold) or `normal` (degrees between vertex normals, default 10; at most 256 seed vertices). A pole is found by seeding one vertex and matching its valence.
+
+Bad values are refused with the rule name, the value and what to pass. The rules load with the mesh module, like the topology and pattern rules above.
 
 Edits (names follow Blender's `bmesh.ops` where they match):
 
