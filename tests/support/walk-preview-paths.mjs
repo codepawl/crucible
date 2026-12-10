@@ -31,6 +31,7 @@ async function walk(label, createSession) {
     exportGlb: () => preview.exportGlb({ sessionId, maximumBytes: 32 * 1024 * 1024 }),
     inspectMeshes: () => preview.inspectMeshes({ sessionId }),
     walkMap: () => preview.walkMap({ sessionId, min: [-2, -2], max: [2, 2], cellSize: 1 }),
+    measure: () => preview.inspect({ sessionId, measure: { kind: 'angle', points: [[1, 0, 0], [0, 0, 0], [0, 1, 0]] } }),
     exportRecipe: () => preview.exportRecipe({ sessionId }),
   };
   if (label === 'recipe') {
