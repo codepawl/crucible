@@ -4,7 +4,7 @@
 
 import { collectDescendantIds } from './studio-parenting.js';
 import { ownsPart } from './studio-controller.js';
-import { isUnselectablePart } from './scene-query.js';
+import { isUnpickablePart as isUnselectablePart, partsForViewState, viewStateKey, viewStateOfPage } from './studio-local-view-state.js';
 import { partsForTarget } from './part-display-draw.js';
 
 /** Solid: one grey clay for every part, matte, no maps. */
@@ -104,7 +104,7 @@ function standInFor(part, mode, seeThrough) {
 /** The key that changes when the renderer needs its parts replaced: a stand-in can change a part's alpha mode, which only a replace may do. */
 export function shadingPartsKey(mode, seeThrough) {
   const drawsSeeThrough = seeThrough && mode === 'solid';
-  return `${mode}|${drawsSeeThrough}`;
+  return `${mode}|${drawsSeeThrough}|${viewStateKey(viewStateOfPage())}`;
 }
 
 /**
@@ -113,7 +113,7 @@ export function shadingPartsKey(mode, seeThrough) {
  * materials; with `seeThrough` Solid draws its clay faint. Material and Rendered ignore it (seeThroughWorksIn).
  */
 export function shadingPartsFor(parts, mode, seeThrough) {
-  return partsForTarget(shadedPartsFor(parts, mode, seeThrough), mode === 'rendered' ? 'render' : 'viewport');
+  return partsForViewState(partsForTarget(shadedPartsFor(parts, mode, seeThrough), mode === 'rendered' ? 'render' : 'viewport'), viewStateOfPage());
 }
 
 function shadedPartsFor(parts, mode, seeThrough) {

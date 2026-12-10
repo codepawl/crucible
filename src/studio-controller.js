@@ -3,7 +3,8 @@ import { mat4, quat, vec3 } from 'gl-matrix';
 import { createSceneBoundsCache, measureSceneBounds } from './studio-scene-bounds.js';
 import { cameraFieldOfView } from './camera.js';
 import { createAgentScene } from './agent-scene.js';
-import { createSceneQuery, isUnselectablePart } from './scene-query.js';
+import { createSceneQuery } from './scene-query.js';
+import { isUnpickablePart as isUnselectablePart, nodeIsOutsideLocalView, viewStateOfPage } from './studio-local-view-state.js';
 import { cameraMatrices, convexHull, projectPointWithMatrix } from './studio-view-projection.js';
 import { WORLD_BASIS, axisInNodeFrame, planeNormalForAxis, rayAxisParameter, rayPlaneIntersection, signedAngleAround, worldBasisOf } from './studio-gizmo-geometry.js';
 import { authoredNodePose, deleteNodeKeysFromTracks, motionWithPoseKeys, moveNodeKeysInTracks, nodeKeyTimesIn, nodeTracksOf, sameVector, sampledNodePose, validatedKeyTime } from './studio-node-poses.js';
@@ -97,7 +98,6 @@ const FRAME_MARGIN = 1.15;
 const FRAME_MINIMUM_RADIUS = 0.25;
 const MAXIMUM_ELEVATION = 1.53;
 const DEGREE_PRECISION = 100;
-
 const SCENE_LIGHT_FIELDS = Object.freeze({ point: 'pointLights', spot: 'spotLights', area: 'areaLights' });
 
 function assertPositiveFinite(value, label) {
@@ -944,7 +944,7 @@ export function createStudioController({
 
   // Ids a person can select with a click or a key: hidden nodes stay out of Select all and Invert.
   function selectableNodeIds(recipe) {
-    return recipe.nodes.filter(node => node.visible !== false && node.properties?.selectable !== false).map(node => node.id);
+    return recipe.nodes.filter(node => node.visible !== false && node.properties?.selectable !== false && !nodeIsOutsideLocalView(viewStateOfPage().localView, node.id)).map(node => node.id);
   }
 
   /**

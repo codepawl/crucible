@@ -167,3 +167,22 @@ export function registerStudioStyle(css) {
 export function registeredStudioStyles() {
   return registeredStyleBlocks.join('\n');
 }
+
+const registeredKeyHandlersByAction = new Map();
+
+/** Registers what a keymap action does, for an action that studio.js has no handler for. `handler(event, binding)` runs with the Studio context given to `registeredStudioKeyHandlers`. */
+export function registerStudioKeyHandler(actionId, handler) {
+  assertNonEmptyString(actionId, 'Studio key handler action ID');
+  if (typeof handler !== 'function') {
+    throw new TypeError(`Studio key handler "${actionId}" must be a function.`);
+  }
+  if (registeredKeyHandlersByAction.has(actionId)) {
+    throw new RangeError(`Studio key handler "${actionId}" is already registered.`);
+  }
+  registeredKeyHandlersByAction.set(actionId, handler);
+}
+
+/** The registered key handlers by action ID, each bound to `context`. */
+export function registeredStudioKeyHandlers(context) {
+  return Object.fromEntries([...registeredKeyHandlersByAction].map(([actionId, handler]) => [actionId, (event, binding) => handler(event, binding, context)]));
+}

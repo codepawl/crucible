@@ -52,7 +52,7 @@ import { leadWithActionIcon, STUDIO_ACTION_ICONS, STUDIO_BRAND_ICON_NAMES, STUDI
 import { createPropertyLine, createPropertyPanel, createSwitchLine } from './studio-property-panel.js';
 import './studio-features.js';
 import { STUDIO_IMPORT_ACCEPT, attachShellCommandBridge, buildGeneratorAddMenuGroups, createBakeJobStarter, createViewportMarkTools, exportStudioImage, exportStudioModel, importStudioFiles, mountMaterialPbrPanel, mountStudioCoreExtras, createMeshOverlays } from './studio-features-wiring.js';
-import { registeredStudioMenuEntries, registeredStudioStyles, registeredStudioTabIds, registeredStudioTabs, registeredStudioWorkspaces } from './studio-registry.js';
+import { registeredStudioKeyHandlers, registeredStudioMenuEntries, registeredStudioStyles, registeredStudioTabIds, registeredStudioTabs, registeredStudioWorkspaces } from './studio-registry.js';
 import { createShapeAndSizeSettings } from './studio-size-fields.js';
 import { MIXED_PROPERTY_LABEL, MIXED_SELECT_VALUE, summarizeNodeSelection, syncObjectAndMaterialPanels } from './studio-multi-edit.js';
 import { createTimelinePanel } from './studio-timeline-panel.js';
@@ -1423,7 +1423,7 @@ export function createStudio(container, {
     controller,
     announce: (message, target, kind, options) => announce(message, target, kind, options),
     announceError: message => announceError(message),
-    root,
+    root, requestFrame: () => requestFrame(),
     agentPanel,
     selectInspectorTab: tab => selectInspectorTab(tab),
   };
@@ -5822,9 +5822,8 @@ export function createStudio(container, {
       resetSelectionTransform(part);
     };
   }
-  for (const [actionId, viewPreset] of Object.entries(VIEW_PRESET_BY_ACTION)) {
-    keyHandlers[actionId] = () => flyToView(viewPreset);
-  }
+  Object.assign(keyHandlers, registeredStudioKeyHandlers(menuContext));
+  for (const [actionId, viewPreset] of Object.entries(VIEW_PRESET_BY_ACTION)) keyHandlers[actionId] = () => flyToView(viewPreset);
 
   function anyDialogIsOpen() {
     return recipeDialog.open || shortcutsDialog.open || settingsDialog.open || setup.dialog.open || Boolean(newSceneDialogs?.dialogs.some(dialog => dialog.open));
