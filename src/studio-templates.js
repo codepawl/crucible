@@ -17,6 +17,8 @@ export const STUDIO_GENERATOR_GROUPS = Object.freeze([
   Object.freeze({ label: 'SDF', icon: 'sphere', generators: Object.freeze(['sdfBlend']) }),
   Object.freeze({ label: 'Floor Plan', icon: 'grid', generators: Object.freeze(['floorPlan']) }),
   Object.freeze({ label: 'Instances', icon: 'modifierBuild', generators: Object.freeze(['scatterInstances']) }),
+  Object.freeze({ label: 'Nature', icon: 'modifierSkin', generators: Object.freeze(['grass', 'water']) }),
+  Object.freeze({ label: 'FX & Cloud', icon: 'looks', generators: Object.freeze(['cloud', 'explosion']) }),
 ]);
 export const STUDIO_GENERATORS = Object.freeze(STUDIO_GENERATOR_GROUPS.flatMap(group => group.generators));
 export const STUDIO_VIEW_PRESETS = Object.freeze(['front', 'back', 'right', 'left', 'top', 'bottom', 'isometric']);
@@ -223,6 +225,59 @@ export function generatorSpec(generatorType) {
         rotation: [-0.7071, 0, 0, 0.7071],
         scale: [4, 4, 1],
       };
+    case 'cloud':
+      return {
+        id: 'cloud',
+        label: 'Cloud',
+        labelPrefix: 'Cloud',
+        group: 'FX & Cloud',
+        icon: 'looks',
+        geometry: { type: 'cloud', seed: 1, puffs: 7, width: 3.2, height: 1.5, flatBase: 0.35, resolution: 24 },
+        translation: [0, 2.2, 0],
+        rotation: [0, 0, 0, 1],
+        scale: [1, 1, 1],
+      };
+    case 'explosion':
+      return {
+        id: 'explosion',
+        label: 'Explosion',
+        labelPrefix: 'Blast',
+        group: 'FX & Cloud',
+        icon: 'looks',
+        explosion: { center: [0, 0.5, 0], size: 4, start: 0, seed: 1, fuel: 'oily', shake: 0 },
+      };
+    case 'grass':
+      return {
+        id: 'grass',
+        label: 'Grass field',
+        labelPrefix: 'Grass',
+        group: 'Nature',
+        icon: 'modifierSkin',
+        grass: { preset: 'meadow', density: 180, seed: 1 },
+        translation: [0, 0, 0],
+        rotation: [0, 0, 0, 1],
+        scale: [1, 1, 1],
+      };
+    case 'water':
+      return {
+        id: 'water',
+        label: 'Water surface',
+        labelPrefix: 'Water',
+        group: 'Nature',
+        icon: 'modifierSkin',
+        geometry: { type: 'plane', segments: 32 },
+        materialSpec: {
+          tag: 'water',
+          waterPreset: 'lake',
+          turbidity: 0.35,
+          caustics: { scale: 1.2, speed: 0.5, intensity: 2, depthFade: 0.35 },
+          roughness: 0.08,
+          metallic: 0,
+        },
+        translation: [0, 0.05, 0],
+        rotation: [-0.7071, 0, 0, 0.7071],
+        scale: [8, 8, 1],
+      };
     default:
       throw new RangeError(`Unknown generator "${String(generatorType)}". Use one of ${STUDIO_GENERATORS.join(', ')}.`);
   }
@@ -249,6 +304,22 @@ export function buildGeneratorAddOperations(recipe, generatorType, { materialId 
   const operations = [];
   let geometryId = null;
 
+  if (spec.explosion) {
+    let explosionId = baseSlug;
+    let suffix = 2;
+    const usedIds = new Set([
+      ...(Array.isArray(recipe?.nodes) ? recipe.nodes : []).map(item => item?.id),
+      ...(Array.isArray(recipe?.particles?.systems) ? recipe.particles.systems : []).map(item => item?.emitter ?? item?.id),
+      ...(Array.isArray(recipe?.environment?.localVolumes) ? recipe.environment.localVolumes : []).map(item => item?.part),
+    ].filter(value => typeof value === 'string'));
+    while ([...usedIds].some(existing => existing === explosionId || existing.startsWith(`${explosionId}-`))) {
+      explosionId = `${baseSlug}-${suffix}`;
+      suffix += 1;
+    }
+    operations.push({ type: 'add-explosion', id: explosionId, ...spec.explosion });
+    return { nodeId: explosionId, label: spec.label, geometryId: null, operations };
+  }
+
   const node = {
     id: nodeId,
     label: spec.label,
@@ -257,16 +328,45 @@ export function buildGeneratorAddOperations(recipe, generatorType, { materialId 
     scale: [...spec.scale],
   };
 
+  if (spec.grass) {
+    const geometriesById = new Map((recipe?.geometries ?? []).map(geometry => [geometry.id, geometry]));
+    let terrainNode = (recipe?.nodes ?? []).find(candidate => geometriesById.get(candidate.geometry)?.type === 'terrain');
+    if (!terrainNode) {
+      const groundGeometryId = nextUniqueId(takenGeometryIds, 'geo-terrain');
+      takenGeometryIds.add(groundGeometryId);
+      const groundNodeId = nextUniqueId(takenNodeIds, 'terrain');
+      takenNodeIds.add(groundNodeId);
+      let groundMaterialId = recipe?.materials?.[0]?.id ?? null;
+      if (!groundMaterialId || !takenMaterialIds.has(groundMaterialId)) {
+        groundMaterialId = nextUniqueId(takenMaterialIds, 'clay');
+        takenMaterialIds.add(groundMaterialId);
+        operations.push({ type: 'add-material', material: { id: groundMaterialId, tag: 'surface', color: [0.34, 0.38, 0.28], roughness: 0.9, metallic: 0 } });
+      }
+      operations.push({ type: 'add-geometry', geometry: { id: groundGeometryId, type: 'terrain', size: 16, resolution: 24, amplitude: 0.6, seed: 3 } });
+      terrainNode = { id: groundNodeId, label: 'Terrain', geometry: groundGeometryId, material: groundMaterialId, translation: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] };
+      operations.push({ type: 'add-node', node: terrainNode });
+    }
+    node.grass = { ground: terrainNode.id, ...spec.grass };
+    operations.push({ type: 'add-node', node });
+    return { nodeId, label: spec.label, geometryId: null, operations };
+  }
+
   if (spec.geometry) {
     geometryId = nextUniqueId(takenGeometryIds, `geo-${baseSlug}`);
     operations.push({ type: 'add-geometry', geometry: { id: geometryId, ...spec.geometry } });
-    let resolvedMaterialId = materialId ?? recipe?.materials?.[0]?.id ?? null;
-    if (!resolvedMaterialId || !takenMaterialIds.has(resolvedMaterialId)) {
-      resolvedMaterialId = nextUniqueId(takenMaterialIds, 'clay');
-      operations.push({
-        type: 'add-material',
-        material: { id: resolvedMaterialId, tag: 'surface', color: [0.62, 0.62, 0.64], roughness: 0.7, metallic: 0 },
-      });
+    let resolvedMaterialId = null;
+    if (spec.materialSpec) {
+      resolvedMaterialId = nextUniqueId(takenMaterialIds, baseSlug);
+      operations.push({ type: 'add-material', material: { id: resolvedMaterialId, ...spec.materialSpec } });
+    } else {
+      resolvedMaterialId = materialId ?? recipe?.materials?.[0]?.id ?? null;
+      if (!resolvedMaterialId || !takenMaterialIds.has(resolvedMaterialId)) {
+        resolvedMaterialId = nextUniqueId(takenMaterialIds, 'clay');
+        operations.push({
+          type: 'add-material',
+          material: { id: resolvedMaterialId, tag: 'surface', color: [0.62, 0.62, 0.64], roughness: 0.7, metallic: 0 },
+        });
+      }
     }
     node.geometry = geometryId;
     node.material = resolvedMaterialId;

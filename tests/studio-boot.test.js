@@ -606,3 +606,14 @@ test('the page script reports each module as it loads, and loadAllAgentSceneModu
   assert.equal(counts.at(-1), [...totals][0], 'the last call reports every module loaded');
   await loadAllAgentSceneModules();
 });
+
+test('loading screen backdrop and overlay stay above popovers, dialogs, draft notices, and agent panel', () => {
+  const loaderZIndex = Number(/#studio-loading\s*\{[^}]*z-index:\s*(\d+)/.exec(LOADING_STYLE)?.[1]);
+  const backdropZIndex = Number(/body:has\(#studio-loading\)::before\s*\{[^}]*z-index:\s*(\d+)/.exec(LOADING_STYLE)?.[1]);
+  assert.ok(loaderZIndex >= 100001);
+  assert.ok(backdropZIndex >= 100000 && loaderZIndex > backdropZIndex);
+  assert.match(
+    LOADING_STYLE,
+    /body:has\(#studio-loading\)\s*:is\(\[popover\],\s*dialog,\s*\.crucible-studio-draft,\s*\.crucible-studio-status,[^)]*\.crucible-agent-panel\)\s*\{[^}]*visibility:\s*hidden\s*!important;/,
+  );
+});
