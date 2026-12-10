@@ -145,7 +145,7 @@ function bevelDirection(point, previous, next) {
   return [translateX / shrinkBy, translateY / shrinkBy];
 }
 
-function ringDirections(ring) {
+export function ringDirections(ring) {
   return ring.map((point, index) => bevelDirection(point, ring[(index + ring.length - 1) % ring.length], ring[(index + 1) % ring.length]));
 }
 

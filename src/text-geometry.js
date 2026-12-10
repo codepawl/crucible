@@ -6,6 +6,8 @@ import { EXTENDED_FONT_DATA } from './font-latin-extended.js';
 import { expandExtendedGlyphs } from './font-compose.js';
 import { CURVE_TEXT_LIMITS } from './curve-text-limits.js';
 import { HORIZONTAL_ALIGNMENTS, checkedLayoutOptions, layoutWithOptions } from './text-layout.js';
+import { bevelledExtrusion, checkedBevel, validBevelDepth } from './text-bevel.js';
+import { checkedTextCurve, layoutOnCurve, placedOnFrame } from './text-on-curve.js';
 
 export const DEFAULT_FONT_NAME = 'default';
 const MAX_TEXT_CHARACTERS = CURVE_TEXT_LIMITS.maxTextCharacters;
@@ -173,11 +175,29 @@ function splitByCounts(rings, counts) {
   return groups;
 }
 
-function glyphMesh(record, unitsPerEm, { size, depth, curveSegments, maxVertices }, partContourCounts) {
+function glyphGroups(record, unitsPerEm, { size, curveSegments }, partContourCounts) {
   const factor = size / unitsPerEm;
   const rings = record.slice(1).map(contour => withoutRepeats(flattenContour(contour, curveSegments).map(([x, y]) => [x * factor, y * factor])));
   const groups = partContourCounts ? splitByCounts(rings, partContourCounts) : [rings];
-  return groups.flatMap(group => groupRings(group).map(({ contour, holes }) => extrude(contour, { holes, depth, maxVertices })));
+  return groups.flatMap(group => groupRings(group));
+}
+
+function glyphMesh(record, unitsPerEm, { depth, maxVertices, bevel, ...shape }, partContourCounts) {
+  const outlines = glyphGroups(record, unitsPerEm, shape, partContourCounts);
+  return outlines.map(({ contour, holes }) => (bevel ? bevelledExtrusion(contour, holes, { depth, bevel, maxVertices }) : extrude(contour, { holes, depth, maxVertices })));
+}
+
+// One rim width for the whole text: the largest requested/2^k that every distinct glyph can take.
+function commonBevelDepth(placements, bevel, context, fontName, unitsPerEm) {
+  let smallest = bevel.depth;
+  const seen = new Set();
+  for (const { character, record } of placements) {
+    if (seen.has(character)) continue;
+    seen.add(character);
+    const partContourCounts = fontName === DEFAULT_FONT_NAME ? EXTENDED_GLYPHS.partContourCounts[character] : undefined;
+    smallest = Math.min(smallest, validBevelDepth(glyphGroups(record, unitsPerEm, context, partContourCounts), bevel.depth, character));
+  }
+  return smallest;
 }
 
 function translated(mesh, offsetX, offsetY, offsetZ) {
@@ -262,28 +282,39 @@ export function layoutGlyphs(lines, font, fontName, factor, align, size) {
  * `wordSpacing`, `lineSpacing`, `align: 'justify'`, `verticalAlign`, `boxWidth`) are in src/text-layout.js; the result carries a
  * non-enumerable `layout` with `rows` and `overlongWords` when any of them is given.
  */
-export function text(content, { size = 1, depth = 0.2, font: fontOption = DEFAULT_FONT_NAME, align = 'left', curveSegments = 4, maxVertices = 250_000, ...layoutOptions } = {}) {
+export function text(content, { size = 1, depth = 0.2, font: fontOption = DEFAULT_FONT_NAME, align = 'left', curveSegments = 4, maxVertices = 250_000, bevel: bevelOption, curve: curveOption, curveOverflow, ...layoutOptions } = {}) {
   const fromFile = fontOption !== null && typeof fontOption === 'object' ? resolvedFontFile(fontOption, content) : null;
   const fontName = fromFile ? fromFile.label : fontOption;
   const { font, lines, factor } = checkedTextInput(content, { size, depth, fontName, align, curveSegments, allowJustify: true, fontTable: fromFile?.table });
-  const layout = checkedLayoutOptions({ ...layoutOptions, align });
-  const arranged = layout
-    ? layoutWithOptions(lines, { glyphOf: character => glyphRecord(font, fontName, character), factor, size, font }, layout)
-    : { placements: layoutGlyphs(lines, font, fontName, factor, align, size) };
+  const bevel = checkedBevel(bevelOption, depth);
+  if (curveOption === undefined && curveOverflow !== undefined) throw new RangeError('curveOverflow needs a curve: pass curve: { points: [[x, y], ...] } or drop curveOverflow.');
+  const glyphContext = { glyphOf: character => glyphRecord(font, fontName, character), factor, size, font };
+  const curve = curveOption === undefined ? null : checkedTextCurve(curveOption);
+  const layout = curve ? {} : checkedLayoutOptions({ ...layoutOptions, align });
+  let arranged;
+  if (curve) arranged = layoutOnCurve(lines.join('\n'), glyphContext, { ...layoutOptions, align, curve, overflow: curveOverflow, depth });
+  else arranged = layout ? layoutWithOptions(lines, glyphContext, layout) : { placements: layoutGlyphs(lines, font, fontName, factor, align, size) };
   const cache = new Map();
+  const appliedDepth = bevel ? commonBevelDepth(arranged.placements, bevel, { size, curveSegments }, fontName, font.unitsPerEm) : 0;
+  const applied = bevel && { depth: appliedDepth, segments: bevel.segments };
   const meshes = [];
   let vertexCount = 0;
-  for (const { character, record, x, y } of arranged.placements) {
+  for (const { character, record, x, y, frame } of arranged.placements) {
     const partContourCounts = fontName === DEFAULT_FONT_NAME ? EXTENDED_GLYPHS.partContourCounts[character] : undefined;
-    if (!cache.has(character)) cache.set(character, glyphMesh(record, font.unitsPerEm, { size, depth, curveSegments, maxVertices }, partContourCounts));
+    if (!cache.has(character)) cache.set(character, glyphMesh(record, font.unitsPerEm, { size, depth, curveSegments, maxVertices, bevel: applied }, partContourCounts));
     for (const mesh of cache.get(character)) {
       vertexCount += mesh.positions.length / 3;
       if (vertexCount > maxVertices) throw new RangeError(`Text requires more than maxVertices ${maxVertices}. Shorten it or lower curveSegments.`);
-      meshes.push(translated(mesh, x, y, -depth / 2));
+      meshes.push(frame ? placedOnFrame(mesh, frame) : translated(mesh, x, y, -depth / 2));
     }
   }
   if (meshes.length === 0) throw new RangeError('text has no visible characters.');
   const result = merged(meshes);
-  if (layout) Object.defineProperty(result, 'layout', { value: { rows: arranged.rows, overlongWords: arranged.overlongWords }, enumerable: false });
+  if (layout) {
+    const value = { rows: arranged.rows, overlongWords: arranged.overlongWords };
+    if (curve) Object.assign(value, { glyphs: arranged.glyphs, truncated: arranged.truncated, curveLength: curve.total });
+    Object.defineProperty(result, 'layout', { value, enumerable: false });
+  }
+  if (bevel) Object.defineProperty(result, 'bevel', { value: { depth: bevel.depth, segments: bevel.segments, appliedDepth, clamped: appliedDepth < bevel.depth }, enumerable: false });
   return result;
 }

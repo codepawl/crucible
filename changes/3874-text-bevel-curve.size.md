@@ -1,0 +1,1 @@
+- scene:agent-scene+lazy: the lazy text module gains the bevel and text-on-curve code (about 2.8 KB gzip), loaded only by scenes that build 3D text.
