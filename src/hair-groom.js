@@ -3,11 +3,12 @@
 
 import { createGenerator, normalized } from './particles.js';
 import { invalidField } from './field-error.js';
+import { applyTextureStroke, normalizeTextureStroke, TEXTURE_TYPES } from './hair-groom-texture.js';
 import { boundedArray, finiteNumber, knownKeys, vectorOfThree } from './agent-recipe-checks.js';
 
 export const GROOM_LIMITS = Object.freeze({ maxGuides: 64, minGuidePoints: 2, maxGuidePoints: 9, maxClumps: 256, maxStrokes: 32 });
 
-const GROOM_TYPES = ['comb', 'cut', 'length', 'puff', 'smooth', 'pinch'];
+const GROOM_TYPES = ['comb', 'cut', 'length', 'puff', 'smooth', 'pinch', ...TEXTURE_TYPES];
 const FALLOFFS = ['smooth', 'linear', 'constant'];
 const POSITION_LIMIT = 10000;
 const MINIMUM_CUT_SCALE = 0.02;
@@ -53,6 +54,7 @@ function normalizeStrokes(value, path) {
   boundedArray(value, GROOM_LIMITS.maxStrokes, path);
   return value.map((stroke, index) => {
     const strokePath = `${path}[${index}]`;
+    if (TEXTURE_TYPES.includes(stroke?.type)) return normalizeTextureStroke(stroke, strokePath);
     knownKeys(stroke, ['type', 'center', 'radius', 'strength', 'direction', 'falloff'], strokePath);
     if (!GROOM_TYPES.includes(stroke.type)) {
       throw invalidField(`${strokePath}.type`, stroke.type, `one of ${GROOM_TYPES.join(', ')}`);
@@ -188,7 +190,8 @@ function scaleAboutRoot(points, factor) {
   return points.map(point => add(points[0], scale(subtract(point, points[0]), factor)));
 }
 
-function applyStroke(points, stroke, rootDirection) {
+function applyStroke(points, stroke, rootDirection, strandIndex) {
+  if (TEXTURE_TYPES.includes(stroke.type)) return applyTextureStroke(points, stroke, strandIndex);
   const tipWeight = falloffWeight(stroke, points.at(-1));
   switch (stroke.type) {
     case 'comb': return steer(points, stroke, () => stroke.direction);
@@ -212,7 +215,7 @@ export function groomStrands(basePoints, rootDirections, segments, shaping) {
   if (shaping.guides) strandPoints = applyGuides(strandPoints, shaping.guides, segments);
   if (shaping.clump) strandPoints = applyClump(strandPoints, shaping.clump);
   for (const stroke of shaping.groom ?? []) {
-    strandPoints = strandPoints.map((points, index) => applyStroke(points, stroke, rootDirections[index]));
+    strandPoints = strandPoints.map((points, index) => applyStroke(points, stroke, rootDirections[index], index));
   }
   return strandPoints;
 }

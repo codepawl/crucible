@@ -2,6 +2,7 @@ import './support/load-agent-scene-modules.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createAgentScene } from '../src/agent-scene.js';
+import { groomStrands, normalizeGroomFields } from '../src/hair-groom.js';
 
 const SEGMENTS = 4;
 const RINGS = SEGMENTS + 1;
@@ -142,8 +143,81 @@ test('bad guides, clump and groom values are refused and name the fix', () => {
   refused({ guides: [Array.from({ length: 10 }, () => [0, 0, 0])] }, /guides\[0\]: got "10 entries"; expected an array of at most 9/);
   refused({ clump: { count: 300 } }, /clump\.count: got 300; expected a whole number from 1 to 256/);
   refused({ clump: { amount: 2 } }, /clump\.amount: got 2; expected a number from 0 to 1/);
-  refused({ groom: [{ type: 'brush', center: [0, 0, 0], radius: 1 }] }, /groom\[0\]\.type: got "brush"; expected one of comb, cut, length, puff, smooth, pinch/);
+  refused({ groom: [{ type: 'brush', center: [0, 0, 0], radius: 1 }] }, /groom\[0\]\.type: got "brush"; expected one of comb, cut, length, puff, smooth, pinch, curl, frizz, noise/);
   refused({ groom: [{ type: 'comb', center: [0, 0, 0], radius: 1 }] }, /groom\[0\]\.direction: got undefined; expected an array of 3 numbers/);
   refused({ groom: [{ type: 'cut', center: [0, 0, 0], radius: 1, direction: [0, 1, 0] }] }, /groom\[0\]\.direction: .*left out unless the type is comb/);
   refused({ groom: Array.from({ length: 33 }, () => ({ type: 'cut', center: [0, 0, 0], radius: 1 })) }, /groom: got "33 entries"; expected an array of at most 32/);
+});
+
+// Texture strokes (#3881): curl, frizz and noise act on every strand and leave the root alone.
+const textureStrands = Array.from({ length: 24 }, (_, strand) => Array.from({ length: 5 }, (_, ring) => [strand * 0.03, 1 + ring * 0.05, (strand % 5) * 0.02]));
+const textureRoots = textureStrands.map(() => [0, 1, 0]);
+function textured(stroke) {
+  const { groom } = normalizeGroomFields({ groom: [stroke] }, 'system');
+  return groomStrands(textureStrands, textureRoots, 4, { groom });
+}
+const biggestMove = (after, before) => Math.max(...after.flatMap((points, strand) => points.map((point, ring) => distance(point, before[strand][ring]))));
+const rootsHold = after => after.forEach((points, strand) => assert.deepEqual(points[0], textureStrands[strand][0]));
+
+test('curl keeps every point within its radius of the centreline and the root fixed', () => {
+  const radius = 0.02;
+  const after = textured({ type: 'curl', radius, turns: 2, phase: 0.5, seed: 4 });
+  rootsHold(after);
+  assert.ok(biggestMove(after, textureStrands) <= radius + 1e-9);
+  assert.ok(biggestMove(after, textureStrands) > radius * 0.5, 'the tip actually winds out');
+});
+
+test('frizz and noise keep the root fixed and stay within their amount', () => {
+  for (const type of ['frizz', 'noise']) {
+    const after = textured({ type, amount: 0.03, seed: 2 });
+    rootsHold(after);
+    const moved = biggestMove(after, textureStrands);
+    assert.ok(moved <= 0.03 + 1e-9, `${type} stays inside amount (${moved})`);
+    assert.ok(moved > 0.003, `${type} moves the tips`);
+  }
+});
+
+test('frizz fraction moves only some strands', () => {
+  const after = textured({ type: 'frizz', amount: 0.03, fraction: 0.5 });
+  const moved = after.filter((points, strand) => distance(points.at(-1), textureStrands[strand].at(-1)) > 0);
+  assert.ok(moved.length > 0 && moved.length < textureStrands.length, `${moved.length} of ${textureStrands.length}`);
+});
+
+test('texture strokes give the same bytes for the same seed and other bytes for another seed', () => {
+  for (const stroke of [{ type: 'curl', phase: 1 }, { type: 'frizz' }, { type: 'noise' }]) {
+    const first = JSON.stringify(textured({ ...stroke, seed: 7 }));
+    assert.equal(JSON.stringify(textured({ ...stroke, seed: 7 })), first);
+    assert.notEqual(JSON.stringify(textured({ ...stroke, seed: 8 })), first, stroke.type);
+  }
+});
+
+test('bad texture options are refused with the range', () => {
+  const refused = (stroke, pattern) => assert.throws(() => normalizeGroomFields({ groom: [stroke] }, 'system'), pattern);
+  refused({ type: 'curl', turns: 99 }, /groom\[0\]\.turns: got 99; expected a number from 0\.25 to 16/);
+  refused({ type: 'curl', radius: 0 }, /groom\[0\]\.radius: got 0; expected a number from 0\.0001 to 100/);
+  refused({ type: 'curl', phase: 2 }, /groom\[0\]\.phase: got 2; expected a number from 0 to 1/);
+  refused({ type: 'frizz', fraction: -1 }, /groom\[0\]\.fraction: got -1; expected a number from 0 to 1/);
+  refused({ type: 'noise', scale: 0 }, /groom\[0\]\.scale: got 0; expected a number from 0\.001 to 100/);
+  refused({ type: 'noise', seed: 1.5 }, /groom\[0\]\.seed: got 1\.5; expected a whole number/);
+  refused({ type: 'noise', center: [0, 0, 0] }, /center/);
+});
+
+test('the 33rd stroke is refused when the strokes are textures', () => {
+  const strokes = Array.from({ length: 33 }, () => ({ type: 'noise' }));
+  assert.throws(() => normalizeGroomFields({ groom: strokes }, 'system'), /groom: got "33 entries"; expected an array of at most 32/);
+  assert.equal(normalizeGroomFields({ groom: strokes.slice(0, 32) }, 'system').groom.length, 32);
+});
+
+test('a curl stroke in a scene builds, moves the strands and keeps the roots', () => {
+  const stroke = { type: 'curl', radius: 0.05, turns: 2 };
+  const curled = strandRings(createAgentScene(groomRecipe({ groom: [stroke] })));
+  const worldRadius = 0.05 * NODE_SCALE;
+  let widest = 0;
+  plainStrands.forEach((rings, index) => {
+    assert.ok(distance(curled[index][0], rings[0]) < 1e-5, 'the root stays on the surface');
+    rings.forEach((point, ring) => { widest = Math.max(widest, distance(point, curled[index][ring])); });
+  });
+  assert.ok(widest > worldRadius * 0.3, `strands differ from the plain ones (${widest})`);
+  assert.ok(widest <= worldRadius + 1e-4, 'the curl radius is in the surface node space');
+  assert.deepEqual(strandRings(createAgentScene(groomRecipe({ groom: [stroke] }))), curled);
 });
