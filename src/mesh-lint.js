@@ -193,7 +193,7 @@ function flagFoldedEdges(mesh, table, facesOfCorners, problems) {
  * Signed volume of each part, from the divergence theorem over its triangulated fan.
  * Only meaningful for closed, consistently wound parts.
  */
-function partVolumes(mesh, facePart, partCount) {
+export function partVolumes(mesh, facePart, partCount) {
   const volumes = new Float64Array(partCount);
   const positions = mesh.positions;
   for (let face = 0; face < mesh.faceCount; face++) {
@@ -301,7 +301,7 @@ function facesWoundAgainstNeighbours(mesh, table, facesOfCorners, facePart, part
 
 /**
  * Check a mesh for problems that break later operations or rendering.
- * Returns { ok, counts, parts, tags, bounds, problems }, where each problem has kind, severity, count, a sample of
+ * Returns { ok, warnings, counts, parts, tags, bounds, problems }, where warnings counts the findings of severity warning, which never turn ok off, and where each problem has kind, severity, count, a sample of
  * element indices (faces, edges or vertices by kind; for inconsistent-winding the faces to flip) and a suggested fix. ok is false when any error is present.
  * `topology: false` leaves out valence, quadQuality and topologyScore, for callers that read only the problems.
  * `collect: true` adds every element of a problem as `elements` (and all faces to flip as `flipFaces`), for selecting by problem.
@@ -375,6 +375,7 @@ export function lintMesh(mesh, { geometry = false, topology: withTopology = true
   const ok = !problemList.some(problem => problem.severity === 'error');
   return {
     ok,
+    warnings: problemList.filter(problem => problem.severity === 'warning').length,
     counts: { vertices: mesh.vertexCount, edges: mesh.edgeCount, faces: mesh.faceCount, corners: mesh.cornerCount },
     parts: { count: partCount, closed: closedParts, cavities },
     ...(topology ? { valence: topology.valence, quadQuality: topology.quadQuality, topologyScore: computeTopologyScore(mesh, ok, topology) } : {}),

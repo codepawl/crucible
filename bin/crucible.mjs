@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The crucible command line: `crucible agent` (docs/cli-agent.md), `crucible auth`, `crucible providers`, `crucible doctor` (docs/mcp.md), `crucible init` (docs/showcase.md), `crucible pack` (docs/pack.md), `crucible packs` (docs/packs.md), `crucible convert` and `crucible check-print` (docs/cli-agent.md).
+// The crucible command line: `crucible agent` (docs/cli-agent.md), `crucible auth`, `crucible providers`, `crucible doctor` (docs/mcp.md), `crucible init` (docs/showcase.md), `crucible pack` (docs/pack.md), `crucible packs` (docs/packs.md), `crucible convert`, `crucible check-print` and `crucible inspect` (docs/cli-agent.md).
 import { existsSync } from 'node:fs';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -16,7 +16,8 @@ const BASE_USAGE = `Usage: crucible agent "<prompt>" [--prompt-file <path|->] [-
        crucible pack <scene.json> --out <dir> [--poster <picture.webp> | --no-poster] [--poster-size <w>x<h>] [--runtime <crucible-scene.js>]
        crucible packs add|list|remove [<name>]
        crucible convert <input> --to obj|stl|ply|glb [--out <file>] [--unit m|cm|mm|in|ft] [--from-unit <unit>] [--up y|z] [--from-up y|z] [--force] [--json]
-       crucible check-print <file> [--unit mm|cm|m|in|ft] [--up y|z] [--min-wall <length>] [--max-overhang <deg>] [--bed <x>x<y>x<z>] [--json]`;
+       crucible check-print <file> [--unit mm|cm|m|in|ft] [--up y|z] [--min-wall <length>] [--max-overhang <deg>] [--bed <x>x<y>x<z>] [--json]
+       crucible inspect <file> [--json] [--strict] [--max-problems <n>]`;
 const PROMO_TIP = 'Tip: Run `crucible auth login` for 250 free credits, no card needed, to use `crucible agent`, or connect your own agent free via `crucible-mcp`.';
 const PACK_FLAGS = Object.freeze(['--out', '--poster', '--poster-size', '--runtime']);
 const PACK_SWITCHES = Object.freeze(['--no-poster']);
@@ -109,9 +110,13 @@ async function main(argumentList) {
     const { runCheckPrintCommand } = await import('./crucible-check-print.mjs');
     return runCheckPrintCommand(rest);
   }
+  if (command === 'inspect') {
+    const { runInspectCommand } = await import('./crucible-inspect.mjs');
+    return runInspectCommand(rest);
+  }
   if (command !== 'pack') {
     const usage = usageText();
-    console.error(command === undefined ? usage : `${command}: unknown command; the commands are agent, auth, providers, doctor, init, pack, packs, check-print, and convert.\n${usage}`);
+    console.error(command === undefined ? usage : `${command}: unknown command; the commands are agent, auth, providers, doctor, init, pack, packs, check-print, inspect, and convert.\n${usage}`);
     return 1;
   }
   try {

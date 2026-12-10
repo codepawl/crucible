@@ -10,6 +10,7 @@ export { faceNormals, cornerNormals, recalculateNormals } from './mesh-normals.j
 export { triangulateMesh, extractRender, gatherRenderPositions } from './mesh-render.js';
 export { meshFromGeometry, joinTriangles, tagFacesByAxis, weldVertices, rebuildFromCorners, withFaceAttributes } from './mesh-convert.js';
 export { lintMesh } from './mesh-lint.js';
+export { lintMeshWithValues } from './mesh-lint-values.js';
 import './mesh-select-rules.js';
 import './sculpt-filters.js';
 export { sculptFilterMesh, SCULPT_FILTER_NAMES } from './sculpt-filters.js';

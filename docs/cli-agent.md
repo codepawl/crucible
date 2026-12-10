@@ -211,3 +211,44 @@ crucible check-print part.stl --up z --bed 220x220x250
 - A failing check adds one sentence on what to do. The output has no colour when it is not a terminal or when `NO_COLOR` is set.
 - `--json` prints the result of the library check as one JSON object, plus `file`, `unit`, `fileUp` and `parts`, and nothing else.
 - Exit code 0 means the file is ready, 1 means a check failed, and 2 means the command or the file cannot be used, such as a missing file, a wrong `--unit` or a file over 256 MiB.
+
+## Check that a mesh file is sound (`crucible inspect`)
+
+Run `npx crucible inspect part.obj` and Crucible answers on the first line, "sound" or how many problems and warnings it found, then lists the numbers behind the answer and what to fix. It runs the mesh check that `mesh_inspect` and Studio use, on a file, with no agent, browser or app.
+
+```sh
+crucible inspect open-box.obj
+# 0 problems, 1 warning
+# open-box.obj, 1 object
+#
+# Values
+#   vertices                       8
+#   edges                         12
+#   faces                          5
+#   triangles                      0
+#   quads                          5
+#   n-gons                         0
+#   loose parts                    1
+#   loose vertices                 0
+#   boundary edges                 4
+#   non-manifold edges             0
+#   non-manifold vertices          0
+#   degenerate faces               0
+#   duplicate vertices             0
+#   inconsistent edges             0
+#   inverted parts                 0
+#   size (x y z)           1 x 1 x 1
+#   surface area                   5
+#   volume                 none, the surface is not closed
+#
+# Problems
+#   warning  4 boundary-edge: Open surface. Run fill_holes to cap each boundary loop, or add solidify if the part must be closed.
+```
+
+- The input is an OBJ, STL, PLY, GLB or glTF file, picked by its extension. 3MF input is not supported yet. A glTF that points at a file or an address outside itself is refused: export a GLB so the file is read alone. Lengths, areas and volumes are in the unit of the file.
+- An error makes the exit code 1: a non-manifold edge, inconsistent winding, an inside-out part, a zero-area face. A warning, such as an open surface (`boundary-edge`) or a loose vertex, is listed but leaves the exit code 0. `--strict` makes warnings fail too, so a script can demand a closed surface. The split is the one `mesh_inspect` draws, where `ok` is false only for errors.
+- A file with several objects gets one total at the top and one verdict with its problems for each object. The exit code follows the worst of them.
+- `--max-problems <n>` (default 20) caps the listed problems and warnings and says how many more there are.
+- `--json` prints one JSON object and nothing else: `ok`, `errors`, `warnings`, `values`, `problems` and `objects`, each object with the same fields.
+- Exit code 0 means sound, 1 means a problem was found (with `--strict`, a warning too), and 2 means the command or the file cannot be used, such as a missing file, an unknown extension or a file over 256 MiB. The output has no colour.
+- In a script, `lintMeshWithValues(mesh)` from `crucible/addons/mesh` returns the same `values`, and every `lintMesh` result carries `warnings`, the number of findings that do not turn `ok` off.
