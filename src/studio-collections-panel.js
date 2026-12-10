@@ -615,7 +615,7 @@ export function mountCollectionsPanel({ documentReference, createElement, create
 registerStudioStyle(`
 .crucible-studio-collections {
   display: grid;
-  gap: var(--studio-space-4);
+  gap: var(--studio-space-8);
   margin-block-start: var(--studio-space-16);
 }
 .crucible-studio-collections [hidden] { display: none; }
@@ -626,11 +626,18 @@ registerStudioStyle(`
   min-block-size: 0;
   /* Never more than 65% of the card, and always leaving the card head and two Scene rows. */
   max-block-size: min(65%, calc(100% - 140px));
-  overflow-y: auto;
+  overflow-y: scroll;
   overscroll-behavior: contain;
   padding-inline: var(--studio-space-8);
   padding-block-end: var(--studio-space-8);
 }
+/* The scrollbar is always drawn, so a cut-off row list says there is more below. */
+.crucible-studio-outliner > .crucible-studio-collections::-webkit-scrollbar { inline-size: 8px; }
+.crucible-studio-outliner > .crucible-studio-collections::-webkit-scrollbar-thumb {
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--studio-text) 40%, transparent);
+}
+.crucible-studio-outliner > .crucible-studio-collections::-webkit-scrollbar-track { background: color-mix(in srgb, var(--studio-text) 8%, transparent); border-radius: 4px; }
 .crucible-studio-outliner:has(> .crucible-studio-collections[data-open="true"]) > .crucible-studio-tree { min-block-size: 80px; }
 .crucible-studio-outliner > .crucible-studio-collections > .crucible-studio-collections-header {
   position: sticky;
@@ -670,7 +677,6 @@ registerStudioStyle(`
   display: grid;
   gap: var(--studio-space-4);
   /* The Scene list's row and icon sizes. */
-  --studio-tree-row-size: 36px;
   --studio-collection-column: 26px;
   --studio-collection-fold-column: 24px;
   --studio-collection-icon: 15px;
@@ -681,13 +687,12 @@ registerStudioStyle(`
 .crucible-studio-collection-tree .crucible-studio-collection-row {
   display: grid;
   grid-template-columns: var(--studio-collection-fold-column) minmax(0, 1fr) var(--studio-collection-fold-column) repeat(3, var(--studio-collection-column));
-  grid-template-rows: minmax(var(--studio-tree-row-size), auto);
   align-items: center;
   gap: 0;
   padding: 0 2px 0 var(--studio-space-8);
 }
 .crucible-studio-collection-tree .crucible-studio-collection-row > * { grid-row: 1; }
-.crucible-studio-collection-row[data-level="1"]:not(:first-child) { margin-block-start: var(--studio-space-8); }
+.crucible-studio-collection-row[data-level="1"]:not(:first-child) { margin-block-start: var(--studio-space-4); }
 .crucible-studio-collection-row .crucible-studio-collection-fold { grid-column: 1; }
 .crucible-studio-collection-row .crucible-studio-tree-select { grid-column: 2; }
 .crucible-studio-collection-row .crucible-studio-collection-count { grid-column: 3; }
@@ -745,7 +750,7 @@ registerStudioStyle(`
 .crucible-studio button.crucible-studio-collection-fold:focus-visible,
 .crucible-studio button.crucible-studio-collection-more:focus-visible { outline-offset: -2px; }
 .crucible-studio-collection-count { color: var(--studio-muted); font-size: 12px; text-align: end; padding-inline: 0 var(--studio-space-4); }
-.crucible-studio-collection-row button.crucible-studio-collection-more[data-icon],
+.crucible-studio-collection-row button.crucible-studio-collection-more[data-icon] { color: var(--studio-text); }
 .crucible-studio-collection-row button.crucible-studio-tree-eye[data-icon],
 .crucible-studio-collection-row button.crucible-studio-tree-lock[data-icon] { color: var(--studio-icon); }
 .crucible-studio-collection-row button.crucible-studio-collection-more[data-icon]:hover,
@@ -753,11 +758,9 @@ registerStudioStyle(`
 .crucible-studio-collection-row button.crucible-studio-tree-lock[data-icon]:hover { color: var(--studio-text); }
 .crucible-studio-collection-row button.crucible-studio-tree-lock[data-lock="own"] { color: var(--studio-text); }
 .crucible-studio-collection-row button.crucible-studio-tree-lock[data-lock="inherited"] { color: var(--studio-muted); cursor: default; }
-.crucible-studio button.crucible-studio-collection-more { opacity: 0; }
-.crucible-studio-collection-row:hover button.crucible-studio-collection-more,
-.crucible-studio-collection-row:focus-within button.crucible-studio-collection-more,
-.crucible-studio-collection-row[data-selected="true"] button.crucible-studio-collection-more,
-.crucible-studio button.crucible-studio-collection-more[aria-expanded="true"] { opacity: 1; }
+.crucible-studio-collection-row button.crucible-studio-tree-eye[data-hidden="true"] { opacity: 1; }
+.crucible-studio button.crucible-studio-collection-more { opacity: 1; }
+.crucible-studio-collection-row button.crucible-studio-collection-more .crucible-studio-icon { color: var(--studio-text); stroke-width: 2.6; }
 .crucible-studio-collection-row:hover .crucible-studio-tree-lock:not([data-lock="inherited"]),
 .crucible-studio-collection-row:focus-within .crucible-studio-tree-lock:not([data-lock="inherited"]),
 .crucible-studio-collection-row[data-selected="true"] .crucible-studio-tree-lock:not([data-lock="inherited"]) { opacity: 1; }
