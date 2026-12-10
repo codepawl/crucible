@@ -16,6 +16,7 @@ function viewportOf(panelElement) {
 export function createAssetBrowserPanel(context) {
   const { documentReference, controller, builders, announce, announceError } = context;
   const { createElement, createIcon } = builders;
+  const pageSize = context.assetPageSize ?? ASSET_PAGE_SIZE;
   const searchInput = createElement(documentReference, 'input', {
     className: 'crucible-studio-assets-search',
     type: 'search',
@@ -23,7 +24,8 @@ export function createAssetBrowserPanel(context) {
   });
   const countLine = createElement(documentReference, 'p', { className: 'crucible-studio-assets-count', attributes: { 'aria-live': 'polite' } });
   const list = createElement(documentReference, 'div', { className: 'crucible-studio-assets-list', attributes: { role: 'listbox', 'aria-label': 'Things you can place' } });
-  const element = createElement(documentReference, 'div', { className: 'crucible-studio-assets' }, searchInput, countLine, list);
+  const topRow = createElement(documentReference, 'div', { className: 'crucible-studio-assets-top' }, searchInput, countLine);
+  const element = createElement(documentReference, 'div', { className: 'crucible-studio-assets' }, topRow, list);
   let allItems = [];
   let matches = [];
   let pageCount = 1;
@@ -31,15 +33,25 @@ export function createAssetBrowserPanel(context) {
   let draggedItem = null;
   let preview = null;
   let wiredViewport = null;
+  let wiredRoot = null;
+  let dragListeners = null;
   let disposed = false;
 
   const rowButtons = () => [...list.querySelectorAll('.crucible-studio-assets-row')];
+
+  // The scene list marks the selection itself; this only brings the new row into view.
+  function revealInSceneList(nodeId) {
+    const root = element.closest?.('.crucible-studio');
+    const row = Array.from(root?.querySelectorAll?.('.crucible-studio-tree-row') ?? []).find(entry => entry.dataset.selected === 'true');
+    if (row) row.scrollIntoView?.({ block: 'nearest' });
+  }
 
   function placeItem(item, point = ASSET_ORIGIN) {
     try {
       const { label, selectNodeId, operations } = buildAssetOperations(item, controller.exportRecipe(), point);
       controller.applyImportOperations(operations, { selectNodeId });
-      announce?.(`Added ${label}`, undefined, 'success', { quiet: true });
+      announce?.(`Added ${label}`, undefined, 'success');
+      if (selectNodeId) (documentReference.defaultView ?? globalThis).setTimeout?.(() => revealInSceneList(selectNodeId), 120);
       return selectNodeId;
     } catch (error) {
       announceError?.(error.message);
@@ -53,9 +65,8 @@ export function createAssetBrowserPanel(context) {
       event.stopPropagation();
       placeItem(item);
     });
-    const name = createElement(documentReference, 'span', { className: 'crucible-studio-assets-name' }, item.name);
     const tags = createElement(documentReference, 'span', { className: 'crucible-studio-assets-tags', textContent: item.tags.join(' ') });
-    name.append(tags);
+    const name = createElement(documentReference, 'span', { className: 'crucible-studio-assets-name' }, createElement(documentReference, 'span', { className: 'crucible-studio-assets-title', textContent: item.name }), tags);
     const row = createElement(documentReference, 'div', {
       className: 'crucible-studio-assets-row',
       draggable: true,
@@ -77,7 +88,7 @@ export function createAssetBrowserPanel(context) {
   }
 
   function renderList() {
-    const { shown, hidden } = pageAssetItems(matches, pageCount);
+    const { shown, hidden } = pageAssetItems(matches, pageCount, pageSize);
     const children = [];
     if (matches.length === 0) {
       children.push(createElement(documentReference, 'p', { className: 'crucible-studio-assets-empty', dataset: { assetsEmpty: 'true' }, textContent: emptySearchText(searchInput.value) }));
@@ -93,7 +104,7 @@ export function createAssetBrowserPanel(context) {
       }
     }
     if (hidden > 0) {
-      const more = createElement(documentReference, 'button', { type: 'button', className: 'crucible-studio-assets-add', textContent: `Show ${Math.min(hidden, ASSET_PAGE_SIZE)} more of ${hidden} left`, dataset: { assetsMore: 'true' } });
+      const more = createElement(documentReference, 'button', { type: 'button', className: 'crucible-studio-assets-add', textContent: `Show ${Math.min(hidden, pageSize)} more of ${hidden} left`, dataset: { assetsMore: 'true' } });
       more.addEventListener('click', () => {
         pageCount += 1;
         renderList();
@@ -114,13 +125,15 @@ export function createAssetBrowserPanel(context) {
   function moveActive(step) {
     const rows = rowButtons();
     if (rows.length === 0) return;
-    activeIndex = Math.min(rows.length - 1, Math.max(0, activeIndex + step));
+    const wanted = Math.max(0, activeIndex + step);
+    if (wanted >= rows.length && pageAssetItems(matches, pageCount, pageSize).hidden > 0) pageCount += 1;
+    activeIndex = Math.min(pageAssetItems(matches, pageCount, pageSize).shown.length - 1, wanted);
     renderList();
     rowButtons()[activeIndex]?.focus?.();
   }
 
   function shownItem(index) {
-    return pageAssetItems(matches, pageCount).shown[index] ?? null;
+    return pageAssetItems(matches, pageCount, pageSize).shown[index] ?? null;
   }
 
   element.addEventListener('keydown', event => {
@@ -179,17 +192,19 @@ export function createAssetBrowserPanel(context) {
     const root = element.closest?.('.crucible-studio');
     if (!viewport || !root || viewport === wiredViewport) return;
     wiredViewport = viewport;
+    wiredRoot = root;
     const handles = event => draggedItem && (event.target === viewport || viewport.contains?.(event.target));
-    root.addEventListener('dragover', event => {
+    dragListeners = {
+    dragover: event => {
       if (!handles(event)) return;
       event.preventDefault?.();
       event.stopPropagation?.();
       showPreview(viewport, dropPointAt(viewport, event));
-    }, true);
-    root.addEventListener('dragenter', event => {
+    },
+    dragenter: event => {
       if (handles(event)) event.stopPropagation?.();
-    }, true);
-    root.addEventListener('drop', event => {
+    },
+    drop: event => {
       if (!handles(event)) return;
       event.preventDefault?.();
       event.stopPropagation?.();
@@ -197,7 +212,9 @@ export function createAssetBrowserPanel(context) {
       const { point } = dropPointAt(viewport, event);
       endDrag();
       if (point) placeItem(item, point);
-    }, true);
+    },
+    };
+    for (const [type, listener] of Object.entries(dragListeners)) root.addEventListener(type, listener, true);
   }
 
   function sync() {
@@ -216,7 +233,10 @@ export function createAssetBrowserPanel(context) {
     dispose: () => {
       disposed = true;
       endDrag();
+      for (const [type, listener] of Object.entries(dragListeners ?? {})) wiredRoot.removeEventListener(type, listener, true);
+      dragListeners = null;
     },
+    listening: () => dragListeners !== null,
     add: (itemId, point) => {
       const item = allItems.find(entry => entry.id === itemId);
       if (!item) throw new RangeError(`No asset ${JSON.stringify(itemId)} in the list. Pass an id from the list, such as "shape:box".`);

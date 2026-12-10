@@ -146,6 +146,51 @@ test('the panel lists, filters, shows the empty state and adds on Enter and on t
   panel.dispose();
 });
 
+function mountPanel(testContext, extra = {}) {
+  const dom = installStudioDom();
+  const studio = createStudio(dom.container, { recipe: recipe(), renderer: createFakeRenderer() });
+  const createElement = (doc, tag, props = {}, ...children) => {
+    const element = doc.createElement(tag);
+    for (const [key, value] of Object.entries(props)) {
+      if (key === 'attributes') Object.entries(value).forEach(([name, item]) => element.setAttribute(name, String(item)));
+      else if (key === 'dataset') Object.assign(element.dataset, value);
+      else element[key] = value;
+    }
+    element.append(...children);
+    return element;
+  };
+  const panel = createAssetBrowserPanel({ documentReference: dom.document, controller: studio.controller, builders: { createElement, createIcon: doc => doc.createElement('span') }, announce: () => {}, announceError: message => assert.fail(message), ...extra });
+  dom.container.querySelector('.crucible-studio').append(panel.element);
+  panel.sync();
+  testContext.after(() => {
+    panel.dispose();
+    studio.dispose();
+    dom.uninstall();
+  });
+  return { dom, studio, panel };
+}
+
+test('arrow keys keep going past the last rendered row by loading the next page', testContext => {
+  const { panel } = mountPanel(testContext, { assetPageSize: 5 });
+  const rows = () => panel.element.querySelectorAll('.crucible-studio-assets-row');
+  assert.equal(rows().length, 5);
+  for (let press = 0; press < 7; press += 1) dispatch(panel.element, 'keydown', { key: 'ArrowDown' });
+  assert.equal(rows().length, 10, 'the second page loaded when the key moved past row 5');
+  assert.equal(rows().findIndex(row => row.dataset.active === 'true'), 7);
+});
+
+test('dispose removes the drag listeners from the Studio root, and drag state is per panel', testContext => {
+  const first = mountPanel(testContext);
+  assert.equal(first.panel.listening(), true);
+  first.panel.dispose();
+  assert.equal(first.panel.listening(), false, 'the disposed panel holds no listeners');
+  const second = mountPanel(testContext);
+  assert.equal(second.panel.listening(), true, 'a new panel wires its own');
+  const [before] = [second.studio.controller.exportRecipe().nodes.length];
+  dispatch(second.studio.controller ? second.dom.container : null, 'drop', {});
+  assert.equal(second.studio.controller.exportRecipe().nodes.length, before, 'a drop with no asset drag in this panel places nothing');
+});
+
 test('the tab styles use tokens only: no literal colour, no pill radius, no divider rules', () => {
   assert.doesNotMatch(ASSET_BROWSER_CSS, /#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/i);
   assert.doesNotMatch(ASSET_BROWSER_CSS, /border-radius:\s*(999|9999|50%)/);
