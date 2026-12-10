@@ -2486,11 +2486,11 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
     if (!recipe.particles) {
       return null;
     }
-    const emitterMeshes = new Set(recipe.particles.systems.map(system => system.emitter?.mesh));
+    const emitterMeshes = new Set(recipe.particles.systems.map(system => system.emitter?.mesh ?? system.surface));
     const involvedNodes = recipe.nodes.filter(node => emitterMeshes.has(node.id) || recipe.particles.systems.some(system => system.node === node.id));
     const oceanTracks = (recipe.motion?.tracks ?? []).filter(track => track.kind === 'geometry' && track.property === 'oceanTime');
     // An emitter that follows a node reads its animated transform, so the motion, the physics and the node tree are part of the key.
-    const followsNode = recipe.particles.systems.some(system => system.emitter?.follow || system.type === 'beam' || system.type === 'trail');
+    const followsNode = recipe.particles.systems.some(system => system.emitter?.follow || system.skinned || system.type === 'beam' || system.type === 'trail');
     const followedPose = followsNode ? [recipe.motion, recipe.physics, recipe.armatures, recipe.nodes.map(node => [node.id, node.parent, node.translation, node.rotation, node.scale])] : null;
     const key = JSON.stringify([recipe.particles, involvedNodes, involvedNodes.map(node => geometryRecords.get(node.geometry).signature), oceanTracks, followedPose]);
     if (particleBake?.key !== key) {
@@ -2499,7 +2499,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
         oceanTimeAt: (geometryId, time) => stagedState.motionSampler?.sample(time)?.geometries?.get(geometryId)?.oceanTime ?? null,
         geometryAt: (geometryId, oceanTime) => agentSceneModule('motion').oceanTimeGeometry(recipe, geometryId, oceanTime, undefined, (definition, stack) => Object.freeze(generateGeometry({ ...definition, stack }, stagedState.maxGeometryVertices, cutterScopeOf(recipe.geometries, heightSourcesOf(recipe))))),
       };
-      particleBake = { key, sampler: agentSceneModule('particles').bakeAgentParticles(recipe.particles, recipe, geometryMap(geometryRecords), sea, { matrixAt: (nodeId, time) => worldMatrixAt(stagedState, nodeId, time) }) };
+      particleBake = { key, sampler: agentSceneModule('particles').bakeAgentParticles(recipe.particles, recipe, geometryMap(geometryRecords), sea, { matrixAt: (nodeId, time) => worldMatrixAt(stagedState, nodeId, time), skinBindingOf: nodeId => stagedState.skinBindings?.get(nodeId) }) };
     }
     return particleBake.sampler;
   }
