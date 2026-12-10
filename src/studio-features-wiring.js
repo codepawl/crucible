@@ -22,6 +22,7 @@ import { mountWorldExtrasPanel } from './studio-world-extras-ui.js';
 
 export const STUDIO_IMPORT_ACCEPT = '.glb,.obj,.stl,.hdr,.cube,.ply,.spz,.bvh,.png,.jpg,.jpeg,.webp';
 export { STUDIO_GENERATOR_GROUPS, buildGeneratorAddOperations };
+export { createMeshOverlays } from './studio-mesh-overlays.js';
 
 /**
  * The viewport tools that only mark the view and never edit the scene: Note (when a host can take it) and Measure. Turning one

@@ -44,6 +44,21 @@ export { cornerFaces, cornerCycles, edgeCornerTable, faceParts } from './mesh-to
 export { triangulateFaces, splitSharpEdges } from './mesh-restructure.js';
 export { runModifierEdit, normalizeModifierEdit, SIMPLE_DEFORM_MODES, MAX_SMOOTH_ITERATIONS } from './mesh-modifiers.js';
 export { markEdges, slideElements, ripElements, spinGeometry, connectVertices } from './mesh-hard-surface.js';
+
+let baseShapesPromise = null;
+
+/**
+ * Load the starter base meshes: resolves to { createBaseShape, BASE_SHAPES, BASE_SHAPE_NAMES }. The part tables and the
+ * grid builder load on first use so the rest of this entry stays small. Safe to call repeatedly.
+ */
+export function loadBaseShapes() {
+  baseShapesPromise ??= import('./mesh-base-shapes.js').catch(error => {
+    baseShapesPromise = null;
+    throw error;
+  });
+  return baseShapesPromise;
+}
+
 /** Loads blurWeights, averageWeights, gradientWeights, mirrorWeights and normalizeWeights on first use, so the entry stays small. */
 export function loadWeightTools() {
   return import('./weight-tools.js');
