@@ -29,7 +29,11 @@ const PART_KEYS = Object.freeze(['id', 'name', 'version', 'size', 'counts', 'nod
 const CONTENT_KEYS = Object.freeze(['version', 'nodes', 'geometries', 'materials']);
 const NOT_REFERENCES = new Set(['label', 'name', 'description', 'notes', 'text', 'properties']);
 const SCENE_WIDE_SECTIONS = new Set(['format', 'schemaVersion', 'nodes', 'geometries', 'materials', 'collections', 'camera', 'environment', 'effects', 'shadow', 'output', 'pixelGrid', 'postPasses', 'postPassesAntialias']);
-const MAXIMUM_ID_LENGTH = 48;
+const MAXIMUM_ID_LENGTH = 128;
+const MAXIMUM_LABEL_LENGTH = 256;
+const SIGNIFICANT_DIGITS = 9;
+const NEGLIGIBLE_NUMBER = 1e-12;
+const UNSAFE_ID_PATTERN = /[\u0000-\u001f\u007f/\\]|^\.{1,2}$/;
 const URL_PATTERN = /^[a-z][a-z0-9+.-]*:\/\//i;
 const ID_PREFIX_PATTERN = /^[A-Za-z0-9._-]{0,24}$/;
 
@@ -91,7 +95,31 @@ export function sha256Hex(text) {
   return hash.map(value => (value >>> 0).toString(16).padStart(8, '0')).join('');
 }
 
-const partIdOf = content => `part-${sha256Hex(canonicalJson(content)).slice(0, 16)}`;
+// The id hashes a rounded form of the part so that the last-digit drift of the scene's own normalising (a quaternion is
+// renormalised on every commit) cannot change it. The stored part keeps its exact numbers.
+function roundedNumber(value) {
+  if (!Number.isFinite(value) || Math.abs(value) < NEGLIGIBLE_NUMBER) return 0;
+  return Number(value.toPrecision(SIGNIFICANT_DIGITS));
+}
+
+function normalizedQuaternion(rotation) {
+  const length = Math.hypot(...rotation);
+  return length > 0 ? rotation.map(component => component / length) : rotation;
+}
+
+function roundedForId(value) {
+  if (typeof value === 'number') return roundedNumber(value);
+  if (Array.isArray(value)) return value.map(roundedForId);
+  if (value === null || typeof value !== 'object') return value;
+  return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, roundedForId(child)]));
+}
+
+function idContent(content) {
+  const nodes = content.nodes.map(node => (Array.isArray(node.rotation) && node.rotation.length === 4 && node.rotation.every(Number.isFinite) ? { ...node, rotation: normalizedQuaternion(node.rotation) } : node));
+  return roundedForId({ ...content, nodes });
+}
+
+const partIdOf = content => `part-${sha256Hex(canonicalJson(idContent(content))).slice(0, 16)}`;
 
 function contentOf(part) {
   return Object.fromEntries(CONTENT_KEYS.map(key => [key, part[key]]));
@@ -128,6 +156,9 @@ function refuseNonTravelling(recipe, nodes, ids) {
   const partNodeIds = new Set(nodes.map(node => node.id));
   const outsideNodeIds = new Set(recipe.nodes.filter(node => !partNodeIds.has(node.id)).map(node => node.id));
   for (const node of nodes) {
+    if (node.collections !== undefined) {
+      throw refuse('extract-part.node', node.id, `a part whose nodes belong to no collection, but "${node.id}" is a member of ${JSON.stringify(node.collections)}; a collection belongs to the scene, so remove the node from it first`);
+    }
     if (node.skin !== undefined || node.armature !== undefined) {
       throw refuse('extract-part.node', node.id, `a part without a rig, but "${node.id}" has a skin or armature that is generated outside the part; bake or remove the rig first`);
     }
@@ -267,6 +298,14 @@ export function extractPart(recipe, nodeId, options = {}) {
   });
 }
 
+// The scene's own rule for an id is 1 to 128 characters that are not blank; a part also refuses control characters, slashes
+// and the names "." and "..", because a part's ids may become file names and paths later.
+function assertSafeId(id) {
+  if (typeof id !== 'string' || !id.trim() || id.length > MAXIMUM_ID_LENGTH || UNSAFE_ID_PATTERN.test(id)) {
+    throw refuse('part.id', id, `an id of 1 to ${MAXIMUM_ID_LENGTH} characters with no control characters, slashes or backslashes, and not "." or "..", such as "wheel-left"; rename it in the scene first`);
+  }
+}
+
 /** Throws unless a value is a well-formed part whose id matches its content; returns it. */
 export function assertPart(part) {
   if (part === null || typeof part !== 'object' || Array.isArray(part)) throw refuse('part', part, 'a part object from extract-part');
@@ -285,6 +324,9 @@ export function assertPart(part) {
       throw refuse(`part.${collection}`, 'duplicate or missing ids', `one unique string id on every record of ${collection}`);
     }
   }
+  for (const record of [...part.nodes, ...part.geometries, ...part.materials]) assertSafeId(record.id);
+  const tooLong = part.nodes.find(node => typeof node.label === 'string' && node.label.length > MAXIMUM_LABEL_LENGTH);
+  if (tooLong) throw refuse('part.nodes', `${tooLong.label.length} characters`, `a label of at most ${MAXIMUM_LABEL_LENGTH} characters on "${tooLong.id}", as the scene allows`);
   const nodeIds = new Set(part.nodes.map(node => node.id));
   const orphan = part.nodes.slice(1).find(node => !nodeIds.has(node.parent));
   if (orphan) throw refuse('part.nodes', orphan.id, `nodes whose parent is a node of the part, but the parent of "${orphan.id}" is ${JSON.stringify(orphan.parent)}`);
