@@ -5964,9 +5964,11 @@ test('the magnet and its targets sit on the transform bar, lit when on, and are 
     ['Increment', 'increment', true],
     ['Vertex', 'vertex', true],
     ['Edge', 'edge', true],
+    ['Edge centre', 'edge-center', true],
     ['Face', 'face', true],
+    ['Face centre', 'face-center', true],
   ]);
-  assert.deepEqual(snapChoices(panel).map(item => item.getAttribute('aria-pressed')), ['true', 'false', 'false', 'false']);
+  assert.deepEqual(snapChoices(panel).map(item => item.getAttribute('aria-pressed')), ['true', 'false', 'false', 'false', 'false', 'false']);
   assert.ok(STUDIO_CSS.includes('button[data-transform-bar="snap"][aria-pressed="true"] svg'), 'the lit magnet is filled, not only tinted');
 
   toggle.click();
@@ -5978,7 +5980,7 @@ test('the magnet and its targets sit on the transform bar, lit when on, and are 
   byText(panel, 'Vertex').click();
   ui.studio.renderNow();
   assert.equal(ui.controller.interactionSettings.snapTarget, 'vertex');
-  assert.deepEqual(snapChoices(panel).map(item => item.getAttribute('aria-pressed')), ['false', 'true', 'false', 'false']);
+  assert.deepEqual(snapChoices(panel).map(item => item.getAttribute('aria-pressed')), ['false', 'true', 'false', 'false', 'false', 'false']);
 
   const next = mountStudio(testContext, { preferenceStorage, sharedDom: ui.dom });
   const nextParts = snapParts(next);
