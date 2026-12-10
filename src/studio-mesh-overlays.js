@@ -1,6 +1,7 @@
 // Viewport overlays for checking a mesh before export: which faces point inward, where the normals go, how big the
 // selection is, and which edges carry a seam or a sharp mark. Four independent toggles in the View menu, off by default,
 // kept in the browser. The pure parts come first; the drawing and the menu entries follow.
+import { mat4, vec3 } from 'gl-matrix';
 import { faceNormals } from './mesh-normals.js';
 import { cornerFaces, edgeCornerTable, faceParts } from './mesh-topology.js';
 import { createSvgElement } from './studio-svg.js';
@@ -8,7 +9,9 @@ import { studioIconPath } from './studio-icons.js';
 import { registerStudioMenuEntry, registerStudioStyle } from './studio-registry.js';
 
 export const OVERLAY_NAMES = Object.freeze(['faceOrientation', 'normals', 'statistics', 'marks']);
-export const NORMAL_LENGTH_SHARES = Object.freeze({ short: 0.03, medium: 0.06, long: 0.12 });
+export const NORMAL_LENGTH_SHARES = Object.freeze({ short: 0.04, medium: 0.08, long: 0.16 });
+// A normal line never draws shorter than this on screen, so a small or distant mesh still shows its directions.
+export const NORMAL_MINIMUM_PIXELS = 10;
 // Past these counts the overlay draws a sample, and the readout says how many of how many.
 export const FACE_TINT_LIMIT = 2500;
 export const NORMAL_LINE_LIMIT = 2500;
@@ -119,6 +122,40 @@ function faceCentre(mesh, face) {
   return centre.map(sum => sum / (end - start));
 }
 
+/**
+ * Whether the true outward side of a face looks at the viewer. A face flagged inward has its stored normal reversed first, so a flipped
+ * face seen from outside counts as seen. `viewer` is { eye } for a perspective view or { direction } (towards the viewer) for an orthographic one, in the mesh's space.
+ */
+export function faceSeenFromOutside(mesh, normals, inward, face, viewer) {
+  const sign = inward[face] ? -1 : 1;
+  const centre = viewer.direction ? null : faceCentre(mesh, face);
+  let alongNormal = 0;
+  for (let axis = 0; axis < 3; axis++) {
+    const toward = viewer.direction ? viewer.direction[axis] : viewer.eye[axis] - centre[axis];
+    alongNormal += normals[face * 3 + axis] * sign * toward;
+  }
+  return alongNormal > 0;
+}
+
+/** The faces to tint, split by colour: seen faces whose front is outside (front) and seen faces whose front is inside (back). */
+export function visibleTints(mesh, normals, inward, faces, viewer) {
+  const tints = { front: [], back: [] };
+  for (const face of faces) {
+    if (faceSeenFromOutside(mesh, normals, inward, face, viewer)) tints[inward[face] ? 'back' : 'front'].push(face);
+  }
+  return tints;
+}
+
+/** The camera in the mesh's own space, or null when the node's matrix cannot be inverted. */
+export function viewerInMeshSpace(camera, matrix) {
+  const inverse = matrix ? mat4.invert(mat4.create(), matrix) : mat4.create();
+  if (!inverse) return null;
+  const eye = vec3.transformMat4(vec3.create(), camera.eye, inverse);
+  if (camera.projection !== 'orthographic') return { eye };
+  const target = vec3.transformMat4(vec3.create(), camera.target, inverse);
+  return { direction: vec3.subtract(vec3.create(), eye, target) };
+}
+
 /** The diagonal of the mesh's bounds, which the normal length is a share of. */
 export function meshDiagonal(mesh) {
   const low = [Infinity, Infinity, Infinity];
@@ -160,7 +197,13 @@ export function markedEdges(mesh) {
     if (seamColumn?.[edge]) seams.push(edge);
     if (sharpColumn?.[edge]) sharps.push(edge);
   }
-  return { seams, sharps };
+  // A flat shaded mesh has the column set on every edge where render normals split, so all edges sharp is shading and not a person's mark.
+  return { seams, sharps, allSharp: mesh.edgeCount > 0 && sharps.length === mesh.edgeCount };
+}
+
+/** The readout words for the sharp count. */
+export function sharpLegend(marks) {
+  return marks.allSharp ? 'Sharp: all edges (flat shaded)' : `Sharp ${marks.sharps.length}`;
 }
 
 function faceKind(mesh, face) {
@@ -314,6 +357,14 @@ function partsOfNode(scene, nodeId) {
   return scene.parts.filter(part => part.name.split('/')[0] === nodeId && part.geometry?.indices?.length > 0);
 }
 
+// A cheap fingerprint of a selection, so the counts are redone only when the picked elements change.
+function selectionSignature(selection) {
+  if (!selection) return 'none';
+  let hash = 2166136261;
+  for (const index of selection.indices) hash = Math.imul(hash ^ index, 16777619) >>> 0;
+  return `${selection.mode}|${selection.indices.length}|${hash}`;
+}
+
 const formatCount = value => value.toLocaleString('en-US');
 const ICON_SIZE = 14;
 
@@ -354,7 +405,8 @@ export function createMeshOverlays({ documentReference, controller, viewportElem
     const mesh = source.mesh ?? (await import('./agent-mesh.js')).polygonMeshOf(source.geometry);
     if (disposed || pendingKey !== source.key) return;
     const inward = inwardFaces(mesh);
-    record = { key: source.key, mesh, inward, tint: facesToTint(inward), marks: markedEdges(mesh), counts: meshStatistics(mesh), diagonal: meshDiagonal(mesh), lint: null, normalsFor: null };
+    const table = edgeCornerTable(mesh);
+    record = { key: source.key, mesh, inward, table, faceOfCorner: cornerFaces(mesh), tint: facesToTint(inward), marks: markedEdges(mesh), counts: meshStatistics(mesh), diagonal: meshDiagonal(mesh), lint: null, normalsFor: null, selectionKey: '', selectionStats: null };
     requestFrame();
   }
 
@@ -388,7 +440,12 @@ export function createMeshOverlays({ documentReference, controller, viewportElem
       return selectionRead.stats;
     }
     const selection = meshEditor.selection;
-    selectionRead = { at: now, stats: selection ? { mode: selection.mode, ...selectionStatistics(shown.mesh, selection) } : null };
+    const signature = selectionSignature(selection);
+    if (shown.selectionKey !== signature) {
+      shown.selectionKey = signature;
+      shown.selectionStats = selection ? { mode: selection.mode, ...selectionStatistics(shown.mesh, selection) } : null;
+    }
+    selectionRead = { at: now, stats: shown.selectionStats };
     return selectionRead.stats;
   }
 
@@ -398,33 +455,29 @@ export function createMeshOverlays({ documentReference, controller, viewportElem
 
   function drawGeometry(gizmoSvg, shown, source, options) {
     const project = controller.worldPointProjector();
-    const camera = controller.viewCamera;
+    const viewer = viewerInMeshSpace(controller.viewCamera, source.matrix);
+    if (!viewer) return [];
     const group = createSvgElement(documentReference, 'g', { class: 'crucible-studio-mesh-overlay', 'aria-hidden': 'true' });
     const toScreen = point => project(transformPoint(source.matrix, point));
-    const facing = (centre, tip) => {
-      const worldCentre = transformPoint(source.matrix, centre);
-      const worldTip = transformPoint(source.matrix, tip);
-      const toward = camera.projection === 'orthographic'
-        ? camera.eye.map((value, axis) => value - camera.target[axis])
-        : camera.eye.map((value, axis) => value - worldCentre[axis]);
-      return worldTip.reduce((sum, value, axis) => sum + (value - worldCentre[axis]) * toward[axis], 0) > 0;
+    shown.faceNormals ??= faceNormals(shown.mesh);
+    const seen = new Int8Array(shown.mesh.faceCount);
+    const isSeen = face => {
+      if (seen[face] === 0) seen[face] = faceSeenFromOutside(shown.mesh, shown.faceNormals.normals, shown.inward, face, viewer) ? 1 : -1;
+      return seen[face] === 1;
     };
     const notes = [];
-    if (options.faceOrientation) notes.push(...drawFaceOrientation(group, shown, toScreen, facing));
-    if (options.marks) notes.push(...drawMarks(group, shown, toScreen));
-    if (options.normals) notes.push(...drawNormals(group, shown, toScreen, facing, options.normalLength));
+    if (options.faceOrientation) notes.push(...drawFaceOrientation(group, shown, toScreen, isSeen));
+    if (options.marks) notes.push(...drawMarks(group, shown, toScreen, isSeen));
+    if (options.normals) notes.push(...drawNormals(group, shown, toScreen, isSeen, options.normalLength));
     gizmoSvg.append(group);
     return notes;
   }
 
-  function drawFaceOrientation(group, shown, toScreen, facing) {
+  function drawFaceOrientation(group, shown, toScreen, isSeen) {
     const { mesh } = shown;
-    const { normals } = shown.faceNormals ??= faceNormals(mesh);
     const paths = { front: '', back: '' };
     for (const face of shown.tint.faces) {
-      const centre = faceCentre(mesh, face);
-      const tip = centre.map((value, axis) => value + normals[face * 3 + axis]);
-      if (!facing(centre, tip)) continue;
+      if (!isSeen(face)) continue;
       const points = [];
       for (let corner = mesh.faceOffsets[face]; corner < mesh.faceOffsets[face + 1]; corner++) {
         const vertex = mesh.cornerVertices[corner] * 3;
@@ -438,25 +491,42 @@ export function createMeshOverlays({ documentReference, controller, viewportElem
     return shown.tint.sampled ? [`Face orientation: ${formatCount(shown.tint.faces.length)} of ${formatCount(shown.tint.total)} faces drawn, every inward one first.`] : [];
   }
 
-  function drawNormals(group, shown, toScreen, facing, lengthName) {
+  function drawNormals(group, shown, toScreen, isSeen, lengthName) {
     if (shown.normalsFor?.name !== lengthName) shown.normalsFor = { name: lengthName, ...normalLines(shown.mesh, { lengthShare: NORMAL_LENGTH_SHARES[lengthName] }) };
     let data = '';
     for (const line of shown.normalsFor.lines) {
-      if (!facing(line.from, line.to)) continue;
+      if (!isSeen(line.face)) continue;
       const start = toScreen(line.from);
       const end = toScreen(line.to);
-      if (start.visible && end.visible) data += `M${start.x.toFixed(1)} ${start.y.toFixed(1)}L${end.x.toFixed(1)} ${end.y.toFixed(1)}`;
+      if (!start.visible || !end.visible) continue;
+      const reach = Math.hypot(end.x - start.x, end.y - start.y);
+      const stretch = reach > 0 && reach < NORMAL_MINIMUM_PIXELS ? NORMAL_MINIMUM_PIXELS / reach : 1;
+      data += `M${start.x.toFixed(1)} ${start.y.toFixed(1)}L${(start.x + (end.x - start.x) * stretch).toFixed(1)} ${(start.y + (end.y - start.y) * stretch).toFixed(1)}`;
     }
+    appendPath(group, 'crucible-studio-mesh-overlay-normals-edge', data);
     appendPath(group, 'crucible-studio-mesh-overlay-normals', data);
     return shown.normalsFor.sampled ? [`Normals: ${formatCount(shown.normalsFor.lines.length)} of ${formatCount(shown.normalsFor.total)} faces drawn.`] : [];
   }
 
-  function drawMarks(group, shown, toScreen) {
+  // A marked edge draws when one of its faces is seen from outside; an edge on the border of the mesh always draws.
+  function edgeIsSeen(shown, edge, isSeen) {
+    const { table, faceOfCorner } = shown;
+    const first = table.edgeOffsets[edge];
+    const last = table.edgeOffsets[edge + 1];
+    if (last - first <= 1) return true;
+    for (let row = first; row < last; row++) {
+      if (isSeen(faceOfCorner[table.edgeCorners[row]])) return true;
+    }
+    return false;
+  }
+
+  function drawMarks(group, shown, toScreen, isSeen) {
     const notes = [];
-    for (const [kind, edges] of [['seam', shown.marks.seams], ['sharp', shown.marks.sharps]]) {
+    for (const [kind, edges] of [['seam', shown.marks.seams], ['sharp', shown.marks.allSharp ? [] : shown.marks.sharps]]) {
       const picked = sampledIndices(edges.length, MARKED_EDGE_LIMIT).map(index => edges[index]);
       let data = '';
       for (const edge of picked) {
+        if (!edgeIsSeen(shown, edge, isSeen)) continue;
         const start = toScreen(vertexOf(shown.mesh, shown.mesh.edgeVertices[edge * 2]));
         const end = toScreen(vertexOf(shown.mesh, shown.mesh.edgeVertices[edge * 2 + 1]));
         if (start.visible && end.visible) data += `M${start.x.toFixed(1)} ${start.y.toFixed(1)}L${end.x.toFixed(1)} ${end.y.toFixed(1)}`;
@@ -510,7 +580,7 @@ export function createMeshOverlays({ documentReference, controller, viewportElem
     } else {
       lines.push(line('Checking the mesh'));
     }
-    if (options.marks) lines.push(line(swatch('seam'), `Seams ${formatCount(shown.marks.seams.length)}`, swatch('sharp'), `Sharp ${formatCount(shown.marks.sharps.length)}`));
+    if (options.marks) lines.push(line(swatch('seam'), `Seams ${formatCount(shown.marks.seams.length)}`, swatch('sharp'), sharpLegend(shown.marks)));
     for (const note of notes) lines.push(line(note));
     const text = lines.map(entry => entry.textContent).join('\n') + (options.marks ? '|marks' : '');
     if (text === shownText) return;
@@ -560,14 +630,16 @@ registerStudioStyle(`
 .crucible-studio {
   --studio-overlay-front: var(--studio-ok);
   --studio-overlay-back: var(--studio-warning);
-  --studio-overlay-seam: var(--studio-accent);
+  /* The hue of the front tint turned a third of the way round, so a seam is neither the selection orange nor a face tint. */
+  --studio-overlay-seam: oklch(from var(--studio-ok) l c calc(h + 100));
   --studio-overlay-sharp: var(--studio-trace);
   --studio-overlay-normals: var(--studio-trace);
 }
 .crucible-studio-mesh-overlay path { fill: none; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
 .crucible-studio-mesh-overlay-front { fill: var(--studio-overlay-front) !important; fill-opacity: 0.32; }
 .crucible-studio-mesh-overlay-back { fill: var(--studio-overlay-back) !important; fill-opacity: 0.55; }
-.crucible-studio-mesh-overlay-normals { stroke: var(--studio-overlay-normals); stroke-width: 1.25; }
+.crucible-studio-mesh-overlay-normals-edge { stroke: var(--studio-trace-edge); stroke-width: 3.5; }
+.crucible-studio-mesh-overlay-normals { stroke: var(--studio-overlay-normals); stroke-width: 1.75; }
 .crucible-studio-mesh-overlay-seam { stroke: var(--studio-overlay-seam); stroke-width: 2.5; }
 .crucible-studio-mesh-overlay-sharp { stroke: var(--studio-overlay-sharp); stroke-width: 2.5; }
 .crucible-studio-mesh-stats {
@@ -579,11 +651,11 @@ registerStudioStyle(`
   flex-direction: column;
   align-items: flex-end;
   gap: var(--studio-space-4);
-  color: #fff;
+  color: var(--studio-trace);
   font: 500 11.5px/1.4 var(--studio-font-mono);
   font-variant-numeric: tabular-nums;
   text-align: end;
-  text-shadow: 0 0 1px rgb(0 0 0 / 0.55), 0 0 3px rgb(0 0 0 / 0.55);
+  text-shadow: 0 0 1px var(--studio-trace-edge), 0 0 3px var(--studio-trace-edge);
   pointer-events: none;
   user-select: none;
 }

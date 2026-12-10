@@ -2,6 +2,7 @@ import './support/load-agent-scene-modules.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createMeshData } from '../src/mesh.js';
+import { faceNormals } from '../src/mesh-normals.js';
 import { markEdges } from '../src/mesh-hard-surface.js';
 import { lintMeshWithValues } from '../src/mesh-lint-values.js';
 import {
@@ -11,6 +12,9 @@ import {
   facesToTint,
   inwardFaces,
   markedEdges,
+  sharpLegend,
+  visibleTints,
+  viewerInMeshSpace,
   meshStatistics,
   normalLines,
   problemSummary,
@@ -105,13 +109,13 @@ test('statistics count the whole object and the selection by mode', () => {
 
 test('seam and sharp marks are read from the edge columns', () => {
   const mesh = build(CUBE_POSITIONS, CUBE_FACES);
-  assert.deepEqual(markedEdges(mesh), { seams: [], sharps: [] });
+  assert.deepEqual(markedEdges(mesh), { seams: [], sharps: [], allSharp: false });
   const mask = new Uint8Array(mesh.edgeCount);
   mask[0] = 1;
   mask[3] = 1;
   const seamed = markEdges(mesh, mask, { seam: true }).mesh;
   const sharpened = markEdges(seamed, Uint8Array.from(mask, (flag, edge) => (edge === 3 ? 1 : 0)), { sharp: true }).mesh;
-  assert.deepEqual(markedEdges(sharpened), { seams: [0, 3], sharps: [3] });
+  assert.deepEqual(markedEdges(sharpened), { seams: [0, 3], sharps: [3], allSharp: false });
 });
 
 test('the problem summary lists only what is wrong, from the lint values', () => {
@@ -140,6 +144,7 @@ test('the toggles start off, persist, and refuse a name or value that does not e
   assert.throws(() => settings.set('normals', 'yes'), /true or false/);
   assert.throws(() => settings.set('normalLength', 'huge'), /short, medium, long/);
   assert.deepEqual(Object.keys(NORMAL_LENGTH_SHARES), ['short', 'medium', 'long']);
+  assert.deepEqual(Object.values(NORMAL_LENGTH_SHARES), [0.04, 0.08, 0.16]);
   assert.equal(createOverlaySettings(null).get('statistics'), false);
 });
 
@@ -148,4 +153,46 @@ test('the View menu carries the four toggles and the normal length', () => {
   for (const label of ['Face orientation', 'Normals', 'Mesh statistics', 'Seams and sharp edges', 'Normal length']) {
     assert.ok(labels.includes(label), `${label} is registered in the View menu`);
   }
+});
+
+const CAMERA_OUTSIDE = { eye: [3, 3, 3], target: [0.5, 0.5, 0.5], projection: 'perspective' };
+// From (3, 3, 3) the cube's faces at x = 1, y = 1 and z = 1 are the near ones: faces 3, 4 and 1.
+const NEAR_FACES = [1, 3, 4];
+
+function tintsSeenFrom(faces, camera = CAMERA_OUTSIDE) {
+  const mesh = build(CUBE_POSITIONS, faces);
+  const inward = inwardFaces(mesh);
+  const all = Array.from({ length: mesh.faceCount }, (_, face) => face);
+  return visibleTints(mesh, faceNormals(mesh).normals, inward, all, viewerInMeshSpace(camera, null));
+}
+
+test('an outward cube seen from outside is green on its three near faces and has no red', () => {
+  assert.deepEqual(tintsSeenFrom(CUBE_FACES), { front: NEAR_FACES, back: [] });
+});
+
+test('one flipped face on the near side is red, with no hole in the green', () => {
+  const faces = CUBE_FACES.map((face, index) => (index === 3 ? [...face].reverse() : face));
+  assert.deepEqual(tintsSeenFrom(faces), { front: [1, 4], back: [3] });
+});
+
+test('an inside out cube seen from outside is red on its three near faces and not through the model', () => {
+  assert.deepEqual(tintsSeenFrom(reversed(CUBE_FACES)), { front: [], back: NEAR_FACES });
+});
+
+test('an orthographic view tints by direction, and a camera inside the matrix space is moved into mesh space', () => {
+  const ortho = { eye: [3, 3, 3], target: [0.5, 0.5, 0.5], projection: 'orthographic' };
+  assert.deepEqual(tintsSeenFrom(CUBE_FACES, ortho), { front: NEAR_FACES, back: [] });
+  const moved = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 10, 0, 0, 1];
+  const viewer = viewerInMeshSpace({ eye: [13, 3, 3], target: [10.5, 0.5, 0.5], projection: 'perspective' }, moved);
+  assert.deepEqual(Array.from(viewer.eye), [3, 3, 3]);
+});
+
+test('sharp on every edge is the flat shading and not a mark', () => {
+  const mesh = build(CUBE_POSITIONS, CUBE_FACES);
+  const everyEdge = markEdges(mesh, new Uint8Array(mesh.edgeCount).fill(1), { sharp: true }).mesh;
+  const marks = markedEdges(everyEdge);
+  assert.equal(marks.allSharp, true);
+  assert.equal(sharpLegend(marks), 'Sharp: all edges (flat shaded)');
+  const some = markEdges(mesh, Uint8Array.from({ length: mesh.edgeCount }, (_, edge) => (edge < 2 ? 1 : 0)), { sharp: true }).mesh;
+  assert.equal(sharpLegend(markedEdges(some)), 'Sharp 2');
 });

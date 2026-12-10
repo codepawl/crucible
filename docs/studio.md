@@ -106,10 +106,12 @@ The Mesh problems tab shows where the selected mesh is broken. It lists one row 
 
 Four View menu toggles draw what a person needs to see before export on the selected mesh. All are off by default and kept in the browser.
 
-- **Face orientation** tints faces that look at the camera green and inward-facing faces red, so a flipped part shows at once. A part counts as inward when its volume is negative or its winding disagrees with its neighbours.
-- **Normals** draws a short line from the centre of each face along its normal. **Normal length** in the View menu cycles short, medium and long, a share of the mesh size.
+- **Face orientation** tints a face green when its front is outside and red when its front is inside, so a flipped face or an inside-out part shows at once, also from outside. A face is inside when its part has negative volume or its winding disagrees with its neighbours.
+- **Normals** draws a line from the centre of each face along its normal. **Normal length** in the View menu cycles short, medium and long: 4, 8 and 16 percent of the mesh's bounding diagonal, never shorter than 10 pixels on screen.
 - **Mesh statistics** shows vertices, edges and faces (triangles, quads, other) for the object and, in Edit mode, for the selection, then the problem counts of the mesh check with a check or warning icon.
-- **Seams and sharp edges** draws marked edges in two colours, with a legend line in the readout.
+- **Seams and sharp edges** draws marked edges in two colours, with a legend line in the readout. Sharp includes the edges where shading is split, which is how a flat shaded mesh reads. When every edge is sharp the overlay draws none of them and the readout says "Sharp: all edges (flat shaded)".
+
+The overlays are drawn over the picture and do not hide behind other parts. They draw only faces whose outer side faces the camera, and an edge only when one of its faces does or it lies on the border of the mesh.
 
 The overlays draw at most 2,500 faces, 2,500 normals and 6,000 marked edges per kind. Past that they draw a sample (inward faces first) and the readout says how many of how many. The polygon mesh, face orientation and the problem check wait for the mesh to rest for 150 ms and run outside the frame, so a drag in Edit mode hides the geometry overlays until it stops.
 
