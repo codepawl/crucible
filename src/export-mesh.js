@@ -29,12 +29,12 @@ function checkColor(values, label) {
 }
 
 // Only the OBJ writer reads UVs, normals and materials. Each is optional, and one that is present must be well formed.
-function checkObjAttributes(part, vertexCount) {
+function checkObjAttributes(part, vertexCount, checkMaterial) {
   const { uvs, normals } = part.geometry;
   if (uvs?.length === vertexCount * 2) checkFinite(uvs, 'geometry.uvs');
   if (normals?.length === vertexCount * 3) checkFinite(normals, 'geometry.normals');
   const material = part.material;
-  if (material === undefined) return;
+  if (!checkMaterial || material === undefined) return;
   if (material === null || typeof material !== 'object') throw new TypeError('OBJ export requires part.material to be an object.');
   if (material.color !== undefined) checkColor(material.color, 'material.color');
   if (material.emissiveColor !== undefined) checkColor(material.emissiveColor, 'material.emissiveColor');
@@ -47,7 +47,7 @@ function checkObjAttributes(part, vertexCount) {
   if (material.opacity !== undefined) checkFactor(material.opacity, 'material.opacity');
 }
 
-function checkParts(parts, format) {
+function checkParts(parts, format, checkMaterials = true) {
   if (!Array.isArray(parts) || parts.length === 0) throw new TypeError(`${format} export requires a nonempty parts array.`);
   let triangleCount = 0;
   for (const part of parts) {
@@ -68,7 +68,7 @@ function checkParts(parts, format) {
     if (part.matrix !== undefined && (part.matrix.length !== 16 || Array.from(part.matrix).some(value => !Number.isFinite(value)))) {
       throw new RangeError(`${format} export requires part.matrix with 16 finite components.`);
     }
-    if (format === 'OBJ') checkObjAttributes(part, vertexCount);
+    if (format === 'OBJ') checkObjAttributes(part, vertexCount, checkMaterials);
     triangleCount += indices.length / 3;
     if (triangleCount > MAX_MESH_EXPORT_TRIANGLES) {
       throw new RangeError(`${format} export is limited to ${MAX_MESH_EXPORT_TRIANGLES} triangles. Simplify the scene or export fewer parts.`);
@@ -212,6 +212,7 @@ function mtlBlock(name, material) {
 
 /**
  * Returns `{ obj, mtl }` as text. The OBJ names the MTL by `mtlFilename` (default `model.mtl`); save both files side by side.
+ * `mtlFilename: null` writes an OBJ with no `mtllib` and no `usemtl` lines, for a caller that saves the OBJ alone.
  * Colors in the MTL are the linear base colors of the parts, with roughness and metallic as `Pr` and `Pm`
  * and the opacity of a mask, blend or add material as `d`.
  */
@@ -220,15 +221,17 @@ function checkAttribute(part, name, expectedLength) {
 }
 
 export function exportObj(parts, options = {}) {
-  checkParts(parts, 'OBJ');
+  // Without a material library the materials are never read, so only the geometry is validated.
+  checkParts(parts, 'OBJ', options.mtlFilename !== null);
   const target = exportTarget(options, 'OBJ');
-  const mtlFilename = options.mtlFilename ?? 'model.mtl';
-  if (typeof mtlFilename !== 'string' || !/^[A-Za-z0-9_.-]{1,64}\.mtl$/.test(mtlFilename)) {
+  const mtlFilename = options.mtlFilename === undefined ? 'model.mtl' : options.mtlFilename;
+  const writesMaterialLibrary = mtlFilename !== null;
+  if (writesMaterialLibrary && (typeof mtlFilename !== 'string' || !/^[A-Za-z0-9_.-]{1,64}\.mtl$/.test(mtlFilename))) {
     throw new TypeError('OBJ export mtlFilename must be a plain file name ending in .mtl, such as "model.mtl".');
   }
   const materialNames = new Map();
   const materialBlocks = [];
-  const lines = [`Crucible OBJ export`, `mtllib ${mtlFilename}`];
+  const lines = writesMaterialLibrary ? ['Crucible OBJ export', `mtllib ${mtlFilename}`] : ['Crucible OBJ export'];
   let vertexBase = 1;
   let uvBase = 1;
   let normalBase = 1;
@@ -240,7 +243,8 @@ export function exportObj(parts, options = {}) {
       materialNames.set(key, name);
       materialBlocks.push(mtlBlock(name, part.material));
     }
-    lines.push(`o ${safeName(part.name, `part_${partIndex}`)}`, `usemtl ${materialNames.get(key)}`);
+    lines.push(`o ${safeName(part.name, `part_${partIndex}`)}`);
+    if (writesMaterialLibrary) lines.push(`usemtl ${materialNames.get(key)}`);
     const vertexCount = world.length / 3;
     for (let vertex = 0; vertex < vertexCount; vertex++) {
       lines.push(`v ${formatNumber(world[vertex * 3])} ${formatNumber(world[vertex * 3 + 1])} ${formatNumber(world[vertex * 3 + 2])}`);
