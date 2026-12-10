@@ -80,6 +80,10 @@ export function loadAttributeSampling() {
 export function loadInstanceAttributes() {
   return import('./instance-attributes.js');
 }
+/** Loads the snap search (`buildSnapIndex`, `snapPoint`, `snapRay`) and the pivot helpers (`pivotForSelection`, `transformAboutPivot`) on first use. */
+export function loadSnapTargets() {
+  return import('./snap-targets.js');
+}
 /** Loads definePart, instantiatePart and describePart (reusable parts with named parameters) on first use. */
 export function loadParametricParts() {
   return import('./parametric-parts.js');
