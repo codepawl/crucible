@@ -3,6 +3,7 @@ import { editMesh } from './mesh-edit.js';
 import { edgePairProblem } from './mesh-edit-field.js';
 import { faceNormals } from './mesh-normals.js';
 import { selectFaces, selectByProblem } from './mesh-select.js';
+import { EDGE_PATTERN_KEYS, selectEdgePattern } from './mesh-select-rules.js';
 import { MeshBuilder } from './mesh-stack.js';
 import { requireFiniteInRange } from './modeling-limits.js';
 
@@ -24,15 +25,13 @@ export function setBevelAccelerator(accelerator) {
 }
 
 /**
- * Edge selection rules:
+ * Edge selection rules (loop, ring, checker and random wrap another edge rule: mesh-select-rules.js):
  *   { "between": [faceRule, faceRule] }  edges shared by a face matching the first rule and one matching the second
  *   { "angle": 30 }                      edges whose two faces bend by at least this many degrees
  *   { "boundaryOf": faceRule }           edges between a matching face and a non-matching one
  *   { "along": [x, y, z], "maxAngle": 10 } edges parallel to a direction (either way) within maxAngle degrees
- *   { "all": true }                      every edge with two faces
- *   { "open": true }                     every boundary edge (one face); { "open": { "inside": { min, max } } } limits it to a box
+ *   { "all": true } every edge with two faces; { "open": true } every boundary edge, or { "open": { "inside": { min, max } } } those in a box
  *   { "edges": [[a, b], ...] }           the edges between these vertex pairs (MeshData vertex indices, either order), boundary edges too
- * Returns a Uint8Array over MeshData edges. { "problem": code } alone selects the edges of a mesh_inspect problem.
  */
 export function selectEdges(mesh, rule, table) {
   if (!rule || typeof rule !== 'object' || Array.isArray(rule)) throw new TypeError('Edge rule must be an object.');
@@ -41,6 +40,7 @@ export function selectEdges(mesh, rule, table) {
   const facesOf = edge => table.faces[edge];
   for (const alone of ['edges', 'open']) if (rule[alone] !== undefined && keys.length > 1) throw new TypeError(`Edge rule ${alone} does not take ${keys.filter(key => key !== alone).join(', ')}; pass it alone or another edge rule without it.`);
   if (rule.problem !== undefined) return selectByProblem(mesh, rule, 'edges');
+  if (EDGE_PATTERN_KEYS.some(key => rule[key] !== undefined)) return selectEdgePattern(mesh, rule, inner => selectEdges(mesh, inner, table));
   if (keys.length !== 1 && rule.along === undefined) throw new TypeError('Edge rule takes exactly one of between, angle, boundaryOf, along, open, all, edges.');
   if (rule.open !== undefined) return selectOpenEdges(mesh, rule, table);
   if (rule.edges !== undefined) return selectEdgesByVertexPairs(mesh, rule.edges);
