@@ -12,10 +12,10 @@ function extractPartOperator(recipe, fields) {
   const json = canonicalJson(part);
   const bytes = new TextEncoder().encode(json).length;
   if (bytes > PART_BYTE_CAP) {
-    throw invalidField('extract-part.node', fields.node, `a part of at most ${PART_BYTE_CAP} bytes of JSON, but "${fields.node}" with its children and entries is ${bytes}; pick a smaller part, or use the extractPart library function in code`);
+    throw invalidField('extract-part.node', fields.node, `a part of at most ${PART_BYTE_CAP} bytes of JSON, but "${fields.node}" with its children and entries is ${bytes}; pick a smaller part, or call extractPart from src/part-library.js in code, which has no size cap`);
   }
   const { counts } = part;
-  return { summary: `extracted part ${part.id} "${part.name}" (${counts.nodes} nodes, ${counts.geometries} geometries, ${counts.materials} materials, ${bytes} bytes; the scene is unchanged) part=${json}` };
+  return { summary: `extracted part ${part.id} "${part.name}" (${counts.nodes} nodes, ${counts.geometries} geometries, ${counts.materials} materials, ${bytes} bytes; the scene content is unchanged, but this call still counts as one revision) part=${json}` };
 }
 
 function insertPartOperator(recipe, fields) {
@@ -34,7 +34,7 @@ function insertPartOperator(recipe, fields) {
 export const PART_OPERATORS = Object.freeze({
   'extract-part': {
     fields: ['node', 'partName'],
-    describe: 'returns the node and its children as a self-contained part (JSON at the end of the answer, with a stable content id, at most 32768 bytes) and changes nothing; the scene keeps its locks and its motion, so a part that a motion track, physics or another section names, that names a node outside itself or that has a rig is refused; locks are not kept in the part',
+    describe: 'returns the node and its children as a self-contained part (JSON at the end of the answer, with a stable content id, at most 32768 bytes) and leaves the scene content unchanged (the call still counts as one revision); the scene keeps its locks and its motion, so a part that a motion track, physics or another section names, that names a node outside itself or that has a rig is refused; locks are not kept in the part',
     run: extractPartOperator,
   },
   'insert-part': {

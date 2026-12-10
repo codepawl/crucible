@@ -1,1 +1,2 @@
-- scene:agent-scene+lazy: the part library and the extract-part and insert-part operators (about 4.2 KB gzip, with a portable SHA-256 so ids match in Node and in a browser) load only when a scene_apply operation names an operator; the core entries grow by 2 bytes.
+- scene:agent-scene+lazy: the part library and the extract-part and insert-part operators (+4,672 B gzip, with a portable SHA-256 so ids match in Node and in a browser) load only when a scene_apply operation names an operator; the core entries do not grow.
+- entry:agent-scene+lazy: the same part library and operators (+4,671 B gzip), loaded only on demand.

@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { createAgentScene, describeApplication } from '../src/agent-scene.js';
 import { loadAgentSceneModules } from '../src/agent-scene-modules.js';
 import { runOperator, OPERATOR_CAPABILITIES } from '../src/agent-operators.js';
+import { loadMeshBooleans } from '../src/agent-scene.js';
 import { PART_BYTE_CAP, assertPart, canonicalJson, extractPart, insertPart, sha256Hex } from '../src/part-library.js';
 
 function wheelScene(extra = {}) {
@@ -207,20 +208,33 @@ const operate = (scene, operation) => {
   return describeApplication(before, scene.exportRecipe(), operations);
 };
 
-test('extract-part answers with the part JSON and changes nothing; insert-part takes it back', async () => {
+const EMPTY_SCENE = () => ({ format: 'crucible.scene', schemaVersion: 1, geometries: [], materials: [], nodes: [] });
+
+function partOf(report) {
+  const answer = report.results[0].changed;
+  const match = /part=(\{.*\})$/s.exec(answer);
+  assert.ok(match, 'the answer carries part=<json> at its end');
+  return JSON.parse(match[1]);
+}
+
+const extractThrough = (scene, node, partName) => partOf(operate(scene, { name: 'extract-part', node, ...(partName ? { partName } : {}) }));
+const insertThrough = (scene, part, fields = {}) => operate(scene, { name: 'insert-part', part, ...fields });
+
+test('extract-part leaves the recipe bytes identical, counts as exactly one revision, and says so', async () => {
   const source = await sceneOf(wheelScene());
-  const revision = source.revision;
-  const recipeBefore = JSON.stringify(source.exportRecipe());
+  const first = operate(source, { name: 'extract-part', node: 'wheel' });
+  const revision = source.inspect().revision;
+  const bytesBefore = JSON.stringify(source.exportRecipe());
   const report = operate(source, { name: 'extract-part', node: 'wheel', partName: 'front wheel' });
-  assert.equal(JSON.stringify(source.exportRecipe()), recipeBefore);
-  assert.ok(source.revision >= revision);
-  const line = JSON.stringify(report);
-  const match = /part=(\{.*\})/.exec(JSON.parse(line).results?.[0]?.changed ?? line.replaceAll('\\"', '"'));
-  assert.ok(match, 'the answer carries part=<json>');
-  const part = JSON.parse(match[1]);
-  assert.equal(part.id, extractPart(source.exportRecipe(), "wheel").id);
-  const target = await sceneOf({ format: 'crucible.scene', schemaVersion: 1, geometries: [], materials: [], nodes: [] });
-  operate(target, { name: 'insert-part', part, at: [1, 0, 0], idPrefix: 'p-' });
+  assert.equal(JSON.stringify(source.exportRecipe()), bytesBefore);
+  assert.equal(source.inspect().revision, revision + 1);
+  assert.match(report.results[0].changed, /the scene content is unchanged, but this call still counts as one revision/);
+  const part = partOf(report);
+  assert.equal(part.name, 'front wheel');
+  assert.equal(part.id, partOf(first).id);
+  assert.equal(part.id, extractPart(source.exportRecipe(), 'wheel').id);
+  const target = await sceneOf(EMPTY_SCENE());
+  insertThrough(target, part, { at: [1, 0, 0], idPrefix: 'p-' });
   assert.equal(target.exportRecipe().nodes[0].id, 'p-wheel');
   assert.equal(extractPart(target.exportRecipe(), 'p-wheel').counts.nodes, 3);
 });
@@ -265,4 +279,231 @@ test('a part whose node names a parent outside the part is refused, so nothing c
   const forged = structuredClone(part);
   forged.nodes[1].parent = 'wheel-outside';
   assert.throws(() => assertPart(forged), /part\.nodes.*parent/s);
+});
+
+function awkwardScene(rotation, scale, translation = [1.234567891, -2.5, 3.3]) {
+  return {
+    ...EMPTY_SCENE(),
+    geometries: [{ id: 'body-shape', type: 'box' }],
+    materials: [{ id: 'paint', color: [0.3, 0.4, 0.5] }],
+    nodes: [
+      { id: 'root', geometry: 'body-shape', material: 'paint', translation, rotation, scale },
+      { id: 'kid', parent: 'root', geometry: 'body-shape', material: 'paint', translation: [0.1, 0.2, 0.3], rotation: [0.3, 0.1, 0.2, 0.7] },
+    ],
+  };
+}
+
+function quaternionFromEuler(x, y, z) {
+  const [cx, cy, cz] = [x, y, z].map(angle => Math.cos(angle / 2));
+  const [sx, sy, sz] = [x, y, z].map(angle => Math.sin(angle / 2));
+  return [sx * cy * cz + cx * sy * sz, cx * sy * cz - sx * cy * sz, cx * cy * sz + sx * sy * cz, cx * cy * cz - sx * sy * sz];
+}
+
+const AWKWARD_ROTATIONS = [
+  [0, 0.5, 0, 0.9], [0.1, 0.2, 0.3, 0.4], [1, 2, 3, 4], [0.001, 0, 0, 0.0003], [0, 0, 0, 1], [-0.3, 0.2, 0.9, -0.1],
+  quaternionFromEuler(0.7, 1.1, -2.3), quaternionFromEuler(33.3, 0.01, 1e-4), quaternionFromEuler(Math.PI, 0, 1e-9),
+];
+const AWKWARD_SCALES = [[1, 1, 1], [1.7, 0.3, 2.9]];
+
+test('the id survives the scene: extract, insert into an empty scene, extract again, a second generation, and a fresh build', async () => {
+  for (const rotation of AWKWARD_ROTATIONS) {
+    for (const scale of AWKWARD_SCALES) {
+      const label = `${JSON.stringify(rotation)} scale ${JSON.stringify(scale)}`;
+      const first = extractThrough(await sceneOf(awkwardScene(rotation, scale)), 'root');
+      const secondScene = await sceneOf(EMPTY_SCENE());
+      insertThrough(secondScene, first, { at: [5, 6, 7] });
+      const second = extractThrough(secondScene, 'root');
+      const thirdScene = await sceneOf(EMPTY_SCENE());
+      insertThrough(thirdScene, second, { at: [0, 1, 0] });
+      const third = extractThrough(thirdScene, 'root');
+      const fresh = extractThrough(await sceneOf(awkwardScene(rotation, scale)), 'root');
+      assert.equal(second.id, first.id, `first to second generation ${label}`);
+      assert.equal(third.id, first.id, `third generation ${label}`);
+      assert.equal(fresh.id, first.id, `the same subtree in a fresh scene ${label}`);
+    }
+  }
+});
+
+test('the id of the [0, 0.5, 0, 0.9] round trip is pinned', async () => {
+  const source = await sceneOf(awkwardScene([0, 0.5, 0, 0.9], [1, 1, 1]));
+  const part = extractThrough(source, 'root');
+  const target = await sceneOf(EMPTY_SCENE());
+  insertThrough(target, part, { at: [9, 9, 9] });
+  assert.equal(part.id, 'part-383f2060b01bf1d5');
+  assert.equal(extractThrough(target, 'root').id, 'part-383f2060b01bf1d5');
+});
+
+test('the stored part keeps exact numbers while only the id is rounded', () => {
+  const part = extractPart(awkwardScene([0, 0.5, 0, 0.9], [1.7, 0.3, 2.9], [0.123456789012, 0, 0]), 'root');
+  assert.deepEqual(part.nodes[0].rotation, [0, 0.5, 0, 0.9]);
+  const other = awkwardScene([0, 0.5, 0, 0.9], [1.7, 0.3, 2.9], [0.123456789012, 0, 0]);
+  other.nodes[1].translation = [0.1 + 1e-13, 0.2, 0.3];
+  assert.equal(extractPart(other, 'root').id, part.id);
+  assert.equal(extractPart(other, 'root').nodes[1].translation[0], 0.1 + 1e-13);
+});
+
+test('the id precision: a material change above 9 significant digits changes the id, one below it does not', () => {
+  const recipe = wheelScene();
+  const before = extractPart(recipe, 'wheel').id;
+  recipe.materials[0].color = [0.1 + 1e-6, 0.1, 0.1];
+  assert.notEqual(extractPart(recipe, 'wheel').id, before);
+  recipe.materials[0].color = [0.1 + 1e-12, 0.1, 0.1];
+  assert.equal(extractPart(recipe, 'wheel').id, before);
+});
+
+test('ids that a file name or path could misread are refused with what to pass', () => {
+  const refusedIds = ['', ' ', '   ', 'x'.repeat(129), 'a\u0001b', 'a\u007fb', 'a/b', 'a\\b', '.', '..'];
+  for (const badId of refusedIds) {
+    for (const where of ['node', 'geometry', 'material']) {
+      if (badId === '' && where !== 'node') continue;
+      const recipe = wheelScene();
+      if (where === 'node') recipe.nodes[2].id = badId;
+      if (where === 'geometry') {
+        recipe.geometries[0].id = badId;
+        recipe.nodes[2].geometry = badId;
+      }
+      if (where === 'material') {
+        recipe.materials[0].id = badId;
+        recipe.nodes[2].material = badId;
+      }
+      assert.throws(() => extractPart(recipe, 'wheel'), /part\.id.*an id of 1 to 128 characters.*not "\." or "\.\."/s, `${where} id ${JSON.stringify(badId)}`);
+    }
+  }
+  const longEnough = wheelScene();
+  longEnough.nodes[2].id = 'x'.repeat(128);
+  assert.equal(extractPart(longEnough, 'wheel').nodes[1].id.length, 128);
+});
+
+test('a label over 256 characters is refused, 256 is kept', () => {
+  const recipe = wheelScene();
+  recipe.nodes[2].label = 'l'.repeat(256);
+  assert.equal(extractPart(recipe, 'wheel').nodes[1].label.length, 256);
+  recipe.nodes[2].label = 'l'.repeat(257);
+  assert.throws(() => extractPart(recipe, 'wheel'), /a label of at most 256 characters on "tire"/);
+});
+
+test('a node that is a member of a collection is refused by name, through the operator', async () => {
+  const scene = await sceneOf(wheelScene());
+  scene.apply([{ type: 'set-collections', collections: [{ id: 'clutter', label: 'Clutter' }] }, { type: 'set-node', id: 'tire', collections: ['clutter'] }], { expectedRevision: scene.inspect().revision });
+  assert.throws(() => operate(scene, { name: 'extract-part', node: 'wheel' }), /"tire" is a member of \["clutter"\].*remove the node from it first/s);
+  assert.equal(operate(scene, { name: 'extract-part', node: 'other' }).results.length, 1);
+});
+
+const fingerprintsOf = (scene, partNodes, prefix = '') => Object.fromEntries(partNodes.map(node => {
+  const entry = scene.parts.find(candidate => candidate.name === `${prefix}${node.id}`);
+  if (!entry) return [node.id, null];
+  const hash = createHash('sha256');
+  for (const key of ['positions', 'normals', 'uvs']) {
+    const array = entry.geometry[key];
+    if (array) hash.update(Buffer.from(array.buffer, array.byteOffset, array.byteLength));
+  }
+  return [node.id, hash.digest('hex')];
+}));
+
+async function travelsAndBuildsTheSame(recipe, root, buildOptions = {}) {
+  const build = async source => {
+    await loadAgentSceneModules(source);
+    return createAgentScene(source, {}, buildOptions);
+  };
+  const source = await build(recipe);
+  const part = extractPart(source.exportRecipe(), root);
+  const target = EMPTY_SCENE();
+  insertPart(target, part, { idPrefix: 'c-' });
+  const copy = await build(target);
+  const before = fingerprintsOf(source, part.nodes);
+  const after = fingerprintsOf(copy, part.nodes, 'c-');
+  assert.ok(Object.values(before).some(Boolean), 'the part builds at least one mesh');
+  assert.deepEqual(after, before);
+  return part;
+}
+
+const IMAGE_ID = 'a'.repeat(64);
+const imageFrame = () => ({ width: 2, height: 2, data: new Uint8ClampedArray(16).fill(128) });
+
+test('a material with a catalog image map travels as its id and builds the same mesh given the same image', async () => {
+  const recipe = {
+    ...EMPTY_SCENE(),
+    geometries: [{ id: 'quad', type: 'grid', segments: 2 }],
+    materials: [{ id: 'skin', colorMap: IMAGE_ID, uvScale: 2 }],
+    nodes: [{ id: 'sheet', geometry: 'quad', material: 'skin' }, { id: 'floor', geometry: 'quad', material: 'skin' }],
+  };
+  const part = await travelsAndBuildsTheSame(recipe, 'sheet', { sequenceFrames: new Map([[IMAGE_ID, imageFrame()]]) });
+  assert.equal(part.materials[0].colorMap, IMAGE_ID);
+  assert.deepEqual(part.materials[0].uvScale, [2, 2]);
+});
+
+test('a geometry edit that names another geometry carries it, whether or not another node uses it', async () => {
+  const recipe = {
+    ...EMPTY_SCENE(),
+    geometries: [
+      { id: 'block', type: 'mesh', base: { type: 'box', bevel: 0 }, edits: [{ op: 'boolean', operation: 'difference', cutter: { geometry: 'tool' }, scale: [0.3, 2, 0.3] }, { op: 'array', count: 2 }] },
+      { id: 'tool', type: 'cylinder' },
+    ],
+    materials: [{ id: 'paint', color: [1, 0, 0] }],
+    nodes: [{ id: 'part-root', geometry: 'block', material: 'paint' }, { id: 'tool-user', geometry: 'tool', material: 'paint' }],
+  };
+  await loadMeshBooleans();
+  const part = await travelsAndBuildsTheSame(recipe, 'part-root');
+  assert.deepEqual(ids(part.geometries), ['block', 'tool']);
+});
+
+test('an entry or node that names a node outside the part is refused by name, one that names a node inside travels', async () => {
+  const outside = wheelScene();
+  outside.geometries[0].edits = [{ op: 'array', count: 2, anchor: 'other' }];
+  assert.throws(() => extractPart(outside, 'wheel'), /geometries "tire-shape" names "other" outside it/);
+  const inside = wheelScene();
+  inside.nodes[2].relations = [{ kind: 'attach', to: 'hub', side: '+x' }];
+  const part = await travelsAndBuildsTheSame(inside, 'wheel');
+  assert.deepEqual(part.nodes[1].relations, [{ kind: 'attach', to: 'hub', side: '+x' }]);
+  const target = EMPTY_SCENE();
+  insertPart(target, part, { idPrefix: 'c-' });
+  assert.equal(target.nodes.find(node => node.id === 'c-tire').relations[0].to, 'c-hub');
+});
+
+test('an instance or scatter node travels as its placed nodes and builds the same meshes', async () => {
+  const recipe = {
+    ...EMPTY_SCENE(),
+    geometries: [{ id: 'blade', type: 'box' }, { id: 'ground-shape', type: 'box' }],
+    materials: [{ id: 'green', color: [0, 1, 0] }],
+    nodes: [
+      { id: 'ground', geometry: 'ground-shape', material: 'green' },
+      { id: 'grass', geometry: 'blade', material: 'green', instances: { scatter: { count: 5, min: [-1, 0, -1], max: [1, 0, 1] }, seed: 3 } },
+      { id: 'weeds', geometry: 'blade', material: 'green', instances: { surface: { geometry: 'ground-shape', count: 4 }, seed: 7 } },
+    ],
+  };
+  const grass = await travelsAndBuildsTheSame(recipe, 'grass');
+  assert.equal(grass.counts.nodes, 6);
+  const weeds = await travelsAndBuildsTheSame(recipe, 'weeds');
+  assert.deepEqual(ids(weeds.geometries), ['blade']);
+  assert.equal(weeds.nodes.some(node => node.instances !== undefined), false, 'the placed nodes travel, not the recipe-only source field');
+});
+
+test('particles or hair on a node of the part are refused by name, from either end', () => {
+  const recipe = {
+    ...EMPTY_SCENE(),
+    geometries: [{ id: 'head-shape', type: 'sphere', segments: 12, rings: 8 }, { id: 'strands', type: 'box' }],
+    materials: [{ id: 'fur', color: [0.3, 0.2, 0.1] }],
+    nodes: [{ id: 'head', geometry: 'head-shape', material: 'fur' }, { id: 'fur-node', geometry: 'strands', material: 'fur' }],
+    particles: { systems: [{ type: 'hair', node: 'fur-node', surface: 'head', seed: 5, count: 10, length: 0.3, segments: 4 }] },
+  };
+  assert.throws(() => extractPart(recipe, 'head'), /"particles" names "head"/);
+  assert.throws(() => extractPart(recipe, 'fur-node'), /"particles" names "fur-node"/);
+});
+
+test('a part over the cap reached through scene.apply names its size and points to extractPart in the library', async () => {
+  const scene = await sceneOf(wheelScene());
+  const additions = Array.from({ length: 130 }, (unused, index) => ({ type: 'add-node', node: { id: `extra-${index}`, parent: 'wheel', label: 'x'.repeat(256) } }));
+  scene.apply(additions, { expectedRevision: scene.inspect().revision });
+  assert.ok(additions.length <= 256);
+  let message = '';
+  try {
+    operate(scene, { name: 'extract-part', node: 'wheel' });
+  } catch (error) {
+    message = error.message;
+  }
+  assert.match(message, new RegExp(`at most ${PART_BYTE_CAP} bytes`));
+  assert.match(message, /is \d{5}; pick/);
+  assert.match(message, /extractPart from src\/part-library\.js/);
+  const part = extractPart(scene.exportRecipe(), 'wheel');
+  assert.equal(part.nodes.length, 133);
 });
