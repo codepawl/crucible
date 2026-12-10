@@ -1,6 +1,6 @@
 import { PAINT_LIMITS, readPaintStrokes, strokeCoverage } from './paint-map.js';
 import { rasterizeUvTriangles } from './material-vertex-group-map.js';
-import { expandSymmetry } from './paint-stroke-modes.js';
+import { blendOver, expandSymmetry } from './paint-stroke-modes.js';
 
 // Flattens a stored stroke list to an RGBA image in UV space on the CPU (#3875): no GPU, no canvas, no DOM. Texel centres,
 // stroke reach and the fall-off are those of the `paint` node (paint-map.js), so the same strokes cover the same texels.
@@ -46,36 +46,6 @@ function requireMesh(mesh) {
   }
   if (mesh.indices && mesh.indices.length % 3 !== 0) throw flattenError('mesh indices must come in triangles (a multiple of 3 values).');
   return vertexCount;
-}
-
-function blendChannel(mode, backdrop, source) {
-  switch (mode) {
-    case 'multiply': return backdrop * source;
-    case 'screen': return backdrop + source - backdrop * source;
-    case 'overlay': return backdrop <= 0.5 ? 2 * backdrop * source : 1 - 2 * (1 - backdrop) * (1 - source);
-    case 'add': return Math.min(1, backdrop + source);
-    case 'subtract': return Math.max(0, backdrop - source);
-    case 'darken': return Math.min(backdrop, source);
-    case 'lighten': return Math.max(backdrop, source);
-    default: return source;
-  }
-}
-
-/** One stroke of colour `color` (0 to 1 each) and coverage `sourceAlpha` laid over `backdrop` [r, g, b, a] in place. */
-export function blendOver(backdrop, color, sourceAlpha, mode) {
-  const backdropAlpha = backdrop[3];
-  if (mode === 'erase') {
-    backdrop[3] = backdropAlpha * (1 - sourceAlpha);
-    return;
-  }
-  const resultAlpha = sourceAlpha + backdropAlpha * (1 - sourceAlpha);
-  if (resultAlpha <= 0) return;
-  for (let channel = 0; channel < 3; channel++) {
-    const blended = blendChannel(mode, backdrop[channel], color[channel]);
-    const mixedSource = (1 - backdropAlpha) * color[channel] + backdropAlpha * blended;
-    backdrop[channel] = ((1 - sourceAlpha) * backdropAlpha * backdrop[channel] + sourceAlpha * mixedSource) / resultAlpha;
-  }
-  backdrop[3] = resultAlpha;
 }
 
 function colorChannels(hex) {
@@ -139,4 +109,4 @@ export function flattenPaintStrokes(mesh, strokes, options = {}) {
   return Object.freeze({ width: side, height: side, data });
 }
 
-export { PAINT_BLEND_MODES, PAINT_SYMMETRY_AXES } from './paint-stroke-modes.js';
+export { blendOver, PAINT_BLEND_MODES, PAINT_SYMMETRY_AXES } from './paint-stroke-modes.js';

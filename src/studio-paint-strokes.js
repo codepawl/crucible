@@ -4,6 +4,8 @@
 // with the object.
 import { mat4 } from 'gl-matrix';
 import { PAINT_LIMITS } from './paint-map.js';
+import { PAINT_SYMMETRY_AXES } from './paint-stroke-modes.js';
+import { linearToSrgbByte } from './material-texture-kit.js';
 import { ownsPart } from './studio-controller.js';
 import { rayTriangleDistance, transformPoint } from './studio-sculpt-mode.js';
 import { planVertexPaintStroke } from './studio-vertex-paint-strokes.js';
@@ -24,21 +26,35 @@ function roundTo(value, precision) {
 }
 
 /** The stroke record a brush and the points of one drag are stored as. */
-export function strokeFromBrush(points, { radius, strength, falloff, color }) {
+export function strokeFromBrush(points, { radius, strength, falloff, color, blend, symmetry }) {
+  const modes = {};
+  if (blend && blend !== 'normal') modes.blend = blend;
+  const axes = PAINT_SYMMETRY_AXES.filter(axis => symmetry?.includes(axis));
+  if (axes.length > 0) modes.symmetry = axes;
   return {
     points: points.map(point => point.map(coordinate => roundTo(coordinate, POINT_PRECISION))),
     radius: Math.max(0.01, roundTo(radius, 100)),
     strength: Math.min(1, Math.max(0, roundTo(strength, 100))),
     hardness: hardnessOfFalloff(falloff),
     color,
+    ...modes,
   };
+}
+
+// A blend mode needs the colour under the stroke, so the paint node is told the plain colour it sits over (the node bakes
+// it into the stroke colour). Strokes that are all normal keep the node as it always was.
+function paintBaseHex(base, strokes) {
+  const blends = strokes.some(stroke => stroke.blend && stroke.blend !== 'normal');
+  const plain = Array.isArray(base) && base.length === 3 && base.every(Number.isFinite);
+  if (!blends || !plain) return {};
+  return { base: `#${base.map(channel => linearToSrgbByte(channel).toString(16).padStart(2, '0')).join('')}` };
 }
 
 function paintLayer(base, strokes) {
   return {
     layer: {
       base,
-      top: { paint: { strokes, output: 'color' } },
+      top: { paint: { strokes, output: 'color', ...paintBaseHex(base, strokes) } },
       mask: { paint: { strokes, output: 'mask' } },
       edge: 0.5,
       softness: 0.5,
