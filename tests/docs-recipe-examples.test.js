@@ -72,6 +72,13 @@ const EXAMPLES = {
     block => create(ragdollRecipe(block.physics)),
     block => create(mergedRecipe(block)),
     block => apply(baseRecipe({ geometries: [{ id: 'block', type: 'box' }], nodes: [floor, boxNode('wall', { translation: [0, 1, -2], scale: [6, 2, 0.3] })] }), [block]),
+    // The fields list of #3881 is one key of a particles section, so it is read on a spark system that it can push.
+    block => create(mergedRecipe({
+      geometries: [{ id: 'speck', type: 'box' }],
+      materials: [{ id: 'spark', tag: 'unlit', color: [1, 1, 1], emission: 0 }],
+      nodes: [{ id: 'sparks', geometry: 'speck', material: 'spark' }],
+      particles: { systems: [{ type: 'sparks', preset: 'explosion', node: 'sparks', position: [0, 0.5, 0], seed: 1758, floor: 0 }], fields: block.particles.fields },
+    })),
     block => create(mergedRecipe(block)),
     // The spark system of #1758: unlit specks with type sparks and the explosion preset.
     block => create(mergedRecipe(block)),
