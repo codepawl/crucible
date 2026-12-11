@@ -1,6 +1,9 @@
 // Local view of the Studio viewport (#3873): what the viewport draws and lets a person pick, apart from the scene. It is view
 // state kept per Studio. It never touches the recipe, the history or the dirty flag, and saving or exporting writes the whole scene. This
 // file holds the pure transitions and the part filter; studio-local-view.js holds the command and the bar.
+import { clippedStandIn } from './studio-clip-region-state.js';
+
+export { nodeIsOutsideClipRegion, raycastInRegion } from './studio-clip-region-state.js';
 import { collectDescendantIds } from './studio-parenting.js';
 
 let nextViewId = 1;
@@ -62,7 +65,7 @@ export function nodeIsOutsideLocalView(view, nodeId) {
 
 /** The key that changes when the viewport must replace its parts. */
 export function viewStateKey(state) {
-  return `${state.localView?.id ?? 0}`;
+  return `${state.localView?.id ?? 0}|${state.clipRegion?.id ?? 0}`;
 }
 
 /**
@@ -71,12 +74,15 @@ export function viewStateKey(state) {
  * part by identity. With no local view the same array comes back.
  */
 export function partsForViewState(parts, state) {
-  const { localView } = state;
-  if (!localView) return parts;
+  const { localView, clipRegion } = state;
+  if (!localView && !clipRegion) return parts;
   return parts.map(part => {
-    if (!partIsOutsideLocalView(localView, part)) return part;
-    if (!hiddenStandIns.has(part)) hiddenStandIns.set(part, Object.create(part, { visible: { value: false } }));
-    return hiddenStandIns.get(part);
+    let drawn = part;
+    if (partIsOutsideLocalView(localView, part)) {
+      if (!hiddenStandIns.has(part)) hiddenStandIns.set(part, Object.create(part, { visible: { value: false } }));
+      drawn = hiddenStandIns.get(part);
+    }
+    return clipRegion ? clippedStandIn(drawn, clipRegion) : drawn;
   });
 }
 
@@ -87,10 +93,10 @@ export function partsDrawingEdges(parts, state) {
 }
 
 /** A fresh view state for one Studio: its controller holds it, so two Studios on a page never share a local view. */
-export const createViewState = () => ({ localView: null });
+export const createViewState = () => ({ localView: null, clipRegion: null, clipArmed: false });
 
 /** The view state of a Studio that has no local view, for callers that draw scene parts with none. */
-export const NO_VIEW_STATE = Object.freeze({ localView: null });
+export const NO_VIEW_STATE = Object.freeze({ localView: null, clipRegion: null, clipArmed: false });
 
 /** `ignorePart` for picking: a part the scene marks unselectable, or one outside the local view of `state`. */
 export const isUnpickablePart = (part, state) => part.properties?.selectable === false || partIsOutsideLocalView(state.localView, part);

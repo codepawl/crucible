@@ -5,7 +5,48 @@ import { mat4 } from 'gl-matrix';
 import { GROOM_LIMITS } from './hair-groom.js';
 import { rayTriangleDistance, transformPoint } from './studio-sculpt-mode.js';
 
-export const GROOM_BRUSH_KINDS = Object.freeze(['comb', 'cut', 'length', 'puff', 'smooth', 'pinch']);
+export const GROOM_BRUSH_KINDS = Object.freeze(['comb', 'cut', 'length', 'puff', 'smooth', 'pinch', 'add', 'slide'])
+export const GROOM_KIND_HINTS = Object.freeze({
+  comb: 'Turn strands toward the way you drag',
+  cut: 'Shorten strands under the brush',
+  length: 'Lengthen strands under the brush',
+  puff: 'Lift strands away from the skin',
+  smooth: 'Straighten strands under the brush',
+  pinch: 'Draw strands toward the brush centre',
+  add: 'Grow new strands on the skin under the brush',
+  slide: 'Move strand roots along the skin, keeping their shape',
+});
+const DIRECTED_KINDS = ['comb', 'slide'];
+export const ADD_STRANDS_PER_DAB = 6;
+export const SKINNED_SLIDE_MESSAGE = 'Slide moves roots along the skin, which hair that follows a skinned surface cannot do. Turn skinned off for this hair, or use another brush.';
+const MAX_ADD_STRANDS_PER_DAB = 64;
+// A drag lays dabs half a radius apart, so a spot is covered by about three of them.
+const DABS_OVERLAPPING_A_SPOT = 3;
+
+/** The area of a surface in world space, to read how densely its hair grows. */
+export function surfaceAreaOf(geometry, matrix) {
+  const { positions, indices } = geometry;
+  const triangleCount = indices ? indices.length / 3 : positions.length / 9;
+  const corner = (triangle, index) => {
+    const vertex = indices ? indices[triangle * 3 + index] : triangle * 3 + index;
+    return transformPoint(matrix, positions[vertex * 3], positions[vertex * 3 + 1], positions[vertex * 3 + 2]);
+  };
+  let area = 0;
+  for (let triangle = 0; triangle < triangleCount; triangle += 1) {
+    const [first, second, third] = [0, 1, 2].map(index => corner(triangle, index));
+    const edgeOne = subtract(second, first);
+    const edgeTwo = subtract(third, first);
+    area += Math.hypot(edgeOne[1] * edgeTwo[2] - edgeOne[2] * edgeTwo[1], edgeOne[2] * edgeTwo[0] - edgeOne[0] * edgeTwo[2], edgeOne[0] * edgeTwo[1] - edgeOne[1] * edgeTwo[0]) / 2;
+  }
+  return area;
+}
+
+/** Strands one add dab grows so the new hair is as dense as the hair around it: the system's strands per area times the brush disc, shared by the dabs that overlap. */
+export function addStrandsPerDab({ strandCount, surfaceArea, radius }) {
+  if (!(surfaceArea > 0) || !(strandCount > 0)) return ADD_STRANDS_PER_DAB;
+  const wanted = Math.round((strandCount * Math.PI * radius * radius) / surfaceArea / DABS_OVERLAPPING_A_SPOT);
+  return Math.min(MAX_ADD_STRANDS_PER_DAB, Math.max(1, wanted));
+};
 export const GROOM_FALLOFFS = Object.freeze(['smooth', 'linear', 'constant']);
 export const GROOM_STROKE_CAP = GROOM_LIMITS.maxStrokes;
 export const DEFAULT_GROOM_BRUSH = Object.freeze({ kind: 'comb', radius: 0.12, strength: 0.6, falloff: 'smooth' });
@@ -14,6 +55,7 @@ const DAB_SPACING_RATIO = 0.5;
 const MAX_DRAG_DABS = 256;
 const PRECISION = 10000;
 const MIN_RADIUS = 0.0001;
+const SEED_RANGE = 0x100000000;
 
 const subtract = (a, b) => a.map((value, axis) => value - b[axis]);
 const roundTo = value => Math.round(value * PRECISION) / PRECISION;
@@ -68,20 +110,21 @@ function surfaceSpaceOf(surfaceMatrix) {
   return { point: world => transformPoint(inverse, ...world), direction, radius: world => world / radiusScale };
 }
 
-/** The `groom` strokes for dabs dragged in world space, stored in the surface node's space. A comb dab with no drag direction is dropped. */
-export function groomStrokesOf(dabs, brush, surfaceMatrix) {
+/** The `groom` strokes for dabs dragged in world space, stored in the surface node's space. A comb or slide dab with no drag direction is dropped; an add dab's seed follows the strokes already stored, so the same drag on the same hair grows the same strands. */
+export function groomStrokesOf(dabs, brush, surfaceMatrix, seedBase = 0, addCount = ADD_STRANDS_PER_DAB) {
   const space = surfaceSpaceOf(surfaceMatrix);
   const radius = Math.max(MIN_RADIUS, roundTo(space.radius(brush.radius)));
   const strength = Math.min(1, Math.max(0, Math.round(brush.strength * 100) / 100));
   return dabs
-    .filter(dab => brush.kind !== 'comb' || dab.direction)
-    .map(dab => ({
+    .filter(dab => !DIRECTED_KINDS.includes(brush.kind) || dab.direction)
+    .map((dab, index) => ({
       type: brush.kind,
       center: space.point(dab.centre).map(roundTo),
       radius,
       strength,
       falloff: brush.falloff,
-      ...(brush.kind === 'comb' && { direction: space.direction(dab.direction).map(roundTo) }),
+      ...(DIRECTED_KINDS.includes(brush.kind) && { direction: space.direction(dab.direction).map(roundTo) }),
+      ...(brush.kind === 'add' && { count: addCount, seed: (seedBase + index + 1) % SEED_RANGE }),
     }));
 }
 
@@ -107,6 +150,7 @@ export function planGroomCommit(recipe, nodeId, strokes) {
   const room = groomRoom(recipe, nodeId);
   if (room <= 0) return { ok: false, message: `Hair has ${GROOM_STROKE_CAP} of ${GROOM_STROKE_CAP} groom strokes, the most one hair system keeps. Undo some groom strokes to make room.` };
   if (strokes.length === 0) return { ok: false, message: 'Drag across the hair to groom it.' };
+  if (recipe.particles.systems[index].skinned && strokes.some(stroke => stroke.type === 'slide')) return { ok: false, message: SKINNED_SLIDE_MESSAGE };
   const kept = strokes.slice(0, room);
   const systems = recipe.particles.systems.map((system, position) => (position === index ? withGroomStrokes(system, kept) : system));
   return { ok: true, strokeCount: kept.length, total: GROOM_STROKE_CAP - room + kept.length, operations: [{ type: 'set-particles', particles: { ...recipe.particles, systems } }] };
@@ -154,7 +198,9 @@ function nearestScalpPoint(ray, geometry, matrix) {
  * Where a world ray lands on hair: the strand point nearest the eye within one brush radius of the ray, so cut and length reach
  * tips; otherwise the scalp, so a stroke still lands on bare skin. Strands behind the scalp do not win.
  */
-export function pickGroomCentre({ ray, hair, scalp, radius }) {
+export function pickGroomCentre({ ray, hair, scalp, radius, onSurface = false }) {
+  const skinOnly = onSurface && scalp ? nearestScalpPoint(ray, scalp.geometry, scalp.matrix) : null;
+  if (skinOnly) return skinOnly.point;
   const strand = nearestStrandPoint(ray, hair.geometry.positions, hair.matrix, radius);
   const skin = scalp ? nearestScalpPoint(ray, scalp.geometry, scalp.matrix) : null;
   if (strand && (!skin || strand.distance < skin.distance + radius)) return strand.point;

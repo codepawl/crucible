@@ -4,7 +4,7 @@
 
 import { collectDescendantIds } from './studio-parenting.js';
 import { ownsPart } from './studio-controller.js';
-import { NO_VIEW_STATE, isUnpickablePart, partsDrawingEdges as edgeParts, partsForViewState, viewStateKey } from './studio-local-view-state.js';
+import { NO_VIEW_STATE, isUnpickablePart, nodeIsOutsideClipRegion, partsDrawingEdges as edgeParts, partsForViewState, raycastInRegion, viewStateKey } from './studio-local-view-state.js';
 import { partsForTarget } from './part-display-draw.js';
 
 /** Solid: one grey clay for every part, matte, no maps. */
@@ -12,6 +12,12 @@ export const CLAY_MATERIAL = Object.freeze({ color: Object.freeze([0.58, 0.58, 0
 
 /** How much of a surface stays drawn while see-through is on: the objects behind it show through the rest. */
 export const SEE_THROUGH_OPACITY = 0.5;
+
+/** The selected nodes the viewport shows: one the clip region cuts away draws no outline. */
+export const selectedIdsInView = controller => controller.selectedNodeIds.filter(id => !nodeIsOutsideClipRegion(controller.viewState.clipRegion, controller.nodeBounds(id)));
+
+/** True when something is selected and the clip region cuts all of it away: its outline and gizmo are not drawn. */
+export const selectionClippedAway = controller => controller.selectedNodeIds.length > 0 && selectedIdsInView(controller).length === 0;
 
 /**
  * Reads the scene parts that belong to the selected nodes (a group takes its children). The answer is kept until the scene
@@ -41,7 +47,7 @@ export function createThroughPicker(viewState = NO_VIEW_STATE) {
   let last = null;
   return (query, pickRay, pixelX, pixelY) => {
     const ray = { ...pickRay, ignorePart: part => isUnpickablePart(part, viewState) };
-    const nearest = query.raycast(ray);
+    const nearest = raycastInRegion(query, ray, viewState.clipRegion);
     const sameSpot = last && Math.hypot(last.x - pixelX, last.y - pixelY) <= SAME_SPOT_PIXELS;
     let hit = nearest;
     let travelled = nearest?.distance ?? 0;
@@ -49,7 +55,7 @@ export function createThroughPicker(viewState = NO_VIEW_STATE) {
       const length = Math.hypot(...ray.direction);
       const pastLast = last.distance + STEP_PAST_SURFACE;
       const origin = ray.origin.map((value, axis) => value + (ray.direction[axis] / length) * pastLast);
-      const behind = query.raycast({ ...ray, origin });
+      const behind = raycastInRegion(query, { ...ray, origin }, viewState.clipRegion);
       if (behind) {
         hit = behind;
         travelled = pastLast + behind.distance;

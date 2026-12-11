@@ -1,0 +1,1 @@
+- Clip region in Studio (`Alt+B`, then drag a box) shows only what is inside the box, in the view only (#3873)

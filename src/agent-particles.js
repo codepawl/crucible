@@ -1,5 +1,6 @@
 import { mat3, mat4, vec3 } from 'gl-matrix';
-import { HAIR_LIMITS, buildHairMesh, createStrandRoots, restControls, shapeStrands } from './hair.js';
+import { addedStrandCount, appendAddedStrands, slideWork, SURFACE_STROKE_LIMITS } from './hair-groom-surface.js';
+import { HAIR_LIMITS, surfaceTriangles, buildHairMesh, createStrandRoots, restControls, shapeStrands } from './hair.js';
 import { addChildren, checkChildTotal, densityOf, normalizeChildren, normalizeDensity } from './hair-children.js';
 import { createSkinFollower, skinBindingOf } from './hair-skin.js';
 import { buildHairCards, cardVertices, normalizeCards } from './hair-cards.js';
@@ -899,6 +900,15 @@ function worldShaping(system, matrix) {
   };
 }
 
+// Each slide stroke tests every strand, so strokes times strands is the work; it is refused before any strand is built.
+function checkSlideWork(strokes, strandCount, systemPath) {
+  const work = slideWork(strokes, strandCount);
+  const limit = SURFACE_STROKE_LIMITS.maxSlideWork;
+  if (work <= limit) return;
+  const slideStrokes = work / strandCount;
+  throw invalidField(`${systemPath}.groom`, `${work} strand moves`, `at most ${limit} (${slideStrokes} slide strokes times ${strandCount} strands, added strands included): use ${Math.floor(limit / strandCount)} slide strokes or fewer, or fewer add strokes or a lower count`);
+}
+
 // A tube has HAIR_LIMITS.ringSides vertices per ring; a card has 2 per point. Both count against the vertex budget.
 function hairVerticesPerStrand(system) {
   return system.cards ? cardVertices(system.cards) : (system.segments + 1) * HAIR_LIMITS.ringSides;
@@ -907,8 +917,8 @@ function hairVerticesPerStrand(system) {
 function prepareHair(system, node, surfaceNode, surfaceGeometry, forces, follow, systemPath) {
   const world = surfaceInWorld(surfaceGeometry, nodeMatrix(surfaceNode));
   const density = system.density ? densityOf(system.density, surfaceGeometry, system.surface, systemPath) : undefined;
-  const roots = createStrandRoots({ ...system, spread: system.lean }, world.positions, world.normals, surfaceGeometry.indices, density);
-  if (!roots.count) {
+  const seededRoots = createStrandRoots({ ...system, spread: system.lean }, world.positions, world.normals, surfaceGeometry.indices, density);
+  if (!seededRoots.count) {
     throw invalidField(systemPath, `density "${system.density.attribute}" kept 0 of ${system.count} roots`, 'a map with values above 0 where hair should grow, or a higher count');
   }
   const settings = {
@@ -916,7 +926,14 @@ function prepareHair(system, node, surfaceNode, surfaceGeometry, forces, follow,
     fields: forces.fields,
     sway: system.sway ? { amplitude: system.sway, rate: system.swayRate, direction: horizontalDirection(forces.wind) } : undefined,
   };
-  const shaped = shapeStrands(roots, settings, worldShaping(system, nodeMatrix(surfaceNode)));
+  const surface = surfaceTriangles(world.positions, world.normals, surfaceGeometry.indices);
+  const shaping = { ...worldShaping(system, nodeMatrix(surfaceNode)), surface };
+  checkSlideWork(shaping.groom, seededRoots.count + addedStrandCount(system.groom), systemPath);
+  if (system.skinned && shaping.groom?.some(stroke => stroke.type === 'slide')) {
+    throw invalidField(`${systemPath}.groom`, 'a slide stroke on a skinned system', 'no slide strokes while skinned is true (slid roots would not follow the skin), or leave skinned out');
+  }
+  const roots = appendAddedStrands(seededRoots, surface, { spread: system.lean, length: system.length }, shaping.groom ?? [], systemPath);
+  const shaped = shapeStrands(roots, settings, shaping);
   const follower = system.skinned ? createSkinFollower({ restPositions: world.positions, indices: surfaceGeometry.indices, binding: skinBindingOf(follow, system.surface, systemPath), surfaceId: system.surface, follow }) : null;
   const strands = system.children || follower ? withAnchors(shaped, settings, system.children) : shaped;
   const verticesPerStrand = hairVerticesPerStrand(system);
@@ -974,7 +991,7 @@ export function bakeAgentParticles(particles, recipe, geometries, sea, follow) {
   const prepared = particles.systems.map((system, systemIndex) => {
     const node = nodes.get(system.node);
     const verticesPerItem = system.type === 'beam' || system.type === 'trail' ? (system.segments + 1) * 2 : system.type === 'sparks' ? SPARK_VERTICES : system.type === 'hair' ? hairVerticesPerStrand(system) : Math.max(...templateNodeIds(system).map(nodeId => templateOf(system, nodes.get(nodeId), recipe, geometries).positions.length / 3));
-    const itemCount = (system.count ?? 1) * (1 + (system.children?.count ?? 0));
+    const itemCount = ((system.count ?? 1) + addedStrandCount(system.groom)) * (1 + (system.children?.count ?? 0));
     totalVertices += verticesPerItem * itemCount;
     checkVertexBudget(verticesPerItem, itemCount, totalVertices, system.node, recipe);
     if (system.type === 'beam' || system.type === 'trail') {

@@ -7,6 +7,7 @@ import { MAX_SCULPT_VISITS } from './mesh-operations.js';
 import { MAX_RELAX_VERTICES, weldByPosition, findFeatures, relaxPass, restoreStill } from './mesh-relax.js';
 import { prepareStrokes, expandSymmetryStrokes } from './sculpt-strokes.js';
 import { registerSculptFilters, isSculptFilterEntry } from './sculpt-filter-hooks.js';
+import { MASK_OP_NAMES, VISIBILITY_NAMES, isMaskEntryName, normalizeMaskEntry, runMaskEntry } from './sculpt-mask-ops.js';
 
 // Whole-mesh sculpt filters: smooth, inflate, relax and sharpen. A filter is an entry in the same list as the brush
 // strokes, { filter, strength, iterations, useMask }, so it runs in order with them and a replay gives the same bytes.
@@ -28,10 +29,11 @@ function strengthRange(name) {
 
 /** The entry with its defaults filled in, or an error from `report(field, value, expected)` that says what to pass. */
 function normalizeFilterEntry(entry, report) {
+  if (isMaskEntryName(entry.filter)) return normalizeMaskEntry(entry, report);
   for (const key of Object.keys(entry)) {
     if (!FILTER_KEYS.includes(key)) throw report(key, entry[key], `one of ${FILTER_KEYS.join(', ')}; remove "${key.slice(0, 32)}"`);
   }
-  if (!SCULPT_FILTER_NAMES.includes(entry.filter)) throw report('filter', entry.filter, `one of ${SCULPT_FILTER_NAMES.join(', ')}`);
+  if (!SCULPT_FILTER_NAMES.includes(entry.filter)) throw report('filter', entry.filter, `one of ${[...SCULPT_FILTER_NAMES, ...MASK_OP_NAMES, ...VISIBILITY_NAMES].join(', ')}`);
   const [minimum, maximum] = strengthRange(entry.filter);
   const strength = entry.strength === undefined ? DEFAULT_STRENGTH : entry.strength;
   if (typeof strength !== 'number' || !Number.isFinite(strength) || strength < minimum || strength > maximum) {
@@ -62,7 +64,7 @@ function checkFilterBudget(mesh, entries) {
     if (entry.filter === 'relax' && mesh.vertexCount > MAX_RELAX_VERTICES) {
       throw new RangeError(`The relax filter handles up to ${MAX_RELAX_VERTICES} vertices and this mesh has ${mesh.vertexCount}; run decimate or retopo first.`);
     }
-    visits += mesh.vertexCount * entry.iterations;
+    visits += mesh.vertexCount * (entry.iterations ?? 1);
   }
   if (visits > MAX_SCULPT_VISITS) {
     throw new RangeError(`The sculpt filters would visit ${visits} vertices and the limit is ${MAX_SCULPT_VISITS}; pass fewer iterations or a coarser mesh.`);
@@ -233,6 +235,7 @@ function applyFilter(mesh, entry, weights) {
  */
 export function sculptFilterMesh(mesh, entry) {
   if (mesh.faceCount === 0) throw new RangeError('A sculpt filter needs a mesh with at least one face.');
+  if (isMaskEntryName(entry.filter)) throw new TypeError(`${entry.filter} runs inside a sculpt edit (an entry of strokes), not through sculptFilterMesh.`);
   const prepared = prepareFilterEntry(entry);
   checkFilterBudget(mesh, [prepared]);
   const mask = mesh.attributes.point.mask?.size === 1 ? mesh.attributes.point.mask.data : null;
@@ -262,6 +265,7 @@ function expandEntries(mesh, entries, symmetryAxes) {
 
 /** Run a filter entry on the stroke groups of the sculpt edit: selected vertices move, held back by their mask unless the entry ignores it. */
 function runOnGroups(mesh, groups, entry, selection) {
+  if (isMaskEntryName(entry.filter)) return runMaskEntry(mesh, groups, entry);
   const weights = new Float64Array(mesh.vertexCount);
   for (let vertex = 0; vertex < weights.length; vertex++) {
     weights[vertex] = selection[vertex] ? (entry.useMask ? 1 - (groups[vertex].mask ?? 0) : 1) : 0;
