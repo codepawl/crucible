@@ -1,6 +1,7 @@
 import { allEdgeLoops, edgeRing, selectLinked } from './mesh-select-topology.js';
 import { seededRandom } from './seeded-random.js';
 import { EDGE_PATTERN_KEYS, MAX_PATTERN_DEPTH, registerPatternRules } from './mesh-select-hooks.js';
+import { DELIMITED_SELECTION_NOTES, delimitedLinkedMask, sideMask } from './mesh-select-delimited.js';
 import { SLOT_SELECTION_NOTES, selectFaceLeaf, selectSimilarEdges, selectSimilarVertices } from './mesh-select-slots.js';
 
 // Selection rules that walk the topology or pick by pattern. Face rules (mesh-select.js) and edge rules (mesh-bevel.js)
@@ -24,7 +25,7 @@ const MIN_MIRROR_TOLERANCE = 1e-6;
 const MAX_MIRROR_TOLERANCE = 1;
 const RANDOM_CHANNEL = 0x5e1ec7;
 
-export const PATTERN_SELECTION_NOTES = `Topology and pattern rules wrap another rule. Loops and rings are edge rules (edges, not select); there is no face loop rule. Face rules: {"linked":rule} (whole parts holding a selected face, joined through shared vertices), {"shrink":rule,"steps":1} (1 to 64; drops faces touching an unselected face or an open edge, so it undoes grow on an inner region), {"mirror":rule,"axis":"x","at":0,"tolerance":0.0001} (the faces whose centres mirror the selected ones across the plane axis = at; selected faces with no partner are counted, not selected). Edge rules: {"loop":edgeRule} and {"ring":edgeRule} (walk across quads, stop at poles, triangles and boundaries; a ring seed list holds at most ${MAX_RING_SEEDS} edges). Either kind: {"checker":rule,"every":2,"offset":0} (every Nth selected element in index order, every 1 to ${MAX_CHECKER_EVERY}, offset 0 to every-1) and {"random":rule,"ratio":0.25,"seed":1} (ratio 0 to 1, whole-number seed; same seed, same result). ${SLOT_SELECTION_NOTES}`;
+export const PATTERN_SELECTION_NOTES = `Topology and pattern rules wrap another rule. Loops and rings are edge rules (edges, not select); there is no face loop rule. Face rules: {"linked":rule} (whole parts holding a selected face, joined through shared vertices), {"shrink":rule,"steps":1} (1 to 64; drops faces touching an unselected face or an open edge, so it undoes grow on an inner region), {"mirror":rule,"axis":"x","at":0,"tolerance":0.0001} (the faces whose centres mirror the selected ones across the plane axis = at; selected faces with no partner are counted, not selected). Edge rules: {"loop":edgeRule} and {"ring":edgeRule} (walk across quads, stop at poles, triangles and boundaries; a ring seed list holds at most ${MAX_RING_SEEDS} edges). Either kind: {"checker":rule,"every":2,"offset":0} (every Nth selected element in index order, every 1 to ${MAX_CHECKER_EVERY}, offset 0 to every-1) and {"random":rule,"ratio":0.25,"seed":1} (ratio 0 to 1, whole-number seed; same seed, same result). ${DELIMITED_SELECTION_NOTES} ${SLOT_SELECTION_NOTES}`;
 
 function ruleError(name, message) {
   return new TypeError(`Selection rule ${name}: ${message}`);
@@ -71,6 +72,7 @@ function randomMask(inner, node) {
 }
 
 function linkedMask(mesh, inner, node) {
+  if (node.delimit !== undefined || node.angle !== undefined) return delimitedLinkedMask(mesh, inner, node);
   assertOnlyKeys('linked', node, []);
   const seeds = [];
   for (let face = 0; face < inner.length; face += 1) if (inner[face]) seeds.push(face);
@@ -155,6 +157,7 @@ export function selectFacePattern(mesh, kind, node, inner, context, report) {
     case 'linked': return linkedMask(mesh, inner, node);
     case 'shrink': return shrinkMask(mesh, inner, node, context.adjacency);
     case 'mirror': return mirrorMask(mesh, inner, node, context.centroids, report);
+    case 'side': return sideMask(mesh, inner, node, context.centroids);
     case 'checker': return checkerMask(inner, node);
     case 'slot':
     case 'faceSet': return selectFaceLeaf(mesh, kind, node);

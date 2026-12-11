@@ -75,6 +75,8 @@ export function runnerOf(id) {
   if (family === 'direction' && DIRECTIONS[first]) return ({ mesh, mode }) => runRule(mesh, mode, { normal: DIRECTIONS[first], maxAngle: 10 });
   if (family === 'along' && AXES[first]) return ({ mesh, mode }) => runRule(mesh, mode, { along: AXES[first], maxAngle: 10 });
   if (family === 'mirror' && AXES[first]) return ({ mesh, mode, selected }) => runRule(mesh, mode, { mirror: pickedRule(mesh, mode, selected), axis: first });
+  if (family === 'linked' && first) return ({ mesh, mode, selected }) => runRule(mesh, mode, { linked: pickedRule(mesh, mode, selected), delimit: first });
+  if (family === 'side' && AXES[first]) return ({ mesh, mode, selected }) => runRule(mesh, mode, { side: pickedRule(mesh, mode, selected), axis: first, mode: second });
   if (family === 'similar') return ({ mesh, mode, selected }) => runRule(mesh, mode, { similar: { from: pickedRule(mesh, mode, selected), by: second } });
   return null;
 }

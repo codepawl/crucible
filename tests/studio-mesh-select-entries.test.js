@@ -85,6 +85,29 @@ test('rules that start from the selection grow, link, mirror and thin it', async
   assert.match(refused.message, /Select faces first/);
 });
 
+test('side and linked-up-to entries work from one active face and say why they refuse', async () => {
+  const { editor } = mountBox();
+  editor.setMode('face');
+  await run(editor, 'direction:up');
+  assert.equal((await run(editor, 'side:y:less')).count, 5);
+  await run(editor, 'direction:up');
+  assert.equal((await run(editor, 'side:y:greater')).count, 0);
+  await run(editor, 'direction:up');
+  assert.equal((await run(editor, 'side:y:aligned')).count, 1);
+  assert.equal((await run(editor, 'linked:angle')).count, 1);
+  assert.equal((await run(editor, 'linked:material')).count, 6);
+  const noSeams = await run(editor, 'linked:seam');
+  assert.equal(noSeams.ok, false);
+  assert.match(noSeams.message, /seam marks/);
+  await run(editor, 'direction:up');
+  await run(editor, 'direction:down', { extend: true });
+  const two = await run(editor, 'side:x:greater');
+  assert.equal(two.ok, false);
+  assert.match(two.message, /one face the inner rule selects, but it selects 2/);
+  editor.setMode('edge');
+  assert.equal((await run(editor, 'side:x:greater')).ok, false);
+});
+
 test('edge and vertex entries run in their own element kind', async () => {
   const { editor } = mountBox();
   editor.setMode('edge');
