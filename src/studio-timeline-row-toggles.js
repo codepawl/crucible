@@ -91,7 +91,7 @@ export function addKeyUnlessLocked(controller, announce) {
  * The toggle column of one row: the eye (parts only) and the lock. The column is one fixed width, so the buttons line up
  * down every row, and a channel row leaves the eye's place empty.
  */
-export function createRowToggles({ documentReference, createElement, createIconButton, controller, locks, group = null, channel = null, name, hidden = false, onChange }) {
+export function createRowToggles({ documentReference, createElement, createIconButton, controller, locks, group = null, channel = null, name, hidden = false, muteState = 'none', onMute = null, onChange }) {
   const column = createElement(documentReference, 'span', { className: 'crucible-studio-keyrow-toggles' });
   if (group && group.kind === 'node' && group.id) {
     const eye = createIconButton(hidden ? 'eyeOff' : 'eye', `${hidden ? 'Show' : 'Hide'} ${name}`, {
@@ -103,6 +103,19 @@ export function createRowToggles({ documentReference, createElement, createIconB
       controller.updateNodeTransform(group.id, { visible: hidden });
     });
     column.append(eye);
+  }
+  if (onMute) {
+    const pressed = muteState === 'all' ? 'true' : (muteState === 'some' ? 'mixed' : 'false');
+    const mute = createIconButton('pause', `${muteState === 'all' ? 'Unmute' : 'Mute'} ${name}`, {
+      className: 'crucible-studio-keyrow-toggle crucible-studio-keyrow-mute',
+      dataset: { mute: muteState },
+      attributes: { 'aria-pressed': pressed },
+    });
+    mute.addEventListener('click', event => {
+      event.stopPropagation();
+      onMute(muteState !== 'all');
+    });
+    column.append(mute);
   }
   const subject = channel ?? group;
   const inherited = channel !== null && locks.isChannelLockedByGroup(channel);
@@ -133,12 +146,12 @@ export function createRowToggles({ documentReference, createElement, createIconB
 
 registerStudioStyle(`
 .crucible-studio-keyrows { position: relative; }
-.crucible-studio .crucible-studio-keyrow .crucible-studio-keyrow-title { padding-inline-end: calc(var(--studio-space-8) + var(--studio-timeline-toggles-width, 52px)); }
+.crucible-studio .crucible-studio-keyrow .crucible-studio-keyrow-title { padding-inline-end: calc(var(--studio-space-8) + var(--studio-timeline-toggles-width, 80px)); }
 .crucible-studio-keyrow-toggles {
   position: absolute;
   inset-block: 0;
   inset-inline-end: var(--studio-space-8);
-  inline-size: var(--studio-timeline-toggles-width, 52px);
+  inline-size: var(--studio-timeline-toggles-width, 80px);
   display: flex;
   align-items: center;
   justify-content: flex-end;
@@ -157,6 +170,12 @@ registerStudioStyle(`
 }
 .crucible-studio .crucible-studio-keyrow-toggles button.crucible-studio-keyrow-toggle:hover { color: var(--studio-text); }
 .crucible-studio .crucible-studio-keyrow-toggles button.crucible-studio-keyrow-toggle:focus-visible { outline: 2px solid var(--studio-accent); outline-offset: -2px; }
+.crucible-studio .crucible-studio-keyrow-toggles button.crucible-studio-keyrow-mute[data-mute="none"] { opacity: 0.5; }
+.crucible-studio .crucible-studio-keyrow-toggles button.crucible-studio-keyrow-mute:not([data-mute="none"]) { color: var(--studio-text); }
+.crucible-studio-keyrow:hover .crucible-studio-keyrow-mute[data-mute="none"],
+.crucible-studio-keyrow:focus-within .crucible-studio-keyrow-mute[data-mute="none"] { opacity: 1; }
+.crucible-studio .crucible-studio-keyrow[data-muted="true"] .crucible-studio-lane-key,
+.crucible-studio .crucible-studio-keyrow[data-muted="true"] .crucible-studio-lane-key-merged { opacity: 0.4; }
 .crucible-studio .crucible-studio-keyrow-toggles button.crucible-studio-keyrow-lock[data-lock="none"] { opacity: 0.5; }
 .crucible-studio .crucible-studio-keyrow-toggles button.crucible-studio-keyrow-lock[data-lock="own"] { color: var(--studio-text); }
 .crucible-studio .crucible-studio-keyrow-toggles button.crucible-studio-keyrow-lock[data-lock="inherited"] { color: var(--studio-muted); cursor: default; }

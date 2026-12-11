@@ -167,6 +167,7 @@ function trackToEntry(track) {
     canEase: EASING_INTERPOLATIONS.includes(interpolation),
     modifiers: (track.modifiers ?? []).map(modifier => structuredClone(modifier)),
     extrapolation: track.extrapolation ?? 'constant',
+    muted: track.muted === true,
     keys,
   };
 }
@@ -519,6 +520,20 @@ export function createPropertyKeyActions(host) {
     /** The node's animated properties with their keys ({ property, canEase, keys: [{ time, value, easing }] }), for the timeline rows. */
     nodePropertyKeys(nodeId = host.selectedNodeId()) {
       return propertyKeysOf(tracksOf(host.recipe()), nodeId);
+    },
+    /**
+     * Mutes or unmutes the tracks `[{ kind, id, property }]` as one undo step; a muted track keeps its keys and the part holds its base value.
+     * A locked row refuses it with the lock sentence, like any other edit of its track.
+     */
+    setTracksMuted(targets, muted) {
+      const recipe = host.recipe();
+      const isTarget = track => targets.some(target => target.kind === track.kind && (target.id ?? null) === (track.id ?? null) && target.property === track.property);
+      const tracks = tracksOf(recipe).map(track => {
+        if (!isTarget(track)) return track;
+        const { muted: wasMuted, ...rest } = track;
+        return muted ? { ...rest, muted: true } : rest;
+      });
+      host.commitNodeTracks(recipe, tracks, recipe.motion.duration, targets[0]?.id ?? null);
     },
     /** All animated tracks across all objects and scene channels, for the multi-object dope sheet. */
     allPropertyKeys() {
