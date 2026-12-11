@@ -5,6 +5,10 @@ Available from version `0.4.0`.
 `createCameraPath` samples camera position, target, vertical field of view and roll at an absolute time.
 The trailer uses this API for every shot. Its atom and gadget shots use curved camera moves.
 
+![The camera positions of a six second cubic spline path drawn as blue beads around a gold sphere that the camera looks at](https://crucible.codepawl.com/docs-media/camera-path-beads.webp)
+
+The beads mark `path.sample(t).eye` every quarter second for the path in the example. The camera swings from the front to the right side of the gold sphere at the `target`.
+
 ```js
 import { createCameraPath, fovFromFocalLength } from 'crucible';
 
@@ -32,7 +36,7 @@ renderer.render(path.sample(3));
 `eye` and `target` accept a three-component vector or a keyframe channel.
 `fov` and `roll` accept a number or a keyframe channel.
 Channels support `LINEAR`, `STEP`, `SMOOTH` and `CUBICSPLINE`, using the existing animation sampler.
-A keyframe on a `LINEAR` or `SMOOTH` channel can add `easing`, such as `easeInOutCubic` or `cubic-bezier(0.2, 0, 0, 1)`; see [animation curves](animation-curves.md#easing).
+A keyframe on a `LINEAR` or `SMOOTH` channel can add `easing`, such as `easeInOutCubic` or `cubic-bezier(0.2, 0, 0, 1)`. See [animation curves](animation-curves.md#easing).
 
 Cubic tangents use units per second. `fov` uses degrees, and `roll` uses radians around the viewing direction.
 `up` is a constant vector. `near` and `far` are constant positive clipping distances.
@@ -45,7 +49,7 @@ The path copies input vectors and keyframes. The returned `clip` is immutable. `
 ## Tracking and retained frames
 
 The optional `targetMatrix` transforms the sampled target from local coordinates into world coordinates.
-The optional `overrides` (`{ eye, target, fov, roll }`, where `eye` and `target` hold a number or `undefined` per axis) replace sampled values before the up vector is built; motion drivers use it, see [agent motion](agent-motion.md#drivers).
+The optional `overrides` (`{ eye, target, fov, roll }`, where `eye` and `target` hold a number or `undefined` per axis) replace sampled values before the up vector is built. Motion drivers use it, see [agent motion](agent-motion.md#drivers).
 The eye remains in world coordinates. The caller supplies the current matrix explicitly, so seeking has no hidden playback state.
 
 ```js
