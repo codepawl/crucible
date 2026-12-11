@@ -1953,26 +1953,10 @@ ${STUDIO_PROPERTY_PANELS_CSS}
   justify-content: flex-start;
 }
 
-.crucible-studio-bottombar {
-  position: absolute;
-  inset-inline-start: 50%;
-  inset-block-end: var(--studio-edge);
-  transform: translateX(-50%);
-  inline-size: min(820px, calc(100% - var(--studio-edge) * 2));
-  gap: 8px;
-  z-index: 5;
-}
-.crucible-studio:not([data-workspace="animate"]) .crucible-studio-bottombar {
-  display: none;
-}
-/* The timeline bar is centred along the bottom, so the readout steps above it and, floating, so does the panel column. */
+/* The timeline dock runs along the bottom, so the readout steps above it and, floating, so does the panel column. */
 .crucible-studio[data-workspace="animate"] .crucible-studio-readout,
 .crucible-studio[data-workspace="animate"] .crucible-studio-side {
-  inset-block-end: calc(var(--studio-edge) + var(--studio-bar-clear));
-}
-/* Raised above the timeline, the readout would meet the tool rail in a short window, so there it stands beside it. */
-.crucible-studio[data-workspace="animate"] .crucible-studio-readout {
-  inset-inline-start: calc(var(--studio-edge) * 2 + var(--studio-rail));
+  inset-block-end: calc(var(--studio-edge) + var(--studio-timeline-dock-clear));
 }
 .crucible-studio-scrub {
   display: flex;
@@ -3239,10 +3223,6 @@ ${STUDIO_PROPERTY_PANELS_CSS}
 }
 .crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-status {
   inset-block-start: calc(var(--studio-edge) + 54px); max-inline-size: min(460px, calc(100% - 2 * var(--studio-edge)));
-}
-.crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-bottombar {
-  inset-inline-start: calc(var(--studio-viewport-start, 8px) + (100% - var(--studio-viewport-start, 8px) - var(--studio-dock-side)) / 2);
-  inline-size: min(860px, calc(100% - var(--studio-viewport-start, 8px) - var(--studio-dock-side) - var(--studio-edge) * 2));
 }
 @media (forced-colors: active) {
   .crucible-studio button[aria-pressed="true"] {

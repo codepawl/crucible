@@ -18,15 +18,6 @@ registerStudioStyle(`
   gap: 0;
   min-inline-size: 0;
 }
-.crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-menubar::after {
-  content: "";
-  position: absolute;
-  inset: auto 0 0 0;
-  block-size: 1px;
-  background: var(--studio-border);
-  pointer-events: none;
-  z-index: 0;
-}
 .crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-menubar > * {
   position: relative;
   z-index: 1;
@@ -44,6 +35,8 @@ registerStudioStyle(`
 .crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-workspace-bar {
   align-self: flex-end;
   padding: 0;
+  /* The island border (transparent) would lift the tab row 1px off the bar bottom and leave a seam under the selected tab. */
+  border-width: 0;
   margin-block-end: 0;
   gap: 8px;
 }

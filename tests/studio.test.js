@@ -605,7 +605,8 @@ test('the Studio controller says what to pass when a scene, a callback or a poin
   assert.throws(() => controller.addSceneLight('laser'), /Unsupported light type "laser"\. Use point, spot or area/);
   assert.throws(() => controller.addPrimitive('torus-knot'), /torus-knot/);
   assert.throws(() => controller.insertNodeKeyframe('ghost'), /Unknown node "ghost"/);
-  assert.throws(() => controller.setMotionTime(2), /Add a keyframe or motion track/);
+  assert.equal(controller.setMotionTime(2), 2, 'the playhead moves before anything is keyed');
+  assert.throws(() => controller.setMotionTime(-1), /Motion time must be between 0 and 3600 seconds/);
   assert.equal(controller.setMotionTime(0), 0);
   controller.selectNode(null);
   assert.throws(() => controller.insertNodeKeyframe(), /Select a node before inserting a keyframe/);

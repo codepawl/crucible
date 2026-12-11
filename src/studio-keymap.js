@@ -69,6 +69,8 @@ export const DEFAULT_KEYMAP_ACTIONS = Object.freeze([
   action('view.toolStrip', 'Show or hide the tool strip', 'View', 'normal', { code: 'KeyT', alt: true }),
   action('animate.keyframe', 'Insert a keyframe', 'Animate', 'normal', binding('i'), binding('k')),
   action('animate.play', 'Play', 'Animate', 'normal', binding(' ')),
+  action('animate.stepBack', 'Back one frame', 'Animate', 'normal', binding('ArrowLeft', { shift: false })),
+  action('animate.stepForward', 'Forward one frame', 'Animate', 'normal', binding('ArrowRight', { shift: false })),
   // Shift left up: Shift+Tab is the snapping key.
   action('mesh.enter', 'Edit the mesh', 'Edit', 'normal', binding('Tab', { shift: false })),
   action('sculpt.toggle', 'Sculpt the mesh', 'Edit', 'normal', binding('b', { shift: false })),

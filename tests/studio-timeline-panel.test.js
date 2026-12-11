@@ -136,6 +136,7 @@ function mountStandaloneTimeline(testContext, recipeOptions = {}) {
     'div',
     {},
     panel.controlsElement,
+    panel.loopButton,
     panel.drawerElement,
     panel.rowsElement,
     panel.editorElement,
@@ -330,7 +331,7 @@ test('timeline panel controls update Duration, FPS, Loop, Interpolation, All ani
 
   // Toggle dope sheet scope: Selected vs All animated
   assert.equal(panel.getScope(), 'selected');
-  assert.equal(root.querySelectorAll('.crucible-studio-keyrow').length, 4);
+  assert.equal(root.querySelectorAll('.crucible-studio-keyrow').length, 5, 'one group header for the part plus its four channel rows');
   scopeButton.click();
   assert.equal(panel.getScope(), 'all');
   assert.equal(scopeButton.getAttribute('aria-pressed'), 'true');
@@ -543,7 +544,7 @@ test('timeline rows handle scalar helpers, key dragging, nudging, delete, Escape
   controller.setMotionTime(0);
   syncPanel();
 
-  const lane = root.querySelector('.crucible-studio-keylane');
+  const lane = root.querySelectorAll('.crucible-studio-keylane')[1];
   lane.box = { left: 100, top: 0, width: 414, height: 28, right: 514, bottom: 28 };
   const secondKey = root.querySelectorAll('.crucible-studio-lane-key')[1];
 
@@ -556,9 +557,9 @@ test('timeline rows handle scalar helpers, key dragging, nudging, delete, Escape
   assert.deepEqual(controller.nodePropertyKeys('hero')[0].keys.map(key => key.time), [0, 2]);
 
   // Pointer drag + commit
-  const freshLane = root.querySelector('.crucible-studio-keylane');
-  freshLane.box = { left: 100, top: 0, width: 414, height: 28, right: 514, bottom: 28 };
   const freshKey = root.querySelectorAll('.crucible-studio-lane-key')[1];
+  const freshLane = root.querySelectorAll('.crucible-studio-keylane')[1];
+  freshLane.box = { left: 100, top: 0, width: 414, height: 28, right: 514, bottom: 28 };
   dispatch(freshKey, 'pointerdown', { button: 0, clientX: 300 });
   dispatch(freshKey, 'pointermove', { clientX: 250 });
   dispatch(freshKey, 'pointerup', { clientX: 250 });
@@ -732,7 +733,7 @@ test('full branch coverage for property-keys, key-buttons, timeline-rows, and ti
   rowKey.click();
   assert.equal(byLabel(root, 'Key easing').value, 'cubic-bezier(0.2, 0, 0.2, 1)');
   // Re-sync while dragging returns early, pointercancel & lostpointercapture finish cleanly
-  const lane = root.querySelector('.crucible-studio-keylane');
+  const lane = root.querySelectorAll('.crucible-studio-keylane')[1];
   lane.box = { left: 100, top: 0, width: 414, height: 28, right: 514, bottom: 28 };
   const focusedKey = root.querySelector('.crucible-studio-lane-key');
   dispatch(focusedKey, 'pointerup');
@@ -759,6 +760,6 @@ test('Animation timeline drawer stays centered in a multi-column grid with inset
   const { registeredStudioStyles } = await import('../src/studio-registry.js');
   const styles = registeredStudioStyles();
   assert.match(styles, /\.crucible-studio-motion-drawer[\s\S]*grid-template-columns:\s*repeat\(auto-fit,\s*minmax\(220px,\s*1fr\)\)/);
-  assert.match(styles, /\.crucible-studio-bottombar :is\(button, input, select\):focus-visible[\s\S]*outline-offset:\s*-2px;/);
+  assert.match(styles, /\.crucible-studio-timeline-dock :is\(button, input, select\):focus-visible[\s\S]*outline-offset:\s*-2px;/);
   assert.doesNotMatch(styles, /\.crucible-studio\[data-workspace="animate"\]:has\(\.crucible-studio-motion-drawer:not\(\[hidden\]\)\)\s*\.crucible-studio-bottombar[\s\S]*inset-inline-start:\s*max\(244px/);
 });

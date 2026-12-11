@@ -830,7 +830,8 @@ test('the timeline needs a keyframe before it plays, then plays, loops, scrubs a
   assert.equal(scrub.disabled, false);
   const duration = ui.studio.exportRecipe().motion.duration;
   assert.equal(scrub.max, String(duration));
-  assert.equal(byText(ui.root, `0.0 / ${duration.toFixed(1)} s`).tagName, 'OUTPUT');
+  assert.equal(byText(ui.root, `0.00 s of ${duration.toFixed(2)} s`).tagName, 'OUTPUT');
+  assert.equal(byText(ui.root, 'Frame 0').tagName, 'OUTPUT');
 
   ui.dom.runAnimationFrames(10);
   playButton.click();
@@ -859,7 +860,7 @@ test('the timeline needs a keyframe before it plays, then plays, loops, scrubs a
   scrub.value = '0.5';
   dispatch(scrub, 'input');
   assert.equal(ui.controller.motionTime, 0.5);
-  assert.equal(byText(ui.root, `0.5 / ${duration.toFixed(1)} s`).tagName, 'OUTPUT');
+  assert.equal(byText(ui.root, `0.50 s of ${duration.toFixed(2)} s`).tagName, 'OUTPUT');
 });
 
 test('playback stops by itself when the animation is deleted while playing', async testContext => {
@@ -3719,7 +3720,7 @@ test('the axis widget stands at the top right of the viewport, beside the panel 
   const column = rule('.crucible-studio-side');
   assert.ok(column.includes('inset-block: var(--studio-top) var(--studio-edge);'), 'Properties runs down to the bottom margin');
   assert.ok(!column.includes('100px'));
-  assert.ok(rule('.crucible-studio[data-workspace="animate"] .crucible-studio-readout,\n.crucible-studio[data-workspace="animate"] .crucible-studio-side').includes('inset-block-end: calc(var(--studio-edge) + var(--studio-bar-clear));'), 'the timeline bar still has its room in Animate');
+  assert.ok(rule('.crucible-studio[data-workspace="animate"] .crucible-studio-readout,\n.crucible-studio[data-workspace="animate"] .crucible-studio-side').includes('inset-block-end: calc(var(--studio-edge) + var(--studio-timeline-dock-clear));'), 'the timeline dock still has its room in Animate');
 
   const ui = mountStudio(testContext, { preferences: { panelsFloating: true } });
   assert.ok(ui.viewport.children.includes(ui.root.querySelector('.crucible-studio-view-widget')), 'the widget lives in the viewport');

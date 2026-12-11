@@ -661,7 +661,7 @@ test('createStudio end-to-end wires generators, PBR panel, Edit Mode R/S, timeli
   assert.ok(byDataset(root, 'materialPbrPanel', 'true'));
 
   // Timeline controls & drawer mounted above rows inside footer
-  const footer = root.querySelector('.crucible-studio-bottombar');
+  const footer = root.querySelector('.crucible-studio-timeline-dock');
   assert.ok(footer.querySelector('.crucible-studio-timeline-controls'));
   assert.ok(footer.querySelector('.crucible-studio-motion-drawer'));
 

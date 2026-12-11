@@ -268,3 +268,10 @@ test('active workspace and inspector tab persist and restore per scene and with 
   assert.equal(saveStudioDraft(legacyStorage, makeRecipe(), 'legacy.scene.json'), 'saved');
   assert.deepEqual(loadStudioDraft(legacyStorage), { fileName: 'legacy.scene.json', recipe: makeRecipe() });
 });
+
+test('the docked workspace bar has no border, so the selected tab reaches the content edge without a seam', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const source = await readFile(new URL('../src/studio-workspace-bar.js', import.meta.url), 'utf8');
+  const dockedRule = source.match(/data-compact="true"\]\) \.crucible-studio-workspace-bar \{[^}]*\}/)?.[0] ?? '';
+  assert.match(dockedRule, /border-width: 0;/, 'the island border lifts the tab row 1px off the bar bottom and leaves a seam; set border-width: 0 on the docked workspace bar');
+});
