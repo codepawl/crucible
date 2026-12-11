@@ -106,7 +106,7 @@ export function createRowToggles({ documentReference, createElement, createIconB
   }
   if (onMute) {
     const pressed = muteState === 'all' ? 'true' : (muteState === 'some' ? 'mixed' : 'false');
-    const mute = createIconButton('pause', `${muteState === 'all' ? 'Unmute' : 'Mute'} ${name}`, {
+    const mute = createIconButton(muteState === 'all' ? 'mute' : 'sound', `${muteState === 'all' ? 'Unmute' : 'Mute'} ${name}`, {
       className: 'crucible-studio-keyrow-toggle crucible-studio-keyrow-mute',
       dataset: { mute: muteState },
       attributes: { 'aria-pressed': pressed },

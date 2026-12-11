@@ -68,6 +68,14 @@ const OP_CASES = {
   rip: { prelude: [], edit: { op: 'rip', edges: { boundaryOf: { tag: 'top' } }, offset: [0, 0.1, 0], fill: true } },
   spin: { prelude: [], edit: { op: 'spin', select: { tag: 'top' }, center: [2, 0, 0], axis: [0, 0, 1], angle: 90, steps: 4 } },
   connect_verts: { prelude: [], edit: { op: 'connect_verts', vertices: [0, 2] } },
+  to_sphere: { prelude: [], edit: { op: 'to_sphere', verts: { all: true }, factor: 0.5 } },
+  shear: { prelude: [], edit: { op: 'shear', verts: { all: true }, axis: 'x', along: 'y', factor: 0.5 } },
+  shrink_fatten: { prelude: [], edit: { op: 'shrink_fatten', verts: { all: true }, distance: 0.1, even: true } },
+  randomize: { prelude: [], edit: { op: 'randomize', verts: { all: true }, amount: 0.05, seed: 2 } },
+  shade_flat: { prelude: [], edit: { op: 'shade_flat', select: { tag: 'top' } } },
+  shade_smooth: { prelude: [], edit: { op: 'shade_smooth' } },
+  duplicate_elements: { prelude: [], edit: { op: 'duplicate_elements', select: { tag: 'top' }, offset: [0, 1, 0] } },
+  repair: { prelude: [], edit: { op: 'repair' } },
 };
 
 function recipeMeshReport(edits) {
