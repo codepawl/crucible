@@ -24,6 +24,44 @@ async function startServer(port, serverLog) {
   return server;
 }
 
+const WARM_UP_ENTRY = '/src/renderer.js';
+const WARM_UP_MODULE_LIMIT = 600;
+const WARM_UP_TIMEOUT_MS = 60000;
+const IMPORT_SPECIFIER = /(?:\bfrom\s*|\bimport\s*\(?\s*)["'](\/[^"']+)["']/g;
+
+async function fetchModule(origin, path) {
+  const response = await fetch(origin + path);
+  const text = await response.text();
+  return { status: response.status, text };
+}
+
+// "Ready in" only means the port is open. Vite transforms each module on its first request and, when a request meets a
+// dependency its start-up scan missed, optimises it and reloads the page, which drops the module requests then in flight: the page
+// saw "Failed to fetch dynamically imported module" on a loaded runner (#3752). Walking the entry's import graph from Node does
+// that first-request work, and the optimiser pass it may trigger, before any page exists; a request for the entry that
+// answers 200 only after the walk means the optimiser is idle.
+async function warmUpModules(port) {
+  const origin = `http://127.0.0.1:${port}`;
+  const deadline = Date.now() + WARM_UP_TIMEOUT_MS;
+  const seen = new Set([WARM_UP_ENTRY]);
+  const queue = [WARM_UP_ENTRY];
+  while (queue.length > 0 && seen.size <= WARM_UP_MODULE_LIMIT) {
+    const batch = queue.splice(0, 16);
+    const results = await Promise.all(batch.map((path) => fetchModule(origin, path)));
+    results.forEach((result, index) => {
+      if (result.status !== 200) throw new Error(`The dev server answered ${result.status} for ${batch[index]} while warming up.`);
+      for (const [, specifier] of result.text.matchAll(IMPORT_SPECIFIER)) {
+        if (specifier.startsWith('//') || seen.has(specifier)) continue;
+        seen.add(specifier);
+        queue.push(specifier);
+      }
+    });
+    if (Date.now() > deadline) throw new Error(`Warming up the dev server took over ${WARM_UP_TIMEOUT_MS} ms.`);
+  }
+  const { status } = await fetchModule(origin, WARM_UP_ENTRY);
+  if (status !== 200) throw new Error(`The dev server answered ${status} for ${WARM_UP_ENTRY} after warming up.`);
+}
+
 // Playwright's own browser download is not installed on CI, so fall back to the Google Chrome the runner already has.
 export async function launchChrome(chromium) {
   try {
@@ -85,6 +123,7 @@ export async function withDevServerPage(testContext, body) {
   const server = await startServer(port, serverLog);
   let browser;
   try {
+    await warmUpModules(port);
     try {
       browser = await launchChrome(chromium);
     } catch (error) {
