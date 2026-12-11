@@ -989,12 +989,12 @@ function geometrySignature(definition, definitions, heightSources) {
 
 // The materials a displace source reads, so editing a graph height rebuilds the mesh that follows it.
 function heightDependencies(meshDefinition, heightSources) {
-  return agentSceneModule('mesh').displaceHeightSignature(meshDefinition, heightSources?.materials);
+  return agentSceneModule('mesh').displaceHeightSignature(meshDefinition, heightSources);
 }
 
 /** The materials and decoded images a mesh displace edit reads its height from. */
 function heightSourcesOf(recipe, images) {
-  return { materials: new Map(recipe.materials.map(material => [material.id, material])), images };
+  return { materials: new Map(recipe.materials.map(material => [material.id, material])), images, recipe };
 }
 
 function geometryDefinitions(geometries) {

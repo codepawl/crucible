@@ -2,6 +2,7 @@ import { invalidField } from './field-error.js';
 import { buildLathe, buildExtrusion, buildTube } from './modeling-shapes.js';
 import { sweepSamples } from './modeling-bezier.js';
 import { KNOT_MODES, NURBS_DEFAULT_ORDER, NURBS_MAX_ORDER, resampleSamples, sampleCountOf, sampleSpline, shapeToSpline, trimSamples } from './modeling-splines.js';
+export { resampleSamples, sampleSpline };
 import { cloudMesh } from './cloud-geometry.js';
 import { planSdf, sdfGeometry as buildSdf } from './modeling-sdf.js';
 
@@ -368,7 +369,7 @@ export function checkCurveRadius(radius) {
 }
 
 // One spline: points or a primitive shape, a type (bezier, poly, nurbs), closed, NURBS weights and a trim.
-function splineFrom(input, label) {
+export function splineFrom(input, label) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new TypeError(`${label} must be an object with points or shape.`);
   for (const key of Object.keys(input)) {
     if (!SPLINE_FIELDS.includes(key)) throw new TypeError(`Unknown ${label} field: ${key}. Use ${SPLINE_FIELDS.join(', ')}.`);
@@ -474,7 +475,7 @@ function planCurveSet(splines, {
 const SINGLE_SPLINE_FIELDS = SPLINE_FIELDS;
 
 // The scene geometry `curve` holds one spline in its own fields, or several in `splines`.
-function splinesOfGeometry(value) {
+export function splinesOfGeometry(value) {
   if (value.splines === undefined) {
     const spline = Object.fromEntries(SINGLE_SPLINE_FIELDS.map(key => [key, value[key]]));
     return { splines: [spline], label: 'points' };
