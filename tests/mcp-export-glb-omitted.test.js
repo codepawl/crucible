@@ -84,3 +84,14 @@ test('omittedFromGlb skips the node tracks of bones a clip baked and leaves an e
   assert.deepEqual(omittedFromGlb(recipe, { boneIds: ['bone'] }), ['motion tracks (1: node 1)']);
   assert.deepEqual(omittedFromGlb({}), []);
 });
+
+test('an export writes the sun as one directional light that matches the scene lightDirection and keyIntensity (#3752)', { timeout: 300000 }, async () => {
+  const recipe = { ...BASE, environment: { lightDirection: [0, 0.6, 0.8], keyColor: [1, 1, 1], keyIntensity: 2 } };
+  const result = await exportOf(recipe);
+  const file = await readFile(result.path);
+  const asset = await parseGltf(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength));
+  assert.ok(Math.abs(asset.lights.lightDirection[1] - 0.6) < 1e-6);
+  assert.ok(Math.abs(asset.lights.lightDirection[2] - 0.8) < 1e-6);
+  assert.ok(Math.abs(asset.lights.keyColor[0] - 2) < 1e-6);
+  assert.equal(result.omitted.includes('lights (1)'), false);
+});
