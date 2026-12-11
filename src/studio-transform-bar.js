@@ -238,14 +238,16 @@ export const STUDIO_TRANSFORM_BAR_CSS = `
   padding-inline: 4px 2px;
 }
 .crucible-studio-transform-bar button[data-transform-bar="snap-options"]:hover .crucible-studio-transform-readout { color: var(--studio-text); }
-.crucible-studio .crucible-studio-transform-bar button[data-transform-bar="orientation"] {
+.crucible-studio .crucible-studio-transform-bar button[data-transform-bar="orientation"],
+.crucible-studio .crucible-studio-transform-bar button[data-transform-bar="pivot"] {
   display: inline-flex;
   align-items: center;
   gap: 2px;
   inline-size: auto;
   padding-inline: 4px 2px;
 }
-.crucible-studio-transform-bar button[data-transform-bar="orientation"]:hover .crucible-studio-transform-readout { color: var(--studio-text); }
+.crucible-studio-transform-bar button[data-transform-bar="orientation"]:hover .crucible-studio-transform-readout,
+.crucible-studio-transform-bar button[data-transform-bar="pivot"]:hover .crucible-studio-transform-readout { color: var(--studio-text); }
 .crucible-studio-bar-popover-note { margin: 6px 8px 2px; color: var(--studio-muted); font-size: 11.5px; }
 .crucible-studio-transform-readout {
   padding-inline: 0;
