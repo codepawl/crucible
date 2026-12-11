@@ -344,3 +344,17 @@ test('AI Motion & Pose Assist calls crucibleShell.agentContext.ask and falls bac
   assert.equal(asked.length, 2);
   assert.equal(asked[1].prompt, 'Add snappy jump arc');
 });
+
+test('Anim Pro places subtabs first and renders multi-column Graph, Dope/NLA, and Pose layouts', async testContext => {
+  const { registeredStudioStyles } = await import('../src/studio-registry.js');
+  const { panel } = mountAnimPro(testContext);
+  assert.equal(panel.element.firstElementChild.className, 'crucible-studio-anim-subtabs');
+  assert.ok(panel.element.querySelector('.crucible-studio-anim-graph-layout'));
+  assert.ok(panel.element.querySelector('.crucible-studio-anim-split'));
+  assert.ok(panel.element.querySelector('.crucible-studio-anim-pose-layout'));
+  assert.ok(panel.element.querySelector('.crucible-studio-anim-transform-grid'));
+
+  const styles = registeredStudioStyles();
+  assert.match(styles, /\.crucible-studio-anim-graph[\s\S]*max-block-size:\s*168px;/);
+  assert.match(styles, /\.crucible-studio-anim-pro :is\(button, select, input\):focus-visible[\s\S]*outline-offset:\s*-2px;/);
+});

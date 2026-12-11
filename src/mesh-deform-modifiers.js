@@ -1,3 +1,4 @@
+import { checkOnePathSource } from './curve-id-check.js';
 import { withPositions } from './mesh-field-edits.js';
 import { vertexNormals } from './mesh-normals.js';
 import { invalidField } from './field-error.js';
@@ -414,6 +415,7 @@ function frameAtDistance(frames, distance) {
  * either end the mesh continues along the end tangent.
  */
 export function curveDeform(mesh, { path, axis }) {
+  if (!path) throw invalidField('curveId', 'a curve ID with no recipe', 'a scene recipe to read the curve from, or a path of 2 to 64 points');
   const axisIndex = AXIS_NAMES[axis];
   const frames = sampleCurve(path, (axisIndex + 1) % 3);
   const positions = new Float32Array(mesh.positions);
@@ -459,6 +461,13 @@ function normalizeLattice(edit, normalized, index, { finiteNumber }) {
 }
 
 function normalizeCurve(edit, normalized, index, { finiteNumber }) {
+  checkOnePathSource({ curveId: edit.curveId, inline: edit.path, inlineName: 'path', label: `edits[${index}]` });
+  if (edit.curveId !== undefined) {
+    normalized.curveId = edit.curveId;
+    normalized.axis = editDefault(edit.axis, 'x');
+    editAxis(normalized.axis, index);
+    return;
+  }
   if (!Array.isArray(edit.path) || edit.path.length < 2 || edit.path.length > MAX_CURVE_POINTS) {
     throw editField(index, 'path', edit.path, `an array of 2 to ${MAX_CURVE_POINTS} points of three numbers, such as [[0, 0, 0], [0, 0, 2]]`);
   }

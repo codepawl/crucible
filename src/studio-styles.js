@@ -3158,7 +3158,7 @@ ${STUDIO_PROPERTY_PANELS_CSS}
 .crucible-studio[data-floating="false"]:not([data-compact="true"]) {
   --studio-dock-gutter: 8px;
   --studio-viewport-start: max(var(--studio-dock-left, 0px), var(--studio-dock-gutter));
-  background: var(--studio-bg);
+  background: var(--studio-panel);
 }
 .crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-viewport {
   inset: calc(var(--studio-dock-bar) + var(--studio-dock-gutter)) max(var(--studio-dock-side), var(--studio-dock-gutter)) var(--studio-dock-gutter) var(--studio-viewport-start);
@@ -3168,7 +3168,7 @@ ${STUDIO_PROPERTY_PANELS_CSS}
   inset: 0 0 auto;
   box-sizing: border-box;
   block-size: var(--studio-dock-bar);
-  padding-inline: 4px;
+  padding: 0;
   background: var(--studio-bg);
   pointer-events: auto;
 }
@@ -3197,7 +3197,7 @@ ${STUDIO_PROPERTY_PANELS_CSS}
   padding: 8px;
   gap: 8px;
   align-items: stretch;
-  background: var(--studio-bg);
+  background: var(--studio-panel);
   pointer-events: auto;
 }
 /* One column width and one split: the cards fill the column whatever the floating cards were sized to. */

@@ -79,7 +79,7 @@ registerStudioStyle(`
   max-inline-size: none;
   box-sizing: border-box;
   padding: 8px;
-  background: var(--studio-bg);
+  background: var(--studio-panel);
   pointer-events: auto;
 }
 .crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-side-left > .crucible-studio-dock {
