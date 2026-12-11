@@ -490,12 +490,14 @@ function syncReferenceImages(record, shown) {
 // A final render (a job frame, a pass, a path trace) leaves out a part whose properties.render is false, with its shadow and
 // reflections, as the Studio shot does (src/part-display-draw.js). A preview (look, review) is the viewport target and draws it.
 // The key names the skipped parts; a scene with none keeps its own parts list, so its pixels do not change.
+// The page tests run this file with its imports stripped, so a scene with no flagged part must not reach drawFor or partsForTarget.
 function skippedFromRenderKey(parts) {
+  if (!parts.some(part => part.properties?.render === false)) return '';
   return parts.filter(part => drawFor(part, 'render') === 'skip').map(part => part.name).join('\u0000');
 }
 
 function partsDrawnBy(scene, target) {
-  return target === 'render' ? partsForTarget(scene.parts, 'render') : scene.parts;
+  return target === 'render' && skippedFromRenderKey(scene.parts) ? partsForTarget(scene.parts, 'render') : scene.parts;
 }
 
 function drawnParts(record) {
