@@ -494,6 +494,33 @@ edits cannot store an attribute on edges or corners yet, so an edge or corner ex
 it to a point or face. For example, `{ "onDomain": { "domain": "edge", "value": { "edgeLength": {} } } }` as a `store_attribute` value stores
 the mean length of the edges at each point.
 
+### Shortest edge paths
+
+Pick end vertices and every vertex learns which neighbour leads to the nearest end and what the trip costs. Walk those links to get
+the edges or the polylines of the paths. Edge cost defaults to the edge length, so the default answer is the shortest path along
+the surface edges. These are library functions from `src/mesh.js`. **An agent cannot reach them over MCP today**: there is no
+tool, recipe edit, selection rule or field expression for them, and `scene_capabilities` does not list them.
+
+```js
+import { shortestEdgePaths, edgePathsToSelection, edgePathsToCurves } from './src/mesh.js';
+
+const { nextVertex, cost } = shortestEdgePaths(mesh, { endVertices: [0] });
+const edges = edgePathsToSelection(mesh, { startVertices: [24], nextVertex });
+const curves = edgePathsToCurves(mesh, { startVertices: [24], nextVertex });
+```
+
+| Call | Result |
+| --- | --- |
+| `shortestEdgePaths(mesh, { endVertices, edgeCost })` | `nextVertex` (Uint32Array, one per vertex) and `cost` (Float64Array). `endVertices` is a list of vertex indices or a boolean selection (an array of booleans or a Uint8Array with one entry per vertex). `edgeCost` is one number per edge, each finite and 0 or more; omit it for the edge lengths. |
+| `edgePathsToSelection(mesh, { startVertices, nextVertex, edgeCost })` | A Uint8Array with one entry per edge: 1 for every edge a walk from a start vertex crosses. |
+| `edgePathsToCurves(mesh, { startVertices, nextVertex, edgeCost })` | One `{ kind: 'poly', closed: false, points: [[x, y, z], ...] }` per start, the form `meshEdgesToSplines` returns. At most 64 polylines and 4096 points in all. |
+
+- An end vertex points to itself with cost 0. A vertex no end can reach points to itself with cost `Infinity`.
+- Equal costs settle on the lower vertex index, so the same input gives the same bytes.
+- A walk stops at a vertex that points to itself, or where it reaches a vertex it has already visited, so a hand-made `nextVertex` that loops cannot hang. A link between two vertices that no edge joins is refused. A start with nothing to walk gives no polyline.
+- Between two vertices joined by several edges, the walk crosses the cheapest one; pass the same `edgeCost` you gave `shortestEdgePaths`.
+- A negative, `NaN` or infinite cost, an index out of range or an empty selection is refused with a message that names the fix.
+
 ### Mesh data on every domain
 
 A mesh can carry your own data on points, edges, faces and corners: a material index per face, a crease mark per edge,
