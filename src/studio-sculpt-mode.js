@@ -50,8 +50,8 @@ export const SCULPT_BRUSH_GROUPS = Object.freeze([
     brushes: Object.freeze(['smooth', 'slideRelax', 'mask', 'faceSet']),
   }),
   Object.freeze({
-    id: 'surface',
-    label: 'Color',
+    id: 'paint',
+    label: 'Paint',
     brushes: Object.freeze(['color']),
   }),
 ]);

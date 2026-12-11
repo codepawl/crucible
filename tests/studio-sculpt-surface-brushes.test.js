@@ -129,3 +129,37 @@ test('colour conversion round trips and rejects text that is not #rrggbb', () =>
   const { sculptMode } = mountSheet();
   assert.throws(() => sculptMode.surfaceBrushes.setBoundaryMode('fold'), RangeError);
 });
+
+function heroSource(controller) {
+  return meshEditSourceOf(controller.scene.parts.find(part => part.name === 'hero').geometry).mesh;
+}
+
+for (const [brushName, dragTo] of [['clayThumb', [0.3, 0.2]], ['boundary', null], ['color', null]]) {
+  test(`one ${brushName} stroke is one undo step that restores the mesh`, () => {
+    const { controller, sculptMode } = mountSheet();
+    const meshBefore = heroSource(controller);
+    const positionsBefore = Array.from(meshBefore.positions);
+    const colorsBefore = meshBefore.attributes.corner.color ? Array.from(meshBefore.attributes.corner.color.data) : null;
+    const halfWidth = Math.max(...positionsBefore.filter((_value, index) => index % 3 === 0));
+    sculptMode.setBrush(brushName);
+    sculptMode.setRadius(halfWidth);
+    sculptMode.setStrength(0.8);
+    const start = controller.projectWorldPoint(brushName === 'boundary' ? [halfWidth * 0.9, 0, 0] : [0, 0, 0]);
+    assert.equal(sculptMode.beginStroke(start.x, start.y), true);
+    if (dragTo) {
+      const end = controller.projectWorldPoint([dragTo[0], 0, dragTo[1]]);
+      assert.equal(sculptMode.moveStroke(end.x, end.y), true);
+    } else {
+      const next = controller.projectWorldPoint([0.1, 0, 0.1]);
+      sculptMode.moveStroke(next.x, next.y);
+    }
+    assert.equal(sculptMode.endStroke(), true);
+    assert.equal(sculptEdits(controller).length, 1, 'the whole stroke is one stored edit');
+    assert.equal(controller.undo(), true);
+    assert.equal(sculptEdits(controller).length, 0, 'one undo removes the whole stroke');
+    const meshAfter = heroSource(controller);
+    assert.deepEqual(Array.from(meshAfter.positions), positionsBefore);
+    const colorsAfter = meshAfter.attributes.corner.color ? Array.from(meshAfter.attributes.corner.color.data) : null;
+    assert.deepEqual(colorsAfter, colorsBefore);
+  });
+}
