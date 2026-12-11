@@ -212,9 +212,9 @@ In edit mode, select faces and choose a material from **Face material** in the M
 
 If another object uses the same geometry, entering edit mode gives this object a geometry of its own (the same conversion step), so the other one keeps its shape and does not move with it.
 
-## Sculpt with the Detail tool
+## Sculpt with the Refine tool
 
-In sculpt mode the **Detail** chip makes the mesh finer where you point: click, or drag along the model, and long edges under the brush circle split in two. **Detail size** is the edge length to aim for and **Collapse short edges** also merges edges that are much shorter than that. One click or one drag is one undo step, and the recipe holds the same `detail` entries an agent writes (see [sculpt](sculpt.md#dynamic-detail-add-triangles-where-you-sculpt-remove-them-where-they-crowd)). Picking a brush turns the tool off.
+In sculpt mode the **Refine** chip makes the mesh finer where you point: click, or drag along the model, and long edges under the brush circle split in two. **Edge length** is the size to aim for and **Collapse short edges** also merges edges that are much shorter than that. One click or one drag is one undo step, and the recipe holds the same `detail` entries an agent writes (see [sculpt](sculpt.md#dynamic-detail-add-triangles-where-you-sculpt-remove-them-where-they-crowd)). Picking a brush turns the tool off.
 
 ## Sculpt with a gesture
 

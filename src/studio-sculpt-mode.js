@@ -1031,7 +1031,7 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
   const detailTool = createDetailTool({
     host: {
       target: () => (state ? { mesh: state.mesh } : null),
-      ready: () => readyForMeshCommand('using the Detail tool'),
+      ready: () => readyForMeshCommand('using the Refine tool'),
       raycast: raycastSurface,
       radius: () => radius,
       symmetry: () => [...symmetry],
@@ -1359,6 +1359,7 @@ export function createSculptBar({ documentReference, sculptMode, onLeave = () =>
       createDomElement(documentReference, 'div', { className: 'crucible-studio-sculpt-remesh' }, createDomElement(documentReference, 'label', { className: 'crucible-studio-sculpt-field' }, createDomElement(documentReference, 'span', { textContent: 'Multires' }), multiresInput), multiresButton),
       createDomElement(documentReference, 'div', { className: 'crucible-studio-sculpt-remesh' }, dyntopoToggle, createDomElement(documentReference, 'label', { className: 'crucible-studio-sculpt-field' }, createDomElement(documentReference, 'span', { textContent: 'Detail' }), dyntopoDetailInput)),
     ),
+    detailControls.element,
     createDomElement(
       documentReference,
       'div',
@@ -1366,7 +1367,6 @@ export function createSculptBar({ documentReference, sculptMode, onLeave = () =>
       createDomElement(documentReference, 'div', { className: 'crucible-studio-sculpt-group' }, createDomElement(documentReference, 'span', { className: 'crucible-studio-sculpt-label', textContent: 'Mask' }), ...maskButtons),
       createDomElement(documentReference, 'div', { className: 'crucible-studio-sculpt-group' }, createDomElement(documentReference, 'span', { className: 'crucible-studio-sculpt-label', textContent: 'Set' }), faceSetIdInput, ...faceSetButtons),
     ),
-    detailControls.element,
     gestureControls.element,
     assistRow,
     strokePanel.popover,

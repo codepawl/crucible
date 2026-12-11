@@ -1,4 +1,4 @@
-// Studio Sculpt Mode "Detail" tool: a click or drag on the model writes `{ filter: 'detail', ... }` entries (library:
+// Studio Sculpt Mode "Refine" tool: a click or drag on the model writes `{ filter: 'detail', ... }` entries (library:
 // src/sculpt-detail.js) into one sculpt edit, so a whole gesture is one undo step and the recipe holds exactly what an
 // agent would write. The tool has no live preview; the mesh changes when the pointer is released.
 
@@ -74,7 +74,7 @@ export function createDetailTool({ host }) {
   }
 
   function setSize(value) {
-    if (!Number.isFinite(value)) throw new TypeError('Detail size must be a finite number, such as 0.05.');
+    if (!Number.isFinite(value)) throw new TypeError('Edge length must be a finite number, such as 0.05.');
     size = roundSize(clampSize(value));
     return size;
   }
@@ -115,7 +115,7 @@ export function createDetailTool({ host }) {
     const axes = host.symmetry();
     if (axes.length > 0) edit.symmetry = axes;
     const count = entries.length;
-    const result = host.commit([edit], `Detail applied at ${count} ${count === 1 ? 'spot' : 'spots'}${collapse ? ' with short edges collapsed' : ''}`);
+    const result = host.commit([edit], `Refined at ${count} ${count === 1 ? 'spot' : 'spots'}${collapse ? ', short edges collapsed' : ''}`);
     return result.ok === true;
   }
 
@@ -151,7 +151,7 @@ function create(documentReference, tag, properties = {}, ...children) {
   return created;
 }
 
-/** The row of the sculpt bar for the Detail tool: the tool chip, its size field and the collapse switch. */
+/** The row of the sculpt bar for the Refine tool: the tool chip, its size field and the collapse switch. */
 export function createDetailControls({ documentReference, sculptMode, detailTool, onUpdate = () => {} }) {
   if (!documentReference.querySelector?.('style[data-sculpt-detail-style]')) {
     const style = documentReference.createElement('style');
@@ -161,9 +161,9 @@ export function createDetailControls({ documentReference, sculptMode, detailTool
   }
   const toggle = create(documentReference, 'button', {
     className: 'crucible-studio-sculpt-chip',
-    textContent: 'Detail',
+    textContent: 'Refine',
     dataset: { sculptDetail: 'true' },
-    attributes: { type: 'button', 'aria-pressed': 'false', 'aria-label': 'Detail tool: click or drag to add triangles where you point' },
+    attributes: { type: 'button', 'aria-pressed': 'false', 'aria-label': 'Refine tool: click or drag to add triangles where you point' },
   });
   toggle.addEventListener('click', () => {
     detailTool.setActive();
@@ -173,7 +173,7 @@ export function createDetailControls({ documentReference, sculptMode, detailTool
   const sizeInput = create(documentReference, 'input', {
     className: 'crucible-studio-sculpt-number',
     dataset: { sculptDetailSize: 'true' },
-    attributes: { type: 'number', min: String(MIN_DETAIL_SIZE), max: String(MAX_DETAIL_SIZE), step: '0.005', 'aria-label': 'Detail size, the edge length to aim for' },
+    attributes: { type: 'number', min: String(MIN_DETAIL_SIZE), max: String(MAX_DETAIL_SIZE), step: '0.005', 'aria-label': 'Edge length to aim for when refining' },
   });
   sizeInput.addEventListener('change', () => {
     const parsed = Number(sizeInput.value);
@@ -196,7 +196,7 @@ export function createDetailControls({ documentReference, sculptMode, detailTool
     documentReference,
     'div',
     { className: 'crucible-studio-sculpt-row', dataset: { sculptDetailRow: 'true' } },
-    create(documentReference, 'div', { className: 'crucible-studio-sculpt-remesh' }, toggle, create(documentReference, 'label', { className: 'crucible-studio-sculpt-field' }, create(documentReference, 'span', { textContent: 'Detail size' }), sizeInput)),
+    create(documentReference, 'div', { className: 'crucible-studio-sculpt-remesh' }, toggle, create(documentReference, 'label', { className: 'crucible-studio-sculpt-field' }, create(documentReference, 'span', { textContent: 'Edge length' }), sizeInput)),
     create(documentReference, 'label', { className: 'crucible-studio-sculpt-field' }, create(documentReference, 'span', { textContent: 'Collapse short edges' }), collapseSwitch),
   );
 
