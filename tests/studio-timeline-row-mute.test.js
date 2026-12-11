@@ -48,7 +48,7 @@ function mountRows(testContext) {
   const rows = createTimelineRows({
     documentReference, createElement,
     createIcon: () => documentReference.createElement('span'),
-    createIconButton: (iconName, label, options = {}) => createElement(documentReference, 'button', { type: 'button', ...options, attributes: { ...(options.attributes ?? {}), 'aria-label': label } }),
+    createIconButton: (iconName, label, options = {}) => createElement(documentReference, 'button', { type: 'button', ...options, dataset: { ...(options.dataset ?? {}), icon: iconName }, attributes: { ...(options.attributes ?? {}), 'aria-label': label } }),
     controller,
     announce: message => announcements.push(message instanceof Error ? message.message : String(message)),
     isDeleteKey: event => event.key === 'Delete',
@@ -106,4 +106,14 @@ test('a locked row refuses the mute with the lock sentence and a locked part ref
   assert.deepEqual(['translation', 'rotation', 'scale'].map(ui.mutedOf), [false, false, false]);
   ui.click(ui.channelMute(1));
   assert.equal(ui.mutedOf('translation'), true);
+});
+
+test('the mute button wears a speaker icon, slashed when muted, and never the pause icon', testContext => {
+  const ui = mountRows(testContext);
+  assert.equal(ui.channelMute(1).dataset.icon, 'sound');
+  ui.click(ui.channelMute(1));
+  assert.equal(ui.channelMute(1).dataset.icon, 'mute');
+  for (const button of [ui.summaryMute(), ui.channelMute(1), ui.channelMute(2)]) {
+    assert.notEqual(button.dataset.icon, 'pause');
+  }
 });
