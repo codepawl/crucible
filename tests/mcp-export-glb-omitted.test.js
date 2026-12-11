@@ -95,3 +95,14 @@ test('an export writes the sun as one directional light that matches the scene l
   assert.ok(Math.abs(asset.lights.keyColor[0] - 2) < 1e-6);
   assert.equal(result.omitted.includes('lights (1)'), false);
 });
+
+test('a scene with the key light off writes no sun, and a lit scene writes exactly one (#3752)', { timeout: 300000 }, async () => {
+  const off = await exportOf({ ...BASE, environment: { keyIntensity: 0 } });
+  const offFile = await readFile(off.path);
+  const offAsset = await parseGltf(offFile.buffer.slice(offFile.byteOffset, offFile.byteOffset + offFile.byteLength));
+  assert.equal(offAsset.lights.keyIntensity, undefined);
+  const lit = await exportOf(BASE);
+  const litFile = await readFile(lit.path);
+  const litAsset = await parseGltf(litFile.buffer.slice(litFile.byteOffset, litFile.byteOffset + litFile.byteLength));
+  assert.equal(litAsset.lights.keyIntensity, 1);
+});

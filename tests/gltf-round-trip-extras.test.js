@@ -3,6 +3,7 @@ import './support/load-agent-scene-modules.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createAgentScene } from '../src/agent-scene.js';
+import { createAgentAssetScene } from '../src/agent-asset.js';
 import { exportGlb } from '../src/export.js';
 import { parseGltf } from '../src/gltf.js';
 import { nodePropertiesFromExtras } from '../src/gltf-node-properties.js';
@@ -28,17 +29,59 @@ function propertiesByName(binary) {
   return Object.fromEntries(jsonOf(binary).nodes.filter(node => node.extras?.properties).map(node => [node.name, node.extras.properties]));
 }
 
+// Replaces the JSON chunk of a GLB, padded with spaces to a multiple of 4, and fixes both lengths.
+function rebuildGlb(binary, document) {
+  const oldLength = new DataView(binary).getUint32(12, true);
+  const encoded = new TextEncoder().encode(JSON.stringify(document));
+  const padded = Math.ceil(encoded.length / 4) * 4;
+  const rest = new Uint8Array(binary, 20 + oldLength);
+  const output = new Uint8Array(20 + padded + rest.length);
+  output.set(new Uint8Array(binary, 0, 20));
+  output.fill(0x20, 20, 20 + padded);
+  output.set(encoded, 20);
+  output.set(rest, 20 + padded);
+  new DataView(output.buffer).setUint32(8, output.length, true);
+  new DataView(output.buffer).setUint32(12, padded, true);
+  return output.buffer;
+}
+
 const AUTHORED = { weight: 2.5, tag: 'hero', visibleInGame: true, offset: [1, 2, 3] };
 
-test('custom properties survive export, import and export again', async () => {
+function assetRecipe() {
+  return { format: 'crucible.asset', schemaVersion: 1, assetId: 'ab'.repeat(32) };
+}
+
+test('custom properties survive export, import into an asset scene and export again', async () => {
   const first = exportGlb(sceneWith(AUTHORED).parts);
   assert.deepEqual(propertiesByName(first), { crate: AUTHORED });
   const asset = await parseGltf(first);
-  const nodes = asset.nodes.map(({ extras, ...node }) => ({ ...node, ...nodePropertiesFromExtras(extras) }));
-  assert.deepEqual(nodes.find(node => node.label === 'crate').properties, AUTHORED);
-  assert.equal(nodes.find(node => node.label === 'plain').properties, undefined);
-  const second = exportGlb(asset.parts, { nodes });
-  assert.deepEqual(propertiesByName(second), propertiesByName(first));
+  assert.ok(asset.nodes.every(node => !('properties' in node)), 'the loader hands back raw extras, not properties');
+  const scene = createAgentAssetScene(asset, assetRecipe());
+  assert.deepEqual(scene.exportNodes().find(node => node.label === 'crate').properties, AUTHORED);
+  assert.ok(scene.exportNodes().every(node => !('extras' in node)));
+  const inspected = scene.inspect({ kind: 'hierarchy' }).nodes.find(node => node.label === 'crate');
+  assert.deepEqual(inspected.properties, AUTHORED);
+  assert.deepEqual(scene.inspect({}).nodes.find(node => node.properties).properties, AUTHORED);
+  assert.deepEqual(scene.parts.find(part => part.properties).properties, AUTHORED);
+  const posed = exportGlb(scene.parts);
+  const clipPath = exportGlb(asset.parts, { nodes: scene.exportNodes() });
+  assert.deepEqual(Object.values(propertiesByName(posed)), [AUTHORED]);
+  assert.deepEqual(Object.values(propertiesByName(clipPath)), [AUTHORED]);
+});
+
+test('a tampered file gives an asset scene only the bounded properties', async () => {
+  const tampered = JSON.parse('{"locked":true,"lockedAxes":["x"],"__proto__":{"polluted":1},"kept":3,"long":"' + 'x'.repeat(300) + '"}');
+  for (let index = 0; index < 40; index++) tampered[`extra${index}`] = index;
+  const binary = exportGlb(sceneWith(AUTHORED).parts);
+  const document = jsonOf(binary);
+  document.nodes.find(node => node.name === 'crate').extras = { properties: tampered };
+  const asset = await parseGltf(rebuildGlb(binary, document));
+  const scene = createAgentAssetScene(asset, assetRecipe());
+  const { properties } = scene.exportNodes().find(node => node.label === 'crate');
+  assert.equal(Object.keys(properties).length, 32);
+  assert.equal(properties.kept, 3);
+  for (const reserved of ['locked', 'lockedAxes', 'long']) assert.equal(reserved in properties, false);
+  assert.equal({}.polluted, undefined);
 });
 
 test('extras cannot set the lock fields or the prototype, and the rest is kept', () => {
@@ -113,4 +156,24 @@ test('the omissions list names area lights but no longer the sun', () => {
   assert.ok(GLB_EXPORT_NOTES.drops.some(line => /Area lights/.test(line)));
   assert.ok(!GLB_EXPORT_NOTES.drops.some(line => /\bsun\b/i.test(line)));
   assert.ok(GLB_EXPORT_NOTES.writes.some(line => /and the sun/.test(line)));
+});
+
+test('the sun patch pads the JSON chunk with spaces to a multiple of 4 and keeps the header lengths right', async () => {
+  const base = exportGlb(sceneWith().parts);
+  let padded = 0;
+  for (const name of ['', 'a', 'bb', 'ccc']) {
+    const document = jsonOf(base);
+    document.asset.generator = `crucible${name}`;
+    const binary = addSunToGlb(rebuildGlb(base, document), { direction: [0, 1, 0] });
+    const view = new DataView(binary);
+    const jsonLength = view.getUint32(12, true);
+    const text = new TextDecoder().decode(new Uint8Array(binary, 20, jsonLength));
+    assert.equal(jsonLength % 4, 0);
+    assert.equal(view.getUint32(8, true), binary.byteLength);
+    assert.equal(view.getUint32(20 + jsonLength + 4, true), 0x004E4942, 'the binary chunk follows the JSON chunk');
+    if (text.endsWith(' ')) padded += 1;
+    assert.equal(JSON.parse(text).nodes.at(-1).name, 'sun');
+    assert.equal((await parseGltf(binary)).lights.keyIntensity, 1);
+  }
+  assert.ok(padded > 0, 'at least one length needed padding');
 });

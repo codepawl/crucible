@@ -326,6 +326,8 @@ export function createAgentAssetScene(asset, inputRecipe, { sources } = {}) {
   const materialRecords = new Map([...materials.values()].map(record => [record.id, record]));
   const sourceNodes = new Map(asset.nodes.map(({ extras, ...node }) => [node.id, { ...structuredClone(node), ...nodePropertiesFromExtras(extras) }]));
   const clipLayerContext = clipLayerContextFromAsset(asset.animations, [...sourceNodes.values()]);
+  // A mesh carries the custom properties of the source node that holds it, so a GLB export writes them back on that mesh's node.
+  const propertiesOfMesh = new Map([...sourceNodes.values()].flatMap(node => (node.properties ? (node.meshIds ?? []).map(meshId => [meshId, node.properties]) : [])));
   /** Other catalog assets whose clips layers may retarget, by asset ID: decoded `{ animations, nodes }`. */
   function provideMotionSources(decodedSources) {
     for (const [sourceId, decoded] of Object.entries(decodedSources ?? {})) {
@@ -422,6 +424,7 @@ export function createAgentAssetScene(asset, inputRecipe, { sources } = {}) {
     }
     return {
       isSourceNodeReport: true, id: sourceNode.id, label: sourceNode.label, name: sourceNode.name, parent: sourceNode.parent,
+      ...(sourceNode.properties ? { properties: structuredClone(sourceNode.properties) } : {}),
       joint: Boolean(sourceNode.joint), translation: [...sourceNode.translation], rotation: [...sourceNode.rotation], scale: [...sourceNode.scale],
       restWorldPosition: [world[12], world[13], world[14]], meshIds: [],
     };
@@ -472,6 +475,9 @@ export function createAgentAssetScene(asset, inputRecipe, { sources } = {}) {
       }
       if (record.source.castShadow !== undefined) {
         part.castShadow = record.source.castShadow;
+      }
+      if (propertiesOfMesh.has(record.id)) {
+        part.properties = structuredClone(propertiesOfMesh.get(record.id));
       }
       return Object.freeze(part);
     }));
@@ -931,6 +937,10 @@ export function createAgentAssetScene(asset, inputRecipe, { sources } = {}) {
     exportRecipe() {
       return structuredClone(recipe);
     },
+    /** The source nodes as exportGlb's `nodes` option takes them, with their bounded custom properties and no raw extras. */
+    exportNodes() {
+      return structuredClone([...sourceNodes.values()]);
+    },
     provideMotionSources,
     sampleMotion(time) {
       if (time !== null && (!Number.isFinite(time) || time < 0 || time > 3600)) {
@@ -1113,6 +1123,7 @@ export function createAgentAssetScene(asset, inputRecipe, { sources } = {}) {
           vertices: geometryOf(record).positions.length / 3,
           triangles: geometryOf(record).indices.length / 3,
           skinned: Boolean(record.source.skin), morphTargets: geometryOf(record).morphTargets?.length ?? 0,
+          ...(propertiesOfMesh.has(record.id) ? { properties: structuredClone(propertiesOfMesh.get(record.id)) } : {}),
           ...(editedParts.has(record.id) ? { edited: true } : {}),
           ...(originNodes.has(record.id) ? { fromNode: originNodes.get(record.id) } : {}),
         };

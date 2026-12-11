@@ -965,7 +965,7 @@ function posedExport(record, { bakeMotion }) {
     written.camera = true;
   }
   const { pointLights = [], spotLights = [], lightDirection, keyColor, keyIntensity, sunAngularRadius } = recipe.environment ?? {};
-  const sun = lightDirection ? { direction: lightDirection, color: keyColor, intensity: keyIntensity, angularRadius: sunAngularRadius } : undefined;
+  const sun = lightDirection && (keyIntensity ?? 1) > 0 ? { direction: lightDirection, color: keyColor, intensity: keyIntensity, angularRadius: sunAngularRadius } : undefined;
   if (pointLights.length || spotLights.length) options.lights = { pointLights, spotLights };
   written.lights = Boolean(options.lights || sun);
   return { sun, parts: scene.parts.map(withoutRoundoffShear), options: { ...options, nodePaths: nodePathsOf(recipe.nodes) }, written };
@@ -1015,7 +1015,7 @@ function clipExport(record, clipReference) {
   const clip = { ...sourceClip, name, tracks: [...sourceClip.tracks, ...weightTracksFromGltfAnimation(animation)] };
   // Edited parts export their edited geometry on the source part's own matrix, skin and morph.
   const parts = asset.parts.map((part, index) => scene.parts[index].geometry === part.geometry ? part : { ...part, geometry: scene.parts[index].geometry });
-  return { parts, options: { nodes: asset.nodes, clips: [clip] }, written: { boneIds: asset.nodes.map(node => node.id) } };
+  return { parts, options: { nodes: scene.exportNodes(), clips: [clip] }, written: { boneIds: asset.nodes.map(node => node.id) } };
 }
 
 function bytesToBase64(bytes) {
