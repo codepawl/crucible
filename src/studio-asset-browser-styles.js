@@ -89,9 +89,11 @@ export const ASSET_BROWSER_CSS = `
   block-size: 16px;
 }
 .crucible-studio-assets-row:hover,
-.crucible-studio-assets-row:focus-visible,
-.crucible-studio-assets-row[data-active="true"] {
+.crucible-studio-assets-row:focus-visible {
   background: color-mix(in srgb, var(--studio-text) 8%, transparent);
+}
+.crucible-studio-assets-row[data-active="true"] {
+  background: color-mix(in srgb, var(--studio-accent) 24%, var(--studio-panel));
 }
 .crucible-studio-assets-row:focus-visible {
   outline: 2px solid var(--studio-accent);

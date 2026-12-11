@@ -98,6 +98,7 @@ import { createEditorDrawer, createInspectorTabShell } from './studio-editor-dra
 import { createStudioModeActions } from './studio-mode-switcher.js';
 import { createDockCards, createPanelToggleButtons, watchForDockCardElements } from './studio-dock-cards.js';
 import { createPrecisePointer } from './studio-precise-drag.js';
+import { createNameRow } from './studio-name-row.js';
 import { SCENE_TAB_IDS, registerCorePropertyTabs } from './studio-property-tabs.js';
 
 registerCorePropertyTabs();
@@ -2315,10 +2316,8 @@ export function createStudio(container, {
     hidden: true,
   });
   const nodeControls = createElement(
-    documentReference,
-    'div',
-    { className: 'crucible-studio-panel-controls' },
-    createElement(documentReference, 'div', { className: 'crucible-studio-name-row' }, nodeLabelInput, visibleToggle, frameButton, duplicateButton, deleteButton),
+    documentReference, 'div', { className: 'crucible-studio-panel-controls' },
+    createNameRow({ documentReference, createElement, tooltip, nameInput: nodeLabelInput, actionButtons: [visibleToggle, frameButton, duplicateButton, deleteButton] }),
     treeSection,
     shapeSettings.element,
     createElement(documentReference, 'div', { className: 'crucible-studio-field' }, createElement(documentReference, 'span', { className: 'crucible-studio-field-head', textContent: 'Parent' }), nodeParentSelect),
