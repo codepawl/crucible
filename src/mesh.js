@@ -73,6 +73,10 @@ export function loadScatterPoints() {
 export function loadWeightTools() {
   return import('./weight-tools.js');
 }
+/** Loads limitSkinInfluences and transferSkinWeights (skin weights of render geometry) on first use. */
+export function loadSkinWeightOps() {
+  return import('./skin-weight-ops.js');
+}
 /** Loads sampleNearest, randomAttribute, setRotationAttribute, convertRotationAttribute and the rotation helpers on first use. */
 export function loadAttributeSampling() {
   return import('./mesh-attribute-sampling.js');
