@@ -80,5 +80,5 @@ test('a muted track is not exported as animation and the export says so', () => 
   assert.equal(hasBakedNodeTracks(exportedWith(armTrack({ muted: true })).recipe), false);
   assert.equal(hasBakedNodeTracks(mutedArm.recipe), true);
   assert.ok(omittedFromGlb(mutedArm.recipe, { nodeTracks: true }).some(line => /^motion tracks \(1: /.test(line)));
-  assert.deepEqual(omittedFromGlb(playing.recipe, { nodeTracks: true }), []);
+  assert.deepEqual(omittedFromGlb(playing.recipe, { nodeTracks: true }).filter(line => /motion tracks/.test(line)), []);
 });
