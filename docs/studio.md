@@ -580,12 +580,10 @@ Stretch a cube to a plank and its **Scale** reads 2, 0.5, 3. **Ctrl+A** (or **Ap
 **Set origin…** in the same menu moves the point the object turns and scales about:
 
 - **Origin to geometry** puts it in the middle of the bounds.
-- **Origin to bottom centre** puts it under the object. The bottom is the lowest point of the bounds in the object's own space, not in the world.
+- **Origin to bottom centre** puts it under the object, at the lowest point of the bounds in the object's own space.
 - **Origin to selection** (in edit mode with something picked) puts it at the middle of the picked vertices.
 
-After the move, a turn swings the object about the new point and nothing moves on screen. Objects parented to it stay where they are. Each choice is one undo step.
-
-Apply turns a basic shape (box, sphere, cylinder and the rest) into a mesh, so its shape settings are gone until you undo. Studio says so. A geometry that other objects use is copied for the selected object only.
+Objects parented to it stay where they are. Each choice is one undo step. Apply turns a basic shape into a mesh, so its shape settings are gone until you undo. A geometry that other objects use is copied for the selected object only.
 
 Studio refuses, and says what to do, for:
 
@@ -593,49 +591,43 @@ Studio refuses, and says what to do, for:
 - a mesh with modifiers (apply or remove them)
 - text, an imported file or an object a motion track moves
 - a mesh whose edit log is full
-- Rotation alone on an object stretched unevenly, because it would shear (apply Scale as well)
+- Rotation alone on an object stretched unevenly (apply Scale as well)
 
 In code, `controller.applyImportOperations([{ type: 'apply-transform', node, parts }])` and `{ type: 'set-origin', node, to }` do the same.
 
 ## Edit a mesh
 
-The form of each Studio feature (tool, toggle, mode, operator, modifier, setting or panel) and the reason for it are listed in [Studio interaction forms](https://github.com/codepawl/crucible/blob/main/docs/studio-interaction-forms.md).
+The form of each Studio feature (tool, toggle, mode, operator, modifier, setting or panel) is listed in [Studio interaction forms](https://github.com/codepawl/crucible/blob/main/docs/studio-interaction-forms.md).
 
-Select an object and press **Tab**. A shape from the Add menu's Mesh group (plane, box, circle, sphere, icosphere, cylinder, cone, torus) turns into a mesh on the spot, and edit mode starts. A mesh just enters.
+Select an object and press **Tab**. A shape from the Add menu's Mesh group (plane, box, circle, sphere, icosphere, cylinder, cone, torus) turns into a mesh on the spot and edit mode starts. A mesh just enters. The conversion keeps the object's size, material, name, parent, children and animation. A box and a cylinder lose their small bevel. If another object uses the same geometry, this object gets its own copy.
 
-- The cage appears over the picture: the polygon edges in pale lines, quieter on the far side, with the vertices as dots in vertex mode.
-- Three buttons join the rail in the accent colour: vertex, edge and face, on **1**, **2** and **3**. A button below them leaves edit mode.
-- The readout at the bottom names the mode. What you picked is drawn in the accent colour over the handles.
+- Three buttons join the rail: vertex, edge and face, on **1**, **2** and **3**. A button below them leaves edit mode.
 - Click picks the nearest vertex or edge, or the face under the pointer. **Shift+click** adds or removes one. A click on nothing clears the selection.
-- The move handles stand at the centre of the selection and work as they do for an object.
+- The move handles stand at the centre of the selection and work as they do for an object. The centre dot becomes a ring. Drag it to move on the screen plane.
 - **Esc** during a drag puts it back. With nothing selected, **Esc** or **Tab** leaves edit mode.
-
-The handles leave the pick in view. The centre dot gives way to a thin ring around the pick. Drag the ring to move on the screen plane. A click inside it still picks. Each arrow moves out whole, keeping its length, by the pick's reach on screen plus 12 pixels. Each plane square slides outward with its arrows. The ring and arrows stop moving out at 100 pixels, so on a larger face they overlap it. A plane square seen almost edge on, thinner than 4 pixels, is not drawn or grabbed. The arrow tips win over a square that lies over them.
 
 ### Edit mode keys
 
 | Key | Action |
 | --- | --- |
-| **X**, **Delete**, **Backspace** | The Delete menu: Dissolve Vertices, Dissolve Edges, Dissolve Faces. Each acts on what you picked in any mode. Dissolve Edges also removes the vertices it leaves with two edges, so dissolving a loop leaves clean quads |
-| **M** | The Merge menu: At Center, At First, At Last, Collapse. At First and At Last keep the vertex you picked first or last, so they work in vertex mode only. Collapse joins each connected group of picked vertices at its own centre. There is no At Cursor, because Studio has no 3D cursor |
-| **F** | Makes a face from three or more picked vertices (or the vertices of picked edges, closing an open boundary loop with outward winding). It also splits a shared face with an edge between two non-adjacent vertices |
-| **Ctrl+B** | Bevels the picked edges or faces. Pointer sets the width with a live preview. Wheel or **+** / **-** sets the segments (1 to 16). Click or **Enter** confirms one `bevel` entry. **Esc** or a right click cancels. Boundary edges, non-manifold edges or an empty pick are refused |
-| **Ctrl+R** | Interactive loop cut across quad rings. Hover picks the edge ring and previews the cut lines. Wheel or **+** / **-** sets the cut count (1 to 16). A click locks the ring and the pointer slides a single cut along it (0.01 to 0.99). A second click or **Enter** confirms one `loop_cut` entry. **Esc** or a right click cancels |
+| **X**, **Delete**, **Backspace** | The Delete menu: Dissolve Vertices, Dissolve Edges, Dissolve Faces. Each acts on what you picked in any mode. Dissolving a loop leaves clean quads |
+| **M** | The Merge menu: At Center, At First, At Last, Collapse. At First and At Last work in vertex mode only. Collapse joins each connected group of picked vertices at its own centre |
+| **F** | Makes a face from three or more picked vertices, or closes an open boundary loop. It also splits a shared face with an edge between two non-adjacent vertices |
+| **Ctrl+B** | Bevels the picked edges or faces. The pointer sets the width. Wheel or **+** / **-** sets the segments (1 to 16). Click or **Enter** confirms. **Esc** or a right click cancels. Boundary edges, non-manifold edges or an empty pick are refused |
+| **Ctrl+R** | Loop cut across quad rings. Hover picks the ring. Wheel or **+** / **-** sets the cut count (1 to 16). A click locks the ring and the pointer slides a single cut along it (0.01 to 0.99). A second click or **Enter** confirms. **Esc** or a right click cancels |
 | **E**, **I** | Extrude or inset the picked faces as one region (see below) |
-| **Alt+A**, **Ctrl+I** | Select none, invert the selection, in the mode you are in. The object stays selected. Inverting nothing selects everything of that mode. Neither is an undo step |
-| **Alt+click** | Selects a loop. In edge or vertex mode, the loop of edges through the edge nearest the pointer. In face mode, the band of faces that crosses the face edge nearest the pointer |
-| **Ctrl+Alt+click** | Selects the ring of edges, or in face mode the band across the next edge round the face. **Shift** with either adds to the selection |
-| **L**, **Ctrl+L** | Select everything joined to the element under the pointer, or to the selection. Parts that share a vertex count as joined |
-| **]**, **[** | Grow or shrink the selection by one step. **Ctrl+Numpad +** and **Ctrl+Numpad -** do the same. Vertices step along edges. Edges and faces step to the ones that share a vertex |
+| **Alt+A**, **Ctrl+I** | Select none, invert the selection. Neither is an undo step |
+| **Alt+click** | Selects a loop. In face mode, the band of faces across the face edge nearest the pointer |
+| **Ctrl+Alt+click** | Selects the ring of edges. **Shift** with either adds to the selection |
+| **L**, **Ctrl+L** | Select everything joined to the element under the pointer, or to the selection |
+| **]**, **[** | Grow or shrink the selection by one step. **Ctrl+Numpad +** and **Ctrl+Numpad -** do the same |
 | **C** | Circle select (see below) |
-| **B** | Box select: drag one rectangle with the left button and everything of the mode wholly inside it is selected. **Shift** adds. The key is spent after one rectangle. **Esc** drops it |
+| **B** | Box select: drag one rectangle and everything of the mode wholly inside it is selected. **Shift** adds. **Esc** drops it |
 | **O** | Proportional editing on or off (see below) |
 | **P** | Separate the picked faces (see below) |
 | **Alt+Z** | See-through (see below) |
 
-The brackets come first for grow and shrink, because Ctrl with plus or minus zooms the page and a laptop has no numpad.
-
-A loop goes straight on through a vertex with four edges and four quads around it. It stops at a corner where 3 or 5 or more edges meet, at the border of the mesh and at a triangle or a larger polygon. A ring crosses quads only. In keymap presets that orbit the view with Alt and the left button, Alt+click and Ctrl+Alt+click orbit instead, so loop and ring selection is not reachable by click there.
+A loop goes straight on through a vertex with four edges. It stops at a corner where 3 or 5 or more edges meet, at the border of the mesh and at a triangle or larger polygon. A ring crosses quads only. In keymap presets that orbit with Alt and the left button, Alt+click orbits instead, so loop and ring selection is not reachable by click there.
 
 ### Mesh tools menu
 
@@ -643,19 +635,17 @@ Right-click in the viewport, or click the **Mesh tools** button at the foot of t
 
 | Row | What it does |
 | --- | --- |
-| **Bevel** (`Ctrl+B`) | See above |
-| **Loop cut** (`Ctrl+R`) | See above |
-| **Make face / edge** (`F`) | See above |
+| **Bevel** (`Ctrl+B`), **Loop cut** (`Ctrl+R`), **Make face / edge** (`F`) | As in the keys table |
 | **Fill** | Closes the selected loop, or all open boundaries when nothing is picked |
 | **Grid fill** | Fills an even-sided boundary loop with a quad grid |
 | **Bridge edge loops** | Joins two selected open loops with quads |
 | **Subdivide** | Splits the selected edges and quads |
 | **Symmetrize…** | Cuts along an axis plane and mirrors the kept side |
-| **Select by…** | Opens one row per selection rule (see below) |
+| **Select by…** | Opens one row per selection rule |
 
-Each choice is one edit-log entry and one undo step. The pick is cleared afterwards, because the vertex numbers change.
+Each choice is one undo step. The pick is cleared afterwards.
 
-**Select by…** lists the rules of the library in the order you would look for them:
+**Select by…** offers these rules:
 
 - problems: non-manifold and open edges, flipped and empty faces, loose vertices, folded edges, bent and skewed quads
 - direction: facing up, down, +X, -X, +Z, -Z, and edges along X, Y or Z
@@ -664,104 +654,80 @@ Each choice is one edit-log entry and one undo step. The pick is cleared afterwa
 - loops and rings of the selected edges, linked, grow and shrink
 - pattern: every 2nd, half at random, mirror across an axis
 
-A row runs in the current vertex, edge or face mode and replaces the selection. Hold **Shift** to add to it. A row that does not fit the mode, or that starts from a selection you have not made, is dimmed, and its tooltip says why. The status line reports the result, for example "12 edges selected". The rules use the library tolerances (10 degrees for a direction, 30 degrees for a sharp edge). There is no panel yet that reopens the options of the last action. Selecting is not an edit, so it adds nothing to the undo history.
+A row runs in the current mode and replaces the selection. Hold **Shift** to add to it. A row that does not fit is dimmed, and its tooltip says why. The status line reports the result, for example "12 edges selected". Selecting adds nothing to the undo history.
 
 ### Circle select, extrude, inset and proportional editing
 
 - **Circle select (C).** A circle follows the pointer.
   - Drag with the left button to select what it passes over.
   - Drag with the middle button, or hold **Shift**, to deselect.
-  - Turn the wheel to resize the circle (4 to 400 pixels, 25 to start, one step per 100 pixels of wheel travel).
-  - Press **Esc** or right-click to stop. Switching to another window or tab stops it too.
-  - Vertex mode takes the vertices inside the circle, edge mode the edges it touches, and face mode the faces it overlaps. Only what faces the camera is taken.
-- **Extrude (E) and inset (I).** Each is held like a move. The faces follow the pointer while the key is down, and nothing is written yet.
-  - For an extrude, the pointer sets the distance along the faces' average normal. Drag along the normal's line on screen, or drag up for outward when the normal points at you.
-  - For an inset, the pointer sets the rim thickness, growing with its distance from where you pressed the key. An inset past what the faces hold is written at the largest thickness that works.
-  - A click or **Enter** confirms one `extrude_face_region` or `inset_region` entry. One undo takes it back. **Esc** or a right click puts the faces back and writes nothing.
-  - While the tool is held, the faces show the cap, the inner faces of an inset or the moved faces of an extrude. The new side faces appear when you confirm.
-  - The pick must be whole faces (in vertex or edge mode, vertices that make up whole faces, and nothing else). Anything else shows a notice that says to press 3 and click the faces.
-  - Faces that form a connected band whose normals cancel out, such as the ring of side faces of a cylinder, cannot extrude as one region and say so. Pick faces that face one way.
-  - After the edit the pick is cleared.
+  - Turn the wheel to resize the circle (4 to 400 pixels, 25 to start).
+  - Press **Esc** or right-click to stop.
+  - It takes only what faces the camera.
+- **Extrude (E) and inset (I).** The faces follow the pointer while the key is down.
+  - An extrude sets the distance along the faces' average normal.
+  - An inset sets the rim thickness from the distance to where you pressed the key.
+  - A click or **Enter** confirms. One undo takes it back. **Esc** or a right click writes nothing.
+  - The pick must be whole faces. Anything else shows a notice that says to press 3 and click the faces.
+  - A connected band whose normals cancel out, such as the side faces of a cylinder, cannot extrude as one region. Pick faces that face one way.
 - **Proportional editing (O).** The button at the foot of the edit mode group lights while it is on.
-  - A move also takes the vertices around the picked ones along, by a curve that fades to nothing at a radius. A circle around the pick shows the radius.
-  - Turn the wheel while you hold a move to widen or narrow it (a factor of 1.15 a notch, from 0.01 to 100 in the mesh's own units, 0.5 to start).
+  - A move also takes the vertices around the picked ones along, by a curve that fades to nothing at a radius. A circle shows the radius.
+  - Turn the wheel while you hold a move to widen or narrow it (0.01 to 100, 0.5 to start).
   - The button beside it opens a popover with the curve (smooth, round, root, sharp, linear or flat) and a size slider.
-  - The move is written as one `translate` with a `falloff` of `{ radius, curve }`, the falloff a recipe or an agent writes. Undo, save and replay give the same hill.
-  - A pick that is not whole faces is named by its vertices (`verts: { "vertices": [..] }`, up to 4096).
   - In a keymap preset where O frames the object, O is proportional editing inside edit mode and S still frames.
 
 ### See-through
 
-**Alt+Z**, or the button in the rail's lower group (filled while on), turns see-through on or off. It works in the modeling views and follows the shading.
+**Alt+Z**, or the button in the rail's lower group, turns see-through on or off. It follows the shading.
 
 - In Solid it draws every surface at half strength. A click picks the nearest surface, and a click again on the same spot picks the next one behind it.
 - Wireframe is always see-through.
-- Material and Rendered show the surfaces as they will look. There the button looks unavailable and does nothing, and the setting comes back when you return to Solid.
-- In edit mode, the surface of the object you edit is drawn faint and the far side of the cage is drawn as strongly as the near side. A click, the circle and a box reach the far side too. From the front, a box over a cube takes all 8 vertices instead of the 4 facing you.
-- In face mode a click takes the face whose centre is nearest the pointer among those drawn under it.
-- It is a view setting, kept while Studio is open. It changes nothing in the recipe and adds no undo step. `studio.setSeeThrough(true)` sets it from code.
+- Material and Rendered show the surfaces as they will look. There the button does nothing, and the setting comes back in Solid.
+- In edit mode the far side of the cage is drawn as strongly as the near side, and a click, the circle and a box reach it too.
+- It is a view setting. It adds no undo step. `studio.setSeeThrough(true)` sets it from code.
 
 ### How edits are stored
 
-A mesh is the edit log in the recipe (`type: "mesh"`, a `base` shape and `edits`). What you do is written there, so undo, redo, save and agents all see it.
-
-- One drag is one entry. It is a `translate` of faces when what you moved is exactly some faces. Otherwise it is a `set_position` of the picked vertices.
-- Moves are in the object's own space, so a turned or stretched object moves the way its mesh does.
-- While you drag, the surface follows the pointer for a mesh that Studio can rewrite in place (no skin, shape keys or level-of-detail set). The edit is written when you let go.
-
-The conversion keeps the object where it is, with its size, material, name, parent, children and animation. A box and a cylinder lose their small bevel on the way, so their edges turn sharp.
-
-| Shape | Faces after conversion |
-| --- | --- |
-| Box | 6 (1,482 with the bevel) |
-| Cylinder | 96 (672 with the bevel) |
-| Plane | 64 |
-| Circle | 37 |
-| Sphere | 864 |
-| Icosphere | 320 |
-| Cone | 72 |
-| Torus | 1,344 (the Add menu's torus, 56 by 24 segments). A torus in a recipe with no segments given has 48 by 48, 2,304 faces |
-
-The conversion is one undo step that gives the shape back and leaves edit mode. Redo makes the mesh again. If another object uses the same geometry, entering edit mode gives this object a geometry of its own, so the other one keeps its shape.
+A mesh is an edit log in the recipe (`type: "mesh"`, a `base` shape and `edits`), so undo, redo, save and agents all see what you do. One drag is one entry. Moves are in the object's own space.
 
 ### Limits
 
 Studio says so on screen when you reach one.
 
-- Text, a light, a group or an imported file has no mesh to edit. The message says what it is and what to do instead.
-- A mesh holds at most 64 edits. And a move, a dissolve, a merge, an extrude or an inset needs one. At the limit Studio refuses it before it starts.
+- Text, a light, a group or an imported file has no mesh to edit.
+- A mesh holds at most 64 edits. At the limit Studio refuses a move, dissolve, merge, extrude or inset before it starts.
 - A move of more than 19 vertices that are not whole faces cannot be written yet. Pick whole faces, or fewer vertices.
-- A mesh with a modifier stack enters edit mode on its base cage, the mesh before the stack runs. Selection, moves, extrude, inset, dissolve, merge and the other cage edits append to the pre-modifier edit log while the stack updates live.
+- A mesh with a modifier stack enters edit mode on its base cage, the mesh before the stack runs.
 - A mesh of more than 8,000 cage triangles draws only the picked elements, with a notice.
 
 ### Separate, join, parent and face material
 
-- **P** in edit mode opens a small menu at the middle of the viewport with **Selection**. The picked faces (in vertex or edge mode, the faces whose vertices are all picked) become a new object named `<name>-part`, with the same position, size, parent and material, so nothing moves. The object keeps its other faces and stays in edit mode. With nothing picked, or every face picked, it says what to do and changes nothing. It is one undo step.
-- **Ctrl+J** (or **Edit > Join**) joins the selected objects into the one picked last. Each mesh is added to it where it stood in the scene, and the other objects go. Select two or more first (Shift or Ctrl with a click, or the Scene list). Shapes join as meshes. Objects with different materials or material slots combine into one slotted mesh that keeps each face's material (up to 16 slots). A joined object that has children, motion or a physics body is refused with the reason. It is one undo step.
-- In edit mode, select faces and choose a material from **Face material** in the Material tab (or click a slot chip) to assign that material to the selected faces as one undo step.
-- **Ctrl+P** (or **Edit > Parent**) makes every selected object a child of the last one picked. **Alt+P** (or **Edit > Clear parent**) moves selected children back to the scene root. Each is one undo step.
-- Dragging a row onto another row in the Scene list sets its parent. Dragging it onto empty space clears its parent. Setting or clearing a parent through any of these, or the **Parent** dropdown, keeps each object where it already stands in world space.
+- **P** in edit mode opens a menu with **Selection**. The picked faces become a new object named `<name>-part` with the same position, size, parent and material. The object keeps its other faces. With nothing picked, or every face picked, nothing changes.
+- **Ctrl+J** (or **Edit > Join**) joins the selected objects into the one picked last. Objects with different materials combine into one mesh that keeps each face's material (up to 16 slots). An object with children, motion or a physics body is refused with the reason.
+- In edit mode, select faces and choose a material from **Face material** in the Material tab (or click a slot chip) to assign it.
+- **Ctrl+P** (or **Edit > Parent**) makes every selected object a child of the last one picked. **Alt+P** (or **Edit > Clear parent**) moves selected children back to the scene root.
+- Dragging a Scene list row onto another row sets its parent. Dragging it onto empty space clears its parent.
 
-The Add menu also adds categorized procedural generators (`Curve`, `Terrain`, `Tree`, `SDF`, `Floor Plan`, `Instances`, `Nature`, `FX & Cloud`, including `Grass field`, `Water surface`, `Cloud` and `Explosion`). Edit mode also offers interactive **Rotate** (`R`) and **Scale** (`S`) with `X`, `Y` and `Z` axis locks, individual extrude and inset, bevel profile, vertex and clamp options, Delete Faces and Loose, Merge by Distance and Flip Normals. The Modifiers tab also offers `boolean`, `shrinkwrap`, `multires`, `corrective_smooth`, `recalc_normals`, `normal_edit` and `data_transfer`.
+Each of these is one undo step. Setting or clearing a parent keeps each object where it stands in world space.
+
+The Add menu also adds categorized procedural generators (`Curve`, `Terrain`, `Tree`, `SDF`, `Floor Plan`, `Instances`, `Nature`, `FX & Cloud`, including `Grass field`, `Water surface`, `Cloud` and `Explosion`). Edit mode also offers interactive **Rotate** (`R`) and **Scale** (`S`) with `X`, `Y` and `Z` axis locks, bevel profile, Delete Faces and Loose, Merge by Distance and Flip Normals. The Modifiers tab also offers `boolean`, `shrinkwrap`, `multires`, `corrective_smooth`, `recalc_normals`, `normal_edit` and `data_transfer`.
 
 ## Sculpt
 
 ![Sculpt mode with the brush bar at the bottom of the viewport and the sculpt sections in the Object tab](/docs-media/studio-sculpt.webp)
 
-Select an object and press **B**. **B** again or **Esc** leaves. Sculpt mode keeps one row at the bottom of the viewport, about 46 px tall (6 percent of a 768 px window). The model stays reachable under it. The row sits 12 px above the drawer tabs and never wraps.
-
-The row holds:
+Select an object and press **B**. **B** again or **Esc** leaves. Sculpt mode keeps one row at the bottom of the viewport:
 
 - the brush button
 - **Size**
 - **Strength**
-- **Falloff** (all 5 falloffs)
+- **Falloff** (5 falloffs)
 - the **Sym** mirror toggles X, Y and Z
 - **Done**
 
-When the window is too narrow for all of it, **Falloff** and **Sym** move to a **Brush** section of the panel and the row keeps the rest.
+In a narrow window **Falloff** and **Sym** move to a **Brush** section of the panel.
 
-The brush button opens a picker in five groups: Form, Surface, Deform, Mask & Refine and Paint. Arrow keys, Home and End move through the brushes. Enter picks one. Esc closes the picker and puts focus back on the button.
+The brush button opens a picker in five groups: Form, Surface, Deform, Mask & Refine and Paint. Arrow keys, Home and End move through the brushes. Enter picks one. Esc closes the picker.
 
 Everything else sits in collapsible sections at the top of the Object tab:
 
@@ -774,19 +740,19 @@ Everything else sits in collapsible sections at the top of the Object tab:
 | **Gesture** | Box, lasso and line region moves |
 | **Assist** | Sculpt helpers |
 
-A section you fold stays folded. Leaving Sculpt mode brings back the tab you were on. **Surface** is the brush group, and **Detail size** is the Dyntopo field, so no two controls share a name.
+Leaving Sculpt mode brings back the tab you were on.
 
 ### Refine
 
-In sculpt mode the **Refine** row of the Topology section makes the mesh finer where you point. Click, or drag along the model, and long edges under the brush circle split in two.
+The **Refine** row of the Topology section makes the mesh finer where you point. Click, or drag along the model, and long edges under the brush circle split in two.
 
 - **Edge length** is the size to aim for. **Collapse short edges** also merges edges much shorter than that.
-- One click or one drag is one undo step. The recipe holds the same `detail` entries an agent writes (see the [sculpt guide](https://crucible.codepawl.com/sculpt.md)).
+- One click or one drag is one undo step. See the [sculpt guide](https://crucible.codepawl.com/sculpt.md).
 - Picking a brush turns the tool off.
-- Mirror symmetry (X, Y, Z) applies and mirrors each spot. Radial symmetry does not apply, and the status line says so.
-- With faces hidden (Hide Masked), Refine does nothing and asks you to show all faces first.
+- Mirror symmetry (X, Y, Z) applies. Radial symmetry does not, and the status line says so.
+- With faces hidden (Hide Masked), Refine asks you to show all faces first.
 - A locked part is still refined by a person, since locks only stop the agent.
-- Esc during a drag leaves Sculpt mode and drops the drag without writing an edit.
+- Esc during a drag leaves Sculpt mode and writes nothing.
 
 ### Gesture
 
@@ -794,24 +760,20 @@ The **Gesture** section turns a drag into a region move. Drag a box, draw a lass
 
 | Setting | Choices |
 | --- | --- |
-| **Gesture** | The shape: Off (keeps the brush), Box, Lasso, Line |
+| **Gesture** | Off (keeps the brush), Box, Lasso, Line |
 | **Action** | Mask, Clear mask, Face set |
 | **Front faces only** | On by default. Skips faces that point away from the camera |
 
 - **Box** takes the faces whose centre falls inside the rectangle.
-- **Lasso** takes the faces inside the outline. The outline closes itself on release. It keeps at most 256 points and thins them on a long drag, so the whole shape stays.
-- **Line** takes the faces on the left of the drag direction. A light accent tint (12%) inside the viewport shows which side that is.
-- Every shape has a 2 px accent stroke over a dark under-stroke. So it reads on a light or a dark surface.
-- A face counts by the middle of its corners as the camera sees them. A face behind another face is taken too when it is inside the shape, because hidden surfaces are not tested. Turn Front faces only on to leave out the far side of a closed shape.
+- **Lasso** takes the faces inside the outline. It closes itself on release.
+- **Line** takes the faces on the left of the drag direction. A light tint shows that side.
+- Mask adds to the mask. Clear mask removes it from the faces under the shape. Face set uses the active face set number. Faces hidden with Hide Masked are skipped.
 - Esc during a drag drops it. A click, a box thinner than two pixels or a lasso with no area changes nothing.
-- Mask adds to the mask the faces already have. Clear mask removes it from the faces under the shape. Face set uses the active face set number. Faces hidden with Hide Masked are skipped.
-- Each of the three is one undo step and one `sculpt` edit with a face `select` rule. So the recipe, an agent and a reload show the same result.
-- The edit lists the chosen face numbers, about 6 bytes a face (176 KB for 30,000 faces). The numbers mean the faces as they were when the gesture ran. A brush stroke stores a position and a radius. So it survives a change of topology earlier in the edit log. A gesture does not. Change earlier topology and the stored faces may point at other faces.
-- There is no Hide or Show gesture. The viewport cannot hide faces without changing the real render path.
+- Each gesture is one undo step and one `sculpt` edit, so the recipe and an agent show the same result.
+- A gesture stores the face numbers as they were when it ran. Change earlier topology and they may point at other faces. A brush stroke does not have this limit.
+- There is no Hide or Show gesture, and face sets are not coloured yet.
 
-The darker faces are an editor-only picture drawn over the viewport from the stored mask. A face shows when all its corners are masked (front faces only, one flat tint with no lines between faces). It follows a gesture, a mask brush stroke, undo, redo and reload. A render or an export is the same with and without a mask. It hides while the camera moves and comes back about 0.12 s after it stops. Past 30,000 masked faces it shows the first 30,000, and the status line says so. Face sets are not coloured yet.
-
-Measured on a 60,000 face sphere (120,000 triangles): picking the faces takes about 10 ms and the edit about 85 ms.
+The darker faces are an editor-only picture. A render or an export is the same with and without a mask. Past 30,000 masked faces it shows the first 30,000, and the status line says so.
 
 ### Stroke options
 
@@ -820,18 +782,16 @@ The **Stroke** section's **Options** button opens a popover for how a brush stro
 | Option | What it does |
 | --- | --- |
 | **Spacing** | The distance between dabs as a percent of the brush radius (5 to 100, 18 by default) |
-| **Stabilise** | The brush trails the pointer on a rope of up to three brush radii, so a shaky hand draws a smoother line. The brush stops short on release. Drag brushes such as Grab keep their own path, so Stabilise does not apply to them |
+| **Stabilise** | The brush trails the pointer on a rope of up to three brush radii, so a shaky hand draws a smoother line. Drag brushes such as Grab ignore it |
 | **Stay on connected part** | Limits a stroke to the part under its first dab |
 | **Stay in face set** | Limits a stroke to the face set under its first dab. It does nothing on a mesh with no face sets |
-| **Presets** | Four built-in brushes and up to 24 of your own. **Edit** opens a menu to save the current brush (brush, size, strength, spacing, stabilise and the toggles) under a name of up to 32 characters, rename it or delete it |
+| **Presets** | Four built-in brushes and up to 24 of your own. **Edit** opens a menu to save the current brush under a name of up to 32 characters, rename it or delete it |
 
-Your presets stay in the browser, or in the session when the browser keeps nothing.
-
-The stored `sculpt` edit is unchanged, and each stroke is still one undo step. Dabs fall at an even distance along the path, up to 24 per pointer event. A fast drag gets more dabs, and the strength does not depend on pointer speed. A drag longer than 32 dabs (the most one sculpt edit holds) is committed in segments and carries on at once. So undo steps back one segment at a time. The drag stops, with a message, only when the mesh holds its most edits.
+Your presets stay in the browser. Each stroke is one undo step. A drag longer than 32 dabs is committed in segments, so undo steps back one segment at a time. The drag stops, with a message, only when the mesh holds its most edits.
 
 ## Add an object or a light
 
-The add button on the rail and the one in the Scene head (or **Shift+A**) open the same menu. A Search row tops it, and typing anywhere in the menu searches every group. Mesh and Light open their list beside the row while the pointer rests on it. A click or the Right arrow opens it too, and Left or Esc goes back. Text is a group of one, so it is its own row. A menu that opens low on the screen grows upward.
+The add button on the rail and the one in the Scene head (or **Shift+A**) open the same menu. A Search row tops it, and typing anywhere in the menu searches every group. Mesh and Light open their list beside the row. A click or the Right arrow opens it too, and Left or Esc goes back.
 
 | Group | Entries |
 | --- | --- |
@@ -839,7 +799,7 @@ The add button on the rail and the one in the Scene head (or **Shift+A**) open t
 | Text | 3D text |
 | Light | point, spot and area |
 
-Each shape is an ordinary recipe geometry, so an agent can keep editing it. A circle is a `circle` geometry, and the rest are `plane`, `box`, `sphere`, `icoSphere`, `cylinder`, `cone`, `torus` and `text`. A new shape is about a metre wide and rests on the ground. An agent can write any other geometry (`extrude`, `lathe`, `tube`, `terrain` and the rest) into the recipe. A scene that holds one opens, shows in the Scene list, selects and moves like any other object.
+Each shape is an ordinary recipe geometry (`plane`, `box`, `circle`, `sphere`, `icoSphere`, `cylinder`, `cone`, `torus` and `text`), so an agent can keep editing it. A new shape is about a metre wide and rests on the ground.
 
 ### Shape settings
 
@@ -850,65 +810,63 @@ Select a plane, box, circle, sphere, icosphere, cylinder, cone or torus, and the
 - the inner radius of a circle
 - the tube radius and sides of a torus
 
-A shape's size is its scale, which stays in the Transform rows. Type a number and press Enter. The shape is rebuilt as one undo step. A shape that another object uses is copied for the selected one. A number outside the range, or text that is not a number, is refused with a message that names the range, and the field goes back to the recipe.
+A shape's size is its scale, which stays in the Transform rows. Type a number and press Enter. A shape that another object uses is copied for the selected one. A number outside the range is refused with a message that names the range.
 
-An edit in edit mode turns the shape into a mesh, which has no such fields. The section says so, and undoing the edit brings the fields back. A geometry that is not one of these shapes (text, lathe, extrude, terrain and the rest) shows no Shape section.
+An edit in edit mode turns the shape into a mesh, which has no such fields. Undoing the edit brings them back. Text, lathe, extrude, terrain and the other geometries show no Shape section.
 
 ## Find a part in the Assets tab
 
-The Assets tab in the bottom drawer lists everything the scene can place: the shapes of the Add menu, the generators (curve, terrain, tree, grass, water and the rest) and the parts already in the open scene. Each row shows a name and plain tags.
+The Assets tab in the bottom drawer lists everything the scene can place: the shapes of the Add menu, the generators (curve, terrain, tree, grass, water and the rest) and the parts already in the open scene.
 
-- Type in the search box to narrow the list. Every word must match the name, a tag or the category. The best name matches come first. When nothing matches, the list says so.
-- Click a row, or use the arrow keys (Up, Down, Home, End), then press Enter or the Add button. Down from the search box lands on the active row. Typing a letter while a row has focus goes to the search box.
+- Type in the search box to narrow the list. Every word must match the name, a tag or the category.
+- Click a row, or use the arrow keys, then press Enter or the Add button. Down from the search box lands on the active row.
 - The item lands at the origin and becomes the selection. One undo removes it.
-- Drag a row into the viewport. A dashed label follows the pointer on the surface under it, or on the ground when it points at empty space. Drop to place it there. Escape, or a drop outside the viewport, places nothing. A pointer aimed above the horizon has no ground to land on. So the label hides and a drop does nothing.
-- A part of the scene is placed as a renamed copy with its children, through the same `insert-part` operator an agent uses. Shapes and generators use the same recipe forms as the Add menu.
+- Drag a row into the viewport and drop it on the surface under the pointer, or on the ground. Escape, or a drop outside the viewport, places nothing.
+- A part of the scene is placed as a renamed copy with its children.
 - The list shows 100 rows and a button for the rest.
 
-The catalog files an agent places by id are not listed yet, because Studio cannot ask the host app for the catalog's names. The starter base meshes are also left out, because the recipe has no form for them.
+The catalog files an agent places by id and the starter base meshes are not listed.
 
 ## The Edit menu and History
 
-The **Edit** menu sits next to File. Its first rows are Undo, Redo, History and, further down, Settings, each with an icon. Undo and Redo show the keys of the active keymap and are dimmed while there is nothing to step to.
+The **Edit** menu sits next to File. Its first rows are Undo, Redo, History and, further down, Settings. Undo and Redo show the keys of the active keymap and are dimmed while there is nothing to step to.
 
-**History** is a card in the right column under Properties. **View > History** shows and hides it, and Studio keeps the choice. There is no close button. **Edit > History** shows it and puts the keyboard focus on the row of the edit the scene shows. A chevron in its header folds it to its title row, and Studio remembers that too.
+**History** is a card in the right column under Properties. **View > History** shows and hides it. **Edit > History** shows it and puts the keyboard focus on the current edit. A chevron in its header folds it to its title row.
 
-- Properties has priority in the column. History takes at most a third of it and shows at most six rows, whole rows only. Properties keeps at least 240 px while History shows. At 1280 by 720 that is three rows.
-- A body that scrolls (Scene, Properties, History) always shows a thin scrollbar and fades the edge that hides content.
+- Properties has priority in the column. History shows at most six rows.
 - In a window under the compact width, the card starts closed, shows at most four rows and takes turns with Properties.
 
-The rows are the edits in the order they were made, oldest at the top. **Start** is the first row: the scene as it was opened. It is left out once the oldest steps have fallen off the 32-step stack. Each row has an icon for the kind of edit, its name (Move, Rotate, Scale, Add box, Hide, Change material, Edit animation and so on) and, in muted text, the object it acted on, such as "Move Cube". A name too long for the panel ends in an ellipsis, and its full text is in the row's title. Every edit adds its row at once, and the newest row scrolls into view.
+The rows are the edits in the order they were made, oldest at the top. **Start** is the first row: the scene as it was opened. It is left out once the oldest steps have fallen off the 32-step stack. Each row has an icon for the kind of edit, its name and, in muted text, the object it acted on, such as "Move Cube".
 
-A filled mark and strong text sit on the edit the scene shows now. The rows after it, the edits that were undone and can still be redone, are dimmed and stay clickable. Click a row, or press Enter or Space on it, to go there. The scene steps through undo and redo until it matches that edit. Tab reaches the current row, Up and Down move between rows, and Home and End go to the first and last. An edit made while some rows are dimmed removes them.
+The edit the scene shows now is marked and in strong text. The rows after it are edits that were undone and can still be redone. Click a row, or press Enter or Space on it, to go there. Tab, Up, Down, Home and End move between rows. An edit made while some rows are dimmed removes them.
 
-In code, `controller.history` gives `{ labels, details, position, reachesStart }`: the names oldest first, what each acted on, how many edits are applied, and whether the list starts at the opened scene. `controller.goToHistoryPosition(position)` steps to a position from 0 to `labels.length`. The name of an edit comes from the operations it applied. So a handle, a field and an agent that make the same edit read the same.
+In code, `controller.history` gives `{ labels, details, position, reachesStart }`. `controller.goToHistoryPosition(position)` steps to a position from 0 to `labels.length`.
 
 ## Lock a part against agent changes
 
 Every row of the Scene list has a lock button next to the eye. It shows when the pointer is over the row or the row has focus, and it stays on while the part is locked. Press it, and no agent call can change the part or anything below it until a person unlocks it.
 
-- The button is named "Lock <name> against agent changes" or "Unlock <name>" and reports its state with `aria-pressed`.
 - A part under a locked part shows a dimmed lock that cannot be pressed. Its tooltip names the part that locks it.
-- A lock is `properties.locked: true` on the node, so an agent can read it ([Lock parts](agent-scene.md#lock-parts)). Unlocking removes the key. Locking and unlocking are ordinary edits you can undo.
+- A lock is `properties.locked: true` on the node ([Lock parts](agent-scene.md#lock-parts)). Locking and unlocking are ordinary edits you can undo.
 - Your own edits (gizmo, inspector, menus, undo and redo) work on a locked part as always.
-- An agent's edit reaches Studio as a loaded scene file (`loadExternalTextFile` with `agent` set, or a reload of the watched file). Studio holds that load to the locks. If it would move, change or remove a locked part, change a locked axis, or drop a lock, nothing loads. The status line says which part is locked and that you can unlock it in the Scene list. The host gets the same message as a rejection.
-- An agent's change to an unlocked part loads as before, and a locked part keeps exactly the bytes on screen.
+- An agent's edit reaches Studio as a loaded scene file. If it would move, change or remove a locked part, or drop a lock, nothing loads. The status line says which part is locked.
 - A host that loads an agent's recipe must use the watched-file load with `agent: true`. `studio.loadRecipe` and `studio.openRecipe` are person loads, and locks do not hold them.
-- The chat card only shows what the host reports and writes nothing to the scene.
 
 ## Collections as a tree
 
-The Collections panel under the Scene list shows the scene's collections with the parts in each. You see the grouping, fold it, hide a whole group and move parts between groups without typing. A collection row has a fold button, its name, how many parts it holds, an eye and a menu button. Parts in no collection sit under "No collection". A part that joins two collections shows under both, and selecting either row selects the same part.
+The Collections panel under the Scene list shows the scene's collections with the parts in each. A collection row has a fold button, its name, how many parts it holds, an eye and a menu button. Parts in no collection sit under "No collection". A part in two collections shows under both.
 
-- Fold or open a collection with its arrow button, or Left and Right on the row. Folds last for the session and are never written into the scene.
-- The eye hides or shows every part of the collection through the collection's own `visible` flag. It is one undo step named "Hide collection Props".
-- **New collection** adds "Collection" (then "Collection 2" and so on) and opens its name for typing. Double click a name, or press F2 on the row, to rename it in place. Enter commits and Escape cancels. A name another collection uses is refused.
-- Drag a part onto a collection to move it there. Hold Alt to add it and keep its other collections. Drop it on "No collection" to release it.
-- From the keyboard, press M (or the menu key) on a part row, or press its menu button, and pick Move to, Also add to or Remove from.
-- The menu of a collection renames it or deletes it. An empty collection goes at once. One with parts is deleted with its parts released. Each is one undo step named after what it did.
-- A part joins at most four collections, and a scene holds at most 32. A refused edit shows its message where Studio shows other edit errors.
+| Action | How |
+| --- | --- |
+| Fold or open | The arrow button, or Left and Right on the row |
+| Hide a collection | The eye. It is one undo step named "Hide collection Props" |
+| New collection | **New collection** adds "Collection" (then "Collection 2") and opens its name for typing |
+| Rename | Double click the name, or press F2 on the row. Enter commits and Escape cancels. A name another collection uses is refused |
+| Move a part | Drag it onto a collection. Hold Alt to add it and keep its other collections. Drop it on "No collection" to release it |
+| Move by keyboard | Press M (or the menu key) on a part row, or its menu button, and pick Move to, Also add to or Remove from |
+| Delete | The collection menu. One with parts is deleted and the parts are released |
 
-The recipe's collections are flat (`{ id, label?, visible? }`), so collections do not nest and do not carry a lock. Part rows keep the eye and the lock of the Scene list. Every edit is an ordinary scene operation with no agent actor, so a part locked against agents still moves.
+A part joins at most four collections, and a scene holds at most 32. Collections do not nest and do not carry a lock. A part locked against agents still moves.
 
 ## Camera and lights in the Scene list
 
