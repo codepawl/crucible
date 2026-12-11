@@ -3,6 +3,7 @@ import { vertexGroupWeights } from './mesh-data.js';
 import { MeshBuilder } from './mesh-stack.js';
 import { invalidField } from './field-error.js';
 import { mergeByDistance } from './mesh-ops.js';
+import { mergeConnectedByDistance } from './mesh-weld-connected.js';
 import { triangulateFaces, splitSharpEdges } from './mesh-restructure.js';
 import { MODIFIER_OPERATIONS } from './mesh-operations.js';
 import { editField, editInteger, editAxis, editBoolean, editDefault, editGroupName, editVector3 } from './mesh-edit-field.js';
@@ -99,6 +100,7 @@ export function normalizeModifierEdit(edit, normalized, index, { finiteNumber, c
   switch (edit.op) {
     case 'weld':
       normalized.distance = edit.distance === undefined ? 0.001 : finiteNumber(edit.distance, index, 'distance', { minimum: 0, maximum: 1e3, exclusiveMinimum: true });
+      if (editBoolean(edit.connected, index, 'connected')) normalized.connected = true;
       break;
     case 'triangulate':
       normalized.minVertices = edit.minVertices === undefined ? 4 : editInteger(edit.minVertices, index, 'minVertices', 4, 4096);
@@ -357,7 +359,7 @@ export function runModifierEdit(mesh, edit, { maxVertices, maxFaces, resolveJoin
   if (isDeformModifier(edit.op)) return runDeformEdit(mesh, edit);
   switch (edit.op) {
     case 'weld': {
-      const merged = mergeByDistance(mesh, edit.distance);
+      const merged = edit.connected ? mergeConnectedByDistance(mesh, edit.distance) : mergeByDistance(mesh, edit.distance);
       return { mesh: merged.mesh, result: { removedVertices: merged.removedVertices, removedFaces: merged.removedFaces } };
     }
     case 'triangulate': {

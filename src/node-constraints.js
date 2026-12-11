@@ -4,7 +4,7 @@ import { compileMotionExpression } from './motion-expression.js';
 import { createPropertyReader, propertyKinds } from './motion-properties.js';
 import { bounded, denseArray, knownKeys, valueFrom } from './motion-validation.js';
 import { checkGeometryElement, GEOMETRY_ATTRIBUTE_CHANNELS, GEOMETRY_ATTRIBUTE_DOMAINS, GEOMETRY_ATTRIBUTE_MIXES, geometryElementFrame, geometryElementMatrix, MAX_GEOMETRY_ELEMENT_INDEX } from './geometry-attribute-constraint.js';
-import { eulerFromQuaternion, quaternionFromEuler } from './rotation-euler.js';
+import { EULER_ORDERS, eulerFromQuaternion, eulerFromQuaternionOrder, quaternionFromEuler, quaternionFromEulerOrder } from './rotation-euler.js';
 
 // Node constraints and drivers, evaluated in this order for any time, with no state kept between calls:
 //   1. Base pose: the node values after tracks and IK.
@@ -22,6 +22,9 @@ const TO_RADIANS = Math.PI / 180;
 const NEAR_ZERO = 1e-9;
 const MAX_COORDINATE = 1e6;
 const SPACES = ['world', 'local'];
+const COPY_ROTATION_MIXES = ['replace', 'add', 'before', 'after'];
+// These mixes multiply the whole rotation as quaternions, so axes, invert and order do not apply.
+const PRODUCT_MIXES = ['before', 'after'];
 const MATERIAL_SCALARS = ['emission', 'metallic', 'roughness'];
 const MATERIAL_VECTORS = ['color', 'emissiveColor'];
 // Look targets a driver may write. A light is addressed as point:N, spot:N or area:N; a morph by its target name.
@@ -35,23 +38,23 @@ const RADIANS_TO_DEGREES = 180 / Math.PI;
 
 const COMMON_FIELDS = ['type', 'node', 'influence'];
 const CONSTRAINT_FIELDS = {
-  copy_location: ['target', 'axes', 'invert', 'offset', 'space'],
-  copy_rotation: ['target', 'axes', 'invert', 'mix', 'space'],
+  copy_location: ['target', 'axes', 'invert', 'offset', 'space', 'headTail', 'boneLength'],
+  copy_rotation: ['target', 'axes', 'invert', 'mix', 'order', 'space'],
   copy_scale: ['target', 'axes', 'offset', 'space'],
   limit_location: ['x', 'y', 'z', 'space'],
   limit_rotation: ['x', 'y', 'z', 'space'],
-  track_to: ['target', 'trackAxis', 'upAxis', 'worldUp'],
+  track_to: ['target', 'trackAxis', 'upAxis', 'worldUp', 'headTail', 'boneLength'],
   child_of: ['target', 'inverse'],
   floor: ['target', 'axis', 'offset', 'useRotation'],
   copy_transforms: ['target', 'mix'],
-  limit_distance: ['target', 'distance', 'mode'],
+  limit_distance: ['target', 'distance', 'mode', 'headTail', 'boneLength'],
   limit_scale: ['x', 'y', 'z', 'space'],
-  stretch_to: ['target', 'restLength', 'volume', 'bulge', 'worldUp'],
-  locked_track: ['target', 'trackAxis', 'lockAxis'],
+  stretch_to: ['target', 'restLength', 'volume', 'bulge', 'worldUp', 'headTail', 'boneLength'],
+  locked_track: ['target', 'trackAxis', 'lockAxis', 'headTail', 'boneLength'],
   transformation: ['target', 'source', 'destination', 'map', 'fromMin', 'fromMax', 'toMin', 'toMax', 'mix', 'space'],
   action: ['target', 'source', 'axis', 'min', 'max', 'destination', 'keys', 'space'],
   maintain_volume: ['freeAxis', 'volume', 'space'],
-  damped_track: ['target', 'trackAxis'],
+  damped_track: ['target', 'trackAxis', 'headTail', 'boneLength'],
   pivot: ['target', 'offset'],
   follow_path: ['points', 'curveId', 'closed', 'followCurve', 'forwardAxis', 'upAxis', 'offset', 'duration'],
   clamp_to: ['points', 'mainAxis', 'cyclic'],
@@ -79,6 +82,31 @@ function oneOf(value, allowed, fallback, label) {
   if (value === undefined) return fallback;
   if (!allowed.includes(value)) throw new RangeError(`${label} must be one of ${allowed.join(', ')}.`);
   return value;
+}
+
+/** The mix and Euler order of a copy_rotation. before and after are quaternion products and refuse the Euler-only fields. */
+function copyRotationModeFrom(input, label) {
+  const mix = oneOf(input.mix, COPY_ROTATION_MIXES, 'replace', `${label} mix`);
+  const order = oneOf(input.order, EULER_ORDERS, 'XYZ', `${label} order`);
+  if (PRODUCT_MIXES.includes(mix)) {
+    for (const field of ['axes', 'invert', 'order']) {
+      if (input[field] !== undefined) throw new RangeError(`${label} ${field} only applies to mix replace or add; mix ${mix} multiplies the whole rotation. Leave ${field} out or pass mix replace.`);
+    }
+  }
+  return { mix, order };
+}
+
+/** headTail (0 head, 1 tail) of the target bone, and the bone length in metres along the target's +y when given. */
+function boneEndFrom(input, space, label) {
+  if (input.headTail === undefined) {
+    if (input.boneLength !== undefined) throw new RangeError(`${label} boneLength needs headTail, from 0 (head) to 1 (tail).`);
+    return {};
+  }
+  const headTail = bounded(input.headTail, 0, 1, `${label} headTail`);
+  if (space === 'local') throw new RangeError(`${label} headTail reads the target in world space; leave space out or pass world.`);
+  if (headTail === 0) return {};
+  const boneLength = input.boneLength === undefined ? {} : { boneLength: bounded(input.boneLength, 0, MAX_COORDINATE, `${label} boneLength`) };
+  return { headTail, ...boneLength };
 }
 
 function axisRanges(input, limit, label) {
@@ -129,6 +157,7 @@ function normalizeConstraint(rawInput, position, movableIds, visibleIds, propert
     result.target = input.target;
   }
   if (CONSTRAINT_FIELDS[input.type].includes('space')) result.space = oneOf(input.space, SPACES, 'world', `${label} space`);
+  if (CONSTRAINT_FIELDS[input.type].includes('headTail')) Object.assign(result, boneEndFrom(input, result.space, label));
   switch (input.type) {
     case 'copy_location':
     case 'copy_rotation':
@@ -142,7 +171,7 @@ function normalizeConstraint(rawInput, position, movableIds, visibleIds, propert
         if (typeof input.offset !== 'boolean' || input.type === 'copy_rotation') throw new TypeError(`${label} offset must be a boolean on copy_location and copy_scale.`);
         result.offset = input.offset;
       }
-      if (input.type === 'copy_rotation') result.mix = oneOf(input.mix, ['replace', 'add'], 'replace', `${label} mix`);
+      if (input.type === 'copy_rotation') Object.assign(result, copyRotationModeFrom(input, label));
       break;
     case 'limit_location':
       Object.assign(result, axisRanges(input, MAX_COORDINATE, label));
@@ -426,14 +455,23 @@ function copyLocation(owner, target, constraint) {
 }
 
 function copyRotation(owner, target, constraint) {
-  const angles = eulerFromQuaternion(owner.rotation);
-  const wanted = eulerFromQuaternion(target.rotation);
+  if (constraint.mix === 'before') {
+    quat.multiply(owner.rotation, owner.rotation, target.rotation);
+    return;
+  }
+  if (constraint.mix === 'after') {
+    quat.multiply(owner.rotation, target.rotation, owner.rotation);
+    return;
+  }
+  const order = constraint.order ?? 'XYZ';
+  const angles = eulerFromQuaternionOrder(owner.rotation, order);
+  const wanted = eulerFromQuaternionOrder(target.rotation, order);
   for (const axis of constraint.axes) {
     const index = axisIndex(axis);
     const sign = constraint.invert?.includes(axis) ? -1 : 1;
     angles[index] = (constraint.mix === 'add' ? angles[index] : 0) + sign * wanted[index];
   }
-  quaternionFromEuler(owner.rotation, angles[0], angles[1], angles[2]);
+  quaternionFromEulerOrder(owner.rotation, angles, order);
 }
 
 function copyScale(owner, target, constraint) {
@@ -809,6 +847,15 @@ export function createNodeConstraintEvaluator({ hierarchy, rootMatrix, constrain
   const indexById = new Map(hierarchy.map((node, index) => [node.id, index]));
   const order = topologicalOrder(hierarchy, indexById);
   const parentIndices = hierarchy.map(node => (node.parent === undefined || node.parent === null ? -1 : indexById.get(node.parent)));
+  const childIndices = hierarchy.map(() => []);
+  parentIndices.forEach((parent, index) => {
+    if (parent >= 0) childIndices[parent].push(index);
+  });
+  for (const constraint of constraints.filter(item => item.headTail && item.boneLength === undefined)) {
+    if (!childIndices[indexById.get(constraint.target)].length) {
+      throw new RangeError(`The ${constraint.type} constraint on node ${constraint.node} uses headTail on target ${constraint.target}, which has no child node to end the bone at. Pass boneLength in metres, such as 2.`);
+    }
+  }
   const rootWorld = rootMatrix ? mat4.clone(rootMatrix) : mat4.create();
   const nodeIds = new Set(indexById.keys());
   const materialBaselines = new Map(materials.map(material => [material.id, material]));
@@ -904,6 +951,23 @@ export function createNodeConstraintEvaluator({ hierarchy, rootMatrix, constrain
     return geometryAttributeConstraint(decompose(ownerWorld), worlds[targetIndex], geometry, constraint);
   }
 
+  // The target's matrix with its position moved from the bone head toward its tail. The tail is boneLength along the
+  // target's +y, or the mean of its children's origins.
+  function atBonePoint(matrices, targetIndex, constraint) {
+    if (!constraint.headTail) return matrices[targetIndex];
+    const head = mat4.getTranslation(new Float64Array(3), matrices[targetIndex]);
+    const tail = new Float64Array(3);
+    if (constraint.boneLength === undefined) {
+      for (const child of childIndices[targetIndex]) vec3.add(tail, tail, mat4.getTranslation(new Float64Array(3), matrices[child]));
+      vec3.scale(tail, tail, 1 / childIndices[targetIndex].length);
+    } else {
+      vec3.transformMat4(tail, [0, constraint.boneLength, 0], matrices[targetIndex]);
+    }
+    const moved = mat4.clone(matrices[targetIndex]);
+    moved.set(vec3.lerp(new Float64Array(3), head, tail, constraint.headTail), 12);
+    return moved;
+  }
+
   function applyConstraint(constraint, locals, context) {
     const worlds = computeWorlds(locals);
     const ownerIndex = indexById.get(constraint.node);
@@ -911,6 +975,7 @@ export function createNodeConstraintEvaluator({ hierarchy, rootMatrix, constrain
     const ownerWorld = worlds[ownerIndex];
     const targetIndex = constraint.target === undefined ? -1 : indexById.get(constraint.target);
     const influence = constraint.compiledInfluence ? Math.min(1, Math.max(0, constraint.compiledInfluence.evaluate(context))) : constraint.influence;
+    if (targetIndex >= 0) worlds[targetIndex] = atBonePoint(worlds, targetIndex, constraint);
     let result;
     if (FRAME_CONSTRAINTS[constraint.type]) {
       const inLocalSpace = constraint.space === 'local';
@@ -931,7 +996,7 @@ export function createNodeConstraintEvaluator({ hierarchy, rootMatrix, constrain
     } else if (constraint.type === 'locked_track') {
       result = lockedTrack(ownerWorld, worlds[targetIndex], constraint);
     } else if (constraint.type === 'stretch_to') {
-      const restLength = constraint.restLength || vec3.distance(mat4.getTranslation(new Float64Array(3), restWorlds[ownerIndex]), mat4.getTranslation(new Float64Array(3), restWorlds[targetIndex]));
+      const restLength = constraint.restLength || vec3.distance(mat4.getTranslation(new Float64Array(3), restWorlds[ownerIndex]), mat4.getTranslation(new Float64Array(3), atBonePoint(restWorlds, targetIndex, constraint)));
       result = stretchTo(ownerWorld, worlds[targetIndex], constraint, restLength);
     } else if (constraint.type === 'damped_track') {
       result = dampedTrack(ownerWorld, worlds[targetIndex], constraint);
