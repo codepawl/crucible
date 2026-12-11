@@ -11,7 +11,7 @@ import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { artifactNames, normalizeJobSettings } from '../scripts/agent-render-jobs.mjs';
 import { frameEncoderArguments } from '../scripts/frame-encoder.mjs';
-import { CLIP_FORMATS, MAXIMUM_GIF_FRAME_PIXELS, ffmpegHasClipEncoder } from '../scripts/render-clip-formats.mjs';
+import { CLIP_FORMATS, MAXIMUM_GIF_FRAME_PIXELS, ffmpegHasClipEncoder, requireClipEncoder } from '../scripts/render-clip-formats.mjs';
 
 const recipe = {
   format: 'crucible.scene', schemaVersion: 1,
@@ -78,6 +78,12 @@ test('the webm arguments are constant quality VP9 and the gif arguments build on
   assert.doesNotMatch(gif, /yuv420p/);
 });
 
+test('a missing encoder fails the clip early, naming the encoder and format mp4', async () => {
+  await assert.rejects(() => requireClipEncoder('/nonexistent/ffmpeg', 'webm'), /no libvpx-vp9 encoder.*format mp4/);
+  await assert.rejects(() => requireClipEncoder('/nonexistent/ffmpeg', 'gif'), /no gif encoder.*format mp4/);
+  await requireClipEncoder('/nonexistent/ffmpeg', 'mp4');
+});
+
 const hasWebm = await ffmpegHasClipEncoder('ffmpeg', 'webm');
 const hasGif = await ffmpegHasClipEncoder('ffmpeg', 'gif');
 let directory;
@@ -136,4 +142,16 @@ test('a real gif job writes a GIF89a file of the asked size and frame count', { 
   assert.equal(artifact.mimeType, 'image/gif');
   assert.equal((await readFile(artifact.path)).subarray(0, 6).toString('latin1'), 'GIF89a');
   assert.deepEqual(probe(artifact.path), { codec_name: 'gif', width: 64, height: 64, nb_read_frames: '12' });
+});
+
+test('the MCP server refuses a clip format on a still and a bad format on a video with the formats to pass', { timeout: 200000 }, async context => {
+  if (!client) return context.skip('this ffmpeg has no webm or gif encoder, so no server was started');
+  const refused = async settings => {
+    const result = await client.callTool({ name: 'scene_render_submit', arguments: { sessionId, expectedRevision: 0, settings } }, { timeout: 120000 });
+    assert.equal(result.isError, true);
+    return result.content[0].text;
+  };
+  assert.match(await refused({ kind: 'image', width: 64, height: 64, format: 'gif' }), /format gif is a clip format and needs kind video\. For image, pass png/);
+  assert.match(await refused({ ...VIDEO, format: 'avif' }), /format|avif/);
+  assert.match(await refused({ ...VIDEO, format: 'gif', fps: 60 }), /pass fps 50 or less, or use format webm/);
 });
