@@ -6,6 +6,10 @@ The exporter stores each part matrix as a root node transform.
 It preserves shared geometry accessors and shared meshes when materials match.
 Available from version `0.4.0`.
 
+![Three parts exported to a GLB and read back: an emissive cube, a gold sphere and a blue cube](https://crucible.codepawl.com/docs-media/export-glb-roundtrip.webp)
+
+The picture shows the parts after `exportGlb` wrote them and `parseGltf` read the file back. Color, metal and emission survive the trip.
+
 ```js
 import { box, exportGlb } from 'crucible';
 
@@ -81,16 +85,22 @@ A texture bake introduces a separate asset pipeline and cannot preserve the same
 
 ## Textures
 
-`material.map`, `normalMap`, `metallicRoughnessMap`, `occlusionMap` and `emissiveMap` are renderer texture descriptors: `{ image, wrapS, wrapT, minFilter, magFilter, flipY }`. The sampler fields must be glTF enums (wrap 10497, 33071 or 33648; magFilter 9728 or 9729; minFilter 9728, 9729 or 9984 to 9987) and `boxMapAxis` must be 0, 1 or 2, or the export throws.
+`material.map`, `normalMap`, `metallicRoughnessMap`, `occlusionMap` and `emissiveMap` are renderer texture descriptors: `{ image, wrapS, wrapT, minFilter, magFilter, flipY }`.
 Each distinct image is written once, and samplers and textures are shared between channels.
-An image that `loadGltf` or `parseGltf` decoded from a JPEG, PNG or WebP file, and that was not scaled to fit `maxTexturePixels`, is written with its source bytes and MIME type, so an imported asset exports at about the size it came in at (a WebP image goes out through `EXT_texture_webp`, marked required).
-Every other image (a pattern bake, a copy, an `{ width, height, data }` image, a texture with `flipY: true`, a scaled one) is written as an embedded PNG, as RGB when it has no transparent texel.
-A KTX2 image still has to be transcoded to RGBA8 to export.
-`maxTextureSize` applies to both.
 `normalScale[0]` and `occlusionStrength` are written with their textures.
-`image` is `{ width, height, data }` with RGBA8 data, or a browser image, bitmap or canvas, which is read back through a canvas.
-Rows are reversed for `flipY: true`.
-A PNG the export writes itself is stored without compression so the export stays synchronous: a 2048 px RGBA map is about 16 MB.
+
+| Field or image | Rule |
+| --- | --- |
+| `wrapS`, `wrapT` | glTF enum: 10497, 33071 or 33648. |
+| `magFilter` | glTF enum: 9728 or 9729. |
+| `minFilter` | glTF enum: 9728, 9729 or 9984 to 9987. |
+| `boxMapAxis` | 0, 1 or 2. Any other value in these fields makes the export throw. |
+| `image` | `{ width, height, data }` with RGBA8 data, or a browser image, bitmap or canvas, which is read back through a canvas. |
+| `flipY: true` | Reverses the rows. |
+| Decoded by `loadGltf` or `parseGltf` from JPEG, PNG or WebP, not scaled to fit `maxTexturePixels` | Written with its source bytes and MIME type, so an imported asset exports at about the size it came in at. A WebP image goes out through `EXT_texture_webp`, marked required. |
+| Every other image: a pattern bake, a copy, an `{ width, height, data }` image, a texture with `flipY: true`, a scaled one | Written as an embedded PNG, as RGB when it has no transparent texel. A PNG the export writes itself is stored without compression so the export stays synchronous: a 2048 px RGBA map is about 16 MB. |
+| KTX2 image | Must be transcoded to RGBA8 to export. |
+| `maxTextureSize` | Applies to both kinds of image. |
 
 Geometry with textures needs `uvs`.
 Without them the export fails and names `uv_unwrap` (a mesh stack node) or `geometry.uvs`.
@@ -141,22 +151,41 @@ Every keyframe needs the same nonzero count of finite weights, and the target is
 ## MCP tool
 
 `scene_export_glb` exports the active MCP scene, recipe or imported asset, with `--jobs` configured.
-The file goes to `<jobs>/exports/<uuid>.glb` (`.obj`, `.stl` or `.ply` with a mesh `format`); the call takes no path and a GLB result has the path, `bytes`, `sha256`, `parts`, `clips` and `omitted`. A mesh result has no `clips`, and its `omitted` lists only hidden and rest-shape parts, none of the lights, camera and motion entries below.
-`omitted` lists each authored thing the file does not carry, such as `"motion tracks (2: camera 1, material 1)"` and `"area lights approximated as spot lights (1)"`; whatever the file does carry is not listed. `scene_capabilities` topic `export` says what the GLB writes and drops.
-The newest eight files stay, counting the ones an earlier server run left in the folder, the GLB is at most 32 MiB, and `maxTextureSize` goes up to 4096.
-Without `clip` it writes the current pose: pattern and imported textures, skins, morph weights and IK as posed.
-It also writes the recipe camera as a glTF perspective camera at its current pose, and the point and spot lights and the sun with `KHR_lights_punctual`, the reverse of what the importer reads (`scene_asset_catalog` and the loader give the same positions, colors, intensities, cone angles and penumbra back). The sun is one directional light on its own node, pointing away from `lightDirection`, with `keyColor` times `keyIntensity` split into a 0 to 1 color and an intensity, and `sunAngularRadius` in its extras when the scene sets one. A recipe scene always has a sun, so its GLB carries one directional light unless the key light is off (`keyIntensity` 0). Custom node `properties` are written to `extras.properties` of the node.
 
-The sun is written with `clip` too, by the same rule (no light at `keyIntensity` 0).
+| Item | Value |
+| --- | --- |
+| File | `<jobs>/exports/<uuid>.glb`, or `.obj`, `.stl` or `.ply` with a mesh `format`. The call takes no path. |
+| GLB result | `path`, `bytes`, `sha256`, `parts`, `clips` and `omitted`. |
+| Mesh result | No `clips`. Its `omitted` lists only hidden and rest-shape parts, none of the lights, camera and motion entries below. |
+| `omitted` | Each authored thing the file does not carry, such as `"motion tracks (2: camera 1, material 1)"` and `"area lights approximated as spot lights (1)"`. Whatever the file does carry is not listed. `scene_capabilities` topic `export` says what the GLB writes and drops. |
+| Kept files | The newest eight stay, counting the ones an earlier server run left in the folder. |
+| Size limits | The GLB is at most 32 MiB. `maxTextureSize` goes up to 4096. |
+
+Without `clip` it writes the current pose. The table lists what the file carries.
+
+| Scene part | Written as |
+| --- | --- |
+| Pose | Pattern and imported textures, skins, morph weights and IK as posed. |
+| Camera | The recipe camera as a glTF perspective camera at its current pose. |
+| Point and spot lights | `KHR_lights_punctual`, the reverse of what the importer reads. `scene_asset_catalog` and the loader give the same positions, colors, intensities, cone angles and penumbra back. |
+| Sun | One directional light on its own node, pointing away from `lightDirection`. `keyColor` times `keyIntensity` is split into a 0 to 1 color and an intensity. `sunAngularRadius` goes in its extras when the scene sets one. |
+| Node `properties` | `extras.properties` of the node. |
+
+A recipe scene always has a sun, so its GLB carries one directional light unless the key light is off (`keyIntensity` 0). The sun is written with `clip` too, by the same rule.
 
 ### Area lights
 
 The extension has no area light, so each emitting area light becomes one spot light, named `area light <n>`, at the light's position and shining along its `direction`. A file lit this way looks lit in other viewers. The spot carries `extras.areaLight` with `width`, `height`, `shape` (`"rect"`) and the `up` hint when the recipe sets one, and Crucible's loader turns such a spot back into an area light with the same position, direction, size and power. A portal emits nothing, so it is not written and `omitted` lists it as `area light portals (n)`.
 
 The spot has the same total power as the area light. The area light emits a Lambert pattern, `intensity * cos(angle)` on the front hemisphere, so its flux is `pi * intensity`. A spot of `S` candela with a flat cone of half-angle `a` sends out `2 * pi * (1 - cos(a)) * S`. The exported cone is the whole front hemisphere (`a` = 90 degrees, the widest glTF allows) with a hard edge, so `S = pi * intensity / (2 * pi * (1 - cos(90 degrees))) = intensity / 2`. The color is kept. The match is in total power only: the spot is flat across its cone where the panel fades with the cosine, so head on it is half as bright as the panel and toward the edge it is brighter. Width and height are not part of a spot, so the soft shadow of a large panel is not either. Loading the file back uses `intensity = S * 2 * (1 - cos(a))`.
-Node `translation`, `rotation` and `scale` tracks, with the bone tracks of a rig, become one clip named `motion`, sampled at 30 frames a second like the bone clip. Every part the motion moves gets its world translation, rotation and scale as keys (a part under a moved group moves with it, and an eased or smooth track becomes linear keys), so the clip re-imports with the same duration and, within `1e-5`, the same values the scene shows at each key time. A clip has at most 901 keys (the 30 s a motion can last) and at most 128 moving parts; past that the call fails and says to shorten `motion.duration` or pass `motionTime`.
-`motionTime` seeks authored motion first, leaves the preview there, like `scene_look`, and exports that one pose without the node clip, which the result then lists in `omitted`.
-With `clip` (imported assets, an index or the clip name from `scene_asset_catalog` or `scene_inspect`; an unknown name lists the valid ones) it writes that source clip, translation, rotation, scale and weights, on the source skeleton, so the scene must carry no animation, node overrides or motion.
+| Option | What it does |
+| --- | --- |
+| Motion (no option) | Node `translation`, `rotation` and `scale` tracks, with the bone tracks of a rig, become one clip named `motion`, sampled at 30 frames a second like the bone clip. |
+| Motion keys | Every part the motion moves gets its world translation, rotation and scale as keys. A part under a moved group moves with it, and an eased or smooth track becomes linear keys. The clip re-imports with the same duration and, within `1e-5`, the same values the scene shows at each key time. |
+| Motion limits | At most 901 keys (the 30 s a motion can last) and at most 128 moving parts. Past that the call fails and says to shorten `motion.duration` or pass `motionTime`. |
+| `motionTime` | Seeks authored motion first, leaves the preview there like `scene_look`, and exports that one pose without the node clip. The result lists the clip in `omitted`. |
+| `clip` | For imported assets: an index or the clip name from `scene_asset_catalog` or `scene_inspect`. An unknown name lists the valid ones. It writes that source clip (translation, rotation, scale and weights) on the source skeleton, so the scene must carry no animation, node overrides or motion. |
+
 `node scripts/smoke-glb-export.mjs cpu` runs a patterned recipe, the robot with IK and its Walking clip through the real server and leaves the files in `artifacts/`.
 
 ## OBJ, STL and PLY

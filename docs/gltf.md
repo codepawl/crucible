@@ -5,6 +5,8 @@ It decodes GLB and glTF files with its own parser (`src/gltf-decode.js`), so the
 A box with the addon is 67,467 bytes gzip, against 159,422 when it used `GLTFLoader`.
 The core renderer does not import this addon.
 
+![A laboratory microscope loaded from a GLB with loadGltf and drawn by CrucibleRenderer](https://crucible.codepawl.com/docs-media/gltf-sample-model.webp)
+
 ```js
 import { loadGltf } from 'crucible/addons/gltf';
 import { CrucibleRenderer } from 'crucible';
@@ -24,18 +26,21 @@ renderer.render({ eye: [0, 2, 5], target: [0, 1, 0] });
 `parseGltf(data, options)` accepts an `ArrayBuffer` or a glTF JSON string.
 Both functions return a promise for the decoded asset.
 
-URL loading derives the resource directory from the asset URL.
-An explicit `baseUrl` overrides that directory.
-Relative external resources in a local glTF file require `baseUrl`.
+HTTP, HTTPS, blob URLs, and base64 data URIs are supported. A data URI must hold standard base64 (no `-` or `_`), and the marker may be in any case.
 GLB files can contain their buffers and images without external resources.
-
-HTTP, HTTPS, blob URLs, and base64 data URIs are supported. A data URI must hold standard base64 (no `-` or `_`); the marker may be in any case.
 External requests use bounded streaming fetches.
-The optional `signal` aborts those fetches.
-`allowExternalResources: false` refuses every non-data resource uri with an error that names it, before any request. The MCP server decodes catalog files with it, so a file there carries its buffers and images as GLB or data URIs.
-`textures: false` skips texture image decoding while keeping material factors, so textured files parse in Node for geometry, skeleton and pose checks.
 
-Mesh checks are off by default, because the counts cost load time (about 10 to 90 percent on the shipped showcase meshes, measured without textures). `checkMesh: true` adds one warning per primitive naming how many triangles repeat an earlier one (same corner positions and winding) and how many edges more than two triangles share. Both are judged by position, with vertices at the same spot treated as one, so a seam that repeats its vertices does not hide them; nothing is merged or rewritten. `keepDegenerateTriangles: true` keeps the repeated-index and zero-area triangles instead of dropping them (the warning still counts them). `strict: true` with `validator: await import('gltf-validator')` runs the Khronos glTF-Validator on the file bytes first and fails on any error, naming the first few; Crucible does not bundle the validator, and `strict` without it throws with that instruction.
+| Option | Default | What it does |
+| --- | --- | --- |
+| `baseUrl` | The directory of the asset URL | Overrides the directory that relative resources load from. A local glTF file with relative external resources requires it. |
+| `signal` | none | Aborts the external fetches. |
+| `allowExternalResources` | `true` | `false` refuses every non-data resource URI with an error that names it, before any request. The MCP server decodes catalog files with it, so a file there carries its buffers and images as GLB or data URIs. |
+| `textures` | `true` | `false` skips texture image decoding and keeps material factors, so textured files parse in Node for geometry, skeleton and pose checks. |
+| `checkMesh` | `false` | Adds one warning per primitive that names how many triangles repeat an earlier one (same corner positions and winding) and how many edges more than two triangles share. The counts cost load time, about 10 to 90 percent on the shipped showcase meshes, measured without textures. |
+| `keepDegenerateTriangles` | `false` | Keeps the repeated-index and zero-area triangles instead of dropping them. The `checkMesh` warning still counts them. |
+| `strict` with `validator` | off | `strict: true` with `validator: await import('gltf-validator')` runs the Khronos glTF-Validator on the file bytes first and fails on any error, naming the first few. Crucible does not bundle the validator, and `strict` without it throws with that instruction. |
+
+`checkMesh` judges triangles and edges by position, with vertices at the same spot treated as one, so a seam that repeats its vertices does not hide them. Nothing is merged or rewritten.
 
 Through MCP, `scene_create_asset` takes `checkMesh: true` and returns the decoder's warnings, the mesh-check counts among them, in `assetWarnings` (they also show in `scene_inspect` diagnostics). The counts keep the 600,000-triangle limit per primitive. `strict` and `validator` are not offered there: a validator is code, and the tool takes none.
 
@@ -58,10 +63,23 @@ Every numeric limit must be a positive safe integer.
 The defaults take one large exported scene, such as a 240 MB GLB with 8 million vertices and 8192 x 8192 textures, and `GLTF_CAPABILITIES.limits` holds them.
 A file over its limits fails with one `RangeError` that names each limit it goes over, the measured value and the value that fits, for example `glTF over its limits: vertices 9120000, over maxVertices 8000000; image 6 (6144x3072) pixels 18874368, over maxTextureImagePixels 16777216. Fix: pass { maxVertices: 9120000, maxTextureImagePixels: 18874368 }.`
 The file size and the decoded geometry and parts are checked as they are read, so they fail on their own.
-The MCP server decodes catalog files with tighter limits: 64 MiB a file, 1,000,000 vertices, 4,096 parts, 1,024 joints, 4,194,304 texture pixels (larger images are scaled down), 256 clips and 256 catalog files (a scene places at most 32 different assets), all from `src/agent-asset-limits.js`. The reason is the hand-off: the server reads the whole file, base64-encodes it and sends it to the preview page in one browser call. Measured with a local Chrome, a 64 MiB file crossed that call (a 128 MiB rise in server memory, 2.7 s), 72 MiB took 4.9 s, and 80 MiB and above crashed the page. A file over a limit fails with an error that names the limit and the value it hit. A larger scene loads through `loadGltf` in code, where the defaults above apply and the file never crosses that call; meshopt compression shrinks a file for the catalog. See [mcp.md](mcp.md).
 The importer rejects cyclic hierarchies, multiple parents, and hierarchies deeper than 256 levels.
 It checks PNG, JPEG and WebP dimensions before browser image decoding.
 Decoded accessor data has its own budget, `maxDecodedBytes`, and a file over it fails before any accessor is read: `decoded accessor bytes 1200000000, over maxDecodedBytes 1073741824. Fix: pass { maxDecodedBytes: 1200000000 }`.
+
+The MCP server decodes catalog files with tighter limits, all from `src/agent-asset-limits.js`:
+
+| Limit | MCP server value |
+| --- | ---: |
+| File size | 64 MiB |
+| Vertices | 1,000,000 |
+| Parts | 4,096 |
+| Joints | 1,024 |
+| Texture pixels | 4,194,304 (larger images are scaled down) |
+| Clips | 256 |
+| Catalog files | 256 (a scene places at most 32 different assets) |
+
+The reason is the hand-off: the server reads the whole file, base64-encodes it and sends it to the preview page in one browser call. Measured with a local Chrome, a 64 MiB file crossed that call (a 128 MiB rise in server memory, 2.7 s), 72 MiB took 4.9 s, and 80 MiB and above crashed the page. A file over a limit fails with an error that names the limit and the value it hit. A larger scene loads through `loadGltf` in code, where the defaults above apply and the file never crosses that call. Meshopt compression shrinks a file for the catalog. See [mcp.md](mcp.md).
 
 A file also fails when its meshopt-compressed buffer views would decode to more than `maxDecodedBytes` in total, even a view no accessor uses; the views and the accessors then share that one budget. A meshopt view whose `byteLength`, extension `byteLength`, `count` or `byteStride` is not a non-negative safe integer fails by field name. The check names the total, for example `decoded meshopt view bytes 4800000000, over maxDecodedBytes 1073741824`, and is raised before the decoder runs; when the accessors then push the shared total over, the error reads `decoded accessor and meshopt view bytes`. A scene `nodes` that is not an array fails by field name too. So does any of `nodes`, `meshes`, `accessors`, `bufferViews`, `buffers`, `materials`, `textures`, `images`, `skins` or `animations` that is neither absent, `null` nor an array (`Invalid glTF meshes: expected an array of objects.`), or that holds a `null` or non-object entry (the error names the array and the index of the bad entry); a `null` array is treated as absent. So does any of `nodes[i].children`, `animations[i].channels`, `animations[i].samplers`, `extensionsUsed` or `extensionsRequired` that is not an array (a `null` one is treated as absent), a `null` animation channel, and a node or mesh `name` that is not a string. A dangling index (`primitive.material`, a scene node, an accessor `bufferView`, a mesh without `primitives`) fails with the field and the valid range. A buffer view `byteStride` below the element size or not a multiple of 4, an accessor or sparse `byteOffset` that is negative or fractional, and a sparse index type other than 5121, 5123 or 5125, fail by name. A `normalized` flag on a float or 32-bit integer accessor is ignored. A MAT2 or MAT3 accessor of byte or short components is read with the padding the glTF spec gives each column (to a multiple of 4 bytes). A node `mesh`, a child of `nodes[i].children`, an accessor `count` or a `POSITION` that is not an integer index fails or skips with its path.
 Accessors are decoded one primitive at a time while the scene is converted, and each is released after the last node that uses it, so decoding holds the file bytes plus the converted geometry plus one primitive, not every accessor at once. The file bytes stay until the last primitive is read; drop your own reference to them after the call returns.

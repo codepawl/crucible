@@ -3,6 +3,10 @@
 `CrucibleRenderer` supports five texture channels on standard metallic/roughness materials.
 Each channel uses an image descriptor. All channels sample `geometry.uvs`, which contains two finite values per vertex.
 
+![A sphere with a two-color base map and a bump normal map, lit from the side](https://crucible.codepawl.com/docs-media/material-maps-bumps.webp)
+
+The sphere uses `map` for the blue and gold squares and `normalMap` for the raised bumps in the gold ones.
+
 ```js
 const colorTexture = { image: colorImage, colorSpace: 'srgb' };
 const surfaceTexture = { image: packedImage, colorSpace: 'linear' };
@@ -40,11 +44,29 @@ Roughness retains the renderer's minimum of `0.075` and derivative-based specula
 `normalScale` contains two finite floats for X and Y. Negative values can invert either tangent axis.
 A geometry with `tangents`, a `Float32Array` of four values per vertex (x, y, z, handedness 1 or -1), shades its normal map with them. They follow glTF: the bitangent is `cross(normal, tangent) * handedness` and points up the image, against the glTF v axis, which runs down it. The tangent is transformed with the model and joint matrices, made perpendicular to the final normal, and its handedness flips on a mirrored node. A part with `tangents` and a `normalMap` is drawn by a program with the `tangents` feature, which reads the tangent from the fourth float of the normal attribute (no extra vertex attribute). A geometry whose `tangents` length does not match its vertices is refused with what to pass.
 
-The glTF loader fills `geometry.tangents` for every primitive with a normal map: it reads `TANGENT` when the file has it, and otherwise generates tangents from the UVs the map samples (a unit tangent per triangle, weighted by the corner angle, summed per vertex and made perpendicular to the normal, the MikkTSpace method on a mesh already split at UV seams; it matches meshoptimizer's `Compatible` tangents in the test). A `TANGENT` that is not four finite values per vertex, or that a rotated or mirrored `KHR_texture_transform` no longer fits, is replaced by generated tangents with a note in `warnings`. A Draco `TANGENT` is regenerated. A primitive without the UVs the map samples carries no tangents.
+How the renderer gets a tangent basis for a normal map:
 
-A normal map can hold detail finer than a pixel, such as the one-texel bevel around a mapped sphere. Besides widening the roughness, a shader with a normal map scales the direct specular by `1 / (1 + 32 * w + (w / 0.05)^3)`, where `w = specularAntiAliasing * v` and `v` is the variance of the shading normal across the pixel plus 100 times the spread of the normals under the pixel. That spread is measured at upload, from the full-resolution texels, for every mip level of a normal map (one minus the mean length of the unit normals a level averages) and stored in the alpha channel of that level (`src/normal-map-variance.js`), because the 8-bit colour of a mip cannot show it. Baking a 2048 by 2048 map takes about 0.3 s on the CPU plus a read-back of its base level, and adds no memory. A precompressed map, or one changed with `updateTexture`, has no baked spread and keeps the previous behaviour; the alpha of a normal map is not otherwise used. The roughness widening still comes from the stored normal length only. Sub-pixel detail then averages out instead of lighting one pixel per light along the silhouette. The cubic term is negligible for the variance of an interior highlight (about 0.015, under 2 percent of the specular) and closes the fade where the normal turns fast across a pixel, as it does at a silhouette (variance 0.05 and more), where the linear term alone left a bright pixel. `specularAntiAliasing: 0` switches it off with the widening. A material without a normal map has the same shader text as before.
+| Case | Result |
+| --- | --- |
+| The glTF file has `TANGENT` | The loader reads it into `geometry.tangents`. |
+| The glTF file has none | The loader generates tangents from the UVs the map samples: a unit tangent per triangle, weighted by the corner angle, summed per vertex and made perpendicular to the normal. This is the MikkTSpace method on a mesh already split at UV seams, and it matches meshoptimizer's `Compatible` tangents in the test. |
+| A `TANGENT` is not four finite values per vertex, or a rotated or mirrored `KHR_texture_transform` no longer fits it | Generated tangents replace it, with a note in `warnings`. |
+| A Draco `TANGENT` | It is regenerated. |
+| A primitive without the UVs the map samples | It carries no tangents. |
+| No `tangents` (recipe meshes, box-mapped materials, a primitive without UVs) | The renderer derives an orthogonal tangent basis from position and UV screen derivatives, including mirrored UV handedness. Degenerate UVs retain the geometric normal because they have no tangent basis. |
 
-Without `tangents` (recipe meshes, box-mapped materials, a primitive without UVs) the renderer derives an orthogonal tangent basis from position and UV screen derivatives, including mirrored UV handedness. Degenerate UVs retain the geometric normal because they have no tangent basis. Derivative tangents differ from authored tangent bases on curved meshes, which is why a map baked in MikkTSpace wants `tangents`. The path tracers still use their own frame.
+Derivative tangents differ from authored tangent bases on curved meshes, which is why a map baked in MikkTSpace wants `tangents`. The path tracers still use their own frame.
+
+A normal map can hold detail finer than a pixel, such as the one-texel bevel around a mapped sphere. Sub-pixel detail averages out instead of lighting one pixel per light along the silhouette. Two things do that:
+
+| Part | How it works |
+| --- | --- |
+| Roughness widening | It comes from the stored normal length only. |
+| Specular scale | A shader with a normal map scales the direct specular by `1 / (1 + 32 * w + (w / 0.05)^3)`, where `w = specularAntiAliasing * v`. `v` is the variance of the shading normal across the pixel plus 100 times the spread of the normals under the pixel. |
+| Spread, measured at upload | It comes from the full-resolution texels, for every mip level of a normal map: one minus the mean length of the unit normals a level averages. It is stored in the alpha channel of that level (`src/normal-map-variance.js`), because the 8-bit colour of a mip cannot show it. Baking a 2048 by 2048 map takes about 0.3 s on the CPU plus a read-back of its base level, and adds no memory. |
+| Maps without the spread | A precompressed map, or one changed with `updateTexture`, has no baked spread and keeps the previous behaviour. The alpha of a normal map is not otherwise used. |
+| Cubic term | It is negligible for the variance of an interior highlight (about 0.015, under 2 percent of the specular). It closes the fade where the normal turns fast across a pixel, as it does at a silhouette (variance 0.05 and more), where the linear term alone left a bright pixel. |
+| `specularAntiAliasing: 0` | Switches it off together with the widening. A material without a normal map has the same shader text as before. |
 
 ## Tiled detail normals and micro-roughness
 

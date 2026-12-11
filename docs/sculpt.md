@@ -2,13 +2,17 @@
 
 Available from version `0.4.0`. The optional addon does not add Three.js to the core renderer.
 
+![A sphere pushed out at the top and dented at the front by three brush strokes](https://crucible.codepawl.com/docs-media/sculpt-strokes.webp)
+
+The sphere is the result of the three strokes in the example: an inflate, a displace and a smooth.
+
 ```js
 import { sphere } from '@codepawlhq/crucible';
 import { sculptGeometry } from '@codepawlhq/crucible/addons/sculpt';
 
 const geometry = sculptGeometry(sphere(64, 40), [
-  { type: 'inflate', center: [0, 0.7, 0.7], radius: 0.6, strength: 0.12 },
-  { type: 'displace', center: [0, 0, 1], radius: 0.35, strength: -0.08, direction: [0, 0, 1] },
+  { type: 'inflate', center: [0, 0.7, 0.7], radius: 0.7, strength: 0.35 },
+  { type: 'displace', center: [0, 0, 1], radius: 0.45, strength: -0.3, direction: [0, 0, 1] },
   { type: 'smooth', center: [0, 0, 1], radius: 0.5, strength: 0.15 },
 ]);
 ```

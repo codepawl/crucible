@@ -3,6 +3,10 @@
 `crucible/addons/terrain` and `crucible/addons/texture-set` are available from version `0.10.0`.
 Together they replace a flat, noise-tinted ground with a chunked heightfield and a four-layer ground material made from real scanned textures.
 
+![Rolling grass hills with rocky peaks, drawn from createTerrain with a grass layer and a rock layer on steep slopes](https://crucible.codepawl.com/docs-media/terrain-splat.webp)
+
+The picture uses two layers: grass first with no rule, and rock on slopes from 31 degrees.
+
 ```js
 import { CrucibleRenderer } from 'crucible';
 import { loadHdri } from 'crucible/addons/hdri';

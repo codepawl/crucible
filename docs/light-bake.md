@@ -2,6 +2,10 @@
 
 `crucible/addons/light-bake` writes the light that bounces between surfaces into one lightmap texture per part. It is in the current source and not yet published. Recipes reach it through the `bake` section (see below), so MCP agents can bake without code (issue #55).
 
+![A white room with a red wall and a green wall, lit by one ceiling light, with the wall colors bleeding onto the floor and the block](https://crucible.codepawl.com/docs-media/light-bake-bleed.webp)
+
+The picture shows a room after `bakeLightmaps`: one point light, two bounces, and soft color bleed from the red and green walls.
+
 ```js
 import { bakeLightmaps } from 'crucible/addons/light-bake';
 
