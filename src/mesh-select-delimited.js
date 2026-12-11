@@ -138,15 +138,17 @@ export function delimitedLinkedMask(mesh, inner, node) {
     const end = table.edgeOffsets[edge + 1];
     if (end - start < 2) continue;
     if (seams?.[edge] > 0 || sharps?.[edge] > 0) continue;
-    const cornerA = table.edgeCorners[start];
-    const faceA = facesOfCorners[cornerA];
-    for (let other = start + 1; other < end; other += 1) {
-      const cornerB = table.edgeCorners[other];
-      const faceB = facesOfCorners[cornerB];
-      if (slots && slots[faceA] !== slots[faceB]) continue;
-      if (uv && !uvContinuous(mesh, uv, edge, cornerA, faceA, cornerB, faceB)) continue;
-      if (normals && normals[faceA * 3] * normals[faceB * 3] + normals[faceA * 3 + 1] * normals[faceB * 3 + 1] + normals[faceA * 3 + 2] * normals[faceB * 3 + 2] < minimumCosine) continue;
-      parents[findRoot(parents, faceA)] = findRoot(parents, faceB);
+    for (let first = start; first < end - 1; first += 1) {
+      const cornerA = table.edgeCorners[first];
+      const faceA = facesOfCorners[cornerA];
+      for (let other = first + 1; other < end; other += 1) {
+        const cornerB = table.edgeCorners[other];
+        const faceB = facesOfCorners[cornerB];
+        if (slots && slots[faceA] !== slots[faceB]) continue;
+        if (uv && !uvContinuous(mesh, uv, edge, cornerA, faceA, cornerB, faceB)) continue;
+        if (normals && normals[faceA * 3] * normals[faceB * 3] + normals[faceA * 3 + 1] * normals[faceB * 3 + 1] + normals[faceA * 3 + 2] * normals[faceB * 3 + 2] < minimumCosine) continue;
+        parents[findRoot(parents, faceA)] = findRoot(parents, faceB);
+      }
     }
   }
   const seedRoots = new Set();

@@ -341,3 +341,17 @@ test('a delimited linked rule selects nothing from an empty seed', () => {
   const mesh = twoMaterialGrid();
   assert.deepEqual(faceRule({ linked: { faces: [] }, delimit: 'material' })(mesh), []);
 });
+
+test('linked up to a material border compares every pair of faces on an edge that three faces share', () => {
+  const positions = [[0, 0, 0], [0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1]];
+  const faces = [[0, 1, 2], [0, 1, 3], [0, 1, 4]];
+  const mesh = createMeshData({
+    positions: new Float32Array(positions.flat()),
+    faceOffsets: Uint32Array.from([0, 3, 6, 9]),
+    cornerVertices: new Uint32Array(faces.flat()),
+    attributes: { face: { material_slot: { data: Uint8Array.from([0, 1, 1]), size: 1 } } },
+  });
+  assert.deepEqual(faceRule({ linked: { faces: [1] }, delimit: 'material' })(mesh), [1, 2]);
+  assert.deepEqual(faceRule({ linked: { faces: [2] }, delimit: 'material' })(mesh), [1, 2]);
+  assert.deepEqual(faceRule({ linked: { faces: [0] }, delimit: 'material' })(mesh), [0]);
+});
