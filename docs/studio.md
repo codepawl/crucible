@@ -312,7 +312,7 @@ A field that a motion track or driver animates is locked, shown in the muted col
 
 ## Clip region
 
-**Clip region** (`Alt+B`, View menu) shows only what lies inside a box you drag. Turn it on, then drag a rectangle in the viewport: the view keeps what is inside it, through the whole depth of the scene along the way you looked when you dragged, and cuts the rest away. The bar at the top says "Clip region on" with a **Clear clip region** button; `Alt+B` or `Esc` (while waiting for the drag) clears it too. It is view state only: the scene, the history, saved files, renders and exports keep every part. It works with Local view, survives selection changes, undo and a switch of workspace, and ends when another scene loads. The selection outline of a part cut away still draws, and a click can still pick a cut part.
+**Clip region** (`Alt+B`, View menu) shows only what lies inside a box you drag. Turn it on, then drag a rectangle in the viewport: the view keeps what is inside it, through the whole depth of the scene along the way you looked when you dragged, and cuts the rest away. The bar at the top says "Clip region on" with a **Clear clip region** button; `Alt+B` or `Esc` (while waiting for the drag) clears it too. It is view state only: the scene, the history, saved files, renders and exports keep every part. It works with Local view, survives selection changes, undo and a switch of workspace, and ends when another scene loads. A part that is cut away entirely shows no selection outline or gizmo, and clicks, snapping, box select and Select all skip what the region hides; the Scene list can still select it. A part that is partly inside keeps its whole outline.
 
 ## Local view
 

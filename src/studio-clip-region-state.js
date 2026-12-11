@@ -1,4 +1,4 @@
-// Clip region of the Studio viewport (#3873): a box a person drags in the view, and the six planes that keep what is inside it.
+// Clip region of the Studio viewport (#3873): a box a person drags in the view, and the four side planes that keep what is inside it.
 // It is view state like the local view: the scene parts are never changed. The viewport draws each part through a stand-in that
 // carries the planes (partsForViewState), so a render, an export and the agent's scene see the whole scene.
 
