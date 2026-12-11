@@ -3,6 +3,7 @@ export { meshReport, taggedFacePositions, waterFoamGeometry, applySetMeshStack, 
 import './mesh-select-rules.js';
 import './field-domains.js';
 import './mesh-attributes.js';
+import './sculpt-surface-brushes.js';
 export { normalizeMeshEdits, normalizeMeshStack } from './mesh-recipe.js';
 export { checkDisplaceMaterials } from './mesh-displace-keys.js';
 export { generateMeshGeometry, displaceHeightSignature } from './agent-mesh-curves.js';

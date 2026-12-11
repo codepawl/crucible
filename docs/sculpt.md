@@ -49,6 +49,29 @@ On a sphere this gives eight equal bumps in a ring around the pole. The still ca
 - Cost: one stroke on a 100k vertex grid took about 90 ms with count 1 and about 140 ms with count 8 (measured on the development Mac, a single dab with a small radius).
 - The `mesh_edit` tool schema lists the fields of a `sculpt` edit and rejects unknown ones, so agents reach `radial` through the library and recipes, not through `mesh_edit`, until that schema grows the field. Studio has no control for it yet.
 
+## Clay thumb, boundary and color brushes
+
+Three more strokes for the `sculpt` mesh edit (and `sculptMesh`). A clay thumb drags material across a bump and presses it flat, a boundary stroke curls or stretches the open rim of a sheet, and a color stroke paints. Each takes `center`, `radius`, `strength`, an optional `falloff`, and obeys the mask, `select`, `symmetry` and `radial`.
+
+```json
+{ "op": "sculpt", "strokes": [
+  { "type": "clayThumb", "center": [0, 0, 0.1], "radius": 0.32, "strength": 0.9, "delta": [0.16, 0, 0] },
+  { "type": "boundary", "center": [0.5, 0, 0], "radius": 0.4, "strength": 0.3, "mode": "bend" },
+  { "type": "color", "center": [-0.1, 0, 0], "radius": 0.38, "strength": 1, "color": [0.9, 0.15, 0.1] }
+] }
+```
+
+| Type | Extra field | What it does | Strength |
+| --- | --- | --- | --- |
+| `clayThumb` | `delta`, the drag, not zero | Slides vertices along the part of `delta` that lies in the brush plane and pulls them onto that plane, so a bump smears into a flat ridge. The plane is the falloff-weighted average point and normal under the brush. | 0 to 1: how far the drag is followed and how much is flattened. |
+| `boundary` | `mode`: `bend` (default) or `expand` | Finds vertices on an open border (an edge with one face) inside the radius. `bend` lifts them along their normal. `expand` pushes them outward in the surface, away from their faces. Vertices up to 3 edges in from the border follow, with the move fading by 1/4 per edge. A closed mesh, or a brush with no border under it, changes nothing. | -1 to 1 distance: negative bends the other way or pulls the rim in. |
+| `color` | `color`, `[r, g, b]` from 0 to 1 | Mixes the corner colors of every vertex under the brush toward `color` by `strength` times the falloff. It reads and writes the same `color` corner attribute as the `vertex_color` edit, starting from white, so it renders (multiplied into the material) and exports as `COLOR_0` the same way. | 0 to 1: share of `color` at the center. |
+
+- Errors name the field and what to pass: a missing or zero `delta`, a `mode` other than `bend` or `expand`, a `color` outside 0 to 1, a strength outside the range above.
+- These strokes cannot share a sculpt edit with a whole-mesh filter entry, and the optional Rust or WASM accelerator is skipped for them.
+- The same input gives the same bytes. The code loads on demand, so a bundle that never uses these strokes does not carry it.
+- Reach: the library, recipes and `scene_create` geometries take them. The `mesh_edit` tool schema lists a fixed set of stroke types and rejects these, and Studio's Sculpt brush list is a fixed list that does not show them yet.
+
 ## Seams and normals
 
 Vertices with exactly equal input Float32 positions move together. This preserves duplicated UV seams. Nearly coincident positions are not welded, and separate shells at the same position are treated as one group. Cancelling normals at coincident positions throw rather than choosing an arbitrary direction.
