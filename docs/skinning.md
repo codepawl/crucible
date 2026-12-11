@@ -117,6 +117,30 @@ Palette creation supports at most `65536` joints, subject to GPU texture capacit
 Renderer disposal deletes every cached palette and influence texture.
 The caller owns the native geometry and pose arrays.
 
+## Limit and transfer skin weights
+
+Two library functions edit the `skinIndices` and `skinWeights` of render geometry (an imported part, or a mesh bound to an armature). No MCP tool or recipe field calls them yet, so an agent cannot reach them today. They load on first use, so the mesh entry stays small. Each returns `{ geometry, summary }`, a new geometry, and never changes its input. The same input gives the same bytes.
+
+```js
+import { loadSkinWeightOps } from 'crucible/addons/mesh';
+
+const { limitSkinInfluences, transferSkinWeights } = await loadSkinWeightOps();
+
+const light = limitSkinInfluences(geometry, { maxInfluences: 2 });
+const copied = transferSkinWeights(sourceGeometry, targetGeometry, {
+  sourceJoints: ['hips', 'spine', 'head'],
+  targetJoints: ['head', 'spine', 'hips', 'tail'],
+});
+```
+
+- `limitSkinInfluences({ maxInfluences })` keeps at most 1 to 4 joints per vertex (geometry stores four, the default). The heaviest stay, equal weights go to the lower joint index, and the kept weights are scaled to sum to 1. Duplicate joints on one vertex are added together first. A vertex that already has that few joints is left exactly as it was, and `summary.limitedVertices` counts the others. A vertex with no weight at all is refused with its number.
+- `transferSkinWeights(source, target, { sourceJoints, targetJoints, mode, maxVertices })` copies the weights of `source` onto the vertices of `target`. Both meshes must lie in the same space, and `source` needs `indices` (its triangles). Each target vertex finds the nearest point on the source surface. `mode: 'surface'` (default) blends the three corners of that triangle and keeps the four heaviest joints, scaled to sum to 1. `mode: 'vertex'` copies the nearest corner as it is. A target vertex that sits on a source vertex copies that vertex exactly in both modes.
+- Joints match by name. `sourceJoints` and `targetJoints` list the names in joint order, so the two skeletons can order their bones differently. A joint the source really weights that the target lacks throws and names it. A joint with only zero weights needs no match.
+- `maxVertices` (default 250000, at most 1000000) bounds both meshes. `summary.farthest` is the longest reach from a target vertex to the source surface, so a bad overlap shows as a large number.
+- Not built: heat diffusion binding. Painted vertex groups named after bones already bind as skin weights when the mesh is bound to an armature (see the painted weights in `rig.js`), so no extra adapter was needed.
+
+Checked on a still: a three-ring tube weighted to two joints, and a thirteen-ring copy that took its weights through `transferSkinWeights`, both bent 75 degrees at the middle joint. The dense copy bends smoothly through the same elbow with no torn or pinched rows.
+
 ## Remaining limits
 
 Additional influence sets, morph targets, reflected skin transforms, and singular weighted transforms remain unsupported.
