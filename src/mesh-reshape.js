@@ -235,6 +235,23 @@ export function symmetrizeMesh(mesh, { axis = 'x', keep = 'positive', distance =
 }
 
 /**
+ * Mirror over each of `axes` in turn, so one to three axes give 2, 4 or 8 copies, each reversed once per axis it is
+ * mirrored over so every face still points outward. With `bisect` the side of each plane that `flip` does not keep is cut
+ * away first (positive side by default), so a mesh that crosses a plane does not overlap its own mirror image.
+ */
+export function mirrorMeshAxes(mesh, { axes, bisect = false, flip = false, merge = 0.001, name = 'mirror' }) {
+  return axes.reduce((current, axis) => {
+    if (!bisect) return mirrorMesh(current, { axis, merge, name });
+    try {
+      return symmetrizeMesh(current, { axis, keep: flip ? 'negative' : 'positive', distance: merge, name }).mesh;
+    } catch (error) {
+      if (!error.message.startsWith('No face lies')) throw error;
+      throw new RangeError(`mirror with bisect found no face on the ${flip ? 'negative' : 'positive'} side of the ${axis} plane to keep. Set flip to ${!flip} or pick another axis.`);
+    }
+  }, mesh);
+}
+
+/**
  * Scale the vertices of the selected faces about their centre. Faces that share a vertex scale together as one
  * island, about the average of the island's vertices, so a connected selection keeps its shape. Neighbouring faces
  * that are not selected follow along their shared vertices.

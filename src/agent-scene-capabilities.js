@@ -201,7 +201,7 @@ export const RENDER_PASS_DEPTH_RANGE = 100;
 export const MESH_MODIFIER_NOTES = Object.freeze({
   weld: 'distance 0.001: merge closer vertices.',
   triangulate: 'minVertices 4: split faces with that many corners or more.',
-  edge_split: 'angle 30: split edges bending more than this many degrees.',
+  edge_split: 'angle 30: split edges bending more than this many degrees; sharp true also splits marked edges (then angle may be left out).',
   smooth: 'factor 0.5 (-2 to 2) steps toward the neighbour mean; iterations 1 to 64.',
   simple_deform: 'mode twist|bend angle 45 deg, taper|stretch factor 0.5; axis x|y|z (z), limits [0,1], lockAxes, origin, group.',
   cast: 'shape sphere|cylinder|cuboid: factor 0-1 (0.5), size (0=mean), radius (0=all), useX|Y|Z, center [0,0,0], group.',
