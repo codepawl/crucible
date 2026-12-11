@@ -23,14 +23,14 @@ const COLLIDER_KINDS = Object.freeze(['ball', 'capsule', 'mesh']);
 const DEFAULT_GRAVITY = Object.freeze([0, -9.81, 0]);
 const STIFFNESS_RATE = 120;
 
-function checkedRange(value, label, minimum, maximum) {
+export function checkedRange(value, label, minimum, maximum) {
   if (typeof value !== 'number' || !(value >= minimum && value <= maximum)) {
     throw new RangeError(`${label} must be a number from ${minimum} to ${maximum}; found ${value}.`);
   }
   return value;
 }
 
-function checkedWhole(value, label, minimum, maximum) {
+export function checkedWhole(value, label, minimum, maximum) {
   if (!Number.isInteger(value) || value < minimum || value > maximum) {
     throw new RangeError(`${label} must be a whole number from ${minimum} to ${maximum}; found ${value}.`);
   }

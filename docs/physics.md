@@ -919,6 +919,22 @@ const strands = readStrands(hair);                         // the same polylines
   - `bakeStrands(strands, options, { frameCount, framesPerSecond })` returns one Float64Array of points per frame, frame 0 the input shape (a `seconds` option is ignored, so a bake never pre-rolls). Up to 16,384 strands of 2 to 64 points, and strands times points times frames may not pass 2,000,000; the error names the `frameCount` that fits.
   - Measured on the dev machine: 10,000 strands of 8 points take about 46 to 58 ms for one 1/60 s step (range over runs) (4 substeps, 6 iterations, one ball, one wind field).
   - Not included: strand to strand collision, moving colliders, a recipe field that turns it on in `particles`, and a bake into the scene's frames.
+- Child strands that follow simulated guides (#3881, `src/strand-children.js`), library only, loaded with `loadStrandChildren()` from `src/mesh.js`; no recipe field or tool schema changed. Simulating every hair is slow, so simulate a few guides and let many children follow them without solving the children:
+
+```js
+const { growChildStrands, followGuideStrands, bakeStrandGroom, readBakedFrame } = await loadStrandChildren();
+const grown = growChildStrands(guides, { count: 5000, radius: 0.03, clump: 0.6, roughness: 0.004, lengthVariation: 0.2, seed: 4 });
+const hair = simulateStrands(guides, { stiffness: 0.15 });
+stepStrands(hair, 1 / 60);
+const childPoints = followGuideStrands(grown.binding, hair);  // Float32Array, no solving
+const bake = bakeStrandGroom(guides, { count: 5000, radius: 0.03 }, { stiffness: 0.15 }, { frameCount: 90, framesPerSecond: 30 });
+const frame = readBakedFrame(bake, 12.5);                        // guides then children, frame 12 and 13 blended
+```
+
+  - `growChildStrands(guides, options)` takes guide polylines (root first, 1 to 1,024 guides, all with the same 2 to 64 points) and `count` children (1 to 50,000) scattered by `seed` within `radius` metres of guide roots in the plane across the guide, or explicit `roots`. Each child blends its nearest `k` guides (1 to 8, default 3) by inverse square distance, so a child rooted on a guide is that guide. `clump` (0 to 1, default 0.5) pulls the child onto its nearest guide, nothing at the root and `clump` at the tip, shaped by `clumpPower` (0.1 to 8, default 1); `roughness` adds seeded jitter in metres that is zero at the root; `lengthVariation` (0 to 1) shortens a child about its root. Every draw comes from the seed and the child number, so the same input gives the same bytes and a larger `count` only appends children.
+  - `followGuideStrands(binding, guideState, out)` moves the children to a new guide state with one weighted sum per point plus the offset each child was grown with: no solving. `guideState` is a `simulateStrands` state, its `positions`, a flat array or the polylines `readStrands` returns. The offsets are fixed in world space, so a child does not turn if the guides rotate, and its length can change a little as guides move apart; it stays within its grown distance plus the spread of its guides. Measured on the dev machine: 100 guides of 8 points and 10,000 children take about 1 ms a follow (median of 20, range 0.8 to 2.2 ms); growing the 10,000 children takes about 130 ms once.
+  - `bakeStrandGroom(guides, childOptions, dynamicsOptions, { frameCount, framesPerSecond })` simulates the guides, follows the children at every frame and returns one Float32Array of frames x strands x points x 3 (guides first, then children; frame 0 is the input shape). The total may not pass 8,000,000 numbers (32 MB) and the error names the largest `frameCount` that fits. `readBakedFrame(bake, frame)` returns a view for a whole frame and a linear blend of the two frames around a fractional one. A bake equals the live simulation at its stored frames (to float32) and replays the same bytes.
+  - Not included: a Studio groom brush, a recipe field, children that collide, and a bake into the scene frames.
 - Not included: collision between particles, collision with a moving node, particles that follow a moving node, hair collision in a recipe, an interactive brush, adding or sliding strands, an image texture as a density map, children that borrow their neighbours' shapes, UVs on tube hair, alpha texture generation and fur shading.
 - Measured on the dev machine: creating a scene with 4000 box particles (96000 vertices) takes about 57 ms, and each seek takes 8 to 15 ms; the test bounds a seek at 150 ms.
 
