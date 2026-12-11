@@ -112,6 +112,7 @@ Pick the form by how a person reaches the feature:
 | Collections tree | panel + operator | `src/studio-collections-panel.js`, the Collections panel under the Scene list | A person looks at the grouping, so it is a panel: a tree with a fold button, an eye and a count per collection. Moving a part is a single action with a drag and a keyboard menu (M on a row), so it is an operator, and each edit is one undo step. |
 | Properties | panel | `src/studio.js:2091`, `src/studio-properties.js` | Object, Material, Look and Camera tabs hold the values of the selection. |
 | Materials | panel | `src/studio.js:1810`, `src/studio.js:2367` | A Material tab that starts with a row of colour swatches (a click opens a colour picker): a material is a value of an object, so it is picked and edited with the other values. |
+| Material preview | panel | `src/studio-material-preview.js`, the top of the Material tab | A person judges a material by looking at it, so the tab shows the selected material on a sphere that follows every edit. |
 | Auto keying | toggle | `src/studio.js:2450`, `src/studio-controller.js:2816` | A state that every edit obeys: while it is on, each change writes a keyframe. |
 | Insert keyframe | operator | `src/studio-keymap.js:49` | One action on the selection, on I and K. |
 | Timeline | panel | `src/studio.js:2452`, `src/studio-keymap.js:50` | A scrub bar in the bottom panel shows time. Play is a key, Space. |
