@@ -58,7 +58,7 @@ import { MIXED_PROPERTY_LABEL, MIXED_SELECT_VALUE, summarizeNodeSelection, syncO
 import { createTimelinePanel } from './studio-timeline-panel.js';
 import { createTimelineDock } from './studio-timeline-dock.js';
 import { addKeyUnlessLocked } from './studio-timeline-row-toggles.js';
-import { cameraFocalLengthMillimetres, choiceDisplayLabel } from './studio-properties.js';
+import { cameraFocalLengthMillimetres, choiceDisplayLabel, outputAspectOf } from './studio-properties.js';
 import { AXIS_COLORS, createGridPartsKeeper, createViewWidget, describeBounds, describeCamera, describeGridStep, floorForViewport, studioDrawsFloor, viewportClipPlanes, viewportFloorPart, viewportGridLayout } from './studio-viewport-aids.js';
 import { formatLengthInputValue, lengthFromUnit, parseLengthInput, sceneLengthUnit } from './studio-units.js';
 // The grid is textured, and replaceParts takes a textured part only with this module loaded.
@@ -4595,7 +4595,7 @@ export function createStudio(container, {
     projectionPillButton.setAttribute('aria-pressed', 'true');
     const activeViewChip = matchingViewChip(camera);
     viewPresetButtons.forEach(button => button.setAttribute('aria-pressed', button.dataset.view === activeViewChip ? 'true' : 'false'));
-    const lensFocalLength = cameraFocalLengthMillimetres(camera, { aspect: controller.viewportWidth / controller.viewportHeight });
+    const lensFocalLength = cameraFocalLengthMillimetres(camera, { aspect: outputAspectOf(controller.scene?.output) });
     lensChips.forEach(chip => chip.setAttribute('aria-pressed', !isOrthographic && Math.abs(Number(chip.dataset.focal) - lensFocalLength) <= LENS_CHIP_TOLERANCE_MILLIMETRES ? 'true' : 'false'));
 
     const bookmarks = controller.listBookmarks();
