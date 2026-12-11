@@ -6,10 +6,14 @@ import { keyMarkerOffset, keyTimeFromPointer, snapTimeToFrame } from './studio-t
 const HEIGHT_STORAGE_KEY = 'crucible.studio.timelineDockHeight';
 const DEFAULT_HEIGHT = 260;
 const MIN_HEIGHT = 160;
+/** In a short window the rail wins over the usual smallest dock, and the lanes scroll. */
+const MIN_RAIL_BOUND_HEIGHT = 120;
 const MAX_WINDOW_FRACTION = 0.6;
 const KEYBOARD_HEIGHT_STEP = 24;
 const MIN_VIEWPORT_HEIGHT = 320;
-const VIEWPORT_MARGIN = 24;
+const VIEWPORT_MARGIN = 28;
+const DEFAULT_GUTTER = 8;
+const EDGE_MARKER_WIDTH = 24;
 /** Width in pixels of the name column: lanes and the ruler start right of it. */
 export const DOCK_NAME_WIDTH = 220;
 /** Never fewer seconds than this are visible when zoomed in. */
@@ -25,7 +29,7 @@ export const EMPTY_PROMPT_NO_KEYS = 'Drag the ruler to a time, then press Add ke
 
 /** The dock height kept between the smallest allowed and 60 percent of the window, and never so tall that less than `viewportReserve` pixels (the tool rail plus what lies above the viewport) are left for the viewport. */
 export function clampDockHeight(candidate, windowHeight, viewportReserve = 0) {
-  const maximum = Math.max(MIN_HEIGHT, Math.min(Math.round(windowHeight * MAX_WINDOW_FRACTION), Math.round(windowHeight - viewportReserve)));
+  const maximum = Math.max(MIN_RAIL_BOUND_HEIGHT, Math.min(Math.round(windowHeight * MAX_WINDOW_FRACTION), Math.round(windowHeight - viewportReserve)));
   const requested = Number.isFinite(candidate) ? candidate : DEFAULT_HEIGHT;
   return Math.round(Math.min(maximum, Math.max(MIN_HEIGHT, requested)));
 }
@@ -167,11 +171,24 @@ export function createTimelineDock({
     return windowReference.innerHeight || root.getBoundingClientRect?.().height || 900;
   }
 
-  // The viewport keeps room for the whole tool rail, or 320 px, whichever is larger.
+  // The rail is measured whole: its own max height is lifted for the reading, because under it the buttons shrink and hide the real size.
+  let railHeight = 0;
+  function measureRail() {
+    const toolbar = root.querySelector?.('.crucible-studio-toolbar');
+    if (!toolbar?.style) {
+      return;
+    }
+    const previous = toolbar.style.maxBlockSize;
+    toolbar.style.maxBlockSize = 'none';
+    railHeight = toolbar.offsetHeight || toolbar.scrollHeight || 0;
+    toolbar.style.maxBlockSize = previous;
+  }
+
+  // The viewport ends where the dock starts, so it keeps room for the whole rail: its top offset, its full height and a margin.
   function viewportReserve() {
-    const viewportTop = root.querySelector?.('.crucible-studio-viewport')?.getBoundingClientRect?.().top ?? 0;
-    const railHeight = root.querySelector?.('.crucible-studio-toolbar')?.scrollHeight ?? 0;
-    return viewportTop + Math.max(MIN_VIEWPORT_HEIGHT, railHeight) + VIEWPORT_MARGIN;
+    const railTop = root.querySelector?.('.crucible-studio-toolbar')?.getBoundingClientRect?.().top ?? 0;
+    const gutter = Number.parseFloat(windowReference.getComputedStyle?.(root)?.getPropertyValue?.('--studio-dock-gutter')) || DEFAULT_GUTTER;
+    return railTop + (railHeight || MIN_VIEWPORT_HEIGHT) + VIEWPORT_MARGIN + gutter * 2;
   }
 
   function applyHeight() {
@@ -272,9 +289,9 @@ export function createTimelineDock({
     type: 'button',
     className: `crucible-studio-ruler-edge crucible-studio-ruler-edge-${side}`,
     hidden: true,
-    title: 'Jump the view to the playhead',
+    title: 'Playhead out of view. Click to bring it into view',
     dataset: { side },
-    attributes: { 'aria-label': 'Jump the view to the playhead' },
+    attributes: { 'aria-label': 'Playhead out of view. Click to bring it into view' },
   }));
   const zoomOutput = createElement(documentReference, 'output', { className: 'crucible-studio-timeline-zoom', textContent: '1x' });
   const rulerCorner = createElement(documentReference, 'div', { className: 'crucible-studio-ruler-corner' }, zoomOutput, fitButton);
@@ -371,6 +388,27 @@ export function createTimelineDock({
     const viewStart = scroller.scrollLeft || 0;
     edgeArrows[0].hidden = !(playheadX < viewStart - 1);
     edgeArrows[1].hidden = !(playheadX > viewStart + viewWidth() + 1);
+    const label = `Playhead at ${time.toFixed(2)} s. Click to bring it into view`;
+    for (const arrow of edgeArrows) {
+      arrow.title = label;
+      arrow.setAttribute('aria-label', label);
+    }
+    hideClippedTickLabels();
+  }
+
+  // A ruler label cut by the edge of the view or by an edge marker would read as a stray letter, so it is hidden instead.
+  function hideClippedTickLabels() {
+    const bounds = scroller.getBoundingClientRect();
+    if (!(bounds.width > 0)) {
+      return;
+    }
+    const markerWidth = (index) => (edgeArrows[index].hidden ? 0 : EDGE_MARKER_WIDTH);
+    const visibleLeft = bounds.left + DOCK_NAME_WIDTH + markerWidth(0);
+    const visibleRight = bounds.left + scroller.clientWidth - markerWidth(1);
+    for (const label of rulerCanvas.querySelectorAll('.crucible-studio-tick-label')) {
+      const rect = label.getBoundingClientRect();
+      label.style.visibility = rect.left < visibleLeft || rect.right > visibleRight ? 'hidden' : '';
+    }
   }
 
   function jumpViewToPlayhead() {
@@ -655,6 +693,7 @@ export function createTimelineDock({
   });
 
   listen(windowReference, 'resize', () => {
+    measureRail();
     applyHeight();
     placeFoldedControls();
     shownRulerSignature = '';
@@ -693,6 +732,7 @@ export function createTimelineDock({
       emptyNote.textContent = controller.selectedNodeId ? EMPTY_PROMPT_NO_KEYS : EMPTY_PROMPT_NO_PART;
       if (!heightMeasured) {
         heightMeasured = true;
+        measureRail();
         applyHeight();
       }
       syncAddKey();

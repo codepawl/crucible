@@ -360,6 +360,22 @@ registerStudioStyle(`
 .crucible-studio-ruler-edge-start::before { clip-path: polygon(100% 0, 0 50%, 100% 100%); }
 .crucible-studio-ruler-edge-end { inset-inline-end: 0; float: inline-end; }
 .crucible-studio-ruler-edge-end::before { clip-path: polygon(0 0, 100% 50%, 0 100%); }
+/* The edge marker is a clear 24 px button in the accent, so a playhead out of view is something to press. */
+.crucible-studio .crucible-studio-ruler-edge {
+  inline-size: 24px;
+  block-size: 24px;
+  margin-block: 2px;
+  border: 1px solid var(--studio-accent);
+  border-radius: var(--studio-radius-control);
+  background: color-mix(in srgb, var(--studio-accent) 16%, var(--studio-panel));
+}
+.crucible-studio .crucible-studio-ruler-edge:hover { background: color-mix(in srgb, var(--studio-accent) 30%, var(--studio-panel)); }
+.crucible-studio-ruler-edge::before { inline-size: 8px; block-size: 12px; }
+/* The lane area is the scroll container: a visible thin bar shows that more lanes lie below, the ruler stays pinned and the labels scroll with their lanes. */
+.crucible-studio .crucible-studio-timeline-scroll.crucible-studio-scroll::-webkit-scrollbar { inline-size: 10px; block-size: 10px; }
+.crucible-studio .crucible-studio-timeline-scroll.crucible-studio-scroll::-webkit-scrollbar-track,
+.crucible-studio .crucible-studio-timeline-scroll.crucible-studio-scroll::-webkit-scrollbar-corner { background: color-mix(in srgb, var(--studio-text) 6%, transparent); }
+.crucible-studio .crucible-studio-timeline-scroll.crucible-studio-scroll::-webkit-scrollbar-thumb { border-radius: 999px; background: color-mix(in srgb, var(--studio-text) 38%, transparent); }
 .crucible-studio-playhead {
   position: absolute;
   inset-block: 0;

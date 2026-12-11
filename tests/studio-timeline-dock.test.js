@@ -169,7 +169,7 @@ test('the dock height clamps between 160 px and 60 percent of the window and is 
 test('the dock height leaves the viewport room for the tool rail, or 320 px, and never drops below 160 px', () => {
   assert.equal(clampDockHeight(2000, 900, 60 + 350 + 24), 466, 'a 350 px rail under a 60 px top leaves 424 px for the viewport');
   assert.equal(clampDockHeight(2000, 900, 60 + 320 + 24), 496);
-  assert.equal(clampDockHeight(2000, 600, 700), 160, 'a window too short for the rail still keeps the smallest dock');
+  assert.equal(clampDockHeight(2000, 600, 700), 120, 'a window too short for the rail keeps 120 px');
   assert.equal(clampDockHeight(300, 900, 400), 300, 'a dock that already fits is left alone');
 });
 
@@ -344,4 +344,35 @@ test('keys are grouped under one header per part, which collapses and selects th
   assert.ok(collapsed.querySelectorAll('.crucible-studio-lane-key-merged').length >= 2, 'the keys merge onto the header lane');
   collapsed.querySelector('.crucible-studio-keygroup-title').click();
   assert.equal(controller.selectedNodeId, 'hero');
+});
+
+test('a tall tool rail lowers the largest dock so the viewport keeps the whole rail', () => {
+  const railTop = 72;
+  const railHeight = 519;
+  const reserve = railTop + railHeight + 28 + 8 * 2;
+  const largest = clampDockHeight(2000, 900, reserve);
+  assert.equal(largest, 900 - reserve);
+  assert.ok(900 - largest - 8 * 2 >= railTop + railHeight, 'the viewport bottom is at or below the rail bottom');
+  assert.equal(clampDockHeight(2000, 768, reserve), 768 - reserve, 'a short window lowers the dock under 160 px so the rail is whole, and the lanes scroll');
+  assert.equal(clampDockHeight(2000, 500, reserve), 120, 'never below 120 px');
+});
+
+test('the key editor labels every field and a playhead out of view has a 24 px button that pans to it', async testContext => {
+  const { root, controller } = mountDockStudio(testContext);
+  const key = root.querySelector('.crucible-studio-lane-key');
+  key.click();
+  const labels = root.querySelectorAll('.crucible-studio-keyfield .crucible-studio-timeline-label').map(label => label.textContent);
+  assert.ok(labels.includes('Time (s)') && labels.includes('Easing'), `labels were ${labels}`);
+  assert.ok(labels.some(label => ['X', 'Value'].includes(label)));
+  const scroller = root.querySelector('.crucible-studio-timeline-scroll');
+  dispatch(scroller, 'wheel', { ctrlKey: true, deltaY: -900, clientX: 400 });
+  controller.setMotionTime(4);
+  const marker = root.querySelector('.crucible-studio-ruler-edge-end');
+  assert.equal(marker.hidden, false, 'a playhead past the zoomed view shows its marker');
+  assert.match(marker.getAttribute('aria-label'), /^Playhead at 4\.00 s\. Click to bring it into view$/);
+  assert.equal(marker.title, marker.getAttribute('aria-label'));
+  scroller.scrollLeft = 0;
+  marker.click();
+  assert.ok(scroller.scrollLeft > 0, 'the click pans the view to the playhead');
+  assert.match(registeredStudioStyles(), /\.crucible-studio \.crucible-studio-ruler-edge\s*\{[^}]*inline-size:\s*24px/);
 });

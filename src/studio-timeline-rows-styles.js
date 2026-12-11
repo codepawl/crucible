@@ -289,6 +289,10 @@ const STUDIO_TIMELINE_ROWS_CSS = `
   gap: var(--studio-space-4);
   padding: 0;
 }
+.crucible-studio-keyfield { flex: 1 1 0; min-inline-size: 0; }
+.crucible-studio-keyfield-easing { flex: 2 1 0; }
+.crucible-studio-keyfield[hidden] { display: none; }
+.crucible-studio-keyfield .crucible-studio-timeline-label { flex: none; }
 .crucible-studio-keyeditor input[type="number"] {
   flex: 1 1 0;
   min-inline-size: 0;
@@ -300,7 +304,7 @@ const STUDIO_TIMELINE_ROWS_CSS = `
 }
 .crucible-studio-keyeditor input[hidden] { display: none; }
 .crucible-studio-keyeditor select {
-  flex: 2 1 0;
+  flex: 1 1 0;
   min-inline-size: 0;
   min-block-size: 28px;
   font-size: 11.5px;

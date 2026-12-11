@@ -125,13 +125,22 @@ export function createTimelineRows({
   const valueInputs = AXIS_NAMES.map(axis => createElement(documentReference, 'input', { type: 'number', step: '0.05', attributes: { 'aria-label': `Key ${axis}` } }));
   const easingSelect = createElement(documentReference, 'select', { attributes: { 'aria-label': 'Key easing' } });
   const deleteButton = createIconButton('remove', 'Delete key', { className: 'crucible-studio-mini-btn' });
+  // Each field carries a short visible label, in the same compact label and field pairing as the settings.
+  function labelledField(labelText, control, extraClass = '') {
+    const label = createElement(documentReference, 'span', { className: 'crucible-studio-timeline-label', textContent: labelText });
+    const field = createElement(documentReference, 'label', { className: `crucible-studio-timeline-group crucible-studio-keyfield ${extraClass}`.trim() }, label, control);
+    return { field, label };
+  }
+  const timeField = labelledField('Time (s)', timeInput);
+  const valueFields = valueInputs.map((input, index) => labelledField(AXIS_NAMES[index].toUpperCase(), input));
+  const easingField = labelledField('Easing', easingSelect, 'crucible-studio-keyfield-easing');
   const editorElement = createElement(
     documentReference,
     'div',
     { className: 'crucible-studio-keyeditor', hidden: true, attributes: { role: 'group', 'aria-label': 'Key' } },
-    timeInput,
-    ...valueInputs,
-    easingSelect,
+    timeField.field,
+    ...valueFields.map(entry => entry.field),
+    easingField.field,
     deleteButton,
   );
 
@@ -431,6 +440,8 @@ export function createTimelineRows({
     valueInputs.forEach((input, index) => {
       const shown = !isScalar || index === 0;
       input.hidden = !shown;
+      valueFields[index].field.hidden = !shown;
+      valueFields[index].label.textContent = isScalar ? 'Value' : AXIS_NAMES[index].toUpperCase();
       if (shown) {
         input.value = String(numbers[index]);
       }
