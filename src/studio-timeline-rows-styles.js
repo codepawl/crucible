@@ -156,11 +156,12 @@ const STUDIO_TIMELINE_ROWS_CSS = `
 .crucible-studio-keylane {
   position: relative;
   block-size: 28px;
+  background: color-mix(in srgb, var(--studio-text) 4%, var(--studio-panel));
 }
 .crucible-studio-keylane::before {
   content: "";
   position: absolute;
-  inset-inline: ${SCRUB_THUMB_WIDTH / 2}px;
+  inset-inline: 0;
   inset-block-start: 50%;
   block-size: 1px;
   background: color-mix(in srgb, var(--studio-text) 14%, transparent);
@@ -176,18 +177,76 @@ const STUDIO_TIMELINE_ROWS_CSS = `
   inline-size: 20px;
   block-size: 24px;
   padding: 0;
-  color: var(--studio-muted);
+  border: 0;
+  background: transparent;
+  color: var(--studio-text);
   touch-action: none;
 }
+/* A key on the playhead gets a square halo; the selected key turns to the accent colour and grows. */
+.crucible-studio button.crucible-studio-lane-key[data-on-playhead="true"] {
+  background: color-mix(in srgb, var(--studio-accent) 26%, transparent);
+  border-radius: 4px;
+}
 .crucible-studio button.crucible-studio-lane-key[aria-pressed="true"] {
-  background: transparent;
   color: var(--studio-accent);
 }
-.crucible-studio-lane-key .crucible-studio-icon {
-  inline-size: 12px;
-  block-size: 12px;
-  fill: currentColor;
+.crucible-studio button.crucible-studio-lane-key[aria-pressed="true"] .crucible-studio-icon {
+  transform: scale(1.25);
 }
+.crucible-studio-lane-key .crucible-studio-icon {
+  inline-size: 11px;
+  block-size: 11px;
+  fill: currentColor;
+  stroke: var(--studio-panel);
+  stroke-width: 0.6px;
+}
+.crucible-studio-lane-key-merged {
+  position: absolute;
+  inset-block-start: 50%;
+  inline-size: 8px;
+  block-size: 8px;
+  background: var(--studio-text);
+  transform: translate(-50%, -50%) rotate(45deg);
+  opacity: 0.75;
+}
+.crucible-studio-keygroup .crucible-studio-keylane { background: color-mix(in srgb, var(--studio-text) 8%, var(--studio-panel)); }
+.crucible-studio-keygroup .crucible-studio-keyrow-title {
+  display: flex;
+  align-items: center;
+  gap: var(--studio-space-4);
+  font-weight: 600;
+  cursor: pointer;
+}
+.crucible-studio-keygroup-name { flex: 1 1 auto; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; }
+.crucible-studio-keygroup-count { flex: none; font-family: var(--studio-font-mono); font-size: 12px; font-weight: 500; color: var(--studio-muted); }
+.crucible-studio .crucible-studio-keygroup-arrow {
+  flex: none;
+  inline-size: 20px;
+  min-inline-size: 0;
+  block-size: 20px;
+  min-block-size: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--studio-muted);
+  cursor: pointer;
+}
+.crucible-studio-keygroup-arrow::before {
+  content: "";
+  display: block;
+  inline-size: 6px;
+  block-size: 6px;
+  margin: auto;
+  border-inline-end: 2px solid currentColor;
+  border-block-end: 2px solid currentColor;
+  transform: translateY(-1px) rotate(45deg);
+}
+.crucible-studio-keygroup-arrow[aria-expanded="false"]::before { transform: rotate(-45deg); }
+.crucible-studio-keyrow[data-selected="true"] .crucible-studio-keyrow-title,
+.crucible-studio-keyrow[data-selected="true"] .crucible-studio-keylane {
+  background: color-mix(in srgb, var(--studio-accent) 12%, var(--studio-panel));
+}
+.crucible-studio-keyrow:not(.crucible-studio-keygroup) .crucible-studio-keyrow-title { padding-inline-start: var(--studio-space-32, 36px); }
 .crucible-studio-keyeditor {
   display: flex;
   align-items: center;

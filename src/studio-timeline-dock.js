@@ -76,18 +76,25 @@ export function planRulerTicks({ duration, canvasWidth, fps }) {
     const time = Math.round(index * minorStep * 1e6) / 1e6;
     const onMajor = Math.abs(time / majorStep - Math.round(time / majorStep)) < 1e-6;
     if (onMajor || minorStep * pixelsPerSecond >= MIN_MINOR_SPACING) {
-      ticks.push({ time, major: onMajor, label: onMajor ? formatTickLabel(time, majorStep) : '' });
+      ticks.push({ time, major: onMajor, label: onMajor ? formatTickLabel(time, majorStep) : '', last: onMajor && time >= duration - 1e-6 });
     }
   }
   return ticks;
 }
 
-function formatTickLabel(time, step) {
-  if (step >= 1) {
-    return `${Math.round(time)} s`;
+/** Decimals a label needs so every multiple of `step` prints exactly: 1 s steps none, 0.5 s one, 0.25 s two. */
+export function tickLabelDecimals(step) {
+  for (let decimals = 0; decimals < 3; decimals += 1) {
+    const scaled = step * 10 ** decimals;
+    if (Math.abs(scaled - Math.round(scaled)) < 1e-6) {
+      return decimals;
+    }
   }
-  const decimals = String(step).split('.')[1]?.length ?? 1;
-  return `${time.toFixed(Math.min(3, decimals))} s`;
+  return 3;
+}
+
+function formatTickLabel(time, step) {
+  return `${time.toFixed(tickLabelDecimals(step))} s`;
 }
 
 function readStoredHeight(storage) {
@@ -158,6 +165,11 @@ export function createTimelineDock({
     root.style?.setProperty?.('--studio-timeline-dock-height', `${height}px`);
   }
 
+  function describeButton(button, label) {
+    button.setAttribute('aria-label', label);
+    button.title = label;
+  }
+
   // Transport
   const jumpStartButton = createIconButton('skipStart', 'Jump to start (Home)');
   const previousKeyButton = createIconButton('prevKey', 'Previous key');
@@ -175,6 +187,20 @@ export function createTimelineDock({
     panel.loopButton,
   );
 
+  describeButton(jumpStartButton, 'Jump to start (Home)');
+  describeButton(previousKeyButton, 'Previous key');
+  describeButton(nextKeyButton, 'Next key');
+  describeButton(jumpEndButton, 'Jump to end (End)');
+  describeButton(panel.loopButton, 'Loop playback');
+  panel.loopButton.className = `${panel.loopButton.className ?? ''} crucible-studio-timeline-switch`.trim();
+  if (!playButton.title) {
+    playButton.title = playButton.getAttribute('aria-label') ?? 'Play';
+  }
+  autoKeyButton.className = `${autoKeyButton.className ?? ''} crucible-studio-timeline-switch crucible-studio-timeline-autokey`.trim();
+  autoKeyButton.append(createElement(documentReference, 'span', { className: 'crucible-studio-timeline-switch-label', textContent: 'Auto-key' }));
+  autoKeyButton.setAttribute('aria-label', 'Auto-key');
+  autoKeyButton.title = 'Auto-key: key every change to the selected part at the playhead';
+
   const frameOutput = createElement(documentReference, 'output', { className: 'crucible-studio-timeline-frame', textContent: 'Frame 0' });
   const timeOutput = createElement(documentReference, 'output', { className: 'crucible-studio-timeline-seconds', textContent: '0.00 s of 4.00 s' });
   const readout = createElement(documentReference, 'div', { className: 'crucible-studio-timeline-readout', attributes: { role: 'group', 'aria-label': 'Playhead' } }, frameOutput, timeOutput);
@@ -187,10 +213,22 @@ export function createTimelineDock({
   const settingsToggle = createElement(
     documentReference,
     'button',
-    { type: 'button', className: 'crucible-studio-timeline-settings-toggle', attributes: { 'aria-expanded': 'false', 'aria-label': 'Timeline settings' } },
+    { type: 'button', className: 'crucible-studio-timeline-settings-toggle', title: 'Timeline settings', attributes: { 'aria-expanded': 'false', 'aria-label': 'Timeline settings' } },
     createIcon(documentReference, 'settings'),
     createElement(documentReference, 'span', { textContent: 'Settings' }),
   );
+  panel.drawerToggleButton.title = 'Motion layers, constraints and curve modifiers';
+
+  // The editors (Anim Pro, Grease Pencil, Sequencer) open from one menu here; each item presses the drawer tab it names,
+  // so the drawer keeps its handlers and test ids.
+  const editorsToggle = createElement(
+    documentReference,
+    'button',
+    { type: 'button', className: 'crucible-studio-timeline-editors-toggle', title: 'Open an editor in the drawer', attributes: { 'aria-expanded': 'false', 'aria-haspopup': 'menu' } },
+    createElement(documentReference, 'span', { textContent: 'Editors' }),
+  );
+  const editorsMenu = createElement(documentReference, 'div', { className: 'crucible-studio-timeline-editors-menu', hidden: true, attributes: { role: 'menu', 'aria-label': 'Editors' } });
+  const editorsGroup = createElement(documentReference, 'div', { className: 'crucible-studio-timeline-editors' }, editorsToggle, editorsMenu);
   const header = createElement(
     documentReference,
     'div',
@@ -199,6 +237,7 @@ export function createTimelineDock({
     readout,
     keyGroup,
     settingsToggle,
+    editorsGroup,
     panel.drawerToggleButton,
     panel.controlsElement,
   );
@@ -211,8 +250,17 @@ export function createTimelineDock({
     type: 'button',
     className: 'crucible-studio-timeline-fit',
     textContent: 'Fit',
+    title: 'Fit the whole duration in view',
     attributes: { 'aria-label': 'Fit the whole duration in view' },
   });
+  const edgeArrows = ['start', 'end'].map(side => createElement(documentReference, 'button', {
+    type: 'button',
+    className: `crucible-studio-ruler-edge crucible-studio-ruler-edge-${side}`,
+    hidden: true,
+    title: 'Jump the view to the playhead',
+    dataset: { side },
+    attributes: { 'aria-label': 'Jump the view to the playhead' },
+  }));
   const zoomOutput = createElement(documentReference, 'output', { className: 'crucible-studio-timeline-zoom', textContent: '1x' });
   const rulerCorner = createElement(documentReference, 'div', { className: 'crucible-studio-ruler-corner' }, zoomOutput, fitButton);
   const rulerCanvas = createElement(documentReference, 'div', {
@@ -223,7 +271,7 @@ export function createTimelineDock({
 
   const emptyNote = createElement(documentReference, 'p', {
     className: 'crucible-studio-timeline-empty',
-    textContent: 'Select a part, move the playhead, then press I to add a key.',
+    textContent: 'Select an object, move the playhead, then press Add key',
   });
   const playheadCap = createElement(documentReference, 'button', {
     type: 'button',
@@ -278,11 +326,13 @@ export function createTimelineDock({
       });
       mark.style.insetInlineStart = keyMarkerOffset(tick.time, duration);
       if (tick.label) {
-        mark.append(createElement(documentReference, 'span', { className: 'crucible-studio-tick-label', textContent: tick.label }));
+        const labelClass = tick.last ? 'crucible-studio-tick-label crucible-studio-tick-label-last' : 'crucible-studio-tick-label';
+        mark.append(createElement(documentReference, 'span', { className: labelClass, textContent: tick.label }));
       }
       return mark;
     });
-    rulerCanvas.replaceChildren(...ticks);
+    content.style.setProperty('--studio-timeline-view-width', `${viewWidth()}px`);
+    rulerCanvas.replaceChildren(...ticks, ...edgeArrows);
     zoomOutput.textContent = `${Math.round(zoom * 10) / 10}x`;
     fitButton.disabled = zoom === 1;
   }
@@ -293,11 +343,83 @@ export function createTimelineDock({
     const fps = currentFps();
     frameOutput.textContent = `Frame ${Math.round(time * fps)}`;
     timeOutput.textContent = `${time.toFixed(2)} s of ${duration.toFixed(2)} s`;
+    placeEdgeArrows(time);
     rulerCanvas.setAttribute('aria-valuemin', '0');
     rulerCanvas.setAttribute('aria-valuemax', String(duration));
     rulerCanvas.setAttribute('aria-valuenow', time.toFixed(2));
     rulerCanvas.setAttribute('aria-valuetext', `${time.toFixed(2)} seconds`);
   }
+
+  // The playhead can lie outside the zoomed view: an arrow at that edge of the ruler brings the view to it.
+  function placeEdgeArrows(time) {
+    const playheadX = keyMarkerOffsetPixels(time, duration, canvasWidth());
+    const viewStart = scroller.scrollLeft || 0;
+    edgeArrows[0].hidden = !(playheadX < viewStart - 1);
+    edgeArrows[1].hidden = !(playheadX > viewStart + viewWidth() + 1);
+  }
+
+  function jumpViewToPlayhead() {
+    const playheadX = keyMarkerOffsetPixels(controller.motionTime, duration, canvasWidth());
+    scroller.scrollLeft = Math.max(0, playheadX - viewWidth() / 2);
+    placeEdgeArrows(controller.motionTime);
+  }
+
+  for (const arrow of edgeArrows) {
+    listen(arrow, 'pointerdown', event => event.stopPropagation?.());
+    listen(arrow, 'click', jumpViewToPlayhead);
+  }
+  listen(scroller, 'scroll', () => placeEdgeArrows(controller.motionTime));
+
+  // Add key needs a part to key; the tooltip says so while none is selected.
+  const NO_PART_TITLE = 'Select an object to add a key';
+  let addKeyTitle = keyframeButton.title || 'Add a keyframe here';
+  function syncAddKey() {
+    const hasPart = Boolean(controller.selectedNodeId);
+    if (keyframeButton.title && keyframeButton.title !== NO_PART_TITLE) {
+      addKeyTitle = keyframeButton.title;
+    }
+    keyframeButton.disabled = !hasPart;
+    keyframeButton.title = hasPart ? addKeyTitle : NO_PART_TITLE;
+  }
+
+  // Under 1000 px the quiet buttons that do not fit fold into the Settings popover.
+  const NARROW_DOCK_WIDTH = 1000;
+  function placeFoldedControls() {
+    const width = element.clientWidth;
+    const narrow = width > 0 && width < NARROW_DOCK_WIDTH;
+    if (element.dataset.narrow === String(narrow)) {
+      return;
+    }
+    element.dataset.narrow = String(narrow);
+    if (narrow) {
+      panel.controlsElement.append(editorsGroup, panel.drawerToggleButton);
+    } else {
+      header.insertBefore(editorsGroup, panel.controlsElement);
+      header.insertBefore(panel.drawerToggleButton, panel.controlsElement);
+    }
+  }
+
+  function fillEditorsMenu() {
+    const tabButtons = [...root.querySelectorAll('.crucible-studio-drawer-tab')].filter(button => !button.hidden);
+    editorsMenu.replaceChildren(...tabButtons.map(tabButton => {
+      const label = tabButton.textContent.trim();
+      const item = createElement(documentReference, 'button', { type: 'button', textContent: label, dataset: { tab: tabButton.dataset.tab }, attributes: { role: 'menuitem' } });
+      item.addEventListener('click', () => {
+        setEditorsOpen(false);
+        tabButton.click();
+      });
+      return item;
+    }));
+  }
+
+  function setEditorsOpen(open) {
+    editorsToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+    editorsMenu.hidden = !open;
+    if (open) {
+      fillEditorsMenu();
+    }
+  }
+  listen(editorsToggle, 'click', () => setEditorsOpen(editorsMenu.hidden));
 
   // Time actions
   function moveTimeTo(seconds) {
@@ -368,6 +490,13 @@ export function createTimelineDock({
   }
 
   function setSettingsOpen(open) {
+    if (open) {
+      const anchorGap = header.getBoundingClientRect().right - settingsToggle.getBoundingClientRect().right;
+      header.style.setProperty('--studio-settings-offset', `${Math.max(12, Math.round(anchorGap))}px`);
+    }
+    if (open) {
+      fillEditorsMenu();
+    }
     element.dataset.settingsOpen = open ? 'true' : 'false';
     settingsToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
   }
@@ -445,6 +574,7 @@ export function createTimelineDock({
     }
     event.preventDefault();
     heightDrag = { y: event.clientY, height };
+    grip.dataset.dragging = 'true';
     grip.setPointerCapture?.(event.pointerId);
   });
   listen(grip, 'pointermove', event => {
@@ -454,6 +584,7 @@ export function createTimelineDock({
     }
   });
   const finishHeightDrag = () => {
+    delete grip.dataset.dragging;
     if (heightDrag) {
       heightDrag = null;
       writeStoredHeight(storage, height);
@@ -473,6 +604,7 @@ export function createTimelineDock({
 
   listen(windowReference, 'resize', () => {
     applyHeight();
+    placeFoldedControls();
     shownRulerSignature = '';
     drawRuler();
     placePlayhead();
@@ -505,6 +637,8 @@ export function createTimelineDock({
       zoom = clampDockZoom(zoom, duration);
       panel.sync(nextDuration);
       emptyNote.hidden = !panel.rowsElement.hidden;
+      syncAddKey();
+      placeFoldedControls();
       drawRuler();
       placePlayhead();
     },

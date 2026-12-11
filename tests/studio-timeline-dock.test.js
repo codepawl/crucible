@@ -10,6 +10,7 @@ import {
   dockTimeFromPointer,
   neighbourKeyTime,
   planRulerTicks,
+  tickLabelDecimals,
   scrollLeftAfterZoom,
   keyMarkerOffsetPixels,
 } from '../src/studio-timeline-dock.js';
@@ -181,4 +182,49 @@ test('disposing Studio removes the listeners the dock put on the window and the 
   for (const [target, type, handler] of dockAdds) {
     assert.ok(removed.some(([removedTarget, removedType, removedHandler]) => removedTarget === target && removedType === type && removedHandler === handler), `a ${type} listener was left behind`);
   }
+});
+
+test('ruler labels use the precision of the tick step at every zoom, first label included', () => {
+  assert.deepEqual([1, 2, 5, 0.5, 0.25, 0.1, 0.05, 0.01].map(tickLabelDecimals), [0, 0, 0, 1, 2, 1, 2, 2]);
+  const wide = planRulerTicks({ duration: 4, canvasWidth: 4000, fps: 24 }).filter(tick => tick.label);
+  assert.ok(wide.every(tick => /^\d+\.\d+ s$/.test(tick.label)), 'sub-second steps print decimals, the first label too');
+  assert.equal(wide[0].label.split('.')[1].length, wide.at(-1).label.split('.')[1].length);
+  const whole = planRulerTicks({ duration: 4, canvasWidth: 400, fps: 24 }).filter(tick => tick.label);
+  assert.ok(whole.every(tick => /^\d+ s$/.test(tick.label)));
+  assert.equal(whole.at(-1).label, '4 s');
+});
+
+test('the controls say what they do: Auto-key has an icon and text, Add key waits for a part, transport buttons have tooltips', async testContext => {
+  const { root, controller } = mountDockStudio(testContext);
+  const autoKey = byLabel(root, 'Auto-key');
+  assert.ok(autoKey.textContent.includes('Auto-key'));
+  assert.match(autoKey.title, /Auto-key/);
+  assert.ok(['true', 'false'].includes(autoKey.getAttribute('aria-pressed')));
+  for (const label of ['Jump to start (Home)', 'Previous key', 'Next key', 'Jump to end (End)', 'Loop playback']) {
+    assert.equal(byLabel(root, label).title, label);
+  }
+  const addKey = root.querySelector('.crucible-studio-timeline-addkey');
+  assert.equal(addKey.disabled, false);
+  controller.selectNode(null);
+  controller.setMotionTime(0.5);
+  assert.equal(addKey.disabled, true, 'no part selected');
+  assert.match(addKey.title, /Select an object/);
+});
+
+test('keys are grouped under one header per part, which collapses and selects the part', async testContext => {
+  const { root, controller } = mountDockStudio(testContext);
+  const header = root.querySelector('.crucible-studio-keygroup');
+  assert.ok(header, 'a group header row');
+  assert.match(header.querySelector('.crucible-studio-keygroup-name').textContent, /hero/);
+  assert.equal(header.querySelector('.crucible-studio-keygroup-count').textContent, String(controller.nodePropertyKeys('hero').length));
+  const channelTitles = root.querySelectorAll('.crucible-studio-keyrow').filter(row => row.dataset.property).map(row => row.querySelector('.crucible-studio-keyrow-title').textContent);
+  assert.ok(channelTitles.includes('Position') && channelTitles.every(title => !/hero/.test(title)), 'channel names carry no part prefix');
+  assert.equal(header.dataset.selected, 'true');
+  header.querySelector('.crucible-studio-keygroup-arrow').click();
+  const collapsed = root.querySelector('.crucible-studio-keygroup');
+  assert.equal(collapsed.dataset.collapsed, 'true');
+  assert.equal(root.querySelectorAll('.crucible-studio-keyrow').filter(row => row.dataset.property).length, 0, 'channel rows are hidden');
+  assert.ok(collapsed.querySelectorAll('.crucible-studio-lane-key-merged').length >= 2, 'the keys merge onto the header lane');
+  collapsed.querySelector('.crucible-studio-keygroup-title').click();
+  assert.equal(controller.selectedNodeId, 'hero');
 });

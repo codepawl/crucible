@@ -18,16 +18,6 @@ registerStudioStyle(`
   gap: 0;
   min-inline-size: 0;
 }
-.crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-menubar::after {
-  content: "";
-  position: absolute;
-  inset: auto 0 0 0;
-  block-size: 5px;
-  background: var(--studio-panel);
-  box-shadow: 0 1px 0 color-mix(in srgb, var(--studio-text) 8%, transparent);
-  pointer-events: none;
-  z-index: 0;
-}
 .crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-menubar > * {
   position: relative;
   z-index: 1;

@@ -244,7 +244,7 @@ test('arrow keys move between tabs, Alt+Arrow reorders, and tabs reorder by drag
 test('docked Chrome workspace tabs seat cleanly onto a continuous bottom shelf without hover bleed', async () => {
   const { registeredStudioStyles } = await import('../src/studio-registry.js');
   const workspaceStyles = registeredStudioStyles();
-  assert.match(workspaceStyles, /\.crucible-studio\[data-floating="false"\]:not\(\[data-compact="true"\]\)\s*\.crucible-studio-menubar::after[\s\S]*background:\s*var\(--studio-panel\)/);
+  assert.doesNotMatch(workspaceStyles, /\.crucible-studio-menubar::after/, 'no strip is drawn across the bar: it is one flat tone from the window top to the cards');
   assert.match(workspaceStyles, /\.crucible-studio\[data-floating="false"\]:not\(\[data-compact="true"\]\)\s*\.crucible-studio-workspace-bar[\s\S]*align-self:\s*flex-end;[\s\S]*margin-block-end:\s*4px;/);
   assert.match(workspaceStyles, /\.crucible-studio\[data-floating="false"\]:not\(\[data-compact="true"\]\)\s*\.crucible-studio-workspaces button\[aria-selected="true"\][\s\S]*background-color:\s*var\(--studio-chrome-tab-bg\)/);
   assert.match(workspaceStyles, /\.crucible-studio\[data-floating="false"\]:not\(\[data-compact="true"\]\)\s*\.crucible-studio-workspaces button:not\(\[aria-selected="true"\]\):hover[\s\S]*background-color:\s*var\(--studio-chrome-tab-bg\)/);

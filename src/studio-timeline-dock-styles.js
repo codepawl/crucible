@@ -4,22 +4,21 @@ import { registerStudioStyle } from './studio-registry.js';
 registerStudioStyle(`
 .crucible-studio-timeline-dock { display: none; }
 .crucible-studio[data-workspace="animate"] {
-  --studio-timeline-dock-clear: calc(var(--studio-timeline-dock-height, 260px) + var(--studio-dock-gutter, 0px));
+  --studio-timeline-dock-clear: calc(var(--studio-timeline-dock-height, 260px) + var(--studio-dock-gutter, 0px) * 2);
   --studio-timeline-name-width: 220px;
 }
 .crucible-studio[data-workspace="animate"] .crucible-studio-timeline-dock {
   position: absolute;
-  inset-inline: var(--studio-dock-left, 0px) var(--studio-dock-side, 0px);
-  inset-block-end: 0;
+  inset-inline: var(--studio-viewport-start, 0px) max(var(--studio-dock-side, 0px), var(--studio-dock-gutter, 0px));
+  inset-block-end: var(--studio-dock-gutter, 0px);
   z-index: 5;
   display: flex;
   flex-direction: column;
   min-inline-size: 0;
   block-size: var(--studio-timeline-dock-height, 260px);
   padding: 0;
-  border: 0;
-  border-block-start: 1px solid var(--studio-border);
-  border-radius: 0;
+  border: 1px solid var(--studio-border);
+  border-radius: 12px;
   background: var(--studio-panel);
   box-shadow: none;
   pointer-events: auto;
@@ -34,20 +33,28 @@ registerStudioStyle(`
 .crucible-studio.crucible-studio.crucible-studio[data-workspace="animate"][data-drawer-open="true"][data-floating="false"]:not([data-compact="true"]) .crucible-studio-toolbar {
   max-block-size: calc(100% - var(--studio-dock-bar) - var(--studio-dock-gutter) * 2 - var(--studio-edge) * 2 - var(--studio-timeline-dock-clear) - var(--studio-drawer-clear, 0px));
 }
+/* The viewport already ends above the dock, so the readout sits in its bottom-left corner, right of the tool rail, not a dock height up. */
+.crucible-studio.crucible-studio.crucible-studio[data-workspace="animate"][data-floating="false"]:not([data-compact="true"]) .crucible-studio-readout {
+  inset-block-end: var(--studio-edge);
+  inset-inline-start: calc(var(--studio-edge) * 2 + 42px);
+}
+/* The editors open from the dock's Editors menu, so the closed drawer's tab bar does not float over the viewport. */
+.crucible-studio[data-workspace="animate"][data-drawer-open="false"] .crucible-studio-editor-drawer { display: none; }
 .crucible-studio-timeline-grip {
   position: absolute;
   inset-block-start: -4px;
-  inset-inline: 0;
+  inset-inline: 12px;
   z-index: 8;
   block-size: 8px;
   cursor: row-resize;
   touch-action: none;
 }
 .crucible-studio-timeline-grip:hover,
-.crucible-studio-timeline-grip:focus-visible {
-  background: color-mix(in srgb, var(--studio-accent) 40%, transparent);
-  outline: none;
+.crucible-studio-timeline-grip[data-dragging="true"] {
+  background: color-mix(in srgb, var(--studio-text) 16%, transparent);
+  border-radius: 4px;
 }
+.crucible-studio-timeline-grip:focus-visible { outline: 2px solid var(--studio-accent); outline-offset: -2px; }
 .crucible-studio-timeline-header {
   flex: none;
   display: flex;
@@ -67,13 +74,13 @@ registerStudioStyle(`
 .crucible-studio-timeline-readout {
   display: flex;
   align-items: baseline;
-  gap: var(--studio-space-12);
+  gap: var(--studio-space-24, 24px);
   font-family: var(--studio-font-mono);
   font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
 .crucible-studio-timeline-frame { color: var(--studio-text); font-weight: 600; min-inline-size: 8ch; }
-.crucible-studio-timeline-seconds { color: var(--studio-muted); }
+.crucible-studio-timeline-seconds { color: color-mix(in srgb, var(--studio-text) 78%, var(--studio-panel)); }
 .crucible-studio .crucible-studio-timeline-keygroup button.crucible-studio-timeline-addkey {
   display: inline-flex;
   align-items: center;
@@ -87,6 +94,31 @@ registerStudioStyle(`
   font-size: 12px;
   font-weight: 600;
 }
+.crucible-studio .crucible-studio-timeline-keygroup button.crucible-studio-timeline-addkey:disabled { opacity: 0.45; cursor: not-allowed; }
+/* Every control in the header is one height and one radius. */
+.crucible-studio .crucible-studio-timeline-header button,
+.crucible-studio .crucible-studio-timeline-header input,
+.crucible-studio .crucible-studio-timeline-header select {
+  box-sizing: border-box;
+  block-size: 32px;
+  min-block-size: 32px;
+  border-radius: var(--studio-radius-control);
+}
+.crucible-studio .crucible-studio-timeline-scrub button,
+.crucible-studio .crucible-studio-timeline-header .crucible-studio-scrub button { min-inline-size: 32px; inline-size: 32px; }
+.crucible-studio .crucible-studio-timeline-header button.crucible-studio-timeline-autokey { inline-size: auto; padding-inline: var(--studio-space-8); gap: var(--studio-space-4); display: inline-flex; align-items: center; font-size: 12px; font-weight: 600; white-space: nowrap; }
+/* Auto-key and Loop: on is the accent colour on a tint, off is plain and muted. */
+.crucible-studio .crucible-studio-timeline-header button.crucible-studio-timeline-switch {
+  border: 1px solid var(--studio-border);
+  background: transparent;
+  color: var(--studio-muted);
+}
+.crucible-studio .crucible-studio-timeline-header button.crucible-studio-timeline-switch[aria-pressed="true"] {
+  border-color: var(--studio-accent);
+  background: color-mix(in srgb, var(--studio-accent) 16%, transparent);
+  color: var(--studio-accent);
+}
+.crucible-studio .crucible-studio-timeline-header button.crucible-studio-timeline-switch[aria-pressed="false"] .crucible-studio-icon { opacity: 0.6; }
 .crucible-studio-timeline-dock { container-type: inline-size; }
 .crucible-studio-timeline-legacy { display: none; }
 .crucible-studio-timeline-header { position: relative; flex-wrap: nowrap; }
@@ -97,24 +129,55 @@ registerStudioStyle(`
   display: inline-flex;
   align-items: center;
   gap: var(--studio-space-4);
-  min-block-size: 28px;
   padding: 0 var(--studio-space-12);
   border: 1px solid var(--studio-border);
   border-radius: var(--studio-radius-control);
-  background: var(--studio-surface);
+  background: transparent;
   color: var(--studio-text);
   font-size: 12px;
   cursor: pointer;
 }
+.crucible-studio-timeline-editors { position: relative; order: 2; display: inline-flex; }
+.crucible-studio .crucible-studio-timeline-header .crucible-studio-timeline-editors-toggle {
+  padding: 0 var(--studio-space-12);
+  border: 1px solid var(--studio-border);
+  background: transparent;
+  color: var(--studio-text);
+  font-size: 12px;
+}
+.crucible-studio-timeline-editors-menu {
+  position: absolute;
+  inset-block-end: calc(100% + var(--studio-space-8));
+  inset-inline-end: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 160px;
+  padding: var(--studio-space-4);
+  border: 1px solid var(--studio-border);
+  border-radius: var(--studio-radius-control);
+  background: var(--studio-panel);
+  box-shadow: var(--studio-shadow);
+}
+.crucible-studio-timeline-editors-menu[hidden] { display: none; }
+.crucible-studio .crucible-studio-timeline-editors-menu button { justify-content: flex-start; border: 0; background: transparent; color: var(--studio-text); font-size: 12px; text-align: start; }
+.crucible-studio .crucible-studio-timeline-editors-menu button:hover { background: color-mix(in srgb, var(--studio-text) 10%, transparent); }
+/* Folded into the Settings popover, the menu lies open in the popover instead of floating. */
+.crucible-studio-timeline-dock[data-narrow="true"] .crucible-studio-timeline-editors { order: 0; flex-direction: column; align-items: flex-start; }
+.crucible-studio-timeline-dock[data-narrow="true"] .crucible-studio-timeline-editors-toggle { display: none; }
+.crucible-studio-timeline-dock[data-narrow="true"] .crucible-studio-timeline-editors-menu { position: static; display: flex; flex-direction: row; padding: 0; border: 0; box-shadow: none; min-inline-size: 0; }
+.crucible-studio-timeline-dock[data-narrow="true"] .crucible-studio-timeline-editors-menu[hidden] { display: flex; }
 .crucible-studio-timeline-settings-toggle .crucible-studio-icon { inline-size: 14px; block-size: 14px; }
 .crucible-studio-timeline-settings-toggle[aria-expanded="true"] { color: var(--studio-accent); }
-.crucible-studio .crucible-studio-timeline-header > button.crucible-studio-timeline-toggle {
-  order: 2;
+.crucible-studio .crucible-studio-timeline-header button.crucible-studio-timeline-toggle {
   border: 1px solid var(--studio-border);
-  background: var(--studio-surface);
+  background: transparent;
   color: var(--studio-text);
+  font-size: 12px;
+  font-weight: 500;
 }
-.crucible-studio .crucible-studio-timeline-header > button.crucible-studio-timeline-toggle[aria-expanded="true"] { color: var(--studio-accent); }
+.crucible-studio .crucible-studio-timeline-header > button.crucible-studio-timeline-toggle { order: 2; }
+.crucible-studio .crucible-studio-timeline-header button.crucible-studio-timeline-toggle[aria-expanded="true"] { color: var(--studio-accent); background: transparent; }
 @container (max-width: 900px) {
   .crucible-studio-timeline-seconds { display: none; }
   .crucible-studio-timeline-header { gap: var(--studio-space-8) var(--studio-space-12); }
@@ -123,11 +186,13 @@ registerStudioStyle(`
 .crucible-studio-timeline-header .crucible-studio-timeline-controls {
   order: 3;
   position: absolute;
-  inset-block-start: 100%;
-  inset-inline-end: var(--studio-space-12);
+  inset-block-end: calc(100% + var(--studio-space-4));
+  inset-inline-end: var(--studio-settings-offset, var(--studio-space-12));
   z-index: 9;
   display: none;
   flex-wrap: wrap;
+  box-sizing: border-box;
+  inline-size: max-content;
   max-inline-size: calc(100% - 2 * var(--studio-space-12));
   gap: var(--studio-space-8) var(--studio-space-16);
   padding: var(--studio-space-12);
@@ -144,6 +209,7 @@ registerStudioStyle(`
     order: 1;
     position: static;
     display: flex;
+    inline-size: auto;
     flex-wrap: nowrap;
     margin-inline-start: auto;
     padding: 0;
@@ -161,10 +227,19 @@ registerStudioStyle(`
   background: var(--studio-surface);
   color: var(--studio-text);
 }
+.crucible-studio-timeline-header .crucible-studio-timeline-controls .crucible-studio-timeline-group { flex-wrap: wrap; white-space: normal; }
+.crucible-studio-timeline-header .crucible-studio-timeline-controls select {
+  appearance: none;
+  padding-inline: var(--studio-space-8) 24px;
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position: calc(100% - 14px) 55%, calc(100% - 9px) 55%;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+}
 .crucible-studio-timeline-fit {
   min-block-size: 24px;
   padding: 0 var(--studio-space-8);
-  font-size: 11.5px;
+  font-size: 12px;
   cursor: pointer;
 }
 .crucible-studio-timeline-fit:disabled { opacity: 0.4; cursor: default; }
@@ -197,8 +272,8 @@ registerStudioStyle(`
   justify-content: space-between;
   padding-inline: var(--studio-space-12);
   background: var(--studio-panel);
-  font-size: 11.5px;
-  color: var(--studio-muted);
+  font-size: 12px;
+  color: color-mix(in srgb, var(--studio-text) 78%, var(--studio-panel));
 }
 .crucible-studio-ruler {
   position: relative;
@@ -227,11 +302,42 @@ registerStudioStyle(`
   margin-inline-start: var(--studio-space-12);
   margin-block-end: 2px;
   font-family: var(--studio-font-mono);
-  font-size: 11px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-  color: var(--studio-muted);
+  color: color-mix(in srgb, var(--studio-text) 78%, var(--studio-panel));
 }
+/* The last label lies left of its tick so the ruler's end does not clip it. */
+.crucible-studio-tick-label-last { inset-inline-start: auto; inset-inline-end: 0; margin-inline: 0 var(--studio-space-4); }
+.crucible-studio .crucible-studio-ruler-edge {
+  position: sticky;
+  inset-block-start: 0;
+  display: block;
+  inline-size: 20px;
+  min-inline-size: 0;
+  block-size: 100%;
+  min-block-size: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: var(--studio-panel);
+  color: var(--studio-accent);
+  cursor: pointer;
+  z-index: 4;
+}
+.crucible-studio-ruler-edge[hidden] { display: none; }
+.crucible-studio-ruler-edge::before {
+  content: "";
+  display: block;
+  inline-size: 8px;
+  block-size: 12px;
+  margin: auto;
+  background: currentColor;
+}
+.crucible-studio-ruler-edge-start { inset-inline-start: var(--studio-timeline-name-width); float: inline-start; }
+.crucible-studio-ruler-edge-start::before { clip-path: polygon(100% 0, 0 50%, 100% 100%); }
+.crucible-studio-ruler-edge-end { inset-inline-end: 0; float: inline-end; }
+.crucible-studio-ruler-edge-end::before { clip-path: polygon(0 0, 100% 50%, 0 100%); }
 .crucible-studio-playhead {
   position: absolute;
   inset-block: 0;
@@ -258,15 +364,23 @@ registerStudioStyle(`
   pointer-events: auto;
   touch-action: none;
 }
+/* The quiet prompt is centred in the part of the lanes that is in view. */
 .crucible-studio-timeline-empty {
   position: sticky;
   inset-inline-start: var(--studio-timeline-name-width);
-  inline-size: max-content;
-  max-inline-size: calc(100% - var(--studio-timeline-name-width));
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  inline-size: var(--studio-timeline-view-width, 60%);
+  min-block-size: 120px;
   margin: 0 0 0 var(--studio-timeline-name-width);
   padding: var(--studio-space-16);
-  font-size: 12.5px;
-  color: var(--studio-muted);
+  font-size: 13px;
+  text-align: center;
+  color: color-mix(in srgb, var(--studio-text) 70%, var(--studio-panel));
+  pointer-events: none;
 }
 .crucible-studio-timeline-empty[hidden] { display: none; }
 .crucible-studio-timeline-dock .crucible-studio-keyeditor { flex: none; padding: 0 var(--studio-space-12) var(--studio-space-8); }
