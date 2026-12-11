@@ -102,3 +102,29 @@ test('render:false on a parent keeps the children where they are', () => {
   const plain = recipeOf([box('a', 0, 0, 0)]);
   assert.equal(recipeForFinalRender(plain), plain, 'a recipe with no such part is the same object');
 });
+
+const refusals = {
+  'a relation that points at it': () => [box('a', 0, 0, 0, FLAG), { ...box('b', 1, 0, 0), relations: [{ kind: 'attach', to: 'a', side: '+x' }] }],
+  'its own relations': () => [box('a', 0, 0, 0, { ...FLAG, relations: [{ kind: 'attach', to: 'b', side: '+x' }] }), box('b', 2, 0, 0)],
+};
+for (const [name, build] of Object.entries(refusals)) {
+  test(`a render job refuses a flagged part with ${name}, and says which node and what to do`, () => {
+    assert.throws(() => recipeForFinalRender(recipeOf(build())), /Node "a" has render: false.*Remove that reference, or hide the node with visible: false/);
+  });
+}
+
+test('physics bodies, particle emitters and surfaces and area lights on a flagged part are refused up front', () => {
+  const extras = [{ physics: { bodies: [{ node: 'a' }] } }, { particles: { systems: [{ node: 'a' }] } }, { particles: { systems: [{ surface: 'a' }] } },
+    { environment: { areaLights: [{ parent: 'a', face: '+z' }] } }];
+  for (const extra of extras) assert.throws(() => recipeForFinalRender(recipeOf([box('a', 0, 0, 0, FLAG)], extra)), /Node "a" has render: false/);
+});
+
+test('a motion track, a child and a point light parented to a flagged part still work in a render job', { timeout: 300000 }, async () => {
+  const nodes = flag => [FLOOR, box('mover', -1, 0.5, 0, flag), box('rider', 0, 1.2, 0, { parent: 'mover', scale: [0.4, 0.4, 0.4] })];
+  const extra = { camera, motion: { duration: 1, tracks: [{ kind: 'node', id: 'mover', property: 'translation', keyframes: [{ time: 0, value: [-1, 0.5, 0] }, { time: 1, value: [1, 0.5, 0] }] }] },
+    environment: { lightDirection: [1, 1.2, 0.4], pointLights: [{ parent: 'mover', position: [0, 1, 0], intensity: 3 }] } };
+  const flagged = await renderOf(recipeOf(nodes(FLAG), extra));
+  const shown = await renderOf(recipeOf(nodes({}), extra));
+  assert.ok(Object.keys(flagged).length >= 2, 'the job completed and wrote its pictures');
+  assert.ok(differingBytes(flagged['render-depth.png'], shown['render-depth.png']) > 0, 'the flagged part is not drawn');
+});

@@ -22,10 +22,33 @@ function withoutSurfaceTracks(motion, skippedIds) {
   return tracks.length === motion.tracks.length ? motion : { ...motion, tracks };
 }
 
+// Where a skipped node's ID may appear without needing its geometry: its own definition, as a parent, on a motion track, or in a
+// collection. Anything else (a relation, a physics body, a particle emitter or surface, a light face) reads the real mesh.
+const HARMLESS_PATHS = [/^nodes\.\d+\.(id|parent)$/, /^motion\.tracks\.\d+\.id$/, /^collections\./, /^camera\.parent$/, /^environment\.(pointLights|spotLights)\.\d+\.parent$/];
+
+function referencesTo(value, skippedIds, path = '', found = []) {
+  if (typeof value === 'string') {
+    if (skippedIds.has(value) && !HARMLESS_PATHS.some(pattern => pattern.test(path))) found.push({ id: value, path });
+  } else if (value && typeof value === 'object') {
+    for (const [key, inner] of Object.entries(value)) referencesTo(inner, skippedIds, path ? `${path}.${key}` : key, found);
+  }
+  return found;
+}
+
+function refuseReferencedNodes(recipe, skippedNodes) {
+  const skippedIds = new Set(skippedNodes.map(node => node.id));
+  const own = skippedNodes.filter(node => node.relations).map(node => ({ id: node.id, path: `nodes.${node.id}.relations` }));
+  const others = referencesTo({ ...recipe, nodes: recipe.nodes.map(node => (skippedIds.has(node.id) ? { id: node.id } : node)) }, skippedIds);
+  const [first] = [...own, ...others];
+  if (!first) return;
+  throw new RangeError(`Node "${first.id}" has render: false, and ${first.path} still needs its mesh, so the final render cannot leave it out. Remove that reference, or hide the node with visible: false, or set render back to true, then submit again.`);
+}
+
 /** The recipe to build for a final render: the same object when no node has render false. */
 export function recipeForFinalRender(recipe) {
   const nodes = recipe?.nodes;
   if (!Array.isArray(nodes) || !nodes.some(isSkippedInRender)) return recipe;
+  refuseReferencedNodes(recipe, nodes.filter(isSkippedInRender));
   const skippedIds = new Set(nodes.filter(isSkippedInRender).map(node => node.id));
   const result = { ...recipe, nodes: nodes.map(node => (skippedIds.has(node.id) ? emptyNode(node) : node)) };
   if (recipe.motion) result.motion = withoutSurfaceTracks(recipe.motion, skippedIds);

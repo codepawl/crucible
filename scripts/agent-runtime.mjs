@@ -2041,6 +2041,8 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
         const snapshot = withSnapshotSkyColors(await invoke('snapshot', { sessionId, expectedRevision }));
         phase = 'rendering';
         try {
+          // A part with render false that something else needs is refused here, before the job exists.
+          recipeForFinalRender(snapshot.recipe);
           // The estimate is made before the job exists, because the job suspends the scene and starts at once.
           const size = sceneSizeFrom(await invoke('inspect', { sessionId, limit: Math.max(1, snapshot.recipe.nodes?.length ?? 1) }), snapshot.recipe,
             await placedAssetFootprint(snapshot.recipe));
