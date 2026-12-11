@@ -153,6 +153,12 @@ function create(documentReference, tag, properties = {}, ...children) {
 
 /** The row of the sculpt bar for the Detail tool: the tool chip, its size field and the collapse switch. */
 export function createDetailControls({ documentReference, sculptMode, detailTool, onUpdate = () => {} }) {
+  if (!documentReference.querySelector?.('style[data-sculpt-detail-style]')) {
+    const style = documentReference.createElement('style');
+    style.dataset.sculptDetailStyle = 'true';
+    style.textContent = '[data-sculpt-detail-row] .crucible-studio-sculpt-field span { white-space: nowrap; }';
+    (documentReference.head ?? documentReference.documentElement)?.append(style);
+  }
   const toggle = create(documentReference, 'button', {
     className: 'crucible-studio-sculpt-chip',
     textContent: 'Detail',

@@ -172,6 +172,8 @@ A `detail` entry makes a mesh finer near a spot and, if you ask, coarser again w
 | `size` | The edge length you want, above 0. An edge longer than 4/3 of it splits at its midpoint; with `collapse`, an edge shorter than 4/5 of it collapses. |
 | `collapse` | `true` also collapses short edges (default `false`, which only splits). |
 
+In Studio, the **Detail** chip in the sculpt bar turns a click or a drag on the model into these entries, centred where you point with the current brush size. **Detail size** is the edge length to aim for (it starts at half the mean edge length of the mesh, between 0.005 and 2) and **Collapse short edges** adds `collapse: true`. A drag writes one entry about every three quarters of the brush size, up to 24, and the mesh changes when you let go. A click or a drag is one undo step and one `sculpt` edit, the same one an agent would write. If an entry hits a cap, Studio shows the message and the mesh and the undo history stay as they were. On a mesh of about 36,000 triangles one click takes about 200 to 300 ms, most of it in rebuilding the mesh.
+
 Library code calls `dynamicDetailMesh(mesh, entry)` from `src/sculpt-detail.js`; it returns the new mesh and the counts `splitEdges`, `collapsedEdges`, `refusedCollapses` and `limited`.
 
 What stays safe:
