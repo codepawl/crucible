@@ -5274,10 +5274,9 @@ export function createStudio(container, {
     sculptModeLoad ??= import('./studio-sculpt-mode.js').then(({ createSculptMode, createSculptBar }) => {
       sculptMode = createSculptMode({ controller, announce, getRenderer: () => renderer });
       sculptBar = createSculptBar({
-        documentReference,
-        sculptMode,
-        onLeave: leaveSculptMode,
-        onUpdate: () => requestFrame(),
+        documentReference, sculptMode, onLeave: leaveSculptMode, onUpdate: () => requestFrame(),
+        panelHost: nodePanelBody, groups: propertyGroups, createIcon,
+        panelTab: { current: () => controller.activeTab, select: tab => selectInspectorTab(tab) },
       });
       viewportElement.append(sculptBar.element);
       return sculptMode;

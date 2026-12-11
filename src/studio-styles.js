@@ -1628,65 +1628,6 @@ export const STUDIO_CSS = `
   background: var(--studio-text);
   color: var(--studio-panel);
 }
-.crucible-studio-sculpt-bar {
-  position: absolute;
-  inset-inline-start: 50%;
-  inset-block-end: var(--studio-space-16);
-  transform: translateX(-50%);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--studio-space-8);
-  max-inline-size: calc(100% - 48px);
-  padding: var(--studio-space-8) var(--studio-space-12);
-  z-index: 6;
-}
-.crucible-studio-sculpt-bar[hidden] { display: none; }
-.crucible-studio-sculpt-group,
-.crucible-studio-sculpt-controls {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: var(--studio-space-4);
-}
-.crucible-studio-sculpt-controls {
-  gap: var(--studio-space-12);
-}
-.crucible-studio-sculpt-chip {
-  border: 1px solid transparent;
-  border-radius: var(--studio-radius-control);
-  background: transparent;
-  color: var(--studio-text);
-  font-family: var(--studio-font);
-  font-size: 12px;
-  line-height: 1.2;
-  padding: var(--studio-space-4) var(--studio-space-8);
-  cursor: pointer;
-}
-.crucible-studio-sculpt-chip:hover,
-.crucible-studio-sculpt-chip:focus-visible {
-  background: color-mix(in srgb, var(--studio-text) 8%, transparent);
-}
-.crucible-studio-sculpt-chip[data-sculpt-done="true"] {
-  background: color-mix(in srgb, var(--studio-text) 10%, transparent);
-}
-.crucible-studio-sculpt-chip[aria-pressed="true"] {
-  border-color: transparent;
-  background: color-mix(in srgb, var(--studio-accent) 24%, transparent);
-  color: var(--studio-accent);
-}
-.crucible-studio-sculpt-field {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--studio-space-4);
-  font-size: 12px;
-  color: var(--studio-muted);
-}
-.crucible-studio-sculpt-slider {
-  inline-size: 72px;
-  accent-color: var(--studio-accent);
-}
 .crucible-studio-sculpt-cursor {
   fill: none;
   stroke: var(--studio-trace);
