@@ -590,6 +590,44 @@ export function createPropertyKeyActions(host) {
       const tracks = removeChannelKey(tracksOf(recipe), normalized, host.validatedKeyTime(time, 'time'));
       return host.commitNodeTracks(recipe, tracks, recipe.motion?.duration, targetNodeId(normalized));
     },
+    /**
+     * Retimes several keys as one undo step: `moves` is `[{ target, time, toTime }]` with the target as `{ kind, id, property }`.
+     * Moves are applied in the order given, so the caller sends the keys that lead the drag first; a key already at a target time is replaced.
+     */
+    moveChannelKeyframes(moves) {
+      if (!Array.isArray(moves) || moves.length === 0) {
+        throw new RangeError('Pass at least one move such as [{ target: { kind: "node", id: "hero", property: "translation" }, time: 1, toTime: 1.5 }].');
+      }
+      const recipe = host.recipe();
+      let tracks = tracksOf(recipe);
+      let duration = recipe.motion?.duration ?? DEFAULT_DURATION_SECONDS;
+      for (const move of moves) {
+        const normalized = normalizeChannelTarget(move.target);
+        if (normalized.kind === 'node') {
+          host.requireNode(recipe, normalized.id);
+        }
+        const toTime = host.validatedKeyTime(move.toTime, 'toTime');
+        tracks = editChannelKey(tracks, normalized, host.validatedKeyTime(move.time, 'time'), { time: toTime });
+        duration = Math.max(duration, toTime);
+      }
+      return host.commitNodeTracks(recipe, tracks, duration, targetNodeId(normalizeChannelTarget(moves[0].target)));
+    },
+    /** Deletes several keys as one undo step: `keys` is `[{ target, time }]`; a track left empty is removed. */
+    deleteChannelKeyframes(keys) {
+      if (!Array.isArray(keys) || keys.length === 0) {
+        throw new RangeError('Pass at least one key such as [{ target: { kind: "node", id: "hero", property: "translation" }, time: 1 }].');
+      }
+      const recipe = host.recipe();
+      let tracks = tracksOf(recipe);
+      for (const key of keys) {
+        const normalized = normalizeChannelTarget(key.target);
+        if (normalized.kind === 'node') {
+          host.requireNode(recipe, normalized.id);
+        }
+        tracks = removeChannelKey(tracks, normalized, host.validatedKeyTime(key.time, 'time'));
+      }
+      return host.commitNodeTracks(recipe, tracks, recipe.motion?.duration, targetNodeId(normalizeChannelTarget(keys[0].target)));
+    },
     /** Changes the interpolation mode (`LINEAR`, `STEP`, `SMOOTH`, `CUBICSPLINE`) of a track as one undo step. */
     setTrackInterpolationMode(target, interpolation) {
       const recipe = host.recipe();
