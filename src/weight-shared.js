@@ -179,15 +179,20 @@ export function boundedList(vertices) {
   return { count: vertices.length, vertices: vertices.slice(0, MAX_LISTED_VERTICES) };
 }
 
-/** A new mesh with the columns written as groups; the input mesh and its arrays are untouched. */
-export function meshWithColumns(mesh, columns) {
-  const point = { ...mesh.attributes.point };
-  for (const [name, data] of columns) point[GROUP_PREFIX + name] = { data, size: 1 };
+/** A new mesh with these point attributes; the input mesh and its arrays are untouched. */
+export function meshWithPoint(mesh, point) {
   return createMeshData({
     positions: mesh.positions, faceOffsets: mesh.faceOffsets, cornerVertices: mesh.cornerVertices,
     edgeVertices: mesh.edgeVertices, cornerEdges: mesh.cornerEdges,
     attributes: { ...mesh.attributes, point },
   });
+}
+
+/** A new mesh with the columns written as groups. */
+export function meshWithColumns(mesh, columns) {
+  const point = { ...mesh.attributes.point };
+  for (const [name, data] of columns) point[GROUP_PREFIX + name] = { data, size: 1 };
+  return meshWithPoint(mesh, point);
 }
 
 export function checkNewGroupRoom(tool, mesh, columns) {

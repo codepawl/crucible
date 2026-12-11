@@ -3,10 +3,11 @@ import {
   MAX_ITERATIONS, MAX_WORK, groupColumns, pointNeighbours, pointValues, readBoundedNumber, readGroups, readSelection,
   requireMesh, requireOptions, selectedPoints, describeValue, toolError, weldVertices, writeToMembers,
 } from './weight-shared.js';
-import { finishWithNormalize, prepareAutoNormalize } from './weight-normalize.js';
+import { finishWithNormalize, prepareAutoNormalize, withoutLocked } from './weight-normalize.js';
 
 export { mirrorWeights } from './weight-mirror.js';
 export { normalizeWeights } from './weight-normalize.js';
+export { deleteWeightGroups, renameWeightGroup } from './weight-groups.js';
 export { cleanWeights, limitWeights, sampleWeights, smearWeights, transferWeights } from './weight-edits.js';
 
 // Clean-up tools for skin weights (#3875). Each takes a mesh whose vertex groups are the weights and returns
@@ -27,8 +28,9 @@ export { cleanWeights, limitWeights, sampleWeights, smearWeights, transferWeight
 export function blurWeights(mesh, options = {}) {
   const tool = 'blurWeights';
   requireMesh(tool, mesh);
-  requireOptions(tool, options, ['group', 'groups', 'iterations', 'strength', 'selection', 'autoNormalize']);
-  const names = readGroups(tool, mesh, options, { required: true });
+  requireOptions(tool, options, ['group', 'groups', 'iterations', 'strength', 'selection', 'lockedGroups', 'autoNormalize']);
+  const lock = withoutLocked(tool, mesh, options.lockedGroups, readGroups(tool, mesh, options, { required: true }));
+  const names = lock.names;
   const iterations = readBoundedNumber(tool, 'iterations', options.iterations, { minimum: 1, maximum: MAX_ITERATIONS, integer: true, fallback: 1 });
   const strength = readBoundedNumber(tool, 'strength', options.strength, { minimum: 0, maximum: 1, fallback: 1 });
   const flags = readSelection(tool, mesh, options.selection);
@@ -49,7 +51,7 @@ export function blurWeights(mesh, options = {}) {
     writeToMembers(welded, current, column);
     after.set(name, column);
   }
-  return finishWithNormalize(tool, mesh, before, after, { iterations }, flags, auto);
+  return finishWithNormalize(tool, mesh, before, after, { iterations }, flags, auto, lock.locked);
 }
 
 function diffuse(rows, selected, current, step) {
@@ -67,8 +69,9 @@ function diffuse(rows, selected, current, step) {
 export function averageWeights(mesh, options = {}) {
   const tool = 'averageWeights';
   requireMesh(tool, mesh);
-  requireOptions(tool, options, ['group', 'groups', 'selection', 'autoNormalize']);
-  const names = readGroups(tool, mesh, options, { required: true });
+  requireOptions(tool, options, ['group', 'groups', 'selection', 'lockedGroups', 'autoNormalize']);
+  const lock = withoutLocked(tool, mesh, options.lockedGroups, readGroups(tool, mesh, options, { required: true }));
+  const names = lock.names;
   const flags = readSelection(tool, mesh, options.selection);
   const auto = prepareAutoNormalize(tool, mesh, options.autoNormalize, names);
   const welded = weldVertices(mesh);
@@ -90,7 +93,7 @@ export function averageWeights(mesh, options = {}) {
     writeToMembers(welded, values, column);
     after.set(name, column);
   }
-  return finishWithNormalize(tool, mesh, before, after, {}, flags, auto);
+  return finishWithNormalize(tool, mesh, before, after, {}, flags, auto, lock.locked);
 }
 
 const FALLOFFS = Object.freeze(['linear', 'smooth']);
@@ -110,8 +113,10 @@ function readPoint(tool, name, value) {
 export function gradientWeights(mesh, options = {}) {
   const tool = 'gradientWeights';
   requireMesh(tool, mesh);
-  requireOptions(tool, options, ['group', 'from', 'to', 'fromValue', 'toValue', 'falloff', 'selection', 'autoNormalize']);
+  requireOptions(tool, options, ['group', 'from', 'to', 'fromValue', 'toValue', 'falloff', 'selection', 'lockedGroups', 'autoNormalize']);
   if (typeof options.group !== 'string' || options.group === '') throw toolError(tool, 'group must be the name of the group to write, such as "spine".');
+  const locked = withoutLocked(tool, mesh, options.lockedGroups, []).locked;
+  if (locked.includes(options.group)) throw toolError(tool, `group ${options.group} is in lockedGroups, so the gradient could not write it. Unlock it or name another group.`);
   const from = readPoint(tool, 'from', options.from);
   const to = readPoint(tool, 'to', options.to);
   const fromValue = readBoundedNumber(tool, 'fromValue', options.fromValue, { minimum: 0, maximum: 1, fallback: 1 });
@@ -135,5 +140,5 @@ export function gradientWeights(mesh, options = {}) {
     column[vertex] = fromValue + (toValue - fromValue) * eased;
   }
   const before = new Map([[options.group, original]]);
-  return finishWithNormalize(tool, mesh, before, new Map([[options.group, column]]), {}, flags, auto, [options.group]);
+  return finishWithNormalize(tool, mesh, before, new Map([[options.group, column]]), {}, flags, auto, [options.group, ...locked]);
 }

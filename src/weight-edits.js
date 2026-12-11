@@ -3,7 +3,7 @@ import {
   MAX_WORK, describeValue, groupColumns, pointValues, readBoundedNumber, readGroups, readSelection, requireMesh,
   requireOptions, selectedPoints, toolError, weldVertices, writeToMembers,
 } from './weight-shared.js';
-import { finishWithNormalize, normalizeWeights, prepareAutoNormalize } from './weight-normalize.js';
+import { finishWithNormalize, normalizeWeights, prepareAutoNormalize, withoutLocked } from './weight-normalize.js';
 
 // Group clean-up and brush tools for skin weights (#3752): cleanWeights, limitWeights, transferWeights, sampleWeights and
 // smearWeights. They follow blurWeights: a mesh in, { mesh, weights, summary } out, the input never changed, same input
@@ -39,13 +39,15 @@ function readVector(tool, name, value) {
 export function cleanWeights(mesh, options = {}) {
   const tool = 'cleanWeights';
   requireMesh(tool, mesh);
-  requireOptions(tool, options, ['group', 'groups', 'allGroups', 'threshold', 'selection', 'autoNormalize']);
+  requireOptions(tool, options, ['group', 'groups', 'allGroups', 'threshold', 'selection', 'lockedGroups', 'autoNormalize']);
   if (options.allGroups !== undefined && typeof options.allGroups !== 'boolean') throw toolError(tool, `allGroups must be true or false; got ${describeValue(options.allGroups)}.`);
   if (options.allGroups && (options.group !== undefined || options.groups !== undefined)) throw toolError(tool, 'pass allGroups: true or group/groups, not both.');
-  const names = options.allGroups
+  const requested = options.allGroups
     ? readGroups(tool, mesh, {}, { required: true, fallbackAll: true })
     : readGroups(tool, mesh, options, { required: true });
-  if (names.length === 0) throw toolError(tool, 'the mesh has no vertex groups to clean.');
+  if (requested.length === 0) throw toolError(tool, 'the mesh has no vertex groups to clean.');
+  const lock = withoutLocked(tool, mesh, options.lockedGroups, requested);
+  const names = lock.names;
   const threshold = readBoundedNumber(tool, 'threshold', options.threshold, { minimum: 0, maximum: 1, fallback: 0.01 });
   const flags = readSelection(tool, mesh, options.selection);
   const auto = prepareAutoNormalize(tool, mesh, options.autoNormalize, names);
@@ -59,7 +61,7 @@ export function cleanWeights(mesh, options = {}) {
     after.set(name, column);
   }
   const emptied = countEmptied(names, before, after, flags);
-  return finishWithNormalize(tool, mesh, before, after, { threshold, emptied }, flags, auto);
+  return finishWithNormalize(tool, mesh, before, after, { threshold, emptied }, flags, auto, lock.locked);
 }
 
 /** Selected vertices that held weight in the cleaned groups before and hold none after. */
@@ -96,10 +98,11 @@ export function limitWeights(mesh, options = {}) {
 export function transferWeights(mesh, options = {}) {
   const tool = 'transferWeights';
   requireMesh(tool, mesh);
-  requireOptions(tool, options, ['source', 'group', 'groups', 'maxDistance', 'selection', 'autoNormalize']);
+  requireOptions(tool, options, ['source', 'group', 'groups', 'maxDistance', 'selection', 'lockedGroups', 'autoNormalize']);
   requireMesh(tool, options.source ?? null);
   const source = options.source;
-  const names = readGroups(tool, source, options, { required: true });
+  const lock = withoutLocked(tool, mesh, options.lockedGroups, readGroups(tool, source, options, { required: true }));
+  const names = lock.names;
   const maxDistance = options.maxDistance === undefined
     ? Infinity
     : readBoundedNumber(tool, 'maxDistance', options.maxDistance, { minimum: 0, maximum: 1e9 });
@@ -121,7 +124,7 @@ export function transferWeights(mesh, options = {}) {
     }
     for (const name of names) after.get(name)[vertex] = vertexGroupWeights(source, name)[nearest.vertex];
   }
-  return finishWithNormalize(tool, mesh, before, after, { skipped }, flags, auto);
+  return finishWithNormalize(tool, mesh, before, after, { skipped }, flags, auto, lock.locked);
 }
 
 function nearestVertex(mesh, x, y, z) {
@@ -206,8 +209,9 @@ function strokeSteps(tool, stroke, radius) {
 export function smearWeights(mesh, options = {}) {
   const tool = 'smearWeights';
   requireMesh(tool, mesh);
-  requireOptions(tool, options, ['group', 'groups', 'stroke', 'radius', 'strength', 'selection', 'autoNormalize']);
-  const names = readGroups(tool, mesh, options, { required: true });
+  requireOptions(tool, options, ['group', 'groups', 'stroke', 'radius', 'strength', 'selection', 'lockedGroups', 'autoNormalize']);
+  const lock = withoutLocked(tool, mesh, options.lockedGroups, readGroups(tool, mesh, options, { required: true }));
+  const names = lock.names;
   const stroke = readStroke(tool, options.stroke);
   if (!Number.isFinite(options.radius) || options.radius <= 0) throw toolError(tool, `radius must be a number above 0 in object units; got ${describeValue(options.radius)}.`);
   const radius = options.radius;
@@ -231,7 +235,7 @@ export function smearWeights(mesh, options = {}) {
     writeToMembers(welded, values, column);
     after.set(name, column);
   }
-  return finishWithNormalize(tool, mesh, before, after, { steps: steps.length }, flags, auto);
+  return finishWithNormalize(tool, mesh, before, after, { steps: steps.length }, flags, auto, lock.locked);
 }
 
 function smearStep(tool, positions, selected, values, step, radius, strength, budget) {

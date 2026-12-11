@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createMeshData, GROUP_PREFIX, vertexGroupNames, vertexGroupWeights } from '../src/mesh-data.js';
 import {
-  averageWeights, blurWeights, cleanWeights, gradientWeights, limitWeights, mirrorWeights, normalizeWeights, sampleWeights, smearWeights, transferWeights,
+  averageWeights, blurWeights, cleanWeights, deleteWeightGroups, gradientWeights, limitWeights, mirrorWeights, normalizeWeights, renameWeightGroup, sampleWeights, smearWeights, transferWeights,
 } from '../src/weight-tools.js';
 import { mirrorBoneName } from '../src/mirror-names.js';
 
@@ -598,4 +598,147 @@ test('smear rejects a bad stroke, radius or size', () => {
   assert.throws(() => smearWeights(mesh, { group: 'skin', stroke: [[0, 0, 0], [0, 0, 0]], radius: 1 }), /no length/);
   assert.throws(() => smearWeights(mesh, { group: 'skin', stroke: [[0, 0, 0], [500, 0, 0]], radius: 1 }), /at most 256/);
   assert.throws(() => smearWeights(mesh, { group: 'skin', stroke: [[0, 0, 0], [1, 0, 0]], radius: 1, strength: 2 }), /strength must be a number from 0 to 1/);
+});
+
+// Group management (#3752): rename, delete and lock.
+const ROOT = [0.4, 0.4, 0.8, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+const ARM = [0.3, 0.1, 0.5, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+const LEG = [0.1, 0.1, 0.5, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+const PIN = [0, 0, 0.6, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+
+function managedMesh() {
+  return torus(4, 3, { root: () => ROOT, arm: () => ARM, leg: () => LEG, pin: () => PIN });
+}
+
+function column(mesh, name) {
+  return Array.from(vertexGroupWeights(mesh, name));
+}
+
+test('rename keeps the values and the place of the group and leaves the input alone', () => {
+  const mesh = managedMesh();
+  const result = renameWeightGroup(mesh, { from: 'arm', to: 'shoulder' });
+  assert.deepEqual(vertexGroupNames(result.mesh), ['root', 'shoulder', 'leg', 'pin']);
+  assert.deepEqual(column(result.mesh, 'shoulder'), column(mesh, 'arm'));
+  assert.deepEqual(Array.from(result.weights.shoulder), Array.from(Float32Array.from(ARM)));
+  assert.deepEqual(vertexGroupNames(mesh), ['root', 'arm', 'leg', 'pin']);
+  assert.notEqual(vertexGroupWeights(result.mesh, 'shoulder'), vertexGroupWeights(mesh, 'arm'));
+  assert.deepEqual(result.summary, { changedVertices: 0, maxChange: 0, renamed: { from: 'arm', to: 'shoulder' } });
+  assert.deepEqual(column(result.mesh, 'leg'), column(mesh, 'leg'));
+});
+
+test('rename refuses an unknown source, a taken or equal target and bad input', () => {
+  const mesh = managedMesh();
+  assert.throws(() => renameWeightGroup(mesh, { from: 'nope', to: 'x' }), /unknown vertex group nope. Known groups: root, arm, leg, pin/);
+  assert.throws(() => renameWeightGroup(mesh, { from: 'arm', to: 'leg' }), /a vertex group named leg already exists/);
+  assert.throws(() => renameWeightGroup(mesh, { from: 'arm', to: 'arm' }), /same name as from/);
+  assert.throws(() => renameWeightGroup(mesh, { from: 'arm' }), /to must be a group name/);
+  assert.throws(() => renameWeightGroup(mesh, { from: '', to: 'x' }), /from must be a group name/);
+  assert.throws(() => renameWeightGroup(mesh, { from: 'arm', to: 'x', extra: 1 }), /unknown option extra/);
+  assert.throws(() => renameWeightGroup({}, { from: 'arm', to: 'x' }), /pass a mesh made by createMeshData/);
+});
+
+test('delete removes the groups and keeps every other value and the order', () => {
+  const mesh = managedMesh();
+  const result = deleteWeightGroups(mesh, { groups: ['leg', 'arm'] });
+  assert.deepEqual(vertexGroupNames(result.mesh), ['root', 'pin']);
+  assert.deepEqual(column(result.mesh, 'root'), column(mesh, 'root'));
+  assert.deepEqual(column(result.mesh, 'pin'), column(mesh, 'pin'));
+  assert.deepEqual(result.weights, {});
+  assert.deepEqual(result.summary, { changedVertices: 0, maxChange: 0, deleted: ['leg', 'arm'] });
+  assert.deepEqual(vertexGroupNames(mesh), ['root', 'arm', 'leg', 'pin']);
+});
+
+test('delete with renormalize rescales what stays, around locked groups', () => {
+  const mesh = managedMesh();
+  const plain = deleteWeightGroups(mesh, { groups: ['arm'], renormalize: { groups: ['root', 'leg'] } });
+  assert.ok(Math.abs(plain.weights.root[0] - 0.8) < 1e-6);
+  assert.ok(Math.abs(plain.weights.leg[0] - 0.2) < 1e-6);
+  assert.ok(Math.abs(plain.weights.root[2] - 0.8 / 1.3) < 1e-6);
+  assert.equal(plain.summary.changedVertices, 3);
+  assert.deepEqual(plain.summary.deleted, ['arm']);
+  const locked = deleteWeightGroups(mesh, { groups: ['arm'], renormalize: { groups: ['root', 'leg'], lockedGroups: ['root'] } });
+  assert.equal(locked.weights.root[0], Math.fround(0.4));
+  assert.ok(Math.abs(locked.weights.leg[0] - 0.6) < 1e-6);
+  assert.ok(Math.abs(locked.weights.leg[2] - 0.2) < 1e-6);
+  assert.deepEqual(column(locked.mesh, 'root'), column(mesh, 'root'));
+});
+
+test('delete with locked groups that already sum past 1 leaves that vertex as it was and reports it', () => {
+  const mesh = managedMesh();
+  const result = deleteWeightGroups(mesh, { groups: ['arm'], renormalize: { groups: ['root', 'leg', 'pin'], lockedGroups: ['root', 'pin'] } });
+  assert.deepEqual(result.summary.problems.lockedOverflow.vertices, [2]);
+  assert.equal(result.weights.leg[2], Math.fround(0.5));
+  assert.ok(Math.abs(result.weights.leg[0] - 0.6) < 1e-6);
+});
+
+test('delete refuses unknown groups, a delete-and-keep clash, renormalize: true and bad input', () => {
+  const mesh = managedMesh();
+  assert.throws(() => deleteWeightGroups(mesh, {}), /pass group \(one name\) or groups/);
+  assert.throws(() => deleteWeightGroups(mesh, { groups: ['nope'] }), /unknown vertex group nope/);
+  assert.throws(() => deleteWeightGroups(mesh, { groups: ['arm', 'arm'] }), /twice/);
+  assert.throws(() => deleteWeightGroups(mesh, { groups: ['arm'], renormalize: true }), /renormalize: true cannot tell skin groups/);
+  assert.throws(() => deleteWeightGroups(mesh, { groups: ['arm'], renormalize: { groups: ['arm', 'leg'] } }), /lists arm, which this call deletes/);
+  assert.throws(() => deleteWeightGroups(mesh, { groups: ['arm'], renormalize: { groups: ['leg'], bogus: 1 } }), /unknown option bogus/);
+  assert.throws(() => deleteWeightGroups(mesh, { groups: ['arm'], renormalize: { lockedGroups: ['root'] } }), /pass groups/);
+  assert.throws(() => deleteWeightGroups(mesh, { groups: ['arm'], extra: 1 }), /unknown option extra/);
+});
+
+test('every edit tool leaves a locked group byte for byte and changes it when unlocked', () => {
+  const mesh = torus(4, 3, {
+    root: () => [0.5, 0.2, 0.1, 0.4, 0, 0.3, 0.5, 0.2, 0.1, 0.4, 0, 0.3],
+    a: () => [1, 0, 0, 0, 0, 0, 0.9, 0, 0, 0, 0, 0],
+  });
+  const stroke = [[2, 0, 0], [0, 0, 2]];
+  const source = torus(4, 3, { root: () => new Array(12).fill(0.7), a: () => new Array(12).fill(0.2) });
+  const runs = {
+    blurWeights: options => blurWeights(mesh, { groups: ['root', 'a'], iterations: 2, ...options }),
+    averageWeights: options => averageWeights(mesh, { groups: ['root', 'a'], ...options }),
+    cleanWeights: options => cleanWeights(mesh, { groups: ['root', 'a'], threshold: 0.35, ...options }),
+    smearWeights: options => smearWeights(mesh, { groups: ['root', 'a'], stroke, radius: 1.5, ...options }),
+    transferWeights: options => transferWeights(mesh, { source, groups: ['root', 'a'], ...options }),
+  };
+  for (const [name, run] of Object.entries(runs)) {
+    const open = run({});
+    assert.notDeepEqual(column(open.mesh, 'root'), column(mesh, 'root'), `${name} should change root when it is not locked`);
+    const held = run({ lockedGroups: ['root'] });
+    assert.deepEqual(column(held.mesh, 'root'), column(mesh, 'root'), `${name} changed a locked group`);
+    assert.equal(held.weights.root, undefined, `${name} reported a locked group as written`);
+    assert.deepEqual(Array.from(held.weights.a), Array.from(open.weights.a), `${name} must still edit the unlocked group the same way`);
+    assert.throws(() => run({ lockedGroups: ['root', 'a'] }), /every group named is in lockedGroups/);
+  }
+});
+
+test('gradient refuses to write a locked group and mirror skips one', () => {
+  const mesh = torus(8, 6, {
+    'arm.L': positions => Array.from({ length: 48 }, (_, vertex) => (positions[vertex * 3] > 0.01 ? 1 : 0)),
+    'arm.R': () => new Array(48).fill(0),
+  });
+  assert.throws(() => gradientWeights(mesh, { group: 'arm.L', from: [0, 0, 0], to: [1, 0, 0], lockedGroups: ['arm.L'] }), /group arm.L is in lockedGroups/);
+  const open = mirrorWeights(mesh, { direction: '+to-' });
+  assert.ok(column(open.mesh, 'arm.R').some(value => value > 0));
+  const held = mirrorWeights(mesh, { direction: '+to-', lockedGroups: ['arm.R'] });
+  assert.deepEqual(column(held.mesh, 'arm.R'), column(mesh, 'arm.R'));
+  assert.deepEqual(column(held.mesh, 'arm.L'), column(open.mesh, 'arm.L'));
+  assert.throws(() => mirrorWeights(mesh, { lockedGroups: ['zzz'] }), /unknown locked group zzz/);
+});
+
+test('autoNormalize after an edit scales the others around a locked group', () => {
+  const mesh = torus(4, 3, {
+    root: () => new Array(12).fill(0.4),
+    a: () => [0.6, 0, 0.6, 0, 0.6, 0, 0.6, 0, 0.6, 0, 0.6, 0],
+    b: () => [0, 0.6, 0, 0.6, 0, 0.6, 0, 0.6, 0, 0.6, 0, 0.6],
+  });
+  const skin = { groups: ['root', 'a', 'b'] };
+  const held = blurWeights(mesh, { group: 'a', lockedGroups: ['root'], autoNormalize: skin });
+  assert.deepEqual(column(held.mesh, 'root'), column(mesh, 'root'));
+  // The blur empties a and b at vertices 4 and 10; with root locked at 0.4 nothing can fill the rest, so they are reported.
+  assert.deepEqual(held.summary.normalize.lockedShort.vertices, [4, 10]);
+  for (let vertex = 0; vertex < 12; vertex++) {
+    const total = held.weights.root[vertex] + held.weights.a[vertex] + held.weights.b[vertex];
+    const expected = vertex === 4 || vertex === 10 ? 0.4 : 1;
+    assert.ok(Math.abs(total - expected) < 1e-6, `vertex ${vertex} sums to ${total}`);
+  }
+  assert.ok(held.weights.b[3] > 0 && held.weights.b[3] < 0.6, `b at vertex 3 was scaled down to make room, got ${held.weights.b[3]}`);
+  const free = blurWeights(mesh, { group: 'a', autoNormalize: skin });
+  assert.notDeepEqual(column(free.mesh, 'root'), column(mesh, 'root'));
 });
