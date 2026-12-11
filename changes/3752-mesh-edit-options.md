@@ -1,0 +1,1 @@
+- `mesh_edit` gains `to_sphere`, `shear`, `shrink_fatten`, `randomize`, `shade_flat`, `shade_smooth`, `duplicate_elements` and `repair` (#3752)
