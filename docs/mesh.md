@@ -295,7 +295,7 @@ These four (and `bevel`, below) work as edits and as stack nodes:
 | --- | --- | --- |
 | `mirror` | `axis` (`x` default, `y`, `z`) or `axes` (one to three different axes), `bisect`, `flip`, `merge` (default 0.001), `name` | `<name>.mirrored` |
 | `array` | `count` (1 to 256, default 2), `offset` [x, y, z], `relativeOffset` [x, y, z] in bounding-box sizes (default [1, 0, 0] unless `offset` is given), `merge`, `name` | `<name>.last` |
-| `solidify` | `thickness`, `offset` (-1 inward by default, 1 outward, 0 centred), `evenThickness` (default true), `name` | `<name>.inner`, `<name>.rim` |
+| `solidify` | `thickness`, `offset` (-1 inward by default, 1 outward, 0 centred), `evenThickness` (default true), `group`, `groupFactor`, `clamp`, `rim`, `rimOnly`, `materialOffset`, `rimMaterialOffset`, `name` | `<name>.inner`, `<name>.rim` |
 
 - `mirror` reflects across the plane through the local origin. Vertices within `merge` of the plane are shared by
   both halves and faces lying in the plane are removed, so mirroring a closed half that touches the plane gives one
@@ -306,6 +306,11 @@ These four (and `bevel`, below) work as edits and as stack nodes:
 - `array` with `merge` welds touching copies and removes the faces between them, giving one solid.
 - `solidify` adds an inner shell and rim quads along open edges. An open surface becomes a closed wall; a closed
   surface becomes a hollow shell (reported as a cavity).
+- `solidify` with `group` (a vertex group of the mesh) scales the thickness per vertex: weight 1 gives the full `thickness`, weight 0 gives `groupFactor` times it (0 to 1, default 0, so a vertex with weight 0 stays flat). Weights between blend linearly. Write the group with a `vertex_group` edit before the stack, since a stack node that rebuilds the mesh drops groups.
+- `solidify` with `clamp` (0 to 100, default 0 for off) caps the wall at each vertex to `clamp` times its shortest edge, so thin parts do not poke through the other side. `clamp: 0.5` on a vertex whose shortest edge is 0.1 gives a wall of at most 0.05 there. A wall already thinner than the cap is left alone.
+- `solidify` with `rim: false` leaves the open borders without the side quads, and `rimOnly: true` keeps only those quads (it needs an open border and cannot go with `rim: false`). Default `rim: true` as before.
+- `solidify` with `materialOffset` and `rimMaterialOffset` (whole numbers, 0 to 15, default 0) add to the [material slot](#material-slots) of the new inner faces and of the rim faces; the outer faces keep theirs. They need a mesh with `slots`, and a result past slot 15 is refused. With `rimOnly`, `rimMaterialOffset` applies.
+- These options work on the `solidify` edit and stack node in a recipe and in the library. `scene_capabilities` does not list them yet, and the modifier panel in Studio shows only thickness, offset and even thickness. Non-manifold aware ("complex") solidify is not built: the simple mode above is the only one.
 
 `removeCoincidentFaces(mesh)` is exported for the same cleanup after other operations.
 
