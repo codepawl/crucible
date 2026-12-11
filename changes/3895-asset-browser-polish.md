@@ -1,0 +1,1 @@
+- Studio's Assets tab keeps focus while you type and move with the arrow keys, shows the active row clearly in the light theme, places a copy of a part whose name matches its shape, and the Properties name field keeps room for short names (#3895)

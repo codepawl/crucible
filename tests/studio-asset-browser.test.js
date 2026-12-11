@@ -196,3 +196,48 @@ test('the tab styles use tokens only: no literal colour, no pill radius, no divi
   assert.doesNotMatch(ASSET_BROWSER_CSS, /border-radius:\s*(999|9999|50%)/);
   assert.doesNotMatch(ASSET_BROWSER_CSS, /border-(left|top|bottom)\s*:/);
 });
+
+test('Enter on an Add button is left to the button, so one press places one item', testContext => {
+  const { panel, studio } = mountPanel(testContext);
+  const before = studio.controller.exportRecipe().nodes.length;
+  dispatch(byDataset(panel.element, 'assetAdd', 'shape:box'), 'keydown', { key: 'Enter' });
+  assert.equal(studio.controller.exportRecipe().nodes.length, before, 'the key handler of the list does not also place');
+  dispatch(byDataset(panel.element, 'assetAdd', 'shape:box'), 'click');
+  assert.equal(studio.controller.exportRecipe().nodes.length, before + 1);
+});
+
+test('Down from the search box lands on the active row, and a letter typed on a row goes to the search box', testContext => {
+  const { panel } = mountPanel(testContext);
+  const search = panel.element.querySelector('.crucible-studio-assets-search');
+  const activeIndex = () => [...panel.element.querySelectorAll('.crucible-studio-assets-row')].findIndex(row => row.dataset.active === 'true');
+  dispatch(search, 'keydown', { key: 'ArrowDown' });
+  assert.equal(activeIndex(), 0, 'the first Down from the search box does not skip row 0');
+  dispatch(search, 'keydown', { key: 'ArrowDown' });
+  assert.equal(activeIndex(), 0, 'the search box has not moved on by itself');
+  const row = panel.element.querySelector('.crucible-studio-assets-row');
+  const typed = dispatch(row, 'keydown', { key: 'c' });
+  assert.equal(search.value, 'c');
+  assert.equal(typed.defaultPrevented, true, 'the letter is added once, not twice');
+  assert.ok(panel.element.querySelectorAll('.crucible-studio-assets-row').length < 22, 'the list narrowed to the letter');
+  dispatch(row, 'keydown', { key: 'c', metaKey: true });
+  assert.equal(search.value, 'c', 'a shortcut with Command is not typed');
+});
+
+test('a part whose id is the name of its shape (a node "box" on a "box" geometry) places as a copy that still builds', testContext => {
+  const { panel, studio } = mountPanel(testContext);
+  studio.controller.applyImportOperations([
+    { type: 'add-geometry', geometry: { id: 'box', type: 'box' } },
+    { type: 'add-node', node: { id: 'box', label: 'Box', geometry: 'box', material: 'm', translation: [0, 0, 0] } },
+  ]);
+  panel.sync();
+  const placedId = panel.add('part:box', [2, 0, 3]);
+  assert.ok(placedId, 'the part was placed, not refused');
+  const scene = studio.controller.exportRecipe();
+  assert.ok(scene.geometries.every(geometry => geometry.type === 'box'), 'no geometry type was renamed to an id');
+  assert.deepEqual(scene.nodes.find(node => node.id === placedId).translation, [2, 0, 3]);
+});
+
+test('the active row is tinted by the accent over the panel, the hover stays lighter, and the focus ring sits inside the row', () => {
+  assert.match(ASSET_BROWSER_CSS, /\[data-active="true"\]\s*{\s*background: color-mix\(in srgb, var\(--studio-accent\) \d+%, var\(--studio-panel\)\)/);
+  assert.match(ASSET_BROWSER_CSS, /\.crucible-studio-assets-row:focus-visible\s*{\s*outline: 2px solid var\(--studio-accent\);\s*outline-offset: -2px/);
+});

@@ -112,11 +112,14 @@ export const STUDIO_PROPERTY_PANELS_CSS = `/* The Properties card: a column of t
 .crucible-studio-name-row {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 2px;
 }
 .crucible-studio-name-row input {
-  flex: 1 1 auto;
-  min-inline-size: 0;
+  /* The four buttons beside it leave a narrow column about 54px; the field keeps room for a short name and the buttons wrap below it. */
+  flex: 1 1 12ch;
+  min-inline-size: 12ch;
+  text-overflow: ellipsis;
   margin-inline-end: 4px;
   font-family: var(--studio-font-heading);
   font-weight: 600;

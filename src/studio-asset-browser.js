@@ -88,6 +88,7 @@ export function createAssetBrowserPanel(context) {
   }
 
   function renderList() {
+    const listHadFocus = list.contains(documentReference.activeElement);
     const { shown, hidden } = pageAssetItems(matches, pageCount, pageSize);
     const children = [];
     if (matches.length === 0) {
@@ -112,6 +113,7 @@ export function createAssetBrowserPanel(context) {
       children.push(more);
     }
     list.replaceChildren(...children);
+    if (listHadFocus) rowButtons()[activeIndex]?.focus?.();
     countLine.textContent = matches.length === allItems.length ? `${allItems.length} items` : `${matches.length} of ${allItems.length} items`;
   }
 
@@ -136,10 +138,20 @@ export function createAssetBrowserPanel(context) {
     return pageAssetItems(matches, pageCount, pageSize).shown[index] ?? null;
   }
 
+  function isTypingKey(event) {
+    return event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey;
+  }
+
   element.addEventListener('keydown', event => {
+    const fromSearch = event.target === searchInput;
+    if (event.target.tagName === 'BUTTON' && (event.key === 'Enter' || event.key === ' ')) return;
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault?.();
-      moveActive(event.key === 'ArrowDown' ? 1 : -1);
+      // From the search box the first Down lands on the row that is already active, not one past it.
+      moveActive(fromSearch ? 0 : event.key === 'ArrowDown' ? 1 : -1);
+    } else if ((event.key === 'Home' || event.key === 'End') && !fromSearch) {
+      event.preventDefault?.();
+      moveActive(event.key === 'Home' ? -activeIndex : matches.length);
     } else if (event.key === 'Enter') {
       const item = shownItem(activeIndex);
       if (item) {
@@ -148,6 +160,12 @@ export function createAssetBrowserPanel(context) {
       }
     } else if (event.key === 'Escape') {
       endDrag();
+    } else if (!fromSearch && isTypingKey(event)) {
+      // The key is added here, not left to the browser, so the first letter is never lost on the way to the search box.
+      event.preventDefault?.();
+      searchInput.focus();
+      searchInput.value += event.key;
+      applySearch();
     }
   });
   searchInput.addEventListener('input', applySearch);
