@@ -22,6 +22,7 @@ export const publishedDocuments = [
   'surface-attachment.md',
   'agent-scene.md',
   'mcp.md',
+  'mcp-reference.md',
   'agent-look.md',
   'agent-fit-look.md',
   'agent-asset.md',
@@ -31,7 +32,7 @@ export const publishedDocuments = [
   'agent-review.md',
   // Guides that other published guides and llms.txt link to (#1249).
   'game.md', 'addons.md', 'scene-query.md', 'line-art.md', 'rain.md', 'mesh-blend.md', 'kinetic-text.md', 'material-maps.md', 'user-passes.md', 'clip-planes.md', 'meshlets.md', 'roblox-import.md',
-  'webgpu-decision.md', 'render-engines.md', 'packs.md', 'pack.md', 'studio.md', 'showcase.md', 'cli-agent.md',
+  'webgpu-decision.md', 'render-engines.md', 'packs.md', 'pack.md', 'studio.md', 'studio-embed.md', 'showcase.md', 'cli-agent.md',
   // Pictures that a published guide shows.
   'cook-light-portals.jpg', 'cook-camera-environment.jpg', 'roblox-import-comparison.jpg',
 ];

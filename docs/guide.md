@@ -6,10 +6,17 @@ Crucible is a WebGL2 graphics toolkit with shared geometry, deterministic animat
 
 ## Render a PNG from a script without MCP
 
-A coding agent that has no MCP client can still produce an image from the installed package.
-The renderer needs a browser, so the script serves one page over HTTP and reads the canvas back through `playwright-core`, which the package already depends on.
-It needs an installed Google Chrome. Use `executablePath` instead of `channel` for another Chromium. Run it from the folder that holds `node_modules`.
-The import map assumes the alias install (`node_modules/crucible`). After a plain `npm install @codepawlhq/crucible`, use `node_modules/@codepawlhq/crucible` in the map instead.
+A coding agent that has no MCP client can still produce an image from the installed package. This script writes the picture below to `box.png`.
+
+![A rounded orange box on a dark floor, the PNG that the script writes](https://crucible.codepawl.com/docs-media/guide-script-box.webp "The output of the script below.")
+
+The renderer needs a browser. The script serves one page over HTTP and reads the canvas back through `playwright-core`, which the package already depends on.
+
+| Need | Detail |
+| --- | --- |
+| Browser | Installed Google Chrome. Use `executablePath` instead of `channel` for another Chromium. |
+| Folder | Run the script from the folder that holds `node_modules`. |
+| Import map | It assumes the alias install (`node_modules/crucible`). After a plain `npm install @codepawlhq/crucible`, use `node_modules/@codepawlhq/crucible` in the map. |
 
 ```js
 import { createServer } from 'node:http';
@@ -56,12 +63,23 @@ await browser.close();
 server.close();
 ```
 
-The canvas is read in the same task as the render, so no `preserveDrawingBuffer` option is needed.
-The frame clears to a dark grey behind the scene. Pass `background: [red, green, blue]` or `[red, green, blue, alpha]` (each `0` to `1`) as a renderer option, or call `renderer.setBackground(color)` between frames; `setBackground(null)` restores the grey. With `transparent: true` the canvas clears to nothing unless you give a `background`, whose alpha then shows the page behind the canvas. A scene sky or environment background still covers it, and the scene recipe's background field does not reach this option yet.
-The `matrix` is a column-major 4x4 transform, and `box()` is a unit cube centred on the origin.
-The MCP server (`crucible-mcp`) is the route for scene recipes, review grids and video, and `npm run render` in a source checkout exports video.
+The canvas is read in the same task as the render, so no `preserveDrawingBuffer` option is needed. The `matrix` is a column-major 4x4 transform, and `box()` is a unit cube centred on the origin.
+
+The frame clears to a dark grey behind the scene. These options and calls change that:
+
+| Option or call | Effect |
+| --- | --- |
+| `background: [red, green, blue]` or `[red, green, blue, alpha]` | Renderer option, each value `0` to `1`. |
+| `renderer.setBackground(color)` | Sets the color between frames. `setBackground(null)` restores the grey. |
+| `transparent: true` | The canvas clears to nothing unless you give a `background`, whose alpha then shows the page behind the canvas. |
+
+A scene sky or environment background still covers it. The scene recipe's background field does not reach this option yet.
+
+The MCP server (`crucible-mcp`) is the route for scene recipes, review grids and video. `npm run render` in a source checkout exports video.
 
 ## Addons and limits
+
+### Core exports
 
 Core exports are available from `crucible`:
 
@@ -79,34 +97,50 @@ Core exports are available from `crucible`:
 | EFFECT_PRESETS, resolveEffects | Named looks and validated effect settings |
 | createAnimationClip, sampleAnimationClip, createAnimationPlayer | Validate tracks, sample time and bind part animation |
 
-Without `memoryBudgetMiB` the renderer sizes its budget to the first scene, and when a later `replaceParts` adds geometry or textures that no longer fit, the budget grows to hold them up to that same ceiling (512 MiB, or 1024 MiB on a device that reports 8 GiB or more) instead of throwing; a `memoryBudgetMiB` you pass is never changed.
+### Memory budget
 
-`planRenderSize` accepts width, height, pixelRatio, samples, memoryBudgetMiB, geometryBytes, textureBytes, hdr, bloom, shadowResolution and maximumSize. It returns actual dimensions, estimatedBytes and reduced status. `estimateFrameBytes(width, height, samples, shadowResolution, { hdr, bloom })` estimates target storage. `estimateTextureBytes(width, height)` takes whole sizes from 1 to 65536. Neither function measures total VRAM.
+Without `memoryBudgetMiB` the renderer sizes its budget to the first scene. When a later `replaceParts` adds geometry or textures that no longer fit, the budget grows to hold them instead of throwing. The ceiling is 512 MiB, or 1024 MiB on a device that reports 8 GiB or more. A `memoryBudgetMiB` that you pass is never changed.
 
-`crucible/addons/model`: loadSampleModel, assembleSampleModel. `crucible/addons/nature`: createNatureWorld. `crucible/addons/motion`: createMotionScene.
+| Function | Input | Returns |
+| --- | --- | --- |
+| `planRenderSize` | width, height, pixelRatio, samples, memoryBudgetMiB, geometryBytes, textureBytes, hdr, bloom, shadowResolution, maximumSize | Actual dimensions, estimatedBytes and reduced status |
+| `estimateFrameBytes` | `(width, height, samples, shadowResolution, { hdr, bloom })` | Estimated target storage |
+| `estimateTextureBytes` | `(width, height)`, whole sizes from 1 to 65536 | Estimated texture bytes |
 
-`crucible/addons/canvas2d`: 2D recipes. `crucible/addons/gltf`: optional asset decoding. These are separate imports to keep the core smaller.
+Neither estimate measures total VRAM.
+
+### Addon imports
+
+Addons are separate imports, so the core stays small.
+
+| Import | Holds |
+| --- | --- |
+| `crucible/addons/model` | loadSampleModel, assembleSampleModel |
+| `crucible/addons/nature` | createNatureWorld |
+| `crucible/addons/motion` | createMotionScene |
+| `crucible/addons/canvas2d` | 2D recipes |
+| `crucible/addons/gltf` | Optional asset decoding |
 
 The [three.js bridge](https://github.com/codepawl/crucible/blob/main/docs/three-bridge.md) imports a three.js object tree as parts and exports parts back to three.js objects and GLB.
 
 ### Built-in addons
 
-Every built-in addon ships inside `@codepawlhq/crucible/addons/*` so you only pay the bundle cost of what you import.
+Every built-in addon ships inside `@codepawlhq/crucible/addons/*`, so you only pay the bundle cost of what you import.
 
 ```addons
 ```
 
-Other people's addons follow the [addon contract](addons.md) on the [Marketplace](https://crucible.codepawl.com/marketplace.html#community-addons): a peer dependency on Crucible, the `crucible-addon` keyword and a `crucible` manifest.
-
-Crucible targets WebGL2. Version `0.4.0` includes the APIs below. Check the installed package version and release metadata before using them.
+Other people's addons follow the [addon contract](addons.md) on the [Marketplace](https://crucible.codepawl.com/marketplace.html#community-addons). An addon has a peer dependency on Crucible, the `crucible-addon` keyword and a `crucible` manifest.
 
 ## Release and source availability
 
-Published npm `0.4.0` includes modeling, sculpting, static mesh queries, shrinkwrap, surface patches, animation mixing, skinning, morphs, physics and lighting.
-Retained [surface attachments](https://github.com/codepawl/crucible/blob/main/docs/surface-attachment.md) are introduced in `0.4.1` and are absent from published npm `0.4.0`.
-Source checkouts can contain unreleased changes beyond their package version.
+Crucible targets WebGL2. Check the installed package version and the release metadata before you use an API.
 
-The [release metadata](/release.json) identifies the published package and browser module.
-The checkout's `CHANGELOG.md` lists released features; the files in `changes/` hold the notes of unreleased work.
-The [GLB snapshot contract](/export-glb.md) describes geometry, colors, UVs, HDR emission and current morph weights.
+| Source | Says |
+| --- | --- |
+| [Release metadata](/release.json) | The published package and browser module. |
+| `CHANGELOG.md` in the checkout | The released features. |
+| Files in `changes/` | The notes of unreleased work. Source checkouts can hold changes beyond their package version. |
+| [GLB snapshot contract](/export-glb.md) | Geometry, colors, UVs, HDR emission and current morph weights. |
+
 Module contracts define their own resource limits and disposal requirements.

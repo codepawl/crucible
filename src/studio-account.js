@@ -1,6 +1,6 @@
 // The Account section of Settings. Studio holds no token and makes no network call: a host page that offers sign-in
 // hands over `globalThis.crucibleShell.account`, and this file only shows what that object reports and calls the
-// functions it gives. The contract is written in docs/studio.md ("Account").
+// functions it gives. The contract is written in docs/studio-embed.md ("Account").
 
 import { leadWithActionIcon } from './studio-icons.js';
 

@@ -40,13 +40,13 @@ new ResizeObserver(() => {
 
 ## What you can build
 
-Each picture is a Crucible scene. Open one to see what the engine does, then read its topic in these docs.
+Each picture is a scene that Crucible or Cook draws. Open one to see what the engine does, then read its topic in these docs.
 
 ```cards
-Airport ramp | /showcase.html?scene=airport | A 787 at dusk with turnaround crew, shadows and HDRI lighting. | /previews/showcase-airport.webp
-AI data center | /showcase.html?scene=datacenter | Cutaway server hall with instanced racks, power and cooling. | /previews/showcase-datacenter.webp
 Container port | /showcase.html?scene=port | Quay cranes, container ship and live water reflections. | /previews/showcase-port.webp
 Path tracer | #cook-path-tracer | Physically based stills traced by Cook with real bounce light. | /previews/cook-monk.webp
+Monster | #cook-path-tracer | A hooded figure on a bed above a slime monster, with soft shadows. | /previews/cook-monster.webp
+Pavilion | #cook-path-tracer | A glass pavilion by a pool, with sky light and water reflections. | /previews/cook-pabellon.webp
 ```
 
 ## How a scene works
@@ -61,17 +61,21 @@ A Crucible scene has three pieces. You make them in this order.
 
 To move something, change the part and call `renderer.updateParts(parts)`. Then draw the next frame. The renderer keeps the uploaded geometry, so a frame costs little.
 
-## What Crucible is not
+## Crucible and three.js
 
-Crucible does not copy the three.js API. If you know three.js, [If you know three.js](#if-you-know-three-js) maps its common calls to Crucible, and the optional `three-compat` addon builds Crucible parts from the common three.js names. It supports a subset, so code that uses other three.js names needs changes. You build scenes in code, or an AI agent builds them through the MCP server. Studio, an optional addon, edits the same scene recipe with a mouse; the [Studio guide](https://github.com/codepawl/crucible/blob/main/docs/studio.md) describes it.
+Crucible does not copy the three.js API. If you know three.js, [If you know three.js](#if-you-know-three-js) maps its common calls to Crucible. The optional `three-compat` addon builds Crucible parts from the common three.js names. It supports a subset, so code that uses other names needs changes.
+
+You build scenes in code, or an AI agent builds them through the MCP server. Studio, an optional addon, edits the same scene recipe with a mouse. The [Studio guide](https://github.com/codepawl/crucible/blob/main/docs/studio.md) describes it.
 
 ## How these docs are organized
 
-- **Start here** takes you from an empty folder to an animated scene. Read these three pages in order.
-- **Build a scene**, **Worlds** and **Animate and interact** explain one subject each, with the options and limits.
-- **Reference and workflows** lists the renderer options, the exports, the memory rules and the work with AI agents.
+You need some JavaScript and a terminal. You do not need to know WebGL or 3D math.
 
-You need to know some JavaScript and how to run a command in a terminal. You do not need to know WebGL or 3D math.
+| Section | What it holds |
+| --- | --- |
+| Start here | Three pages in order: this page, install and your first scene. |
+| Build a scene, Worlds, Animate and interact | One subject each, with the options and limits. |
+| Reference and workflows | Renderer options, exports, memory rules and work with AI agents. |
 
 ```cards
 Install Crucible | #install | Make a project and add the package. Five minutes.
