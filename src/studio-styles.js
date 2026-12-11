@@ -1352,7 +1352,7 @@ export const STUDIO_CSS = `
 /* The split grip lies in the gap between the two cards without adding to it. */
 .crucible-studio-grip-split {
   block-size: 16px;
-  margin-block: -11px;
+  margin-block: -12px;
   cursor: ns-resize;
   z-index: 5;
 }

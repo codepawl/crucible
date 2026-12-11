@@ -2,7 +2,7 @@
 import { studioIconPath } from './studio-icons.js';
 
 /** Width in pixels of the scrub thumb. The stylesheet draws the thumb at this size, so a marker can be placed under it. */
-export const SCRUB_THUMB_WIDTH = 14;
+export const SCRUB_THUMB_WIDTH = 16;
 
 /** A key time moves in steps of this many seconds when it is dragged, and by a tenth of a second per arrow key press. */
 export const KEY_TIME_STEP = 0.01;
