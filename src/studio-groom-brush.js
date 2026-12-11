@@ -10,6 +10,7 @@ import {
   groomRoom,
   groomStrokesOf,
   addStrandsPerDab,
+  SKINNED_SLIDE_MESSAGE,
   surfaceAreaOf,
   pickGroomCentre,
   planGroomCommit,
@@ -81,7 +82,7 @@ export function createGroomBrush({ controller, announce = () => {}, getRenderer 
     const ray = controller.screenRay?.(pixelX, pixelY);
     const hair = partNamed(controller, nodeId);
     if (!ray || !hair?.geometry?.positions) return null;
-    return pickGroomCentre({ ray, hair, scalp: partNamed(controller, system.surface), radius: state.radius, onSurface: state.kind === 'add' });
+    return pickGroomCentre({ ray, hair, scalp: partNamed(controller, system.surface), radius: state.radius, onSurface: state.kind === 'add' || state.kind === 'slide' });
   }
 
   function pointAt(pixelX, pixelY) {
@@ -192,6 +193,10 @@ export function createGroomBrush({ controller, announce = () => {}, getRenderer 
     const nodeId = controller.selectedNodeId;
     const system = nodeId ? hairSystemOf(recipe, nodeId) : null;
     if (!system || !surfaceMatrixOf(system)) return false;
+    if (state.kind === 'slide' && system.skinned) {
+      announce(SKINNED_SLIDE_MESSAGE);
+      return false;
+    }
     const room = groomRoom(recipe, nodeId);
     if (room <= 0) {
       announce(fullMessage());

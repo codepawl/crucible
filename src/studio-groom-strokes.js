@@ -18,6 +18,7 @@ export const GROOM_KIND_HINTS = Object.freeze({
 });
 const DIRECTED_KINDS = ['comb', 'slide'];
 export const ADD_STRANDS_PER_DAB = 6;
+export const SKINNED_SLIDE_MESSAGE = 'Slide moves roots along the skin, which hair that follows a skinned surface cannot do. Turn skinned off for this hair, or use another brush.';
 const MAX_ADD_STRANDS_PER_DAB = 64;
 // A drag lays dabs half a radius apart, so a spot is covered by about three of them.
 const DABS_OVERLAPPING_A_SPOT = 3;
@@ -149,6 +150,7 @@ export function planGroomCommit(recipe, nodeId, strokes) {
   const room = groomRoom(recipe, nodeId);
   if (room <= 0) return { ok: false, message: `Hair has ${GROOM_STROKE_CAP} of ${GROOM_STROKE_CAP} groom strokes, the most one hair system keeps. Undo some groom strokes to make room.` };
   if (strokes.length === 0) return { ok: false, message: 'Drag across the hair to groom it.' };
+  if (recipe.particles.systems[index].skinned && strokes.some(stroke => stroke.type === 'slide')) return { ok: false, message: SKINNED_SLIDE_MESSAGE };
   const kept = strokes.slice(0, room);
   const systems = recipe.particles.systems.map((system, position) => (position === index ? withGroomStrokes(system, kept) : system));
   return { ok: true, strokeCount: kept.length, total: GROOM_STROKE_CAP - room + kept.length, operations: [{ type: 'set-particles', particles: { ...recipe.particles, systems } }] };
