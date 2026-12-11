@@ -9,7 +9,7 @@ import { materialWithDerivedThickness } from './glass-thickness.js';
 export { ktx2WorkerConfigFor } from './compressed-texture.js';
 import { decodeGltf, isLinePrimitive, overLimit, textureSourceIndex, throwOverruns, unusablePrimitives } from './gltf-decode.js';
 import { validateDocumentReferences } from './gltf-references.js';
-import { Matrix4 } from './gltf-nodes.js';
+import { Matrix4, nodePropertiesFromExtras } from './gltf-nodes.js';
 import { textureDescriptorInfo } from './renderer.js';
 import { SKIN_POSE_BYTES_PER_JOINT, createSkinPose, matrixDeterminant, updateSkinPose, validateSkinGeometry, validateSkinPose } from './skinning.js';
 import { MAX_STORED_MORPH_TARGETS, createMorphPose, validateMorphGeometry, validateMorphPose, validateMorphTransform } from './morph.js';
@@ -1593,7 +1593,7 @@ export async function parseGltf(data, options = {}) {
       // `name` is the decoded node name, which clip tracks address; `label` is the name as authored in the file.
       return { id, label: String(original.name ?? id).slice(0, 256), name: node.name || id, parent: sourceIds.get(parent) ?? null,
         translation: node.position.toArray(), rotation: node.quaternion.toArray(), scale: node.scale.toArray(),
-        editable, joint: jointNodes.has(node), meshIds };
+        editable, joint: jointNodes.has(node), meshIds, ...nodePropertiesFromExtras(original.extras) };
     });
     const metadataById = new Map(nodeMetadata.map(metadata => [metadata.id, metadata]));
     const candidateParts = bindings.map(binding => ({ ...binding.part, matrix: binding.pendingMatrix }));

@@ -85,10 +85,29 @@ function lightNode(definitionIndex, label, position, rotation) {
 }
 
 /**
- * Writes the point and spot lights (`{ position, color, intensity, range }`, and for a spot `direction`, `angle` and
- * `penumbra`) as KHR_lights_punctual lights on root nodes. Returns the node indexes.
+ * The sun as a directional light whose node looks along -Z away from the sun. `{ direction, color, intensity, angularRadius }`
+ * holds the environment's lightDirection (toward the sun), keyColor, keyIntensity and the optional sun half-angle.
+ * The brightest channel of color times intensity becomes the glTF intensity and the colour is scaled to 0 to 1,
+ * so reading the file back gives the same keyColor.
  */
-export function writeLights(writer, { pointLights = [], spotLights = [] }) {
+function sunDefinitionAndNode(sun) {
+  const towardSun = normalized(requireFiniteList(sun.direction, 3, 'sun direction'), 'sun direction');
+  const strength = requireFiniteList(sun.color ?? [1, 1, 1], 3, 'sun color').map(value => value * (sun.intensity ?? 1));
+  if (strength.some(value => value < 0)) throw new RangeError('GLB export sun color times intensity cannot be negative. Pass keyColor and keyIntensity of 0 or more.');
+  const intensity = Math.max(...strength);
+  const color = intensity > 0 ? strength.map(value => value / intensity) : [1, 1, 1];
+  const definition = { name: 'sun', type: 'directional', color, intensity };
+  if (sun.angularRadius !== undefined) definition.extras = { sunAngularRadius: sun.angularRadius };
+  const rotation = Array.from(quat.rotationTo(quat.create(), [0, 0, 1], towardSun));
+  return { definition, rotation };
+}
+
+/**
+ * Writes the point and spot lights (`{ position, color, intensity, range }`, and for a spot `direction`, `angle` and
+ * `penumbra`) and the sun (`sun`, see sunDefinitionAndNode) as KHR_lights_punctual lights on root nodes.
+ * Returns the node indexes.
+ */
+export function writeLights(writer, { pointLights = [], spotLights = [], sun }) {
   const { document } = writer;
   const definitions = [];
   const nodes = [];
@@ -105,6 +124,11 @@ export function writeLights(writer, { pointLights = [], spotLights = [] }) {
     definitions.push({ ...lightDefinition(light, 'spot', label), spot: { innerConeAngle: outer * (1 - penumbra), outerConeAngle: outer } });
     nodes.push(lightNode(definitions.length - 1, label, light.position, spotRotation(light.direction, label)));
   });
+  if (sun) {
+    const { definition, rotation } = sunDefinitionAndNode(sun);
+    definitions.push(definition);
+    nodes.push({ name: 'sun', rotation, extensions: { [LIGHT_EXTENSION]: { light: definitions.length - 1 } } });
+  }
   if (!definitions.length) return [];
   writer.addExtension(LIGHT_EXTENSION);
   document.extensions = { ...document.extensions, [LIGHT_EXTENSION]: { lights: definitions } };

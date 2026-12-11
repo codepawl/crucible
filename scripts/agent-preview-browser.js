@@ -963,9 +963,10 @@ function posedExport(record, { bakeMotion }) {
     options.camera = scene.camera;
     written.camera = true;
   }
-  const { pointLights = [], spotLights = [] } = recipe.environment ?? {};
-  if (pointLights.length || spotLights.length) {
-    options.lights = { pointLights, spotLights };
+  const { pointLights = [], spotLights = [], lightDirection, keyColor, keyIntensity, sunAngularRadius } = recipe.environment ?? {};
+  const sun = lightDirection ? { direction: lightDirection, color: keyColor, intensity: keyIntensity, angularRadius: sunAngularRadius } : undefined;
+  if (pointLights.length || spotLights.length || sun) {
+    options.lights = { pointLights, spotLights, sun };
     written.lights = true;
   }
   return { parts: scene.parts.map(withoutRoundoffShear), options: { ...options, nodePaths: nodePathsOf(recipe.nodes) }, written };
