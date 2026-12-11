@@ -20,6 +20,8 @@ export const STUDIO_ICON_PATHS = Object.freeze({
   export: 'M12 15V3M7 8l5-5 5 5M5 15v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4',
   play: 'M7 4.5v15l12-7.5z',
   pause: 'M8 5v14M16 5v14',
+  sound: 'M4 9h4l5-4v14l-5-4H4zM17 9a4 4 0 0 1 0 6',
+  mute: 'M4 9h4l5-4v14l-5-4H4zM17 9l5 6M22 9l-5 6',
   stop: 'M7 7h10v10H7z',
   skipStart: 'M6 5v14M19 5L9 12l10 7z',
   skipEnd: 'M18 5v14M5 5l10 7-10 7z',
