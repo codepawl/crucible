@@ -142,6 +142,7 @@ export function createTimelineDock({
   let duration = 4;
   let zoom = 1;
   let height = readStoredHeight(storage);
+  let shownHeight = height;
   let shownRulerSignature = '';
   let scrubbing = false;
   let heightDrag = null;
@@ -156,8 +157,9 @@ export function createTimelineDock({
     disposers.push(() => target.removeEventListener(type, handler, options));
   }
 
+  // The panel refreshes its FPS field from the scene when it syncs, so the dock reads that instead of exporting the recipe on every frame.
   function currentFps() {
-    const fps = Number(controller.exportRecipe().output?.fps);
+    const fps = Number(panel.fpsInput.value);
     return Number.isFinite(fps) && fps > 0 ? fps : 24;
   }
 
@@ -173,8 +175,8 @@ export function createTimelineDock({
   }
 
   function applyHeight() {
-    height = clampDockHeight(height, windowHeight(), viewportReserve());
-    root.style?.setProperty?.('--studio-timeline-dock-height', `${height}px`);
+    shownHeight = clampDockHeight(height, windowHeight(), viewportReserve());
+    root.style?.setProperty?.('--studio-timeline-dock-height', `${shownHeight}px`);
   }
 
   function describeButton(button, label) {
@@ -434,6 +436,43 @@ export function createTimelineDock({
   }
   listen(editorsToggle, 'click', () => setEditorsOpen(editorsMenu.hidden));
 
+  function editorsItems() {
+    return [...editorsMenu.querySelectorAll('[role="menuitem"]')];
+  }
+  // The menu works from the keyboard: Down opens it and lands on the first item, Up and Down move, Escape closes and gives focus back.
+  listen(editorsToggle, 'keydown', event => {
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      setEditorsOpen(true);
+      editorsItems()[0]?.focus?.();
+    }
+  });
+  listen(editorsMenu, 'keydown', event => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      setEditorsOpen(false);
+      editorsToggle.focus?.();
+      return;
+    }
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') {
+      return;
+    }
+    event.preventDefault();
+    const items = editorsItems();
+    const index = items.indexOf(documentReference.activeElement);
+    const step = event.key === 'ArrowDown' ? 1 : -1;
+    items[(index + step + items.length) % items.length]?.focus?.();
+  });
+  listen(documentReference, 'pointerdown', event => {
+    if (!editorsMenu.hidden && !editorsGroup.contains?.(event.target)) {
+      setEditorsOpen(false);
+    }
+    if (element.dataset.settingsOpen === 'true' && !panel.controlsElement.contains?.(event.target) && !settingsToggle.contains?.(event.target)) {
+      setSettingsOpen(false);
+    }
+  }, true);
+
   // Time actions
   function moveTimeTo(seconds) {
     try {
@@ -586,7 +625,7 @@ export function createTimelineDock({
       return;
     }
     event.preventDefault();
-    heightDrag = { y: event.clientY, height };
+    heightDrag = { y: event.clientY, height: shownHeight };
     grip.dataset.dragging = 'true';
     grip.setPointerCapture?.(event.pointerId);
   });
@@ -610,7 +649,7 @@ export function createTimelineDock({
       return;
     }
     event.preventDefault();
-    height += event.key === 'ArrowUp' ? KEYBOARD_HEIGHT_STEP : -KEYBOARD_HEIGHT_STEP;
+    height = shownHeight + (event.key === 'ArrowUp' ? KEYBOARD_HEIGHT_STEP : -KEYBOARD_HEIGHT_STEP);
     applyHeight();
     writeStoredHeight(storage, height);
   });
@@ -632,7 +671,8 @@ export function createTimelineDock({
     playhead,
     stepFrame,
     handleStepKey(event, direction) {
-      if (root.dataset.workspace !== 'animate' || typingInField(event.target)) {
+      const sculptingOrPainting = root.dataset.sculptMode === 'true' || Boolean(root.querySelector('.crucible-studio-drawer-tab[data-tab="paint"][aria-selected="true"]')) || root.dataset.meshEdit === 'true';
+      if (root.dataset.workspace !== 'animate' || sculptingOrPainting || typingInField(event.target)) {
         return;
       }
       event.preventDefault?.();
@@ -641,7 +681,7 @@ export function createTimelineDock({
     jumpToStart: () => moveTimeTo(0),
     jumpToEnd: () => moveTimeTo(duration),
     jumpToKey,
-    getHeight: () => height,
+    getHeight: () => shownHeight,
     getZoom: () => zoom,
     setZoom,
     fit,

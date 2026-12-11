@@ -118,6 +118,8 @@ export function createTimelineRows({
   let playheads = [];
   const collapsedGroups = new Set();
 
+  let keyMarkers = [];
+  let placedAt = '';
   const rowsElement = createElement(documentReference, 'div', { className: 'crucible-studio-keyrows', attributes: { role: 'group', 'aria-label': 'Keys' } });
   const timeInput = createElement(documentReference, 'input', { type: 'number', step: String(KEY_TIME_STEP), min: '0', attributes: { 'aria-label': 'Key time in seconds' } });
   const valueInputs = AXIS_NAMES.map(axis => createElement(documentReference, 'input', { type: 'number', step: '0.05', attributes: { 'aria-label': `Key ${axis}` } }));
@@ -280,6 +282,7 @@ export function createTimelineRows({
       attributes: { 'aria-label': label, 'aria-pressed': pressed ? 'true' : 'false' },
     });
     marker.style.insetInlineStart = keyMarkerOffset(time, duration);
+    keyMarkers.push(marker);
     marker.addEventListener('click', () => {
       if (!suppressClick) {
         selectKey(target, time);
@@ -357,7 +360,7 @@ export function createTimelineRows({
       'span',
       { className: 'crucible-studio-keyrow-title crucible-studio-keygroup-title', title: group.name },
       arrow,
-      createElement(documentReference, 'span', { className: 'crucible-studio-keygroup-name', textContent: group.name }),
+      createElement(documentReference, 'button', { type: 'button', className: 'crucible-studio-keygroup-name', textContent: group.name, title: `Select ${group.name}` }),
       createElement(documentReference, 'span', { className: 'crucible-studio-keygroup-count', textContent: String(count), title: `${count} keyed channel${count === 1 ? '' : 's'}` }),
     );
     title.addEventListener('click', () => selectGroupPart(group));
@@ -391,11 +394,17 @@ export function createTimelineRows({
     return [header, ...rows];
   }
 
+  // The playheads and the on-playhead marks move only when the time or the duration changed since they were last placed.
   function placePlayheads(duration) {
+    const placement = `${controller.motionTime}|${duration}`;
+    if (placement === placedAt) {
+      return;
+    }
+    placedAt = placement;
     for (const playhead of playheads) {
       playhead.style.insetInlineStart = keyMarkerOffset(controller.motionTime, duration);
     }
-    for (const marker of rowsElement.querySelectorAll('.crucible-studio-lane-key')) {
+    for (const marker of keyMarkers) {
       marker.dataset.onPlayhead = sameTime(Number(marker.dataset.time), controller.motionTime) ? 'true' : 'false';
     }
   }
@@ -496,6 +505,8 @@ export function createTimelineRows({
     if (force || signature !== shownSignature) {
       shownSignature = signature;
       playheads = [];
+      keyMarkers = [];
+      placedAt = '';
       const keptFocus = documentReference.activeElement?.closest?.('.crucible-studio-keyrows') ?? null;
       rowsElement.replaceChildren(...groupEntries(entries).flatMap(group => createGroupRows(group, duration)));
       syncEditor(entries);

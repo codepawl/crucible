@@ -673,6 +673,7 @@ export function createTimelinePanel({
   return {
     controlsElement,
     loopButton,
+    fpsInput,
     drawerToggleButton,
     drawerElement,
     rowsElement: rows.rowsElement,

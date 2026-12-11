@@ -140,3 +140,10 @@ test('the Keys table of docs/studio.md lists exactly the keys of the table', () 
   assert.deepEqual([...tabled].filter(label => !documented.has(label)), [], 'in the table but not in docs/studio.md');
   assert.deepEqual([...documented].filter(label => !tabled.has(label)), [], 'in docs/studio.md but not in the table');
 });
+
+test('the frame steps are plain arrow keys: Shift+Arrow does not step a frame', () => {
+  assert.equal(findKeymapAction(defaults, { key: 'ArrowLeft', code: 'ArrowLeft' }, 'normal').actionId, 'animate.stepBack');
+  assert.equal(findKeymapAction(defaults, { key: 'ArrowRight', code: 'ArrowRight' }, 'normal').actionId, 'animate.stepForward');
+  assert.notEqual(findKeymapAction(defaults, { key: 'ArrowLeft', code: 'ArrowLeft', shiftKey: true }, 'normal')?.actionId, 'animate.stepBack');
+  assert.notEqual(findKeymapAction(defaults, { key: 'ArrowRight', code: 'ArrowRight', shiftKey: true }, 'normal')?.actionId, 'animate.stepForward');
+});

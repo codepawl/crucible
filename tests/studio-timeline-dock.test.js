@@ -210,6 +210,76 @@ test('every key is an 11 px diamond with a selected and an on-playhead state, an
   assert.match(styles, /button\.crucible-studio-timeline-quiet\[aria-expanded="true"\]\s*\{[^}]*color-mix\(in srgb, var\(--studio-text\) 8%/);
 });
 
+test('the Editors menu closes on Escape with focus back on its button, closes on an outside press and moves with the arrow keys', async testContext => {
+  const { root, dom } = mountDockStudio(testContext);
+  const toggle = root.querySelector('.crucible-studio-timeline-editors-toggle');
+  const menu = root.querySelector('.crucible-studio-timeline-editors-menu');
+  toggle.click();
+  assert.equal(menu.hidden, false);
+  const items = menu.querySelectorAll('[role="menuitem"]');
+  assert.ok(items.length >= 2, 'the menu lists the editors');
+  dispatch(menu, 'keydown', { key: 'Escape' });
+  assert.equal(menu.hidden, true);
+  assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+  toggle.click();
+  dispatch(root.querySelector('.crucible-studio-viewport') ?? dom.container, 'pointerdown', { button: 0 });
+  assert.equal(menu.hidden, true, 'a press outside closes the menu');
+  dispatch(toggle, 'keydown', { key: 'ArrowDown' });
+  assert.equal(menu.hidden, false, 'Down opens the menu');
+});
+
+test('Settings closes on a press outside it as well as on Escape', async testContext => {
+  const { root, dock, dom } = mountDockStudio(testContext);
+  root.querySelector('.crucible-studio-timeline-settings-toggle').click();
+  assert.equal(dock.dataset.settingsOpen, 'true');
+  dispatch(root.querySelector('.crucible-studio-viewport') ?? dom.container, 'pointerdown', { button: 0 });
+  assert.equal(dock.dataset.settingsOpen, 'false');
+});
+
+test('frame stepping stays out of the way while a mesh is sculpted or edited in Animate', async testContext => {
+  const { root, controller, studio } = mountDockStudio(testContext);
+  studio.setWorkspace?.('animate');
+  controller.setMotionTime(0);
+  const step = () => dispatch(root, 'keydown', { key: 'ArrowRight', code: 'ArrowRight' });
+  root.dataset.sculptMode = 'true';
+  step();
+  assert.equal(controller.motionTime, 0, 'sculpting keeps the arrow keys');
+  root.dataset.sculptMode = 'false';
+  dispatch(root, 'keydown', { key: 'ArrowRight', shiftKey: true });
+  assert.equal(controller.motionTime, 0, 'Shift+Right is not a frame step');
+});
+
+test('the group name is a button that selects its part from the keyboard path', async testContext => {
+  const { root, controller } = mountDockStudio(testContext);
+  const name = root.querySelector('.crucible-studio-keygroup-name');
+  assert.equal(name.tagName, 'BUTTON');
+  controller.selectNode(null);
+  name.click();
+  assert.equal(controller.selectedNodeId, 'hero');
+});
+
+test('the dock height returns to the chosen height after the window grows again', async testContext => {
+  const dom = installStudioDom();
+  const windowReference = dom.container.ownerDocument.defaultView;
+  const resizeHandlers = [];
+  windowReference.addEventListener = (type, handler) => { if (type === 'resize') resizeHandlers.push(handler); };
+  windowReference.removeEventListener = () => {};
+  const studio = createStudio(dom.container, { recipe: makeRecipe(), renderer: createFakeRenderer() });
+  testContext.after(() => {
+    studio.dispose();
+    dom.uninstall();
+  });
+  const root = dom.container.firstElementChild;
+  const readHeight = () => Number(root.style.getPropertyValue('--studio-timeline-dock-height').replace('px', ''));
+  const chosen = readHeight();
+  windowReference.innerHeight = 420;
+  resizeHandlers.forEach(handler => handler());
+  assert.ok(readHeight() < chosen, 'a short window shrinks the dock');
+  windowReference.innerHeight = 800;
+  resizeHandlers.forEach(handler => handler());
+  assert.equal(readHeight(), chosen, 'a tall window gives the chosen height back');
+});
+
 test('disposing Studio removes the listeners the dock put on the window and the document', async testContext => {
   const dom = installStudioDom();
   const added = [];
