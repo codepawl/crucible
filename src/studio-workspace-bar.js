@@ -35,6 +35,8 @@ registerStudioStyle(`
 .crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-workspace-bar {
   align-self: flex-end;
   padding: 0;
+  /* The island border (transparent) would lift the tab row 1px off the bar bottom and leave a seam under the selected tab. */
+  border-width: 0;
   margin-block-end: 0;
   gap: 8px;
 }
