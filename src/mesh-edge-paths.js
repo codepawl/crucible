@@ -24,6 +24,9 @@ function isBooleanSelection(mesh, selection) {
 /** A boolean point selection (booleans or a Uint8Array, one entry per vertex) or a list of vertex indices, as sorted unique indices. */
 function vertexList(mesh, selection, optionName, name) {
   const indices = [];
+  if (selection instanceof Uint8Array && selection.length !== mesh.vertexCount) {
+    throw fail(name, `${optionName} as a Uint8Array is a boolean selection and needs ${mesh.vertexCount} entries, one per vertex; got ${selection.length}. Pass a plain array for vertex indices.`);
+  }
   if (isBooleanSelection(mesh, selection)) {
     for (let vertex = 0; vertex < mesh.vertexCount; vertex++) if (selection[vertex]) indices.push(vertex);
   } else {

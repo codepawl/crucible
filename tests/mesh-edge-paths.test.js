@@ -166,3 +166,8 @@ test('a 200x200 grid finishes inside a generous time bound', () => {
 });
 
 const TIME_BOUND_MS = 500;
+
+test('a Uint8Array of the wrong length is refused, not read as vertex indices', () => {
+  const mesh = gridMesh(3, 3);
+  assert.throws(() => shortestEdgePaths(mesh, { endVertices: Uint8Array.from([1, 0, 0, 0, 0]) }), /Uint8Array is a boolean selection and needs 9 entries.*got 5/);
+});
