@@ -173,11 +173,21 @@ function wideRecipe(geometry, addRadius, slideRadius) {
   return recipe;
 }
 
-// Each row is timed against the same surface with one comb stroke, built in the same process, so a slow or busy
-// machine moves both numbers. The strokes cost about as much again as that build (7.1 s against 3.8 s on the big
-// sphere); the version that walked every triangle under each brush took 17 to 23 s against 5 s, which trips this.
-const STROKE_COST_RATIO = 2.5;
-const STROKE_COST_SLACK_SECONDS = 3;
+// Wall time depends on the machine, so each row's limit is scaled by how long one reference build (the big sphere
+// with a single comb stroke, 3.8 s where the rows were measured) takes in this process. A runner three times slower
+// gets three times the limit. The margin stays under the gap to the version that walked every triangle under each
+// brush, which took 17 to 23 s, 7.9 s and 6.9 s on these rows where this one takes 7.1, 4.0 and 3.0 s.
+const REFERENCE_SECONDS_WHERE_MEASURED = 3.8;
+const MARGIN = 1.7;
+let machineSpeedFactor = null;
+
+function speedFactor() {
+  if (machineSpeedFactor === null) {
+    const referenceSeconds = buildSeconds(combOnlyRecipe({ type: 'sphere', segments: 512, rings: 256 }));
+    machineSpeedFactor = Math.max(1, referenceSeconds / REFERENCE_SECONDS_WHERE_MEASURED);
+  }
+  return machineSpeedFactor;
+}
 
 function buildSeconds(recipe) {
   const started = performance.now();
@@ -193,17 +203,17 @@ function combOnlyRecipe(geometry) {
 }
 
 const WIDE_ROWS = [
-  { name: 'a 262k triangle sphere', geometry: { type: 'sphere', segments: 512, rings: 256 }, addRadius: 2, slideRadius: 1 },
-  { name: 'a 65k triangle head', geometry: { type: 'sphere', segments: 256, rings: 128 }, addRadius: 2, slideRadius: 1 },
-  { name: 'a 64 by 64 plane with radius 50 strokes', geometry: { type: 'plane', segments: 64 }, addRadius: 50, slideRadius: 50 },
+  { name: 'a 262k triangle sphere', geometry: { type: 'sphere', segments: 512, rings: 256 }, addRadius: 2, slideRadius: 1, measuredSeconds: 7.1 },
+  { name: 'a 65k triangle head', geometry: { type: 'sphere', segments: 256, rings: 128 }, addRadius: 2, slideRadius: 1, measuredSeconds: 4.0 },
+  { name: 'a 64 by 64 plane with radius 50 strokes', geometry: { type: 'plane', segments: 64 }, addRadius: 50, slideRadius: 50, measuredSeconds: 3.0 },
 ];
 
 for (const row of WIDE_ROWS) {
   test(`64 wide adds and 150 slides on ${row.name} build in bounded time`, () => {
-    const baselineSeconds = buildSeconds(combOnlyRecipe(row.geometry));
+    const allowedSeconds = row.measuredSeconds * MARGIN * speedFactor();
     const seconds = buildSeconds(wideRecipe(row.geometry, row.addRadius, row.slideRadius));
-    const allowedSeconds = baselineSeconds * STROKE_COST_RATIO + STROKE_COST_SLACK_SECONDS;
-    assert.ok(seconds < allowedSeconds, `built in ${seconds.toFixed(1)} s, expected under ${allowedSeconds.toFixed(1)} s (${baselineSeconds.toFixed(1)} s with one comb stroke)`);
+    assert.ok(seconds < allowedSeconds, `built in ${seconds.toFixed(1)} s, expected under ${allowedSeconds.toFixed(1)} s (this machine is ${speedFactor().toFixed(1)} times slower than where the rows were measured)`);
+    console.log(`${row.name}: ${seconds.toFixed(1)} s of ${allowedSeconds.toFixed(1)} s allowed`);
   });
 }
 
