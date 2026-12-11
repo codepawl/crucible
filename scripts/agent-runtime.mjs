@@ -47,6 +47,7 @@ import { recipeAssetNeeds } from '../src/agent-scene-assets.js';
 import { namesCatalogFiles, resolveAssetPlacementNames, namesCatalogSequences, resolveCatalogSequenceNames, namesCatalogTextureMaps, resolveTextureSetNames } from '../src/agent-asset-names.js';
 import { sequenceFrameIds as sequenceFrameIdsOf, hasStreamedSequence } from '../src/agent-texture-sequence.js';
 import { referenceImageIds } from '../src/reference-images.js';
+import { recipeForFinalRender } from '../src/render-target-recipe.js';
 import { readVolumeGridFiles, volumeGridFileBytes } from '../src/mcp-volume-grids.js';
 import { catalogLookReferences, BUNDLED_ENVIRONMENT_NAMES, BUNDLED_CUBE_LOOK_NAMES } from '../src/look-catalog.js';
 import { FACE_IMAGE_CAPABILITIES, TEXTURE_SEQUENCE_CAPABILITIES, TEXTURE_SEQUENCE_LIMITS } from '../src/texture-sequence-limits.js';
@@ -1151,7 +1152,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
         return { artifacts: icons.artifacts, metrics: { ...metrics, ...icons.metrics } };
       }
       const needsRgba = Boolean(settings.renderer || snapshot.recipe?.bake);
-      const input = { sessionId: jobId, recipe: snapshot.recipe, memoryBudgetMiB: memory, backend, ...(settings.transparent ? { transparent: true } : {}), ...(settings.quality ? { tier: settings.quality } : {}),
+      const input = { sessionId: jobId, recipe: recipeForFinalRender(snapshot.recipe), memoryBudgetMiB: memory, backend, ...(settings.transparent ? { transparent: true } : {}), ...(settings.quality ? { tier: settings.quality } : {}),
         ...(snapshot.assetBytes ? { data: snapshot.assetBytes.toString('base64'), ...(await motionSources([snapshot.recipe.motion])) } : await placedAssetData(snapshot.recipe, { transcodeKtx2: needsRgba })) };
       const created = await jobPage.evaluate(({ method, input }) => window.__agentPreview[method](input),
         { method: snapshot.assetBytes ? 'createAsset' : 'create', input });

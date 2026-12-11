@@ -66,7 +66,6 @@ import { agentAssetDecodeOptions, withCatalogLimitAdvice } from '../src/agent-as
 import { describeMarks, validateMarks } from '../src/agent-annotate.js';
 import { sceneQueryFor, partMaterialsFor, summarizeWalkMap, walkOptionsFor, createQueryOnlyCache } from './agent-walkmap.js';
 import { MOTION_NOT_SET_HINT, recipeMoves } from '../src/motion-hint.js';
-import { drawFor, partsForTarget } from '../src/part-display-draw.js';
 import { profileFrameCount, profileFrames, heaviestNodes } from '../src/render-profile.js';
 
 // Open scenes by sessionId, least recently used first. One canvas serves them all, so at most one record owns a renderer;
@@ -405,12 +404,12 @@ function rebuildRenderer(record) {
 // A scene with no motion time reads its own pose each draw, as before.
 const motionGrounds = new WeakMap();
 
-function automaticGroundPlacement(scene, parts = scene.parts) {
+function automaticGroundPlacement(scene) {
   const frozen = motionGrounds.get(scene);
   if (scene.motionTime != null && frozen?.revision === scene.revision) {
     return frozen.placement;
   }
-  return agentGroundPlacement(parts, scene.environment);
+  return agentGroundPlacement(scene.parts, scene.environment);
 }
 
 function sampleMotionTime(scene, time) {
@@ -423,8 +422,8 @@ function sampleMotionTime(scene, time) {
 
 // The automatic floor (src/agent-ground.js) follows the scene's lowest geometry. A renderer gains or loses it only
 // through a new renderer, so a floor that appears or disappears (a part now forms one, or environment.ground changed) rebuilds.
-function syncAutomaticGround(record, parts = record.scene.parts) {
-  const placement = automaticGroundPlacement(record.scene, parts);
+function syncAutomaticGround(record) {
+  const placement = automaticGroundPlacement(record.scene);
   if (Boolean(placement) !== Boolean(record.renderer.groundPart)) {
     rebuildRenderer(record);
     record.renderer.resize();
@@ -432,7 +431,7 @@ function syncAutomaticGround(record, parts = record.scene.parts) {
   }
   if (placement) {
     placeAgentGround(record.renderer.groundPart, placement);
-    record.renderer.updateParts([...parts, record.renderer.groundPart]);
+    record.renderer.updateParts([...record.scene.parts, record.renderer.groundPart]);
   }
 }
 
@@ -487,35 +486,6 @@ function syncReferenceImages(record, shown) {
   record.rendererTextured = sceneIsTextured(record.scene);
 }
 
-// A final render (a job frame, a pass, a path trace) leaves out a part whose properties.render is false, with its shadow and
-// reflections, as the Studio shot does (src/part-display-draw.js). A preview (look, review) is the viewport target and draws it.
-// The key names the skipped parts; a scene with none keeps its own parts list, so its pixels do not change.
-// The page tests run this file with its imports stripped, so a scene with no flagged part must not reach drawFor or partsForTarget.
-function skippedFromRenderKey(parts) {
-  if (!parts.some(part => part.properties?.render === false)) return '';
-  return parts.filter(part => drawFor(part, 'render') === 'skip').map(part => part.name).join('\u0000');
-}
-
-function partsDrawnBy(scene, target) {
-  return target === 'render' && skippedFromRenderKey(scene.parts) ? partsForTarget(scene.parts, 'render') : scene.parts;
-}
-
-function drawnParts(record) {
-  return partsDrawnBy(record.scene, record.options.drawTarget);
-}
-
-// Like the reference images, the renderer takes its parts at construction, so a change of what the target skips builds a new one.
-function syncDrawTarget(record, target) {
-  const key = target === 'render' ? skippedFromRenderKey(record.scene.parts) : '';
-  if (key === (record.drawKey ?? '')) return;
-  record.drawKey = key;
-  record.options = { ...record.options, drawTarget: key ? 'render' : 'viewport' };
-  rebuildRenderer(record);
-  record.renderer.resize();
-  record.rendererTopology = record.scene.topologyRevision;
-  record.rendererTextured = sceneIsTextured(record.scene);
-}
-
 function draw(record, time = 0, camera = record.scene.camera, frameOptions = {}) {
   // A heavy edit ranks its coplanar triangles right after it returns (#2905); a frame never draws them unranked.
   record.scene.settleFlush?.();
@@ -525,8 +495,6 @@ function draw(record, time = 0, camera = record.scene.camera, frameOptions = {})
   }
   // Shrink the existing target first so a smaller look can recover a staging-budget failure.
   record.renderer.resize();
-  syncDrawTarget(record, frameOptions.target);
-  const parts = drawnParts(record);
   if (frameOptions.referenceImages !== undefined) syncReferenceImages(record, frameOptions.referenceImages);
   if (record.rendererTopology !== record.scene.topologyRevision) {
     const textured = sceneIsTextured(record.scene);
@@ -535,27 +503,27 @@ function draw(record, time = 0, camera = record.scene.camera, frameOptions = {})
     if (!replacedInPlace && (textured || record.rendererTextured || record.asset || record.options.referenceParts?.length)) {
       rebuildRenderer(record);
     } else if (!replacedInPlace) {
-      record.renderer.replaceParts(parts);
+      record.renderer.replaceParts(record.scene.parts);
     }
     record.rendererTextured = textured;
     record.rendererTopology = record.scene.topologyRevision;
     record.renderer.resize();
   } else {
-    record.renderer.updateParts(parts);
+    record.renderer.updateParts(record.scene.parts);
   }
   // Cloth and a sea driven by an ocean time track rewrite their geometry in place, so a seek only uploads the new values.
-  for (const part of parts) {
+  for (const part of record.scene.parts) {
     if (!isLiveGeometry(part.geometry)) continue;
     const { positions, normals, skyVisibility, indices } = part.geometry;
     updatePartVertices(record.renderer, part, positions, normals, { skyVisibility, ...(isReindexedGeometry(part.geometry) && { indices }) });
   }
   forgetShadowFitsOfMovedSea(record);
-  syncAutomaticGround(record, parts);
+  syncAutomaticGround(record);
   syncShadowCascades(record);
   syncSequenceTextures(record);
   const environment = record.scene.environment;
   const effects = record.scene.effects;
-  const shadow = fitAgentShadow(record.scene.shadow, parts);
+  const shadow = fitAgentShadow(record.scene.shadow, record.scene.parts);
   const shadowKey = JSON.stringify([environment.lightDirection, shadow]);
   if (record.shadowKey !== shadowKey) {
     record.renderer.shadowBounds = resolveAgentShadow(shadow, environment.lightDirection);
@@ -569,8 +537,8 @@ function draw(record, time = 0, camera = record.scene.camera, frameOptions = {})
   record.renderer.userPasses?.setAntialias(record.scene.postPassesAntialias);
   record.renderer.pixelGrid?.set(record.scene.pixelGrid);
   applyRecipeWindHeading(record.renderer, environment);
-  const { objectMotion, referenceImages: _referenceImages, target: _target, ...renderOptions } = frameOptions;
-  const frame = { ...camera, environment: litEnvironment(parts, environment, Boolean(record.renderer.groundPart)), effects, exposure: effects.exposure, time, lines: environment.lines, ...windFrame(environment), ...renderOptions, effects: effectsWithFStop(renderOptions.effects ?? effects, camera) };
+  const { objectMotion, referenceImages: _referenceImages, ...renderOptions } = frameOptions;
+  const frame = { ...camera, environment: litEnvironment(record.scene.parts, environment, Boolean(record.renderer.groundPart)), effects, exposure: effects.exposure, time, lines: environment.lines, ...windFrame(environment), ...renderOptions, effects: effectsWithFStop(renderOptions.effects ?? effects, camera) };
   // Object motion blur, a mask by parts and a user pass with `objects` all read the object ID pass.
   let needsObjectIds = Boolean(objectMotion) || postPasses.some(pass => pass.objects);
   if (effects.colorBalance || effects.colorCorrection || effects.sunRays || effects.glare || effects.lensDistortion || effects.stylize || effects.composite || effects.localToneMapping) {
@@ -731,19 +699,18 @@ function coplanarCarryFor(scene) {
   return { held: coplanarHeldByScene.get(scene), key: () => (scene.motionTime == null ? undefined : scene.revision) };
 }
 
-function initializeRenderer(scene, { memoryBudgetMiB, backend, transparent = false, tier = 'realtime', referenceParts = [], drawTarget }) {
+function initializeRenderer(scene, { memoryBudgetMiB, backend, transparent = false, tier = 'realtime', referenceParts = [] }) {
   probeSnippets(scene);
-  const parts = partsDrawnBy(scene, drawTarget);
-  const placement = automaticGroundPlacement(scene, parts);
+  const placement = automaticGroundPlacement(scene);
   const hasBlendedWater = scene.parts.some(part => part.material.tag === 'water' && part.material.alphaMode === 'blend');
-  const renderer = installCoplanarDiagnostics(installRenderPasses(installCameraEffects(new CrucibleRenderer(canvas, [...parts, ...referenceParts], {
+  const renderer = installCoplanarDiagnostics(installRenderPasses(installCameraEffects(new CrucibleRenderer(canvas, [...scene.parts, ...referenceParts], {
     ground: placement ? createAgentGround(placement) : false,
     hdr: true,
     compactColor: !hasBlendedWater,
     depth: true,
     world: scene.environment.world,
-    environment: litEnvironment(parts, scene.environment, Boolean(placement)),
-    shadowBounds: resolveAgentShadow(fitAgentShadow(scene.shadow, parts), scene.environment.lightDirection),
+    environment: litEnvironment(scene.parts, scene.environment, Boolean(placement)),
+    shadowBounds: resolveAgentShadow(fitAgentShadow(scene.shadow, scene.parts), scene.environment.lightDirection),
     shadowCascades: cascadesFor(scene),
     skyOpenness,
     fogSkyVisibility,
@@ -1290,7 +1257,7 @@ window.__agentPreview = {
       ? { ...record.scene.effects, depthOfField: { ...record.scene.effects.depthOfField, ...depthOfFieldOverrides } }
       : undefined;
     const outputFramebuffer = floatOutput && !pass ? record.floatModule.outputFor(record, canvas).framebuffer : undefined;
-    const drawFrame = () => draw(record, rendererTime, shotCamera, { referenceImages: false, target: 'render', pass, passDepthRange, passFloat, previousCamera, outputFramebuffer, ...(motionTime === undefined ? {} : { passTime: motionTime }), ...(objectMotion ? { objectMotion } : {}),
+    const drawFrame = () => draw(record, rendererTime, shotCamera, { referenceImages: false, pass, passDepthRange, passFloat, previousCamera, outputFramebuffer, ...(motionTime === undefined ? {} : { passTime: motionTime }), ...(objectMotion ? { objectMotion } : {}),
       ...(brightness === 1 ? {} : { exposure }), ...(shotEffects ? { effects: shotEffects } : {}) });
     const wireframe = pass === 'wireframe' ? record.wireframeModule.withWireframe(record.renderer, drawFrame) : drawFrame();
     // The first lit frame of a job is checked; a pass or a fade has no exposure to judge.
@@ -1329,7 +1296,7 @@ window.__agentPreview = {
     tracedExposure = record.scene.effects.exposure;
     tracedLocalToneMapping = record.scene.effects.localToneMapping ?? null;
     const result = await renderPathTracedImage({
-      parts: partsDrawnBy(record.scene, 'render'),
+      parts: record.scene.parts,
       // The scene's motion blur shutter also blurs a grid volume that carries velocity (#1759), in the trace as in the rasterizer.
       environment: { ...pathTraceEnvironment(environment), ...(record.scene.effects.motionBlur.shutter > 0 ? { volumeShutter: record.scene.effects.motionBlur.shutter } : {}) },
       camera: record.scene.camera,
@@ -1369,7 +1336,7 @@ window.__agentPreview = {
     heldNativeExportRanges = null;
     const baseline = nativeExportBaseline;
     nativeExportBaseline = null;
-    const packed = exportNativeSceneTables({ parts: partsDrawnBy(record.scene, 'render'), environment, camera, options: packOptions, kernel, instancing: instancing === true,
+    const packed = exportNativeSceneTables({ parts: record.scene.parts, environment, camera, options: packOptions, kernel, instancing: instancing === true,
       transport: chunked ? 'chunks' : 'message', maximumTriangles,
       modules: { buildTraceScene, resolveTexture, buildNativeInput, buildJobNativeInput, buildFlattenedJobNativeInput, pack, gridVolumeInput } });
     let exported = packed;
@@ -1789,7 +1756,7 @@ window.__agentPreview = {
   branchRecipe({ sessionId, name }) {
     const record = requireSession(sessionId);
     const branch = record.branches.get(name);
-    return { recipe: branch.recipe, stale: branch.baseKey !== JSON.stringify(record.scene.exportRecipe()) };
+    return { recipe: branch.recipe, baseKey: branch.baseKey, stale: branch.baseKey !== JSON.stringify(record.scene.exportRecipe()) };
   },
   /** Keep one branch: replay its operations on the live scene (one revision), then drop every branch. */
   keepBranch({ sessionId, name, expectedRevision }) {
