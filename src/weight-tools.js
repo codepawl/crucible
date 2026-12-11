@@ -7,6 +7,7 @@ import { finishWithNormalize, prepareAutoNormalize } from './weight-normalize.js
 
 export { mirrorWeights } from './weight-mirror.js';
 export { normalizeWeights } from './weight-normalize.js';
+export { cleanWeights, limitWeights, sampleWeights, smearWeights, transferWeights } from './weight-edits.js';
 
 // Clean-up tools for skin weights (#3875). Each takes a mesh whose vertex groups are the weights and returns
 // { mesh, weights, summary }: a new mesh, the edited groups as Float32Array by name, and { changedVertices, maxChange, ... }.

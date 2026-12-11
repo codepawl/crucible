@@ -1,0 +1,1 @@
+- Add `cleanWeights`, `limitWeights`, `transferWeights`, `sampleWeights` and `smearWeights` to the weight tools in `loadWeightTools()` (#3752)
