@@ -1,0 +1,1 @@
+- scene:agent-scene+lazy: the mirror options and the loose piece filter are two small modules that load with the mesh edits, so the core scene bundle does not grow.
