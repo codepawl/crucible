@@ -183,6 +183,32 @@ An edit can grow, shrink or sharpen a mask and keep some faces out of the stroke
 - Vertices at the same position share one mask value, the largest of their copies.
 - `invert_mask` is a stroke, and it works through `mesh_edit` like the others.
 
+## Make a mask from distance, shape or colour, then cut along it
+
+These functions build the vertex mask for you and cut a mesh along it. The mask is the point attribute `mask`, the one the strokes and filters above already read (1 holds a vertex still). They are library code: no mesh edit, recipe field or MCP tool takes them, and `scene_capabilities` does not list them. An agent reaches the same ground through the `grow_mask`, `shrink_mask` and `sharpen_mask` entries above or a `mask` stroke.
+
+```js
+import { expandMask, maskByCavity, maskByColor, extractMask, sliceMask } from '@codepawlhq/crucible/addons/mesh';
+
+const { mesh: nearCentre } = expandMask(mesh, { seeds: [12], distance: 1.5, falloff: 0.5 });
+const { mesh: dents } = maskByCavity(mesh, { factor: 3 });
+const { mesh: reds } = maskByColor(mesh, { color: [1, 0, 0], threshold: 0.2 });
+const { mesh: patch } = extractMask(nearCentre, { thickness: 0.1 });   // the masked faces as their own mesh, given depth
+const { masked, rest } = sliceMask(nearCentre);                        // two meshes, cut left open
+```
+
+| Function | Options | Result |
+| --- | --- | --- |
+| `expandMask(mesh, { seeds, steps \| distance, falloff })` | `seeds`: 1 to 4096 vertex indices. Exactly one of `steps` (1 to 256 whole edges) or `distance` (a length along the edges). `falloff`: a band past the reach where the mask eases from 1 to 0, in extra edges with `steps` (0 to 64) or extra length with `distance`. | On a 5x5 unit grid, 1 step or distance 1.5 from the centre masks 5 vertices, 2 steps or distance 2.5 masks 13. Distance follows edge length, so a grid with 0.5 spacing and distance 1.5 masks 21. Vertices at one position (a UV seam) count as one. |
+| `maskByCavity(mesh, { factor, invert })` | `factor` above 0 to 1000 (default 1), `invert` (default `false`). | A vertex below the average of its neighbours along its normal gets `depth * factor`, capped at 1, where depth is that gap in mean edge lengths, so scaling the whole mesh up or down leaves the mask unchanged. Flat and bulging vertices get 0. A vertex on an open border sees its neighbours on one side only, so a rim can read as a dent or a bulge it does not have. `invert` masks the bulges instead. |
+| `maskByColor(mesh, { color, threshold, falloff })` | `color`: red, green, blue from 0 to 1. `threshold` 0 to 1.732 (default 0.1), `falloff` 0 to 1.732 (default 0). | Mask 1 where the mean corner `color` of a vertex lies within `threshold` of `color` (straight RGB distance), easing to 0 over `falloff`. The stored values are compared as they are, with no colour space conversion, and alpha is ignored. Throws when the mesh has no corner `color`; a `color` stroke or a `vertex_color` edit makes one. |
+| `extractMask(mesh, { threshold, thickness, offset })` | `threshold` above 0 to 1 (default 0.5). `thickness` above 0 calls `solidifyMesh`, with its `offset` from -1 to 1 (default -1). | A new mesh from the faces whose every vertex has mask at or above `threshold`. Unused vertices are dropped and attributes follow their faces. |
+| `sliceMask(mesh, { threshold })` | Same `threshold`. | `{ masked, rest, summary }`: the faces `extractMask` would take, and every other face. Their face counts add up to the source. The cut is left open, nothing fills the hole. |
+
+- The first three return `{ mesh, mask, summary: { masked } }`: the mesh carries the new mask (an older mask is replaced) and `mask` is the same `Float32Array`.
+- A face that has some masked and some unmasked vertices goes to `rest` in `sliceMask` and is left out by `extractMask`.
+- Every function leaves the mesh you pass in alone and gives the same bytes for the same input. Bad input throws an error that names the value and what to pass.
+
 ## Dynamic detail: add triangles where you sculpt, remove them where they crowd
 
 A `detail` entry makes a mesh finer near a spot and, if you ask, coarser again where triangles crowd. Long edges split in two and short edges collapse into one of their ends. It works in a recipe, `scene_create`, `mesh_edit` and `sculptMesh`.
