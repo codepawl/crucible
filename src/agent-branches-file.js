@@ -41,7 +41,7 @@ export async function syncBranchesFile(filePath, names, readBranch) {
   for (const name of names) {
     const branch = await readBranch(name);
     baseKey ??= branch.baseKey ?? null;
-    branches.push({ name, recipe: branch.recipe, ...(branch.stale ? { stale: true } : {}) });
+    branches.push({ name, recipe: branch.recipe, baseKey: branch.baseKey ?? null, ...(branch.stale ? { stale: true } : {}) });
   }
   await writeBranchesFile(filePath, { baseKey, branches });
 }
@@ -99,7 +99,7 @@ export async function readBranchesFile(filePath, { validateRecipe = null } = {})
     } catch {
       return ignored(`A branch in the file has a name over ${BRANCHES_FILE_LIMITS.maximumNameLength} characters, no recipe or a scene that fails validation, so the variants were ignored.`);
     }
-    branches.push({ name: entry.name, recipe: entry.recipe, stale: entry.stale === true });
+    branches.push({ name: entry.name, recipe: entry.recipe, baseKey: typeof entry.baseKey === 'string' ? entry.baseKey : null, stale: entry.stale === true });
   }
   return { branches, baseKey: typeof document.baseKey === 'string' ? document.baseKey : null, notice: null };
 }

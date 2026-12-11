@@ -58,11 +58,12 @@ test('branches reach the host with the scene and again when only the branches fi
     assert.deepEqual(updates[0].branches, [], 'no file means no branches');
     assert.equal(updates[0].branchesNotice, null);
 
-    await writeBranchesFile(branchesFilePathFor(scenePath), { baseKey: 'base', branches: [{ name: 'warm', recipe: variant([0.9, 0.5, 0.1]) }] });
+    await writeBranchesFile(branchesFilePathFor(scenePath), { baseKey: 'base', branches: [{ name: 'warm', baseKey: 'older-base', recipe: variant([0.9, 0.5, 0.1]) }] });
     child.stdout.write(`${JSON.stringify(step)}\n`);
     await tick();
     assert.equal(updates.length, 2, 'only the branches file changed');
     assert.deepEqual(updates[1].branches.map(branch => branch.name), ['warm']);
+    assert.equal(updates[1].branches[0].baseKey, 'older-base', 'the bridge hands each variant its own base key to the host');
     assert.equal(updates[1].text, updates[0].text);
 
     child.stdout.write(`${JSON.stringify(step)}\n`);
@@ -74,13 +75,13 @@ test('branches reach the host with the scene and again when only the branches fi
     await tick();
     assert.equal(updates.length, 3);
     assert.deepEqual(updates[2].branches, []);
-    assert.match(updates[2].branchesNotice, /not valid JSON/);
+    assert.match(updates[2].branchesNotice, /could not be read as JSON/);
 
     await writeBranchesFile(branchesFilePathFor(scenePath), { baseKey: 'base', branches: [{ name: 'bad', recipe: { format: 'crucible.scene', schemaVersion: 1, nodes: [{ id: 'x', geometry: 'missing' }] } }] });
     child.stdout.write(`${JSON.stringify(step)}\n`);
     await tick();
     assert.deepEqual(updates[3].branches, []);
-    assert.match(updates[3].branchesNotice, /failed scene validation/);
+    assert.match(updates[3].branchesNotice, /fails validation/);
     bridge.stop();
     await run;
   } finally {

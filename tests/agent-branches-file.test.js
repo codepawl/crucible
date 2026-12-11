@@ -30,6 +30,7 @@ test('sync writes every branch atomically and removes the file when none are lef
     const read = await readBranchesFile(filePath);
     assert.deepEqual(read.branches.map(branch => [branch.name, branch.stale]), [['warm', false], ['cool', true]]);
     assert.equal(read.baseKey, 'base');
+    assert.deepEqual(read.branches.map(branch => branch.baseKey), ['base', 'base'], 'each variant keeps the key of the scene it was made from');
     assert.deepEqual((await readdir(folder)).sort(), ['scene.json.branches.json']);
     await syncBranchesFile(filePath, [], async () => { throw new Error('not read'); });
     assert.equal(existsSync(filePath), false);

@@ -122,6 +122,7 @@ const EVALUATION_TIMEOUT_MS = previewDeadlineMilliseconds();
 const HIGH_PRECISION_FORMATS = new Set(['png16', 'exr']);
 // Idempotent read-only preview calls tolerate one extra grace window when a shared GPU stalls past the first deadline
 // instead of immediately discarding every open scene (#3462).
+const SCENE_CHANGING_PREVIEW_METHODS = new Set(['apply', 'restore', 'setMeshStack', 'editMesh']);
 const READ_ONLY_PREVIEW_METHODS = new Set(['inspect', 'inspectMeshes', 'walkMap', 'look', 'exportRecipe', 'snapshot', 'branchRecipe', 'matteTargets', 'wedgeRecipes']);
 // A browser stuck in a long shader compile may never answer the close request; teardown waits this long, then goes on (#2200).
 const BROWSER_CLOSE_TIMEOUT_MS = 5000;
@@ -1028,7 +1029,10 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
   }
 
   // Hosts that show the scene (Studio) read the branches from a file next to it; a failed write never fails the tool.
+  // A scene change makes the branches stale, so the file is written again after it.
+  const mirroredBranchNames = new Map();
   async function mirrorBranches(sessionId, names) {
+    mirroredBranchNames.set(sessionId, names);
     const filePath = process.env[BRANCHES_FILE_ENVIRONMENT_VARIABLE];
     if (!filePath) return;
     try {
@@ -1045,7 +1049,9 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
       phase = 'failed';
       throw new Error(`The preview browser disconnected. ${RECOVERY_HINT}`);
     }
-    return evaluate(method, input, page, timeoutMs);
+    const result = await evaluate(method, input, page, timeoutMs);
+    if (SCENE_CHANGING_PREVIEW_METHODS.has(method) && mirroredBranchNames.get(input.sessionId)?.length) await mirrorBranches(input.sessionId, mirroredBranchNames.get(input.sessionId));
+    return result;
   }
 
   // Names the call that ran long: its method, and for an edit list the kinds of operation it carried, so the caller knows what to split (#2200).
