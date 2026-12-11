@@ -265,7 +265,7 @@ The selected object gets an outline that follows its shape, around each letter o
 ### Panel layout
 
 - **Width.** Docked, drag the inner edge of the right column to make it 240 to 520 px wide. Drag the gap between the two cards to give the Scene card more or less of the column.
-- **Rail strip.** Drag the edge 80 px past the minimum width to fold the column to a 40 px icon strip.
+- **Rail strip.** Drag the edge 80 px past the minimum to fold the column to a 40 px icon strip.
   - Minimizing Scene and Properties folds it too.
   - Press any icon, or double click the strip, to unfold it.
 - **Left column.** It folds the same way to one icon per card.
@@ -1679,7 +1679,7 @@ The tools that return a new revision are `scene_create`, `scene_create_asset`, `
 
 ### Keep the agent to the scene
 
-- Start the agent tool in an empty folder with only the Crucible MCP server and its file and shell tools off.
+- Start the agent tool in an empty folder with only the Crucible MCP server. Turn its file and shell tools off.
 - Do not load your own instructions or settings into the run.
 - Tell it in the first line that the scene is already open and it must not create a new one.
 - Ask for small edits, one visible change each, to get a pointer per step.
