@@ -5,6 +5,7 @@ import { STUDIO_BAR_POPOVER_CSS } from './studio-bar-popover.js';
 import { browserStorage, makeBarMovable, STUDIO_MOVABLE_BAR_CSS } from './studio-movable-bar.js';
 import { createOrientationGroup, createProportionalGroup, createSnapGroup, createTransformBar, STUDIO_TRANSFORM_BAR_CSS } from './studio-transform-bar.js';
 import { createModeSwitcherGroup } from './studio-mode-switcher.js';
+import { createPivotGroup } from './studio-pivot.js';
 
 // The groups of the tool strip whose controls a person may hide. Edit-mode controls come and go on their own and stay out.
 const CUSTOMIZABLE_GROUPS = Object.freeze(['Transform tool', 'Snapping', 'Edit the scene', 'Show or hide']);
@@ -31,7 +32,7 @@ function customizableItems(toolbarElement) {
  * preferences as Settings. `proportional` says what the proportional group needs from edit mode, and `proportionalMenuButton`
  * is the strip's own chevron for the popover that edit mode builds.
  */
-export function createViewportBars({ documentReference, createElement, createIconButton, createIcon, viewportElement, toolbarElement, preferences, setPreferences, toggleSnapping, keyLabel, proportional, proportionalMenuButton, proportionalPopoverId, modeSwitcher = null }) {
+export function createViewportBars({ documentReference, createElement, createIconButton, createIcon, controller, viewportElement, toolbarElement, preferences, setPreferences, toggleSnapping, keyLabel, proportional, proportionalMenuButton, proportionalPopoverId, modeSwitcher = null }) {
   const storage = browserStorage(documentReference);
   let railElement = toolbarElement.querySelector?.('.crucible-studio-toolbar-rail') ?? null;
   if (!railElement) {
@@ -75,6 +76,7 @@ export function createViewportBars({ documentReference, createElement, createIco
     groups: [
       ...(modeSwitcher ? [createModeSwitcherGroup({ createElement, createIconButton, createIcon, ...modeSwitcher })] : []),
       createOrientationGroup({ createIconButton, createIcon, preferences, setPreferences }),
+      ...(controller ? [createPivotGroup({ createIconButton, createIcon, preferences, setPreferences, controller })] : []),
       createSnapGroup({ createIconButton, createIcon, preferences, setPreferences, toggleSnapping, keyLabel }),
       createProportionalGroup({ createIconButton, ...proportional, keyLabel, popoverId: proportionalPopoverId, onOpenOptions: chevron => { popoverAnchor = chevron; } }),
     ],

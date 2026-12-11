@@ -1,0 +1,1 @@
+- Studio has a Pivot button in the transform bar that picks what a rotation or scale of several selected parts turns around: the active part, the selection centre, the average of origins or each part's own origin (#3895)
