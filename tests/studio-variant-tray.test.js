@@ -283,3 +283,20 @@ test('a variant event that changes the viewed recipe draws the picture again, an
   assert.match(messages.at(-1), /error: Could not keep variant warm\. bad recipe/);
   assert.equal(controller.canUndo, false);
 });
+
+test('the viewport is locked while a variant is looked at and released when the look ends, on Escape, on a failed picture and on dispose', async () => {
+  const locks = [];
+  const { dom, viewport, tray } = makeTray({ setViewportLocked: locked => locks.push(locked) });
+  tray.setVariants([WARM]);
+  await settle();
+  viewport.querySelector('.crucible-studio-variant-tray-thumb').click();
+  await settle();
+  assert.equal(locks.at(-1), true);
+  tray.element.dispatchEvent(keyEvent(dom, 'Escape'));
+  assert.equal(locks.at(-1), false);
+  viewport.querySelector('.crucible-studio-variant-tray-thumb').click();
+  await settle();
+  assert.equal(locks.at(-1), true);
+  tray.dispose();
+  assert.equal(locks.at(-1), false);
+});

@@ -98,7 +98,7 @@ function visibleBox(element) {
  * Builds the tray for one Studio. `controller` is the Studio controller (`loadRecipe`, `exportRecipe`, `viewCamera`), `mountInto`
  * the viewport element, and `renderPicture(recipe, size, camera)` resolves a picture URL (Studio's own renderer by default).
  */
-export function createVariantTray({ documentReference, controller, mountInto, announce = () => {}, announceError = () => {}, renderPicture = renderVariantPicture, readLook = () => readViewportLook(mountInto.closest?.('.crucible-studio')), schedule = (callback, delay) => setTimeout(callback, delay) }) {
+export function createVariantTray({ documentReference, controller, mountInto, announce = () => {}, announceError = () => {}, setViewportLocked = () => {}, renderPicture = renderVariantPicture, readLook = () => readViewportLook(mountInto.closest?.('.crucible-studio')), schedule = (callback, delay) => setTimeout(callback, delay) }) {
   const element = documentReference.createElement('div');
   element.className = `${TRAY_CLASS} crucible-studio-island`;
   element.setAttribute('role', 'group');
@@ -124,6 +124,7 @@ export function createVariantTray({ documentReference, controller, mountInto, an
   let lookKey = '';
   let sceneKey = null;
   let staleCheckQueued = false;
+  let viewportLocked = false;
 
   const visible = () => variants.filter(variant => !hidden.has(variant.name));
 
@@ -158,7 +159,15 @@ export function createVariantTray({ documentReference, controller, mountInto, an
     note.textContent = `Showing variant ${variant.name}.${reason ? ` Keep is off: it was ${reason}.` : ''} Press Esc or click it again to go back to the scene.`;
   }
 
+  // Asks the host to lock or unlock the viewport only when that changes, so a Studio that never looked at a variant is never touched.
+  function lockViewport(locked) {
+    if (viewportLocked === locked) return;
+    viewportLocked = locked;
+    setViewportLocked(locked);
+  }
+
   function stopPreview() {
+    lockViewport(false);
     previewing = null;
     previewKey = null;
     preview.hidden = true;
@@ -170,6 +179,8 @@ export function createVariantTray({ documentReference, controller, mountInto, an
     previewing = variant.name;
     previewKey = variant.key;
     preview.hidden = true;
+    // Studio treats a locked viewport like the Export workspace: no overlay, no picks, drags, edit keys or orbit, until the look ends.
+    lockViewport(true);
     render();
     try {
       const { look, aspect } = currentLook();
@@ -423,6 +434,7 @@ export function createVariantTray({ documentReference, controller, mountInto, an
     previewingName: () => previewing,
     dispose() {
       generation += 1;
+      lockViewport(false);
       resizeObserver?.disconnect();
       element.remove();
       preview.remove();
@@ -433,7 +445,12 @@ export function createVariantTray({ documentReference, controller, mountInto, an
 registerStudioInstanceHook(context => {
   const viewport = context.root.querySelector?.('.crucible-studio-viewport');
   if (!viewport) return {};
-  const tray = createVariantTray({ documentReference: context.root.ownerDocument, controller: context.controller, mountInto: viewport, announce: context.announce, announceError: context.announceError });
+  const setViewportLookLock = locked => {
+    if (locked) context.root.dataset.variantLook = 'true';
+    else delete context.root.dataset.variantLook;
+    context.requestFrame?.();
+  };
+  const tray = createVariantTray({ documentReference: context.root.ownerDocument, controller: context.controller, mountInto: viewport, announce: context.announce, announceError: context.announceError, setViewportLocked: setViewportLookLock });
   const onVariants = event => tray.setVariants(event.detail?.variants);
   context.root.addEventListener(VARIANTS_EVENT, onVariants);
   const onViewportLookMayHaveChanged = () => queueMicrotask(() => tray.refreshLook());

@@ -1196,6 +1196,35 @@ function animatedRecipe() {
   };
 }
 
+test('while a variant is looked at the viewport is locked: no overlay, no edit keys, nothing changes, and it all comes back (#3887)', testContext => {
+  const ui = mountStudio(testContext);
+  const press = (key, properties = {}) => dispatch(ui.canvas, 'keydown', { key, ...properties });
+  ui.selectRow('hero');
+  ui.dom.runAnimationFrames(performance.now());
+  assert.ok(ui.gizmo.children.length > 0, 'a selected node draws its outline and handles');
+  const before = JSON.stringify(ui.studio.exportRecipe());
+  const undoStepsBefore = ui.controller.canUndo;
+  ui.root.dataset.variantLook = 'true';
+  ui.controller.selectNode(null);
+  ui.controller.selectNode('hero');
+  ui.dom.runAnimationFrames(performance.now());
+  assert.equal(ui.gizmo.children.length, 0, 'the overlay and handles are not drawn');
+  for (const key of ['Delete', 'g', 'r', 's']) press(key);
+  press('d', { ctrlKey: true });
+  ui.dom.runTimers();
+  assert.equal(JSON.stringify(ui.studio.exportRecipe()), before, 'edit keys change nothing');
+  assert.equal(ui.controller.canUndo, undoStepsBefore, 'and add no undo step');
+  assert.equal(ui.controller.selectedNodeId, 'hero');
+  delete ui.root.dataset.variantLook;
+  ui.controller.selectNode(null);
+  ui.controller.selectNode('hero');
+  ui.dom.runAnimationFrames(performance.now());
+  assert.ok(ui.gizmo.children.length > 0, 'the overlay is back when the look ends');
+  assert.equal(ui.controller.selectedNodeId, 'hero', 'with the same selection');
+  press('Delete');
+  assert.equal(ui.studio.exportRecipe().nodes.some(node => node.id === 'hero'), false, 'and the keys work again');
+});
+
 test('keyboard shortcuts edit, undo, redo, duplicate and delete from anywhere in the page', testContext => {
   const ui = mountStudio(testContext);
   const press = (key, properties = {}) => dispatch(ui.canvas, 'keydown', { key, ...properties });
