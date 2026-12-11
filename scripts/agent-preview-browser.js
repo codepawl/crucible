@@ -34,7 +34,7 @@ import { assetCopyKey, recipeAssetNeeds } from '../src/agent-scene-assets.js';
 import { clipDisplayName, resolveClipIndex } from '../src/clip-name.js';
 import { exportGlb } from '../src/export.js';
 import { omittedFromGlb } from '../src/glb-export-omissions.js';
-import { addSunToGlb } from '../src/export-sun-light.js';
+import { addSceneLightsToGlb } from '../src/export-sun-light.js';
 import { bakeMovingPartTracks, hasBakedNodeTracks, motionClip } from '../src/glb-export-motion.js';
 import { matrixFrame } from '../src/export-skeleton.js';
 import '../src/texture-update.js';
@@ -946,6 +946,13 @@ function seekForExport(record, motionTime) {
   else record.scene.sampleMotion(motionTime);
 }
 
+// The sun and the area lights go into the file after the export (export-sun-light.js), so the exporter itself stays small.
+function sceneLightsOf(recipe) {
+  const { lightDirection, keyColor, keyIntensity, sunAngularRadius, areaLights = [] } = recipe.environment ?? {};
+  const sun = lightDirection && (keyIntensity ?? 1) > 0 ? { direction: lightDirection, color: keyColor, intensity: keyIntensity, angularRadius: sunAngularRadius } : undefined;
+  return { sun, areaLights };
+}
+
 // The scene's parts already carry the current pose, including IK and node overrides, so skinned parts export it as is.
 // Without a motionTime the recipe's node tracks are baked into one clip with the bone clip, and the camera and the point
 // and spot lights are written beside the parts. `written` tells omittedFromGlb what the file now carries.
@@ -964,11 +971,12 @@ function posedExport(record, { bakeMotion }) {
     options.camera = scene.camera;
     written.camera = true;
   }
-  const { pointLights = [], spotLights = [], lightDirection, keyColor, keyIntensity, sunAngularRadius } = recipe.environment ?? {};
-  const sun = lightDirection && (keyIntensity ?? 1) > 0 ? { direction: lightDirection, color: keyColor, intensity: keyIntensity, angularRadius: sunAngularRadius } : undefined;
+  const { pointLights = [], spotLights = [] } = recipe.environment ?? {};
+  const { sun, areaLights } = sceneLightsOf(recipe);
   if (pointLights.length || spotLights.length) options.lights = { pointLights, spotLights };
   written.lights = Boolean(options.lights || sun);
-  return { sun, parts: scene.parts.map(withoutRoundoffShear), options: { ...options, nodePaths: nodePathsOf(recipe.nodes) }, written };
+  written.areaLights = true;
+  return { sun, areaLights, parts: scene.parts.map(withoutRoundoffShear), options: { ...options, nodePaths: nodePathsOf(recipe.nodes) }, written };
 }
 
 /** "parent > child" for each node that has a parent, so an export error says where the node sits. */
@@ -1015,7 +1023,8 @@ function clipExport(record, clipReference) {
   const clip = { ...sourceClip, name, tracks: [...sourceClip.tracks, ...weightTracksFromGltfAnimation(animation)] };
   // Edited parts export their edited geometry on the source part's own matrix, skin and morph.
   const parts = asset.parts.map((part, index) => scene.parts[index].geometry === part.geometry ? part : { ...part, geometry: scene.parts[index].geometry });
-  return { parts, options: { nodes: scene.exportNodes(), clips: [clip] }, written: { boneIds: asset.nodes.map(node => node.id) } };
+  const { sun, areaLights } = sceneLightsOf(recipe);
+  return { sun, areaLights, parts, options: { nodes: scene.exportNodes(), clips: [clip] }, written: { boneIds: asset.nodes.map(node => node.id), areaLights: true } };
 }
 
 function bytesToBase64(bytes) {
@@ -1782,9 +1791,9 @@ window.__agentPreview = {
       const unitFrom = unit !== undefined || format === '3mf' ? 'request' : (recipe.output?.units ? 'recipe' : 'default');
       return { sessionId, revision: record.scene.revision, format, ...facts, unitFrom, bytes: bytes.byteLength, data: bytesToBase64(bytes) };
     }
-    const { parts, options, written, sun } = clip === undefined ? posedExport(record, { bakeMotion: motionTime === undefined }) : clipExport(record, clip);
+    const { parts, options, written, sun, areaLights } = clip === undefined ? posedExport(record, { bakeMotion: motionTime === undefined }) : clipExport(record, clip);
     const exported = exportGlb(parts, { ...options, ...(maxTextureSize === undefined ? {} : { maxTextureSize }) });
-    const binary = sun ? addSunToGlb(exported, sun) : exported;
+    const binary = addSceneLightsToGlb(exported, { sun, areaLights });
     if (binary.byteLength > maximumBytes) {
       throw new RangeError(`The GLB is ${binary.byteLength} bytes, above the ${maximumBytes} byte limit. Lower maxTextureSize or simplify the scene.`);
     }
