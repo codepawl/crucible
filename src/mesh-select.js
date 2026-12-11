@@ -21,7 +21,7 @@ export { selectByProblem };
 //   { "sharp_edges": { "angle": 30 } }               faces bordering edges bent past angle degrees or marked sharp
 //   { "similar": { "from": rule, "by": "normal" } }  faces similar to the seed selection by normal, area, sides or tag
 //   { "problem": "non-manifold-edge" }                every face of a problem mesh_inspect reports (mesh-select-problems.js)
-//   { "linked": rule }, { "shrink": rule, "steps": 1 }, { "mirror": rule, "axis": "x" }, { "checker": rule, "every": 2 }, { "random": rule, "ratio": 0.5, "seed": 1 }  (mesh-select-rules.js)
+//   { "linked": rule }, { "shrink": rule, "steps": 1 }, { "mirror": rule, "axis": "x" }, { "side": rule, "axis": "x", "mode": "greater" }, { "checker": rule, "every": 2 }, { "random": rule, "ratio": 0.5, "seed": 1 }  (mesh-select-rules.js)
 //   { "slot": 1 }, { "faceSet": 3 }                    faces of a material slot or a sculpt face set (mesh-select-slots.js)
 
 export const MAX_RULE_DEPTH = 16;

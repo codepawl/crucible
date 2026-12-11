@@ -658,6 +658,8 @@ Each choice is one undo step. The pick is cleared afterwards.
 - similar: by normal, area, sides, length, bend or valence
 - loops and rings of the selected edges, linked, grow and shrink
 - pattern: every 2nd, half at random, mirror across an axis
+- linked, up to a border (face mode): seams, sharp edges, material borders, UV island borders or a 30 degree bend, so the part stops where the border runs
+- the side of the active face (face mode, one face selected): the faces past it, before it or level with it on X, Y or Z
 
 A row runs in the current mode and replaces the selection. Hold **Shift** to add to it. A row that does not fit is dimmed, and its tooltip says why. The status line reports the result, for example "12 edges selected". Selecting adds nothing to the undo history.
 

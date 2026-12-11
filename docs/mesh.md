@@ -134,6 +134,8 @@ Selection rules:
 | `{ "linked": rule }` | every face of each connected part that holds a selected face ([select by topology and pattern](#select-by-topology-and-pattern)) |
 | `{ "shrink": rule, "steps": 1 }` | the selection minus faces touching an unselected face or an open edge, repeated (1 to 64) |
 | `{ "mirror": rule, "axis": "x", "at": 0, "tolerance": 0.0001 }` | the faces whose centres mirror the selected faces' centres across the plane `axis = at` |
+| `{ "linked": rule, "delimit": "seam" }` | the faces joined to a selected face through shared edges, stopping at `seam`, `sharp`, `material`, `uv` or `angle` borders ([up to a border](#select-the-side-and-linked-up-to-a-border)) |
+| `{ "side": rule, "axis": "x", "mode": "greater" }` | the faces past (`greater`), before (`less`) or level with (`aligned`) the one active face along an axis |
 | `{ "checker": rule, "every": 2, "offset": 0 }` | every Nth selected face in index order |
 | `{ "random": rule, "ratio": 0.25, "seed": 1 }` | each selected face kept with probability `ratio`, decided by the seed |
 | `{ "slot": 1 }` | faces assigned to material slot 1, the position in the geometry `slots` list ([select by slot and face set](#select-by-slot-and-face-set)) |
@@ -167,6 +169,15 @@ Edge rules (`edges`), seeded by any edge rule such as `{ "edges": [[11, 12]] }`:
 Either kind of rule can be thinned with `checker` (`every` 1 to 1000000, `offset` 0 to `every` minus 1; counts the selected elements in index order) or `random` (`ratio` 0 to 1, whole-number `seed`). Bad values are refused with the rule name, the value and the allowed range. Loops and rings are edge rules only; there is no face loop rule. Edge rules nest at most 16 deep, like face rules.
 
 The rules load with the mesh module: edits through `scene_apply` and the `mesh` entry have them. A bundle that imports `selectFaces` or `selectEdges` from the source files directly adds one line, `import './mesh-select-rules.js'`, to use them; without it the rule throws an error that says so.
+
+### Select the side and linked up to a border
+
+Two face rules answer "everything on that side of this face" and "this part, up to its border".
+
+- `side` takes the one face its inner rule selects as the active face, for example `{ "side": { "faces": [4] }, "axis": "x", "mode": "greater" }`. `axis` is `x`, `y` or `z` (default `x`) in the mesh's local space. `mode` `greater` picks the faces whose centre lies past the active centre by more than `threshold`, `less` the faces before it, `aligned` the faces within `threshold` of it, the active face included. `threshold` runs from 0 to 1000000, default 0.0001. An inner rule that selects no face or several is refused with the count, and so is a bad axis, mode or threshold, naming the valid values. On a unit cube, face 4 on the x = 0 side with `greater` gives faces 0, 1, 2, 3 and 5.
+- `linked` with `delimit` grows the selection across shared edges and stops at a border: `seam` and `sharp` (edges carrying those marks), `material` (the slot changes), `uv` (the UV coordinates of the shared edge differ, an island border) or `angle` (the faces bend apart by more than `angle` degrees, default 30, only with `delimit: "angle"`). `delimit` takes one name or a list of at most five. Two faces that meet only at a corner are not linked here, unlike plain `linked`. A mesh with no seam or sharp marks, or no UVs, is refused for that border with what to do; a mesh with no material slots counts as one slot. With a seam on the four edges around a cube's top face, linked from a side face up to `seam` gives the five other faces, and the top face on its own gives itself.
+
+In Studio, Select by... in face mode has a row for each border and for each axis and mode of the side rule; the side rows need one face selected.
 
 ### Select by slot and face set
 

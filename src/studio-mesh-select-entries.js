@@ -64,6 +64,25 @@ const EXPAND = [
   ['shrink', 'Shrink the selection'],
 ].map(([id, label]) => entry({ id, group: 'Expand', label, modes: ALL_MODES, needsSelection: true, rule: id }));
 
+const LINKED_UP_TO = [
+  ['seam', 'Linked, up to seams'],
+  ['sharp', 'Linked, up to sharp edges'],
+  ['material', 'Linked, up to material borders'],
+  ['uv', 'Linked, up to UV island borders'],
+  ['angle', 'Linked, up to a 30 degree bend'],
+].map(([border, label]) => entry({ id: `linked:${border}`, group: 'Expand', label, modes: ['face'], needsSelection: true, rule: 'linked' }));
+
+const SIDE_MODE_LABELS = [['greater', 'past'], ['less', 'before'], ['aligned', 'level with']];
+
+const SIDE = ['x', 'y', 'z'].flatMap(axis => SIDE_MODE_LABELS.map(([mode, words]) => entry({
+  id: `side:${axis}:${mode}`,
+  group: 'Pattern',
+  label: `Faces ${words} the active face on ${axis.toUpperCase()}`,
+  modes: ['face'],
+  needsSelection: true,
+  rule: 'side',
+})));
+
 const PATTERN = [
   entry({ id: 'checker', group: 'Pattern', label: 'Every 2nd element of the selection', modes: ['face', 'edge'], needsSelection: true, rule: 'checker' }),
   entry({ id: 'random', group: 'Pattern', label: 'Half of the selection at random', modes: ['face', 'edge'], needsSelection: true, rule: 'random' }),
@@ -78,7 +97,7 @@ const PATTERN = [
 ];
 
 /** Every entry, in the order a person looks for them: problems, directions, shape, similar, walk, expand, pattern. */
-export const SELECT_BY_ENTRIES = Object.freeze([...PROBLEMS, ...DIRECTIONS, ...EDGE_DIRECTIONS, ...SHAPE, ...SIMILAR, ...WALK, ...EXPAND, ...PATTERN]);
+export const SELECT_BY_ENTRIES = Object.freeze([...PROBLEMS, ...DIRECTIONS, ...EDGE_DIRECTIONS, ...SHAPE, ...SIMILAR, ...WALK, ...EXPAND, ...LINKED_UP_TO, ...PATTERN, ...SIDE]);
 
 export function selectEntryById(id) {
   return SELECT_BY_ENTRIES.find(candidate => candidate.id === id) ?? null;
