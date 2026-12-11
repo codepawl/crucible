@@ -132,7 +132,7 @@ registerStudioStyle(`
   inset-block-end: calc(var(--studio-edge) + var(--studio-timeline-dock-clear, 0px) + var(--studio-drawer-clear, 272px));
 }
 .crucible-studio[data-floating="false"]:not([data-compact="true"])[data-drawer-open="true"] .crucible-studio-readout {
-  inset-inline-start: calc(var(--studio-edge) * 2 + var(--studio-rail));
+  inset-inline-start: calc(var(--studio-edge) * 2 + 48px);
 }
 `);
 
