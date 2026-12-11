@@ -1,4 +1,4 @@
-// Force fields: wind, turbulence, vortex, drag and magnet, plus harmonic, charge, guide and texture (force-fields-shaped.js).
+// Force fields: wind, turbulence, vortex, drag and magnet, plus harmonic, charge, lennardJones, guide and texture (force-fields-shaped.js).
 // One evaluation turns a field, a position, a velocity and a time into an acceleration, so particles, hair, cloth and
 // bodies all read the same fields. There is no state and no random call outside the seeded lattice hash, so the same
 // seed gives the same frames.
