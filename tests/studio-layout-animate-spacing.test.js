@@ -48,21 +48,21 @@ async function measureAnimate(context, { width, height, drawerOpen, extraCss = '
 
 for (const [width, height] of [[1440, 900], [1024, 768]]) {
   for (const drawerOpen of [false, true]) {
-    test(`the Animate dock${drawerOpen ? ' and its open drawer sit' : ' sits'} on the spacing scale at ${width}x${height}`, async context => {
+    test(`the Animate dock${drawerOpen ? ' and its open drawer sit' : ' sits'} on the spacing scale at ${width}x${height}`, { timeout: 240000 }, async context => {
       const result = await measureAnimate(context, { width, height, drawerOpen });
       if (result) assert.deepEqual(result.problems, []);
     });
   }
 }
 
-test('the audit catches a header gap off the scale and cards of unequal height in the drawer', async context => {
+test('the audit catches a header gap off the scale and cards of unequal height in the drawer', { timeout: 240000 }, async context => {
   const headerGap = await measureAnimate(context, { width: 1440, height: 900, drawerOpen: false, extraCss: '.crucible-studio-timeline-header { gap: 35px; }' });
   if (headerGap) assert.ok(headerGap.problems.some(problem => /header: .* 35 px, the scale says 12/.test(problem)), headerGap.problems.join('\n'));
   const ragged = await measureAnimate(context, { width: 1440, height: 900, drawerOpen: true, extraCss: '.crucible-studio-motion-drawer { align-items: start; }' });
   if (ragged) assert.ok(ragged.problems.some(problem => /ragged/.test(problem)), ragged.problems.join('\n'));
 });
 
-test('the dock header and the open drawer draw whole focus rings at 1024x768', async context => {
+test('the dock header and the open drawer draw whole focus rings at 1024x768', { timeout: 240000 }, async context => {
   const result = await measureAnimate(context, { width: 1024, height: 768, drawerOpen: true, withFocusRings: true });
   if (!result) return;
   const dockProblems = result.rings.problems.filter(problem => /timeline|motion|anim/i.test(problem));

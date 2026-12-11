@@ -60,6 +60,7 @@ function collectAnimateSpacingProblems(options) {
   }
 
   const drawer = dock.querySelector('.crucible-studio-motion-drawer');
+  if (options.drawerOpen && (!drawer || drawer.hidden)) problems.push('the Motion drawer did not open, so its spacing was not measured');
   if (options.drawerOpen && drawer && !drawer.hidden) {
     const dockBox = rect(dock);
     const drawerBox = rect(drawer);
