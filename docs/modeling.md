@@ -182,6 +182,9 @@ The edits take and return plain `[x, y, z]` lists, never change their input and 
 - `joinCurves(first, second, { tolerance = 1e-6 })` joins the end of `first` to the start of `second`. Ends farther apart
   fail with the gap; `reverseCurve` turns a curve around first. A join point on the straight line between its neighbours is
   dropped, so splitting in the middle of a segment and joining again gives the original point count.
+- `subdivideCurve(points, { parts, closed })` puts `parts - 1` even points into every segment, so the shape stays and the
+  point count grows. `sampleCurve(points, fraction, { closed })` gives `{ point, tangent }` at a fraction 0 to 1 of the length
+  (the tangent is a unit vector; at a corner it is the one of the segment that ends there).
 - `resamplePoints(points, { count | step, closed })` places points at even arc length. With `step` the spacing is the nearest
   even division of the length, within half a step.
 - `offsetCurve(points, distance, { closed, join = 'miter', arcSegments = 8 })` moves a flat curve sideways in its plane,
@@ -190,6 +193,21 @@ The edits take and return plain `[x, y, z]` lists, never change their input and 
 - `setHandleType(knots, indices | 'all', type)` for Bezier knots `{ position, handleIn, handleOut }`: `auto`, `vector`,
   `aligned` or `free`.
 Every edit takes up to 256 points.
+
+| Op | Call | Result |
+| --- | --- | --- |
+| Reverse | `reverseCurve(points)` | the same points walked the other way |
+| Subdivide | `subdivideCurve(points, { parts: 2 })` | the same shape with a point added in every segment |
+| Split | `splitCurve(points, 0.25)` | `{ first, second }` sharing the cut point |
+| Join | `joinCurves(first, second)` | one curve; ends farther apart than `tolerance` fail |
+| Resample | `resamplePoints(points, { count: 16 })` | 16 points at even arc length |
+| Sample | `sampleCurve(points, 0.5)` | `{ point, tangent }` halfway along |
+
+```js
+const bent = [[0, 0, 0], [4, 0, 0], [4, 4, 0]];
+sampleCurve(bent, 0.75); // { point: [4, 2, 0], tangent: [0, 1, 0] }
+subdivideCurve(bent); // [[0,0,0], [2,0,0], [4,0,0], [4,2,0], [4,4,0]]
+```
 
 ## Text
 
