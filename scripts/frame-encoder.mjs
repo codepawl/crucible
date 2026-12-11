@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { stat } from 'node:fs/promises';
 import { performance } from 'node:perf_hooks';
 import { rawFrameInputArguments } from './gpu-frame-reader.mjs';
+import { clipFormatArguments } from './render-clip-formats.mjs';
 
 /** Drain and finalization wait this long: below-normal priority jobs on a busy machine need more than 5 s. */
 export const DEFAULT_ENCODER_TIMEOUT_MS = 30000;
@@ -38,7 +39,8 @@ export function pageEncodedTimestampFilter(fps) {
 export const PAGE_ENCODED_COLOUR_FILTER = 'h264_metadata=video_full_range_flag=1:colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1';
 
 /** The complete ffmpeg argument list for one encoder, kept apart from the spawn so tests can pin it without ffmpeg. */
-export function frameEncoderArguments({ output, fps, format, backend, audioArguments, audioCodec, frameCount, width, height }) {
+export function frameEncoderArguments({ output, fps, format, backend, audioArguments, audioCodec, frameCount, width, height, clipFormat = 'mp4' }) {
+  if (clipFormat !== 'mp4') return otherClipArguments({ output, fps, format, clipFormat });
   const raw = format === 'rawvideo' ? rawFrameInputArguments({ width, height, fps }) : undefined;
   const encoded = format === 'h264';
   const codec = encoded
@@ -53,10 +55,22 @@ export function frameEncoderArguments({ output, fps, format, backend, audioArgum
     '-f', 'mp4', output];
 }
 
+/** webm and gif clips take screenshot frames (jpeg or png) on the CPU, with no sound. */
+function otherClipArguments({ output, fps, format, clipFormat }) {
+  if (format !== 'jpeg' && format !== 'png') throw new TypeError(`A ${clipFormat} clip is encoded from jpeg or png frames.`);
+  const { codec, container } = clipFormatArguments(clipFormat);
+  const colour = ['-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709'];
+  return ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'image2pipe', '-framerate', String(fps), '-vcodec', format === 'jpeg' ? 'mjpeg' : 'png',
+    '-i', 'pipe:0', ...codec, ...(clipFormat === 'gif' ? [] : ['-pix_fmt', 'yuv420p', ...colour]), ...container, output];
+}
+
 /** One streamed frame at a time. The caller owns output publication and cleanup. */
 export function createFrameEncoder({ executable = 'ffmpeg', output, fps, format = 'jpeg', backend = 'cpu',
   audioArguments = [], audioCodec = 'aac', frameCount, width, height, signal, maximumFrameBytes = 1024 * 1024,
-  maximumOutputBytes = 128 * 1024 * 1024, timeoutMs = DEFAULT_ENCODER_TIMEOUT_MS } = {}) {
+  maximumOutputBytes = 128 * 1024 * 1024, timeoutMs = DEFAULT_ENCODER_TIMEOUT_MS, clipFormat = 'mp4' } = {}) {
+  if (clipFormat !== 'mp4' && (audioArguments.length || backend !== 'cpu')) {
+    throw new TypeError(`A ${clipFormat} clip has no sound and uses the CPU encoder.`);
+  }
   if (typeof output !== 'string' || !output || !Number.isFinite(fps) || fps < 1 || fps > 60 ||
       !['jpeg', 'png', 'rawvideo', 'h264'].includes(format) || !['cpu', 'gpu'].includes(backend)) {
     throw new TypeError('Encoder requires an output path, valid fps, format and backend.');
@@ -71,7 +85,7 @@ export function createFrameEncoder({ executable = 'ffmpeg', output, fps, format 
     throw new TypeError('An encoder with audio needs frameCount, the number of frames it will receive, so the sound ends with the picture.');
   }
   signal?.throwIfAborted();
-  const argumentsValue = frameEncoderArguments({ output, fps, format, backend, audioArguments, audioCodec, frameCount, width, height });
+  const argumentsValue = frameEncoderArguments({ output, fps, format, backend, audioArguments, audioCodec, frameCount, width, height, clipFormat });
   const child = spawn(executable, argumentsValue, { windowsHide: true, stdio: ['pipe', 'ignore', 'pipe'] });
   let diagnostics = '';
   let processError;
