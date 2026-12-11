@@ -28,7 +28,7 @@ The [reference](mcp-reference.md#workflow) lists all eleven steps and what each 
 
 ## Connect a client
 
-[Connect an agent over MCP](https://crucible.codepawl.com/connect-mcp.md) has the steps for each client. Every client takes the same `command` and `args`. Use absolute paths to Node and the installed CLI, which also avoids shell-specific npm launcher behavior on Windows:
+[Connect an agent over MCP](https://github.com/codepawl/crucible/blob/main/docs/learn/connect-mcp.md) has the steps for each client. Every client takes the same `command` and `args`. Use absolute paths to Node and the installed CLI, which also avoids shell-specific npm launcher behavior on Windows:
 
 ```json
 {
