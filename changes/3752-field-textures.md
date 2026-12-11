@@ -1,0 +1,1 @@
+- Field expressions read a `texture` input with fractal types (fbm, multifractal, hybrid, ridged, hetero) in 3D or 4D with distortion, cells with manhattan, chebyshev and minkowski distances, a magic interference pattern and Gabor noise (#3752)
