@@ -110,6 +110,16 @@ Each problem has `kind`, `severity`, `count`, up to eight sample indices and a s
 
 `ok` is false when any error is present and ignores warnings. A `mesh_inspect` record with warnings carries `warningCount` and `warningCodes` (unique, sorted, at most 8) right after `ok`, such as `"ok": true, "warningCount": 1, "warningCodes": ["thin-wall"]`, so a reader of the top of the record sees a model that is approved but may not print. A record with none leaves both out. With `geometry: true`, spatial checks (`intersecting-parts`, `self-intersection`, `thin-wall`, `floating-part`, `asymmetric`) and quad distortion warnings are included.
 
+### Fail a check on chosen warnings
+
+`lintMesh(mesh, { geometry: true, failOn: ['thin-wall', 'floating-part'] })` turns those warnings into failures, so a print check can say no. `ok` becomes false and `failedOn` lists the named rules that were found. Without `failOn` nothing changes and the result has no `failedOn`. Names are any warning in the table above, an unknown name or a list longer than the warning count throws with the list of valid names, and a spatial rule needs `geometry: true`. `mesh_inspect` does not take it; its `print` block already reports `ok` and `fails` for printing.
+
+| Rule | Default | With `failOn` |
+| --- | --- | --- |
+| `thin-wall` | warning, `ok` stays true | `ok` false, listed in `failedOn` |
+| `self-intersection` | warning, `ok` stays true | `ok` false, listed in `failedOn` |
+| `floating-part` | warning, `ok` stays true | `ok` false, listed in `failedOn` |
+
 ## Selection and edits
 
 `selectFaces(mesh, rule)` turns a JSON rule into a face mask. `applyMeshEdits(mesh, edits)` runs an edit log and
