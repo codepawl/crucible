@@ -152,8 +152,8 @@ test('a sun with no direction or a negative strength fails and says what to pass
   assert.throws(() => exportWithSun({ direction: [0, 1, 0], intensity: -1 }), /keyIntensity of 0 or more/);
 });
 
-test('the omissions list names area lights but no longer the sun', () => {
-  assert.ok(GLB_EXPORT_NOTES.drops.some(line => /Area lights/.test(line)));
+test('the omissions list names area light portals but no longer the sun', () => {
+  assert.ok(GLB_EXPORT_NOTES.drops.some(line => /Area light portals/.test(line)));
   assert.ok(!GLB_EXPORT_NOTES.drops.some(line => /\bsun\b/i.test(line)));
   assert.ok(GLB_EXPORT_NOTES.writes.some(line => /and the sun/.test(line)));
 });
