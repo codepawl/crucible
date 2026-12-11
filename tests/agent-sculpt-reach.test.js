@@ -9,6 +9,7 @@ import { createAgentScene, AGENT_SCENE_CAPABILITIES } from '../src/agent-scene.j
 import { SCULPT_STROKE_TYPES } from '../src/mesh-operations.js';
 import { SURFACE_BRUSH_TYPES } from '../src/sculpt-brush-hooks.js';
 import { SCULPT_FILTER_NAMES } from '../src/sculpt-filters.js';
+import { MASK_OP_NAMES } from '../src/sculpt-mask-ops.js';
 
 // #3901: an agent reaches every sculpt stroke type and every whole-mesh filter. The recipe checks run in clean child
 // processes because the test script preloads every agent scene module, which would hide a module that never loads.
@@ -24,6 +25,12 @@ const STROKE_EXTRAS = {
 };
 const ALL_STROKES = [...SCULPT_STROKE_TYPES, ...SURFACE_BRUSH_TYPES].map(type => ({ type, ...STROKE_BASE, ...STROKE_EXTRAS[type] }));
 const ALL_FILTERS = SCULPT_FILTER_NAMES.map(filter => ({ filter, strength: 0.3, iterations: 2 }));
+// Mask operations and hide entries (#3901): sharpen_mask is the only one that takes a strength.
+const MASK_AND_HIDE_ENTRIES = [
+  ...MASK_OP_NAMES.map(filter => ({ filter, iterations: 2, ...(filter === 'sharpen_mask' ? { strength: 0.5 } : {}) })),
+  { filter: 'hide', maskAbove: 0.5 },
+  { filter: 'show_all' },
+];
 
 function meshRecipe(strokes) {
   return {
@@ -50,6 +57,12 @@ function buildInCleanProcess(strokes) {
 for (const entry of ALL_FILTERS) {
   test(`a scene_create recipe runs the ${entry.filter} sculpt filter after its on-demand mesh load`, () => {
     assert.equal(buildInCleanProcess([entry]).edits, 2);
+  });
+}
+
+for (const entry of MASK_AND_HIDE_ENTRIES) {
+  test(`a scene_create recipe runs the ${entry.filter} sculpt entry after its on-demand mesh load`, () => {
+    assert.equal(buildInCleanProcess([{ type: 'mask', ...STROKE_BASE }, entry]).edits, 2);
   });
 }
 
@@ -94,13 +107,13 @@ async function connect(context) {
   return client;
 }
 
-test('the mesh_edit tool schema accepts every stroke type and every filter the library registers', async context => {
+test('the mesh_edit tool schema accepts every stroke type, filter, mask operation and hide entry the library registers', async context => {
   const client = await connect(context);
   const created = await client.callTool({ name: 'scene_create', arguments: { recipe: meshRecipe([{ ...STROKE_BASE, type: 'inflate' }]) } });
   assert.equal(created.isError, undefined, created.content?.[0]?.text);
   const refused = [];
   let revision = 0;
-  for (const entry of [...ALL_STROKES, ...ALL_FILTERS]) {
+  for (const entry of [...ALL_STROKES, ...ALL_FILTERS, ...MASK_AND_HIDE_ENTRIES]) {
     const result = await client.callTool({ name: 'mesh_edit', arguments: { sessionId: SESSION_ID, expectedRevision: revision, geometry: 'm', edits: [{ op: 'sculpt', strokes: [entry] }], replace: true } });
     if (result.isError) refused.push(`${entry.type ?? entry.filter}: ${result.content?.[0]?.text?.slice(0, 120)}`);
     else revision = result.structuredContent.revision;
