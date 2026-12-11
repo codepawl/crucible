@@ -5,7 +5,7 @@ import test from 'node:test';
 import { createAgentScene } from '../src/agent-scene.js';
 import { exportGlb } from '../src/export.js';
 import { parseGltf } from '../src/gltf.js';
-import { nodePropertiesFromExtras } from '../src/gltf-nodes.js';
+import { nodePropertiesFromExtras } from '../src/gltf-node-properties.js';
 import { GLB_EXPORT_NOTES } from '../src/glb-export-omissions.js';
 
 const TOLERANCE = 1e-6;
