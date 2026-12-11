@@ -1,6 +1,6 @@
 # Studio
 
-Crucible Studio lets designers and AI agents work on the same `crucible.scene` recipe. It is an addon (`crucible/addons/studio`) that an app embeds. It is not a page of the public site, and it adds zero bytes to the core library entry (`crucible`).
+Crucible Studio lets designers and AI agents work on the same `crucible.scene` recipe. It is an addon (`crucible/addons/studio`) that an app embeds. It adds nothing to the core library entry (`crucible`).
 
 ![Studio on a scene of three shapes: menus and workspace tabs on top, tool rail on the left, Scene and Properties cards on the right, editor drawer tabs at the bottom](/docs-media/studio-overview.webp)
 
@@ -39,7 +39,7 @@ The scene fills the window and the controls float on top of it.
 | Bottom left | The readout: the camera, the grid step and the size of the selected object in metres |
 | Top right of the viewport | The view widget: the X, Y and Z axes as the camera sees them |
 
-Click an end of the view widget to look from the right, left, top, bottom, front or back. The turn takes a fifth of a second.
+Click an end of the view widget to look from the right, left, top, bottom, front or back.
 
 ### Menus
 
@@ -55,26 +55,23 @@ Each row shows its key.
 | **Agent** | Copy a prompt for an AI agent, and reload when it edits the file |
 | **Help** | The keyboard shortcuts, Documentation, Set up Studio and Save diagnostics report |
 
-A menu opens with a short fade of about a tenth of a second. Sliding from one top bar menu to the next switches at once. With reduced motion only the fade remains.
-
 ### Left rail
 
-The tools that change the scene come first: select, move, rotate, scale, then add an object or a light, undo and redo. Under one line sit the switches that only change what you see:
+The tools that change the scene come first: select, move, rotate, scale, add an object or a light, undo and redo. Under one line sit the switches that only change what you see.
 
-- Show or hide the grid.
-- Show or hide the output frame.
-- See through the surface (**Alt+Z**).
-- Show or hide the panels.
+| Switch | Shortcut |
+| --- | --- |
+| Show or hide the grid | |
+| Show or hide the output frame | |
+| See through the surface | **Alt+Z** |
+| Show or hide the panels | |
 
-Snapping lives on the transform bar at the top of the viewport, not on the rail. Each workspace shows only the tools its step uses.
-
-Hover an icon button, or focus it with the keyboard, to see what it is. On the rail the tooltip opens to the right with the tool name, its key and one line on what it does. It waits 300 ms on the first hover, then shows at once for the next button. Other icon buttons show their name below the button.
+Snapping lives on the transform bar at the top of the viewport. Each workspace shows only the tools its step uses. Hover an icon, or focus it with the keyboard, to see its name, key and a line on what it does.
 
 ### Scene card
 
 The card sits at the top of the right column.
 
-- The list shows whole rows only. It scrolls a row at a time.
 - Each row is an object, drawn as the shape of its geometry in the colour of its material. A stack means a group.
 - The eye hides an object. Scene materials show as swatches.
 - The search button opens a box that filters the list as you type. Esc closes it and clears the filter.
@@ -98,24 +95,20 @@ The card sits under the Scene card. A column of tab icons runs down its left edg
 
 The scene tabs come first. The tabs of the selected object follow after a gap. Each workspace opens on its own tab: Object in Build, Looks in Look and Camera in Animate. Switching tabs never switches the workspace.
 
-The arrow at the foot of the tab column opens **Visible Tabs**. Untick a tab to hide it from the column. The last tab still shown cannot be hidden. Hiding the open tab opens the first one left. Studio keeps the choice between visits (`hiddenTabs`).
-
-Rows and controls follow these rules:
+The arrow at the foot of the tab column opens **Visible Tabs**. Untick a tab to hide it. The last tab shown cannot be hidden. Studio keeps the choice between visits.
 
 - On and off settings are switches. With several objects picked and differing values, the switch reads Mixed.
-- A bounded number is a slider drawn as a field. A click or a drag sets the value, and the arrow keys step it.
-- Press and drag sideways on any number field to slide the value. Hold Shift for steps ten times finer. Click an arrow at either end to step once, or click once to type.
+- A bounded number is a slider drawn as a field. Click or drag to set it, and the arrow keys step it.
+- Drag sideways on any number field to slide the value. Hold Shift for steps ten times finer. Click an end arrow to step once, or click once to type.
 - A drag is one undo step.
-- Units sit beside the number: millimetres for focal length and sensor width, metres for lengths and degrees for angles. Typing degrees writes radians in the recipe.
-- A number shows three decimals at most. The stored value changes only when you edit it.
-
-The Properties card scrolls down only. Its rows fit the panel width, and a row of chips wraps to a second line before it would cut a name.
+- Units sit beside the number: millimetres for focal length and sensor width, metres for lengths and degrees for angles.
+- A number shows three decimals at most.
 
 #### Paint tab
 
 The Paint tab holds Texture Paint and Vertex colors. The **Paint onto** row at the top switches between them.
 
-With the Base Color channel and the Brush tool, a drag across the selected object paints a stroke into its material:
+To paint a texture, use the Base Color channel and the Brush tool:
 
 1. Select an object that has UVs.
 2. Drag across it in the viewport. A click paints one dab.
@@ -123,23 +116,20 @@ With the Base Color channel and the Brush tool, a drag across the selected objec
 
 A stroke is one undo step named Paint stroke. A reload keeps it, and a GLB export holds the painted texture. The panel says why it cannot paint when the object is skinned, has shape keys, draws as several parts or material slots, or has a material a stroke cannot go into (an image, text or layered pattern, or a tint over a pattern colour).
 
-A stroke stores the brush shown under the tools: radius, strength, hardness from the falloff, and colour. One object holds up to 64 strokes of up to 32 points each. After that the panel says so and adds nothing. An object that shares its material with another gets its own copy on the first stroke.
+A stroke uses the brush shown under the tools: radius, strength, hardness and colour. One object holds up to 64 strokes of up to 32 points each. An object that shares its material with another gets its own copy on the first stroke.
 
 With **Vertex colors**, the same drag colours the vertices under the brush. No UVs are needed.
 
 - Each vertex within the radius takes the brush colour in proportion to the strength. It is full up to the hardness and fades to nothing at the radius.
-- Every other vertex keeps its colour.
 - A mesh with no vertex colors gets them on the first stroke, white where nothing was painted.
 - A basic shape becomes a mesh of its own first. A mesh other objects use is copied.
-- A stroke is one undo step named Paint stroke, saved as a `vertex_color` edit with a `brush`. One mesh holds up to 256 edits and a stroke holds up to 32 points.
-- Vertex colors multiply the material colour. A tinted material shows one line that says so, with a **Set tint to white** button.
-- The panel refuses with a message when the object is skinned, has shape keys, draws as several parts, has modifiers (apply them first) or is not a mesh or basic shape.
-
-Undoing or redoing a stroke clears its Painted stroke message.
+- One mesh holds up to 256 edits and a stroke holds up to 32 points.
+- Vertex colors multiply the material colour. A tinted material shows a **Set tint to white** button.
+- The panel refuses when the object is skinned, has shape keys, draws as several parts, has modifiers (apply them first) or is not a mesh or basic shape.
 
 #### Modifiers tab
 
-The tab shows one collapsible block per modifier, then the **Add Modifier** button. The button opens a menu of every modifier the engine runs, in four groups:
+The tab shows one collapsible block per modifier, then the **Add Modifier** button. The button opens a menu in four groups:
 
 | Group | Modifiers |
 | --- | --- |
@@ -148,15 +138,15 @@ The tab shows one collapsible block per modifier, then the **Add Modifier** butt
 | **Normals** | smooth by angle, weighted normal, edge split |
 | **UV** | UV project, UV unwrap |
 
-- A Search row tops the menu. Type to replace the groups with one list of matches. Enter adds the first match and Esc clears the search.
-- Each modifier starts with values that change the mesh. Some change only data a plain cube does not show, such as normals, UVs and merged points. A deformer needs a mesh with points to move, such as one under a subdivision.
-- A block shows only the settings that apply. Build shows its seed only for a random order.
-- Lattice, curve, join, set position and UV pack point at another object or need data a person does not pick from a menu. Agents add them through the recipe, and the tab shows them as a block with no settings.
+- Type in the Search row to get one list of matches. Enter adds the first match and Esc clears the search.
+- A deformer needs a mesh with points to move, such as one under a subdivision.
+- A block shows only the settings that apply.
+- Lattice, curve, join, set position and UV pack point at another object. Agents add them through the recipe, and the tab shows them as a block with no settings.
 - A block has a show-in-viewport switch, move up and down (or drag the grip), Apply and Delete.
 - A shape from the Add menu becomes a mesh with its first modifier.
 - Apply bakes that one modifier into the mesh as if it were first. The others stay in the stack.
 - Each change is one undo step.
-- Edit mode on a mesh with modifiers edits its base cage. The stack stays live on preview and commit.
+- Edit mode on a mesh with modifiers edits its base cage.
 
 With nothing selected, the tab shows a dashed slot that asks you to select a shape or a mesh.
 
@@ -166,9 +156,9 @@ Wide 2D, graph and timeline editors sit in the collapsible, resizable drawer alo
 
 The **Map Viewer** lays out the selected part's base colour, roughness, metallic, normal, height, emission and paint mask maps in UV space.
 
-- Pick a map, use the wheel to zoom and drag to pan. When the image has focus, `+`, `-`, `0` and the arrow keys work too.
-- Switch the UV wire on to see seams and stretched islands. A dense part shows island borders until you zoom in.
-- The readout gives the texel, the UV and the value under the pointer. Colours are the stored sRGB bytes as hex. Roughness, metallic, height and the mask run 0 to 1. A normal shows x y z from -1 to 1.
+- Pick a map, use the wheel to zoom and drag to pan. `+`, `-`, `0` and the arrow keys work when the image has focus.
+- Switch the UV wire on to see seams and stretched islands.
+- The readout gives the texel, the UV and the value under the pointer. Roughness, metallic, height and the mask run 0 to 1. A normal shows x y z from -1 to 1.
 - A part with no UVs or no map says what to add.
 
 ### Agent card
@@ -177,10 +167,9 @@ The card sits at the foot of the right column. It shows only when the host page 
 
 - The title row has the chat icon and a minimize button. There is no close button. **View > Agent** and **Alt+M** show and hide the card.
 - The card holds the conversation, then a message field with Send. Send becomes Stop while a run goes on.
-- The conversation shows your messages, the reply as it streams, and quiet one-line rows for each step and outcome.
 - Drag the top edge to resize it. Studio remembers the height, the minimized state and whether it shows.
 
-The column holds Scene (at least 192 px), Properties (at least 240 px) and the card (at least 252 px, or 320 px while a notice shows). The card stacks under them only in a window at least 856 px tall. In a shorter window the card and Properties take turns: pressing the folded one opens it and folds the other. In a window under the compact width, the card lies over the scene.
+The column holds Scene (at least 192 px), Properties (at least 240 px) and the card (at least 252 px). The card stacks under them only in a window at least 856 px tall. In a shorter window the card and Properties take turns. Under the compact width, the card lies over the scene.
 
 ## Workspace tabs
 
@@ -188,11 +177,11 @@ Below the compact width (820 px), the active tab keeps its icon and label while 
 
 A fresh Studio has **Layout**, **Modeling**, **Shading**, **Animation** and **Rendering**. Each is built on one of four kinds: Build, Look, Animate and Export. Each tab shows only the panels and rail tools its step needs. Opening a panel from anywhere, entering mesh edit mode or adding a keyframe brings its workspace forward.
 
-A workspace is not saved in the recipe, and undo does not touch it. Studio remembers the active tab per scene, and in unsaved drafts, in the browser's storage. Reopening a scene returns you to where you left off. A scene opened for the first time uses **Settings > Interface > Open in**.
+A workspace is not saved in the recipe, and undo does not touch it. Studio remembers the active tab per scene in the browser's storage. A scene opened for the first time uses **Settings > Interface > Open in**.
 
 ### Edit the workspaces
 
-A workspace is a name, a base kind and what it remembers: the viewport shading, the inspector tab you last picked in it and whether mesh edit mode opens with it. The defaults:
+A workspace is a name, a base kind and what it remembers: the viewport shading, the inspector tab and whether mesh edit mode opens with it. The defaults:
 
 | Workspace | Kind | Shading | Notes |
 | --- | --- | --- | --- |
@@ -210,25 +199,25 @@ A workspace is a name, a base kind and what it remembers: the viewport shading, 
 | Menu | Right-click the tab or press the Menu key: Rename, Duplicate, Delete (never the last one) and Reset to defaults |
 | Cycle | **Ctrl+PageUp** and **Ctrl+PageDown** |
 
-The set is kept in the browser's storage across launches, never in the scene recipe. A tab saved as build, look, animate or export opens Layout, Shading, Animation or Rendering.
+The set is kept in the browser's storage, never in the scene recipe.
 
 ### Dock cards and the left column
 
-A second dock column sits against the left edge. It holds no card until a host adds one, so it takes no width. `studio.addDockCard({ id, title, icon, element, side: 'left' })` puts the DOM node `element` in a card that looks like the Scene and Properties cards. It returns `{ element, remove() }`. With `side: 'right'` the card joins the right column.
+A second dock column sits against the left edge. It holds no card until a host adds one, so it takes no width. `studio.addDockCard({ id, title, icon, element, side: 'left' })` puts the DOM node `element` in a card. It returns `{ element, remove() }`. With `side: 'right'` the card joins the right column.
 
-Docked, the column resizes by its inner edge. The arrow keys step it, a double click resets it, and Studio remembers its width. Floating, the cards lie over the viewport beside the tool strip.
+Docked, the column resizes by its inner edge. The arrow keys step it and a double click resets it. Floating, the cards lie over the viewport beside the tool strip.
 
 ### What each kind shows
 
-| Workspace kind | Icon | Panels | Left rail tools and docks |
-| --- | --- | --- | --- |
-| **Build** | Cube (`node`) | **Object**, **Modifiers** | Select, Move, Rotate, Scale, Snap + target, Mesh edit mode (**Tab**, with Vertex/Edge/Face, Proportional editing and Mesh tools), Add, Undo, Redo, Grid, See-through (**Alt+Z**), Panels. The Scene card shows |
-| **Look** | Droplet (`material`) | **Looks**, stack (wrench), **Look** | Select, Move, Snap + target, Add, Undo, Redo, Grid, Panels. The Scene card shows |
-| **Animate** | Play (`play`) | **Camera**, **Object** | Select, Move, Rotate, Scale, Snap + target, Add, Undo, Redo, Grid, Panels. The Scene card and the bottom timeline show |
-| **Export** | Export tray (`export`) | **Export** | Undo, Redo, Grid (locked), Panels. The Scene card and timeline hide, and the viewport locks to the saved shot |
+| Workspace kind | Panels | Left rail tools and docks |
+| --- | --- | --- |
+| **Build** | **Object**, **Modifiers** | Select, Move, Rotate, Scale, Snap + target, Mesh edit mode (**Tab**, with Vertex/Edge/Face, Proportional editing and Mesh tools), Add, Undo, Redo, Grid, See-through (**Alt+Z**), Panels. The Scene card shows |
+| **Look** | **Looks**, **Look** | Select, Move, Snap + target, Add, Undo, Redo, Grid, Panels. The Scene card shows |
+| **Animate** | **Camera**, **Object** | Select, Move, Rotate, Scale, Snap + target, Add, Undo, Redo, Grid, Panels. The Scene card and the bottom timeline show |
+| **Export** | **Export** | Undo, Redo, Grid (locked), Panels. The Scene card and timeline hide, and the viewport locks to the saved shot |
 
-- **No empty panels.** With nothing or an incompatible item selected, **Object** asks you to select an object. The Modifiers tab shows a dashed slot. **Render**, **Looks**, **World**, **Effects**, **Camera** and **Export** always hold scene-level controls.
-- **Mesh editing lives in Build.** **Tab** on a shape or mesh brings **Build** forward. Switching away from **Build** leaves mesh edit mode.
+- With nothing or an incompatible item selected, **Object** asks you to select an object and Modifiers shows a dashed slot. **Render**, **Looks**, **World**, **Effects**, **Camera** and **Export** always hold scene-level controls.
+- **Tab** on a shape or mesh brings **Build** forward. Switching away from **Build** leaves mesh edit mode.
 
 ### Viewport shading
 
@@ -236,61 +225,56 @@ Four round buttons at the top right of the viewport pick what the viewport draws
 
 | Mode | What it draws |
 | --- | --- |
-| Wireframe | The Solid backdrop and grid with no surface. Polygon edges show as thin dark lines, the back ones too. The selected object's edges are orange |
+| Wireframe | Polygon edges as thin dark lines, the back ones too. The selected object's edges are orange |
 | Solid | One matte grey clay for every object under the studio light. No cast shadows, fog, effects or post passes |
 | Material | The scene's own materials under the same studio light. No shadows, fog, effects or post passes |
 | Rendered | The scene's full look |
 
-- Each workspace opens in the mode it remembers: Layout and Modeling in Solid, Shading in Material, Animation in Rendered. Export draws the saved shot, stays Rendered and hides the buttons.
-- **Z** opens the same four modes as a pie at the pointer. **Shift+Z** flips Wireframe.
-- Studio keeps the choice for that workspace across launches. It is a display choice only. It changes nothing in the recipe, is not undoable, and a saved still always draws the scene's own look.
-- Wireframe loads its drawing code the first time you pick it, and shows no edges until then.
-- In a straight side view the standing grid is drawn over the whole screen, the floor included.
+- Each workspace opens in the mode it remembers: Layout and Modeling in Solid, Shading in Material, Animation in Rendered. Export draws the saved shot and hides the buttons.
+- **Z** opens the four modes as a pie at the pointer. **Shift+Z** flips Wireframe.
+- It is a display choice only. It changes nothing in the recipe, is not undoable, and a saved still always draws the scene's own look.
 
 ### Output frame
 
-The viewport draws the scene's output size (Render > Output) as a frame of that shape, centred with room around it. The world outside the frame is dimmed. The view widens so the whole frame fits, at any viewport size and for any lens or projection.
+The viewport draws the scene's output size (Render > Output) as a frame, with the world outside it dimmed. What sits inside the frame is what Save PNG and a render write, edge to edge.
 
-What sits inside the frame is what Save PNG and a render write, edge to edge. The frame button on the rail, or **Output frame** in Settings > Viewport, shows or hides it outside Export. Studio keeps the choice (`frameGuideVisible`, off by default). The frame is a view setting. The recipe and its field of view do not change, and framing the selection fits it inside the frame.
+The frame button on the rail, or **Output frame** in Settings > Viewport, shows or hides it outside Export. It is off by default. The recipe and its field of view do not change, and framing the selection fits it inside the frame.
 
 ### Motion trail
 
-**View > Motion trail** (off until you turn it on, and remembered) draws the path the selected part travels in the Animation workspace. You see a thin line, a small dot on every translation key and a larger dot where the part is at the playhead.
+**View > Motion trail** (off until you turn it on) draws the path the selected part travels in the Animation workspace. You see a thin line, a small dot on every translation key and a larger dot at the playhead.
 
-The path comes from the same motion that plays. A parent, easing and a muted channel count as they do in playback. A part with fewer than two live translation keys shows nothing. The trail is a viewport aid. It is not saved in the scene, is not an undo step and does not appear in a render or an export.
+A part with fewer than two live translation keys shows nothing. The trail is a viewport aid. It is not saved, is not an undo step and does not appear in a render or an export.
 
 ## The grid, the floor and the panels
 
-The ground carries a grid that covers the floor far out, with the X axis in red and the Z axis in blue.
+The ground carries a grid with the X axis in red and the Z axis in blue.
 
 - Up close it has one line per metre. Zooming out grows the step tenfold (10 m, 100 m). Zooming in shrinks it (10 cm). The readout at the bottom left names the step.
-- Every tenth line is stronger. Lines thin and fade with distance.
-- The grid is a working aid. It is not part of the recipe and stays out of PNG, GLB and pack exports. `studio.setGridVisible(false)` hides it from code.
-- Front, Back, Right and Left first centre the selection (or the whole scene), then look straight along the axis. They keep the distance unless the object would not fit.
-- Looking along X or Z, the grid stands up behind what you look at, facing you. Red X shows in Front and Back, and blue Z in Right and Left.
-- Every line is centred on the edge it marks, so the edges of a block sit exactly on the grid.
+- Every tenth line is stronger.
+- The grid is not part of the recipe and stays out of PNG, GLB and pack exports. `studio.setGridVisible(false)` hides it from code.
+- Front, Back, Right and Left first centre the selection (or the whole scene), then look straight along the axis.
+- Looking along X or Z, the grid stands up behind what you look at. Red X shows in Front and Back, and blue Z in Right and Left.
 
-The floor reaches the horizon however far you zoom out (up to 400 m from the target). The viewport draws the scene beyond the `far` of the scene camera. A PNG export still uses the scene camera as saved. The viewport leaves its own floor out when the recipe sets `environment.ground` to false or one of its parts already forms the floor.
+The floor reaches the horizon however far you zoom out (up to 400 m from the target). The viewport leaves its own floor out when the recipe sets `environment.ground` to false or one of its parts already forms the floor.
 
 ### Selection outline
 
-The selected object gets an outline that follows its shape. It goes between the points of a star and around each letter of text. An object with more than 8,000 triangles (a scan) gets the same outline from a mask the graphics card draws. Without WebGL2 it gets an outline around its hull.
+The selected object gets an outline that follows its shape, around each letter of text too. A scan with more than 8,000 triangles gets the outline from a mask the graphics card draws. Without WebGL2 it gets an outline around its hull.
 
 ### Panel layout
 
 - **Width.** Docked, drag the inner edge of the right column to make it 240 to 520 px wide. Drag the gap between the two cards to give the Scene card more or less of the column.
-- **Rail strip.** Push the edge 80 px past the narrowest width and the column folds to a 40 px strip of small icons. Minimizing Scene and Properties (and History, when it shows) folds it the same way. A press on any icon opens the column again, as does pulling the edge out by 80 px or a double click on the strip. The column opens at the width it had. Studio keeps a fold made with the edge (`panelRailed`).
-- **Left column.** It folds the same way to one icon per card (`leftPanelRailed`).
-- **Floating.** Each card is its own window. Drag its left edge to change only its width, and its bottom edge to change only its height. Hold Ctrl (Meta on a Mac) to resize both cards together. The grips show under the pointer or the keyboard, take the arrow keys, and a double click resets that card to its automatic size.
+- **Rail strip.** Push the edge 80 px past the narrowest width and the column folds to a 40 px strip of small icons. Minimizing Scene and Properties folds it too. Press any icon, pull the edge out by 80 px or double click the strip to open it again.
+- **Left column.** It folds the same way to one icon per card.
+- **Floating.** Each card is its own window. Drag its left edge to change its width and its bottom edge to change its height. Hold Ctrl (Meta on a Mac) to resize both cards together. The arrow keys work on the grips and a double click resets that card.
 - **Card fold.** The arrow in the head of each card folds it to its head.
-- **Saved sizes.** Studio keeps `sceneWidth`, `propertiesWidth`, `sceneHeight` and `propertiesHeight` for floating cards, and `panelWidth` and `sceneShare` for the docked column. A size of 0 means automatic.
 - **Default layout.** The bar, the rail and the column sit on the edges of the window, so nothing covers the scene. Turn on **Floating panels** in Settings to let the scene fill the window with the panels over it.
-- **Narrow windows.** Below 820 px the two cards start closed. The right panel button on the rail opens them. The rail has a left and a right panel button, and a button with nothing to open is not shown.
+- **Narrow windows.** Below 820 px the two cards start closed. The right panel button on the rail opens them.
 
 ### Lost graphics context
 
-When the browser drops the WebGL context, Studio pauses the picture and shows a notice over the viewport. It draws again by itself when the context returns, with the scene, selection and camera untouched. The notice offers **Reload** if the context has not returned after a few seconds. A frame that throws is handled the same way: the notice names the error, and the next change to the view tries again.
-
+When the browser drops the WebGL context, Studio pauses the picture and shows a notice over the viewport. It draws again by itself when the context returns. The notice offers **Reload** if the context has not returned after a few seconds.
 ## Timeline
 
 ![The Animation workspace with the camera tab on the right and the timeline docked under the viewport](/docs-media/studio-timeline.webp)
