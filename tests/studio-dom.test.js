@@ -2817,7 +2817,7 @@ test('workspaces run Build, Look, Animate, Export and each shows only the panels
 
   assert.equal(ui.root.dataset.workspace, 'build');
   assert.equal(workspaceTab('build').getAttribute('aria-selected'), 'true');
-  assert.deepEqual(shownTabs(), ['render', 'looks', 'look', 'effects', 'node', 'modifiers', 'camera', 'material', 'print', 'mesh-problems', 'sim-rig', 'uv', 'face-rule', 'maps', 'paint', 'nodes', 'animPro', 'greasePencil']);
+  assert.deepEqual(shownTabs(), ['render', 'looks', 'look', 'effects', 'node', 'modifiers', 'camera', 'material', 'assets', 'print', 'mesh-problems', 'sim-rig', 'uv', 'face-rule', 'maps', 'paint', 'nodes', 'animPro', 'greasePencil']);
   assert.equal(tabList.hasAttribute('hidden'), false, 'Build holds every property tab, scene tabs first');
   assert.equal(ui.controller.activeTab, 'node', 'Build opens on Object');
 
@@ -3193,6 +3193,7 @@ test('Settings change the snap, the handles and what the viewport shows, and are
     snapEnabled: false,
     snapTarget: 'increment',
     transformOrientation: 'local',
+    transformPivot: 'active',
     gizmoSize: 'large',
     chatTextSize: 'medium',
     interfaceScale: 100,

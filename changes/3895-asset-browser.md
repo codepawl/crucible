@@ -1,0 +1,1 @@
+- The Studio Assets tab lists the shapes, generators and scene parts, searches them by name and tag, and places one at the origin or where it is dragged, as one undo step (#3895)
