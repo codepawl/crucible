@@ -1,0 +1,1 @@
+- The Studio UV tab shows texel density in px/m for the selected islands and can pin islands so packing leaves them alone (#3752)
