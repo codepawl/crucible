@@ -174,7 +174,7 @@ function faceCorners(mesh, face) {
 }
 
 /** Add a face of the source mesh, optionally reversed, through a vertex map. */
-function copyFace(builder, mesh, face, vertexMap, { reversed = false, keepTags = true, tags = [], tagSwap = null } = {}) {
+export function copyFace(builder, mesh, face, vertexMap, { reversed = false, keepTags = true, tags = [], tagSwap = null } = {}) {
   const corners = faceCorners(mesh, face);
   if (reversed) corners.reverse();
   const vertices = corners.map(corner => vertexMap[mesh.cornerVertices[corner]]);

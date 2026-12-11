@@ -8,7 +8,8 @@ import {
 } from './mesh-ops.js';
 import { meshBoolean, BOOLEAN_OPERATIONS } from './mesh-boolean.js';
 import { createMeshData } from './mesh-data.js';
-import { arrayMesh, solidifyMesh } from './mesh-stack.js';
+import { solidifyMesh } from './mesh-stack.js';
+import { ARRAY_SHAPE_FIELDS, arrayMeshShaped, normalizeArrayShape } from './mesh-array-shapes.js';
 import { mirrorMeshAxes } from './mesh-reshape.js';
 import {
   bevelEdges, MAX_BEVEL_SEGMENTS, BEVEL_AFFECT_TYPES, BEVEL_OFFSET_TYPES, BEVEL_VMESH_METHODS, BEVEL_MITER_MODES,
@@ -263,6 +264,7 @@ function normalizeTransformSelection(edit, normalized, index) {
 // The fields an op takes: its listed fields, plus the vertex and edge selections a move takes instead of a face rule.
 function editFields(op, definition) {
   if (op === 'remesh') return [...definition.fields, ...REMESH_FINISH_FIELDS];
+  if (op === 'array') return [...definition.fields, ...ARRAY_SHAPE_FIELDS];
   return ELEMENT_MOVE_OPERATIONS.includes(op) ? [...definition.fields, ...ELEMENT_SELECTION_FIELDS] : definition.fields;
 }
 
@@ -391,6 +393,12 @@ export function normalizeMeshEdits(edits) {
         normalized.offset = edit.offset === undefined ? [0, 0, 0] : vector(edit.offset, index, 'offset');
         normalized.relativeOffset = edit.relativeOffset === undefined ? (edit.offset === undefined ? [1, 0, 0] : [0, 0, 0]) : vector(edit.relativeOffset, index, 'relativeOffset');
         normalized.merge = edit.merge === undefined ? 0 : finiteNumber(edit.merge, index, 'merge', { minimum: 0, maximum: 1e3 });
+        Object.assign(normalized, normalizeArrayShape(edit, (field, value, expected) => { throw editField(index, field, value, expected); }));
+        if (edit.fitLength !== undefined) delete normalized.count;
+        if (normalized.shape === 'circle' || normalized.shape === 'curve') {
+          delete normalized.offset;
+          delete normalized.relativeOffset;
+        }
         break;
       case 'solidify':
         normalized.thickness = finiteNumber(edit.thickness, index, 'thickness', { minimum: 0, exclusiveMinimum: true });
@@ -978,7 +986,7 @@ function runEdit(current, edit, index, { resolveCutter, resolveHeight, resolveJo
 
 const GENERATORS = Object.freeze({
   mirror: (mesh, edit) => mirrorMeshAxes(mesh, { ...edit, axes: edit.axes ?? [edit.axis] }),
-  array: (mesh, edit) => arrayMesh(mesh, edit),
+  array: (mesh, edit) => arrayMeshShaped(mesh, edit),
   solidify: (mesh, edit) => solidifyMesh(mesh, edit),
 });
 

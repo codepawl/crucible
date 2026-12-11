@@ -294,7 +294,7 @@ These four (and `bevel`, below) work as edits and as stack nodes:
 | Op | Fields | Creates tags |
 | --- | --- | --- |
 | `mirror` | `axis` (`x` default, `y`, `z`) or `axes` (one to three different axes), `bisect`, `flip`, `merge` (default 0.001), `name` | `<name>.mirrored` |
-| `array` | `count` (1 to 256, default 2), `offset` [x, y, z], `relativeOffset` [x, y, z] in bounding-box sizes (default [1, 0, 0] unless `offset` is given), `merge`, `name` | `<name>.last` |
+| `array` | `count` (1 to 256, default 2), `offset` [x, y, z], `relativeOffset` [x, y, z] in bounding-box sizes (default [1, 0, 0] unless `offset` is given), `merge`, `name`, and the layouts below | `<name>.last` |
 | `solidify` | `thickness`, `offset` (-1 inward by default, 1 outward, 0 centred), `evenThickness` (default true), `name` | `<name>.inner`, `<name>.rim` |
 
 - `mirror` reflects across the plane through the local origin. Vertices within `merge` of the plane are shared by
@@ -304,6 +304,12 @@ These four (and `bevel`, below) work as edits and as stack nodes:
 - `mirror` with `axes` such as `["x", "z"]` mirrors over each plane in turn, so one, two or three axes give 2, 4 or 8 copies. Every copy keeps its faces pointing outward and the seams between copies are welded by `merge`. Pass `axis` or `axes`, not both.
 - `mirror` with `bisect: true` cuts away the far side of each plane first (the negative side, or the positive side with `flip: true`), so a mesh that crosses a plane does not overlap its own mirror image. It fails when nothing is left on the kept side. `flip` needs `bisect`.
 - `array` with `merge` welds touching copies and removes the faces between them, giving one solid.
+- `array` with `shape: "circle"` turns the copies about an axis through a centre, so each copy also faces along the circle. Fields: `axis` (`x`, `y` default or `z`), `center` [x, y, z] (default the origin) and `angle`, the total turn in degrees from -360 to 360 (default 360). A full turn spreads `count` copies evenly and does not repeat the first; a smaller angle puts the first copy at 0 and the last at `angle`. About +y, the first turn carries +x toward -z. `offset` and `relativeOffset` are refused with this shape.
+- `array` with `shape: "curve"` puts `count` copies (2 to 256) at equal arc lengths along `curve`, a list of 2 to 64 points. The copy's local origin lands on the point and its +x follows the direction of the segment it sits on, turned by the shortest rotation. `offset` and `relativeOffset` are refused with this shape.
+- `array` with `fitLength` (a length above 0, the default line shape only) replaces `count`: copies sit at 0, 1, 2 steps and so on while the distance stays within `fitLength`, so a 1 m step and `fitLength: 2.5` give 3 copies. It is an error to pass `count` as well, a step of 0, or a length that needs more than 256 copies.
+- `array` with `randomize` ({ `seed` whole number 0 to 4294967295, `translation` [x, y, z] up to that distance either way, `rotation` [x, y, z] degrees either way, `scale` 0 to 0.99, each copy grows or shrinks by up to that fraction }) jitters every copy, the first included, about the middle of the mesh's box before the layout places it. The same seed gives the same bytes. Without these options the array is byte for byte what it was before.
+- Not done: start and end caps (they need a second mesh passed in), so `array` has no `startCap` or `endCap`.
+- Through MCP these fields reach `scene_create` today (checked through the MCP client), because a mesh edit or stack node is an open record there, and every value is checked and bounded at that boundary. `scene_capabilities` does not list them yet, so an agent only finds them here.
 - `solidify` adds an inner shell and rim quads along open edges. An open surface becomes a closed wall; a closed
   surface becomes a hollow shell (reported as a cavity).
 
