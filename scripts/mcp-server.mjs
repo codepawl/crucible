@@ -8,7 +8,7 @@ import { MOTION_PROPERTY_KIND_NAMES } from '../src/motion-property-kinds.js';
 import { BRANCH_NAME_PATTERN } from '../src/agent-branches.js';
 import { MAX_KEYS_PER_TRACK } from '../src/motion-validation.js';
 import { TEXTURE_SEQUENCE_LIMITS } from '../src/texture-sequence-limits.js';
-import { HEIGHT_PARALLAX_LIMITS, NORMAL_CONVENTIONS, TEXTURE_MAP_FIELDS, UV_TRANSFORM_LIMITS } from '../src/texture-set-fields.js';
+import { BAKE_FROM_LIMITS, HEIGHT_PARALLAX_LIMITS, NORMAL_CONVENTIONS, TEXTURE_MAP_FIELDS, UV_TRANSFORM_LIMITS } from '../src/texture-set-fields.js';
 import { readEnvironmentVariable } from '../src/environment-variable.js';
 import { McpServer } from '@modelcontextprotocol/server';
 import { resolveJobRoot } from './agent-job-root.mjs';
@@ -269,6 +269,12 @@ const materialFields = {
   textureSet: z.string().max(256).optional().describe('Name of a catalog texture set (scene_asset_catalog textureSets): fills colorMap, normalMap, roughnessMap, metallicMap, occlusionMap and heightMap; scene_capabilities textureSet.'),
   ...Object.fromEntries(TEXTURE_MAP_FIELDS.map(field => [field, catalogImageId.optional()])),
   normalConvention: z.enum(NORMAL_CONVENTIONS).optional().describe('opengl (default) or directx normal map; directx has its green channel flipped on load.'),
+  bakeFrom: z.strictObject({
+    geometry: z.string().min(1).max(256).describe('Id of the detailed geometry in the recipe.'),
+    maps: z.array(z.enum(BAKE_FROM_LIMITS.maps)).min(1).max(BAKE_FROM_LIMITS.maps.length).optional().describe('normal (default), ao, curvature.'),
+    resolution: z.number().int().min(BAKE_FROM_LIMITS.resolution[0]).max(BAKE_FROM_LIMITS.resolution[1]).optional().describe('Texture side in pixels, 1024 default.'),
+    cage: z.number().positive().optional().describe('Metres the rays start above the low surface.'),
+  }).optional().describe('Bakes the detail of another geometry onto the meshes using this material; scene_capabilities bakeFrom.'),
   heightScale: z.number().min(HEIGHT_PARALLAX_LIMITS.scale[0]).max(HEIGHT_PARALLAX_LIMITS.scale[1]).optional().describe('Metres a heightMap sinks below the surface; above 0 draws it as parallax relief (raster only); scene_capabilities textureSet.'),
   heightFade: z.number().min(HEIGHT_PARALLAX_LIMITS.fade[0]).max(HEIGHT_PARALLAX_LIMITS.fade[1]).optional().describe('Metres from the eye where the relief has faded to plain normal mapping.'),
   heightSteps: z.number().int().min(HEIGHT_PARALLAX_LIMITS.steps[0]).max(HEIGHT_PARALLAX_LIMITS.steps[1]).optional().describe('Ray steps of the relief.'),

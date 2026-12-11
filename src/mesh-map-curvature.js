@@ -62,9 +62,9 @@ function texelSpacings(triangleOf, points, resolution) {
 
 // The sample points: on a lattice whose spacing in each triangle is as close to SAMPLE_SPACING_SHARE of the radius as the
 // texels allow, so the points are spread evenly over the surface, however the UV map stretches it.
-function buildGrid(triangleOf, points, lowCorner, cellSize) {
+function buildGrid(triangleOf, spacingGroupOf, points, lowCorner, cellSize) {
   const resolution = Math.round(Math.sqrt(triangleOf.length));
-  const { sums, counts } = texelSpacings(triangleOf, points, resolution);
+  const { sums, counts } = texelSpacings(spacingGroupOf, points, resolution);
   const wantedSpacing = cellSize * SAMPLE_SPACING_SHARE;
   const stepOf = (triangle, axis) => {
     const count = counts[triangle * 2 + axis];
@@ -75,9 +75,9 @@ function buildGrid(triangleOf, points, lowCorner, cellSize) {
   for (let texelY = 0; texelY < resolution; texelY++) {
     for (let texelX = 0; texelX < resolution; texelX++) {
       const texel = texelY * resolution + texelX;
-      const triangle = triangleOf[texel];
-      if (triangle < 0) continue;
-      if (texelX % stepOf(triangle, 0) !== 0 || texelY % stepOf(triangle, 1) !== 0) continue;
+      if (triangleOf[texel] < 0) continue;
+      const group = spacingGroupOf[texel];
+      if (texelX % stepOf(group, 0) !== 0 || texelY % stepOf(group, 1) !== 0) continue;
       const key = gridKey(points, texel, lowCorner, cellSize);
       const members = cellOf.get(key);
       if (members) members.push(texel);
@@ -153,11 +153,13 @@ function curvatureOfTexel(texel, context) {
 /**
  * Curvature 0 to 1 for each covered texel (0.5 flat, up on convex folds, down on concave ones) and 0 for the rest.
  * `surface` is { triangleOf, points } from the rasterizer, `normals` the face normals, `lowCorner` the bounding box corner
- * and `radius` the reach in metres, at least the bounding box diagonal over GRID_CELLS_PER_AXIS.
+ * and `radius` the reach in metres, at least the bounding box diagonal over GRID_CELLS_PER_AXIS. `spacingGroupOf` names, per
+ * texel, the UV face it belongs to when `triangleOf` does not (a baked map, where each texel carries its own normal); the
+ * sample lattice is thinned per group.
  */
-export function surfaceCurvature(surface, normals, { lowCorner, radius, gain }) {
+export function surfaceCurvature(surface, normals, { lowCorner, radius, gain, spacingGroupOf = surface.triangleOf }) {
   const { triangleOf, points } = surface;
-  const grid = buildGrid(triangleOf, points, lowCorner, radius);
+  const grid = buildGrid(triangleOf, spacingGroupOf, points, lowCorner, radius);
   const context = { triangleOf, points, normals, grid, lowCorner, radius, gain };
   const values = new Float32Array(triangleOf.length);
   for (let texel = 0; texel < values.length; texel++) {

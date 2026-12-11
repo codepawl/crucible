@@ -74,6 +74,35 @@ const material = {
 
 When `normalMap` is present, the shader reorients `detailNormalMap` onto the primary normal in tangent space via Reoriented Normal Mapping (RNM). When `normalMap` is absent, `detailNormalMap` perturbs the geometric normal directly through the TBN or cotangent frame. The shader code lives in `@codepawlhq/crucible/addons/detail-normal-shader` so scenes without `detailNormalMap` emit identical GLSL; `detailNormalScale`, `detailUvScale`, and `detailRoughnessStrength` require `detailNormalMap`, and procedural tags, `unlit`, and `boxMapScale` reject it. Path tracers ignore `detailNormalMap` and list it under `ignored`.
 
+## Baking a detailed mesh into the material {since 0.28.0}
+
+A recipe material with `bakeFrom` writes the detail of another geometry into the UV space of the meshes that use it, so a low mesh (a `retopo` result, or a flat copy) keeps the sculpted look in every renderer and in the GLB export:
+
+```js
+{ id: 'rock', bakeFrom: { geometry: 'rock-high', maps: ['normal', 'ao'], resolution: 1024 } }
+```
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `geometry` | required | Id of the detailed geometry in the recipe. Both meshes are read in their own object space, so a low copy of the high mesh lines up with it. |
+| `maps` | `['normal']` | Any of `normal`, `ao`, `curvature`. `normal` and `ao` become the material `normalMap` and `occlusionMap`. `curvature` is baked and reported as `curvatureMap` on the built material; no shader reads it yet. |
+| `resolution` | `1024` | Texture side in pixels, a whole number from 8 to 2048. |
+| `cage` | a tenth of the low mesh size | Metres the rays start above the low surface. |
+
+Build time, measured on one CPU core of a laptop with a high mesh of 50 thousand and of 200 thousand triangles (best of three; other jobs shared the machine, so runs vary by up to a factor of two):
+
+| Maps | 256 | 512 | 1024 |
+| --- | --- | --- | --- |
+| `normal`, 50k triangles | 0.1 s | 0.3 s | 1.7 s |
+| `normal`, 122k triangles (smooth vertex normals, padded) | not measured | not measured | 4.7 s |
+| `normal`, `ao`, 50k triangles | 1.2 s | 4.5 s | 18 s or more |
+| `normal`, `ao`, 122k triangles | not measured | 10.6 s | not measured |
+| `normal`, `ao`, `curvature`, 50k triangles | 1.7 s | 4.9 s | 20 s or more |
+
+The 122k rows were re-measured after the smooth-normal bake (best of three, on a machine with a load average near 20, so an idle machine should be faster); 1024 stays the default because the build takes about 5 s or less. The 50k rows and the 256 and 512 columns of the first rows date from before it. `ao` casts 16 rays for every texel, so it is opt-in: ask for it at 512 or below unless a slow build is fine, or pass `resolution` 256 while you iterate.
+
+The occlusion map `bakeFrom` binds is 1 (white) where unoccluded and darker inside crevices, as the renderer and glTF read it; the `ao` of the Studio bake keeps its documented meaning. A bake where under 90 percent of the covered texels found detail says so in `bakedDetail.note`. Each texel casts a ray from the low surface at the high mesh and takes its normal at the hit; occlusion and curvature are measured on the high mesh at that hit point (`bakeHighToLowMaps` in `src/mesh-map-bake.js`). The bake runs when the part is built and is kept per pair of geometries and options, so the same input gives the same bytes and a rebuild does not bake again. A low mesh without UVs, an unknown `geometry` or a high mesh out of reach of the low one fails with what to pass. The material takes the surface tag and neither a `pattern` nor its own `normalMap` or `occlusionMap` for a map `bakeFrom` bakes. `scene_inspect` shows the resolved `bakeFrom`; the built material carries `bakedDetail` with the maps, resolution, number of texels that hit and the milliseconds the bake took.
+
 ## Descriptors and batching
 
 A descriptor contains `image`, `uvChannel`, `colorSpace`, `flipY`, `wrapS`, `wrapT`, `minFilter`, and `magFilter`.

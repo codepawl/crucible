@@ -246,7 +246,7 @@ function scalarMapValues(name, context, settings) {
   const texelCount = resolution * resolution;
   if (name === 'curvature') {
     const { low, radius } = curvatureReach(settings.radius, surface.geometry.positions);
-    return surfaceCurvature(surface, normals, { lowCorner: low, radius, gain: settings.gain });
+    return surfaceCurvature(surface, normals, { lowCorner: low, radius, gain: settings.gain, spacingGroupOf: surface.spacingGroupOf });
   }
   const extent = meshExtent(surface.geometry.positions);
   const cast = { surface, normals, texelCount, resolution, rays: settings.rays, seed: settings.seed };
@@ -331,21 +331,107 @@ function tangentFrame(geometry, corners, triangle, normal) {
   const length = Math.hypot(...flattened);
   if (length === 0) return null;
   const unitTangent = flattened.map(value => value / length);
-  const bitangent = [
+  const acrossNormalAndTangent = [
     normal[1] * unitTangent[2] - normal[2] * unitTangent[1],
     normal[2] * unitTangent[0] - normal[0] * unitTangent[2],
     normal[0] * unitTangent[1] - normal[1] * unitTangent[0],
   ];
+  // The renderer points the bitangent the way v increases, so the green channel follows it on a mirrored or v-down UV layout too.
+  const towardIncreasingV = [0, 1, 2].map(axis => (edgeTwo[axis] * deltaUOne - edgeOne[axis] * deltaUTwo) / determinant);
+  const alongV = acrossNormalAndTangent[0] * towardIncreasingV[0] + acrossNormalAndTangent[1] * towardIncreasingV[1] + acrossNormalAndTangent[2] * towardIncreasingV[2];
+  const handedness = alongV < 0 ? -1 : 1;
+  const bitangent = acrossNormalAndTangent.map(value => value * handedness);
   return { tangent: unitTangent, bitangent };
 }
 
-/**
- * The normals of `highMesh` as seen from `geometry`, in tangent space and encoded 0 to 255 as 0.5 + 0.5 * n, as an RGBA
- * `{ width, height, data }` map (flat blue where nothing of the high mesh is in reach). Each texel casts a ray from `cage`
- * metres above the low surface, against its face normal, and takes the face normal of the first high triangle it meets.
- * Options: resolution (1 to 2048, 512), cage (metres, default a tenth of the bounding box diagonal of the low mesh).
- */
-export function bakeHighToLowNormalMap(geometry, highMesh, options = {}) {
+// The barycentric weights of the centre of `texel` in the UV triangle `triangle`, the same ones rasterizeSurface used to cover it.
+function texelWeights(geometry, corners, triangle, texel, resolution) {
+  const { uvs } = geometry;
+  const vertices = [corners[triangle * 3], corners[triangle * 3 + 1], corners[triangle * 3 + 2]];
+  const [[ax, ay], [bx, by], [cx, cy]] = vertices.map(vertex => [uvs[vertex * 2] * resolution, uvs[vertex * 2 + 1] * resolution]);
+  const area = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay);
+  const pointX = (texel % resolution) + 0.5;
+  const pointY = Math.floor(texel / resolution) + 0.5;
+  const weightB = ((pointX - ax) * (cy - ay) - (cx - ax) * (pointY - ay)) / area;
+  const weightC = ((bx - ax) * (pointY - ay) - (pointX - ax) * (by - ay)) / area;
+  return [1 - weightB - weightC, weightB, weightC];
+}
+
+// The normal the renderer shades the texel with: the vertex normals of the triangle blended by the texel's weights. A mesh without
+// vertex normals is shaded flat, so the face normal is the answer there. The map must be encoded in this frame because the renderer
+// decodes it in this frame, and a face normal would tile a curved low mesh into its faces.
+function shadingNormal(geometry, corners, triangle, texel, resolution, faceNormalOfTriangle) {
+  const vertexNormals = geometry.normals;
+  if (!vertexNormals || vertexNormals.length < geometry.positions.length) return faceNormalOfTriangle;
+  // The renderer's normal attribute is four floats a vertex (the fourth carries the tangent), a plain array three.
+  const stride = vertexNormals.length >= (geometry.positions.length / 3) * 4 ? 4 : 3;
+  const weights = texelWeights(geometry, corners, triangle, texel, resolution);
+  const blended = [0, 1, 2].map(axis => weights.reduce((sum, weight, corner) => sum + weight * vertexNormals[corners[triangle * 3 + corner] * stride + axis], 0));
+  const length = Math.hypot(...blended);
+  return length > 1e-12 ? blended.map(value => value / length) : faceNormalOfTriangle;
+}
+
+// The normal the high mesh is shaded with at `point` on its triangle: the vertex normals blended by the point's barycentric weights.
+// Face normals would turn a smooth high mesh into its facets, and the bake would carry that grain onto the low mesh. A high mesh
+// without vertex normals is shaded flat, so its face normal is the answer there.
+function highShadingNormal(highMesh, highCorners, triangle, point, faceNormalOfTriangle) {
+  const vertexNormals = highMesh.normals;
+  const { positions } = highMesh;
+  if (!vertexNormals || vertexNormals.length < positions.length) return faceNormalOfTriangle;
+  const stride = vertexNormals.length >= (positions.length / 3) * 4 ? 4 : 3;
+  const corners = [highCorners[triangle * 3], highCorners[triangle * 3 + 1], highCorners[triangle * 3 + 2]];
+  const [first, second, third] = corners.map(corner => [0, 1, 2].map(axis => positions[corner * 3 + axis]));
+  const edgeOne = second.map((value, axis) => value - first[axis]);
+  const edgeTwo = third.map((value, axis) => value - first[axis]);
+  const offset = point.map((value, axis) => value - first[axis]);
+  const dot = (left, right) => left[0] * right[0] + left[1] * right[1] + left[2] * right[2];
+  const oneOne = dot(edgeOne, edgeOne);
+  const oneTwo = dot(edgeOne, edgeTwo);
+  const twoTwo = dot(edgeTwo, edgeTwo);
+  const denominator = oneOne * twoTwo - oneTwo * oneTwo;
+  if (Math.abs(denominator) < 1e-30) return faceNormalOfTriangle;
+  const weightB = (twoTwo * dot(offset, edgeOne) - oneTwo * dot(offset, edgeTwo)) / denominator;
+  const weightC = (oneOne * dot(offset, edgeTwo) - oneTwo * dot(offset, edgeOne)) / denominator;
+  const weights = [1 - weightB - weightC, weightB, weightC];
+  const blended = [0, 1, 2].map(axis => weights.reduce((sum, weight, corner) => sum + weight * vertexNormals[corners[corner] * stride + axis], 0));
+  const length = Math.hypot(...blended);
+  return length > 1e-12 ? blended.map(value => value / length) : faceNormalOfTriangle;
+}
+
+const PADDING_TEXELS = 4;
+
+// Bilinear sampling at the edge of a UV face blends in the texels beside it, and the ones no face covers hold flat blue, which would
+// draw a grid of flat lines over the relief. Copying the nearest written texel outward a few texels hides the borders.
+function padWrittenTexels(data, writtenOf, resolution) {
+  let written = Uint8Array.from(writtenOf, triangle => (triangle >= 0 ? 1 : 0));
+  for (let pass = 0; pass < PADDING_TEXELS; pass++) {
+    const next = Uint8Array.from(written);
+    for (let texel = 0; texel < written.length; texel++) {
+      if (written[texel]) continue;
+      const column = texel % resolution;
+      const row = Math.floor(texel / resolution);
+      const source = nearestWrittenNeighbour(written, column, row, resolution);
+      if (source < 0) continue;
+      data.copyWithin(texel * 4, source * 4, source * 4 + 3);
+      next[texel] = 1;
+    }
+    written = next;
+  }
+}
+
+function nearestWrittenNeighbour(written, column, row, resolution) {
+  for (const [stepColumn, stepRow] of [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+    const neighbourColumn = column + stepColumn;
+    const neighbourRow = row + stepRow;
+    if (neighbourColumn < 0 || neighbourRow < 0 || neighbourColumn >= resolution || neighbourRow >= resolution) continue;
+    if (written[neighbourRow * resolution + neighbourColumn]) return neighbourRow * resolution + neighbourColumn;
+  }
+  return -1;
+}
+
+// Casts one ray per covered texel of `geometry` at `highMesh`. Returns the tangent-space normal map as RGBA bytes (flat blue
+// where nothing is in reach) and, for the texels that hit, where they hit and the high face normal turned toward the low surface.
+function traceHighToLow(geometry, highMesh, options) {
   const resolution = integerInRange(options.resolution ?? 512, MESH_MAP_LIMITS.resolution, 'resolution');
   if (options.cage !== undefined) numberInRange(options.cage, [1e-9, 1e9], 'cage');
   const highCorners = triangleCorners(highMesh);
@@ -357,18 +443,25 @@ export function bakeHighToLowNormalMap(geometry, highMesh, options = {}) {
   const texelCount = resolution * resolution;
   checkRayWork(surface.triangleOf.reduce((count, triangle) => count + (triangle >= 0 ? 1 : 0), 0), 1);
   const data = new Uint8ClampedArray(texelCount * 4);
+  const hitOf = new Int32Array(texelCount).fill(-1);
+  const hitPoints = new Float32Array(texelCount * 3);
+  const hitNormals = new Float32Array(texelCount * 3);
   const flat = [0.5, 0.5, 1];
   try {
     for (let texel = 0; texel < texelCount; texel++) {
       const triangle = surface.triangleOf[texel];
       let encoded = flat;
-      const normal = triangle < 0 ? null : [normals[triangle * 3], normals[triangle * 3 + 1], normals[triangle * 3 + 2]];
+      const faceNormalOfTriangle = triangle < 0 ? null : [normals[triangle * 3], normals[triangle * 3 + 1], normals[triangle * 3 + 2]];
+      const normal = faceNormalOfTriangle && shadingNormal(geometry, surface.corners, triangle, texel, resolution, faceNormalOfTriangle);
       const frame = normal ? tangentFrame(geometry, surface.corners, triangle, normal) : null;
       if (frame) {
         const origin = [0, 1, 2].map(axis => surface.points[texel * 3 + axis] + normal[axis] * cage);
-        const found = index.firstHit(origin, normal.map(value => -value), cage * 2);
+        const direction = normal.map(value => -value);
+        const found = index.firstHit(origin, direction, cage * 2);
         if (found) {
-          const high = [highNormals[found.triangle * 3], highNormals[found.triangle * 3 + 1], highNormals[found.triangle * 3 + 2]];
+          const point = [0, 1, 2].map(axis => origin[axis] + direction[axis] * found.distance);
+          const faceHigh = [highNormals[found.triangle * 3], highNormals[found.triangle * 3 + 1], highNormals[found.triangle * 3 + 2]];
+          const high = highShadingNormal(highMesh, highSurface.indices, found.triangle, point, faceHigh);
           const alongNormal = high[0] * normal[0] + high[1] * normal[1] + high[2] * normal[2];
           // A high face seen from behind (a two-sided hit) is flipped to face the low surface.
           const facing = alongNormal < 0 ? -1 : 1;
@@ -378,6 +471,11 @@ export function bakeHighToLowNormalMap(geometry, highMesh, options = {}) {
             facing * alongNormal,
           ];
           encoded = local.map(value => 0.5 + 0.5 * value);
+          hitOf[texel] = texel;
+          for (let axis = 0; axis < 3; axis++) {
+            hitPoints[texel * 3 + axis] = point[axis];
+            hitNormals[texel * 3 + axis] = facing * high[axis];
+          }
         }
       }
       for (let channel = 0; channel < 3; channel++) data[texel * 4 + channel] = Math.round(Math.min(1, Math.max(0, encoded[channel])) * 255);
@@ -386,7 +484,48 @@ export function bakeHighToLowNormalMap(geometry, highMesh, options = {}) {
   } finally {
     index.dispose();
   }
-  return Object.freeze({ width: resolution, height: resolution, data });
+  padWrittenTexels(data, surface.triangleOf, resolution);
+  const coveredTexels = surface.triangleOf.reduce((count, triangle) => count + (triangle >= 0 ? 1 : 0), 0);
+  return { resolution, coveredTexels, highCorners, lowTriangleOf: surface.triangleOf, hitOf, hitPoints, hitNormals, normal: Object.freeze({ width: resolution, height: resolution, data }) };
+}
+
+/**
+ * The normals of `highMesh` as seen from `geometry`, in tangent space and encoded 0 to 255 as 0.5 + 0.5 * n, as an RGBA
+ * `{ width, height, data }` map (flat blue where nothing of the high mesh is in reach). Each texel casts a ray from `cage`
+ * metres above the low surface, against its face normal, and takes the face normal of the first high triangle it meets.
+ * Options: resolution (1 to 2048, 512), cage (metres, default a tenth of the bounding box diagonal of the low mesh).
+ */
+export function bakeHighToLowNormalMap(geometry, highMesh, options = {}) {
+  return traceHighToLow(geometry, highMesh, options).normal;
+}
+
+/**
+ * The maps of `highMesh` written into the UV space of `geometry`: `{ normal, ao, curvature, hitTexels }`, each map present when
+ * its name is in `options.maps` (default `['normal']`). The normal map is bakeHighToLowNormalMap. Ambient occlusion and curvature
+ * are measured on the high mesh at the point each texel's ray meets it, so they carry its detail; they take the rays, radius, gain,
+ * distance and seed options of bakeMeshMap. Texels that meet nothing are filled from their nearest hit. Without a `rays` option the rays per texel drop below 16 only when the covered texels would pass the ray limit. `hitTexels` counts the texels
+ * that met the high mesh (0 when it is out of reach, and then only the flat normal map is returned).
+ */
+export function bakeHighToLowMaps(geometry, highMesh, options = {}) {
+  const requested = options.maps ?? ['normal'];
+  for (const name of requested) {
+    if (name !== 'normal' && !MESH_MAP_NAMES.includes(name)) throw invalidField('maps', name, 'names from normal, curvature, ao');
+  }
+  const settings = checkedSettings({ ...options, resolution: options.resolution ?? 512 });
+  const trace = traceHighToLow(geometry, highMesh, options);
+  const hitTexels = trace.hitOf.reduce((count, texel) => count + (texel >= 0 ? 1 : 0), 0);
+  const result = { hitTexels, coveredTexels: trace.coveredTexels };
+  if (requested.includes('normal')) result.normal = trace.normal;
+  if (hitTexels === 0) return result;
+  const surface = { geometry: highMesh, corners: trace.highCorners, triangleOf: trace.hitOf, spacingGroupOf: trace.lowTriangleOf, points: trace.hitPoints };
+  const context = { surface, normals: trace.hitNormals, resolution: settings.resolution };
+  // Without a rays option a full 1024 map would pass the ray limit, so the default thins the rays instead of failing.
+  const rays = options.rays ?? Math.max(1, Math.min(settings.rays, Math.floor(MESH_MAP_LIMITS.maxRayCasts / hitTexels)));
+  for (const name of requested.filter(candidate => candidate !== 'normal')) {
+    checkRayWork(hitTexels, rays);
+    result[name] = toRgbaMap(scalarMapValues(name, context, { ...settings, rays }), trace.hitOf, settings.resolution);
+  }
+  return result;
 }
 
 const mapsByGeometry = new WeakMap();
