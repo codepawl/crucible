@@ -747,14 +747,15 @@ test('createStudio end-to-end wires generators, PBR panel, Edit Mode R/S, timeli
   assert.equal(simPopover.style.top, '136px');
   simAddButton.click();
 
-  // Sculpt bar labels Res and Sym controls cleanly
+  // The sculpt bar labels Sym and the Topology section of the panel labels Res
   studio.selectNode('box-1');
   dispatch(dom.document, 'keydown', { key: 'b' });
   for (let tick = 0; tick < 200 && root.dataset.sculptMode !== 'true'; tick += 1) {
     await new Promise(resolve => setImmediate(resolve));
   }
   const sculptBar = root.querySelector('.crucible-studio-sculpt-bar');
-  assert.ok(sculptBar.querySelectorAll('span').some(span => span.textContent === 'Res'));
+  const sculptPanel = root.querySelector('.crucible-studio-sculpt-panel');
+  assert.ok(sculptPanel.querySelectorAll('span').some(span => span.textContent === 'Res'));
   assert.ok(sculptBar.querySelectorAll('span').some(span => span.textContent === 'Sym'));
   dispatch(dom.document, 'keydown', { key: 'Escape' });
 

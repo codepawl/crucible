@@ -43,6 +43,8 @@ Cancellation becomes terminal after the owned encoder and job page stop and the 
 
 An `image` job is one frame at `motion.start`, so it refuses `duration` and `fps` (they would change nothing); `stills` and `video` jobs read both. `stillCount` needs `stills` and `encoder` and `audio` need `video`.
 Video uses H.264 (CPU by default, see `settings.encoder`), even dimensions and one streamed frame at a time.
+
+A video job writes `render.mp4` unless `settings.format` is `webm` or `gif`. `webm` is VP9 at constant quality 32 (yuv420p) in `render.webm`. `gif` is `render.gif` with one palette built from the whole clip (frames are mapped onto it with a Bayer dither, so smooth gradients show some banding) and loops forever. Both take the same fps, duration and size limits as mp4, and both are encoded on the CPU from screenshot frames, so neither takes `audio` or `encoder: "nvenc"`. A GIF frame lasts a whole number of hundredths of a second, so `fps` is at most 50, and because the palette needs every frame in memory, frames x width x height must not exceed 12,500,000 (120 frames at 320x320, for example). The job fails before it draws a frame, naming the encoder, when the ffmpeg it runs lacks `libvpx-vp9` or `gif`; pass `format: "mp4"` then. `format: "mp4"` is the default and is not stored in the settings.
 With `settings.encoder` `nvenc`, MCP video frames are encoded in the page by the browser's hardware H.264 encoder in the same task as the draw, and only the encoded chunks travel to Node over one binary WebSocket on the preview server port, where `ffmpeg -c copy` muxes them with the audio (issue #301). Without NVENC, or when the browser cannot encode the size, frames are JPEG screenshots encoded by ffmpeg.
 The encoder runs at H.264 quantizer 16 (`DEFAULT_PAGE_ENCODER_QUANTIZER`), and the stream is marked full range BT.709. Against the lossless frames of the same render, 640 by 360 clips reach 37.9 dB PSNR (RGB) and 1280 by 720 reach 39.1 dB at 1.5 to 1.7 times the file size of quantizer 20 (36.8 and 37.9 dB); 4:2:0 chroma caps any H.264 file near 39 to 40 dB.
 PNG stills and render passes still use a DevTools screenshot, byte for byte as before.
@@ -278,7 +280,7 @@ Four optional settings, each off by default. A job without them writes the same 
 Passes in these formats are drawn into half-float targets, so albedo, normal and emission carry half-float precision, not the 8 bits of the default passes.
 Every screenshot frame is clipped to the requested size, and an image or still whose PNG comes back at another size fails with both sizes in the message instead of returning a cropped picture (#3120). The page keeps its canvas at the frame size in pixels rather than at the window size, so a window shorter than the frame (seen on macOS) cannot squeeze the picture into the top rows while it is captured (#3761).
 
-The path tracer writes an 8-bit PNG of the whole frame: `transparent`, `format` and `region` are refused with `renderer`. H.264 has no alpha, so `transparent` and `format` are refused for video. 16-bit and EXR output need `EXT_color_buffer_float`; without it the job fails with a message that says to use `png`.
+The path tracer writes an 8-bit PNG of the whole frame: `transparent`, `format` and `region` are refused with `renderer`. H.264 has no alpha, so `transparent` is refused for video, and `format` there takes only `mp4`, `webm` or `gif`. 16-bit and EXR output need `EXT_color_buffer_float`; without it the job fails with a message that says to use `png`.
 A `png16` or `exr` frame is up to four times the 8-bit frame limit (48 MiB). A region with the browser H.264 encoder (`encoder: "nvenc"`) uses screenshot frames instead.
 
 ## Icons
@@ -418,7 +420,7 @@ Runner metrics must contain finite JSON within 64 KiB.
 | --- | --- | --- |
 | `image` | `render.png.partial` | `image/png` |
 | `stills` | `frame-0.png.partial` through `frame-7.png.partial` (through `frame-<stillCount - 1>` with `settings.stillCount`) | `image/png` |
-| `video` | `render.mp4.partial` | `video/mp4` |
+| `video` | `render.mp4.partial` (`render.webm.partial` or `render.gif.partial` with `settings.format`) | `video/mp4` (`video/webm`, `image/gif`) |
 
 The runner returns every required artifact with its temporary filename, final filename, and MIME type.
 Final filenames omit `.partial`.
