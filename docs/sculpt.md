@@ -70,7 +70,7 @@ Three more strokes for the `sculpt` mesh edit (and `sculptMesh`). A clay thumb d
 - Errors name the field and what to pass: a missing or zero `delta`, a `mode` other than `bend` or `expand`, a `color` outside 0 to 1, a strength outside the range above.
 - These strokes cannot share a sculpt edit with a whole-mesh filter entry, and the optional Rust or WASM accelerator is skipped for them.
 - The same input gives the same bytes. The code loads on demand, so a bundle that never uses these strokes does not carry it.
-- Reach: the library, recipes and `scene_create` geometries take them. The `mesh_edit` tool schema lists a fixed set of stroke types and rejects these, and Studio's sculpt bar lists them: Clay Thumb and Boundary under Deform, Color in a Paint group. Boundary shows a Border choice (Bend or Expand) and Color shows a colour picker; a colour stroke writes the vertex colour attribute, so the colour shows in Solid, Material and Rendered shading once the stroke ends. Clay Thumb is dragged like Thumb, and Boundary only moves the open border of a mesh, so it does nothing on a closed shape.
+- Reach: the library, recipes and `scene_create` geometries and the `mesh_edit` tool take them, and Studio's sculpt bar lists them: Clay Thumb and Boundary under Deform, Color in a Paint group. Boundary shows a Border choice (Bend or Expand) and Color shows a colour picker; a colour stroke writes the vertex colour attribute, so the colour shows in Solid, Material and Rendered shading once the stroke ends. Clay Thumb is dragged like Thumb, and Boundary only moves the open border of a mesh, so it does nothing on a closed shape.
 
 ## Seams and normals
 
@@ -127,7 +127,7 @@ A vertex with mask 1 does not move, a vertex with mask 0.5 moves half as far, an
 
 Limits: at most 64 iterations per filter, and the filters of one edit may visit at most 5,000,000 vertices in total (vertices times iterations); `relax` takes up to 100,000 vertices. Over a limit the edit is refused with the numbers.
 
-Who can reach it: library code, through `sculptFilterMesh` or the `sculpt` edit of a mesh recipe. The agent tool `mesh_edit` validates each sculpt stroke as a brush stroke with `type`, `center`, `radius` and `strength`, so it refuses a filter entry; the filters are not available to agents until that tool's schema learns them.
+Who can reach it: library code through `sculptFilterMesh`, and agents through the `sculpt` edit of a `scene_create` recipe, `mesh_edit` or `scene_apply`. The mesh code that agents load on demand also loads the filters, so a recipe with `{ "filter": "relax", "iterations": 8 }` in its `strokes` list builds like any brush stroke. `tests/agent-sculpt-reach.test.js` runs every stroke type and filter through a clean agent path.
 
 ## Face sets: work on one region at a time
 
