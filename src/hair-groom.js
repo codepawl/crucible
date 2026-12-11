@@ -4,12 +4,13 @@
 import { createGenerator, normalized } from './particles.js';
 import { invalidField } from './field-error.js';
 import { applyTextureStroke, normalizeTextureStroke, TEXTURE_TYPES } from './hair-groom-texture.js';
+import { applyShapeStroke, normalizeShapeStroke, SHAPE_TYPES } from './hair-groom-shape.js';
 import { addedStrandCount, falloffWeight, createSlider, SURFACE_STROKE_LIMITS } from './hair-groom-surface.js';
 import { boundedArray, finiteNumber, knownKeys, vectorOfThree } from './agent-recipe-checks.js';
 
 export const GROOM_LIMITS = Object.freeze({ maxGuides: 64, minGuidePoints: 2, maxGuidePoints: 9, maxClumps: 256, maxStrokes: 256 });
 
-const GROOM_TYPES = ['comb', 'cut', 'length', 'puff', 'smooth', 'pinch', 'add', 'slide', ...TEXTURE_TYPES];
+const GROOM_TYPES = ['comb', 'cut', 'length', 'puff', 'smooth', 'pinch', 'add', 'slide', ...TEXTURE_TYPES, ...SHAPE_TYPES];
 const DIRECTED_TYPES = ['comb', 'slide'];
 const FALLOFFS = ['smooth', 'linear', 'constant'];
 const POSITION_LIMIT = 10000;
@@ -72,6 +73,7 @@ function normalizeStrokes(value, path) {
   return value.map((stroke, index) => {
     const strokePath = `${path}[${index}]`;
     if (TEXTURE_TYPES.includes(stroke?.type)) return normalizeTextureStroke(stroke, strokePath);
+    if (SHAPE_TYPES.includes(stroke?.type)) return normalizeShapeStroke(stroke, strokePath);
     knownKeys(stroke, stroke.type === 'add' ? ['type', 'center', 'radius', 'strength', 'falloff', 'count', 'seed'] : ['type', 'center', 'radius', 'strength', 'direction', 'falloff'], strokePath);
     if (!GROOM_TYPES.includes(stroke.type)) {
       throw invalidField(`${strokePath}.type`, stroke.type, `one of ${GROOM_TYPES.join(', ')}`);
@@ -202,6 +204,7 @@ function scaleAboutRoot(points, factor) {
 
 function applyStroke(points, stroke, rootDirection, strandIndex, slide) {
   if (TEXTURE_TYPES.includes(stroke.type)) return applyTextureStroke(points, stroke, strandIndex);
+  if (SHAPE_TYPES.includes(stroke.type)) return applyShapeStroke(points, stroke);
   const tipWeight = falloffWeight(stroke, points.at(-1));
   switch (stroke.type) {
     case 'add': return points;

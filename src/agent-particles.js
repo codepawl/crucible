@@ -5,6 +5,7 @@ import { addChildren, checkChildTotal, densityOf, normalizeChildren, normalizeDe
 import { createSkinFollower, skinBindingOf } from './hair-skin.js';
 import { buildHairCards, cardVertices, normalizeCards } from './hair-cards.js';
 import { normalizeGroomFields } from './hair-groom.js';
+import { scaleShapeStroke, SHAPE_TYPES } from './hair-groom-shape.js';
 import { scaleTextureStroke, TEXTURE_TYPES } from './hair-groom-texture.js';
 import { isTimeVarying, normalizeForceFields } from './force-fields.js';
 import { PARTICLE_LIMITS, buildParticleMesh, createParticleLaunches } from './particles.js';
@@ -891,7 +892,7 @@ function worldShaping(system, matrix) {
   return {
     guides: system.guides?.map(guide => guide.map(point)),
     clump: system.clump,
-    groom: system.groom?.map(stroke => TEXTURE_TYPES.includes(stroke.type) ? scaleTextureStroke(stroke, radiusScale) : ({
+    groom: system.groom?.map(stroke => SHAPE_TYPES.includes(stroke.type) ? scaleShapeStroke(stroke, radiusScale, direction) : TEXTURE_TYPES.includes(stroke.type) ? scaleTextureStroke(stroke, radiusScale) : ({
       ...stroke,
       center: point(stroke.center),
       radius: stroke.radius * radiusScale,
