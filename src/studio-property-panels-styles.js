@@ -110,20 +110,24 @@ export const STUDIO_PROPERTY_PANELS_CSS = `/* The Properties card: a column of t
   padding: 8px 12px 16px;
 }
 .crucible-studio-name-row {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 2px;
+  /* The name takes its own line at the full width of the card; the buttons share the line below it. */
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
 }
 .crucible-studio-name-row input {
-  /* The four buttons beside it leave a narrow column about 54px; the field keeps room for a short name and the buttons wrap below it. */
-  flex: 1 1 12ch;
-  min-inline-size: 12ch;
+  min-block-size: 28px;
+  block-size: 28px;
   text-overflow: ellipsis;
-  margin-inline-end: 4px;
   font-family: var(--studio-font-heading);
   font-weight: 600;
 }
+.crucible-studio-name-actions {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+}
+.crucible-studio .crucible-studio-name-actions button[data-icon] { inline-size: auto; }
 .crucible-studio-field {
   display: grid;
   gap: 4px;
