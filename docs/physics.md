@@ -753,6 +753,33 @@ const cloth = createCloth(positions, triangles, {
 - Pressure: this already exists as `softBody: { pressure }` (see the recipe section). A closed sheet holds that multiple of its rest volume, so 1.5 inflates a cube cloth to about half again its volume; it needs a closed mesh and fails naming the open edge otherwise.
 - Pin weights: `pinWeights` gives each particle a number from 0 to 1. A pinned particle of weight 1 is the hard pin it always was. A lower weight keeps the particle simulated and blends its position toward the pin target by that weight every substep, so 0.5 hangs between a free particle and a pinned one and 0 is free. `pinForce` measures hard pins only.
 
+### Shrink, pressure and presets
+
+A sheet can pull tight or hang loose, inflate like a balloon, and start from the values of a named material. These are library options of `createCloth` and `bakeCloth`. The recipe `cloth` section does not take them and `scene_capabilities` does not list them yet: the MCP tool schemas are unchanged, so an agent cannot pass them. A sheet that sets none of them bakes the same bytes as before (`tests/cloth-shrink-pressure-preset.test.js` pins two hashes taken on the earlier code).
+
+```js
+import { createCloth } from '@codepawlhq/crucible/addons/cloth';
+
+const towel = createCloth(positions, triangles, { preset: 'cotton', pinned, shrink: 0.05 });
+const balloon = createCloth(spherePositions, sphereTriangles, { preset: 'rubber', stiffness: 0.5, pressure: 60 });
+```
+
+- `shrink` (-0.5 to 0.5, default 0) makes every rest length `1 - shrink` times what the mesh measures, stretch and bend links alike. 0.1 pulls the sheet tight: a strip hanging from a pinned row settles at 0.897 of its unshrunk length in the test. A negative value lets it hang loose. Rest angles of the dihedral bend model, sewing lengths and the rest volume of `softBody.pressure` keep their measured values.
+- `pressure` (pascals, -100 to 100, default 0) pushes every triangle along its normal with that pressure times its area, shared by its three corners. A closed mesh wound outward (counterclockwise seen from outside) inflates under a positive pressure and is squeezed by a negative one. The stretch links push back, so the sheet settles: a 12 by 8 sphere of radius 0.5 with `stiffness: 0.5` grows its mean radius by 3.5 percent at 100 and shrinks it by 5.9 percent at -100; a lower `stiffness` inflates further. This is a force, not a volume rule. A sheet that must hold a multiple of its rest volume uses `softBody.pressure` above (the constant-volume term, closed mesh only); the two can be combined.
+- `preset` fills `stiffness`, `bend`, `damping` and `density` (kg/m2, the cloth mass) for every one you leave out, and an option you pass wins. An unknown name fails and lists the names.
+
+| preset | stiffness | bend | damping (1/s) | density (kg/m2) |
+| --- | --- | --- | --- | --- |
+| silk | 0.6 | 0.02 | 0.2 | 0.06 |
+| cotton | 0.8 | 0.1 | 0.3 | 0.15 |
+| denim | 0.95 | 0.3 | 0.5 | 0.4 |
+| leather | 0.98 | 0.5 | 0.8 | 0.9 |
+| rubber | 0.99 | 0.35 | 1.5 | 1.2 |
+
+`CLOTH_PRESETS` from the same import holds these numbers.
+
+Two limits of `pressure`: an open sheet is not refused, it is simply pushed along its normals like a sail in a steady wind. And a soft closed mesh under a strong negative pressure crumples instead of shrinking evenly (the sphere above at `stiffness: 0.2` and -100 does), so keep `stiffness` near 0.5 or above when you squeeze.
+
 ## Deforming a drawn part in place
 
 `updatePartVertices(renderer, part, positions, normals)` writes new vertex positions, and normals when given, into the buffers a rigid part already uses, with `bufferSubData`. It needs no `replaceParts`, no new geometry object and no new draw batch. It comes from `@codepawlhq/crucible/addons/update-part-vertices`, takes the renderer as its first argument and imports nothing from the renderer, so a scene that never deforms a mesh does not carry it.
