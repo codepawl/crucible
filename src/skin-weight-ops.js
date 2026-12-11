@@ -134,7 +134,9 @@ function copyVertex(sourceIndices, sourceWeights, from, targetIndices, targetWei
 function normalizeVertex(weights, vertex) {
   let total = 0;
   for (let slot = 0; slot < SLOTS; slot++) total += weights[vertex * SLOTS + slot];
+  if (!(total > 0)) return false;
   for (let slot = 0; slot < SLOTS; slot++) weights[vertex * SLOTS + slot] /= total;
+  return true;
 }
 
 /**
@@ -181,7 +183,8 @@ export function transferSkinWeights(source, target, options = {}) {
       continue;
     }
     blendInfluences(mappedIndices, source.skinWeights, corners, lookup.weights, skinIndices, skinWeights, vertex);
-    normalizeVertex(skinWeights, vertex);
+    const weighted = normalizeVertex(skinWeights, vertex);
+    if (!weighted) throw fail(tool, `target vertex ${vertex} lands on a source triangle with no weight on any joint. Weight that part of the source first.`);
   }
   return { geometry: Object.freeze({ ...target, skinIndices, skinWeights }), summary: { vertices: targetCount, farthest } };
 }

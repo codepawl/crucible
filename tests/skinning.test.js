@@ -362,5 +362,9 @@ test('transfer names a joint the target armature lacks and bounds the vertex cou
   assert.doesNotThrow(() => transferSkinWeights(hipOnly, target, { sourceJoints: ['hip', 'knee'], targetJoints: ['hip'] }), 'a joint with no weight needs no match');
   assert.throws(() => transferSkinWeights(source, target, { sourceJoints: ['hip', 'knee'], targetJoints: ['hip', 'knee'], maxVertices: 3 }), /over maxVertices 3/);
   assert.throws(() => transferSkinWeights(source, target, { sourceJoints: ['hip'], targetJoints: ['hip', 'knee'] }), /sourceJoints has 1 names/);
+  const unweighted = skinnedStrip(2);
+  unweighted.skinWeights.fill(0);
+  const between = { positions: Float32Array.from([0.4, 0.3, 0]) };
+  assert.throws(() => transferSkinWeights(unweighted, between, { sourceJoints: ['hip', 'knee'], targetJoints: ['hip', 'knee'] }), /target vertex 0 lands on a source triangle with no weight/);
   assert.throws(() => transferSkinWeights(source, target, { sourceJoints: ['hip', 'knee'], targetJoints: ['hip', 'knee'], mode: 'near' }), /mode must be/);
 });
