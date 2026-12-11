@@ -274,6 +274,7 @@ The selected object gets an outline that follows its shape, around each letter o
 
 ### Lost graphics context
 
+When the browser drops the WebGL context, Studio pauses the picture and shows a notice over the viewport. It draws again by itself when the context returns. The notice offers **Reload** if the context has not returned after a few seconds.
 
 ## Timeline
 
@@ -571,6 +572,7 @@ Select one object, and the Object tab shows **Size** under Scale: Width, Height 
 - The rows are hidden for a group and while several objects or none are selected.
 
 In code, `controller.applyImportOperations([{ type: "set-dimensions", node, width, keepProportions }])` does the same sizing in metres.
+
 ## Apply transforms and set the origin
 
 Stretch a cube to a plank and its **Scale** reads 2, 0.5, 3. **Ctrl+A** (or **Apply…** in the right-click menu) opens the Apply menu: **Location**, **Rotation**, **Scale** or **All transforms**. The object looks the same, and the chosen rows read 0, no turn and 1. A mirror, bevel or array added later then works on the real size.
