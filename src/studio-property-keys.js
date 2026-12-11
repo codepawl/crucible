@@ -514,6 +514,8 @@ export function createPropertyKeyActions(host) {
   return {
     /** Registers the lock guard of the timeline; see studio-key-lock.js. */
     setKeyLockGuard: guard => host.keyLockGate.setGuard(guard),
+    /** Throws the lock sentence when the change from `beforeTracks` to `afterTracks` touches a locked row; for panels that write motion directly. */
+    assertKeyTracksUnlocked: (beforeTracks, afterTracks) => host.keyLockGate.assertTracksUnlocked(beforeTracks, afterTracks),
     /** The node's animated properties with their keys ({ property, canEase, keys: [{ time, value, easing }] }), for the timeline rows. */
     nodePropertyKeys(nodeId = host.selectedNodeId()) {
       return propertyKeysOf(tracksOf(host.recipe()), nodeId);

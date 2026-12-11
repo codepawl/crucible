@@ -150,6 +150,7 @@ function isMotionEmpty(motion) {
 }
 
 function commitMotion(controller, nextMotion) {
+  controller.assertKeyTracksUnlocked?.(controller.exportRecipe().motion?.tracks, nextMotion?.tracks);
   controller.applyImportOperations(
     [{ type: 'set-motion', motion: isMotionEmpty(nextMotion) ? null : nextMotion }],
     { detail: { kind: 'motion' } },

@@ -1936,7 +1936,7 @@ export function createStudioController({
 
   // Keys the properties a finished drag moved away from the authored pose it began with. The live moves wrote none: the
   // key lands once, and the caller's undo snapshot of the pre-drag recipe takes the node and the key back together.
-  function autoKeyDraggedProperties(nodeId, authoredPose) {
+  function autoKeyDraggedProperties(nodeId, authoredPose, dragSession) {
     if (!autoKey) {
       return false;
     }
@@ -1952,7 +1952,7 @@ export function createStudioController({
         movedPose[property] = currentPose[property];
       }
     }
-    const motion = motionWithPoseKeys(recipe.motion, nodeId, movedPose, motionTime);
+    const motion = motionWithPoseKeys(recipe.motion, nodeId, movedPose, motionTime, dragSession);
     if (!motion) {
       return false;
     }
@@ -1965,6 +1965,7 @@ export function createStudioController({
     if (!dragState) {
       return false;
     }
+    const endedDrag = dragState;
     const { baseRecipe, changed, nodeId, authoredPose, elementDrag, companions, snapQuery } = dragState;
     snapQuery?.dispose();
     dragState = null;
@@ -1973,9 +1974,9 @@ export function createStudioController({
       return changed;
     }
     if (changed) {
-      let keyed = autoKeyDraggedProperties(nodeId, authoredPose);
+      let keyed = autoKeyDraggedProperties(nodeId, authoredPose, endedDrag);
       for (const companion of companions) {
-        keyed = autoKeyDraggedProperties(companion.nodeId, companion.authoredPose) || keyed;
+        keyed = autoKeyDraggedProperties(companion.nodeId, companion.authoredPose, endedDrag) || keyed;
       }
       pushUndoSnapshot(baseRecipe, { label: GIZMO_EDIT_LABELS[activeTool] ?? EDIT_LABEL_FALLBACK, detail: nodeLabelIn(baseRecipe, nodeId) });
       notify({ kind: 'transformCommit', deltaLabel: '', keyed });

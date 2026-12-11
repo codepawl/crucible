@@ -17,7 +17,7 @@ const channelEntry = ({ kind, id, property }) => ({ kind, id: id ?? null, proper
 
 function nodeNameIn(controller, nodeId) {
   const node = controller.exportRecipe().nodes.find(candidate => candidate.id === nodeId);
-  return node?.name ?? nodeId;
+  return node?.label ?? nodeId;
 }
 
 /**
