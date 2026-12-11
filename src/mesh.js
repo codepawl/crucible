@@ -15,6 +15,7 @@ import './mesh-select-rules.js';
 import './sculpt-filters.js';
 import './sculpt-surface-brushes.js';
 export { sculptFilterMesh, SCULPT_FILTER_NAMES } from './sculpt-filters.js';
+export { expandMask, maskByCavity, maskByColor, extractMask, sliceMask } from './sculpt-mask-select.js';
 export {
   faceSetsFromLooseParts, faceSetsFromMaterials, faceSetsFromSeams, faceSetsFromNormals, faceSetsFromSharpEdges, faceSetFromSelection,
   expandFaceSet, shrinkFaceSet, mergeFaceSets, clearFaceSets, renameFaceSet, summarizeFaceSets,
