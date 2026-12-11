@@ -4,7 +4,7 @@
 // A host that watches the agent hands the variants over with a `crucible-studio-variants` event on the Studio root:
 // `new CustomEvent('crucible-studio-variants', { detail: { variants: [{ name, recipe, stale }] } })`.
 import { BRANCH_LIMITS } from './agent-branches.js';
-import { renderVariantPicture } from './studio-variant-tray-render.js';
+import { readViewportLook, renderVariantPicture } from './studio-variant-tray-render.js';
 import { registerStudioInstanceHook, registerStudioStyle } from './studio-registry.js';
 
 export const VARIANTS_EVENT = 'crucible-studio-variants';
@@ -16,13 +16,15 @@ const PICTURE_DELAY_MILLISECONDS = 16;
 registerStudioStyle(`
 .${TRAY_CLASS} {
   position: absolute;
-  inset-inline-start: 72px;
-  inset-block-end: 56px;
+  inset-inline: 0;
+  margin-inline: auto;
+  inline-size: fit-content;
+  inset-block-end: calc(var(--studio-edge) * 2 + 37px);
   z-index: 5;
   display: flex;
   gap: var(--studio-space-12);
-  max-inline-size: calc(100% - 80px);
-  padding: var(--studio-space-8);
+  max-inline-size: calc(100% - (var(--studio-edge) * 2 + var(--studio-rail)) * 2);
+  padding: calc(var(--studio-space-8) - 1px);
   overflow-x: auto;
   font-family: var(--studio-font);
   font-size: 12px;
@@ -33,7 +35,7 @@ registerStudioStyle(`
   display: grid; justify-items: stretch; gap: var(--studio-space-4); padding: 0; min-block-size: 0; text-align: start; background: transparent;
 }
 .${TRAY_CLASS}-picture {
-  display: block; aspect-ratio: 8 / 5; overflow: hidden; border-radius: 8px;
+  display: block; aspect-ratio: var(--variant-aspect, 8 / 5); overflow: hidden; border-radius: 8px;
   border: 1px dashed var(--studio-border); background: color-mix(in srgb, var(--studio-text) 4%, transparent);
 }
 .${TRAY_CLASS}-picture img { display: block; inline-size: 100%; block-size: 100%; object-fit: cover; }
@@ -45,7 +47,7 @@ registerStudioStyle(`
 .crucible-studio .${TRAY_CLASS}-actions button { flex: 1 1 0; min-inline-size: 0; min-block-size: 28px; padding-inline: var(--studio-space-4); }
 .${TRAY_CLASS}-preview {
   position: absolute; inset: 0; z-index: 4; display: block; inline-size: 100%; block-size: 100%;
-  object-fit: contain; background: var(--studio-surface, transparent); pointer-events: none;
+  object-fit: fill; pointer-events: none;
 }
 .${TRAY_CLASS}-preview[hidden] { display: none; }
 `);
@@ -71,7 +73,7 @@ function button(documentReference, label, onClick, attributes = {}) {
  * Builds the tray for one Studio. `controller` is the Studio controller (`loadRecipe`, `exportRecipe`, `viewCamera`), `mountInto`
  * the viewport element, and `renderPicture(recipe, size, camera)` resolves a picture URL (Studio's own renderer by default).
  */
-export function createVariantTray({ documentReference, controller, mountInto, announce = () => {}, announceError = () => {}, renderPicture = renderVariantPicture, schedule = (callback, delay) => setTimeout(callback, delay) }) {
+export function createVariantTray({ documentReference, controller, mountInto, announce = () => {}, announceError = () => {}, renderPicture = renderVariantPicture, readLook = () => readViewportLook(mountInto.closest?.('.crucible-studio')), schedule = (callback, delay) => setTimeout(callback, delay) }) {
   const element = documentReference.createElement('div');
   element.className = `${TRAY_CLASS} crucible-studio-island`;
   element.setAttribute('role', 'group');
@@ -86,8 +88,23 @@ export function createVariantTray({ documentReference, controller, mountInto, an
   let previewing = null;
   let drawing = false;
   let generation = 0;
+  let lookKey = '';
 
   const visible = () => variants.filter(variant => !hidden.has(variant.name));
+
+  // Pictures are drawn the way the viewport draws now, at the viewport's shape, so the tray reads like the scene it sits on.
+  function currentLook() {
+    const bounds = mountInto.getBoundingClientRect?.();
+    const aspect = bounds?.width > 0 && bounds?.height > 0 ? bounds.width / bounds.height : 8 / 5;
+    const look = { ...readLook(), viewState: controller.viewState, frameFit: controller.viewFrameFit };
+    return { look, aspect, key: `${look.shadingMode}|${look.gridVisible}|${aspect.toFixed(3)}` };
+  }
+
+  function sizeFor(maximumWidth, aspect) {
+    return { width: maximumWidth, height: Math.max(1, Math.round(maximumWidth / aspect)) };
+  }
+
+  const pictureKey = variant => `${lookKey}\n${variant.key}`;
 
   function stopPreview() {
     previewing = null;
@@ -99,7 +116,8 @@ export function createVariantTray({ documentReference, controller, mountInto, an
     previewing = variant.name;
     render();
     try {
-      const url = await renderPicture(variant.recipe, VARIANT_PREVIEW_SIZE, controller.viewCamera);
+      const { look, aspect } = currentLook();
+      const url = await renderPicture(variant.recipe, sizeFor(VARIANT_PREVIEW_SIZE.width, aspect), controller.viewCamera, look);
       if (previewing !== variant.name) return;
       preview.src = url;
       preview.alt = `Preview of variant ${variant.name}`;
@@ -144,7 +162,7 @@ export function createVariantTray({ documentReference, controller, mountInto, an
     card.setAttribute('aria-label', `Variant ${variant.name}`);
     const image = documentReference.createElement('img');
     image.alt = '';
-    const pictureUrl = pictures.get(variant.key);
+    const pictureUrl = pictures.get(pictureKey(variant));
     image.hidden = !pictureUrl;
     if (pictureUrl) image.src = pictureUrl;
     const picture = documentReference.createElement('span');
@@ -172,6 +190,9 @@ export function createVariantTray({ documentReference, controller, mountInto, an
       stopPreview();
       return;
     }
+    const { key, aspect } = currentLook();
+    lookKey = key;
+    element.style.setProperty('--variant-aspect', String(aspect));
     element.replaceChildren(...shown.map(makeCard));
     if (!element.isConnected) mountInto.append(element);
     if (!preview.isConnected) mountInto.append(preview);
@@ -180,17 +201,18 @@ export function createVariantTray({ documentReference, controller, mountInto, an
 
   function queueDrawing() {
     if (drawing) return;
-    const next = visible().find(variant => !pictures.has(variant.key));
+    const next = visible().find(variant => !pictures.has(pictureKey(variant)));
     if (!next) return;
     drawing = true;
     const startedIn = generation;
     schedule(async () => {
       try {
-        const url = await renderPicture(next.recipe, VARIANT_THUMBNAIL_SIZE, controller.viewCamera);
-        if (startedIn === generation) pictures.set(next.key, url);
+        const { look, aspect } = currentLook();
+        const url = await renderPicture(next.recipe, sizeFor(VARIANT_THUMBNAIL_SIZE.width, aspect), controller.viewCamera, look);
+        if (startedIn === generation) pictures.set(pictureKey(next), url);
       } catch {
         // A variant the renderer cannot draw keeps its empty slot; looking at it reports the reason.
-        pictures.set(next.key, '');
+        pictures.set(pictureKey(next), '');
       }
       drawing = false;
       if (startedIn === generation) render();
@@ -219,9 +241,19 @@ export function createVariantTray({ documentReference, controller, mountInto, an
       }
       variants = next;
       const keys = new Set(next.map(variant => variant.key));
-      for (const key of [...pictures.keys()]) if (!keys.has(key)) pictures.delete(key);
+      for (const key of [...pictures.keys()]) if (!keys.has(key.slice(key.indexOf('\n') + 1))) pictures.delete(key);
       if (previewing && !visible().some(variant => variant.name === previewing)) stopPreview();
       render();
+    },
+    /** Draws again when the viewport's shading, grid or shape changed since the pictures were drawn. */
+    refreshLook() {
+      if (!element.isConnected) return;
+      const { key } = currentLook();
+      if (key === lookKey) return;
+      for (const picture of [...pictures.keys()]) if (!picture.startsWith(`${key}\n`)) pictures.delete(picture);
+      const reopen = variants.find(variant => variant.name === previewing);
+      render();
+      if (reopen) showPreview(reopen);
     },
     visibleNames: () => visible().map(variant => variant.name),
     previewingName: () => previewing,
@@ -239,12 +271,15 @@ registerStudioInstanceHook(context => {
   const tray = createVariantTray({ documentReference: context.root.ownerDocument, controller: context.controller, mountInto: viewport, announce: context.announce, announceError: context.announceError });
   const onVariants = event => tray.setVariants(event.detail?.variants);
   context.root.addEventListener(VARIANTS_EVENT, onVariants);
+  const onViewportLookMayHaveChanged = () => queueMicrotask(() => tray.refreshLook());
+  context.root.addEventListener('click', onViewportLookMayHaveChanged);
   return {
     onChange: detail => {
       if (detail.kind === 'load' && !tray.visibleNames().length) tray.setVariants([]);
     },
     dispose: () => {
       context.root.removeEventListener(VARIANTS_EVENT, onVariants);
+      context.root.removeEventListener('click', onViewportLookMayHaveChanged);
       tray.dispose();
     },
   };

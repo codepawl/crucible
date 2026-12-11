@@ -65,6 +65,33 @@ test('the tray lists each variant with its name and a picture, at a bounded size
   assert.equal(tray.element.getAttribute('aria-label'), 'Variants');
 });
 
+test('pictures follow the viewport look: the same look draws each variant once and a new look draws them again', async () => {
+  const look = { shadingMode: 'solid', gridVisible: true };
+  const looks = [];
+  const { tray, drawn } = makeTray({
+    readLook: () => look,
+    renderPicture: async (recipe, size, camera, usedLook) => {
+      looks.push(usedLook);
+      drawn.push({ size });
+      return `data:image/webp;base64,${drawn.length}`;
+    },
+  });
+  tray.setVariants([WARM, COOL]);
+  await settle();
+  await settle();
+  assert.equal(drawn.length, 2);
+  assert.ok(looks.every(used => used.shadingMode === 'solid' && used.gridVisible === true), 'the viewport look reaches the renderer');
+  tray.refreshLook();
+  await settle();
+  assert.equal(drawn.length, 2, 'an unchanged look draws nothing again');
+  look.shadingMode = 'material';
+  tray.refreshLook();
+  await settle();
+  await settle();
+  assert.equal(drawn.length, 4, 'a new shading mode draws each variant once more');
+  assert.equal(looks.at(-1).shadingMode, 'material');
+});
+
 test('with no variants nothing is in the page', () => {
   const { viewport, tray } = makeTray();
   assert.equal(viewport.querySelector('.crucible-studio-variant-tray'), null);
