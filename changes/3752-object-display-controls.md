@@ -1,0 +1,1 @@
+- Studio's Object panel sets how a part draws (Textured, Wire or Bounds), whether a click can pick it and whether renders show it (#3752)
