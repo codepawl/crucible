@@ -27,6 +27,7 @@ async function startServer(port, serverLog) {
 const WARM_UP_ENTRY = '/src/renderer.js';
 const WARM_UP_MODULE_LIMIT = 600;
 const WARM_UP_TIMEOUT_MS = 60000;
+const WARM_UP_WALK_LIMIT = 4;
 const WARM_UP_REQUEST_TIMEOUT_MS = 20000;
 const IMPORT_SPECIFIER = /(?:\bfrom\s*|\bimport\s*\(?\s*)["'](\/[^"']+)["']/g;
 
@@ -46,14 +47,18 @@ async function fetchModule(origin, path) {
 // saw "Failed to fetch dynamically imported module" on a loaded runner (#3752). Walking the entry's import graph from Node does
 // that first-request work, and the optimiser pass it may trigger, before any page exists; a request for the entry that
 // answers 200 only after the walk means the optimiser is idle.
-async function warmUpModules(port) {
-  const origin = `http://127.0.0.1:${port}`;
-  const deadline = Date.now() + WARM_UP_TIMEOUT_MS;
+const OUTDATED_DEPENDENCY_STATUS = 504;
+
+// One walk of the entry's import graph. It returns false when the server answers 504: Vite answers that for a dependency
+// URL whose hash went stale because the optimiser ran again during the walk, and only a fresh walk from the entry learns
+// the new URLs.
+async function walkModules(origin, deadline, requestModule) {
   const seen = new Set([WARM_UP_ENTRY]);
   const queue = [WARM_UP_ENTRY];
   while (queue.length > 0 && seen.size <= WARM_UP_MODULE_LIMIT) {
     const batch = queue.splice(0, 16);
-    const results = await Promise.all(batch.map((path) => fetchModule(origin, path)));
+    const results = await Promise.all(batch.map((path) => requestModule(origin, path)));
+    if (results.some((result) => result.status === OUTDATED_DEPENDENCY_STATUS)) return false;
     results.forEach((result, index) => {
       if (result.status !== 200) throw new Error(`The dev server answered ${result.status} for ${batch[index]} while warming up.`);
       for (const [, specifier] of result.text.matchAll(IMPORT_SPECIFIER)) {
@@ -64,7 +69,18 @@ async function warmUpModules(port) {
     });
     if (Date.now() > deadline) throw new Error(`Warming up the dev server took over ${WARM_UP_TIMEOUT_MS} ms.`);
   }
-  const { status } = await fetchModule(origin, WARM_UP_ENTRY);
+  return true;
+}
+
+export async function warmUpModules(port, requestModule = fetchModule) {
+  const origin = `http://127.0.0.1:${port}`;
+  const deadline = Date.now() + WARM_UP_TIMEOUT_MS;
+  let walked = false;
+  for (let attempt = 0; attempt < WARM_UP_WALK_LIMIT && !walked; attempt++) {
+    walked = await walkModules(origin, deadline, requestModule);
+  }
+  if (!walked) throw new Error(`The dev server kept answering ${OUTDATED_DEPENDENCY_STATUS} (a dependency optimised again) through ${WARM_UP_WALK_LIMIT} warm-up walks.`);
+  const { status } = await requestModule(origin, WARM_UP_ENTRY);
   if (status !== 200) throw new Error(`The dev server answered ${status} for ${WARM_UP_ENTRY} after warming up.`);
 }
 
