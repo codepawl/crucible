@@ -223,6 +223,10 @@ In edit mode, select faces and choose a material from **Face material** in the M
 
 If another object uses the same geometry, entering edit mode gives this object a geometry of its own (the same conversion step), so the other one keeps its shape and does not move with it.
 
+## Sculpt with the Refine tool
+
+In sculpt mode the **Refine** chip makes the mesh finer where you point: click, or drag along the model, and long edges under the brush circle split in two. **Edge length** is the size to aim for and **Collapse short edges** also merges edges that are much shorter than that. One click or one drag is one undo step, and the recipe holds the same `detail` entries an agent writes (see the [sculpt guide](https://crucible.codepawl.com/sculpt.md)). Picking a brush turns the tool off. Mirror symmetry (X, Y, Z) applies and mirrors each spot. Radial symmetry does not apply, and the status line says so. With faces hidden (Hide Masked) Refine does nothing and asks you to show all faces first, because it would change the hidden faces. A locked part is still refined by a person, since locks only stop the agent. Esc during a drag leaves Sculpt mode and drops the drag without writing an edit.
+
 ## Sculpt with a gesture
 
 In sculpt mode the **Gesture** control in the brush bar turns a drag into a region move: drag a box, draw a lasso or draw a line, let go, and every face under the shape is masked, unmasked or put in a face set in one step, and the masked faces show darker on the model. **Gesture** picks the shape (Off keeps the brush), **Action** picks the move (Mask, Clear mask, Face set), and **Front faces only** (on by default) skips faces that point away from the camera.

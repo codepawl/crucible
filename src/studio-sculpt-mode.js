@@ -20,6 +20,7 @@ import {
   visibleFaceRuleOf,
   wholeMeshCoverage,
 } from './studio-sculpt-assist.js';
+import { createDetailControls, createDetailTool } from './studio-sculpt-detail.js';
 import { createSculptGestureControls, createSculptGestures } from './studio-sculpt-gestures.js';
 import { createSurfaceBrushControls, createSurfaceBrushState } from './studio-sculpt-surface-brushes.js';
 import { createStrokePanel } from './studio-sculpt-stroke-panel.js';
@@ -291,7 +292,7 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
   }
 
   function cancelStroke() {
-    if (gestures.cancel()) return true;
+    if (gestures.cancel() || detailTool.cancel()) return true;
     if (!activeStroke) return false;
     restorePreviewGeometry();
     activeStroke = null;
@@ -302,6 +303,7 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
     if (!state) return false;
     cancelStroke();
     gestures.cancel();
+    detailTool.setActive(false);
     maskOverlay.dispose();
     state = null;
     hiddenMask = null;
@@ -329,6 +331,7 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
       throw new RangeError(`Unknown sculpt brush "${name}". Choose one of: ${SCULPT_BRUSHES.join(', ')}.`);
     }
     brush = name;
+    detailTool.setActive(false);
     return brush;
   }
 
@@ -813,6 +816,7 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
   function beginStroke(pixelX, pixelY, { invert = false } = {}) {
     if (!state) return false;
     if (gestures.active) return gestures.begin(pixelX, pixelY);
+    if (detailTool.active) return detailTool.begin(pixelX, pixelY);
     if (state.editCount >= MAX_LOG_ENTRIES) {
       announce(`This mesh already has ${MAX_LOG_ENTRIES} edits, the most one mesh holds, so it cannot take another sculpt.`);
       return false;
@@ -894,6 +898,7 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
 
   function moveStroke(pixelX, pixelY) {
     if (gestures.dragging) return gestures.move(pixelX, pixelY);
+    if (detailTool.dragging) return detailTool.move(pixelX, pixelY);
     if (!activeStroke || !state) return false;
     hover(pixelX, pixelY);
     if (ANCHORED_DRAG_BRUSHES.has(brush)) {
@@ -955,6 +960,7 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
 
   function endStroke() {
     if (gestures.dragging) return gestures.end();
+    if (detailTool.dragging) return detailTool.end();
     return commitActiveStroke();
   }
 
@@ -1022,8 +1028,30 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
     },
   });
 
+  function readyToRefine() {
+    const blocked = readyForMeshCommand('using the Refine tool');
+    if (blocked) return blocked;
+    if (!hiddenMask) return null;
+    const message = 'Show all faces before refining: Refine would change the faces that are hidden.';
+    announce(message);
+    return { ok: false, message };
+  }
+
+  const detailTool = createDetailTool({
+    host: {
+      target: () => (state ? { mesh: state.mesh } : null),
+      ready: () => readyToRefine(),
+      radialOn: () => Boolean(radialState.radial),
+      raycast: raycastSurface,
+      radius: () => radius,
+      symmetry: () => [...symmetry],
+      commit: (edits, message) => runAtomicEdits(edits, message),
+    },
+  });
+
   return Object.freeze({
     gestures,
+    detail: detailTool,
     strokeOptions,
     surfaceBrushes: surfaceState,
     setRedrawWake: callback => maskOverlay.setWake(callback),
@@ -1306,6 +1334,7 @@ export function createSculptBar({ documentReference, sculptMode, onLeave = () =>
 
   sculptMode.setRedrawWake(onUpdate);
   const gestureControls = createSculptGestureControls({ documentReference, gestures: sculptMode.gestures, onUpdate });
+  const detailControls = createDetailControls({ documentReference, sculptMode, detailTool: sculptMode.detail, onUpdate });
   const assistRow = createSculptAssistSection({ documentReference, sculptMode, onUpdate });
   const radialControl = createRadialControl({ documentReference, radialState: sculptMode.radial, onUpdate });
   const surfaceControls = createSurfaceBrushControls({ documentReference, sculptMode, surfaceState: sculptMode.surfaceBrushes, onUpdate });
@@ -1340,6 +1369,7 @@ export function createSculptBar({ documentReference, sculptMode, onLeave = () =>
       createDomElement(documentReference, 'div', { className: 'crucible-studio-sculpt-remesh' }, createDomElement(documentReference, 'label', { className: 'crucible-studio-sculpt-field' }, createDomElement(documentReference, 'span', { textContent: 'Multires' }), multiresInput), multiresButton),
       createDomElement(documentReference, 'div', { className: 'crucible-studio-sculpt-remesh' }, dyntopoToggle, createDomElement(documentReference, 'label', { className: 'crucible-studio-sculpt-field' }, createDomElement(documentReference, 'span', { textContent: 'Detail' }), dyntopoDetailInput)),
     ),
+    detailControls.element,
     createDomElement(
       documentReference,
       'div',
@@ -1370,6 +1400,7 @@ export function createSculptBar({ documentReference, sculptMode, onLeave = () =>
     dyntopoToggle.setAttribute('aria-pressed', sculptMode.dyntopoEnabled ? 'true' : 'false');
     dyntopoDetailInput.value = String(sculptMode.dyntopoDetail);
     faceSetIdInput.value = String(sculptMode.activeFaceSet);
+    detailControls.sync();
     gestureControls.sync();
     strokePanel.sync();
     radialControl.sync();
