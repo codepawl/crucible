@@ -2525,7 +2525,7 @@ export function createStudio(container, {
   const panelContext = {
     documentReference,
     controller,
-    announce, announceError, createRenderer, getMeshEditor: () => meshEditor, enterMeshEdit: () => enterMeshEdit(), refreshMeshView: () => updateMeshSelectionView(),
+    announce, announceError, createRenderer, getRenderer: () => renderer, getMeshEditor: () => meshEditor, enterMeshEdit: () => enterMeshEdit(), refreshMeshView: () => updateMeshSelectionView(),
     builders: { createElement, createIcon, createIconButton, createVectorRow },
     inlinePanels: { node: nodePanelBody, material: materialPanelBody, look: lookPanelBody, effects: effectsPanelBody, render: renderPanelBody, camera: cameraPanelBody },
     syncLookPanels: () => syncLookPanels(),
@@ -6197,7 +6197,7 @@ export function createStudio(container, {
       clearTimeout(statusExitTimer);
       clearTimeout(awaitedProgramTimer);
       agentPresence.dispose();
-      [agentPanel, measureTool, penTool, sculptBar].forEach(panel => panel?.dispose());
+      [agentPanel, measureTool, penTool, sculptBar, panelInstances['sim-rig']].forEach(panel => panel?.dispose());
       stopWatchingDockCards();
       tooltip.dispose();
       settings.dispose();

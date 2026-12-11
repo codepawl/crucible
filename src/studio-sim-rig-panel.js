@@ -336,8 +336,28 @@ function findNodeGeometry(recipe, nodeId) {
  * Progressive-disclosure Simulation, Physics, Cloth, Particles, Rigging & Shape Keys panel.
  * Exposes `{ element, sync, isPopoverOpen, setPopoverOpen }` for Studio tabs and standalone tests.
  */
-export function createSimRigPanel({ documentReference, controller, announce, builders }) {
+export function createSimRigPanel({ documentReference, controller, announce, builders, getRenderer }) {
   const { createElement } = builders;
+  // The groom brush pulls in the sculpt and paint picking code, so it loads the first time a hair card is drawn.
+  let groom = null;
+  let groomLoading = null;
+  let groomLoadError = null;
+  let hairCardShown = false;
+  // The hair card counts as shown while it is drawn for the selected hair node and its panel is on screen.
+  function groomCardIsShown() {
+    return hairCardShown && element.isConnected !== false && !element.closest?.('[hidden]') && element.offsetParent !== null;
+  }
+  function ensureGroom() {
+    groomLoading ??= Promise.all([import('./studio-groom-brush.js'), import('./studio-groom-controls.js')]).then(([brushModule, controlsModule]) => {
+      groom = { brush: brushModule.createGroomBrush({ controller, announce, getRenderer, isActive: groomCardIsShown, onDisarm: () => sync() }), controls: controlsModule.createGroomControls };
+      sync();
+    }).catch(error => {
+      groomLoadError = `The groom brush could not load (${error.message}). Reload Studio and try again.`;
+      announce(groomLoadError);
+      sync();
+    });
+    return groomLoading;
+  }
   const createIcon = builders.createIcon ?? ((doc, iconName) => {
     const svg = doc.createElementNS('http://www.w3.org/2000/svg', 'svg');
     svg.setAttribute('viewBox', '0 0 24 24');
@@ -947,6 +967,12 @@ export function createSimRigPanel({ documentReference, controller, announce, bui
     );
   }
 
+  function groomControlsOf(onChange) {
+    ensureGroom();
+    if (groomLoadError) return [createElement(documentReference, 'p', { className: 'crucible-studio-sim-field-label', textContent: groomLoadError })];
+    return groom ? groom.controls({ documentReference, builders, brush: groom.brush, onChange }) : [];
+  }
+
   function renderParticlesCard(recipe, nodeId, systemIndex) {
     const system = recipe.particles.systems[systemIndex];
     const typeSelect = createElement(
@@ -1014,6 +1040,7 @@ export function createSimRigPanel({ documentReference, controller, announce, bui
       }),
       fieldRow('Type', typeSelect),
       ...(system.type === 'emitter' ? [fieldRow('Preset', presetSelect), fieldRow('Count', countInput)] : []),
+      ...(system.type === 'hair' ? groomControlsOf(sync) : []),
     );
   }
 
@@ -1446,6 +1473,9 @@ export function createSimRigPanel({ documentReference, controller, announce, bui
       cards.push(renderFacialCard());
     }
 
+    hairCardShown = particleIndex >= 0 && recipe.particles.systems[particleIndex].type === 'hair';
+    if (!hairCardShown) groom?.brush.disarm();
+    else if (groom?.brush.state.armed) groom.brush.attach(element, sync);
     emptyElement.hidden = cards.length > 0;
     cardsElement.hidden = cards.length === 0;
     cardsElement.replaceChildren(...cards);
@@ -1454,6 +1484,7 @@ export function createSimRigPanel({ documentReference, controller, announce, bui
   return {
     element,
     sync,
+    dispose: () => groom?.brush.dispose(),
     isPopoverOpen: () => popoverOpen,
     setPopoverOpen,
   };
@@ -1467,11 +1498,12 @@ if (!hasStudioTab('sim-rig')) {
     order: 38,
     workspaces: everyPropertyWorkspace('sim-rig', 38),
     bodyClassName: 'crucible-studio-panel-body crucible-studio-sim-rig-body',
-    createPanel: ({ documentReference, controller, announce, builders }) => createSimRigPanel({
+    createPanel: ({ documentReference, controller, announce, builders, getRenderer }) => createSimRigPanel({
       documentReference,
       controller,
       announce,
       builders,
+      getRenderer,
     }),
   });
 }
