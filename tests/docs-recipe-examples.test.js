@@ -95,6 +95,7 @@ const EXAMPLES = {
   'docs/mesh.md': [
     'one mesh edit of the select by problem section, not a recipe',
     'field expressions, not a recipe',
+    'the place rotation of an instances node, not a recipe',
     // The Cracks example is a whole scene, so it goes to scene_create unchanged (#3245).
     block => create(block),
     block => create(baseRecipe({ geometries: [block], nodes: [boxNode('a', { geometry: block.id })] })),
