@@ -10,6 +10,7 @@ import {
   EMPTY_PROMPT_NO_PART,
   clampDockHeight,
   clampDockZoom,
+  planDockHeight,
   dockTimeFromPointer,
   neighbourKeyTime,
   planRulerTicks,
@@ -163,7 +164,56 @@ test('the dock height clamps between 184 px and 60 percent of the window and is 
   const before = Number(root.style.getPropertyValue('--studio-timeline-dock-height').replace('px', ''));
   dispatch(grip, 'keydown', { key: 'ArrowUp' });
   const after = Number(root.style.getPropertyValue('--studio-timeline-dock-height').replace('px', ''));
-  assert.equal(after, before + 24);
+  assert.equal(after, before + 28, 'one arrow press is one 28 px lane row');
+});
+
+function stubDockGeometry(dock) {
+  Object.defineProperty(dock, 'offsetHeight', { value: 400, configurable: true });
+  Object.defineProperty(dock, 'clientHeight', { value: 398, configurable: true });
+  const heights = { 'crucible-studio-timeline-header': 44, 'crucible-studio-keyeditor': 36, 'crucible-studio-motion-drawer': 150 };
+  for (const child of dock.children) {
+    const known = Object.keys(heights).find(name => String(child.className).includes(name));
+    const height = known ? heights[known] : 0;
+    child.getBoundingClientRect = () => ({ height, top: 0, left: 0, right: 0, bottom: height, width: 0 });
+  }
+  dock.querySelector('.crucible-studio-ruler-row').getBoundingClientRect = () => ({ height: 32, top: 0, left: 0, right: 0, bottom: 32, width: 0 });
+}
+
+const dockHeightOf = root => Number(root.style.getPropertyValue('--studio-timeline-dock-height').replace('px', ''));
+
+test('with the drawer open a drag and both arrow keys move the dock by whole rows, and opening and closing it does not ratchet the height', async testContext => {
+  const { root, dock } = mountDockStudio(testContext);
+  stubDockGeometry(dock);
+  const grip = byLabel(root, 'Resize timeline');
+  const toggle = byLabel(root, 'Motion & Constraints');
+  dispatch(toggle, 'click');
+  const opened = dockHeightOf(root);
+  dispatch(grip, 'pointerdown', { clientY: 500, pointerId: 1, button: 0 });
+  dispatch(grip, 'pointermove', { clientY: 450, pointerId: 1 });
+  dispatch(grip, 'pointerup', { pointerId: 1 });
+  const dragged = dockHeightOf(root);
+  assert.ok(dragged > opened && (dragged - opened) % 28 === 0 && dragged - opened <= 50, `dragging 50 px up grows the dock by whole rows, not by the drawer: ${opened} to ${dragged}`);
+  dispatch(grip, 'keydown', { key: 'ArrowDown' });
+  assert.equal(dockHeightOf(root), dragged - 28, 'ArrowDown shrinks by one row');
+  dispatch(grip, 'keydown', { key: 'ArrowUp' });
+  assert.equal(dockHeightOf(root), dragged, 'ArrowUp grows by one row');
+  for (let cycle = 0; cycle < 10; cycle += 1) {
+    dispatch(toggle, 'click');
+    dispatch(toggle, 'click');
+  }
+  assert.equal(dockHeightOf(root), dragged, 'ten open and close cycles leave the height as it was');
+});
+
+test('the drawer keeps a visible minimum in a short window and the dock never leaves the screen', () => {
+  const base = { requested: 260, barHeight: 52, gutter: 8, fixedWithoutDrawer: 114 };
+  assert.equal(planDockHeight({ ...base, windowHeight: 900, drawerWanted: 190 }).drawerRoom, 190, 'a tall window shows the whole drawer');
+  const short = planDockHeight({ ...base, windowHeight: 600, drawerWanted: 190 });
+  assert.ok(short.drawerRoom >= 96, 'a short window still shows one card header and one row');
+  assert.ok(600 - 52 - 24 - short.height >= 160, 'the viewport keeps its hard floor');
+  assert.equal((short.height - 114 - short.drawerRoom) % 28, 0, 'the lanes stay whole rows');
+  const tiny = planDockHeight({ ...base, windowHeight: 420, drawerWanted: 190 });
+  assert.ok(420 - 52 - 24 - tiny.height >= 0, 'the dock stays on the screen');
+  assert.equal(planDockHeight({ ...base, windowHeight: 600, drawerWanted: 0 }).drawerRoom, 0, 'a closed drawer takes no room');
 });
 
 test('the dock height leaves the viewport room for the tool rail, or 320 px, and never drops below 184 px', () => {

@@ -13,8 +13,12 @@ const LANE_ROW_HEIGHT = 28;
 const MIN_LANE_ROWS = 2;
 /** The viewport keeps at least this height, so an open drawer never squeezes the scene and its tool rail away. */
 const MIN_VIEWPORT_FLOOR = 360;
+/** Where a short window forces it, the open drawer may take the viewport down to this, never lower. */
+const MIN_VIEWPORT_HARD = 160;
+/** One card header plus one row of the drawer, with its margin, on the 4 px scale. */
+const MIN_DRAWER_HEIGHT = 96;
 const MAX_WINDOW_FRACTION = 0.6;
-const KEYBOARD_HEIGHT_STEP = 24;
+const KEYBOARD_HEIGHT_STEP = 28;
 const MIN_VIEWPORT_HEIGHT = 320;
 const VIEWPORT_MARGIN = 28;
 const DEFAULT_GUTTER = 8;
@@ -119,6 +123,24 @@ function readStoredHeight(storage) {
   }
 }
 
+/**
+ * The dock height for a lane-area request of `requested` px: the fixed parts plus whole 28 px lane rows, plus the drawer's room.
+ * The viewport keeps `MIN_VIEWPORT_FLOOR`; the drawer keeps at least `MIN_DRAWER_HEIGHT` (so the toggle never looks dead) and may take the
+ * viewport below its floor only that far, never below `MIN_VIEWPORT_HARD`, so the dock never leaves the screen. A bar height of 0 means no docked layout.
+ */
+export function planDockHeight({ requested, windowHeight, barHeight, gutter, fixedWithoutDrawer, drawerWanted }) {
+  const viewportSpace = barHeight > 0 ? windowHeight - barHeight - gutter * 3 : Number.POSITIVE_INFINITY;
+  const largest = viewportSpace - MIN_VIEWPORT_FLOOR;
+  const hardLargest = viewportSpace - MIN_VIEWPORT_HARD;
+  const smallest = fixedWithoutDrawer + MIN_LANE_ROWS * LANE_ROW_HEIGHT;
+  const wantedRoom = Math.min(drawerWanted, Math.max(largest - smallest, MIN_DRAWER_HEIGHT));
+  const drawerRoom = drawerWanted > 0 ? Math.max(0, Math.min(wantedRoom, hardLargest - smallest)) : 0;
+  const fixedHeight = fixedWithoutDrawer + drawerRoom;
+  const target = Math.min(requested + drawerRoom, Math.max(largest, smallest + drawerRoom));
+  const rows = Math.max(MIN_LANE_ROWS, Math.floor((target - fixedHeight) / LANE_ROW_HEIGHT));
+  return { drawerRoom, height: fixedHeight + rows * LANE_ROW_HEIGHT };
+}
+
 function writeStoredHeight(storage, height) {
   try {
     storage?.setItem?.(HEIGHT_STORAGE_KEY, String(height));
@@ -152,6 +174,8 @@ export function createTimelineDock({
   let zoom = 1;
   let height = readStoredHeight(storage);
   let shownHeight = height;
+  // The part of the shown height that is the open drawer: the stored height and every drag or key step work on the lane area without it.
+  let shownDrawerRoom = 0;
   let shownRulerSignature = '';
   let scrubbing = false;
   let heightDrag = null;
@@ -211,20 +235,20 @@ export function createTimelineDock({
     const borders = element.offsetHeight - element.clientHeight;
     const others = [...element.children].filter(child => child !== scroller && child !== drawer && !child.hidden && styleOf(child)?.position !== 'absolute');
     const othersHeight = others.reduce((sum, child) => sum + child.getBoundingClientRect().height + marginsOf(child), 0);
-    const fixedWithoutDrawer = borders + othersHeight + marginsOf(scroller) + rulerRow.getBoundingClientRect().height;
     const rootStyle = styleOf(root);
-    const barHeight = Number.parseFloat(rootStyle?.getPropertyValue?.('--studio-dock-bar')) || 0;
-    const gutter = Number.parseFloat(rootStyle?.getPropertyValue?.('--studio-dock-gutter')) || DEFAULT_GUTTER;
-    const largest = barHeight > 0 ? windowHeight() - barHeight - gutter * 3 - MIN_VIEWPORT_FLOOR : Number.POSITIVE_INFINITY;
-    const smallest = fixedWithoutDrawer + MIN_LANE_ROWS * LANE_ROW_HEIGHT;
-    const drawerRoom = Math.max(0, Math.min(drawerWanted, largest - smallest));
-    if (drawerOpen && drawerRoom < drawerWanted) {
-      drawer.style.maxBlockSize = `${Math.max(0, drawerRoom - marginsOf(drawer))}px`;
+    const plan = planDockHeight({
+      requested,
+      windowHeight: windowHeight(),
+      barHeight: Number.parseFloat(rootStyle?.getPropertyValue?.('--studio-dock-bar')) || 0,
+      gutter: Number.parseFloat(rootStyle?.getPropertyValue?.('--studio-dock-gutter')) || DEFAULT_GUTTER,
+      fixedWithoutDrawer: borders + othersHeight + marginsOf(scroller) + rulerRow.getBoundingClientRect().height,
+      drawerWanted,
+    });
+    shownDrawerRoom = drawerOpen ? plan.drawerRoom : 0;
+    if (drawerOpen && plan.drawerRoom < drawerWanted) {
+      drawer.style.maxBlockSize = `${Math.max(0, plan.drawerRoom - marginsOf(drawer))}px`;
     }
-    const fixedHeight = fixedWithoutDrawer + drawerRoom;
-    const target = Math.min(requested + drawerRoom, Math.max(largest, smallest + drawerRoom));
-    const rows = Math.max(MIN_LANE_ROWS, Math.floor((target - fixedHeight) / LANE_ROW_HEIGHT));
-    return fixedHeight + rows * LANE_ROW_HEIGHT;
+    return plan.height;
   }
 
   function applyHeight() {
@@ -701,7 +725,7 @@ export function createTimelineDock({
       return;
     }
     event.preventDefault();
-    heightDrag = { y: event.clientY, height: shownHeight };
+    heightDrag = { y: event.clientY, height: shownHeight - shownDrawerRoom };
     grip.dataset.dragging = 'true';
     grip.setPointerCapture?.(event.pointerId);
   });
@@ -725,7 +749,7 @@ export function createTimelineDock({
       return;
     }
     event.preventDefault();
-    height = shownHeight + (event.key === 'ArrowUp' ? KEYBOARD_HEIGHT_STEP : -KEYBOARD_HEIGHT_STEP);
+    height = shownHeight - shownDrawerRoom + (event.key === 'ArrowUp' ? KEYBOARD_HEIGHT_STEP : -KEYBOARD_HEIGHT_STEP);
     applyHeight();
     writeStoredHeight(storage, height);
   });
