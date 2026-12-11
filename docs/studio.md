@@ -265,7 +265,7 @@ The selected object gets an outline that follows its shape, around each letter o
 ### Panel layout
 
 - **Width.** Docked, drag the inner edge of the right column to make it 240 to 520 px wide. Drag the gap between the two cards to give the Scene card more or less of the column.
-- **Rail strip.** Drag the edge 80 px past the narrowest width to fold the column to a 40 px icon strip.
+- **Rail strip.** Drag the edge 80 px past the minimum width to fold the column to a 40 px icon strip.
   - Minimizing Scene and Properties folds it too.
   - Press any icon, or double click the strip, to unfold it.
 - **Left column.** It folds the same way to one icon per card.
@@ -1644,43 +1644,43 @@ Each agent gets its own colour from its name. The pointer visits at most eight o
 
 ## Chat with an agent through the host
 
-One window can hold both the chat and the scene. The app that embeds Studio (the host) owns the chat and the agent, and Studio shows the result. Studio ships no model client, no chat panel for this path and no key handling.
+One window can hold both the chat and the scene. The host (the app that embeds Studio) owns the chat and the agent, and Studio shows the result. Studio ships no model client and no key handling.
 
 | Part | Rule |
 | --- | --- |
 | The chat panel | The host draws it outside the Studio container |
-| The agent | The host starts and stops it, for example an agent command-line tool with the Crucible MCP server, or a model API called from the host |
-| Keys and tokens | They stay in the host's secure storage or the agent tool's own sign-in. Never in the page, in browser storage or in the scene recipe |
-| The scene file | The host reads and writes it. The page never gets a file path it can open by itself |
+| The agent | The host starts and stops it, for example an agent command-line tool with the Crucible MCP server |
+| Keys and tokens | They stay in the host's secure storage or the agent tool's own sign-in, never in the page or the recipe |
+| The scene file | The host reads and writes it. The page never gets a file path |
 
-The panel talks to the host over whatever channel the host has. Three messages are enough:
+Three messages are enough between the panel and the host:
 
 | Message | Direction | Fields |
 | --- | --- | --- |
 | `send` | panel to host | `prompt`, a string. The host answers `{ started: true }`, or `{ started: false, reason }` when a run is in progress or no scene file is open. One run at a time |
-| `stop` | panel to host | None. The host ends the run and every process it started. Edits already made stay in the scene |
-| `event` | host to panel | `{ kind: 'text', text }`, `{ kind: 'step', toolName }`, `{ kind: 'scene-written', toolName }` after an edit is in the scene file, `{ kind: 'done', failed, seconds }` and `{ kind: 'error', text }` |
+| `stop` | panel to host | None. The host ends the run. Edits already made stay |
+| `event` | host to panel | `{ kind: 'text', text }`, `{ kind: 'step', toolName }`, `{ kind: 'scene-written', toolName }`, `{ kind: 'done', failed, seconds }` and `{ kind: 'error', text }` |
 
 The host accepts `send` and `stop` only from its own page, and passes the prompt to the agent as one argument, never through a shell.
 
 ### One run, step by step
 
-1. Wait for the scene. `studio.ready` covers the recipe passed to `createStudio`. Start a run only when the file name shows in the top bar.
-2. Put your edits in the file. Write `studio.exportRecipe()` to it, or refuse to start while the scene is dirty (`onDirtyChange` reports it). Lock editing during a run, since a load of the agent's edit replaces what is on screen.
-3. Open the file in the agent's session before its first tool call. With the MCP server this is one `scene_create` call with the file's recipe.
-4. Write the exported form once at open and load it with `agent: false`. The exported recipe spells out defaults, so the first export differs from a hand-written file.
-5. After each tool call that changes the scene, export and write the file before the agent sees the tool's answer. These tools return a new revision: `scene_create`, `scene_create_asset`, `scene_apply`, `scene_restore`, `mesh_edit` and `mesh_stack`. `scene_export_recipe` returns the recipe. Write the file through a temporary file, then a rename.
-6. Call `studio.loadExternalTextFile(text, { agent: true, filePath, fileName })` with the text just written. Reuse the same `filePath` and `fileName`, since a load without `filePath` clears the watched file and Save target. Pass `agent: { name }` to name the agent.
-7. Await each load before the next, in the order written.
+1. Wait for the scene: start a run only when the file name shows in the top bar.
+2. Write `studio.exportRecipe()` to the file, or refuse to start while the scene is dirty (`onDirtyChange`). Lock editing during a run.
+3. Open the file in the agent's session before its first tool call, with one `scene_create` call.
+4. Write the exported form once at open and load it with `agent: false`.
+5. After each tool call that changes the scene, export and write the file before the agent sees the answer. Write through a temporary file, then a rename.
+6. Call `studio.loadExternalTextFile(text, { agent: true, filePath, fileName })`. Reuse the same `filePath` and `fileName`, since a load without `filePath` clears the Save target.
+7. Await each load before the next.
 8. While `studio.shouldAutoReloadExternal()` is false, keep the newest text and ask again on a timer.
-9. `loadExternalTextFile` rejects when the recipe cannot be loaded, and the scene on screen stays. Send the message to the panel as an `error` event.
+9. When `loadExternalTextFile` rejects, the scene stays. Send the message to the panel as an `error` event.
+
+The tools that return a new revision are `scene_create`, `scene_create_asset`, `scene_apply`, `scene_restore`, `mesh_edit` and `mesh_stack`. `scene_export_recipe` returns the recipe.
 
 ### Keep the agent to the scene
 
-An agent command-line tool started by the host should see only the scene tools:
-
-- Start it in an empty folder with only the Crucible MCP server and its file and shell tools off.
-- Do not load your own instructions or settings for that tool into the run.
+- Start the agent tool in an empty folder with only the Crucible MCP server and its file and shell tools off.
+- Do not load your own instructions or settings into the run.
 - Tell it in the first line that the scene is already open and it must not create a new one.
 - Ask for small edits, one visible change each, to get a pointer per step.
 
