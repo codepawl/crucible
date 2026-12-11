@@ -8,6 +8,7 @@ import { MAX_RELAX_VERTICES, weldByPosition, findFeatures, relaxPass, restoreSti
 import { prepareStrokes, expandSymmetryStrokes } from './sculpt-strokes.js';
 import { registerSculptFilters, isSculptFilterEntry } from './sculpt-filter-hooks.js';
 import { MASK_OP_NAMES, VISIBILITY_NAMES, isMaskEntryName, normalizeMaskEntry, runMaskEntry } from './sculpt-mask-ops.js';
+import { DETAIL_FILTER, normalizeDetailEntry, sculptWithDetail } from './sculpt-detail.js';
 
 // Whole-mesh sculpt filters: smooth, inflate, relax and sharpen. A filter is an entry in the same list as the brush
 // strokes, { filter, strength, iterations, useMask }, so it runs in order with them and a replay gives the same bytes.
@@ -30,10 +31,11 @@ function strengthRange(name) {
 /** The entry with its defaults filled in, or an error from `report(field, value, expected)` that says what to pass. */
 function normalizeFilterEntry(entry, report) {
   if (isMaskEntryName(entry.filter)) return normalizeMaskEntry(entry, report);
+  if (entry.filter === DETAIL_FILTER) return normalizeDetailEntry(entry, report);
   for (const key of Object.keys(entry)) {
     if (!FILTER_KEYS.includes(key)) throw report(key, entry[key], `one of ${FILTER_KEYS.join(', ')}; remove "${key.slice(0, 32)}"`);
   }
-  if (!SCULPT_FILTER_NAMES.includes(entry.filter)) throw report('filter', entry.filter, `one of ${[...SCULPT_FILTER_NAMES, ...MASK_OP_NAMES, ...VISIBILITY_NAMES].join(', ')}`);
+  if (!SCULPT_FILTER_NAMES.includes(entry.filter)) throw report('filter', entry.filter, `one of ${[...SCULPT_FILTER_NAMES, ...MASK_OP_NAMES, ...VISIBILITY_NAMES, DETAIL_FILTER].join(', ')}`);
   const [minimum, maximum] = strengthRange(entry.filter);
   const strength = entry.strength === undefined ? DEFAULT_STRENGTH : entry.strength;
   if (typeof strength !== 'number' || !Number.isFinite(strength) || strength < minimum || strength > maximum) {
@@ -236,6 +238,7 @@ function applyFilter(mesh, entry, weights) {
 export function sculptFilterMesh(mesh, entry) {
   if (mesh.faceCount === 0) throw new RangeError('A sculpt filter needs a mesh with at least one face.');
   if (isMaskEntryName(entry.filter)) throw new TypeError(`${entry.filter} runs inside a sculpt edit (an entry of strokes), not through sculptFilterMesh.`);
+  if (entry.filter === DETAIL_FILTER) throw new TypeError('detail changes the faces, so it runs inside a sculpt edit (an entry of strokes) or through dynamicDetailMesh, not through sculptFilterMesh.');
   const prepared = prepareFilterEntry(entry);
   checkFilterBudget(mesh, [prepared]);
   const mask = mesh.attributes.point.mask?.size === 1 ? mesh.attributes.point.mask.data : null;
@@ -278,4 +281,4 @@ function runOnGroups(mesh, groups, entry, selection) {
   }
 }
 
-registerSculptFilters({ normalize: normalizeAtPath, expand: expandEntries, run: runOnGroups });
+registerSculptFilters({ normalize: normalizeAtPath, expand: expandEntries, run: runOnGroups, detail: sculptWithDetail });

@@ -128,6 +128,8 @@ export function checkSculptBudget(mesh, strokeCount) {
 /** Apply strokes to the vertices of the faces `select` picks (every face without a rule). */
 export function sculptMesh(mesh, { select, strokes, symmetry, radial }) {
   if (!Array.isArray(strokes)) throw new TypeError('A sculpt edit needs strokes: an array such as [{ "type": "inflate", "center": [0, 0, 0], "radius": 1, "strength": 0.1 }].');
+  const detailEntry = strokes.find(entry => entry?.filter === 'detail');
+  if (detailEntry) return requireSculptFilters(detailEntry).detail(mesh, { select, strokes, symmetry, radial }, sculptMesh);
   const hasFilters = strokes.some(isSculptFilterEntry);
   const hasSurfaceBrushes = strokes.some(isSurfaceBrushStroke);
   if (hasFilters && hasSurfaceBrushes) throw new TypeError('A sculpt edit cannot mix a filter entry with a clayThumb, boundary or color stroke. Put the filter in its own sculpt edit.');
