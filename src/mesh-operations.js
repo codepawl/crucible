@@ -124,7 +124,7 @@ export const MESH_EDIT_OPERATIONS = /* @__PURE__ */ Object.freeze({
   vertex_color: operation(['select', 'color', 'field', 'gradient', 'brush']),
   store_attribute: operation(['select', 'name', 'type', 'value']),
   decimate: operation(['mode', 'ratio', 'angleLimit', 'delimit', 'allBoundaries', 'iterations']),
-  remesh: operation(['mode', 'voxelSize', 'resolution', 'smoothIterations', 'sharpness', 'shellThickness']),
+  remesh: operation(['mode', 'voxelSize', 'resolution', 'smoothIterations', 'sharpness', 'shellThickness', 'relaxIterations', 'adaptivity', 'preserveVolume']),
   retopo: operation(['targetFaces', 'mode', 'relaxIterations']),
   sculpt: operation(['select', 'strokes', 'symmetry', 'radial']),
   shrinkwrap: operation(['select', 'target', 'translation', 'rotation', 'scale', 'mode', 'wrapMode', 'direction', 'offset', 'maxDistance', 'onMiss', 'group']),
@@ -152,6 +152,7 @@ export const RETOPO_MODES = /* @__PURE__ */ Object.freeze(['sharp', 'soup']);
 export const MIN_RETOPO_FACES = 6;
 export const MAX_RETOPO_FACES = 100_000;
 export const MAX_RETOPO_RELAX_ITERATIONS = 16;
+export const MAX_REMESH_RELAX_ITERATIONS = 8;
 export const MAX_ARRAY_COUNT = 256;
 
 // Field expressions (mesh-fields.js) and instancing (mesh-instances.js): limits and names as plain data. A test

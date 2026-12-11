@@ -60,9 +60,10 @@ import './mesh-relax.js';
 import { isSculptFilterEntry, requireSculptFilters } from './sculpt-filter-hooks.js';
 import './mesh-advanced-deform.js';
 import { assertSlotsKept } from './mesh-material-slots.js';
-import { remeshMesh, remeshGridSize, REMESH_MODES, MAX_REMESH_RESOLUTION } from './mesh-remesh.js';
+import { remeshGridSize, REMESH_MODES, MAX_REMESH_RESOLUTION } from './mesh-remesh.js';
+import { remeshWithFinish } from './mesh-remesh-finish.js';
 import { retopoMesh } from './mesh-retopo.js';
-import { RETOPO_MODES, MIN_RETOPO_FACES, MAX_RETOPO_FACES, MAX_RETOPO_RELAX_ITERATIONS } from './mesh-operations.js';
+import { RETOPO_MODES, MIN_RETOPO_FACES, MAX_RETOPO_FACES, MAX_RETOPO_RELAX_ITERATIONS, MAX_REMESH_RELAX_ITERATIONS } from './mesh-operations.js';
 import {
   MESH_EDIT_OPERATIONS, MAX_MESH_EDITS, MAX_MATERIAL_SLOTS, STACK_OPERATIONS, MAX_STACK_NODES, ELEMENT_SELECTION_FIELDS, ELEMENT_MOVE_OPERATIONS, SCULPT_STROKE_TYPES, SCULPT_FALLOFF_TYPES, SCULPT_SYMMETRY_AXES, MAX_SCULPT_STROKES, SHRINKWRAP_MODES, SHRINKWRAP_WRAP_MODES,
   MAX_ARRAY_COUNT,
@@ -572,6 +573,12 @@ export function normalizeMeshEdits(edits) {
         if (edit.smoothIterations !== undefined) normalized.smoothIterations = editInteger(edit.smoothIterations, index, 'smoothIterations', 0, 8);
         if (edit.sharpness !== undefined) normalized.sharpness = finiteNumber(edit.sharpness, index, 'sharpness', { minimum: 0, maximum: 2 });
         if (edit.shellThickness !== undefined) normalized.shellThickness = finiteNumber(edit.shellThickness, index, 'shellThickness', { minimum: 0 });
+        if (edit.relaxIterations !== undefined) normalized.relaxIterations = editInteger(edit.relaxIterations, index, 'relaxIterations', 0, MAX_REMESH_RELAX_ITERATIONS);
+        if (edit.adaptivity !== undefined) normalized.adaptivity = finiteNumber(edit.adaptivity, index, 'adaptivity', { minimum: 0, maximum: 1 });
+        if (edit.preserveVolume !== undefined) {
+          if (typeof edit.preserveVolume !== 'boolean') throw editField(index, 'preserveVolume', edit.preserveVolume, 'true or false');
+          normalized.preserveVolume = edit.preserveVolume;
+        }
         break;
       case 'retopo':
         normalized.targetFaces = editInteger(edit.targetFaces, index, 'targetFaces', MIN_RETOPO_FACES, MAX_RETOPO_FACES);
@@ -840,7 +847,7 @@ function runEdit(current, edit, index, { resolveCutter, resolveHeight, resolveJo
   if (edit.op === 'remesh') {
     let outcome;
     try {
-      outcome = remeshMesh(current, edit);
+      outcome = remeshWithFinish(current, edit);
     } catch (error) {
       throw editFailure(error, index, `remesh`);
     }

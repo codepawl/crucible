@@ -32,6 +32,7 @@ export { unwrapUv, setSemanticUvAccelerator, UV_UNWRAP_METHODS, UV_PACK_SHAPES, 
 export { projectUv, packUvIslands, warpUv, UV_PROJECTION_MODES } from './mesh-uv-project.js';
 export { SUBDIVIDE_MODES, SUBDIVIDE_BOUNDARY_SMOOTH, SUBDIVIDE_UV_SMOOTH } from './mesh-subdivide.js';
 export { decimateMesh, DECIMATE_MODES, DECIMATE_DELIMITERS } from './mesh-decimate.js';
+export { remeshWithFinish } from './mesh-remesh-finish.js';
 export { remeshMesh, REMESH_MODES, MAX_REMESH_RESOLUTION, MAX_REMESH_CELLS } from './mesh-remesh.js';
 export { generateMeshLods, generateGeometryLods, generateAssetLods, DEFAULT_LOD_RATIOS } from './mesh-lod.js';
 export { surfaceDeviation, signedVolume } from './mesh-surface-distance.js';

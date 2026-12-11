@@ -1,0 +1,70 @@
+import { createMeshData, meshBounds } from './mesh-data.js';
+import { decimateMesh } from './mesh-decimate.js';
+import { MAX_REMESH_RELAX_ITERATIONS } from './mesh-operations.js';
+import { remeshMesh } from './mesh-remesh.js';
+import { createSurfaceProjector, relaxTangentially, vertexNeighbours } from './mesh-retopo.js';
+import { signedVolume } from './mesh-surface-distance.js';
+import { requireFiniteInRange } from './modeling-limits.js';
+
+// Finishing options of the remesh edit, applied after the grid surface is built, in this order: `relaxIterations` evens out the
+// quads, `adaptivity` merges flat regions into fewer faces, `preserveVolume` rescales the result to the volume of the input.
+// Each is deterministic and bounded; with none set the result is the plain `remeshMesh` result.
+
+export const MAX_REMESH_ADAPTIVITY = 1;
+// Adaptivity 1 merges neighbouring faces whose normals differ by up to this many degrees.
+export const ADAPTIVITY_MAX_ANGLE_DEGREES = 15;
+
+function checkFinishOptions(options) {
+  const { relaxIterations = 0, adaptivity = 0, preserveVolume = false, mode = 'voxel' } = options;
+  requireFiniteInRange('remesh', 'relaxIterations', relaxIterations, 0, MAX_REMESH_RELAX_ITERATIONS, true);
+  requireFiniteInRange('remesh', 'adaptivity', adaptivity, 0, MAX_REMESH_ADAPTIVITY);
+  if (typeof preserveVolume !== 'boolean') throw new TypeError('remesh: preserveVolume must be true or false.');
+  if (preserveVolume && mode === 'soup') {
+    throw new RangeError('remesh: preserveVolume needs a closed input mesh, and soup mode takes open ones; use another mode or leave preserveVolume off.');
+  }
+}
+
+function relaxOntoSource(quads, source, iterations) {
+  const neighbours = vertexNeighbours(quads);
+  const projectOnto = createSurfaceProjector(source);
+  let positions = quads.positions;
+  for (let pass = 0; pass < iterations; pass++) {
+    positions = projectOnto(relaxTangentially(quads, positions, neighbours));
+  }
+  return createMeshData({ positions, faceOffsets: quads.faceOffsets, cornerVertices: quads.cornerVertices });
+}
+
+function scaleToVolume(mesh, targetVolume) {
+  const current = signedVolume(mesh);
+  if (!(current > 0) || !(targetVolume > 0)) {
+    throw new RangeError('remesh: preserveVolume needs an outward-facing mesh with volume; run flip_normals first or leave preserveVolume off.');
+  }
+  const scale = Math.cbrt(targetVolume / current);
+  const bounds = meshBounds(mesh);
+  const center = bounds.min.map((value, axis) => (value + bounds.max[axis]) / 2);
+  const positions = Float32Array.from(mesh.positions);
+  for (let vertex = 0; vertex < positions.length / 3; vertex++) {
+    for (let axis = 0; axis < 3; axis++) {
+      positions[vertex * 3 + axis] = center[axis] + (positions[vertex * 3 + axis] - center[axis]) * scale;
+    }
+  }
+  return createMeshData({ positions, faceOffsets: mesh.faceOffsets, cornerVertices: mesh.cornerVertices });
+}
+
+/**
+ * `remeshMesh` plus the finishing options `relaxIterations` (0 to 8 relax-and-project passes), `adaptivity` (0 to 1, merges flat
+ * faces: 1 joins faces within 15 degrees) and `preserveVolume` (rescales about the centre of the bounds so the volume equals the
+ * input volume). Returns the `remeshMesh` result with the faces `after` finishing.
+ */
+export function remeshWithFinish(mesh, options) {
+  checkFinishOptions(options ?? {});
+  const { relaxIterations = 0, adaptivity = 0, preserveVolume = false } = options;
+  const outcome = remeshMesh(mesh, options);
+  let result = outcome.mesh;
+  if (relaxIterations > 0) result = relaxOntoSource(result, mesh, relaxIterations);
+  if (adaptivity > 0) {
+    result = decimateMesh(result, { mode: 'planar', angleLimit: adaptivity * ADAPTIVITY_MAX_ANGLE_DEGREES }).mesh;
+  }
+  if (preserveVolume) result = scaleToVolume(result, signedVolume(mesh));
+  return { ...outcome, mesh: result };
+}

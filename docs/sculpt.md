@@ -47,7 +47,7 @@ On a sphere this gives eight equal bumps in a ring around the pole. The still ca
 - A wrong `axis`, a `count` outside 2 to 64 or a `center` that is not three numbers throws an error that says what to pass. `radial` cannot sit in the same edit as a whole-mesh filter entry. The vertex budget counts the copies.
 - Strokes run in order, copies of one stroke in a fixed order, so the same input gives the same bytes. Without `radial` nothing changes. With it the optional Rust or WASM accelerator is skipped.
 - Cost: one stroke on a 100k vertex grid took about 90 ms with count 1 and about 140 ms with count 8 (measured on the development Mac, a single dab with a small radius).
-- The `mesh_edit` tool schema lists the fields of a `sculpt` edit and rejects unknown ones, so agents reach `radial` through the library and recipes, not through `mesh_edit`, until that schema grows the field. Studio has no control for it yet.
+- The `mesh_edit` tool schema lists the fields of a `sculpt` edit and rejects unknown ones, so agents reach `radial` through the library and recipes, not through `mesh_edit`, until that schema grows the field. In Studio sculpt mode the bar has a Radial control beside Sym: Off, or an axis X, Y or Z with a repeat count from 2 to 64 (default 8, shown once an axis is chosen). Strokes preview with every copy, a long drag that commits in segments keeps the setting in each, and a brush preset stores it (a preset saved before this turns it off). Dyntopo does not refine the copies yet, so it is skipped while Radial is on.
 
 ## Seams and normals
 
