@@ -69,6 +69,34 @@ test('expandMask distance is length, not edge count: 1.5 on a half-unit grid rea
   assert.equal(maskedVertices(expandMask(half, { seeds: [CENTRE], steps: 1 }).mask).length, 5);
 });
 
+// One hexagon, vertex 0 the seed: the long way round is 4 short edges to vertex 4 (length 10), the short way in edges is
+// 2 long edges through vertex 5 (length 14.1).
+function detourHexagon() {
+  const positions = Float32Array.from([0, 0, 0, 2.5, 0, 0, 5, 0, 0, 7.5, 0, 0, 10, 0, 0, 5, 5, 0]);
+  return createMeshData({
+    positions,
+    faceOffsets: Uint32Array.from([0, 6]),
+    cornerVertices: Uint32Array.from([0, 1, 2, 3, 4, 5]),
+    attributes: {},
+  });
+}
+
+test('expandMask distance takes the shortest path by length even when it uses more edges', () => {
+  const hexagon = detourHexagon();
+  assert.deepEqual(maskedVertices(expandMask(hexagon, { seeds: [0], distance: 10 }).mask), [0, 1, 2, 3, 4, 5]);
+  assert.deepEqual(maskedVertices(expandMask(hexagon, { seeds: [0], distance: 9 }).mask), [0, 1, 2, 3, 5]);
+  assert.deepEqual(maskedVertices(expandMask(hexagon, { seeds: [0], steps: 2 }).mask), [0, 1, 2, 4, 5]);
+});
+
+test('expandMask on a 200x200 grid at 256 steps finishes well inside 300 ms and fills the grid', () => {
+  const big = grid(200);
+  const started = performance.now();
+  const { mask } = expandMask(big, { seeds: [100 * 200 + 100], steps: 256 });
+  const elapsed = performance.now() - started;
+  assert.equal(maskedVertices(mask).length, 200 * 200);
+  assert.ok(elapsed < 300, `expandMask took ${Math.round(elapsed)} ms on 40000 vertices; the walk must not scan every vertex per step`);
+});
+
 test('expandMask takes several seeds', () => {
   const { mask } = expandMask(grid(5), { seeds: [0, 24], steps: 1 });
   assert.deepEqual(maskedVertices(mask), [0, 1, 5, 19, 23, 24]);

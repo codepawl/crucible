@@ -89,23 +89,85 @@ function weldedGraph(mesh) {
   return { neighbours, groupOfVertex, groupCount: welded.vertexCount };
 }
 
-/** Shortest distance along edges from any seed, giving up past `limit`. A plain scan for the next vertex keeps ties in vertex order. */
+/** A binary min-heap of (distance, vertex) entries: nearest first, and the lower vertex index first among equal distances. */
+class DistanceHeap {
+  constructor() {
+    this.distances = [];
+    this.vertices = [];
+  }
+
+  get size() {
+    return this.vertices.length;
+  }
+
+  isBefore(distance, vertex, otherDistance, otherVertex) {
+    return distance < otherDistance || (distance === otherDistance && vertex < otherVertex);
+  }
+
+  push(distance, vertex) {
+    const { distances, vertices } = this;
+    let index = vertices.length;
+    distances.push(distance);
+    vertices.push(vertex);
+    while (index > 0) {
+      const parent = (index - 1) >> 1;
+      if (!this.isBefore(distance, vertex, distances[parent], vertices[parent])) break;
+      distances[index] = distances[parent];
+      vertices[index] = vertices[parent];
+      index = parent;
+    }
+    distances[index] = distance;
+    vertices[index] = vertex;
+  }
+
+  /** Removes the nearest entry and returns its vertex. */
+  pop() {
+    const { distances, vertices } = this;
+    const top = vertices[0];
+    const lastDistance = distances.pop();
+    const lastVertex = vertices.pop();
+    if (vertices.length === 0) return top;
+    let index = 0;
+    for (;;) {
+      const left = index * 2 + 1;
+      if (left >= vertices.length) break;
+      const right = left + 1;
+      const child = right < vertices.length && this.isBefore(distances[right], vertices[right], distances[left], vertices[left]) ? right : left;
+      if (!this.isBefore(distances[child], vertices[child], lastDistance, lastVertex)) break;
+      distances[index] = distances[child];
+      vertices[index] = vertices[child];
+      index = child;
+    }
+    distances[index] = lastDistance;
+    vertices[index] = lastVertex;
+    return top;
+  }
+}
+
+/**
+ * Shortest distance along edges from any seed, giving up past `limit`. The heap settles the nearest vertex first and the lower
+ * vertex index among equals; a vertex queued again at a shorter distance leaves a stale entry that the settled flag skips.
+ */
 function distancesFromSeeds(neighbours, seedGroups, limit, weightOf) {
   const distance = new Float64Array(neighbours.length).fill(Infinity);
   const done = new Uint8Array(neighbours.length);
-  for (const seed of seedGroups) distance[seed] = 0;
-  for (;;) {
-    let next = -1;
-    for (let vertex = 0; vertex < distance.length; vertex++) {
-      if (!done[vertex] && distance[vertex] <= limit && (next === -1 || distance[vertex] < distance[next])) next = vertex;
-    }
-    if (next === -1) return distance;
+  const queue = new DistanceHeap();
+  for (const seed of seedGroups) {
+    distance[seed] = 0;
+    queue.push(0, seed);
+  }
+  while (queue.size > 0) {
+    const next = queue.pop();
+    if (done[next]) continue;
     done[next] = 1;
     for (const edge of neighbours[next]) {
       const candidate = distance[next] + weightOf(edge);
-      if (candidate < distance[edge.vertex]) distance[edge.vertex] = candidate;
+      if (candidate >= distance[edge.vertex]) continue;
+      distance[edge.vertex] = candidate;
+      if (candidate <= limit) queue.push(candidate, edge.vertex);
     }
   }
+  return distance;
 }
 
 function checkSeeds(mesh, seeds, name) {
