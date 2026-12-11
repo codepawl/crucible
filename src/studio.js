@@ -78,7 +78,7 @@ import { createViewportBars } from './studio-viewport-bars.js';
 import { createViewChips } from './studio-view-chips.js';
 import { reclampBars } from './studio-movable-bar.js';
 import { applyViewportLook } from './studio-workspace-viewport.js';
-import { createSelectedPartsReader, createThroughPicker, partsDrawingEdges, shadingPartsFor, seeThroughWorksIn, shadingPartsKey } from './studio-shading-parts.js';
+import { createSelectedPartsReader, createThroughPicker, partsDrawingEdges, selectedIdsInView, selectionClippedAway, shadingPartsFor, seeThroughWorksIn, shadingPartsKey } from './studio-shading-parts.js';
 import { CONTEXT_LOST_MESSAGE, createPausedPictureNotice, describeFrameFailure, frameFailureReason, watchContextLoss } from './studio-context-loss.js';
 import { holdAgentEditToLocks } from './studio-agent-locks.js';
 import { assertAgentName, createAgentPresence, DEFAULT_AGENT_NAME, describeAgentEdit, diffRecipeNodes } from './studio-agent-presence.js';
@@ -918,22 +918,22 @@ export function clearedPlaneCorners(corners, origin, axisTips, clearRadius) {
   return moved;
 }
 
-function renderGizmoMarkup(documentReference, gizmoSvg, controller, outlineMask, activeOutlineMask, { hideSelectionOutline = false, clearRadius = null, hoveredNodeId = null } = {}) {
+function renderGizmoMarkup(documentReference, gizmoSvg, controller, outlineMask, activeOutlineMask, { hideSelectionOutline = false, clearRadius = null, hoveredNodeId = null, clippedAway = selectionClippedAway(controller) } = {}) {
   gizmoSvg.replaceChildren();
   const width = controller.viewportWidth;
   const height = controller.viewportHeight;
   gizmoSvg.setAttribute('viewBox', `0 0 ${width} ${height}`);
   if (!hideSelectionOutline && hoveredNodeId) appendHoverOutline(documentReference, gizmoSvg, controller, hoveredNodeId, createSvgElement, appendSelectionSilhouette);
-  const silhouette = hideSelectionOutline ? null : controller.selectionSilhouette();
+  const silhouette = hideSelectionOutline || clippedAway ? null : controller.selectionSilhouette();
   // A dense selection is drawn by the mask; the hull below is only for when the mask cannot draw (no WebGL2).
-  const maskSource = silhouette || hideSelectionOutline ? null : controller.selectionMaskSource();
+  const maskSource = silhouette || hideSelectionOutline || clippedAway ? null : controller.selectionMaskSource();
   const maskDrawn = outlineMask.draw(maskSource, width, height);
   if (maskDrawn) {
     outlineMask.element.style.filter = `url(#${maskFilterIdFor(`${gizmoSvg.getAttribute('data-silhouette-filter')}-mask`, maskSource.othersExist ? 'others' : 'active')})`;
     if (maskSource.othersExist) appendActiveOverMask(documentReference, gizmoSvg, controller, activeOutlineMask, width, height);
   }
   if (!maskDrawn || !maskSource.othersExist) activeOutlineMask.draw(null, width, height);
-  const outlines = silhouette || maskDrawn || hideSelectionOutline ? [] : controller.selectionOutlineLayers();
+  const outlines = silhouette || maskDrawn || hideSelectionOutline || clippedAway ? [] : controller.selectionOutlineLayers();
   if (silhouette) {
     const layers = controller.selectionSilhouetteLayers();
     if (layers.othersExist) appendSelectionSilhouette(documentReference, gizmoSvg, layers.others, 'others');
@@ -942,7 +942,7 @@ function renderGizmoMarkup(documentReference, gizmoSvg, controller, outlineMask,
   for (const outline of outlines.sort((first, second) => Number(first.active) - Number(second.active))) appendHullOutline(documentReference, gizmoSvg, outline.points, outline.active);
   appendDragTrace(documentReference, gizmoSvg, controller.dragTrace());
   const handles = controller.gizmoHandles();
-  if (!handles || !handles.origin.visible) {
+  if (clippedAway || !handles || !handles.origin.visible) {
     return;
   }
   const origin = handles.origin;
@@ -1425,7 +1425,7 @@ export function createStudio(container, {
     controller,
     announce: (message, target, kind, options) => announce(message, target, kind, options),
     announceError: message => announceError(message),
-    root, requestFrame: () => requestFrame(),
+    root, requestFrame: () => requestFrame(), keyLabelOf: actionId => keyLabel(keymap, actionId),
     agentPanel,
     selectInspectorTab: tab => selectInspectorTab(tab),
   };
@@ -3738,7 +3738,7 @@ export function createStudio(container, {
       shadowBounds: resolveAgentShadow(fitAgentShadow(controller.scene.shadow, controller.scene.parts), environment.lightDirection),
       pixelRatio: viewportSettings.pixelRatio,
       samples: viewportSettings.samples,
-      ground: rendererHasFloor && viewportFloorPart(rendererFloorHeight),
+      ground: rendererHasFloor && viewportFloorPart(rendererFloorHeight), clipPlanes: [], // the clip region needs the plane code from the first frame: a late shader rebuild never finishes linking
       ...rendererOptions,
     });
     partSync.reset(controller.scene, controller.scene.topologyRevision);
@@ -3895,7 +3895,7 @@ export function createStudio(container, {
       exposure: effects.exposure,
       time: controller.motionTime,
       lines: environment.lines,
-    }), support => support.drawSceneEdges(activeRenderer, partsDrawingEdges(controller.scene.parts, controller.viewState), readSelectedParts(controller.scene, controller.selectedNodeIds)));
+    }), support => support.drawSceneEdges(activeRenderer, partsDrawingEdges(controller.scene.parts, controller.viewState), readSelectedParts(controller.scene, selectedIdsInView(controller))));
   }
 
   // A pass that fails to compile is refused and the frame is drawn again without it, so one bad pass never pauses the picture.

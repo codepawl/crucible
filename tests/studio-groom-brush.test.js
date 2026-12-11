@@ -15,7 +15,9 @@ import {
   groomRoom,
   groomStrokesOf,
   pickGroomCentre,
+  addStrandsPerDab,
   planGroomCommit,
+  surfaceAreaOf,
   thinDabs,
 } from '../src/studio-groom-strokes.js';
 import { createStudio } from '../src/studio.js';
@@ -101,7 +103,8 @@ test('every brush kind commits strokes the scene accepts and the strands move', 
     brush.state.strength = 1;
     assert.equal(dragAcross(brush, 8).ok, true, kind);
     assert.ok(groomOf(controller).every(stroke => stroke.type === kind), kind);
-    assert.equal('direction' in groomOf(controller)[0], kind === 'comb', kind);
+    assert.equal('direction' in groomOf(controller)[0], kind === 'comb' || kind === 'slide', kind);
+    if (kind === 'add') assert.ok(groomOf(controller).every((stroke, index) => Number.isInteger(stroke.count) && stroke.count >= 1 && stroke.count <= 64 && stroke.seed === index + 1), 'add strokes carry a count and a seed that follows the stored strokes');
     const grown = createAgentScene(controller.exportRecipe()).parts.find(part => part.name === 'fur');
     const plain = createAgentScene(hairRecipe()).parts.find(part => part.name === 'fur');
     assert.notDeepEqual(Array.from(grown.geometry.positions), Array.from(plain.geometry.positions), kind);
@@ -121,7 +124,7 @@ test('a full groom list refuses the stroke and says why', testContext => {
   const full = Array.from({ length: GROOM_STROKE_CAP }, () => ({ type: 'cut', center: [0, 0, 0], radius: 0.1, strength: 0.5, falloff: 'smooth' }));
   const { brush, messages } = mount(testContext, hairRecipe(full));
   assert.equal(brush.begin(450, 300), false);
-  assert.match(messages.at(-1), /Hair has 32 of 32 groom strokes.*Undo some/);
+  assert.match(messages.at(-1), new RegExp(`Hair has ${GROOM_STROKE_CAP} of ${GROOM_STROKE_CAP} groom strokes.*Undo some`));
 });
 
 test('a drag with more dabs than room is thinned to fit and keeps both ends', () => {
@@ -217,7 +220,7 @@ test('a drag thinned to the room left says how many strokes are used and what to
   for (let step = 1; step <= 40; step += 1) brush.move(pixelX + step * 2, pixelY);
   brush.end();
   assert.equal(groomOf(controller).length, GROOM_STROKE_CAP);
-  assert.match(messages.at(-1), /Hair has 32 of 32 groom strokes\. This drag was thinned to fit the last 2\. Undo some groom strokes/);
+  assert.match(messages.at(-1), new RegExp(`Hair has ${GROOM_STROKE_CAP} of ${GROOM_STROKE_CAP} groom strokes\\. This drag was thinned to fit the last 2\\. Undo some groom strokes`));
 });
 
 test('the ring radius follows the brush radius on screen', testContext => {
@@ -292,4 +295,36 @@ test('the brush listeners leave the window with the brush, and it turns off when
   assert.equal(brush.begin(450, 300), false);
   assert.equal(brush.state.armed, false, 'a hidden card turns the brush off');
   assert.deepEqual([...net.values()].filter(count => count !== 0), [], 'turning off removes the listeners');
+});
+
+test('an add drag previews the grown strands by swapping the hair part and puts the first one back on cancel', async testContext => {
+  const { controller } = mount(testContext);
+  const original = controller.scene.parts.find(part => part.name === 'fur');
+  const shown = [];
+  const renderer = { partLocations: new Map([[original, {}]]), groundPart: null };
+  renderer.replaceParts = parts => {
+    shown.push(parts.map(part => part.geometry.positions.length));
+    renderer.partLocations = new Map(parts.map(part => [part, {}]));
+  };
+  let clock = 0;
+  const brush = createGroomBrush({ controller, getRenderer: () => renderer, now: () => (clock += 100) });
+  brush.state.armed = true;
+  brush.state.kind = 'add';
+  brush.state.radius = 0.1;
+  brush.state.strength = 1;
+  const [pixelX, pixelY] = overHair(brush);
+  await import('../src/agent-scene.js');
+  for (let turn = 0; turn < 20; turn += 1) await Promise.resolve();
+  for (let step = 1; step <= 4; step += 1) brush.move(pixelX + step * 6, pixelY);
+  assert.ok(shown.length > 0 && shown.at(-1)[0] > original.geometry.positions.length, 'the preview part has more vertices than the plain hair');
+  brush.cancel();
+  assert.equal(shown.at(-1)[0], original.geometry.positions.length, 'cancel puts the plain hair part back');
+});
+
+test('an add dab grows as many strands as the hair around it, within the bounds', () => {
+  const unitSquare = { positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0]) };
+  assert.ok(Math.abs(surfaceAreaOf(unitSquare, mat4.create()) - 1) < 1e-9);
+  assert.equal(addStrandsPerDab({ strandCount: 300, surfaceArea: 1, radius: 0.1 }), 3);
+  assert.equal(addStrandsPerDab({ strandCount: 100000, surfaceArea: 1, radius: 0.5 }), 64);
+  assert.equal(addStrandsPerDab({ strandCount: 1, surfaceArea: 100, radius: 0.01 }), 1);
 });

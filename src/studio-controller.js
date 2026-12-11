@@ -4,7 +4,7 @@ import { createSceneBoundsCache, measureSceneBounds } from './studio-scene-bound
 import { cameraFieldOfView } from './camera.js';
 import { createAgentScene } from './agent-scene.js';
 import { createSceneQuery } from './scene-query.js';
-import { createViewState, isUnpickablePart, nodeIsOutsideLocalView, partIsOutsideLocalView } from './studio-local-view-state.js';
+import { createViewState, isUnpickablePart, nodeIsOutsideClipRegion, nodeIsOutsideLocalView, partIsOutsideLocalView, raycastInRegion } from './studio-local-view-state.js';
 import { cameraMatrices, convexHull, projectPointWithMatrix } from './studio-view-projection.js';
 import { WORLD_BASIS, axisInNodeFrame, planeNormalForAxis, rayAxisParameter, rayPlaneIntersection, signedAngleAround, worldBasisOf } from './studio-gizmo-geometry.js';
 import { authoredNodePose, deleteNodeKeysFromTracks, motionWithPoseKeys, moveNodeKeysInTracks, nodeKeyTimesIn, nodeTracksOf, sameVector, sampledNodePose, validatedKeyTime } from './studio-node-poses.js';
@@ -941,7 +941,7 @@ export function createStudioController({
 
   // Ids a person can select with a click or a key: hidden nodes stay out of Select all and Invert.
   function selectableNodeIds(recipe) {
-    return recipe.nodes.filter(node => node.visible !== false && node.properties?.selectable !== false && !nodeIsOutsideLocalView(viewState.localView, node.id)).map(node => node.id);
+    return recipe.nodes.filter(node => node.visible !== false && node.properties?.selectable !== false && !nodeIsOutsideLocalView(viewState.localView, node.id) && !nodeIsOutsideClipRegion(viewState.clipRegion, nodeBounds(node.id))).map(node => node.id);
   }
 
   /**
@@ -1107,7 +1107,7 @@ export function createStudioController({
       throw new RangeError(`Unknown selection mode "${String(mode)}". Use one of ${SELECTION_MODES.join(', ')}.`);
     }
     const ray = screenRay(pixelX, pixelY);
-    const hit = (through ?? ((query, pixelRay) => query.raycast({ ...pixelRay, ignorePart: part => isUnpickablePart(part, viewState) })))(ensureQuery(), ray, pixelX, pixelY);
+    const hit = (through ?? ((query, pixelRay) => raycastInRegion(query, { ...pixelRay, ignorePart: part => isUnpickablePart(part, viewState) }, viewState.clipRegion)))(ensureQuery(), ray, pixelX, pixelY);
     if (!hit) {
       if (mode === 'replace') {
         commitNodeSelection([], null);
@@ -1140,7 +1140,7 @@ export function createStudioController({
     const query = ensureQuery();
     const recipe = currentScene.exportRecipe();
     return pixels.map(([pixelX, pixelY]) => {
-      const hit = query.raycast({ ...screenRay(pixelX, pixelY), ...(pickable ? { ignorePart: part => isUnpickablePart(part, viewState) } : {}) });
+      const hit = raycastInRegion(query, { ...screenRay(pixelX, pixelY), ...(pickable ? { ignorePart: part => isUnpickablePart(part, viewState) } : {}) }, viewState.clipRegion);
       if (!hit) return null;
       return { id: resolveRecipeNodeId(hit.id, recipe) ?? hit.id, partId: hit.id, point: Array.from(hit.point), normal: Array.from(hit.normal) };
     });
@@ -1458,7 +1458,7 @@ export function createStudioController({
     const snapQuery = createSceneQuery(supportParts);
     let hit = null;
     try {
-      hit = snapQuery.raycast({ ...ray, ignorePart: part => partIsOutsideLocalView(viewState.localView, part) });
+      hit = raycastInRegion(snapQuery, { ...ray, ignorePart: part => partIsOutsideLocalView(viewState.localView, part) }, viewState.clipRegion);
     } finally {
       snapQuery.dispose();
     }

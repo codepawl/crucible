@@ -4,11 +4,13 @@
 import { createGenerator, normalized } from './particles.js';
 import { invalidField } from './field-error.js';
 import { applyTextureStroke, normalizeTextureStroke, TEXTURE_TYPES } from './hair-groom-texture.js';
+import { addedStrandCount, falloffWeight, createSlider, SURFACE_STROKE_LIMITS } from './hair-groom-surface.js';
 import { boundedArray, finiteNumber, knownKeys, vectorOfThree } from './agent-recipe-checks.js';
 
-export const GROOM_LIMITS = Object.freeze({ maxGuides: 64, minGuidePoints: 2, maxGuidePoints: 9, maxClumps: 256, maxStrokes: 32 });
+export const GROOM_LIMITS = Object.freeze({ maxGuides: 64, minGuidePoints: 2, maxGuidePoints: 9, maxClumps: 256, maxStrokes: 256 });
 
-const GROOM_TYPES = ['comb', 'cut', 'length', 'puff', 'smooth', 'pinch', ...TEXTURE_TYPES];
+const GROOM_TYPES = ['comb', 'cut', 'length', 'puff', 'smooth', 'pinch', 'add', 'slide', ...TEXTURE_TYPES];
+const DIRECTED_TYPES = ['comb', 'slide'];
 const FALLOFFS = ['smooth', 'linear', 'constant'];
 const POSITION_LIMIT = 10000;
 const MINIMUM_CUT_SCALE = 0.02;
@@ -21,6 +23,9 @@ export function normalizeGroomFields(input, path) {
   if (input.guides !== undefined) result.guides = normalizeGuides(input.guides, `${path}.guides`);
   if (input.clump !== undefined) result.clump = normalizeClump(input.clump, `${path}.clump`);
   if (input.groom !== undefined) result.groom = normalizeStrokes(input.groom, `${path}.groom`);
+  if (addedStrandCount(result.groom) > SURFACE_STROKE_LIMITS.maxAddedStrands) {
+    throw invalidField(`${path}.groom`, `${addedStrandCount(result.groom)} added strands`, `add strokes that grow ${SURFACE_STROKE_LIMITS.maxAddedStrands} strands or fewer in all (the most one hair system takes), such as fewer or smaller add strokes`);
+  }
   return result;
 }
 
@@ -50,12 +55,24 @@ function normalizeClump(value, path) {
   return { count, amount: finiteNumber(value.amount ?? 0.5, `${path}.amount`, 0, 1), taper: finiteNumber(value.taper ?? 0.5, `${path}.taper`, 0, 1), seed };
 }
 
+function normalizedAddOptions(stroke, path) {
+  const count = stroke.count ?? 8;
+  if (!Number.isInteger(count) || count < 1 || count > SURFACE_STROKE_LIMITS.maxAddCount) {
+    throw invalidField(`${path}.count`, count, `a whole number from 1 to ${SURFACE_STROKE_LIMITS.maxAddCount}, such as 8`);
+  }
+  const seed = stroke.seed ?? 1;
+  if (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff) {
+    throw invalidField(`${path}.seed`, seed, 'a whole number from 0 to 4294967295, such as 1');
+  }
+  return { count, seed };
+}
+
 function normalizeStrokes(value, path) {
   boundedArray(value, GROOM_LIMITS.maxStrokes, path);
   return value.map((stroke, index) => {
     const strokePath = `${path}[${index}]`;
     if (TEXTURE_TYPES.includes(stroke?.type)) return normalizeTextureStroke(stroke, strokePath);
-    knownKeys(stroke, ['type', 'center', 'radius', 'strength', 'direction', 'falloff'], strokePath);
+    knownKeys(stroke, stroke.type === 'add' ? ['type', 'center', 'radius', 'strength', 'falloff', 'count', 'seed'] : ['type', 'center', 'radius', 'strength', 'direction', 'falloff'], strokePath);
     if (!GROOM_TYPES.includes(stroke.type)) {
       throw invalidField(`${strokePath}.type`, stroke.type, `one of ${GROOM_TYPES.join(', ')}`);
     }
@@ -63,8 +80,8 @@ function normalizeStrokes(value, path) {
     if (!FALLOFFS.includes(falloff)) {
       throw invalidField(`${strokePath}.falloff`, falloff, `one of ${FALLOFFS.join(', ')}`);
     }
-    if (stroke.type !== 'comb' && stroke.direction !== undefined) {
-      throw invalidField(`${strokePath}.direction`, stroke.direction, `left out unless the type is comb (this stroke is ${stroke.type})`);
+    if (!DIRECTED_TYPES.includes(stroke.type) && stroke.direction !== undefined) {
+      throw invalidField(`${strokePath}.direction`, stroke.direction, `left out unless the type is comb or slide (this stroke is ${stroke.type})`);
     }
     const normalizedStroke = {
       type: stroke.type,
@@ -73,7 +90,8 @@ function normalizeStrokes(value, path) {
       strength: finiteNumber(stroke.strength ?? 0.5, `${strokePath}.strength`, 0, 1),
       falloff,
     };
-    if (stroke.type === 'comb') {
+    if (stroke.type === 'add') Object.assign(normalizedStroke, normalizedAddOptions(stroke, strokePath));
+    if (DIRECTED_TYPES.includes(stroke.type)) {
       const direction = vectorOfThree(stroke.direction, `${strokePath}.direction`, 1000);
       if (!Math.hypot(...direction)) {
         throw invalidField(`${strokePath}.direction`, direction, 'a direction that is not [0, 0, 0], such as [0, -1, 0]');
@@ -102,14 +120,6 @@ function growFromRoot(root, directions, lengths) {
 
 function segmentDirections(points) {
   return points.slice(1).map((point, index) => normalized(subtract(point, points[index])));
-}
-
-function falloffWeight(stroke, point) {
-  const distance = Math.hypot(...subtract(point, stroke.center));
-  if (distance >= stroke.radius) return 0;
-  const inside = 1 - distance / stroke.radius;
-  const shaped = stroke.falloff === 'constant' ? 1 : stroke.falloff === 'linear' ? inside : inside * inside * (3 - 2 * inside);
-  return stroke.strength * shaped;
 }
 
 // Resample a guide polyline to `count` points at equal fractions of its arc length.
@@ -190,10 +200,12 @@ function scaleAboutRoot(points, factor) {
   return points.map(point => add(points[0], scale(subtract(point, points[0]), factor)));
 }
 
-function applyStroke(points, stroke, rootDirection, strandIndex) {
+function applyStroke(points, stroke, rootDirection, strandIndex, slide) {
   if (TEXTURE_TYPES.includes(stroke.type)) return applyTextureStroke(points, stroke, strandIndex);
   const tipWeight = falloffWeight(stroke, points.at(-1));
   switch (stroke.type) {
+    case 'add': return points;
+    case 'slide': return slide ? slide(points, stroke) : points;
     case 'comb': return steer(points, stroke, () => stroke.direction);
     case 'puff': return steer(points, stroke, () => rootDirection);
     case 'pinch': return steer(points, stroke, point => normalized(subtract(stroke.center, point)));
@@ -214,8 +226,9 @@ export function groomStrands(basePoints, rootDirections, segments, shaping) {
   let strandPoints = basePoints;
   if (shaping.guides) strandPoints = applyGuides(strandPoints, shaping.guides, segments);
   if (shaping.clump) strandPoints = applyClump(strandPoints, shaping.clump);
-  for (const stroke of shaping.groom ?? []) {
-    strandPoints = strandPoints.map((points, index) => applyStroke(points, stroke, rootDirections[index], index));
+  const slide = shaping.surface ? createSlider(shaping.surface) : null;
+  for (const [strokeIndex, stroke] of (shaping.groom ?? []).entries()) {
+    strandPoints = strandPoints.map((points, index) => (strokeIndex < (shaping.introducedBy?.[index] ?? -1) ? points : applyStroke(points, stroke, rootDirections[index], index, slide)));
   }
   return strandPoints;
 }

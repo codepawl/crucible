@@ -1,0 +1,1 @@
+- scene:agent-scene+lazy: the add and slide groom strokes need the surface triangle search and root placement in the lazy hair module, and the 256 stroke limit is a constant (#3881)

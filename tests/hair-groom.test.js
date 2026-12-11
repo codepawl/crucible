@@ -143,10 +143,10 @@ test('bad guides, clump and groom values are refused and name the fix', () => {
   refused({ guides: [Array.from({ length: 10 }, () => [0, 0, 0])] }, /guides\[0\]: got "10 entries"; expected an array of at most 9/);
   refused({ clump: { count: 300 } }, /clump\.count: got 300; expected a whole number from 1 to 256/);
   refused({ clump: { amount: 2 } }, /clump\.amount: got 2; expected a number from 0 to 1/);
-  refused({ groom: [{ type: 'brush', center: [0, 0, 0], radius: 1 }] }, /groom\[0\]\.type: got "brush"; expected one of comb, cut, length, puff, smooth, pinch, curl, frizz, noise/);
+  refused({ groom: [{ type: 'brush', center: [0, 0, 0], radius: 1 }] }, /groom\[0\]\.type: got "brush"; expected one of comb, cut, length, puff, smooth, pinch, add, slide, curl, frizz, noise/);
   refused({ groom: [{ type: 'comb', center: [0, 0, 0], radius: 1 }] }, /groom\[0\]\.direction: got undefined; expected an array of 3 numbers/);
   refused({ groom: [{ type: 'cut', center: [0, 0, 0], radius: 1, direction: [0, 1, 0] }] }, /groom\[0\]\.direction: .*left out unless the type is comb/);
-  refused({ groom: Array.from({ length: 33 }, () => ({ type: 'cut', center: [0, 0, 0], radius: 1 })) }, /groom: got "33 entries"; expected an array of at most 32/);
+  refused({ groom: Array.from({ length: 257 }, () => ({ type: 'cut', center: [0, 0, 0], radius: 1 })) }, /groom: got "257 entries"; expected an array of at most 256/);
 });
 
 // Texture strokes (#3881): curl, frizz and noise act on every strand and leave the root alone.
@@ -202,9 +202,9 @@ test('bad texture options are refused with the range', () => {
   refused({ type: 'noise', center: [0, 0, 0] }, /center/);
 });
 
-test('the 33rd stroke is refused when the strokes are textures', () => {
-  const strokes = Array.from({ length: 33 }, () => ({ type: 'noise' }));
-  assert.throws(() => normalizeGroomFields({ groom: strokes }, 'system'), /groom: got "33 entries"; expected an array of at most 32/);
+test('the 257th stroke is refused when the strokes are textures', () => {
+  const strokes = Array.from({ length: 257 }, () => ({ type: 'noise' }));
+  assert.throws(() => normalizeGroomFields({ groom: strokes }, 'system'), /groom: got "257 entries"; expected an array of at most 256/);
   assert.equal(normalizeGroomFields({ groom: strokes.slice(0, 32) }, 'system').groom.length, 32);
 });
 
