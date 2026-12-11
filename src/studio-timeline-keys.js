@@ -1,6 +1,7 @@
 // The key markers of the timeline bar sit over the scrub track, so they must land where the range thumb lands.
 import { studioIconPath } from './studio-icons.js';
-import { lockedRowMessage, timelineLocksFor } from './studio-timeline-row-toggles.js';
+import { timelineLocksFor } from './studio-timeline-row-toggles.js';
+import { lockedRowMessage } from './studio-key-lock.js';
 
 /** Width in pixels of the scrub thumb. The stylesheet draws the thumb at this size, so a marker can be placed under it. */
 export const SCRUB_THUMB_WIDTH = 16;
@@ -94,7 +95,7 @@ export function createKeyMarkers({ documentReference, controller, keysElement, t
   let dragState = null;
   let suppressClick = false;
   let shownDuration = 4;
-  const locks = timelineLocksFor(controller);
+  const locks = timelineLocksFor(controller, announce);
 
   // A scrub-bar diamond stands for every channel of the part at that time, so a lock on the part or on any one channel holds it.
   function refuseIfLocked(nodeId, action) {

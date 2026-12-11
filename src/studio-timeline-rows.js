@@ -7,7 +7,8 @@ import { eulerDegreesToQuaternion, quaternionToEulerDegrees } from './studio-con
 import { nodeAnimatedEntries, POSE_PROPERTIES } from './studio-property-keys.js';
 import { KEY_NUDGE_STEP, KEY_TIME_STEP, keyMarkerOffset, keyTimeFromPointer, snapKeyTime } from './studio-timeline-keys.js';
 import { FREE_DRAG_GAP, FREE_DRAG_STEP, clampKeyDelta, dragReadoutText, keyHitRect, keyIdentity, movedTime, rectangleBetween, rectanglesOverlap, trackIdentity } from './studio-timeline-key-drag.js';
-import { createRowToggles, lockedRowMessage, timelineLocksFor } from './studio-timeline-row-toggles.js';
+import { createRowToggles, timelineLocksFor } from './studio-timeline-row-toggles.js';
+import { lockedRowMessage } from './studio-key-lock.js';
 
 const DEFAULT_FPS = 24;
 
@@ -120,7 +121,7 @@ export function createTimelineRows({
   let dragState = null;
   let boxState = null;
   let suppressClick = false;
-  const locks = timelineLocksFor(controller);
+  const locks = timelineLocksFor(controller, announce);
   // Every selected key by identity. `selection` is the one key the editor shows: set only while exactly one key is selected.
   let selectedKeys = new Map();
   let hiddenNodeIds = new Set();
@@ -785,6 +786,7 @@ export function createTimelineRows({
       replaceSelection(keptKeys);
       notifySelection();
     }
+    locks.prune(new Set(recipe.nodes.map(node => node.id)));
     hiddenNodeIds = new Set(recipe.nodes.filter(node => node.visible === false).map(node => node.id));
     const signature = JSON.stringify([scope, controller.selectedNodeId, duration, [...selectedKeys.keys()], entries, [...collapsedGroups], locks.signature(), [...hiddenNodeIds]]);
     if (force || signature !== shownSignature) {
