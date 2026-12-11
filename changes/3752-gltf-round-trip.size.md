@@ -1,0 +1,1 @@
+- scene:gltf-box+lazy: the node properties reader (+2 bytes in the core loader to pass extras through) and the sun writer load only in the GLB export tool and the asset authoring step, so a round trip keeps custom properties and the sun while the core rows stay level.
