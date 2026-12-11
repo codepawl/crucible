@@ -102,35 +102,6 @@ export function recipeSafeStrokes(strokes) {
 }
 
 export const SCULPT_ASSIST_CSS = `
-.crucible-studio-sculpt-brushes {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: var(--studio-space-8);
-}
-.crucible-studio-sculpt-brush-group {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 2px;
-  padding: 2px 6px;
-  border-radius: var(--studio-radius-control);
-  background: color-mix(in srgb, var(--studio-text) 4%, transparent);
-}
-.crucible-studio-sculpt-group-title {
-  font-size: 10.5px;
-  font-weight: 600;
-  color: var(--studio-muted);
-  padding-inline-end: 4px;
-}
-.crucible-studio-sculpt-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: var(--studio-space-8);
-}
 .crucible-studio-sculpt-assist {
   display: flex;
   flex-wrap: wrap;

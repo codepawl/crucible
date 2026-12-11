@@ -495,7 +495,7 @@ export function createSculptGestureControls({ documentReference, gestures, onUpd
     else documentReference.removeEventListener('keydown', dropOnEscape, true);
   });
   sync();
-  return Object.freeze({ element, sync });
+  return Object.freeze({ element, sync, fields: [shapeField.label, actionField.label, frontLabel] });
 }
 
 const GESTURE_CSS = `${MASK_OVERLAY_CSS}
