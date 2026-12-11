@@ -687,7 +687,7 @@ const GEOMETRY_FIELDS = {
   cloud: ['seed', 'puffs', 'width', 'height', 'flatBase', 'resolution', 'levels', 'upBias', 'unionSoftness'],
   fragment: ['source', 'seed', 'cells', 'index', 'impact', 'impactRadius'],
   dented: ['source', 'impacts', 'stiffness', 'maxDepth', 'radius'],
-  floorPlan: ['walls', 'openings', 'height', 'thickness', 'part'],
+  floorPlan: ['walls', 'openings', 'stairs', 'height', 'thickness', 'part'],
 };
 
 // A line is a two-point curve; both ends must be finite and apart.

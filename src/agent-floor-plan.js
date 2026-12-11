@@ -7,6 +7,7 @@
 
 import { invalidField } from './field-error.js';
 import { createMeshBuilder, triangulatePolygon } from './floor-plan-mesh.js';
+import { addStair, resolveStairs, stairVertexEstimate } from './floor-plan-stairs.js';
 import { FLOOR_PLAN_LIMITS, layoutWalls, placeOpenings, resolveFloorPlan, splitIntoPieces, traceRooms } from './floor-plan-layout.js';
 
 export { FLOOR_PLAN_LIMITS };
@@ -25,7 +26,8 @@ const SAME_POINT = 1e-9;
 /** An upper bound on the vertices of a floorPlan record, after checking the whole record. */
 export function floorPlanVertexEstimate(value) {
   const plan = resolveFloorPlan(value);
-  return splitIntoPieces(plan.walls).length * VERTICES_PER_PIECE + plan.openings.length * VERTICES_PER_OPENING;
+  const stairs = resolveStairs(value.stairs, plan.height);
+  return splitIntoPieces(plan.walls).length * VERTICES_PER_PIECE + plan.openings.length * VERTICES_PER_OPENING + stairVertexEstimate(stairs);
 }
 
 // The frame of one wall piece: `at` turns a distance along the piece, a distance to its left and a height into a 3D point.
@@ -200,6 +202,7 @@ export function floorPlanRoomAreas(value) {
 /** The mesh of a recipe floorPlan record, as { positions, normals, uvs, indices }. */
 export function generateFloorPlanGeometry(value, maxVertices) {
   const plan = resolveFloorPlan(value);
+  const stairs = resolveStairs(value.stairs, plan.height);
   const layout = layoutWalls(plan.walls);
   const placed = placeOpenings(plan.openings, layout);
   const builder = createMeshBuilder();
@@ -217,8 +220,9 @@ export function generateFloorPlanGeometry(value, maxVertices) {
   if (wants('doors')) placed.filter(opening => opening.kind === 'door').forEach(opening => addDoor(builder, opening));
   if (wants('windows')) placed.filter(opening => opening.kind === 'window').forEach(opening => addWindowFrame(builder, opening));
   if (wants('glass')) placed.filter(opening => opening.kind === 'window').forEach(opening => addGlass(builder, opening));
+  if (wants('stairs')) stairs.forEach(stair => addStair(builder, stair));
   if (builder.vertexCount() === 0) {
-    throw invalidField('floorPlan.part', plan.part, `a part this plan has: ${plan.part === 'floor' || plan.part === 'ceiling' ? 'floor and ceiling need walls that close into a room' : `no ${plan.part === 'doors' ? 'door' : 'window'} openings exist, so add one to openings`}`);
+    throw invalidField('floorPlan.part', plan.part, `a part this plan has: ${plan.part === 'floor' || plan.part === 'ceiling' ? 'floor and ceiling need walls that close into a room' : `no ${plan.part === 'stairs' ? 'stairs exist, so add one to stairs' : `${plan.part === 'doors' ? 'door' : 'window'} openings exist, so add one to openings`}`}`);
   }
   if (builder.vertexCount() > maxVertices) {
     throw invalidField('floorPlan', `${builder.vertexCount()} vertices`, `a plan that builds at most ${maxVertices} vertices; use fewer walls or openings`);

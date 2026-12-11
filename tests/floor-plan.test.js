@@ -250,4 +250,114 @@ test('a part the plan lacks is an error, not an empty mesh', () => {
   assert.throws(() => build(L_CORNER, 'floor'), /floor and ceiling need walls that close into a room/);
   assert.throws(() => build(L_CORNER, 'doors'), /no door openings exist/);
   assert.throws(() => build(L_CORNER, 'glass'), /no window openings exist/);
+  assert.throws(() => build(L_CORNER, 'stairs'), /no stairs exist/);
+});
+
+const STAIR_PLAN = { walls: [wall([0, 0], [8, 0])], stairs: [{ from: [1, 2], to: [5.2, 2], width: 1.2 }] };
+
+function stairTreads(mesh) {
+  return facing(mesh, triangle => triangle.normal[1] > 0.99);
+}
+
+function stairRisers(mesh) {
+  return facing(mesh, triangle => triangle.normal[0] < -0.99);
+}
+
+test('a stair derives 15 steps of 0.18 m rise and 0.28 m tread from the level height', () => {
+  const mesh = build(STAIR_PLAN, 'stairs');
+  const treadHeights = [...new Set(stairTreads(mesh).map(triangle => Math.round(triangle.corners[0][1] * 1e4) / 1e4))].sort((a, b) => a - b);
+  assert.equal(treadHeights.length, 15);
+  treadHeights.forEach((height, index) => assert.ok(Math.abs(height - 0.18 * (index + 1)) < 1e-4));
+  assert.ok(Math.abs(totalArea(stairTreads(mesh)) - 15 * 0.28 * 1.2) < 1e-4);
+  assert.ok(Math.abs(totalArea(stairRisers(mesh)) - 15 * 0.18 * 1.2) < 1e-4);
+  const xs = Array.from(mesh.positions).filter((_, index) => index % 3 === 0);
+  assert.ok(Math.abs(Math.min(...xs) - 1) < 1e-5 && Math.abs(Math.max(...xs) - 5.2) < 1e-5);
+});
+
+test('the risers of a stair add up to its total rise, with steps or maxRiser given', () => {
+  const byCount = build({ ...STAIR_PLAN, stairs: [{ from: [0, 2], to: [4, 2], rise: 2, steps: 10, width: 1 }] }, 'stairs');
+  assert.ok(Math.abs(Math.max(...stairTreads(byCount).map(triangle => triangle.corners[0][1])) - 2) < 1e-5);
+  assert.ok(Math.abs(totalArea(stairRisers(byCount)) - 10 * 0.2) < 1e-4);
+  const byLimit = build({ ...STAIR_PLAN, stairs: [{ from: [0, 2], to: [4, 2], rise: 1, maxRiser: 0.2 }] }, 'stairs');
+  assert.equal(new Set(stairTreads(byLimit).map(triangle => Math.round(triangle.corners[0][1] * 1e4))).size, 5);
+});
+
+function undirectedEdgeCounts(mesh) {
+  const counts = new Map();
+  const key = corner => Array.from(mesh.positions.subarray(corner * 3, corner * 3 + 3)).map(value => value.toFixed(5)).join(',');
+  for (let offset = 0; offset < mesh.indices.length; offset += 3) {
+    for (let corner = 0; corner < 3; corner++) {
+      const first = key(mesh.indices[offset + corner]);
+      const second = key(mesh.indices[offset + (corner + 1) % 3]);
+      const edge = first < second ? `${first}|${second}` : `${second}|${first}`;
+      counts.set(edge, (counts.get(edge) ?? 0) + 1);
+    }
+  }
+  return counts;
+}
+
+function signedVolumeOf(triangles) {
+  return triangles.reduce((total, { corners: [first, second, third] }) => total + (
+    first[0] * (second[1] * third[2] - second[2] * third[1])
+    - first[1] * (second[0] * third[2] - second[2] * third[0])
+    + first[2] * (second[0] * third[1] - second[1] * third[0])
+  ) / 6, 0);
+}
+
+test('a rotated flight is a closed mesh with outward normals', () => {
+  const mesh = build({ ...STAIR_PLAN, stairs: [{ from: [2, 1], to: [4, 3.5], width: 0.9, steps: 14 }] }, 'stairs');
+  for (const [edge, count] of undirectedEdgeCounts(mesh)) assert.equal(count, 2, `edge ${edge} is shared by ${count} faces`);
+  const triangles = trianglesOf(mesh);
+  for (const { corners: [first, second, third], normal } of triangles) {
+    const geometric = [
+      (second[1] - first[1]) * (third[2] - first[2]) - (second[2] - first[2]) * (third[1] - first[1]),
+      (second[2] - first[2]) * (third[0] - first[0]) - (second[0] - first[0]) * (third[2] - first[2]),
+      (second[0] - first[0]) * (third[1] - first[1]) - (second[1] - first[1]) * (third[0] - first[0]),
+    ];
+    assert.ok(geometric[0] * normal[0] + geometric[1] * normal[1] + geometric[2] * normal[2] > 0, 'winding follows the normal');
+  }
+  const expectedVolume = 0.9 * (2.7 / 14) * (Math.hypot(2, 2.5) / 14) * (14 * 15 / 2);
+  const volume = signedVolumeOf(triangles);
+  assert.ok(volume > 0 && Math.abs(volume - expectedVolume) < 1e-3, `volume ${volume}, about ${expectedVolume}`);
+});
+
+test('stairs build the same bytes twice and plans without stairs are unchanged', () => {
+  const first = build(STAIR_PLAN);
+  const second = build(STAIR_PLAN);
+  assert.deepEqual(Buffer.from(first.positions.buffer), Buffer.from(second.positions.buffer));
+  const withoutStairs = build({ walls: STAIR_PLAN.walls });
+  assert.deepEqual(Buffer.from(withoutStairs.positions.buffer), Buffer.from(build({ walls: STAIR_PLAN.walls, stairs: [] }).positions.buffer));
+  assert.ok(first.positions.length > withoutStairs.positions.length);
+  assert.ok(floorPlanVertexEstimate(STAIR_PLAN) >= first.positions.length / 3);
+});
+
+test('stairs whose rise, run and count cannot agree are refused with the fix', () => {
+  const stair = fields => ({ walls: STAIR_PLAN.walls, stairs: [{ from: [0, 2], to: [4, 2], ...fields }] });
+  assert.throws(() => build(stair({ to: [2, 2] })), /stairs\[0\]\.to.*at least 3\.3 m.*15 steps/);
+  assert.throws(() => build(stair({ steps: 5 })), /stairs\[0\]\.steps.*from 11 to 27/);
+  assert.throws(() => build(stair({ steps: 12, maxRiser: 0.2 })), /stairs\[0\]\.maxRiser.*not both/);
+  assert.throws(() => build(stair({ maxRiser: 0.5 })), /stairs\[0\]\.maxRiser/);
+  assert.throws(() => build(stair({ steps: 20, to: [3, 2] })), /stairs\[0\]\.to.*at least 4\.4 m/);
+  assert.throws(() => build(stair({ to: [0, 2] })), /stairs\[0\]\.to.*at least 0\.1 m/);
+  assert.throws(() => build(stair({ width: 0.1 })), /stairs\[0\]\.width/);
+  assert.throws(() => build(stair({ rise: 30 })), /stairs\[0\]\.rise/);
+  assert.throws(() => build(stair({ nope: 1 })), /stairs\[0\]\.nope/);
+  assert.throws(() => build({ walls: STAIR_PLAN.walls, stairs: Array.from({ length: 33 }, () => ({ from: [0, 2], to: [4, 2] })) }), /floorPlan\.stairs.*at most 32/);
+});
+
+test('a diagonal flight rises toward its `to` point, not away from it', () => {
+  const walls = [{ from: [0, 0], to: [6, 0] }, { from: [6, 0], to: [6, 6] }, { from: [6, 6], to: [0, 6] }, { from: [0, 6], to: [0, 0] }];
+  const geometry = build({ walls, stairs: [{ from: [0, 0], to: [3, 4] }] }, 'stairs');
+  const positions = geometry.positions;
+  let topX = 0;
+  let topZ = 0;
+  let topCount = 0;
+  for (let index = 0; index < positions.length; index += 3) {
+    if (Math.abs(positions[index + 1] - HEIGHT) > 1e-4) continue;
+    topX += positions[index];
+    topZ += positions[index + 2];
+    topCount += 1;
+  }
+  assert.ok(topCount > 0);
+  assert.ok(Math.hypot(topX / topCount - 3, topZ / topCount - 4) < 0.5, 'the top tread sits at the `to` end');
 });
