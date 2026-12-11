@@ -27,12 +27,18 @@ async function startServer(port, serverLog) {
 const WARM_UP_ENTRY = '/src/renderer.js';
 const WARM_UP_MODULE_LIMIT = 600;
 const WARM_UP_TIMEOUT_MS = 60000;
+const WARM_UP_REQUEST_TIMEOUT_MS = 20000;
 const IMPORT_SPECIFIER = /(?:\bfrom\s*|\bimport\s*\(?\s*)["'](\/[^"']+)["']/g;
 
+// A request the server never answers must fail by itself, with the path in the message, instead of hanging the test file.
 async function fetchModule(origin, path) {
-  const response = await fetch(origin + path);
-  const text = await response.text();
-  return { status: response.status, text };
+  try {
+    const response = await fetch(origin + path, { signal: AbortSignal.timeout(WARM_UP_REQUEST_TIMEOUT_MS) });
+    const text = await response.text();
+    return { status: response.status, text };
+  } catch (error) {
+    throw new Error(`The dev server did not answer for ${path} while warming up: ${error.message}`);
+  }
 }
 
 // "Ready in" only means the port is open. Vite transforms each module on its first request and, when a request meets a
