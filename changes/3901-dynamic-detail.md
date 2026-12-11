@@ -1,0 +1,1 @@
+- A `sculpt` edit takes a `detail` entry (`center`, `radius`, `size`, `collapse`) that splits long edges and collapses short ones near a spot, so recipes, `scene_create`, `mesh_edit` and the library (`dynamicDetailMesh`) can add or remove detail while sculpting (#3901)

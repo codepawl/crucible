@@ -1,0 +1,1 @@
+- scene:agent-scene+lazy: dynamic detail (edge split and collapse with attribute carrying) loads with the sculpt filters on demand, so a recipe or mesh_edit can add or remove detail near a spot; the core scene:agent-scene bundle is unchanged (#3901)
