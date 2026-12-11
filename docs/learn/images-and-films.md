@@ -1,6 +1,20 @@
 # Images and films
 
-Crucible turns a scene into a PNG or an MP4 from the repository checkout. The exporter renders in headless Chrome, plans the render size against a memory budget and sends each frame to FFmpeg. The commands run from a source checkout, not from an installed npm package.
+Crucible turns a scene into a PNG or an MP4. The exporter renders in headless Chrome, plans the render size against a memory budget and sends each frame to FFmpeg. The commands run from a source checkout, not from an installed npm package.
+
+![A frame from the motion scene: gold and dark rings around a glowing core](/docs-media/films-motion-frame.webp "This frame is the PNG that the command below writes.")
+
+Run this in a checkout to get that picture:
+
+```sh
+npm run render -- --scene motion --kind image --backend gpu --time 3 --output artifacts/frame.png
+```
+
+| You want | Use |
+| --- | --- |
+| A PNG or an MP4 from a checkout | `npm run render` ([options below](#images-and-films/render-from-the-command-line)) |
+| A look or a render job from an agent | The MCP tools `scene_look` and `scene_render_*`, see [Working with agents](#agent-workflows) |
+| A frame size that fits memory | `planRenderSize`, as in the next example |
 
 ## Plan a render before you run it
 
@@ -122,9 +136,18 @@ Install the checkout's dependencies and provide Chrome and FFmpeg. The exporter 
 | `--assembly 1` | 0 to 1 | Renders an exploded object for inspection. |
 | `--audio` | file | Selects original film audio. Other scenes default to silent. |
 
-`--scene file --config scene.json [--root public] [--camera keys.json]` renders a showcase `scene.json`. A staged scene renders headless too: each `glbRest` path is routed like `glb`, its parts load with the first file's shared textures and join in the page's rank order, so a frame matches the page. Optional `materials` entries in `scene.json` (keyed by glTF material name) override material fields such as `tag: "water"` and `waterRamp` before reflection setup, glTF loader warnings surface via `console.warn`, `window.__scene.warnings`, and `render-media`, and `maxTexturePixels` scales proportionally when `renderer.memoryBudgetMiB` exceeds 384 MiB unless set in `gltfOptions`. `hdriPreview` and `glbFirstView` only speed up the page's first frame and are ignored. A `glbRest` that is not a list of paths fails with an error that names it. An asset above 32 MiB streams from a local server instead of through the browser protocol, so a 200 MB GLB loads.
+`--scene file --config scene.json [--root public] [--camera keys.json]` renders a showcase `scene.json`. A staged scene renders headless too, so a frame matches the page. These `scene.json` fields change the render:
 
-For multi-shot pipelines, `--batch shots.json` renders 1 to 500 shots in one persistent Vite and Chromium session (one fresh page per shot) instead of restarting the browser for each shot; see [Render jobs](../agent-render-jobs.md#batch-rendering-with---batch-3520) for the manifest format and CLI options.
+| Field | Effect |
+| --- | --- |
+| `glbRest` | A list of GLB paths, routed like `glb`. Its parts load with the first file's shared textures and join in the page's rank order. A value that is not a list of paths fails with an error that names it. |
+| `materials` | Optional entries keyed by glTF material name. They override material fields such as `tag: "water"` and `waterRamp` before reflection setup. |
+| `gltfOptions.maxTexturePixels` | Scales proportionally when `renderer.memoryBudgetMiB` exceeds 384 MiB, unless you set it. |
+| `hdriPreview`, `glbFirstView` | Only speed up the page's first frame. The render ignores them. |
+
+glTF loader warnings show in `console.warn`, `window.__scene.warnings` and `render-media`. An asset above 32 MiB streams from a local server instead of through the browser protocol, so a 200 MB GLB loads.
+
+For multi-shot pipelines, `--batch shots.json` renders 1 to 500 shots in one persistent Vite and Chromium session, with one fresh page per shot. The browser does not restart for each shot. See [Render jobs](../agent-render-jobs.md#batch-rendering-with---batch-3520) for the manifest format and CLI options.
 
 The presets come from `RENDER_PRESETS`:
 
