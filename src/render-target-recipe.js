@@ -24,11 +24,14 @@ function withoutSurfaceTracks(motion, skippedIds) {
 
 // Where a skipped node's ID may appear without needing its geometry: its own definition, as a parent, on a motion track, or in a
 // collection. Anything else (a relation, a physics body, a particle emitter or surface, a light face) reads the real mesh.
-const HARMLESS_PATHS = [/^nodes\.\d+\.(id|parent)$/, /^motion\.tracks\.\d+\.id$/, /^collections\./, /^camera\.parent$/, /^environment\.(pointLights|spotLights)\.\d+\.parent$/];
+const HARMLESS_PATHS = [/^nodes\.\d+\.(id|parent)$/, /^motion\.tracks\.\d+\.id$/, /^collections\./, /^environment\.(pointLights|spotLights)\.\d+\.parent$/];
+
+// Only a field that names a node counts. A material, a label or a text that happens to equal the node's ID is not a reference.
+const NODE_REFERENCE_KEY = /(^|\.)(node|nodes|surface|surfaces|parent|to|target|targets|part|parts|emitter|collider|colliders|anchor|follow|lookAt|from)(\.\d+)?$/;
 
 function referencesTo(value, skippedIds, path = '', found = []) {
   if (typeof value === 'string') {
-    if (skippedIds.has(value) && !HARMLESS_PATHS.some(pattern => pattern.test(path))) found.push({ id: value, path });
+    if (skippedIds.has(value) && NODE_REFERENCE_KEY.test(path) && !HARMLESS_PATHS.some(pattern => pattern.test(path))) found.push({ id: value, path });
   } else if (value && typeof value === 'object') {
     for (const [key, inner] of Object.entries(value)) referencesTo(inner, skippedIds, path ? `${path}.${key}` : key, found);
   }

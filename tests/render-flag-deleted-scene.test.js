@@ -119,6 +119,14 @@ test('physics bodies, particle emitters and surfaces and area lights on a flagge
   for (const extra of extras) assert.throws(() => recipeForFinalRender(recipeOf([box('a', 0, 0, 0, FLAG)], extra)), /Node "a" has render: false/);
 });
 
+test('a material, a label or a geometry that shares the flagged part ID is not a reference', () => {
+  const flagged = { id: 'paint', geometry: 'box', material: 'paint', properties: { render: false } };
+  const other = { id: 'other', geometry: 'box', material: 'paint', label: 'paint', translation: [2, 0, 0] };
+  const built = recipeForFinalRender(recipeOf([flagged, other]));
+  assert.deepEqual(built.nodes[0], { id: 'paint', properties: { render: false } });
+  assert.equal(built.nodes[1], other);
+});
+
 test('a motion track, a child and a point light parented to a flagged part still work in a render job', { timeout: 300000 }, async () => {
   const nodes = flag => [FLOOR, box('mover', -1, 0.5, 0, flag), box('rider', 0, 1.2, 0, { parent: 'mover', scale: [0.4, 0.4, 0.4] })];
   const extra = { camera, motion: { duration: 1, tracks: [{ kind: 'node', id: 'mover', property: 'translation', keyframes: [{ time: 0, value: [-1, 0.5, 0] }, { time: 1, value: [1, 0.5, 0] }] }] },
