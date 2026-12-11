@@ -91,6 +91,7 @@ export function mountMaterialPbrPanel({
   announceError,
   activeMaterialIds,
   materialControls,
+  createRenderer,
 }) {
   const panel = createMaterialPbrPanel({
     documentReference,
@@ -104,7 +105,50 @@ export function mountMaterialPbrPanel({
     getActiveMaterialIds: activeMaterialIds,
   });
   materialControls.append(panel.element);
-  return panel;
+  return withMaterialPreview({ panel, documentReference, createElement, controller, activeMaterialIds, materialControls, createRenderer });
+}
+
+// The sphere preview at the top of the Material tab loads with the first selected material, so a scene without one never fetches it.
+function withMaterialPreview({ panel, documentReference, createElement, controller, activeMaterialIds, materialControls, createRenderer }) {
+  if (typeof createRenderer !== 'function') return panel;
+  let preview = null;
+  let loading = false;
+  let disposed = false;
+  const selectedMaterial = () => {
+    const [materialId] = activeMaterialIds();
+    return controller.exportRecipe().materials.find(material => material.id === materialId) ?? null;
+  };
+  async function loadPreview() {
+    loading = true;
+    try {
+      const { createMaterialPreview } = await import('./studio-material-preview.js');
+      if (disposed) return;
+      preview = createMaterialPreview({
+        documentReference,
+        createElement,
+        controller,
+        getMaterial: selectedMaterial,
+        createPreviewRenderer: createRenderer,
+        isVisible: () => controller.activeTab === 'material' && documentReference.visibilityState !== 'hidden',
+      });
+      materialControls.prepend(preview.element);
+      preview.sync();
+    } catch {
+      // Without the preview module the panel keeps working.
+    }
+  }
+  return {
+    ...panel,
+    sync() {
+      panel.sync();
+      if (preview) preview.sync();
+      else if (!loading && !disposed && controller.activeTab === 'material' && selectedMaterial()) loadPreview();
+    },
+    dispose() {
+      disposed = true;
+      preview?.dispose();
+    },
+  };
 }
 
 async function defaultAttachGaussianSplats(renderer, data) {
