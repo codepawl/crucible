@@ -15,3 +15,4 @@ import './studio-paint-mode-tab.js';
 import './studio-print-check.js';
 import './studio-sequencer-tab.js';
 import './studio-uv-editor-tab.js';
+import './studio-variant-tray.js';
