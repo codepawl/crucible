@@ -1,5 +1,5 @@
 import { mat3, mat4, vec3 } from 'gl-matrix';
-import { addedStrandCount, appendAddedStrands } from './hair-groom-surface.js';
+import { addedStrandCount, appendAddedStrands, slideWork, SURFACE_STROKE_LIMITS } from './hair-groom-surface.js';
 import { HAIR_LIMITS, surfaceTriangles, buildHairMesh, createStrandRoots, restControls, shapeStrands } from './hair.js';
 import { addChildren, checkChildTotal, densityOf, normalizeChildren, normalizeDensity } from './hair-children.js';
 import { createSkinFollower, skinBindingOf } from './hair-skin.js';
@@ -900,6 +900,15 @@ function worldShaping(system, matrix) {
   };
 }
 
+// Each slide stroke tests every strand, so strokes times strands is the work; it is refused before any strand is built.
+function checkSlideWork(strokes, strandCount, systemPath) {
+  const work = slideWork(strokes, strandCount);
+  const limit = SURFACE_STROKE_LIMITS.maxSlideWork;
+  if (work <= limit) return;
+  const slideStrokes = work / strandCount;
+  throw invalidField(`${systemPath}.groom`, `${work} strand moves`, `at most ${limit} (${slideStrokes} slide strokes times ${strandCount} strands, added strands included): use ${Math.floor(limit / strandCount)} slide strokes or fewer, or fewer add strokes or a lower count`);
+}
+
 // A tube has HAIR_LIMITS.ringSides vertices per ring; a card has 2 per point. Both count against the vertex budget.
 function hairVerticesPerStrand(system) {
   return system.cards ? cardVertices(system.cards) : (system.segments + 1) * HAIR_LIMITS.ringSides;
@@ -919,6 +928,7 @@ function prepareHair(system, node, surfaceNode, surfaceGeometry, forces, follow,
   };
   const surface = surfaceTriangles(world.positions, world.normals, surfaceGeometry.indices);
   const shaping = { ...worldShaping(system, nodeMatrix(surfaceNode)), surface };
+  checkSlideWork(shaping.groom, seededRoots.count + addedStrandCount(system.groom), systemPath);
   if (system.skinned && shaping.groom?.some(stroke => stroke.type === 'slide')) {
     throw invalidField(`${systemPath}.groom`, 'a slide stroke on a skinned system', 'no slide strokes while skinned is true (slid roots would not follow the skin), or leave skinned out');
   }

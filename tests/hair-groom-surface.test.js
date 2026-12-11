@@ -1,5 +1,6 @@
 import './support/load-agent-scene-modules.mjs';
 import test from 'node:test';
+import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { createAgentScene } from '../src/agent-scene.js';
 import { GROOM_LIMITS } from '../src/hair-groom.js';
@@ -109,4 +110,48 @@ test('strands an add stroke grows are not shaped by strokes before it, only by s
   const addedBeforeCut = strandRings(hairPositions([addStroke, bareFirst])).slice(COUNT);
   assert.ok(addedAfterCut.every(rings => tipReach(rings) > 0.15), 'grows full length after the cut');
   assert.ok(addedBeforeCut.every(rings => tipReach(rings) < 0.01), 'a later cut shortens them');
+});
+
+function hairHash(groom, extra) {
+  const positions = hairPositions(groom, extra);
+  return createHash('sha256').update(Buffer.from(positions.buffer, positions.byteOffset, positions.byteLength)).digest('hex');
+}
+
+test('the six older stroke types keep their exact bytes, and add and slide are pinned too', () => {
+  const olderTypes = ['comb', 'cut', 'length', 'puff', 'smooth', 'pinch'];
+  const older = olderTypes.map((type, index) => ({ type, center: [0.1 * index - 0.2, 1, 0.3], radius: 0.8, strength: 0.7, falloff: 'smooth', ...(type === 'comb' && { direction: [1, 0, 0] }) }));
+  assert.equal(hairHash(older, { droop: 0 }), 'ba1f9b299ed3978115c07378c6e766cf19708128a9e48d9889db9824fef2a476');
+  const surfaceStrokes = [addStroke, { ...slideStroke, direction: [0, 0, 1] }, { ...addStroke, center: [0.3, 0.9, 0.2], seed: 9 }];
+  assert.equal(hairHash(surfaceStrokes), '5ff3117be5de20b1e36ade217c9f3e038b5823ce16929dab5b1842e65d23a6a1');
+});
+
+const WORST_CASE_SURFACE_SECONDS = 15;
+
+function worstCaseRecipe(strokeCount, hairCount) {
+  const recipe = groomRecipe(Array.from({ length: strokeCount }, (_, index) => ({ type: 'slide', center: [Math.sin(index), Math.cos(index), 0.2], radius: 1, strength: 1, falloff: 'smooth', direction: [1, 0.2, Math.sin(index)] })));
+  recipe.geometries[0] = { id: 'head', type: 'sphere', segments: 128, rings: 64 };
+  recipe.particles.systems[0].count = hairCount;
+  return recipe;
+}
+
+test('256 wide slide strokes on 2000 strands of a 16k triangle surface build quickly', () => {
+  const started = performance.now();
+  const scene = createAgentScene(worstCaseRecipe(GROOM_LIMITS.maxStrokes, 2000));
+  const seconds = (performance.now() - started) / 1000;
+  assert.ok(scene.parts.find(part => part.name === 'fur').geometry.positions.length > 0);
+  assert.ok(seconds < WORST_CASE_SURFACE_SECONDS, `built in ${seconds.toFixed(1)} s, expected under ${WORST_CASE_SURFACE_SECONDS} s`);
+  console.log(`worst case slide build: ${seconds.toFixed(2)} s`);
+});
+
+test('slide strokes over the work budget are refused with the numbers and what to reduce', () => {
+  const growers = Array.from({ length: 64 }, (_, index) => ({ ...addStroke, count: 64, seed: index }));
+  const recipe = worstCaseRecipe(192, 2000);
+  recipe.particles.systems[0].groom = [...growers, ...recipe.particles.systems[0].groom];
+  assert.throws(() => createAgentScene(recipe), /got "1170432 strand moves".*at most 1000000 \(192 slide strokes times 6096 strands.*use 164 slide strokes or fewer, or fewer add strokes/);
+});
+
+test('a hair system takes 128 slide and 128 add strokes together and refuses the 257th stroke', () => {
+  const mixed = Array.from({ length: GROOM_LIMITS.maxStrokes }, (_, index) => (index % 2 ? { ...addStroke, count: 1, seed: index } : { ...slideStroke, radius: 0.2 }));
+  assert.doesNotThrow(() => hairPositions(mixed));
+  assert.throws(() => hairPositions([...mixed, slideStroke]), /257 entries.*at most 256/);
 });
