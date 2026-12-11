@@ -40,6 +40,7 @@ export function createPivotSource({ controller, readMode, onReady = () => {} }) 
     import('./snap-targets.js').then(module => { helpers = module; onReady(); }, () => { loading = false; });
   };
   function compute(mode) {
+    if (controller.selectedNodeIds.length < 2) return null;
     const recipe = controller.scene.exportRecipe();
     const matrices = buildNodeWorldMatrices(recipe.nodes);
     const rootIds = controller.selectionRoots();

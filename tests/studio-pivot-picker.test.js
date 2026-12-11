@@ -184,3 +184,26 @@ test('the Pivot button names the pivot in use, a pick changes the preference, an
   group.dispose();
   assert.equal(controller.pivotHook.source, null);
 });
+
+test('a single selected part, or the Active part mode, never reads the recipe for the pivot', async testContext => {
+  const scene = createAgentScene(makeRecipe());
+  let reads = 0;
+  const spied = Object.create(scene, { exportRecipe: { value: () => { reads += 1; return scene.exportRecipe(); } } });
+  const controller = createStudioController({ scene: spied, viewportWidth: 800, viewportHeight: 600 });
+  testContext.after(() => controller.dispose());
+  const sourceFor = mode => createPivotSource({ controller, readMode: () => mode });
+  controller.selectNodes(['left']);
+  await loadSnapTargets();
+  const single = sourceFor('bounds-center');
+  single.worldPivot();
+  await new Promise(resolve => setTimeout(resolve, 20));
+  reads = 0;
+  single.worldPivot();
+  assert.equal(reads, 0, 'one part selected');
+  controller.selectNodes(['left', 'right']);
+  reads = 0;
+  sourceFor('active').worldPivot();
+  assert.equal(reads, 0, 'Active part mode');
+  single.worldPivot();
+  assert.ok(reads > 0, 'two parts do read it');
+});
