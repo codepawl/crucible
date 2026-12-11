@@ -850,7 +850,7 @@ the input, because face counts differ. `differences.json` lists the remesh face 
 Two edits shape a mesh organically. Both take `select` (default every face) and move only the vertices of the selected
 faces, so a tag confines them. Neither adds or removes faces, and the topology stays valid.
 
-- `sculpt` (`strokes`, 1 to 32; optional `symmetry` axes from `["x", "y", "z"]`; optional `radial` `{ axis, count, center }`, see [sculpt](sculpt.md#radial-symmetry-one-stroke-repeated-around-an-axis)) applies PBVH-accelerated brush
+- `sculpt` (`strokes`, 1 to 32; optional `symmetry` axes from `["x", "y", "z"]`; optional `radial` `{ axis, count, center }`, which repeats each stroke around the axis) applies PBVH-accelerated brush
   strokes in order (using Rust/WASM when built). Supported brush types: `inflate`, `displace` (needs `direction`),
   `smooth` (`strength` 0 to 1), `draw`, `clay`, `grab` (needs `delta`), `pinch` (-1 to 1), `crease` (`pinch` 0 to 1),
   `flatten` (0 to 1), `scrape` (-1 to 1), `mask` (-1 to 1, persisted in `mesh.attributes.point.mask`), and
