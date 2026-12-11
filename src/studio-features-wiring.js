@@ -91,8 +91,21 @@ export function mountMaterialPbrPanel({
   announceError,
   activeMaterialIds,
   materialControls,
+  catalog,
+  prepareRecipe,
+  canImport,
 }) {
+  const onAddTextureSet = canImport ? async files => {
+    try {
+      const { addTextureSet } = await import('./studio-texture-set-setup.js');
+      const { assigned, message } = await addTextureSet(files, { catalog, controller, prepareRecipe });
+      (assigned.length > 0 ? announce : announceError)(message);
+    } catch (error) {
+      announceError(error.message);
+    }
+  } : null;
   const panel = createMaterialPbrPanel({
+    onAddTextureSet,
     documentReference,
     createElement,
     createIcon,

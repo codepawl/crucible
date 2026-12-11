@@ -461,12 +461,14 @@ function hintedSizeKind(fileName) {
  * Imports `file` ({ name, bytes } or a File) into the scene of `controller` and resolves with the sentence to show. A refusal throws an
  * Error whose message says what to do. `catalog` is the Studio catalog, `prepareRecipe` loads the code and files a recipe needs.
  * Optional `mapSlot` overrides auto-detected PBR map slot for images; optional `onSplatImported` receives decoded splat data.
+ * Optional `collectPlan` takes an image's plan instead of applying it, so a caller can apply several images as one undo step.
  */
 export async function importFile(file, {
   catalog,
   controller,
   prepareRecipe,
   mapSlot,
+  collectPlan,
   onSplatImported,
   loadGaussianSplats = defaultLoadGaussianSplats,
   loadViewTransform = () => import('./view-transform.js'),
@@ -515,6 +517,9 @@ export async function importFile(file, {
   if (problem) {
     throw refusal(problem);
   }
+  if (collectPlan && kind !== 'image') {
+    throw refusal(`${fileName} is not a PNG, JPEG or WebP image, so it cannot be part of a texture set.`);
+  }
   let resolvedSlot = null;
   if (kind === 'image') {
     resolvedSlot = resolveRequestedMapSlot(mapSlot, fileName);
@@ -537,6 +542,10 @@ export async function importFile(file, {
     resolvedSlot,
   });
   await prepareRecipe(plan.nextRecipe);
+  if (collectPlan) {
+    collectPlan(plan);
+    return plan.message;
+  }
   controller.applyImportOperations(plan.operations, plan.options);
   if (kind === 'splat' && typeof onSplatImported === 'function') {
     onSplatImported({ nodeId: plan.nodeId, id, fileName, extension, data: staged.decodedSplat });
