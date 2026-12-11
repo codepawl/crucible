@@ -35,7 +35,7 @@ function trackCountsByKind(tracks) {
 export function omittedFromGlb(recipe, { boneIds = [], nodeTracks = false, camera = false, lights = false } = {}) {
   const bones = new Set(boneIds);
   const omitted = [];
-  const tracks = (recipe.motion?.tracks ?? []).filter(track => !(track.kind === 'node'
+  const tracks = (recipe.motion?.tracks ?? []).filter(track => track.muted || !(track.kind === 'node'
     && (bones.has(track.id) || (nodeTracks && BAKED_NODE_PROPERTIES.includes(track.property)))));
   if (tracks.length) omitted.push(`motion tracks (${tracks.length}: ${trackCountsByKind(tracks).join(', ')})`);
   if (recipe.camera && !camera) omitted.push('camera');

@@ -595,7 +595,10 @@ export function normalizeAgentMotion(input, recipe) {
       const hint = TRACK_PATH_HINTS[track.target] ? `; for ${track.target} use ${TRACK_PATH_HINTS[track.target]}, which moves the sun under any sky, an HDRI included` : `; kinds: ${Object.keys(PROPERTIES).join(', ')}`;
       throw invalidField(`motion.tracks[${index}].target`, track.target, `a field left out: a track names a "kind" and a "property", not a path, and its keys are "keyframes"${hint}`, TypeError);
     }
-    knownKeys(track, ['kind', 'id', 'property', 'interpolation', 'keyframes', 'extrapolation', 'modifiers'], 'motion track');
+    knownKeys(track, ['kind', 'id', 'property', 'interpolation', 'keyframes', 'extrapolation', 'modifiers', 'muted'], 'motion track');
+    if (track.muted !== undefined && typeof track.muted !== 'boolean') {
+      throw invalidField(`motion.tracks[${index}].muted`, track.muted, 'true or false, or the field left out', TypeError);
+    }
     if (!Object.hasOwn(PROPERTIES, track.kind) || !Object.hasOwn(PROPERTIES[track.kind], track.property)) {
       const known = Object.hasOwn(PROPERTIES, track.kind) ? ` ${track.kind} properties: ${Object.keys(PROPERTIES[track.kind]).join(', ')}.` : ` Kinds: ${Object.keys(PROPERTIES).join(', ')}.`;
       const sunProperty = track.kind === 'environment' ? KEY_LIGHT_SUN_PROPERTIES[track.property] : undefined;
@@ -654,6 +657,7 @@ export function normalizeAgentMotion(input, recipe) {
     if (!SINGLETON_KINDS.has(track.kind)) {
       result.id = track.id;
     }
+    if (track.muted === true) result.muted = true;
     return result;
   });
   const result = { duration, loop, tracks };
@@ -961,7 +965,9 @@ export function compileAgentMotion(input, recipe, { normalized = false, geometri
   if (motion === null) {
     return null;
   }
-  const ordinaryTracks = motion.tracks.filter(track => track.kind !== 'camera');
+  // A muted track keeps its keys and its share of the clip length, but is never sampled.
+  const playingTracks = motion.tracks.filter(track => !track.muted);
+  const ordinaryTracks = playingTracks.filter(track => track.kind !== 'camera');
   // Light, sun, environment and effects patches are allocated once here; the scene reads them through lookAt functions below.
   const clip = createAnimationClip({
     duration: motion.duration,
@@ -1050,7 +1056,7 @@ export function compileAgentMotion(input, recipe, { normalized = false, geometri
     for (const { material } of motion.drive.lights?.tailLights ?? []) output.materials.set(material, { emission: 0 });
   }
   const baselines = new Map((recipe.materials ?? []).map(material => [material.id, structuredClone(material)]));
-  const cameraTracks = motion.tracks.filter(track => track.kind === 'camera');
+  const cameraTracks = playingTracks.filter(track => track.kind === 'camera');
   const cameraInput = {
     ...structuredClone(CAMERA_DEFAULTS),
     ...structuredClone(recipe.camera ?? {}),

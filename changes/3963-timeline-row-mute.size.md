@@ -1,0 +1,1 @@
+- scene:agent-scene+lazy: a motion track takes a `muted` flag that validation checks, sampling skips and the GLB export lists as left out, 70 bytes gzip; without it a muted row would be a Studio-only setting that a saved scene and a render job ignore (#3963)
