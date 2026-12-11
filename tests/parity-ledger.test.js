@@ -4,8 +4,10 @@ import { test } from 'node:test';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  LEDGER_STATUSES, isComparedWithBlender, ledgerCoverage, parseLedger, uncoveredManualPaths,
+  LEDGER_STATUSES, isComparedWithBlender, ledgerCoverage, ledgerNamesForFeatures, ledgerTableText, parseLedger,
+  uncoveredManualPaths,
 } from '../scripts/parity-ledger.mjs';
+import { parseFeatures } from '../scripts/drive-features.mjs';
 
 const testDirectory = dirname(fileURLToPath(import.meta.url));
 const docsDirectory = resolve(testDirectory, '../docs');
@@ -86,4 +88,25 @@ test('a row covers its subtree only', () => {
 test('a section with finer rows needs no row, and its other pages still do', () => {
   const rows = [{ path: 'Physics > Cloth' }];
   assert.deepEqual(uncoveredManualPaths(['Physics', 'Physics > Cloth', 'Physics > Fluid'], rows), ['Physics > Fluid']);
+});
+
+test('every MCP tool and crucible command in FEATURES.md is named in a ledger row', () => {
+  const features = parseFeatures(readFileSync(resolve(testDirectory, '../FEATURES.md'), 'utf8'));
+  const names = ledgerNamesForFeatures(features);
+  assert.ok(names.filter(entry => entry.kind === 'MCP tool').length >= 20, 'FEATURES.md lists no MCP tools');
+  assert.ok(names.filter(entry => entry.kind === 'command').length >= 8, 'FEATURES.md lists no commands');
+  const tableText = ledgerTableText(ledgerText);
+  const missing = names.filter(entry => !new RegExp(`\`${entry.name}(?![a-z-])`).test(tableText)).map(entry => `${entry.kind} \`${entry.name}\` (FEATURES.md block ${entry.id})`);
+  assert.deepEqual(missing, [], 'Add a row, or name each of these in backticks in an existing row of docs/parity.md ("Work outside the manual" for tools and commands).');
+});
+
+test('the names a feature block yields follow its reach line', () => {
+  const features = [
+    { id: 'scene_apply', surface: 'MCP', reach: 'MCP tool `scene_apply`' },
+    { id: 'crucible-mcp', surface: 'CLI', reach: 'command `npx crucible-mcp`' },
+    { id: 'crucible-inspect', surface: 'CLI', reach: 'command `npx crucible inspect <file> [--json]`' },
+    { id: 'home', surface: 'Site', reach: '`/`' },
+    { id: 'npm-dev', surface: 'npm', reach: 'command `npm run dev`' },
+  ];
+  assert.deepEqual(ledgerNamesForFeatures(features).map(entry => entry.name), ['scene_apply', 'crucible-mcp', 'crucible inspect']);
 });
