@@ -282,6 +282,20 @@ export function createTimelinePanel({
     textContent: 'Key channel',
     attributes: { 'aria-label': 'Key selected channel' },
   });
+  const inBetweenPercentInput = createElement(documentReference, 'input', {
+    type: 'number',
+    min: '0',
+    max: '100',
+    step: '1',
+    value: '50',
+    attributes: { 'aria-label': 'In-between key percent from the previous key to the next' },
+  });
+  const inBetweenKeyButton = createElement(documentReference, 'button', {
+    type: 'button',
+    className: 'crucible-studio-timeline-toggle',
+    textContent: 'Add in-between',
+    attributes: { 'aria-label': 'Add an in-between key at the playhead' },
+  });
   const drawerToggleButton = createElement(documentReference, 'button', {
     type: 'button',
     className: 'crucible-studio-timeline-toggle crucible-studio-timeline-drawer-toggle',
@@ -307,6 +321,11 @@ export function createTimelinePanel({
     ),
     scopeButton,
     createElement(documentReference, 'div', { className: 'crucible-studio-timeline-group' }, channelSelect, keyChannelButton),
+    createElement(documentReference, 'label', { className: 'crucible-studio-timeline-group' },
+      createElement(documentReference, 'span', { className: 'crucible-studio-timeline-label', textContent: 'In-between %' }),
+      inBetweenPercentInput,
+    ),
+    inBetweenKeyButton,
     drawerToggleButton,
   );
 
@@ -458,6 +477,23 @@ export function createTimelinePanel({
     run(() => {
       const added = controller.toggleChannelKeyframe(target);
       announce(`${added ? 'Keyed' : 'Removed key for'} ${target.kind}.${target.property} at ${controller.motionTime.toFixed(2)} s`);
+    });
+  });
+
+  inBetweenKeyButton.addEventListener('click', () => {
+    const nodeId = controller.selectedNodeId;
+    if (!nodeId) {
+      announce('Select a part to add an in-between key.');
+      return;
+    }
+    run(() => {
+      const percentText = inBetweenPercentInput.value.trim();
+      const percent = Number(percentText);
+      if (percentText === '' || !Number.isFinite(percent)) {
+        throw new RangeError('Type a percent from 0 to 100 for the in-between key.');
+      }
+      controller.insertNodeInBetweenKey(nodeId, controller.motionTime, percent / 100);
+      announce(`Added an in-between key at ${controller.motionTime.toFixed(2)} s, ${percent} % of the way`);
     });
   });
 

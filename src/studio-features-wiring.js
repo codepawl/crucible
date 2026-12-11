@@ -20,6 +20,7 @@ import {
 import './studio-sim-rig-panel.js';
 import { STUDIO_GENERATOR_GROUPS, buildGeneratorAddOperations } from './studio-templates.js';
 import { mountWorldExtrasPanel } from './studio-world-extras-ui.js';
+import { mountPlanBackdropPanel } from './studio-plan-backdrop-ui.js';
 
 export const STUDIO_IMPORT_ACCEPT = '.glb,.obj,.stl,.hdr,.cube,.ply,.spz,.bvh,.png,.jpg,.jpeg,.webp';
 export { STUDIO_GENERATOR_GROUPS, buildGeneratorAddOperations };
@@ -91,8 +92,22 @@ export function mountMaterialPbrPanel({
   announceError,
   activeMaterialIds,
   materialControls,
+  catalog,
+  prepareRecipe,
+  canImport,
+  createRenderer,
 }) {
+  const onAddTextureSet = canImport ? async files => {
+    try {
+      const { addTextureSet } = await import('./studio-texture-set-setup.js');
+      const { assigned, message } = await addTextureSet(files, { catalog, controller, prepareRecipe });
+      (assigned.length > 0 ? announce : announceError)(message);
+    } catch (error) {
+      announceError(error.message);
+    }
+  } : null;
   const panel = createMaterialPbrPanel({
+    onAddTextureSet,
     documentReference,
     createElement,
     createIcon,
@@ -104,7 +119,50 @@ export function mountMaterialPbrPanel({
     getActiveMaterialIds: activeMaterialIds,
   });
   materialControls.append(panel.element);
-  return panel;
+  return withMaterialPreview({ panel, documentReference, createElement, controller, activeMaterialIds, materialControls, createRenderer });
+}
+
+// The sphere preview at the top of the Material tab loads with the first selected material, so a scene without one never fetches it.
+function withMaterialPreview({ panel, documentReference, createElement, controller, activeMaterialIds, materialControls, createRenderer }) {
+  if (typeof createRenderer !== 'function') return panel;
+  let preview = null;
+  let loading = false;
+  let disposed = false;
+  const selectedMaterial = () => {
+    const [materialId] = activeMaterialIds();
+    return controller.exportRecipe().materials.find(material => material.id === materialId) ?? null;
+  };
+  async function loadPreview() {
+    loading = true;
+    try {
+      const { createMaterialPreview } = await import('./studio-material-preview.js');
+      if (disposed) return;
+      preview = createMaterialPreview({
+        documentReference,
+        createElement,
+        controller,
+        getMaterial: selectedMaterial,
+        createPreviewRenderer: createRenderer,
+        isVisible: () => controller.activeTab === 'material' && documentReference.visibilityState !== 'hidden',
+      });
+      materialControls.prepend(preview.element);
+      preview.sync();
+    } catch {
+      // Without the preview module the panel keeps working.
+    }
+  }
+  return {
+    ...panel,
+    sync() {
+      panel.sync();
+      if (preview) preview.sync();
+      else if (!loading && !disposed && controller.activeTab === 'material' && selectedMaterial()) loadPreview();
+    },
+    dispose() {
+      disposed = true;
+      preview?.dispose();
+    },
+  };
 }
 
 async function defaultAttachGaussianSplats(renderer, data) {
@@ -500,6 +558,7 @@ export function mountStudioCoreExtras({
   selectedNodeIds,
   selectedLightKey,
   activeMaterialIds,
+  requestFrame,
   announce,
   announceError,
 }) {
@@ -537,6 +596,7 @@ export function mountStudioCoreExtras({
     announce,
     announceError,
   });
+  const planBackdrop = mountPlanBackdropPanel({ documentReference, createElement, createIcon, container: lookPanelBody, requestFrame, announce, announceError }).backdrop;
   const materialExtras = mountMaterialExtrasPanel({
     documentReference,
     createElement,
@@ -553,6 +613,7 @@ export function mountStudioCoreExtras({
     objectExtras,
     worldExtras,
     materialExtras,
+    planBackdrop,
     sync() {
       collections.sync();
       objectExtras.sync();

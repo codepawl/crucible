@@ -272,7 +272,7 @@ These four (and `bevel`, below) work as edits and as stack nodes:
 
 | Op | Fields | Creates tags |
 | --- | --- | --- |
-| `mirror` | `axis` (`x` default, `y`, `z`), `merge` (default 0.001), `name` | `<name>.mirrored` |
+| `mirror` | `axis` (`x` default, `y`, `z`) or `axes` (one to three different axes), `bisect`, `flip`, `merge` (default 0.001), `name` | `<name>.mirrored` |
 | `array` | `count` (1 to 256, default 2), `offset` [x, y, z], `relativeOffset` [x, y, z] in bounding-box sizes (default [1, 0, 0] unless `offset` is given), `merge`, `name` | `<name>.last` |
 | `solidify` | `thickness`, `offset` (-1 inward by default, 1 outward, 0 centred), `evenThickness` (default true), `name` | `<name>.inner`, `<name>.rim` |
 
@@ -280,6 +280,8 @@ These four (and `bevel`, below) work as edits and as stack nodes:
   both halves and faces lying in the plane are removed, so mirroring a closed half that touches the plane gives one
   closed solid. Mirrored faces swap their axis tags (`left` and `right` for x, `top` and `bottom` for y, `front` and
   `back` for z), so tags keep matching where the faces are.
+- `mirror` with `axes` such as `["x", "z"]` mirrors over each plane in turn, so one, two or three axes give 2, 4 or 8 copies. Every copy keeps its faces pointing outward and the seams between copies are welded by `merge`. Pass `axis` or `axes`, not both.
+- `mirror` with `bisect: true` cuts away the far side of each plane first (the negative side, or the positive side with `flip: true`), so a mesh that crosses a plane does not overlap its own mirror image. It fails when nothing is left on the kept side. `flip` needs `bisect`.
 - `array` with `merge` welds touching copies and removes the faces between them, giving one solid.
 - `solidify` adds an inner shell and rim quads along open edges. An open surface becomes a closed wall; a closed
   surface becomes a hollow shell (reported as a cavity).
@@ -318,7 +320,7 @@ Normals stay those of the base mesh. Test: `tests/mesh-shape-keys.test.js`.
 | `join` | `geometry` (ID of a recipe geometry), `matrix` (16 numbers, column-major, from that geometry's space into this mesh's space; identity when left out) | Adds the faces of another recipe geometry as a separate shell, nothing welded; tags, uv and colours carry over, a mirroring matrix flips the faces so they still face outward. An edit of a recipe mesh only, not a stack node. The other geometry is part of the cache key, so editing it updates this mesh. |
 | `weld` | `distance` (0.001) | Merges vertices closer than the distance, as Merge by Distance; faces that collapse go. |
 | `triangulate` | `minVertices` (4) | Cuts faces with that many corners or more into triangles; tags, uv and winding carry over. |
-| `edge_split` | `angle` (30) | Gives each smooth fan of faces its own vertex, so edges bending more than `angle` degrees, and edges shared by three faces, come apart. |
+| `edge_split` | `angle` (30), `sharp` (false) | Gives each smooth fan of faces its own vertex, so edges bending more than `angle` degrees, and edges shared by three faces, come apart. With `sharp: true` the edges marked sharp (see `mark_edge`) come apart too, whatever their angle, and `angle` may be left out to split only the marked edges. |
 | `smooth` | `factor` (0.5), `iterations` (1, up to 64) | Moves each vertex `factor / 2` toward the mean of its edge neighbours. |
 | `simple_deform` | `mode`, `axis` (z), `angle` (45) or `factor` (0.5), `limits` (`[0, 1]`), `lockAxes` (`["x", "y"]`), `origin` (`[x, y, z]`), `group` | Twist and bend take `angle` degrees, taper and stretch take `factor`, both measured over the mesh extent along the axis (clamped by normalized `limits`, around `origin`, respecting `lockAxes` and vertex `group`). A mesh with no extent along it stays as it is. |
 | `cast` | `shape` (`sphere` default, `cylinder`, `cuboid`), `factor` (0.5), `size` (0), `radius` (0), `useX`/`useY`/`useZ`, `center`, `group` | Blends vertices toward a sphere, cylinder, or cuboid about `center` (`size: 0` uses mean distance; `radius > 0` caps range; axes toggle deformation; optional vertex `group`). |
@@ -779,6 +781,13 @@ lower index, so the same input always gives the same bytes. Faces they keep carr
 
 | `unsubdivide` | none | none | Reverses one Catmull-Clark level: the original vertices and the coarse faces they make (n-gons too) are kept, every face point and edge point is dropped. The survivors stay where they are, so the smoothing is not undone. Fails, naming the quad that breaks the pattern, when the mesh has a non-quad face or is not one level of subdivision. |
 | `circularize` | `verts`, `factor` (0 to 1, default 1), `regular` (default true) | none | LoopTools Circle: each closed loop of selected vertices (every vertex with exactly two selected neighbours) lands on a circle in the loop's best plane, centred on its average point, with the average distance as radius. `regular` spaces the vertices evenly from the first; otherwise each keeps its own angle. Topology is unchanged. |
+| `to_sphere` | `verts`, `factor` (0 to 1, default 1) | none | Moves the selected vertices toward the sphere around their average point whose radius is their mean distance from it. A vertex at that point stays. Topology is unchanged. |
+| `shear` | `verts`, `axis`, `along`, `factor` (-100 to 100) | none | Slides each selected vertex along `axis` by `factor` times its distance from the selection's average point along `along` (a different axis), so a box leans over. |
+| `shrink_fatten` | `verts`, `distance`, `even` (default false) | none | Moves the selected vertices `distance` along their vertex normals; a negative distance shrinks. With `even`, vertices where faces meet at an angle move farther so each face plane shifts by `distance`. |
+| `randomize` | `verts`, `amount` (0 to 1000), `seed` (whole number, default 0) | none | Offsets each selected vertex by a uniform random amount from `-amount` to `amount` on every axis. The same seed gives the same bytes, and vertices at one position (a seam) move together. |
+| `shade_flat`, `shade_smooth` | `select` | none | Marks every edge of the selected faces sharp (`shade_flat`) or clears the mark and sets `smooth` (`shade_smooth`) in the edge attributes corner normals read. Neighbouring unselected faces share those edges. Geometry is unchanged. |
+| `duplicate_elements` | `select`, `offset` (default none), `name` | `<name>.copy` | Copies the selected faces in place as new faces on new vertices, moved by `offset`. The copies keep the face attributes and tags and add the tag `<name>.copy`. |
+| `repair` | none | none | Runs merge by distance (0.0001), delete loose vertices, fill closed holes and recalculate normals in that order. The result reports `mergedVertices`, `removedFaces`, `removedLooseVertices`, `filledHoles` and `flippedFaces`; a step with nothing to do reports 0. |
 | `mark_edge` | `edges`, `seam`, `sharp`, `crease` (0 to 10), `bevelWeight` (0 to 1) | none | Writes persistent edge attributes (`seam`, `sharp`, `crease`, `bevel_weight`) onto selected edges; `uv_unwrap`, `cornerNormals`, `subdivide` and weighted `bevel` read them when present. |
 | `slide` | `edges` or `verts`, `factor` (-1 to 1 when clamped), `clamp` (default true), `even`, `flipped` | none | Slides selected edges or vertices along adjacent rail edges (`even` uses uniform distance matching the shortest rail). |
 | `rip` | `edges` or `verts`, `offset`, `fill` (default false) | `fill` | Tears open interior edges or vertices, shifts the detached side by `offset`, and optionally bridges the gap when `fill` is true and `offset` is non-zero. |

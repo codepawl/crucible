@@ -1,0 +1,1 @@
+- The Studio bake popover sets a normal bake's ray distance and edge padding from two optional fields (#3752)

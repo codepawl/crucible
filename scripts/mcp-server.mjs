@@ -611,6 +611,14 @@ const meshEdit = z.discriminatedUnion('op', [
   z.strictObject({ op: z.literal('flatten'), verts: vertexRule, normal: vector3.optional().describe('Plane normal.'), factor: unit.optional().describe('0 to 1, default 1.') }),
   z.strictObject({ op: z.literal('unsubdivide') }),
   z.strictObject({ op: z.literal('circularize'), verts: vertexRule, factor: unit.optional().describe('0 to 1, default 1.'), regular: z.boolean().optional().describe('Default true.') }),
+  z.strictObject({ op: z.literal('to_sphere'), verts: vertexRule, factor: unit.optional().describe('0 to 1, default 1.') }),
+  z.strictObject({ op: z.literal('shear'), verts: vertexRule, axis: z.enum(['x', 'y', 'z']), along: z.enum(['x', 'y', 'z']).describe('Other axis it leans with.'), factor: bounded(-100, 100) }),
+  z.strictObject({ op: z.literal('shrink_fatten'), verts: vertexRule, distance: finite.describe('Along vertex normals.'), even: z.boolean().optional() }),
+  z.strictObject({ op: z.literal('randomize'), verts: vertexRule, amount: bounded(0, 1000), seed: z.number().int().min(0).max(4294967295).optional() }),
+  z.strictObject({ op: z.literal('shade_flat'), select: selectRule.optional() }),
+  z.strictObject({ op: z.literal('shade_smooth'), select: selectRule.optional() }),
+  z.strictObject({ op: z.literal('duplicate_elements'), select: selectRule.optional(), name: editName, offset: vector3.optional() }),
+  z.strictObject({ op: z.literal('repair') }),
   z.strictObject({ op: z.literal('tag'), select: selectRule, name: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,47}$/).describe('Tag to add to the selected faces.') }),
   z.strictObject({ op: z.literal('material_slot'), select: selectRule, slot: z.number().int().min(0).max(15).describe('Material slot the selected faces point at: an index into the geometry slots list.') }),
   z.strictObject({
@@ -641,7 +649,7 @@ const stackNodes = [
     direction: z.enum(['normal', 'x', 'y', 'z']).optional().describe('Defaults to normal.'),
     group: z.string().max(48).optional(),
   }).describe('Each vertex moves by (field - midlevel) * strength.'),
-  z.strictObject({ op: z.literal('mirror'), name: editName, axis: z.enum(['x', 'y', 'z']).optional().describe('Mirror across the plane through the local origin perpendicular to this axis. Defaults to x.'), merge: bounded(0, 1000).optional().describe('Vertices this close to the plane are shared by both halves. Defaults to 0.001. Faces lying in the plane are removed, so a closed half becomes a closed whole.') }),
+  z.strictObject({ op: z.literal('mirror'), name: editName, axis: z.enum(['x', 'y', 'z']).optional().describe('Mirror across the plane through the local origin perpendicular to this axis. Defaults to x.'), axes: z.array(z.enum(['x', 'y', 'z'])).min(1).max(3).optional().describe('One to three axes, not with axis.'), bisect: z.boolean().optional().describe('Cut off the far side of each plane first.'), flip: z.boolean().optional().describe('With bisect, keep the negative side.'), merge: bounded(0, 1000).optional().describe('Vertices this close to the plane are shared by both halves. Defaults to 0.001. Faces lying in the plane are removed, so a closed half becomes a closed whole.') }),
   z.strictObject({ op: z.literal('array'), name: editName, count: z.number().int().min(1).max(256).optional(), offset: vector3.optional().describe('Constant step between copies.'), relativeOffset: vector3.optional().describe('Step in bounding-box sizes. Defaults to [1, 0, 0] unless offset is given.'), merge: bounded(0, 1000).optional().describe('Weld touching copies and remove the faces between them.') }),
   z.strictObject({ op: z.literal('solidify'), name: editName, thickness: finite.describe('Wall thickness, positive.'), offset: bounded(-1, 1).optional().describe('-1 grows inward (default), 1 outward, 0 centred.'), evenThickness: z.boolean().optional() }),
   z.strictObject({

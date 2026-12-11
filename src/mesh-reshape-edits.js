@@ -10,12 +10,13 @@ import { mergeVertices } from './mesh-merge.js';
 import { MERGE_TARGETS, MAX_SELECTED_ELEMENTS } from './mesh-operations.js';
 import { MAX_CREASE_SHARPNESS } from './mesh-subdivide.js';
 import { markEdges, ripElements, slideElements, spinGeometry } from './mesh-hard-surface.js';
+import { toSphere, shearVertices, shrinkFatten, randomizeVertices, shadeFaces, duplicateFaces, duplicateSize, repairMesh, SHEAR_AXES, MAX_RANDOMIZE_AMOUNT } from './mesh-small-edits.js';
 import { pokeFaces, dualMesh, trisToQuads, symmetrizeMesh, scaleElements, extrudeEdges } from './mesh-reshape.js';
 
 // The reshaping edits as recipe operations: validation of their fields and running them on MeshData. The geometry
 // lives in mesh-reshape.js; this file only connects it to the edit log.
 
-export const RESHAPE_OPERATIONS = Object.freeze(['poke', 'dual', 'tris_to_quads', 'symmetrize', 'scale_elements', 'extrude_edges', 'split_edges', 'delete_loose', 'flatten', 'unsubdivide', 'circularize', 'merge_verts', 'mark_edge', 'slide', 'rip', 'spin']);
+export const RESHAPE_OPERATIONS = Object.freeze(['poke', 'dual', 'tris_to_quads', 'symmetrize', 'scale_elements', 'extrude_edges', 'split_edges', 'delete_loose', 'flatten', 'unsubdivide', 'circularize', 'to_sphere', 'shear', 'shrink_fatten', 'randomize', 'shade_flat', 'shade_smooth', 'duplicate_elements', 'repair', 'merge_verts', 'mark_edge', 'slide', 'rip', 'spin']);
 
 const SYMMETRIZE_SIDES = Object.freeze(['positive', 'negative']);
 const MAX_SCALE = 1000;
@@ -58,6 +59,32 @@ export function normalizeReshapeEdit(edit, normalized, index, { finiteNumber, ve
       normalized.factor = edit.factor === undefined ? 1 : finiteNumber(edit.factor, index, 'factor', { minimum: 0, maximum: 1 });
       if (edit.regular !== undefined && typeof edit.regular !== 'boolean') throw editField(index, 'regular', edit.regular, 'true or false');
       normalized.regular = edit.regular ?? true;
+      break;
+    case 'to_sphere':
+      normalized.verts = editRuleObject(edit.verts, index, 'verts', VERTEX_RULE_HINT);
+      normalized.factor = edit.factor === undefined ? 1 : finiteNumber(edit.factor, index, 'factor', { minimum: 0, maximum: 1 });
+      break;
+    case 'shear':
+      normalized.verts = editRuleObject(edit.verts, index, 'verts', VERTEX_RULE_HINT);
+      for (const field of ['axis', 'along']) {
+        if (!SHEAR_AXES.includes(edit[field])) throw editField(index, field, edit[field], 'one of "x", "y", "z" (axis moves, along is the axis it leans with)');
+        normalized[field] = edit[field];
+      }
+      if (normalized.axis === normalized.along) throw editField(index, 'along', edit.along, 'a different axis than axis, such as axis "x" with along "y"');
+      normalized.factor = finiteNumber(edit.factor, index, 'factor', { minimum: -100, maximum: 100 });
+      break;
+    case 'shrink_fatten':
+      normalized.verts = editRuleObject(edit.verts, index, 'verts', VERTEX_RULE_HINT);
+      normalized.distance = finiteNumber(edit.distance, index, 'distance', { minimum: -MAX_SCALE, maximum: MAX_SCALE });
+      normalized.even = editBoolean(edit.even, index, 'even') ?? false;
+      break;
+    case 'randomize':
+      normalized.verts = editRuleObject(edit.verts, index, 'verts', VERTEX_RULE_HINT);
+      normalized.amount = finiteNumber(edit.amount, index, 'amount', { minimum: 0, maximum: MAX_RANDOMIZE_AMOUNT });
+      normalized.seed = edit.seed === undefined ? 0 : editInteger(edit.seed, index, 'seed', 0, 4294967295);
+      break;
+    case 'duplicate_elements':
+      normalized.offset = edit.offset === undefined ? [0, 0, 0] : vector(edit.offset, index, 'offset');
       break;
     case 'merge_verts':
       if (!Array.isArray(edit.vertices) || edit.vertices.length < 2 || edit.vertices.length > MAX_SELECTED_ELEMENTS || !edit.vertices.every(vertex => Number.isInteger(vertex) && vertex >= 0)) {
@@ -140,6 +167,12 @@ export function checkReshapeBudget(mesh, edit, limits, index) {
       throw editField(index, 'select', edit.select, `a rule that keeps the mesh within ${limits.maxFaces} faces (this edit would make ${faces}), such as { "tag": "top" }`, RangeError);
     }
   }
+  if (edit.op === 'duplicate_elements') {
+    const size = duplicateSize(mesh, selectFaces(mesh, edit.select));
+    if (mesh.faceCount + size.faces > limits.maxFaces || mesh.vertexCount + size.vertices > limits.maxVertices) {
+      throw editField(index, 'select', edit.select, `a rule that keeps the mesh within ${limits.maxVertices} vertices and ${limits.maxFaces} faces (this edit would add ${size.vertices} vertices and ${size.faces} faces), such as { "tag": "top" }`, RangeError);
+    }
+  }
   if (edit.op === 'split_edges') {
     const edges = countSelected(selectEdges(mesh, edit.edges, edgeFaces(mesh)));
     if (mesh.vertexCount + edges * 2 > limits.maxVertices) {
@@ -203,6 +236,33 @@ export function runReshapeEdit(mesh, edit, limits) {
       const outcome = flattenVertices(mesh, selectVertices(mesh, edit.verts), { normal: edit.normal, factor: edit.factor });
       return { mesh: outcome.mesh, result: { flattenedVertices: outcome.flattenedVertices } };
     }
+    case 'to_sphere': {
+      const outcome = toSphere(mesh, selectVertices(mesh, edit.verts), { factor: edit.factor });
+      return { mesh: outcome.mesh, result: { movedVertices: outcome.movedVertices } };
+    }
+    case 'shear': {
+      const outcome = shearVertices(mesh, selectVertices(mesh, edit.verts), edit);
+      return { mesh: outcome.mesh, result: { shearedVertices: outcome.shearedVertices } };
+    }
+    case 'shrink_fatten': {
+      const outcome = shrinkFatten(mesh, selectVertices(mesh, edit.verts), edit);
+      return { mesh: outcome.mesh, result: { movedVertices: outcome.movedVertices } };
+    }
+    case 'randomize': {
+      const outcome = randomizeVertices(mesh, selectVertices(mesh, edit.verts), edit);
+      return { mesh: outcome.mesh, result: { movedVertices: outcome.movedVertices } };
+    }
+    case 'shade_flat':
+    case 'shade_smooth': {
+      const outcome = shadeFaces(mesh, faceMaskOf(mesh, edit.select), { smooth: edit.op === 'shade_smooth' });
+      return { mesh: outcome.mesh, result: { shadedFaces: outcome.shadedFaces } };
+    }
+    case 'duplicate_elements': {
+      const outcome = duplicateFaces(mesh, faceMaskOf(mesh, edit.select), { offset: edit.offset, name: edit.name });
+      return { mesh: outcome.mesh, result: { duplicatedFaces: outcome.duplicatedFaces, addedVertices: outcome.addedVertices } };
+    }
+    case 'repair':
+      return repairMesh(mesh);
     case 'unsubdivide': {
       const outcome = unsubdivideMesh(mesh);
       return { mesh: outcome.mesh, result: { coarseFaces: outcome.coarseFaces, removedVertices: outcome.removedVertices } };

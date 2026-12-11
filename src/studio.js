@@ -2456,7 +2456,7 @@ export function createStudio(container, {
     isOpen: (groupId, openByDefault) => preferences.propertyGroupsOpen[groupId] ?? openByDefault,
     setOpen: (groupId, open) => setPreference('propertyGroupsOpen', { ...preferences.propertyGroupsOpen, [groupId]: open }),
   };
-  const materialPbrPanel = mountMaterialPbrPanel({ documentReference, createElement, createIcon, createVectorRow, controller, groups: propertyGroups, announce, announceError, activeMaterialIds, materialControls });
+  const materialPbrPanel = mountMaterialPbrPanel({ documentReference, createElement, createIcon, createVectorRow, controller, groups: propertyGroups, announce, announceError, activeMaterialIds, materialControls, catalog, prepareRecipe, canImport, createRenderer });
   const createLookPanel = (resolveKey, panelOptions = {}) => createPropertyPanel({ documentReference, controller, announce, builders: propertyBuilders, resolveKey, groups: propertyGroups, prepareRecipe, catalogNames: catalog.names, getLengthUnit: () => sceneLengthUnit(controller.scene.output, preferences.lengthUnit), getSettingsLengthUnit: () => preferences.lengthUnit, ...panelOptions });
   const selectedLightKey = () => (/^(point|spot|area):/u.test(controller.selectedObjectKey ?? '') ? controller.selectedObjectKey : null);
   // Only the first group of a tab starts open, so the tab opens on one screen of rows.
@@ -2479,7 +2479,7 @@ export function createStudio(container, {
   // The World tab holds the light rig and the world, Effects the film look, Render the shadows and the quality.
   const rowsBody = (...children) => createElement(documentReference, 'div', { className: 'crucible-studio-panel-body crucible-studio-panel-rows' }, ...children);
   const lookPanelBody = rowsBody(createElement(documentReference, 'div', { className: 'crucible-studio-chips crucible-studio-chips-row crucible-studio-setup-row-chips', attributes: { role: 'group', 'aria-label': 'Lighting setup' } }, ...setupButtons), lightPanel.element, worldPanel.element);
-  const coreExtras = mountStudioCoreExtras({ documentReference, createElement, createIcon, outlinerDock, nodeControls, lookPanelBody, materialControls, controller, loadAgentSceneModules, catalogNames: catalog.names, selectedNodeIds: selectedTargets, selectedLightKey, activeMaterialIds, announce, announceError });
+  const coreExtras = mountStudioCoreExtras({ documentReference, createElement, createIcon, outlinerDock, nodeControls, lookPanelBody, materialControls, controller, loadAgentSceneModules, catalogNames: catalog.names, selectedNodeIds: selectedTargets, selectedLightKey, activeMaterialIds, requestFrame, announce, announceError });
   const effectsPanelBody = rowsBody(effectsPanel.element);
   const renderPanelBody = rowsBody(outputPanel.element, qualityPanel.element, shadowPanel.element);
 
@@ -3762,12 +3762,10 @@ export function createStudio(container, {
   const readSelectedParts = createSelectedPartsReader();
   // The grid is drawn with the scene so objects hide it, but it is never part of the scene: not picked, saved or exported.
   function partsToDraw() {
-    const editedParts = meshEditor?.active ? meshEditor.partsToDraw(controller.scene.parts) : controller.scene.parts;
-    const sceneParts = shadingPartsFor(editedParts, shownShading(), seeThrough, controller.viewState);
-    if (!gridVisible || drawingTheShot()) {
-      return sceneParts;
-    }
-    return [...sceneParts, ...gridPartsKeeper.placedFor(controller.viewCamera, controller.viewportHeight)];
+    const sceneParts = shadingPartsFor(meshEditor?.active ? meshEditor.partsToDraw(controller.scene.parts) : controller.scene.parts, shownShading(), seeThrough, controller.viewState);
+    if (drawingTheShot()) return sceneParts;
+    // The plan backdrop is view state like the grid, drawn under it (studio-plan-backdrop.js).
+    return [...sceneParts, ...coreExtras.planBackdrop.parts(), ...(gridVisible ? gridPartsKeeper.placedFor(controller.viewCamera, controller.viewportHeight) : [])];
   }
 
   // F flies the camera to the framed object instead of jumping there, so the eye can follow where the view went. The
@@ -3805,7 +3803,7 @@ export function createStudio(container, {
   }
 
   function syncRendererParts(activeRenderer) {
-    const topology = `${controller.scene.topologyRevision}|${gridVisible && !drawingTheShot()}|${meshEditor?.active ? meshEditor.viewKey : ''}|${shadingPartsKey(shownShading(), seeThrough, controller.viewState)}`;
+    const topology = `${controller.scene.topologyRevision}|${gridVisible && !drawingTheShot()}|${drawingTheShot() ? 0 : coreExtras.planBackdrop.revision}|${meshEditor?.active ? meshEditor.viewKey : ''}|${shadingPartsKey(shownShading(), seeThrough, controller.viewState)}`;
     const revisionKey = `${controller.motionTime}|${controller.scene.motionTime}`;
     const parts = partsToDraw();
     const floor = floorForViewport(activeRenderer.groundPart, controller.viewCamera, gridVisible && !drawingTheShot(), shownShading() !== 'rendered');
@@ -6027,6 +6025,7 @@ export function createStudio(container, {
     controller.setInteractionSettings({ lengthUnit: sceneLengthUnit(controller.scene.output, preferences.lengthUnit) });
     if (activeNameEditor?.isStale()) cancelNameEditing();
     if (detail.kind === 'load') {
+      if (detail.label === 'Open scene') coreExtras.planBackdrop.clear();
       sceneLoadedSinceFloorFit = true;
     }
     // The object a key is holding is gone or no longer the selection: let go without touching the new scene.
@@ -6185,12 +6184,13 @@ export function createStudio(container, {
     },
     dispose() {
       shellCommandBridge.dispose();
+      coreExtras.planBackdrop.dispose();
       clearTimeout(draftTimer);
       clearTimeout(statusTimer);
       clearTimeout(statusExitTimer);
       clearTimeout(awaitedProgramTimer);
       agentPresence.dispose();
-      [agentPanel, measureTool, penTool, sculptBar, timelineDock, panelInstances['sim-rig']].forEach(panel => panel?.dispose());
+      [agentPanel, measureTool, penTool, sculptBar, timelineDock, panelInstances['sim-rig'], materialPbrPanel].forEach(panel => panel?.dispose());
       stopWatchingDockCards();
       tooltip.dispose();
       settings.dispose();
