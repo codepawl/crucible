@@ -252,7 +252,7 @@ const STUDIO_TIMELINE_ROWS_CSS = `
   font-weight: 600;
   cursor: pointer;
 }
-.crucible-studio .crucible-studio-keygroup-name { flex: 1 1 auto; min-inline-size: 0; min-block-size: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: start; cursor: pointer; overflow: hidden; text-overflow: ellipsis; }
+.crucible-studio .crucible-studio-keygroup-name { flex: 1 1 auto; min-inline-size: 0; min-block-size: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; display: block; justify-content: flex-start; text-align: start; white-space: nowrap; cursor: pointer; overflow: hidden; text-overflow: ellipsis; }
 .crucible-studio .crucible-studio-keygroup-name:focus-visible { outline: 2px solid var(--studio-accent); outline-offset: 2px; }
 .crucible-studio-keygroup-count { flex: none; font-family: var(--studio-font-mono); font-size: 12px; font-weight: 500; color: var(--studio-muted); }
 .crucible-studio .crucible-studio-keygroup-arrow {
