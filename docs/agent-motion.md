@@ -367,7 +367,7 @@ is an error that says so.
 Where a constraint reads the target's position (`copy_location`, `track_to`, `damped_track`, `locked_track`, `stretch_to`,
 `limit_distance`), `headTail` from 0 to 1 moves that point from the target's origin (the bone head, 0 and the default) toward
 its tail (1). The tail is `boneLength` metres along the target's own +y or, without `boneLength`, the mean of the origins of the
-target's child nodes, so a bone in a chain ends at its child. A target with no child and no `boneLength` is an error. `headTail`
+target's child nodes, so a bone in a chain ends at its child. A target with no child and no `boneLength` is an error. `boneLength` wins when the target has both, and it is measured in the target's own units, so a target or parent scaled by 3 puts the tail 3 times further. `headTail`
 reads the target in world space and is refused with `space: "local"`. `stretch_to` uses the same point for its rest length.
 
 ```js
