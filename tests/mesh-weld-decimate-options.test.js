@@ -135,3 +135,17 @@ test('decimate options name the value and what to pass', () => {
   assert.throws(() => applyMeshEdits(source, [{ op: 'decimate', ratio: 0.5, symmetry: 'q' }]), /symmetry.*"q"/);
   assert.throws(() => applyMeshEdits(source, [{ op: 'decimate', ratio: 0.5, group: 'bad name' }]), /group.*"bad name"/);
 });
+
+test('symmetry does not collapse a weight 0 vertex through its mirror edge', () => {
+  const protectLeft = positions => ({ keep: Array.from({ length: positions.length / 3 }, (unused, vertex) => (positions[vertex * 3] <= 0 ? 0 : 1)) });
+  const source = symmetricGrid(protectLeft);
+  const before = leftOfPlane(source);
+  const both = decimateMesh(source, { ratio: 0.3, symmetry: 'x', group: 'keep' }).mesh;
+  assert.equal(leftOfPlane(both), before);
+  assert.equal(both.vertexCount, source.vertexCount, 'the right half cannot shrink either, since each of its collapses needs its mirror');
+});
+
+test('symmetry and group are refused outside collapse mode', () => {
+  assert.throws(() => decimateMesh(symmetricGrid(), { mode: 'planar', symmetry: 'x' }), /collapse mode only, and mode was "planar"/);
+  assert.throws(() => decimateMesh(symmetricGrid(), { mode: 'unsubdivide', group: 'keep' }), /collapse mode only/);
+});

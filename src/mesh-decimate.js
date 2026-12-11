@@ -281,6 +281,7 @@ class Decimator {
     if (mirrorSecond === second || mirrorSecond === first) return null;
     const near = new Set([...this.neighbors(first), ...this.neighbors(second)]);
     if (near.has(mirrorSecond) || (mirrorFirst !== first && near.has(mirrorFirst))) return null;
+    if (this.weightedCost(mirrorFirst, mirrorSecond, 1) === Infinity) return null;
     if (!this.evaluate(mirrorFirst, mirrorSecond, partnerPoint)) return null;
     this.collapse(first, second, landing);
     this.collapse(mirrorFirst, mirrorSecond, partnerPoint);
@@ -770,6 +771,9 @@ export function decimateMesh(mesh, options = {}) {
   const mode = options.mode ?? 'collapse';
   if (!DECIMATE_MODES.includes(mode)) {
     throw new RangeError(`decimateMesh: mode was "${mode}"; pass one of ${DECIMATE_MODES.join(', ')}.`);
+  }
+  if (mode !== 'collapse' && (options.symmetry !== undefined || options.group !== undefined || options.invertGroup !== undefined)) {
+    throw new RangeError(`decimateMesh: symmetry, group and invertGroup work in collapse mode only, and mode was "${mode}"; drop them or pass mode: 'collapse'.`);
   }
   if (mode === 'planar') return decimatePlanar(mesh, options);
   if (mode === 'unsubdivide') return decimateUnsubdivide(mesh, options);

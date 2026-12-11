@@ -339,7 +339,7 @@ Normals stay those of the base mesh. Test: `tests/mesh-shape-keys.test.js`.
 | op | fields | does |
 | --- | --- | --- |
 | `join` | `geometry` (ID of a recipe geometry), `matrix` (16 numbers, column-major, from that geometry's space into this mesh's space; identity when left out) | Adds the faces of another recipe geometry as a separate shell, nothing welded; tags, uv and colours carry over, a mirroring matrix flips the faces so they still face outward. An edit of a recipe mesh only, not a stack node. The other geometry is part of the cache key, so editing it updates this mesh. |
-| `weld` | `distance` (0.001), `connected` (false) | Merges vertices closer than the distance, as Merge by Distance; faces that collapse go. With `connected: true` only vertices joined by an edge of at most that length merge, so two close vertices with no edge between them stay apart. `scene_capabilities` does not list `connected` yet. |
+| `weld` | `distance` (0.001), `connected` (false) | Merges vertices closer than the distance, as Merge by Distance; faces that collapse go. With `connected: true` only vertices joined by an edge of at most that length merge, so two close vertices with no edge between them stay apart. A chain of short edges merges into one vertex however long the chain is, and the merged vertex keeps the position of the lowest index. `scene_capabilities` does not list `connected` yet. |
 | `triangulate` | `minVertices` (4) | Cuts faces with that many corners or more into triangles; tags, uv and winding carry over. |
 | `edge_split` | `angle` (30), `sharp` (false) | Gives each smooth fan of faces its own vertex, so edges bending more than `angle` degrees, and edges shared by three faces, come apart. With `sharp: true` the edges marked sharp (see `mark_edge`) come apart too, whatever their angle, and `angle` may be left out to split only the marked edges. |
 | `smooth` | `factor` (0.5), `iterations` (1, up to 64) | Moves each vertex `factor / 2` toward the mean of its edge neighbours. |
@@ -855,6 +855,8 @@ Collapse mode also takes two options that keep part of the mesh as it is:
 
 - `group` names a vertex group whose weights scale how much each region is reduced: weight 1 reduces as usual, a smaller weight raises the cost of collapsing there, and weight 0 never collapses, so those vertices all stay. `invertGroup: true` flips the weights, as on the other modifiers. An unknown group name throws and lists the groups the mesh has.
 - `symmetry` (`x`, `y` or `z`) keeps a mirror-symmetric mesh symmetric across the plane through the origin that is normal to that axis: every collapse is paired with its mirror collapse, and vertices on the plane stay on it. A collapse that cannot be paired is skipped, so the result can stop above the `ratio`. Vertices without a mirror partner collapse alone. Triangles must mirror too, so quads that split into triangles along a diagonal that does not mirror give fewer pairs.
+
+With both options a vertex of weight 0 holds its mirror partner too, since a collapse on one side needs the same collapse on the other. `planar` and `unsubdivide` modes refuse `group`, `invertGroup` and `symmetry`.
 
 A group or a symmetry runs the JavaScript collapse, not the Rust/WASM one. Both options work as an edit and as a stack node. `scene_capabilities` does not list them yet, and the MCP tool schemas are unchanged; the open `decimate` record passes them through.
 
