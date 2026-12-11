@@ -9,6 +9,8 @@ import {
   DEFAULT_GROOM_BRUSH,
   groomRoom,
   groomStrokesOf,
+  addStrandsPerDab,
+  surfaceAreaOf,
   pickGroomCentre,
   planGroomCommit,
   thinDabs,
@@ -111,9 +113,17 @@ export function createGroomBrush({ controller, announce = () => {}, getRenderer 
     else cursor.hide();
   }
 
+  // New hair matches the density of the hair around it: the system's strands per surface area under the brush disc.
+  function addCountOf() {
+    const scalp = partNamed(controller, drag.system.surface);
+    if (!scalp?.geometry?.positions) return undefined;
+    drag.surfaceArea ??= surfaceAreaOf(scalp.geometry, scalp.matrix);
+    return addStrandsPerDab({ strandCount: drag.system.count, surfaceArea: drag.surfaceArea, radius: state.radius });
+  }
+
   function draftStrokes() {
     const matrix = surfaceMatrixOf(drag.system);
-    return matrix ? groomStrokesOf(thinDabs(drag.drag.dabs, drag.room), state, matrix, drag.system.groom?.length ?? 0) : [];
+    return matrix ? groomStrokesOf(thinDabs(drag.drag.dabs, drag.room), state, matrix, drag.system.groom?.length ?? 0, addCountOf()) : [];
   }
 
   function previewStrands() {

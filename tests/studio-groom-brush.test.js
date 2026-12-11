@@ -15,7 +15,9 @@ import {
   groomRoom,
   groomStrokesOf,
   pickGroomCentre,
+  addStrandsPerDab,
   planGroomCommit,
+  surfaceAreaOf,
   thinDabs,
 } from '../src/studio-groom-strokes.js';
 import { createStudio } from '../src/studio.js';
@@ -102,7 +104,7 @@ test('every brush kind commits strokes the scene accepts and the strands move', 
     assert.equal(dragAcross(brush, 8).ok, true, kind);
     assert.ok(groomOf(controller).every(stroke => stroke.type === kind), kind);
     assert.equal('direction' in groomOf(controller)[0], kind === 'comb' || kind === 'slide', kind);
-    if (kind === 'add') assert.ok(groomOf(controller).every((stroke, index) => stroke.count === 6 && stroke.seed === index + 1), 'add strokes carry a count and a seed that follows the stored strokes');
+    if (kind === 'add') assert.ok(groomOf(controller).every((stroke, index) => Number.isInteger(stroke.count) && stroke.count >= 1 && stroke.count <= 64 && stroke.seed === index + 1), 'add strokes carry a count and a seed that follows the stored strokes');
     const grown = createAgentScene(controller.exportRecipe()).parts.find(part => part.name === 'fur');
     const plain = createAgentScene(hairRecipe()).parts.find(part => part.name === 'fur');
     assert.notDeepEqual(Array.from(grown.geometry.positions), Array.from(plain.geometry.positions), kind);
@@ -317,4 +319,12 @@ test('an add drag previews the grown strands by swapping the hair part and puts 
   assert.ok(shown.length > 0 && shown.at(-1)[0] > original.geometry.positions.length, 'the preview part has more vertices than the plain hair');
   brush.cancel();
   assert.equal(shown.at(-1)[0], original.geometry.positions.length, 'cancel puts the plain hair part back');
+});
+
+test('an add dab grows as many strands as the hair around it, within the bounds', () => {
+  const unitSquare = { positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0]) };
+  assert.ok(Math.abs(surfaceAreaOf(unitSquare, mat4.create()) - 1) < 1e-9);
+  assert.equal(addStrandsPerDab({ strandCount: 300, surfaceArea: 1, radius: 0.1 }), 3);
+  assert.equal(addStrandsPerDab({ strandCount: 100000, surfaceArea: 1, radius: 0.5 }), 64);
+  assert.equal(addStrandsPerDab({ strandCount: 1, surfaceArea: 100, radius: 0.01 }), 1);
 });
