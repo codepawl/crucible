@@ -14,6 +14,9 @@ const MAX_MOTOR_SPEED = 1e4;
 const MAX_MOTOR_GAIN = 1e6;
 const MAX_MOTOR_FORCE = 1e8;
 const MAX_BODY_DAMPING = 1000;
+const MAX_GRAVITY_SCALE = 10;
+const MAX_COLLIDER_MARGIN = 1;
+const MAX_SUBSTEPS = 16;
 const MAX_JOINT_ANGLE = Math.fround(Math.PI);
 const LIMITS = {
   maxBodies: [256, 4096],
@@ -170,6 +173,22 @@ function bodyDamping(value, label) {
   }
 }
 
+function gravityScale(value, label) {
+  try {
+    return scalar(value ?? 1, label, -MAX_GRAVITY_SCALE, MAX_GRAVITY_SCALE);
+  } catch {
+    throw new RangeError(`${label} must be a number from -${MAX_GRAVITY_SCALE} to ${MAX_GRAVITY_SCALE}, got ${String(value)}; pass ${label}: 0 for a body gravity does not pull`);
+  }
+}
+
+function colliderMargin(value, label) {
+  try {
+    return scalar(value ?? 0, label, 0, MAX_COLLIDER_MARGIN);
+  } catch {
+    throw new RangeError(`${label} must be a number of meters from 0 to ${MAX_COLLIDER_MARGIN}, got ${String(value)}; pass ${label}: 0.01 for a thin gap between touching bodies`);
+  }
+}
+
 function axisLocks(value, label) {
   if (value === undefined) return [false, false, false];
   if (!Array.isArray(value) || value.length !== 3 || value.some(entry => typeof entry !== 'boolean')) {
@@ -318,7 +337,7 @@ function meshCollider(collider, body, limits, budget) {
 }
 
 function prepare(definition, options) {
-  fields(definition, ['bodies', 'colliders', 'joints', 'events', 'fields', 'gravity', 'ocean'], 'definition');
+  fields(definition, ['bodies', 'colliders', 'joints', 'events', 'fields', 'gravity', 'ocean', 'substeps'], 'definition');
   fields(options, ['frameCount', 'timestep', 'solverIterations', 'maxMemoryBytes', ...Object.keys(LIMITS)], 'options');
   const limits = {};
   for (const [key, [fallback, cap]] of Object.entries(LIMITS)) {
@@ -350,13 +369,13 @@ function prepare(definition, options) {
     throw new RangeError(`physics memory plan ${estimatedPeakBytes} exceeds maxMemoryBytes ${maxMemoryBytes}`);
   }
   const bodies = rawBodies.map(body => {
-    fields(body, ['name', 'type', 'translation', 'rotation', 'linearVelocity', 'angularVelocity', 'linearDamping', 'angularDamping', 'lockTranslation', 'lockRotation', 'ccd', 'float', 'enabled'], `body ${body.name}`);
+    fields(body, ['name', 'type', 'translation', 'rotation', 'linearVelocity', 'angularVelocity', 'linearDamping', 'angularDamping', 'lockTranslation', 'lockRotation', 'ccd', 'gravityScale', 'canSleep', 'float', 'enabled'], `body ${body.name}`);
     const type = body.type ?? 'dynamic';
     if (!['dynamic', 'fixed', 'kinematic'].includes(type)) {
       throw new TypeError(`body ${body.name} has unsupported type`);
     }
-    if (type !== 'dynamic' && (body.linearVelocity || body.angularVelocity || body.linearDamping !== undefined || body.angularDamping !== undefined || body.lockTranslation !== undefined || body.lockRotation !== undefined || body.ccd !== undefined)) {
-      throw new TypeError(`body ${body.name} only supports velocity, damping, axis locks, and CCD when dynamic`);
+    if (type !== 'dynamic' && (body.linearVelocity || body.angularVelocity || body.linearDamping !== undefined || body.angularDamping !== undefined || body.lockTranslation !== undefined || body.lockRotation !== undefined || body.ccd !== undefined || body.gravityScale !== undefined || body.canSleep !== undefined)) {
+      throw new TypeError(`body ${body.name} only supports velocity, damping, axis locks, CCD, gravityScale and canSleep when dynamic`);
     }
     if (body.ccd !== undefined && typeof body.ccd !== 'boolean') {
       throw new TypeError('ccd must be boolean');
@@ -366,6 +385,9 @@ function prepare(definition, options) {
     }
     if (body.float !== undefined && definition.ocean === undefined) {
       throw new TypeError(`body ${body.name} floats but the definition has no ocean; add ocean, such as { windSpeed: 5 }`);
+    }
+    if (body.canSleep !== undefined && typeof body.canSleep !== 'boolean') {
+      throw new TypeError(`canSleep must be boolean, got ${String(body.canSleep)}; pass canSleep: false to keep body ${body.name} awake`);
     }
     if (body.enabled !== undefined && typeof body.enabled !== 'boolean') {
       throw new TypeError('enabled must be boolean');
@@ -384,6 +406,8 @@ function prepare(definition, options) {
       lockTranslation: axisLocks(body.lockTranslation, 'lockTranslation'),
       lockRotation: axisLocks(body.lockRotation, 'lockRotation'),
       ccd: body.ccd ?? false,
+      gravityScale: gravityScale(body.gravityScale, 'gravityScale'),
+      canSleep: body.canSleep ?? true,
     };
   });
   const bodyIndices = new Map(bodies.map((body, index) => [body.name, index]));
@@ -395,7 +419,7 @@ function prepare(definition, options) {
   }
   const meshBudget = { triangles: 0 };
   const colliders = rawColliders.map(collider => {
-    fields(collider, ['name', 'body', 'shape', 'radius', 'halfHeight', 'halfExtents', 'points', 'vertices', 'indices', 'translation', 'rotation', 'mass', 'density', 'friction', 'restitution', 'sensor', 'groups', 'mask'], `collider ${collider.name}`);
+    fields(collider, ['name', 'body', 'shape', 'radius', 'halfHeight', 'halfExtents', 'points', 'vertices', 'indices', 'translation', 'rotation', 'mass', 'density', 'friction', 'restitution', 'sensor', 'margin', 'groups', 'mask'], `collider ${collider.name}`);
     const body = bodyIndex(collider.body);
     const mesh = meshCollider(collider, bodies[body], limits, meshBudget);
     if (collider.sensor !== undefined && typeof collider.sensor !== 'boolean') {
@@ -409,6 +433,7 @@ function prepare(definition, options) {
       friction: scalar(collider.friction ?? 0.5, 'friction', 0),
       restitution: scalar(collider.restitution ?? 0, 'restitution', 0, 1),
       sensor: collider.sensor ?? false,
+      margin: colliderMargin(collider.margin, 'margin'),
       groups: integer(collider.groups ?? MAX_GROUP_BITS, 'groups', 0, MAX_GROUP_BITS),
       mask: integer(collider.mask ?? MAX_GROUP_BITS, 'mask', 0, MAX_GROUP_BITS),
     };
@@ -663,6 +688,7 @@ function prepare(definition, options) {
     frameCount,
     timestep,
     solverIterations,
+    substeps: integer(definition.substeps ?? 1, 'substeps', 1, MAX_SUBSTEPS),
     maxContactEvents: limits.maxContactEvents,
     memoryPlan,
   };
@@ -748,7 +774,7 @@ function validateMotionBounds(bodies, events, gravity, forceFields, timestep, fr
   const gravityMagnitude = vectorLength(gravity, 'gravity') + fieldMagnitude;
   const linearSpeedBounds = bodies.map(body => {
     const initialSpeed = vectorLength(body.linearVelocity, 'linearVelocity');
-    const speedBound = initialSpeed + (body.type === 'dynamic' ? gravityMagnitude * duration : 0);
+    const speedBound = initialSpeed + (body.type === 'dynamic' ? gravityMagnitude * Math.max(1, Math.abs(body.gravityScale)) * duration : 0);
     scalar(speedBound ** 2, 'accumulated linear velocity squared norm', 0);
     return speedBound;
   });
@@ -872,6 +898,7 @@ function colliderDescriptor(rapier, collider) {
   descriptor.setFriction(collider.friction);
   descriptor.setRestitution(collider.restitution);
   descriptor.setSensor(collider.sensor);
+  if (collider.margin) descriptor.setContactSkin(collider.margin);
   descriptor.setCollisionGroups(((collider.groups << 16) | collider.mask) >>> 0);
   const forceEvents = collider.breakForceThreshold === undefined ? 0 : rapier.ActiveEvents.CONTACT_FORCE_EVENTS;
   descriptor.setActiveEvents(rapier.ActiveEvents.COLLISION_EVENTS | forceEvents);
@@ -898,7 +925,7 @@ export function createRapierWorld(rapier, preparedScene) {
   const world = new rapier.World(xyz(preparedScene.gravity));
   const colliderIndices = new Map();
   try {
-    world.timestep = preparedScene.timestep;
+    world.timestep = preparedScene.timestep / preparedScene.substeps;
     world.numSolverIterations = preparedScene.solverIterations;
     const bodies = preparedScene.bodies.map(body => {
       let descriptor;
@@ -919,6 +946,8 @@ export function createRapierWorld(rapier, preparedScene) {
         descriptor.setLinearDamping(body.linearDamping);
         descriptor.setAngularDamping(body.angularDamping);
         descriptor.setCcdEnabled(body.ccd);
+        if (body.gravityScale !== 1) descriptor.setGravityScale(body.gravityScale);
+        if (!body.canSleep) descriptor.setCanSleep(false);
         descriptor.enabledTranslations(...body.lockTranslation.map(locked => !locked));
         descriptor.enabledRotations(...body.lockRotation.map(locked => !locked));
       }
@@ -1012,7 +1041,7 @@ function breakableJointTable(preparedScene, rapierJoints) {
 function breakJointsHitHard(world, eventQueue, preparedScene, colliderIndices, breakableJoints, frame, jointBreaks) {
   const impulseByBody = new Map();
   eventQueue.drainContactForceEvents(event => {
-    const impulse = event.totalForceMagnitude() * preparedScene.timestep;
+    const impulse = event.totalForceMagnitude() * (preparedScene.timestep / preparedScene.substeps);
     for (const handle of [event.collider1(), event.collider2()]) {
       const body = preparedScene.colliders[colliderIndices.get(handle)].body;
       impulseByBody.set(body, Math.max(impulseByBody.get(body) ?? 0, impulse));
@@ -1086,19 +1115,21 @@ function bakePrepared(preparedScene) {
         }
         if (preparedScene.fields.length) applyForceFieldImpulses(preparedScene, bodies, (frame - 1) * preparedScene.timestep);
         if (preparedScene.buoyancy) applyBuoyancyImpulses(preparedScene, bodies, (frame - 1) * preparedScene.timestep);
-        world.step(eventQueue);
-        eventQueue.drainCollisionEvents((firstHandle, secondHandle, started) => {
-          if (contactEvents.length >= preparedScene.maxContactEvents) {
-            contactEventsTruncated = true;
-            return;
+        for (let substep = 0; substep < preparedScene.substeps; substep++) {
+          world.step(eventQueue);
+          eventQueue.drainCollisionEvents((firstHandle, secondHandle, started) => {
+            if (contactEvents.length >= preparedScene.maxContactEvents) {
+              contactEventsTruncated = true;
+              return;
+            }
+            const first = colliderIndices.get(firstHandle);
+            const second = colliderIndices.get(secondHandle);
+            const sensor = preparedScene.colliders[first].sensor || preparedScene.colliders[second].sensor;
+            contactEvents.push(Object.freeze({ frame, kind: sensor ? 'sensor' : 'contact', started, colliderA: first, colliderB: second }));
+          });
+          if (breakableJoints.length) {
+            breakJointsHitHard(world, eventQueue, preparedScene, colliderIndices, breakableJoints, frame, jointBreaks);
           }
-          const first = colliderIndices.get(firstHandle);
-          const second = colliderIndices.get(secondHandle);
-          const sensor = preparedScene.colliders[first].sensor || preparedScene.colliders[second].sensor;
-          contactEvents.push(Object.freeze({ frame, kind: sensor ? 'sensor' : 'contact', started, colliderA: first, colliderB: second }));
-        });
-        if (breakableJoints.length) {
-          breakJointsHitHard(world, eventQueue, preparedScene, colliderIndices, breakableJoints, frame, jointBreaks);
         }
       }
       for (let bodyIndex = 0; bodyIndex < bodies.length; bodyIndex++) {

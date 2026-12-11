@@ -1,0 +1,1 @@
+- A rigid body takes `gravityScale` and `canSleep`, a collider takes `margin`, and a physics definition takes `substeps`, in code (#3752)

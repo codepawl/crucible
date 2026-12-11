@@ -80,6 +80,25 @@ Locks work in the recorded bake and the live Rapier runtime.
 The live Jolt adapter does not build them yet and refuses them with a message; use a prismatic or revolute joint to a fixed body there.
 A lock of any other length, or with anything but booleans, fails with the value and an example.
 
+## Gravity scale, sleep, margin and substeps
+
+A body can feel more or less gravity, be kept awake, and the solver can step finer.
+These options are in code only (the `physics` definition passed to `createPhysicsScene`, `prepareLivePhysics` and `createPhysicsSystem`).
+A recipe `physics` section sent over MCP does not take them, because its tool schema lists the body fields and `scene_capabilities` does not name them.
+Leave them out and a scene bakes the same bytes as before.
+
+| Field | Meaning |
+| --- | --- |
+| `gravityScale` (body) | A number from -10 to 10, default 1, dynamic bodies only. The body feels the world `gravity` times this number: 0 floats, 2 falls twice as fast, a negative number rises. |
+| `canSleep` (body) | Boolean, default `true`, dynamic bodies only. A body at rest goes to sleep and stops costing solver time; `false` keeps it awake. A sleeping body wakes when something touches it. |
+| `margin` (collider) | Meters from 0 to 1, default 0. A contact skin: the collider stops that far from what it touches, so a ball with a 0.05 margin on the floor rests 0.05 above it. Rapier only. |
+| `substeps` (definition) | Integer from 1 to 16, default 1. Each frame is solved as that many steps of `1 / substeps` of the time, which keeps a stiff stack or a fast body steadier. A bake with `substeps: 2` matches a bake at twice the frame rate. |
+
+Gravity scale and sleep work in the recorded bake, the live Rapier runtime and the live Jolt adapter.
+The Jolt adapter refuses `margin` and a `substeps` above 1 with a message that says to use Rapier or leave them out.
+With substeps, a kinematic pose event reaches its target within the first sub-step of the frame, so a kinematic body pushes harder on that sub-step than at one step.
+A value out of range fails with the value and an example.
+
 ```js
 { name: 'cart', lockTranslation: [false, true, true], lockRotation: [true, true, true], linearDamping: 0.5 }
 ```
