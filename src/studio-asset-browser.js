@@ -211,7 +211,9 @@ export function createAssetBrowserPanel(context) {
     if (!viewport || !root || viewport === wiredViewport) return;
     wiredViewport = viewport;
     wiredRoot = root;
-    const handles = event => draggedItem && (event.target === viewport || viewport.contains?.(event.target));
+    // The drawer that holds this tab sits inside the viewport element, so a drag released over the list is not a drop on the scene.
+    const overDrawer = event => Boolean(event.target?.closest?.('.crucible-studio-editor-drawer'));
+    const handles = event => draggedItem && !overDrawer(event) && (event.target === viewport || viewport.contains?.(event.target));
     dragListeners = {
     dragover: event => {
       if (!handles(event)) return;

@@ -101,6 +101,8 @@ export const STUDIO_PROPERTY_PANELS_CSS = `/* The Properties card: a column of t
   overflow-x: hidden;
   overflow-y: auto;
   scrollbar-gutter: stable;
+  /* A control the browser scrolls into view on focus stops short of the edge, so its focus ring shows whole. */
+  scroll-padding-block: 4px;
 }
 .crucible-studio-panel-body {
   display: grid;
@@ -116,8 +118,6 @@ export const STUDIO_PROPERTY_PANELS_CSS = `/* The Properties card: a column of t
   gap: 8px;
 }
 .crucible-studio-name-row input {
-  min-block-size: 28px;
-  block-size: 28px;
   text-overflow: ellipsis;
   font-family: var(--studio-font-heading);
   font-weight: 600;
