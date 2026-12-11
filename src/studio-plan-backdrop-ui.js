@@ -1,9 +1,25 @@
 // The Plan backdrop section of Look > World: choose a picture of a floor plan, say how wide it is, and trace over it.
 import { createPlanBackdrop, decodePlanImageFile, PLAN_BACKDROP_MAXIMUM_WIDTH, PLAN_BACKDROP_MINIMUM_WIDTH } from './studio-plan-backdrop.js';
 import { createPropertyLine, createSwitchLine } from './studio-property-panel.js';
+import { registerStudioStyle } from './studio-registry.js';
 import { createCollapsibleSection } from './studio-world-extras-ui.js';
 
 const WIDTH_DECIMALS = 2;
+
+// Buttons share the width of the value rows: one full row, then two equal halves, with the 4 px gap of every row.
+registerStudioStyle(`
+.crucible-studio-plan-backdrop-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--studio-space-4);
+}
+.crucible-studio-plan-backdrop-actions > button {
+  min-width: 0;
+}
+.crucible-studio-plan-backdrop-pair {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+`);
 
 /**
  * Mounts the section into `container` and returns the backdrop with `sync`. `requestFrame` redraws the viewport. A picked
@@ -37,7 +53,8 @@ export function mountPlanBackdropPanel({ documentReference, createElement, creat
     createPropertyLine(documentReference, createElement, 'Width (m)', widthInput),
     createPropertyLine(documentReference, createElement, 'Opacity', opacityInput),
     shownSwitch.line,
-    createElement(documentReference, 'div', { className: 'crucible-studio-pbr-actions' }, chooseButton, rotateButton, removeButton),
+    createElement(documentReference, 'div', { className: 'crucible-studio-plan-backdrop-actions' }, chooseButton),
+    createElement(documentReference, 'div', { className: 'crucible-studio-plan-backdrop-actions crucible-studio-plan-backdrop-pair' }, rotateButton, removeButton),
     note,
   );
   container?.append(section.group);
