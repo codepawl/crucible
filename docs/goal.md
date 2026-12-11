@@ -24,12 +24,12 @@ Every surface follows from this:
 
 - Blender full desktop workspace and multi-editor windowing. Crucible provides a streamlined web Studio on the shared scene recipe (#2177), not a clone of every Blender editor.
 - Dedicated game-server hosting, matchmaking and competitive physics rollback. Multiplayer stays an optional room and audience sync addon (`crucible/addons/netcode`) with zero bytes in core.
-- The Video Editing sequencer, and Motion Tracking and Masking.
-- Grease Pencil.
+- Motion Tracking and Masking.
+- Growing the Studio Grease Pencil tab (a sketch pad that turns strokes into curves) or the Sequencer tab (a shot cutter) past the small form they ship in.
 - Reading `.blend` files, and compatibility with the Blender Python API. GLB is the exchange format.
 - Execution of agent-written code inside the engine. Tools stay bounded and schema-checked.
 
-Each of these has a row in `docs/parity.md` with this reason. A change of direction can reopen it.
+Each of these has a row in `docs/parity.md` with this reason, and the two tabs have `partial` rows that say what ships. A change of direction can reopen it.
 
 ## Where the work is
 
