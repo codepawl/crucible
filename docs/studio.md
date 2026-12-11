@@ -1005,7 +1005,7 @@ With no light selected, the tab shows the sun: its direction pad with the azimut
 
 The Camera tab has the view buttons on one row (Front, Right, Top, Iso and the projection switch). Under them a **Lens** group opens with the lens chips (24, 35, 50 and 85 mm). The group also holds:
 
-- focal length in millimetres and sensor width
+- focal length in millimetres and sensor width. The focal length is read against the output frame (Render, Output), so a camera shows the same millimetres in every workspace and window size.
 - field of view
 - orthographic size and an Ortho switch
 - clip start and end

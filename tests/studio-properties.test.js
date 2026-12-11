@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createAgentScene } from '../src/agent-scene.js';
 import { createStudioController } from '../src/studio.js';
+import { cameraFieldOfView } from '../src/camera.js';
 import { parseRadianceHdr } from '../src/hdri.js';
 import { registerCatalogEnvironment } from '../src/look-catalog.js';
 import { tinyHdrBytes } from './helpers/tiny-hdr.js';
@@ -15,6 +16,7 @@ import {
   choiceDisplayLabel,
   hdriChoiceLabel,
   motionPropertyOf,
+  outputAspectOf,
   parseCustomIesProfile,
   parseNodeIdList,
   propertyDisplayRange,
@@ -624,4 +626,30 @@ test('an HDRI shows its catalog name, else Custom and the first eight characters
   assert.equal(hdriChoiceLabel(id), 'Custom c18aa403');
   assert.equal(hdriChoiceLabel(id, { [id]: 'Harbour dusk' }), 'Harbour dusk');
   assert.equal(hdriChoiceLabel(id, { other: 'Harbour dusk' }), 'Custom c18aa403');
+});
+
+test('the focal length follows the output frame, so every editor layout reads the same lens (#4018)', () => {
+  const controller = makeController();
+  const focalRow = propertyFieldsFor('camera').find(field => field.id === 'focalLength');
+  const source = controller.describeSceneObject('camera').source;
+  const layoutContext = { aspect: outputAspectOf({ width: 1920, height: 1080 }) };
+  const sameOutputContext = { aspect: outputAspectOf({ width: 1920, height: 1080 }) };
+  assert.equal(focalRow.read(source, layoutContext), focalRow.read(source, sameOutputContext));
+  assert.equal(outputAspectOf(undefined), 1920 / 1080, 'no output set falls back to the default output shape');
+  assert.equal(outputAspectOf({ width: 1000, height: 500 }), 2);
+  assert.equal(outputAspectOf({ width: 100, height: 0 }), 1920 / 1080, 'a zero height falls back instead of reading infinity');
+  assert.equal(focalRow.read(source, { aspect: 0 }), focalRow.read(source, { aspect: 1920 / 1080 }), 'a zero aspect reads as the default output shape');
+  assert.equal(focalRow.read(source, { aspect: Number.NaN }), focalRow.read(source, { aspect: 1920 / 1080 }));
+});
+
+test('a typed focal length gives the same field of view in the output frame and reads back unchanged (#4018)', () => {
+  const controller = makeController();
+  const focalRow = propertyFieldsFor('camera').find(field => field.id === 'focalLength');
+  const context = { aspect: outputAspectOf({ width: 1920, height: 1080 }) };
+  controller.updateSceneCamera(focalRow.write(50, controller.describeSceneObject('camera').source, context));
+  const camera = controller.exportRecipe().camera;
+  assert.equal(focalRow.read(camera, context), 50);
+  const fovRow = propertyFieldsFor('camera').find(field => field.id === 'fov');
+  assert.equal(fovRow.read(camera, context), Math.round(cameraFieldOfView(camera, 1920 / 1080)));
+  assert.equal(fovRow.read(camera, { aspect: 0 }), fovRow.read(camera, context));
 });
