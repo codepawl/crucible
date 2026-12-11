@@ -547,7 +547,7 @@ const renderer = new CrucibleRenderer(canvas, applyLightLinks(parts, environment
 
 A part gets a bit mask in `material.lightMask`, with bits in list order. Bit 0 is the sun. Bits 1 to 16 are the point lights, 17 to 24 the spot lights and 25 to 31 the area lights. The shader skips a light whose bit is clear. Parts with different masks are different batches.
 
-Linking changes what a light adds, not what it shadows. A part that a light does not reach still blocks that light for the others, and in Blender too. The path tracer ignores linking and says so in `report.ignored`. The light bake honours it. A lamp linked to some parts bakes no light onto the others, not even as a bounce off a part it lights.
+Linking changes what a light adds, not what it shadows. A part that a light does not reach still blocks that light for the others. The path tracer ignores linking and says so in `report.ignored`. The light bake honours it. A lamp linked to some parts bakes no light onto the others, not even as a bounce off a part it lights.
 
 Recipes reach it through `affects` (a list of node IDs) on a point, spot or area light, and `environment.keyAffects` for the sun. A light without the list lights every node. Rules for the lists:
 
