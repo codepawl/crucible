@@ -20,6 +20,8 @@ import {
   wholeMeshCoverage,
 } from './studio-sculpt-assist.js';
 import { createSculptGestureControls, createSculptGestures } from './studio-sculpt-gestures.js';
+import { createStrokePanel } from './studio-sculpt-stroke-panel.js';
+import { autoMaskRule, createStrokeOptions, intersectRules, resampleSegment, ropeStep } from './studio-sculpt-stroke-options.js';
 import { createMaskOverlay } from './studio-sculpt-overlay.js';
 import { updatePartVertices } from './update-part-vertices.js';
 import './studio-modeling-extras.js';
@@ -76,7 +78,6 @@ const MAX_SCULPT_RADIUS = 5;
 const MIN_SCULPT_STRENGTH = 0.02;
 const MAX_SCULPT_STRENGTH = 1;
 const RADIUS_STEP_FACTOR = 1.15;
-const DAB_SPACING_RATIO = 0.18;
 const FALLBACK_CURSOR_PIXELS = 24;
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
 const NEEDS_A_MESH = 'Sculpt mode needs a mesh geometry or a shape of the Add menu.';
@@ -200,6 +201,7 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
   let activeFaceSet = 1;
   let hiddenMask = null;
   const symmetry = new Set();
+  const strokeOptions = createStrokeOptions();
   let cursor = null;
   let activeStroke = null;
   let writingOwnEntry = false;
@@ -333,6 +335,45 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
     if (!Number.isFinite(value)) throw new TypeError('Sculpt brush strength must be a finite number.');
     strength = roundAmount(clampNumber(value, MIN_SCULPT_STRENGTH, MAX_SCULPT_STRENGTH));
     return strength;
+  }
+
+  function brushSettings() {
+    return {
+      brush,
+      radius,
+      strength,
+      spacingPercent: strokeOptions.spacingPercent,
+      stabilisePercent: strokeOptions.stabilisePercent,
+      autoMaskConnected: strokeOptions.autoMaskConnected,
+      autoMaskFaceSet: strokeOptions.autoMaskFaceSet,
+    };
+  }
+
+  function applyBrushSettings(settings) {
+    setBrush(settings.brush);
+    setRadius(settings.radius);
+    setStrength(settings.strength);
+    strokeOptions.setSpacing(settings.spacingPercent);
+    strokeOptions.setStabilise(settings.stabilisePercent);
+    strokeOptions.setAutoMaskConnected(settings.autoMaskConnected);
+    strokeOptions.setAutoMaskFaceSet(settings.autoMaskFaceSet);
+    return brushSettings();
+  }
+
+  /** Stored settings as valid ones, or null when the brush is unknown or a number is missing. */
+  function sanitizeBrushSettings(settings) {
+    if (!settings || !SCULPT_BRUSHES.includes(settings.brush)) return null;
+    const numbers = [settings.radius, settings.strength, settings.spacingPercent, settings.stabilisePercent];
+    if (!numbers.every(Number.isFinite)) return null;
+    return {
+      brush: settings.brush,
+      radius: roundAmount(clampNumber(settings.radius, MIN_SCULPT_RADIUS, MAX_SCULPT_RADIUS)),
+      strength: roundAmount(clampNumber(settings.strength, MIN_SCULPT_STRENGTH, MAX_SCULPT_STRENGTH)),
+      spacingPercent: settings.spacingPercent,
+      stabilisePercent: settings.stabilisePercent,
+      autoMaskConnected: Boolean(settings.autoMaskConnected),
+      autoMaskFaceSet: Boolean(settings.autoMaskFaceSet),
+    };
   }
 
   function setFalloff(curve) {
@@ -767,7 +808,12 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
     const indices = wholeGeometryOfParts(state.parts).indices;
     activeStroke = {
       invert: Boolean(invert),
-      selectRule: activeSelectRule(),
+      selectRule: intersectRules(activeSelectRule(), autoMaskRule(state.mesh, hit.localPoint, {
+        connected: strokeOptions.autoMaskConnected,
+        faceSet: strokeOptions.autoMaskFaceSet,
+      })),
+      brushPoint: hit.localPoint,
+      spacingCarry: 0,
       workingMesh: state.mesh,
       originalPositions,
       originalNormals,
@@ -842,19 +888,24 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
         point[1] - activeStroke.lastPlanePoint[1],
         point[2] - activeStroke.lastPlanePoint[2],
       ];
-      if (Math.hypot(delta[0], delta[1], delta[2]) < radius * DAB_SPACING_RATIO) return false;
+      if (Math.hypot(delta[0], delta[1], delta[2]) < strokeOptions.spacingFor(radius)) return false;
       const dab = buildDab(activeStroke.lastPlanePoint, delta);
       activeStroke.lastPlanePoint = point;
       return applyDab(dab);
     }
     const hit = raycastSurface(pixelX, pixelY);
     if (!hit) return false;
-    const dx = hit.localPoint[0] - activeStroke.lastCenter[0];
-    const dy = hit.localPoint[1] - activeStroke.lastCenter[1];
-    const dz = hit.localPoint[2] - activeStroke.lastCenter[2];
-    if (Math.hypot(dx, dy, dz) < radius * DAB_SPACING_RATIO) return false;
-    activeStroke.lastCenter = hit.localPoint;
-    return applyDab(buildDab(hit.localPoint));
+    // The brush trails the pointer on a rope, then dabs fall at an even distance along the brush's path.
+    const brushPoint = ropeStep(activeStroke.brushPoint, hit.localPoint, strokeOptions.ropeLengthFor(radius));
+    const segment = resampleSegment(activeStroke.lastCenter, brushPoint, strokeOptions.spacingFor(radius), activeStroke.spacingCarry);
+    activeStroke.brushPoint = brushPoint;
+    activeStroke.lastCenter = segment.reached;
+    activeStroke.spacingCarry = segment.carry;
+    let applied = false;
+    for (const center of segment.dabs) {
+      applied = applyDab(buildDab(center)) || applied;
+    }
+    return applied;
   }
 
   function endStroke() {
@@ -921,6 +972,7 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
 
   return Object.freeze({
     gestures,
+    strokeOptions,
     setRedrawWake: callback => maskOverlay.setWake(callback),
     conversionOf,
     enter,
@@ -934,6 +986,9 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
     draw,
     setBrush,
     setFalloff,
+    brushSettings,
+    applyBrushSettings,
+    sanitizeBrushSettings,
     setRadius,
     stepRadius,
     setStrength,
@@ -981,7 +1036,7 @@ function createDomElement(documentReference, tag, properties = {}, ...children) 
 }
 
 /** Floating viewport bar shown while Interactive Sculpt Mode is active. */
-export function createSculptBar({ documentReference, sculptMode, onLeave = () => sculptMode.leave(), onUpdate = () => {} } = {}) {
+export function createSculptBar({ documentReference, sculptMode, onLeave = () => sculptMode.leave(), onUpdate = () => {}, presetStorage } = {}) {
   const brushButtons = [];
   const brushGroups = SCULPT_BRUSH_GROUPS.map(group => {
     const buttons = group.brushes.map(name => {
@@ -1198,6 +1253,7 @@ export function createSculptBar({ documentReference, sculptMode, onLeave = () =>
   sculptMode.setRedrawWake(onUpdate);
   const gestureControls = createSculptGestureControls({ documentReference, gestures: sculptMode.gestures, onUpdate });
   const assistRow = createSculptAssistSection({ documentReference, sculptMode, onUpdate });
+  const strokePanel = createStrokePanel({ documentReference, sculptMode, onUpdate, storage: presetStorage });
 
   const element = createDomElement(
     documentReference,
@@ -1215,6 +1271,7 @@ export function createSculptBar({ documentReference, sculptMode, onLeave = () =>
       createDomElement(documentReference, 'label', { className: 'crucible-studio-sculpt-field' }, createDomElement(documentReference, 'span', { textContent: 'Strength' }), strengthInput),
       createDomElement(documentReference, 'label', { className: 'crucible-studio-sculpt-field' }, createDomElement(documentReference, 'span', { textContent: 'Falloff' }), falloffSelect),
       createDomElement(documentReference, 'div', { className: 'crucible-studio-sculpt-group' }, createDomElement(documentReference, 'span', { className: 'crucible-studio-sculpt-label', textContent: 'Sym' }), ...symmetryButtons),
+      strokePanel.trigger,
       doneButton,
     ),
     createDomElement(
@@ -1234,6 +1291,7 @@ export function createSculptBar({ documentReference, sculptMode, onLeave = () =>
     ),
     gestureControls.element,
     assistRow,
+    strokePanel.popover,
   );
   element.hidden = true;
 
@@ -1255,6 +1313,7 @@ export function createSculptBar({ documentReference, sculptMode, onLeave = () =>
     dyntopoDetailInput.value = String(sculptMode.dyntopoDetail);
     faceSetIdInput.value = String(sculptMode.activeFaceSet);
     gestureControls.sync();
+    strokePanel.sync();
   }
 
   return Object.freeze({ element, sync });
