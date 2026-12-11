@@ -1,6 +1,7 @@
 // The pivot picker: what a rotation or a scale of several selected parts turns around. The maths is the library's
-// `pivotForSelection` (src/snap-targets.js), loaded on first use by a dynamic import, the same file `loadSnapTargets()` in mesh.js loads (importing mesh.js here would put all of it in the Studio bundle). The group is one more entry of
+// `pivotForSelection` (src/snap-targets.js), imported directly, so a drag never waits for a lazy load (going through mesh.js would put all of it in the Studio bundle). The group is one more entry of
 // the transform bar, like Orientation. The stored result of a drag is ordinary per-part translation, rotation and scale.
+import { pivotForSelection } from './snap-targets.js';
 import { attachBarPopover } from './studio-bar-popover.js';
 import { buildNodeWorldMatrices } from './studio-parenting.js';
 
@@ -15,11 +16,11 @@ const SHARED_MODES = Object.freeze(['bounds-center', 'median']);
 
 /**
  * The single world point a selection turns around, or null when the active part's own pivot stands (mode `active` or
- * `individual`, one root only, or the helpers not loaded yet). `roots` are `{ id, origin, bounds }` in selection order.
+ * `individual`, one root only). `roots` are `{ id, origin, bounds }` in selection order.
  */
-export function sharedPivotFor({ mode, roots, activeId, helpers }) {
-  if (!SHARED_MODES.includes(mode) || roots.length < 2 || !helpers) return null;
-  return helpers.pivotForSelection({ mode, parts: roots, activeId });
+export function sharedPivotFor({ mode, roots, activeId }) {
+  if (!SHARED_MODES.includes(mode) || roots.length < 2) return null;
+  return pivotForSelection({ mode, parts: roots, activeId });
 }
 
 function signatureOf(matrices, roots, activeId, mode) {
@@ -30,15 +31,8 @@ function signatureOf(matrices, roots, activeId, mode) {
  * What the controller asks while a drag runs: `worldPivot()` (where the handles stand) and `ownOrigins()`. During a rotate or
  * scale drag the pivot stays where the drag began, so the handles do not wander as the parts turn.
  */
-export function createPivotSource({ controller, readMode, onReady = () => {} }) {
-  let helpers = null;
-  let loading = false;
+export function createPivotSource({ controller, readMode }) {
   let cache = { signature: '', point: null };
-  const ensureHelpers = () => {
-    if (helpers || loading) return;
-    loading = true;
-    import('./snap-targets.js').then(module => { helpers = module; onReady(); }, () => { loading = false; });
-  };
   function compute(mode) {
     if (controller.selectedNodeIds.length < 2) return null;
     const recipe = controller.scene.exportRecipe();
@@ -50,7 +44,7 @@ export function createPivotSource({ controller, readMode, onReady = () => {} }) 
       const matrix = matrices.get(id);
       return { id, origin: [matrix[12], matrix[13], matrix[14]], bounds: controller.nodeBounds(id) ?? undefined };
     });
-    cache = { signature, point: sharedPivotFor({ mode, roots, activeId: controller.selectedNodeId, helpers }) };
+    cache = { signature, point: sharedPivotFor({ mode, roots, activeId: controller.selectedNodeId }) };
     return cache.point;
   }
   let held = null;
@@ -58,8 +52,6 @@ export function createPivotSource({ controller, readMode, onReady = () => {} }) 
     worldPivot() {
       const mode = readMode();
       if (!SHARED_MODES.includes(mode)) return null;
-      ensureHelpers();
-      if (!helpers) return null;
       const holding = controller.dragging && controller.tool !== 'translate';
       if (holding && held) return held;
       const point = compute(mode);
@@ -110,7 +102,7 @@ export function createPivotGroup({ createIconButton, createIcon, preferences, se
     note.textContent = 'With one part selected, it turns about its own origin.';
     panel.append(title, ...choiceButtons, note);
 
-    const source = createPivotSource({ controller, readMode, onReady: () => controller.pivotHook && sync() });
+    const source = createPivotSource({ controller, readMode });
     controller.pivotHook.source = source;
     let shown = '';
     function sync() {

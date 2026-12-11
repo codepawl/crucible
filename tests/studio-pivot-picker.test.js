@@ -2,7 +2,6 @@ import './support/load-agent-scene-modules.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createAgentScene } from '../src/agent-scene.js';
-import { loadSnapTargets } from '../src/mesh.js';
 import { createStudioController } from '../src/studio.js';
 import { normalizeStudioPreferences, STUDIO_PREFERENCE_DEFAULTS } from '../src/studio-preferences.js';
 import { createPivotGroup, createPivotSource, sharedPivotFor, TRANSFORM_PIVOT_IDS } from '../src/studio-pivot.js';
@@ -37,9 +36,6 @@ async function mount(testContext, mode, recipe = makeRecipe()) {
   controller.selectNodes(['left', 'right'], { active: 'right' });
   if (mode !== null) {
     controller.pivotHook.source = createPivotSource({ controller, readMode: () => mode });
-    controller.gizmoHandles();
-    await loadSnapTargets();
-    await Promise.resolve();
   }
   return controller;
 }
@@ -60,18 +56,23 @@ function drag(controller, tool, axis, amount) {
 const near = (actual, expected, message) => assert.ok(actual.every((value, index) => Math.abs(value - expected[index]) < 1e-3), `${message}: got ${actual}`);
 
 test('the selection centre and the average of origins are the shared pivot; the active part and each origin leave it alone', async () => {
-  const helpers = await loadSnapTargets();
   const roots = [
     { id: 'a', origin: [0, 0, 0], bounds: { min: [-1, -1, -1], max: [1, 1, 1] } },
     { id: 'b', origin: [4, 0, 0], bounds: { min: [3, -1, -1], max: [5, 1, 1] } },
     { id: 'c', origin: [5, 0, 0], bounds: { min: [4, -1, -1], max: [6, 1, 1] } },
   ];
-  near(sharedPivotFor({ mode: 'bounds-center', roots, activeId: 'c', helpers }), [2.5, 0, 0], 'middle of the box around all three');
-  near(sharedPivotFor({ mode: 'median', roots, activeId: 'c', helpers }), [3, 0, 0], 'average of the origins');
-  assert.equal(sharedPivotFor({ mode: 'active', roots, activeId: 'c', helpers }), null);
-  assert.equal(sharedPivotFor({ mode: 'individual', roots, activeId: 'c', helpers }), null);
-  assert.equal(sharedPivotFor({ mode: 'median', roots: roots.slice(0, 1), activeId: 'a', helpers }), null, 'one part keeps its own origin');
-  assert.equal(sharedPivotFor({ mode: 'median', roots, activeId: 'c', helpers: null }), null, 'before the helpers have loaded');
+  near(sharedPivotFor({ mode: 'bounds-center', roots, activeId: 'c' }), [2.5, 0, 0], 'middle of the box around all three');
+  near(sharedPivotFor({ mode: 'median', roots, activeId: 'c' }), [3, 0, 0], 'average of the origins');
+  assert.equal(sharedPivotFor({ mode: 'active', roots, activeId: 'c' }), null);
+  assert.equal(sharedPivotFor({ mode: 'individual', roots, activeId: 'c' }), null);
+  assert.equal(sharedPivotFor({ mode: 'median', roots: roots.slice(0, 1), activeId: 'a' }), null, 'one part keeps its own origin');
+});
+
+test('a rotate begun at once on a fresh pick turns about the selection centre, not the active part', async testContext => {
+  const controller = await mount(testContext, 'bounds-center');
+  drag(controller, 'rotate', 'y', 90);
+  near(worldPosition(controller, 'left'), [0, 0.5, 2], 'left orbited the centre');
+  near(worldPosition(controller, 'right'), [0, 0.5, -2], 'right orbited the centre');
 });
 
 test('the handles stand at the selection centre and a half turn swaps two parts', async testContext => {
@@ -193,10 +194,7 @@ test('a single selected part, or the Active part mode, never reads the recipe fo
   testContext.after(() => controller.dispose());
   const sourceFor = mode => createPivotSource({ controller, readMode: () => mode });
   controller.selectNodes(['left']);
-  await loadSnapTargets();
   const single = sourceFor('bounds-center');
-  single.worldPivot();
-  await new Promise(resolve => setTimeout(resolve, 20));
   reads = 0;
   single.worldPivot();
   assert.equal(reads, 0, 'one part selected');
