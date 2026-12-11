@@ -157,7 +157,7 @@ Mask operations write the mask of the vertices the edit selects; grow and shrink
 
 ## Dynamic detail: add triangles where you sculpt, remove them where they crowd
 
-A `detail` entry makes a mesh finer near a spot and, if you ask, coarser again where triangles crowd. Long edges split in two, and short edges collapse into one point, so a sphere can take fine detail on one cheek and stay light everywhere else. It is an entry in the `strokes` list, so it runs in order with the brushes, and it works in a recipe, `scene_create`, `mesh_edit` and `sculptMesh`, with no new tool.
+A `detail` entry makes a mesh finer near a spot and, if you ask, coarser again where triangles crowd. Long edges split in two, and short edges collapse into one of their two ends, so a sphere can take fine detail on one cheek and stay light everywhere else. It is an entry in the `strokes` list, so it runs in order with the brushes, and it works in a recipe, `scene_create`, `mesh_edit` and `sculptMesh`, with no new tool.
 
 ```json
 { "op": "sculpt", "strokes": [
@@ -177,14 +177,16 @@ Library code calls `dynamicDetailMesh(mesh, entry)` from `src/sculpt-detail.js`;
 What stays safe:
 
 - Collapse runs first, then up to four rounds of splits, longest edge first, ties broken by vertex numbers, so the same input gives the same bytes. Nothing split in a call is collapsed in the same call, so the two steps do not undo each other.
-- A collapse is refused (and counted in `refusedCollapses`) when both ends sit on a border, a UV seam or under a mask, when the two faces of the edge are not their only shared neighbours, when any face around would flip or shrink to nothing, or when a new edge would be longer than the split length. When one end is on a border, a seam or under a mask, the other end merges into it and the held vertex does not move.
+- A collapse merges one end of the edge into the other, and the survivor stays exactly where it was, so a curved surface is never pulled in by a midpoint. When both ends are free the one that leaves the better faces survives (ties go to the lower vertex number); a vertex on a border or under a mask always survives and the other end merges into it.
+- After every collapse each face around the survivor must keep: an area above 1e-4 of the size squared; a triangle quality (twice the area over the longest edge squared) of at least 0.1, so no edge-on sliver is left; a normal within about 66 degrees (dot above 0.4) of the input surface normal at each of its corners; and no fold against a neighbouring face sharper than about 100 degrees. The input surface normals are taken once, welded by position, and travel with the vertices (a split point blends its parents, a collapse keeps the survivor's), so many small collapses cannot add up to a drift that no single one shows.
+- A collapse is also refused (and counted in `refusedCollapses`) when both ends are held, when the two faces of the edge are not their only shared neighbours, when an edge would grow longer than the split length, or when the survivor would end with more faces than the larger of 12 and what either end had, so a pole (many faces on one point) is never made worse. The two sides of a UV seam share a position; their border vertices take no part in a collapse, neither as the one that merges nor as the one that survives, so the sides never drift apart.
 - A split never cuts a seam edge (the two sides would crack) and never moves a vertex.
 - Point, corner and edge attributes follow: a new point blends its two parents (mask, colours and UVs blend; integer values take the first parent), and face attributes such as `face_set` stay on both halves.
 - Polygon faces are cut into triangles (a fan from the first corner) when the entry changes the mesh. A mesh the entry does not touch comes back as the same object.
 
-Limits: at most 40,000 faces in the mesh and at most 4,096 splits and collapses per entry, whichever comes first (`limited` says so). Over the face cap the edit is refused with what to pass instead. `size` and `radius` must be above 0.
+Limits: at most 40,000 faces in the mesh and at most 4,096 splits and collapses per entry, whichever comes first. Over the face cap the mesh is refused with what to pass instead, like every other sculpt budget. An entry that stops at either cap throws a `RangeError` from a sculpt edit (a recipe, `mesh_edit`, `sculptMesh`) that says to pass a larger `size` or a smaller `radius`, so a half-finished mesh is never returned silently; `dynamicDetailMesh` itself returns what it did with `limited: true`. `size` and `radius` must be numbers above 0, and the error names the value as it was given (`NaN` stays `NaN`).
 
-A detail entry changes the faces, so it cannot sit in the same edit as `select`, `radial`, `hide` or `show_all`; put it in its own `sculpt` edit. `symmetry` mirrors its centre. Strokes before and after it run on the mesh as it is at that point. `tests/sculpt-detail.test.js` checks the counts by hand on small meshes and `tests/agent-sculpt-reach.test.js` sends the entry through a clean agent path.
+A detail entry changes the faces, so it cannot sit in the same edit as `select`, `radial`, `hide` or `show_all`; put it in its own `sculpt` edit. `symmetry` mirrors its centre. Strokes before and after it run on the mesh as it is at that point. `tests/sculpt-detail.test.js` checks the counts by hand on small meshes, then collapses a sphere (with and without a duplicated seam, at the poles), a torus, a cube, an open plane and a masked sphere at several sizes and holds every face against the true surface normal and a quality floor; and `tests/agent-sculpt-reach.test.js` sends the entry through a clean agent path.
 
 ## Face sets: work on one region at a time
 

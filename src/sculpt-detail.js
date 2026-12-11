@@ -1,4 +1,5 @@
 import { MeshBuilder } from './mesh-stack.js';
+import { referenceNormals, blendReference, triangleShape, judgeFace, foldsTooSharply, MAX_VALENCE } from './sculpt-detail-shape.js';
 import { normalizeSymmetry, expandSymmetryStrokes } from './sculpt-strokes.js';
 
 // Dynamic detail as an entry of a sculpt edit's `strokes` list, next to the whole-mesh filters:
@@ -6,9 +7,12 @@ import { normalizeSymmetry, expandSymmetryStrokes } from './sculpt-strokes.js';
 // Near the centre (edge midpoint within `radius`) edges longer than SPLIT_RATIO * size are split at their midpoint and, with
 // `collapse: true`, edges shorter than COLLAPSE_RATIO * size are collapsed first. Polygon faces are cut into triangles
 // (a fan from the first corner) when the entry changes the mesh; a mesh it leaves alone comes back as it was.
-// A collapse is refused when it would break the surface: a vertex on a border, a seam or under a mask never moves, the two
-// faces of the edge must be its only shared neighbours, no face may flip or shrink to nothing, and no edge may grow past the
-// split length. Point, corner, edge and face attributes follow: a new point blends the two it came from.
+// A collapse merges one end of the edge into the other and the survivor stays where it was, so the surface is not pulled
+// in. It is refused when a vertex is on a border, a seam or under a mask and would have to move, when the two faces of the
+// edge are not the only shared neighbours, when a face around the survivor would end thin, small, turned from the input
+// surface or folded against a neighbour, when it would pile faces onto a pole, or when an edge would grow past the split
+// length (rules and limits in sculpt-detail-shape.js). Seam vertices take no part in a collapse. A split point blends the
+// two it came from, and so do its attributes.
 
 export const DETAIL_FILTER = 'detail';
 export const SPLIT_RATIO = 4 / 3;
@@ -16,7 +20,6 @@ export const COLLAPSE_RATIO = 4 / 5;
 export const MAX_DETAIL_FACES = 40_000;
 export const MAX_DETAIL_OPERATIONS = 4096;
 const MAX_SPLIT_PASSES = 4;
-const MIN_AREA_RATIO = 1e-6;
 const VERTEX_KEY_SPAN = 4194304;
 const ENTRY_KEYS = Object.freeze(['filter', 'center', 'radius', 'size', 'collapse']);
 
@@ -96,6 +99,8 @@ class DetailMesh {
     this.aliveCount = 0;
     this.triangulate();
     this.seamKeys = this.findSeamKeys();
+    this.references = referenceNormals(this.points, this.tris.map(triangle => triangle.vertices));
+    this.heldVertices = this.findHeldVertices();
   }
 
   triangulate() {
@@ -164,6 +169,20 @@ class DetailMesh {
     return new Set([...counts].filter(([, count]) => count > 1).map(([pair]) => pair));
   }
 
+  /** Border vertices that share their position with another vertex: the two sides of a seam. They stay put and take no neighbour. */
+  findHeldVertices() {
+    const groups = new Map();
+    for (let vertex = 0; vertex < this.source.vertexCount; vertex++) {
+      const key = this.points[vertex].join(',');
+      groups.set(key, [...(groups.get(key) ?? []), vertex]);
+    }
+    const held = new Set();
+    for (const group of groups.values()) {
+      if (group.length > 1) group.filter(vertex => this.isBorderVertex(vertex)).forEach(vertex => held.add(vertex));
+    }
+    return held;
+  }
+
   isSeamEdge(first, second) {
     if (this.trianglesOnEdge(first, second).length !== 1) return false;
     if (first >= this.source.vertexCount || second >= this.source.vertexCount) return false;
@@ -200,6 +219,7 @@ class DetailMesh {
     this.points.push(this.points[first].map((value, axis) => (value + this.points[second][axis]) * 0.5));
     this.pointSources.push(mixSources(this.pointSources[first], this.pointSources[second]));
     this.masks.push((this.masks[first] + this.masks[second]) * 0.5);
+    this.references.push(blendReference(this.references[first], this.references[second]));
     this.aroundVertex.push(new Set());
     for (const index of [...this.trianglesOnEdge(first, second)]) this.splitTriangle(index, first, second, middle);
   }
@@ -227,21 +247,23 @@ class DetailMesh {
 
   // ---- collapse --------------------------------------------------------------------------------------------------
 
-  /** The collapse of this edge as { keep, remove, point }, or a refusal. Nothing changes. */
+  /** The collapse of this edge as { keep, remove, pair }, or null when it is refused. Nothing changes. */
   planCollapse(first, second, splitLength) {
     const pair = this.trianglesOnEdge(first, second);
     if (pair.length !== 2 || this.aliveCount <= 4) return null;
+    if (this.heldVertices.has(first) || this.heldVertices.has(second)) return null;
     const pinned = [this.isPinned(first), this.isPinned(second)];
     if (pinned[0] && pinned[1]) return null;
-    const keep = pinned[1] ? second : first;
-    const remove = keep === first ? second : first;
-    const point = pinned[0] || pinned[1] ? this.points[keep] : this.points[first].map((value, axis) => (value + this.points[second][axis]) * 0.5);
     const opposite = pair.map(index => this.tris[index].vertices.find(vertex => vertex !== first && vertex !== second));
     if (opposite[0] === opposite[1] || !this.hasOnlyShared(first, second, opposite)) return null;
-    const moved = point !== this.points[keep];
-    if (!this.keepsShape(remove, keep, point, pair, splitLength)) return null;
-    if (moved && !this.keepsShape(keep, keep, point, pair, splitLength)) return null;
-    return { keep, remove, point, moved, pair };
+    const keeps = pinned[0] ? [first] : pinned[1] ? [second] : [first, second];
+    let best = null;
+    for (const keep of keeps) {
+      const remove = keep === first ? second : first;
+      const quality = this.collapseQuality(keep, remove, pair, splitLength);
+      if (quality !== null && (best === null || quality > best.quality)) best = { keep, remove, pair, quality };
+    }
+    return best;
   }
 
   hasOnlyShared(first, second, opposite) {
@@ -252,39 +274,69 @@ class DetailMesh {
     return true;
   }
 
-  /** Every face around `vertex` (but the two on the edge) keeps its facing and some area, and no edge from `point` is over-long. */
-  keepsShape(vertex, keep, point, pair, splitLength) {
-    for (const index of this.aroundVertex[vertex]) {
-      if (pair.includes(index)) continue;
-      const { vertices } = this.tris[index];
-      const before = vertices.map(other => this.points[other]);
-      const after = vertices.map(other => (other === vertex ? point : other === keep ? point : this.points[other]));
-      const normalBefore = cross(subtract(before[1], before[0]), subtract(before[2], before[0]));
-      const normalAfter = cross(subtract(after[1], after[0]), subtract(after[2], after[0]));
-      const areaAfter = Math.hypot(...normalAfter);
-      if (dot(normalBefore, normalAfter) <= 0 || areaAfter * 0.5 <= MIN_AREA_RATIO * splitLength * splitLength) return false;
-      for (const other of vertices) {
-        if (other !== vertex && other !== keep && Math.hypot(...subtract(this.points[other], point)) > splitLength) return false;
-      }
+  /**
+   * The worst face quality around `keep` once `remove` is merged into it (it stays where it is, so the surface is not
+   * pulled off), or null when a rule of sculpt-detail-shape.js fails, an edge from `keep` grows past the split length,
+   * or `keep` would end with more faces than the cap allows.
+   */
+  collapseQuality(keep, remove, pair, splitLength) {
+    const faceCount = this.aroundVertex[keep].size + this.aroundVertex[remove].size - 4;
+    if (faceCount > Math.max(MAX_VALENCE, this.aroundVertex[keep].size, this.aroundVertex[remove].size)) return null;
+    const ring = new Map();
+    for (const index of [...this.aroundVertex[keep], ...this.aroundVertex[remove]]) {
+      if (!pair.includes(index) && !ring.has(index)) ring.set(index, this.tris[index].vertices.map(vertex => (vertex === remove ? keep : vertex)));
     }
-    return true;
+    const size = splitLength / SPLIT_RATIO;
+    const shapes = new Map();
+    let worst = Infinity;
+    for (const [index, vertices] of ring) {
+      for (const other of vertices) {
+        if (other !== keep && this.edgeLength(other, keep) > splitLength) return null;
+      }
+      const shape = triangleShape(...vertices.map(vertex => this.points[vertex]));
+      const quality = judgeFace(shape, vertices.map(vertex => this.references[vertex]), size);
+      if (quality === null) return null;
+      shapes.set(index, shape);
+      worst = Math.min(worst, quality);
+    }
+    return this.foldsAround(ring, shapes, pair) ? null : worst;
   }
 
-  collapse({ keep, remove, point, moved, pair }) {
+  /** Does any face of the merged ring fold against a neighbour past the limit? */
+  foldsAround(ring, shapes, pair) {
+    const byEdge = new Map();
+    for (const [index, vertices] of ring) {
+      for (let corner = 0; corner < 3; corner++) {
+        const key = edgeKey(vertices[corner], vertices[(corner + 1) % 3]);
+        byEdge.set(key, [...(byEdge.get(key) ?? []), index]);
+      }
+    }
+    for (const [key, indices] of byEdge) {
+      const first = Math.floor(key / VERTEX_KEY_SPAN);
+      const outside = this.trianglesOnEdge(first, key - first * VERTEX_KEY_SPAN).filter(index => !ring.has(index) && !pair.includes(index));
+      const neighbours = [...indices.map(index => shapes.get(index)), ...outside.map(index => this.shapeOf(index))];
+      for (let left = 0; left < indices.length; left++) {
+        for (let right = left + 1; right < neighbours.length; right++) {
+          if (foldsTooSharply(neighbours[left], neighbours[right])) return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  shapeOf(index) {
+    return triangleShape(...this.tris[index].vertices.map(vertex => this.points[vertex]));
+  }
+
+  collapse({ keep, remove, pair }) {
     const shared = pair.map(index => this.tris[index]);
-    const representative = moved
-      ? mixSources(shared[0].corners[shared[0].vertices.indexOf(keep)], shared[0].corners[shared[0].vertices.indexOf(remove)])
-      : shared[0].corners[shared[0].vertices.indexOf(keep)];
+    const representative = shared[0].corners[shared[0].vertices.indexOf(keep)];
     const around = [...this.aroundVertex[remove]].filter(index => !pair.includes(index));
     for (const index of pair) this.removeTriangle(index);
     const rebuilt = around.map(index => this.tris[index]);
     for (const index of around) this.removeTriangle(index);
     for (const triangle of rebuilt) {
       this.addTriangle({ ...triangle, vertices: triangle.vertices.map(vertex => (vertex === remove ? keep : vertex)) });
-    }
-    if (moved) {
-      this.points[keep] = [...point];
-      this.pointSources[keep] = mixSources(this.pointSources[keep], this.pointSources[remove]);
     }
     for (const index of this.aroundVertex[keep]) {
       const triangle = this.tris[index];
@@ -350,7 +402,6 @@ function collapsePass(working, entry, budget, tally) {
     working.collapse(plan);
     tally.collapsedEdges++;
     tally.operations++;
-    if (plan.moved) tally.movedPoints++;
   }
 }
 
@@ -389,19 +440,20 @@ function checkMeshBounds(mesh) {
 }
 
 function reportAsTypeError(field, value, expected) {
-  return new TypeError(`Sculpt detail ${field} must be ${expected}; got ${JSON.stringify(value)?.slice(0, 40)}.`);
+  const shown = typeof value === 'number' ? String(value) : JSON.stringify(value)?.slice(0, 40);
+  return new TypeError(`Sculpt detail ${field} must be ${expected}; got ${shown}.`);
 }
 
 /**
  * Split long edges and, with `collapse`, collapse short ones near `center` within `radius`.
- * Returns { mesh, splitEdges, collapsedEdges, refusedCollapses, movedPoints, limited }; `limited` is true when the
+ * Returns { mesh, splitEdges, collapsedEdges, refusedCollapses, limited }; `limited` is true when the
  * face or operation cap stopped the work early.
  */
 export function dynamicDetailMesh(mesh, entries) {
   checkMeshBounds(mesh);
   const prepared = (Array.isArray(entries) ? entries : [entries]).map(entry => normalizeDetailEntry(entry, reportAsTypeError));
   const working = new DetailMesh(mesh);
-  const tally = { splitEdges: 0, collapsedEdges: 0, refusedCollapses: 0, movedPoints: 0, operations: 0, limited: false };
+  const tally = { splitEdges: 0, collapsedEdges: 0, refusedCollapses: 0, operations: 0, limited: false };
   for (const entry of prepared) {
     tally.operations = 0;
     runEntry(working, entry, tally);
@@ -415,6 +467,10 @@ export function dynamicDetailMesh(mesh, entries) {
 function selectsPartOfMesh(select) {
   if (!select) return false;
   return !(select.all === true && Object.keys(select).length === 1);
+}
+
+function limitError(outcome) {
+  return new RangeError(`Dynamic detail stopped after ${outcome.splitEdges} splits and ${outcome.collapsedEdges} collapses at the limit of ${MAX_DETAIL_OPERATIONS} operations per entry or ${MAX_DETAIL_FACES} faces; pass a larger size or a smaller radius.`);
 }
 
 /** A sculpt edit with detail entries: the brush strokes between them run as separate sculpt edits on the mesh as it then is. */
@@ -444,7 +500,7 @@ export function sculptWithDetail(mesh, edit, sculptSegment) {
     const mirrored = expandSymmetryStrokes([normalizeDetailEntry(entry, reportAsTypeError)], symmetry);
     const outcome = dynamicDetailMesh(current, mirrored);
     current = outcome.mesh;
-    movedVertices += outcome.movedPoints;
+    if (outcome.limited) throw limitError(outcome);
   }
   flush();
   return { mesh: current, movedVertices };
