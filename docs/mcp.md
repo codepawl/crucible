@@ -459,7 +459,7 @@ The tools expose no arbitrary JavaScript execution, remote URLs or arbitrary cal
 Release `0.8.0` supports [imported source-node tracks](agent-character-motion.md) through the bounded motion recipe.
 Facial morph track authoring and rig creation remain unsupported.
 Render jobs use a configured private store and fixed output filenames.
-`scene_export_glb` writes only to `exports/` inside that store, under a UUID name the server picks, or a bare `fileName` of letters, digits, `-`, `_` and `.` (at most 64 characters, no separator, `..` or leading dot), with mode 0600; it keeps the newest eight files and caps each at 32 MiB.
+`scene_export_glb` writes only to `exports/` inside that store, under a UUID name the server picks, or a bare `fileName` {since 0.28.0} of letters, digits, `-`, `_` and `.` (at most 64 characters, no separator, `..` or leading dot), with mode 0600; it keeps the newest eight files and caps each at 32 MiB.
 
 See [render jobs](agent-render-jobs.md) for the snapshot workflow and storage limits.
 Embedded texture decoding uses private browser blob URLs. Remote asset requests remain blocked.
