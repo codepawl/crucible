@@ -1,0 +1,3 @@
+- scene:agent-scene: the path reader for curve nodes (about 1.3 KB gzip) is what lets three features follow a drawn curve by id, and the modifier needs it at mesh build time inside the core bundle
+- scene:agent-scene+lazy: same module, counted again in the lazy total
+- goal:agent-scene: the curve reader is needed by the core mesh build; the maintainer may prefer moving it behind a lazy module in a follow-up
