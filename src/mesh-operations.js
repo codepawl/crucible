@@ -27,7 +27,7 @@ export const MODIFIER_OPERATIONS = /* @__PURE__ */ Object.freeze({
   wireframe: operation(['thickness', 'offset', 'evenOffset', 'replace', 'boundary', 'creaseWeight', 'group', 'groupFactor']),
   skin: operation(['radius', 'mode', 'branchSmoothing']),
   lattice: operation(['divisions', 'moves', 'interpolation', 'group']),
-  curve: operation(['path', 'axis']),
+  curve: operation(['path', 'curveId', 'axis']),
   hook: operation(['center', 'radius', 'translation', 'rotation', 'scale', 'strength', 'falloff', 'group']),
   smooth_laplacian: operation(['factor', 'iterations', 'preserveVolume', 'pinBoundary', 'group']),
   warp: operation(['from', 'to', 'radius', 'curve', 'twist']),

@@ -1,4 +1,5 @@
 import { mat3, mat4, quat, vec3 } from 'gl-matrix';
+import { checkOnePathSource } from './curve-by-id.js';
 import { compileMotionExpression } from './motion-expression.js';
 import { createPropertyReader, propertyKinds } from './motion-properties.js';
 import { bounded, denseArray, knownKeys, valueFrom } from './motion-validation.js';
@@ -52,7 +53,7 @@ const CONSTRAINT_FIELDS = {
   maintain_volume: ['freeAxis', 'volume', 'space'],
   damped_track: ['target', 'trackAxis'],
   pivot: ['target', 'offset'],
-  follow_path: ['points', 'closed', 'followCurve', 'forwardAxis', 'upAxis', 'offset', 'duration'],
+  follow_path: ['points', 'curveId', 'closed', 'followCurve', 'forwardAxis', 'upAxis', 'offset', 'duration'],
   clamp_to: ['points', 'mainAxis', 'cyclic'],
   shrinkwrap: ['target', 'mode', 'projectAxis', 'distance'],
   armature: ['targets'],
@@ -230,10 +231,13 @@ function normalizeExtraConstraint(input, result, label, visibleIds) {
       result.offset = input.offset === undefined ? [0, 0, 0] : valueFrom(input.offset, 3, `${label} offset`);
       break;
     case 'follow_path':
-      result.points = curvePathPoints(input.points, label);
+      checkOnePathSource({ curveId: input.curveId, inline: input.points, inlineName: 'points', label });
+      if (input.curveId !== undefined && input.closed !== undefined) throw new RangeError(`${label} closed comes from the curve when curveId is given; leave closed out.`);
+      if (input.curveId === undefined) result.points = curvePathPoints(input.points, label);
+      else result.curveId = input.curveId;
       if (input.closed !== undefined && typeof input.closed !== 'boolean') throw new TypeError(`${label} closed must be a boolean.`);
       if (input.followCurve !== undefined && typeof input.followCurve !== 'boolean') throw new TypeError(`${label} followCurve must be a boolean.`);
-      result.closed = input.closed ?? false;
+      if (input.curveId === undefined) result.closed = input.closed ?? false;
       result.followCurve = input.followCurve ?? false;
       result.forwardAxis = oneOf(input.forwardAxis, SIGNED_AXES, '-z', `${label} forwardAxis`);
       result.upAxis = oneOf(input.upAxis, AXES, 'y', `${label} upAxis`);

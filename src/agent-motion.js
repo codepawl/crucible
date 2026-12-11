@@ -4,6 +4,7 @@ import { invalidField, withFieldPrefix } from './field-error.js';
 import { createCameraPath } from './camera-path.js';
 import { CAMERA_LENS_FIELDS } from './camera.js';
 import { createSkeletonPose } from './skeleton-pose.js';
+import { checkOnePathSource, resolveMotionCurves } from './curve-by-id.js';
 import { createNodeConstraintEvaluator, normalizeConstraints, normalizeDrivers } from './node-constraints.js';
 import { normalizeProperties, propertyKinds } from './motion-properties.js';
 import { IK_SOLVER_TYPE_NAMES } from './motion-ik-solver-types.js';
@@ -450,12 +451,13 @@ function normalizeIkSolver(input, position, nodes, visibleNodes, duration) {
     return solver;
   }
   if (input?.type === 'spline' || input?.type === 'spline_ik') {
-    knownKeys(input, ['type', 'chain', 'root', 'end', 'curve', 'stretch', 'weight'], label);
+    knownKeys(input, ['type', 'chain', 'root', 'end', 'curve', 'curveId', 'stretch', 'weight'], label);
     const spec = normalizeIkChainSpec(input, nodes, label);
+    checkOnePathSource({ curveId: input.curveId, inline: input.curve, inlineName: 'curve', label });
     const solver = {
       type: 'spline',
       ...spec,
-      curve: normalizeIkCurve(input.curve, visibleNodes, `${label}.curve`),
+      ...(input.curveId === undefined ? { curve: normalizeIkCurve(input.curve, visibleNodes, `${label}.curve`) } : { curveId: input.curveId }),
       weight: ikWeight(input.weight, duration, `${label}.weight`),
     };
     if (input.stretch !== undefined) {
@@ -954,7 +956,7 @@ function sweepTrackValues(sampler, bindings, cameraPath, stagedCamera, duration)
 }
 
 export function compileAgentMotion(input, recipe, { normalized = false, geometries = null } = {}) {
-  const motion = normalized ? input : normalizeAgentMotion(input, recipe);
+  const motion = resolveMotionCurves(normalized ? input : normalizeAgentMotion(input, recipe), recipe);
   if (motion === null) {
     return null;
   }

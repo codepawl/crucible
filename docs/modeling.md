@@ -104,6 +104,10 @@ in `splines`, never both. A spline is `{ points | shape, closed, kind, weights, 
   The growth runs over the spline's own trim range (a trim in factors). `value` is the growth with no track. More steps follow
   a curved path more closely; between steps the tube blends the two neighbours.
 
+### Curves as paths
+
+A drawn curve can drive three features by its node ID, with the field `curveId` in place of a list of points: the `curve` mesh modifier (`{ op: 'curve', curveId, axis }`), a `follow_path` constraint and a `spline` IK solver (see [agent-motion](agent-motion.md)). The path is the curve's points (not its handles) carried through the curve node's transform and its parents', so moving or editing the curve changes what follows it on the next build. The curve modifier maps the path into the space of the node that draws the mesh. A closed curve returns to its first point. An unknown ID, a node that draws no curve, a curve with several splines and `curveId` together with the point list are errors that say what to pass. A curve holds at most 64 points to be used this way.
+
 ### Mesh edges to curve
 
 `meshEdgesToSplines(mesh, selection)` from `src/mesh.js` turns selected edges of a `MeshData` into poly splines that
