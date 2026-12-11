@@ -318,7 +318,8 @@ test('the controls say what they do: Auto-key has an icon and text, Add key wait
   assert.match(autoKey.title, /Auto-key/);
   assert.ok(['true', 'false'].includes(autoKey.getAttribute('aria-pressed')));
   for (const label of ['Jump to start (Home)', 'Previous key', 'Next key', 'Jump to end (End)', 'Loop playback']) {
-    assert.equal(byLabel(root, label).title, label);
+    assert.equal(byLabel(root, label).getAttribute('aria-label'), label);
+    assert.equal(byLabel(root, label).title ?? '', '', 'icon buttons leave the title to the Studio tooltip');
   }
   const addKey = root.querySelector('.crucible-studio-timeline-addkey');
   assert.equal(addKey.disabled, false);

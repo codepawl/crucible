@@ -198,7 +198,6 @@ export function createTimelineDock({
 
   function describeButton(button, label) {
     button.setAttribute('aria-label', label);
-    button.title = label;
   }
 
   // Transport
@@ -224,9 +223,6 @@ export function createTimelineDock({
   describeButton(jumpEndButton, 'Jump to end (End)');
   describeButton(panel.loopButton, 'Loop playback');
   panel.loopButton.className = `${panel.loopButton.className ?? ''} crucible-studio-timeline-switch crucible-studio-timeline-loop`.trim();
-  if (!playButton.title) {
-    playButton.title = playButton.getAttribute('aria-label') ?? 'Play';
-  }
   autoKeyButton.className = `${autoKeyButton.className ?? ''} crucible-studio-timeline-switch crucible-studio-timeline-autokey`.trim();
   autoKeyButton.append(createElement(documentReference, 'span', { className: 'crucible-studio-timeline-switch-label', textContent: 'Auto-key' }));
   autoKeyButton.setAttribute('aria-label', 'Auto-key');
