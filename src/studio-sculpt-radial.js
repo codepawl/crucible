@@ -7,6 +7,7 @@ import { MAX_RADIAL_COUNT, RADIAL_AXES } from './sculpt-radial.js';
 export const MIN_RADIAL_COUNT = 2;
 export const DEFAULT_RADIAL_COUNT = 8;
 export const RADIAL_OFF = 'off';
+export const DYNTOPO_SKIPPED_NOTICE = 'Dynamic detail is off while Radial is on.';
 
 /** A count as a whole number from 2 to 64; throws for anything that is not a finite number. */
 export function clampRadialCount(value) {
@@ -17,6 +18,7 @@ export function clampRadialCount(value) {
 export function createRadialState() {
   let axis = RADIAL_OFF;
   let count = DEFAULT_RADIAL_COUNT;
+  let dyntopoNoticeGiven = false;
   return {
     get axis() { return axis; },
     get count() { return count; },
@@ -25,6 +27,7 @@ export function createRadialState() {
         throw new RangeError(`Radial axis must be off, x, y, or z, not "${String(value)}".`);
       }
       axis = value;
+      dyntopoNoticeGiven = false;
       return axis;
     },
     setCount(value) {
@@ -34,6 +37,12 @@ export function createRadialState() {
     /** The `radial` option for `sculptMesh` and the stored edit, or undefined while off. */
     get radial() {
       return axis === RADIAL_OFF ? undefined : { axis, count };
+    },
+    /** The text to announce once per radial setting when dynamic detail is on but skipped, else null. */
+    dyntopoNotice(dyntopoEnabled) {
+      if (!dyntopoEnabled || axis === RADIAL_OFF || dyntopoNoticeGiven) return null;
+      dyntopoNoticeGiven = true;
+      return DYNTOPO_SKIPPED_NOTICE;
     },
     /** What a brush preset stores. */
     settings() {

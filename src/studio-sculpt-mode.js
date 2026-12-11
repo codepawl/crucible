@@ -962,6 +962,8 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
     if (symmetryAxes.length > 0) edit.symmetry = symmetryAxes;
     if (radialState.radial) edit.radial = radialState.radial;
     const edits = [];
+    const radialNotice = radialState.dyntopoNotice(dyntopoEnabled);
+    if (radialNotice) announce(radialNotice);
     if (dyntopoEnabled && !radialState.radial && state.editCount + 1 < MAX_LOG_ENTRIES) {
       const edges = dyntopoRefineEdges(state.mesh, commitStrokes, symmetryAxes, dyntopoDetail);
       if (edges.length > 0) edits.push({ op: 'subdivide_edges', edges: { edges }, cuts: 1 });

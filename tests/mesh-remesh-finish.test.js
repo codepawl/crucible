@@ -30,9 +30,9 @@ test('adaptivity grows monotonically with its value and is deterministic', () =>
   const source = cube();
   const counts = [0, 0.5, 1].map(adaptivity => remeshWithFinish(source, { mode: 'sharp', resolution: 16, adaptivity }).mesh.faceCount);
   assert.ok(counts[1] <= counts[0] && counts[2] <= counts[1], counts.join(', '));
-  assert.ok(counts[2] < counts[0]);
-  const sphereCounts = [0, 1].map(adaptivity => remeshWithFinish(bumpySphere(), { resolution: 20, adaptivity }).mesh.faceCount);
-  assert.ok(sphereCounts[1] <= sphereCounts[0], sphereCounts.join(', '));
+  assert.ok(counts[1] < counts[0] && counts[2] < counts[0], `adaptivity does nothing on a box: ${counts.join(', ')}`);
+  const sphereCounts = [0, 0.5, 1].map(adaptivity => remeshWithFinish(bumpySphere(), { resolution: 16, adaptivity }).mesh.faceCount);
+  assert.ok(sphereCounts[1] <= sphereCounts[0] && sphereCounts[2] <= sphereCounts[1], sphereCounts.join(', '));
   const again = remeshWithFinish(source, { mode: 'sharp', resolution: 16, adaptivity: 1 });
   const first = remeshWithFinish(source, { mode: 'sharp', resolution: 16, adaptivity: 1 });
   assert.deepEqual(Array.from(again.mesh.positions), Array.from(first.mesh.positions));

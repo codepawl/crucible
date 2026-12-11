@@ -76,6 +76,28 @@ test('a stroke with radial on is stored with the radial setting and previews rep
   assert.ok(moved(repeated.previews, base) > moved(plain.previews, base) * 3, 'eight copies move many more vertices than one');
 });
 
+test('the live preview uses the count: four copies move fewer vertices than eight', () => {
+  const movedWith = count => {
+    const { sculptMode, controller, previews } = mountSculpt();
+    sculptMode.setBrush('inflate');
+    sculptMode.radial.setAxis('y');
+    sculptMode.radial.setCount(count);
+    moveInArc(sculptMode, controller, 3);
+    const before = previews[0];
+    return previews.at(-1).filter((value, index) => Math.abs(value - before[index]) > 1e-6).length;
+  };
+  assert.ok(movedWith(4) < movedWith(8));
+});
+
+test('dynamic detail skipped under Radial is announced once', () => {
+  const state = createRadialState();
+  assert.equal(state.dyntopoNotice(true), null);
+  state.setAxis('x');
+  assert.equal(state.dyntopoNotice(false), null);
+  assert.match(state.dyntopoNotice(true), /Dynamic detail is off while Radial is on/);
+  assert.equal(state.dyntopoNotice(true), null);
+});
+
 test('a long drag commits in segments and every segment keeps the radial setting', () => {
   const { controller, sculptMode } = mountSculpt();
   sculptMode.setBrush('draw');

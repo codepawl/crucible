@@ -11,8 +11,11 @@ import { requireFiniteInRange } from './modeling-limits.js';
 
 export const MAX_REMESH_RELAX_ITERATIONS = 8;
 export const MAX_REMESH_ADAPTIVITY = 1;
+// The fields `remesh` takes beyond the core list in mesh-operations.js, so the core bundle does not carry their names.
+export const REMESH_FINISH_FIELDS = Object.freeze(['relaxIterations', 'adaptivity', 'preserveVolume']);
 // Adaptivity 1 merges neighbouring faces whose normals differ by up to this many degrees.
 export const ADAPTIVITY_MAX_ANGLE_DEGREES = 15;
+const ADAPTIVITY_LADDER_STEP_DEGREES = 1.5;
 
 function checkFinishOptions(options) {
   const { relaxIterations = 0, adaptivity = 0, preserveVolume = false, mode = 'voxel' } = options;
@@ -32,6 +35,18 @@ function relaxOntoSource(quads, source, iterations) {
     positions = projectOnto(relaxTangentially(quads, positions, neighbours));
   }
   return createMeshData({ positions, faceOffsets: quads.faceOffsets, cornerVertices: quads.cornerVertices });
+}
+
+// A merge at one angle can be refused for a region (its outline is not a simple polygon) while a smaller angle merges it, so
+// the angles are tried on a fixed ladder up to the limit and the result with the fewest faces wins. A higher limit tries a
+// superset of the angles, so the face count never goes up with adaptivity.
+function mergeFlatFaces(mesh, limitDegrees) {
+  let best = mesh;
+  for (let angle = ADAPTIVITY_LADDER_STEP_DEGREES; angle <= limitDegrees + 1e-9; angle += ADAPTIVITY_LADDER_STEP_DEGREES) {
+    const merged = decimateMesh(mesh, { mode: 'planar', angleLimit: angle }).mesh;
+    if (merged.faceCount < best.faceCount) best = merged;
+  }
+  return best;
 }
 
 function scaleToVolume(mesh, targetVolume) {
@@ -63,7 +78,7 @@ export function remeshWithFinish(mesh, options) {
   let result = outcome.mesh;
   if (relaxIterations > 0) result = relaxOntoSource(result, mesh, relaxIterations);
   if (adaptivity > 0) {
-    result = decimateMesh(result, { mode: 'planar', angleLimit: adaptivity * ADAPTIVITY_MAX_ANGLE_DEGREES }).mesh;
+    result = mergeFlatFaces(result, adaptivity * ADAPTIVITY_MAX_ANGLE_DEGREES);
   }
   if (preserveVolume) result = scaleToVolume(result, signedVolume(mesh));
   return { ...outcome, mesh: result };

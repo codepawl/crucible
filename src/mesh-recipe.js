@@ -61,7 +61,7 @@ import { isSculptFilterEntry, requireSculptFilters } from './sculpt-filter-hooks
 import './mesh-advanced-deform.js';
 import { assertSlotsKept } from './mesh-material-slots.js';
 import { remeshGridSize, REMESH_MODES, MAX_REMESH_RESOLUTION } from './mesh-remesh.js';
-import { remeshWithFinish, MAX_REMESH_RELAX_ITERATIONS } from './mesh-remesh-finish.js';
+import { remeshWithFinish, MAX_REMESH_RELAX_ITERATIONS, REMESH_FINISH_FIELDS } from './mesh-remesh-finish.js';
 import { retopoMesh } from './mesh-retopo.js';
 import { RETOPO_MODES, MIN_RETOPO_FACES, MAX_RETOPO_FACES, MAX_RETOPO_RELAX_ITERATIONS } from './mesh-operations.js';
 import {
@@ -252,6 +252,7 @@ function normalizeTransformSelection(edit, normalized, index) {
 
 // The fields an op takes: its listed fields, plus the vertex and edge selections a move takes instead of a face rule.
 function editFields(op, definition) {
+  if (op === 'remesh') return [...definition.fields, ...REMESH_FINISH_FIELDS];
   return ELEMENT_MOVE_OPERATIONS.includes(op) ? [...definition.fields, ...ELEMENT_SELECTION_FIELDS] : definition.fields;
 }
 
