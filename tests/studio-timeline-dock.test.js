@@ -154,8 +154,8 @@ test('pressing on the ruler scrubs time to the nearest frame', async testContext
   assert.equal(controller.motionTime, 0, 'moving after release does not scrub');
 });
 
-test('the dock height clamps between 160 px and 60 percent of the window and is remembered', async testContext => {
-  assert.equal(clampDockHeight(40, 900), 160);
+test('the dock height clamps between 184 px and 60 percent of the window and is remembered', async testContext => {
+  assert.equal(clampDockHeight(40, 900), 184);
   assert.equal(clampDockHeight(2000, 900), 540);
   assert.equal(clampDockHeight(300, 900), 300);
   const { root } = mountDockStudio(testContext);
@@ -166,10 +166,10 @@ test('the dock height clamps between 160 px and 60 percent of the window and is 
   assert.equal(after, before + 24);
 });
 
-test('the dock height leaves the viewport room for the tool rail, or 320 px, and never drops below 160 px', () => {
+test('the dock height leaves the viewport room for the tool rail, or 320 px, and never drops below 184 px', () => {
   assert.equal(clampDockHeight(2000, 900, 60 + 350 + 24), 466, 'a 350 px rail under a 60 px top leaves 424 px for the viewport');
   assert.equal(clampDockHeight(2000, 900, 60 + 320 + 24), 496);
-  assert.equal(clampDockHeight(2000, 600, 700), 120, 'a window too short for the rail keeps 120 px');
+  assert.equal(clampDockHeight(2000, 600, 700), 184, 'a window too short for the rail keeps 184 px (the transport row, key editor, ruler and two lane rows)');
   assert.equal(clampDockHeight(300, 900, 400), 300, 'a dock that already fits is left alone');
 });
 
@@ -354,8 +354,8 @@ test('a tall tool rail lowers the largest dock so the viewport keeps the whole r
   const largest = clampDockHeight(2000, 900, reserve);
   assert.equal(largest, 900 - reserve);
   assert.ok(900 - largest - 8 * 2 >= railTop + railHeight, 'the viewport bottom is at or below the rail bottom');
-  assert.equal(clampDockHeight(2000, 768, reserve), 768 - reserve, 'a short window lowers the dock under 160 px so the rail is whole, and the lanes scroll');
-  assert.equal(clampDockHeight(2000, 500, reserve), 120, 'never below 120 px');
+  assert.equal(clampDockHeight(2000, 768, reserve), Math.max(184, 768 - reserve), 'a short window lowers the dock to its smallest, 184 px, and the rail scrolls');
+  assert.equal(clampDockHeight(2000, 500, reserve), 184, 'never below 184 px');
 });
 
 test('the key editor labels every field and a playhead out of view has a 24 px button that pans to it', async testContext => {

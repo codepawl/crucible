@@ -220,10 +220,16 @@ export const STUDIO_TRANSFORM_BAR_CSS = `
   gap: 2px;
 }
 .crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-transform-bar { inset-block-start: var(--studio-edge); }
-@media (max-width: 1120px) {
+@media (max-width: 1320px) {
   .crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-transform-bar {
     inset-inline: calc(var(--studio-edge) * 2 + 44px) auto;
     margin-inline: 0;
+  }
+}
+/* Where the bar and the shading switcher no longer fit side by side the switcher drops below the bar, one gap under it. */
+@media (max-width: 1120px) {
+  .crucible-studio.crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-shading {
+    inset-block-start: calc(var(--studio-edge) + var(--studio-transform-bar-height, 42px) + var(--studio-space-8));
   }
 }
 .crucible-studio[data-workspace="export"] .crucible-studio-transform-bar { display: none; }

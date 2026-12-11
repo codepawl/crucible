@@ -1,13 +1,17 @@
 // The Animate timeline as a dock along the bottom of the window: transport and settings on top, a ruler that scrubs
 // time from anywhere on it, and one lane per keyed channel on the same time scale. The viewport shrinks to make room.
 import './studio-timeline-dock-styles.js';
-import { keyMarkerOffset, keyTimeFromPointer, snapTimeToFrame } from './studio-timeline-keys.js';
+import { SCRUB_THUMB_WIDTH, keyMarkerOffset, keyTimeFromPointer, snapTimeToFrame } from './studio-timeline-keys.js';
 
 const HEIGHT_STORAGE_KEY = 'crucible.studio.timelineDockHeight';
 const DEFAULT_HEIGHT = 260;
-const MIN_HEIGHT = 160;
-/** In a short window the rail wins over the usual smallest dock, and the lanes scroll. */
-const MIN_RAIL_BOUND_HEIGHT = 120;
+/** The smallest dock: the transport row, the key editor, the ruler and two whole lane rows, each 8 px inside the dock. */
+const MIN_HEIGHT = 184;
+/** In a short window the rail scrolls instead of taking the dock below its smallest size. */
+const MIN_RAIL_BOUND_HEIGHT = MIN_HEIGHT;
+const LANE_ROW_HEIGHT = 28;
+const MIN_LANE_ROWS = 2;
+const MAX_DRAWER_WINDOW_FRACTION = 0.75;
 const MAX_WINDOW_FRACTION = 0.6;
 const KEYBOARD_HEIGHT_STEP = 24;
 const MIN_VIEWPORT_HEIGHT = 320;
@@ -53,7 +57,7 @@ export function scrollLeftAfterZoom({ time, duration, pointerOffset, canvasWidth
 }
 
 /** The pixel x of a time inside a canvas: the same mapping as keyMarkerOffset, so a key lies under its tick. */
-export function keyMarkerOffsetPixels(time, duration, canvasWidth, thumbWidth = 14) {
+export function keyMarkerOffsetPixels(time, duration, canvasWidth, thumbWidth = SCRUB_THUMB_WIDTH) {
   const fraction = duration > 0 ? Math.min(1, Math.max(0, time / duration)) : 0;
   return thumbWidth / 2 + (canvasWidth - thumbWidth) * fraction;
 }
@@ -69,7 +73,7 @@ export function neighbourKeyTime(times, time, direction, tolerance = 0.005) {
 
 /** The ruler ticks for the visible scale: major ticks with labels, minor ticks and, when frames are wide enough, frame ticks. */
 export function planRulerTicks({ duration, canvasWidth, fps }) {
-  const pixelsPerSecond = duration > 0 ? (canvasWidth - 14) / duration : 0;
+  const pixelsPerSecond = duration > 0 ? (canvasWidth - SCRUB_THUMB_WIDTH) / duration : 0;
   let majorStep = TICK_STEPS.find(step => step * pixelsPerSecond >= MIN_LABEL_SPACING) ?? TICK_STEPS.at(-1);
   while (duration / majorStep > MAX_TICKS / 5) {
     majorStep *= 2;
@@ -191,8 +195,27 @@ export function createTimelineDock({
     return railTop + (railHeight || MIN_VIEWPORT_HEIGHT) + VIEWPORT_MARGIN + gutter * 2;
   }
 
+  // The lane area shows whole rows only: the dock is its fixed parts plus a whole number of rows, and an open drawer adds its own height.
+  function snapToWholeRows(requested) {
+    if (!(element.offsetHeight > 0)) {
+      return requested;
+    }
+    const marginsOf = child => {
+      const style = windowReference.getComputedStyle?.(child);
+      return (Number.parseFloat(style?.marginTop) || 0) + (Number.parseFloat(style?.marginBottom) || 0);
+    };
+    const drawer = panel.drawerElement;
+    const drawerHeight = drawer.hidden ? 0 : drawer.getBoundingClientRect().height + marginsOf(drawer);
+    const borders = element.offsetHeight - element.clientHeight;
+    const otherHeight = [...element.children].filter(child => child !== scroller && !child.hidden && windowReference.getComputedStyle?.(child)?.position !== 'absolute').reduce((sum, child) => sum + child.getBoundingClientRect().height + marginsOf(child), 0);
+    const fixedHeight = borders + otherHeight + marginsOf(scroller) + rulerRow.getBoundingClientRect().height;
+    const target = Math.min(requested + drawerHeight, Math.max(requested, Math.round(windowHeight() * MAX_DRAWER_WINDOW_FRACTION)));
+    const rows = Math.max(MIN_LANE_ROWS, Math.floor((target - fixedHeight) / LANE_ROW_HEIGHT));
+    return fixedHeight + rows * LANE_ROW_HEIGHT;
+  }
+
   function applyHeight() {
-    shownHeight = clampDockHeight(height, windowHeight(), viewportReserve());
+    shownHeight = snapToWholeRows(clampDockHeight(height, windowHeight(), viewportReserve()));
     root.style?.setProperty?.('--studio-timeline-dock-height', `${shownHeight}px`);
   }
 
@@ -245,6 +268,8 @@ export function createTimelineDock({
     createElement(documentReference, 'span', { textContent: 'Settings' }),
   );
   panel.drawerToggleButton.title = 'Motion layers, constraints and curve modifiers';
+  panel.drawerToggleButton.setAttribute('aria-label', 'Motion & Constraints');
+  panel.drawerToggleButton.replaceChildren(createIcon(documentReference, 'modifiers'), createElement(documentReference, 'span', { textContent: 'Motion & Constraints' }));
   panel.drawerToggleButton.className = `${panel.drawerToggleButton.className ?? ''} crucible-studio-timeline-quiet`.trim();
 
   // The editors (Anim Pro, Grease Pencil, Sequencer) open from one menu here; each item presses the drawer tab it names,
@@ -252,7 +277,8 @@ export function createTimelineDock({
   const editorsToggle = createElement(
     documentReference,
     'button',
-    { type: 'button', className: 'crucible-studio-timeline-quiet crucible-studio-timeline-editors-toggle', title: 'Open an editor in the drawer', attributes: { 'aria-expanded': 'false', 'aria-haspopup': 'menu' } },
+    { type: 'button', className: 'crucible-studio-timeline-quiet crucible-studio-timeline-editors-toggle', title: 'Open an editor in the drawer', attributes: { 'aria-expanded': 'false', 'aria-haspopup': 'menu', 'aria-label': 'Editors' } },
+    createIcon(documentReference, 'film'),
     createElement(documentReference, 'span', { textContent: 'Editors' }),
   );
   const editorsMenu = createElement(documentReference, 'div', { className: 'crucible-studio-timeline-editors-menu', hidden: true, attributes: { role: 'menu', 'aria-label': 'Editors' } });
@@ -401,9 +427,12 @@ export function createTimelineDock({
     const markerWidth = (index) => (edgeArrows[index].hidden ? 0 : EDGE_MARKER_WIDTH);
     const visibleLeft = bounds.left + DOCK_NAME_WIDTH + markerWidth(0);
     const visibleRight = bounds.left + scroller.clientWidth - markerWidth(1);
+    const capRect = playheadCap.getBoundingClientRect();
+    const headRect = { left: capRect.left, right: capRect.right };
     for (const label of rulerCanvas.querySelectorAll('.crucible-studio-tick-label')) {
       const rect = label.getBoundingClientRect();
-      label.style.visibility = rect.left < visibleLeft || rect.right > visibleRight ? 'hidden' : '';
+      const underPlayheadHead = rect.right > headRect.left && rect.left < headRect.right;
+      label.style.visibility = rect.left < visibleLeft || rect.right > visibleRight || underPlayheadHead ? 'hidden' : '';
     }
   }
 
@@ -432,7 +461,7 @@ export function createTimelineDock({
   }
 
   // Under 1000 px the quiet buttons that do not fit fold into the Settings popover.
-  const NARROW_DOCK_WIDTH = 1000;
+  const NARROW_DOCK_WIDTH = 640;
   function placeFoldedControls() {
     const width = element.clientWidth;
     const narrow = width > 0 && width < NARROW_DOCK_WIDTH;
@@ -688,6 +717,18 @@ export function createTimelineDock({
     writeStoredHeight(storage, height);
   });
 
+  // Opening the drawer grows the dock by its height; closing it takes that back.
+  const applyHeightAgain = () => {
+    applyHeight();
+    windowReference.requestAnimationFrame?.(applyHeight);
+  };
+  listen(panel.drawerToggleButton, 'click', applyHeightAgain);
+  if (typeof windowReference.MutationObserver === 'function') {
+    const drawerWatcher = new windowReference.MutationObserver(applyHeightAgain);
+    drawerWatcher.observe(panel.drawerElement, { attributes: true, attributeFilter: ['hidden'] });
+    disposers.push(() => drawerWatcher.disconnect());
+  }
+
   listen(windowReference, 'resize', () => {
     measureRail();
     applyHeight();
@@ -733,6 +774,7 @@ export function createTimelineDock({
       }
       syncAddKey();
       placeFoldedControls();
+      applyHeight();
       drawRuler();
       placePlayhead();
     },

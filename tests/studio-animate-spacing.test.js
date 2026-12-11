@@ -55,3 +55,20 @@ test('the dock pins one value per kind of edge', () => {
   assert.match(css, /\.crucible-studio-keyfield \{ display: flex; align-items: center; gap: var\(--studio-space-4\); \}/, 'a label sits 4 from its control');
   assert.match(rule('.crucible-studio-keyeditor'), /gap: var\(--studio-space-12\);/, 'key fields sit 12 apart');
 });
+
+test('the lane table sits 8 in from the dock, the buttons keep icons when narrow and the track insets are equal', async () => {
+  const css = animateSheets().join('\n');
+  assert.match(css, /margin: 0 var\(--studio-space-8\) var\(--studio-space-8\);\n  border-radius: var\(--studio-radius-control\);\n  overflow: auto;\n  scrollbar-gutter: stable;/, 'lanes are 8 in from left, right and bottom');
+  assert.match(css, /@container \(max-width: 960px\) \{[^@]*quiet > span \{ display: none; \}/, 'the three buttons go icon-only before they would be clipped');
+  assert.match(css, /margin-inline-start: calc\(var\(--studio-space-4\) - var\(--studio-space-12\)\)/, 'Settings, Editors and Motion & Constraints are one group, 4 apart');
+  const { SCRUB_THUMB_WIDTH } = await import('../src/studio-timeline-keys.js');
+  assert.equal(SCRUB_THUMB_WIDTH / 2, 8, 'the track starts and ends 8 from the lane box');
+  const { clampDockHeight } = await import('../src/studio-timeline-dock.js');
+  assert.equal(clampDockHeight(100, 768, 700), 184, 'the dock never drops below the transport row, key editor, ruler and two lane rows');
+});
+
+test('the shading switcher drops below the transform bar where the two would overlap', async () => {
+  const { STUDIO_TRANSFORM_BAR_CSS } = await import('../src/studio-transform-bar.js');
+  assert.match(STUDIO_TRANSFORM_BAR_CSS, /@media \(max-width: 1320px\)/);
+  assert.match(STUDIO_TRANSFORM_BAR_CSS, /@media \(max-width: 1120px\) \{[^@]*crucible-studio-shading \{\n    inset-block-start: calc\(var\(--studio-edge\) \+ var\(--studio-transform-bar-height, 42px\) \+ var\(--studio-space-8\)\);/);
+});

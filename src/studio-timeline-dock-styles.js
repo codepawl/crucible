@@ -181,6 +181,16 @@ registerStudioStyle(`
 @container (max-width: 900px) {
   .crucible-studio-timeline-seconds { display: none; }
 }
+/* Settings, Editors and Motion & Constraints are one group: 4 apart inside it, 12 from the groups beside it. */
+.crucible-studio .crucible-studio-timeline-header > button.crucible-studio-timeline-quiet.crucible-studio-timeline-toggle { margin-inline-start: calc(var(--studio-space-4) - var(--studio-space-12)); }
+@container (max-width: 1359px) {
+  .crucible-studio-timeline-header > .crucible-studio-timeline-editors { margin-inline-start: calc(var(--studio-space-4) - var(--studio-space-12)); }
+}
+/* Where the labels do not fit the three buttons keep their icon, their title and their aria-label. */
+@container (max-width: 960px) {
+  .crucible-studio-timeline-dock:not([data-narrow="true"]) .crucible-studio-timeline-header button.crucible-studio-timeline-quiet { justify-content: center; inline-size: 28px; padding-inline: 0; }
+  .crucible-studio-timeline-dock:not([data-narrow="true"]) .crucible-studio-timeline-header button.crucible-studio-timeline-quiet > span { display: none; }
+}
 /* Narrow docks keep the settings in a popover under the header. */
 .crucible-studio-timeline-header .crucible-studio-timeline-controls {
   order: 3;
@@ -254,10 +264,14 @@ registerStudioStyle(`
   cursor: pointer;
 }
 .crucible-studio-timeline-fit:disabled { opacity: 0.4; cursor: default; }
+/* The lane table sits 8 in from the dock's left, right and bottom borders like every other region; its own corners clip the rows. */
 .crucible-studio-timeline-scroll {
   flex: 1 1 auto;
   min-block-size: 0;
+  margin: 0 var(--studio-space-8) var(--studio-space-8);
+  border-radius: var(--studio-radius-control);
   overflow: auto;
+  scrollbar-gutter: stable;
   position: relative;
 }
 /* The dock scrolls its own rows, so the rows are not capped to a short list of their own. */
@@ -371,7 +385,7 @@ registerStudioStyle(`
 .crucible-studio .crucible-studio-ruler-edge:hover { background: color-mix(in srgb, var(--studio-accent) 30%, var(--studio-panel)); }
 .crucible-studio-ruler-edge::before { inline-size: 8px; block-size: 12px; }
 /* The lane area is the scroll container: a visible thin bar shows that more lanes lie below, the ruler stays pinned and the labels scroll with their lanes. */
-.crucible-studio .crucible-studio-timeline-scroll.crucible-studio-scroll::-webkit-scrollbar { inline-size: 10px; block-size: 10px; }
+.crucible-studio .crucible-studio-timeline-scroll.crucible-studio-scroll::-webkit-scrollbar { inline-size: var(--studio-space-8); block-size: var(--studio-space-8); }
 .crucible-studio .crucible-studio-timeline-scroll.crucible-studio-scroll::-webkit-scrollbar-track,
 .crucible-studio .crucible-studio-timeline-scroll.crucible-studio-scroll::-webkit-scrollbar-corner { background: color-mix(in srgb, var(--studio-text) 6%, transparent); }
 .crucible-studio .crucible-studio-timeline-scroll.crucible-studio-scroll::-webkit-scrollbar-thumb { border-radius: 999px; background: color-mix(in srgb, var(--studio-text) 38%, transparent); }
@@ -432,8 +446,8 @@ registerStudioStyle(`
 .crucible-studio-timeline-empty[hidden] { display: none; }
 .crucible-studio-timeline-dock .crucible-studio-keyeditor { flex: none; padding: 0 var(--studio-space-8) var(--studio-space-8); }
 .crucible-studio-timeline-dock .crucible-studio-motion-drawer {
-  flex: 0 1 auto;
-  max-block-size: 45%;
+  flex: none;
+  max-block-size: 192px;
   margin: 0 var(--studio-space-8) var(--studio-space-8);
   overflow-y: auto;
 }
