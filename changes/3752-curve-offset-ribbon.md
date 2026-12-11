@@ -1,0 +1,1 @@
+- `ribbonCurve` in the `curve-shape` addon extrudes a curve by a width into a flat strip with UVs along its length (#3752)
