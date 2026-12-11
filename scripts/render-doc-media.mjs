@@ -33,8 +33,9 @@ async function examplesOf(page) {
   return parseExamples(page, text, outputFolder);
 }
 
+// The iframe holds only the canvas, so the picture has no frame border or rounded corners.
 async function stagePicture(stage) {
-  return stage.screenshot({ type: 'png' });
+  return stage.locator('iframe').screenshot({ type: 'png' });
 }
 
 async function writeStill(stage, name) {
@@ -67,6 +68,8 @@ async function renderPage(browserPage, origin, page) {
   if (!examples.length) return [];
   await browserPage.goto(`${origin}/docs.html?capture#${page}`);
   await browserPage.waitForSelector('.live-example');
+  // The rounded corners of the example frame would clip the picture's corners.
+  await browserPage.addStyleTag({ content: '.live-example, .live-stage { border-radius: 0 !important; }' });
   const written = [];
   for (const example of examples) {
     const root = browserPage.locator(`.live-example[data-media="${example.poster}"]`);

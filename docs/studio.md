@@ -282,7 +282,7 @@ When the browser drops the WebGL context, Studio pauses the picture and shows a 
 
 ## Timeline
 
-![The Animation workspace with the camera tab on the right and the timeline docked under the viewport](https://crucible.codepawl.com/docs-media/studio-timeline.webp)
+![The Animation workspace: a sphere, a cube and a cone in the viewport, and an empty 4 second timeline docked under it](https://crucible.codepawl.com/docs-media/studio-timeline.webp)
 
 In the Animation workspace the timeline is a dock along the bottom of the window, 260 px tall by default. The viewport shrinks to make room.
 
@@ -366,7 +366,7 @@ Choose **OBJ + MTL**, **STL** or **PLY** under Model. A unit and an up axis appe
 
 ## UV Editor
 
-![The UV Editor drawer maximized over a sphere: the 2D UV map, island stats, unwrap tools, island tools and pins](https://crucible.codepawl.com/docs-media/studio-uv.webp)
+![The UV Editor drawer maximized: the 2D UV map and island numbers above the unwrap, island and pin tools](https://crucible.codepawl.com/docs-media/studio-uv.webp)
 
 Open the **UV Editor** tab of the editor drawer. It shows the 2D UV map of the selected part with the **Checker**, **Seams**, **Overlaps** and **Reset** buttons. Stats show Islands, Coverage, Stretch and **px/unit**. Under the map sit these groups:
 

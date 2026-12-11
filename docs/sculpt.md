@@ -2,18 +2,18 @@
 
 The optional sculpt addon does not add Three.js to the core renderer.
 
-![A sphere pushed out at the top and dented at the front by three brush strokes](https://crucible.codepawl.com/docs-media/sculpt-strokes.webp)
+![A sphere with a bulge on top, a dent at front left and a bump at front right](https://crucible.codepawl.com/docs-media/sculpt-strokes.webp)
 
-The sphere is the result of the three strokes in the example: an inflate, a displace and a smooth.
+The sphere is the result of the three strokes in the example. The inflate makes the bulge. The two displace strokes make the dent (negative strength) and the bump (positive strength).
 
 ```js
 import { sphere } from '@codepawlhq/crucible';
 import { sculptGeometry } from '@codepawlhq/crucible/addons/sculpt';
 
-const geometry = sculptGeometry(sphere(64, 40), [
-  { type: 'inflate', center: [0, 0.7, 0.7], radius: 0.7, strength: 0.35 },
-  { type: 'displace', center: [0, 0, 1], radius: 0.45, strength: -0.3, direction: [0, 0, 1] },
-  { type: 'smooth', center: [0, 0, 1], radius: 0.5, strength: 0.15 },
+const geometry = sculptGeometry(sphere(96, 64), [
+  { type: 'inflate', center: [0.1, 0.95, 0.3], radius: 0.55, strength: 0.3 },
+  { type: 'displace', center: [-0.5, 0.3, 0.81], radius: 0.4, strength: -0.28, direction: [-0.5, 0.3, 0.81] },
+  { type: 'displace', center: [0.55, -0.25, 0.8], radius: 0.35, strength: 0.25, direction: [0.55, -0.25, 0.8] },
 ]);
 ```
 
