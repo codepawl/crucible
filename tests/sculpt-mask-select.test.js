@@ -88,13 +88,14 @@ test('expandMask distance takes the shortest path by length even when it uses mo
   assert.deepEqual(maskedVertices(expandMask(hexagon, { seeds: [0], steps: 2 }).mask), [0, 1, 2, 4, 5]);
 });
 
-test('expandMask on a 200x200 grid at 256 steps finishes well inside 300 ms and fills the grid', () => {
+test('expandMask on a 200x200 grid at 256 steps finishes well inside a second and fills the grid', () => {
   const big = grid(200);
   const started = performance.now();
   const { mask } = expandMask(big, { seeds: [100 * 200 + 100], steps: 256 });
   const elapsed = performance.now() - started;
   assert.equal(maskedVertices(mask).length, 200 * 200);
-  assert.ok(elapsed < 300, `expandMask took ${Math.round(elapsed)} ms on 40000 vertices; the walk must not scan every vertex per step`);
+  // A shared CI runner takes about 400 ms here; the walk that scanned every vertex per step took about 1400 ms on a fast laptop.
+  assert.ok(elapsed < 1000, `expandMask took ${Math.round(elapsed)} ms on 40000 vertices; the walk must not scan every vertex per step`);
 });
 
 test('expandMask takes several seeds', () => {

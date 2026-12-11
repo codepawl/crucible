@@ -502,7 +502,7 @@ the surface edges. These are library functions from `src/mesh.js`. **An agent ca
 tool, recipe edit, selection rule or field expression for them, and `scene_capabilities` does not list them.
 
 ```js
-import { shortestEdgePaths, edgePathsToSelection, edgePathsToCurves } from './src/mesh.js';
+import { shortestEdgePaths, edgePathsToSelection, edgePathsToCurves } from 'crucible/addons/mesh';
 
 const { nextVertex, cost } = shortestEdgePaths(mesh, { endVertices: [0] });
 const edges = edgePathsToSelection(mesh, { startVertices: [24], nextVertex });
