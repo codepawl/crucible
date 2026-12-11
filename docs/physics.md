@@ -813,14 +813,15 @@ One list of up to 8 fields, `fields` on the `particles` section and on the `clot
 
 Every field also takes `strength` (default 1, -1000 to 1000), `position` (default the origin), `falloff` (exponent of 1 / (1 + distance from `position`), 0 means none) and `radius` (cutoff distance, 0 means none). Unknown keys are rejected with the list of known ones.
 
-### Spring, charge, curve and pattern fields
+### Spring, charge, repel-and-attract, curve and pattern fields
 
-Four more types shape motion without hand animation: a spring that settles things toward a point, charged points that attract or repel, a curve that carries things along it, and a noise pattern that pushes things around. They sit in the same `fields` list and take the same `strength`, `position`, `falloff` and `radius`, so particles, hair, cloth and bodies all read them. A new type name in a recipe needs no other change.
+Five more types shape motion without hand animation: a spring that settles things toward a point, charged points that attract or repel, a point that pushes away up close and pulls in from further out, a curve that carries things along it, and a noise pattern that pushes things around. They sit in the same `fields` list and take the same `strength`, `position`, `falloff` and `radius`, so particles, hair, cloth and bodies all read them. A new type name in a recipe needs no other change.
 
 | type | acceleration | keys |
 | --- | --- | --- |
 | `harmonic` | `strength` times `-stiffness * (p - position) - damping * velocity`: a damped spring. With `restLength` above 0 it springs to a shell of that radius around `position`, pushing out from inside it | `stiffness` (1), `damping` (0), `restLength` (0 to 100 m); `strength` must be 0 or more |
 | `charge` | `strength` m3/s2 times `offset / (distance2 + softening2)^1.5`: inverse square, toward `position` when positive, away when negative | `softening` (metres, 0.1; 0.001 to 100) |
+| `lennardJones` | `strength` times `2 x^13 - x^7` with `x = size / distance`, along the line from `position`: pushes away inside `size * 1.12`, is zero there, and pulls in beyond it (weakly, fading with distance). A negative `strength` flips both | `size` (metres, 0.5; 0.001 to 100) |
 | `guide` | pulls toward the nearest point of a curve with `strength`, pushes along its tangent with `along` and swirls around it with `swirl` (all m/s2; `along` and `swirl` start at 0); `radius` and `falloff` count the distance to the curve, not to `position` | `curve` (2 to 128 points `[x,y,z]`), `closed` (false), `softening` (0.05) |
 | `texture` | `mode: "gradient"` flows downhill of seeded value noise, `"curl"` swirls along its curl and never piles things up; `strength` m/s2 per noise cell | `mode` (`gradient`), `scale` (cycles per metre, 1), `rate` (scroll in cycles per second, 0), `seed` |
 
@@ -837,6 +838,8 @@ Sparks within 1.5 m of that curve settle onto it and slide along it; farther one
 - `charge` is the pull of one source on each particle. Charge between particles is not modelled. The softening length keeps the pull finite at the source (the strongest pull is near `0.38 * strength / softening2`).
 - `guide` finds the nearest point on the polyline through your points (at most 128 segments; `closed` adds the last one back to the first), so give it enough points for the bend you want. The pull and swirl fade to zero within `softening` of the curve so a particle settles instead of jittering.
 - `texture` reads the same seeded value noise as `turbulence`, so the same seed gives the same frames. Image textures are not read; only this procedural noise.
+- `lennardJones` keeps particles about `size * 1.12` from `position`. The distance is held at `0.8 * size` for the push, so the strongest push is about 31.6 times `strength` and a particle at the centre gets no push. It acts on each particle against the field's own centre; particles do not repel each other. `scene_capabilities` does not list it yet, but `fields` is an open record, so `{ "type": "lennardJones", "size": 0.6, "strength": 0.02 }` is accepted.
+- Not built: image `texture` fields (only procedural noise), flock (`boid`) fields and fluid flow fields. They need an image, a flock state and a fluid solve, which a function of position and velocity cannot give.
 - Hair rebuilds each frame only for `turbulence` and a `texture` with `rate` above 0. The Studio field panel still lists the five older types.
 - `tests/force-fields-shaped.test.js` checks each against its closed form, the spring period and decay, the stability limit, the charge ratio and softening, the guide pull and carry, curl divergence, every error message and a repeat run.
 
