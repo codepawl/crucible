@@ -2,7 +2,9 @@
 
 Crucible Studio lets designers and AI agents work on the same `crucible.scene` recipe. It is an addon (`crucible/addons/studio`) that an app embeds. It adds nothing to the core library entry (`crucible`).
 
-![Studio on a scene of three shapes, with menus, tool rail, Scene and Properties cards and drawer tabs](/docs-media/studio-overview.webp)
+Developers who mount Studio in their own app or drive it from an agent: see [Embedding Studio in your own app](studio-embed.md).
+
+![Studio on a scene of three shapes, with menus, tool rail, Scene and Properties cards and drawer tabs](https://crucible.codepawl.com/docs-media/studio-overview.webp)
 
 | Area | What you do there |
 | --- | --- |
@@ -18,7 +20,7 @@ Crucible Studio lets designers and AI agents work on the same `crucible.scene` r
 
 ## Open Studio
 
-An app mounts Studio with `createStudio(container, options)` (see [Mount the Studio in an app](#mount-the-studio-in-an-app)). To try it from a checkout:
+An app mounts Studio with `createStudio(container, options)` (see [Mount the Studio in an app](studio-embed.md#mount-the-studio-in-an-app)). To try it from a checkout:
 
 1. Run `npm run dev`.
 2. Open `/bench/studio/index.html`.
@@ -43,7 +45,7 @@ Click an end of the view widget to look from the right, left, top, bottom, front
 
 ### Menus
 
-![The View menu open over the viewport, with view, panel and mesh overlay rows](/docs-media/studio-view-menu.webp)
+![The View menu open over the viewport, with view, panel and mesh overlay rows](https://crucible.codepawl.com/docs-media/studio-view-menu.webp)
 
 Each row shows its key.
 
@@ -163,7 +165,7 @@ The **Map Viewer** lays out the selected part's base colour, roughness, metallic
 
 ### Agent card
 
-The card sits at the foot of the right column. It shows only when the host page offers a chat (see [Agent chat](#agent-chat)). Without a chat there is no card, no **View > Agent** row and no key.
+The card sits at the foot of the right column. It shows only when the host page offers a chat (see [Agent chat](studio-embed.md#agent-chat)). Without a chat there is no card, no **View > Agent** row and no key.
 
 - The title row has the chat icon and a minimize button. There is no close button. **View > Agent** and **Alt+M** show and hide the card.
 - The card holds the conversation, then a message field with Send. Send becomes Stop while a run goes on.
@@ -280,7 +282,7 @@ When the browser drops the WebGL context, Studio pauses the picture and shows a 
 
 ## Timeline
 
-![The Animation workspace with the camera tab on the right and the timeline docked under the viewport](/docs-media/studio-timeline.webp)
+![The Animation workspace with the camera tab on the right and the timeline docked under the viewport](https://crucible.codepawl.com/docs-media/studio-timeline.webp)
 
 In the Animation workspace the timeline is a dock along the bottom of the window, 260 px tall by default. The viewport shrinks to make room.
 
@@ -339,7 +341,7 @@ The `Physics & Rig` tab adds parts step by step with `Add component +`. It cover
 
 ## Export
 
-![The Rendering workspace: the saved shot inside the output frame, and the Export card with Image, Model and Web pack groups](/docs-media/studio-export.webp)
+![The Rendering workspace: the saved shot inside the output frame, and the Export card with Image, Model and Web pack groups](https://crucible.codepawl.com/docs-media/studio-export.webp)
 
 The Rendering workspace is the Export workspace. The Properties card is titled Export and the Scene card hides. The card holds three groups:
 
@@ -364,7 +366,7 @@ Choose **OBJ + MTL**, **STL** or **PLY** under Model. A unit and an up axis appe
 
 ## UV Editor
 
-![The UV Editor drawer maximized over a sphere: the 2D UV map, island stats, unwrap tools, island tools and pins](/docs-media/studio-uv.webp)
+![The UV Editor drawer maximized over a sphere: the 2D UV map, island stats, unwrap tools, island tools and pins](https://crucible.codepawl.com/docs-media/studio-uv.webp)
 
 Open the **UV Editor** tab of the editor drawer. It shows the 2D UV map of the selected part with the **Checker**, **Seams**, **Overlaps** and **Reset** buttons. Stats show Islands, Coverage, Stretch and **px/unit**. Under the map sit these groups:
 
@@ -717,7 +719,7 @@ The Add menu also adds procedural generators (`Curve`, `Terrain`, `Tree`, `SDF`,
 
 ## Sculpt
 
-![Sculpt mode with the brush bar at the bottom of the viewport and the sculpt sections in the Object tab](/docs-media/studio-sculpt.webp)
+![Sculpt mode with the brush bar at the bottom of the viewport and the sculpt sections in the Object tab](https://crucible.codepawl.com/docs-media/studio-sculpt.webp)
 
 Select an object and press **B**. **B** again or **Esc** leaves. Sculpt mode keeps one row at the bottom of the viewport:
 
@@ -936,7 +938,7 @@ The tab holds colour, roughness, metallic, clearcoat, clearcoat roughness, opaci
 
 ## World, fog, film, effects and shadows
 
-![The Looks tab: a gallery of the scene under ACES, AgX, Neutral, Standard, Filmic, Warm, Cool, Contrast and Faded](/docs-media/studio-look.webp)
+![The Looks tab: a gallery of the scene under ACES, AgX, Neutral, Standard, Filmic, Warm, Cool, Contrast and Faded](https://crucible.codepawl.com/docs-media/studio-look.webp)
 
 The Look workspace opens on the **Looks** tab, a gallery of small pictures of the open scene under each look. The built-in looks are ACES, AgX, Neutral and Standard, then Filmic, Warm, Cool, Contrast and Faded on the ACES transform.
 
@@ -1176,7 +1178,7 @@ The last menu of the top bar, **Help**, has four rows.
   - **Esc** or the close button closes it.
 - **Documentation** opens this guide on GitHub in a new tab. A host page that passes `openExternal(url)` to `createStudio` gets the address instead.
 - **Set up Studio** reopens the setup.
-- **Save diagnostics report** downloads the report described under [Diagnostics](#diagnostics).
+- **Save diagnostics report** downloads the report described under [Diagnostics](studio-embed.md#diagnostics).
 
 ## Keymaps
 
@@ -1325,106 +1327,6 @@ Studio keeps the settings in the browser, not in the scene recipe. **Reset** bri
 
 Automatic sends software renderers and small integrated chips to Light, other integrated chips to Balanced, and dedicated cards and Apple M-series to Sharp. The tier changes only the viewport. Renders and exports look the same on every machine.
 
-### Account
-
-When the host page provides `globalThis.crucibleShell.account`, Settings gets an **Account** section. Studio holds no token and makes no network call. It shows what the object reports and calls the functions it offers.
-
-```js
-globalThis.crucibleShell = {
-  account: {
-    async isSignedIn() { return true; },   // a boolean or a promise of one. A rejection counts as signed out.
-    // Optional. Read only while isSignedIn() says true. Every field may be missing.
-    async get() {
-      return { name: 'Sample Person', email: 'sample.person@example.com', remainingText: '1,240 credits left', planText: 'Studio plan' };
-    },
-    async signIn() {},        // rejecting shows its message under the status
-    async signOut() {},       // Sign out is shown only when this exists
-    buyCredits() {},          // optional: "Buy more" is shown only when this exists
-    async manageBilling() { return { opened: true }; },   // { opened: boolean, reason?: string }. Optional
-  },
-};
-// When the account changes, tell Studio and it reads get() again:
-document.dispatchEvent(new Event('crucible-shell:account-changed'));
-```
-
-- **Sign in** shows when signed out and `signIn` exists. **Sign out**, **Buy more** and **Manage billing** show when signed in and the host has each function.
-- `manageBilling()` resolving with `opened: false` shows its `reason` (plain text, up to 200 characters) in the error row. A rejection shows its message the same way.
-- An account whose `get()` returns `signedIn` and has no `isSignedIn` still works. When both exist, `isSignedIn()` decides.
-- Signed in, the section shows the person with `remainingText` as "Left to use" and `planText` as "Plan" when given.
-- A host that has only the older `crucibleShell.builtInAgent` (`isSignedIn()`, `signIn()`) gets the section with the state and Sign in. With neither, there is no Account section.
-
-## Trying a change
-
-The controller can show a change without keeping it, and keep one as a single named History step:
-
-| Call | Effect |
-| --- | --- |
-| `tryChange(change)` | Shows a change with no history step |
-| `endTrial()` | Puts the scene back |
-| `changeAsStep(label, change)` | Keeps a change as one step named `label`, so Undo takes it back whole |
-| `readSceneAfterChange(change, read)` | Reads what a change would make and leaves the scene as it was |
-
-An agent edit lands as one step named after the agent.
-
-## Agent chat
-
-When the host page provides `globalThis.crucibleShell.agentChat`, Studio shows an **Agent** card in the right column and fills it from that object. Studio holds no key, ships no model client and makes no network call. It sends what you type to the host and shows what the host reports.
-
-```js
-globalThis.crucibleShell = {
-  agentChat: {
-    async send(text) {},        // Required. Resolves when the run ends. Rejecting shows the message as a failed outcome.
-    stop() {},                  // Required. Called by Stop. End the run with a 'stopped' event.
-    // Required. Call listener(event) for each event and return the function that stops it. Studio passes
-    // { events: ['status', 'usage'], noticeKinds: ['quota-warning'] }, the newer types it can show.
-    subscribe(listener, options) {
-      return () => {};
-    },
-    retry() {},                 // Optional. Called by the free "Try again" button. Without it the button sends the last text again.
-    selectModel(modelId) {},    // Optional. Called when the person picks a model from the status row.
-  },
-};
-```
-
-A host whose `agentChat` lacks `send`, `stop` or `subscribe` gets no card, and the console says which. The listener takes plain JSON events. A bad one shows as an error notice, and an unknown type or notice kind is skipped.
-
-| Event | Shows |
-| --- | --- |
-| `{ type: 'text', text }` | A piece of the reply, appended to the reply being written (up to 20,000 characters) |
-| `{ type: 'step', label, nodeId? }` | A one-line row such as "Moved the lamp" (up to 120 characters). With `nodeId` the agent pointer walks to that object |
-| `{ type: 'done', retryFree?: boolean }`, `{ type: 'stopped' }` | An outcome row and the run ends. With `retryFree: true` a `done` row also has **Try again** |
-| `{ type: 'error', message, retryFree?: boolean }` | An error outcome row and the run ends. With `retryFree: true` it has a **Try again** button marked "Free". It calls `agentChat.retry()`, or `agentChat.send` with the last text |
-| `{ type: 'notice', kind, message, actionLabel?, action? }` | A notice under the list. `kind` is `signedOut`, `quota-warning`, `quota` or `error`. With `actionLabel` and an `action` function it carries a button that clears the notice and calls `action()`. A new notice of the same kind replaces the old one |
-| `{ type: 'status', model?, provider?, modelId?, models?, effort?, mode? }` | The quiet row under the field and the optional model picker |
-| `{ type: 'usage', used, limit, unit?, resetsAt? }` | The ring beside the field |
-
-### Status and usage
-
-- `model`, `provider`, `effort` and `mode` are short strings (up to 40 characters). A missing or invalid one is left out.
-- `modelId` (up to 120 characters) and `models` (up to 16 entries of `{ id, label?, provider?, free? }`) make the model slot a picker. It needs `agentChat.selectModel(modelId)` and is off during a run.
-- The newest `status` replaces the one before as a whole. An empty `{ type: 'status' }` clears the row.
-- `usage` needs finite `used` and `limit` with `limit` above zero. `unit` is up to 20 characters (`credits` when missing). `resetsAt` is an ISO date string or milliseconds. An invalid `usage` is ignored.
-- Neither event clears on its own.
-
-The ring sits between the field and Send and shows what is left as the filled part of a circle:
-
-| Level | Used | Look |
-| --- | --- | --- |
-| Plenty | Under 50% | Filled arc |
-| Half | 50% up to under 80% | Accent colour |
-| Low | 80% up to under 100% | Warning colour with a short arc |
-| Empty | 100% | Empty track with a dot in the middle |
-
-The ring is a button. Hovering or focusing it shows a popover such as "12 of 50 credits left", with "Resets 1 Dec" when `resetsAt` is given. Esc closes it. Signing out is not part of the chat. Settings > Account shows **Sign out** when the host offers `signOut`.
-
-### Replies
-
-- A second outcome event with no other message between replaces the first row.
-- Text is shown as text, never as markup.
-- The list keeps the 200 newest messages, and a message is at most 4,000 characters.
-- The list sticks to the bottom while a reply streams, unless you scrolled up.
-- Enter sends and Shift+Enter makes a new line.
-
 ## Pointing the agent at the selection
 
 When the host page provides `globalThis.crucibleShell.agentContext`, Studio tells it what is selected and lets you ask the agent about it from the object menu. Each function is optional. The menu rows show only for the ones the host offers.
@@ -1449,24 +1351,6 @@ When the host offers `ask`, the rail also has the **Note** tool, after Scale. Wi
 - A press on empty sky marks nothing and says so.
 - The pin or outline never enters the scene.
 - Choosing Select, Move, Rotate or Scale turns Note off.
-
-### Connecting a Node host to `crucible agent --events`
-
-Node and desktop hosts can attach `bin/crucible-studio-bridge.mjs` (`createStudioAgentBridge`). It wires `globalThis.crucibleShell.agentChat` to `crucible agent --events` and reloads scene edits onto the open Studio instance:
-
-```js
-const bridgeUrl = new URL('./bin/crucible-studio-bridge.mjs', import.meta.resolve('@codepawlhq/crucible/package.json'));
-const { createStudioAgentBridge } = await import(bridgeUrl.href);
-
-globalThis.crucibleShell = {
-  agentChat: createStudioAgentBridge({
-    scenePath: '/path/to/scene.json',
-    onSceneUpdated: ({ outPath, text }) => studio.loadExternalTextFile(text, { filePath: outPath, agent: true }),
-  }),
-};
-```
-
-The bridge reloads changed recipes through `onSceneUpdated` before it delivers each `step` or `done`. It supports `selectModel`, `retry` and a graceful `stop()`.
 
 ## Spacing
 
@@ -1520,246 +1404,7 @@ Finishing, skipping or pressing Esc marks it done. The choices are the Settings 
 
 Studio never opens the setup by itself. A host calls `studio.openSetup()`, usually when `studio.setupDone` is false. **Help > Set up Studio…** opens it again. The development page opens it on a first visit, and `?setup=off` turns that off.
 
-## Mount the Studio in an app
-
-Import `createStudio` from `crucible/addons/studio` and pass a container element and a scene recipe.
-
-```js
-import { createStudio } from 'crucible/addons/studio';
-
-const studio = createStudio(document.querySelector('#studio-root'), {
-  homeHref: '/', // optional: makes the mark at the top left a link back to your app
-  recipe: {
-    format: 'crucible.scene',
-    schemaVersion: 1,
-    geometries: [{ id: 'box', type: 'box' }],
-    materials: [{ id: 'clay', tag: 'surface', color: [0.8, 0.4, 0.3], roughness: 0.45, metallic: 0 }],
-    nodes: [{ id: 'cube', geometry: 'box', material: 'clay', translation: [0, 0.5, 0] }],
-    camera: { eye: [3, 2, 4], target: [0, 0.5, 0], up: [0, 1, 0], fov: 45 },
-  },
-});
-
-// Read back the updated recipe for your AI agent workflow.
-const updatedRecipe = studio.exportRecipe();
-```
-
-## Open scenes that use catalog scans and HDRIs
-
-A scene an agent builds through MCP often places scanned models and lights them with an HDRI. The recipe names those files by id (`node.asset.id`, `environment.hdri`, a `.cube` look in `environment.look`). Studio runs in the browser, so your app hands it the files through the `catalog` option:
-
-```js
-const studio = createStudio(container, {
-  recipe,
-  catalog: {
-    asset: async id => (await fetch(`/catalog/${id}.glb`)).arrayBuffer(),
-    environment: async reference => (await fetch(`/catalog/${reference}.hdr`)).arrayBuffer(),
-    look: async reference => (await fetch(`/catalog/${reference}.cube`)).text(),
-  },
-});
-await studio.ready;
-```
-
-- Each function takes the id the recipe names and returns the file. A GLB and a Radiance `.hdr` come as an `ArrayBuffer` or a `Uint8Array`, and a `.cube` look as text.
-- Pass only the functions your scenes use.
-- `createStudio` returns at once. Studio opens on the starting scene and swaps the recipe in when the files have loaded. `studio.ready` settles then. Opening the scene is not an edit.
-- Studio keeps the scene you are editing as a draft in the browser's `localStorage`. It skips a recipe above about 2 MB. Save, New and Open clear it. When Studio starts and a draft differs from the scene that opened, a notice offers **Restore** or **Discard**.
-- `studio.loadExternalTextFile(text)`, the Open dialog and the recipe JSON dialog load catalog files the same way. `studio.openRecipe(recipe)` does it for a recipe object. `studio.loadRecipe(recipe)` is synchronous and expects the files to be loaded already.
-- Without the function a scene needs, the scene on screen stays as it was. The status line says which file is missing and which function to pass.
-- A recipe with a boolean mesh edit (`"op": "boolean"`) loads the Manifold library first. Install the optional peer `manifold-3d`. A host that serves it from elsewhere calls `setManifoldModuleLoader(() => import('/vendor/manifold.js'))` from `crucible/addons/agent-scene` first.
-- Studio loads no Draco or KTX2 decoder. Serve a GLB that uses neither.
-
-### Hooks
-
-| Hook | Takes | Returns | Used for |
-| --- | --- | --- | --- |
-| `asset(id)` | the id in `node.asset.id` | GLB bytes | placed scans |
-| `environment(reference)` | the id in `environment.hdri` | Radiance `.hdr` bytes | the sky |
-| `look(reference)` | the id in `environment.look` | `.cube` text | the colour look |
-| `image(id)` | an id in a material's `colorMap` (and the other map fields) | PNG, JPEG or WebP bytes | a colour image on an object |
-| `store({ kind, id, name, extension, bytes })` | a file the person imported | a promise | keeping it, so the read hook of that `kind` (`'asset'`, `'environment'` or `'image'`) returns the same bytes |
-| `name(id)` | an id | the file name kept for it, or `null` | showing the file name instead of the short id |
-
-### Import a file from disk
-
-With a `store` hook (and `crypto.subtle`, which browsers give secure pages), the File menu has **Import…** and the viewport takes a dropped file. Studio tells the kind from the bytes, not the extension:
-
-| Kind | What happens |
-| --- | --- |
-| **GLB** | Placed at the origin as a new node named after the file, and selected |
-| **OBJ, STL or PLY** with faces | Becomes a mesh node after one step: pick the unit the file was written in (millimetres, centimetres, metres or inches, metres to start) and its up axis (Y or Z). Studio shows the size the mesh gets. A malformed or too large file shows an error, and Cancel leaves the scene as it was |
-| **PLY** without faces | A Gaussian splat |
-| Radiance **.hdr** | Becomes the sky (`environment.hdri`) |
-| **PNG, JPEG or WebP** | Becomes the base colour image (`colorMap`) of the selected object's material, and that colour goes to white. A material shared with other objects changes for all of them |
-
-Multi-file import also accepts `.bvh` (converted to animated GLB), `.cube`, `.spz` and PBR texture sets.
-
-A picture needs UV coordinates. Sphere, box, cylinder, cone, torus, plane, grid and unwrapped meshes have them. An icosphere or an unedited mesh has none. The import is refused when any object with the selected material lacks UVs, and the refusal names them.
-
-Studio names the file by the SHA-256 of its bytes, decodes it, calls `store`, then changes the scene in one undo step. A refusal leaves the scene as it was. A `store` that rejects shows its message as written. The recipe holds only the id, and `name` gives the file name back when the scene reopens.
-
-Refused, each with a sentence that says what to do:
-
-- a GLB over 64 MiB or a `.hdr` over 8 MiB
-- an image over 2048 pixels on a side or 64 MiB
-- a GLB that needs Draco or KTX2
-- a GLB or glTF JSON that points at separate `.bin` or image files (export one self-contained `.glb`)
-- an image with nothing selected, or whose material takes a pattern or a map sequence
-- any other file type (a scene.json still opens with Open or a drop)
-
-Without `store`, or without `crypto.subtle`, the Import row is hidden.
-
-A web pack of a scene with an imported GLB or image carries the decoded data. Only `crucible pack` on the command line refuses a material that holds a catalog image. Export the web pack from Studio instead.
-
-## Scenes with a large scan
-
-`createStudioController` takes `bakeWhileSettling` for how an edit of a baked scene shows before its light bake is done ([light bake](https://crucible.codepawl.com/light-bake.md#an-edit-that-shows-before-its-bake-issue-3052)):
-
-| Value | Effect |
-| --- | --- |
-| `'previous'` (default) | Draws the last light on the parts the edit left alone |
-| `'none'` | Draws no light until the bake lands |
-| `'wait'` | Keeps the edit waiting for its bake |
-
-`controller.bakePending` tells the page a bake is out of date. `controller.settleBake()` finishes it before a still or an export. While a bake is pending, Studio shows a small sun icon with the words Baking light under the status pill. The Bake indicator also opens a popover for Lightmap and Mesh AO, Curvature and Normal bakes. A mesh bake saves its map as a PNG named `<object>-<kind>.png`.
-
-A normal bake takes its detail from a second mesh. Select the detailed mesh, add the low-poly mesh to the selection so it is the active one, and bake. With one mesh selected, or with the two meshes apart, it says what to do. Two fields apply to the normal bake only:
-
-- `Ray distance (m)`: how far below the low surface a ray may reach (0.000000001 to 1,000,000,000 metres).
-- `Edge padding (px)`: 0 to 64 texels. It extends the map's colour past each island edge.
-
-Leave a field empty to use the default (the cage for ray distance, 0 for edge padding). A value outside the range is set to the nearest limit.
-
-A scene with 100,000 or more triangles to rank opens at once and ranks near-coplanar faces right after (see [the agent scene](agent-scene.md)). Stills and web pack exports rank first. The controller calls `onChange` once with `{ kind: 'flush' }` when the work ends.
-
-## See the agent at work
-
-When an agent edits the scene, Studio shows a pointer with the agent's name. The pointer travels to each changed object. A dashed outline marks it. The status line says what changed ("Claude edited hero, orb").
-
-- A reload of the watched file counts as an agent edit. `createStudio(container, { agentName: 'Claude' })` sets the name on the pointer. Without it the name is "Agent".
-- `studio.loadExternalTextFile(text, { agent })` takes `agent: { name }`, `agent: true` or `agent: false`.
-- `{ name }` names the agent for one edit. `true` marks any load as an agent edit. `false` loads without the pointer.
-- `studio.showAgentEdit({ name, nodeIds })` points at objects directly, for a host that hears about each agent step as it happens.
-
-Each agent gets its own colour from its name. The pointer visits at most eight objects for one edit. With reduced motion it steps without gliding.
-
-## Chat with an agent through the host
-
-One window can hold both the chat and the scene. The host (the app that embeds Studio) owns the chat and the agent, and Studio shows the result. Studio ships no model client and no key handling.
-
-| Part | Rule |
-| --- | --- |
-| The chat panel | The host draws it outside the Studio container |
-| The agent | The host starts and stops it, for example an agent command-line tool with the Crucible MCP server |
-| Keys and tokens | They stay in the host's secure storage or the agent tool's own sign-in, never in the page or the recipe |
-| The scene file | The host reads and writes it. The page never gets a file path |
-
-Three messages are enough between the panel and the host:
-
-| Message | Direction | Fields |
-| --- | --- | --- |
-| `send` | panel to host | `prompt`, a string. The host answers `{ started: true }`, or `{ started: false, reason }` when a run is in progress or no scene file is open. One run at a time |
-| `stop` | panel to host | None. The host ends the run. Edits already made stay |
-| `event` | host to panel | `{ kind: 'text', text }`, `{ kind: 'step', toolName }`, `{ kind: 'scene-written', toolName }`, `{ kind: 'done', failed, seconds }` and `{ kind: 'error', text }` |
-
-The host accepts `send` and `stop` only from its own page, and passes the prompt to the agent as one argument, never through a shell.
-
-### One run, step by step
-
-1. Wait for the scene: start a run only when the file name shows in the top bar.
-2. Write `studio.exportRecipe()` to the file, or refuse to start while the scene is dirty (`onDirtyChange`). Lock editing during a run.
-3. Open the file in the agent's session before its first tool call, with one `scene_create` call.
-4. Write the exported form once at open and load it with `agent: false`.
-5. After each tool call that changes the scene, export and write the file before the agent sees the answer. Write through a temporary file, then a rename.
-6. Call `studio.loadExternalTextFile(text, { agent: true, filePath, fileName })`. Reuse the same `filePath` and `fileName`, since a load without `filePath` clears the Save target.
-7. Await each load before the next.
-8. While `studio.shouldAutoReloadExternal()` is false, keep the newest text and ask again on a timer.
-9. When `loadExternalTextFile` rejects, the scene stays. Send the message to the panel as an `error` event.
-
-The tools that return a new revision are `scene_create`, `scene_create_asset`, `scene_apply`, `scene_restore`, `mesh_edit` and `mesh_stack`. `scene_export_recipe` returns the recipe.
-
-### Keep the agent to the scene
-
-- Start the agent tool in an empty folder with only the Crucible MCP server. Turn its file and shell tools off.
-- Do not load your own instructions or settings into the run.
-- Tell it in the first line that the scene is already open and it must not create a new one.
-- Ask for small edits, one visible change each, to get a pointer per step.
-
-## Diagnostics
-
-Studio keeps a list of what went wrong or ran slow, so a bug report can come with facts. The list lives in memory (the last 200 entries) and goes nowhere on its own.
-
-| Entry | Recorded when |
-| --- | --- |
-| `error`, `rejection` | An uncaught error or an unhandled promise rejection, with its name, message and stack |
-| `contextLost`, `contextRestored` | The graphics context goes away and comes back |
-| `longTask` | A stretch of 50 ms or more blocked the page, where the browser reports it |
-| `slowOperation` | An add, duplicate, paste, delete, undo, redo, recipe load or change took 100 ms or longer, with its name, duration and the scene's size |
-
-Never recorded: the recipe, node, material or file names, paths and keys. Only numbers describe a scene (`nodes`, `triangles`). Messages are cut to 300 characters and stacks to 2,000. An error message from validation can still name an id, so read a report before you share it.
-
-To save the report, open **Help** and choose **Save diagnostics report**. It downloads `crucible-studio-diagnostics.json`. The file holds the Crucible version, the browser, the graphics vendor, the viewport and scene size, and the entries, oldest first.
-
-```js
-const studio = createStudio(container, {
-  diagnostics: { limit: 200, slowOperationMilliseconds: 100 }, // both optional
-  onDiagnostic: entry => hostLog.write(entry), // each entry as it is recorded
-});
-
-studio.diagnostics.report(); // the same object the menu saves
-studio.diagnostics.entries(); // a copy of the entries
-```
-
-## Headless controller for tools and tests
-
-Import `createStudioController` to drive picking, gizmo drags, snapping, look edits and camera bookmarks without DOM rendering.
-
-```js
-import { createAgentScene } from 'crucible/addons/agent-scene';
-import { createStudioController } from 'crucible/addons/studio';
-
-const scene = createAgentScene(recipe);
-const controller = createStudioController({ scene, viewportWidth: 960, viewportHeight: 540 });
-
-controller.pickAt(480, 270);
-controller.pickAt(300, 200, { mode: 'toggle' }); // adds the object there, or takes it out
-controller.saveBookmark('Front');
-controller.setSunAngles({ azimuthDegrees: -40, elevationDegrees: 52 });
-```
-
-The selection is an ordered set of node ids and one active id.
-
-| Call | Result |
-| --- | --- |
-| `controller.selectedNodeId` | The active id, or `null` |
-| `controller.selectedNodeIds` | A copy of the set |
-| `controller.selectNode(id)` | Replaces the selection with one node |
-| `controller.selectNodes(ids, { mode, active })` | Changes the set. `mode` is `'replace'` (the default), `'add'`, `'toggle'` or `'remove'`. `active` names the active node, which must be selected afterwards |
-| `controller.selectAll()`, `controller.invertSelection()` | Skip hidden nodes |
-| `controller.selectionRoots()` | The selected nodes that have no selected ancestor. A move or a delete acts on these |
-| `controller.pickAt(x, y, { mode })` | Takes the same modes |
-
-Without `active`, the last node that joined becomes active. A light or the camera is never selected together with nodes. A deleted node leaves the set. `onChange` details carry `selectedNodeIds` beside `selectedNodeId`. The object `createStudio` returns has the same calls: `studio.selectNodes(ids, { mode, active })`, `studio.selectAll()`, `studio.invertSelection()` and `studio.selectedNodeIds`.
-
-| Call | Result |
-| --- | --- |
-| `controller.gizmoHandles()` | The pivot, the object's world axes (`basis`) and the screen points of each handle |
-| `controller.selectionSilhouette()` | The selected object's triangles on screen as a flat list of x, y pairs. `null` above 8,000 triangles |
-| `controller.selectionMaskSource()` | The parts of a dense selection with the matrix that projects each one |
-| `controller.selectionOutline()` | The hull polygon around the selection |
-| `controller.frameSelectionPose()` | The camera that frames the selection, without moving anything |
-| `controller.moveViewportCamera(patch)` | Moves the camera without an undo step |
-
-The silhouette and the hull return `null` when nothing is selected or part of the object is behind the camera.
-
-## What Studio edits in the recipe
-
-1. Viewport clicks and gizmo drags emit `set-node` updates on `translation`, `rotation` and `scale`, along the object's own axes.
-2. `setInteractionSettings({ snapEnabled, snapTarget })` turns snapping on and picks the target. `updateGizmoDrag(x, y, { ctrlKey })` flips it for one move.
-3. Material and look controls update the active material, `environment` and `effects` sections.
-4. Saved camera bookmarks read and write named shots in `recipe.timeline.shots`.
-5. Every change exports cleanly with `exportRecipe()`, so AI agents can continue from the same scene revision.
-
-### Display, Selectable and Show in renders
+## Display, Selectable and Show in renders
 
 Select one or more parts and open `Render & Display` in the Object tab. It also holds `display`, `selectable`, `render`, `holdout`, `shadowCatcher`, `shadowOnly`, `decal`, `depthLayer`, `billboard` and a `Relations` section. Pick how the part draws in the viewport:
 
@@ -1769,7 +1414,7 @@ Select one or more parts and open `Render & Display` in the Object tab. It also 
 
 Each change is one undo step. A mixed selection shows Mixed until you pick a value. It takes up to 64 parts at once.
 
-### Weight paint
+## Weight paint
 
 In Weight Paint, painting a group named after a bone of the mesh's armature changes how the mesh follows that bone (see [rigging](agent-motion.md)). The Z shading chooser includes the collapsible `Render pass (AOV)` drawer.
 
