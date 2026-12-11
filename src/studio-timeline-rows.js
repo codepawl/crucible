@@ -7,7 +7,8 @@ import { eulerDegreesToQuaternion, quaternionToEulerDegrees } from './studio-con
 import { nodeAnimatedEntries, POSE_PROPERTIES } from './studio-property-keys.js';
 import { KEY_NUDGE_STEP, KEY_TIME_STEP, keyMarkerOffset, keyTimeFromPointer, snapKeyTime } from './studio-timeline-keys.js';
 import { FREE_DRAG_GAP, FREE_DRAG_STEP, clampKeyDelta, dragReadoutText, keyHitRect, keyIdentity, movedTime, rectangleBetween, rectanglesOverlap, trackIdentity } from './studio-timeline-key-drag.js';
-import { createRowToggles, lockedRowMessage, timelineLocksFor } from './studio-timeline-row-toggles.js';
+import { createRowToggles, timelineLocksFor } from './studio-timeline-row-toggles.js';
+import { lockedRowMessage } from './studio-key-lock.js';
 
 const DEFAULT_FPS = 24;
 
@@ -120,11 +121,13 @@ export function createTimelineRows({
   let dragState = null;
   let boxState = null;
   let suppressClick = false;
-  const locks = timelineLocksFor(controller);
+  const locks = timelineLocksFor(controller, announce);
   // Every selected key by identity. `selection` is the one key the editor shows: set only while exactly one key is selected.
   let selectedKeys = new Map();
   let hiddenNodeIds = new Set();
   let playheads = [];
+  // The summary lane of each part by group key, so a key drag can redraw its merged diamonds without rebuilding the rows.
+  let summaryLanes = new Map();
   const collapsedGroups = new Set();
 
   let keyMarkers = [];
@@ -154,7 +157,7 @@ export function createTimelineRows({
     deleteButton,
   );
 
-  function visibleEntries() {
+  function visibleEntries(recipe = null) {
     if (scope === 'all') {
       return controller.allPropertyKeys();
     }
@@ -162,7 +165,7 @@ export function createTimelineRows({
     if (!nodeId) {
       return [];
     }
-    const tracks = controller.exportRecipe().motion?.tracks ?? [];
+    const tracks = (recipe ?? controller.exportRecipe()).motion?.tracks ?? [];
     return nodeAnimatedEntries(tracks, nodeId);
   }
 
@@ -407,6 +410,7 @@ export function createTimelineRows({
     for (const moving of dragState.moving) {
       moving.marker.style.insetInlineStart = keyMarkerOffset(movedTime(moving.time, dragState.delta), duration);
     }
+    followDragInSummaries();
     showReadout(dragReadoutText(dragState.delta, { fps, free }));
   }
 
@@ -509,6 +513,28 @@ export function createTimelineRows({
     return group.kind === 'node' && group.id !== null && group.id === controller.selectedNodeId;
   }
 
+  /** The merged diamonds of a part: one per distinct time over its channels, with `shifts` (key identity to new time) applied. */
+  function mergedMarks(group, duration, shifts) {
+    const times = group.entries.flatMap(entry => entry.keys.map(key => shifts.get(keyIdentity(keyOf(entry, key.time))) ?? key.time));
+    return [...new Set(times)].map(time => {
+      const merged = createElement(documentReference, 'span', { className: 'crucible-studio-lane-key-merged', dataset: { time: String(time) }, attributes: { 'aria-hidden': 'true' } });
+      merged.style.insetInlineStart = keyMarkerOffset(time, duration);
+      return merged;
+    });
+  }
+
+  /** Moves the merged diamonds of every part a drag touches, so a summary row follows its keys while they are dragged. */
+  function followDragInSummaries() {
+    const { moving, delta, duration } = dragState;
+    const shifts = new Map(moving.map(entry => [keyIdentity(keyOf(entry.target, entry.time)), movedTime(entry.time, delta)]));
+    const touched = new Set(moving.map(entry => `${entry.target.kind}:${entry.target.id ?? ''}`));
+    for (const groupKey of touched) {
+      const summary = summaryLanes.get(groupKey);
+      summary?.lane.querySelectorAll('.crucible-studio-lane-key-merged').forEach(mark => mark.remove());
+      summary?.lane.append(...mergedMarks(summary.group, duration, shifts));
+    }
+  }
+
   /** One header row per part: collapse arrow, name, keyed-channel count, and the merged keys of its channels, collapsed or not. */
   function createGroupHeader(group, duration) {
     const collapsed = collapsedGroups.has(group.key);
@@ -535,12 +561,8 @@ export function createTimelineRows({
     );
     title.addEventListener('click', () => selectGroupPart(group));
     const lane = createElement(documentReference, 'div', { className: 'crucible-studio-keylane' });
-    const times = [...new Set(group.entries.flatMap(entry => entry.keys.map(key => key.time)))];
-    lane.append(...times.map(time => {
-      const merged = createElement(documentReference, 'span', { className: 'crucible-studio-lane-key-merged', dataset: { time: String(time) }, attributes: { 'aria-hidden': 'true' } });
-      merged.style.insetInlineStart = keyMarkerOffset(time, duration);
-      return merged;
-    }));
+    summaryLanes.set(group.key, { lane, group });
+    lane.append(...mergedMarks(group, duration, new Map()));
     return createElement(
       documentReference,
       'div',
@@ -756,18 +778,21 @@ export function createTimelineRows({
     if (dragState || boxState) {
       return;
     }
-    const entries = visibleEntries();
+    const recipe = controller.exportRecipe();
+    const entries = visibleEntries(recipe);
     const presentKeys = new Set(entries.flatMap(entry => entry.keys.map(key => keyIdentity(keyOf(entry, key.time)))));
     const keptKeys = [...selectedKeys.values()].filter(key => presentKeys.has(keyIdentity(key)));
     if (keptKeys.length !== selectedKeys.size || (selection && !selectedKey(selectedEntry(entries)))) {
       replaceSelection(keptKeys);
       notifySelection();
     }
-    hiddenNodeIds = new Set(controller.exportRecipe().nodes.filter(node => node.visible === false).map(node => node.id));
+    locks.prune(new Set(recipe.nodes.map(node => node.id)));
+    hiddenNodeIds = new Set(recipe.nodes.filter(node => node.visible === false).map(node => node.id));
     const signature = JSON.stringify([scope, controller.selectedNodeId, duration, [...selectedKeys.keys()], entries, [...collapsedGroups], locks.signature(), [...hiddenNodeIds]]);
     if (force || signature !== shownSignature) {
       shownSignature = signature;
       playheads = [];
+      summaryLanes = new Map();
       keyMarkers = [];
       placedAt = '';
       const keptFocus = documentReference.activeElement?.closest?.('.crucible-studio-keyrows') ?? null;

@@ -1,0 +1,1 @@
+- Studio timeline: a locked part or channel now refuses every key a person writes (Add key, Anim Pro Key selected, key buttons, curve and sheet edits), auto-key moves a locked part without a key and says so once per drag, and deleting a part drops its lock (#3963)

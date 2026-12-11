@@ -255,3 +255,18 @@ test('the eye on a part row writes the part visibility like the Scene list eye',
   assert.equal(ui.rows.rowsElement.querySelector('.crucible-studio-keyrow-eye').getAttribute('aria-label'), 'Show hero');
   assert.equal(ui.rows.rowsElement.querySelectorAll('.crucible-studio-keyrow-eye').length, 1, 'channel rows leave the eye slot empty');
 });
+
+test('a part summary row follows its keys while they are dragged, and Escape puts it back', () => {
+  const ui = mountRows();
+  const summaryTimes = () => ui.rows.rowsElement.querySelectorAll('.crucible-studio-keygroup .crucible-studio-lane-key-merged').map(mark => Number(mark.dataset.time)).sort((first, second) => first - second);
+  assert.deepEqual(summaryTimes(), [0, 1, 2]);
+  const key = ui.marker('translation', 1);
+  dispatch(key, 'pointerdown', { button: 0, clientX: xAt(1) });
+  dispatch(key, 'pointermove', { clientX: xAt(1) + 50 });
+  const during = summaryTimes();
+  assert.equal(during.length, 4, 'the other channels still hold 1 s, so the dragged key shows as its own diamond');
+  assert.ok(during.some(time => time > 1.4 && time < 1.6), 'a summary diamond sits near 1.5 s while the key is dragged');
+  assert.deepEqual(ui.times('translation'), [0, 1, 2], 'the recipe has not changed before release');
+  dispatch(document, 'keydown', { key: 'Escape' });
+  assert.deepEqual(summaryTimes(), [0, 1, 2], 'cancelling restores the summary');
+});
