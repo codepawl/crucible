@@ -2,12 +2,14 @@
 // Constraints are solved in a fixed order with no random numbers, so the same input always gives the same frames,
 // and playback is an interpolation between two recorded frames: a seek never runs the solver.
 
+import { applyInflation, checkRange, CLOTH_PRESSURE_RANGE, CLOTH_SHRINK_RANGE, withClothPreset } from './cloth-presets.js';
 import { assertClosedMesh, createShapeMatching, signedVolume, solveShapeMatching, solveVolume, SOFT_BODY_LIMITS } from './soft-body.js';
 import { BEND_MODELS, buildDihedrals, setDihedralCreases, solveDihedrals } from './cloth-bending.js';
 import { blendSoftPins, checkPinWeights, createSewing, isSoftPin, pushOutOfMesh } from './cloth-options.js';
 import { connectedPairs, createSelfCollision, maxSelfCollisionRadius, SELF_COLLISION_LIMITS } from './cloth-self-collision.js';
 
 export { createMeshCollider } from './cloth-options.js';
+export { CLOTH_PRESETS } from './cloth-presets.js';
 
 export const CLOTH_LIMITS = Object.freeze({
   maxParticles: 5000,
@@ -112,6 +114,15 @@ function buildConstraints(positions, triangles, particleCount, bendStiffness, st
     restLengths[constraint] = Math.hypot(positions[a] - positions[b], positions[a + 1] - positions[b + 1], positions[a + 2] - positions[b + 2]);
   }
   return { dihedrals, count: firsts.length, stretchCount, bendOfEdge, firsts: Uint32Array.from(firsts), seconds: Uint32Array.from(seconds), stiffnesses: Float64Array.from(stiffnesses), restLengths };
+}
+
+// A shrink of 0.1 makes every rest length 0.9 of what it was, so the sheet pulls tight; a negative one lets it hang loose.
+function applyShrink(constraints, shrink = 0) {
+  checkRange(shrink, 'shrink', CLOTH_SHRINK_RANGE);
+  if (shrink === 0) return;
+  for (let constraint = 0; constraint < constraints.count; constraint++) {
+    constraints.restLengths[constraint] *= 1 - shrink;
+  }
 }
 
 // Rest area each particle represents (a third of its triangles), used to turn wind pressure into acceleration.
@@ -579,6 +590,9 @@ function tearOverstretched(cloth, substepSeconds) {
  * A sheet that steps one frame at a time, so pins, wind and colliders can change while it runs. It is the solver
  * `bakeCloth` records from: the same positions and options step to the same frames. Arguments and options are those of
  * `bakeCloth`, plus:
+ * - preset ('silk', 'cotton', 'denim', 'leather' or 'rubber'): fills stiffness, bend, damping and density from CLOTH_PRESETS for every one you leave out.
+ * - shrink (-0.5 to 0.5, default 0): every rest length becomes (1 - shrink) times its length, so the sheet pulls tight (positive) or hangs loose (negative).
+ * - pressure (pascals, -100 to 100, default 0): a force along each triangle's normal times its area; positive inflates a closed mesh wound outward. softBody.pressure is the volume-holding kind.
  * - bendYield (radians, needs bendModel 'dihedral') and bendSet (0 to 1, default 0.1): past that bend angle a fold keeps bendSet of the excess as its new rest angle each substep, so creases stay (default off: the sheet pulls its folds flat).
  * - staticFriction (0 to 1, default 0): sideways travel up to this multiple of the contact depth is held completely on a collider, so cloth rests on a slope below its friction angle.
  * - moving.releaseSubstep (default never): the substep from which the anchors are let go.
@@ -591,7 +605,8 @@ function tearOverstretched(cloth, substepSeconds) {
  * pinForce(index, out), setExtraMass(index, kilograms), breakConstraint(edge), broken, constraintCount, particleCount,
  * particleMass }. `positions` is a Float32Array of 3 numbers per particle, updated in place by every step.
  */
-export function createCloth(positions, triangles, options = {}) {
+export function createCloth(positions, triangles, callerOptions = {}) {
+  const options = withClothPreset(callerOptions);
   const particleCount = positions.length / 3;
   const colliders = options.colliders ?? [];
   const moving = options.moving ?? null;
@@ -608,6 +623,8 @@ export function createCloth(positions, triangles, options = {}) {
     throw new RangeError(`Cloth bendModel must be one of ${BEND_MODELS.join(', ')}; found ${bendModel}.`);
   }
   const constraints = buildConstraints(positions, triangles, particleCount, checkUnit(options.bend ?? 0.1, 'bend', 1), checkUnit(options.stiffness ?? 0.9, 'stiffness', 1), stiffnessWeights, bendModel);
+  applyShrink(constraints, options.shrink);
+  const pressure = checkRange(options.pressure ?? 0, 'pressure', CLOTH_PRESSURE_RANGE);
   const bendYield = options.bendYield === undefined ? null : checkUnit(options.bendYield, 'bendYield', Math.PI);
   const bendSet = checkUnit(options.bendSet ?? DEFAULT_BEND_SET, 'bendSet', 1);
   if (bendYield !== null && !constraints.dihedrals) {
@@ -675,6 +692,7 @@ export function createCloth(positions, triangles, options = {}) {
     pinImpulses.fill(0);
     for (let substep = 0; substep < substeps; substep++) {
       if (hasWind) applyWind(state, wind, areas, triangles, substepSeconds, density);
+      if (pressure !== 0) applyInflation(state, pressure, areas, triangles, substepSeconds, density, triangleNormal);
       options.applyFields?.(state.positions, state.velocities, substepsDone * substepSeconds, substepSeconds);
       previous.set(state.positions);
       let activeColliders = stepColliders;
