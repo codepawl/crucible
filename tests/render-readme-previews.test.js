@@ -53,7 +53,6 @@ test('renderSize keeps the published size, and shrinks only wide stills in previ
 test('drawSize draws everything but the Cook stills at twice the published size', () => {
   const byName = name => PREVIEWS.find(preview => preview.name === name);
   assert.deepEqual(drawSize(byName('showcase-port'), false), { width: 2560, height: 1440 });
-  assert.deepEqual(drawSize(byName('showcase-port'), false), { width: 2560, height: 1440 });
   assert.deepEqual(drawSize(byName('showcase-port'), true), { width: PREVIEW_STILL_WIDTH, height: 360 });
   assert.deepEqual(drawSize(byName('hero-classroom'), false), { width: 1600, height: 900 });
   assert.deepEqual(drawSize(byName('feature-clockwork'), false), { width: 960, height: 540 });

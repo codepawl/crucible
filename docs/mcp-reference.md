@@ -404,7 +404,7 @@ On a `floorPlan` node, `area` also lists `rooms: [{ room, area }]`. Each is the 
 
 #### Look size and diagnostics
 
-`scene_look` honours `width` and `height` up to 1024 each. The one cap on top of that is the 1 MiB response budget for the PNG, counted in bytes. A calm scene keeps its whole size, and a busy picture (hatching, line art, planks, bricks, emissive text) may not. 
+`scene_look` honours `width` and `height` up to 1024 each. The one cap on top of that is the 1 MiB response budget for the PNG, counted in bytes. A calm scene keeps its whole size, and a busy picture (hatching, line art, planks, bricks, emissive text) may not.
 
 When a picture encodes over the budget, the preview renders again at the scale that should fit (at most 0.9, at least 0.5 of the size, with the aspect kept), up to four times. It fails only when the smallest step still does not fit. Every look says what happened in `size`: `{ requested: { width, height }, returned: { width, height }, capped, maximumBytes }`. When `capped` is true, `returnedWidth`, `returnedHeight` and a `note` name the smaller size too, and asking for that size or smaller skips the retry.
 
@@ -442,7 +442,7 @@ The recipe uses `format: 'crucible.scene'` and `schemaVersion: 1`.
 
 ### Asking the person
 
-`scene_ask_user` is for a change the person cannot put in words. It renders the current view, opens it in their default browser on a loopback address under a random path, and waits up to `timeoutSeconds` (default 300, at most 900). The person pins up to 16 points with a note of at most 280 characters each and presses Send. Each mark comes back with its pixel and the `partId`, world `point` and `normal` the pin lands on (all `null` on empty sky). It also has the `distance` from the camera and the part's `material`. The answer also has the `result.view` camera and a PNG with the numbered pins. 
+`scene_ask_user` is for a change the person cannot put in words. It renders the current view, opens it in their default browser on a loopback address under a random path, and waits up to `timeoutSeconds` (default 300, at most 900). The person pins up to 16 points with a note of at most 280 characters each and presses Send. Each mark comes back with its pixel and the `partId`, world `point` and `normal` the pin lands on (all `null` on empty sky). It also has the `distance` from the camera and the part's `material`. The answer also has the `result.view` camera and a PNG with the numbered pins.
 
 A cancelled or timed-out page returns `outcome` `cancelled` or `timeout` with no marks. Nothing leaves the machine, and the tool takes no code or remote URL.
 
