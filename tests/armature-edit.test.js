@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createAgentScene } from '../src/agent-scene.js';
 import { loadArmatureEdits } from '../src/mesh.js';
-import { normalizeArmatures } from '../src/rig.js';
+import { boneTails, MAX_BONES, normalizeArmatures } from '../src/rig.js';
 import { duplicateBones, extrudeBone, fillBones, oppositeSideName, renameBoneSides, subdivideBone, symmetrizeBones } from '../src/armature-edit.js';
 
 const bone = (name, parent, head, tail) => ({ name, parent, head, tail });
@@ -182,4 +182,98 @@ test('every edit result passes the armature validation of set-armatures', () => 
     const [normalized] = normalizeArmatures([armature], { resolveBounds: () => { throw new Error('unused'); } });
     assert.equal(normalized.bones.length, armature.bones.length);
   }
+});
+
+test('the private bone limit equals the one in rig.js', () => {
+  const chain = count => ({ id: 'rig', bones: Array.from({ length: count }, (_, index) => bone(`b${index}`, index === 0 ? null : `b${index - 1}`, [index, 0, 0], [index + 1, 0, 0])) });
+  assert.equal(extrudeBone(chain(MAX_BONES - 1), 'b0', { length: 1, name: 'last' }).bones.length, MAX_BONES);
+  assert.throws(() => extrudeBone(chain(MAX_BONES), 'b0', { length: 1, name: 'last' }), new RegExp(`${MAX_BONES + 1} bones, over the limit of ${MAX_BONES}`));
+});
+
+test('the private tail rule gives exactly the tails of rig.js for every branch', () => {
+  const input = {
+    id: 'rig',
+    bones: [
+      { name: 'explicit', parent: null, head: [0, 0, 0], tail: [0, 2, 0] },
+      { name: 'hub', parent: null, head: [5, 0, 0] },
+      { name: 'one', parent: 'hub', head: [5, 1, 0] },
+      { name: 'two', parent: 'hub', head: [7, 3, 0] },
+      { name: 'leaf', parent: 'one', head: [5, 2, 1] },
+      { name: 'solo', parent: null, head: [9, 9, 9] },
+      { name: 'single', parent: null, head: [-4, 0, 0] },
+      { name: 'only', parent: 'single', head: [-4, 2, 0] },
+    ],
+  };
+  const result = extrudeBone(input, 'explicit', { length: 1, name: 'extra' });
+  assert.deepEqual(result.bones.slice(0, input.bones.length).map(entry => entry.tail), boneTails(input));
+  assert.deepEqual(result.bones[1].tail, [6, 2, 0]);
+  assert.deepEqual(result.bones[4].tail, [5, 2.5, 1.5]);
+  assert.deepEqual(result.bones[5].tail, [9, 9.1, 9]);
+});
+
+test('a bone named like an object property does not break rename sides', () => {
+  const input = { id: 'rig', bones: [bone('constructor', null, [0, 0, 0], [0, 1, 0]), bone('toString', 'constructor', [0, 1, 0], [0, 2, 0]), bone('constructor.L', 'toString', [1, 1, 0], [2, 1, 0]), bone('constructor.R', 'toString', [-1, 1, 0], [-2, 1, 0])] };
+  const { armature, nameMap } = renameBoneSides(input);
+  assert.deepEqual(armature.bones.map(entry => [entry.name, entry.parent]), [['constructor', null], ['toString', 'constructor'], ['constructor.R', 'toString'], ['constructor.L', 'toString']]);
+  assert.deepEqual(nameMap, { 'constructor.L': 'constructor.R', 'constructor.R': 'constructor.L' });
+  assert.deepEqual(structuredClone(nameMap), nameMap);
+  assert.deepEqual(JSON.parse(JSON.stringify(nameMap)), nameMap);
+  assert.equal(Object.getPrototypeOf(nameMap), Object.prototype);
+});
+
+test('ordinary words with left or right inside stay untouched', () => {
+  for (const name of ['upright', 'bright', 'cleft', 'leftover', 'copyright', 'Elbow.Lower', 'tail_left_rib', 'spine']) {
+    assert.equal(oppositeSideName(name), null, name);
+  }
+});
+
+test('the accepted side forms swap and swap back', () => {
+  const pairs = [['armLeft', 'armRight'], ['LeftArm', 'RightArm'], ['arm_left', 'arm_right'], ['left_arm', 'right_arm'], ['arm.left', 'arm.right'], ['arm.Left', 'arm.Right'], ['arm-left', 'arm-right'], ['leftArm', 'rightArm']];
+  for (const [first, second] of pairs) {
+    assert.equal(oppositeSideName(first), second);
+    assert.equal(oppositeSideName(second), first);
+  }
+});
+
+test('edits that would generate a name over 64 characters name the function, the name and what to pass', () => {
+  const long = 'a'.repeat(62);
+  const input = { id: 'rig', bones: [bone(long, null, [0, 0, 0], [0, 1, 0])] };
+  assert.throws(() => extrudeBone(input, long, { length: 1 }), /extrudeBone: the generated name "a+\.001" is 66 characters, over the limit of 64; pass a shorter name/);
+  assert.throws(() => duplicateBones(input, [long]), /duplicateBones: the generated name ".*\.copy" is 67 characters.*a shorter suffix/);
+  assert.throws(() => subdivideBone(input, long, { cuts: 1 }), /subdivideBone: the generated name .*66 characters/);
+  assert.throws(() => fillBones({ id: 'rig', bones: [bone(long, null, [0, 0, 0], [0, 1, 0]), bone('b', null, [0, 3, 0], [0, 4, 0])] }, long, 'b'), /fillBones: the generated name .*\.fill" is 67 characters/);
+  const leftName = `${'a'.repeat(60)}Left`;
+  const sided = { id: 'rig', bones: [bone(leftName, null, [1, 0, 0], [2, 0, 0])] };
+  assert.throws(() => symmetrizeBones(sided), /symmetrizeBones: the generated name .*Right" is 65 characters/);
+  assert.throws(() => renameBoneSides(sided), /renameBoneSides: the generated name .*Right" is 65 characters/);
+});
+
+test('symmetrize across y and z gives exact mirrored values', () => {
+  const input = { id: 'rig', bones: [bone('root', null, [0, 0, 0], [0, 1, 0]), bone('wing.L', 'root', [0.5, 2, 3], [1, 3, -1])] };
+  assert.deepEqual(symmetrizeBones(input, { axis: 'y' }).bones[2], bone('wing.R', 'root', [0.5, -2, 3], [1, -3, -1]));
+  assert.deepEqual(symmetrizeBones(input, { axis: 'z' }).bones[2], bone('wing.R', 'root', [0.5, 2, -3], [1, 3, 1]));
+  assert.equal(symmetrizeBones(input, { axis: 'x' }).bones[2].head[0], -0.5);
+  assert.equal(symmetrizeBones(input, { axis: 'y', direction: 'negative' }).bones.length, 2);
+});
+
+test('symmetrize overwrites an existing opposite bone and leaves its other children attached to it', () => {
+  const input = {
+    id: 'rig',
+    bones: [
+      bone('spine', null, [0, 0, 0], [0, 1, 0]),
+      bone('arm.L', 'spine', [1, 1, 0], [2, 1, 0]),
+      bone('arm.R', 'spine', [-5, 5, 5], [-6, 5, 5]),
+      bone('ring', 'arm.R', [-6, 5, 5], [-7, 5, 5]),
+    ],
+  };
+  const result = symmetrizeBones(input);
+  assert.deepEqual(result.bones.find(entry => entry.name === 'arm.R'), bone('arm.R', 'spine', [-1, 1, 0], [-2, 1, 0]));
+  assert.deepEqual(result.bones.find(entry => entry.name === 'ring'), bone('ring', 'arm.R', [-6, 5, 5], [-7, 5, 5]));
+  assert.equal(result.bones.length, 4);
+});
+
+test('a side-marked bone lying on the plane stays as it is', () => {
+  const input = { id: 'rig', bones: [bone('spine', null, [0, 0, 0], [0, 1, 0]), bone('jaw.L', 'spine', [0, 1, 0], [0, 2, 0])] };
+  const result = symmetrizeBones(input);
+  assert.deepEqual(result.bones, input.bones);
 });

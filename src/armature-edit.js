@@ -1,16 +1,34 @@
-import { boneTails, MAX_BONES } from './rig.js';
-
 // Edit operations on an armature of the recipe `armatures` list: { id, bones: [{ name, parent, head, tail? }], ... }. Each
 // function takes an armature and returns a new one, never changing its input. Same input gives the same bytes, and every result
 // passes `normalizeArmatures` (parents first, unique names, at most MAX_BONES bones). A bone stores head, tail and parent only,
 // so there is no roll to carry. Bones with a missing `tail` get an explicit one in a result, so adding a child never moves
 // the end of a bone that used to take its end from its children.
 
+// Private copies of MAX_BONES and boneTails from rig.js. Importing rig.js would pull gl-matrix, animation and skinning into the
+// lazy mesh chunk, and moving them to a shared leaf module grows the core bundle. tests/armature-edit.test.js checks both
+// copies stay equal to rig.js.
+const MAX_BONES = 128;
+
+function boneTails(armature) {
+  const children = new Map();
+  for (const bone of armature.bones) {
+    if (bone.parent !== null) children.set(bone.parent, [...(children.get(bone.parent) ?? []), bone]);
+  }
+  const headByName = new Map(armature.bones.map(bone => [bone.name, bone.head]));
+  return armature.bones.map(bone => {
+    if (bone.tail) return bone.tail;
+    const kids = children.get(bone.name);
+    if (kids) return [0, 1, 2].map(axis => kids.reduce((total, kid) => total + kid.head[axis], 0) / kids.length);
+    if (bone.parent !== null) return bone.head.map((component, axis) => component + (component - headByName.get(bone.parent)[axis]) * 0.5);
+    return [bone.head[0], bone.head[1] + 0.1, bone.head[2]];
+  });
+}
+
 const MAX_CUTS = 64;
 const MAX_NAME_LENGTH = 64;
 const AXES = { x: 0, y: 1, z: 2 };
 const PLANE_TOLERANCE = 1e-6;
-const SUFFIX_PAIRS = [['.L', '.R'], ['.l', '.r'], ['_L', '_R'], ['_l', '_r'], ['Left', 'Right'], ['left', 'right']];
+const SUFFIX_PAIRS = [['.L', '.R'], ['.l', '.r'], ['_L', '_R'], ['_l', '_r'], ['_left', '_right'], ['.left', '.right'], ['-left', '-right']];
 
 function fail(tool, message) {
   return new RangeError(`${tool}: ${message}`);
@@ -43,6 +61,11 @@ function readName(tool, value, label) {
     throw fail(tool, `${label} must be a name of 1 to ${MAX_NAME_LENGTH} characters; got ${JSON.stringify(value)}.`);
   }
   return value;
+}
+
+function readGeneratedName(tool, name, fix) {
+  if (name.length > MAX_NAME_LENGTH) throw fail(tool, `the generated name ${JSON.stringify(name)} is ${name.length} characters, over the limit of ${MAX_NAME_LENGTH}; pass ${fix}.`);
+  return name;
 }
 
 function checkBoneCount(tool, bones) {
@@ -99,7 +122,7 @@ export function extrudeBone(armature, bone, { offset, length, name } = {}) {
     tailOffset = parent.tail.map((component, axis) => ((component - parent.head[axis]) / parentLength) * length);
   }
   const taken = new Set(bones.map(candidate => candidate.name));
-  const childName = name === undefined ? uniqueName(bone, taken) : readName(tool, name, 'name');
+  const childName = name === undefined ? readGeneratedName(tool, uniqueName(bone, taken), 'a shorter name') : readName(tool, name, 'name');
   if (taken.has(childName)) throw fail(tool, `name ${JSON.stringify(childName)} is already a bone; pass a name no bone uses.`);
   bones.push({ name: childName, parent: bone, head: parent.tail.slice(), tail: add(parent.tail, tailOffset) });
   checkBoneCount(tool, bones);
@@ -121,7 +144,7 @@ export function duplicateBones(armature, bones, { suffix = '.copy', offset = [0,
   const copies = [];
   for (const bone of all) {
     if (!copied.has(bone.name)) continue;
-    const copyName = uniqueName(readName(tool, `${bone.name}${suffix}`, 'name with suffix'), taken);
+    const copyName = readGeneratedName(tool, uniqueName(`${bone.name}${suffix}`, taken), 'a shorter suffix');
     taken.add(copyName);
     renamed.set(bone.name, copyName);
   }
@@ -145,7 +168,7 @@ export function subdivideBone(armature, bone, { cuts } = {}) {
   const taken = new Set(all.map(candidate => candidate.name));
   const pieces = [];
   for (let piece = 0; piece <= cuts; piece++) {
-    const name = piece === 0 ? bone : uniqueName(`${bone}.${String(piece).padStart(3, '0')}`, taken);
+    const name = piece === 0 ? bone : readGeneratedName(tool, uniqueName(`${bone}.${String(piece).padStart(3, '0')}`, taken), 'a bone with a shorter name');
     taken.add(name);
     const head = piece === 0 ? source.head : pieces[piece - 1].tail;
     const tail = piece === cuts ? source.tail : lerp(source.head, source.tail, (piece + 1) / (cuts + 1));
@@ -173,14 +196,14 @@ export function fillBones(armature, from, to, { name } = {}) {
   const end = all.find(bone => bone.name === to).head;
   if (lengthOf(start, end) === 0) throw fail(tool, `the tail of ${JSON.stringify(from)} and the head of ${JSON.stringify(to)} are at the same point, so there is no gap to fill.`);
   const taken = new Set(all.map(bone => bone.name));
-  const fillName = name === undefined ? uniqueName(`${from}.fill`, taken) : readName(tool, name, 'name');
+  const fillName = name === undefined ? readGeneratedName(tool, uniqueName(`${from}.fill`, taken), 'a shorter name') : readName(tool, name, 'name');
   if (taken.has(fillName)) throw fail(tool, `name ${JSON.stringify(fillName)} is already a bone; pass a name no bone uses.`);
   const result = [...all, { name: fillName, parent: from, head: start.slice(), tail: end.slice() }];
   checkBoneCount(tool, result);
   return withBones(armature, result);
 }
 
-/** The other side of a side-marked name (`.L`, `_r`, `Left`, a `left` prefix before a capital), or null when the name has no side. */
+/** The other side of a side-marked name (`.L`, `_r`, `_left`, `.Left`, `armLeft`, `LeftArm`, a `left` prefix before a capital or separator), or null when the name has no side. */
 export function oppositeSideName(name) {
   for (const [first, second] of SUFFIX_PAIRS) {
     if (name.length > first.length && name.endsWith(first)) return name.slice(0, -first.length) + second;
@@ -188,7 +211,7 @@ export function oppositeSideName(name) {
   }
   const prefix = /^(left|right)(?=[A-Z_.-])/.exec(name);
   if (prefix) return (prefix[1] === 'left' ? 'right' : 'left') + name.slice(prefix[1].length);
-  const word = /(Left|Right)(?![a-z])/.exec(name);
+  const word = /(?<=^|[a-z0-9_.-])(Left|Right)(?![a-z])/.exec(name);
   if (word) return name.slice(0, word.index) + (word[1] === 'Left' ? 'Right' : 'Left') + name.slice(word.index + word[1].length);
   return null;
 }
@@ -239,6 +262,7 @@ export function symmetrizeBones(armature, { axis = 'x', direction = 'positive' }
     const mirroredParent = bone.parent === null ? null : sources.get(bone.parent) ?? bone.parent;
     mirrors.set(sources.get(bone.name), { name: sources.get(bone.name), parent: mirroredParent, head: reflect(bone.head, axisIndex), tail: reflect(bone.tail, axisIndex) });
   }
+  for (const opposite of sources.values()) readGeneratedName(tool, opposite, 'bones with shorter names');
   const kept = all.map(bone => mirrors.get(bone.name) ?? bone);
   const existing = new Set(all.map(bone => bone.name));
   const created = [...mirrors.values()].filter(bone => !existing.has(bone.name));
@@ -258,7 +282,7 @@ export function renameBoneSides(armature, { bones } = {}) {
   readArmature(tool, armature);
   if (bones !== undefined && !Array.isArray(bones)) throw fail(tool, `bones must be a list of bone names, such as ["arm.L", "arm.R"]; got ${JSON.stringify(bones)}.`);
   const chosen = bones === undefined ? null : new Set(bones.map(name => readBoneName(tool, armature, name)));
-  const nameMap = {};
+  const nameMap = new Map();
   const taken = new Set(armature.bones.map(bone => bone.name));
   for (const bone of armature.bones) {
     if (chosen && !chosen.has(bone.name)) continue;
@@ -267,10 +291,10 @@ export function renameBoneSides(armature, { bones } = {}) {
       if (chosen) throw fail(tool, `bone ${JSON.stringify(bone.name)} has no side marker to swap; use .L/.R, _l/_r, Left/Right or a left/right prefix.`);
       continue;
     }
-    nameMap[bone.name] = opposite;
+    nameMap.set(bone.name, readGeneratedName(tool, opposite, 'bones with shorter names'));
   }
-  const finalNames = new Set(armature.bones.map(bone => nameMap[bone.name] ?? bone.name));
+  const finalNames = new Set(armature.bones.map(bone => nameMap.get(bone.name) ?? bone.name));
   if (finalNames.size !== taken.size) throw fail(tool, 'a swapped name would match a bone that keeps its name; include both sides of each pair in bones, such as ["arm.L", "arm.R"].');
-  const renamed = armature.bones.map(bone => ({ ...bone, name: nameMap[bone.name] ?? bone.name, parent: bone.parent === null || bone.parent === undefined ? null : nameMap[bone.parent] ?? bone.parent }));
-  return { armature: withBones(armature, renamed), nameMap };
+  const renamed = armature.bones.map(bone => ({ ...bone, name: nameMap.get(bone.name) ?? bone.name, parent: bone.parent === null || bone.parent === undefined ? null : nameMap.get(bone.parent) ?? bone.parent }));
+  return { armature: withBones(armature, renamed), nameMap: Object.fromEntries(nameMap) };
 }

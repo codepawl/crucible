@@ -1,1 +1,1 @@
-- entry:mesh: `loadArmatureEdits` is one dynamic import line; its module imports `boneTails` from the rig code, which now sits in the lazy mesh chunk (+5842 bytes gzip with lazy); `scene:agent-scene` and its lazy row stay level
+- entry:mesh: `loadArmatureEdits` is one dynamic import line (+31 bytes); the edit module loads on demand and adds +3325 bytes to `entry:mesh+lazy`. It keeps private copies of the bone limit and `boneTails` so it does not pull the rig code into that chunk, and `scene:agent-scene` and its lazy row stay level
