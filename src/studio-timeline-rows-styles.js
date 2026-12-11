@@ -94,11 +94,14 @@ const STUDIO_TIMELINE_ROWS_CSS = `
   max-block-size: min(360px, calc(100dvh - 180px));
   overflow-y: auto;
 }
-@media (max-width: 1000px) {
-  .crucible-studio[data-workspace="animate"]:has(.crucible-studio-motion-drawer:not([hidden])) .crucible-studio-readout {
-    inset-block-end: calc(var(--studio-edge, 12px) + 280px);
-    inset-inline-start: calc(var(--studio-edge, 12px) * 2 + 52px);
-  }
+.crucible-studio[data-floating="false"]:not([data-compact="true"])[data-workspace="animate"]:not([data-drawer-open="true"]) .crucible-studio-readout {
+  inset-inline-start: calc(var(--studio-edge) * 2 + var(--studio-rail));
+  inset-block-end: calc(var(--studio-edge) + var(--studio-drawer-clear, 44px) + 156px);
+}
+.crucible-studio[data-workspace="animate"]:not([data-drawer-open="true"]):has(.crucible-studio-motion-drawer:not([hidden])) .crucible-studio-readout,
+.crucible-studio[data-floating="false"]:not([data-compact="true"])[data-workspace="animate"]:not([data-drawer-open="true"]):has(.crucible-studio-motion-drawer:not([hidden])) .crucible-studio-readout {
+  inset-inline-start: calc(var(--studio-edge) * 2 + var(--studio-rail));
+  inset-block-end: calc(var(--studio-edge) + var(--studio-drawer-clear, 44px) + 332px);
 }
 .crucible-studio .crucible-studio-motion-add > button,
 .crucible-studio .crucible-studio-motion-item > button {
