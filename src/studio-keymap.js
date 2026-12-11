@@ -70,10 +70,7 @@ export const DEFAULT_KEYMAP_ACTIONS = Object.freeze([
   action('animate.keyframe', 'Insert a keyframe', 'Animate', 'normal', binding('i'), binding('k')),
   action('animate.play', 'Play', 'Animate', 'normal', binding(' ')),
   action('animate.stepBack', 'Back one frame', 'Animate', 'normal', binding('ArrowLeft')),
-  action('animate.stepForward', 'Forward one frame', 'Animate', 'normal', binding('ArrowRight')),
-  action('animate.toStart', 'Jump to the start', 'Animate', 'normal', binding('Home')),
-  action('animate.toEnd', 'Jump to the end', 'Animate', 'normal', binding('End')),
-  // Shift left up: Shift+Tab is the snapping key.
+  action('animate.stepForward', 'Forward one frame', 'Animate', 'normal', binding('ArrowRight')),  // Shift left up: Shift+Tab is the snapping key.
   action('mesh.enter', 'Edit the mesh', 'Edit', 'normal', binding('Tab', { shift: false })),
   action('sculpt.toggle', 'Sculpt the mesh', 'Edit', 'normal', binding('b', { shift: false })),
   action('file.open', 'Open', 'File', 'normal', binding('o', { ctrl: true })),

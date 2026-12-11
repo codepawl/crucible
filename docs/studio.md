@@ -387,8 +387,7 @@ The bars over the viewport can be moved. Each has a grip of three dots at its ed
 | Alt+M | Show or hide Agent, when the host offers a chat |
 | I or K | Insert a keyframe |
 | Space | Play |
-| Left or Right | Back or forward one frame |
-| Home or End | Jump to the start or the end of the timeline |
+| ArrowLeft or ArrowRight | Back or forward one frame, in Animate when no text field has focus |
 | Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y | Undo, redo |
 | Ctrl+O, Ctrl+S, Ctrl+Shift+S | Open, save, save as |
 | Ctrl+, | Settings |

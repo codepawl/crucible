@@ -2870,12 +2870,10 @@ export function createStudioController({
     }
     const recipe = currentScene.exportRecipe();
     if (!hasAnimatedData(recipe)) {
-      if (seconds === 0) {
-        motionTime = 0;
-        notify({ kind: 'motion' });
-        return motionTime;
-      }
-      throw new RangeError('Add a keyframe or motion track before scrubbing timeline.');
+      // With nothing keyed the playhead still moves, so a key can be added at any time.
+      motionTime = seconds;
+      notify({ kind: 'motion' });
+      return motionTime;
     }
     motionTime = currentScene.sampleMotion(seconds);
     notify({ kind: 'motion' });

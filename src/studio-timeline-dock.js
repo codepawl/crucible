@@ -136,6 +136,9 @@ export function createTimelineDock({
   const disposers = [];
 
   function listen(target, type, handler, options) {
+    if (typeof target?.addEventListener !== 'function') {
+      return;
+    }
     target.addEventListener(type, handler, options);
     disposers.push(() => target.removeEventListener(type, handler, options));
   }
@@ -175,10 +178,18 @@ export function createTimelineDock({
   const timeOutput = createElement(documentReference, 'output', { className: 'crucible-studio-timeline-seconds', textContent: '0.00 s of 4.00 s' });
   const readout = createElement(documentReference, 'div', { className: 'crucible-studio-timeline-readout', attributes: { role: 'group', 'aria-label': 'Playhead' } }, frameOutput, timeOutput);
 
-  keyframeButton.classList.add('crucible-studio-timeline-addkey');
+  keyframeButton.className = `${keyframeButton.className ?? ''} crucible-studio-timeline-addkey`.trim();
   keyframeButton.append(createElement(documentReference, 'span', { textContent: 'Add key' }));
   const keyGroup = createElement(documentReference, 'div', { className: 'crucible-studio-timeline-keygroup' }, keyframeButton, autoKeyButton);
 
+  // Narrow docks fold Duration, FPS, Interp, the filter and Key channel into this popover instead of wrapping.
+  const settingsToggle = createElement(
+    documentReference,
+    'button',
+    { type: 'button', className: 'crucible-studio-timeline-settings-toggle', attributes: { 'aria-expanded': 'false', 'aria-label': 'Timeline settings' } },
+    createIcon(documentReference, 'settings'),
+    createElement(documentReference, 'span', { textContent: 'Settings' }),
+  );
   const header = createElement(
     documentReference,
     'div',
@@ -186,12 +197,13 @@ export function createTimelineDock({
     transport,
     readout,
     keyGroup,
+    settingsToggle,
+    panel.drawerToggleButton,
     panel.controlsElement,
   );
 
   // The old scrub slider and its key markers stay in the document, out of sight: the ruler and the lanes replace them.
   const legacyScrub = createElement(documentReference, 'div', { className: 'crucible-studio-timeline-legacy' }, trackElement);
-  legacyScrub.hidden = true;
 
   // Ruler
   const fitButton = createElement(documentReference, 'button', {
@@ -320,7 +332,7 @@ export function createTimelineDock({
     const time = dockTimeFromPointer({
       clientX: event.clientX,
       scrollerLeft: bounds.left,
-      scrollLeft: scroller.scrollLeft,
+      scrollLeft: scroller.scrollLeft || 0,
       canvasWidth: canvasWidth(),
       duration,
     });
@@ -355,6 +367,38 @@ export function createTimelineDock({
     listen(surface, 'lostpointercapture', endScrub);
   }
 
+  function setSettingsOpen(open) {
+    element.dataset.settingsOpen = open ? 'true' : 'false';
+    settingsToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
+  listen(settingsToggle, 'click', () => setSettingsOpen(element.dataset.settingsOpen !== 'true'));
+  listen(element, 'keydown', event => {
+    if (event.key === 'Escape' && element.dataset.settingsOpen === 'true') {
+      setSettingsOpen(false);
+      settingsToggle.focus?.();
+    }
+  });
+
+  // Home and End belong to the timeline only while the pointer is over the dock or focus is inside it; elsewhere Home frames the view.
+  let pointerOver = false;
+  listen(element, 'pointerenter', () => { pointerOver = true; });
+  listen(element, 'pointerleave', () => { pointerOver = false; });
+  function typingInField(target) {
+    return /^(INPUT|TEXTAREA|SELECT)$/.test(target?.tagName ?? '') || target?.isContentEditable === true;
+  }
+  listen(root, 'keydown', event => {
+    if ((event.key !== 'Home' && event.key !== 'End') || root.dataset.workspace !== 'animate' || event.ctrlKey || event.metaKey || event.altKey) {
+      return;
+    }
+    const focusInside = Boolean(element.contains?.(documentReference.activeElement));
+    if ((!pointerOver && !focusInside) || typingInField(event.target)) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    moveTimeTo(event.key === 'Home' ? 0 : duration);
+  }, true);
+
   listen(jumpStartButton, 'click', () => moveTimeTo(0));
   listen(jumpEndButton, 'click', () => moveTimeTo(duration));
   listen(previousKeyButton, 'click', () => jumpToKey(-1));
@@ -366,7 +410,7 @@ export function createTimelineDock({
     if (clamped === zoom) {
       return;
     }
-    const anchorTime = keyTimeFromPointer({ clientX: pointerOffset + scroller.scrollLeft, left: 0, width: canvasWidth(), duration });
+    const anchorTime = keyTimeFromPointer({ clientX: pointerOffset + (scroller.scrollLeft || 0), left: 0, width: canvasWidth(), duration });
     zoom = clamped;
     drawRuler();
     placePlayhead();
@@ -442,6 +486,13 @@ export function createTimelineDock({
     rulerCanvas,
     playhead,
     stepFrame,
+    handleStepKey(event, direction) {
+      if (root.dataset.workspace !== 'animate' || typingInField(event.target)) {
+        return;
+      }
+      event.preventDefault?.();
+      stepFrame(direction);
+    },
     jumpToStart: () => moveTimeTo(0),
     jumpToEnd: () => moveTimeTo(duration),
     jumpToKey,

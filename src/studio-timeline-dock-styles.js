@@ -87,11 +87,60 @@ registerStudioStyle(`
   font-size: 12px;
   font-weight: 600;
 }
+.crucible-studio-timeline-dock { container-type: inline-size; }
+.crucible-studio-timeline-legacy { display: none; }
+.crucible-studio-timeline-header { position: relative; flex-wrap: nowrap; }
+.crucible-studio-timeline-header > * { flex: none; white-space: nowrap; }
+.crucible-studio-timeline-settings-toggle {
+  order: 1;
+  margin-inline-start: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--studio-space-4);
+  min-block-size: 28px;
+  padding: 0 var(--studio-space-12);
+  border: 1px solid var(--studio-border);
+  border-radius: var(--studio-radius-control);
+  background: var(--studio-surface);
+  color: var(--studio-text);
+  font-size: 12px;
+  cursor: pointer;
+}
+.crucible-studio-timeline-settings-toggle .crucible-studio-icon { inline-size: 14px; block-size: 14px; }
+.crucible-studio-timeline-settings-toggle[aria-expanded="true"] { color: var(--studio-accent); }
+.crucible-studio-timeline-header > .crucible-studio-timeline-toggle { order: 2; }
+/* Narrow docks keep the settings in a popover under the header. */
 .crucible-studio-timeline-header .crucible-studio-timeline-controls {
-  flex: 1 1 auto;
-  justify-content: flex-end;
+  order: 3;
+  position: absolute;
+  inset-block-start: 100%;
+  inset-inline-end: var(--studio-space-12);
+  z-index: 9;
+  display: none;
+  flex-wrap: wrap;
+  max-inline-size: calc(100% - 2 * var(--studio-space-12));
   gap: var(--studio-space-8) var(--studio-space-16);
-  padding: 0;
+  padding: var(--studio-space-12);
+  border: 1px solid var(--studio-border);
+  border-radius: var(--studio-radius-control);
+  background: var(--studio-panel);
+  box-shadow: var(--studio-shadow);
+  white-space: normal;
+}
+.crucible-studio-timeline-dock[data-settings-open="true"] .crucible-studio-timeline-controls { display: flex; }
+@container (min-width: 1360px) {
+  .crucible-studio-timeline-settings-toggle { display: none; }
+  .crucible-studio-timeline-header .crucible-studio-timeline-controls {
+    order: 1;
+    position: static;
+    display: flex;
+    flex-wrap: nowrap;
+    margin-inline-start: auto;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
 }
 .crucible-studio-timeline-header .crucible-studio-timeline-controls input,
 .crucible-studio-timeline-header .crucible-studio-timeline-controls select,

@@ -108,14 +108,28 @@ test('frame stepping moves one frame at the scene frame rate', async testContext
   const { root, controller } = mountDockStudio(testContext);
   const fps = controller.exportRecipe().output?.fps ?? 24;
   const canvas = root.querySelector('.crucible-studio-canvas');
+  root.dataset.workspace = 'animate';
   dispatch(canvas, 'keydown', { key: 'ArrowRight' });
   assert.ok(Math.abs(controller.motionTime - 1 / fps) < 1e-4, `time ${controller.motionTime}`);
   dispatch(canvas, 'keydown', { key: 'ArrowLeft' });
   assert.equal(controller.motionTime, 0);
-  dispatch(canvas, 'keydown', { key: 'End' });
-  assert.equal(controller.motionTime, controller.exportRecipe().motion.duration);
-  dispatch(canvas, 'keydown', { key: 'Home' });
-  assert.equal(controller.motionTime, 0);
+});
+
+test('the ruler scrubs and the frame readout follows when nothing is keyed', async testContext => {
+  const dom = installStudioDom();
+  const studio = createStudio(dom.container, { recipe: makeRecipe(), renderer: createFakeRenderer() });
+  testContext.after(() => {
+    studio.dispose();
+    dom.uninstall();
+  });
+  const root = dom.container.firstElementChild;
+  const scroller = root.querySelector('.crucible-studio-timeline-scroll');
+  scroller.box = { left: 0, top: 0, width: DOCK_NAME_WIDTH + 640, height: 200, right: DOCK_NAME_WIDTH + 640, bottom: 200 };
+  scroller.clientWidth = DOCK_NAME_WIDTH + 640;
+  dispatch(root.querySelector('.crucible-studio-ruler'), 'pointerdown', { clientX: DOCK_NAME_WIDTH + keyMarkerOffsetPixels(2, 4, 640), button: 0, pointerId: 1 });
+  assert.ok(studio.controller.motionTime > 1.5, `time ${studio.controller.motionTime}`);
+  assert.match(root.querySelector('.crucible-studio-timeline-frame').textContent, /^Frame [1-9]/);
+  assert.equal(root.querySelector('.crucible-studio-timeline-empty').hidden, false);
 });
 
 test('pressing on the ruler scrubs time to the nearest frame', async testContext => {
