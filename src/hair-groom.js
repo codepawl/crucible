@@ -227,8 +227,8 @@ export function groomStrands(basePoints, rootDirections, segments, shaping) {
   if (shaping.guides) strandPoints = applyGuides(strandPoints, shaping.guides, segments);
   if (shaping.clump) strandPoints = applyClump(strandPoints, shaping.clump);
   const slide = shaping.surface ? createSlider(shaping.surface) : null;
-  for (const stroke of shaping.groom ?? []) {
-    strandPoints = strandPoints.map((points, index) => applyStroke(points, stroke, rootDirections[index], index, slide));
+  for (const [strokeIndex, stroke] of (shaping.groom ?? []).entries()) {
+    strandPoints = strandPoints.map((points, index) => (strokeIndex < (shaping.introducedBy?.[index] ?? -1) ? points : applyStroke(points, stroke, rootDirections[index], index, slide)));
   }
   return strandPoints;
 }

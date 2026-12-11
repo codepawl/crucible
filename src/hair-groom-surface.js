@@ -42,11 +42,12 @@ function pointOnTriangle(triangle, weights) {
  * Append the strands of every `add` stroke to the seeded roots. A candidate spot is a random point of the surface triangles
  * under the brush; it is kept with the probability the stroke's falloff gives there, until `count` strands are kept or the
  * attempts run out (a stroke over empty air adds nothing). Added strands draw from the stroke's own seed, so they never
- * change an earlier strand.
+ * change an earlier strand, and they remember which stroke grew them (`introducedBy`) so earlier strokes do not shape them.
  */
 export function appendAddedStrands(strands, surface, settings, strokes) {
   const added = [];
-  for (const stroke of strokes.filter(entry => entry.type === 'add')) {
+  for (const [strokeIndex, stroke] of strokes.entries()) {
+    if (stroke.type !== 'add') continue;
     const near = trianglesNear(surface, stroke.center, stroke.radius);
     if (!near.length) continue;
     const total = near.reduce((sum, triangle) => sum + triangle.area, 0);
@@ -55,7 +56,7 @@ export function appendAddedStrands(strands, surface, settings, strokes) {
       const random = createGenerator(stroke.seed, attempt);
       const strand = growCandidate(random, near, total, surface.normals, settings);
       if (falloffWeight(stroke, strand.root) <= random()) continue;
-      added.push(strand);
+      added.push({ ...strand, introducedBy: strokeIndex });
       kept++;
     }
   }
@@ -114,6 +115,7 @@ function joinStrands(strands, added) {
     phases: scalars('phases', Float64Array, strand => strand.phase),
     sources: scalars('sources', Uint32Array, (_, index) => strands.count + index),
     faces: scalars('faces', Uint32Array, strand => strand.face),
+    introducedBy: [...(strands.introducedBy ?? Array(strands.count).fill(-1)), ...added.map(strand => strand.introducedBy)],
   };
 }
 

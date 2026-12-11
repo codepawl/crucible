@@ -164,7 +164,7 @@ function controlledPoints(strands, index, settings, time) {
 export function shapeStrands(strands, settings, shaping) {
   if (!shaping.guides && !shaping.clump && !shaping.groom?.length) return strands;
   const rootDirections = Array.from({ length: strands.count }, (_, index) => [...strands.directions.subarray(index * 3, index * 3 + 3)]);
-  return { ...strands, controls: groomStrands(restControls(strands, settings), rootDirections, settings.segments, shaping) };
+  return { ...strands, controls: groomStrands(restControls(strands, settings), rootDirections, settings.segments, { ...shaping, introducedBy: strands.introducedBy }) };
 }
 
 /** The polyline of every strand at rest (no sway, no fields), in world space. */

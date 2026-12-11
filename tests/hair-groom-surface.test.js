@@ -101,3 +101,12 @@ test('a hair system takes up to the stroke limit and refuses one more', () => {
   assert.doesNotThrow(() => hairPositions(Array.from({ length: GROOM_LIMITS.maxStrokes }, () => stroke)));
   assert.throws(() => hairPositions(Array.from({ length: GROOM_LIMITS.maxStrokes + 1 }, () => stroke)));
 });
+
+test('strands an add stroke grows are not shaped by strokes before it, only by strokes after it', () => {
+  const bareFirst = { type: 'cut', center: CROWN_IN_HEAD_SPACE, radius: 0.8, strength: 1, falloff: 'constant' };
+  const tipReach = rings => distance(rings.at(-1), rings[0]);
+  const addedAfterCut = strandRings(hairPositions([bareFirst, addStroke])).slice(COUNT);
+  const addedBeforeCut = strandRings(hairPositions([addStroke, bareFirst])).slice(COUNT);
+  assert.ok(addedAfterCut.every(rings => tipReach(rings) > 0.15), 'grows full length after the cut');
+  assert.ok(addedBeforeCut.every(rings => tipReach(rings) < 0.01), 'a later cut shortens them');
+});
