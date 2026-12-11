@@ -140,7 +140,7 @@ The render command exports a scene to PNG or MP4 through headless Chrome.
 npm run render -- --kind image --scene nature --backend gpu --preset high --output artifacts/nature.png
 ```
 
-[Images and films](docs/learn/images-and-films.md) shows the result and every option.
+[Images and films](https://github.com/codepawl/crucible/blob/main/docs/learn/images-and-films.md) shows the result and every option.
 
 ## Renderers
 
