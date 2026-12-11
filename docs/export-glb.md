@@ -142,10 +142,18 @@ Every keyframe needs the same nonzero count of finite weights, and the target is
 
 `scene_export_glb` exports the active MCP scene, recipe or imported asset, with `--jobs` configured.
 The file goes to `<jobs>/exports/<uuid>.glb` (`.obj`, `.stl` or `.ply` with a mesh `format`); the call takes no path and a GLB result has the path, `bytes`, `sha256`, `parts`, `clips` and `omitted`. A mesh result has no `clips`, and its `omitted` lists only hidden and rest-shape parts, none of the lights, camera and motion entries below.
-`omitted` lists each authored thing the file does not carry, such as `"motion tracks (2: camera 1, material 1)"` and `"area lights (1)"`; whatever the file does carry is not listed. `scene_capabilities` topic `export` says what the GLB writes and drops.
+`omitted` lists each authored thing the file does not carry, such as `"motion tracks (2: camera 1, material 1)"` and `"area lights approximated as spot lights (1)"`; whatever the file does carry is not listed. `scene_capabilities` topic `export` says what the GLB writes and drops.
 The newest eight files stay, counting the ones an earlier server run left in the folder, the GLB is at most 32 MiB, and `maxTextureSize` goes up to 4096.
 Without `clip` it writes the current pose: pattern and imported textures, skins, morph weights and IK as posed.
 It also writes the recipe camera as a glTF perspective camera at its current pose, and the point and spot lights and the sun with `KHR_lights_punctual`, the reverse of what the importer reads (`scene_asset_catalog` and the loader give the same positions, colors, intensities, cone angles and penumbra back). The sun is one directional light on its own node, pointing away from `lightDirection`, with `keyColor` times `keyIntensity` split into a 0 to 1 color and an intensity, and `sunAngularRadius` in its extras when the scene sets one. A recipe scene always has a sun, so its GLB carries one directional light unless the key light is off (`keyIntensity` 0). Custom node `properties` are written to `extras.properties` of the node.
+
+The sun is written with `clip` too, by the same rule (no light at `keyIntensity` 0).
+
+### Area lights
+
+The extension has no area light, so each emitting area light becomes one spot light, named `area light <n>`, at the light's position and shining along its `direction`. A file lit this way looks lit in other viewers. The spot carries `extras.areaLight` with `width`, `height`, `shape` (`"rect"`) and the `up` hint when the recipe sets one, and Crucible's loader turns such a spot back into an area light with the same position, direction, size and power. A portal emits nothing, so it is not written and `omitted` lists it as `area light portals (n)`.
+
+The spot has the same total power as the area light. The area light emits a Lambert pattern, `intensity * cos(angle)` on the front hemisphere, so its flux is `pi * intensity`. A spot of `S` candela with a flat cone of half-angle `a` sends out `2 * pi * (1 - cos(a)) * S`. The exported cone is the whole front hemisphere (`a` = 90 degrees, the widest glTF allows) with a hard edge, so `S = pi * intensity / (2 * pi * (1 - cos(90 degrees))) = intensity / 2`. The color is kept. The match is in total power only: the spot is flat across its cone where the panel fades with the cosine, so head on it is half as bright as the panel and toward the edge it is brighter. Width and height are not part of a spot, so the soft shadow of a large panel is not either. Loading the file back uses `intensity = S * 2 * (1 - cos(a))`.
 Node `translation`, `rotation` and `scale` tracks, with the bone tracks of a rig, become one clip named `motion`, sampled at 30 frames a second like the bone clip. Every part the motion moves gets its world translation, rotation and scale as keys (a part under a moved group moves with it, and an eased or smooth track becomes linear keys), so the clip re-imports with the same duration and, within `1e-5`, the same values the scene shows at each key time. A clip has at most 901 keys (the 30 s a motion can last) and at most 128 moving parts; past that the call fails and says to shorten `motion.duration` or pass `motionTime`.
 `motionTime` seeks authored motion first, leaves the preview there, like `scene_look`, and exports that one pose without the node clip, which the result then lists in `omitted`.
 With `clip` (imported assets, an index or the clip name from `scene_asset_catalog` or `scene_inspect`; an unknown name lists the valid ones) it writes that source clip, translation, rotation, scale and weights, on the source skeleton, so the scene must carry no animation, node overrides or motion.
@@ -210,10 +218,10 @@ Leave `format` out and the call writes the same GLB as before.
 
 ## Limits
 
-Node `visible` and `opacity`, material, morph, camera, light, sky and effects tracks are not written, nor are area lights (the extension has none), sky and fog, and an imported clip cannot be combined with IK or node overrides in the MCP tool.
+Node `visible` and `opacity`, material, morph, camera, light, sky and effects tracks are not written, nor are area light portals, sky and fog (area lights are written as spots, see above), and an imported clip cannot be combined with IK or node overrides in the MCP tool.
 A glTF mesh with several primitives comes back as one Blender object per part, so Blender counts more objects than the original, with the same bones, actions and materials.
 The library `exportGlb` takes `options.camera` and `options.lights` the same way; `options.clips` is the only motion it writes. Material tracks and IK are not exported by `exportGlb`; bake IK into rotation tracks first.
-It stores opaque metallic roughness materials without renderer tags, procedural weathering, custom shaders, the sky, area lights, or postprocessing.
+It stores opaque metallic roughness materials without renderer tags, procedural weathering, custom shaders, the sky, area lights (the MCP tool adds them as spots), or postprocessing.
 It does not promise identical rendered pixels across tools.
 Materials tagged `unlit` still export through this documented metallic roughness snapshot contract.
 The writer refuses accessor data that would make an invalid file: NaN or Infinity where bounds are computed (positions, normals, colours, morph targets) and a length that is not a multiple of the component count. An empty accessor is written without `min` and `max`.

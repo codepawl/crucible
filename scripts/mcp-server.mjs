@@ -26,6 +26,7 @@ import { VIEW_TRANSFORM_NAMES, LOOK_NAMES } from '../src/view-transform-names.js
 import { BUNDLED_ENVIRONMENT_NAMES, BUNDLED_CUBE_LOOK_NAMES, CATALOG_FILE_ID } from '../src/look-catalog.js';
 import { describeReceived } from '../src/field-error.js';
 import { LOOK_VIEW_NAMES } from '../src/look-views.js';
+import { CLIP_FORMAT_NAMES } from './render-clip-formats.mjs';
 import { MATERIAL_PATTERN_TYPES, MATERIAL_MAPPINGS, LIGHTING_SETUP_NAMES, RENDER_PASS_NAMES, RENDER_OUTPUT_FORMATS, MAXIMUM_JOB_FPS, VIDEO_ENCODERS, MAXIMUM_JOB_SIDE, maximumMemoryMiB, memoryRangeError, MAXIMUM_STILLS_FRAMES, RECIPE_ALPHA_MODES, PHYSICS_BODY_SHAPES } from '../src/agent-scene-capabilities.js';
 import { MATERIAL_LAYER_SCALAR_RANGES, MATERIAL_LAYER_COLOR_RANGES, TOON_COLOR_MAXIMUM } from '../src/material-layers.js';
 import { MATERIAL_PRESET_NAMES } from '../src/material-presets.js';
@@ -733,6 +734,7 @@ const geometry = z.discriminatedUnion('type', [
 const easingField = z.string().max(80).optional();
 // Fields every motion track takes; the backend (src/animation-modifiers.js) checks the extrapolation rule and each modifier.
 const trackEffectFields = {
+  muted: z.boolean().optional(),
   extrapolation: z.enum(['constant', 'linear']).optional().describe('Past the first and last keyframe: constant holds, linear continues the end slope (not for rotation). scene_capabilities motionModifiers.'),
   modifiers: z.array(openRecord).max(8).optional().describe('Up to 8 [{type: cycles|stepped|noise|generator|limits|envelope, ...}]; scene_capabilities motionModifiers.'),
 };
@@ -864,7 +866,7 @@ const motionTrackProperties = {
 };
 // The backend's list, so scene_create and set-motion accept the same kinds.
 const motionTrackKinds = MOTION_TRACK_KIND_NAMES;
-const motionTrackFields = ['kind', 'id', 'property', 'interpolation', 'keyframes', 'extrapolation', 'modifiers'];
+const motionTrackFields = ['kind', 'id', 'property', 'interpolation', 'keyframes', 'extrapolation', 'modifiers', 'muted'];
 // A union reports only "Invalid input"; name the field and the allowed ones the way set-motion does.
 function motionTrackUnionMessage(issue) {
   const track = issue.input;
@@ -1154,7 +1156,7 @@ const renderSettings = z.strictObject({
   mattes: z.array(z.strictObject({ object: z.string().max(120).optional(), material: z.string().max(120).optional() })).max(8).optional().describe('One ID matte PNG per part or material; see jobs.'),
   stillCount: z.number().int().min(2).max(MAXIMUM_STILLS_FRAMES).optional(),
   transparent: z.boolean().optional().describe('image and stills: lit image with alpha; no sky, ground or volume fog.'),
-  format: z.enum(RENDER_OUTPUT_FORMATS).optional().describe('image and stills: png (default), png16, exr (depth in metres), jpeg or webp (lit image only).'),
+  format: z.enum([...RENDER_OUTPUT_FORMATS, ...CLIP_FORMAT_NAMES]).optional().describe('image and stills: png (default), png16, exr (depth in metres), jpeg or webp (lit image only). video: mp4 (default), webm or gif.'),
   imageQuality: z.number().int().min(1).max(100).optional().describe('jpeg, webp; default 90.'),
   multilayer: z.boolean().optional().describe('format exr and passes: one EXR per frame holds every pass.'),
   region: z.strictObject({ x: z.number().int().min(0), y: z.number().int().min(0), width: z.number().int().min(16), height: z.number().int().min(16) }).optional().describe('Pixels kept from the top left. Not with renderer.'),

@@ -5,6 +5,7 @@ import { randomUUID, createHash } from 'node:crypto';
 import { basename, isAbsolute, join, resolve } from 'node:path';
 
 import { RENDER_PASS_NAMES, RENDER_OUTPUT_FORMATS, MAXIMUM_JOB_FPS, MAXIMUM_JOB_FRAMES, VIDEO_ENCODERS, AUDIO_FILE_PATTERN, audioFileNameError, MAXIMUM_VIDEO_SECONDS, MAXIMUM_JOB_SIDE, MAXIMUM_JOB_PIXELS, MAXIMUM_SEQUENCE_JOB_SIDE, MAXIMUM_SEQUENCE_JOB_PIXELS, MAXIMUM_STILLS_FRAMES, MAXIMUM_SQUARE_SEQUENCE_JOB_SIDE } from '../src/agent-scene-capabilities.js';
+import { CLIP_FORMATS, CLIP_FORMAT_NAMES, clipFormatFrom } from './render-clip-formats.mjs';
 import { COMPRESSED_IMAGE_FORMATS, IMAGE_QUALITY_RANGE } from './render-compressed-formats.mjs';
 import { parseQuality } from './agent-render-quality.mjs';
 import { estimateFrameBytes } from '../src/budget.js';
@@ -404,7 +405,7 @@ function compressedImageOptions(input) {
 }
 
 /** The optional transparent, format and region settings, kept only when they differ from the defaults so old records read the same. */
-function outputOptionsFrom(input, { kind, width, height, renderer, passes }) {
+function outputOptionsFrom(input, { kind, width, height, fps, frameCount, renderer, passes }) {
   const options = {};
   const tracerNote = 'The path tracer writes an opaque 8-bit PNG of the whole frame.';
   if (input.transparent !== undefined) {
@@ -414,11 +415,14 @@ function outputOptionsFrom(input, { kind, width, height, renderer, passes }) {
     if (input.transparent) options.transparent = true;
   }
   if (input.format !== undefined) {
-    if (!RENDER_OUTPUT_FORMATS.includes(input.format)) throw new TypeError(`format must be one of ${RENDER_OUTPUT_FORMATS.join(', ')}.`);
-    if (input.format !== 'png' && kind === 'video') throw new RangeError('A video is H.264: format needs kind image or stills.');
-    if (input.format !== 'png' && renderer) throw new RangeError(`format cannot combine with renderer. ${tracerNote}`);
+    if (![...RENDER_OUTPUT_FORMATS, ...CLIP_FORMAT_NAMES].includes(input.format)) throw new TypeError(`format must be one of ${[...RENDER_OUTPUT_FORMATS, ...CLIP_FORMAT_NAMES].join(', ')}.`);
+    if (kind !== 'video' && CLIP_FORMAT_NAMES.includes(input.format)) throw new RangeError(`format ${input.format} is a clip format and needs kind video. For ${kind}, pass ${RENDER_OUTPUT_FORMATS.join(', ')}.`);
+    if (input.format !== 'png' && kind === 'video' && !CLIP_FORMAT_NAMES.includes(input.format)) throw new RangeError('A video is H.264 mp4, webm or gif: format needs kind image or stills for the picture formats.');
+    if (input.format !== 'png' && renderer && !(kind === 'video' && CLIP_FORMAT_NAMES.includes(input.format))) throw new RangeError(`format cannot combine with renderer. ${tracerNote}`);
     if (COMPRESSED_IMAGE_FORMATS[input.format]) refuseWhatCompressedFormatsLose(input, { passes });
-    if (input.format !== 'png') options.format = input.format;
+    const clipFormat = kind === 'video' ? clipFormatFrom(input, { fps, frameCount, width, height }) : undefined;
+    if (clipFormat) options.format = clipFormat;
+    else if (input.format !== 'png' && !CLIP_FORMAT_NAMES.includes(input.format)) options.format = input.format;
   }
   Object.assign(options, compressedImageOptions(input));
   if (input.multilayer !== undefined) {
@@ -545,7 +549,7 @@ function mattesFrom(input) {
 
 /** Every artifact filename of a job, lit image first and then each requested pass and matte, frame by frame. */
 export function artifactNames(kind, passes = [], format = 'png', multilayer = false, stillCount = 8, mattes = [], iconSettings = {}) {
-  if (kind === 'video') return ['render.mp4'];
+  if (kind === 'video') return [`render.${CLIP_FORMATS[format]?.extension ?? 'mp4'}`];
   // An icons job has one frame per icon (an item at one angle); a breakdown adds one strip per item.
   if (kind === 'icons') return iconArtifactNames(stillCount, { itemCount: iconSettings.breakdown ? iconSettings.items.length : 0 });
   const extension = COMPRESSED_IMAGE_FORMATS[format]?.extension ?? (format === 'exr' ? 'exr' : 'png');
@@ -614,7 +618,7 @@ function partitionArtifactsByBudget(artifacts, maximumOutputBytes, passes) {
 }
 
 function artifactMimeType(settings, filename = '') {
-  if (settings.kind === 'video') return 'video/mp4';
+  if (settings.kind === 'video') return (CLIP_FORMATS[settings.format] ?? CLIP_FORMATS.mp4).mimeType;
   if (settings.kind === 'icons' && filename.endsWith('.json')) return 'application/json';
   if (COMPRESSED_IMAGE_FORMATS[settings.format]) return COMPRESSED_IMAGE_FORMATS[settings.format].mimeType;
   return settings.format === 'exr' ? 'image/x-exr' : 'image/png';
@@ -654,7 +658,7 @@ function artifactByteLimit(settings, limits) {
 
 function allowedFile(name) {
   const passNames = RENDER_PASS_NAMES.join('|');
-  const artifact = new RegExp(`^(?:render\\.(?:png|mp4|exr|jpg|webp)|(?:icon-\\d{1,3}|breakdown-\\d{1,3}|atlas)\\.png|icons\\.json|(?:render|frame-\\d{1,3})(?:-(?:${passNames}|matte-[0-7]))?\\.(?:png|exr|jpg|webp))(?:\\.partial)?$`);
+  const artifact = new RegExp(`^(?:render\\.(?:png|mp4|webm|gif|exr|jpg|webp)|(?:icon-\\d{1,3}|breakdown-\\d{1,3}|atlas)\\.png|icons\\.json|(?:render|frame-\\d{1,3})(?:-(?:${passNames}|matte-[0-7]))?\\.(?:png|exr|jpg|webp))(?:\\.partial)?$`);
   return INTERNAL_FILES.has(name) || artifact.test(name);
 }
 
