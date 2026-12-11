@@ -1,0 +1,1 @@
+- `shrinkwrap` projects along an `axis` (x, y, z or the vertex normal) with `positive`, `negative` and `cull` switches, and `displace` takes a vector `direction` (#3752)

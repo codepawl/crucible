@@ -5,6 +5,7 @@ import { vertexNormals } from './mesh-normals.js';
 import { vertexGroupWeights } from './mesh-data.js';
 import { selectedVertices, withPositions } from './mesh-field-edits.js';
 import { MAX_SHRINKWRAP_TRIANGLE_TESTS } from './mesh-operations.js';
+import { projectionNormals, projectVertex } from './mesh-projection-options.js';
 
 // The shrinkwrap mesh edit, after Blender's Shrinkwrap modifier: selected vertices move onto a target surface via
 // nearest surface point, nearest vertex, projection along a fixed direction, or projection along the target's normal,
@@ -129,11 +130,10 @@ function interpolatedHitNormal(surfaceIndices, targetVertexNormals, hit) {
   return normalizedVector(blended, hit.normal);
 }
 
-function findSurface(queryState, origin, { mode, direction, maxDistance }, remainingTests) {
+function findSurface(queryState, origin, edit, remainingTests, vertex) {
+  const { mode, maxDistance } = edit;
   if (mode === 'nearest_vertex') return queryState.nearestVertex(origin, maxDistance);
-  if (mode === 'project') {
-    return queryState.index.project({ origin, direction, maxDistance, maxTriangleTests: remainingTests });
-  }
+  if (mode === 'project') return projectVertex(queryState.index, origin, vertex, edit, queryState.sourceNormals, remainingTests);
   const nearest = queryState.index.nearest(origin, { maxDistance, maxTriangleTests: remainingTests });
   if (mode !== 'target_normal_project' || !nearest.hit) return nearest;
   let totalTests = nearest.triangleTests;
@@ -151,16 +151,16 @@ function findSurface(queryState, origin, { mode, direction, maxDistance }, remai
 
 // A projected vertex in on_surface stands off on the side it came from, as in Blender, so a sheet projected from outside a
 // closed target stays outside and one projected from inside stays inside. Nearest modes stand off along the surface normal.
-function standOffSide(normal, { mode, direction }) {
+function standOffSide(normal, { mode, direction }, hit) {
   if (mode !== 'project') return 1;
-  return dot(normal, direction) > 0 ? -1 : 1;
+  return dot(normal, hit.rayDirection ?? direction) > 0 ? -1 : 1;
 }
 
 function wrappedPoint(origin, hit, edit) {
   const { wrapMode = 'on_surface', offset = 0 } = edit;
   const { point, normal } = hit;
   if (wrapMode === 'on_surface') {
-    const side = standOffSide(normal, edit);
+    const side = standOffSide(normal, edit, hit);
     return point.map((coordinate, axis) => coordinate + normal[axis] * side * offset);
   }
   if (wrapMode === 'above_surface' || wrapMode === 'outside_surface') {
@@ -190,6 +190,7 @@ export function shrinkwrapMesh(mesh, target, edit) {
     surface,
     index,
     targetNormals: mode === 'target_normal_project' ? vertexNormals(target) : null,
+    sourceNormals: projectionNormals(mesh, edit),
     nearestVertex: mode === 'nearest_vertex' ? createVertexQuery(target) : null,
   };
   const positions = new Float32Array(mesh.positions);
@@ -209,7 +210,7 @@ export function shrinkwrapMesh(mesh, target, edit) {
       const remainingTests = MAX_SHRINKWRAP_TRIANGLE_TESTS - triangleTests;
       if (remainingTests <= 0) throw invalidField('select', 'a selection that needs too many triangle tests', 'fewer faces or a simpler target, such as a smaller select');
       const origin = Array.from(mesh.positions.subarray(vertex * 3, vertex * 3 + 3));
-      const found = findSurface(queryState, origin, edit, remainingTests);
+      const found = findSurface(queryState, origin, edit, remainingTests, vertex);
       triangleTests += found.triangleTests;
       if (!found.hit) {
         missedVertices++;

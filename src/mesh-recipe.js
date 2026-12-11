@@ -21,7 +21,7 @@ import { unwrapUv, UV_UNWRAP_METHODS, UV_PACK_SHAPES, UV_ROTATION_METHODS } from
 import { projectUv, packUvIslands, UV_PROJECTION_MODES } from './mesh-uv-project.js';
 import { runKernel, KernelDeferred } from './kernel-offload.js';
 import { validateField } from './mesh-fields.js';
-import { setPosition, displaceMesh, DISPLACE_DIRECTIONS } from './mesh-field-edits.js';
+import { setPosition, displaceMesh } from './mesh-field-edits.js';
 import { normalizeDisplaceSource } from './mesh-displace-keys.js';
 import { normalizeVertexColorEdit, normalizeVertexGroupEdit, setNamedAttribute, setVertexColor, setVertexGroup } from './mesh-attribute-edits.js';
 import { normalizeStoreAttributeEdit } from './mesh-named-attributes.js';
@@ -40,6 +40,7 @@ import { sculptMesh, checkSculptBudget } from './mesh-sculpt.js';
 import { radialProblem, normalizeRadial } from './sculpt-radial.js';
 import { isSurfaceBrushStroke, requireSurfaceBrushes, SURFACE_BRUSH_TYPES } from './sculpt-brush-hooks.js';
 import { shrinkwrapMesh } from './mesh-shrinkwrap.js';
+import { normalizeShrinkwrapProjection, normalizeDisplaceDirection, SHRINKWRAP_PROJECTION_FIELDS } from './mesh-projection-options.js';
 import { triangulatedSurface } from './mesh-surface-distance.js';
 import { createTriangleSurfaceIndex } from './mesh-query.js';
 import './mesh-field-surfaces.js';
@@ -264,6 +265,7 @@ function normalizeTransformSelection(edit, normalized, index) {
 function editFields(op, definition) {
   if (op === 'solidify') return [...definition.fields, ...SOLIDIFY_OPTION_FIELDS];
   if (op === 'remesh') return [...definition.fields, ...REMESH_FINISH_FIELDS];
+  if (op === 'shrinkwrap') return [...definition.fields, ...SHRINKWRAP_PROJECTION_FIELDS];
   return ELEMENT_MOVE_OPERATIONS.includes(op) ? [...definition.fields, ...ELEMENT_SELECTION_FIELDS] : definition.fields;
 }
 
@@ -359,12 +361,7 @@ export function normalizeMeshEdits(edits) {
           if (!SHRINKWRAP_WRAP_MODES.includes(edit.wrapMode)) throw editField(index, 'wrapMode', edit.wrapMode, `one of ${SHRINKWRAP_WRAP_MODES.join(', ')}`);
           normalized.wrapMode = edit.wrapMode;
         }
-        if (normalized.mode === 'project') {
-          normalized.direction = vector(edit.direction, index, 'direction');
-          if (normalized.direction.every(component => component === 0)) throw editField(index, 'direction', normalized.direction, 'a nonzero direction, such as [0, -1, 0]');
-        } else if (edit.direction !== undefined) {
-          throw editField(index, 'direction', edit.direction, 'left out unless mode is "project"');
-        }
+        normalizeShrinkwrapProjection(edit, normalized, index, vector);
         normalized.offset = edit.offset === undefined ? 0 : finiteNumber(edit.offset, index, 'offset', { minimum: 0 });
         if (edit.maxDistance !== undefined) normalized.maxDistance = finiteNumber(edit.maxDistance, index, 'maxDistance', { minimum: 0 });
         if (!['error', 'keep'].includes(edit.onMiss ?? 'error')) throw editField(index, 'onMiss', edit.onMiss, '"error" or "keep"');
@@ -536,8 +533,7 @@ export function normalizeMeshEdits(edits) {
         normalizeDisplaceHeight(edit, normalized, index);
         normalized.strength = edit.strength === undefined ? 1 : finiteNumber(edit.strength, index, 'strength');
         normalized.midlevel = edit.midlevel === undefined ? 0.5 : finiteNumber(edit.midlevel, index, 'midlevel');
-        if (edit.direction !== undefined && !DISPLACE_DIRECTIONS.includes(edit.direction)) throw editField(index, 'direction', edit.direction, `one of ${DISPLACE_DIRECTIONS.join(', ')}`);
-        normalized.direction = edit.direction ?? 'normal';
+        normalized.direction = normalizeDisplaceDirection(edit.direction, index, vector);
         if (edit.group !== undefined) {
           if (typeof edit.group !== 'string' || !NAME_PATTERN.test(edit.group)) throw editField(index, 'group', edit.group, '1 to 48 letters, digits, dots, dashes or underscores naming a vertex group, such as "mask"');
           normalized.group = edit.group;

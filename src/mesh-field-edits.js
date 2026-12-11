@@ -65,7 +65,7 @@ function displaceSourceValues(mesh, source, resolveHeight) {
  */
 export function displaceMesh(mesh, { select, field, source, strength = 1, midlevel = 0.5, direction = 'normal', group }, loadSurface, resolveHeight) {
   const values = source ? displaceSourceValues(mesh, source, resolveHeight) : evaluateField(field, meshFieldContext(mesh, 'point', loadSurface), { kind: 'scalar' }).values;
-  const axis = AXIS_DIRECTIONS.get(direction);
+  const axis = Array.isArray(direction) ? direction : AXIS_DIRECTIONS.get(direction);
   const flags = selectedVertices(mesh, select);
   // A vertex group scales the move per vertex, as the vertex group of Blender's Displace modifier.
   const groupWeights = group === undefined ? null : vertexGroupWeights(mesh, group);
