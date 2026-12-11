@@ -22,6 +22,7 @@ export const publishedDocuments = [
   'surface-attachment.md',
   'agent-scene.md',
   'mcp.md',
+  'mcp-reference.md',
   'agent-look.md',
   'agent-fit-look.md',
   'agent-asset.md',

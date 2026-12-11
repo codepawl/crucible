@@ -11,7 +11,7 @@ A render job can ask for the native backend (`settings.renderer.backend: "native
 | Path tracer on `gpu` | `renderer.type: "pathTracer"`, `backend: "gpu"` | The browser GPU | A GPU |
 | Path tracer on `native` | `renderer.type: "pathTracer"`, `backend: "native"` | Vulkan ray queries | Cook, its built binary and a ray query adapter |
 
-The first three never use an engine. Only the `native` row depends on the package on this page. The [MCP guide](mcp.md#render-quality) explains `quality`.
+The first three never use an engine. Only the `native` row depends on the package on this page. The [MCP guide](mcp-reference.md#render-quality) explains `quality`.
 
 ## When no engine is installed
 

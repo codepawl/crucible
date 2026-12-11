@@ -207,7 +207,7 @@ MCP render jobs take the Cook backends cpu, gpu and native only.
 
 The roadmap in [issue 890](https://github.com/codepawl/crucible/issues/890) groups the renderers into four tiers.
 The tier names are working names.
-The `quality` setting that picks a tier ships: `scene_render_submit` takes `settings.quality` ([Render quality](docs/mcp.md#render-quality)).
+The `quality` setting that picks a tier ships: `scene_render_submit` takes `settings.quality` ([Render quality](docs/mcp-reference.md#render-quality)).
 realtime-high is Glaze at 8 samples with a finer level of detail. A cached global illumination pass and upscaling for it are not planned ([issue 902](https://github.com/codepawl/crucible/issues/902)), and neither is refining the viewport at rest ([issue 903](https://github.com/codepawl/crucible/issues/903)).
 
 Six scenes at 960x540, medians over 3 interleaved runs on an idle card.
