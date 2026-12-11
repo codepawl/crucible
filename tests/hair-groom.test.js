@@ -143,7 +143,7 @@ test('bad guides, clump and groom values are refused and name the fix', () => {
   refused({ guides: [Array.from({ length: 10 }, () => [0, 0, 0])] }, /guides\[0\]: got "10 entries"; expected an array of at most 9/);
   refused({ clump: { count: 300 } }, /clump\.count: got 300; expected a whole number from 1 to 256/);
   refused({ clump: { amount: 2 } }, /clump\.amount: got 2; expected a number from 0 to 1/);
-  refused({ groom: [{ type: 'brush', center: [0, 0, 0], radius: 1 }] }, /groom\[0\]\.type: got "brush"; expected one of comb, cut, length, puff, smooth, pinch, add, slide, curl, frizz, noise/);
+  refused({ groom: [{ type: 'brush', center: [0, 0, 0], radius: 1 }] }, /groom\[0\]\.type: got "brush"; expected one of comb, cut, length, puff, smooth, pinch, add, slide, curl, frizz, noise, trim, resample, straighten, roll/);
   refused({ groom: [{ type: 'comb', center: [0, 0, 0], radius: 1 }] }, /groom\[0\]\.direction: got undefined; expected an array of 3 numbers/);
   refused({ groom: [{ type: 'cut', center: [0, 0, 0], radius: 1, direction: [0, 1, 0] }] }, /groom\[0\]\.direction: .*left out unless the type is comb/);
   refused({ groom: Array.from({ length: 257 }, () => ({ type: 'cut', center: [0, 0, 0], radius: 1 })) }, /groom: got "257 entries"; expected an array of at most 256/);
@@ -220,4 +220,98 @@ test('a curl stroke in a scene builds, moves the strands and keeps the roots', (
   assert.ok(widest > worldRadius * 0.3, `strands differ from the plain ones (${widest})`);
   assert.ok(widest <= worldRadius + 1e-4, 'the curl radius is in the surface node space');
   assert.deepEqual(strandRings(createAgentScene(groomRecipe({ groom: [stroke] }))), curled);
+});
+
+// Shape strokes (#3752): trim, resample, straighten and roll on known strands.
+const TOLERANCE = 1e-6;
+const bent = [[0, 0, 0], [0, 1, 0], [0, 1, 1], [0, 1, 2], [0, 1, 3]];
+function shaped(stroke, strands = [bent]) {
+  const { groom } = normalizeGroomFields({ groom: [stroke] }, 'system');
+  return groomStrands(strands, strands.map(() => [0, 1, 0]), 4, { groom });
+}
+const pathLength = points => points.slice(1).reduce((sum, point, ring) => sum + distance(point, points[ring]), 0);
+const near = (actual, expected, message) => assert.ok(Math.abs(actual - expected) < TOLERANCE, `${message ?? ''} ${actual} vs ${expected}`);
+
+test('trim by length cuts the strand to exactly that length and keeps its points and shape', () => {
+  const [trimmed] = shaped({ type: 'trim', length: 2 });
+  assert.equal(trimmed.length, bent.length);
+  near(pathLength(trimmed), 2);
+  assert.deepEqual(trimmed[0], bent[0]);
+  assert.ok(distance(trimmed.at(-1), [0, 1, 1]) < TOLERANCE, 'the new tip is 2 m along the path');
+  trimmed.slice(1).forEach((point, ring) => near(distance(point, trimmed[ring]), 0.5));
+});
+
+test('trim by fraction, and a trim longer than the strand leaves it alone', () => {
+  near(pathLength(shaped({ type: 'trim', fraction: 0.5 })[0]), 2);
+  assert.deepEqual(shaped({ type: 'trim', length: 99 })[0], bent);
+  assert.deepEqual(shaped({ type: 'trim', fraction: 1 })[0], bent);
+});
+
+test('resample spaces the points evenly along the path and keeps both ends', () => {
+  const uneven = [[0, 0, 0], [0, 0.1, 0], [0, 0.2, 0], [0, 0.3, 0], [0, 2, 0]];
+  const [resampled] = shaped({ type: 'resample' }, [uneven]);
+  assert.deepEqual(resampled[0], uneven[0]);
+  assert.deepEqual(resampled.at(-1), uneven.at(-1));
+  resampled.slice(1).forEach((point, ring) => near(distance(point, resampled[ring]), 0.5));
+  const [again] = shaped({ type: 'resample' }, [resampled]);
+  again.forEach((point, ring) => assert.ok(distance(point, resampled[ring]) < TOLERANCE, 'resampling twice changes nothing'));
+});
+
+test('straighten 1 makes the points collinear from root to tip, 0 changes nothing, 0.5 sits between', () => {
+  const [straight] = shaped({ type: 'straighten', amount: 1 });
+  const length = pathLength(bent);
+  let travelled = 0;
+  straight.forEach((point, ring) => {
+    if (ring) travelled += distance(bent[ring], bent[ring - 1]);
+    const along = travelled / length;
+    assert.ok(distance(point, [0, 1 * along, 3 * along]) < TOLERANCE, `ring ${ring}`);
+  });
+  assert.deepEqual(shaped({ type: 'straighten', amount: 0 })[0], bent);
+  const [half] = shaped({ type: 'straighten', amount: 0.5 });
+  half.forEach((point, ring) => assert.ok(distance(point, [0, (bent[ring][1] + straight[ring][1]) / 2, (bent[ring][2] + straight[ring][2]) / 2]) < TOLERANCE));
+});
+
+test('roll leaves the root part unchanged and turns the tip about the axis', () => {
+  const rod = [[0, 0, 0], [0, 1, 0], [0, 2, 0], [0, 3, 0], [0, 4, 0]];
+  const [rolled] = shaped({ type: 'roll', axis: [0, 0, 1], angle: Math.PI / 2, fraction: 0.5 }, [rod]);
+  assert.deepEqual(rolled.slice(0, 3), rod.slice(0, 3));
+  assert.ok(Math.abs(rolled[3][0]) > 0.1, 'the tip end leaves the line');
+  near(rolled[3][2], 0);
+  near(rolled.at(-1)[2], 0);
+  rolled.slice(1).forEach((point, ring) => near(distance(point, rolled[ring]), 1, 'segment lengths stay'));
+  const [reversed] = shaped({ type: 'roll', axis: [0, 0, 1], angle: -Math.PI / 2, fraction: 0.5 }, [rod]);
+  assert.ok(rolled[3][0] * reversed[3][0] < 0, 'the angle sign picks the side');
+  const [short] = shaped({ type: 'roll', axis: [0, 0, 1], angle: Math.PI / 2, fraction: 0.25 }, [rod]);
+  assert.deepEqual(short.slice(0, 4), rod.slice(0, 4), 'a smaller fraction rolls only the last segment');
+  assert.notDeepEqual(short.at(-1), rod.at(-1));
+});
+
+test('shape strokes give the same bytes twice and run in order with each other', () => {
+  const stroke = { type: 'roll', axis: [1, 0, 0], angle: 2 };
+  assert.equal(JSON.stringify(shaped(stroke)), JSON.stringify(shaped(stroke)));
+  const { groom } = normalizeGroomFields({ groom: [{ type: 'straighten' }, { type: 'trim', fraction: 0.5 }] }, 'system');
+  const [both] = groomStrands([bent], [[0, 1, 0]], 4, { groom });
+  near(pathLength(both), distance(bent[0], bent.at(-1)) / 2);
+});
+
+test('bad shape options are refused with what to pass', () => {
+  const refusedShape = (stroke, pattern) => assert.throws(() => normalizeGroomFields({ groom: [stroke] }, 'system'), pattern);
+  refusedShape({ type: 'trim' }, /exactly one of `length`/);
+  refusedShape({ type: 'trim', length: 1, fraction: 0.5 }, /exactly one of `length`/);
+  refusedShape({ type: 'trim', fraction: 0 }, /groom\[0\]\.fraction: got 0; expected a number from 0\.01 to 1/);
+  refusedShape({ type: 'straighten', amount: 2 }, /groom\[0\]\.amount: got 2; expected a number from 0 to 1/);
+  refusedShape({ type: 'roll', angle: 1 }, /groom\[0\]\.axis/);
+  refusedShape({ type: 'roll', axis: [0, 0, 0], angle: 1 }, /axis that is not \[0, 0, 0\]/);
+  refusedShape({ type: 'roll', axis: [0, 0, 1] }, /groom\[0\]\.angle/);
+  refusedShape({ type: 'resample', amount: 1 }, /amount/);
+});
+
+test('in a scene a trim keeps the roots, is measured in the surface node space and moves the tips', () => {
+  const half = strandRings(createAgentScene(groomRecipe({ groom: [{ type: 'trim', fraction: 0.5 }] })));
+  half.forEach((rings, index) => {
+    assert.ok(distance(rings[0], plainStrands[index][0]) < 1e-5);
+    assert.ok(Math.abs(pathLength(rings) - pathLength(plainStrands[index]) / 2) < 1e-4);
+  });
+  const lengthed = strandRings(createAgentScene(groomRecipe({ groom: [{ type: 'trim', length: 0.05 }] })));
+  assert.ok(Math.abs(pathLength(lengthed[0]) - 0.05 * NODE_SCALE) < 1e-4, 'trim length is in the surface node space');
 });

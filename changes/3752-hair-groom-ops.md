@@ -1,0 +1,1 @@
+- Hair `groom` takes `trim`, `resample`, `straighten` and `roll` strokes that reshape every strand along its length (#3752)
