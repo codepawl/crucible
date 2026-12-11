@@ -14,7 +14,9 @@ export const MAX_SELECTED_ELEMENTS = 4096;
 
 // Modifiers that work on the whole mesh and take no selection or name. Their fields are checked in mesh-modifiers.js and
 // each one is described for agents by MESH_MODIFIER_NOTES in agent-scene-capabilities.js.
-const operation = (fields = '', tags = '') => ({ fields: fields ? fields.split(' ') : [], tags: tags ? tags.split(' ') : [] });
+const words = (spaced) => (spaced ? spaced.split(' ') : []);
+const frozenWords = (spaced) => Object.freeze(spaced.split(' '));
+const operation = (fields, tags) => ({ fields: words(fields), tags: words(tags) });
 
 export const MODIFIER_OPERATIONS = /* @__PURE__ */ Object.freeze({
   weld: operation('distance'),
@@ -66,7 +68,7 @@ export const ELEMENT_SELECTION_FIELDS = /* @__PURE__ */ Object.freeze(['verts', 
 export const ELEMENT_MOVE_OPERATIONS = /* @__PURE__ */ Object.freeze(['translate', 'transform_selection']);
 
 // Where merge_verts puts the vertex: the centre of the picked ones, the first or last one picked, or each connected group at its own centre.
-export const MERGE_TARGETS = /* @__PURE__ */ Object.freeze(['center', 'first', 'last', 'collapse']);
+export const MERGE_TARGETS = /* @__PURE__ */ frozenWords('center first last collapse');
 
 export const MESH_EDIT_OPERATIONS = /* @__PURE__ */ Object.freeze({
   extrude_face_region: operation('select name offset direction alongNormals', 'cap side'),
@@ -118,6 +120,14 @@ export const MESH_EDIT_OPERATIONS = /* @__PURE__ */ Object.freeze({
   flatten: operation('verts normal factor'),
   unsubdivide: operation(),
   circularize: operation('verts factor regular'),
+  to_sphere: operation('verts factor'),
+  shear: operation('verts axis along factor'),
+  shrink_fatten: operation('verts distance even'),
+  randomize: operation('verts amount seed'),
+  shade_flat: operation('select'),
+  shade_smooth: operation('select'),
+  duplicate_elements: operation('select name offset', 'copy'),
+  repair: operation(),
   set_position: operation('select position offset'),
   displace: operation('select field source strength midlevel direction group'),
   vertex_group: operation('select name weight field gradient measure gain angle rays distance seed'),
@@ -132,21 +142,16 @@ export const MESH_EDIT_OPERATIONS = /* @__PURE__ */ Object.freeze({
 });
 
 // Limits of the sculpt and shrinkwrap edits, and their vocabulary, as plain data.
-export const SCULPT_STROKE_TYPES = /* @__PURE__ */ Object.freeze([
-  'inflate', 'displace', 'smooth', 'draw', 'drawSharp', 'clay', 'clayStrips', 'layer', 'blob',
-  'grab', 'snakeHook', 'elasticDeform', 'thumb', 'rotate', 'pose', 'nudge', 'cloth',
-  'pinch', 'crease', 'flatten', 'scrape', 'multiplaneScrape', 'fill', 'slideRelax',
-  'mask', 'smooth_mask', 'invert_mask', 'faceSet',
-]);
-export const SCULPT_FALLOFF_TYPES = /* @__PURE__ */ Object.freeze(['smooth', 'sphere', 'sharp', 'linear', 'constant']);
+export const SCULPT_STROKE_TYPES = /* @__PURE__ */ frozenWords('inflate displace smooth draw drawSharp clay clayStrips layer blob grab snakeHook elasticDeform thumb rotate pose nudge cloth pinch crease flatten scrape multiplaneScrape fill slideRelax mask smooth_mask invert_mask faceSet');
+export const SCULPT_FALLOFF_TYPES = /* @__PURE__ */ frozenWords('smooth sphere sharp linear constant');
 export const SCULPT_SYMMETRY_AXES = /* @__PURE__ */ Object.freeze(['x', 'y', 'z']);
 export const MAX_SCULPT_STROKES = 32;
 export const MAX_SCULPT_VISITS = 5_000_000;
-export const SHRINKWRAP_MODES = /* @__PURE__ */ Object.freeze(['nearest', 'project', 'nearest_vertex', 'target_normal_project']);
-export const SHRINKWRAP_WRAP_MODES = /* @__PURE__ */ Object.freeze(['on_surface', 'outside', 'outside_surface', 'inside', 'above_surface']);
+export const SHRINKWRAP_MODES = /* @__PURE__ */ frozenWords('nearest project nearest_vertex target_normal_project');
+export const SHRINKWRAP_WRAP_MODES = /* @__PURE__ */ frozenWords('on_surface outside outside_surface inside above_surface');
 export const MAX_SHRINKWRAP_TRIANGLE_TESTS = 20_000_000;
 
-export const STACK_OPERATIONS = /* @__PURE__ */ Object.freeze(['mirror', 'array', 'solidify', 'bevel', 'boolean', 'shrinkwrap', 'uv_unwrap', 'uv_project', 'uv_pack', 'subdivide', 'set_position', 'displace', 'decimate', 'remesh', 'retopo', ...Object.keys(MODIFIER_OPERATIONS)]);
+export const STACK_OPERATIONS = /* @__PURE__ */ Object.freeze([...'mirror array solidify bevel boolean shrinkwrap uv_unwrap uv_project uv_pack subdivide set_position displace decimate remesh retopo'.split(' '), ...Object.keys(MODIFIER_OPERATIONS)]);
 export const MAX_STACK_NODES = 16;
 export const RETOPO_MODES = /* @__PURE__ */ Object.freeze(['sharp', 'soup']);
 export const MIN_RETOPO_FACES = 6;
@@ -160,19 +165,9 @@ export const MAX_FIELD_NODES = 64;
 export const MAX_FIELD_DEPTH = 12;
 export const MAX_FIELD_ELEMENTS = 250_000;
 export const MAX_FIELD_WORK = 8_000_000;
-export const FIELD_ATTRIBUTES = /* @__PURE__ */ Object.freeze(['position', 'normal', 'index', 'tag', 'group', 'attribute']);
-export const FIELD_OPERATOR_NAMES = /* @__PURE__ */ Object.freeze([
-  'add', 'mul', 'min', 'max', 'sub', 'div', 'mod', 'pow', 'atan2', 'clamp', 'mix', 'smoothstep',
-  'neg', 'abs', 'sqrt', 'sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'exp', 'log', 'snap', 'wrap', 'pingpong', 'mapRange', 'floor', 'ceil', 'round', 'fract', 'sign', 'saturate',
-  'lt', 'lte', 'gt', 'gte', 'eq', 'and', 'or', 'not', 'if',
-  'vec', 'dot', 'cross', 'distance', 'length', 'normalize', 'x', 'y', 'z',
-  'rotate', 'align', 'transform',
-  'compose', 'matmul', 'invert', 'transpose', 'determinant', 'apply', 'applyDirection', 'project', 'translationOf', 'eulerOf', 'scaleOf',
-  'list', 'item', 'listLength', 'listSum', 'listMin', 'listMax',
-  'attr', 'noise', 'voronoi', 'random', 'nearest', 'raycast', 'state', 'zone',
-  'faceArea', 'edgeAngle', 'island', 'neighbors', 'edgeLength', 'isBoundary', 'cornerAngle', 'cornerIndex', 'onDomain', 'accumulate', 'statistic', 'blur', 'sampleIndex', 'rank',
-]);
-export const INSTANCE_SOURCES = /* @__PURE__ */ Object.freeze(['grid', 'scatter', 'surface', 'curve']);
+export const FIELD_ATTRIBUTES = /* @__PURE__ */ frozenWords('position normal index tag group attribute');
+export const FIELD_OPERATOR_NAMES = /* @__PURE__ */ frozenWords('add mul min max sub div mod pow atan2 clamp mix smoothstep neg abs sqrt sin cos tan asin acos atan exp log snap wrap pingpong mapRange floor ceil round fract sign saturate lt lte gt gte eq and or not if vec dot cross distance length normalize x y z rotate align transform compose matmul invert transpose determinant apply applyDirection project translationOf eulerOf scaleOf list item listLength listSum listMin listMax attr noise voronoi random nearest raycast state zone faceArea edgeAngle island neighbors edgeLength isBoundary cornerAngle cornerIndex onDomain accumulate statistic blur sampleIndex rank');
+export const INSTANCE_SOURCES = /* @__PURE__ */ frozenWords('grid scatter surface curve');
 export const MAX_INSTANCE_CANDIDATES = 2048;
 
 // Imported GLB parts take the same edits. Skin weights, morph deltas and vertex colours of new geometry come from the

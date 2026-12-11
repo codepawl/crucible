@@ -10,6 +10,7 @@ import './studio-local-view.js';
 import './studio-map-viewer-tab.js';
 import './studio-mesh-problems.js';
 import './studio-modifier-panel.js';
+import './studio-motion-trail-view.js';
 import './studio-node-editor-tab.js';
 import './studio-paint-mode-tab.js';
 import './studio-print-check.js';
