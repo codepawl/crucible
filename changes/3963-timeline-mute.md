@@ -1,1 +1,1 @@
-- Studio timeline: a locked row now also refuses Add key and the key diamonds on the scrub bar, and a part row follows its keys while they are dragged (#3963)
+- Studio timeline: a locked part or channel now refuses every key a person writes (Add key, Anim Pro Key selected, key buttons, curve and sheet edits), auto-key moves a locked part without a key and says so once per drag, and deleting a part drops its lock (#3963)
