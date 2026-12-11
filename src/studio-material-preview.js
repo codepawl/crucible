@@ -88,6 +88,7 @@ export function createMaterialPreview({
   let releaseTimer = null;
   let generation = 0;
   let unavailable = false;
+  let lastMaterialId = null;
   let disposed = false;
 
   function dropRenderer() {
@@ -108,6 +109,26 @@ export function createMaterialPreview({
     canvas = null;
     image = null;
   }
+
+  const pageShown = () => documentReference.visibilityState !== 'hidden' && isVisible();
+
+  // A hidden page keeps no renderer: the next sync after it shows again draws a fresh picture.
+  function releaseForHiddenPage() {
+    generation += 1;
+    if (timer !== null) cancel(timer);
+    timer = null;
+    cancel(releaseTimer);
+    dropRenderer();
+    drawnKey = null;
+  }
+
+  function onVisibilityChange() {
+    if (documentReference.visibilityState === 'hidden') releaseForHiddenPage();
+    else if (!disposed) api.sync();
+  }
+
+  documentReference.addEventListener?.('visibilitychange', onVisibilityChange);
+  documentReference.defaultView?.addEventListener?.('pagehide', releaseForHiddenPage);
 
   function ensureElements() {
     if (canvas) return;
@@ -137,7 +158,7 @@ export function createMaterialPreview({
   async function draw(material, key, ticket) {
     const recipe = controller.exportRecipe();
     await prepare({ materials: [material] });
-    if (ticket !== generation || disposed || !isVisible()) return;
+    if (ticket !== generation || disposed || !pageShown()) return;
     const scene = createAgentScene(sphereRecipe(material, recipe));
     const isFirstFrame = !renderer;
     const activeRenderer = ensureRenderer(scene, material);
@@ -164,6 +185,7 @@ export function createMaterialPreview({
 
   function drawNow(material, key) {
     timer = null;
+    if (disposed) return;
     const ticket = generation;
     draw(material, key, ticket).catch(() => {
       // A material the small renderer cannot draw keeps the panel without a picture; the controls still work.
@@ -172,13 +194,15 @@ export function createMaterialPreview({
     });
   }
 
-  return {
+  const api = {
     element,
     /** Follows the selected material: nothing for none, one picture after a burst of edits, nothing while hidden. */
     sync() {
       const material = getMaterial();
-      if (disposed || unavailable || !material || !isVisible()) {
-        if (!material || !isVisible()) clearPicture();
+      if (material && material.id !== lastMaterialId) unavailable = false;
+      lastMaterialId = material?.id ?? null;
+      if (disposed || unavailable || !material || !pageShown()) {
+        if (!material || !pageShown()) clearPicture();
         return;
       }
       const recipe = controller.exportRecipe();
@@ -193,7 +217,10 @@ export function createMaterialPreview({
     },
     dispose() {
       disposed = true;
+      documentReference.removeEventListener?.('visibilitychange', onVisibilityChange);
+      documentReference.defaultView?.removeEventListener?.('pagehide', releaseForHiddenPage);
       clearPicture();
     },
   };
+  return api;
 }

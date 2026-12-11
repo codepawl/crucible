@@ -165,3 +165,167 @@ test('Studio mounts the preview at the top of the Material controls once a mater
   assert.ok(preview.parentNode.className.includes('crucible-studio-panel-controls'), 'it sits inside the Material controls');
   assert.ok(preview.parentNode.firstElementChild === preview, 'it is the first child');
 });
+
+function stubDocument(visibilityState = 'visible') {
+  const listeners = new Map();
+  const view = {
+    devicePixelRatio: 1,
+    listeners: new Map(),
+    addEventListener(type, handler) { view.listeners.set(type, handler); },
+    removeEventListener(type, handler) { if (view.listeners.get(type) === handler) view.listeners.delete(type); },
+  };
+  return Object.assign(Object.create(globalThis.document), {
+    visibilityState,
+    defaultView: view,
+    listeners,
+    addEventListener(type, handler) { listeners.set(type, handler); },
+    removeEventListener(type, handler) { if (listeners.get(type) === handler) listeners.delete(type); },
+  });
+}
+
+function mountOnStubDocument(testContext, { failFirstRenderer = false } = {}) {
+  const dom = installStudioDom();
+  testContext.after(() => dom.uninstall());
+  const documentReference = stubDocument();
+  const state = { material: { id: 'paint', color: [0.8, 0.25, 0.2] }, renderers: [], scheduled: [], builds: 0 };
+  state.preview = createMaterialPreview({
+    documentReference,
+    createElement: (ignored, tagName, properties) => createElement(globalThis.document, tagName, properties),
+    controller: { exportRecipe: () => ({}) },
+    getMaterial: () => state.material,
+    createPreviewRenderer: () => {
+      state.builds += 1;
+      if (failFirstRenderer && state.builds === 1) throw new Error('no GPU');
+      const renderer = createFakeRenderer();
+      state.renderers.push(renderer);
+      return renderer;
+    },
+    prepare: async () => {},
+    schedule: callback => {
+      const handle = { callback, cancelled: false };
+      state.scheduled.push(handle);
+      return handle;
+    },
+    cancel: handle => {
+      if (handle) handle.cancelled = true;
+    },
+  });
+  state.documentReference = documentReference;
+  state.flush = async () => {
+    const waiting = state.scheduled.splice(0).filter(handle => !handle.cancelled);
+    for (const handle of waiting) handle.callback();
+    await new Promise(resolve => setImmediate(resolve));
+  };
+  return state;
+}
+
+test('a page that hides releases the renderer and a page that shows again redraws', async t => {
+  const ui = mountOnStubDocument(t);
+  ui.preview.sync();
+  await ui.flush();
+  assert.equal(ui.renderers.length, 1);
+
+  ui.documentReference.visibilityState = 'hidden';
+  ui.documentReference.listeners.get('visibilitychange')();
+  assert.equal(ui.renderers[0].disposed, true, 'visibilitychange to hidden releases the renderer');
+
+  ui.documentReference.visibilityState = 'visible';
+  ui.documentReference.listeners.get('visibilitychange')();
+  await ui.flush();
+  assert.equal(ui.renderers.length, 2, 'showing the page draws a fresh picture');
+
+  ui.documentReference.defaultView.listeners.get('pagehide')();
+  assert.equal(ui.renderers[1].disposed, true, 'pagehide releases the renderer');
+});
+
+test('dispose removes the page listeners, releases the renderer and turns a pending draw into nothing', async t => {
+  const ui = mountOnStubDocument(t);
+  ui.preview.sync();
+  await ui.flush();
+  ui.preview.dispose();
+  assert.equal(ui.documentReference.listeners.size, 0);
+  assert.equal(ui.documentReference.defaultView.listeners.size, 0);
+  assert.equal(ui.renderers[0].disposed, true);
+
+  const pending = mountOnStubDocument(t);
+  pending.preview.sync();
+  const handles = pending.scheduled.slice();
+  pending.preview.dispose();
+  for (const handle of handles) handle.callback();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(pending.builds, 0, 'a draw that was waiting when the panel was disposed builds no renderer');
+});
+
+test('a failed draw is retried when the selection changes', async t => {
+  const ui = mountOnStubDocument(t, { failFirstRenderer: true });
+  ui.preview.sync();
+  await ui.flush();
+  assert.equal(ui.builds, 1);
+  ui.preview.sync();
+  await ui.flush();
+  assert.equal(ui.builds, 1, 'the same selection is not retried');
+  ui.material = { ...ui.material, id: 'stone' };
+  ui.preview.sync();
+  await ui.flush();
+  assert.equal(ui.builds, 2);
+  assert.equal(ui.renderers.length, 1);
+});
+
+test('Studio releases the preview renderer on leaving the Material tab and on dispose', async t => {
+  const dom = installStudioDom();
+  const { createStudio } = await import('../src/studio.js');
+  const created = [];
+  const studio = createStudio(dom.container, {
+    renderer: createFakeRenderer(),
+    createRenderer: () => {
+      const renderer = createFakeRenderer();
+      created.push(renderer);
+      return renderer;
+    },
+    recipe: {
+      format: 'crucible.scene',
+      schemaVersion: 1,
+      geometries: [{ id: 'cube', type: 'box', bevel: 0 }],
+      materials: [{ id: 'stone', tag: 'surface', color: [0.3, 0.32, 0.35], roughness: 0.8, metallic: 0 }],
+      nodes: [{ id: 'block', geometry: 'cube', material: 'stone' }],
+      camera: { eye: [0, 2, 6], target: [0, 0.5, 0], up: [0, 1, 0], fov: 45, near: 0.1, far: 100 },
+      environment: { setup: 'studio' },
+    },
+  });
+  let disposed = false;
+  t.after(() => {
+    if (!disposed) studio.dispose();
+    dom.uninstall();
+  });
+  const { setTimeout: realDelay } = await import('node:timers/promises');
+  // One round fires the debounce and lets the draw finish; a second would also fire the 10 s idle release.
+  const settle = async () => {
+    await realDelay(100);
+    dom.runTimers();
+    await realDelay(50);
+  };
+  studio.controller.selectNode('block');
+  studio.setActiveTab('material');
+  studio.renderNow();
+  await settle();
+  const drawn = created.filter(renderer => renderer.calls.includes('render'));
+  assert.equal(drawn.length, 1, 'the preview drew one picture');
+  assert.equal(drawn[0].disposed, false);
+
+  studio.setActiveTab('node');
+  studio.renderNow();
+  await settle();
+  assert.equal(drawn[0].disposed, true, 'leaving the Material tab releases the renderer');
+
+  studio.setActiveTab('material');
+  studio.renderNow();
+  await settle();
+  const again = created.filter(renderer => renderer.calls.includes('render') && !renderer.disposed);
+  assert.equal(again.length, 1);
+  const buildsBeforeDispose = created.length;
+  studio.dispose();
+  disposed = true;
+  assert.equal(again[0].disposed, true, 'studio.dispose releases the renderer');
+  await settle();
+  assert.equal(created.length, buildsBeforeDispose, 'nothing is built after dispose');
+});

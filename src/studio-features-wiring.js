@@ -113,6 +113,7 @@ function withMaterialPreview({ panel, documentReference, createElement, controll
   if (typeof createRenderer !== 'function') return panel;
   let preview = null;
   let loading = false;
+  let disposed = false;
   const selectedMaterial = () => {
     const [materialId] = activeMaterialIds();
     return controller.exportRecipe().materials.find(material => material.id === materialId) ?? null;
@@ -121,6 +122,7 @@ function withMaterialPreview({ panel, documentReference, createElement, controll
     loading = true;
     try {
       const { createMaterialPreview } = await import('./studio-material-preview.js');
+      if (disposed) return;
       preview = createMaterialPreview({
         documentReference,
         createElement,
@@ -140,7 +142,11 @@ function withMaterialPreview({ panel, documentReference, createElement, controll
     sync() {
       panel.sync();
       if (preview) preview.sync();
-      else if (!loading && controller.activeTab === 'material' && selectedMaterial()) loadPreview();
+      else if (!loading && !disposed && controller.activeTab === 'material' && selectedMaterial()) loadPreview();
+    },
+    dispose() {
+      disposed = true;
+      preview?.dispose();
     },
   };
 }
