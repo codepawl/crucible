@@ -1,0 +1,1 @@
+- A `scene_create` recipe can use the whole-mesh sculpt filters (smooth, inflate, relax, sharpen) without the "needs import" error (#3901)
