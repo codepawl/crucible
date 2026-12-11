@@ -1,4 +1,4 @@
-// Texel density of UV islands: how many texture pixels cover one metre of surface.
+// Texel density of UV islands: how many texture pixels cover one model unit of surface (the mesh's own coordinates, before any node scale).
 // Pure functions over a polygon mesh with corner UVs; nothing here touches the scene.
 export const DEFAULT_TEXTURE_SIZE = 1024;
 
@@ -39,7 +39,7 @@ function triangleAreas(mesh, face) {
   return { uvArea, surfaceArea };
 }
 
-/** Texels per metre over `faces`: sqrt(UV area * textureSize^2 / surface area). Returns 0 for a face set with no surface area. */
+/** Texels per model unit over `faces`: sqrt(UV area * textureSize^2 / surface area). Returns 0 for a face set with no surface area. */
 export function texelDensityOfFaces(mesh, faces, textureSize = DEFAULT_TEXTURE_SIZE) {
   requireTextureSize(textureSize);
   if (!mesh?.attributes?.corner?.uv?.data) {

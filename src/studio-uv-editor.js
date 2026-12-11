@@ -616,7 +616,7 @@ function renderUvCanvas(canvas, analysis, view, selectedIslands, toggles, pinned
 }
 
 /** Builds the mesh edits array for a UV action (`smart_box`, `angle_unwrap`, `planar`, `cylindrical`, `spherical`, `pack`, `normalize_density`, `flip_u`, `flip_v`, `rotate_90`). */
-export function buildUvActionEdits(actionId, analysis, selectedIslands = new Set()) {
+export function buildUvActionEdits(actionId, analysis, selectedIslands = new Set(), pinnedIslands = new Set()) {
   if (actionId === 'smart_box') {
     return [{ op: 'uv_project', mode: 'smart', angleLimit: 66, pack: true, margin: 0.02 }];
   }
@@ -670,6 +670,9 @@ export function buildUvActionEdits(actionId, analysis, selectedIslands = new Set
       { op: 'vertex_group', select: { faces: subset }, name: 'uv_island_sel', weight: 1 },
       { op: 'uv_warp', ...warpParams, center, group: 'uv_island_sel' },
     ];
+  }
+  if (pinnedIslands.size > 0) {
+    throw new RangeError(`Pinned islands stay put, and a selection of more than ${MAX_ISLAND_FACE_GROUP} faces warps the whole mesh. Unpin them or select fewer islands.`);
   }
   return [{ op: 'uv_warp', ...warpParams, center: [0.5, 0.5] }];
 }
@@ -768,7 +771,7 @@ export function createUvEditorPanel({ documentReference, controller, announce = 
   const islandsStat = statValue('Islands', '0');
   const coverageStat = statValue('Coverage', '0%');
   const stretchStat = statValue('Stretch', '0');
-  const densityStat = statValue(`px/m @${DEFAULT_TEXTURE_SIZE}`, '0');
+  const densityStat = statValue(`px/unit @${DEFAULT_TEXTURE_SIZE}`, '0');
   const statsRow = createElement(documentReference, 'div', { className: 'crucible-studio-uv-stats' }, islandsStat.box, coverageStat.box, stretchStat.box, densityStat.box);
 
   const seamBadge = createElement(documentReference, 'span', { className: 'crucible-studio-uv-badge', textContent: 'Seams: 0' });
@@ -904,8 +907,9 @@ export function createUvEditorPanel({ documentReference, controller, announce = 
       announce('Mesh has no UVs yet. Run Smart Box or Angle Unwrap first.');
       return;
     }
-    if (pinnedIslands.size > 0 && ['pack', 'normalize_density'].includes(actionId)) {
-      announce('Pinned islands stay put, and packing moves every island. Unpin them first.');
+    const movesWholeMesh = ['pack', 'normalize_density'].includes(actionId) || UV_UNWRAP_ACTIONS.some(action => action.id === actionId);
+    if (pinnedIslands.size > 0 && movesWholeMesh) {
+      announce('Pinned islands stay put, and this action lays out every island again. Unpin them first.');
       return;
     }
     const movable = movableSelection();
@@ -916,7 +920,7 @@ export function createUvEditorPanel({ documentReference, controller, announce = 
     try {
       const recipe = controller.exportRecipe();
       const own = planOwnMesh(recipe, currentTarget.nodeId);
-      const edits = buildUvActionEdits(actionId, currentAnalysis, movable);
+      const edits = buildUvActionEdits(actionId, currentAnalysis, movable, pinnedIslands);
       controller.applyImportOperations(
         [...own.operations, { type: 'edit-mesh', geometry: own.geometryId, edits }],
         { detail: { kind: 'topology', nodeId: currentTarget.nodeId } },

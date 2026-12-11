@@ -15,18 +15,25 @@ export function islandAnchorFace(island) {
   return island.faces.reduce((lowest, face) => Math.min(lowest, face), Infinity);
 }
 
+/** Pinned anchor faces that still are the lowest face of a current island; stale or out of range numbers are dropped. */
+export function livePinnedFaces(islands, pinnedFaces) {
+  const anchors = new Set(islands.map(islandAnchorFace));
+  return new Set([...pinnedFaces].filter(face => anchors.has(face)));
+}
+
 /** Island indices whose anchor face is pinned. */
 export function pinnedIslandIndices(islands, pinnedFaces) {
   const pinned = new Set();
+  const livePins = livePinnedFaces(islands, pinnedFaces);
   for (const island of islands) {
-    if (pinnedFaces.has(islandAnchorFace(island))) pinned.add(island.id);
+    if (livePins.has(islandAnchorFace(island))) pinned.add(island.id);
   }
   return pinned;
 }
 
 /** Returns the node `properties` object after pinning or unpinning `islandIndices`; `null` when nothing is left to store. */
 export function propertiesWithPins(properties, islands, islandIndices, pin) {
-  const faces = parsePinnedFaces(properties);
+  const faces = livePinnedFaces(islands, parsePinnedFaces(properties));
   for (const index of islandIndices) {
     const island = islands[index];
     if (!island) continue;
