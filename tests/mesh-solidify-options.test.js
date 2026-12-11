@@ -119,3 +119,29 @@ test('a solidify stack node reads a vertex group written by an earlier edit', ()
   const lows = Array.from({ length: mesh.vertexCount }, (_, vertex) => mesh.positions[vertex * 3 + 2]);
   assert.deepEqual([...new Set(lows)].sort(), [-1, -0.5, 0].sort(), 'x = -0.5 holds half the thickness, x = 0.5 the whole');
 });
+
+function signedVolume(mesh) {
+  let volume = 0;
+  for (let face = 0; face < mesh.faceCount; face++) {
+    const start = mesh.faceOffsets[face];
+    const end = mesh.faceOffsets[face + 1];
+    const origin = mesh.positions.subarray(mesh.cornerVertices[start] * 3, mesh.cornerVertices[start] * 3 + 3);
+    for (let corner = start + 1; corner + 1 < end; corner++) {
+      const near = mesh.positions.subarray(mesh.cornerVertices[corner] * 3, mesh.cornerVertices[corner] * 3 + 3);
+      const far = mesh.positions.subarray(mesh.cornerVertices[corner + 1] * 3, mesh.cornerVertices[corner + 1] * 3 + 3);
+      volume += (
+        origin[0] * (near[1] * far[2] - near[2] * far[1])
+        + origin[1] * (near[2] * far[0] - near[0] * far[2])
+        + origin[2] * (near[0] * far[1] - near[1] * far[0])
+      ) / 6;
+    }
+  }
+  return volume;
+}
+
+test('the wall of a solidified plane winds outward, so a unit plane 0.1 thick has a signed volume of 0.1', () => {
+  const solid = solidifyMesh(plane(), { thickness: 0.1 });
+  assert.ok(Math.abs(signedVolume(solid) - 0.1) < 1e-6, `signed volume was ${signedVolume(solid)}`);
+  const halfWall = solidifyMesh(withGroup(plane(), 'thin', new Array(plane().vertexCount).fill(0)), { thickness: 0.1, group: 'thin', groupFactor: 0.5 });
+  assert.ok(Math.abs(signedVolume(halfWall) - signedVolume(solid) / 2) < 1e-6);
+});
