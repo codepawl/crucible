@@ -83,6 +83,16 @@ test('cull front refuses the front of the target and lets a ray pass through to 
   assert.deepEqual(heights(nearestFirst), [0, 0, 0, 0]);
 });
 
+test('a culled face at the end of maxDistance is a miss, not an error', () => {
+  const above = square(1);
+  for (const maxDistance of [1, 1.0000099]) {
+    const kept = wrap(above, { axis: 'z', negative: true, positive: false, cull: 'front', maxDistance, onMiss: 'keep' }, stackedPlanes);
+    assert.deepEqual(heights(kept), [1, 1, 1, 1]);
+  }
+  const reached = wrap(above, { axis: 'z', negative: true, positive: false, cull: 'front', maxDistance: 2.5 }, stackedPlanes);
+  assert.deepEqual(heights(reached), [-1, -1, -1, -1]);
+});
+
 test('offset stands off on the side the ray came from when projecting along an axis', () => {
   assert.deepEqual(heights(wrap(square(1), { axis: 'z', negative: true, positive: false, offset: 0.25 })), [0.25, 0.25, 0.25, 0.25]);
   assert.deepEqual(heights(wrap(square(-1), { axis: 'z', offset: 0.25 })), [-0.25, -0.25, -0.25, -0.25]);

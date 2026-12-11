@@ -78,6 +78,7 @@ function castRay(index, origin, rayDirection, edit, remainingTests) {
     const budget = remainingTests - triangleTests;
     if (budget <= 0) break;
     const reach = maxDistance === undefined ? undefined : maxDistance - travelled;
+    if (reach < 0) break;
     const { hit, triangleTests: tests } = index.project({ origin: start, direction: rayDirection, maxDistance: reach, maxTriangleTests: budget });
     triangleTests += tests;
     if (!hit) return { hit: null, triangleTests };
