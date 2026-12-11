@@ -8,6 +8,8 @@ const DEFAULT_HEIGHT = 260;
 const MIN_HEIGHT = 160;
 const MAX_WINDOW_FRACTION = 0.6;
 const KEYBOARD_HEIGHT_STEP = 24;
+const MIN_VIEWPORT_HEIGHT = 320;
+const VIEWPORT_MARGIN = 24;
 /** Width in pixels of the name column: lanes and the ruler start right of it. */
 export const DOCK_NAME_WIDTH = 220;
 /** Never fewer seconds than this are visible when zoomed in. */
@@ -18,10 +20,12 @@ const MIN_LABEL_SPACING = 72;
 const MIN_MINOR_SPACING = 8;
 const MAX_TICKS = 600;
 const ZOOM_WHEEL_RATE = 0.0015;
+export const EMPTY_PROMPT_NO_PART = 'Select an object, drag the ruler to a time, then press Add key';
+export const EMPTY_PROMPT_NO_KEYS = 'Drag the ruler to a time, then press Add key';
 
-/** The dock height kept between the smallest allowed and 60 percent of the window. */
-export function clampDockHeight(candidate, windowHeight) {
-  const maximum = Math.max(MIN_HEIGHT, Math.round(windowHeight * MAX_WINDOW_FRACTION));
+/** The dock height kept between the smallest allowed and 60 percent of the window, and never so tall that less than `viewportReserve` pixels (the tool rail plus what lies above the viewport) are left for the viewport. */
+export function clampDockHeight(candidate, windowHeight, viewportReserve = 0) {
+  const maximum = Math.max(MIN_HEIGHT, Math.min(Math.round(windowHeight * MAX_WINDOW_FRACTION), Math.round(windowHeight - viewportReserve)));
   const requested = Number.isFinite(candidate) ? candidate : DEFAULT_HEIGHT;
   return Math.round(Math.min(maximum, Math.max(MIN_HEIGHT, requested)));
 }
@@ -141,6 +145,7 @@ export function createTimelineDock({
   let shownRulerSignature = '';
   let scrubbing = false;
   let heightDrag = null;
+  let heightMeasured = false;
   const disposers = [];
 
   function listen(target, type, handler, options) {
@@ -160,8 +165,15 @@ export function createTimelineDock({
     return windowReference.innerHeight || root.getBoundingClientRect?.().height || 900;
   }
 
+  // The viewport keeps room for the whole tool rail, or 320 px, whichever is larger.
+  function viewportReserve() {
+    const viewportTop = root.querySelector?.('.crucible-studio-viewport')?.getBoundingClientRect?.().top ?? 0;
+    const railHeight = root.querySelector?.('.crucible-studio-toolbar')?.scrollHeight ?? 0;
+    return viewportTop + Math.max(MIN_VIEWPORT_HEIGHT, railHeight) + VIEWPORT_MARGIN;
+  }
+
   function applyHeight() {
-    height = clampDockHeight(height, windowHeight());
+    height = clampDockHeight(height, windowHeight(), viewportReserve());
     root.style?.setProperty?.('--studio-timeline-dock-height', `${height}px`);
   }
 
@@ -192,7 +204,7 @@ export function createTimelineDock({
   describeButton(nextKeyButton, 'Next key');
   describeButton(jumpEndButton, 'Jump to end (End)');
   describeButton(panel.loopButton, 'Loop playback');
-  panel.loopButton.className = `${panel.loopButton.className ?? ''} crucible-studio-timeline-switch`.trim();
+  panel.loopButton.className = `${panel.loopButton.className ?? ''} crucible-studio-timeline-switch crucible-studio-timeline-loop`.trim();
   if (!playButton.title) {
     playButton.title = playButton.getAttribute('aria-label') ?? 'Play';
   }
@@ -213,18 +225,19 @@ export function createTimelineDock({
   const settingsToggle = createElement(
     documentReference,
     'button',
-    { type: 'button', className: 'crucible-studio-timeline-settings-toggle', title: 'Timeline settings', attributes: { 'aria-expanded': 'false', 'aria-label': 'Timeline settings' } },
+    { type: 'button', className: 'crucible-studio-timeline-quiet crucible-studio-timeline-settings-toggle', title: 'Timeline settings', attributes: { 'aria-expanded': 'false', 'aria-label': 'Timeline settings' } },
     createIcon(documentReference, 'settings'),
     createElement(documentReference, 'span', { textContent: 'Settings' }),
   );
   panel.drawerToggleButton.title = 'Motion layers, constraints and curve modifiers';
+  panel.drawerToggleButton.className = `${panel.drawerToggleButton.className ?? ''} crucible-studio-timeline-quiet`.trim();
 
   // The editors (Anim Pro, Grease Pencil, Sequencer) open from one menu here; each item presses the drawer tab it names,
   // so the drawer keeps its handlers and test ids.
   const editorsToggle = createElement(
     documentReference,
     'button',
-    { type: 'button', className: 'crucible-studio-timeline-editors-toggle', title: 'Open an editor in the drawer', attributes: { 'aria-expanded': 'false', 'aria-haspopup': 'menu' } },
+    { type: 'button', className: 'crucible-studio-timeline-quiet crucible-studio-timeline-editors-toggle', title: 'Open an editor in the drawer', attributes: { 'aria-expanded': 'false', 'aria-haspopup': 'menu' } },
     createElement(documentReference, 'span', { textContent: 'Editors' }),
   );
   const editorsMenu = createElement(documentReference, 'div', { className: 'crucible-studio-timeline-editors-menu', hidden: true, attributes: { role: 'menu', 'aria-label': 'Editors' } });
@@ -271,7 +284,7 @@ export function createTimelineDock({
 
   const emptyNote = createElement(documentReference, 'p', {
     className: 'crucible-studio-timeline-empty',
-    textContent: 'Select an object, move the playhead, then press Add key',
+    textContent: EMPTY_PROMPT_NO_PART,
   });
   const playheadCap = createElement(documentReference, 'button', {
     type: 'button',
@@ -637,6 +650,11 @@ export function createTimelineDock({
       zoom = clampDockZoom(zoom, duration);
       panel.sync(nextDuration);
       emptyNote.hidden = !panel.rowsElement.hidden;
+      emptyNote.textContent = controller.selectedNodeId ? EMPTY_PROMPT_NO_KEYS : EMPTY_PROMPT_NO_PART;
+      if (!heightMeasured) {
+        heightMeasured = true;
+        applyHeight();
+      }
       syncAddKey();
       placeFoldedControls();
       drawRuler();

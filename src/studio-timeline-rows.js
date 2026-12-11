@@ -278,7 +278,7 @@ export function createTimelineRows({
       title: label,
       dataset: { property: target.property, kind: target.kind, targetId: target.id ?? '', time: String(time) },
       attributes: { 'aria-label': label, 'aria-pressed': pressed ? 'true' : 'false' },
-    }, createIcon(documentReference, 'keyframe'));
+    });
     marker.style.insetInlineStart = keyMarkerOffset(time, duration);
     marker.addEventListener('click', () => {
       if (!suppressClick) {
@@ -339,7 +339,7 @@ export function createTimelineRows({
     return group.kind === 'node' && group.id !== null && group.id === controller.selectedNodeId;
   }
 
-  /** One header row per part: collapse arrow, name, keyed-channel count, and the merged keys of its channels when collapsed. */
+  /** One header row per part: collapse arrow, name, keyed-channel count, and the merged keys of its channels, collapsed or not. */
   function createGroupHeader(group, duration) {
     const collapsed = collapsedGroups.has(group.key);
     const arrow = createElement(documentReference, 'button', {
@@ -362,14 +362,12 @@ export function createTimelineRows({
     );
     title.addEventListener('click', () => selectGroupPart(group));
     const lane = createElement(documentReference, 'div', { className: 'crucible-studio-keylane' });
-    if (collapsed) {
-      const times = [...new Set(group.entries.flatMap(entry => entry.keys.map(key => key.time)))];
-      lane.append(...times.map(time => {
-        const merged = createElement(documentReference, 'span', { className: 'crucible-studio-lane-key-merged', dataset: { time: String(time) }, attributes: { 'aria-hidden': 'true' } });
-        merged.style.insetInlineStart = keyMarkerOffset(time, duration);
-        return merged;
-      }));
-    }
+    const times = [...new Set(group.entries.flatMap(entry => entry.keys.map(key => key.time)))];
+    lane.append(...times.map(time => {
+      const merged = createElement(documentReference, 'span', { className: 'crucible-studio-lane-key-merged', dataset: { time: String(time) }, attributes: { 'aria-hidden': 'true' } });
+      merged.style.insetInlineStart = keyMarkerOffset(time, duration);
+      return merged;
+    }));
     return createElement(
       documentReference,
       'div',

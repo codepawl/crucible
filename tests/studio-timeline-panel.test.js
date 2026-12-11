@@ -760,6 +760,6 @@ test('Animation timeline drawer stays centered in a multi-column grid with inset
   const { registeredStudioStyles } = await import('../src/studio-registry.js');
   const styles = registeredStudioStyles();
   assert.match(styles, /\.crucible-studio-motion-drawer[\s\S]*grid-template-columns:\s*repeat\(auto-fit,\s*minmax\(220px,\s*1fr\)\)/);
-  assert.match(styles, /\.crucible-studio-bottombar :is\(button, input, select\):focus-visible[\s\S]*outline-offset:\s*-2px;/);
+  assert.match(styles, /\.crucible-studio-timeline-dock :is\(button, input, select\):focus-visible[\s\S]*outline-offset:\s*-2px;/);
   assert.doesNotMatch(styles, /\.crucible-studio\[data-workspace="animate"\]:has\(\.crucible-studio-motion-drawer:not\(\[hidden\]\)\)\s*\.crucible-studio-bottombar[\s\S]*inset-inline-start:\s*max\(244px/);
 });

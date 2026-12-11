@@ -1,9 +1,11 @@
 // Styles of the Animate timeline dock (studio-timeline-dock.js). Colours, spacing and radii come from the --studio tokens.
 import { registerStudioStyle } from './studio-registry.js';
+import { SCRUB_THUMB_WIDTH } from './studio-timeline-keys.js';
 
 registerStudioStyle(`
 .crucible-studio-timeline-dock { display: none; }
 .crucible-studio[data-workspace="animate"] {
+  --studio-timeline-lane-inset: ${SCRUB_THUMB_WIDTH / 2}px;
   --studio-timeline-dock-clear: calc(var(--studio-timeline-dock-height, 260px) + var(--studio-dock-gutter, 0px) * 2);
   --studio-timeline-name-width: 220px;
 }
@@ -74,7 +76,7 @@ registerStudioStyle(`
 .crucible-studio-timeline-readout {
   display: flex;
   align-items: baseline;
-  gap: var(--studio-space-24, 24px);
+  gap: var(--studio-space-12);
   font-family: var(--studio-font-mono);
   font-size: 13px;
   font-variant-numeric: tabular-nums;
@@ -107,7 +109,7 @@ registerStudioStyle(`
 .crucible-studio .crucible-studio-timeline-scrub button,
 .crucible-studio .crucible-studio-timeline-header .crucible-studio-scrub button { min-inline-size: 32px; inline-size: 32px; }
 .crucible-studio .crucible-studio-timeline-header button.crucible-studio-timeline-autokey { inline-size: auto; padding-inline: var(--studio-space-8); gap: var(--studio-space-4); display: inline-flex; align-items: center; font-size: 12px; font-weight: 600; white-space: nowrap; }
-/* Auto-key and Loop: on is the accent colour on a tint, off is plain and muted. */
+/* Auto-key changes what editing does, so on is the accent colour; Loop on is a neutral pressed button. Off is plain and muted for both. */
 .crucible-studio .crucible-studio-timeline-header button.crucible-studio-timeline-switch {
   border: 1px solid var(--studio-border);
   background: transparent;
@@ -118,14 +120,19 @@ registerStudioStyle(`
   background: color-mix(in srgb, var(--studio-accent) 16%, transparent);
   color: var(--studio-accent);
 }
-.crucible-studio .crucible-studio-timeline-header button.crucible-studio-timeline-switch[aria-pressed="false"] .crucible-studio-icon { opacity: 0.6; }
+.crucible-studio .crucible-studio-timeline-header button.crucible-studio-timeline-switch.crucible-studio-timeline-loop[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--studio-text) 40%, transparent);
+  background: color-mix(in srgb, var(--studio-text) 14%, transparent);
+  color: var(--studio-text);
+}
+.crucible-studio .crucible-studio-timeline-header button.crucible-studio-timeline-switch[aria-pressed="false"] { font-weight: 500; }
+.crucible-studio .crucible-studio-timeline-header button.crucible-studio-timeline-switch[aria-pressed="false"] .crucible-studio-icon { opacity: 0.55; }
 .crucible-studio-timeline-dock { container-type: inline-size; }
 .crucible-studio-timeline-legacy { display: none; }
 .crucible-studio-timeline-header { position: relative; flex-wrap: nowrap; }
 .crucible-studio-timeline-header > * { flex: none; white-space: nowrap; }
-.crucible-studio-timeline-settings-toggle {
-  order: 1;
-  margin-inline-start: auto;
+/* Settings, Editors and Motion & Constraints share one quiet button; open is the pressed tint of Studio's menu buttons. */
+.crucible-studio .crucible-studio-timeline-header button.crucible-studio-timeline-quiet {
   display: inline-flex;
   align-items: center;
   gap: var(--studio-space-4);
@@ -135,16 +142,18 @@ registerStudioStyle(`
   background: transparent;
   color: var(--studio-text);
   font-size: 12px;
+  font-weight: 500;
+  margin-inline-start: 0;
   cursor: pointer;
 }
-.crucible-studio-timeline-editors { position: relative; order: 2; display: inline-flex; }
-.crucible-studio .crucible-studio-timeline-header .crucible-studio-timeline-editors-toggle {
-  padding: 0 var(--studio-space-12);
-  border: 1px solid var(--studio-border);
-  background: transparent;
+.crucible-studio .crucible-studio-timeline-header button.crucible-studio-timeline-quiet:hover,
+.crucible-studio .crucible-studio-timeline-header button.crucible-studio-timeline-quiet[aria-expanded="true"] {
+  border-color: var(--studio-border);
+  background: color-mix(in srgb, var(--studio-text) 8%, transparent);
   color: var(--studio-text);
-  font-size: 12px;
 }
+.crucible-studio .crucible-studio-timeline-header button.crucible-studio-timeline-settings-toggle { order: 1; margin-inline-start: auto; }
+.crucible-studio-timeline-editors { position: relative; order: 2; display: inline-flex; }
 .crucible-studio-timeline-editors-menu {
   position: absolute;
   inset-block-end: calc(100% + var(--studio-space-8));
@@ -164,20 +173,11 @@ registerStudioStyle(`
 .crucible-studio .crucible-studio-timeline-editors-menu button:hover { background: color-mix(in srgb, var(--studio-text) 10%, transparent); }
 /* Folded into the Settings popover, the menu lies open in the popover instead of floating. */
 .crucible-studio-timeline-dock[data-narrow="true"] .crucible-studio-timeline-editors { order: 0; flex-direction: column; align-items: flex-start; }
-.crucible-studio-timeline-dock[data-narrow="true"] .crucible-studio-timeline-editors-toggle { display: none; }
+.crucible-studio .crucible-studio-timeline-dock[data-narrow="true"] .crucible-studio-timeline-header button.crucible-studio-timeline-editors-toggle { display: none; }
 .crucible-studio-timeline-dock[data-narrow="true"] .crucible-studio-timeline-editors-menu { position: static; display: flex; flex-direction: row; padding: 0; border: 0; box-shadow: none; min-inline-size: 0; }
 .crucible-studio-timeline-dock[data-narrow="true"] .crucible-studio-timeline-editors-menu[hidden] { display: flex; }
 .crucible-studio-timeline-settings-toggle .crucible-studio-icon { inline-size: 14px; block-size: 14px; }
-.crucible-studio-timeline-settings-toggle[aria-expanded="true"] { color: var(--studio-accent); }
-.crucible-studio .crucible-studio-timeline-header button.crucible-studio-timeline-toggle {
-  border: 1px solid var(--studio-border);
-  background: transparent;
-  color: var(--studio-text);
-  font-size: 12px;
-  font-weight: 500;
-}
-.crucible-studio .crucible-studio-timeline-header > button.crucible-studio-timeline-toggle { order: 2; }
-.crucible-studio .crucible-studio-timeline-header button.crucible-studio-timeline-toggle[aria-expanded="true"] { color: var(--studio-accent); background: transparent; }
+.crucible-studio .crucible-studio-timeline-header > button.crucible-studio-timeline-quiet.crucible-studio-timeline-toggle { order: 2; }
 @container (max-width: 900px) {
   .crucible-studio-timeline-seconds { display: none; }
   .crucible-studio-timeline-header { gap: var(--studio-space-8) var(--studio-space-12); }
@@ -190,9 +190,10 @@ registerStudioStyle(`
   inset-inline-end: var(--studio-settings-offset, var(--studio-space-12));
   z-index: 9;
   display: none;
-  flex-wrap: wrap;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: center;
   box-sizing: border-box;
-  inline-size: max-content;
+  inline-size: 300px;
   max-inline-size: calc(100% - 2 * var(--studio-space-12));
   gap: var(--studio-space-8) var(--studio-space-16);
   padding: var(--studio-space-12);
@@ -202,10 +203,17 @@ registerStudioStyle(`
   box-shadow: var(--studio-shadow);
   white-space: normal;
 }
-.crucible-studio-timeline-dock[data-settings-open="true"] .crucible-studio-timeline-controls { display: flex; }
+.crucible-studio-timeline-dock[data-settings-open="true"] .crucible-studio-timeline-controls { display: grid; }
+/* In the popover each label sits left and its control right on one row; the wide rows take both columns. */
+.crucible-studio-timeline-header .crucible-studio-timeline-controls > label.crucible-studio-timeline-group { display: contents; }
+.crucible-studio-timeline-header .crucible-studio-timeline-controls > label .crucible-studio-timeline-label { font-size: 12px; }
+.crucible-studio-timeline-header .crucible-studio-timeline-controls > label input,
+.crucible-studio-timeline-header .crucible-studio-timeline-controls > label select { inline-size: 100%; min-inline-size: 0; box-sizing: border-box; }
+.crucible-studio-timeline-header .crucible-studio-timeline-controls > :is(button, div, .crucible-studio-timeline-editors) { grid-column: 1 / -1; }
+.crucible-studio-timeline-header .crucible-studio-timeline-controls > div.crucible-studio-timeline-group { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--studio-space-8); }
 @container (min-width: 1360px) {
   .crucible-studio-timeline-settings-toggle { display: none; }
-  .crucible-studio-timeline-header .crucible-studio-timeline-controls {
+  .crucible-studio-timeline-dock .crucible-studio-timeline-header .crucible-studio-timeline-controls {
     order: 1;
     position: static;
     display: flex;
@@ -217,6 +225,10 @@ registerStudioStyle(`
     background: transparent;
     box-shadow: none;
   }
+  .crucible-studio-timeline-header .crucible-studio-timeline-controls > label.crucible-studio-timeline-group { display: inline-flex; }
+  .crucible-studio-timeline-header .crucible-studio-timeline-controls > label input { inline-size: 56px; }
+  .crucible-studio-timeline-header .crucible-studio-timeline-controls > label select { inline-size: auto; }
+  .crucible-studio-timeline-header .crucible-studio-timeline-controls > div.crucible-studio-timeline-group { display: inline-flex; }
 }
 .crucible-studio-timeline-header .crucible-studio-timeline-controls input,
 .crucible-studio-timeline-header .crucible-studio-timeline-controls select,
@@ -249,6 +261,8 @@ registerStudioStyle(`
   overflow: auto;
   position: relative;
 }
+/* The dock scrolls its own rows, so the rows are not capped to a short list of their own. */
+.crucible-studio-timeline-dock .crucible-studio-keyrows { max-block-size: none; overflow: visible; }
 .crucible-studio-timeline-content {
   position: relative;
   min-block-size: 100%;
@@ -280,7 +294,15 @@ registerStudioStyle(`
   block-size: 28px;
   cursor: ew-resize;
   touch-action: none;
+}
+/* The ruler and every lane draw the same time span: from the first tick to the last, half a key wide in from the box edge. */
+.crucible-studio-ruler::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline: var(--studio-timeline-lane-inset);
   background: color-mix(in srgb, var(--studio-text) 5%, var(--studio-panel));
+  pointer-events: none;
 }
 .crucible-studio-ruler:focus-visible { outline: 2px solid var(--studio-accent); outline-offset: -2px; }
 .crucible-studio-tick {
@@ -320,7 +342,7 @@ registerStudioStyle(`
   padding: 0;
   border: 0;
   border-radius: 0;
-  background: var(--studio-panel);
+  background: transparent;
   color: var(--studio-accent);
   cursor: pointer;
   z-index: 4;
@@ -346,23 +368,33 @@ registerStudioStyle(`
   border-inline-start: 1px solid var(--studio-accent);
   pointer-events: none;
 }
+/* The cap is a 24 px hit area; its 16 px head is drawn inside it. */
 .crucible-studio .crucible-studio-playhead-cap {
   position: sticky;
-  inset-block-start: var(--studio-space-4);
+  inset-block-start: 2px;
   display: block;
-  inline-size: 13px;
+  inline-size: 24px;
   min-inline-size: 0;
-  block-size: 20px;
+  block-size: 24px;
   min-block-size: 0;
-  margin-inline-start: -7px;
+  margin-inline-start: -12px;
   padding: 0;
   border: 0;
   border-radius: 0;
-  background: var(--studio-accent);
-  clip-path: polygon(0 0, 100% 0, 100% 62%, 50% 100%, 0 62%);
+  background: transparent;
   cursor: ew-resize;
   pointer-events: auto;
   touch-action: none;
+}
+.crucible-studio-playhead-cap::before {
+  content: "";
+  position: absolute;
+  inset-block-start: 2px;
+  inset-inline-start: 4px;
+  inline-size: 16px;
+  block-size: 20px;
+  background: var(--studio-accent);
+  clip-path: polygon(0 0, 100% 0, 100% 62%, 50% 100%, 0 62%);
 }
 /* The quiet prompt is centred in the part of the lanes that is in view. */
 .crucible-studio-timeline-empty {

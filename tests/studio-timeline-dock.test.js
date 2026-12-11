@@ -2,9 +2,12 @@ import './support/load-agent-scene-modules.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createStudio } from '../src/studio.js';
-import { keyMarkerOffset } from '../src/studio-timeline-keys.js';
+import { SCRUB_THUMB_WIDTH, keyMarkerOffset } from '../src/studio-timeline-keys.js';
+import { registeredStudioStyles } from '../src/studio-registry.js';
 import {
   DOCK_NAME_WIDTH,
+  EMPTY_PROMPT_NO_KEYS,
+  EMPTY_PROMPT_NO_PART,
   clampDockHeight,
   clampDockZoom,
   dockTimeFromPointer,
@@ -161,6 +164,50 @@ test('the dock height clamps between 160 px and 60 percent of the window and is 
   dispatch(grip, 'keydown', { key: 'ArrowUp' });
   const after = Number(root.style.getPropertyValue('--studio-timeline-dock-height').replace('px', ''));
   assert.equal(after, before + 24);
+});
+
+test('the dock height leaves the viewport room for the tool rail, or 320 px, and never drops below 160 px', () => {
+  assert.equal(clampDockHeight(2000, 900, 60 + 350 + 24), 466, 'a 350 px rail under a 60 px top leaves 424 px for the viewport');
+  assert.equal(clampDockHeight(2000, 900, 60 + 320 + 24), 496);
+  assert.equal(clampDockHeight(2000, 600, 700), 160, 'a window too short for the rail still keeps the smallest dock');
+  assert.equal(clampDockHeight(300, 900, 400), 300, 'a dock that already fits is left alone');
+});
+
+test('the ruler and every lane share one time span: the first tick lies half a key in from the left edge and the last half a key in from the right', () => {
+  const canvasWidth = 904;
+  const halfKey = SCRUB_THUMB_WIDTH / 2;
+  assert.equal(keyMarkerOffsetPixels(0, 4, canvasWidth), halfKey);
+  assert.equal(keyMarkerOffsetPixels(4, 4, canvasWidth), canvasWidth - halfKey);
+  for (const zoomedWidth of [904, 1900, 7236]) {
+    const left = keyMarkerOffsetPixels(0, 4, zoomedWidth);
+    const right = zoomedWidth - keyMarkerOffsetPixels(4, 4, zoomedWidth);
+    assert.equal(left, right, 'the same inset on both sides at every zoom');
+  }
+  assert.match(registeredStudioStyles(), new RegExp(`--studio-timeline-lane-inset:\\s*${halfKey}px`));
+  assert.match(registeredStudioStyles(), /\.crucible-studio-keylane::after\s*\{[^}]*inset-block:\s*0;/);
+  assert.match(registeredStudioStyles(), /\.crucible-studio-ruler::before\s*\{[^}]*inset-inline:\s*var\(--studio-timeline-lane-inset\)/);
+});
+
+test('the empty prompt tells how to scrub: it differs when no part is selected and when a part has no keys', async testContext => {
+  const { root, controller } = mountDockStudio(testContext);
+  controller.selectNode(null);
+  controller.setMotionTime(0.5);
+  assert.equal(root.querySelector('.crucible-studio-timeline-empty').textContent, EMPTY_PROMPT_NO_PART);
+  assert.equal(EMPTY_PROMPT_NO_PART, 'Select an object, drag the ruler to a time, then press Add key');
+  assert.equal(EMPTY_PROMPT_NO_KEYS, 'Drag the ruler to a time, then press Add key');
+  assert.equal(root.querySelector('.crucible-studio-ruler').getAttribute('role'), 'slider');
+  assert.match(registeredStudioStyles(), /\.crucible-studio-ruler\s*\{[^}]*cursor:\s*ew-resize/);
+  assert.match(registeredStudioStyles(), /\.crucible-studio-playhead-cap\s*\{[^}]*inline-size:\s*24px/);
+});
+
+test('every key is an 11 px diamond with a selected and an on-playhead state, and Loop on is neutral while Auto-key on keeps the accent', () => {
+  const styles = registeredStudioStyles();
+  assert.match(styles, /\.crucible-studio-lane-key-merged\s*\{\s*inline-size:\s*11px;\s*block-size:\s*11px;/);
+  assert.match(styles, /\.crucible-studio-lane-key\[aria-pressed="true"\]::before\s*\{\s*background:\s*var\(--studio-accent\)/);
+  assert.match(styles, /\[data-on-playhead="true"\]::after/);
+  assert.match(styles, /crucible-studio-timeline-loop\[aria-pressed="true"\]\s*\{[^}]*color:\s*var\(--studio-text\)/);
+  assert.match(styles, /crucible-studio-timeline-switch\[aria-pressed="true"\]\s*\{[^}]*color:\s*var\(--studio-accent\)/);
+  assert.match(styles, /button\.crucible-studio-timeline-quiet\[aria-expanded="true"\]\s*\{[^}]*color-mix\(in srgb, var\(--studio-text\) 8%/);
 });
 
 test('disposing Studio removes the listeners the dock put on the window and the document', async testContext => {
