@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createMeshData, GROUP_PREFIX, vertexGroupNames, vertexGroupWeights } from '../src/mesh-data.js';
-import { averageWeights, blurWeights, gradientWeights, mirrorWeights, normalizeWeights } from '../src/weight-tools.js';
+import {
+  averageWeights, blurWeights, cleanWeights, gradientWeights, limitWeights, mirrorWeights, normalizeWeights, sampleWeights, smearWeights, transferWeights,
+} from '../src/weight-tools.js';
 import { mirrorBoneName } from '../src/mirror-names.js';
 
 // A closed torus of quads: `around` steps about the y axis, `tube` steps round the tube. Symmetric across x = 0 when around is a multiple of 4.
@@ -390,4 +392,149 @@ test('mirror gives a centre vertex the mean of different left and right weights'
     assert.notEqual(leftBefore[vertex], rightBefore[vertex]);
   }
   assert.ok(centre > 0);
+});
+
+// A strip of `columns` quads along x, one unit apart, two vertices (y = 0 and y = 1) per column: vertex = column * 2 + row.
+function strip(columns, groups = {}) {
+  const positions = new Float32Array((columns + 1) * 2 * 3);
+  for (let column = 0; column <= columns; column++) {
+    positions.set([column, 0, 0], column * 2 * 3);
+    positions.set([column, 1, 0], (column * 2 + 1) * 3);
+  }
+  const corners = [];
+  for (let column = 0; column < columns; column++) corners.push(column * 2, (column + 1) * 2, (column + 1) * 2 + 1, column * 2 + 1);
+  const point = {};
+  for (const [name, values] of Object.entries(groups)) point[GROUP_PREFIX + name] = { data: Float32Array.from(values), size: 1 };
+  return createMeshData({
+    positions,
+    faceOffsets: Uint32Array.from({ length: columns + 1 }, (_, face) => face * 4),
+    cornerVertices: Uint32Array.from(corners),
+    attributes: { point },
+  });
+}
+
+test('clean zeroes only the weights under the threshold and keeps one equal to it', () => {
+  const mesh = strip(2, { a: [0.05, 0.5, 0.1, 0.02, 0.9, 0.099], b: [0.04, 0.2, 0.3, 0.01, 0.1, 0.5] });
+  const one = cleanWeights(mesh, { group: 'a', threshold: Math.fround(0.1) });
+  assert.deepEqual(Array.from(one.weights.a), [0, Math.fround(0.5), Math.fround(0.1), 0, Math.fround(0.9), 0]);
+  assert.equal(one.weights.b, undefined);
+  assert.equal(one.summary.changedVertices, 3);
+  const all = cleanWeights(mesh, { allGroups: true, threshold: 0.15 });
+  assert.deepEqual(Array.from(all.weights.b), [0, Math.fround(0.2), Math.fround(0.3), 0, 0, Math.fround(0.5)]);
+  assert.deepEqual(Array.from(vertexGroupWeights(mesh, 'a')), [0.05, 0.5, 0.1, 0.02, 0.9, 0.099].map(Math.fround));
+});
+
+test('clean honours the selection and rejects bad input', () => {
+  const mesh = strip(2, { a: [0.05, 0.5, 0.05, 0.02, 0.9, 0.01] });
+  const held = cleanWeights(mesh, { group: 'a', threshold: 0.1, selection: [0] });
+  assert.equal(held.weights.a[0], 0);
+  assert.equal(held.weights.a[2], Math.fround(0.05));
+  assert.throws(() => cleanWeights(mesh, { group: 'a', threshold: 2 }), /threshold must be a number from 0 to 1/);
+  assert.throws(() => cleanWeights(mesh, { group: 'nope' }), /unknown vertex group nope/);
+  assert.throws(() => cleanWeights(mesh, { allGroups: true, group: 'a' }), /not both/);
+  assert.throws(() => cleanWeights(mesh, {}), /pass group/);
+});
+
+test('limit keeps the N largest skin weights and the vertex sums to 1', () => {
+  const names = ['a', 'b', 'c', 'd'];
+  const mesh = strip(1, {
+    a: [0.4, 0.1, 0.25, 0],
+    b: [0.3, 0.2, 0.25, 0],
+    c: [0.2, 0.3, 0.25, 1],
+    d: [0.1, 0.4, 0.25, 0],
+  });
+  const result = limitWeights(mesh, { groups: names, maxInfluences: 2 });
+  const vertex0 = names.map(name => result.weights[name][0]);
+  assert.ok(Math.abs(vertex0[0] - 0.4 / 0.7) < 1e-6);
+  assert.ok(Math.abs(vertex0[1] - 0.3 / 0.7) < 1e-6);
+  assert.deepEqual(vertex0.slice(2), [0, 0]);
+  const vertex1 = names.map(name => result.weights[name][1]);
+  assert.deepEqual(vertex1.map(value => value > 0), [false, false, true, true]);
+  for (let vertex = 0; vertex < 4; vertex++) {
+    assert.ok(Math.abs(sum(names.map(name => result.weights[name][vertex])) - 1) < 1e-6);
+  }
+  const one = limitWeights(mesh, { groups: names, maxInfluences: 1 });
+  assert.deepEqual(names.map(name => one.weights[name][0]), [1, 0, 0, 0]);
+});
+
+test('limit needs maxInfluences from 1 to 8', () => {
+  const mesh = strip(1, { a: [1, 1, 1, 1] });
+  assert.throws(() => limitWeights(mesh, { groups: ['a'] }), /maxInfluences must be a whole number from 1 to 8; got nothing/);
+  assert.throws(() => limitWeights(mesh, { groups: ['a'], maxInfluences: 9 }), /from 1 to 8; got 9/);
+  assert.throws(() => limitWeights(mesh, { groups: ['a'], maxInfluences: 1.5 }), /whole number/);
+});
+
+test('transfer copies a group at coincident vertices and takes the nearest elsewhere', () => {
+  const source = strip(2, { arm: [0, 0.25, 0.5, 0.75, 1, 0.5] });
+  const target = createMeshData({
+    positions: Float32Array.from([2, 0, 0, 0, 1, 0, 0.9, 0.1, 0, 1.6, 1, 0.2]),
+    faceOffsets: Uint32Array.from([0, 3]),
+    cornerVertices: Uint32Array.from([0, 1, 2]),
+  });
+  const result = transferWeights(target, { source, group: 'arm' });
+  assert.deepEqual(Array.from(result.weights.arm), [1, 0.25, 0.5, 0.5]);
+  assert.deepEqual(vertexGroupNames(result.mesh), ['arm']);
+  assert.deepEqual(vertexGroupNames(target), []);
+  const limited = transferWeights(target, { source, group: 'arm', maxDistance: 0.3 });
+  assert.deepEqual(Array.from(limited.weights.arm), [1, 0.25, 0.5, 0]);
+  assert.equal(limited.summary.skipped, 1);
+});
+
+test('transfer reports the vertex cap and bad input', () => {
+  const mesh = strip(1, { a: [1, 1, 1, 1] });
+  assert.throws(() => transferWeights(mesh, { group: 'a' }), /pass a mesh made by createMeshData/);
+  assert.throws(() => transferWeights(mesh, { source: mesh, group: 'missing' }), /unknown vertex group missing/);
+  const huge = { ...mesh, vertexCount: 300000 };
+  assert.throws(() => transferWeights(mesh, { source: huge, group: 'a' }), /the cap is 200000 each and 50000000 for the two multiplied/);
+});
+
+test('sample reads the weights at a vertex or at the nearest vertex to a point', () => {
+  const mesh = strip(2, { a: [0, 0.25, 0.5, 0.75, 1, 0.5], b: [1, 0, 0, 0, 0, 0] });
+  assert.deepEqual(sampleWeights(mesh, { vertex: 3 }), { vertex: 3, distance: 0, weights: { a: 0.75, b: 0 } });
+  const spot = sampleWeights(mesh, { point: [1.9, 0.1, 0], group: 'a' });
+  assert.equal(spot.vertex, 4);
+  assert.ok(Math.abs(spot.distance - Math.hypot(0.1, 0.1)) < 1e-6);
+  assert.deepEqual(spot.weights, { a: 1 });
+  assert.throws(() => sampleWeights(mesh, {}), /vertex \(an index\) or point/);
+  assert.throws(() => sampleWeights(mesh, { vertex: 1, point: [0, 0, 0] }), /one of the two/);
+  assert.throws(() => sampleWeights(mesh, { vertex: 6 }), /vertex must be a whole number from 0 to 5; got 6/);
+  assert.throws(() => sampleWeights(mesh, { point: [0, 0] }), /three finite numbers/);
+});
+
+test('smear drags weight along the stroke direction and never against it', () => {
+  const columns = 8;
+  const seed = Array.from({ length: (columns + 1) * 2 }, (_, vertex) => (vertex < 2 ? 1 : 0));
+  const mesh = strip(columns, { skin: seed });
+  const forward = smearWeights(mesh, { group: 'skin', stroke: [[0, 0.5, 0], [4, 0.5, 0]], radius: 1.5 });
+  const at = column => forward.weights.skin[column * 2];
+  assert.ok(at(1) > 0.05, `weight reaches the next column: ${at(1)}`);
+  assert.ok(at(2) > 0);
+  assert.equal(at(8), 0);
+  const backward = smearWeights(mesh, { group: 'skin', stroke: [[4, 0.5, 0], [0, 0.5, 0]], radius: 1.5 });
+  for (let column = 1; column <= columns; column++) assert.equal(backward.weights.skin[column * 2], 0);
+  assert.deepEqual(Array.from(vertexGroupWeights(mesh, 'skin')), seed);
+});
+
+test('smear moves less with lower strength, stays inside the selection and is deterministic', () => {
+  const seed = Array.from({ length: 18 }, (_, vertex) => (vertex < 2 ? 1 : 0));
+  const mesh = strip(8, { skin: seed });
+  const stroke = [[0, 0.5, 0], [4, 0.5, 0]];
+  const full = smearWeights(mesh, { group: 'skin', stroke, radius: 1.5 });
+  const soft = smearWeights(mesh, { group: 'skin', stroke, radius: 1.5, strength: 0.4 });
+  assert.ok(soft.weights.skin[2] < full.weights.skin[2]);
+  const none = smearWeights(mesh, { group: 'skin', stroke, radius: 1.5, strength: 0 });
+  assert.deepEqual(Array.from(none.weights.skin), seed);
+  const held = smearWeights(mesh, { group: 'skin', stroke, radius: 1.5, selection: [0, 1, 2, 3] });
+  for (let vertex = 4; vertex < 18; vertex++) assert.equal(held.weights.skin[vertex], 0);
+  assert.deepEqual(Array.from(smearWeights(mesh, { group: 'skin', stroke, radius: 1.5 }).weights.skin), Array.from(full.weights.skin));
+});
+
+test('smear rejects a bad stroke, radius or size', () => {
+  const mesh = strip(2, { skin: [1, 1, 0, 0, 0, 0] });
+  assert.throws(() => smearWeights(mesh, { group: 'skin', radius: 1 }), /stroke must be a list of 2 to 64 points/);
+  assert.throws(() => smearWeights(mesh, { group: 'skin', stroke: [[0, 0, 0], [1, 0]], radius: 1 }), /stroke\[1\] must be a point/);
+  assert.throws(() => smearWeights(mesh, { group: 'skin', stroke: [[0, 0, 0], [1, 0, 0]] }), /radius must be a number above 0/);
+  assert.throws(() => smearWeights(mesh, { group: 'skin', stroke: [[0, 0, 0], [0, 0, 0]], radius: 1 }), /no length/);
+  assert.throws(() => smearWeights(mesh, { group: 'skin', stroke: [[0, 0, 0], [500, 0, 0]], radius: 1 }), /at most 256/);
+  assert.throws(() => smearWeights(mesh, { group: 'skin', stroke: [[0, 0, 0], [1, 0, 0]], radius: 1, strength: 2 }), /strength must be a number from 0 to 1/);
 });
