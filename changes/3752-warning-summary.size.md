@@ -1,0 +1,1 @@
+- scene:agent-scene+lazy: the mesh report lists its warning codes beside `ok`, so an agent that reads only `ok` still sees thin walls and floating parts; 13 bytes over the allowance.
