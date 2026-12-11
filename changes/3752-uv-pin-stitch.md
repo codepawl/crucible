@@ -1,1 +1,1 @@
-- The Studio UV tab shows texel density in px/m for the selected islands and can pin islands so packing leaves them alone (#3752)
+- The Studio UV tab shows texel density in px/m for the selected islands and can pin islands; Pack and Normalize Density refuse while an island is pinned, and flip and rotate skip pinned islands (#3752)
