@@ -1155,7 +1155,7 @@ const renderSettings = z.strictObject({
   mattes: z.array(z.strictObject({ object: z.string().max(120).optional(), material: z.string().max(120).optional() })).max(8).optional().describe('One ID matte PNG per part or material; see jobs.'),
   stillCount: z.number().int().min(2).max(MAXIMUM_STILLS_FRAMES).optional(),
   transparent: z.boolean().optional().describe('image and stills: lit image with alpha; no sky, ground or volume fog.'),
-  format: z.enum([...RENDER_OUTPUT_FORMATS, ...CLIP_FORMAT_NAMES]).optional().describe('image and stills: png (default), png16, exr (depth in metres), jpeg or webp (lit image only). video: mp4 (default), webm or gif (no audio).'),
+  format: z.enum([...RENDER_OUTPUT_FORMATS, ...CLIP_FORMAT_NAMES]).optional().describe('image and stills: png (default), png16, exr (depth in metres), jpeg or webp (lit image only). video: mp4 (default), webm or gif.'),
   imageQuality: z.number().int().min(1).max(100).optional().describe('jpeg, webp; default 90.'),
   multilayer: z.boolean().optional().describe('format exr and passes: one EXR per frame holds every pass.'),
   region: z.strictObject({ x: z.number().int().min(0), y: z.number().int().min(0), width: z.number().int().min(16), height: z.number().int().min(16) }).optional().describe('Pixels kept from the top left. Not with renderer.'),
