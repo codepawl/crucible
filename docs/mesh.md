@@ -430,8 +430,9 @@ Rotation is an Euler triple (a vector) or a matrix from `compose`; there is no s
 quaternion attributes above stay on the mesh. `compose`, `matmul` and `invert` build, chain and undo matrices. `frame` fills the gap between a surface normal and
 the rotation that stands something on it. Where the tangent has nothing across the normal (zero, parallel or opposite), the world axis least
 aligned with the normal stands in, so the same input gives the same frame. A zero normal gives no turn.
-These names are read by the field expressions of the library and of recipes; `scene_capabilities` does not list `frame`
-or the `align` axis yet.
+These names are read by the field expressions of the library and of recipes, and an agent can pass them through MCP.
+`scene_capabilities` lists `frame` among the operator names, but its rotation note does not describe the `frame` fields
+or the `align` axis yet: the errors name them.
 
 Stand cones on a surface with their point along the normal and their side toward +X, by giving the rotation of an
 instances node the frame of the surface normal and a fixed tangent:
