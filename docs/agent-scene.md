@@ -595,10 +595,10 @@ Anything a node, an instance, a material graph, a modifier, a constraint, a moti
 
 #### Draw a part as wire or bounds, and keep it from being picked
 
-`{ "type": "operator", "name": "set-display", "parts": ["reference-car"], "display": "bounds" }` draws a reference object or a collision proxy as the twelve edges of its box, so it stops hiding the model; `"display": "wire"` draws its polygon edges. `{ ..., "parts": ["ground"], "selectable": false }` makes viewport clicks, box select and select all pass the part by, so a click lands on what is behind it. `"render": false` skips the part in the Studio shot. The three fields are separate:
+`{ "type": "operator", "name": "set-display", "parts": ["reference-car"], "display": "bounds" }` draws a reference object or a collision proxy as the twelve edges of its box, so it stops hiding the model; `"display": "wire"` draws its polygon edges. `{ ..., "parts": ["ground"], "selectable": false }` makes viewport clicks, box select and select all pass the part by, so a click lands on what is behind it. `"render": false` leaves the part out of every final picture. The three fields are separate:
 
 - `display` (`solid` is the default) changes only how a viewport or a preview draws the part. A final render ignores `wire` and `bounds` and draws the part solid.
-- `render` (`true` is the default) leaves a part out of the Studio shot and the Rendered viewport mode while the other viewport modes still draw it. The headless `scene_render` tool does not read it yet and draws the part; use `visible: false` there, which hides it everywhere.
+- `render` (`true` is the default) leaves a part out of the Studio shot, the Rendered viewport mode and every render job (the lit image, each pass and the path tracer), together with its shadow and reflections, so the picture is the one of a scene without that part. The other viewport modes and the previews of `scene_look` and `scene_review` still draw it. Exports (GLB, mesh files, web builds) do not read it yet; use `visible: false` to hide a part everywhere.
 - `selectable` (`true` is the default) refuses picks, not edits. A part that is not selectable is still chosen from the Scene list and by an agent that names it.
 - A lock refuses edits, not picks. A locked part can be picked; a part that is not selectable can be edited. The two do not imply each other.
 

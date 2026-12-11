@@ -1,0 +1,1 @@
+- A part with `render: false` is now left out of render jobs, their passes and the path tracer with its shadow, as it already was in the Studio shot (#3752)
