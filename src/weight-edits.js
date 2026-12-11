@@ -34,6 +34,7 @@ function readVector(tool, name, value) {
 /**
  * Sets every weight under `threshold` (default 0.01, 0 to 1; a weight equal to it stays) to 0 on the selected vertices.
  * Pass group or groups, or allGroups: true for every group of the mesh (masks included, so name the groups when the mesh has any).
+ * summary.emptied counts the selected vertices whose weights in these groups all became 0 by this call.
  */
 export function cleanWeights(mesh, options = {}) {
   const tool = 'cleanWeights';
@@ -57,7 +58,20 @@ export function cleanWeights(mesh, options = {}) {
     }
     after.set(name, column);
   }
-  return finishWithNormalize(tool, mesh, before, after, { threshold }, flags, auto);
+  const emptied = countEmptied(names, before, after, flags);
+  return finishWithNormalize(tool, mesh, before, after, { threshold, emptied }, flags, auto);
+}
+
+/** Selected vertices that held weight in the cleaned groups before and hold none after. */
+function countEmptied(names, before, after, flags) {
+  let emptied = 0;
+  for (let vertex = 0; vertex < flags.length; vertex++) {
+    if (!flags[vertex]) continue;
+    const held = names.some(name => before.get(name)[vertex] > 0);
+    const kept = names.some(name => after.get(name)[vertex] > 0);
+    if (held && !kept) emptied++;
+  }
+  return emptied;
 }
 
 /**

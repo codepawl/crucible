@@ -419,9 +419,18 @@ test('clean zeroes only the weights under the threshold and keeps one equal to i
   assert.deepEqual(Array.from(one.weights.a), [0, Math.fround(0.5), Math.fround(0.1), 0, Math.fround(0.9), 0]);
   assert.equal(one.weights.b, undefined);
   assert.equal(one.summary.changedVertices, 3);
+  assert.equal(one.summary.emptied, 3);
   const all = cleanWeights(mesh, { allGroups: true, threshold: 0.15 });
   assert.deepEqual(Array.from(all.weights.b), [0, Math.fround(0.2), Math.fround(0.3), 0, 0, Math.fround(0.5)]);
   assert.deepEqual(Array.from(vertexGroupWeights(mesh, 'a')), [0.05, 0.5, 0.1, 0.02, 0.9, 0.099].map(Math.fround));
+});
+
+test('clean counts the vertices it left with no weight at all', () => {
+  const mesh = strip(2, { a: [0.05, 0.5, 0.05, 0.05, 0.9, 0.02], b: [0.04, 0.5, 0.3, 0.2, 0, 0] });
+  const result = cleanWeights(mesh, { groups: ['a', 'b'], threshold: 0.1 });
+  assert.equal(result.summary.emptied, 2, 'vertices 0 and 5 end with every group at 0; vertex 4 keeps a');
+  assert.equal(cleanWeights(mesh, { groups: ['a', 'b'], threshold: 0.1, selection: [0] }).summary.emptied, 1);
+  assert.equal(cleanWeights(mesh, { groups: ['a', 'b'], threshold: 0 }).summary.emptied, 0);
 });
 
 test('clean honours the selection and rejects bad input', () => {
@@ -457,6 +466,14 @@ test('limit keeps the N largest skin weights and the vertex sums to 1', () => {
   assert.deepEqual(names.map(name => one.weights[name][0]), [1, 0, 0, 0]);
 });
 
+test('limit breaks a tie by keeping the group listed first', () => {
+  const mesh = strip(1, { a: [0.5, 0.5, 0.5, 0.5], b: [0.5, 0.5, 0.5, 0.5], c: [0.5, 0.5, 0.5, 0.5] });
+  const forward = limitWeights(mesh, { groups: ['a', 'b', 'c'], maxInfluences: 1 });
+  assert.deepEqual(['a', 'b', 'c'].map(name => forward.weights[name][0]), [1, 0, 0]);
+  const reordered = limitWeights(mesh, { groups: ['c', 'b', 'a'], maxInfluences: 1 });
+  assert.deepEqual(['a', 'b', 'c'].map(name => reordered.weights[name][0]), [0, 0, 1]);
+});
+
 test('limit needs maxInfluences from 1 to 8', () => {
   const mesh = strip(1, { a: [1, 1, 1, 1] });
   assert.throws(() => limitWeights(mesh, { groups: ['a'] }), /maxInfluences must be a whole number from 1 to 8; got nothing/);
@@ -480,6 +497,24 @@ test('transfer copies a group at coincident vertices and takes the nearest elsew
   assert.equal(limited.summary.skipped, 1);
 });
 
+test('transfer takes the lowest source vertex index when two are equally near', () => {
+  const target = createMeshData({
+    positions: Float32Array.from([1, 0, 0, 1, 5, 0, 2, 5, 0]),
+    faceOffsets: Uint32Array.from([0, 3]),
+    cornerVertices: Uint32Array.from([0, 1, 2]),
+  });
+  const sourceOf = positions => createMeshData({
+    positions: Float32Array.from(positions),
+    faceOffsets: Uint32Array.from([0, 3]),
+    cornerVertices: Uint32Array.from([0, 1, 2]),
+    attributes: { point: { [GROUP_PREFIX + 'arm']: { data: Float32Array.from([0.25, 0.75, 0]), size: 1 } } },
+  });
+  const first = transferWeights(target, { source: sourceOf([0, 0, 0, 2, 0, 0, 9, 9, 9]), group: 'arm', selection: [0] });
+  assert.equal(first.weights.arm[0], 0.25);
+  const swapped = transferWeights(target, { source: sourceOf([2, 0, 0, 0, 0, 0, 9, 9, 9]), group: 'arm', selection: [0] });
+  assert.equal(swapped.weights.arm[0], 0.25);
+});
+
 test('transfer reports the vertex cap and bad input', () => {
   const mesh = strip(1, { a: [1, 1, 1, 1] });
   assert.throws(() => transferWeights(mesh, { group: 'a' }), /pass a mesh made by createMeshData/);
@@ -501,18 +536,44 @@ test('sample reads the weights at a vertex or at the nearest vertex to a point',
   assert.throws(() => sampleWeights(mesh, { point: [0, 0] }), /three finite numbers/);
 });
 
-test('smear drags weight along the stroke direction and never against it', () => {
-  const columns = 8;
-  const seed = Array.from({ length: (columns + 1) * 2 }, (_, vertex) => (vertex < 2 ? 1 : 0));
-  const mesh = strip(columns, { skin: seed });
-  const forward = smearWeights(mesh, { group: 'skin', stroke: [[0, 0.5, 0], [4, 0.5, 0]], radius: 1.5 });
-  const at = column => forward.weights.skin[column * 2];
-  assert.ok(at(1) > 0.05, `weight reaches the next column: ${at(1)}`);
-  assert.ok(at(2) > 0);
-  assert.equal(at(8), 0);
-  const backward = smearWeights(mesh, { group: 'skin', stroke: [[4, 0.5, 0], [0, 0.5, 0]], radius: 1.5 });
-  for (let column = 1; column <= columns; column++) assert.equal(backward.weights.skin[column * 2], 0);
-  assert.deepEqual(Array.from(vertexGroupWeights(mesh, 'skin')), seed);
+// One row of columns 0 to 6 (two vertices each); the seed is 1 on one column. Every value below was computed once and pinned.
+function smearRow(seedColumn, stroke) {
+  const seed = Array.from({ length: 14 }, (_, vertex) => (Math.floor(vertex / 2) === seedColumn ? 1 : 0));
+  const result = smearWeights(strip(6, { skin: seed }), { group: 'skin', stroke, radius: 1.5 });
+  return Array.from({ length: 7 }, (_, column) => result.weights.skin[column * 2]);
+}
+
+function assertClose(actual, expected) {
+  assert.equal(actual.length, expected.length);
+  actual.forEach((value, index) => assert.ok(Math.abs(value - expected[index]) < 1e-6, `column ${index}: ${value} is not ${expected[index]}`));
+}
+
+test('smear drags weight along the stroke by pinned amounts, inside the radius only', () => {
+  const short = smearRow(0, [[0, 0.5, 0], [1, 0.5, 0]]);
+  assertClose(short, [1, 0.398012, 0.021256, 0, 0, 0, 0]);
+  assert.equal(short[3], 0, 'column 3 is 2 from the stroke end, outside the radius of 1.5');
+  assert.ok(short[2] > 0, 'column 2 is 1 from the stroke end, inside the radius');
+});
+
+test('smear carries further on a longer stroke', () => {
+  const long = smearRow(0, [[0, 0.5, 0], [3, 0.5, 0]]);
+  assertClose(long, [1, 0.538525, 0.270593, 0.084336, 0.003389, 0, 0]);
+  const short = smearRow(0, [[0, 0.5, 0], [1, 0.5, 0]]);
+  assert.ok(long[2] > short[2] && long[3] > short[3]);
+});
+
+test('smear in the opposite direction gives the mirrored result and never pushes weight backwards', () => {
+  const forward = smearRow(0, [[0, 0.5, 0], [3, 0.5, 0]]);
+  const backward = smearRow(6, [[6, 0.5, 0], [3, 0.5, 0]]);
+  assertClose(backward, [...forward].reverse());
+  const against = smearRow(0, [[3, 0.5, 0], [0, 0.5, 0]]);
+  assertClose(against.slice(1), [0, 0, 0, 0, 0, 0]);
+});
+
+test('smear copies the value behind a point, so a group total can grow', () => {
+  const seed = Array.from({ length: 14 }, (_, vertex) => (vertex < 2 ? 1 : 0));
+  const result = smearWeights(strip(6, { skin: seed }), { group: 'skin', stroke: [[0, 0.5, 0], [3, 0.5, 0]], radius: 1.5 });
+  assert.ok(sum(result.weights.skin) > sum(seed));
 });
 
 test('smear moves less with lower strength, stays inside the selection and is deterministic', () => {
