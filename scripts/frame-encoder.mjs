@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { stat } from 'node:fs/promises';
 import { performance } from 'node:perf_hooks';
 import { rawFrameInputArguments } from './gpu-frame-reader.mjs';
-import { clipFormatArguments } from './render-clip-formats.mjs';
+import { GIF_FINALIZATION_TIMEOUT_MS, clipFormatArguments } from './render-clip-formats.mjs';
 
 /** Drain and finalization wait this long: below-normal priority jobs on a busy machine need more than 5 s. */
 export const DEFAULT_ENCODER_TIMEOUT_MS = 30000;
@@ -67,7 +67,7 @@ function otherClipArguments({ output, fps, format, clipFormat }) {
 /** One streamed frame at a time. The caller owns output publication and cleanup. */
 export function createFrameEncoder({ executable = 'ffmpeg', output, fps, format = 'jpeg', backend = 'cpu',
   audioArguments = [], audioCodec = 'aac', frameCount, width, height, signal, maximumFrameBytes = 1024 * 1024,
-  maximumOutputBytes = 128 * 1024 * 1024, timeoutMs = DEFAULT_ENCODER_TIMEOUT_MS, clipFormat = 'mp4' } = {}) {
+  maximumOutputBytes = 128 * 1024 * 1024, clipFormat = 'mp4', timeoutMs = clipFormat === 'gif' ? GIF_FINALIZATION_TIMEOUT_MS : DEFAULT_ENCODER_TIMEOUT_MS } = {}) {
   if (clipFormat !== 'mp4' && (audioArguments.length || backend !== 'cpu')) {
     throw new TypeError(`A ${clipFormat} clip has no sound and uses the CPU encoder.`);
   }

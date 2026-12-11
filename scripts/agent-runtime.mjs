@@ -67,7 +67,7 @@ import { assessMcpSetupHealth } from '../src/mcp-setup-health.js';
 import { renderJobMattes, requireMatteTargets } from './job-mattes.mjs';
 import { encodeRenderOutput, encodeMultilayerExr } from './render-output-encoders.mjs';
 import { createFrameEncoder } from './frame-encoder.mjs';
-import { CLIP_FORMATS, GIF_FINALIZATION_TIMEOUT_MS, requireClipEncoder } from './render-clip-formats.mjs';
+import { CLIP_FORMATS, requireClipEncoder } from './render-clip-formats.mjs';
 import { DEFAULT_PAGE_ENCODER_QUANTIZER, createFrameReceiver, startVideoEncoderInPage } from './gpu-frame-reader.mjs';
 import { SYNC_TOLERANCE_SECONDS, assertAudioCoversVideo, audioInputArguments, createAudioLibrary, measureStreamSeconds } from './job-audio.mjs';
 import { filmTimelineDuration, filmTimelineShotStarts, sampleFilmTimeline } from '../src/film-timeline.js';
@@ -1230,7 +1230,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
           fps: settings.fps, format: pageEncodes ? 'h264' : settings.renderer ? 'png' : 'jpeg', width: outputWidth, height: outputHeight, signal, maximumFrameBytes: MAXIMUM_JOB_FRAME_BYTES, backend: settings.encoder === 'nvenc' ? 'gpu' : 'cpu',
           audioArguments: settings.audio ? audioInputArguments(audio.path, settings.audio.offset) : [],
           audioCodec: settings.audio?.track === 'pcm' ? 'pcm' : 'aac', frameCount: settings.frameCount,
-          clipFormat, ...(clipFormat === 'gif' ? { timeoutMs: GIF_FINALIZATION_TIMEOUT_MS } : {}) });
+          clipFormat });
         if (pageEncodes) frameReceiver.onChunk(chunk => encoder.writeChunk(chunk));
         metrics.videoEncoder = pageEncodes ? 'browser-h264' : settings.encoder === 'nvenc' ? 'h264_nvenc' : 'libx264';
       }
