@@ -238,3 +238,20 @@ test('curve reads a field expression and refuses bad input with what to pass', (
   assert.throws(() => evaluateScalar({ curve: { points: RAMP } }), /curve needs a "value"/);
   assert.throws(() => evaluateScalar({ curve: { value: [1, 2, 3], points: RAMP } }), /curve needs a number/);
 });
+
+test('a smooth curve is the monotone cubic: exact between points, flat on a flat span and never past its points', () => {
+  assertMatches(curveAt(0.5, { interpolation: 'smooth' }), 35 / 6, 'ramp at 0.5');
+  assertMatches(curveAt(2, { interpolation: 'smooth' }), 37 / 3, 'ramp at 2');
+  const step = [[0, 0], [1, 0], [2, 5]];
+  const stepAt = input => evaluateScalar({ curve: { value: input, points: step, interpolation: 'smooth' } });
+  for (const input of [0.25, 0.5, 0.99]) assert.equal(stepAt(input), 0, `flat span at ${input}`);
+  assertMatches(stepAt(1.25), 0.546875, 'rise at 1.25');
+  assertMatches(stepAt(1.5), 1.875, 'rise at 1.5');
+  let previous = 0;
+  for (let input = 1; input <= 2; input += 0.05) {
+    const value = stepAt(input);
+    assert.ok(value >= previous - 1e-12 && value <= 5 + 1e-12, `monotone and bounded at ${input}`);
+    previous = value;
+  }
+  assertVector(evaluateVector({ fromPolar: [-2, 0] }), [-2, 0, 0], 'a negative radius mirrors through the origin');
+});
