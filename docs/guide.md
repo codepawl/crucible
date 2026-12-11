@@ -8,7 +8,7 @@ Crucible is a WebGL2 graphics toolkit with shared geometry, deterministic animat
 
 A coding agent that has no MCP client can still produce an image from the installed package. This script writes the picture below to `box.png`.
 
-![A rounded orange box on a dark floor, the PNG that the script writes](/docs-media/guide-script-box.webp "The output of the script below.")
+![A rounded orange box on a dark floor, the PNG that the script writes](https://crucible.codepawl.com/docs-media/guide-script-box.webp "The output of the script below.")
 
 The renderer needs a browser. The script serves one page over HTTP and reads the canvas back through `playwright-core`, which the package already depends on.
 

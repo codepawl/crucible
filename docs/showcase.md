@@ -2,9 +2,9 @@
 
 One command scaffolds a full-screen 3D product viewer. The viewer has an orbit camera, a CAD grid floor, two themes and a bar of camera presets.
 
-![The prototype theme: a field synthesizer on a paper background with an orange CAD grid](/docs-media/showcase-theme-prototype.webp "The prototype theme, which is the default.")
+![The prototype theme: a field synthesizer on a paper background with an orange CAD grid](https://crucible.codepawl.com/docs-media/showcase-theme-prototype.webp "The prototype theme, which is the default.")
 
-![The studio theme: the same synthesizer on a charcoal backdrop](/docs-media/showcase-theme-studio.webp "The studio theme.")
+![The studio theme: the same synthesizer on a charcoal backdrop](https://crucible.codepawl.com/docs-media/showcase-theme-studio.webp "The studio theme.")
 
 ## Start
 
