@@ -815,7 +815,7 @@ Every field also takes `strength` (default 1, -1000 to 1000), `position` (defaul
 
 ### Spring, charge, repel-and-attract, curve and pattern fields
 
-Five more types shape motion without hand animation: a spring that settles things toward a point, charged points that attract or repel, a curve that carries things along it, and a noise pattern that pushes things around. They sit in the same `fields` list and take the same `strength`, `position`, `falloff` and `radius`, so particles, hair, cloth and bodies all read them. A new type name in a recipe needs no other change.
+Five more types shape motion without hand animation: a spring that settles things toward a point, charged points that attract or repel, a point that pushes away up close and pulls in from further out, a curve that carries things along it, and a noise pattern that pushes things around. They sit in the same `fields` list and take the same `strength`, `position`, `falloff` and `radius`, so particles, hair, cloth and bodies all read them. A new type name in a recipe needs no other change.
 
 | type | acceleration | keys |
 | --- | --- | --- |
