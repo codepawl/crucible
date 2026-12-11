@@ -1,6 +1,7 @@
 import { invalidField } from './field-error.js';
 import { MESH_MAP_NAMES } from './material-name-lists.js';
 import { createMeshQueryIndex, withoutDegenerateTriangles } from './mesh-query.js';
+import { bleedIslandEdges } from './mesh-map-bleed.js';
 import { dilateTexels } from './material-vertex-group-map.js';
 import { CURVATURE_GRID_CELLS_PER_AXIS, surfaceCurvature } from './mesh-map-curvature.js';
 
@@ -25,6 +26,7 @@ export const MESH_MAP_LIMITS = Object.freeze({
   rays: Object.freeze([1, 64]),
   gain: Object.freeze([0.1, 16]),
   maxRayCasts: 16_000_000,
+  bleed: Object.freeze([0, 64]),
 });
 export const MESH_MAP_DEFAULTS = Object.freeze({ rays: 16, gain: 1, seed: 0 });
 // The curvature reach when none is passed: a share of the bounding box diagonal.
@@ -343,17 +345,22 @@ function tangentFrame(geometry, corners, triangle, normal) {
  * The normals of `highMesh` as seen from `geometry`, in tangent space and encoded 0 to 255 as 0.5 + 0.5 * n, as an RGBA
  * `{ width, height, data }` map (flat blue where nothing of the high mesh is in reach). Each texel casts a ray from `cage`
  * metres above the low surface, against its face normal, and takes the face normal of the first high triangle it meets.
- * Options: resolution (1 to 2048, 512), cage (metres, default a tenth of the bounding box diagonal of the low mesh).
+ * Options: resolution (1 to 2048, 512), cage (metres, default a tenth of the bounding box diagonal of the low mesh),
+ * rayDistance (metres a ray may reach below the low surface; a high hit farther away counts as a miss; default the cage)
+ * and bleed (0 to 64 texels, 0: texels outside the UV islands within that many texels of one take the nearest island colour).
  */
 export function bakeHighToLowNormalMap(geometry, highMesh, options = {}) {
   const resolution = integerInRange(options.resolution ?? 512, MESH_MAP_LIMITS.resolution, 'resolution');
   if (options.cage !== undefined) numberInRange(options.cage, [1e-9, 1e9], 'cage');
+  if (options.rayDistance !== undefined) numberInRange(options.rayDistance, [1e-9, 1e9], 'rayDistance');
+  const bleed = integerInRange(options.bleed ?? 0, MESH_MAP_LIMITS.bleed, 'bleed');
   const highCorners = triangleCorners(highMesh);
   const { surface: highSurface, index } = createSurfaceIndex(highMesh, highCorners);
   const surface = prepareSurface(geometry, 'normal', { resolution });
   const normals = triangleNormals(geometry.positions, surface.corners);
   const highNormals = triangleNormals(new Float32Array(highSurface.positions), highSurface.indices);
   const cage = options.cage ?? meshExtent(geometry.positions) * 0.1;
+  const reach = options.rayDistance === undefined ? cage * 2 : cage + options.rayDistance;
   const texelCount = resolution * resolution;
   checkRayWork(surface.triangleOf.reduce((count, triangle) => count + (triangle >= 0 ? 1 : 0), 0), 1);
   const data = new Uint8ClampedArray(texelCount * 4);
@@ -366,7 +373,7 @@ export function bakeHighToLowNormalMap(geometry, highMesh, options = {}) {
       const frame = normal ? tangentFrame(geometry, surface.corners, triangle, normal) : null;
       if (frame) {
         const origin = [0, 1, 2].map(axis => surface.points[texel * 3 + axis] + normal[axis] * cage);
-        const found = index.firstHit(origin, normal.map(value => -value), cage * 2);
+        const found = index.firstHit(origin, normal.map(value => -value), reach);
         if (found) {
           const high = [highNormals[found.triangle * 3], highNormals[found.triangle * 3 + 1], highNormals[found.triangle * 3 + 2]];
           const alongNormal = high[0] * normal[0] + high[1] * normal[1] + high[2] * normal[2];
@@ -386,6 +393,7 @@ export function bakeHighToLowNormalMap(geometry, highMesh, options = {}) {
   } finally {
     index.dispose();
   }
+  bleedIslandEdges(data, surface.triangleOf, resolution, bleed);
   return Object.freeze({ width: resolution, height: resolution, data });
 }
 
