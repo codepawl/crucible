@@ -478,8 +478,8 @@ Cost: a `texture` counts as more than one node against the 64 node and work limi
 looks at the cells around the point only, so a `cells` value far from its feature points (high `jitter` with `manhattan`) can pick the second best point.
 
 Over MCP, a field is an open record, so an agent can pass `texture` today wherever it passes a field (`displace`, `where`, `store_attribute`);
-the server checks every field above and refuses a bad one with the value and what to pass. `scene_capabilities` does not list `texture`
-among the operator names or describe it yet, because that text is part of the core bundle.
+the server checks every field above and refuses a bad one with the value and what to pass. `scene_capabilities` lists `texture`
+among the field operator names; the options of each type are described here, not in that text.
 
 Stand cones on a surface with their point along the normal and their side toward +X, by giving the rotation of an
 instances node the frame of the surface normal and a fixed tangent:

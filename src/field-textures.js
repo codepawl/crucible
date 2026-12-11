@@ -1,6 +1,6 @@
 import { compileNode, isBoundedNumber, isPlainObject, scalarValue } from './expression.js';
 import { hashCell } from './seeded-random.js';
-import { FIELD_OPERATORS, registerFieldSource, valueNoise } from './mesh-fields.js';
+import { registerFieldSource, valueNoise } from './mesh-fields.js';
 
 // The `texture` input of a field expression: procedural patterns that are pure functions of a position (and a seed),
 // for displace, scatter and attribute edits. Four types, each written from its published maths:
@@ -336,6 +336,3 @@ function compileTexture(node, state, depth, positionInput) {
 }
 
 registerFieldSource('texture', compileTexture);
-// FIELD_OPERATOR_NAMES (core, and what scene_capabilities prints) does not list `texture` yet: adding the word would grow
-// the core bundle. The list of live names must keep equal to it, so this input stays out of the live list too.
-FIELD_OPERATORS.splice(FIELD_OPERATORS.lastIndexOf('texture'), 1);
