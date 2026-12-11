@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
 import {
-  closeCurve, fillCurve, joinCurves, offsetCurve, openCurve, resamplePoints, reverseCurve, setHandleType, splitCurve, subdivideSegment, sweepCurve,
+  closeCurve, fillCurve, joinCurves, offsetCurve, openCurve, resamplePoints, reverseCurve, sampleCurve, setHandleType, splitCurve, subdivideCurve, subdivideSegment, sweepCurve,
 } from '../src/curve-shape.js';
 import { curveLength } from '../src/curve-operations.js';
 
@@ -353,6 +353,46 @@ test('resample spaces points evenly by arc length, by count or by step', () => {
   assert.throws(() => resamplePoints(circle, { count: 8, step: 1 }), /pass exactly one of count/);
   assert.throws(() => resamplePoints(circle, { count: 1 }), /count was 1; pass a whole number from 2 to 65536/);
   assert.throws(() => resamplePoints([[0, 0, 0], [10, 0, 0]], { step: 1e-6 }), /step 0\.000001 on a curve of length 10 needs 10000001 points; at most 65536\. Pass a larger step/);
+});
+
+test('subdivideCurve keeps the shape and gives exact points', () => {
+  const bent = [[0, 0, 0], [4, 0, 0], [4, 4, 0]];
+  assert.deepEqual(subdivideCurve(bent, { parts: 2 }), [[0, 0, 0], [2, 0, 0], [4, 0, 0], [4, 2, 0], [4, 4, 0]]);
+  const closed = subdivideCurve(SQUARE, { parts: 3, closed: true });
+  assert.equal(closed.length, SQUARE.length * 3);
+  const original = [[0, 0, 0], [3, 1, 2], [5, 5, 1], [0, 6, 0]];
+  const refined = subdivideCurve(original, { parts: 5 });
+  assert.equal(refined.length, 16);
+  assert.ok(Math.abs(curveLength(refined) - curveLength(original)) < 1e-9);
+  for (const fraction of [0, 0.13, 0.5, 0.77, 1]) {
+    const before = sampleCurve(original, fraction).point;
+    const after = sampleCurve(refined, fraction).point;
+    assert.ok(norm(minus(before, after)) < 1e-6, `fraction ${fraction}`);
+  }
+  assert.throws(() => subdivideCurve(bent, { parts: 1 }), /parts was 1; pass a whole number from 2 to 64/);
+  assert.throws(() => subdivideCurve([...SQUARE, [0, 0, 9], [1, 1, 9]], { parts: 64 }), /the result would hold 321 points; at most 256\. Use fewer parts/);
+  assert.throws(() => subdivideCurve([[0, 0, 0]], {}), /points/);
+});
+
+test('sampleCurve gives the point and unit tangent at a fraction of the length', () => {
+  const bent = [[0, 0, 0], [4, 0, 0], [4, 4, 0]];
+  assert.deepEqual(sampleCurve(bent, 0), { point: [0, 0, 0], tangent: [1, 0, 0] });
+  assert.deepEqual(sampleCurve(bent, 0.25), { point: [2, 0, 0], tangent: [1, 0, 0] });
+  assert.deepEqual(sampleCurve(bent, 0.75), { point: [4, 2, 0], tangent: [0, 1, 0] });
+  assert.deepEqual(sampleCurve(bent, 1), { point: [4, 4, 0], tangent: [0, 1, 0] });
+  assert.deepEqual(sampleCurve(SQUARE, 0.5, { closed: true }).point, SQUARE[2]);
+  const repeated = sampleCurve([[0, 0, 0], [0, 0, 0], [0, 2, 0]], 0);
+  assert.deepEqual(repeated.tangent, [0, 1, 0]);
+  assert.throws(() => sampleCurve(bent, 1.5), /fraction was 1\.5; pass a number from 0 to 1/);
+  assert.throws(() => sampleCurve([[1, 1, 1], [1, 1, 1]], 0.5), /the curve has no length\. Move its points apart/);
+});
+
+test('reverse flips the sample, and split at a sample point matches it', () => {
+  const original = [[0, 0, 0], [3, 0, 0], [3, 4, 0]];
+  const forward = sampleCurve(original, 0.3).point;
+  const backward = sampleCurve(reverseCurve(original), 0.7).point;
+  assert.ok(norm(minus(forward, backward)) < 1e-9);
+  assert.ok(norm(minus(splitCurve(original, 0.3).first.at(-1), forward)) < 1e-9);
 });
 
 function boundsOf(points) {
