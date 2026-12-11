@@ -289,7 +289,7 @@ export function createSculptBar({ documentReference, sculptMode, onLeave = () =>
       ],
     },
     { id: 'gesture', title: 'Gesture', rows: gestureControls.fields.map(label => liftField(documentReference, label)) },
-    { id: 'assist', title: 'Assist', rows: [labelledLine(documentReference, assistForm, 'Prompt'), ...assistPresets.map(button => actionRow('Preset', Object.assign(button, { title: button.textContent })))] },
+    { id: 'assist', title: 'Assist', rows: [labelledLine(documentReference, assistForm, 'Prompt'), ...assistPresets.map(button => actionRow('Preset', button))] },
   ];
   const panel = createSculptPanel({ documentReference, sections, groups, createIcon });
   panel.element.hidden = true;

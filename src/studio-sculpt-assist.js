@@ -8,6 +8,13 @@ export const SCULPT_AI_PRESETS = Object.freeze([
   'Fix surface pinching',
 ]);
 
+const SCULPT_AI_PRESET_LABELS = Object.freeze({
+  'Add organic micro-detail': 'Micro-detail',
+  'Clean & retopo mesh': 'Clean retopo',
+  'Sculpt stylized folds': 'Stylized folds',
+  'Fix surface pinching': 'Fix pinching',
+});
+
 const MAX_ASSIST_PROMPT_LENGTH = 4000;
 const MAX_DYNTOPO_EDGES_PER_STROKE = 256;
 const MAX_DYNTOPO_FACES = 40_000;
@@ -222,9 +229,9 @@ export function createSculptAssistSection({ documentReference, sculptMode, onUpd
   const presetButtons = SCULPT_AI_PRESETS.map(preset => {
     const button = createElement(documentReference, 'button', {
       className: 'crucible-studio-sculpt-assist-chip',
-      textContent: preset,
+      textContent: SCULPT_AI_PRESET_LABELS[preset] ?? preset,
       dataset: { sculptAssistPreset: preset },
-      attributes: { type: 'button' },
+      attributes: { type: 'button', title: preset, 'aria-label': preset },
     });
     button.addEventListener('click', () => {
       sculptMode.askSculptAssist(preset);
