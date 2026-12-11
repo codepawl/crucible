@@ -1,0 +1,207 @@
+import './support/load-agent-scene-modules.mjs';
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createAgentScene } from '../src/agent-scene.js';
+import { createStudioController } from '../src/studio-controller.js';
+import { createSimRigPanel } from '../src/studio-sim-rig-panel.js';
+import { createGroomBrush } from '../src/studio-groom-brush.js';
+import {
+  addGroomDabPoint,
+  createGroomDrag,
+  GROOM_BRUSH_KINDS,
+  GROOM_STROKE_CAP,
+  groomRoom,
+  groomStrokesOf,
+  pickGroomCentre,
+  planGroomCommit,
+  thinDabs,
+} from '../src/studio-groom-strokes.js';
+import { createStudio } from '../src/studio.js';
+import { createFakeRenderer, installStudioDom } from './support/studio-dom.mjs';
+
+const HEAD_SCALE = 0.5;
+const HEAD_LIFT = 1;
+
+function hairRecipe(groom) {
+  return {
+    format: 'crucible.scene',
+    schemaVersion: 1,
+    geometries: [{ id: 'head', type: 'sphere', segments: 12, rings: 8 }, { id: 'strands', type: 'box' }],
+    materials: [{ id: 'fur', color: [0.3, 0.2, 0.1] }],
+    nodes: [
+      { id: 'head', geometry: 'head', material: 'fur', translation: [0, HEAD_LIFT, 0], scale: [HEAD_SCALE, HEAD_SCALE, HEAD_SCALE] },
+      { id: 'fur', geometry: 'strands', material: 'fur' },
+    ],
+    particles: { systems: [{ type: 'hair', node: 'fur', surface: 'head', seed: 5, count: 60, length: 0.2, segments: 4, droop: 1, ...(groom && { groom }) }] },
+    camera: { eye: [0, 1.4, 3], target: [0, HEAD_LIFT, 0], up: [0, 1, 0], fov: 45, near: 0.1, far: 100 },
+  };
+}
+
+function mount(testContext, recipe = hairRecipe()) {
+  const dom = installStudioDom();
+  const studio = createStudio(dom.container, { recipe, renderer: createFakeRenderer() });
+  testContext.after(() => {
+    studio.dispose();
+    dom.uninstall();
+  });
+  const { controller } = studio;
+  controller.selectNode('fur');
+  const messages = [];
+  const brush = createGroomBrush({ controller, announce: message => messages.push(message) });
+  brush.state.armed = true;
+  return { controller, brush, messages };
+}
+
+function overHair(brush) {
+  for (let pixelY = 260; pixelY < 340; pixelY += 10) {
+    for (let pixelX = 400; pixelX < 450; pixelX += 10) {
+      if (brush.begin(pixelX, pixelY)) return [pixelX, pixelY];
+    }
+  }
+  return null;
+}
+
+function dragAcross(brush, stepX) {
+  const [pixelX, pixelY] = overHair(brush);
+  for (let step = 1; step <= 6; step += 1) brush.move(pixelX + step * stepX, pixelY);
+  return brush.end();
+}
+
+const groomOf = controller => controller.exportRecipe().particles.systems[0].groom ?? [];
+
+test('Studio holds the hair strands as a part of the selected hair node', testContext => {
+  const { controller } = mount(testContext);
+  const part = controller.scene.parts.find(candidate => candidate.name === 'fur');
+  assert.ok(part.geometry.positions.length >= 60 * 5 * 3 * 3);
+  assert.equal(controller.selectedNodeId, 'fur');
+});
+
+test('a comb drag becomes one set-particles edit that undo and redo take whole', testContext => {
+  const { controller, brush, messages } = mount(testContext);
+  brush.state.kind = 'comb';
+  const result = dragAcross(brush, 8);
+  assert.equal(result.ok, true, JSON.stringify(result));
+  const strokes = groomOf(controller);
+  assert.ok(strokes.length >= 1 && strokes.length <= GROOM_STROKE_CAP);
+  assert.ok(strokes.every(stroke => stroke.type === 'comb' && stroke.direction.length === 3));
+  assert.match(messages.at(-1), /Groomed/);
+  controller.undo();
+  assert.deepEqual(groomOf(controller), []);
+  controller.redo();
+  assert.deepEqual(groomOf(controller), strokes);
+});
+
+test('every brush kind commits strokes the scene accepts and the strands move', testContext => {
+  for (const kind of GROOM_BRUSH_KINDS) {
+    const { controller, brush } = mount(testContext);
+    brush.state.kind = kind;
+    brush.state.radius = 0.2;
+    brush.state.strength = 1;
+    assert.equal(dragAcross(brush, 8).ok, true, kind);
+    assert.ok(groomOf(controller).every(stroke => stroke.type === kind), kind);
+    assert.equal('direction' in groomOf(controller)[0], kind === 'comb', kind);
+    const grown = createAgentScene(controller.exportRecipe()).parts.find(part => part.name === 'fur');
+    const plain = createAgentScene(hairRecipe()).parts.find(part => part.name === 'fur');
+    assert.notDeepEqual(Array.from(grown.geometry.positions), Array.from(plain.geometry.positions), kind);
+  }
+});
+
+test('the brush stays out of the way when it is off or the selection grows no hair', testContext => {
+  const { controller, brush } = mount(testContext);
+  brush.state.armed = false;
+  assert.equal(overHair(brush), null);
+  brush.state.armed = true;
+  controller.selectNode('head');
+  assert.equal(overHair(brush), null);
+});
+
+test('a full groom list refuses the stroke and says why', testContext => {
+  const full = Array.from({ length: GROOM_STROKE_CAP }, () => ({ type: 'cut', center: [0, 0, 0], radius: 0.1, strength: 0.5, falloff: 'smooth' }));
+  const { brush, messages } = mount(testContext, hairRecipe(full));
+  assert.equal(brush.begin(450, 300), false);
+  assert.match(messages.at(-1), /most one hair system takes/);
+});
+
+test('a drag with more dabs than room is thinned to fit and keeps both ends', () => {
+  const dabs = Array.from({ length: 100 }, (_, index) => ({ centre: [index, 0, 0] }));
+  const kept = thinDabs(dabs, 5);
+  assert.equal(kept.length, 5);
+  assert.deepEqual([kept[0].centre[0], kept.at(-1).centre[0]], [0, 99]);
+  assert.deepEqual(thinDabs(dabs, 0), []);
+  const recipe = hairRecipe(Array.from({ length: GROOM_STROKE_CAP - 3 }, () => ({ type: 'cut', center: [0, 0, 0], radius: 0.1, strength: 0.5, falloff: 'smooth' })));
+  assert.equal(groomRoom(recipe, 'fur'), 3);
+  const strokes = Array.from({ length: 10 }, () => ({ type: 'cut', center: [0, 0, 0], radius: 0.1, strength: 0.5, falloff: 'smooth' }));
+  const plan = planGroomCommit(recipe, 'fur', strokes);
+  assert.equal(plan.strokeCount, 3);
+  assert.equal(plan.operations[0].particles.systems[0].groom.length, GROOM_STROKE_CAP);
+  assert.equal(groomRoom(recipe, 'head'), null);
+});
+
+test('world dabs are stored in the surface space of a scaled, lifted head', () => {
+  const matrix = [HEAD_SCALE, 0, 0, 0, 0, HEAD_SCALE, 0, 0, 0, 0, HEAD_SCALE, 0, 0, HEAD_LIFT, 0, 1];
+  const drag = createGroomDrag();
+  addGroomDabPoint(drag, [0, 2, 0], 0.2);
+  addGroomDabPoint(drag, [0.5, 2, 0], 0.2);
+  const [first] = groomStrokesOf(drag.dabs, { kind: 'comb', radius: 0.25, strength: 0.5, falloff: 'smooth' }, matrix);
+  assert.deepEqual(first.center, [0, 2, 0]);
+  assert.equal(first.radius, 0.5);
+  assert.deepEqual(first.direction, [1, 0, 0]);
+  const lone = groomStrokesOf([{ centre: [0, 2, 0] }], { kind: 'comb', radius: 0.25, strength: 0.5, falloff: 'smooth' }, matrix);
+  assert.deepEqual(lone, [], 'a comb click has no direction to comb toward');
+  assert.throws(() => groomStrokesOf(drag.dabs, { kind: 'cut', radius: 1, strength: 1, falloff: 'smooth' }, new Array(16).fill(0)), /non-zero scale/);
+});
+
+test('a ray picks the strand point nearest the eye, then the scalp, then nothing', () => {
+  const identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  const hair = { geometry: { positions: new Float32Array([0, 0, -1, 0.01, 0, -3, 4, 0, -1]) }, matrix: identity };
+  const ray = { origin: [0, 0, 0], direction: [0, 0, -1] };
+  assert.deepEqual(pickGroomCentre({ ray, hair, scalp: null, radius: 0.1 }), [0, 0, -1]);
+  const scalp = { geometry: { positions: new Float32Array([-1, -1, -0.5, 1, -1, -0.5, 0, 1, -0.5]) }, matrix: identity };
+  assert.deepEqual(pickGroomCentre({ ray, hair: { ...hair, geometry: { positions: new Float32Array([0, 0, -3]) } }, scalp, radius: 0.1 }), [0, 0, -0.5]);
+  assert.equal(pickGroomCentre({ ray: { origin: [9, 9, 0], direction: [0, 0, -1] }, hair, scalp: null, radius: 0.1 }), null);
+});
+
+function findByLabel(root, label) {
+  const found = [];
+  const walk = node => {
+    if (node.getAttribute?.('aria-label') === label || node.textContent === label) found.push(node);
+    for (const child of node.children ?? []) walk(child);
+  };
+  walk(root);
+  return found[0] ?? null;
+}
+
+test('the hair card offers the brush, its kind, radius and strength, and the toggle arms it', async testContext => {
+  const dom = installStudioDom();
+  const controller = createStudioController({ scene: createAgentScene(hairRecipe()), viewportWidth: 800, viewportHeight: 600 });
+  testContext.after(() => {
+    controller.dispose();
+    dom.uninstall();
+  });
+  const builders = {
+    createElement(doc, tagName, options = {}, ...children) {
+      const element = doc.createElement(tagName);
+      for (const [key, value] of Object.entries(options)) {
+        if (key === 'attributes') Object.entries(value).forEach(([name, attribute]) => element.setAttribute(name, attribute));
+        else element[key] = value;
+      }
+      element.append(...children);
+      return element;
+    },
+  };
+  const panel = createSimRigPanel({ documentReference: dom.document, controller, announce: () => {}, builders });
+  dom.container.append(panel.element);
+  controller.selectNode('fur');
+  panel.sync();
+  // The brush modules load on the first hair card; warm and let their promises settle.
+  await Promise.all([import('../src/studio-groom-brush.js'), import('../src/studio-groom-controls.js')]);
+  for (let tick = 0; tick < 20; tick += 1) await Promise.resolve();
+  const toggle = [...panel.element.querySelectorAll('button')].find(button => /Groom hair/.test(button.textContent));
+  assert.ok(toggle, 'a hair card shows the groom toggle');
+  assert.equal(findByLabel(panel.element, 'Groom brush'), null, 'the kind menu waits for the toggle');
+  toggle.click();
+  assert.deepEqual(['Groom brush', 'Radius', 'Strength'].map(label => Boolean(findByLabel(panel.element, label))), [true, true, true]);
+  controller.selectNode('head');
+  panel.sync();
+  assert.equal([...panel.element.querySelectorAll('button')].some(button => /Groom/.test(button.textContent)), false, 'a node without hair has no groom toggle');
+});
