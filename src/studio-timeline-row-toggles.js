@@ -174,8 +174,6 @@ registerStudioStyle(`
 .crucible-studio .crucible-studio-keyrow-toggles button.crucible-studio-keyrow-mute:not([data-mute="none"]) { color: var(--studio-text); }
 .crucible-studio-keyrow:hover .crucible-studio-keyrow-mute[data-mute="none"],
 .crucible-studio-keyrow:focus-within .crucible-studio-keyrow-mute[data-mute="none"] { opacity: 1; }
-.crucible-studio .crucible-studio-keyrow[data-muted="true"] .crucible-studio-lane-key,
-.crucible-studio .crucible-studio-keyrow[data-muted="true"] .crucible-studio-lane-key-merged { opacity: 0.4; }
 .crucible-studio .crucible-studio-keyrow-toggles button.crucible-studio-keyrow-lock[data-lock="none"] { opacity: 0.5; }
 .crucible-studio .crucible-studio-keyrow-toggles button.crucible-studio-keyrow-lock[data-lock="own"] { color: var(--studio-text); }
 .crucible-studio .crucible-studio-keyrow-toggles button.crucible-studio-keyrow-lock[data-lock="inherited"] { color: var(--studio-muted); cursor: default; }
@@ -184,6 +182,10 @@ registerStudioStyle(`
 .crucible-studio .crucible-studio-keyrow[data-hidden="true"] .crucible-studio-keyrow-title { color: var(--studio-muted); }
 .crucible-studio .crucible-studio-keyrow[data-locked="true"] .crucible-studio-keylane { cursor: not-allowed; }
 .crucible-studio .crucible-studio-keyrow[data-locked="true"] .crucible-studio-lane-key { cursor: not-allowed; opacity: 0.4; }
+/* A muted row reads fainter than a locked one, and its name goes quiet like a hidden part's, so the two states never look alike. */
+.crucible-studio .crucible-studio-keyrow[data-muted="true"] .crucible-studio-lane-key,
+.crucible-studio .crucible-studio-keyrow[data-muted="true"] .crucible-studio-lane-key-merged { opacity: 0.22; }
+.crucible-studio .crucible-studio-keyrow[data-muted="true"] .crucible-studio-keyrow-title { color: var(--studio-muted); }
 /* A selected key is drawn by its accent diamond alone; the generic pressed-button fill would add a grey square behind it in the light theme. */
 .crucible-studio .crucible-studio-keyrows button.crucible-studio-lane-key[aria-pressed="true"] { background: transparent; }
 .crucible-studio-keybox {
