@@ -293,7 +293,7 @@ export function createTimelinePanel({
   const inBetweenKeyButton = createElement(documentReference, 'button', {
     type: 'button',
     className: 'crucible-studio-timeline-toggle',
-    textContent: 'In-between key',
+    textContent: 'Add in-between',
     attributes: { 'aria-label': 'Add an in-between key at the playhead' },
   });
   const drawerToggleButton = createElement(documentReference, 'button', {
@@ -321,7 +321,11 @@ export function createTimelinePanel({
     ),
     scopeButton,
     createElement(documentReference, 'div', { className: 'crucible-studio-timeline-group' }, channelSelect, keyChannelButton),
-    createElement(documentReference, 'div', { className: 'crucible-studio-timeline-group' }, inBetweenPercentInput, inBetweenKeyButton),
+    createElement(documentReference, 'label', { className: 'crucible-studio-timeline-group' },
+      createElement(documentReference, 'span', { className: 'crucible-studio-timeline-label', textContent: 'In-between %' }),
+      inBetweenPercentInput,
+    ),
+    inBetweenKeyButton,
     drawerToggleButton,
   );
 
