@@ -274,99 +274,89 @@ The selected object gets an outline that follows its shape, around each letter o
 
 ### Lost graphics context
 
-When the browser drops the WebGL context, Studio pauses the picture and shows a notice over the viewport. It draws again by itself when the context returns. The notice offers **Reload** if the context has not returned after a few seconds.
+
 ## Timeline
 
 ![The Animation workspace with the camera tab on the right and the timeline docked under the viewport](/docs-media/studio-timeline.webp)
 
-In the Animation workspace the timeline is a dock along the bottom of the window, 260 px tall by default. The viewport shrinks to make room, so the scene is never covered.
+In the Animation workspace the timeline is a dock along the bottom of the window, 260 px tall by default. The viewport shrinks to make room.
 
-- Drag the top edge (or press Up and Down on it) to resize the dock between 160 px and 60 percent of the window. Studio remembers the height.
-- The header holds the transport: jump to start, previous key, play or pause, next key, jump to end and loop.
-- The playhead reads as `Frame 12` and `0.50 s of 4.00 s`.
-- The header also holds **Add key**, Auto-key, Duration, FPS, Interp, the Selected or All animated filter, Key channel and Motion & Constraints.
-- A ruler with second and frame ticks scrubs time. Press or drag anywhere on it. The drag keeps working when the pointer leaves the ruler.
-- The playhead is one line through the ruler and every lane, with a handle in the ruler that drags too.
-- Each keyed property of the object has a lane on the ruler's time scale. A key at 1.0 s sits under the 1.0 s tick.
-- With nothing keyed, the lanes show one line that says what to do.
+| Part | What it does |
+| --- | --- |
+| Top edge | Drag it, or press Up and Down on it, to resize the dock from 160 px to 60 percent of the window |
+| Transport | Jump to start, previous key, play or pause, next key, jump to end and loop |
+| Header | **Add key**, Auto-key, Duration, FPS, Interp, the Selected or All animated filter, Key channel and Motion & Constraints |
+| Ruler | Press or drag anywhere on it to scrub. The playhead reads as `Frame 12` and `0.50 s of 4.00 s` |
+| Lanes | One lane for each keyed property of the object. With nothing keyed, one line says what to do |
+
+The footer also holds FPS snapping, `LINEAR`, `STEP`, `SMOOTH` and `CUBICSPLINE` interpolation, the `All animated` dope sheet toggle and channel keying (`visible`, `light`, `camera`, `material`, `morph`). The collapsible `Motion and Constraints` drawer holds NLA clip layers, 23 node constraints and 6 F-curve modifiers.
 
 ### Edit keys
 
 - Click a diamond to select a key. Drag it along its lane to retime it.
+- Drag across empty lane space to select the keys inside the rectangle. Shift-click adds one key.
 - Press Left and Right (Shift for finer) or Delete on a selected key. The editor under the header changes its time, value (rotation in degrees) and easing.
-- Drag across empty lane space to draw a selection rectangle over the keys of any rows. Click selects one key and Shift-click adds one.
-- Dragging a selected key moves all selected keys by the same whole frames. Hold Alt for free time in thousandths of a second. A readout beside the dragged key shows the change, such as `+12 f`.
-- Esc puts everything back. One undo step puts back the whole move.
-- Keys never go below 0 s or past the end. A key stops one frame short of an unselected key of its own channel. So keys of one channel never swap order or share a frame.
-- Delete removes every selected key in one step.
+- Dragging moves all selected keys by whole frames. Hold Alt for free time. A readout such as `+12 f` shows the change.
+- Esc puts everything back. One undo step undoes the whole move.
+- Keys stay between 0 s and the end. A key stops one frame short of an unselected key of its own channel.
 
 ### Zoom and pan
 
-- Ctrl or Cmd with the wheel zooms the time scale around the pointer. It is never wider than the duration and never under a quarter second.
+- Ctrl or Cmd with the wheel zooms the time scale around the pointer.
 - Shift with the wheel, or the scroll bar, pans.
 - **Fit** shows it all again.
 
 ### Hide, lock and mute rows
 
-Each row ends with a fixed column of toggles.
+Each row ends with a column of toggles.
 
-- The **eye** on a part row hides or shows the part. It is the same flag as the Scene list eye.
-- The **lock** on a part or channel row keeps a person from writing its keys. No key of a locked part or channel is added, moved, deleted, retimed or reshaped from the timeline, the scrub bar, Add key, Anim Pro Key selected, the property panel key buttons or the curve and sheet editors.
-- Each refusal leaves the scene and the undo stack as they were. The status line says why.
-- With Auto-key on, moving a locked part still moves it and writes no key. The status line says so once per drag.
-- Agent edits, undo and redo are not held by the lock. Undo and redo of an earlier key edit work while the row is locked.
-- A lock follows the part. Deleting the part drops its lock. A lock is a view setting. It stays through selection changes and workspace switches, is not saved in the scene and is not an undo step.
-- The **mute** button between the eye and the lock turns a channel off without losing its keys. A muted channel is not sampled. Its part holds its base value in playback, previews, renders and the GLB export, which lists the track as left out. The keys and the clip length stay, and the row shows its keys faded.
-- On a part row, mute mutes every channel of the part. It reads Mixed when only some are muted.
-- Muting is saved in the scene as `muted: true` on the motion track. It is one undo step, and a locked row refuses it.
-- Every edit of a muted track keeps it muted: moving, adding or deleting a key, changing interpolation, curve edits and duplicating the part.
-- A bake refuses a part with a muted track and names it. Unmute first.
-- A part row shows the merged keys of its channels. It moves them live while any of those keys is dragged.
+| Toggle | What it does |
+| --- | --- |
+| **Eye** | Hides or shows the part. It is the same flag as the Scene list eye |
+| **Mute** | Turns a channel off and keeps its keys. A muted channel holds its base value in playback, renders and the GLB export. On a part row it mutes every channel and reads Mixed when only some are muted. A bake refuses a part with a muted track, so unmute first |
+| **Lock** | Stops people writing keys of the part or channel from the timeline, Add key, Anim Pro, the property key buttons and the curve editors. A refusal says why in the status line |
+
+- With Auto-key on, moving a locked part still moves it and writes no key.
+- Agent edits, undo and redo ignore the lock.
+- A lock is a view setting. It is not saved in the scene and is not an undo step.
+- Mute is saved in the scene as `muted: true` on the motion track. It is one undo step, and a locked row refuses it.
 
 ### Add in-between
 
-The **Add in-between** button in the timeline settings has an **In-between %** field (0 to 100, default 50). It writes a key at the playhead on every position, rotation, scale and opacity channel of the selected part that has a key before and after it. The value lies that percent of the way from the previous key to the next, whatever easing the segment has.
+The **Add in-between** button in the timeline settings has an **In-between %** field (0 to 100, default 50). It writes a key at the playhead on every position, rotation, scale and opacity channel of the selected part that has a key before and after it. The value lies that percent of the way from the previous key to the next.
 
 - A key already at the playhead is replaced.
 - A channel without a key on both sides is left alone.
-- A part with no such channel is refused with a message that says to key it on both sides first.
-- Each edit is one undo step and is written to the recipe's motion tracks.
-
-The timeline footer also holds FPS snapping, duration and loop controls, `LINEAR`, `STEP`, `SMOOTH` and `CUBICSPLINE` interpolation, the `All animated` multi-object dope sheet toggle, channel keying (`visible`, `light`, `camera`, `material`, `morph`) and the collapsible `Motion and Constraints` drawer. That drawer holds NLA clip layers, 23 node constraints and 6 F-curve modifiers.
+- A part with no such channel is refused with a message.
+- Each edit is one undo step.
 
 ## Physics & Rig tab
 
-The `Physics & Rig` (`sim-rig`) tab discloses its parts step by step with `Add component +`. It covers rigid bodies, 6 joints, force fields, cloth, soft body, particles, gas, smoke and fire, ocean, settle and fracture actions, armatures, 4 IK solvers, spring bones, up to 16 shape keys, and ARKit expressions and visemes.
+The `Physics & Rig` tab adds parts step by step with `Add component +`. It covers rigid bodies, 6 joints, force fields, cloth, soft body, particles, gas, smoke and fire, ocean, settle and fracture actions, armatures, 4 IK solvers, spring bones, up to 16 shape keys, and ARKit expressions and visemes.
 
 ## Export
 
 ![The Rendering workspace: the saved shot inside the output frame, and the Export card with Image, Model and Web pack groups](/docs-media/studio-export.webp)
 
-The Rendering workspace is the Export workspace. The Properties card is titled Export and the Scene card hides. The card holds one group for each export, in the order Image, Model and Web pack.
-
-Each group has an icon at its title, the facts about what will be written, and one button:
+The Rendering workspace is the Export workspace. The Properties card is titled Export and the Scene card hides. The card holds three groups:
 
 | Group | Facts shown | Button |
 | --- | --- | --- |
-| Image | The shape and pixel size of the picture. It is the scene's output size from Render > Output, not the viewport's | Save PNG |
+| Image | The shape and pixel size of the picture, from Render > Output | Save PNG |
 | Model | The parts and triangles of the model | Save GLB |
 | Web pack | What a still pack leaves out | Save pack |
 
-- The facts stay in view. Studio works out the pack facts only while Export is open.
-- Under the button, one line says what was written: a check, the file name and size. A warning mark and the reason show when the save failed. The row is reserved, so nothing moves when it appears.
-- A save in Export draws no toast, because that line is the report. A screen reader still hears it.
-- The line clears when the scene changes, when you start another save of that group and when you leave the workspace.
-- A scene with no parts disables Save GLB and Save pack and says why at the group. A pack whose facts cannot be worked out shows the reason there too.
-- The PNG is drawn at the output size. Studio has no transparency setting yet.
-- The Image group also offers Raster or Path Traced mode (`cpu`, `gpu` and `webgpu` backends, samples, and OIDN or wavelet denoise), `PNG 8-bit`, `PNG 16-bit`, `Multi-layer EXR` (with selectable `normal`, `depth`, `albedo`, `objectId`, `cryptomatte` and `aov` passes), `MP4 Video` and `Turntable`. The Model group offers `GLB`, `OBJ + MTL`, `STL` and `PLY`.
+- Under the button, one line says what was written: the file name and size, or the reason a save failed. A save in Export draws no toast.
+- A scene with no parts disables Save GLB and Save pack and says why.
+- The PNG is drawn at the output size. There is no transparency setting yet.
+- The Image group also offers Raster or Path Traced mode (`cpu`, `gpu` and `webgpu` backends, samples, and OIDN or wavelet denoise), `PNG 8-bit`, `PNG 16-bit`, `Multi-layer EXR` (with `normal`, `depth`, `albedo`, `objectId`, `cryptomatte` and `aov` passes), `MP4 Video` and `Turntable`.
+- The Model group offers `GLB`, `OBJ + MTL`, `STL` and `PLY`.
 
-The viewport draws the saved shot while Export is open: the scene camera, with no grid, object marks or handles, inside the output frame in the accent colour. The frame shows here even when it is off elsewhere. Below the compact width the card is a column beside the picture, and the picture takes the free space.
-
-Export is a read-only look at the shot. Editing shortcuts, the tool buttons, edit mode, picking, dragging, the context menu and the Add menu do nothing. The grid and output frame toggles, and the menu rows that edit or change the view, look disabled. The viewport does not orbit, pan or zoom, so a free view of an animated camera is kept as it was. It comes back with the grid, the tool and the selection when you leave. Undo, redo, Open, Save and Settings still work.
+The viewport draws the saved shot while Export is open: the scene camera, with no grid, object marks or handles, inside the output frame. Export is a read-only look at the shot. Editing shortcuts, tools, picking, dragging and the Add menu do nothing, and the viewport does not orbit, pan or zoom. Undo, redo, Open, Save and Settings still work.
 
 ### Model formats
 
-Choose **OBJ + MTL**, **STL** or **PLY** under Model. A unit and an up axis appear (a GLB has neither). The unit starts as the scene unit. An OBJ saves its material file next to it. An STL in millimetres with Z up opens in a slicer at the right size and the right way up. It reads back into Studio with the same choices to the same size.
+Choose **OBJ + MTL**, **STL** or **PLY** under Model. A unit and an up axis appear (a GLB has neither). The unit starts as the scene unit. An OBJ saves its material file next to it. An STL in millimetres with Z up opens in a slicer at the right size and the right way up.
 
 ## UV Editor
 
@@ -382,46 +372,41 @@ Open the **UV Editor** tab of the editor drawer. It shows the 2D UV map of the s
 
 The `uv_unwrap` modifier also has a `semantic` method (WASM). The `uv_project`, `uv_pack` and `uv_warp` modifiers work with a scene target picker.
 
-**px/unit** is the texels per model unit (the mesh's own units, before node scale) of the selected islands, or of all islands when none is selected. It is the square root of UV area times texture pixels squared over surface area, for a 1024 px texture.
+**px/unit** is the texels per model unit of the selected islands, or of all islands when none is selected, for a 1024 px texture.
 
 Pick an island and press **Pin** to freeze it. **Unpin** frees it again.
 
-- A pinned island is drawn with a dashed outline.
-- **Pack Islands**, **Normalize Density** and every unwrap or projection refuse while any island is pinned, because they move every island.
-- Flip and rotate also refuse on a selection of more than 2048 faces. They leave pinned islands out of the selection.
-- Pins are saved in the scene as the node's custom property `uvPinnedFaces` (the lowest face of each pinned island). They survive save and load. A scene without pins carries no extra field and keeps its geometry bytes.
+- A pinned island has a dashed outline.
+- **Pack Islands**, **Normalize Density** and every unwrap or projection refuse while any island is pinned.
+- Flip and rotate refuse on a selection of more than 2048 faces and leave pinned islands out.
+- Pins are saved in the scene and survive save and load.
 
 ## Move, rotate and scale
 
-Each tool has its own handle shape, so the shape says what a drag will do: arrows move, rings turn and squares scale.
+Each tool has its own handle shape: arrows move, rings turn and squares scale. A press within about 11 pixels of an axis or ring, or 16 pixels of its tip, takes it. The handles follow the object's own X, Y and Z, and the one under the pointer grows brighter.
 
-- A handle does not have to be hit exactly. A press within about 11 pixels of an axis or ring, or 16 pixels of its tip, takes it.
-- The handles follow the object, not the camera. The three axes are the object's own X, Y and Z.
-- The handles have no border at rest. The one under the pointer grows thicker and brighter and gets a pale border.
-- An axis that points almost at the camera is drawn longer. So it never shrinks to a stub you cannot catch.
+| Tool | What a drag does | Snap step |
+| --- | --- | --- |
+| **Move** | Moves the object as far as the pointer travels along the axis. A dashed outline stays where it was | 0.25 m, changeable in Settings |
+| **Rotate** | Turns the object by the angle the pointer sweeps on the ring. A turn can go past half a circle | 15 degrees, changeable in Settings |
+| **Scale** | Twice the pull distance doubles that axis. The centre handle scales all three | 0.1 |
 
-| Tool | What a drag does |
-| --- | --- |
-| **Move** | Moves the object exactly as far as the pointer travels along the axis. Snapping moves in steps (0.25 m unless you change it in Settings). A dashed outline stays where the object was, and a dashed line runs from there to where it is now. A new object lands on the ground beside the ones already there |
-| **Rotate** | Turns the object by the angle the pointer sweeps on the ring. Snapping turns in steps (15 degrees unless you change it in Settings). The other two rings leave, a dashed spoke stays where the drag began, a solid spoke follows the object and a faint wedge fills the angle turned. A turn can go past half a circle and keeps counting |
-| **Scale** | An axis handle scales by how far you pull it: twice the distance doubles that axis. The centre handle scales all three. Snapping moves the factor in steps of 0.1 |
-
-The dashed lines are pale with a dark border, so they show over a pale object and over the dark ground.
+A new object lands on the ground beside the ones already there.
 
 ### Orientation
 
-**Orientation** picks the axes the Move and Rotate handles follow. The button at the start of the transform bar shows the current one by icon (a globe for Global, a box for Local) and name. Studio keeps the choice (`transformOrientation`).
+**Orientation** picks the axes the Move and Rotate handles follow. The first button on the transform bar shows the current one. Studio keeps the choice.
 
 | Choice | Handles follow |
 | --- | --- |
 | **Local** (default) | The selected object's own axes, so a turned crate moves along its own length |
-| **Global** | The world's axes. X is always the same direction on screen, and a turn goes about the world axis even under a turned parent |
+| **Global** | The world's axes |
 
-Scale keeps to the object's own axes in both, since a size is stored along them.
+Scale keeps to the object's own axes in both.
 
 ### Pivot
 
-**Pivot** picks the point that Rotate and Scale turn or grow a selection of two or more parts around. The parts move as well as turn. The button after Orientation shows the choice. Studio keeps it (`transformPivot`).
+**Pivot** picks the point that Rotate and Scale turn or grow a selection of two or more parts around. The second button on the transform bar shows the choice. Studio keeps it.
 
 | Choice | Point |
 | --- | --- |
@@ -430,72 +415,67 @@ Scale keeps to the object's own axes in both, since a size is stored along them.
 | **Average of origins** | The mean of the parts' origins |
 | **Each part's origin** | Every part turns in place |
 
-The handles stand on the pivot for the whole drag, and one drag is one undo step. The result is saved as the parts' ordinary translation, rotation and scale. A part under an unselected parent is carried about the pivot in world space. Edit mode keeps the selection centre of the vertices, edges or faces.
+One drag is one undo step. In edit mode the pivot is the selection centre of the vertices, edges or faces.
 
 ### Snapping
 
-Snapping is a state, not a tool. The **magnet** on the transform bar turns it on and off. It is filled and tinted while snapping is on. The chevron beside it opens a panel under the bar with the targets: **Increment**, **Vertex**, **Edge**, **Edge centre**, **Face** and **Face centre**. One target is active at a time. Picking a target also turns snapping on.
+The **magnet** on the transform bar turns snapping on and off. The chevron beside it opens the targets. One target is active at a time, and picking one turns snapping on.
 
-- **Shift+Tab** does the same as the magnet while the page has the keyboard, or while the canvas has it and the pointer is over the viewport. With the canvas focused and the pointer elsewhere, or with any other control focused, Shift+Tab stays the browser's way back.
-- Hold **Ctrl** during a drag, or a G, R or S move, to flip snapping for that move, live, in both directions.
+- **Shift+Tab** does the same as the magnet while the pointer is over the viewport.
+- Hold **Ctrl** during a drag, or a G, R or S move, to flip snapping for that move.
 - Studio keeps the switch and the target between visits. **Settings > Reset** puts them back to off and Increment.
 - Move, rotate and scale obey the one state, by handle and by key.
 
 | Target | Behaviour |
 | --- | --- |
-| **Increment** | A move steps by the Settings value (0.25 m by default). A move along an axis steps the distance travelled. A move in a plane, or the free move of the centre handle, puts the position on the grid. A turn lands on the Settings angle (15 degrees by default). A scale lands on steps of 0.1 times the starting size. Rotate and scale use these steps whatever the target is |
-| **Vertex** | Lands the moved object on a vertex of another object. Move the pointer within 12 pixels of one and a ring marks it. The vertex of the moved object nearest to it lands there. It works on the free move (the centre handle, or G with no axis key) |
-| **Edge**, **Edge centre**, **Face centre** | Work like Vertex but land on an edge, the middle of an edge or the middle of a whole flat face. A box side is one face, and the diagonal that splits it into triangles is skipped |
-| **Face** | Drops the moved object on the surface under the pointer, resting on it along the surface normal. It works on the free move too |
+| **Increment** | A move steps by the Settings value. A plane move puts the position on the grid. A turn lands on the Settings angle and a scale on steps of 0.1. Rotate and scale use these steps with every target |
+| **Vertex** | Lands the moved object on a vertex of another object. Move the pointer within 12 pixels of one and a ring marks it. It works on the free move |
+| **Edge**, **Edge centre**, **Face centre** | Work like Vertex but land on an edge, the middle of an edge or the middle of a flat face |
+| **Face** | Drops the moved object on the surface under the pointer, resting along the surface normal |
 
-The search lives in `src/snap-targets.js`. It also holds the pivot helpers that rotate or scale several parts about one point. Studio has no 3D cursor, so the cursor pivot is not offered.
+When nothing is in reach, the move stays free. With several objects selected they move, rotate and scale together around the pivot, and the active object is the one that snaps. In edit mode the same toggle and targets move vertices, edges and faces. There is no 3D cursor.
 
-The cost of Vertex snapping is capped. In a scene with more than 512 parts, 512 parts picked evenly are ranked by how near their centre is to the pointer. The 48 nearest are searched, and 20,000 vertices in all are projected. The moved object tries at most 512 of its vertices. A heavy scene stays responsive. On a very dense mesh a vertex between the sampled ones is not found.
+On a scene with more than 512 parts, Vertex snapping looks only at the parts nearest the pointer. On a very dense mesh a vertex between the sampled ones is not found.
 
-When nothing is in reach, the move stays free. With several objects selected they move, rotate and scale together around the chosen pivot as one undo step. The active object is the one that snaps. Selected roots whose parent is not selected keep their offsets, or orbit or scale around that pivot. A non-uniform scale of a part turned off the handle axis is approximated per axis, with no shear.
-
-In edit mode a move of vertices, edges or faces obeys the same toggle and targets. Increment steps the move. Vertex lands a picked vertex on another vertex of the mesh or of another object. Face places the selection on a surface under the pointer.
-
-The controller exports `snapSelectedToAt(pixelX, pixelY)`, a one-shot placement of the selection that is one undo step. Studio's own interface does not call it.
-
-One drag is one undo step, and undo leaves the viewport camera where you put it. Undo and redo of an edit, of adding or duplicating an object, and of deleting one change the scene already built instead of building it again. A large scene stays responsive.
+The controller exports `snapSelectedToAt(pixelX, pixelY)`, a one-shot placement of the selection that is one undo step.
 
 ## Variants
 
-When an agent tries several versions of your scene, Studio shows them as a row of small labelled pictures at the bottom of the viewport. The row is centred in the free strip between the tool rail and the edge, 12 px clear of each. With more variants than the strip holds, the row scrolls sideways and fades at an edge that has more cards. With no variants the row is not there.
+When an agent tries several versions of your scene, Studio shows them as a row of small labelled pictures at the bottom of the viewport. With no variants the row is not there.
 
-- **Look.** Click a picture (or press Enter on it) to look at that variant. Its picture is drawn over the viewport canvas and under the toolbars, shading buttons, view gizmo, readout and tool rail, which stay usable. A line by the row names the variant and says how to leave. Your scene, its history and the undo stack stay as they are.
-- **Leave.** Click the picture again, or press Escape with focus anywhere in Studio. Focus stays on the picture you used. While a variant shows, the viewport is locked like the Export workspace. The same selection and tool are back when you leave.
-- **Keep.** Takes the variant as your scene in one undo step. Undo brings the old scene back. Keeping one drops the others.
-- **Discard.** Hides a variant on this page only. The agent still holds it, so it comes back if the agent changes it.
-- **Keep is off** with the reason "made from an older version of the scene" when the variant's base scene is not the scene this page holds. Studio compares the variant's `baseKey` with the same text of its own scene (`JSON.stringify(controller.exportRecipe())`). An edit in Studio, another kept variant or an agent edit turns Keep off at once. If a variant's recipe cannot be loaded, Keep shows a message and changes nothing.
+| Action | What it does |
+| --- | --- |
+| **Look** | Click a picture, or press Enter on it, to look at that variant. A line by the row names it and says how to leave. Your scene and undo stack stay as they are |
+| **Leave** | Click the picture again, or press Escape. While a variant shows, the viewport is locked like the Export workspace |
+| **Keep** | Takes the variant as your scene in one undo step. Keeping one drops the others |
+| **Discard** | Hides a variant on this page only. It comes back if the agent changes it |
 
-The agent lists variants through a `<scene file>.branches.json` file that `crucible agent` writes next to the scene. It holds at most 8 variants and is removed when none are left. `crucible agent` writes it again after every fork, keep, dispose and every edit that changes the scene, so `stale` and `baseKey` stay current.
+**Keep** is off, with the reason "made from an older version of the scene", when the scene changed since the variant was made. An edit in Studio, another kept variant or an agent edit turns it off at once.
 
-A host that shows the scene reads the file with the scene. `createStudioAgentBridge` hands `branches`, each with its `baseKey`, to `onSceneUpdated`. The host passes the list to the page by dispatching `crucible-studio-variants` on the Studio root with `detail.variants` (`{ name, recipe, stale, baseKey }` each). That host wiring lives outside this repository. Crucible ships the file, the bridge and the page side. A page without such a host never shows the tray.
+The agent lists variants in a `<scene file>.branches.json` file that `crucible agent` writes next to the scene, with at most 8 variants. A host passes the list to the page by dispatching `crucible-studio-variants` on the Studio root with `detail.variants` (`{ name, recipe, stale, baseKey }` each). A page without such a host never shows the row.
 
 ## Measure
 
-The ruler button on the left rail turns on Measure. Pick what to measure from the box at the foot of the viewport, then click in the viewport. The line and its value stay over the scene and follow the camera. Nothing you measure is saved, undone, rendered or exported.
+The ruler button on the left rail turns on Measure. Pick what to measure from the box at the foot of the viewport, then click in the viewport. Nothing you measure is saved, undone, rendered or exported.
 
 | Kind | How | Result |
 | --- | --- | --- |
-| **Distance** | Click two points on surfaces. A click within about 12 pixels of a corner snaps to it. Shift+click an object to measure to the whole object | The distance. For an object, the gap between the surfaces and the distance between the centres, the same numbers as `scene_inspect` with `measure` |
+| **Distance** | Click two points on surfaces. A click within about 12 pixels of a corner snaps to it. Shift+click an object to measure to the whole object | The distance. For an object, the gap between the surfaces and between the centres |
 | **Angle** | Click the end of the first arm, the corner, then the end of the second arm | The degrees at the corner |
-| **Thickness** | Click a surface. A ray goes into the object, against the surface normal, to the next surface of the same part | That distance. A single sheet with nothing behind the click reads "No opposite wall" |
+| **Thickness** | Click a surface. A ray goes into the object to the next surface of the same part | That distance. A single sheet reads "No opposite wall" |
 
-Lengths use the scene's working unit (`output.units`, metres when none is set). Escape (with focus in Studio) clears the measurement. Escape again, or choosing another tool, turns Measure off. A left drag with Measure on does not orbit. Use the middle button or the wheel.
+Lengths use the scene's working unit (`output.units`, metres when none is set). Escape clears the measurement. Escape again, or choosing another tool, turns Measure off. A left drag does not orbit. Use the middle button or the wheel.
 
 ## Pen
 
 The pen button on the left rail (or **Shift+P**) draws a curve point by point.
 
 - Click to place a corner point.
-- Press, drag and release to place a smooth point. Its two handles mirror the drag, in a plane at the height of the point.
-- A point lands on the surface under the pointer when there is one. Otherwise it lands on the ground at the height of the first point.
-- With snapping on (the magnet, or Ctrl held to flip it), points land on the snap step.
+- Press, drag and release to place a smooth point.
+- A point lands on the surface under the pointer. Otherwise it lands on the ground at the height of the first point.
+- With snapping on, points land on the snap step.
 
-While you draw, the curve so far is a solid line and a dashed line runs from the last point to the pointer. The hint at the foot of the viewport names the next action.
+While you draw, a dashed line runs from the last point to the pointer. The hint at the foot of the viewport names the next action.
 
 | Key or click | Action |
 | --- | --- |
@@ -504,65 +484,61 @@ While you draw, the curve so far is a solid line and a dashed line runs from the
 | **Backspace** | Removes the last point |
 | **Esc**, **Cancel** | Drops the whole curve |
 
-Fewer than two points adds nothing. Finishing adds one `curve` part to the recipe as one undo step named "Draw a curve". It selects the part and switches to Move. The part stands at the first point, so the move handle sits on the curve. Undo removes it, and redo brings back the same recipe. A left drag with the Pen on does not orbit. Use the middle button or the wheel.
+Fewer than two points adds nothing. Finishing adds one `curve` part as one undo step named "Draw a curve", selects it and switches to Move. A left drag does not orbit. Use the middle button or the wheel.
 
 ### Edit a curve
 
-Select a curve part, turn the Pen on and press **Edit curve**. The Pen bar shows the button while nothing is being drawn. The curve's points show as filled dots, and their two handles as open dots on a line. Each action is one undo step, saved in the form the Pen writes, so a saved scene reopens with the same curve.
+Select a curve part, turn the Pen on and press **Edit curve**. The curve's points show as filled dots and their handles as open dots. Each action is one undo step.
 
 - **Drag a point** and its handles move with it.
-- **Drag a handle** and the opposite handle turns to stay on the same line and keeps its length. So the point stays smooth. Hold **Alt** to leave the other handle alone (a corner).
+- **Drag a handle** and the opposite handle turns to stay on the same line. Hold **Alt** to leave the other handle alone.
 - Hold **Alt** while dragging a corner point to pull out its two handles.
-- **Click the curve** between two points to add a point there. The new point sits on the curve and its neighbours get shorter handles, so the shape does not change. The point is selected, so you can drag it at once.
-- **Click a point** to select it, then press **Delete** or **Backspace** (or **Delete point**) to remove it. A curve keeps at least two points (three when closed). The status line says why a delete did nothing.
-- **Closed** toggles the curve open or closed (three points or more to close).
-- **Esc** during a drag drops it and changes nothing. The next **Esc**, or **Done**, leaves the editor, keeps every edit and stays in the Pen. One more **Esc** turns the Pen off.
-- A click on empty space only clears the selected point. The part stays selected and the editor stays open.
+- **Click the curve** between two points to add a point there without changing the shape.
+- **Click a point** to select it, then press **Delete** or **Backspace** (or **Delete point**) to remove it. A curve keeps at least two points (three when closed).
+- **Closed** toggles the curve open or closed.
+- **Esc** during a drag drops it. The next **Esc**, or **Done**, leaves the editor and stays in the Pen. One more **Esc** turns the Pen off.
 
-A drag keeps the spot you grabbed under the pointer. The part follows while you drag. A curve too heavy to rebuild every frame shows the old shape faint beside the new one. A drag that ends within a few pixels of where it began stores nothing.
-
-A drag shows its result as lines and dots while you move, and changes the part when you let go. Points move on the horizontal plane through the point you grabbed, so a point never leaves its height. To change a height, move the part or draw again. Snapping follows the same rule as the Pen. A part inside a parent says to clear the parent first. A curve built from splines is not edited. A curve shared by several parts gets its own copy for the edited part.
+Points move on the horizontal plane through the point you grabbed, so a point never leaves its height. A part inside a parent says to clear the parent first. A curve built from splines is not edited.
 
 ## Print check
 
-The Print check tab says whether the selected mesh can be printed as it stands. Press **Check**. The tab lists each failing check with its count and measured value, or shows Ready to print when all pass.
-
-It uses the same check as `mesh_inspect` with `print` ([docs/mesh.md](mesh.md#check-a-model-before-you-print-it)):
+The Print check tab says whether the selected mesh can be printed as it stands. Press **Check**. The tab lists each failing check with its count and measured value, or shows Ready to print when all pass. It uses the same check as `mesh_inspect` with `print` ([docs/mesh.md](mesh.md#check-a-model-before-you-print-it)):
 
 - The surface is closed (with the number of open edges).
 - Walls are at least the minimum wall thick.
 - No face overhangs more than 45 degrees.
 - The model fits the bed, when you give one.
 
-Minimum wall (0.8 mm by default, the same in every unit) and the bed width, depth and height are typed in the scene unit. Leave the bed empty to skip it. The mesh is judged as posed.
+Minimum wall (0.8 mm by default) and the bed width, depth and height are typed in the scene unit. Leave the bed empty to skip it.
 
-- Choosing a failing row selects the part and flies the viewport to the first triangle the check names. Studio has no highlight for a triangle list outside Edit mode, so the triangle itself is not marked.
-- The tab is in Build only. Export locks the outliner and shows the saved shot.
-- The Check button names the object it will measure ("Check Part"). A group is measured through its mesh children together. With several objects selected, the tab checks the active one.
+- Choosing a failing row selects the part and flies the viewport to the first triangle the check names.
+- The tab is in Build only.
+- A group is measured through its mesh children together. With several objects selected, the tab checks the active one.
 - Changing the selection or editing the mesh clears the list.
-- The check runs on the main thread after the busy state paints. A mesh of a few hundred thousand triangles holds the page for about two seconds.
 
 ## Face rule
 
-Pick faces in Edit mode, and the Face rule tab turns them into a rule the agent can reuse. Press **Describe for the agent**. The tab shows a plain sentence such as "the 12 faces facing up" or "the 8 faces inside the box x 0 to 2, y 0 to 0, z 0 to 4", the rule itself, and whether it is exact. A face number changes when the mesh is rebuilt. A rule such as "faces facing up" still finds the same region, so a request like "paint this part red" keeps its meaning.
+Pick faces in Edit mode, and the Face rule tab turns them into a rule the agent can reuse. Press **Describe for the agent**. The tab shows a plain sentence such as "the 12 faces facing up", the rule itself, and whether it is exact. A rule such as "faces facing up" still finds the same region after the mesh is rebuilt.
 
-The tab tries the simplest rule first: all faces, a tag, a material slot, a face set, a direction (snapped to an axis when close), a box in object space, the connected part that holds the pick, then any two of those joined with `and`. It keeps the first one that selects exactly the picked faces.
+When no simple rule selects exactly the picked faces, the tab shows the closest rule with how many picked faces it finds (recall) and how much of what it selects is picked (precision). It never passes off an approximation as exact.
 
-When none does, it shows the closest rule with two numbers: how many of the picked faces it finds (recall) and how much of what it selects is picked (precision). It keeps the explicit face numbers as a fragile fallback. It never passes off an approximation as exact.
+The status line says "Exact, and holds when the mesh is rebuilt" or "Exact on this mesh, may drift after a rebuild".
 
-The status line says "Exact, and holds when the mesh is rebuilt" only when the rule also selects the same region (same area and centre) on a copy of the mesh subdivided once. Studio checks that for meshes up to 20,000 faces. Otherwise it says "Exact on this mesh, may drift after a rebuild". Box numbers are in the part's own space. **Show rule** opens the rule JSON.
+| Button | What it does |
+| --- | --- |
+| **Attach to next message** | Puts the rule on your next message to the agent. A chip with a remove button shows what is attached |
+| **Show rule** | Opens the rule JSON |
+| **Copy rule** | Copies the sentence and the rule |
 
-**Attach to next message** puts the rule on the next message to the agent. The Studio agent chat sends your words followed by a text block with the part, the sentence, the rule for a `select` field and how far to trust it. It shows that text in the conversation and clears the chip when it sends. A chip with a remove button shows what is attached. A host that shows its own chat gets the same item (`{ kind: 'faces', id, label, rule, exact, robust }`) through `addToChat`.
-
-**Copy rule** copies the sentence and the rule. Describing and attaching change nothing in the recipe and add no undo step. The same logic is the library function `describeFaceSelection(mesh, faceIndices)` in `src/mesh-describe-selection.js`. The tab is in Build only.
+Describing and attaching change nothing in the recipe. The same logic is the library function `describeFaceSelection(mesh, faceIndices)`. The tab is in Build only.
 
 ## Mesh problems
 
-The Mesh problems tab shows where the selected mesh is broken. It lists one row per kind of problem the mesh check finds, each with its count: edges shared by three or more faces, open edges, flipped faces, faces with no area and loose vertices. A mesh with none shows one line that says so.
+The Mesh problems tab shows where the selected mesh is broken. It lists one row per kind of problem with its count: edges shared by three or more faces, open edges, flipped faces, faces with no area and loose vertices. A mesh with none shows one line that says so.
 
-- Click a row to enter Edit mode on the mesh and select the faces of that problem (the vertices, for loose vertices). It is the same selection as the `{ "problem": code }` rule in [Select by problem](mesh.md#select-by-problem).
-- A problem that only reports a sample, such as thin walls, shows its count as plain text, because a selection would miss some of it.
-- The check runs while the tab is open, a moment after the mesh stops changing. An edit or an undo refreshes the list, and a large mesh never holds up a selection change.
+- Click a row to enter Edit mode on the mesh and select the faces of that problem (the vertices, for loose vertices). It is the `{ "problem": code }` rule in [Select by problem](mesh.md#select-by-problem).
+- A problem that only reports a sample, such as thin walls, shows its count as plain text.
+- An edit or an undo refreshes the list.
 - The tab is in Build only.
 
 ## Check a mesh in the viewport
@@ -571,33 +547,30 @@ Four View menu toggles draw what you need to see before export on the selected m
 
 | Toggle | What it draws |
 | --- | --- |
-| **Face orientation** | Tints a face green when its front is outside and red when its front is inside, so a flipped face or an inside-out part shows at once. A face is inside when its part has negative volume or its winding disagrees with its neighbours |
-| **Normals** | A line from the centre of each face along its normal. **Normal length** in the View menu cycles short, medium and long: 4, 8 and 16 percent of the mesh's bounding diagonal, never shorter than 10 pixels |
-| **Mesh statistics** | Vertices, edges and faces (triangles, quads, other) for the object and, in Edit mode, for the selection. Then the problem counts of the mesh check with a check or warning icon |
-| **Seams and sharp edges** | Marked edges in two colours, with a legend line in the readout. Sharp includes the edges where shading is split, which is how a flat shaded mesh reads. When every edge is sharp, the overlay draws none and the readout says "Sharp: all edges (flat shaded)" |
+| **Face orientation** | Tints a face green when its front is outside and red when it is inside, so a flipped face shows at once |
+| **Normals** | A line from the centre of each face along its normal. **Normal length** in the View menu cycles short, medium and long |
+| **Mesh statistics** | Vertices, edges and faces (triangles, quads, other) for the object and, in Edit mode, for the selection, then the problem counts of the mesh check |
+| **Seams and sharp edges** | Marked edges in two colours, with a legend in the readout. When every edge is sharp, the readout says "Sharp: all edges (flat shaded)" |
 
-The overlays are drawn over the picture and do not hide behind other parts. They draw only faces whose outer side faces the camera. They draw an edge only when one of its faces does, or when it lies on the border of the mesh.
-
-The overlays draw at most 2,500 faces, 2,500 normals and 6,000 marked edges per kind. Past that they draw a sample (inward faces first), and the readout says how many of how many. The polygon mesh, face orientation and the problem check wait for the mesh to rest for 150 ms and run outside the frame. A drag in Edit mode hides the geometry overlays until it stops.
+The overlays draw over the picture and only on faces that face the camera. They draw at most 2,500 faces, 2,500 normals and 6,000 marked edges per kind, then a sample, and the readout says how many of how many. A drag in Edit mode hides the geometry overlays until it stops.
 
 ## Scene unit
 
-The Scene unit row in the Render tab sets `output.units` (metres, centimetres, millimetres, feet or inches) as one undo step. Size readouts, drag labels, number fields, Measure and the Print check then use it. **Auto** (the first choice) removes the scene's unit, so it follows the unit in Settings. The row names it, for example Auto (cm).
+The Scene unit row in the Render tab sets `output.units` (metres, centimetres, millimetres, feet or inches) as one undo step. Size readouts, number fields, Measure and the Print check then use it. **Auto** removes the scene's unit, so it follows the unit in Settings.
 
 ## Type a size
 
 Select one object, and the Object tab shows **Size** under Scale: Width, Height and Depth, in the unit set under Settings. Type a length such as `120` and press Enter, or leave the field. The object is sized to it as one undo step called Resize.
 
-- The numbers are the size the object measures along its own axes in the scene. A turned part under a stretched parent still comes out the size you typed. Hover **Size** to read that the three numbers run along the object's own X, Y and Z.
+- The numbers run along the object's own X, Y and Z.
 - A plain number uses the shown unit. A suffix such as `0.05 m` or `2 in` wins. A single comma works as the decimal mark (`12,5 mm`).
-- Escape puts the shown number back and makes no step.
-- A size that would round to 0 shows its first digits instead. A size outside 1 micrometre to 1000 km is refused with the range in your unit.
-- The link button beside **Size** keeps proportions. With it on, the other two axes grow or shrink by the same factor as the one you typed. Pressing the lock with a number half typed switches the lock first. And the number then applies with the new setting.
-- A flat part with no extent along an axis, an object with relations (connect, attach and the rest) and an object a motion track moves are refused. A message under the row says why and what to do. The field is marked invalid until your next edit, and the scene stays as it was.
+- Escape puts the shown number back.
+- A size outside 1 micrometre to 1000 km is refused with the range in your unit.
+- The link button beside **Size** keeps proportions. The other two axes change by the same factor as the one you typed.
+- A flat part with no extent along an axis, an object with relations and an object a motion track moves are refused with a message that says why.
 - The rows are hidden for a group and while several objects or none are selected.
 
-In code, `controller.applyImportOperations([{ type: "set-dimensions", node, width, keepProportions }])` does the same sizing as the agent operation, in metres.
-
+In code, `controller.applyImportOperations([{ type: "set-dimensions", node, width, keepProportions }])` does the same sizing in metres.
 ## Apply transforms and set the origin
 
 Stretch a cube to a plank and its **Scale** reads 2, 0.5, 3. **Ctrl+A** (or **Apply…** in the right-click menu) opens the Apply menu: **Location**, **Rotation**, **Scale** or **All transforms**. The object looks the same, and the chosen rows read 0, no turn and 1. A mirror, bevel or array added later then works on the real size.
