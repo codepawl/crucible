@@ -68,7 +68,7 @@ To build a map from your own data, call `createEnvironmentMap({ width, height, d
 | `intensity` | 0 to 1000 | Scales the map. |
 | `backgroundBlur` | 0 to 1 | Blurs the background when `showBackground` is on. |
 
-An HDRI faces the way it does in three.js (`EquirectangularReflectionMapping`) and Blender Cycles (default mapping). At `rotation` 0 the file's column 0.25 is seen toward -Z and the centre column toward +X. The image turns clockwise seen from above.
+An HDRI faces the way it does in three.js (`EquirectangularReflectionMapping`) and Cycles (default mapping). At `rotation` 0 the file's column 0.25 is seen toward -Z and the centre column toward +X. The image turns clockwise seen from above.
 
 `loadHdri`, `registerCatalogEnvironment` and so `environment.hdri` turn the rows a quarter of the width as they load (`src/environment-orientation.js`). This keeps one convention for the samplers, the path tracers, Cook and the probes. A map from `createEnvironmentMap` is not turned, so its image centre looks toward -Z. A scene made before 0.21.0 gets its old look back with `environmentRotation` + `Math.PI / 2`. `tests/environment-orientation.test.js` pins the test spot.
 
@@ -131,7 +131,7 @@ At most 16 lights are supported per frame. Each light supplies `position`.
 | `radius` | 0.05 | Limits near-source attenuation, 0.001 to 1,000,000. |
 | `range` | 0 (unlimited) | Fades the light to zero, 0 or 0.001 to 1,000,000. |
 | `castShadow` | false | Draws a local shadow, see [Local shadows](#local-shadows). |
-| `softFalloff` | false | Point and spot lights. Makes a light with a radius an oriented disk facing the shaded point, as Blender's Soft Falloff. |
+| `softFalloff` | false | Point and spot lights. Makes a light with a radius an oriented disk facing the shaded point, as the Cycles soft falloff option does. |
 
 Only the native `cycles` path tracer draws `softFalloff`. Every other renderer keeps the sphere ([Cycles parity](https://github.com/codepawl/crucible/blob/main/docs/cycles-parity.md#soft-falloff-lights-1060)).
 
@@ -158,7 +158,7 @@ Source-only [volume fog](https://crucible.codepawl.com/volumetric.md) receives d
 
 `intensity` is candela. A spot light and a point light of the same intensity give the same light inside the cone. Falloff, `radius` and `range` work as for point lights.
 
-The cone mask is a smoothstep from the outer cosine to `outer + (1 - outer) * penumbra`. This is Blender's spot blend. A `bench/reference` Blender spot with `spot_size = 2 * angle` and `spot_blend = penumbra` matches.
+The cone mask is a smoothstep from the outer cosine to `outer + (1 - outer) * penumbra`. This is the Cycles spot blend. A `bench/reference` Cycles spot with `spot_size = 2 * angle` and `spot_blend = penumbra` matches.
 
 ## Area lights
 
@@ -176,7 +176,7 @@ The light has Lambert emission, so it fades with the cosine to the side. A recta
 
 The method is a representative point, not a light-transform lookup table. The closest point of the rectangle to the shaded point stands in for the source. The light is `intensity * cos(emission) / (d^2 + area / pi)`. The `area / pi` term keeps it finite at the surface and equals a disc source on its axis.
 
-A Blender area light of W watts matches `W / pi` candela. Measured on a white plane against Cycles, the formula is within 1.2 percent on the axis. That holds for 1 m and 2 m squares from 0.2 m to 2 m away. Off-axis error is not measured. The highlight is a point highlight from the representative point, so a large panel does not give a stretched reflection.
+A Cycles area light of W watts matches `W / pi` candela. Measured on a white plane against Cycles, the formula is within 1.2 percent on the axis. That holds for 1 m and 2 m squares from 0.2 m to 2 m away. Off-axis error is not measured. The highlight is a point highlight from the representative point, so a large panel does not give a stretched reflection.
 
 ## A light's own bounce limit
 
@@ -184,7 +184,7 @@ A point, spot or area light takes `maxBounces`, and the sun takes `environment.s
 
 A light with limit 2 adds direct light at the camera hit and the first two bounces. A bounced ray that reaches it counts only from those same vertices. The scene's own bounces still apply on top. Leave the field out for no limit, which is the default. Any value that is not a whole number in range stops the build with the range to pass.
 
-Only the native `cycles` path tracer reads it. The other tracers run every light to the scene's bounces, and `describeIgnoredFeatures` says so. The Blender add-on writes it for a light whose own limit is below the scene's. A Blender scene with a sun limited to 2 bounces (the Classroom) exports the limit instead of a note.
+Only the native `cycles` path tracer reads it. The other tracers run every light to the scene's bounces, and `describeIgnoredFeatures` says so. The add-on that exports Cycles scenes writes it for a light whose own limit is below the scene's. A Cycles scene with a sun limited to 2 bounces (the Classroom) exports the limit instead of a note.
 
 Cook keeps it in bits 8 to 15 of the light record's flags ([FORMAT-v2.md](https://github.com/codepawl/cook/blob/main/FORMAT-v2.md)). Cycles parity: [the Classroom sun gap](https://github.com/codepawl/crucible/blob/main/docs/cycles-parity.md).
 
@@ -536,7 +536,7 @@ The curves and the look live in `@codepawlhq/crucible/addons/view-transform-shad
 
 ## Light linking
 
-You can limit a light to some parts, as Blender's receiver collection does. Give a light an `affects` list of part names, and give the sun `environment.keyAffects`. Then pass the parts through `applyLightLinks`:
+You can limit a light to some parts, as the Cycles receiver collection does. Give a light an `affects` list of part names, and give the sun `environment.keyAffects`. Then pass the parts through `applyLightLinks`:
 
 ```js
 import { applyLightLinks } from '@codepawlhq/crucible/addons/light-linking';
