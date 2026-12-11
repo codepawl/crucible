@@ -4,7 +4,7 @@ import { attachBarPopover } from './studio-bar-popover.js';
 import { createSculptAssistSection } from './studio-sculpt-assist.js';
 import { createDetailControls } from './studio-sculpt-detail.js';
 import { createSculptGestureControls } from './studio-sculpt-gestures.js';
-import { actionLine, createSculptPanel, labelledLine, liftField, valueLine } from './studio-sculpt-panel.js';
+import { createSculptPanel, labelledLine, liftField, valueLine } from './studio-sculpt-panel.js';
 import { createRadialControl } from './studio-sculpt-radial.js';
 import { createStrokePanel } from './studio-sculpt-stroke-panel.js';
 import { createSurfaceBrushControls } from './studio-sculpt-surface-brushes.js';
@@ -29,11 +29,14 @@ import {
 const READOUT_CLEAR_PIXELS = 162;
 const EDGE_PIXELS = 12;
 const BAR_PADDING_PIXELS = 8;
+// The drawer clears the viewport by 6 px more than its tab strip fills when closed and 4 px when open; these top the bar up to the 12 px between floating groups.
+const CLOSED_DRAWER_GAP_PIXELS = 6;
+const OPEN_DRAWER_GAP_PIXELS = 4;
 
 const BAR_CSS = `
 .crucible-studio-sculpt-bar.crucible-studio-island {
   position: absolute;
-  inset-block: auto calc(var(--studio-edge) + var(--studio-timeline-dock-clear, 0px) + var(--studio-drawer-clear, 44px));
+  inset-block: auto calc(var(--studio-edge) + var(--studio-timeline-dock-clear, 0px) + var(--studio-drawer-clear, 44px) + ${CLOSED_DRAWER_GAP_PIXELS}px);
   inset-inline: ${READOUT_CLEAR_PIXELS}px ${EDGE_PIXELS}px;
   margin-inline: auto;
   transform: none;
@@ -47,6 +50,9 @@ const BAR_CSS = `
   padding: ${BAR_PADDING_PIXELS}px;
   z-index: 6;
 }
+.crucible-studio[data-drawer-open="true"] .crucible-studio-sculpt-bar.crucible-studio-island {
+  inset-block-end: calc(var(--studio-edge) + var(--studio-timeline-dock-clear, 0px) + var(--studio-drawer-clear, 272px) + ${OPEN_DRAWER_GAP_PIXELS}px);
+}
 .crucible-studio-sculpt-bar[hidden], .crucible-studio-sculpt-group[hidden] { display: none; }
 .crucible-studio-sculpt-row { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--studio-space-12); }
 .crucible-studio-sculpt-row > * { flex: none; }
@@ -56,8 +62,9 @@ const BAR_CSS = `
 .crucible-studio-sculpt-bar .crucible-studio-sculpt-select { min-block-size: 28px; }
 .crucible-studio-sculpt-bar .crucible-studio-prop,
 .crucible-studio-sculpt-field { display: flex; align-items: center; gap: var(--studio-space-4); min-block-size: 28px; font-size: 12px; color: var(--studio-muted); }
-.crucible-studio-sculpt-bar .crucible-studio-prop-head { padding: 0; font-size: 12px; }
-.crucible-studio-sculpt-bar .crucible-studio-prop > select { padding-inline-end: var(--studio-space-8); text-align: start; }
+.crucible-studio-sculpt-bar .crucible-studio-prop-head { flex: none; padding: 0; font-size: 12px; }
+.crucible-studio-sculpt-bar .crucible-studio-prop-label { overflow: visible; text-overflow: clip; }
+.crucible-studio-sculpt-bar .crucible-studio-prop > select { flex: none; inline-size: 112px; min-inline-size: 112px; padding-inline: var(--studio-space-8) var(--studio-space-24); justify-content: flex-start; text-align: start; text-align-last: start; }
 .crucible-studio-sculpt-chip {
   border: 1px solid transparent;
   border-radius: var(--studio-radius-control);
@@ -81,7 +88,7 @@ const BAR_CSS = `
   gap: var(--studio-space-12);
   min-inline-size: 0;
 }
-.crucible-studio-sculpt-brush-menu[hidden] { display: none; }
+.crucible-studio .crucible-studio-sculpt-brush-menu.crucible-studio-bar-popover[hidden] { display: none; }
 .crucible-studio .crucible-studio-sculpt-brush-group { display: grid; gap: 0; align-content: start; }
 .crucible-studio .crucible-studio-sculpt-brush-menu .crucible-studio-bar-popover-title { margin: 0; padding: var(--studio-space-4) var(--studio-space-8); }
 .crucible-studio .crucible-studio-sculpt-brush-menu .crucible-studio-bar-choice { justify-content: flex-start; min-block-size: 28px; }
@@ -124,7 +131,7 @@ export function createSculptBar({ documentReference, sculptMode, onLeave = () =>
     changed();
   });
   const actionButton = (label, datasetKey, run, ariaLabel = label) => {
-    const button = build(documentReference, 'button', { className: 'crucible-studio-sculpt-chip', textContent: label, dataset: { [datasetKey]: 'true' }, attributes: { type: 'button', 'aria-label': ariaLabel } });
+    const button = build(documentReference, 'button', { className: 'crucible-studio-sculpt-chip', textContent: 'Apply', dataset: { [datasetKey]: 'true' }, attributes: { type: 'button', 'aria-label': ariaLabel } });
     onClick(button, run);
     return button;
   };
@@ -216,7 +223,7 @@ export function createSculptBar({ documentReference, sculptMode, onLeave = () =>
   // Topology.
   const resolution = numberField('Res', 'sculptRemeshResolution', numberAttributes(MIN_SCULPT_REMESH_RESOLUTION, MAX_SCULPT_REMESH_RESOLUTION, 4, sculptMode.remeshResolution, 'Voxel remesh resolution'), value => sculptMode.setRemeshResolution(value));
   const remeshButton = actionButton('Voxel Remesh', 'sculptRemesh', () => sculptMode.voxelRemesh({ resolution: sculptMode.remeshResolution }), 'Voxel remesh sculpt mesh');
-  const multires = numberField('Multires', 'sculptMultiresLevel', numberAttributes(DEFAULT_SCULPT_MULTIRES_LEVEL, MAX_SCULPT_MULTIRES_LEVEL, 1, sculptMode.multiresLevel, 'Multires level'), value => sculptMode.setMultiresLevel(value));
+  const multires = numberField('Level', 'sculptMultiresLevel', numberAttributes(DEFAULT_SCULPT_MULTIRES_LEVEL, MAX_SCULPT_MULTIRES_LEVEL, 1, sculptMode.multiresLevel, 'Multires level'), value => sculptMode.setMultiresLevel(value));
   const multiresButton = actionButton('Apply Multires', 'sculptMultiresApply', () => sculptMode.applyMultires({ level: sculptMode.multiresLevel }), 'Apply multires level');
   const dyntopoToggle = build(documentReference, 'button', { className: 'crucible-studio-sculpt-chip', textContent: 'Dyntopo', dataset: { sculptDyntopo: 'true' }, attributes: { type: 'button', 'aria-pressed': sculptMode.dyntopoEnabled ? 'true' : 'false', 'aria-label': 'Toggle dynamic topology detail' } });
   onClick(dyntopoToggle, () => sculptMode.toggleDyntopo());
@@ -248,20 +255,28 @@ export function createSculptBar({ documentReference, sculptMode, onLeave = () =>
   const refineCollapseLabel = liftField(documentReference, detailControls.element.children[1]);
   const [, assistForm, ...assistPresets] = [...assistRow.children];
 
+  const actionRow = (label, button) => valueLine(documentReference, label, button);
+  const toggleRow = (label, button) => {
+    button.textContent = button.getAttribute('aria-pressed') === 'true' ? 'On' : 'Off';
+    return valueLine(documentReference, label, button);
+  };
+  const stateToggles = [dyntopoToggle, detailControls.toggle];
+  for (const toggle of stateToggles) toggle.textContent = 'Off';
+  strokePanel.trigger.textContent = 'Open';
   const sections = [
     { id: 'brush', title: 'Brush', rows: [falloffField, symmetryLine] },
     {
       id: 'topology',
       title: 'Topology',
       rows: [
-        resolution.label, actionLine(documentReference, remeshButton),
-        multires.label, actionLine(documentReference, multiresButton),
-        actionLine(documentReference, dyntopoToggle), dyntopoDetail.label,
-        actionLine(documentReference, detailControls.toggle), refineEdgeLabel, refineCollapseLabel,
+        resolution.label, actionRow('Remesh', remeshButton),
+        multires.label, actionRow('Multires', multiresButton),
+        toggleRow('Dyntopo', dyntopoToggle), dyntopoDetail.label,
+        toggleRow('Refine', detailControls.toggle), refineEdgeLabel, refineCollapseLabel,
       ],
     },
-    { id: 'mask', title: 'Mask', rows: [actionLine(documentReference, maskButtons[0], maskButtons[1]), actionLine(documentReference, maskButtons[2], maskButtons[3])] },
-    { id: 'faceSets', title: 'Face sets', rows: [faceSet.label, ...faceSetButtons.map(button => actionLine(documentReference, button))] },
+    { id: 'mask', title: 'Mask', rows: [actionRow('Invert', maskButtons[0]), actionRow('Clear', maskButtons[1]), actionRow('Smooth', maskButtons[2]), actionRow('Hide', maskButtons[3])] },
+    { id: 'faceSets', title: 'Face sets', rows: [faceSet.label, actionRow('Show all', faceSetButtons[0]), actionRow('Extract', faceSetButtons[1])] },
     {
       id: 'stroke',
       title: 'Stroke',
@@ -269,12 +284,12 @@ export function createSculptBar({ documentReference, sculptMode, onLeave = () =>
         valueLine(documentReference, 'Radial', radialControl.axisSelect),
         labelledLine(documentReference, radialControl.stepper, 'Repeats'),
         ...surfaceControls.fields.map(label => liftField(documentReference, label)),
-        actionLine(documentReference, strokePanel.trigger),
+        actionRow('Options', strokePanel.trigger),
         strokePanel.popover,
       ],
     },
     { id: 'gesture', title: 'Gesture', rows: gestureControls.fields.map(label => liftField(documentReference, label)) },
-    { id: 'assist', title: 'Assist', rows: [assistForm, ...assistPresets.map(button => actionLine(documentReference, button))] },
+    { id: 'assist', title: 'Assist', rows: [labelledLine(documentReference, assistForm, 'Prompt'), ...assistPresets.map(button => actionRow('Preset', Object.assign(button, { title: button.textContent })))] },
   ];
   const panel = createSculptPanel({ documentReference, sections, groups, createIcon });
   panel.element.hidden = true;
@@ -348,9 +363,11 @@ export function createSculptBar({ documentReference, sculptMode, onLeave = () =>
     resolution.input.value = String(sculptMode.remeshResolution);
     multires.input.value = String(sculptMode.multiresLevel);
     dyntopoToggle.setAttribute('aria-pressed', sculptMode.dyntopoEnabled ? 'true' : 'false');
+    dyntopoToggle.textContent = sculptMode.dyntopoEnabled ? 'On' : 'Off';
     dyntopoDetail.input.value = String(sculptMode.dyntopoDetail);
     faceSet.input.value = String(sculptMode.activeFaceSet);
     detailControls.sync();
+    detailControls.toggle.textContent = detailControls.toggle.getAttribute('aria-pressed') === 'true' ? 'On' : 'Off';
     gestureControls.sync();
     strokePanel.sync();
     radialControl.sync();

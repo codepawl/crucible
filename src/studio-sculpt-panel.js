@@ -15,35 +15,34 @@ const SECTION_ICONS = Object.freeze({
 const PANEL_CSS = `
 .crucible-studio-sculpt-panel[hidden] { display: none; }
 .crucible-studio-sculpt-panel .crucible-studio-property-section[hidden] { display: none; }
-.crucible-studio-sculpt-panel .crucible-studio-property-rows { padding-inline: var(--studio-space-4); }
-.crucible-studio-sculpt-panel .crucible-studio-prop > input[type="checkbox"] { grid-column: 2; grid-row: 1; justify-self: start; }
+.crucible-studio .crucible-studio-sculpt-panel .crucible-studio-prop > input[type="checkbox"] { grid-column: 2; grid-row: 1; justify-self: start; margin: 0; }
+.crucible-studio .crucible-studio-sculpt-panel .crucible-studio-prop > select { text-align: end; text-align-last: end; justify-content: flex-end; padding-inline-end: var(--studio-number-inset); }
 .crucible-studio-sculpt-panel .crucible-studio-prop > input[type="color"] { block-size: 28px; inline-size: 100%; padding: 2px; }
-.crucible-studio-sculpt-panel .crucible-studio-prop > .crucible-studio-sculpt-group { grid-column: 2; grid-row: 1; justify-content: flex-start; }
+.crucible-studio-sculpt-panel .crucible-studio-prop > .crucible-studio-sculpt-group { grid-column: 2; grid-row: 1; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--studio-space-4); }
+.crucible-studio-sculpt-panel .crucible-studio-sculpt-group > .crucible-studio-sculpt-chip { min-block-size: 28px; padding-block: 0; text-align: center; }
 .crucible-studio-sculpt-panel .crucible-studio-prop[data-sculpt-radial-stepper] { grid-template-columns: minmax(min-content, 45%) 28px minmax(0, 1fr) 28px; column-gap: var(--studio-space-4); }
 .crucible-studio-sculpt-panel .crucible-studio-prop[data-sculpt-radial-stepper] > .crucible-studio-prop-head { padding-inline-end: var(--studio-space-4); }
 .crucible-studio-sculpt-panel .crucible-studio-prop[data-sculpt-radial-stepper] > :is(button, input) { grid-row: 1; }
 .crucible-studio-sculpt-panel .crucible-studio-prop[data-sculpt-radial-stepper] > button:first-of-type { grid-column: 2; }
 .crucible-studio-sculpt-panel .crucible-studio-prop[data-sculpt-radial-stepper] > input { grid-column: 3; padding-inline-end: var(--studio-space-8); }
 .crucible-studio-sculpt-panel .crucible-studio-prop[data-sculpt-radial-stepper] > button:last-of-type { grid-column: 4; }
-.crucible-studio-sculpt-action-line {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(0, 1fr);
-  align-items: center;
-  gap: var(--studio-space-4);
+.crucible-studio-sculpt-panel .crucible-studio-prop > button.crucible-studio-sculpt-chip {
+  grid-column: 2;
+  grid-row: 1;
+  inline-size: 100%;
   min-block-size: 28px;
-}
-.crucible-studio-sculpt-panel .crucible-studio-sculpt-chip {
-  min-block-size: 28px;
-  border: 1px solid var(--studio-border);
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--studio-text) 7%, transparent);
+  font-size: 11.5px;
+  text-align: center;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
-.crucible-studio-sculpt-panel .crucible-studio-sculpt-chip[aria-pressed="true"] { border-color: var(--studio-accent); }
-.crucible-studio-sculpt-panel .crucible-studio-sculpt-assist-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--studio-space-4); }
-.crucible-studio-sculpt-panel .crucible-studio-sculpt-assist-input { inline-size: auto; min-inline-size: 0; min-block-size: 28px; }
-.crucible-studio-sculpt-panel .crucible-studio-sculpt-assist-chip { min-block-size: 28px; inline-size: 100%; background: transparent; font-size: 12px; text-align: start; }
+.crucible-studio-sculpt-panel .crucible-studio-prop > button.crucible-studio-sculpt-chip[aria-pressed="true"] { border-color: var(--studio-accent); color: var(--studio-accent); }
+.crucible-studio-sculpt-panel .crucible-studio-sculpt-assist-form { display: grid; column-gap: 8px; row-gap: var(--studio-space-4); }
+.crucible-studio-sculpt-panel .crucible-studio-prop > button.crucible-studio-sculpt-chip[type="submit"] { grid-row: 2; }
+.crucible-studio-sculpt-panel .crucible-studio-sculpt-assist-input { grid-column: 2; grid-row: 1; inline-size: auto; min-inline-size: 0; min-block-size: 28px; }
+.crucible-studio-sculpt-panel .crucible-studio-prop > button.crucible-studio-sculpt-assist-chip { grid-column: 2; grid-row: 1; min-block-size: 28px; inline-size: 100%; border-radius: 8px; background: color-mix(in srgb, var(--studio-text) 7%, transparent); font-size: 11.5px; text-align: start; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .crucible-studio-sculpt-panel .crucible-studio-sculpt-stroke-popover {
   position: static;
   inline-size: auto;
@@ -90,13 +89,6 @@ export function labelledLine(documentReference, element, text) {
   element.className = `${element.className} crucible-studio-prop`.trim();
   element.prepend(head);
   return element;
-}
-
-export function actionLine(documentReference, ...controls) {
-  const line = documentReference.createElement('div');
-  line.className = 'crucible-studio-sculpt-action-line';
-  line.append(...controls);
-  return line;
 }
 
 export function valueLine(documentReference, label, ...controls) {
