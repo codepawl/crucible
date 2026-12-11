@@ -209,7 +209,9 @@ export function duplicateSize(mesh, faceMask) {
  */
 export function repairMesh(mesh) {
   const merged = mergeByDistance(mesh, REPAIR_MERGE_DISTANCE);
-  let current = merged.mesh;
+  // A merge that found nothing still renumbers vertices, so keep the mesh as it came in that case.
+  const mergedAnything = merged.removedVertices > 0 || merged.removedFaces > 0;
+  let current = mergedAnything ? merged.mesh : mesh;
   const used = new Uint8Array(current.vertexCount);
   for (const vertex of current.cornerVertices) used[vertex] = 1;
   const loose = used.reduce((count, flag) => count + (flag ? 0 : 1), 0);
@@ -222,8 +224,9 @@ export function repairMesh(mesh) {
     filled = outcome.filled;
   }
   const { mesh: recalculated, flippedCount } = recalculateNormals(current);
+  const changed = mergedAnything || loose > 0 || filled > 0 || flippedCount > 0;
   return {
-    mesh: recalculated,
+    mesh: changed ? recalculated : mesh,
     result: {
       mergedVertices: merged.removedVertices,
       removedFaces: merged.removedFaces,

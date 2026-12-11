@@ -170,3 +170,12 @@ test('the new edits name what to pass when a field is wrong', () => {
   assert.throws(() => run(cube(), [{ op: 'shade_flat', select: { tag: 'nope' } }]), /Unknown tag nope/);
   assert.throws(() => run(cube(), [{ op: 'to_sphere', verts: { vertices: [0] } }]), /one point/);
 });
+
+test('repair on a mesh with nothing to fix returns it untouched, vertex order included', () => {
+  const mesh = subdividedCube();
+  const { mesh: repaired, results } = run(mesh, [{ op: 'repair' }]);
+  const counts = results[0];
+  assert.deepEqual([counts.mergedVertices, counts.removedFaces, counts.removedLooseVertices, counts.filledHoles, counts.flippedFaces], [0, 0, 0, 0, 0]);
+  sameBytes(repaired, mesh);
+  assert.deepEqual(Array.from(repaired.cornerVertices), Array.from(mesh.cornerVertices));
+});
