@@ -21,7 +21,7 @@ const operation = (fields, tags) => ({ fields: words(fields), tags: words(tags) 
 export const MODIFIER_OPERATIONS = /* @__PURE__ */ Object.freeze({
   weld: operation('distance'),
   triangulate: operation('minVertices'),
-  edge_split: operation('angle'),
+  edge_split: operation('angle sharp'),
   smooth: operation('factor iterations'),
   simple_deform: operation('mode axis angle factor limits lockAxes origin group'),
   cast: operation('shape factor size radius useX useY useZ center group'),
@@ -84,7 +84,7 @@ export const MESH_EDIT_OPERATIONS = /* @__PURE__ */ Object.freeze({
   tag: operation('select name'),
   material_slot: operation('select slot'),
   boolean: operation('name operation cutter translation rotation scale', 'cut'),
-  mirror: operation('name axis merge', 'mirrored'),
+  mirror: operation('name axis axes bisect flip merge', 'mirrored'),
   array: operation('name count offset relativeOffset merge', 'last'),
   solidify: operation('name thickness offset evenThickness', 'inner rim'),
   bevel: operation('name edges width segments profile clampOverlap affect verts offsetType vmeshMethod miterOuter miterInner spread loopSlide markSeam markSharp useWeights', 'strip corner'),

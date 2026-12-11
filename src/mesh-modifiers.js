@@ -104,7 +104,8 @@ export function normalizeModifierEdit(edit, normalized, index, { finiteNumber, c
       normalized.minVertices = edit.minVertices === undefined ? 4 : editInteger(edit.minVertices, index, 'minVertices', 4, 4096);
       break;
     case 'edge_split':
-      normalized.angle = edit.angle === undefined ? 30 : finiteNumber(edit.angle, index, 'angle', { minimum: 0, maximum: 180 });
+      if (editBoolean(edit.sharp, index, 'sharp')) normalized.sharp = true;
+      if (edit.angle !== undefined || !normalized.sharp) normalized.angle = edit.angle === undefined ? 30 : finiteNumber(edit.angle, index, 'angle', { minimum: 0, maximum: 180 });
       break;
     case 'smooth':
       normalized.factor = edit.factor === undefined ? 0.5 : finiteNumber(edit.factor, index, 'factor', { minimum: -2, maximum: 2 });
@@ -364,7 +365,7 @@ export function runModifierEdit(mesh, edit, { maxVertices, maxFaces, resolveJoin
       return { mesh: outcome.mesh, result: { triangulated: outcome.triangulated } };
     }
     case 'edge_split': {
-      const outcome = splitSharpEdges(mesh, { angle: edit.angle, maxVertices });
+      const outcome = splitSharpEdges(mesh, { angle: edit.angle ?? null, sharp: edit.sharp, maxVertices });
       return { mesh: outcome.mesh, result: { addedVertices: outcome.addedVertices } };
     }
     case 'smooth':

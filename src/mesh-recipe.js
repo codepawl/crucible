@@ -8,7 +8,8 @@ import {
 } from './mesh-ops.js';
 import { meshBoolean, BOOLEAN_OPERATIONS } from './mesh-boolean.js';
 import { createMeshData } from './mesh-data.js';
-import { mirrorMesh, arrayMesh, solidifyMesh } from './mesh-stack.js';
+import { arrayMesh, solidifyMesh } from './mesh-stack.js';
+import { mirrorMeshAxes } from './mesh-reshape.js';
 import {
   bevelEdges, MAX_BEVEL_SEGMENTS, BEVEL_AFFECT_TYPES, BEVEL_OFFSET_TYPES, BEVEL_VMESH_METHODS, BEVEL_MITER_MODES,
 } from './mesh-bevel.js';
@@ -93,6 +94,12 @@ function finiteNumber(value, index, label, { minimum = -MAX_OFFSET, maximum = MA
     throw editField(index, label, value, `a number ${exclusiveMinimum ? 'above' : 'from'} ${minimum}${maximum < MAX_OFFSET ? ` to ${maximum}` : ''}, such as ${exclusiveMinimum ? minimum + 1 : Math.min(Math.max(1, minimum), maximum)}`);
   }
   return value;
+}
+
+function mirrorAxes(value, index) {
+  const valid = Array.isArray(value) && value.length >= 1 && value.length <= 3 && value.every(axis => ['x', 'y', 'z'].includes(axis)) && new Set(value).size === value.length;
+  if (!valid) throw editField(index, 'axes', value, 'one to three different axes from "x", "y", "z", such as ["x", "z"]');
+  return [...value];
 }
 
 function vector(value, index, label) {
@@ -367,8 +374,14 @@ export function normalizeMeshEdits(edits) {
         break;
       }
       case 'mirror':
-        if (!['x', 'y', 'z'].includes(edit.axis ?? 'x')) throw editField(index, 'axis', edit.axis, '"x", "y" or "z"');
-        normalized.axis = edit.axis ?? 'x';
+        if (edit.axes !== undefined && edit.axis !== undefined) throw editField(index, 'axes', edit.axes, 'left out when axis is given: pass axis for one plane or axes for one to three, not both');
+        if (edit.axes === undefined && !['x', 'y', 'z'].includes(edit.axis ?? 'x')) throw editField(index, 'axis', edit.axis, '"x", "y" or "z"');
+        if (edit.axes === undefined) normalized.axis = edit.axis ?? 'x';
+        else normalized.axes = mirrorAxes(edit.axes, index);
+        for (const flag of ['bisect', 'flip']) {
+          if (editBoolean(edit[flag], index, flag)) normalized[flag] = true;
+        }
+        if (normalized.flip && !normalized.bisect) throw editField(index, 'flip', true, 'used with bisect: true, because flip chooses the side bisect keeps; remove flip or set bisect');
         normalized.merge = edit.merge === undefined ? 0.001 : finiteNumber(edit.merge, index, 'merge', { minimum: 0, maximum: 1e3 });
         break;
       case 'array':
@@ -963,7 +976,7 @@ function runEdit(current, edit, index, { resolveCutter, resolveHeight, resolveJo
 }
 
 const GENERATORS = Object.freeze({
-  mirror: (mesh, edit) => mirrorMesh(mesh, edit),
+  mirror: (mesh, edit) => mirrorMeshAxes(mesh, { ...edit, axes: edit.axes ?? [edit.axis] }),
   array: (mesh, edit) => arrayMesh(mesh, edit),
   solidify: (mesh, edit) => solidifyMesh(mesh, edit),
 });
