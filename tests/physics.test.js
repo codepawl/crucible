@@ -838,10 +838,10 @@ test('a generic joint rejects what it does not carry and names what to pass inst
   assert.throws(() => planPhysicsScene(noAxis), /generic joint requires an axis.*axis: \[1, 0, 0\]/);
   const limited = genericDefinition(['linX']);
   limited.joints[0].limits = [-1, 1];
-  assert.throws(() => planPhysicsScene(limited), /no per-axis limits/);
+  assert.throws(() => planPhysicsScene(limited), /limits require a revolute or prismatic joint; a generic joint takes per-axis axisControls instead/);
   const motorized = genericDefinition(['linX']);
   motorized.joints[0].motor = positionMotor(0.5);
-  assert.throws(() => planPhysicsScene(motorized), /no per-axis motors/);
+  assert.throws(() => planPhysicsScene(motorized), /motors require a revolute.*a generic joint takes per-axis axisControls instead/);
   const fixed = actuatorDefinition('fixed');
   delete fixed.joints[0].axis;
   fixed.joints[0].free = ['linX'];

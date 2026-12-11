@@ -135,7 +135,7 @@ Connected bodies do not collide unless `contactsEnabled` is `true`.
 | `revolute` | Required unit `axis` expressed in both bodies' local frames. Optional `limits` and `motor`. |
 | `prismatic` | Required unit `axis` expressed in both bodies' local frames. Optional `limits` and `motor`. |
 | `fixed` | Optional unit `frameA` and `frameB` quaternions, both default to identity, and optional `breakImpulse` (see Fracture and breakable glue). |
-| `generic` | Required unit `axis`, the joint X axis in both bodies' local frames, and `free`: up to 6 different names from `linX`, `linY`, `linZ`, `angX`, `angY`, `angZ`. Every axis not listed is locked. The joint Y axis follows the shortest turn from X onto `axis`. No per-axis limits, motors or springs. |
+| `generic` | Required unit `axis`, the joint X axis in both bodies' local frames, and `free`: up to 6 different names from `linX`, `linY`, `linZ`, `angX`, `angY`, `angZ`. Every axis not listed is locked. The joint Y axis follows the shortest turn from X onto `axis`. Optional `axisControls` sets limits, motors and springs per free axis (see Per-axis controls on a generic joint). |
 | `spring` | `restLength` (default `0`), positive `stiffness` and nonnegative `damping` (default `0`). |
 
 An articulated ragdoll is a graph of dynamic bodies, colliders, and joints.
@@ -205,8 +205,34 @@ Motor response depends on mass, inertia, contacts and the force cap. Targets are
 It retains momentum and joint constraints instead of holding the current pose.
 Disabling an already disabled motor is a valid no-op.
 
-Fixed and generic joints reject limits and motor fields, including `motor: null`. Spherical joints reject `limits`; their `motor` drives the rotation about `axis` only, with `target` in radians or radians per second and `maxForce` capping torque, and it needs that `axis`.
+Fixed and generic joints reject `limits` and `motor`, including `motor: null`; a generic joint takes `axisControls` instead. Spherical joints reject `limits`; their `motor` drives the rotation about `axis` only, with `target` in radians or radians per second and `maxForce` capping torque, and it needs that `axis`.
 A spherical motor has no initial-coordinate check: its other two rotations stay free.
+
+### Per-axis controls on a generic joint
+
+A generic joint can stop, drive or spring each axis it leaves free, so one joint can be a hinge with a stop, a slider with a spring or a piston: `free: ['linX', 'angX']` slides and turns about the same axis. Put the controls in `axisControls`, keyed by an axis from `free`:
+
+```js
+definition.joints = [{
+  name: 'piston', type: 'generic', bodyA: 'cylinder', bodyB: 'rod', axis: [1, 0, 0], free: ['linX', 'angX'],
+  axisControls: {
+    linX: { limits: [-0.2, 0.4] },
+    angX: { spring: { rest: 0, stiffness: 40, damping: 5 } },
+  },
+}];
+```
+
+| Field (per axis) | Range | Default |
+| --- | --- | --- |
+| `limits` `[min, max]` | min below max; radians within -pi to pi on `ang*`, meters within 1e6 on `lin*` | none |
+| `motor` `{ mode, target, stiffness, damping, maxForce }` | `mode` is `"velocity"` or `"position"`; target speed within 1e4, or a position inside the axis range; `stiffness` above 0 up to 1e6 (position only); `damping` up to 1e6 (above 0 for velocity); `maxForce` above 0 up to 1e8 | none |
+| `spring` `{ rest, stiffness, damping }` | `rest` inside the axis range; `stiffness` above 0 up to 1e6; `damping` 0 to 1e6 | `rest` 0, `damping` 0 |
+
+An axis takes a motor or a spring, not both: a spring is a position motor with no force cap. A control on an axis the joint locks is refused. Without `axisControls` a bake is byte for byte the same as before.
+Limits are not checked against the starting pose: a body that starts outside its limit is pushed back to it.
+The Jolt adapter refuses `axisControls` and says to use Rapier. `jointMotor` events do not retarget these motors.
+Rapier has no piston joint of its own, so a piston is this generic joint.
+These fields are code only: the MCP `physics.joints` schema is strict and does not list `axisControls`, and `scene_capabilities` does not list them yet.
 
 ## Tick events
 
