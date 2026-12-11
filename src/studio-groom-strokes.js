@@ -105,7 +105,7 @@ export function planGroomCommit(recipe, nodeId, strokes) {
   const index = hairSystemIndex(recipe, nodeId);
   if (index < 0) return { ok: false, message: 'Select an object that grows hair to groom it.' };
   const room = groomRoom(recipe, nodeId);
-  if (room <= 0) return { ok: false, message: `This hair holds ${GROOM_STROKE_CAP} groom strokes, the most one hair system takes, so this stroke was not added. Undo a stroke to make room.` };
+  if (room <= 0) return { ok: false, message: `Hair has ${GROOM_STROKE_CAP} of ${GROOM_STROKE_CAP} groom strokes, the most one hair system keeps. Undo some groom strokes to make room.` };
   if (strokes.length === 0) return { ok: false, message: 'Drag across the hair to groom it.' };
   const kept = strokes.slice(0, room);
   const systems = recipe.particles.systems.map((system, position) => (position === index ? withGroomStrokes(system, kept) : system));

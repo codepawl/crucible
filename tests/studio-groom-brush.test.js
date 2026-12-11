@@ -5,6 +5,7 @@ import { createAgentScene } from '../src/agent-scene.js';
 import { createStudioController } from '../src/studio-controller.js';
 import { createSimRigPanel } from '../src/studio-sim-rig-panel.js';
 import { createGroomBrush } from '../src/studio-groom-brush.js';
+import { ringPixelRadius } from '../src/studio-groom-cursor.js';
 import {
   addGroomDabPoint,
   createGroomDrag,
@@ -119,7 +120,7 @@ test('a full groom list refuses the stroke and says why', testContext => {
   const full = Array.from({ length: GROOM_STROKE_CAP }, () => ({ type: 'cut', center: [0, 0, 0], radius: 0.1, strength: 0.5, falloff: 'smooth' }));
   const { brush, messages } = mount(testContext, hairRecipe(full));
   assert.equal(brush.begin(450, 300), false);
-  assert.match(messages.at(-1), /most one hair system takes/);
+  assert.match(messages.at(-1), /Hair has 32 of 32 groom strokes.*Undo some/);
 });
 
 test('a drag with more dabs than room is thinned to fit and keeps both ends', () => {
@@ -204,4 +205,23 @@ test('the hair card offers the brush, its kind, radius and strength, and the tog
   controller.selectNode('head');
   panel.sync();
   assert.equal([...panel.element.querySelectorAll('button')].some(button => /Groom/.test(button.textContent)), false, 'a node without hair has no groom toggle');
+});
+
+test('a drag thinned to the room left says how many strokes are used and what to do', testContext => {
+  const used = Array.from({ length: GROOM_STROKE_CAP - 2 }, () => ({ type: 'cut', center: [0, 0, 0], radius: 0.1, strength: 0.5, falloff: 'smooth' }));
+  const { controller, brush, messages } = mount(testContext, hairRecipe(used));
+  brush.state.radius = 0.05;
+  brush.state.kind = 'cut';
+  const [pixelX, pixelY] = overHair(brush);
+  for (let step = 1; step <= 40; step += 1) brush.move(pixelX + step * 2, pixelY);
+  brush.end();
+  assert.equal(groomOf(controller).length, GROOM_STROKE_CAP);
+  assert.match(messages.at(-1), /Hair has 32 of 32 groom strokes\. This drag was thinned to fit the last 2\. Undo some groom strokes/);
+});
+
+test('the ring radius follows the brush radius on screen', testContext => {
+  const { controller } = mount(testContext);
+  const near = ringPixelRadius(controller, [0, 1, 0], 0.1);
+  const wide = ringPixelRadius(controller, [0, 1, 0], 0.4);
+  assert.ok(near > 0 && wide > near * 3.5 && wide < near * 4.5, `${near} ${wide}`);
 });

@@ -1,8 +1,10 @@
 // Groom brush for Studio (#3881): a pointer drag over a hair part becomes `groom` strokes of its hair system, previewed live
 // on the strands and committed as one `set-particles` edit, so undo and redo take the whole drag at once.
+import { createGroomCursor, ringPixelRadius } from './studio-groom-cursor.js';
 import { attachViewportPaint } from './studio-paint-strokes.js';
 import {
   addGroomDabPoint,
+  GROOM_STROKE_CAP,
   createGroomDrag,
   DEFAULT_GROOM_BRUSH,
   groomRoom,
@@ -25,6 +27,14 @@ function loadSceneBuilder() {
 
 function partNamed(controller, nodeId) {
   return (controller.scene?.parts ?? []).find(part => part.name === nodeId) ?? null;
+}
+
+// The renderer keeps its own part objects for a scene that moves (hair counts as one), so the upload goes to the one it holds by name.
+function rendererPartOf(renderer, nodeId, fallback) {
+  for (const part of renderer.partLocations?.keys() ?? []) {
+    if (part.name === nodeId) return part;
+  }
+  return fallback;
 }
 
 function hairSystemOf(recipe, nodeId) {
@@ -58,16 +68,39 @@ export function createGroomBrush({ controller, announce = () => {}, getRenderer 
   let lastPreview = -Infinity;
   let detachViewport = null;
   let createScene = null;
+  let cursor = null;
+  let previewFailed = false;
 
   function surfaceMatrixOf(system) {
     return partNamed(controller, system.surface)?.matrix ?? null;
   }
 
-  function pointAt(pixelX, pixelY) {
+  function pickOn(nodeId, system, pixelX, pixelY) {
     const ray = controller.screenRay?.(pixelX, pixelY);
-    const hair = partNamed(controller, drag.nodeId);
+    const hair = partNamed(controller, nodeId);
     if (!ray || !hair?.geometry?.positions) return null;
-    return pickGroomCentre({ ray, hair, scalp: partNamed(controller, drag.system.surface), radius: state.radius });
+    return pickGroomCentre({ ray, hair, scalp: partNamed(controller, system.surface), radius: state.radius });
+  }
+
+  function pointAt(pixelX, pixelY) {
+    return pickOn(drag.nodeId, drag.system, pixelX, pixelY);
+  }
+
+  // A failed upload is shown, never dropped: the console gets the error and the status line says the preview is off.
+  function reportPreviewFailure(error) {
+    if (previewFailed) return;
+    previewFailed = true;
+    console.error('Groom brush preview failed:', error);
+    announce(`The groom preview could not be drawn (${error.message}). The stroke is still added when you let go.`);
+  }
+
+  function showRing(pixelX, pixelY) {
+    const nodeId = controller.selectedNodeId;
+    const system = state.armed && nodeId ? hairSystemOf(controller.exportRecipe(), nodeId) : null;
+    const point = system ? pickOn(nodeId, system, pixelX, pixelY) : null;
+    const pixelRadius = point ? ringPixelRadius(controller, point, state.radius) : null;
+    if (pixelRadius) cursor.show(pixelX, pixelY, pixelRadius);
+    else cursor.hide();
   }
 
   function draftStrokes() {
@@ -82,22 +115,35 @@ export function createGroomBrush({ controller, announce = () => {}, getRenderer 
     try {
       const recipe = previewRecipeOf(controller.exportRecipe(), drag.system, withGroomStrokes(drag.system, strokes));
       const grown = createScene(recipe).parts.find(part => part.name === drag.nodeId);
-      const live = partNamed(controller, drag.nodeId);
+      const live = rendererPartOf(renderer, drag.nodeId, partNamed(controller, drag.nodeId));
       if (grown && live) updatePart(renderer, live, grown.geometry.positions, grown.geometry.normals);
-    } catch {
-      // Headless parts, or a hair part the renderer cannot update in place, show the stroke once it is committed.
+    } catch (error) {
+      reportPreviewFailure(error);
     }
   }
 
   function restoreStrands() {
     const renderer = getRenderer();
-    const live = drag && partNamed(controller, drag.nodeId);
+    const live = drag && renderer && rendererPartOf(renderer, drag.nodeId, partNamed(controller, drag.nodeId));
     if (!renderer || !live || !drag.originalPositions) return;
     try {
       updatePart(renderer, live, drag.originalPositions, drag.originalNormals);
-    } catch {
-      // Nothing was uploaded, so there is nothing to put back.
+    } catch (error) {
+      reportPreviewFailure(error);
     }
+  }
+
+  function fullMessage() {
+    return `Hair has ${GROOM_STROKE_CAP} of ${GROOM_STROKE_CAP} groom strokes, the most one hair system keeps. Undo some groom strokes to make room.`;
+  }
+
+  // Tells the person how the drag fit: thinned to the room left, and how many strokes remain after it.
+  function fitMessage(plan, dabCount, room) {
+    const used = plan.total;
+    const left = GROOM_STROKE_CAP - used;
+    if (dabCount > room) return `Hair has ${used} of ${GROOM_STROKE_CAP} groom strokes. This drag was thinned to fit the last ${plan.strokeCount}. Undo some groom strokes to make room for more.`;
+    if (left <= 4) return `Groomed ${plan.strokeCount}. Hair has ${used} of ${GROOM_STROKE_CAP} groom strokes, ${left} remain. Undo some to make room for more.`;
+    return `Groomed ${plan.strokeCount}; ${used} of ${GROOM_STROKE_CAP} groom strokes used`;
   }
 
   function begin(pixelX, pixelY) {
@@ -108,9 +154,10 @@ export function createGroomBrush({ controller, announce = () => {}, getRenderer 
     if (!system || !surfaceMatrixOf(system)) return false;
     const room = groomRoom(recipe, nodeId);
     if (room <= 0) {
-      announce(planGroomCommit(recipe, nodeId, []).message);
+      announce(fullMessage());
       return false;
     }
+    previewFailed = false;
     loadSceneBuilder().then(build => { createScene = build; });
     const live = partNamed(controller, nodeId);
     drag = { nodeId, system, room, drag: createGroomDrag(), originalPositions: live?.geometry?.positions?.slice(), originalNormals: live?.geometry?.normals?.slice() };
@@ -136,6 +183,7 @@ export function createGroomBrush({ controller, announce = () => {}, getRenderer 
     if (!drag) return null;
     const finished = drag;
     const strokes = draftStrokes();
+    const dabCount = finished.drag.dabs.length;
     const plan = planGroomCommit(controller.exportRecipe(), finished.nodeId, strokes);
     if (!plan.ok) {
       restoreStrands();
@@ -150,7 +198,7 @@ export function createGroomBrush({ controller, announce = () => {}, getRenderer 
       announce(`This groom stroke was not added: ${error.message}`);
       return { ok: false, message: error.message };
     }
-    announce(`Groomed ${plan.strokeCount} ${state.kind} ${plan.strokeCount === 1 ? 'dab' : 'dabs'}; ${plan.total} of 32 strokes used`, finished.nodeId);
+    announce(fitMessage(plan, dabCount, finished.room), finished.nodeId);
     return plan;
   }
 
@@ -169,7 +217,23 @@ export function createGroomBrush({ controller, announce = () => {}, getRenderer 
   function attach(element, onChange = () => {}) {
     if (detachViewport) return;
     const viewport = element.closest?.('.crucible-studio')?.querySelector?.('.crucible-studio-viewport');
-    if (viewport) detachViewport = attachViewportPaint({ viewport, paint: api, onChange });
+    if (!viewport) return;
+    cursor = createGroomCursor(viewport);
+    const local = event => {
+      const bounds = viewport.getBoundingClientRect();
+      return [event.clientX - bounds.left, event.clientY - bounds.top];
+    };
+    const onHover = event => showRing(...local(event));
+    const onLeave = () => cursor.hide();
+    viewport.addEventListener('pointermove', onHover, true);
+    viewport.addEventListener('pointerleave', onLeave);
+    const detachPaint = attachViewportPaint({ viewport, paint: api, onChange });
+    detachViewport = () => {
+      detachPaint();
+      viewport.removeEventListener('pointermove', onHover, true);
+      viewport.removeEventListener('pointerleave', onLeave);
+      cursor.dispose();
+    };
   }
 
   const api = { state, begin, move, end, cancel, onRelease, attach, get dragging() { return drag !== null; } };
