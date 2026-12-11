@@ -1129,48 +1129,44 @@ Keys do nothing while you type in a field or while a dialog is open.
 
 ### Fly and view keys
 
-**F** keeps the direction you look from and stands back just far enough for the object to fill the view. The camera flies there in a third of a second, so you can follow where the view went. Any other camera input takes over at once. With reduced motion the view jumps. Like an orbit, it is not an undo step.
+**F** keeps the direction you look from and stands back just far enough for the object to fill the view. The camera flies there in a third of a second. Any other camera input takes over at once. With reduced motion the view jumps. It is not an undo step.
 
-The view keys, the view chips, the View menu and the ends of the view widget turn the camera the same way in a fifth of a second, swinging round the point it looks at. The view they land on is one undo step. Top and bottom look straight down and up with the floor square to the screen, as front and right show their planes.
+The view keys, the view chips, the View menu and the ends of the view widget turn the camera the same way in a fifth of a second. Top and bottom look straight down and up.
 
-When a motion track moves the camera, the track decides what the scene camera sees. So the first orbit, zoom, pan, **F** or view preset there starts a free view. The viewport looks around on its own, and the recipe, the animated camera and a still stay as they were. **View > Animated camera** takes you back to the animated camera. A saved view keeps what the viewport shows.
+When a motion track moves the camera, the first orbit, zoom, pan, **F** or view preset starts a free view. The recipe, the animated camera and a still stay as they were. **View > Animated camera** takes you back.
 
 ### Hold an object with G, R and S
 
-With an object selected and the pointer over the viewport, **G**, **R** or **S** picks the object up. It follows the pointer with no handle to aim at. A pill at the bottom of the viewport shows how far it has gone and the keys that act on it. With nothing selected, or the pointer over a panel, the key only switches the tool, and the handles work as before.
+With an object selected and the pointer over the viewport, **G**, **R** or **S** picks the object up. It follows the pointer. A pill at the bottom of the viewport shows how far it has gone and the keys that act on it. With nothing selected, or the pointer over a panel, the key only switches the tool.
 
 - **X**, **Y**, **Z** keeps the move to that axis of the object.
-- **Shift+X**, **Shift+Y**, **Shift+Z** keeps a move or a scale on the plane across that axis. Shift+Y is the ground, Shift+X the Y and Z plane and Shift+Z the X and Y plane. A turn goes around one axis, so there Shift+Y turns about Y.
+- **Shift+X**, **Shift+Y**, **Shift+Z** keeps a move or a scale on the plane across that axis. Shift+Y is the ground. A turn goes around one axis, so there Shift+Y turns about Y.
 - Click or **Enter** places it. A placed move is one undo step.
-- **Esc** or a right click puts it back as if nothing happened.
-- Digits, a point and a minus sign type the amount exactly. **Backspace** takes the last one back, and the pointer stops steering until it is cleared.
+- **Esc** or a right click puts it back.
+- Digits, a point and a minus sign type the amount exactly. **Backspace** takes the last one back.
 
-Examples: **G**, **X**, **2**, **Enter** moves 2 m along X. **R**, **Y**, **9**, **0** turns 90 degrees about Y. **S**, **2** doubles the size. The number shows in the pill. On a plane the number applies to both of its axes. With no axis a move goes to the right of the view. The same drag carries a handle drag and a drag in edit mode, so one typed amount path serves all of them. A typed amount is exact. Snapping never rounds it.
+Examples: **G**, **X**, **2**, **Enter** moves 2 m along X. **R**, **Y**, **9**, **0** turns 90 degrees about Y. **S**, **2** doubles the size. On a plane the number applies to both axes. A typed amount is exact. Snapping never rounds it.
 
 ### The object menu
 
-A right click on an object, in the viewport or in the Scene list, selects it and opens its menu at the pointer. Over an object outside the selection it selects that object first. Over empty space with nothing selected it opens the scene menu (Add object…, Paste, Show all).
+A right click on an object, in the viewport or in the Scene list, selects it and opens its menu at the pointer. Over empty space with nothing selected it opens the scene menu (Add object…, Paste, Show all).
 
-- The rows are Frame, Rename, Duplicate, **Add Modifier…**, Hide, Parent, the three resets, **Apply…**, **Set origin…** and Delete, each with its key. They are the same rows as in **Edit**.
-- A row whose opposite fits the selection better is swapped for it. A hidden object offers **Show** where **Hide** was. One object with a parent offers **Clear parent** where **Parent** was.
-- **Add Modifier…** lists the same modifiers as the Modifiers tab, one submenu per group, and adds one as one undo step.
-- When the desktop app's agent is there, one **Agent** row comes first. Resting the pointer on it (or a click, or the Right arrow) opens **Ask…** and **Add to chat**.
-- A row starts with its icon when one fits, and with an empty square when none does, so the labels line up.
-- Arrow keys, Home and End move between rows. Enter runs one. Esc closes the menu. The Menu key or **Shift+F10** opens it at the pointer, which also works when the right button is set to select.
-- Dragging with the right button still pans.
-- **Alt** takes back what the plain key does. G, R and S change a transform, and Alt+G, Alt+R and Alt+S reset it. H hides the selection, and Alt+H shows everything again. Each is one undo step.
+- The rows are Frame, Rename, Duplicate, **Add Modifier…**, Hide, Parent, the three resets, **Apply…**, **Set origin…** and Delete, each with its key.
+- A row whose opposite fits better is swapped in. A hidden object offers **Show**. An object with a parent offers **Clear parent**.
+- **Add Modifier…** lists the same modifiers as the Modifiers tab, one submenu per group.
+- When the desktop app's agent is there, an **Agent** row comes first with **Ask…** and **Add to chat**.
+- Arrow keys, Home and End move between rows. Enter runs one. Esc closes the menu. The Menu key or **Shift+F10** opens it at the pointer.
+- **Alt** takes back what the plain key does. G, R and S change a transform, and Alt+G, Alt+R and Alt+S reset it. H hides the selection, and Alt+H shows everything again.
 
 ## Help
 
-The last menu of the top bar, **Help**, has four rows, each with an icon.
+The last menu of the top bar, **Help**, has four rows.
 
-- **Keyboard shortcuts** (or **?**) opens a sheet in the middle of the window.
-  - It lists every action that has a key in the keymap you chose, in groups by what you are doing: File, History, Selection, Clipboard and objects, Transform and tools, View, Animation, Mesh editing, Holding an object, Mouse, and Help and settings.
-  - Each row has its key on the right, drawn as a key cap. A keymap preset or a rebound key shows its new label the next time the sheet is filled.
-  - The groups sit in one list that scrolls inside the sheet. The sections on the left (Basics, Mouse, Objects, Transform, View, Mesh, Animation) jump to their groups and mark the one you are reading.
+- **Keyboard shortcuts** (or **?**) opens a sheet listing every action that has a key in your keymap, in groups. Each row shows its key as a key cap.
+  - The sections on the left jump to their groups.
   - The search field at the top (or **/** and **Ctrl+F** inside the sheet) keeps only the rows whose name or key holds what you type.
-  - **Esc** or the close button closes it. The focus goes back to the **Help** button when it was opened from there.
-- **Documentation** opens this guide on GitHub in a new tab that cannot reach back into Studio. A host page that passes `openExternal(url)` to `createStudio` gets the address instead and opens it its own way.
+  - **Esc** or the close button closes it.
+- **Documentation** opens this guide on GitHub in a new tab. A host page that passes `openExternal(url)` to `createStudio` gets the address instead.
 - **Set up Studio** reopens the setup.
 - **Save diagnostics report** downloads the report described under [Diagnostics](#diagnostics).
 
@@ -1277,56 +1273,54 @@ Left click selects. Shift or Ctrl + click adds to or takes from the selection. A
 
 **Settings > Keyboard** lists every shortcut of the chosen preset in the same groups as the Help sheet, one row per action with its key as a button.
 
-1. Click the key (or press Enter on it). The button reads **Press keys** with a dot, and an **Esc** key cap with "cancels" sits beside it.
-2. Press the new combination. A modifier alone waits for the key that goes with it.
-3. **Esc** cancels. **Backspace** or **Delete** clears the binding and leaves the action without a key until you set one.
+1. Click the key, or press Enter on it.
+2. Press the new combination. A modifier alone waits for its key.
+3. **Esc** cancels. **Backspace** or **Delete** clears the binding.
 
-An action with several keys (Delete has X, Delete and Backspace) takes the new key in place of all of them. Reset it to get them back.
+An action with several keys (Delete has X, Delete and Backspace) takes the new key in place of all of them.
 
-The mouse rows sit beside them, under **Mouse view** and **Mouse buttons**. Click the press, then press the mouse button you want, with Shift, Alt, Ctrl or Space held if you like. Its gesture (click or drag) stays. **Esc** cancels. A plain left click (it selects) and a plain right click (it opens the object menu) cannot be given to a click row. The Back and Forward buttons only click. The reset beside a changed row and **Reset shortcuts** cover the mouse rows too. The Help sheet and the viewport follow a change at once.
+The mouse rows sit under **Mouse view** and **Mouse buttons**. Click the press, then press the mouse button you want, with Shift, Alt, Ctrl or Space held if you like. A plain left click and a plain right click cannot be given to a click row. The Back and Forward buttons only click.
 
-- **A clash.** If another action of the same context already has the combination, the row shows a warning, "Used by <action>", with **Swap** and **Cancel**. Nothing is saved until you choose. Swap gives the other action the key this one had, and keeps the other keys that action had.
-- **Keys the browser keeps.** Combinations a page never receives (Ctrl+W, Ctrl+T, Ctrl+N, Ctrl+Tab, Ctrl+1 to 9, Ctrl+Shift+Q, F11, Alt+F4) are refused with a note on the row. Recording goes on so you can press another.
-- **Reset.** A row that differs from its preset has a dot before its name and a reset button that returns just that action. **Reset shortcuts** returns every key of the preset after a confirm. **Keep** has the focus and Esc picks it, and **Reset 3 shortcuts** is the warning button. The **Reset settings** button in the footer returns every setting, key changes of all presets included.
+- **A clash.** If another action of the same context has the combination, the row shows "Used by <action>" with **Swap** and **Cancel**. Nothing is saved until you choose.
+- **Keys the browser keeps.** Ctrl+W, Ctrl+T, Ctrl+N, Ctrl+Tab, Ctrl+1 to 9, Ctrl+Shift+Q, F11 and Alt+F4 are refused with a note on the row.
+- **Reset.** A changed row has a dot before its name and a reset button. **Reset shortcuts** returns every key of the preset after a confirm. The **Reset settings** button in the footer returns every setting.
 - **Find a shortcut.** The field above the list keeps the actions whose name contains what you type.
 
-Studio keeps the changes in the browser with the other Settings as `keyOverrides`, per preset: `{ "crucible": { "tool.select": { "key": "v", "shift": false }, "tool.rotate": null } }`. A value is a binding, a list of bindings, or `null` for no key. When the settings load, Studio drops an unknown preset or action, a malformed or browser-reserved binding, and a set that gives one key to two actions. The preset's own keys stay. Key presses, menu labels, tooltips, the pill at the bottom of the viewport and the Help sheet all read the one keymap, so they follow a change at once.
+Studio keeps the changes in the browser with the other Settings, per preset.
 
 ## Settings
 
-**Edit > Settings** (Ctrl+,) opens Settings. A short list of sections stands on the left, each with an icon, and the rows of the chosen section are beside it. The dialog keeps the height of the tallest section, so it does not jump when you switch. On a narrow window the list shows only the icons.
+**Edit > Settings** (Ctrl+,) opens Settings. A list of sections stands on the left and the rows of the chosen section are beside it.
 
 | Section | Rows |
 | --- | --- |
 | Interface | Theme (System, Light or Dark), Interface size (80, 90, 100, 110 or 125%, in the desktop app), Open in (the workspace Studio opens in), Floating panels, Motion, Chat text (Small, Medium, Large or Larger) |
 | Viewport | Performance tier, Grid, Camera and size readout, Axis widget, Agent cursor, Handle size, Zoom direction |
 | Editing | Move snap step, Rotate snap angle and Units (metres, centimetres, millimetres, feet or inches) |
-| Keyboard | The key preset, Number pad switch, a field to find an action, and every shortcut of the preset as a button that records a new key ([Change a shortcut](#change-a-shortcut)) |
+| Keyboard | The key preset, Number pad switch, a field to find an action, and every shortcut of the preset ([Change a shortcut](#change-a-shortcut)) |
 | Account | Only when the host page offers an account, see below |
 
-Studio keeps the settings in the browser (`localStorage`, key `crucible-studio-preferences`), not in the scene recipe. A scene looks the same for everyone, and each person keeps their own setup. **Reset** brings back the defaults of every row. **Run setup again** opens the first-run setup. An app can pass `preferences` to `createStudio` to start from other values, and `preferenceStorage: null` to keep nothing. It can also call `studio.setPreference(name, value)`.
+Studio keeps the settings in the browser, not in the scene recipe. **Reset** brings back the defaults of every row. **Run setup again** opens the first-run setup. An app can pass `preferences` to `createStudio` to start from other values, and `preferenceStorage: null` to keep nothing. It can also call `studio.setPreference(name, value)`.
 
 | Setting | Key | Values and effect |
 | --- | --- | --- |
-| **Interface size** | `interfaceScale` | The size of the whole interface in percent (80, 90, 100, 110 or 125). The desktop app zooms its page by 0.9 times that share, so 100% (the default) draws Studio a little smaller than the page at its own size. A host offers it with `crucibleShell.setInterfaceZoom(factor)`. A page without that function shows no row |
-| **Chat text** | `chatTextSize` | The size of the Agent chat text: 12, 13.5 (the default), 15 or 17 pixels. Studio sets it as `--studio-chat-font-size` on its root, and the host that draws the chat reads it. The chips and notes of the chat scale with it |
-| **Motion** | `motion` | `'system'` (the default) follows the system's reduced-motion setting. `'reduced'` turns off Studio's own motion whatever the system says: menus, hover fades and the agent pointer's glide take no time, the bake pulse stops, and F frames the selection with a jump. Showing full motion over a system that asks for less is not offered, because the motion rules are `prefers-reduced-motion` media queries |
-| **Zoom direction** | `zoomDirection` | `'normal'` (the default) moves the camera away when the wheel scrolls down. `'inverted'` brings it closer. A trackpad pinch arrives as a wheel with Ctrl held and follows the same choice |
-| **Units** | `lengthUnit` | `'m'` (the default), `'cm'`, `'mm'`, `'ft'` or `'in'`. The size readout, move drag labels, Position fields and metre-based property fields show and accept the chosen unit. The recipe stays in metres. Any length field also accepts a number with a suffix such as `150 cm`, `50 mm`, `2 ft`, `12 in` or `1.5 m` |
-| **Number pad** | `numberPad` | `false` by default, because a browser cannot tell whether a keyboard has a number pad until one of its keys is pressed. While off, the view keys sit on the number row (`1` Front, `3` Right, `7` Top, `5` Perspective or orthographic). Turning it on (in Setup or in **Settings > Keyboard**) moves them to `Numpad 1`, `Numpad 3`, `Numpad 7` and `Numpad 5`, and adds `Numpad .` as a second key for Frame in the Blender preset. Menus, tooltips and the Help sheet update at once. The first time a number pad key is pressed while the setting is off, one notice offers to switch (once per browser, `numberPadNoticeShown`) |
-| **Theme** | | Forces the Studio light or dark whatever the system says. System follows the system. Dialogs and menus follow it too. An app that wants to theme its own frame passes `onThemeChange(theme)` to `createStudio`. It is called with `'light'` or `'dark'` at the start and on each change |
+| **Interface size** | `interfaceScale` | The size of the whole interface in percent (80, 90, 100, 110 or 125). A host offers it with `crucibleShell.setInterfaceZoom(factor)`. A page without that function shows no row |
+| **Chat text** | `chatTextSize` | The Agent chat text: 12, 13.5 (the default), 15 or 17 pixels |
+| **Motion** | `motion` | `'system'` (the default) follows the system's reduced-motion setting. `'reduced'` turns off Studio's own motion. Showing full motion over a system that asks for less is not offered |
+| **Zoom direction** | `zoomDirection` | `'normal'` (the default) moves the camera away when the wheel scrolls down. `'inverted'` brings it closer |
+| **Units** | `lengthUnit` | `'m'` (the default), `'cm'`, `'mm'`, `'ft'` or `'in'`. The recipe stays in metres. Any length field also accepts a suffix such as `150 cm`, `50 mm`, `2 ft`, `12 in` or `1.5 m` |
+| **Number pad** | `numberPad` | `false` by default. While off, the view keys sit on the number row (`1` Front, `3` Right, `7` Top, `5` Perspective or orthographic). Turning it on moves them to `Numpad 1`, `Numpad 3`, `Numpad 7` and `Numpad 5` and adds `Numpad .` as a second Frame key in the Blender preset. The first time a number pad key is pressed while it is off, one notice offers to switch |
+| **Theme** | | Forces the Studio light or dark. System follows the system. An app that themes its own frame passes `onThemeChange(theme)` to `createStudio`, called with `'light'` or `'dark'` at the start and on each change |
 | **Performance** | | The tier sets what the viewport draws with (see below) |
 
-**Performance** tiers:
-
-| Tier | Pixel ratio | Anti-aliasing |
+| Performance tier | Pixel ratio | Anti-aliasing |
 | --- | --- | --- |
 | Light | 0.75 of the screen's ratio, never above 1 | 2x |
 | Balanced | The screen's ratio, up to 1.5 | 2x |
-| Sharp | The screen's ratio, up to 2 (what Studio always drew) | 4x |
-| Automatic | Picks a tier from the graphics card the browser reports and the cores | |
+| Sharp | The screen's ratio, up to 2 | 4x |
+| Automatic | Picks a tier from the graphics card and the cores | |
 
-Automatic sends software renderers and small integrated chips to Light, other integrated chips to Balanced, and dedicated cards and Apple M-series to Sharp. A card the browser hides gets Balanced. A new pixel ratio is set on the live renderer. A new anti-aliasing count makes Studio build a new renderer. The tier changes only the viewport. It is never written into the scene recipe, so renders and exports look the same on every machine. A `pixelRatio` or `samples` passed in `rendererOptions` stays as given.
+Automatic sends software renderers and small integrated chips to Light, other integrated chips to Balanced, and dedicated cards and Apple M-series to Sharp. The tier changes only the viewport. Renders and exports look the same on every machine.
 
 ### Account
 
@@ -1335,32 +1329,26 @@ When the host page provides `globalThis.crucibleShell.account`, Settings gets an
 ```js
 globalThis.crucibleShell = {
   account: {
-    // Who is signed in. A promise of a boolean, or a plain boolean from an older host. A rejection counts as signed out.
-    async isSignedIn() { return true; },
-    // Optional. The person and the credit, read only while isSignedIn() says true; every field may be missing, text is shown as plain text.
+    async isSignedIn() { return true; },   // a boolean or a promise of one. A rejection counts as signed out.
+    // Optional. Read only while isSignedIn() says true. Every field may be missing.
     async get() {
       return { name: 'Sample Person', email: 'sample.person@example.com', remainingText: '1,240 credits left', planText: 'Studio plan' };
     },
-    async signIn() {},        // resolves when the sign-in is done; rejecting shows its message under the status
-    async signOut() {},       // resolves when done; Sign out is shown only when this exists
+    async signIn() {},        // rejecting shows its message under the status
+    async signOut() {},       // Sign out is shown only when this exists
     buyCredits() {},          // optional: "Buy more" is shown only when this exists
-    // Resolves with { opened: boolean, reason?: string }; "Manage billing" is shown only when this exists.
-    async manageBilling() { return { opened: true }; },
+    async manageBilling() { return { opened: true }; },   // { opened: boolean, reason?: string }. Optional
   },
 };
 // When the account changes, tell Studio and it reads get() again:
 document.dispatchEvent(new Event('crucible-shell:account-changed'));
 ```
 
-Studio always reads `await Promise.resolve(account.isSignedIn())`. It shows no account rows (no Sign in, Sign out or Manage billing) until that settles, so a slow host never flashes the wrong buttons.
-
-- An answer that arrives after a newer one, or after Settings was closed, is dropped. Opening Settings reads again.
-- After `signOut()` resolves, Studio reads `isSignedIn()` again and redraws.
 - **Sign in** shows when signed out and `signIn` exists. **Sign out**, **Buy more** and **Manage billing** show when signed in and the host has each function.
-- `manageBilling()` resolving with `opened: false` shows its `reason` in the error row of the section. The reason is plain text, up to 200 characters, or "Billing could not be opened." when there is none. A rejection shows its message the same way. A result with no `opened` field shows nothing.
-- The older form still works. An account with `get()` that returns `signedIn` along with the fields (and no `isSignedIn`) is read as before. When both exist, `isSignedIn()` decides the state and `get()` only adds the fields.
-
-Signed out, the section shows a lock mark, "Signed out" and one **Sign in** button. While `signIn()` runs the button reads "Waiting" and is disabled. Signed in, it shows a check mark and the person in a round avatar with an initial (no remote images). It then shows `remainingText` as "Left to use" and `planText` as "Plan" when given, and the buttons. A host that has only the older `crucibleShell.builtInAgent` (`isSignedIn()`, `signIn()`) gets the section with the state and Sign in. With neither, there is no Account section.
+- `manageBilling()` resolving with `opened: false` shows its `reason` (plain text, up to 200 characters) in the error row. A rejection shows its message the same way.
+- An account whose `get()` returns `signedIn` and has no `isSignedIn` still works. When both exist, `isSignedIn()` decides.
+- Signed in, the section shows the person with `remainingText` as "Left to use" and `planText` as "Plan" when given.
+- A host that has only the older `crucibleShell.builtInAgent` (`isSignedIn()`, `signIn()`) gets the section with the state and Sign in. With neither, there is no Account section.
 
 ## Trying a change
 
@@ -1377,52 +1365,45 @@ An agent edit lands as one step named after the agent.
 
 ## Agent chat
 
-When the host page provides `globalThis.crucibleShell.agentChat`, Studio shows an **Agent** card in the right column and fills it from that object. Studio holds no key, ships no model client and makes no network call. It sends what you type to the host and shows what the host reports. Without the object there is no card, no View > Agent row and no key row on the shortcut sheet.
+When the host page provides `globalThis.crucibleShell.agentChat`, Studio shows an **Agent** card in the right column and fills it from that object. Studio holds no key, ships no model client and makes no network call. It sends what you type to the host and shows what the host reports.
 
 ```js
 globalThis.crucibleShell = {
   agentChat: {
-    // Required. Resolves when the run ends; rejecting shows the message in the list as a failed outcome.
-    async send(text) {},
-    stop() {},                  // Required. Called by the Stop button; end the run with a 'stopped' event.
-    // Required. Call listener(event) for each event; return the function that stops it. Studio passes a second argument,
-    // { events: ['status', 'usage'], noticeKinds: ['quota-warning'] }: the newer event types and notice kinds it can show. A host
-    // that sends those only to a Studio that asks for them reads it; a host that ignores it still works.
+    async send(text) {},        // Required. Resolves when the run ends. Rejecting shows the message as a failed outcome.
+    stop() {},                  // Required. Called by Stop. End the run with a 'stopped' event.
+    // Required. Call listener(event) for each event and return the function that stops it. Studio passes
+    // { events: ['status', 'usage'], noticeKinds: ['quota-warning'] }, the newer types it can show.
     subscribe(listener, options) {
       return () => {};
     },
-    retry() {},                 // Optional. Called by the free "Try again" button; same promise rules as send. Without it the button sends the last text again.
-    selectModel(modelId) {},    // Optional. Called when the person picks a model from the status row picker (paired with status.models).
+    retry() {},                 // Optional. Called by the free "Try again" button. Without it the button sends the last text again.
+    selectModel(modelId) {},    // Optional. Called when the person picks a model from the status row.
   },
 };
 ```
 
-The listener takes plain JSON events, checked at this boundary. A bad one shows as an error notice that says what was wrong, and the rest carry on. An event type or a notice kind this Studio does not know is skipped without a notice. So a newer host can send more than an older Studio shows.
+A host whose `agentChat` lacks `send`, `stop` or `subscribe` gets no card, and the console says which. The listener takes plain JSON events. A bad one shows as an error notice, and an unknown type or notice kind is skipped.
 
 | Event | Shows |
 | --- | --- |
-| `{ type: 'text', text }` | A piece of the reply, appended to the reply being written (up to 20,000 characters per reply, 20,000 per piece). |
-| `{ type: 'step', label, nodeId? }` | A one-line row such as "Moved the lamp" (up to 120 characters). With `nodeId` the agent pointer walks to that object, and clicking or activating the step row walks it back there. |
-| `{ type: 'done', retryFree?: boolean }`, `{ type: 'stopped' }` | An outcome row with its own mark: a check for done, a square for stopped. The run ends. When `retryFree` is exactly `true` on a `done` the row also has the **Try again** button described under `error`; a `stopped` never has one. |
-| `{ type: 'error', message, retryFree?: boolean }` | An outcome row with the error mark. The run ends. When `retryFree` is exactly `true` the row also has a **Try again** button with the quiet word "Free" beside it. Pressing it calls `agentChat.retry()` when the host has it, otherwise `agentChat.send(<the last text the person sent>)`, and the button goes away; it also goes away when a new run starts. Without `retryFree` the row is as before. |
-| `{ type: 'notice', kind, message, actionLabel?, action? }` | `kind` is `signedOut`, `quota-warning` (the credit is running low, with the warning triangle), `quota` (the credit is gone, with an empty ring) or `error`; any other kind shows as an error notice that says it was not known. The notice sits in its own area of the card under the list, never as a row of the conversation, with a mark per kind. With `actionLabel` and an `action` function it carries that button; pressing it clears the notice and calls `action()`. A notice of the same kind replaces the one before, and sending a new message clears them all. |
-| `{ type: 'status', model?, provider?, modelId?, models?, effort?, mode? }` | The quiet row under the field and optional host model picker (see below). |
-| `{ type: 'usage', used, limit, unit?, resetsAt? }` | The ring beside the field (see below). |
+| `{ type: 'text', text }` | A piece of the reply, appended to the reply being written (up to 20,000 characters) |
+| `{ type: 'step', label, nodeId? }` | A one-line row such as "Moved the lamp" (up to 120 characters). With `nodeId` the agent pointer walks to that object |
+| `{ type: 'done', retryFree?: boolean }`, `{ type: 'stopped' }` | An outcome row and the run ends. With `retryFree: true` a `done` row also has **Try again** |
+| `{ type: 'error', message, retryFree?: boolean }` | An error outcome row and the run ends. With `retryFree: true` it has a **Try again** button marked "Free". It calls `agentChat.retry()`, or `agentChat.send` with the last text |
+| `{ type: 'notice', kind, message, actionLabel?, action? }` | A notice under the list. `kind` is `signedOut`, `quota-warning`, `quota` or `error`. With `actionLabel` and an `action` function it carries a button that clears the notice and calls `action()`. A new notice of the same kind replaces the old one |
+| `{ type: 'status', model?, provider?, modelId?, models?, effort?, mode? }` | The quiet row under the field and the optional model picker |
+| `{ type: 'usage', used, limit, unit?, resetsAt? }` | The ring beside the field |
 
 ### Status and usage
 
-`status` and `usage` events feed the quiet row under the field and the ring beside it.
+- `model`, `provider`, `effort` and `mode` are short strings (up to 40 characters). A missing or invalid one is left out.
+- `modelId` (up to 120 characters) and `models` (up to 16 entries of `{ id, label?, provider?, free? }`) turn the model slot into a picker when `agentChat.selectModel(modelId)` is also offered. The picker is off while a run is active.
+- The newest `status` replaces the one before as a whole. An empty `{ type: 'status' }` clears the row.
+- `usage` needs finite `used` and `limit` with `limit` above zero. `unit` is up to 20 characters (`credits` when missing). `resetsAt` is an ISO date string or milliseconds. An invalid `usage` is ignored.
+- Neither event clears on its own.
 
-- `model`, `provider`, `effort` and `mode` are short strings (trimmed, up to 40 characters). A missing or invalid one is left out and never made up. The event is not an error.
-- Optional `modelId` (up to 120 characters) and `models` (up to 16 entries of `{ id, label?, provider?, free? }`, skipping malformed or duplicate IDs) turn the model slot into a button when `agentChat.selectModel(modelId)` is also offered. The button opens a listbox popover above or below the row. Arrow keys, Home and End, Escape and outside clicks work. The picker disables itself while a run is active. Without `models` or `selectModel`, the model item stays plain text.
-- The newest `status` replaces the one before as a whole, so a host sends every value it still wants shown. An empty `{ type: 'status' }` clears the row.
-- `usage` is valid only when `used` and `limit` are finite numbers and `limit` is above zero. `used` is held between 0 and `limit`, and the credits left are `limit - used`. `unit` is up to 20 characters (`credits` when missing). `resetsAt` is an ISO date string or a time in milliseconds, ignored when it does not parse.
-- The newest valid `usage` replaces the one before. An invalid one is ignored and the ring stays as it was.
-- Neither event clears on its own. A run ending or a new message leaves them as they were.
-
-The input bar is the field, a ring and Send or Stop in one line, with one quiet row under it. The row lists only what the host reported, in the order model, provider, effort, mode, each led by a small icon and with no labels.
-
-The ring sits between the field and Send and shows what is left as the filled part of a circle. It has four levels by the share used:
+The ring sits between the field and Send and shows what is left as the filled part of a circle:
 
 | Level | Used | Look |
 | --- | --- | --- |
@@ -1431,16 +1412,15 @@ The ring sits between the field and Send and shows what is left as the filled pa
 | Low | 80% up to under 100% | Warning colour with a short arc |
 | Empty | 100% | Empty track with a dot in the middle |
 
-Colour never carries the level alone. The ring is a button. Hovering or focusing it shows a small popover such as "12 of 50 credits left", with "Resets 1 Dec" under it when `resetsAt` is given. Esc closes it, and the button's accessible name says the same words. The popover, the percentage, the action button of a quota notice and the "Left to use" row of Settings > Account carry a small coin (`creditToken`, also the file `src/credit-token.svg` for other projects). The words stay beside it. The ring takes its size and stroke from `--studio-agent-ring-size` and `--studio-agent-ring-stroke` on the card. Without `status` and `usage` events there is no row and no ring. Signing out is not part of the chat. Settings > Account shows **Sign out** when the host's `crucibleShell.account` offers `signOut`.
+The ring is a button. Hovering or focusing it shows a popover such as "12 of 50 credits left", with "Resets 1 Dec" when `resetsAt` is given. Esc closes it. Signing out is not part of the chat. Settings > Account shows **Sign out** when the host offers `signOut`.
 
 ### Replies
 
-- A second outcome event with no other message between it and the first replaces that row. So a host that reports twice still shows one.
+- A second outcome event with no other message between replaces the first row.
 - Text is shown as text, never as markup.
 - The list keeps the 200 newest messages, and a message is at most 4,000 characters.
 - The list sticks to the bottom while a reply streams, unless you scrolled up.
 - Enter sends and Shift+Enter makes a new line.
-- A host whose `agentChat` lacks one of the three required functions gets no card, and the console says which.
 
 ## Pointing the agent at the selection
 
