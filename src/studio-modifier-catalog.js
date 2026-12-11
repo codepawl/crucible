@@ -37,6 +37,7 @@ export const MODIFIER_TARGET_PRIMITIVES = Object.freeze({
 });
 
 const AXIS_CHOICES = choicesOf(['x', 'y', 'z'], axis => axis.toUpperCase());
+const MIRROR_PLANE_CHOICES = choicesOf(['x', 'y', 'z', 'xy', 'xz', 'yz', 'xyz'], planes => planes.toUpperCase().split('').join(' + '));
 const FALLOFF_CHOICES = choicesOf(['smooth', 'linear', 'constant']);
 const DISPLACE_DIRECTION_CHOICES = Object.freeze([{ value: 'normal', label: 'Normal' }, ...AXIS_CHOICES]);
 const BUILD_ORDER_CHOICES = choicesOf(['index', 'random', 'axis'], order => ({ index: 'Face order', random: 'Random', axis: 'Along an axis' })[order]);
@@ -187,7 +188,24 @@ const ENTRIES = {
     icon: 'duplicate',
     group: 'generate',
     template: { op: 'mirror', axis: 'x', merge: 0.001 },
-    fields: [choice('axis', 'Axis', AXIS_CHOICES, 'x'), number('merge', 'Merge distance', 0, MODIFIER_LIMITS.distance, 0.001, 0.001)],
+    fields: [
+      {
+        ...choice('axis', 'Mirror over', MIRROR_PLANE_CHOICES, 'x'),
+        get: node => node.axes?.join('') ?? node.axis ?? 'x',
+        set: (node, value) => {
+          const { axis: unusedAxis, axes: unusedAxes, ...rest } = node;
+          return value.length === 1 ? { ...rest, axis: value } : { ...rest, axes: value.split('') };
+        },
+      },
+      number('merge', 'Merge distance', 0, MODIFIER_LIMITS.distance, 0.001, 0.001),
+      toggle('bisect', 'Cut at the plane', false),
+      whenProp(toggle('flip', 'Keep negative side', false), 'bisect', true, false),
+    ],
+    tidy: node => {
+      if (node.bisect) return node;
+      const { bisect: unusedBisect, flip: unusedFlip, ...rest } = node;
+      return rest;
+    },
   },
   array: {
     title: 'Array',
@@ -613,7 +631,7 @@ const ENTRIES = {
     icon: 'modifierEdgeSplit',
     group: 'normals',
     template: { op: 'edge_split', angle: 30 },
-    fields: [angle('angle', 'Angle', 30)],
+    fields: [angle('angle', 'Angle', 30), toggle('sharp', 'Marked edges too', false)],
   },
   normal_edit: {
     title: 'Normal edit',

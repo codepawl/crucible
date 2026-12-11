@@ -193,3 +193,21 @@ test('edge_split with sharp and no marks leaves the mesh alone, and the boundary
   assert.throws(() => normalizeMeshStack([{ op: 'edge_split', sharp: 1 }]), /sharp: got 1; expected true or false/);
   assert.throws(() => normalizeMeshStack([{ op: 'edge_split', sharp: true, angle: 200 }]), /angle/);
 });
+
+test('the Studio Modifiers panel offers the planes, the cut and the marked edges', async () => {
+  const { MODIFIERS, modifierFieldValue, withModifierField } = await import('../src/studio-modifier-catalog.js');
+  const planes = MODIFIERS.mirror.fields.find(field => field.key === 'axis');
+  assert.equal(modifierFieldValue({ op: 'mirror', axis: 'z' }, planes), 'z');
+  const both = withModifierField({ op: 'mirror', axis: 'z' }, 'mirror', planes, 'xz');
+  assert.deepEqual(both, { op: 'mirror', axes: ['x', 'z'] });
+  assert.equal(modifierFieldValue(both, planes), 'xz');
+  assert.deepEqual(withModifierField(both, 'mirror', planes, 'y'), { op: 'mirror', axis: 'y' });
+  const bisect = MODIFIERS.mirror.fields.find(field => field.key === 'bisect');
+  const cut = withModifierField(both, 'mirror', bisect, true);
+  assert.equal(cut.bisect, true);
+  assert.equal(MODIFIERS.mirror.fields.find(field => field.key === 'flip').visible(cut), true);
+  assert.deepEqual(withModifierField({ ...cut, flip: true }, 'mirror', bisect, false), both, 'turning the cut off drops flip with it');
+  normalizeMeshStack([cut]);
+  const marked = MODIFIERS.edge_split.fields.find(field => field.key === 'sharp');
+  assert.deepEqual(withModifierField({ op: 'edge_split', angle: 30 }, 'edge_split', marked, true), { op: 'edge_split', angle: 30, sharp: true });
+});
