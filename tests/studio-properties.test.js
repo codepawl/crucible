@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createAgentScene } from '../src/agent-scene.js';
 import { createStudioController } from '../src/studio.js';
+import { createPropertyPanel } from '../src/studio-property-panel.js';
+import { STUDIO_ICON_PATHS } from '../src/studio-icons.js';
+import { installStudioDom } from './support/studio-dom.mjs';
 import { cameraFieldOfView } from '../src/camera.js';
 import { parseRadianceHdr } from '../src/hdri.js';
 import { registerCatalogEnvironment } from '../src/look-catalog.js';
@@ -652,4 +655,87 @@ test('a typed focal length gives the same field of view in the output frame and 
   const fovRow = propertyFieldsFor('camera').find(field => field.id === 'fov');
   assert.equal(fovRow.read(camera, context), Math.round(cameraFieldOfView(camera, 1920 / 1080)));
   assert.equal(fovRow.read(camera, { aspect: 0 }), fovRow.read(camera, context));
+});
+
+function makeDomElement(documentReference, tag, options = {}, ...children) {
+  const element = documentReference.createElement(tag);
+  if (options.className) element.className = options.className;
+  if (options.type) element.type = options.type;
+  if (options.value !== undefined) element.value = options.value;
+  if (options.min !== undefined) element.min = options.min;
+  if (options.max !== undefined) element.max = options.max;
+  if (options.step !== undefined) element.step = options.step;
+  if (options.placeholder !== undefined) element.placeholder = options.placeholder;
+  if (options.textContent !== undefined) element.textContent = options.textContent;
+  if (options.title !== undefined) element.title = options.title;
+  if (options.hidden !== undefined) element.hidden = options.hidden;
+  if (options.dataset) Object.assign(element.dataset, options.dataset);
+  for (const [key, value] of Object.entries(options.attributes ?? {})) {
+    element.setAttribute(key, value);
+  }
+  element.append(...children);
+  return element;
+}
+
+function makeDomIcon(documentReference, name) {
+  const icon = documentReference.createElement('svg');
+  icon.dataset.icon = name;
+  icon.dataset.path = STUDIO_ICON_PATHS[name] ?? '';
+  return icon;
+}
+
+function makeDomVectorRow(documentReference) {
+  const container = makeDomElement(documentReference, 'div', { className: 'crucible-studio-field' });
+  return { container, inputs: [], setValues() {}, setMixed() {}, setDisabled() {} };
+}
+
+function makeDomSunPad(documentReference) {
+  return { element: makeDomElement(documentReference, 'div', { className: 'crucible-studio-sunpad' }), setAngles() {}, setDisabled() {} };
+}
+
+function shownNumber(panel, label) {
+  const input = panel.element.descendants().find(element => element.getAttribute?.('aria-label') === label);
+  assert.ok(input, `The camera panel shows a "${label}" control`);
+  return Number(input.value);
+}
+
+test('the camera panel reads its lens from the scene output, not from the window (#4018)', testContext => {
+  const dom = installStudioDom();
+  testContext.after(() => dom.uninstall());
+  const recipe = makeRecipe();
+  recipe.camera = { eye: [0, 2, 10], target: [0, 0, 0], fov: 50 };
+  const controller = createStudioController({ scene: createAgentScene(recipe), viewportWidth: 400, viewportHeight: 900 });
+  const panel = createPropertyPanel({
+    documentReference: dom.document,
+    controller,
+    announce: () => {},
+    builders: { createElement: makeDomElement, createIcon: makeDomIcon, createVectorRow: makeDomVectorRow, createSunPad: makeDomSunPad },
+    resolveKey: () => 'camera',
+    groups: { isOpen: (key, fallback) => fallback, setOpen: () => {} },
+  });
+  const focalRow = propertyFieldsFor('camera').find(field => field.id === 'focalLength');
+  const fovRow = propertyFieldsFor('camera').find(field => field.id === 'fov');
+  const source = controller.describeSceneObject('camera').source;
+  const expectedFor = aspect => ({
+    focalLength: Number(formatPropertyNumber(propertyDisplayValue(focalRow, focalRow.read(source, { aspect })))),
+    fov: fovRow.read(source, { aspect }),
+  });
+  const wideFrame = expectedFor(1920 / 1080);
+  const portraitWindow = expectedFor(400 / 900);
+  assert.notEqual(wideFrame.focalLength, portraitWindow.focalLength, 'the two shapes give different lenses, so this test can tell them apart');
+
+  panel.sync();
+  assert.equal(shownNumber(panel, 'Focal length mm'), wideFrame.focalLength);
+  assert.equal(shownNumber(panel, 'Field of view'), wideFrame.fov);
+
+  controller.setViewportSize(1600, 300);
+  panel.sync();
+  assert.equal(shownNumber(panel, 'Focal length mm'), wideFrame.focalLength, 'resizing the window leaves the lens alone');
+  assert.equal(shownNumber(panel, 'Field of view'), wideFrame.fov);
+
+  controller.updateSceneOutput({ width: 1000, height: 1000 });
+  panel.sync();
+  const squareFrame = expectedFor(1);
+  assert.equal(shownNumber(panel, 'Focal length mm'), squareFrame.focalLength, 'a square output frame changes the lens');
+  assert.notEqual(squareFrame.focalLength, wideFrame.focalLength);
 });
