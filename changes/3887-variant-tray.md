@@ -1,0 +1,1 @@
+- Studio shows the variants an agent forked with `branch` as a tray of small labelled pictures that you can look at, keep as one undo step or hide, fed by a `<scene>.branches.json` file that `crucible agent` writes next to the scene (#3887).

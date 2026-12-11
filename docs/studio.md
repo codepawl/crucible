@@ -87,6 +87,17 @@ Shift no longer does anything during a drag: it used to snap to a step, which is
 
 One drag is one undo step, and undo leaves the viewport camera where you put it. Undo and redo of an edit, of adding or duplicating an object, and of deleting one change the scene already built instead of building it again, so a large scene stays responsive. That holds for putting a deleted object back into the middle of the list and for undoing a lens change too.
 
+## Variants
+
+When an agent tries several versions of your scene, Studio shows them as a row of small labelled pictures at the bottom left of the viewport. With no variants the row is not there.
+
+- Click a picture to look at that variant over the viewport. Your scene, its history and the undo stack stay as they are. Click it again or press Escape to go back.
+- Keep takes the variant as your scene in one undo step, and Undo brings the old scene back. Keeping one drops the others.
+- Discard hides a variant on this page only. The agent still holds it, so it comes back if the agent changes it.
+- Keep is off for a variant made from an older version of the scene.
+
+The agent lists variants through a `<scene file>.branches.json` file that `crucible agent` writes next to the scene (at most 8, removed when none are left). The desktop host reads it with the scene and hands the list to the page by dispatching `crucible-studio-variants` on the Studio root with `detail.variants` (`{ name, recipe, stale }` each). A page without such a host never receives variants, so it never shows the tray.
+
 ## Measure
 
 The ruler button on the left rail turns on Measure. Pick what to measure from the box at the foot of the viewport, then click in the viewport; the line and its value stay over the scene, follow the camera and never become part of it. Nothing you measure is saved, undone, rendered or exported.
