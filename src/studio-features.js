@@ -1,6 +1,7 @@
 // Studio panels and menu modules register themselves on import. Keep this list sorted alphabetically, one import per line,
 // so parallel pull requests adding Studio panels or menu entries land on separate lines.
 import './studio-animation-pro-tab.js';
+import './studio-asset-browser-tab.js';
 import './studio-export.js';
 import './studio-face-rule-tab.js';
 import './studio-grease-pencil-tab.js';

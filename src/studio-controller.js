@@ -858,6 +858,7 @@ export function createStudioController({
   // moves that selection instead of the node. The session gets begin() (it may refuse by throwing), move(worldDelta), finish(changed)
   // and cancel(); the plane, axis, snap and reach limits of a move are the ones a node move uses.
   let elementSession = null;
+  const pivotHook = { source: null };
 
   function setElementSession(session) {
     elementSession = session;
@@ -873,11 +874,8 @@ export function createStudioController({
       return null;
     }
     const node = currentScene.exportRecipe().nodes.find(candidate => candidate.id === selectedNodeId);
-    if (node?.pivot) {
-      const worldPivot = vec3.transformMat4(vec3.create(), node.pivot, matrix);
-      return [worldPivot[0], worldPivot[1], worldPivot[2]];
-    }
-    return [matrix[12], matrix[13], matrix[14]];
+    const origin = node?.pivot ? vec3.transformMat4(vec3.create(), node.pivot, matrix) : matrix.slice(12, 15);
+    return pivotHook.source?.worldPivot() ?? [origin[0], origin[1], origin[2]];
   }
 
   function worldLengthPerPixel(pivot) {
@@ -1590,6 +1588,7 @@ export function createStudioController({
             descendantIdsOf,
             selectionRootsIn,
             worldBasisOf,
+            pivotSource: pivotHook.source,
           }),
       activeCarried: !elementSession && !selectionRootsIn(recipe.nodes).includes(node.id),
       selectionIds,
@@ -3104,6 +3103,7 @@ export function createStudioController({
     projectWorldPoint,
     worldPointProjector,
     setElementSession,
+    pivotHook,
     screenRay,
     pickAt,
     surfaceHitsAt,

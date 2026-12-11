@@ -84,6 +84,10 @@ export function loadInstanceAttributes() {
 export function loadStrandDynamics() {
   return import('./hair-dynamics.js');
 }
+/** Loads growChildStrands, followGuideStrands, bakeStrandGroom and readBakedFrame (child strands that follow simulated guides, baked to frames) on first use. */
+export function loadStrandChildren() {
+  return import('./strand-children.js');
+}
 /** Loads the snap search (`buildSnapIndex`, `snapPoint`, `snapRay`) and the pivot helpers (`pivotForSelection`, `transformAboutPivot`) on first use. */
 export function loadSnapTargets() {
   return import('./snap-targets.js');
