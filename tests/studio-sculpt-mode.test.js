@@ -86,8 +86,8 @@ function mountEditStudio(testContext, base = { type: 'box', bevel: 0, subdivisio
 
 test('Interactive Sculpt Mode: enters on mesh or primitive, validates settings, draws cursor ring, and commits one undoable stroke', testContext => {
   const { controller, sculptMode, previews } = mountSculptController();
-  assert.equal(SCULPT_BRUSHES.length, 25);
-  assert.deepEqual(SCULPT_BRUSH_GROUPS.map(group => group.label), ['Form', 'Detail', 'Deform', 'Mask & Refine']);
+  assert.equal(SCULPT_BRUSHES.length, 28);
+  assert.deepEqual(SCULPT_BRUSH_GROUPS.map(group => group.label), ['Form', 'Detail', 'Deform', 'Mask & Refine', 'Paint']);
   assert.throws(() => sculptMode.setBrush('unknown'), RangeError);
   assert.throws(() => sculptMode.toggleSymmetry('w'), RangeError);
 
@@ -380,8 +380,8 @@ test('Sculpt Mode Mask actions, Face Sets, Multires, Dyntopo, and AI Sculpt Assi
   const bar = createSculptBar({ documentReference: dom.document, sculptMode, onUpdate: () => { updates += 1; } });
   bar.sync();
 
-  // All 4 brush groups and 25 chips are mounted.
-  assert.equal(SCULPT_BRUSH_GROUPS.reduce((sum, group) => sum + group.brushes.length, 0), 25);
+  // All 5 brush groups and 28 chips are mounted.
+  assert.equal(SCULPT_BRUSH_GROUPS.reduce((sum, group) => sum + group.brushes.length, 0), 28);
   for (const brushName of SCULPT_BRUSHES) {
     assert.ok(byDataset(bar.element, 'sculptBrush', brushName), `missing chip for ${brushName}`);
   }
