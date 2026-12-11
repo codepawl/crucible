@@ -4,7 +4,7 @@ import { mirrorBoneName } from './mirror-names.js';
 import {
   boundedList, describeValue, groupColumns, readBoundedNumber, readGroups, requireMesh, requireOptions, toolError,
 } from './weight-shared.js';
-import { finishWithNormalize, prepareAutoNormalize } from './weight-normalize.js';
+import { finishWithNormalize, prepareAutoNormalize, withoutLocked } from './weight-normalize.js';
 
 const MAX_TOLERANCE_SHARE = 0.1;
 
@@ -81,7 +81,7 @@ function groupClosure(names) {
 export function mirrorWeights(mesh, options = {}) {
   const tool = 'mirrorWeights';
   requireMesh(tool, mesh);
-  requireOptions(tool, options, ['axis', 'direction', 'at', 'tolerance', 'groups', 'autoNormalize']);
+  requireOptions(tool, options, ['axis', 'direction', 'at', 'tolerance', 'groups', 'lockedGroups', 'autoNormalize']);
   const axisName = options.axis ?? 'x';
   if (!(axisName in AXES)) throw toolError(tool, `axis must be one of ${Object.keys(AXES).join(', ')}; got ${describeValue(options.axis)}.`);
   const direction = options.direction ?? '+to-';
@@ -98,7 +98,8 @@ export function mirrorWeights(mesh, options = {}) {
   if (names.length > MAX_VERTEX_GROUPS || new Set([...vertexGroupNames(mesh), ...names]).size > MAX_VERTEX_GROUPS) {
     throw toolError(tool, `mirroring would need more than ${MAX_VERTEX_GROUPS} vertex groups once the missing partner groups are added. Pass fewer groups.`);
   }
-  const auto = prepareAutoNormalize(tool, mesh, options.autoNormalize, names);
+  const lock = withoutLocked(tool, mesh, options.lockedGroups, names);
+  const auto = prepareAutoNormalize(tool, mesh, options.autoNormalize, lock.names);
   const axis = AXES[axisName];
   const sign = direction === '+to-' ? 1 : -1;
   const existing = new Set(vertexGroupNames(mesh));
@@ -120,6 +121,7 @@ export function mirrorWeights(mesh, options = {}) {
     }
     if (isSource) continue;
     for (const name of names) {
+      if (lock.locked.includes(name)) continue;
       const counterpart = mirrorBoneName(name);
       if (onPlane) {
         if (counterpart) columns.get(name)[vertex] = (source(name)[vertex] + source(counterpart)[vertex]) / 2;
@@ -130,7 +132,7 @@ export function mirrorWeights(mesh, options = {}) {
   }
   const baseline = new Map(names.map(name => [name, source(name)]));
   const extra = { unpaired: boundedList(unpaired), direction, axis: axisName };
-  return finishWithNormalize(tool, mesh, baseline, columns, extra, changedVertices(mesh, baseline, columns), auto);
+  return finishWithNormalize(tool, mesh, baseline, columns, extra, changedVertices(mesh, baseline, columns), auto, lock.locked);
 }
 
 function changedVertices(mesh, baseline, columns) {
