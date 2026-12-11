@@ -7,6 +7,7 @@ import { gatherRenderPositions } from './mesh-render.js';
 import { wholeGeometryOfParts } from './mesh-material-slots.js';
 import { MAX_SCULPT_STROKES, MAX_SCULPT_VISITS, SCULPT_FALLOFF_TYPES } from './mesh-operations.js';
 import { sculptMesh } from './mesh-sculpt.js';
+import { createRadialControl, createRadialState, sanitizeRadialSettings } from './studio-sculpt-radial.js';
 import { MAX_LOG_ENTRIES, roundAmount } from './studio-mesh-tool.js';
 import { previewNormalsOf } from './studio-modifier-cage.js';
 import { CONVERTIBLE_PRIMITIVES, planOwnMesh } from './studio-own-mesh.js';
@@ -201,6 +202,7 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
   let activeFaceSet = 1;
   let hiddenMask = null;
   const symmetry = new Set();
+  const radialState = createRadialState();
   const strokeOptions = createStrokeOptions();
   let cursor = null;
   let activeStroke = null;
@@ -346,6 +348,7 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
       stabilisePercent: strokeOptions.stabilisePercent,
       autoMaskConnected: strokeOptions.autoMaskConnected,
       autoMaskFaceSet: strokeOptions.autoMaskFaceSet,
+      ...radialState.settings(),
     };
   }
 
@@ -357,6 +360,7 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
     strokeOptions.setStabilise(settings.stabilisePercent);
     strokeOptions.setAutoMaskConnected(settings.autoMaskConnected);
     strokeOptions.setAutoMaskFaceSet(settings.autoMaskFaceSet);
+    radialState.apply(settings);
     return brushSettings();
   }
 
@@ -373,6 +377,7 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
       stabilisePercent: clampNumber(Math.round(settings.stabilisePercent), 0, MAX_STABILISE_PERCENT),
       autoMaskConnected: Boolean(settings.autoMaskConnected),
       autoMaskFaceSet: Boolean(settings.autoMaskFaceSet),
+      ...sanitizeRadialSettings(settings),
     };
   }
 
@@ -761,6 +766,7 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
       select: activeStroke.selectRule,
       strokes: [dab],
       symmetry: symmetryAxes,
+      radial: radialState.radial,
     });
     activeStroke.workingMesh = result.mesh;
     activeStroke.strokes.push(dab);
@@ -900,6 +906,7 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
         select: activeStroke.selectRule,
         strokes: [dab],
         symmetry: [...symmetry],
+        radial: radialState.radial,
       });
       activeStroke.workingMesh = result.mesh;
       activeStroke.strokes = [dab];
@@ -953,8 +960,11 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
     const edit = { op: 'sculpt', strokes: commitStrokes };
     if (strokeToCommit.selectRule) edit.select = strokeToCommit.selectRule;
     if (symmetryAxes.length > 0) edit.symmetry = symmetryAxes;
+    if (radialState.radial) edit.radial = radialState.radial;
     const edits = [];
-    if (dyntopoEnabled && state.editCount + 1 < MAX_LOG_ENTRIES) {
+    const radialNotice = radialState.dyntopoNotice(dyntopoEnabled);
+    if (radialNotice) announce(radialNotice);
+    if (dyntopoEnabled && !radialState.radial && state.editCount + 1 < MAX_LOG_ENTRIES) {
       const edges = dyntopoRefineEdges(state.mesh, commitStrokes, symmetryAxes, dyntopoDetail);
       if (edges.length > 0) edits.push({ op: 'subdivide_edges', edges: { edges }, cuts: 1 });
     }
@@ -1053,6 +1063,7 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
     get activeFaceSet() { return activeFaceSet; },
     get hiddenCount() { return hiddenMask ? hiddenMask.reduce((sum, flag) => sum + flag, 0) : 0; },
     get symmetry() { return [...symmetry]; },
+    radial: radialState,
   });
 }
 
@@ -1284,6 +1295,7 @@ export function createSculptBar({ documentReference, sculptMode, onLeave = () =>
   sculptMode.setRedrawWake(onUpdate);
   const gestureControls = createSculptGestureControls({ documentReference, gestures: sculptMode.gestures, onUpdate });
   const assistRow = createSculptAssistSection({ documentReference, sculptMode, onUpdate });
+  const radialControl = createRadialControl({ documentReference, radialState: sculptMode.radial, onUpdate });
   const strokePanel = createStrokePanel({ documentReference, sculptMode, onUpdate, storage: presetStorage });
 
   const element = createDomElement(
@@ -1302,6 +1314,7 @@ export function createSculptBar({ documentReference, sculptMode, onLeave = () =>
       createDomElement(documentReference, 'label', { className: 'crucible-studio-sculpt-field' }, createDomElement(documentReference, 'span', { textContent: 'Strength' }), strengthInput),
       createDomElement(documentReference, 'label', { className: 'crucible-studio-sculpt-field' }, createDomElement(documentReference, 'span', { textContent: 'Falloff' }), falloffSelect),
       createDomElement(documentReference, 'div', { className: 'crucible-studio-sculpt-group' }, createDomElement(documentReference, 'span', { className: 'crucible-studio-sculpt-label', textContent: 'Sym' }), ...symmetryButtons),
+      radialControl.element,
       strokePanel.trigger,
       doneButton,
     ),
@@ -1345,6 +1358,7 @@ export function createSculptBar({ documentReference, sculptMode, onLeave = () =>
     faceSetIdInput.value = String(sculptMode.activeFaceSet);
     gestureControls.sync();
     strokePanel.sync();
+    radialControl.sync();
   }
 
   return Object.freeze({ element, sync, dispose: () => strokePanel.close() });

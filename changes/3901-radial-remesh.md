@@ -1,0 +1,1 @@
+- Studio sculpt mode repeats a stroke around an axis with a Radial control (axis and count, saved in brush presets), and the remesh edit takes `relaxIterations`, `adaptivity` and `preserveVolume` (#3901)
