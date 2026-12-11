@@ -1423,27 +1423,27 @@ When the host page provides `globalThis.crucibleShell.agentContext`, Studio tell
 ```js
 globalThis.crucibleShell = {
   agentContext: {
-    selectionChanged(items) {},   // Called whenever the selection changes; the desktop app shows it as chips in the chat input.
-    addToChat(items) {},          // The object menu's Add to chat: keep these objects on the next message.
-    ask({ prompt, items }) {},    // The object menu's Ask the agent…: the request typed in the box that opens at the pointer.
+    selectionChanged(items) {},   // Called whenever the selection changes.
+    addToChat(items) {},          // The object menu's Add to chat.
+    ask({ prompt, items }) {},    // The object menu's Ask the agent…
   },
 };
 ```
 
-An item is `{ kind, id, label }`. `kind` is `node`, `camera`, `sun` or `light`. `id` is the node id or the scene object key (`point:0`). `label` is the node's label, or its id when it has none. A selection holds at most 50 items. **Ask the agent…** opens a small box at the pointer that names the selection (the first label, and how many more). Enter sends. Escape or a click outside closes it.
+An item is `{ kind, id, label }`. `kind` is `node`, `camera`, `sun` or `light`. `id` is the node id or the scene object key (`point:0`). A selection holds at most 50 items. **Ask the agent…** opens a small box at the pointer that names the selection. Enter sends. Escape closes it.
 
 When the host offers `ask`, the rail also has the **Note** tool, after Scale. With it on:
 
 - A click on an object pins a point on it, and a drag circles a region.
 - A small box opens at the pointer for a note. Send hands the note to the agent with the objects that were marked.
-- A pinned object is labelled with the point it was marked at (`Hull, marked at 1.2, 0.4, -3`). A circled one is labelled with how much of the circled area it fills (`Hull, 62% of the circled area`), largest first, leaving out parts under 5 percent.
+- A pinned object is labelled with its point (`Hull, marked at 1.2, 0.4, -3`). A circled one is labelled with how much of the area it fills (`Hull, 62% of the circled area`), largest first, leaving out parts under 5 percent.
 - A press on empty sky marks nothing and says so.
-- The pin or outline stays on the viewport while the box is open and goes with it. It never enters the scene.
-- Choosing Select, Move, Rotate or Scale turns Note off. A note press never selects or moves the camera.
+- The pin or outline never enters the scene.
+- Choosing Select, Move, Rotate or Scale turns Note off.
 
 ### Connecting a Node host to `crucible agent --events`
 
-Node and desktop hosts can attach `bin/crucible-studio-bridge.mjs` (`createStudioAgentBridge`). It wires `globalThis.crucibleShell.agentChat` directly to `crucible agent --events` and reloads scene edits onto the open Studio instance:
+Node and desktop hosts can attach `bin/crucible-studio-bridge.mjs` (`createStudioAgentBridge`). It wires `globalThis.crucibleShell.agentChat` to `crucible agent --events` and reloads scene edits onto the open Studio instance:
 
 ```js
 const bridgeUrl = new URL('./bin/crucible-studio-bridge.mjs', import.meta.resolve('@codepawlhq/crucible/package.json'));
@@ -1457,74 +1457,59 @@ globalThis.crucibleShell = {
 };
 ```
 
-The bridge parses streamed NDJSON events with `parseAgentChatEvent`. It reloads changed recipes through `onSceneUpdated` before it delivers each `step` or `done`, so `showAgentEdit` lands on newly added nodes. It supports `selectModel`, `retry` and a graceful `stop()`.
+The bridge reloads changed recipes through `onSceneUpdated` before it delivers each `step` or `done`. It supports `selectModel`, `retry` and a graceful `stop()`.
 
 ## Spacing
 
-Studio spaces everything on one scale: 0, 4, 8, 12, 16 and 24 px, as `--studio-space-4` to `--studio-space-24` on the Studio root. A 2 px step is allowed only between touching controls of one group, such as the buttons of a tool row. Inside a group the gap is small (4 or 8). Between groups it is larger (16 in a card), and never smaller than the gap inside one. A card has the same inset on all four sides, measured from its real children.
+Studio spaces everything on one scale: 0, 4, 8, 12, 16 and 24 px, as `--studio-space-4` to `--studio-space-24`. Inside a group the gap is small. Between groups it is larger. A card has the same inset on all four sides.
 
-`node scripts/studio-layout-audit.mjs [--json] [--only setup|settings|keyboard|studio|popover|newscene|dialog|notice|notices|helpmenu]` checks this on the real DOM in headless Chrome.
-
-- It measures the Studio page, each menu, the dialogs, the notices, the five steps of the setup dialog and the New scene chooser, in the dark and the light theme at 1280 by 720 (`--width 720` checks a narrow window).
-- It fails with the selector, the measured numbers and the token to use when a container with a visible edge shows unequal insets (more than 2 px apart), when a gap or padding is off the scale, or when the gap between groups is smaller than the gap inside them.
-- The few insets that are meant to differ (the tool rail, the end of an outliner row, a menu row) are declared with a reason in `ALLOWLIST` of `scripts/studio-layout-audit.mjs`. Fix a real finding in the CSS instead of listing it.
-- The rules are plain functions in `scripts/studio-layout-rules.mjs`, tested without a browser in `tests/studio-layout-rules.test.js`.
-
-The audit also focuses every visible control from the keyboard, with an object selected (`scripts/studio-focus-rings.mjs`). It fails on a ring cut off by the edge of a scrolling or clipping box, a ring round one control that fills most of a rounded row with other controls beside it, and a control with no ring at all. A control may show focus with a bar of its own drawn by `::after`, as the panel grips do.
+`node scripts/studio-layout-audit.mjs [--json] [--only setup|settings|keyboard|studio|popover|newscene|dialog|notice|notices|helpmenu]` checks this on the real DOM in headless Chrome, in the dark and light theme at 1280 by 720 (`--width 720` checks a narrow window). It names the selector, the numbers and the token to use. It also checks that every control shows its focus ring from the keyboard.
 
 ## Selecting text
 
-Nothing in Studio is selectable by click, drag, double click or Ctrl+A (Cmd+A), except text fields and a block that a person copies from. A block opts in with the class `crucible-studio-selectable`, such as the `<pre>` of a JSON or a prompt. An error's own message is selectable where it shows: the status toast (its text only) and the reason in the paused notice. Labels, headings, buttons and ordinary notices are not.
-
-Select all outside a field is blocked in every mode, but only when the key event comes from Studio. A page that embeds Studio keeps select all for its own text and fields. The rule is one named list at the top of `src/studio-styles.js`. `tests/studio-text-selection.test.js` fails on any other `user-select: text` rule, and the layout audit checks every screen it opens.
+Nothing in Studio is selectable by click, drag, double click or Ctrl+A, except text fields and blocks a person copies from, such as the `<pre>` of a JSON or a prompt (class `crucible-studio-selectable`). Select all is blocked only when the key event comes from Studio, so a page that embeds Studio keeps it for its own text.
 
 ## New scene and recent scenes
 
-**File > New scene…** opens a centred dialog with one card for each starting scene: **Blank** first. Then Blockout, Gyro showcase, Product studio and Block courtyard. A card is a picture of that scene, rendered by Studio, over its name. One click, or Enter on the focused card, starts the scene and closes the dialog. The arrow keys, Home and End move between the cards. Esc or the close button cancels.
+**File > New scene…** opens a dialog with one card for each starting scene: **Blank** first, then Blockout, Gyro showcase, Product studio and Block courtyard. One click, or Enter on the focused card, starts the scene. Arrow keys, Home and End move between cards. Esc cancels.
 
-**Blank** is the template `empty`: one ground plane and one key light, with no object on it. The pictures are `assets/studio-templates/<name>.webp` (320 by 200). They load only when the dialog opens. `node scripts/render-template-thumbnails.mjs` writes them again after a template changes. New scene has no key of its own, because browsers keep Ctrl+N for a new window. A host that owns its keys calls `studio.openNewScene()`.
+**Blank** is one ground plane and one key light. New scene has no key of its own, because browsers keep Ctrl+N for a new window. A host that owns its keys calls `studio.openNewScene()`.
 
 ### Unsaved changes
 
-Studio marks the scene as changed after an edit, an undo, a redo or an applied recipe. It marks it saved after Save, Save as, an open or a new scene. A camera move saved with the scene (a bookmark, a shot, the scene camera) counts as a change. Orbiting the view does not.
+Studio marks the scene as changed after an edit, an undo, a redo or an applied recipe. It marks it saved after Save, Save as, an open or a new scene. A camera move saved with the scene (a bookmark, a shot, the scene camera) counts as a change. Orbiting does not.
 
-Choosing a new scene, opening a file (Open…, or dropping one on the viewport) or choosing a recent scene while the scene is changed asks first. The choices are **Discard** (at the left, the lesser choice), **Cancel** and **Save**, the one filled button. Esc is Cancel. Save writes the scene and goes on only when it was saved, so a save the host cancels keeps the scene where it is. Discard goes on, and the replacement is one undo step.
+Choosing a new scene, opening a file or choosing a recent scene while the scene is changed asks first. The choices are **Discard**, **Cancel** and **Save**. Esc is Cancel. Save goes on only when the scene was saved.
 
-Limits by design:
-
-- Undoing every edit back to the saved scene still counts as changed. The undo history is capped and merges gestures into one step. So its depth is not a reliable mark of the saved state.
-- **Recipe JSON > Apply** replaces the scene without the question, because it is one undo step. It marks the scene as changed.
-- A host or an agent that loads a scene through `studio.loadExternalTextFile`, `studio.openRecipe` or `studio.loadRecipe` gets no question. An agent editing the file is the normal flow there. The replaced scene stays one undo step away. A reload over unsaved edits says so in the status line ("Replaced unsaved changes. Undo brings them back."). A load with `recordUndo: false` keeps nothing, so a host that passes it asks you first (`studio.dirty` says whether to).
+- Undoing every edit back to the saved scene still counts as changed.
+- **Recipe JSON > Apply** replaces the scene without the question. It is one undo step.
+- A host or an agent that loads a scene through `studio.loadExternalTextFile`, `studio.openRecipe` or `studio.loadRecipe` gets no question. A reload over unsaved edits says so in the status line, and Undo brings them back. A load with `recordUndo: false` keeps nothing, so a host that passes it asks first (`studio.dirty` says whether to).
 
 ### Open recent
 
-**Open recent** lists up to 8 scenes you opened or saved, newest first, one entry per file. It is a row that opens its list in place. It is disabled while the list is empty, and the list ends with **Clear recent**. A browser page cannot reopen a path, so each entry is kept the way the browser allows:
+**Open recent** lists up to 8 scenes you opened or saved, newest first, one entry per file. It is disabled while the list is empty, and the list ends with **Clear recent**.
 
-| Where | What is kept | Where it is stored |
-| --- | --- | --- |
-| A browser with the File System Access API (Chrome, Edge) | The file handle of a scene opened with **Open…**. Choosing the entry asks the browser for permission again when needed and reads the file as it is now | IndexedDB, database `crucible-studio` |
-| Any other browser, and every scene saved by a download | A copy of the recipe JSON as it was opened or saved | The page's storage, under `crucible.studio.recent` (the list) and `crucible.studio.recent.copy.<id>` (a copy) |
-| A host that supplies its own list | Nothing here | The host |
+| Where | What is kept |
+| --- | --- |
+| A browser with the File System Access API (Chrome, Edge) | The file handle of a scene opened with **Open…**. Choosing the entry asks the browser for permission again when needed |
+| Any other browser, and every scene saved by a download | A copy of the recipe JSON as it was opened or saved |
+| A host that supplies its own list | Nothing here. The host keeps it |
 
-- What is kept is the file name and, where handles are not available, the recipe text. It stays in this browser's storage on this device and is never sent anywhere.
-- **Clear recent** removes every name, copy and handle. Clearing the site's data does too.
-- A handle entry and a copy entry of one name are one entry, the newer winning.
-- The copies of all entries together stay under 1,000,000 characters of recipe text. The oldest copies are dropped to fit, and a scene over the cap is opened but not listed.
-- An entry whose file is gone says so in the status line and is removed from the list. A refused or dismissed permission prompt only says that permission is needed and leaves the entry where it is.
+- Everything stays in this browser's storage on this device and is never sent anywhere. **Clear recent** removes it all.
+- The copies of all entries together stay under 1,000,000 characters. The oldest copies are dropped, and a larger scene is opened but not listed.
+- An entry whose file is gone says so and is removed from the list.
 - A host supplies the list with `desktop.recentScenes`, an option of `createStudio`: `{ list(): Promise<[{ id, name }]>, open(id): Promise<{ text, fileName, filePath? }>, remember?({ name, filePath }), remove?(id), clear?() }`.
 
 ## Set up Studio
 
-The setup has two steps, named in a row at the top: **1. Welcome** and **2. AI Agents**.
+The setup has two steps: **1. Welcome** and **2. AI Agents**.
 
-- **Welcome to Crucible.** It offers Crucible Account sign-in when the host provides `window.crucibleShell.account` or `builtInAgent` (with a green check when signed in). Then come compact **Theme** cards with live miniatures, **Keys** preset cards and the **Number pad view keys** toggle.
-- **AI Agents.** It shows Crucible Account sign-in and a **Copy MCP setup** action. That action reads `window.crucibleShell.agentHarnesses.getSetupPrompt()` or falls back to Studio's setup prompt. The AI workflow preferences reused in **Settings > AI Agents** sit beside it: `aiAutoAttachSelection`, `agentCursorVisible` and `aiPanelCollapsedOnStart`. Right-clicking a viewport object opens **AI Quick Actions** in the context menu.
+- **Welcome to Crucible.** It offers Crucible Account sign-in when the host provides `window.crucibleShell.account` or `builtInAgent`. Then come **Theme** cards, **Keys** preset cards and the **Number pad view keys** toggle.
+- **AI Agents.** It shows Crucible Account sign-in and a **Copy MCP setup** action. That action reads `window.crucibleShell.agentHarnesses.getSetupPrompt()` or falls back to Studio's setup prompt. The preferences `aiAutoAttachSelection`, `agentCursorVisible` and `aiPanelCollapsedOnStart` sit beside it. Right-clicking a viewport object opens **AI Quick Actions** in the context menu.
 
-Finishing, skipping or pressing Esc marks it done. The choices are the Settings preferences, so nothing is stored twice.
+Finishing, skipping or pressing Esc marks it done. The choices are the Settings preferences.
 
-Studio never opens the setup by itself, so tests, capture scripts and embedders get no modal. A host calls `studio.openSetup()`, usually when `studio.setupDone` is false. **Help > Set up Studio…** opens it again. The development page opens it on a first visit, and `?setup=off` turns that off.
-
-The development page paints its theme background and a loading state from the first frame. A saved Light or Dark theme is applied before that paint. The loading state shows the Crucible pot pouring a stream of molten metal into a progress bar. The fill follows real progress and is full only when Studio is ready. With reduced motion the pot and stream stand still. The setup opens only after Studio is ready and its first frame has painted. When the page fails to start, the loading state turns into the error message with an icon.
+Studio never opens the setup by itself. A host calls `studio.openSetup()`, usually when `studio.setupDone` is false. **Help > Set up Studio…** opens it again. The development page opens it on a first visit, and `?setup=off` turns that off.
 
 ## Mount the Studio in an app
 
@@ -1551,7 +1536,7 @@ const updatedRecipe = studio.exportRecipe();
 
 ## Open scenes that use catalog scans and HDRIs
 
-A scene an agent builds through MCP often places scanned models and lights them with an HDRI. The recipe names those files by id (`node.asset.id`, `environment.hdri`, a `.cube` look in `environment.look`), and the MCP server reads them from its asset catalog. Studio runs in the browser, so your app hands it the files through the `catalog` option:
+A scene an agent builds through MCP often places scanned models and lights them with an HDRI. The recipe names those files by id (`node.asset.id`, `environment.hdri`, a `.cube` look in `environment.look`). Studio runs in the browser, so your app hands it the files through the `catalog` option:
 
 ```js
 const studio = createStudio(container, {
@@ -1565,17 +1550,12 @@ const studio = createStudio(container, {
 await studio.ready;
 ```
 
-- Each function takes the id the recipe names and returns the file: a GLB and a Radiance `.hdr` as an `ArrayBuffer` or a `Uint8Array`, a `.cube` look as text. Pass only the ones your scenes use. An asset id is the SHA-256 of the file, which is how the MCP catalog names it.
-- Studio asks for a file once and keeps the decoded result until `studio.dispose()`. A reload of the watched file, undo and redo do not fetch again.
-- A reload whose file differs from the open scene only by what scene operations can set (a node turned or moved, a light or the sun changed) is applied to the scene on screen, so the other parts and their textures stay.
-- `createStudio` returns at once. When the recipe needs catalog files, Studio opens on the starting scene and swaps the recipe in when they have loaded. `studio.ready` settles then. Opening the scene is not an edit: nothing to undo, no unsaved mark.
-- The unsaved mark follows every edit of the scene, camera rows, lens chips and view chips included. Orbiting, zooming and panning do not set it.
-- Picking a mesh while the Sun, a light or the camera is selected leaves the Look or Camera tab for the mesh's own tab (Material, or Object from the camera).
-- Studio keeps the scene you are editing as a draft in the browser's `localStorage`, a moment after the edits pause. It skips the draft when the recipe is above about 2 MB, which also drops the older draft. Save, New and Open clear it. When Studio starts and a draft differs from the scene that opened, a notice offers **Restore** (the draft comes back as one undo step) or **Discard**. The first edit made while the notice is on offer counts as carrying on with the current scene. So the notice closes. A host with no storage gets no draft.
-- `studio.loadExternalTextFile(text)`, the Open dialog and the recipe JSON dialog load catalog files the same way. `studio.openRecipe(recipe)` does it for a recipe object. `studio.loadRecipe(recipe)` stays synchronous and expects the files to be loaded already.
-- A recipe with a light `bake` bakes at most once per load, and not at all when nothing the bake reads changed (see "What is reused" in `light-bake.md`). Moving a node or changing a material colour still traces again.
+- Each function takes the id the recipe names and returns the file: a GLB and a Radiance `.hdr` as an `ArrayBuffer` or a `Uint8Array`, a `.cube` look as text. Pass only the ones your scenes use.
+- `createStudio` returns at once. Studio opens on the starting scene and swaps the recipe in when the files have loaded. `studio.ready` settles then. Opening the scene is not an edit.
+- Studio keeps the scene you are editing as a draft in the browser's `localStorage`. It skips a recipe above about 2 MB. Save, New and Open clear it. When Studio starts and a draft differs from the scene that opened, a notice offers **Restore** or **Discard**.
+- `studio.loadExternalTextFile(text)`, the Open dialog and the recipe JSON dialog load catalog files the same way. `studio.openRecipe(recipe)` does it for a recipe object. `studio.loadRecipe(recipe)` is synchronous and expects the files to be loaded already.
 - Without the function a scene needs, the scene on screen stays as it was. The status line says which file is missing and which function to pass.
-- A recipe with a boolean mesh edit (`"op": "boolean"`) loads the Manifold library first, in every one of those paths, and only when a recipe needs it. Studio finds it with `import('manifold-3d')`, so install the optional peer `manifold-3d`. A host that serves it from elsewhere calls `setManifoldModuleLoader(() => import('/vendor/manifold.js'))` from `crucible/addons/agent-scene` before opening the scene. When the library cannot load, the scene on screen stays as it was and the status line names the install command.
+- A recipe with a boolean mesh edit (`"op": "boolean"`) loads the Manifold library first. Install the optional peer `manifold-3d`. A host that serves it from elsewhere calls `setManifoldModuleLoader(() => import('/vendor/manifold.js'))` from `crucible/addons/agent-scene` first.
 - Studio loads no Draco or KTX2 decoder. Serve a GLB that uses neither.
 
 ### Hooks
@@ -1596,34 +1576,32 @@ With a `store` hook (and `crypto.subtle`, which browsers give secure pages), the
 | Kind | What happens |
 | --- | --- |
 | **GLB** | Placed at the origin as a new node named after the file, and selected |
-| **OBJ, STL or PLY** with faces | Becomes a mesh node after one small step: pick the unit the file was written in (millimetres, centimetres, metres or inches, metres to start) and its up axis (Y or Z). Studio shows the size the mesh gets in the scene unit, so a millimetre file read as metres is plainly wrong before it lands. The same reader as the MCP tools does the conversion. A malformed or too large file shows the reader's error in the status line, and Cancel leaves the scene as it was |
-| **PLY** without faces | A Gaussian splat. It goes the splat way |
-| Radiance **.hdr** | Becomes the sky (`environment.hdri`). The World group shows it by the file name, or `Custom` and the first characters of the id when no name is known |
-| **PNG, JPEG or WebP** | Becomes the base colour image (`colorMap`) of the selected object's material. That material's colour goes to white so the old tint does not stain the picture. A material shared with other objects changes for all of them |
+| **OBJ, STL or PLY** with faces | Becomes a mesh node after one step: pick the unit the file was written in (millimetres, centimetres, metres or inches, metres to start) and its up axis (Y or Z). Studio shows the size the mesh gets. A malformed or too large file shows an error, and Cancel leaves the scene as it was |
+| **PLY** without faces | A Gaussian splat |
+| Radiance **.hdr** | Becomes the sky (`environment.hdri`) |
+| **PNG, JPEG or WebP** | Becomes the base colour image (`colorMap`) of the selected object's material, and that colour goes to white. A material shared with other objects changes for all of them |
 
 Multi-file import also accepts `.bvh` (converted to animated GLB), `.cube`, `.spz` and PBR texture sets.
 
-A picture needs UV coordinates. Sphere, box (bevelled or not), cylinder, cone, torus, plane, grid and unwrapped meshes have them (a box, cylinder or cone gets them when the picture goes on). An icosphere or an unedited mesh has none, and the renderer would pause the viewport on it. So the import is refused when any object wearing the selected material lacks UVs, and the refusal names those objects. Give them their own material, or pick a geometry with UVs.
+A picture needs UV coordinates. Sphere, box, cylinder, cone, torus, plane, grid and unwrapped meshes have them. An icosphere or an unedited mesh has none, so the import is refused when any object wearing the selected material lacks UVs, and the refusal names those objects.
 
-Studio names the file by the SHA-256 of its bytes (the id), decodes it, calls `store`, then changes the scene in one undo step. Everything that can be refused is refused before `store` runs. A refusal leaves the scene, the undo history and the decoded files as they were. A `store` that rejects shows its message as written, so a host can say "Save the scene first". The recipe holds only the id. `name` is how a host gets the file name back when the scene reopens, since Studio only remembers names for the session.
+Studio names the file by the SHA-256 of its bytes, decodes it, calls `store`, then changes the scene in one undo step. A refusal leaves the scene as it was. A `store` that rejects shows its message as written. The recipe holds only the id, and `name` gives the file name back when the scene reopens.
 
 Refused, each with a sentence that says what to do:
 
 - a GLB over 64 MiB, a `.hdr` over 8 MiB, an image over 2048 pixels on a side or 64 MiB
-- a GLB that needs Draco or KTX2 (re-export without it, or add it through the MCP asset catalog, which converts it)
+- a GLB that needs Draco or KTX2
 - a GLB or glTF JSON that points at separate `.bin` or image files (export one self-contained `.glb`)
 - an image with nothing selected, or whose material takes a pattern or a map sequence
 - any other file type (a scene.json still opens with Open or a drop)
 
-Without `store`, or without `crypto.subtle`, the Import row is hidden and a dropped binary file gets one sentence that says so.
+Without `store`, or without `crypto.subtle`, the Import row is hidden.
 
-A web pack of a scene that places an imported GLB carries the decoded geometry and its colour. One with an imported image on a material carries the decoded pixels. Only `crucible pack` on the command line refuses a material that holds a catalog image, because it cannot read the catalog. Its message says to export the web pack from Studio.
-
-The viewport draws a scene's volume fog and its post passes (see [Post passes](#post-passes)).
+A web pack of a scene with an imported GLB or image carries the decoded data. Only `crucible pack` on the command line refuses a material that holds a catalog image. Export the web pack from Studio instead.
 
 ## Scenes with a large scan
 
-An edit of a baked scene shows before its light bake is done (issue #3052, [light bake](https://crucible.codepawl.com/light-bake.md#an-edit-that-shows-before-its-bake-issue-3052)). `createStudioController` takes `bakeWhileSettling`:
+`createStudioController` takes `bakeWhileSettling` for how an edit of a baked scene shows before its light bake is done ([light bake](https://crucible.codepawl.com/light-bake.md#an-edit-that-shows-before-its-bake-issue-3052)):
 
 | Value | Effect |
 | --- | --- |
@@ -1631,99 +1609,93 @@ An edit of a baked scene shows before its light bake is done (issue #3052, [ligh
 | `'none'` | Draws no light until the bake lands |
 | `'wait'` | Keeps the edit waiting for its bake |
 
-`controller.bakePending` tells the page a bake is out of date. `controller.settleBake()` finishes it before a still or an export. While a bake is pending, Studio shows a small sun icon with the words Baking light under the status pill, announced once to screen readers. The pulse is off under `prefers-reduced-motion`. It goes when the bake lands. The Bake indicator also opens a popover for Lightmap and Mesh AO, Curvature and Normal bakes. A mesh bake saves its map as a PNG named `<object>-<kind>.png`.
+`controller.bakePending` tells the page a bake is out of date. `controller.settleBake()` finishes it before a still or an export. While a bake is pending, Studio shows a small sun icon with the words Baking light under the status pill. The Bake indicator also opens a popover for Lightmap and Mesh AO, Curvature and Normal bakes. A mesh bake saves its map as a PNG named `<object>-<kind>.png`.
 
-A normal bake takes its detail from a second mesh. Select the detailed mesh, add the low-poly mesh to the selection so it is the active one, and bake. With one mesh selected, or with the two meshes apart, it says what to do instead of saving a flat map. Above the `Bake Normal` button, two fields apply to the normal bake only:
+A normal bake takes its detail from a second mesh. Select the detailed mesh, add the low-poly mesh to the selection so it is the active one, and bake. With one mesh selected, or with the two meshes apart, it says what to do. Two fields apply to the normal bake only:
 
-- `Ray distance (m)`: how far below the low surface a ray may reach (0.000000001 to 1,000,000,000 metres). A far surface behind the low mesh then stops showing up in the map.
-- `Edge padding (px)`: 0 to 64 texels. It extends the map's colour past each island edge. So filtering at an island border does not pull in flat background.
+- `Ray distance (m)`: how far below the low surface a ray may reach (0.000000001 to 1,000,000,000 metres).
+- `Edge padding (px)`: 0 to 64 texels. It extends the map's colour past each island edge.
 
 Leave a field empty to use the default (the cage for ray distance, 0 for edge padding). A value outside the range is set to the nearest limit.
 
-Opening or editing a scene with 100,000 or more triangles to rank returns at once. It ranks the near-coplanar faces right after, in slices of about 8 ms (see [the agent scene](agent-scene.md)). Stills and web pack exports settle or rank synchronously first. The controller watches `scene.flushPending` and `scene.bakePending` with one 32 ms timer while a search or bake waits. It calls `onChange` once with `{ kind: 'flush' }` when it ends, and Studio answers with one redraw. Nothing is scheduled while nothing waits, and `dispose()` and a change of scene stop the timer.
-
-Parts that arrive after the renderer was built can need a shader feature its main program left out. The first duplicate of an object makes two parts share one batch, which needs the instanced code, and the driver takes about 190 ms to link it. A scheduled frame does not wait. The viewport keeps its last picture, asks the driver every 8 ms whether the program is linked (`KHR_parallel_shader_compile`), and draws the waiting scene when it is. `renderNow()` and a still wait for the driver instead.
+Opening or editing a scene with 100,000 or more triangles to rank returns at once and ranks the near-coplanar faces right after (see [the agent scene](agent-scene.md)). Stills and web pack exports rank first. The controller calls `onChange` once with `{ kind: 'flush' }` when the work ends.
 
 ## See the agent at work
 
-When an agent edits the scene, Studio shows a pointer with the agent's name, the way a collaborator's cursor shows in a shared document. The pointer travels to each object the agent changed, a dashed outline marks that object, and the status line says what changed ("Claude edited hero, orb").
+When an agent edits the scene, Studio shows a pointer with the agent's name. The pointer travels to each object the agent changed, a dashed outline marks that object, and the status line says what changed ("Claude edited hero, orb").
 
 - A reload of the watched file counts as an agent edit. `createStudio(container, { agentName: 'Claude' })` sets the name on the pointer. Without it the name is "Agent".
 - `studio.loadExternalTextFile(text, { agent })` takes `agent: { name }` to name the agent for one edit, `agent: true` to mark any load as an agent edit, and `agent: false` to load without the pointer.
 - `studio.showAgentEdit({ name, nodeIds })` points at objects directly, for a host that hears about each agent step as it happens.
 
-Each agent gets its own colour, picked from its name out of five brand colours. The pointer, the name tag and the outline share it. The pointer glides between objects in about a third of a second and sits exactly on its object while you orbit. A new target mid-glide turns from where the pointer stands. It visits at most eight objects for one edit. With reduced motion it steps from object to object without gliding.
+Each agent gets its own colour from its name. The pointer visits at most eight objects for one edit. With reduced motion it steps without gliding.
 
 ## Chat with an agent through the host
 
-One window can hold both the chat and the scene. The app that embeds Studio (the host) owns the chat and the agent, and Studio shows the result. Studio ships no model client, no chat panel of its own for this path and no key handling. Keeping your own agent app beside Studio works as before.
+One window can hold both the chat and the scene. The app that embeds Studio (the host) owns the chat and the agent, and Studio shows the result. Studio ships no model client, no chat panel for this path and no key handling.
 
 | Part | Rule |
 | --- | --- |
-| The chat panel | The host draws it outside the Studio container and styles it with the brand tokens |
-| The agent | The host starts and stops it. An agent command-line tool with the Crucible MCP server is one way. A model API called from the host is another |
-| Keys and tokens | They stay in the host's secure storage or in the agent tool's own sign-in. Never in the page, in browser storage or in the scene recipe |
+| The chat panel | The host draws it outside the Studio container |
+| The agent | The host starts and stops it, for example an agent command-line tool with the Crucible MCP server, or a model API called from the host |
+| Keys and tokens | They stay in the host's secure storage or the agent tool's own sign-in. Never in the page, in browser storage or in the scene recipe |
 | The scene file | The host reads and writes it. The page never gets a file path it can open by itself |
 
-The panel talks to the host over whatever channel the host has (an IPC bridge in a desktop app). Three messages are enough:
+The panel talks to the host over whatever channel the host has. Three messages are enough:
 
 | Message | Direction | Fields |
 | --- | --- | --- |
 | `send` | panel to host | `prompt`, a string. The host answers `{ started: true }`, or `{ started: false, reason }` when a run is in progress or no scene file is open. One run at a time |
-| `stop` | panel to host | None. The host ends the run and every process it started for it. Edits already made stay in the scene |
-| `event` | host to panel | `{ kind: 'text', text }` for each piece of the reply, `{ kind: 'step', toolName }` when the agent calls a tool, `{ kind: 'scene-written', toolName }` after an edit is in the scene file, `{ kind: 'done', failed, seconds }` and `{ kind: 'error', text }` |
+| `stop` | panel to host | None. The host ends the run and every process it started. Edits already made stay in the scene |
+| `event` | host to panel | `{ kind: 'text', text }`, `{ kind: 'step', toolName }`, `{ kind: 'scene-written', toolName }` after an edit is in the scene file, `{ kind: 'done', failed, seconds }` and `{ kind: 'error', text }` |
 
 The host accepts `send` and `stop` only from its own page, and passes the prompt to the agent as one argument, never through a shell.
 
 ### One run, step by step
 
-1. **Wait for the scene.** `studio.ready` covers the recipe passed to `createStudio`. A page that opens the scene file afterwards must wait for that load too. Start a run only when the file name shows in the top bar, or `studio.exportRecipe()` lists the scene's nodes.
-2. **Put your edits in the file.** The agent opens the scene from the file. So unsaved edits in Studio are not in it. Before a run, the host writes `studio.exportRecipe()` to the file, or refuses to start while the scene is dirty (`onDirtyChange` reports it). A load of the agent's edit replaces what is on screen without asking. An edit made during a run never reaches the agent's session. So the host locks editing while a run is in progress, or tells you that your edits will be replaced.
-3. **Open the file in the agent's session before the agent's first tool call**. So the agent edits the open scene and does not build a new one. With the MCP server this is one `scene_create` call with the file's recipe. A request the host adds to the agent's session carries the same `_meta` envelope as the agent client's own requests, or the server refuses it.
-4. **Write the exported form once.** The recipe the session exports spells out defaults a hand-written file leaves out. So the first export differs from the file in every node. Write it to the file once at open and load it with `agent: false`. After that, each step differs by what the agent changed.
-5. **After each tool call that changes the scene, export and write the file before the agent sees the tool's answer.** The MCP server keeps the scene in memory and writes no file. `scene_export_recipe` returns the recipe. The tools that change the scene return a new revision: `scene_create`, `scene_create_asset`, `scene_apply`, `scene_restore`, `mesh_edit` and `mesh_stack`. Write the file in one move (a temporary file, then a rename).
-6. **Show the step.** Call `studio.loadExternalTextFile(text, { agent: true, filePath, fileName })` with the text just written. Studio finds what changed, moves the pointer there and announces it ("Agent edited cushion"). Pass the same `filePath` and `fileName` on every load. A load without `filePath` clears the watched file, the green dot and the Save target. Pass `agent: { name }` to name the agent.
-7. **One load at a time, in the order written.** Await each load before the next. Two edits can be written closer together than one load takes.
-8. **Respect a paused reload.** While `studio.shouldAutoReloadExternal()` is false, keep the newest text and ask again on a timer. Studio sends no event when you turn reload back on.
-9. **Report a load that fails.** `loadExternalTextFile` rejects when the recipe cannot be loaded. And the scene on screen stays what it was. Send the message to the panel as an `error` event.
-
-`studio.showAgentEdit({ name, nodeIds })` points at objects without a load, for a host that already applied the change another way.
+1. Wait for the scene. `studio.ready` covers the recipe passed to `createStudio`. Start a run only when the file name shows in the top bar.
+2. Put your edits in the file. Write `studio.exportRecipe()` to it, or refuse to start while the scene is dirty (`onDirtyChange` reports it). Lock editing during a run, since a load of the agent's edit replaces what is on screen.
+3. Open the file in the agent's session before its first tool call. With the MCP server this is one `scene_create` call with the file's recipe.
+4. Write the exported form once at open and load it with `agent: false`. The exported recipe spells out defaults, so the first export differs from a hand-written file.
+5. After each tool call that changes the scene, export and write the file before the agent sees the tool's answer. These tools return a new revision: `scene_create`, `scene_create_asset`, `scene_apply`, `scene_restore`, `mesh_edit` and `mesh_stack`. `scene_export_recipe` returns the recipe. Write the file through a temporary file, then a rename.
+6. Call `studio.loadExternalTextFile(text, { agent: true, filePath, fileName })` with the text just written. Pass the same `filePath` and `fileName` every time, because a load without `filePath` clears the watched file and the Save target. Pass `agent: { name }` to name the agent.
+7. Await each load before the next, in the order written.
+8. While `studio.shouldAutoReloadExternal()` is false, keep the newest text and ask again on a timer.
+9. `loadExternalTextFile` rejects when the recipe cannot be loaded, and the scene on screen stays. Send the message to the panel as an `error` event.
 
 ### Keep the agent to the scene
 
 An agent command-line tool started by the host should see only the scene tools:
 
 - Start it in an empty folder, with only the Crucible MCP server configured and its built-in file and shell tools off.
-- Do not load your own instructions or settings for that tool into the run. They change how the agent talks and what it may do.
+- Do not load your own instructions or settings for that tool into the run.
 - Tell it in the first line of the prompt that the scene is already open and that it should not create a new one.
-- Small edits, one visible change each, give you a pointer per step.
+- Ask for small edits, one visible change each, to get a pointer per step.
 
 ## Diagnostics
 
-Studio keeps a short list of what went wrong or ran slow, so a bug report can come with facts. The list lives in memory (the last 200 entries) and goes nowhere on its own. Studio makes no network call and does no work for it while the scene is idle.
+Studio keeps a list of what went wrong or ran slow, so a bug report can come with facts. The list lives in memory (the last 200 entries) and goes nowhere on its own.
 
 | Entry | Recorded when |
 | --- | --- |
-| `error`, `rejection` | An uncaught error or an unhandled promise rejection on the page, with its name, message and stack |
+| `error`, `rejection` | An uncaught error or an unhandled promise rejection, with its name, message and stack |
 | `contextLost`, `contextRestored` | The graphics context goes away and comes back |
 | `longTask` | A stretch of 50 ms or more blocked the page, where the browser reports it |
 | `slowOperation` | An add, duplicate, paste, delete, undo, redo, recipe load or change took 100 ms or longer, with its name, duration and the scene's size |
 
-Never recorded: the recipe, node, material or file names, paths and keys. A scene is described by numbers only (`nodes`, `triangles`). Messages are cut to 300 characters and stacks to 2,000. A URL or path in either keeps only its last segment. An error message from validation can still name an id, so read a report before you share it.
+Never recorded: the recipe, node, material or file names, paths and keys. A scene is described by numbers only (`nodes`, `triangles`). Messages are cut to 300 characters and stacks to 2,000. An error message from validation can still name an id, so read a report before you share it.
 
-To save the report, open **Help** and choose **Save diagnostics report**. It downloads `crucible-studio-diagnostics.json`: the Crucible version, the browser, the graphics vendor and renderer when the browser exposes them, the viewport size and pixel ratio, the scene size, a count per kind and the entries, oldest first.
+To save the report, open **Help** and choose **Save diagnostics report**. It downloads `crucible-studio-diagnostics.json`: the Crucible version, the browser, the graphics vendor and renderer, the viewport size, the scene size, a count per kind and the entries, oldest first.
 
 ```js
 const studio = createStudio(container, {
   diagnostics: { limit: 200, slowOperationMilliseconds: 100 }, // both optional
-  onDiagnostic: entry => hostLog.write(entry), // each entry as it is recorded; a throwing hook is ignored
+  onDiagnostic: entry => hostLog.write(entry), // each entry as it is recorded
 });
 
 studio.diagnostics.report(); // the same object the menu saves
 studio.diagnostics.entries(); // a copy of the entries
 ```
-
-Entries are recorded only while the Studio exists. `dispose()` removes every listener.
 
 ## Headless controller for tools and tests
 
@@ -1751,18 +1723,16 @@ The selection is an ordered set of node ids and one active id.
 | `controller.selectNode(id)` | Replaces the selection with one node |
 | `controller.selectNodes(ids, { mode, active })` | Changes the set. `mode` is `'replace'` (the default), `'add'`, `'toggle'` or `'remove'`. `active` names the active node, which must be selected afterwards |
 | `controller.selectAll()`, `controller.invertSelection()` | Skip hidden nodes |
-| `controller.selectionRoots()` | The selected nodes that have no selected ancestor. A move or a delete acts on these, so a child is not handled twice |
+| `controller.selectionRoots()` | The selected nodes that have no selected ancestor. A move or a delete acts on these |
 | `controller.pickAt(x, y, { mode })` | Takes the same modes |
 
-Without `active`, the last node that joined becomes active. When none joined, the current active node stays active if it is still selected. Otherwise the last node left in the set is. The options argument may be left out or `null`. Any other value that is not an object throws a `TypeError`. A light or the camera is never selected together with nodes. A node that is deleted, or that an undo removes, leaves the set. An undo step restores the set and the active node. `onChange` details carry `selectedNodeIds` beside `selectedNodeId`.
-
-The object `createStudio` returns has the same calls for a host page: `studio.selectNodes(ids, { mode, active })`, `studio.selectAll()` and `studio.invertSelection()` return the selected ids. `studio.selectedNodeIds` is a copy of the selected ids in the order they joined.
+Without `active`, the last node that joined becomes active. A light or the camera is never selected together with nodes. A deleted node leaves the set. `onChange` details carry `selectedNodeIds` beside `selectedNodeId`. The object `createStudio` returns has the same calls: `studio.selectNodes(ids, { mode, active })`, `studio.selectAll()`, `studio.invertSelection()` and `studio.selectedNodeIds`.
 
 | Call | Result |
 | --- | --- |
 | `controller.gizmoHandles()` | The pivot, the object's world axes (`basis`) and the screen points of each handle |
-| `controller.selectionSilhouette()` | The selected object's triangles on screen as a flat list of x, y pairs (six numbers a triangle), which the viewport fills and outlines. `null` above 8,000 triangles |
-| `controller.selectionMaskSource()` | The parts of such a dense selection with the matrix that projects each one, for the mask canvas |
+| `controller.selectionSilhouette()` | The selected object's triangles on screen as a flat list of x, y pairs. `null` above 8,000 triangles |
+| `controller.selectionMaskSource()` | The parts of a dense selection with the matrix that projects each one |
 | `controller.selectionOutline()` | The hull polygon around the selection |
 | `controller.frameSelectionPose()` | The camera that frames the selection, without moving anything |
 | `controller.moveViewportCamera(patch)` | Moves the camera without an undo step |
@@ -1771,9 +1741,9 @@ The silhouette and the hull return `null` when nothing is selected or part of th
 
 ## What Studio edits in the recipe
 
-1. Viewport clicks and gizmo drags emit deterministic `set-node` updates on `translation`, `rotation` and `scale`, measured along the object's own axes.
-2. The Face snap target raycasts against other scene parts and offsets the node along the surface normal. `setInteractionSettings({ snapEnabled, snapTarget })` turns snapping on and picks the target. `updateGizmoDrag(x, y, { ctrlKey })` flips it for one move.
-3. Material and look controls update the active material, `environment` and `effects` sections directly.
+1. Viewport clicks and gizmo drags emit `set-node` updates on `translation`, `rotation` and `scale`, along the object's own axes.
+2. `setInteractionSettings({ snapEnabled, snapTarget })` turns snapping on and picks the target. `updateGizmoDrag(x, y, { ctrlKey })` flips it for one move.
+3. Material and look controls update the active material, `environment` and `effects` sections.
 4. Saved camera bookmarks read and write named shots in `recipe.timeline.shots`.
 5. Every change exports cleanly with `exportRecipe()`, so AI agents can continue from the same scene revision.
 
@@ -1782,10 +1752,10 @@ The silhouette and the hull return `null` when nothing is selected or part of th
 Select one or more parts, open `Render & Display` in the Object tab (it also holds `display`, `selectable`, `render`, `holdout`, `shadowCatcher`, `shadowOnly`, `decal`, `depthLayer`, `billboard` and a `Relations` section), and pick how the part draws in the viewport:
 
 - **Textured**, **Wire** (its polygon edges) or **Bounds** (the twelve edges of its box).
-- Turn **Selectable** off, and a click or box select in the viewport passes the part by and lands on what is behind it. The Scene list still selects it.
-- Turn **Show in renders** off, and the Studio shot leaves the part out while the viewport still draws it. The headless `scene_render` tool does not read Show in renders yet.
+- Turn **Selectable** off, and a click or box select in the viewport passes the part by. The Scene list still selects it.
+- Turn **Show in renders** off, and the Studio shot leaves the part out while the viewport still draws it. The headless `scene_render` tool does not read it yet.
 
-Each change is one undo step and goes through the `set-display` operator an agent uses. A selection of mixed parts shows Mixed until you pick a value for all of them. The operator takes up to 64 parts at once.
+Each change is one undo step. A mixed selection shows Mixed until you pick a value. It takes up to 64 parts at once.
 
 ### Weight paint
 
@@ -1795,8 +1765,7 @@ In Weight Paint, painting a group named after a bone of the mesh's armature chan
 
 Front, Back, Right, Left and Top look straight along an axis. You reach them from the view chips, the axis widget, **1**, **3**, **7**, **Shift+1** and **Shift+3**. The viewport draws them in orthographic projection. The chip and the corner readout name the view, for example `Front, Orthographic`.
 
-- A plain drag (the one that orbits elsewhere) pans in the view plane and keeps the view straight. The wheel zooms the orthographic width.
-- **Alt+drag** orbits out of the view. In keymap presets that orbit with Alt and a button, that chord does it. Leaving the view by orbit puts the viewport back in the perspective it came from.
-- The orthographic projection is a state of the viewport only. The saved scene camera keeps its own projection, the recipe does not change and nothing is added to undo.
+- A plain drag (the one that orbits elsewhere) pans in the view plane. The wheel zooms the orthographic width.
+- **Alt+drag** orbits out of the view and returns to the perspective it came from.
+- The orthographic projection is a viewport state only. The saved scene camera, the recipe and undo do not change.
 - **5** (or the projection chip) in an axis view leaves it for the saved perspective. The next press makes the saved camera orthographic.
-- The standing grid and its readout follow the orthographic view. If the scene camera is already orthographic, nothing is overridden.
