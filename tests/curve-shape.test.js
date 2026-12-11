@@ -558,3 +558,18 @@ test('a bend tighter than the tube radius gives a warning that names the point, 
   const tight = sweepCurve([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]], { radius: 0.4, resolution: 8 });
   assert.equal(tight.warnings[0]?.code, 'bend-tighter-than-radius');
 });
+
+test('subdivideCurve and sampleCurve wrap a closed curve through its closing segment', () => {
+  const unitSquare = [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]];
+  assert.deepEqual(subdivideCurve(unitSquare, { parts: 2, closed: true }), [
+    [0, 0, 0], [0.5, 0, 0], [1, 0, 0], [1, 0.5, 0], [1, 1, 0], [0.5, 1, 0], [0, 1, 0], [0, 0.5, 0],
+  ]);
+  assert.deepEqual(sampleCurve(unitSquare, 0.25, { closed: true }), { point: [1, 0, 0], tangent: [1, 0, 0] });
+  assert.deepEqual(sampleCurve(unitSquare, 0.5, { closed: true }), { point: [1, 1, 0], tangent: [0, 1, 0] });
+  assert.deepEqual(sampleCurve(unitSquare, 1, { closed: true }), { point: [0, 0, 0], tangent: [0, -1, 0] });
+});
+
+test('sampleCurve takes the tangent of the segment that ends at a corner or at a repeated end point', () => {
+  assert.deepEqual(sampleCurve([[0, 0, 0], [1, 0, 0], [1, 1, 0]], 0.5), { point: [1, 0, 0], tangent: [1, 0, 0] });
+  assert.deepEqual(sampleCurve([[0, 0, 0], [1, 0, 0], [1, 0, 0]], 1), { point: [1, 0, 0], tangent: [1, 0, 0] });
+});
