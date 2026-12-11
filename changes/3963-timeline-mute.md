@@ -1,0 +1,1 @@
+- Studio timeline: a locked row now also refuses Add key and the key diamonds on the scrub bar, and a part row follows its keys while they are dragged (#3963)
