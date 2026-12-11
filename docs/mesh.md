@@ -412,7 +412,7 @@ Operators that take numbers also take vectors and work on each component; a numb
 | Motion only | `"time"` and `{ "node", "property", "component", "space" }` read time and node values in a driver; a field rejects them, and a driver rejects the field inputs below. |
 | Vectors | `vec: [x, y, z]`, `dot` `cross` `distance`, `length` `normalize`, `x` `y` `z` read a component |
 | Coordinates | Angles are radians, measured from +X toward +Y, and the spherical polar angle from +Z. `polar: [x, y]` gives `vec(radius, angle, 0)`; `cylindrical: [v]` gives `vec(radius, angle, z)`; `spherical: [v]` gives `vec(radius, angle, polar)`. `fromPolar: [radius, angle]`, `fromCylindrical: [v]` and `fromSpherical: [v]` turn them back into `vec(x, y, z)`. A point on the axis has angle 0. `curve` is an input, not an operator: `{ "curve": { "value": n, "points": [[x, y], ...], "interpolation": "linear" \| "smooth" } }` reads the number `value` through 2 to 32 points with x strictly increasing, and gives the first or last y outside them. `smooth` is a monotone cubic through the points, so it does not overshoot. Radial tiling is `fromPolar` of the radius and a `wrap` of the angle (below). |
-| Rotation | `rotate: [vector, axis, angle]` turns a vector about an axis (radians; a zero axis does nothing); `align: [direction]` gives the Euler angles (X then Y then Z, radians) that turn +Y onto the direction; `transform: [point, move, euler, size]` scales, rotates, then moves a point (only the point is required) |
+| Rotation | `rotate: [vector, axis, angle]` turns a vector about an axis (radians; a zero axis does nothing); `align: [direction, axis]` gives the Euler angles (X then Y then Z, radians) that turn an axis onto the direction (the axis is a vector and defaults to +Y, so `align: [d, [0, 0, 1]]` turns +Z); `frame: { normal, tangent, primary, secondary }` gives the Euler angles of the right-handed frame whose `primary` axis (`x`, `y` or `z`, default `y`) points along `normal` and whose `secondary` axis (default the one after the primary, so `z` for `y`) lies as close to `tangent` as it can, the third axis completing the frame; `transform: [point, move, euler, size]` scales, rotates, then moves a point (only the point is required) |
 | Matrix | A 4x4 value inside one expression, row major, never stored. `compose: [move, euler, size]` (each optional; move, then rotate, then scale), `matmul` (2 to 8 matrices), `invert` (a singular matrix gives the identity), `transpose`, `determinant`; `apply: [m, point]`, `applyDirection: [m, vector]` and `project: [m, point]` (divides by w; a w of 0 gives the zero vector) give a vector; `translationOf`, `eulerOf` and `scaleOf` read a matrix back. `add`, `mul` and the other number operators reject a matrix ("add takes numbers and vectors, not a matrix; use matmul or apply"), and an edit that needs a number or a vector rejects a matrix result. |
 | List | Up to 64 items of one kind (numbers, vectors or matrices) written as `list: [a, b, c]`, with the 64-node limit counting every item. `item: [list, index]` picks per element (the index rounds down and clamps), `listLength`, and `listSum`, `listMin`, `listMax` over numbers or vectors. There are no bundles or closures, and a list exists only as a literal inside one expression. Number operators reject a list the same way. |
 | Zone | `{ "state": name }` is a named value of the surrounding `repeat` or `simulate` modifier; `{ "zone": "iteration" }` counts passes from 0, and in `simulate` `"frame"`, `"time"` and `"delta"` give the position of the run. Outside those modifiers both throw an error that says to use them inside one. |
@@ -425,6 +425,21 @@ Limits, checked before evaluation: 64 nodes, depth 12, 250,000 elements, and 8,0
 elements). Numbers stay within 1e6, noise scale within 1000 and octaves within 4. An expression over faces reads a
 point attribute as the face centre or the face normal, and over points reads a tag as the mean of the faces around
 the point.
+
+Rotation is an Euler triple (a vector) or a matrix from `compose`; there is no separate quaternion value in a field, and the
+quaternion attributes above stay on the mesh. `compose`, `matmul` and `invert` build, chain and undo matrices. `frame` fills the gap between a surface normal and
+the rotation that stands something on it. Where the tangent has nothing across the normal (zero, parallel or opposite), the world axis least
+aligned with the normal stands in, so the same input gives the same frame. A zero normal gives no turn.
+These names are read by the field expressions of the library and of recipes, and an agent can pass them through MCP.
+`scene_capabilities` lists `frame` among the operator names, but its rotation note does not describe the `frame` fields
+or the `align` axis yet: the errors name them.
+
+Stand cones on a surface with their point along the normal and their side toward +X, by giving the rotation of an
+instances node the frame of the surface normal and a fixed tangent:
+
+```json
+{ "place": { "rotation": { "frame": { "normal": { "attr": "normal" }, "tangent": [1, 0, 0], "primary": "y", "secondary": "x" } } } }
+```
 
 ### Edges and face corners
 
