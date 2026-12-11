@@ -1604,7 +1604,7 @@ export class CrucibleRenderer {
     try {
       // The shadow program carries the clip test too, so it is compiled again with the main one.
       if (missing.includes(CLIP_PLANES_FEATURE)) {
-        if (!this.depthShaderFeatures.has(CLIP_PLANES_FEATURE)) this.rebuildDepthProgram(); // a retry after ProgramNotReady must not rebuild it again
+        if (!this.depthShaderFeatures.has(CLIP_PLANES_FEATURE)) this.rebuildDepthProgram();
         // The liquid pass builds its program again on its next draw, with the plane test.
         if (this.liquidProgram) backendFor(this).deleteProgram(this.liquidProgram);
         this.liquidProgram = null;
@@ -3184,7 +3184,7 @@ export class CrucibleRenderer {
 
   /**
    * Sets the world-space planes that cut every part without clipPlanes of its own, until the next call. Each plane is
-   * { normal: [x, y, z], constant }, and a point p stays when dot(normal, p) + constant is 0 or more. Pass at most 6, or [] to cut nothing.
+   * { normal: [x, y, z], constant }, and a point p stays when dot(normal, p) + constant is 0 or more. Pass at most 4, or [] to cut nothing.
    * Call it between renders to animate a cut. The renderer needs `clipPlanes` in its options, or a part with clipPlanes, so its shaders have the code.
    */
   setClipPlanes(planes) {

@@ -21,7 +21,7 @@ A plane is `{ normal: [x, y, z], constant }`. A point `p` stays when `dot(normal
 | `{ normal: [0, -1, 0], constant: 1.2 }` | everything at or below y = 1.2 |
 | `{ normal: [1, 0, 0], constant: 0 }` | the right half, x of 0 or more |
 
-A draw takes at most 6 planes. More than that, a normal of length 0 or a number that is not finite throws an error that says what to pass.
+A draw takes at most 4 planes. More than that, a normal of length 0 or a number that is not finite throws an error that says what to pass.
 
 ## On the renderer or on a part
 
@@ -35,7 +35,7 @@ const floor = { name: 'floor', geometry, matrix, material, clipPlanes: [] };
 
 ## Cost
 
-Without `clipPlanes` in the options and without a part that has them, the shaders have no plane code and the pictures are unchanged. With it on, each fragment tests up to 6 planes. A plane that moves redraws the shadow map on the next frame.
+Without `clipPlanes` in the options and without a part that has them, the shaders have no plane code and the pictures are unchanged. With it on, each fragment tests up to 4 planes. A plane that moves redraws the shadow map on the next frame.
 
 A renderer built without `clipPlanes` compiles its colour, shadow and liquid programs again the first time a part with `clipPlanes` arrives through `replaceParts`, so adding planes later works. It costs one program build, so pass `clipPlanes: []` in the options when you know cuts will come. `setClipPlanes` on a renderer that has neither the option nor such a part throws and says to pass `clipPlanes: []`.
 

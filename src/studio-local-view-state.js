@@ -2,6 +2,8 @@
 // state kept per Studio. It never touches the recipe, the history or the dirty flag, and saving or exporting writes the whole scene. This
 // file holds the pure transitions and the part filter; studio-local-view.js holds the command and the bar.
 import { clippedStandIn } from './studio-clip-region-state.js';
+
+export { nodeIsOutsideClipRegion, raycastInRegion } from './studio-clip-region-state.js';
 import { collectDescendantIds } from './studio-parenting.js';
 
 let nextViewId = 1;

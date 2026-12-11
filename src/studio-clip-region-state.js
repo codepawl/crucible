@@ -4,8 +4,6 @@
 
 let nextRegionId = 1;
 const MINIMUM_DRAG_PIXELS = 8;
-const DEPTH_PADDING_RATIO = 0.01;
-const DEPTH_PADDING_MINIMUM = 0.01;
 
 const subtract = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -32,13 +30,11 @@ function planeThrough(first, second, third, inside) {
 }
 
 /**
- * The six planes of the box a drag makes. `rays` are the view rays through the four corners of the dragged rectangle, in order
- * around it; four planes run along its sides and two close the box in depth, at the nearest and the farthest corner of
- * `depthPoints` (the corners of everything the scene holds), so the box reaches through the whole scene along the view.
+ * The four side planes of the box a drag makes. `rays` are the view rays through the four corners of the dragged rectangle, in order
+ * around it. The box reaches through the whole scene along the view, so it needs no planes in depth.
  * @param {{ origin: number[], direction: number[] }[]} rays Four rays.
- * @param {number[][]} depthPoints World points that set how deep the box reaches.
  */
-export function clipPlanesForDrag(rays, depthPoints) {
+export function clipPlanesForDrag(rays) {
   if (!Array.isArray(rays) || rays.length !== 4) throw new TypeError('clipPlanesForDrag needs the four rays through the corners of the dragged rectangle. Fix: pass one ray per corner.');
   const center = {
     origin: [0, 1, 2].map(axis => rays.reduce((sum, ray) => sum + ray.origin[axis], 0) / 4),
@@ -47,19 +43,11 @@ export function clipPlanesForDrag(rays, depthPoints) {
   const forwardLength = Math.hypot(...center.direction);
   const forward = center.direction.map(value => value / forwardLength);
   const inside = along({ origin: center.origin, direction: forward }, 1);
-  const planes = [0, 1, 2, 3].map(index => {
+  return [0, 1, 2, 3].map(index => {
     const first = rays[index];
     const second = rays[(index + 1) % 4];
     return planeThrough(first.origin, along(second, 1), along(first, 1), inside);
   });
-  const depths = (depthPoints.length > 0 ? depthPoints : [along(center, 1)]).map(point => dot(subtract(point, center.origin), forward));
-  const nearest = Math.min(...depths);
-  const farthest = Math.max(...depths);
-  const padding = Math.max(DEPTH_PADDING_MINIMUM, (farthest - nearest) * DEPTH_PADDING_RATIO);
-  const originDepth = dot(center.origin, forward);
-  planes.push({ normal: forward, constant: -originDepth - (nearest - padding) });
-  planes.push({ normal: forward.map(value => -value), constant: originDepth + (farthest + padding) });
-  return planes;
 }
 
 /** A clip region over the planes. The id changes with every region, so the viewport knows to replace its parts. */
@@ -84,6 +72,37 @@ export function clippedStandIn(part, region) {
   }
   if (!byRegion.has(region)) byRegion.set(region, Object.create(part, { clipPlanes: { value: region.planes } }));
   return byRegion.get(region);
+}
+
+/**
+ * Asks `query` to raycast `ray`, but only along the part of the ray that lies inside the clip region, so a person never picks
+ * what the region cuts away. With no region it is the plain raycast. The hit distance still counts from the ray's own origin.
+ */
+export function raycastInRegion(query, ray, region) {
+  if (!region) return query.raycast(ray);
+  const length = Math.hypot(...ray.direction);
+  const unit = ray.direction.map(value => value / length);
+  let enter = 0;
+  let leave = ray.maxDistance ?? Infinity;
+  for (const { normal, constant } of region.planes) {
+    const start = dot(normal, ray.origin) + constant;
+    const rate = dot(normal, unit);
+    if (rate === 0 && start < 0) return null;
+    if (rate > 0) enter = Math.max(enter, -start / rate);
+    if (rate < 0) leave = Math.min(leave, -start / rate);
+  }
+  if (enter > leave) return null;
+  const origin = ray.origin.map((value, axis) => value + unit[axis] * enter);
+  const hit = query.raycast({ ...ray, origin, maxDistance: leave - enter });
+  return hit ? { ...hit, distance: hit.distance + enter } : null;
+}
+
+/** True when a box (`{ min, max }`) lies wholly outside the clip region, so nothing of it shows. A missing box or region is not outside. */
+export function nodeIsOutsideClipRegion(region, bounds) {
+  if (!region || !bounds) return false;
+  const corners = [];
+  for (const x of [bounds.min[0], bounds.max[0]]) for (const y of [bounds.min[1], bounds.max[1]]) for (const z of [bounds.min[2], bounds.max[2]]) corners.push([x, y, z]);
+  return region.planes.some(({ normal, constant }) => corners.every(corner => dot(normal, corner) + constant < 0));
 }
 
 /** The bar's text while a clip region is on. */

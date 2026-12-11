@@ -1,4 +1,4 @@
-import { nodeIsOutsideLocalView } from './studio-local-view-state.js';
+import { nodeIsOutsideClipRegion, nodeIsOutsideLocalView } from './studio-local-view-state.js';
 // The left drag that selects what lies inside a rectangle: the marquee over the viewport, and the nodes it takes at release.
 // A node is taken when the screen box of its bounds touches the rectangle. In mesh edit mode the editor takes the rectangle instead.
 
@@ -30,6 +30,7 @@ export function nodeIdsInRectangle(controller, rectangle) {
     .filter(node => node.visible !== false && node.properties?.selectable !== false && !nodeIsOutsideLocalView(controller.viewState.localView, node.id))
     .filter(node => {
       const bounds = controller.nodeBounds(node.id);
+      if (nodeIsOutsideClipRegion(controller.viewState.clipRegion, bounds)) return false;
       const box = bounds && screenBoxOfBounds(bounds, project);
       return box !== null && boxesTouch(box, rectangle);
     })

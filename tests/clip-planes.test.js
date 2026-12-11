@@ -20,7 +20,7 @@ test('a plane is stored as a unit normal and a constant scaled with it', () => {
 test('clip planes refuse input that the shader could not use, and say what to pass', () => {
   assert.throws(() => packClipPlanes('x', scratch), /must be an array of planes.*Fix: pass \[\]/);
   const tooMany = Array.from({ length: MAX_CLIP_PLANES + 1 }, () => ({ normal: [0, 1, 0], constant: 0 }));
-  assert.throws(() => packClipPlanes(tooMany, scratch), /7 planes and a draw takes at most 6/);
+  assert.throws(() => packClipPlanes(tooMany, scratch), /5 planes and a draw takes at most 4/);
   assert.throws(() => packClipPlanes([{ normal: [0, 1], constant: 0 }], scratch), /plane 0 needs a normal of three finite numbers/);
   assert.throws(() => packClipPlanes([{ normal: [0, NaN, 0], constant: 0 }], scratch), /plane 0 needs a normal/);
   assert.throws(() => packClipPlanes([{ normal: [0, 0, 0], constant: 0 }], scratch), /normal of length 0/);

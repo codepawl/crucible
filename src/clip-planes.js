@@ -6,7 +6,7 @@ import { registerShaderFeatureCode } from './shader-registry.js';
 export const CLIP_PLANES_FEATURE = 'clipPlanes';
 
 /** The most planes one draw applies. The shader's plane array has this length. */
-export const MAX_CLIP_PLANES = 6;
+export const MAX_CLIP_PLANES = 4;
 
 const FLOATS_PER_PLANE = 4;
 const CLIP_UNIFORM_NAMES = Object.freeze(['clipPlanes[0]', 'clipPlaneCount']);

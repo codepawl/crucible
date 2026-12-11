@@ -51,7 +51,7 @@ registerStudioStyle(`
 }
 `);
 
-function createGroup(documentReference, name, exitLabel, exitKey, onExit) {
+function createGroup(documentReference, name, exitLabel, actionId, onExit) {
   const group = documentReference.createElement('div');
   group.className = `${BAR_CLASS}-group`;
   group.dataset.group = name;
@@ -61,10 +61,11 @@ function createGroup(documentReference, name, exitLabel, exitKey, onExit) {
   exit.type = 'button';
   exit.className = `${BAR_CLASS}-exit`;
   exit.textContent = exitLabel;
-  exit.title = `${exitLabel} (${exitKey})`;
+  exit.dataset.actionId = actionId;
+  exit.dataset.exitLabel = exitLabel;
   exit.addEventListener('click', onExit);
   group.append(label, exit);
-  return { group, label };
+  return { group, label, exit };
 }
 
 function barFor(context) {
@@ -75,8 +76,8 @@ function barFor(context) {
   element.setAttribute('role', 'status');
   element.setAttribute('aria-label', 'View state');
   element.hidden = true;
-  const local = createGroup(documentReference, 'local', 'Exit local view', '/', () => leaveLocalView(context));
-  const clip = createGroup(documentReference, 'clip', 'Clear clip region', 'Alt+B', () => clipClearHandler?.(context));
+  const local = createGroup(documentReference, 'local', 'Exit local view', 'view.localView', () => leaveLocalView(context));
+  const clip = createGroup(documentReference, 'clip', 'Clear clip region', 'view.clipRegion', () => clipClearHandler?.(context));
   element.append(local.group, clip.group);
   context.root.querySelector('.crucible-studio-viewport')?.append(element);
   const bar = { element, local, clip };
@@ -84,9 +85,18 @@ function barFor(context) {
   return bar;
 }
 
+// The key comes from the keymap, so a person's own binding shows in the tooltip.
+function titleExitButtons(context, bar) {
+  for (const { exit } of [bar.local, bar.clip]) {
+    const key = context.keyLabelOf?.(exit.dataset.actionId) ?? '';
+    exit.title = key ? `${exit.dataset.exitLabel} (${key})` : exit.dataset.exitLabel;
+  }
+}
+
 function showState(context) {
   const { localView, clipRegion, clipArmed } = context.controller.viewState;
   const bar = barFor(context);
+  titleExitButtons(context, bar);
   bar.local.group.hidden = !localView;
   if (localView) bar.local.label.textContent = localViewLabel(localView);
   const clipShown = Boolean(clipRegion || clipArmed);

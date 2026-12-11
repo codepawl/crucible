@@ -1424,7 +1424,7 @@ export function createStudio(container, {
     controller,
     announce: (message, target, kind, options) => announce(message, target, kind, options),
     announceError: message => announceError(message),
-    root, requestFrame: () => requestFrame(),
+    root, requestFrame: () => requestFrame(), keyLabelOf: actionId => keyLabel(keymap, actionId),
     agentPanel,
     selectInspectorTab: tab => selectInspectorTab(tab),
   };
