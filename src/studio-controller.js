@@ -2959,7 +2959,7 @@ export function createStudioController({
     selectedNodeId: () => selectedNodeId,
     keyLockGate,
   });
-  const { moveNodeKeyframe, deleteNodeKeyframe } = createNodeKeyActions({ recipe: () => currentScene.exportRecipe(), requireNode, commitNodeTracks });
+  const nodeKeyActions = createNodeKeyActions({ recipe: () => currentScene.exportRecipe(), requireNode, commitNodeTracks });
 
   function undo() {
     if (undoStack.length === 0) {
@@ -3146,8 +3146,7 @@ export function createStudioController({
     renameBookmark,
     setMotionTime,
     insertNodeKeyframe,
-    moveNodeKeyframe,
-    deleteNodeKeyframe,
+    ...nodeKeyActions,
     nodeKeyframeTimes,
     ...propertyKeyActions,
     animatedNodeProperties,
