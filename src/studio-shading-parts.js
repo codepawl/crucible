@@ -4,7 +4,7 @@
 
 import { collectDescendantIds } from './studio-parenting.js';
 import { ownsPart } from './studio-controller.js';
-import { NO_VIEW_STATE, isUnpickablePart, partsDrawingEdges as edgeParts, partsForViewState, raycastInRegion, viewStateKey } from './studio-local-view-state.js';
+import { NO_VIEW_STATE, isUnpickablePart, nodeIsOutsideClipRegion, partsDrawingEdges as edgeParts, partsForViewState, raycastInRegion, viewStateKey } from './studio-local-view-state.js';
 import { partsForTarget } from './part-display-draw.js';
 
 /** Solid: one grey clay for every part, matte, no maps. */
@@ -12,6 +12,9 @@ export const CLAY_MATERIAL = Object.freeze({ color: Object.freeze([0.58, 0.58, 0
 
 /** How much of a surface stays drawn while see-through is on: the objects behind it show through the rest. */
 export const SEE_THROUGH_OPACITY = 0.5;
+
+/** The selected nodes the viewport shows: one the clip region cuts away draws no outline. */
+export const selectedIdsInView = controller => controller.selectedNodeIds.filter(id => !nodeIsOutsideClipRegion(controller.viewState.clipRegion, controller.nodeBounds(id)));
 
 /**
  * Reads the scene parts that belong to the selected nodes (a group takes its children). The answer is kept until the scene

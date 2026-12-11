@@ -1604,7 +1604,7 @@ export class CrucibleRenderer {
     try {
       // The shadow program carries the clip test too, so it is compiled again with the main one.
       if (missing.includes(CLIP_PLANES_FEATURE)) {
-        if (!this.depthShaderFeatures.has(CLIP_PLANES_FEATURE)) this.rebuildDepthProgram();
+        this.rebuildDepthProgram();
         // The liquid pass builds its program again on its next draw, with the plane test.
         if (this.liquidProgram) backendFor(this).deleteProgram(this.liquidProgram);
         this.liquidProgram = null;

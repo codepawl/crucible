@@ -78,7 +78,7 @@ import { createViewportBars } from './studio-viewport-bars.js';
 import { createViewChips } from './studio-view-chips.js';
 import { reclampBars } from './studio-movable-bar.js';
 import { applyViewportLook } from './studio-workspace-viewport.js';
-import { createSelectedPartsReader, createThroughPicker, partsDrawingEdges, shadingPartsFor, seeThroughWorksIn, shadingPartsKey } from './studio-shading-parts.js';
+import { createSelectedPartsReader, createThroughPicker, partsDrawingEdges, selectedIdsInView, shadingPartsFor, seeThroughWorksIn, shadingPartsKey } from './studio-shading-parts.js';
 import { CONTEXT_LOST_MESSAGE, createPausedPictureNotice, describeFrameFailure, frameFailureReason, watchContextLoss } from './studio-context-loss.js';
 import { holdAgentEditToLocks } from './studio-agent-locks.js';
 import { assertAgentName, createAgentPresence, DEFAULT_AGENT_NAME, describeAgentEdit, diffRecipeNodes } from './studio-agent-presence.js';
@@ -3739,7 +3739,7 @@ export function createStudio(container, {
       shadowBounds: resolveAgentShadow(fitAgentShadow(controller.scene.shadow, controller.scene.parts), environment.lightDirection),
       pixelRatio: viewportSettings.pixelRatio,
       samples: viewportSettings.samples,
-      ground: rendererHasFloor && viewportFloorPart(rendererFloorHeight),
+      ground: rendererHasFloor && viewportFloorPart(rendererFloorHeight), clipPlanes: [], // the clip region needs the plane code from the first frame: a late shader rebuild never finishes linking
       ...rendererOptions,
     });
     partSync.reset(controller.scene, controller.scene.topologyRevision);
@@ -3896,7 +3896,7 @@ export function createStudio(container, {
       exposure: effects.exposure,
       time: controller.motionTime,
       lines: environment.lines,
-    }), support => support.drawSceneEdges(activeRenderer, partsDrawingEdges(controller.scene.parts, controller.viewState), readSelectedParts(controller.scene, controller.selectedNodeIds)));
+    }), support => support.drawSceneEdges(activeRenderer, partsDrawingEdges(controller.scene.parts, controller.viewState), readSelectedParts(controller.scene, selectedIdsInView(controller))));
   }
 
   // A pass that fails to compile is refused and the frame is drawn again without it, so one bad pass never pauses the picture.
