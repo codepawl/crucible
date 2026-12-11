@@ -1,10 +1,17 @@
 // Studio's Local view (#3873): a View menu toggle, its key and one bar that says what is on and takes it off.
 // It is view state held in studio-local-view-state.js. They are not in the recipe, the history or the dirty flag.
+import { CLIP_REGION_LABEL } from './studio-clip-region-state.js';
 import { addToLocalView, enterLocalView, exitLocalView, framePoseForBounds, localViewLabel, unionOfBounds, viewPoseOf } from './studio-local-view-state.js';
 import { registerStudioInstanceHook, registerStudioMenuEntry, registerStudioStyle } from './studio-registry.js';
 
 const BAR_CLASS = 'crucible-studio-view-state';
 const barsByRoot = new WeakMap();
+let clipClearHandler = null;
+
+/** The clip region module gives the bar's clear button its action; it cannot be imported here without a cycle. */
+export function setClipClearHandler(handler) {
+  clipClearHandler = handler;
+}
 
 registerStudioStyle(`
 .${BAR_CLASS} {
@@ -44,7 +51,7 @@ registerStudioStyle(`
 }
 `);
 
-function createGroup(documentReference, name, exitLabel, exitKey, onExit) {
+function createGroup(documentReference, name, exitLabel, actionId, onExit) {
   const group = documentReference.createElement('div');
   group.className = `${BAR_CLASS}-group`;
   group.dataset.group = name;
@@ -54,10 +61,11 @@ function createGroup(documentReference, name, exitLabel, exitKey, onExit) {
   exit.type = 'button';
   exit.className = `${BAR_CLASS}-exit`;
   exit.textContent = exitLabel;
-  exit.title = `${exitLabel} (${exitKey})`;
+  exit.dataset.actionId = actionId;
+  exit.dataset.exitLabel = exitLabel;
   exit.addEventListener('click', onExit);
   group.append(label, exit);
-  return { group, label };
+  return { group, label, exit };
 }
 
 function barFor(context) {
@@ -68,20 +76,38 @@ function barFor(context) {
   element.setAttribute('role', 'status');
   element.setAttribute('aria-label', 'View state');
   element.hidden = true;
-  const local = createGroup(documentReference, 'local', 'Exit local view', '/', () => leaveLocalView(context));
-  element.append(local.group);
+  const local = createGroup(documentReference, 'local', 'Exit local view', 'view.localView', () => leaveLocalView(context));
+  const clip = createGroup(documentReference, 'clip', 'Clear clip region', 'view.clipRegion', () => clipClearHandler?.(context));
+  element.append(local.group, clip.group);
   context.root.querySelector('.crucible-studio-viewport')?.append(element);
-  const bar = { element, local };
+  const bar = { element, local, clip };
   barsByRoot.set(context.root, bar);
   return bar;
 }
 
+// The key comes from the keymap, so a person's own binding shows in the tooltip.
+function titleExitButtons(context, bar) {
+  for (const { exit } of [bar.local, bar.clip]) {
+    const key = context.keyLabelOf?.(exit.dataset.actionId) ?? '';
+    exit.title = key ? `${exit.dataset.exitLabel} (${key})` : exit.dataset.exitLabel;
+  }
+}
+
 function showState(context) {
-  const { localView } = context.controller.viewState;
+  const { localView, clipRegion, clipArmed } = context.controller.viewState;
   const bar = barFor(context);
+  titleExitButtons(context, bar);
   bar.local.group.hidden = !localView;
   if (localView) bar.local.label.textContent = localViewLabel(localView);
-  bar.element.hidden = !localView;
+  const clipShown = Boolean(clipRegion || clipArmed);
+  bar.clip.group.hidden = !clipShown;
+  if (clipShown) bar.clip.label.textContent = clipRegion ? CLIP_REGION_LABEL : 'Drag a box in the viewport';
+  bar.element.hidden = !localView && !clipShown;
+}
+
+/** Redraws the bar after the local view or the clip region changed. */
+export function refreshViewStateBar(context) {
+  showState(context);
 }
 
 function redraw(context) {
