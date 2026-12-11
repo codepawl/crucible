@@ -115,7 +115,7 @@ Call `renderer.updateParts(parts)` to move or recolour parts without a new uploa
   <a href="https://crucible.codepawl.com/showcase.html"><img src="https://crucible.codepawl.com/previews/cook-monster.webp" alt="A hooded child with a club sits on a bed that floats above a white many-eyed monster, path traced by Cook" width="49%"></a>
 </p>
 
-Rebuild these pictures with `node scripts/render-readme-previews.mjs` ([guide](docs/readme-previews.md)). Made something with Crucible? [Post it in Show and tell](https://github.com/codepawl/crucible/discussions/new?category=show-and-tell). We feature picked work on the [showcase](https://crucible.codepawl.com/showcase.html#community), with credit.
+Rebuild these pictures with `node scripts/render-readme-previews.mjs` ([guide](https://github.com/codepawl/crucible/blob/main/docs/readme-previews.md)). Made something with Crucible? [Post it in Show and tell](https://github.com/codepawl/crucible/discussions/new?category=show-and-tell). We feature picked work on the [showcase](https://crucible.codepawl.com/showcase.html#community), with credit.
 
 ## For agents
 
@@ -141,7 +141,7 @@ The [MCP reference](docs/mcp.md) lists every tool. Two skills teach an agent to 
 | Realtime path tracer | Hybrid tracer with a radiance cache and a temporal denoiser. Experimental, not in the MCP server | WebGPU, with a WebGL2 fallback |
 | Light bake | Baked lightmaps | CPU, WebGL2 and WebGPU |
 
-MCP render jobs take the Cook backends `cpu`, `gpu` and `native` only. [Render engines](docs/render-engines.md) explains the native backend.
+MCP render jobs take the Cook backends `cpu`, `gpu` and `native` only. [Render engines](https://github.com/codepawl/crucible/blob/main/docs/render-engines.md) explains the native backend.
 
 ## Quality tiers
 
