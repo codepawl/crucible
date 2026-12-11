@@ -1504,7 +1504,7 @@ test('crucible agent starts the scene server without model keys or the session t
       },
     );
     assert.equal(exitCode, 1);
-    assert.deepEqual(serverEnvironment, { CRUCIBLE_CONFIG_DIR: temporaryDirectory, KEEP_ME: '1' });
+    assert.deepEqual(serverEnvironment, { CRUCIBLE_CONFIG_DIR: temporaryDirectory, KEEP_ME: '1', CRUCIBLE_BRANCHES_FILE: join(temporaryDirectory, 'out.json.branches.json') });
   } finally {
     await rm(temporaryDirectory, { recursive: true, force: true });
   }

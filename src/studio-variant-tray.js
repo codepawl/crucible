@@ -443,8 +443,8 @@ export function createVariantTray({ documentReference, controller, mountInto, an
 }
 
 registerStudioInstanceHook(context => {
-  const viewport = context.root.querySelector?.('.crucible-studio-viewport');
-  if (!viewport) return {};
+  const viewport = context.root?.querySelector?.('.crucible-studio-viewport');
+  if (!viewport || typeof context.root?.addEventListener !== 'function') return {};
   const setViewportLookLock = locked => {
     if (locked) context.root.dataset.variantLook = 'true';
     else delete context.root.dataset.variantLook;
