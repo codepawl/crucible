@@ -44,6 +44,7 @@ import { MAXIMUM_INSTALLED_PACKS, MAXIMUM_PACK_BYTES, MAXIMUM_PACK_FILES, MAXIMU
 import { geometryOnlyGlb } from './agent-query-asset.mjs';
 import { AGENT_ASSET_LIMITS, MAX_CHECKED_TRIANGLES, configureAssetByteLimit, assertCombinedAssetBytes, assertCombinedByteTotal, sceneAssetBytesLimitMessage } from '../src/agent-asset-limits.js';
 import { recipeAssetNeeds } from '../src/agent-scene-assets.js';
+import { BRANCHES_FILE_ENVIRONMENT_VARIABLE, syncBranchesFile } from '../src/agent-branches-file.js';
 import { namesCatalogFiles, resolveAssetPlacementNames, namesCatalogSequences, resolveCatalogSequenceNames, namesCatalogTextureMaps, resolveTextureSetNames } from '../src/agent-asset-names.js';
 import { sequenceFrameIds as sequenceFrameIdsOf, hasStreamedSequence } from '../src/agent-texture-sequence.js';
 import { referenceImageIds } from '../src/reference-images.js';
@@ -1026,6 +1027,17 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
     });
   }
 
+  // Hosts that show the scene (Studio) read the branches from a file next to it; a failed write never fails the tool.
+  async function mirrorBranches(sessionId, names) {
+    const filePath = process.env[BRANCHES_FILE_ENVIRONMENT_VARIABLE];
+    if (!filePath) return;
+    try {
+      await syncBranchesFile(filePath, names, name => invoke('branchRecipe', { sessionId, name }));
+    } catch (error) {
+      console.error(`Could not write the branches file: ${error.message}`);
+    }
+  }
+
   async function invoke(method, input, timeoutMs = callTimeoutMs()) {
     requireSession(input.sessionId);
     if (streamedSequencesUsed && typeof input.motionTime === 'number') await supplyStreamedFrames(page, input.sessionId, input.motionTime);
@@ -1654,7 +1666,9 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
           const { branch, ...rest } = input;
           await assertSceneAssetsFitAfterEdit(input.sessionId, input.operations);
           const branchRebakes = bakedSessionIds.has(input.sessionId) || bakeAfterOperations(input.operations) === true;
-          return invoke('branchApply', { ...rest, name: validateBranchName(branch), ...(await placedAssetData(input.operations, { transcodeKtx2: branchRebakes })) });
+          const forked = await invoke('branchApply', { ...rest, name: validateBranchName(branch), ...(await placedAssetData(input.operations, { transcodeKtx2: branchRebakes })) });
+          await mirrorBranches(input.sessionId, forked.branches);
+          return forked;
         }
         const bakeAfter = bakeAfterOperations(input.operations);
         const hadBake = bakedSessionIds.has(input.sessionId);
@@ -1962,7 +1976,9 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
       return enqueue(async () => {
         await requirePreviewRenderer();
         if (input.branch !== undefined) {
-          return invoke('keepBranch', { sessionId: input.sessionId, name: validateBranchName(input.branch), expectedRevision: input.expectedRevision });
+          const kept = await invoke('keepBranch', { sessionId: input.sessionId, name: validateBranchName(input.branch), expectedRevision: input.expectedRevision });
+          await mirrorBranches(input.sessionId, []);
+          return kept;
         }
         if (input.revision === undefined && input.checkpointId === undefined) throw new TypeError('Restore needs a checkpointId, a revision or a branch.');
         return invoke('restore', input);
@@ -1981,6 +1997,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
       return enqueue(async () => {
         await requirePreviewRenderer();
         const result = await invoke('dispose', input);
+        await mirrorBranches(input.sessionId, []);
         forgetSession(input.sessionId);
         for (const [nonce, pending] of inlineAsks) if (pending.sessionId === input.sessionId) inlineAsks.delete(nonce);
         for (const [reviewId, review] of rememberedReviews) if (review.sessionId === input.sessionId) rememberedReviews.delete(reviewId);

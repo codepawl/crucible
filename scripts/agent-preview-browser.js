@@ -1756,7 +1756,7 @@ window.__agentPreview = {
   branchRecipe({ sessionId, name }) {
     const record = requireSession(sessionId);
     const branch = record.branches.get(name);
-    return { recipe: branch.recipe, stale: branch.baseKey !== JSON.stringify(record.scene.exportRecipe()) };
+    return { recipe: branch.recipe, baseKey: branch.baseKey, stale: branch.baseKey !== JSON.stringify(record.scene.exportRecipe()) };
   },
   /** Keep one branch: replay its operations on the live scene (one revision), then drop every branch. */
   keepBranch({ sessionId, name, expectedRevision }) {
