@@ -72,6 +72,7 @@ export function normalizeReshapeEdit(edit, normalized, index, { finiteNumber, ve
       }
       if (normalized.axis === normalized.along) throw editField(index, 'along', edit.along, 'a different axis than axis, such as axis "x" with along "y"');
       normalized.factor = finiteNumber(edit.factor, index, 'factor', { minimum: -100, maximum: 100 });
+      if (edit.pivot !== undefined) normalized.pivot = vector(edit.pivot, index, 'pivot');
       break;
     case 'shrink_fatten':
       normalized.verts = editRuleObject(edit.verts, index, 'verts', VERTEX_RULE_HINT);
@@ -82,6 +83,7 @@ export function normalizeReshapeEdit(edit, normalized, index, { finiteNumber, ve
       normalized.verts = editRuleObject(edit.verts, index, 'verts', VERTEX_RULE_HINT);
       normalized.amount = finiteNumber(edit.amount, index, 'amount', { minimum: 0, maximum: MAX_RANDOMIZE_AMOUNT });
       normalized.seed = edit.seed === undefined ? 0 : editInteger(edit.seed, index, 'seed', 0, 4294967295);
+      normalized.alongNormals = editBoolean(edit.alongNormals, index, 'alongNormals');
       break;
     case 'duplicate_elements':
       normalized.offset = edit.offset === undefined ? [0, 0, 0] : vector(edit.offset, index, 'offset');

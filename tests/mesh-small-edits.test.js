@@ -3,6 +3,7 @@ import test from 'node:test';
 import { box } from '../src/geometry.js';
 import { editMesh, validateTopology, meshFromGeometry, applyMeshEdits, tagCounts, cornerNormals } from '../src/mesh.js';
 import { normalizeMeshEdits } from '../src/mesh-recipe.js';
+import { vertexNormals } from '../src/mesh-normals.js';
 
 const cube = () => meshFromGeometry(box(0, 1));
 const subdividedCube = () => applyMeshEdits(cube(), [{ op: 'subdivide', levels: 1, mode: 'simple' }]).mesh;
@@ -63,6 +64,18 @@ test('shear leans selected vertices along an axis about the selection centre', (
   }
 });
 
+test('shear about a pivot scales the lean by the distance from that point and a negative factor flips it', () => {
+  const pivot = [0, 0.5, 0];
+  const { mesh } = run(cube(), [{ op: 'shear', verts: { all: true }, axis: 'x', along: 'y', factor: 2, pivot }]);
+  const flipped = run(cube(), [{ op: 'shear', verts: { all: true }, axis: 'x', along: 'y', factor: -2, pivot }]).mesh;
+  for (let vertex = 0; vertex < 8; vertex++) {
+    const [x, y, z] = point(cube(), vertex);
+    assert.deepEqual(point(mesh, vertex), [x + 2 * (y - 0.5), y, z]);
+    assert.deepEqual(point(flipped, vertex), [x - 2 * (y - 0.5), y, z]);
+  }
+  assert.throws(() => normalizeMeshEdits([{ op: 'shear', verts: { all: true }, axis: 'x', along: 'y', factor: 1, pivot: [0, 1] }]), /edits\[0\]\.pivot/);
+});
+
 test('shear only moves the selected vertices', () => {
   const { mesh } = run(cube(), [{ op: 'shear', verts: { vertices: [0, 1] }, axis: 'z', along: 'y', factor: 1 }]);
   const original = cube();
@@ -97,6 +110,31 @@ test('randomize is deterministic for a seed, differs between seeds and stays wit
   }
   const zero = run(mesh, [{ op: 'randomize', verts: { all: true }, amount: 0 }]).mesh;
   sameBytes(zero, mesh);
+});
+
+test('randomize with alongNormals moves each selected vertex along its normal and leaves the rest', () => {
+  const mesh = subdividedCube();
+  const normals = vertexNormals(mesh);
+  const edit = { op: 'randomize', verts: { vertices: [0, 1, 2, 3, 4] }, amount: 0.05, seed: 3, alongNormals: true };
+  const { mesh: result } = run(mesh, [edit]);
+  let movedAny = false;
+  for (let vertex = 0; vertex < mesh.vertexCount; vertex++) {
+    const delta = point(result, vertex).map((value, axis) => value - mesh.positions[vertex * 3 + axis]);
+    if (vertex > 4) {
+      assert.deepEqual(delta, [0, 0, 0]);
+      continue;
+    }
+    const along = delta.reduce((sum, value, axis) => sum + value * normals[vertex * 3 + axis], 0);
+    assert.ok(Math.abs(along) <= 0.05 + 1e-6);
+    delta.forEach((value, axis) => near(value, along * normals[vertex * 3 + axis]));
+    movedAny ||= Math.abs(along) > 1e-4;
+  }
+  assert.ok(movedAny);
+  sameBytes(result, run(mesh, [edit]).mesh);
+  assert.notDeepEqual(Buffer.from(result.positions.buffer), Buffer.from(run(mesh, [{ ...edit, seed: 4 }]).mesh.positions.buffer));
+  const free = run(mesh, [{ ...edit, alongNormals: false }]).mesh;
+  assert.notDeepEqual(Buffer.from(result.positions.buffer), Buffer.from(free.positions.buffer));
+  assert.throws(() => normalizeMeshEdits([{ ...edit, alongNormals: 'yes' }]), /edits\[0\]\.alongNormals/);
 });
 
 test('randomize moves vertices that share a position by the same offset', () => {
