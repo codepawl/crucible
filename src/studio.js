@@ -57,6 +57,7 @@ import { createShapeAndSizeSettings } from './studio-size-fields.js';
 import { MIXED_PROPERTY_LABEL, MIXED_SELECT_VALUE, summarizeNodeSelection, syncObjectAndMaterialPanels } from './studio-multi-edit.js';
 import { createTimelinePanel } from './studio-timeline-panel.js';
 import { createTimelineDock } from './studio-timeline-dock.js';
+import { addKeyUnlessLocked } from './studio-timeline-row-toggles.js';
 import { cameraFocalLengthMillimetres, choiceDisplayLabel } from './studio-properties.js';
 import { AXIS_COLORS, createGridPartsKeeper, createViewWidget, describeBounds, describeCamera, describeGridStep, floorForViewport, studioDrawsFloor, viewportClipPlanes, viewportFloorPart, viewportGridLayout } from './studio-viewport-aids.js';
 import { formatLengthInputValue, lengthFromUnit, parseLengthInput, sceneLengthUnit } from './studio-units.js';
@@ -2808,8 +2809,7 @@ export function createStudio(container, {
     selectWorkspace('animate');
     try {
       await loadAgentSceneModules({ motion: { duration: 1, tracks: [] } });
-      controller.insertNodeKeyframe();
-      announce(`Keyframed at ${controller.motionTime.toFixed(2)} s`);
+      addKeyUnlessLocked(controller, announce);
     } catch (error) {
       announceError(error.message);
     }

@@ -1,44 +1,90 @@
 // The show and lock toggles at the end of each Animate timeline row, and the styles of the key drag (rectangle, readout, locked rows).
 // Show is the Scene list eye: it writes the part's own `visible` flag. Lock is Studio view state that is not written to
-// scene.json: a lane lock keeps the keys of a part (or of one channel) from being selected, moved or deleted in the timeline.
-// The lock set lives with the controller, so it survives selection changes and switching workspaces.
+// scene.json: a lane lock keeps the keys of a part (or of one channel) from being selected, moved, deleted or written by a
+// person, in the timeline and in every panel (the controller refuses them through studio-key-lock.js).
+// The lock set lives with the controller, so it survives selection changes and switching workspaces. A lock follows the part
+// id: deleting a part drops its lock (`prune`), and a new part that reuses the name starts unlocked.
 import { registerStudioStyle } from './studio-registry.js';
+import { lockedRowMessage } from './studio-key-lock.js';
+
+export { lockedRowMessage };
 
 const locksByController = new WeakMap();
 
-const groupLockKey = ({ kind, id }) => `${kind}:${id ?? ''}`;
-const channelLockKey = ({ kind, id, property }) => `${kind}:${id ?? ''}:${property}`;
+const entryKey = ({ kind, id, property }) => `${kind}:${id ?? ''}${property === undefined ? '' : `:${property}`}`;
+const groupEntry = ({ kind, id }) => ({ kind, id: id ?? null });
+const channelEntry = ({ kind, id, property }) => ({ kind, id: id ?? null, property });
 
-/** The timeline locks of one controller: whole parts and single channels. A locked part locks every channel under it. */
-export function timelineLocksFor(controller) {
+function nodeNameIn(controller, nodeId) {
+  const node = controller.exportRecipe().nodes.find(candidate => candidate.id === nodeId);
+  return node?.label ?? nodeId;
+}
+
+/**
+ * The timeline locks of one controller: whole parts and single channels. A locked part locks every channel under it.
+ * The first call for a controller registers the key lock guard; `announce` (the latest one passed) carries its status line sentences.
+ */
+export function timelineLocksFor(controller, announce = null) {
   if (!locksByController.has(controller)) {
-    locksByController.set(controller, createTimelineLocks());
+    const locks = createTimelineLocks();
+    locksByController.set(controller, locks);
+    controller.setKeyLockGuard?.({
+      isLocked: channel => locks.isLocked(channel),
+      nameOf: channel => nodeNameIn(controller, channel.id),
+      announce: message => locks.announce(message),
+    });
   }
-  return locksByController.get(controller);
+  const locks = locksByController.get(controller);
+  if (announce) {
+    locks.setAnnouncer(announce);
+  }
+  return locks;
 }
 
 export function createTimelineLocks() {
-  const locked = new Set();
+  const entries = new Map();
+  let announcer = () => {};
+  const toggle = entry => {
+    const key = entryKey(entry);
+    return entries.delete(key) ? false : Boolean(entries.set(key, entry));
+  };
   return {
-    isGroupLocked: target => locked.has(groupLockKey(target)),
-    isChannelLockedByGroup: target => locked.has(groupLockKey(target)),
-    isLocked: target => locked.has(groupLockKey(target)) || locked.has(channelLockKey(target)),
-    toggleGroup(target) {
-      const key = groupLockKey(target);
-      return locked.delete(key) ? false : Boolean(locked.add(key));
+    announce: message => announcer(message),
+    setAnnouncer(next) {
+      announcer = next;
     },
-    toggleChannel(target) {
-      const key = channelLockKey(target);
-      return locked.delete(key) ? false : Boolean(locked.add(key));
+    isGroupLocked: target => entries.has(entryKey(groupEntry(target))),
+    isChannelLockedByGroup: target => entries.has(entryKey(groupEntry(target))),
+    isLocked: target => entries.has(entryKey(groupEntry(target))) || entries.has(entryKey(channelEntry(target))),
+    /** True when the part or any one of its channels is locked: an action that touches every channel of the part must wait. */
+    isPartLocked: target => {
+      const part = groupEntry(target);
+      return [...entries.values()].some(entry => entry.kind === part.kind && entry.id === part.id);
+    },
+    toggleGroup: target => toggle(groupEntry(target)),
+    toggleChannel: target => toggle(channelEntry(target)),
+    /** Drops the locks of node parts that are no longer in the scene. */
+    prune(liveNodeIds) {
+      for (const [key, entry] of entries) {
+        if (entry.kind === 'node' && !liveNodeIds.has(entry.id)) {
+          entries.delete(key);
+        }
+      }
     },
     /** What a row must rebuild on. */
-    signature: () => [...locked].sort().join(','),
+    signature: () => [...entries.keys()].sort().join(','),
   };
 }
 
-/** The sentence the status line shows when a locked row refuses an edit. */
-export function lockedRowMessage(name, action) {
-  return `${name} is locked, so its keys cannot be ${action}. Unlock it with the lock button on its row.`;
+/** Add key writes every channel of the selected part, so a lock on the part or on one channel refuses it with the lock message. */
+export function addKeyUnlessLocked(controller, announce) {
+  const nodeId = controller.selectedNodeId;
+  if (nodeId && timelineLocksFor(controller, announce).isPartLocked({ kind: 'node', id: nodeId })) {
+    announce(lockedRowMessage(nodeId, 'added'));
+    return;
+  }
+  controller.insertNodeKeyframe();
+  announce(`Keyframed at ${controller.motionTime.toFixed(2)} s`);
 }
 
 /**
