@@ -36,6 +36,7 @@ import {
 import { decimateMesh, DECIMATE_MODES, DECIMATE_DELIMITERS } from './mesh-decimate.js';
 import { isModifierOperation, normalizeModifierEdit, runModifierEdit } from './mesh-modifiers.js';
 import { sculptMesh, checkSculptBudget } from './mesh-sculpt.js';
+import { radialProblem, normalizeRadial } from './sculpt-radial.js';
 import { shrinkwrapMesh } from './mesh-shrinkwrap.js';
 import { triangulatedSurface } from './mesh-surface-distance.js';
 import { createTriangleSurfaceIndex } from './mesh-query.js';
@@ -320,6 +321,11 @@ export function normalizeMeshEdits(edits) {
             throw editField(index, 'symmetry', edit.symmetry, `an array of axes from ${SCULPT_SYMMETRY_AXES.join(', ')}, such as ["x"]`);
           }
           normalized.symmetry = Array.from(new Set(edit.symmetry));
+        }
+        if (edit.radial !== undefined) {
+          const radialIssue = radialProblem(edit.radial);
+          if (radialIssue) throw editField(index, 'radial', edit.radial, radialIssue);
+          normalized.radial = normalizeRadial(edit.radial);
         }
         break;
       case 'shrinkwrap': {
