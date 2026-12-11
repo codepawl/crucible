@@ -1,20 +1,29 @@
-# Built-in headless AI CLI
+# Command line agent
 
-The `crucible` command includes a built-in headless AI agent and account authentication.
-You can build and edit 3D scenes directly from your terminal without setting up a separate MCP client.
-Every scene edit writes an updated recipe JSON file to disk.
+The `crucible` command can run a headless AI agent from your terminal. It builds or edits a scene from a prompt and writes the recipe JSON to a file after each edit. The same `crucible` command also converts and checks mesh files.
+
+This is one of three ways in. Studio is the app, `crucible-mcp` connects an agent you already use ([MCP guide](mcp.md)), and the library is for code. The command line agent suits one-off and scripted edits.
+
+| Command | Result |
+| --- | --- |
+| `npx crucible agent "<prompt>"` | A recipe file, and optionally a PNG, a GLB or a web build |
+| `npx crucible convert <file>` | A mesh in another format |
+| `npx crucible check-print <file>` | A print readiness verdict |
+| `npx crucible inspect <file>` | A mesh soundness report |
+| `npx crucible doctor` | A setup audit |
 
 ## Sign in
 
 1. Run `npx crucible auth login` to open your browser and sign in for 250 free credits, with no card needed.
-2. Run `npx crucible auth login --no-browser` on a headless machine to print the sign-in URL instead of opening a browser.
+2. Run `npx crucible auth login --no-browser` on a headless machine to print the sign-in URL.
 3. Run `npx crucible auth status` to print your remaining credits and account URL (`https://accounts.codepawl.com/account`).
-4. Run `npx crucible auth logout` to sign out: it asks the accounts server to revoke the saved session, then removes it from this machine.
+4. Run `npx crucible auth logout` to sign out. It asks the accounts server to revoke the saved session, then removes it from this machine.
 
-The CLI stores your session in `auth.json` inside `CRUCIBLE_CONFIG_DIR`, `%APPDATA%\crucible` on Windows, or `$XDG_CONFIG_HOME/crucible` on Linux and macOS. Only your own account can read the file. A session is used only with the proxy it was issued for: if `CRUCIBLE_AGENT_PROXY` names another host, the CLI asks you to sign in again instead of sending the token there.
-On POSIX systems, the directory uses mode `0700` and the file uses mode `0600`.
-For headless CI, set `CRUCIBLE_AGENT_TOKEN` instead of signing in with a browser.
-To connect your own external agent without signing in, use [crucible-mcp](mcp.md).
+The CLI stores your session in `auth.json` inside `CRUCIBLE_CONFIG_DIR`. The default is `%APPDATA%\crucible` on Windows and `$XDG_CONFIG_HOME/crucible` on Linux and macOS. Only your own account can read the file. On POSIX systems, the directory uses mode `0700` and the file uses mode `0600`.
+
+A session works only with the proxy that issued it. If `CRUCIBLE_AGENT_PROXY` names another host, the CLI asks you to sign in again. It does not send the token there.
+
+For headless CI, set `CRUCIBLE_AGENT_TOKEN` instead of signing in with a browser. To connect your own external agent without signing in, use [crucible-mcp](mcp.md).
 
 ## Run the agent
 
@@ -32,7 +41,7 @@ npx crucible agent "Add warm rim lighting" --scene mug.json --out mug-lit.json
 
 ## Pluggable AI routing & custom providers
 
-By default `crucible agent` uses the managed `crucible` provider (`https://agent.codepawl.com`). You can route turns through 14 built-in providers (`crucible`, `openai`, `anthropic`, `openrouter`, `gemini`, `groq`, `cerebras`, `together`, `fireworks`, `deepseek`, `mistral`, `ollama`, `lmstudio`, `vllm`) or any OpenAI Chat Completions / Anthropic Messages endpoint with ordered fallback hops and capability metadata (`vision`, `tools`, `streaming`):
+By default `crucible agent` uses the managed `crucible` provider (`https://agent.codepawl.com`). Turns can go through 14 built-in providers (`crucible`, `openai`, `anthropic`, `openrouter`, `gemini`, `groq`, `cerebras`, `together`, `fireworks`, `deepseek`, `mistral`, `ollama`, `lmstudio`, `vllm`) or any OpenAI Chat Completions / Anthropic Messages endpoint with ordered fallback hops and capability metadata (`vision`, `tools`, `streaming`):
 
 ```sh
 # Inspect built-in/custom providers, capabilities, and credential readiness
@@ -149,51 +158,70 @@ The agent keeps the model's thinking blocks, streamed or not, and sends them bac
 The CLI spawns `crucible-mcp` over stdio using the `--tools` preset you select (`core` by default, or `modeling`, `export`, `render`, `full`).
 After each mutating tool succeeds, the CLI exports the recipe and writes it atomically to `--out`.
 Your scene file stays valid JSON even if a later turn fails or hits `--max-turns`.
-During long multi-turn runs, older base64 preview images in message history are replaced with compact text placeholders beyond `--max-images` so context usage stays bounded, and optional `--render`, `--export-glb`, or `--export-web` outputs are written after the agent completes.
+In long runs, older preview images beyond `--max-images` become short text placeholders, so context use stays bounded.
+The optional `--render`, `--export-glb` and `--export-web` outputs are written after the agent finishes.
 
 ## Running out of turns
 
 A run ends with a saved scene and a short summary instead of stopping mid-edit.
 When about 20 percent of `--max-turns` is left (at least 1 turn, at most 8), the agent adds one short notice to the next model request.
-It says how many turns remain and asks the model to finish the current edit, save the scene and summarize what is done and what is left.
-With `--max-turns 10` the notice goes out with turn 9. It is added after the previous results and never rewrites earlier messages, so the request cache stays valid, and it works the same on the Anthropic and OpenAI routes. A run that ends before that turn sends exactly the requests it sent before.
-The threshold is `WRAP_UP_TURN_FRACTION` in `bin/crucible-agent-wrap-up.mjs`. There is no total time limit to count: `--timeout` bounds one model request.
 
-If the run still reaches `--max-turns`, it exits with code 1 and prints that it stopped at the limit, where the scene was saved (`--out`), and how to continue: run again with a higher `--max-turns` (up to 60) and the same `--session <file.json>`.
+It says how many turns remain. It asks the model to finish the current edit, save the scene and summarize what is done and what is left.
+
+With `--max-turns 10` the notice goes out with turn 9. The agent adds it after the previous results and never rewrites earlier messages, so the request cache stays valid. It works the same on the Anthropic and OpenAI routes.
+
+A run that ends before that turn sends exactly the requests it sent before.
+
+The threshold is `WRAP_UP_TURN_FRACTION` in `bin/crucible-agent-wrap-up.mjs`. There is no total time limit. `--timeout` bounds one model request.
+
+If the run still reaches `--max-turns`, it exits with code 1. It prints that it stopped at the limit and where it saved the scene (`--out`). To continue, run again with a higher `--max-turns` (up to 60) and the same `--session <file.json>`.
 
 ## Streaming & Studio event bridge (`--events`)
 
-Interactive runs and `--events` runs stream tokens over Server-Sent Events (SSE) on both Anthropic Messages and OpenAI Chat Completions routes, falling back cleanly if an endpoint replies with plain JSON (pass `--no-stream` to opt out). Passing `--events` prints one JSON line per event matching Studio's `crucibleShell.agentChat` contract:
+Interactive runs and `--events` runs stream tokens over Server-Sent Events (SSE) on both Anthropic Messages and OpenAI Chat Completions routes. If an endpoint replies with plain JSON, the agent falls back cleanly. Pass `--no-stream` to opt out.
 
-- `status` (`model`, `provider`, `modelId`, `effort`, `mode`, `models` candidate list)
-- `text` (incremental streamed text deltas)
-- `step` (concise tool action labels with `nodeId` when an edited object is targeted)
-- `notice` (route failover notices)
-- `done`, `stopped` (graceful `SIGINT`/`SIGTERM` cancellation), or `error`
+`--events` prints one JSON line per event, matching Studio's `crucibleShell.agentChat` contract:
+
+| Event | Fields and meaning |
+| --- | --- |
+| `status` | `model`, `provider`, `modelId`, `effort`, `mode`, `models` candidate list |
+| `text` | Incremental streamed text deltas |
+| `step` | Concise tool action labels, with `nodeId` when an edited object is targeted |
+| `notice` | Route failover notices |
+| `done`, `stopped`, `error` | The end of the run. `stopped` is a graceful `SIGINT` or `SIGTERM` cancellation |
 
 ## Setup diagnostics (`crucible doctor`)
 
-Run `npx crucible doctor` to audit Node.js, browser availability, MCP configs across all documented harnesses, a live MCP handshake probe, recent MCP activity/errors, `--assets` / `--jobs` directories, `--memory`, optional packages, Crucible skills, active AI provider credentials, and update status, or `npx crucible doctor --fix [--client <name>] [--tools <preset>]` to create missing directories and register or configure MCP clients safely with a `.bak` backup (see [mcp.md](mcp.md)).
+Run `npx crucible doctor` to audit these points:
+
+- Node.js and browser availability
+- MCP configs across all documented harnesses, a live MCP handshake probe, and recent MCP activity and errors
+- the `--assets` and `--jobs` directories, `--memory` and optional packages
+- Crucible skills, active AI provider credentials and update status
+
+Run `npx crucible doctor --fix [--client <name>] [--tools <preset>]` to create missing directories and register or configure MCP clients. It writes a `.bak` backup first (see [mcp.md](mcp.md)).
 
 ## Convert a mesh file (`crucible convert`)
 
-Run `npx crucible convert chair.obj --to stl --unit mm --up z` and Crucible writes `chair.stl` next to the input, then prints the triangle count and the size of the box around the mesh in the output unit. No agent, browser or app is needed.
+Run `npx crucible convert chair.obj --to stl --unit mm --up z`. Crucible writes `chair.stl` next to the input. It prints the triangle count and the size of the box around the mesh in the output unit. No agent, browser or app is needed.
 
 ```sh
 crucible convert box.stl --to obj --from-unit mm
 # Wrote /work/box.obj (with /work/box.mtl): 12 triangles, 2 x 1 x 3 m (x, y, z).
 ```
 
-- The input is an OBJ, STL or PLY file. GLB and 3MF input are not supported yet: reading 3MF is out of scope, and a `.3mf` input is refused with a message that says so.
+- The input is an OBJ, STL or PLY file. GLB input is not supported yet. A `.3mf` input is refused with a message that says reading 3MF is out of scope.
 - The output is OBJ, STL, PLY, 3MF or GLB. `--to` names it, or the extension of `--out` does. Without `--out` the file gets the input name and the new extension. An OBJ also writes its `.mtl` file beside it.
-- `--from-unit` and `--from-up` describe the input file. `--unit` and `--up` describe the output file. The defaults are metres and Y up. Many STL files are in millimetres, so pass `--from-unit mm` for those. GLB output is always metres with Y up, and 3MF output is always millimetres with Z up, so `--unit` and `--up` with `--to 3mf` are refused. Slicers prefer 3MF because it carries the unit: `crucible convert chair.obj --out chair.3mf`. The parts keep their position, with no move onto a print bed, and an open mesh is written as it is.
+- `--from-unit` and `--from-up` describe the input file. `--unit` and `--up` describe the output file. The defaults are metres and Y up. Many STL files are in millimetres, so pass `--from-unit mm` for those.
+- GLB output is always metres with Y up. 3MF output is always millimetres with Z up, so `--unit` and `--up` with `--to 3mf` are refused.
+- Slicers prefer 3MF because it carries the unit: `crucible convert chair.obj --out chair.3mf`. The parts keep their position and do not move onto a print bed. An open mesh is written as it is.
 - The command stops when an output file already exists. Pass `--force` to replace it.
 - `--json` prints one object with `out`, `files`, `format`, `triangles`, `size`, `unit` and `up`.
 - A read error is the reader's own message, such as the OBJ line that is wrong. A file over 256 MiB, or with more vertices or triangles than the readers allow (1,000,000 each), is refused. Exit code 1 means the command failed.
 
 ## Check a mesh file before you print it (`crucible check-print`)
 
-Run `npx crucible check-print part.stl` and Crucible says on the first line whether the file is ready to print, then gives one line for each check with the measured number. No agent, browser or app is needed.
+Run `npx crucible check-print part.stl`. The first line says whether the file is ready to print. Then Crucible prints one line for each check with the measured number. No agent, browser or app is needed.
 
 ```sh
 crucible check-print part.stl --up z --bed 220x220x250
@@ -209,12 +237,17 @@ crucible check-print part.stl --up z --bed 220x220x250
 - STL and OBJ files carry no unit, so the command reads them as millimetres. Pass `--unit cm|m|in|ft` when the file uses another unit. The output names the unit it assumed. `--up z` turns a Z up file upright, as `convert --from-up z` does.
 - `--min-wall` (default 0.8 mm) and `--bed <x>x<y>x<z>` are lengths in the file unit. `--max-overhang` is an angle in degrees from vertical (default 45). The checks are the ones `mesh_inspect` runs with `print` (see [mesh.md](mesh.md#check-a-model-before-you-print-it)).
 - A failing check adds one sentence on what to do. The output has no colour when it is not a terminal or when `NO_COLOR` is set.
-- `--json` prints the result of the library check as one JSON object, plus `file`, `unit`, `fileUp` and `parts`, and nothing else.
-- Exit code 0 means the file is ready, 1 means a check failed, and 2 means the command or the file cannot be used, such as a missing file, a wrong `--unit` or a file over 256 MiB.
+- `--json` prints one JSON object and nothing else. It holds the library check result plus `file`, `unit`, `fileUp` and `parts`.
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | The file is ready |
+| 1 | A check failed |
+| 2 | The command or the file cannot be used: a missing file, a wrong `--unit` or a file over 256 MiB |
 
 ## Check that a mesh file is sound (`crucible inspect`)
 
-Run `npx crucible inspect part.obj` and Crucible answers on the first line, "sound" or how many problems and warnings it found, then lists the numbers behind the answer and what to fix. It runs the mesh check that `mesh_inspect` and Studio use, on a file, with no agent, browser or app.
+Run `npx crucible inspect part.obj`. The first line says "sound" or how many problems and warnings Crucible found. Then it lists the numbers behind the answer and what to fix. It runs the mesh check that `mesh_inspect` and Studio use, on a file, with no agent, browser or app.
 
 ```sh
 crucible inspect open-box.obj
@@ -245,10 +278,16 @@ crucible inspect open-box.obj
 #   warning  4 boundary-edge: Open surface. Run fill_holes to cap each boundary loop, or add solidify if the part must be closed.
 ```
 
-- The input is an OBJ, STL, PLY, GLB or glTF file, picked by its extension. 3MF input is not supported yet. A glTF that points at a file or an address outside itself is refused: export a GLB so the file is read alone. Lengths, areas and volumes are in the unit of the file.
+- The input is an OBJ, STL, PLY, GLB or glTF file, picked by its extension. 3MF input is not supported yet. Crucible refuses a glTF that points at a file or an address outside itself. Export a GLB so the file is read alone. Lengths, areas and volumes use the unit of the file.
 - An error makes the exit code 1: a non-manifold edge, inconsistent winding, an inside-out part, a zero-area face. A warning, such as an open surface (`boundary-edge`) or a loose vertex, is listed but leaves the exit code 0. `--strict` makes warnings fail too, so a script can demand a closed surface. The split is the one `mesh_inspect` draws, where `ok` is false only for errors.
 - A file with several objects gets one total at the top and one verdict with its problems for each object. The exit code follows the worst of them.
 - `--max-problems <n>` (default 20) caps the listed problems and warnings and says how many more there are.
-- `--json` prints one JSON object and nothing else: `ok`, `errors`, `warnings`, `values`, `problems` and `objects`, each object with the same fields. A usage or read error still exits 2 with a plain message on stderr and nothing on stdout. STL and PLY vertices are welded on read, so a closed mesh reports as closed.
-- Exit code 0 means sound, 1 means a problem was found (with `--strict`, a warning too), and 2 means the command or the file cannot be used, such as a missing file, an unknown extension or a file over 256 MiB. The output has no colour.
-- In a script, `lintMeshWithValues(mesh)` from `crucible/addons/mesh` returns the same `values`, and every `lintMesh` result carries `warnings`, the number of findings that do not turn `ok` off.
+- `--json` prints one JSON object and nothing else: `ok`, `errors`, `warnings`, `values`, `problems` and `objects`. Each object has the same fields. A usage or read error still exits 2 with a plain message on stderr and nothing on stdout.
+- STL and PLY vertices are welded on read, so a closed mesh reports as closed. The output has no colour.
+- In a script, `lintMeshWithValues(mesh)` from `crucible/addons/mesh` returns the same `values`. Every `lintMesh` result carries `warnings`, the number of findings that do not turn `ok` off.
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | Sound |
+| 1 | A problem was found. With `--strict`, a warning counts too |
+| 2 | The command or the file cannot be used: a missing file, an unknown extension or a file over 256 MiB |

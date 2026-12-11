@@ -1,26 +1,56 @@
 # MCP scene authoring
 
-The `crucible-mcp` stdio server is included in npm release `0.5.0` and later.
-It uses the maintained MCP TypeScript SDK v2 server and a local browser runtime.
-The [official SDK documentation](https://ts.sdk.modelcontextprotocol.io/v2/) describes its transport and protocol APIs.
+An agent that connects to `crucible-mcp` builds a 3D scene through tools and sees every result as a picture. This is what it sees after it builds a table and asks for part names:
 
-Release `0.5.0` exposes twelve tools for bounded JSON scene authoring and local GLB imports.
-Release `0.6.0` adds five render job tools for PNG images, still sequences and MP4 video.
-Release `0.7.0` adds [procedural motion](agent-motion.md), transient preview seeks and motion sampling in snapshot jobs.
-Release `0.8.0` adds [imported character motion](agent-character-motion.md) with source joints and independent clip timing.
-Release `0.9.0` adds [visual review](agent-review.md) for several labeled views or poses from one isolated snapshot.
+![A scene_look picture of a table with its part names printed on it](/docs-media/agent-scene-look-labels.webp)
 
-This guide follows `main`, and the npm release can be older. A field, tool or behavior that the last release does not have carries a tag such as `{since 0.25.0}`: it needs that release or a later one, and an older server refuses it by name. `npx -y -p @codepawlhq/crucible crucible-mcp --version` prints the installed version. `npm run check:guide-fields` fails when this guide or the [game guide](game.md) names a field that is newer than the last release without the tag.
+Start the server with one command:
+
+```sh
+npx -y --package @codepawlhq/crucible crucible-mcp --backend gpu --memory 192
+```
+
+Your MCP client needs Node.js 20.19 or later and an installed Chrome or Chromium. The server uses the maintained MCP TypeScript SDK v2 ([SDK documentation](https://ts.sdk.modelcontextprotocol.io/v2/)).
+
+## How a session works
+
+![An agent edits with a tool, Crucible returns a picture, the person marks it or approves it, and the agent edits again](/docs-media/mcp-session-flow.svg)
+
+Tool results hold JSON text and structured metadata. The image bytes appear only in the image content block. Several scenes can be open at once.
+
+## The tools by job
+
+The server has 26 tools. The [Tools](#tools) table lists every argument.
+
+| Job | Tools | What they do |
+| --- | --- | --- |
+| Learn the limits | `scene_capabilities` | List topics, limits and field names |
+| Start a scene | `scene_create`, `scene_create_asset`, `scene_asset_catalog` | Build from a recipe or a GLB, list assets |
+| Read the scene | `scene_inspect`, `mesh_inspect`, `scene_walkmap` | Return node records, mesh lint and walkable cells |
+| Edit the scene | `scene_apply`, `mesh_edit`, `mesh_stack` | Change nodes, mesh topology and modifiers |
+| Look at it | `scene_look`, `scene_review`, `scene_fit_look` | Render a view, compare cameras, fit a reference |
+| Ask the person | `scene_ask_user` | Collect pins, colours and views from a person |
+| Keep or undo | `scene_checkpoint`, `scene_restore`, `scene_release_checkpoint` | Save, return to and drop saved states |
+| Take it out | `scene_export_recipe`, `scene_export_glb`, `scene_export_web` | Write a recipe, a model file or a web build |
+| Render a file | `scene_render_submit`, `scene_render_status`, `scene_render_result`, `scene_render_cancel`, `scene_render_release` | Run an image, still or video job |
+| Clean up | `scene_dispose` | Close a scene |
+
+## Releases
+
+This guide follows `main`, and the npm release can be older. A field, tool or behavior that the last release lacks carries a tag such as `{since 0.25.0}`. It needs that release or a later one. An older server refuses it by name. `npx -y -p @codepawlhq/crucible crucible-mcp --version` prints the installed version. `npm run check:guide-fields` fails when this guide or the [game guide](game.md) names a field that is newer than the last release without the tag.
+
+| Release | Adds |
+| --- | --- |
+| `0.5.0` | The `crucible-mcp` stdio server with twelve tools for bounded JSON scene authoring and local GLB imports |
+| `0.6.0` | Five render job tools for PNG images, still sequences and MP4 video |
+| `0.7.0` | [Procedural motion](agent-motion.md), transient preview seeks and motion sampling in snapshot jobs |
+| `0.8.0` | [Imported character motion](agent-character-motion.md) with source joints and independent clip timing |
+| `0.9.0` | [Visual review](agent-review.md) for several labeled views or poses from one isolated snapshot |
 
 To see what changed, including changes not yet released, read `https://crucible.codepawl.com/changelog.json`: `released` sections, `unreleased` entries and each entry's issue number and `breaking` flag.
 
-It renders scenes (several can be open) and returns PNG images through MCP image content.
-Tool results also contain JSON text and structured metadata.
-The image bytes appear only in the image content block.
-
 ## Requirements and launch
 
-The server requires Node.js 20.19 or later and an installed Chrome or Chromium executable.
 The npm package contains a prebuilt server and browser preview. A source checkout and Vite are unnecessary.
 The browser driver loads when `scene_create` or `scene_create_asset` runs. It does not download a browser.
 
@@ -67,6 +97,31 @@ For a built-in headless agent CLI without a separate MCP client, see [cli-agent.
    }
    ```
 
+### Launch options
+
+Only the person who starts the server sets these. No tool argument can set one. Each row links to the section that explains it.
+
+| Option | Values | Default | What it does |
+| --- | --- | --- | --- |
+| `--backend` | `gpu`, `cpu` | `gpu` | Picks the renderer backend ([browser and memory](#browser-and-memory)) |
+| `--memory` | integer MiB, 32 up to half of RAM, at most 4096 | 192 | Sets the render target budget ([browser and memory](#browser-and-memory)) |
+| `--browser` | absolute path | Chrome | Names another Chromium executable |
+| `--assets` | absolute folder | none | Folder of GLB files ([assets](#assets)) |
+| `--max-asset-bytes` | 1048576 to 268435456 | 64 MiB | Limit on one GLB and on the assets of one call ([assets](#assets)) |
+| `--packs` | absolute folder, or `none` | `~/.crucible/packs` | Folder of data-only [packs](packs.md) |
+| `--jobs` | absolute folder | none | Folder for render jobs and exports ([jobs, caches and audio](#jobs-caches-and-audio)) |
+| `--audio` | absolute folder | none | Scores that video jobs may use |
+| `--ffmpeg` | absolute path | found on the path | Names the encoder for video jobs |
+| `--warm-preview` | `on`, `off` | `off` | Starts Chrome with the server ([startup and schemas](#startup-and-schemas)) |
+| `--branches`, `--relations`, `--findings` | `on`, `off` | `on` | Hides a feature from the tools ([startup and schemas](#startup-and-schemas)) |
+| `--schema-compat` | `auto`, `off`, `gemini`, `openai-strict`, `vscode` | `auto` | Adapts `tools/list` schemas to a client |
+| `--tools` | a preset or a comma-separated list | all 26 tools | Lists only the chosen tools ([tool presets](#tool-presets)) |
+| `--gpu-queue`, `--gpu-queue-wait` | command, 1 to 3600 seconds | off, 600 | Shares the GPU through a queue ([paths and the GPU queue](#paths-and-the-gpu-queue)) |
+| `--addons`, `--allow-addon` | absolute folder, package name (up to 16) | none | Allows [third-party addons](addons.md#the-mcp-server-and-addons) |
+| `--version`, `--check-update`, `--help` | none | none | Print the version, ask the registry, list options |
+
+### Browser and memory
+
 The browser path is optional for a standard Google Chrome installation. Pass `--browser` for another Chromium executable.
 Using Node directly also avoids shell-specific npm launcher behavior in MCP clients on Windows.
 `--backend` accepts `gpu` or `cpu` and defaults to `gpu`.
@@ -76,16 +131,24 @@ A scene the budget cannot hold fails the call with the bytes it counted and a fi
 
 The memory guard of a render job or review follows `--memory`: the job fails when the Node process RSS passes max(512, memory + 128) MiB or the sampled browser heap passes max(256, two thirds of memory) MiB, so 384 and below keep the old 512 and 256 and a larger `--memory` raises both. A job on the native path tracer (`backend: "native"`) runs the Cook addon inside the Node process, so it gets an extra allowance on top of the Node limit: 640 MiB, plus 1 KiB per pixel, plus 2 MiB for each MiB of `--memory` (the 2 is a headroom choice, not a measurement), capped at 2048 MiB plus the same share of `--memory`. The error names the limit that tripped and, while `--memory` can still go up, the maximum for this machine.
 
+### Assets
+
 `--assets` selects an absolute directory containing GLB files.
 `--max-asset-bytes <bytes>` raises (or lowers) the 64 MiB limit on one GLB and on the assets of one call and scene, from 1048576 (1 MiB) to 268435456 (256 MiB). The default stays 64 MiB because a local Chrome test lost the preview page from 80 MiB; raise it only on a machine you control, for large scans such as Poly Haven trees. The limit error lists the three largest assets of the call with their sizes and suggests `gltf-transform simplify`, `gltf-transform meshopt` or smaller textures.
 The asset catalog reads regular files directly inside that directory, with limits of 256 GLB, BVH, HDR and CUBE files (images have their own cap; `.md`, `.txt` and `.json` files are not counted) and 64 MiB per file. A scene places at most 32 different assets, so unused files only count against the 256; both limit errors list the files or assets they counted. One call that places several assets, motion sources and sequence frames sends them to the preview page in one message, so their total is capped at 64 MiB too (`maxCombinedBytes`); grid files (`.67vg`) and look files count too. A call over it fails with an error that names the limit and the total, and the agent places the rest in later calls. The cap also holds for the whole scene: a render job loads every unique asset at once, so `scene_apply` refuses an add-node that would take the scene's unique assets (one asset placed many times counts once) past it, before the preview page loads anything. The scene's grid files count in that total, and a render job or review of a scene already over it fails with the same message before the preview page is handed over, so the page keeps its scene. The server adds up the file sizes first, so a refused call reads no file. Decoding takes 1,000,000 vertices, 4,096 parts and 1,024 joints at most; `scene_capabilities` reports every number under `assets`. They are lower than the `loadGltf` defaults (256 MiB, 8,000,000 vertices) because the server hands the whole file to the preview page as one base64 string, which crashed the page from 80 MiB in a local Chrome test. A file over a limit fails with an error that names the limit and the value it hit; a larger scene loads through `loadGltf` in code (see [gltf.md](gltf.md)). All limits live in `src/agent-asset-limits.js`.
+### Catalog behavior and asset formats
+
 Asset IDs bind file contents through SHA-256. The `--assets` folder is looked at again (names, sizes and modification times only, no file is read) whenever `scene_asset_catalog` is called and whenever a recipe, edit or icon item names a GLB or image sequence by name, so a GLB, image or HDRI copied in during the session is listed by the next catalog call and can be placed by name without a restart. A removed file leaves the list, and a rewritten file is listed under its new ID. An ID already pinned in a scene keeps its bytes check: if that file changed on disk, the read fails and the scene needs the new ID. The same count and size limits apply on every look. Installed packs are still checked once per runtime.
 Catalog imports retain supported textures, skins, morphs and animation clips.
 A Draco-compressed GLB (`KHR_draco_mesh_compression`, common in Sketchfab and NASA downloads) loads as it is: the server decodes its meshes when it reads the catalog, with the optional `draco3d` package, and the preview page receives a plain GLB. Install it where the MCP server runs (`npm install draco3d`). Without it, `scene_asset_catalog` lists the file under `skipped` with that advice, or re-export the file without Draco (in Blender, untick Compression in the glTF export). The 64 MiB limit applies to the decoded file, which is several times larger than the compressed one. A file whose Draco data holds a different point or face count than its accessors declare is skipped with both numbers.
 A GLB with KTX2 textures (`KHR_texture_basisu`, what gltf-transform `optimize` and Sketchfab's optimised exports write) loads as it is too: when reading the catalog the server validates each KTX2 image (at most 4096 x 4096 pixels per image and 64 million pixels per file) with the Basis transcoder that the optional `three` package ships, and sends the compressed GLB straight to the preview page, which transcodes to GPU-compressed mip levels (BC7, ASTC, ETC2 or DXT) and only falls back to RGBA8 or PNG where needed (contexts without compression, shared texture transforms, path tracing, light baking or standalone web export). Install `three` where the MCP server runs (`npm install three`). Without it, `scene_asset_catalog` lists the file under `skipped` with that advice, or re-export the textures as PNG or JPEG. Unchanged KTX2 textures stay compressed through `scene_export_glb`, and the 64 MiB limit applies to the GLB file (and any transcoded PNG fallback).
 A GLB that points at image files (a Kenney kit ships `boat.glb` plus `Textures/colormap.png`) loads as downloaded: the catalog reads each relative PNG, JPEG or WebP path from that folder or below it, counts it against the 64 MiB file limit and stores it inside the asset, so the asset ID covers the texture bytes. A remote or `data:` address, a path that leaves the folder (`..`, an absolute path, a link) and a missing or non-image file are refused with an error that names the GLB and the path. Buffers must still be embedded. Poly Haven and similar sites ship a glTF folder (`.gltf`, `.bin` and textures): bundle it first with one command (the `.bin` must be embedded; image files may stay beside the GLB), then put the result in the catalog directory: `npx @gltf-transform/cli copy tree_01_1k.gltf tree_01.glb`. A recipe places a catalog asset with an `asset` node field (see [the scene guide](agent-scene.md#placed-catalog-assets)).
 
+### Asset names
+
 The asset ID is the SHA-256 of the file, so it changes on every re-export. A placement can name the file instead: `asset: { "name": "sheep_body.glb" }` in `scene_create` and in a `scene_apply` add-node, or `assetName` beside `format` in the `scene_create_asset` recipe. Pass exactly one of `id` and `name`. The server resolves the name against the catalog when the call arrives and keeps only the ID, so the scene, its checkpoints and its render jobs stay pinned to the exact file. The name is the one `scene_asset_catalog` lists (`pack/file.glb` for a pack file) and must match exactly. An unknown name is refused with the nearest names, and two GLBs under one name are refused with a request to pass the ID.
+
+### Jobs, caches and audio
 
 `--jobs` selects the absolute folder that holds render jobs and exports (`scene_export_glb`, `scene_export_web`). The server checks it at startup. A directory link, such as a Windows junction made with `mklink /J` to put outputs on another drive, is followed once at startup, and the job store then works on and stays inside the real folder it points at; a path that is a file stops the server with a message naming `--jobs`. Links inside the folder are still never followed, and no tool call can name a path. `scene_capabilities` works without a job store: if the store cannot open it lists no records and reports `jobs.unavailable` with the reason, and a later call tries the store again.
 
@@ -95,20 +158,32 @@ The server also keeps Chrome's compiled GPU shaders between runs (GPU backend on
 
 `--audio` selects an absolute folder of `.wav`, `.mp3`, `.ogg` or `.flac` files that video jobs may use as a score.
 
+### Startup and schemas
+
 `--warm-preview on` starts Chrome together with the server instead of on the first scene, so the first `scene_create` does not wait for the browser (3.7 to 4.8 s on the measured machine). It is off by default, because a client that only lists tools or reads capabilities never needs a browser; `crucible agent` turns it on, since Chrome then starts while the model writes its first answer. A start that fails is not reported there: the first scene call starts the browser again and reports it.
 
 `--branches`, `--relations` and `--findings` each take `on` or `off` and default to `on`. `off` hides that feature from the tools: the `branch` field from `scene_apply`, the `relations` field from node records, and the findings from `scene_look`. They exist for benchmark control arms; any other value stops the server at startup.
 
 `--schema-compat` (`auto`, `off`, `gemini`, `openai-strict`, `vscode`; default `auto`) normalizes the `tools/list` schemas for Gemini and OpenAI strict function-calling validators and for VS Code, whose validator is plain Ajv with its draft-07 default (`vscode` drops the `$schema` meta-schema line and writes fixed-length tuples as draft-07 `items` with `minItems` and `maxItems`, so every input schema compiles and the client checks arguments before they reach the server). `auto` picks the mode from the client name (`Visual Studio Code` gets `vscode`) and keeps default/Claude Code schemas byte-identical; Zod still validates calls strictly at runtime.
 
+### Setup check
+
 Run `npx crucible doctor [--fix] [--client <name>] [--tools <preset>] [--json]` to check Node.js, Chrome/Chromium, all documented MCP harness configs (Claude Code, Claude Desktop, Cursor, VS Code, Codex CLI, Gemini CLI, Antigravity, Cline, Zed, plus the Claude Code plugin), a live MCP stdio handshake probe, the last recorded MCP runtime status/error, configured folders, `--memory`, optional packages (`draco3d`, `three`, `@codepawlhq/cook`), skills, active AI provider credential readiness, and Crucible updates (`--fix` creates folders and repairs or registers MCP configs with a `.bak` backup, and `--tools core` configures a token-saving MCP preset). When setup has `warn`-level issues (`CPU_BACKEND`, `LOW_MEMORY`, `SKILLS_OUT_OF_SYNC`, or runtime `SOFTWARE_WEBGL_FALLBACK`), the server attaches one-shot `setupWarnings` to the first non-error tool result (and immediately when `SOFTWARE_WEBGL_FALLBACK` occurs) and serves full details including optional `info` items (`ASSETS_UNCONFIGURED`, `JOBS_UNCONFIGURED`, `NATIVE_COOK_UNAVAILABLE`) under `scene_capabilities` `topic: "setupHealth"`. For code-first `CrucibleRenderer` setups, `installDevSceneHints(renderer)` from `@codepawlhq/crucible/addons/dev-scene-hints` emits structured dev health hints for unlit, coplanar, or floating geometry.
 
+### Tool presets
+
 `--tools` takes a preset name or a comma-separated list of tool names and presets, and the server lists and serves only those. Every tool schema is sent to the model on each turn, so a client that loads all of them up front pays for tools a task never uses; the render job tools alone are about 10 KB of schema. Available presets: `core` (15 authoring/look/asset tools), `modeling` (19, adds `mesh_stack`, `scene_walkmap`, `scene_fit_look`, `scene_release_checkpoint`), `export` (21, adds `scene_export_glb`, `scene_export_web`), `render` (24, adds the `scene_render_*` job tools), and `full` (all 26 tools, the default). You can combine a preset with extra tools, such as `--tools core,scene_export_glb`. Custom lists must include `scene_capabilities`, because the other tools point to it for their fields. An unknown name stops the server at startup with the list of valid names and presets. The server instructions name the listed tools, so the model does not reach for a hidden one, and a call to a hidden tool is refused as not found. Without the flag every tool is listed, exactly as before.
+
+### Paths and the GPU queue
 
 The server checks `--browser`, `--assets`, `--packs`, `--audio`, `--ffmpeg` and `--jobs` before it serves. A relative path, a missing executable or a bad flag value prints the reason and exits with code 1, instead of failing every request later.
 `--gpu-queue` makes the server share the GPU through a queue you already run (a script that starts a command once the card has room). Pass an absolute executable path, or a JSON array such as `["bash","/path/to/gpu-lock.sh"]`; a script on Windows needs the array form with its interpreter, because a bare `.sh` or `.cmd` path cannot be started directly. The server runs that command once for each unit of GPU work, with a small program appended, and waits until the command starts that program. The wrapper must pass its standard input through to that program: the program holds the card until the server closes its input, and a wrapper that does not pass it through frees the card at once (the server prints one line to stderr when that happens). These tools wait for the queue: `scene_look` and `scene_review` take the card as `light`; render jobs, and scene creates or edits that bake light, take it as `heavy`. A look or review that arrives while the server already holds the card for a render job joins that hold instead of asking the queue again, so the server never queues against itself; a look that arrives while a render job is still waiting for the card does not wait behind that job, it asks the queue for a light hold of its own. A script path that Windows cannot start directly (`.cmd`, `.bat`, `.ps1`, `.sh`) is refused at launch with the array form to pass. The tools that draw outside those paths run without the queue: `scene_ask_user` frames, the exports (`scene_export_glb`, `scene_export_web`) and the inspect tools. A render job waits as `queued`, and its elapsed deadline starts only when the queue grants the card. Cancelling a job, or a failed or cancelled call, gives the card back; the server only holds it while it renders, never while an agent is editing. The weight reaches the command as the environment variable `CRUCIBLE_GPU_WEIGHT`, so a wrapper can map it to its own setting. `--gpu-queue-wait <1..3600>` bounds the wait (default 600 seconds), and a call that waits longer fails with an error naming it. Only the person who starts the server sets these flags; no tool argument can name a command, and no shell reads the value. Without `--gpu-queue` nothing changes.
 
+### Addons
+
 `--addons` selects an absolute folder that holds `node_modules`, and each `--allow-addon <package name>` (repeat it, at most 16 times) allows one addon package from it ([third-party addons](addons.md#the-mcp-server-and-addons)). Only these two options choose addons, at startup. A tool call cannot load, name or change one. An addon that is not installed there, fails the addon contract, does not allow the running Crucible version, declares an entry file above 2 MiB, resolves to a real path outside the folder, or registers a kind it did not declare is skipped with a one-line reason on stderr, and the server keeps running. `scene_capabilities` topic `addons` lists the loaded and skipped addons and the kinds each registered. A recipe may then use a registered controller or camera kind in `game.player.controller` and `game.camera`; the error for an unknown name lists the available ones.
+
+### Process behavior
 
 These launch options remain outside tool arguments.
 The process runs below normal priority to reduce interference with other work.
