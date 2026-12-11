@@ -158,6 +158,12 @@ function createJoltWorld(prepared) {
   settings.mObjectVsBroadPhaseLayerFilter = new Jolt.ObjectVsBroadPhaseLayerFilterTable(broadPhaseLayers, 1, pairFilter, layerCount);
   settings.mMaxBodies = Math.max(1024, prepared.bodies.length);
 
+  if (prepared.substeps !== 1) {
+    throw new TypeError(`substeps ${prepared.substeps}: the Jolt adapter steps once per tick; use the Rapier adapter, or leave substeps out`);
+  }
+  if (prepared.colliders.some(collider => collider.margin)) {
+    throw new TypeError('collider margin: the Jolt adapter has no contact skin; use the Rapier adapter, or leave margin out');
+  }
   const jolt = new Jolt.JoltInterface(settings);
   const physicsSystem = jolt.GetPhysicsSystem();
   const bodyInterface = physicsSystem.GetBodyInterface();
@@ -286,6 +292,8 @@ function createJoltWorld(prepared) {
       creation.mAngularVelocity = scratchVector;
       creation.mLinearDamping = body.linearDamping;
       creation.mAngularDamping = body.angularDamping;
+      creation.mGravityFactor = body.gravityScale;
+      creation.mAllowSleeping = body.canSleep;
       if (body.ccd) creation.mMotionQuality = Jolt.EMotionQuality_LinearCast;
     }
     const created = bodyInterface.CreateBody(creation);

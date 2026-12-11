@@ -1,11 +1,12 @@
-// Four force fields that read the position more closely than wind or drag do: harmonic (a damped spring), charge
-// (softened inverse square), guide (pull along a curve) and texture (gradient or curl of seeded noise). They plug into
+// Five force fields that read the position more closely than wind or drag do: harmonic (a damped spring), charge
+// (softened inverse square), lennardJones (repel close, attract far), guide (pull along a curve) and texture (gradient
+// or curl of seeded noise). They plug into
 // the same evaluation as the older fields (`force-fields.js`), so particles, hair, cloth and bodies all get them.
 import { checkedNumber, checkedVector, distanceWeight, valueNoise } from './force-field-math.js';
 
-export const SHAPED_FORCE_FIELD_TYPES = Object.freeze(['harmonic', 'charge', 'guide', 'texture']);
-export const SHAPED_FIELD_KEYS = Object.freeze(['stiffness', 'damping', 'restLength', 'softening', 'curve', 'closed', 'along', 'swirl', 'mode']);
-export const SHAPED_FORCE_FIELD_LIMITS = Object.freeze({ maxCurvePoints: 128, maxSoftening: 100, minSoftening: 0.001, maxRestLength: 100 });
+export const SHAPED_FORCE_FIELD_TYPES = Object.freeze(['harmonic', 'charge', 'lennardJones', 'guide', 'texture']);
+export const SHAPED_FIELD_KEYS = Object.freeze(['stiffness', 'damping', 'restLength', 'softening', 'curve', 'closed', 'along', 'swirl', 'mode', 'size']);
+export const SHAPED_FORCE_FIELD_LIMITS = Object.freeze({ maxCurvePoints: 128, maxSoftening: 100, minSoftening: 0.001, maxRestLength: 100, minSize: 0.001, maxSize: 100, closestApproach: 0.8 });
 export const TEXTURE_MODES = Object.freeze(['gradient', 'curl']);
 
 // A step this long is the longest any solver here takes (rigid bodies at 60 Hz); a shorter step allows a stiffer spring.
@@ -100,6 +101,10 @@ export function normalizeShapedField(field, name, { maxStrength, maxRange, stepS
     const { minSoftening, maxSoftening } = SHAPED_FORCE_FIELD_LIMITS;
     return { softening: checkedNumber(field.softening ?? 0.1, `${name} softening`, minSoftening, maxSoftening) };
   }
+  if (field.type === 'lennardJones') {
+    const { minSize, maxSize } = SHAPED_FORCE_FIELD_LIMITS;
+    return { size: checkedNumber(field.size ?? 0.5, `${name} size (metres)`, minSize, maxSize) };
+  }
   if (field.type === 'guide') {
     const result = normalizeCurve(field, name, maxRange);
     result.along = checkedNumber(field.along ?? 0, `${name} along`, -maxStrength, maxStrength);
@@ -136,6 +141,20 @@ function addCharge(field, offsetX, offsetY, offsetZ, weight, target, targetOffse
   target[targetOffset] -= offsetX * scale;
   target[targetOffset + 1] -= offsetY * scale;
   target[targetOffset + 2] -= offsetZ * scale;
+}
+
+// Radial push of the 12-6 potential, 2 x^13 - x^7 with x = size / distance: zero at distance size * 2^(1/6), outward
+// (repelling) inside it and inward beyond it. The distance is held at 0.8 * size so the push stays at most about 31.6
+// times `strength`, and a particle on the centre gets no direction instead of an infinite push.
+function addLennardJones(field, offsetX, offsetY, offsetZ, weight, target, targetOffset) {
+  const distance = Math.hypot(offsetX, offsetY, offsetZ);
+  if (distance < TINY) return;
+  const ratio = field.size / Math.max(distance, field.size * SHAPED_FORCE_FIELD_LIMITS.closestApproach);
+  const ratioSixth = (ratio * ratio * ratio) ** 2;
+  const push = weight * ratio * ratioSixth * (2 * ratioSixth - 1) / distance;
+  target[targetOffset] += offsetX * push;
+  target[targetOffset + 1] += offsetY * push;
+  target[targetOffset + 2] += offsetZ * push;
 }
 
 // Closest point of the sampled polyline: writes the point to `nearest` and the unit tangent of its segment to `tangent`.
@@ -241,6 +260,8 @@ export function addShapedAcceleration(field, position, velocity, time, target, t
     addHarmonic(field, offsetX, offsetY, offsetZ, velocity, weight, target, targetOffset);
   } else if (field.type === 'charge') {
     addCharge(field, offsetX, offsetY, offsetZ, weight, target, targetOffset);
+  } else if (field.type === 'lennardJones') {
+    addLennardJones(field, offsetX, offsetY, offsetZ, weight, target, targetOffset);
   } else {
     addTexture(field, position, time, weight, target, targetOffset);
   }

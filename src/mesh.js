@@ -69,7 +69,7 @@ export function loadScatterPoints() {
   return import('./scatter-points.js');
 }
 
-/** Loads blurWeights, averageWeights, gradientWeights, mirrorWeights and normalizeWeights on first use, so the entry stays small. */
+/** Loads the weight tools (blur, average, gradient, mirror, normalize, clean, limit, transfer, sample, smear) on first use, so the entry stays small. */
 export function loadWeightTools() {
   return import('./weight-tools.js');
 }
