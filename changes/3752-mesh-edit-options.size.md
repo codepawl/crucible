@@ -1,1 +1,2 @@
 - tool:mesh_edit: eight more mesh edits (to_sphere, shear, shrink_fatten, randomize, shade_flat, shade_smooth, duplicate_elements, repair) need their field lists in the schema, 106 bytes; scene_create is unchanged (#3752)
+- scene:agent-scene+lazy: the eight new mesh edits (to_sphere, shear, shrink_fatten, randomize, shade_flat, shade_smooth, duplicate_elements, repair) add about 1,640 bytes gzip of lazy code, because agents and people asked for these modelling operations; the core scene shrinks by 9 bytes (#3752)
