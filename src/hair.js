@@ -9,7 +9,7 @@ export const HAIR_LIMITS = Object.freeze({ maxSegments: 8, ringSides: 3, taperAt
 
 // Triangles of a world-space surface with their areas, for area-weighted root sampling. Triangles with a NaN or
 // infinite position or normal are skipped, so one bad vertex cannot turn every root into NaN.
-function surfaceTriangles(positions, normals, indices) {
+export function surfaceTriangles(positions, normals, indices) {
   const triangles = [];
   let totalArea = 0;
   for (let corner = 0; corner < indices.length; corner += 3) {
@@ -164,7 +164,7 @@ function controlledPoints(strands, index, settings, time) {
 export function shapeStrands(strands, settings, shaping) {
   if (!shaping.guides && !shaping.clump && !shaping.groom?.length) return strands;
   const rootDirections = Array.from({ length: strands.count }, (_, index) => [...strands.directions.subarray(index * 3, index * 3 + 3)]);
-  return { ...strands, controls: groomStrands(restControls(strands, settings), rootDirections, settings.segments, shaping) };
+  return { ...strands, controls: groomStrands(restControls(strands, settings), rootDirections, settings.segments, { ...shaping, introducedBy: strands.introducedBy }) };
 }
 
 /** The polyline of every strand at rest (no sway, no fields), in world space. */
