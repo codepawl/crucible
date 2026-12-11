@@ -764,7 +764,7 @@ const towel = createCloth(positions, triangles, { preset: 'cotton', pinned, shri
 const balloon = createCloth(spherePositions, sphereTriangles, { preset: 'rubber', stiffness: 0.5, pressure: 60 });
 ```
 
-- `shrink` (-0.5 to 0.5, default 0) makes every rest length `1 - shrink` times what the mesh measures, stretch and bend links alike. 0.1 pulls the sheet tight: a strip hanging from a pinned row settles at 0.897 of its unshrunk length in the test. A negative value lets it hang loose.
+- `shrink` (-0.5 to 0.5, default 0) makes every rest length `1 - shrink` times what the mesh measures, stretch and bend links alike. 0.1 pulls the sheet tight: a strip hanging from a pinned row settles at 0.897 of its unshrunk length in the test. A negative value lets it hang loose. Rest angles of the dihedral bend model, sewing lengths and the rest volume of `softBody.pressure` keep their measured values.
 - `pressure` (pascals, -100 to 100, default 0) pushes every triangle along its normal with that pressure times its area, shared by its three corners. A closed mesh wound outward (counterclockwise seen from outside) inflates under a positive pressure and is squeezed by a negative one. The stretch links push back, so the sheet settles: a 12 by 8 sphere of radius 0.5 with `stiffness: 0.5` grows its mean radius by 3.5 percent at 100 and shrinks it by 5.9 percent at -100; a lower `stiffness` inflates further. This is a force, not a volume rule. A sheet that must hold a multiple of its rest volume uses `softBody.pressure` above (the constant-volume term, closed mesh only); the two can be combined.
 - `preset` fills `stiffness`, `bend`, `damping` and `density` (kg/m2, the cloth mass) for every one you leave out, and an option you pass wins. An unknown name fails and lists the names.
 
@@ -777,6 +777,8 @@ const balloon = createCloth(spherePositions, sphereTriangles, { preset: 'rubber'
 | rubber | 0.99 | 0.35 | 1.5 | 1.2 |
 
 `CLOTH_PRESETS` from the same import holds these numbers.
+
+Two limits of `pressure`: an open sheet is not refused, it is simply pushed along its normals like a sail in a steady wind. And a soft closed mesh under a strong negative pressure crumples instead of shrinking evenly (the sphere above at `stiffness: 0.2` and -100 does), so keep `stiffness` near 0.5 or above when you squeeze.
 
 ## Deforming a drawn part in place
 
