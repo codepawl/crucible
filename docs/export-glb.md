@@ -257,7 +257,8 @@ Drop an `.obj`, `.stl` or `.ply` file into the `--assets` folder and `scene_asse
 | PLY | ASCII, little and big endian binary, `x y z`, `nx ny nz`, `red green blue`, face lists of any size | UVs, edges, any element other than vertex and face |
 
 - A file without normals gets smooth area-weighted ones.
-- A `RangeError` covers over 1,000,000 vertices or triangles, a face over 65,536 vertices, or a PLY with no `element face`.
+- A `RangeError` covers over 1,000,000 vertices or triangles and a face over 65,536 vertices.
+- A PLY with no `element face` also throws a `RangeError`.
 - A syntax error is a `SyntaxError` that names the line and what to pass.
 - The catalog skips a mesh file it cannot read and lists it under `skipped` with the error as its reason. Naming such a file directly still throws.
 
