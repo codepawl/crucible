@@ -86,7 +86,8 @@ function formatTickLabel(time, step) {
   if (step >= 1) {
     return `${Math.round(time)} s`;
   }
-  return `${time.toFixed(step < 0.1 ? 2 : 1)} s`;
+  const decimals = String(step).split('.')[1]?.length ?? 1;
+  return `${time.toFixed(Math.min(3, decimals))} s`;
 }
 
 function readStoredHeight(storage) {
@@ -288,8 +289,7 @@ export function createTimelineDock({
 
   function placePlayhead() {
     const time = controller.motionTime;
-    const offset = keyMarkerOffset(time, duration);
-    playhead.style.insetInlineStart = `calc(${DOCK_NAME_WIDTH}px + ${offset})`;
+    playhead.style.insetInlineStart = `${DOCK_NAME_WIDTH + keyMarkerOffsetPixels(time, duration, canvasWidth())}px`;
     const fps = currentFps();
     frameOutput.textContent = `Frame ${Math.round(time * fps)}`;
     timeOutput.textContent = `${time.toFixed(2)} s of ${duration.toFixed(2)} s`;

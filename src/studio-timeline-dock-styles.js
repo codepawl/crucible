@@ -108,7 +108,17 @@ registerStudioStyle(`
 }
 .crucible-studio-timeline-settings-toggle .crucible-studio-icon { inline-size: 14px; block-size: 14px; }
 .crucible-studio-timeline-settings-toggle[aria-expanded="true"] { color: var(--studio-accent); }
-.crucible-studio-timeline-header > .crucible-studio-timeline-toggle { order: 2; }
+.crucible-studio .crucible-studio-timeline-header > button.crucible-studio-timeline-toggle {
+  order: 2;
+  border: 1px solid var(--studio-border);
+  background: var(--studio-surface);
+  color: var(--studio-text);
+}
+.crucible-studio .crucible-studio-timeline-header > button.crucible-studio-timeline-toggle[aria-expanded="true"] { color: var(--studio-accent); }
+@container (max-width: 900px) {
+  .crucible-studio-timeline-seconds { display: none; }
+  .crucible-studio-timeline-header { gap: var(--studio-space-8) var(--studio-space-12); }
+}
 /* Narrow docks keep the settings in a popover under the header. */
 .crucible-studio-timeline-header .crucible-studio-timeline-controls {
   order: 3;
