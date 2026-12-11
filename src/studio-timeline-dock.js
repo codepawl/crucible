@@ -264,7 +264,7 @@ export function createTimelineDock({
   autoKeyButton.setAttribute('aria-label', 'Auto-key');
   autoKeyButton.title = 'Auto-key: key every change to the selected part at the playhead';
 
-  const frameOutput = createElement(documentReference, 'output', { className: 'crucible-studio-timeline-frame', textContent: 'Frame 0' });
+  const frameOutput = createElement(documentReference, 'output', { className: 'crucible-studio-timeline-frame', textContent: 'Frame 0', attributes: { 'aria-label': 'Playhead frame' } });
   const timeOutput = createElement(documentReference, 'output', { className: 'crucible-studio-timeline-seconds', textContent: '0.00 s of 4.00 s' });
   const readout = createElement(documentReference, 'div', { className: 'crucible-studio-timeline-readout', attributes: { role: 'group', 'aria-label': 'Playhead' } }, frameOutput, timeOutput);
 

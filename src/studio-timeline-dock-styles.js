@@ -81,7 +81,22 @@ registerStudioStyle(`
   font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
-.crucible-studio-timeline-frame { color: var(--studio-text); font-weight: 600; }
+/* The readouts are fixed-width read-only boxes sized for the longest value (Frame 216000, 3600.00 s of 3600.00 s), so nothing after them moves while the frame counts. */
+.crucible-studio-timeline-frame,
+.crucible-studio-timeline-seconds {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  block-size: 28px;
+  padding-inline: var(--studio-space-8);
+  border-radius: var(--studio-radius-control);
+  background: var(--studio-surface);
+  font-variant-numeric: tabular-nums;
+  text-align: start;
+  white-space: nowrap;
+}
+.crucible-studio-timeline-frame { inline-size: calc(12ch + var(--studio-space-16)); color: var(--studio-text); font-weight: 600; }
+.crucible-studio-timeline-seconds { inline-size: calc(22ch + var(--studio-space-16)); }
 .crucible-studio-timeline-seconds { color: color-mix(in srgb, var(--studio-text) 78%, var(--studio-panel)); }
 .crucible-studio .crucible-studio-timeline-keygroup button.crucible-studio-timeline-addkey {
   display: inline-flex;
