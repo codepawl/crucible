@@ -82,6 +82,8 @@ Quaternion tangents retain their authored values.
 Other interpolation modes reject tangents.
 A `visible` track takes `STEP` only, since it is 1 or 0 and cannot blend, and both `scene_create` and `set-motion` accept `visible` tracks and up to 256 keyframes per track.
 
+A track takes `muted: true` (a boolean, or left out). A muted track keeps its keys and still counts toward the clip length, but it is never sampled: the part, material or camera holds its base value in playback, scrubbing, previews and renders, and a GLB export leaves the track out and lists it among the motion tracks it did not write. Set `muted` back to false, or leave it out, to play the track again.
+
 A motion is checked when it is set: every track is sampled at 33 evenly spaced times across the clip, so interpolation,
 `modifiers` and `extrapolation` that leave a property's range (a `generator` pushing `roughness` past 1, linear extrapolation
 taking `metallic` or camera `fov` out of range, a cubic dipping a scale below zero) are refused with the time they first fail,
