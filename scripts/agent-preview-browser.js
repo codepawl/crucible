@@ -34,6 +34,7 @@ import { assetCopyKey, recipeAssetNeeds } from '../src/agent-scene-assets.js';
 import { clipDisplayName, resolveClipIndex } from '../src/clip-name.js';
 import { exportGlb } from '../src/export.js';
 import { omittedFromGlb } from '../src/glb-export-omissions.js';
+import { sunLight } from '../src/export-sun-light.js';
 import { bakeMovingPartTracks, hasBakedNodeTracks, motionClip } from '../src/glb-export-motion.js';
 import { matrixFrame } from '../src/export-skeleton.js';
 import '../src/texture-update.js';
@@ -966,7 +967,7 @@ function posedExport(record, { bakeMotion }) {
   const { pointLights = [], spotLights = [], lightDirection, keyColor, keyIntensity, sunAngularRadius } = recipe.environment ?? {};
   const sun = lightDirection ? { direction: lightDirection, color: keyColor, intensity: keyIntensity, angularRadius: sunAngularRadius } : undefined;
   if (pointLights.length || spotLights.length || sun) {
-    options.lights = { pointLights, spotLights, sun };
+    options.lights = { pointLights, spotLights, directionalLights: sun ? [sunLight(sun)] : [] };
     written.lights = true;
   }
   return { parts: scene.parts.map(withoutRoundoffShear), options: { ...options, nodePaths: nodePathsOf(recipe.nodes) }, written };

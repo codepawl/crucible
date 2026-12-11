@@ -7,6 +7,7 @@ import { exportGlb } from '../src/export.js';
 import { parseGltf } from '../src/gltf.js';
 import { nodePropertiesFromExtras } from '../src/gltf-node-properties.js';
 import { GLB_EXPORT_NOTES } from '../src/glb-export-omissions.js';
+import { sunLight } from '../src/export-sun-light.js';
 
 const TOLERANCE = 1e-6;
 
@@ -66,7 +67,7 @@ test('at most 32 properties are read, in file order', () => {
 });
 
 function sunLights(sun) {
-  return { pointLights: [], spotLights: [], sun };
+  return { pointLights: [], spotLights: [], directionalLights: sun ? [sunLight(sun)] : [] };
 }
 
 function sunOf(binary) {
