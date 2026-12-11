@@ -1172,7 +1172,7 @@ The last menu of the top bar, **Help**, has four rows.
 
 ## Keymaps
 
-**Settings > Keyboard** (or the **Keys** step of the setup) switches the keys to another keymap preset: the Blender preset (the table above, the default), the Maya preset or the Cinema 4D preset. The change is live. Key presses, the keys beside menu rows, tooltips, the pill at the bottom of the viewport and the shortcuts dialog all follow it at once, with no reload. Only the keys the vendors list are set. Every other action keeps its key from the Blender preset. The sources are the lists of default keys of Autodesk, [the Maya keys](https://help.autodesk.com/cloudhelp/2025/ENU/Maya-KeyboardShortcuts/files/GUID-30CACC9D-8FBE-4B85-8A8F-C5ADF32DDD4E.htm), and Maxon, [Keyboard Shortcuts](https://help.maxon.net/c4d/en-us/Content/html/Shortcuts.html).
+**Settings > Keyboard** (or the **Keys** step of the setup) switches to another keymap preset: the Blender preset (the table above, the default), the Maya preset or the Cinema 4D preset. The change is live. Only the keys those presets list are set. Every other action keeps its key from the Blender preset. The key lists come from Autodesk, [the Maya keys](https://help.autodesk.com/cloudhelp/2025/ENU/Maya-KeyboardShortcuts/files/GUID-30CACC9D-8FBE-4B85-8A8F-C5ADF32DDD4E.htm), and Maxon, [Keyboard Shortcuts](https://help.maxon.net/c4d/en-us/Content/html/Shortcuts.html).
 
 | Action | Blender | Maya | Cinema 4D |
 | --- | --- | --- | --- |
@@ -1205,7 +1205,7 @@ The last menu of the top bar, **Help**, has four rows.
 | Insert a keyframe | I, K | S | F9 |
 | Play | Space | Alt+V | F8 |
 
-In Maya and Cinema 4D a tool key only selects the tool and its handles appear. It does not pick the object up under the pointer the way G, R and S do in Blender, so the shortcuts dialog has no "while holding" rows there. Studio's **Show all** shows everything that is hidden. Maya's own Ctrl+Shift+H is "Show Last Hidden", the nearest key it lists. The keys of the Holding-an-object context (X, Y and Z for an axis, Enter, Esc) do not change. The keys that switch between Move, Rotate and Scale while holding follow the preset.
+In the Maya preset and the Cinema 4D preset a tool key only selects the tool and its handles appear. It does not pick the object up the way G, R and S do in the Blender preset, so the shortcuts dialog has no "while holding" rows there. The keys of the holding context (X, Y and Z for an axis, Enter, Esc) do not change.
 
 ### Mouse by preset
 
@@ -1239,16 +1239,10 @@ In an axis view a plain orbit drag (a middle drag in the Crucible and Blender pr
 | Ctrl + wheel | Pan up and down | Pan sideways | none |
 | Alt + wheel | Step the timeline one frame | Step the timeline one frame | none |
 
-Studio leaves out these Blender keymap bindings because it has no matching action:
-
-- Shift + Ctrl + middle drag (Dolly View, since Studio's zoom already moves the eye)
-- Alt + middle drag toward a direction (snap to an axis view, which the view menu does)
-- Shift + right click (3D cursor)
-- Ctrl + Alt + wheel (orbit in steps)
 
 The Back and Forward buttons (undo and redo) are Studio's own in every preset.
 
-Maya and Cinema 4D also take **Alt** with a mouse button on the viewport. Alt and the left button orbit, Alt and the middle button pan, and Alt and the right button zoom (drag right or up to come closer). It works over the objects and the handles, and it never selects or drags a handle. Plain left drag orbits, and Shift, middle or right drag pan. The wheel keeps working in every preset.
+The Maya preset and the Cinema 4D preset also take **Alt** with a mouse button on the viewport. Alt and the left button orbit, Alt and the middle button pan, and Alt and the right button zoom. It never selects or drags a handle.
 
 ### Mouse
 
