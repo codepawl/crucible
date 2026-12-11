@@ -42,7 +42,10 @@ registerStudioStyle(`
   max-inline-size: 100%;
   min-inline-size: 0;
   padding: calc(var(--studio-space-8) - 1px);
-  overflow-x: auto;
+  overflow: auto hidden;
+  align-self: stretch;
+  scrollbar-width: thin;
+  scrollbar-color: var(--studio-scroll-thumb) transparent;
 }
 .${TRAY_CLASS}-list[data-fade-start="true"] { --variant-fade-start: 28px; }
 .${TRAY_CLASS}-list[data-fade-end="true"] { --variant-fade-end: 28px; }
@@ -104,7 +107,7 @@ export function createVariantTray({ documentReference, controller, mountInto, an
   note.className = `${TRAY_CLASS}-note`;
   note.hidden = true;
   const list = documentReference.createElement('div');
-  list.className = `${TRAY_CLASS}-list crucible-studio-scroll`;
+  list.className = `${TRAY_CLASS}-list`;
   element.append(note, list);
   const preview = documentReference.createElement('img');
   preview.className = `${TRAY_CLASS}-preview`;
@@ -292,7 +295,8 @@ export function createVariantTray({ documentReference, controller, mountInto, an
     const railBox = visibleBox((mountInto.closest?.('.crucible-studio') ?? mountInto).querySelector('.crucible-studio-toolbar'));
     const left = railBox ? railBox.right - viewportBox.left + CLEARANCE_PIXELS : CLEARANCE_PIXELS;
     const available = Math.max(0, viewportBox.width - left - CLEARANCE_PIXELS);
-    const width = Math.min(list.scrollWidth, available);
+    const plateWidth = Math.max(0, element.offsetWidth - list.clientWidth) || 0;
+    const width = Math.min(list.scrollWidth + plateWidth, available);
     const trayLeft = viewportBox.left + left + (available - width) / 2;
     let bottom = CLEARANCE_PIXELS;
     for (const obstacle of OBSTACLE_SELECTORS.map(selector => mountInto.querySelector(selector))) {
