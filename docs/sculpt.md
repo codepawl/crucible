@@ -129,6 +129,32 @@ Limits: at most 64 iterations per filter, and the filters of one edit may visit 
 
 Who can reach it: library code through `sculptFilterMesh`, and agents through the `sculpt` edit of a `scene_create` recipe, `mesh_edit` or `scene_apply`. The mesh code that agents load on demand also loads the filters, so a recipe with `{ "filter": "relax", "iterations": 8 }` in its `strokes` list builds like any brush stroke. `tests/agent-sculpt-reach.test.js` runs every stroke type and filter through a clean agent path.
 
+## Mask operations and hiding faces
+
+One edit can now grow, shrink or sharpen a mask and keep some faces out of the strokes that follow. Each is an entry in the same `strokes` list as the brushes and filters, so it runs in order and a replay gives the same bytes. They work in a recipe, `scene_create`, `mesh_edit` and `sculptMesh`, with no new tool.
+
+```json
+{ "op": "sculpt", "strokes": [
+  { "type": "mask", "center": [0, 0, 1], "radius": 0.4, "strength": 1 },
+  { "filter": "grow_mask", "iterations": 2 },
+  { "filter": "hide", "faceSets": [3] },
+  { "type": "inflate", "center": [0, 0, 0], "radius": 3, "strength": 0.2, "falloff": "constant" },
+  { "filter": "show_all" }
+] }
+```
+
+| Entry | Fields | What it does |
+| --- | --- | --- |
+| `grow_mask` | `iterations` 1 to 32 (default 1) | Each vertex takes the largest mask among itself and its edge neighbours. |
+| `shrink_mask` | `iterations` 1 to 32 | Each vertex takes the smallest mask among itself and its edge neighbours. |
+| `sharpen_mask` | `strength` above 0 to 1 (default 0.5), `iterations` 1 to 32 | Moves each value toward 0 (below 0.5) or 1 (above 0.5) by `strength` of the gap. 0.5 stays; strength 1 makes the mask all 0 or 1. |
+| `hide` | `faceSets`: ids, `maskAbove`: above 0 to 1 (at least one) | Hides the faces in those face sets (id 0 is the faces in no set) and every face with a corner whose mask is at or above `maskAbove`. Hides stack. |
+| `show_all` | none | Shows every face again. |
+
+Hidden vertices receive no stroke displacement: a vertex that sits only on hidden faces keeps the position it had when the `hide` ran (to the byte), and a vertex shared with a visible face still moves. Strokes before the `hide` still move them. Hiding lasts for that edit only and the mesh gets no hidden attribute. Studio's Hide masked works the same way, per session, so the two agree. A `hide` that would hide every face is refused, and a face set id the mesh does not have is refused with the ids it has. `select` still decides which vertices an edit may move.
+
+Mask operations change the mask of the vertices the edit selects. Vertices at the same position (a UV seam) share one mask value, the largest of their copies. The mask is stored when the edit has a mask stroke or the mesh already has a mask; `invert_mask` is a stroke, and it works through `mesh_edit` like the other strokes. `tests/agent-sculpt-reach.test.js` runs each entry through a clean agent path.
+
 ## Face sets: work on one region at a time
 
 A face set is a named group of faces, such as an arm, a panel or everything facing up. Make the sets from what the mesh already knows, grow or shrink them, then limit a filter to one set or hide the others:

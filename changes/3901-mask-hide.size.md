@@ -1,0 +1,1 @@
+- scene:agent-scene+lazy: the mask operations and face hiding load with the sculpt filters on demand, so a recipe or mesh_edit can grow, shrink and sharpen a mask and hide faces; the core scene:agent-scene bundle is unchanged (#3901)
