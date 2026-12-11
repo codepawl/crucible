@@ -5,9 +5,9 @@
 Each example is a Crucible scene with its source in the repository.
 
 ```cards
-Airport ramp | /showcase.html?scene=airport | A 787 at dusk with turnaround crew, shadows and HDRI lighting. | /previews/showcase-airport.webp
-AI data center | /showcase.html?scene=datacenter | Cutaway server hall with instanced racks, power and cooling. | /previews/showcase-datacenter.webp
 Container port | /showcase.html?scene=port | Quay cranes, container ship and live water reflections. | /previews/showcase-port.webp
+Monastery courtyard | /showcase.html | A stone courtyard lit by the sky alone, traced by Cook. | /previews/cook-monk.webp
+Bedtime monster | /showcase.html | A child in a bed swings a club at a white monster, traced by Cook. | /previews/cook-monster.webp
 Path tracer | #cook-path-tracer | Physically based stills traced by Cook with real bounce light. | /previews/cook-pabellon.webp
 ```
 
