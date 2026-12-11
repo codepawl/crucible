@@ -1,0 +1,1 @@
+- Field expressions gain `polar`, `cylindrical`, `spherical` and their inverses `fromPolar`, `fromCylindrical`, `fromSpherical`, and a `curve` input that maps a number through 2 to 32 points with linear or smooth interpolation (#3752)
