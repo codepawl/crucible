@@ -48,7 +48,7 @@ function roundCenter(point) {
 
 /**
  * The tool's state and pointer handling. `host` gives it the mesh and the commit path of the sculpt mode:
- * `target()` ({ mesh } or null), `ready()` (an error result or null), `raycast(x, y)`, `radius()`, `symmetry()`,
+ * `target()` ({ mesh } or null), `ready()` (an error result or null), `radialOn()`, `raycast(x, y)`, `radius()`, `symmetry()`,
  * `commit(edits, message)` (runs one atomic edit, announces its own failure) and `announce(message)`.
  */
 export function createDetailTool({ host }) {
@@ -115,7 +115,8 @@ export function createDetailTool({ host }) {
     const axes = host.symmetry();
     if (axes.length > 0) edit.symmetry = axes;
     const count = entries.length;
-    const result = host.commit([edit], `Refined at ${count} ${count === 1 ? 'spot' : 'spots'}${collapse ? ', short edges collapsed' : ''}`);
+    const notice = host.radialOn() ? '. Radial symmetry does not apply to Refine' : '';
+    const result = host.commit([edit], `Refined at ${count} ${count === 1 ? 'spot' : 'spots'}${collapse ? ', short edges collapsed' : ''}${notice}`);
     return result.ok === true;
   }
 

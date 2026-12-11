@@ -214,7 +214,7 @@ If another object uses the same geometry, entering edit mode gives this object a
 
 ## Sculpt with the Refine tool
 
-In sculpt mode the **Refine** chip makes the mesh finer where you point: click, or drag along the model, and long edges under the brush circle split in two. **Edge length** is the size to aim for and **Collapse short edges** also merges edges that are much shorter than that. One click or one drag is one undo step, and the recipe holds the same `detail` entries an agent writes (see [sculpt](sculpt.md#dynamic-detail-add-triangles-where-you-sculpt-remove-them-where-they-crowd)). Picking a brush turns the tool off.
+In sculpt mode the **Refine** chip makes the mesh finer where you point: click, or drag along the model, and long edges under the brush circle split in two. **Edge length** is the size to aim for and **Collapse short edges** also merges edges that are much shorter than that. One click or one drag is one undo step, and the recipe holds the same `detail` entries an agent writes (see the [sculpt guide](https://crucible.codepawl.com/sculpt.md)). Picking a brush turns the tool off. Mirror symmetry (X, Y, Z) applies and mirrors each spot. Radial symmetry does not apply, and the status line says so. With faces hidden (Hide Masked) Refine does nothing and asks you to show all faces first, because it would change the hidden faces. A locked part is still refined by a person, since locks only stop the agent. Esc during a drag leaves Sculpt mode and drops the drag without writing an edit.
 
 ## Sculpt with a gesture
 

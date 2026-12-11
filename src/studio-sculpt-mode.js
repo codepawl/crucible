@@ -1028,10 +1028,20 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
     },
   });
 
+  function readyToRefine() {
+    const blocked = readyForMeshCommand('using the Refine tool');
+    if (blocked) return blocked;
+    if (!hiddenMask) return null;
+    const message = 'Show all faces before refining: Refine would change the faces that are hidden.';
+    announce(message);
+    return { ok: false, message };
+  }
+
   const detailTool = createDetailTool({
     host: {
       target: () => (state ? { mesh: state.mesh } : null),
-      ready: () => readyForMeshCommand('using the Refine tool'),
+      ready: () => readyToRefine(),
+      radialOn: () => Boolean(radialState.radial),
       raycast: raycastSurface,
       radius: () => radius,
       symmetry: () => [...symmetry],

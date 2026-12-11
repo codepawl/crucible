@@ -201,3 +201,33 @@ test('Detail tool: the default size stays put across clicks while the tool is on
   const [first, second] = edits(controller);
   assert.equal(first.strokes[0].size, second.strokes[0].size);
 });
+
+test('Detail tool: hidden faces refuse a refine and leave the scene and undo stack unchanged', () => {
+  const { controller, sculptMode, messages } = mount();
+  sculptMode.setBrush('mask');
+  sculptMode.setStrength(1);
+  sculptMode.setRadius(0.5);
+  assert.equal(click(controller, sculptMode), true);
+  assert.equal(sculptMode.hideMasked().ok, true);
+  const before = shapeOf(controller);
+  const editsBefore = edits(controller).length;
+  sculptMode.detail.setActive(true);
+  const pixel = clickPixel(controller);
+  assert.equal(sculptMode.beginStroke(pixel.x, pixel.y), false);
+  assert.match(messages.at(-1), /Show all faces before refining/);
+  assert.equal(shapeOf(controller), before);
+  assert.equal(edits(controller).length, editsBefore);
+  assert.equal(sculptMode.hiddenCount > 0, true);
+});
+
+test('Detail tool: radial symmetry is ignored and the status line says so', () => {
+  const { controller, sculptMode, messages } = mount();
+  sculptMode.radial.setAxis('y');
+  sculptMode.detail.setActive(true);
+  sculptMode.setRadius(0.6);
+  assert.equal(click(controller, sculptMode), true);
+  assert.match(messages.at(-1), /Radial symmetry does not apply to Refine/);
+  const [written] = edits(controller);
+  assert.equal(written.radial, undefined);
+  assert.equal(written.strokes.length, 1);
+});
