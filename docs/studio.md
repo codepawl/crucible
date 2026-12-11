@@ -870,28 +870,26 @@ A part joins at most four collections, and a scene holds at most 32. Collections
 
 ## Camera and lights in the Scene list
 
-The scene camera, the sun and every point, spot and area light are listed above the nodes in the Scene list, each with its own icon. A mark for each light and the sun is drawn in the viewport. Click a row or a mark to select it. The camera opens the Camera tab, and the sun and the lights open the World tab.
+The scene camera, the sun and every point, spot and area light are listed above the nodes in the Scene list. A mark for each light and the sun is drawn in the viewport. Click a row or a mark to select it. The camera opens the Camera tab, and the sun and the lights open the World tab.
 
 - With the Move tool a light drags in the plane through it that faces the view, as one undo step.
-- Delete removes a selected light. After an object is deleted nothing is selected, so a second Delete removes nothing. Undo and redo bring back the selection of the step they restore.
+- Delete removes a selected light. The camera and the sun cannot be deleted.
 - A light added from the Add menu is selected, and its panel opens.
-- The camera is drawn only while the viewport looks away from it, after you orbit a scene whose camera a track moves.
-- These are not recipe nodes. They edit `camera` and `environment`. A light a motion track moves cannot be dragged, and the camera and the sun cannot be deleted.
+- A light a motion track moves cannot be dragged.
+- The camera is drawn only while the viewport looks away from it.
 - In code, `listSceneObjects()`, `selectSceneObject(key)`, `moveSceneObject(key, position)` and `deleteSceneObject(key)` on the controller do the same. The keys are `camera`, `sun`, `point:0`, `spot:0` and `area:0`.
-- The marks and the direction line of a light sit over the viewport, which is dark in both themes, so they use the trace colours.
 
 ### The sun
 
-The sun has no place of its own. Its mark stands at a fixed world point: from the middle of the whole scene, out toward the sun by 1.3 times the scene's radius (a set distance for an empty scene). A short ray points back at the scene. When selected, the sun draws a ring around the scene on the ground and a single direction arrow from its mark toward the scene.
+The sun's mark stands out from the middle of the scene toward the sun. A short ray points back at the scene. When selected, the sun draws a ring around the scene on the ground and a direction arrow.
 
-- Drag the mark (with the Move tool) or the direction arrow to turn the sun. The mark slides over a sphere around the scene. The pointer's point on that sphere sets the sun's azimuth and elevation (kept between 4 and 88 degrees like the sun pad). The whole drag is one undo step.
+- Drag the mark (with the Move tool) or the arrow to turn the sun. The azimuth and elevation (between 4 and 88 degrees) follow the pointer. The whole drag is one undo step.
 - A sun that a motion track or driver turns refuses the drag and says why.
-- Orbiting, panning and zooming leave the sun where it is, so it can sit out of view.
-- While it is out of view, a small copy of the mark with a chevron on its rim stands on the viewport's edge and points toward it, also when the sun is behind the camera. It slides along the edge to keep clear of the axis widget, the readout and the panels. Its tooltip is "Sun (out of view)". A click on it selects the sun and slides the view over to look at its mark, keeping the angle and distance.
+- Orbiting, panning and zooming leave the sun where it is, so it can sit out of view. Then a small copy of the mark with a chevron stands on the viewport's edge. A click on it selects the sun and turns the view to look at its mark.
 
 ### Light footprints
 
-A selected point, spot or area light draws a filled ground footprint of how far and how wide it reaches. A line links it to the ground, and an area light also shows its rectangle and facing arrow. Unselected lights keep a faint outline on the ground.
+A selected point, spot or area light draws a filled ground footprint of how far and how wide it reaches. An area light also shows its rectangle and facing arrow. Unselected lights keep a faint outline on the ground.
 
 Drag a handle on the footprint (or on an area light's sides) to aim, change range, widen or narrow a spot cone, or resize an area light. You do not need the Move tool. The whole drag is one undo step. An animated property refuses the drag and says why.
 
@@ -899,16 +897,12 @@ Drag a handle on the footprint (or on an area light's sides) to aim, change rang
 
 The Material tab starts with one row of colour swatches that scrolls sideways, with the add button fixed beside it.
 
-- A swatch shows the colour of one material and edits it. A click opens a colour picker (a saturation and brightness area, a hue strip, a hex field and quick picks). Every change shows live and the whole edit is one undo step. Escape puts the colour back.
+- A click on a swatch opens a colour picker (a saturation and brightness area, a hue strip, a hex field and quick picks). Changes show live and the whole edit is one undo step. Escape puts the colour back.
 - The add button opens the same picker and creates a material only when you confirm.
 - A swatch does not assign. Assign a material through the Material dropdown, the Face material select or a slot chip.
-- A scene with no materials shows "No materials yet" with a **New material** button where the dropdown would be. The Face material box says the same.
+- A scene with no materials shows "No materials yet" with a **New material** button.
 
-The controls open with a small picture of the selected material on a sphere. So you see what an edit does without finding the part in the viewport.
-
-- The picture is 96 px square and loads with the first selected material.
-- It uses the scene's own environment and effects, and follows every change in one redraw per burst of edits.
-- It is made only while the Material tab is open and the page is visible. With no material selected there is no picture.
+A small picture of the selected material on a sphere sits at the top, so you see what an edit does. It uses the scene's own environment and effects.
 
 The tab holds colour, roughness, metallic, clearcoat, clearcoat roughness, opacity, emission, glow colour and a Double sided switch. It also has collapsible sections for:
 
@@ -919,7 +913,7 @@ The tab holds colour, roughness, metallic, clearcoat, clearcoat roughness, opaci
 
 ### Add a texture set
 
-**Add texture set** ends the Texture maps list. Pick the image files of a downloaded texture set, or drop them on that row. Each file lands on its map slot of the selected object's material by file name, in any case and with `_`, `-`, `.`, space or camelCase between the words.
+**Add texture set** ends the Texture maps list. Pick the image files of a downloaded texture set, or drop them on that row. Each file lands on its map slot of the selected object's material by the words in its file name, in any case and with `_`, `-`, `.`, space or camelCase between them.
 
 | Map | Words in the file name |
 | --- | --- |
@@ -930,10 +924,9 @@ The tab holds colour, roughness, metallic, clearcoat, clearcoat roughness, opaci
 | Occlusion | `ao`, `ambientocclusion`, `occlusion` |
 | Height | `height`, `displacement`, `disp` |
 
-- It takes the same path as Import. The factors a single map resets (colour to white, roughness and metallic to 1) and a DirectX normal map's convention are the same.
 - The whole set is one undo step named Add texture set.
-- When a set holds both an OpenGL and a DirectX normal map, the OpenGL one is used. A second file for one map keeps the first in sorted order.
-- The status line says which maps were set and lists every skipped file with why: a name with no map word, an emission, opacity or packed occlusion-roughness-metallic image (a material has no slot for those yet), an extra file for a map already filled, or a file that is not a PNG, JPEG or WebP image. Nothing is guessed into a slot.
+- When a set holds both an OpenGL and a DirectX normal map, the OpenGL one is used.
+- The status line lists every skipped file with why: a name with no map word, an emission, opacity or packed occlusion-roughness-metallic image, an extra file for a map already filled, or a file that is not a PNG, JPEG or WebP image.
 - The row needs a host that keeps imported files (the same as Import) and a selected object whose material takes images.
 
 ## World, fog, film, effects and shadows
@@ -942,11 +935,10 @@ The tab holds colour, roughness, metallic, clearcoat, clearcoat roughness, opaci
 
 The Look workspace opens on the **Looks** tab, a gallery of small pictures of the open scene under each look. The built-in looks are ACES, AgX, Neutral and Standard, then Filmic, Warm, Cool, Contrast and Faded on the ACES transform.
 
-- Click a picture to apply that look as one undo step. It is the same change as the Color look select plus the built-in look. The picture of the look in use has a ring.
-- A second small renderer draws the pictures one at a time a moment after the scene settles. They are kept until the scene changes and wait until the tab is in view. A scene that renderer cannot draw leaves the slots empty, and the controls below still work.
+- Click a picture to apply that look as one undo step. The look in use has a ring.
 - A **Cube LUT** select loads a `.cube` look.
 
-The World, Effects and Render tabs list every scene-level look setting an agent can write, in groups with a title row you click to fold:
+The World, Effects and Render tabs list every scene-level look setting in groups with a title row you click to fold:
 
 | Tab | Groups |
 | --- | --- |
@@ -957,36 +949,32 @@ The World, Effects and Render tabs list every scene-level look setting an agent 
 | Group | Holds |
 | --- | --- |
 | **World** | The HDRI choice (None, `sky-clouds`, `studio-softbox`, or a catalog file the scene names), Show sky, Ground, HDRI strength and rotation, the sky top and bottom colors, Daylight, Fill and Ambient strength |
-| **Fog** | Fog density and color, and the main volume fog fields: density (0 is off), color, anisotropy, steps, noise amount and scale, and distance. The panel exposes 26 volume fog parameters in all |
+| **Fog** | Fog density and color, and the volume fog fields: density (0 is off), color, anisotropy, steps, noise amount and scale, and distance. The panel has 26 volume fog parameters in all |
 | **Film** | Exposure, Contrast, Saturation, Temperature, Vignette and Grain, with the **Color look** select as its first row |
 | **Effects** | Ambient occlusion and its radius, bloom strength, threshold and radius, depth of field blur and focus, motion blur shutter and object blur |
-| **Output** | A **Size** choice (1080p, 4K, 720p, and 9:16, 1:1 and 4:5 at 1080 wide, or Custom), then Width and Height in pixels and Frame rate in frames per second. It is kept in the recipe as `output`. Export image saves at it and a render job starts from it |
+| **Output** | A **Size** choice (1080p, 4K, 720p, and 9:16, 1:1 and 4:5 at 1080 wide, or Custom), then Width and Height in pixels and Frame rate. Export image saves at it and a render job starts from it |
 | **Shadows** | The shadow box: target, extent, distance, clip start and end |
-| **Quality** | The render switches: object reflections, floor sky trace, resolve coplanar, shadow cascades, sun bounce, specular AA |
+| **Quality** | Object reflections, floor sky trace, resolve coplanar, shadow cascades, sun bounce, specular AA |
 
 The Look panels also expose Physical Sky, Sky Clouds, Wetness, IES profiles, light linking, `.cube` LUTs, Line Art, `dither` and all 11 post-processing stages.
 
-- Only the first group of a tab starts open. Studio keeps which groups you open or fold in the browser with the other Settings, not in the recipe.
-- A group's title row stays at the top of the panel while its rows scroll under it and fade out below the title. The same fade closes the bottom edge while more of the panel lies below.
-- Numbers end at one edge with or without a unit, and the unit sits in a slot after them. A label always gets its full name with a gap before its control.
-- Choices read as names (ACES, AgX, Neutral, Standard) while the recipe keeps its own values.
-- A catalog HDRI shows its name, or Custom and the first eight characters of its ID.
+- Only the first group of a tab starts open. Studio keeps which groups you fold in the browser.
 - World, Fog, Quality and Shadows describe the whole scene, so they leave the tab while a light is selected and return with the sun.
-- Each edit is one undo step. A field a motion track animates (sky, fog, volume density, exposure, focus distance) is dimmed, locked and marked. A change an agent makes shows in the controls.
-- A shadow box the renderer cannot use (near past far) is refused, and the controls return to the recipe.
+- Each edit is one undo step. A field a motion track animates is dimmed, locked and marked.
+- A shadow box the renderer cannot use (near past far) is refused.
 - In code, `controller.updateSceneShadow(patch)` joins `updateLook`, and `describeSceneObject('world' | 'quality' | 'effects' | 'shadow')` gives the record a panel reads.
 
 Not shown yet: `volumeFog` bounds, ambient, drift, height falloff, shadow ambient, profile, detail and flow fields, `localVolumes` values, `liquid`, `wind`, `sky` (the physical sky), `lines`, `keyAffects` and the `look` cube file.
 
 ### Post passes
 
-The viewport draws a recipe's `postPasses` and `postPassesAntialias` as the MCP preview does, and stills taken from it include them. A scene with passes gets a renderer with a depth target, since passes may read `sceneDepth`. Render-only steps such as path tracing are not drawn in the viewport. They show in renders.
+The viewport draws a recipe's `postPasses` and `postPassesAntialias`, and stills taken from it include them. Render-only steps such as path tracing are not drawn in the viewport. They show in renders.
 
-A pass the viewport cannot run is named in a notice at the bottom of the viewport, one line per pass (`Post pass "foam" is not drawn here: <reason>`). The reason is a compile failure (the first line of the compiler message), a renderer that cannot take passes, or a supplied renderer without depth when a pass reads it. The picture keeps drawing without that pass. The notice goes when the pass draws or leaves the recipe. A refused pass is tried again only when its fragment text changes. The recipe is never touched.
+A pass the viewport cannot run is named in a notice at the bottom of the viewport (`Post pass "foam" is not drawn here: <reason>`). The picture keeps drawing without that pass. The recipe is never touched.
 
 ## Light, sun and camera properties
 
-Select a light in the Scene list, and the World tab lists what the agent can set on it, in four groups:
+Select a light in the Scene list, and the World tab lists what the agent can set on it:
 
 | Group | Holds |
 | --- | --- |
@@ -997,93 +985,84 @@ Select a light in the Scene list, and the World tab lists what the agent can set
 
 With no light selected, the tab shows the sun: its direction pad with the azimuth and elevation in degrees beside it, strength, color and size.
 
-The Camera tab has the view buttons on one row (Front, Right, Top, Iso and the projection switch). Under them a **Lens** group opens with the lens chips (24, 35, 50 and 85 mm). A chip lights when the focal length is within half a millimetre of it. The group also holds:
+The Camera tab has the view buttons on one row (Front, Right, Top, Iso and the projection switch). Under them a **Lens** group opens with the lens chips (24, 35, 50 and 85 mm). The group also holds:
 
 - focal length in millimetres and sensor width
 - field of view
 - orthographic size and an Ortho switch
 - clip start and end
 - shift
-- depth of field (f-stop and focus distance). An empty f-stop (the field shows "Off") turns depth of field off.
+- depth of field (f-stop and focus distance). An empty f-stop (the field shows "Off") turns it off.
 - the eye and target as numbers
 
-Each edit is one undo step, a slider, colour or scrub drag included.
+Each edit is one undo step.
 
-A field that a motion track or driver animates is locked, shown in the muted color and marked with a keyframe diamond named "Animated by a track". Edit its keyframes instead. The Position, Rotation and Scale headings each have a key diamond, filled when the object has a key on that property at the playhead. A click puts one there from the pose shown, or removes it. A keyed object's Position, Rotation and Scale are editable with Auto-key on, where an edit writes the key at the playhead, and locked with it off.
+A field that a motion track or driver animates is locked, shown in the muted color and marked with a keyframe diamond named "Animated by a track". Edit its keyframes instead. The Position, Rotation and Scale headings each have a key diamond, filled when the object has a key on that property at the playhead. A click puts one there or removes it. With Auto-key on, an edit of a keyed object writes the key at the playhead. With it off, those fields are locked.
 
-When an agent changes the scene file, Studio reloads it and the controls show the new values. Not shown yet: a light's `ies` profile, `affects` links and `lines`. In code, `controller.updateSceneLight(key, patch, { recordUndo })`, `controller.updateSceneCamera(patch)` and `controller.describeSceneObject(key)` do the same. The rows come from the table in `src/studio-properties.js`, so a later area adds rows and no panel code.
+When an agent changes the scene file, Studio reloads it and the controls show the new values. Not shown yet: a light's `ies` profile, `affects` links and `lines`. In code, `controller.updateSceneLight(key, patch, { recordUndo })`, `controller.updateSceneCamera(patch)` and `controller.describeSceneObject(key)` do the same.
 
 ## Clip region
 
-**Clip region** (`Alt+B`, View menu) shows only what lies inside a box you drag. Turn it on, then drag a rectangle in the viewport. The view keeps what is inside it, through the whole depth of the scene along the way you looked, and cuts the rest away. The bar at the top says "Clip region on" with a **Clear clip region** button. `Alt+B`, or `Esc` while waiting for the drag, clears it too.
+**Clip region** (`Alt+B`, View menu) shows only what lies inside a box you drag. Turn it on, then drag a rectangle in the viewport. The view keeps what is inside it, through the whole depth of the scene, and cuts the rest away. The bar at the top says "Clip region on" with a **Clear clip region** button. `Alt+B`, or `Esc` while waiting for the drag, clears it too.
 
 - It is view state only. The scene, the history, saved files, renders and exports keep every part.
-- It works with Local view, survives selection changes, undo and a switch of workspace, and ends when another scene loads.
-- A part cut away entirely shows no selection outline or gizmo. Clicks, snapping, box select and Select all skip what the region hides. The Scene list can still select it.
-- A part partly inside keeps its whole outline.
+- It works with Local view, and ends when another scene loads.
+- Clicks, snapping, box select and Select all skip what the region hides. The Scene list can still select it.
 
 ## Local view
 
-Work inside a crowded scene by looking at only what you picked. **Local view** (`/`, in the View menu) shows the selected parts and everything under them, frames them and puts a bar at the top of the viewport: "Local view: 2 parts" with an **Exit local view** button. Press `/` again, or the button, to leave. Every part is shown as before, and the camera is back where it was.
+**Local view** (`/`, in the View menu) shows only the selected parts and everything under them, frames them and puts a bar at the top of the viewport: "Local view: 2 parts" with an **Exit local view** button. Press `/` again, or the button, to leave. Every part is shown as before, and the camera is back where it was.
 
 - Clicks, box select and Select all only reach the parts in the view.
-- A part you add while it is on joins it. A part you had hidden stays hidden afterwards.
-- A part hidden by the view draws nothing in any shading mode (Wireframe edges included) and is skipped by snapping.
-- Select a hidden part in the Scene list, and it joins the view.
+- A part you add while it is on joins it. Select a hidden part in the Scene list and it joins too.
+- A part hidden by the view draws nothing in any shading mode and is skipped by snapping.
 - Loading another scene leaves local view.
-- It is not in the scene. It adds no history step and does not mark the scene as changed. Save and Export write the whole scene. It resets when you reload the page.
+- It is not in the scene. It adds no history step, and Save and Export write the whole scene.
 
 ## Selecting several objects
 
-Click an object to select it. Shift+click (or Ctrl or Command+click) adds an object to the selection, or takes it out if it is already in. The one you added last is the **active** object. A click on empty space clears the selection, and Shift+click on empty space leaves it alone. **A** selects every visible object, **Alt+A** clears the selection and **Ctrl+I** inverts it.
+Click an object to select it. Shift+click (or Ctrl or Command+click) adds an object to the selection, or takes it out if it is already in. The one you added last is the **active** object. A click on empty space clears the selection. **A** selects every visible object, **Alt+A** clears the selection and **Ctrl+I** inverts it.
 
-- The active object has a 2 px outline in the accent colour. The others have a 1 px outline in a deeper shade (`--studio-selection-others`).
-- Hovering over an unselected object in Object mode draws a lighter 1 px silhouette around it until the pointer leaves or presses down.
-- In the Scene list every selected row is tinted, and the active one more strongly (it also carries `aria-current`). A click on a row selects only that node. Shift or Ctrl or Command+click adds it or takes it out.
-- Where the shape outline cannot draw (no WebGL2, or part of the selection is behind the camera), Studio outlines the active node and at most 11 of the others by their convex hull.
-- A selection too dense for the shape outline (past 8,000 triangles) is drawn by the mask at 1 px. The active object is drawn over it at 2 px, from its own shape when it alone fits the 8,000 triangles, else from a second mask of its own. Only when that second mask cannot draw (no WebGL2) is the active object marked by its hull. One dense object selected alone is the mask at 2 px.
-- Delete removes every selected object (with what hangs below it). Duplicate, Copy and Paste copy every selected object. Each is one undo step. The copies are selected, and the copy of the active object is active. The copy of an object whose parent is copied too hangs from the parent's copy in the same place.
-- Move, rotate, scale, hide, reset transforms, shape settings (when every selected object shares the same basic shape type), material assignment and the Object and Material panels act on all selected objects as one undo step. Differing values show as **Mixed**, and shared values show directly. Editing a field writes it across the selection and keeps untouched axes on each object intact.
+- The active object has a 2 px outline in the accent colour. The others have a 1 px outline in a deeper shade.
+- Hovering over an unselected object draws a lighter 1 px outline around it.
+- In the Scene list every selected row is tinted, and the active one more strongly. Shift or Ctrl or Command+click adds a row or takes it out.
+- Delete removes every selected object (with what hangs below it). Duplicate, Copy and Paste copy every selected object. Each is one undo step. The copies are selected.
+- Move, rotate, scale, hide, reset transforms, shape settings (when every selected object shares the same basic shape type), material assignment and the Object and Material panels act on all selected objects as one undo step. Differing values show as **Mixed**.
 - The Properties head says how many are selected. The readout and keyframes follow the active object, and Tab edits the mesh of the active object.
 
 ## Rename in place
 
-A name you own is renamed where it is shown. The field replaces the name. Enter keeps the new one and Esc cancels. Clicking or tabbing away keeps a valid name and drops an invalid one. While the field is open no Studio key acts, so G, R, S, Delete and Ctrl+A type or edit text.
+A name you own is renamed where it is shown. Enter keeps the new name and Esc cancels. Clicking or tabbing away keeps a valid name and drops an invalid one. While the field is open no Studio key acts.
 
 | Name | How | What changes |
 | --- | --- | --- |
-| The scene file, in the top bar | One click on the name | Only the name part is the field. The type stays beside it as plain text and is kept on save: `.cru` (the default), `.scene.json`, `.json` or `.glb`, or the extension of the open file. Any other dot belongs to the name ("Scene 1.5" stays "Scene 1.5"). A type typed at the end is dropped. A long name ends in an ellipsis and its type stays visible |
-| An object, in the Scene list | Double click, or F2 on the active object (also **Edit > Rename** and the right click menu) | The label changes, the id stays, so two objects may share a label. One undo step. With several selected, F2 renames the active one |
+| The scene file, in the top bar | One click on the name | Only the name part is the field. The type stays beside it and is kept on save: `.cru` (the default), `.scene.json`, `.json` or `.glb`, or the extension of the open file |
+| An object, in the Scene list | Double click, or F2 on the active object (also **Edit > Rename** and the right click menu) | The label changes, the id stays, so two objects may share a label. One undo step |
 | A shot, in the Camera tab | Double click | The shot keeps its place and camera. A name another shot has is refused. One undo step |
 
-The camera, the sun, the lights, the materials (shown by id) and the names Studio gives (tools, sections, templates) are not renamed.
+The camera, the sun, the lights, the materials and the names Studio gives (tools, sections, templates) are not renamed.
 
-A bad name stays in the field with a mark and a reason under it:
+A bad name stays in the field with a reason under it:
 
-- Any name: empty or only spaces, or text that cannot be seen or flips the reading order (zero width characters and bidirectional controls).
-- A file name: any of `\ / : * ? " < > |` or a control character, a trailing dot, a Windows device name (CON, PRN, AUX, NUL, COM1 to COM9, LPT1 to LPT9, with or without an extension), and more than 120 characters.
+- Any name: empty or only spaces, or text that cannot be seen (zero width characters and bidirectional controls).
+- A file name: any of `\ / : * ? " < > |` or a control character, a trailing dot, a Windows device name (CON, PRN, AUX, NUL, COM1 to COM9, LPT1 to LPT9), and more than 120 characters.
 - A shot: more than 24 characters, or anything but letters, digits, - and _.
 - An object: more than 256 characters.
 
-Leading and trailing spaces are trimmed, and a new line becomes a space. The reason sits beside the name when the gap between the workspace tabs and the name holds it, and under the name otherwise.
+The scene name is not part of the recipe, so a rename does not mark the scene as changed. A web page cannot rename a file on disk. There Studio says "Renamed. Saved under this name next time." and the old file stays as it is.
 
-The scene name is not part of the recipe, so a rename does not mark the scene as changed. The next save, the document title and the draft use the new name. A web page cannot rename a file on disk. There Studio says once that the new name applies from the next save, and the old file stays as it is. The web page says "Renamed. Saved under this name next time."
-
-A host that passes `desktop.renameScene({ filePath, fileName })` is asked to rename the open file instead. It must not overwrite. It answers `{ filePath, fileName }` on success, or `{ exists: true }` when the name is taken, and Studio then shows "A file with this name already exists" in the field. A rejection that is not an error object counts as a failure too. While the host works, the field is read-only with a neutral ring, dimmed text and a turning mark (no turning with reduced motion). Esc and clicking away leave it open, and no second rename starts. A host that renamed the real file says only "Renamed". A host without that method sends the next Save through Save as with the new name suggested.
-
-While an input method composes text (Japanese, Chinese, Korean), Enter picks the candidate and does not keep the name, and clicking away does not commit.
+A host that passes `desktop.renameScene({ filePath, fileName })` is asked to rename the open file instead. It must not overwrite. It answers `{ filePath, fileName }` on success, or `{ exists: true }` when the name is taken. A host without that method sends the next Save through Save as with the new name suggested.
 
 ## Movable bars
 
-The shading switcher, the tool strip and the transform bar can be moved. Each has a grip of three dots at its edge. Drag it to put the bar anywhere inside the viewport. Press the arrow keys on it to nudge it (8 px, 32 px with Shift). Double-click it to put the bar back. A bar stays inside the viewport when the window changes size. Studio keeps its place in the browser (`crucible.studio.bar.<name>` in local storage).
+The shading switcher, the tool strip and the transform bar can be moved. Each has a grip of three dots at its edge. Drag it to put the bar anywhere inside the viewport. Press the arrow keys on it to nudge it (8 px, 32 px with Shift). Double-click it to put the bar back. Studio keeps its place in the browser.
 
-- **Tool strip.** The left rail is a floating panel in every layout. And nothing is reserved for it at the window edge. Its **Customize tools** button (at the foot) lists every tool, each row with the tool's icon and a dot at its end while it is shown. A click on a row shows or hides the tool. **Show all** brings them back. **Alt+T** shows or hides the whole strip. Studio keeps the choice (`crucible.studio.bar-items.tools`). Reordering is not offered yet.
-- **Transform bar.** It sits at the top left of the viewport. It starts with the **Orientation** button. The magnet turns snapping on (filled icon), and the figure beside it is the move step in the scene's unit. Its chevron opens a panel under the bar, with **Snap to** (Increment, Vertex, Face) and **Steps**: a **Move step** and a **Rotate step** field.
-  - Each is the same field as every other number field. Type a value (the move step also takes a unit such as `2 cm`, and any step from 0.0001 m and from 0.1 degrees is kept), drag sideways, or click the arrow at either end.
-  - **Settings > Editing** shows the same two fields, so a change in one shows in the other at once.
+- **Tool strip.** Its **Customize tools** button (at the foot) lists every tool. A click on a row shows or hides the tool. **Show all** brings them back. **Alt+T** shows or hides the whole strip. Reordering is not offered yet.
+- **Transform bar.** It sits at the top left of the viewport. It starts with the **Orientation** button. The magnet turns snapping on, and the figure beside it is the move step in the scene's unit. Its chevron opens a panel with **Snap to** (Increment, Vertex, Face) and **Steps**: a **Move step** and a **Rotate step** field.
+  - Type a value (the move step also takes a unit such as `2 cm`), drag sideways, or click the arrow at either end.
+  - **Settings > Editing** shows the same two fields.
   - Scale snapping has a fixed step of 0.1 and no setting.
-  - The proportional toggle and its falloff and size button work in edit mode, where **O** also toggles it. They are dimmed outside it.
-  - The panel opens below the bar, or above it when the bar is in the lower half, and ends at the chevron near the right edge.
+  - The proportional toggle and its falloff and size button work in edit mode, where **O** also toggles it.
 
 ## Keys
 
