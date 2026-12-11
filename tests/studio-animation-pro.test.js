@@ -355,6 +355,6 @@ test('Anim Pro places subtabs first and renders multi-column Graph, Dope/NLA, an
   assert.ok(panel.element.querySelector('.crucible-studio-anim-transform-grid'));
 
   const styles = registeredStudioStyles();
-  assert.match(styles, /\.crucible-studio-anim-graph[\s\S]*max-block-size:\s*168px;/);
+  assert.match(styles, /\.crucible-studio-anim-graph[\s\S]*max-block-size:\s*132px;/);
   assert.match(styles, /\.crucible-studio-anim-pro :is\(button, select, input\):focus-visible[\s\S]*outline-offset:\s*-2px;/);
 });

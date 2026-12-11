@@ -126,7 +126,7 @@ export function prepareStrokes(strokes) {
   });
 }
 
-function falloffWeight(kind, relative) {
+export function falloffWeight(kind, relative) {
   if (kind === 'sphere') return Math.sqrt(Math.max(0, 1 - relative * relative));
   if (kind === 'sharp') return (1 - relative) ** 2;
   if (kind === 'linear') return 1 - relative;
@@ -174,7 +174,7 @@ function rotatePointAroundAxis(point, origin, axis, angle) {
   ];
 }
 
-function sampleAreaFrame(hits) {
+export function sampleAreaFrame(hits) {
   let weightSum = 0;
   const center = [0, 0, 0];
   const normal = [0, 0, 0];
