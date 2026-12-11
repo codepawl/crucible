@@ -2,4 +2,4 @@
 export { sweepCurve } from './curve-sweep.js';
 export { fillCurve } from './curve-fill.js';
 export { offsetCurve } from './curve-offset.js';
-export { reverseCurve, subdivideSegment, splitCurve, joinCurves, closeCurve, openCurve, resamplePoints, setHandleType } from './curve-edit.js';
+export { reverseCurve, subdivideSegment, subdivideCurve, sampleCurve, splitCurve, joinCurves, closeCurve, openCurve, resamplePoints, setHandleType } from './curve-edit.js';
