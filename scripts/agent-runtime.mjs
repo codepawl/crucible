@@ -6,8 +6,8 @@ import { createHash, randomUUID, randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir, totalmem } from 'node:os';
 import { sampleBrowserHeap, memoryGuardLimits, exceedsMemoryGuard, memoryGuardMessage, createNativeMemoryAllowance } from './agent-memory-guard.mjs';
-import { lstat, mkdir, readdir, readFile, rm, unlink, writeFile } from 'node:fs/promises';
-import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { lstat, mkdir, readdir, readFile, rename, rm, unlink, writeFile } from 'node:fs/promises';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import packageMetadata from '../package.json' with { type: 'json' };
@@ -87,7 +87,7 @@ import { createSharedGpuCard } from './agent-gpu-queue.mjs';
 import { isBrowserLoss, describeBrowserLoss } from './agent-browser-loss.mjs';
 import { sessionProblem, SCENE_STORE_LIMITS } from '../src/agent-errors.js';
 import { GLB_EXPORT_NOTES } from '../src/glb-export-omissions.js';
-import { checkExportFormatOptions, MESH_EXPORT_FORMATS } from '../src/export-format-options.js';
+import { checkExportFileName, checkExportFormatOptions, MESH_EXPORT_FORMATS } from '../src/export-format-options.js';
 import { MOTION_NOT_SET_HINT, recipeMoves } from '../src/motion-hint.js';
 import { previewDeadlineMilliseconds } from './preview-deadline.mjs';
 import { COMPRESSED_IMAGE_FORMATS, IMAGE_QUALITY_RANGE } from './render-compressed-formats.mjs';
@@ -117,7 +117,8 @@ const MAXIMUM_REMEMBERED_EVICTIONS = 32;
 const MAXIMUM_GLB_BYTES = 32 * 1024 * 1024;
 const MAXIMUM_KEPT_GLBS = 8;
 const MAXIMUM_KEPT_WEB_BUILDS = 4;
-const EXPORTED_MODEL_NAME = /^[0-9a-f-]{36}\.(glb|obj|stl|ply)$/;
+// Server-chosen UUID names and caller-chosen names (checkExportFileName) both match, so both count toward the kept files.
+const EXPORTED_MODEL_NAME = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}\.(glb|obj|stl|ply|3mf)$/;
 const EXPORTED_WEB_BUILD_NAME = /^web-[0-9a-f-]{36}$/;
 // 30 seconds unless a test harness that starts the server asks for longer (#2741).
 const EVALUATION_TIMEOUT_MS = previewDeadlineMilliseconds();
@@ -475,20 +476,39 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
     savedWebBuildPaths.unshift(...found.filter(item => !item.isGlb).map(item => item.path));
     keptExportsSeeded = true;
   }
-  // The caller never names a path: files get a server-chosen name in the jobs folder, and only the newest few are kept.
-  async function saveGlbExport(bytes, { extension = 'glb', mimeType = 'model/gltf-binary' } = {}) {
+  // The caller never names a path: files get a server-chosen name, or a bare file name the caller chose, in the jobs folder, and only the newest few are kept.
+  async function saveGlbExport(bytes, { extension = 'glb', mimeType = 'model/gltf-binary' } = {}, fileName = undefined) {
     const directory = join(jobRoot, EXPORT_DIRECTORY_NAME);
     await mkdir(directory, { recursive: true, mode: 0o700 });
     const details = await lstat(directory);
     if (!details.isDirectory() || details.isSymbolicLink()) throw new Error('The export folder must be a real directory without links.');
     await seedKeptExports(directory);
-    while (savedGlbPaths.length >= MAXIMUM_KEPT_GLBS) await unlink(savedGlbPaths.shift());
-    const filename = `${randomUUID()}.${extension}`;
+    const chosenName = fileName === undefined ? undefined : checkExportFileName(fileName, extension);
+    const filename = chosenName ?? `${randomUUID()}.${extension}`;
     const path = join(directory, filename);
-    await writeFile(path, bytes, { flag: 'wx', mode: 0o600 });
+    if (relative(directory, path) !== filename) throw new RangeError(`fileName ${filename} resolves outside the export folder. Pass a bare file name such as model.${extension}.`);
+    const overwrote = chosenName !== undefined && await holdsPlainFile(path);
+    if (overwrote) savedGlbPaths.splice(0, savedGlbPaths.length, ...savedGlbPaths.filter(kept => kept !== path));
+    while (savedGlbPaths.length >= MAXIMUM_KEPT_GLBS) await unlink(savedGlbPaths.shift());
+    if (chosenName === undefined) {
+      await writeFile(path, bytes, { flag: 'wx', mode: 0o600 });
+    } else {
+      // Written beside it, then renamed over it, so a failed write never destroys the last good file.
+      const partial = join(directory, `.partial-${randomUUID()}`);
+      await writeFile(partial, bytes, { flag: 'wx', mode: 0o600 });
+      await rename(partial, path);
+    }
     savedGlbPaths.push(path);
     return { path, filename, mimeType, bytes: bytes.length,
-      sha256: createHash('sha256').update(bytes).digest('hex'), keptExports: savedGlbPaths.length };
+      sha256: createHash('sha256').update(bytes).digest('hex'), keptExports: savedGlbPaths.length,
+      ...(chosenName === undefined ? {} : { overwrote }) };
+  }
+  /** True when a plain file already holds the path, false when it is free; a link or folder there is refused. */
+  async function holdsPlainFile(path) {
+    const existing = await lstat(path).catch(error => (error.code === 'ENOENT' ? null : Promise.reject(error)));
+    if (existing === null) return false;
+    if (!existing.isFile()) throw new RangeError('fileName names something in the export folder that is not a plain file. Pass another file name.');
+    return true;
   }
   /** The render job that still holds the renderer: one that has not reached a terminal state. Undefined when the renderer is free. */
   async function leasingJob() {
@@ -2016,15 +2036,16 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
         return result;
       });
     },
-    exportGlb({ sessionId, clip, motionTime, maxTextureSize, format, unit, up, nodes }) {
+    exportGlb({ sessionId, clip, motionTime, maxTextureSize, format, unit, up, nodes, fileName }) {
       const chosen = checkExportFormatOptions({ format, unit, up, nodes, clip, maxTextureSize });
+      if (fileName !== undefined) checkExportFileName(fileName, MESH_EXPORT_FORMATS[chosen.format]?.extension ?? 'glb');
       return enqueue(async () => {
         await requirePreviewRenderer();
         await jobs();
         // A mesh export that names no unit gets the scene's own unit on the page, so the unit is sent as asked (#3844).
         const exported = await invoke('exportGlb', { sessionId, clip, motionTime, maxTextureSize, maximumBytes: MAXIMUM_GLB_BYTES, ...chosen, ...(chosen.format === '3mf' ? {} : { unit }) });
         const { data, ...summary } = exported;
-        const file = await saveGlbExport(Buffer.from(data, 'base64'), MESH_EXPORT_FORMATS[chosen.format]);
+        const file = await saveGlbExport(Buffer.from(data, 'base64'), MESH_EXPORT_FORMATS[chosen.format], fileName);
         return { ...summary, ...file };
       });
     },

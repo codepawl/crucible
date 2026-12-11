@@ -1,0 +1,1 @@
+- `scene_export_glb` takes an optional `fileName`, so a round trip can write and overwrite the same file in the jobs folder (#3752)

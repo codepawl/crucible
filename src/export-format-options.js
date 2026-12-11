@@ -18,6 +18,24 @@ export const MESH_EXPORT_FORMATS = Object.freeze({
   '3mf': Object.freeze({ extension: '3mf', mimeType: 'model/3mf', write: parts => export3mf(parts) }),
 });
 
+export const MAXIMUM_EXPORT_FILE_NAME_LENGTH = 64;
+const EXPORT_FILE_NAME = /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/;
+
+/**
+ * Validates a caller-chosen export file name and returns it with the format's extension. It is a bare name written in the jobs
+ * folder: letters, digits, "_", "-" and "." only, no leading dot, no "..", at most 64 characters with the extension.
+ */
+export function checkExportFileName(fileName, extension = 'glb') {
+  if (typeof fileName !== 'string' || fileName.length === 0) throw new RangeError(`fileName must be a non-empty string. Pass a bare file name such as model.${extension}, or omit it for a server-chosen name.`);
+  const suffix = `.${extension}`;
+  const finalName = fileName.toLowerCase().endsWith(suffix) ? fileName : `${fileName}${suffix}`;
+  if (finalName.length > MAXIMUM_EXPORT_FILE_NAME_LENGTH) throw new RangeError(`fileName is ${finalName.length} characters with its ${suffix} extension; the limit is ${MAXIMUM_EXPORT_FILE_NAME_LENGTH}. Pass a shorter name.`);
+  if (/[/\\:]/.test(fileName)) throw new RangeError(`fileName ${JSON.stringify(fileName)} has a path separator or drive letter. Pass a bare file name such as model${suffix}; the file is always written in the jobs folder.`);
+  if (fileName.includes('..') || fileName.startsWith('.')) throw new RangeError(`fileName ${JSON.stringify(fileName)} starts with a dot or holds "..". Pass a plain name such as model${suffix}.`);
+  if (!EXPORT_FILE_NAME.test(finalName)) throw new RangeError(`fileName ${JSON.stringify(fileName)} holds characters other than letters, digits, "_", "-" and ".". Pass a name such as model${suffix}.`);
+  return finalName;
+}
+
 /** The unit a mesh export writes when the caller names none: the recipe's `output.units`, else metres. 3MF is always millimetres. */
 export function defaultMeshExportUnit(format, recipe) {
   if (format === '3mf') return 'mm';
