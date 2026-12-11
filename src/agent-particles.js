@@ -932,7 +932,7 @@ function prepareHair(system, node, surfaceNode, surfaceGeometry, forces, follow,
   if (system.skinned && shaping.groom?.some(stroke => stroke.type === 'slide')) {
     throw invalidField(`${systemPath}.groom`, 'a slide stroke on a skinned system', 'no slide strokes while skinned is true (slid roots would not follow the skin), or leave skinned out');
   }
-  const roots = appendAddedStrands(seededRoots, surface, { spread: system.lean, length: system.length }, shaping.groom ?? []);
+  const roots = appendAddedStrands(seededRoots, surface, { spread: system.lean, length: system.length }, shaping.groom ?? [], systemPath);
   const shaped = shapeStrands(roots, settings, shaping);
   const follower = system.skinned ? createSkinFollower({ restPositions: world.positions, indices: surfaceGeometry.indices, binding: skinBindingOf(follow, system.surface, systemPath), surfaceId: system.surface, follow }) : null;
   const strands = system.children || follower ? withAnchors(shaped, settings, system.children) : shaped;

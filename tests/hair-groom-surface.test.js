@@ -4,6 +4,9 @@ import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { createAgentScene } from '../src/agent-scene.js';
 import { GROOM_LIMITS } from '../src/hair-groom.js';
+import { appendAddedStrands } from '../src/hair-groom-surface.js';
+import { surfaceTriangles } from '../src/hair.js';
+import { sphere } from '../src/geometry.js';
 
 const SEGMENTS = 4;
 const RINGS = SEGMENTS + 1;
@@ -122,7 +125,9 @@ test('the six older stroke types keep their exact bytes, and add and slide are p
   const older = olderTypes.map((type, index) => ({ type, center: [0.1 * index - 0.2, 1, 0.3], radius: 0.8, strength: 0.7, falloff: 'smooth', ...(type === 'comb' && { direction: [1, 0, 0] }) }));
   assert.equal(hairHash(older, { droop: 0 }), 'ba1f9b299ed3978115c07378c6e766cf19708128a9e48d9889db9824fef2a476');
   const surfaceStrokes = [addStroke, { ...slideStroke, direction: [0, 0, 1] }, { ...addStroke, center: [0.3, 0.9, 0.2], seed: 9 }];
-  assert.equal(hairHash(surfaceStrokes), '5ff3117be5de20b1e36ade217c9f3e038b5823ce16929dab5b1842e65d23a6a1');
+  // The add bytes changed once, when added strands began to be drawn by area down the surface tree instead of from a list of
+  // the triangles under the brush (#3881, unreleased); the six older strokes above did not change.
+  assert.equal(hairHash(surfaceStrokes), '0105d293f7ca90dc7a6da3a625aa554bfbc0e59ec723d8936434c7a746aca003');
 });
 
 const WORST_CASE_SURFACE_SECONDS = 15;
@@ -154,4 +159,65 @@ test('a hair system takes 128 slide and 128 add strokes together and refuses the
   const mixed = Array.from({ length: GROOM_LIMITS.maxStrokes }, (_, index) => (index % 2 ? { ...addStroke, count: 1, seed: index } : { ...slideStroke, radius: 0.2 }));
   assert.doesNotThrow(() => hairPositions(mixed));
   assert.throws(() => hairPositions([...mixed, slideStroke]), /257 entries.*at most 256/);
+});
+
+function pointAround(index) {
+  return [Math.sin(index * 12.9) * 0.5, 1 + Math.cos(index * 7.1) * 0.5, Math.sin(index * 3.3) * 0.5];
+}
+
+function wideRecipe(geometry, addRadius, slideRadius) {
+  const adds = Array.from({ length: 64 }, (_, index) => ({ type: 'add', center: pointAround(index), radius: addRadius, strength: 1, falloff: 'constant', count: 64, seed: index + 1 }));
+  const slides = Array.from({ length: 150 }, (_, index) => ({ type: 'slide', center: pointAround(index), radius: slideRadius, strength: 1, falloff: 'constant', direction: [1, 0, 0] }));
+  const recipe = groomRecipe([...adds, ...slides], { count: 2000 });
+  recipe.geometries[0] = { id: 'head', ...geometry };
+  return recipe;
+}
+
+// Measured wall time on a busy dev machine (6.4, 4.0 and 3.0 s), times 3, so only an algorithmic regression trips them.
+const WIDE_ROWS = [
+  { name: 'a 262k triangle sphere', geometry: { type: 'sphere', segments: 512, rings: 256 }, addRadius: 2, slideRadius: 1, seconds: 20 },
+  { name: 'a 65k triangle head', geometry: { type: 'sphere', segments: 256, rings: 128 }, addRadius: 2, slideRadius: 1, seconds: 12 },
+  { name: 'a 64 by 64 plane with radius 50 strokes', geometry: { type: 'plane', segments: 64 }, addRadius: 50, slideRadius: 50, seconds: 9 },
+];
+
+for (const row of WIDE_ROWS) {
+  test(`64 wide adds and 150 slides on ${row.name} build in bounded time`, () => {
+    const started = performance.now();
+    const scene = createAgentScene(wideRecipe(row.geometry, row.addRadius, row.slideRadius));
+    const seconds = (performance.now() - started) / 1000;
+    assert.ok(scene.parts.find(part => part.name === 'fur').geometry.positions.length > 0);
+    assert.ok(seconds < row.seconds, `built in ${seconds.toFixed(1)} s, expected under ${row.seconds} s`);
+  });
+}
+
+test('add strokes that make the surface tree work too hard are refused with the numbers and what to reduce', () => {
+  const geometry = sphere(384, 192);
+  const surface = surfaceTriangles(geometry.positions, geometry.normals, geometry.indices);
+  const strokes = Array.from({ length: GROOM_LIMITS.maxStrokes }, (_, index) => ({ type: 'add', center: [0, 1, 0], radius: 0.9, strength: 1, falloff: 'constant', count: 1, seed: index }));
+  assert.throws(() => appendAddedStrands({ count: 0 }, surface, { spread: 0.1, length: [0.1, 0.2] }, strokes, 'particles.systems[0]'), /got "\d+ box visits".*at most 250000.*fewer add strokes, smaller add radii/);
+});
+
+function meanRootTravel(slideStrokes, brushRadius) {
+  const patch = { type: 'add', center: CROWN_IN_HEAD_SPACE, radius: 0.2, strength: 1, falloff: 'constant', count: 40, seed: 7 };
+  const build = groom => {
+    const recipe = groomRecipe(groom, { count: 1 });
+    recipe.geometries[0] = { id: 'head', type: 'sphere', segments: 48, rings: 32 };
+    const positions = createAgentScene(recipe).parts.find(part => part.name === 'fur').geometry.positions;
+    const roots = [];
+    for (let strand = 0; strand * RINGS * SIDES * 3 < positions.length; strand++) {
+      const base = strand * RINGS * SIDES * 3;
+      roots.push([0, 1, 2].map(axis => (positions[base + axis] + positions[base + 3 + axis] + positions[base + 6 + axis]) / 3));
+    }
+    return roots;
+  };
+  const before = build([patch]);
+  const after = build([patch, ...slideStrokes]);
+  const travels = before.slice(1).map((root, index) => Math.hypot(...root.map((value, axis) => after[index + 1][axis] - value)));
+  return travels.reduce((sum, value) => sum + value, 0) / travels.length / brushRadius;
+}
+
+test('a drag of two brush radii with the default smooth falloff moves the roots under it about one radius', () => {
+  const dabs = [-0.2, -0.1, 0, 0.1, 0.2].map(x => ({ type: 'slide', center: [x, 1, 0], radius: 0.2, strength: 1, falloff: 'smooth', direction: [1, 0, 0] }));
+  const travel = meanRootTravel(dabs, 0.2 * WORLD_PER_HEAD_UNIT);
+  assert.ok(travel > 0.8 && travel < 1.6, `mean root travel was ${travel.toFixed(2)} brush radii, expected 0.8 to 1.6`);
 });

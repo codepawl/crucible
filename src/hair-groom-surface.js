@@ -4,9 +4,10 @@
 // and strokes, not the triangle count, and `slideWork` bounds that cost.
 
 import { createGenerator, normalized } from './particles.js';
+import { invalidField } from './field-error.js';
 import { buildSurfaceIndex } from './hair-surface-index.js';
 
-export const SURFACE_STROKE_LIMITS = Object.freeze({ maxAddCount: 64, maxAddedStrands: 4096, maxSlideWork: 1_000_000 });
+export const SURFACE_STROKE_LIMITS = Object.freeze({ maxAddCount: 64, maxAddedStrands: 4096, maxSlideWork: 1_000_000, maxAddNodeVisits: 250_000 });
 // A slide dab moves a root up to this fraction of the stroke radius, so a drag across the brush moves roots about one radius.
 export const SLIDE_REACH = 0.5;
 const ATTEMPTS_PER_STRAND = 40;
@@ -44,36 +45,25 @@ function pointOnTriangle(triangle, weights) {
   return triangle.points.reduce((sum, point, corner) => add(sum, scale(point, weights[corner])), [0, 0, 0]);
 }
 
-// The first slot whose running total reaches `target` (the triangle a uniform draw over the area falls in).
-function slotReaching(cumulative, target) {
-  let low = 0;
-  let high = cumulative.length - 1;
-  while (low < high) {
-    const middle = (low + high) >> 1;
-    if (cumulative[middle] >= target) high = middle;
-    else low = middle + 1;
-  }
-  return low;
-}
-
 /**
  * Append the strands of every `add` stroke to the seeded roots. A candidate spot is a random point of the surface triangles
  * under the brush; it is kept with the probability the stroke's falloff gives there, until `count` strands are kept or the
  * attempts run out (a stroke over empty air adds nothing). Added strands draw from the stroke's own seed, so they never
  * change an earlier strand, and they remember which stroke grew them (`introducedBy`) so earlier strokes do not shape them.
  */
-export function appendAddedStrands(strands, surface, settings, strokes) {
+export function appendAddedStrands(strands, surface, settings, strokes, path = 'particles.systems[0]') {
   const added = [];
+  let visited = 0;
   for (const [strokeIndex, stroke] of strokes.entries()) {
     if (stroke.type !== 'add') continue;
-    const near = indexOf(surface).trianglesInBox(stroke.center, stroke.radius);
-    if (!near.length) continue;
-    let running = 0;
-    const cumulative = near.map(triangle => (running += triangle.area));
+    const sampler = indexOf(surface).areaSampler(stroke.center, stroke.radius);
+    visited += sampler.visited;
+    checkAddWork(visited, path);
+    if (!sampler.totalArea) continue;
     let kept = 0;
     for (let attempt = 0; attempt < stroke.count * ATTEMPTS_PER_STRAND && kept < stroke.count; attempt++) {
       const random = createGenerator(stroke.seed, attempt);
-      const strand = growCandidate(random, near, cumulative, surface.normals, settings);
+      const strand = growCandidate(random, sampler, surface.normals, settings);
       if (falloffWeight(stroke, strand.root) <= random()) continue;
       added.push({ ...strand, introducedBy: strokeIndex });
       kept++;
@@ -82,8 +72,16 @@ export function appendAddedStrands(strands, surface, settings, strokes) {
   return added.length ? joinStrands(strands, added) : strands;
 }
 
-function growCandidate(random, triangles, cumulative, normals, settings) {
-  const triangle = triangles[slotReaching(cumulative, random() * cumulative.at(-1))];
+// Collecting the surface under a brush looks at tree nodes, more of them where the brush edge crosses a fine surface. The
+// count is a pure function of the strokes and the surface, so the refusal is the same on every run.
+function checkAddWork(visited, path) {
+  const limit = SURFACE_STROKE_LIMITS.maxAddNodeVisits;
+  if (visited <= limit) return;
+  throw invalidField(`${path}.groom`, `${visited} box visits`, `at most ${limit}: use fewer add strokes, smaller add radii, or a surface with fewer triangles`);
+}
+
+function growCandidate(random, sampler, normals, settings) {
+  const triangle = sampler.pick(random());
   let first = random();
   let second = random();
   if (first + second > 1) {
@@ -147,7 +145,9 @@ export function createSlider(surface) {
   return (points, stroke) => {
     const weight = falloffWeight(stroke, points[0]);
     if (!weight) return points;
-    const travel = Math.min(weight, 1) * stroke.radius * SLIDE_REACH;
+    // The inner half of the brush follows the drag one to one; only the rim fades, so a smooth falloff does not leave a drag of
+    // two radii moving roots by little more than half a radius.
+    const travel = Math.min(weight * 2, Math.min(stroke.strength, 1)) * stroke.radius * SLIDE_REACH;
     const target = add(points[0], scale(normalized(stroke.direction), travel));
     const landing = index.closestPoint(target);
     if (!landing) return points;
