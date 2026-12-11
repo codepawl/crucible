@@ -1,0 +1,1 @@
+- tool:mesh_edit: eight more mesh edits (to_sphere, shear, shrink_fatten, randomize, shade_flat, shade_smooth, duplicate_elements, repair) need their field lists in the schema, 106 bytes; scene_create is unchanged (#3752)
