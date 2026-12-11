@@ -202,6 +202,7 @@ test('the Studio Modifiers panel offers the planes, the cut and the marked edges
   assert.deepEqual(both, { op: 'mirror', axes: ['x', 'z'] });
   assert.equal(modifierFieldValue(both, planes), 'xz');
   assert.deepEqual(withModifierField(both, 'mirror', planes, 'y'), { op: 'mirror', axis: 'y' });
+  assert.equal(modifierFieldValue({ op: 'mirror', axes: ['z', 'x'] }, planes), 'xz', 'axes an agent wrote in another order still match a choice');
   const bisect = MODIFIERS.mirror.fields.find(field => field.key === 'bisect');
   const cut = withModifierField(both, 'mirror', bisect, true);
   assert.equal(cut.bisect, true);

@@ -191,7 +191,7 @@ const ENTRIES = {
     fields: [
       {
         ...choice('axis', 'Mirror over', MIRROR_PLANE_CHOICES, 'x'),
-        get: node => node.axes?.join('') ?? node.axis ?? 'x',
+        get: node => node.axes?.toSorted().join('') ?? node.axis ?? 'x',
         set: (node, value) => {
           const { axis: unusedAxis, axes: unusedAxes, ...rest } = node;
           return value.length === 1 ? { ...rest, axis: value } : { ...rest, axes: value.split('') };
