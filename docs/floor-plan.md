@@ -59,7 +59,9 @@ A door is a frame (two posts and a head) and a closed leaf. A window is a frame 
 
 `stairs` adds straight flights of solid steps. Each flight is one closed mesh: a tread and a riser for every step, with the space under them filled down to `y = 0`. It climbs from `from` to `to` on the plan, centred on that line, and the top step ends at `to`.
 
-![A small room with a straight flight of 15 solid steps climbing along its back wall](https://crucible.codepawl.com/docs-media/floor-plan-stairs.webp)
+Stairs work when you build the plan from JavaScript. The MCP `scene_create` tool does not accept `stairs` yet, so an agent cannot pass them.
+
+![A small room with a straight flight of 15 solid steps climbing along one wall](https://crucible.codepawl.com/docs-media/floor-plan-stairs.webp)
 
 ```json
 { "stairs": [{ "from": [1, 2.6], "to": [5.2, 2.6], "width": 1.1 }] }
@@ -77,4 +79,4 @@ That flight rises 2.7 m (the wall height) in 15 steps: a riser of 0.18 m and a t
 
 The step count is `ceil(rise / maxRiser)` unless you pass `steps`, so a riser is `rise / steps` and a tread is the run divided by `steps`. Pass `steps` or `maxRiser`, not both. A tread under 0.22 m, a riser outside 0.1 to 0.25 m or more than 32 flights is refused, and the error gives the run, the step range or the rise that fits. A flight does not cut an opening in a floor or ceiling. `part: "stairs"` builds only the flights, and plans without `stairs` build the same bytes as before.
 
-The output is deterministic and flat shaded, with one metre of wall per texture unit. The vertex count is bounded by the scene `maxVertices`. `scene_capabilities` with topic `floorPlan` lists the same limits.
+The output is deterministic and flat shaded, with one metre of wall per texture unit. The vertex count is bounded by the scene `maxVertices`. `scene_capabilities` with topic `floorPlan` lists the limits for walls and openings.

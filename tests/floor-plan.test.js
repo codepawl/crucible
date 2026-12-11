@@ -344,3 +344,20 @@ test('stairs whose rise, run and count cannot agree are refused with the fix', (
   assert.throws(() => build(stair({ nope: 1 })), /stairs\[0\]\.nope/);
   assert.throws(() => build({ walls: STAIR_PLAN.walls, stairs: Array.from({ length: 33 }, () => ({ from: [0, 2], to: [4, 2] })) }), /floorPlan\.stairs.*at most 32/);
 });
+
+test('a diagonal flight rises toward its `to` point, not away from it', () => {
+  const walls = [{ from: [0, 0], to: [6, 0] }, { from: [6, 0], to: [6, 6] }, { from: [6, 6], to: [0, 6] }, { from: [0, 6], to: [0, 0] }];
+  const geometry = build({ walls, stairs: [{ from: [0, 0], to: [3, 4] }] }, 'stairs');
+  const positions = geometry.positions;
+  let topX = 0;
+  let topZ = 0;
+  let topCount = 0;
+  for (let index = 0; index < positions.length; index += 3) {
+    if (Math.abs(positions[index + 1] - HEIGHT) > 1e-4) continue;
+    topX += positions[index];
+    topZ += positions[index + 2];
+    topCount += 1;
+  }
+  assert.ok(topCount > 0);
+  assert.ok(Math.hypot(topX / topCount - 3, topZ / topCount - 4) < 0.5, 'the top tread sits at the `to` end');
+});
