@@ -2,7 +2,7 @@
 
 Crucible Studio lets designers and AI agents work on the same `crucible.scene` recipe. It is an addon (`crucible/addons/studio`) that an app embeds. It adds nothing to the core library entry (`crucible`).
 
-![Studio on a scene of three shapes: menus and workspace tabs on top, tool rail on the left, Scene and Properties cards on the right, editor drawer tabs at the bottom](/docs-media/studio-overview.webp)
+![Studio on a scene of three shapes, with menus, tool rail, Scene and Properties cards and drawer tabs](/docs-media/studio-overview.webp)
 
 | Area | What you do there |
 | --- | --- |
@@ -114,7 +114,7 @@ To paint a texture, use the Base Color channel and the Brush tool:
 2. Drag across it in the viewport. A click paints one dab.
 3. Press Esc during a drag to cancel it.
 
-A stroke is one undo step named Paint stroke. A reload keeps it, and a GLB export holds the painted texture. The panel says why it cannot paint when the object is skinned, has shape keys, draws as several parts or material slots, or has a material a stroke cannot go into (an image, text or layered pattern, or a tint over a pattern colour).
+A stroke is one undo step named Paint stroke. A reload keeps it, and a GLB export holds the painted texture. The panel says why it cannot paint. Causes are a skinned object, shape keys, several parts or material slots, or a material a stroke cannot enter (an image, text, layered pattern or a tint over a pattern).
 
 A stroke uses the brush shown under the tools: radius, strength, hardness and colour. One object holds up to 64 strokes of up to 32 points each. An object that shares its material with another gets its own copy on the first stroke.
 
@@ -125,7 +125,7 @@ With **Vertex colors**, the same drag colours the vertices under the brush. No U
 - A basic shape becomes a mesh of its own first. A mesh other objects use is copied.
 - One mesh holds up to 256 edits and a stroke holds up to 32 points.
 - Vertex colors multiply the material colour. A tinted material shows a **Set tint to white** button.
-- The panel refuses when the object is skinned, has shape keys, draws as several parts, has modifiers (apply them first) or is not a mesh or basic shape.
+- It refuses skinned objects, shape keys, several parts and modifiers (apply them first). Only meshes and basic shapes paint.
 
 #### Modifiers tab
 
@@ -152,7 +152,7 @@ With nothing selected, the tab shows a dashed slot that asks you to select a sha
 
 ### Editor drawer
 
-Wide 2D, graph and timeline editors sit in the collapsible, resizable drawer along the bottom of the viewport: **Assets**, **UV Editor**, **Map Viewer**, **Paint**, **Nodes**, **Anim Pro**, **Grease Pencil** and **Sequencer**. `Ctrl+Space` maximizes the drawer while it is open.
+Wide 2D, graph and timeline editors sit in a collapsible, resizable drawer along the bottom of the viewport. Its tabs are **Assets**, **UV Editor**, **Map Viewer**, **Paint**, **Nodes**, **Anim Pro**, **Grease Pencil** and **Sequencer**. `Ctrl+Space` maximizes the drawer while it is open.
 
 The **Map Viewer** lays out the selected part's base colour, roughness, metallic, normal, height, emission and paint mask maps in UV space.
 
@@ -181,7 +181,7 @@ A workspace is not saved in the recipe, and undo does not touch it. Studio remem
 
 ### Edit the workspaces
 
-A workspace is a name, a base kind and what it remembers: the viewport shading, the inspector tab and whether mesh edit mode opens with it. The defaults:
+A workspace is a name and a base kind. It remembers the viewport shading, the inspector tab and whether mesh edit mode opens with it. The defaults:
 
 | Workspace | Kind | Shading | Notes |
 | --- | --- | --- | --- |
@@ -216,7 +216,7 @@ Docked, the column resizes by its inner edge. The arrow keys step it and a doubl
 | **Animate** | **Camera**, **Object** | Select, Move, Rotate, Scale, Snap + target, Add, Undo, Redo, Grid, Panels. The Scene card and the bottom timeline show |
 | **Export** | **Export** | Undo, Redo, Grid (locked), Panels. The Scene card and timeline hide, and the viewport locks to the saved shot |
 
-- With nothing or an incompatible item selected, **Object** asks you to select an object and Modifiers shows a dashed slot. **Render**, **Looks**, **World**, **Effects**, **Camera** and **Export** always hold scene-level controls.
+- With nothing selected, **Object** asks for an object and Modifiers shows a dashed slot. **Render**, **Looks**, **World**, **Effects**, **Camera** and **Export** always hold scene-level controls.
 - **Tab** on a shape or mesh brings **Build** forward. Switching away from **Build** leaves mesh edit mode.
 
 ### Viewport shading
@@ -265,11 +265,13 @@ The selected object gets an outline that follows its shape, around each letter o
 ### Panel layout
 
 - **Width.** Docked, drag the inner edge of the right column to make it 240 to 520 px wide. Drag the gap between the two cards to give the Scene card more or less of the column.
-- **Rail strip.** Push the edge 80 px past the narrowest width and the column folds to a 40 px strip of small icons. Minimizing Scene and Properties folds it too. Press any icon, pull the edge out by 80 px or double click the strip to open it again.
+- **Rail strip.** Drag the edge 80 px past the narrowest width to fold the column to a 40 px icon strip.
+  - Minimizing Scene and Properties folds it too.
+  - Press any icon, or double click the strip, to unfold it.
 - **Left column.** It folds the same way to one icon per card.
 - **Floating.** Each card is its own window. Drag its left edge to change its width and its bottom edge to change its height. Hold Ctrl (Meta on a Mac) to resize both cards together. The arrow keys work on the grips and a double click resets that card.
 - **Card fold.** The arrow in the head of each card folds it to its head.
-- **Default layout.** The bar, the rail and the column sit on the edges of the window, so nothing covers the scene. Turn on **Floating panels** in Settings to let the scene fill the window with the panels over it.
+- **Default layout.** The bar, the rail and the column sit on the window edges, so nothing covers the scene. Turn on **Floating panels** in Settings to float panels over the scene.
 - **Narrow windows.** Below 820 px the two cards start closed. The right panel button on the rail opens them.
 
 ### Lost graphics context
@@ -324,7 +326,7 @@ Each row ends with a column of toggles.
 
 ### Add in-between
 
-The **Add in-between** button in the timeline settings has an **In-between %** field (0 to 100, default 50). It writes a key at the playhead on every position, rotation, scale and opacity channel of the selected part that has a key before and after it. The value lies that percent of the way from the previous key to the next.
+The **Add in-between** button in the timeline settings has an **In-between %** field (0 to 100, default 50). It writes a key at the playhead on each position, rotation, scale and opacity channel of the selected part. A channel needs a key before and after the playhead. The value lies that percent of the way from the previous key to the next.
 
 - A key already at the playhead is replaced.
 - A channel without a key on both sides is left alone.
@@ -333,7 +335,7 @@ The **Add in-between** button in the timeline settings has an **In-between %** f
 
 ## Physics & Rig tab
 
-The `Physics & Rig` tab adds parts step by step with `Add component +`. It covers rigid bodies, 6 joints, force fields, cloth, soft body, particles, gas, smoke and fire, ocean, settle and fracture actions, armatures, 4 IK solvers, spring bones, up to 16 shape keys, and ARKit expressions and visemes.
+The `Physics & Rig` tab adds parts step by step with `Add component +`. It covers rigid bodies, 6 joints, force fields, cloth, soft body, particles and gas. It also covers smoke and fire, ocean, and settle and fracture actions. Rigs have armatures, 4 IK solvers and spring bones. Faces have up to 16 shape keys, ARKit expressions and visemes.
 
 ## Export
 
@@ -350,7 +352,8 @@ The Rendering workspace is the Export workspace. The Properties card is titled E
 - Under the button, one line says what was written: the file name and size, or the reason a save failed. A save in Export draws no toast.
 - A scene with no parts disables Save GLB and Save pack and says why.
 - The PNG is drawn at the output size. There is no transparency setting yet.
-- The Image group also offers Raster or Path Traced mode (`cpu`, `gpu` and `webgpu` backends, samples, and OIDN or wavelet denoise), `PNG 8-bit`, `PNG 16-bit`, `Multi-layer EXR` (with `normal`, `depth`, `albedo`, `objectId`, `cryptomatte` and `aov` passes), `MP4 Video` and `Turntable`.
+- Image modes: Raster or Path Traced (`cpu`, `gpu` or `webgpu`), with samples and OIDN or wavelet denoise.
+- Image formats: `PNG 8-bit`, `PNG 16-bit`, `Multi-layer EXR` (passes `normal`, `depth`, `albedo`, `objectId`, `cryptomatte`, `aov`), `MP4 Video` and `Turntable`.
 - The Model group offers `GLB`, `OBJ + MTL`, `STL` and `PLY`.
 
 The viewport draws the saved shot while Export is open: the scene camera, with no grid, object marks or handles, inside the output frame. Export is a read-only look at the shot. Editing shortcuts, tools, picking, dragging and the Add menu do nothing, and the viewport does not orbit, pan or zoom. Undo, redo, Open, Save and Settings still work.
@@ -363,7 +366,7 @@ Choose **OBJ + MTL**, **STL** or **PLY** under Model. A unit and an up axis appe
 
 ![The UV Editor drawer maximized over a sphere: the 2D UV map, island stats, unwrap tools, island tools and pins](/docs-media/studio-uv.webp)
 
-Open the **UV Editor** tab of the editor drawer. It shows the 2D UV map of the selected part, with the **Checker**, **Seams**, **Overlaps** and **Reset** buttons, and the stats: Islands, Coverage, Stretch and **px/unit**. Under the map sit these groups:
+Open the **UV Editor** tab of the editor drawer. It shows the 2D UV map of the selected part with the **Checker**, **Seams**, **Overlaps** and **Reset** buttons. Stats show Islands, Coverage, Stretch and **px/unit**. Under the map sit these groups:
 
 | Group | Buttons |
 | --- | --- |
@@ -521,7 +524,7 @@ Minimum wall (0.8 mm by default) and the bed width, depth and height are typed i
 
 Pick faces in Edit mode, and the Face rule tab turns them into a rule the agent can reuse. Press **Describe for the agent**. The tab shows a plain sentence such as "the 12 faces facing up", the rule itself, and whether it is exact. A rule such as "faces facing up" still finds the same region after the mesh is rebuilt.
 
-When no simple rule selects exactly the picked faces, the tab shows the closest rule with how many picked faces it finds (recall) and how much of what it selects is picked (precision). It never passes off an approximation as exact.
+When no simple rule fits, the tab shows the closest rule. It gives recall (how many picked faces it finds) and precision (how much of its selection is picked). It never passes off an approximation as exact.
 
 The status line says "Exact, and holds when the mesh is rebuilt" or "Exact on this mesh, may drift after a rebuild".
 
@@ -535,9 +538,9 @@ Describing and attaching change nothing in the recipe. The same logic is the lib
 
 ## Mesh problems
 
-The Mesh problems tab shows where the selected mesh is broken. It lists one row per kind of problem with its count: edges shared by three or more faces, open edges, flipped faces, faces with no area and loose vertices. A mesh with none shows one line that says so.
+The Mesh problems tab shows where the selected mesh is broken. It counts each kind of problem: non-manifold edges (three or more faces), open edges, flipped faces, faces with no area and loose vertices. A mesh with none shows one line that says so.
 
-- Click a row to enter Edit mode on the mesh and select the faces of that problem (the vertices, for loose vertices). It is the `{ "problem": code }` rule in [Select by problem](mesh.md#select-by-problem).
+- Click a row to enter Edit mode and select that problem's faces (vertices for loose vertices). It is the `{ "problem": code }` rule in [Select by problem](mesh.md#select-by-problem).
 - A problem that only reports a sample, such as thin walls, shows its count as plain text.
 - An edit or an undo refreshes the list.
 - The tab is in Build only.
@@ -553,7 +556,7 @@ Four View menu toggles draw what you need to see before export on the selected m
 | **Mesh statistics** | Vertices, edges and faces (triangles, quads, other) for the object and, in Edit mode, for the selection, then the problem counts of the mesh check |
 | **Seams and sharp edges** | Marked edges in two colours, with a legend in the readout. When every edge is sharp, the readout says "Sharp: all edges (flat shaded)" |
 
-The overlays draw over the picture and only on faces that face the camera. They draw at most 2,500 faces, 2,500 normals and 6,000 marked edges per kind, then a sample, and the readout says how many of how many. A drag in Edit mode hides the geometry overlays until it stops.
+The overlays draw over the picture and only on faces that face the camera. Each kind draws at most 2,500 faces, 2,500 normals or 6,000 marked edges, then a sample. The readout says how many of how many. A drag in Edit mode hides the geometry overlays until it stops.
 
 ## Scene unit
 
@@ -568,7 +571,7 @@ Select one object, and the Object tab shows **Size** under Scale: Width, Height 
 - Escape puts the shown number back.
 - A size outside 1 micrometre to 1000 km is refused with the range in your unit.
 - The link button beside **Size** keeps proportions. The other two axes change by the same factor as the one you typed.
-- A flat part with no extent along an axis, an object with relations and an object a motion track moves are refused with a message that says why.
+- A flat part, an object with relations and an object a motion track moves are refused with a reason.
 - The rows are hidden for a group and while several objects or none are selected.
 
 In code, `controller.applyImportOperations([{ type: "set-dimensions", node, width, keepProportions }])` does the same sizing in metres.
@@ -580,7 +583,7 @@ Stretch a cube to a plank and its **Scale** reads 2, 0.5, 3. **Ctrl+A** (or **Ap
 **Set origin…** in the same menu moves the point the object turns and scales about:
 
 - **Origin to geometry** puts it in the middle of the bounds.
-- **Origin to bottom centre** puts it under the object, at the lowest point of the bounds in the object's own space.
+- **Origin to bottom centre** puts it under the object, at the lowest point of its bounds.
 - **Origin to selection** (in edit mode with something picked) puts it at the middle of the picked vertices.
 
 Objects parented to it stay where they are. Each choice is one undo step. Apply turns a basic shape into a mesh, so its shape settings are gone until you undo. A geometry that other objects use is copied for the selected object only.
@@ -599,7 +602,7 @@ In code, `controller.applyImportOperations([{ type: 'apply-transform', node, par
 
 The form of each Studio feature (tool, toggle, mode, operator, modifier, setting or panel) is listed in [Studio interaction forms](https://github.com/codepawl/crucible/blob/main/docs/studio-interaction-forms.md).
 
-Select an object and press **Tab**. A shape from the Add menu's Mesh group (plane, box, circle, sphere, icosphere, cylinder, cone, torus) turns into a mesh on the spot and edit mode starts. A mesh just enters. The conversion keeps the object's size, material, name, parent, children and animation. A box and a cylinder lose their small bevel. If another object uses the same geometry, this object gets its own copy.
+Select an object and press **Tab**. A shape from the Add menu's Mesh group turns into a mesh on the spot and edit mode starts. A mesh just enters. The conversion keeps the object's size, material, name, parent, children and animation. A box and a cylinder lose their small bevel. If another object uses the same geometry, this object gets its own copy.
 
 - Three buttons join the rail: vertex, edge and face, on **1**, **2** and **3**. A button below them leaves edit mode.
 - Click picks the nearest vertex or edge, or the face under the pointer. **Shift+click** adds or removes one. A click on nothing clears the selection.
@@ -627,7 +630,7 @@ Select an object and press **Tab**. A shape from the Add menu's Mesh group (plan
 | **P** | Separate the picked faces (see below) |
 | **Alt+Z** | See-through (see below) |
 
-A loop goes straight on through a vertex with four edges. It stops at a corner where 3 or 5 or more edges meet, at the border of the mesh and at a triangle or larger polygon. A ring crosses quads only. In keymap presets that orbit with Alt and the left button, Alt+click orbits instead, so loop and ring selection is not reachable by click there.
+A loop goes straight on through a vertex with four edges. It stops at a corner of 3 or 5 or more edges, at the mesh border and at a triangle or larger polygon. A ring crosses quads only. In presets that orbit with Alt and the left button, Alt+click orbits instead, so you cannot pick loops and rings by click there.
 
 ### Mesh tools menu
 
@@ -669,12 +672,12 @@ A row runs in the current mode and replaces the selection. Hold **Shift** to add
   - An inset sets the rim thickness from the distance to where you pressed the key.
   - A click or **Enter** confirms. One undo takes it back. **Esc** or a right click writes nothing.
   - The pick must be whole faces. Anything else shows a notice that says to press 3 and click the faces.
-  - A connected band whose normals cancel out, such as the side faces of a cylinder, cannot extrude as one region. Pick faces that face one way.
+  - A band whose normals cancel out, such as a cylinder's side faces, cannot extrude as one region.
 - **Proportional editing (O).** The button at the foot of the edit mode group lights while it is on.
-  - A move also takes the vertices around the picked ones along, by a curve that fades to nothing at a radius. A circle shows the radius.
+  - A move also takes nearby vertices along, by a curve that fades to nothing at a radius. A circle shows the radius.
   - Turn the wheel while you hold a move to widen or narrow it (0.01 to 100, 0.5 to start).
-  - The button beside it opens a popover with the curve (smooth, round, root, sharp, linear or flat) and a size slider.
-  - In a keymap preset where O frames the object, O is proportional editing inside edit mode and S still frames.
+  - The button beside it opens the curve (smooth, round, root, sharp, linear or flat) and a size slider.
+  - In a preset where O frames the object, O is proportional editing in edit mode and S still frames.
 
 ### See-through
 
@@ -683,12 +686,12 @@ A row runs in the current mode and replaces the selection. Hold **Shift** to add
 - In Solid it draws every surface at half strength. A click picks the nearest surface, and a click again on the same spot picks the next one behind it.
 - Wireframe is always see-through.
 - Material and Rendered show the surfaces as they will look. There the button does nothing, and the setting comes back in Solid.
-- In edit mode the far side of the cage is drawn as strongly as the near side, and a click, the circle and a box reach it too.
+- In edit mode the far side of the cage is drawn as strongly as the near side. Click, circle and box select reach it too.
 - It is a view setting. It adds no undo step. `studio.setSeeThrough(true)` sets it from code.
 
 ### How edits are stored
 
-A mesh is an edit log in the recipe (`type: "mesh"`, a `base` shape and `edits`), so undo, redo, save and agents all see what you do. One drag is one entry. Moves are in the object's own space.
+A mesh is an edit log in the recipe (`type: "mesh"`, a `base` shape and `edits`). Undo, redo, save and agents all see what you do. One drag is one entry. Moves are in the object's own space.
 
 ### Limits
 
@@ -704,13 +707,13 @@ Studio says so on screen when you reach one.
 
 - **P** in edit mode opens a menu with **Selection**. The picked faces become a new object named `<name>-part` with the same position, size, parent and material. The object keeps its other faces. With nothing picked, or every face picked, nothing changes.
 - **Ctrl+J** (or **Edit > Join**) joins the selected objects into the one picked last. Objects with different materials combine into one mesh that keeps each face's material (up to 16 slots). An object with children, motion or a physics body is refused with the reason.
-- In edit mode, select faces and choose a material from **Face material** in the Material tab (or click a slot chip) to assign it.
+- In edit mode, select faces and pick a material in the Material tab's **Face material** (or a slot chip) to assign it.
 - **Ctrl+P** (or **Edit > Parent**) makes every selected object a child of the last one picked. **Alt+P** (or **Edit > Clear parent**) moves selected children back to the scene root.
 - Dragging a Scene list row onto another row sets its parent. Dragging it onto empty space clears its parent.
 
 Each of these is one undo step. Setting or clearing a parent keeps each object where it stands in world space.
 
-The Add menu also adds categorized procedural generators (`Curve`, `Terrain`, `Tree`, `SDF`, `Floor Plan`, `Instances`, `Nature`, `FX & Cloud`, including `Grass field`, `Water surface`, `Cloud` and `Explosion`). Edit mode also offers interactive **Rotate** (`R`) and **Scale** (`S`) with `X`, `Y` and `Z` axis locks, bevel profile, Delete Faces and Loose, Merge by Distance and Flip Normals. The Modifiers tab also offers `boolean`, `shrinkwrap`, `multires`, `corrective_smooth`, `recalc_normals`, `normal_edit` and `data_transfer`.
+The Add menu also adds procedural generators (`Curve`, `Terrain`, `Tree`, `SDF`, `Floor Plan`, `Instances`, `Nature`, `FX & Cloud`, including `Grass field`, `Water surface`, `Cloud` and `Explosion`). Edit mode also offers interactive **Rotate** (`R`) and **Scale** (`S`) with `X`, `Y` and `Z` axis locks. It also has bevel profile, Delete Faces and Loose, Merge by Distance and Flip Normals. The Modifiers tab also offers `boolean`, `shrinkwrap`, `multires`, `corrective_smooth`, `recalc_normals`, `normal_edit` and `data_transfer`.
 
 ## Sculpt
 
@@ -751,7 +754,7 @@ The **Refine** row of the Topology section makes the mesh finer where you point.
 - Picking a brush turns the tool off.
 - Mirror symmetry (X, Y, Z) applies. Radial symmetry does not, and the status line says so.
 - With faces hidden (Hide Masked), Refine asks you to show all faces first.
-- A locked part is still refined by a person, since locks only stop the agent.
+- A person can still refine a locked part, since locks only stop the agent.
 - Esc during a drag leaves Sculpt mode and writes nothing.
 
 ### Gesture
@@ -769,7 +772,7 @@ The **Gesture** section turns a drag into a region move. Drag a box, draw a lass
 - **Line** takes the faces on the left of the drag direction. A light tint shows that side.
 - Mask adds to the mask. Clear mask removes it from the faces under the shape. Face set uses the active face set number. Faces hidden with Hide Masked are skipped.
 - Esc during a drag drops it. A click, a box thinner than two pixels or a lasso with no area changes nothing.
-- Each gesture is one undo step and one `sculpt` edit, so the recipe and an agent show the same result.
+- Each gesture is one undo step and one `sculpt` edit, so the recipe and an agent show it.
 - A gesture stores the face numbers as they were when it ran. Change earlier topology and they may point at other faces. A brush stroke does not have this limit.
 - There is no Hide or Show gesture, and face sets are not coloured yet.
 
@@ -816,7 +819,7 @@ An edit in edit mode turns the shape into a mesh, which has no such fields. Undo
 
 ## Find a part in the Assets tab
 
-The Assets tab in the bottom drawer lists everything the scene can place: the shapes of the Add menu, the generators (curve, terrain, tree, grass, water and the rest) and the parts already in the open scene.
+The Assets tab in the bottom drawer lists everything the scene can place. That is the Add menu shapes, the generators (curve, terrain, tree, grass, water and more) and the parts already in the open scene.
 
 - Type in the search box to narrow the list. Every word must match the name, a tag or the category.
 - Click a row, or use the arrow keys, then press Enter or the Add button. Down from the search box lands on the active row.
@@ -834,7 +837,7 @@ The **Edit** menu sits next to File. Its first rows are Undo, Redo, History and,
 **History** is a card in the right column under Properties. **View > History** shows and hides it. **Edit > History** shows it and puts the keyboard focus on the current edit. A chevron in its header folds it to its title row.
 
 - Properties has priority in the column. History shows at most six rows.
-- In a window under the compact width, the card starts closed, shows at most four rows and takes turns with Properties.
+- Under the compact width it starts closed, shows four rows and takes turns with Properties.
 
 The rows are the edits in the order they were made, oldest at the top. **Start** is the first row: the scene as it was opened. It is left out once the oldest steps have fallen off the 32-step stack. Each row has an icon for the kind of edit, its name and, in muted text, the object it acted on, such as "Move Cube".
 
@@ -872,7 +875,7 @@ A part joins at most four collections, and a scene holds at most 32. Collections
 
 The scene camera, the sun and every point, spot and area light are listed above the nodes in the Scene list. A mark for each light and the sun is drawn in the viewport. Click a row or a mark to select it. The camera opens the Camera tab, and the sun and the lights open the World tab.
 
-- With the Move tool a light drags in the plane through it that faces the view, as one undo step.
+- With the Move tool a light drags in the plane facing the view. It is one undo step.
 - Delete removes a selected light. The camera and the sun cannot be deleted.
 - A light added from the Add menu is selected, and its panel opens.
 - A light a motion track moves cannot be dragged.
@@ -891,13 +894,13 @@ The sun's mark stands out from the middle of the scene toward the sun. A short r
 
 A selected point, spot or area light draws a filled ground footprint of how far and how wide it reaches. An area light also shows its rectangle and facing arrow. Unselected lights keep a faint outline on the ground.
 
-Drag a handle on the footprint (or on an area light's sides) to aim, change range, widen or narrow a spot cone, or resize an area light. You do not need the Move tool. The whole drag is one undo step. An animated property refuses the drag and says why.
+Drag a handle on the footprint (or an area light's sides) to aim, change range, change a spot cone or resize an area light. You do not need the Move tool. The whole drag is one undo step. An animated property refuses the drag and says why.
 
 ## Material tab
 
 The Material tab starts with one row of colour swatches that scrolls sideways, with the add button fixed beside it.
 
-- A click on a swatch opens a colour picker (a saturation and brightness area, a hue strip, a hex field and quick picks). Changes show live and the whole edit is one undo step. Escape puts the colour back.
+- A click on a swatch opens a colour picker. Changes show live and the whole edit is one undo step. Escape puts the colour back.
 - The add button opens the same picker and creates a material only when you confirm.
 - A swatch does not assign. Assign a material through the Material dropdown, the Face material select or a slot chip.
 - A scene with no materials shows "No materials yet" with a **New material** button.
@@ -913,7 +916,7 @@ The tab holds colour, roughness, metallic, clearcoat, clearcoat roughness, opaci
 
 ### Add a texture set
 
-**Add texture set** ends the Texture maps list. Pick the image files of a downloaded texture set, or drop them on that row. Each file lands on its map slot of the selected object's material by the words in its file name, in any case and with `_`, `-`, `.`, space or camelCase between them.
+**Add texture set** ends the Texture maps list. Pick the image files of a downloaded texture set, or drop them on that row. Each file lands on the matching map slot of the selected object's material. The match uses the words in the file name, in any case, split by `_`, `-`, `.`, space or camelCase.
 
 | Map | Words in the file name |
 | --- | --- |
@@ -926,8 +929,10 @@ The tab holds colour, roughness, metallic, clearcoat, clearcoat roughness, opaci
 
 - The whole set is one undo step named Add texture set.
 - When a set holds both an OpenGL and a DirectX normal map, the OpenGL one is used.
-- The status line lists every skipped file with why: a name with no map word, an emission, opacity or packed occlusion-roughness-metallic image, an extra file for a map already filled, or a file that is not a PNG, JPEG or WebP image.
-- The row needs a host that keeps imported files (the same as Import) and a selected object whose material takes images.
+- The status line lists each skipped file and why.
+- Skipped: a name with no map word, a second file for one map, or a non-image file.
+- Not supported yet: emission, opacity and packed occlusion-roughness-metallic images.
+- The row needs a host that keeps imported files (as Import does) and an object whose material takes images.
 
 ## World, fog, film, effects and shadows
 
@@ -959,12 +964,12 @@ The World, Effects and Render tabs list every scene-level look setting in groups
 The Look panels also expose Physical Sky, Sky Clouds, Wetness, IES profiles, light linking, `.cube` LUTs, Line Art, `dither` and all 11 post-processing stages.
 
 - Only the first group of a tab starts open. Studio keeps which groups you fold in the browser.
-- World, Fog, Quality and Shadows describe the whole scene, so they leave the tab while a light is selected and return with the sun.
+- World, Fog, Quality and Shadows describe the whole scene. They leave the tab while a light is selected.
 - Each edit is one undo step. A field a motion track animates is dimmed, locked and marked.
 - A shadow box the renderer cannot use (near past far) is refused.
 - In code, `controller.updateSceneShadow(patch)` joins `updateLook`, and `describeSceneObject('world' | 'quality' | 'effects' | 'shadow')` gives the record a panel reads.
 
-Not shown yet: `volumeFog` bounds, ambient, drift, height falloff, shadow ambient, profile, detail and flow fields, `localVolumes` values, `liquid`, `wind`, `sky` (the physical sky), `lines`, `keyAffects` and the `look` cube file.
+Not shown yet: `volumeFog` bounds, ambient, drift, height falloff and shadow ambient. Also `localVolumes` values, `liquid`, `wind`, `sky`, `lines`, `keyAffects` and the `look` cube file.
 
 ### Post passes
 
@@ -997,7 +1002,7 @@ The Camera tab has the view buttons on one row (Front, Right, Top, Iso and the p
 
 Each edit is one undo step.
 
-A field that a motion track or driver animates is locked, shown in the muted color and marked with a keyframe diamond named "Animated by a track". Edit its keyframes instead. The Position, Rotation and Scale headings each have a key diamond, filled when the object has a key on that property at the playhead. A click puts one there or removes it. With Auto-key on, an edit of a keyed object writes the key at the playhead. With it off, those fields are locked.
+A field that a motion track or driver animates is locked and marked with a keyframe diamond named "Animated by a track". Edit its keyframes instead. The Position, Rotation and Scale headings each have a key diamond, filled when the object has a key at the playhead. A click puts one there or removes it. With Auto-key on, an edit of a keyed object writes the key at the playhead. With it off, those fields are locked.
 
 When an agent changes the scene file, Studio reloads it and the controls show the new values. Not shown yet: a light's `ies` profile, `affects` links and `lines`. In code, `controller.updateSceneLight(key, patch, { recordUndo })`, `controller.updateSceneCamera(patch)` and `controller.describeSceneObject(key)` do the same.
 
@@ -1011,11 +1016,11 @@ When an agent changes the scene file, Studio reloads it and the controls show th
 
 ## Local view
 
-**Local view** (`/`, in the View menu) shows only the selected parts and everything under them, frames them and puts a bar at the top of the viewport: "Local view: 2 parts" with an **Exit local view** button. Press `/` again, or the button, to leave. Every part is shown as before, and the camera is back where it was.
+**Local view** (`/`, in the View menu) shows only the selected parts and what is under them, and frames them. A bar at the top says "Local view: 2 parts" with an **Exit local view** button. Press `/` again, or the button, to leave. Every part is shown as before, and the camera is back where it was.
 
 - Clicks, box select and Select all only reach the parts in the view.
 - A part you add while it is on joins it. Select a hidden part in the Scene list and it joins too.
-- A part hidden by the view draws nothing in any shading mode and is skipped by snapping.
+- A part hidden by the view draws nothing in any shading mode, and snapping skips it.
 - Loading another scene leaves local view.
 - It is not in the scene. It adds no history step, and Save and Export write the whole scene.
 
@@ -1027,7 +1032,9 @@ Click an object to select it. Shift+click (or Ctrl or Command+click) adds an obj
 - Hovering over an unselected object draws a lighter 1 px outline around it.
 - In the Scene list every selected row is tinted, and the active one more strongly. Shift or Ctrl or Command+click adds a row or takes it out.
 - Delete removes every selected object (with what hangs below it). Duplicate, Copy and Paste copy every selected object. Each is one undo step. The copies are selected.
-- Move, rotate, scale, hide, reset transforms, shape settings (when every selected object shares the same basic shape type), material assignment and the Object and Material panels act on all selected objects as one undo step. Differing values show as **Mixed**.
+- Move, rotate, scale, hide, resets, materials and the Object and Material panels act on all selected objects. It is one undo step.
+- Shape settings need one shared shape type. Differing values show as **Mixed**.
+- Shape settings need one shared shape type. Differing values show as **Mixed**.
 - The Properties head says how many are selected. The readout and keyframes follow the active object, and Tab edits the mesh of the active object.
 
 ## Rename in place
@@ -1045,7 +1052,8 @@ The camera, the sun, the lights, the materials and the names Studio gives (tools
 A bad name stays in the field with a reason under it:
 
 - Any name: empty or only spaces, or text that cannot be seen (zero width characters and bidirectional controls).
-- A file name: any of `\ / : * ? " < > |` or a control character, a trailing dot, a Windows device name (CON, PRN, AUX, NUL, COM1 to COM9, LPT1 to LPT9), and more than 120 characters.
+- A file name: any of `\ / : * ? " < > |`, a control character or a trailing dot.
+- A file name: a Windows device name (CON, PRN, AUX, NUL, COM1 to COM9, LPT1 to LPT9) or more than 120 characters.
 - A shot: more than 24 characters, or anything but letters, digits, - and _.
 - An object: more than 256 characters.
 
@@ -1059,7 +1067,7 @@ The shading switcher, the tool strip and the transform bar can be moved. Each ha
 
 - **Tool strip.** Its **Customize tools** button (at the foot) lists every tool. A click on a row shows or hides the tool. **Show all** brings them back. **Alt+T** shows or hides the whole strip. Reordering is not offered yet.
 - **Transform bar.** It sits at the top left of the viewport. It starts with the **Orientation** button. The magnet turns snapping on, and the figure beside it is the move step in the scene's unit. Its chevron opens a panel with **Snap to** (Increment, Vertex, Face) and **Steps**: a **Move step** and a **Rotate step** field.
-  - Type a value (the move step also takes a unit such as `2 cm`), drag sideways, or click the arrow at either end.
+  - Type a value (the move step also takes a unit such as `2 cm`), drag sideways, or click an end arrow.
   - **Settings > Editing** shows the same two fields.
   - Scale snapping has a fixed step of 0.1 and no setting.
   - The proportional toggle and its falloff and size button work in edit mode, where **O** also toggles it.
@@ -1131,7 +1139,7 @@ Keys do nothing while you type in a field or while a dialog is open.
 
 **F** keeps the direction you look from and stands back just far enough for the object to fill the view. The camera flies there in a third of a second. Any other camera input takes over at once. With reduced motion the view jumps. It is not an undo step.
 
-The view keys, the view chips, the View menu and the ends of the view widget turn the camera the same way in a fifth of a second. Top and bottom look straight down and up.
+The view keys, chips, menu rows and view widget ends turn the camera the same way in a fifth of a second. Top and bottom look straight down and up.
 
 When a motion track moves the camera, the first orbit, zoom, pan, **F** or view preset starts a free view. The recipe, the animated camera and a still stay as they were. **View > Animated camera** takes you back.
 
@@ -1151,7 +1159,7 @@ Examples: **G**, **X**, **2**, **Enter** moves 2 m along X. **R**, **Y**, **9**,
 
 A right click on an object, in the viewport or in the Scene list, selects it and opens its menu at the pointer. Over empty space with nothing selected it opens the scene menu (Add object…, Paste, Show all).
 
-- The rows are Frame, Rename, Duplicate, **Add Modifier…**, Hide, Parent, the three resets, **Apply…**, **Set origin…** and Delete, each with its key.
+- Rows: Frame, Rename, Duplicate, **Add Modifier…**, Hide, Parent, the three resets, **Apply…**, **Set origin…**, Delete. Each shows its key.
 - A row whose opposite fits better is swapped in. A hidden object offers **Show**. An object with a parent offers **Clear parent**.
 - **Add Modifier…** lists the same modifiers as the Modifiers tab, one submenu per group.
 - When the desktop app's agent is there, an **Agent** row comes first with **Ask…** and **Add to chat**.
@@ -1164,7 +1172,7 @@ The last menu of the top bar, **Help**, has four rows.
 
 - **Keyboard shortcuts** (or **?**) opens a sheet listing every action that has a key in your keymap, in groups. Each row shows its key as a key cap.
   - The sections on the left jump to their groups.
-  - The search field at the top (or **/** and **Ctrl+F** inside the sheet) keeps only the rows whose name or key holds what you type.
+  - The search field (or **/** and **Ctrl+F** in the sheet) keeps rows whose name or key matches.
   - **Esc** or the close button closes it.
 - **Documentation** opens this guide on GitHub in a new tab. A host page that passes `openExternal(url)` to `createStudio` gets the address instead.
 - **Set up Studio** reopens the setup.
@@ -1205,7 +1213,7 @@ The last menu of the top bar, **Help**, has four rows.
 | Insert a keyframe | I, K | S | F9 |
 | Play | Space | Alt+V | F8 |
 
-In the Maya preset and the Cinema 4D preset a tool key only selects the tool and its handles appear. It does not pick the object up the way G, R and S do in the Blender preset, so the shortcuts dialog has no "while holding" rows there. The keys of the holding context (X, Y and Z for an axis, Enter, Esc) do not change.
+In the Maya preset and the Cinema 4D preset a tool key only selects the tool and its handles appear. It does not pick the object up as G, R and S do in the Blender preset. So the shortcuts dialog has no "while holding" rows there. The keys of the holding context (X, Y and Z for an axis, Enter, Esc) do not change.
 
 ### Mouse by preset
 
@@ -1265,7 +1273,7 @@ Left click selects. Shift or Ctrl + click adds to or takes from the selection. A
 
 ### Change a shortcut
 
-**Settings > Keyboard** lists every shortcut of the chosen preset in the same groups as the Help sheet, one row per action with its key as a button.
+**Settings > Keyboard** lists every shortcut of the chosen preset in the Help sheet's groups. Each action has one row with its key as a button.
 
 1. Click the key, or press Enter on it.
 2. Press the new combination. A modifier alone waits for its key.
@@ -1275,8 +1283,9 @@ An action with several keys (Delete has X, Delete and Backspace) takes the new k
 
 The mouse rows sit under **Mouse view** and **Mouse buttons**. Click the press, then press the mouse button you want, with Shift, Alt, Ctrl or Space held if you like. A plain left click and a plain right click cannot be given to a click row. The Back and Forward buttons only click.
 
-- **A clash.** If another action of the same context has the combination, the row shows "Used by <action>" with **Swap** and **Cancel**. Nothing is saved until you choose.
-- **Keys the browser keeps.** Ctrl+W, Ctrl+T, Ctrl+N, Ctrl+Tab, Ctrl+1 to 9, Ctrl+Shift+Q, F11 and Alt+F4 are refused with a note on the row.
+- **A clash.** The row shows "Used by <action>" with **Swap** and **Cancel**. Nothing is saved until you choose.
+- **Keys the browser keeps.** The row refuses these with a note:
+  - Ctrl+W, Ctrl+T, Ctrl+N, Ctrl+Tab, Ctrl+1 to 9, Ctrl+Shift+Q, F11 and Alt+F4.
 - **Reset.** A changed row has a dot before its name and a reset button. **Reset shortcuts** returns every key of the preset after a confirm. The **Reset settings** button in the footer returns every setting.
 - **Find a shortcut.** The field above the list keeps the actions whose name contains what you type.
 
@@ -1392,7 +1401,7 @@ A host whose `agentChat` lacks `send`, `stop` or `subscribe` gets no card, and t
 ### Status and usage
 
 - `model`, `provider`, `effort` and `mode` are short strings (up to 40 characters). A missing or invalid one is left out.
-- `modelId` (up to 120 characters) and `models` (up to 16 entries of `{ id, label?, provider?, free? }`) turn the model slot into a picker when `agentChat.selectModel(modelId)` is also offered. The picker is off while a run is active.
+- `modelId` (up to 120 characters) and `models` (up to 16 entries of `{ id, label?, provider?, free? }`) make the model slot a picker. It needs `agentChat.selectModel(modelId)` and is off during a run.
 - The newest `status` replaces the one before as a whole. An empty `{ type: 'status' }` clears the row.
 - `usage` needs finite `used` and `limit` with `limit` above zero. `unit` is up to 20 characters (`credits` when missing). `resetsAt` is an ISO date string or milliseconds. An invalid `usage` is ignored.
 - Neither event clears on its own.
@@ -1430,13 +1439,13 @@ globalThis.crucibleShell = {
 };
 ```
 
-An item is `{ kind, id, label }`. `kind` is `node`, `camera`, `sun` or `light`. `id` is the node id or the scene object key (`point:0`). A selection holds at most 50 items. **Ask the agent…** opens a small box at the pointer that names the selection. Enter sends. Escape closes it.
+An item is `{ kind, id, label }`. `kind` is `node`, `camera`, `sun` or `light`. `id` is the node id or the scene object key (`point:0`). A selection holds at most 50 items. **Ask the agent…** opens a box at the pointer that names the selection. Enter sends, and Escape closes it.
 
 When the host offers `ask`, the rail also has the **Note** tool, after Scale. With it on:
 
 - A click on an object pins a point on it, and a drag circles a region.
 - A small box opens at the pointer for a note. Send hands the note to the agent with the objects that were marked.
-- A pinned object is labelled with its point (`Hull, marked at 1.2, 0.4, -3`). A circled one is labelled with how much of the area it fills (`Hull, 62% of the circled area`), largest first, leaving out parts under 5 percent.
+- A pinned object is labelled with its point (`Hull, marked at 1.2, 0.4, -3`). A circled one gets its share of the circle (`Hull, 62% of the circled area`), largest first. Parts under 5 percent are left out.
 - A press on empty sky marks nothing and says so.
 - The pin or outline never enters the scene.
 - Choosing Select, Move, Rotate or Scale turns Note off.
@@ -1467,7 +1476,7 @@ Studio spaces everything on one scale: 0, 4, 8, 12, 16 and 24 px, as `--studio-s
 
 ## Selecting text
 
-Nothing in Studio is selectable by click, drag, double click or Ctrl+A, except text fields and blocks a person copies from, such as the `<pre>` of a JSON or a prompt (class `crucible-studio-selectable`). Select all is blocked only when the key event comes from Studio, so a page that embeds Studio keeps it for its own text.
+Nothing in Studio is selectable by click or drag. Text fields and copy blocks are the exception, such as the `<pre>` of a JSON or a prompt (class `crucible-studio-selectable`). Select all is blocked only when the key event comes from Studio, so a page that embeds Studio keeps it for its own text.
 
 ## New scene and recent scenes
 
@@ -1550,7 +1559,8 @@ const studio = createStudio(container, {
 await studio.ready;
 ```
 
-- Each function takes the id the recipe names and returns the file: a GLB and a Radiance `.hdr` as an `ArrayBuffer` or a `Uint8Array`, a `.cube` look as text. Pass only the ones your scenes use.
+- Each function takes the id the recipe names and returns the file. A GLB and a Radiance `.hdr` come as an `ArrayBuffer` or a `Uint8Array`, and a `.cube` look as text.
+- Pass only the functions your scenes use.
 - `createStudio` returns at once. Studio opens on the starting scene and swaps the recipe in when the files have loaded. `studio.ready` settles then. Opening the scene is not an edit.
 - Studio keeps the scene you are editing as a draft in the browser's `localStorage`. It skips a recipe above about 2 MB. Save, New and Open clear it. When Studio starts and a draft differs from the scene that opened, a notice offers **Restore** or **Discard**.
 - `studio.loadExternalTextFile(text)`, the Open dialog and the recipe JSON dialog load catalog files the same way. `studio.openRecipe(recipe)` does it for a recipe object. `studio.loadRecipe(recipe)` is synchronous and expects the files to be loaded already.
@@ -1583,13 +1593,14 @@ With a `store` hook (and `crypto.subtle`, which browsers give secure pages), the
 
 Multi-file import also accepts `.bvh` (converted to animated GLB), `.cube`, `.spz` and PBR texture sets.
 
-A picture needs UV coordinates. Sphere, box, cylinder, cone, torus, plane, grid and unwrapped meshes have them. An icosphere or an unedited mesh has none, so the import is refused when any object wearing the selected material lacks UVs, and the refusal names those objects.
+A picture needs UV coordinates. Sphere, box, cylinder, cone, torus, plane, grid and unwrapped meshes have them. An icosphere or an unedited mesh has none. The import is refused when any object with the selected material lacks UVs, and the refusal names them.
 
 Studio names the file by the SHA-256 of its bytes, decodes it, calls `store`, then changes the scene in one undo step. A refusal leaves the scene as it was. A `store` that rejects shows its message as written. The recipe holds only the id, and `name` gives the file name back when the scene reopens.
 
 Refused, each with a sentence that says what to do:
 
-- a GLB over 64 MiB, a `.hdr` over 8 MiB, an image over 2048 pixels on a side or 64 MiB
+- a GLB over 64 MiB or a `.hdr` over 8 MiB
+- an image over 2048 pixels on a side or 64 MiB
 - a GLB that needs Draco or KTX2
 - a GLB or glTF JSON that points at separate `.bin` or image files (export one self-contained `.glb`)
 - an image with nothing selected, or whose material takes a pattern or a map sequence
@@ -1618,14 +1629,15 @@ A normal bake takes its detail from a second mesh. Select the detailed mesh, add
 
 Leave a field empty to use the default (the cage for ray distance, 0 for edge padding). A value outside the range is set to the nearest limit.
 
-Opening or editing a scene with 100,000 or more triangles to rank returns at once and ranks the near-coplanar faces right after (see [the agent scene](agent-scene.md)). Stills and web pack exports rank first. The controller calls `onChange` once with `{ kind: 'flush' }` when the work ends.
+A scene with 100,000 or more triangles to rank opens at once and ranks near-coplanar faces right after (see [the agent scene](agent-scene.md)). Stills and web pack exports rank first. The controller calls `onChange` once with `{ kind: 'flush' }` when the work ends.
 
 ## See the agent at work
 
-When an agent edits the scene, Studio shows a pointer with the agent's name. The pointer travels to each object the agent changed, a dashed outline marks that object, and the status line says what changed ("Claude edited hero, orb").
+When an agent edits the scene, Studio shows a pointer with the agent's name. The pointer travels to each changed object. A dashed outline marks it. The status line says what changed ("Claude edited hero, orb").
 
 - A reload of the watched file counts as an agent edit. `createStudio(container, { agentName: 'Claude' })` sets the name on the pointer. Without it the name is "Agent".
-- `studio.loadExternalTextFile(text, { agent })` takes `agent: { name }` to name the agent for one edit, `agent: true` to mark any load as an agent edit, and `agent: false` to load without the pointer.
+- `studio.loadExternalTextFile(text, { agent })` takes `agent: { name }`, `agent: true` or `agent: false`.
+- `{ name }` names the agent for one edit. `true` marks any load as an agent edit. `false` loads without the pointer.
 - `studio.showAgentEdit({ name, nodeIds })` points at objects directly, for a host that hears about each agent step as it happens.
 
 Each agent gets its own colour from its name. The pointer visits at most eight objects for one edit. With reduced motion it steps without gliding.
@@ -1658,7 +1670,7 @@ The host accepts `send` and `stop` only from its own page, and passes the prompt
 3. Open the file in the agent's session before its first tool call. With the MCP server this is one `scene_create` call with the file's recipe.
 4. Write the exported form once at open and load it with `agent: false`. The exported recipe spells out defaults, so the first export differs from a hand-written file.
 5. After each tool call that changes the scene, export and write the file before the agent sees the tool's answer. These tools return a new revision: `scene_create`, `scene_create_asset`, `scene_apply`, `scene_restore`, `mesh_edit` and `mesh_stack`. `scene_export_recipe` returns the recipe. Write the file through a temporary file, then a rename.
-6. Call `studio.loadExternalTextFile(text, { agent: true, filePath, fileName })` with the text just written. Pass the same `filePath` and `fileName` every time, because a load without `filePath` clears the watched file and the Save target. Pass `agent: { name }` to name the agent.
+6. Call `studio.loadExternalTextFile(text, { agent: true, filePath, fileName })` with the text just written. Reuse the same `filePath` and `fileName`, since a load without `filePath` clears the watched file and Save target. Pass `agent: { name }` to name the agent.
 7. Await each load before the next, in the order written.
 8. While `studio.shouldAutoReloadExternal()` is false, keep the newest text and ask again on a timer.
 9. `loadExternalTextFile` rejects when the recipe cannot be loaded, and the scene on screen stays. Send the message to the panel as an `error` event.
@@ -1667,9 +1679,9 @@ The host accepts `send` and `stop` only from its own page, and passes the prompt
 
 An agent command-line tool started by the host should see only the scene tools:
 
-- Start it in an empty folder, with only the Crucible MCP server configured and its built-in file and shell tools off.
+- Start it in an empty folder with only the Crucible MCP server and its file and shell tools off.
 - Do not load your own instructions or settings for that tool into the run.
-- Tell it in the first line of the prompt that the scene is already open and that it should not create a new one.
+- Tell it in the first line that the scene is already open and it must not create a new one.
 - Ask for small edits, one visible change each, to get a pointer per step.
 
 ## Diagnostics
@@ -1683,9 +1695,9 @@ Studio keeps a list of what went wrong or ran slow, so a bug report can come wit
 | `longTask` | A stretch of 50 ms or more blocked the page, where the browser reports it |
 | `slowOperation` | An add, duplicate, paste, delete, undo, redo, recipe load or change took 100 ms or longer, with its name, duration and the scene's size |
 
-Never recorded: the recipe, node, material or file names, paths and keys. A scene is described by numbers only (`nodes`, `triangles`). Messages are cut to 300 characters and stacks to 2,000. An error message from validation can still name an id, so read a report before you share it.
+Never recorded: the recipe, node, material or file names, paths and keys. Only numbers describe a scene (`nodes`, `triangles`). Messages are cut to 300 characters and stacks to 2,000. An error message from validation can still name an id, so read a report before you share it.
 
-To save the report, open **Help** and choose **Save diagnostics report**. It downloads `crucible-studio-diagnostics.json`: the Crucible version, the browser, the graphics vendor and renderer, the viewport size, the scene size, a count per kind and the entries, oldest first.
+To save the report, open **Help** and choose **Save diagnostics report**. It downloads `crucible-studio-diagnostics.json`. The file holds the Crucible version, the browser, the graphics vendor, the viewport and scene size, and the entries, oldest first.
 
 ```js
 const studio = createStudio(container, {
@@ -1749,7 +1761,7 @@ The silhouette and the hull return `null` when nothing is selected or part of th
 
 ### Display, Selectable and Show in renders
 
-Select one or more parts, open `Render & Display` in the Object tab (it also holds `display`, `selectable`, `render`, `holdout`, `shadowCatcher`, `shadowOnly`, `decal`, `depthLayer`, `billboard` and a `Relations` section), and pick how the part draws in the viewport:
+Select one or more parts and open `Render & Display` in the Object tab. It also holds `display`, `selectable`, `render`, `holdout`, `shadowCatcher`, `shadowOnly`, `decal`, `depthLayer`, `billboard` and a `Relations` section. Pick how the part draws in the viewport:
 
 - **Textured**, **Wire** (its polygon edges) or **Bounds** (the twelve edges of its box).
 - Turn **Selectable** off, and a click or box select in the viewport passes the part by. The Scene list still selects it.
