@@ -1,4 +1,4 @@
-import { checkOnePathSource } from './curve-by-id.js';
+import { checkOnePathSource } from './curve-id-check.js';
 import { withPositions } from './mesh-field-edits.js';
 import { vertexNormals } from './mesh-normals.js';
 import { invalidField } from './field-error.js';

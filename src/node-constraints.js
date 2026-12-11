@@ -1,5 +1,5 @@
 import { mat3, mat4, quat, vec3 } from 'gl-matrix';
-import { checkOnePathSource } from './curve-by-id.js';
+import { checkOnePathSource } from './curve-id-check.js';
 import { compileMotionExpression } from './motion-expression.js';
 import { createPropertyReader, propertyKinds } from './motion-properties.js';
 import { bounded, denseArray, knownKeys, valueFrom } from './motion-validation.js';

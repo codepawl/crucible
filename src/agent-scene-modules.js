@@ -331,5 +331,3 @@ export async function loadPhysicsEngine(options) {
 export function physicsEngineLoaded() {
   return loadedModules.physics?.physicsEngineLoaded() ?? false;
 }
-
-export { curveDependencies, resolveCurveEdits } from './curve-by-id.js';

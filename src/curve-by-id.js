@@ -1,32 +1,36 @@
 // A path that comes from a drawn curve instead of a list of points: the curve deform modifier, a follow_path constraint and a
 // spline IK solver name a node that draws a `curve` geometry (field `curveId`), and the path is read from that curve each time the
-// scene builds, so editing the curve moves everything that follows it. The path is the curve's points (not its handles), carried
-// through the curve node's transform and its parents'.
+// scene builds, so editing the curve moves everything that follows it. The path is the curve as drawn: its handles are evaluated by
+// the sampler the curve geometry itself uses, evenly thinned by arc length to the 64 points a consumer takes, and carried through
+// the curve node's transform and its parents'.
 import { mat4, vec3 } from 'gl-matrix';
 import { invalidField } from './field-error.js';
+import { CURVE_ID_HINT, MAX_CURVE_ID_POINTS } from './curve-id-check.js';
+import { agentSceneModule } from './agent-scene-modules.js';
 
-export const MAX_CURVE_ID_POINTS = 64;
+export { checkOnePathSource, MAX_CURVE_ID_POINTS } from './curve-id-check.js';
 
-const CURVE_ID_HINT = 'the ID of a node that draws a curve geometry, such as "curve"';
+// Eight samples per span keeps a curve of up to eight knots under the cap before any thinning.
+const SAMPLES_PER_SPAN = 8;
 
-function pointPosition(point) {
-  return Array.isArray(point) ? point : point?.position;
+function loopOf(samples) {
+  return { points: [...samples.points, samples.points[0]], tangents: [...samples.tangents, samples.tangents[0]] };
 }
 
 function curvePointsOf(geometry, label, id) {
-  const spline = Array.isArray(geometry.splines) ? geometry.splines : [geometry];
-  if (spline.length !== 1) {
-    throw invalidField(label, id, `a curve with one spline, since a path follows one; node ${JSON.stringify(id)} draws ${spline.length}. Draw each spline as its own curve geometry`);
+  // The curve geometry's own module: a recipe with a curve node has it loaded, and the mesh entry does not carry it.
+  const { splineFrom, splinesOfGeometry, resampleSamples, sampleSpline } = agentSceneModule('modeling');
+  const { splines } = splinesOfGeometry(geometry);
+  if (splines.length !== 1) {
+    throw invalidField(label, id, `a curve with one spline, since a path follows one; node ${JSON.stringify(id)} draws ${splines.length}. Draw each spline as its own curve geometry`);
   }
-  const { points, closed } = spline[0];
-  if (!Array.isArray(points)) {
-    throw invalidField(label, id, `a curve that lists its points; the curve on node ${JSON.stringify(id)} is defined by a shape or knots, so draw it with the Pen or list its points`);
-  }
-  const positions = points.map(pointPosition);
-  if (positions.length < 2 || positions.length > MAX_CURVE_ID_POINTS) {
-    throw invalidField(label, id, `a curve of 2 to ${MAX_CURVE_ID_POINTS} points; node ${JSON.stringify(id)} has ${positions.length}`);
-  }
-  return { positions, closed: closed === true };
+  const spline = splineFrom(splines[0], label);
+  const closed = spline.closed === true;
+  const samples = sampleSpline(spline, SAMPLES_PER_SPAN);
+  const cap = closed ? MAX_CURVE_ID_POINTS - 1 : MAX_CURVE_ID_POINTS;
+  if (samples.points.length <= cap) return { positions: samples.points, closed };
+  if (!closed) return { positions: resampleSamples(samples, cap).points, closed };
+  return { positions: resampleSamples(loopOf(samples), cap + 1).points.slice(0, cap), closed };
 }
 
 function localMatrix(node) {
@@ -66,16 +70,6 @@ export function curveWorldPath(recipe, id, label) {
 /** The same path with the first point repeated at the end when the curve is closed, for consumers that take an open list. */
 export function curveLoopPoints({ points, closed }) {
   return closed ? [...points, points[0]] : points;
-}
-
-/** Throws when both ways to give a path are present, or neither. */
-export function checkOnePathSource({ curveId, inline, inlineName, label }) {
-  if (curveId !== undefined && inline !== undefined) {
-    throw invalidField(label, 'both curveId and ' + inlineName, `one of curveId (a curve node) or ${inlineName} (the points), not both`);
-  }
-  if (curveId !== undefined && (typeof curveId !== 'string' || curveId === '')) {
-    throw invalidField(`${label} curveId`, curveId, CURVE_ID_HINT);
-  }
 }
 
 /** The curve deform edits of a mesh with each `curveId` replaced by the path in the mesh's own space. */

@@ -5,6 +5,7 @@ import './field-domains.js';
 import './mesh-attributes.js';
 export { normalizeMeshEdits, normalizeMeshStack } from './mesh-recipe.js';
 export { checkDisplaceMaterials, displaceHeightSignature } from './mesh-displace-keys.js';
+export { curveDependencies, resolveCurveEdits } from './curve-by-id.js';
 export { normalizeShapeKeys } from './mesh-shape-keys.js';
 export { generateMeshLods, generateGeometryLods, generateAssetLods } from './mesh-lod.js';
 export { expandInstancedNodes } from './mesh-instances.js';

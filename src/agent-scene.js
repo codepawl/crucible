@@ -10,7 +10,7 @@ import { checkLocalVolumePartNames } from './local-volume-resolve.js';
 import { normalizeAgentLook, environmentPatchWithSetup, environmentLinksLights, agentEnvironmentMap, agentEnvironmentKey, ENVIRONMENT_FIELDS, SKY_OVERRIDABLE_FIELDS, VOLUME_FOG_FIELDS, EFFECT_GROUP_FIELDS, describeReferenceImages } from './agent-look.js';
 import { cameraFieldsToClear, splitClearedLookFields, mergeGroupPatch } from './agent-clear-fields.js';
 import { postStepSupport } from './shader-registry.js';
-import { agentSceneModule, agentSceneModuleActive, agentSceneModuleLoaded, defaultStageModulesNamed, curveDependencies, resolveCurveEdits } from './agent-scene-modules.js';
+import { agentSceneModule, agentSceneModuleActive, agentSceneModuleLoaded, defaultStageModulesNamed } from './agent-scene-modules.js';
 import { CURVE_TEXT_LIMITS, AGENT_SCENE_CAPABILITIES, AGENT_SCENE_DEFAULT_LIMITS, MAX_MATERIAL_PATTERNS, RECIPE_ALPHA_MODES } from './agent-scene-capabilities.js';
 import { TEXTURE_SET_RECIPE_FIELDS, TEXTURE_MAP_FIELDS, UV_TRANSFORM_FIELDS, HEIGHT_PARALLAX_FIELDS, DETAIL_NORMAL_FIELDS, textureMapSignature } from './texture-set-fields.js';
 import { normalizeMaterialWear, geometryWithSurfaceMasks } from './material-wear.js';
@@ -989,7 +989,7 @@ function geometrySignature(definition, definitions, heightSources) {
 
 // The materials a displace source reads, so editing a graph height rebuilds the mesh that follows it.
 function heightDependencies(meshDefinition, heightSources) {
-  return agentSceneModule('mesh').displaceHeightSignature(meshDefinition, heightSources?.materials) + curveDependencies(meshDefinition, heightSources?.recipe);
+  return agentSceneModule('mesh').displaceHeightSignature(meshDefinition, heightSources?.materials) + agentSceneModule('mesh').curveDependencies(meshDefinition, heightSources?.recipe);
 }
 
 /** The materials and decoded images a mesh displace edit reads its height from. */
@@ -1072,9 +1072,9 @@ function generateGeometry(value, maxVertices, scope) {
       const cutterScope = meshCutterScope(value, scope);
       const dependencies = scope ? checkedCutterDependencies(value, scope.definitions) : '';
       const heights = heightDependencies(value, scope?.heightSources);
-      return agentSceneModule('mesh').generateMeshGeometry(() => meshBaseSplitsBox(value.base) ? box(0, value.base.subdivisions, true) : generateGeometry(value.base, maxVertices), resolveCurveEdits(value.edits ?? [], scope?.heightSources?.recipe, value.id), {
+      return agentSceneModule('mesh').generateMeshGeometry(() => meshBaseSplitsBox(value.base) ? box(0, value.base.subdivisions, true) : generateGeometry(value.base, maxVertices), agentSceneModule('mesh').resolveCurveEdits(value.edits ?? [], scope?.heightSources?.recipe, value.id), {
         maxVertices, smoothAngle: value.smoothAngle,
-        stack: resolveCurveEdits(value.stack ?? [], scope?.heightSources?.recipe, value.id), shapeKeys: value.shapeKeys ?? [], slots: value.slots,
+        stack: agentSceneModule('mesh').resolveCurveEdits(value.stack ?? [], scope?.heightSources?.recipe, value.id), shapeKeys: value.shapeKeys ?? [], slots: value.slots,
         // The edits only name a cutter geometry, so that geometry's own record joins the key: editing it changes the key.
         cacheKey: `${JSON.stringify(value.base)}${dependencies ? `|cutters|${dependencies}` : ''}${heights ? `|heights|${heights}` : ''}`,
         heightSources: scope?.heightSources,
