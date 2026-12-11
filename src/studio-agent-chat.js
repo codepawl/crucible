@@ -73,7 +73,7 @@ function withRetryOffer(parsed, event) {
 
 /**
  * The event as Studio keeps it, or an error that says what was wrong. Unknown fields are dropped.
- * The events: text, step, done, stopped, error, notice, status and usage (see docs/studio.md, "Agent chat").
+ * The events: text, step, done, stopped, error, notice, status and usage (see docs/studio-embed.md, "Agent chat").
  * An event type or a notice kind this card does not know returns null, so a newer host can send more
  * than an older Studio shows; a known event that is malformed still throws.
  */
