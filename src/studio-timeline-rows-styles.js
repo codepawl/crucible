@@ -169,7 +169,7 @@ const STUDIO_TIMELINE_ROWS_CSS = `
   position: sticky;
   inset-inline-start: 0;
   z-index: 7;
-  padding-inline: var(--studio-space-12);
+  padding-inline: var(--studio-space-8);
   background: var(--studio-panel);
   font-size: 12px;
   line-height: 28px;
@@ -257,9 +257,9 @@ const STUDIO_TIMELINE_ROWS_CSS = `
 .crucible-studio-keygroup-count { flex: none; font-family: var(--studio-font-mono); font-size: 12px; font-weight: 500; color: var(--studio-muted); }
 .crucible-studio .crucible-studio-keygroup-arrow {
   flex: none;
-  inline-size: 20px;
+  inline-size: 24px;
   min-inline-size: 0;
-  block-size: 20px;
+  block-size: 24px;
   min-block-size: 0;
   padding: 0;
   border: 0;
@@ -282,13 +282,14 @@ const STUDIO_TIMELINE_ROWS_CSS = `
 .crucible-studio-keyrow[data-selected="true"] .crucible-studio-keylane::after {
   background: color-mix(in srgb, var(--studio-accent) 12%, var(--studio-panel));
 }
-.crucible-studio-keyrow:not(.crucible-studio-keygroup) .crucible-studio-keyrow-title { padding-inline-start: calc(var(--studio-space-12) + 20px + var(--studio-space-4) + var(--studio-space-16)); }
+.crucible-studio-keyrow:not(.crucible-studio-keygroup) .crucible-studio-keyrow-title { padding-inline-start: calc(var(--studio-space-8) + 24px + var(--studio-space-4) + var(--studio-space-12)); }
 .crucible-studio-keyeditor {
   display: flex;
   align-items: center;
-  gap: var(--studio-space-4);
+  gap: var(--studio-space-12);
   padding: 0;
 }
+.crucible-studio-keyfield { display: flex; align-items: center; gap: var(--studio-space-4); }
 .crucible-studio-keyfield { flex: 1 1 0; min-inline-size: 0; }
 .crucible-studio-keyfield-easing { flex: 2 1 0; }
 .crucible-studio-keyfield[hidden] { display: none; }
