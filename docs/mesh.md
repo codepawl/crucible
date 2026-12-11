@@ -646,7 +646,8 @@ Uses:
 - `set_position` (`select`, `position`, `offset`) is Blender's Set Position. `position` and `offset` are vector
   expressions evaluated on the input positions, so vertex order never matters. It moves the vertices of the selected faces.
 - `displace` (`select`, `field`, `strength`, `midlevel`, `direction`) is Blender's Displace modifier with a field as
-  the texture: each vertex moves by `(field - midlevel) * strength` along `normal` (default), `x`, `y` or `z`.
+  the texture: each vertex moves by `(field - midlevel) * strength` along `normal` (default), `x`, `y`, `z` or a vector such as `[0, 1, 1]` (any nonzero length: it is
+  normalized, and a negative vector moves the other way). The height is a field of the position, or a `source` read at the UVs.
   `displace` also takes `group`, the name of a vertex group: each move is scaled by the vertex's weight.
   Along `normal`, a vertex on a sharp edge (faces that bend apart by more than 60 degrees) moves to the meeting point of the
   offset planes of its sides, so the faces stay unfolded. The move fades to zero toward such an edge over a band, measured
@@ -909,10 +910,11 @@ faces, so a tag confines them. Neither adds or removes faces, and the topology s
   (`smooth` quintic default, `sphere`, `sharp`, `linear`, or `constant`). Mask weights protect vertices proportionally;
   a `select` edge still confines which vertices change. The stroke maths is shared with `sculptGeometry`
   (`src/sculpt-strokes.js`). More than 5 million vertex visits (vertices times strokes) is refused before it runs.
-- `shrinkwrap` (`target`, `translation`, `rotation`, `scale`, `mode`, `wrapMode`, `direction`, `offset`, `maxDistance`,
+- `shrinkwrap` (`target`, `translation`, `rotation`, `scale`, `mode`, `wrapMode`, `direction`, `axis`, `positive`, `negative`, `cull`, `offset`, `maxDistance`,
   `onMiss`, `group`) works as an edit or stack node and moves each selected vertex (weighted by `group`) onto a primitive or `{ geometry }` scene target. `nearest` (the
   default) takes the closest point; `project` casts a ray along `direction`; `nearest_vertex` snaps to the closest vertex; `target_normal_project` projects along the target normal. `wrapMode` (`on_surface`, `outside`, `outside_surface`, `inside`, `above_surface`) controls inside/outside retention and surface offset (`offset`). A vertex with no hit
-  is an error (`onMiss` "error") or stays put (`keep`). The queries use the BVH of `src/mesh-query.js`, at most 20
+  is an error (`onMiss` "error") or stays put (`keep`). In `project` mode a ray goes from each vertex along `direction` (a vector) or `axis` (`x`, `y`, `z`, or `normal`, the vertex's own normal; give one, not both). `positive` (default true) casts it forward and `negative` (default false) backward, and the nearest hit of either wins; at least one must be on. `cull` (`none` default, `front`, `back`) refuses hits on that side of the target: a ray that meets a refused face carries on to the next surface behind it, up to 16 faces, and finds nothing if there is none (`onMiss` then decides). A hit is on the front when the target's face points against the ray. These fields are for `project` only. Agents can pass them in a `scene_create` recipe and in a `mesh_edit` shrinkwrap (its schema is an open record), and a bad value is refused with its field name; `scene_capabilities` does not list them yet. A displace `direction` vector is reachable through `scene_create` only: the `mesh_edit` and `mesh_stack` schemas still list `normal`, `x`, `y` and `z` for displace, so they refuse a vector. An auxiliary target (a second surface to wrap against) is not built.
+  The queries use the BVH of `src/mesh-query.js`, at most 20
   million triangle tests per edit.
 
 A mesh base is a primitive or profile record, or a `grid` or `plane` sheet (`segments` 1 to 64). A `box` base with `bevel` 0 and `subdivisions` (1 to 128) splits each face into an n by n grid, welded across the edges (6 n^2 + 2 vertices), so `set_position`, `displace` and `smoothAngle` have vertices to work on; without `subdivisions` it stays 8 vertices. A decal is a grid base shrunk onto a curved target and then solidified:
