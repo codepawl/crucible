@@ -326,6 +326,8 @@ Every property is one line: the label on the left, the control in a value column
 
 World, Fog, Quality and Shadows describe the whole scene, so they leave the tab while a light is selected and return with the sun. Each edit is one undo step, a field a motion track animates (sky, fog, volume density, exposure, focus distance) is dimmed, locked and marked, and a change an agent makes shows in the controls. A shadow box the renderer cannot use (near past far) is refused and the controls return to the recipe. In code, `controller.updateSceneShadow(patch)` joins `updateLook`, and `describeSceneObject('world' | 'quality' | 'effects' | 'shadow')` gives the record a panel reads.
 
+**Plan backdrop.** To trace a floor plan, open Look > World and the Plan backdrop section, then choose a PNG, JPEG or WebP picture (up to 16 MB and 8192 px a side). It lies flat on the ground, a little above the floor and under the grid lines, so a 10 m wide picture spans 10 grid metres. Set the picture's real width in metres (the height follows its shape), its opacity, turn it 90 degrees, hide it or remove it. It is view state of this window only: it is not saved with the scene, not in the Scene list, never picked, and left out of exports, renders, bakes, thumbnails and the recipe. It is cleared whenever a scene is loaded, including templates and the JSON editor's Apply (an agent's edit to the open scene keeps it). The file is read in the page and never uploaded.
+
 Not shown yet: `volumeFog` bounds, ambient, drift, height falloff, shadow ambient, profile, detail and flow fields, `localVolumes`, `liquid`, `wind`, `sky` (the physical sky), `lines`, `keyAffects` and the `look` cube file.
 
 ## Post passes

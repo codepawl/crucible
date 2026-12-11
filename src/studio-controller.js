@@ -3013,7 +3013,7 @@ export function createStudioController({
     if (before) {
       pushUndoSnapshot(before, { restoresCamera: true, label });
     }
-    notify({ kind: 'load' });
+    notify({ kind: 'load', label });
     return currentScene.revision;
   }
 
