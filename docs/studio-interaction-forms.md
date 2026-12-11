@@ -73,6 +73,7 @@ Pick the form by how a person reaches the feature:
 | Show or hide the panels | toggle | `toggle:toggleDocks`, `src/studio.js:1975`, `src/studio-keymap.js:48` | A state of the layout. The rail button and the N key flip the same state. |
 | Export workspace | mode | the Export tab, `src/studio.js`, `src/studio-export.js` | One action per export. The scene is read-only and navigation is off there, because the viewport shows exactly the saved shot. |
 | Mesh file import step | setting | `src/studio-mesh-import-dialog.js`, `src/studio-import.js`, `src/studio-features-wiring.js` | A choice made once per file, because an OBJ, STL or PLY does not say what unit it was written in. The step shows the size the mesh gets in the scene unit under the unit and up axis choices, so a wrong unit is plain before the mesh lands. A PLY with no faces is a splat and skips it. |
+| Add texture set | operator | the Texture maps list of the Material tab, `src/studio-texture-set-setup.js`, `src/texture-set-classify.js` | One action for a set of files, so a person does not assign eight maps by hand. The file names say which slot each one takes, and the line under it names what was set and what was skipped. |
 | Mesh file export unit and up axis | setting | `src/studio-export.js` (the Model group), `src/studio-features-wiring.js` | Two choices that appear in the Model group only for OBJ, STL and PLY. The unit starts as the scene unit until you pick one; a GLB has neither. |
 
 ## Object mode operators
