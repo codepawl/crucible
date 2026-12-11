@@ -734,6 +734,7 @@ const geometry = z.discriminatedUnion('type', [
 const easingField = z.string().max(80).optional();
 // Fields every motion track takes; the backend (src/animation-modifiers.js) checks the extrapolation rule and each modifier.
 const trackEffectFields = {
+  muted: z.boolean().optional(),
   extrapolation: z.enum(['constant', 'linear']).optional().describe('Past the first and last keyframe: constant holds, linear continues the end slope (not for rotation). scene_capabilities motionModifiers.'),
   modifiers: z.array(openRecord).max(8).optional().describe('Up to 8 [{type: cycles|stepped|noise|generator|limits|envelope, ...}]; scene_capabilities motionModifiers.'),
 };
@@ -865,7 +866,7 @@ const motionTrackProperties = {
 };
 // The backend's list, so scene_create and set-motion accept the same kinds.
 const motionTrackKinds = MOTION_TRACK_KIND_NAMES;
-const motionTrackFields = ['kind', 'id', 'property', 'interpolation', 'keyframes', 'extrapolation', 'modifiers'];
+const motionTrackFields = ['kind', 'id', 'property', 'interpolation', 'keyframes', 'extrapolation', 'modifiers', 'muted'];
 // A union reports only "Invalid input"; name the field and the allowed ones the way set-motion does.
 function motionTrackUnionMessage(issue) {
   const track = issue.input;

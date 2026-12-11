@@ -99,6 +99,11 @@ export function planRulerTicks({ duration, canvasWidth, fps }) {
   return ticks;
 }
 
+/** True when two label boxes overlap or sit closer than the gap; the end label always stays and the label that collides with it goes. */
+export function labelBoxesCollide(first, second, gap = 6) {
+  return first.right + gap > second.left && first.left < second.right + gap;
+}
+
 /** Decimals a label needs so every multiple of `step` prints exactly: 1 s steps none, 0.5 s one, 0.25 s two. */
 export function tickLabelDecimals(step) {
   for (let decimals = 0; decimals < 3; decimals += 1) {
@@ -477,10 +482,12 @@ export function createTimelineDock({
     const visibleRight = bounds.left + scroller.clientWidth - markerWidth(1);
     const capRect = playheadCap.getBoundingClientRect();
     const headRect = { left: capRect.left, right: capRect.right };
+    const endRect = rulerCanvas.querySelector('.crucible-studio-tick-label-last')?.getBoundingClientRect();
     for (const label of rulerCanvas.querySelectorAll('.crucible-studio-tick-label')) {
       const rect = label.getBoundingClientRect();
       const underPlayheadHead = rect.right > headRect.left && rect.left < headRect.right;
-      label.style.visibility = rect.left < visibleLeft || rect.right > visibleRight || underPlayheadHead ? 'hidden' : '';
+      const hitsEndLabel = Boolean(endRect) && !label.classList.contains('crucible-studio-tick-label-last') && labelBoxesCollide(rect, endRect);
+      label.style.visibility = rect.left < visibleLeft || rect.right > visibleRight || underPlayheadHead || hitsEndLabel ? 'hidden' : '';
     }
   }
 
