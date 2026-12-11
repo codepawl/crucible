@@ -1,0 +1,1 @@
+- `lintMesh` takes `failOn: ['thin-wall', 'self-intersection', 'floating-part']` so a print check can fail on chosen warnings, and lists them in `failedOn` (#3752)
