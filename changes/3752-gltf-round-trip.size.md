@@ -1,1 +1,1 @@
-- scene:gltf-box+lazy: the node properties reader and the sun writer load only for a file with extras.properties and only in the GLB export tool, so a round trip keeps custom properties and the sun without growing the core bundle by more than the hook that loads them.
+- scene:gltf-box+lazy: the node properties reader (+2 bytes in the core loader to pass extras through) and the sun writer load only in the GLB export tool and the asset authoring step, so a round trip keeps custom properties and the sun while the core rows stay level.

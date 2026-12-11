@@ -7,7 +7,7 @@ import { exportGlb } from '../src/export.js';
 import { parseGltf } from '../src/gltf.js';
 import { nodePropertiesFromExtras } from '../src/gltf-node-properties.js';
 import { GLB_EXPORT_NOTES } from '../src/glb-export-omissions.js';
-import { sunLight } from '../src/export-sun-light.js';
+import { addSunToGlb } from '../src/export-sun-light.js';
 
 const TOLERANCE = 1e-6;
 
@@ -34,9 +34,10 @@ test('custom properties survive export, import and export again', async () => {
   const first = exportGlb(sceneWith(AUTHORED).parts);
   assert.deepEqual(propertiesByName(first), { crate: AUTHORED });
   const asset = await parseGltf(first);
-  assert.deepEqual(asset.nodes.find(node => node.label === 'crate').properties, AUTHORED);
-  assert.equal(asset.nodes.find(node => node.label === 'plain').properties, undefined);
-  const second = exportGlb(asset.parts, { nodes: asset.nodes });
+  const nodes = asset.nodes.map(({ extras, ...node }) => ({ ...node, ...nodePropertiesFromExtras(extras) }));
+  assert.deepEqual(nodes.find(node => node.label === 'crate').properties, AUTHORED);
+  assert.equal(nodes.find(node => node.label === 'plain').properties, undefined);
+  const second = exportGlb(asset.parts, { nodes });
   assert.deepEqual(propertiesByName(second), propertiesByName(first));
 });
 
@@ -66,8 +67,8 @@ test('at most 32 properties are read, in file order', () => {
   assert.equal(Object.keys(properties)[31], 'key31');
 });
 
-function sunLights(sun) {
-  return { pointLights: [], spotLights: [], directionalLights: sun ? [sunLight(sun)] : [] };
+function exportWithSun(sun) {
+  return addSunToGlb(exportGlb(sceneWith().parts), sun);
 }
 
 function sunOf(binary) {
@@ -82,7 +83,7 @@ function sunOf(binary) {
 
 test('the sun is written as one directional light that points away from the sun', async () => {
   const towardSun = [0.36, 0.8, 0.48];
-  const binary = exportGlb(sceneWith().parts, { lights: sunLights({ direction: towardSun, color: [1, 0.5, 0.25], intensity: 3 }) });
+  const binary = exportWithSun({ direction: towardSun, color: [1, 0.5, 0.25], intensity: 3 });
   const { light, document } = sunOf(binary);
   assert.equal(light.intensity, 3);
   assert.deepEqual(light.color, [1, 0.5, 0.25]);
@@ -93,7 +94,7 @@ test('the sun is written as one directional light that points away from the sun'
 });
 
 test('a sun brighter than 1 per channel keeps its colour and its size', async () => {
-  const binary = exportGlb(sceneWith().parts, { lights: sunLights({ direction: [0, 1, 0], color: [4, 2, 1], intensity: 1, angularRadius: 0.01 }) });
+  const binary = exportWithSun({ direction: [0, 1, 0], color: [4, 2, 1], intensity: 1, angularRadius: 0.01 });
   const { light } = sunOf(binary);
   assert.deepEqual(light.color, [1, 0.5, 0.25]);
   assert.equal(light.intensity, 4);
@@ -104,12 +105,12 @@ test('a sun brighter than 1 per channel keeps its colour and its size', async ()
 });
 
 test('a sun with no direction or a negative strength fails and says what to pass', () => {
-  assert.throws(() => exportGlb(sceneWith().parts, { lights: sunLights({ direction: [0, 0, 0] }) }), /sun direction cannot be a zero vector/);
-  assert.throws(() => exportGlb(sceneWith().parts, { lights: sunLights({ direction: [0, 1, 0], intensity: -1 }) }), /keyIntensity of 0 or more/);
+  assert.throws(() => exportWithSun({ direction: [0, 0, 0] }), /sun direction cannot be a zero vector/);
+  assert.throws(() => exportWithSun({ direction: [0, 1, 0], intensity: -1 }), /keyIntensity of 0 or more/);
 });
 
 test('the omissions list names area lights but no longer the sun', () => {
   assert.ok(GLB_EXPORT_NOTES.drops.some(line => /Area lights/.test(line)));
   assert.ok(!GLB_EXPORT_NOTES.drops.some(line => /\bsun\b/i.test(line)));
-  assert.ok(GLB_EXPORT_NOTES.writes.some(line => /sun as a directional light/.test(line)));
+  assert.ok(GLB_EXPORT_NOTES.writes.some(line => /and the sun/.test(line)));
 });

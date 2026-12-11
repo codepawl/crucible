@@ -7,7 +7,7 @@ const LIGHT_EXTENSION = 'KHR_lights_punctual';
 // readPunctualLights skips a spot whose inner angle is not below its outer angle, so a hard edge keeps a sliver of fade.
 const MINIMUM_PENUMBRA = 1e-6;
 
-export function requireFiniteList(values, length, label) {
+function requireFiniteList(values, length, label) {
   if (!Array.isArray(values) && !ArrayBuffer.isView(values)) throw new TypeError(`GLB export ${label} must be ${length} numbers, such as [0, 1, 2].`);
   if (values.length !== length || !Array.from(values).every(Number.isFinite)) {
     throw new RangeError(`GLB export ${label} must be ${length} finite numbers, got ${JSON.stringify(Array.from(values))}.`);
@@ -15,7 +15,7 @@ export function requireFiniteList(values, length, label) {
   return Array.from(values);
 }
 
-export function normalized(vector, label) {
+function normalized(vector, label) {
   const length = Math.hypot(...vector);
   if (!(length > 0)) throw new RangeError(`GLB export ${label} cannot be a zero vector. Give it a direction such as [0, -1, 0].`);
   return vector.map(value => value / length);
@@ -86,10 +86,9 @@ function lightNode(definitionIndex, label, position, rotation) {
 
 /**
  * Writes the point and spot lights (`{ position, color, intensity, range }`, and for a spot `direction`, `angle` and
- * `penumbra`) as KHR_lights_punctual lights on root nodes, after any `directionalLights` (`{ definition, node }`, see sunLight in
- * export-sun-light.js). Returns the node indexes.
+ * `penumbra`) as KHR_lights_punctual lights on root nodes. Returns the node indexes.
  */
-export function writeLights(writer, { pointLights = [], spotLights = [], directionalLights = [] }) {
+export function writeLights(writer, { pointLights = [], spotLights = [] }) {
   const { document } = writer;
   const definitions = [];
   const nodes = [];
@@ -106,10 +105,6 @@ export function writeLights(writer, { pointLights = [], spotLights = [], directi
     definitions.push({ ...lightDefinition(light, 'spot', label), spot: { innerConeAngle: outer * (1 - penumbra), outerConeAngle: outer } });
     nodes.push(lightNode(definitions.length - 1, label, light.position, spotRotation(light.direction, label)));
   });
-  for (const { definition, node } of directionalLights) {
-    definitions.push(definition);
-    nodes.push({ ...node, extensions: { [LIGHT_EXTENSION]: { light: definitions.length - 1 } } });
-  }
   if (!definitions.length) return [];
   writer.addExtension(LIGHT_EXTENSION);
   document.extensions = { ...document.extensions, [LIGHT_EXTENSION]: { lights: definitions } };

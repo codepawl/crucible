@@ -15,6 +15,7 @@ import { clipFromGltfAnimation, createAssetLayerEvaluator, morphClipFromGltfAnim
 import { registerAgentSceneModule, agentSceneModule } from './agent-scene-modules.js';
 import { normalizeMeshEditEntries, meshEditEntriesAfter, realizeMeshEdits, meshEditSignature } from './agent-asset-mesh.js';
 import { invalidField, withFieldPrefix } from './field-error.js';
+import { nodePropertiesFromExtras } from './gltf-node-properties.js';
 
 registerAgentSceneModule('motion', agentMotion);
 
@@ -323,7 +324,7 @@ export function createAgentAssetScene(asset, inputRecipe, { sources } = {}) {
     };
   });
   const materialRecords = new Map([...materials.values()].map(record => [record.id, record]));
-  const sourceNodes = new Map(asset.nodes.map(node => [node.id, structuredClone(node)]));
+  const sourceNodes = new Map(asset.nodes.map(({ extras, ...node }) => [node.id, { ...structuredClone(node), ...nodePropertiesFromExtras(extras) }]));
   const clipLayerContext = clipLayerContextFromAsset(asset.animations, [...sourceNodes.values()]);
   /** Other catalog assets whose clips layers may retarget, by asset ID: decoded `{ animations, nodes }`. */
   function provideMotionSources(decodedSources) {

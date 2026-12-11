@@ -1550,7 +1550,6 @@ export async function parseGltf(data, options = {}) {
     }
     const { lights, warnings: lightWarnings } = lightNodes.length ? (await import('./gltf-lights.js')).readPunctualLights(document, lightNodes) : { lights: {}, warnings: [] };
     warnings.push(...lightWarnings);
-    const readNodeProperties = document.nodes?.some(node => node.extras?.properties) ? (await import('./gltf-node-properties.js')).nodePropertiesFromExtras : () => ({});
     const sourceNodes = new Map();
     for (const node of nodes) {
       const index = node.association.nodes;
@@ -1587,13 +1586,13 @@ export async function parseGltf(data, options = {}) {
       const original = document.nodes[Number(id.slice(5))];
       const composed = new Matrix4().compose(node.position, node.quaternion, node.scale);
       const authoredMatrix = original.matrix ?? node.matrix.elements;
-      const editable = node.scale.toArray().every(value => value > 0 && Math.fround(value) > 0) &&
+      const editable = node.scale.toArray().every(value => Math.fround(value) > 0) &&
         composed.determinant() > 0 && authoredMatrix.every((value, index) =>
           Math.abs(value - composed.elements[index]) <= 1e-6 * Math.max(1, Math.abs(value)));
       // `name` is the decoded node name, which clip tracks address; `label` is the name as authored in the file.
       return { id, label: String(original.name ?? id).slice(0, 256), name: node.name || id, parent: sourceIds.get(parent) ?? null,
         translation: node.position.toArray(), rotation: node.quaternion.toArray(), scale: node.scale.toArray(),
-        editable, joint: jointNodes.has(node), meshIds: meshIdsByNode.get(node), ...readNodeProperties(original.extras) };
+        editable, joint: jointNodes.has(node), meshIds: meshIdsByNode.get(node), extras: original.extras };
     });
     const metadataById = new Map(nodeMetadata.map(metadata => [metadata.id, metadata]));
     const candidateParts = bindings.map(binding => ({ ...binding.part, matrix: binding.pendingMatrix }));
