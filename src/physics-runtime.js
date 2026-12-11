@@ -102,10 +102,10 @@ export const rapierAdapter = Object.freeze({
 
     return {
       step(stepSeconds, elapsedSeconds) {
-        world.timestep = stepSeconds;
+        world.timestep = stepSeconds / prepared.substeps;
         if (prepared.fields.length) applyForceFieldImpulses({ ...prepared, timestep: stepSeconds }, bodies, elapsedSeconds);
         if (prepared.buoyancy) applyBuoyancyImpulses({ ...prepared, timestep: stepSeconds }, bodies, elapsedSeconds);
-        world.step(eventQueue);
+        for (let substep = 0; substep < prepared.substeps; substep++) world.step(eventQueue);
       },
       readPose(bodyIndex, output) {
         const position = bodies[bodyIndex].translation();
