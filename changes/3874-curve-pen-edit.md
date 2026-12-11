@@ -1,0 +1,1 @@
+- Studio edits the points and handles of a drawn curve: drag, insert, delete and close, each one undo step (#3874)

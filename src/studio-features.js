@@ -3,6 +3,7 @@
 import './studio-animation-pro-tab.js';
 import './studio-asset-browser-tab.js';
 import './studio-export.js';
+import './studio-face-rule-tab.js';
 import './studio-grease-pencil-tab.js';
 import './studio-local-view.js';
 import './studio-map-viewer-tab.js';

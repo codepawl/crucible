@@ -1,4 +1,5 @@
 import { buildPenCurveOperations, isClosingClick, isFinishingClick, isSamePoint, penHint, penPointsOf, penPreview, PEN_MAX_POINTS, rayOnHeightPlane, snapPenPosition } from './studio-pen-curve.js';
+import { createCurveEditor } from './studio-curve-edit-tool.js';
 import { registerStudioStyle } from './studio-registry.js';
 import { snapIsActive } from './studio-snapping.js';
 
@@ -59,7 +60,8 @@ export function createPenTool({ controller, documentReference, createElement, cr
   const hint = createElement(documentReference, 'span', { attributes: { role: 'status' } });
   const finishButton = createElement(documentReference, 'button', { type: 'button', textContent: 'Finish', attributes: { 'aria-label': 'Finish the curve' } });
   const cancelButton = createElement(documentReference, 'button', { type: 'button', textContent: 'Cancel', attributes: { 'aria-label': 'Cancel the curve' } });
-  const bar = createElement(documentReference, 'div', { className: 'crucible-studio-island crucible-studio-pen-bar', attributes: { hidden: '' } }, hint, finishButton, cancelButton);
+  const editButton = createElement(documentReference, 'button', { type: 'button', textContent: 'Edit curve', attributes: { 'aria-label': 'Edit the points and handles of the selected curve' } });
+  const bar = createElement(documentReference, 'div', { className: 'crucible-studio-island crucible-studio-pen-bar', attributes: { hidden: '' } }, hint, finishButton, cancelButton, editButton);
   viewportElement.append(bar);
   const view = documentReference.defaultView;
   let active = false;
@@ -68,6 +70,8 @@ export function createPenTool({ controller, documentReference, createElement, cr
   let press = null;
   let pointerWorld = null;
   let frameId = 0;
+  // The editor changes a drawn curve in place. The Pen stays the active tool while it is open, so the other tools stay off.
+  const editor = createCurveEditor({ controller, documentReference, createElement, root, viewportElement, localCoordinates, announce, onLeave: () => bar.toggleAttribute('hidden', !active) });
 
   const removers = [];
   function listenOnViewport(type, handler) {
@@ -203,12 +207,13 @@ export function createPenTool({ controller, documentReference, createElement, cr
     documentReference.removeEventListener('keydown', onKeyDown, true);
     if (active) documentReference.addEventListener('keydown', onKeyDown, true);
     bar.toggleAttribute('hidden', !active);
+    if (!active) editor.leave();
     reset();
     onActiveChange(active);
   }
 
   listenOnViewport('pointerdown', event => {
-    if (!active || event.button !== 0 || bar.contains(event.target)) return;
+    if (!active || editor.isEditing() || event.button !== 0 || bar.contains(event.target)) return;
     if (root.dataset.workspace === 'export') {
       setActive(false);
       return;
@@ -229,7 +234,7 @@ export function createPenTool({ controller, documentReference, createElement, cr
     try { viewportElement.setPointerCapture?.(event.pointerId); } catch { /* a synthetic pointer cannot be captured */ }
   }, true);
   listenOnViewport('pointermove', event => {
-    if (!active) return;
+    if (!active || editor.isEditing()) return;
     if (press && event.pointerId === press.pointerId) {
       const { x, y } = localCoordinates(event);
       if (Math.hypot(x - press.pixel.x, y - press.pixel.y) > CLICK_LEAST_PIXELS) {
@@ -242,7 +247,7 @@ export function createPenTool({ controller, documentReference, createElement, cr
     if (gestures.length > 0) redraw();
   }, true);
   listenOnViewport('pointerup', event => {
-    if (!press || event.pointerId !== press.pointerId) return;
+    if (editor.isEditing() || !press || event.pointerId !== press.pointerId) return;
     event.stopImmediatePropagation();
     gestures = [...gestures, { position: press.position, dragTo: press.dragTo }];
     pixels = [...pixels, press.pixel];
@@ -254,10 +259,17 @@ export function createPenTool({ controller, documentReference, createElement, cr
   listenOnViewport('pointercancel', () => { press = null; }, true);
   finishButton.addEventListener('click', () => finish(false));
   cancelButton.addEventListener('click', () => setActive(false));
+  editButton.addEventListener('click', () => {
+    if (!active || gestures.length > 0 || press) {
+      announce('Finish or cancel the curve you are drawing, then edit.');
+      return;
+    }
+    if (editor.enter()) bar.toggleAttribute('hidden', true);
+  });
 
   // Captured on the document, ahead of Studio's own key handler, so Backspace and Esc end here and never reach Delete or Deselect.
   const onKeyDown = event => {
-    if (!active || event.target?.closest?.('input, select, textarea, dialog')) return;
+    if (!active || editor.isEditing() || event.target?.closest?.('input, select, textarea, dialog')) return;
     if (event.key === 'Escape') setActive(false);
     else if (event.key === 'Enter') finish(false);
     else if (event.key === 'Backspace') {
@@ -278,6 +290,7 @@ export function createPenTool({ controller, documentReference, createElement, cr
     active = false;
     reset();
     removers.forEach(remove => remove());
+    editor.dispose();
     marks.remove();
     bar.remove();
     root.dataset.penTool = 'off';

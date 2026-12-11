@@ -1,0 +1,1 @@
+- entry:mesh+lazy: the strand solver loads on demand with the force fields and the cloth mesh collider it reuses, so wind and body colliders work on hair without a second copy of that code

@@ -4,6 +4,7 @@
 //
 // The host object has `send(text)` (a promise that settles when the run ends), `stop()` and `subscribe(listener)` (returns the
 // function that unsubscribes). The listener gets plain events; `parseAgentChatEvent` checks each one at this boundary.
+import { agentAttachmentForSend, clearSentAttachment } from './studio-agent-attachments.js';
 import { AGENT_STATUS_CSS, createAgentStatusBar, parseAgentStatus, parseAgentUsage } from './studio-agent-status.js';
 
 export const AGENT_CHAT_LIMITS = Object.freeze({
@@ -172,9 +173,9 @@ export function createAgentConversation() {
       running = true;
     },
     /** The person's message starts a run and clears the notices of the one before. */
-    addPersonMessage(text) {
+    addPersonMessage(text, sentText = text) {
       withdrawRetryOffers();
-      lastPersonText = text;
+      lastPersonText = sentText;
       push({ kind: 'person', text: text.slice(0, AGENT_CHAT_LIMITS.personTextLength) });
       notices = [];
       running = true;
@@ -409,10 +410,13 @@ export function createAgentChatCard({ documentReference, createElement, createIc
     const text = field.value.trim();
     if (!text || conversation.running) return;
     field.value = '';
-    conversation.addPersonMessage(text);
+    const extra = agentAttachmentForSend();
+    const sent = text + (extra?.text ?? '');
+    conversation.addPersonMessage(extra ? `${text}\n${extra.summary}` : text, sent);
     render();
     try {
-      await host.send(text);
+      await host.send(sent);
+      if (extra) clearSentAttachment(extra.attachment);
     } catch (error) {
       receive({ type: 'error', message: errorText(error) });
     }
