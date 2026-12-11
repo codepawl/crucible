@@ -216,7 +216,7 @@ The `terrain` geometry of a recipe calls `createTerrain` with these fields. A fi
 - A scene allows 250000 vertices by default and every chunk is its own mesh, so `chunks * chunks * (resolution + 1) ** 2` must stay under it. 499 cells is the largest single ground.
 - `resolution` must divide by `2 ** (levels - 1)`, and `chunks * resolution` is at most 4096 cells per side.
 - A record with `chunks` or `levels` above 1 is built at its finest level.
-- The scene swaps in each chunk's level for the camera at every frame of a render job and every camera track time.
+- The scene swaps in each chunk's level for every frame of a render job.
 - `heightAt`, vegetation and navigation read the finest grid, so heights do not depend on `chunks` or `levels`.
 - `holes` cut cells of the whole ground (`chunks * resolution` across).
 - `paths` carve roads, see [Paths](#paths).
