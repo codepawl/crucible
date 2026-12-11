@@ -25,11 +25,12 @@ const STROKE_EXTRAS = {
 };
 const ALL_STROKES = [...SCULPT_STROKE_TYPES, ...SURFACE_BRUSH_TYPES].map(type => ({ type, ...STROKE_BASE, ...STROKE_EXTRAS[type] }));
 const ALL_FILTERS = SCULPT_FILTER_NAMES.map(filter => ({ filter, strength: 0.3, iterations: 2 }));
-// Mask operations and hide entries (#3901): sharpen_mask is the only one that takes a strength.
+// Mask operations, hide entries and dynamic detail (#3901): sharpen_mask is the only mask operation that takes a strength.
 const MASK_AND_HIDE_ENTRIES = [
   ...MASK_OP_NAMES.map(filter => ({ filter, iterations: 2, ...(filter === 'sharpen_mask' ? { strength: 0.5 } : {}) })),
   { filter: 'hide', maskAbove: 0.5 },
   { filter: 'show_all' },
+  { filter: 'detail', center: [0, 1, 0], radius: 1, size: 0.2, collapse: true },
 ];
 
 function meshRecipe(strokes) {

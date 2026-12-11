@@ -7,6 +7,10 @@ export const TOOLTIP_DELAY_MILLISECONDS = 300;
 export const TOOLTIP_WARM_MILLISECONDS = 250;
 // How long the fade-out lasts before the element leaves the top layer; the style's exit duration matches it.
 const TOOLTIP_EXIT_MILLISECONDS = 80;
+// A button, or a text field that registered a tip (the Properties name tells its full name when it is cut short).
+function tipTargetOf(node) {
+  return node?.closest?.('button') ?? node?.closest?.('input') ?? null;
+}
 const TOOLTIP_GAP = 8;
 const TOOLTIP_EDGE = 8;
 let tooltipCounter = 0;
@@ -168,7 +172,7 @@ export function createStudioTooltip({ root, documentReference, toolbarSelector =
   }
 
   const tipButtonOf = event => {
-    const button = event.target?.closest?.('button');
+    const button = tipTargetOf(event.target);
     return button && readTip(button, registeredReaders) ? button : null;
   };
 
@@ -178,18 +182,19 @@ export function createStudioTooltip({ root, documentReference, toolbarSelector =
     if (button) request(button, false);
   };
   const onPointerOut = event => {
-    const button = event.target?.closest?.('button');
+    const button = tipTargetOf(event.target);
     if (!button || button.contains(event.relatedTarget)) return;
     if (button === pressedButton) pressedButton = null;
     if (button === anchor || button === pendingButton) hide();
   };
   const onPointerDown = event => {
-    pressedButton = event.target?.closest?.('button') ?? null;
+    pressedButton = tipTargetOf(event.target) ?? null;
     hide();
   };
   const onFocusIn = event => {
     const button = tipButtonOf(event);
-    if (button && keyboardFocusIsVisible(button)) request(button, true);
+    // A text field is always focus-visible, and typing under its own tooltip is noise: fields tell their tip on hover only.
+    if (button && button.tagName !== 'INPUT' && keyboardFocusIsVisible(button)) request(button, true);
   };
   const onFocusOut = () => hide();
   const onKeyDown = event => {

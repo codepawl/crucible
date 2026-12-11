@@ -101,6 +101,8 @@ export const STUDIO_PROPERTY_PANELS_CSS = `/* The Properties card: a column of t
   overflow-x: hidden;
   overflow-y: auto;
   scrollbar-gutter: stable;
+  /* A control the browser scrolls into view on focus stops short of the edge, so its focus ring shows whole. */
+  scroll-padding-block: 4px;
 }
 .crucible-studio-panel-body {
   display: grid;
@@ -110,17 +112,22 @@ export const STUDIO_PROPERTY_PANELS_CSS = `/* The Properties card: a column of t
   padding: 8px 12px 16px;
 }
 .crucible-studio-name-row {
-  display: flex;
-  align-items: center;
-  gap: 2px;
+  /* The name takes its own line at the full width of the card; the buttons share the line below it. */
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
 }
 .crucible-studio-name-row input {
-  flex: 1 1 auto;
-  min-inline-size: 0;
-  margin-inline-end: 4px;
+  text-overflow: ellipsis;
   font-family: var(--studio-font-heading);
   font-weight: 600;
 }
+.crucible-studio-name-actions {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+}
+.crucible-studio .crucible-studio-name-actions button[data-icon] { inline-size: auto; }
 .crucible-studio-field {
   display: grid;
   gap: 4px;
