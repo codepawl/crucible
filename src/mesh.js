@@ -13,6 +13,7 @@ export { lintMesh } from './mesh-lint.js';
 export { lintMeshWithValues } from './mesh-lint-values.js';
 import './mesh-select-rules.js';
 import './sculpt-filters.js';
+import './sculpt-surface-brushes.js';
 export { sculptFilterMesh, SCULPT_FILTER_NAMES } from './sculpt-filters.js';
 export {
   faceSetsFromLooseParts, faceSetsFromMaterials, faceSetsFromSeams, faceSetsFromNormals, faceSetsFromSharpEdges, faceSetFromSelection,
