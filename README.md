@@ -132,6 +132,16 @@ The MCP server connects an agent to a persistent browser renderer. Use `--backen
 
 The [MCP reference](docs/mcp.md) lists every tool. Two skills teach an agent to drive them: [build-crucible-scene](skills/build-crucible-scene/SKILL.md) and [render-crucible-media](skills/render-crucible-media/SKILL.md). Also see the [headless CLI agent](docs/cli-agent.md), [notebooks](docs/notebooks.md) for Colab, Kaggle and Jupyter, and [llms.txt](https://crucible.codepawl.com/llms.txt) as a plain-text guide. [viz3d](https://github.com/codepawl/viz3d) is a skill that turns places, systems and events into 3D apps and films in Crucible.
 
+## Render images and video
+
+The render command exports a scene to PNG or MP4 through headless Chrome.
+
+```sh
+npm run render -- --kind image --scene nature --backend gpu --preset high --output artifacts/nature.png
+```
+
+[Images and films](docs/learn/images-and-films.md) shows the result and every option.
+
 ## Renderers
 
 | Name | What it is | Runs on |
