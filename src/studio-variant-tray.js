@@ -16,12 +16,12 @@ const PICTURE_DELAY_MILLISECONDS = 16;
 registerStudioStyle(`
 .${TRAY_CLASS} {
   position: absolute;
-  inset-inline-start: var(--studio-space-8);
-  inset-block-end: var(--studio-space-8);
+  inset-inline-start: 72px;
+  inset-block-end: 56px;
   z-index: 5;
   display: flex;
   gap: var(--studio-space-12);
-  max-inline-size: calc(100% - 16px);
+  max-inline-size: calc(100% - 80px);
   padding: var(--studio-space-8);
   overflow-x: auto;
   font-family: var(--studio-font);
@@ -30,7 +30,7 @@ registerStudioStyle(`
 }
 .${TRAY_CLASS}-card { display: grid; gap: var(--studio-space-4); inline-size: 96px; flex: none; }
 .crucible-studio button.${TRAY_CLASS}-thumb {
-  display: grid; gap: var(--studio-space-4); padding: 0; min-block-size: 0; text-align: start; background: transparent;
+  display: grid; justify-items: stretch; gap: var(--studio-space-4); padding: 0; min-block-size: 0; text-align: start; background: transparent;
 }
 .${TRAY_CLASS}-picture {
   display: block; aspect-ratio: 8 / 5; overflow: hidden; border-radius: 8px;

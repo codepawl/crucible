@@ -19,6 +19,9 @@ export async function renderVariantPicture(recipe, size, camera) {
   const canvas = globalThis.document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
+  // The renderer sizes itself from the canvas's laid-out size, so the canvas sits in the page, unseen, while it draws.
+  canvas.style.cssText = `position:fixed;inset:0 auto auto 0;inline-size:${width}px;block-size:${height}px;visibility:hidden;pointer-events:none`;
+  globalThis.document.body.append(canvas);
   const environment = { ...scene.environment, map: agentEnvironmentMap(scene.environment) };
   const drawsFloor = studioDrawsFloor(scene.parts, scene.environment);
   const renderer = new CrucibleRenderer(canvas, scene.parts, {
@@ -37,5 +40,6 @@ export async function renderVariantPicture(recipe, size, camera) {
     return canvas.toDataURL('image/webp', 0.85);
   } finally {
     renderer.dispose?.();
+    canvas.remove();
   }
 }
