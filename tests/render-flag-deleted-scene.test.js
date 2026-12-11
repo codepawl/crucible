@@ -44,7 +44,9 @@ async function server() {
   if (connection) return connection;
   const directory = await mkdtemp(join(tmpdir(), 'crucible-render-flag-deleted-'));
   directories.push(directory);
-  const runtime = createAgentRuntime({ backend: 'cpu', memory: 192, jobs: join(directory, 'jobs') });
+  // The runtime runs inside this test process, whose resident memory under the coverage run on CI sits near the 512 MiB floor
+  // of the render job guard (524 and 528 MiB seen). A budget of 512 lifts that guard to 640 MiB; nothing here tests memory.
+  const runtime = createAgentRuntime({ backend: 'cpu', memory: 512, jobs: join(directory, 'jobs') });
   const mcp = createAgentMcpServer(runtime);
   const client = new Client({ name: 'render-flag-deleted-test', version: '1' });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
