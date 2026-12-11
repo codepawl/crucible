@@ -110,5 +110,5 @@ export function createSurfaceBrushControls({ documentReference, sculptMode, surf
     element.hidden = colorField.hidden && modeField.hidden;
   }
   sync();
-  return Object.freeze({ element, sync });
+  return Object.freeze({ element, sync, fields: [colorField, modeField] });
 }

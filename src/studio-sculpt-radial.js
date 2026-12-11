@@ -145,5 +145,5 @@ export function createRadialControl({ documentReference, radialState, onUpdate =
     stepper.hidden = radialState.axis === RADIAL_OFF;
   }
   sync();
-  return Object.freeze({ element, sync });
+  return Object.freeze({ element, sync, axisSelect, stepper });
 }

@@ -87,7 +87,7 @@ function mountEditStudio(testContext, base = { type: 'box', bevel: 0, subdivisio
 test('Interactive Sculpt Mode: enters on mesh or primitive, validates settings, draws cursor ring, and commits one undoable stroke', testContext => {
   const { controller, sculptMode, previews } = mountSculptController();
   assert.equal(SCULPT_BRUSHES.length, 28);
-  assert.deepEqual(SCULPT_BRUSH_GROUPS.map(group => group.label), ['Form', 'Detail', 'Deform', 'Mask & Refine', 'Paint']);
+  assert.deepEqual(SCULPT_BRUSH_GROUPS.map(group => group.label), ['Form', 'Surface', 'Deform', 'Mask & Refine', 'Paint']);
   assert.throws(() => sculptMode.setBrush('unknown'), RangeError);
   assert.throws(() => sculptMode.toggleSymmetry('w'), RangeError);
 
