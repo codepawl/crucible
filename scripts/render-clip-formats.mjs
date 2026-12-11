@@ -9,8 +9,8 @@ export const CLIP_FORMATS = Object.freeze({
 export const CLIP_FORMAT_NAMES = Object.freeze(Object.keys(CLIP_FORMATS));
 
 // A GIF holds every frame in memory until its palette is built, so frames x width x height is bounded:
-// 120 frames at 640x640 is the largest clip of that shape.
-export const MAXIMUM_GIF_FRAME_PIXELS = 50_000_000;
+// 120 frames at 320x320 is the largest clip of that shape; at 50 million (2 GB resident, over 3 minutes on a busy machine) it was too heavy.
+export const MAXIMUM_GIF_FRAME_PIXELS = 12_500_000;
 // A GIF frame lasts a whole number of hundredths of a second, so rates above 50 would play slower than asked.
 export const MAXIMUM_GIF_FPS = 50;
 // Palette building runs when the last frame arrives, after the usual 30 s finalization allowance would have passed.
