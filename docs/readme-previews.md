@@ -3,7 +3,7 @@
 Six of the eight pictures in the README (`public/previews/*.webp`) come from one command, so they can be refreshed whenever the look changes.
 
 ```sh
-node scripts/render-readme-previews.mjs                       # all seven, written to public/previews
+node scripts/render-readme-previews.mjs                       # all six, written to public/previews
 node scripts/render-readme-previews.mjs showcase-port cook-monk   # only these
 node scripts/render-readme-previews.mjs --preview artifacts/readme-previews --pairs artifacts/readme-pairs
 ```
