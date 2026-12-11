@@ -96,8 +96,21 @@ test('every MCP tool and crucible command in FEATURES.md is named in a ledger ro
   assert.ok(names.filter(entry => entry.kind === 'MCP tool').length >= 20, 'FEATURES.md lists no MCP tools');
   assert.ok(names.filter(entry => entry.kind === 'command').length >= 8, 'FEATURES.md lists no commands');
   const tableText = ledgerTableText(ledgerText);
-  const missing = names.filter(entry => !new RegExp(`\`${entry.name}(?![a-z-])`).test(tableText)).map(entry => `${entry.kind} \`${entry.name}\` (FEATURES.md block ${entry.id})`);
+  const missing = names.filter(entry => !ledgerRowNames(tableText, entry.name)).map(entry => `${entry.kind} \`${entry.name}\` (FEATURES.md block ${entry.id})`);
   assert.deepEqual(missing, [], 'Add a row, or name each of these in backticks in an existing row of docs/parity.md ("Work outside the manual" for tools and commands).');
+});
+
+// A name counts when a backtick opens it and a backtick or a space closes it, so a longer name never satisfies a shorter one.
+function ledgerRowNames(tableText, name) {
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`\`${escaped}[\` ]`).test(tableText);
+}
+
+test('a longer name does not satisfy a shorter one', () => {
+  assert.ok(!ledgerRowNames('| `scene_walkmap_extra` |', 'scene_walkmap'));
+  assert.ok(!ledgerRowNames('| `crucible packs` |', 'crucible pack'));
+  assert.ok(ledgerRowNames('| `scene_walkmap` |', 'scene_walkmap'));
+  assert.ok(ledgerRowNames('| `crucible convert <input>` |', 'crucible convert'));
 });
 
 test('the names a feature block yields follow its reach line', () => {
