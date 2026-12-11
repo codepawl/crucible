@@ -310,6 +310,10 @@ Select a light in the Scene list and the World tab lists what the agent can set 
 
 A field that a motion track or driver animates is locked, shown in the muted color and marked with a keyframe diamond named "Animated by a track": edit its keyframes instead. Each of the three rows has a key diamond in its heading, filled when the object has a key on that property at the playhead: a click puts one there from the pose shown, or removes it. A keyed object's Position, Rotation and Scale are editable with Auto-key on, where an edit writes the key at the playhead, and locked with it off. When an agent changes the scene file, Studio reloads it and the controls show the new values. Not shown yet: a light's `ies` profile, `affects` links and `lines`. In code, `controller.updateSceneLight(key, patch, { recordUndo })`, `controller.updateSceneCamera(patch)` and `controller.describeSceneObject(key)` do the same, and the rows come from the table in `src/studio-properties.js`, so a later area adds rows and no panel code.
 
+## Clip region
+
+**Clip region** (`Alt+B`, View menu) shows only what lies inside a box you drag. Turn it on, then drag a rectangle in the viewport: the view keeps what is inside it, through the whole depth of the scene along the way you looked when you dragged, and cuts the rest away. The bar at the top says "Clip region on" with a **Clear clip region** button; `Alt+B` or `Esc` (while waiting for the drag) clears it too. It is view state only: the scene, the history, saved files, renders and exports keep every part. It works with Local view, survives selection changes, undo and a switch of workspace, and ends when another scene loads. The selection outline of a part cut away still draws, and a click can still pick a cut part.
+
 ## Local view
 
 Work inside a crowded scene by looking at only what you picked. It is in the View menu and only changes what the viewport shows.
@@ -387,6 +391,7 @@ The bars over the viewport can be moved. Each has a grip of three dots at its ed
 | Shift+E, Shift+N | In edit mode: toggle full crease on selected edges, or recalculate normals outside |
 | Alt+Z | See through the surface |
 | / | Local view of the selection on or off (see Local view) |
+| Alt+B | Clip region on or off (see Clip region) |
 | Z, Shift+Z | **Z** opens the shading pie at the pointer: press 1 to 4 or click a mode, Esc or a press elsewhere closes it. **Shift+Z** turns Wireframe on, and again goes back to the mode before it |
 | Shift+Alt+Z, Alt+T | Show or hide the grid, show or hide the tool strip |
 | H, Alt+H | Hide the selection, show everything that is hidden |

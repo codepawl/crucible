@@ -1,10 +1,17 @@
 // Studio's Local view (#3873): a View menu toggle, its key and one bar that says what is on and takes it off.
 // It is view state held in studio-local-view-state.js. They are not in the recipe, the history or the dirty flag.
+import { CLIP_REGION_LABEL } from './studio-clip-region-state.js';
 import { addToLocalView, enterLocalView, exitLocalView, framePoseForBounds, localViewLabel, unionOfBounds, viewPoseOf } from './studio-local-view-state.js';
 import { registerStudioInstanceHook, registerStudioMenuEntry, registerStudioStyle } from './studio-registry.js';
 
 const BAR_CLASS = 'crucible-studio-view-state';
 const barsByRoot = new WeakMap();
+let clipClearHandler = null;
+
+/** The clip region module gives the bar's clear button its action; it cannot be imported here without a cycle. */
+export function setClipClearHandler(handler) {
+  clipClearHandler = handler;
+}
 
 registerStudioStyle(`
 .${BAR_CLASS} {
@@ -69,19 +76,28 @@ function barFor(context) {
   element.setAttribute('aria-label', 'View state');
   element.hidden = true;
   const local = createGroup(documentReference, 'local', 'Exit local view', '/', () => leaveLocalView(context));
-  element.append(local.group);
+  const clip = createGroup(documentReference, 'clip', 'Clear clip region', 'Alt+B', () => clipClearHandler?.(context));
+  element.append(local.group, clip.group);
   context.root.querySelector('.crucible-studio-viewport')?.append(element);
-  const bar = { element, local };
+  const bar = { element, local, clip };
   barsByRoot.set(context.root, bar);
   return bar;
 }
 
 function showState(context) {
-  const { localView } = context.controller.viewState;
+  const { localView, clipRegion, clipArmed } = context.controller.viewState;
   const bar = barFor(context);
   bar.local.group.hidden = !localView;
   if (localView) bar.local.label.textContent = localViewLabel(localView);
-  bar.element.hidden = !localView;
+  const clipShown = Boolean(clipRegion || clipArmed);
+  bar.clip.group.hidden = !clipShown;
+  if (clipShown) bar.clip.label.textContent = clipRegion ? CLIP_REGION_LABEL : 'Drag a box in the viewport';
+  bar.element.hidden = !localView && !clipShown;
+}
+
+/** Redraws the bar after the local view or the clip region changed. */
+export function refreshViewStateBar(context) {
+  showState(context);
 }
 
 function redraw(context) {

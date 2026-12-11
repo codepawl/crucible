@@ -1,0 +1,2 @@
+- goal:lit-box: 17 bytes gzip for a shader that takes six clip planes instead of four and a retry guard, so a clip box can be built from one plane array
+- goal:gltf-box: the same 17 bytes in the shared renderer

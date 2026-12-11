@@ -1,0 +1,1 @@
+- Clip region in Studio (`Alt+B`, then drag a box) shows only what is inside the box, view only, and clip planes take up to 6 planes (#3873)
