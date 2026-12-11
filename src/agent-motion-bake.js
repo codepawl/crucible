@@ -45,10 +45,18 @@ function normalizedNodeIds(input, candidate) {
   return input;
 }
 
+function refuseMutedTracks(candidate, ids) {
+  const muted = (candidate.motion?.tracks ?? []).find(track => track.muted === true && track.kind === 'node' && ids.includes(track.id) && BAKED_PROPERTIES.includes(track.property));
+  if (muted) {
+    throw invalidField('nodes', muted.id, `nodes without a muted ${muted.property} track: unmute the track first, since a bake would replace it with keys that play`);
+  }
+}
+
 /** Validate a bake-motion operation against the scene. `source` describes what the committed scene can sample. */
 function normalizedBake(operation, candidate, source) {
   knownKeys(operation, ['type', 'nodes', 'start', 'end', 'step', 'tolerance'], 'operation');
   const ids = normalizedNodeIds(operation.nodes, candidate);
+  refuseMutedTracks(candidate, ids);
   if (!source.animated) {
     throw invalidField('nodes', ids, 'a scene that already moves: add motion or physics first, since there is nothing to sample yet');
   }

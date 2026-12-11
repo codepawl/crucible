@@ -108,7 +108,7 @@ Each problem has `kind`, `severity`, `count`, up to eight sample indices and a s
 | `folded-face` | warning (`geometry: true`) | two neighbouring faces whose normals point opposite ways, so the surface doubles back on itself |
 | `skewed-quad` | warning (`geometry: true`) | quads with a corner more than 60 degrees from a right angle (outside radial pole fans) |
 
-`ok` is false when any error is present. With `geometry: true`, spatial checks (`intersecting-parts`, `self-intersection`, `thin-wall`, `floating-part`, `asymmetric`) and quad distortion warnings are included.
+`ok` is false when any error is present and ignores warnings. A `mesh_inspect` record with warnings carries `warningCount` and `warningCodes` (unique, sorted, at most 8) right after `ok`, such as `"ok": true, "warningCount": 1, "warningCodes": ["thin-wall"]`, so a reader of the top of the record sees a model that is approved but may not print. A record with none leaves both out. With `geometry: true`, spatial checks (`intersecting-parts`, `self-intersection`, `thin-wall`, `floating-part`, `asymmetric`) and quad distortion warnings are included.
 
 ## Selection and edits
 

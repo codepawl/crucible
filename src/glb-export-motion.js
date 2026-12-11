@@ -23,7 +23,7 @@ const CHANNELS = [
 
 /** True when the recipe has a node track the clip writes. */
 export function hasBakedNodeTracks(recipe) {
-  return (recipe.motion?.tracks ?? []).some(track => track.kind === 'node' && BAKED_NODE_PROPERTIES.includes(track.property));
+  return (recipe.motion?.tracks ?? []).some(track => !track.muted && track.kind === 'node' && BAKED_NODE_PROPERTIES.includes(track.property));
 }
 
 function frameTimes(duration, loop) {

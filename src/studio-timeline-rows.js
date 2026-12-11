@@ -477,17 +477,30 @@ export function createTimelineRows({
     const titleText = rowTitleFor(entry, scope);
     const toggles = createRowToggles({
       documentReference, createElement, createIconButton, controller, locks, channel: target, name: titleText, onChange: forceSync,
+      muteState: entry.muted ? 'all' : 'none', onMute: muted => setMuted([target], muted),
     });
     return createElement(
       documentReference,
       'div',
       {
         className: 'crucible-studio-keyrow',
-        dataset: { property: entry.property, kind: entry.kind, targetId: entry.id ?? '', locked: isTargetLocked(target) ? 'true' : 'false' },
+        dataset: { property: entry.property, kind: entry.kind, targetId: entry.id ?? '', muted: entry.muted ? 'true' : 'false', locked: isTargetLocked(target) ? 'true' : 'false' },
       },
       createElement(documentReference, 'span', { className: 'crucible-studio-keyrow-title', textContent: propertyTitle(entry.property), title: titleText }, toggles),
       lane,
     );
+  }
+
+  const channelTarget = ({ kind, id, property }) => ({ kind, id, property });
+
+  function muteStateOf(group) {
+    const mutedCount = group.entries.filter(entry => entry.muted).length;
+    if (mutedCount === 0) return 'none';
+    return mutedCount === group.entries.length ? 'all' : 'some';
+  }
+
+  function setMuted(targets, muted) {
+    run(() => controller.setTracksMuted(targets, muted));
   }
 
   function forceSync() {
@@ -557,6 +570,7 @@ export function createTimelineRows({
       createElement(documentReference, 'span', { className: 'crucible-studio-keygroup-count', textContent: String(count), title: `${count} keyed channel${count === 1 ? '' : 's'}` }),
       createRowToggles({
         documentReference, createElement, createIconButton, controller, locks, group, name: group.name, hidden: hiddenNodeIds.has(group.id), onChange: forceSync,
+        muteState: muteStateOf(group), onMute: muted => setMuted(group.entries.map(channelTarget), muted),
       }),
     );
     title.addEventListener('click', () => selectGroupPart(group));
@@ -573,6 +587,7 @@ export function createTimelineRows({
           collapsed: collapsed ? 'true' : 'false',
           selected: isGroupSelected(group) ? 'true' : 'false',
           locked: locks.isGroupLocked(group) ? 'true' : 'false',
+          muted: muteStateOf(group) === 'all' ? 'true' : 'false',
           hidden: hiddenNodeIds.has(group.id) ? 'true' : 'false',
         },
       },
