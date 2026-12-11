@@ -320,8 +320,8 @@ own transform under its parent.
 
 | Type | Fields | Meaning |
 | --- | --- | --- |
-| `copy_location` | `target`, `axes`, `invert`, `offset`, `space` | The chosen axes take the target's location; `offset` adds it to the node's own |
-| `copy_rotation` | `target`, `axes`, `invert`, `mix` (`replace` or `add`), `space` | The chosen Euler axes take the target's |
+| `copy_location` | `target`, `axes`, `invert`, `offset`, `space`, `headTail`, `boneLength` | The chosen axes take the target's location; `offset` adds it to the node's own |
+| `copy_rotation` | `target`, `axes`, `invert`, `mix` (`replace` default, `add`, `before`, `after`), `order` (`XYZ` default, `XZY`, `YXZ`, `YZX`, `ZXY`, `ZYX`), `space` | `replace` and `add`: the chosen Euler axes, split in `order`, take or add the target's. `before` and `after` multiply the whole rotation, see below |
 | `copy_scale` | `target`, `axes`, `offset`, `space` | The chosen axes take the target's scale; `offset` multiplies |
 | `limit_location` | `x`, `y`, `z` as `[min, max]`, `space` | Clamp the location per axis |
 | `limit_rotation` | `x`, `y`, `z` as `[min, max]` degrees, `space` | Clamp the Euler angles per axis |
@@ -330,14 +330,14 @@ own transform under its parent.
 | `floor` | `target`, `axis` (default `+y`), `offset`, `useRotation` | Keep the node on the positive side of the plane through the target, along `axis` (rotated by the target when `useRotation` is true), plus `offset` |
 
 | `copy_transforms` | `target`, `mix` (`replace`, `before`, `after`) | The node's world matrix becomes or multiplies with the target's |
-| `limit_distance` | `target`, `distance`, `mode` (`inside` default, `outside`, `surface`) | Keep the node's world position inside, outside or on the sphere of that radius around the target |
+| `limit_distance` | `target`, `distance`, `mode` (`inside` default, `outside`, `surface`), `headTail`, `boneLength` | Keep the node's world position inside, outside or on the sphere of that radius around the target |
 | `limit_scale` | `x`, `y`, `z` as `[min, max]` above 0, `space` | Clamp the scale per axis |
-| `stretch_to` | `target`, `restLength` (default: the rest distance), `volume` (`xz` default, `x`, `z`, `none`), `bulge` (0 to 4, default 1), `worldUp` | Aim +y at the target, scale y by distance over `restLength` and x and z by that ratio to the power of minus `bulge` (its square root for `xz`). Z leans toward `worldUp` |
-| `locked_track` | `target`, `trackAxis` (default `+y`), `lockAxis` (default `z`) | Turn only about the node's own lock axis so the track axis points toward the target |
+| `stretch_to` | `target`, `restLength` (default: the rest distance), `volume` (`xz` default, `x`, `z`, `none`), `bulge` (0 to 4, default 1), `worldUp`, `headTail`, `boneLength` | Aim +y at the target, scale y by distance over `restLength` and x and z by that ratio to the power of minus `bulge` (its square root for `xz`). Z leans toward `worldUp` |
+| `locked_track` | `target`, `trackAxis` (default `+y`), `lockAxis` (default `z`), `headTail`, `boneLength` | Turn only about the node's own lock axis so the track axis points toward the target |
 | `transformation` | `target`, `source`, `destination` (`translation`, `rotation` or `scale`), `map` (the source axis for each destination x, y, z), `fromMin`, `fromMax` (per source axis), `toMin`, `toMax` (per destination axis), `mix` (`replace`, `add`, `multiply`), `space` | The target's channel, clamped to its range, sets, adds to or multiplies the node's channel over its range. Rotation is Euler degrees |
 | `action` | `target`, `source`, `axis`, `min`, `max`, `destination`, `keys` (2 to 16 of `{ at, value }`, `at` 0 to 1 rising), `space` | Read the curve where the target's channel sits between `min` and `max`; its value sets the node's channel |
 | `maintain_volume` | `freeAxis` (default `y`), `volume` (default `1`), `space` | Scale the two non-free axes by `sqrt(volume / freeScale)` to preserve volume |
-| `damped_track` | `target`, `trackAxis` (default `+y`) | Rotate the node by the shortest arc that aligns `trackAxis` with the vector to the target |
+| `damped_track` | `target`, `trackAxis` (default `+y`), `headTail`, `boneLength` | Rotate the node by the shortest arc that aligns `trackAxis` with the vector to the target |
 | `pivot` | `target` (optional), `offset` (default `[0, 0, 0]`) | Orbit the node's translation around `target + offset` (or rest position + `offset`) by its rotation |
 | `follow_path` | `points` (2 to 64 `[x, y, z]`), `closed`, `followCurve`, `forwardAxis` (default `-z`), `upAxis` (default `y`), `offset`, `duration` (default `1`) | Move the node along the Catmull-Rom curve over `duration`, optionally orienting `forwardAxis` along the tangent. `curveId` (a node that draws a `curve` geometry) replaces `points` and `closed`: the path is that curve's points in world space and its closed flag, and editing the curve moves the node. Giving `curveId` with `points` or `closed` is an error |
 | `clamp_to` | `points` (2 to 64 `[x, y, z]`), `mainAxis` (`auto`, `x`, `y`, `z`), `cyclic` | Place the node along the curve where its coordinate on `mainAxis` sits within the curve's span |
@@ -347,11 +347,47 @@ own transform under its parent.
 
 `geometry_attribute` reads the mesh as it is drawn: a `point` is a render vertex and a `face` a render triangle, in the order of the mesh's positions and indices, so a box with hard edges has 24 points and 12 faces. `position` is the point, the named `attribute` (a vector attribute of the mesh such as the ocean's `spray`) or the centre of the face. `rotation` makes +z the element normal and +x the first triangle edge (a stable tangent for a point). `scale` is uniform: the square root of the face area, 1 for a point, times the cube root of the target's world volume scale. In `world` space the element goes through the target's world matrix; in `local` space it stays in the target's own frame under the node's parent. `replace` sets only the channels in `apply`; `before` and `after` multiply the element, with identity for the other channels, before or after the node's matrix as in `copy_transforms`. An index outside the mesh, a target without a mesh or an unknown attribute is an error that names the valid range or the vectors the mesh has.
 
+### Copy rotation modes
+
+`copy_rotation` has four mixes. `replace` and `add` work per Euler axis: both rotations are split into three angles in `order`
+(the first letter turns first, so `XYZ`, the default, means Rz * Ry * Rx), the chosen `axes` take the target's angle
+(`invert` flips its sign) or add it, and the angles are put back together in the same order. Take a 90 degree turn about Y
+after a 30 degree turn about X: `XYZ` gives `[30, 90, 0]` and `YXZ` gives `[0, 90, -30]`, the same orientation in different
+numbers. So `replace` on all three axes gives the same orientation in every `order`; the order shows when you copy only some
+axes or use `add`. At gimbal lock the last angle in the order is 0.
+
+`before` and `after` are quaternion products with no Euler angles, so they never flip. `before` makes the node's rotation
+`node * target` (the target turns first, then the node's own turn) and `after` makes it `target * node`, matching `copy_transforms`.
+With a quarter turn about X on the node and a quarter turn about Y on the target, `before` gives `(0.5, 0.5, 0.5, 0.5)` and
+`after` gives `(0.5, 0.5, -0.5, 0.5)` (x, y, z, w). `axes`, `invert` and `order` do not apply to these two mixes, and giving one
+is an error that says so.
+
+### Bone sub-targets: `headTail`
+
+Where a constraint reads the target's position (`copy_location`, `track_to`, `damped_track`, `locked_track`, `stretch_to`,
+`limit_distance`), `headTail` from 0 to 1 moves that point from the target's origin (the bone head, 0 and the default) toward
+its tail (1). The tail is `boneLength` metres along the target's own +y or, without `boneLength`, the mean of the origins of the
+target's child nodes, so a bone in a chain ends at its child. A target with no child and no `boneLength` is an error. `boneLength` wins when the target has both, and it is measured in the target's own units, so a target or parent scaled by 3 puts the tail 3 times further. `headTail`
+reads the target in world space and is refused with `space: "local"`. `stretch_to` uses the same point for its rest length.
+
+```js
+// The hand follows the point halfway along a 2 m forearm: 1 m along the forearm's +y from its head.
+{ type: 'copy_location', node: 'hand', target: 'forearm', headTail: 0.5, boneLength: 2 }
+```
+
+Not covered: `localWithParent` and custom target spaces. Local space here is each node's own transform under its parent, and
+local-with-parent needs the rest pose of every target cancelled against its parent chain, which is more than a space switch.
+
+Over MCP, `copy_location`, `copy_rotation` and `track_to` have strict schemas that list their fields, so `order`, the mixes
+`before` and `after`, and `headTail` on those three are refused over MCP today and work in code only. `damped_track`,
+`locked_track`, `stretch_to` and `limit_distance` take their fields flat or in `args`, so an agent can pass `headTail` and
+`boneLength` on those four. `scene_capabilities` does not list the new fields yet.
+
 Over MCP, `scene_create` and `scene_apply` take the fifteen newest types (`copy_transforms` to `geometry_attribute`) with their fields flat beside
 `node` and `type`, or inside `args`, an object holding every other field above (`target`, `influence` and the type's own); the
 validator names the allowed fields when one is wrong. Giving the same key both ways is an error.
 
-Not covered yet: `use_*` switches on `child_of`, `damped_track`, bone sub-targets and `head_tail`, and on `geometry_attribute` the corner and instance domains, scalar attributes, and rotation or scale read from a named attribute.
+Not covered yet: `use_*` switches on `child_of` and `damped_track`, `localWithParent` and custom spaces, and on `geometry_attribute` the corner and instance domains, scalar attributes, and rotation or scale read from a named attribute.
 
 ## Drivers
 
