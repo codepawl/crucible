@@ -7,7 +7,9 @@ import { createSceneQuery } from './scene-query.js';
 import { createViewState, isUnpickablePart, nodeIsOutsideClipRegion, nodeIsOutsideLocalView, partIsOutsideLocalView, raycastInRegion } from './studio-local-view-state.js';
 import { cameraMatrices, convexHull, projectPointWithMatrix } from './studio-view-projection.js';
 import { WORLD_BASIS, axisInNodeFrame, planeNormalForAxis, rayAxisParameter, rayPlaneIntersection, signedAngleAround, worldBasisOf } from './studio-gizmo-geometry.js';
-import { authoredNodePose, deleteNodeKeysFromTracks, motionWithPoseKeys, moveNodeKeysInTracks, nodeKeyTimesIn, nodeTracksOf, sameVector, sampledNodePose, validatedKeyTime } from './studio-node-poses.js';
+import { createKeyLockGate } from './studio-key-lock.js';
+import { createNodeKeyActions } from './studio-node-key-actions.js';
+import { authoredNodePose, motionWithPoseKeys as unlockedPoseKeys, nodeKeyTimesIn, nodeTracksOf, sameVector, sampledNodePose, validatedKeyTime } from './studio-node-poses.js';
 import { roundValue, roundVector } from './studio-rounding.js';
 import { operationsBetweenRecipes, sameRecipeValue } from './studio-history-diff.js';
 import { EDIT_LABEL_FALLBACK, GIZMO_EDIT_LABELS, nameEditOperations, nameEditTarget, nodeLabelIn } from './studio-edit-names.js';
@@ -45,7 +47,7 @@ import {
 } from './studio-multi-edit.js';
 import { formatLength, STUDIO_LENGTH_UNITS } from './studio-units.js';
 import { motionIsEmpty } from './studio-motion-content.js';
-import { KEYFRAME_TIME_TOLERANCE, POSE_PROPERTIES, createPropertyKeyActions, upsertNodeKeyframeTrack } from './studio-property-keys.js';
+import { POSE_PROPERTIES, createPropertyKeyActions, upsertPoseKeys } from './studio-property-keys.js';
 import { createOrbitPivot } from './studio-orbit-pivot.js';
 import { axisViewCamera, axisViewHolds, axisViewLabel, enterAxisView } from './studio-axis-view.js';
 import { frameFitFor, frameGuideRect } from './studio-frame-guide.js';
@@ -360,6 +362,8 @@ export function createStudioController({
     throw new RangeError(`bakeWhileSettling must be 'previous', 'none' or 'wait', got ${JSON.stringify(bakeWhileSettling)}.`);
   }
   let currentScene = validateSceneHandle(initialScene);
+  const keyLockGate = createKeyLockGate();
+  const motionWithPoseKeys = keyLockGate.guardPoseKeys(unlockedPoseKeys);
   showEditsBeforeTheirBake(currentScene);
   let moveSnapStep = TRANSLATION_SNAP_STEP;
   let rotateSnapDegrees = ROTATION_SNAP_DEGREES;
@@ -1665,7 +1669,7 @@ export function createStudioController({
     const operations = dragState.activeCarried ? [] : [{ type: 'set-node', id: dragState.nodeId, ...pose }];
     operations.push(...companionOperations);
     if (autoKey) {
-      const motion = liveMotionForDragOperations({ baseMotion: dragState.baseMotion, operations, motionTime, motionWithPoseKeys });
+      const motion = liveMotionForDragOperations({ baseMotion: dragState.baseMotion, operations, motionTime, motionWithPoseKeys: (motion, nodeId, pose, time) => motionWithPoseKeys(motion, nodeId, pose, time, dragState) });
       if (motion) {
         operations.push({ type: 'set-motion', motion });
         dragState.keyedLive = true;
@@ -2890,9 +2894,8 @@ export function createStudioController({
     }
     const duration = Math.max(4, recipe.motion?.duration ?? 4, motionTime);
     let tracks = recipe.motion?.tracks ?? [];
-    tracks = upsertNodeKeyframeTrack(tracks, nodeId, 'translation', motionTime, node.translation ?? [0, 0, 0]);
-    tracks = upsertNodeKeyframeTrack(tracks, nodeId, 'rotation', motionTime, node.rotation ?? [0, 0, 0, 1]);
-    tracks = upsertNodeKeyframeTrack(tracks, nodeId, 'scale', motionTime, node.scale ?? [1, 1, 1]);
+    keyLockGate.assertUnlocked(POSE_PROPERTIES.map(property => ({ kind: 'node', id: nodeId, property })));
+    tracks = upsertPoseKeys(tracks, node, motionTime);
     const nextMotion = { ...(recipe.motion ?? {}), duration, loop: recipe.motion?.loop ?? true, tracks };
     applySceneOperations([{ type: 'set-motion', motion: nextMotion }]);
     if (motionTime > 0) {
@@ -2937,33 +2940,12 @@ export function createStudioController({
   }
 
   function commitNodeTracks(recipe, tracks, duration, nodeId) {
+    keyLockGate.assertTracksUnlocked(recipe.motion?.tracks, tracks);
     const nextMotion = { ...recipe.motion, duration, tracks };
     applySceneOperations([{ type: 'set-motion', motion: motionIsEmpty(nextMotion) ? null : nextMotion }]);
     settleSelectionAndMotion();
     notify({ kind: 'motion', nodeId });
     return currentScene.exportRecipe().motion ?? null;
-  }
-
-  function keyTimesOrThrow(recipe, nodeId, time) {
-    requireNode(recipe, nodeId);
-    const tracks = recipe.motion?.tracks ?? [];
-    if (!nodeKeyTimesIn(tracks, nodeId).some(keyTime => Math.abs(keyTime - time) < KEYFRAME_TIME_TOLERANCE)) {
-      throw new RangeError(`Node "${nodeId}" has no key at ${time} s.`);
-    }
-    return tracks;
-  }
-
-  /** Moves every key of the node at `fromTime` to `toTime` as one undo step; a key already at `toTime` is replaced. */
-  function moveNodeKeyframe(nodeId, fromTime, toTime) {
-    const recipe = currentScene.exportRecipe();
-    const sourceTime = validatedKeyTime(fromTime, 'fromTime');
-    const targetTime = validatedKeyTime(toTime, 'toTime');
-    const tracks = keyTimesOrThrow(recipe, nodeId, sourceTime);
-    if (Math.abs(sourceTime - targetTime) < KEYFRAME_TIME_TOLERANCE) {
-      return recipe.motion;
-    }
-    const duration = Math.max(recipe.motion.duration ?? 0, targetTime);
-    return commitNodeTracks(recipe, moveNodeKeysInTracks(tracks, nodeId, sourceTime, targetTime), duration, nodeId);
   }
 
   const propertyKeyActions = createPropertyKeyActions({
@@ -2974,15 +2956,9 @@ export function createStudioController({
     motionTime: () => motionTime,
     nodePose,
     selectedNodeId: () => selectedNodeId,
+    keyLockGate,
   });
-
-  /** Deletes every key of the node at `time` as one undo step; a track left empty is removed. */
-  function deleteNodeKeyframe(nodeId, time) {
-    const recipe = currentScene.exportRecipe();
-    const keyTime = validatedKeyTime(time, 'time');
-    const tracks = keyTimesOrThrow(recipe, nodeId, keyTime);
-    return commitNodeTracks(recipe, deleteNodeKeysFromTracks(tracks, nodeId, keyTime), recipe.motion.duration, nodeId);
-  }
+  const { moveNodeKeyframe, deleteNodeKeyframe } = createNodeKeyActions({ recipe: () => currentScene.exportRecipe(), requireNode, commitNodeTracks });
 
   function undo() {
     if (undoStack.length === 0) {

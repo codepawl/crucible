@@ -226,6 +226,13 @@ export function upsertChannelKeyframeTrack(tracks, target, time, value, options 
   return nextTracks;
 }
 
+/** The tracks with a key on the translation, rotation and scale of `node` at `time`, from the pose the node holds. */
+export function upsertPoseKeys(tracks, node, time) {
+  const keyed = upsertNodeKeyframeTrack(tracks, node.id, 'translation', time, node.translation ?? [0, 0, 0]);
+  const rotated = upsertNodeKeyframeTrack(keyed, node.id, 'rotation', time, node.rotation ?? [0, 0, 0, 1]);
+  return upsertNodeKeyframeTrack(rotated, node.id, 'scale', time, node.scale ?? [1, 1, 1]);
+}
+
 /** The tracks with a key of `value` at `time` on the node's property track (made when missing); a key already there is replaced. */
 export function upsertNodeKeyframeTrack(tracks, nodeId, property, time, value) {
   return upsertChannelKeyframeTrack(tracks, { kind: 'node', id: nodeId, property }, time, value);
@@ -505,6 +512,8 @@ export function createPropertyKeyActions(host) {
   }
 
   return {
+    /** Registers the lock guard of the timeline; see studio-key-lock.js. */
+    setKeyLockGuard: guard => host.keyLockGate.setGuard(guard),
     /** The node's animated properties with their keys ({ property, canEase, keys: [{ time, value, easing }] }), for the timeline rows. */
     nodePropertyKeys(nodeId = host.selectedNodeId()) {
       return propertyKeysOf(tracksOf(host.recipe()), nodeId);
