@@ -1,6 +1,7 @@
-// Writes the sun into a GLB as a KHR_lights_punctual directional light. A separate step on the finished file, so the core
+// Writes the sun and the area lights into a GLB as KHR_lights_punctual lights. A separate step on the finished file, so the core
 // bundle does not carry it: only the GLB export tool loads this module.
 import { quat } from 'gl-matrix';
+import { areaLightEntries } from './export-area-lights.js';
 
 const LIGHT_EXTENSION = 'KHR_lights_punctual';
 const GLB_HEADER_BYTES = 12;
@@ -27,25 +28,28 @@ function sunLight(sun) {
   return { definition, rotation };
 }
 
-/**
- * Returns the GLB with the sun added as a directional light on its own root node.
- * `sun` is `{ direction, color, intensity, angularRadius }`: the environment's lightDirection (toward the sun), keyColor, keyIntensity
- * and the optional sun half-angle. Reading the file back gives the same keyColor, because color times intensity is kept.
- * @param {ArrayBuffer} binary a GLB from exportGlb
- * @returns {ArrayBuffer}
- */
-export function addSunToGlb(binary, sun) {
+function sunEntry(sun) {
   const { definition, rotation } = sunLight(sun);
+  return { definition, node: { name: 'sun', rotation } };
+}
+
+/**
+ * Returns the GLB with each entry added as a light on its own root node. An entry is `{ definition, node }`: the
+ * KHR_lights_punctual light and its node without the light reference.
+ */
+function appendLightsToGlb(binary, entries) {
   const view = new DataView(binary);
   const jsonLength = view.getUint32(GLB_HEADER_BYTES, true);
   const jsonStart = GLB_HEADER_BYTES + CHUNK_HEADER_BYTES;
   const document = JSON.parse(new TextDecoder().decode(new Uint8Array(binary, jsonStart, jsonLength)));
   const lights = document.extensions?.[LIGHT_EXTENSION]?.lights ?? [];
-  lights.push(definition);
+  for (const { definition, node } of entries) {
+    lights.push(definition);
+    document.nodes.push({ ...node, extensions: { [LIGHT_EXTENSION]: { light: lights.length - 1 } } });
+    document.scenes[0].nodes.push(document.nodes.length - 1);
+  }
   document.extensions = { ...document.extensions, [LIGHT_EXTENSION]: { lights } };
   if (!document.extensionsUsed?.includes(LIGHT_EXTENSION)) document.extensionsUsed = [...(document.extensionsUsed ?? []), LIGHT_EXTENSION];
-  document.nodes.push({ name: 'sun', rotation, extensions: { [LIGHT_EXTENSION]: { light: lights.length - 1 } } });
-  document.scenes[0].nodes.push(document.nodes.length - 1);
   const text = new TextEncoder().encode(JSON.stringify(document));
   const paddedLength = Math.ceil(text.length / 4) * 4;
   const rest = new Uint8Array(binary, jsonStart + jsonLength);
@@ -58,4 +62,27 @@ export function addSunToGlb(binary, sun) {
   outputView.setUint32(8, output.length, true);
   outputView.setUint32(GLB_HEADER_BYTES, paddedLength, true);
   return output.buffer;
+}
+
+/**
+ * Returns the GLB with the sun added as a directional light on its own root node.
+ * `sun` is `{ direction, color, intensity, angularRadius }`: the environment's lightDirection (toward the sun), keyColor, keyIntensity
+ * and the optional sun half-angle. Reading the file back gives the same keyColor, because color times intensity is kept.
+ * @param {ArrayBuffer} binary a GLB from exportGlb
+ * @returns {ArrayBuffer}
+ */
+export function addSunToGlb(binary, sun) {
+  return appendLightsToGlb(binary, [sunEntry(sun)]);
+}
+
+/**
+ * Returns the GLB with the sun (when `sun` is given) and each emitting area light (as a spot, see export-area-lights.js) added as lights.
+ * The sun goes first. A scene with neither gives the file back unchanged.
+ * @param {ArrayBuffer} binary a GLB from exportGlb
+ * @param {{ sun?: object, areaLights?: object[] }} lights
+ * @returns {ArrayBuffer}
+ */
+export function addSceneLightsToGlb(binary, { sun, areaLights = [] }) {
+  const entries = [...(sun ? [sunEntry(sun)] : []), ...areaLightEntries(areaLights)];
+  return entries.length ? appendLightsToGlb(binary, entries) : binary;
 }
