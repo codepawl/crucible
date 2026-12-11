@@ -2985,7 +2985,7 @@ export function createStudio(container, {
     }
     setGridVisible(preferences.gridVisible);
     frameGuideButton.setAttribute('aria-pressed', preferences.frameGuideVisible ? 'true' : 'false');
-    controller.setFrameGuide(preferences.frameGuideVisible || viewingShot());
+    controller.setFrameGuide(root.dataset.variantLook !== 'true' && (preferences.frameGuideVisible || root.dataset.workspace === 'export'));
     showPanelSizes(preferences);
     dockCards.showWidth(preferences);
     showPanelMinimized(sceneMinimizeButton, 'outlinerMinimized', 'Scene', preferences.sceneMinimized);
@@ -3867,7 +3867,7 @@ export function createStudio(container, {
   }
 
   function drawSceneFrame() {
-    controller.setFrameGuide(preferences.frameGuideVisible || viewingShot());
+    controller.setFrameGuide(root.dataset.variantLook !== 'true' && (preferences.frameGuideVisible || root.dataset.workspace === 'export'));
     placeFrameGuide(exportFrameGuide, controller.frameGuideRect);
     const activeRenderer = syncPartsWithoutStall(ensureRenderer());
     const shadingMode = viewportShading.currentMode();

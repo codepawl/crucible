@@ -1209,6 +1209,7 @@ test('while a variant is looked at the viewport is locked: no overlay, no edit k
   ui.controller.selectNode('hero');
   ui.dom.runAnimationFrames(performance.now());
   assert.equal(ui.gizmo.children.length, 0, 'the overlay and handles are not drawn');
+  assert.equal(ui.controller.frameGuideRect, null, 'no Export output frame is drawn over the variant picture');
   for (const key of ['Delete', 'g', 'r', 's']) press(key);
   press('d', { ctrlKey: true });
   ui.dom.runTimers();
@@ -1220,6 +1221,20 @@ test('while a variant is looked at the viewport is locked: no overlay, no edit k
   ui.controller.selectNode('hero');
   ui.dom.runAnimationFrames(performance.now());
   assert.ok(ui.gizmo.children.length > 0, 'the overlay is back when the look ends');
+  ui.button('Show or hide the output frame').click();
+  ui.dom.runAnimationFrames(performance.now());
+  assert.ok(ui.controller.frameGuideRect, 'an output frame the person switched on is drawn');
+  ui.root.dataset.variantLook = 'true';
+  ui.controller.selectNode(null);
+  ui.controller.selectNode('hero');
+  ui.dom.runAnimationFrames(performance.now());
+  assert.equal(ui.controller.frameGuideRect, null, 'and hidden while a variant is shown');
+  delete ui.root.dataset.variantLook;
+  ui.controller.selectNode(null);
+  ui.controller.selectNode('hero');
+  ui.dom.runAnimationFrames(performance.now());
+  assert.ok(ui.controller.frameGuideRect, 'and back, unchanged, after the look');
+  ui.button('Show or hide the output frame').click();
   assert.equal(ui.controller.selectedNodeId, 'hero', 'with the same selection');
   press('Delete');
   assert.equal(ui.studio.exportRecipe().nodes.some(node => node.id === 'hero'), false, 'and the keys work again');
