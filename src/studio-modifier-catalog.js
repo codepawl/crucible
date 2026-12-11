@@ -1,5 +1,6 @@
 import { MAX_ARRAY_COUNT, MAX_RETOPO_FACES, MAX_RETOPO_RELAX_ITERATIONS, MAX_STACK_NODES, MIN_RETOPO_FACES, RETOPO_MODES } from './mesh-operations.js';
-import { MAX_REMESH_RELAX_ITERATIONS } from './mesh-operations.js';
+// Mirrors MAX_REMESH_RELAX_ITERATIONS of src/mesh-remesh-finish.js, which the Studio entry must not import.
+const MAX_REMESH_RELAX_ITERATIONS = 8;
 
 // The modifiers of the Modifiers tab: what each writes when added, the fields it shows and the menu group it sits in.
 // One entry is one row of the Add Modifier menu. Most entries are one recipe operation; simple_deform is four rows

@@ -1,2 +1,1 @@
-- scene:agent-scene+lazy: the remesh finishing options (relax passes, merge flat faces, keep volume) are one new module of about 90 lines that reuses the retopo relax and the decimate planar merge already in the bundle.
-- goal:agent-scene: the core grows by 25 bytes gzip for the three option checks of the remesh edit; the work itself sits in the lazy module.
+- scene:agent-scene+lazy: the remesh finishing options (relax passes, merge flat faces, keep volume) are one new module of about 90 lines that reuses the retopo relax and the decimate planar merge already in the bundle (#3901)

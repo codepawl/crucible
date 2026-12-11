@@ -1,6 +1,5 @@
 import { createMeshData, meshBounds } from './mesh-data.js';
 import { decimateMesh } from './mesh-decimate.js';
-import { MAX_REMESH_RELAX_ITERATIONS } from './mesh-operations.js';
 import { remeshMesh } from './mesh-remesh.js';
 import { createSurfaceProjector, relaxTangentially, vertexNeighbours } from './mesh-retopo.js';
 import { signedVolume } from './mesh-surface-distance.js';
@@ -10,6 +9,7 @@ import { requireFiniteInRange } from './modeling-limits.js';
 // quads, `adaptivity` merges flat regions into fewer faces, `preserveVolume` rescales the result to the volume of the input.
 // Each is deterministic and bounded; with none set the result is the plain `remeshMesh` result.
 
+export const MAX_REMESH_RELAX_ITERATIONS = 8;
 export const MAX_REMESH_ADAPTIVITY = 1;
 // Adaptivity 1 merges neighbouring faces whose normals differ by up to this many degrees.
 export const ADAPTIVITY_MAX_ANGLE_DEGREES = 15;

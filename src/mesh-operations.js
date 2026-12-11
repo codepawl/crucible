@@ -152,7 +152,6 @@ export const RETOPO_MODES = /* @__PURE__ */ Object.freeze(['sharp', 'soup']);
 export const MIN_RETOPO_FACES = 6;
 export const MAX_RETOPO_FACES = 100_000;
 export const MAX_RETOPO_RELAX_ITERATIONS = 16;
-export const MAX_REMESH_RELAX_ITERATIONS = 8;
 export const MAX_ARRAY_COUNT = 256;
 
 // Field expressions (mesh-fields.js) and instancing (mesh-instances.js): limits and names as plain data. A test

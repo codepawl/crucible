@@ -61,9 +61,9 @@ import { isSculptFilterEntry, requireSculptFilters } from './sculpt-filter-hooks
 import './mesh-advanced-deform.js';
 import { assertSlotsKept } from './mesh-material-slots.js';
 import { remeshGridSize, REMESH_MODES, MAX_REMESH_RESOLUTION } from './mesh-remesh.js';
-import { remeshWithFinish } from './mesh-remesh-finish.js';
+import { remeshWithFinish, MAX_REMESH_RELAX_ITERATIONS } from './mesh-remesh-finish.js';
 import { retopoMesh } from './mesh-retopo.js';
-import { RETOPO_MODES, MIN_RETOPO_FACES, MAX_RETOPO_FACES, MAX_RETOPO_RELAX_ITERATIONS, MAX_REMESH_RELAX_ITERATIONS } from './mesh-operations.js';
+import { RETOPO_MODES, MIN_RETOPO_FACES, MAX_RETOPO_FACES, MAX_RETOPO_RELAX_ITERATIONS } from './mesh-operations.js';
 import {
   MESH_EDIT_OPERATIONS, MAX_MESH_EDITS, MAX_MATERIAL_SLOTS, STACK_OPERATIONS, MAX_STACK_NODES, ELEMENT_SELECTION_FIELDS, ELEMENT_MOVE_OPERATIONS, SCULPT_STROKE_TYPES, SCULPT_FALLOFF_TYPES, SCULPT_SYMMETRY_AXES, MAX_SCULPT_STROKES, SHRINKWRAP_MODES, SHRINKWRAP_WRAP_MODES,
   MAX_ARRAY_COUNT,
