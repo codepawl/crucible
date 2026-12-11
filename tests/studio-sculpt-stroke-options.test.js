@@ -81,6 +81,22 @@ test('one pointer event adds a bounded number of dabs and rejects a spacing of z
   assert.throws(() => resampleSegment([0, 0, 0], [1, 0, 0], 0), RangeError);
 });
 
+test('a spacing that shrinks mid-stroke still gives finite dabs that only move forward', () => {
+  const first = resampleSegment([0, 0, 0], [0.9, 0, 0], 1);
+  assert.ok(first.carry > 0.8);
+  const second = resampleSegment([0.9, 0, 0], [1.3, 0, 0], 0.1, first.carry);
+  assert.ok(second.dabs.length > 0);
+  let previous = 0.9;
+  for (const dab of second.dabs) {
+    assert.ok(dab.every(Number.isFinite));
+    assert.ok(dab[0] >= previous - 1e-12 && dab[0] <= 1.3 + 1e-12);
+    previous = dab[0];
+  }
+  const still = resampleSegment([1.3, 0, 0], [1.3, 0, 0], 0.1, second.carry);
+  assert.deepEqual(still.dabs, []);
+  assert.ok(Number.isFinite(still.carry) && still.carry <= 0.1);
+});
+
 test('stroke options clamp to their range and turn percents into lengths', () => {
   const options = createStrokeOptions();
   assert.equal(options.setSpacing(1), 5);

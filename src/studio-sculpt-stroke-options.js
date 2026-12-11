@@ -67,7 +67,10 @@ export function resampleSegment(start, end, spacing, carry = 0) {
   if (!(spacing > 0)) throw new RangeError('Dab spacing must be greater than 0.');
   const length = distanceBetween(start, end);
   const dabs = [];
-  let walked = spacing - carry;
+  // A radius that shrank mid-stroke can leave more carry than the new spacing; a dab is then due at the start of the move.
+  const safeCarry = Math.min(Math.max(carry, 0), spacing);
+  if (length === 0) return { dabs: [], carry: safeCarry, reached: end.slice() };
+  let walked = spacing - safeCarry;
   while (walked <= length && dabs.length < MAX_DABS_PER_EVENT) {
     const along = walked / length;
     dabs.push([
@@ -78,7 +81,7 @@ export function resampleSegment(start, end, spacing, carry = 0) {
     walked += spacing;
   }
   if (dabs.length >= MAX_DABS_PER_EVENT) return { dabs, carry: 0, reached: dabs.at(-1) };
-  const lastDabAt = dabs.length > 0 ? walked - spacing : -carry;
+  const lastDabAt = dabs.length > 0 ? walked - spacing : -safeCarry;
   return { dabs, carry: length - lastDabAt, reached: end.slice() };
 }
 

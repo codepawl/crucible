@@ -21,7 +21,7 @@ import {
 } from './studio-sculpt-assist.js';
 import { createSculptGestureControls, createSculptGestures } from './studio-sculpt-gestures.js';
 import { createStrokePanel } from './studio-sculpt-stroke-panel.js';
-import { autoMaskRule, createStrokeOptions, intersectRules, resampleSegment, ropeStep } from './studio-sculpt-stroke-options.js';
+import { MAX_SPACING_PERCENT, MAX_STABILISE_PERCENT, MIN_SPACING_PERCENT, autoMaskRule, createStrokeOptions, intersectRules, resampleSegment, ropeStep } from './studio-sculpt-stroke-options.js';
 import { createMaskOverlay } from './studio-sculpt-overlay.js';
 import { updatePartVertices } from './update-part-vertices.js';
 import './studio-modeling-extras.js';
@@ -369,8 +369,8 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
       brush: settings.brush,
       radius: roundAmount(clampNumber(settings.radius, MIN_SCULPT_RADIUS, MAX_SCULPT_RADIUS)),
       strength: roundAmount(clampNumber(settings.strength, MIN_SCULPT_STRENGTH, MAX_SCULPT_STRENGTH)),
-      spacingPercent: settings.spacingPercent,
-      stabilisePercent: settings.stabilisePercent,
+      spacingPercent: clampNumber(Math.round(settings.spacingPercent), MIN_SPACING_PERCENT, MAX_SPACING_PERCENT),
+      stabilisePercent: clampNumber(Math.round(settings.stabilisePercent), 0, MAX_STABILISE_PERCENT),
       autoMaskConnected: Boolean(settings.autoMaskConnected),
       autoMaskFaceSet: Boolean(settings.autoMaskFaceSet),
     };
@@ -1316,5 +1316,5 @@ export function createSculptBar({ documentReference, sculptMode, onLeave = () =>
     strokePanel.sync();
   }
 
-  return Object.freeze({ element, sync });
+  return Object.freeze({ element, sync, dispose: () => strokePanel.close() });
 }

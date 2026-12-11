@@ -1,1 +1,1 @@
-- Studio sculpt mode has a Stroke popover with dab spacing, stabilise, stay-on-part and stay-in-face-set toggles, and named brush presets (#3901)
+- Studio sculpt mode has a Stroke popover with dab spacing, stabilise, stay-on-part and stay-in-face-set toggles and named brush presets, and dabs now fall evenly along the path (#3901)

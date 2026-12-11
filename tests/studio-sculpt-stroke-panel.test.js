@@ -152,3 +152,20 @@ test('a stroke keeps the stored sculpt form, is one undo step, and stabilise and
   const masked = strokeDabs(sculptMode, controller, zigzagPixels);
   assert.deepEqual(Object.keys(masked.select), ['linked'], 'the stroke is limited to the connected part under the first dab');
 });
+
+test('stored spacing and stabilise are clamped when presets load', () => {
+  const { sculptMode } = mountSculpt();
+  const loaded = sculptMode.sanitizeBrushSettings({ brush: 'draw', radius: 0.3, strength: 0.4, spacingPercent: 9999, stabilisePercent: -5, autoMaskConnected: 1, autoMaskFaceSet: 0 });
+  assert.equal(loaded.spacingPercent, 100);
+  assert.equal(loaded.stabilisePercent, 0);
+  assert.equal(sculptMode.sanitizeBrushSettings({ brush: 'draw', radius: 0.3, strength: 0.4, spacingPercent: 1, stabilisePercent: 500 }).spacingPercent, 5);
+});
+
+test('disposing the bar with the popover open leaves no document listener behind', testContext => {
+  const { dom, bar } = mountBar(testContext, null);
+  byDataset(bar.element, 'sculptStrokeToggle', 'true').click();
+  assert.ok(keydownListeners(dom.document) >= 2);
+  bar.dispose();
+  assert.equal(keydownListeners(dom.document), 0);
+  assert.equal(byDataset(bar.element, 'sculptStrokePopover', 'true').hidden, true);
+});
