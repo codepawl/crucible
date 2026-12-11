@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createStudio } from '../src/studio.js';
 import { clipPlanesForDrag, createClipRegion } from '../src/studio-clip-region-state.js';
-import { createFakeRenderer, installStudioDom } from './support/studio-dom.mjs';
+import { createFakeRenderer, dispatch, installStudioDom } from './support/studio-dom.mjs';
 
 const VIEWPORT_BOX = { left: 40, top: 30, width: 800, height: 600, right: 840, bottom: 630 };
 
@@ -20,7 +20,11 @@ const RECIPE = {
   environment: { setup: 'studio', lightDirection: [-2, 5, 3] },
 };
 
-function mount(testContext) {
+function mount(testContext, options) {
+  return mountWithDom(testContext, options);
+}
+
+function mountWithDom(testContext, studioOptions = {}) {
   const dom = installStudioDom();
   const builds = [];
   const createRenderer = (canvas, parts, options) => {
@@ -28,14 +32,14 @@ function mount(testContext) {
     builds.push({ renderer, options });
     return renderer;
   };
-  const studio = createStudio(dom.container, { recipe: RECIPE, createRenderer });
+  const studio = createStudio(dom.container, { recipe: RECIPE, createRenderer, ...studioOptions });
   testContext.after(() => {
     studio.dispose();
     dom.uninstall();
   });
   dom.container.firstElementChild.querySelector('.crucible-studio-viewport').box = VIEWPORT_BOX;
   studio.renderNow();
-  return { studio, controller: studio.controller, builds };
+  return { studio, controller: studio.controller, builds, dom };
 }
 
 // A column that holds x between -1 and 1, whatever the depth.
@@ -59,4 +63,31 @@ test('select all and a click skip a part the clip region cuts away, and leaving 
   controller.viewState.clipRegion = null;
   controller.selectAll();
   assert.deepEqual([...controller.selectedNodeIds].sort(), ['far', 'near']);
+});
+
+const drawnGizmoAxes = dom => dom.container.firstElementChild.querySelector('.crucible-studio-gizmo').descendants().filter(element => element.getAttribute('data-gizmo-axis'));
+const drawnSelectionShapes = dom => dom.container.firstElementChild.querySelector('.crucible-studio-gizmo').descendants().filter(element => /selection|outline/.test(element.getAttribute('class') ?? ''));
+
+test('a selection the clip region cuts away draws no gizmo and no outline, and both return with the region cleared', testContext => {
+  const { studio, controller, dom } = mountWithDom(testContext);
+  controller.selectNode('far');
+  studio.renderNow();
+  assert.ok(drawnGizmoAxes(dom).length > 0, 'the selected object has a gizmo while it is in view');
+  assert.ok(drawnSelectionShapes(dom).length > 0, 'the selected object has an outline while it is in view');
+  controller.viewState.clipRegion = columnRegion();
+  studio.renderNow();
+  assert.equal(drawnGizmoAxes(dom).length, 0, 'no gizmo handle for an object that is clipped away');
+  assert.equal(drawnSelectionShapes(dom).length, 0, 'no outline for an object that is clipped away');
+  controller.viewState.clipRegion = null;
+  studio.renderNow();
+  assert.ok(drawnGizmoAxes(dom).length > 0, 'the gizmo comes back');
+});
+
+test('the exit button tooltip names the key the keymap gives the command, also a rebound one', testContext => {
+  const { studio, controller, dom } = mountWithDom(testContext, { preferences: { keyOverrides: { crucible: { 'view.clipRegion': { code: 'KeyJ', alt: true } } } } });
+  dispatch(dom.document, 'keydown', { key: 'j', code: 'KeyJ', altKey: true });
+  studio.renderNow();
+  const exit = dom.container.firstElementChild.querySelector('.crucible-studio-view-state').descendants().find(element => element.dataset?.actionId === 'view.clipRegion');
+  assert.match(exit.title, /Clear clip region \(.*J.*\)/);
+  assert.doesNotMatch(exit.title, /B\)/);
 });

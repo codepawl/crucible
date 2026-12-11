@@ -16,6 +16,9 @@ export const SEE_THROUGH_OPACITY = 0.5;
 /** The selected nodes the viewport shows: one the clip region cuts away draws no outline. */
 export const selectedIdsInView = controller => controller.selectedNodeIds.filter(id => !nodeIsOutsideClipRegion(controller.viewState.clipRegion, controller.nodeBounds(id)));
 
+/** True when something is selected and the clip region cuts all of it away: its outline and gizmo are not drawn. */
+export const selectionClippedAway = controller => controller.selectedNodeIds.length > 0 && selectedIdsInView(controller).length === 0;
+
 /**
  * Reads the scene parts that belong to the selected nodes (a group takes its children). The answer is kept until the scene
  * revision or the selection changes, since walking the recipe is not a per-frame cost.
