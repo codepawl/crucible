@@ -7,7 +7,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { homedir, totalmem } from 'node:os';
 import { sampleBrowserHeap, memoryGuardLimits, exceedsMemoryGuard, memoryGuardMessage, createNativeMemoryAllowance } from './agent-memory-guard.mjs';
 import { lstat, mkdir, readdir, readFile, rename, rm, unlink, writeFile } from 'node:fs/promises';
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import packageMetadata from '../package.json' with { type: 'json' };
@@ -465,6 +465,10 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
     if (keptExportsSeeded) return;
     const found = [];
     for (const entry of await readdir(directory, { withFileTypes: true })) {
+      if (entry.isFile() && entry.name.startsWith('.partial-')) {
+        await unlink(join(directory, entry.name)).catch(() => {});
+        continue;
+      }
       const isGlb = entry.isFile() && EXPORTED_MODEL_NAME.test(entry.name);
       const isWebBuild = entry.isDirectory() && EXPORTED_WEB_BUILD_NAME.test(entry.name);
       if (!isGlb && !isWebBuild) continue;
@@ -488,20 +492,29 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
     const path = join(directory, filename);
     if (relative(directory, path) !== filename) throw new RangeError(`fileName ${filename} resolves outside the export folder. Pass a bare file name such as model.${extension}.`);
     const overwrote = chosenName !== undefined && await holdsPlainFile(path);
+    if (chosenName !== undefined) refuseCaseOnlyRename(filename);
     if (overwrote) savedGlbPaths.splice(0, savedGlbPaths.length, ...savedGlbPaths.filter(kept => kept !== path));
-    while (savedGlbPaths.length >= MAXIMUM_KEPT_GLBS) await unlink(savedGlbPaths.shift());
+    while (savedGlbPaths.length >= MAXIMUM_KEPT_GLBS) await unlink(savedGlbPaths.shift()).catch(error => (error.code === 'ENOENT' ? undefined : Promise.reject(error)));
     if (chosenName === undefined) {
       await writeFile(path, bytes, { flag: 'wx', mode: 0o600 });
     } else {
       // Written beside it, then renamed over it, so a failed write never destroys the last good file.
       const partial = join(directory, `.partial-${randomUUID()}`);
       await writeFile(partial, bytes, { flag: 'wx', mode: 0o600 });
-      await rename(partial, path);
+      await rename(partial, path).catch(async error => {
+        await unlink(partial).catch(() => {});
+        throw error;
+      });
     }
     savedGlbPaths.push(path);
     return { path, filename, mimeType, bytes: bytes.length,
       sha256: createHash('sha256').update(bytes).digest('hex'), keptExports: savedGlbPaths.length,
       ...(chosenName === undefined ? {} : { overwrote }) };
+  }
+  // Case-insensitive disks map HERO.glb and hero.glb to one file, so the tracked list must never hold both spellings.
+  function refuseCaseOnlyRename(filename) {
+    const earlier = savedGlbPaths.map(kept => basename(kept)).find(name => name !== filename && name.toLowerCase() === filename.toLowerCase());
+    if (earlier) throw new RangeError(`fileName ${filename} differs only in letter case from the earlier export ${earlier}. Reuse the exact name ${earlier}, or pick another name.`);
   }
   /** True when a plain file already holds the path, false when it is free; a link or folder there is refused. */
   async function holdsPlainFile(path) {

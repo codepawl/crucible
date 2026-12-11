@@ -1,1 +1,1 @@
-- `scene_export_glb` takes an optional `fileName`, so a round trip can write and overwrite the same file in the jobs folder (#3752)
+- `scene_export_glb` takes an optional `fileName`, so a round trip can write and overwrite the same file in the jobs folder, and any model file in the exports folder, even one placed there by hand, counts toward the newest-eight cap (#3752)

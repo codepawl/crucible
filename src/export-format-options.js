@@ -20,6 +20,7 @@ export const MESH_EXPORT_FORMATS = Object.freeze({
 
 export const MAXIMUM_EXPORT_FILE_NAME_LENGTH = 64;
 const EXPORT_FILE_NAME = /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/;
+const WINDOWS_DEVICE_STEM = /^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/i;
 
 /**
  * Validates a caller-chosen export file name and returns it with the format's extension. It is a bare name written in the jobs
@@ -28,11 +29,15 @@ const EXPORT_FILE_NAME = /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/;
 export function checkExportFileName(fileName, extension = 'glb') {
   if (typeof fileName !== 'string' || fileName.length === 0) throw new RangeError(`fileName must be a non-empty string. Pass a bare file name such as model.${extension}, or omit it for a server-chosen name.`);
   const suffix = `.${extension}`;
-  const finalName = fileName.toLowerCase().endsWith(suffix) ? fileName : `${fileName}${suffix}`;
-  if (finalName.length > MAXIMUM_EXPORT_FILE_NAME_LENGTH) throw new RangeError(`fileName is ${finalName.length} characters with its ${suffix} extension; the limit is ${MAXIMUM_EXPORT_FILE_NAME_LENGTH}. Pass a shorter name.`);
   if (/[/\\:]/.test(fileName)) throw new RangeError(`fileName ${JSON.stringify(fileName)} has a path separator or drive letter. Pass a bare file name such as model${suffix}; the file is always written in the jobs folder.`);
-  if (fileName.includes('..') || fileName.startsWith('.')) throw new RangeError(`fileName ${JSON.stringify(fileName)} starts with a dot or holds "..". Pass a plain name such as model${suffix}.`);
+  if (fileName.endsWith('.')) throw new RangeError(`fileName ${JSON.stringify(fileName)} ends with a dot. Pass a plain name such as model${suffix}.`);
+  // The extension is written in lower case so the startup scan always recognises the file.
+  const hasExtension = fileName.toLowerCase().endsWith(suffix);
+  const finalName = hasExtension ? `${fileName.slice(0, -suffix.length)}${suffix}` : `${fileName}${suffix}`;
+  if (finalName.length > MAXIMUM_EXPORT_FILE_NAME_LENGTH) throw new RangeError(`fileName is ${finalName.length} characters with its ${suffix} extension; the limit is ${MAXIMUM_EXPORT_FILE_NAME_LENGTH}. Pass a shorter name.`);
+  if (finalName.includes('..') || finalName.startsWith('.')) throw new RangeError(`fileName ${JSON.stringify(fileName)} starts with a dot or holds "..". Pass a plain name such as model${suffix}.`);
   if (!EXPORT_FILE_NAME.test(finalName)) throw new RangeError(`fileName ${JSON.stringify(fileName)} holds characters other than letters, digits, "_", "-" and ".". Pass a name such as model${suffix}.`);
+  if (WINDOWS_DEVICE_STEM.test(finalName.split('.')[0])) throw new RangeError(`fileName ${JSON.stringify(fileName)} is a reserved device name on Windows. Pass another file name such as model${suffix}.`);
   return finalName;
 }
 

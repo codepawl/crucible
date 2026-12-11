@@ -1,7 +1,7 @@
 // scene_export_glb with fileName (#3752): a caller-chosen bare file name inside the jobs folder, overwritten on a repeat call.
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { Client } from '@modelcontextprotocol/client';
@@ -54,7 +54,8 @@ async function succeed(name, argumentsValue) {
 test('fileName checks keep the name bare, inside the folder, and give it the format extension', () => {
   assert.equal(checkExportFileName('hero'), 'hero.glb');
   assert.equal(checkExportFileName('hero.glb'), 'hero.glb');
-  assert.equal(checkExportFileName('Hero_v2-final.GLB'), 'Hero_v2-final.GLB');
+  assert.equal(checkExportFileName('Hero_v2-final.GLB'), 'Hero_v2-final.glb');
+  assert.equal(checkExportFileName('part.STL', 'stl'), 'part.stl');
   assert.equal(checkExportFileName('part.v2', 'stl'), 'part.v2.stl');
   assert.equal(checkExportFileName('a'.repeat(60)), `${'a'.repeat(60)}.glb`);
   const refused = [
@@ -108,11 +109,70 @@ test('without fileName the name is server-chosen and the result has no overwrote
 
 test('a bad fileName is refused through the server with what to pass, and writes nothing', { timeout: 300000 }, async () => {
   const before = await readdir(join(directory, 'jobs', 'exports'));
-  for (const [fileName, message] of [['../escape', /path separator/], ['a/b', /path separator/], ['..', /starts with a dot/], ['.env', /starts with a dot/], ['no spaces', /letters, digits/], ['a'.repeat(61), /limit is 64/]]) {
+  for (const [fileName, message] of [['../escape', /path separator/], ['a/b', /path separator/], ['..', /ends with a dot/], ['.env', /starts with a dot/], ['no spaces', /letters, digits/], ['a'.repeat(61), /limit is 64/]]) {
     const result = await call('scene_export_glb', { sessionId, fileName });
     assert.equal(result.isError, true, fileName);
     assert.match(result.content[0].text, message, fileName);
     assert.match(result.content[0].text, /Pass /, fileName);
   }
   assert.deepEqual(await readdir(join(directory, 'jobs', 'exports')), before);
+});
+
+test('a name ending in a dot, or a Windows device name, is refused', () => {
+  for (const name of ['hero.', 'trail.glb.', 'trail.']) assert.throws(() => checkExportFileName(name), /ends with a dot/, name);
+  for (const name of ['con', 'CON', 'Nul.glb', 'aux.v2', 'PRN', 'com1', 'LPT9.glb', 'Com5.GLB']) {
+    assert.throws(() => checkExportFileName(name), /reserved device name on Windows\. Pass another file name/, name);
+  }
+  assert.equal(checkExportFileName('console'), 'console.glb');
+  assert.equal(checkExportFileName('com10'), 'com10.glb');
+});
+
+test('the extension is written in lower case so the startup scan recognises the file', { timeout: 300000 }, async () => {
+  const result = await succeed('scene_export_glb', { sessionId, fileName: 'Shout.GLB' });
+  assert.equal(result.filename, 'Shout.glb');
+});
+
+test('a name that differs only in letter case from an earlier export is refused, in either order', { timeout: 300000 }, async () => {
+  await succeed('scene_export_glb', { sessionId, fileName: 'casea' });
+  const upper = await call('scene_export_glb', { sessionId, fileName: 'CASEA' });
+  assert.equal(upper.isError, true);
+  assert.match(upper.content[0].text, /differs only in letter case from the earlier export casea\.glb\. Reuse the exact name casea\.glb/);
+  await succeed('scene_export_glb', { sessionId, fileName: 'CASEB' });
+  const lower = await call('scene_export_glb', { sessionId, fileName: 'caseb' });
+  assert.equal(lower.isError, true);
+  assert.match(lower.content[0].text, /earlier export CASEB\.glb/);
+  const again = await succeed('scene_export_glb', { sessionId, fileName: 'CASEB' });
+  assert.equal(again.overwrote, true);
+});
+
+test('evicting an export that was already removed by hand does not fail the next export', { timeout: 300000 }, async () => {
+  const exportsFolder = join(directory, 'jobs', 'exports');
+  for (const name of await readdir(exportsFolder)) await rm(join(exportsFolder, name), { force: true });
+  for (let index = 0; index < 10; index += 1) await succeed('scene_export_glb', { sessionId, fileName: `evict-${index}` });
+  const kept = (await readdir(exportsFolder)).filter(name => name.endsWith('.glb'));
+  assert.equal(kept.length, 8);
+});
+
+test('startup removes stale .partial- files, plain files only', { timeout: 300000 }, async () => {
+  const jobs = join(directory, 'jobs-stale');
+  const exportsFolder = join(jobs, 'exports');
+  await mkdir(join(exportsFolder, '.partial-folder'), { recursive: true });
+  await writeFile(join(exportsFolder, '.partial-old'), 'half');
+  await writeFile(join(exportsFolder, '.other-file'), 'keep');
+  const staleRuntime = createAgentRuntime({ backend: 'cpu', memory: 96, jobs });
+  const staleMcp = createAgentMcpServer(staleRuntime);
+  const staleClient = new Client({ name: 'stale-partial-test', version: '1' });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  await staleMcp.connect(serverTransport);
+  await staleClient.connect(clientTransport);
+  try {
+    const created = await staleClient.callTool({ name: 'scene_create', arguments: { recipe: RECIPE } }, { timeout: 120000 });
+    const exported = await staleClient.callTool({ name: 'scene_export_glb', arguments: { sessionId: created.structuredContent.sessionId, fileName: 'fresh' } }, { timeout: 120000 });
+    assert.equal(exported.isError, undefined, exported.content?.[0]?.text);
+    assert.deepEqual((await readdir(exportsFolder)).sort(), ['.other-file', '.partial-folder', 'fresh.glb']);
+  } finally {
+    await staleClient.close();
+    await staleMcp.close();
+    await staleRuntime.close();
+  }
 });
