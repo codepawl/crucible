@@ -1,1 +1,0 @@
-- The Animate timeline is a dock along the bottom of Studio with a transport, a ruler you can scrub from anywhere, one lane per keyed channel on the same time scale, wheel zoom and pan, a resizable height, and Left, Right, Home and End to step and jump
