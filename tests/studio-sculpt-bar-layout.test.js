@@ -150,3 +150,16 @@ test('leaving Sculpt puts back the tab that was open before', () => {
   assert.deepEqual(selected, ['node', 'scene']);
   dom.uninstall();
 });
+
+test('assist preset buttons show a short label that fits and keep the full prompt as name and title', () => {
+  const { panelHost } = mountBar();
+  const presets = panelHost.descendants().filter(element => element.dataset.sculptAssistPreset);
+  assert.equal(presets.length, 4);
+  for (const button of presets) {
+    const prompt = button.dataset.sculptAssistPreset;
+    assert.equal(button.getAttribute('aria-label'), prompt);
+    assert.equal(button.getAttribute('title'), prompt);
+    assert.ok(button.textContent.length <= 14, `"${button.textContent}" is too long for the control column`);
+    assert.notEqual(button.textContent, prompt);
+  }
+});
