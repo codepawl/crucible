@@ -1,6 +1,7 @@
 import './support/load-agent-scene-modules.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { mat3, mat4, vec3 } from 'gl-matrix';
 import { createAgentScene } from '../src/agent-scene.js';
 import { createStudioController } from '../src/studio-controller.js';
 import { createSimRigPanel } from '../src/studio-sim-rig-panel.js';
@@ -96,7 +97,7 @@ test('every brush kind commits strokes the scene accepts and the strands move', 
   for (const kind of GROOM_BRUSH_KINDS) {
     const { controller, brush } = mount(testContext);
     brush.state.kind = kind;
-    brush.state.radius = 0.2;
+    brush.state.radius = 0.06;
     brush.state.strength = 1;
     assert.equal(dragAcross(brush, 8).ok, true, kind);
     assert.ok(groomOf(controller).every(stroke => stroke.type === kind), kind);
@@ -224,4 +225,71 @@ test('the ring radius follows the brush radius on screen', testContext => {
   const near = ringPixelRadius(controller, [0, 1, 0], 0.1);
   const wide = ringPixelRadius(controller, [0, 1, 0], 0.4);
   assert.ok(near > 0 && wide > near * 3.5 && wide < near * 4.5, `${near} ${wide}`);
+});
+
+function transformedMatrix() {
+  const matrix = mat4.create();
+  mat4.translate(matrix, matrix, [1, 2, 3]);
+  mat4.rotateY(matrix, matrix, Math.PI / 2);
+  mat4.scale(matrix, matrix, [2, 1, 1]);
+  return matrix;
+}
+
+test('world dabs convert to the space of a rotated, non-uniformly scaled hair surface', () => {
+  const matrix = transformedMatrix();
+  const local = [0.5, -0.25, 0.75];
+  const world = vec3.transformMat4(vec3.create(), local, matrix);
+  const localDirection = [0, 0, 1];
+  const linear = mat3.fromMat4(mat3.create(), matrix);
+  const worldDirection = vec3.normalize(vec3.create(), vec3.transformMat3(vec3.create(), localDirection, linear));
+  const [stroke] = groomStrokesOf([{ centre: [...world], direction: [...worldDirection] }], { kind: 'comb', radius: 0.6, strength: 1, falloff: 'smooth' }, matrix);
+  stroke.center.forEach((value, axis) => assert.ok(Math.abs(value - local[axis]) < 1e-3, `centre ${axis}`));
+  stroke.direction.forEach((value, axis) => assert.ok(Math.abs(value - localDirection[axis]) < 1e-3, `direction ${axis}`));
+  assert.ok(Math.abs(stroke.radius - 0.6 / Math.cbrt(2)) < 1e-3, `radius ${stroke.radius}`);
+});
+
+test('two opposite combing drags store opposite directions', testContext => {
+  const { controller, brush } = mount(testContext);
+  brush.state.radius = 0.1;
+  const [startX, startY] = overHair(brush);
+  for (let step = 1; step <= 6; step += 1) brush.move(startX + step * 8, startY);
+  brush.end();
+  assert.equal(brush.begin(startX + 48, startY), true);
+  for (let step = 1; step <= 6; step += 1) brush.move(startX + 48 - step * 8, startY);
+  brush.end();
+  const [forward, backward] = [groomOf(controller)[0], groomOf(controller).at(-1)];
+  const dot = forward.direction.reduce((sum, value, axis) => sum + value * backward.direction[axis], 0);
+  assert.ok(dot < 0, `directions ${forward.direction} and ${backward.direction}`);
+  assert.ok(forward.direction[0] > 0 && backward.direction[0] < 0);
+  assert.ok(dot < 0);
+});
+
+test('the brush listeners leave the window with the brush, and it turns off when its card is not shown', testContext => {
+  const { controller } = mount(testContext);
+  const net = new Map();
+  const windowStub = {
+    addEventListener: type => net.set(type, (net.get(type) ?? 0) + 1),
+    removeEventListener: type => net.set(type, (net.get(type) ?? 0) - 1),
+  };
+  const viewportStub = {
+    ownerDocument: { createElement: tag => globalThis.document.createElement(tag), defaultView: windowStub },
+    addEventListener() {},
+    removeEventListener() {},
+    append() {},
+    getBoundingClientRect: () => ({ left: 0, top: 0 }),
+  };
+  const element = { closest: () => ({ querySelector: () => viewportStub }) };
+  let cardShown = true;
+  const brush = createGroomBrush({ controller, isActive: () => cardShown });
+  brush.state.armed = true;
+  brush.attach(element);
+  assert.ok(net.get('keydown') > 0, 'attaching listens on the window');
+  brush.dispose();
+  assert.deepEqual([...net.values()].filter(count => count !== 0), [], 'every window listener is removed');
+  brush.attach(element);
+  assert.ok(net.get('keydown') > 0);
+  cardShown = false;
+  assert.equal(brush.begin(450, 300), false);
+  assert.equal(brush.state.armed, false, 'a hidden card turns the brush off');
+  assert.deepEqual([...net.values()].filter(count => count !== 0), [], 'turning off removes the listeners');
 });

@@ -112,15 +112,25 @@ export function planGroomCommit(recipe, nodeId, strokes) {
   return { ok: true, strokeCount: kept.length, total: GROOM_STROKE_CAP - room + kept.length, operations: [{ type: 'set-particles', particles: { ...recipe.particles, systems } }] };
 }
 
+// Among the strand points within one radius of the ray, the front layer (up to one radius behind the nearest) is searched for the
+// point closest to the ray, so a wide brush still follows the pointer instead of sticking to the one point nearest the eye.
 function nearestStrandPoint(ray, positions, matrix, radius) {
-  let best = null;
+  const candidates = [];
+  let frontDistance = Infinity;
   for (let offset = 0; offset + 2 < positions.length; offset += 3) {
     const point = transformPoint(matrix, positions[offset], positions[offset + 1], positions[offset + 2]);
     const toPoint = subtract(point, ray.origin);
     const along = toPoint[0] * ray.direction[0] + toPoint[1] * ray.direction[1] + toPoint[2] * ray.direction[2];
-    if (along <= 0 || (best && along >= best.distance)) continue;
+    if (along <= 0) continue;
     const across = toPoint[0] ** 2 + toPoint[1] ** 2 + toPoint[2] ** 2 - along * along;
-    if (across <= radius * radius) best = { point, distance: along };
+    if (across > radius * radius) continue;
+    candidates.push({ point, distance: along, across });
+    frontDistance = Math.min(frontDistance, along);
+  }
+  let best = null;
+  for (const candidate of candidates) {
+    if (candidate.distance > frontDistance + radius) continue;
+    if (!best || candidate.across < best.across) best = candidate;
   }
   return best;
 }

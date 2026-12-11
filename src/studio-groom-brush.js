@@ -62,7 +62,7 @@ function previewRecipeOf(recipe, system, draftSystem) {
  * The brush: `state` holds what the controls show, and `begin`, `move`, `end` take viewport pixels the way the paint brush does.
  * `begin` says false unless the brush is on and the selected object grows hair, so other clicks fall through to selection.
  */
-export function createGroomBrush({ controller, announce = () => {}, getRenderer = () => null, updatePart = updatePartVertices, now = () => Date.now() } = {}) {
+export function createGroomBrush({ controller, announce = () => {}, getRenderer = () => null, updatePart = updatePartVertices, now = () => Date.now(), isActive = () => true, onDisarm = () => {} } = {}) {
   const state = { ...DEFAULT_GROOM_BRUSH, armed: false };
   let drag = null;
   let lastPreview = -Infinity;
@@ -94,7 +94,15 @@ export function createGroomBrush({ controller, announce = () => {}, getRenderer 
     announce(`The groom preview could not be drawn (${error.message}). The stroke is still added when you let go.`);
   }
 
+  // Armed but no longer on a visible hair card (another tab, workspace or selection): turn off so plain drags orbit again.
+  function stillActive() {
+    if (!state.armed || isActive()) return state.armed;
+    disarm();
+    return false;
+  }
+
   function showRing(pixelX, pixelY) {
+    if (!stillActive()) return;
     const nodeId = controller.selectedNodeId;
     const system = state.armed && nodeId ? hairSystemOf(controller.exportRecipe(), nodeId) : null;
     const point = system ? pickOn(nodeId, system, pixelX, pixelY) : null;
@@ -147,7 +155,7 @@ export function createGroomBrush({ controller, announce = () => {}, getRenderer 
   }
 
   function begin(pixelX, pixelY) {
-    if (!state.armed) return false;
+    if (!stillActive()) return false;
     const recipe = controller.exportRecipe();
     const nodeId = controller.selectedNodeId;
     const system = nodeId ? hairSystemOf(recipe, nodeId) : null;
@@ -236,6 +244,21 @@ export function createGroomBrush({ controller, announce = () => {}, getRenderer 
     };
   }
 
-  const api = { state, begin, move, end, cancel, onRelease, attach, get dragging() { return drag !== null; } };
+  function disarm() {
+    if (!state.armed && !detachViewport) return;
+    state.armed = false;
+    cancel();
+    detach();
+    onDisarm();
+  }
+
+  /** Takes the viewport listeners and the ring away; `attach` puts them back. */
+  function detach() {
+    detachViewport?.();
+    detachViewport = null;
+    cursor = null;
+  }
+
+  const api = { state, disarm, detach, dispose: () => { cancel(); detach(); }, begin, move, end, cancel, onRelease, attach, get dragging() { return drag !== null; } };
   return api;
 }

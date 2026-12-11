@@ -20,7 +20,8 @@ export function createGroomControls({ documentReference, builders, brush, onChan
     attributes: { 'aria-pressed': String(brush.state.armed) },
   });
   toggle.addEventListener('click', () => {
-    brush.state.armed = !brush.state.armed;
+    if (brush.state.armed) brush.disarm();
+    else brush.state.armed = true;
     onChange();
   });
   const kind = createElement(

@@ -6197,7 +6197,7 @@ export function createStudio(container, {
       clearTimeout(statusExitTimer);
       clearTimeout(awaitedProgramTimer);
       agentPresence.dispose();
-      [agentPanel, measureTool, penTool, sculptBar].forEach(panel => panel?.dispose());
+      [agentPanel, measureTool, penTool, sculptBar, panelInstances['sim-rig']].forEach(panel => panel?.dispose());
       stopWatchingDockCards();
       tooltip.dispose();
       settings.dispose();
