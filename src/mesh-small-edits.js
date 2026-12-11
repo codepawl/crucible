@@ -60,10 +60,12 @@ export function toSphere(mesh, vertexMask, { factor = 1 } = {}) {
 
 /**
  * Slide the selected vertices along `axis` by `factor` times their distance from the selection centre along `along`,
- * so a box leans over like a deck of cards. The centre is the average of the selected vertices.
+ * so a box leans over like a deck of cards. The centre is `pivot` (mesh local space) or the average of the selected vertices.
  */
-export function shearVertices(mesh, vertexMask, { axis, along, factor }) {
-  const { centroid, count } = selectedCentroid(mesh, vertexMask);
+export function shearVertices(mesh, vertexMask, { axis, along, factor, pivot }) {
+  const selected = selectedCentroid(mesh, vertexMask);
+  const centroid = pivot ?? selected.centroid;
+  const count = selected.count;
   const moved = SHEAR_AXES.indexOf(axis);
   const reference = SHEAR_AXES.indexOf(along);
   const positions = Float32Array.from(mesh.positions);
@@ -123,13 +125,20 @@ function offsetFor(mesh, vertex, seed, axis) {
   return unitFromHash(hash) * 2 - 1;
 }
 
-/** Offset every selected vertex by a uniform random amount from -amount to amount on each axis, the same for the same seed and position. */
-export function randomizeVertices(mesh, vertexMask, { amount, seed = 0 }) {
+/**
+ * Offset every selected vertex by a uniform random amount from -amount to amount on each axis, or with `alongNormals` by one
+ * signed distance along its vertex normal. The same seed and position give the same offset.
+ */
+export function randomizeVertices(mesh, vertexMask, { amount, seed = 0, alongNormals = false }) {
   const { count } = selectedCentroid(mesh, vertexMask);
+  const normals = alongNormals ? vertexNormals(mesh) : null;
   const positions = Float32Array.from(mesh.positions);
   for (let vertex = 0; vertex < mesh.vertexCount; vertex++) {
     if (!vertexMask[vertex]) continue;
-    for (let axis = 0; axis < 3; axis++) positions[vertex * 3 + axis] += offsetFor(mesh, vertex, seed, axis) * amount;
+    const alongNormal = normals ? offsetFor(mesh, vertex, seed, 0) * amount : 0;
+    for (let axis = 0; axis < 3; axis++) {
+      positions[vertex * 3 + axis] += normals ? normals[vertex * 3 + axis] * alongNormal : offsetFor(mesh, vertex, seed, axis) * amount;
+    }
   }
   return { mesh: withPositions(mesh, positions), movedVertices: count };
 }
