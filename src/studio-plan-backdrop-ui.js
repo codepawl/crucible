@@ -29,26 +29,27 @@ export function mountPlanBackdropPanel({ documentReference, createElement, creat
   const backdrop = createPlanBackdrop({ decodeImage, onChange: () => { sync(); requestFrame?.(); } });
   const section = createCollapsibleSection({ documentReference, createElement, createIcon, id: 'plan-backdrop', title: 'Plan backdrop', iconName: 'grid' });
 
+  // Kept out of the page: a browser opens its picker for a detached input, and a second file input in the panel would hide the one Open uses.
   const fileInput = createElement(documentReference, 'input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', hidden: true, dataset: { planBackdropFile: 'true' } });
   const chooseButton = createElement(documentReference, 'button', { type: 'button', className: 'crucible-studio-inline-button', textContent: 'Choose image', dataset: { planBackdropChoose: 'true' } });
-  const nameInput = createElement(documentReference, 'input', { type: 'text', className: 'crucible-studio-input', readOnly: true, attributes: { 'aria-label': 'Plan image file' }, dataset: { planBackdropName: 'true' } });
+  const nameInput = createElement(documentReference, 'input', { type: 'text', className: 'crucible-studio-input', readOnly: true, attributes: { 'aria-label': 'Plan backdrop image file' }, dataset: { planBackdropName: 'true' } });
   const widthInput = createElement(documentReference, 'input', {
     type: 'number',
     className: 'crucible-studio-input',
     min: String(PLAN_BACKDROP_MINIMUM_WIDTH),
     max: String(PLAN_BACKDROP_MAXIMUM_WIDTH),
     step: '0.1',
-    attributes: { 'aria-label': 'Plan width in metres' },
+    attributes: { 'aria-label': 'Plan backdrop width in metres' },
     dataset: { planBackdropWidth: 'true' },
   });
-  const opacityInput = createElement(documentReference, 'input', { type: 'number', className: 'crucible-studio-input', min: '0', max: '1', step: '0.05', attributes: { 'aria-label': 'Plan opacity' }, dataset: { planBackdropOpacity: 'true' } });
+  const opacityInput = createElement(documentReference, 'input', { type: 'number', className: 'crucible-studio-input', min: '0', max: '1', step: '0.05', attributes: { 'aria-label': 'Plan backdrop opacity' }, dataset: { planBackdropOpacity: 'true' } });
   const shownSwitch = createSwitchLine(documentReference, createElement, 'Show');
+  shownSwitch.button.setAttribute('aria-label', 'Show plan backdrop');
   const rotateButton = createElement(documentReference, 'button', { type: 'button', className: 'crucible-studio-inline-button', textContent: 'Rotate 90', dataset: { planBackdropRotate: 'true' } });
   const removeButton = createElement(documentReference, 'button', { type: 'button', className: 'crucible-studio-inline-button', textContent: 'Remove', dataset: { planBackdropRemove: 'true' } });
   const note = createElement(documentReference, 'div', { className: 'crucible-studio-empty-note', textContent: 'Lies flat on the ground for tracing. It is only for this window: it is not saved, exported or rendered.' });
 
   section.body.append(
-    fileInput,
     createPropertyLine(documentReference, createElement, 'Image', nameInput),
     createPropertyLine(documentReference, createElement, 'Width (m)', widthInput),
     createPropertyLine(documentReference, createElement, 'Opacity', opacityInput),
