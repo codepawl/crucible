@@ -190,6 +190,15 @@ The edits take and return plain `[x, y, z]` lists, never change their input and 
 - `offsetCurve(points, distance, { closed, join = 'miter', arcSegments = 8 })` moves a flat curve sideways in its plane,
   to the left of the direction of travel for a positive distance (inward for a counter-clockwise loop). Corners that open up are mitered, cut flat past 4 distances, or
   rounded with `join: 'round'`. A distance that turns a segment inside out or makes the curve cross itself fails.
+- `ribbonCurve(points, { width = 1, direction, align = 'edge', closed })` extrudes a curve of up to 256 points into a flat
+  strip and returns `{ positions, normals, uvs, indices }`. `direction` is the way the strip extends (any non-zero vector);
+  without it a bending curve uses its own normal, and a straight line needs one. `align: 'edge'` keeps the curve on one edge,
+  `'center'` splits the width on both sides. UV u runs 0 to 1 along the length, v is 0 on the curve and 1 on the far edge. A closed
+  curve repeats its first row so u reaches 1. The front of the strip faces cross(tangent, direction): for a line along +X
+  extended along +Z that is -Y, so reverse the points or negate `direction` to turn it over. A line of 2 along +X with `width: 0.5` and `direction: [0, 0, 1]` gives the corners
+  `[0, 0, 0]`, `[0, 0, 0.5]`, `[2, 0, 0]`, `[2, 0, 0.5]` and an area of 1.
+  `sweepCurve` with `profile` and `taper` already sweeps a custom cross-section with a size ramp along the path, so those need
+  nothing new. Ribbon, offset and sweep are library calls: the scene recipe and MCP do not take them, and `scene_capabilities` does not list them.
 - `setHandleType(knots, indices | 'all', type)` for Bezier knots `{ position, handleIn, handleOut }`: `auto`, `vector`,
   `aligned` or `free`.
 Every edit takes up to 256 points.
