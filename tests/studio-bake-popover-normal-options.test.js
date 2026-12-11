@@ -29,15 +29,17 @@ function typeInto(popover, datasetKey, text) {
   return input;
 }
 
-test('the normal bake fields sit in the row marked for the normal kind and start empty', testContext => {
+test('the normal bake fields sit directly above the Bake Normal button and start empty', testContext => {
   const { popover } = openPopover(testContext);
   const rayDistanceInput = byDataset(popover.element, 'bakeRayDistance', 'true');
   const edgePaddingInput = byDataset(popover.element, 'bakeEdgePadding', 'true');
   assert.equal(rayDistanceInput.value, '');
   assert.equal(edgePaddingInput.value, '');
   assert.equal(rayDistanceInput.getAttribute('placeholder'), 'Default');
-  assert.equal(rayDistanceInput.parentNode.parentNode.dataset.bakeKinds, 'normal');
-  assert.equal(edgePaddingInput.parentNode.parentNode, rayDistanceInput.parentNode.parentNode);
+  const fieldRow = rayDistanceInput.parentNode.parentNode;
+  assert.equal(edgePaddingInput.parentNode.parentNode, fieldRow);
+  const normalButton = byDataset(popover.element, 'bakeKind', 'normal');
+  assert.equal(fieldRow.nextSibling ?? fieldRow.nextElementSibling, normalButton.parentNode);
 });
 
 test('empty fields send no ray distance or edge padding', async testContext => {

@@ -115,6 +115,10 @@ export const STUDIO_BAKE_POPOVER_CSS = `
   font: 500 11.5px/1.3 var(--studio-font-mono);
   font-variant-numeric: tabular-nums;
 }
+.crucible-studio-bake-field input::placeholder {
+  color: var(--studio-muted);
+  opacity: 1;
+}
 .crucible-studio-bake-actions {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -539,8 +543,9 @@ export function createBakePopover({
     { className: 'crucible-studio-bake-section', attributes: { 'aria-label': 'Mesh map bake' } },
     createElement(documentReference, 'div', { className: 'crucible-studio-bake-section-title', textContent: 'Mesh maps' }),
     createElement(documentReference, 'div', { className: 'crucible-studio-bake-fields', dataset: { columns: '2' } }, resolutionField, raysField.field),
-    createElement(documentReference, 'div', { className: 'crucible-studio-bake-fields', dataset: { columns: '2', bakeKinds: 'normal' } }, rayDistanceField.field, edgePaddingField.field),
-    createElement(documentReference, 'div', { className: 'crucible-studio-bake-actions' }, ...meshButtons),
+    createElement(documentReference, 'div', { className: 'crucible-studio-bake-actions' }, ...meshButtons.filter(button => button.dataset.bakeKind !== 'normal')),
+    createElement(documentReference, 'div', { className: 'crucible-studio-bake-fields', dataset: { columns: '2' } }, rayDistanceField.field, edgePaddingField.field),
+    createElement(documentReference, 'div', { className: 'crucible-studio-bake-actions' }, ...meshButtons.filter(button => button.dataset.bakeKind === 'normal')),
   );
 
   const progressStage = createElement(documentReference, 'span', { className: 'crucible-studio-bake-stage' });
