@@ -4,7 +4,7 @@ A pack is a folder of material sets, recipes, looks, HDRIs and GLB models with a
 
 This is the `crates` recipe of the `packs/example-starter` pack, after an agent read it with `scene_asset_catalog` and passed it to `scene_create`:
 
-![Two rusty metal crates on a plaster floor, built from the crates recipe of the example-starter pack](/docs-media/packs-example-starter.webp)
+![Two rusty metal crates on a plaster floor, built from the crates recipe of the example-starter pack](https://crucible.codepawl.com/docs-media/packs-example-starter.webp)
 
 ## Make a pack
 

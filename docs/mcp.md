@@ -2,7 +2,7 @@
 
 An agent that connects to `crucible-mcp` builds a 3D scene through tools and sees every result as a picture. This is what it sees after it builds a table and asks for part names:
 
-![A scene_look picture of a table with its part names printed on it](/docs-media/agent-scene-look-labels.webp)
+![A scene_look picture of a table with its part names printed on it](https://crucible.codepawl.com/docs-media/agent-scene-look-labels.webp)
 
 Start the server with one command:
 
@@ -14,7 +14,7 @@ Your MCP client needs Node.js 20.19 or later and an installed Chrome or Chromium
 
 ## How a session works
 
-![An agent edits with a tool, Crucible returns a picture, the person marks it or approves it, and the agent edits again](/docs-media/mcp-session-flow.svg)
+![An agent edits with a tool, Crucible returns a picture, the person marks it or approves it, and the agent edits again](https://crucible.codepawl.com/docs-media/mcp-session-flow.svg)
 
 Tool results hold JSON text and structured metadata. The image bytes appear only in the image content block. Several scenes can be open at once.
 
