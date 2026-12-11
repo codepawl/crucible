@@ -56,6 +56,7 @@ import { notifyStudioChange, notifyStudioDisposed, registeredStudioKeyHandlers, 
 import { createShapeAndSizeSettings } from './studio-size-fields.js';
 import { MIXED_PROPERTY_LABEL, MIXED_SELECT_VALUE, summarizeNodeSelection, syncObjectAndMaterialPanels } from './studio-multi-edit.js';
 import { createTimelinePanel } from './studio-timeline-panel.js';
+import { createTimelineDock } from './studio-timeline-dock.js';
 import { cameraFocalLengthMillimetres, choiceDisplayLabel } from './studio-properties.js';
 import { AXIS_COLORS, createGridPartsKeeper, createViewWidget, describeBounds, describeCamera, describeGridStep, floorForViewport, studioDrawsFloor, viewportClipPlanes, viewportFloorPart, viewportGridLayout } from './studio-viewport-aids.js';
 import { formatLengthInputValue, lengthFromUnit, parseLengthInput, sceneLengthUnit } from './studio-units.js';
@@ -2785,7 +2786,6 @@ export function createStudio(container, {
   const playButton = createIconButton(documentReference, 'play', playTooltip(false), { attributes: { 'aria-pressed': 'false' } });
   const keyframeButton = createKeyedIconButton('keyframe', () => `Add a keyframe here (${lastKeyLabel(keymap, 'animate.keyframe')})`);
   const autoKeyButton = createIconButton(documentReference, 'autoKey', 'Auto-key', { attributes: { 'aria-pressed': controller.autoKey ? 'true' : 'false' } });
-  const timeOutput = createElement(documentReference, 'output', { textContent: '0.00 s' });
   const scrubInput = createElement(documentReference, 'input', { type: 'range', min: '0', max: '4', step: '0.02', value: '0', attributes: { 'aria-label': 'Timeline scrub' } });
   const keysElement = createElement(documentReference, 'div', { className: 'crucible-studio-keys' });
   const trackElement = createElement(documentReference, 'div', { className: 'crucible-studio-track' }, scrubInput, keysElement);
@@ -2830,17 +2830,11 @@ export function createStudio(container, {
     propertyRows: { translation: positionRow, rotation: rotationRow, scale: scaleRow, material: { container: colorField } },
   });
 
-  const bottomElement = createElement(
-    documentReference,
-    'footer',
-    { className: 'crucible-studio-bottombar crucible-studio-island', attributes: { 'aria-label': 'Timeline' } },
-    timelinePanel.controlsElement,
-    timelinePanel.drawerElement,
-    timelinePanel.rowsElement,
-    timelinePanel.editorElement,
-    createElement(documentReference, 'div', { className: 'crucible-studio-scrub' }, playButton, keyframeButton, autoKeyButton, trackElement, timeOutput),
-    quickBookmarksRow,
-  );
+  const timelineDock = createTimelineDock({
+    documentReference, createElement, createIcon, createIconButton: (iconName, label, properties) => createIconButton(documentReference, iconName, label, properties),
+    controller, announce, root, storage: preferenceStorage, panel: timelinePanel, playButton, keyframeButton, autoKeyButton, trackElement, quickBookmarksRow,
+  });
+  const bottomElement = timelineDock.element;
 
   // Native Dialogs (Modern Web Guidance: native <dialog>, aria-labelledby, form method="dialog", returnValue reset)
   const dialogHeading = createElement(documentReference, 'h2', { id: 'crucible-studio-json-title', textContent: 'Recipe JSON' });
@@ -4639,9 +4633,8 @@ export function createStudio(container, {
     playButton.setAttribute('aria-disabled', animated ? 'false' : 'true');
     playButton.setAttribute('aria-pressed', playing ? 'true' : 'false');
     setButtonIcon(playButton, playing ? 'pause' : 'play', playTooltip(playing));
-    timeOutput.textContent = `${controller.motionTime.toFixed(1)} / ${duration.toFixed(1)} s`;
     autoKeyButton.setAttribute('aria-pressed', controller.autoKey ? 'true' : 'false');
-    timelinePanel.sync(Math.max(0.1, duration));
+    timelineDock.sync(Math.max(0.1, duration));
     syncPropertyPanels();
     syncHintBar();
     syncFileBanner();
@@ -5780,6 +5773,10 @@ export function createStudio(container, {
     },
     'animate.keyframe': () => keyframeButton.click(),
     'animate.play': preventDefaultThen(() => playButton.click()),
+    'animate.stepBack': preventDefaultThen(() => timelineDock.stepFrame(-1)),
+    'animate.stepForward': preventDefaultThen(() => timelineDock.stepFrame(1)),
+    'animate.toStart': preventDefaultThen(() => timelineDock.jumpToStart()),
+    'animate.toEnd': preventDefaultThen(() => timelineDock.jumpToEnd()),
     'file.open': preventDefaultThen(performOpenFile),
     'file.save': preventDefaultThen(() => performSaveFile({ forceAs: false })),
     'file.saveAs': preventDefaultThen(() => performSaveFile({ forceAs: true })),
@@ -6197,7 +6194,7 @@ export function createStudio(container, {
       clearTimeout(statusExitTimer);
       clearTimeout(awaitedProgramTimer);
       agentPresence.dispose();
-      [agentPanel, measureTool, penTool].forEach(panel => panel?.dispose());
+      [agentPanel, measureTool, penTool, timelineDock].forEach(panel => panel?.dispose());
       stopWatchingDockCards();
       tooltip.dispose();
       settings.dispose();

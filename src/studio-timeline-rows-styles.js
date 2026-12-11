@@ -4,13 +4,10 @@ import { SCRUB_THUMB_WIDTH } from './studio-timeline-keys.js';
 import { registerStudioStyle } from './studio-registry.js';
 
 const STUDIO_TIMELINE_ROWS_CSS = `
-/* The rows sit above the scrub row, so the bar wraps: controls, drawer, rows and editor take a full line, the scrub row and bookmarks share the last. */
-.crucible-studio-bottombar { flex-wrap: wrap; }
 .crucible-studio-timeline-controls,
 .crucible-studio-motion-drawer,
 .crucible-studio-keyrows,
 .crucible-studio-keyeditor {
-  flex: 0 0 100%;
   min-inline-size: 0;
 }
 .crucible-studio-timeline-controls[hidden],
@@ -63,31 +60,6 @@ const STUDIO_TIMELINE_ROWS_CSS = `
   background: var(--studio-surface);
   max-block-size: min(176px, calc(100dvh - 380px));
   overflow-y: auto;
-}
-.crucible-studio[data-workspace="animate"]:has(.crucible-studio-motion-drawer:not([hidden])) .crucible-studio-bottombar {
-  transform: none;
-  inset-inline-start: max(244px, calc((100% - var(--studio-side-width, 284px) - 24px - 620px) / 2));
-  inline-size: min(620px, calc(100% - var(--studio-side-width, 284px) - 280px));
-  max-block-size: min(260px, calc(100dvh - 200px));
-  overflow-y: auto;
-}
-.crucible-studio[data-workspace="animate"][data-floating="false"]:not([data-compact="true"]):has(.crucible-studio-motion-drawer:not([hidden])) .crucible-studio-bottombar {
-  transform: none;
-  inset-inline-start: auto;
-  inset-inline-end: calc(var(--studio-edge, 12px) + var(--studio-dock-side, 0px));
-  inline-size: min(620px, calc(100% - var(--studio-viewport-start, 8px) - var(--studio-dock-side, 0px) - 208px));
-  max-block-size: min(260px, calc(100dvh - 200px));
-  overflow-y: auto;
-}
-.crucible-studio[data-workspace="animate"]:has(.crucible-studio-motion-drawer:not([hidden])) .crucible-studio-readout {
-  inset-block-end: var(--studio-edge);
-  inset-inline-start: var(--studio-edge);
-}
-@media (max-width: 1000px) {
-  .crucible-studio[data-workspace="animate"]:has(.crucible-studio-motion-drawer:not([hidden])) .crucible-studio-readout {
-    inset-block-end: calc(var(--studio-edge, 12px) + 280px);
-    inset-inline-start: calc(var(--studio-edge, 12px) * 2 + 52px);
-  }
 }
 .crucible-studio .crucible-studio-motion-add > button,
 .crucible-studio .crucible-studio-motion-item > button {
@@ -160,20 +132,23 @@ const STUDIO_TIMELINE_ROWS_CSS = `
   display: flex;
   flex-direction: column;
   gap: 0;
-  max-block-size: 120px;
-  overflow-y: auto;
 }
-/* The title column is as wide as the buttons of the scrub row, so a lane lies over the scrub track and keys line up. */
+/* The name column and the lane are as wide as the ruler's, so a key at a time lies under that time's tick. */
 .crucible-studio-keyrow {
   display: grid;
-  grid-template-columns: var(--studio-scrub-lead, 114px) minmax(0, 1fr) var(--studio-scrub-tail, 94px);
+  grid-template-columns: var(--studio-timeline-name-width, 220px) var(--studio-timeline-canvas-width, 1fr);
   align-items: center;
   min-block-size: 28px;
 }
 .crucible-studio-keyrow-title {
-  padding-inline-start: var(--studio-space-8);
-  font-size: 11.5px;
-  color: var(--studio-muted);
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 7;
+  padding-inline: var(--studio-space-12);
+  background: var(--studio-panel);
+  font-size: 12px;
+  line-height: 28px;
+  color: var(--studio-text);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -190,16 +165,8 @@ const STUDIO_TIMELINE_ROWS_CSS = `
   block-size: 1px;
   background: color-mix(in srgb, var(--studio-text) 14%, transparent);
 }
-.crucible-studio-keyplayhead {
-  position: absolute;
-  inset-block: 4px;
-  inline-size: 2px;
-  margin-inline-start: -1px;
-  border-radius: 1px;
-  background: var(--studio-accent);
-  opacity: 0.7;
-  pointer-events: none;
-}
+/* The dock draws one playhead through the ruler and every lane. */
+.crucible-studio-keyplayhead { display: none; }
 .crucible-studio .crucible-studio-lane-key {
   position: absolute;
   inset-block-start: 50%;

@@ -256,12 +256,7 @@ export function createTimelinePanel({
     value: String(DEFAULT_SCENE_OUTPUT.fps),
     attributes: { 'aria-label': 'Frames per second' },
   });
-  const loopButton = createElement(documentReference, 'button', {
-    type: 'button',
-    className: 'crucible-studio-timeline-toggle',
-    textContent: 'Loop',
-    attributes: { 'aria-label': 'Loop playback', 'aria-pressed': 'true' },
-  });
+  const loopButton = createIconButton('loop', 'Loop playback', { attributes: { 'aria-pressed': 'true' } });
   const interpolationSelect = createElement(
     documentReference,
     'select',
@@ -305,7 +300,6 @@ export function createTimelinePanel({
       createElement(documentReference, 'span', { className: 'crucible-studio-timeline-label', textContent: 'FPS' }),
       fpsInput,
     ),
-    loopButton,
     createElement(documentReference, 'label', { className: 'crucible-studio-timeline-group' },
       createElement(documentReference, 'span', { className: 'crucible-studio-timeline-label', textContent: 'Interp' }),
       interpolationSelect,
@@ -654,6 +648,7 @@ export function createTimelinePanel({
     fpsInput.value = String(recipe.output?.fps ?? DEFAULT_SCENE_OUTPUT.fps);
     loopButton.setAttribute('aria-pressed', effectiveLoop ? 'true' : 'false');
     scopeButton.setAttribute('aria-pressed', rows.getScope() === 'all' ? 'true' : 'false');
+    scopeButton.textContent = rows.getScope() === 'all' ? 'All animated' : 'Selected';
     const target = activeTrackTarget(recipe);
     const activeTrack = target
       ? (recipe.motion?.tracks ?? []).find(candidate => candidate.kind === target.kind && (candidate.id ?? null) === target.id && candidate.property === target.property)
@@ -677,6 +672,7 @@ export function createTimelinePanel({
 
   return {
     controlsElement,
+    loopButton,
     drawerElement,
     rowsElement: rows.rowsElement,
     editorElement: rows.editorElement,

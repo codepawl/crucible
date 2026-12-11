@@ -136,6 +136,7 @@ function mountStandaloneTimeline(testContext, recipeOptions = {}) {
     'div',
     {},
     panel.controlsElement,
+    panel.loopButton,
     panel.drawerElement,
     panel.rowsElement,
     panel.editorElement,
