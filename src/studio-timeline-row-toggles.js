@@ -23,6 +23,11 @@ export function createTimelineLocks() {
     isGroupLocked: target => locked.has(groupLockKey(target)),
     isChannelLockedByGroup: target => locked.has(groupLockKey(target)),
     isLocked: target => locked.has(groupLockKey(target)) || locked.has(channelLockKey(target)),
+    /** True when the part or any one of its channels is locked: an action that touches every channel of the part must wait. */
+    isPartLocked: target => {
+      const partKey = groupLockKey(target);
+      return [...locked].some(key => key === partKey || key.startsWith(`${partKey}:`));
+    },
     toggleGroup(target) {
       const key = groupLockKey(target);
       return locked.delete(key) ? false : Boolean(locked.add(key));
@@ -39,6 +44,17 @@ export function createTimelineLocks() {
 /** The sentence the status line shows when a locked row refuses an edit. */
 export function lockedRowMessage(name, action) {
   return `${name} is locked, so its keys cannot be ${action}. Unlock it with the lock button on its row.`;
+}
+
+/** Add key writes every channel of the selected part, so a lock on the part or on one channel refuses it with the lock message. */
+export function addKeyUnlessLocked(controller, announce) {
+  const nodeId = controller.selectedNodeId;
+  if (nodeId && timelineLocksFor(controller).isPartLocked({ kind: 'node', id: nodeId })) {
+    announce(lockedRowMessage(nodeId, 'added'));
+    return;
+  }
+  controller.insertNodeKeyframe();
+  announce(`Keyframed at ${controller.motionTime.toFixed(2)} s`);
 }
 
 /**

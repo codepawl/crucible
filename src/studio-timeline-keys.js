@@ -1,5 +1,6 @@
 // The key markers of the timeline bar sit over the scrub track, so they must land where the range thumb lands.
 import { studioIconPath } from './studio-icons.js';
+import { lockedRowMessage, timelineLocksFor } from './studio-timeline-row-toggles.js';
 
 /** Width in pixels of the scrub thumb. The stylesheet draws the thumb at this size, so a marker can be placed under it. */
 export const SCRUB_THUMB_WIDTH = 16;
@@ -93,6 +94,16 @@ export function createKeyMarkers({ documentReference, controller, keysElement, t
   let dragState = null;
   let suppressClick = false;
   let shownDuration = 4;
+  const locks = timelineLocksFor(controller);
+
+  // A scrub-bar diamond stands for every channel of the part at that time, so a lock on the part or on any one channel holds it.
+  function refuseIfLocked(nodeId, action) {
+    if (!locks.isPartLocked({ kind: 'node', id: nodeId })) {
+      return false;
+    }
+    announce(lockedRowMessage(nodeId, action));
+    return true;
+  }
 
   function selectKey(time) {
     selectedKeyTime = time;
@@ -101,6 +112,9 @@ export function createKeyMarkers({ documentReference, controller, keysElement, t
   }
 
   function moveKey(nodeId, fromTime, toTime) {
+    if (refuseIfLocked(nodeId, 'moved')) {
+      return;
+    }
     const previousSelection = selectedKeyTime;
     selectedKeyTime = toTime;
     try {
@@ -120,6 +134,9 @@ export function createKeyMarkers({ documentReference, controller, keysElement, t
   }
 
   function deleteKey(nodeId, time) {
+    if (refuseIfLocked(nodeId, 'deleted')) {
+      return;
+    }
     try {
       controller.deleteNodeKeyframe(nodeId, time);
       selectedKeyTime = null;
@@ -207,6 +224,9 @@ export function createKeyMarkers({ documentReference, controller, keysElement, t
     marker.addEventListener('keydown', event => handleKeydown(event, nodeId, time, duration));
     marker.addEventListener('pointerdown', event => {
       if (event.button !== 0) {
+        return;
+      }
+      if (refuseIfLocked(nodeId, 'moved')) {
         return;
       }
       dragState = { marker, nodeId, time, duration, startX: event.clientX, moved: false, previewTime: time };
