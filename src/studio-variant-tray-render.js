@@ -58,6 +58,9 @@ export async function renderVariantPicture(recipe, size, camera, look = { shadin
     return canvas.toDataURL('image/webp', 0.85);
   } finally {
     renderer.dispose?.();
+    // dispose() frees the renderer's buffers and programs but leaves the canvas's WebGL context alive until it is collected; a page that
+    // draws many variants would hit the browser's context limit, so the context is released here (src/renderer.js is not touched).
+    renderer.context?.getExtension?.('WEBGL_lose_context')?.loseContext();
     canvas.remove();
   }
 }
