@@ -137,7 +137,7 @@ export function createGroomBrush({ controller, announce = () => {}, getRenderer 
       return;
     }
     drag.swapped ??= live;
-    const replacement = { ...drag.swapped, geometry: grown.geometry };
+    const replacement = Object.create(drag.swapped, { geometry: { value: grown.geometry, enumerable: true } });
     renderer.replaceParts(partsWith(renderer, drag.shownPart ?? drag.swapped, replacement));
     drag.shownPart = replacement;
   }
