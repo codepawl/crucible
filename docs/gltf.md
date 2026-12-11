@@ -208,7 +208,7 @@ A file with a skin or animation but no mesh loads with `parts: []`. `nodes` mark
 
 Maps may read `TEXCOORD_0` or `TEXCOORD_1`. A map on `TEXCOORD_1` needs `geometry.lightUvs` on every part that uses it, or the path tracer refuses the scene and names the part.
 
-- All maps on `TEXCOORD_1`, with a base color map, layer map or transform: the primitives take it as `TEXCOORD_0`, with a warning.
+- All maps on `TEXCOORD_1` with a base color map, layer map or transform: the primitives take it as `TEXCOORD_0`. A warning names the material.
 - The same material with maps on `TEXCOORD_0` too: only the `TEXCOORD_1` map with a transform is dropped, with a warning.
 - A light bake skips a part whose maps read `TEXCOORD_1` and lists it in `report.skipped`.
 - A texture on a primitive without its UV set is dropped with a warning. The mesh still loads.
