@@ -1,0 +1,85 @@
+// The Plan backdrop section of Look > World: choose a picture of a floor plan, say how wide it is, and trace over it.
+import { createPlanBackdrop, decodePlanImageFile, PLAN_BACKDROP_MAXIMUM_WIDTH, PLAN_BACKDROP_MINIMUM_WIDTH } from './studio-plan-backdrop.js';
+import { createPropertyLine, createSwitchLine } from './studio-property-panel.js';
+import { createCollapsibleSection } from './studio-world-extras-ui.js';
+
+const WIDTH_DECIMALS = 2;
+
+/**
+ * Mounts the section into `container` and returns the backdrop with `sync`. `requestFrame` redraws the viewport. A picked
+ * file is read in the page, never fetched, so the backdrop stays on this machine and out of the scene.
+ */
+export function mountPlanBackdropPanel({ documentReference, createElement, createIcon, container, requestFrame, announce, announceError, decodeImage = decodePlanImageFile }) {
+  const backdrop = createPlanBackdrop({ decodeImage, onChange: () => { sync(); requestFrame?.(); } });
+  const section = createCollapsibleSection({ documentReference, createElement, createIcon, id: 'plan-backdrop', title: 'Plan backdrop', iconName: 'grid' });
+
+  const fileInput = createElement(documentReference, 'input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', hidden: true, dataset: { planBackdropFile: 'true' } });
+  const chooseButton = createElement(documentReference, 'button', { type: 'button', className: 'crucible-studio-inline-button', textContent: 'Choose image', dataset: { planBackdropChoose: 'true' } });
+  const nameInput = createElement(documentReference, 'input', { type: 'text', className: 'crucible-studio-input', readOnly: true, attributes: { 'aria-label': 'Plan image file' }, dataset: { planBackdropName: 'true' } });
+  const widthInput = createElement(documentReference, 'input', {
+    type: 'number',
+    className: 'crucible-studio-input',
+    min: String(PLAN_BACKDROP_MINIMUM_WIDTH),
+    max: String(PLAN_BACKDROP_MAXIMUM_WIDTH),
+    step: '0.1',
+    attributes: { 'aria-label': 'Plan width in metres' },
+    dataset: { planBackdropWidth: 'true' },
+  });
+  const opacityInput = createElement(documentReference, 'input', { type: 'number', className: 'crucible-studio-input', min: '0', max: '1', step: '0.05', attributes: { 'aria-label': 'Plan opacity' }, dataset: { planBackdropOpacity: 'true' } });
+  const shownSwitch = createSwitchLine(documentReference, createElement, 'Show');
+  const rotateButton = createElement(documentReference, 'button', { type: 'button', className: 'crucible-studio-inline-button', textContent: 'Rotate 90', dataset: { planBackdropRotate: 'true' } });
+  const removeButton = createElement(documentReference, 'button', { type: 'button', className: 'crucible-studio-inline-button', textContent: 'Remove', dataset: { planBackdropRemove: 'true' } });
+  const note = createElement(documentReference, 'div', { className: 'crucible-studio-empty-note', textContent: 'Lies flat on the ground for tracing. It is only for this window: it is not saved, exported or rendered.' });
+
+  section.body.append(
+    fileInput,
+    createPropertyLine(documentReference, createElement, 'Image', nameInput),
+    createPropertyLine(documentReference, createElement, 'Width (m)', widthInput),
+    createPropertyLine(documentReference, createElement, 'Opacity', opacityInput),
+    shownSwitch.line,
+    createElement(documentReference, 'div', { className: 'crucible-studio-pbr-actions' }, chooseButton, rotateButton, removeButton),
+    note,
+  );
+  container?.append(section.group);
+
+  function sync() {
+    const hasImage = backdrop.hasImage;
+    nameInput.value = hasImage ? backdrop.name || 'Picture' : 'No image';
+    widthInput.value = backdrop.widthMetres.toFixed(WIDTH_DECIMALS);
+    opacityInput.value = backdrop.opacity.toFixed(2);
+    shownSwitch.button.setAttribute('aria-checked', backdrop.shown ? 'true' : 'false');
+    for (const control of [widthInput, opacityInput, shownSwitch.button, rotateButton, removeButton]) {
+      control.disabled = !hasImage;
+    }
+  }
+
+  async function pick(file) {
+    try {
+      await backdrop.setFile(file);
+      announce?.(`Plan backdrop set: ${backdrop.widthMetres} m wide`, undefined, 'success', { quiet: true });
+    } catch (error) {
+      announceError?.(error?.message || 'Could not read this plan image.');
+    }
+  }
+
+  chooseButton.addEventListener('click', () => fileInput.click());
+  fileInput.addEventListener('change', () => {
+    const file = fileInput.files?.[0];
+    fileInput.value = '';
+    if (file) void pick(file);
+  });
+  widthInput.addEventListener('change', () => {
+    try {
+      backdrop.setWidth(widthInput.value);
+    } catch (error) {
+      announceError?.(error.message);
+      sync();
+    }
+  });
+  opacityInput.addEventListener('change', () => backdrop.setOpacity(opacityInput.value));
+  shownSwitch.button.addEventListener('click', () => backdrop.setShown(!backdrop.shown));
+  rotateButton.addEventListener('click', () => backdrop.rotate());
+  removeButton.addEventListener('click', () => backdrop.clear());
+  sync();
+  return Object.freeze({ backdrop, section, sync, pick });
+}

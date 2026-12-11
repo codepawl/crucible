@@ -20,6 +20,7 @@ import {
 import './studio-sim-rig-panel.js';
 import { STUDIO_GENERATOR_GROUPS, buildGeneratorAddOperations } from './studio-templates.js';
 import { mountWorldExtrasPanel } from './studio-world-extras-ui.js';
+import { mountPlanBackdropPanel } from './studio-plan-backdrop-ui.js';
 
 export const STUDIO_IMPORT_ACCEPT = '.glb,.obj,.stl,.hdr,.cube,.ply,.spz,.bvh,.png,.jpg,.jpeg,.webp';
 export { STUDIO_GENERATOR_GROUPS, buildGeneratorAddOperations };
@@ -500,6 +501,7 @@ export function mountStudioCoreExtras({
   selectedNodeIds,
   selectedLightKey,
   activeMaterialIds,
+  requestFrame,
   announce,
   announceError,
 }) {
@@ -537,6 +539,7 @@ export function mountStudioCoreExtras({
     announce,
     announceError,
   });
+  const planBackdrop = mountPlanBackdropPanel({ documentReference, createElement, createIcon, container: lookPanelBody, requestFrame, announce, announceError }).backdrop;
   const materialExtras = mountMaterialExtrasPanel({
     documentReference,
     createElement,
@@ -553,6 +556,7 @@ export function mountStudioCoreExtras({
     objectExtras,
     worldExtras,
     materialExtras,
+    planBackdrop,
     sync() {
       collections.sync();
       objectExtras.sync();
