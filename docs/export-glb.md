@@ -130,10 +130,11 @@ A track `{ target: 'Face', property: 'weights', keyframes: [{ time, value: [w0, 
 | Item | Value |
 | --- | --- |
 | File | `<jobs>/exports/<uuid>.glb`, or `.obj`, `.stl`, `.ply` or `.3mf` with a mesh `format`. The call takes no path. |
+| `fileName` | A stable name for a round trip, such as `hero` or `hero.glb`: the file is `<jobs>/exports/hero.glb`, the same name overwrites it, and the result adds `overwrote: true` or `false`. Letters, digits, `-`, `_` and `.`, at most 64 characters with the extension. No separator, `..`, leading or trailing dot, or Windows device name such as `con`. The extension is always lower case. A name that differs from an earlier export only in letter case is refused. |
 | GLB result | `path`, `bytes`, `sha256`, `parts`, `clips` and `omitted`. |
 | Mesh result | No `clips`. `omitted` lists only hidden and rest-shape parts. |
 | `omitted` | Each authored thing the file does not carry, such as `"motion tracks (2: camera 1, material 1)"`. `scene_capabilities` topic `export` says what the GLB writes and drops. |
-| Kept files | The newest eight stay, across all formats, counting files an earlier server run left. |
+| Kept files | The newest eight stay, across all formats, counting files an earlier server run left or a person placed there by hand. The oldest goes first. |
 | Size limits | The GLB is at most 32 MiB. `maxTextureSize` goes up to 4096. |
 
 Without `clip` it writes the current pose:

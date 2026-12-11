@@ -297,7 +297,7 @@ Known gaps, checked by `npm run check:tool-schemas`:
 | `scene_restore` | `sessionId`, `expectedRevision`, and a `checkpointId`, a `revision` or a `branch` | Updated revision and render status |
 | `scene_release_checkpoint` | `sessionId`, `checkpointId` | Release confirmation |
 | `scene_export_recipe` | `sessionId` | Canonical recipe and revision |
-| `scene_export_glb` | `sessionId`, optional `clip` (index or name), `motionTime`, `maxTextureSize`, `format` (`glb`, `obj`, `stl`, `ply`, `3mf`) {since 0.28.0}, `unit`, `up`, `nodes` {since 0.28.0} | A GLB file under `<jobs>/exports/` with a server-chosen name: path, bytes, SHA-256. See [GLB export](export-glb.md) |
+| `scene_export_glb` | `sessionId`, optional `clip` (index or name), `motionTime`, `maxTextureSize`, `format` (`glb`, `obj`, `stl`, `ply`, `3mf`) {since 0.28.0}, `unit`, `up`, `nodes` {since 0.28.0}, `fileName` {since 0.28.0} | A GLB file under `<jobs>/exports/` with a server-chosen name, or `fileName`: path, bytes, SHA-256. See [GLB export](export-glb.md) |
 | `scene_export_web` | `sessionId`, optional `title`, `review` | A static web build folder under `<jobs>/exports/`: path of `index.html`, file count, bytes. Needs a `game` set with `set-game`, unless `review` is true. See [Game](game.md) and [Review link](#review-link) |
 | `scene_dispose` | `sessionId` | Disposal confirmation |
 | `scene_render_submit` | `sessionId`, `expectedRevision`, `settings` | Snapshot job ID and queued record |
@@ -766,7 +766,7 @@ A test harness that starts the server can raise the deadline with `CRUCIBLE_TEST
 | Motion | Release `0.8.0` supports [imported source-node tracks](agent-character-motion.md) through the bounded motion recipe. Facial morph track authoring and rig creation remain unsupported |
 | Execution | The tools expose no arbitrary JavaScript execution, remote URLs or arbitrary caller-selected file paths. MCP accepts no host code at all |
 | Jobs | Render jobs use a configured private store and fixed output filenames, see [render jobs](agent-render-jobs.md) for the snapshot workflow and storage limits |
-| GLB export | `scene_export_glb` writes only to `exports/` inside that store, under a UUID name the server picks, with mode 0600. It keeps the newest eight files and caps each at 32 MiB |
+| GLB export | `scene_export_glb` writes only to `exports/` inside that store, under a UUID name the server picks, or a bare `fileName` {since 0.28.0} of letters, digits, `-`, `_` and `.` (at most 64 characters, no separator, `..` or leading dot), with mode 0600. It keeps the newest eight files and caps each at 32 MiB |
 | Textures | Embedded texture decoding uses private browser blob URLs. Remote asset requests remain blocked |
 | Scope | The transport supplies a visual feedback loop, but visual quality still depends on the authored scene and image assessment. MCP support does not establish feature parity with other 3D programs |
 

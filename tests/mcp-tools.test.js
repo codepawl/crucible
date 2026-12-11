@@ -187,7 +187,7 @@ test('GLB export takes no path or code and rejects unknown or unbounded fields b
   await client.callTool({ name: 'scene_create', arguments: { recipe: recipe() } });
   const { tools } = await client.listTools();
   const tool = tools.find(tool => tool.name === 'scene_export_glb');
-  assert.deepEqual(Object.keys(tool.inputSchema.properties).sort(), ['clip', 'format', 'maxTextureSize', 'motionTime', 'nodes', 'sessionId', 'unit', 'up']);
+  assert.deepEqual(Object.keys(tool.inputSchema.properties).sort(), ['clip', 'fileName', 'format', 'maxTextureSize', 'motionTime', 'nodes', 'sessionId', 'unit', 'up']);
   assert.equal(tool.inputSchema.properties.nodes.maxItems, 256);
   assert.equal(tool.inputSchema.properties.maxTextureSize.maximum, 4096);
   const result = await client.callTool({ name: 'scene_export_glb', arguments: { sessionId, clip: 0, maxTextureSize: 512 } });

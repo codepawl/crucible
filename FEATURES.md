@@ -426,7 +426,7 @@ An id is the name in the `###` heading of its block, not a file name: `drive.mjs
 - Drive: none: needs an MCP client (`npm run mcp`)
 
 ### `scene_export_glb`
-- Name: Write the active scene as a GLB file in the configured jobs folder, under a server-chosen name (the result has the path, byte count and SHA-256)
+- Name: Write the active scene as a GLB file in the configured jobs folder, under a server-chosen name, or fileName (the result has the path, byte count and SHA-256)
 - Surface: MCP
 - Reach: MCP tool `scene_export_glb`
 - Source: `scripts/mcp-server.mjs:1003`
