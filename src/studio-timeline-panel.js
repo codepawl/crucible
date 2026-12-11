@@ -487,7 +487,11 @@ export function createTimelinePanel({
       return;
     }
     run(() => {
-      const percent = Number(inBetweenPercentInput.value);
+      const percentText = inBetweenPercentInput.value.trim();
+      const percent = Number(percentText);
+      if (percentText === '' || !Number.isFinite(percent)) {
+        throw new RangeError('Type a percent from 0 to 100 for the in-between key.');
+      }
       controller.insertNodeInBetweenKey(nodeId, controller.motionTime, percent / 100);
       announce(`Added an in-between key at ${controller.motionTime.toFixed(2)} s, ${percent} % of the way`);
     });

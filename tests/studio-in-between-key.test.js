@@ -131,3 +131,22 @@ test('the timeline strip adds the in-between key at the playhead with its percen
   dispatch(byLabel(root, 'Add an in-between key at the playhead'), 'click');
   assert.deepEqual(keysOf(studio.controller, 'translation')[1].value, [1, 2, 0]);
 });
+
+test('an empty percent field adds no key', async testContext => {
+  const { createStudio } = await import('../src/studio.js');
+  const { byLabel, createFakeRenderer, dispatch, installStudioDom } = await import('./support/studio-dom.mjs');
+  const dom = installStudioDom();
+  dom.container.clientWidth = 0;
+  const studio = createStudio(dom.container, { recipe: recipeWithTracks([translationTrack()]), renderer: createFakeRenderer() });
+  testContext.after(() => {
+    studio.dispose();
+    dom.uninstall();
+  });
+  const root = dom.container.firstElementChild;
+  studio.controller.selectNode('hero');
+  studio.controller.setMotionTime(1);
+  const keyCountBefore = keysOf(studio.controller, 'translation').length;
+  byLabel(root, 'In-between key percent from the previous key to the next').value = '';
+  dispatch(byLabel(root, 'Add an in-between key at the playhead'), 'click');
+  assert.equal(keysOf(studio.controller, 'translation').length, keyCountBefore);
+});
