@@ -1127,10 +1127,13 @@ export function createSimRigPanel({ documentReference, controller, announce, bui
       run(() => {
         const nextMotion = baseMotion(controller.exportRecipe());
         const rotation = eulerDegreesToQuaternion([0, Number(rotYInput.value), 0]);
-        const nextTracks = [...(nextMotion.tracks ?? []).filter(track => !(track.kind === 'node' && track.id === boneNode && track.property === 'rotation')), {
+        const isBoneRotation = track => track.kind === 'node' && track.id === boneNode && track.property === 'rotation';
+        const wasMuted = (nextMotion.tracks ?? []).some(track => isBoneRotation(track) && track.muted === true);
+        const nextTracks = [...(nextMotion.tracks ?? []).filter(track => !isBoneRotation(track)), {
           kind: 'node',
           id: boneNode,
           property: 'rotation',
+          ...(wasMuted ? { muted: true } : {}),
           keyframes: [{ time: controller.motionTime, value: rotation }],
         }];
         applyMotion({ ...nextMotion, tracks: nextTracks });
