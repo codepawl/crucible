@@ -153,7 +153,7 @@ One edit can now grow, shrink or sharpen a mask and keep some faces out of the s
 
 Hidden vertices receive no stroke displacement: a vertex that sits only on hidden faces keeps the position it had when the `hide` ran (to the byte), and a vertex shared with a visible face still moves. Strokes before the `hide` still move them. Hiding lasts for that edit only and the mesh gets no hidden attribute. Studio's Hide masked works the same way, per session, so the two agree. A `hide` that would hide every face is refused, and a face set id the mesh does not have is refused with the ids it has. `select` still decides which vertices an edit may move.
 
-Mask operations change the mask of the vertices the edit selects. Vertices at the same position (a UV seam) share one mask value, the largest of their copies. The mask is stored when the edit has a mask stroke or the mesh already has a mask; `invert_mask` is a stroke, and it works through `mesh_edit` like the other strokes. `tests/agent-sculpt-reach.test.js` runs each entry through a clean agent path.
+Mask operations write the mask of the vertices the edit selects; grow and shrink also read the masks of neighbours outside the selection. Like a whole-mesh filter, a mask operation or a `hide` cannot sit in the same edit as `radial`. Vertices at the same position (a UV seam) share one mask value, the largest of their copies. The mask is stored when the edit has a mask stroke or the mesh already has a mask; `invert_mask` is a stroke, and it works through `mesh_edit` like the other strokes. `tests/agent-sculpt-reach.test.js` runs each entry through a clean agent path.
 
 ## Face sets: work on one region at a time
 
