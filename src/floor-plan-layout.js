@@ -19,7 +19,7 @@ export const FLOOR_PLAN_LIMITS = Object.freeze({
   minimumGap: 0.01,
   minimumJointDegrees: 15,
 });
-export const FLOOR_PLAN_PARTS = Object.freeze(['all', 'walls', 'floor', 'ceiling', 'doors', 'windows', 'glass']);
+export const FLOOR_PLAN_PARTS = Object.freeze(['all', 'walls', 'floor', 'ceiling', 'doors', 'windows', 'glass', 'stairs']);
 export const OPENING_KINDS = Object.freeze(['door', 'window']);
 const OPENING_DEFAULTS = Object.freeze({
   door: { width: 0.9, height: 2.1, sill: 0 },
@@ -28,7 +28,7 @@ const OPENING_DEFAULTS = Object.freeze({
 const POINT_TOLERANCE = 1e-6;
 const FULL_TURN = Math.PI * 2;
 
-function plainRecord(value, path, allowedKeys) {
+export function plainRecord(value, path, allowedKeys) {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) {
     throw invalidField(path, value, `an object with ${allowedKeys.join(', ')}`, TypeError);
   }
@@ -38,14 +38,14 @@ function plainRecord(value, path, allowedKeys) {
   return value;
 }
 
-function numberWithin(value, path, [minimum, maximum], example) {
+export function numberWithin(value, path, [minimum, maximum], example) {
   if (!Number.isFinite(value) || value < minimum || value > maximum) {
     throw invalidField(path, value, `a number from ${minimum} to ${maximum}, such as ${example}`);
   }
   return value;
 }
 
-function planPoint(value, path) {
+export function planPoint(value, path) {
   const limit = FLOOR_PLAN_LIMITS.coordinate;
   if (!Array.isArray(value) || value.length !== 2 || !value.every(component => Number.isFinite(component) && Math.abs(component) <= limit)) {
     throw invalidField(path, value, `[x, z] in metres, each from -${limit} to ${limit}, such as [0, 4]`);
@@ -53,7 +53,7 @@ function planPoint(value, path) {
   return [value[0], value[1]];
 }
 
-function listOf(value, path, maximum, example) {
+export function listOf(value, path, maximum, example) {
   if (!Array.isArray(value) || value.length > maximum) {
     throw invalidField(path, Array.isArray(value) ? `${value.length} entries` : value, `a list of at most ${maximum}, such as ${example}`);
   }
