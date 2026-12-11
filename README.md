@@ -145,7 +145,7 @@ MCP render jobs take the Cook backends `cpu`, `gpu` and `native` only. [Render e
 
 ## Quality tiers
 
-`scene_render_submit` takes `settings.quality` to pick a tier ([Render quality](docs/mcp.md#render-quality)). The tier names are working names from [issue 890](https://github.com/codepawl/crucible/issues/890).
+`scene_render_submit` takes `settings.quality` to pick a tier ([Render quality](docs/mcp-reference.md#render-quality)). The tier names are working names from [issue 890](https://github.com/codepawl/crucible/issues/890).
 
 | Tier | For | Runs on | Measured, six scenes at 960x540 |
 | --- | --- | --- | --- |

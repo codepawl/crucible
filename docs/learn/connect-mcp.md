@@ -201,4 +201,4 @@ The server is built so that an agent cannot do more than build scenes:
 - The only text that reaches a shader is a bounded fragment snippet in `postPasses`, which a strict validator checks first.
 - The process runs below normal priority, so it does not slow down your other work.
 
-Give `--jobs` and `--assets` folders that hold nothing private. The [MCP guide](/mcp.md) lists every limit.
+Give `--jobs` and `--assets` folders that hold nothing private. The [MCP reference](/mcp-reference.md) lists every limit.
