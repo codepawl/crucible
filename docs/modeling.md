@@ -241,7 +241,7 @@ through its depth. `"\n"` starts a new line 1.2 em lower. `size` is the em heigh
   The file must be a `.ttf`, or an `.otf` that holds TrueType (`glyf`) outlines, 8 MiB at most. It is read from the `cmap` (format 4 or 12),
   `head`, `hhea`, `hmtx`, `maxp`, `loca` and `glyf` tables; composite glyphs work. Fonts with CFF outlines (most `.otf` files), variable
   fonts, colour fonts, collections (`.ttc`) and web fonts (`.woff`) are refused with a message that asks for a TrueType-outline font. There is
-  no kerning from the file. The same file and text give the same bytes, and a file is parsed once per content.
+  no kerning pairs are read from the file (see `kerning` below for a hand-set adjustment). The same file and text give the same bytes, and a file is parsed once per content.
   - A character the font lacks throws a `RangeError` that names it. A glyph may have 128 outline points, the limit of any registered font.
   - The path is relative to the asset folder: absolute paths, `..`, drive letters and URLs are refused. The host loads the file first:
     `await loadFontFileFromAssetFolder(assetFolder, "fonts/MyFont.ttf")` from `scripts/load-font-file.mjs` (same folder rules as every
@@ -255,17 +255,30 @@ through its depth. `"\n"` starts a new line 1.2 em lower. `size` is the em heigh
   - `letterSpacing` (-0.5 to 2 em, default 0) is extra advance between letters, so an n-letter line grows by (n - 1) times it.
   - `wordSpacing` (-1 to 4 em, default 0) is extra advance added to every space; a space never moves the pen backwards, so a negative value closes spaces up to nothing and no further.
   - `lineSpacing` (0.25 to 4, default 1) multiplies the 1.2 em line pitch.
-  - `align` is `left`, `center`, `right` or `justify`. The anchor is x = 0: the left edge, the middle or the right edge of each
+  - `align` is `left`, `center`, `right`, `justify` or `flush`. The anchor is x = 0: the left edge, the middle or the right edge of each
     line. `justify` needs `boxWidth`: it stretches the spaces between words so every line but the last of a paragraph is exactly
-    `boxWidth` wide. A line with one word stays left, and without `boxWidth` it is the same as `left`.
+    `boxWidth` wide. `flush` does the same for the last line too. A line with one word stays left, and without `boxWidth` both are the same as `left`.
+    Neither `flush` nor `slant` works with `curve`; both are refused with a message that says so.
   - `verticalAlign` is `baseline` (default: the first baseline on y = 0), `top` (the first line's ascender on y = 0), `middle`
     (the block of lines centred on y = 0) or `bottom` (the last line's descender on y = 0).
   - `boxWidth` (0.001 to 10000) wraps each paragraph greedily at spaces. A word wider than the box stays whole on its own line.
     The mesh from `text()` carries a non-enumerable `layout` with `rows` (`text`, `x`, `width`, `baseline`, `justified`) and
     `overlongWords`. Wrapping may make at most 16 lines.
+  - `kerning` is a list of `{ index, amount }` (1 to 64 pairs). `amount` (-1 to 1 em) is extra advance between the character at `index`
+    and the next one, so every later letter on that line moves by `amount` and earlier ones stay. Index 0 is the first character of the text
+    and a line break counts as one character; an index that is not the first letter of a pair on one line, a repeated index or an amount
+    out of range throws a `RangeError` that says what to pass, such as `kerning: [{ index: 1, amount: -0.05 }]`. The bundled font carries no
+    kerning pair table (only advance widths), so there is no automatic kerning: the pairs are yours to set.
+    A kern at the end of a wrapped line still counts in that line's width.
+  - `slant` (-1 to 1, default 0) shears every letter along x by `slant` times its height above its own baseline, so a point at height `h`
+    moves `slant * h` in x (0.2 is a light italic). Heights, depths, vertex counts and line positions do not change, and side walls keep
+    their normals square to the sheared surface. It works with any font and with `bevel`. There is no bold: no planar outline offset
+    helper for glyph rings exists, so emboldening is not built.
   - A letter with its combining marks is never split by spacing or wrapping, and widths are advance widths (the pen travel).
-  - Today these options are reached through the library (`text()` from `src/text-geometry.js`); the agent scene schema still lists
-    only `size`, `depth`, `font`, `align` and `curveSegments` for a text geometry.
+  - Reach: these options are library only (`text()` from `src/text-geometry.js`). The agent scene schema for a text geometry is strict and
+    lists only `text`, `size`, `depth`, `font`, `align` and `curveSegments`, so an agent cannot pass `kerning`, `slant`, `boxWidth` or any
+    spacing option over MCP today, and `scene_capabilities` does not list them. `align: "flush"` is accepted as a value but does nothing
+    without `boxWidth`.
 - `bevel` softens the front and back rims so a title catches light. It is a depth, or `{ depth, segments }` with `segments` from 1 to 8
   (default 3). The outline of the letter keeps its size: the bounding box is the one without a bevel and the front and back faces sit
   one `depth` inside the outline, so the volume is slightly smaller. Holes (o, a, e, 8) are bevelled too and the mesh stays closed and

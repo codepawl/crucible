@@ -1,0 +1,1 @@
+- scene:agent-scene+lazy: the on-demand text module gains the kerning, flush and slant code (about 0.7 KB gzip); the core scene bundle does not grow.
