@@ -79,7 +79,7 @@ export function createGroomBrush({ controller, announce = () => {}, getRenderer 
     const ray = controller.screenRay?.(pixelX, pixelY);
     const hair = partNamed(controller, nodeId);
     if (!ray || !hair?.geometry?.positions) return null;
-    return pickGroomCentre({ ray, hair, scalp: partNamed(controller, system.surface), radius: state.radius });
+    return pickGroomCentre({ ray, hair, scalp: partNamed(controller, system.surface), radius: state.radius, onSurface: state.kind === 'add' });
   }
 
   function pointAt(pixelX, pixelY) {
@@ -113,7 +113,7 @@ export function createGroomBrush({ controller, announce = () => {}, getRenderer 
 
   function draftStrokes() {
     const matrix = surfaceMatrixOf(drag.system);
-    return matrix ? groomStrokesOf(thinDabs(drag.drag.dabs, drag.room), state, matrix) : [];
+    return matrix ? groomStrokesOf(thinDabs(drag.drag.dabs, drag.room), state, matrix, drag.system.groom?.length ?? 0) : [];
   }
 
   function previewStrands() {
@@ -124,10 +124,26 @@ export function createGroomBrush({ controller, announce = () => {}, getRenderer 
       const recipe = previewRecipeOf(controller.exportRecipe(), drag.system, withGroomStrokes(drag.system, strokes));
       const grown = createScene(recipe).parts.find(part => part.name === drag.nodeId);
       const live = rendererPartOf(renderer, drag.nodeId, partNamed(controller, drag.nodeId));
-      if (grown && live) updatePart(renderer, live, grown.geometry.positions, grown.geometry.normals);
+      if (grown && live) showGrownStrands(renderer, live, grown);
     } catch (error) {
       reportPreviewFailure(error);
     }
+  }
+
+  // Strokes that grow strands change the vertex count, which a buffer upload cannot do, so the renderer swaps the hair part.
+  function showGrownStrands(renderer, live, grown) {
+    if (!drag.swapped && grown.geometry.positions.length === live.geometry.positions.length) {
+      updatePart(renderer, live, grown.geometry.positions, grown.geometry.normals);
+      return;
+    }
+    drag.swapped ??= live;
+    const replacement = { ...drag.swapped, geometry: grown.geometry };
+    renderer.replaceParts(partsWith(renderer, drag.shownPart ?? drag.swapped, replacement));
+    drag.shownPart = replacement;
+  }
+
+  function partsWith(renderer, current, replacement) {
+    return [...renderer.partLocations.keys()].filter(part => part !== renderer.groundPart).map(part => (part === current ? replacement : part));
   }
 
   function restoreStrands() {
@@ -135,6 +151,12 @@ export function createGroomBrush({ controller, announce = () => {}, getRenderer 
     const live = drag && renderer && rendererPartOf(renderer, drag.nodeId, partNamed(controller, drag.nodeId));
     if (!renderer || !live || !drag.originalPositions) return;
     try {
+      if (drag.swapped) {
+        const original = drag.swapped;
+        renderer.replaceParts(partsWith(renderer, drag.shownPart, original));
+        drag.swapped = null;
+        drag.shownPart = null;
+      }
       updatePart(renderer, live, drag.originalPositions, drag.originalNormals);
     } catch (error) {
       reportPreviewFailure(error);

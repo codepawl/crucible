@@ -9,7 +9,7 @@ export const HAIR_LIMITS = Object.freeze({ maxSegments: 8, ringSides: 3, taperAt
 
 // Triangles of a world-space surface with their areas, for area-weighted root sampling. Triangles with a NaN or
 // infinite position or normal are skipped, so one bad vertex cannot turn every root into NaN.
-function surfaceTriangles(positions, normals, indices) {
+export function surfaceTriangles(positions, normals, indices) {
   const triangles = [];
   let totalArea = 0;
   for (let corner = 0; corner < indices.length; corner += 3) {
