@@ -87,6 +87,17 @@ Shift no longer does anything during a drag: it used to snap to a step, which is
 
 One drag is one undo step, and undo leaves the viewport camera where you put it. Undo and redo of an edit, of adding or duplicating an object, and of deleting one change the scene already built instead of building it again, so a large scene stays responsive. That holds for putting a deleted object back into the middle of the list and for undoing a lens change too.
 
+## Variants
+
+When an agent tries several versions of your scene, Studio shows them as a row of small labelled pictures at the bottom of the viewport, centred in the free strip between the tool rail and the edge, 12 px clear of each and above the readout or the editor drawer where it reaches over them. With more variants than the strip holds, the row scrolls sideways and fades at an edge that has more cards past it. With no variants the row is not there.
+
+- Click a picture (or press Enter on it) to look at that variant: its picture is drawn over the viewport canvas and under the toolbars, shading buttons, view gizmo, readout and tool rail, which stay usable. A line by the row names the variant shown and says how to leave. Your scene, its history and the undo stack stay as they are. Click it again or press Escape, with focus anywhere in Studio, to go back. Focus stays on the picture you used. While a variant is shown the viewport is locked like the Export workspace (no selection outline or handles, no picks, drags, edit keys or orbit), and the same selection and tool are back when you leave.
+- Keep takes the variant as your scene in one undo step, and Undo brings the old scene back. Keeping one drops the others.
+- Discard hides a variant on this page only. The agent still holds it, so it comes back if the agent changes it.
+- Keep is off, with the reason "made from an older version of the scene", for a variant whose base scene is not the scene this page holds. Studio compares the variant's `baseKey` (the agent's text of the scene the variant was forked from) with the same text of its own scene (`JSON.stringify(controller.exportRecipe())`), so an edit in Studio, another kept variant or an agent edit turns Keep off at once. If a variant's recipe cannot be loaded, Keep shows a message and changes nothing.
+
+The agent lists variants through a `<scene file>.branches.json` file that `crucible agent` writes next to the scene (at most 8, removed when none are left). `crucible agent` writes it again after every fork, keep, dispose and every edit that changes the scene, so `stale` and `baseKey` stay current. A host that shows the scene reads it with the scene (`createStudioAgentBridge` hands `branches`, each with its `baseKey`, to `onSceneUpdated`) and passes the list to the page by dispatching `crucible-studio-variants` on the Studio root with `detail.variants` (`{ name, recipe, stale, baseKey }` each). That host wiring lives outside this repository; Crucible ships the file, the bridge and the page side. A page without such a host never receives variants, so it never shows the tray.
+
 ## Measure
 
 The ruler button on the left rail turns on Measure. Pick what to measure from the box at the foot of the viewport, then click in the viewport; the line and its value stay over the scene, follow the camera and never become part of it. Nothing you measure is saved, undone, rendered or exported.

@@ -3,6 +3,8 @@ import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import { createAgentScene } from '../src/agent-scene.js';
+import { branchesFilePathFor, readBranchesFile } from '../src/agent-branches-file.js';
 import { parseAgentChatEvent } from '../src/studio-agent-chat.js';
 
 const DEFAULT_EFFORTS = new Set(['low', 'medium', 'high']);
@@ -109,6 +111,7 @@ export function createStudioAgentBridge({
   let startingRun = false;
   let lastPrompt = null;
   let lastSeenSceneText = null;
+  let lastSeenBranchesText = null;
 
   function buildStatusSnapshot() {
     const status = { type: 'status', mode: tools || 'core' };
@@ -149,18 +152,26 @@ export function createStudioAgentBridge({
     }
   }
 
+  async function readBranchesBesideScene() {
+    return readBranchesFile(branchesFilePathFor(outPath), { validateRecipe: recipe => createAgentScene(recipe).dispose?.() });
+  }
+
   async function notifySceneUpdateIfChanged(nodeId) {
     if (typeof onSceneUpdated !== 'function' || !existsSync(outPath)) {
       return;
     }
     try {
       const text = await readFile(outPath, 'utf8');
-      if (text === lastSeenSceneText) {
+      const branchesResult = await readBranchesBesideScene();
+      const branchesText = JSON.stringify(branchesResult);
+      const sceneChanged = text !== lastSeenSceneText;
+      if (!sceneChanged && branchesText === lastSeenBranchesText) {
         return;
       }
       const recipe = JSON.parse(text);
       lastSeenSceneText = text;
-      await onSceneUpdated({ outPath, text, recipe, nodeId: nodeId ?? null });
+      lastSeenBranchesText = branchesText;
+      await onSceneUpdated({ outPath, text, recipe, nodeId: nodeId ?? null, branches: branchesResult.branches, branchesNotice: branchesResult.notice });
     } catch {
       // Ignore transient partial/unreadable states; the atomic writer replaces files cleanly.
     }

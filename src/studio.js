@@ -1354,7 +1354,7 @@ export function createStudio(container, {
   // Export is a place to look at the shot and save it: nothing in the scene changes there and the view does not move. Undo and redo,
   // the file commands and the settings stay. This one guard serves the keys, the menu rows and the viewport.
   const SHOT_PASS_THROUGH = new Set(['edit.undo', 'edit.redo', 'file.open', 'file.save', 'file.saveAs', 'settings.open', 'help.shortcuts', 'view.properties']);
-  const viewingShot = () => root.dataset.workspace === 'export';
+  const viewingShot = () => root.dataset.workspace === 'export' || root.dataset.variantLook === 'true';
   const shotLocksAction = actionId => viewingShot() && !SHOT_PASS_THROUGH.has(actionId);
   // The rows and rail buttons that do nothing in Export look disabled there, the way undo does with nothing to undo.
   const shotLockedControls = [];
@@ -2984,7 +2984,7 @@ export function createStudio(container, {
     }
     setGridVisible(preferences.gridVisible);
     frameGuideButton.setAttribute('aria-pressed', preferences.frameGuideVisible ? 'true' : 'false');
-    controller.setFrameGuide(preferences.frameGuideVisible || viewingShot());
+    controller.setFrameGuide(root.dataset.variantLook !== 'true' && (preferences.frameGuideVisible || root.dataset.workspace === 'export'));
     showPanelSizes(preferences);
     dockCards.showWidth(preferences);
     showPanelMinimized(sceneMinimizeButton, 'outlinerMinimized', 'Scene', preferences.sceneMinimized);
@@ -3866,7 +3866,7 @@ export function createStudio(container, {
   }
 
   function drawSceneFrame() {
-    controller.setFrameGuide(preferences.frameGuideVisible || viewingShot());
+    controller.setFrameGuide(root.dataset.variantLook !== 'true' && (preferences.frameGuideVisible || root.dataset.workspace === 'export'));
     placeFrameGuide(exportFrameGuide, controller.frameGuideRect);
     const activeRenderer = syncPartsWithoutStall(ensureRenderer());
     const shadingMode = viewportShading.currentMode();

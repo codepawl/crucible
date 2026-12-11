@@ -35,6 +35,7 @@ import {
   writeJsonAtomically,
 } from './crucible-mcp-client.mjs';
 import { buildTurnLimitMessage, buildWrapUpNotice, shouldSendWrapUpNotice } from './crucible-agent-wrap-up.mjs';
+import { BRANCHES_FILE_ENVIRONMENT_VARIABLE, branchesFilePathFor } from '../src/agent-branches-file.js';
 import packageMetadata from '../package.json' with { type: 'json' };
 
 export const DEFAULT_MODEL_ALIAS = DEFAULT_MANAGED_MODEL_ALIAS;
@@ -855,7 +856,7 @@ export async function runAgentSession(options, {
       memoryMiB: options.memory ?? undefined,
       gpuQueue: options.gpuQueue ?? undefined,
       // The scene server and the browser it starts render scenes; model keys and the session token stay in this process.
-      environment: withoutCredentialVariables(environment, [...routePlan.routes, ...storedProviderProfiles]),
+      environment: { ...withoutCredentialVariables(environment, [...routePlan.routes, ...storedProviderProfiles]), [BRANCHES_FILE_ENVIRONMENT_VARIABLE]: branchesFilePathFor(options.outPath) },
       ...mcpClientOptions,
     });
 
