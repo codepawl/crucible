@@ -48,6 +48,7 @@ import './field-matrix.js';
 import './field-list.js';
 import './field-mesh-inputs.js';
 import './field-voronoi.js';
+import './field-coordinates.js';
 import './mesh-hull-modifiers.js';
 import './mesh-join.js';
 import './mesh-ocean-modifier.js';
