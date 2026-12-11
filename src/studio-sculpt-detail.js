@@ -207,5 +207,5 @@ export function createDetailControls({ documentReference, sculptMode, detailTool
     collapseSwitch.setAttribute('aria-checked', detailTool.collapse ? 'true' : 'false');
   }
   sync();
-  return Object.freeze({ element, sync });
+  return Object.freeze({ element, sync, toggle, sizeInput, collapseSwitch });
 }

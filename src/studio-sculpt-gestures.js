@@ -456,7 +456,7 @@ export function createSculptGestureControls({ documentReference, gestures, onUpd
   const frontLabel = documentReference.createElement('label');
   frontLabel.className = 'crucible-studio-sculpt-field';
   const frontCaption = documentReference.createElement('span');
-  frontCaption.textContent = 'Front faces only';
+  frontCaption.textContent = 'Front faces';
   frontLabel.append(frontInput, frontCaption);
 
   const element = documentReference.createElement('div');
@@ -495,7 +495,7 @@ export function createSculptGestureControls({ documentReference, gestures, onUpd
     else documentReference.removeEventListener('keydown', dropOnEscape, true);
   });
   sync();
-  return Object.freeze({ element, sync });
+  return Object.freeze({ element, sync, fields: [shapeField.label, actionField.label, frontLabel] });
 }
 
 const GESTURE_CSS = `${MASK_OVERLAY_CSS}
