@@ -1,0 +1,7 @@
+- entry:physics: the per-axis limit, motor and spring validation and solver calls load only with the physics addon, and the core scene bundle does not grow
+- entry:physics+lazy: same code, loaded with the physics addon only
+- entry:settle: settle bundles the physics addon
+- entry:settle+lazy: settle bundles the physics addon
+- entry:physics-runtime: the live runtime shares the physics bake code
+- entry:physics-runtime+lazy: the live runtime shares the physics bake code
+- scene:agent-scene+lazy: the lazy physics addon grew by about 1 kB gzip; scene:agent-scene itself is level with the base branch

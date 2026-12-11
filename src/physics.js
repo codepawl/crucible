@@ -1,6 +1,6 @@
 import { mat4, quat, vec3 } from 'gl-matrix';
 import { evaluateForceFields, normalizeForceFields } from './force-fields.js';
-import { GENERIC_JOINT_AXES, principalAxisIndex } from './physics-joint-axes.js';
+import { GENERIC_JOINT_AXES, applyAxisControls, normalizeAxisControls, principalAxisIndex } from './physics-joint-axes.js';
 
 let rapierPromise;
 let rapierEngine;
@@ -533,7 +533,7 @@ function prepare(definition, options) {
     }
   }
   const joints = rawJoints.map(joint => {
-    fields(joint, ['name', 'type', 'bodyA', 'bodyB', 'anchorA', 'anchorB', 'axis', 'frameA', 'frameB', 'contactsEnabled', 'limits', 'motor', 'restLength', 'stiffness', 'damping', 'breakImpulse', 'free', 'coneAngle', 'twistMin', 'twistMax'], `joint ${joint.name}`);
+    fields(joint, ['name', 'type', 'bodyA', 'bodyB', 'anchorA', 'anchorB', 'axis', 'frameA', 'frameB', 'contactsEnabled', 'limits', 'motor', 'restLength', 'stiffness', 'damping', 'breakImpulse', 'free', 'axisControls', 'coneAngle', 'twistMin', 'twistMax'], `joint ${joint.name}`);
     if (joint.breakImpulse !== undefined && joint.type !== 'fixed') {
       throw new TypeError('breakImpulse requires a fixed joint');
     }
@@ -557,8 +557,8 @@ function prepare(definition, options) {
     if (joint.type === 'generic' && joint.axis === undefined) throw new TypeError('generic joint requires an axis, the joint X axis; pass axis: [1, 0, 0] for body-local X');
     if (sphericalMotor && joint.axis === undefined) throw new TypeError('a spherical joint motor needs the body A axis it turns about; pass axis: [1, 0, 0], [0, 1, 0] or [0, 0, 1]');
     if (joint.free !== undefined && joint.type !== 'generic') throw new TypeError('free requires a generic joint');
-    if (!unitJoint && joint.limits !== undefined) throw new TypeError('limits require a revolute or prismatic joint; a generic joint has no per-axis limits');
-    if (!unitJoint && !sphericalMotor && joint.motor !== undefined) throw new TypeError('motors require a revolute, prismatic or spherical joint; a generic joint has no per-axis motors');
+    if (!unitJoint && joint.limits !== undefined) throw new TypeError('limits require a revolute or prismatic joint; a generic joint takes per-axis axisControls instead');
+    if (!unitJoint && !sphericalMotor && joint.motor !== undefined) throw new TypeError('motors require a revolute, prismatic or spherical joint; a generic joint takes per-axis axisControls instead');
     if (joint.type !== 'fixed' && (joint.frameA !== undefined || joint.frameB !== undefined)) {
       throw new TypeError('joint frames require a fixed joint');
     }
@@ -594,6 +594,8 @@ function prepare(definition, options) {
       result.damping = scalar(joint.damping ?? 0, 'damping', 0, MAX_MOTOR_GAIN);
     }
     if (joint.type === 'generic') result.free = genericFreeAxes(joint.free ?? []);
+    const axisControls = normalizeAxisControls(joint.axisControls, result);
+    if (axisControls) result.axisControls = axisControls;
     if (joint.type === 'spherical' && axis && principalAxisIndex(axis) < 0) {
       throw new RangeError('a spherical joint axis must be body A axis [1, 0, 0], [0, 1, 0] or [0, 0, 1]');
     }
@@ -987,6 +989,7 @@ export function createRapierWorld(rapier, preparedScene) {
       created.setContactsEnabled(joint.contactsEnabled);
       if (joint.limits) created.setLimits(...joint.limits);
       if (joint.motor !== undefined) applyJointMotor(rapier, created, joint.motor, joint);
+      if (joint.axisControls) applyAxisControls(rapier, created, joint.axisControls);
       return created;
     });
     for (let bodyIndex = 0; bodyIndex < bodies.length; bodyIndex++) {

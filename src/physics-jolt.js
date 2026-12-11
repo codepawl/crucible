@@ -164,6 +164,10 @@ function createJoltWorld(prepared) {
   if (prepared.colliders.some(collider => collider.margin)) {
     throw new TypeError('collider margin: the Jolt adapter has no contact skin; use the Rapier adapter, or leave margin out');
   }
+  const controlled = prepared.joints.find(joint => joint.axisControls);
+  if (controlled) {
+    throw new TypeError(`joint ${controlled.name}: the Jolt adapter does not build per-axis limits, motors or springs (axisControls); use the Rapier adapter, or a prismatic or revolute joint`);
+  }
   const jolt = new Jolt.JoltInterface(settings);
   const physicsSystem = jolt.GetPhysicsSystem();
   const bodyInterface = physicsSystem.GetBodyInterface();
