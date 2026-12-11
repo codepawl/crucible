@@ -344,7 +344,7 @@ Normals stay those of the base mesh. Test: `tests/mesh-shape-keys.test.js`.
 | op | fields | does |
 | --- | --- | --- |
 | `join` | `geometry` (ID of a recipe geometry), `matrix` (16 numbers, column-major, from that geometry's space into this mesh's space; identity when left out) | Adds the faces of another recipe geometry as a separate shell, nothing welded; tags, uv and colours carry over, a mirroring matrix flips the faces so they still face outward. An edit of a recipe mesh only, not a stack node. The other geometry is part of the cache key, so editing it updates this mesh. |
-| `weld` | `distance` (0.001) | Merges vertices closer than the distance, as Merge by Distance; faces that collapse go. |
+| `weld` | `distance` (0.001), `connected` (false) | Merges vertices closer than the distance, as Merge by Distance; faces that collapse go. With `connected: true` only vertices joined by an edge of at most that length merge, so two close vertices with no edge between them stay apart. A chain of short edges merges into one vertex however long the chain is, and the merged vertex keeps the position of the lowest index. `scene_capabilities` does not list `connected` yet. |
 | `triangulate` | `minVertices` (4) | Cuts faces with that many corners or more into triangles; tags, uv and winding carry over. |
 | `edge_split` | `angle` (30), `sharp` (false) | Gives each smooth fan of faces its own vertex, so edges bending more than `angle` degrees, and edges shared by three faces, come apart. With `sharp: true` the edges marked sharp (see `mark_edge`) come apart too, whatever their angle, and `angle` may be left out to split only the marked edges. |
 | `smooth` | `factor` (0.5), `iterations` (1, up to 64) | Moves each vertex `factor / 2` toward the mean of its edge neighbours. |
@@ -870,6 +870,20 @@ result until an earlier node changes.
 ### Decimate, remesh and levels of detail
 
 `decimate` supports three modes (`mode`): `collapse` (default, with `ratio` above 0 and at most 1) reduces the triangulated mesh by quadric edge collapse (accelerated in Rust/WASM when enabled) keeping open boundaries and tag borders as constraints; `planar` dissolves coplanar edges within `angleLimit` degrees (0 to 180, default 5) respecting optional `delimit` barriers (`normal`, `material`, `seam`, `sharp`, `uv`) and `allBoundaries`; and `unsubdivide` reverses Catmull-Clark subdivision steps (`iterations` 1 to 16, default 2). `decimateMesh(mesh, options)` is the same in code.
+
+Collapse mode also takes two options that keep part of the mesh as it is:
+
+- `group` names a vertex group whose weights scale how much each region is reduced: weight 1 reduces as usual, a smaller weight raises the cost of collapsing there, and weight 0 never collapses, so those vertices all stay. `invertGroup: true` flips the weights, as on the other modifiers. An unknown group name throws and lists the groups the mesh has.
+- `symmetry` (`x`, `y` or `z`) keeps a mirror-symmetric mesh symmetric across the plane through the origin that is normal to that axis: every collapse is paired with its mirror collapse, and vertices on the plane stay on it. A collapse that cannot be paired is skipped, so the result can stop above the `ratio`. Vertices without a mirror partner collapse alone. Triangles must mirror too, so quads that split into triangles along a diagonal that does not mirror give fewer pairs.
+
+With both options a vertex of weight 0 holds its mirror partner too, since a collapse on one side needs the same collapse on the other. `planar` and `unsubdivide` modes refuse `group`, `invertGroup` and `symmetry`.
+
+A group or a symmetry runs the JavaScript collapse, not the Rust/WASM one. Both options work as an edit and as a stack node. `scene_capabilities` does not list them yet, and the MCP tool schemas are unchanged; the open `decimate` record passes them through.
+
+```js
+decimateMesh(mesh, { ratio: 0.4, symmetry: 'x' });
+decimateMesh(mesh, { ratio: 0.4, group: 'keep', invertGroup: true });
+```
 
 `remesh` (`mode`: `voxel` default, `blocks`, `smooth` with `smoothIterations` 0..8, `sharp` with `sharpness` 0..2, or `soup` with optional `shellThickness` >= 0; `voxelSize`, or `resolution` cells along the longest side up to 256) samples a signed distance field to the surface on a grid (accelerated in Rust/WASM) and builds a closed quad surface. The first four modes require a closed, outward-facing mesh: an inside-out mesh (lint `inverted-part`) fails with a `flip_normals` hint, and cells away from the triangle narrow band take their sign from a flood fill. `soup` mode accepts open, inverted, or self-intersecting polygon soups directly: with `shellThickness` left at `0`, it uses Barill fast winding numbers to close cracked/inverted solids while preserving sharp corners (`sharpness`) and automatically switches open thin sheets to a hybrid per-triangle Prism/L2 shell offset (`shellThickness` controls wall thickness directly when positive). The grid is checked before it is allocated (256 per side, 16,777,216 cells). The result carries no tags or attributes, and a grid that cannot close the surface fails instead of returning a damaged mesh. Where a thin, bumpy surface leaves a saddle face (four crossing edges), the cell vertices are split into one copy for each sheet, paired by the shared inside point or, for a concave saddle, the shared outside point, so every edge joins exactly two quads. When neither pairing separates the sheets, remesh fails with an error that asks for another `voxelSize` instead of returning the four-quad edge. The `sdf` geometry splits saddles the same way and asks for another `resolution`, or for parts that overlap instead of touching at an edge, when it cannot separate them.
 

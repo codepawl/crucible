@@ -1,6 +1,6 @@
 import { editMesh, meshData } from './mesh-edit.js';
 import { invalidField } from './field-error.js';
-import { editField, editBoolean, editEdgeRule, editInteger, editRuleObject } from './mesh-edit-field.js';
+import { editField, editAxis, editBoolean, editEdgeRule, editGroupName, editInteger, editRuleObject } from './mesh-edit-field.js';
 import { countSelected, selectFaces } from './mesh-select.js';
 import {
   extrudeFaceRegion, extrudeIndividual, insetRegion, insetIndividual, deleteFaces, flipFaces, translateFaces, transformFaces, mergeByDistance, tagFaces, assignMaterialSlot,
@@ -558,6 +558,9 @@ export function normalizeMeshEdits(edits) {
         if (edit.mode !== undefined) normalized.mode = mode;
         if (mode === 'collapse') {
           normalized.ratio = finiteNumber(edit.ratio, index, 'ratio', { minimum: 0, maximum: 1, exclusiveMinimum: true });
+          if (edit.symmetry !== undefined) normalized.symmetry = editAxis(edit.symmetry, index, 'symmetry');
+          if (edit.group !== undefined) normalized.group = editGroupName(edit.group, index, 'group', 'keep');
+          if (edit.invertGroup !== undefined) normalized.invertGroup = editBoolean(edit.invertGroup, index, 'invertGroup');
         } else if (mode === 'planar') {
           if (edit.angleLimit !== undefined) normalized.angleLimit = finiteNumber(edit.angleLimit, index, 'angleLimit', { minimum: 0, maximum: 180 });
           if (edit.delimit !== undefined) {
