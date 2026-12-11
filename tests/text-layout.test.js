@@ -183,7 +183,7 @@ test('bad values are refused with the option, the value and the range', () => {
     [{ boxWidth: -1 }, /boxWidth must be a number from 0\.001 to 10000, got -1/],
     [{ boxWidth: '3' }, /boxWidth must be a number from 0\.001 to 10000, got "3"/],
     [{ verticalAlign: 'under' }, /verticalAlign must be one of top, middle, bottom, baseline, got "under"/],
-    [{ align: 'full' }, /align must be one of left, center, right, justify, got "full"/],
+    [{ align: 'full' }, /align must be one of left, center, right, justify, flush, got "full"/],
   ];
   for (const [options, message] of refusals) assert.throws(() => text('abc', options), message);
 });

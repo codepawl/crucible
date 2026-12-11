@@ -8,6 +8,7 @@ import { CURVE_TEXT_LIMITS } from './curve-text-limits.js';
 import { HORIZONTAL_ALIGNMENTS, checkedLayoutOptions, layoutWithOptions } from './text-layout.js';
 import { bevelledExtrusion, checkedBevel, validBevelDepth } from './text-bevel.js';
 import { checkedTextCurve, layoutOnCurve, placedOnFrame } from './text-on-curve.js';
+import { checkedSlant, shearedGlyph } from './text-shear.js';
 
 export const DEFAULT_FONT_NAME = 'default';
 const MAX_TEXT_CHARACTERS = CURVE_TEXT_LIMITS.maxTextCharacters;
@@ -279,17 +280,20 @@ export function layoutGlyphs(lines, font, fontName, factor, align, size) {
 /**
  * Text in the XY plane, its first baseline on y = 0, reading along +X and facing +Z, centred through its depth.
  * Lines split at "\n". Every printable character must exist in the font. The optional layout options (`letterSpacing`,
- * `wordSpacing`, `lineSpacing`, `align: 'justify'`, `verticalAlign`, `boxWidth`) are in src/text-layout.js; the result carries a
+ * `wordSpacing`, `lineSpacing`, `align: 'justify' | 'flush'`, `verticalAlign`, `boxWidth`, `kerning`) are in src/text-layout.js, and `slant`
+ * (italic-like shear, src/text-shear.js) changes only the glyph shapes; the result carries a
  * non-enumerable `layout` with `rows` and `overlongWords` when any of them is given.
  */
-export function text(content, { size = 1, depth = 0.2, font: fontOption = DEFAULT_FONT_NAME, align = 'left', curveSegments = 4, maxVertices = 250_000, bevel: bevelOption, curve: curveOption, curveOverflow, ...layoutOptions } = {}) {
+export function text(content, { size = 1, depth = 0.2, font: fontOption = DEFAULT_FONT_NAME, align = 'left', curveSegments = 4, maxVertices = 250_000, bevel: bevelOption, curve: curveOption, curveOverflow, slant: slantOption, ...layoutOptions } = {}) {
   const fromFile = fontOption !== null && typeof fontOption === 'object' ? resolvedFontFile(fontOption, content) : null;
   const fontName = fromFile ? fromFile.label : fontOption;
   const { font, lines, factor } = checkedTextInput(content, { size, depth, fontName, align, curveSegments, allowJustify: true, fontTable: fromFile?.table });
   const bevel = checkedBevel(bevelOption, depth);
   if (curveOption === undefined && curveOverflow !== undefined) throw new RangeError('curveOverflow needs a curve: pass curve: { points: [[x, y], ...] } or drop curveOverflow.');
   const glyphContext = { glyphOf: character => glyphRecord(font, fontName, character), factor, size, font };
+  const slant = checkedSlant(slantOption);
   const curve = curveOption === undefined ? null : checkedTextCurve(curveOption);
+  if (curve && (slant !== 0 || align === 'flush')) throw new RangeError('slant and align "flush" cannot be combined with curve. Drop them, or use align "justify" to fill the curve.');
   const layout = curve ? {} : checkedLayoutOptions({ ...layoutOptions, align });
   let arranged;
   if (curve) arranged = layoutOnCurve(lines.join('\n'), glyphContext, { ...layoutOptions, align, curve, overflow: curveOverflow, depth });
@@ -305,7 +309,7 @@ export function text(content, { size = 1, depth = 0.2, font: fontOption = DEFAUL
     for (const mesh of cache.get(character)) {
       vertexCount += mesh.positions.length / 3;
       if (vertexCount > maxVertices) throw new RangeError(`Text requires more than maxVertices ${maxVertices}. Shorten it or lower curveSegments.`);
-      meshes.push(frame ? placedOnFrame(mesh, frame) : translated(mesh, x, y, -depth / 2));
+      meshes.push(frame ? placedOnFrame(mesh, frame) : translated(slant === 0 ? mesh : shearedGlyph(mesh, slant), x, y, -depth / 2));
     }
   }
   if (meshes.length === 0) throw new RangeError('text has no visible characters.');
