@@ -75,7 +75,7 @@ const STUDIO_TIMELINE_ROWS_CSS = `
 .crucible-studio-motion-drawer {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  align-items: start;
+  align-items: stretch;
   align-content: start;
   gap: var(--studio-space-8);
   padding: var(--studio-space-8);

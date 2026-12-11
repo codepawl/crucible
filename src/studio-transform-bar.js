@@ -230,6 +230,7 @@ export const STUDIO_TRANSFORM_BAR_CSS = `
 @media (max-width: 1120px) {
   .crucible-studio.crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-shading {
     inset-block-start: calc(var(--studio-edge) + var(--studio-transform-bar-height, 42px) + var(--studio-space-8));
+    inset-inline: calc(var(--studio-edge) * 2 + 44px) auto;
   }
 }
 .crucible-studio[data-workspace="export"] .crucible-studio-transform-bar { display: none; }

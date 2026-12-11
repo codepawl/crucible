@@ -11,7 +11,8 @@ const MIN_HEIGHT = 184;
 const MIN_RAIL_BOUND_HEIGHT = MIN_HEIGHT;
 const LANE_ROW_HEIGHT = 28;
 const MIN_LANE_ROWS = 2;
-const MAX_DRAWER_WINDOW_FRACTION = 0.75;
+/** The viewport keeps at least this height, so an open drawer never squeezes the scene and its tool rail away. */
+const MIN_VIEWPORT_FLOOR = 360;
 const MAX_WINDOW_FRACTION = 0.6;
 const KEYBOARD_HEIGHT_STEP = 24;
 const MIN_VIEWPORT_HEIGHT = 320;
@@ -195,21 +196,33 @@ export function createTimelineDock({
     return railTop + (railHeight || MIN_VIEWPORT_HEIGHT) + VIEWPORT_MARGIN + gutter * 2;
   }
 
-  // The lane area shows whole rows only: the dock is its fixed parts plus a whole number of rows, and an open drawer adds its own height.
+  // The lane area shows whole rows only: the dock is its fixed parts plus a whole number of rows. An open drawer adds its own height,
+  // but the viewport keeps its floor, so a drawer that does not fit scrolls inside its own box.
   function snapToWholeRows(requested) {
     if (!(element.offsetHeight > 0)) {
       return requested;
     }
-    const marginsOf = child => {
-      const style = windowReference.getComputedStyle?.(child);
-      return (Number.parseFloat(style?.marginTop) || 0) + (Number.parseFloat(style?.marginBottom) || 0);
-    };
+    const styleOf = child => windowReference.getComputedStyle?.(child);
+    const marginsOf = child => (Number.parseFloat(styleOf(child)?.marginTop) || 0) + (Number.parseFloat(styleOf(child)?.marginBottom) || 0);
     const drawer = panel.drawerElement;
-    const drawerHeight = drawer.hidden ? 0 : drawer.getBoundingClientRect().height + marginsOf(drawer);
+    const drawerOpen = !drawer.hidden;
+    drawer.style.maxBlockSize = '';
+    const drawerWanted = drawerOpen ? drawer.getBoundingClientRect().height + marginsOf(drawer) : 0;
     const borders = element.offsetHeight - element.clientHeight;
-    const otherHeight = [...element.children].filter(child => child !== scroller && !child.hidden && windowReference.getComputedStyle?.(child)?.position !== 'absolute').reduce((sum, child) => sum + child.getBoundingClientRect().height + marginsOf(child), 0);
-    const fixedHeight = borders + otherHeight + marginsOf(scroller) + rulerRow.getBoundingClientRect().height;
-    const target = Math.min(requested + drawerHeight, Math.max(requested, Math.round(windowHeight() * MAX_DRAWER_WINDOW_FRACTION)));
+    const others = [...element.children].filter(child => child !== scroller && child !== drawer && !child.hidden && styleOf(child)?.position !== 'absolute');
+    const othersHeight = others.reduce((sum, child) => sum + child.getBoundingClientRect().height + marginsOf(child), 0);
+    const fixedWithoutDrawer = borders + othersHeight + marginsOf(scroller) + rulerRow.getBoundingClientRect().height;
+    const rootStyle = styleOf(root);
+    const barHeight = Number.parseFloat(rootStyle?.getPropertyValue?.('--studio-dock-bar')) || 0;
+    const gutter = Number.parseFloat(rootStyle?.getPropertyValue?.('--studio-dock-gutter')) || DEFAULT_GUTTER;
+    const largest = barHeight > 0 ? windowHeight() - barHeight - gutter * 3 - MIN_VIEWPORT_FLOOR : Number.POSITIVE_INFINITY;
+    const smallest = fixedWithoutDrawer + MIN_LANE_ROWS * LANE_ROW_HEIGHT;
+    const drawerRoom = Math.max(0, Math.min(drawerWanted, largest - smallest));
+    if (drawerOpen && drawerRoom < drawerWanted) {
+      drawer.style.maxBlockSize = `${Math.max(0, drawerRoom - marginsOf(drawer))}px`;
+    }
+    const fixedHeight = fixedWithoutDrawer + drawerRoom;
+    const target = Math.min(requested + drawerRoom, Math.max(largest, smallest + drawerRoom));
     const rows = Math.max(MIN_LANE_ROWS, Math.floor((target - fixedHeight) / LANE_ROW_HEIGHT));
     return fixedHeight + rows * LANE_ROW_HEIGHT;
   }

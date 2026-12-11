@@ -81,7 +81,7 @@ registerStudioStyle(`
   font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
-.crucible-studio-timeline-frame { color: var(--studio-text); font-weight: 600; min-inline-size: 8ch; }
+.crucible-studio-timeline-frame { color: var(--studio-text); font-weight: 600; }
 .crucible-studio-timeline-seconds { color: color-mix(in srgb, var(--studio-text) 78%, var(--studio-panel)); }
 .crucible-studio .crucible-studio-timeline-keygroup button.crucible-studio-timeline-addkey {
   display: inline-flex;
@@ -389,6 +389,8 @@ registerStudioStyle(`
 .crucible-studio .crucible-studio-timeline-scroll.crucible-studio-scroll::-webkit-scrollbar-track,
 .crucible-studio .crucible-studio-timeline-scroll.crucible-studio-scroll::-webkit-scrollbar-corner { background: color-mix(in srgb, var(--studio-text) 6%, transparent); }
 .crucible-studio .crucible-studio-timeline-scroll.crucible-studio-scroll::-webkit-scrollbar-thumb { border-radius: 999px; background: color-mix(in srgb, var(--studio-text) 38%, transparent); }
+.crucible-studio .crucible-studio-timeline-dock .crucible-studio-motion-drawer::-webkit-scrollbar { inline-size: var(--studio-space-8); block-size: var(--studio-space-8); }
+.crucible-studio .crucible-studio-timeline-dock .crucible-studio-motion-drawer::-webkit-scrollbar-thumb { border-radius: 999px; background: color-mix(in srgb, var(--studio-text) 38%, transparent); }
 .crucible-studio-playhead {
   position: absolute;
   inset-block: 0;
