@@ -483,6 +483,32 @@ IK (bone nodes, and the node translation, rotation and scale tracks of other par
 bone-driven shape; the node transform of a skinned mesh does not move it, move the armature instead. The `rigged-walker`
 task in `bench/agent-modeling` builds and walks a character this way.
 
+### Armature edit functions
+
+Six library functions edit an armature without rewriting its bone list by hand. Each takes an armature and returns a new
+one (the input is never changed), and every result is a valid `armatures` entry. They are library code, loaded on first use with
+`const edits = await loadArmatureEdits()` from `crucible/addons/mesh`. They are not MCP tools: an agent still sets armatures through
+the whole-list `set-armatures` operation, and you pass the result into it. `scene_capabilities` does not list them.
+
+```js
+const { extrudeBone, symmetrizeBones } = await loadArmatureEdits();
+const withForearm = extrudeBone(armature, 'upperArm.L', { offset: [0, -1, 0], name: 'forearm.L' });
+const both = symmetrizeBones(withForearm); // creates forearm.R and the rest of the right side
+scene.apply([{ type: 'set-armatures', armatures: [both] }], { expectedRevision: scene.revision });
+```
+
+- `extrudeBone(armature, bone, { offset | length, name })`: a child that starts at the tail of `bone`. `offset` is the vector from its head to its tail; `length` follows the parent's direction.
+- `duplicateBones(armature, bones, { suffix, offset })`: copies with unique names (`.copy` by default, then `.001`), moved by `offset`. A copy of a bone whose parent is also copied hangs from that copy.
+- `subdivideBone(armature, bone, { cuts })`: `cuts` from 1 to 64 makes `cuts + 1` equal chained bones. The first keeps the name, the others are `name.001`, `name.002`, and the children of the old bone move to the last one.
+- `fillBones(armature, from, to, { name })`: a child of `from` that runs from its tail to the head of `to`. `to` keeps its parent.
+- `symmetrizeBones(armature, { axis: 'x', direction: 'positive' })`: copies the side-marked bones on one side of the plane through the armature origin to the other, creating or overwriting the opposite bone, with mirrored head, tail and parent links. A second call changes nothing.
+- `renameBoneSides(armature, { bones })`: swaps the side marker of names (all marked bones, or the listed ones) and every parent link, and returns `{ armature, nameMap }`.
+
+Side markers are `.L`/`.R`, `.l`/`.r`, `_L`/`_R`, `_l`/`_r`, `Left`/`Right` and a `left`/`right` prefix before a capital. A bone stores no roll, so
+nothing else is mirrored. A result gives every bone an explicit `tail`, so adding a child never moves the end of a bone that took it from its children. The bone limit
+is 128 and every function names the value and what to pass when it refuses. Renaming does not touch meshes or motion: vertex groups
+named after bones and node IDs in tracks, IK and constraints keep the old names, so use `nameMap` to rename them as well.
+
 ## Internal sampling helpers
 
 `normalizeAgentMotion(input, recipe)` returns canonical plain JSON, or `null` for absent motion.
