@@ -70,7 +70,7 @@ Three more strokes for the `sculpt` mesh edit (and `sculptMesh`). A clay thumb d
 - Errors name the field and what to pass: a missing or zero `delta`, a `mode` other than `bend` or `expand`, a `color` outside 0 to 1, a strength outside the range above.
 - These strokes cannot share a sculpt edit with a whole-mesh filter entry, and the optional Rust or WASM accelerator is skipped for them.
 - The same input gives the same bytes. The code loads on demand, so a bundle that never uses these strokes does not carry it.
-- Reach: the library, recipes and `scene_create` geometries take them. The `mesh_edit` tool schema lists a fixed set of stroke types and rejects these, and Studio's Sculpt brush list is a fixed list that does not show them yet.
+- Reach: the library, recipes and `scene_create` geometries take them. The `mesh_edit` tool schema lists a fixed set of stroke types and rejects these, and Studio's sculpt bar lists them: Clay Thumb and Boundary under Deform, Color in its own group. Boundary shows a Border choice (Bend or Expand) and Color shows a colour picker; a colour stroke writes the vertex colour attribute, so the colour shows in Solid, Material and Rendered shading once the stroke ends. Clay Thumb is dragged like Thumb, and Boundary only moves the open border of a mesh, so it does nothing on a closed shape.
 
 ## Seams and normals
 

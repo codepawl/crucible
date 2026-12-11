@@ -85,7 +85,7 @@ export function dyntopoRefineEdges(mesh, strokes, symmetryAxes, maxEdgeLength) {
 
 export function recipeSafeStrokes(strokes) {
   return strokes.map(stroke => {
-    if (stroke.delta === undefined || stroke.type === 'grab') return stroke;
+    if (stroke.delta === undefined || stroke.type === 'grab' || stroke.type === 'clayThumb') return stroke;
     if (DELTA_RECIPE_CONVERT_BRUSHES.has(stroke.type)) {
       return {
         type: 'grab',

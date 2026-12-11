@@ -21,6 +21,7 @@ import {
   wholeMeshCoverage,
 } from './studio-sculpt-assist.js';
 import { createSculptGestureControls, createSculptGestures } from './studio-sculpt-gestures.js';
+import { createSurfaceBrushControls, createSurfaceBrushState } from './studio-sculpt-surface-brushes.js';
 import { createStrokePanel } from './studio-sculpt-stroke-panel.js';
 import { MAX_SPACING_PERCENT, MAX_STABILISE_PERCENT, MIN_SPACING_PERCENT, autoMaskRule, createStrokeOptions, intersectRules, resampleSegment, ropeStep } from './studio-sculpt-stroke-options.js';
 import { createMaskOverlay } from './studio-sculpt-overlay.js';
@@ -41,12 +42,17 @@ export const SCULPT_BRUSH_GROUPS = Object.freeze([
   Object.freeze({
     id: 'deform',
     label: 'Deform',
-    brushes: Object.freeze(['grab', 'snakeHook', 'elasticDeform', 'thumb', 'rotate', 'pose', 'nudge', 'cloth']),
+    brushes: Object.freeze(['grab', 'snakeHook', 'elasticDeform', 'thumb', 'rotate', 'pose', 'nudge', 'cloth', 'clayThumb', 'boundary']),
   }),
   Object.freeze({
     id: 'maskRefine',
     label: 'Mask & Refine',
     brushes: Object.freeze(['smooth', 'slideRelax', 'mask', 'faceSet']),
+  }),
+  Object.freeze({
+    id: 'surface',
+    label: 'Color',
+    brushes: Object.freeze(['color']),
   }),
 ]);
 
@@ -83,10 +89,10 @@ const FALLBACK_CURSOR_PIXELS = 24;
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
 const NEEDS_A_MESH = 'Sculpt mode needs a mesh geometry or a shape of the Add menu.';
 
-const ANCHORED_DRAG_BRUSHES = new Set(['grab', 'elasticDeform', 'thumb', 'rotate', 'pose', 'nudge', 'cloth']);
+const ANCHORED_DRAG_BRUSHES = new Set(['grab', 'elasticDeform', 'thumb', 'rotate', 'pose', 'nudge', 'cloth', 'clayThumb']);
 const DELTA_RECIPE_CONVERT_BRUSHES = new Set(['snakeHook', 'elasticDeform', 'thumb', 'pose', 'nudge']);
-const UNIT_CLAMP_BRUSHES = new Set(['smooth', 'slideRelax', 'flatten']);
-const SIGNED_UNIT_BRUSHES = new Set(['pinch', 'scrape', 'fill', 'mask']);
+const UNIT_CLAMP_BRUSHES = new Set(['smooth', 'slideRelax', 'flatten', 'clayThumb', 'color']);
+const SIGNED_UNIT_BRUSHES = new Set(['pinch', 'scrape', 'fill', 'mask', 'boundary']);
 
 const BRUSH_LABELS = Object.freeze({
   draw: 'Draw',
@@ -110,6 +116,9 @@ const BRUSH_LABELS = Object.freeze({
   pose: 'Pose',
   nudge: 'Nudge',
   cloth: 'Cloth',
+  clayThumb: 'Clay Thumb',
+  boundary: 'Boundary',
+  color: 'Color',
   smooth: 'Smooth',
   slideRelax: 'Slide Relax',
   mask: 'Mask',
@@ -204,6 +213,7 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
   const symmetry = new Set();
   const radialState = createRadialState();
   const strokeOptions = createStrokeOptions();
+  const surfaceState = createSurfaceBrushState();
   let cursor = null;
   let activeStroke = null;
   let writingOwnEntry = false;
@@ -792,10 +802,11 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
       strength: resolvedStrength,
       falloff,
     };
-    if (brush === 'grab' || (DELTA_RECIPE_CONVERT_BRUSHES.has(brush) && delta !== null)) {
+    if (brush === 'grab' || brush === 'clayThumb' || (DELTA_RECIPE_CONVERT_BRUSHES.has(brush) && delta !== null)) {
       dab.delta = roundVector3(delta ?? [0, 0, 0]);
     }
     if (brush === 'crease') dab.pinch = 0.5;
+    Object.assign(dab, surfaceState.strokeFieldsFor(brush));
     return dab;
   }
 
@@ -1014,6 +1025,7 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
   return Object.freeze({
     gestures,
     strokeOptions,
+    surfaceBrushes: surfaceState,
     setRedrawWake: callback => maskOverlay.setWake(callback),
     conversionOf,
     enter,
@@ -1296,6 +1308,7 @@ export function createSculptBar({ documentReference, sculptMode, onLeave = () =>
   const gestureControls = createSculptGestureControls({ documentReference, gestures: sculptMode.gestures, onUpdate });
   const assistRow = createSculptAssistSection({ documentReference, sculptMode, onUpdate });
   const radialControl = createRadialControl({ documentReference, radialState: sculptMode.radial, onUpdate });
+  const surfaceControls = createSurfaceBrushControls({ documentReference, sculptMode, surfaceState: sculptMode.surfaceBrushes, onUpdate });
   const strokePanel = createStrokePanel({ documentReference, sculptMode, onUpdate, storage: presetStorage });
 
   const element = createDomElement(
@@ -1315,6 +1328,7 @@ export function createSculptBar({ documentReference, sculptMode, onLeave = () =>
       createDomElement(documentReference, 'label', { className: 'crucible-studio-sculpt-field' }, createDomElement(documentReference, 'span', { textContent: 'Falloff' }), falloffSelect),
       createDomElement(documentReference, 'div', { className: 'crucible-studio-sculpt-group' }, createDomElement(documentReference, 'span', { className: 'crucible-studio-sculpt-label', textContent: 'Sym' }), ...symmetryButtons),
       radialControl.element,
+      surfaceControls.element,
       strokePanel.trigger,
       doneButton,
     ),
@@ -1359,6 +1373,7 @@ export function createSculptBar({ documentReference, sculptMode, onLeave = () =>
     gestureControls.sync();
     strokePanel.sync();
     radialControl.sync();
+    surfaceControls.sync();
   }
 
   return Object.freeze({ element, sync, dispose: () => strokePanel.close() });
