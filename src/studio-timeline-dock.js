@@ -256,6 +256,17 @@ export function createTimelineDock({
     root.style?.setProperty?.('--studio-timeline-dock-height', `${shownHeight}px`);
   }
 
+  // An edit must not force a layout: the dock is measured again only when a part of it appears or goes, or the workspace changes.
+  let shownPartsSignature = '';
+  function applyHeightWhenPartsChange() {
+    const signature = [root.dataset.workspace, ...[...element.children].map(child => (child.hidden ? 0 : 1))].join();
+    if (signature === shownPartsSignature) {
+      return;
+    }
+    shownPartsSignature = signature;
+    applyHeight();
+  }
+
   function describeButton(button, label) {
     button.setAttribute('aria-label', label);
   }
@@ -811,7 +822,7 @@ export function createTimelineDock({
       }
       syncAddKey();
       placeFoldedControls();
-      applyHeight();
+      applyHeightWhenPartsChange();
       drawRuler();
       placePlayhead();
     },
