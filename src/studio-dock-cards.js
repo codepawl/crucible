@@ -79,7 +79,7 @@ registerStudioStyle(`
   max-inline-size: none;
   box-sizing: border-box;
   padding: 8px;
-  background: var(--studio-bg);
+  background: var(--studio-panel);
   pointer-events: auto;
 }
 .crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-side-left > .crucible-studio-dock {
@@ -90,7 +90,7 @@ registerStudioStyle(`
 .crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-side-left > .crucible-studio-dock-card[data-minimized="true"] { flex: 0 0 auto; }
 .crucible-studio[data-floating="false"]:not([data-compact="true"])[data-left-dock="true"] .crucible-studio-bottombar {
   inset-inline-start: calc(var(--studio-dock-left) + (100% - var(--studio-dock-left) - var(--studio-dock-side)) / 2);
-  inline-size: min(620px, calc(100% - var(--studio-dock-left) - var(--studio-dock-side) - var(--studio-edge) * 2));
+  inline-size: min(860px, calc(100% - var(--studio-dock-left) - var(--studio-dock-side) - var(--studio-edge) * 2));
 }
 `);
 
