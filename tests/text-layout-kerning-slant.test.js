@@ -107,6 +107,7 @@ test('a negative slant leans the other way and normals stay unit length and squa
   // The right wall of the l leans with the glyph, so its normal tilts down in y: n' = (nx, ny - s nx, nz).
   const wall = right.normals.findIndex((value, index) => index % 3 === 0 && Math.abs(value - 1 / Math.hypot(1, 0.2)) < 1e-5);
   assert.ok(wall >= 0);
+  assert.ok(Math.abs(right.normals[wall + 1] - -0.2 / Math.hypot(1, 0.2)) < 1e-5, 'the wall normal tilts down, not up');
 });
 
 test('slant errors name the value, and a curve refuses slant', () => {
