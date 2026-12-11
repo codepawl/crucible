@@ -102,3 +102,41 @@ test('a square profile swept along a straight line gives a box with the expected
   });
   assert.ok(Math.abs(bounds[2].low) < 1e-6 && Math.abs(bounds[2].high - 4) < 1e-6);
 });
+
+function windingAgreesWithNormals({ positions, normals, indices }) {
+  for (let offset = 0; offset < indices.length; offset += 3) {
+    const [origin, near, far] = [0, 1, 2].map(corner => positions.subarray(indices[offset + corner] * 3, indices[offset + corner] * 3 + 3));
+    const first = [near[0] - origin[0], near[1] - origin[1], near[2] - origin[2]];
+    const second = [far[0] - origin[0], far[1] - origin[1], far[2] - origin[2]];
+    const face = [
+      first[1] * second[2] - first[2] * second[1],
+      first[2] * second[0] - first[0] * second[2],
+      first[0] * second[1] - first[1] * second[0],
+    ];
+    for (let corner = 0; corner < 3; corner += 1) {
+      const normal = normals.subarray(indices[offset + corner] * 3, indices[offset + corner] * 3 + 3);
+      if (face[0] * normal[0] + face[1] * normal[1] + face[2] * normal[2] <= 0) return false;
+    }
+  }
+  return true;
+}
+
+test('ribbon triangles wind toward their normals, and the front is cross(tangent, direction)', () => {
+  const open = ribbonCurve([[0, 0, 0], [2, 0, 0]], { width: 0.5, direction: [0, 0, 1] });
+  assert.equal(windingAgreesWithNormals(open), true);
+  assert.deepEqual(rounded(Array.from(open.normals.subarray(0, 3))), [0, -1, 0]);
+  const bent = ribbonCurve([[0, 0, 0], [1, 0, 0], [1, 1, 0]], { width: 0.5, direction: [0, 0, 1], align: 'center' });
+  assert.equal(windingAgreesWithNormals(bent), true);
+  const closed = ribbonCurve(UNIT_SQUARE, { width: 0.25, direction: [0, 0, 1], closed: true });
+  assert.equal(windingAgreesWithNormals(closed), true);
+  const flipped = { ...open, indices: Uint32Array.from(open.indices).reverse() };
+  assert.equal(windingAgreesWithNormals(flipped), false);
+});
+
+test('ribbonCurve refuses options that are not an object and leaves its input alone', () => {
+  assert.throws(() => ribbonCurve([[0, 0, 0], [1, 0, 0]], null), /options must be an object/);
+  const points = [[0, 0, 0], [1, 0, 0], [1, 1, 0]];
+  const before = JSON.stringify(points);
+  ribbonCurve(points, { direction: [0, 0, 1] });
+  assert.equal(JSON.stringify(points), before);
+});

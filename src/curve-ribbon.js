@@ -73,6 +73,7 @@ function readOptions(options) {
  * A closed curve gets a seam row so u still reaches 1.
  */
 export function ribbonCurve(points, options = {}) {
+  if (options === null || typeof options !== 'object' || Array.isArray(options)) throw new TypeError('ribbonCurve: options must be an object such as { width: 0.5, direction: [0, 0, 1] }.');
   const { width, direction, align, closed } = readOptions(options);
   const checked = checkPoints('ribbonCurve', 'points', points, closed ? 3 : 2, MAX_CURVE_POINTS);
   const ring = closed ? dropClosingPoint(checked) : checked;
