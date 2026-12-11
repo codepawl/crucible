@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 300" font-family="Inter, system-ui, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 316" font-family="Inter, system-ui, sans-serif">
   <title>An agent edits the scene with a tool. Crucible returns a picture. The person marks it or approves it, and the agent edits again.</title>
-  <rect width="960" height="300" rx="16" fill="#17161a"/>
+  <rect width="960" height="316" fill="#17161a"/>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
       <path d="M0 0 10 5 0 10z" fill="#a09ea6"/>
@@ -34,6 +34,6 @@
     </g>
     <text x="682" y="150" fill="#a09ea6" font-size="18">pins, picks, approves</text>
   </g>
-  <path d="M793 212v34H147v-34" fill="none" stroke="#a09ea6" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <path d="M793 200v46H147v-42" fill="none" stroke="#a09ea6" stroke-width="2.5" marker-end="url(#arrow)"/>
   <text x="480" y="278" fill="#a09ea6" font-size="18" text-anchor="middle">The marks and the choice go back to the agent, which edits again</text>
 </svg>

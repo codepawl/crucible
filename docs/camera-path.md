@@ -5,7 +5,7 @@ Available from version `0.4.0`.
 `createCameraPath` samples camera position, target, vertical field of view and roll at an absolute time.
 The trailer uses this API for every shot. Its atom and gadget shots use curved camera moves.
 
-![The camera positions of a six second cubic spline path drawn as blue beads around a yellow sphere that the camera looks at](https://crucible.codepawl.com/docs-media/camera-path-beads.webp)
+![Blue beads mark the camera positions of a six second path, an arc from the front to the right side of a yellow sphere](https://crucible.codepawl.com/docs-media/camera-path-beads.webp)
 
 The beads mark `path.sample(t).eye` every quarter second for the path in the example. The camera swings from the front to the right side of the gold sphere at the `target`.
 
