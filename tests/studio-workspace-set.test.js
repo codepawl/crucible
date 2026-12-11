@@ -245,7 +245,7 @@ test('docked Chrome workspace tabs seat cleanly onto the continuous workspace sh
   const { registeredStudioStyles } = await import('../src/studio-registry.js');
   const { STUDIO_CSS } = await import('../src/studio-styles.js');
   const workspaceStyles = registeredStudioStyles();
-  assert.match(workspaceStyles, /\.crucible-studio\[data-floating="false"\]:not\(\[data-compact="true"\]\)\s*\.crucible-studio-menubar::after[\s\S]*block-size:\s*1px;[\s\S]*background:\s*var\(--studio-border\)/);
+  assert.doesNotMatch(workspaceStyles, /\.crucible-studio-menubar::after/, 'no line is drawn under the docked top bar');
   assert.match(workspaceStyles, /\.crucible-studio\[data-floating="false"\]:not\(\[data-compact="true"\]\)\s*\.crucible-studio-workspace-bar[\s\S]*align-self:\s*flex-end;[\s\S]*margin-block-end:\s*0;/);
   assert.match(STUDIO_CSS, /\.crucible-studio\[data-floating="false"\]:not\(\[data-compact="true"\]\)\s*\{[\s\S]*background:\s*var\(--studio-panel\);/);
   assert.match(workspaceStyles, /\.crucible-studio\[data-floating="false"\]:not\(\[data-compact="true"\]\)\s*\.crucible-studio-workspaces button\[aria-selected="true"\][\s\S]*background-color:\s*var\(--studio-chrome-tab-bg\)/);
