@@ -223,6 +223,7 @@ export function createTimelinePanel({
       nextMotion.face ||
       nextMotion.drive
     );
+    controller.assertKeyTracksUnlocked?.(controller.exportRecipe().motion?.tracks, nextMotion.tracks);
     controller.applyImportOperations([{ type: 'set-motion', motion: empty ? null : nextMotion }], { detail: { kind: 'motion' } });
   }
 
