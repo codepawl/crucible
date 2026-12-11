@@ -4,7 +4,9 @@ import { createHash } from 'node:crypto';
 import { createMeshData } from '../src/mesh-data.js';
 import { arrayMesh } from '../src/mesh-stack.js';
 import { arrayMeshShaped } from '../src/mesh-array-shapes.js';
-import { applyMeshEdits, normalizeMeshEdits } from '../src/mesh-recipe.js';
+import './support/load-agent-scene-modules.mjs';
+import { createAgentScene } from '../src/agent-scene.js';
+import { applyMeshEdits, evaluateMeshStack, normalizeMeshEdits, normalizeMeshStack } from '../src/mesh-recipe.js';
 
 // A unit cube spanning 0 to 1 on every axis, moved by `shift`.
 function cube(shift = [0, 0, 0]) {
@@ -126,7 +128,7 @@ test('the recipe edit takes the new fields and the old defaults are unchanged', 
   const [circle] = normalizeMeshEdits([{ op: 'array', shape: 'circle', count: 4 }]);
   assert.deepEqual([circle.axis, circle.center, circle.angle, circle.offset], ['y', [0, 0, 0], 360, undefined]);
   const [fit] = normalizeMeshEdits([{ op: 'array', fitLength: 2.5 }]);
-  assert.equal(fit.count, undefined);
+  assert.equal(fit.count, 256);
   const applied = applyMeshEdits(cube([1.5, -0.5, -0.5]), [{ op: 'array', shape: 'circle', count: 4 }]);
   assertClose(copyCentre(applied.mesh ?? applied, 1), [0, 0, -2]);
 });
@@ -162,4 +164,43 @@ test('fitLength that needs too many copies or has no step errors when it runs', 
   assert.throws(() => arrayMeshShaped(cube(), { fitLength: 1000 }), /fitLength 1000 needs 1001 copies.*at most 256/s);
   const noStep = { fitLength: 2, offset: [0, 0, 0], relativeOffset: [0, 0, 0] };
   assert.throws(() => arrayMeshShaped(cube(), noStep), /fitLength needs a copy step above 0/);
+});
+
+test('a fitLength array is refused up front by the vertex budget, like count', () => {
+  const limits = { maxVertices: 100 };
+  const byCount = /edits\[0\]\.count.*within 100 vertices.*from 255 copies|count.*255.*within 100 vertices/s;
+  assert.throws(() => applyMeshEdits(cube(), [{ op: 'array', count: 255 }], limits), byCount);
+  assert.throws(
+    () => applyMeshEdits(cube(), [{ op: 'array', fitLength: 254 }], limits),
+    /fitLength.*254.*within 100 vertices.*from 255 copies.*shorter fitLength/s,
+  );
+  assert.equal(applyMeshEdits(cube(), [{ op: 'array', fitLength: 2 }], limits).mesh.vertexCount, 3 * 8);
+});
+
+test('a fitLength stack node is refused up front and reports a finite bound for the scene estimate', () => {
+  const stack = [{ op: 'array', fitLength: 254 }];
+  assert.throws(() => evaluateMeshStack(cube(), stack, { maxVertices: 100 }), /fitLength.*254.*within 100 vertices.*from 255 copies/s);
+  assert.equal(evaluateMeshStack(cube(), [{ op: 'array', fitLength: 2 }], { maxVertices: 100 }).mesh.vertexCount, 3 * 8);
+  const [loose] = normalizeMeshStack([{ op: 'array', fitLength: 2 }]);
+  assert.equal(loose.count, 256);
+  const [fixed] = normalizeMeshStack([{ op: 'array', fitLength: 2.5, offset: [0.5, 0, 0], relativeOffset: [0, 0, 0] }]);
+  assert.equal(fixed.count, 6);
+});
+
+test('a scene with a fitLength stack node is refused by the estimate, not by NaN', () => {
+  const recipe = fitLength => ({
+    format: 'crucible.scene', schemaVersion: 1,
+    geometries: [{ id: 'row', type: 'mesh', base: { type: 'box', bevel: 0 }, stack: [{ op: 'array', fitLength }] }],
+    materials: [{ id: 'm', color: [0.5, 0.5, 0.5] }],
+    nodes: [{ id: 'row', geometry: 'row', material: 'm' }],
+  });
+  assert.throws(() => createAgentScene(recipe(254), { maxVertices: 1000 }), /vertices/);
+  const scene = createAgentScene(recipe(2), { maxVertices: 100_000 });
+  assert.equal(scene.inspectMeshes().meshes[0].ok, true);
+});
+
+test('a bad curve point names its index', () => {
+  const curve = [[0, 0, 0], [1, 0, 0], [Number.NaN, 0, 0]];
+  assert.throws(() => arrayMeshShaped(cube(), { shape: 'curve', curve, count: 3 }), /curve\[2\]/);
+  assert.throws(() => arrayMeshShaped(cube(), { shape: 'curve', curve: [[0, 0, 0], null], count: 3 }), /curve\[1\]/);
 });

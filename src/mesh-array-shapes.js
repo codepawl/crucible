@@ -50,7 +50,7 @@ function normalizeRandomize(value, fail) {
 function normalizeCurve(value, fail) {
   const valid = Array.isArray(value) && value.length >= 2 && value.length <= MAX_ARRAY_CURVE_POINTS;
   if (!valid) fail('curve', value, `a list of 2 to ${MAX_ARRAY_CURVE_POINTS} points, such as [[0, 0, 0], [2, 0, 0], [2, 0, 2]]`);
-  const points = value.map(point => vector(point, 'curve', fail));
+  const points = value.map((point, index) => vector(point, `curve[${index}]`, fail));
   if (!(curveLength(points) > 1e-9)) fail('curve', value, 'points that are not all at one spot, so the curve has a length');
   return points;
 }
@@ -183,7 +183,14 @@ function lineStep(mesh, options) {
   return [0, 1, 2].map(axis => offset[axis] + relative[axis] * (bounds.max[axis] - bounds.min[axis]));
 }
 
-function fittedCount(mesh, options) {
+/** Most copies a fitLength array can make without the mesh: exact for a fixed step, else the array limit. */
+export function fitLengthCopyBound(options) {
+  const fixedStep = options.relativeOffset.every(component => component === 0) ? Math.hypot(...options.offset) : 0;
+  if (fixedStep < 1e-9) return MAX_ARRAY_COPIES;
+  return Math.min(MAX_ARRAY_COPIES, Math.floor(options.fitLength / fixedStep + 1e-9) + 1);
+}
+
+export function fittedCount(mesh, options) {
   const stepLength = Math.hypot(...lineStep(mesh, options));
   if (stepLength < 1e-9) throw new RangeError(`fitLength needs a copy step above 0, but the offset moves each copy ${stepLength}. Pass offset or relativeOffset that moves the copies.`);
   const count = Math.floor(options.fitLength / stepLength + 1e-9) + 1;
