@@ -31,6 +31,24 @@ For normalized distance `t = distance / radius`, the radial influence is `1 - 10
 
 Laplacian smoothing can shrink volume and soften boundaries. It does not preserve volume or guarantee collision-free topology.
 
+## Radial symmetry: one stroke repeated around an axis
+
+A vase, a wheel or a flower wants one stroke repeated around an axis. The `sculpt` mesh edit (and `sculptMesh`) takes a `radial` field next to `symmetry`:
+
+```json
+{ "op": "sculpt", "strokes": [{ "type": "inflate", "center": [0.7, 0.7, 0], "radius": 0.4, "strength": 0.25 }], "radial": { "axis": "y", "count": 8 } }
+```
+
+On a sphere this gives eight equal bumps in a ring around the pole. The still came from this edit, seen from along the axis.
+
+- `axis` is `x`, `y` or `z`. `count` is a whole number from 2 to 64. `center` is an optional point on the axis and defaults to the origin, the same point the mirror planes pass through.
+- Each dab is copied at equal angles around the axis. A `delta` (grab and the drag brushes) and a `direction` turn with their dab.
+- Order with `symmetry`: mirror planes first, then each mirrored dab is repeated around the axis. A dab on the axis is applied once, and so is any copy that lands on another copy of the same stroke (for example a mirrored dab that equals a turned one), so nothing is doubled. That also holds for a dab on a mirror plane while `radial` is set.
+- A wrong `axis`, a `count` outside 2 to 64 or a `center` that is not three numbers throws an error that says what to pass. `radial` cannot sit in the same edit as a whole-mesh filter entry. The vertex budget counts the copies.
+- Strokes run in order, copies of one stroke in a fixed order, so the same input gives the same bytes. Without `radial` nothing changes. With it the optional Rust or WASM accelerator is skipped.
+- Cost: one stroke on a 100k vertex grid took about 90 ms with count 1 and about 140 ms with count 8 (measured on the development Mac, a single dab with a small radius).
+- The `mesh_edit` tool schema lists the fields of a `sculpt` edit and rejects unknown ones, so agents reach `radial` through the library and recipes, not through `mesh_edit`, until that schema grows the field. Studio has no control for it yet.
+
 ## Seams and normals
 
 Vertices with exactly equal input Float32 positions move together. This preserves duplicated UV seams. Nearly coincident positions are not welded, and separate shells at the same position are treated as one group. Cancelling normals at coincident positions throw rather than choosing an arbitrary direction.
