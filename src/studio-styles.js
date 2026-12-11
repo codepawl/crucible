@@ -1958,7 +1958,7 @@ ${STUDIO_PROPERTY_PANELS_CSS}
   inset-inline-start: 50%;
   inset-block-end: var(--studio-edge);
   transform: translateX(-50%);
-  inline-size: min(620px, calc(100% - var(--studio-edge) * 2));
+  inline-size: min(820px, calc(100% - var(--studio-edge) * 2));
   gap: 8px;
   z-index: 5;
 }
@@ -3174,7 +3174,7 @@ ${STUDIO_PROPERTY_PANELS_CSS}
 .crucible-studio[data-floating="false"]:not([data-compact="true"]) {
   --studio-dock-gutter: 8px;
   --studio-viewport-start: max(var(--studio-dock-left, 0px), var(--studio-dock-gutter));
-  background: var(--studio-bg);
+  background: var(--studio-panel);
 }
 .crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-viewport {
   inset: calc(var(--studio-dock-bar) + var(--studio-dock-gutter)) max(var(--studio-dock-side), var(--studio-dock-gutter)) var(--studio-dock-gutter) var(--studio-viewport-start);
@@ -3184,7 +3184,7 @@ ${STUDIO_PROPERTY_PANELS_CSS}
   inset: 0 0 auto;
   box-sizing: border-box;
   block-size: var(--studio-dock-bar);
-  padding-inline: 4px;
+  padding: 0;
   background: var(--studio-bg);
   pointer-events: auto;
 }
@@ -3213,7 +3213,7 @@ ${STUDIO_PROPERTY_PANELS_CSS}
   padding: 8px;
   gap: 8px;
   align-items: stretch;
-  background: var(--studio-bg);
+  background: var(--studio-panel);
   pointer-events: auto;
 }
 /* One column width and one split: the cards fill the column whatever the floating cards were sized to. */
@@ -3241,8 +3241,8 @@ ${STUDIO_PROPERTY_PANELS_CSS}
   inset-block-start: calc(var(--studio-edge) + 54px); max-inline-size: min(460px, calc(100% - 2 * var(--studio-edge)));
 }
 .crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-bottombar {
-  inset-inline-start: calc(var(--studio-rail) + (100% - var(--studio-rail) - var(--studio-dock-side)) / 2);
-  inline-size: min(620px, calc(100% - var(--studio-rail) - var(--studio-dock-side) - var(--studio-edge) * 2));
+  inset-inline-start: calc(var(--studio-viewport-start, 8px) + (100% - var(--studio-viewport-start, 8px) - var(--studio-dock-side)) / 2);
+  inline-size: min(860px, calc(100% - var(--studio-viewport-start, 8px) - var(--studio-dock-side) - var(--studio-edge) * 2));
 }
 @media (forced-colors: active) {
   .crucible-studio button[aria-pressed="true"] {

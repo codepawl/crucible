@@ -22,9 +22,8 @@ registerStudioStyle(`
   content: "";
   position: absolute;
   inset: auto 0 0 0;
-  block-size: 5px;
-  background: var(--studio-panel);
-  box-shadow: 0 1px 0 color-mix(in srgb, var(--studio-text) 8%, transparent);
+  block-size: 1px;
+  background: var(--studio-border);
   pointer-events: none;
   z-index: 0;
 }
@@ -32,10 +31,20 @@ registerStudioStyle(`
   position: relative;
   z-index: 1;
 }
+.crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-menubar > .crucible-studio-island:first-child {
+  margin-inline-start: 4px;
+}
+.crucible-studio[data-floating="false"]:not([data-compact="true"]):not([data-desktop="true"]) .crucible-studio-menubar > .crucible-studio-spacer + .crucible-studio-island,
+.crucible-studio[data-floating="false"]:not([data-compact="true"])[data-desktop="true"][data-desktop-platform="darwin"] .crucible-studio-menubar > .crucible-studio-spacer + .crucible-studio-island {
+  margin-inline-end: 4px;
+}
+.crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-menubar .crucible-studio-name-editor:not([data-placement="beside"]) .crucible-studio-name-error {
+  inset-block-start: calc(100% + var(--studio-space-12));
+}
 .crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-workspace-bar {
   align-self: flex-end;
   padding: 0;
-  margin-block-end: 4px;
+  margin-block-end: 0;
   gap: 8px;
 }
 .crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-workspaces {

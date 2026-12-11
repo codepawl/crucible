@@ -5,7 +5,13 @@ import { registerStudioStyle } from './studio-registry.js';
 
 const STUDIO_TIMELINE_ROWS_CSS = `
 /* The rows sit above the scrub row, so the bar wraps: controls, drawer, rows and editor take a full line, the scrub row and bookmarks share the last. */
-.crucible-studio-bottombar { flex-wrap: wrap; }
+.crucible-studio-bottombar {
+  flex-wrap: wrap;
+  padding: var(--studio-space-8) var(--studio-space-12);
+}
+.crucible-studio-bottombar :is(button, input, select):focus-visible {
+  outline-offset: -2px;
+}
 .crucible-studio-timeline-controls,
 .crucible-studio-motion-drawer,
 .crucible-studio-keyrows,
@@ -22,7 +28,7 @@ const STUDIO_TIMELINE_ROWS_CSS = `
   flex-wrap: wrap;
   align-items: center;
   gap: var(--studio-space-8);
-  padding-block-end: var(--studio-space-4);
+  padding: 0;
 }
 .crucible-studio-timeline-group {
   display: inline-flex;
@@ -33,55 +39,60 @@ const STUDIO_TIMELINE_ROWS_CSS = `
   font-size: 11.5px;
   color: var(--studio-muted);
 }
-.crucible-studio-timeline-controls input[type="number"] {
+.crucible-studio-timeline-controls input[type="number"],
+.crucible-studio-motion-add input[type="number"] {
   inline-size: 56px;
   min-block-size: 28px;
+  padding: var(--studio-space-4) var(--studio-space-8);
+  border: 1px solid var(--studio-border);
+  border-radius: var(--studio-radius-control);
+  background: var(--studio-surface);
+  color: var(--studio-text);
   font-family: var(--studio-font-mono);
   font-variant-numeric: tabular-nums;
   font-size: 11.5px;
 }
-.crucible-studio-timeline-controls select {
+.crucible-studio-timeline-controls select,
+.crucible-studio-motion-add select {
   min-block-size: 28px;
+  padding: var(--studio-space-4) var(--studio-space-8);
+  border: 1px solid var(--studio-border);
+  border-radius: var(--studio-radius-control);
+  background: var(--studio-surface);
+  color: var(--studio-text);
   font-size: 11.5px;
 }
 .crucible-studio button.crucible-studio-timeline-toggle {
   min-block-size: 28px;
   padding: var(--studio-space-4) var(--studio-space-8);
+  border: 1px solid var(--studio-border);
+  border-radius: var(--studio-radius-control);
   font-size: 11.5px;
+}
+.crucible-studio button.crucible-studio-timeline-drawer-toggle {
+  margin-inline-start: auto;
 }
 .crucible-studio button.crucible-studio-timeline-toggle[aria-pressed="true"],
 .crucible-studio button.crucible-studio-timeline-toggle[aria-expanded="true"] {
   color: var(--studio-accent);
+  border-color: color-mix(in srgb, var(--studio-accent) 45%, transparent);
   background: color-mix(in srgb, var(--studio-accent) 14%, transparent);
 }
 .crucible-studio-motion-drawer {
   display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  align-items: start;
+  align-content: start;
   gap: var(--studio-space-8);
   padding: var(--studio-space-8);
-  margin-block-end: var(--studio-space-4);
   border-radius: var(--studio-radius-control);
   background: var(--studio-surface);
-  max-block-size: min(176px, calc(100dvh - 380px));
+  max-block-size: min(220px, calc(100dvh - 300px));
   overflow-y: auto;
 }
 .crucible-studio[data-workspace="animate"]:has(.crucible-studio-motion-drawer:not([hidden])) .crucible-studio-bottombar {
-  transform: none;
-  inset-inline-start: max(244px, calc((100% - var(--studio-side-width, 284px) - 24px - 620px) / 2));
-  inline-size: min(620px, calc(100% - var(--studio-side-width, 284px) - 280px));
-  max-block-size: min(260px, calc(100dvh - 200px));
+  max-block-size: min(360px, calc(100dvh - 180px));
   overflow-y: auto;
-}
-.crucible-studio[data-workspace="animate"][data-floating="false"]:not([data-compact="true"]):has(.crucible-studio-motion-drawer:not([hidden])) .crucible-studio-bottombar {
-  transform: none;
-  inset-inline-start: auto;
-  inset-inline-end: calc(var(--studio-edge, 12px) + var(--studio-dock-side, 0px));
-  inline-size: min(620px, calc(100% - var(--studio-viewport-start, 8px) - var(--studio-dock-side, 0px) - 208px));
-  max-block-size: min(260px, calc(100dvh - 200px));
-  overflow-y: auto;
-}
-.crucible-studio[data-workspace="animate"]:has(.crucible-studio-motion-drawer:not([hidden])) .crucible-studio-readout {
-  inset-block-end: var(--studio-edge);
-  inset-inline-start: var(--studio-edge);
 }
 @media (max-width: 1000px) {
   .crucible-studio[data-workspace="animate"]:has(.crucible-studio-motion-drawer:not([hidden])) .crucible-studio-readout {
@@ -93,26 +104,26 @@ const STUDIO_TIMELINE_ROWS_CSS = `
 .crucible-studio .crucible-studio-motion-item > button {
   min-block-size: 28px;
   padding: var(--studio-space-4) var(--studio-space-8);
-  border: 1px solid color-mix(in srgb, var(--studio-text) 16%, transparent);
+  border: 1px solid var(--studio-border);
   border-radius: var(--studio-radius-control);
-  background: color-mix(in srgb, var(--studio-text) 8%, transparent);
+  background: var(--studio-surface);
   color: var(--studio-text);
   font-size: 11.5px;
   font-weight: 600;
 }
 .crucible-studio .crucible-studio-motion-add > button:hover,
 .crucible-studio .crucible-studio-motion-item > button:hover {
-  background: color-mix(in srgb, var(--studio-text) 14%, transparent);
-}
-.crucible-studio .crucible-studio-motion-add input[type="number"] {
-  inline-size: 56px;
+  background: color-mix(in srgb, var(--studio-text) 10%, transparent);
 }
 .crucible-studio-motion-section {
   display: grid;
-  gap: var(--studio-space-4);
+  align-content: start;
+  gap: var(--studio-space-8);
   padding: var(--studio-space-8);
+  border: 1px solid var(--studio-border);
   border-radius: var(--studio-radius-control);
   background: var(--studio-panel);
+  min-inline-size: 0;
 }
 .crucible-studio-motion-section-head {
   display: flex;
@@ -131,7 +142,7 @@ const STUDIO_TIMELINE_ROWS_CSS = `
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--studio-space-8);
+  gap: var(--studio-space-4);
   padding: var(--studio-space-4) var(--studio-space-8);
   border-radius: var(--studio-radius-control);
   background: var(--studio-surface);
@@ -145,8 +156,8 @@ const STUDIO_TIMELINE_ROWS_CSS = `
 }
 .crucible-studio-motion-add select,
 .crucible-studio-motion-add input {
-  min-block-size: 28px;
-  font-size: 11.5px;
+  min-inline-size: 0;
+  flex: 1 1 auto;
 }
 .crucible-studio-motion-empty {
   margin: 0;
@@ -160,7 +171,7 @@ const STUDIO_TIMELINE_ROWS_CSS = `
   display: flex;
   flex-direction: column;
   gap: 0;
-  max-block-size: 120px;
+  max-block-size: 132px;
   overflow-y: auto;
 }
 /* The title column is as wide as the buttons of the scrub row, so a lane lies over the scrub track and keys line up. */
@@ -225,7 +236,7 @@ const STUDIO_TIMELINE_ROWS_CSS = `
   display: flex;
   align-items: center;
   gap: var(--studio-space-4);
-  padding-block-end: var(--studio-space-4);
+  padding: 0;
 }
 .crucible-studio-keyeditor input[type="number"] {
   flex: 1 1 0;

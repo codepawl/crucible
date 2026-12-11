@@ -288,7 +288,7 @@ export function createTimelinePanel({
   });
   const drawerToggleButton = createElement(documentReference, 'button', {
     type: 'button',
-    className: 'crucible-studio-timeline-toggle',
+    className: 'crucible-studio-timeline-toggle crucible-studio-timeline-drawer-toggle',
     textContent: 'Motion & Constraints',
     attributes: { 'aria-expanded': 'false' },
   });
