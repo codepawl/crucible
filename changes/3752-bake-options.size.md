@@ -1,0 +1,1 @@
+- scene:agent-scene+lazy: the two bake options and the island edge padding module cost 9 bytes gzip and load only with the mesh map bake, so the core rows stay level
