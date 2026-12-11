@@ -802,17 +802,30 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
     }
     const hit = raycastSurface(pixelX, pixelY);
     if (!hit) return false;
-    const geometry = state.part.geometry;
-    const originalPositions = Float32Array.from(geometry.positions);
-    const originalNormals = Float32Array.from(geometry.normals);
-    const indices = wholeGeometryOfParts(state.parts).indices;
-    activeStroke = {
+    activeStroke = newActiveStroke({
       invert: Boolean(invert),
       selectRule: intersectRules(activeSelectRule(), autoMaskRule(state.mesh, hit.localPoint, {
         connected: strokeOptions.autoMaskConnected,
         faceSet: strokeOptions.autoMaskFaceSet,
       })),
-      brushPoint: hit.localPoint,
+      point: hit.localPoint,
+    });
+    hover(pixelX, pixelY);
+    if (!ANCHORED_DRAG_BRUSHES.has(brush) && brush !== 'snakeHook') {
+      applyDab(buildDab(hit.localPoint));
+    }
+    return true;
+  }
+
+  function newActiveStroke({ invert, selectRule, point }) {
+    const geometry = state.part.geometry;
+    const originalPositions = Float32Array.from(geometry.positions);
+    const originalNormals = Float32Array.from(geometry.normals);
+    const indices = wholeGeometryOfParts(state.parts).indices;
+    return {
+      invert,
+      selectRule,
+      brushPoint: point,
       spacingCarry: 0,
       workingMesh: state.mesh,
       originalPositions,
@@ -821,17 +834,30 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
       renderNormals: new Float32Array(originalNormals.length),
       indices,
       strokes: [],
-      lastCenter: hit.localPoint,
-      grabAnchor: hit.localPoint,
-      lastPlanePoint: hit.localPoint,
+      lastCenter: point,
+      grabAnchor: point,
+      lastPlanePoint: point,
       grabMesh: state.mesh,
       grabNormal: viewPlaneNormalLocal(state.inverseWorldMatrix, controller),
     };
-    hover(pixelX, pixelY);
-    if (!ANCHORED_DRAG_BRUSHES.has(brush) && brush !== 'snakeHook') {
-      applyDab(buildDab(hit.localPoint));
+  }
+
+  /** A full stroke is committed as its own edit and the drag goes on in a new one, so a long drag never goes dead. */
+  function applyDabOrContinue(dab) {
+    if (applyDab(dab)) return true;
+    if (!activeStroke || !dabBudgetReached()) return false;
+    const previous = activeStroke;
+    if (!commitActiveStroke()) return false;
+    if (state.editCount >= MAX_LOG_ENTRIES) {
+      announce(`This mesh already has ${MAX_LOG_ENTRIES} edits, the most one mesh holds, so it cannot take another sculpt.`);
+      return false;
     }
-    return true;
+    activeStroke = {
+      ...newActiveStroke({ invert: previous.invert, selectRule: previous.selectRule, point: previous.lastCenter }),
+      brushPoint: previous.brushPoint,
+      spacingCarry: previous.spacingCarry,
+    };
+    return applyDab(dab);
   }
 
   function planePointAtPixel(pixelX, pixelY, anchor, normal) {
@@ -903,13 +929,18 @@ export function createSculptMode({ controller, announce = () => {}, getRenderer 
     activeStroke.spacingCarry = segment.carry;
     let applied = false;
     for (const center of segment.dabs) {
-      applied = applyDab(buildDab(center)) || applied;
+      if (!activeStroke) break;
+      applied = applyDabOrContinue(buildDab(center)) || applied;
     }
     return applied;
   }
 
   function endStroke() {
     if (gestures.dragging) return gestures.end();
+    return commitActiveStroke();
+  }
+
+  function commitActiveStroke() {
     if (!activeStroke || !state) return false;
     const strokeToCommit = activeStroke;
     activeStroke = null;

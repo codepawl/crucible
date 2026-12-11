@@ -2,6 +2,8 @@ import './support/load-agent-scene-modules.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createAgentScene } from '../src/agent-scene.js';
+import { meshEditSourceOf } from '../src/agent-mesh.js';
+import { sculptMesh } from '../src/mesh-sculpt.js';
 import { markLiveGeometry } from '../src/live-geometry.js';
 import { createStudioController } from '../src/studio.js';
 import { createSculptBar, createSculptMode } from '../src/studio-sculpt-mode.js';
@@ -10,24 +12,25 @@ import { byDataset, dispatch, installStudioDom } from './support/studio-dom.mjs'
 
 const CAMERA = { eye: [2.2, 2.0, 4.2], target: [0, 0, 0], up: [0, 1, 0], fov: 45, near: 0.1, far: 100 };
 
-function mountSculpt() {
+function mountSculpt(priorEdits = []) {
   const recipe = {
     format: 'crucible.scene',
     schemaVersion: 1,
     materials: [{ id: 'clay', color: [0.7, 0.55, 0.5] }],
-    geometries: [{ id: 'shape', type: 'mesh', base: { type: 'sphere', segments: 16, rings: 10 } }],
+    geometries: [{ id: 'shape', type: 'mesh', base: { type: 'sphere', segments: 16, rings: 10 }, ...(priorEdits.length ? { edits: priorEdits } : {}) }],
     nodes: [{ id: 'hero', geometry: 'shape', material: 'clay' }],
     camera: CAMERA,
   };
+  const messages = [];
   const controller = createStudioController({ scene: createAgentScene(recipe), viewportWidth: 800, viewportHeight: 600 });
   controller.selectNode('hero');
   const updatePart = (_renderer, part, positions) => {
     part.geometry.positions.set(positions);
     markLiveGeometry(part.geometry);
   };
-  const sculptMode = createSculptMode({ controller, announce: () => {}, getRenderer: () => ({}), updatePart });
+  const sculptMode = createSculptMode({ controller, announce: message => messages.push(message), getRenderer: () => ({}), updatePart });
   sculptMode.enter('hero');
-  return { controller, sculptMode };
+  return { controller, sculptMode, messages };
 }
 
 function mountBar(testContext, storage) {
@@ -94,7 +97,7 @@ test('presets save, apply, rename and delete from the popover and a name is show
 
   sculptMode.setBrush('draw');
   sculptMode.setRadius(0.2);
-  sculptMode.strokeOptions.setSpacing(10);
+  sculptMode.strokeOptions.setSpacing(5);
   select.value = '<b>Rock</b>';
   dispatch(select, 'change');
   assert.deepEqual(
@@ -131,6 +134,7 @@ test('a stroke keeps the stored sculpt form, is one undo step, and stabilise and
   const { controller, sculptMode } = mountSculpt();
   sculptMode.setBrush('inflate');
   sculptMode.setRadius(0.1);
+  sculptMode.strokeOptions.setSpacing(100);
   const zigzagPixels = Array.from({ length: 12 }, (_, index) => controller.projectWorldPoint([-0.22 + index * 0.04, index % 2 === 0 ? 0.05 : -0.05, 0.6]));
   const plain = strokeDabs(sculptMode, controller, zigzagPixels);
   assert.equal(plain.op, 'sculpt');
@@ -168,4 +172,54 @@ test('disposing the bar with the popover open leaves no document listener behind
   bar.dispose();
   assert.equal(keydownListeners(dom.document), 0);
   assert.equal(byDataset(bar.element, 'sculptStrokePopover', 'true').hidden, true);
+});
+
+function longDragPixels(controller) {
+  return Array.from({ length: 60 }, (_, index) => controller.projectWorldPoint([-0.45 + index * 0.015, 0, 0.6]));
+}
+
+function dragAll(sculptMode, pixels) {
+  assert.equal(sculptMode.beginStroke(pixels[0].x, pixels[0].y), true);
+  for (const pixel of pixels.slice(1)) sculptMode.moveStroke(pixel.x, pixel.y);
+  sculptMode.endStroke();
+}
+
+function sculptEditsOf(controller) {
+  return controller.exportRecipe().geometries.find(candidate => candidate.id === 'shape').edits ?? [];
+}
+
+test('a drag past the stroke cap commits several edits and carries on with no gap or repeated dab at the joins', () => {
+  const { controller, sculptMode } = mountSculpt();
+  sculptMode.setBrush('inflate');
+  sculptMode.setRadius(0.1);
+  sculptMode.strokeOptions.setSpacing(5);
+  const part = controller.scene.parts.find(candidate => candidate.name === 'hero');
+  let expectedMesh = meshEditSourceOf(part.geometry).mesh;
+  dragAll(sculptMode, longDragPixels(controller));
+  const edits = sculptEditsOf(controller);
+  assert.ok(edits.length >= 4, `${edits.length} edits`);
+  edits.forEach(edit => assert.ok(edit.strokes.length <= 32, 'each edit keeps the stroke cap'));
+  const dabs = edits.flatMap(edit => edit.strokes);
+  assert.ok(dabs.length >= 100, `${dabs.length} dabs`);
+  for (let index = 1; index < dabs.length; index++) {
+    const gap = Math.hypot(...dabs[index].center.map((value, axis) => value - dabs[index - 1].center[axis]));
+    assert.ok(gap > 0.0035 && gap < 0.0065, `gap ${gap} before dab ${index}: no repeated or missing dab`);
+  }
+  for (const edit of edits) expectedMesh = sculptMesh(expectedMesh, { strokes: edit.strokes }).mesh;
+  const resultMesh = meshEditSourceOf(part.geometry).mesh;
+  assert.deepEqual(Array.from(resultMesh.positions), Array.from(expectedMesh.positions));
+  for (let step = 0; step < edits.length; step++) assert.equal(controller.undo(), true);
+  assert.equal(sculptEditsOf(controller).length, 0, 'undo steps back one segment at a time');
+});
+
+test('the mesh edit limit stops a long drag once and says so once', () => {
+  const prior = Array.from({ length: 255 }, () => ({ op: 'sculpt', strokes: [{ type: 'inflate', center: [0, 0, 0], radius: 0.05, strength: 0.01 }] }));
+  const { controller, sculptMode, messages } = mountSculpt(prior);
+  sculptMode.setBrush('inflate');
+  sculptMode.setRadius(0.1);
+  sculptMode.strokeOptions.setSpacing(5);
+  dragAll(sculptMode, longDragPixels(controller));
+  assert.equal(sculptEditsOf(controller).length, 256);
+  assert.equal(messages.filter(message => /already has 256 edits/.test(message)).length, 1);
+  assert.equal(sculptMode.stroking, false);
 });
