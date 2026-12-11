@@ -4,6 +4,9 @@
 //   addToChat(items)         the person chose Add to chat on the object menu
 //   ask({ prompt, items })   the person typed a request in the box that Ask the agent opens at the pointer
 // An item is { kind: 'node' | 'camera' | 'sun' | 'light', id, label }. Without a host nothing here shows.
+// A face pick from the Face rule tab is { kind: 'faces', id (the part), label (a sentence), rule (a `select` rule, plain JSON),
+// exact, robust }. Studio's own agent chat sends it as a text block after the person's words (studio-agent-attachments.js); a host
+// that shows its own chat gets the same item through addToChat.
 export const AGENT_CONTEXT_LIMITS = Object.freeze({ itemCount: 50, labelLength: 120, promptLength: 4000 });
 const HOST_FUNCTIONS = Object.freeze(['selectionChanged', 'addToChat', 'ask']);
 const ASK_BOX_MARGIN = 8;
