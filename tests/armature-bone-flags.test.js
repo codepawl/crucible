@@ -2,12 +2,14 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
 import { loadArmatureBoneFlags } from '../src/mesh.js';
-import { computeSkinWeights } from '../src/rig.js';
+import { poseJointMatrices } from '../src/pose-library.js';
+import { computeSkinWeights, normalizeArmatures } from '../src/rig.js';
 import {
   addBoneCollection,
   alignBoneRoll,
   assignBonesToCollection,
   boneRestMatrices,
+  bonePoseFromRigPose,
   boneWorldMatrices,
   computeDeformSkinWeights,
   connectedBoneProblems,
@@ -15,11 +17,13 @@ import {
   MAX_BONE_COLLECTIONS,
   nonDeformingBones,
   removeBoneCollection,
+  rigPoseFromBonePose,
   setBoneCollectionVisible,
   setBoneConnected,
   setBoneDeform,
   setBoneInherit,
   setBoneRoll,
+  stripBoneFlags,
   unassignBonesFromCollection,
   visibleBones,
 } from '../src/armature-bone-flags.js';
@@ -231,17 +235,138 @@ test('nonDeformingBones lists the marked bones in bone order for an exporter', (
   assert.deepEqual(nonDeformingBones(chain()), []);
 });
 
-test('dropping non-deforming influences scales the rest to 1 and counts vertices left with none', () => {
-  const armature = setBoneDeform(chain(), 'b', false);
-  const geometry = {
-    positions: new Float32Array(9),
+function orphanGeometry(orphanPosition) {
+  return {
+    positions: new Float32Array([0, 0, 0, ...orphanPosition, 0, 0, 0]),
     skinIndices: new Uint16Array([0, 1, 0, 0, 1, 0, 0, 0, 0, 2, 0, 0]),
     skinWeights: new Float32Array([0.5, 0.25, 0.25, 0, 1, 0, 0, 0, 0.5, 0.5, 0, 0]),
   };
+}
+
+test('dropping non-deforming influences scales the rest to 1 and binds a vertex left with none to the nearest deforming bone', () => {
+  const armature = setBoneDeform(chain(), 'b', false);
+  const geometry = orphanGeometry([0, 2.9, 0]);
   const { geometry: result, summary } = dropNonDeformingInfluences(armature, geometry);
-  closeTo(Array.from(result.skinWeights), [2 / 3, 0, 1 / 3, 0, 0, 0, 0, 0, 0.5, 0.5, 0, 0], 'weights', 1e-6);
-  assert.deepEqual(summary, { changedVertices: 2, unweightedVertices: 1 });
+  closeTo(Array.from(result.skinWeights), [2 / 3, 0, 1 / 3, 0, 1, 0, 0, 0, 0.5, 0.5, 0, 0], 'weights', 1e-6);
+  assert.deepEqual(Array.from(result.skinIndices.slice(4, 8)), [2, 0, 0, 0], 'the vertex near the top of c is bound to c, not to b');
+  assert.deepEqual(summary, { changedVertices: 2, reboundVertices: 1 });
   assert.equal(geometry.skinWeights[1], 0.25, 'the input is not changed');
+  for (let vertex = 0; vertex < 3; vertex++) {
+    const total = [0, 1, 2, 3].reduce((sum, slot) => sum + result.skinWeights[vertex * 4 + slot], 0);
+    assert.ok(Math.abs(total - 1) < 1e-6, `vertex ${vertex} sums to 1`);
+  }
+});
+
+test('a rebound vertex halfway between two deforming bones goes to the lower bone index', () => {
+  const armature = setBoneDeform(chain(), 'b', false);
+  const { geometry: result } = dropNonDeformingInfluences(armature, orphanGeometry([0, 1.5, 0]));
+  assert.deepEqual(Array.from(result.skinIndices.slice(4, 8)), [0, 0, 0, 0]);
+  assert.deepEqual(Array.from(result.skinWeights.slice(4, 8)), [1, 0, 0, 0]);
+});
+
+test('onOrphan error names the first vertex left with no weight and the count', () => {
+  const armature = setBoneDeform(chain(), 'b', false);
+  assert.throws(() => dropNonDeformingInfluences(armature, orphanGeometry([0, 2.9, 0]), { onOrphan: 'error' }), /1 vertices have weight only on non-deforming bones, the first is vertex 1/);
+  assert.throws(() => dropNonDeformingInfluences(armature, orphanGeometry([0, 2.9, 0]), { onOrphan: 'drop' }), /onOrphan must be "nearest" or "error"/);
+  const everyone = ['a', 'b', 'c'].reduce((rig, name) => setBoneDeform(rig, name, false), chain());
+  assert.throws(() => dropNonDeformingInfluences(everyone, orphanGeometry([0, 2.9, 0])), /every bone is marked deform: false/);
+});
+
+test('connecting off adds no tails and gives the same JSON, and stripBoneFlags output passes normalizeArmatures', () => {
+  const plain = { id: 'rig', bones: [{ name: 'a', parent: null, head: [0, 0, 0] }, { name: 'b', parent: 'a', head: [0, 1, 0] }] };
+  assert.equal(JSON.stringify(setBoneConnected(plain, 'b', false)), JSON.stringify(plain));
+  let flagged = setBoneConnected(withBone(chain(), 'b', { head: [0, 1.5, 0] }), 'b', true);
+  flagged = setBoneDeform(setBoneInherit(setBoneRoll(flagged, 'c', 0.5), 'c', { rotation: false, scale: 'none' }), 'a', false);
+  flagged = assignBonesToCollection(addBoneCollection(flagged, 'Fingers'), 'Fingers', ['c']);
+  const stripped = stripBoneFlags(flagged);
+  assert.deepEqual(Object.keys(stripped.bones[2]), ['name', 'parent', 'head', 'tail']);
+  assert.equal(stripped.boneCollections, undefined);
+  assert.equal(normalizeArmatures([stripped], { resolveBounds: () => null })[0].bones.length, 3);
+  assert.throws(() => normalizeArmatures([flagged], { resolveBounds: () => null }));
+  assert.equal(JSON.stringify(stripBoneFlags(chain())), JSON.stringify(chain()));
+});
+
+function seededRandom(seed) {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
+    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
+    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function randomArmature(random) {
+  const bones = [0, 1, 2, 3].map(index => {
+    const head = [0, 1, 2].map(() => random() * 4 - 2);
+    const length = [0, 1, 2].map(() => random() - 0.5);
+    const tail = head.map((component, axis) => component + length[axis] + (Math.abs(length[axis]) < 0.3 && axis === 1 ? 0.5 : 0));
+    const bone = { name: `bone${index}`, parent: index === 0 ? null : `bone${Math.floor(random() * index)}`, head, tail };
+    return random() < 0.5 ? { ...bone, roll: random() * 6 - 3 } : bone;
+  });
+  return { id: 'rig', bones };
+}
+
+function randomPose(random, armature) {
+  const pose = {};
+  for (const bone of armature.bones) {
+    const quaternion = [0, 1, 2, 3].map(() => random() * 2 - 1);
+    const length = Math.hypot(...quaternion);
+    const factor = 0.5 + random();
+    pose[bone.name] = { rotation: quaternion.map(component => component / length), scale: [factor, factor, factor], translation: [0, 1, 2].map(() => random() - 0.5) };
+  }
+  return pose;
+}
+
+function rigJointPositions(armature, rigPose) {
+  const palette = poseJointMatrices(armature, rigPose);
+  return armature.bones.map((bone, index) => {
+    const matrix = Array.from(palette.slice(index * 16, index * 16 + 16));
+    return [0, 1, 2].map(row => matrix[row] * bone.head[0] + matrix[4 + row] * bone.head[1] + matrix[8 + row] * bone.head[2] + matrix[12 + row]);
+  });
+}
+
+test('a pose converted from the rig frame puts every joint where the rig puts it, for 50 seeded armatures, and converts back', () => {
+  const random = seededRandom(3752);
+  for (let round = 0; round < 50; round++) {
+    const armature = randomArmature(random);
+    const rigPose = randomPose(random, armature);
+    const bonePose = bonePoseFromRigPose(armature, rigPose);
+    const worlds = boneWorldMatrices(armature, bonePose);
+    const expected = rigJointPositions(armature, rigPose);
+    worlds.forEach((world, index) => closeTo(world.slice(12, 15), expected[index], `round ${round} bone ${index}`));
+    const back = rigPoseFromBonePose(armature, bonePose);
+    for (const [name, entry] of Object.entries(rigPose)) {
+      closeTo(back[name].rotation, entry.rotation, `round ${round} ${name} rotation`);
+      closeTo(back[name].translation, entry.translation, `round ${round} ${name} translation`);
+      closeTo(back[name].scale, entry.scale, `round ${round} ${name} scale`);
+    }
+  }
+});
+
+test('the same pose in the two frames differs: a turn about x on a bone along x', () => {
+  const armature = {
+    id: 'rig',
+    bones: [
+      { name: 'b', parent: null, head: [0, 1, 0], tail: [1, 1, 0] },
+      { name: 'c', parent: 'b', head: [1, 1, 0], tail: [2, 1, 0] },
+    ],
+  };
+  const turnX = { b: { rotation: [SQRT_HALF, 0, 0, SQRT_HALF] } };
+  closeTo(rigJointPositions(armature, turnX)[1], [1, 1, 0], 'rig keeps c where it was');
+  closeTo(boneWorldMatrices(armature, turnX)[1].slice(12, 15), [0, 1, 1], 'the same numbers in the bone frame move c to (0, 1, 1)');
+  const converted = bonePoseFromRigPose(armature, turnX);
+  closeTo(converted.b.rotation, [0, SQRT_HALF, 0, SQRT_HALF], 'a turn about the bone y axis');
+  closeTo(boneWorldMatrices(armature, converted)[1].slice(12, 15), [1, 1, 0], 'converted, c stays at (1, 1, 0)');
+  closeTo(rigPoseFromBonePose(armature, turnX).b.rotation, [0, -SQRT_HALF, 0, SQRT_HALF], 'a bone turn about its x axis, which points along -y, is a turn about -y of the rig');
+});
+
+test('a non-uniform scale is refused on a turned rest frame and passes on an identity one', () => {
+  const turned = { id: 'rig', bones: [{ name: 'b', parent: null, head: [0, 0, 0], tail: [1, 0, 0] }] };
+  assert.throws(() => bonePoseFromRigPose(turned, { b: { scale: [1, 2, 1] } }), /not uniform/);
+  const upright = { id: 'rig', bones: [{ name: 'b', parent: null, head: [0, 0, 0], tail: [0, 1, 0] }] };
+  assert.deepEqual(bonePoseFromRigPose(upright, { b: { scale: [1, 2, 1] } }).b.scale, [1, 2, 1]);
+  assert.throws(() => bonePoseFromRigPose(turned, { nope: {} }), /is not a bone/);
 });
 
 test('collections add, assign, unassign, hide and remove, and an input is never changed', () => {

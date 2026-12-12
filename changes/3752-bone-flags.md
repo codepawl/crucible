@@ -1,1 +1,1 @@
-- `loadArmatureBoneFlags()` gives library functions for bone roll, a connected pin, inherit rotation and scale flags, a deform flag and bone collections on an armature; no recipe field or tool reaches them yet (#3752)
+- `loadArmatureBoneFlags()` gives library functions for bone roll, a connected pin, inherit rotation and scale flags, a deform flag and bone collections on an armature, with converters between the rig pose frame and the bone rest frame; no recipe field or tool reaches them yet (#3752)

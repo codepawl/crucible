@@ -1,3 +1,4 @@
+import { quat } from 'gl-matrix';
 import { computeSkinWeights } from './rig.js';
 
 // Per-bone flags and bone collections for an armature of the recipe `armatures` list: { id, bones: [{ name, parent, head, tail?,
@@ -7,7 +8,9 @@ import { computeSkinWeights } from './rig.js';
 // recipe field or tool reaches them: they are library data for code that evaluates or exports an armature itself.
 //
 // Matrices are 16 numbers, column-major, in the armature's own space. A pose is { boneName: { translation, rotation, scale } }
-// with every field optional: `rotation` is a unit quaternion [x, y, z, w], and all three act in the bone's own rest frame.
+// with every field optional: `rotation` is a unit quaternion [x, y, z, w], and all three act in the bone's own rest frame
+// (y along head to tail, turned by roll). The rig of src/rig.js and src/pose-library.js poses about axes aligned with the
+// armature instead; `bonePoseFromRigPose` and `rigPoseFromBonePose` convert between the two.
 
 export const MAX_BONES = 128;
 export const MAX_BONE_COLLECTIONS = 32;
@@ -173,7 +176,7 @@ export function alignBoneRoll(armature, bone, worldVector) {
 /**
  * `connected: true` moves the head of `bone` onto the tail of its parent and pins it there: a pose translation on a connected
  * bone is ignored by `boneWorldMatrices`. Every bone keeps an explicit tail in the result, and children keep their world rest
- * positions because their heads are absolute. `false` unpins and moves nothing.
+ * positions because their heads are absolute. `false` unpins, moves nothing and adds no tails.
  */
 export function setBoneConnected(armature, bone, connected) {
   const tool = 'setBoneConnected';
@@ -184,9 +187,9 @@ export function setBoneConnected(armature, bone, connected) {
   if (connected && (target.parent === null || target.parent === undefined)) {
     throw fail(tool, `bone ${JSON.stringify(bone)} has no parent to connect to; connect a bone that has one.`);
   }
-  const explicit = withExplicitTails(armature);
-  const parentTail = connected ? explicit.bones.find(candidate => candidate.name === target.parent).tail : null;
-  return replaceBone(explicit, index, copy => {
+  const base = connected ? withExplicitTails(armature) : armature;
+  const parentTail = connected ? base.bones.find(candidate => candidate.name === target.parent).tail : null;
+  return replaceBone(base, index, copy => {
     if (connected) {
       copy.head = parentTail.slice();
       copy.connected = true;
@@ -195,6 +198,17 @@ export function setBoneConnected(armature, bone, connected) {
     }
     return copy;
   });
+}
+
+/** The armature without the keys of this module (bone roll, connected, inherit and deform flags, collections), so it passes `normalizeArmatures`. Heads, tails and parents stay as they are. */
+export function stripBoneFlags(armature) {
+  readArmature('stripBoneFlags', armature);
+  const { boneCollections: _collections, ...rest } = armature;
+  const bones = armature.bones.map(bone => {
+    const { roll: _roll, connected: _connected, inheritRotation: _rotation, inheritScale: _scale, deform: _deform, ...plain } = bone;
+    return plain;
+  });
+  return { ...rest, bones };
 }
 
 /** Names of connected bones whose head is no longer at their parent's tail, so a later edit can find and repair them. */
@@ -337,6 +351,88 @@ export function boneWorldMatrices(armature, pose = {}) {
   return worlds;
 }
 
+const IDENTITY_TOLERANCE = 1e-12;
+
+/** The rest rotation of each bone (x, y, z axes with roll) as a unit quaternion [x, y, z, w], in bone order. */
+function restQuaternions(armature) {
+  return boneRestMatrices(armature).map(matrix => quat.fromMat3(new Array(4), [...matrix.slice(0, 3), ...matrix.slice(4, 7), ...matrix.slice(8, 11)]));
+}
+
+function readConvertiblePose(tool, armature, pose) {
+  if (!pose || typeof pose !== 'object' || Array.isArray(pose)) throw fail(tool, `pose must be an object of bone name to { translation, rotation, scale }; got ${JSON.stringify(pose)?.slice(0, 60)}.`);
+  Object.keys(pose).forEach(name => readBone(tool, armature, name));
+  return pose;
+}
+
+function isIdentityRotation(rotation) {
+  return Math.abs(Math.abs(rotation[3]) - 1) < IDENTITY_TOLERANCE;
+}
+
+function convertPose(tool, armature, pose, toBoneFrame) {
+  readArmature(tool, armature);
+  readConvertiblePose(tool, armature, pose);
+  const rests = restQuaternions(armature);
+  const result = {};
+  for (const [name, entry] of Object.entries(pose)) {
+    const index = armature.bones.findIndex(bone => bone.name === name);
+    const bone = armature.bones[index];
+    // A rig pose R about armature axes is Q R' Q^-1 for the bone pose R', so going to the bone frame uses Q^-1 and back uses Q.
+    const turn = toBoneFrame ? quat.invert(new Array(4), rests[index]) : rests[index];
+    const converted = {};
+    if (entry.rotation !== undefined) {
+      quaternionLinear(entry.rotation, tool, name);
+      const unit = quat.normalize(new Array(4), entry.rotation);
+      converted.rotation = quat.multiply(new Array(4), turn, quat.multiply(new Array(4), unit, quat.invert(new Array(4), turn)));
+    }
+    if (entry.scale !== undefined) {
+      const scale = readVector(tool, entry.scale, `pose scale of ${JSON.stringify(name)}`);
+      const uniform = Math.max(...scale) - Math.min(...scale) <= IDENTITY_TOLERANCE * Math.max(1, ...scale.map(Math.abs));
+      if (!uniform && !isIdentityRotation(rests[index])) {
+        throw fail(tool, `pose scale ${JSON.stringify(scale)} of ${JSON.stringify(name)} is not uniform, and the rest frame of that bone is turned (by its direction or roll), so the scale cannot be written in the other frame; pass one number three times, such as [2, 2, 2].`);
+      }
+      converted.scale = scale.slice();
+    }
+    if (entry.translation !== undefined) {
+      const translation = readVector(tool, entry.translation, `pose translation of ${JSON.stringify(name)}`);
+      const connected = bone.connected === true;
+      if (toBoneFrame && connected && translation.some(component => component !== 0)) {
+        throw fail(tool, `pose translation of ${JSON.stringify(name)} is set but the bone is connected to its parent, which keeps no pose translation; remove the translation or unconnect the bone with setBoneConnected(armature, ${JSON.stringify(name)}, false).`);
+      }
+      converted.translation = !toBoneFrame && connected ? [0, 0, 0] : vectorByQuaternion(turn, translation);
+    }
+    result[name] = converted;
+  }
+  return result;
+}
+
+function vectorByQuaternion(rotation, vector) {
+  const [x, y, z] = rotation;
+  const w = rotation[3];
+  const cross = [y * vector[2] - z * vector[1], z * vector[0] - x * vector[2], x * vector[1] - y * vector[0]];
+  const twice = [2 * cross[0], 2 * cross[1], 2 * cross[2]];
+  return [
+    vector[0] + w * twice[0] + (y * twice[2] - z * twice[1]),
+    vector[1] + w * twice[1] + (z * twice[0] - x * twice[2]),
+    vector[2] + w * twice[2] + (x * twice[1] - y * twice[0]),
+  ];
+}
+
+/**
+ * Rewrites a pose made for the rig of src/rig.js and src/pose-library.js (every bone rests with identity rotation, so a pose acts
+ * about armature-aligned axes) as the pose `boneWorldMatrices` reads (axes of the bone's rest frame, roll included). The two
+ * give the same joint positions. A rotation is conjugated by the bone's rest rotation, a translation turned into the bone's
+ * frame, a uniform scale kept. A non-uniform scale is refused unless that bone's rest rotation is the identity. Inherit flags are
+ * not part of the rig, so the match holds for bones with the default flags.
+ */
+export function bonePoseFromRigPose(armature, rigPose) {
+  return convertPose('bonePoseFromRigPose', armature, rigPose, true);
+}
+
+/** The inverse of `bonePoseFromRigPose`: a pose in the bone's rest frame rewritten for the rig. A connected bone gets no translation. */
+export function rigPoseFromBonePose(armature, bonePose) {
+  return convertPose('rigPoseFromBonePose', armature, bonePose, false);
+}
+
 /**
  * `computeSkinWeights` for the bones that deform: `options` are its options, with `segments` listing every bone in bone order
  * and `paintedWeights` optionally the same. A bone marked `deform: false` gets no weight, and the result's `indices` and
@@ -363,13 +459,40 @@ export function computeDeformSkinWeights(armature, options) {
   return { indices, weights: result.weights, unweighted: result.unweighted, boneTotals };
 }
 
+function distanceToSegment(point, head, tail) {
+  const along = subtract(tail, head);
+  const lengthSquared = dot(along, along);
+  const fraction = lengthSquared === 0 ? 0 : Math.min(1, Math.max(0, dot(subtract(point, head), along) / lengthSquared));
+  return Math.hypot(...subtract(point, [0, 1, 2].map(axis => head[axis] + along[axis] * fraction)));
+}
+
+/** The deforming bone whose head to tail segment is nearest `point`; a tie goes to the lower bone index. */
+function nearestDeformingBone(point, armature, tails, silent) {
+  let best = -1;
+  let bestDistance = Infinity;
+  armature.bones.forEach((bone, index) => {
+    if (silent.has(index)) return;
+    const distance = distanceToSegment(point, bone.head, tails[index]);
+    if (distance < bestDistance) {
+      best = index;
+      bestDistance = distance;
+    }
+  });
+  return best;
+}
+
 /**
  * Removes the weight of non-deforming bones from skinned render geometry (four joints per vertex, joint = bone index) and scales
- * the rest to sum to 1. Returns { geometry, summary: { changedVertices, unweightedVertices } }; a vertex left with no weight keeps zeros.
+ * the rest to sum to 1. A vertex whose only weight was on non-deforming bones would be left with none, so by default
+ * (`onOrphan: 'nearest'`) it is bound fully to the deforming bone whose head to tail segment is nearest its position (a tie goes
+ * to the lower bone index); `onOrphan: 'error'` throws naming the first such vertex and the count instead. A vertex that had
+ * no non-deforming weight is not touched, even one that had no weight at all.
+ * Returns { geometry, summary: { changedVertices, reboundVertices } }.
  */
-export function dropNonDeformingInfluences(armature, geometry) {
+export function dropNonDeformingInfluences(armature, geometry, { onOrphan = 'nearest' } = {}) {
   const tool = 'dropNonDeformingInfluences';
   readArmature(tool, armature);
+  if (onOrphan !== 'nearest' && onOrphan !== 'error') throw fail(tool, `onOrphan must be "nearest" or "error"; got ${JSON.stringify(onOrphan)}.`);
   const vertexCount = (geometry?.positions?.length ?? 0) / 3;
   if (!Number.isInteger(vertexCount) || vertexCount === 0 || geometry.skinIndices?.length !== vertexCount * 4 || geometry.skinWeights?.length !== vertexCount * 4) {
     throw fail(tool, 'geometry needs positions with skinIndices and skinWeights of four values per vertex. Bind or import the mesh to a skeleton first.');
@@ -377,8 +500,8 @@ export function dropNonDeformingInfluences(armature, geometry) {
   const silent = new Set(armature.bones.map((bone, index) => (bone.deform === false ? index : -1)).filter(index => index >= 0));
   const skinIndices = Uint16Array.from(geometry.skinIndices);
   const skinWeights = Float32Array.from(geometry.skinWeights);
+  const orphans = [];
   let changedVertices = 0;
-  let unweightedVertices = 0;
   for (let vertex = 0; vertex < vertexCount; vertex++) {
     const slots = [0, 1, 2, 3].map(slot => vertex * 4 + slot);
     if (!slots.some(slot => skinWeights[slot] > 0 && silent.has(skinIndices[slot]))) continue;
@@ -386,9 +509,21 @@ export function dropNonDeformingInfluences(armature, geometry) {
     slots.forEach(slot => { if (silent.has(skinIndices[slot])) skinWeights[slot] = 0; });
     const total = slots.reduce((sum, slot) => sum + skinWeights[slot], 0);
     if (total > 0) slots.forEach(slot => { skinWeights[slot] /= total; });
-    else unweightedVertices++;
+    else orphans.push(vertex);
   }
-  return { geometry: { ...geometry, skinIndices, skinWeights }, summary: { changedVertices, unweightedVertices } };
+  if (orphans.length > 0 && onOrphan === 'error') {
+    throw fail(tool, `${orphans.length} vertices have weight only on non-deforming bones, the first is vertex ${orphans[0]}; pass onOrphan: "nearest" to bind them to the nearest deforming bone, or set deform back to true on a bone that should carry them.`);
+  }
+  if (orphans.length > 0 && silent.size === armature.bones.length) {
+    throw fail(tool, 'every bone is marked deform: false, so no bone can take the weight; set deform back to true on at least one bone.');
+  }
+  const tails = orphans.length > 0 ? boneTails(armature) : [];
+  for (const vertex of orphans) {
+    const point = [0, 1, 2].map(axis => geometry.positions[vertex * 3 + axis]);
+    skinIndices.set([nearestDeformingBone(point, armature, tails, silent), 0, 0, 0], vertex * 4);
+    skinWeights.set([1, 0, 0, 0], vertex * 4);
+  }
+  return { geometry: { ...geometry, skinIndices, skinWeights }, summary: { changedVertices, reboundVertices: orphans.length } };
 }
 
 function readCollectionName(tool, value) {
