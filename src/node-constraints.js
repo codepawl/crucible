@@ -368,9 +368,8 @@ function normalizeDriver(input, position, ids) {
   if (component !== undefined && !AXES.includes(component)) throw new RangeError(`${label} component must be x, y or z.`);
   if (kind === 'node') {
     if (!movableIds.has(id)) throw new RangeError(`${label} node must be a node ID in this recipe; got ${JSON.stringify(id)}.`);
-    if (!['translation', 'rotation', 'scale', 'visible'].includes(property)) throw new RangeError(`${label} property must be translation, rotation, scale or visible.`);
-    if (property === 'visible' && component !== undefined) throw new RangeError(`${label} visible takes no component; the expression gives 1 (shown) or 0 (hidden), such as { "gt": ["time", 1] }.`);
-    if (property !== 'visible' && component === undefined) throw new RangeError(`${label} needs a component: x, y or z. Rotation is Euler XYZ in degrees.`);
+    if (!['translation', 'rotation', 'scale'].includes(property)) throw new RangeError(`${label} property must be translation, rotation or scale.`);
+    if (component === undefined) throw new RangeError(`${label} needs a component: x, y or z. Rotation is Euler XYZ in degrees.`);
   } else if (kind === 'material') {
     if (!materialIds.has(id)) throw new RangeError(`${label} material was not found: ${JSON.stringify(id)}.`);
     const isVector = MATERIAL_VECTORS.includes(property);
@@ -919,7 +918,7 @@ export function createNodeConstraintEvaluator({ hierarchy, rootMatrix, constrain
     const value = driver.compiled.evaluate(context);
     const { kind, id, property, component } = driver.target;
     const index = AXES.indexOf(component);
-    if (SCALAR_TARGET_KINDS.includes(kind) || kind === 'camera' || property === 'visible') {
+    if (SCALAR_TARGET_KINDS.includes(kind) || kind === 'camera') {
       drivenLooks.push({ target: driver.target, value });
       return;
     }
@@ -1042,7 +1041,7 @@ export function createNodeConstraintEvaluator({ hierarchy, rootMatrix, constrain
       const drivenLooks = [];
       for (const driver of compiledDrivers) applyDriver(driver, locals, context, touchedMaterials, drivenLooks);
       for (const constraint of compiledConstraints) applyConstraint(constraint, locals, context);
-      const written = new Set([...compiledDrivers.filter(driver => driver.target.kind === 'node' && driver.target.property !== 'visible').map(driver => driver.target.id), ...compiledConstraints.map(constraint => constraint.node)]);
+      const written = new Set([...compiledDrivers.filter(driver => driver.target.kind === 'node').map(driver => driver.target.id), ...compiledConstraints.map(constraint => constraint.node)]);
       const nodes = new Map([...written].map(id => [id, locals[indexById.get(id)]]));
       for (const [id, frame] of nodes) {
         if (![...frame.translation, ...frame.rotation, ...frame.scale].every(Number.isFinite)) throw new RangeError(`Motion constraints produced an invalid pose for node ${id}.`);

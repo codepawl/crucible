@@ -1,7 +1,7 @@
 import { invalidField } from './field-error.js';
 
 export function recipeUsesVisibility(recipe) {
-  return recipe.collections?.some(collection => collection.visible === false) || recipe.nodes.some(node => node.visible !== undefined) || [recipe.motion?.tracks, recipe.motion?.drivers?.map(driver => driver.target)].flat().some(source => source?.kind === 'node' && source.property === 'visible');
+  return recipe.collections?.some(collection => collection.visible === false) || recipe.nodes.some(node => node.visible !== undefined) || Boolean(recipe.motion?.tracks?.some(track => track.kind === 'node' && track.property === 'visible'));
 }
 
 /** Node IDs a node opacity track fades: each tracked node and everything under it. Empty when no track animates opacity. */

@@ -868,7 +868,7 @@ function drivenLightColor(recipe, id) {
 
 /** IDs of the nodes a driver or constraint writes. */
 function constrainedNodeIds(motion) {
-  const driven = (motion.drivers ?? []).filter(driver => driver.target.kind === 'node' && driver.target.property !== 'visible').map(driver => driver.target.id);
+  const driven = (motion.drivers ?? []).filter(driver => driver.target.kind === 'node').map(driver => driver.target.id);
   return new Set([...driven, ...(motion.constraints ?? []).map(constraint => constraint.node)]);
 }
 
@@ -1040,10 +1040,6 @@ export function compileAgentMotion(input, recipe, { normalized = false, geometri
     if (!output.materials.has(target.id)) output.materials.set(target.id, {});
     output.materials.get(target.id)[target.property] = target.component === undefined ? 0 : new Float64Array(3);
   }
-  for (const { target } of (motion.drivers ?? []).filter(driver => driver.target.kind === 'node' && driver.target.property === 'visible')) {
-    if (!output.nodes.has(target.id)) output.nodes.set(target.id, {});
-    output.nodes.get(target.id).visible = 0;
-  }
   for (const { target } of (motion.drivers ?? []).filter(driver => driver.target.kind === 'light' || driver.target.kind === 'morph')) {
     const patches = target.kind === 'light' ? output.lights : output.morphs;
     if (!patches.has(target.id)) patches.set(target.id, {});
@@ -1214,7 +1210,7 @@ export function compileAgentMotion(input, recipe, { normalized = false, geometri
       }
       for (const { target, value } of evaluated?.looks ?? []) {
         if (target.kind === 'camera') continue;
-        const patch = ({ node: output.nodes, light: output.lights, morph: output.morphs })[target.kind].get(target.id);
+        const patch = (target.kind === 'light' ? output.lights : output.morphs).get(target.id);
         if (target.component === undefined) patch[target.property] = value;
         else patch[target.property][COMPONENT_INDEX[target.component]] = value;
       }

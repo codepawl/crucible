@@ -88,37 +88,6 @@ test('a constraint influence driven by a node transform blends at three times', 
   }
 });
 
-test('a visible driver hides a node from a node transform at three times, and hides its children', () => {
-  const recipe = recipeWith({
-    duration: 2, tracks: [LEAD_TRACK],
-    drivers: [{ target: { kind: 'node', id: 'shown', property: 'visible' }, expression: { gt: [LEAD_X, 1] } }],
-  });
-  recipe.nodes.push({ id: 'child', parent: 'shown', geometry: 'box', material: 'paint' });
-  const scene = createAgentScene(recipe);
-  // lead.x is 0, 2, 4: hidden, shown, shown.
-  for (const [time, visible] of [[0, false], [1, true], [2, true]]) {
-    scene.sampleMotion(time);
-    assert.equal(partNamed(scene, 'shown').visibility.visible, visible, `shown at ${time}`);
-    assert.equal(partNamed(scene, 'child').visibility.visible, visible, `child at ${time}`);
-    assert.equal(partNamed(scene, 'lead').visibility.visible, true);
-  }
-});
-
-test('a visible driver leaves the transform of its node alone and refuses values other than 1 or 0', () => {
-  const scene = createAgentScene(recipeWith({
-    duration: 2, tracks: [LEAD_TRACK],
-    drivers: [{ target: { kind: 'node', id: 'shown', property: 'visible' }, expression: { mul: [LEAD_X, 0.25] } }],
-  }));
-  scene.sampleMotion(0);
-  assert.throws(() => scene.sampleMotion(1), /1 \(shown\) or 0 \(hidden\)/);
-  const plain = createAgentScene(recipeWith({
-    duration: 2, tracks: [LEAD_TRACK],
-    drivers: [{ target: { kind: 'node', id: 'shown', property: 'visible' }, expression: { gt: [LEAD_X, 1] } }],
-  }));
-  plain.sampleMotion(2);
-  assert.deepEqual(translationOf(plain, 'shown'), [0, 2, 0]);
-});
-
 test('every driver reads the pose from before drivers, so two drivers that read each other never loop', () => {
   const scene = createAgentScene(recipeWith({
     duration: 2, tracks: [LEAD_TRACK],
@@ -139,16 +108,14 @@ test('unknown armatures, bones and nodes are refused with what to pass and the k
   const build = target => () => createAgentScene(recipeWith({ duration: 2, tracks: [], drivers: [{ target, expression: 1 }] }));
   assert.throws(build({ kind: 'bone', id: 'rg', bone: 'arm', property: 'rotation', component: 'z' }), /armature was not found: "rg".*\(rig\)/);
   assert.throws(build({ kind: 'bone', id: 'rig', bone: 'hand', property: 'rotation', component: 'z' }), /bone "hand" is not in armature "rig".*\(root, arm\)/);
-  assert.throws(build({ kind: 'bone', id: 'rig', bone: 'arm', property: 'visible', component: 'z' }), /visible takes no component/);
+  assert.throws(build({ kind: 'bone', id: 'rig', bone: 'arm', property: 'visible', component: 'z' }), /property must be translation, rotation or scale/);
   assert.throws(build({ kind: 'bone', id: 'rig', bone: 'arm', property: 'rotation' }), /needs a component/);
   assert.throws(build({ kind: 'node', id: 'rig', bone: 'arm', property: 'rotation', component: 'z' }), /bone only with kind "bone"/);
   assert.throws(build({ kind: 'node', id: 'ghost', property: 'visible' }), /must be a node ID in this recipe/);
-  assert.throws(build({ kind: 'node', id: 'shown', property: 'visible', component: 'x' }), /visible takes no component/);
+  assert.throws(build({ kind: 'node', id: 'shown', property: 'visible' }), /property must be translation, rotation or scale/);
 });
 
-test('a driven bone or visible property cannot also have a track', () => {
+test('a driven bone cannot also have a track', () => {
   const armTrack = { kind: 'node', id: 'rig-arm', property: 'rotation', keyframes: [{ time: 0, value: [0, 0, 0, 1] }, { time: 1, value: [0, 0, 0, 1] }] };
   assert.throws(() => createAgentScene(recipeWith({ duration: 2, tracks: [armTrack], drivers: [{ target: boneArm('rotation', 'z'), expression: 0 }] })), /a track on node rig-arm already moves rotation/);
-  const visibleTrack = { kind: 'node', id: 'shown', property: 'visible', keyframes: [{ time: 0, value: 1 }, { time: 1, value: 0 }] };
-  assert.throws(() => createAgentScene(recipeWith({ duration: 2, tracks: [visibleTrack], drivers: [{ target: { kind: 'node', id: 'shown', property: 'visible' }, expression: 1 }] })), /a track on node shown already moves visible/);
 });

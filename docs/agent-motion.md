@@ -408,12 +408,11 @@ gives 0 in a field but is a non-finite result in a driver, which is an error, so
 
 ### Driver targets
 
-A driver can pose a named bone, hide a node, or fade a constraint. These forms work through the library and recipes; the MCP `scene_create` and `scene_apply` schemas list only the first five kinds below, so an agent cannot pass `bone` or a `visible` target yet, and `scene_capabilities` does not list them.
+A driver can pose a named bone or fade a constraint. These forms work through the library and recipes; the MCP `scene_create` and `scene_apply` schemas list only the first five kinds below, so an agent cannot pass `bone` yet, and `scene_capabilities` does not list it. A node's visibility is not a driver target; animate it with a `visible` track.
 
 | Target | Form | Value |
 | --- | --- | --- |
 | node | `{ "kind": "node", "id", "property": "translation" \| "rotation" \| "scale", "component" }` | metres, degrees (Euler XYZ), scale above 0 |
-| node visibility | `{ "kind": "node", "id", "property": "visible" }`, no component | exactly 1 (shown) or 0 (hidden), so use `gt`, `lt` or `if`; a node's children follow it |
 | bone | `{ "kind": "bone", "id": "<armature id>", "bone": "<name>", "property", "component" }` | as a node; the bone is the node `<prefix><name>` |
 | material | `{ "kind": "material", "id", "property" }` | as listed above |
 | light, morph | `{ "kind": "light" \| "morph", "id", "property" }` | intensity 0 to 100000, weight 0 to 1 |
@@ -421,13 +420,12 @@ A driver can pose a named bone, hide a node, or fade a constraint. These forms w
 | constraint influence | the constraint's own `influence` field takes an expression | clamped to 0 to 1 |
 
 ```js
-// An arm bone turns 10 degrees for each metre the node "lead" is moved, and a prop shows once "lead" passes x 1.
+// An arm bone turns 10 degrees for each metre the node "lead" is moved.
 const motion = {
   duration: 2,
   tracks: [{ kind: 'node', id: 'lead', property: 'translation', keyframes: [{ time: 0, value: [0, 0, 0] }, { time: 2, value: [4, 0, 0] }] }],
   drivers: [
     { target: { kind: 'bone', id: 'rig', bone: 'arm', property: 'rotation', component: 'z' }, expression: { mul: [{ node: 'lead', property: 'translation', component: 'x' }, 10] } },
-    { target: { kind: 'node', id: 'prop', property: 'visible' }, expression: { gt: [{ node: 'lead', property: 'translation', component: 'x' }, 1] } },
   ],
 };
 ```
