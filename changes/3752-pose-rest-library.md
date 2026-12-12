@@ -1,0 +1,1 @@
+- `loadPoseLibrary()` gives `applyPoseAsRest`, `capturePose`, `applyPoseRecord`, `flipPoseRecord` and `propagatePose`: library functions that make a pose the new rest (moving skinned vertices with it), keep named pose records you can blend and mirror, and copy a pose onto later keys, ready to pass to `set-armatures` and `set-motion` (#3752)
