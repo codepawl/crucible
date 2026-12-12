@@ -4,7 +4,6 @@
 export const MATERIAL_VARIANTS_EXTENSION = 'KHR_materials_variants';
 export const MAX_IMPORTED_MATERIAL_VARIANTS = 256;
 
-const MARKER = 'variant-marker:';
 const stateByImported = new WeakMap();
 
 function meshLabel(document, meshIndex) {
@@ -103,8 +102,16 @@ function sourceWith(bytes, document) {
   return glb.buffer;
 }
 
+// A marker prefix no authored material name starts with, so a material that is named like a marker is never read as one.
+function markerPrefixFor(document) {
+  const names = (document.materials ?? []).map(material => (typeof material?.name === 'string' ? material.name : ''));
+  let prefix = 'variant-marker:';
+  while (names.some(name => name.startsWith(prefix))) prefix = `variant-marker-${prefix.length}:`;
+  return prefix;
+}
+
 // Layer n gives every mapped primitive its n-th distinct variant material under a marker name, so one import per layer decodes the variant materials with their textures.
-function layerDocument(document, plan, layer) {
+function layerDocument(document, plan, layer, prefix) {
   const copy = structuredClone(document);
   const markerIndexes = new Map();
   for (const [key, materialByVariant] of plan.byPrimitive) {
@@ -114,41 +121,39 @@ function layerDocument(document, plan, layer) {
     const markerKey = `${key}:${material}`;
     if (!markerIndexes.has(markerKey)) {
       markerIndexes.set(markerKey, copy.materials.length);
-      copy.materials.push({ ...document.materials[material], name: `${MARKER}${markerKey}` });
+      copy.materials.push({ ...document.materials[material], name: `${prefix}${markerKey}` });
     }
     copy.meshes[meshIndex].primitives[primitiveIndex].material = markerIndexes.get(markerKey);
   }
   return copy;
 }
 
-function markedPrimitiveKey(part) {
+function markedPrimitiveKey(part, prefix) {
   const name = part.material.name;
-  if (typeof name !== 'string' || !name.startsWith(MARKER)) return null;
-  return name.slice(MARKER.length).split(':').slice(0, 2).join(':');
+  if (typeof name !== 'string' || !name.startsWith(prefix)) return null;
+  return name.slice(prefix.length).split(':').slice(0, 2).join(':');
 }
 
 function sameColor(left, right) {
   return Array.isArray(left) && Array.isArray(right) && left.length === right.length && left.every((value, index) => Math.abs(value - right[index]) < 1e-6);
 }
 
-function describeDifference(index, part, imported, what) {
+function describeDifference(index, imported, what) {
   return `readMaterialVariants: part ${index} ("${imported.name}") differs from the source: ${what}. Pass the same source and options that were given to the importer.`;
 }
 
-// The first layer re-imports the file, so its parts must be the parts of `imported`; a source that is another file of the same shape would attach the wrong looks.
-function assertSameImport(imported, firstLayer, document, plan) {
+// The baseline is the source imported as it is, so its parts must be the parts of `imported` (on their default materials); a source that is another file of the same shape would attach the wrong looks.
+function assertSameImport(defaults, imported, baseline) {
   imported.parts.forEach((part, index) => {
-    const again = firstLayer.parts[index];
-    if (again.name !== part.name) throw new RangeError(describeDifference(index, again, part, `the source's part is named "${again.name}"`));
+    const again = baseline.parts[index];
+    const defaultMaterial = defaults[index];
+    if (again.name !== part.name) throw new RangeError(describeDifference(index, part, `the source's part is named "${again.name}"`));
     const vertexCount = again.geometry.positions.length / 3;
     const importedVertexCount = part.geometry.positions.length / 3;
-    if (vertexCount !== importedVertexCount) throw new RangeError(describeDifference(index, again, part, `the source has ${vertexCount} vertices and the import has ${importedVertexCount}`));
-    if (again.geometry.indices.length !== part.geometry.indices.length) throw new RangeError(describeDifference(index, again, part, `the source has ${again.geometry.indices.length} indices and the import has ${part.geometry.indices.length}`));
-    const key = markedPrimitiveKey(again);
-    const primitive = key ? document.meshes[Number(key.split(':')[0])].primitives[Number(key.split(':')[1])] : null;
-    const defaultName = key ? document.materials[primitive.material]?.name : again.material.name;
-    if ((defaultName ?? undefined) !== (part.material.name ?? undefined)) throw new RangeError(describeDifference(index, again, part, `the source's default material is ${JSON.stringify(defaultName)} and the import has ${JSON.stringify(part.material.name)}`));
-    if (!key && part.material.color && again.material.color && !sameColor(part.material.color, again.material.color)) throw new RangeError(describeDifference(index, again, part, `the source's default base colour is ${JSON.stringify(again.material.color)} and the import has ${JSON.stringify(part.material.color)}`));
+    if (vertexCount !== importedVertexCount) throw new RangeError(describeDifference(index, part, `the source has ${vertexCount} vertices and the import has ${importedVertexCount}`));
+    if (again.geometry.indices.length !== part.geometry.indices.length) throw new RangeError(describeDifference(index, part, `the source has ${again.geometry.indices.length} indices and the import has ${part.geometry.indices.length}`));
+    if ((again.material.name ?? undefined) !== (defaultMaterial.name ?? undefined)) throw new RangeError(describeDifference(index, part, `the source's default material is ${JSON.stringify(again.material.name)} and the import has ${JSON.stringify(defaultMaterial.name)}`));
+    if (defaultMaterial.color && again.material.color && !sameColor(defaultMaterial.color, again.material.color)) throw new RangeError(describeDifference(index, part, `the source's default base colour is ${JSON.stringify(again.material.color)} and the import has ${JSON.stringify(defaultMaterial.color)}`));
   });
 }
 
@@ -167,21 +172,33 @@ function withOriginalName(record, definition) {
 export async function readMaterialVariants(imported, source, options = {}) {
   const bytes = await readSourceBytes(source);
   const document = documentOf(bytes);
-  if (!document.extensions?.[MATERIAL_VARIANTS_EXTENSION]) return [];
+  if (!document.extensions || !(MATERIAL_VARIANTS_EXTENSION in document.extensions)) return [];
   const plan = readMaterialVariantPlan(document);
   const { parseGltf } = await import('./gltf.js');
   const { sharedTextures, strict, ...importOptions } = options;
   const layerCount = Math.max(1, ...[...plan.byPrimitive.values()].map(materialByVariant => distinctMaterials(materialByVariant).length));
+  const prefix = markerPrefixFor(document);
+  const previous = stateByImported.get(imported);
+  const defaults = previous ? previous.defaults : imported.parts.map(part => part.material);
   const layers = [];
-  for (let layer = 0; layer < layerCount; layer++) {
-    const layerImport = await parseGltf(sourceWith(bytes, layerDocument(document, plan, layer)), importOptions);
-    if (layerImport.parts.length !== imported.parts.length) throw new RangeError(`readMaterialVariants: the source imports ${layerImport.parts.length} part(s) but the result has ${imported.parts.length}. Pass the source and options you gave the importer.`);
-    layers.push(layerImport);
-    if (layer === 0) assertSameImport(imported, layerImport, document, plan);
+  try {
+    const baseline = await parseGltf(bytes, importOptions);
+    try {
+      if (baseline.parts.length !== imported.parts.length) throw new RangeError(`readMaterialVariants: the source imports ${baseline.parts.length} part(s) but the result has ${imported.parts.length}. Pass the source and options you gave the importer.`);
+      assertSameImport(defaults, imported, baseline);
+    } finally {
+      baseline.dispose();
+    }
+    for (let layer = 0; layer < layerCount; layer++) {
+      layers.push(await parseGltf(sourceWith(bytes, layerDocument(document, plan, layer, prefix)), importOptions));
+    }
+  } catch (error) {
+    layers.forEach(layerImport => layerImport.dispose());
+    throw error;
   }
   const choices = plan.names.map(() => []);
   // Parts of nodes that share a mesh share one material record, and withOriginalName renames it, so every marker is read before the first rename.
-  const markerKeys = layers[0].parts.map(markedPrimitiveKey);
+  const markerKeys = layers[0].parts.map(part => markedPrimitiveKey(part, prefix));
   imported.parts.forEach((part, partIndex) => {
     const key = markerKeys[partIndex];
     if (!key) return;
@@ -195,7 +212,18 @@ export async function readMaterialVariants(imported, source, options = {}) {
     name,
     materials: Object.fromEntries(choices[variantIndex].map(([partIndex, material]) => [imported.parts[partIndex].name, material])),
   }));
-  stateByImported.set(imported, { defaults: imported.parts.map(part => part.material), choices: new Map(plan.names.map((name, index) => [name, choices[index]])) });
+  const state = previous ?? { defaults, layers: [] };
+  state.choices = new Map(plan.names.map((name, index) => [name, choices[index]]));
+  // The layer imports own the variant materials' images, so they are released with the asset and not earlier: an applied variant may still show them.
+  state.layers.push(...layers);
+  if (!previous) {
+    const disposeImport = imported.dispose;
+    imported.dispose = () => {
+      disposeImport();
+      state.layers.forEach(layerImport => layerImport.dispose());
+    };
+  }
+  stateByImported.set(imported, state);
   imported.variants = variants;
   return variants;
 }
