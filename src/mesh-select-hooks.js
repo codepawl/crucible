@@ -3,7 +3,7 @@
 export const FACE_LEAF_KEYS = Object.freeze(['slot', 'faceSet', 'lasso']);
 export const FACE_PATTERN_KEYS = Object.freeze(['linked', 'shrink', 'mirror', 'side', 'checker', 'random', ...FACE_LEAF_KEYS]);
 export const EDGE_PATTERN_KEYS = Object.freeze(['loop', 'ring', 'checker', 'random', 'similar', 'side', 'linked', 'mirror', 'grow', 'shrink', 'lasso']);
-export const VERTEX_PATTERN_KEYS = Object.freeze(['similar', 'side', 'linked', 'mirror', 'grow', 'shrink', 'checker', 'random', 'lasso']);
+export const VERTEX_PATTERN_KEYS = Object.freeze(['loop', 'ring', 'similar', 'side', 'linked', 'mirror', 'grow', 'shrink', 'checker', 'random', 'lasso']);
 export const MAX_PATTERN_DEPTH = 16;
 
 let patternRules = null;

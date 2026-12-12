@@ -83,6 +83,10 @@ export function loadSkinWeightOps() {
 export function loadHeatSkinWeights() {
   return import('./skin-heat-weights.js');
 }
+/** Loads setKeyHandleTypes, refreshKeyHandles, moveKeyHandle, stripKeyHandleTypes, copyKeys and pasteKeys (handle types, copy and paste of motion keys) on first use. */
+export function loadKeyHandles() {
+  return import('./animation-key-handles.js');
+}
 /** Loads arrayMeshShaped (the array modifier with circle, curve and transform layouts, offsets and start and end caps) on first use. */
 export function loadArrayShapes() {
   return import('./mesh-array-shapes.js');
@@ -111,7 +115,11 @@ export function loadUvMaps() {
 export function loadMeshMapChannels() {
   return import('./mesh-map-bake-channels.js');
 }
-/** Loads bakeSculptToLowMesh (a sculpt decimated, unwrapped and baked to a low mesh with normal, AO and curvature maps) on first use. */
+/** Loads resetNormals, averageNormals, setNormalsFromFaces, copyNormal, pasteNormal, pointNormalsAt, smoothNormals and flipNormals (edits of the stored corner normals) on first use. */
+export function loadCustomNormals() {
+  return import('./mesh-custom-normals.js');
+}
+/** Loads bakeSculptToLowMesh(a sculpt decimated, unwrapped and baked to a low mesh with normal, AO and curvature maps) on first use. */
 export function loadSculptBake() {
   return import('./mesh-sculpt-bake.js');
 }
@@ -155,6 +163,10 @@ export function loadParticleExplode() {
 export function loadStrandDynamics() {
   return import('./hair-dynamics.js');
 }
+/** Loads solidifyMeshComplex and solveShellOffset (solidify for non-manifold input and sharp corners that keeps the wall thickness even) on first use. */
+export function loadSolidifyComplex() {
+  return import('./mesh-solidify-complex.js');
+}
 /** Loads resampleStrands, coilStrands, braidStrands and shrinkwrapStrands (whole-strand hair groom ops) on first use. */
 export function loadHairGroomOps() {
   return import('./hair-groom-ops.js');
@@ -162,6 +174,10 @@ export function loadHairGroomOps() {
 /** Loads snakeHookStrands and adjustStrandDensity (drag strand tips along a brush stroke, thin or fill the strands under a brush) on first use. */
 export function loadHairGroomBrushes() {
   return import('./hair-groom-brushes.js');
+}
+/** Loads frizzStrands, noiseStrands and trimStrandsToPlane (random and coherent roughening of strands, cutting strands at a plane) on first use. */
+export function loadHairTextureOps() {
+  return import('./hair-groom-texture-ops.js');
 }
 /** Loads growChildStrands, followGuideStrands, bakeStrandGroom and readBakedFrame (child strands that follow simulated guides, baked to frames) on first use. */
 export function loadStrandChildren() {

@@ -1,0 +1,1 @@
+- entry:mesh+lazy: complex solidify loads only on demand and now closes a wall that ends inside a surface, refuses faces on top of each other and reports a thickness that overlaps the shell itself, which the first version produced as a broken or silently empty solid, and checks the finished solid so a bad one is refused instead of returned
