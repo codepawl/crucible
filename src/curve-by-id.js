@@ -7,6 +7,7 @@ import { mat4, vec3 } from 'gl-matrix';
 import { invalidField } from './field-error.js';
 import { CURVE_ID_HINT, MAX_CURVE_ID_POINTS } from './curve-id-check.js';
 import { agentSceneModule } from './agent-scene-modules.js';
+import { nodeWorldMatrix } from './node-world-matrix.js';
 
 export { checkOnePathSource, MAX_CURVE_ID_POINTS } from './curve-id-check.js';
 
@@ -33,22 +34,6 @@ function curvePointsOf(geometry, label, id) {
   return { positions: resampleSamples(loopOf(samples), cap + 1).points.slice(0, cap), closed };
 }
 
-function localMatrix(node) {
-  return mat4.fromRotationTranslationScale(new Float64Array(16), node.rotation ?? [0, 0, 0, 1], node.translation ?? [0, 0, 0], node.scale ?? [1, 1, 1]);
-}
-
-function worldMatrix(nodesById, node) {
-  const matrix = localMatrix(node);
-  const seen = new Set([node.id]);
-  let parent = node.parent === null || node.parent === undefined ? undefined : nodesById.get(node.parent);
-  while (parent && !seen.has(parent.id)) {
-    seen.add(parent.id);
-    mat4.multiply(matrix, localMatrix(parent), matrix);
-    parent = parent.parent === null || parent.parent === undefined ? undefined : nodesById.get(parent.parent);
-  }
-  return matrix;
-}
-
 function transformed(matrix, positions) {
   return positions.map(position => Array.from(vec3.transformMat4(new Float64Array(3), position, matrix)));
 }
@@ -64,7 +49,7 @@ export function curveWorldPath(recipe, id, label) {
   const geometry = (recipe.geometries ?? []).find(candidate => candidate.id === node.geometry);
   if (geometry?.type !== 'curve') throw invalidField(label, id, `${CURVE_ID_HINT}; node ${JSON.stringify(id)} draws ${geometry ? `a ${geometry.type} geometry` : 'no geometry'}`);
   const { positions, closed } = curvePointsOf(geometry, label, id);
-  return { points: transformed(worldMatrix(nodesById, node), positions), closed };
+  return { points: transformed(nodeWorldMatrix(nodesById, node), positions), closed };
 }
 
 /** The same path with the first point repeated at the end when the curve is closed, for consumers that take an open list. */
@@ -77,7 +62,7 @@ export function resolveCurveEdits(edits, recipe = {}, geometryId) {
   if (!edits.some(edit => edit?.op === 'curve' && edit.curveId !== undefined)) return edits;
   const drawing = (recipe.nodes ?? []).find(node => node.geometry === geometryId);
   const nodesById = new Map((recipe.nodes ?? []).map(node => [node.id, node]));
-  const worldToMesh = drawing ? mat4.invert(new Float64Array(16), worldMatrix(nodesById, drawing)) : mat4.create();
+  const worldToMesh = drawing ? mat4.invert(new Float64Array(16), nodeWorldMatrix(nodesById, drawing)) : mat4.create();
   return edits.map((edit, index) => {
     if (edit?.op !== 'curve' || edit.curveId === undefined) return edit;
     const path = curveWorldPath(recipe, edit.curveId, `edits[${index}].curveId`);

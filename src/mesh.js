@@ -103,6 +103,10 @@ export function loadShrinkwrapAux() {
 export function loadUvEdits() {
   return import('./mesh-uv-edit.js');
 }
+/** Loads mirrorMeshAboutNode and nodeMirrorPlanes (the mirror about the plane of another node, from two world matrices) on first use. */
+export function loadMirrorAboutNode() {
+  return import('./mesh-mirror-node.js');
+}
 /** Loads cameraPathKeysFromTrack and parseCameraTrackText (a tracked camera made elsewhere, as keys for createCameraPath) on first use. */
 export function loadCameraTrackImport() {
   return import('./camera-track-import.js');

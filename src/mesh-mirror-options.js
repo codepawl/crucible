@@ -2,6 +2,7 @@ import { createMeshData, TAG_PREFIX, GROUP_PREFIX } from './mesh-data.js';
 import { mirrorMesh } from './mesh-stack.js';
 import { mirrorMeshAxes } from './mesh-reshape.js';
 import { editField, editBoolean, editVector3 } from './mesh-edit-field.js';
+import { mirrorAboutNodePlanes, checkWorldMatrix } from './mesh-mirror-node-plane.js';
 
 // Options of the mirror edit and stack node beyond the registry entry in mesh-operations.js (#3752), kept here so the core bundle
 // does not carry their names. With none of them the edit is exactly `mirrorMeshAxes`.
@@ -11,8 +12,10 @@ import { editField, editBoolean, editVector3 } from './mesh-edit-field.js';
 // on the far side of the plane onto it before mirroring (the positive side is the source, the negative side with `flip`).
 // `mirrorU` and `mirrorV` turn u or v into 1 - u or 1 - v on the mirrored half. `mirrorGroups` carries vertex groups over and swaps
 // the side suffix of a group name on the mirrored half (arm.L to arm.R, arm_l to arm_r) for the x plane.
+// `planeNode` names another node of the scene whose world origin holds the plane, perpendicular to that node's own `axis`; the scene
+// build turns it into `planeMatrices` ({ mesh, reference }, two column-major world matrices), which a library call may also pass.
 
-export const MIRROR_OPTION_FIELDS = Object.freeze(['center', 'translation', 'rotation', 'clipping', 'mirrorU', 'mirrorV', 'mirrorGroups']);
+export const MIRROR_OPTION_FIELDS = Object.freeze(['center', 'translation', 'rotation', 'clipping', 'mirrorU', 'mirrorV', 'mirrorGroups', 'planeNode', 'planeMatrices']);
 const MIRROR_FLAGS = Object.freeze(['clipping', 'mirrorU', 'mirrorV', 'mirrorGroups']);
 const FRAME_FIELDS = Object.freeze(['center', 'translation', 'rotation']);
 const AXIS_INDEX = Object.freeze({ x: 0, y: 1, z: 2 });
@@ -20,6 +23,7 @@ const SIDE_SWAPS = Object.freeze([['.L', '.R'], ['.l', '.r'], ['_L', '_R'], ['_l
 
 /** Validate the extra mirror fields of one edit and copy the ones that are set onto `normalized`. */
 export function normalizeMirrorOptions(edit, normalized, index, finiteNumber) {
+  normalizeNodePlane(edit, normalized, index);
   if (edit.center !== undefined && edit.translation !== undefined) {
     throw editField(index, 'translation', edit.translation, 'left out when center is given: pass center for a plane through a point, or translation and rotation for another frame, not both');
   }
@@ -41,6 +45,32 @@ export function normalizeMirrorOptions(edit, normalized, index, finiteNumber) {
   if (normalized.mirrorGroups && normalized.bisect) {
     throw editField(index, 'mirrorGroups', true, 'left out when bisect is true, because a bisect rebuilds the kept half without vertex groups; remove mirrorGroups or bisect');
   }
+}
+
+const MAX_NODE_ID_LENGTH = 128;
+
+function normalizeNodePlane(edit, normalized, index) {
+  if (edit.planeNode === undefined && edit.planeMatrices === undefined) return;
+  const given = edit.planeNode === undefined ? 'planeMatrices' : 'planeNode';
+  for (const field of FRAME_FIELDS) {
+    if (edit[field] !== undefined) throw editField(index, field, edit[field], `left out when ${given} is given, because the plane comes from that node: remove ${field} or ${given}`);
+  }
+  if (edit.planeNode !== undefined && edit.planeMatrices !== undefined) {
+    throw editField(index, 'planeMatrices', edit.planeMatrices, 'left out when planeNode is given: the scene build fills it in from the node; pass planeNode in a recipe or planeMatrices in a library call, not both');
+  }
+  if (edit.planeNode !== undefined) {
+    if (typeof edit.planeNode !== 'string' || edit.planeNode === '' || edit.planeNode.length > MAX_NODE_ID_LENGTH) {
+      throw editField(index, 'planeNode', edit.planeNode, `the ID of another node in this scene, 1 to ${MAX_NODE_ID_LENGTH} characters, such as "mirror_plane"`);
+    }
+    normalized.planeNode = edit.planeNode;
+    return;
+  }
+  const matrices = edit.planeMatrices;
+  if (!matrices || typeof matrices !== 'object' || Array.isArray(matrices)) {
+    throw editField(index, 'planeMatrices', matrices, 'a record { mesh, reference } of two column-major 4x4 world matrices (16 numbers each)');
+  }
+  const check = field => checkWorldMatrix(`edits[${index}].planeMatrices.${field}`, matrices[field]);
+  normalized.planeMatrices = { mesh: Array.from(check('mesh')), reference: Array.from(check('reference')) };
 }
 
 const hasOptions = edit => MIRROR_OPTION_FIELDS.some(field => edit[field] !== undefined);
@@ -184,6 +214,10 @@ function mirrorOnePlane(mesh, axis, edit) {
 /** The mirror edit: `mirrorMeshAxes` when no extra option is set, else the same mirror about the chosen plane with the options applied per axis. */
 export function mirrorWithOptions(mesh, edit) {
   const axes = edit.axes ?? [edit.axis];
+  if (edit.planeNode !== undefined) {
+    throw new RangeError(`mirror planeNode ${JSON.stringify(edit.planeNode)}: only a scene recipe can look up a node. Build the mesh inside a recipe, or pass planeMatrices (the mesh node's and the reference's world matrices) in a library call.`);
+  }
+  if (edit.planeMatrices !== undefined) return mirrorAboutNodePlanes(mesh, edit, mirrorWithOptions);
   if (!hasOptions(edit)) return mirrorMeshAxes(mesh, { ...edit, axes });
   const placement = framePlacement(edit);
   let current = placement ? convertFrame(mesh, placement, false) : mesh;

@@ -1,0 +1,1 @@
+- scene:agent-scene+lazy: the mirror about another node adds its plane maths and the lookup of the named node to the mesh module that loads on demand; the core scene bundle does not grow
