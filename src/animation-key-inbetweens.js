@@ -16,6 +16,8 @@ export const RELAX_FACTOR_RANGE = Object.freeze([0, 1]);
 export const BLEND_FACTOR_RANGE = Object.freeze([-1, 1]);
 const TIME_TOLERANCE = 1e-9;
 const NEARLY_PARALLEL = 0.9995;
+const NEIGHBOUR_OPTIONS = ['selection', 'factor'];
+const UNIT_LENGTH_TOLERANCE = 1e-9;
 
 function fail(tool, message) {
   return new RangeError(`${tool}: ${message}`);
@@ -82,6 +84,14 @@ function readTracks(tool, tracks) {
   tracks.forEach((track, index) => readTrack(tool, track, `tracks[${index}]`));
 }
 
+function readOptions(tool, options, allowed) {
+  if (!isPlainObject(options)) throw fail(tool, `pass an options object with ${allowed.join(', ')}; got ${shown(options)}.`);
+  for (const key of Object.keys(options)) {
+    if (!allowed.includes(key)) throw fail(tool, `unknown option ${shown(key)}; pass ${allowed.join(', ')}.`);
+  }
+  return options;
+}
+
 function readFactor(tool, factor, [low, high], meaning) {
   if (!Number.isFinite(factor) || factor < low || factor > high) {
     throw fail(tool, `factor must be a number from ${low} to ${high} (${meaning}); got ${shown(factor)}.`);
@@ -136,8 +146,15 @@ function normalized(quaternion) {
   return length === 0 ? quaternion : quaternion.map(part => part / length);
 }
 
+// A directly authored key may not be unit length; a unit one is left exactly as it is so its bytes do not change.
+function toUnitLength(quaternion) {
+  return Math.abs(Math.hypot(...quaternion) - 1) > UNIT_LENGTH_TOLERANCE ? normalized(quaternion) : quaternion;
+}
+
 // Shortest-arc slerp (the second quaternion is negated when the dot is negative); t outside 0..1 carries on past the ends.
-function slerpShortest(from, to, factor) {
+function slerpShortest(rawFrom, rawTo, factor) {
+  const from = toUnitLength(rawFrom);
+  const to = toUnitLength(rawTo);
   const flip = quaternionDot(from, to) < 0 ? -1 : 1;
   const target = to.map(part => part * flip);
   const cosine = quaternionDot(from, target);
@@ -230,6 +247,8 @@ function lineBetween(key, previous, next, quaternion) {
 function scaleAwayFromLine(scale) {
   return (key, previous, next, quaternion) => {
     if (!previous || !next) return undefined;
+    // Scale 1 is a no-op; the line arithmetic would only add rounding noise.
+    if (scale === 1) return key.value;
     const line = lineBetween(key, previous, next, quaternion);
     if (quaternion) return scaleRotationFrom(line, key.value, scale);
     return line.map((part, axis) => part + (key.value[axis] - part) * scale);
@@ -243,8 +262,9 @@ function scaleAwayFromLine(scale) {
  * line is the shortest-arc slerp of the neighbours and the key is turned about that line: its rotation relative to the line has
  * its angle multiplied by 1 + factor. Returns { tracks, report: { changedKeys, skippedEndKeys } }; times never change.
  */
-export function pushKeys(tracks, { selection, factor } = {}) {
+export function pushKeys(tracks, options = {}) {
   const tool = 'pushKeys';
+  const { selection, factor } = readOptions(tool, options, NEIGHBOUR_OPTIONS);
   readFactor(tool, factor, PUSH_FACTOR_RANGE, '0 changes nothing, 1 doubles the distance from the line');
   return editNeighbourKeys(tool, tracks, selection, scaleAwayFromLine(1 + factor));
 }
@@ -254,8 +274,9 @@ export function pushKeys(tracks, { selection, factor } = {}) {
  * `factor` is 0 to 1 (1 puts the key on the line). Ends are left alone and counted as in `pushKeys`, and a rotation track is
  * handled the same way, with the angle to the line multiplied by 1 - factor.
  */
-export function relaxKeys(tracks, { selection, factor } = {}) {
+export function relaxKeys(tracks, options = {}) {
   const tool = 'relaxKeys';
+  const { selection, factor } = readOptions(tool, options, NEIGHBOUR_OPTIONS);
   readFactor(tool, factor, RELAX_FACTOR_RANGE, '0 changes nothing, 1 puts the key on the line between its neighbours');
   return editNeighbourKeys(tool, tracks, selection, scaleAwayFromLine(1 - factor));
 }
@@ -266,8 +287,9 @@ export function relaxKeys(tracks, { selection, factor } = {}) {
  * no neighbour on the side asked for (the first key with a negative factor, the last with a positive one) is left alone and
  * counted in `skippedEndKeys`. Neighbours are read from the input, so a run of keys all blend to their original neighbours.
  */
-export function blendToNeighbourKeys(tracks, { selection, factor } = {}) {
+export function blendToNeighbourKeys(tracks, options = {}) {
   const tool = 'blendToNeighbourKeys';
+  const { selection, factor } = readOptions(tool, options, NEIGHBOUR_OPTIONS);
   readFactor(tool, factor, BLEND_FACTOR_RANGE, '-1 is the previous key, 1 the next key, 0 changes nothing');
   return editNeighbourKeys(tool, tracks, selection, (key, previous, next, quaternion) => {
     if (factor === 0) return key.value;
@@ -324,8 +346,9 @@ function insertBreakdown(tool, track, time, factor) {
  * `selection` is a list of { id, property } (left out: every track). A `time` at or before the first key, or at or after the last
  * key, of a chosen track is refused. Returns { tracks, report: { insertedKeys, overwrittenKeys } }.
  */
-export function breakdownKeys(tracks, { time, factor = 0.5, selection } = {}) {
+export function breakdownKeys(tracks, options = {}) {
   const tool = 'breakdownKeys';
+  const { time, factor = 0.5, selection } = readOptions(tool, options, ['time', 'factor', 'selection']);
   readTracks(tool, tracks);
   if (!Number.isFinite(time) || time < 0) throw fail(tool, `time must be a time in seconds of 0 or more that lies between two keys, such as 0.5; got ${shown(time)}.`);
   readFactor(tool, factor, BREAKDOWN_FACTOR_RANGE, '0 is the previous key, 1 the next key, 0.5 the middle');

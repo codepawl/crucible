@@ -299,6 +299,34 @@ test('inputs are not changed and results are the same bytes every time', () => {
   }
 });
 
+test('breakdown between keys that are not unit length gives the same rotation as unit keys', () => {
+  const track = {
+    id: 'q',
+    property: 'rotation',
+    interpolation: 'LINEAR',
+    keyframes: [{ time: 0, value: [0, 0, 0, 2] }, { time: 1, value: [0, 1, 0, 1] }],
+  };
+  const half = breakdownKeys([track], { time: 0.5 }).tracks[0].keyframes[1].value;
+  close(degreesAboutY(half), 45, 1e-6);
+  close(Math.hypot(...half), 1, 1e-9);
+});
+
+test('push and relax with factor 0 keep every value and report no change', () => {
+  const track = scalarTrack([0, 1, 2], [1, 0.1, 0]);
+  for (const tool of [pushKeys, relaxKeys]) {
+    const result = tool([track], { factor: 0 });
+    assert.equal(result.report.changedKeys, 0);
+    assert.deepEqual(valuesOf(result), [1, 0.1, 0]);
+  }
+});
+
+test('every tool refuses an unknown option and lists the valid ones', () => {
+  assert.throws(() => pushKeys([PEAK()], { factor: 1, foo: 1 }), /pushKeys: unknown option "foo"; pass selection, factor/);
+  assert.throws(() => relaxKeys([PEAK()], { factor: 1, foo: 1 }), /relaxKeys: unknown option "foo"/);
+  assert.throws(() => blendToNeighbourKeys([PEAK()], { factor: 1, foo: 1 }), /blendToNeighbourKeys: unknown option "foo"/);
+  assert.throws(() => breakdownKeys([PEAK()], { time: 0.5, foo: 1 }), /breakdownKeys: unknown option "foo"; pass time, factor, selection/);
+});
+
 test('push, relax and blend refuse bad factors, selections and tracks with what to pass', () => {
   assert.throws(() => pushKeys([PEAK()], { factor: -1 }), /pushKeys: factor must be a number from 0 to 4/);
   assert.throws(() => pushKeys([PEAK()], {}), /factor must be/);
