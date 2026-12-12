@@ -9,29 +9,39 @@ import { MATERIAL_SLOT_ATTRIBUTE, MAX_MATERIAL_SLOTS } from './mesh-operations.j
 // Options of the bevel edit and stack node beyond the registry entry in mesh-operations.js (#3752), kept here so the core
 // bundle does not carry their names. With none of them the edit is exactly `bevelEdges`.
 //
-// `profile` may be a list of points (a custom curve, see mesh-bevel-profile.js); `profileCurve` is the same list under a name
-// the MCP schema lets through, because it types `profile` as a number. `material` is the slot the new faces point at.
-// `faceStrength` writes the `face_strength` face attribute that `weighted_normal` with `faceInfluence` reads: faces that
-// existed before the bevel are strong (2), the new faces weak (0). `hardenNormals` writes the corner attribute `normal`:
-// a flat face keeps its face normal up to the bevel, and each new face blends from the normal of the face it meets.
+// `profile` is a number from 0 to 1 or a list of points (a custom curve, see mesh-bevel-profile.js). `material` is the slot
+// the new faces point at. `faceStrength` writes the `face_strength` face attribute that `weighted_normal` with
+// `faceInfluence` reads: where the mesh had none, faces that existed before the bevel are strong (2) and the new faces weak
+// (0); where it had one, the old faces keep their values and the new faces are weak. `hardenNormals` writes the corner
+// attribute `normal`: a flat face keeps its face normal up to the bevel, and each new face blends from the normal of the
+// face it meets. A mesh that already has a corner `normal` keeps it through a bevel, and the new corners get the same rule.
 
-export const BEVEL_OPTION_FIELDS = Object.freeze(['profileCurve', 'hardenNormals', 'faceStrength', 'material']);
+export const BEVEL_OPTION_FIELDS = Object.freeze(['hardenNormals', 'faceStrength', 'material']);
 export const FACE_STRENGTH_STRONG = 2;
 export const FACE_STRENGTH_WEAK = 0;
 const PINNED_MINIMUM_ALIGNMENT = 0.05;
 const PLANAR_TOLERANCE = 1e-6;
+const MIN_NORMAL_LENGTH = 0.5;
+const PROFILE_FORMS = 'a number from 0 to 1, such as 0.5, or a list of 2 to 32 points [x, y] such as [[0, 1], [0.5, 0.8], [1, 0]]';
 
-/** Validate the extra bevel fields of one edit and copy the ones that are set onto `normalized`. */
+function normalizeProfile(edit, normalized, index) {
+  const profile = edit.profile;
+  if (profile === undefined) {
+    normalized.profile = 0.5;
+  } else if (Array.isArray(profile)) {
+    const problem = profileCurveProblem(profile);
+    if (problem) throw editField(index, 'profile', profile, `${problem}; or pass a number from 0 to 1`);
+    normalized.profile = profile.map(point => [point[0], point[1]]);
+  } else if (typeof profile !== 'number' || !Number.isFinite(profile) || profile < 0 || profile > 1) {
+    throw editField(index, 'profile', profile, PROFILE_FORMS);
+  } else {
+    normalized.profile = profile;
+  }
+}
+
+/** Validate `profile` and the extra bevel fields of one edit and copy them onto `normalized`. */
 export function normalizeBevelOptions(edit, normalized, index) {
-  if (Array.isArray(edit.profile) && edit.profileCurve !== undefined) {
-    throw editField(index, 'profileCurve', edit.profileCurve, 'left out when profile is a list of points: pass the curve once, as profile or as profileCurve');
-  }
-  const curve = Array.isArray(edit.profile) ? edit.profile : edit.profileCurve;
-  if (curve !== undefined) {
-    const problem = profileCurveProblem(curve);
-    if (problem) throw editField(index, Array.isArray(edit.profile) ? 'profile' : 'profileCurve', curve, `${problem}; or pass profile as a number from 0 to 1`);
-    normalized.profileCurve = curve.map(point => [point[0], point[1]]);
-  }
+  normalizeProfile(edit, normalized, index);
   for (const flag of ['hardenNormals', 'faceStrength']) {
     if (editBoolean(edit[flag], index, flag)) normalized[flag] = true;
   }
@@ -158,10 +168,30 @@ function hardenedCornerNormals(mesh, isBevelFace) {
   return data;
 }
 
+function fillShortNormals(mesh, isBevelFace) {
+  const data = Float32Array.from(mesh.attributes.corner.normal.data);
+  let replacement = null;
+  for (let corner = 0; corner < mesh.cornerCount; corner++) {
+    if (Math.hypot(data[corner * 3], data[corner * 3 + 1], data[corner * 3 + 2]) >= MIN_NORMAL_LENGTH) continue;
+    replacement ??= hardenedCornerNormals(mesh, isBevelFace);
+    data.set(replacement.subarray(corner * 3, corner * 3 + 3), corner * 3);
+  }
+  return replacement ? withAttributes(mesh, 'corner', 'normal', { data, size: 3 }) : mesh;
+}
+
+function withFaceStrength(mesh, isBevelFace, hadStrength) {
+  const strength = Uint8Array.from(isBevelFace, (flag, face) => {
+    if (flag) return FACE_STRENGTH_WEAK;
+    return hadStrength ? mesh.attributes.face.face_strength.data[face] : FACE_STRENGTH_STRONG;
+  });
+  return withAttributes(mesh, 'face', 'face_strength', { data: strength, size: 1 });
+}
+
 /** `bevelEdges` plus the opt-in options above. The result has the shape of `bevelEdges`. */
 export function bevelWithOptions(mesh, edgeRule, edit) {
   const outcome = bevelEdges(mesh, edgeRule, edit);
-  if (edit.material === undefined && !edit.faceStrength && !edit.hardenNormals) return outcome;
+  const keepsNormals = Boolean(mesh.attributes.corner.normal) && !edit.hardenNormals;
+  if (edit.material === undefined && !edit.faceStrength && !edit.hardenNormals && !keepsNormals) return outcome;
   const isBevelFace = bevelFaceFlags(outcome.mesh, edit.name ?? 'bevel');
   let result = outcome.mesh;
   if (edit.material !== undefined) {
@@ -169,10 +199,8 @@ export function bevelWithOptions(mesh, edgeRule, edit) {
     for (let face = 0; face < result.faceCount; face++) if (isBevelFace[face]) slots[face] = edit.material;
     result = withAttributes(result, 'face', MATERIAL_SLOT_ATTRIBUTE, { data: slots, size: 1 });
   }
-  if (edit.faceStrength) {
-    const strength = Uint8Array.from(isBevelFace, flag => (flag ? FACE_STRENGTH_WEAK : FACE_STRENGTH_STRONG));
-    result = withAttributes(result, 'face', 'face_strength', { data: strength, size: 1 });
-  }
+  if (edit.faceStrength) result = withFaceStrength(result, isBevelFace, Boolean(mesh.attributes.face.face_strength));
   if (edit.hardenNormals) result = withAttributes(result, 'corner', 'normal', { data: hardenedCornerNormals(result, isBevelFace), size: 3 });
+  else if (keepsNormals && result.attributes.corner.normal) result = fillShortNormals(result, isBevelFace);
   return { ...outcome, mesh: result };
 }

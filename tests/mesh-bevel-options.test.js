@@ -3,11 +3,13 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createHash } from 'node:crypto';
 import { box } from '../src/geometry.js';
+import { createMeshData } from '../src/mesh-data.js';
+import { lintMesh } from '../src/mesh-lint.js';
 import { meshFromGeometry, cornerNormals } from '../src/mesh.js';
 import { bevelEdges } from '../src/mesh-bevel.js';
 import { bevelWithOptions } from '../src/mesh-bevel-options.js';
 import { curveChords, curveProfileValue } from '../src/mesh-bevel-profile.js';
-import { applyMeshEdits, evaluateMeshStack, normalizeMeshEdits } from '../src/mesh-recipe.js';
+import { applyMeshEdits, evaluateMeshStack, normalizeMeshEdits, normalizeMeshStack } from '../src/mesh-recipe.js';
 
 const cube = () => meshFromGeometry(box(0, 1));
 const ALONG_Z = { along: [0, 0, 1] };
@@ -35,6 +37,15 @@ function bevelFaceFlags(mesh, name = 'bevel') {
 
 function cornerNormalOf(mesh, corner) {
   return [...mesh.attributes.corner.normal.data.subarray(corner * 3, corner * 3 + 3)];
+}
+
+function faceNormalOf(mesh, face) {
+  const [first, second, third] = [0, 1, 2].map(offset => mesh.cornerVertices[mesh.faceOffsets[face] + offset] * 3);
+  const edgeA = [0, 1, 2].map(axis => mesh.positions[second + axis] - mesh.positions[first + axis]);
+  const edgeB = [0, 1, 2].map(axis => mesh.positions[third + axis] - mesh.positions[second + axis]);
+  const cross = [edgeA[1] * edgeB[2] - edgeA[2] * edgeB[1], edgeA[2] * edgeB[0] - edgeA[0] * edgeB[2], edgeA[0] * edgeB[1] - edgeA[1] * edgeB[0]];
+  const length = Math.hypot(...cross);
+  return cross.map(component => Math.round((component / length) * 1e6) / 1e6 + 0);
 }
 
 const isAxisAligned = normal => normal.every(component => component === 0 || Math.abs(component) === 1);
@@ -67,7 +78,7 @@ test('hardenNormals keeps every original face flat up to the bevel and blends th
     for (let corner = hardened.faceOffsets[face]; corner < hardened.faceOffsets[face + 1]; corner++) {
       if (isBevel[face]) continue;
       originalCorners++;
-      assert.ok(isAxisAligned(cornerNormalOf(hardened, corner)), `original face ${face} corner ${corner}`);
+      assert.deepEqual(cornerNormalOf(hardened, corner).map(component => Math.round(component * 1e6) / 1e6 + 0), faceNormalOf(hardened, face), `original face ${face} corner ${corner} is its own face normal`);
       const group = smoothed.groupOfCorner[corner] * 3;
       const smooth = [...smoothed.groupNormals.subarray(group, group + 3)];
       if (!isAxisAligned(smooth.map(component => Math.abs(component) < 1e-6 ? 0 : component))) tiltedOriginalCorners++;
@@ -159,7 +170,7 @@ function ringPoints(mesh) {
 test('a straight line profile is the chamfer, vertex for vertex', () => {
   for (const segments of [1, 3, 4]) {
     for (const rule of [ALONG_Z, { all: true }]) {
-      const line = bevelWithOptions(cube(), rule, { width: 0.1, segments, profileCurve: [[0, 1], [1, 0]] }).mesh;
+      const line = bevelWithOptions(cube(), rule, { width: 0.1, segments, profile: [[0, 1], [1, 0]] }).mesh;
       const chamfer = bevelEdges(cube(), rule, { width: 0.1, segments, profile: 0.25 }).mesh;
       assert.equal(line.vertexCount, chamfer.vertexCount);
       assert.deepEqual([...line.faceOffsets], [...chamfer.faceOffsets]);
@@ -172,16 +183,16 @@ test('a straight line profile is the chamfer, vertex for vertex', () => {
 
 test('a two step profile puts the ring points where the curve says', () => {
   // The square profile through the corner: the middle ring point sits on the original edge, which stays sharp.
-  const square = bevelWithOptions(cube(), ALONG_Z, { width: 0.1, segments: 2, profileCurve: [[0, 1], [1, 1], [1, 0]] }).mesh;
+  const square = bevelWithOptions(cube(), ALONG_Z, { width: 0.1, segments: 2, profile: [[0, 1], [1, 1], [1, 0]] }).mesh;
   const squarePoints = ringPoints(square);
   assert.equal(squarePoints.length, 3);
   assert.ok(squarePoints.some(([x, y]) => Math.abs(x - 0.5) < 1e-6 && Math.abs(y - 0.5) < 1e-6), 'the middle point is the corner');
   // An uneven curve: halfway along its length is 0.309 into the second leg, at (0.2764, 0.3618).
-  const uneven = bevelWithOptions(cube(), ALONG_Z, { width: 0.1, segments: 2, profileCurve: [[0, 1], [0, 0.5], [1, 0]] }).mesh;
+  const uneven = bevelWithOptions(cube(), ALONG_Z, { width: 0.1, segments: 2, profile: [[0, 1], [0, 0.5], [1, 0]] }).mesh;
   const middle = ringPoints(uneven).find(([x, y]) => x > 0.41 && x < 0.49 && y > 0.41 && y < 0.49);
   assert.ok(Math.abs(middle[0] - 0.43618) < 1e-4 && Math.abs(middle[1] - 0.42764) < 1e-4, `got ${middle}`);
   // Four steps along a staircase land on its corners and the middle of its riser.
-  const stairs = ringPoints(bevelWithOptions(cube(), ALONG_Z, { width: 0.1, segments: 4, profileCurve: [[0, 1], [0.5, 1], [0.5, 0], [1, 0]] }).mesh);
+  const stairs = ringPoints(bevelWithOptions(cube(), ALONG_Z, { width: 0.1, segments: 4, profile: [[0, 1], [0.5, 1], [0.5, 0], [1, 0]] }).mesh);
   const expected = [[0.4, 0.45], [0.4, 0.5], [0.45, 0.45], [0.5, 0.4], [0.5, 0.45]];
   assert.equal(stairs.length, expected.length);
   stairs.forEach((point, index) => assert.ok(Math.abs(point[0] - expected[index][0]) < 1e-6 && Math.abs(point[1] - expected[index][1]) < 1e-6, `point ${index}: ${point}`));
@@ -210,15 +221,17 @@ test('bad input errors name the value and what to pass', () => {
   const tooMany = Array.from({ length: 33 }, (_, index) => [index / 32, 1 - index / 32]);
   assert.throws(bevel({ profile: [[0, 1], [0.6, 0.2], [0.4, 0.5], [1, 0]] }), /edits\[0\]\.profile: got \[\[0,1\],\[0\.6,0\.2\].*point 2 goes back/);
   assert.throws(bevel({ profile: [[0, 1], [1.5, 0.5], [1, 0]] }), /profile: got .*1\.5.*each coordinate from 0 to 1/);
-  assert.throws(bevel({ profileCurve: tooMany }), /profileCurve: got .*expected a list of 2 to 32 points/);
+  assert.throws(bevel({ profile: tooMany }), /profile: got .*expected a list of 2 to 32 points/);
   assert.throws(bevel({ profile: [[0, 1]] }), /profile: got \[\[0,1\]\].*2 to 32 points/);
   assert.throws(bevel({ profile: [[0, 0.9], [1, 0]] }), /starting at \[0, 1\]/);
   assert.throws(bevel({ profile: [[0, 1], [1, 0.1]] }), /ending at \[1, 0\]/);
-  assert.throws(bevel({ profile: [[0, 1], [1, 0]], profileCurve: [[0, 1], [1, 0]] }), /profileCurve.*left out when profile is a list/);
+  assert.throws(bevel({ profile: 'round' }), /profile: got "round"; expected a number from 0 to 1.*or a list of 2 to 32 points/);
+  assert.throws(bevel({ profile: 1.5 }), /profile: got 1\.5; expected a number from 0 to 1.*or a list/);
   assert.throws(bevel({ material: 16 }), /material: got 16; expected a whole number from 0 to 15/);
   assert.throws(bevel({ hardenNormals: 'yes' }), /hardenNormals: got "yes"; expected true or false/);
-  assert.throws(() => bevelEdges(cube(), ALONG_Z, { width: 0.1, profileCurve: tooMany }), /bevelEdges profileCurve: got .*expected a list of 2 to 32 points/);
+  assert.throws(() => bevelEdges(cube(), ALONG_Z, { width: 0.1, profile: tooMany }), /bevelEdges profile: got .*expected a list of 2 to 32 points/);
   assert.doesNotThrow(bevel({ profile: 0.3 }));
+  assert.throws(() => normalizeMeshStack([{ op: 'bevel', edges: ALONG_Z, width: 0.1, profile: 'round' }]), /^TypeError: stack\[0\]\.profile: got "round"/);
   assert.equal(normalizeMeshEdits([{ op: 'bevel', edges: ALONG_Z, width: 0.1 }])[0].hardenNormals, undefined);
 });
 
@@ -226,4 +239,39 @@ test('vertex bevels take the options too', () => {
   const result = bevelWithOptions(cube(), { all: true }, { width: 0.1, segments: 2, affect: 'vertices', hardenNormals: true, faceStrength: true, material: 1 }).mesh;
   assert.ok(result.attributes.corner.normal);
   assert.equal(result.attributes.corner.normal.data.length, result.cornerCount * 3);
+});
+
+test('faceStrength keeps the strengths a mesh already has on its old faces and writes 0 on the new ones', () => {
+  const base = cube();
+  const marked = createMeshData({
+    positions: base.positions, faceOffsets: base.faceOffsets, cornerVertices: base.cornerVertices, edgeVertices: base.edgeVertices, cornerEdges: base.cornerEdges,
+    attributes: { ...base.attributes, face: { ...base.attributes.face, face_strength: { data: new Uint8Array(base.faceCount).fill(1), size: 1 } } },
+  });
+  const result = bevelWithOptions(marked, ALONG_Z, { width: 0.1, segments: 3, faceStrength: true }).mesh;
+  const isBevel = bevelFaceFlags(result);
+  const strength = result.attributes.face.face_strength.data;
+  for (let face = 0; face < result.faceCount; face++) assert.equal(strength[face], isBevel[face] ? 0 : 1, `face ${face}`);
+  assert.equal(isBevel.reduce((sum, flag) => sum + flag, 0), 12);
+});
+
+test('a later bevel on a mesh with a corner normal attribute leaves no zero-length normals', () => {
+  const edits = [{ op: 'weighted_normal', angle: 60 }, { op: 'bevel', name: 'later', edges: { along: [1, 0, 0] }, width: 0.05, segments: 2 }];
+  const { mesh } = applyMeshEdits(cube(), edits);
+  const data = mesh.attributes.corner.normal.data;
+  assert.equal(data.length, mesh.cornerCount * 3);
+  for (let corner = 0; corner < mesh.cornerCount; corner++) {
+    assert.ok(Math.abs(Math.hypot(data[corner * 3], data[corner * 3 + 1], data[corner * 3 + 2]) - 1) < 1e-4, `corner ${corner} has a unit normal`);
+  }
+  const hardenedFirst = applyMeshEdits(cube(), [{ op: 'bevel', name: 'first', edges: ALONG_Z, width: 0.1, segments: 2, hardenNormals: true }, { op: 'bevel', name: 'second', edges: { along: [1, 0, 0] }, width: 0.04 }]).mesh;
+  const hardened = hardenedFirst.attributes.corner.normal.data;
+  for (let corner = 0; corner < hardenedFirst.cornerCount; corner++) assert.ok(Math.hypot(hardened[corner * 3], hardened[corner * 3 + 1], hardened[corner * 3 + 2]) > 0.99, `corner ${corner}`);
+});
+
+test('a curve that dips inside the chamfer line still gives a clean three edge corner', () => {
+  const corner = { edges: [[0, 1], [0, 2], [0, 4]] };
+  const curve = [[0, 1], [0.3, 0.6], [0.7, 0.3], [1, 0]];
+  const mesh = bevelWithOptions(cube(), corner, { width: 0.2, segments: 4, profile: curve }).mesh;
+  const kinds = lintMesh(mesh, { geometry: true, collect: true }).problems.map(problem => problem.kind);
+  assert.ok(!kinds.includes('self-intersection'), kinds.join());
+  assert.ok(!kinds.includes('non-planar-quad'), kinds.join());
 });

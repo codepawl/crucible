@@ -1258,7 +1258,6 @@ export function bevelEdges(mesh, edgeRule, {
   width,
   segments = 1,
   profile: requestedProfile = 0.5,
-  profileCurve = undefined,
   clampOverlap = true,
   name = 'bevel',
   affect = 'edges',
@@ -1276,8 +1275,9 @@ export function bevelEdges(mesh, edgeRule, {
   requireFiniteInRange('bevelEdges', 'width', width, 0, MAX_BEVEL_WIDTH);
   if (width === 0) throw new RangeError('bevelEdges: width was 0; pass a number above 0, because a zero width only leaves degenerate faces.');
   requireFiniteInRange('bevelEdges', 'segments', segments, 1, MAX_BEVEL_SEGMENTS, true);
-  requireFiniteInRange('bevelEdges', 'profile', requestedProfile, 0, 1);
-  if (profileCurve) requestedProfile = curveProfileValue(profileCurve, 'bevelEdges profileCurve');
+  const profileCurve = Array.isArray(requestedProfile) ? requestedProfile : undefined;
+  if (profileCurve) requestedProfile = curveProfileValue(profileCurve, 'bevelEdges profile');
+  else requireFiniteInRange('bevelEdges', 'profile', requestedProfile, 0, 1);
   if (!BEVEL_AFFECT_TYPES.includes(affect)) throw new TypeError(`bevelEdges: affect must be one of ${BEVEL_AFFECT_TYPES.join(', ')}.`);
   if (!BEVEL_OFFSET_TYPES.includes(offsetType)) throw new TypeError(`bevelEdges: offsetType must be one of ${BEVEL_OFFSET_TYPES.join(', ')}.`);
   if (!BEVEL_VMESH_METHODS.includes(vmeshMethod)) throw new TypeError(`bevelEdges: vmeshMethod must be one of ${BEVEL_VMESH_METHODS.join(', ')}.`);
