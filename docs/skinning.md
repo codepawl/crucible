@@ -137,9 +137,38 @@ const copied = transferSkinWeights(sourceGeometry, targetGeometry, {
 - `transferSkinWeights(source, target, { sourceJoints, targetJoints, mode, maxVertices })` copies the weights of `source` onto the vertices of `target`. Both meshes must lie in the same space, and `source` needs `indices` (its triangles). Each target vertex finds the nearest point on the source surface. `mode: 'surface'` (default) blends the three corners of that triangle and keeps the four heaviest joints, scaled to sum to 1. `mode: 'vertex'` copies the nearest corner as it is. A target vertex that sits on a source vertex copies that vertex exactly in both modes.
 - Joints match by name. `sourceJoints` and `targetJoints` list the names in joint order, so the two skeletons can order their bones differently. A joint the source really weights that the target lacks throws and names it. A joint with only zero weights needs no match.
 - `maxVertices` (default 250000, at most 1000000) bounds both meshes. `summary.farthest` is the longest reach from a target vertex to the source surface, so a bad overlap shows as a large number.
-- Not built: heat diffusion binding. Painted vertex groups named after bones already bind as skin weights when the mesh is bound to an armature (see the painted weights in `rig.js`), so no extra adapter was needed.
+- Painted vertex groups named after bones already bind as skin weights when the mesh is bound to an armature (see the painted weights in `rig.js`), so no extra adapter was needed. For weights that follow the mesh surface instead of the distance to a bone, see the next section.
 
 Checked on a still: a three-ring tube weighted to two joints, and a thirteen-ring copy that took its weights through `transferSkinWeights`, both bent 75 degrees at the middle joint. The dense copy bends smoothly through the same elbow with no torn or pinched rows.
+
+## Skin weights by heat diffusion
+
+Two limbs, or a limb and a torso, that pass close to each other keep their own weights: a vertex follows the bones it can reach over the surface, not the bone that happens to be near through the air. The automatic binding of a `skin` node weights by distance to the bone segment, so an arm bone pulls the torso side next to it. `computeHeatSkinWeights` is the opt-in alternative. It is a library function only: no `skin` field, MCP tool or Studio button calls it, so an agent cannot reach it today, and `scene_capabilities` does not list it.
+
+```js
+import { loadHeatSkinWeights } from 'crucible/addons/mesh';
+
+const { computeHeatSkinWeights } = await loadHeatSkinWeights();
+
+const { indices, weights, report } = computeHeatSkinWeights(
+  { positions, indices: triangleIndices },
+  [
+    { head: [0, 0, 0], tail: [1, 0, 0] },
+    { head: [1, 0, 0], tail: [2, 0, 0] },
+  ],
+  { maxInfluences: 4 },
+);
+const bound = { ...geometry, skinIndices: indices, skinWeights: weights };
+```
+
+- The mesh is triangles in the same space as the bones, each bone a `{ head, tail }` segment. The result has the layout of the automatic binding: `indices` (`Uint16Array`) and `weights` (`Float32Array`), four slots per vertex, heaviest first, weights summing to 1, plus `boneTotals` and an empty `unweighted` list. Put them into `skinIndices` and `skinWeights` of the geometry. The inputs are not changed and the same input gives the same bytes.
+- Per bone it solves a smooth field over the surface (cotangent Laplacian with every triangle term clamped to zero or more, plus a heat term of `heat * area / d^2` where `d` is the distance to the nearest bone the vertex can see). A bone is seen when the straight segment from the vertex to its nearest point does not cross the mesh. The solver is a Jacobi preconditioned conjugate gradient from a fixed start, so it is deterministic.
+- Options: `heat` (default 1; larger pins each vertex harder to its own bone), `maxInfluences` (1 to 4, default 4), `minWeight` (default 0.01, smaller weights are dropped before the rest is scaled to 1), `tolerance` (relative residual, default 1e-7), `maxIterations` (default 300) and `maxWork` (a lower refusal cap). A misspelt option is an error.
+- `report` lists `solves` (iterations and final residual per bone), `unconverged`, `hiddenBoneTests`, `work` and `fallbackVertices`. A mesh island that no bone can see, such as a part inside a closed shell, cannot be solved: its vertices get the distance weights of the automatic binding and are listed in `fallbackVertices`.
+- Cost: one hierarchy query per vertex and bone tried (about 4 microseconds when the bone is hidden, less when it is seen), then per bone one solve of about 60 to 200 iterations over all vertices. The call is refused before any work when vertices times bones passes 500000, or vertices times bones times `maxIterations` passes 100000000 (at most 128 bones and 400000 vertices). Measured with the machine busy, a 20000 vertex tube with 8 bones takes about 1 second, and a hidden vertex and bone pair costs about 4 microseconds, so the visibility worst case at the 500000 pair cap is about 2 seconds. The error says which count to lower.
+- Not built: a `skin` node field, a Studio action, or a bind that only some bones may reach.
+
+Checked in tests on exact meshes: along a tube between two end-to-end bones the weights fall from one bone to the other and mirror each other; two close parallel tubes each take weight 1 from their own bone where distance weights leak onto the neighbour; an enclosed island falls back and is reported.
 
 ## Volume preserving skinning for baked poses
 

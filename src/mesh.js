@@ -79,6 +79,10 @@ export function loadWeightTools() {
 export function loadSkinWeightOps() {
   return import('./skin-weight-ops.js');
 }
+/** Loads computeHeatSkinWeights (skin weights by heat diffusion on the mesh surface, so a bone does not pull a nearby limb or the far side of a gap) on first use. */
+export function loadHeatSkinWeights() {
+  return import('./skin-heat-weights.js');
+}
 /** Loads uvIslands, weldUvs, stitchUvs, ripUvs, relaxUvs, minimizeUvStretch and uvStretch (edits of a uv layout) on first use. */
 export function loadUvEdits() {
   return import('./mesh-uv-edit.js');
