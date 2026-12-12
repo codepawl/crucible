@@ -1,4 +1,5 @@
 import { facePolygons, buildPolygonMesh } from './mesh-polygons.js';
+import { readEdgeSplitOptions, vertexNormals, smoothedEdgePoint, fanFaceCount, fanPolygon } from './mesh-edgesplit-options.js';
 
 // subdivide_edges, after bmesh.ops.subdivide_edges with grid fill: every selected edge is split into cuts + 1 equal
 // pieces, and the faces beside it follow the split edges:
@@ -10,14 +11,21 @@ function lerp(first, second, fraction) {
   return first.map((value, axis) => value + (second[axis] - value) * fraction);
 }
 
-export function edgeSplitSize(mesh, edgeMask, cuts) {
+export function edgeSplitSize(mesh, edgeMask, cuts, cornerFill = 'ngon') {
   let splitEdges = 0;
   for (let edge = 0; edge < mesh.edgeCount; edge++) splitEdges += edgeMask[edge] ? 1 : 0;
   const pieces = cuts + 1;
-  return { vertices: mesh.vertexCount + splitEdges * cuts + mesh.faceCount * cuts * cuts, faces: mesh.faceCount * pieces * pieces };
+  let faces = mesh.faceCount * pieces * pieces;
+  if (cornerFill === 'fan') {
+    faces = 0;
+    for (let face = 0; face < mesh.faceCount; face++) faces += fanFaceCount(mesh.faceOffsets[face + 1] - mesh.faceOffsets[face], pieces);
+  }
+  return { vertices: mesh.vertexCount + splitEdges * cuts + mesh.faceCount * cuts * cuts, faces };
 }
 
-export function subdivideEdges(mesh, edgeMask, { cuts = 1, name = 'subdivide' } = {}) {
+export function subdivideEdges(mesh, edgeMask, { cuts = 1, name = 'subdivide', ...splitOptions } = {}) {
+  const options = readEdgeSplitOptions(splitOptions);
+  const normals = options?.smoothness ? vertexNormals(mesh) : null;
   const extraPositions = [];
   const extraSources = [];
   const base = mesh.vertexCount;
@@ -36,7 +44,8 @@ export function subdivideEdges(mesh, edgeMask, { cuts = 1, name = 'subdivide' } 
     const end = vertexPoint(to);
     edgePoints.set(edge, Array.from({ length: cuts }, (_, index) => {
       const fraction = (index + 1) / (cuts + 1);
-      return addPoint(lerp(start, end, fraction), { from, to, t: fraction });
+      const point = normals ? smoothedEdgePoint(start, end, normals[from], normals[to], fraction, options.smoothness) : lerp(start, end, fraction);
+      return addPoint(point, { from, to, t: fraction });
     }));
   }
   const pointPosition = vertex => (vertex >= base ? extraPositions[vertex - base] : vertexPoint(vertex));
@@ -60,8 +69,10 @@ export function subdivideEdges(mesh, edgeMask, { cuts = 1, name = 'subdivide' } 
       continue;
     }
     splitFaces++;
-    const pieces = size === 4 ? splitQuad(polygon, splitSides, pointsAfter, pointPosition, addPoint, cuts) : null;
-    output.push(...(pieces ?? insertPoints(polygon, pointsAfter)).map(piece => ({ ...piece, tags: [...polygon.tags, `${name}.split`] })));
+    const pieces = size === 4 ? splitQuad(polygon, splitSides, pointsAfter, pointPosition, addPoint, cuts, Boolean(normals)) : null;
+    const filled = pieces ?? insertPoints(polygon, pointsAfter);
+    const cells = !pieces && options?.cornerFill === 'fan' ? fanPolygon(filled[0], addPoint, pointPosition, base) : filled;
+    output.push(...cells.map(piece => ({ ...piece, tags: [...polygon.tags, `${name}.split`] })));
   }
   return { mesh: buildPolygonMesh(mesh, output, extraPositions, extraSources), splitEdges: edgePoints.size, splitFaces };
 }
@@ -87,7 +98,7 @@ function rotated(polygon, shift) {
   return { ...polygon, vertices: turn(polygon.vertices), sourceCorners: turn(polygon.sourceCorners), sourceEdges: turn(polygon.sourceEdges) };
 }
 
-function splitQuad(polygon, splitSides, pointsAfter, pointPosition, addPoint, cuts) {
+function splitQuad(polygon, splitSides, pointsAfter, pointPosition, addPoint, cuts, coons = false) {
   const count = splitSides.filter(Boolean).length;
   const oppositePair = count === 2 && splitSides[0] === splitSides[2];
   if (count !== 4 && !oppositePair) return null;
@@ -99,7 +110,7 @@ function splitQuad(polygon, splitSides, pointsAfter, pointPosition, addPoint, cu
   const bottom = [{ vertex: vertexA, source: cornerA }, ...along(0).map(({ vertex, t }) => ({ vertex, source: { from: cornerA, to: cornerB, t } })), { vertex: vertexB, source: cornerB }];
   const top = [{ vertex: vertexD, source: cornerD }, ...along(2).reverse().map(({ vertex, t }) => ({ vertex, source: { from: cornerD, to: cornerC, t: 1 - t } })), { vertex: vertexC, source: cornerC }];
   if (count === 2) return bandFaces(quad, bottom, top);
-  return gridFaces(quad, bottom, top, along, pointPosition, addPoint, cuts);
+  return gridFaces(quad, bottom, top, along, pointPosition, addPoint, cuts, coons);
 }
 
 function face(quad, vertices, sources) {
@@ -114,7 +125,7 @@ function bandFaces(quad, bottom, top) {
   return bands;
 }
 
-function gridFaces(quad, bottom, top, along, pointPosition, addPoint, cuts) {
+function gridFaces(quad, bottom, top, along, pointPosition, addPoint, cuts, coons) {
   const [vertexA, vertexB, vertexC, vertexD] = quad.vertices;
   const [cornerA, cornerB, cornerC, cornerD] = quad.sourceCorners;
   const rows = cuts + 2;
@@ -146,7 +157,9 @@ function gridFaces(quad, bottom, top, along, pointPosition, addPoint, cuts) {
       const columnFraction = column / (rows - 1);
       const t = row / (rows - 1);
       const weights = [[vertexA, (1 - columnFraction) * (1 - t)], [vertexB, columnFraction * (1 - t)], [vertexC, columnFraction * t], [vertexD, (1 - columnFraction) * t]];
-      grid[column][row] = addPoint(lerp(lerp(pa, pb, columnFraction), lerp(pd, pc, columnFraction), t), { weights });
+      const flat = lerp(lerp(pa, pb, columnFraction), lerp(pd, pc, columnFraction), t);
+      const sides = [bottom[column].vertex, top[column].vertex, leftSide[row], rightSide[row]].map(pointPosition);
+      grid[column][row] = addPoint(coons ? coonsPoint(flat, columnFraction, t, sides) : flat, { weights });
     }
   }
   const cells = [];
@@ -157,4 +170,10 @@ function gridFaces(quad, bottom, top, along, pointPosition, addPoint, cuts) {
     }
   }
   return cells;
+}
+
+// A Coons patch point: the four side points blended, minus the flat bilinear point they would add twice. With straight
+// sides it equals the flat point; with sides that bulge, the inside follows them.
+function coonsPoint(flat, u, v, [bottom, top, left, right]) {
+  return flat.map((value, axis) => (1 - v) * bottom[axis] + v * top[axis] + (1 - u) * left[axis] + u * right[axis] - value);
 }
