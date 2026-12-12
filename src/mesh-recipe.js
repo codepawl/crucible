@@ -70,6 +70,8 @@ import { assertSlotsKept } from './mesh-material-slots.js';
 import { remeshGridSize, REMESH_MODES, MAX_REMESH_RESOLUTION } from './mesh-remesh.js';
 import { remeshWithFinish, MAX_REMESH_RELAX_ITERATIONS, REMESH_FINISH_FIELDS } from './mesh-remesh-finish.js';
 import { retopoMesh } from './mesh-retopo.js';
+import { INSET_FLAG_NAMES } from './mesh-inset-options.js';
+import { JOIN_COMPARE_NAMES } from './mesh-tris-to-quads-options.js';
 import { RETOPO_MODES, MIN_RETOPO_FACES, MAX_RETOPO_FACES, MAX_RETOPO_RELAX_ITERATIONS } from './mesh-operations.js';
 import {
   MESH_EDIT_OPERATIONS, MAX_MESH_EDITS, MAX_MATERIAL_SLOTS, STACK_OPERATIONS, MAX_STACK_NODES, ELEMENT_SELECTION_FIELDS, ELEMENT_MOVE_OPERATIONS, SCULPT_STROKE_TYPES, SCULPT_FALLOFF_TYPES, SCULPT_SYMMETRY_AXES, MAX_SCULPT_STROKES, SHRINKWRAP_MODES, SHRINKWRAP_WRAP_MODES,
@@ -264,6 +266,14 @@ function normalizeTransformSelection(edit, normalized, index) {
   }
 }
 
+// Option fields of the inset, triangulate and tris to quads edits, listed here because MESH_EDIT_OPERATIONS loads with the core scene bundle.
+const OPTION_FIELDS_OUTSIDE_CORE = Object.freeze({
+  inset_region: INSET_FLAG_NAMES,
+  inset_individual: INSET_FLAG_NAMES,
+  triangulate: Object.freeze(['quadMethod', 'ngonMethod']),
+  tris_to_quads: Object.freeze(['shapeAngle', ...JOIN_COMPARE_NAMES]),
+});
+
 // The fields an op takes: its listed fields, plus the vertex and edge selections a move takes instead of a face rule.
 function editFields(op, definition) {
   if (op === 'solidify') return [...definition.fields, ...SOLIDIFY_OPTION_FIELDS];
@@ -271,6 +281,7 @@ function editFields(op, definition) {
   if (op === 'array') return [...definition.fields, ...ARRAY_SHAPE_FIELDS];
   if (op === 'shrinkwrap') return [...definition.fields, ...SHRINKWRAP_PROJECTION_FIELDS];
   if (op === 'mirror') return [...definition.fields, ...MIRROR_OPTION_FIELDS];
+  if (Object.hasOwn(OPTION_FIELDS_OUTSIDE_CORE, op)) return [...definition.fields, ...OPTION_FIELDS_OUTSIDE_CORE[op]];
   return ELEMENT_MOVE_OPERATIONS.includes(op) ? [...definition.fields, ...ELEMENT_SELECTION_FIELDS] : definition.fields;
 }
 
@@ -311,6 +322,11 @@ export function normalizeMeshEdits(edits) {
       case 'inset_individual':
         normalized.thickness = finiteNumber(edit.thickness, index, 'thickness', { minimum: 0, exclusiveMinimum: true });
         normalized.depth = edit.depth === undefined ? 0 : finiteNumber(edit.depth, index, 'depth');
+        for (const flag of INSET_FLAG_NAMES) {
+          if (edit[flag] === undefined) continue;
+          if (typeof edit[flag] !== 'boolean') throw editField(index, flag, edit[flag], 'true or false');
+          normalized[flag] = edit[flag];
+        }
         break;
       case 'translate':
         normalized.offset = vector(edit.offset, index, 'offset');

@@ -1,6 +1,7 @@
 import { MeshBuilder } from './mesh-stack.js';
 import { triangulateMesh } from './mesh-render.js';
 import { faceNormals } from './mesh-normals.js';
+import { readTriangulateMethods, triangulateWithMethods } from './mesh-triangulate-methods.js';
 import { edgeCornerTable, cornerFaces, UnionFind } from './mesh-topology.js';
 
 // Modifiers that change how a mesh is cut into faces and vertices without moving its surface: triangulate and edge_split.
@@ -51,10 +52,11 @@ function addTriangle(builder, mesh, face, triangleCorners) {
 
 /**
  * Cut every face with at least `minVertices` corners into triangles (quads along the shorter diagonal, larger faces by
- * ear clipping), keeping winding, tags and corner attributes. Throws before allocating when the result would pass `maxFaces`.
+ * ear clipping; `quadMethod` and `ngonMethod` choose another cut, see mesh-triangulate-methods.js), keeping winding, tags and corner attributes. Throws before allocating when the result would pass `maxFaces`.
  */
-export function triangulateFaces(mesh, { minVertices = 4, maxFaces = Infinity } = {}) {
+export function triangulateFaces(mesh, { minVertices = 4, maxFaces = Infinity, quadMethod, ngonMethod } = {}) {
   requireNumberInRange('minVertices', minVertices, 3, Infinity);
+  const methods = readTriangulateMethods({ quadMethod, ngonMethod });
   let triangleTotal = 0;
   for (let face = 0; face < mesh.faceCount; face++) {
     const size = mesh.faceOffsets[face + 1] - mesh.faceOffsets[face];
@@ -63,7 +65,8 @@ export function triangulateFaces(mesh, { minVertices = 4, maxFaces = Infinity } 
   if (triangleTotal > maxFaces) {
     throw new RangeError(`triangulate would make ${triangleTotal} faces, over the limit of ${maxFaces}.`);
   }
-  const { triangleCorners, triangleFaces } = triangulateMesh(mesh, faceNormals(mesh).normals);
+  const normals = faceNormals(mesh).normals;
+  const { triangleCorners, triangleFaces } = methods ? triangulateWithMethods(mesh, normals, methods) : triangulateMesh(mesh, normals);
   const builder = new MeshBuilder(mesh);
   copyPositions(mesh, builder);
   let triangle = 0;

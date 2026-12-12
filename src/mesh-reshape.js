@@ -5,6 +5,7 @@ import { facePolygons, buildPolygonMesh, edgeFaces } from './mesh-polygons.js';
 import { bisectPlane } from './mesh-bisect.js';
 import { dissolveEdges } from './mesh-dissolve.js';
 import { UnionFind } from './mesh-topology.js';
+import { readJoinOptions, joinBlocked } from './mesh-tris-to-quads-options.js';
 
 // Reshaping edits after Blender's poke, dual mesh, tris to quads, symmetrize, scale elements and extrude edges.
 // Every edit is deterministic: elements are visited in index order and ties break toward the lower index.
@@ -119,7 +120,7 @@ function cornerAngleDegrees(origin, first, second) {
 }
 
 // Joined quad [apex of A, p, apex of B, q] for triangles A = (apex, p, q) and B = (apex, q, p) over the shared edge p-q.
-function quadCandidate(mesh, edge, faceA, faceB, normals, maxAngle) {
+function quadCandidate(mesh, edge, faceA, faceB, normals, maxAngle, shapeAngle = 180) {
   const sharedFrom = mesh.edgeVertices[edge * 2];
   const sharedTo = mesh.edgeVertices[edge * 2 + 1];
   const verticesA = faceVertices(mesh, faceA);
@@ -136,7 +137,7 @@ function quadCandidate(mesh, edge, faceA, faceB, normals, maxAngle) {
   let cost = 0;
   for (let corner = 0; corner < 4; corner++) {
     const angle = cornerAngleDegrees(points[corner], points[(corner + 3) % 4], points[(corner + 1) % 4]);
-    if (angle >= 179) return null;
+    if (angle >= 179 || angle > shapeAngle) return null;
     cost += Math.abs(angle - 90);
   }
   // A concave quad has a corner turning the other way from the face normal.
@@ -157,10 +158,12 @@ function quadCandidate(mesh, edge, faceA, faceB, normals, maxAngle) {
 
 /**
  * Join pairs of adjacent selected triangles into quads. A pair qualifies when its face normals differ by at most
- * `angle` degrees and the quad is convex; the best (closest to rectangular) pairs are taken first and each triangle
+ * `angle` degrees and the quad is convex (`shapeAngle` caps its corners, `compareSeam`, `compareSharp` and `compareMaterial` keep pairs apart across a seam, a sharp edge or two material slots); the best (closest to rectangular) pairs are taken first and each triangle
  * joins at most once. Joined faces get the tag `<name>.merged`.
  */
-export function trisToQuads(mesh, faceMask, { angle = 40, name = 'tris' } = {}) {
+export function trisToQuads(mesh, faceMask, options = {}) {
+  const { angle = 40, name = 'tris' } = options;
+  const flags = readJoinOptions(options);
   const { normals } = faceNormals(mesh);
   const table = edgeFaces(mesh);
   const candidates = [];
@@ -170,7 +173,8 @@ export function trisToQuads(mesh, faceMask, { angle = 40, name = 'tris' } = {}) 
     const [faceA, faceB] = faces;
     if (!faceMask[faceA] || !faceMask[faceB]) continue;
     if (mesh.faceOffsets[faceA + 1] - mesh.faceOffsets[faceA] !== 3 || mesh.faceOffsets[faceB + 1] - mesh.faceOffsets[faceB] !== 3) continue;
-    const candidate = quadCandidate(mesh, edge, faceA, faceB, normals, angle);
+    if (joinBlocked(mesh, edge, faceA, faceB, flags)) continue;
+    const candidate = quadCandidate(mesh, edge, faceA, faceB, normals, angle, flags.shapeAngle);
     if (candidate) candidates.push(candidate);
   }
   candidates.sort((first, second) => first.cost - second.cost || first.edge - second.edge);

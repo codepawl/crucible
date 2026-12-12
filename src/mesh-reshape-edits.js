@@ -11,6 +11,7 @@ import { MERGE_TARGETS, MAX_SELECTED_ELEMENTS } from './mesh-operations.js';
 import { MAX_CREASE_SHARPNESS } from './mesh-subdivide.js';
 import { markEdges, ripElements, slideElements, spinGeometry } from './mesh-hard-surface.js';
 import { toSphere, shearVertices, shrinkFatten, randomizeVertices, shadeFaces, duplicateFaces, duplicateSize, repairMesh, SHEAR_AXES, MAX_RANDOMIZE_AMOUNT } from './mesh-small-edits.js';
+import { JOIN_COMPARE_NAMES } from './mesh-tris-to-quads-options.js';
 import { pokeFaces, dualMesh, trisToQuads, symmetrizeMesh, scaleElements, extrudeEdges } from './mesh-reshape.js';
 
 // The reshaping edits as recipe operations: validation of their fields and running them on MeshData. The geometry
@@ -32,6 +33,12 @@ export function normalizeReshapeEdit(edit, normalized, index, { finiteNumber, ve
       break;
     case 'tris_to_quads':
       normalized.angle = edit.angle === undefined ? 40 : finiteNumber(edit.angle, index, 'angle', { minimum: 0, maximum: 180 });
+      if (edit.shapeAngle !== undefined) normalized.shapeAngle = finiteNumber(edit.shapeAngle, index, 'shapeAngle', { minimum: 0, maximum: 180 });
+      for (const flag of JOIN_COMPARE_NAMES) {
+        if (edit[flag] === undefined) continue;
+        if (typeof edit[flag] !== 'boolean') throw editField(index, flag, edit[flag], 'true or false');
+        normalized[flag] = edit[flag];
+      }
       break;
     case 'symmetrize':
       if (edit.axis !== undefined && !['x', 'y', 'z'].includes(edit.axis)) throw editField(index, 'axis', edit.axis, 'one of "x", "y", "z"');
@@ -207,7 +214,7 @@ export function runReshapeEdit(mesh, edit, limits) {
       return { mesh: outcome.mesh, result: { dualVertices: outcome.dualVertices, dualFaces: outcome.dualFaces } };
     }
     case 'tris_to_quads': {
-      const outcome = trisToQuads(mesh, faceMaskOf(mesh, edit.select), { angle: edit.angle, name: edit.name });
+      const outcome = trisToQuads(mesh, faceMaskOf(mesh, edit.select), edit);
       return { mesh: outcome.mesh, result: { joinedPairs: outcome.joinedPairs } };
     }
     case 'symmetrize': {
