@@ -1375,6 +1375,10 @@ Studio spaces everything on one scale: 0, 4, 8, 12, 16 and 24 px, as `--studio-s
 
 Nothing in Studio is selectable by click or drag. Text fields and copy blocks are the exception, such as the `<pre>` of a JSON or a prompt (class `crucible-studio-selectable`). Select all is blocked only when the key event comes from Studio, so a page that embeds Studio keeps it for its own text.
 
+## Opening Studio
+
+When loading finishes, the panels arrive one by one: the top bar, the left panel, the tool strip, the viewport, then the properties panel. The whole sequence takes about 0.6 seconds and plays once per page load. With reduced motion everything appears at once. A host app can add its own panel to it ([embedding guide](studio-embed.md#panels-arrive-one-by-one-after-loading)).
+
 ## New scene and recent scenes
 
 **File > New scene…** opens a dialog with one card for each starting scene: **Blank** first, then Blockout, Gyro showcase, Product studio and Block courtyard. One click, or Enter on the focused card, starts the scene. Arrow keys, Home and End move between cards. Esc cancels.
