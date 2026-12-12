@@ -165,6 +165,21 @@ test('mesh_edit passes Bevel v2 options through to the engine and rejects unknow
   assert.match(rejected.content[0].text, /remove "bogusField"/);
 });
 
+test('mesh_edit takes a list as the bevel profile and refuses a bad curve with the value in the message', async context => {
+  const client = await connect(context);
+  await client.callTool({ name: 'scene_create', arguments: { recipe: meshRecipe([]) } });
+  const bevel = (profile, expectedRevision) => ({
+    name: 'mesh_edit',
+    arguments: { sessionId: SESSION_ID, expectedRevision, geometry: 'm', edits: [{ op: 'bevel', edges: { all: true }, width: 0.1, segments: 3, profile }] },
+  });
+  const accepted = await client.callTool(bevel([[0, 1], [0.5, 0.8], [1, 0]], 0));
+  assert.equal(accepted.isError, undefined, accepted.content?.[0]?.text);
+  assert.ok(accepted.structuredContent.mesh.counts.faces > 6);
+  const refused = await client.callTool(bevel([[0, 1], [0.6, 0.2], [0.4, 0.5], [1, 0]], 1));
+  assert.equal(refused.isError, true);
+  assert.match(refused.content[0].text, /profile: got \[\[0,1\],\[0\.6,0\.2\],\[0\.4,0\.5\],\[1,0\]\].*goes back/);
+});
+
 test('mesh_edit passes decimate planar/unsubdivide and remesh modes through cleanly', async context => {
   const client = await connect(context);
   await client.callTool({ name: 'scene_create', arguments: { recipe: meshRecipe([{ op: 'subdivide', levels: 1, crease: { all: true }, sharpness: 10 }]) } });
