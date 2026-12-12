@@ -287,3 +287,22 @@ test('a constraint that reads its target point does not move the owner parent fr
   const owner = evaluate(rig, [{ type: 'copy_location', node: 'owner', target: 'parent', ownerSpace: 'local', targetSpace: 'world', headTail: 1, boneLength: 2 }]).get('owner');
   closeTo(owner.translation, [0, 2, 0], 'the owner sits at the tail of its parent bone');
 });
+
+test('geometry_attribute that applies only the position in a stretched custom frame keeps the owner rotation and scale', () => {
+  const scene = createAgentScene({
+    format: 'crucible.scene', schemaVersion: 1,
+    geometries: [{ id: 'sheet', type: 'plane', segments: 1 }, { id: 'box', type: 'box', bevel: 0 }],
+    materials: [{ id: 'paint', color: [0.6, 0.6, 0.6] }],
+    nodes: [
+      { id: 'frame', scale: [2, 1, 1] },
+      { id: 'owner', geometry: 'box', material: 'paint', rotation: turn([0, 0, 1], 45) },
+      { id: 'target', geometry: 'sheet', material: 'paint', translation: [1, 2, 3] },
+    ],
+    motion: { duration: 1, tracks: [], constraints: [{ node: 'owner', type: 'geometry_attribute', target: 'target', apply: ['position'], ownerSpace: { type: 'custom', node: 'frame' } }] },
+  });
+  scene.sampleMotion(0);
+  const matrix = scene.parts.find(part => part.name === 'owner').matrix;
+  const root = Math.SQRT1_2;
+  closeTo(matrix.slice(0, 3), [root, root, 0], 'x axis keeps the 45 degree turn at scale 1', 1e-6);
+  closeTo(matrix.slice(4, 7), [-root, root, 0], 'y axis keeps the 45 degree turn at scale 1', 1e-6);
+});

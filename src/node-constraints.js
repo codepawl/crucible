@@ -1001,7 +1001,9 @@ export function createNodeConstraintEvaluator({ hierarchy, rootMatrix, constrain
       const geometry = geometryOf?.(constraint.target);
       if (!geometry) return ownerWorld;
       const element = geometryAttributeConstraint(owner, spaceKind(targetSpace) === 'local' ? null : targetMatrix, geometry, constraint);
-      return spaceConverter.out(constraint.ownerSpace, ownerIndex, element, view);
+      const movesOnly = constraint.mix !== 'before' && constraint.mix !== 'after' && constraint.apply.every(channel => channel === 'position');
+      const placed = movesOnly ? withTranslationOf(ownerMatrix, { translation: element.subarray(12, 15) }) : element;
+      return spaceConverter.out(constraint.ownerSpace, ownerIndex, placed, view);
     }
     FRAME_CONSTRAINTS[constraint.type](owner, targetMatrix && decompose(targetMatrix), constraint);
     return spaceConverter.out(constraint.ownerSpace, ownerIndex, LOCATION_ONLY_CONSTRAINTS.has(constraint.type) ? withTranslationOf(ownerMatrix, owner) : compose(owner), view);
