@@ -1,0 +1,1 @@
+- Inset takes `boundary`, `relative`, `outset`, `edgeRail` and `even`, triangulate takes `quadMethod` and `ngonMethod`, and tris to quads takes `shapeAngle`, `compareSeam`, `compareSharp` and `compareMaterial`, all off by default (#3752)

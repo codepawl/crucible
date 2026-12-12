@@ -263,6 +263,25 @@ Drop an `.obj`, `.stl` or `.ply` file into the `--assets` folder and `scene_asse
 - A syntax error is a `SyntaxError` that names the line and what to pass.
 - The catalog skips a mesh file it cannot read and lists it under `skipped` with the error as its reason. Naming such a file directly still throws.
 
+## Material variants
+
+A GLB can carry named looks, such as "night" and "day", that swap the material of chosen parts. A viewer that reads `KHR_materials_variants` lets the person pick one; every other viewer draws each part's own material. Pass `variants` to `exportGlb` in the library. The `scene_export_glb` tool does not take it, and `scene_capabilities` does not list it.
+
+```js
+import { exportGlb } from 'crucible';
+
+const glb = exportGlb(parts, {
+  variants: [
+    { name: 'night', materials: { Body: { color: [0, 0, 1], metallic: 1, roughness: 0.25 }, Lid: { color: [0, 0, 1], metallic: 1, roughness: 0.25 } } },
+    { name: 'day', materials: { Body: 'Lid' } },
+  ],
+});
+```
+
+Each key is a part name. Each value is a material record or the name of another part, which reuses that part's material. A part a variant leaves out keeps its own material in that look. Parts that share a mesh and get different variants are written as separate meshes. Material slots take one record for every slot of the part. LOD levels keep their own materials.
+
+At most 16 variants. The call throws, naming what to pass, for a duplicate or empty name, a part that does not exist, a material the exporter cannot write, or a texture on a part with no uvs. Without `variants` the bytes are the same as before. The file lists the extension in `extensionsUsed` and passes the Khronos validator. The importer reads such a file and draws each part's own material; it does not expose the variants yet, and it names `KHR_materials_variants` in its warnings.
+
 ## Limits
 
 - Node `visible` and `opacity`, material, morph, camera, light, sky and effects tracks are not written.

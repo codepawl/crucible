@@ -1,0 +1,1 @@
+- entry:mesh+lazy: the one-call sculpt bake loads the decimator, unwrap and mesh map bakes on demand, so the library bundle counts them once for a function that replaces a six step pipeline.

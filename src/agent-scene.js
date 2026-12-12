@@ -1586,7 +1586,7 @@ function motionBakeSource(stagedState) {
 // Candidate buffers are private. A failed seek cannot publish half a pose to render handles.
 function stagePose(stagedState, time) {
   const sampled = time === null ? null : stagedState.motionSampler?.sample(time);
-  const hiddenNodes = hiddenNodeIds(stagedState.recipe, sampled);
+  const hiddenNodes = hiddenNodeIds(stagedState.recipe, sampled, stagedState.recipe.collections && agentSceneModule('collections').hiddenCollectionIds(stagedState.recipe.collections));
   const opacities = sampledOpacities(stagedState.recipe, stagedState.fadedNodeIds, sampled);
   const simulated = simulatedPose(stagedState, time);
   const graph = stagedState.poseGraph ?? stagedState.graph;
