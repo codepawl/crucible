@@ -275,6 +275,27 @@ and a `voronoi` 7.5, plus 2.5 per pixel and 2 for each colour node; a `height` o
 limit, holds an unknown operator or key, or holds any text other than the fixed names above is rejected with a message that
 names the problem. Baking a graph of about 60 units a pixel at 1024 took 2 to 3 seconds in Node.
 
+#### Baking more maps from high meshes
+
+Besides the tangent space normal map, a low mesh can bake the object space normal, the height, the position, an ID map and the material channels (albedo, roughness, metallic, emission) of one or several high meshes. It is library code, loaded on first use from `crucible/addons/mesh`. It is not an MCP tool, and `scene_capabilities` does not list it: a recipe cannot name a high mesh yet, so an agent calls it from code.
+
+```js
+import { loadMeshMapChannels } from 'crucible/addons/mesh';
+
+const { bakeHighMeshMaps } = await loadMeshMapChannels();
+const maps = bakeHighMeshMaps(lowGeometry, [rock, moss], ['height', 'id', 'albedo'], { resolution: 1024, cage: 0.05, bleed: 4 });
+// maps.height, maps.id and maps.albedo are { width, height, data } RGBA bytes, row 0 at v = 0
+```
+
+It uses the same UV rasteriser, `cage`, `rayDistance` and `bleed` as `bakeHighToLowNormalMap`, and one ray per texel for all the maps, so asking for five maps costs the same rays as one. With several high meshes the nearest hit wins (the lower part number on a tie).
+
+- `objectNormal` is the face normal of the hit triangle in the object space of the meshes, `0.5 + 0.5 * n`. A back face is flipped to face the low surface.
+- `height` is how far the hit sits above (positive) or below the low surface along its normal, mapped from `heightRange` (metres, default minus `cage` to `cage`) to 0 to 1. A texel with no hit reads height 0.
+- `position` is the hit point mapped on each axis from `positionBounds` (`{ min, max }`, default the bounding box of the low mesh) to 0 to 1. A texel with no hit holds the low surface point.
+- `id` is one flat colour per high mesh, or per material slot with `idBy: "material"`. The colours come from a fixed palette (`idColor(index)`: golden ratio hues, so 64 meshes stay distinct), so the same list gives the same map.
+- `albedo`, `roughness`, `metallic`, `emission` read the material of the hit triangle. A high mesh is `{ positions, indices?, colors?, material? }` with `material` `{ color: [r, g, b], roughness, metallic, emissionColor: [r, g, b] }` in linear 0 to 1 (defaults: grey 0.8, roughness 0.5, metallic 0, no emission). A mesh with several materials passes `materials` (a list) and `triangleMaterials` (a slot number for each triangle) instead. `colors` (linear rgb or rgba per vertex) multiplies the albedo and blends across the hit triangle. Albedo and emission are written sRGB encoded, roughness and metallic as a grey value. Image textures are not sampled, because the bakes read no textures anywhere else.
+
+A texel outside the UV islands is the flat normal, height 0 and black (the low surface point for `position`) unless `bleed` fills it from the nearest island. Limits: at most 64 high meshes, a map of at most 2048 by 2048, and covered texels times high meshes may not pass 16,000,000 rays. A value out of range throws and says what to pass. The existing `bakeMeshMap` and `bakeHighToLowNormalMap` give the same bytes as before.
 
 #### Node groups
 
