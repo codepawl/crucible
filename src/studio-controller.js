@@ -229,6 +229,46 @@ export function ownsPart(nodeIds, part) {
   return nodeIds.has(part.name) || nodeIds.has(part.name.replace(SCAN_PART_SUFFIX, '')) || nodeIds.has(part.group);
 }
 
+const LOCAL_BOX_BY_GEOMETRY = new WeakMap();
+
+function localBoxOf(geometry) {
+  const known = LOCAL_BOX_BY_GEOMETRY.get(geometry);
+  if (known) return known;
+  const minimum = [Infinity, Infinity, Infinity];
+  const maximum = [-Infinity, -Infinity, -Infinity];
+  const { positions } = geometry;
+  for (let offset = 0; offset < positions.length; offset += 3) {
+    for (let axis = 0; axis < 3; axis += 1) {
+      minimum[axis] = Math.min(minimum[axis], positions[offset + axis]);
+      maximum[axis] = Math.max(maximum[axis], positions[offset + axis]);
+    }
+  }
+  const box = { minimum, maximum };
+  LOCAL_BOX_BY_GEOMETRY.set(geometry, box);
+  return box;
+}
+
+// The middle of the box around the parts of `memberIds`, in world space, or null when none of them draws anything.
+// Each geometry's box is read once, so asking every frame costs eight corners per part.
+function visibleCentreOf(parts, memberIds) {
+  const minimum = [Infinity, Infinity, Infinity];
+  const maximum = [-Infinity, -Infinity, -Infinity];
+  const corner = vec3.create();
+  for (const part of parts) {
+    if (!ownsPart(memberIds, part) || !part.matrix || !part.geometry?.positions?.length) continue;
+    const box = localBoxOf(part.geometry);
+    for (let mask = 0; mask < 8; mask += 1) {
+      vec3.set(corner, mask & 1 ? box.maximum[0] : box.minimum[0], mask & 2 ? box.maximum[1] : box.minimum[1], mask & 4 ? box.maximum[2] : box.minimum[2]);
+      vec3.transformMat4(corner, corner, part.matrix);
+      for (let axis = 0; axis < 3; axis += 1) {
+        minimum[axis] = Math.min(minimum[axis], corner[axis]);
+        maximum[axis] = Math.max(maximum[axis], corner[axis]);
+      }
+    }
+  }
+  return minimum[0] === Infinity ? null : minimum.map((value, axis) => (value + maximum[axis]) / 2);
+}
+
 function partClearanceAlongNormal(parts, excludedIds, worldNormal, nodes, worldMatrices) {
   let minimumProjection = Infinity;
   let maximumProjection = -Infinity;
@@ -877,7 +917,15 @@ export function createStudioController({
     if (!matrix) {
       return null;
     }
-    const node = currentScene.exportRecipe().nodes.find(candidate => candidate.id === selectedNodeId);
+    const recipeNodes = currentScene.exportRecipe().nodes;
+    const node = recipeNodes.find(candidate => candidate.id === selectedNodeId);
+    // A group or empty draws nothing at its origin, which can lie far from what it holds: the handles stand in the middle of
+    // its contents, where the person sees the object. A turn or a size change keeps the point it began on.
+    if (!node?.pivot && !pivotHook.source?.worldPivot() && !currentScene.parts.some(part => ownsPart(new Set([selectedNodeId]), part))) {
+      if (dragState && dragState.nodeId === selectedNodeId && dragState.tool !== 'translate' && !dragState.elementDrag) return Array.from(dragState.basePivot);
+      const centre = visibleCentreOf(currentScene.parts, descendantIdsOf(recipeNodes, selectedNodeId));
+      if (centre) return centre;
+    }
     const origin = node?.pivot ? vec3.transformMat4(vec3.create(), node.pivot, matrix) : matrix.slice(12, 15);
     return pivotHook.source?.worldPivot() ?? [origin[0], origin[1], origin[2]];
   }

@@ -389,7 +389,7 @@ Pick an island and press **Pin** to freeze it. **Unpin** frees it again.
 
 ## Move, rotate and scale
 
-Each tool has its own handle shape: arrows move, rings turn and squares scale. A press within about 11 pixels of an axis or ring, or 16 pixels of its tip, takes it. The handles follow the object's own X, Y and Z, and the one under the pointer grows brighter.
+Each tool has its own handle shape: arrows move, rings turn and squares scale. A press within about 11 pixels of an axis or ring, or 16 pixels of its tip, takes it. The handles follow the object's own X, Y and Z, and the one under the pointer grows brighter. A group or empty has no shape of its own, so its handles stand in the middle of what it holds.
 
 | Tool | What a drag does | Snap step |
 | --- | --- | --- |
