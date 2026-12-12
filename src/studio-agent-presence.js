@@ -4,7 +4,7 @@
 // A thought from the host (setThought) grows the label that hangs from the pointer, "[mascot] Name", to hold it, and the
 // mascot in that label follows the agent kind (setAgentKind). While a thought shows, the cursor rests where the agent works.
 import { assertAgentKind, hasOwnAgentMascot, resolveAgentMascot } from './studio-agent-mascot.js';
-import { chooseLabelPlacement, createThoughtBody, DEFAULT_THOUGHT_BUBBLE_MODE, DISMISS_BUTTON_PIXELS, labelSizeFor, MAXIMUM_NAME_ONLY_WIDTH_PIXELS, THOUGHT_BUBBLE_MODES, THOUGHT_GAP_PIXELS, THOUGHT_LINE_PIXELS, THOUGHT_PADDING_PIXELS } from './studio-agent-thought.js';
+import { chooseLabelPlacement, createThoughtBody, DEFAULT_THOUGHT_BUBBLE_MODE, DISMISS_BUTTON_PIXELS, labelSizeFor, MAXIMUM_NAME_ONLY_WIDTH_PIXELS, THOUGHT_BUBBLE_MODES, THOUGHT_GAP_PIXELS, THOUGHT_LINE_PIXELS, THOUGHT_PADDING_PIXELS, THOUGHT_STATES } from './studio-agent-thought.js';
 
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
 const MAXIMUM_NAME_LENGTH = 40;
@@ -226,6 +226,7 @@ export function createAgentPresence(documentReference, { controller, requestDraw
   let lastFlightAt = Number.NEGATIVE_INFINITY;
   let queuedNodeId = null;
   let flightTimer = null;
+  let leaving = false;
   let stops = [];
   let stopIndex = 0;
   let color = AGENT_COLORS[0];
@@ -542,6 +543,10 @@ export function createAgentPresence(documentReference, { controller, requestDraw
 
   // A thought arrives with no edit to point at: the cursor flies in from its corner and waits at its perch.
   function perch() {
+    // A cursor still flying out would hide with the new thought inside it, so it is cleared and flies in again.
+    if (leaving) {
+      finish();
+    }
     if (!pointer.hidden || stops.length > 0) {
       return;
     }
@@ -584,7 +589,11 @@ export function createAgentPresence(documentReference, { controller, requestDraw
 
   // Flights are spaced: a target that arrives too soon waits for its turn and a later one replaces it.
   function requestFlight(nodeId) {
-    if (timer !== null || (activeNodeId() === nodeId && !pointer.hidden)) {
+    if (timer !== null) {
+      return;
+    }
+    if (activeNodeId() === nodeId && !pointer.hidden) {
+      clearFlight();
       return;
     }
     const wait = FLIGHT_INTERVAL_MILLISECONDS - (Date.now() - lastFlightAt);
@@ -639,11 +648,13 @@ export function createAgentPresence(documentReference, { controller, requestDraw
     );
     glide.onfinish = finish;
     glide.oncancel = finish;
+    leaving = true;
     pointer.dataset.travelling = 'true';
     travelTimer = setTimeout(finish, duration + TRAVEL_FALLBACK_MARGIN_MILLISECONDS);
   }
 
   function finish() {
+    leaving = false;
     clearTimeout(timer);
     timer = null;
     clearFlight();
@@ -755,6 +766,9 @@ export function createAgentPresence(documentReference, { controller, requestDraw
     setThought({ text = '', state = 'thinking', name, nodeId } = {}) {
       if (typeof text !== 'string') {
         throw new TypeError('The thought text must be a string, such as "Checking the lights".');
+      }
+      if (!THOUGHT_STATES.includes(state)) {
+        throw new TypeError(`The thought state must be one of ${THOUGHT_STATES.join(', ')}, not ${JSON.stringify(state)}.`);
       }
       // The next run (thinking after a done or idle state) ends a dismissal; the rest of this run stays hidden.
       if (dismissed && state === 'thinking' && (mascotState === 'done' || mascotState === 'idle')) {

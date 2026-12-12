@@ -317,7 +317,8 @@ export function createThoughtBody(documentReference, { readMode, isReducedMotion
         throw new TypeError(`The thought state must be one of ${THOUGHT_STATES.join(', ')}, not ${JSON.stringify(state)}.`);
       }
       const cleaned = cleanThoughtText(text);
-      const changed = cleaned !== latest.text || state !== latest.state;
+      const revived = !live;
+      const changed = revived || cleaned !== latest.text || state !== latest.state;
       latest = { text: cleaned, state };
       if (readMode() === 'off' || state === 'idle') {
         dismiss();
@@ -378,8 +379,6 @@ registerStudioStyle(`
   color: var(--studio-text);
   font: 500 11px/16px var(--studio-font);
   pointer-events: none;
-  interpolate-size: allow-keywords;
-  transition: inline-size var(--studio-motion-base) var(--studio-ease-out);
 }
 .crucible-studio-agent-cursor[data-label-side="right"] .crucible-studio-agent-label { inset-inline-start: calc(14.7px + var(--studio-agent-gap)); }
 .crucible-studio-agent-cursor[data-label-side="left"] .crucible-studio-agent-label { inset-inline-end: calc(100% - 3.7px + var(--studio-agent-gap)); }
@@ -480,10 +479,6 @@ registerStudioStyle(`
   from { opacity: 0; transform: translateY(4px); }
   to { opacity: 1; transform: none; }
 }
-@keyframes crucible-studio-agent-thought-fade {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
 @keyframes crucible-studio-agent-dot {
   0%, 60%, 100% { transform: translateY(0); }
   30% { transform: translateY(-2px); }
@@ -512,17 +507,17 @@ registerStudioStyle(`
   .crucible-studio:not([data-motion="reduced"]) .crucible-studio-agent-mark.is-working { animation: crucible-studio-agent-wiggle 1.4s ease-in-out infinite; }
   .crucible-studio:not([data-motion="reduced"]) .crucible-studio-agent-mark.is-done { animation: crucible-studio-agent-hop 360ms var(--studio-ease-out) 1; }
 }
-/* Reduced motion: the box appears and goes with a plain opacity change, and nothing loops. */
+/* Reduced motion: the box appears and goes at once, and nothing loops or fades. */
 @media (prefers-reduced-motion: reduce) {
-  .crucible-studio-agent-label { transition: none; }
-  .crucible-studio-agent-dismiss { transition: none; }
-  .crucible-studio-agent-thought[data-shown="true"] { animation: crucible-studio-agent-thought-fade var(--studio-motion-fade) linear; }
-  .crucible-studio-agent-thought[data-shown="false"] { transform: none; transition: opacity var(--studio-motion-fade) linear; }
+  .crucible-studio .crucible-studio-agent-dismiss { transition: none; }
+  .crucible-studio-agent-thought[data-shown="true"] { animation: none; }
+  .crucible-studio-agent-thought[data-shown="false"] { transform: none; transition: none; }
+  .crucible-studio-agent-thought[data-suppressed="true"] { transition: none; }
 }
-.crucible-studio[data-motion="reduced"] .crucible-studio-agent-label,
 .crucible-studio[data-motion="reduced"] .crucible-studio-agent-dismiss { transition: none; }
-.crucible-studio[data-motion="reduced"] .crucible-studio-agent-thought[data-shown="true"] { animation: crucible-studio-agent-thought-fade var(--studio-motion-fade) linear; }
-.crucible-studio[data-motion="reduced"] .crucible-studio-agent-thought[data-shown="false"] { transform: none; transition: opacity var(--studio-motion-fade) linear; }
+.crucible-studio[data-motion="reduced"] .crucible-studio-agent-thought[data-shown="true"] { animation: none; }
+.crucible-studio[data-motion="reduced"] .crucible-studio-agent-thought[data-shown="false"] { transform: none; transition: none; }
+.crucible-studio[data-motion="reduced"] .crucible-studio-agent-thought[data-suppressed="true"] { transition: none; }
 .crucible-studio-agent-cursor[hidden] .crucible-studio-agent-thinking > span,
 .crucible-studio-agent-cursor[hidden] .crucible-studio-agent-thought,
 .crucible-studio-agent-cursor[hidden] .crucible-studio-agent-mark { animation: none; }

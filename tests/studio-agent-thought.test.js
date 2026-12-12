@@ -328,9 +328,9 @@ test('motion: reduced motion adds no looping class, state classes follow the mas
   assert.match(css, /@keyframes crucible-studio-agent-thought-in \{\s*from \{ opacity: 0; transform: translateY\(4px\); \}/);
   assert.match(css, /data-shown="false"\] \{ opacity: 0; transform: translateY\(4px\); transition: opacity 100ms/, 'out over 100 ms');
   assert.match(css, /@keyframes crucible-studio-agent-dot \{\s*0%, 60%, 100% \{ transform: translateY\(0\); \}\s*30% \{ transform: translateY\(-2px\); \}/, 'the dots bounce on transform only');
-  const reducedRule = css.slice(css.indexOf('@media (prefers-reduced-motion: reduce) {\n  .crucible-studio-agent-label'));
-  assert.match(reducedRule, /data-shown="true"\] \{ animation: crucible-studio-agent-thought-fade/, 'reduced motion fades only');
-  const reducedBlock = css.slice(css.indexOf('@media (prefers-reduced-motion: reduce) {\n  .crucible-studio-agent-label'));
+  const reducedRule = css.slice(css.indexOf('@media (prefers-reduced-motion: reduce) {\n  .crucible-studio .crucible-studio-agent-dismiss'));
+  assert.match(reducedRule, /data-shown="true"\] \{ animation: none; \}/, 'reduced motion appears and goes at once');
+  const reducedBlock = css.slice(css.indexOf('@media (prefers-reduced-motion: reduce) {\n  .crucible-studio .crucible-studio-agent-dismiss'));
   assert.doesNotMatch(reducedBlock.slice(0, reducedBlock.indexOf('\n}\n')), /infinite/, 'nothing loops under reduced motion');
   reduced.presence.dispose();
 }));
@@ -716,10 +716,10 @@ test('the label is one flat surface on one radius token with the normal foregrou
   assert.match(rule, /border-radius: var\(--studio-radius-control\)/);
   assert.match(rule, /background: var\(--studio-panel\)/);
   assert.match(rule, /color: var\(--studio-text\)/);
-  assert.match(rule, /transition: inline-size var\(--studio-motion-base\) var\(--studio-ease-out\)/);
+  assert.doesNotMatch(rule, /transition/, 'the label size is not animated, width is a layout property (#3223)');
   assert.doesNotMatch(rule, /box-shadow|border:|filter|outline|#[0-9a-f]{3}/i, 'no shadow, no second border, no literal colour');
   assert.doesNotMatch(css, /crucible-studio-agent-label::(before|after)/, 'no tail');
-  assert.match(css, /prefers-reduced-motion: reduce\)[^}]*\{\s*\.crucible-studio-agent-label \{ transition: none; \}/, 'reduced motion swaps the size at once');
+  assert.match(css, /prefers-reduced-motion: reduce\)[^}]*\{\s*\.crucible-studio \.crucible-studio-agent-dismiss \{ transition: none; \}/, 'reduced motion switches the dismiss fade off');
 });
 
 test('an agent kind without art wears the default mascot, one with art shows it in the label, and frames follow the thought state', () => withFakeClock(() => {
@@ -806,3 +806,34 @@ test('the mascot registry refuses bad kinds, remote images and ambiguous art, an
   assert.equal(hasOwnAgentMascot('x1'), false);
   assert.equal(resolveAgentMascot('x1'), resolveAgentMascot('default'));
 });
+
+test('identical text that arrives while the body fades out brings it back and starts the wait again (#4104)', () => withFakeClock(() => {
+  const { thoughtBody } = makeThoughtBody();
+  thoughtBody.setThought({ text: 'Checking the lights', state: 'working' });
+  advance(THOUGHT_LINGER_MILLISECONDS);
+  assert.equal(thoughtBody.element.dataset.shown, 'false', 'fading');
+  thoughtBody.setThought({ text: 'Checking the lights', state: 'working' });
+  advance(300);
+  assert.equal(thoughtBody.element.hidden, false, 'the pending fade no longer hides a live thought');
+  assert.equal(thoughtBody.element.dataset.shown, 'true');
+  assert.equal(thoughtBody.live, true);
+}));
+
+test('a thought state that is not allowed throws even after the person dismissed the cursor (#4104)', () => withFakeClock(() => {
+  const { presence } = makePresence();
+  presence.setThought({ text: 'x', state: 'thinking' });
+  presence.dismiss();
+  assert.throws(() => presence.setThought({ text: 'x', state: 'dreaming' }), /thought state must be one of/);
+  assert.equal(presence.dismissed, true);
+  presence.dispose();
+}));
+
+test('asking again for the node the cursor is on drops the flight that was queued for another (#4104)', () => withFakeClock(() => {
+  const { presence, pointer } = makePresence({ positions: { a: [100, 100, 10, 10], b: [300, 300, 10, 10] } });
+  presence.setThought({ text: 'one', state: 'thinking', nodeId: 'a' });
+  presence.setThought({ text: 'two', state: 'thinking', nodeId: 'b' });
+  presence.setThought({ text: 'three', state: 'thinking', nodeId: 'a' });
+  advance(FLIGHT_INTERVAL_MILLISECONDS + 50);
+  assert.equal(pointer.dataset.nodeId, 'a', 'the newest target wins');
+  presence.dispose();
+}));
