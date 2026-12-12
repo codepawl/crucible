@@ -111,6 +111,10 @@ export function loadStrandDynamics() {
 export function loadStrandChildren() {
   return import('./strand-children.js');
 }
+/** Loads particleChildren and applyParticleInfluence (children of point or strand particles, and field-driven density, size, velocity and length) on first use. */
+export function loadParticleChildren() {
+  return import('./particle-children.js');
+}
 /** Loads the snap search (`buildSnapIndex`, `snapPoint`, `snapRay`) and the pivot helpers (`pivotForSelection`, `transformAboutPivot`) on first use. */
 export function loadSnapTargets() {
   return import('./snap-targets.js');
