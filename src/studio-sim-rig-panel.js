@@ -37,7 +37,7 @@ export const SIM_RIG_COMPONENT_GROUPS = Object.freeze([
       Object.freeze({ id: 'force-field', label: 'Force Field', icon: 'speed' }),
       Object.freeze({ id: 'cloth', label: 'Cloth (PBD)', icon: 'plane' }),
       Object.freeze({ id: 'soft-body', label: 'Soft Body', icon: 'sphere' }),
-      Object.freeze({ id: 'particles', label: 'Particles', icon: 'agent' }),
+      Object.freeze({ id: 'particles', label: 'Particles', icon: 'sparkle' }),
       Object.freeze({ id: 'gas', label: 'Gas / Smoke / Fire', icon: 'fog' }),
       Object.freeze({ id: 'ocean', label: 'Ocean', icon: 'modifierOcean' }),
     ]),
