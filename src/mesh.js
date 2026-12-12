@@ -87,6 +87,10 @@ export function loadUvEdits() {
 export function loadGltfMaterialVariants() {
   return import('./gltf-material-variants.js');
 }
+/** Loads createBoids, stepBoids, boidsToInstances (a flock with separation, alignment, cohesion, a goal and things to avoid) and keyedParticlePath (particles morphing through key shapes) on first use. */
+export function loadParticleBoids() {
+  return import('./particle-boids.js');
+}
 /** Loads packOrmTexture, collisionMeshFor, collisionNames, texelDensityReport and scaleUvToTexelDensity (game-ready packaging) on first use. */
 export function loadGameReadyPack() {
   return import('./game-ready-pack.js');
