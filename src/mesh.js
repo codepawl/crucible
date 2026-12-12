@@ -135,6 +135,10 @@ export function loadAttributeSampling() {
 export function loadInstanceAttributes() {
   return import('./instance-attributes.js');
 }
+/** Loads blendFromShape and propagateToShapes (shape keys of render geometry as offsets from the base) and setVertexCrease (a point `crease` attribute) on first use. */
+export function loadShapeBlend() {
+  return import('./mesh-shape-blend.js');
+}
 /** Loads bakePointsToKeys and bakeInstancesToKeys (a simulated result as morph targets with keyed weights, or per-instance transform tracks, with key reduction) on first use. */
 export function loadSimKeyBake() {
   return import('./bake-sim-keys.js');
