@@ -112,6 +112,13 @@ test('partial shows the last sentence or clause, cut with an ellipsis at about 3
   assert.ok(tooLong.length <= PARTIAL_CHARACTERS, `${tooLong.length} characters`);
   assert.ok(tooLong.endsWith('…'), 'the start of the sentence stays and the end is cut with an ellipsis');
   assert.ok(tooLong.startsWith('Rebuilding every material'));
+  assert.equal(tooLong, 'Rebuilding every material of…', 'the cut falls between words, never inside one');
+  assert.equal(
+    summarizeThought('Adding a striped tower above the rock', 'partial'),
+    'Adding a striped tower above…',
+  );
+  const oneLongWord = summarizeThought('Supercalifragilisticexpialidocious-and-more-of-it', 'partial');
+  assert.equal(oneLongWord.length, PARTIAL_CHARACTERS, 'a single long word is still cut at the cap');
   assert.equal(summarizeThought('then', 'partial'), 'then');
   assert.equal(summarizeThought('', 'partial'), '');
   assert.equal(summarizeThought('Anything at all', 'off'), '');

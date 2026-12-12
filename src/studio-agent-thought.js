@@ -53,13 +53,26 @@ export function cleanThoughtText(text) {
     .trim();
 }
 
+// A cut in the middle of a word reads as a fault, so the head ends at the last whole word unless that would lose over half of it.
+function wholeWordsOf(head, text) {
+  const cutsInsideWord = /\S/.test(text.charAt(head.length)) && /\S$/.test(head);
+  if (!cutsInsideWord) {
+    return head;
+  }
+  const lastSpace = head.lastIndexOf(' ');
+  if (lastSpace < head.length / 2) {
+    return head;
+  }
+  return head.slice(0, lastSpace).replace(/[,;:]$/, '');
+}
+
 // The start of the sentence stays, because the bubble says what the agent is doing now; only the end is cut, with an ellipsis.
 function cutToHead(text, maximum) {
   if (text.length <= maximum) {
     return text;
   }
   const head = text.slice(0, maximum - 1).replace(/[\ud800-\udbff]$/, '').trimEnd();
-  return `${head}…`;
+  return `${wholeWordsOf(head, text)}…`;
 }
 
 // The newest whole sentences that fit in `maximum`, so a long stream shows its latest sentence from its first word.
