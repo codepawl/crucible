@@ -10,10 +10,11 @@ import { meshBoolean, BOOLEAN_OPERATIONS } from './mesh-boolean.js';
 import { createMeshData } from './mesh-data.js';
 import { solidifyMesh } from './mesh-stack.js';
 import { ARRAY_SHAPE_FIELDS, arrayMeshShaped, fitLengthCopyBound, fittedCount, normalizeArrayShape } from './mesh-array-shapes.js';
+import { bevelWithOptions, normalizeBevelOptions, BEVEL_OPTION_FIELDS } from './mesh-bevel-options.js';
 import { mirrorWithOptions, normalizeMirrorOptions, MIRROR_OPTION_FIELDS } from './mesh-mirror-options.js';
 import { normalizeRemoveDisconnected } from './mesh-remove-disconnected.js';
 import {
-  bevelEdges, MAX_BEVEL_SEGMENTS, BEVEL_AFFECT_TYPES, BEVEL_OFFSET_TYPES, BEVEL_VMESH_METHODS, BEVEL_MITER_MODES,
+  MAX_BEVEL_SEGMENTS, BEVEL_AFFECT_TYPES, BEVEL_OFFSET_TYPES, BEVEL_VMESH_METHODS, BEVEL_MITER_MODES,
 } from './mesh-bevel.js';
 import { normalizeMoveSelection, isElementMove, runElementMove } from './mesh-element-move.js';
 import { loopCut, MAX_LOOP_CUTS } from './mesh-loopcut.js';
@@ -271,6 +272,7 @@ function editFields(op, definition) {
   if (op === 'array') return [...definition.fields, ...ARRAY_SHAPE_FIELDS];
   if (op === 'shrinkwrap') return [...definition.fields, ...SHRINKWRAP_PROJECTION_FIELDS];
   if (op === 'mirror') return [...definition.fields, ...MIRROR_OPTION_FIELDS];
+  if (op === 'bevel') return [...definition.fields, ...BEVEL_OPTION_FIELDS];
   return ELEMENT_MOVE_OPERATIONS.includes(op) ? [...definition.fields, ...ELEMENT_SELECTION_FIELDS] : definition.fields;
 }
 
@@ -424,7 +426,8 @@ export function normalizeMeshEdits(edits) {
         normalized.width = finiteNumber(edit.width, index, 'width', { minimum: 0, exclusiveMinimum: true });
         if (!Number.isInteger(edit.segments ?? 1) || (edit.segments ?? 1) < 1 || (edit.segments ?? 1) > MAX_BEVEL_SEGMENTS) throw editField(index, 'segments', edit.segments, `a whole number from 1 to ${MAX_BEVEL_SEGMENTS}, such as 3`);
         normalized.segments = edit.segments ?? 1;
-        normalized.profile = edit.profile === undefined ? 0.5 : finiteNumber(edit.profile, index, 'profile', { minimum: 0, maximum: 1 });
+        normalized.profile = edit.profile === undefined || Array.isArray(edit.profile) ? 0.5 : finiteNumber(edit.profile, index, 'profile', { minimum: 0, maximum: 1 });
+        normalizeBevelOptions(edit, normalized, index);
         if (edit.clampOverlap !== undefined && typeof edit.clampOverlap !== 'boolean') throw editField(index, 'clampOverlap', edit.clampOverlap, 'true or false');
         normalized.clampOverlap = edit.clampOverlap ?? true;
         if (edit.offsetType !== undefined) {
@@ -786,7 +789,7 @@ function runEdit(current, edit, index, { resolveCutter, resolveHeight, resolveJo
   if (edit.op === 'bevel') {
     let outcome;
     try {
-      outcome = bevelEdges(current, edit.edges, edit);
+      outcome = bevelWithOptions(current, edit.edges, edit);
     } catch (error) {
       throw editFailure(error, index, `bevel`);
     }

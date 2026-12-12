@@ -828,6 +828,24 @@ in those cases use only arithmetic and position.
 | `markSeam` | Mark bevel boundary edges as UV seams (`seam` edge attribute) |
 | `markSharp` | Mark bevel boundary edges sharp (`sharp` edge attribute) |
 | `useWeights` | Scale bevel width per edge using the `bevel_weight` edge attribute when present |
+| `profile` as a list | A custom curve: 2 to 32 points `[x, y]` in the unit square from `[0, 1]` (on the first face) to `[1, 0]` (on the second), x never decreasing and y never increasing. The corner of the original edge is `[1, 1]`, so `[[0, 1], [1, 0]]` is the chamfer and `[[0, 1], [1, 1], [1, 0]]` keeps the edge sharp. The `segments` ring points sit at equal steps along the length of the curve. The result's `profile` is where the curve crosses the diagonal, squared, which the corner patches and the overlap clamp use. `profileCurve` is the same list under a second name |
+| `hardenNormals` | Default false. Writes the corner attribute `normal`: every flat face that existed before the bevel keeps its face normal, so it shades flat right up to the bevel. A new vertex that sits on an old face takes that face's normal, and a vertex inside the bevel takes the average of the new faces around it, so the bevel blends from one face to the other. A curved old face keeps its smooth normals |
+| `faceStrength` | Default false. Writes the face attribute `face_strength`: 2 (strong) on every face that existed before, 0 (weak) on the new faces. `weighted_normal` with `faceInfluence: true` reads it, so put that modifier after the bevel and the strong faces decide the shading |
+| `material` | A material slot, 0 to 15. Points the new strip and corner faces at that slot (the `material_slot` face attribute); old faces keep their slot. The new faces are also tagged `<name>.strip` and `<name>.corner`, so `tag` and `material_slot` edits can select them by name |
+
+The four options above are off by default, and a bevel without them is unchanged. A cube with a custom profile, flat shading up to the bevel and the new faces in slot 1 (the same fields work in an edit or a stack node):
+
+```js
+import { box } from 'crucible';
+import { meshFromGeometry, applyMeshEdits } from 'crucible/addons/mesh';
+
+const { mesh } = applyMeshEdits(meshFromGeometry(box(0, 1)), [{
+  op: 'bevel', edges: { all: true }, width: 0.1, segments: 4,
+  profile: [[0, 1], [0.5, 0.8], [1, 0]], hardenNormals: true, faceStrength: true, material: 1,
+}]);
+```
+
+Over MCP these fields reach the backend today: `scene_create` recipes, `mesh_edit` and `mesh_stack` accept them (probed with an in-memory client), and the backend checks every value and names it in the error (a curve needs 2 to 32 points, `material` a whole number from 0 to 15). `scene_capabilities` does not list the four options yet, so an agent learns them from this guide.
 
 Only edges with two consistently wound faces bevel. Each beveled edge becomes a strip of `segments` quads following a superellipse around the original edge (tag `<name>.strip`). Where beveled edges meet at a vertex, the gap is filled (tag `<name>.corner`) with a quad-grid corner patch (`grid_fill`) or planar cutoff (`cutoff`). All 7 Bevel cases in `tests/fixtures/blender/golden.json` match with zero entries in `tests/fixtures/blender/differences.json`. Edges between strip segments render smooth when the bend per segment is under the mesh's `smoothAngle`; with 2 segments on a right angle (45 degrees each), raise `smoothAngle` or use 3 or more segments.
 

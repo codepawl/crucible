@@ -6,6 +6,7 @@ import { selectFaces, selectByProblem } from './mesh-select.js';
 import { EDGE_PATTERN_KEYS, VERTEX_PATTERN_KEYS, requirePatternRules } from './mesh-select-hooks.js';
 import { MeshBuilder } from './mesh-stack.js';
 import { requireFiniteInRange } from './modeling-limits.js';
+import { curveChords, curveProfileValue } from './mesh-bevel-profile.js';
 
 export const MAX_BEVEL_SEGMENTS = 16;
 export const MAX_BEVEL_WIDTH = 1e6;
@@ -1257,6 +1258,7 @@ export function bevelEdges(mesh, edgeRule, {
   width,
   segments = 1,
   profile: requestedProfile = 0.5,
+  profileCurve = undefined,
   clampOverlap = true,
   name = 'bevel',
   affect = 'edges',
@@ -1275,6 +1277,7 @@ export function bevelEdges(mesh, edgeRule, {
   if (width === 0) throw new RangeError('bevelEdges: width was 0; pass a number above 0, because a zero width only leaves degenerate faces.');
   requireFiniteInRange('bevelEdges', 'segments', segments, 1, MAX_BEVEL_SEGMENTS, true);
   requireFiniteInRange('bevelEdges', 'profile', requestedProfile, 0, 1);
+  if (profileCurve) requestedProfile = curveProfileValue(profileCurve, 'bevelEdges profileCurve');
   if (!BEVEL_AFFECT_TYPES.includes(affect)) throw new TypeError(`bevelEdges: affect must be one of ${BEVEL_AFFECT_TYPES.join(', ')}.`);
   if (!BEVEL_OFFSET_TYPES.includes(offsetType)) throw new TypeError(`bevelEdges: offsetType must be one of ${BEVEL_OFFSET_TYPES.join(', ')}.`);
   if (!BEVEL_VMESH_METHODS.includes(vmeshMethod)) throw new TypeError(`bevelEdges: vmeshMethod must be one of ${BEVEL_VMESH_METHODS.join(', ')}.`);
@@ -1291,7 +1294,7 @@ export function bevelEdges(mesh, edgeRule, {
     ? selectVerticesForBevel(mesh, selectionRule, table)
     : selectEdges(mesh, selectionRule, table);
 
-  if (bevelAccelerator) {
+  if (bevelAccelerator && !profileCurve) {
     const accelerated = bevelAccelerator(mesh, selectionMask, {
       width,
       segments,
@@ -1314,12 +1317,8 @@ export function bevelEdges(mesh, edgeRule, {
 
   const spacingBySegments = new Map();
   const spacingCache = count => {
-    let cached = spacingBySegments.get(count);
-    if (!cached) {
-      cached = findEvenSuperellipseChords(count, exponent);
-      spacingBySegments.set(count, cached);
-    }
-    return cached;
+    if (!spacingBySegments.has(count)) spacingBySegments.set(count, profileCurve ? curveChords(profileCurve, count) : findEvenSuperellipseChords(count, exponent));
+    return spacingBySegments.get(count);
   };
 
   const edit = editMesh(mesh);
