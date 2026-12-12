@@ -83,7 +83,7 @@ export function loadSkinWeightOps() {
 export function loadUvEdits() {
   return import('./mesh-uv-edit.js');
 }
-/** Loads listUvMaps, addUvMap, removeUvMap, renameUvMap, setActiveUvMap and getUvMap (several named uv maps on one mesh) on first use. */
+/** Loads listUvMaps, addUvMap, removeUvMap, renameUvMap, setActiveUvMap, getUvMap, joinMeshesWithUvMaps and repairUvMaps (several named uv maps on one mesh) on first use. */
 export function loadUvMaps() {
   return import('./mesh-uv-maps.js');
 }

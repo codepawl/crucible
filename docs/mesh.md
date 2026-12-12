@@ -1454,13 +1454,23 @@ const names = listUvMaps(relaxedDetail);
 | `renameUvMap(mesh, from, to)` | Renames a map and keeps the active flag. |
 | `setActiveUvMap(mesh, name)` | Makes the map the stored `uv`; the previous active map moves to its own entry. Naming the active map returns the mesh as it is. |
 | `getUvMap(mesh, name)` | `{ name, active, data }`, a copy of two floats per corner. |
+| `joinMeshesWithUvMaps(meshes, { matrices, slotMap })` | Joins the meshes in order with one active map (see below). |
+| `repairUvMaps(mesh, { active })` | Mends an inconsistent mesh: one marker, no extra map of the wrong size. |
 
-Names are 1 to 64 characters and each is used once. Maps are stored as the corner attributes `uvmap:<name>` (two floats per
+Names are 1 to 64 characters, each is used once, and `:` and the name `uv` are refused. Maps are stored as the corner attributes `uvmap:<name>` (two floats per
 corner), and the active name as the corner attribute `uvmap_active:<name>` once it is not `UVMap`. A mesh with a single map
 has neither, so it is byte for byte what it was before. Because they are plain corner attributes, `subdivide` and `bevel`
 keep every map with the right corner count (`tests/mesh-uv-maps.test.js`); the values of an extra map after such an edit
 follow whatever that edit does to a corner attribute it does not know, so check an edit you rely on before trusting the
-values. The maps also count toward the 32 user attributes of `listAttributes`.
+values. The maps also count toward the 32 user attributes of `listAttributes`. `decimate` drops every corner attribute, so it drops the
+extra maps too (as it already did); add them again afterwards if you need them.
+
+Joining meshes whose active maps differ needs `joinMeshesWithUvMaps([first, second], { matrices })`. Plain `joinMeshes` is not
+supported for them: the active name is a marker that it carries like data, so the result can name the wrong map or hold two
+active maps. The rule: the first mesh's active name stays active, the result holds every name any mesh has, and a mesh
+that lacks a name gives its own `uv` for it. Every uv function above throws on an inconsistent mesh (two markers, the
+active name also stored as an extra map, an extra map that is not two floats per corner) and names `repairUvMaps`.
+A plain join that happens to leave a consistent state cannot be told from a good one, so use the function above.
 
 The baked light set is not part of the mesh model: it is the `lightUvs` of render geometry, written by the light bake.
 GLB export writes only the active map as `TEXCOORD_0` (and the baked light set as `TEXCOORD_1`); extra maps stay in the
