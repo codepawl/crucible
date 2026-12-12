@@ -156,7 +156,7 @@ function standOffSide(normal, { mode, direction }, hit) {
   return dot(normal, hit.rayDirection ?? direction) > 0 ? -1 : 1;
 }
 
-function wrappedPoint(origin, hit, edit) {
+export function wrappedPoint(origin, hit, edit) {
   const { wrapMode = 'on_surface', offset = 0 } = edit;
   const { point, normal } = hit;
   if (wrapMode === 'on_surface') {

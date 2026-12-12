@@ -90,7 +90,7 @@ function latticeValue(seed, cell, channel) {
 }
 
 // Smooth value noise in [-1, 1]: lattice values blended with a smoothstep.
-function smoothNoise(seed, position, channel) {
+export function smoothNoise(seed, position, channel) {
   const floors = position.map(Math.floor);
   const fractions = position.map((value, axis) => {
     const fraction = value - floors[axis];

@@ -198,6 +198,7 @@ Edges and vertices take the same rules faces do, so "the edges past this one", "
 - `grow` adds the edges that share a vertex (edge rule) or the vertices one edge away (vertex rule), `steps` 1 to 64. `shrink` is the opposite: an edge stays only when no edge at either end is unselected, a vertex stays only when all its neighbours are selected. Growing an interior region and shrinking by the same steps returns it.
 - `mirror` picks the element whose midpoint or position is the reflection across `axis = at`, within `tolerance`, like the face rule. An element with no partner is not selected.
 - Vertex rules take `checker` and `random` like edge rules do (`every`, `offset`, `ratio`, `seed`).
+- Vertex rules also take `loop` and `ring`: the vertices of the edge loop or edge ring through a seed edge. The seed is the inner rule, which must select two vertices that share an edge, such as `{ "loop": { "vertices": [11, 12] } }` on a 4 by 4 grid of quads (the vertices 10 to 14 of that row). Every edge with both ends selected is a seed, so a rule that selects two vertices with no edge between them is refused. The walk is the one the edge rules use, so a loop stops at a pole, a triangle and a border vertex, and a ring crosses quads and stops at triangles and borders. `scene_capabilities` does not list these two vertex rules yet; the MCP tool schemas are unchanged.
 
 `lasso` is one rule for faces, edges and vertices. It looks at the mesh from a camera and keeps the elements whose centre (face centroid, edge midpoint or vertex) lands inside a screen polygon:
 
@@ -1064,6 +1065,33 @@ mesh is no longer closed afterwards. `extrude_vertices` is not offered: a mesh d
 hold a loose edge. The size of `poke`, `split_edges` and `extrude_edges` is checked before they allocate. The `meshEdit.<op>`
 capabilities topic lists the exact fields.
 
+### Edit custom normals in code
+
+A mesh can store one shading normal per corner in the corner attribute `normal`. The viewer and the GLB export use it as written, so a face can look hard without splitting a vertex, or a vertex can point at a light. `normal_edit` and `weighted_normal` already write that attribute for the whole mesh. Eight library functions edit it on a selection of faces or vertices. `loadCustomNormals()` from `crucible/addons/mesh` loads them on first use. They return a new mesh and never change the one you pass, and every normal they write is unit length. No recipe edit, stack node or MCP tool reaches them today, and `scene_capabilities` does not list them, so an agent cannot call them over MCP; Studio has no buttons for them yet.
+
+| Function | What the selected corners get |
+| --- | --- |
+| `resetNormals(mesh, selection)` | The automatic normal back. Resetting every corner removes the attribute, so the mesh builds exactly as one that never had custom normals. |
+| `averageNormals(mesh, selection, { weight })` | One normal per vertex across the selected faces, weighted by `area`, corner `angle` (default) or `plain`. |
+| `setNormalsFromFaces(mesh, selection)` | The normal of their own face. |
+| `copyNormal(mesh, { corner } or { vertex })`, `pasteNormal(mesh, selection, normal)` | Read one normal, write one direction to a selection. |
+| `pointNormalsAt(mesh, selection, target, { away })` | A direction at the point `target`, or straight away from it. |
+| `smoothNormals(mesh, selection, { factor, iterations })` | A blend toward the average normal of the vertices one edge away: `factor` 0 to 1 (default 0.5), `iterations` 1 to 64. |
+| `flipNormals(mesh, selection)` | The opposite direction. |
+
+A selection is `{ faces: [0, 3] }` or `{ vertices: [5] }`: the corners of those faces, or every corner at those vertices. Corners outside it keep their normal. The first edit of a mesh that has none writes the automatic normal into every other corner, split across edges that bend more than `smoothAngle` degrees (default 30, the recipe default); pass the angle your mesh builds with. A degenerate face, a vertex whose faces cancel to a zero sum, or a target on the vertex itself cannot give a direction: that corner keeps its automatic normal and the returned `report` counts it in `fallbackCorners` (`degenerateFaces` counts faces with no area). The report also holds `selectedCorners` and `changedCorners`.
+
+```js
+import { loadCustomNormals } from 'crucible/addons/mesh';
+
+const { averageNormals, pointNormalsAt, smoothNormals } = await loadCustomNormals();
+const { mesh: roundedMesh, report } = averageNormals(mesh, { faces: [0, 2, 4] }, { weight: 'area' });
+const { mesh: litMesh } = pointNormalsAt(roundedMesh, { vertices: [0, 1] }, [0, 5, 0]);
+const { mesh: softMesh } = smoothNormals(litMesh, { faces: [0, 2, 4] }, { factor: 0.5, iterations: 3 });
+```
+
+Custom normals reach the exported GLB `NORMAL` accessor when the mesh geometry is built with `extractRender`.
+
 ### Subdivide
 
 `subdivide` supports `catmull_clark` (default, accelerated in Rust/WASM when built) and `simple` (`mode`) subdivision up to 4 levels, as an edit or as a stack node. Every n-gon becomes n quads, so faces multiply by about 4 per level.
@@ -1088,6 +1116,29 @@ import { loadShapeBlend } from 'crucible/addons/mesh';
 
 const { setVertexCrease } = await loadShapeBlend();
 const { mesh: creased } = setVertexCrease(cube, { selection: { vertices: [0] }, value: 3 });
+#### Limit surface and the `keep_boundaries` UV mode
+
+`loadSubdivisionLimit()` gives `subdivideSmooth(mesh, options)`, which takes every `subdivide` option and two more. It is library only: the `subdivide` edit, the stack node and the MCP tools do not take these two, and `scene_capabilities` does not list them.
+
+- `limitSurface: true` moves every vertex of the last level onto the Catmull-Clark limit surface, so the 26 vertices of a cube at level 1 land within 0.005 of where level 4 puts them (a side-2 cube corner goes to 1/2 of each coordinate). Use it when the last level is the one you keep (a bake target, a collision shell, a low level that must match a deep one) and skip it when you will subdivide again, because a limit mesh is no longer a control mesh. The default is `false` and the output is then the same bytes as `subdivideMesh`.
+- `uvSmooth` takes one more value, `keep_boundaries`.
+
+| `uvSmooth` | Inside an island | Island border (mesh boundary or seam) |
+| --- | --- | --- |
+| `linear` (default) | linear | linear |
+| `keep_corners` | smoothed | smoothed along the border, but a corner that has one face stays |
+| `keep_boundaries` | smoothed | every border point stays put and the new points between them are midpoints, so the border keeps its exact shape |
+| `all` | smoothed | smoothed along the border, corners included |
+
+Islands are found from corner UV values: an edge joins two faces into one island only when both faces give its two ends the same UV (within 1e-6). `keep_boundaries` runs a second pass over the UVs only, so it costs several times the plain cost (measured once: 480 ms against 82 ms for the default `linear` mode at 4 levels on 1024 quads), and it leaves a mesh without a two-value `uv` corner attribute as it is.
+
+The limit uses the standard masks on the last level, where every face is a quad. An interior vertex of valence n (2 or more, where every face around it is a quad) with edge neighbours e and face-diagonal neighbours f goes to (n² v + 4 Σe + Σf) / (n (n + 5)). A vertex on two sharp edges, such as an open boundary or a crease, goes to (4 v + a + b) / 6 along them. A vertex on three or more sharp edges stays, and so does a one-face boundary corner unless `boundarySmooth` is `all`. Simplifications: an edge counts as sharp at the limit while its crease value minus `levels` is at least 1, and any smaller semi-sharp crease takes the smooth mask, without the blend a full crease evaluation would give. The result therefore jumps once as `levels` grows past the crease value: a crease of 1.5 on a cube of side 1 puts a corner at 0.375 per coordinate at level 1 and at 0.40625 from level 2 on, a step of about 0.03 per coordinate. A vertex on exactly one sharp edge (a dart) also takes the smooth mask, which is close but not exact: on a 3 x 3 grid with one raised centre and one creased edge the centre lands 0.009 from the true limit at level 1 and 0.0003 at level 4 (the height is 1). Normals are not computed from tangent masks; they come from the same place as for any mesh. The limit needs `catmull_clark`; `mode: 'simple'` with `limitSurface: true` is refused.
+
+```js
+import { loadSubdivisionLimit } from 'crucible/addons/mesh';
+
+const { subdivideSmooth } = await loadSubdivisionLimit();
+const smooth = subdivideSmooth(mesh, { levels: 2, limitSurface: true, uvSmooth: 'keep_boundaries' });
 ```
 
 Blender comparison (`tests/fixtures/blender`): vertex, edge and face counts, face sizes, area and every vertex match a
@@ -1186,9 +1237,20 @@ faces, so a tag confines them. Neither adds or removes faces, and the topology s
 - `shrinkwrap` (`target`, `translation`, `rotation`, `scale`, `mode`, `wrapMode`, `direction`, `axis`, `positive`, `negative`, `cull`, `offset`, `maxDistance`,
   `onMiss`, `group`) works as an edit or stack node and moves each selected vertex (weighted by `group`) onto a primitive or `{ geometry }` scene target. `nearest` (the
   default) takes the closest point; `project` casts a ray along `direction`; `nearest_vertex` snaps to the closest vertex; `target_normal_project` projects along the target normal. `wrapMode` (`on_surface`, `outside`, `outside_surface`, `inside`, `above_surface`) controls inside/outside retention and surface offset (`offset`). A vertex with no hit
-  is an error (`onMiss` "error") or stays put (`keep`). In `project` mode a ray goes from each vertex along `direction` (a vector) or `axis` (`x`, `y`, `z`, or `normal`, the vertex's own normal; give one, not both). `positive` (default true) casts it forward and `negative` (default false) backward, and the nearest hit of either wins; at least one must be on. `cull` (`none` default, `front`, `back`) refuses hits on that side of the target: a ray that meets a refused face carries on to the next surface behind it, up to 16 faces, and finds nothing if there is none (`onMiss` then decides). A hit is on the front when the target's face points against the ray. `maxDistance` counts from the vertex across the refused faces too. The axes and the vertex normal are in the mesh's own space, and a vertex with no normal (it belongs to no face) counts as a miss. These fields are for `project` only. Agents can pass them in a `scene_create` recipe and in a `mesh_edit` shrinkwrap (its schema is an open record), and a bad value is refused with its field name; `scene_capabilities` does not list them yet. A displace `direction` vector is reachable through `scene_create` only: the `mesh_edit` and `mesh_stack` schemas still list `normal`, `x`, `y` and `z` for displace, so they refuse a vector. An auxiliary target (a second surface to wrap against) is not built.
+  is an error (`onMiss` "error") or stays put (`keep`). In `project` mode a ray goes from each vertex along `direction` (a vector) or `axis` (`x`, `y`, `z`, or `normal`, the vertex's own normal; give one, not both). `positive` (default true) casts it forward and `negative` (default false) backward, and the nearest hit of either wins; at least one must be on. `cull` (`none` default, `front`, `back`) refuses hits on that side of the target: a ray that meets a refused face carries on to the next surface behind it, up to 16 faces, and finds nothing if there is none (`onMiss` then decides). A hit is on the front when the target's face points against the ray. `maxDistance` counts from the vertex across the refused faces too. The axes and the vertex normal are in the mesh's own space, and a vertex with no normal (it belongs to no face) counts as a miss. These fields are for `project` only. Agents can pass them in a `scene_create` recipe and in a `mesh_edit` shrinkwrap (its schema is an open record), and a bad value is refused with its field name; `scene_capabilities` does not list them yet. A displace `direction` vector is reachable through `scene_create` only: the `mesh_edit` and `mesh_stack` schemas still list `normal`, `x`, `y` and `z` for displace, so they refuse a vector. A second surface to wrap against, the auxiliary target, is a library call, described below.
   The queries use the BVH of `src/mesh-query.js`, at most 20
   million triangle tests per edit.
+
+Wrapping onto two surfaces at once: a sheet of points lands on whichever of two meshes its ray meets first. `loadShrinkwrapAux()` from `crucible/addons/mesh` loads `shrinkwrapWithAuxTarget(mesh, target, auxTarget, options)` on first use. `options` are the fields of a `project` shrinkwrap (`axis` or `direction`, `positive`, `negative`, `cull`, `wrapMode`, `offset`, `maxDistance`, `onMiss`, `select`, `group`). Each vertex casts its ray against the target and the auxiliary target, in each direction the options allow, and the nearer hit wins; a tie goes to the target. `cull` and `maxDistance` count across both surfaces, and `offset` stands off along the hit surface's normal exactly as for a single target. The result is `{ mesh, movedVertices, missedVertices, report }`, where `report` is `{ onTarget, onAuxTarget, missed }`. A vertex that hits neither stays in place when `onMiss` is `keep` and is an error otherwise. Both meshes must have faces and are in the mesh's own space (put them there with `transformMesh` first). `mode` must be `project`: the nearest and nearest vertex modes refuse an auxiliary target with an error that says so. This is not a field of the `shrinkwrap` recipe edit, so `scene_create`, `mesh_edit` and `scene_capabilities` do not take or list it.
+
+```js
+import { loadShrinkwrapAux } from 'crucible/addons/mesh';
+
+const { shrinkwrapWithAuxTarget } = await loadShrinkwrapAux();
+// `points` hovers at z = 1, `ground` is a sheet at z = 0 and `shelf` covers half of it at z = 0.5.
+const { mesh, report } = shrinkwrapWithAuxTarget(points, ground, shelf, { mode: 'project', direction: [0, 0, -1] });
+// Points over the shelf land at z = 0.5, the rest at z = 0; report is { onTarget: 8, onAuxTarget: 8, missed: 0 }.
+```
 
 A mesh base is a primitive or profile record, or a `grid` or `plane` sheet (`segments` 1 to 64). A `box` base with `bevel` 0 and `subdivisions` (1 to 128) splits each face into an n by n grid, welded across the edges (6 n^2 + 2 vertices), so `set_position`, `displace` and `smoothAngle` have vertices to work on; without `subdivisions` it stays 8 vertices. A decal is a grid base shrunk onto a curved target and then solidified:
 

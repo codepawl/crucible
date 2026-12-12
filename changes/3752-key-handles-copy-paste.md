@@ -1,0 +1,1 @@
+- `loadKeyHandles()` gives library functions to set the handle type of spline keys (free, aligned, vector, auto, auto clamped) and to copy keys from several channels and paste them at a time offset, mixed in or over a cleared range, optionally onto the opposite side; no recipe field or tool reaches them yet (#3752)

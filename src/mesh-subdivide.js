@@ -29,7 +29,7 @@ export function subdivisionSize(mesh, levels) {
   return { vertices, edges, faces, corners };
 }
 
-function creaseSharpness(mesh, creaseRule, sharpness) {
+export function creaseSharpness(mesh, creaseRule, sharpness) {
   const edgeSharpness = new Float64Array(mesh.edgeCount);
   const creaseAttribute = mesh.attributes.edge.crease?.data;
   if (creaseAttribute) {

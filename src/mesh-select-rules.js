@@ -3,6 +3,7 @@ import { seededRandom } from './seeded-random.js';
 import { EDGE_PATTERN_KEYS, MAX_PATTERN_DEPTH, VERTEX_PATTERN_KEYS, registerPatternRules } from './mesh-select-hooks.js';
 import { elementCenters, lassoMask, linkedElementMask, stepMask } from './mesh-select-elements.js';
 import { DELIMITED_SELECTION_NOTES, delimitedLinkedMask, sideMask } from './mesh-select-delimited.js';
+import { vertexLoopMask, vertexRingMask } from './mesh-select-vertex-walks.js';
 import { SLOT_SELECTION_NOTES, selectFaceLeaf, selectSimilarEdges, selectSimilarVertices } from './mesh-select-slots.js';
 
 // Selection rules that walk the topology or pick by pattern. Face rules (mesh-select.js) and edge rules (mesh-bevel.js)
@@ -233,6 +234,8 @@ export function selectVertexPattern(mesh, rule, selectInner, depth = 0) {
   if (depth >= MAX_PATTERN_DEPTH) throw new RangeError(`Vertex rule nesting deeper than ${MAX_PATTERN_DEPTH}; flatten the wrappers.`);
   const kind = VERTEX_PATTERN_KEYS.find(key => rule[key] !== undefined);
   if (kind === 'similar') return selectSimilarVertices(mesh, rule, selectInner);
+  if (kind === 'loop') return vertexLoopMask(mesh, selectInner(rule.loop), rule);
+  if (kind === 'ring') return vertexRingMask(mesh, selectInner(rule.ring), rule);
   if (kind === 'checker' || kind === 'random') assertOnlyKeys(kind, rule, kind === 'checker' ? ['every', 'offset'] : ['ratio', 'seed']);
   return selectElementPattern(mesh, 'vertex', rule, selectInner, kind);
 }
