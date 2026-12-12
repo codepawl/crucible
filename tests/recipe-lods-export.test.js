@@ -117,3 +117,9 @@ test('the levels count against maxVertices', () => {
   const recipe = recipeWith({ levels: [0.9, 0.8, 0.7, 0.6] });
   assert.throws(() => createAgentScene(recipe, { maxVertices: 1500 }), /lods\.levels: .*maxVertices/);
 });
+
+test('a mesh with stack: null still builds as it did before the lods field', () => {
+  const recipe = recipeWith();
+  recipe.geometries[0].stack = null;
+  assert.equal(sha(exportGlb(createAgentScene(recipe).parts)), PLAIN_GLB_SHA256);
+});
