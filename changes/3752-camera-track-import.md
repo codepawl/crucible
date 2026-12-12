@@ -1,0 +1,1 @@
+- `loadCameraTrackImport()` from `crucible/addons/mesh` gives `cameraPathKeysFromTrack` and `parseCameraTrackText`, which turn per-frame tracked camera poses (quaternion or matrix, focal length or field of view, Z-up or Y-up) or a text table into keys for `createCameraPath`; library only (#3752).
