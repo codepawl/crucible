@@ -1,0 +1,1 @@
+- A `mirror` edit or stack node takes `planeNode`, the ID of another node whose position and axes hold the mirror plane, and the mesh follows it when it moves; `mirrorMeshAboutNode` does the same from two world matrices (#3752)
