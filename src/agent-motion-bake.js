@@ -221,7 +221,7 @@ function dropLiveSources(candidate, idList) {
   const remaining = {
     ik: solvers,
     constraints: (motion.constraints ?? []).filter(constraint => !ids.has(constraint.node)),
-    drivers: (motion.drivers ?? []).filter(driver => !(driver.target.kind === 'node' && ids.has(driver.target.id))),
+    drivers: (motion.drivers ?? []).filter(driver => !(driver.target.kind === 'node' && driver.target.property !== 'visible' && ids.has(driver.target.id))),
   };
   for (const [field, list] of Object.entries(remaining)) {
     if (list.length) motion[field] = list;

@@ -1,0 +1,1 @@
+- scene:agent-scene+lazy: bone and visibility driver targets live in the motion module that loads on demand, plus one small module for bone names
