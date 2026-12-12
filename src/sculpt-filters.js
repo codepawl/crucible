@@ -9,18 +9,21 @@ import { prepareStrokes, expandSymmetryStrokes } from './sculpt-strokes.js';
 import { registerSculptFilters, isSculptFilterEntry } from './sculpt-filter-hooks.js';
 import { MASK_OP_NAMES, VISIBILITY_NAMES, isMaskEntryName, normalizeMaskEntry, runMaskEntry } from './sculpt-mask-ops.js';
 import { DETAIL_FILTER, normalizeDetailEntry, sculptWithDetail } from './sculpt-detail.js';
+import { COLOUR_FILTER, sculptColourFilterMesh } from './sculpt-colour-filter.js';
 
-// Whole-mesh sculpt filters: smooth, inflate, relax and sharpen. A filter is an entry in the same list as the brush
+// Whole-mesh sculpt filters: smooth, inflate, relax, sharpen and enhance. A filter is an entry in the same list as the brush
 // strokes, { filter, strength, iterations, useMask }, so it runs in order with them and a replay gives the same bytes.
 // A filter moves every selected vertex that the mask lets move: a vertex with mask 1 stays, mask 0.5 moves half as far.
 // The sculpt edit has no hidden state of its own, so `select` (and a tag) decides which vertices may move.
 
-export const SCULPT_FILTER_NAMES = Object.freeze(['smooth', 'inflate', 'relax', 'sharpen']);
+export const SCULPT_FILTER_NAMES = Object.freeze(['smooth', 'inflate', 'relax', 'sharpen', 'enhance']);
 export const MAX_FILTER_ITERATIONS = 64;
 const FILTER_KEYS = ['filter', 'strength', 'iterations', 'useMask'];
 const DEFAULT_STRENGTH = 0.5;
 // Sharpen moves a vertex at most this share of the mean edge length per iteration, so 64 iterations stay bounded.
 export const SHARPEN_STEP_LIMIT = 0.1;
+// Enhance moves a vertex at most this many mean edge lengths per iteration, so repeated passes never run away.
+export const ENHANCE_STEP_LIMIT = 1;
 // A boundary vertex slides along the border only where the border is nearly straight (within 30 degrees); a corner stays.
 const STRAIGHT_BORDER_COSINE = -Math.cos(Math.PI / 6);
 
@@ -32,6 +35,7 @@ function strengthRange(name) {
 function normalizeFilterEntry(entry, report) {
   if (isMaskEntryName(entry.filter)) return normalizeMaskEntry(entry, report);
   if (entry.filter === DETAIL_FILTER) return normalizeDetailEntry(entry, report);
+  if (entry.filter === COLOUR_FILTER) throw report('filter', entry.filter, 'a mesh filter; colour paints the corner colours and runs through sculptFilterMesh, not a sculpt edit');
   for (const key of Object.keys(entry)) {
     if (!FILTER_KEYS.includes(key)) throw report(key, entry[key], `one of ${FILTER_KEYS.join(', ')}; remove "${key.slice(0, 32)}"`);
   }
@@ -177,6 +181,20 @@ function sharpenPass(positions, adjacency, weights, strength, limit) {
   return next;
 }
 
+/** Enhance details, the inverse of smooth: p' = p + weight * strength * (p - neighbourMean(p)), the step at most `limit` long. */
+function enhancePass(positions, adjacency, weights, strength, limit) {
+  const next = Float64Array.from(positions);
+  for (let vertex = 0; vertex < weights.length; vertex++) {
+    const target = weights[vertex] === 0 ? null : neighbourMean(positions, adjacency, vertex);
+    if (!target) continue;
+    const step = [0, 1, 2].map(axis => weights[vertex] * strength * (positions[vertex * 3 + axis] - target[axis]));
+    const length = Math.hypot(...step);
+    const shrink = length > limit ? limit / length : 1;
+    for (let axis = 0; axis < 3; axis++) next[vertex * 3 + axis] += step[axis] * shrink;
+  }
+  return next;
+}
+
 function relaxFilter(mesh, welded, weights, entry) {
   const features = findFeatures(welded, { keepBoundary: true, sharpAngle: 30 });
   const projectOnto = createSurfaceProjector(mesh);
@@ -201,6 +219,7 @@ function runWeldedFilter(mesh, welded, weights, entry) {
   for (let pass = 0; pass < entry.iterations; pass++) {
     if (entry.filter === 'smooth') positions = smoothPass(positions, adjacency, weights, entry.strength);
     else if (entry.filter === 'inflate') positions = inflatePass(welded, positions, weights, entry.strength, scale);
+    else if (entry.filter === 'enhance') positions = enhancePass(positions, adjacency, weights, entry.strength, ENHANCE_STEP_LIMIT * scale);
     else positions = sharpenPass(positions, adjacency, weights, entry.strength, SHARPEN_STEP_LIMIT * scale);
   }
   return positions;
@@ -232,11 +251,13 @@ function applyFilter(mesh, entry, weights) {
 }
 
 /**
- * Filter a whole mesh: `{ filter: 'smooth' | 'inflate' | 'relax' | 'sharpen', strength, iterations, useMask }`. The mesh's
+ * Filter a whole mesh: `{ filter: 'smooth' | 'inflate' | 'relax' | 'sharpen' | 'enhance', strength, iterations, useMask }`, or a
+ * colour filter (sculpt-colour-filter.js) that returns a mesh with new corner colours. The mesh's
  * mask (attributes.point.mask) holds vertices back unless `useMask` is false. Returns `{ mesh, movedVertices }`.
  */
 export function sculptFilterMesh(mesh, entry) {
   if (mesh.faceCount === 0) throw new RangeError('A sculpt filter needs a mesh with at least one face.');
+  if (entry.filter === COLOUR_FILTER) return sculptColourFilterMesh(mesh, entry);
   if (isMaskEntryName(entry.filter)) throw new TypeError(`${entry.filter} runs inside a sculpt edit (an entry of strokes), not through sculptFilterMesh.`);
   if (entry.filter === DETAIL_FILTER) throw new TypeError('detail changes the faces, so it runs inside a sculpt edit (an entry of strokes) or through dynamicDetailMesh, not through sculptFilterMesh.');
   const prepared = prepareFilterEntry(entry);
