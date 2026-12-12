@@ -107,6 +107,10 @@ export function loadArmatureEdits() {
 export function loadArmatureBoneFlags() {
   return import('./armature-bone-flags.js');
 }
+/** Loads setBoneEnvelope and computeEnvelopeSkinWeights (skin weights from bone envelopes) on first use. */
+export function loadArmatureEnvelopes() {
+  return import('./armature-envelopes.js');
+}
 /** Loads applyPoseAsRest, poseJointMatrices, capturePose, applyPoseRecord, flipPoseRecord and propagatePose (pose as rest, pose library, pose propagation) on first use. */
 export function loadPoseLibrary() {
   return import('./pose-library.js');
