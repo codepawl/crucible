@@ -271,6 +271,8 @@ export function createAgentPresence(documentReference, { controller, requestDraw
     if (labelRoom !== placement.maximumWidth) {
       labelRoom = placement.maximumWidth;
       pointer.style.setProperty('--studio-agent-label-room', `${labelRoom}px`);
+      // The room caps the cloud's width, so its lobes are laid out again for the new box.
+      thoughtBody.reshape();
     }
   }
 

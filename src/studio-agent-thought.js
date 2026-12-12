@@ -1,5 +1,5 @@
 // What the agent is thinking, drawn as a thought cloud beside the name label that hangs from its cursor: a soft shape with
-// two small puffs trailing toward the mascot, holding one short line (partial) or a few lines (verbose) of the thought. The text is model output, so it only ever
+// three graduated puffs trailing from the mascot, holding one short line (partial) or a few lines (verbose) of the thought. The text is model output, so it only ever
 // becomes text content, with its length bounded and its control characters removed.
 import { registerStudioStyle } from './studio-registry.js';
 
@@ -14,19 +14,22 @@ export const THOUGHT_LINGER_MILLISECONDS = 4000;
 // A stream of single words changes the line at most this often, so it reads instead of flickering.
 export const THOUGHT_UPDATE_MILLISECONDS = 120;
 const FADE_OUT_MILLISECONDS = 160;
+const SHAPE_RETRIES = 8;
+const SHAPE_RETRY_MILLISECONDS = 50;
 const VIEWPORT_MARGIN_PIXELS = 8;
 // The label hangs from the pointer: its left edge 18.7 px right of the tip (4 px clear of the arrow head), its top 15 px below.
 export const LABEL_OFFSET_PIXELS = Object.freeze({ right: 18.7, left: 0.3, below: 15, above: 4 });
 // The room the name label and its cloud need together. The cloud is never wider than this, so the line does not jump while
-// text streams. Heights are measured from the render: the name label (25 px), the gap that holds the puffs (14 px) and the
-// cloud (the line count times 17 px, plus 6 px above and below).
+// text streams. Heights are measured from the render: the name label (25 px), the gap that holds the three puffs (28 px) and
+// the cloud (the line count times 17 px, plus the room its round lobes need above and below the text).
 export const NAME_ONLY_HEIGHT_PIXELS = 25;
-export const CLOUD_GAP_PIXELS = 14;
+export const CLOUD_GAP_PIXELS = 28;
 export const CLOUD_LINE_PIXELS = 17;
-export const CLOUD_PADDING_PIXELS = 12;
+export const CLOUD_PADDING_PIXELS = 18;
+export const CLOUD_VERBOSE_PADDING_PIXELS = 22;
 export const LABEL_SIZES = Object.freeze({
   partial: { width: 232, height: NAME_ONLY_HEIGHT_PIXELS + CLOUD_GAP_PIXELS + CLOUD_LINE_PIXELS + CLOUD_PADDING_PIXELS },
-  verbose: { width: 264, height: NAME_ONLY_HEIGHT_PIXELS + CLOUD_GAP_PIXELS + 3 * CLOUD_LINE_PIXELS + CLOUD_PADDING_PIXELS },
+  verbose: { width: 264, height: NAME_ONLY_HEIGHT_PIXELS + CLOUD_GAP_PIXELS + 3 * CLOUD_LINE_PIXELS + CLOUD_VERBOSE_PADDING_PIXELS },
 });
 const NAME_CHARACTER_PIXELS = 7;
 const MARK_PIXELS = 22;
@@ -87,6 +90,36 @@ export function summarizeThought(text, mode) {
     return cutToTail(clean, VERBOSE_CHARACTERS);
   }
   return cutToTail(lastClauseOf(clean, PARTIAL_CHARACTERS), PARTIAL_CHARACTERS);
+}
+
+// Lobe radius follows the cloud height: about a third of it. Neighbouring lobes overlap by about a quarter of their width.
+export const CLOUD_LOBE_PIXELS = Object.freeze({ partial: 12, verbose: 18 });
+const LOBE_PITCH_RATIO = 1.5;
+
+/**
+ * The circles that make a thought cloud of `width` by `height` pixels: round lobes of one radius along the top and bottom
+ * edges, down the sides and in the corners, spaced evenly so the first and last sit in the corners, plus the rectangle
+ * between them. The outline is the union of the circles, so it reads as one scalloped cloud at any text size.
+ */
+export function cloudShape(width, height, radius) {
+  const lobes = [];
+  const edge = radius + 1;
+  const spanX = width - 2 * edge;
+  const spanY = height - 2 * edge;
+  if (!(spanX >= 0 && spanY >= 0 && radius > 0)) {
+    return { lobes, core: null };
+  }
+  const columns = Math.max(1, Math.round(spanX / (radius * LOBE_PITCH_RATIO)));
+  for (let index = 0; index <= columns; index += 1) {
+    const x = edge + (spanX * index) / columns;
+    lobes.push([x, edge], [x, height - edge]);
+  }
+  const rows = Math.round(spanY / (radius * LOBE_PITCH_RATIO));
+  for (let index = 1; index < rows; index += 1) {
+    const y = edge + (spanY * index) / rows;
+    lobes.push([edge, y], [width - edge, y]);
+  }
+  return { lobes, core: { x: edge, y: edge, width: spanX, height: spanY } };
 }
 
 /** The room the name label and its cloud need: the group's fixed size in `mode`, or the width of "[mascot] Name" with no thought. */
@@ -151,6 +184,47 @@ function createPuff(documentReference, size) {
   return puff;
 }
 
+const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
+
+function createCloudShape(documentReference) {
+  if (typeof documentReference.createElementNS !== 'function') {
+    return null;
+  }
+  const svg = documentReference.createElementNS(SVG_NAMESPACE, 'svg');
+  svg.setAttribute('class', 'crucible-studio-agent-cloud-shape');
+  svg.setAttribute('aria-hidden', 'true');
+  const ring = documentReference.createElementNS(SVG_NAMESPACE, 'g');
+  ring.setAttribute('class', 'crucible-studio-agent-cloud-ring');
+  const fill = documentReference.createElementNS(SVG_NAMESPACE, 'g');
+  fill.setAttribute('class', 'crucible-studio-agent-cloud-fill');
+  svg.append(ring, fill);
+  return { svg, ring, fill };
+}
+
+function drawCloudShape(shape, width, height, radius) {
+  const { lobes, core } = cloudShape(width, height, radius);
+  const documentReference = shape.svg.ownerDocument;
+  shape.ring.replaceChildren();
+  shape.fill.replaceChildren();
+  shape.svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+  for (const [x, y] of lobes) {
+    for (const [group, size] of [[shape.ring, radius + 1], [shape.fill, radius]]) {
+      const circle = documentReference.createElementNS(SVG_NAMESPACE, 'circle');
+      circle.setAttribute('cx', x.toFixed(2));
+      circle.setAttribute('cy', y.toFixed(2));
+      circle.setAttribute('r', String(size));
+      group.append(circle);
+    }
+  }
+  if (core) {
+    const rectangle = documentReference.createElementNS(SVG_NAMESPACE, 'rect');
+    for (const [name, value] of [['x', core.x], ['y', core.y], ['width', core.width], ['height', core.height]]) {
+      rectangle.setAttribute(name, value.toFixed(2));
+    }
+    shape.fill.append(rectangle);
+  }
+}
+
 function createMark(documentReference) {
   const mark = documentReference.createElement('span');
   mark.className = 'crucible-studio-agent-thinking';
@@ -162,7 +236,7 @@ function createMark(documentReference) {
 
 /**
  * Creates the thought cloud that floats beside the name label: a line of text, or the thinking mark while there are no
- * words yet, inside a cloud body, and two puffs that trail toward the mascot (the last two children). `readMode()` gives the setting, `isReducedMotion()` the motion preference, `onDismissed()` is called when the
+ * words yet, inside a cloud body, and three puffs that trail from the mascot (the last three children). `readMode()` gives the setting, `isReducedMotion()` the motion preference, `onDismissed()` is called when the
  * thought has faded or its state ended it, and `onChange()` when the body appears or goes, because the label then resizes.
  */
 export function createThoughtBody(documentReference, { readMode, isReducedMotion = () => false, onDismissed = () => {}, onChange = () => {} }) {
@@ -175,8 +249,9 @@ export function createThoughtBody(documentReference, { readMode, isReducedMotion
   // The cloud body carries the fill, the lobes and the entry animation; the puffs sit beside it so they can pop in before it.
   const cloud = documentReference.createElement('div');
   cloud.className = 'crucible-studio-agent-cloud';
-  cloud.append(lineElement, mark);
-  element.append(cloud, createPuff(documentReference, 'small'), createPuff(documentReference, 'large'));
+  const shape = createCloudShape(documentReference);
+  cloud.append(lineElement, mark, ...(shape ? [shape.svg] : []));
+  element.append(cloud, createPuff(documentReference, 'small'), createPuff(documentReference, 'medium'), createPuff(documentReference, 'large'));
 
   let latest = { text: '', state: 'idle' };
   let shownText = null;
@@ -186,8 +261,26 @@ export function createThoughtBody(documentReference, { readMode, isReducedMotion
   let lingerTimer = null;
   let hideTimer = null;
   let live = false;
+  let shapeTimer = null;
+  // The shape follows the measured box, so it is drawn when the text, the mode or the size changes and never per frame.
+  function redrawShape(attempt = 0) {
+    clearTimeout(shapeTimer);
+    shapeTimer = null;
+    const width = cloud.offsetWidth;
+    const height = cloud.offsetHeight;
+    if (!shape || !(width > 0 && height > 0)) {
+      // The cursor may still be hidden or not laid out: try again a few times, then leave the box plain.
+      if (shape && !element.hidden && attempt < SHAPE_RETRIES) {
+        shapeTimer = setTimeout(() => redrawShape(attempt + 1), SHAPE_RETRY_MILLISECONDS);
+      }
+      return;
+    }
+    const radius = element.dataset.mode === 'verbose' && element.dataset.empty !== 'true' ? CLOUD_LOBE_PIXELS.verbose : CLOUD_LOBE_PIXELS.partial;
+    drawCloudShape(shape, width, height, radius);
+  }
 
   function clearTimers() {
+    clearTimeout(shapeTimer);
     clearTimeout(updateTimer);
     clearTimeout(lingerTimer);
     clearTimeout(hideTimer);
@@ -256,12 +349,17 @@ export function createThoughtBody(documentReference, { readMode, isReducedMotion
       // The new words fade in over the old ones; a running cloud only changes its text, never its layout per frame.
       if (shownText !== null && line !== '' && !isReducedMotion() && typeof lineElement.animate === 'function') {
         lineElement.animate([{ opacity: 0.15 }, { opacity: 1 }], { duration: 140, easing: 'cubic-bezier(0.2, 0, 0, 1)' });
+        // A tiny squish of the whole cloud as the words change; it never blocks the next state.
+        if (typeof cloud.animate === 'function') {
+          cloud.animate([{ transform: 'scaleY(0.94)' }, { transform: 'none' }], { duration: 180, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+        }
       }
       shownText = line;
     }
     // Only a cloud that is thinking drifts, and never under reduced motion.
     element.className = latest.state === 'thinking' && !isReducedMotion() ? 'crucible-studio-agent-thought is-drifting' : 'crucible-studio-agent-thought';
     mark.hidden = !showsMark;
+    redrawShape();
     shownState = latest.state;
     if (appears) {
       onChange();
@@ -305,6 +403,12 @@ export function createThoughtBody(documentReference, { readMode, isReducedMotion
       }
       return live;
     },
+    /** Lays the lobes out again for the box the cloud has now, after something outside it changed its width. */
+    reshape() {
+      if (!element.hidden) {
+        redrawShape();
+      }
+    },
     /** Draws the current thought again, for a changed mode. */
     refresh() {
       if (live) {
@@ -319,12 +423,53 @@ export function createThoughtBody(documentReference, { readMode, isReducedMotion
     },
     dispose() {
       clearTimers();
+      clearTimeout(shapeTimer);
     },
   };
 }
 
+const CLOUD_FILL = 'var(--studio-panel)';
+const CLOUD_RING = 'color-mix(in srgb, var(--studio-text) 26%, var(--studio-panel))';
+
+const CLOUD_BODY_CSS = `.crucible-studio-agent-thought { --studio-cloud-pad-y: 9px; }
+.crucible-studio-agent-thought[data-mode="verbose"]:not([data-empty="true"]) { --studio-cloud-pad-y: 11px; }
+.crucible-studio-agent-cloud { position: relative; isolation: isolate; box-sizing: border-box; padding: var(--studio-cloud-pad-y) 14px; }
+.crucible-studio-agent-cloud > .crucible-studio-agent-cloud-shape { position: absolute; inset: 0; z-index: -1; inline-size: 100%; block-size: 100%; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.crucible-studio-agent-cloud-ring { fill: ${CLOUD_RING}; }
+.crucible-studio-agent-cloud-fill { fill: ${CLOUD_FILL}; }
+.crucible-studio-agent-thought[data-mode="verbose"] { max-inline-size: min(var(--studio-agent-label-room, 264px), 264px); }
+.crucible-studio-agent-thought[hidden] { display: none; }
+/* The puffs: three graduated circles from the mascot to the nearest lobe, each with the same ring as the cloud. */
+.crucible-studio-agent-puff { position: absolute; border-radius: 50%; background: ${CLOUD_FILL}; box-shadow: 0 0 0 1px ${CLOUD_RING}; }
+.crucible-studio-agent-puff-small { inline-size: 5px; block-size: 5px; }
+.crucible-studio-agent-puff-medium { inline-size: 8px; block-size: 8px; }
+.crucible-studio-agent-puff-large { inline-size: 11px; block-size: 11px; }`;
+
+const PUFF_OFFSETS = Object.freeze({ small: [9, -26], medium: [8.5, -19], large: [7.5, -10] });
+function puffCss() {
+  const rules = [];
+  for (const [side, edge] of [['right', 'start'], ['left', 'end']]) {
+    for (const size of Object.keys(PUFF_OFFSETS)) {
+      rules.push(`.crucible-studio-agent-cursor[data-label-side="${side}"] .crucible-studio-agent-puff-${size} { inset-inline-${edge}: ${PUFF_OFFSETS[size][0]}px; }`);
+    }
+  }
+  for (const [vertical, edge] of [['below', 'start'], ['above', 'end']]) {
+    for (const size of Object.keys(PUFF_OFFSETS)) {
+      rules.push(`.crucible-studio-agent-cursor[data-label-vertical="${vertical}"] .crucible-studio-agent-puff-${size} { inset-block-${edge}: ${PUFF_OFFSETS[size][1]}px; }`);
+    }
+  }
+  // The cloud grows from the corner nearest the mascot, where the last puff meets it.
+  const origins = { 'right/below': '13px 0', 'right/above': '13px 100%', 'left/below': 'calc(100% - 13px) 0', 'left/above': 'calc(100% - 13px) 100%' };
+  for (const [key, origin] of Object.entries(origins)) {
+    const [side, vertical] = key.split('/');
+    rules.push(`.crucible-studio-agent-cursor[data-label-side="${side}"][data-label-vertical="${vertical}"] :is(.crucible-studio-agent-thought, .crucible-studio-agent-cloud) { transform-origin: ${origin}; }`);
+  }
+  return rules.join('\n');
+}
+const PUFF_CSS = puffCss();
+
 registerStudioStyle(`
-.crucible-studio-agent-cursor { --studio-agent-gap: var(--studio-space-4); --studio-agent-label-height: 25px; --studio-agent-cloud-gap: 14px; }
+.crucible-studio-agent-cursor { --studio-agent-gap: var(--studio-space-4); --studio-agent-label-height: 25px; --studio-agent-cloud-gap: 28px; }
 .crucible-studio-agent-label {
   position: absolute;
   z-index: 1;
@@ -375,48 +520,12 @@ registerStudioStyle(`
   font: 500 11.5px/17px var(--studio-font);
   pointer-events: none;
 }
-.crucible-studio-agent-cloud {
-  position: relative;
-  isolation: isolate;
-  box-sizing: border-box;
-  padding: calc(var(--studio-space-4) * 1.5) var(--studio-space-12);
-  border-radius: 14px;
-  background: var(--studio-panel);
-}
-.crucible-studio-agent-thought[data-mode="verbose"] { max-inline-size: min(var(--studio-agent-label-room, 264px), 264px); }
-.crucible-studio-agent-thought[hidden] { display: none; }
-/* The lobes of the cloud: two round bumps on the top edge, the same fill as the body. */
-.crucible-studio-agent-cloud::before,
-.crucible-studio-agent-cloud::after {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  border-radius: 50%;
-  background: var(--studio-panel);
-}
-.crucible-studio-agent-cloud::before { inline-size: 18px; block-size: 18px; inset-block-start: -8px; inset-inline-start: max(30%, 20px); }
-.crucible-studio-agent-cloud::after { inline-size: 24px; block-size: 24px; inset-block-start: -11px; inset-inline-end: 12%; }
-/* The cloud sits past the name label, with the gap between them holding the two puffs: the small one by the mascot, the larger by the cloud. */
-.crucible-studio-agent-puff { position: absolute; border-radius: 50%; background: var(--studio-panel); }
-.crucible-studio-agent-puff-small { inline-size: 4px; block-size: 4px; }
-.crucible-studio-agent-puff-large { inline-size: 6px; block-size: 6px; }
+${CLOUD_BODY_CSS}
 .crucible-studio-agent-cursor[data-label-side="right"] .crucible-studio-agent-thought { inset-inline-start: calc(14.7px + var(--studio-agent-gap)); }
 .crucible-studio-agent-cursor[data-label-side="left"] .crucible-studio-agent-thought { inset-inline-end: calc(100% - 3.7px + var(--studio-agent-gap)); }
 .crucible-studio-agent-cursor[data-label-vertical="below"] .crucible-studio-agent-thought { inset-block-start: calc(15px + var(--studio-agent-label-height) + var(--studio-agent-cloud-gap)); }
 .crucible-studio-agent-cursor[data-label-vertical="above"] .crucible-studio-agent-thought { inset-block-end: calc(100% + var(--studio-agent-gap) + var(--studio-agent-label-height) + var(--studio-agent-cloud-gap)); }
-.crucible-studio-agent-cursor[data-label-side="right"] .crucible-studio-agent-puff-small { inset-inline-start: 6px; }
-.crucible-studio-agent-cursor[data-label-side="right"] .crucible-studio-agent-puff-large { inset-inline-start: 10px; }
-.crucible-studio-agent-cursor[data-label-side="left"] .crucible-studio-agent-puff-small { inset-inline-end: 6px; }
-.crucible-studio-agent-cursor[data-label-side="left"] .crucible-studio-agent-puff-large { inset-inline-end: 10px; }
-.crucible-studio-agent-cursor[data-label-vertical="below"] .crucible-studio-agent-puff-small { inset-block-start: -12px; }
-.crucible-studio-agent-cursor[data-label-vertical="below"] .crucible-studio-agent-puff-large { inset-block-start: -7px; }
-.crucible-studio-agent-cursor[data-label-vertical="above"] .crucible-studio-agent-puff-small { inset-block-end: -12px; }
-.crucible-studio-agent-cursor[data-label-vertical="above"] .crucible-studio-agent-puff-large { inset-block-end: -7px; }
-/* The cloud grows from the corner nearest the mascot. */
-.crucible-studio-agent-cursor[data-label-side="right"][data-label-vertical="below"] :is(.crucible-studio-agent-thought, .crucible-studio-agent-cloud) { transform-origin: 12px 0; }
-.crucible-studio-agent-cursor[data-label-side="right"][data-label-vertical="above"] :is(.crucible-studio-agent-thought, .crucible-studio-agent-cloud) { transform-origin: 12px 100%; }
-.crucible-studio-agent-cursor[data-label-side="left"][data-label-vertical="below"] :is(.crucible-studio-agent-thought, .crucible-studio-agent-cloud) { transform-origin: calc(100% - 12px) 0; }
-.crucible-studio-agent-cursor[data-label-side="left"][data-label-vertical="above"] :is(.crucible-studio-agent-thought, .crucible-studio-agent-cloud) { transform-origin: calc(100% - 12px) 100%; }
+${PUFF_CSS}
 .crucible-studio-agent-thought-line { display: block; overflow: hidden; }
 .crucible-studio-agent-thought[data-mode="partial"] .crucible-studio-agent-thought-line { white-space: nowrap; text-overflow: ellipsis; }
 .crucible-studio-agent-thought[data-mode="verbose"] .crucible-studio-agent-thought-line {
@@ -425,18 +534,28 @@ registerStudioStyle(`
 .crucible-studio-agent-thought[data-empty="true"] .crucible-studio-agent-thought-line { display: none; }
 .crucible-studio-agent-thinking { display: flex; gap: var(--studio-space-4); align-items: center; justify-content: center; block-size: 17px; }
 .crucible-studio-agent-thinking[hidden] { display: none; }
-.crucible-studio-agent-thinking > span { inline-size: 4px; block-size: 4px; border-radius: 50%; background: currentColor; opacity: 0.55; }
+.crucible-studio-agent-thinking > span { inline-size: 5px; block-size: 5px; border-radius: 50%; background: currentColor; opacity: 0.7; }
 .crucible-studio-agent-thought[data-shown="false"] { opacity: 0; transform: scale(0.94); transition: opacity var(--studio-motion-fade) var(--studio-ease-out), transform var(--studio-motion-fade) var(--studio-ease-out); }
 @keyframes crucible-studio-agent-cloud-in {
-  from { opacity: 0; transform: scale(0.9); }
+  from { opacity: 0; transform: scale(0.6); }
+  70% { opacity: 1; transform: scale(1.05); }
   to { opacity: 1; transform: none; }
+}
+@keyframes crucible-studio-agent-cloud-breathe {
+  from { scale: 1; }
+  to { scale: 1.03; }
+}
+@keyframes crucible-studio-agent-cloud-pop {
+  0%, 100% { scale: 1; }
+  40% { scale: 1.07; }
 }
 @keyframes crucible-studio-agent-cloud-fade {
   from { opacity: 0; }
   to { opacity: 1; }
 }
 @keyframes crucible-studio-agent-puff-in {
-  from { opacity: 0; transform: scale(0.4); }
+  from { opacity: 0; transform: scale(0.3); }
+  60% { opacity: 1; transform: scale(1.2); }
   to { opacity: 1; transform: none; }
 }
 @keyframes crucible-studio-agent-cloud-drift {
@@ -444,8 +563,8 @@ registerStudioStyle(`
   to { translate: 0 -1px; }
 }
 @keyframes crucible-studio-agent-thinking-breathe {
-  0%, 80%, 100% { opacity: 0.4; transform: scale(0.75); }
-  40% { opacity: 1; transform: scale(1.1); }
+  0%, 80%, 100% { opacity: 0.7; transform: translateY(0) scale(0.9); }
+  40% { opacity: 1; transform: translateY(-2px) scale(1.15); }
 }
 @keyframes crucible-studio-agent-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }
 @keyframes crucible-studio-agent-tilt { from { transform: rotate(-6deg); } to { transform: rotate(6deg); } }
@@ -458,16 +577,25 @@ registerStudioStyle(`
 .crucible-studio-agent-mark { transform-origin: 50% 100%; }
 @media (prefers-reduced-motion: no-preference) {
   .crucible-studio:not([data-motion="reduced"]) .crucible-studio-agent-thought[data-shown="true"] .crucible-studio-agent-cloud {
-    animation: crucible-studio-agent-cloud-in var(--studio-motion-base) var(--studio-ease-out) 120ms backwards;
+    animation: crucible-studio-agent-cloud-in 220ms var(--studio-ease-out) 100ms backwards;
+  }
+  .crucible-studio:not([data-motion="reduced"]) .crucible-studio-agent-thought.is-drifting[data-shown="true"] .crucible-studio-agent-cloud {
+    animation: crucible-studio-agent-cloud-in 220ms var(--studio-ease-out) 100ms backwards, crucible-studio-agent-cloud-breathe 1.6s ease-in-out 320ms infinite alternate;
+  }
+  .crucible-studio:not([data-motion="reduced"]) .crucible-studio-agent-thought[data-state="done"][data-shown="true"] .crucible-studio-agent-cloud {
+    animation: crucible-studio-agent-cloud-in 220ms var(--studio-ease-out) 100ms backwards, crucible-studio-agent-cloud-pop 240ms var(--studio-ease-out);
   }
   .crucible-studio:not([data-motion="reduced"]) .crucible-studio-agent-thought.is-drifting[data-shown="true"] {
     animation: crucible-studio-agent-cloud-drift 2.4s ease-in-out 0.5s infinite alternate;
   }
   .crucible-studio:not([data-motion="reduced"]) .crucible-studio-agent-thought[data-shown="true"] .crucible-studio-agent-puff-small {
-    animation: crucible-studio-agent-puff-in var(--studio-motion-quick) var(--studio-ease-out) backwards;
+    animation: crucible-studio-agent-puff-in 140ms var(--studio-ease-out) backwards;
+  }
+  .crucible-studio:not([data-motion="reduced"]) .crucible-studio-agent-thought[data-shown="true"] .crucible-studio-agent-puff-medium {
+    animation: crucible-studio-agent-puff-in 140ms var(--studio-ease-out) 50ms backwards;
   }
   .crucible-studio:not([data-motion="reduced"]) .crucible-studio-agent-thought[data-shown="true"] .crucible-studio-agent-puff-large {
-    animation: crucible-studio-agent-puff-in var(--studio-motion-quick) var(--studio-ease-out) 60ms backwards;
+    animation: crucible-studio-agent-puff-in 140ms var(--studio-ease-out) 100ms backwards;
   }
   .crucible-studio:not([data-motion="reduced"]) .crucible-studio-agent-thought[data-shown="true"] .crucible-studio-agent-thinking > span {
     animation: crucible-studio-agent-thinking-breathe 1.2s var(--studio-ease-out) infinite;

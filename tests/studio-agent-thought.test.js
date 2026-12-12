@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test, { mock } from 'node:test';
 import {
   chooseLabelPlacement,
+  CLOUD_LOBE_PIXELS,
+  cloudShape,
   cleanThoughtText,
   createThoughtBody,
   LABEL_OFFSET_PIXELS,
@@ -132,7 +134,7 @@ test('model text only ever becomes text content, never markup', () => {
   assert.equal(thoughtBody.setThought({ text: hostile, state: 'thinking' }), true);
   assert.equal(line.textContent, hostile, 'the characters are kept, shown as plain text');
   assert.equal(line.children.length, 0);
-  assert.equal(thoughtBody.element.children.length, 3, 'the cloud gains no element from the text: the body and the two puffs');
+  assert.equal(thoughtBody.element.children.length, 4, 'the cloud gains no element from the text: the body and the three puffs');
 });
 
 test('the thought body shows a thinking mark with no text, then the line, and fades after four seconds without new text', () => withFakeClock(() => {
@@ -230,8 +232,8 @@ test('the label size is fixed per mode and the name-only size follows the name',
   assert.ok(withMark.width > plain.width, 'the mascot takes room');
   assert.ok(plain.height < LABEL_SIZES.partial.height);
   assert.ok(labelSizeFor({ mode: null, nameLength: 40, hasMark: true }).width <= 280, 'a long name is cut');
-  assert.ok(LABEL_SIZES.verbose.height - LABEL_SIZES.partial.height === 2 * 17, 'verbose adds two lines of 17 px');
-  assert.equal(LABEL_SIZES.partial.height, 25 + 14 + 17 + 12, 'the name label, the gap for the puffs and one line of cloud');
+  assert.equal(LABEL_SIZES.verbose.height - LABEL_SIZES.partial.height, 2 * 17 + 4, 'verbose adds two lines of 17 px and 4 px for its larger lobes');
+  assert.equal(LABEL_SIZES.partial.height, 25 + 28 + 17 + 18, 'the name label, the gap for the three puffs and one line of cloud');
 });
 
 test('the cloud shows only with a thought or a thinking state, and its puffs and lobes come from the same fill with no border or shadow', () => withFakeClock(() => {
@@ -257,21 +259,24 @@ test('the cloud shows only with a thought or a thinking state, and its puffs and
   const css = registeredStudioStyles();
   const start = css.indexOf('.crucible-studio-agent-cloud {');
   const rule = css.slice(start, css.indexOf('}', start));
-  assert.match(rule, /background: var\(--studio-panel\)/);
   assert.match(css.slice(css.indexOf('.crucible-studio-agent-thought {'), start), /color: var\(--studio-text\)/, 'the label text colour');
   assert.doesNotMatch(rule, /box-shadow|border:|filter|#[0-9a-f]{3}/i, 'no border, no shadow, no literal colour');
-  assert.match(css, /\.crucible-studio-agent-puff-small \{ inline-size: 4px; block-size: 4px; \}/);
-  assert.match(css, /\.crucible-studio-agent-puff-large \{ inline-size: 6px; block-size: 6px; \}/);
+  assert.match(css, /\.crucible-studio-agent-cloud-fill \{ fill: var\(--studio-panel\); \}/, 'the lobes and the puffs come from the panel colour');
+  assert.match(css, /\.crucible-studio-agent-cloud-ring \{ fill: color-mix\(in srgb, var\(--studio-text\) 26%, var\(--studio-panel\)\); \}/, 'a thin ring in the text colour at low alpha');
+  assert.match(css, /\.crucible-studio-agent-puff-small \{ inline-size: 5px; block-size: 5px; \}/);
+  assert.match(css, /\.crucible-studio-agent-puff-medium \{ inline-size: 8px; block-size: 8px; \}/);
+  assert.match(css, /\.crucible-studio-agent-puff-large \{ inline-size: 11px; block-size: 11px; \}/);
+  assert.match(css, /\.crucible-studio-agent-thinking > span \{ inline-size: 5px; block-size: 5px;[^}]*opacity: 0\.7;/, 'the dots are 5 px at 70 percent');
   presence.dispose();
 }));
 
 test('the puffs flip with the placement: they follow the side of the tip and sit toward the name label', () => {
   const css = registeredStudioStyles();
   for (const [side, edge] of [['right', 'start'], ['left', 'end']]) {
-    assert.match(css, new RegExp(`data-label-side="${side}"\\] \\.crucible-studio-agent-puff-small \\{ inset-inline-${edge}: 6px;`));
+    assert.match(css, new RegExp(`data-label-side="${side}"\\] \\.crucible-studio-agent-puff-small \\{ inset-inline-${edge}: 9px;`));
   }
-  assert.match(css, /data-label-vertical="below"\] \.crucible-studio-agent-puff-small \{ inset-block-start: -12px;/);
-  assert.match(css, /data-label-vertical="above"\] \.crucible-studio-agent-puff-small \{ inset-block-end: -12px;/);
+  assert.match(css, /data-label-vertical="below"\] \.crucible-studio-agent-puff-small \{ inset-block-start: -26px;/);
+  assert.match(css, /data-label-vertical="above"\] \.crucible-studio-agent-puff-small \{ inset-block-end: -26px;/);
   const { presence, pointer, controller } = makePresence({ viewportWidth: 800, viewportHeight: 600, positions: { hero: [740, 560, 10, 10] } });
   presence.show({ name: 'Claude', nodeIds: ['hero'] });
   presence.setThought({ text: 'Moving the hero', state: 'working' });
@@ -635,4 +640,29 @@ test('the mascot registry refuses bad kinds, remote images and ambiguous art, an
   assert.throws(() => registerAgentMascot('x1', {}), /needs art or at least one frame/);
   assert.equal(hasOwnAgentMascot('x1'), false);
   assert.equal(resolveAgentMascot('x1'), resolveAgentMascot('default'));
+});
+
+test('the cloud shape is round lobes along every edge that overlap their neighbours and grow in number with the width', () => {
+  const partial = CLOUD_LOBE_PIXELS.partial;
+  const short = cloudShape(51, 35, partial);
+  const long = cloudShape(233, 35, partial);
+  assert.ok(long.lobes.length > short.lobes.length + 6, 'a longer cloud has more lobes');
+  const topRow = long.lobes.filter(([, y]) => y === partial + 1).map(([x]) => x).sort((first, second) => first - second);
+  for (let index = 1; index < topRow.length; index += 1) {
+    const gap = topRow[index] - topRow[index - 1];
+    assert.ok(gap < 2 * partial * 0.85, 'neighbouring lobes overlap by more than a seventh of their width, so no straight run is left');
+    assert.ok(gap > partial, 'and are not stacked on each other');
+  }
+  assert.equal(topRow[0], partial + 1, 'the first lobe sits in the corner');
+  assert.equal(topRow.at(-1), 233 - partial - 1, 'and the last in the other corner');
+  const bottomCount = long.lobes.filter(([, y]) => y === 35 - partial - 1).length;
+  assert.equal(bottomCount, topRow.length, 'the bottom edge is scalloped like the top');
+  const verbose = cloudShape(264, 73, CLOUD_LOBE_PIXELS.verbose);
+  const verboseRadius = CLOUD_LOBE_PIXELS.verbose;
+  const leftColumn = verbose.lobes.filter(([x]) => x === verboseRadius + 1).map(([, y]) => y).sort((first, second) => first - second);
+  for (let index = 1; index < leftColumn.length; index += 1) {
+    assert.ok(leftColumn[index] - leftColumn[index - 1] < 2 * verboseRadius, 'the tall side has no straight run longer than one lobe');
+  }
+  assert.ok(CLOUD_LOBE_PIXELS.partial / 35 > 0.3 && CLOUD_LOBE_PIXELS.partial / 35 < 0.5, 'the lobe radius is about a third of the one line height');
+  assert.deepEqual(cloudShape(10, 10, 12), { lobes: [], core: null }, 'a box too small for a lobe draws nothing');
 });
