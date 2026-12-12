@@ -195,9 +195,24 @@ const draped = sculptFilterMesh(maskedSheet, { filter: 'cloth', mode: 'gravity',
 | `useMask` | `true` holds masked vertices back | `true` |
 
 - `gravity` pushes every free vertex along `axis`. `inflate` pushes along the vertex normal, `expand` away from the centre of the mesh, and `pinch` toward the mean of the neighbours.
-- Each step pushes a vertex `strength` times 0.1 of the mean edge length. Then four sweeps over the edges pull any edge more than 5 percent off its starting length back to that limit. A sagging sheet ends with a mean edge length within about 10 percent of where it began.
+- Each step pushes a vertex `strength` times 0.1 of the mean edge length. Then the filter sweeps over the edges, in the same order every time, and pulls any edge outside 95 to 105 percent of its starting length back to that range. It repeats the sweep until no edge needs it or 32 sweeps have run, then takes the next step. Vertices with mask 1 and vertices of hidden faces never move.
+- Where the 32 sweeps are enough the edges end inside the range. Where they are not (the push fights the pins), an edge can end past it. The worst edge over `strength` 0.25, 0.5 and 1 and `iterations` 1, 8 and 64, measured on a 32 by 32 sheet and on a sphere and an open hemisphere of 512 and 256 triangles, is in this table, and `tests/sculpt-cloth-filter.test.js` pins each case:
+
+| Case | Longest edge, share of its starting length | Shortest edge |
+| --- | --- | --- |
+| `gravity`, sheet with the border pinned | 1.094 (mean edge 1.065 at strength 1 and 64 iterations) | 1.000 |
+| `gravity`, sheet pinned at two corners only | 1.170 | 1.000 |
+| `inflate`, sphere | 1.057 | 1.004 |
+| `expand`, sphere | 1.057 | 1.006 |
+| `inflate`, open hemisphere | 1.069 | 1.002 |
+| `expand`, open hemisphere | 1.067 | 1.005 |
+| `pinch`, sphere | 1.052 | 0.948 |
+
+  So every case except the two-corner pin stays under 1.10 of its starting length, the two-corner pin stays under 1.18 because two pins cannot hold a sheet against its own sag in 32 sweeps, and no edge ends shorter than 0.94 of its starting length (`pinch` is the mode that shortens edges). A mesh with a different pin pattern or a finer grid can end further out, because a finer grid needs more sweeps to carry a correction across it.
+- Every mode moves a vertex at most `iterations` times its push, and the solver adds at most 3 percent to that: the farthest vertex moved 1.03 times `iterations` times `strength` times 0.1 of the mean edge length over the matrix above. At `strength` 1 and 64 iterations that is 6.6 mean edge lengths, which is 0.13 of the bounding box diagonal for the border-pinned sheet and 0.05 for the open hemisphere under `expand` (its mean distance from the origin goes from 1.00 to 1.10). A closed sphere cannot grow past its edge range, so `expand` there moves it by 0.02 of the diagonal.
 - A vertex with mask 1 stays exactly where it is and mask 0.5 moves half as far. Inside a `sculpt` edit, vertices of hidden faces stay too (see below). The result has no random numbers and the same input gives the same bytes.
-- Limits: the work is about edges times iterations times 4 sweeps and must stay under 40,000,000, or the filter is refused before it runs with the numbers. A mesh of 50,000 vertices at 64 iterations takes about a second.
+- Limits: the work is counted as the edges times `iterations` times 32 sweeps, plus one normal pass over the corners per step for `inflate`. The edges are counted for real, so a mesh of loose triangles counts all three edges of each. Over 40,000,000 the filter is refused before it runs, with the numbers. That is a pinned sheet of about 9,800 vertices at 64 iterations (98 by 98 cells for `gravity`, `expand` and `pinch`; 95 by 95 for `inflate`) or 50,000 vertices at 12 iterations.
+- Time at the largest accepted size, a 95 by 95 sheet with the border pinned at `strength` 1 and 64 iterations, measured with a load average of 27 on 10 cores: `gravity` 3.3 s, `inflate` 3.1 s, `expand` 3.9 s, `pinch` 0.3 s. The solver stops early when the edges are in range, so a sheet with nothing pinned is much faster.
 - A `cloth` entry works in the `strokes` list of a `sculpt` edit like the other filters, and no tool schema changed for it. `scene_capabilities` does not list its fields yet, so an agent learns them from the error text when it passes a wrong value.
 
 Library code reaches the filters through `sculptFilterMesh`. Agents reach them through the `sculpt` edit of a `scene_create` recipe, `mesh_edit` or `scene_apply`. A recipe with `{ "filter": "relax", "iterations": 8 }` in its `strokes` builds like any brush stroke.

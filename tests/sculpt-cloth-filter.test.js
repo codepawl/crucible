@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
 import { createMeshData, applyMeshEdits, sculptFilterMesh } from '../src/mesh.js';
-import { MAX_CLOTH_EDGE_UPDATES, CLOTH_MODES } from '../src/sculpt-cloth-filter.js';
+import { MAX_CLOTH_EDGE_UPDATES, CLOTH_MODES, CLOTH_MAX_SWEEPS, CLOTH_STEP_FRACTION, clothEdgeUpdates } from '../src/sculpt-cloth-filter.js';
 
 function buildMesh(positions, faces, mask) {
   const faceOffsets = new Uint32Array(faces.length + 1);
@@ -35,7 +35,7 @@ function pinnedSheet(cells, pinBorder = true) {
 }
 
 // A closed sphere of triangles: an octahedron split `levels` times and pushed out to radius 1.
-function sphereMesh(levels = 2) {
+function sphereMesh(levels = 2, upperHalfOnly = false) {
   let vertices = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
   let triangles = [[0, 2, 4], [2, 1, 4], [1, 3, 4], [3, 0, 4], [2, 0, 5], [1, 2, 5], [3, 1, 5], [0, 3, 5]];
   for (let level = 0; level < levels; level++) {
@@ -59,7 +59,52 @@ function sphereMesh(levels = 2) {
     }
     triangles = next;
   }
+  if (upperHalfOnly) {
+    const kept = triangles.filter(triangle => triangle.every(vertex => vertices[vertex][1] > -1e-9));
+    const used = [...new Set(kept.flat())].sort((first, second) => first - second);
+    const newIndex = new Map(used.map((vertex, index) => [vertex, index]));
+    return buildMesh(used.flatMap(vertex => vertices[vertex]), kept.map(triangle => triangle.map(vertex => newIndex.get(vertex))));
+  }
   return buildMesh(vertices.flat(), triangles);
+}
+
+// The sheet with only its two corners on one side held, which is the hardest case for the edge limit.
+function cornerPinnedSheet(cells) {
+  const free = pinnedSheet(cells, false);
+  const mask = new Float32Array(free.vertexCount);
+  mask[0] = 1;
+  mask[cells] = 1;
+  return createMeshData({ positions: free.positions, faceOffsets: free.faceOffsets, cornerVertices: free.cornerVertices, attributes: { point: { mask: { data: mask, size: 1 } } } });
+}
+
+// The longest and shortest edge of `after` as a share of the same edge in `before`, and the farthest any vertex moved.
+function edgeRatios(before, after) {
+  const seen = new Set();
+  let longest = 0;
+  let shortest = Infinity;
+  for (let face = 0; face < before.faceCount; face++) {
+    const start = before.faceOffsets[face];
+    const size = before.faceOffsets[face + 1] - start;
+    for (let corner = 0; corner < size; corner++) {
+      const first = before.cornerVertices[start + corner];
+      const second = before.cornerVertices[start + ((corner + 1) % size)];
+      const key = Math.min(first, second) * before.vertexCount + Math.max(first, second);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const ratio = Math.hypot(...pointAt(after, first).map((value, axis) => value - pointAt(after, second)[axis])) / Math.hypot(...pointAt(before, first).map((value, axis) => value - pointAt(before, second)[axis]));
+      longest = Math.max(longest, ratio);
+      shortest = Math.min(shortest, ratio);
+    }
+  }
+  return { longest, shortest };
+}
+
+function farthestMove(before, after) {
+  let farthest = 0;
+  for (let vertex = 0; vertex < before.vertexCount; vertex++) {
+    farthest = Math.max(farthest, Math.hypot(...pointAt(after, vertex).map((value, axis) => value - pointAt(before, vertex)[axis])));
+  }
+  return farthest;
 }
 
 function pointAt(mesh, vertex) {
@@ -249,18 +294,78 @@ test('bad cloth input is refused with what to pass', () => {
   assert.throws(() => applyMeshEdits(sheet, [{ op: 'sculpt', strokes: [cloth('gravity', { iterations: 99 })] }]), /edits\[0\].*iterations/);
 });
 
-test('a mesh over the work limit is refused before any work, and 50k vertices at 64 iterations finish in time', () => {
+// The documented bounds (docs/sculpt.md, Cloth filter). Measured worst over the matrix: border pin 1.094, sphere 1.057,
+// hemisphere 1.069, two-corner pin 1.170; shortest edge 0.948 (pinch).
+const LONGEST_EDGE_BOUND = 1.1;
+const LONGEST_EDGE_BOUND_TWO_CORNER_PIN = 1.18;
+const SHORTEST_EDGE_BOUND = 0.94;
+const DISPLACEMENT_BOUND = 1.05;
+
+const boundCases = [
+  { name: 'border-pinned sheet', mode: 'gravity', make: () => pinnedSheet(32), bound: LONGEST_EDGE_BOUND },
+  { name: 'two-corner-pinned sheet', mode: 'gravity', make: () => cornerPinnedSheet(32), bound: LONGEST_EDGE_BOUND_TWO_CORNER_PIN },
+  { name: 'sphere', mode: 'inflate', make: () => sphereMesh(3), bound: LONGEST_EDGE_BOUND },
+  { name: 'sphere', mode: 'expand', make: () => sphereMesh(3), bound: LONGEST_EDGE_BOUND },
+  { name: 'open hemisphere', mode: 'inflate', make: () => sphereMesh(3, true), bound: LONGEST_EDGE_BOUND },
+  { name: 'open hemisphere', mode: 'expand', make: () => sphereMesh(3, true), bound: LONGEST_EDGE_BOUND },
+  { name: 'sphere', mode: 'pinch', make: () => sphereMesh(3), bound: LONGEST_EDGE_BOUND },
+];
+
+test('no edge ends longer or shorter than the documented ratio, and nothing moves past the push bound, over the whole matrix', () => {
+  for (const { name, mode, make, bound } of boundCases) {
+    const mesh = make();
+    const meanEdge = meanEdgeLength(mesh);
+    for (const strength of [0.25, 0.5, 1]) {
+      for (const iterations of [1, 8, 64]) {
+        const result = sculptFilterMesh(mesh, cloth(mode, { strength, iterations })).mesh;
+        const { longest, shortest } = edgeRatios(mesh, result);
+        const label = `${name} ${mode} strength ${strength} iterations ${iterations}`;
+        assert.ok(longest <= bound, `${label}: longest edge ratio ${longest}`);
+        assert.ok(shortest >= SHORTEST_EDGE_BOUND, `${label}: shortest edge ratio ${shortest}`);
+        const pushBound = iterations * strength * CLOTH_STEP_FRACTION * meanEdge;
+        assert.ok(farthestMove(mesh, result) <= pushBound * DISPLACEMENT_BOUND + 1e-9, `${label}: moved ${farthestMove(mesh, result)} of ${pushBound}`);
+      }
+    }
+  }
+});
+
+test('expand on an open hemisphere stays inside the push bound instead of drifting to twice the size', () => {
+  const hemisphere = sphereMesh(3, true);
+  const expanded = sculptFilterMesh(hemisphere, cloth('expand', { strength: 1, iterations: 64 })).mesh;
+  const meanRadius = mesh => {
+    let total = 0;
+    for (let vertex = 0; vertex < mesh.vertexCount; vertex++) total += Math.hypot(...pointAt(mesh, vertex));
+    return total / mesh.vertexCount;
+  };
+  assert.ok(meanRadius(expanded) < meanRadius(hemisphere) * 1.15, `${meanRadius(hemisphere)} to ${meanRadius(expanded)}`);
+});
+
+test('the work limit counts the real sweeps, the real edges of an open mesh and the inflate normal pass, and refuses before any work', () => {
   const huge = pinnedSheet(300);
-  assert.ok(huge.cornerVertices.length / 2 * 64 * 4 > MAX_CLOTH_EDGE_UPDATES);
   const started = performance.now();
   assert.throws(() => sculptFilterMesh(huge, cloth('gravity', { iterations: 64 })), /cloth filter would run about \d+ edge corrections and the limit is 40000000; pass fewer iterations or a coarser mesh/);
-  assert.ok(performance.now() - started < 2000, 'the refusal came before the solver ran');
-  const big = pinnedSheet(223);
-  assert.ok(big.vertexCount > 50000);
-  const solverStarted = performance.now();
-  const result = sculptFilterMesh(big, cloth('gravity', { iterations: 64, strength: 1 })).mesh;
-  const elapsed = performance.now() - solverStarted;
-  assert.ok(pointAt(result, 112 * 224 + 112)[1] < -0.02);
-  // About 1 s on a laptop; the bound leaves room for a slow, instrumented CI run.
-  assert.ok(elapsed < 60000, `took ${elapsed} ms`);
+  assert.ok(performance.now() - started < 4000, 'the refusal came before the solver ran');
+  const sheet98 = pinnedSheet(98);
+  const gravityWork = clothEdgeUpdates(sheet98, { iterations: 64, mode: 'gravity' });
+  assert.ok(gravityWork <= MAX_CLOTH_EDGE_UPDATES && gravityWork > MAX_CLOTH_EDGE_UPDATES * 0.9, `gravity work ${gravityWork}`);
+  assert.throws(() => sculptFilterMesh(sheet98, cloth('inflate', { iterations: 64 })), /cloth filter would run about \d+ edge corrections/);
+  const triangles = [];
+  const trianglePositions = [];
+  for (let triangle = 0; triangle < 7000; triangle++) {
+    trianglePositions.push(triangle, 0, 0, triangle, 1, 0, triangle, 0, 1);
+    triangles.push([triangle * 3, triangle * 3 + 1, triangle * 3 + 2]);
+  }
+  const loose = buildMesh(trianglePositions, triangles);
+  assert.ok(loose.cornerVertices.length / 2 * 64 * CLOTH_MAX_SWEEPS < MAX_CLOTH_EDGE_UPDATES, 'half the corners would have passed');
+  assert.throws(() => sculptFilterMesh(loose, cloth('gravity', { iterations: 64 })), /cloth filter would run about 43008000 edge corrections/);
+});
+
+test('the largest accepted sheet at 64 iterations finishes in time and bulges', () => {
+  const big = pinnedSheet(95);
+  const started = performance.now();
+  const result = sculptFilterMesh(big, cloth('inflate', { iterations: 64, strength: 1 })).mesh;
+  const elapsed = performance.now() - started;
+  assert.ok(Math.abs(pointAt(result, 48 * 96 + 48)[1]) > 0.01);
+  // About 3 s on a loaded laptop (load average 25); the bound leaves room for a slow, instrumented CI run.
+  assert.ok(elapsed < 120000, `took ${elapsed} ms`);
 });
