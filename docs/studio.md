@@ -421,7 +421,7 @@ Scale keeps to the object's own axes in both.
 | **Average of origins** | The mean of the parts' origins |
 | **Each part's origin** | Every part turns in place |
 
-With two or more objects selected, or one group that draws nothing itself, a thin box of corner ticks frames what the handles act on. It follows the objects during a drag and is drawn in the selection colour at reduced strength. One drag is one undo step. In edit mode the pivot is the selection centre of the vertices, edges or faces.
+With two or more objects selected, or one group that draws nothing itself, one dashed rounded frame in the selection colour surrounds everything the handles act on, 8 px outside the objects. It follows them during a drag and is left out while a part of the box is behind the camera. One drag is one undo step. In edit mode the pivot is the selection centre of the vertices, edges or faces.
 
 ### Snapping
 

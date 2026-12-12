@@ -2,7 +2,7 @@ import './support/load-agent-scene-modules.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createAgentScene } from '../src/agent-scene.js';
-import { createStudioController, selectionBoxPathData } from '../src/studio.js';
+import { createStudioController, selectionFrameRect } from '../src/studio.js';
 import { createPivotSource } from '../src/studio-pivot.js';
 
 function makeRecipe() {
@@ -128,7 +128,31 @@ test('the box follows the objects while they are dragged', t => {
   controller.endGizmoDrag();
 });
 
-test('the tick path draws the twelve edges as a short piece at each end', () => {
-  const corners = Array.from({ length: 8 }, (_, mask) => ({ x: (mask & 1) * 100, y: (mask & 2 ? 100 : 0) + (mask & 4 ? 10 : 0) }));
-  assert.equal((selectionBoxPathData(corners).match(/M/g) ?? []).length, 24);
+test('the frame is the projected bounds of three nodes and of a group, padded by 8 px', t => {
+  const { controller } = mount(t);
+  const expected = (minimum, maximum) => {
+    const points = [0, 1, 2, 3, 4, 5, 6, 7].map(mask => controller.projectWorldPoint([mask & 1 ? maximum[0] : minimum[0], mask & 2 ? maximum[1] : minimum[1], mask & 4 ? maximum[2] : minimum[2]]));
+    return { left: Math.min(...points.map(point => point.x)) - 8, right: Math.max(...points.map(point => point.x)) + 8, top: Math.min(...points.map(point => point.y)) - 8, bottom: Math.max(...points.map(point => point.y)) + 8 };
+  };
+  const check = (box, bounds) => {
+    const frame = selectionFrameRect(box.corners, 1251, 932);
+    assert.ok(Math.abs(frame.x - Math.max(0, bounds.left)) < 1e-6 && Math.abs(frame.y - Math.max(0, bounds.top)) < 1e-6);
+    assert.ok(Math.abs(frame.x + frame.width - Math.min(1251, bounds.right)) < 1e-6 && Math.abs(frame.y + frame.height - Math.min(932, bounds.bottom)) < 1e-6);
+  };
+  controller.selectNodes(['left', 'middle', 'right']);
+  check(controller.selectionBoundsBox(), expected([-6.5, -0.5, -0.5], [8.5, 4.5, 2.5]));
+  controller.selectNode('group');
+  check(controller.selectionBoundsBox(), expected([9.5, -0.5, -10.5], [14.5, 0.5, -9.5]));
+});
+
+test('the frame is clamped to the viewport, and skipped when a corner is behind the camera', t => {
+  const frame = selectionFrameRect([{ x: -50, y: 10 }, { x: 2000, y: 2000 }], 1251, 932);
+  assert.deepEqual(frame, { x: 0, y: 2, width: 1251, height: 930 });
+  const { controller } = mount(t);
+  controller.selectNodes(['left', 'middle', 'right']);
+  const recipe = controller.exportRecipe();
+  recipe.camera.eye = [1, 2, -3];
+  recipe.camera.target = [1, 2, -10];
+  controller.loadRecipe(recipe);
+  assert.equal(controller.selectionBoundsBox(), null);
 });

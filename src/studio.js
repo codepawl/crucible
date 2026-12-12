@@ -809,29 +809,32 @@ function appendHullOutline(documentReference, gizmoSvg, points, active) {
   gizmoSvg.append(createSvgElement(documentReference, 'polygon', { class: 'crucible-studio-selection-outline', ...attributes }));
 }
 
-// How much of each edge a corner tick covers; 1 would draw the whole cage.
-const SELECTION_BOX_TICK_FRACTION = 0.22;
-const SELECTION_BOX_EDGES = Object.freeze([[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]]);
+// The frame stands this far outside the projected bounds, so it never lies on an object's own outline.
+const SELECTION_FRAME_PADDING = 8;
+const SELECTION_FRAME_RADIUS = 6;
 
-/** The box around everything the handles act on: a short tick at each corner along its three edges, so it frames the selection without a cage that fights the handles. */
-export function selectionBoxPathData(corners, fraction = SELECTION_BOX_TICK_FRACTION) {
-  const parts = [];
-  for (const [from, to] of SELECTION_BOX_EDGES) {
-    const start = corners[from];
-    const end = corners[to];
-    const reach = Math.min(fraction, 0.5);
-    const near = { x: start.x + (end.x - start.x) * reach, y: start.y + (end.y - start.y) * reach };
-    const far = { x: end.x + (start.x - end.x) * reach, y: end.y + (start.y - end.y) * reach };
-    parts.push(`M${start.x.toFixed(1)} ${start.y.toFixed(1)}L${near.x.toFixed(1)} ${near.y.toFixed(1)}`);
-    parts.push(`M${end.x.toFixed(1)} ${end.y.toFixed(1)}L${far.x.toFixed(1)} ${far.y.toFixed(1)}`);
-  }
-  return parts.join('');
+/** The screen rectangle { x, y, width, height } around the projected corners of the selection box, padded and clamped to the viewport. */
+export function selectionFrameRect(corners, width, height, padding = SELECTION_FRAME_PADDING) {
+  const left = Math.max(0, Math.min(...corners.map(corner => corner.x)) - padding);
+  const top = Math.max(0, Math.min(...corners.map(corner => corner.y)) - padding);
+  const right = Math.min(width, Math.max(...corners.map(corner => corner.x)) + padding);
+  const bottom = Math.min(height, Math.max(...corners.map(corner => corner.y)) + padding);
+  return { x: left, y: top, width: Math.max(0, right - left), height: Math.max(0, bottom - top) };
 }
 
+/** One dashed rounded frame around everything the handles act on, in screen space. */
 function appendSelectionBox(documentReference, gizmoSvg, controller) {
   const box = controller.selectionBoundsBox();
   if (!box) return;
-  gizmoSvg.append(createSvgElement(documentReference, 'path', { class: 'crucible-studio-selection-box', d: selectionBoxPathData(box.corners) }));
+  const frame = selectionFrameRect(box.corners, controller.viewportWidth, controller.viewportHeight);
+  gizmoSvg.append(createSvgElement(documentReference, 'rect', {
+    class: 'crucible-studio-selection-box',
+    x: frame.x.toFixed(1),
+    y: frame.y.toFixed(1),
+    width: frame.width.toFixed(1),
+    height: frame.height.toFixed(1),
+    rx: String(SELECTION_FRAME_RADIUS),
+  }));
 }
 
 // Over a mask that outlines the whole selection: the active object at its own width, from its shape when it fits the
