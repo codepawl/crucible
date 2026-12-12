@@ -362,3 +362,87 @@ test('a thickness larger than the gap of a channel is reported, a wide channel i
 test('an option with a misspelt name is refused with the list of valid names', () => {
   assert.throws(() => solve(fold(90), { thicknes: 0.1 }), /does not know the option "thicknes".*Valid options: mode, thickness, offset, thicknessMode/);
 });
+
+// A flat triangulated grid with extra triangles that stand on random floor edges, from a seeded generator.
+function seededRandom(seed) {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6D2B79F5) >>> 0;
+    let value = state;
+    value = Math.imul(value ^ value >>> 15, value | 1);
+    value ^= value + Math.imul(value ^ value >>> 7, value | 61);
+    return ((value ^ value >>> 14) >>> 0) / 4294967296;
+  };
+}
+
+function gridWithStandingTriangles(seed, triangleCount) {
+  const random = seededRandom(seed);
+  const size = 2 + (seed % 2);
+  const points = [];
+  const faces = [];
+  for (let y = 0; y <= size; y++) for (let x = 0; x <= size; x++) points.push([x, y, 0]);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const corner = y * (size + 1) + x;
+      faces.push([corner, corner + 1, corner + size + 2], [corner, corner + size + 2, corner + size + 1]);
+    }
+  }
+  const floorFaces = faces.length;
+  for (let index = 0; index < triangleCount; index++) {
+    const floor = faces[Math.floor(random() * floorFaces)];
+    const edge = random() < 0.5 ? [floor[0], floor[1]] : [floor[1], floor[2]];
+    points.push([random() * size, random() * size, 0.3 + random()]);
+    faces.push(random() < 0.5 ? [edge[0], edge[1], points.length - 1] : [edge[1], edge[0], points.length - 1]);
+  }
+  return makeMesh(points, faces);
+}
+
+function assertSoundSolid(mesh, label) {
+  const uses = new Map();
+  for (let face = 0; face < mesh.faceCount; face++) {
+    const start = mesh.faceOffsets[face];
+    const end = mesh.faceOffsets[face + 1];
+    for (let corner = start; corner < end; corner++) {
+      const from = mesh.cornerVertices[corner];
+      const to = mesh.cornerVertices[corner + 1 === end ? start : corner + 1];
+      const key = `${Math.min(from, to)}:${Math.max(from, to)}`;
+      uses.set(key, (uses.get(key) ?? 0) + (from < to ? 1 : 1024));
+    }
+  }
+  for (const [key, total] of uses) assert.equal(total, 1025, `${label}: edge ${key} is not used once in each direction`);
+  assert.deepEqual(problemKinds(mesh), [], label);
+}
+
+const REFUSAL = /cannot build a closed solid at source edge \d+-\d+: an edge there has 2 forward and 2 backward faces.*set offset to 0, lower thickness, or separate the walls/;
+
+test('two walls that meet at one floor vertex weld their shell vertices and build a clean solid', () => {
+  for (const seed of [5036, 5074]) {
+    const { mesh: solid } = solidifyMeshComplex(gridWithStandingTriangles(seed, 2), { thickness: 0.02, offset: -1 });
+    assertSoundSolid(solid, `seed ${seed} offset -1`);
+    assert.ok(signedVolume(solid) > 0);
+  }
+});
+
+test('two narrow walls on one floor edge are refused with the edge named, never returned as a bad solid', () => {
+  for (const [seed, offsets] of [[5020, [-1, 1]], [5126, [-1, 1]], [5127, [-1, 0, 1]]]) {
+    for (const offset of offsets) {
+      assert.throws(() => solidifyMeshComplex(gridWithStandingTriangles(seed, 2), { thickness: 0.02, offset }), REFUSAL, `seed ${seed} offset ${offset}`);
+    }
+  }
+  assertSoundSolid(solidifyMeshComplex(gridWithStandingTriangles(5020, 2), { thickness: 0.02, offset: 0 }).mesh, 'seed 5020 offset 0');
+});
+
+test('130 random grids with two standing triangles at three offsets are clean or refused, and at most 10 of 390 are refused', () => {
+  let refused = 0;
+  for (let seed = 5001; seed <= 5130; seed++) {
+    for (const offset of [0, -1, 1]) {
+      try {
+        assertSoundSolid(solidifyMeshComplex(gridWithStandingTriangles(seed, 2), { thickness: 0.02, offset }).mesh, `seed ${seed} offset ${offset}`);
+      } catch (error) {
+        if (!REFUSAL.test(error.message)) throw error;
+        refused++;
+      }
+    }
+  }
+  assert.ok(refused <= 10, `${refused} refused`);
+});
