@@ -224,3 +224,65 @@ test('subdivision with a vertex crease is deterministic and does not mutate the 
   assert.equal(bytesOf(first.positions), bytesOf(second.positions));
   assert.equal(bytesOf(creased.positions) + bytesOf(creased.attributes.point.crease.data), before);
 });
+
+test('blend refuses a shape or base holding NaN and names the channel and component', () => {
+  const nanShape = threeVertexGeometry();
+  nanShape.morphTargets[0].positions[4] = NaN;
+  assert.throws(() => blendFromShape(nanShape, { shape: 'smile', factor: 0, selection: { all: true } }), /shape "smile" offsets hold NaN at vertex 1, component y/);
+  const infiniteBase = threeVertexGeometry();
+  infiniteBase.positions[8] = Infinity;
+  assert.throws(() => propagateToShapes(infiniteBase, { selection: { all: true } }), /base positions hold Infinity at vertex 2, component z/);
+});
+
+test('blending into a target works in offset space, so factor 0 keeps the offset next to a huge coordinate', () => {
+  const huge = Math.fround(1e20);
+  const geometry = {
+    positions: Float32Array.of(huge, 0, 0),
+    morphTargets: [{ positions: Float32Array.of(2, 0, 0) }, { positions: Float32Array.of(1, 0, 0) }],
+    morphTargetNames: ['source', 'other'],
+  };
+  const kept = blendFromShape(geometry, { shape: 'source', factor: 0, target: 'other', selection: { all: true } });
+  assert.equal(kept.geometry.morphTargets[1].positions[0], 1);
+  assert.equal(kept.changedVertices, 0);
+  const half = blendFromShape(geometry, { shape: 'source', factor: 0.5, target: 'other', selection: { all: true } });
+  assert.equal(half.geometry.morphTargets[1].positions[0], 1.5);
+});
+
+test('blending into the base recomputes the normals of indexed geometry and leaves the input alone', () => {
+  const geometry = {
+    positions: Float32Array.of(0, 0, 0, 1, 0, 0, 0, 1, 0),
+    normals: Float32Array.of(0, 0, 1, 0, 0, 1, 0, 0, 1),
+    indices: Uint32Array.of(0, 1, 2),
+    morphTargets: [{ positions: Float32Array.of(0, 0, 0, 0, 0, 0, 0, 0, 1) }],
+    morphTargetNames: ['lift'],
+  };
+  const { geometry: blended } = blendFromShape(geometry, { shape: 'lift', factor: 1, selection: { vertices: [2] } });
+  const root = Math.SQRT1_2;
+  const expected = [0, -root, root];
+  for (let vertex = 0; vertex < 3; vertex++) {
+    for (let axis = 0; axis < 3; axis++) assert.ok(Math.abs(blended.normals[vertex * 3 + axis] - expected[axis]) < 1e-6);
+  }
+  assert.deepEqual(Array.from(geometry.normals), [0, 0, 1, 0, 0, 1, 0, 0, 1]);
+});
+
+test('a fully creased vertex stays exactly where it was even next to huge coordinates', () => {
+  const huge = Math.fround(1e20);
+  const tetrahedron = createMeshData({
+    positions: Float32Array.of(1, 0, 0, huge, 0, 0, huge, 1, 0, huge, 0, 1),
+    faceOffsets: Uint32Array.of(0, 3, 6, 9, 12),
+    cornerVertices: Uint32Array.of(0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3),
+  });
+  const creased = setVertexCrease(tetrahedron, { selection: { vertices: [0] }, value: 1 }).mesh;
+  assert.equal(subdivideMesh(creased, { levels: 1 }).positions[0], 1);
+});
+
+test('subdivision refuses a point crease attribute that is not one number per vertex', () => {
+  const cube = cubeMesh();
+  const wide = createMeshData({
+    positions: cube.positions,
+    faceOffsets: cube.faceOffsets,
+    cornerVertices: cube.cornerVertices,
+    attributes: { point: { crease: { data: new Float32Array(16), size: 2 } } },
+  });
+  assert.throws(() => subdivideMesh(wide, { levels: 1 }), /2 values per vertex; pass one crease number per vertex/);
+});

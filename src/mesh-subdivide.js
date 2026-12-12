@@ -177,7 +177,8 @@ function vertexPoints(level, faceCentroids, sharpness, boundarySmoothAll = false
       if (isCorner) sharp = position;
       if (isCrease) sharp = (6 * position + sums.sharpNeighborSum[vertex * 3 + axis]) / 8;
       const semiSharp = smooth + (sharp - smooth) * Math.min(1, blend);
-      points[vertex * 3 + axis] = semiSharp + (position - semiSharp) * Math.min(1, level.vertexSharpness?.[vertex] ?? 0);
+      const pin = Math.min(1, level.vertexSharpness?.[vertex] ?? 0);
+      points[vertex * 3 + axis] = pin === 1 ? position : semiSharp + (position - semiSharp) * pin;
     }
   }
   return points;
@@ -504,7 +505,11 @@ function decayVertexSharpness(sharpness, nextCount) {
 }
 
 function vertexCreases(mesh) {
-  const column = mesh.attributes.point?.crease?.data;
+  const creaseAttribute = mesh.attributes.point?.crease;
+  if (creaseAttribute && creaseAttribute.size !== 1) {
+    throw new TypeError(`subdivideMesh: the point crease attribute has ${creaseAttribute.size} values per vertex; pass one crease number per vertex (size 1).`);
+  }
+  const column = creaseAttribute?.data;
   if (!column || !column.some(value => value > 0)) return null;
   return Float64Array.from(column, value => Math.min(MAX_CREASE_SHARPNESS, Math.max(0, value)));
 }

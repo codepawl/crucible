@@ -1,5 +1,6 @@
 import { createMeshData } from './mesh-data.js';
 import { MAX_CREASE_SHARPNESS } from './mesh-subdivide.js';
+import { recomputeNormals } from './geometry-normals.js';
 
 // Shape key edits on render geometry { positions, morphTargets: [{ positions }], morphTargetNames }, the layout `shapeKeyTargets`
 // and `bakePointsToKeys` write: a shape key is a morph target that holds one offset per vertex from the base positions (an
@@ -43,6 +44,13 @@ function resolveSelection(who, selection, vertexCount) {
   return [...chosen].sort((first, second) => first - second);
 }
 
+function requireFinite(who, channel, values) {
+  for (let slot = 0; slot < values.length; slot++) {
+    if (Number.isFinite(values[slot])) continue;
+    throw new RangeError(`${who}: ${channel} hold ${values[slot]} at vertex ${Math.floor(slot / 3)}, component ${'xyz'[slot % 3]}; pass finite numbers.`);
+  }
+}
+
 function requireShapeGeometry(who, geometry) {
   if (!geometry || !(geometry.positions instanceof Float32Array) || geometry.positions.length === 0 || geometry.positions.length % 3 !== 0) {
     throw new TypeError(`${who}: pass geometry with positions as a Float32Array of XYZ triples, plus morphTargets and morphTargetNames.`);
@@ -51,10 +59,12 @@ function requireShapeGeometry(who, geometry) {
   if (!Array.isArray(morphTargets) || !Array.isArray(morphTargetNames) || morphTargets.length !== morphTargetNames.length || morphTargets.length === 0) {
     throw new TypeError(`${who}: the geometry has no shape keys. It needs morphTargets (offsets from positions) and one name per target in morphTargetNames.`);
   }
+  requireFinite(who, 'base positions', geometry.positions);
   morphTargets.forEach((target, index) => {
     if (!(target?.positions instanceof Float32Array) || target.positions.length !== geometry.positions.length) {
       throw new RangeError(`${who}: shape ${morphTargetNames[index]} needs ${geometry.positions.length} offsets as a Float32Array.`);
     }
+    requireFinite(who, `shape ${JSON.stringify(morphTargetNames[index])} offsets`, target.positions);
   });
   return geometry.positions.length / 3;
 }
@@ -65,6 +75,12 @@ function shapeIndex(who, geometry, name, optionName) {
     throw new RangeError(`${who}: ${optionName} ${JSON.stringify(name)} is not a shape of this geometry; pass one of ${geometry.morphTargetNames.join(', ')}.`);
   }
   return index;
+}
+
+// Normals follow the edited base so lighting matches the surface; geometry without normals or indices is left as it is.
+function refreshedNormals(geometry, positions, changedVertices) {
+  const canRefresh = changedVertices > 0 && geometry.normals instanceof Float32Array && geometry.normals.length === positions.length && geometry.indices?.length > 0;
+  return canRefresh ? { normals: recomputeNormals(geometry, positions) } : {};
 }
 
 function changedOnVertex(before, after, vertex) {
@@ -98,14 +114,17 @@ export function blendFromShape(geometry, options) {
       const slot = vertex * 3 + axis;
       const baseValue = base[slot];
       const currentOffset = targetIndex === -1 ? 0 : written[slot];
-      const current = baseValue + currentOffset;
-      const next = add ? current + factor * source[slot] : current + factor * (baseValue + source[slot] - current);
-      written[slot] = targetIndex === -1 ? next : next - baseValue;
+      if (targetIndex !== -1) {
+        // Offset space: adding the base first would lose a small offset next to a large coordinate.
+        written[slot] = add ? currentOffset + factor * source[slot] : currentOffset + factor * (source[slot] - currentOffset);
+        continue;
+      }
+      written[slot] = add ? baseValue + factor * source[slot] : baseValue + factor * (baseValue + source[slot] - baseValue);
     }
   }
   const before = targetIndex === -1 ? base : geometry.morphTargets[targetIndex].positions;
   const changedVertices = vertices.filter(vertex => changedOnVertex(before, written, vertex)).length;
-  if (targetIndex === -1) return { geometry: { ...geometry, positions: written }, changedVertices };
+  if (targetIndex === -1) return { geometry: { ...geometry, positions: written, ...refreshedNormals(geometry, written, changedVertices) }, changedVertices };
   const morphTargets = geometry.morphTargets.map((entry, index) => (index === targetIndex ? { ...entry, positions: written } : entry));
   return { geometry: { ...geometry, morphTargets }, changedVertices };
 }
