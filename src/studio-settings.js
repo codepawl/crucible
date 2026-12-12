@@ -44,6 +44,7 @@ export const STUDIO_SETTING_SECTIONS = Object.freeze([
       ['readoutVisible', 'Camera and size readout'],
       ['viewWidgetVisible', 'Axis widget'],
       ['agentCursorVisible', 'Agent cursor'],
+      ['agentThoughtBubble', 'Agent thoughts', capitalised],
       ['gizmoSize', 'Handle size', capitalised],
       ['zoomDirection', 'Zoom direction', value => ZOOM_LABELS[value]],
       ['trackpadNavigation', 'Trackpad navigation', value => TRACKPAD_LABELS[value]],

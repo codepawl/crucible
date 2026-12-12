@@ -173,6 +173,23 @@ The card sits at the foot of the right column. It shows only when the host page 
 
 The column holds Scene (at least 192 px), Properties (at least 240 px) and the card (at least 252 px). The card stacks under them only in a window at least 856 px tall. In a shorter window the card and Properties take turns. Under the compact width, the card lies over the scene.
 
+### Agent cursor and thought label
+
+While an agent works, its cursor flies to each object it changes. The cursor is always the plain pointer arrow in the agent's colour. One label hangs from it and reads like `[mascot] Claude`: the agent's picture at 16 px, then its name. An agent without a picture shows the name alone. When the agent thinks, the same label grows to hold the thought under the name, so the wait between edits has something to watch. It shrinks back to the name when the thought fades.
+
+- **Partial** (the default) adds one short line: the latest sentence or clause, cut with an ellipsis at about 32 characters. It updates as words stream in and fades about four seconds after the last new text.
+- **Verbose** adds up to three lines, at most 160 characters, of the running thought.
+- **Off** keeps the label to the mascot and the name. Switching the **Agent cursor** setting off hides the cursor and the label together.
+- Before any words arrive, three small dots pulse where the text goes while the agent is thinking or working.
+- The label is one surface with the panel colour and one corner radius, with no border, tail or shadow. Name and thought use the normal text colour. Its width is fixed for each mode and each line has a fixed height, so nothing jumps while text streams. The size change eases with the Studio motion timing.
+- The label sits to the right of and below the tip. It flips as one piece to the left near the right edge and above near the bottom, stays inside the viewport and clear of the notice area at the top, and prefers the side that does not cover the object's selection outline. It never takes a click from the scene.
+- With **Motion** set to Reduced, or a system that asks for reduced motion, the label changes size at once, the cursor does not fly, and the text swaps at once.
+- The label is hidden from screen readers. The Agent card carries the same words.
+
+While a thought shows, the cursor rests in one place. After an edit in the same run it stays at the last object the agent edited, and it flies out when the thought fades. Before any edit it waits beside the selected object, or beside the scene content when nothing is selected, or near the lower right corner when none of it is on screen. A host can also name an object to rest at with `nodeId` (see [Drive the agent cursor](studio-embed.md#drive-the-agent-cursor)).
+
+Each agent can wear its own picture on the cursor. The Crucible pot is the one picture Studio carries. An agent without a picture shows its name alone. See [Drive the agent cursor](studio-embed.md#drive-the-agent-cursor) to give an agent its picture.
+
 ## Workspace tabs
 
 Below the compact width (820 px), the active tab keeps its icon and label while the others show only icons.
@@ -1313,7 +1330,7 @@ Studio keeps the changes in the browser with the other Settings, per preset.
 | Section | Rows |
 | --- | --- |
 | Interface | Theme (System, Light or Dark), Interface size (80, 90, 100, 110 or 125%, in the desktop app), Open in (the workspace Studio opens in), Floating panels, Motion, Chat text (Small, Medium, Large or Larger) |
-| Viewport | Performance tier, Grid, Camera and size readout, Axis widget, Agent cursor, Handle size, Zoom direction |
+| Viewport | Performance tier, Grid, Camera and size readout, Axis widget, Agent cursor, Agent thoughts (Partial, Verbose or Off), Handle size, Zoom direction |
 | Editing | Move snap step, Rotate snap angle and Units (metres, centimetres, millimetres, feet or inches) |
 | Keyboard | The key preset, Number pad switch, a field to find an action, and every shortcut of the preset ([Change a shortcut](#change-a-shortcut)) |
 | Account | Only when the host page offers an account, see below |

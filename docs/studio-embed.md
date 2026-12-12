@@ -254,6 +254,8 @@ When an agent edits the scene, Studio shows a pointer with the agent's name. The
 - `studio.loadExternalTextFile(text, { agent })` takes `agent: { name }`, `agent: true` or `agent: false`.
 - `{ name }` names the agent for one edit. `true` marks any load as an agent edit. `false` loads without the pointer.
 - `studio.showAgentEdit({ name, nodeIds })` points at objects directly, for a host that hears about each agent step as it happens.
+- `studio.setAgentThought({ text, state, name })` shows what the agent is thinking beside its cursor. See [Drive the agent cursor](#drive-the-agent-cursor).
+- `studio.setAgentKind(kind)` names the agent that drives the cursor, so the cursor wears its picture.
 
 Each agent gets its own colour from its name. The pointer visits at most eight objects for one edit. With reduced motion it steps without gliding.
 
@@ -373,3 +375,33 @@ The silhouette and the hull return `null` when nothing is selected or part of th
 3. Material and look controls update the active material, `environment` and `effects` sections.
 4. Saved camera bookmarks read and write named shots in `recipe.timeline.shots`.
 5. Every change exports cleanly with `exportRecipe()`, so AI agents can continue from the same scene revision.
+
+## Drive the agent cursor
+
+A desktop shell or host page shows what the agent thinks by calling the Studio handle. Each call takes effect at once, and none needs a scene edit.
+
+```js
+studio.setAgentKind('claude-code');
+studio.setAgentThought({ text: 'Checking the lights, then moving the orb', state: 'thinking' });
+studio.setAgentThought({ text: 'Moved the orb', state: 'done' });
+```
+
+- `text` is the running thought. Each call replaces the last one, so pass the whole text so far while it streams. Studio shows it as plain text, keeps only the newest 4000 characters and removes control characters.
+- `state` is `thinking`, `working`, `done` or `idle`. `idle` takes the thought away at once. `name` is optional and sets the name in the label.
+- `nodeId` is optional. When it is the id of an object in the scene, the cursor flies there and rests while the thought shows. Any other value is ignored. The cursor flies at most once in about 600 ms, a later `nodeId` replaces one that is still waiting, and under reduced motion the cursor does not fly.
+- The thought is drawn as one small translucent rounded box right under the small "mascot, name" label. Partial holds one line (up to 180 px, cut with an ellipsis), Verbose up to two lines (up to 200 px), and a thinking state with no words yet shows three dots. The label and the box move to the side of the pointer that has room as one group. The mascot bobs while idle, tilts while thinking, wiggles while working and hops when done. Under reduced motion none of this loops and the box only fades.
+- The person can get it out of the way. A press anywhere in the viewport hides the box at once (the label stays) and it returns after 2 s without pointer activity. Hovering the label shows a small x, which hides the pointer, label and thought until the next run starts (the next `thinking` after `done` or `idle`).
+- The x fires `crucible-studio-agent-cursor-dismissed` (a bubbling `CustomEvent`, no detail) on the Studio root, so a host with its own cursor toggle can mirror it: `studioRoot.addEventListener('crucible-studio-agent-cursor-dismissed', () => { /* update your toggle */ })`. The **Agent cursor** setting, next to **Agent thoughts** in Settings, is the permanent switch. Set it with `studio.setPreference('agentCursorVisible', false)`; with it off no cursor shows during runs.
+- The call returns `true` when a thought shows. It returns `false` when the **Agent cursor** setting is off, **Agent thoughts** is Off, or the person dismissed the cursor for this run.
+- `kind` is a short lowercase id such as `crucible`, `claude-code`, `codex`, `opencode`, `gemini` or `cursor`. The call returns `true` when that agent has a picture of its own. Without a kind, or with an id that has no picture of its own, the label wears one shared default mascot (a soft blob with two round eyes), so every label carries a mark.
+
+A picture comes from `registerAgentMascot` in `src/studio-agent-mascot.js`. It takes one of an image path of your own assets, an inline `<svg>` string or a function that builds an SVG element, and optional frames for `idle`, `thinking`, `working` and `done`:
+
+```js
+registerAgentMascot('my-agent', {
+  art: { url: './assets/my-agent.svg' },
+  frames: { thinking: { url: './assets/my-agent-thinking.svg' } },
+});
+```
+
+Draw the picture square. Studio shows it at 16 px in front of the name in the label. A remote address is refused. Studio ships no picture of another company's agent. To change the shared default, call `registerAgentMascot('default', ...)`; `unregisterAgentMascot('default')` brings the built-in one back. `hasOwnAgentMascot(kind)` tells an agent's own picture from the default.

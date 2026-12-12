@@ -56,7 +56,7 @@ test('Settings groups its rows into titled sections that each have an icon, and 
   }
   const rowsOf = id => ui.pane(id).descendants().filter(element => element.dataset?.setting).map(element => element.dataset.setting);
   assert.deepEqual(rowsOf('interface'), ['theme', 'interfaceScale', 'startWorkspace', 'panelsFloating', 'motion', 'chatTextSize']);
-  assert.deepEqual(rowsOf('viewport'), ['performance', 'gridVisible', 'frameGuideVisible', 'readoutVisible', 'viewWidgetVisible', 'agentCursorVisible', 'gizmoSize', 'zoomDirection', 'trackpadNavigation']);
+  assert.deepEqual(rowsOf('viewport'), ['performance', 'gridVisible', 'frameGuideVisible', 'readoutVisible', 'viewWidgetVisible', 'agentCursorVisible', 'agentThoughtBubble', 'gizmoSize', 'zoomDirection', 'trackpadNavigation']);
   assert.deepEqual(rowsOf('editing'), ['moveSnapStep', 'rotateSnapDegrees', 'lengthUnit']);
   assert.deepEqual(rowsOf('keys'), ['keymap', 'numberPad']);
   const shownRows = STUDIO_SETTING_SECTIONS.flatMap(section => section.rows.map(row => row[0]));
@@ -594,4 +594,51 @@ test('Settings AI Agents section copies MCP setup, toggles AI workflow preferenc
   ui.settingsDialog.querySelectorAll('button').find(button => button.textContent === 'Reset settings').click();
   assert.equal(ui.studio.preferences.aiAutoAttachSelection, true);
   assert.equal(attachControl.checked, true);
+});
+
+test('the thought bubble preference defaults to partial, is one select next to Agent cursor, is saved, reset and normalised (#4104)', testContext => {
+  const saved = new Map();
+  const ui = mountStudio(testContext, { preferenceStorage: { getItem: key => saved.get(key) ?? null, setItem: (key, value) => saved.set(key, value) } });
+  assert.equal(STUDIO_PREFERENCE_DEFAULTS.agentThoughtBubble, 'partial');
+  assert.equal(ui.studio.preferences.agentThoughtBubble, 'partial');
+  const control = ui.control('agentThoughtBubble');
+  assert.equal(control.tagName.toLowerCase(), 'select', 'one select, drawn like the other multi-value rows');
+  assert.deepEqual(control.querySelectorAll('option').map(option => [option.value, option.textContent]), [['partial', 'Partial'], ['verbose', 'Verbose'], ['off', 'Off']]);
+  const rows = STUDIO_SETTING_SECTIONS.find(section => section.id === 'viewport').rows.map(row => row[0]);
+  assert.equal(rows[rows.indexOf('agentCursorVisible') + 1], 'agentThoughtBubble');
+  control.value = 'verbose';
+  dispatch(control, 'change');
+  assert.equal(JSON.parse(saved.get('crucible-studio-preferences')).agentThoughtBubble, 'verbose');
+  assert.equal(normalizeStudioPreferences({ agentThoughtBubble: 'loud' }).agentThoughtBubble, 'partial');
+  assert.equal(normalizeStudioPreferences({ agentThoughtBubble: 'off' }).agentThoughtBubble, 'off');
+  ui.settingsDialog.querySelectorAll('button').find(button => button.textContent === 'Reset settings').click();
+  assert.equal(JSON.parse(saved.get('crucible-studio-preferences')).agentThoughtBubble, 'partial');
+});
+
+test('the Studio handle pushes a thought and an agent kind to the cursor, and the cursor setting and the thought mode gate it (#4104)', testContext => {
+  const ui = mountStudio(testContext);
+  const cursor = ui.root.querySelector('.crucible-studio-agent-cursor');
+  const thoughtBody = cursor.querySelector('.crucible-studio-agent-thought');
+  assert.equal(ui.studio.setAgentThought({ text: 'Checking the lights. Moving the orb now', state: 'thinking' }), true);
+  assert.equal(thoughtBody.hidden, false);
+  assert.equal(thoughtBody.dataset.mode, 'partial');
+  assert.equal(ui.studio.setAgentKind('crucible'), true);
+  const markSlot = cursor.querySelector('.crucible-studio-agent-mark');
+  assert.equal(markSlot.hidden, false, 'the mascot sits in the label');
+  assert.equal(ui.studio.setAgentKind('unknown-agent'), false);
+  assert.equal(markSlot.hidden, false, 'an agent without art of its own wears the default mascot');
+  assert.equal(markSlot.querySelectorAll('path').length >= 1, true);
+  const [{ id: nodeId }] = ui.studio.exportRecipe().nodes;
+  assert.equal(ui.studio.setAgentThought({ text: 'Moving the node', state: 'working', nodeId }), true);
+  assert.equal(cursor.dataset.nodeId, nodeId, 'a nodeId that exists in the scene sends the cursor there');
+  assert.equal(ui.studio.setAgentThought({ text: 'Moving the node', state: 'working', nodeId: 'no-such-node' }), true, 'an id that is not in the scene is ignored');
+  assert.throws(() => ui.studio.setAgentThought({ text: 'Hello', state: 'dreaming' }), /thought state must be one of/);
+  ui.studio.setPreference('agentThoughtBubble', 'off');
+  assert.equal(thoughtBody.hidden, true, 'off takes the thought away at once');
+  assert.equal(ui.studio.setAgentThought({ text: 'Hello', state: 'thinking' }), false);
+  ui.studio.setPreference('agentThoughtBubble', 'verbose');
+  ui.studio.setPreference('agentCursorVisible', false);
+  assert.equal(ui.studio.setAgentThought({ text: 'Hello', state: 'thinking' }), false, 'no cursor, no thought');
+  assert.equal(cursor.hidden, true);
+  assert.throws(() => ui.studio.setAgentKind('Not An Id'), /short lowercase id/);
 });
