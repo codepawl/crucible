@@ -316,7 +316,7 @@ never checked for the wrong bend, so give legs and arms one.
 node, or an editable asset node), a `type`, a `target` node where the type needs one, and an `influence`: 0 to 1 (default 1)
 or an expression. Influence blends the node's matrix before and after the constraint, location, rotation and scale
 separately, as Blender does. Euler angles are XYZ in degrees. `space` is `world` (default) or `local`, local being the node's
-own transform under its parent.
+own transform under its parent. Two more spaces, `local_with_parent` and `custom`, work in code, see [Constraint spaces](#constraint-spaces).
 
 | Type | Fields | Meaning |
 | --- | --- | --- |
@@ -375,8 +375,31 @@ reads the target in world space and is refused with `space: "local"`. `stretch_t
 { type: 'copy_location', node: 'hand', target: 'forearm', headTail: 0.5, boneLength: 2 }
 ```
 
-Not covered: `localWithParent` and custom target spaces. Local space here is each node's own transform under its parent, and
-local-with-parent needs the rest pose of every target cancelled against its parent chain, which is more than a space switch.
+### Constraint spaces
+
+A constraint can read and write its node, and read its target, in four spaces. `space` sets both; `ownerSpace` and `targetSpace` set
+them apart (`targetSpace` only on types with a `target`). The two new spaces work on every type that takes a `space`.
+
+| Space | The matrix the constraint sees |
+| --- | --- |
+| `world` | The world matrix. The default. |
+| `local` | The node's own transform under its parent, rest included. |
+| `local_with_parent` | The pose channels measured along the parent's axes: `Rrot * P * inverse(Rrot)`, where `R` is the node's rest local matrix, `Rrot` its rotation part and `P = inverse(R) * local` the pose. It is the identity at rest, and equals `local` for a node whose rest is the identity. |
+| `custom` | The node in the frame of another node or bone: `inverse(world of the space object) * world of the node`. Written `{ type: 'custom', node: 'id' }` or `{ type: 'custom', id: 'armature', bone: 'name' }`. |
+
+The constraint edits that matrix and the result is converted back to world, so converting in and out is the identity. A
+`custom` space object cannot be the constrained node or sit under it, because its world matrix would follow the constraint; it
+is an error that asks for another node. `headTail` needs the target in `world` space. In `local_with_parent` a node whose rest is
+rotated 90 degrees about z and copies a target's x rotation turns about the parent's x; in `local` it turns about its own x.
+
+```js
+// The lamp slides along the rail's own x axis, wherever the rail points: limit its x in the rail's frame.
+{ type: 'limit_location', node: 'lamp', x: [0, 2], space: { type: 'custom', node: 'rail' } }
+```
+
+A constraint reads a custom space object's world matrix where its own entry sits in the constraint list: constraints listed earlier have already run, later ones have not. Two constraints that use each other's owner as the space object are not refused; they run in list order.
+
+Over MCP, `scene_create` refuses `ownerSpace`, `targetSpace` and the two new `space` values on `copy_location`, `copy_rotation`, `copy_scale`, `limit_location` and `limit_rotation`, whose schemas list only `local` and `world`. The other constraint types in `scene_create` (for example `limit_scale`, `maintain_volume` and `transformation`) and `scene_apply` `set-motion` pass these fields through to the backend, which runs them, but they are undeclared: neither the tool schema nor `scene_capabilities` lists them. A constraint with no target (for example `limit_scale`, `maintain_volume`, `limit_location` or `limit_rotation`) refuses `targetSpace` on every path.
 
 Over MCP, `copy_location`, `copy_rotation` and `track_to` have strict schemas that list their fields, so `order`, the mixes
 `before` and `after`, and `headTail` on those three are refused over MCP today and work in code only. `damped_track`,
@@ -387,7 +410,7 @@ Over MCP, `scene_create` and `scene_apply` take the fifteen newest types (`copy_
 `node` and `type`, or inside `args`, an object holding every other field above (`target`, `influence` and the type's own); the
 validator names the allowed fields when one is wrong. Giving the same key both ways is an error.
 
-Not covered yet: `use_*` switches on `child_of` and `damped_track`, `localWithParent` and custom spaces, and on `geometry_attribute` the corner and instance domains, scalar attributes, and rotation or scale read from a named attribute.
+Not covered yet: `use_*` switches on `child_of` and `damped_track`, and on `geometry_attribute` the corner and instance domains, scalar attributes, and rotation or scale read from a named attribute.
 
 ## Drivers
 
