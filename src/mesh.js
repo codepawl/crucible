@@ -83,6 +83,10 @@ export function loadSkinWeightOps() {
 export function loadArrayShapes() {
   return import('./mesh-array-shapes.js');
 }
+/** Loads shrinkwrapWithAuxTarget (project a mesh onto a target and an auxiliary target, the nearer hit wins) on first use. */
+export function loadShrinkwrapAux() {
+  return import('./mesh-shrinkwrap-aux.js');
+}
 /** Loads uvIslands, weldUvs, stitchUvs, ripUvs, relaxUvs, minimizeUvStretch and uvStretch (edits of a uv layout) on first use. */
 export function loadUvEdits() {
   return import('./mesh-uv-edit.js');
