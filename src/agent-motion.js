@@ -690,7 +690,7 @@ export function normalizeAgentMotion(input, recipe) {
   }
   if (input.drivers !== undefined) {
     const lights = new Set(recipe.environment ? lightIds(recipe.environment) : []);
-    result.drivers = normalizeDrivers(input.drivers, { nodes, materials, lights, morphs: morphTargets, visible: visibleIds, properties: propertyKinds(result.properties) });
+    result.drivers = normalizeDrivers(input.drivers, { nodes, materials, lights, morphs: morphTargets, armatures: recipe.armatures ?? [], visible: visibleIds, properties: propertyKinds(result.properties) });
     for (const { target } of result.drivers) {
       if (identities.has(JSON.stringify([target.kind, target.id ?? null, target.property]))) {
         const targetName = target.id === undefined ? target.kind : `${target.kind} ${target.id}`;

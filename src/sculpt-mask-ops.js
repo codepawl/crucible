@@ -150,6 +150,11 @@ function freezePoint(group) {
   Object.defineProperty(group, 'point', { configurable: true, enumerable: true, get: () => [...held], set: () => {} });
 }
 
+/** True while a hide entry holds this vertex still. */
+export function isFrozenGroup(group) {
+  return typeof Object.getOwnPropertyDescriptor(group, 'point')?.get === 'function';
+}
+
 function unfreezePoint(group) {
   Object.defineProperty(group, 'point', { configurable: true, enumerable: true, writable: true, value: group.point });
 }

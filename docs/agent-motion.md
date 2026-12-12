@@ -406,6 +406,34 @@ parts and 8 levels. Where a field reads mesh attributes, a driver reads `"time"`
 inputs and are rejected here with a message that says so. `sin` and `cos` take radians. One difference remains: `div` by zero
 gives 0 in a field but is a non-finite result in a driver, which is an error, so a mistaken driver is reported.
 
+### Driver targets
+
+A driver can pose a named bone or fade a constraint. These forms work through the library and recipes; the MCP `scene_create` and `scene_apply` schemas list only the first five kinds below, so an agent cannot pass `bone` yet, and `scene_capabilities` does not list it. A node's visibility is not a driver target; animate it with a `visible` track.
+
+| Target | Form | Value |
+| --- | --- | --- |
+| node | `{ "kind": "node", "id", "property": "translation" \| "rotation" \| "scale", "component" }` | metres, degrees (Euler XYZ), scale above 0 |
+| bone | `{ "kind": "bone", "id": "<armature id>", "bone": "<name>", "property", "component" }` | as a node; the bone is the node `<prefix><name>` |
+| material | `{ "kind": "material", "id", "property" }` | as listed above |
+| light, morph | `{ "kind": "light" \| "morph", "id", "property" }` | intensity 0 to 100000, weight 0 to 1 |
+| camera | `{ "kind": "camera", "property" }` | eye, target, fov, roll |
+| constraint influence | the constraint's own `influence` field takes an expression | clamped to 0 to 1 |
+
+```js
+// An arm bone turns 10 degrees for each metre the node "lead" is moved.
+const motion = {
+  duration: 2,
+  tracks: [{ kind: 'node', id: 'lead', property: 'translation', keyframes: [{ time: 0, value: [0, 0, 0] }, { time: 2, value: [4, 0, 0] }] }],
+  drivers: [
+    { target: { kind: 'bone', id: 'rig', bone: 'arm', property: 'rotation', component: 'z' }, expression: { mul: [{ node: 'lead', property: 'translation', component: 'x' }, 10] } },
+  ],
+};
+```
+
+A bone driver sets the pose of the bone node in step 3 of the evaluation order below, so constraints that read the bone see the driven value and skinning draws it. An unknown armature, bone or node is refused with the names the recipe has. A driven property cannot also have a track.
+
+Left out on purpose. Modifier and mesh-stack parameters: the scene rebuilds a mesh at a new time only for the ocean time, through a track, so any other parameter would need a new rebuild path in the scene. A driver cycle cannot happen: every driver reads the pose from before drivers, so two drivers that read each other each see the base pose and give the same result at any time.
+
 ### Variables and custom properties
 
 Besides `"time"` and a node read (a transform channel), an expression reads three more variables:
@@ -530,10 +558,30 @@ const worlds = flags.boneWorldMatrices(rig, { 'forearm.L': { rotation: [0, 0, 0.
 - `setBoneInherit(armature, bone, { rotation, scale })`: `rotation: false` makes the bone ignore the turn of its parent's pose, `scale: 'none'` its scale (`'full'` is the default). The head still rides the parent. A parent's scale is read from the lengths of its pose change axes, which is exact for scale along the axes the parent turned with.
 - `boneWorldMatrices(armature, pose)`: a pose is an object of bone name to `{ translation, rotation, scale }`, each field optional, acting in the bone's own rest frame. An empty pose gives the rest matrices. Parents must come before children.
 - `setBoneDeform(armature, bone, deform)`, `nonDeformingBones(armature)`, `computeDeformSkinWeights(armature, options)` and `dropNonDeformingInfluences(armature, geometry)`: a bone marked `deform: false` gets no weight when binding (the options are those of the automatic binding in `rig.js`, with one segment per bone), `dropNonDeformingInfluences(armature, geometry, { onOrphan })` strips and renormalises existing skin weights; a vertex whose only weight was on a non-deforming bone is bound fully to the nearest deforming bone by distance to its head to tail segment (a tie goes to the lower bone index), or with `onOrphan: "error"` it throws naming the first such vertex and the count, so no changed vertex ends with a weight sum of 0 (the summary reports `changedVertices` and `reboundVertices`), and the list lets an exporter drop those bones. glTF export and the skinning shader are unchanged and ignore the flag.
-- `stripBoneFlags(armature)`: the armature without roll, connected, inherit and deform keys and without collections, so it passes `normalizeArmatures` and can go into a recipe `set-armatures` edit. Connecting has already moved heads; stripping keeps them where they are.
+- `stripBoneFlags(armature)`: the armature without roll, connected, inherit, deform and envelope keys and without collections, so it passes `normalizeArmatures` and can go into a recipe `set-armatures` edit. Connecting has already moved heads; stripping keeps them where they are.
 - Collections: `addBoneCollection(armature, name, { visible })`, `removeBoneCollection`, `setBoneCollectionVisible`, `assignBonesToCollection`, `unassignBonesFromCollection` and `visibleBones(armature)`. A bone may be in several collections. A bone shows when it is in no collection or in at least one visible one. At most 32 collections, names of 1 to 64 characters, and each holds only bones of the armature.
 
-Not built: envelopes and bendy bones.
+Not built: bendy bones.
+
+### Bone envelope weights
+
+Each bone can carry an envelope, and `computeEnvelopeSkinWeights` turns the envelopes into skin weights for a mesh. A vertex inside the capsule around a bone's head to tail segment gets full weight from that bone, the weight falls smoothly to zero over the envelope distance beyond it, and the weights of the bones that reach a vertex are scaled to sum to 1 (4 bones at most, the heaviest kept). The result has the layout the skinning functions take, joint = bone index, so it goes straight into them. Library only: no recipe field, `set-armatures` key or MCP tool reaches it, `scene_capabilities` does not list it, and `normalizeArmatures` refuses the envelope keys (`stripBoneFlags` removes them). Load it on first use with `loadArmatureEnvelopes()` from `crucible/addons/mesh`.
+
+```js
+import { loadArmatureEnvelopes } from 'crucible/addons/mesh';
+
+const { setBoneEnvelope, computeEnvelopeSkinWeights } = await loadArmatureEnvelopes();
+let rig = setBoneEnvelope(armature, 'upper_arm.L', { headRadius: 0.06, tailRadius: 0.05, distance: 0.04 });
+rig = setBoneEnvelope(rig, 'forearm.L', { headRadius: 0.05, tailRadius: 0.04, distance: 0.04, weight: 1.5 });
+const { skinIndices, skinWeights, unreached } = computeEnvelopeSkinWeights(rig, mesh.positions, { onUnreached: 'nearest' });
+const skinned = { ...mesh, skinIndices, skinWeights };
+```
+
+- `setBoneEnvelope(armature, bone, { headRadius, tailRadius, distance, weight })` returns a new armature. The tail radius defaults to the head radius, the distance to 0 (a hard edge) and the weight multiplier to 1 (not written). Radii and distance are finite numbers from 0 to 1,000,000 and the multiplier from 0 to 100. `bonesWithEnvelope(armature)` lists the bones that have one.
+- The capsule radius runs linearly from the head radius to the tail radius, measured at the nearest point of the segment. A zero-length bone is a sphere of its head radius. Where a vertex is `d` from the segment and the radius there is `r`, the weight is 1 when `d <= r`, 0 when `d >= r + distance`, and in between `s * s * (3 - 2 * s)` with `s = (r + distance - d) / distance`. With `r = 0.5` and a distance of 1, a vertex 1.0 away has `s = 0.5` and weight 0.5.
+- The multiplier scales a bone's weight against the other bones that reach the same vertex: a vertex that only one bone reaches is bound fully to it whatever the multiplier, and 0 takes the bone out. A bone with no envelope or with `deform: false` gives no weight. A vertex inside one capsule and in the falloff band of another shares weight with it, so keep envelopes of neighbouring bones from overlapping where a part must move rigidly.
+- `onUnreached` says what a vertex that no envelope reaches gets: `'nearest'` (default) binds it fully to the nearest deforming bone by distance to its segment (a tie goes to the lower bone index), `'zero'` leaves its four weights at 0, `'error'` throws naming the first such vertex and the count. `unreached` lists those vertices in every case.
+- At most 20,000,000 vertex and bone pairs per call (100,000 vertices with 200 bones; an armature holds at most 128 bones, so 156,250 vertices). 100,000 vertices against 128 bones take about 0.45 s locally; a larger call is refused with the vertex count to pass instead.
 
 ### Pose functions
 
@@ -569,6 +617,71 @@ scene.apply([
 - `propagatePose(keys, { bone | bones, fromTime, mode, toTime })`: `keys` is the list of motion tracks and `bone` or `bones` are node IDs, the way a track's `id` names them. It copies the value the translation, rotation and scale tracks of those nodes have at `fromTime` (a key's own value, or a linear blend of its neighbours: slerp for rotation, held for `STEP`) onto later keys. `mode` `nextKey` (default) changes the first later key of each track, `allKeys` every later key, `toTime` the later keys up to and including `toTime`. Times stay, the tangents of a changed key become zero so the copied pose holds, other tracks come back unchanged, and a node with no such track is refused with the node IDs that have one.
 
 Limits are the existing ones: at most 128 bones, 128 tracks and 256 keys per track. Every function names the value and what to pass when it refuses.
+
+### Key handle and copy and paste functions
+
+Library functions set how a keyed curve leaves and enters each key, and copy keys from one set of channels into another. They take plain motion tracks and return new tracks (the inputs are never changed). Load them on first use with `const keys = await loadKeyHandles()` from `crucible/addons/mesh`. They are not MCP tools and `scene_capabilities` does not list them, so an agent cannot call them over MCP today. The results go into `set-motion`.
+
+A handle is the slope (value change per second) a `CUBICSPLINE` key leaves with (`outTangent`) and arrives with (`inTangent`). A key can also hold a `handleType`, which `set-motion` does not accept yet: pass the tracks through `stripKeyHandleTypes` first. The sampler never reads the field, so a track without it samples exactly as before.
+
+| Type | What the handles do |
+| --- | --- |
+| `free` | Stay as they are; each side moves alone. |
+| `aligned` | Share one slope, so they stay on one line when one moves. |
+| `vector` | Point at the neighbouring keys, so a segment between two vector keys is a straight line. |
+| `auto` | Take the slope that runs through the two neighbours; flat at the first and last key. |
+| `auto_clamped` | Like `auto`, but flat at a peak or dip and limited to three times the smaller neighbouring chord slope, so the curve stays between its two key values. |
+
+```js
+import { loadKeyHandles } from 'crucible/addons/mesh';
+
+const { setKeyHandleTypes, moveKeyHandle, copyKeys, pasteKeys } = await loadKeyHandles();
+
+const track = {
+  id: 'lamp',
+  property: 'translation',
+  interpolation: 'LINEAR',
+  keyframes: [
+    { time: 0, value: [0, 0, 0] },
+    { time: 1, value: [0, 2, 0] },
+    { time: 2, value: [0, 1, 0] },
+  ],
+};
+
+// Smooth the curve without overshoot, then pull one handle (the key becomes aligned).
+const smooth = setKeyHandleTypes(track, { type: 'auto_clamped' });
+const pulled = moveKeyHandle(smooth, { time: 1, side: 'out', slope: [0, 4, 0] });
+
+// Copy 0 to 2 s of the left arm and paste it 3 s later onto the right arm, mirrored.
+const tracks = [{
+  id: 'arm.L',
+  property: 'rotation',
+  interpolation: 'LINEAR',
+  keyframes: [
+    { time: 0, value: [0, 0, 0, 1] },
+    { time: 2, value: [0, 0.7071, 0, 0.7071] },
+  ],
+}];
+const record = copyKeys(tracks, { channels: [{ id: 'arm.L', property: 'rotation' }], fromTime: 0, toTime: 2 });
+const mirrored = pasteKeys(tracks, record, { offset: 3, flip: true, mode: 'replace_range' });
+```
+
+- `setKeyHandleTypes(track, { type, times })`: sets the type of the keys at `times` (every key when left out) and recomputes their handles; the track becomes `CUBICSPLINE` and needs two keys and no per-key `easing`. Other keys keep their handles.
+- `refreshKeyHandles(track)`: recomputes every `auto`, `auto_clamped` and `vector` key, for use after a value moved.
+- `moveKeyHandle(track, { time, side, slope })`: `side` is `in` or `out`, `slope` a number or one number per value component. A `free` key changes one side, an `aligned` key both; a `vector` key becomes `free` and an `auto` key becomes `aligned`.
+- `copyKeys(tracks, { channels, fromTime, toTime })`: keys between the two times (inclusive) of the listed `{ id, property }` channels (all tracks by default) as one JSON record. A range with no key is refused.
+- `pasteKeys(tracks, record, { offset, mode, flip, into })`: adds `offset` seconds to each key time and puts the keys in `into` (one `{ id, property }` per copied channel, the source channel by default; a missing track is created). `mix` (default) keeps existing keys and replaces one at an identical time; `replace_range` first clears every key from the first to the last pasted time. `flip` pastes onto the opposite side with `oppositeSideName` (`arm.L` to `arm.R`) and mirrors rotation and translation across x. Keys stay sorted, the handles of automatic keys are recomputed, and a channel with another number of values per key is refused with the size to pass.
+
+Things to know:
+
+- On a rotation (quaternion) track the handle types apply to each component alone and the sampler normalises afterwards, so `auto_clamped` does not promise that a rotation component stays between its two key values.
+- A key counts as at the same time as another within 1e-9 s; that is the tolerance for replacing a key on paste. A track with two keys that close is refused by `setKeyHandleTypes`, `refreshKeyHandles` and `moveKeyHandle`, with both key indices.
+- Pasting linear or step keys into a spline track turns them into `auto` keys. Pasting spline keys into a linear or step track drops the handles.
+- A `vector` key straightens a segment only when the key at the other end is `vector` too.
+- `auto` uses the slope between the two neighbour keys and flat handles at the first and last key.
+- `pasteKeys` refuses a record whose `size` is not a whole number matching each key value, whose key times do not rise strictly, or whose values or tangents hold a number that is not finite. The error names the channel and key index.
+
+Limits are the existing ones: at most 128 tracks and 256 keys per track.
 
 ## Internal sampling helpers
 

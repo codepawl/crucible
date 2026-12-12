@@ -61,6 +61,31 @@ On a sphere this gives eight equal bumps in a ring around the pole.
 - Choose Off, or an axis X, Y or Z with a repeat count from 2 to 64 (default 8).
 - Brush presets store it. Dyntopo is skipped while Radial is on.
 
+## Symmetry about a part's own axes
+
+A part that sits off-centre or turned wants its mirror planes and radial axis on its own axes, not the world's. Give the `sculpt` mesh edit (and `sculptMesh`) a `frame` next to `symmetry` or `radial`, and a stroke repeats about that frame. The result equals moving the mesh into the frame, running the world rule, and moving it back, to 1e-6.
+
+```js
+import { applyMeshEdits } from 'crucible/addons/mesh';
+
+// A bump on a part turned 90 degrees about y and centred at x = 2: mirror it across the part's own x plane.
+const frame = { origin: [2, 0, 0], rotation: [0, Math.SQRT1_2, 0, Math.SQRT1_2] };
+const strokes = [{ type: 'inflate', center: [2, 0, -0.5], radius: 0.4, strength: 0.2 }];
+const { mesh: sculpted } = applyMeshEdits(mesh, [{ op: 'sculpt', strokes, symmetry: ['x'], frame }]);
+```
+
+| Field | Meaning |
+| --- | --- |
+| `origin` | Optional point the mirror planes and the radial axis pass through. Defaults to the world origin. |
+| `rotation` | A unit quaternion `[x, y, z, w]` for the frame's orientation. |
+| `axes` | Instead of `rotation`: the frame's x, y and z as three unit vectors at right angles, right-handed. |
+
+- Pass exactly one of `rotation` or `axes`. A quaternion that is not unit length, axes that are not orthonormal or are left-handed, a non-finite `origin` or an unknown field throws an error that says what to pass.
+- `radial.axis` and `radial.center` are read in the frame, so `center` is measured from `origin` along the frame's axes.
+- With no `frame` the output is byte-identical to before. A `frame` with neither `symmetry` nor `radial` changes nothing.
+- A `frame` cannot sit in the same edit as a filter or detail entry. The optional Rust or WASM accelerator is skipped.
+- The `mesh_edit` tool schema does not list `frame` yet, so agents reach it through the library and recipes. Studio has no control for it.
+
 ## Clay thumb, boundary and color brushes
 
 Three more strokes for the `sculpt` mesh edit (and `sculptMesh`). A clay thumb drags material across a bump and presses it flat. A boundary stroke curls or stretches the open rim of a sheet. A color stroke paints. Each takes `center`, `radius`, `strength` and an optional `falloff`, and obeys the mask, `select`, `symmetry` and `radial`.
@@ -173,7 +198,47 @@ const flat = sculptFilterMesh(paintedMesh, { filter: 'colour', op: 'smooth', ite
 | `contrast` | `amount`: -1 to 1 | `(channel - 0.5) * (1 + amount) + 0.5`. |
 | `smooth` | `iterations`: 1 to 64 | Mixes each vertex colour toward the mean of its neighbouring vertices' mean colours. The vertex's own colour is not in that mean, and every corner of a vertex gets the same target. |
 
-`strength` (0 to 1, default 1) is how far each corner moves to the result, results are clamped to 0 to 1, and `useMask` works as for the shape filters: mask 1 keeps the colour, mask 0.5 moves half as far. The colour filter is library only: a `colour` entry inside a `sculpt` edit is refused with a pointer to `sculptFilterMesh`. There is no cloth filter yet.
+`strength` (0 to 1, default 1) is how far each corner moves to the result, results are clamped to 0 to 1, and `useMask` works as for the shape filters: mask 1 keeps the colour, mask 0.5 moves half as far. The colour filter is library only: a `colour` entry inside a `sculpt` edit is refused with a pointer to `sculptFilterMesh`.
+
+### Cloth filter
+
+The unmasked surface acts as cloth for a few steps: it sags under gravity, puffs up, swells outward or pulls together, while its edges stay close to their starting length. Pin the part that must hold with the mask, and the rest drapes from it.
+
+```js
+import { sculptFilterMesh } from '@codepawlhq/crucible/addons/mesh';
+
+// Mask the border of a flat sheet, then let the inside sag.
+const draped = sculptFilterMesh(maskedSheet, { filter: 'cloth', mode: 'gravity', strength: 0.5, iterations: 32 }).mesh;
+```
+
+| Field | Values | Default |
+| --- | --- | --- |
+| `mode` | `gravity`, `inflate`, `expand`, `pinch` | required |
+| `strength` | 0 to 1 | 0.5 |
+| `iterations` | whole number, 1 to 64 (steps of the cloth) | 8 |
+| `axis` | three numbers, the direction of `gravity` only | `[0, -1, 0]` |
+| `useMask` | `true` holds masked vertices back | `true` |
+
+- `gravity` pushes every free vertex along `axis`. `inflate` pushes along the vertex normal, `expand` away from the centre of the mesh, and `pinch` toward the mean of the neighbours.
+- Each step pushes a vertex `strength` times 0.1 of the mean edge length. Then the filter sweeps over the edges, in the same order every time, and pulls any edge outside 95 to 105 percent of its starting length back to that range. It repeats the sweep until no edge needs it or 32 sweeps have run, then takes the next step. Vertices with mask 1 and vertices of hidden faces never move.
+- Where the 32 sweeps are enough the edges end inside the range. Where they are not (the push fights the pins), an edge can end past it. The worst edge over `strength` 0.25, 0.5 and 1 and `iterations` 1, 8 and 64, measured on a 32 by 32 sheet and on a sphere and an open hemisphere of 512 and 256 triangles, is in this table, and `tests/sculpt-cloth-filter.test.js` pins each case:
+
+| Case | Longest edge, share of its starting length | Shortest edge |
+| --- | --- | --- |
+| `gravity`, sheet with the border pinned | 1.094 (mean edge 1.065 at strength 1 and 64 iterations) | 1.000 |
+| `gravity`, sheet pinned at two corners only | 1.170 | 1.000 |
+| `inflate`, sphere | 1.057 | 1.004 |
+| `expand`, sphere | 1.057 | 1.006 |
+| `inflate`, open hemisphere | 1.069 | 1.002 |
+| `expand`, open hemisphere | 1.067 | 1.005 |
+| `pinch`, sphere | 1.052 | 0.948 |
+
+  So every case except the two-corner pin stays under 1.10 of its starting length, the two-corner pin stays under 1.18 because two pins cannot hold a sheet against its own sag in 32 sweeps, and no edge ends shorter than 0.94 of its starting length (`pinch` is the mode that shortens edges). A mesh with a different pin pattern or a finer grid can end further out, because a finer grid needs more sweeps to carry a correction across it.
+- Every mode moves a vertex at most `iterations` times its push, and the solver adds at most 3 percent to that: the farthest vertex moved 1.03 times `iterations` times `strength` times 0.1 of the mean edge length over the matrix above. At `strength` 1 and 64 iterations that is 6.6 mean edge lengths, which is 0.13 of the bounding box diagonal for the border-pinned sheet and 0.05 for the open hemisphere under `expand` (its mean distance from the origin goes from 1.00 to 1.10). A closed sphere cannot grow past its edge range, so `expand` there moves it by 0.02 of the diagonal.
+- A vertex with mask 1 stays exactly where it is and mask 0.5 moves half as far. Inside a `sculpt` edit, vertices of hidden faces stay too (see below). The result has no random numbers and the same input gives the same bytes.
+- Limits: the work is counted as the edges times `iterations` times 32 sweeps, plus one normal pass over the corners per step for `inflate`. The edges are counted for real, so a mesh of loose triangles counts all three edges of each. Over 40,000,000 the filter is refused before it runs, with the numbers. That is a pinned sheet of about 9,800 vertices at 64 iterations (98 by 98 cells for `gravity`, `expand` and `pinch`; 95 by 95 for `inflate`) or 50,000 vertices at 12 iterations.
+- Time at the largest accepted size, a 95 by 95 sheet with the border pinned at `strength` 1 and 64 iterations, measured with a load average of 27 on 10 cores: `gravity` 3.3 s, `inflate` 3.1 s, `expand` 3.9 s, `pinch` 0.3 s. The solver stops early when the edges are in range, so a sheet with nothing pinned is much faster.
+- A `cloth` entry works in the `strokes` list of a `sculpt` edit like the other filters, and no tool schema changed for it. `scene_capabilities` does not list its fields yet, so an agent learns them from the error text when it passes a wrong value.
 
 Library code reaches the filters through `sculptFilterMesh`. Agents reach them through the `sculpt` edit of a `scene_create` recipe, `mesh_edit` or `scene_apply`. A recipe with `{ "filter": "relax", "iterations": 8 }` in its `strokes` builds like any brush stroke.
 

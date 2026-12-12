@@ -1,6 +1,7 @@
 import { mat3, mat4, quat, vec3 } from 'gl-matrix';
 import { checkOnePathSource } from './curve-id-check.js';
 import { compileMotionExpression } from './motion-expression.js';
+import { resolveBoneTarget } from './motion-driver-targets.js';
 import { createPropertyReader, propertyKinds } from './motion-properties.js';
 import { bounded, denseArray, knownKeys, valueFrom } from './motion-validation.js';
 import { checkGeometryElement, GEOMETRY_ATTRIBUTE_CHANNELS, GEOMETRY_ATTRIBUTE_DOMAINS, GEOMETRY_ATTRIBUTE_MIXES, geometryElementFrame, geometryElementMatrix, MAX_GEOMETRY_ELEMENT_INDEX } from './geometry-attribute-constraint.js';
@@ -359,8 +360,10 @@ function normalizeDriver(input, position, ids) {
   const { nodes: movableIds, materials: materialIds, visible: visibleIds } = ids;
   const label = `Motion driver ${position}`;
   knownKeys(input, ['target', 'expression'], label);
-  knownKeys(input.target, ['kind', 'id', 'property', 'component'], `${label} target`);
-  const { kind, id, property, component } = input.target;
+  knownKeys(input.target, ['kind', 'id', 'bone', 'property', 'component'], `${label} target`);
+  const target = input.target.kind === 'bone' ? resolveBoneTarget(input.target, ids.armatures ?? [], label) : input.target;
+  const { kind, id, property, component } = target;
+  if (target.bone !== undefined) throw new RangeError(`${label} target takes bone only with kind "bone", such as { "kind": "bone", "id": "rig", "bone": "arm", "property": "rotation", "component": "z" }.`);
   if (kind === 'camera') return normalizeCameraDriver(input, label, visibleIds, ids.properties);
   if (component !== undefined && !AXES.includes(component)) throw new RangeError(`${label} component must be x, y or z.`);
   if (kind === 'node') {
@@ -379,7 +382,7 @@ function normalizeDriver(input, position, ids) {
     if (isVector === undefined) throw new RangeError(`${label} property must be one of ${Object.keys(TARGET_PROPERTIES[kind]).join(', ')} for a ${kind}.`);
     if (isVector !== (component !== undefined)) throw new RangeError(`${label}: ${isVector ? 'a light color needs a component (x, y, z for red, green, blue)' : `${property} takes no component`}.`);
   } else {
-    throw new RangeError(`${label} target kind must be node, material, light, morph or camera.`);
+    throw new RangeError(`${label} target kind must be node, material, light, morph or camera (or bone, for a bone of an armature).`);
   }
   compileMotionExpression(input.expression, visibleIds, `${label} expression`, ids.properties);
   return { target: { kind, id, property, ...(component === undefined ? {} : { component }) }, expression: structuredClone(input.expression) };

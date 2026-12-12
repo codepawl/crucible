@@ -1,0 +1,1 @@
+- `loadHairTextureOps()` gives `frizzStrands` (random sideways offset that grows from the root, optional length keeping), `noiseStrands` (one 3D noise field, so close strands move together) and `trimStrandsToPlane` (cut hair where it crosses a plane, root side kept) for hair strands held in code (#3752)

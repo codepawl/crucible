@@ -24,7 +24,7 @@ const BRAID_DEPTH_SHARE = 0.5;
 const BRAID_RAMP = 0.15;
 const BRAID_PHASE = 0.3;
 
-function checkedStrands(strands, label) {
+export function checkedStrands(strands, label) {
   const found = Array.isArray(strands) ? strands.length : strands;
   if (!Array.isArray(strands) || strands.length < 1 || strands.length > HAIR_OPS_LIMITS.maxStrands) {
     throw invalidField(label, found, `a list of 1 to ${HAIR_OPS_LIMITS.maxStrands} strands (it has ${Array.isArray(strands) ? strands.length : 'none'}), each a polyline of [x, y, z] points with the root first`);
@@ -53,7 +53,7 @@ function checkedOptions(options, keys, label) {
   return given;
 }
 
-function resampleOne(points, count, segmentLength) {
+export function resampleOne(points, count, segmentLength) {
   const distances = distancesAlong(points);
   const total = distances.at(-1);
   const pointCount = count ?? Math.ceil(total / segmentLength - 1e-9) + 1;

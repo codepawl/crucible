@@ -1,0 +1,1 @@
+- `loadShrinkwrapAux()` gives `shrinkwrapWithAuxTarget`: in `project` mode each vertex ray meets the target and an auxiliary mesh and the nearer hit wins, with a report of how many vertices landed on each or missed (#3752)
