@@ -180,8 +180,10 @@ export async function readMaterialVariants(imported, source, options = {}) {
     if (layer === 0) assertSameImport(imported, layerImport, document, plan);
   }
   const choices = plan.names.map(() => []);
+  // Parts of nodes that share a mesh share one material record, and withOriginalName renames it, so every marker is read before the first rename.
+  const markerKeys = layers[0].parts.map(markedPrimitiveKey);
   imported.parts.forEach((part, partIndex) => {
-    const key = markedPrimitiveKey(layers[0].parts[partIndex]);
+    const key = markerKeys[partIndex];
     if (!key) return;
     const materialByVariant = plan.byPrimitive.get(key);
     for (const [variantIndex, materialIndex] of materialByVariant) {

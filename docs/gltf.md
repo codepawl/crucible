@@ -227,7 +227,7 @@ Maps may read `TEXCOORD_0` or `TEXCOORD_1`. A map on `TEXCOORD_1` needs `geometr
 | `KHR_lights_punctual` | Becomes `asset.lights`, see below. |
 | Node `extras` | `parseGltf` returns the raw `extras` on `asset.nodes`. See below. |
 | `KHR_materials_clearcoat`, `_transmission`, `_ior`, `_dispersion`, `_specular`, `_sheen`, `_volume`, `_anisotropy`, `_iridescence` | Read as factors and rendered as material layers, see [material maps](material-maps.md). Export writes them back. |
-| `KHR_materials_variants` | Named in `warnings` by the import. `readMaterialVariants` lists the variants on demand, see Material variants below. |
+| `KHR_materials_variants` | Named in `warnings` by the import as read on demand. `readMaterialVariants` lists the variants on demand, see Material variants below. |
 | `KHR_materials_diffuse_roughness`, `EXT_materials_bump`, `EXT_texture_avif` and any other optional extension | Ignored and named in `warnings`. |
 | `KHR_draco_mesh_compression` | Needs `options.decoders.draco`. |
 | `EXT_meshopt_compression` | Decoded by Crucible, no option needed. See below. |

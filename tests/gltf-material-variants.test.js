@@ -183,3 +183,37 @@ test('a variant-only material with an embedded texture on a mesh with UVs keeps 
     else delete globalThis.createImageBitmap;
   }
 });
+
+function sharedMeshFile(edit) {
+  return variantFile({ edit: document => {
+    document.nodes = [{ name: 'A', mesh: 0 }, { name: 'B', mesh: 0 }, { name: 'C', mesh: 0 }];
+    document.scenes[0].nodes = [0, 1, 2];
+    document.meshes = [document.meshes[0]];
+    edit?.(document);
+  } });
+}
+
+test('a variant applies to every node that shares the mapped mesh and restore undoes all of them', async () => {
+  const imported = await importWithVariants(sharedMeshFile());
+  const { applyMaterialVariant, restoreDefaultMaterials } = await loadGltfMaterialVariants();
+  assert.deepEqual(imported.parts.map(part => part.material.name), ['red', 'red', 'red']);
+  applyMaterialVariant(imported, 'day');
+  assert.deepEqual(imported.parts.map(part => part.material.name), ['blue', 'blue', 'blue']);
+  assert.deepEqual(imported.variants.find(variant => variant.name === 'day').materials && Object.keys(imported.variants.find(variant => variant.name === 'day').materials), ['A', 'B', 'C']);
+  restoreDefaultMaterials(imported);
+  assert.deepEqual(imported.parts.map(part => part.material.name), ['red', 'red', 'red']);
+});
+
+test('a shared mesh with two primitives maps each primitive on its own across all its nodes', async () => {
+  const imported = await importWithVariants(sharedMeshFile(document => {
+    const second = { attributes: { POSITION: 0 }, material: 0, extensions: { [EXTENSION]: { mappings: [{ material: 1, variants: [1] }] } } };
+    document.meshes[0].primitives.push(second);
+  }));
+  const { applyMaterialVariant } = await loadGltfMaterialVariants();
+  assert.equal(imported.parts.length, 6);
+  const names = () => imported.parts.map(part => part.material.name).join(',');
+  applyMaterialVariant(imported, 'day');
+  assert.equal(names(), 'blue,red,blue,red,blue,red');
+  applyMaterialVariant(imported, 'night');
+  assert.equal(names(), 'red,blue,red,blue,red,blue');
+});

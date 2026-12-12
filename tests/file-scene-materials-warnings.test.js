@@ -163,12 +163,12 @@ test('resolveFileSceneGltfOptions scales maxTexturePixels proportionally above 3
 
 test('collectFileSceneWarnings, reportFileSceneWarnings, and printSceneWarnings surface loadGltf warnings', () => {
   const warnings = collectFileSceneWarnings(
-    ['Scaled 2 texture image(s) to fit maxTexturePixels: albedo, normal.', 'KHR_materials_variants is accepted but not rendered.'],
-    ['KHR_materials_variants is accepted but not rendered.', 'Skipped 1 primitive(s) in mesh Wire: Crucible draws triangles only.'],
+    ['Scaled 2 texture image(s) to fit maxTexturePixels: albedo, normal.', 'KHR_materials_variants is read on demand: pass the import to readMaterialVariants, then applyMaterialVariant by name.'],
+    ['KHR_materials_variants is read on demand: pass the import to readMaterialVariants, then applyMaterialVariant by name.', 'Skipped 1 primitive(s) in mesh Wire: Crucible draws triangles only.'],
   );
   assert.deepEqual(warnings, [
     'Scaled 2 texture image(s) to fit maxTexturePixels: albedo, normal.',
-    'KHR_materials_variants is accepted but not rendered.',
+    'KHR_materials_variants is read on demand: pass the import to readMaterialVariants, then applyMaterialVariant by name.',
     'Skipped 1 primitive(s) in mesh Wire: Crucible draws triangles only.',
   ]);
 
