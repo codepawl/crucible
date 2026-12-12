@@ -429,8 +429,9 @@ export function normalizeMeshEdits(edits) {
         // Budget checks read count; for fitLength it holds an upper bound and the array runner drops it.
         if (edit.fitLength !== undefined) normalized.count = fitLengthCopyBound(normalized);
         if (normalized.shape !== undefined && normalized.shape !== 'line') {
-          delete normalized.offset;
-          delete normalized.relativeOffset;
+          for (const field of ['offset', 'relativeOffset']) {
+            if (normalized.shape !== 'transform' || edit[field] === undefined) delete normalized[field];
+          }
         }
         break;
       case 'solidify':

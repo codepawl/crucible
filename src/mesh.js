@@ -79,6 +79,10 @@ export function loadWeightTools() {
 export function loadSkinWeightOps() {
   return import('./skin-weight-ops.js');
 }
+/** Loads arrayMeshShaped (the array modifier with circle, curve and transform layouts, offsets and start and end caps) on first use. */
+export function loadArrayShapes() {
+  return import('./mesh-array-shapes.js');
+}
 /** Loads uvIslands, weldUvs, stitchUvs, ripUvs, relaxUvs, minimizeUvStretch and uvStretch (edits of a uv layout) on first use. */
 export function loadUvEdits() {
   return import('./mesh-uv-edit.js');
@@ -150,6 +154,10 @@ export function loadParticleExplode() {
 /** Loads simulateStrands, stepStrands, readStrands and bakeStrands (swinging, colliding hair strands) on first use. */
 export function loadStrandDynamics() {
   return import('./hair-dynamics.js');
+}
+/** Loads solidifyMeshComplex and solveShellOffset (solidify for non-manifold input and sharp corners that keeps the wall thickness even) on first use. */
+export function loadSolidifyComplex() {
+  return import('./mesh-solidify-complex.js');
 }
 /** Loads resampleStrands, coilStrands, braidStrands and shrinkwrapStrands (whole-strand hair groom ops) on first use. */
 export function loadHairGroomOps() {

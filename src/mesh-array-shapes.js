@@ -70,7 +70,7 @@ export function normalizeArrayShape(raw, fail) {
       if (raw[field] !== undefined && owner !== shape) fail(field, raw[field], `used with shape "${owner}"; set shape: "${owner}" or remove ${field}`);
     }
   }
-  if (shape !== 'line') {
+  if (shape !== 'line' && shape !== 'transform') {
     for (const field of ['offset', 'relativeOffset']) {
       if (raw[field] !== undefined) fail(field, raw[field], `left out with shape "${shape}", which places copies by ${{ circle: 'angle', curve: 'curve length', transform: 'its transform' }[shape]}; remove ${field}`);
     }
@@ -91,14 +91,24 @@ export function normalizeArrayShape(raw, fail) {
     if (raw.curve === undefined) fail('curve', raw.curve, `a list of 2 to ${MAX_ARRAY_CURVE_POINTS} points, such as [[0, 0, 0], [2, 0, 0], [2, 0, 2]], because shape "curve" needs a path`);
     normalized.curve = normalizeCurve(raw.curve, fail);
   }
-  if (shape === 'transform') normalized.transform = normalizeTransformStep(raw.transform, fail);
+  if (shape === 'transform') {
+    normalized.transform = normalizeTransformStep(raw.transform, fail);
+    for (const field of ['offset', 'relativeOffset']) {
+      if (raw[field] !== undefined) normalized[field] = vector(raw[field], field, fail);
+    }
+  }
   for (const field of ['startCap', 'endCap']) {
     if (raw[field] === undefined) continue;
-    if (shape === 'circle' || shape === 'curve') fail(field, raw[field], `left out with shape "${shape}", because caps sit one step before the first copy and after the last, and only "line" and "transform" have a step; remove ${field}`);
+    if (shape === 'circle' && Math.abs(normalized.angle) === 360) fail(field, raw[field], `left out with a full turn, because a closed ring has no ends; set angle to less than 360 (such as 270) or remove ${field}`);
+    if (shape === 'curve' && isClosedCurve(normalized.curve)) fail(field, raw[field], `left out with a closed curve (first point equals last), because a closed path has no ends; open the curve or remove ${field}`);
     normalized[field] = normalizeCap(raw[field], field, fail);
   }
   if (raw.randomize !== undefined) normalized.randomize = normalizeRandomize(raw.randomize, fail);
   return normalized;
+}
+
+function isClosedCurve(points) {
+  return Math.hypot(...[0, 1, 2].map(axis => points[0][axis] - points.at(-1)[axis])) < 1e-9;
 }
 
 /** True when the options ask for anything beyond a plain line of `count` copies. */
@@ -207,12 +217,45 @@ export function fittedCount(mesh, options) {
   return count;
 }
 
+function circleStepDegrees(angle, count) {
+  return Math.abs(angle) === 360 ? angle / count : angle / Math.max(count - 1, 1);
+}
+
+// Column-major matrix from a row-major 3x3 turn and a translation.
+function columnMajor(rows, translation) {
+  const matrix = new Array(16).fill(0);
+  for (let row = 0; row < 3; row++) {
+    for (let column = 0; column < 3; column++) matrix[column * 4 + row] = rows[row][column];
+    matrix[12 + row] = translation[row];
+  }
+  matrix[15] = 1;
+  return matrix;
+}
+
+function circleMatrix(options, count, index) {
+  const center = options.center ?? [0, 0, 0];
+  const rows = turnAbout(AXES.indexOf(options.axis ?? 'y'), toRadians(circleStepDegrees(options.angle ?? 360, count) * index));
+  const turnedCenter = apply(rows, center);
+  return columnMajor(rows, [0, 1, 2].map(axis => center[axis] - turnedCenter[axis]));
+}
+
+// A cap at index -1 or count sits one arc step beyond the path end, along the end direction, with the end frame.
+function curveMatrix(options, count, index) {
+  const samples = resampleCurve(options.curve, Math.max(count, 2));
+  const step = curveLength(options.curve) / (samples.length - 1);
+  const clamped = Math.min(Math.max(index, 0), samples.length - 1);
+  const { point, direction } = samples[clamped];
+  const length = Math.hypot(...direction) || 1;
+  const beyond = index - clamped;
+  return columnMajor(turnXOnto(direction), [0, 1, 2].map(axis => point[axis] + direction[axis] / length * step * beyond));
+}
+
 function copyPlacements(mesh, options, count) {
   if (options.shape === 'circle') {
     const axisIndex = AXES.indexOf(options.axis ?? 'y');
     const center = options.center ?? [0, 0, 0];
     const angle = options.angle ?? 360;
-    const stepDegrees = Math.abs(angle) === 360 ? angle / count : angle / Math.max(count - 1, 1);
+    const stepDegrees = circleStepDegrees(angle, count);
     return Array.from({ length: count }, (_, copy) => {
       const matrix = turnAbout(axisIndex, toRadians(stepDegrees * copy));
       return point => {
@@ -232,14 +275,29 @@ function copyPlacements(mesh, options, count) {
     });
   }
   return Array.from({ length: count }, (_, copy) => {
-    const matrix = stepMatrix(mesh, options, copy);
+    const matrix = stepMatrix(mesh, options, copy, count);
     return vertex => applyMatrix(matrix, vertex);
   });
 }
 
-// The matrix of copy `index` for the shapes with a step (line and transform); caps use index -1 and `count`.
-function stepMatrix(mesh, options, index) {
-  if (options.shape === 'transform') return matrixPower(options.transform, index);
+// A transform copy is the transform to the power `index`, then moved by `index` times the constant and relative offset.
+function transformStepMatrix(mesh, options, index) {
+  const power = matrixPower(options.transform, index);
+  if (options.offset === undefined && options.relativeOffset === undefined) return power;
+  const bounds = meshBounds(mesh);
+  const offset = options.offset ?? [0, 0, 0];
+  const relative = options.relativeOffset ?? [0, 0, 0];
+  for (let axis = 0; axis < 3; axis++) {
+    power[12 + axis] += index * (offset[axis] + relative[axis] * (bounds.max[axis] - bounds.min[axis]));
+  }
+  return power;
+}
+
+// The matrix of copy `index` for caps (index -1 and `count`) and for the shapes with a step.
+function stepMatrix(mesh, options, index, count) {
+  if (options.shape === 'circle') return circleMatrix(options, count, index);
+  if (options.shape === 'curve') return curveMatrix(options, count, index);
+  if (options.shape === 'transform') return transformStepMatrix(mesh, options, index);
   const step = lineStep(mesh, options);
   return translationMatrix(step.map(component => component * index));
 }
@@ -279,7 +337,7 @@ export function arrayMeshShaped(mesh, options = {}) {
   }
   const hasCaps = lineOptions.startCap !== undefined || lineOptions.endCap !== undefined;
   const arrayed = builder.build();
-  const built = hasCaps ? addArrayCaps(arrayed, lineOptions, count, index => stepMatrix(mesh, lineOptions, index)) : arrayed;
+  const built = hasCaps ? addArrayCaps(arrayed, lineOptions, count, index => stepMatrix(mesh, lineOptions, index, count)) : arrayed;
   if (!(merge > 0)) return built;
   return removeCoincidentFaces(mergeByDistance(built, merge).mesh).mesh;
 }
