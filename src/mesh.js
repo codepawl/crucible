@@ -159,6 +159,10 @@ export function loadDualQuaternionSkinning() {
 export function loadAttributeSampling() {
   return import('./mesh-attribute-sampling.js');
 }
+/** Loads convertAttributeDomain (move an attribute between domains, face to point by plain mean or by face area) on first use. */
+export function loadAttributeWeights() {
+  return import('./mesh-attribute-weights.js');
+}
 /** Loads the instance set functions (read, re-transform, filter, per-instance attributes, realize) on first use. */
 export function loadInstanceAttributes() {
   return import('./instance-attributes.js');
