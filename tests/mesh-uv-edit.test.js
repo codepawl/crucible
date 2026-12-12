@@ -3,14 +3,18 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createMeshData } from '../src/mesh-data.js';
 import { edgeCornerTable } from '../src/mesh-topology.js';
-import { uvIslands, weldUvs, stitchUvs, ripUvs, relaxUvs, minimizeUvStretch, uvStretch } from '../src/mesh.js';
+import * as meshModule from '../src/mesh.js';
+import { loadUvEdits } from '../src/mesh.js';
+import {
+  uvIslands, weldUvs, stitchUvs, ripUvs, relaxUvs, minimizeUvStretch, uvStretch, MAX_MINIMIZE_WORK,
+} from '../src/mesh-uv-edit.js';
 
 /** Flat grid of quads in the XY plane, one unit apart, with corner uv from `uvOfCorner(vertexX, vertexY, face)`. */
-function gridMesh(columns, rows, uvOfCorner) {
+function gridMesh(columns, rows, uvOfCorner, positionOfVertex = (x, y) => [x, y, 0]) {
   const stride = columns + 1;
   const positions = new Float32Array(stride * (rows + 1) * 3);
   for (let y = 0; y <= rows; y++) {
-    for (let x = 0; x <= columns; x++) positions.set([x, y, 0], (y * stride + x) * 3);
+    for (let x = 0; x <= columns; x++) positions.set(positionOfVertex(x, y), (y * stride + x) * 3);
   }
   const cornerVertices = [];
   const cornerUv = [];
@@ -246,4 +250,129 @@ test('a flat 40 by 40 unwrap relaxes and minimizes within a generous time bound'
   uvStretch(mesh);
   const elapsed = performance.now() - started;
   assert.ok(elapsed < 20000, `took ${elapsed} ms`);
+});
+
+test('loadUvEdits gives the uv edit functions and the entry does not export them statically', async () => {
+  const loaded = await loadUvEdits();
+  assert.equal(loaded.stitchUvs, stitchUvs);
+  assert.equal(loaded.minimizeUvStretch, minimizeUvStretch);
+  assert.equal(meshModule.minimizeUvStretch, undefined, 'a static export would put the code in every mesh entry');
+});
+
+/** Layout with one cluster of interior uv that the surface pulls to within 0.007 of an unguarded flip. */
+function flipPressureMesh() {
+  const surface = new Map([[5, [0.25098100975155824, 0.5429654691368342, 0]], [6, [2.575223745405674, 0.4825301360338926, 0]],
+    [9, [0.6523905716836452, 2.5940404761582614, 0]], [10, [2.4012860864400865, 2.7007404413074254, 0]]]);
+  const layout = new Map([[5, [0.3111651197630301, 0.40119212843881036]], [6, [0.7157553393831504, 0.36990070323234336]],
+    [9, [0.4081133724233885, 0.594197733228463]], [10, [0.6446339058451354, 0.7107621251507369]]]);
+  return gridMesh(3, 3, (x, y) => layout.get(y * 4 + x) ?? [x / 3, y / 3], (x, y) => surface.get(y * 4 + x) ?? [x, y, 0]);
+}
+
+function smallestTriangleArea(mesh) {
+  const uv = mesh.attributes.corner.uv.data;
+  let smallest = Infinity;
+  for (let face = 0; face < mesh.faceCount; face++) {
+    const start = mesh.faceOffsets[face];
+    for (let corner = start + 1; corner < mesh.faceOffsets[face + 1] - 1; corner++) {
+      const area = (uv[corner * 2] - uv[start * 2]) * (uv[(corner + 1) * 2 + 1] - uv[start * 2 + 1])
+        - (uv[(corner + 1) * 2] - uv[start * 2]) * (uv[corner * 2 + 1] - uv[start * 2 + 1]);
+      smallest = Math.min(smallest, area);
+    }
+  }
+  return smallest;
+}
+
+test('minimizeUvStretch never flips a triangle under flip pressure and the energy never rises with more iterations', () => {
+  const mesh = flipPressureMesh();
+  assert.ok(smallestTriangleArea(mesh) > 0.03);
+  let previousEnergy = Infinity;
+  let closest = Infinity;
+  for (let iterations = 1; iterations <= 20; iterations++) {
+    const result = minimizeUvStretch(mesh, { iterations });
+    const smallest = smallestTriangleArea(result.mesh);
+    assert.ok(smallest > 0, `iterations ${iterations}: a triangle has area ${smallest}`);
+    assert.equal(result.flipped.after, 0);
+    assert.ok(result.energy.after <= previousEnergy + 1e-12, `iterations ${iterations}: energy rose to ${result.energy.after} from ${previousEnergy}`);
+    previousEnergy = result.energy.after;
+    closest = Math.min(closest, smallest);
+  }
+  assert.ok(closest < 0.01, `the layout must come close to a flip to test the guard, got ${closest}`);
+});
+
+test('minimizeUvStretch refuses a layout with a zero-area uv triangle and uvStretch reports it as Infinity', () => {
+  const collapsedFace = gridMesh(3, 3, (x, y, face) => (face === 4 ? [0.5, 0.5] : [x / 3, y / 3]));
+  assert.throws(() => minimizeUvStretch(collapsedFace, { iterations: 5 }), /1 face\(s\) have zero uv area \(first: face 4\).*uv_unwrap.*relaxUvs/);
+  assert.throws(() => minimizeUvStretch(gridMesh(2, 2, () => [0, 0])), /4 face\(s\) have zero uv area/);
+  const report = uvStretch(collapsedFace);
+  assert.equal(report.angleStretch[4], Infinity);
+  assert.equal(report.energy, Infinity);
+  assert.ok(Number.isFinite(report.angleStretch[0]));
+  assert.equal(uvStretch(gridMesh(2, 2, () => [0, 0])).energy, Infinity);
+});
+
+test('minimizeUvStretch refuses more work than vertices times iterations allows and says what to pass', () => {
+  const large = connectedGrid(100, 100, 0.01, 0.01);
+  const allowed = Math.floor(MAX_MINIMIZE_WORK / large.vertexCount);
+  assert.equal(large.vertexCount, 10201);
+  assert.throws(() => minimizeUvStretch(large, { iterations: 200 }), new RegExp(`10201 vertices times 200 iterations is 2040200.*limit of ${MAX_MINIMIZE_WORK}.*iterations of ${allowed} or fewer`));
+  const inside = minimizeUvStretch(large, { iterations: allowed });
+  assert.ok(inside.energy.after <= inside.energy.before, 'the largest allowed iteration count runs');
+});
+
+function edgeBetween(mesh, low, high) {
+  return [...Array(mesh.edgeCount).keys()].find(edge => {
+    const ends = [mesh.edgeVertices[edge * 2], mesh.edgeVertices[edge * 2 + 1]].sort((first, second) => first - second);
+    return ends[0] === low && ends[1] === high;
+  });
+}
+
+test('stitchUvs joins every seam of a long strip of islands in one call', () => {
+  const columns = 60;
+  const strip = gridMesh(columns, 1, (x, y, face) => [x + face * 3, y]);
+  const table = edgeCornerTable(strip);
+  const seams = [...Array(strip.edgeCount).keys()].filter(edge => table.edgeOffsets[edge + 1] - table.edgeOffsets[edge] === 2);
+  assert.equal(uvIslands(strip).islands.length, columns);
+  const result = stitchUvs(strip, { edges: seams });
+  assert.equal(result.stitched, columns - 1);
+  assert.deepEqual(result.skipped, []);
+  assert.equal(uvIslands(result.mesh).islands.length, 1);
+});
+
+test('stitchUvs refuses an edge shared by three faces and says how many it borders', () => {
+  const fin = createMeshData({
+    positions: Float32Array.from([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 1]),
+    faceOffsets: Uint32Array.from([0, 3, 6, 9]),
+    cornerVertices: Uint32Array.from([0, 1, 2, 1, 0, 3, 0, 1, 4]),
+    attributes: { corner: { uv: { data: Float32Array.from([0, 0, 1, 0, 0, 1, 5, 0, 6, 0, 5, 1, 9, 0, 10, 0, 9, 1]), size: 2 } } },
+  });
+  const result = stitchUvs(fin, { edges: [edgeBetween(fin, 0, 1)] });
+  assert.equal(result.stitched, 0);
+  assert.match(result.skipped[0].reason, /borders 3 face\(s\); a seam needs exactly 2/);
+});
+
+test('stitchUvs skips a seam whose two sides already belong to one island', () => {
+  const mesh = gridMesh(3, 3, (x, y, face) => (face === 1 && x === 1 && y === 0 ? [x / 3 + 0.3, y / 3] : [x / 3, y / 3]));
+  assert.equal(uvIslands(mesh).islands.length, 1, 'the other faces around vertex 5 keep the two sides joined');
+  const result = stitchUvs(mesh, { edges: [edgeBetween(mesh, 1, 5)] });
+  assert.equal(result.stitched, 0);
+  assert.match(result.skipped[0].reason, /lies inside one island/);
+});
+
+test('stitchUvs carries an island turned 30 degrees and halved back onto its neighbour', () => {
+  const turn = Math.PI / 6;
+  const mesh = gridMesh(3, 1, (x, y, face) => {
+    if (face !== 2) return [x, y];
+    const u = (x - 2) * 0.5;
+    const v = y * 0.5;
+    return [7 + u * Math.cos(turn) - v * Math.sin(turn), 4 + u * Math.sin(turn) + v * Math.cos(turn)];
+  });
+  const result = stitchUvs(mesh, { edges: [edgeBetween(mesh, 2, 6)] });
+  assert.equal(result.stitched, 1);
+  assert.equal(uvIslands(result.mesh).islands.length, 1);
+  [[8, 2, 0], [9, 3, 0], [10, 3, 1], [11, 2, 1]].forEach(([corner, expectedU, expectedV]) => {
+    const [actualU, actualV] = uvAt(result.mesh, corner);
+    assertClose(actualU, expectedU, `corner ${corner} u`);
+    assertClose(actualV, expectedV, `corner ${corner} v`);
+  });
+  assert.deepEqual([...result.mesh.attributes.corner.uv.data.slice(0, 16)], [...mesh.attributes.corner.uv.data.slice(0, 16)], 'the larger island does not move');
 });

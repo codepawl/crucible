@@ -10,6 +10,8 @@ import { cornerCycles, cornerFaces, edgeCornerTable, UnionFind } from './mesh-to
 export const UV_RIP_ATTRIBUTE = 'uv_rip';
 export const MIN_UV_ITERATIONS = 1;
 export const MAX_UV_ITERATIONS = 200;
+// vertices times iterations; about 2 s of work for the minimizer on a laptop (a 100 x 100 grid took 6.7 s at 200).
+export const MAX_MINIMIZE_WORK = 600000;
 const SAME_UV = 1e-6;
 const SNAP_UV = 1e-5;
 const MAX_LINE_SEARCH_HALVINGS = 20;
@@ -185,11 +187,6 @@ export function ripUvs(mesh, options = {}) {
   return { mesh: meshWithCornerData(mesh, new Float32Array(uv), rip), ripped: chosen.size, group };
 }
 
-function faceSet(mesh, faces, set) {
-  for (const face of faces) set.add(face);
-  return set;
-}
-
 /** Maps the moving island onto the fixed one with a rotation, uniform scale and shift that carries the two ends of the edge together. */
 function similarityBetween(moveStart, moveEnd, targetStart, targetEnd) {
   const moveX = moveEnd[0] - moveStart[0];
@@ -223,6 +220,10 @@ export function stitchUvs(mesh, options = {}) {
   const nextRip = new Uint32Array(ripGroups(mesh));
   let stitched = 0;
   const skipped = [];
+  // Islands are computed once and merged as edges are stitched, so many edges do not each rescan every face.
+  const islandFaces = computeIslands(mesh, nextUv, nextRip);
+  const islandOfFace = new Uint32Array(mesh.faceCount);
+  islandFaces.forEach((faces, index) => faces.forEach(face => { islandOfFace[face] = index; }));
   for (const edge of [...new Set(edges)].sort((a, b) => a - b)) {
     const count = table.edgeOffsets[edge + 1] - table.edgeOffsets[edge];
     if (count !== 2) {
@@ -240,10 +241,8 @@ export function stitchUvs(mesh, options = {}) {
       skipped.push({ edge, reason: `edge ${edge} is not a uv seam` });
       continue;
     }
-    const { islands } = { islands: computeIslands(mesh, nextUv, nextRip) };
-    const islandOf = face => islands.find(faces => faces.includes(face));
-    const firstIsland = islandOf(faceOfCorner[firstCorner]);
-    const secondIsland = islandOf(faceOfCorner[secondCorner]);
+    const firstIsland = islandFaces[islandOfFace[faceOfCorner[firstCorner]]];
+    const secondIsland = islandFaces[islandOfFace[faceOfCorner[secondCorner]]];
     if (firstIsland === secondIsland) {
       skipped.push({ edge, reason: `edge ${edge} lies inside one island; rip it first or pick an edge between two islands` });
       continue;
@@ -261,7 +260,9 @@ export function stitchUvs(mesh, options = {}) {
       skipped.push({ edge, reason: `edge ${edge} has zero length in uv on the moving island; unwrap again before stitching` });
       continue;
     }
-    const facesToMove = faceSet(mesh, moveFirst ? firstIsland : secondIsland, new Set());
+    const facesToMove = moveFirst ? firstIsland : secondIsland;
+    const keptIsland = moveFirst ? secondIsland : firstIsland;
+    const keptIndex = islandOfFace[faceOfCorner[moveFirst ? secondCorner : firstCorner]];
     for (const face of facesToMove) {
       for (let corner = mesh.faceOffsets[face]; corner < mesh.faceOffsets[face + 1]; corner++) {
         const [u, v] = transform(pair(corner));
@@ -282,6 +283,11 @@ export function stitchUvs(mesh, options = {}) {
       }
       nextRip[movedCorner] = nextRip[fixedCorner];
     }
+    for (const face of facesToMove) {
+      islandOfFace[face] = keptIndex;
+      keptIsland.push(face);
+    }
+    facesToMove.length = 0;
     stitched++;
   }
   const keepRip = stitched > 0 || mesh.attributes.corner[UV_RIP_ATTRIBUTE];
@@ -486,6 +492,7 @@ function triangleOrientation(triangle, position) {
  * `angleStretch` is the area-weighted mean of sigma1 / sigma2, the ratio of the largest to the smallest
  * stretch of the face's triangles (1 means angles are kept). `flipped` is 1 for a face with a reversed triangle.
  * `energy` is the area-weighted mean symmetric Dirichlet energy over 4 at the matching scale (1 is ideal).
+ * A face with a zero-area uv triangle has `angleStretch` Infinity and makes `energy` Infinity.
  */
 export function uvStretch(mesh) {
   const uv = requireUv('uvStretch', mesh);
@@ -503,7 +510,8 @@ export function uvStretch(mesh) {
     const [largest, smallest] = singularValues(entries);
     faceSurface[triangle.face] += triangle.area;
     faceLayout[triangle.face] += Math.abs(ux * vy - uy * vx) * triangle.area;
-    faceAngle[triangle.face] += (smallest > 0 ? largest / smallest : Infinity) * triangle.area;
+    const collapsed = ux * vy - uy * vx === 0 || !(smallest > 0);
+    faceAngle[triangle.face] += (collapsed ? Infinity : largest / smallest) * triangle.area;
     if (ux * vy - uy * vx < 0) flipped[triangle.face] = 1;
     orientations.push(1);
   }
@@ -594,6 +602,26 @@ function descendPoint(point, indices, triangles, orientations, position, scale) 
   return false;
 }
 
+function requireNoCollapsedFaces(triangles, orientations, position, scale) {
+  const collapsed = new Set();
+  triangles.forEach((triangle, index) => {
+    if (triangleEnergy(jacobian(triangle, position, scale), orientations[index]) === Infinity) collapsed.add(triangle.face);
+  });
+  if (collapsed.size) {
+    throw new RangeError(`minimizeUvStretch: ${collapsed.size} face(s) have zero uv area (first: face ${Math.min(...collapsed)}), so the stretch energy is infinite. Unwrap the mesh first (uv_unwrap) or run relaxUvs to open them up, then minimize.`);
+  }
+}
+
+function requireWorkBound(vertexCount, iterations) {
+  const work = vertexCount * iterations;
+  if (work <= MAX_MINIMIZE_WORK) return;
+  const allowed = Math.floor(MAX_MINIMIZE_WORK / vertexCount);
+  const advice = allowed >= MIN_UV_ITERATIONS
+    ? `pass iterations of ${allowed} or fewer, or run it again on the result`
+    : 'minimize a smaller mesh, since even one iteration is over the limit';
+  throw new RangeError(`minimizeUvStretch: ${vertexCount} vertices times ${iterations} iterations is ${work}, over the limit of ${MAX_MINIMIZE_WORK} (vertices times iterations); ${advice}.`);
+}
+
 /**
  * Bounded stretch reduction. Each iteration moves every free uv point down the gradient of the symmetric Dirichlet
  * energy (Smith and Schaefer, 2015) of its incident triangles with a backtracking step, in point order, so the result is
@@ -606,6 +634,7 @@ export function minimizeUvStretch(mesh, options = {}) {
   const { iterations = 20, pinned } = requireOptions('minimizeUvStretch', options);
   const uv = requireUv('minimizeUvStretch', mesh);
   requireIterations('minimizeUvStretch', iterations);
+  requireWorkBound(mesh.vertexCount, iterations);
   const points = buildUvPoints(mesh, uv, ripGroups(mesh));
   const held = pinnedPoints('minimizeUvStretch', mesh, pinned, points.pointOfCorner);
   const triangles = buildTriangles(mesh, points.pointOfCorner);
@@ -614,6 +643,7 @@ export function minimizeUvStretch(mesh, options = {}) {
   const orientations = triangles.map(triangle => triangleOrientation(triangle, position));
   const incident = incidentTriangles(points.cornersOfPoint.length, triangles);
   const before = totalEnergy(triangles, orientations, position, scale);
+  requireNoCollapsedFaces(triangles, orientations, position, scale);
   const flippedBefore = orientations.filter(orientation => orientation < 0).length;
   const moved = new Set();
   for (let step = 0; step < iterations; step++) {

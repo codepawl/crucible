@@ -33,7 +33,6 @@ export { shortestEdgePaths, edgePathsToSelection, edgePathsToCurves } from './me
 export { loopCut } from './mesh-loopcut.js';
 export { unwrapUv, setSemanticUvAccelerator, UV_UNWRAP_METHODS, UV_PACK_SHAPES, UV_ROTATION_METHODS } from './mesh-uv.js';
 export { projectUv, packUvIslands, warpUv, UV_PROJECTION_MODES } from './mesh-uv-project.js';
-export { uvIslands, weldUvs, stitchUvs, ripUvs, relaxUvs, minimizeUvStretch, uvStretch } from './mesh-uv-edit.js';
 export { SUBDIVIDE_MODES, SUBDIVIDE_BOUNDARY_SMOOTH, SUBDIVIDE_UV_SMOOTH } from './mesh-subdivide.js';
 export { decimateMesh, DECIMATE_MODES, DECIMATE_DELIMITERS } from './mesh-decimate.js';
 export { remeshMesh, REMESH_MODES, MAX_REMESH_RESOLUTION, MAX_REMESH_CELLS } from './mesh-remesh.js';
@@ -79,6 +78,10 @@ export function loadWeightTools() {
 /** Loads limitSkinInfluences and transferSkinWeights (skin weights of render geometry) on first use. */
 export function loadSkinWeightOps() {
   return import('./skin-weight-ops.js');
+}
+/** Loads uvIslands, weldUvs, stitchUvs, ripUvs, relaxUvs, minimizeUvStretch and uvStretch (edits of a uv layout) on first use. */
+export function loadUvEdits() {
+  return import('./mesh-uv-edit.js');
 }
 /** Loads extrudeBone, duplicateBones, subdivideBone, fillBones, symmetrizeBones and renameBoneSides (edits of a recipe armature) on first use. */
 export function loadArmatureEdits() {
