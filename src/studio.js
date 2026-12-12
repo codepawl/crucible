@@ -30,6 +30,7 @@ import { createShortcutSheet } from './studio-shortcut-sheet.js';
 import { SCENE_OBJECT_ICONS, dragSceneObject, handleSceneObjectPointerDown, renderSceneObjectMarks, sceneObjectMarkPosition } from './studio-scene-marks.js';
 import { CAMERA_FLIGHT, createCameraFlight } from './studio-camera-flight.js';
 import { createSvgElement } from './studio-svg.js';
+import { appendHullOutline, appendSelectionBox } from './studio-selection-box.js';
 import { createStudioCatalog, NO_STORE_MESSAGE } from './studio-catalog.js';
 import { createStudioSetup } from './studio-setup.js';
 import { createStudioSettings } from './studio-settings.js';
@@ -799,42 +800,6 @@ function appendGizmoHitAreas(documentReference, gizmoSvg, handles, tool, clearRa
   if (!cleared) {
     gizmoSvg.append(hitDisc(origin, GIZMO_HIT_ORIGIN_RADIUS, centreAxis));
   }
-}
-
-function appendHullOutline(documentReference, gizmoSvg, points, active) {
-  const attributes = {
-    'data-layer': active ? 'active' : 'others',
-    points: points.map(point => `${point[0].toFixed(1)},${point[1].toFixed(1)}`).join(' '),
-  };
-  gizmoSvg.append(createSvgElement(documentReference, 'polygon', { class: 'crucible-studio-selection-outline', ...attributes }));
-}
-
-// The frame stands this far outside the projected bounds, so it never lies on an object's own outline.
-const SELECTION_FRAME_PADDING = 8;
-const SELECTION_FRAME_RADIUS = 6;
-
-/** The screen rectangle { x, y, width, height } around the projected corners of the selection box, padded and clamped to the viewport. */
-export function selectionFrameRect(corners, width, height, padding = SELECTION_FRAME_PADDING) {
-  const left = Math.max(0, Math.min(...corners.map(corner => corner.x)) - padding);
-  const top = Math.max(0, Math.min(...corners.map(corner => corner.y)) - padding);
-  const right = Math.min(width, Math.max(...corners.map(corner => corner.x)) + padding);
-  const bottom = Math.min(height, Math.max(...corners.map(corner => corner.y)) + padding);
-  return { x: left, y: top, width: Math.max(0, right - left), height: Math.max(0, bottom - top) };
-}
-
-/** One dashed rounded frame around everything the handles act on, in screen space. */
-function appendSelectionBox(documentReference, gizmoSvg, controller) {
-  const box = controller.selectionBoundsBox();
-  if (!box) return;
-  const frame = selectionFrameRect(box.corners, controller.viewportWidth, controller.viewportHeight);
-  gizmoSvg.append(createSvgElement(documentReference, 'rect', {
-    class: 'crucible-studio-selection-box',
-    x: frame.x.toFixed(1),
-    y: frame.y.toFixed(1),
-    width: frame.width.toFixed(1),
-    height: frame.height.toFixed(1),
-    rx: String(SELECTION_FRAME_RADIUS),
-  }));
 }
 
 // Over a mask that outlines the whole selection: the active object at its own width, from its shape when it fits the

@@ -2,14 +2,16 @@ import './support/load-agent-scene-modules.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createAgentScene } from '../src/agent-scene.js';
-import { createStudioController, selectionFrameRect } from '../src/studio.js';
+import { createStudioController } from '../src/studio.js';
+import { markLiveGeometry } from '../src/live-geometry.js';
+import { partsWorldBox, selectionBoxEdges } from '../src/studio-selection-box.js';
 import { createPivotSource } from '../src/studio-pivot.js';
 
 function makeRecipe() {
   return {
     format: 'crucible.scene',
     schemaVersion: 1,
-    geometries: [{ id: 'cube', type: 'box', bevel: 0 }],
+    geometries: [{ id: 'cube', type: 'box', bevel: 0 }, { id: 'cone', type: 'cone', radiusTop: 0, radiusBottom: 0.5, segments: 16 }],
     materials: [{ id: 'paint', tag: 'surface', color: [0.8, 0.25, 0.2], roughness: 0.4, metallic: 0 }],
     nodes: [
       { id: 'left', geometry: 'cube', material: 'paint', translation: [-6, 0, 0] },
@@ -20,6 +22,11 @@ function makeRecipe() {
       { id: 'group' },
       { id: 'inside', parent: 'group', geometry: 'cube', material: 'paint', translation: [10, 0, -10] },
       { id: 'inside-two', parent: 'group', geometry: 'cube', material: 'paint', translation: [14, 0, -10] },
+      { id: 'turned-group' },
+      { id: 'turned-cone', parent: 'turned-group', geometry: 'cone', material: 'paint', rotation: [0, 0, 0.3826834, 0.9238795] },
+      { id: 'hidden-group' },
+      { id: 'shown', parent: 'hidden-group', geometry: 'cube', material: 'paint', translation: [0, 0, 20] },
+      { id: 'hidden', parent: 'hidden-group', geometry: 'cube', material: 'paint', translation: [100, 0, 20], visible: false },
     ],
     camera: { eye: [4, 14, 30], target: [4, 0, -2], up: [0, 1, 0], fov: 45, near: 0.1, far: 200 },
     environment: { setup: 'studio', lightDirection: [-2, 5, 3] },
@@ -109,7 +116,8 @@ test('the box shows for two or more objects and for a group with no geometry, an
   near(box.minimum, [-6.5, -0.5, -0.5], 'box minimum');
   near(box.maximum, [8.5, 4.5, 2.5], 'box maximum');
   assert.equal(box.corners.length, 8);
-  const farCorner = controller.projectWorldPoint([8.5, 4.5, 2.5]);
+  // The corners stand 2 percent of the longest edge (15) outside the objects, so no edge lies on a face.
+  const farCorner = controller.projectWorldPoint([8.8, 4.8, 2.8]);
   near([box.corners[7].x, box.corners[7].y], [farCorner.x, farCorner.y], 'far corner on the screen');
   controller.selectNode('group');
   const groupBox = controller.selectionBoundsBox();
@@ -128,31 +136,102 @@ test('the box follows the objects while they are dragged', t => {
   controller.endGizmoDrag();
 });
 
-test('the frame is the projected bounds of three nodes and of a group, padded by 8 px', t => {
+function lookFrom(controller, camera) {
+  const recipe = controller.exportRecipe();
+  recipe.camera = { ...recipe.camera, ...camera };
+  controller.loadRecipe(recipe);
+}
+
+test('the 8 corners make 12 edges, drawn solid where a face turns to the camera and dashed on the far faces', t => {
   const { controller } = mount(t);
-  const expected = (minimum, maximum) => {
-    const points = [0, 1, 2, 3, 4, 5, 6, 7].map(mask => controller.projectWorldPoint([mask & 1 ? maximum[0] : minimum[0], mask & 2 ? maximum[1] : minimum[1], mask & 4 ? maximum[2] : minimum[2]]));
-    return { left: Math.min(...points.map(point => point.x)) - 8, right: Math.max(...points.map(point => point.x)) + 8, top: Math.min(...points.map(point => point.y)) - 8, bottom: Math.max(...points.map(point => point.y)) + 8 };
-  };
-  const check = (box, bounds) => {
-    const frame = selectionFrameRect(box.corners, 1251, 932);
-    assert.ok(Math.abs(frame.x - Math.max(0, bounds.left)) < 1e-6 && Math.abs(frame.y - Math.max(0, bounds.top)) < 1e-6);
-    assert.ok(Math.abs(frame.x + frame.width - Math.min(1251, bounds.right)) < 1e-6 && Math.abs(frame.y + frame.height - Math.min(932, bounds.bottom)) < 1e-6);
-  };
   controller.selectNodes(['left', 'middle', 'right']);
-  check(controller.selectionBoundsBox(), expected([-6.5, -0.5, -0.5], [8.5, 4.5, 2.5]));
-  controller.selectNode('group');
-  check(controller.selectionBoundsBox(), expected([9.5, -0.5, -10.5], [14.5, 0.5, -9.5]));
+  const box = controller.selectionBoundsBox();
+  const edges = selectionBoxEdges(box.corners);
+  assert.equal(edges.length, 12);
+  // The camera stands above and in front: the top and the near faces turn to it, so 7 edges are front and 5 are back.
+  assert.equal(edges.filter(edge => edge.front).length, 7);
+  const between = (first, second) => edges.find(edge => (edge.from === box.corners[first] && edge.to === box.corners[second]) || (edge.from === box.corners[second] && edge.to === box.corners[first]));
+  assert.equal(between(6, 7).front, true, 'top near edge');
+  assert.equal(between(0, 1).front, false, 'bottom far edge');
+  assert.equal(between(0, 4).front, false, 'bottom left edge on the far side');
 });
 
-test('the frame is clamped to the viewport, and skipped when a corner is behind the camera', t => {
-  const frame = selectionFrameRect([{ x: -50, y: 10 }, { x: 2000, y: 2000 }], 1251, 932);
-  assert.deepEqual(frame, { x: 0, y: 2, width: 1251, height: 930 });
+test('the handles stand at the middle of the combined box of three objects of unequal size', t => {
+  const { controller } = mount(t);
+  const recipe = controller.exportRecipe();
+  recipe.nodes.find(node => node.id === 'left').scale = [4, 1, 1];
+  recipe.nodes.find(node => node.id === 'middle').scale = [1, 5, 1];
+  recipe.nodes.find(node => node.id === 'right').scale = [1, 1, 3];
+  controller.loadRecipe(recipe);
+  controller.selectNodes(['left', 'middle', 'right'], { active: 'right' });
+  controller.setTool('translate');
+  const { minimum, maximum } = controller.selectionBoundsBox();
+  near(minimum, [-8, -2.5, -1.5], 'minimum');
+  near(maximum, [8.5, 4.5, 2.5], 'maximum');
+  const middle = controller.projectWorldPoint(minimum.map((value, axis) => (value + maximum[axis]) / 2));
+  assert.ok(pixels(controller.gizmoHandles().origin, middle) < 0.5);
+});
+
+test('looking straight down an axis in an orthographic view, the box is one clean rectangle of 4 edges', t => {
   const { controller } = mount(t);
   controller.selectNodes(['left', 'middle', 'right']);
-  const recipe = controller.exportRecipe();
-  recipe.camera.eye = [1, 2, -3];
-  recipe.camera.target = [1, 2, -10];
-  controller.loadRecipe(recipe);
+  lookFrom(controller, { projection: 'orthographic', orthoScale: 30, eye: [1, 40, 1], target: [1, 0, 1], up: [0, 0, -1] });
+  const box = controller.selectionBoundsBox();
+  assert.ok(box);
+  const edges = selectionBoxEdges(box.corners);
+  assert.equal(edges.length, 4);
+  assert.ok(edges.every(edge => edge.front));
+  assert.ok(edges.every(edge => (Math.abs(edge.from.x - edge.to.x) < 1e-6) !== (Math.abs(edge.from.y - edge.to.y) < 1e-6)), 'each edge is horizontal or vertical');
+  const xs = edges.flatMap(edge => [edge.from.x, edge.to.x]);
+  const ys = edges.flatMap(edge => [edge.from.y, edge.to.y]);
+  controller.setTool('translate');
+  const { origin } = controller.gizmoHandles();
+  assert.ok(Math.abs(origin.x - (Math.min(...xs) + Math.max(...xs)) / 2) < 0.5);
+  assert.ok(Math.abs(origin.y - (Math.min(...ys) + Math.max(...ys)) / 2) < 0.5);
+});
+
+test('a part under a mirrored parent (negative scale, as an imported file can carry) gives the same world box', () => {
+  // The recipe refuses a negative scale, so the matrix is the one an imported mirrored parent leaves: x flipped about x = 30.
+  const mirrored = Float32Array.from([-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 30, 0, 0, 1]);
+  const positions = Float32Array.from([-0.5, -0.5, -0.5, 0.5, 0.5, 0.5, 5.5, 1.5, 0.5]);
+  const parts = [{ name: 'a', matrix: mirrored, geometry: { positions } }];
+  const box = partsWorldBox(parts, () => true);
+  near(box.minimum, [24.5, -0.5, -0.5], 'minimum');
+  near(box.maximum, [30.5, 1.5, 0.5], 'maximum');
+  const flat = [0, 1, 2, 3, 4, 5, 6, 7].map(mask => ({ x: mask & 1 ? 40 : 10, y: mask & 2 ? 10 : 40, z: 0, visible: true }));
+  assert.equal(selectionBoxEdges(flat).length, 4);
+  const corners = [0, 1, 2, 3, 4, 5, 6, 7].map(mask => ({ x: 100 + (mask & 1 ? 40 : 0) + (mask & 4 ? 10 : 0), y: 100 + (mask & 2 ? 40 : 0) - (mask & 4 ? 10 : 0), visible: true }));
+  assert.equal(selectionBoxEdges(corners).length, 12);
+});
+
+test('the box is the tight world bounds of turned geometry, and leaves hidden parts out', t => {
+  const { controller } = mount(t);
+  controller.selectNode('turned-group');
+  const bounds = controller.nodeBounds('turned-cone');
+  const box = controller.selectionBoundsBox();
+  near(box.minimum, bounds.min, 'minimum of the turned cone');
+  near(box.maximum, bounds.max, 'maximum of the turned cone');
+  controller.selectNode('hidden-group');
+  near(controller.selectionBoundsBox().maximum, [0.5, 0.5, 20.5], 'the hidden cube does not stretch it');
+});
+
+test('the box is skipped when a corner is behind the camera', t => {
+  const { controller } = mount(t);
+  controller.selectNodes(['left', 'middle', 'right']);
+  lookFrom(controller, { eye: [1, 2, -3], target: [1, 2, -10] });
   assert.equal(controller.selectionBoundsBox(), null);
+});
+
+test('a box is remembered for ordinary geometry but read again for live geometry such as cloth', () => {
+  const identity = Float32Array.from([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+  const live = { positions: Float32Array.from([0, 0, 0, 1, 1, 1]) };
+  const still = { positions: Float32Array.from([0, 0, 0, 1, 1, 1]) };
+  markLiveGeometry(live);
+  const parts = [{ name: 'cloth', matrix: identity, geometry: live }, { name: 'rock', matrix: identity, geometry: still }];
+  partsWorldBox(parts, () => true);
+  live.positions[3] = 5;
+  still.positions[3] = 5;
+  const box = partsWorldBox(parts, () => true);
+  assert.equal(box.maximum[0], 5, 'the cloth moved the box');
+  assert.equal(partsWorldBox([parts[1]], () => true).maximum[0], 1, 'the still geometry keeps its remembered box');
 });

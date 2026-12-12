@@ -3,7 +3,7 @@
 // `material` or `visible` itself. A stand-in is made once per part and kept, because the renderer knows a part by identity.
 
 import { collectDescendantIds } from './studio-parenting.js';
-import { ownsPart } from './studio-controller.js';
+import { ownsPart } from './studio-selection-box.js';
 import { NO_VIEW_STATE, isUnpickablePart, nodeIsOutsideClipRegion, partsDrawingEdges as edgeParts, partsForViewState, raycastInRegion, viewStateKey } from './studio-local-view-state.js';
 import { partsForTarget } from './part-display-draw.js';
 

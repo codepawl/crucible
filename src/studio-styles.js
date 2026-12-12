@@ -380,13 +380,6 @@ export const STUDIO_CSS = `
   stroke-linejoin: round;
   pointer-events: none;
 }
-.crucible-studio-selection-box {
-  fill: none;
-  stroke: color-mix(in srgb, var(--studio-accent) 80%, transparent);
-  stroke-width: 1.5;
-  stroke-dasharray: 4 4;
-  pointer-events: none;
-}
 .crucible-studio-selection-outline[data-layer="others"] {
   stroke: var(--studio-selection-others);
   stroke-width: 1;

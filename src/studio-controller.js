@@ -51,6 +51,7 @@ import { POSE_PROPERTIES, createPropertyKeyActions, upsertPoseKeys } from './stu
 import { createOrbitPivot } from './studio-orbit-pivot.js';
 import { axisViewCamera, axisViewHolds, axisViewLabel, enterAxisView } from './studio-axis-view.js';
 import { frameFitFor, frameGuideRect } from './studio-frame-guide.js';
+import { ownsPart, partsWorldBox, projectSelectionBox, visibleCentreOf } from './studio-selection-box.js';
 const AXIS_NAMES = Object.freeze(['x', 'y', 'z']);
 // The furthest a typed move may go in metres: the coordinate limit the recipe keeps for positions.
 const MAX_TYPED_TRAVEL = 1e6;
@@ -219,59 +220,6 @@ export function sunAnglesToDirection(azimuthDegrees, elevationDegrees) {
 
 function descendantIdsOf(nodes, rootId) {
   return descendantIdsOfMany(nodes, [rootId]);
-}
-
-// A placed catalog scan draws as parts named `<node id>/<index>`, one per mesh of the file; they belong to that node.
-const SCAN_PART_SUFFIX = /\/\d+$/;
-
-// Grown vegetation and placed assets name their parts "<node>/0/bark" and carry the node id in `group`.
-export function ownsPart(nodeIds, part) {
-  return nodeIds.has(part.name) || nodeIds.has(part.name.replace(SCAN_PART_SUFFIX, '')) || nodeIds.has(part.group);
-}
-
-const LOCAL_BOX_BY_GEOMETRY = new WeakMap();
-
-function localBoxOf(geometry) {
-  const known = LOCAL_BOX_BY_GEOMETRY.get(geometry);
-  if (known) return known;
-  const minimum = [Infinity, Infinity, Infinity];
-  const maximum = [-Infinity, -Infinity, -Infinity];
-  const { positions } = geometry;
-  for (let offset = 0; offset < positions.length; offset += 3) {
-    for (let axis = 0; axis < 3; axis += 1) {
-      minimum[axis] = Math.min(minimum[axis], positions[offset + axis]);
-      maximum[axis] = Math.max(maximum[axis], positions[offset + axis]);
-    }
-  }
-  const box = { minimum, maximum };
-  LOCAL_BOX_BY_GEOMETRY.set(geometry, box);
-  return box;
-}
-
-// The world-space box around the parts of `memberIds` as { minimum, maximum }, or null when none of them draws anything.
-// Each geometry's box is read once, so asking every frame costs eight corners per part.
-function visibleBoxOf(parts, memberIds) {
-  const minimum = [Infinity, Infinity, Infinity];
-  const maximum = [-Infinity, -Infinity, -Infinity];
-  const corner = vec3.create();
-  for (const part of parts) {
-    if (!ownsPart(memberIds, part) || !part.matrix || !part.geometry?.positions?.length) continue;
-    const box = localBoxOf(part.geometry);
-    for (let mask = 0; mask < 8; mask += 1) {
-      vec3.set(corner, mask & 1 ? box.maximum[0] : box.minimum[0], mask & 2 ? box.maximum[1] : box.minimum[1], mask & 4 ? box.maximum[2] : box.minimum[2]);
-      vec3.transformMat4(corner, corner, part.matrix);
-      for (let axis = 0; axis < 3; axis += 1) {
-        minimum[axis] = Math.min(minimum[axis], corner[axis]);
-        maximum[axis] = Math.max(maximum[axis], corner[axis]);
-      }
-    }
-  }
-  return minimum[0] === Infinity ? null : { minimum, maximum };
-}
-
-function visibleCentreOf(parts, memberIds) {
-  const box = visibleBoxOf(parts, memberIds);
-  return box ? box.minimum.map((value, axis) => (value + box.maximum[axis]) / 2) : null;
 }
 
 function partClearanceAlongNormal(parts, excludedIds, worldNormal, nodes, worldMatrices) {
@@ -1291,22 +1239,15 @@ export function createStudioController({
   }
 
   // The box the handles act on, for two or more selected objects or one group that draws nothing itself: its eight corners
-  // on the screen in the order of the bit mask (x, then y, then z), or null when there is no such selection or a corner is behind the camera.
+  // on the screen (grown a little, bit mask order x, y, z), or null when there is no such selection or a corner is behind the camera.
   function selectionBoundsBox() {
     if (selectedNodeIds.length === 0) return null;
     const recipeNodes = currentScene.exportRecipe().nodes;
     const roots = selectionRootsIn(recipeNodes);
-    // One selected object that draws something itself already shows its outline; a group that draws nothing gets the box.
     if (roots.length < 2 && currentScene.parts.some(part => ownsPart(new Set(roots), part))) return null;
-    const box = visibleBoxOf(currentScene.parts, descendantIdsOfMany(recipeNodes, roots));
-    if (!box) return null;
-    const corners = [];
-    for (let mask = 0; mask < 8; mask += 1) {
-      const corner = projectWorldPoint([mask & 1 ? box.maximum[0] : box.minimum[0], mask & 2 ? box.maximum[1] : box.minimum[1], mask & 4 ? box.maximum[2] : box.minimum[2]]);
-      if (!corner.visible) return null;
-      corners.push(corner);
-    }
-    return { minimum: box.minimum, maximum: box.maximum, corners };
+    const members = descendantIdsOfMany(recipeNodes, roots);
+    const box = partsWorldBox(currentScene.parts, part => ownsPart(members, part));
+    return box ? projectSelectionBox(box, projectWorldPoint) : null;
   }
 
   function selectionOutline() { return selectedNodeId ? nodeOutline(selectedNodeId) : null; }
@@ -1320,22 +1261,8 @@ export function createStudioController({
   function nodeBounds(nodeId) {
     if (typeof nodeId !== 'string' || nodeId === '') throw new TypeError('nodeBounds requires a node id string.');
     const memberIds = descendantIdsOf(currentScene.exportRecipe().nodes, nodeId);
-    const minimum = [Infinity, Infinity, Infinity];
-    const maximum = [-Infinity, -Infinity, -Infinity];
-    const point = vec3.create();
-    for (const part of currentScene.parts) {
-      if (!ownsPart(memberIds, part) || !part.matrix || !part.geometry?.positions) continue;
-      const positions = part.geometry.positions;
-      for (let offset = 0; offset < positions.length; offset += 3) {
-        vec3.set(point, positions[offset], positions[offset + 1], positions[offset + 2]);
-        vec3.transformMat4(point, point, part.matrix);
-        for (let axis = 0; axis < 3; axis += 1) {
-          minimum[axis] = Math.min(minimum[axis], point[axis]);
-          maximum[axis] = Math.max(maximum[axis], point[axis]);
-        }
-      }
-    }
-    return minimum[0] === Infinity ? null : { min: minimum, max: maximum, size: maximum.map((value, axis) => value - minimum[axis]) };
+    const box = partsWorldBox(currentScene.parts, part => ownsPart(memberIds, part), { visibleOnly: false, sampleLimit: Infinity });
+    return box && { min: box.minimum, max: box.maximum, size: box.maximum.map((value, axis) => value - box.minimum[axis]) };
   }
   function nodeOutline(nodeId) {
     if (typeof nodeId !== 'string' || nodeId === '') throw new TypeError('nodeOutline requires a node id string.');

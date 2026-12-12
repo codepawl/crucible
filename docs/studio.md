@@ -421,7 +421,7 @@ Scale keeps to the object's own axes in both.
 | **Average of origins** | The mean of the parts' origins |
 | **Each part's origin** | Every part turns in place |
 
-With two or more objects selected, or one group that draws nothing itself, one dashed rounded frame in the selection colour surrounds everything the handles act on, 8 px outside the objects. It follows them during a drag and is left out while a part of the box is behind the camera. One drag is one undo step. In edit mode the pivot is the selection centre of the vertices, edges or faces.
+With two or more objects selected, or one group that draws nothing itself, a 3D box in the selection colour surrounds everything the handles act on, and the handles stand at the middle of that box on all three axes. The box is the 12 edges of the combined bounds in world axes, a little outside the objects. Edges that face the camera are solid; the edges of the three faces turned away are thinner, fainter and dashed, so depth reads at a glance. Looking straight down an axis in an orthographic view the box is one plain rectangle. It follows the objects during a drag and is left out while a corner is behind the camera. One drag is one undo step. In edit mode the pivot is the selection centre of the vertices, edges or faces.
 
 ### Snapping
 
