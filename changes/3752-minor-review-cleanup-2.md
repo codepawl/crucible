@@ -1,0 +1,1 @@
+- The UV overlap check reports a face that folds over itself, refuses a short uv array and a crowded grid cell with what to pass, and the area attribute move keeps stored names and its element limit (#3752)

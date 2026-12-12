@@ -209,6 +209,58 @@ test('maxTriangles and maxPairs stop a check that would be too large and say wha
   assert.equal(findUvOverlaps(mesh, { maxPairs: 100 }).counts.overlappingPairs, 3);
 });
 
+test('a face whose own uv folds over itself is reported as a pair of that face with itself', () => {
+  const square = [[0, 0], [1, 0], [1, 1], [0, 1]];
+  const bowtie = [[0, 0], [1, 1], [1, 0], [0, 1]];
+  const folded = layoutMesh([square]);
+  folded.attributes.corner.uv.data.set(bowtie.flat());
+  const result = findUvOverlaps(folded);
+  assert.deepEqual(result.pairs.map(pair => [pair.faceA, pair.faceB]), [[0, 0]]);
+  assert.equal(result.counts.overlappingPairs, 1);
+  assert.equal(result.counts.overlappingFaces, 1);
+  assert.equal(result.ok, false);
+  const flat = findUvOverlaps(layoutMesh([square]));
+  assert.deepEqual(flat.pairs, [], 'a face that lies flat in uv is not paired with itself');
+  assert.equal(flat.ok, true);
+});
+
+test('a simple concave quad is never paired with itself, whichever diagonal the triangulation takes', () => {
+  const reproduction = findUvOverlaps(layoutMesh([[[0, 0], [0.5, 0.4], [1, 0], [0.5, 2]]]));
+  assert.deepEqual(reproduction.pairs, []);
+  let state = 12345;
+  const random = () => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return state / 4294967296;
+  };
+  for (let round = 0; round < 100; round++) {
+    const base = [[random() * 0.2, random() * 0.2], [0.6 + random() * 0.4, random() * 0.3], [random() * 0.5 + 0.25, 0.7 + random() * 0.3]];
+    const reflex = [(base[0][0] + base[1][0] + base[2][0]) / 3, (base[0][1] + base[1][1] + base[2][1]) / 3];
+    const result = findUvOverlaps(layoutMesh([[base[0], reflex, base[1], base[2]]]));
+    assert.deepEqual(result.pairs, [], `round ${round}`);
+  }
+});
+
+test('a uv array shorter than the corners need is refused with what to pass', () => {
+  const mesh = layoutMesh([rectangle(0, 0, 0.5, 0.5), rectangle(0.5, 0, 1, 0.5)]);
+  const short = { ...mesh, attributes: { ...mesh.attributes, corner: { uv: { size: 2, data: mesh.attributes.corner.uv.data.slice(0, 10) } } } };
+  assert.throws(() => findUvOverlaps(short), /corner uv holds 10 numbers but the mesh has 8 corners and needs 16, two per corner; pass a uv attribute with one u and one v for every corner/);
+});
+
+test('many small triangles packed into one cell of a large layout are refused before the pair scan', () => {
+  const faces = [];
+  const side = 1e-6;
+  for (let row = 0; row < 200; row++) {
+    for (let column = 0; column < 200; column++) {
+      const u = column * 2e-5;
+      const v = row * 2e-5;
+      faces.push([[u, v], [u + side, v], [u, v + side]]);
+    }
+  }
+  faces.push([[0.999, 0.999], [0.999 + side, 0.999], [0.999, 0.999 + side]]);
+  const crowded = layoutMesh(faces);
+  assert.throws(() => findUvOverlaps(crowded, { tolerance: 1e-9 }), /triangle pairs share a grid cell.*spread the islands.*pass a larger maxPairs/);
+});
+
 test('the check leaves the mesh untouched', () => {
   const mesh = layoutMesh([rectangle(0, 0, 0.5, 0.5), rectangle(0.25, 0, 0.75, 0.5)]);
   const before = Array.from(mesh.attributes.corner.uv.data);
