@@ -3,6 +3,13 @@ import test from 'node:test';
 import { parseGltf } from '../src/gltf.js';
 import { loadGltfMaterialVariants } from '../src/mesh.js';
 
+async function importWithVariants(source, options) {
+  const imported = await parseGltf(source, options);
+  const { readMaterialVariants } = await loadGltfMaterialVariants();
+  await readMaterialVariants(imported, source, options);
+  return imported;
+}
+
 const POSITIONS = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]);
 const EXTENSION = 'KHR_materials_variants';
 
@@ -52,7 +59,7 @@ function variantFile({ withExtension = true, edit = () => {} } = {}) {
 const partNamed = (imported, name) => imported.parts.find(part => part.name === name);
 
 test('the importer lists the variant names and the material each variant maps per part, in the shape exportGlb takes', async () => {
-  const imported = await parseGltf(variantFile());
+  const imported = await importWithVariants(variantFile());
   assert.deepEqual(imported.variants.map(variant => variant.name), ['day', 'night']);
   const [day, night] = imported.variants;
   assert.deepEqual(Object.keys(day.materials), ['Mapped']);
@@ -62,12 +69,11 @@ test('the importer lists the variant names and the material each variant maps pe
   assert.deepEqual(Object.keys(night.materials), ['Mapped']);
   assert.deepEqual(night.materials.Mapped.color, [1, 0, 0]);
   assert.equal(night.materials.Mapped.metallic, 0);
-  assert.equal(imported.warnings.some(warning => warning.includes(EXTENSION)), false);
 });
 
 test('applyMaterialVariant swaps the mapped part and leaves the unmapped part on its default; restore undoes it', async () => {
   const { applyMaterialVariant, restoreDefaultMaterials } = await loadGltfMaterialVariants();
-  const imported = await parseGltf(variantFile());
+  const imported = await importWithVariants(variantFile());
   const defaultMapped = partNamed(imported, 'Mapped').material;
   const defaultLoose = partNamed(imported, 'Loose').material;
   assert.deepEqual(defaultMapped.color, [1, 0, 0]);
@@ -84,7 +90,7 @@ test('applyMaterialVariant swaps the mapped part and leaves the unmapped part on
 });
 
 test('a variant-only material is converted for the variant and the default stays', async () => {
-  const imported = await parseGltf(variantFile({ edit: document => {
+  const imported = await importWithVariants(variantFile({ edit: document => {
     document.materials.push({ name: 'green', pbrMetallicRoughness: { baseColorFactor: [0, 1, 0, 1] } });
     document.meshes[0].primitives[0].extensions[EXTENSION].mappings = [{ material: 2, variants: [0, 1] }];
   } }));
@@ -93,9 +99,12 @@ test('a variant-only material is converted for the variant and the default stays
   assert.deepEqual(partNamed(imported, 'Mapped').material.color, [1, 0, 0]);
 });
 
-test('a file without the extension has no variants key and applying one is refused', async () => {
-  const { applyMaterialVariant } = await loadGltfMaterialVariants();
-  const imported = await parseGltf(variantFile({ withExtension: false }));
+test('the static import has no variants key, and a file without the extension lists none and refuses applying one', async () => {
+  const { applyMaterialVariant, readMaterialVariants } = await loadGltfMaterialVariants();
+  assert.equal('variants' in await parseGltf(variantFile()), false);
+  const source = variantFile({ withExtension: false });
+  const imported = await parseGltf(source);
+  assert.deepEqual(await readMaterialVariants(imported, source), []);
   assert.equal('variants' in imported, false);
   assert.deepEqual(imported.parts.map(part => part.material.color), [[1, 0, 0], [1, 0, 0]]);
   assert.throws(() => applyMaterialVariant(imported, 'day'), /no material variants/);
@@ -111,14 +120,16 @@ test('a bad extension block is refused with the mesh, primitive and index', asyn
     [document => { document.extensions[EXTENSION].variants = 'day'; }, /variants must be an array/],
   ];
   for (const [edit, message] of refusals) {
-    await assert.rejects(parseGltf(variantFile({ edit })), { message });
+    await assert.rejects(importWithVariants(variantFile({ edit })), { message });
   }
 });
 
-test('loadGltf returns the same variants, and applying one by name works on that result', async () => {
+test('readMaterialVariants takes the Blob given to loadGltf, and applying one by name works on that result', async () => {
   const { loadGltf } = await import('../src/gltf.js');
-  const { applyMaterialVariant } = await loadGltfMaterialVariants();
-  const imported = await loadGltf(new Blob([variantFile()]));
+  const { applyMaterialVariant, readMaterialVariants } = await loadGltfMaterialVariants();
+  const blob = new Blob([variantFile()]);
+  const imported = await loadGltf(blob);
+  await readMaterialVariants(imported, blob);
   assert.deepEqual(imported.variants.map(variant => variant.name), ['day', 'night']);
   applyMaterialVariant(imported, 'day');
   assert.deepEqual(partNamed(imported, 'Mapped').material.color, [0, 0, 1]);

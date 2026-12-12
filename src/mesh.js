@@ -83,7 +83,7 @@ export function loadSkinWeightOps() {
 export function loadUvEdits() {
   return import('./mesh-uv-edit.js');
 }
-/** Loads applyMaterialVariant and restoreDefaultMaterials (swap the materials of an imported glTF by KHR_materials_variants name) on first use. */
+/** Loads readMaterialVariants, applyMaterialVariant and restoreDefaultMaterials (list and swap the materials of an imported glTF by KHR_materials_variants name) on first use. */
 export function loadGltfMaterialVariants() {
   return import('./gltf-material-variants.js');
 }

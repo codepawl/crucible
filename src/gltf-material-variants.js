@@ -1,9 +1,11 @@
 // KHR_materials_variants on import: the file keeps each primitive's own material and names looks that swap a material per primitive.
 // The listed variants have the shape exportGlb takes in options.variants, so an import followed by an export round-trips.
+// Nothing here is in the static import path: parseGltf ignores the extension and readMaterialVariants reads it on demand.
 export const MATERIAL_VARIANTS_EXTENSION = 'KHR_materials_variants';
 export const MAX_IMPORTED_MATERIAL_VARIANTS = 256;
 
-const stateByVariantList = new WeakMap();
+const MARKER = 'variant-marker:';
+const stateByImported = new WeakMap();
 
 function meshLabel(document, meshIndex) {
   const name = document.meshes[meshIndex]?.name;
@@ -52,67 +54,134 @@ function readPrimitiveMappings(document, meshIndex, primitiveIndex, variantCount
 function readMaterialVariantPlan(document) {
   const names = readVariantNames(document);
   const byPrimitive = new Map();
-  const materialIndexes = new Set();
   (document.meshes ?? []).forEach((mesh, meshIndex) => {
     (mesh.primitives ?? []).forEach((primitive, primitiveIndex) => {
       const materialByVariant = readPrimitiveMappings(document, meshIndex, primitiveIndex, names.length);
-      if (!materialByVariant) return;
-      byPrimitive.set(`${meshIndex}:${primitiveIndex}`, materialByVariant);
-      for (const material of materialByVariant.values()) materialIndexes.add(material);
+      if (materialByVariant) byPrimitive.set(`${meshIndex}:${primitiveIndex}`, materialByVariant);
     });
   });
-  return { names, byPrimitive, materialIndexes: [...materialIndexes].sort((a, b) => a - b) };
+  return { names, byPrimitive };
+}
+
+function distinctMaterials(materialByVariant) {
+  return [...new Set(materialByVariant.values())];
+}
+
+async function readSourceBytes(source) {
+  if (typeof source?.arrayBuffer === 'function') return source.arrayBuffer();
+  if (source instanceof ArrayBuffer || typeof source === 'string') return source;
+  throw new TypeError('readMaterialVariants expects the ArrayBuffer or glTF JSON string given to parseGltf, or a File or Blob. Pass the same source.');
+}
+
+function isGlb(bytes) {
+  return bytes.byteLength >= 20 && new DataView(bytes).getUint32(0, true) === 0x46546c67;
+}
+
+function documentOf(bytes) {
+  if (typeof bytes === 'string') return JSON.parse(bytes);
+  if (!isGlb(bytes)) return JSON.parse(new TextDecoder().decode(bytes));
+  return JSON.parse(new TextDecoder().decode(new Uint8Array(bytes, 20, new DataView(bytes).getUint32(12, true))));
+}
+
+// Writes the edited document back in the container the source came in and keeps every other chunk byte for byte.
+function sourceWith(bytes, document) {
+  const text = JSON.stringify(document);
+  if (typeof bytes === 'string') return text;
+  const json = new TextEncoder().encode(text);
+  if (!isGlb(bytes)) return json.buffer;
+  const view = new DataView(bytes);
+  const rest = new Uint8Array(bytes, 20 + view.getUint32(12, true));
+  const jsonLength = Math.ceil(json.length / 4) * 4;
+  const glb = new Uint8Array(20 + jsonLength + rest.length);
+  const header = new DataView(glb.buffer);
+  glb.set(new Uint8Array(bytes, 0, 20));
+  header.setUint32(8, glb.length, true);
+  header.setUint32(12, jsonLength, true);
+  glb.fill(32, 20, 20 + jsonLength);
+  glb.set(json, 20);
+  glb.set(rest, 20 + jsonLength);
+  return glb.buffer;
+}
+
+// Layer n gives every mapped primitive its n-th distinct variant material under a marker name, so one import per layer decodes the variant materials with their textures.
+function layerDocument(document, plan, layer) {
+  const copy = structuredClone(document);
+  const markerIndexes = new Map();
+  for (const [key, materialByVariant] of plan.byPrimitive) {
+    const choices = distinctMaterials(materialByVariant);
+    const material = choices[Math.min(layer, choices.length - 1)];
+    const [meshIndex, primitiveIndex] = key.split(':').map(Number);
+    const markerKey = `${key}:${material}`;
+    if (!markerIndexes.has(markerKey)) {
+      markerIndexes.set(markerKey, copy.materials.length);
+      copy.materials.push({ ...document.materials[material], name: `${MARKER}${markerKey}` });
+    }
+    copy.meshes[meshIndex].primitives[primitiveIndex].material = markerIndexes.get(markerKey);
+  }
+  return copy;
+}
+
+function markedPrimitiveKey(part) {
+  const name = part.material.name;
+  if (typeof name !== 'string' || !name.startsWith(MARKER)) return null;
+  return name.slice(MARKER.length).split(':').slice(0, 2).join(':');
+}
+
+function withOriginalName(record, definition) {
+  if (typeof definition.name === 'string' && definition.name) record.name = definition.name.slice(0, 256);
+  else delete record.name;
+  return record;
 }
 
 /**
- * Checks the extension block and every primitive's mappings, so a bad file is refused before geometry is decoded.
- * `load` asks the decoder for the materials only a variant uses; `list` then builds `[{ name, materials: { <part name>: <material record> } }]` for the parts a variant maps, and remembers each
- * part's default material. `convert(decodedMaterial)` returns the material record the importer gives a part.
+ * Lists the material variants of a file that parseGltf or loadGltf imported, as `[{ name, materials: { <part name>: <material record> } }]` (the shape exportGlb takes in
+ * options.variants), and attaches the list to `imported` as `variants` so applyMaterialVariant can use it. Pass the source and options you gave the importer: the ArrayBuffer or glTF JSON string,
+ * or the File or Blob given to loadGltf, with the same `resources`. A file without the extension gives an empty list. A bad extension block is refused with the mesh, primitive and index.
+ * A material that only a variant uses is decoded with its textures. Glass thickness is not derived for it.
  */
-export function read(document) {
+export async function readMaterialVariants(imported, source, options = {}) {
+  const bytes = await readSourceBytes(source);
+  const document = documentOf(bytes);
+  if (!document.extensions?.[MATERIAL_VARIANTS_EXTENSION]) return [];
   const plan = readMaterialVariantPlan(document);
-  const variantMaterials = new Map();
-  const load = (loadMaterial, pending) => {
-    for (const index of plan.materialIndexes) pending.push(loadMaterial(index).then(material => variantMaterials.set(index, material)));
-  };
-  const list = (bindings, parts, convertMaterial, limits, maps, definitions) => {
-    const convert = decoded => convertMaterial(decoded, limits, maps, definitions[decoded.materialIndex]);
-    return listVariants(plan, variantMaterials, bindings, parts, convert);
-  };
-  return { load, list };
-}
-
-function listVariants(plan, variantMaterials, bindings, parts, convert) {
-  const records = new Map();
-  const recordOf = index => {
-    if (!records.has(index)) records.set(index, convert(variantMaterials.get(index)));
-    return records.get(index);
-  };
+  const { parseGltf } = await import('./gltf.js');
+  const { sharedTextures, strict, ...importOptions } = options;
+  const layerCount = Math.max(1, ...[...plan.byPrimitive.values()].map(materialByVariant => distinctMaterials(materialByVariant).length));
+  const layers = [];
+  for (let layer = 0; layer < layerCount; layer++) {
+    const layerImport = await parseGltf(sourceWith(bytes, layerDocument(document, plan, layer)), importOptions);
+    if (layerImport.parts.length !== imported.parts.length) throw new RangeError(`readMaterialVariants: the source imports ${layerImport.parts.length} part(s) but the result has ${imported.parts.length}. Pass the source and options you gave the importer.`);
+    layers.push(layerImport);
+  }
   const choices = plan.names.map(() => []);
-  bindings.forEach((binding, partIndex) => {
-    const { meshes, primitives } = binding.node.association;
-    const materialByVariant = plan.byPrimitive.get(`${meshes}:${primitives}`);
-    if (!materialByVariant) return;
-    for (const [variantIndex, materialIndex] of materialByVariant) choices[variantIndex].push([partIndex, recordOf(materialIndex)]);
+  imported.parts.forEach((part, partIndex) => {
+    const key = markedPrimitiveKey(layers[0].parts[partIndex]);
+    if (!key) return;
+    const materialByVariant = plan.byPrimitive.get(key);
+    for (const [variantIndex, materialIndex] of materialByVariant) {
+      const layer = distinctMaterials(materialByVariant).indexOf(materialIndex);
+      choices[variantIndex].push([partIndex, withOriginalName(layers[layer].parts[partIndex].material, document.materials[materialIndex])]);
+    }
   });
   const variants = plan.names.map((name, variantIndex) => ({
     name,
-    materials: Object.fromEntries(choices[variantIndex].map(([partIndex, material]) => [parts[partIndex].name, material])),
+    materials: Object.fromEntries(choices[variantIndex].map(([partIndex, material]) => [imported.parts[partIndex].name, material])),
   }));
-  stateByVariantList.set(variants, { parts, defaults: parts.map(part => part.material), choices: new Map(plan.names.map((name, index) => [name, choices[index]])) });
+  stateByImported.set(imported, { defaults: imported.parts.map(part => part.material), choices: new Map(plan.names.map((name, index) => [name, choices[index]])) });
+  imported.variants = variants;
   return variants;
 }
 
 function stateOf(imported) {
-  const state = stateByVariantList.get(imported?.variants);
-  if (!state) throw new TypeError('This import has no material variants. Pass the result of parseGltf or loadGltf for a file that uses KHR_materials_variants.');
+  const state = stateByImported.get(imported);
+  if (!state) throw new TypeError('This import has no material variants. Call readMaterialVariants(imported, source) on the result of parseGltf or loadGltf first, for a file that uses KHR_materials_variants.');
   return state;
 }
 
 /** Puts every part back on the material its primitive has in the file. */
 export function restoreDefaultMaterials(imported) {
   const state = stateOf(imported);
-  state.parts.forEach((part, index) => { part.material = state.defaults[index]; });
+  imported.parts.forEach((part, index) => { part.material = state.defaults[index]; });
   return imported.parts;
 }
 
@@ -121,6 +190,6 @@ export function applyMaterialVariant(imported, name) {
   const state = stateOf(imported);
   if (!state.choices.has(name)) throw new RangeError(`Material variant "${name}" is not in the file. Pass one of ${[...state.choices.keys()].map(known => `"${known}"`).join(', ')}.`);
   restoreDefaultMaterials(imported);
-  for (const [partIndex, material] of state.choices.get(name)) state.parts[partIndex].material = material;
+  for (const [partIndex, material] of state.choices.get(name)) imported.parts[partIndex].material = material;
   return imported.parts;
 }

@@ -36,7 +36,8 @@ export const GLTF_CAPABILITIES = Object.freeze({
   formats: ['glb', 'gltf'],
   limits: DEFAULT_LIMITS,
   supported: ['triangle meshes', 'world transforms', 'rigid node animations', 'four-influence skeletal skinning', 'joint node animations', 'relative POSITION/NORMAL morph targets', 'morph weight animations', 'PNG/JPEG/WebP base color textures', 'normal/occlusion/emissive/metallic-roughness textures', 'TEXCOORD_0', 'TANGENT for a normal map, with MikkTSpace-style tangents generated at load when a normal-mapped primitive has none', 'TEXCOORD_1 for every texture, the base color and layer maps included', 'clearcoat, clearcoat roughness, clearcoat normal, anisotropy, sheen color and sheen roughness textures', 'linear RGB vertex colors, with the alpha of RGBA colors multiplying the opacity of blend and mask materials in the rasterizer','metallic roughness factors', 'emissive factors', 'alpha mask and blend modes', 'double-sided materials', 'KHR_mesh_quantization', 'KHR_materials_emissive_strength', 'KHR_materials_clearcoat, transmission, volume, ior, dispersion, specular, sheen, anisotropy and iridescence factors', 'KHR_texture_transform baked into UVs, with a normal map that differs by scale and offset applied in the shader', 'EXT_mesh_gpu_instancing expanded into parts', 'KHR_draco_mesh_compression with options.decoders.draco', 'EXT_meshopt_compression', 'KHR_texture_basisu with options.decoders.ktx2', 'EXT_texture_webp, with the PNG or JPEG fallback source when the browser cannot decode WebP', 'KHR_materials_unlit as the unlit material tag, with a base color map only', 'KHR_lights_punctual point and spot lights (up to eight each) and the first directional light, returned in lights as environment options'],
-  ignoredExtensions: ['KHR_materials_diffuse_roughness', 'EXT_materials_bump', 'EXT_texture_avif'],
+  // The primitive's own material is drawn; readMaterialVariants (loadGltfMaterialVariants) lists the other variants.
+  ignoredExtensions: ['KHR_materials_variants', 'KHR_materials_diffuse_roughness', 'EXT_materials_bump', 'EXT_texture_avif'],
   optionalExtensions: 'Any other optional extension is ignored and named in warnings. One listed in extensionsRequired that Crucible does not read is refused.',
   skippedPrimitives: ['POINTS', 'LINES', 'LINE_LOOP', 'LINE_STRIP'],
   unsupported: ['more than four skin influences', 'singular weighted skin transforms', 'reflected skin transforms', 'TANGENT morph targets', 'drawing vertex alpha (it is ignored with a warning)','different texture transforms on one material, except a normal map that differs by scale and offset', 'skinned or morphed GPU instancing', 'transmission, iridescence and specular textures (their factors are used)', 'texture transforms on TEXCOORD_1'],
@@ -77,7 +78,7 @@ const GLTF_ALPHA_MODES = { OPAQUE: 'opaque', MASK: 'mask', BLEND: 'blend' };
 // KHR_xmp_json_ld and its earlier name KHR_xmp only carry metadata (authors, licences) and change nothing drawn: the
 // Khronos sample assets list them, and a file must not be refused for them.
 const METADATA_EXTENSIONS = ['KHR_xmp_json_ld', 'KHR_xmp'];
-const ALLOWED_EXTENSIONS = new Set(['KHR_mesh_quantization', 'KHR_materials_emissive_strength', 'KHR_texture_transform', 'EXT_mesh_gpu_instancing', 'EXT_meshopt_compression', 'EXT_texture_webp', 'KHR_materials_unlit', 'KHR_lights_punctual', 'KHR_materials_variants', ...METADATA_EXTENSIONS, ...GLTF_LAYER_EXTENSIONS]);
+const ALLOWED_EXTENSIONS = new Set(['KHR_mesh_quantization', 'KHR_materials_emissive_strength', 'KHR_texture_transform', 'EXT_mesh_gpu_instancing', 'EXT_meshopt_compression', 'EXT_texture_webp', 'KHR_materials_unlit', 'KHR_lights_punctual', ...METADATA_EXTENSIONS, ...GLTF_LAYER_EXTENSIONS]);
 const DECODER_BY_EXTENSION = { KHR_draco_mesh_compression: 'draco', KHR_texture_basisu: 'ktx2' };
 const IDENTITY_UV_TRANSFORM = Object.freeze({ offset: [0, 0], rotation: 0, scale: [1, 1] });
 const IDENTITY_UV_TRANSFORM_KEY = JSON.stringify([IDENTITY_UV_TRANSFORM.offset, IDENTITY_UV_TRANSFORM.rotation, IDENTITY_UV_TRANSFORM.scale]);
@@ -1405,10 +1406,9 @@ export async function parseGltf(data, options = {}) {
     const { textureBudgetWarnings } = await import('./gltf-texture-budget.js');
     warnings.push(...textureBudgetWarnings(document, textureScaling, limits.maxTexturePixels, { materialTextureReferences, textureSourceIndex }));
   }
-  const variantReader = document.extensions?.KHR_materials_variants ? (await import('./gltf-material-variants.js')).read(document) : null;
   let gltf;
   try {
-    gltf = await decodeGltf({ variants: variantReader, document, glbBinary: binaryChunk(data), resourceBytes, decoders, limits, imageTargets: textureScaling.targetByImageIndex, sharedTextures: options.sharedTextures, decodeTextures });
+    gltf = await decodeGltf({ document, glbBinary: binaryChunk(data), resourceBytes, decoders, limits, imageTargets: textureScaling.targetByImageIndex, sharedTextures: options.sharedTextures, decodeTextures });
     // Accessors are decoded one primitive at a time as the conversion reaches them, so the file bytes stay until the last one is read.
     data = null;
     if (resampler && decodeTextures) warnings.push(...resampler.apply(gltf, limits));
@@ -1965,7 +1965,7 @@ export async function parseGltf(data, options = {}) {
       }
       currentAnimation = animation;
     }
-    return { parts, ...variantReader && { variants: variantReader.list(bindings, parts, convertMaterial, limits, maps, document.materials) }, warnings, lights, scaledTextures: textureScaling.scaledTextures, textureFormats: textureFormatsOf(maps), skins: skinBindings.map(binding => binding.skin), animations: gltf.animations,
+    return { parts, warnings, lights, scaledTextures: textureScaling.scaledTextures, textureFormats: textureFormatsOf(maps), skins: skinBindings.map(binding => binding.skin), animations: gltf.animations,
       get nodes() { return structuredClone(nodeMetadata); }, stagePose, applyAnimation, dispose, capabilities: GLTF_CAPABILITIES };
   } catch (error) {
     gltf?.release();

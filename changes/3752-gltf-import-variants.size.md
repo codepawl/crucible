@@ -1,2 +1,1 @@
-- scene:gltf-box: the importer now reads KHR_materials_variants (a lazy module plus a hook of about 65 bytes), so a file that carries named looks can be switched by name
-- scene:gltf-box+lazy: the lazy module that reads and applies material variants, loaded only for a file that uses the extension
+- entry:mesh+lazy: readMaterialVariants imports the glTF importer on demand to decode the materials only a variant uses, so the lazy bundle counts the importer; no static bundle grows (scene:gltf-box is unchanged)
