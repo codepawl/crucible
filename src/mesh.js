@@ -143,6 +143,10 @@ export function loadParticleExplode() {
 export function loadStrandDynamics() {
   return import('./hair-dynamics.js');
 }
+/** Loads solidifyMeshComplex and solveShellOffset (solidify for non-manifold input and sharp corners that keeps the wall thickness even) on first use. */
+export function loadSolidifyComplex() {
+  return import('./mesh-solidify-complex.js');
+}
 /** Loads resampleStrands, coilStrands, braidStrands and shrinkwrapStrands (whole-strand hair groom ops) on first use. */
 export function loadHairGroomOps() {
   return import('./hair-groom-ops.js');
