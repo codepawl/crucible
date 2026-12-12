@@ -1,0 +1,1 @@
+- scene:agent-scene+lazy: the `texture` field input is one module that registers with the other field inputs and loads with the mesh recipe code, so the core scene bundle grows only by the operator name in the list `scene_capabilities` prints (7 bytes, inside its allowance).

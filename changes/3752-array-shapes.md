@@ -1,0 +1,1 @@
+- The array modifier lays copies around a circle, along a curve or as many as fit a length, and can jitter each copy with a seed (#3752)

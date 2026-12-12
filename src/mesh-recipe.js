@@ -8,7 +8,8 @@ import {
 } from './mesh-ops.js';
 import { meshBoolean, BOOLEAN_OPERATIONS } from './mesh-boolean.js';
 import { createMeshData } from './mesh-data.js';
-import { arrayMesh, solidifyMesh } from './mesh-stack.js';
+import { solidifyMesh } from './mesh-stack.js';
+import { ARRAY_SHAPE_FIELDS, arrayMeshShaped, fitLengthCopyBound, fittedCount, normalizeArrayShape } from './mesh-array-shapes.js';
 import { mirrorMeshAxes } from './mesh-reshape.js';
 import {
   bevelEdges, MAX_BEVEL_SEGMENTS, BEVEL_AFFECT_TYPES, BEVEL_OFFSET_TYPES, BEVEL_VMESH_METHODS, BEVEL_MITER_MODES,
@@ -49,6 +50,7 @@ import './field-matrix.js';
 import './field-list.js';
 import './field-mesh-inputs.js';
 import './field-voronoi.js';
+import './field-textures.js';
 import './field-coordinates.js';
 import './mesh-hull-modifiers.js';
 import './mesh-join.js';
@@ -265,6 +267,7 @@ function normalizeTransformSelection(edit, normalized, index) {
 function editFields(op, definition) {
   if (op === 'solidify') return [...definition.fields, ...SOLIDIFY_OPTION_FIELDS];
   if (op === 'remesh') return [...definition.fields, ...REMESH_FINISH_FIELDS];
+  if (op === 'array') return [...definition.fields, ...ARRAY_SHAPE_FIELDS];
   if (op === 'shrinkwrap') return [...definition.fields, ...SHRINKWRAP_PROJECTION_FIELDS];
   return ELEMENT_MOVE_OPERATIONS.includes(op) ? [...definition.fields, ...ELEMENT_SELECTION_FIELDS] : definition.fields;
 }
@@ -389,6 +392,13 @@ export function normalizeMeshEdits(edits) {
         normalized.offset = edit.offset === undefined ? [0, 0, 0] : vector(edit.offset, index, 'offset');
         normalized.relativeOffset = edit.relativeOffset === undefined ? (edit.offset === undefined ? [1, 0, 0] : [0, 0, 0]) : vector(edit.relativeOffset, index, 'relativeOffset');
         normalized.merge = edit.merge === undefined ? 0 : finiteNumber(edit.merge, index, 'merge', { minimum: 0, maximum: 1e3 });
+        Object.assign(normalized, normalizeArrayShape(edit, (field, value, expected) => { throw editField(index, field, value, expected); }));
+        // Budget checks read count; for fitLength it holds an upper bound and the array runner drops it.
+        if (edit.fitLength !== undefined) normalized.count = fitLengthCopyBound(normalized);
+        if (normalized.shape === 'circle' || normalized.shape === 'curve') {
+          delete normalized.offset;
+          delete normalized.relativeOffset;
+        }
         break;
       case 'solidify':
         normalized.thickness = finiteNumber(edit.thickness, index, 'thickness', { minimum: 0, exclusiveMinimum: true });
@@ -652,10 +662,21 @@ function checkArrayBudget(mesh, edit, limits, index) {
     return;
   }
   if (edit.op !== 'array') return;
-  const vertices = mesh.vertexCount * edit.count;
-  const faces = mesh.faceCount * edit.count;
+  const fitted = edit.fitLength !== undefined;
+  let count = edit.count;
+  if (fitted) {
+    try {
+      count = fittedCount(mesh, edit);
+    } catch (error) {
+      throw editFailure(error, index, 'array');
+    }
+  }
+  const vertices = mesh.vertexCount * count;
+  const faces = mesh.faceCount * count;
   if (vertices > limits.maxVertices || faces > limits.maxFaces) {
-    throw editField(index, 'count', edit.count, `a count that keeps the mesh within ${limits.maxVertices} vertices and ${limits.maxFaces} faces (this edit would make ${vertices} vertices and ${faces} faces), such as 2, or use a simpler mesh`, RangeError);
+    const field = fitted ? 'fitLength' : 'count';
+    const wanted = fitted ? 'a fitLength that fits' : 'a count that keeps';
+    throw editField(index, field, edit[field], `${wanted} the mesh within ${limits.maxVertices} vertices and ${limits.maxFaces} faces (this edit would make ${vertices} vertices and ${faces} faces from ${count} copies), such as ${fitted ? 'a shorter fitLength, or a larger offset' : '2'}, or use a simpler mesh`, RangeError);
   }
 }
 
@@ -1000,7 +1021,7 @@ function normalizeSolidifyOptions(edit, normalized, index) {
 
 const GENERATORS = Object.freeze({
   mirror: (mesh, edit) => mirrorMeshAxes(mesh, { ...edit, axes: edit.axes ?? [edit.axis] }),
-  array: (mesh, edit) => arrayMesh(mesh, edit),
+  array: (mesh, edit) => arrayMeshShaped(mesh, edit.fitLength === undefined ? edit : { ...edit, count: undefined }),
   solidify: (mesh, edit) => solidifyMesh(mesh, edit),
 });
 

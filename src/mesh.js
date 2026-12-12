@@ -29,6 +29,7 @@ export { evaluateMeshStack, normalizeMeshStack, STACK_OPERATIONS, MAX_STACK_NODE
 export { mirrorMesh, arrayMesh, solidifyMesh, removeCoincidentFaces } from './mesh-stack.js';
 export { bevelEdges, selectEdges } from './mesh-bevel.js';
 export { meshEdgesToSplines } from './mesh-to-curve.js';
+export { shortestEdgePaths, edgePathsToSelection, edgePathsToCurves } from './mesh-edge-paths.js';
 export { loopCut } from './mesh-loopcut.js';
 export { unwrapUv, setSemanticUvAccelerator, UV_UNWRAP_METHODS, UV_PACK_SHAPES, UV_ROTATION_METHODS } from './mesh-uv.js';
 export { projectUv, packUvIslands, warpUv, UV_PROJECTION_MODES } from './mesh-uv-project.js';

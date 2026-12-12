@@ -294,7 +294,7 @@ These four (and `bevel`, below) work as edits and as stack nodes:
 | Op | Fields | Creates tags |
 | --- | --- | --- |
 | `mirror` | `axis` (`x` default, `y`, `z`) or `axes` (one to three different axes), `bisect`, `flip`, `merge` (default 0.001), `name` | `<name>.mirrored` |
-| `array` | `count` (1 to 256, default 2), `offset` [x, y, z], `relativeOffset` [x, y, z] in bounding-box sizes (default [1, 0, 0] unless `offset` is given), `merge`, `name` | `<name>.last` |
+| `array` | `count` (1 to 256, default 2), `offset` [x, y, z], `relativeOffset` [x, y, z] in bounding-box sizes (default [1, 0, 0] unless `offset` is given), `merge`, `name`, and the layouts below | `<name>.last` |
 | `solidify` | `thickness`, `offset` (-1 inward by default, 1 outward, 0 centred), `evenThickness` (default true), `group`, `groupFactor`, `clamp`, `rim`, `rimOnly`, `materialOffset`, `rimMaterialOffset`, `name` | `<name>.inner`, `<name>.rim` |
 
 - `mirror` reflects across the plane through the local origin. Vertices within `merge` of the plane are shared by
@@ -304,6 +304,12 @@ These four (and `bevel`, below) work as edits and as stack nodes:
 - `mirror` with `axes` such as `["x", "z"]` mirrors over each plane in turn, so one, two or three axes give 2, 4 or 8 copies. Every copy keeps its faces pointing outward and the seams between copies are welded by `merge`. Pass `axis` or `axes`, not both.
 - `mirror` with `bisect: true` cuts away the far side of each plane first (the negative side, or the positive side with `flip: true`), so a mesh that crosses a plane does not overlap its own mirror image. It fails when nothing is left on the kept side. `flip` needs `bisect`.
 - `array` with `merge` welds touching copies and removes the faces between them, giving one solid.
+- `array` with `shape: "circle"` turns the copies about an axis through a centre, so each copy also faces along the circle. Fields: `axis` (`x`, `y` default or `z`), `center` [x, y, z] (default the origin) and `angle`, the total turn in degrees from -360 to 360 (default 360). A full turn spreads `count` copies evenly and does not repeat the first; a smaller angle puts the first copy at 0 and the last at `angle`. About +y, the first turn carries +x toward -z. `offset` and `relativeOffset` are refused with this shape.
+- `array` with `shape: "curve"` puts `count` copies (2 to 256) at equal arc lengths along `curve`, a list of 2 to 64 points. The copy's local origin lands on the point and its +x follows the direction of the segment it sits on, turned by the shortest rotation, so on a vertical path the copy rolls about its length. A closed polyline (first point equals last) puts the last copy on the first. `offset` and `relativeOffset` are refused with this shape.
+- `array` with `fitLength` (a length above 0, the default line shape only) replaces `count`: copies sit at 0, 1, 2 steps and so on while the distance stays within `fitLength`, so a 1 m step and `fitLength: 2.5` give 3 copies. It is an error to pass `count` as well, a step of 0, or a length that needs more than 256 copies. The vertex budget counts the fitted copies before any are built.
+- `array` with `randomize` ({ `seed` whole number 0 to 4294967295, `translation` [x, y, z] up to that distance either way, `rotation` [x, y, z] degrees either way, `scale` 0 to 0.99, each copy grows or shrinks by up to that fraction }) jitters every copy, the first included, about the middle of the mesh's box before the layout places it. The same seed gives the same bytes. Without these options the array is byte for byte what it was before.
+- Not done: start and end caps (they need a second mesh passed in), so `array` has no `startCap` or `endCap`.
+- Through MCP these fields reach `scene_create` today (checked through the MCP client), because a mesh edit or stack node is an open record there, and every value is checked and bounded at that boundary. `scene_capabilities` does not list them yet, so an agent only finds them here.
 - `solidify` adds an inner shell and rim quads along open edges. An open surface becomes a closed wall; a closed
   surface becomes a hollow shell (reported as a cavity).
 - `solidify` with `group` (a vertex group of the mesh) scales the thickness per vertex: weight 1 gives the full `thickness`, weight 0 gives `groupFactor` times it (0 to 1, default 0, so a vertex with weight 0 stays flat). Weights between blend linearly. Write the group with a `vertex_group` edit before the stack, since a stack node that rebuilds the mesh drops groups.
@@ -439,6 +445,48 @@ These names are read by the field expressions of the library and of recipes, and
 `scene_capabilities` lists `frame` among the operator names, but its rotation note does not describe the `frame` fields
 or the `align` axis yet: the errors name them.
 
+#### Procedural textures in fields
+
+`{ "texture": { "type": ... } }` reads a pattern at a position, for `displace`, scatter density and attribute edits. It is
+a pure function of the position, an optional `w` and the seed, so the same input gives the same bytes. Every value is 0 to 1.
+It runs on the CPU for geometry only: materials and shaders do not read it, and no existing field changes. The values are
+Crucible's own, written from the published maths (Perlin noise, Worley cells, Musgrave's fractal sums, sparse Gabor
+convolution), and they match no other program's textures.
+
+```js
+{ texture: { type: 'fractal', fractal: 'ridged', scale: 3, seed: 7, octaves: 6, distortion: 0.5 } }
+{ texture: { type: 'cells', scale: 4, metric: 'manhattan', output: 'f2MinusF1' } }
+{ texture: { type: 'magic', scale: 2, depth: 4, distortion: 1.5 } }
+{ texture: { type: 'gabor', scale: 3, impulses: 2, frequency: 3, direction: 0.8 } }
+```
+
+Every type takes `scale` (above 0, at most 1000, default 4), `seed` (0 to 2147483647) and `at` (a vector, default the element's position).
+A field it does not use is an error that lists the fields it takes.
+
+| Type | Fields (defaults) | What it makes |
+| --- | --- | --- |
+| `fractal` | `fractal` `fbm` (default), `multifractal`, `hybrid`, `ridged` or `hetero`; `octaves` 1 to 8 (4); `roughness` 0 to 2 (0.5); `lacunarity` 1 to 4 (2); `offset` 0 to 4 (1, 0.5 for `hetero`); `gain` 0 to 8 (1, 2 for `ridged`); `w` a number or a number expression (0); `distortion` 0 to 10 (0) | Octave i has frequency `lacunarity^i` and weight `lacunarity^(-roughness * i)`. `fbm` sums them; `multifractal` multiplies them; `hybrid` and `ridged` scale each octave by the signal below it, and `hetero` grows each octave in proportion to the height so far, which leaves valleys flat and peaks rough. |
+| `cells` | `metric` `euclidean` (default), `manhattan`, `chebyshev` or `minkowski`; `exponent` 1 to 16 (3, minkowski only); `output` `f1` (default), `f2`, `f2MinusF1`, `cell` or `smoothF1`; `jitter` 0 to 1 (1); `smoothness` 0 to 1 (1, `smoothF1` only); `w` | One feature point per unit cell, moved from its centre by `jitter`. `f1` and `f2` are the distances to the nearest and second nearest point, `cell` is a hash of the nearest cell, `smoothF1` a smooth minimum. `chebyshev` is never above `euclidean`, which is never above `manhattan`. Distances cap at 1. |
+| `magic` | `depth` 0 to 10 (2); `distortion` 0 to 10 (1) | An interference pattern: the position is pushed by the sines of its own sums `depth + 1` times and three sines of the result are averaged. With `distortion` 0 it is a plain wave grid and `depth` changes nothing. |
+| `gabor` | `impulses` 1 to 4 (2); `bandwidth` 0.25 to 4 (1); `frequency` 0 to 8 (2); `direction` radians in the x-z plane (0) | Sparse convolution noise: each cell holds `impulses` kernels, a Gaussian times a cosine along `direction`, with a random sign. A lookup reads at most 27 cells times `impulses` kernels. |
+
+The ranges: `fbm` is divided by its weight sum, `hybrid` and `ridged` by the largest value they can reach, and `multifractal` and
+`hetero` (whose products have no top) go through `v / (1 + v)`, so all five stay in 0 to 1. With `roughness` 1 and `lacunarity` 2, `fbm` is
+the same sum as `noise` with `gain` 0.5, and with one octave it equals `noise` exactly.
+
+`w` is a fourth coordinate for animation or variation. In `fractal`, noise in 4D at `w` 0 equals the 3D noise exactly, so
+adding `w: 0` changes nothing, and a `w` expression such as `{ "attr": "position", "component": "x" }` varies the pattern per element.
+In `cells`, giving `w` searches 81 cells in 4D instead of 27. `distortion` moves the lookup point by three more noise reads
+before the octaves, and 0 skips that step, so the value is exactly the undistorted one.
+
+Cost: a `texture` counts as more than one node against the 64 node and work limits (2 plus the octaves, doubled with `w` and plus 3 with
+`distortion`, for `fractal`; 8 for `cells`, 24 with `w`; 2 plus `depth` for `magic`; 12 for `gabor`), and every loop is capped. A search
+looks at the cells around the point only, so a `cells` value far from its feature points (high `jitter` with `manhattan`) can pick the second best point.
+
+Over MCP, a field is an open record, so an agent can pass `texture` today wherever it passes a field (`displace`, `where`, `store_attribute`);
+the server checks every field above and refuses a bad one with the value and what to pass. `scene_capabilities` lists `texture`
+among the field operator names; the options of each type are described here, not in that text.
+
 Stand cones on a surface with their point along the normal and their side toward +X, by giving the rotation of an
 instances node the frame of the surface normal and a fixed tangent:
 
@@ -493,6 +541,33 @@ Limit: edit results are still written to points or faces. `store_attribute`, `ve
 edits cannot store an attribute on edges or corners yet, so an edge or corner expression is used through `onDomain`, which moves
 it to a point or face. For example, `{ "onDomain": { "domain": "edge", "value": { "edgeLength": {} } } }` as a `store_attribute` value stores
 the mean length of the edges at each point.
+
+### Shortest edge paths
+
+Pick end vertices and every vertex learns which neighbour leads to the nearest end and what the trip costs. Walk those links to get
+the edges or the polylines of the paths. Edge cost defaults to the edge length, so the default answer is the shortest path along
+the surface edges. These are library functions from `src/mesh.js`. **An agent cannot reach them over MCP today**: there is no
+tool, recipe edit, selection rule or field expression for them, and `scene_capabilities` does not list them.
+
+```js
+import { shortestEdgePaths, edgePathsToSelection, edgePathsToCurves } from 'crucible/addons/mesh';
+
+const { nextVertex, cost } = shortestEdgePaths(mesh, { endVertices: [0] });
+const edges = edgePathsToSelection(mesh, { startVertices: [24], nextVertex });
+const curves = edgePathsToCurves(mesh, { startVertices: [24], nextVertex });
+```
+
+| Call | Result |
+| --- | --- |
+| `shortestEdgePaths(mesh, { endVertices, edgeCost })` | `nextVertex` (Uint32Array, one per vertex) and `cost` (Float64Array). `endVertices` is a list of vertex indices or a boolean selection (an array of booleans or a Uint8Array with one entry per vertex). `edgeCost` is one number per edge, each finite and 0 or more; omit it for the edge lengths. |
+| `edgePathsToSelection(mesh, { startVertices, nextVertex, edgeCost })` | A Uint8Array with one entry per edge: 1 for every edge a walk from a start vertex crosses. |
+| `edgePathsToCurves(mesh, { startVertices, nextVertex, edgeCost })` | One `{ kind: 'poly', closed: false, points: [[x, y, z], ...] }` per start, the form `meshEdgesToSplines` returns. At most 64 polylines and 4096 points in all. |
+
+- An end vertex points to itself with cost 0. A vertex no end can reach points to itself with cost `Infinity`.
+- Equal costs settle on the lower vertex index, so the same input gives the same bytes.
+- A walk stops at a vertex that points to itself, or where it reaches a vertex it has already visited, so a hand-made `nextVertex` that loops cannot hang. A link between two vertices that no edge joins is refused. A start with nothing to walk gives no polyline.
+- Between two vertices joined by several edges, the walk crosses the cheapest one; pass the same `edgeCost` you gave `shortestEdgePaths`.
+- A negative, `NaN` or infinite cost, an index out of range or an empty selection is refused with a message that names the fix.
 
 ### Mesh data on every domain
 
