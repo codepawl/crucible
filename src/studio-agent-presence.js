@@ -4,7 +4,7 @@
 // A thought from the host (setThought) grows the label that hangs from the pointer, "[mascot] Name", to hold it, and the
 // mascot in that label follows the agent kind (setAgentKind). While a thought shows, the cursor rests where the agent works.
 import { assertAgentKind, hasOwnAgentMascot, resolveAgentMascot } from './studio-agent-mascot.js';
-import { chooseLabelPlacement, CLOUD_GAP_PIXELS, CLOUD_LINE_PIXELS, CLOUD_PADDING_PIXELS, createThoughtBody, DEFAULT_THOUGHT_BUBBLE_MODE, labelSizeFor, THOUGHT_BUBBLE_MODES } from './studio-agent-thought.js';
+import { chooseLabelPlacement, createThoughtBody, DEFAULT_THOUGHT_BUBBLE_MODE, DISMISS_BUTTON_PIXELS, labelSizeFor, THOUGHT_BUBBLE_MODES, THOUGHT_GAP_PIXELS, THOUGHT_LINE_PIXELS, THOUGHT_PADDING_PIXELS } from './studio-agent-thought.js';
 
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
 const MAXIMUM_NAME_LENGTH = 40;
@@ -28,8 +28,13 @@ const MAXIMUM_PERCH_NODES = 24;
 const PERCH_CACHE_MILLISECONDS = 100;
 // The cursor flies to a named object at most once in this time; a later target replaces the one that waits.
 export const FLIGHT_INTERVAL_MILLISECONDS = 600;
-// A cloud of three dots under the name: the gap that holds the puffs and one line of cloud.
-const EMPTY_THOUGHT_EXTRA_PIXELS = CLOUD_GAP_PIXELS + CLOUD_LINE_PIXELS + CLOUD_PADDING_PIXELS;
+// A box of three dots under the name: the gap and one line of box.
+const EMPTY_THOUGHT_EXTRA_PIXELS = THOUGHT_GAP_PIXELS + THOUGHT_LINE_PIXELS + THOUGHT_PADDING_PIXELS;
+// After a press in the viewport the thought box stays away until the pointer has been still this long.
+export const THOUGHT_RETURN_MILLISECONDS = 2000;
+// Fired on the Studio root (bubbles) when the person hides the agent cursor with its x, so an embedding app can mirror its own toggle.
+export const AGENT_CURSOR_DISMISSED_EVENT = 'crucible-studio-agent-cursor-dismissed';
+const DISMISS_ICON_PATH = 'M1 1L7 7M7 1L1 7';
 const HOP_KEYFRAMES = [{ transform: 'translateY(0)' }, { transform: 'translateY(-4px)', offset: 0.4 }, { transform: 'translateY(0)' }];
 const SQUASH_KEYFRAMES = [{ transform: 'scale(1.08, 0.88)' }, { transform: 'scale(0.97, 1.04)', offset: 0.6 }, { transform: 'scale(1)' }];
 // Custom properties of studio-styles.js: how long and with what curve the pointer glides to a new object.
@@ -163,11 +168,10 @@ function createPointerIcon(documentReference) {
  * Creates the pointer and the outline it draws. `controller` supplies `nodeOutline`, `viewportWidth` and `viewportHeight`;
  * `requestDraw` asks the Studio for a frame so the outline appears. Returns the elements to mount and the calls that drive them.
  */
-export function createAgentPresence(documentReference, { controller, requestDraw, isReducedMotion = () => false }) {
+export function createAgentPresence(documentReference, { controller, requestDraw, isReducedMotion = () => false, onDismiss = () => {} }) {
   const pointer = documentReference.createElement('div');
   pointer.className = 'crucible-studio-agent-cursor';
   pointer.hidden = true;
-  pointer.setAttribute('aria-hidden', 'true');
   const nameTag = documentReference.createElement('span');
   nameTag.className = 'crucible-studio-agent-name';
   const markSlot = documentReference.createElement('span');
@@ -176,6 +180,20 @@ export function createAgentPresence(documentReference, { controller, requestDraw
   const head = documentReference.createElement('span');
   head.className = 'crucible-studio-agent-head';
   head.append(markSlot, nameTag);
+  // The cursor is decoration for assistive technology (the status region says what changed), so its parts are hidden one by one:
+  // the x that dismisses it is focusable and must not sit inside a hidden parent.
+  head.setAttribute('aria-hidden', 'true');
+  const dismissButton = documentReference.createElement('button');
+  dismissButton.className = 'crucible-studio-agent-dismiss';
+  dismissButton.setAttribute('type', 'button');
+  dismissButton.setAttribute('aria-label', 'Hide agent cursor');
+  const dismissIcon = documentReference.createElementNS(SVG_NAMESPACE, 'svg');
+  dismissIcon.setAttribute('viewBox', '0 0 8 8');
+  dismissIcon.setAttribute('aria-hidden', 'true');
+  const dismissPath = documentReference.createElementNS(SVG_NAMESPACE, 'path');
+  dismissPath.setAttribute('d', DISMISS_ICON_PATH);
+  dismissIcon.append(dismissPath);
+  dismissButton.append(dismissIcon);
   const thoughtBody = createThoughtBody(documentReference, {
     readMode: () => thoughtMode,
     isReducedMotion: () => prefersReducedMotion(),
@@ -186,15 +204,19 @@ export function createAgentPresence(documentReference, { controller, requestDraw
     },
     onChange: () => placeAttachments(),
   });
-  // Two calm parts hang from the pointer: the name label with the mascot, and the thought cloud beside it while there is one.
+  // Two calm parts hang from the pointer: the name label with the mascot, and the thought box under it while there is one.
   const label = documentReference.createElement('div');
   label.className = 'crucible-studio-agent-label';
-  label.append(head);
+  label.append(head, dismissButton);
+  thoughtBody.element.setAttribute('aria-hidden', 'true');
   pointer.append(createPointerIcon(documentReference), label, thoughtBody.element);
 
   let thoughtMode = DEFAULT_THOUGHT_BUBBLE_MODE;
   let agentKind = null;
   let mascotState = 'idle';
+  // True from the person's dismiss until the next run starts (a thinking state after a done or idle one).
+  let dismissed = false;
+  let releaseTimer = null;
   // True while a thought holds the cursor on screen with no walk to do: at the object it last worked on, or at a perch.
   let resting = false;
   let named = false;
@@ -265,14 +287,15 @@ export function createAgentPresence(documentReference, { controller, requestDraw
     if (showsThought && !showsText) {
       size.height += EMPTY_THOUGHT_EXTRA_PIXELS;
     }
+    // The x that dismisses the cursor hangs outside the label's trailing edge, so the group keeps room for it.
+    size.width += DISMISS_BUTTON_PIXELS;
     const placement = chooseLabelPlacement([placedX, placedY], controller.viewportWidth, controller.viewportHeight, { ...size, avoid: avoidBounds(outline) });
     setDataset(pointer, 'labelSide', placement.horizontal);
     setDataset(pointer, 'labelVertical', placement.vertical);
-    if (labelRoom !== placement.maximumWidth) {
-      labelRoom = placement.maximumWidth;
+    const room = Math.max(0, placement.maximumWidth - DISMISS_BUTTON_PIXELS);
+    if (labelRoom !== room) {
+      labelRoom = room;
       pointer.style.setProperty('--studio-agent-label-room', `${labelRoom}px`);
-      // The room caps the cloud's width, so its lobes are laid out again for the new box.
-      thoughtBody.reshape();
     }
   }
 
@@ -297,11 +320,35 @@ export function createAgentPresence(documentReference, { controller, requestDraw
     if (pointer.hidden) {
       return;
     }
-    const over = isPointerOver(label, event) || (!thoughtBody.element.hidden && isPointerOver(thoughtBody.element, event));
+    if (thoughtBody.suppressed) {
+      armThoughtReturn();
+    }
+    // The x counts as part of the group, so the pointer can travel from the label to it without the x going away.
+    const over = isPointerOver(label, event) || isPointerOver(dismissButton, event) || (!thoughtBody.element.hidden && isPointerOver(thoughtBody.element, event));
     if (over && !hovering) {
       playMascotOnce(HOP_KEYFRAMES, 320);
     }
+    if (over !== hovering) {
+      setDataset(pointer, 'hover', over ? 'true' : null);
+    }
     hovering = over;
+  }
+
+  // A press in the viewport means the person is editing: the thought box goes at once and only the small label stays.
+  function onHostPointerDown() {
+    if (pointer.hidden) {
+      return;
+    }
+    thoughtBody.suppress();
+    armThoughtReturn();
+  }
+
+  function armThoughtReturn() {
+    clearTimeout(releaseTimer);
+    releaseTimer = setTimeout(() => {
+      releaseTimer = null;
+      thoughtBody.release();
+    }, THOUGHT_RETURN_MILLISECONDS);
   }
 
   function watchHover() {
@@ -309,10 +356,33 @@ export function createAgentPresence(documentReference, { controller, requestDraw
     if (!host || host === hoverHost || typeof host.addEventListener !== 'function') {
       return;
     }
-    hoverHost?.removeEventListener?.('pointermove', onHostPointerMove);
+    unwatchHover();
     host.addEventListener('pointermove', onHostPointerMove, { passive: true });
+    host.addEventListener('pointerdown', onHostPointerDown, { passive: true, capture: true });
     hoverHost = host;
   }
+
+  function unwatchHover() {
+    hoverHost?.removeEventListener?.('pointermove', onHostPointerMove);
+    hoverHost?.removeEventListener?.('pointerdown', onHostPointerDown, { capture: true });
+    hoverHost = null;
+  }
+
+  function dismiss() {
+    if (dismissed) {
+      return;
+    }
+    dismissed = true;
+    clearTimeout(releaseTimer);
+    releaseTimer = null;
+    hovering = false;
+    setDataset(pointer, 'hover', null);
+    thoughtBody.hide();
+    finish();
+    onDismiss();
+  }
+
+  dismissButton.addEventListener?.('click', dismiss);
 
   function setDataset(element, key, value) {
     if (value === null) {
@@ -581,6 +651,8 @@ export function createAgentPresence(documentReference, { controller, requestDraw
     endTravel();
     placedX = null;
     placedY = null;
+    hovering = false;
+    setDataset(pointer, 'hover', null);
     pointer.hidden = true;
     pointer.dataset.nodeId = '';
     requestDraw();
@@ -643,6 +715,13 @@ export function createAgentPresence(documentReference, { controller, requestDraw
       if (!Array.isArray(nodeIds) || nodeIds.some(nodeId => typeof nodeId !== 'string' || nodeId === '')) {
         throw new TypeError('nodeIds must be an array of node id strings.');
       }
+      // A dismissed cursor stays away for the rest of the run; an edit after the run has ended brings it back.
+      if (dismissed && (mascotState === 'done' || mascotState === 'idle')) {
+        dismissed = false;
+      }
+      if (dismissed) {
+        return 0;
+      }
       clearTimeout(timer);
       timer = null;
       const walk = [];
@@ -674,6 +753,18 @@ export function createAgentPresence(documentReference, { controller, requestDraw
     setThought({ text = '', state = 'thinking', name, nodeId } = {}) {
       if (typeof text !== 'string') {
         throw new TypeError('The thought text must be a string, such as "Checking the lights".');
+      }
+      // The next run (thinking after a done or idle state) ends a dismissal; the rest of this run stays hidden.
+      if (dismissed && state === 'thinking' && (mascotState === 'done' || mascotState === 'idle')) {
+        dismissed = false;
+      }
+      if (name !== undefined) {
+        assertAgentName(name);
+      }
+      if (dismissed) {
+        mascotState = state;
+        wearMascot();
+        return false;
       }
       const showing = thoughtBody.setThought({ text, state });
       if (name !== undefined) {
@@ -717,16 +808,23 @@ export function createAgentPresence(documentReference, { controller, requestDraw
     get thoughtVisible() {
       return !thoughtBody.element.hidden;
     },
+    /** Hides the pointer, its label and the thought until the next run starts, as the x on the label does. Calls `onDismiss`. */
+    dismiss,
+    get dismissed() {
+      return dismissed;
+    },
     hide() {
+      clearTimeout(releaseTimer);
+      releaseTimer = null;
       thoughtBody.hide();
       finish();
     },
     dispose() {
       clearTimeout(timer);
+      clearTimeout(releaseTimer);
       clearFlight();
       thoughtBody.dispose();
-      hoverHost?.removeEventListener?.('pointermove', onHostPointerMove);
-      hoverHost = null;
+      unwatchHover();
       endTravel();
     },
   };

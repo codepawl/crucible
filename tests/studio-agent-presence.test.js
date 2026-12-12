@@ -399,7 +399,7 @@ test('pointer builds a crisp 24x24 collaborator cursor icon and validates show i
   const presence = makePresence({ hero: [100, 200] });
   const pointer = presence.element;
   assert.equal(pointer.className, 'crucible-studio-agent-cursor');
-  assert.equal(pointer.attributes['aria-hidden'], 'true');
+  assert.equal(pointer.attributes['aria-hidden'], undefined, 'the focusable x lives inside, so the hiding moved to the decorative children');
   const [icon, label] = pointer.children;
   const [head] = label.children;
   const [markSlot, nameTag] = head.children;

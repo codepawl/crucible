@@ -2,8 +2,6 @@ import assert from 'node:assert/strict';
 import test, { mock } from 'node:test';
 import {
   chooseLabelPlacement,
-  CLOUD_LOBE_PIXELS,
-  cloudShape,
   cleanThoughtText,
   createThoughtBody,
   LABEL_OFFSET_PIXELS,
@@ -119,7 +117,7 @@ test('partial shows the last sentence or clause, cut with an ellipsis at about 3
   assert.equal(summarizeThought('Anything at all', 'off'), '');
 });
 
-test('verbose keeps up to 160 characters of the running thought, the newest words last', () => {
+test('verbose keeps up to 72 characters (two lines) of the running thought, the newest words last', () => {
   const words = Array.from({ length: 60 }, (unused, index) => `word${index}`).join(' ');
   const shown = summarizeThought(words, 'verbose');
   assert.ok(shown.length <= VERBOSE_CHARACTERS);
@@ -134,7 +132,7 @@ test('model text only ever becomes text content, never markup', () => {
   assert.equal(thoughtBody.setThought({ text: hostile, state: 'thinking' }), true);
   assert.equal(line.textContent, hostile, 'the characters are kept, shown as plain text');
   assert.equal(line.children.length, 0);
-  assert.equal(thoughtBody.element.children.length, 4, 'the cloud gains no element from the text: the body and the three puffs');
+  assert.equal(thoughtBody.element.children.length, 1, 'the thought gains no element from the text: it stays one box');
 });
 
 test('the thought body shows a thinking mark with no text, then the line, and fades after four seconds without new text', () => withFakeClock(() => {
@@ -232,8 +230,9 @@ test('the label size is fixed per mode and the name-only size follows the name',
   assert.ok(withMark.width > plain.width, 'the mascot takes room');
   assert.ok(plain.height < LABEL_SIZES.partial.height);
   assert.ok(labelSizeFor({ mode: null, nameLength: 40, hasMark: true }).width <= 280, 'a long name is cut');
-  assert.equal(LABEL_SIZES.verbose.height - LABEL_SIZES.partial.height, 2 * 17 + 4, 'verbose adds two lines of 17 px and 4 px for its larger lobes');
-  assert.equal(LABEL_SIZES.partial.height, 25 + 28 + 17 + 18, 'the name label, the gap for the three puffs and one line of cloud');
+  assert.equal(LABEL_SIZES.verbose.height - LABEL_SIZES.partial.height, 14, 'verbose adds one more line of 14 px');
+  assert.equal(LABEL_SIZES.partial.height, 20 + 3 + 14 + 6, 'the name label, a 3 px gap and one line in a box with 3 px padding');
+  assert.deepEqual([LABEL_SIZES.partial.width, LABEL_SIZES.verbose.width], [180, 200]);
 });
 
 test('the cloud shows only with a thought or a thinking state, and its puffs and lobes come from the same fill with no border or shadow', () => withFakeClock(() => {
@@ -256,27 +255,39 @@ test('the cloud shows only with a thought or a thinking state, and its puffs and
   presence.setThought({ text: '', state: 'done' });
   advance(200);
   assert.equal(thoughtElement.hidden, true, 'done with no words shows no cloud');
-  const css = registeredStudioStyles();
-  const start = css.indexOf('.crucible-studio-agent-cloud {');
-  const rule = css.slice(start, css.indexOf('}', start));
-  assert.match(css.slice(css.indexOf('.crucible-studio-agent-thought {'), start), /color: var\(--studio-text\)/, 'the label text colour');
-  assert.doesNotMatch(rule, /box-shadow|border:|filter|#[0-9a-f]{3}/i, 'no border, no shadow, no literal colour');
-  assert.match(css, /\.crucible-studio-agent-cloud-fill \{ fill: var\(--studio-panel\); \}/, 'the lobes and the puffs come from the panel colour');
-  assert.match(css, /\.crucible-studio-agent-cloud-ring \{ fill: color-mix\(in srgb, var\(--studio-text\) 26%, var\(--studio-panel\)\); \}/, 'a thin ring in the text colour at low alpha');
-  assert.match(css, /\.crucible-studio-agent-puff-small \{ inline-size: 5px; block-size: 5px; \}/);
-  assert.match(css, /\.crucible-studio-agent-puff-medium \{ inline-size: 8px; block-size: 8px; \}/);
-  assert.match(css, /\.crucible-studio-agent-puff-large \{ inline-size: 11px; block-size: 11px; \}/);
-  assert.match(css, /\.crucible-studio-agent-thinking > span \{ inline-size: 5px; block-size: 5px;[^}]*opacity: 0\.7;/, 'the dots are 5 px at 70 percent');
   presence.dispose();
 }));
 
-test('the puffs flip with the placement: they follow the side of the tip and sit toward the name label', () => {
+function ruleOf(css, selector) {
+  const start = css.indexOf(`${selector} {`);
+  assert.notEqual(start, -1, `${selector} has a rule`);
+  return css.slice(start, css.indexOf('}', start));
+}
+
+test('the thought is one plain rounded box: control radius, translucent panel, a hairline ring, italic 11 px text, no blur, shadow, hex or svg', () => {
   const css = registeredStudioStyles();
-  for (const [side, edge] of [['right', 'start'], ['left', 'end']]) {
-    assert.match(css, new RegExp(`data-label-side="${side}"\\] \\.crucible-studio-agent-puff-small \\{ inset-inline-${edge}: 9px;`));
-  }
-  assert.match(css, /data-label-vertical="below"\] \.crucible-studio-agent-puff-small \{ inset-block-start: -26px;/);
-  assert.match(css, /data-label-vertical="above"\] \.crucible-studio-agent-puff-small \{ inset-block-end: -26px;/);
+  const box = ruleOf(css, '.crucible-studio-agent-thought-box');
+  assert.match(box, /border-radius: var\(--studio-radius-control\)/);
+  assert.match(box, /background: color-mix\(in srgb, var\(--studio-panel\) 78%, transparent\)/);
+  assert.match(box, /outline: 1px solid color-mix\(in srgb, var\(--studio-text\)/);
+  assert.match(box, /padding: 3px 7px/);
+  assert.match(box, /font: italic 500 11px\/14px/);
+  assert.match(box, /color: color-mix\(in srgb, var\(--studio-text\)/, 'a dimmed text colour so it reads as a thought');
+  assert.doesNotMatch(box, /box-shadow|blur|filter|#[0-9a-f]{3}/i);
+  assert.doesNotMatch(css, /agent-puff|agent-cloud|cloud-shape|drift/, 'the cloud, the puffs and the drift are gone');
+  assert.match(css, /\.crucible-studio-agent-thought\[data-mode="partial"\] \{ max-inline-size: min\(var\(--studio-agent-label-room, 180px\), 180px\); \}/);
+  assert.match(css, /\.crucible-studio-agent-thought\[data-mode="verbose"\] \{ max-inline-size: min\(var\(--studio-agent-label-room, 200px\), 200px\); \}/);
+  assert.match(css, /data-mode="partial"\] \.crucible-studio-agent-thought-line \{ white-space: nowrap; text-overflow: ellipsis; \}/, 'partial is one line with an ellipsis');
+  assert.match(css, /data-mode="verbose"\] \.crucible-studio-agent-thought-line \{[^}]*-webkit-line-clamp: 2; line-clamp: 2;/, 'verbose clamps at two lines');
+  assert.match(css, /\.crucible-studio-agent-thinking > span \{ inline-size: 4px; block-size: 4px;/, 'the dots are 4 px');
+  assert.match(ruleOf(css, '.crucible-studio-agent-label'), /padding: 2px 6px;/);
+});
+
+test('the box sits right under the name label with a 3 px gap, and the group flips as one', () => {
+  const css = registeredStudioStyles();
+  assert.match(css, /data-label-vertical="below"\] \.crucible-studio-agent-thought \{ inset-block-start: calc\(15px \+ var\(--studio-agent-label-height\) \+ var\(--studio-agent-thought-gap\)\); \}/);
+  assert.match(css, /--studio-agent-label-height: 20px; --studio-agent-thought-gap: 3px;/);
+  assert.match(css, /data-label-side="left"\] \.crucible-studio-agent-thought \{ inset-inline-end:/, 'mirrored, aligned with the label edge');
   const { presence, pointer, controller } = makePresence({ viewportWidth: 800, viewportHeight: 600, positions: { hero: [740, 560, 10, 10] } });
   presence.show({ name: 'Claude', nodeIds: ['hero'] });
   presence.setThought({ text: 'Moving the hero', state: 'working' });
@@ -295,20 +306,20 @@ test('motion: reduced motion adds no looping class, state classes follow the mas
     advance(200);
     assert.equal(markSlot.className, `crucible-studio-agent-mark is-${state}`);
   }
-  presence.setThought({ text: 'Hmm', state: 'thinking' });
-  advance(200);
-  assert.match(thoughtElement.className, /is-drifting/);
-  presence.setThought({ text: 'Hmm', state: 'working' });
-  advance(200);
-  assert.doesNotMatch(thoughtElement.className, /is-drifting/);
+  assert.equal(thoughtElement.className, 'crucible-studio-agent-thought', 'no drifting class: the box never loops');
   presence.dispose();
   const reduced = makePresence({ reducedMotion: true });
   reduced.presence.show({ name: 'Claude', nodeIds: ['hero'] });
   reduced.presence.setThought({ text: 'Hmm', state: 'thinking' });
   advance(200);
   assert.equal(reduced.markSlot.className, 'crucible-studio-agent-mark', 'no state class, so no loop');
-  assert.doesNotMatch(reduced.thoughtElement.className, /is-drifting/);
   const css = registeredStudioStyles();
+  assert.match(css, /data-shown="true"\] \{\s*animation: crucible-studio-agent-thought-in 140ms/, 'in over 140 ms with a 4 px rise');
+  assert.match(css, /@keyframes crucible-studio-agent-thought-in \{\s*from \{ opacity: 0; transform: translateY\(4px\); \}/);
+  assert.match(css, /data-shown="false"\] \{ opacity: 0; transform: translateY\(4px\); transition: opacity 100ms/, 'out over 100 ms');
+  assert.match(css, /@keyframes crucible-studio-agent-dot \{\s*0%, 60%, 100% \{ transform: translateY\(0\); \}\s*30% \{ transform: translateY\(-2px\); \}/, 'the dots bounce on transform only');
+  const reducedRule = css.slice(css.indexOf('@media (prefers-reduced-motion: reduce) {\n  .crucible-studio-agent-label'));
+  assert.match(reducedRule, /data-shown="true"\] \{ animation: crucible-studio-agent-thought-fade/, 'reduced motion fades only');
   const reducedBlock = css.slice(css.indexOf('@media (prefers-reduced-motion: reduce) {\n  .crucible-studio-agent-label'));
   assert.doesNotMatch(reducedBlock.slice(0, reducedBlock.indexOf('\n}\n')), /infinite/, 'nothing loops under reduced motion');
   reduced.presence.dispose();
@@ -318,13 +329,14 @@ test('hovering the label or the cloud hops the mascot once and never takes point
   const { presence, pointer, label, thoughtElement, markSlot } = makePresence();
   const listeners = [];
   pointer.parentElement = { addEventListener: (type, handler, options) => listeners.push({ type, handler, options }), removeEventListener() {} };
-  label.getBoundingClientRect = () => ({ left: 10, top: 10, right: 60, bottom: 35 });
+  label.getBoundingClientRect = () => ({ left: 10, top: 10, right: 60, bottom: 30 });
   thoughtElement.getBoundingClientRect = () => ({ left: 10, top: 50, right: 100, bottom: 80 });
   presence.show({ name: 'Claude', nodeIds: ['hero'] });
   presence.setThought({ text: 'Moving the hero', state: 'working' });
-  assert.equal(listeners.length, 1);
-  assert.equal(listeners[0].type, 'pointermove');
+  assert.deepEqual(listeners.map(listener => listener.type), ['pointermove', 'pointerdown']);
   assert.equal(listeners[0].options.passive, true, 'a passive listener on the viewport, so a drag is never held up');
+  assert.equal(listeners[1].options.passive, true);
+  assert.equal(listeners[1].options.capture, true);
   const swallowed = [];
   const event = (clientX, clientY) => ({ clientX, clientY, preventDefault: () => swallowed.push('preventDefault'), stopPropagation: () => swallowed.push('stopPropagation') });
   const hops = () => markSlot.glides.length;
@@ -341,14 +353,148 @@ test('hovering the label or the cloud hops the mascot once and never takes point
   const css = registeredStudioStyles();
   assert.match(css, /\.crucible-studio-agent-label \{[^}]*pointer-events: none/);
   assert.match(css, /\.crucible-studio-agent-thought \{[^}]*pointer-events: none/);
+  assert.match(css, /\.crucible-studio-agent-cursor \{[^}]*\}/);
+  assert.doesNotMatch(css.slice(css.indexOf('.crucible-studio-agent-cursor {'), css.indexOf('.crucible-studio-agent-label {')), /pointer-events: auto/, 'the cursor group itself never takes events');
   presence.dispose();
 }));
 
-test('the cursor is the pointer, a name label and a thought cloud: the mascot and the name in a row, the cloud beside it, nothing else', () => withFakeClock(() => {
+test('only the x takes the pointer, and only while the group is hovered or the x has focus; everything else lets drags and picks through', () => withFakeClock(() => {
+  const css = registeredStudioStyles();
+  const autoRules = css.split('\n').filter(line => /pointer-events: auto/.test(line));
+  assert.equal(autoRules.length, 1, 'one rule gives pointer events back');
+  assert.match(css, /data-hover="true"\] \.crucible-studio-agent-dismiss,\n\.crucible-studio-agent-dismiss:focus-visible \{ opacity: 1; pointer-events: auto; \}/);
+  assert.match(ruleOf(css, '.crucible-studio-agent-dismiss'), /opacity: 0;\s*pointer-events: none;/, 'hidden and inert until hovered');
+
+  assert.match(css, /\.crucible-studio-agent-dismiss:focus-visible \{ outline: 2px solid var\(--studio-accent\)/, 'a visible focus ring');
+  assert.match(ruleOf(css, '.crucible-studio-agent-dismiss'), /justify-content: center;\s*inline-size: 20px;\s*block-size: 20px;/, 'a 20 px hit area with the glyph centred');
+  const { presence, pointer, label, dismissButton } = makeDismissable();
+  const listeners = pointer.parentElement.listeners;
+  label.getBoundingClientRect = () => ({ left: 100, top: 100, right: 160, bottom: 120 });
+  dismissButton.getBoundingClientRect = () => ({ left: 160, top: 100, right: 180, bottom: 120 });
+  presence.show({ name: 'Claude', nodeIds: ['hero'] });
+  presence.setThought({ text: 'Moving the hero', state: 'working' });
+  const move = (clientX, clientY) => listeners.find(listener => listener.type === 'pointermove').handler({ clientX, clientY });
+  move(500, 500);
+  assert.equal(pointer.dataset.hover, undefined);
+  move(170, 110);
+  assert.equal(pointer.dataset.hover, 'true', 'the x itself counts as the group, so it can be reached');
+  move(110, 110);
+  assert.equal(pointer.dataset.hover, 'true');
+  move(500, 500);
+  assert.equal(pointer.dataset.hover, undefined, 'the x goes when the pointer leaves');
+  presence.dispose();
+}));
+
+function makeDismissable(options) {
+  const made = makePresence(options);
+  const listeners = [];
+  made.pointer.parentElement = {
+    listeners,
+    addEventListener: (type, handler, listenerOptions) => listeners.push({ type, handler, options: listenerOptions }),
+    removeEventListener: (type, handler) => {
+      const index = listeners.findIndex(listener => listener.type === type && listener.handler === handler);
+      if (index >= 0) {
+        listeners.splice(index, 1);
+      }
+    },
+  };
+  return { ...made, dismissButton: made.label.children[1] };
+}
+
+test('the x is a real button with a label, outside any aria-hidden parent, and it dismisses the cursor with an event for the host', () => withFakeClock(() => {
+  const dismissals = [];
+  const document = makeFakeDocument();
+  const controller = { viewportWidth: 800, viewportHeight: 600, selectedNodeIds: [], scene: { exportRecipe: () => ({ nodes: [{ id: 'hero' }] }) }, nodeOutline: () => [[100, 200], [110, 200], [110, 210], [100, 210]] };
+  const clickHandlers = [];
+  const originalCreate = document.createElement;
+  document.createElement = tagName => {
+    const element = originalCreate(tagName);
+    element.addEventListener = (type, handler) => clickHandlers.push({ element, type, handler });
+    return element;
+  };
+  const presence = createAgentPresence(document, { controller, requestDraw() {}, onDismiss: () => dismissals.push('dismissed') });
+  const [, label, thoughtElement] = presence.element.children;
+  const [head, button] = label.children;
+  assert.equal(button.tagName, 'button');
+  assert.equal(button.attributes['aria-label'], 'Hide agent cursor');
+  assert.equal(button.attributes.type, 'button');
+  assert.equal(presence.element.attributes['aria-hidden'], undefined, 'the focusable x is not inside an aria-hidden parent');
+  assert.equal(label.attributes['aria-hidden'], undefined);
+  assert.equal(head.attributes['aria-hidden'], 'true', 'the decorative children are hidden one by one');
+  assert.equal(thoughtElement.attributes['aria-hidden'], 'true');
+  presence.show({ name: 'Claude', nodeIds: ['hero'] });
+  presence.setThought({ text: 'Moving the hero', state: 'thinking' });
+  assert.equal(presence.element.hidden, false);
+  clickHandlers.find(handler => handler.element === button && handler.type === 'click').handler();
+  assert.deepEqual(dismissals, ['dismissed']);
+  assert.equal(presence.element.hidden, true, 'pointer, label and thought go');
+  assert.equal(presence.thoughtVisible, false);
+  assert.equal(presence.dismissed, true);
+  assert.equal(presence.show({ name: 'Claude', nodeIds: ['hero'] }), 0, 'an edit in the same run stays hidden');
+  assert.equal(presence.setThought({ text: 'More', state: 'working' }), false, 'so does the rest of the run');
+  assert.equal(presence.element.hidden, true);
+  presence.setThought({ text: '', state: 'done' });
+  presence.setThought({ text: 'Starting again', state: 'thinking' });
+  assert.equal(presence.dismissed, false, 'the next run brings it back');
+  assert.equal(presence.element.hidden, false);
+  presence.dismiss();
+  presence.dismiss();
+  assert.equal(dismissals.length, 2, 'dismiss() works from code, once per run');
+  presence.dispose();
+}));
+
+test('a press in the viewport hides the thought box at once, the label stays, and it returns after 2 s without pointer activity', () => withFakeClock(() => {
+  const { presence, pointer, thoughtElement } = makeDismissable();
+  const listeners = pointer.parentElement.listeners;
+  presence.show({ name: 'Claude', nodeIds: ['hero'] });
+  presence.setThought({ text: 'Moving the hero', state: 'working' });
+  advance(20);
+  const down = listeners.find(listener => listener.type === 'pointerdown');
+  const move = listeners.find(listener => listener.type === 'pointermove');
+  assert.equal(thoughtElement.dataset.suppressed, undefined);
+  down.handler({ clientX: 400, clientY: 400 });
+  assert.equal(thoughtElement.dataset.suppressed, 'true', 'hidden at once');
+  assert.equal(pointer.hidden, false, 'the small label stays');
+  assert.match(registeredStudioStyles(), /data-suppressed="true"\] \{ opacity: 0; transition: opacity 100ms/);
+  advance(1500);
+  move.handler({ clientX: 420, clientY: 420 });
+  advance(1500);
+  assert.equal(thoughtElement.dataset.suppressed, 'true', 'moving the pointer starts the 2 s again');
+  advance(600);
+  assert.equal(thoughtElement.dataset.suppressed, undefined, 'back after 2 s of calm');
+  presence.setThought({ text: 'Next thought', state: 'working' });
+  advance(200);
+  assert.equal(presence.thoughtVisible, true);
+  down.handler({ clientX: 1, clientY: 1 });
+  presence.dispose();
+  assert.equal(listeners.length, 0, 'both listeners are removed on dispose');
+  advance(3000);
+}));
+
+test('the thought box is as wide and tall as the mode says, with an ellipsis for partial and a two line clamp for verbose', () => {
+  assert.deepEqual(LABEL_SIZES.partial, { width: 180, height: 43 });
+  assert.deepEqual(LABEL_SIZES.verbose, { width: 200, height: 57 });
+  const { presence, pointer } = makePresence({ viewportWidth: 800, viewportHeight: 600 });
+  presence.show({ name: 'Claude', nodeIds: ['hero'] });
+  presence.setThought({ text: 'x'.repeat(100), state: 'working' });
+  assert.equal(pointer.style['--studio-agent-label-room'], '180px', 'room for the box less the 20 px x');
+  presence.setThoughtMode('verbose');
+  assert.equal(pointer.style['--studio-agent-label-room'], '200px');
+  presence.dispose();
+});
+
+test('the agent cursor setting is reachable through the public preferences API and an off cursor ignores thoughts', () => {
+  const calls = [];
+  const handle = createAgentCursorHandle({ presence: { setThought: thought => { calls.push(thought); return true; }, setAgentKind: () => true }, isCursorVisible: () => false });
+  assert.equal(handle.setAgentThought({ text: 'Hmm', state: 'thinking' }), false);
+  assert.deepEqual(calls, [], 'off means no cursor during runs');
+});
+
+test('the cursor is the pointer, a name label with its x and a thought box: the mascot and the name in a row, the box under it, nothing else', () => withFakeClock(() => {
   const { presence, pointer, icon, label, markSlot, nameTag, thoughtElement, line } = makePresence();
-  assert.deepEqual(pointer.children, [icon, label, thoughtElement], 'the pointer arrow, the name label and the cloud');
+  assert.deepEqual(pointer.children, [icon, label, thoughtElement], 'the pointer arrow, the name label and the box');
   assert.deepEqual(label.children[0].children, [markSlot, nameTag]);
-  assert.equal(label.children.length, 1, 'the name label holds no thought text');
+  assert.equal(label.children.length, 2, 'the name label holds the row and the x, no thought text');
   presence.show({ name: 'Claude', nodeIds: ['hero'] });
   assert.equal(nameTag.textContent, 'Claude');
   assert.equal(markSlot.hidden, false, 'no kind, so the default mascot');
@@ -536,11 +682,10 @@ test('the cursor idle after a loop of thoughts leaves no timers and the styles r
   mock.timers.runAll();
   assert.equal(presence.element.hidden, true, 'nothing wakes it again');
   const css = registeredStudioStyles();
-  const pulseStart = css.indexOf('animation: crucible-studio-agent-thinking-breathe');
+  const pulseStart = css.indexOf('animation: crucible-studio-agent-dot');
   const gateStart = css.indexOf('@media (prefers-reduced-motion: no-preference)', css.indexOf('crucible-studio-agent-thought {'));
   assert.ok(gateStart >= 0 && pulseStart > gateStart, 'the thinking pulse runs only where motion is allowed');
   assert.match(css.slice(pulseStart - 220, pulseStart), /not\(\[data-motion="reduced"\]\)[^{]*\[data-shown="true"\]/, 'and only while a thought is shown');
-  assert.doesNotMatch(css, /pointer-events:\s*auto/);
   presence.dispose();
 }));
 
@@ -640,29 +785,4 @@ test('the mascot registry refuses bad kinds, remote images and ambiguous art, an
   assert.throws(() => registerAgentMascot('x1', {}), /needs art or at least one frame/);
   assert.equal(hasOwnAgentMascot('x1'), false);
   assert.equal(resolveAgentMascot('x1'), resolveAgentMascot('default'));
-});
-
-test('the cloud shape is round lobes along every edge that overlap their neighbours and grow in number with the width', () => {
-  const partial = CLOUD_LOBE_PIXELS.partial;
-  const short = cloudShape(51, 35, partial);
-  const long = cloudShape(233, 35, partial);
-  assert.ok(long.lobes.length > short.lobes.length + 6, 'a longer cloud has more lobes');
-  const topRow = long.lobes.filter(([, y]) => y === partial + 1).map(([x]) => x).sort((first, second) => first - second);
-  for (let index = 1; index < topRow.length; index += 1) {
-    const gap = topRow[index] - topRow[index - 1];
-    assert.ok(gap < 2 * partial * 0.85, 'neighbouring lobes overlap by more than a seventh of their width, so no straight run is left');
-    assert.ok(gap > partial, 'and are not stacked on each other');
-  }
-  assert.equal(topRow[0], partial + 1, 'the first lobe sits in the corner');
-  assert.equal(topRow.at(-1), 233 - partial - 1, 'and the last in the other corner');
-  const bottomCount = long.lobes.filter(([, y]) => y === 35 - partial - 1).length;
-  assert.equal(bottomCount, topRow.length, 'the bottom edge is scalloped like the top');
-  const verbose = cloudShape(264, 73, CLOUD_LOBE_PIXELS.verbose);
-  const verboseRadius = CLOUD_LOBE_PIXELS.verbose;
-  const leftColumn = verbose.lobes.filter(([x]) => x === verboseRadius + 1).map(([, y]) => y).sort((first, second) => first - second);
-  for (let index = 1; index < leftColumn.length; index += 1) {
-    assert.ok(leftColumn[index] - leftColumn[index - 1] < 2 * verboseRadius, 'the tall side has no straight run longer than one lobe');
-  }
-  assert.ok(CLOUD_LOBE_PIXELS.partial / 35 > 0.3 && CLOUD_LOBE_PIXELS.partial / 35 < 0.5, 'the lobe radius is about a third of the one line height');
-  assert.deepEqual(cloudShape(10, 10, 12), { lobes: [], core: null }, 'a box too small for a lobe draws nothing');
 });
