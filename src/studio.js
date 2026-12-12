@@ -69,6 +69,7 @@ import { watchScrollFade } from './studio-scroll-cue.js';
 import { createToolbarTooltip, writeViewChipTitles } from './studio-toolbar-tips.js';
 import { extensionOf, openNameEditor, splitFileName, validateFileStem, validateNodeLabel, validateShotName } from './studio-name-editor.js';
 import { isModifierKey, longestTransitionMilliseconds, popoverOpeningStyle } from './studio-popover-motion.js';
+import { placePopoverVertically } from './studio-popover-placement.js';
 import { SNAP_TARGETS } from './studio-snapping.js';
 import { createOutlinerParentDrag } from './studio-parenting.js';
 import { createNodeRowButtons, lockKeyOf, lockOwnersOf } from './studio-lock-toggle.js';
@@ -1837,18 +1838,17 @@ export function createStudio(container, {
       const viewportWidth = documentReference.defaultView?.innerWidth ?? 1280;
       const viewportHeight = documentReference.defaultView?.innerHeight ?? 800;
       const wantedLeft = beside ? rectangle.right + 16 : rectangle.left - 5;
-      const wantedTop = beside ? rectangle.top - topOffset : rectangle.bottom + 14;
       const clampedLeft = Math.max(8, Math.min(wantedLeft, Math.max(8, viewportWidth - 256)));
-      const clampedTop = Math.max(8, Math.min(wantedTop, Math.max(8, viewportHeight - 300)));
       // A trigger in the right half opens towards the left, so the menu never leaves the window.
       const opensLeftward = !beside && rectangle.left > viewportWidth / 2;
       popoverElement.style.left = opensLeftward ? 'auto' : `${Math.round(clampedLeft)}px`;
       popoverElement.style.right = opensLeftward ? `${Math.round(Math.max(8, viewportWidth - rectangle.right - 5))}px` : 'auto';
-      // A menu beside a trigger in the lower half hangs from its foot and grows upward, so a tall menu stays on screen
-      // without its height being known before it opens.
-      const opensUpward = beside && rectangle.top > viewportHeight / 2;
-      popoverElement.style.top = opensUpward ? 'auto' : `${Math.round(clampedTop)}px`;
-      popoverElement.style.bottom = opensUpward ? `${Math.round(Math.max(8, viewportHeight - rectangle.bottom - 8))}px` : 'auto';
+      // The menu stays inside the window; one taller than the room left scrolls inside.
+      const vertical = placePopoverVertically({ anchorRect: rectangle, beside, topOffset, viewportHeight });
+      const opensUpward = vertical.opensUpward;
+      popoverElement.style.top = vertical.top === null ? 'auto' : `${Math.round(vertical.top)}px`;
+      popoverElement.style.bottom = vertical.bottom === null ? 'auto' : `${Math.round(vertical.bottom)}px`;
+      popoverElement.style.maxHeight = `${Math.floor(vertical.maxHeight)}px`;
       const opening = popoverOpeningStyle({ beside, opensLeftward, opensUpward });
       popoverElement.style.setProperty('--studio-popover-origin', opening.origin);
       popoverElement.style.setProperty('--studio-popover-shift', opening.shift);

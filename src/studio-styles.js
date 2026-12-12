@@ -883,6 +883,9 @@ export const STUDIO_CSS = `
   -webkit-app-region: no-drag;
   /* On the closed rule too, so a menu keeps its layout while it fades out. */
   gap: 2px;
+  /* The placement code sets a max height from the room in the window; a taller menu scrolls inside. */
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .crucible-studio-popover:popover-open { display: grid; }
 /* A menu grows from the corner nearest its trigger (the script writes the origin and the shift when it opens). */
