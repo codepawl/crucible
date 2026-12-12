@@ -252,6 +252,42 @@ The Jolt adapter refuses `axisControls` and says to use Rapier. `jointMotor` eve
 Rapier has no piston joint of its own, so a piston is this generic joint; the `piston` type above is a shorter way to write it.
 These fields are code only: the MCP `physics.joints` schema is strict and does not list `axisControls`, and `scene_capabilities` does not list them yet.
 
+### Motor force preflight
+
+`preflightPhysicsMotors(definition, options)` tells you, before a bake, whether each joint motor is strong enough to hold its load against gravity. It runs no simulation and gives the same report for the same definition. A motor whose limit is below the load will stall, so you learn that from a list instead of from a bake that goes nowhere.
+
+```js
+import { preflightPhysicsMotors } from 'crucible/addons/physics';
+
+const { motors } = await preflightPhysicsMotors(definition);
+for (const motor of motors) {
+  if (motor.verdict === 'stalls') console.log(`${motor.joint} ${motor.axis}: needs ${motor.load} ${motor.unit}, has ${motor.maxForce}`);
+}
+```
+
+It covers the motors of revolute, prismatic and spherical joints, the `motor` and `spring` of each `axisControls` axis on a generic joint, and the `linearMotor` and `angularMotor` of a piston. Each entry holds `joint`, `type`, `axis` (`"axis"` or `linX` to `angZ`), `kind` (`linear` or `angular`), `drive` (`motor` or `spring`), `unit` (`N` or `N m`), `mode`, `maxForce` (the motor's own `maxForce`, null for a spring), `load`, `ratio` (`maxForce / load`, null when the load is 0), `verdict`, `zeroTarget`, `movingBodies`, `closedLoop` and `approximateMass`.
+
+| Verdict | Meaning |
+| --- | --- |
+| `ok` | The ratio is at least the marginal factor, or the load is 0 |
+| `marginal` | The ratio is from 1 up to the factor (default 1.5; pass `marginalFactor`, above 1 up to 100) |
+| `stalls` | The ratio is below 1 |
+| `unlimited` | A spring: its force is capped only at the engine ceiling of 1e8, so there is no limit to compare |
+| `immovable` | Body B is fixed, kinematic or disabled, so the motor has nothing to move |
+
+`zeroTarget` is true for a velocity motor aimed at 0: it only brakes, so check whether you meant it to drive.
+
+How the load is worked out, at the starting pose and at rest:
+
+- Body B of the joint is the moving side. Its load is body B plus every dynamic body reachable from it through other joints. Fixed, kinematic and disabled bodies end the chain.
+- A linear motor must overcome the gravity force of those bodies projected on the axis, `|g . axis| * mass` summed with each body's `gravityScale`. An angular motor must overcome the gravity torque about the axis through the joint anchor, `|axis . sum(r x m g)|`, with `r` from the anchor to each body's mass centre. The axis is turned by body A's starting rotation.
+- Only gravity counts. Inertia, damping, contacts, force fields and buoyancy are ignored, so a `stalls` is a firm answer and an `ok` is a floor, not a promise.
+- The `Y` and `Z` axes of a generic joint use the frame the solver builds around the joint axis: the shortest turn from X to the axis.
+- A closed loop of joints is cut at body A: body A is never counted or crossed, each body counts once, and the entry carries `closedLoop: true`. Other joints in the loop may carry part of the weight, so treat that load as an upper bound.
+- With density instead of mass on a convex hull collider, the mass comes from its bounding box and the entry carries `approximateMass: true`.
+
+The definition is checked like a bake, with the same caps (`maxBodies`, `maxJoints`) as options, so a bad definition fails with the scene's own error, and a bad `marginalFactor` names what to pass. A motor between two fixed bodies is refused by those checks. The code loads on first use, so a scene that never asks costs nothing, and it is a library call only: no MCP tool or `scene_capabilities` entry exposes it.
+
 ## Tick events
 
 Events run before their tick's integration step.

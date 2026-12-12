@@ -1,0 +1,7 @@
+- entry:physics: the preflight entry point and its on-demand import, so a scene can check motor force limits before a bake.
+- entry:physics+lazy: the preflight module (load from gravity, chain walk, verdicts) that loads only when a caller asks.
+- entry:settle: shares the physics entry code that now holds the preflight function.
+- entry:settle+lazy: the same preflight module as in the physics entry, loaded on demand.
+- entry:physics-runtime: shares the physics entry code that now holds the preflight function.
+- entry:physics-runtime+lazy: the same preflight module as in the physics entry, loaded on demand.
+- scene:agent-scene+lazy: the preflight module sits in the lazy part of the scene bundle; the core scene:agent-scene did not grow.
