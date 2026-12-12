@@ -10,6 +10,8 @@ import { registerSculptFilters, isSculptFilterEntry } from './sculpt-filter-hook
 import { MASK_OP_NAMES, VISIBILITY_NAMES, isMaskEntryName, normalizeMaskEntry, runMaskEntry } from './sculpt-mask-ops.js';
 import { DETAIL_FILTER, normalizeDetailEntry, sculptWithDetail } from './sculpt-detail.js';
 import { COLOUR_FILTER, sculptColourFilterMesh } from './sculpt-colour-filter.js';
+import { CLOTH_FILTER, normalizeClothEntry, checkClothBudget, clothFilter } from './sculpt-cloth-filter.js';
+import { isFrozenGroup } from './sculpt-mask-ops.js';
 
 // Whole-mesh sculpt filters: smooth, inflate, relax, sharpen and enhance. A filter is an entry in the same list as the brush
 // strokes, { filter, strength, iterations, useMask }, so it runs in order with them and a replay gives the same bytes.
@@ -38,11 +40,12 @@ function strengthRange(name) {
 function normalizeFilterEntry(entry, report) {
   if (isMaskEntryName(entry.filter)) return normalizeMaskEntry(entry, report);
   if (entry.filter === DETAIL_FILTER) return normalizeDetailEntry(entry, report);
+  if (entry.filter === CLOTH_FILTER) return normalizeClothEntry(entry, report);
   if (entry.filter === COLOUR_FILTER) throw report('filter', entry.filter, 'a mesh filter; colour paints the corner colours and runs through sculptFilterMesh, not a sculpt edit');
   for (const key of Object.keys(entry)) {
     if (!FILTER_KEYS.includes(key)) throw report(key, entry[key], `one of ${FILTER_KEYS.join(', ')}; remove "${key.slice(0, 32)}"`);
   }
-  if (!SCULPT_FILTER_NAMES.includes(entry.filter)) throw report('filter', entry.filter, `one of ${[...SCULPT_FILTER_NAMES, ...MASK_OP_NAMES, ...VISIBILITY_NAMES, DETAIL_FILTER].join(', ')}`);
+  if (!SCULPT_FILTER_NAMES.includes(entry.filter)) throw report('filter', entry.filter, `one of ${[...SCULPT_FILTER_NAMES, ...MASK_OP_NAMES, ...VISIBILITY_NAMES, DETAIL_FILTER, CLOTH_FILTER].join(', ')}`);
   const [minimum, maximum] = strengthRange(entry.filter);
   const strength = entry.strength === undefined ? DEFAULT_STRENGTH : entry.strength;
   if (typeof strength !== 'number' || !Number.isFinite(strength) || strength < minimum || strength > maximum) {
@@ -73,6 +76,7 @@ function checkFilterBudget(mesh, entries) {
     if (entry.filter === 'relax' && mesh.vertexCount > MAX_RELAX_VERTICES) {
       throw new RangeError(`The relax filter handles up to ${MAX_RELAX_VERTICES} vertices and this mesh has ${mesh.vertexCount}; run decimate or retopo first.`);
     }
+    if (entry.filter === CLOTH_FILTER) checkClothBudget(mesh, entry);
     visits += mesh.vertexCount * (entry.iterations ?? 1);
   }
   if (visits > MAX_SCULPT_VISITS) {
@@ -259,6 +263,7 @@ function relaxFilter(mesh, welded, weights, entry) {
 
 function runWeldedFilter(mesh, welded, weights, entry) {
   if (entry.filter === 'relax') return relaxFilter(mesh, welded, weights, entry);
+  if (entry.filter === CLOTH_FILTER) return clothFilter(welded, weights, entry);
   const adjacency = buildAdjacency(welded);
   if (entry.filter === 'enhance') return enhanceFilter(welded, adjacency, weights, entry);
   const scale = meanEdgeLength(welded);
@@ -297,7 +302,7 @@ function applyFilter(mesh, entry, weights) {
 }
 
 /**
- * Filter a whole mesh: `{ filter: 'smooth' | 'inflate' | 'relax' | 'sharpen' | 'enhance', strength, iterations, useMask }`, or a
+ * Filter a whole mesh: `{ filter: 'smooth' | 'inflate' | 'relax' | 'sharpen' | 'enhance' | 'cloth', strength, iterations, useMask }`, or a
  * colour filter (sculpt-colour-filter.js) that returns a mesh with new corner colours. The mesh's
  * mask (attributes.point.mask) holds vertices back unless `useMask` is false. Returns `{ mesh, movedVertices }`.
  */
@@ -338,7 +343,8 @@ function runOnGroups(mesh, groups, entry, selection) {
   if (isMaskEntryName(entry.filter)) return runMaskEntry(mesh, groups, entry);
   const weights = new Float64Array(mesh.vertexCount);
   for (let vertex = 0; vertex < weights.length; vertex++) {
-    weights[vertex] = selection[vertex] ? (entry.useMask ? 1 - (groups[vertex].mask ?? 0) : 1) : 0;
+    const held = entry.filter === CLOTH_FILTER && isFrozenGroup(groups[vertex]);
+    weights[vertex] = selection[vertex] && !held ? (entry.useMask ? 1 - (groups[vertex].mask ?? 0) : 1) : 0;
   }
   const current = new Float32Array(mesh.vertexCount * 3);
   groups.forEach((group, vertex) => current.set(group.point, vertex * 3));

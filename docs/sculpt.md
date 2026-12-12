@@ -173,7 +173,32 @@ const flat = sculptFilterMesh(paintedMesh, { filter: 'colour', op: 'smooth', ite
 | `contrast` | `amount`: -1 to 1 | `(channel - 0.5) * (1 + amount) + 0.5`. |
 | `smooth` | `iterations`: 1 to 64 | Mixes each vertex colour toward the mean of its neighbouring vertices' mean colours. The vertex's own colour is not in that mean, and every corner of a vertex gets the same target. |
 
-`strength` (0 to 1, default 1) is how far each corner moves to the result, results are clamped to 0 to 1, and `useMask` works as for the shape filters: mask 1 keeps the colour, mask 0.5 moves half as far. The colour filter is library only: a `colour` entry inside a `sculpt` edit is refused with a pointer to `sculptFilterMesh`. There is no cloth filter yet.
+`strength` (0 to 1, default 1) is how far each corner moves to the result, results are clamped to 0 to 1, and `useMask` works as for the shape filters: mask 1 keeps the colour, mask 0.5 moves half as far. The colour filter is library only: a `colour` entry inside a `sculpt` edit is refused with a pointer to `sculptFilterMesh`.
+
+### Cloth filter
+
+The unmasked surface acts as cloth for a few steps: it sags under gravity, puffs up, swells outward or pulls together, while its edges stay close to their starting length. Pin the part that must hold with the mask, and the rest drapes from it.
+
+```js
+import { sculptFilterMesh } from '@codepawlhq/crucible/addons/mesh';
+
+// Mask the border of a flat sheet, then let the inside sag.
+const draped = sculptFilterMesh(maskedSheet, { filter: 'cloth', mode: 'gravity', strength: 0.5, iterations: 32 }).mesh;
+```
+
+| Field | Values | Default |
+| --- | --- | --- |
+| `mode` | `gravity`, `inflate`, `expand`, `pinch` | required |
+| `strength` | 0 to 1 | 0.5 |
+| `iterations` | whole number, 1 to 64 (steps of the cloth) | 8 |
+| `axis` | three numbers, the direction of `gravity` only | `[0, -1, 0]` |
+| `useMask` | `true` holds masked vertices back | `true` |
+
+- `gravity` pushes every free vertex along `axis`. `inflate` pushes along the vertex normal, `expand` away from the centre of the mesh, and `pinch` toward the mean of the neighbours.
+- Each step pushes a vertex `strength` times 0.1 of the mean edge length. Then four sweeps over the edges pull any edge more than 5 percent off its starting length back to that limit. A sagging sheet ends with a mean edge length within about 10 percent of where it began.
+- A vertex with mask 1 stays exactly where it is and mask 0.5 moves half as far. Inside a `sculpt` edit, vertices of hidden faces stay too (see below). The result has no random numbers and the same input gives the same bytes.
+- Limits: the work is about edges times iterations times 4 sweeps and must stay under 40,000,000, or the filter is refused before it runs with the numbers. A mesh of 50,000 vertices at 64 iterations takes about a second.
+- A `cloth` entry works in the `strokes` list of a `sculpt` edit like the other filters, and no tool schema changed for it. `scene_capabilities` does not list its fields yet, so an agent learns them from the error text when it passes a wrong value.
 
 Library code reaches the filters through `sculptFilterMesh`. Agents reach them through the `sculpt` edit of a `scene_create` recipe, `mesh_edit` or `scene_apply`. A recipe with `{ "filter": "relax", "iterations": 8 }` in its `strokes` builds like any brush stroke.
 
