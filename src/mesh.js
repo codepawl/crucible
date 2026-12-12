@@ -139,6 +139,10 @@ export function loadStrandDynamics() {
 export function loadHairGroomOps() {
   return import('./hair-groom-ops.js');
 }
+/** Loads snakeHookStrands and adjustStrandDensity (drag strand tips along a brush stroke, thin or fill the strands under a brush) on first use. */
+export function loadHairGroomBrushes() {
+  return import('./hair-groom-brushes.js');
+}
 /** Loads growChildStrands, followGuideStrands, bakeStrandGroom and readBakedFrame (child strands that follow simulated guides, baked to frames) on first use. */
 export function loadStrandChildren() {
   return import('./strand-children.js');
