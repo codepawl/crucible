@@ -286,3 +286,26 @@ test('subdivision refuses a point crease attribute that is not one number per ve
   });
   assert.throws(() => subdivideMesh(wide, { levels: 1 }), /2 values per vertex; pass one crease number per vertex/);
 });
+
+test('plain blend into a target at factor 1 writes the shape offset exactly next to a huge target offset', () => {
+  const geometry = {
+    positions: Float32Array.of(0, 0, 0),
+    morphTargets: [{ positions: Float32Array.of(1, 0, 0) }, { positions: Float32Array.of(Math.fround(1e20), 0, 0) }],
+    morphTargetNames: ['source', 'other'],
+  };
+  const reached = blendFromShape(geometry, { shape: 'source', factor: 1, target: 'other', selection: { all: true } });
+  assert.equal(reached.geometry.morphTargets[1].positions[0], 1);
+});
+
+test('normals of a vertex that stays put do not mix with a vertex that was at the same place and moved', () => {
+  const geometry = {
+    positions: Float32Array.of(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0, -1, 0),
+    normals: Float32Array.of(0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1),
+    indices: Uint32Array.of(0, 1, 2, 3, 4, 5),
+    morphTargets: [{ positions: Float32Array.of(0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0) }],
+    morphTargetNames: ['lift'],
+  };
+  const { geometry: blended } = blendFromShape(geometry, { shape: 'lift', factor: 1, selection: { vertices: [0] } });
+  assert.deepEqual(Array.from(blended.normals.subarray(9, 12)), [0, 0, 1]);
+  for (let axis = 0; axis < 3; axis++) assert.ok(Math.abs(blended.normals[axis] - 1 / Math.sqrt(3)) < 1e-6, 'the moved vertex has the tilted normal');
+});

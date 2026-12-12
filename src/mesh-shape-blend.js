@@ -80,7 +80,7 @@ function shapeIndex(who, geometry, name, optionName) {
 // Normals follow the edited base so lighting matches the surface; geometry without normals or indices is left as it is.
 function refreshedNormals(geometry, positions, changedVertices) {
   const canRefresh = changedVertices > 0 && geometry.normals instanceof Float32Array && geometry.normals.length === positions.length && geometry.indices?.length > 0;
-  return canRefresh ? { normals: recomputeNormals(geometry, positions) } : {};
+  return canRefresh ? { normals: recomputeNormals({ ...geometry, positions }, positions) } : {};
 }
 
 function changedOnVertex(before, after, vertex) {
@@ -116,7 +116,7 @@ export function blendFromShape(geometry, options) {
       const currentOffset = targetIndex === -1 ? 0 : written[slot];
       if (targetIndex !== -1) {
         // Offset space: adding the base first would lose a small offset next to a large coordinate.
-        written[slot] = add ? currentOffset + factor * source[slot] : currentOffset + factor * (source[slot] - currentOffset);
+        written[slot] = add ? currentOffset + factor * source[slot] : factor === 1 ? source[slot] : currentOffset + factor * (source[slot] - currentOffset);
         continue;
       }
       written[slot] = add ? baseValue + factor * source[slot] : baseValue + factor * (baseValue + source[slot] - baseValue);
