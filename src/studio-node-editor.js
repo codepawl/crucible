@@ -38,6 +38,7 @@ import {
   serializeNodeGraph,
   simplifyNodeGraph,
 } from './studio-node-editor-compile.js';
+import { isEditableTarget } from './studio-mouse-input.js';
 import { SNAP_RADIUS, cardBox, linksTouching, nearestSocket, socketAnchor, wirePath } from './studio-node-wires.js';
 
 export {
@@ -66,6 +67,8 @@ export {
 export { canConnectSockets };
 
 const DRAG_START_DISTANCE = 4;
+const FRAME_MARGIN = 24;
+const WHEEL_LINE_PIXELS = 16;
 
 // ============================================================================================================
 // Interactive Panel
@@ -701,6 +704,10 @@ export function createNodeEditorPanel({ documentReference, controller, announce 
         head,
         body,
       );
+      card.addEventListener('pointerdown', () => {
+        selectedNodeId = node.id;
+        for (const other of nodesLayer.children) other.dataset.selected = other === card ? 'true' : 'false';
+      });
       card.style.left = `${node.x}px`;
       card.style.top = `${node.y}px`;
       return card;
@@ -882,11 +889,32 @@ export function createNodeEditorPanel({ documentReference, controller, announce 
     graphs[activeDomain] = autoLayoutGraph(graphs[activeDomain]);
     renderGraph();
   });
-  fitButton.addEventListener('click', () => {
-    pan = { x: 16, y: 16 };
-    zoom = 1;
+  // Frame all: every card lands inside the viewport, shrunk only when the graph is larger than it.
+  function frameAllNodes() {
+    const graph = graphs[activeDomain];
+    const catalog = NODE_CATALOG[activeDomain];
+    const boxes = graph.nodes.filter(node => catalog[node.type]).map(node => cardBox(catalog[node.type], node));
+    const width = viewport.clientWidth;
+    const height = viewport.clientHeight;
+    if (boxes.length === 0 || !(width > 0) || !(height > 0)) {
+      pan = { x: FRAME_MARGIN, y: FRAME_MARGIN };
+      zoom = 1;
+      applyWorldTransform();
+      return;
+    }
+    const left = Math.min(...boxes.map(box => box.x));
+    const top = Math.min(...boxes.map(box => box.y));
+    const right = Math.max(...boxes.map(box => box.x + box.width));
+    const bottom = Math.max(...boxes.map(box => box.y + box.height));
+    const fit = Math.min((width - 2 * FRAME_MARGIN) / (right - left), (height - 2 * FRAME_MARGIN) / (bottom - top));
+    zoom = clamp(roundNumber(Math.floor(fit * 100) / 100, 2), MIN_ZOOM, 1);
+    pan = {
+      x: Math.round((width - (right - left) * zoom) / 2 - left * zoom),
+      y: Math.round((height - (bottom - top) * zoom) / 2 - top * zoom),
+    };
     applyWorldTransform();
-  });
+  }
+  fitButton.addEventListener('click', frameAllNodes);
   zoomOutButton.addEventListener('click', () => {
     zoom = clamp(roundNumber(zoom - ZOOM_STEP, 2), MIN_ZOOM, MAX_ZOOM);
     applyWorldTransform();
@@ -896,10 +924,18 @@ export function createNodeEditorPanel({ documentReference, controller, announce 
     applyWorldTransform();
   });
 
+  // Scroll and trackpad swipes pan the graph; Ctrl or Cmd with the wheel (a trackpad pinch arrives that way) zooms.
   viewport.addEventListener('wheel', event => {
     event.preventDefault();
-    const factor = event.deltaY < 0 ? ZOOM_STEP : -ZOOM_STEP;
-    zoom = clamp(roundNumber(zoom + factor, 2), MIN_ZOOM, MAX_ZOOM);
+    if (event.ctrlKey || event.metaKey) {
+      const factor = event.deltaY < 0 ? ZOOM_STEP : -ZOOM_STEP;
+      zoom = clamp(roundNumber(zoom + factor, 2), MIN_ZOOM, MAX_ZOOM);
+    } else {
+      const unit = event.deltaMode === 1 ? WHEEL_LINE_PIXELS : 1;
+      const horizontalOnly = event.shiftKey && !event.deltaX;
+      pan.x = Math.round(pan.x - (horizontalOnly ? event.deltaY : (event.deltaX ?? 0)) * unit);
+      pan.y = Math.round(pan.y - (horizontalOnly ? 0 : (event.deltaY ?? 0)) * unit);
+    }
     applyWorldTransform();
   });
 
@@ -912,6 +948,10 @@ export function createNodeEditorPanel({ documentReference, controller, announce 
       return;
     }
     if (selectedLinkId) selectLink(null);
+    if (selectedNodeId) {
+      selectedNodeId = null;
+      for (const card of nodesLayer.children) card.dataset.selected = 'false';
+    }
     viewport.dataset.panning = 'true';
     const startX = event.clientX;
     const startY = event.clientY;
@@ -956,20 +996,46 @@ export function createNodeEditorPanel({ documentReference, controller, announce 
 
   viewport.tabIndex = -1;
   viewport.addEventListener('keydown', event => {
-    if (event.key === 'Escape') {
-      cancelConnection();
-      return;
-    }
-    if ((event.key === 'Delete' || event.key === 'Backspace') && selectedLinkId) {
-      if (event.target !== viewport) return;
-      event.preventDefault();
-      event.stopPropagation();
+    if (event.key === 'Escape') cancelConnection();
+  });
+
+  function removeSelection() {
+    if (selectedLinkId) {
       graphs[activeDomain] = removeLink(graphs[activeDomain], selectedLinkId);
       selectedLinkId = null;
-      commitActiveGraph();
-      renderGraph();
+    } else if (selectedNodeId) {
+      const node = findNode(graphs[activeDomain], selectedNodeId);
+      if (!node || NODE_CATALOG[activeDomain][node.type]?.locked) return;
+      graphs[activeDomain] = removeNodeFromGraph(graphs[activeDomain], node.id);
+      selectedNodeId = null;
+    } else {
+      return;
     }
-  });
+    commitActiveGraph();
+    renderGraph();
+  }
+
+  // Delete and Backspace belong to the editor while the pointer is over it or focus is inside it: they remove the selected wire
+  // or card, or do nothing, and never reach the Studio shortcut that deletes the selected scene object. A field being typed in keeps them.
+  // The listener sits on the document in the capture phase so it runs before Studio's own, whichever element holds focus.
+  let pointerInside = false;
+  root.addEventListener('pointerenter', () => { pointerInside = true; });
+  root.addEventListener('pointerleave', () => { pointerInside = false; });
+  documentReference.addEventListener('keydown', event => {
+    if (root.isConnected === false || event.defaultPrevented) return;
+    const focused = documentReference.activeElement;
+    const inside = pointerInside || root.contains(event.target) || Boolean(focused && root.contains(focused));
+    if (!inside || isEditableTarget(event.target, event.key)) return;
+    if (event.key === 'Home') {
+      event.preventDefault();
+      event.stopPropagation();
+      frameAllNodes();
+    } else if (event.key === 'Delete' || event.key === 'Backspace') {
+      event.preventDefault();
+      event.stopPropagation();
+      removeSelection();
+    }
+  }, true);
 
   function sync() {
     const { recipe, selectedNode, materialId, material } = activeTargetContext();
