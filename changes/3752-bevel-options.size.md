@@ -1,0 +1,1 @@
+- scene:agent-scene+lazy: the bevel options load with the mesh recipe chunk (two new modules plus a few lines in the bevel); the core bundle does not grow.
