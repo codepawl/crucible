@@ -42,6 +42,7 @@ import { decimateMesh, DECIMATE_MODES, DECIMATE_DELIMITERS } from './mesh-decima
 import { isModifierOperation, normalizeModifierEdit, runModifierEdit } from './mesh-modifiers.js';
 import { sculptMesh, checkSculptBudget } from './mesh-sculpt.js';
 import { radialProblem, normalizeRadial } from './sculpt-radial.js';
+import { frameProblem, normalizeFrame } from './sculpt-frame.js';
 import { isSurfaceBrushStroke, requireSurfaceBrushes, SURFACE_BRUSH_TYPES } from './sculpt-brush-hooks.js';
 import { shrinkwrapMesh } from './mesh-shrinkwrap.js';
 import { normalizeShrinkwrapProjection, normalizeDisplaceDirection, SHRINKWRAP_PROJECTION_FIELDS } from './mesh-projection-options.js';
@@ -365,6 +366,11 @@ export function normalizeMeshEdits(edits) {
           const radialIssue = radialProblem(edit.radial);
           if (radialIssue) throw editField(index, 'radial', edit.radial, radialIssue);
           normalized.radial = normalizeRadial(edit.radial);
+        }
+        if (edit.frame !== undefined) {
+          const frameIssue = frameProblem(edit.frame);
+          if (frameIssue) throw editField(index, 'frame', edit.frame, frameIssue);
+          normalized.frame = normalizeFrame(edit.frame);
         }
         break;
       case 'shrinkwrap': {
