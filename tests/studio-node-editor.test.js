@@ -408,7 +408,11 @@ test('wire ends sit in a layer above the cards, one dot per end, on the socket c
   assert.ok(wires.length > 0);
   assert.equal(dots.length, wires.length * 2);
   assert.ok(dots.every(dot => dot.className.includes('crucible-studio-socket-dot') && dot.dataset.socketType), 'a dot carries the socket shape cue');
-  assert.equal(panel.querySelectorAll('.crucible-studio-nodes-wire-stub').length, wires.length * 2);
+  const endsLayer = panel.querySelector('.crucible-studio-nodes-ends');
+  const strokedInEnds = endsLayer.querySelectorAll('path').filter(path => !path.className.includes('crucible-studio-nodes-wire-preview'));
+  assert.equal(strokedInEnds.length, 0, 'the ends layer holds dots only, so no translucent stroke doubles over a wire');
+  assert.equal(NODE_EDITOR_CSS.includes('wire-stub'), false);
+  assert.ok(endsLayer.querySelector('.crucible-studio-nodes-wire-preview'), 'the dragged wire is drawn in the top layer');
   const firstWire = wires[0].getAttribute('d').match(/^M ([-\d.]+) ([-\d.]+)/);
   assert.equal(dots[0].style.left, `${Number(firstWire[1]) - SOCKET_DOT_SIZE / 2}px`);
   assert.equal(dots[0].style.top, `${Number(firstWire[2]) - SOCKET_DOT_SIZE / 2}px`);
@@ -442,6 +446,22 @@ test('a dragged wire takes its source colour and the target ring shows only insi
   assert.equal(preview.dataset.snapped, 'false');
   assert.equal(target.dataset.snap, 'false', 'no ring outside the snap radius');
   assert.notEqual(source.dataset.snap, 'true', 'the source socket never shows the target ring');
+});
+
+test('the dragged wire is assigned its source colour: Color sources use the accent, Fac sources the neutral wire colour', async testContext => {
+  const colourRule = type => new RegExp(`\\.crucible-studio-nodes-wire-preview\\[data-socket-type="${type}"\\][^{]*\\{[^}]*--wire-colour: var\\(--studio-accent\\)`);
+  assert.match(NODE_EDITOR_CSS, colourRule('color'));
+  assert.match(NODE_EDITOR_CSS, /\.crucible-studio-nodes-wire-preview \{[^}]*stroke: var\(--wire-colour, var\(--studio-muted\)\)/);
+  for (const [socketId, type] of [['color', 'color'], ['fac', 'float']]) {
+    const ui = mountStudio(testContext);
+    const panel = await openNodesPanel(ui);
+    panel.querySelector('.crucible-studio-nodes-add-btn').click();
+    byDataset(panel.querySelector('.crucible-studio-nodes-palette'), 'addNodeType', 'noise_texture').click();
+    socketButtonOf(byDataset(panel, 'nodeType', 'noise_texture'), socketId, 'out').click();
+    dispatch(panel.querySelector('.crucible-studio-nodes-viewport'), 'pointermove', { clientX: 300, clientY: 300 });
+    ui.dom.runAnimationFrames(16);
+    assert.equal(panel.querySelector('.crucible-studio-nodes-wire-preview').getAttribute('data-socket-type'), type);
+  }
 });
 
 test('explainNodeGraph and simplifyNodeGraph handle empty and passthrough graphs cleanly', () => {

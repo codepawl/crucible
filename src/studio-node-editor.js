@@ -40,9 +40,6 @@ import {
 } from './studio-node-editor-compile.js';
 import { SNAP_RADIUS, cardBox, linksTouching, nearestSocket, socketAnchor, wirePath } from './studio-node-wires.js';
 
-/** Length of the wire drawn above the card edge at each end, in graph pixels. */
-const WIRE_END_LENGTH = 12;
-
 export {
   AI_NODE_PRESETS,
   NODE_CATALOG,
@@ -286,7 +283,6 @@ export function createNodeEditorPanel({ documentReference, controller, announce 
     selectedLinkId = linkId;
     for (const [id, record] of wireRecords) {
       record.group.dataset.selected = id === linkId ? 'true' : 'false';
-      record.stubs.dataset.selected = id === linkId ? 'true' : 'false';
     }
   }
 
@@ -305,18 +301,12 @@ export function createNodeEditorPanel({ documentReference, controller, announce 
     path.setAttribute('data-socket-type', socketType);
     const hit = createSvgPath('crucible-studio-nodes-wire-hit');
     group.append(path, hit);
-    const stubs = documentReference.createElementNS(svgNS, 'g');
-    stubs.setAttribute('class', 'crucible-studio-nodes-wire-group');
-    stubs.setAttribute('data-socket-type', socketType);
-    stubs.dataset.selected = link.id === selectedLinkId ? 'true' : 'false';
-    const stubPaths = [createSvgPath('crucible-studio-nodes-wire-stub'), createSvgPath('crucible-studio-nodes-wire-stub')];
-    stubs.append(...stubPaths);
     const inputType = findSocket(activeDomain, toNode.type, link.toSocket, 'in')?.type ?? socketType;
     const endDots = [socketType, inputType].map(type => createElement(documentReference, 'span', {
       className: 'crucible-studio-socket-dot crucible-studio-nodes-wire-end',
       dataset: { socketType: type, hover: 'false' },
     }));
-    const record = { link, group, path, hit, stubs, stubPaths, endDots };
+    const record = { link, group, path, hit, endDots };
     hit.addEventListener('pointerenter', () => setWireHover(record, true));
     hit.addEventListener('pointerleave', () => setWireHover(record, false));
     hit.addEventListener('click', event => {
@@ -341,8 +331,6 @@ export function createNodeEditorPanel({ documentReference, controller, announce 
     });
     record.path.setAttribute('d', path);
     record.hit.setAttribute('d', path);
-    record.stubPaths[0].setAttribute('d', `M ${start.x} ${start.y} H ${start.x + WIRE_END_LENGTH}`);
-    record.stubPaths[1].setAttribute('d', `M ${end.x - WIRE_END_LENGTH} ${end.y} H ${end.x}`);
     placeEndDot(record.endDots[0], start);
     placeEndDot(record.endDots[1], end);
   }
@@ -375,8 +363,9 @@ export function createNodeEditorPanel({ documentReference, controller, announce 
     if (selectedLinkId && !wireRecords.has(selectedLinkId)) selectedLinkId = null;
     previewPath = createSvgPath('crucible-studio-nodes-wire-preview');
     previewPath.hidden = true;
-    wireSvg.replaceChildren(...[...wireRecords.values()].map(record => record.group), previewPath);
-    endsSvg.replaceChildren(...[...wireRecords.values()].map(record => record.stubs));
+    wireSvg.replaceChildren(...[...wireRecords.values()].map(record => record.group));
+    // The dragged wire lives in the top layer so it is never hidden by a card or told apart from the wires below.
+    endsSvg.replaceChildren(previewPath);
     endsLayer.replaceChildren(endsSvg, ...[...wireRecords.values()].flatMap(record => record.endDots));
     updatePreview();
   }

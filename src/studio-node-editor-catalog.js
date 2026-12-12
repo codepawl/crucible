@@ -801,17 +801,6 @@ export const NODE_EDITOR_CSS = `
 .crucible-studio-nodes-wire-end[data-hover="true"] {
   transform: scale(1.35);
 }
-.crucible-studio-nodes-wire-group[data-selected="true"] .crucible-studio-nodes-wire-stub {
-  stroke: var(--studio-text);
-}
-.crucible-studio-nodes-wire-stub {
-  fill: none;
-  stroke: var(--wire-colour);
-  stroke-width: 2px;
-  stroke-linecap: round;
-  vector-effect: non-scaling-stroke;
-  pointer-events: none;
-}
 .crucible-studio-node-params {
   display: grid;
   gap: ${NODE_PARAM_GAP}px;
