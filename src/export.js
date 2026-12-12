@@ -6,6 +6,7 @@ import { boxProjectedGeometry, columnLengths } from './export-box-uv.js';
 import { createTextureWriter } from './export-textures.js';
 import { createGlbWriter } from './export-writer.js';
 import { writeLodNodes } from './export-lods.js';
+import { MATERIAL_VARIANTS_EXTENSION, mappingsForNode, planMaterialVariants } from './export-material-variants.js';
 import { writeCamera, writeLights } from './export-scene-extras.js';
 import { buildHierarchy, decomposeMatrix, hierarchyNodeFields, hostOfPart, normalizedWeights, relativeMatrix, writeAnimations, writeSkin } from './export-skeleton.js';
 
@@ -134,7 +135,7 @@ function validateTransformColumns(matrix, part, nodePaths) {
 }
 
 const TEXTURE_CHANNELS = ['map', 'normalMap', 'metallicRoughnessMap', 'occlusionMap', 'emissiveMap'];
-const OPTION_NAMES = ['clips', 'nodes', 'maxTextureSize', 'nodePaths', 'camera', 'lights'];
+const OPTION_NAMES = ['clips', 'nodes', 'maxTextureSize', 'nodePaths', 'camera', 'lights', 'variants'];
 
 function validateOptions(options) {
   if (!options || typeof options !== 'object') throw new TypeError('GLB export options must be an object.');
@@ -298,7 +299,7 @@ function usesSecondUvSet(material) {
  * Options: `clips` (createAnimationClip form, track targets are node names), `nodes` (the `nodes` of a parsed asset,
  * which hold joints and groups, so skinned parts and clips keep their hierarchy), `maxTextureSize` (default 2048),
  * `nodePaths` (part name to a label such as "parent > child", which an error names), `camera` (`{ eye, target, up, fov, near, far }`,
- * written as a glTF camera) and `lights` (`{ pointLights, spotLights }` as the scene environment holds them, written with KHR_lights_punctual).
+ * written as a glTF camera), `variants` (`[{ name, materials: { <part name>: <material record or part name> } }]`, up to 16, written as KHR_materials_variants) and `lights` (`{ pointLights, spotLights }` as the scene environment holds them, written with KHR_lights_punctual).
  */
 function withNodeProperties(target, properties) {
   if (properties && Object.keys(properties).length) target.extras = { ...target.extras, properties };
@@ -331,6 +332,11 @@ export function exportGlb(parts, options = {}) {
     }
     validateSkinnedPart(part);
     requireUvsForTextures(part);
+  }
+  const variantPlan = options.variants === undefined ? null : planMaterialVariants(options.variants, parts);
+  for (const [nodeId, choices] of variantPlan?.choices ?? []) {
+    const part = parts.find(candidate => candidate.name === nodeId);
+    for (const { material } of choices) requireUvsForTextures({ name: nodeId, geometry: part.geometry, material });
   }
   // The parts of a mesh with material slots share a name and a matrix: they become one mesh node with a primitive per slot.
   const slotParts = new Map();
@@ -387,8 +393,13 @@ export function exportGlb(parts, options = {}) {
   }
 
   nodeParts.forEach((part, partIndex) => {
-    const primitives = (slotParts.get(part.name) ?? [part]).map(sibling => ({ ...geometryFor(sibling), material: materialIndexFor(sibling) }));
-    const meshKey = primitives.map(primitive => `${primitive.indices}:${primitive.material}`).join('|');
+    const primitives = (slotParts.get(part.name) ?? [part]).map(sibling => {
+      const primitive = { ...geometryFor(sibling), material: materialIndexFor(sibling) };
+      const mappings = variantPlan ? mappingsForNode(variantPlan, sibling.name, material => materialIndexFor({ material }), index => variantPlan.names[index]) : [];
+      if (mappings.length) primitive.extensions = { [MATERIAL_VARIANTS_EXTENSION]: { mappings } };
+      return primitive;
+    });
+    const meshKey = primitives.map(primitive => `${primitive.indices}:${primitive.material}:${JSON.stringify(primitive.extensions ?? '')}`).join('|');
     if (!meshes.has(meshKey)) {
       meshes.set(meshKey, document.meshes.length);
       // glTF has no field for morph target names; the common convention is mesh.extras.targetNames.
@@ -420,6 +431,10 @@ export function exportGlb(parts, options = {}) {
   if (options.camera) sceneRoots.push(writeCamera(writer, options.camera));
   if (options.lights) sceneRoots.push(...writeLights(writer, options.lights));
   document.scenes[0].nodes = sceneRoots;
+  if (variantPlan) {
+    document.extensions = { ...document.extensions, [MATERIAL_VARIANTS_EXTENSION]: { variants: variantPlan.names.map(name => ({ name })) } };
+    writer.addExtension(MATERIAL_VARIANTS_EXTENSION);
+  }
   if (options.clips?.length) {
     for (const [index, node] of document.nodes.entries()) {
       if (!nodeIndexByName.has(node.name)) nodeIndexByName.set(node.name, index);
