@@ -2545,6 +2545,21 @@ test('the agent cursor stays away for a file the person opens and takes a name p
   assert.equal(ui.status(), 'Agent changed the scene look');
 });
 
+test('agentEditAnnounce off keeps the edit and the screen reader text but draws no notice', testContext => {
+  const ui = mountStudio(testContext);
+  const cursor = ui.viewport.querySelector('.crucible-studio-agent-cursor');
+  const toast = ui.root.querySelector('.crucible-studio-status');
+  ui.studio.showAgentEdit({ name: 'Claude', nodeIds: ['orb'] });
+  assert.equal(toast.getAttribute('data-quiet'), null, 'on by default: the notice is drawn');
+  ui.studio.setPreference('agentEditAnnounce', false);
+  ui.studio.showAgentEdit({ name: 'Claude', nodeIds: ['hero'] });
+  assert.equal(toast.getAttribute('data-quiet'), 'true', 'no visible notice');
+  assert.equal(ui.status(), 'Claude edited hero', 'a screen reader still hears it');
+  assert.equal(cursor.dataset.nodeId, 'hero', 'the cursor still flies to the object');
+  assert.equal(ui.studio.setPreference('agentEditAnnounce', 'no'), true, 'a value that is not a boolean falls back to the default');
+  assert.throws(() => ui.studio.setPreference('agentEditAnnounced', false), /Unknown Studio preference/);
+});
+
 test('showAgentEdit points at named objects, skips unknown ones and rejects bad input', testContext => {
   const ui = mountStudio(testContext);
   const cursor = ui.viewport.querySelector('.crucible-studio-agent-cursor');

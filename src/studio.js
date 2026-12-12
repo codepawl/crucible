@@ -3938,7 +3938,7 @@ export function createStudio(container, {
     if (preferences.agentCursorVisible) {
       agentPresence.show({ name: label, nodeIds });
     }
-    announce(describeAgentEdit(label, { nodeIds, removedNodeIds, otherChange }));
+    announce(describeAgentEdit(label, { nodeIds, removedNodeIds, otherChange }), undefined, undefined, { quiet: !preferences.agentEditAnnounce });
   }
 
   // The saved shot has no handles, outlines, marks or agent pointer, so none of them is built while Export is open.
