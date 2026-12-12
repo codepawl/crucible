@@ -615,23 +615,29 @@ test('the thought bubble preference defaults to partial, is one select next to A
   assert.equal(JSON.parse(saved.get('crucible-studio-preferences')).agentThoughtBubble, 'partial');
 });
 
-test('the Studio handle pushes a thought and an agent kind to the cursor, and the cursor setting and the bubble mode gate it (#4104)', testContext => {
+test('the Studio handle pushes a thought and an agent kind to the cursor, and the cursor setting and the thought mode gate it (#4104)', testContext => {
   const ui = mountStudio(testContext);
   const cursor = ui.root.querySelector('.crucible-studio-agent-cursor');
-  const bubble = cursor.querySelector('.crucible-studio-agent-thought');
+  const thoughtBody = cursor.querySelector('.crucible-studio-agent-thought');
   assert.equal(ui.studio.setAgentThought({ text: 'Checking the lights. Moving the orb now', state: 'thinking' }), true);
-  assert.equal(bubble.hidden, false);
-  assert.equal(bubble.dataset.mode, 'partial');
+  assert.equal(thoughtBody.hidden, false);
+  assert.equal(thoughtBody.dataset.mode, 'partial');
   assert.equal(ui.studio.setAgentKind('crucible'), true);
-  assert.equal(cursor.dataset.mascot, 'crucible');
+  const markSlot = cursor.querySelector('.crucible-studio-agent-mark');
+  assert.equal(markSlot.hidden, false, 'the mascot sits in the label');
   assert.equal(ui.studio.setAgentKind('unknown-agent'), false);
+  assert.equal(markSlot.hidden, true, 'an agent without art shows its name only');
+  const [{ id: nodeId }] = ui.studio.exportRecipe().nodes;
+  assert.equal(ui.studio.setAgentThought({ text: 'Moving the node', state: 'working', nodeId }), true);
+  assert.equal(cursor.dataset.nodeId, nodeId, 'a nodeId that exists in the scene sends the cursor there');
+  assert.equal(ui.studio.setAgentThought({ text: 'Moving the node', state: 'working', nodeId: 'no-such-node' }), true, 'an id that is not in the scene is ignored');
   assert.throws(() => ui.studio.setAgentThought({ text: 'Hello', state: 'dreaming' }), /thought state must be one of/);
   ui.studio.setPreference('agentThoughtBubble', 'off');
-  assert.equal(bubble.hidden, true, 'off takes the bubble away at once');
+  assert.equal(thoughtBody.hidden, true, 'off takes the thought away at once');
   assert.equal(ui.studio.setAgentThought({ text: 'Hello', state: 'thinking' }), false);
   ui.studio.setPreference('agentThoughtBubble', 'verbose');
   ui.studio.setPreference('agentCursorVisible', false);
-  assert.equal(ui.studio.setAgentThought({ text: 'Hello', state: 'thinking' }), false, 'no cursor, no bubble');
+  assert.equal(ui.studio.setAgentThought({ text: 'Hello', state: 'thinking' }), false, 'no cursor, no thought');
   assert.equal(cursor.hidden, true);
   assert.throws(() => ui.studio.setAgentKind('Not An Id'), /short lowercase id/);
 });

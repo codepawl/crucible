@@ -1,6 +1,6 @@
-// The thought bubble beside the agent cursor: what the agent is thinking, in one short line (partial), a few lines
-// (verbose) or not at all (off). The text is model output, so it only ever becomes text content, with its length bounded
-// and its control characters removed. The bubble is a child of the cursor, so it travels with it on the same glide.
+// What the agent is thinking, shown inside the label that hangs from its cursor: one surface that reads "[mascot] Name" and
+// grows to hold one short line (partial) or a few lines (verbose) of the thought. The text is model output, so it only ever
+// becomes text content, with its length bounded and its control characters removed.
 import { registerStudioStyle } from './studio-registry.js';
 
 export const THOUGHT_BUBBLE_MODES = Object.freeze(['partial', 'verbose', 'off']);
@@ -8,21 +8,24 @@ export const DEFAULT_THOUGHT_BUBBLE_MODE = 'partial';
 export const THOUGHT_STATES = Object.freeze(['thinking', 'working', 'done', 'idle']);
 export const PARTIAL_CHARACTERS = 32;
 export const VERBOSE_CHARACTERS = 160;
-// A model can stream far more than a bubble shows, so only the newest words are ever looked at.
+// A model can stream far more than the label shows, so only the newest words are ever looked at.
 export const MAXIMUM_THOUGHT_SOURCE_CHARACTERS = 4000;
 export const THOUGHT_LINGER_MILLISECONDS = 4000;
-// A stream of single words changes the bubble at most this often, so the line reads instead of flickering.
+// A stream of single words changes the line at most this often, so it reads instead of flickering.
 export const THOUGHT_UPDATE_MILLISECONDS = 120;
 const FADE_OUT_MILLISECONDS = 160;
 const VIEWPORT_MARGIN_PIXELS = 8;
-// The clear space between the cursor tip and the bubble, as the studio-space-4 step of the styles below.
-const BUBBLE_GAP_PIXELS = 4;
-// The room each mode can take, with its widest and tallest case, used to choose the side before the text is measured.
-const BUBBLE_SIZE = Object.freeze({ partial: { width: 240, height: 32 }, verbose: { width: 280, height: 76 } });
-const ART_SIZE_PIXELS = 28;
-const NAME_TAG_DROP_PIXELS = 52;
-// The name tag starts 19 px right of the pointer origin.
-const NAME_TAG_OFFSET_PIXELS = 19;
+// The label hangs from the pointer: its left edge 18.7 px right of the tip (4 px clear of the arrow head), its top 15 px below.
+export const LABEL_OFFSET_PIXELS = Object.freeze({ right: 18.7, left: 0.3, below: 15, above: 4 });
+// The label's width in each mode is fixed, so the line does not jump while text streams. Heights are measured from the render: the name row and the line count times 17 px, plus 4 px above and below.
+export const LABEL_SIZES = Object.freeze({ partial: { width: 232, height: 42 }, verbose: { width: 264, height: 76 } });
+const NAME_ONLY_HEIGHT_PIXELS = 25;
+const NAME_CHARACTER_PIXELS = 7;
+const MARK_PIXELS = 22;
+const LABEL_PADDING_PIXELS = 20;
+const MAXIMUM_NAME_ONLY_WIDTH_PIXELS = 280;
+// Studio's toasts sit along the top of the viewport; a label keeps clear of them when it can.
+const TOAST_CLEARANCE_PIXELS = 56;
 
 // C0 and C1 controls, line and paragraph separators, zero width and direction override characters, and the byte order mark.
 const UNSAFE_CHARACTERS = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g;
@@ -66,7 +69,7 @@ function lastClauseOf(text, maximum) {
   return clause.length >= 10 && clause.length <= maximum ? clause : sentence;
 }
 
-/** What a bubble in `mode` shows for `text`: the last sentence or clause cut to a line (partial), the newest words (verbose), or nothing. */
+/** What a label in `mode` shows for `text`: the last sentence or clause cut to a line (partial), the newest words (verbose), or nothing. */
 export function summarizeThought(text, mode) {
   const clean = cleanThoughtText(text);
   if (clean === '' || mode === 'off') {
@@ -78,32 +81,60 @@ export function summarizeThought(text, mode) {
   return cutToTail(lastClauseOf(clean, PARTIAL_CHARACTERS), PARTIAL_CHARACTERS);
 }
 
-/**
- * Chooses the side of the cursor tip `point` ([x, y] in viewport pixels) that keeps a bubble in `mode` inside the
- * viewport. The bubble sits above and beside the tip; it goes left near the right edge and below near the top.
- */
-export function chooseBubblePlacement(point, viewportWidth, viewportHeight, mode) {
-  const size = BUBBLE_SIZE[mode] ?? BUBBLE_SIZE.partial;
-  const [x, y] = point;
-  const roomRight = viewportWidth - (x + ART_SIZE_PIXELS + BUBBLE_GAP_PIXELS) - VIEWPORT_MARGIN_PIXELS;
-  const roomLeft = x - BUBBLE_GAP_PIXELS - VIEWPORT_MARGIN_PIXELS;
-  const horizontal = roomRight >= size.width || roomRight >= roomLeft ? 'right' : 'left';
-  const room = horizontal === 'right' ? roomRight : roomLeft;
-  const roomAbove = y - BUBBLE_GAP_PIXELS - size.height - VIEWPORT_MARGIN_PIXELS;
-  const roomBelow = viewportHeight - (y + NAME_TAG_DROP_PIXELS) - size.height - VIEWPORT_MARGIN_PIXELS;
-  const vertical = roomAbove >= 0 || roomAbove >= roomBelow ? 'above' : 'below';
-  return { horizontal, vertical, maximumWidth: Math.max(0, Math.min(size.width, Math.floor(room))) };
+/** The room a label needs: the thought's fixed size in `mode`, or the width of "[mascot] Name" with no thought. */
+export function labelSizeFor({ mode, nameLength, hasMark }) {
+  if (mode && LABEL_SIZES[mode]) {
+    return LABEL_SIZES[mode];
+  }
+  const width = nameLength * NAME_CHARACTER_PIXELS + (hasMark ? MARK_PIXELS : 0) + LABEL_PADDING_PIXELS;
+  return { width: Math.min(width, MAXIMUM_NAME_ONLY_WIDTH_PIXELS), height: NAME_ONLY_HEIGHT_PIXELS };
+}
+
+function overlapArea(first, second) {
+  if (!second) {
+    return 0;
+  }
+  const width = Math.min(first.right, second.right) - Math.max(first.left, second.left);
+  const height = Math.min(first.bottom, second.bottom) - Math.max(first.top, second.top);
+  return width > 0 && height > 0 ? width * height : 0;
+}
+
+const PLACEMENT_ORDER = Object.freeze([['right', 'below'], ['left', 'below'], ['right', 'above'], ['left', 'above']]);
+
+function labelRect([x, y], horizontal, vertical, { width, height }) {
+  const left = horizontal === 'right' ? x + LABEL_OFFSET_PIXELS.right : x - LABEL_OFFSET_PIXELS.left - width;
+  const top = vertical === 'below' ? y + LABEL_OFFSET_PIXELS.below : y - LABEL_OFFSET_PIXELS.above - height;
+  return { left, top, right: left + width, bottom: top + height };
 }
 
 /**
- * Chooses the side of the cursor the agent name tag sits on so the tag stays inside the viewport: right of the tip, or left
- * of it near the right edge. `maximumWidth` is the room on that side, so a very long name is cut instead of leaving.
+ * Chooses the side of the cursor tip `point` ([x, y] in viewport pixels) where the whole label goes: right or left of the
+ * tip, below or above it. The label stays inside the viewport, keeps off `avoid` (the bounds of the object the cursor
+ * works on, as { left, top, right, bottom }) and clear of the toast area at the top, in that order of importance.
+ * `maximumWidth` is the room on the chosen side, so a very long name is cut instead of leaving the viewport.
  */
-export function chooseNameTagPlacement(x, viewportWidth, hasMascot) {
-  const roomRight = viewportWidth - (hasMascot ? x : x + NAME_TAG_OFFSET_PIXELS) - VIEWPORT_MARGIN_PIXELS;
-  const roomLeft = (hasMascot ? x + ART_SIZE_PIXELS : x) - VIEWPORT_MARGIN_PIXELS;
-  const side = roomRight >= roomLeft ? 'right' : 'left';
-  return { side, maximumWidth: Math.max(0, Math.floor(side === 'right' ? roomRight : roomLeft)) };
+export function chooseLabelPlacement(point, viewportWidth, viewportHeight, { width, height, avoid = null }) {
+  let best = null;
+  for (const [horizontal, vertical] of PLACEMENT_ORDER) {
+    const rect = labelRect(point, horizontal, vertical, { width, height });
+    const inside = rect.left >= VIEWPORT_MARGIN_PIXELS && rect.right <= viewportWidth - VIEWPORT_MARGIN_PIXELS
+      && rect.top >= VIEWPORT_MARGIN_PIXELS && rect.bottom <= viewportHeight - VIEWPORT_MARGIN_PIXELS;
+    if (!inside) {
+      continue;
+    }
+    const toastPenalty = rect.top < TOAST_CLEARANCE_PIXELS ? 1e6 : 0;
+    const score = overlapArea(rect, avoid) + toastPenalty;
+    if (best === null || score < best.score) {
+      best = { horizontal, vertical, score };
+    }
+  }
+  const roomRight = viewportWidth - (point[0] + LABEL_OFFSET_PIXELS.right) - VIEWPORT_MARGIN_PIXELS;
+  const roomLeft = point[0] - LABEL_OFFSET_PIXELS.left - VIEWPORT_MARGIN_PIXELS;
+  const horizontal = best?.horizontal ?? (roomRight >= roomLeft ? 'right' : 'left');
+  const roomBelow = viewportHeight - (point[1] + LABEL_OFFSET_PIXELS.below) - height - VIEWPORT_MARGIN_PIXELS;
+  const vertical = best?.vertical ?? (roomBelow >= 0 ? 'below' : 'above');
+  const room = horizontal === 'right' ? roomRight : roomLeft;
+  return { horizontal, vertical, maximumWidth: Math.max(0, Math.min(width, Math.floor(room))) };
 }
 
 function createMark(documentReference) {
@@ -116,14 +147,14 @@ function createMark(documentReference) {
 }
 
 /**
- * Creates the bubble. `readMode()` gives the setting, `isReducedMotion()` the motion preference, `onDismissed()` is called
- * when the bubble has faded or been hidden by its state. Returns the element to mount and the calls that drive it.
+ * Creates the thought body that sits under the name in the label: a line of text, or the thinking mark while there are no
+ * words yet. `readMode()` gives the setting, `isReducedMotion()` the motion preference, `onDismissed()` is called when the
+ * thought has faded or its state ended it, and `onChange()` when the body appears or goes, because the label then resizes.
  */
-export function createThoughtBubble(documentReference, { readMode, isReducedMotion = () => false, onDismissed = () => {} }) {
+export function createThoughtBody(documentReference, { readMode, isReducedMotion = () => false, onDismissed = () => {}, onChange = () => {} }) {
   const element = documentReference.createElement('div');
   element.className = 'crucible-studio-agent-thought';
   element.hidden = true;
-  element.setAttribute('aria-hidden', 'true');
   const lineElement = documentReference.createElement('span');
   lineElement.className = 'crucible-studio-agent-thought-line';
   const mark = createMark(documentReference);
@@ -137,7 +168,6 @@ export function createThoughtBubble(documentReference, { readMode, isReducedMoti
   let lingerTimer = null;
   let hideTimer = null;
   let live = false;
-  let lastPlacement = '';
 
   function clearTimers() {
     clearTimeout(updateTimer);
@@ -151,10 +181,14 @@ export function createThoughtBubble(documentReference, { readMode, isReducedMoti
   function conceal() {
     clearTimeout(hideTimer);
     hideTimer = null;
+    const wasShown = !element.hidden;
     element.hidden = true;
     delete element.dataset.shown;
     shownText = null;
     shownState = null;
+    if (wasShown) {
+      onChange();
+    }
   }
 
   function dismiss() {
@@ -164,9 +198,7 @@ export function createThoughtBubble(documentReference, { readMode, isReducedMoti
     clearTimeout(lingerTimer);
     updateTimer = null;
     lingerTimer = null;
-    if (element.hidden) {
-      conceal();
-    } else if (isReducedMotion()) {
+    if (element.hidden || isReducedMotion()) {
       conceal();
     } else {
       element.dataset.shown = 'false';
@@ -195,10 +227,9 @@ export function createThoughtBubble(documentReference, { readMode, isReducedMoti
     }
     clearTimeout(hideTimer);
     hideTimer = null;
-    if (element.hidden || element.dataset.shown !== 'true') {
-      element.hidden = false;
-      element.dataset.shown = 'true';
-    }
+    const appears = element.hidden;
+    element.hidden = false;
+    element.dataset.shown = 'true';
     element.dataset.mode = mode;
     element.dataset.state = latest.state;
     element.dataset.empty = String(line === '');
@@ -208,6 +239,9 @@ export function createThoughtBubble(documentReference, { readMode, isReducedMoti
     }
     mark.hidden = !showsMark;
     shownState = latest.state;
+    if (appears) {
+      onChange();
+    }
   }
 
   function schedule() {
@@ -225,7 +259,10 @@ export function createThoughtBubble(documentReference, { readMode, isReducedMoti
     get live() {
       return live;
     },
-    /** Takes the newest thought. Returns true when the bubble is, or is about to be, showing something. */
+    get shown() {
+      return !element.hidden;
+    },
+    /** Takes the newest thought. Returns true when the body is, or is about to be, showing something. */
     setThought({ text = '', state = 'thinking' } = {}) {
       if (!THOUGHT_STATES.includes(state)) {
         throw new TypeError(`The thought state must be one of ${THOUGHT_STATES.join(', ')}, not ${JSON.stringify(state)}.`);
@@ -243,19 +280,6 @@ export function createThoughtBubble(documentReference, { readMode, isReducedMoti
         startLinger();
       }
       return live;
-    },
-    /** Puts the bubble on the side of the cursor tip that fits: call it whenever the tip or the viewport size changes. */
-    place(point, viewportWidth, viewportHeight) {
-      const mode = readMode();
-      const { horizontal, vertical, maximumWidth } = chooseBubblePlacement(point, viewportWidth, viewportHeight, mode);
-      const key = `${horizontal}${vertical}${maximumWidth}${mode}`;
-      if (key === lastPlacement) {
-        return;
-      }
-      lastPlacement = key;
-      element.dataset.side = horizontal;
-      element.dataset.vertical = vertical;
-      element.style.setProperty('--studio-agent-thought-room', `${maximumWidth}px`);
     },
     /** Draws the current thought again, for a changed mode. */
     refresh() {
@@ -276,83 +300,63 @@ export function createThoughtBubble(documentReference, { readMode, isReducedMoti
 }
 
 registerStudioStyle(`
-.crucible-studio-agent-cursor {
-  --studio-agent-art-size: 20px;
-  --studio-agent-thought-gap: var(--studio-space-4);
-  --studio-agent-tag-gap: var(--studio-space-4);
-  --studio-agent-tag-bottom: 34px;
-}
-.crucible-studio-agent-cursor[data-mascot] {
-  --studio-agent-art-size: 28px;
-  --studio-agent-thought-gap: calc(var(--studio-space-4) + var(--studio-space-4) / 2);
-  --studio-agent-tag-bottom: calc(var(--studio-agent-art-size) + var(--studio-agent-tag-gap) + 19px);
-}
-.crucible-studio-agent-art { display: flex; flex: none; }
-.crucible-studio-agent-cursor .crucible-studio-agent-art svg,
-.crucible-studio-agent-cursor .crucible-studio-agent-art img {
-  inline-size: var(--studio-agent-art-size); block-size: var(--studio-agent-art-size);
-}
-.crucible-studio-agent-cursor[data-mascot] .crucible-studio-agent-art svg {
-  fill: none; stroke: none; filter: none;
-}
-.crucible-studio-agent-cursor .crucible-studio-agent-name {
-  position: absolute;
-  margin: 0;
-  inset-block-start: 15px;
-  inset-inline-start: calc(14.7px + var(--studio-agent-tag-gap));
-  max-inline-size: var(--studio-agent-name-room, none);
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.crucible-studio-agent-cursor[data-name-side="left"] .crucible-studio-agent-name {
-  inset-inline-start: auto;
-  inset-inline-end: calc(100% - 3.7px + var(--studio-agent-tag-gap));
-  border-radius: 8px 3px 8px 8px;
-}
-.crucible-studio-agent-cursor[data-mascot] .crucible-studio-agent-name {
-  inset-block-start: calc(var(--studio-agent-art-size) + var(--studio-agent-tag-gap));
-  inset-inline-start: 0;
-}
-.crucible-studio-agent-cursor[data-mascot][data-name-side="left"] .crucible-studio-agent-name {
-  inset-inline-start: auto;
-  inset-inline-end: 0;
-}
-.crucible-studio-agent-thought {
+.crucible-studio-agent-cursor { --studio-agent-gap: var(--studio-space-4); }
+.crucible-studio-agent-label {
   position: absolute;
   z-index: 1;
+  box-sizing: border-box;
   inline-size: max-content;
-  max-inline-size: var(--studio-agent-thought-room, 240px);
+  max-inline-size: var(--studio-agent-label-room, 280px);
   padding: var(--studio-space-4) var(--studio-space-8);
-  border: 1px solid var(--studio-agent-color, var(--studio-accent));
   border-radius: var(--studio-radius-control);
   background: var(--studio-panel);
   color: var(--studio-text);
-  font: 500 11.5px/1.4 var(--studio-font);
+  font: 500 11.5px/17px var(--studio-font);
   pointer-events: none;
-  transform-origin: var(--studio-agent-thought-origin, 0 100%);
+  interpolate-size: allow-keywords;
+  transition: inline-size var(--studio-motion-base) var(--studio-ease-out);
 }
+.crucible-studio-agent-label[data-thought="partial"] { inline-size: 232px; }
+.crucible-studio-agent-label[data-thought="verbose"] { inline-size: 264px; }
+.crucible-studio-agent-cursor[data-label-side="right"] .crucible-studio-agent-label { inset-inline-start: calc(14.7px + var(--studio-agent-gap)); }
+.crucible-studio-agent-cursor[data-label-side="left"] .crucible-studio-agent-label { inset-inline-end: calc(100% - 3.7px + var(--studio-agent-gap)); }
+.crucible-studio-agent-cursor[data-label-vertical="below"] .crucible-studio-agent-label { inset-block-start: 15px; }
+.crucible-studio-agent-cursor[data-label-vertical="above"] .crucible-studio-agent-label { inset-block-end: calc(100% + var(--studio-agent-gap)); }
+.crucible-studio-agent-head { display: flex; align-items: center; gap: var(--studio-space-4); block-size: 17px; }
+.crucible-studio-agent-mark { display: flex; flex: none; inline-size: 16px; block-size: 16px; }
+.crucible-studio-agent-mark[hidden] { display: none; }
+.crucible-studio-agent-cursor .crucible-studio-agent-mark svg,
+.crucible-studio-agent-cursor .crucible-studio-agent-mark img {
+  inline-size: 16px; block-size: 16px; fill: none; stroke: none; filter: none;
+}
+.crucible-studio-agent-name {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--studio-text);
+  font: 600 11.5px/17px var(--studio-font);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.crucible-studio-agent-thought { display: block; }
 .crucible-studio-agent-thought[hidden] { display: none; }
-.crucible-studio-agent-thought[data-side="right"] { inset-inline-start: calc(var(--studio-agent-art-size) + var(--studio-agent-thought-gap)); --studio-agent-thought-origin: 0 100%; }
-.crucible-studio-agent-thought[data-side="left"] { inset-inline-end: calc(100% + var(--studio-agent-thought-gap)); --studio-agent-thought-origin: 100% 100%; }
-.crucible-studio-agent-thought[data-vertical="above"] { inset-block-end: calc(100% + var(--studio-agent-thought-gap)); }
-.crucible-studio-agent-thought[data-vertical="below"] { inset-block-start: calc(var(--studio-agent-tag-bottom) + var(--studio-agent-thought-gap)); }
-.crucible-studio-agent-thought[data-side="right"][data-vertical="above"] { border-end-start-radius: var(--studio-space-4); }
-.crucible-studio-agent-thought[data-side="left"][data-vertical="above"] { border-end-end-radius: var(--studio-space-4); }
-.crucible-studio-agent-thought[data-side="right"][data-vertical="below"] { border-start-start-radius: var(--studio-space-4); --studio-agent-thought-origin: 0 0; }
-.crucible-studio-agent-thought[data-side="left"][data-vertical="below"] { border-start-end-radius: var(--studio-space-4); --studio-agent-thought-origin: 100% 0; }
 .crucible-studio-agent-thought-line { display: block; overflow: hidden; }
 .crucible-studio-agent-thought[data-mode="partial"] .crucible-studio-agent-thought-line { white-space: nowrap; text-overflow: ellipsis; }
 .crucible-studio-agent-thought[data-mode="verbose"] .crucible-studio-agent-thought-line {
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; white-space: normal; overflow-wrap: anywhere;
 }
 .crucible-studio-agent-thought[data-empty="true"] .crucible-studio-agent-thought-line { display: none; }
-.crucible-studio-agent-thinking { display: inline-flex; gap: var(--studio-space-4); align-items: center; block-size: 16px; }
+.crucible-studio-agent-thinking { display: flex; gap: var(--studio-space-4); align-items: center; block-size: 17px; }
 .crucible-studio-agent-thinking[hidden] { display: none; }
 .crucible-studio-agent-thinking > span { inline-size: 4px; block-size: 4px; border-radius: 50%; background: currentColor; opacity: 0.55; }
 .crucible-studio-agent-thought[data-shown="true"] { animation: crucible-studio-agent-thought-in var(--studio-motion-base) var(--studio-ease-out); }
 .crucible-studio-agent-thought[data-shown="false"] { opacity: 0; transition: opacity var(--studio-motion-fade) var(--studio-ease-out); }
 @keyframes crucible-studio-agent-thought-in {
-  from { opacity: 0; transform: translateY(4px) scale(0.96); }
+  from { opacity: 0; transform: translateY(4px); }
   to { opacity: 1; transform: none; }
 }
 @keyframes crucible-studio-agent-thinking-pulse {
@@ -368,8 +372,10 @@ registerStudioStyle(`
   .crucible-studio:not([data-motion="reduced"]) .crucible-studio-agent-thinking > span:nth-child(3) { animation-delay: 0.28s; }
 }
 @media (prefers-reduced-motion: reduce) {
+  .crucible-studio-agent-label { transition: none; }
   .crucible-studio-agent-thought[data-shown="true"] { animation: none; }
 }
+.crucible-studio[data-motion="reduced"] .crucible-studio-agent-label { transition: none; }
 .crucible-studio[data-motion="reduced"] .crucible-studio-agent-thought[data-shown="true"] { animation: none; }
 .crucible-studio-agent-cursor[hidden] .crucible-studio-agent-thinking > span { animation: none; }
 `);

@@ -2531,7 +2531,6 @@ test('the agent cursor stays away for a file the person opens and takes a name p
   assert.equal(cursor.hidden, false);
   assert.equal(cursor.querySelector('.crucible-studio-agent-name').textContent, 'Builder');
   const builderColor = cursor.style.color;
-  assert.equal(cursor.querySelector('.crucible-studio-agent-name').style.background, builderColor);
   ui.studio.renderNow();
   assert.equal(ui.gizmo.descendants().find(element => element.getAttribute('class') === 'crucible-studio-agent-outline').getAttribute('stroke'), builderColor);
   ui.studio.showAgentEdit({ name: 'Claude', nodeIds: ['orb'] });

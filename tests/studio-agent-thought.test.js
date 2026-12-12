@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import test, { mock } from 'node:test';
 import {
-  chooseBubblePlacement,
-  chooseNameTagPlacement,
+  chooseLabelPlacement,
   cleanThoughtText,
-  createThoughtBubble,
+  createThoughtBody,
+  LABEL_OFFSET_PIXELS,
+  LABEL_SIZES,
+  labelSizeFor,
   PARTIAL_CHARACTERS,
   summarizeThought,
   THOUGHT_LINGER_MILLISECONDS,
@@ -12,7 +14,7 @@ import {
   VERBOSE_CHARACTERS,
 } from '../src/studio-agent-thought.js';
 import { assertAgentKind, registerAgentMascot, resolveAgentMascot, unregisterAgentMascot } from '../src/studio-agent-mascot.js';
-import { createAgentCursorHandle, createAgentPresence } from '../src/studio-agent-presence.js';
+import { createAgentCursorHandle, createAgentPresence, FLIGHT_INTERVAL_MILLISECONDS } from '../src/studio-agent-presence.js';
 import { registeredStudioStyles } from '../src/studio-registry.js';
 
 function makeFakeDocument({ reducedMotion = false } = {}) {
@@ -63,22 +65,32 @@ function advance(milliseconds) {
   }
 }
 
-function makeBubble({ mode = 'partial', reducedMotion = false } = {}) {
+function makeThoughtBody({ mode = 'partial', reducedMotion = false } = {}) {
   const state = { mode, dismissed: 0 };
-  const bubble = createThoughtBubble(makeFakeDocument(), {
+  const thoughtBody = createThoughtBody(makeFakeDocument(), {
     readMode: () => state.mode,
     isReducedMotion: () => reducedMotion,
     onDismissed: () => { state.dismissed += 1; },
   });
-  return { bubble, state, line: bubble.element.children[0], mark: bubble.element.children[1] };
+  return { thoughtBody, state, line: thoughtBody.element.children[0], mark: thoughtBody.element.children[1] };
 }
 
-function makePresence({ viewportWidth = 800, viewportHeight = 600, positions = { hero: [100, 200] }, reducedMotion = false } = {}) {
+function makePresence({ viewportWidth = 800, viewportHeight = 600, positions = { hero: [100, 200, 10, 10] }, selectedNodeIds = [], reducedMotion = false } = {}) {
   const document = makeFakeDocument({ reducedMotion });
-  const controller = { viewportWidth, viewportHeight, nodeOutline: nodeId => (positions[nodeId] ? [[...positions[nodeId]], [positions[nodeId][0] + 10, positions[nodeId][1]], [positions[nodeId][0], positions[nodeId][1] + 10]] : null) };
+  const outlineOf = ([x, y, width, height]) => [[x, y], [x + width, y], [x + width, y + height], [x, y + height]];
+  const controller = {
+    viewportWidth,
+    viewportHeight,
+    selectedNodeIds,
+    scene: { exportRecipe: () => ({ nodes: Object.keys(positions).map(id => ({ id })) }) },
+    nodeOutline: nodeId => (positions[nodeId] ? outlineOf(positions[nodeId]) : null),
+  };
   const presence = createAgentPresence(document, { controller, requestDraw() {}, isReducedMotion: () => reducedMotion });
-  const [artSlot, , bubbleElement] = presence.element.children;
-  return { presence, controller, artSlot, bubbleElement, line: bubbleElement.children[0], mark: bubbleElement.children[1] };
+  const pointer = presence.element;
+  const [icon, label] = pointer.children;
+  const [head, thoughtElement] = label.children;
+  const [markSlot, nameTag] = head.children;
+  return { presence, controller, pointer, icon, label, markSlot, nameTag, thoughtElement, line: thoughtElement.children[0], mark: thoughtElement.children[1] };
 }
 
 test('cleanThoughtText keeps only newest, printable, single spaced text and ignores what is not a string', () => {
@@ -115,148 +127,289 @@ test('verbose keeps up to 160 characters of the running thought, the newest word
 });
 
 test('model text only ever becomes text content, never markup', () => {
-  const { bubble, line } = makeBubble({ mode: 'verbose' });
+  const { thoughtBody, line } = makeThoughtBody({ mode: 'verbose' });
   const hostile = '<img src=x onerror=alert(1)> <script>boom()</script>';
-  assert.equal(bubble.setThought({ text: hostile, state: 'thinking' }), true);
+  assert.equal(thoughtBody.setThought({ text: hostile, state: 'thinking' }), true);
   assert.equal(line.textContent, hostile, 'the characters are kept, shown as plain text');
   assert.equal(line.children.length, 0);
-  assert.equal(bubble.element.children.length, 2, 'the bubble gains no element from the text');
-  assert.equal(bubble.element.attributes['aria-hidden'], 'true', 'screen readers get the chat log, not every delta');
+  assert.equal(thoughtBody.element.children.length, 2, 'the thought body gains no element from the text');
 });
 
-test('the bubble shows a thinking mark with no text, then the line, and fades after four seconds without new text', () => withFakeClock(() => {
-  const { bubble, state, line, mark } = makeBubble();
-  assert.equal(bubble.element.hidden, true);
-  bubble.setThought({ text: '', state: 'thinking' });
-  assert.equal(bubble.element.hidden, false);
-  assert.equal(bubble.element.dataset.empty, 'true');
+test('the thought body shows a thinking mark with no text, then the line, and fades after four seconds without new text', () => withFakeClock(() => {
+  const { thoughtBody, state, line, mark } = makeThoughtBody();
+  assert.equal(thoughtBody.element.hidden, true);
+  thoughtBody.setThought({ text: '', state: 'thinking' });
+  assert.equal(thoughtBody.element.hidden, false);
+  assert.equal(thoughtBody.element.dataset.empty, 'true');
   assert.equal(mark.hidden, false, 'the animated mark stands in for words');
   advance(THOUGHT_UPDATE_MILLISECONDS);
-  bubble.setThought({ text: 'Looking at the lights', state: 'working' });
+  thoughtBody.setThought({ text: 'Looking at the lights', state: 'working' });
   assert.equal(line.textContent, 'Looking at the lights');
-  assert.equal(bubble.element.dataset.empty, 'false');
+  assert.equal(thoughtBody.element.dataset.empty, 'false');
   assert.equal(mark.hidden, true);
   advance(THOUGHT_LINGER_MILLISECONDS - 1);
-  assert.equal(bubble.element.dataset.shown, 'true', 'still showing just before the linger ends');
-  bubble.setThought({ text: 'Looking at the lights and the floor', state: 'working' });
+  assert.equal(thoughtBody.element.dataset.shown, 'true', 'still showing just before the linger ends');
+  thoughtBody.setThought({ text: 'Looking at the lights and the floor', state: 'working' });
   advance(THOUGHT_LINGER_MILLISECONDS - 1);
-  assert.equal(bubble.element.dataset.shown, 'true', 'new text starts the wait again');
+  assert.equal(thoughtBody.element.dataset.shown, 'true', 'new text starts the wait again');
   advance(1);
-  assert.equal(bubble.element.dataset.shown, 'false', 'it fades');
+  assert.equal(thoughtBody.element.dataset.shown, 'false', 'it fades');
   assert.equal(state.dismissed, 1);
-  assert.equal(bubble.element.hidden, false, 'and leaves the page once the fade has played');
+  assert.equal(thoughtBody.element.hidden, false, 'and leaves the page once the fade has played');
   advance(200);
-  assert.equal(bubble.element.hidden, true);
-  assert.equal(bubble.live, false);
+  assert.equal(thoughtBody.element.hidden, true);
+  assert.equal(thoughtBody.live, false);
 }));
 
 test('a stream of deltas redraws the line at most every 120 ms and ends on the newest text', () => withFakeClock(() => {
-  const { bubble, line } = makeBubble();
-  bubble.setThought({ text: 'one', state: 'thinking' });
-  bubble.setThought({ text: 'one two', state: 'thinking' });
-  bubble.setThought({ text: 'one two three', state: 'thinking' });
+  const { thoughtBody, line } = makeThoughtBody();
+  thoughtBody.setThought({ text: 'one', state: 'thinking' });
+  thoughtBody.setThought({ text: 'one two', state: 'thinking' });
+  thoughtBody.setThought({ text: 'one two three', state: 'thinking' });
   assert.equal(line.textContent, 'one', 'the deltas that follow within the window wait');
   advance(THOUGHT_UPDATE_MILLISECONDS);
   assert.equal(line.textContent, 'one two three');
 }));
 
-test('under reduced motion the line swaps at once and the bubble leaves without a fade', () => withFakeClock(() => {
-  const { bubble, line } = makeBubble({ reducedMotion: true });
-  bubble.setThought({ text: 'one', state: 'thinking' });
-  bubble.setThought({ text: 'one two', state: 'thinking' });
+test('under reduced motion the line swaps at once and the thoughtBody leaves without a fade', () => withFakeClock(() => {
+  const { thoughtBody, line } = makeThoughtBody({ reducedMotion: true });
+  thoughtBody.setThought({ text: 'one', state: 'thinking' });
+  thoughtBody.setThought({ text: 'one two', state: 'thinking' });
   assert.equal(line.textContent, 'one two', 'no smoothing delay');
   advance(THOUGHT_LINGER_MILLISECONDS);
-  assert.equal(bubble.element.hidden, true, 'hidden with no fade step');
+  assert.equal(thoughtBody.element.hidden, true, 'hidden with no fade step');
 }));
 
-test('state idle, state done with no text and the off mode show no bubble', () => withFakeClock(() => {
-  const { bubble, state } = makeBubble();
-  bubble.setThought({ text: 'Working', state: 'working' });
-  assert.equal(bubble.setThought({ text: 'Working', state: 'idle' }), false);
+test('state idle, state done with no text and the off mode show no thoughtBody', () => withFakeClock(() => {
+  const { thoughtBody, state } = makeThoughtBody();
+  thoughtBody.setThought({ text: 'Working', state: 'working' });
+  assert.equal(thoughtBody.setThought({ text: 'Working', state: 'idle' }), false);
   advance(200);
-  assert.equal(bubble.element.hidden, true);
-  assert.equal(bubble.setThought({ text: '', state: 'done' }), false);
+  assert.equal(thoughtBody.element.hidden, true);
+  assert.equal(thoughtBody.setThought({ text: '', state: 'done' }), false);
   state.mode = 'off';
-  assert.equal(bubble.setThought({ text: 'Hello', state: 'thinking' }), false);
-  assert.equal(bubble.element.hidden, true);
+  assert.equal(thoughtBody.setThought({ text: 'Hello', state: 'thinking' }), false);
+  assert.equal(thoughtBody.element.hidden, true);
   state.mode = 'partial';
-  assert.throws(() => bubble.setThought({ text: 'x', state: 'dreaming' }), /thought state must be one of thinking, working, done, idle/);
+  assert.throws(() => thoughtBody.setThought({ text: 'x', state: 'dreaming' }), /thought state must be one of thinking, working, done, idle/);
 }));
 
-test('the bubble goes to the side of the tip that fits: left near the right edge, below near the top, and never past the viewport', () => {
-  assert.deepEqual(chooseBubblePlacement([300, 300], 800, 600, 'partial'), { horizontal: 'right', vertical: 'above', maximumWidth: 240 });
-  assert.equal(chooseBubblePlacement([760, 300], 800, 600, 'partial').horizontal, 'left');
-  assert.equal(chooseBubblePlacement([300, 10], 800, 600, 'partial').vertical, 'below');
-  assert.equal(chooseBubblePlacement([300, 10], 800, 600, 'verbose').vertical, 'below');
-  const narrow = chooseBubblePlacement([100, 300], 260, 600, 'partial');
-  assert.ok(narrow.maximumWidth <= 260 - 128 - 8 || narrow.horizontal === 'left');
+test('the label goes to the side of the tip that fits: left near the right edge, above near the bottom, and never past the viewport', () => {
+  const partial = { ...LABEL_SIZES.partial };
+  assert.deepEqual(chooseLabelPlacement([300, 300], 800, 600, partial), { horizontal: 'right', vertical: 'below', maximumWidth: partial.width });
+  assert.equal(chooseLabelPlacement([760, 300], 800, 600, partial).horizontal, 'left');
+  assert.equal(chooseLabelPlacement([300, 570], 800, 600, partial).vertical, 'above');
+  const narrow = chooseLabelPlacement([100, 300], 160, 600, partial);
+  assert.ok(narrow.maximumWidth < partial.width, 'a name that cannot fit anywhere is cut instead of leaving the viewport');
   for (const x of [0, 40, 400, 700, 790]) {
-    for (const mode of ['partial', 'verbose']) {
-      const { horizontal, maximumWidth } = chooseBubblePlacement([x, 300], 800, 600, mode);
-      const edge = horizontal === 'right' ? x + 28 + maximumWidth : x + 6 - maximumWidth;
-      assert.ok(edge <= 800 && edge >= 0 - 1, `x ${x} ${mode}: the bubble stays inside`);
+    for (const size of [LABEL_SIZES.partial, LABEL_SIZES.verbose]) {
+      const { horizontal, maximumWidth } = chooseLabelPlacement([x, 300], 800, 600, size);
+      const edge = horizontal === 'right' ? x + LABEL_OFFSET_PIXELS.right + maximumWidth : x - LABEL_OFFSET_PIXELS.left - maximumWidth;
+      assert.ok(edge <= 800 && edge >= 0, `x ${x}: the label stays inside`);
     }
   }
 });
 
-test('the bubble placement is written on the bubble from the tip and the viewport size', () => {
-  const { presence, bubbleElement, controller } = makePresence({ viewportWidth: 800 });
+test('the label keeps off the object it points at and clear of the toast band when it can', () => {
+  const size = { ...LABEL_SIZES.partial };
+  const object = { left: 330, top: 320, right: 560, bottom: 420 };
+  const placement = chooseLabelPlacement([300, 300], 800, 600, { ...size, avoid: object });
+  assert.deepEqual([placement.horizontal, placement.vertical], ['left', 'below'], 'below on the right would cover the object, so the first side that does not is taken');
+  const nearTop = chooseLabelPlacement([300, 30], 800, 600, size);
+  assert.equal(nearTop.vertical, 'below', 'above would leave the viewport');
+  const clearOfToasts = chooseLabelPlacement([300, 40], 800, 600, { ...size, avoid: null });
+  assert.equal(clearOfToasts.vertical, 'below');
+  assert.equal(chooseLabelPlacement([300, 300], 800, 600, { ...size, avoid: { left: 0, top: 0, right: 100, bottom: 100 } }).horizontal, 'right', 'an object elsewhere changes nothing');
+});
+
+test('the label size is fixed per mode and the name-only size follows the name', () => {
+  assert.deepEqual(labelSizeFor({ mode: 'partial', nameLength: 6, hasMark: true }), LABEL_SIZES.partial);
+  assert.deepEqual(labelSizeFor({ mode: 'verbose', nameLength: 6, hasMark: false }), LABEL_SIZES.verbose);
+  const plain = labelSizeFor({ mode: null, nameLength: 6, hasMark: false });
+  const withMark = labelSizeFor({ mode: null, nameLength: 6, hasMark: true });
+  assert.ok(withMark.width > plain.width, 'the mascot takes room');
+  assert.ok(plain.height < LABEL_SIZES.partial.height);
+  assert.ok(labelSizeFor({ mode: null, nameLength: 40, hasMark: true }).width <= 280, 'a long name is cut');
+  assert.ok(LABEL_SIZES.verbose.height - LABEL_SIZES.partial.height === 2 * 17, 'verbose adds two lines of 17 px');
+});
+
+test('the cursor is the pointer and one label: the mascot and the name in a row, the thought below, nothing else', () => withFakeClock(() => {
+  const { presence, pointer, icon, label, markSlot, nameTag, thoughtElement, line } = makePresence();
+  assert.deepEqual(pointer.children, [icon, label], 'the pointer arrow and a single label');
+  assert.deepEqual(label.children[0].children, [markSlot, nameTag]);
+  assert.equal(label.children[1], thoughtElement);
+  presence.show({ name: 'Claude', nodeIds: ['hero'] });
+  assert.equal(nameTag.textContent, 'Claude');
+  assert.equal(markSlot.hidden, true, 'no art, so the name alone');
+  assert.equal(thoughtElement.hidden, true, 'no thought, so the label is just the name');
+  presence.setAgentKind('crucible');
+  assert.equal(markSlot.hidden, false);
+  assert.equal(markSlot.children.length, 1);
+  assert.equal(pointer.children[0], icon, 'the mascot never replaces the pointer');
+  presence.setThought({ text: 'Moving the hero', state: 'working' });
+  assert.equal(line.textContent, 'Moving the hero');
+  assert.equal(label.dataset.thought, 'partial');
+  presence.setThoughtMode('off');
+  assert.equal(thoughtElement.hidden, true);
+  assert.equal(label.dataset.thought, undefined, 'the label shrinks back to the mascot and the name');
+  assert.equal(nameTag.textContent, 'Claude');
+  presence.dispose();
+}));
+
+test('the label placement is written on the cursor from the tip and the viewport size', () => {
+  const { presence, pointer, controller } = makePresence({ viewportWidth: 800 });
   presence.show({ name: 'Claude', nodeIds: ['hero'] });
   presence.setThought({ text: 'Hello there', state: 'thinking' });
   presence.place();
-  assert.equal(bubbleElement.dataset.side, 'right');
-  assert.equal(bubbleElement.dataset.vertical, 'above');
+  assert.equal(pointer.dataset.labelSide, 'right');
+  assert.equal(pointer.dataset.labelVertical, 'below');
   controller.viewportWidth = 150;
   presence.place();
-  assert.equal(bubbleElement.dataset.side, 'left', 'a narrower viewport moves it to the other side of the tip');
+  assert.equal(pointer.dataset.labelSide, 'left', 'a narrower viewport moves the whole label to the other side of the tip');
   presence.dispose();
 });
 
-test('a thought with no edit to point at flies the cursor in to a perch and flies it out when the bubble fades', () => withFakeClock(() => {
-  const { presence, bubbleElement, line } = makePresence();
+test('a thought with no edit, selection or content flies the cursor in to the corner and out when the thought fades', () => withFakeClock(() => {
+  const { presence, pointer, thoughtElement, line, nameTag } = makePresence({ positions: {} });
   assert.equal(presence.setThought({ text: 'Planning the scene', state: 'thinking', name: 'Claude' }), true);
-  assert.equal(presence.element.hidden, false);
-  assert.equal(presence.element.glides.length, 1, 'it flies in');
+  assert.equal(pointer.hidden, false);
+  assert.equal(pointer.glides.length, 1, 'it flies in');
+  assert.equal(pointer.style['--studio-agent-x'], '650px');
+  assert.equal(pointer.style['--studio-agent-y'], '480px');
   assert.equal(line.textContent, 'Planning the scene');
-  assert.equal(presence.element.children[1].textContent, 'Claude');
-  assert.equal(bubbleElement.hidden, false);
+  assert.equal(nameTag.textContent, 'Claude');
+  assert.equal(thoughtElement.hidden, false);
   advance(THOUGHT_LINGER_MILLISECONDS + 200);
-  assert.equal(bubbleElement.hidden, true);
-  assert.equal(presence.element.glides.length, 2, 'it flies out once the bubble is gone');
+  assert.equal(thoughtElement.hidden, true);
+  assert.equal(pointer.glides.length, 2, 'it flies out once the thought is gone');
   advance(2000);
-  assert.equal(presence.element.hidden, true);
+  assert.equal(pointer.hidden, true);
   presence.dispose();
 }));
 
-test('an edit walk keeps the bubble on the cursor and returns to the perch while the agent is still thinking', () => withFakeClock(() => {
-  const { presence, bubbleElement } = makePresence();
+test('before any edit the cursor perches beside the selected object, else beside the scene content, else in the corner', () => withFakeClock(() => {
+  const positions = { chair: [300, 250, 100, 100], lamp: [500, 100, 60, 60] };
+  const selected = makePresence({ positions, selectedNodeIds: ['chair'] });
+  selected.presence.setThought({ text: 'Looking', state: 'thinking' });
+  assert.equal(selected.pointer.style['--studio-agent-x'], '416px', 'right of the selected object, 16 px clear of its bounds');
+  assert.equal(selected.pointer.style['--studio-agent-y'], '266px', 'near the top of its bounds, not at its centre');
+  selected.presence.dispose();
+  const content = makePresence({ positions });
+  content.presence.setThought({ text: 'Looking', state: 'thinking' });
+  assert.equal(content.pointer.style['--studio-agent-x'], '576px', 'right of the bounds of everything in the scene');
+  assert.equal(content.pointer.style['--studio-agent-y'], '116px');
+  content.presence.dispose();
+  const offscreen = makePresence({ positions: { far: [2000, 2000, 50, 50] }, selectedNodeIds: ['far'] });
+  offscreen.presence.setThought({ text: 'Looking', state: 'thinking' });
+  assert.equal(offscreen.pointer.style['--studio-agent-x'], '650px', 'an object that is not on screen leaves the corner');
+  offscreen.presence.dispose();
+}));
+
+test('a perch near the right edge goes to the left of the object', () => withFakeClock(() => {
+  const { presence, pointer } = makePresence({ positions: { wide: [100, 250, 640, 100] }, selectedNodeIds: ['wide'] });
+  presence.setThought({ text: 'Looking', state: 'thinking' });
+  assert.equal(pointer.style['--studio-agent-x'], '84px');
+  presence.dispose();
+}));
+
+test('after an edit in this run the cursor stays at the last edited object while the thought shows, and leaves when it fades', () => withFakeClock(() => {
+  const { presence, pointer, thoughtElement } = makePresence({ positions: { hero: [100, 200, 10, 10], chair: [300, 250, 100, 100] }, selectedNodeIds: ['chair'] });
   presence.setThought({ text: 'Moving the hero', state: 'working' });
   presence.show({ name: 'Claude', nodeIds: ['hero'] });
   assert.equal(presence.activeNodeId, 'hero');
-  assert.equal(bubbleElement.hidden, false, 'the bubble rides along with the cursor');
+  assert.equal(thoughtElement.hidden, false, 'the thought rides along with the cursor');
+  const glidesBeforeWalkEnds = pointer.glides.length;
   advance(1700);
-  assert.equal(presence.element.hidden, false, 'with the thought still live the cursor goes back to its perch');
-  assert.equal(presence.activeNodeId, null);
+  assert.equal(pointer.hidden, false);
+  assert.equal(presence.activeNodeId, 'hero', 'it stays at the last edited object instead of flying out or to the selection');
+  assert.equal(pointer.glides.length, glidesBeforeWalkEnds, 'and does not fly anywhere');
+  assert.equal(presence.place(), null, 'a resting cursor no longer outlines the object');
+  advance(THOUGHT_LINGER_MILLISECONDS + 200);
+  assert.equal(thoughtElement.hidden, true);
+  assert.equal(pointer.glides.length, glidesBeforeWalkEnds + 1, 'when the thought fades it flies out');
+  advance(2000);
+  assert.equal(pointer.hidden, true);
   presence.hide();
-  assert.equal(presence.element.hidden, true);
-  assert.equal(bubbleElement.hidden, true);
   presence.dispose();
 }));
 
-test('the off mode and a hidden cursor never show a bubble', () => withFakeClock(() => {
-  const { presence, bubbleElement } = makePresence();
+test('a walk with no thought still flies out at its end, and an empty walk keeps a resting cursor on screen', () => withFakeClock(() => {
+  const { presence, pointer } = makePresence();
+  presence.show({ name: 'Claude', nodeIds: ['hero'] });
+  advance(1700);
+  assert.equal(pointer.glides.length, 2, 'in, then out');
+  advance(2000);
+  assert.equal(pointer.hidden, true);
+  presence.setThought({ text: 'Thinking', state: 'thinking' });
+  assert.equal(pointer.hidden, false);
+  assert.equal(presence.show({ name: 'Claude', nodeIds: ['missing'] }), 0);
+  assert.equal(pointer.hidden, false, 'an edit that has nothing to point at does not send a resting cursor away');
+  presence.dispose();
+}));
+
+test('setThought takes an optional nodeId that must be a scene node id, and the cursor flies there', () => withFakeClock(() => {
+  const positions = { hero: [100, 200, 10, 10], moon: [400, 100, 30, 30] };
+  const { presence, pointer } = makePresence({ positions });
+  for (const bad of ['ghost', '', 7, null, {}, ['hero']]) {
+    presence.setThought({ text: 'Thinking', state: 'thinking', nodeId: bad });
+    assert.equal(presence.activeNodeId, null, `${JSON.stringify(bad)} is ignored`);
+  }
+  assert.equal(pointer.hidden, false, 'the thought still shows at its perch');
+  presence.setThought({ text: 'Looking at the moon', state: 'working', nodeId: 'moon' });
+  assert.equal(presence.activeNodeId, 'moon');
+  assert.equal(pointer.style['--studio-agent-x'], '415px', 'the cursor is at the centre of the named object');
+  presence.setThought({ text: 'Now the hero', state: 'working', nodeId: 'hero' });
+  assert.equal(presence.activeNodeId, 'moon', 'a second flight inside 600 ms waits');
+  advance(FLIGHT_INTERVAL_MILLISECONDS);
+  assert.equal(presence.activeNodeId, 'hero');
+  presence.dispose();
+}));
+
+test('flights are at most one per 600 ms and a later target replaces a queued one', () => withFakeClock(() => {
+  const positions = { first: [100, 100, 10, 10], second: [200, 100, 10, 10], third: [300, 100, 10, 10], fourth: [400, 100, 10, 10] };
+  const { presence } = makePresence({ positions });
+  presence.setThought({ text: 'a', state: 'working', nodeId: 'first' });
+  assert.equal(presence.activeNodeId, 'first');
+  advance(100);
+  presence.setThought({ text: 'ab', state: 'working', nodeId: 'second' });
+  advance(100);
+  presence.setThought({ text: 'abc', state: 'working', nodeId: 'third' });
+  assert.equal(presence.activeNodeId, 'first', 'nothing flies before the interval has passed');
+  advance(FLIGHT_INTERVAL_MILLISECONDS - 200 - 10);
+  assert.equal(presence.activeNodeId, 'first', 'still waiting just before the interval ends');
+  advance(10);
+  assert.equal(presence.activeNodeId, 'third', 'the later target replaced the queued one, so second was never visited');
+  advance(FLIGHT_INTERVAL_MILLISECONDS + 1);
+  presence.setThought({ text: 'abcd', state: 'working', nodeId: 'fourth' });
+  assert.equal(presence.activeNodeId, 'fourth', 'after the interval a flight starts at once');
+  presence.dispose();
+}));
+
+test('under reduced motion the cursor does not fly: it appears at the named object at once with no glide', () => withFakeClock(() => {
+  const positions = { first: [100, 100, 10, 10], second: [300, 100, 10, 10] };
+  const { presence, pointer } = makePresence({ positions, reducedMotion: true });
+  presence.setThought({ text: 'a', state: 'working', nodeId: 'first' });
+  presence.setThought({ text: 'ab', state: 'working', nodeId: 'second' });
+  assert.equal(presence.activeNodeId, 'second', 'no waiting between targets');
+  assert.equal(pointer.glides.length, 0, 'nothing is animated');
+  presence.dispose();
+}));
+
+test('the off mode and a hidden cursor never show a thought', () => withFakeClock(() => {
+  const { presence, thoughtElement } = makePresence();
   presence.setThoughtMode('off');
   assert.equal(presence.setThought({ text: 'Hello', state: 'thinking' }), false);
-  assert.equal(presence.element.hidden, true, 'the cursor does not fly in for a bubble that is off');
+  assert.equal(presence.element.hidden, true, 'the cursor does not fly in for a thought that is off');
   presence.setThoughtMode('partial');
   let cursorVisible = false;
   const handle = createAgentCursorHandle({ presence, isCursorVisible: () => cursorVisible });
   assert.equal(handle.setAgentThought({ text: 'Hello', state: 'thinking' }), false);
-  assert.equal(bubbleElement.hidden, true);
+  assert.equal(thoughtElement.hidden, true);
   cursorVisible = true;
   assert.equal(handle.setAgentThought({ text: 'Hello', state: 'thinking' }), true);
   presence.setThoughtMode('off');
-  assert.equal(presence.thoughtVisible, false, 'switching the setting off takes the bubble away at once');
+  assert.equal(presence.thoughtVisible, false, 'switching the setting off takes the thought away at once');
+  assert.equal(presence.element.glides.length, 2, 'and a cursor that only waited for it flies out');
   assert.throws(() => presence.setThoughtMode('loud'), /mode must be one of partial, verbose, off/);
   assert.throws(() => presence.setThought({ text: 7 }), /thought text must be a string/);
   presence.dispose();
@@ -274,34 +427,47 @@ test('the cursor idle after a loop of thoughts leaves no timers and the styles r
   const pulseStart = css.indexOf('animation: crucible-studio-agent-thinking-pulse');
   const gateStart = css.indexOf('@media (prefers-reduced-motion: no-preference)', css.indexOf('crucible-studio-agent-thought {'));
   assert.ok(gateStart >= 0 && pulseStart > gateStart, 'the thinking pulse runs only where motion is allowed');
-  assert.match(css.slice(pulseStart - 220, pulseStart), /not\(\[data-motion="reduced"\]\)[^{]*\[data-shown="true"\]/, 'and only while a bubble is shown');
+  assert.match(css.slice(pulseStart - 220, pulseStart), /not\(\[data-motion="reduced"\]\)[^{]*\[data-shown="true"\]/, 'and only while a thought is shown');
   assert.doesNotMatch(css, /pointer-events:\s*auto/);
   presence.dispose();
 }));
 
-test('an agent kind without art keeps the pointer, one with art wears it, and frames follow the thought state', () => withFakeClock(() => {
-  const { presence, artSlot } = makePresence();
-  const pointerIcon = artSlot.children[0];
+test('the label is one flat surface on one radius token with the normal foreground, and its size change is eased with the motion token', () => {
+  const css = registeredStudioStyles();
+  const start = css.indexOf('.crucible-studio-agent-label {');
+  const rule = css.slice(start, css.indexOf('}', start));
+  assert.match(rule, /border-radius: var\(--studio-radius-control\)/);
+  assert.match(rule, /background: var\(--studio-panel\)/);
+  assert.match(rule, /color: var\(--studio-text\)/);
+  assert.match(rule, /transition: inline-size var\(--studio-motion-base\) var\(--studio-ease-out\)/);
+  assert.doesNotMatch(rule, /box-shadow|border:|filter|outline|#[0-9a-f]{3}/i, 'no shadow, no second border, no literal colour');
+  assert.doesNotMatch(css, /crucible-studio-agent-label::(before|after)/, 'no tail');
+  assert.match(css, /prefers-reduced-motion: reduce\)[^}]*\{\s*\.crucible-studio-agent-label \{ transition: none; \}/, 'reduced motion swaps the size at once');
+});
+
+test('an agent kind without art shows the name alone, one with art shows it in the label, and frames follow the thought state', () => withFakeClock(() => {
+  const { presence, markSlot, icon, pointer } = makePresence();
   assert.equal(presence.setAgentKind('some-new-agent'), false, 'unknown ids are fine and have no art');
-  assert.equal(artSlot.children[0], pointerIcon);
-  assert.equal(presence.element.dataset.mascot, undefined);
+  assert.equal(markSlot.hidden, true);
+  assert.equal(markSlot.children.length, 0);
   registerAgentMascot('test-agent', {
     art: { svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><rect width="8" height="8"/></svg>' },
     frames: { thinking: { url: './assets/test-agent-thinking.svg' } },
   });
   try {
     assert.equal(presence.setAgentKind('test-agent'), true);
-    const [idleArt] = artSlot.children;
+    const [idleArt] = markSlot.children;
     assert.equal(idleArt.tagName, 'img');
     assert.match(idleArt.attributes.src, /^data:image\/svg\+xml;charset=utf-8,/);
     assert.equal(idleArt.attributes.alt, '');
-    assert.equal(presence.element.dataset.mascot, 'test-agent');
+    assert.equal(markSlot.hidden, false);
     presence.setThought({ text: 'Hmm', state: 'thinking' });
-    assert.equal(artSlot.children[0].attributes.src, './assets/test-agent-thinking.svg', 'the thinking frame');
+    assert.equal(markSlot.children[0].attributes.src, './assets/test-agent-thinking.svg', 'the thinking frame');
     presence.setThought({ text: 'Hmm', state: 'working' });
-    assert.match(artSlot.children[0].attributes.src, /^data:image\/svg\+xml/, 'a state without a frame falls back to the base art');
+    assert.match(markSlot.children[0].attributes.src, /^data:image\/svg\+xml/, 'a state without a frame falls back to the base art');
     presence.setAgentKind(null);
-    assert.equal(artSlot.children[0], pointerIcon, 'no kind gives the pointer back');
+    assert.equal(markSlot.hidden, true, 'no kind gives the name alone');
+    assert.equal(pointer.children[0], icon, 'and the pointer was never replaced');
   } finally {
     unregisterAgentMascot('test-agent');
   }
@@ -309,9 +475,9 @@ test('an agent kind without art keeps the pointer, one with art wears it, and fr
 }));
 
 test('the Crucible pot is the one built-in mascot and is built from the brand mark, not drawn again', () => {
-  const { presence, artSlot } = makePresence();
+  const { presence, markSlot } = makePresence();
   assert.equal(presence.setAgentKind('crucible'), true);
-  const [pot] = artSlot.children;
+  const [pot] = markSlot.children;
   assert.equal(pot.tagName, 'svg');
   assert.equal(pot.children.length, 7, 'one path per layer of the brand mark');
   assert.match(pot.children[0].attributes.class, /^crucible-studio-mark-/);
@@ -332,25 +498,4 @@ test('the mascot registry refuses bad kinds, remote images and ambiguous art, an
   assert.throws(() => registerAgentMascot('x1', { frames: { sleeping: { url: './a.png' } } }), /no state "sleeping"/);
   assert.throws(() => registerAgentMascot('x1', {}), /needs art or at least one frame/);
   assert.equal(resolveAgentMascot('x1'), null);
-});
-
-test('the name tag stays inside the viewport: right of the tip, left of it near the right edge, cut only when neither side has room (#4104)', () => {
-  assert.equal(chooseNameTagPlacement(300, 800, false).side, 'right');
-  assert.equal(chooseNameTagPlacement(780, 800, false).side, 'left');
-  const claudeTagWidth = 7 * 6 + 16;
-  for (const hasMascot of [false, true]) {
-    for (let x = 0; x <= 760; x += 10) {
-      const { side, maximumWidth } = chooseNameTagPlacement(x, 800, hasMascot);
-      const left = side === 'right' ? x + (hasMascot ? 0 : 19) : (hasMascot ? x + 28 : x) - maximumWidth;
-      assert.ok(left >= 0 && left + maximumWidth <= 800, `x ${x}: the room of the ${side} side is inside the viewport`);
-      assert.ok(maximumWidth >= claudeTagWidth, `x ${x}: room for a name like Claude`);
-    }
-  }
-  const { presence, controller } = makePresence({ positions: { edge: [780, 200], middle: [300, 200] } });
-  presence.show({ name: 'Claude', nodeIds: ['edge'] });
-  assert.equal(presence.element.dataset.nameSide, 'left');
-  assert.ok(Number.parseInt(presence.element.style['--studio-agent-name-room'], 10) <= controller.viewportWidth - 8);
-  presence.show({ name: 'Claude', nodeIds: ['middle'] });
-  assert.equal(presence.element.dataset.nameSide, 'right');
-  presence.dispose();
 });

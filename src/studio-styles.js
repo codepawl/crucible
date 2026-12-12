@@ -479,14 +479,6 @@ export const STUDIO_CSS = `
   paint-order: stroke fill;
   filter: drop-shadow(0 2px 4px rgb(0 0 0 / 0.28));
 }
-.crucible-studio-agent-name {
-  margin: 15px 0 0 -3px; padding: 2px 8px;
-  border-radius: 3px 8px 8px 8px;
-  color: #17161a;
-  font: 600 11px/1.35 var(--studio-font);
-  box-shadow: 0 2px 6px rgb(0 0 0 / 0.22);
-  white-space: nowrap;
-}
 .crucible-studio-drop-overlay {
   position: absolute;
   inset: var(--studio-edge);

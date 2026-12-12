@@ -1,9 +1,10 @@
 // Shows an AI agent at work in the Studio viewport: a pointer with the agent's name that travels to each object the
 // agent changed, the way a collaborator's cursor does in a shared document. Between edits it waits outside the
 // viewport, hidden: an edit brings it flying in from the corner, and once its walk is done it flies back out.
-// A thought from the host (setThought) shows in a bubble beside it, and the cursor's art follows the agent kind (setAgentKind).
+// A thought from the host (setThought) grows the label that hangs from the pointer, "[mascot] Name", to hold it, and the
+// mascot in that label follows the agent kind (setAgentKind). While a thought shows, the cursor rests where the agent works.
 import { assertAgentKind, resolveAgentMascot } from './studio-agent-mascot.js';
-import { chooseNameTagPlacement, createThoughtBubble, DEFAULT_THOUGHT_BUBBLE_MODE, THOUGHT_BUBBLE_MODES } from './studio-agent-thought.js';
+import { chooseLabelPlacement, createThoughtBody, DEFAULT_THOUGHT_BUBBLE_MODE, labelSizeFor, THOUGHT_BUBBLE_MODES } from './studio-agent-thought.js';
 
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
 const MAXIMUM_NAME_LENGTH = 40;
@@ -18,8 +19,16 @@ const MINIMUM_GLIDE_PIXELS = 0.5;
 const OFFSCREEN_MARGIN_PIXELS = 48;
 // The flight in from the corner and back out crosses the whole viewport, so it takes longer than a hop between objects.
 const ENTRY_TRAVEL_FACTOR = 2;
-// Where the cursor waits for a thought that has no object to point at: pixels in from the lower right corner, and the least from the top left.
+// Where the cursor waits for a thought when nothing is on screen: pixels in from the lower right corner, and the least from the top left.
 const PERCH_INSET_PIXELS = [150, 120, 40];
+// A cursor that waits beside an object keeps this far outside its bounds, and at least this far inside the viewport.
+const PERCH_CLEARANCE_PIXELS = 16;
+const PERCH_EDGE_PIXELS = 40;
+const MAXIMUM_PERCH_NODES = 24;
+const PERCH_CACHE_MILLISECONDS = 100;
+// The cursor flies to a named object at most once in this time; a later target replaces the one that waits.
+export const FLIGHT_INTERVAL_MILLISECONDS = 600;
+const EMPTY_THOUGHT_EXTRA_PIXELS = 17;
 // Custom properties of studio-styles.js: how long and with what curve the pointer glides to a new object.
 export const TRAVEL_TOKEN = '--studio-motion-travel';
 export const EASE_TOKEN = '--studio-ease-out';
@@ -110,6 +119,33 @@ function centreOf(points) {
   return [sum[0] / points.length, sum[1] / points.length];
 }
 
+function boundsOf(outlines) {
+  const bounds = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
+  for (const outline of outlines) {
+    for (const [pointX, pointY] of outline) {
+      bounds.left = Math.min(bounds.left, pointX);
+      bounds.top = Math.min(bounds.top, pointY);
+      bounds.right = Math.max(bounds.right, pointX);
+      bounds.bottom = Math.max(bounds.bottom, pointY);
+    }
+  }
+  return bounds.left <= bounds.right ? bounds : null;
+}
+
+/** The part of `bounds` that is inside a viewport of this size, or null when none of it is. */
+function clipToViewport(bounds, viewportWidth, viewportHeight) {
+  if (bounds === null) {
+    return null;
+  }
+  const clipped = {
+    left: Math.max(bounds.left, 0),
+    top: Math.max(bounds.top, 0),
+    right: Math.min(bounds.right, viewportWidth),
+    bottom: Math.min(bounds.bottom, viewportHeight),
+  };
+  return clipped.left < clipped.right && clipped.top < clipped.bottom ? clipped : null;
+}
+
 function createPointerIcon(documentReference) {
   const icon = documentReference.createElementNS(SVG_NAMESPACE, 'svg');
   icon.setAttribute('viewBox', '0 0 24 24');
@@ -131,28 +167,40 @@ export function createAgentPresence(documentReference, { controller, requestDraw
   pointer.setAttribute('aria-hidden', 'true');
   const nameTag = documentReference.createElement('span');
   nameTag.className = 'crucible-studio-agent-name';
-  const pointerIcon = createPointerIcon(documentReference);
-  const artSlot = documentReference.createElement('span');
-  artSlot.className = 'crucible-studio-agent-art';
-  artSlot.append(pointerIcon);
-  const bubble = createThoughtBubble(documentReference, {
+  const markSlot = documentReference.createElement('span');
+  markSlot.className = 'crucible-studio-agent-mark';
+  markSlot.hidden = true;
+  const head = documentReference.createElement('span');
+  head.className = 'crucible-studio-agent-head';
+  head.append(markSlot, nameTag);
+  const thoughtBody = createThoughtBody(documentReference, {
     readMode: () => thoughtMode,
     isReducedMotion: () => prefersReducedMotion(),
     onDismissed: () => {
-      if (perched && stops.length === 0) {
+      if (resting && timer === null) {
         leave();
       }
     },
+    onChange: () => placeAttachments(),
   });
-  pointer.append(artSlot, nameTag, bubble.element);
+  // One surface hangs from the pointer: the mascot and the name, and the thought below them while there is one.
+  const label = documentReference.createElement('div');
+  label.className = 'crucible-studio-agent-label';
+  label.append(head, thoughtBody.element);
+  pointer.append(createPointerIcon(documentReference), label);
 
   let thoughtMode = DEFAULT_THOUGHT_BUBBLE_MODE;
   let agentKind = null;
   let mascotState = 'idle';
-  // True while the cursor waits at its perch with no walk to do, so that a thought has somewhere to show.
-  let perched = false;
+  // True while a thought holds the cursor on screen with no walk to do: at the object it last worked on, or at a perch.
+  let resting = false;
   let named = false;
-  let nameRoom = null;
+  let nameLength = 0;
+  let labelRoom = null;
+  let perchCache = null;
+  let lastFlightAt = Number.NEGATIVE_INFINITY;
+  let queuedNodeId = null;
+  let flightTimer = null;
   let stops = [];
   let stopIndex = 0;
   let color = AGENT_COLORS[0];
@@ -172,18 +220,19 @@ export function createAgentPresence(documentReference, { controller, requestDraw
 
   function setLabel(label) {
     nameTag.textContent = label;
+    nameLength = label.length;
     named = true;
     color = agentColor(label);
     pointer.style.color = color;
     pointer.style.setProperty('--studio-agent-color', color);
-    nameTag.style.background = color;
   }
 
+  // The mascot sits in front of the name at label size; an agent without art shows its name alone.
   function wearMascot() {
     const art = resolveAgentMascot(agentKind, mascotState);
     if (art === null) {
-      artSlot.replaceChildren(pointerIcon);
-      delete pointer.dataset.mascot;
+      markSlot.replaceChildren();
+      markSlot.hidden = true;
       placeAttachments();
       return;
     }
@@ -194,27 +243,48 @@ export function createAgentPresence(documentReference, { controller, requestDraw
       picture.setAttribute('alt', '');
       picture.setAttribute('draggable', 'false');
     }
-    artSlot.replaceChildren(picture);
-    pointer.dataset.mascot = agentKind;
+    markSlot.replaceChildren(picture);
+    markSlot.hidden = false;
     placeAttachments();
   }
 
-  // The name tag and the bubble keep inside the viewport: each goes to the side of the tip that has room.
-  function placeAttachments() {
+  // The whole label goes to one side of the tip that has room, clear of the object the cursor points at.
+  function placeAttachments(outline) {
     if (placedX === null) {
       return;
     }
-    const tag = chooseNameTagPlacement(placedX, controller.viewportWidth, pointer.dataset.mascot !== undefined);
-    if (pointer.dataset.nameSide !== tag.side) {
-      pointer.dataset.nameSide = tag.side;
+    const showsThought = !thoughtBody.element.hidden;
+    const showsText = showsThought && thoughtBody.element.dataset.empty === 'false';
+    const size = { ...labelSizeFor({ mode: showsText ? thoughtBody.element.dataset.mode : null, nameLength, hasMark: !markSlot.hidden }) };
+    if (showsThought && !showsText) {
+      size.height += EMPTY_THOUGHT_EXTRA_PIXELS;
     }
-    if (nameRoom !== tag.maximumWidth) {
-      nameRoom = tag.maximumWidth;
-      pointer.style.setProperty('--studio-agent-name-room', `${nameRoom}px`);
+    const placement = chooseLabelPlacement([placedX, placedY], controller.viewportWidth, controller.viewportHeight, { ...size, avoid: avoidBounds(outline) });
+    setDataset(pointer, 'labelSide', placement.horizontal);
+    setDataset(pointer, 'labelVertical', placement.vertical);
+    setDataset(label, 'thought', showsText ? thoughtBody.element.dataset.mode : null);
+    if (labelRoom !== placement.maximumWidth) {
+      labelRoom = placement.maximumWidth;
+      pointer.style.setProperty('--studio-agent-label-room', `${labelRoom}px`);
     }
-    if (!bubble.element.hidden) {
-      bubble.place([placedX, placedY], controller.viewportWidth, controller.viewportHeight);
+  }
+
+  function setDataset(element, key, value) {
+    if (value === null) {
+      delete element.dataset[key];
+    } else if (element.dataset[key] !== value) {
+      element.dataset[key] = value;
     }
+  }
+
+  // The on-screen bounds of what the cursor points at, so that the label does not cover it.
+  function avoidBounds(knownOutline) {
+    const nodeId = activeNodeId();
+    if (nodeId !== null) {
+      const outline = knownOutline === undefined ? controller.nodeOutline(nodeId) : knownOutline;
+      return outline ? clipToViewport(boundsOf([outline]), controller.viewportWidth, controller.viewportHeight) : null;
+    }
+    return resting ? perchTarget().bounds : null;
   }
 
   function endTravel() {
@@ -280,13 +350,17 @@ export function createAgentPresence(documentReference, { controller, requestDraw
     const nodeId = activeNodeId();
     const outline = nodeId ? controller.nodeOutline(nodeId) : null;
     if (!outline) {
-      placeAttachments();
+      if (resting && nodeId === null && !pointer.hidden) {
+        glueTo(...perchTarget().point);
+      }
+      placeAttachments(null);
       return null;
     }
     const centre = centreOf(outline);
     glueTo(centre[0], centre[1]);
-    placeAttachments();
-    return outline;
+    placeAttachments(outline);
+    // A cursor that rests at the object it edited no longer outlines it.
+    return resting ? null : outline;
   }
 
   function glueTo(pointX, pointY) {
@@ -304,7 +378,48 @@ export function createAgentPresence(documentReference, { controller, requestDraw
     return [Math.max(controller.viewportWidth - PERCH_INSET_PIXELS[0], PERCH_INSET_PIXELS[2]), Math.max(controller.viewportHeight - PERCH_INSET_PIXELS[1], PERCH_INSET_PIXELS[2])];
   }
 
-  // A thought arrives with no edit to point at: the cursor flies in from its corner and waits at the perch.
+  function nodeOutlines(nodeIds) {
+    const outlines = [];
+    for (const nodeId of nodeIds.slice(0, MAXIMUM_PERCH_NODES)) {
+      const outline = controller.nodeOutline(nodeId);
+      if (outline) {
+        outlines.push(outline);
+      }
+    }
+    return outlines;
+  }
+
+  function sceneNodeIds() {
+    return (controller.scene?.exportRecipe?.().nodes ?? []).map(node => node.id);
+  }
+
+  // Beside the selected object, or with no selection beside the scene's content, or in the corner when none is on screen:
+  // the cursor's tip is a little outside the bounds so that neither it nor its label covers the object's centre.
+  function perchTarget() {
+    const now = Date.now();
+    if (perchCache !== null && now - perchCache.at < PERCH_CACHE_MILLISECONDS && perchCache.width === controller.viewportWidth && perchCache.height === controller.viewportHeight) {
+      return perchCache.target;
+    }
+    const width = controller.viewportWidth;
+    const height = controller.viewportHeight;
+    const selected = controller.selectedNodeIds ?? [];
+    let bounds = clipToViewport(boundsOf(nodeOutlines(selected)), width, height);
+    if (bounds === null) {
+      bounds = clipToViewport(boundsOf(nodeOutlines(sceneNodeIds())), width, height);
+    }
+    let target = { point: perchPoint(), bounds: null };
+    if (bounds !== null) {
+      const room = width - bounds.right - PERCH_CLEARANCE_PIXELS;
+      const sideX = room >= width / 4 ? bounds.right + PERCH_CLEARANCE_PIXELS : bounds.left - PERCH_CLEARANCE_PIXELS;
+      const pointX = Math.min(Math.max(sideX, PERCH_EDGE_PIXELS), width - PERCH_EDGE_PIXELS);
+      const pointY = Math.min(Math.max(bounds.top + PERCH_CLEARANCE_PIXELS, PERCH_EDGE_PIXELS), height - PERCH_EDGE_PIXELS);
+      target = { point: [pointX, pointY], bounds };
+    }
+    perchCache = { at: now, width, height, target };
+    return target;
+  }
+
+  // A thought arrives with no edit to point at: the cursor flies in from its corner and waits at its perch.
   function perch() {
     if (!pointer.hidden || stops.length > 0) {
       return;
@@ -314,34 +429,73 @@ export function createAgentPresence(documentReference, { controller, requestDraw
     if (!named) {
       setLabel(DEFAULT_AGENT_NAME);
     }
-    glueTo(...perchPoint());
+    perchCache = null;
+    glueTo(...perchTarget().point);
     pointer.dataset.nodeId = '';
     pointer.hidden = false;
-    perched = true;
+    resting = true;
     beginGlide(fromX, fromY, { ...tokens, duration: tokens.duration * ENTRY_TRAVEL_FACTOR });
   }
 
-  // The walk is over but the agent is still thinking: the cursor goes back to its perch instead of leaving.
-  function returnToPerch() {
-    const tokens = readTokens();
-    const origin = visiblePosition(tokens.transform);
-    stops = [];
-    stopIndex = 0;
-    glueTo(...perchPoint());
-    pointer.dataset.nodeId = '';
-    perched = true;
-    beginGlide(origin[0], origin[1], tokens);
-    requestDraw();
+  // The cursor goes to a named object for the thought and stays there: from where it stands, or in from the corner.
+  function restAt(nodeId) {
+    clearTimeout(timer);
+    timer = null;
+    if (!named) {
+      setLabel(DEFAULT_AGENT_NAME);
+    }
+    stops = [nodeId];
+    arriveAt(0);
+    resting = !pointer.hidden;
+    if (pointer.hidden) {
+      stops = [];
+    }
+  }
+
+  function nodeExists(nodeId) {
+    return typeof nodeId === 'string' && nodeId !== '' && sceneNodeIds().includes(nodeId);
+  }
+
+  function flyTo(nodeId) {
+    lastFlightAt = Date.now();
+    restAt(nodeId);
+  }
+
+  // Flights are spaced: a target that arrives too soon waits for its turn and a later one replaces it.
+  function requestFlight(nodeId) {
+    if (timer !== null || (activeNodeId() === nodeId && !pointer.hidden)) {
+      return;
+    }
+    const wait = FLIGHT_INTERVAL_MILLISECONDS - (Date.now() - lastFlightAt);
+    if (wait <= 0 || prefersReducedMotion()) {
+      clearFlight();
+      flyTo(nodeId);
+      return;
+    }
+    queuedNodeId = nodeId;
+    if (flightTimer === null) {
+      flightTimer = setTimeout(() => {
+        const queued = queuedNodeId;
+        flightTimer = null;
+        queuedNodeId = null;
+        if (queued !== null && timer === null) {
+          flyTo(queued);
+        }
+      }, wait);
+    }
+  }
+
+  function clearFlight() {
+    clearTimeout(flightTimer);
+    flightTimer = null;
+    queuedNodeId = null;
   }
 
   // The end of a walk: the outline goes at once and the pointer flies back out of the viewport before it hides.
   function leave() {
     clearTimeout(timer);
     timer = null;
-    if (bubble.live && !pointer.hidden && placedX !== null) {
-      returnToPerch();
-      return;
-    }
+    clearFlight();
     const tokens = readTokens();
     const duration = tokens.duration * ENTRY_TRAVEL_FACTOR;
     if (pointer.hidden || duration <= 0 || typeof pointer.animate !== 'function' || placedX === null) {
@@ -349,7 +503,7 @@ export function createAgentPresence(documentReference, { controller, requestDraw
       return;
     }
     const origin = visiblePosition(tokens.transform);
-    perched = false;
+    resting = false;
     stops = [];
     stopIndex = 0;
     endTravel();
@@ -371,7 +525,8 @@ export function createAgentPresence(documentReference, { controller, requestDraw
   function finish() {
     clearTimeout(timer);
     timer = null;
-    perched = false;
+    clearFlight();
+    resting = false;
     stops = [];
     stopIndex = 0;
     endTravel();
@@ -382,8 +537,8 @@ export function createAgentPresence(documentReference, { controller, requestDraw
     requestDraw();
   }
 
-  function goToStop(index) {
-    perched = false;
+  function arriveAt(index) {
+    resting = false;
     stopIndex = index;
     const previousNodeId = pointer.dataset.nodeId;
     pointer.dataset.nodeId = activeNodeId();
@@ -401,8 +556,24 @@ export function createAgentPresence(documentReference, { controller, requestDraw
       beginGlide(origin[0], origin[1], enters ? { ...tokens, duration: tokens.duration * ENTRY_TRAVEL_FACTOR } : tokens);
     }
     requestDraw();
+  }
+
+  // The walk is over: a cursor whose thought still shows stays at the last object it edited, otherwise it flies out.
+  function walkEnded() {
+    timer = null;
+    if (thoughtBody.live && !pointer.hidden) {
+      resting = true;
+      placeAttachments();
+      requestDraw();
+      return;
+    }
+    leave();
+  }
+
+  function goToStop(index) {
+    arriveAt(index);
     const isLast = index >= stops.length - 1;
-    timer = setTimeout(() => (isLast ? leave() : goToStop(index + 1)), isLast ? LINGER_MILLISECONDS : STOP_MILLISECONDS);
+    timer = setTimeout(() => (isLast ? walkEnded() : goToStop(index + 1)), isLast ? LINGER_MILLISECONDS : STOP_MILLISECONDS);
   }
 
   return {
@@ -417,40 +588,43 @@ export function createAgentPresence(documentReference, { controller, requestDraw
     place,
     /** Walks the pointer over `nodeIds` in order, under `name`. A new call replaces a walk in progress. */
     show({ name, nodeIds }) {
-      const label = assertAgentName(name);
+      const agentName = assertAgentName(name);
       if (!Array.isArray(nodeIds) || nodeIds.some(nodeId => typeof nodeId !== 'string' || nodeId === '')) {
         throw new TypeError('nodeIds must be an array of node id strings.');
       }
       clearTimeout(timer);
-      stops = [];
-      stopIndex = 0;
-      setLabel(label);
+      timer = null;
+      const walk = [];
+      setLabel(agentName);
       // The outline of a node costs a pass over its parts, so the search ends at the stops the pointer will visit (#2842).
       for (const nodeId of nodeIds) {
-        if (stops.length >= MAXIMUM_STOPS) {
+        if (walk.length >= MAXIMUM_STOPS) {
           break;
         }
         if (controller.nodeOutline(nodeId) !== null) {
-          stops.push(nodeId);
+          walk.push(nodeId);
         }
       }
-      if (stops.length > 0) {
+      if (walk.length > 0) {
+        clearFlight();
+        stops = walk;
         goToStop(0);
-      } else if (!(perched && bubble.live)) {
+      } else if (!resting) {
         finish();
       }
-      return stops.length;
+      return walk.length;
     },
     /**
      * Shows what the agent is thinking beside the cursor. `text` is the running thought (it replaces the last one) and
-     * `state` is thinking, working, done or idle; `name` optionally names the agent. A cursor with no edit to point at
-     * flies in and waits while the bubble shows. Returns true when a bubble is showing.
+     * `state` is thinking, working, done or idle; `name` optionally names the agent; `nodeId` optionally names a scene
+     * object to fly to (any other value is ignored). A cursor with no edit to point at flies in and waits while the thought
+     * shows. Returns true when a thought is showing.
      */
-    setThought({ text = '', state = 'thinking', name } = {}) {
+    setThought({ text = '', state = 'thinking', name, nodeId } = {}) {
       if (typeof text !== 'string') {
         throw new TypeError('The thought text must be a string, such as "Checking the lights".');
       }
-      const showing = bubble.setThought({ text, state });
+      const showing = thoughtBody.setThought({ text, state });
       if (name !== undefined) {
         setLabel(assertAgentName(name));
       }
@@ -460,6 +634,9 @@ export function createAgentPresence(documentReference, { controller, requestDraw
       }
       if (showing) {
         perch();
+        if (nodeExists(nodeId)) {
+          requestFlight(nodeId);
+        }
         placeAttachments();
       }
       return showing;
@@ -477,25 +654,26 @@ export function createAgentPresence(documentReference, { controller, requestDraw
       }
       thoughtMode = mode;
       if (mode === 'off') {
-        bubble.hide();
-        if (perched && stops.length === 0) {
+        thoughtBody.hide();
+        if (resting && timer === null) {
           leave();
         }
       } else {
-        bubble.refresh();
+        thoughtBody.refresh();
         placeAttachments();
       }
     },
     get thoughtVisible() {
-      return !bubble.element.hidden;
+      return !thoughtBody.element.hidden;
     },
     hide() {
-      bubble.hide();
+      thoughtBody.hide();
       finish();
     },
     dispose() {
       clearTimeout(timer);
-      bubble.dispose();
+      clearFlight();
+      thoughtBody.dispose();
       endTravel();
     },
   };

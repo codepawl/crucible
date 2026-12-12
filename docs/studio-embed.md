@@ -387,9 +387,10 @@ studio.setAgentThought({ text: 'Moved the orb', state: 'done' });
 ```
 
 - `text` is the running thought. Each call replaces the last one, so pass the whole text so far while it streams. Studio shows it as plain text, keeps only the newest 4000 characters and removes control characters.
-- `state` is `thinking`, `working`, `done` or `idle`. `idle` takes the bubble away at once. `name` is optional and sets the label on the cursor.
-- The call returns `true` when a bubble shows. It returns `false` when the **Agent cursor** setting is off or **Agent thoughts** is Off.
-- `kind` is a short lowercase id such as `crucible`, `claude-code`, `codex`, `opencode`, `gemini` or `cursor`. The call returns `true` when that agent has a picture. An id without a picture keeps the pointer.
+- `state` is `thinking`, `working`, `done` or `idle`. `idle` takes the thought away at once. `name` is optional and sets the name in the label.
+- `nodeId` is optional. When it is the id of an object in the scene, the cursor flies there and rests while the thought shows. Any other value is ignored. The cursor flies at most once in about 600 ms, a later `nodeId` replaces one that is still waiting, and under reduced motion the cursor does not fly.
+- The call returns `true` when a thought shows. It returns `false` when the **Agent cursor** setting is off or **Agent thoughts** is Off.
+- `kind` is a short lowercase id such as `crucible`, `claude-code`, `codex`, `opencode`, `gemini` or `cursor`. The call returns `true` when that agent has a picture. An id without a picture shows the name alone.
 
 A picture comes from `registerAgentMascot` in `src/studio-agent-mascot.js`. It takes one of an image path of your own assets, an inline `<svg>` string or a function that builds an SVG element, and optional frames for `idle`, `thinking`, `working` and `done`:
 
@@ -400,4 +401,4 @@ registerAgentMascot('my-agent', {
 });
 ```
 
-Draw the picture 28 px square with the tip at the top left corner, because the name tag and the bubble sit from there. A remote address is refused. Studio ships no picture of another company's agent.
+Draw the picture square. Studio shows it at 16 px in front of the name in the label. A remote address is refused. Studio ships no picture of another company's agent.

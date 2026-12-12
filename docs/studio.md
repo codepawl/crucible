@@ -173,21 +173,22 @@ The card sits at the foot of the right column. It shows only when the host page 
 
 The column holds Scene (at least 192 px), Properties (at least 240 px) and the card (at least 252 px). The card stacks under them only in a window at least 856 px tall. In a shorter window the card and Properties take turns. Under the compact width, the card lies over the scene.
 
-### Agent cursor and thought bubble
+### Agent cursor and thought label
 
-While an agent works, its cursor flies to each object it changes. A small bubble beside the cursor says what the agent is thinking, so the wait between edits has something to watch.
+While an agent works, its cursor flies to each object it changes. The cursor is always the plain pointer arrow in the agent's colour. One label hangs from it and reads like `[mascot] Claude`: the agent's picture at 16 px, then its name. An agent without a picture shows the name alone. When the agent thinks, the same label grows to hold the thought under the name, so the wait between edits has something to watch. It shrinks back to the name when the thought fades.
 
-- **Partial** (the default) shows one short line: the latest sentence or clause, cut with an ellipsis at about 32 characters. It updates as words stream in and fades about four seconds after the last new text.
-- **Verbose** shows up to three lines, at most 160 characters, of the running thought.
-- **Off** shows no bubble. Switching the **Agent cursor** setting off hides the cursor and the bubble together.
-- Before any words arrive, three small dots pulse in the bubble while the agent is thinking or working.
-- The bubble sits above and beside the cursor tip. Near the right edge it moves to the left of the tip, and near the top it moves below the name tag, so it stays inside the viewport and never covers the tip. It never takes a click from the scene.
-- With **Motion** set to Reduced, or a system that asks for reduced motion, the bubble appears and leaves without moving, and the text swaps at once.
-- The bubble is hidden from screen readers. The Agent card carries the same words.
+- **Partial** (the default) adds one short line: the latest sentence or clause, cut with an ellipsis at about 32 characters. It updates as words stream in and fades about four seconds after the last new text.
+- **Verbose** adds up to three lines, at most 160 characters, of the running thought.
+- **Off** keeps the label to the mascot and the name. Switching the **Agent cursor** setting off hides the cursor and the label together.
+- Before any words arrive, three small dots pulse where the text goes while the agent is thinking or working.
+- The label is one surface with the panel colour and one corner radius, with no border, tail or shadow. Name and thought use the normal text colour. Its width is fixed for each mode and each line has a fixed height, so nothing jumps while text streams. The size change eases with the Studio motion timing.
+- The label sits to the right of and below the tip. It flips as one piece to the left near the right edge and above near the bottom, stays inside the viewport and clear of the notice area at the top, and prefers the side that does not cover the object's selection outline. It never takes a click from the scene.
+- With **Motion** set to Reduced, or a system that asks for reduced motion, the label changes size at once, the cursor does not fly, and the text swaps at once.
+- The label is hidden from screen readers. The Agent card carries the same words.
 
-A cursor with no edit to point at flies in to a resting place near the lower right corner while a thought shows, and flies out when the bubble fades.
+While a thought shows, the cursor rests in one place. After an edit in the same run it stays at the last object the agent edited, and it flies out when the thought fades. Before any edit it waits beside the selected object, or beside the scene content when nothing is selected, or near the lower right corner when none of it is on screen. A host can also name an object to rest at with `nodeId` (see [Drive the agent cursor](studio-embed.md#drive-the-agent-cursor)).
 
-Each agent can wear its own picture on the cursor. The Crucible pot is the one picture Studio carries. An agent without a picture keeps the pointer. See [Drive the agent cursor](studio-embed.md#drive-the-agent-cursor) to give an agent its picture.
+Each agent can wear its own picture on the cursor. The Crucible pot is the one picture Studio carries. An agent without a picture shows its name alone. See [Drive the agent cursor](studio-embed.md#drive-the-agent-cursor) to give an agent its picture.
 
 ## Workspace tabs
 
