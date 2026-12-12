@@ -1,0 +1,1 @@
+- entry:mesh: `loadMeshMapChannels` is one dynamic import line, and the bundler now keeps the map baker's exports it needs (+712 bytes gzip); the channel module loads on demand and adds about +5400 bytes to `entry:mesh+lazy`. `scene:agent-scene` is level and `scene:agent-scene+lazy` grows by 1 byte
