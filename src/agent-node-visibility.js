@@ -55,12 +55,11 @@ export function fadeMaterial(material, nodeId) {
   return blendedViews.get(material);
 }
 
-/** Node IDs hidden at a pose: a node set invisible by its field or a sampled track, and everything under it. */
-export function hiddenNodeIds(recipe, sampled) {
+/** Node IDs hidden at a pose: a node set invisible by its field or a sampled track, and everything under it. `hiddenCollections` holds the hidden collection IDs. */
+export function hiddenNodeIds(recipe, sampled, hiddenCollections) {
   const hidden = new Set();
   if (!recipeUsesVisibility(recipe)) return hidden;
   const byId = new Map(recipe.nodes.map(node => [node.id, node]));
-  const hiddenCollections = new Set((recipe.collections ?? []).filter(collection => collection.visible === false).map(collection => collection.id));
   const hiddenOwn = node => {
     if (node.collections?.some(id => hiddenCollections.has(id))) return true;
     const keyed = sampled?.nodes.get(node.id)?.visible;

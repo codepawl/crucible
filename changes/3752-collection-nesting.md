@@ -1,0 +1,1 @@
+- A collection can name a `parent` collection, up to 8 levels, and a hidden parent hides its children' members (#3752)
