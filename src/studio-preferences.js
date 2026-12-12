@@ -131,7 +131,7 @@ export const STUDIO_PREFERENCE_DEFAULTS = Object.freeze({
   snapEnabled: false,
   snapTarget: 'increment',
   transformOrientation: 'local',
-  transformPivot: 'active',
+  transformPivot: 'bounds-center',
   gizmoSize: 'medium',
   chatTextSize: 'medium',
   interfaceScale: 100,
@@ -214,10 +214,20 @@ export function normalizeStudioPreferences(value) {
 }
 
 /** Reads the saved preferences. A browser that blocks storage, or a damaged entry, gives the defaults. */
+// A profile that saved before version 2 holds the old default pivot "active" as if it were a choice. It moves to the new default
+// once; a profile stamped with the version keeps whatever it holds, so picking Active part afterwards sticks.
+export const STUDIO_PREFERENCES_VERSION = 2;
+
+function migrateStoredPreferences(stored) {
+  if (!stored || typeof stored !== 'object' || (stored.preferencesVersion ?? 0) >= STUDIO_PREFERENCES_VERSION) return stored;
+  return stored.transformPivot === 'active' ? { ...stored, transformPivot: STUDIO_PREFERENCE_DEFAULTS.transformPivot } : stored;
+}
+
+/** Loads the saved preferences, with the old default pivot of a profile from before version 2 moved to the new default once. */
 export function loadStudioPreferences(storage) {
   try {
     const saved = storage?.getItem(STUDIO_PREFERENCES_KEY);
-    return normalizeStudioPreferences(saved ? JSON.parse(saved) : null);
+    return normalizeStudioPreferences(saved ? migrateStoredPreferences(JSON.parse(saved)) : null);
   } catch {
     return normalizeStudioPreferences(null);
   }
@@ -226,7 +236,7 @@ export function loadStudioPreferences(storage) {
 /** Saves the preferences and reports whether the browser kept them. */
 export function saveStudioPreferences(storage, preferences) {
   try {
-    storage.setItem(STUDIO_PREFERENCES_KEY, JSON.stringify(normalizeStudioPreferences(preferences)));
+    storage.setItem(STUDIO_PREFERENCES_KEY, JSON.stringify({ ...normalizeStudioPreferences(preferences), preferencesVersion: STUDIO_PREFERENCES_VERSION }));
     return true;
   } catch {
     return false;

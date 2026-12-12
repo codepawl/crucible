@@ -30,6 +30,7 @@ import { createShortcutSheet } from './studio-shortcut-sheet.js';
 import { SCENE_OBJECT_ICONS, dragSceneObject, handleSceneObjectPointerDown, renderSceneObjectMarks, sceneObjectMarkPosition } from './studio-scene-marks.js';
 import { CAMERA_FLIGHT, createCameraFlight } from './studio-camera-flight.js';
 import { createSvgElement } from './studio-svg.js';
+import { appendHullOutline, appendSelectionBox } from './studio-selection-box.js';
 import { createStudioCatalog, NO_STORE_MESSAGE } from './studio-catalog.js';
 import { createStudioSetup } from './studio-setup.js';
 import { createStudioSettings } from './studio-settings.js';
@@ -802,14 +803,6 @@ function appendGizmoHitAreas(documentReference, gizmoSvg, handles, tool, clearRa
   }
 }
 
-function appendHullOutline(documentReference, gizmoSvg, points, active) {
-  const attributes = {
-    'data-layer': active ? 'active' : 'others',
-    points: points.map(point => `${point[0].toFixed(1)},${point[1].toFixed(1)}`).join(' '),
-  };
-  gizmoSvg.append(createSvgElement(documentReference, 'polygon', { class: 'crucible-studio-selection-outline', ...attributes }));
-}
-
 // Over a mask that outlines the whole selection: the active object at its own width, from its shape when it fits the
 // triangle budget alone, from a second mask of its own when it is over the budget, else (no second mask) from its hull.
 function appendActiveOverMask(documentReference, gizmoSvg, controller, activeOutlineMask, width, height) {
@@ -942,6 +935,7 @@ function renderGizmoMarkup(documentReference, gizmoSvg, controller, outlineMask,
     if (layers.activeExists) appendSelectionSilhouette(documentReference, gizmoSvg, layers.active, 'active');
   }
   for (const outline of outlines.sort((first, second) => Number(first.active) - Number(second.active))) appendHullOutline(documentReference, gizmoSvg, outline.points, outline.active);
+  if (!hideSelectionOutline && !clippedAway) appendSelectionBox(documentReference, gizmoSvg, controller);
   appendDragTrace(documentReference, gizmoSvg, controller.dragTrace());
   const handles = controller.gizmoHandles();
   if (clippedAway || !handles || !handles.origin.visible) {

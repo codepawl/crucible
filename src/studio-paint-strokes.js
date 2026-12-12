@@ -4,7 +4,7 @@
 // with the object.
 import { mat4 } from 'gl-matrix';
 import { PAINT_LIMITS } from './paint-map.js';
-import { ownsPart } from './studio-controller.js';
+import { ownsPart } from './studio-selection-box.js';
 import { rayTriangleDistance, transformPoint } from './studio-sculpt-mode.js';
 import { planVertexPaintStroke } from './studio-vertex-paint-strokes.js';
 import { planUnwrapForStroke } from './studio-paint-auto-unwrap.js';

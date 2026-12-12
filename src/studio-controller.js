@@ -51,6 +51,7 @@ import { POSE_PROPERTIES, createPropertyKeyActions, upsertPoseKeys } from './stu
 import { createOrbitPivot } from './studio-orbit-pivot.js';
 import { axisViewCamera, axisViewHolds, axisViewLabel, enterAxisView } from './studio-axis-view.js';
 import { frameFitFor, frameGuideRect } from './studio-frame-guide.js';
+import { ownsPart, partsWorldBox, projectSelectionBox, visibleCentreOf } from './studio-selection-box.js';
 const AXIS_NAMES = Object.freeze(['x', 'y', 'z']);
 // The furthest a typed move may go in metres: the coordinate limit the recipe keeps for positions.
 const MAX_TYPED_TRAVEL = 1e6;
@@ -219,14 +220,6 @@ export function sunAnglesToDirection(azimuthDegrees, elevationDegrees) {
 
 function descendantIdsOf(nodes, rootId) {
   return descendantIdsOfMany(nodes, [rootId]);
-}
-
-// A placed catalog scan draws as parts named `<node id>/<index>`, one per mesh of the file; they belong to that node.
-const SCAN_PART_SUFFIX = /\/\d+$/;
-
-// Grown vegetation and placed assets name their parts "<node>/0/bark" and carry the node id in `group`.
-export function ownsPart(nodeIds, part) {
-  return nodeIds.has(part.name) || nodeIds.has(part.name.replace(SCAN_PART_SUFFIX, '')) || nodeIds.has(part.group);
 }
 
 function partClearanceAlongNormal(parts, excludedIds, worldNormal, nodes, worldMatrices) {
@@ -877,7 +870,15 @@ export function createStudioController({
     if (!matrix) {
       return null;
     }
-    const node = currentScene.exportRecipe().nodes.find(candidate => candidate.id === selectedNodeId);
+    const recipeNodes = currentScene.exportRecipe().nodes;
+    const node = recipeNodes.find(candidate => candidate.id === selectedNodeId);
+    // A group or empty draws nothing at its origin, which can lie far from what it holds: the handles stand in the middle of
+    // its contents, where the person sees the object. A turn or a size change keeps the point it began on.
+    if (!node?.pivot && !pivotHook.source?.worldPivot() && !currentScene.parts.some(part => ownsPart(new Set([selectedNodeId]), part))) {
+      if (dragState && dragState.nodeId === selectedNodeId && dragState.tool !== 'translate' && !dragState.elementDrag) return Array.from(dragState.basePivot);
+      const centre = visibleCentreOf(currentScene.parts, descendantIdsOf(recipeNodes, selectedNodeId));
+      if (centre) return centre;
+    }
     const origin = node?.pivot ? vec3.transformMat4(vec3.create(), node.pivot, matrix) : matrix.slice(12, 15);
     return pivotHook.source?.worldPivot() ?? [origin[0], origin[1], origin[2]];
   }
@@ -1237,6 +1238,18 @@ export function createStudioController({
     };
   }
 
+  // The box the handles act on, for two or more selected objects or one group that draws nothing itself: its eight corners
+  // on the screen (grown a little, bit mask order x, y, z), or null when there is no such selection or a corner is behind the camera.
+  function selectionBoundsBox() {
+    if (selectedNodeIds.length === 0) return null;
+    const recipeNodes = currentScene.exportRecipe().nodes;
+    const roots = selectionRootsIn(recipeNodes);
+    if (roots.length < 2 && currentScene.parts.some(part => ownsPart(new Set(roots), part))) return null;
+    const members = descendantIdsOfMany(recipeNodes, roots);
+    const box = partsWorldBox(currentScene.parts, part => ownsPart(members, part));
+    return box ? projectSelectionBox(box, projectWorldPoint) : null;
+  }
+
   function selectionOutline() { return selectedNodeId ? nodeOutline(selectedNodeId) : null; }
   function selectionOutlineLayers() {
     if (selectedNodeIds.length === 0) return [];
@@ -1248,22 +1261,8 @@ export function createStudioController({
   function nodeBounds(nodeId) {
     if (typeof nodeId !== 'string' || nodeId === '') throw new TypeError('nodeBounds requires a node id string.');
     const memberIds = descendantIdsOf(currentScene.exportRecipe().nodes, nodeId);
-    const minimum = [Infinity, Infinity, Infinity];
-    const maximum = [-Infinity, -Infinity, -Infinity];
-    const point = vec3.create();
-    for (const part of currentScene.parts) {
-      if (!ownsPart(memberIds, part) || !part.matrix || !part.geometry?.positions) continue;
-      const positions = part.geometry.positions;
-      for (let offset = 0; offset < positions.length; offset += 3) {
-        vec3.set(point, positions[offset], positions[offset + 1], positions[offset + 2]);
-        vec3.transformMat4(point, point, part.matrix);
-        for (let axis = 0; axis < 3; axis += 1) {
-          minimum[axis] = Math.min(minimum[axis], point[axis]);
-          maximum[axis] = Math.max(maximum[axis], point[axis]);
-        }
-      }
-    }
-    return minimum[0] === Infinity ? null : { min: minimum, max: maximum, size: maximum.map((value, axis) => value - minimum[axis]) };
+    const box = partsWorldBox(currentScene.parts, part => ownsPart(memberIds, part), { visibleOnly: false, sampleLimit: Infinity });
+    return box && { min: box.minimum, max: box.maximum, size: box.maximum.map((value, axis) => value - box.minimum[axis]) };
   }
   function nodeOutline(nodeId) {
     if (typeof nodeId !== 'string' || nodeId === '') throw new TypeError('nodeOutline requires a node id string.');
@@ -3089,6 +3088,7 @@ export function createStudioController({
     dragTrace,
     setInteractionSettings,
     get interactionSettings() { return { moveSnapStep, rotateSnapDegrees, gizmoPixels, snapEnabled, snapTarget, lengthUnit, transformOrientation }; },
+    selectionBoundsBox,
     selectionOutline,
     selectionOutlineLayers,
     selectionSilhouette,

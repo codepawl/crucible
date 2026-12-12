@@ -68,7 +68,7 @@ export function createPivotSource({ controller, readMode }) {
  */
 export function createPivotGroup({ createIconButton, createIcon, preferences, setPreferences, controller, keyLabel = () => '' }) {
   return ({ documentReference, bar }) => {
-    const readMode = () => (TRANSFORM_PIVOT_IDS.includes(preferences().transformPivot) ? preferences().transformPivot : 'active');
+    const readMode = () => (TRANSFORM_PIVOT_IDS.includes(preferences().transformPivot) ? preferences().transformPivot : 'bounds-center');
     const button = createIconButton(documentReference, 'select', 'Pivot', { dataset: { transformBar: 'pivot' }, attributes: { 'aria-haspopup': 'true' } });
     const name = documentReference.createElement('span');
     name.className = 'crucible-studio-transform-readout';

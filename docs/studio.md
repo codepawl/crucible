@@ -391,7 +391,7 @@ Pick an island and press **Pin** to freeze it. **Unpin** frees it again.
 
 ## Move, rotate and scale
 
-Each tool has its own handle shape: arrows move, rings turn and squares scale. A press within about 11 pixels of an axis or ring, or 16 pixels of its tip, takes it. The handles follow the object's own X, Y and Z, and the one under the pointer grows brighter.
+Each tool has its own handle shape: arrows move, rings turn and squares scale. A press within about 11 pixels of an axis or ring, or 16 pixels of its tip, takes it. The handles follow the object's own X, Y and Z, and the one under the pointer grows brighter. A group or empty has no shape of its own, so its handles stand in the middle of what it holds.
 
 | Tool | What a drag does | Snap step |
 | --- | --- | --- |
@@ -418,12 +418,12 @@ Scale keeps to the object's own axes in both.
 
 | Choice | Point |
 | --- | --- |
-| **Active part** (default) | The last part you picked |
-| **Selection centre** | The middle of the box around everything selected |
+| **Active part** | The last part you picked |
+| **Selection centre** (default) | The middle of the box around everything selected |
 | **Average of origins** | The mean of the parts' origins |
 | **Each part's origin** | Every part turns in place |
 
-One drag is one undo step. In edit mode the pivot is the selection centre of the vertices, edges or faces.
+With two or more objects selected, or one group that draws nothing itself, a 3D box in the selection colour surrounds everything the handles act on, and the handles stand at the middle of that box on all three axes. The box is the 12 edges of the combined bounds in world axes, a little outside the objects (4 percent of the longest edge, at least 2 cm). Edges that face the camera are solid; the edges of the faces turned away are thinner, fainter and dashed, and those faces carry a faint fill, so depth reads at a glance. Looking straight down an axis in an orthographic view the box is one plain rectangle. It follows the objects during a drag and is left out while a corner is behind the camera. One drag is one undo step. In edit mode the pivot is the selection centre of the vertices, edges or faces.
 
 ### Snapping
 
