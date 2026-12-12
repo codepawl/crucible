@@ -212,3 +212,66 @@ test('inputs are validated with errors that name the fix', () => {
   assert.throws(() => computeHeatSkinWeights(tube, TWO_BONES, { maxInfluences: 5 }), /maxInfluences must be a whole number from 1 to 4/);
   assert.throws(() => computeHeatSkinWeights(tube, TWO_BONES, { heet: 1 }), /unknown option "heet"/);
 });
+
+const UNIT_TRIANGLE = { positions: [0, 0, 0, 1, 0, 0, 0, 1, 0], indices: [0, 1, 2] };
+
+test('a mesh and rig scaled down by 1e-7 still hide an enclosed island from the bones', () => {
+  const scale = 1e-7;
+  const mesh = mergeMeshes(buildBox(1), buildBox(0.2));
+  const scaledMesh = { positions: mesh.positions.map(value => value * scale), indices: mesh.indices };
+  const bones = [{ head: [3 * scale, 0, 0], tail: [4 * scale, 0, 0] }];
+  const result = computeHeatSkinWeights(scaledMesh, bones);
+  assert.deepEqual(result.report.fallbackVertices, [8, 9, 10, 11, 12, 13, 14, 15]);
+});
+
+test('vertices in no triangle cost no visibility queries and keep the distance weights', () => {
+  const orphans = { positions: [...UNIT_TRIANGLE.positions, 5, 5, 5, -4, 2, 1], indices: UNIT_TRIANGLE.indices };
+  const bones = [{ head: [0, 0, 2], tail: [1, 0, 2] }];
+  const plain = computeHeatSkinWeights(UNIT_TRIANGLE, bones);
+  const result = computeHeatSkinWeights(orphans, bones);
+  assert.ok(plain.report.triangleVisits > 0);
+  assert.equal(result.report.triangleVisits, plain.report.triangleVisits);
+  assert.deepEqual(result.report.unreferencedVertices, [3, 4]);
+  assert.equal(weightOf(result, 3, 0), 1);
+});
+
+test('a solve that stops early above the tolerance counts as unconverged', () => {
+  const bones = [{ head: [2 ** 60, 0, 0], tail: [2 ** 60, 1, 0] }];
+  const result = computeHeatSkinWeights(UNIT_TRIANGLE, bones, { heat: 6 });
+  assert.ok(result.report.solves[0].iterations < 300);
+  assert.ok(result.report.solves[0].residual > 1e-7);
+  assert.equal(result.report.unconverged, 1);
+  assert.equal(computeHeatSkinWeights(buildTube({ ringXs: RING_XS }), TWO_BONES).report.unconverged, 0);
+});
+
+test('a vertex in no triangle beside a zero-length bone gets weight 1, not NaN', () => {
+  const mesh = { positions: [...UNIT_TRIANGLE.positions, 0, 0, 0], indices: UNIT_TRIANGLE.indices };
+  const result = computeHeatSkinWeights(mesh, [{ head: [0, 0, 0], tail: [0, 0, 0] }]);
+  assert.equal(weightOf(result, 3, 0), 1);
+  assert.ok(Array.from(result.weights).every(Number.isFinite));
+});
+
+test('minWeight prunes the fallback influences too and the totals follow', () => {
+  const mesh = { positions: [...UNIT_TRIANGLE.positions, 0.5, 0, 0], indices: UNIT_TRIANGLE.indices };
+  const bones = [{ head: [0, 0, 0], tail: [1, 0, 0] }, { head: [1, 0, 0], tail: [2, 0, 0] }];
+  const pruned = computeHeatSkinWeights(mesh, bones, { minWeight: 0.3 });
+  assert.equal(weightOf(pruned, 3, 0), 1);
+  assert.equal(weightOf(pruned, 3, 1), 0);
+  const kept = computeHeatSkinWeights(mesh, bones, { minWeight: 0 });
+  assert.ok(weightOf(kept, 3, 1) > 0);
+  const total = Array.from(pruned.boneTotals).reduce((sum, value) => sum + value, 0);
+  assert.ok(Math.abs(total - 4) < 1e-5, `bone totals add up to the vertex count, got ${total}`);
+});
+
+test('many triangles piled on one spot stop at the triangle visit cap with what to remove', () => {
+  const positions = [];
+  const indices = [];
+  for (let copy = 0; copy < 300; copy++) {
+    positions.push(0, 0, 0, 1, 0, 0, 0, 1, 0);
+    indices.push(copy * 3, copy * 3 + 1, copy * 3 + 2);
+  }
+  const bones = [{ head: [0, 0, 1], tail: [0, 0, 2] }];
+  assert.throws(() => computeHeatSkinWeights({ positions, indices }, bones, { maxTriangleVisits: 1000 }), /visited over 1000 triangles\. .*remove duplicate triangles/);
+  assert.ok(computeHeatSkinWeights({ positions, indices }, bones).report.triangleVisits >= 900 * 300);
+  assert.throws(() => computeHeatSkinWeights(UNIT_TRIANGLE, bones, { maxTriangleVisits: 0 }), /maxTriangleVisits must be a whole number/);
+});

@@ -20,10 +20,15 @@ const DEFAULT_TOLERANCE = 1e-7;
 const DEFAULT_MIN_WEIGHT = 0.01;
 const MIN_DISTANCE_OF_SPAN = 1e-3;
 const HIT_EPSILON = 1e-6;
+const PARALLEL_EPSILON = 1e-12;
+// About 30 ns per triangle visit, so one call stays near 5 s even when many triangles share one leaf.
+const MAX_TRIANGLE_VISITS = 150_000_000;
 const SOFTNESS_OF_SPAN = 0.02;
+// A rig of zero-length bones at one point has span 0; the falloff ratio needs a positive softness.
+const MIN_FALLBACK_SOFTNESS = 1e-9;
 // Bones this close (relative) to the nearest visible one share the vertex equally, so a mirrored rig stays mirrored.
 const TIE_TOLERANCE = 1e-6;
-const OPTION_NAMES = ['heat', 'maxInfluences', 'minWeight', 'tolerance', 'maxIterations', 'maxWork'];
+const OPTION_NAMES = ['heat', 'maxInfluences', 'minWeight', 'tolerance', 'maxIterations', 'maxWork', 'maxTriangleVisits'];
 
 function fail(message) {
   return new RangeError(`computeHeatSkinWeights: ${message}`);
@@ -79,6 +84,7 @@ function checkOptions(options) {
     tolerance: checkNumber('tolerance', options.tolerance, DEFAULT_TOLERANCE, 1e-12, 1e-2, false),
     maxIterations: checkNumber('maxIterations', options.maxIterations, DEFAULT_ITERATION_CAP, 1, 5000, true),
     maxWork: checkNumber('maxWork', options.maxWork, MAX_SOLVER_WORK, 1, MAX_SOLVER_WORK, true),
+    maxTriangleVisits: checkNumber('maxTriangleVisits', options.maxTriangleVisits, MAX_TRIANGLE_VISITS, 1, MAX_TRIANGLE_VISITS, true),
   };
 }
 
@@ -143,7 +149,9 @@ function segmentHitsTriangle(positions, indices, triangle, vertex, origin, direc
   const py = direction[2] * e2x - direction[0] * e2z;
   const pz = direction[0] * e2y - direction[1] * e2x;
   const determinant = e1x * px + e1y * py + e1z * pz;
-  if (Math.abs(determinant) < 1e-18) return false;
+  // Relative to the edge and segment lengths, so a mesh at any scale keeps its blocking triangles.
+  const scaleSquared = (e1x * e1x + e1y * e1y + e1z * e1z) * (e2x * e2x + e2y * e2y + e2z * e2z) * (direction[0] * direction[0] + direction[1] * direction[1] + direction[2] * direction[2]);
+  if (determinant * determinant <= PARALLEL_EPSILON * PARALLEL_EPSILON * scaleSquared) return false;
   const inverse = 1 / determinant;
   const tx = origin[0] - ax;
   const ty = origin[1] - ay;
@@ -159,18 +167,25 @@ function segmentHitsTriangle(positions, indices, triangle, vertex, origin, direc
   return t > HIT_EPSILON && t < 1 - HIT_EPSILON;
 }
 
-function segmentIsBlocked(bvh, vertex, origin, direction) {
+function segmentIsBlocked(bvh, vertex, origin, direction, budget) {
   const { positions, indices } = bvh;
   return traverseTriangleBvh(
     bvh,
     (bounds, offset) => rayBoxDistance(origin, direction, bounds, offset),
     score => score <= 1,
-    triangle => segmentHitsTriangle(positions, indices, triangle, vertex, origin, direction),
+    triangle => {
+      budget.visits++;
+      if (budget.visits > budget.limit) {
+        throw fail(`the visibility tests visited over ${budget.limit} triangles. Triangles that overlap in one place cannot be split by the hierarchy: remove duplicate triangles or pass fewer vertices or bones.`);
+      }
+      return segmentHitsTriangle(positions, indices, triangle, vertex, origin, direction);
+    },
   );
 }
 
 /** Per vertex the nearest bone it can see (-1 for none) and the distance to it. Costs one BVH segment query per bone tried. */
-function findVisibleBones(bvh, positions, vertexCount, bones, minimumDistance) {
+function findVisibleBones(bvh, positions, vertexCount, bones, minimumDistance, referenced, maxTriangleVisits) {
+  const budget = { visits: 0, limit: maxTriangleVisits };
   const owner = new Int32Array(vertexCount).fill(-1);
   const ties = new Map();
   const distance = new Float64Array(vertexCount);
@@ -182,6 +197,8 @@ function findVisibleBones(bvh, positions, vertexCount, bones, minimumDistance) {
   let blockedBoneTests = 0;
   let tieLimit = -1;
   for (let vertex = 0; vertex < vertexCount; vertex++) {
+    // A vertex in no triangle never heats anything: skip its queries (it takes the distance fallback).
+    if (!referenced[vertex]) continue;
     origin[0] = positions[vertex * 3];
     origin[1] = positions[vertex * 3 + 1];
     origin[2] = positions[vertex * 3 + 2];
@@ -194,7 +211,7 @@ function findVisibleBones(bvh, positions, vertexCount, bones, minimumDistance) {
       direction[0] = point[0] - origin[0];
       direction[1] = point[1] - origin[1];
       direction[2] = point[2] - origin[2];
-      if (boneDistance[bone] > 0 && segmentIsBlocked(bvh, vertex, origin, direction)) {
+      if (boneDistance[bone] > 0 && segmentIsBlocked(bvh, vertex, origin, direction, budget)) {
         blockedBoneTests++;
         continue;
       }
@@ -208,7 +225,7 @@ function findVisibleBones(bvh, positions, vertexCount, bones, minimumDistance) {
     tieLimit = -1;
     if (tied.length > 1) ties.set(vertex, tied);
   }
-  return { owner, ties, distance, blockedBoneTests };
+  return { owner, ties, distance, blockedBoneTests, triangleVisits: budget.visits };
 }
 
 function cornerCotangent(positions, apex, first, second) {
@@ -348,9 +365,9 @@ function pickInfluences(weightsByBone, vertex, boneCount, settings) {
  * { head, tail } segments in the same space. Returns the layout of `computeSkinWeights`: { indices, weights, boneTotals,
  * unweighted } with four slots per vertex, heaviest first, plus `report`: { vertices, bones, fallbackVertices (indices
  * weighted by bone distance because no bone can see their mesh island), unreferencedVertices (in no triangle, also weighted
- * by bone distance), hiddenBoneTests, solves: [{ bone, iterations,
+ * by bone distance), hiddenBoneTests, triangleVisits, solves: [{ bone, iterations,
  * residual }], unconverged, work }. Options: `heat` (c, default 1), `maxInfluences` (1 to 4), `minWeight` (default 0.01),
- * `tolerance` (relative residual, default 1e-7), `maxIterations` (default 300), `maxWork` (lower the refusal cap).
+ * `tolerance` (relative residual, default 1e-7), `maxIterations` (default 300), `maxWork` and `maxTriangleVisits` (lower the refusal caps).
  * Cost: one BVH segment query per vertex and bone tried, then one solve per bone (iterations x vertices x about 7).
  */
 export function computeHeatSkinWeights(mesh, bones, options = {}) {
@@ -360,14 +377,14 @@ export function computeHeatSkinWeights(mesh, bones, options = {}) {
   const work = refuseOversizedCall(vertexCount, segments.length, settings);
   const span = spanOf(segments);
   const bvh = buildTriangleBvh(positions, indices);
-  const visible = findVisibleBones(bvh, positions, vertexCount, segments, Math.max(span, 1e-9) * MIN_DISTANCE_OF_SPAN);
+  const referenced = new Uint8Array(vertexCount);
+  for (let index = 0; index < indices.length; index++) referenced[indices[index]] = 1;
+  const visible = findVisibleBones(bvh, positions, vertexCount, segments, Math.max(span, 1e-9) * MIN_DISTANCE_OF_SPAN, referenced, settings.maxTriangleVisits);
   const operator = buildSurfaceOperator(positions, indices, vertexCount);
   const heatsComponent = new Uint8Array(vertexCount);
   for (let vertex = 0; vertex < vertexCount; vertex++) {
     if (visible.owner[vertex] >= 0) heatsComponent[operator.component[vertex]] = 1;
   }
-  const referenced = new Uint8Array(vertexCount);
-  for (let index = 0; index < indices.length; index++) referenced[indices[index]] = 1;
   const solvable = Uint8Array.from({ length: vertexCount }, (_, vertex) => referenced[vertex] && heatsComponent[operator.component[vertex]]);
   const systemDiagonal = new Float64Array(vertexCount);
   const heatTerm = new Float64Array(vertexCount);
@@ -415,11 +432,11 @@ export function computeHeatSkinWeights(mesh, bones, options = {}) {
     if (!(total > 0)) {
       (referenced[vertex] ? fallbackVertices : unreferencedVertices).push(vertex);
       fallback ??= fallbackWeights(positions, segments, span, settings);
-      for (let slot = 0; slot < SLOTS; slot++) {
-        result.indices[vertex * SLOTS + slot] = fallback.indices[vertex * SLOTS + slot];
-        result.weights[vertex * SLOTS + slot] = fallback.weights[vertex * SLOTS + slot];
-        if (fallback.weights[vertex * SLOTS + slot] > 0) result.boneTotals[fallback.indices[vertex * SLOTS + slot]] += fallback.weights[vertex * SLOTS + slot];
-      }
+      pruneFallback(fallback, vertex, settings.minWeight).forEach(([bone, weight], slot) => {
+        result.indices[vertex * SLOTS + slot] = bone;
+        result.weights[vertex * SLOTS + slot] = weight;
+        result.boneTotals[bone] += weight;
+      });
       continue;
     }
     kept.forEach(([bone, weight], slot) => {
@@ -434,8 +451,9 @@ export function computeHeatSkinWeights(mesh, bones, options = {}) {
     fallbackVertices,
     unreferencedVertices,
     hiddenBoneTests: visible.blockedBoneTests,
+    triangleVisits: visible.triangleVisits,
     solves,
-    unconverged: solves.filter(({ iterations, residual }) => residual > settings.tolerance && iterations >= settings.maxIterations).length,
+    unconverged: solves.filter(({ iterations, residual }) => residual > settings.tolerance).length,
     work,
   };
   return { ...result, report };
@@ -448,6 +466,17 @@ function fallbackWeights(positions, segments, span, settings) {
     segments,
     maxInfluences: settings.maxInfluences,
     maxDistance: Infinity,
-    softness: span * SOFTNESS_OF_SPAN,
+    softness: Math.max(span * SOFTNESS_OF_SPAN, MIN_FALLBACK_SOFTNESS),
   });
+}
+
+// Keeps the heaviest influence and drops the others under minWeight, then scales the rest to 1, as the solved weights are.
+function pruneFallback(fallback, vertex, minWeight) {
+  const slots = [];
+  for (let slot = 0; slot < SLOTS; slot++) {
+    const weight = fallback.weights[vertex * SLOTS + slot];
+    if (weight > 0 && (slots.length === 0 || weight >= minWeight)) slots.push([fallback.indices[vertex * SLOTS + slot], weight]);
+  }
+  const total = slots.reduce((sum, [, weight]) => sum + weight, 0);
+  return slots.map(([bone, weight]) => [bone, total > 0 ? weight / total : weight]);
 }
