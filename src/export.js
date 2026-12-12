@@ -5,6 +5,7 @@ import { validateSkinGeometry } from './skinning.js';
 import { boxProjectedGeometry, columnLengths } from './export-box-uv.js';
 import { createTextureWriter } from './export-textures.js';
 import { createGlbWriter } from './export-writer.js';
+import { writeLodNodes } from './export-lods.js';
 import { writeCamera, writeLights } from './export-scene-extras.js';
 import { buildHierarchy, decomposeMatrix, hierarchyNodeFields, hostOfPart, normalizedWeights, relativeMatrix, writeAnimations, writeSkin } from './export-skeleton.js';
 
@@ -414,6 +415,7 @@ export function exportGlb(parts, options = {}) {
     const nodeIndex = document.nodes.length - 1;
     if (host) (document.nodes[host.index].children ??= []).push(nodeIndex);
     else sceneRoots.push(nodeIndex);
+    if (part.geometry.exportLods && !part.skin && !slotParts.has(part.name)) writeLodNodes({ document, writer, node, part, geometryFor, materialIndexFor, identify });
   });
   if (options.camera) sceneRoots.push(writeCamera(writer, options.camera));
   if (options.lights) sceneRoots.push(...writeLights(writer, options.lights));
