@@ -504,7 +504,7 @@ test('every Studio template builds a scene the agent recipe accepts, and unknown
     assert.deepEqual(controller.exportRecipe().nodes.map(node => node.id), recipe.nodes.map(node => node.id));
   }
   assert.deepEqual(buildTemplateRecipe(), buildTemplateRecipe('blockout'));
-  assert.throws(() => buildTemplateRecipe('castle'), /Unknown Studio template "castle"\. Use one of blockout, showcase, pedestal, courtyard, empty\./);
+  assert.throws(() => buildTemplateRecipe('castle'), /Unknown Studio template "castle"\. Use one of blockout, showcase, pedestal, courtyard, empty, cube\./);
 });
 
 test('every Studio primitive has a starting shape that sits on the ground and builds', () => {

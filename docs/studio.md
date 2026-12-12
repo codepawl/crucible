@@ -1381,7 +1381,7 @@ When loading finishes, the panels arrive one by one: the top bar, the left panel
 
 ## New scene and recent scenes
 
-**File > New scene…** opens a dialog with one card for each starting scene: **Blank** first, then Blockout, Gyro showcase, Product studio and Block courtyard. One click, or Enter on the focused card, starts the scene. Arrow keys, Home and End move between cards. Esc cancels.
+**File > New scene…** opens a dialog with one card for each starting scene: **Blank** first, then Blockout, Gyro showcase, Product studio, Block courtyard and Single cube (one cube resting on the ground under the same key light as Blank). One click, or Enter on the focused card, starts the scene. Arrow keys, Home and End move between cards. Esc cancels.
 
 **Blank** is one ground plane and one key light. New scene has no key of its own, because browsers keep Ctrl+N for a new window. A host that owns its keys calls `studio.openNewScene()`.
 

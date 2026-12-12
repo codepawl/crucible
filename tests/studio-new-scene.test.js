@@ -311,7 +311,7 @@ test('the chooser shows Blank first, then every ready scene, each with its pictu
   const cards = dialog.querySelectorAll('.crucible-studio-new-card');
   assert.deepEqual(cards.map(card => card.dataset.template), chooserTemplateKeys());
   assert.equal(cards[0].textContent, 'Blank');
-  assert.deepEqual(cards.map(card => card.textContent), ['Blank', 'Blockout', 'Gyro showcase', 'Product studio', 'Block courtyard']);
+  assert.deepEqual(cards.map(card => card.textContent), ['Blank', 'Blockout', 'Gyro showcase', 'Product studio', 'Block courtyard', 'Single cube']);
   for (const card of cards) {
     const picture = card.querySelector('img');
     assert.equal(picture.src, TEMPLATE_THUMBNAIL_URLS[card.dataset.template]);
