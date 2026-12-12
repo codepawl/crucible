@@ -397,8 +397,9 @@ rotated 90 degrees about z and copies a target's x rotation turns about the pare
 { type: 'limit_location', node: 'lamp', x: [0, 2], space: { type: 'custom', node: 'rail' } }
 ```
 
-Library only: the MCP schemas of `copy_location`, `copy_rotation`, `copy_scale`, `limit_location` and `limit_rotation` list `space` as `local` or
-`world`, so these spaces and `ownerSpace` or `targetSpace` are refused there. `scene_capabilities` does not list them.
+A constraint reads a custom space object's world matrix where its own entry sits in the constraint list: constraints listed earlier have already run, later ones have not. Two constraints that use each other's owner as the space object are not refused; they run in list order.
+
+Over MCP, `scene_create` refuses `ownerSpace`, `targetSpace` and the two new `space` values on `copy_location`, `copy_rotation`, `copy_scale`, `limit_location` and `limit_rotation`, whose schemas list only `local` and `world`. The other constraint types in `scene_create` (for example `limit_scale`, `maintain_volume` and `transformation`) and `scene_apply` `set-motion` pass these fields through to the backend, which runs them, but they are undeclared: neither the tool schema nor `scene_capabilities` lists them.
 
 Over MCP, `copy_location`, `copy_rotation` and `track_to` have strict schemas that list their fields, so `order`, the mixes
 `before` and `after`, and `headTail` on those three are refused over MCP today and work in code only. `damped_track`,

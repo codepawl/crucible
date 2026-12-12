@@ -13,7 +13,7 @@ import { resolveBoneTarget } from './motion-driver-targets.js';
 
 export const CONSTRAINT_SPACE_NAMES = ['world', 'local', 'local_with_parent', 'custom'];
 const PLAIN_SPACES = ['world', 'local', 'local_with_parent'];
-const CUSTOM_HINT = 'pass { "type": "custom", "node": "<node id>" }, or { "type": "custom", "id": "<armature id>", "bone": "<bone name>" }';
+const CUSTOM_FORMS = '{ "type": "custom", "node": "<node id>" }, or { "type": "custom", "id": "<armature id>", "bone": "<bone name>" }';
 
 function invertOrThrow(matrix, what) {
   const inverse = mat4.invert(new Float64Array(16), matrix);
@@ -25,10 +25,10 @@ function customSpaceFrom(value, label, visibleIds, armatures) {
   const bone = value.bone !== undefined || value.id !== undefined;
   const allowed = bone ? ['type', 'id', 'bone'] : ['type', 'node'];
   const unknown = Object.keys(value).find(key => !allowed.includes(key));
-  if (unknown) throw new RangeError(`${label} has the unknown field ${JSON.stringify(unknown)}; ${CUSTOM_HINT}.`);
+  if (unknown) throw new RangeError(`${label} has the unknown field ${JSON.stringify(unknown)}; pass ${CUSTOM_FORMS}.`);
   const node = bone ? resolveBoneTarget({ id: value.id, bone: value.bone }, armatures, label).id : value.node;
   if (typeof node !== 'string' || !visibleIds.has(node)) {
-    throw new RangeError(`${label} custom space needs the ID of a node in this recipe; got ${JSON.stringify(node)}. ${CUSTOM_HINT}.`);
+    throw new RangeError(`${label} custom space needs the ID of a node in this recipe; got ${JSON.stringify(node)}. Pass ${CUSTOM_FORMS}.`);
   }
   return { type: 'custom', node };
 }
@@ -36,8 +36,8 @@ function customSpaceFrom(value, label, visibleIds, armatures) {
 function spaceSpecFrom(value, label, visibleIds, armatures) {
   if (typeof value === 'string' && PLAIN_SPACES.includes(value)) return value;
   if (value && typeof value === 'object' && value.type === 'custom') return customSpaceFrom(value, label, visibleIds, armatures);
-  if (value === 'custom') throw new RangeError(`${label} custom needs the space object: ${CUSTOM_HINT}.`);
-  throw new RangeError(`${label} must be one of ${CONSTRAINT_SPACE_NAMES.join(', ')}; got ${JSON.stringify(value)}. For custom, ${CUSTOM_HINT}.`);
+  if (value === 'custom') throw new RangeError(`${label} custom needs the space object: pass ${CUSTOM_FORMS}.`);
+  throw new RangeError(`${label} must be one of ${CONSTRAINT_SPACE_NAMES.join(', ')}; got ${JSON.stringify(value)}. For custom, pass ${CUSTOM_FORMS}.`);
 }
 
 export function spaceKind(spec) {

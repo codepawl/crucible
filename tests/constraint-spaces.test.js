@@ -251,3 +251,22 @@ test('a recipe with a custom owner space places the node in the built scene', ()
   scene.sampleMotion(0);
   closeTo(Array.from(scene.parts.find(part => part.name === 'owner').matrix).slice(12, 15), [0, 0, -1], 'owner position', 1e-6);
 });
+
+test('a custom space is read where its owner constraint sits in the list, and two nodes may use each other as space', () => {
+  const rig = [
+    { id: 'driver', rotation: turn([0, 1, 0], 90) },
+    { id: 'owner' },
+    { id: 'goal', translation: [1, 0, 0] },
+    { id: 'mover', translation: [3, 0, 0] },
+  ];
+  const moveDriver = { type: 'copy_location', node: 'driver', target: 'mover' };
+  const placeOwner = { type: 'copy_location', node: 'owner', target: 'goal', ownerSpace: { type: 'custom', node: 'driver' } };
+  // The goal's x of 1 is read along the driver's x axis, which a 90 degree turn about y points at world (0, 0, -1).
+  closeTo(evaluate(rig, [placeOwner, moveDriver]).get('owner').translation, [0, 0, -1], 'driver still at the origin');
+  closeTo(evaluate(rig, [moveDriver, placeOwner]).get('owner').translation, [3, 0, -1], 'driver already moved to (3, 0, 0)');
+  const mutual = [
+    { type: 'copy_location', node: 'driver', target: 'goal', ownerSpace: { type: 'custom', node: 'owner' } },
+    placeOwner,
+  ];
+  assert.doesNotThrow(() => evaluate(rig, mutual), 'two constraints using each other as space run in list order');
+});
