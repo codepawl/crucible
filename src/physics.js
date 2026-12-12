@@ -1,6 +1,7 @@
 import { mat4, quat, vec3 } from 'gl-matrix';
 import { evaluateForceFields, normalizeForceFields } from './force-fields.js';
 import { GENERIC_JOINT_AXES, applyAxisControls, normalizeAxisControls, principalAxisIndex } from './physics-joint-axes.js';
+import { expandPistonJoint } from './physics-piston.js';
 
 let rapierPromise;
 let rapierEngine;
@@ -356,7 +357,7 @@ function prepare(definition, options) {
     throw new RangeError('bodies must not be empty');
   }
   const rawColliders = namedList(definition.colliders ?? [], 'colliders', limits.maxColliders);
-  const rawJoints = namedList(definition.joints ?? [], 'joints', limits.maxJoints);
+  const rawJoints = namedList(definition.joints ?? [], 'joints', limits.maxJoints).map(expandPistonJoint);
   const rawEvents = definition.events ?? [];
   if (!Array.isArray(rawEvents) || rawEvents.length > limits.maxEvents) {
     throw new RangeError('events exceed maxEvents');
@@ -736,6 +737,10 @@ function validateMotorBounds(bodies, joints, events, timestep, duration, massTot
     peakForces[jointIndex] = Math.max(peakForces[jointIndex], motor.maxForce);
   }
   for (let index = 0; index < joints.length; index++) motorBound(index, joints[index].motor);
+  for (const joint of joints) {
+    const drivesAnAxis = joint.axisControls?.some(control => control.motor || control.spring);
+    if (drivesAnAxis && bodies[joint.bodyA].type !== 'dynamic' && bodies[joint.bodyB].type !== 'dynamic') throw new TypeError('active motors need at least one directly attached dynamic body');
+  }
   for (const event of events) {
     if (event.type === 'jointMotor') motorBound(event.joint, event.motor);
   }
