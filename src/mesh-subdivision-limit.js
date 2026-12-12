@@ -143,7 +143,7 @@ function limitPositions(mesh, { levels, boundarySmooth }) {
     const sharpCount = rings.sharpCount[vertex];
     const isCorner = sharpCount >= 3 || (sharpCount === 2 && boundarySmooth !== 'all' && rings.faces[vertex] === 1 && valence === 2);
     const isCrease = sharpCount === 2 && !isCorner;
-    const isInterior = sharpCount < 2 && rings.faces[vertex] === valence && valence >= 3 && !rings.irregular[vertex];
+    const isInterior = sharpCount < 2 && rings.faces[vertex] === valence && valence >= 2 && !rings.irregular[vertex];
     for (let axis = 0; axis < 3; axis++) {
       const here = positions[vertex * 3 + axis];
       let value = here;
@@ -159,9 +159,19 @@ function limitPositions(mesh, { levels, boundarySmooth }) {
   return limited;
 }
 
+// Rounds toward zero, so a value just under a whole number (1.999999999) stays under it in Float32 and the
+// "at least one level left" test at the limit sees the same side of the line as the Float64 value.
+function floatDown(value) {
+  const rounded = Math.fround(value);
+  if (rounded <= value) return rounded;
+  const bits = new Uint32Array(Float32Array.of(rounded).buffer);
+  bits[0] -= 1;
+  return new Float32Array(bits.buffer)[0];
+}
+
 // Bakes the crease rule into an edge column, so the last level can tell which edges still hold a crease.
 function withCreaseColumn(mesh, crease, sharpness) {
-  const column = Float32Array.from(creaseSharpness(mesh, crease, sharpness));
+  const column = Float32Array.from(creaseSharpness(mesh, crease, sharpness), floatDown);
   return rebuildMesh(mesh, { edgeAttributes: { ...mesh.attributes.edge, crease: { data: column, size: 1 } } });
 }
 

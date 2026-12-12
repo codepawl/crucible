@@ -347,3 +347,23 @@ test('bad option values are refused and the message says what to pass', () => {
   assert.throws(() => subdivideSmooth(mesh, { levels: 9 }), /levels was 9; pass a whole number from 1 to 4/);
   assert.throws(() => subdivideSmooth(mesh, 'x'), /options must be an object/);
 });
+
+test('a crease just under a whole number is spent at the limit, not rounded up to the next level', () => {
+  const nearlyTwo = subdivideSmooth(plainCube(), { levels: 1, limitSurface: true, crease: { all: true }, sharpness: 1.999999999 });
+  assertClose(Array.from(nearlyTwo.positions.slice(0, 3), Math.abs), [0.375, 0.375, 0.375], 1e-6, 'under 2 takes the smooth mask');
+  const exactlyTwo = subdivideSmooth(plainCube(), { levels: 1, limitSurface: true, crease: { all: true }, sharpness: 2 });
+  assertClose(Array.from(exactlyTwo.positions.slice(0, 3), Math.abs), [0.5, 0.5, 0.5], 1e-6, 'exactly 2 keeps the corner');
+});
+
+test('a vertex of valence 2 between two quads that share two edges reaches the limit 3/7 at every level', () => {
+  // Vertex 0 has edge neighbours 1 and 2 and the diagonal neighbours 3 and 4: level 1 puts it at (0.5, 0.5, 0), the
+  // limit is (4 v + 4 sum(e) + sum(f)) / 14 on the refined ring, and eight further levels of plain subdivision settle at 0.42859.
+  const positions = Float32Array.from([0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0.5, 1, 1, -0.5]);
+  const folded = createMeshData({ positions, faceOffsets: Uint32Array.from([0, 4, 8]), cornerVertices: Uint32Array.from([0, 1, 3, 2, 0, 2, 4, 1]) });
+  for (const levels of [1, 2]) {
+    const limited = subdivideSmooth(folded, { levels, limitSurface: true });
+    assertClose(vertexAt(limited, 0), [3 / 7, 3 / 7, 0], 1e-6, `limit at level ${levels}`);
+  }
+  const deep = subdivideMesh(subdivideMesh(folded, { levels: 4 }), { levels: 3 });
+  assertClose(vertexAt(deep, 0), [3 / 7, 3 / 7, 0], 1e-3, 'plain subdivision converges to the same point');
+});
