@@ -13,7 +13,7 @@ import {
   THOUGHT_UPDATE_MILLISECONDS,
   VERBOSE_CHARACTERS,
 } from '../src/studio-agent-thought.js';
-import { assertAgentKind, registerAgentMascot, resolveAgentMascot, unregisterAgentMascot } from '../src/studio-agent-mascot.js';
+import { assertAgentKind, hasOwnAgentMascot, registerAgentMascot, resolveAgentMascot, unregisterAgentMascot } from '../src/studio-agent-mascot.js';
 import { createAgentCursorHandle, createAgentPresence, FLIGHT_INTERVAL_MILLISECONDS } from '../src/studio-agent-presence.js';
 import { registeredStudioStyles } from '../src/studio-registry.js';
 
@@ -240,7 +240,8 @@ test('the cursor is the pointer and one label: the mascot and the name in a row,
   assert.equal(label.children[1], thoughtElement);
   presence.show({ name: 'Claude', nodeIds: ['hero'] });
   assert.equal(nameTag.textContent, 'Claude');
-  assert.equal(markSlot.hidden, true, 'no art, so the name alone');
+  assert.equal(markSlot.hidden, false, 'no kind, so the default mascot');
+  assert.equal(markSlot.children[0].tagName, 'svg');
   assert.equal(thoughtElement.hidden, true, 'no thought, so the label is just the name');
   presence.setAgentKind('crucible');
   assert.equal(markSlot.hidden, false);
@@ -445,11 +446,12 @@ test('the label is one flat surface on one radius token with the normal foregrou
   assert.match(css, /prefers-reduced-motion: reduce\)[^}]*\{\s*\.crucible-studio-agent-label \{ transition: none; \}/, 'reduced motion swaps the size at once');
 });
 
-test('an agent kind without art shows the name alone, one with art shows it in the label, and frames follow the thought state', () => withFakeClock(() => {
+test('an agent kind without art wears the default mascot, one with art shows it in the label, and frames follow the thought state', () => withFakeClock(() => {
   const { presence, markSlot, icon, pointer } = makePresence();
-  assert.equal(presence.setAgentKind('some-new-agent'), false, 'unknown ids are fine and have no art');
-  assert.equal(markSlot.hidden, true);
-  assert.equal(markSlot.children.length, 0);
+  assert.equal(presence.setAgentKind('some-new-agent'), false, 'unknown ids are fine and have no art of their own');
+  assert.equal(markSlot.hidden, false);
+  assert.equal(markSlot.children.length, 1);
+  assert.equal(markSlot.children[0].tagName, 'svg', 'the code-drawn default');
   registerAgentMascot('test-agent', {
     art: { svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><rect width="8" height="8"/></svg>' },
     frames: { thinking: { url: './assets/test-agent-thinking.svg' } },
@@ -466,7 +468,8 @@ test('an agent kind without art shows the name alone, one with art shows it in t
     presence.setThought({ text: 'Hmm', state: 'working' });
     assert.match(markSlot.children[0].attributes.src, /^data:image\/svg\+xml/, 'a state without a frame falls back to the base art');
     presence.setAgentKind(null);
-    assert.equal(markSlot.hidden, true, 'no kind gives the name alone');
+    assert.equal(markSlot.hidden, false, 'no kind gives the default mascot');
+    assert.equal(markSlot.children[0].tagName, 'svg');
     assert.equal(pointer.children[0], icon, 'and the pointer was never replaced');
   } finally {
     unregisterAgentMascot('test-agent');
@@ -482,9 +485,36 @@ test('the Crucible pot is the one built-in mascot and is built from the brand ma
   assert.equal(pot.children.length, 7, 'one path per layer of the brand mark');
   assert.match(pot.children[0].attributes.class, /^crucible-studio-mark-/);
   for (const kind of ['claude-code', 'codex', 'opencode', 'gemini', 'cursor']) {
-    assert.equal(resolveAgentMascot(kind), null, `${kind} ships no third-party art`);
+    assert.equal(hasOwnAgentMascot(kind), false, `${kind} ships no third-party art`);
+    assert.equal(resolveAgentMascot(kind), resolveAgentMascot('default'), `${kind} wears the default mascot`);
   }
+  assert.equal(hasOwnAgentMascot('crucible'), true);
+  assert.equal(hasOwnAgentMascot('default'), false, 'the default is not own art');
   presence.dispose();
+});
+
+test('the default mascot is code-drawn in currentColor with no literal colour or outside reference, and a host can replace and restore it', () => {
+  const documentReference = {
+    createElementNS: (namespace, tag) => ({ tag, namespace, attributes: {}, children: [], setAttribute(name, value) { this.attributes[name] = value; }, append(...nodes) { this.children.push(...nodes); } }),
+  };
+  for (const state of ['idle', 'thinking', 'working', 'done']) {
+    const picture = resolveAgentMascot('default', state).build(documentReference);
+    const serialized = JSON.stringify([picture.attributes, picture.children.map(path => path.attributes)]);
+    assert.doesNotMatch(serialized, /#[0-9a-f]{3,8}|rgb|hsl|url\(|href|https?:/i, `${state} frame has no literal colour or outside reference`);
+    assert.equal(picture.children.every(path => path.attributes.fill === 'currentColor' && path.attributes['fill-rule'] === 'evenodd'), true);
+  }
+  assert.notEqual(resolveAgentMascot('default', 'thinking'), resolveAgentMascot('default', 'idle'), 'a thinking frame exists');
+  const builtIn = resolveAgentMascot('default');
+  registerAgentMascot('default', { art: { url: './assets/my-default.svg' } });
+  try {
+    assert.equal(resolveAgentMascot('default').url, './assets/my-default.svg');
+    assert.equal(resolveAgentMascot('unseen-agent').url, './assets/my-default.svg', 'an agent without art wears the replacement');
+    assert.equal(hasOwnAgentMascot('default'), false);
+  } finally {
+    unregisterAgentMascot('default');
+  }
+  assert.equal(resolveAgentMascot('default'), builtIn, 'unregistering the default restores the built-in one');
+  assert.equal(resolveAgentMascot('unseen-agent'), builtIn);
 });
 
 test('the mascot registry refuses bad kinds, remote images and ambiguous art, and says what to pass', () => {
@@ -497,5 +527,6 @@ test('the mascot registry refuses bad kinds, remote images and ambiguous art, an
   assert.throws(() => registerAgentMascot('x1', { art: { svg: '<div>' } }), /inline <svg> string/);
   assert.throws(() => registerAgentMascot('x1', { frames: { sleeping: { url: './a.png' } } }), /no state "sleeping"/);
   assert.throws(() => registerAgentMascot('x1', {}), /needs art or at least one frame/);
-  assert.equal(resolveAgentMascot('x1'), null);
+  assert.equal(hasOwnAgentMascot('x1'), false);
+  assert.equal(resolveAgentMascot('x1'), resolveAgentMascot('default'));
 });

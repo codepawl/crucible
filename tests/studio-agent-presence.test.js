@@ -13,6 +13,7 @@ function makeFakeDocument({ travelToken = '360ms', easingToken = 'cubic-bezier(0
       glideTransform: 'none',
       setAttribute(name, value) { this.attributes[name] = value; },
       append(...nodes) { this.children.push(...nodes); },
+      replaceChildren(...nodes) { this.children = [...nodes]; },
       set textContent(value) { this._textContent = value; },
       animate(keyframes, options) {
         const glide = {
@@ -403,7 +404,8 @@ test('pointer builds a crisp 24x24 collaborator cursor icon and validates show i
   const [head] = label.children;
   const [markSlot, nameTag] = head.children;
   assert.equal(label.className, 'crucible-studio-agent-label', 'one label hangs from the pointer');
-  assert.equal(markSlot.hidden, true, 'an agent without art shows its name only');
+  assert.equal(markSlot.hidden, false, 'an agent without art of its own wears the default mascot');
+  assert.equal(markSlot.children.length, 1);
   assert.equal(icon.attributes.viewBox, '0 0 24 24');
   assert.equal(icon.attributes['aria-hidden'], 'true');
   assert.equal(icon.children.length, 1);

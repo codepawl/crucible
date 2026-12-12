@@ -626,7 +626,8 @@ test('the Studio handle pushes a thought and an agent kind to the cursor, and th
   const markSlot = cursor.querySelector('.crucible-studio-agent-mark');
   assert.equal(markSlot.hidden, false, 'the mascot sits in the label');
   assert.equal(ui.studio.setAgentKind('unknown-agent'), false);
-  assert.equal(markSlot.hidden, true, 'an agent without art shows its name only');
+  assert.equal(markSlot.hidden, false, 'an agent without art of its own wears the default mascot');
+  assert.equal(markSlot.querySelectorAll('path').length >= 1, true);
   const [{ id: nodeId }] = ui.studio.exportRecipe().nodes;
   assert.equal(ui.studio.setAgentThought({ text: 'Moving the node', state: 'working', nodeId }), true);
   assert.equal(cursor.dataset.nodeId, nodeId, 'a nodeId that exists in the scene sends the cursor there');

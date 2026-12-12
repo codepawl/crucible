@@ -3,7 +3,7 @@
 // viewport, hidden: an edit brings it flying in from the corner, and once its walk is done it flies back out.
 // A thought from the host (setThought) grows the label that hangs from the pointer, "[mascot] Name", to hold it, and the
 // mascot in that label follows the agent kind (setAgentKind). While a thought shows, the cursor rests where the agent works.
-import { assertAgentKind, resolveAgentMascot } from './studio-agent-mascot.js';
+import { assertAgentKind, hasOwnAgentMascot, resolveAgentMascot } from './studio-agent-mascot.js';
 import { chooseLabelPlacement, createThoughtBody, DEFAULT_THOUGHT_BUBBLE_MODE, labelSizeFor, THOUGHT_BUBBLE_MODES } from './studio-agent-thought.js';
 
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
@@ -227,10 +227,11 @@ export function createAgentPresence(documentReference, { controller, requestDraw
     pointer.style.setProperty('--studio-agent-color', color);
   }
 
-  // The mascot sits in front of the name at label size; an agent without art shows its name alone.
+  // The mascot sits in front of the name at label size; an agent without art of its own wears the default mascot.
   function wearMascot() {
     const art = resolveAgentMascot(agentKind, mascotState);
     if (art === null) {
+      // Safety path: a host replaced the default mascot with something that has no picture.
       markSlot.replaceChildren();
       markSlot.hidden = true;
       placeAttachments();
@@ -576,6 +577,8 @@ export function createAgentPresence(documentReference, { controller, requestDraw
     timer = setTimeout(() => (isLast ? walkEnded() : goToStop(index + 1)), isLast ? LINGER_MILLISECONDS : STOP_MILLISECONDS);
   }
 
+  wearMascot();
+
   return {
     element: pointer,
     get activeNodeId() {
@@ -641,11 +644,11 @@ export function createAgentPresence(documentReference, { controller, requestDraw
       }
       return showing;
     },
-    /** Names the agent that drives the cursor, such as "claude-code", so the cursor wears its art. Null or an id without art gives the pointer. */
+    /** Names the agent that drives the cursor, such as "claude-code", so the label wears its art. Null or an id without art of its own wears the default mascot, and the call returns true only when the id has art of its own. */
     setAgentKind(kind) {
       agentKind = kind === null || kind === undefined ? null : assertAgentKind(kind);
       wearMascot();
-      return resolveAgentMascot(agentKind) !== null;
+      return hasOwnAgentMascot(agentKind);
     },
     /** How much the bubble says: partial, verbose or off. */
     setThoughtMode(mode) {

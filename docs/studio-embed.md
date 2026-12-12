@@ -390,7 +390,7 @@ studio.setAgentThought({ text: 'Moved the orb', state: 'done' });
 - `state` is `thinking`, `working`, `done` or `idle`. `idle` takes the thought away at once. `name` is optional and sets the name in the label.
 - `nodeId` is optional. When it is the id of an object in the scene, the cursor flies there and rests while the thought shows. Any other value is ignored. The cursor flies at most once in about 600 ms, a later `nodeId` replaces one that is still waiting, and under reduced motion the cursor does not fly.
 - The call returns `true` when a thought shows. It returns `false` when the **Agent cursor** setting is off or **Agent thoughts** is Off.
-- `kind` is a short lowercase id such as `crucible`, `claude-code`, `codex`, `opencode`, `gemini` or `cursor`. The call returns `true` when that agent has a picture. An id without a picture shows the name alone.
+- `kind` is a short lowercase id such as `crucible`, `claude-code`, `codex`, `opencode`, `gemini` or `cursor`. The call returns `true` when that agent has a picture of its own. Without a kind, or with an id that has no picture of its own, the label wears one shared default mascot (a soft blob with two round eyes), so every label carries a mark.
 
 A picture comes from `registerAgentMascot` in `src/studio-agent-mascot.js`. It takes one of an image path of your own assets, an inline `<svg>` string or a function that builds an SVG element, and optional frames for `idle`, `thinking`, `working` and `done`:
 
@@ -401,4 +401,4 @@ registerAgentMascot('my-agent', {
 });
 ```
 
-Draw the picture square. Studio shows it at 16 px in front of the name in the label. A remote address is refused. Studio ships no picture of another company's agent.
+Draw the picture square. Studio shows it at 16 px in front of the name in the label. A remote address is refused. Studio ships no picture of another company's agent. To change the shared default, call `registerAgentMascot('default', ...)`; `unregisterAgentMascot('default')` brings the built-in one back. `hasOwnAgentMascot(kind)` tells an agent's own picture from the default.
