@@ -136,7 +136,7 @@ export const MESH_EDIT_OPERATIONS = /* @__PURE__ */ Object.freeze({
   decimate: operation('mode ratio angleLimit delimit allBoundaries iterations symmetry group invertGroup'),
   remesh: operation('mode voxelSize resolution smoothIterations sharpness shellThickness'),
   retopo: operation('targetFaces mode relaxIterations'),
-  sculpt: operation('select strokes symmetry radial'),
+  sculpt: operation('select strokes symmetry radial frame'),
   shrinkwrap: operation('select target translation rotation scale mode wrapMode direction offset maxDistance onMiss group'),
   ...MODIFIER_OPERATIONS,
 });
