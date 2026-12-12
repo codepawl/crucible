@@ -662,6 +662,9 @@ export function solidifyMeshComplex(mesh, options) {
   if (!(mesh.positions instanceof Float32Array) || mesh.positions.some(value => !Number.isFinite(value))) {
     throw new RangeError('solidifyMeshComplex needs a mesh with finite positions. Clean the mesh with a weld or delete edit first.');
   }
+  if (mesh.faceCount * 2 > settings.maxFaces) {
+    throw new RangeError(`solidify complex would make at least ${mesh.faceCount * 2} faces (an outer and an inner face for each of ${mesh.faceCount}), over the limit of ${settings.maxFaces} faces. Use a simpler mesh or raise maxFaces.`);
+  }
   assertNoCoincidentFaces(mesh);
   const table = edgeCornerTable(mesh);
   const frames = faceFrames(mesh);
@@ -690,6 +693,13 @@ export function solidifyMeshComplex(mesh, options) {
     shifts: [thickness * (offset + 1) / 2, -thickness * (offset - 1) / 2],
     vertexScale: vertex => (groupScale ? groupFactor + (1 - groupFactor) * Math.min(1, Math.max(0, groupScale[vertex])) : 1),
   };
+  for (let face = 0; face < mesh.faceCount && groupScale; face++) {
+    let weighted = false;
+    for (let corner = mesh.faceOffsets[face]; corner < mesh.faceOffsets[face + 1]; corner++) weighted ||= context.vertexScale(mesh.cornerVertices[corner]) !== 0;
+    if (!weighted && !frames.degenerate[face]) {
+      throw new RangeError(`solidify complex would build two faces on the same points at face ${face}: the wall has no thickness there, because every corner has group weight 0 and groupFactor is 0: raise groupFactor, or give the corners of that face a weight above 0.`);
+    }
+  }
   let clampedVertices = 0;
   const shellShifts = new Float64Array(members.length * 3);
   const shellSources = new Uint32Array(members.length);

@@ -24,6 +24,8 @@ export function meshDiagonal(mesh) {
 
 const CELL_TOLERANCES = 4;
 const CELL_MARGIN_TOLERANCES = 1.5;
+const RADIUS_CELL_TOLERANCES = 8;
+const RADIUS_MARGIN_TOLERANCES = 2.5;
 
 function cornerDistance(mesh, first, second) {
   const from = first * 3;
@@ -31,23 +33,66 @@ function cornerDistance(mesh, first, second) {
   return Math.hypot(mesh.positions[from] - mesh.positions[to], mesh.positions[from + 1] - mesh.positions[to + 1], mesh.positions[from + 2] - mesh.positions[to + 2]);
 }
 
-/** True when every corner of one face has its own corner of the other face within the tolerance, whichever way the faces wind. */
-function sameCorners(mesh, firstFace, secondFace, tolerance) {
-  const firstStart = mesh.faceOffsets[firstFace];
-  const secondStart = mesh.faceOffsets[secondFace];
-  const count = mesh.faceOffsets[firstFace + 1] - firstStart;
-  if (count !== mesh.faceOffsets[secondFace + 1] - secondStart) return false;
-  const used = new Uint8Array(count);
+const SMALL_FACE_CORNERS = 16;
+
+function gridKey(mesh, vertex, tolerance, stepX, stepY, stepZ) {
+  return `${Math.floor(mesh.positions[vertex * 3] / tolerance) + stepX},${Math.floor(mesh.positions[vertex * 3 + 1] / tolerance) + stepY},${Math.floor(mesh.positions[vertex * 3 + 2] / tolerance) + stepZ}`;
+}
+
+/** True when every corner of `from` has a corner of `to` within the tolerance; a large face looks the corners up in a grid of one tolerance. */
+function coversCorners(mesh, from, to, tolerance) {
+  const fromStart = mesh.faceOffsets[from];
+  const toStart = mesh.faceOffsets[to];
+  const count = mesh.faceOffsets[from + 1] - fromStart;
+  const grid = count > SMALL_FACE_CORNERS ? new Map() : null;
+  for (let other = 0; grid && other < count; other++) {
+    const vertex = mesh.cornerVertices[toStart + other];
+    const key = gridKey(mesh, vertex, tolerance, 0, 0, 0);
+    if (grid.has(key)) grid.get(key).push(vertex);
+    else grid.set(key, [vertex]);
+  }
   for (let corner = 0; corner < count; corner++) {
-    const vertex = mesh.cornerVertices[firstStart + corner];
-    let match = -1;
-    for (let other = 0; other < count && match < 0; other++) {
-      if (!used[other] && cornerDistance(mesh, vertex, mesh.cornerVertices[secondStart + other]) <= tolerance) match = other;
+    const vertex = mesh.cornerVertices[fromStart + corner];
+    let found = false;
+    if (grid) {
+      for (let x = -1; x <= 1 && !found; x++) {
+        for (let y = -1; y <= 1 && !found; y++) {
+          for (let z = -1; z <= 1 && !found; z++) found = grid.get(gridKey(mesh, vertex, tolerance, x, y, z))?.some(other => cornerDistance(mesh, vertex, other) <= tolerance) ?? false;
+        }
+      }
+    } else {
+      for (let other = 0; other < count && !found; other++) found = cornerDistance(mesh, vertex, mesh.cornerVertices[toStart + other]) <= tolerance;
     }
-    if (match < 0) return false;
-    used[match] = 1;
+    if (!found) return false;
   }
   return true;
+}
+
+/**
+ * True when the faces have the same number of corners and every corner of each has a corner of the other within the tolerance, whichever
+ * way they wind or where they start. Looking both ways does not depend on the order of the corners, and a large face costs time linear in them.
+ */
+function sameCorners(mesh, firstFace, secondFace, tolerance) {
+  if (mesh.faceOffsets[firstFace + 1] - mesh.faceOffsets[firstFace] !== mesh.faceOffsets[secondFace + 1] - mesh.faceOffsets[secondFace]) return false;
+  return coversCorners(mesh, firstFace, secondFace, tolerance) && coversCorners(mesh, secondFace, firstFace, tolerance);
+}
+
+/** One number per bin. Two bins may share it; that only adds candidates, which `sameCorners` then tests, so a clash never changes the answer. */
+function binHash(count, cellX, cellY, cellZ, cellRadius) {
+  return (Math.imul(count, 0x27d4eb2f) ^ Math.imul(cellX, 0x9e3779b1) ^ Math.imul(cellY, 0x85ebca6b) ^ Math.imul(cellZ, 0xc2b2ae35) ^ Math.imul(cellRadius, 0x165667b1)) | 0;
+}
+
+/** Largest distance from the centre to a corner. Faces over the same points share it, so concentric faces of other sizes fall into other bins. */
+function faceRadius(mesh, face, centre) {
+  let largest = 0;
+  for (let corner = mesh.faceOffsets[face]; corner < mesh.faceOffsets[face + 1]; corner++) {
+    const vertex = mesh.cornerVertices[corner] * 3;
+    const dx = mesh.positions[vertex] - centre[0];
+    const dy = mesh.positions[vertex + 1] - centre[1];
+    const dz = mesh.positions[vertex + 2] - centre[2];
+    largest = Math.max(largest, dx * dx + dy * dy + dz * dz);
+  }
+  return Math.sqrt(largest);
 }
 
 function faceCentre(mesh, face, into) {
@@ -73,45 +118,55 @@ function twinPosition(centres, other, centre, tolerance) {
 /**
  * Two faces over the same points (the same vertices, or points within a millionth of the mesh size of each other), whatever their
  * winding, make slabs that fill the same space: the union has no volume there. Refuse them and say which faces to look at.
- * Faces are binned by their centre in cells of four tolerances; a face looks into a neighbour cell only along an axis where its centre
- * is within one and a half tolerances of the cell border, so a pair split by a border is found and most faces visit one cell.
+ * Faces are binned by their corner count, their centre in cells of four tolerances and their radius (see `faceRadius`) in cells of eight;
+ * a face looks into a neighbour cell only along an axis where its value is within the margin of the cell border, so a pair split by a
+ * border is found and most faces visit one cell. Concentric faces of other sizes, or with other corner counts, are never compared.
  */
 export function assertNoCoincidentFaces(mesh) {
   const tolerance = Math.max(meshDiagonal(mesh) * COINCIDENT_TOLERANCE, 1e-30);
-  const cellSize = tolerance * CELL_TOLERANCES;
+  const cellSizes = [CELL_TOLERANCES, CELL_TOLERANCES, CELL_TOLERANCES, RADIUS_CELL_TOLERANCES].map(value => value * tolerance);
+  const margins = [CELL_MARGIN_TOLERANCES, CELL_MARGIN_TOLERANCES, CELL_MARGIN_TOLERANCES, RADIUS_MARGIN_TOLERANCES].map(value => value * tolerance);
   const cells = new Map();
   const centres = new Float64Array(mesh.faceCount * 3);
+  const binValues = [0, 0, 0, 0];
   const centre = [0, 0, 0];
-  const cell = [0, 0, 0];
-  const lowSteps = [0, 0, 0];
-  const highSteps = [0, 0, 0];
+  const cell = [0, 0, 0, 0];
+  const lowSteps = [0, 0, 0, 0];
+  const highSteps = [0, 0, 0, 0];
   for (let face = 0; face < mesh.faceCount; face++) {
     faceCentre(mesh, face, centre);
+    const count = mesh.faceOffsets[face + 1] - mesh.faceOffsets[face];
     for (let axis = 0; axis < 3; axis++) {
       centres[face * 3 + axis] = centre[axis];
-      cell[axis] = Math.floor(centre[axis] / cellSize);
-      const inside = centre[axis] - cell[axis] * cellSize;
-      lowSteps[axis] = inside < tolerance * CELL_MARGIN_TOLERANCES ? -1 : 0;
-      highSteps[axis] = cellSize - inside < tolerance * CELL_MARGIN_TOLERANCES ? 1 : 0;
+      binValues[axis] = centre[axis];
+    }
+    binValues[3] = faceRadius(mesh, face, centre);
+    for (let axis = 0; axis < 4; axis++) {
+      cell[axis] = Math.floor(binValues[axis] / cellSizes[axis]);
+      const inside = binValues[axis] - cell[axis] * cellSizes[axis];
+      lowSteps[axis] = inside < margins[axis] ? -1 : 0;
+      highSteps[axis] = cellSizes[axis] - inside < margins[axis] ? 1 : 0;
     }
     let twin = -1;
     let twinRank = Infinity;
     for (let x = lowSteps[0]; x <= highSteps[0]; x++) {
       for (let y = lowSteps[1]; y <= highSteps[1]; y++) {
         for (let z = lowSteps[2]; z <= highSteps[2]; z++) {
-          for (const other of cells.get(`${cell[0] + x},${cell[1] + y},${cell[2] + z}`) ?? []) {
-            if (!sameCorners(mesh, face, other, tolerance)) continue;
-            const rank = twinPosition(centres, other, centre, tolerance);
-            if (rank < twinRank || (rank === twinRank && other < twin)) {
-              twin = other;
-              twinRank = rank;
+          for (let radius = lowSteps[3]; radius <= highSteps[3]; radius++) {
+            for (const other of cells.get(binHash(count, cell[0] + x, cell[1] + y, cell[2] + z, cell[3] + radius)) ?? []) {
+              if (!sameCorners(mesh, face, other, tolerance)) continue;
+              const rank = twinPosition(centres, other, centre, tolerance);
+              if (rank < twinRank || (rank === twinRank && other < twin)) {
+                twin = other;
+                twinRank = rank;
+              }
             }
           }
         }
       }
     }
     if (twin >= 0) throw new RangeError(`solidify complex found faces ${twin} and ${face} on the same points; two faces on top of each other have no volume between them. Delete one of them, or weld the mesh and remove doubles.`);
-    const key = `${cell[0]},${cell[1]},${cell[2]}`;
+    const key = binHash(count, cell[0], cell[1], cell[2], cell[3]);
     const members = cells.get(key);
     if (members) members.push(face);
     else cells.set(key, [face]);

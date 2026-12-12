@@ -9,7 +9,7 @@ import { solidifyMesh } from '../src/mesh-stack.js';
 import { MATERIAL_SLOT_ATTRIBUTE } from '../src/mesh-operations.js';
 import { signedVolume } from '../src/mesh-surface-distance.js';
 import { solidifyMeshComplex, solveShellOffset, DEFAULT_MAX_REACH } from '../src/mesh-solidify-complex.js';
-import { measureShellOverlap } from '../src/mesh-solidify-checks.js';
+import { assertNoCoincidentFaces, measureShellOverlap } from '../src/mesh-solidify-checks.js';
 import { cornerFaces, UnionFind } from '../src/mesh-topology.js';
 
 // Issue 3752: solidify complex mode keeps the wall thickness at sharp corners and closes edges shared by three or more faces.
@@ -582,4 +582,56 @@ test('a big n-gon with a neighbour on every edge reads its corners a linear numb
   });
   solidifyMeshComplex({ ...source, cornerVertices: counted }, { thickness: 0.01, offset: 0, rim: false });
   assert.ok(reads < source.cornerCount * 100, `${reads} reads for ${source.cornerCount} corners`);
+});
+
+test('two large faces on the same points are found in linear time, whichever way they wind', () => {
+  const corners = 60_000;
+  const points = Array.from({ length: corners }, (_, index) => [Math.cos(2 * Math.PI * index / corners), Math.sin(2 * Math.PI * index / corners), 0]);
+  const forward = Array.from({ length: corners }, (_, index) => index);
+  const source = makeMesh(points, [forward, [...forward].reverse()]);
+  const started = performance.now();
+  assert.throws(() => assertNoCoincidentFaces(source), /faces 0 and 1 on the same points/);
+  // About 0.5 s here; checking every pair of corners takes about 50 s.
+  assert.ok(performance.now() - started < 20_000, `took ${performance.now() - started} ms`);
+});
+
+test('faces on the same points are found whatever corner the second face starts at', () => {
+  const first = [[0, 0, 0], [1e-6, 0, 0], [0, 1, 0]];
+  const second = [[0.5e-6, 0, 0], [-0.5e-6, 0, 0], [0, 1, 0]];
+  for (const turn of [0, 1, 2]) {
+    const rotated = [...second.slice(turn), ...second.slice(0, turn)];
+    for (const order of [rotated, [...rotated].reverse()]) {
+      const source = makeMesh([...first, ...order], [[0, 1, 2], [3, 4, 5]]);
+      assert.throws(() => assertNoCoincidentFaces(source), /faces 0 and 1 on the same points/, `turn ${turn} of ${JSON.stringify(order)}`);
+    }
+  }
+});
+
+test('thousands of concentric faces are not compared with each other, and the size limit is checked first', () => {
+  const count = 20_000;
+  const points = [];
+  const faces = [];
+  for (let index = 0; index < count; index++) {
+    const radius = 1 + index * 0.01;
+    faces.push([0, 1, 2, 3].map(corner => points.length + corner));
+    points.push([-radius, -radius, 0], [radius, -radius, 0], [radius, radius, 0], [-radius, radius, 0]);
+  }
+  const source = makeMesh(points, faces);
+  const started = performance.now();
+  assertNoCoincidentFaces(source);
+  assert.throws(() => solve(source, { maxFaces: 1 }), /at least 40000 faces.*over the limit of 1 faces/);
+  // About 0.1 s here; comparing every pair of faces in one bin takes about 25 s.
+  assert.ok(performance.now() - started < 5000, `took ${performance.now() - started} ms`);
+});
+
+test('a closed solid or an open quad whose weights are all zero is refused whatever rim says, and a taper that ends in a zero is not', () => {
+  const zero = count => ({ point: { 'group:mask': { data: new Float32Array(count), size: 1 } } });
+  const tetrahedron = makeMesh([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]], [[0, 2, 1], [0, 1, 3], [1, 2, 3], [0, 3, 2]], zero(4));
+  assert.throws(() => solve(tetrahedron, { group: 'mask', groupFactor: 0 }), /two faces on the same points.*no thickness.*raise groupFactor/);
+  const points = [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]];
+  for (const rim of [true, false]) {
+    assert.throws(() => solve(makeMesh(points, [[0, 1, 2, 3]], zero(4)), { group: 'mask', groupFactor: 0, rim }), /two faces on the same points.*no thickness.*raise groupFactor/, `rim ${rim}`);
+    const taper = makeMesh(points, [[0, 1, 2, 3]], { point: { 'group:mask': { data: Float32Array.from([0, 0, 1, 1]), size: 1 } } });
+    assert.doesNotThrow(() => solve(taper, { thickness: 0.2, offset: 0, group: 'mask', groupFactor: 0, rim }), `taper, rim ${rim}`);
+  }
 });
