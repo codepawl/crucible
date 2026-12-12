@@ -136,6 +136,7 @@ Connected bodies do not collide unless `contactsEnabled` is `true`.
 | `prismatic` | Required unit `axis` expressed in both bodies' local frames. Optional `limits` and `motor`. |
 | `fixed` | Optional unit `frameA` and `frameB` quaternions, both default to identity, and optional `breakImpulse` (see Fracture and breakable glue). |
 | `generic` | Required unit `axis`, the joint X axis in both bodies' local frames, and `free`: up to 6 different names from `linX`, `linY`, `linZ`, `angX`, `angY`, `angZ`. Every axis not listed is locked. The joint Y axis follows the shortest turn from X onto `axis`. Optional `axisControls` sets limits, motors and springs per free axis (see Per-axis controls on a generic joint). |
+| `piston` | Required unit `axis`. Body B slides along the axis and turns about it; the other two translations and two rotations are locked. Optional `linearLimits` and `angularLimits` as `[lower, upper]`, and `linearMotor` and `angularMotor` as the motor of a generic axis (see below). Library only (see Piston joint). |
 | `spring` | `restLength` (default `0`), positive `stiffness` and nonnegative `damping` (default `0`). |
 
 An articulated ragdoll is a graph of dynamic bodies, colliders, and joints.
@@ -208,6 +209,23 @@ Disabling an already disabled motor is a valid no-op.
 Fixed and generic joints reject `limits` and `motor`, including `motor: null`; a generic joint takes `axisControls` instead. Spherical joints reject `limits`; their `motor` drives the rotation about `axis` only, with `target` in radians or radians per second and `maxForce` capping torque, and it needs that `axis`.
 A spherical motor has no initial-coordinate check: its other two rotations stay free.
 
+### Piston joint
+
+A `piston` joint lets a rod slide along its axis and turn about the same axis, and nothing else. The bake stays on the axis (it drifted under 1e-3 m sideways in the tests), keeps a spin about the axis and stops at the limits you set.
+
+```js
+import { createPhysicsScene } from 'crucible/addons/physics';
+
+definition.joints = [{
+  name: 'piston', type: 'piston', bodyA: 'cylinder', bodyB: 'rod', axis: [0, 1, 0],
+  linearLimits: [-0.2, 0.4],
+  angularLimits: [-0.5, 1],
+  linearMotor: { mode: 'velocity', target: 0.5, damping: 50, maxForce: 100 },
+}];
+```
+
+`piston` is a generic joint with `free: ['linX', 'angX']` and the controls below, so a piston bakes the same bytes as that generic joint. It takes `linearLimits` (meters) and `angularLimits` (radians) as `[lower, upper]` with lower below upper, and `linearMotor` and `angularMotor` with the same fields as an axis `motor` below. It takes no `breakImpulse`, because only a fixed joint breaks. The axis must be a unit vector. Reach it by passing `type: 'piston'` to `createPhysicsScene`; the Jolt adapter refuses controls on it as it does for a generic joint. The MCP `physics.joints` schema is strict and lists no `piston`, so an MCP call with it is refused, and `scene_capabilities` does not list it.
+
 ### Per-axis controls on a generic joint
 
 A generic joint can stop, drive or spring each axis it leaves free, so one joint can be a hinge with a stop, a slider with a spring or a piston: `free: ['linX', 'angX']` slides and turns about the same axis. Put the controls in `axisControls`, keyed by an axis from `free`:
@@ -231,7 +249,7 @@ definition.joints = [{
 An axis takes a motor or a spring, not both: a spring is a position motor whose force is capped only at the engine ceiling of 1e8. The check that refuses a `motor` too strong for the bodies it drives does not look at `axisControls`, so size these forces yourself. A control on an axis the joint locks is refused. Without `axisControls` a bake is byte for byte the same as before.
 Limits are not checked against the starting pose: a body that starts outside its limit is pushed back to it.
 The Jolt adapter refuses `axisControls` and says to use Rapier. `jointMotor` events do not retarget these motors.
-Rapier has no piston joint of its own, so a piston is this generic joint.
+Rapier has no piston joint of its own, so a piston is this generic joint; the `piston` type above is a shorter way to write it.
 These fields are code only: the MCP `physics.joints` schema is strict and does not list `axisControls`, and `scene_capabilities` does not list them yet.
 
 ## Tick events

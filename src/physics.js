@@ -1,6 +1,7 @@
 import { mat4, quat, vec3 } from 'gl-matrix';
 import { evaluateForceFields, normalizeForceFields } from './force-fields.js';
 import { GENERIC_JOINT_AXES, applyAxisControls, normalizeAxisControls, principalAxisIndex } from './physics-joint-axes.js';
+import { expandPistonJoint } from './physics-piston.js';
 
 let rapierPromise;
 let rapierEngine;
@@ -356,7 +357,7 @@ function prepare(definition, options) {
     throw new RangeError('bodies must not be empty');
   }
   const rawColliders = namedList(definition.colliders ?? [], 'colliders', limits.maxColliders);
-  const rawJoints = namedList(definition.joints ?? [], 'joints', limits.maxJoints);
+  const rawJoints = namedList(definition.joints ?? [], 'joints', limits.maxJoints).map(expandPistonJoint);
   const rawEvents = definition.events ?? [];
   if (!Array.isArray(rawEvents) || rawEvents.length > limits.maxEvents) {
     throw new RangeError('events exceed maxEvents');

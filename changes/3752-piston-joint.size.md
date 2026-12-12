@@ -1,0 +1,1 @@
+- scene:agent-scene+lazy: the piston joint expands to the generic joint rows in a small physics module that loads with the physics engine, about 370 bytes gzip
