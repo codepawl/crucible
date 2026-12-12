@@ -110,8 +110,8 @@ test('partial shows the last sentence or clause, cut with an ellipsis at about 3
   assert.equal(summarizeThought(clauseText, 'partial'), 'then nudge the orb', 'a long sentence falls back to its last clause');
   const tooLong = summarizeThought('Rebuilding every material of the large marble hall from scratch', 'partial');
   assert.ok(tooLong.length <= PARTIAL_CHARACTERS, `${tooLong.length} characters`);
-  assert.ok(tooLong.startsWith('…'), 'the newest words stay and the start is cut');
-  assert.ok(tooLong.endsWith('from scratch'));
+  assert.ok(tooLong.endsWith('…'), 'the start of the sentence stays and the end is cut with an ellipsis');
+  assert.ok(tooLong.startsWith('Rebuilding every material'));
   assert.equal(summarizeThought('then', 'partial'), 'then');
   assert.equal(summarizeThought('', 'partial'), '');
   assert.equal(summarizeThought('Anything at all', 'off'), '');
@@ -121,8 +121,10 @@ test('verbose keeps up to 72 characters (two lines) of the running thought, the 
   const words = Array.from({ length: 60 }, (unused, index) => `word${index}`).join(' ');
   const shown = summarizeThought(words, 'verbose');
   assert.ok(shown.length <= VERBOSE_CHARACTERS);
-  assert.ok(shown.startsWith('…'));
-  assert.ok(shown.endsWith('word59'));
+  assert.ok(shown.startsWith('word0 word1'), 'the start stays');
+  assert.ok(shown.endsWith('…'));
+  const crowded = 'Old stuff happened here and it was long enough to push past the limit. Now moving the hero to the left.';
+  assert.equal(summarizeThought(crowded, 'verbose'), 'Now moving the hero to the left.', 'older sentences that do not fit drop from the front');
   assert.equal(summarizeThought('Short one. Two sentences.', 'verbose'), 'Short one. Two sentences.');
 });
 
@@ -196,7 +198,7 @@ test('state idle, state done with no text and the off mode show no thoughtBody',
 
 test('the label goes to the side of the tip that fits: left near the right edge, above near the bottom, and never past the viewport', () => {
   const partial = { ...LABEL_SIZES.partial };
-  assert.deepEqual(chooseLabelPlacement([300, 300], 800, 600, partial), { horizontal: 'right', vertical: 'below', maximumWidth: partial.width });
+  assert.deepEqual(chooseLabelPlacement([300, 300], 800, 600, partial), { horizontal: 'right', vertical: 'below', maximumWidth: partial.width, availableWidth: 473 });
   assert.equal(chooseLabelPlacement([760, 300], 800, 600, partial).horizontal, 'left');
   assert.equal(chooseLabelPlacement([300, 570], 800, 600, partial).vertical, 'above');
   const narrow = chooseLabelPlacement([100, 300], 160, 600, partial);
@@ -268,11 +270,12 @@ test('the thought is one plain rounded box: control radius, translucent panel, a
   const css = registeredStudioStyles();
   const box = ruleOf(css, '.crucible-studio-agent-thought-box');
   assert.match(box, /border-radius: var\(--studio-radius-control\)/);
-  assert.match(box, /background: color-mix\(in srgb, var\(--studio-panel\) 78%, transparent\)/);
+  assert.match(box, /background: color-mix\(in srgb, var\(--studio-panel\) 86%, transparent\)/);
   assert.match(box, /outline: 1px solid color-mix\(in srgb, var\(--studio-text\)/);
   assert.match(box, /padding: 3px 7px/);
   assert.match(box, /font: italic 500 11px\/14px/);
-  assert.match(box, /color: color-mix\(in srgb, var\(--studio-text\)/, 'a dimmed text colour so it reads as a thought');
+  assert.match(box, /color: color-mix\(in srgb, var\(--studio-text\) 82%, transparent\)/, 'dimmed to read as a thought, above 4.5:1 in both themes');
+  assert.match(ruleOf(css, '.crucible-studio-agent-thought-line'), /padding-inline-end: 2px/, 'room for the italic overhang, also before the ellipsis');
   assert.doesNotMatch(box, /box-shadow|blur|filter|#[0-9a-f]{3}/i);
   assert.doesNotMatch(css, /agent-puff|agent-cloud|cloud-shape|drift/, 'the cloud, the puffs and the drift are gone');
   assert.match(css, /\.crucible-studio-agent-thought\[data-mode="partial"\] \{ max-inline-size: min\(var\(--studio-agent-label-room, 180px\), 180px\); \}/);
@@ -366,7 +369,8 @@ test('only the x takes the pointer, and only while the group is hovered or the x
   assert.match(ruleOf(css, '.crucible-studio-agent-dismiss'), /opacity: 0;\s*pointer-events: none;/, 'hidden and inert until hovered');
 
   assert.match(css, /\.crucible-studio-agent-dismiss:focus-visible \{ outline: 2px solid var\(--studio-accent\)/, 'a visible focus ring');
-  assert.match(ruleOf(css, '.crucible-studio-agent-dismiss'), /justify-content: center;\s*inline-size: 20px;\s*block-size: 20px;/, 'a 20 px hit area with the glyph centred');
+  assert.match(ruleOf(css, '.crucible-studio .crucible-studio-agent-dismiss'), /justify-content: center;\s*inline-size: 20px;\s*block-size: 20px;\s*min-inline-size: 0;\s*min-block-size: 0;/, 'a 20 px box with the glyph centred, beating the 32 px Studio button minimum');
+  assert.match(css, /data-label-side="right"\] \.crucible-studio-agent-dismiss \{ inset-inline-start: calc\(100% \+ 2px\); \}/, 'a 2 px gap from the label');
   const { presence, pointer, label, dismissButton } = makeDismissable();
   const listeners = pointer.parentElement.listeners;
   label.getBoundingClientRect = () => ({ left: 100, top: 100, right: 160, bottom: 120 });
@@ -482,6 +486,15 @@ test('the thought box is as wide and tall as the mode says, with an ellipsis for
   assert.equal(pointer.style['--studio-agent-label-room'], '200px');
   presence.dispose();
 });
+
+test('the name label keeps its natural width in the dots state: its room does not shrink to the narrow box', () => withFakeClock(() => {
+  const { presence, pointer } = makePresence({ viewportWidth: 800, viewportHeight: 600 });
+  presence.show({ name: 'Codex', nodeIds: ['hero'] });
+  presence.setThought({ text: '', state: 'thinking' });
+  advance(200);
+  assert.equal(pointer.style['--studio-agent-label-room'], '280px', 'the label may grow to its own maximum, not to a 63 px estimate of the name');
+  presence.dispose();
+}));
 
 test('the agent cursor setting is reachable through the public preferences API and an off cursor ignores thoughts', () => {
   const calls = [];

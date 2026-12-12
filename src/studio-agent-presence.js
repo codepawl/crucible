@@ -4,7 +4,7 @@
 // A thought from the host (setThought) grows the label that hangs from the pointer, "[mascot] Name", to hold it, and the
 // mascot in that label follows the agent kind (setAgentKind). While a thought shows, the cursor rests where the agent works.
 import { assertAgentKind, hasOwnAgentMascot, resolveAgentMascot } from './studio-agent-mascot.js';
-import { chooseLabelPlacement, createThoughtBody, DEFAULT_THOUGHT_BUBBLE_MODE, DISMISS_BUTTON_PIXELS, labelSizeFor, THOUGHT_BUBBLE_MODES, THOUGHT_GAP_PIXELS, THOUGHT_LINE_PIXELS, THOUGHT_PADDING_PIXELS } from './studio-agent-thought.js';
+import { chooseLabelPlacement, createThoughtBody, DEFAULT_THOUGHT_BUBBLE_MODE, DISMISS_BUTTON_PIXELS, labelSizeFor, MAXIMUM_NAME_ONLY_WIDTH_PIXELS, THOUGHT_BUBBLE_MODES, THOUGHT_GAP_PIXELS, THOUGHT_LINE_PIXELS, THOUGHT_PADDING_PIXELS } from './studio-agent-thought.js';
 
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
 const MAXIMUM_NAME_LENGTH = 40;
@@ -292,7 +292,9 @@ export function createAgentPresence(documentReference, { controller, requestDraw
     const placement = chooseLabelPlacement([placedX, placedY], controller.viewportWidth, controller.viewportHeight, { ...size, avoid: avoidBounds(outline) });
     setDataset(pointer, 'labelSide', placement.horizontal);
     setDataset(pointer, 'labelVertical', placement.vertical);
-    const room = Math.max(0, placement.maximumWidth - DISMISS_BUTTON_PIXELS);
+    // Only a line of words fixes the label's room. With no words (name only, or the dots) the label keeps its natural width, so a narrow box never squeezes the name.
+    const roomForLabel = showsText ? placement.maximumWidth : Math.min(MAXIMUM_NAME_ONLY_WIDTH_PIXELS + DISMISS_BUTTON_PIXELS, placement.availableWidth);
+    const room = Math.max(0, roomForLabel - DISMISS_BUTTON_PIXELS);
     if (labelRoom !== room) {
       labelRoom = room;
       pointer.style.setProperty('--studio-agent-label-room', `${labelRoom}px`);

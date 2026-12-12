@@ -33,7 +33,7 @@ export const LABEL_SIZES = Object.freeze({
 const NAME_CHARACTER_PIXELS = 6.5;
 const MARK_PIXELS = 18;
 const LABEL_PADDING_PIXELS = 12;
-const MAXIMUM_NAME_ONLY_WIDTH_PIXELS = 280;
+export const MAXIMUM_NAME_ONLY_WIDTH_PIXELS = 280;
 // Studio's toasts sit along the top of the viewport; a label keeps clear of them when it can.
 const TOAST_CLEARANCE_PIXELS = 56;
 
@@ -53,18 +53,29 @@ export function cleanThoughtText(text) {
     .trim();
 }
 
-function cutToTail(text, maximum) {
+// The start of the sentence stays, because the bubble says what the agent is doing now; only the end is cut, with an ellipsis.
+function cutToHead(text, maximum) {
   if (text.length <= maximum) {
     return text;
   }
-  const start = text.length - (maximum - 1);
-  let tail = text.slice(start).replace(/^[\udc00-\udfff]/, '');
-  const cutMidWord = text[start - 1] !== ' ';
-  const firstSpace = tail.indexOf(' ');
-  if (cutMidWord && firstSpace > 0) {
-    tail = tail.slice(firstSpace + 1);
+  const head = text.slice(0, maximum - 1).replace(/[\ud800-\udbff]$/, '').trimEnd();
+  return `${head}…`;
+}
+
+// The newest whole sentences that fit in `maximum`, so a long stream shows its latest sentence from its first word.
+function newestSentencesOf(text, maximum) {
+  const sentences = text.split(/(?<=[.!?…])\s+/);
+  let start = sentences.length;
+  let length = 0;
+  while (start > 0) {
+    const next = length + sentences[start - 1].length + (length > 0 ? 1 : 0);
+    if (next > maximum) {
+      break;
+    }
+    length = next;
+    start -= 1;
   }
-  return `…${tail}`;
+  return start === sentences.length ? sentences[sentences.length - 1] : sentences.slice(start).join(' ');
 }
 
 function lastClauseOf(text, maximum) {
@@ -75,20 +86,20 @@ function lastClauseOf(text, maximum) {
   }
   const clauses = sentence.split(/(?<=[,;:])\s+/);
   const clause = clauses[clauses.length - 1];
-  // A clause that has only just begun to stream is too short to read, so the whole sentence's tail shows instead.
+  // A clause that has only just begun to stream is too short to read, so the whole sentence shows instead.
   return clause.length >= 10 && clause.length <= maximum ? clause : sentence;
 }
 
-/** What a label in `mode` shows for `text`: the last sentence or clause cut to a line (partial), the newest words (verbose), or nothing. */
+/** What a label in `mode` shows for `text`: the last sentence or clause cut to a line (partial), the newest sentences (verbose), or nothing. A cut keeps the start and ends with an ellipsis. */
 export function summarizeThought(text, mode) {
   const clean = cleanThoughtText(text);
   if (clean === '' || mode === 'off') {
     return '';
   }
   if (mode === 'verbose') {
-    return cutToTail(clean, VERBOSE_CHARACTERS);
+    return cutToHead(newestSentencesOf(clean, VERBOSE_CHARACTERS), VERBOSE_CHARACTERS);
   }
-  return cutToTail(lastClauseOf(clean, PARTIAL_CHARACTERS), PARTIAL_CHARACTERS);
+  return cutToHead(lastClauseOf(clean, PARTIAL_CHARACTERS), PARTIAL_CHARACTERS);
 }
 
 /** The room the name label and its cloud need: the group's fixed size in `mode`, or the width of "[mascot] Name" with no thought. */
@@ -144,7 +155,8 @@ export function chooseLabelPlacement(point, viewportWidth, viewportHeight, { wid
   const roomBelow = viewportHeight - (point[1] + LABEL_OFFSET_PIXELS.below) - height - VIEWPORT_MARGIN_PIXELS;
   const vertical = best?.vertical ?? (roomBelow >= 0 ? 'below' : 'above');
   const room = horizontal === 'right' ? roomRight : roomLeft;
-  return { horizontal, vertical, maximumWidth: Math.max(0, Math.min(width, Math.floor(room))) };
+  const availableWidth = Math.max(0, Math.floor(room));
+  return { horizontal, vertical, maximumWidth: Math.min(width, availableWidth), availableWidth };
 }
 
 function createDots(documentReference) {
@@ -332,11 +344,12 @@ export function createThoughtBody(documentReference, { readMode, isReducedMotion
   };
 }
 
-// One flat box: the panel colour at 78 percent, so the scene shows through a little, and a hairline of the text colour so it
+// One flat box: the panel colour at 86 percent (78 for the x), so the scene shows through a little, and a hairline of the text colour so it
 // still reads over an object of the same lightness. No blur, no shadow.
 const BOX_FILL = 'color-mix(in srgb, var(--studio-panel) 78%, transparent)';
+const THOUGHT_FILL = 'color-mix(in srgb, var(--studio-panel) 86%, transparent)';
 const BOX_RING = 'color-mix(in srgb, var(--studio-text) 16%, transparent)';
-const THOUGHT_TEXT = 'color-mix(in srgb, var(--studio-text) 72%, transparent)';
+const THOUGHT_TEXT = 'color-mix(in srgb, var(--studio-text) 82%, transparent)';
 
 registerStudioStyle(`
 .crucible-studio-agent-cursor { --studio-agent-gap: var(--studio-space-4); --studio-agent-label-height: 20px; --studio-agent-thought-gap: 3px; }
@@ -379,7 +392,7 @@ registerStudioStyle(`
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.crucible-studio-agent-dismiss {
+.crucible-studio .crucible-studio-agent-dismiss {
   position: absolute;
   inset-block-start: 0;
   box-sizing: border-box;
@@ -388,6 +401,8 @@ registerStudioStyle(`
   justify-content: center;
   inline-size: 20px;
   block-size: 20px;
+  min-inline-size: 0;
+  min-block-size: 0;
   margin: 0;
   padding: 0;
   border: 0;
@@ -400,8 +415,8 @@ registerStudioStyle(`
   transition: opacity var(--studio-motion-fade) var(--studio-ease-out);
 }
 .crucible-studio-agent-dismiss svg { inline-size: 8px; block-size: 8px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; pointer-events: none; }
-.crucible-studio-agent-cursor[data-label-side="right"] .crucible-studio-agent-dismiss { inset-inline-start: 100%; }
-.crucible-studio-agent-cursor[data-label-side="left"] .crucible-studio-agent-dismiss { inset-inline-end: 100%; }
+.crucible-studio-agent-cursor[data-label-side="right"] .crucible-studio-agent-dismiss { inset-inline-start: calc(100% + 2px); }
+.crucible-studio-agent-cursor[data-label-side="left"] .crucible-studio-agent-dismiss { inset-inline-end: calc(100% + 2px); }
 /* Only the x takes the pointer, and only while the group is hovered or the x has focus; the label, the thought and the pointer let every drag and pick through. */
 .crucible-studio-agent-cursor[data-hover="true"] .crucible-studio-agent-dismiss,
 .crucible-studio-agent-dismiss:focus-visible { opacity: 1; pointer-events: auto; }
@@ -423,7 +438,7 @@ registerStudioStyle(`
   box-sizing: border-box;
   padding: 3px 7px;
   border-radius: var(--studio-radius-control);
-  background: ${BOX_FILL};
+  background: ${THOUGHT_FILL};
   outline: 1px solid ${BOX_RING};
   color: ${THOUGHT_TEXT};
   font: italic 500 11px/14px var(--studio-font);
@@ -436,7 +451,7 @@ registerStudioStyle(`
 .crucible-studio-agent-cursor[data-label-side="right"][data-label-vertical="above"] .crucible-studio-agent-thought-box { transform-origin: 0 100%; }
 .crucible-studio-agent-cursor[data-label-side="left"][data-label-vertical="below"] .crucible-studio-agent-thought-box { transform-origin: 100% 0; }
 .crucible-studio-agent-cursor[data-label-side="left"][data-label-vertical="above"] .crucible-studio-agent-thought-box { transform-origin: 100% 100%; }
-.crucible-studio-agent-thought-line { display: block; overflow: hidden; }
+.crucible-studio-agent-thought-line { display: block; overflow: hidden; padding-inline-end: 2px; }
 .crucible-studio-agent-thought[data-mode="partial"] .crucible-studio-agent-thought-line { white-space: nowrap; text-overflow: ellipsis; }
 .crucible-studio-agent-thought[data-mode="verbose"] .crucible-studio-agent-thought-line {
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; overflow-wrap: anywhere;
