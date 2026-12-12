@@ -95,6 +95,10 @@ export function loadShrinkwrapAux() {
 export function loadUvEdits() {
   return import('./mesh-uv-edit.js');
 }
+/** Loads readMaterialVariants, applyMaterialVariant and restoreDefaultMaterials (list and swap the materials of an imported glTF by KHR_materials_variants name) on first use. */
+export function loadGltfMaterialVariants() {
+  return import('./gltf-material-variants.js');
+}
 /** Loads cameraPathKeysFromTrack and parseCameraTrackText (a tracked camera made elsewhere, as keys for createCameraPath) on first use. */
 export function loadCameraTrackImport() {
   return import('./camera-track-import.js');
