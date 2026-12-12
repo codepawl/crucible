@@ -1,0 +1,1 @@
+- Sculpt mirror and radial symmetry take a `frame` (an origin plus a quaternion or three basis vectors), so a stroke on an off-centre or turned part repeats about that part's own axes (#3752)

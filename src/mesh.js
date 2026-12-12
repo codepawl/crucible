@@ -83,6 +83,10 @@ export function loadSkinWeightOps() {
 export function loadUvEdits() {
   return import('./mesh-uv-edit.js');
 }
+/** Loads cameraPathKeysFromTrack and parseCameraTrackText (a tracked camera made elsewhere, as keys for createCameraPath) on first use. */
+export function loadCameraTrackImport() {
+  return import('./camera-track-import.js');
+}
 /** Loads createBoids, stepBoids, boidsToInstances (a flock with separation, alignment, cohesion, a goal and things to avoid) and keyedParticlePath (particles morphing through key shapes) on first use. */
 export function loadParticleBoids() {
   return import('./particle-boids.js');
@@ -110,6 +114,10 @@ export function loadArmatureEdits() {
 /** Loads setBoneRoll, alignBoneRoll, setBoneConnected, setBoneInherit, setBoneDeform, bone collections and boneWorldMatrices (bone flags of a recipe armature) on first use. */
 export function loadArmatureBoneFlags() {
   return import('./armature-bone-flags.js');
+}
+/** Loads setBoneEnvelope and computeEnvelopeSkinWeights (skin weights from bone envelopes) on first use. */
+export function loadArmatureEnvelopes() {
+  return import('./armature-envelopes.js');
 }
 /** Loads applyPoseAsRest, poseJointMatrices, capturePose, applyPoseRecord, flipPoseRecord and propagatePose (pose as rest, pose library, pose propagation) on first use. */
 export function loadPoseLibrary() {
