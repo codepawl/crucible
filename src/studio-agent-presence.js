@@ -3,7 +3,7 @@
 // viewport, hidden: an edit brings it flying in from the corner, and once its walk is done it flies back out.
 // A thought from the host (setThought) shows in a bubble beside it, and the cursor's art follows the agent kind (setAgentKind).
 import { assertAgentKind, resolveAgentMascot } from './studio-agent-mascot.js';
-import { createThoughtBubble, DEFAULT_THOUGHT_BUBBLE_MODE, THOUGHT_BUBBLE_MODES } from './studio-agent-thought.js';
+import { chooseNameTagPlacement, createThoughtBubble, DEFAULT_THOUGHT_BUBBLE_MODE, THOUGHT_BUBBLE_MODES } from './studio-agent-thought.js';
 
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
 const MAXIMUM_NAME_LENGTH = 40;
@@ -152,6 +152,7 @@ export function createAgentPresence(documentReference, { controller, requestDraw
   // True while the cursor waits at its perch with no walk to do, so that a thought has somewhere to show.
   let perched = false;
   let named = false;
+  let nameRoom = null;
   let stops = [];
   let stopIndex = 0;
   let color = AGENT_COLORS[0];
@@ -183,6 +184,7 @@ export function createAgentPresence(documentReference, { controller, requestDraw
     if (art === null) {
       artSlot.replaceChildren(pointerIcon);
       delete pointer.dataset.mascot;
+      placeAttachments();
       return;
     }
     let picture = art.build?.(documentReference);
@@ -194,10 +196,23 @@ export function createAgentPresence(documentReference, { controller, requestDraw
     }
     artSlot.replaceChildren(picture);
     pointer.dataset.mascot = agentKind;
+    placeAttachments();
   }
 
-  function placeBubble() {
-    if (placedX !== null && !bubble.element.hidden) {
+  // The name tag and the bubble keep inside the viewport: each goes to the side of the tip that has room.
+  function placeAttachments() {
+    if (placedX === null) {
+      return;
+    }
+    const tag = chooseNameTagPlacement(placedX, controller.viewportWidth, pointer.dataset.mascot !== undefined);
+    if (pointer.dataset.nameSide !== tag.side) {
+      pointer.dataset.nameSide = tag.side;
+    }
+    if (nameRoom !== tag.maximumWidth) {
+      nameRoom = tag.maximumWidth;
+      pointer.style.setProperty('--studio-agent-name-room', `${nameRoom}px`);
+    }
+    if (!bubble.element.hidden) {
       bubble.place([placedX, placedY], controller.viewportWidth, controller.viewportHeight);
     }
   }
@@ -265,12 +280,12 @@ export function createAgentPresence(documentReference, { controller, requestDraw
     const nodeId = activeNodeId();
     const outline = nodeId ? controller.nodeOutline(nodeId) : null;
     if (!outline) {
-      placeBubble();
+      placeAttachments();
       return null;
     }
     const centre = centreOf(outline);
     glueTo(centre[0], centre[1]);
-    placeBubble();
+    placeAttachments();
     return outline;
   }
 
@@ -445,7 +460,7 @@ export function createAgentPresence(documentReference, { controller, requestDraw
       }
       if (showing) {
         perch();
-        placeBubble();
+        placeAttachments();
       }
       return showing;
     },
@@ -468,7 +483,7 @@ export function createAgentPresence(documentReference, { controller, requestDraw
         }
       } else {
         bubble.refresh();
-        placeBubble();
+        placeAttachments();
       }
     },
     get thoughtVisible() {

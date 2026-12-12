@@ -15,11 +15,14 @@ export const THOUGHT_LINGER_MILLISECONDS = 4000;
 export const THOUGHT_UPDATE_MILLISECONDS = 120;
 const FADE_OUT_MILLISECONDS = 160;
 const VIEWPORT_MARGIN_PIXELS = 8;
-const EDGE_OVERLAP_PIXELS = 6;
+// The clear space between the cursor tip and the bubble, as the studio-space-4 step of the styles below.
+const BUBBLE_GAP_PIXELS = 4;
 // The room each mode can take, with its widest and tallest case, used to choose the side before the text is measured.
 const BUBBLE_SIZE = Object.freeze({ partial: { width: 240, height: 32 }, verbose: { width: 280, height: 76 } });
 const ART_SIZE_PIXELS = 28;
-const NAME_TAG_DROP_PIXELS = 36;
+const NAME_TAG_DROP_PIXELS = 52;
+// The name tag starts 19 px right of the pointer origin.
+const NAME_TAG_OFFSET_PIXELS = 19;
 
 // C0 and C1 controls, line and paragraph separators, zero width and direction override characters, and the byte order mark.
 const UNSAFE_CHARACTERS = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g;
@@ -82,14 +85,25 @@ export function summarizeThought(text, mode) {
 export function chooseBubblePlacement(point, viewportWidth, viewportHeight, mode) {
   const size = BUBBLE_SIZE[mode] ?? BUBBLE_SIZE.partial;
   const [x, y] = point;
-  const roomRight = viewportWidth - (x + ART_SIZE_PIXELS) - VIEWPORT_MARGIN_PIXELS;
-  const roomLeft = x + EDGE_OVERLAP_PIXELS - VIEWPORT_MARGIN_PIXELS;
+  const roomRight = viewportWidth - (x + ART_SIZE_PIXELS + BUBBLE_GAP_PIXELS) - VIEWPORT_MARGIN_PIXELS;
+  const roomLeft = x - BUBBLE_GAP_PIXELS - VIEWPORT_MARGIN_PIXELS;
   const horizontal = roomRight >= size.width || roomRight >= roomLeft ? 'right' : 'left';
   const room = horizontal === 'right' ? roomRight : roomLeft;
-  const roomAbove = y + EDGE_OVERLAP_PIXELS - size.height - VIEWPORT_MARGIN_PIXELS;
+  const roomAbove = y - BUBBLE_GAP_PIXELS - size.height - VIEWPORT_MARGIN_PIXELS;
   const roomBelow = viewportHeight - (y + NAME_TAG_DROP_PIXELS) - size.height - VIEWPORT_MARGIN_PIXELS;
   const vertical = roomAbove >= 0 || roomAbove >= roomBelow ? 'above' : 'below';
   return { horizontal, vertical, maximumWidth: Math.max(0, Math.min(size.width, Math.floor(room))) };
+}
+
+/**
+ * Chooses the side of the cursor the agent name tag sits on so the tag stays inside the viewport: right of the tip, or left
+ * of it near the right edge. `maximumWidth` is the room on that side, so a very long name is cut instead of leaving.
+ */
+export function chooseNameTagPlacement(x, viewportWidth, hasMascot) {
+  const roomRight = viewportWidth - (hasMascot ? x : x + NAME_TAG_OFFSET_PIXELS) - VIEWPORT_MARGIN_PIXELS;
+  const roomLeft = (hasMascot ? x + ART_SIZE_PIXELS : x) - VIEWPORT_MARGIN_PIXELS;
+  const side = roomRight >= roomLeft ? 'right' : 'left';
+  return { side, maximumWidth: Math.max(0, Math.floor(side === 'right' ? roomRight : roomLeft)) };
 }
 
 function createMark(documentReference) {
@@ -262,8 +276,17 @@ export function createThoughtBubble(documentReference, { readMode, isReducedMoti
 }
 
 registerStudioStyle(`
-.crucible-studio-agent-cursor { --studio-agent-art-size: 20px; }
-.crucible-studio-agent-cursor[data-mascot] { --studio-agent-art-size: 28px; }
+.crucible-studio-agent-cursor {
+  --studio-agent-art-size: 20px;
+  --studio-agent-thought-gap: var(--studio-space-4);
+  --studio-agent-tag-gap: var(--studio-space-4);
+  --studio-agent-tag-bottom: 34px;
+}
+.crucible-studio-agent-cursor[data-mascot] {
+  --studio-agent-art-size: 28px;
+  --studio-agent-thought-gap: calc(var(--studio-space-4) + var(--studio-space-4) / 2);
+  --studio-agent-tag-bottom: calc(var(--studio-agent-art-size) + var(--studio-agent-tag-gap) + 19px);
+}
 .crucible-studio-agent-art { display: flex; flex: none; }
 .crucible-studio-agent-cursor .crucible-studio-agent-art svg,
 .crucible-studio-agent-cursor .crucible-studio-agent-art img {
@@ -272,7 +295,28 @@ registerStudioStyle(`
 .crucible-studio-agent-cursor[data-mascot] .crucible-studio-agent-art svg {
   fill: none; stroke: none; filter: none;
 }
-.crucible-studio-agent-cursor[data-mascot] .crucible-studio-agent-name { margin-top: 24px; }
+.crucible-studio-agent-cursor .crucible-studio-agent-name {
+  position: absolute;
+  margin: 0;
+  inset-block-start: 15px;
+  inset-inline-start: calc(14.7px + var(--studio-agent-tag-gap));
+  max-inline-size: var(--studio-agent-name-room, none);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.crucible-studio-agent-cursor[data-name-side="left"] .crucible-studio-agent-name {
+  inset-inline-start: auto;
+  inset-inline-end: calc(100% - 3.7px + var(--studio-agent-tag-gap));
+  border-radius: 8px 3px 8px 8px;
+}
+.crucible-studio-agent-cursor[data-mascot] .crucible-studio-agent-name {
+  inset-block-start: calc(var(--studio-agent-art-size) + var(--studio-agent-tag-gap));
+  inset-inline-start: 0;
+}
+.crucible-studio-agent-cursor[data-mascot][data-name-side="left"] .crucible-studio-agent-name {
+  inset-inline-start: auto;
+  inset-inline-end: 0;
+}
 .crucible-studio-agent-thought {
   position: absolute;
   z-index: 1;
@@ -288,10 +332,10 @@ registerStudioStyle(`
   transform-origin: var(--studio-agent-thought-origin, 0 100%);
 }
 .crucible-studio-agent-thought[hidden] { display: none; }
-.crucible-studio-agent-thought[data-side="right"] { inset-inline-start: calc(var(--studio-agent-art-size) + 2px); --studio-agent-thought-origin: 0 100%; }
-.crucible-studio-agent-thought[data-side="left"] { inset-inline-end: calc(100% - 2px); --studio-agent-thought-origin: 100% 100%; }
-.crucible-studio-agent-thought[data-vertical="above"] { inset-block-end: calc(100% - 6px); }
-.crucible-studio-agent-thought[data-vertical="below"] { inset-block-start: calc(100% + 4px); }
+.crucible-studio-agent-thought[data-side="right"] { inset-inline-start: calc(var(--studio-agent-art-size) + var(--studio-agent-thought-gap)); --studio-agent-thought-origin: 0 100%; }
+.crucible-studio-agent-thought[data-side="left"] { inset-inline-end: calc(100% + var(--studio-agent-thought-gap)); --studio-agent-thought-origin: 100% 100%; }
+.crucible-studio-agent-thought[data-vertical="above"] { inset-block-end: calc(100% + var(--studio-agent-thought-gap)); }
+.crucible-studio-agent-thought[data-vertical="below"] { inset-block-start: calc(var(--studio-agent-tag-bottom) + var(--studio-agent-thought-gap)); }
 .crucible-studio-agent-thought[data-side="right"][data-vertical="above"] { border-end-start-radius: var(--studio-space-4); }
 .crucible-studio-agent-thought[data-side="left"][data-vertical="above"] { border-end-end-radius: var(--studio-space-4); }
 .crucible-studio-agent-thought[data-side="right"][data-vertical="below"] { border-start-start-radius: var(--studio-space-4); --studio-agent-thought-origin: 0 0; }

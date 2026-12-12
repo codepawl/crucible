@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test, { mock } from 'node:test';
 import {
   chooseBubblePlacement,
+  chooseNameTagPlacement,
   cleanThoughtText,
   createThoughtBubble,
   PARTIAL_CHARACTERS,
@@ -331,4 +332,25 @@ test('the mascot registry refuses bad kinds, remote images and ambiguous art, an
   assert.throws(() => registerAgentMascot('x1', { frames: { sleeping: { url: './a.png' } } }), /no state "sleeping"/);
   assert.throws(() => registerAgentMascot('x1', {}), /needs art or at least one frame/);
   assert.equal(resolveAgentMascot('x1'), null);
+});
+
+test('the name tag stays inside the viewport: right of the tip, left of it near the right edge, cut only when neither side has room (#4104)', () => {
+  assert.equal(chooseNameTagPlacement(300, 800, false).side, 'right');
+  assert.equal(chooseNameTagPlacement(780, 800, false).side, 'left');
+  const claudeTagWidth = 7 * 6 + 16;
+  for (const hasMascot of [false, true]) {
+    for (let x = 0; x <= 760; x += 10) {
+      const { side, maximumWidth } = chooseNameTagPlacement(x, 800, hasMascot);
+      const left = side === 'right' ? x + (hasMascot ? 0 : 19) : (hasMascot ? x + 28 : x) - maximumWidth;
+      assert.ok(left >= 0 && left + maximumWidth <= 800, `x ${x}: the room of the ${side} side is inside the viewport`);
+      assert.ok(maximumWidth >= claudeTagWidth, `x ${x}: room for a name like Claude`);
+    }
+  }
+  const { presence, controller } = makePresence({ positions: { edge: [780, 200], middle: [300, 200] } });
+  presence.show({ name: 'Claude', nodeIds: ['edge'] });
+  assert.equal(presence.element.dataset.nameSide, 'left');
+  assert.ok(Number.parseInt(presence.element.style['--studio-agent-name-room'], 10) <= controller.viewportWidth - 8);
+  presence.show({ name: 'Claude', nodeIds: ['middle'] });
+  assert.equal(presence.element.dataset.nameSide, 'right');
+  presence.dispose();
 });
