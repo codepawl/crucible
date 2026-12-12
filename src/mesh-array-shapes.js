@@ -2,19 +2,20 @@ import { meshBounds } from './mesh-data.js';
 import { MeshBuilder, arrayMesh, copyFace, removeCoincidentFaces } from './mesh-stack.js';
 import { mergeByDistance } from './mesh-ops.js';
 import { curveLength, resampleCurve } from './curve-operations.js';
+import { addArrayCaps, applyMatrix, matrixPower, normalizeCap, normalizeTransformStep, translationMatrix } from './mesh-array-transform.js';
 
-// The array modifier's extra layouts: copies around a circle, along a curve, as many as fit a length, with a seeded jitter.
+// The array modifier's extra layouts: copies around a circle, along a curve, by a repeated transform, as many as fit a length, with a seeded jitter and end caps.
 // A plain line of copies stays in arrayMesh, so a recipe that uses none of these options keeps its exact bytes.
 
-export const ARRAY_SHAPES = Object.freeze(['line', 'circle', 'curve']);
+export const ARRAY_SHAPES = Object.freeze(['line', 'circle', 'curve', 'transform']);
 export const MAX_ARRAY_COPIES = 256;
 export const MAX_ARRAY_CURVE_POINTS = 64;
 const MAX_VALUE = 1e6;
 const MAX_SEED = 4294967295;
 const MAX_SCALE_JITTER = 0.99;
 const AXES = Object.freeze(['x', 'y', 'z']);
-const SHAPE_FIELDS = Object.freeze({ line: ['fitLength'], circle: ['axis', 'center', 'angle'], curve: ['curve'] });
-export const ARRAY_SHAPE_FIELDS = Object.freeze(['shape', 'fitLength', 'axis', 'center', 'angle', 'curve', 'randomize']);
+const SHAPE_FIELDS = Object.freeze({ line: ['fitLength'], circle: ['axis', 'center', 'angle'], curve: ['curve'], transform: ['transform'] });
+export const ARRAY_SHAPE_FIELDS = Object.freeze(['shape', 'fitLength', 'axis', 'center', 'angle', 'curve', 'transform', 'startCap', 'endCap', 'randomize']);
 const RANDOMIZE_FIELDS = Object.freeze(['seed', 'translation', 'rotation', 'scale']);
 const NEAR_ZERO = 1e-12;
 
@@ -71,7 +72,7 @@ export function normalizeArrayShape(raw, fail) {
   }
   if (shape !== 'line') {
     for (const field of ['offset', 'relativeOffset']) {
-      if (raw[field] !== undefined) fail(field, raw[field], `left out with shape "${shape}", which places copies by ${shape === 'circle' ? 'angle' : 'curve length'}; remove ${field}`);
+      if (raw[field] !== undefined) fail(field, raw[field], `left out with shape "${shape}", which places copies by ${{ circle: 'angle', curve: 'curve length', transform: 'its transform' }[shape]}; remove ${field}`);
     }
   }
   if (raw.fitLength !== undefined) {
@@ -90,13 +91,19 @@ export function normalizeArrayShape(raw, fail) {
     if (raw.curve === undefined) fail('curve', raw.curve, `a list of 2 to ${MAX_ARRAY_CURVE_POINTS} points, such as [[0, 0, 0], [2, 0, 0], [2, 0, 2]], because shape "curve" needs a path`);
     normalized.curve = normalizeCurve(raw.curve, fail);
   }
+  if (shape === 'transform') normalized.transform = normalizeTransformStep(raw.transform, fail);
+  for (const field of ['startCap', 'endCap']) {
+    if (raw[field] === undefined) continue;
+    if (shape === 'circle' || shape === 'curve') fail(field, raw[field], `left out with shape "${shape}", because caps sit one step before the first copy and after the last, and only "line" and "transform" have a step; remove ${field}`);
+    normalized[field] = normalizeCap(raw[field], field, fail);
+  }
   if (raw.randomize !== undefined) normalized.randomize = normalizeRandomize(raw.randomize, fail);
   return normalized;
 }
 
 /** True when the options ask for anything beyond a plain line of `count` copies. */
 export function usesArrayShape(options) {
-  return options.shape === 'circle' || options.shape === 'curve' || options.fitLength !== undefined || options.randomize !== undefined;
+  return options.shape === 'circle' || options.shape === 'curve' || options.shape === 'transform' || options.fitLength !== undefined || options.randomize !== undefined || options.startCap !== undefined || options.endCap !== undefined;
 }
 
 function snap(value) {
@@ -224,8 +231,17 @@ function copyPlacements(mesh, options, count) {
       };
     });
   }
+  return Array.from({ length: count }, (_, copy) => {
+    const matrix = stepMatrix(mesh, options, copy);
+    return vertex => applyMatrix(matrix, vertex);
+  });
+}
+
+// The matrix of copy `index` for the shapes with a step (line and transform); caps use index -1 and `count`.
+function stepMatrix(mesh, options, index) {
+  if (options.shape === 'transform') return matrixPower(options.transform, index);
   const step = lineStep(mesh, options);
-  return Array.from({ length: count }, (_, copy) => vertex => [0, 1, 2].map(axis => vertex[axis] + step[axis] * copy));
+  return translationMatrix(step.map(component => component * index));
 }
 
 /**
@@ -261,7 +277,9 @@ export function arrayMeshShaped(mesh, options = {}) {
     const tags = copy === count - 1 && count > 1 ? [`${name}.last`] : [];
     for (let face = 0; face < mesh.faceCount; face++) copyFace(builder, mesh, face, vertexMap, { tags });
   }
-  const built = builder.build();
+  const hasCaps = lineOptions.startCap !== undefined || lineOptions.endCap !== undefined;
+  const arrayed = builder.build();
+  const built = hasCaps ? addArrayCaps(arrayed, lineOptions, count, index => stepMatrix(mesh, lineOptions, index)) : arrayed;
   if (!(merge > 0)) return built;
   return removeCoincidentFaces(mergeByDistance(built, merge).mesh).mesh;
 }
