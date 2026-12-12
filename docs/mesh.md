@@ -198,6 +198,7 @@ Edges and vertices take the same rules faces do, so "the edges past this one", "
 - `grow` adds the edges that share a vertex (edge rule) or the vertices one edge away (vertex rule), `steps` 1 to 64. `shrink` is the opposite: an edge stays only when no edge at either end is unselected, a vertex stays only when all its neighbours are selected. Growing an interior region and shrinking by the same steps returns it.
 - `mirror` picks the element whose midpoint or position is the reflection across `axis = at`, within `tolerance`, like the face rule. An element with no partner is not selected.
 - Vertex rules take `checker` and `random` like edge rules do (`every`, `offset`, `ratio`, `seed`).
+- Vertex rules also take `loop` and `ring`: the vertices of the edge loop or edge ring through a seed edge. The seed is the inner rule, which must select two vertices that share an edge, such as `{ "loop": { "vertices": [11, 12] } }` on a 4 by 4 grid of quads (the vertices 10 to 14 of that row). Every edge with both ends selected is a seed, so a rule that selects two vertices with no edge between them is refused. The walk is the one the edge rules use, so a loop stops at a pole, a triangle and a border vertex, and a ring crosses quads and stops at triangles and borders. `scene_capabilities` does not list these two vertex rules yet; the MCP tool schemas are unchanged.
 
 `lasso` is one rule for faces, edges and vertices. It looks at the mesh from a camera and keeps the elements whose centre (face centroid, edge midpoint or vertex) lands inside a screen polygon:
 
