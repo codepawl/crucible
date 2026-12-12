@@ -83,6 +83,10 @@ export function loadSkinWeightOps() {
 export function loadKeyHandles() {
   return import('./animation-key-handles.js');
 }
+/** Loads breakdownKeys, pushKeys, relaxKeys and blendToNeighbourKeys (in-between tools for motion keys) on first use. */
+export function loadKeyInbetweens() {
+  return import('./animation-key-inbetweens.js');
+}
 /** Loads arrayMeshShaped (the array modifier with circle, curve and transform layouts, offsets and start and end caps) on first use. */
 export function loadArrayShapes() {
   return import('./mesh-array-shapes.js');
