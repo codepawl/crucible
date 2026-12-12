@@ -245,7 +245,7 @@ export function selectVertices(mesh, rule, depth = 0) {
     return requirePatternRules(rule, VERTEX_PATTERN_KEYS).vertex(mesh, rule, inner => selectVertices(mesh, inner, depth + 1), depth);
   }
   if (!rule || typeof rule !== 'object' || Array.isArray(rule) || Object.keys(rule).length !== 1) {
-    throw new TypeError('Vertex rule takes exactly one of all, vertices, valence, inside, problem.');
+    throw new TypeError(`Vertex rule takes exactly one of all, vertices, valence, inside, problem, ${VERTEX_PATTERN_KEYS.join(', ')}.`);
   }
   if (rule.problem !== undefined) return selectByProblem(mesh, rule, 'verts');
   const mask = new Uint8Array(mesh.vertexCount);

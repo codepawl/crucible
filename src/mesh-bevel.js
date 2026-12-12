@@ -151,7 +151,7 @@ function selectVerticesForBevel(mesh, rule, table, depth = 0) {
     return requirePatternRules(rule, VERTEX_PATTERN_KEYS).vertex(mesh, rule, inner => selectVerticesForBevel(mesh, inner, table, depth + 1), depth);
   }
   if (!rule || typeof rule !== 'object' || Array.isArray(rule)) {
-    throw new TypeError('Vertex rule takes one of all, vertices, valence, inside.');
+    throw new TypeError(`Vertex rule takes one of all, vertices, valence, inside, ${VERTEX_PATTERN_KEYS.join(', ')}.`);
   }
   const keys = Object.keys(rule);
   if (rule.edges !== undefined || rule.along !== undefined || rule.angle !== undefined || rule.between !== undefined || rule.boundaryOf !== undefined || rule.open !== undefined) {
@@ -164,7 +164,7 @@ function selectVerticesForBevel(mesh, rule, table, depth = 0) {
     }
     return vertexMask;
   }
-  if (keys.length !== 1) throw new TypeError('Vertex rule takes exactly one of all, vertices, valence, inside.');
+  if (keys.length !== 1) throw new TypeError(`Vertex rule takes exactly one of all, vertices, valence, inside, ${VERTEX_PATTERN_KEYS.join(', ')}.`);
   const mask = new Uint8Array(mesh.vertexCount);
   if (rule.all === true) return mask.fill(1);
   if (Array.isArray(rule.vertices)) {
