@@ -221,3 +221,61 @@ test('a planeNode geometry drawn by one node still builds', () => {
   const scene = createAgentScene(sceneRecipe([2, 0, 0]));
   assert.deepEqual(columnValues(bodyPositions(scene), 0), [1, 2, 3]);
 });
+
+// Another geometry that names a planeNode geometry would build it for the wrong node (the plane reads the placement of the drawing node).
+const REFERENCE_FIX = /Put the mirror with planeNode on the geometry the node draws.*center, translation and rotation/;
+
+function recipeWithReferrer(referrer) {
+  const recipe = sceneRecipe([2, 0, 0]);
+  const other = { id: 'other', type: 'mesh', base: { type: 'box', bevel: 0 }, ...referrer };
+  return {
+    ...recipe,
+    geometries: [...recipe.geometries, other],
+    nodes: [...recipe.nodes, { id: 'o', geometry: 'other', material: 'paint', translation: [5, 0, 0] }],
+  };
+}
+
+const REFERENCE_KINDS = {
+  join: { edits: [{ op: 'join', geometry: 'half' }] },
+  'boolean cutter': { edits: [{ op: 'boolean', operation: 'difference', cutter: { geometry: 'half' } }] },
+  'array cap': { edits: [{ op: 'array', count: 2, endCap: { geometry: 'half' } }] },
+  'shrinkwrap target': { edits: [{ op: 'shrinkwrap', target: { geometry: 'half' } }] },
+  'stack join': { stack: [{ op: 'join', geometry: 'half' }] },
+};
+
+for (const [kind, referrer] of Object.entries(REFERENCE_KINDS)) {
+  test(`a planeNode geometry used by another geometry through a ${kind} is refused even when a node draws it`, () => {
+    assert.throws(() => createAgentScene(recipeWithReferrer(referrer)), error => /"half"/.test(error.message) && /geometry "other"/.test(error.message) && REFERENCE_FIX.test(error.message));
+  });
+}
+
+test('a fragment or dented geometry whose source is a planeNode geometry is refused', () => {
+  const dent = { type: 'dented', source: 'half', stiffness: 1000, maxDepth: 0.2, radius: 0.5, impacts: [{ point: [0, 0, 1], direction: [0, 0, -1], impulse: 100 }] };
+  for (const referrer of [{ type: 'fragment', source: 'half', seed: 1, cells: 3, index: 0 }, dent]) {
+    const recipe = recipeWithReferrer({});
+    recipe.geometries[1] = { id: 'other', ...referrer };
+    assert.throws(() => createAgentScene(recipe), error => /"half"/.test(error.message) && /geometry "other"/.test(error.message) && REFERENCE_FIX.test(error.message), referrer.type);
+  }
+});
+
+test('a node that scatters instances on a planeNode geometry surface is refused', () => {
+  const recipe = sceneRecipe([2, 0, 0]);
+  recipe.geometries.push({ id: 'blade', type: 'box' });
+  recipe.nodes.push({ id: 'grass', geometry: 'blade', material: 'paint', translation: [5, 0, 0], instances: { surface: { geometry: 'half', count: 4 } } });
+  assert.throws(() => createAgentScene(recipe), error => /"half"/.test(error.message) && /node "grass"/.test(error.message) && REFERENCE_FIX.test(error.message));
+});
+
+test('the mirror on the joining geometry itself builds and mirrors about the plane in world space', () => {
+  const recipe = recipeWithReferrer({ edits: [{ op: 'join', geometry: 'half' }], stack: [{ op: 'mirror', planeNode: 'plane' }] });
+  recipe.geometries[0] = { id: 'half', type: 'mesh', base: { type: 'box', bevel: 0 }, edits: [{ op: 'translate', select: { all: true }, offset: [1.5, 0, 0] }] };
+  const scene = createAgentScene(recipe);
+  const joined = Array.from(scene.parts.find(part => part.name === 'o').geometry.positions);
+  const worldX = columnValues(joined, 0).map(value => Math.round((value + 5) * 1e4) / 1e4);
+  // The box at the node spans world x = 4.5 to 5.5 and the joined half 6 to 7; about the world plane x = 2 they land at -1.5 to -0.5 and -3 to -2.
+  assert.deepEqual(worldX, [-3, -2, -1.5, -0.5, 4.5, 5.5, 6, 7]);
+});
+
+test('a geometry that no other geometry refers to is not affected by the reference check', () => {
+  const recipe = recipeWithReferrer({ edits: [{ op: 'translate', select: { all: true }, offset: [0, 1, 0] }] });
+  assert.deepEqual(columnValues(bodyPositions(createAgentScene(recipe)), 0), [1, 2, 3]);
+});

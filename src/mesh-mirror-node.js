@@ -70,6 +70,35 @@ function requireSinglePlacement(drawing, geometryId) {
   throw invalidField(`geometries.${geometryId}`, geometryId, `a mesh that mirrors about planeNode must be placed once, since the mesh is built once and one plane cannot fit every placement; geometry ${quoted} is ${why}. Give each node its own geometry (a copy of this mesh), or pass the plane with center, translation and rotation instead of planeNode`);
 }
 
+// Every place a recipe names a geometry by ID is an object with a `geometry` field (a join, a boolean cutter, a target, a cap, an
+// instances surface or variant) or the `source` of a fragment or dented geometry. One walk over the records finds all of them, so
+// a reference kind added later with a `geometry` field is covered without a new list.
+function namesGeometry(value, geometryId) {
+  if (Array.isArray(value)) return value.some(item => namesGeometry(item, geometryId));
+  if (value === null || typeof value !== 'object') return false;
+  return value.geometry === geometryId || Object.values(value).some(item => namesGeometry(item, geometryId));
+}
+
+function geometryReferrers(recipe, geometryId) {
+  const fromGeometries = (recipe.geometries ?? [])
+    .filter(definition => definition?.id !== geometryId)
+    .filter(definition => namesGeometry(definition, geometryId) || ((definition.type === 'fragment' || definition.type === 'dented') && definition.source === geometryId))
+    .map(definition => `geometry ${JSON.stringify(definition.id)}`);
+  const fromNodes = (recipe.nodes ?? [])
+    .filter(node => namesGeometry(node.instances, geometryId))
+    .map(node => `node ${JSON.stringify(node.id)} (instances)`);
+  return [...fromGeometries, ...fromNodes];
+}
+
+// The mesh is built once, in the placement of its own node, so another geometry that joins, cuts with, fragments or scatters on it
+// would read a plane meant for a different place.
+function requireNotReferenced(recipe, geometryId) {
+  const referrers = geometryReferrers(recipe, geometryId);
+  if (referrers.length === 0) return;
+  const quoted = JSON.stringify(geometryId);
+  throw invalidField(`geometries.${geometryId}`, geometryId, `a mesh that mirrors about planeNode cannot be used by another geometry, since it is built once for the placement of the node that draws it; geometry ${quoted} is used by ${referrers.join(', ')}. Put the mirror with planeNode on the geometry the node draws (after the join or cut), or pass the plane with center, translation and rotation instead of planeNode`);
+}
+
 /**
  * The mirror edits of a mesh with each `planeNode` replaced by the two world matrices the mirror needs. `geometryId` is the
  * geometry the edits belong to; the one node that draws it is the mesh's node. A geometry drawn by no node, by several, or
@@ -79,7 +108,10 @@ export function resolveMirrorNodeEdits(edits, recipe = {}, geometryId, label = '
   if (!hasNodePlane(edits)) return edits;
   const nodesById = new Map((recipe.nodes ?? []).map(node => [node.id, node]));
   const placements = drawingNodes(recipe, geometryId);
-  if (geometryId !== undefined) requireSinglePlacement(placements, geometryId);
+  if (geometryId !== undefined) {
+    requireSinglePlacement(placements, geometryId);
+    requireNotReferenced(recipe, geometryId);
+  }
   const [drawing] = placements;
   const meshWorld = drawing ? Array.from(nodeWorldMatrix(nodesById, drawing)) : [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
   return edits.map((edit, index) => (edit?.op === 'mirror' && edit.planeNode !== undefined ? resolveEdit(edit, index, recipe, nodesById, drawing, meshWorld, label) : edit));
