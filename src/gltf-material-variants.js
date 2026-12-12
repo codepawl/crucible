@@ -127,6 +127,31 @@ function markedPrimitiveKey(part) {
   return name.slice(MARKER.length).split(':').slice(0, 2).join(':');
 }
 
+function sameColor(left, right) {
+  return Array.isArray(left) && Array.isArray(right) && left.length === right.length && left.every((value, index) => Math.abs(value - right[index]) < 1e-6);
+}
+
+function describeDifference(index, part, imported, what) {
+  return `readMaterialVariants: part ${index} ("${imported.name}") differs from the source: ${what}. Pass the same source and options that were given to the importer.`;
+}
+
+// The first layer re-imports the file, so its parts must be the parts of `imported`; a source that is another file of the same shape would attach the wrong looks.
+function assertSameImport(imported, firstLayer, document, plan) {
+  imported.parts.forEach((part, index) => {
+    const again = firstLayer.parts[index];
+    if (again.name !== part.name) throw new RangeError(describeDifference(index, again, part, `the source's part is named "${again.name}"`));
+    const vertexCount = again.geometry.positions.length / 3;
+    const importedVertexCount = part.geometry.positions.length / 3;
+    if (vertexCount !== importedVertexCount) throw new RangeError(describeDifference(index, again, part, `the source has ${vertexCount} vertices and the import has ${importedVertexCount}`));
+    if (again.geometry.indices.length !== part.geometry.indices.length) throw new RangeError(describeDifference(index, again, part, `the source has ${again.geometry.indices.length} indices and the import has ${part.geometry.indices.length}`));
+    const key = markedPrimitiveKey(again);
+    const primitive = key ? document.meshes[Number(key.split(':')[0])].primitives[Number(key.split(':')[1])] : null;
+    const defaultName = key ? document.materials[primitive.material]?.name : again.material.name;
+    if ((defaultName ?? undefined) !== (part.material.name ?? undefined)) throw new RangeError(describeDifference(index, again, part, `the source's default material is ${JSON.stringify(defaultName)} and the import has ${JSON.stringify(part.material.name)}`));
+    if (!key && part.material.color && again.material.color && !sameColor(part.material.color, again.material.color)) throw new RangeError(describeDifference(index, again, part, `the source's default base colour is ${JSON.stringify(again.material.color)} and the import has ${JSON.stringify(part.material.color)}`));
+  });
+}
+
 function withOriginalName(record, definition) {
   if (typeof definition.name === 'string' && definition.name) record.name = definition.name.slice(0, 256);
   else delete record.name;
@@ -152,6 +177,7 @@ export async function readMaterialVariants(imported, source, options = {}) {
     const layerImport = await parseGltf(sourceWith(bytes, layerDocument(document, plan, layer)), importOptions);
     if (layerImport.parts.length !== imported.parts.length) throw new RangeError(`readMaterialVariants: the source imports ${layerImport.parts.length} part(s) but the result has ${imported.parts.length}. Pass the source and options you gave the importer.`);
     layers.push(layerImport);
+    if (layer === 0) assertSameImport(imported, layerImport, document, plan);
   }
   const choices = plan.names.map(() => []);
   imported.parts.forEach((part, partIndex) => {

@@ -378,7 +378,11 @@ restoreDefaultMaterials(imported);
 
 `applyMaterialVariant` changes `material` on the mapped parts in place and applying one variant after another starts from the defaults each time. It throws and names the valid choices for a name the file does not have, and for a result you did not pass through `readMaterialVariants`. A material that only a variant uses is read from the file with its textures, by importing the file again with that material on the mapped primitives.
 
-`readMaterialVariants` refuses a bad block before it decodes anything. The error names the mesh, the primitive and the index: a variant index outside the declared list, a material index outside the file's materials, `mappings` that is not an array, a variant mapped twice on one primitive, or a variant list with a duplicate or empty name. A file declares at most 256 variants. Glass thickness is not derived for a variant-only material.
+`readMaterialVariants` refuses a bad block before it decodes anything. The error names the mesh, the primitive and the index: a variant index outside the declared list, a material index outside the file's materials, `mappings` that is not an array, a variant mapped twice on one primitive, or a variant list with a duplicate or empty name. The importer reads at most 256 variants, but the GLB export takes at most 16, so a file with more must drop some before it is exported. Glass thickness is not derived for a variant-only material.
+
+A source that is not the file the import came from is refused: the first re-import must match `imported` on part names in order, each part's vertex and index counts, and its default material name and base colour, and the error names the first part that differs.
+
+The cost is one more import of the file per distinct variant material on the busiest primitive, with its geometry and textures decoded again. Measured: a 50,000-triangle mesh with 2 distinct variant materials takes about 76 ms, against about 30 ms for a plain import; 20 distinct materials take about 570 ms.
 
 ## Very large files
 

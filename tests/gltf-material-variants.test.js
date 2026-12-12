@@ -33,8 +33,10 @@ function buildGlb(document, binary) {
 
 // Two triangles on two nodes. Material 0 is red and material 1 is blue. "Mapped" maps day to 1 and night to 0 and has default 0.
 // "Loose" has no mapping and keeps material 0 in every look.
-function variantFile({ withExtension = true, edit = () => {} } = {}) {
-  const binary = new Uint8Array(POSITIONS.buffer.slice(0));
+function variantFile({ withExtension = true, edit = () => {}, extraBinary = new Uint8Array(0) } = {}) {
+  const binary = new Uint8Array(Math.ceil((POSITIONS.byteLength + extraBinary.length) / 4) * 4);
+  binary.set(new Uint8Array(POSITIONS.buffer.slice(0)));
+  binary.set(extraBinary, POSITIONS.byteLength);
   const mappedPrimitive = { attributes: { POSITION: 0 }, material: 0 };
   if (withExtension) mappedPrimitive.extensions = { [EXTENSION]: { mappings: [{ material: 1, variants: [0] }, { material: 0, variants: [1] }] } };
   const document = {
@@ -45,7 +47,7 @@ function variantFile({ withExtension = true, edit = () => {} } = {}) {
     meshes: [{ name: 'MappedMesh', primitives: [mappedPrimitive] }, { name: 'LooseMesh', primitives: [{ attributes: { POSITION: 0 }, material: 0 }] }],
     materials: [{ name: 'red', pbrMetallicRoughness: { baseColorFactor: [1, 0, 0, 1], metallicFactor: 0, roughnessFactor: 0.5 } }, { name: 'blue', pbrMetallicRoughness: { baseColorFactor: [0, 0, 1, 1], metallicFactor: 1, roughnessFactor: 0.25 } }],
     buffers: [{ byteLength: binary.length }],
-    bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: binary.length }],
+    bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: POSITIONS.byteLength }],
     accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: 'VEC3', min: [0, 0, 0], max: [1, 1, 0] }],
   };
   if (withExtension) {
@@ -133,4 +135,51 @@ test('readMaterialVariants takes the Blob given to loadGltf, and applying one by
   assert.deepEqual(imported.variants.map(variant => variant.name), ['day', 'night']);
   applyMaterialVariant(imported, 'day');
   assert.deepEqual(partNamed(imported, 'Mapped').material.color, [0, 0, 1]);
+});
+
+test('a source that is not the imported file is refused with the first differing part', async () => {
+  const { readMaterialVariants } = await loadGltfMaterialVariants();
+  const original = variantFile();
+  const imported = await parseGltf(original);
+  const refused = [
+    [variantFile({ edit: document => { document.nodes[0].name = 'Other'; } }), /part 0 \("Mapped"\) differs from the source: the source's part is named "Other"\. Pass the same source and options/],
+    [variantFile({ extraBinary: new Float32Array(9).buffer.byteLength ? new Uint8Array(36) : null, edit: document => { document.accessors[0].count = 6; delete document.accessors[0].min; delete document.accessors[0].max; document.bufferViews[0].byteLength = 72; } }), /part 0 \("Mapped"\) differs from the source: the source has 6 vertices and the import has 3/],
+    [variantFile({ edit: document => { document.materials[0].name = 'crimson'; } }), /part 0 \("Mapped"\) differs from the source: the source's default material is "crimson" and the import has "red"/],
+    [variantFile({ edit: document => { document.meshes[1].primitives[0].material = 1; } }), /part 1 \("Loose"\) differs from the source: the source's default material is "blue" and the import has "red"/],
+  ];
+  for (const [source, message] of refused) {
+    await assert.rejects(readMaterialVariants(imported, source), { message });
+  }
+  assert.equal('variants' in imported, false);
+  assert.deepEqual((await readMaterialVariants(imported, original)).map(variant => variant.name), ['day', 'night']);
+});
+
+test('a variant-only material with an embedded texture on a mesh with UVs keeps its map', async () => {
+  const uvs = new Float32Array([0, 0, 1, 0, 0, 1]);
+  const png = Uint8Array.from(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEklEQVR4AWI6k2b8H4SZGKAAAAAA//8VS4tGAAAABklEQVQDAEBuBM3uhq5wAAAAAElFTkSuQmCC', 'base64'));
+  const extraBinary = new Uint8Array(uvs.byteLength + png.length);
+  extraBinary.set(new Uint8Array(uvs.buffer));
+  extraBinary.set(png, uvs.byteLength);
+  const previousBitmap = globalThis.createImageBitmap;
+  globalThis.createImageBitmap = async () => ({ width: 2, height: 2, close() {} });
+  try {
+    const source = variantFile({ extraBinary, edit: document => {
+      document.bufferViews.push({ buffer: 0, byteOffset: POSITIONS.byteLength, byteLength: uvs.byteLength }, { buffer: 0, byteOffset: POSITIONS.byteLength + uvs.byteLength, byteLength: png.length });
+      document.accessors.push({ bufferView: 1, componentType: 5126, count: 3, type: 'VEC2' });
+      document.images = [{ bufferView: 2, mimeType: 'image/png' }];
+      document.textures = [{ source: 0 }];
+      document.materials.push({ name: 'painted', pbrMetallicRoughness: { baseColorTexture: { index: 0 } } });
+      for (const mesh of document.meshes) mesh.primitives[0].attributes.TEXCOORD_0 = 1;
+      document.meshes[0].primitives[0].extensions[EXTENSION].mappings = [{ material: 2, variants: [0] }];
+    } });
+    const imported = await importWithVariants(source);
+    const painted = imported.variants.find(variant => variant.name === 'day').materials.Mapped;
+    assert.ok(painted.map, 'the variant material carries its base color map');
+    assert.equal(painted.name, 'painted');
+    assert.equal(partNamed(imported, 'Mapped').material.map, undefined);
+    imported.dispose?.();
+  } finally {
+    if (previousBitmap) globalThis.createImageBitmap = previousBitmap;
+    else delete globalThis.createImageBitmap;
+  }
 });
