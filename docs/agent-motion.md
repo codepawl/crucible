@@ -513,7 +513,7 @@ named after bones and node IDs in tracks, IK and constraints keep the old names,
 
 Library functions keep a pose three ways: make it the new rest, store it as a named record that you blend or mirror, and copy it onto later keys of the motion tracks. They take plain data and return new data (the inputs are never changed). Load them on first use with `const poses = await loadPoseLibrary()` from `crucible/addons/mesh`. They are not MCP tools and `scene_capabilities` does not list them, so an agent cannot call them over MCP today. The results go into operations an agent already has: `set-armatures` for a new rest and `set-motion` for tracks.
 
-A pose is an object of bone name to `{ rotation, translation, scale }``, every field optional. `rotation` is a unit quaternion `[x, y, z, w]`, `translation` is added to the bone's rest offset from its parent head, and `scale` multiplies. A bone left out is at rest.
+A pose is an object of bone name to `{ rotation, translation, scale }`, every field optional. `rotation` is a unit quaternion `[x, y, z, w]`, `translation` is added to the bone's rest offset from its parent head, and `scale` multiplies. A bone left out is at rest.
 
 ```js
 import { loadPoseLibrary } from 'crucible/addons/mesh';
