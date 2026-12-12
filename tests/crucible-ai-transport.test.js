@@ -6,13 +6,17 @@ import {
   callRoutedModel,
   computeRetryDelayMs,
   consumeAnthropicSseStream,
+  consumeOpenAiResponsesSseStream,
   consumeOpenAiSseStream,
   convertMessagesToOpenAi,
+  convertMessagesToOpenAiResponses,
   emptyTokenUsage,
   fetchProviderModels,
   normalizeAnthropicResponse,
   normalizeOpenAiResponse,
+  normalizeOpenAiResponsesPayload,
   sanitizeSchemaForOpenAi,
+  toOpenAiResponsesToolDefinitions,
   toOpenAiToolDefinitions,
 } from '../bin/crucible-ai-transport.mjs';
 import { classifyClaudeThinkingMode } from '../bin/crucible-claude-reasoning.mjs';
@@ -796,4 +800,165 @@ test('OpenAI platform routes send max_completion_tokens and other OpenAI-compati
     assert.equal(body.reasoning_effort, 'high');
     assert.deepEqual(turn.payload.content, [{ type: 'text', text: 'done' }]);
   }
+});
+
+const RESPONSES_HISTORY = [
+  { role: 'user', content: 'Build a lantern' },
+  {
+    role: 'assistant',
+    content: [
+      { type: 'text', text: 'Looking first.' },
+      { type: 'tool_use', id: 'call_look', name: 'scene_look', input: { view: 'front' } },
+    ],
+  },
+  {
+    role: 'user',
+    content: [
+      {
+        type: 'tool_result',
+        tool_use_id: 'call_look',
+        content: [
+          { type: 'text', text: '{"ok":true}' },
+          { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'QUJD' } },
+        ],
+      },
+      { type: 'text', text: 'Make it warmer.' },
+    ],
+  },
+];
+
+test('convertMessagesToOpenAiResponses replays tool calls by call_id and puts rendered views inside the tool output', () => {
+  assert.deepEqual(convertMessagesToOpenAiResponses(RESPONSES_HISTORY), [
+    { role: 'user', content: 'Build a lantern' },
+    { role: 'assistant', content: 'Looking first.' },
+    { type: 'function_call', call_id: 'call_look', name: 'scene_look', arguments: '{"view":"front"}' },
+    {
+      type: 'function_call_output',
+      call_id: 'call_look',
+      output: [
+        { type: 'input_text', text: '{"ok":true}' },
+        { type: 'input_image', image_url: 'data:image/png;base64,QUJD' },
+      ],
+    },
+    { role: 'user', content: 'Make it warmer.' },
+  ]);
+  const withoutVision = convertMessagesToOpenAiResponses(RESPONSES_HISTORY, { includeVision: false });
+  assert.deepEqual(withoutVision[3], { type: 'function_call_output', call_id: 'call_look', output: '{"ok":true}' });
+});
+
+test('toOpenAiResponsesToolDefinitions flattens tools and turns strict mode off', () => {
+  const [definition] = toOpenAiResponsesToolDefinitions([
+    { name: 'scene_look', description: 'Look', inputSchema: { type: 'object', properties: { view: { type: 'string' } } } },
+  ]);
+  assert.equal(definition.type, 'function');
+  assert.equal(definition.name, 'scene_look');
+  assert.equal(definition.description, 'Look');
+  assert.equal(definition.strict, false);
+  assert.equal(definition.parameters.properties.view.type, 'string');
+  assert.equal(definition.function, undefined);
+});
+
+test('normalizeOpenAiResponsesPayload maps text, tool calls, malformed arguments, the output limit and cached tokens', () => {
+  const normalized = normalizeOpenAiResponsesPayload({
+    id: 'resp_1',
+    model: 'gpt-6.2-astra',
+    status: 'completed',
+    output: [
+      { type: 'reasoning', id: 'rs_1', summary: [] },
+      { type: 'message', content: [{ type: 'output_text', text: 'Placing the lantern.' }] },
+      { type: 'function_call', call_id: 'call_a', name: 'scene_apply', arguments: '{"limit":2}' },
+      { type: 'function_call', call_id: 'call_b', name: 'scene_apply', arguments: '{"broken": ' },
+    ],
+    usage: { input_tokens: 90, output_tokens: 40, input_tokens_details: { cached_tokens: 12 } },
+  });
+  assert.equal(normalized.stopReason, 'tool_use');
+  assert.deepEqual(normalized.content[0], { type: 'text', text: 'Placing the lantern.' });
+  assert.deepEqual(normalized.content[1], { type: 'tool_use', id: 'call_a', name: 'scene_apply', input: { limit: 2 } });
+  assert.equal(normalized.content[2].malformed, true);
+  assert.deepEqual(normalized.usage, { inputTokens: 90, outputTokens: 40, cacheReadTokens: 12, cacheCreationTokens: 0 });
+
+  const cutOff = normalizeOpenAiResponsesPayload({
+    status: 'incomplete',
+    incomplete_details: { reason: 'max_output_tokens' },
+    output: [{ type: 'message', content: [{ type: 'output_text', text: 'Half' }] }],
+  });
+  assert.equal(cutOff.stopReason, 'max_tokens');
+  assert.equal(normalizeOpenAiResponsesPayload({ status: 'completed', output: [] }).stopReason, 'end_turn');
+});
+
+test('the openai-responses route posts to /responses with instructions, input, max_output_tokens, store false and reasoning effort', async () => {
+  const recording = createRecordingFetch(() => new Response(JSON.stringify({
+    id: 'resp_2',
+    status: 'completed',
+    output: [{ type: 'function_call', call_id: 'call_1', name: 'scene_look', arguments: '{}' }],
+    usage: { input_tokens: 5, output_tokens: 3 },
+  }), { status: 200, headers: { 'content-type': 'application/json' } }));
+  const turn = await callRoutedModel({
+    routes: [{ ...openAiCompatibleRoute('openai', 'https://api.openai.com/v1', 'gpt-6.2-astra'), format: 'openai-responses' }],
+    messages: RESPONSES_HISTORY,
+    rawTools: [{ name: 'scene_look', description: 'Look', inputSchema: { type: 'object', properties: {} } }],
+    maxTokens: 16000,
+    effort: 'high',
+    environment: { OPENAI_COMPAT_KEY: 'key' },
+    fetchImplementation: recording.fetchImplementation,
+    runId: 'run-responses',
+  });
+  const { url, body } = recording.requests[0];
+  assert.equal(url, 'https://api.openai.com/v1/responses');
+  assert.equal(body.model, 'gpt-6.2-astra');
+  assert.equal(typeof body.instructions, 'string');
+  assert.ok(body.instructions.length > 0);
+  assert.equal(body.input.length, 5);
+  assert.equal(body.max_output_tokens, 16000);
+  assert.equal(body.store, false);
+  assert.deepEqual(body.reasoning, { effort: 'high' });
+  assert.equal(body.tools[0].name, 'scene_look');
+  assert.equal(body.tool_choice, 'auto');
+  for (const chatField of ['messages', 'max_tokens', 'max_completion_tokens', 'reasoning_effort', 'stream_options']) {
+    assert.equal(body[chatField], undefined, `no ${chatField} on the Responses API`);
+  }
+  assert.equal(turn.payload.stopReason, 'tool_use');
+  assert.equal(turn.payload.content[0].name, 'scene_look');
+  assert.equal(turn.routeHistory[0].format, 'openai-responses');
+});
+
+function sseResponse(events) {
+  const text = events.map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join('');
+  return new Response(text, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+}
+
+test('consumeOpenAiResponsesSseStream streams text deltas and takes the turn from the completed response', async () => {
+  const deltas = [];
+  const decoded = await consumeOpenAiResponsesSseStream(sseResponse([
+    { type: 'response.created', response: { id: 'resp_3', status: 'in_progress', output: [] } },
+    { type: 'response.output_text.delta', delta: 'Warm ' },
+    { type: 'response.output_text.delta', delta: 'glow.' },
+    {
+      type: 'response.completed',
+      response: {
+        id: 'resp_3',
+        status: 'completed',
+        output: [{ type: 'message', content: [{ type: 'output_text', text: 'Warm glow.' }] }],
+        usage: { input_tokens: 4, output_tokens: 2 },
+      },
+    },
+  ]), { onTextDelta: chunk => deltas.push(chunk), now: () => 10, startedAt: 4 });
+  assert.deepEqual(deltas, ['Warm ', 'glow.']);
+  assert.equal(decoded.streamed, true);
+  assert.equal(decoded.ttftMs, 6);
+  assert.deepEqual(decoded.payload.content, [{ type: 'text', text: 'Warm glow.' }]);
+  assert.equal(decoded.payload.usage.outputTokens, 2);
+});
+
+test('consumeOpenAiResponsesSseStream throws on a failed response and on a stream that never completes', async () => {
+  await assert.rejects(
+    consumeOpenAiResponsesSseStream(sseResponse([
+      { type: 'response.failed', response: { status: 'failed', error: { message: 'server overloaded' } } },
+    ])),
+    /server overloaded/,
+  );
+  await assert.rejects(
+    consumeOpenAiResponsesSseStream(sseResponse([{ type: 'response.output_text.delta', delta: 'Half' }])),
+    /ended before the response completed/,
+  );
 });

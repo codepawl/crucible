@@ -44,7 +44,8 @@ async function createTempDirectory(prefix) {
 test('built-in providers cover crucible default and documented OpenAI/Anthropic endpoints', () => {
   assert.equal(BUILT_IN_PROVIDERS.crucible.managedProxy, true);
   assert.equal(BUILT_IN_PROVIDERS.crucible.format, 'anthropic');
-  assert.equal(BUILT_IN_PROVIDERS.openai.format, 'openai');
+  assert.equal(BUILT_IN_PROVIDERS.openai.format, 'openai-responses');
+  assert.equal(BUILT_IN_PROVIDERS.groq.format, 'openai');
   assert.equal(BUILT_IN_PROVIDERS.anthropic.format, 'anthropic');
   assert.equal(BUILT_IN_PROVIDERS.openrouter.attribution, true);
   assert.equal(BUILT_IN_PROVIDERS.ollama.auth, 'none');

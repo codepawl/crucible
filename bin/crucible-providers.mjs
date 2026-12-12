@@ -24,7 +24,7 @@ const PROBE_TIMEOUT_MS = 10 * 1000;
 const TEST_ALL_STATUS_ORDER = Object.freeze({ ready: 0, failed: 1, unconfigured: 2 });
 
 export const PROVIDERS_USAGE = `Usage: crucible providers list [--json]
-       crucible providers add <name> --base-url <url> [--format openai|anthropic] [--api-key-env <VAR>] [--auth bearer|anthropic-key|none] [--model <id>] [--fallback <target>] [--attribution] [--header Key=Value] [--default] [--json]
+       crucible providers add <name> --base-url <url> [--format openai|openai-responses|anthropic] [--api-key-env <VAR>] [--auth bearer|anthropic-key|none] [--model <id>] [--fallback <target>] [--attribution] [--header Key=Value] [--default] [--json]
        crucible providers default <name> [--json]
        crucible providers remove <name> [--json]
        crucible providers models [<name>] [--free] [--json]

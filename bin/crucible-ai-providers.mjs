@@ -13,7 +13,9 @@ export const MANAGED_MODEL_ALIASES = Object.freeze({
   opus: 'claude-opus-5-5',
 });
 
-export const VALID_API_FORMATS = Object.freeze(['anthropic', 'openai']);
+// `openai` is Chat Completions, which every OpenAI-compatible gateway speaks. `openai-responses` is OpenAI's
+// Responses API: its reasoning models (gpt-6.2-astra and later) call function tools only there.
+export const VALID_API_FORMATS = Object.freeze(['anthropic', 'openai', 'openai-responses']);
 export const VALID_AUTH_MODES = Object.freeze(['oauth', 'bearer', 'anthropic-key', 'none']);
 export const PROVIDER_NAME_PATTERN = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 export const API_KEY_ENV_PATTERN = /^[A-Z_][A-Z0-9_]*$/;
@@ -73,7 +75,7 @@ export const BUILT_IN_PROVIDERS = Object.freeze({
   openai: Object.freeze({
     name: 'openai',
     label: 'OpenAI',
-    format: 'openai',
+    format: 'openai-responses',
     auth: 'bearer',
     managedProxy: false,
     baseUrl: 'https://api.openai.com/v1',
@@ -1004,7 +1006,7 @@ export async function resolveRouteChain({
       || attribution !== undefined,
     );
     if (needsOverride) {
-      if (baseProfile.managedProxy && (effectiveBaseUrl || effectiveFormat === 'openai' || apiKeyEnv)) {
+      if (baseProfile.managedProxy && (effectiveBaseUrl || (effectiveFormat && effectiveFormat !== 'anthropic') || apiKeyEnv)) {
         throw new TypeError('Cannot override baseUrl, openai format, or apiKeyEnv on the built-in "crucible" provider. Pass --provider <name> or omit --provider with --base-url.');
       }
       primaryProfile = validateProviderProfile(baseProfile.name, {

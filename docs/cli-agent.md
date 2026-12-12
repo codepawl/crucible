@@ -66,7 +66,9 @@ npx crucible providers import team-routing.json --set-default
 npx crucible agent "Create a faceted crystal pedestal" --provider openrouter --fallback groq:llama-3.3-70b-versatile --dry-run
 ```
 
-Custom providers store only configuration metadata (endpoint URL, API format, default model, and environment variable name for credentials, never raw API key secrets) in `providers.json` inside the Crucible config directory. Routes with `--attribution` (or `openrouter` by default) include `HTTP-Referer: https://crucible.codepawl.com`, `X-Title: Crucible`, and `X-Crucible-Client` attribution headers. When an OpenAI-compatible model rejects vision images with HTTP `400`, the transport retries once with text tool outputs so text-only models keep working. Requests to OpenAI's own API (`api.openai.com`) cap output with `max_completion_tokens`, which its reasoning models such as `gpt-6.2-astra` require. Every other OpenAI-compatible endpoint still gets `max_tokens`.
+Custom providers store only configuration metadata (endpoint URL, API format, default model, and environment variable name for credentials, never raw API key secrets) in `providers.json` inside the Crucible config directory. Routes with `--attribution` (or `openrouter` by default) include `HTTP-Referer: https://crucible.codepawl.com`, `X-Title: Crucible`, and `X-Crucible-Client` attribution headers. When an OpenAI-compatible model rejects vision images with HTTP `400`, the transport retries once with text tool outputs so text-only models keep working.
+
+The built-in `openai` provider speaks OpenAI's Responses API (`--api-format openai-responses`), because OpenAI's reasoning models such as `gpt-6.2-astra` and `gpt-6.3-astra` call tools only there. Each request carries the whole conversation with `store: false`, so OpenAI keeps nothing between turns, and rendered views go back inside the tool result. Every other provider keeps Chat Completions (`openai`), the format OpenAI-compatible gateways speak. On a Chat Completions route to `api.openai.com` the output cap is sent as `max_completion_tokens`, which OpenAI's reasoning models require; other endpoints still get `max_tokens`.
 
 - `crucible providers models` surfaces `[free]` tags and per-1M-token USD input/output pricing (`pricingPerMillion` in `--json`) when a gateway returns `/models` `pricing`.
 - `crucible providers test --all` probes every configured provider in parallel, reports `freeModelsCount`, and includes `recommendations.fastestReady` and `recommendations.cheapestFree` sorted by latency.
@@ -95,7 +97,7 @@ Custom providers store only configuration metadata (endpoint URL, API format, de
 | `--provider <name>` | Select a built-in or custom provider (`crucible` by default). |
 | `--model <name>` | Use `haiku`, `sonnet`, `opus`, or an explicit model ID (`haiku` by default on `crucible`). |
 | `--base-url <url>` | Override or set an `https://` (or loopback `http://`) AI API base URL. |
-| `--api-format <name>` | Select `anthropic` or `openai` wire protocol. |
+| `--api-format <name>` | Select the wire protocol: `anthropic`, `openai` (Chat Completions) or `openai-responses` (OpenAI Responses API). |
 | `--api-key-env <VAR>` | Name the environment variable supplying the route API key. |
 | `--fallback <target>` | Append a fallback route (`<provider>` or `<provider>:<model>`, up to 4). |
 | `--attribution` | Send `HTTP-Referer` and `X-Title` attribution headers on non-managed routes. |
@@ -145,7 +147,7 @@ The agent keeps the model's thinking blocks, streamed or not, and sends them bac
 | `CRUCIBLE_AGENT_TOKEN` | Bearer token for headless CI runs on the managed `crucible` provider. |
 | `CRUCIBLE_AI_PROVIDER` | Default provider override when `--provider` is omitted. |
 | `CRUCIBLE_AI_BASE_URL` | Custom `https://` (or loopback `http://`) AI API base URL override. |
-| `CRUCIBLE_AI_FORMAT` | Override AI protocol format (`anthropic` or `openai`). |
+| `CRUCIBLE_AI_FORMAT` | Override AI protocol format (`anthropic`, `openai` or `openai-responses`). |
 | `CRUCIBLE_AI_API_KEY` | API key for ad-hoc `--base-url` / `CRUCIBLE_AI_BASE_URL` endpoints. |
 | `CRUCIBLE_AI_MODEL` | Model override when `--model` is omitted. |
 | `CRUCIBLE_AI_FALLBACKS` | Comma-separated fallback targets when `--fallback` is omitted. |
