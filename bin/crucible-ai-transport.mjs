@@ -270,6 +270,10 @@ export function convertMessagesToOpenAi(anthropicMessages, {
               : JSON.stringify(block.input ?? {}),
           },
         }));
+      if (textParts.length === 0 && toolCalls.length === 0) {
+        // Nothing Chat Completions can read, such as a turn that held only OpenAI Responses reasoning.
+        continue;
+      }
       const assistantMessage = {
         role: 'assistant',
         content: textParts.length > 0 ? textParts.join('\n\n') : null,
@@ -849,19 +853,43 @@ function finalizeAnthropicStreamBlock(slot) {
   }
 }
 
-/** Anthropic-format messages without the fields this client adds to a tool call whose arguments did not parse. */
+/** True for a block the Claude API would reject: a fixed-up tool call, OpenAI reasoning, or text carrying a `phase`. */
+function needsAnthropicWireCleanup(block) {
+  return (block?.type === 'tool_use' && block.malformed)
+    || block?.type === 'openai_reasoning'
+    || (block?.type === 'text' && Object.hasOwn(block, 'phase'));
+}
+
+function toAnthropicWireBlock(block) {
+  if (block?.type === 'tool_use' && block.malformed) {
+    return { type: 'tool_use', id: block.id, name: block.name, input: isPlainObject(block.input) ? block.input : {} };
+  }
+  if (block?.type === 'text' && Object.hasOwn(block, 'phase')) {
+    const { phase: _phase, ...claudeTextBlock } = block;
+    return claudeTextBlock;
+  }
+  return block;
+}
+
+/**
+ * Anthropic-format messages without what other routes added to the history: the fields this client adds to a tool
+ * call whose arguments did not parse, and the `phase` and encrypted reasoning of an OpenAI Responses turn, which
+ * only OpenAI can read (a run can fall back from OpenAI to Claude, or a session resume on another provider).
+ */
 export function toAnthropicWireMessages(messages) {
-  return messages.map(message => {
-    if (!Array.isArray(message?.content) || !message.content.some(block => block?.type === 'tool_use' && block.malformed)) {
-      return message;
+  const wireMessages = [];
+  for (const message of messages) {
+    if (!Array.isArray(message?.content) || !message.content.some(needsAnthropicWireCleanup)) {
+      wireMessages.push(message);
+      continue;
     }
-    return {
-      ...message,
-      content: message.content.map(block => (block?.type === 'tool_use' && block.malformed
-        ? { type: 'tool_use', id: block.id, name: block.name, input: isPlainObject(block.input) ? block.input : {} }
-        : block)),
-    };
-  });
+    const content = message.content.filter(block => block?.type !== 'openai_reasoning').map(toAnthropicWireBlock);
+    // A turn that held only OpenAI reasoning has nothing Claude can read, and the Claude API rejects empty content.
+    if (content.length > 0) {
+      wireMessages.push({ ...message, content });
+    }
+  }
+  return wireMessages;
 }
 
 const RETRYABLE_STREAM_ERROR_TYPES = new Set(['overloaded_error', 'api_error', 'rate_limit_error', 'timeout_error']);
@@ -1116,6 +1144,246 @@ export async function consumeOpenAiSseStream(response, {
   };
 }
 
+/** Describe MCP tools in the flat Responses API shape. `strict: false` keeps optional fields optional. */
+export function toOpenAiResponsesToolDefinitions(mcpTools) {
+  return toOpenAiToolDefinitions(mcpTools).map(definition => ({
+    type: 'function',
+    name: definition.function.name,
+    description: definition.function.description,
+    parameters: definition.function.parameters,
+    strict: false,
+  }));
+}
+
+function toResponsesImageParts(blocks) {
+  return extractImageDataUrls(blocks).map(part => ({ type: 'input_image', image_url: part.image_url.url }));
+}
+
+function toResponsesUserContent(text, imageParts) {
+  if (imageParts.length === 0) {
+    return text;
+  }
+  return [...(text ? [{ type: 'input_text', text }] : []), ...imageParts];
+}
+
+/**
+ * An assistant turn as Responses input items, in the order it was produced. Text keeps its `phase`; encrypted
+ * reasoning goes back only to the model that wrote it. Blocks from other providers (Claude thinking) are skipped.
+ */
+function toResponsesAssistantItems(blocks, model) {
+  const items = [];
+  for (const block of blocks) {
+    if (block?.type === 'text' && typeof block.text === 'string' && block.text) {
+      items.push({ role: 'assistant', content: block.text, ...(typeof block.phase === 'string' && block.phase ? { phase: block.phase } : {}) });
+    } else if (block?.type === 'openai_reasoning' && reasoningBelongsToModel(block.model, model)) {
+      items.push({ type: 'reasoning', summary: Array.isArray(block.summary) ? block.summary : [], encrypted_content: block.encryptedContent });
+    } else if (block?.type === 'tool_use') {
+      items.push({
+        type: 'function_call',
+        call_id: block.id,
+        name: block.name,
+        arguments: typeof block.rawArguments === 'string' ? block.rawArguments : JSON.stringify(block.input ?? {}),
+      });
+    }
+  }
+  return items;
+}
+
+/**
+ * Translate canonical Anthropic-shaped history into Responses API `input` items. Requests are stateless
+ * (`store: false`), so a tool call is replayed by its `call_id` alone and reasoning travels as encrypted content.
+ * Rendered views ride inside the matching `function_call_output`.
+ */
+export function convertMessagesToOpenAiResponses(anthropicMessages, { includeVision = true, model = null } = {}) {
+  const items = [];
+  for (const message of Array.isArray(anthropicMessages) ? anthropicMessages : []) {
+    if (!message || typeof message !== 'object') {
+      continue;
+    }
+    if (typeof message.content === 'string') {
+      if (message.role === 'user' || message.role === 'assistant') {
+        items.push({ role: message.role, content: message.content });
+      }
+      continue;
+    }
+    const blocks = Array.isArray(message.content) ? message.content : [];
+    if (message.role === 'user') {
+      for (const resultBlock of blocks.filter(block => block?.type === 'tool_result')) {
+        const innerBlocks = Array.isArray(resultBlock.content) ? resultBlock.content : [];
+        const text = joinTextBlocks(innerBlocks, resultBlock.is_error ? 'Tool execution failed.' : 'OK');
+        const imageParts = includeVision ? toResponsesImageParts(innerBlocks) : [];
+        items.push({
+          type: 'function_call_output',
+          call_id: resultBlock.tool_use_id,
+          output: imageParts.length > 0 ? [{ type: 'input_text', text }, ...imageParts] : text,
+        });
+      }
+      const otherBlocks = blocks.filter(block => block?.type !== 'tool_result');
+      const text = joinTextBlocks(otherBlocks, '');
+      const imageParts = includeVision ? toResponsesImageParts(otherBlocks) : [];
+      if (text || imageParts.length > 0) {
+        items.push({ role: 'user', content: toResponsesUserContent(text, imageParts) });
+      }
+      continue;
+    }
+    if (message.role === 'assistant') {
+      items.push(...toResponsesAssistantItems(blocks, model));
+    }
+  }
+  return items;
+}
+
+const RETRYABLE_RESPONSES_ERROR_CODES = new Set(['server_error', 'rate_limit_exceeded', 'overloaded', 'timeout']);
+
+/** A Responses API failure: server-side codes are worth a retry, a bad prompt or an oversized context is not. */
+function createResponsesFailureError(providerError) {
+  const code = typeof providerError?.code === 'string' && providerError.code ? providerError.code : 'server_error';
+  const detail = typeof providerError?.message === 'string' && providerError.message ? providerError.message : code;
+  const failureError = new Error(`The provider reported an error partway through its answer: ${String(detail).slice(0, MAX_ERROR_MESSAGE_LENGTH)}`);
+  failureError.category = RETRYABLE_RESPONSES_ERROR_CODES.has(code) ? 'retryable' : 'fatal';
+  failureError.status = code;
+  return failureError;
+}
+
+/**
+ * Normalize a Responses API response object into Crucible's canonical turn shape. Its output items are mapped onto
+ * a Chat Completions message so tool arguments are parsed by the same code for both wire formats.
+ */
+export function normalizeOpenAiResponsesPayload(payload) {
+  if (payload?.status === 'failed' || isPlainObject(payload?.error)) {
+    throw createResponsesFailureError(payload?.error);
+  }
+  const outputItems = Array.isArray(payload?.output) ? payload.output : [];
+  const textParts = [];
+  const toolCalls = [];
+  for (const item of outputItems) {
+    if (item?.type === 'message' && Array.isArray(item.content)) {
+      for (const part of item.content) {
+        if (part?.type === 'output_text' && typeof part.text === 'string') {
+          textParts.push(part.text);
+        } else if (part?.type === 'refusal' && typeof part.refusal === 'string') {
+          textParts.push(part.refusal);
+        }
+      }
+    } else if (item?.type === 'function_call') {
+      toolCalls.push({ id: item.call_id, type: 'function', function: { name: item.name, arguments: item.arguments } });
+    }
+  }
+  const incompleteReason = payload?.status === 'incomplete' ? payload?.incomplete_details?.reason : null;
+  const incompleteFinishReasons = { max_output_tokens: 'length', content_filter: 'content_filter' };
+  const usage = isPlainObject(payload?.usage) ? payload.usage : {};
+  const normalized = normalizeOpenAiResponse({
+    id: payload?.id ?? null,
+    model: payload?.model ?? null,
+    choices: [{
+      finish_reason: toolCalls.length > 0 ? 'tool_calls' : incompleteFinishReasons[incompleteReason] ?? 'stop',
+      message: {
+        content: textParts.join('\n\n') || null,
+        ...(toolCalls.length > 0 ? { tool_calls: toolCalls } : {}),
+      },
+    }],
+    usage: {
+      ...usage,
+      prompt_tokens_details: { cached_tokens: usage.input_tokens_details?.cached_tokens ?? 0 },
+    },
+  });
+  return { ...normalized, content: orderResponsesContent(outputItems, normalized.content, normalized.model) };
+}
+
+function readResponsesMessageText(messageItem) {
+  const parts = Array.isArray(messageItem?.content) ? messageItem.content : [];
+  return parts
+    .map(part => (part?.type === 'output_text' ? part.text : part?.type === 'refusal' ? part.refusal : null))
+    .filter(text => typeof text === 'string')
+    .join('');
+}
+
+/**
+ * Keep the turn in the order OpenAI produced it, one text block per message with its `phase` (`commentary` or
+ * `final_answer`), and the encrypted reasoning that came before each tool call. Requests are stateless, so the next
+ * turn sends these back and the model keeps its reasoning and does not mistake a progress note for its final answer.
+ */
+function orderResponsesContent(outputItems, normalizedContent, responseModel) {
+  const toolBlocksById = new Map(normalizedContent.filter(block => block.type === 'tool_use').map(block => [block.id, block]));
+  const ordered = [];
+  for (const item of outputItems) {
+    if (item?.type === 'reasoning' && typeof item.encrypted_content === 'string' && item.encrypted_content) {
+      ordered.push({
+        type: 'openai_reasoning',
+        encryptedContent: item.encrypted_content,
+        summary: Array.isArray(item.summary) ? item.summary : [],
+        model: responseModel,
+      });
+    } else if (item?.type === 'message') {
+      const text = readResponsesMessageText(item);
+      if (text.trim()) {
+        ordered.push({ type: 'text', text, ...(typeof item.phase === 'string' && item.phase ? { phase: item.phase } : {}) });
+      }
+    } else if (item?.type === 'function_call' && toolBlocksById.has(item.call_id)) {
+      ordered.push(toolBlocksById.get(item.call_id));
+      toolBlocksById.delete(item.call_id);
+    }
+  }
+  return [...ordered, ...toolBlocksById.values()];
+}
+
+const DATED_SNAPSHOT_SUFFIX_PATTERN = /^-\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * A reasoning item is only valid for the model that wrote it. `gpt-4o` answers as its dated snapshot
+ * `gpt-4o-2024-08-06`, so a date suffix still matches, but a sibling such as `gpt-4o-mini` does not.
+ */
+function reasoningBelongsToModel(reasoningModel, requestedModel) {
+  if (typeof reasoningModel !== 'string' || typeof requestedModel !== 'string' || !requestedModel) {
+    return false;
+  }
+  if (reasoningModel === requestedModel) {
+    return true;
+  }
+  return reasoningModel.startsWith(requestedModel) && DATED_SNAPSHOT_SUFFIX_PATTERN.test(reasoningModel.slice(requestedModel.length));
+}
+
+/** Consume a Responses API SSE stream: text deltas go out as they arrive, the final response object is the turn. */
+export async function consumeOpenAiResponsesSseStream(response, {
+  onTextDelta = null,
+  now = Date.now,
+  startedAt = now(),
+} = {}) {
+  let finalResponse = null;
+  let ttftMs = null;
+  for await (const sseEvent of readSseEvents(response.body)) {
+    if (!sseEvent.data || sseEvent.data === '[DONE]') {
+      continue;
+    }
+    let chunk;
+    try {
+      chunk = JSON.parse(sseEvent.data);
+    } catch {
+      continue;
+    }
+    if (chunk?.type === 'error') {
+      throw createResponsesFailureError(isPlainObject(chunk.error) ? chunk.error : chunk);
+    }
+    if (chunk?.type === 'response.failed') {
+      throw createResponsesFailureError(chunk.response?.error ?? { message: 'The response failed.' });
+    }
+    const isTextDelta = chunk?.type === 'response.output_text.delta' || chunk?.type === 'response.refusal.delta';
+    if (isTextDelta && typeof chunk.delta === 'string' && chunk.delta) {
+      if (ttftMs === null) {
+        ttftMs = Math.max(0, now() - startedAt);
+      }
+      onTextDelta?.(chunk.delta);
+    }
+    if ((chunk?.type === 'response.completed' || chunk?.type === 'response.incomplete') && isPlainObject(chunk.response)) {
+      finalResponse = chunk.response;
+    }
+  }
+  if (!finalResponse) {
+    throw createStreamError({ message: 'The stream ended before the response completed.' }, 'stream_error');
+  }
+  return { payload: normalizeOpenAiResponsesPayload(finalResponse), ttftMs, streamed: true };
+}
+
 function emitFallbackTextDeltas(normalizedPayload, onTextDelta) {
   if (typeof onTextDelta !== 'function') {
     return;
@@ -1137,14 +1405,20 @@ async function decodeNormalizedResponse(response, {
 }) {
   const contentType = response.headers?.get?.('content-type') ?? '';
   if (stream && SSE_CONTENT_TYPE_PATTERN.test(contentType) && response.body) {
-    return format === 'anthropic'
-      ? consumeAnthropicSseStream(response, { onTextDelta, now, startedAt })
-      : consumeOpenAiSseStream(response, { onTextDelta, now, startedAt });
+    if (format === 'anthropic') {
+      return consumeAnthropicSseStream(response, { onTextDelta, now, startedAt });
+    }
+    if (format === 'openai-responses') {
+      return consumeOpenAiResponsesSseStream(response, { onTextDelta, now, startedAt });
+    }
+    return consumeOpenAiSseStream(response, { onTextDelta, now, startedAt });
   }
   const rawPayload = await response.json();
-  const payload = format === 'anthropic'
-    ? normalizeAnthropicResponse(rawPayload)
-    : normalizeOpenAiResponse(rawPayload);
+  const normalizers = {
+    anthropic: normalizeAnthropicResponse,
+    'openai-responses': normalizeOpenAiResponsesPayload,
+  };
+  const payload = (normalizers[format] ?? normalizeOpenAiResponse)(rawPayload);
   if (stream) {
     emitFallbackTextDeltas(payload, onTextDelta);
   }
@@ -1342,6 +1616,66 @@ async function sendDirectAnthropicRequest({
   });
 }
 
+function buildOpenAiChatRequest({ route, messages, rawTools, maxTokens, stream, effort, includeVision }) {
+  const body = {
+    model: route.model,
+    ...buildOpenAiOutputLimit(route.baseUrl, maxTokens),
+    messages: convertMessagesToOpenAi(messages, {
+      systemPrompt: DEFAULT_EXTERNAL_SYSTEM_PROMPT,
+      includeVision,
+    }),
+    ...(stream ? { stream: true, stream_options: { include_usage: true } } : {}),
+    ...(VALID_EFFORT_LEVELS.includes(effort) ? { reasoning_effort: effort } : {}),
+  };
+  const tools = toOpenAiToolDefinitions(rawTools);
+  if (tools.length > 0) {
+    body.tools = tools;
+    body.tool_choice = 'auto';
+  }
+  return { path: '/chat/completions', body };
+}
+
+function buildOpenAiResponsesRequest({ route, messages, rawTools, maxTokens, stream, effort, includeVision }) {
+  const body = {
+    model: route.model,
+    instructions: DEFAULT_EXTERNAL_SYSTEM_PROMPT,
+    input: convertMessagesToOpenAiResponses(messages, { includeVision, model: route.model }),
+    max_output_tokens: maxTokens,
+    // Each turn sends the whole history, so OpenAI need not keep the conversation; its reasoning comes back
+    // encrypted so the next turn can carry it.
+    store: false,
+    include: ['reasoning.encrypted_content'],
+    ...(stream ? { stream: true } : {}),
+    ...(VALID_EFFORT_LEVELS.includes(effort) ? { reasoning: { effort } } : {}),
+  };
+  const tools = toOpenAiResponsesToolDefinitions(rawTools);
+  if (tools.length > 0) {
+    body.tools = tools;
+    body.tool_choice = 'auto';
+  }
+  return { path: '/responses', body };
+}
+
+const OPENAI_PLATFORM_HOST = 'api.openai.com';
+
+/**
+ * OpenAI's own API rejects `max_tokens` on its reasoning models (o-series, GPT-5 and later, such as gpt-6.2-astra)
+ * and wants `max_completion_tokens`. Other OpenAI-compatible gateways (Groq, Ollama, vLLM and the rest) still
+ * expect `max_tokens`, so only the OpenAI host gets the newer field.
+ */
+export function buildOpenAiOutputLimit(baseUrl, maxTokens) {
+  let host = '';
+  try {
+    host = new URL(baseUrl).host;
+  } catch {
+    host = '';
+  }
+  if (host === OPENAI_PLATFORM_HOST) {
+    return { max_completion_tokens: maxTokens };
+  }
+  return { max_tokens: maxTokens };
+}
+
 async function sendOpenAiRequest({
   route,
   messages,
@@ -1374,23 +1708,11 @@ async function sendOpenAiRequest({
     headers.authorization = `Bearer ${apiKey}`;
   }
 
-  const openAiTools = toOpenAiToolDefinitions(rawTools);
+  const usesResponsesApi = route.format === 'openai-responses';
+  const buildRequest = usesResponsesApi ? buildOpenAiResponsesRequest : buildOpenAiChatRequest;
   const executeCompletion = async includeVision => {
-    const body = {
-      model: route.model,
-      max_tokens: maxTokens,
-      messages: convertMessagesToOpenAi(messages, {
-        systemPrompt: DEFAULT_EXTERNAL_SYSTEM_PROMPT,
-        includeVision,
-      }),
-      ...(stream ? { stream: true, stream_options: { include_usage: true } } : {}),
-      ...(VALID_EFFORT_LEVELS.includes(effort) ? { reasoning_effort: effort } : {}),
-    };
-    if (openAiTools.length > 0) {
-      body.tools = openAiTools;
-      body.tool_choice = 'auto';
-    }
-    return fetchImplementation(`${route.baseUrl}/chat/completions`, {
+    const { path, body } = buildRequest({ route, messages, rawTools, maxTokens, stream, effort, includeVision });
+    return fetchImplementation(`${route.baseUrl}${path}`, {
       method: 'POST',
       headers,
       body: JSON.stringify(body),
@@ -1413,7 +1735,7 @@ async function sendOpenAiRequest({
         throw retryError;
       }
       const fallbackDecoded = await decodeNormalizedResponse(response, {
-        format: 'openai',
+        format: route.format,
         stream,
         onTextDelta,
         now,
@@ -1438,7 +1760,7 @@ async function sendOpenAiRequest({
   }
 
   const decoded = await decodeNormalizedResponse(response, {
-    format: 'openai',
+    format: route.format,
     stream,
     onTextDelta,
     now,
