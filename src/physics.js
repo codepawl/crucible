@@ -1374,6 +1374,16 @@ function recordedScene(preparedScene, timeline, recording) {
   });
 }
 
+/**
+ * Ask, before a bake, whether each joint motor can plausibly hold its load against gravity at the starting pose.
+ * Loads its code on demand and runs no simulation; see docs/physics.md.
+ */
+export async function preflightPhysicsMotors(definition, options = {}) {
+  const { splitPreflightOptions, preflightPreparedMotors } = await import('./physics-motor-preflight.js');
+  const { marginalFactor, sceneOptions } = splitPreflightOptions(options);
+  return preflightPreparedMotors(prepare({ ...definition, events: [] }, { ...sceneOptions, frameCount: 1 }), marginalFactor);
+}
+
 /** Validate a definition for the live runtime. There is no timeline, so the frame count is 1 and tick events are not accepted. */
 export function prepareLivePhysics(definition, options = {}) {
   if (definition && definition.events !== undefined && definition.events.length) {
