@@ -575,7 +575,6 @@ test('Delete removes a clicked card unless it is the locked output, and a node c
   dispatch(removable, 'keydown', { key: 'Delete' });
   assert.equal(cards().length, before - 1);
 });
-
 test('the dragged wire is assigned its source colour:Color sources use the accent, Fac sources the neutral wire colour', async testContext => {
   const colourRule = type => new RegExp(`\\.crucible-studio-nodes-wire-preview\\[data-socket-type="${type}"\\][^{]*\\{[^}]*--wire-colour: var\\(--studio-accent\\)`);
   assert.match(NODE_EDITOR_CSS, colourRule('color'));

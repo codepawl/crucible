@@ -639,7 +639,7 @@ registerStudioStyle(`
   padding-block-end: var(--studio-space-8);
 }
 /* The scrollbar is always drawn, so a cut-off row list says there is more below. */
-.crucible-studio-outliner > .crucible-studio-collections::-webkit-scrollbar { inline-size: 8px; }
+.crucible-studio-outliner > .crucible-studio-collections::-webkit-scrollbar { inline-size: var(--studio-scrollbar-size); }
 .crucible-studio-outliner > .crucible-studio-collections::-webkit-scrollbar-thumb {
   border-radius: 4px;
   background: color-mix(in srgb, var(--studio-text) 40%, transparent);
