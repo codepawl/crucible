@@ -83,6 +83,10 @@ export function loadSkinWeightOps() {
 export function loadUvEdits() {
   return import('./mesh-uv-edit.js');
 }
+/** Loads listUvMaps, addUvMap, removeUvMap, renameUvMap, setActiveUvMap, getUvMap, joinMeshesWithUvMaps and repairUvMaps (several named uv maps on one mesh) on first use. */
+export function loadUvMaps() {
+  return import('./mesh-uv-maps.js');
+}
 /** Loads bakeHighMeshMaps and bakeHighMeshMap (object-space normal, height, position, ID and material channel maps from high meshes) on first use. */
 export function loadMeshMapChannels() {
   return import('./mesh-map-bake-channels.js');

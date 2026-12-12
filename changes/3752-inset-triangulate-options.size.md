@@ -1,0 +1,1 @@
+- scene:agent-scene+lazy: the inset flags, the triangulate quad and n-gon methods and the tris to quads compare rules load with the mesh recipe code, and the core scene bundle does not grow.

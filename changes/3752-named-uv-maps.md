@@ -1,0 +1,1 @@
+- Library: a mesh can hold up to 8 named UV maps (add, remove, rename, copy, set active) through `loadUvMaps()`; the active map is the `uv` every UV tool uses (#3752)

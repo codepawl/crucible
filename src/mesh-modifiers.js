@@ -5,6 +5,7 @@ import { invalidField } from './field-error.js';
 import { mergeByDistance } from './mesh-ops.js';
 import { mergeConnectedByDistance } from './mesh-weld-connected.js';
 import { triangulateFaces, splitSharpEdges } from './mesh-restructure.js';
+import { QUAD_METHODS, NGON_METHODS } from './mesh-triangulate-methods.js';
 import { MODIFIER_OPERATIONS } from './mesh-operations.js';
 import { editField, editInteger, editAxis, editBoolean, editDefault, editGroupName, editVector3 } from './mesh-edit-field.js';
 import { normalizeGeneratorEdit, GENERATOR_RUNNERS } from './mesh-generator-modifiers.js';
@@ -104,6 +105,11 @@ export function normalizeModifierEdit(edit, normalized, index, { finiteNumber, c
       break;
     case 'triangulate':
       normalized.minVertices = edit.minVertices === undefined ? 4 : editInteger(edit.minVertices, index, 'minVertices', 4, 4096);
+      for (const [field, choices] of [['quadMethod', QUAD_METHODS], ['ngonMethod', NGON_METHODS]]) {
+        if (edit[field] === undefined) continue;
+        if (!choices.includes(edit[field])) throw editField(index, field, edit[field], `one of ${choices.join(', ')}`);
+        normalized[field] = edit[field];
+      }
       break;
     case 'edge_split':
       if (editBoolean(edit.sharp, index, 'sharp')) normalized.sharp = true;
@@ -363,7 +369,7 @@ export function runModifierEdit(mesh, edit, { maxVertices, maxFaces, resolveJoin
       return { mesh: merged.mesh, result: { removedVertices: merged.removedVertices, removedFaces: merged.removedFaces } };
     }
     case 'triangulate': {
-      const outcome = triangulateFaces(mesh, { minVertices: edit.minVertices, maxFaces });
+      const outcome = triangulateFaces(mesh, { minVertices: edit.minVertices, maxFaces, quadMethod: edit.quadMethod, ngonMethod: edit.ngonMethod });
       return { mesh: outcome.mesh, result: { triangulated: outcome.triangulated } };
     }
     case 'edge_split': {
