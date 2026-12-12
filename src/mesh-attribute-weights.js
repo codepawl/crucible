@@ -1,11 +1,11 @@
 import { DOMAINS } from './mesh-data.js';
-import { convertAttribute, getAttribute, listAttributes, removeAttribute, setAttribute } from './mesh-attributes.js';
+import { MAX_ATTRIBUTE_ELEMENTS, convertAttribute, getAttribute, listAttributes, moveAttributeValues } from './mesh-attributes.js';
 import { isRotationData } from './mesh-attribute-tools.js';
 
 // convertAttributeDomain: the one-call domain move of the attribute guide, with a `mode` for how face values reach a point.
 //   mean (default)  the same equal-weight move convertAttribute makes (mean for float types, mode for int and bool)
 //   area            face to point only: the faces around a point weigh in by their area (float, float2, float3, color)
-// A point whose faces all have an area below AREA_FLOOR of the largest face takes the plain mean instead of dividing by a near-zero sum.
+// A point whose faces each have an area below AREA_FLOOR of the largest face takes the plain mean instead of dividing by a near-zero sum.
 
 export const DOMAIN_MODES = Object.freeze(['mean', 'area']);
 const AREA_FLOOR = 1e-12;
@@ -44,6 +44,9 @@ function requireOptions(options) {
 }
 
 function areaWeightedFaceToPoint(mesh, source) {
+  if (Math.max(mesh.faceCount, mesh.vertexCount) > MAX_ATTRIBUTE_ELEMENTS) {
+    throw new RangeError(`convertAttributeDomain mode "area" works on up to ${MAX_ATTRIBUTE_ELEMENTS} elements; this mesh has ${mesh.faceCount} faces and ${mesh.vertexCount} points. Split the mesh first or pass mode: "mean".`);
+  }
   const areas = faceAreas(mesh);
   let largestArea = 0;
   for (const area of areas) {
@@ -54,11 +57,13 @@ function areaWeightedFaceToPoint(mesh, source) {
   const weighted = new Float64Array(mesh.vertexCount * size);
   const plain = new Float64Array(mesh.vertexCount * size);
   const weights = new Float64Array(mesh.vertexCount);
+  const largestAround = new Float64Array(mesh.vertexCount);
   const counts = new Float64Array(mesh.vertexCount);
   for (let face = 0; face < mesh.faceCount; face++) {
     for (let corner = mesh.faceOffsets[face]; corner < mesh.faceOffsets[face + 1]; corner++) {
       const point = mesh.cornerVertices[corner];
       weights[point] += areas[face];
+      if (areas[face] > largestAround[point]) largestAround[point] = areas[face];
       counts[point] += 1;
       for (let channel = 0; channel < size; channel++) {
         weighted[point * size + channel] += areas[face] * source.data[face * size + channel];
@@ -69,7 +74,7 @@ function areaWeightedFaceToPoint(mesh, source) {
   const values = new Array(mesh.vertexCount * size).fill(0);
   for (let point = 0; point < mesh.vertexCount; point++) {
     if (counts[point] === 0) continue;
-    const useArea = weights[point] > floor;
+    const useArea = largestAround[point] > floor;
     for (let channel = 0; channel < size; channel++) {
       const index = point * size + channel;
       values[index] = useArea ? weighted[index] / weights[point] : plain[index] / counts[point];
@@ -95,5 +100,5 @@ export function convertAttributeDomain(mesh, options) {
   if (!AREA_TYPES.has(source.type)) throw new RangeError(`mode "area" needs a float, float2, float3 or color attribute; ${name} is ${source.type}. Pass mode: "mean".`);
   if (Object.hasOwn(mesh.attributes.point, name)) throw new RangeError(`Cannot move ${name} to the point domain: it already has ${name}. Remove or rename that one first.`);
   const values = areaWeightedFaceToPoint(mesh, source);
-  return setAttribute(removeAttribute(mesh, name, from), { name, domain: 'point', type: source.type, values });
+  return moveAttributeValues(mesh, name, from, 'point', values);
 }

@@ -18,6 +18,7 @@ const UDIM_TILES_ACROSS = 10;
 const MAX_GRID_CELLS_PER_AXIS = 1024;
 const BIG_TRIANGLE_CELLS = 32;
 const MAX_BIG_WORK = 200_000_000;
+const MAX_CELL_PAIR_VISITS = 400_000_000;
 const CLIP_BUFFER_SIZE = 32;
 
 function requireWholeNumber(name, value, range) {
@@ -54,6 +55,9 @@ function requireCornerUv(mesh) {
     throw new RangeError('findUvOverlaps: the mesh has no corner uv. Run uv_unwrap or uv_project first, or pass a mesh from createMeshData with a corner attribute uv of size 2.');
   }
   const uv = attribute.data;
+  if (uv.length < mesh.cornerCount * 2) {
+    throw new RangeError(`findUvOverlaps: the corner uv holds ${uv.length} numbers but the mesh has ${mesh.cornerCount} corners and needs ${mesh.cornerCount * 2}, two per corner; pass a uv attribute with one u and one v for every corner.`);
+  }
   for (let index = 0; index < uv.length; index++) {
     if (!Number.isFinite(uv[index])) {
       throw new RangeError(`findUvOverlaps: uv value ${index} (corner ${Math.floor(index / 2)}) is ${uv[index]}; every uv must be a finite number.`);
@@ -290,7 +294,6 @@ function collectOverlaps(triangles, bounds, absoluteTolerance, maxPairs, faceCou
   const stats = { candidates: 0, overlapArea: 0, stackedPairs: 0, trianglePairs: 0 };
 
   const test = (first, second) => {
-    if (triangleFaces[first] === triangleFaces[second]) return;
     const reach = absoluteTolerance;
     if (boxes[first * 4] >= boxes[second * 4 + 2] - reach || boxes[second * 4] >= boxes[first * 4 + 2] - reach) return;
     if (boxes[first * 4 + 1] >= boxes[second * 4 + 3] - reach || boxes[second * 4 + 1] >= boxes[first * 4 + 3] - reach) return;
@@ -314,9 +317,23 @@ function collectOverlaps(triangles, bounds, absoluteTolerance, maxPairs, faceCou
     if (stacked) stats.stackedPairs++;
   };
 
+  requireCellWork(grid.cellStart, maxPairs);
   scanGridCells(grid, boxes, bounds, test);
   scanBigTriangles(grid, count, degenerate, test);
   return { facePairs, stats };
+}
+
+function requireCellWork(cellStart, maxPairs) {
+  // A pair of boxes that meet is visited once per cell they share (up to BIG_TRIANGLE_CELLS), so a larger maxPairs buys the same share of visits.
+  const allowed = MAX_CELL_PAIR_VISITS + BIG_TRIANGLE_CELLS * maxPairs;
+  let visits = 0;
+  for (let cell = 0; cell < cellStart.length - 1; cell++) {
+    const inCell = cellStart[cell + 1] - cellStart[cell];
+    visits += (inCell * (inCell - 1)) / 2;
+    if (visits > allowed) {
+      throw new RangeError(`findUvOverlaps: more than ${allowed} triangle pairs share a grid cell, because many small uv triangles are packed into a small part of a much larger layout; spread the islands over the layout, check a smaller part of the mesh or pass a larger maxPairs (up to ${UV_OVERLAP_LIMITS.maxPairs.max}).`);
+    }
+  }
 }
 
 function scanGridCells(grid, boxes, bounds, test) {
@@ -360,7 +377,9 @@ function limitedFaces(faceSet, limit) {
 /**
  * Where a uv layout would make a bake write two surface points to one texel.
  * Options: limit (0 to 100000, 200: how many face pairs and face numbers to list), tolerance (a share of the uv bounding
- * box, 1e-5), udim (true: tiles up to u 10 are allowed, a triangle may not cross a tile line), maxTriangles, maxPairs.
+ * box, 1e-5), udim (true: tiles up to u 10 are allowed, a triangle may not cross a tile line), maxTriangles, maxPairs
+ * (each overlapping face pair is a record of about 100 bytes, so the largest maxPairs can hold several gigabytes).
+ * A face whose own uv folds over itself is listed as a pair with faceA equal to faceB.
  * Returns { ok, triangleCount, faceCount, usedArea, overlapArea, overlapFraction, counts, pairs, degenerateFaces,
  * flippedFaces, outOfBoundsFaces, truncated, tolerance }. Areas are in uv units; overlapFraction is overlapArea over
  * usedArea (the summed area of the triangles that have one), and a point under three layers counts three pairs.
