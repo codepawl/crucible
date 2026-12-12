@@ -426,6 +426,16 @@ function compose(frame) {
   return mat4.fromRotationTranslationScale(new Float64Array(16), frame.rotation, frame.translation, frame.scale);
 }
 
+// A space such as a stretched custom frame gives the owner a sheared matrix that compose cannot rebuild. A constraint that only
+// moves the owner keeps the matrix it was given and takes just the new translation.
+const LOCATION_ONLY_CONSTRAINTS = new Set(['copy_location', 'limit_location']);
+
+function withTranslationOf(matrix, frame) {
+  const moved = Float64Array.from(matrix);
+  moved.set(frame.translation, 12);
+  return moved;
+}
+
 function copyFrame(frame) {
   return { translation: Float64Array.from(frame.translation), rotation: Float64Array.from(frame.rotation), scale: Float64Array.from(frame.scale) };
 }
@@ -983,7 +993,8 @@ export function createNodeConstraintEvaluator({ hierarchy, rootMatrix, constrain
 
   // A constraint with an ownerSpace works on matrices in the named spaces and converts the owner's result back to world.
   function constrainInSpaces(constraint, worlds, view, ownerIndex, targetIndex, ownerWorld) {
-    const owner = decompose(spaceConverter.into(constraint.ownerSpace, ownerIndex, view));
+    const ownerMatrix = spaceConverter.into(constraint.ownerSpace, ownerIndex, view);
+    const owner = decompose(ownerMatrix);
     const targetSpace = constraint.targetSpace;
     const targetMatrix = targetIndex < 0 ? null : (spaceKind(targetSpace) === 'world' ? worlds[targetIndex] : spaceConverter.into(targetSpace, targetIndex, view));
     if (constraint.type === 'geometry_attribute') {
@@ -993,7 +1004,7 @@ export function createNodeConstraintEvaluator({ hierarchy, rootMatrix, constrain
       return spaceConverter.out(constraint.ownerSpace, ownerIndex, element, view);
     }
     FRAME_CONSTRAINTS[constraint.type](owner, targetMatrix && decompose(targetMatrix), constraint);
-    return spaceConverter.out(constraint.ownerSpace, ownerIndex, compose(owner), view);
+    return spaceConverter.out(constraint.ownerSpace, ownerIndex, LOCATION_ONLY_CONSTRAINTS.has(constraint.type) ? withTranslationOf(ownerMatrix, owner) : compose(owner), view);
   }
 
   function applyConstraint(constraint, locals, context) {
@@ -1003,7 +1014,9 @@ export function createNodeConstraintEvaluator({ hierarchy, rootMatrix, constrain
     const ownerWorld = worlds[ownerIndex];
     const targetIndex = constraint.target === undefined ? -1 : indexById.get(constraint.target);
     const influence = constraint.compiledInfluence ? Math.min(1, Math.max(0, constraint.compiledInfluence.evaluate(context))) : constraint.influence;
-    const spaceView = { worlds: worlds.slice(), localMatrix: index => compose(locals[index]), parentWorld: index => (parentIndices[index] >= 0 ? worlds[parentIndices[index]] : rootWorld) };
+    // Parent matrices come from this snapshot, taken before the target moves to its bone point.
+    const snapshot = worlds.slice();
+    const spaceView = { worlds: snapshot, localMatrix: index => compose(locals[index]), parentWorld: index => (parentIndices[index] >= 0 ? snapshot[parentIndices[index]] : rootWorld) };
     if (targetIndex >= 0) worlds[targetIndex] = atBonePoint(worlds, targetIndex, constraint);
     let result;
     if (constraint.ownerSpace !== undefined) {

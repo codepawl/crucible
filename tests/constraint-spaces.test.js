@@ -270,3 +270,20 @@ test('a custom space is read where its owner constraint sits in the list, and tw
   ];
   assert.doesNotThrow(() => evaluate(rig, mutual), 'two constraints using each other as space run in list order');
 });
+
+test('a location constraint in a stretched custom frame keeps the owner rotation and scale', () => {
+  const turned = Array.from(quat.setAxisAngle(new Float64Array(4), [0, 0, 1], 45 * DEGREES));
+  const rig = [{ id: 'frame', scale: [2, 1, 1] }, { id: 'owner', rotation: turned }];
+  const inFrame = { type: 'custom', node: 'frame' };
+  for (const constraint of [{ type: 'limit_location', node: 'owner', x: [-10, 10], ownerSpace: inFrame }]) {
+    const owner = evaluate(rig, [constraint]).get('owner');
+    closeTo(owner.rotation, turned, 'rotation is unchanged');
+    closeTo(owner.scale, [1, 1, 1], 'scale is unchanged');
+  }
+});
+
+test('a constraint that reads its target point does not move the owner parent frame', () => {
+  const rig = [{ id: 'parent' }, { id: 'owner', parent: 'parent' }];
+  const owner = evaluate(rig, [{ type: 'copy_location', node: 'owner', target: 'parent', ownerSpace: 'local', targetSpace: 'world', headTail: 1, boneLength: 2 }]).get('owner');
+  closeTo(owner.translation, [0, 2, 0], 'the owner sits at the tail of its parent bone');
+});
