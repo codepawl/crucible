@@ -1342,6 +1342,26 @@ async function sendDirectAnthropicRequest({
   });
 }
 
+const OPENAI_PLATFORM_HOST = 'api.openai.com';
+
+/**
+ * OpenAI's own API rejects `max_tokens` on its reasoning models (o-series, GPT-5 and later, such as gpt-6.2-astra)
+ * and wants `max_completion_tokens`. Other OpenAI-compatible gateways (Groq, Ollama, vLLM and the rest) still
+ * expect `max_tokens`, so only the OpenAI host gets the newer field.
+ */
+export function buildOpenAiOutputLimit(baseUrl, maxTokens) {
+  let host = '';
+  try {
+    host = new URL(baseUrl).host;
+  } catch {
+    host = '';
+  }
+  if (host === OPENAI_PLATFORM_HOST) {
+    return { max_completion_tokens: maxTokens };
+  }
+  return { max_tokens: maxTokens };
+}
+
 async function sendOpenAiRequest({
   route,
   messages,
@@ -1378,7 +1398,7 @@ async function sendOpenAiRequest({
   const executeCompletion = async includeVision => {
     const body = {
       model: route.model,
-      max_tokens: maxTokens,
+      ...buildOpenAiOutputLimit(route.baseUrl, maxTokens),
       messages: convertMessagesToOpenAi(messages, {
         systemPrompt: DEFAULT_EXTERNAL_SYSTEM_PROMPT,
         includeVision,

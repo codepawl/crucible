@@ -746,3 +746,54 @@ test('a streamed Claude answer rebuilds thinking blocks with their signature in 
     { type: 'tool_use', id: 'toolu_9', name: 'scene_create', input: { a: 1 } },
   ]);
 });
+
+const OPENAI_CHAT_ANSWER = {
+  id: 'chatcmpl-astra',
+  model: 'gpt-6.2-astra',
+  choices: [{ finish_reason: 'stop', message: { content: 'done' } }],
+  usage: { prompt_tokens: 3, completion_tokens: 2 },
+};
+
+function openAiCompatibleRoute(name, baseUrl, model) {
+  return {
+    name,
+    format: 'openai',
+    auth: 'bearer',
+    managedProxy: false,
+    baseUrl,
+    apiKeyEnv: 'OPENAI_COMPAT_KEY',
+    model,
+    attribution: false,
+    headers: {},
+  };
+}
+
+test('OpenAI platform routes send max_completion_tokens and other OpenAI-compatible gateways keep max_tokens', async () => {
+  const cases = [
+    { route: openAiCompatibleRoute('openai', 'https://api.openai.com/v1', 'gpt-6.2-astra'), field: 'max_completion_tokens', absent: 'max_tokens' },
+    { route: openAiCompatibleRoute('groq', 'https://api.groq.com/openai/v1', 'llama-3.3-70b-versatile'), field: 'max_tokens', absent: 'max_completion_tokens' },
+    { route: openAiCompatibleRoute('ollama', 'http://127.0.0.1:11434/v1', 'qwen2.5-coder:14b'), field: 'max_tokens', absent: 'max_completion_tokens' },
+  ];
+  for (const { route, field, absent } of cases) {
+    const recording = createRecordingFetch(() => new Response(JSON.stringify(OPENAI_CHAT_ANSWER), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    }));
+    const turn = await callRoutedModel({
+      routes: [route],
+      messages: [{ role: 'user', content: 'Build a lantern' }],
+      maxTokens: 8192,
+      effort: 'high',
+      environment: { OPENAI_COMPAT_KEY: 'key' },
+      fetchImplementation: recording.fetchImplementation,
+      runId: 'run-output-limit',
+    });
+    const { url, body } = recording.requests[0];
+    assert.equal(url, `${route.baseUrl}/chat/completions`, route.name);
+    assert.equal(body.model, route.model);
+    assert.equal(body[field], 8192, `${route.name} sends ${field}`);
+    assert.equal(body[absent], undefined, `${route.name} omits ${absent}`);
+    assert.equal(body.reasoning_effort, 'high');
+    assert.deepEqual(turn.payload.content, [{ type: 'text', text: 'done' }]);
+  }
+});

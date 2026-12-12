@@ -66,7 +66,7 @@ npx crucible providers import team-routing.json --set-default
 npx crucible agent "Create a faceted crystal pedestal" --provider openrouter --fallback groq:llama-3.3-70b-versatile --dry-run
 ```
 
-Custom providers store only configuration metadata (endpoint URL, API format, default model, and environment variable name for credentials, never raw API key secrets) in `providers.json` inside the Crucible config directory. Routes with `--attribution` (or `openrouter` by default) include `HTTP-Referer: https://crucible.codepawl.com`, `X-Title: Crucible`, and `X-Crucible-Client` attribution headers. When an OpenAI-compatible model rejects vision images with HTTP `400`, the transport retries once with text tool outputs so text-only models keep working.
+Custom providers store only configuration metadata (endpoint URL, API format, default model, and environment variable name for credentials, never raw API key secrets) in `providers.json` inside the Crucible config directory. Routes with `--attribution` (or `openrouter` by default) include `HTTP-Referer: https://crucible.codepawl.com`, `X-Title: Crucible`, and `X-Crucible-Client` attribution headers. When an OpenAI-compatible model rejects vision images with HTTP `400`, the transport retries once with text tool outputs so text-only models keep working. Requests to OpenAI's own API (`api.openai.com`) cap output with `max_completion_tokens`, which its reasoning models such as `gpt-6.2-astra` require. Every other OpenAI-compatible endpoint still gets `max_tokens`.
 
 - `crucible providers models` surfaces `[free]` tags and per-1M-token USD input/output pricing (`pricingPerMillion` in `--json`) when a gateway returns `/models` `pricing`.
 - `crucible providers test --all` probes every configured provider in parallel, reports `freeModelsCount`, and includes `recommendations.fastestReady` and `recommendations.cheapestFree` sorted by latency.
@@ -76,6 +76,7 @@ Custom providers store only configuration metadata (endpoint URL, API format, de
 
 | Provider / runtime | API key variable | Example command |
 | --- | --- | --- |
+| `openai` | `OPENAI_API_KEY` | `npx crucible agent "Build a lantern" --provider openai --model gpt-6.2-astra --effort high` |
 | `openrouter` | `OPENROUTER_API_KEY` | `npx crucible agent "Build a lantern" --provider openrouter --model anthropic/claude-sonnet-5-5` |
 | `together` | `TOGETHER_API_KEY` | `npx crucible agent "Build a crate" --provider together --model Qwen/Qwen2.5-72B-Instruct-Turbo` |
 | `fireworks` | `FIREWORKS_API_KEY` | `npx crucible agent "Build a pedestal" --provider fireworks` |
