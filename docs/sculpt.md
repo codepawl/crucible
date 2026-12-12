@@ -134,7 +134,7 @@ const edited = applyMeshEdits(mesh, [{
 
 | Field | Values | Default |
 | --- | --- | --- |
-| `filter` | `smooth`, `inflate`, `relax`, `sharpen` | required |
+| `filter` | `smooth`, `inflate`, `relax`, `sharpen`, `enhance` | required |
 | `strength` | 0 to 1 (`inflate`: -1 to 1) | 0.5 |
 | `iterations` | whole number, 1 to 64 | 1 |
 | `useMask` | `true` holds masked vertices back | `true` |
@@ -145,11 +145,35 @@ const edited = applyMeshEdits(mesh, [{
 | `inflate` | Moves each vertex along its normal by `strength` times the mean edge length. Negative strength deflates. |
 | `relax` | Slides vertices along the surface to even out triangles or quads and projects them back, so the shape stays. Borders are held, and edges sharper than 30 degrees keep their line. |
 | `sharpen` | Moves each vertex away from its neighbour mean, then averages the moves. A vertex moves at most 0.1 times the mean edge length per iteration. |
+| `enhance` | Brings out small detail, the inverse of `smooth`: a bump gets taller and a dent deeper while a closed shape keeps its size. The detail is `p - base`, where `base` is the mesh smoothed twice, and each vertex moves to `p + gain * (p - base)` with `gain = strength * n / (n + 1)` for `n` iterations, so the gain stays under `strength` however many iterations run. On a closed mesh the slow, shape-wide outward push is subtracted, so a sphere does not swell. A vertex on an open border slides along the border and a border corner stays. |
 
 - A vertex with mask 1 does not move, and mask 0.5 moves half as far. A vertex outside the edit's `select` does not move.
 - Vertices at the same position (a UV seam) move together.
 - Brush `symmetry` does not mirror a filter. A filter acts on the whole mesh, so a mirror-symmetric mesh stays symmetric.
 - Limits: at most 64 iterations per filter. The filters of one edit may visit at most 5,000,000 vertices in total (vertices times iterations). `relax` takes up to 100,000 vertices. Over a limit the edit is refused with the numbers.
+
+### Colour filter
+
+`sculptFilterMesh` also recolours the `color` corner attribute that the `color` brush and the `vertex_color` edit write, over the whole mesh. The positions stay as they are. A mesh with no corner colours is refused, and the error says to paint first. The colours must have 3 components (red, green, blue); a 4-component `color` is refused with a pointer to repaint it.
+
+```js
+import { sculptFilterMesh } from '@codepawlhq/crucible/addons/mesh';
+
+const warmer = sculptFilterMesh(paintedMesh, { filter: 'colour', op: 'hue', amount: 0.05 }).mesh;
+const flat = sculptFilterMesh(paintedMesh, { filter: 'colour', op: 'smooth', iterations: 4 }).mesh;
+```
+
+| `op` | Extra field | What it does |
+| --- | --- | --- |
+| `fill` | `color`: [red, green, blue], each 0 to 1 | Mixes every colour toward `color`. |
+| `hue` | `amount`: -1 to 1 | Turns the hue by `amount` of a full turn. |
+| `saturation` | `amount`: -1 to 1 | Saturation times `1 + amount`. |
+| `value` | `amount`: -1 to 1 | The largest channel times `1 + amount`. |
+| `brightness` | `amount`: -1 to 1 | Adds `amount` to each channel. |
+| `contrast` | `amount`: -1 to 1 | `(channel - 0.5) * (1 + amount) + 0.5`. |
+| `smooth` | `iterations`: 1 to 64 | Mixes each vertex colour toward the mean of its neighbouring vertices' mean colours. The vertex's own colour is not in that mean, and every corner of a vertex gets the same target. |
+
+`strength` (0 to 1, default 1) is how far each corner moves to the result, results are clamped to 0 to 1, and `useMask` works as for the shape filters: mask 1 keeps the colour, mask 0.5 moves half as far. The colour filter is library only: a `colour` entry inside a `sculpt` edit is refused with a pointer to `sculptFilterMesh`. There is no cloth filter yet.
 
 Library code reaches the filters through `sculptFilterMesh`. Agents reach them through the `sculpt` edit of a `scene_create` recipe, `mesh_edit` or `scene_apply`. A recipe with `{ "filter": "relax", "iterations": 8 }` in its `strokes` builds like any brush stroke.
 
