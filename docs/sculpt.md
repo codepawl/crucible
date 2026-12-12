@@ -61,6 +61,31 @@ On a sphere this gives eight equal bumps in a ring around the pole.
 - Choose Off, or an axis X, Y or Z with a repeat count from 2 to 64 (default 8).
 - Brush presets store it. Dyntopo is skipped while Radial is on.
 
+## Symmetry about a part's own axes
+
+A part that sits off-centre or turned wants its mirror planes and radial axis on its own axes, not the world's. Give the `sculpt` mesh edit (and `sculptMesh`) a `frame` next to `symmetry` or `radial`, and a stroke repeats about that frame. The result equals moving the mesh into the frame, running the world rule, and moving it back, to 1e-6.
+
+```js
+import { applyMeshEdits } from 'crucible/addons/mesh';
+
+// A bump on a part turned 90 degrees about y and centred at x = 2: mirror it across the part's own x plane.
+const frame = { origin: [2, 0, 0], rotation: [0, Math.SQRT1_2, 0, Math.SQRT1_2] };
+const strokes = [{ type: 'inflate', center: [2, 0, -0.5], radius: 0.4, strength: 0.2 }];
+const { mesh: sculpted } = applyMeshEdits(mesh, [{ op: 'sculpt', strokes, symmetry: ['x'], frame }]);
+```
+
+| Field | Meaning |
+| --- | --- |
+| `origin` | Optional point the mirror planes and the radial axis pass through. Defaults to the world origin. |
+| `rotation` | A unit quaternion `[x, y, z, w]` for the frame's orientation. |
+| `axes` | Instead of `rotation`: the frame's x, y and z as three unit vectors at right angles, right-handed. |
+
+- Pass exactly one of `rotation` or `axes`. A quaternion that is not unit length, axes that are not orthonormal or are left-handed, a non-finite `origin` or an unknown field throws an error that says what to pass.
+- `radial.axis` and `radial.center` are read in the frame, so `center` is measured from `origin` along the frame's axes.
+- With no `frame` the output is byte-identical to before. A `frame` with neither `symmetry` nor `radial` changes nothing.
+- A `frame` cannot sit in the same edit as a filter or detail entry. The optional Rust or WASM accelerator is skipped.
+- The `mesh_edit` tool schema does not list `frame` yet, so agents reach it through the library and recipes. Studio has no control for it.
+
 ## Clay thumb, boundary and color brushes
 
 Three more strokes for the `sculpt` mesh edit (and `sculptMesh`). A clay thumb drags material across a bump and presses it flat. A boundary stroke curls or stretches the open rim of a sheet. A color stroke paints. Each takes `center`, `radius`, `strength` and an optional `falloff`, and obeys the mask, `select`, `symmetry` and `radial`.

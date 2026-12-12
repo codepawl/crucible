@@ -6,6 +6,7 @@ import { selectFaces } from './mesh-select.js';
 import { MAX_SCULPT_STROKES, MAX_SCULPT_VISITS } from './mesh-operations.js';
 import { isSculptFilterEntry, requireSculptFilters } from './sculpt-filter-hooks.js';
 import { normalizeRadial, expandRadialStrokes } from './sculpt-radial.js';
+import { normalizeFrame, expandInFrame } from './sculpt-frame.js';
 import { isSurfaceBrushStroke, requireSurfaceBrushes } from './sculpt-brush-hooks.js';
 
 // The sculpt mesh edit: brush strokes on the vertices of the selected faces. The stroke maths is shared with
@@ -126,9 +127,11 @@ export function checkSculptBudget(mesh, strokeCount) {
 }
 
 /** Apply strokes to the vertices of the faces `select` picks (every face without a rule). */
-export function sculptMesh(mesh, { select, strokes, symmetry, radial }) {
+export function sculptMesh(mesh, { select, strokes, symmetry, radial, frame }) {
   if (!Array.isArray(strokes)) throw new TypeError('A sculpt edit needs strokes: an array such as [{ "type": "inflate", "center": [0, 0, 0], "radius": 1, "strength": 0.1 }].');
+  const frameSetting = normalizeFrame(frame);
   const detailEntry = strokes.find(entry => entry?.filter === 'detail');
+  if (frameSetting && (detailEntry || strokes.some(isSculptFilterEntry))) throw new TypeError('Sculpt frame places the mirror planes and radial axis of brush strokes and cannot be combined with a filter or detail entry. Put the filter in its own sculpt edit.');
   if (detailEntry) return requireSculptFilters(detailEntry).detail(mesh, { select, strokes, symmetry, radial }, sculptMesh);
   const hasFilters = strokes.some(isSculptFilterEntry);
   const hasSurfaceBrushes = strokes.some(isSurfaceBrushStroke);
@@ -137,7 +140,7 @@ export function sculptMesh(mesh, { select, strokes, symmetry, radial }) {
   const symmetryAxes = normalizeSymmetry(symmetry);
   const radialSetting = normalizeRadial(radial);
   if (radialSetting && hasFilters) throw new TypeError('Sculpt radial repeats brush strokes and cannot be combined with a filter entry. Put the filter in its own sculpt edit.');
-  if (sculptAccelerator && !hasFilters && !hasSurfaceBrushes && !radialSetting) {
+  if (sculptAccelerator && !hasFilters && !hasSurfaceBrushes && !radialSetting && !frameSetting) {
     const selectionMask = select ? selectedVertices(mesh, select) : null;
     const accelerated = sculptAccelerator(mesh, prepared, {
       selectionMask,
@@ -151,7 +154,9 @@ export function sculptMesh(mesh, { select, strokes, symmetry, radial }) {
     }
   }
 
-  const expanded = radialSetting ? expandRadialStrokes(mesh, prepared, symmetryAxes, radialSetting) : hasFilters ? requireSculptFilters(strokes.find(isSculptFilterEntry)).expand(mesh, strokes, symmetryAxes) : expandSymmetryStrokes(prepared, symmetryAxes);
+  const expandLocal = strokesToExpand => (radialSetting ? expandRadialStrokes(mesh, strokesToExpand, symmetryAxes, radialSetting) : expandSymmetryStrokes(strokesToExpand, symmetryAxes));
+  const framed = frameSetting && (radialSetting || symmetryAxes.length > 0);
+  const expanded = framed ? expandInFrame(prepared, frameSetting, expandLocal) : radialSetting ? expandRadialStrokes(mesh, prepared, symmetryAxes, radialSetting) : hasFilters ? requireSculptFilters(strokes.find(isSculptFilterEntry)).expand(mesh, strokes, symmetryAxes) : expandSymmetryStrokes(prepared, symmetryAxes);
   const existingMask = mesh.attributes.point.mask?.size === 1 ? mesh.attributes.point.mask.data : null;
   const needsMaskOutput = Boolean(existingMask) || expanded.some(stroke => stroke.type === 'mask' || stroke.type === 'smooth_mask' || stroke.type === 'invert_mask');
   const needsNeighbours = expanded.some(stroke => stroke.type === 'smooth' || stroke.type === 'smooth_mask' || stroke.type === 'slideRelax');
