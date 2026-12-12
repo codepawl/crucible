@@ -806,6 +806,30 @@ const balloon = createCloth(spherePositions, sphereTriangles, { preset: 'rubber'
 
 Two limits of `pressure`: an open sheet is not refused, it is simply pushed along its normals like a sail in a steady wind. And a soft closed mesh under a strong negative pressure crumples instead of shrinking evenly (the sphere above at `stiffness: 0.2` and -100 does), so keep `stiffness` near 0.5 or above when you squeeze.
 
+## Spring mesh soft body
+
+A mesh can also be a net of springs: every edge pulls its two ends toward their rest distance, so the body stretches under load, springs back, and can keep a stretch for good. This is a library function, not a recipe field: `createCloth`'s `softBody` (shape matching and pressure, above) is unchanged, and the MCP `cloth` section does not take any of these options, so `scene_capabilities` does not list them.
+
+```js
+import { loadSpringSoftBody } from '@codepawlhq/crucible/addons/cloth';
+
+const { createSpringSoftBody } = await loadSpringSoftBody();
+// A 4 link chain hanging from vertex 0, one degenerate triangle per link (a triangle (a, b, b) is only the edge a-b).
+const chain = createSpringSoftBody(positions, [0, 1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4], { stiffness: 500, damping: 20, pinned: [0] });
+for (let frame = 0; frame < 600; frame++) chain.step(1 / 60);
+// chain.positions[13] is the last vertex's y: -2.1962 m, the 2 m rest length plus 9.81 * 10 / 500 (ten masses of 1 kg load the links).
+```
+
+`createSpringSoftBody(positions, triangles, options)` copies its inputs and returns `{ positions, step(deltaSeconds, { colliders, goalTargets }), pin(vertex, position), unpin(vertex), restLengths(), energy(), vertexCount, springCount, bendSpringCount }`. `positions` is a `Float32Array` that every `step` updates.
+
+- Springs: one per mesh edge (`stiffness` in N/m, default 1000, `damping` in N s/m, default 10). `bendStiffness` above 0 adds a spring between the two vertices opposite every edge that two triangles share, which resists folding.
+- Mass: `mass` kilograms per vertex (default 1) or `masses`, one per vertex. `pinned` lists vertices that never move; `pin(vertex, position)` and `unpin(vertex)` do it while it runs.
+- Goal: `goal` (0 to 1, default 0) pulls every vertex toward its target with `goalStiffness` N/m (default 2000) times `goal` times the vertex's entry in `goalWeights` (one 0 to 1 per vertex, such as a vertex group read into an array), damped by `goalDamping`. The target is the rest position, or the `goalTargets` array (3 numbers per vertex) you pass to `step`, so an animated skin can drag the body. `goal: 1` with a high `goalStiffness` holds the shape; `goal: 0` is free fall (`g * t * t / 2`).
+- Plasticity: `plasticity` (0 to 1, default 0) lets a spring keep part of its stretch. A spring longer or shorter than its rest length by more than `yield` (a fraction of the rest length, default 0.1) moves its rest length by `plasticity` times the excess each step, never under 0.05 of the first length. With 0 it springs back to the exact rest length; with 1 it keeps the stretch down to the yield band. A 1 m spring held at 1.5 m and let go springs back to 1.000 m at plasticity 0 and stays near 1.4 m at plasticity 1 (`tests/soft-body-springs.test.js`).
+- Collisions: `colliders` take the kinds `createCloth` takes (`ball`, `capsule`, `box`, `mesh`), with `friction` (default 0.3) and `thickness` (default 0.01 m), by the same code. Pass `colliders` to `step` to move them.
+- Stability: extended position based dynamics with 4 substeps and 4 iterations a step, so a stiff body does not blow up at 1 / 60 s; energy does not grow with no input (`energy()` returns the kinetic, gravity, spring and goal energy). It has no random numbers, so the same input gives the same bytes.
+- Bounds: at most 5000 vertices, 60000 springs and 100000 steps, a step of 0 to 1 s, `goal` and `goalWeights` 0 to 1; anything else throws an error that says the limit and what to pass. 2000 vertices for 120 steps take about 1.3 s on a laptop.
+
 ## Deforming a drawn part in place
 
 `updatePartVertices(renderer, part, positions, normals)` writes new vertex positions, and normals when given, into the buffers a rigid part already uses, with `bufferSubData`. It needs no `replaceParts`, no new geometry object and no new draw batch. It comes from `@codepawlhq/crucible/addons/update-part-vertices`, takes the renderer as its first argument and imports nothing from the renderer, so a scene that never deforms a mesh does not carry it.
