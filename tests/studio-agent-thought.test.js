@@ -87,8 +87,8 @@ function makePresence({ viewportWidth = 800, viewportHeight = 600, positions = {
   };
   const presence = createAgentPresence(document, { controller, requestDraw() {}, isReducedMotion: () => reducedMotion });
   const pointer = presence.element;
-  const [icon, label] = pointer.children;
-  const [head, thoughtElement] = label.children;
+  const [icon, label, thoughtElement] = pointer.children;
+  const [head] = label.children;
   const [markSlot, nameTag] = head.children;
   return { presence, controller, pointer, icon, label, markSlot, nameTag, thoughtElement, line: thoughtElement.children[0], mark: thoughtElement.children[1] };
 }
@@ -132,7 +132,7 @@ test('model text only ever becomes text content, never markup', () => {
   assert.equal(thoughtBody.setThought({ text: hostile, state: 'thinking' }), true);
   assert.equal(line.textContent, hostile, 'the characters are kept, shown as plain text');
   assert.equal(line.children.length, 0);
-  assert.equal(thoughtBody.element.children.length, 2, 'the thought body gains no element from the text');
+  assert.equal(thoughtBody.element.children.length, 4, 'the cloud gains no element from the text: the line, the dots and the two puffs');
 });
 
 test('the thought body shows a thinking mark with no text, then the line, and fades after four seconds without new text', () => withFakeClock(() => {
@@ -231,28 +231,134 @@ test('the label size is fixed per mode and the name-only size follows the name',
   assert.ok(plain.height < LABEL_SIZES.partial.height);
   assert.ok(labelSizeFor({ mode: null, nameLength: 40, hasMark: true }).width <= 280, 'a long name is cut');
   assert.ok(LABEL_SIZES.verbose.height - LABEL_SIZES.partial.height === 2 * 17, 'verbose adds two lines of 17 px');
+  assert.equal(LABEL_SIZES.partial.height, 25 + 14 + 17 + 12, 'the name label, the gap for the puffs and one line of cloud');
 });
 
-test('the cursor is the pointer and one label: the mascot and the name in a row, the thought below, nothing else', () => withFakeClock(() => {
+test('the cloud shows only with a thought or a thinking state, and its puffs and lobes come from the same fill with no border or shadow', () => withFakeClock(() => {
+  const { presence, thoughtElement, line, mark } = makePresence();
+  presence.show({ name: 'Claude', nodeIds: ['hero'] });
+  assert.equal(thoughtElement.hidden, true, 'nothing to say, no cloud');
+  presence.setThought({ text: '', state: 'thinking' });
+  advance(20);
+  assert.equal(thoughtElement.hidden, false, 'thinking with no words shows the cloud of three dots');
+  assert.equal(mark.hidden, false);
+  assert.equal(mark.children.length, 3);
+  assert.equal(thoughtElement.dataset.empty, 'true');
+  presence.setThought({ text: 'Checking the lights', state: 'working' });
+  advance(200);
+  assert.equal(line.textContent, 'Checking the lights');
+  assert.equal(mark.hidden, true);
+  presence.setThought({ text: '', state: 'idle' });
+  advance(200);
+  assert.equal(presence.thoughtVisible, false, 'idle takes the cloud away');
+  presence.setThought({ text: '', state: 'done' });
+  advance(200);
+  assert.equal(thoughtElement.hidden, true, 'done with no words shows no cloud');
+  const css = registeredStudioStyles();
+  const start = css.indexOf('.crucible-studio-agent-thought {');
+  const rule = css.slice(start, css.indexOf('}', start));
+  assert.match(rule, /background: var\(--studio-panel\)/);
+  assert.match(rule, /color: var\(--studio-text\)/);
+  assert.doesNotMatch(rule, /box-shadow|border:|filter|#[0-9a-f]{3}/i, 'no border, no shadow, no literal colour');
+  assert.match(css, /\.crucible-studio-agent-puff-small \{ inline-size: 4px; block-size: 4px; \}/);
+  assert.match(css, /\.crucible-studio-agent-puff-large \{ inline-size: 6px; block-size: 6px; \}/);
+  presence.dispose();
+}));
+
+test('the puffs flip with the placement: they follow the side of the tip and sit toward the name label', () => {
+  const css = registeredStudioStyles();
+  for (const [side, edge] of [['right', 'start'], ['left', 'end']]) {
+    assert.match(css, new RegExp(`data-label-side="${side}"\\] \\.crucible-studio-agent-puff-small \\{ inset-inline-${edge}: 6px;`));
+  }
+  assert.match(css, /data-label-vertical="below"\] \.crucible-studio-agent-puff-small \{ inset-block-start: -12px;/);
+  assert.match(css, /data-label-vertical="above"\] \.crucible-studio-agent-puff-small \{ inset-block-end: -12px;/);
+  const { presence, pointer, controller } = makePresence({ viewportWidth: 800, viewportHeight: 600, positions: { hero: [740, 560, 10, 10] } });
+  presence.show({ name: 'Claude', nodeIds: ['hero'] });
+  presence.setThought({ text: 'Moving the hero', state: 'working' });
+  assert.equal(pointer.dataset.labelSide, 'left', 'the group flips as one');
+  assert.equal(pointer.dataset.labelVertical, 'above');
+  assert.ok(controller.viewportWidth > 0);
+  presence.dispose();
+});
+
+test('motion: reduced motion adds no looping class, state classes follow the mascot state, and the cloud drifts only while thinking', () => withFakeClock(() => {
+  const { presence, markSlot, thoughtElement } = makePresence();
+  presence.show({ name: 'Claude', nodeIds: ['hero'] });
+  assert.equal(markSlot.className, 'crucible-studio-agent-mark is-idle');
+  for (const state of ['thinking', 'working', 'done']) {
+    presence.setThought({ text: 'Hmm', state });
+    advance(200);
+    assert.equal(markSlot.className, `crucible-studio-agent-mark is-${state}`);
+  }
+  presence.setThought({ text: 'Hmm', state: 'thinking' });
+  advance(200);
+  assert.match(thoughtElement.className, /is-drifting/);
+  presence.setThought({ text: 'Hmm', state: 'working' });
+  advance(200);
+  assert.doesNotMatch(thoughtElement.className, /is-drifting/);
+  presence.dispose();
+  const reduced = makePresence({ reducedMotion: true });
+  reduced.presence.show({ name: 'Claude', nodeIds: ['hero'] });
+  reduced.presence.setThought({ text: 'Hmm', state: 'thinking' });
+  advance(200);
+  assert.equal(reduced.markSlot.className, 'crucible-studio-agent-mark', 'no state class, so no loop');
+  assert.doesNotMatch(reduced.thoughtElement.className, /is-drifting/);
+  const css = registeredStudioStyles();
+  const reducedBlock = css.slice(css.indexOf('@media (prefers-reduced-motion: reduce) {\n  .crucible-studio-agent-label'));
+  assert.doesNotMatch(reducedBlock.slice(0, reducedBlock.indexOf('\n}\n')), /infinite/, 'nothing loops under reduced motion');
+  reduced.presence.dispose();
+}));
+
+test('hovering the label or the cloud hops the mascot once and never takes pointer events from the viewport', () => withFakeClock(() => {
+  const { presence, pointer, label, thoughtElement, markSlot } = makePresence();
+  const listeners = [];
+  pointer.parentElement = { addEventListener: (type, handler, options) => listeners.push({ type, handler, options }), removeEventListener() {} };
+  label.getBoundingClientRect = () => ({ left: 10, top: 10, right: 60, bottom: 35 });
+  thoughtElement.getBoundingClientRect = () => ({ left: 10, top: 50, right: 100, bottom: 80 });
+  presence.show({ name: 'Claude', nodeIds: ['hero'] });
+  presence.setThought({ text: 'Moving the hero', state: 'working' });
+  assert.equal(listeners.length, 1);
+  assert.equal(listeners[0].type, 'pointermove');
+  assert.equal(listeners[0].options.passive, true, 'a passive listener on the viewport, so a drag is never held up');
+  const swallowed = [];
+  const event = (clientX, clientY) => ({ clientX, clientY, preventDefault: () => swallowed.push('preventDefault'), stopPropagation: () => swallowed.push('stopPropagation') });
+  const hops = () => markSlot.glides.length;
+  const before = hops();
+  listeners[0].handler(event(500, 500));
+  assert.equal(hops(), before, 'away from the cursor nothing hops');
+  listeners[0].handler(event(20, 20));
+  listeners[0].handler(event(25, 22));
+  assert.equal(hops(), before + 1, 'one hop for one visit');
+  listeners[0].handler(event(500, 500));
+  listeners[0].handler(event(20, 60));
+  assert.equal(hops(), before + 2, 'the cloud hops it too');
+  assert.deepEqual(swallowed, [], 'the handler never stops or cancels the event');
+  const css = registeredStudioStyles();
+  assert.match(css, /\.crucible-studio-agent-label \{[^}]*pointer-events: none/);
+  assert.match(css, /\.crucible-studio-agent-thought \{[^}]*pointer-events: none/);
+  presence.dispose();
+}));
+
+test('the cursor is the pointer, a name label and a thought cloud: the mascot and the name in a row, the cloud beside it, nothing else', () => withFakeClock(() => {
   const { presence, pointer, icon, label, markSlot, nameTag, thoughtElement, line } = makePresence();
-  assert.deepEqual(pointer.children, [icon, label], 'the pointer arrow and a single label');
+  assert.deepEqual(pointer.children, [icon, label, thoughtElement], 'the pointer arrow, the name label and the cloud');
   assert.deepEqual(label.children[0].children, [markSlot, nameTag]);
-  assert.equal(label.children[1], thoughtElement);
+  assert.equal(label.children.length, 1, 'the name label holds no thought text');
   presence.show({ name: 'Claude', nodeIds: ['hero'] });
   assert.equal(nameTag.textContent, 'Claude');
   assert.equal(markSlot.hidden, false, 'no kind, so the default mascot');
   assert.equal(markSlot.children[0].tagName, 'svg');
-  assert.equal(thoughtElement.hidden, true, 'no thought, so the label is just the name');
+  assert.equal(thoughtElement.hidden, true, 'no thought, so there is no cloud, only the name');
   presence.setAgentKind('crucible');
   assert.equal(markSlot.hidden, false);
   assert.equal(markSlot.children.length, 1);
   assert.equal(pointer.children[0], icon, 'the mascot never replaces the pointer');
   presence.setThought({ text: 'Moving the hero', state: 'working' });
   assert.equal(line.textContent, 'Moving the hero');
-  assert.equal(label.dataset.thought, 'partial');
+  assert.equal(thoughtElement.hidden, false);
+  assert.equal(thoughtElement.dataset.mode, 'partial');
   presence.setThoughtMode('off');
-  assert.equal(thoughtElement.hidden, true);
-  assert.equal(label.dataset.thought, undefined, 'the label shrinks back to the mascot and the name');
+  assert.equal(thoughtElement.hidden, true, 'off mode shows no cloud');
   assert.equal(nameTag.textContent, 'Claude');
   presence.dispose();
 }));
@@ -425,7 +531,7 @@ test('the cursor idle after a loop of thoughts leaves no timers and the styles r
   mock.timers.runAll();
   assert.equal(presence.element.hidden, true, 'nothing wakes it again');
   const css = registeredStudioStyles();
-  const pulseStart = css.indexOf('animation: crucible-studio-agent-thinking-pulse');
+  const pulseStart = css.indexOf('animation: crucible-studio-agent-thinking-breathe');
   const gateStart = css.indexOf('@media (prefers-reduced-motion: no-preference)', css.indexOf('crucible-studio-agent-thought {'));
   assert.ok(gateStart >= 0 && pulseStart > gateStart, 'the thinking pulse runs only where motion is allowed');
   assert.match(css.slice(pulseStart - 220, pulseStart), /not\(\[data-motion="reduced"\]\)[^{]*\[data-shown="true"\]/, 'and only while a thought is shown');

@@ -4,7 +4,7 @@
 // A thought from the host (setThought) grows the label that hangs from the pointer, "[mascot] Name", to hold it, and the
 // mascot in that label follows the agent kind (setAgentKind). While a thought shows, the cursor rests where the agent works.
 import { assertAgentKind, hasOwnAgentMascot, resolveAgentMascot } from './studio-agent-mascot.js';
-import { chooseLabelPlacement, createThoughtBody, DEFAULT_THOUGHT_BUBBLE_MODE, labelSizeFor, THOUGHT_BUBBLE_MODES } from './studio-agent-thought.js';
+import { chooseLabelPlacement, CLOUD_GAP_PIXELS, CLOUD_LINE_PIXELS, CLOUD_PADDING_PIXELS, createThoughtBody, DEFAULT_THOUGHT_BUBBLE_MODE, labelSizeFor, THOUGHT_BUBBLE_MODES } from './studio-agent-thought.js';
 
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
 const MAXIMUM_NAME_LENGTH = 40;
@@ -28,7 +28,10 @@ const MAXIMUM_PERCH_NODES = 24;
 const PERCH_CACHE_MILLISECONDS = 100;
 // The cursor flies to a named object at most once in this time; a later target replaces the one that waits.
 export const FLIGHT_INTERVAL_MILLISECONDS = 600;
-const EMPTY_THOUGHT_EXTRA_PIXELS = 17;
+// A cloud of three dots under the name: the gap that holds the puffs and one line of cloud.
+const EMPTY_THOUGHT_EXTRA_PIXELS = CLOUD_GAP_PIXELS + CLOUD_LINE_PIXELS + CLOUD_PADDING_PIXELS;
+const HOP_KEYFRAMES = [{ transform: 'translateY(0)' }, { transform: 'translateY(-4px)', offset: 0.4 }, { transform: 'translateY(0)' }];
+const SQUASH_KEYFRAMES = [{ transform: 'scale(1.08, 0.88)' }, { transform: 'scale(0.97, 1.04)', offset: 0.6 }, { transform: 'scale(1)' }];
 // Custom properties of studio-styles.js: how long and with what curve the pointer glides to a new object.
 export const TRAVEL_TOKEN = '--studio-motion-travel';
 export const EASE_TOKEN = '--studio-ease-out';
@@ -183,11 +186,11 @@ export function createAgentPresence(documentReference, { controller, requestDraw
     },
     onChange: () => placeAttachments(),
   });
-  // One surface hangs from the pointer: the mascot and the name, and the thought below them while there is one.
+  // Two calm parts hang from the pointer: the name label with the mascot, and the thought cloud beside it while there is one.
   const label = documentReference.createElement('div');
   label.className = 'crucible-studio-agent-label';
-  label.append(head, thoughtBody.element);
-  pointer.append(createPointerIcon(documentReference), label);
+  label.append(head);
+  pointer.append(createPointerIcon(documentReference), label, thoughtBody.element);
 
   let thoughtMode = DEFAULT_THOUGHT_BUBBLE_MODE;
   let agentKind = null;
@@ -246,6 +249,8 @@ export function createAgentPresence(documentReference, { controller, requestDraw
     }
     markSlot.replaceChildren(picture);
     markSlot.hidden = false;
+    // The state class drives the mascot's loop; with reduced motion no class is added, so nothing loops.
+    markSlot.className = prefersReducedMotion() ? 'crucible-studio-agent-mark' : `crucible-studio-agent-mark is-${mascotState}`;
     placeAttachments();
   }
 
@@ -263,11 +268,48 @@ export function createAgentPresence(documentReference, { controller, requestDraw
     const placement = chooseLabelPlacement([placedX, placedY], controller.viewportWidth, controller.viewportHeight, { ...size, avoid: avoidBounds(outline) });
     setDataset(pointer, 'labelSide', placement.horizontal);
     setDataset(pointer, 'labelVertical', placement.vertical);
-    setDataset(label, 'thought', showsText ? thoughtBody.element.dataset.mode : null);
     if (labelRoom !== placement.maximumWidth) {
       labelRoom = placement.maximumWidth;
       pointer.style.setProperty('--studio-agent-label-room', `${labelRoom}px`);
     }
+  }
+
+  // One small one-shot on the mascot: the hop on hover, the squash on arrival. Never under reduced motion.
+  function playMascotOnce(keyframes, duration) {
+    if (markSlot.hidden || prefersReducedMotion() || typeof markSlot.animate !== 'function') {
+      return;
+    }
+    markSlot.animate(keyframes, { duration, easing: DEFAULT_EASING });
+  }
+
+  function isPointerOver(element, event) {
+    const box = element.getBoundingClientRect?.();
+    return Boolean(box) && event.clientX >= box.left && event.clientX <= box.right && event.clientY >= box.top && event.clientY <= box.bottom;
+  }
+
+  // The cursor never takes pointer events (viewport drags pass through it), so hover is read from the viewport's own pointer
+  // moves with a passive listener that only compares rectangles.
+  let hoverHost = null;
+  let hovering = false;
+  function onHostPointerMove(event) {
+    if (pointer.hidden) {
+      return;
+    }
+    const over = isPointerOver(label, event) || (!thoughtBody.element.hidden && isPointerOver(thoughtBody.element, event));
+    if (over && !hovering) {
+      playMascotOnce(HOP_KEYFRAMES, 320);
+    }
+    hovering = over;
+  }
+
+  function watchHover() {
+    const host = pointer.parentElement;
+    if (!host || host === hoverHost || typeof host.addEventListener !== 'function') {
+      return;
+    }
+    hoverHost?.removeEventListener?.('pointermove', onHostPointerMove);
+    host.addEventListener('pointermove', onHostPointerMove, { passive: true });
+    hoverHost = host;
   }
 
   function setDataset(element, key, value) {
@@ -338,7 +380,10 @@ export function createAgentPresence(documentReference, { controller, requestDraw
       [{ transform: `translate(${offsetX.toFixed(1)}px, ${offsetY.toFixed(1)}px)` }, { transform: 'translate(0px, 0px)' }],
       { duration, easing },
     );
-    glide.onfinish = endTravel;
+    glide.onfinish = () => {
+      endTravel();
+      playMascotOnce(SQUASH_KEYFRAMES, 120);
+    };
     glide.oncancel = endTravel;
     pointer.dataset.travelling = 'true';
     // The timer outlives the glide by a frame or two, so the animation events normally end a travel first.
@@ -348,6 +393,7 @@ export function createAgentPresence(documentReference, { controller, requestDraw
   // The pointer is glued to its object by the compositor-run translate property from two pixel values, with no
   // transition: the camera moves it every frame and it never trails.
   function place() {
+    watchHover();
     const nodeId = activeNodeId();
     const outline = nodeId ? controller.nodeOutline(nodeId) : null;
     if (!outline) {
@@ -677,6 +723,8 @@ export function createAgentPresence(documentReference, { controller, requestDraw
       clearTimeout(timer);
       clearFlight();
       thoughtBody.dispose();
+      hoverHost?.removeEventListener?.('pointermove', onHostPointerMove);
+      hoverHost = null;
       endTravel();
     },
   };
