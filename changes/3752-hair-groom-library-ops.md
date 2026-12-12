@@ -1,0 +1,1 @@
+- `loadHairGroomOps()` gives `resampleStrands` (changes a strand's point count), `coilStrands` (a circle of a given `radius` and `turns`, with `onShort` to clamp, skip or refuse a short strand), `braidStrands` and `shrinkwrapStrands` to reshape hair strands and keep them off a mesh (#3752)

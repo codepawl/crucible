@@ -1,1 +1,1 @@
-`entry:mesh` grows by the 30 byte `loadHairGroomOps` loader; the ops themselves load on demand and join only `entry:mesh+lazy`. `entry:agent-scene+lazy` grows by 2 bytes because the shared hair helpers (`unit`, `vectorLength`) now live in `hair-groom-shape.js`. `scene:agent-scene` is unchanged.
+- scene:agent-scene+lazy: the four hair shape strokes live in their own module (`src/hair-groom-shape.js`) that loads with the hair code, so the core `scene:agent-scene` row stays level
