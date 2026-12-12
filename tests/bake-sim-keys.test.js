@@ -93,7 +93,8 @@ test('the reported error equals a brute-force replay of the kept frames', () => 
     const replay = frames[before].map((value, axis) => value + (frames[after][axis] - value) * along);
     brute = Math.max(brute, distanceBetween(replay, frames[frame]));
   }
-  assert.ok(Math.abs(result.maxError - brute) < 1e-12);
+  // The float64 frames differ from the float32 output by rounding, so the exact check is in the stored-precision tests below.
+  assert.ok(Math.abs(result.maxError - brute) < 1e-5);
   assert.ok(result.maxError <= 0.05);
 });
 
@@ -156,7 +157,7 @@ test('points refuse too many frames, points and samples', () => {
 
 test('points name the tolerance to raise when more keys than a mesh stores are needed', () => {
   const frames = Array.from({ length: 300 }, (_, frame) => [Math.sin(frame * 2.1) * 5, 0, 0]);
-  assert.throws(() => bakePointsToKeys(frames), /needs \d+ morph targets at tolerance 0.*Raise tolerance/);
+  assert.throws(() => bakePointsToKeys(frames), /needs more than 256 morph targets at tolerance 0.*Raise tolerance to [\d.e+-]+ or more/);
   const reduced = bakePointsToKeys(frames, { tolerance: 8 });
   assert.ok(reduced.morphTargets.length <= 256);
 });
@@ -281,4 +282,92 @@ test('a cloth sized bake finishes well inside its bound', () => {
   const milliseconds = performance.now() - start;
   assert.ok(result.keyFrames.length >= 2);
   assert.ok(milliseconds < 4000, `took ${milliseconds} ms`);
+});
+
+function replayEveryFrame(result, frames, framesPerSecond) {
+  let worst = 0;
+  frames.forEach((frame, index) => {
+    worst = Math.max(worst, distanceBetween(replayPoints(result, index / framesPerSecond), frame));
+  });
+  return worst;
+}
+
+const parabola = Array.from({ length: 120 }, (_, frame) => [frame * frame * 0.00137, 0.5, 0]);
+const sine = Array.from({ length: 160 }, (_, frame) => [Math.sin(frame * 0.17) * 2.3, Math.cos(frame * 0.11), 0.3]);
+const farFromOrigin = Array.from({ length: 160 }, (_, frame) => [1000 + Math.sin(frame * 0.2) * 3, 1000.37, 999.61 + frame * 0.013]);
+
+for (const [name, frames] of [['a parabola', parabola], ['a sine', sine], ['coordinates near 1000', farFromOrigin]]) {
+  test(`the reported error is the replay of the stored float32 data for ${name} and stays within tolerance`, () => {
+    for (const tolerance of [0.01, 0.05, 0.3]) {
+      const result = bakePointsToKeys(frames, { tolerance });
+      assert.ok(result.keyFrames.length < frames.length, `tolerance ${tolerance} should drop frames`);
+      const replayed = replayEveryFrame(result, frames, 30);
+      assert.ok(Math.abs(replayed - result.maxError) < 1e-12, `tolerance ${tolerance}: replay ${replayed}, reported ${result.maxError}`);
+      assert.ok(result.maxError <= tolerance, `tolerance ${tolerance}: reported ${result.maxError}`);
+      assert.ok(replayed <= tolerance, `tolerance ${tolerance}: replay ${replayed}`);
+    }
+  });
+}
+
+test('a tolerance below what float32 holds keeps every frame needed and reports the true residual', () => {
+  const result = bakePointsToKeys(parabola, { tolerance: 0 });
+  assert.equal(result.keyFrames.length, parabola.length);
+  assert.ok(result.maxError > 0 && result.maxError < 1e-5, `reported ${result.maxError}`);
+  assert.ok(Math.abs(replayEveryFrame(result, parabola, 30) - result.maxError) < 1e-12);
+  const far = bakePointsToKeys(farFromOrigin, { tolerance: 1e-9 });
+  assert.equal(far.keyFrames.length, farFromOrigin.length);
+  assert.ok(far.maxError > 1e-9 && far.maxError < 1e-3);
+  assert.ok(Math.abs(replayEveryFrame(far, farFromOrigin, 30) - far.maxError) < 1e-12);
+});
+
+test('the tolerance an error names keeps a bake inside the 256 targets', () => {
+  const frames = Array.from({ length: 600 }, (_, frame) => [Math.sin(frame * 2.1) * 5 + Math.sin(frame * 0.37), Math.cos(frame * 1.3), 0]);
+  let advice = null;
+  try {
+    bakePointsToKeys(frames, { tolerance: 0.001 });
+  } catch (error) {
+    advice = Number(/Raise tolerance to ([\d.e+-]+) or more/.exec(error.message)?.[1]);
+  }
+  assert.ok(advice > 0.001, `advice ${advice}`);
+  const result = bakePointsToKeys(frames, { tolerance: advice });
+  assert.ok(result.morphTargets.length <= 256);
+  assert.ok(result.maxError <= advice);
+});
+
+test('instances refuse a matrix or a placement without translation, rotation or scale', () => {
+  const identityMatrix = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+  assert.throws(() => bakeInstancesToKeys([[identityMatrix], [identityMatrix]]), /frames\[0\]\[0\] must be \{ translation, rotation, scale \}.*pass \{ translation/);
+  assert.throws(() => bakeInstancesToKeys([[Array.from(identityMatrix)], [Array.from(identityMatrix)]]), /must be \{ translation, rotation, scale \}/);
+  assert.throws(() => bakeInstancesToKeys([[{ matrix: identityMatrix }], [{ matrix: identityMatrix }]]), /must be \{ translation, rotation, scale \}/);
+  assert.throws(() => bakeInstancesToKeys([[{}], [{}]]), /must be \{ translation, rotation, scale \}/);
+  assert.throws(() => bakeInstancesToKeys([[{ translation: [0, 0, 0] }], [null]]), /frames\[1\]\[0\] must be/);
+  assert.equal(bakeInstancesToKeys([[{ scale: [1, 1, 1] }], [{ scale: [2, 1, 1] }]]).tracks.length, 3);
+});
+
+test('jittery input at the documented bounds refuses in a bounded time', () => {
+  const frames = Array.from({ length: BAKE_KEY_LIMITS.frames }, (_, frame) => {
+    const positions = new Float32Array(1500);
+    positions.fill((frame % 2) * 0.01);
+    return positions;
+  });
+  const start = performance.now();
+  assert.throws(() => bakePointsToKeys(frames), /needs more than 256 morph targets/);
+  const milliseconds = performance.now() - start;
+  // About 100 ms locally; the bound is far above that for a slow, instrumented CI machine.
+  assert.ok(milliseconds < 6000, `took ${milliseconds} ms`);
+});
+
+test('a bake of 1,000,000 instance samples finishes in a bounded time', () => {
+  const frames = Array.from({ length: BAKE_KEY_LIMITS.frames }, (_, frame) => Array.from({ length: 500 }, (_, index) => ({
+    translation: [Math.sin(frame * 0.05 + index), frame * 0.001, index],
+    rotation: quarterTurns([frame * 0.5 + index])[0],
+    scale: [1 + 0.1 * Math.sin(frame * 0.03), 1, 1],
+  })));
+  const start = performance.now();
+  const result = bakeInstancesToKeys(frames, { tolerance: 0.001, angleTolerance: 0.001 });
+  const milliseconds = performance.now() - start;
+  assert.equal(result.instanceCount, 500);
+  assert.ok(result.maxPositionError <= 0.001);
+  // About 0.7 s locally; 40 times that for CI with coverage.
+  assert.ok(milliseconds < 30_000, `took ${milliseconds} ms`);
 });

@@ -12,6 +12,8 @@ export const BAKE_KEY_LIMITS = Object.freeze({
 const DEFAULT_FRAMES_PER_SECOND = 30;
 // Keeps a tolerance of 0 meaning "exactly linear" when the replay differs from the input by rounding alone.
 const FLOAT_SLACK = 1e-12;
+// Errors this close (relative) count as equal when choosing where to split.
+const TIE_RATIO = 1e-9;
 // Float64 so the error is not rounded to float32 the way quat.create() arrays are.
 const scratchA = new Float64Array(4);
 const scratchB = new Float64Array(4);
@@ -55,32 +57,41 @@ function checkSampleCount(frameCount, perFrame, caller, what, fewer) {
   }
 }
 
-function copyFinite(source, destination, offset, label, caller) {
-  for (let index = 0; index < source.length; index++) {
-    const value = source[index];
-    if (typeof value !== 'number' || !Number.isFinite(value)) {
-      throw new RangeError(`${caller} ${label}[${index}] is ${value}; pass finite numbers (a NaN means the solver blew up at that frame).`);
-    }
-    destination[offset + index] = value;
-  }
+function refuseNotFinite(label, index, value, caller) {
+  throw new RangeError(`${caller} ${label}[${index}] is ${value}; pass finite numbers (a NaN means the solver blew up at that frame).`);
 }
 
-function groupError(values, stride, size, rotation, first, last, index) {
+function copyFinite(source, destination, offset, label, caller) {
+  const bad = copyFiniteOrFindBad(source, destination, offset);
+  if (bad >= 0) refuseNotFinite(label, bad, source[bad], caller);
+}
+
+// Returns the index of the first value that is not a finite number, or -1. Builds no label, so the hot path allocates nothing.
+function copyFiniteOrFindBad(source, destination, offset) {
+  for (let index = 0; index < source.length; index++) {
+    const value = source[index];
+    if (typeof value !== 'number' || !Number.isFinite(value)) return index;
+    destination[offset + index] = value;
+  }
+  return -1;
+}
+
+function groupError(original, stored, stride, size, rotation, first, last, index) {
   const span = last - first;
-  const along = (index - first) / span;
+  const along = span === 0 ? 0 : (index - first) / span;
   let worst = 0;
   for (let group = 0; group < stride; group += size) {
     const startAt = first * stride + group;
     const endAt = last * stride + group;
     const actualAt = index * stride + group;
     if (rotation) {
-      worst = Math.max(worst, rotationAngle(values, startAt, endAt, actualAt, along));
+      worst = Math.max(worst, rotationAngle(stored, original, startAt, endAt, actualAt, along));
     } else {
       let squared = 0;
       for (let axis = 0; axis < size; axis++) {
-        const start = values[startAt + axis];
-        const blended = start + (values[endAt + axis] - start) * along;
-        squared += (values[actualAt + axis] - blended) ** 2;
+        const start = stored[startAt + axis];
+        const blended = start + (stored[endAt + axis] - start) * along;
+        squared += (original[actualAt + axis] - blended) ** 2;
       }
       worst = Math.max(worst, Math.sqrt(squared));
     }
@@ -88,68 +99,142 @@ function groupError(values, stride, size, rotation, first, last, index) {
   return worst;
 }
 
-function rotationAngle(values, startAt, endAt, actualAt, along) {
+function rotationAngle(stored, original, startAt, endAt, actualAt, along) {
   for (let axis = 0; axis < 4; axis++) {
-    scratchA[axis] = values[startAt + axis];
-    scratchB[axis] = values[endAt + axis];
+    scratchA[axis] = stored[startAt + axis];
+    scratchB[axis] = stored[endAt + axis];
   }
   quat.slerp(scratchSlerp, scratchA, scratchB, along);
   let dot = 0;
-  for (let axis = 0; axis < 4; axis++) dot += scratchSlerp[axis] * values[actualAt + axis];
+  for (let axis = 0; axis < 4; axis++) dot += scratchSlerp[axis] * original[actualAt + axis];
   const sign = dot < 0 ? -1 : 1;
   let difference = 0;
   let sum = 0;
   for (let axis = 0; axis < 4; axis++) {
-    difference += (scratchSlerp[axis] - sign * values[actualAt + axis]) ** 2;
-    sum += (scratchSlerp[axis] + sign * values[actualAt + axis]) ** 2;
+    difference += (scratchSlerp[axis] - sign * original[actualAt + axis]) ** 2;
+    sum += (scratchSlerp[axis] + sign * original[actualAt + axis]) ** 2;
   }
   // atan2 gives a quarter of the rotation angle: the unit quaternions sit half the rotation apart on their sphere.
   return 4 * Math.atan2(Math.sqrt(difference), Math.sqrt(sum));
 }
 
 /**
- * Frames to keep for one channel: the first, the last and every frame that linear interpolation of the kept neighbours
- * would miss by more than `tolerance` at some point. Splits at the worst frame of a span, so the result does not
- * depend on anything but the values. Returns the kept indices (ascending) and the largest error of a dropped frame.
+ * The frame in (first, last) that the chord misses most. Frames within TIE_RATIO of the worst tie, and the tied frame
+ * nearest the middle wins, so a sawtooth halves its span instead of peeling one end at a time.
  */
-function reduceChannel(values, frameCount, { stride, size, rotation, tolerance }) {
+function worstFrameOf(channel, first, last) {
+  const { original, stored, stride, size, rotation } = channel;
+  const middle = (first + last) / 2;
+  let worstIndex = -1;
+  let worstError = 0;
+  for (let index = first + 1; index < last; index++) {
+    const error = groupError(original, stored, stride, size, rotation, first, last, index);
+    if (worstIndex < 0 || error > worstError * (1 + TIE_RATIO)) {
+      worstError = error;
+      worstIndex = index;
+    } else if (error >= worstError * (1 - TIE_RATIO)) {
+      worstError = Math.max(worstError, error);
+      if (Math.abs(index - middle) < Math.abs(worstIndex - middle)) worstIndex = index;
+    }
+  }
+  return { index: worstIndex, error: worstError };
+}
+
+function spanBefore(left, right) {
+  return left.error > right.error || (left.error === right.error && left.first < right.first);
+}
+
+/** Max-heap of spans waiting to be split: largest error first, then lowest first frame, so insertion order never matters. */
+function createSpanHeap() {
+  const items = [];
+  return {
+    get size() {
+      return items.length;
+    },
+    peek: () => items[0],
+    push(span) {
+      items.push(span);
+      let child = items.length - 1;
+      while (child > 0) {
+        const parent = (child - 1) >> 1;
+        if (!spanBefore(items[child], items[parent])) break;
+        [items[child], items[parent]] = [items[parent], items[child]];
+        child = parent;
+      }
+    },
+    pop() {
+      const top = items[0];
+      const lastItem = items.pop();
+      if (items.length) {
+        items[0] = lastItem;
+        let parent = 0;
+        for (;;) {
+          let best = parent;
+          if (parent * 2 + 1 < items.length && spanBefore(items[parent * 2 + 1], items[best])) best = parent * 2 + 1;
+          if (parent * 2 + 2 < items.length && spanBefore(items[parent * 2 + 2], items[best])) best = parent * 2 + 2;
+          if (best === parent) break;
+          [items[best], items[parent]] = [items[parent], items[best]];
+          parent = best;
+        }
+      }
+      return top;
+    },
+  };
+}
+
+/**
+ * Frames to keep for one channel: the first, the last and every frame that linear interpolation of the kept neighbours
+ * (read from `stored`, the values as the output holds them) would miss by more than `tolerance` at some point. Splits
+ * at the worst frame of a span, largest error first, so the result depends on nothing but the values. Returns
+ * `{ exceeded, nextError }` as soon as more than `maxKept` frames are needed: `nextError` is a tolerance that fits.
+ * Otherwise returns the kept indices (ascending) and the largest error of any frame against its replay.
+ */
+function reduceChannel(channel, frameCount, tolerance, maxKept = Infinity) {
+  // A tolerance of 0 means "exactly linear": the replay may differ by float64 rounding alone.
+  const limit = tolerance === 0 ? FLOAT_SLACK : tolerance;
   const keep = new Uint8Array(frameCount);
   keep[0] = 1;
   keep[frameCount - 1] = 1;
-  const spans = [[0, frameCount - 1]];
-  while (spans.length) {
-    const [first, last] = spans.pop();
-    let worstIndex = -1;
-    let worstError = 0;
-    for (let index = first + 1; index < last; index++) {
-      const error = groupError(values, stride, size, rotation, first, last, index);
-      if (error > worstError || worstIndex < 0) {
-        worstError = error;
-        worstIndex = index;
-      }
-    }
-    if (worstIndex >= 0 && worstError > tolerance + FLOAT_SLACK) {
-      keep[worstIndex] = 1;
-      spans.push([first, worstIndex], [worstIndex, last]);
-    }
+  let keptCount = 2;
+  const pending = createSpanHeap();
+  const consider = (first, last) => {
+    const worst = worstFrameOf(channel, first, last);
+    if (worst.index >= 0 && worst.error > limit) pending.push({ first, last, index: worst.index, error: worst.error });
+  };
+  consider(0, frameCount - 1);
+  while (pending.size) {
+    if (keptCount >= maxKept) return { exceeded: true, nextError: pending.peek().error };
+    const { first, last, index } = pending.pop();
+    keep[index] = 1;
+    keptCount++;
+    consider(first, index);
+    consider(index, last);
   }
   const kept = [];
   for (let index = 0; index < frameCount; index++) if (keep[index]) kept.push(index);
-  return { kept, maxError: replayError(values, kept, { stride, size, rotation }) };
+  return { kept, maxError: replayError(channel, kept) };
 }
 
-function replayError(values, kept, { stride, size, rotation }) {
+function replayError(channel, kept) {
+  const { original, stored, stride, size, rotation } = channel;
   let worst = 0;
+  if (stored !== original) {
+    for (const frame of kept) worst = Math.max(worst, groupError(original, stored, stride, size, rotation, frame, frame, frame));
+  }
   for (let segment = 1; segment < kept.length; segment++) {
     for (let index = kept[segment - 1] + 1; index < kept[segment]; index++) {
-      worst = Math.max(worst, groupError(values, stride, size, rotation, kept[segment - 1], kept[segment], index));
+      worst = Math.max(worst, groupError(original, stored, stride, size, rotation, kept[segment - 1], kept[segment], index));
     }
   }
   return worst;
 }
 
 function keyframesOf(values, kept, size, framesPerSecond) {
-  return kept.map(frame => ({ time: frame / framesPerSecond, value: Array.from(values.subarray(frame * size, (frame + 1) * size)) }));
+  return kept.map(frame => {
+    const value = new Array(size);
+    for (let axis = 0; axis < size; axis++) value[axis] = values[frame * size + axis];
+    return { time: frame / framesPerSecond, value };
+  });
 }
 
 function readPointFrames(frames, caller) {
@@ -176,6 +261,28 @@ function readPointFrames(frames, caller) {
   return { values, stride, pointCount: stride / 3 };
 }
 
+function deltaOf(values, frame, stride) {
+  const delta = new Float32Array(stride);
+  for (let index = 0; index < stride; index++) delta[index] = values[frame * stride + index] - values[index];
+  return delta;
+}
+
+// What the output holds for each frame: the float32 base plus the float32 delta, which is what a replay lands on.
+function storedPoints(values, basePositions, frameCount, stride) {
+  const stored = new Float64Array(frameCount * stride);
+  for (let frame = 0; frame < frameCount; frame++) {
+    for (let index = 0; index < stride; index++) {
+      stored[frame * stride + index] = basePositions[index] + Math.fround(values[frame * stride + index] - values[index]);
+    }
+  }
+  return stored;
+}
+
+// Rounded up to 3 digits, so the number printed is never just under the one that fits.
+function toleranceThatFits(nextError) {
+  return Number((nextError * 1.01).toPrecision(3));
+}
+
 /**
  * Bakes per-frame point positions (cloth or soft body vertices, same count and order every frame) to morph targets and
  * keyed weights, so the motion plays without the solver.
@@ -191,16 +298,17 @@ export function bakePointsToKeys(frames, options) {
   const { framesPerSecond, tolerance, target } = readOptions(options, 'bakePointsToKeys');
   const { values, stride, pointCount } = readPointFrames(frames, 'bakePointsToKeys');
   const frameCount = frames.length;
-  const { kept, maxError } = reduceChannel(values, frameCount, { stride, size: 3, rotation: false, tolerance });
-  if (kept.length - 1 > MAX_STORED_MORPH_TARGETS) {
-    throw new RangeError(`bakePointsToKeys needs ${kept.length - 1} morph targets at tolerance ${tolerance}, above the ${MAX_STORED_MORPH_TARGETS} a mesh stores. Raise tolerance (try ${Math.max(tolerance * 4, 0.001)}).`);
-  }
   const basePositions = Float32Array.from(values.subarray(0, stride));
+  const channel = { original: values, stored: storedPoints(values, basePositions, frameCount, stride), stride, size: 3, rotation: false };
+  const reduced = reduceChannel(channel, frameCount, tolerance, MAX_STORED_MORPH_TARGETS + 1);
+  if (reduced.exceeded) {
+    throw new RangeError(`bakePointsToKeys needs more than ${MAX_STORED_MORPH_TARGETS} morph targets at tolerance ${tolerance}, the most a mesh stores. Raise tolerance to ${toleranceThatFits(reduced.nextError)} or more.`);
+  }
+  const { kept, maxError } = reduced;
   const morphTargets = [];
   const tracks = [];
   for (let slot = 1; slot < kept.length; slot++) {
-    const delta = new Float32Array(stride);
-    for (let index = 0; index < stride; index++) delta[index] = values[kept[slot] * stride + index] - values[index];
+    const delta = deltaOf(values, kept[slot], stride);
     morphTargets.push({ positions: delta });
     const keyframes = [{ time: kept[slot - 1] / framesPerSecond, value: 0 }, { time: kept[slot] / framesPerSecond, value: 1 }];
     if (slot + 1 < kept.length) keyframes.push({ time: kept[slot + 1] / framesPerSecond, value: 0 });
@@ -236,12 +344,17 @@ function instanceCountOf(frame) {
   return -1;
 }
 
-function readVector(source, fallback, destination, offset, label, caller) {
+const IDENTITY_TRANSLATION = Object.freeze([0, 0, 0]);
+const IDENTITY_ROTATION = Object.freeze([0, 0, 0, 1]);
+const IDENTITY_SCALE = Object.freeze([1, 1, 1]);
+
+function readVector(source, fallback, destination, offset, place, field, caller) {
   const list = source ?? fallback;
   if (!list || typeof list.length !== 'number' || list.length !== fallback.length) {
-    throw new RangeError(`${caller} ${label} needs ${fallback.length} numbers; found ${list?.length}.`);
+    throw new RangeError(`${caller} frames[${place.frame}][${place.index}].${field} needs ${fallback.length} numbers; found ${list?.length}.`);
   }
-  copyFinite(list, destination, offset, label, caller);
+  const bad = copyFiniteOrFindBad(list, destination, offset);
+  if (bad >= 0) refuseNotFinite(`frames[${place.frame}][${place.index}].${field}`, bad, list[bad], caller);
 }
 
 function readInstanceFrames(frames, caller) {
@@ -263,20 +376,30 @@ function readInstanceFrames(frames, caller) {
     if (instanceCountOf(frame) !== count) {
       throw new RangeError(`${caller} frames[${frameIndex}] has ${instanceCountOf(frame)} instances but frames[0] has ${count}; every frame needs the same instances in the same order.`);
     }
-    for (let index = 0; index < count; index++) readPlacement(placementOf(frame, index), channels, (index * frames.length + frameIndex), `frames[${frameIndex}][${index}]`, caller);
+    const place = { frame: frameIndex, index: 0 };
+    for (let index = 0; index < count; index++) {
+      place.index = index;
+      readPlacement(placementOf(frame, index), channels, index * frames.length + frameIndex, place, caller);
+    }
   });
   return { channels, count };
 }
 
-function readPlacement(placement, channels, slot, label, caller) {
-  readVector(placement.translation, [0, 0, 0], channels.translation, slot * 3, `${label}.translation`, caller);
-  readVector(placement.rotation, [0, 0, 0, 1], channels.rotation, slot * 4, `${label}.rotation`, caller);
-  readVector(placement.scale, [1, 1, 1], channels.scale, slot * 3, `${label}.scale`, caller);
-  const length = Math.hypot(...channels.rotation.subarray(slot * 4, slot * 4 + 4));
-  if (length < 1e-8) throw new RangeError(`${caller} ${label}.rotation is a zero quaternion; pass a unit quaternion such as [0, 0, 0, 1].`);
-  for (let axis = 0; axis < 4; axis++) channels.rotation[slot * 4 + axis] /= length;
+function readPlacement(placement, channels, slot, place, caller) {
+  const isRecord = placement !== null && typeof placement === 'object' && !Array.isArray(placement) && !ArrayBuffer.isView(placement);
+  if (!isRecord || (placement.translation === undefined && placement.rotation === undefined && placement.scale === undefined)) {
+    throw new TypeError(`${caller} frames[${place.frame}][${place.index}] must be { translation, rotation, scale } (a matrix is not read); pass { translation: [x, y, z], rotation: [x, y, z, w], scale: [x, y, z] } per instance, each field optional but at least one present.`);
+  }
+  readVector(placement.translation, IDENTITY_TRANSLATION, channels.translation, slot * 3, place, 'translation', caller);
+  readVector(placement.rotation, IDENTITY_ROTATION, channels.rotation, slot * 4, place, 'rotation', caller);
+  readVector(placement.scale, IDENTITY_SCALE, channels.scale, slot * 3, place, 'scale', caller);
+  const rotation = channels.rotation;
+  const at = slot * 4;
+  const length = Math.hypot(rotation[at], rotation[at + 1], rotation[at + 2], rotation[at + 3]);
+  if (length < 1e-8) throw new RangeError(`${caller} frames[${place.frame}][${place.index}].rotation is a zero quaternion; pass a unit quaternion such as [0, 0, 0, 1].`);
+  for (let axis = 0; axis < 4; axis++) rotation[at + axis] /= length;
   for (let axis = 0; axis < 3; axis++) {
-    if (channels.scale[slot * 3 + axis] < 0) throw new RangeError(`${caller} ${label}.scale is negative; animation tracks take 0 or more (0 hides the instance).`);
+    if (channels.scale[slot * 3 + axis] < 0) throw new RangeError(`${caller} frames[${place.frame}][${place.index}].scale is negative; animation tracks take 0 or more (0 hides the instance).`);
   }
 }
 
@@ -301,7 +424,7 @@ export function bakeInstancesToKeys(frames, options) {
   for (let index = 0; index < count; index++) {
     for (const [property, size, rotation, limit] of kinds) {
       const values = channels[property].subarray(index * frameCount * size, (index + 1) * frameCount * size);
-      const { kept, maxError } = reduceChannel(values, frameCount, { stride: size, size, rotation, tolerance: limit });
+      const { kept, maxError } = reduceChannel({ original: values, stored: values, stride: size, size, rotation }, frameCount, limit);
       worst[property] = Math.max(worst[property], maxError);
       tracks.push({ target: `${target}.${index}`, property, interpolation: 'LINEAR', keyframes: keyframesOf(values, kept, size, framesPerSecond) });
     }
