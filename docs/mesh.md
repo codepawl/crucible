@@ -1116,6 +1116,8 @@ import { loadShapeBlend } from 'crucible/addons/mesh';
 
 const { setVertexCrease } = await loadShapeBlend();
 const { mesh: creased } = setVertexCrease(cube, { selection: { vertices: [0] }, value: 3 });
+```
+
 #### Limit surface and the `keep_boundaries` UV mode
 
 `loadSubdivisionLimit()` gives `subdivideSmooth(mesh, options)`, which takes every `subdivide` option and two more. It is library only: the `subdivide` edit, the stack node and the MCP tools do not take these two, and `scene_capabilities` does not list them.
