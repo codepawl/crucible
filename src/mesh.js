@@ -111,7 +111,11 @@ export function loadMeshMapChannels() {
 export function loadSubdivisionLimit() {
   return import('./mesh-subdivision-limit.js');
 }
-/** Loads bakeSculptToLowMesh (a sculpt decimated, unwrapped and baked to a low mesh with normal, AO and curvature maps) on first use. */
+/** Loads resetNormals, averageNormals, setNormalsFromFaces, copyNormal, pasteNormal, pointNormalsAt, smoothNormals and flipNormals (edits of the stored corner normals) on first use. */
+export function loadCustomNormals() {
+  return import('./mesh-custom-normals.js');
+}
+/** Loads bakeSculptToLowMesh(a sculpt decimated, unwrapped and baked to a low mesh with normal, AO and curvature maps) on first use. */
 export function loadSculptBake() {
   return import('./mesh-sculpt-bake.js');
 }
@@ -166,6 +170,10 @@ export function loadHairGroomOps() {
 /** Loads snakeHookStrands and adjustStrandDensity (drag strand tips along a brush stroke, thin or fill the strands under a brush) on first use. */
 export function loadHairGroomBrushes() {
   return import('./hair-groom-brushes.js');
+}
+/** Loads frizzStrands, noiseStrands and trimStrandsToPlane (random and coherent roughening of strands, cutting strands at a plane) on first use. */
+export function loadHairTextureOps() {
+  return import('./hair-groom-texture-ops.js');
 }
 /** Loads growChildStrands, followGuideStrands, bakeStrandGroom and readBakedFrame (child strands that follow simulated guides, baked to frames) on first use. */
 export function loadStrandChildren() {
