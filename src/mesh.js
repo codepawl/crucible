@@ -103,6 +103,10 @@ export function loadShrinkwrapAux() {
 export function loadUvEdits() {
   return import('./mesh-uv-edit.js');
 }
+/** Loads findUvOverlaps (where a uv layout would make a bake write two surface points to one texel) on first use. */
+export function loadUvOverlaps() {
+  return import('./mesh-uv-overlap.js');
+}
 /** Loads cameraPathKeysFromTrack and parseCameraTrackText (a tracked camera made elsewhere, as keys for createCameraPath) on first use. */
 export function loadCameraTrackImport() {
   return import('./camera-track-import.js');
