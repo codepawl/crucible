@@ -504,10 +504,36 @@ scene.apply([{ type: 'set-armatures', armatures: [both] }], { expectedRevision: 
 - `symmetrizeBones(armature, { axis: 'x', direction: 'positive' })`: copies the side-marked bones on one side of the plane through the armature origin to the other, creating or overwriting the opposite bone, with mirrored head, tail and parent links. A second call changes nothing.
 - `renameBoneSides(armature, { bones })`: swaps the side marker of names (all marked bones, or the listed ones) and every parent link, and returns `{ armature, nameMap }`.
 
-Side markers are `.L`/`.R`, `.l`/`.r`, `_L`/`_R`, `_l`/`_r`, `Left`/`Right` and a `left`/`right` prefix before a capital. A bone stores no roll, so
-nothing else is mirrored. A result gives every bone an explicit `tail`, so adding a child never moves the end of a bone that took it from its children. The bone limit
+Side markers are `.L`/`.R`, `.l`/`.r`, `_L`/`_R`, `_l`/`_r`, `Left`/`Right` and a `left`/`right` prefix before a capital. Roll is carried only if you set it with the bone flag functions below, and nothing else is mirrored. A result gives every bone an explicit `tail`, so adding a child never moves the end of a bone that took it from its children. The bone limit
 is 128 and every function names the value and what to pass when it refuses. Renaming does not touch meshes or motion: vertex groups
 named after bones and node IDs in tracks, IK and constraints keep the old names, so use `nameMap` to rename them as well.
+
+### Bone flag functions
+
+Two pose frames exist, and the same numbers mean different poses in each. The rig (`createRigFromArmature`, `poseJointMatrices`, `applyPoseAsRest`, `motion` tracks and IK) gives every bone an identity rest rotation, so a pose rotation turns about armature-aligned axes. `boneRestMatrices` and `boneWorldMatrices` below put each bone's y axis along head to tail and read a pose in that frame. On a bone from (0, 1, 0) to (1, 1, 0) with a child, a 90 degree turn about x leaves the child's head at (1, 1, 0) in the rig and moves it to (0, 1, 1) in the bone frame. Convert with `bonePoseFromRigPose(armature, rigPose)` and `rigPoseFromBonePose(armature, bonePose)`: they conjugate each rotation by the bone's rest rotation (roll included) and turn the translation into the other frame, so both frames then give the same joint positions for bones with default inherit flags. A non-uniform scale cannot be written in a turned frame and is refused unless the bone's rest rotation is the identity; a rig translation on a connected bone is refused too. A positive roll is a right-handed turn about the bone's head to tail axis: with a bone along +y, a roll of 90 degrees puts the x axis at (0, 0, -1).
+
+A bone can carry a roll, a connected pin, two inherit flags and a deform flag, and an armature can group bones into named collections. These are library functions: no recipe field, `set-armatures` key or MCP tool reaches them yet, `scene_capabilities` does not list them, and `normalizeArmatures` still refuses the new bone keys, so an agent cannot pass them over MCP today. Code that evaluates or exports an armature itself reads them. Load them on first use with `const flags = await loadArmatureBoneFlags()` from `crucible/addons/mesh`. Each edit takes an armature and returns a new one (the input is never changed), and a flag at its default is not written, so an armature that uses none is byte-identical to before.
+
+```js
+import { loadArmatureBoneFlags } from 'crucible/addons/mesh';
+
+const flags = await loadArmatureBoneFlags();
+let rig = flags.alignBoneRoll(armature, 'forearm.L', [0, 0, 1]); // z axis toward +z
+rig = flags.setBoneInherit(rig, 'hand.L', { rotation: false });
+rig = flags.setBoneConnected(rig, 'hand.L', true); // head moves to the forearm tail
+const worlds = flags.boneWorldMatrices(rig, { 'forearm.L': { rotation: [0, 0, 0.7071068, 0.7071068] } });
+```
+
+- `setBoneRoll(armature, bone, radians)` and `alignBoneRoll(armature, bone, worldVector)`: roll turns the bone's x and z axes about its own y axis (head to tail); zero roll is the shortest turn from +y onto the bone. `alignBoneRoll` picks the roll that points the z axis as near the vector as it can, and refuses a vector along the bone. Heads and tails do not move, so every bone keeps its world rest position.
+- `boneRestMatrices(armature)`: one 16-number column-major matrix per bone, origin at the head, carrying the roll.
+- `setBoneConnected(armature, bone, connected)`: `true` moves the head onto the parent's tail and pins it; the bone keeps its tail, so its length changes, and every bone gets an explicit tail so nothing else moves. Unpinning (`false`) adds no tails. A pose translation on a connected bone is ignored by `boneWorldMatrices`. `connectedBoneProblems` lists connected bones whose head has drifted off the parent tail.
+- `setBoneInherit(armature, bone, { rotation, scale })`: `rotation: false` makes the bone ignore the turn of its parent's pose, `scale: 'none'` its scale (`'full'` is the default). The head still rides the parent. A parent's scale is read from the lengths of its pose change axes, which is exact for scale along the axes the parent turned with.
+- `boneWorldMatrices(armature, pose)`: a pose is an object of bone name to `{ translation, rotation, scale }`, each field optional, acting in the bone's own rest frame. An empty pose gives the rest matrices. Parents must come before children.
+- `setBoneDeform(armature, bone, deform)`, `nonDeformingBones(armature)`, `computeDeformSkinWeights(armature, options)` and `dropNonDeformingInfluences(armature, geometry)`: a bone marked `deform: false` gets no weight when binding (the options are those of the automatic binding in `rig.js`, with one segment per bone), `dropNonDeformingInfluences(armature, geometry, { onOrphan })` strips and renormalises existing skin weights; a vertex whose only weight was on a non-deforming bone is bound fully to the nearest deforming bone by distance to its head to tail segment (a tie goes to the lower bone index), or with `onOrphan: "error"` it throws naming the first such vertex and the count, so no changed vertex ends with a weight sum of 0 (the summary reports `changedVertices` and `reboundVertices`), and the list lets an exporter drop those bones. glTF export and the skinning shader are unchanged and ignore the flag.
+- `stripBoneFlags(armature)`: the armature without roll, connected, inherit and deform keys and without collections, so it passes `normalizeArmatures` and can go into a recipe `set-armatures` edit. Connecting has already moved heads; stripping keeps them where they are.
+- Collections: `addBoneCollection(armature, name, { visible })`, `removeBoneCollection`, `setBoneCollectionVisible`, `assignBonesToCollection`, `unassignBonesFromCollection` and `visibleBones(armature)`. A bone may be in several collections. A bone shows when it is in no collection or in at least one visible one. At most 32 collections, names of 1 to 64 characters, and each holds only bones of the armature.
+
+Not built: envelopes and bendy bones.
 
 ### Pose functions
 

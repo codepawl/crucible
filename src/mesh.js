@@ -103,6 +103,10 @@ export function loadSculptBake() {
 export function loadArmatureEdits() {
   return import('./armature-edit.js');
 }
+/** Loads setBoneRoll, alignBoneRoll, setBoneConnected, setBoneInherit, setBoneDeform, bone collections and boneWorldMatrices (bone flags of a recipe armature) on first use. */
+export function loadArmatureBoneFlags() {
+  return import('./armature-bone-flags.js');
+}
 /** Loads applyPoseAsRest, poseJointMatrices, capturePose, applyPoseRecord, flipPoseRecord and propagatePose (pose as rest, pose library, pose propagation) on first use. */
 export function loadPoseLibrary() {
   return import('./pose-library.js');
