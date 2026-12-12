@@ -686,7 +686,7 @@ export function normalizeAgentMotion(input, recipe) {
     result.properties = normalizeProperties(input.properties, duration, visibleIds);
   }
   if (input.constraints !== undefined) {
-    result.constraints = normalizeConstraints(input.constraints, nodes, visibleIds, propertyKinds(result.properties));
+    result.constraints = normalizeConstraints(input.constraints, nodes, visibleIds, propertyKinds(result.properties), recipe.armatures ?? []);
   }
   if (input.drivers !== undefined) {
     const lights = new Set(recipe.environment ? lightIds(recipe.environment) : []);
