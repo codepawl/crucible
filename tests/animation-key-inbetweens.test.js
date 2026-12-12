@@ -340,3 +340,11 @@ test('push, relax and blend refuse bad factors, selections and tracks with what 
   assert.throws(() => pushKeys([scalarTrack([0, 1, 1], [0, 1, 2])], { factor: 1 }), /two keys at the same time \(1 s\)/);
   assert.throws(() => pushKeys([scalarTrack([0, 1, 2], [0, Number.NaN, 2])], { factor: 1 }), /keyframes\[1\] needs a finite time/);
 });
+
+test('blend and breakdown at factor 1 give the neighbour value exactly', () => {
+  const track = scalarTrack([0, 1], [1, 0.1]);
+  const blended = blendToNeighbourKeys([track], { factor: 1 });
+  assert.equal(valuesOf(blended)[0], 0.1);
+  const inserted = breakdownKeys([track], { time: 0.5, factor: 1 });
+  assert.equal(valuesOf(inserted)[1], 0.1);
+});

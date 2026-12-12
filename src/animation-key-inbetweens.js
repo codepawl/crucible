@@ -191,7 +191,9 @@ function scaleRotationFrom(line, value, scale) {
   return quaternionDot(result, value) < 0 ? result.map(part => -part) : result;
 }
 
+// Factor 1 returns the neighbour as it is: from + (to - from) loses digits when the two differ in size.
 function lerpComponents(from, to, factor) {
+  if (factor === 1) return Array.from(to);
   return from.map((part, axis) => part + (to[axis] - part) * factor);
 }
 
