@@ -16,6 +16,18 @@ export const MAX_TRACKS = 128;
 const TIME_TOLERANCE = 1e-9;
 const CLAMP_FACTOR = 3;
 const SIDES = ['in', 'out'];
+const INTERPOLATIONS = ['LINEAR', 'STEP', 'SMOOTH', 'CUBICSPLINE'];
+// Kinds with one target in the scene, so their tracks and channels name no id (src/agent-motion.js SINGLETON_KINDS).
+const SINGLETON_KINDS = new Set(['camera', 'sun', 'environment', 'effects']);
+// Values per key of the properties that hold more than one number; every other property holds one (src/agent-motion.js PROPERTIES).
+const VECTOR_SIZES = {
+  node: { translation: 3, rotation: 4, scale: 3 },
+  material: { color: 3, emissiveColor: 3 },
+  camera: { eye: 3, target: 3 },
+  light: { position: 3, direction: 3, color: 3 },
+  sun: { direction: 3, color: 3 },
+  environment: { skyTop: 3, skyBottom: 3, fogColor: 3 },
+};
 
 function fail(tool, message) {
   return new RangeError(`${tool}: ${message}`);
@@ -38,15 +50,28 @@ function shapedLike(template, components) {
   return Array.isArray(template) ? components : components[0];
 }
 
+// A singleton channel (camera, sun, environment, effects) has no id; every other channel needs one.
+function hasValidId(channel) {
+  return SINGLETON_KINDS.has(channel.kind) ? channel.id === undefined : typeof channel.id === 'string';
+}
+
+function nameOf(channel) {
+  return channel.id === undefined ? `${channel.kind} ${channel.property}` : `${shown(channel.id)} ${channel.property}`;
+}
+
+function defaultInterpolation(property) {
+  return property === 'visible' ? 'STEP' : 'LINEAR';
+}
+
 function readTrack(tool, track, label = 'track') {
   const valid = isPlainObject(track)
-    && typeof track.id === 'string'
+    && hasValidId(track)
     && typeof track.property === 'string'
     && Array.isArray(track.keyframes)
     && track.keyframes.length >= 1
     && track.keyframes.length <= MAX_KEYS_PER_TRACK;
   if (!valid) {
-    throw fail(tool, `${label} must be a motion track with 1 to ${MAX_KEYS_PER_TRACK} keyframes, such as { id: "arm.L", property: "translation", interpolation: "CUBICSPLINE", keyframes: [{ time: 0, value: [0, 0, 0] }] }; got ${shown(track)}.`);
+    throw fail(tool, `${label} must be a motion track with 1 to ${MAX_KEYS_PER_TRACK} keyframes, such as { kind: "node", id: "arm.L", property: "translation", interpolation: "CUBICSPLINE", keyframes: [{ time: 0, value: [0, 0, 0] }] } (a camera, sun, environment or effects track has no id); got ${shown(track)}.`);
   }
   track.keyframes.forEach((key, index) => {
     const size = componentsOf(track.keyframes[0].value).length;
@@ -73,7 +98,7 @@ function sortedKeys(keyframes) {
 function refuseSameTimeKeys(tool, track, keys) {
   for (let index = 1; index < keys.length; index += 1) {
     if (keys[index].time - keys[index - 1].time <= TIME_TOLERANCE) {
-      throw fail(tool, `${shown(track.id)} ${track.property} has keys ${index - 1} and ${index} at the same time (${keys[index].time} s), so a handle has no slope; move one key or delete it, then try again.`);
+      throw fail(tool, `${nameOf(track)} has keys ${index - 1} and ${index} at the same time (${keys[index].time} s), so a handle has no slope; move one key or delete it, then try again.`);
     }
   }
 }
@@ -143,6 +168,32 @@ function applyType(keys, index, type) {
   writeHandles(key, inSlope, outSlope);
 }
 
+function refuseEasing(tool, keys) {
+  if (keys.some(key => key.easing !== undefined)) throw fail(tool, 'a keyframe has an easing, which a spline track cannot hold; remove easing from every keyframe, or leave the track as it is.');
+}
+
+// A spline needs both tangents on every key. A key the edit does not touch gets the slopes toward its neighbours, which keep a
+// linear segment between two such keys exactly as it was; a tangent a key already has stays.
+function fillMissingTangents(keys, skipped) {
+  keys.forEach((key, index) => {
+    if (skipped.has(index) || (key.inTangent !== undefined && key.outTangent !== undefined)) return;
+    const { inSlope, outSlope } = vectorHandles(keys, index);
+    if (key.inTangent === undefined) key.inTangent = shapedLike(key.value, inSlope);
+    if (key.outTangent === undefined) key.outTangent = shapedLike(key.value, outSlope);
+  });
+}
+
+// A LINEAR rotation track slerps the short way, so key `q` followed by key `-q` is a hold. A spline interpolates the numbers, and
+// the middle of `q` and `-q` is the zero quaternion, so a track that becomes a spline gets each key on the side of the one before.
+function keepQuaternionSignsContinuous(keys) {
+  for (let index = 1; index < keys.length; index += 1) {
+    const before = componentsOf(keys[index - 1].value);
+    const current = componentsOf(keys[index].value);
+    const dot = current.reduce((sum, value, axis) => sum + value * before[axis], 0);
+    if (dot < 0) keys[index].value = shapedLike(keys[index].value, current.map(value => 0 - value));
+  }
+}
+
 function indexOfTime(keys, time) {
   return keys.findIndex(key => Math.abs(key.time - time) <= TIME_TOLERANCE);
 }
@@ -159,6 +210,7 @@ function indexOfTime(keys, time) {
 export function setKeyHandleTypes(track, { type, times } = {}) {
   const tool = 'setKeyHandleTypes';
   readTrack(tool, track);
+  if (track.property === 'visible') throw fail(tool, `${nameOf(track)} is a visibility track, which steps between shown and hidden and cannot be a spline; set handle types on a numeric track such as translation.`);
   if (!KEY_HANDLE_TYPES.includes(type)) throw fail(tool, `type must be one of ${KEY_HANDLE_TYPES.join(', ')}; got ${shown(type)}.`);
   if (times !== undefined && (!Array.isArray(times) || times.length === 0 || times.some(time => !Number.isFinite(time)))) {
     throw fail(tool, `times must be a non-empty list of key times in seconds, such as [0, 1.5], or left out for every key; got ${shown(times)}.`);
@@ -166,14 +218,16 @@ export function setKeyHandleTypes(track, { type, times } = {}) {
   const copy = structuredClone(track);
   copy.keyframes = sortedKeys(copy.keyframes);
   refuseSameTimeKeys(tool, track, copy.keyframes);
-  if (copy.keyframes.some(key => key.easing !== undefined)) throw fail(tool, 'a keyframe has an easing, which a spline track cannot hold; remove easing from every keyframe, or leave the track as it is.');
+  refuseEasing(tool, copy.keyframes);
   const chosen = times === undefined ? copy.keyframes.map((key, index) => index) : times.map(time => {
     const index = indexOfTime(copy.keyframes, time);
-    if (index === -1) throw fail(tool, `times names ${shown(time)}, which is not a key time of ${shown(track.id)} ${track.property}; pass one of: ${copy.keyframes.slice(0, 8).map(key => key.time).join(', ')}.`);
+    if (index === -1) throw fail(tool, `times names ${shown(time)}, which is not a key time of ${nameOf(track)}; pass one of: ${copy.keyframes.slice(0, 8).map(key => key.time).join(', ')}.`);
     return index;
   });
-  copy.interpolation = 'CUBICSPLINE';
   if (copy.keyframes.length < 2) throw fail(tool, 'a spline track needs at least two keyframes; add a key first.');
+  if (copy.property === 'rotation' && copy.interpolation !== 'CUBICSPLINE') keepQuaternionSignsContinuous(copy.keyframes);
+  copy.interpolation = 'CUBICSPLINE';
+  fillMissingTangents(copy.keyframes, new Set(chosen));
   for (const index of chosen) applyType(copy.keyframes, index, type);
   return copy;
 }
@@ -204,7 +258,9 @@ export function moveKeyHandle(track, { time, side, slope } = {}) {
   copy.keyframes = sortedKeys(copy.keyframes);
   refuseSameTimeKeys(tool, track, copy.keyframes);
   const index = indexOfTime(copy.keyframes, time);
-  if (index === -1) throw fail(tool, `time ${shown(time)} is not a key time of ${shown(track.id)} ${track.property}; pass one of: ${copy.keyframes.slice(0, 8).map(key => key.time).join(', ')}.`);
+  if (index === -1) throw fail(tool, `time ${shown(time)} is not a key time of ${nameOf(track)}; pass one of: ${copy.keyframes.slice(0, 8).map(key => key.time).join(', ')}.`);
+  refuseEasing(tool, copy.keyframes);
+  if (copy.keyframes.length < 2) throw fail(tool, 'a spline track needs at least two keyframes; add a key first.');
   const key = copy.keyframes[index];
   const size = componentsOf(key.value).length;
   const wanted = componentsOf(slope);
@@ -212,6 +268,7 @@ export function moveKeyHandle(track, { time, side, slope } = {}) {
     throw fail(tool, `slope must be ${size === 1 ? 'a finite number' : `a list of ${size} finite numbers`} (value change per second); got ${shown(slope)}.`);
   }
   if (key.inTangent === undefined || key.outTangent === undefined) applyType(copy.keyframes, index, key.handleType ?? 'free');
+  fillMissingTangents(copy.keyframes, new Set([index]));
   const type = key.handleType ?? 'free';
   const current = { in: componentsOf(key.inTangent), out: componentsOf(key.outTangent) };
   const linked = type === 'aligned' || type === 'auto' || type === 'auto_clamped';
@@ -233,7 +290,7 @@ export function stripKeyHandleTypes(tracks) {
 }
 
 function channelOf(track) {
-  return { ...(track.kind === undefined ? {} : { kind: track.kind }), id: track.id, property: track.property };
+  return { ...(track.kind === undefined ? {} : { kind: track.kind }), ...(track.id === undefined ? {} : { id: track.id }), property: track.property };
 }
 
 function sameChannel(track, channel) {
@@ -249,19 +306,19 @@ export function copyKeys(tracks, { channels, fromTime = 0, toTime = Infinity } =
   const tool = 'copyKeys';
   readTracks(tool, tracks);
   if (!Number.isFinite(fromTime) || fromTime < 0 || !(toTime >= fromTime)) throw fail(tool, `fromTime and toTime must be times in seconds with 0 <= fromTime <= toTime, such as 0 and 2; got ${shown(fromTime)} and ${shown(toTime)}.`);
-  if (channels !== undefined && (!Array.isArray(channels) || channels.length === 0 || channels.some(channel => !isPlainObject(channel) || typeof channel.id !== 'string' || typeof channel.property !== 'string'))) {
-    throw fail(tool, `channels must be a non-empty list of { id, property }, such as [{ id: "arm.L", property: "rotation" }], or left out for every track; got ${shown(channels)}.`);
+  if (channels !== undefined && (!Array.isArray(channels) || channels.length === 0 || channels.some(channel => !isPlainObject(channel) || !hasValidId(channel) || typeof channel.property !== 'string'))) {
+    throw fail(tool, `channels must be a non-empty list of { id, property }, such as [{ id: "arm.L", property: "rotation" }] (a camera, sun, environment or effects channel is { kind: "camera", property: "eye" } with no id), or left out for every track; got ${shown(channels)}.`);
   }
   const chosen = channels === undefined ? tracks : channels.map(channel => {
     const track = tracks.find(candidate => sameChannel(candidate, channel));
-    if (!track) throw fail(tool, `channels names ${shown(channel.id)} ${shown(channel.property)}, which tracks does not hold; pass one of: ${tracks.slice(0, 8).map(candidate => `${candidate.id} ${candidate.property}`).join(', ')}.`);
+    if (!track) throw fail(tool, `channels names ${nameOf(channel)}, which tracks does not hold; pass one of: ${tracks.slice(0, 8).map(nameOf).join(', ')}.`);
     return track;
   });
   const copied = [];
   for (const track of chosen) {
     const keys = sortedKeys(structuredClone(track.keyframes)).filter(key => key.time >= fromTime - TIME_TOLERANCE && key.time <= toTime + TIME_TOLERANCE);
     if (keys.length === 0) continue;
-    copied.push({ ...channelOf(track), interpolation: track.interpolation ?? 'LINEAR', size: componentsOf(keys[0].value).length, keys });
+    copied.push({ ...channelOf(track), interpolation: track.interpolation ?? defaultInterpolation(track.property), size: componentsOf(keys[0].value).length, keys });
   }
   if (copied.length === 0) throw fail(tool, `no key lies between ${fromTime} and ${toTime} s in the chosen channels; widen the range or pick other channels.`);
   return { channels: copied };
@@ -285,7 +342,7 @@ function flippedKey(property, key) {
 
 function readRecord(tool, record) {
   const valid = isPlainObject(record) && Array.isArray(record.channels) && record.channels.length >= 1 && record.channels.length <= MAX_TRACKS
-    && record.channels.every(channel => isPlainObject(channel) && typeof channel.id === 'string' && typeof channel.property === 'string'
+    && record.channels.every(channel => isPlainObject(channel) && hasValidId(channel) && typeof channel.property === 'string'
       && Array.isArray(channel.keys) && channel.keys.length >= 1 && channel.keys.length <= MAX_KEYS_PER_TRACK);
   if (!valid) throw fail(tool, `record must be the result of copyKeys, { channels: [{ id, property, interpolation, size, keys }] } with at most ${MAX_TRACKS} channels of 1 to ${MAX_KEYS_PER_TRACK} keys; got ${shown(record)}.`);
   record.channels.forEach(channel => readRecordKeys(tool, channel));
@@ -293,14 +350,17 @@ function readRecord(tool, record) {
 }
 
 function readRecordKeys(tool, channel) {
-  const name = `${shown(channel.id)} ${channel.property}`;
+  const name = nameOf(channel);
   if (!Number.isInteger(channel.size) || channel.size < 1) {
     throw fail(tool, `record channel ${name} has size ${shown(channel.size)}; pass the size from copyKeys, a whole number of 1 or more.`);
+  }
+  if (channel.interpolation !== undefined && !INTERPOLATIONS.includes(channel.interpolation)) {
+    throw fail(tool, `record channel ${name} has interpolation ${shown(channel.interpolation)}; pass one of ${INTERPOLATIONS.join(', ')}, or the record from copyKeys.`);
   }
   channel.keys.forEach((key, index) => {
     const bad = (what, fix) => fail(tool, `record channel ${name} key ${index} ${what}; ${fix}.`);
     if (!isPlainObject(key) || !Number.isFinite(key.time)) throw bad('has no finite time', 'pass a record from copyKeys');
-    if (index > 0 && !(key.time - channel.keys[index - 1].time > TIME_TOLERANCE)) throw bad(`has time ${key.time}, not after key ${index - 1}`, 'pass keys sorted by strictly rising time');
+    if (index > 0 && !(key.time > channel.keys[index - 1].time)) throw bad(`has time ${key.time}, not after key ${index - 1}`, 'pass keys sorted by strictly rising time');
     const values = componentsOf(key.value);
     if (values.length !== channel.size || !values.every(Number.isFinite)) throw bad(`needs a value of ${channel.size} finite numbers`, 'pass a record from copyKeys');
     for (const field of ['inTangent', 'outTangent']) {
@@ -312,17 +372,21 @@ function readRecordKeys(tool, channel) {
 }
 
 function readTargets(tool, record, into) {
-  if (into === undefined) return record.channels.map(channel => ({ id: channel.id, property: channel.property, ...(channel.kind === undefined ? {} : { kind: channel.kind }) }));
+  if (into === undefined) return record.channels.map(channelOf);
+  const kindOf = index => into[index].kind ?? record.channels[index].kind;
   const valid = Array.isArray(into) && into.length === record.channels.length
-    && into.every(target => isPlainObject(target) && typeof target.id === 'string' && typeof target.property === 'string');
-  if (!valid) throw fail(tool, `into must list one { id, property } per copied channel (${record.channels.length}), in the order of the record, such as ${shown(record.channels.map(channel => ({ id: channel.id, property: channel.property })))}; got ${shown(into)}.`);
-  return into;
+    && into.every(target => isPlainObject(target) && typeof target.property === 'string')
+    && into.every((target, index) => hasValidId({ ...target, kind: kindOf(index) }));
+  if (!valid) throw fail(tool, `into must list one { id, property } per copied channel (${record.channels.length}), in the order of the record, such as ${shown(record.channels.map(channelOf))}; got ${shown(into)}.`);
+  return into.map((target, index) => (kindOf(index) === undefined ? target : { ...target, kind: kindOf(index) }));
 }
 
 function trackKeyFrom(source, target, key, offset, flip) {
   const prepared = flip ? flippedKey(source.property, key) : structuredClone(key);
-  prepared.time = key.time + offset;
-  if (target.interpolation !== 'CUBICSPLINE') {
+  const time = key.time + offset;
+  prepared.time = time < 0 && time >= -TIME_TOLERANCE ? 0 : time;
+  const interpolation = target.interpolation ?? defaultInterpolation(target.property);
+  if (interpolation !== 'CUBICSPLINE') {
     delete prepared.inTangent;
     delete prepared.outTangent;
     delete prepared.handleType;
@@ -335,14 +399,19 @@ function trackKeyFrom(source, target, key, offset, flip) {
       prepared.handleType = 'auto';
     }
   }
-  if (target.interpolation !== 'LINEAR' && target.interpolation !== 'SMOOTH') delete prepared.easing;
+  if (interpolation !== 'LINEAR' && interpolation !== 'SMOOTH') delete prepared.easing;
   return prepared;
 }
 
+function expectedSize(track) {
+  if (track.keyframes.length > 0) return componentsOf(track.keyframes[0].value).length;
+  return VECTOR_SIZES[track.kind ?? 'node']?.[track.property] ?? 1;
+}
+
 function pasteIntoTrack(tool, track, source, offset, mode, flip) {
-  const size = track.keyframes.length === 0 ? source.size : componentsOf(track.keyframes[0].value).length;
+  const size = expectedSize(track);
   if (size !== source.size) {
-    throw fail(tool, `cannot paste ${shown(source.id)} ${source.property} (${source.size} values per key) into ${shown(track.id)} ${track.property} (${size} values per key); pass an into channel whose values have ${source.size} numbers.`);
+    throw fail(tool, `cannot paste ${nameOf(source)} (${source.size} values per key) into ${nameOf(track)} (${size} values per key); pass an into channel whose values have ${source.size} numbers.`);
   }
   const pasted = source.keys.map(key => trackKeyFrom(source, track, key, offset, flip));
   const first = pasted[0].time;
@@ -352,10 +421,17 @@ function pasteIntoTrack(tool, track, source, offset, mode, flip) {
     const replaced = pasted.some(added => Math.abs(added.time - key.time) <= TIME_TOLERANCE);
     return !inside && !replaced;
   });
+  const pastedTimes = new Set();
+  for (const added of pasted) {
+    if (pastedTimes.has(added.time)) throw fail(tool, `two pasted keys of ${nameOf(source)} land on the same time (${added.time} s) after the offset ${offset} and the clamp at 0; pass an offset that keeps them apart.`);
+    pastedTimes.add(added.time);
+  }
   const merged = sortedKeys([...kept, ...pasted]);
   if (merged.length > MAX_KEYS_PER_TRACK) throw fail(tool, `pasting into ${shown(track.id)} ${track.property} would make ${merged.length} keys, over the limit of ${MAX_KEYS_PER_TRACK}; paste fewer keys, or use mode "replace_range" to clear the span first.`);
   const result = { ...track, keyframes: merged };
-  return track.interpolation === 'CUBICSPLINE' && merged.length >= 2 ? refreshKeyHandles(result) : result;
+  if (track.interpolation !== 'CUBICSPLINE') return result;
+  if (merged.length < 2) throw fail(tool, `pasting into ${nameOf(track)} would leave a spline track with ${merged.length} key, and a spline needs at least two; paste more keys, or paste into a LINEAR track.`);
+  return refreshKeyHandles(result);
 }
 
 /**
@@ -373,16 +449,17 @@ export function pasteKeys(tracks, record, { offset = 0, mode = 'mix', flip = fal
   if (!Number.isFinite(offset)) throw fail(tool, `offset must be a number of seconds, such as 1.5; got ${shown(offset)}.`);
   if (!PASTE_MODES.includes(mode)) throw fail(tool, `mode must be one of ${PASTE_MODES.join(', ')}; got ${shown(mode)}.`);
   if (typeof flip !== 'boolean') throw fail(tool, `flip must be true or false; got ${shown(flip)}.`);
-  const targets = readTargets(tool, record, into).map(target => (flip ? { ...target, id: oppositeSideName(target.id) ?? target.id } : target));
+  const flipped = target => (target.id === undefined ? target : { ...target, id: oppositeSideName(target.id) ?? target.id });
+  const targets = readTargets(tool, record, into).map(target => (flip ? flipped(target) : target));
   const result = tracks.map(track => structuredClone(track));
   record.channels.forEach((source, index) => {
     const target = targets[index];
     const position = result.findIndex(track => sameChannel(track, target));
     const earliest = source.keys.reduce((least, key) => Math.min(least, key.time), Infinity) + offset;
-    if (!Number.isFinite(earliest) || earliest < -TIME_TOLERANCE) throw fail(tool, `offset ${offset} would put a key of ${shown(source.id)} before 0 s; pass an offset of ${-Math.min(...source.keys.map(key => key.time))} or more.`);
+    if (!Number.isFinite(earliest) || earliest < -TIME_TOLERANCE) throw fail(tool, `offset ${offset} would put a key of ${nameOf(source)} before 0 s; pass an offset of ${-Math.min(...source.keys.map(key => key.time))} or more.`);
     if (position === -1) {
       if (result.length >= MAX_TRACKS) throw fail(tool, `pasting would make more than ${MAX_TRACKS} tracks; paste into existing channels with into.`);
-      const empty = { ...(target.kind === undefined ? {} : { kind: target.kind }), id: target.id, property: target.property, interpolation: source.interpolation, keyframes: [] };
+      const empty = { ...channelOf(target), interpolation: source.interpolation, keyframes: [] };
       result.push(pasteIntoTrack(tool, empty, source, offset, mode, flip));
       return;
     }

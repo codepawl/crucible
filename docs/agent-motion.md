@@ -638,6 +638,7 @@ import { loadKeyHandles } from 'crucible/addons/mesh';
 const { setKeyHandleTypes, moveKeyHandle, copyKeys, pasteKeys } = await loadKeyHandles();
 
 const track = {
+  kind: 'node',
   id: 'lamp',
   property: 'translation',
   interpolation: 'LINEAR',
@@ -654,6 +655,7 @@ const pulled = moveKeyHandle(smooth, { time: 1, side: 'out', slope: [0, 4, 0] })
 
 // Copy 0 to 2 s of the left arm and paste it 3 s later onto the right arm, mirrored.
 const tracks = [{
+  kind: 'node',
   id: 'arm.L',
   property: 'rotation',
   interpolation: 'LINEAR',
@@ -679,6 +681,10 @@ Things to know:
 - Pasting linear or step keys into a spline track turns them into `auto` keys. Pasting spline keys into a linear or step track drops the handles.
 - A `vector` key straightens a segment only when the key at the other end is `vector` too.
 - `auto` uses the slope between the two neighbour keys and flat handles at the first and last key.
+- A `camera`, `sun`, `environment` or `effects` track has no `id`, as in a motion recipe: name its channel as `{ kind: 'camera', property: 'eye' }`. The other kinds need an `id`.
+- `setKeyHandleTypes` refuses a `visible` track, which steps between shown and hidden and cannot be a spline. Converting a `LINEAR` rotation track flips a quaternion to the sign of the key before it when the two point away from each other, which is the same rotation, so the spline does not pass through the zero quaternion. Pasted keys that land on one time after the offset and the clamp at 0 are refused.
+- Converting a `LINEAR` track to a spline gives every key both handles. A key you did not pick gets the slopes toward its neighbours, so a segment between two such keys keeps the shape it had. A spline also needs two keys, and `moveKeyHandle` refuses a track whose key carries an `easing`, as `setKeyHandleTypes` does.
+- Pasting into a spline track that would end with one key is refused. A new track takes the kind of the copied channel unless `into` names one, and its keys must have the value size of the property (3 for `translation`, 4 for `rotation`). A visibility track without `interpolation` is copied as `STEP`.
 - `pasteKeys` refuses a record whose `size` is not a whole number matching each key value, whose key times do not rise strictly, or whose values or tangents hold a number that is not finite. The error names the channel and key index.
 
 Limits are the existing ones: at most 128 tracks and 256 keys per track.
