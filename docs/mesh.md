@@ -1530,3 +1530,50 @@ smallest stretch of the face's triangles, so 1 means angles are kept and a layou
 The energy is measured at a layout scale fixed at the start of the call, so the layout cannot lower it by shrinking.
 `uv_pack` and the Studio UV tab find islands from the uv alone and do not read `uv_rip`, so they treat a ripped face that
 still shares its uv with a neighbour as part of that neighbour's island until you move it.
+
+### Several named UV maps in code
+
+A mesh can hold up to 8 named UV maps. One of them is the active map, stored as the corner `uv` that unwrap, project,
+pack and the UV edits above read and write, so none of them changes. `loadUvMaps()` from `crucible/addons/mesh` loads
+the functions on first use. They return a new mesh and never change the one you pass. No recipe edit, stack node or MCP
+tool reaches them today, `scene_capabilities` does not list them, and Studio has no UV map list yet.
+
+```js
+import { loadUvMaps, loadUvEdits } from 'crucible/addons/mesh';
+
+const { addUvMap, setActiveUvMap, listUvMaps } = await loadUvMaps();
+const { relaxUvs } = await loadUvEdits();
+const withSecond = addUvMap(mesh, 'detail', { copyFrom: 'UVMap' });
+const relaxedDetail = setActiveUvMap(relaxUvs(setActiveUvMap(withSecond, 'detail')).mesh, 'UVMap');
+const names = listUvMaps(relaxedDetail);
+```
+
+| Function | What it does |
+| --- | --- |
+| `listUvMaps(mesh)` | Every map as `{ name, active, count }`, sorted by name. A mesh with a `uv` has the active map, called `UVMap` until you rename it. |
+| `addUvMap(mesh, name, { copyFrom })` | Adds a map. `copyFrom` names a map to copy (the active one too); without it every corner starts at (0, 0). |
+| `removeUvMap(mesh, name)` | Drops a map. The active map cannot be removed: make another one active first. |
+| `renameUvMap(mesh, from, to)` | Renames a map and keeps the active flag. |
+| `setActiveUvMap(mesh, name)` | Makes the map the stored `uv`; the previous active map moves to its own entry. Naming the active map returns the mesh as it is. |
+| `getUvMap(mesh, name)` | `{ name, active, data }`, a copy of two floats per corner. |
+| `joinMeshesWithUvMaps(meshes, { matrices, slotMap })` | Joins the meshes in order with one active map (see below). |
+| `repairUvMaps(mesh, { active })` | Mends an inconsistent mesh: one marker, no extra map of the wrong size. |
+
+Names are 1 to 64 characters, each is used once, and `:` and the name `uv` are refused. Maps are stored as the corner attributes `uvmap:<name>` (two floats per
+corner), and the active name as the corner attribute `uvmap_active:<name>` once it is not `UVMap`. A mesh with a single map
+has neither, so it is byte for byte what it was before. Because they are plain corner attributes, `subdivide` and `bevel`
+keep every map with the right corner count (`tests/mesh-uv-maps.test.js`); the values of an extra map after such an edit
+follow whatever that edit does to a corner attribute it does not know, so check an edit you rely on before trusting the
+values. The maps also count toward the 32 user attributes of `listAttributes`. `decimate` drops every corner attribute, so it drops the
+extra maps too (as it already did); add them again afterwards if you need them.
+
+Joining meshes whose active maps differ needs `joinMeshesWithUvMaps([first, second], { matrices })`. Plain `joinMeshes` is not
+supported for them: the active name is a marker that it carries like data, so the result can name the wrong map or hold two
+active maps. The rule: the first mesh's active name stays active, the result holds every name any mesh has, and a mesh
+that lacks a name gives its own `uv` for it. Every uv function above throws on an inconsistent mesh (two markers, the
+active name also stored as an extra map, an extra map that is not two floats per corner) and names `repairUvMaps`.
+One plain join goes wrong without an error: a mesh with no extra maps joined to a mesh whose active map is not `UVMap`. The result reports the second mesh's map as active for the whole mesh, while the first half's `uv` still holds its own default map. Nothing can detect that afterwards, so join meshes that carry named maps with the function above.
+
+The baked light set is not part of the mesh model: it is the `lightUvs` of render geometry, written by the light bake.
+GLB export writes only the active map as `TEXCOORD_0` (and the baked light set as `TEXCOORD_1`); extra maps stay in the
+mesh and are not exported.
