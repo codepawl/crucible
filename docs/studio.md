@@ -112,9 +112,11 @@ The Paint tab holds Texture Paint and Vertex colors. The **Paint onto** row at t
 
 To paint a texture, use the Base Color channel and the Brush tool:
 
-1. Select an object that has UVs.
+1. Select an object.
 2. Drag across it in the viewport. A click paints one dab.
 3. Press Esc during a drag to cancel it.
+
+An object with no UVs, such as a new box, cylinder or cone, is unwrapped by its first stroke and the notice says so ("Unwrapped Cube so it can be painted."). The unwrap is the UV Editor's Angle Unwrap, and the same object always gets the same UVs. The shape keeps its surface but becomes an editable mesh, so its shape settings go. Undo takes back the stroke and the unwrap together. An object with more than 25,000 triangles is not unwrapped: the notice says to add UVs in the UV tab. An object that already has UVs is never unwrapped again. The default Solid shading hides paint, so switch the viewport to Material shading to see it.
 
 A stroke is one undo step named Paint stroke. A reload keeps it, and a GLB export holds the painted texture. The panel says why it cannot paint. Causes are a skinned object, shape keys, several parts or material slots, or a material a stroke cannot enter (an image, text, layered pattern or a tint over a pattern).
 
@@ -406,7 +408,7 @@ Pick an island and press **Pin** to freeze it. **Unpin** frees it again.
 
 ## Move, rotate and scale
 
-Each tool has its own handle shape: arrows move, rings turn and squares scale. A press within about 11 pixels of an axis or ring, or 16 pixels of its tip, takes it. The handles follow the object's own X, Y and Z, and the one under the pointer grows brighter.
+Each tool has its own handle shape: arrows move, rings turn and squares scale. A press within about 11 pixels of an axis or ring, or 16 pixels of its tip, takes it. The handles follow the object's own X, Y and Z, and the one under the pointer grows brighter. A group or empty has no shape of its own, so its handles stand in the middle of what it holds.
 
 | Tool | What a drag does | Snap step |
 | --- | --- | --- |
@@ -433,12 +435,12 @@ Scale keeps to the object's own axes in both.
 
 | Choice | Point |
 | --- | --- |
-| **Active part** (default) | The last part you picked |
-| **Selection centre** | The middle of the box around everything selected |
+| **Active part** | The last part you picked |
+| **Selection centre** (default) | The middle of the box around everything selected |
 | **Average of origins** | The mean of the parts' origins |
 | **Each part's origin** | Every part turns in place |
 
-One drag is one undo step. In edit mode the pivot is the selection centre of the vertices, edges or faces.
+With two or more objects selected, or one group that draws nothing itself, a 3D box in the selection colour surrounds everything the handles act on, and the handles stand at the middle of that box on all three axes. The box is the 12 edges of the combined bounds in world axes, a little outside the objects (4 percent of the longest edge, at least 2 cm). Edges that face the camera are solid; the edges of the faces turned away are thinner, fainter and dashed, and those faces carry a faint fill, so depth reads at a glance. Looking straight down an axis in an orthographic view the box is one plain rectangle. It follows the objects during a drag and is left out while a corner is behind the camera. One drag is one undo step. In edit mode the pivot is the selection centre of the vertices, edges or faces.
 
 ### Snapping
 

@@ -3251,7 +3251,7 @@ test('Settings change the snap, the handles and what the viewport shows, and are
     snapEnabled: false,
     snapTarget: 'increment',
     transformOrientation: 'local',
-    transformPivot: 'active',
+    transformPivot: 'bounds-center',
     gizmoSize: 'large',
     chatTextSize: 'medium',
     interfaceScale: 100,
@@ -3277,6 +3277,7 @@ test('Settings change the snap, the handles and what the viewport shows, and are
     agentThoughtBubble: 'partial',
     aiAutoAttachSelection: true,
     aiPanelCollapsedOnStart: false,
+    preferencesVersion: 2,
   });
 
   ui.label('Show or hide the grid').click();
