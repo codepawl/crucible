@@ -457,6 +457,21 @@ export const NODE_EDITOR_CSS = `
   padding: var(--studio-space-8);
   overflow: hidden;
 }
+/* The drawer body and the tab panel are plain blocks, so the editor would stop at its own content height; make the chain flex so the graph takes every pixel the drawer has. */
+.crucible-studio-drawer-body:not([hidden]):has(> [role="tabpanel"]:not([hidden]) > .crucible-studio-nodes-body) {
+  display: flex;
+  flex-direction: column;
+}
+.crucible-studio-drawer-body > [role="tabpanel"]:not([hidden]):has(> .crucible-studio-nodes-body) {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-block-size: min-content;
+}
+.crucible-studio .crucible-studio-nodes-body {
+  flex: 1 1 auto;
+  min-block-size: min-content;
+}
 .crucible-studio-nodes-host,
 .crucible-studio-nodes {
   display: flex;
