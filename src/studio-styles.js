@@ -45,7 +45,9 @@ export const STUDIO_CSS = `
   --studio-space-12: 12px; --studio-space-16: 16px; --studio-space-24: 24px;
   --studio-rail-gap: var(--studio-space-8); --studio-rail-btn: 28px;
   --studio-tab-hover: color-mix(in srgb, var(--studio-text) 8%, transparent); --studio-tab-active: color-mix(in srgb, var(--studio-text) 12%, transparent);
-  --studio-scroll-thumb: color-mix(in srgb, var(--studio-text) 40%, transparent);
+  --studio-scroll-thumb: color-mix(in srgb, var(--studio-text) 28%, transparent);
+  --studio-scroll-thumb-hover: color-mix(in srgb, var(--studio-text) 48%, transparent);
+  --studio-scrollbar-size: 6px;
   --studio-scroll-fade: 16px;
   --studio-top: 68px;
   --studio-rail: 44px;
@@ -600,8 +602,8 @@ export const STUDIO_CSS = `
 .crucible-studio[data-desktop="true"] .crucible-studio-menubar input {
   -webkit-app-region: no-drag;
 }
-/* A window drag region swallows clicks, so while a menu or popover is open the bar stops dragging and a click on it closes the menu. */
-.crucible-studio[data-desktop="true"]:has(:popover-open) .crucible-studio-menubar {
+/* A window drag region swallows clicks, so while a menu, a popover or a name field is open the bar stops dragging and a click on it closes that. */
+.crucible-studio[data-desktop="true"]:has(:popover-open, .crucible-studio-name-input) .crucible-studio-menubar {
   -webkit-app-region: no-drag;
 }
 .crucible-studio-brand {
@@ -873,6 +875,9 @@ export const STUDIO_CSS = `
   -webkit-app-region: no-drag;
   /* On the closed rule too, so a menu keeps its layout while it fades out. */
   gap: 2px;
+  /* The placement code sets a max height from the room in the window; a taller menu scrolls inside. */
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .crucible-studio-popover:popover-open { display: grid; }
 /* A menu grows from the corner nearest its trigger (the script writes the origin and the shift when it opens). */
@@ -1707,25 +1712,27 @@ ${STUDIO_PROPERTY_PANELS_CSS}
   mask-image:
     linear-gradient(to bottom, transparent 0, #000 var(--studio-fade-top), #000 calc(100% - var(--studio-fade-bottom)), transparent 100%),
     linear-gradient(#000, #000);
-  mask-size: calc(100% - 8px) 100%, 8px 100%;
+  mask-size: calc(100% - var(--studio-scrollbar-size)) 100%, var(--studio-scrollbar-size) 100%;
   mask-position: 0 0, 100% 0;
   mask-repeat: no-repeat;
 }
 .crucible-studio-scroll[data-fade-top="true"] { --studio-fade-top: var(--studio-scroll-fade); }
 .crucible-studio-scroll[data-fade-bottom="true"] { --studio-fade-bottom: var(--studio-scroll-fade); }
-.crucible-studio-scroll::-webkit-scrollbar {
-  inline-size: 8px;
-  block-size: 8px;
+/* Every scroll area inside Studio, menus and popovers included, uses the same thin bar instead of the system one. */
+.crucible-studio ::-webkit-scrollbar {
+  inline-size: var(--studio-scrollbar-size);
+  block-size: var(--studio-scrollbar-size);
 }
-.crucible-studio-scroll::-webkit-scrollbar-button { display: none; }
-.crucible-studio-scroll::-webkit-scrollbar-track,
-.crucible-studio-scroll::-webkit-scrollbar-corner { background: transparent; }
-.crucible-studio-scroll::-webkit-scrollbar-thumb {
+.crucible-studio ::-webkit-scrollbar-button { display: none; }
+.crucible-studio ::-webkit-scrollbar-track,
+.crucible-studio ::-webkit-scrollbar-corner { background: transparent; }
+.crucible-studio ::-webkit-scrollbar-thumb {
   border-radius: 999px;
   background: var(--studio-scroll-thumb);
 }
+.crucible-studio ::-webkit-scrollbar-thumb:hover { background: var(--studio-scroll-thumb-hover); }
 @supports not selector(::-webkit-scrollbar) {
-  .crucible-studio-scroll {
+  .crucible-studio * {
     scrollbar-width: thin;
     scrollbar-color: var(--studio-scroll-thumb) transparent;
   }

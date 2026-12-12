@@ -131,6 +131,44 @@ test('area mode refuses other moves, int and bool data, rotations and a taken na
   assert.throws(() => convertAttributeDomain(both, { name: 'v', from: 'face', to: 'point', mode: 'area' }), /already has v/);
 });
 
+test('a point whose faces are each below the floor takes the mean even when their sum is above it', () => {
+  const side = Math.sqrt(2 * 3e-13);
+  const wide = Math.sqrt(2 * 9e-13);
+  const positions = [0, 0, 0, side, 0, 0, 0, side, 0, -wide, 0, 0, 0, -wide, 0, 10, 10, 10, 11, 10, 10, 11, 11, 10, 10, 11, 10];
+  const tiny = build(positions, [0, 3, 6, 10], [0, 1, 2, 0, 3, 4, 5, 6, 7, 8]);
+  const mesh = faceFloat(tiny, [0, 10, 100]);
+  const moved = read(convertAttributeDomain(mesh, { name: 'v', from: 'face', to: 'point', mode: 'area' }), 'v');
+  close(moved.slice(0, 1), [5], 'both incident faces are below 1e-12 of the largest face, so the plain mean');
+});
+
+test('a stored attribute name survives an area move, as it does a mean move', () => {
+  const flat = strip();
+  const stored = createMeshData({ ...flat, attributes: { point: { 'attr:heat': { data: Float32Array.from([0, 1, 2, 3, 4, 5, 6]), size: 1 } }, edge: {}, face: {}, corner: {} } });
+  const onFaces = convertAttributeDomain(stored, { name: 'attr:heat', from: 'point', to: 'face' });
+  for (const mode of ['mean', 'area']) {
+    const back = convertAttributeDomain(onFaces, { name: 'attr:heat', from: 'face', to: 'point', mode });
+    assert.equal(getAttribute(back, 'attr:heat').domain, 'point', mode);
+    assert.equal(read(back, 'attr:heat').length, 7, mode);
+    assert.equal(Object.hasOwn(back.attributes.face, 'attr:heat'), false, mode);
+  }
+});
+
+test('a value that is not finite is refused with its real name and what to pass', () => {
+  for (const bad of [NaN, Infinity, -Infinity]) {
+    assert.throws(() => faceFloat(strip(), [10, bad]), new RegExp(`v value 1 must be a finite number, got ${bad}; pass a finite number such as 0 instead`));
+  }
+  assert.throws(() => faceFloat(strip(), [10, 'x']), /got "x"; pass a finite number/);
+});
+
+test('area mode refuses a mesh over the element limit and says what to pass', () => {
+  const pointCount = 1_000_001;
+  const positions = new Array(pointCount * 3).fill(0);
+  positions.splice(0, 9, 0, 0, 0, 1, 0, 0, 0, 1, 0);
+  const huge = faceFloat(build(positions, [0, 3], [0, 1, 2]), [4]);
+  assert.throws(() => convertAttributeDomain(huge, { name: 'v', from: 'face', to: 'point', mode: 'area' }), /works on up to 1000000 elements.*Split the mesh into parts of at most 1000000 elements first\.$/);
+  assert.throws(() => convertAttributeDomain(huge, { name: 'v', from: 'face', to: 'point' }), /works on up to 1000000 elements/);
+});
+
 test('built-in names are refused', () => {
   const builtIn = createMeshData({ ...strip(), attributes: { point: {}, edge: {}, face: { crease: { data: Float32Array.from([0, 1]), size: 1 } }, corner: {} } });
   for (const mode of ['area', 'mean']) {

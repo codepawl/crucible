@@ -739,7 +739,10 @@ const smooth = convertAttributeDomain(mesh, { name: 'heat', from: 'face', to: 'p
 
 Area mode takes `float`, `float2`, `float3` and `color` attributes only and refuses every other pair of domains, `int`, `bool`,
 rotations, built-in names and a name already on the point domain, each with what to pass instead. A point whose faces all have an
-area under one trillionth of the largest face falls back to the plain mean, so a flat or tiny mesh never divides by a near-zero sum.
+area under one trillionth of the largest face falls back to the plain mean, so a flat or tiny mesh never divides by a near-zero sum;
+the test is on each face around the point, not on their sum. Area mode works on up to 1,000,000 elements like the mean move and
+refuses a larger mesh and says to split it first. A stored name such as `attr:heat` keeps its name through the move.
+A value that is not a finite number is refused when it is written (`got NaN; pass a finite number such as 0 instead`).
 Faces are measured by the size of their summed edge cross products, which holds for a concave face. The input mesh is not changed.
 The mean rules sit in `convertAttribute`; this function adds the `mode` and the same built-in-name guard.
 
@@ -1763,15 +1766,16 @@ if (!report.ok) {
 | `limit` | How many face pairs and face numbers to list, 0 to 100000, default 200. `counts` always cover everything and `truncated` says a list was cut. |
 | `tolerance` | A share of the UV bounding box, 1e-9 to 0.01, default 1e-5. A sliver shallower than this, a triangle thinner than this and two corners closer than this count as touching, so rounding noise on a shared edge is not an overlap. |
 | `udim` | `true` allows tiles: u from 0 to 10 and v from 0 up, and a triangle may not cross a tile line. Default `false`: everything must lie in the 0 to 1 square. |
-| `maxTriangles`, `maxPairs` | Caps, default 2000000 triangles and 5000000 candidate pairs. A mesh or a heavily stacked layout over a cap fails with the value to raise. |
+| `maxTriangles`, `maxPairs` | Caps, default 2000000 triangles and 5000000 candidate pairs. A mesh or a heavily stacked layout over a cap fails with the value to raise. Each overlapping face pair is kept as one record of about 100 bytes, so the default can hold about half a gigabyte and the largest `maxPairs` (50000000) several gigabytes; raise it only when the machine has the room. Many small triangles packed into a small part of a much larger layout are refused before the scan with a message to spread the islands or check a smaller part. |
 
 The result carries `ok` (true when there is no overlap, no degenerate, no flipped and no out-of-bounds triangle),
 `overlapArea` in UV units (the sum over triangle pairs, so a point under three layers counts three times),
 `overlapFraction` (that sum over `usedArea`, the area of the triangles that have one) and the lists `pairs`,
 `degenerateFaces`, `flippedFaces` and `outOfBoundsFaces`. A pair is `stacked` when two triangles coincide within the
 tolerance: an exact duplicate. A mirrored island on top of another shows as an overlap and as `flipped`. Faces are
-triangulated the way the renderer does (the shorter diagonal of a quad, ear clipping above four corners); two triangles of
-one face are never compared. A layout of 100000 triangles with no overlap takes about half a second.
+triangulated the way the renderer does (the shorter diagonal of a quad, ear clipping above four corners). Two triangles of
+one face are compared too, so a face whose own UV folds over itself shows as a pair with `faceA` equal to `faceB`. A mesh whose
+`uv` holds fewer than two numbers for every corner is refused with the count it needs. A layout of 100000 triangles with no overlap takes about half a second.
 
 ### Game-ready packaging in code
 
