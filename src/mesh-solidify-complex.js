@@ -2,6 +2,7 @@ import { vertexGroupWeights, MAX_MESH_VERTICES } from './mesh-data.js';
 import { MATERIAL_SLOT_ATTRIBUTE, MAX_MATERIAL_SLOTS } from './mesh-operations.js';
 import { MeshBuilder } from './mesh-stack.js';
 import { edgeCornerTable, cornerFaces, UnionFind } from './mesh-topology.js';
+import { assertNoCoincidentFaces, measureShellOverlap } from './mesh-solidify-checks.js';
 
 // Solidify, complex mode: every face becomes a slab whose two sides are offset planes. Around an edge shared by any
 // number of faces the sides that face the same gap join into one shell vertex line, so the result is the boundary of
@@ -9,6 +10,7 @@ import { edgeCornerTable, cornerFaces, UnionFind } from './mesh-topology.js';
 
 export const SOLIDIFY_THICKNESS_MODES = Object.freeze(['fixed', 'even', 'constraints']);
 export const DEFAULT_MAX_REACH = 3;
+const OPTION_NAMES = Object.freeze(['mode', 'thickness', 'offset', 'thicknessMode', 'maxReach', 'group', 'groupFactor', 'rim', 'materialOffset', 'rimMaterialOffset', 'name', 'maxVertices', 'maxFaces']);
 const MIN_EVEN_COSINE = 0.25;
 const SAME_PLANE_DOT = 1 - 1e-12;
 const OUTER = 0;
@@ -112,6 +114,8 @@ function validateOptions(options) {
   if (options === null || typeof options !== 'object' || Array.isArray(options)) {
     throw new TypeError('solidifyMeshComplex needs options like { thickness: 0.1 }.');
   }
+  const unknown = Object.keys(options).filter(key => !OPTION_NAMES.includes(key));
+  if (unknown.length) throw new RangeError(`solidify does not know the option ${unknown.map(key => JSON.stringify(key)).join(', ')}. Valid options: ${OPTION_NAMES.join(', ')}.`);
   const { mode = 'complex', thickness, offset = -1, thicknessMode = 'constraints', maxReach = DEFAULT_MAX_REACH, groupFactor = 0, maxVertices = 250_000, maxFaces = 250_000, materialOffset = 0, rimMaterialOffset = 0 } = options;
   if (mode !== 'complex') throw new RangeError(`solidifyMeshComplex runs mode "complex", not ${JSON.stringify(mode)}. Pass mode: "complex" or leave it out; the default simple mode is solidifyMesh.`);
   if (!Number.isFinite(thickness) || thickness <= 0) throw new RangeError(`solidify thickness must be a finite number above 0, got ${thickness}. Pass a wall thickness such as 0.05.`);
@@ -190,10 +194,14 @@ function cornerAngles(mesh) {
  * normal; 1 inner, against it). Faces around an edge are sorted by angle; the side of a face that turns toward the next face
  * joins the side of that face that turns back, so each pair of neighbours gets its own wall.
  */
-function joinSides(mesh, table, frames, groups) {
-  const sets = new UnionFind(mesh.cornerCount * 2);
-  const faceOfCorner = cornerFaces(mesh);
-  const nextOf = corner => (corner + 1 === mesh.faceOffsets[faceOfCorner[corner] + 1] ? mesh.faceOffsets[faceOfCorner[corner]] : corner + 1);
+function joinSides(mesh, table, frames, groups, faceOfCorner, splitKeys) {
+  const sets = new UnionFind(mesh.cornerCount * 4);
+  const nextOf = corner => nextCorner(mesh, faceOfCorner, corner);
+  for (let corner = 0; corner < mesh.cornerCount; corner++) {
+    for (const side of [OUTER, INNER]) {
+      if (!splitKeys.has(corner * 2 + side)) sets.union(halfNode(corner, 0, side), halfNode(corner, 1, side));
+    }
+  }
   const positions = mesh.positions;
   let boundaryEdges = 0;
   let nonManifoldEdges = 0;
@@ -209,7 +217,9 @@ function joinSides(mesh, table, frames, groups) {
     const axis = normalize([positions[to] - positions[from], positions[to + 1] - positions[from + 1], positions[to + 2] - positions[from + 2]]);
     const entries = corners.map(corner => {
       const startsAtFrom = mesh.cornerVertices[corner] * 3 === from;
-      return { corner, face: faceOfCorner[corner], atFrom: startsAtFrom ? corner : nextOf(corner), atTo: startsAtFrom ? nextOf(corner) : corner, away: awayFromEdge(mesh, faceOfCorner[corner], from, axis) };
+      const startHalf = corner * 2;
+      const endHalf = nextOf(corner) * 2 + 1;
+      return { corner, face: faceOfCorner[corner], atFrom: startsAtFrom ? startHalf : endHalf, atTo: startsAtFrom ? endHalf : startHalf, away: awayFromEdge(mesh, faceOfCorner[corner], from, axis) };
     });
     const reference = entries.find(entry => entry.away) ?? null;
     const side = reference ? cross(axis, reference.away) : null;
@@ -219,12 +229,91 @@ function joinSides(mesh, table, frames, groups) {
       const following = entries[(index + 1) % entries.length];
       const first = sideFacing(entry.away && cross(axis, entry.away), entry.face, frames);
       const second = sideFacing(following.away && cross(axis, following.away).map(value => -value), following.face, frames);
-      for (const [firstCorner, secondCorner] of [[entry.atFrom, following.atFrom], [entry.atTo, following.atTo]]) sets.union(firstCorner * 2 + first, secondCorner * 2 + second);
+      for (const [firstHalf, secondHalf] of [[entry.atFrom, following.atFrom], [entry.atTo, following.atTo]]) sets.union(firstHalf * 2 + first, secondHalf * 2 + second);
     });
   }
   groups.boundaryEdges = boundaryEdges;
   groups.nonManifoldEdges = nonManifoldEdges;
   return sets;
+}
+
+/** A face corner has two halves: slot 0 for the edge that leaves it and slot 1 for the edge that arrives. */
+const halfNode = (corner, slot, side) => (corner * 2 + slot) * 2 + side;
+
+function nextCorner(mesh, faceOfCorner, corner) {
+  const face = faceOfCorner[corner];
+  return corner + 1 === mesh.faceOffsets[face + 1] ? mesh.faceOffsets[face] : corner + 1;
+}
+
+function previousCorner(mesh, faceOfCorner, corner) {
+  const face = faceOfCorner[corner];
+  return corner === mesh.faceOffsets[face] ? mesh.faceOffsets[face + 1] - 1 : corner - 1;
+}
+
+/**
+ * Ends of a free edge (a wall that stops inside a surface) whose outer and inner side were joined into one shell vertex, which
+ * happens when the surface closes around that vertex: the wall would pinch to a point.
+ */
+function pinchedEnds(mesh, table, sets, faceOfCorner) {
+  const ends = [];
+  for (let edge = 0; edge < mesh.edgeCount; edge++) {
+    if (table.edgeOffsets[edge + 1] - table.edgeOffsets[edge] !== 1) continue;
+    const corner = table.edgeCorners[table.edgeOffsets[edge]];
+    for (const [wallCorner, slot] of [[corner, 0], [nextCorner(mesh, faceOfCorner, corner), 1]]) {
+      const root = sets.find(halfNode(wallCorner, slot, OUTER));
+      if (root === sets.find(halfNode(wallCorner, slot, INNER))) ends.push({ edge, wallCorner, slot, root, splitKeys: new Set() });
+    }
+  }
+  return ends;
+}
+
+/** Corners (as corner * 2 + side) of the faces on the shared edge that leaves a pinched wall end, on the joined side, with no free edge. */
+function splitCandidates(mesh, table, sets, faceOfCorner, end) {
+  const { wallCorner, slot } = end;
+  const vertex = mesh.cornerVertices[wallCorner];
+  const sharedEdge = slot === 0 ? mesh.cornerEdges[previousCorner(mesh, faceOfCorner, wallCorner)] : mesh.cornerEdges[wallCorner];
+  const isFree = edge => table.edgeOffsets[edge + 1] - table.edgeOffsets[edge] === 1;
+  const keys = [];
+  for (const edgeCorner of table.edgeCorners.subarray(table.edgeOffsets[sharedEdge], table.edgeOffsets[sharedEdge + 1])) {
+    const corner = mesh.cornerVertices[edgeCorner] === vertex ? edgeCorner : nextCorner(mesh, faceOfCorner, edgeCorner);
+    if (isFree(mesh.cornerEdges[corner]) || isFree(mesh.cornerEdges[previousCorner(mesh, faceOfCorner, corner)])) continue;
+    for (const side of [OUTER, INNER]) {
+      if (sets.find(halfNode(corner, 0, side)) === end.root || sets.find(halfNode(corner, 1, side)) === end.root) keys.push(corner * 2 + side);
+    }
+  }
+  return keys;
+}
+
+function wallEndError(mesh, end) {
+  const from = mesh.edgeVertices[end.edge * 2];
+  const to = mesh.edgeVertices[end.edge * 2 + 1];
+  const vertex = mesh.cornerVertices[end.wallCorner];
+  return new RangeError(`solidify complex cannot close the end of the wall edge ${from}-${to} at vertex ${vertex}: the surface around that vertex closes behind it. Make the wall start on the border of the surface, or split the surface along the wall.`);
+}
+
+/**
+ * Join the sides. Where a wall ends inside a closed fan of faces, the faces on the wall's edge get a second corner at that vertex (one
+ * for the wall side, one for the rest of the fan) so the end of the wall has shell vertices of its own.
+ */
+function joinWithWallEnds(mesh, table, frames, counts, faceOfCorner, rim) {
+  const splitKeys = new Set();
+  const known = new Map();
+  for (let round = 0; ; round++) {
+    const sets = joinSides(mesh, table, frames, counts, faceOfCorner, splitKeys);
+    const ends = rim ? pinchedEnds(mesh, table, sets, faceOfCorner) : [];
+    if (!ends.length) return { sets, wallEnds: [...known.values()] };
+    let added = false;
+    for (const end of ends) {
+      const record = known.get(`${end.wallCorner}:${end.slot}`) ?? end;
+      known.set(`${end.wallCorner}:${end.slot}`, record);
+      for (const key of splitCandidates(mesh, table, sets, faceOfCorner, end)) {
+        record.splitKeys.add(key);
+        if (!splitKeys.has(key)) added = true;
+        splitKeys.add(key);
+      }
+    }
+    if (!added || round > 8) throw wallEndError(mesh, ends[0]);
+  }
 }
 
 /** The side of a face (outer along its normal, inner against it) that looks toward `direction`. */
@@ -268,14 +357,18 @@ function shellOffset(nodes, context) {
   const normals = [];
   const distances = [];
   const weights = [];
+  const seen = new Set();
   for (const node of nodes) {
-    const corner = node >> 1;
+    const corner = node >> 2;
+    const side = node & 1;
+    if (seen.has(corner * 2 + side)) continue;
+    seen.add(corner * 2 + side);
     const face = faceOfCorner[corner];
     if (frames.degenerate[face]) continue;
-    const sign = (node & 1) === OUTER ? 1 : -1;
+    const sign = side === OUTER ? 1 : -1;
     const normal = [0, 1, 2].map(axis => sign * frames.normals[face * 3 + axis]);
     normals.push(normal);
-    distances.push(shifts[node & 1] * vertexScale(mesh.cornerVertices[corner]));
+    distances.push(shifts[side] * vertexScale(mesh.cornerVertices[corner]));
     weights.push(angles[corner]);
   }
   if (thicknessMode === 'constraints') return solveShellOffset(normals, distances, maxReach);
@@ -299,7 +392,7 @@ function shellOffset(nodes, context) {
 function capLoops(rimQuads) {
   const uses = new Map();
   for (const quad of rimQuads) {
-    for (const [from, to] of [[quad.vertices[1], quad.vertices[2]], [quad.vertices[3], quad.vertices[0]]]) {
+    for (const [from, to] of quad.endEdges) {
       const key = from < to ? `${from}:${to}` : `${to}:${from}`;
       const entry = uses.get(key) ?? { count: 0, from, to, face: quad.face };
       entry.count++;
@@ -341,14 +434,62 @@ function shiftSlots(mesh, innerStart, rimStart, innerShift, rimShift) {
   }
 }
 
+/** A corner whose two halves ended up in different shell vertices adds a second vertex to the face, in the order the face is walked. */
 function addShellFace(builder, mesh, face, shellVertices, side, tags) {
   const corners = [];
   for (let corner = mesh.faceOffsets[face]; corner < mesh.faceOffsets[face + 1]; corner++) corners.push(corner);
   const inner = side === INNER;
   if (inner) corners.reverse();
-  const vertices = corners.map(corner => shellVertices[corner * 2 + side]);
-  const sourceEdges = corners.map((corner, index) => (inner ? mesh.cornerEdges[corners[(index + 1) % corners.length]] : mesh.cornerEdges[corner]));
-  builder.addFace(vertices, { sourceFace: face, sourceCorners: corners, sourceEdges, keepTags: !inner, tags });
+  const vertices = [];
+  const sourceCorners = [];
+  const sourceEdges = [];
+  corners.forEach((corner, index) => {
+    const leaving = shellVertices[halfNode(corner, 0, side)];
+    const arriving = shellVertices[halfNode(corner, 1, side)];
+    const walked = inner ? [leaving, arriving] : [arriving, leaving];
+    const nextEdge = inner ? mesh.cornerEdges[corners[(index + 1) % corners.length]] : mesh.cornerEdges[corner];
+    if (walked[0] !== walked[1]) {
+      vertices.push(walked[0]);
+      sourceCorners.push(corner);
+      sourceEdges.push(-1);
+    }
+    vertices.push(walked[1]);
+    sourceCorners.push(corner);
+    sourceEdges.push(nextEdge);
+  });
+  builder.addFace(vertices, { sourceFace: face, sourceCorners, sourceEdges, keepTags: !inner, tags });
+}
+
+/** The shell vertex that sits between the outer and inner vertex of a wall end, by wall corner and slot, where the wall stops inside a fan. */
+function wallEndMiddles(wallEnds, shellVertices) {
+  const middles = new Map();
+  for (const end of wallEnds) {
+    const outer = shellVertices[halfNode(end.wallCorner, end.slot, OUTER)];
+    const inner = shellVertices[halfNode(end.wallCorner, end.slot, INNER)];
+    const found = new Set();
+    for (const key of end.splitKeys) {
+      for (const slot of [0, 1]) found.add(shellVertices[halfNode(key >> 1, slot, key & 1)]);
+    }
+    found.delete(outer);
+    found.delete(inner);
+    if (found.size === 1) middles.set(`${end.wallCorner}:${end.slot}`, [...found][0]);
+  }
+  return middles;
+}
+
+/** The side quad of a free edge, with the middle vertex of a wall end added where there is one; `endEdges` are the edges that cap loops may close. */
+function rimQuad(mesh, shellVertices, middles, corner, next, face) {
+  const vertex = (at, slot, side) => shellVertices[halfNode(at, slot, side)];
+  const startMiddle = middles.get(`${corner}:0`);
+  const endMiddle = middles.get(`${next}:1`);
+  const vertices = [vertex(next, 1, OUTER), vertex(corner, 0, OUTER)];
+  if (startMiddle !== undefined) vertices.push(startMiddle);
+  vertices.push(vertex(corner, 0, INNER), vertex(next, 1, INNER));
+  if (endMiddle !== undefined) vertices.push(endMiddle);
+  const endEdges = [];
+  if (startMiddle === undefined) endEdges.push([vertex(corner, 0, OUTER), vertex(corner, 0, INNER)]);
+  if (endMiddle === undefined) endEdges.push([vertex(next, 1, INNER), vertex(next, 1, OUTER)]);
+  return { vertices, face, endEdges };
 }
 
 /**
@@ -366,14 +507,16 @@ export function solidifyMeshComplex(mesh, options) {
   if (!(mesh.positions instanceof Float32Array) || mesh.positions.some(value => !Number.isFinite(value))) {
     throw new RangeError('solidifyMeshComplex needs a mesh with finite positions. Clean the mesh with a weld or delete edit first.');
   }
+  assertNoCoincidentFaces(mesh);
   const table = edgeCornerTable(mesh);
   const frames = faceFrames(mesh);
   const counts = {};
-  const sets = joinSides(mesh, table, frames, counts);
-  const shellVertices = new Uint32Array(mesh.cornerCount * 2);
+  const faceOfCorner = cornerFaces(mesh);
+  const { sets, wallEnds } = joinWithWallEnds(mesh, table, frames, counts, faceOfCorner, rim);
+  const shellVertices = new Uint32Array(mesh.cornerCount * 4);
   const roots = new Map();
   const members = [];
-  for (let node = 0; node < mesh.cornerCount * 2; node++) {
+  for (let node = 0; node < mesh.cornerCount * 4; node++) {
     const root = sets.find(node);
     if (!roots.has(root)) {
       roots.set(root, members.length);
@@ -388,29 +531,32 @@ export function solidifyMeshComplex(mesh, options) {
   }
   const groupScale = group === undefined ? null : vertexGroupWeights(mesh, group);
   const context = {
-    mesh, frames, angles: cornerAngles(mesh), faceOfCorner: cornerFaces(mesh), thicknessMode, maxReach,
+    mesh, frames, angles: cornerAngles(mesh), faceOfCorner, thicknessMode, maxReach,
     shifts: [thickness * (offset + 1) / 2, -thickness * (offset - 1) / 2],
     vertexScale: vertex => (groupScale ? groupFactor + (1 - groupFactor) * Math.min(1, Math.max(0, groupScale[vertex])) : 1),
   };
   const builder = new MeshBuilder(mesh);
   let clampedVertices = 0;
-  for (const nodes of members) {
-    const vertex = mesh.cornerVertices[nodes[0] >> 1] * 3;
+  const shellShifts = new Float64Array(members.length * 3);
+  const shellSources = new Uint32Array(members.length);
+  members.forEach((nodes, shellVertex) => {
+    const sourceVertex = mesh.cornerVertices[nodes[0] >> 2];
+    const vertex = sourceVertex * 3;
     const { offset: shift, clamped } = shellOffset(nodes, context);
     if (clamped) clampedVertices++;
+    shellShifts.set(shift, shellVertex * 3);
+    shellSources[shellVertex] = sourceVertex;
     builder.addVertex(mesh.positions[vertex] + shift[0], mesh.positions[vertex + 1] + shift[1], mesh.positions[vertex + 2] + shift[2]);
-  }
+  });
   for (let face = 0; face < mesh.faceCount; face++) addShellFace(builder, mesh, face, shellVertices, OUTER, []);
   for (let face = 0; face < mesh.faceCount; face++) addShellFace(builder, mesh, face, shellVertices, INNER, [`${name}.inner`]);
   const rimQuads = [];
+  const middles = wallEndMiddles(wallEnds, shellVertices);
   if (rim) {
     for (let edge = 0; edge < mesh.edgeCount; edge++) {
       if (table.edgeOffsets[edge + 1] - table.edgeOffsets[edge] !== 1) continue;
       const corner = table.edgeCorners[table.edgeOffsets[edge]];
-      const face = context.faceOfCorner[corner];
-      const next = corner + 1 === mesh.faceOffsets[face + 1] ? mesh.faceOffsets[face] : corner + 1;
-      const vertices = [shellVertices[next * 2 + OUTER], shellVertices[corner * 2 + OUTER], shellVertices[corner * 2 + INNER], shellVertices[next * 2 + INNER]];
-      rimQuads.push({ vertices, face });
+      rimQuads.push(rimQuad(mesh, shellVertices, middles, corner, nextCorner(mesh, faceOfCorner, corner), faceOfCorner[corner]));
     }
   }
   for (const quad of rimQuads) builder.addFace(quad.vertices, { sourceFace: quad.face, keepTags: false, tags: [`${name}.rim`] });
@@ -421,6 +567,7 @@ export function solidifyMeshComplex(mesh, options) {
   const report = {
     degenerateFaces: frames.count, boundaryEdges: counts.boundaryEdges, nonManifoldEdges: counts.nonManifoldEdges,
     clampedVertices, capFaces: loops.length, unclosedRimEdges: unclosed,
+    ...measureShellOverlap(mesh, shellSources, shellShifts),
   };
   return { mesh: result, report };
 }

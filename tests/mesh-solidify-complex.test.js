@@ -234,3 +234,131 @@ test('the recipe stays on simple solidify and the lazy loader reaches the comple
   const module = await loadSolidifyComplex();
   assert.equal(module.solidifyMeshComplex, solidifyMeshComplex);
 });
+
+// A flat floor of size by size quads in y = 0 with a wall quad standing on the edge between two floor vertices.
+function floorWithWall(size, [fromX, fromZ], [toX, toZ]) {
+  const points = [];
+  const faces = [];
+  const id = (x, z) => z * (size + 1) + x;
+  for (let z = 0; z <= size; z++) for (let x = 0; x <= size; x++) points.push([x, 0, z]);
+  for (let z = 0; z < size; z++) for (let x = 0; x < size; x++) faces.push([id(x, z), id(x, z + 1), id(x + 1, z + 1), id(x + 1, z)]);
+  const top = points.length;
+  points.push([fromX, 1, fromZ], [toX, 1, toZ]);
+  faces.push([id(fromX, fromZ), id(toX, toZ), top + 1, top]);
+  return makeMesh(points, faces);
+}
+
+function assertSolid(mesh, expectedVolume, label) {
+  assert.deepEqual(problemKinds(mesh), [], label);
+  assert.ok(Math.abs(signedVolume(mesh) - expectedVolume) < 1e-6, `${label}: volume ${signedVolume(mesh)} against ${expectedVolume}`);
+}
+
+test('a wall that stands on an edge ending at an interior vertex gives a closed solid with the hand volume', () => {
+  // Floor area times 0.1 plus the wall of area 1 times 0.1; with offset -1 the slabs grow away from each other and do not overlap.
+  const cases = [
+    ['2 by 2 floor, wall from the centre to the border', floorWithWall(2, [1, 1], [2, 1]), 0.5],
+    ['3 by 3 floor, wall between two interior vertices', floorWithWall(3, [1, 1], [2, 1]), 1],
+    ['3 by 3 floor, wall from the border to an interior vertex', floorWithWall(3, [0, 1], [1, 1]), 1],
+    ['3 by 3 floor, wall from an interior vertex to the border', floorWithWall(3, [2, 1], [3, 1]), 1],
+  ];
+  for (const [label, source, volume] of cases) {
+    const { mesh, report } = solidifyMeshComplex(source, { thickness: 0.1 });
+    assert.equal(report.unclosedRimEdges, 0, label);
+    assertSolid(mesh, volume, label);
+  }
+  const wall = solidifyMeshComplex(floorWithWall(3, [0, 1], [3, 1]), { thickness: 0.1 }).mesh;
+  assertSolid(wall, 0.9 + 0.3, 'wall from border to border');
+});
+
+test('a wall on one spoke of a closed fan of triangles gives a closed solid', () => {
+  const points = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [-1, 0, 0], [0, -1, 0], [0.5, 0, 1]];
+  const faces = [[0, 1, 2], [0, 2, 3], [0, 3, 4], [0, 4, 1], [0, 1, 5]];
+  // Floor area 2 and wall area 0.5, each 0.1 thick, so 0.25 (the oblique border edges of the diamond add a sliver of 0.003).
+  const { mesh } = solidifyMeshComplex(makeMesh(points, faces), { thickness: 0.1 });
+  assert.deepEqual(problemKinds(mesh), []);
+  assert.ok(Math.abs(signedVolume(mesh) - 0.25) < 0.005, `volume ${signedVolume(mesh)}`);
+});
+
+test('a wall on one spoke of a square fan with straight borders has the exact hand volume', () => {
+  const ring = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
+  const points = [[0, 0, 0], ...ring.map(([x, y]) => [x, y, 0]), [0.5, 0, 1]];
+  const faces = ring.map((_, index) => [0, index + 1, ((index + 1) % ring.length) + 1]);
+  faces.push([0, 1, 9]);
+  // Floor 2 by 2 is 4 and the wall 0.5, each 0.1 thick.
+  assertSolid(solidifyMeshComplex(makeMesh(points, faces), { thickness: 0.1 }).mesh, 0.45, 'square fan with a wall');
+});
+
+test('a wall that ends inside the floor is centred without a gap or a fold', () => {
+  const { mesh } = solidifyMeshComplex(floorWithWall(2, [1, 1], [2, 1]), { thickness: 0.1, offset: 0 });
+  assert.deepEqual(problemKinds(mesh), []);
+  assert.equal(lintMesh(mesh, { topology: false }).parts.count, 1);
+});
+
+function randomUnit(seed) {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6D2B79F5) >>> 0;
+    let mixed = state;
+    mixed = Math.imul(mixed ^ (mixed >>> 15), mixed | 1);
+    mixed ^= mixed + Math.imul(mixed ^ (mixed >>> 7), mixed | 61);
+    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+test('120 seeded flat grids with one extra triangle on an edge all give a clean closed solid', () => {
+  for (let seed = 1; seed <= 120; seed++) {
+    const next = randomUnit(seed);
+    const points = [];
+    const faces = [];
+    for (let y = 0; y <= 2; y++) for (let x = 0; x <= 2; x++) points.push([x, y, 0]);
+    for (let y = 0; y < 2; y++) {
+      for (let x = 0; x < 2; x++) {
+        const corner = y * 3 + x;
+        faces.push([corner, corner + 1, corner + 4], [corner, corner + 4, corner + 3]);
+      }
+    }
+    const base = faces[Math.floor(next() * faces.length)];
+    const edge = next() < 0.5 ? [base[0], base[1]] : [base[1], base[2]];
+    points.push([next() * 2, next() * 2, 0.3 + next()]);
+    faces.push(next() < 0.5 ? [edge[0], edge[1], points.length - 1] : [edge[1], edge[0], points.length - 1]);
+    for (const offset of [0, -1]) {
+      const { mesh } = solidifyMeshComplex(makeMesh(points, faces), { thickness: 0.02, offset });
+      assert.deepEqual(problemKinds(mesh), [], `seed ${seed} offset ${offset}`);
+      assert.ok(signedVolume(mesh) > 0, `seed ${seed} offset ${offset}`);
+    }
+  }
+});
+
+test('faces on the same points are refused with both face numbers, whatever their winding', () => {
+  const square = [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]];
+  const meshes = [
+    makeMesh(square, [[0, 1, 2, 3], [3, 2, 1, 0]]),
+    makeMesh(square, [[0, 1, 2, 3], [0, 1, 2, 3]]),
+    makeMesh([...square, ...square], [[0, 1, 2, 3], [7, 6, 5, 4]]),
+  ];
+  for (const source of meshes) {
+    for (const offset of [-1, 0, 1]) assert.throws(() => solve(source, { offset }), /faces 0 and 1 on the same points.*Delete one of them, or weld the mesh and remove doubles/);
+  }
+  const apart = makeMesh([...square, ...square.map(([x, y]) => [x, y, 0.5])], [[0, 1, 2, 3], [4, 5, 6, 7]]);
+  assert.doesNotThrow(() => solve(apart, {}));
+});
+
+// A channel of the given width: a floor and two walls, wound so that offset -1 grows into the channel.
+function channel(width) {
+  const points = [[0, 0, 0], [0, 1, 0], [width, 1, 0], [width, 0, 0], [0, 0, 1], [0, 1, 1], [width, 0, 1], [width, 1, 1]];
+  return makeMesh(points, [[0, 3, 2, 1], [0, 1, 5, 4], [3, 6, 7, 2]].map(face => [...face].reverse()));
+}
+
+test('a thickness larger than the gap of a channel is reported, a wide channel is not', () => {
+  const tight = solidifyMeshComplex(channel(0.2), { thickness: 0.5 });
+  assert.equal(tight.report.thicknessExceedsGap, true);
+  assert.equal(tight.report.overlappingVertices, 8);
+  assert.ok(Math.abs(tight.report.smallestGap - 0.2) < 1e-6, `gap ${tight.report.smallestGap}`);
+  const wide = solidifyMeshComplex(channel(2), { thickness: 0.5 });
+  assert.equal(wide.report.thicknessExceedsGap, undefined);
+  assert.equal(solidifyMeshComplex(fold(90), { thickness: 0.25 }).report.thicknessExceedsGap, undefined);
+});
+
+test('an option with a misspelt name is refused with the list of valid names', () => {
+  assert.throws(() => solve(fold(90), { thicknes: 0.1 }), /does not know the option "thicknes".*Valid options: mode, thickness, offset, thicknessMode/);
+});
