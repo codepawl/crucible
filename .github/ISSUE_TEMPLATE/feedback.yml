@@ -49,7 +49,7 @@ body:
   - type: dropdown
     id: progress
     attributes:
-      label: How far did you get?
+      label: How far did you get? (optional)
       options:
         - Finished what I wanted
         - Got a result, but not what I wanted
@@ -58,7 +58,7 @@ body:
   - type: dropdown
     id: stuck
     attributes:
-      label: Where did you get stuck or lose the most time?
+      label: Where did you get stuck or lose the most time? (optional)
       description: Pick all that apply.
       multiple: true
       options:
@@ -80,7 +80,7 @@ body:
   - type: dropdown
     id: missing
     attributes:
-      label: What is missing that you need most?
+      label: What is missing that you need most? (optional)
       description: Pick the few that matter most.
       multiple: true
       options:
@@ -103,7 +103,7 @@ body:
   - type: dropdown
     id: agent
     attributes:
-      label: Which agent or editor do you use with it?
+      label: Which agent or editor do you use with it? (optional)
       description: Pick all that apply.
       multiple: true
       options:
@@ -119,7 +119,7 @@ body:
   - type: dropdown
     id: again
     attributes:
-      label: Would you use it again?
+      label: Would you use it again? (optional)
       options:
         - Yes, I already do
         - Yes, when the missing parts land
