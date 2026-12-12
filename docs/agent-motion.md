@@ -570,6 +570,42 @@ scene.apply([
 
 Limits are the existing ones: at most 128 bones, 128 tracks and 256 keys per track. Every function names the value and what to pass when it refuses.
 
+### Key handle and copy and paste functions
+
+Library functions set how a keyed curve leaves and enters each key, and copy keys from one set of channels into another. They take plain motion tracks and return new tracks (the inputs are never changed). Load them on first use with `const keys = await loadKeyHandles()` from `crucible/addons/mesh`. They are not MCP tools and `scene_capabilities` does not list them, so an agent cannot call them over MCP today. The results go into `set-motion`.
+
+A handle is the slope (value change per second) a `CUBICSPLINE` key leaves with (`outTangent`) and arrives with (`inTangent`). A key can also hold a `handleType`, which `set-motion` does not accept yet: pass the tracks through `stripKeyHandleTypes` first. The sampler never reads the field, so a track without it samples exactly as before.
+
+| Type | What the handles do |
+| --- | --- |
+| `free` | Stay as they are; each side moves alone. |
+| `aligned` | Share one slope, so they stay on one line when one moves. |
+| `vector` | Point at the neighbouring keys, so a segment between two vector keys is a straight line. |
+| `auto` | Take the slope that runs through the two neighbours; flat at the first and last key. |
+| `auto_clamped` | Like `auto`, but flat at a peak or dip and limited to three times the smaller neighbouring chord slope, so the curve stays between its two key values. |
+
+```js
+import { loadKeyHandles } from 'crucible/addons/mesh';
+
+const { setKeyHandleTypes, moveKeyHandle, copyKeys, pasteKeys } = await loadKeyHandles();
+
+// Smooth the curve without overshoot, then pull one handle (the key becomes aligned).
+const smooth = setKeyHandleTypes(track, { type: 'auto_clamped' });
+const pulled = moveKeyHandle(smooth, { time: 1, side: 'out', slope: 4 });
+
+// Copy 0 to 2 s of the left arm and paste it 3 s later onto the right arm, mirrored.
+const record = copyKeys(tracks, { channels: [{ id: 'arm.L', property: 'rotation' }], fromTime: 0, toTime: 2 });
+const mirrored = pasteKeys(tracks, record, { offset: 3, flip: true, mode: 'replace_range' });
+```
+
+- `setKeyHandleTypes(track, { type, times })`: sets the type of the keys at `times` (every key when left out) and recomputes their handles; the track becomes `CUBICSPLINE` and needs two keys and no per-key `easing`. Other keys keep their handles.
+- `refreshKeyHandles(track)`: recomputes every `auto`, `auto_clamped` and `vector` key, for use after a value moved.
+- `moveKeyHandle(track, { time, side, slope })`: `side` is `in` or `out`, `slope` a number or one number per value component. A `free` key changes one side, an `aligned` key both; a `vector` key becomes `free` and an `auto` key becomes `aligned`.
+- `copyKeys(tracks, { channels, fromTime, toTime })`: keys between the two times (inclusive) of the listed `{ id, property }` channels (all tracks by default) as one JSON record. A range with no key is refused.
+- `pasteKeys(tracks, record, { offset, mode, flip, into })`: adds `offset` seconds to each key time and puts the keys in `into` (one `{ id, property }` per copied channel, the source channel by default; a missing track is created). `mix` (default) keeps existing keys and replaces one at an identical time; `replace_range` first clears every key from the first to the last pasted time. `flip` pastes onto the opposite side with `oppositeSideName` (`arm.L` to `arm.R`) and mirrors rotation and translation across x. Keys stay sorted, the handles of automatic keys are recomputed, and a channel with another number of values per key is refused with the size to pass.
+
+Limits are the existing ones: at most 128 tracks and 256 keys per track.
+
 ## Internal sampling helpers
 
 `normalizeAgentMotion(input, recipe)` returns canonical plain JSON, or `null` for absent motion.

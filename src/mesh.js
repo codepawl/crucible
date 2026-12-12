@@ -79,6 +79,10 @@ export function loadWeightTools() {
 export function loadSkinWeightOps() {
   return import('./skin-weight-ops.js');
 }
+/** Loads setKeyHandleTypes, refreshKeyHandles, moveKeyHandle, stripKeyHandleTypes, copyKeys and pasteKeys (handle types, copy and paste of motion keys) on first use. */
+export function loadKeyHandles() {
+  return import('./animation-key-handles.js');
+}
 /** Loads uvIslands, weldUvs, stitchUvs, ripUvs, relaxUvs, minimizeUvStretch and uvStretch (edits of a uv layout) on first use. */
 export function loadUvEdits() {
   return import('./mesh-uv-edit.js');
