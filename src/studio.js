@@ -809,6 +809,31 @@ function appendHullOutline(documentReference, gizmoSvg, points, active) {
   gizmoSvg.append(createSvgElement(documentReference, 'polygon', { class: 'crucible-studio-selection-outline', ...attributes }));
 }
 
+// How much of each edge a corner tick covers; 1 would draw the whole cage.
+const SELECTION_BOX_TICK_FRACTION = 0.22;
+const SELECTION_BOX_EDGES = Object.freeze([[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]]);
+
+/** The box around everything the handles act on: a short tick at each corner along its three edges, so it frames the selection without a cage that fights the handles. */
+export function selectionBoxPathData(corners, fraction = SELECTION_BOX_TICK_FRACTION) {
+  const parts = [];
+  for (const [from, to] of SELECTION_BOX_EDGES) {
+    const start = corners[from];
+    const end = corners[to];
+    const reach = Math.min(fraction, 0.5);
+    const near = { x: start.x + (end.x - start.x) * reach, y: start.y + (end.y - start.y) * reach };
+    const far = { x: end.x + (start.x - end.x) * reach, y: end.y + (start.y - end.y) * reach };
+    parts.push(`M${start.x.toFixed(1)} ${start.y.toFixed(1)}L${near.x.toFixed(1)} ${near.y.toFixed(1)}`);
+    parts.push(`M${end.x.toFixed(1)} ${end.y.toFixed(1)}L${far.x.toFixed(1)} ${far.y.toFixed(1)}`);
+  }
+  return parts.join('');
+}
+
+function appendSelectionBox(documentReference, gizmoSvg, controller) {
+  const box = controller.selectionBoundsBox();
+  if (!box) return;
+  gizmoSvg.append(createSvgElement(documentReference, 'path', { class: 'crucible-studio-selection-box', d: selectionBoxPathData(box.corners) }));
+}
+
 // Over a mask that outlines the whole selection: the active object at its own width, from its shape when it fits the
 // triangle budget alone, from a second mask of its own when it is over the budget, else (no second mask) from its hull.
 function appendActiveOverMask(documentReference, gizmoSvg, controller, activeOutlineMask, width, height) {
@@ -941,6 +966,7 @@ function renderGizmoMarkup(documentReference, gizmoSvg, controller, outlineMask,
     if (layers.activeExists) appendSelectionSilhouette(documentReference, gizmoSvg, layers.active, 'active');
   }
   for (const outline of outlines.sort((first, second) => Number(first.active) - Number(second.active))) appendHullOutline(documentReference, gizmoSvg, outline.points, outline.active);
+  if (!hideSelectionOutline && !clippedAway) appendSelectionBox(documentReference, gizmoSvg, controller);
   appendDragTrace(documentReference, gizmoSvg, controller.dragTrace());
   const handles = controller.gizmoHandles();
   if (clippedAway || !handles || !handles.origin.visible) {

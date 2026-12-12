@@ -51,7 +51,9 @@ function mountStudio(testContext) {
     dispatch(canvas, 'pointerup', { ...position, ...modifiers });
   };
   const pressKey = (key, properties = {}) => dispatch(dom.document, 'keydown', { key, ...properties });
-  return { studio, controller, click, pressKey };
+  // The pivot picker starts on the selection centre; these tests are about the active part's origin, so they pick it.
+  const useActivePivot = () => studio.setPreference('transformPivot', 'active');
+  return { studio, controller, click, pressKey, useActivePivot };
 }
 
 function pickThree(ui) {
@@ -218,6 +220,7 @@ function assertNearVector(actual, expected, tolerance = 0.01, message = '') {
 
 test('Rotate turns and orbits every selected root around the active pivot as one undo step', testContext => {
   const ui = mountStudio(testContext);
+  ui.useActivePivot();
   const { controller } = ui;
   pickThree(ui);
   controller.setTool('rotate');
@@ -260,6 +263,7 @@ test('cancelling a grouped rotate drag restores all positions and rotations with
 
 test('Scale uniformly and along one axis scales every selected root around the active pivot as one undo step', testContext => {
   const ui = mountStudio(testContext);
+  ui.useActivePivot();
   const { controller } = ui;
   pickThree(ui);
   controller.setTool('scale');

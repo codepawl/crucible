@@ -137,10 +137,10 @@ test('a part under a turned parent is carried about the pivot in world space', a
   near(worldPosition(controller, 'right'), [-2, 0.5, 0], 'right went to the left');
 });
 
-test('the pivot is a stored preference, Active part to start, and an unknown value falls back', () => {
-  assert.equal(STUDIO_PREFERENCE_DEFAULTS.transformPivot, 'active');
+test('the pivot is a stored preference, Selection centre to start, and an unknown value falls back', () => {
+  assert.equal(STUDIO_PREFERENCE_DEFAULTS.transformPivot, 'bounds-center');
   assert.equal(normalizeStudioPreferences({ transformPivot: 'median' }).transformPivot, 'median');
-  assert.equal(normalizeStudioPreferences({ transformPivot: 'cursor' }).transformPivot, 'active');
+  assert.equal(normalizeStudioPreferences({ transformPivot: 'cursor' }).transformPivot, 'bounds-center');
   assert.deepEqual([...TRANSFORM_PIVOT_IDS], ['active', 'bounds-center', 'median', 'individual']);
 });
 

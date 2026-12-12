@@ -131,7 +131,7 @@ export const STUDIO_PREFERENCE_DEFAULTS = Object.freeze({
   snapEnabled: false,
   snapTarget: 'increment',
   transformOrientation: 'local',
-  transformPivot: 'active',
+  transformPivot: 'bounds-center',
   gizmoSize: 'medium',
   chatTextSize: 'medium',
   interfaceScale: 100,

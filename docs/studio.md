@@ -416,12 +416,12 @@ Scale keeps to the object's own axes in both.
 
 | Choice | Point |
 | --- | --- |
-| **Active part** (default) | The last part you picked |
-| **Selection centre** | The middle of the box around everything selected |
+| **Active part** | The last part you picked |
+| **Selection centre** (default) | The middle of the box around everything selected |
 | **Average of origins** | The mean of the parts' origins |
 | **Each part's origin** | Every part turns in place |
 
-One drag is one undo step. In edit mode the pivot is the selection centre of the vertices, edges or faces.
+With two or more objects selected, or one group that draws nothing itself, a thin box of corner ticks frames what the handles act on. It follows the objects during a drag and is drawn in the selection colour at reduced strength. One drag is one undo step. In edit mode the pivot is the selection centre of the vertices, edges or faces.
 
 ### Snapping
 

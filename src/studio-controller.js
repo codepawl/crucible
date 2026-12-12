@@ -248,9 +248,9 @@ function localBoxOf(geometry) {
   return box;
 }
 
-// The middle of the box around the parts of `memberIds`, in world space, or null when none of them draws anything.
+// The world-space box around the parts of `memberIds` as { minimum, maximum }, or null when none of them draws anything.
 // Each geometry's box is read once, so asking every frame costs eight corners per part.
-function visibleCentreOf(parts, memberIds) {
+function visibleBoxOf(parts, memberIds) {
   const minimum = [Infinity, Infinity, Infinity];
   const maximum = [-Infinity, -Infinity, -Infinity];
   const corner = vec3.create();
@@ -266,7 +266,12 @@ function visibleCentreOf(parts, memberIds) {
       }
     }
   }
-  return minimum[0] === Infinity ? null : minimum.map((value, axis) => (value + maximum[axis]) / 2);
+  return minimum[0] === Infinity ? null : { minimum, maximum };
+}
+
+function visibleCentreOf(parts, memberIds) {
+  const box = visibleBoxOf(parts, memberIds);
+  return box ? box.minimum.map((value, axis) => (value + box.maximum[axis]) / 2) : null;
 }
 
 function partClearanceAlongNormal(parts, excludedIds, worldNormal, nodes, worldMatrices) {
@@ -1283,6 +1288,25 @@ export function createStudioController({
         z: ringPoints('z'),
       },
     };
+  }
+
+  // The box the handles act on, for two or more selected objects or one group that draws nothing itself: its eight corners
+  // on the screen in the order of the bit mask (x, then y, then z), or null when there is no such selection or a corner is behind the camera.
+  function selectionBoundsBox() {
+    if (selectedNodeIds.length === 0) return null;
+    const recipeNodes = currentScene.exportRecipe().nodes;
+    const roots = selectionRootsIn(recipeNodes);
+    // One selected object that draws something itself already shows its outline; a group that draws nothing gets the box.
+    if (roots.length < 2 && currentScene.parts.some(part => ownsPart(new Set(roots), part))) return null;
+    const box = visibleBoxOf(currentScene.parts, descendantIdsOfMany(recipeNodes, roots));
+    if (!box) return null;
+    const corners = [];
+    for (let mask = 0; mask < 8; mask += 1) {
+      const corner = projectWorldPoint([mask & 1 ? box.maximum[0] : box.minimum[0], mask & 2 ? box.maximum[1] : box.minimum[1], mask & 4 ? box.maximum[2] : box.minimum[2]]);
+      if (!corner.visible) return null;
+      corners.push(corner);
+    }
+    return { minimum: box.minimum, maximum: box.maximum, corners };
   }
 
   function selectionOutline() { return selectedNodeId ? nodeOutline(selectedNodeId) : null; }
@@ -3137,6 +3161,7 @@ export function createStudioController({
     dragTrace,
     setInteractionSettings,
     get interactionSettings() { return { moveSnapStep, rotateSnapDegrees, gizmoPixels, snapEnabled, snapTarget, lengthUnit, transformOrientation }; },
+    selectionBoundsBox,
     selectionOutline,
     selectionOutlineLayers,
     selectionSilhouette,
