@@ -418,6 +418,24 @@ Animate a key with the existing morph track: `{ "kind": "morph", "id": "blink", 
 from 0 to 1 add up, so two keys blend. A GLB export writes the targets, their names as `mesh.extras.targetNames` and the weights.
 Normals stay those of the base mesh. Test: `tests/mesh-shape-keys.test.js`.
 
+### Edit shape keys from code
+
+`blendFromShape` pulls chosen vertices toward a shape key, and `propagateToShapes` makes the shapes agree with an edit you made on the base. Both are library functions on render geometry (`positions`, `morphTargets`, `morphTargetNames`), where a shape key is one offset per vertex from the base, never an absolute position. They return a new geometry and leave the input alone. There is no recipe edit and no MCP field for them yet, and `scene_capabilities` does not list them.
+
+- `blendFromShape(geometry, { shape, factor, add, selection, target })` moves the selected vertices of the base: position = base + factor * offset. `factor` may be from -4 to 4, so it can overshoot or go the other way. With `target` it rewrites the offsets of that shape key instead and leaves the base: plain blend gives target + factor * (shape - target), and `add: true` gives target + factor * shape offset. On the base the two give the same numbers, because an offset already is the shape minus the base. It returns `{ geometry, changedVertices }`.
+- `propagateToShapes(geometry, { selection, shapes, propagateDelta })` sets the offsets of the selected vertices to 0 in every listed shape (default all), so each shape sits where the base now is. With `propagateDelta: true` each shape keeps its own offset from the base, which is what an offset does anyway, so nothing changes and it reports 0. There is no `previousBase`, because an offset needs no old base; passing one is refused with that explanation. It returns `{ geometry, changedVertices, changedShapes }`.
+- `selection` is `{ vertices: [0, 1] }` or `{ all: true }`. A shape name that does not exist is refused with the names that do.
+
+```js
+import { loadShapeBlend } from 'crucible/addons/mesh';
+
+const { blendFromShape, propagateToShapes } = await loadShapeBlend();
+const halfSmile = blendFromShape(geometry, { shape: 'smile', factor: 0.5, selection: { vertices: [0, 2] } }).geometry;
+const flattened = propagateToShapes(halfSmile, { selection: { vertices: [0, 2] } }).geometry;
+```
+
+Test: `tests/mesh-shape-blend.test.js`.
+
 ### Whole-mesh modifiers
 
 `weld`, `triangulate`, `edge_split`, `smooth`, `simple_deform`, `cast`, `screw`, `wireframe`, `skin`, `lattice`, `curve`, `hook`, `wave`, `smooth_laplacian`, `warp`, `bounding_box`, `convex_hull`, `ocean`, `build`, `repeat`, `simulate`, `weighted_normal`, `smooth_by_angle`, `normal_edit`, `recalc_normals`, `uv_warp`, `mask`, `to_curve`, `points`, `data_transfer`, `vertex_weight_edit`, `vertex_weight_mix`, `vertex_weight_proximity`, `corrective_smooth`, `surface_deform`, `laplacian_deform`, `mesh_deform` and `multires` take no selection and no name, and work as edits or stack nodes. Their fields and defaults are plain data in `MESH_MODIFIER_NOTES` (`src/agent-scene-capabilities.js`), which `scene_capabilities` returns as `meshModifiers`; the code is in `src/mesh-modifiers.js` and `src/mesh-restructure.js`.
@@ -1088,6 +1106,17 @@ Custom normals reach the exported GLB `NORMAL` accessor when the mesh geometry i
 | `uvSmooth` | `linear` (default, linear UV interpolation), `keep_corners` (Catmull-Clark UV smooth keeping UV island corners pinned) or `all` |
 
 Open boundary edges stay sharp unless `boundarySmooth` is `all`. Faces keep their tags, and non-UV corner attributes blend linearly. Edge attributes follow each half of a split edge. Point attributes carry over: an edge point averages its two ends and a face point the face's corners, while integer and boolean values take the first source instead. The size is checked before anything is built, so `levels: 4` on a mesh that would pass the face limit fails with the counts instead of running. Put `subdivide` before `uv_unwrap`.
+
+#### Vertex crease
+
+A mesh may carry a point attribute `crease` that keeps a vertex sharp while it subdivides. `setVertexCrease(mesh, { selection, value })` writes it (0 to 10, the same scale as the edge crease; 0 clears it). A vertex with a crease of 1 or more stays in place for that level, like a corner; a fraction blends the smooth position and the corner position. The value drops by one per level, so a crease of 3 holds a corner for 3 levels; the vertices a level adds start at 0. On a cube with corners at plus or minus 1, one level moves an uncreased corner to 5/9 of the way out, and a crease of 0.5 puts it halfway between that and the corner, at 7/9. A mesh without the attribute subdivides to the same bytes as before. A vertex crease sends `subdivide` through the JavaScript path, not the Rust/WASM accelerator. Library only: no recipe field or MCP field sets it yet, and nothing exports it (the edge crease is not exported either), but ops that keep point attributes carry it.
+
+```js
+import { loadShapeBlend } from 'crucible/addons/mesh';
+
+const { setVertexCrease } = await loadShapeBlend();
+const { mesh: creased } = setVertexCrease(cube, { selection: { vertices: [0] }, value: 3 });
+```
 
 #### Limit surface and the `keep_boundaries` UV mode
 

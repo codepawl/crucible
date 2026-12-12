@@ -176,7 +176,9 @@ function vertexPoints(level, faceCentroids, sharpness, boundarySmoothAll = false
       let sharp = smooth;
       if (isCorner) sharp = position;
       if (isCrease) sharp = (6 * position + sums.sharpNeighborSum[vertex * 3 + axis]) / 8;
-      points[vertex * 3 + axis] = smooth + (sharp - smooth) * Math.min(1, blend);
+      const semiSharp = smooth + (sharp - smooth) * Math.min(1, blend);
+      const pin = Math.min(1, level.vertexSharpness?.[vertex] ?? 0);
+      points[vertex * 3 + axis] = pin === 1 ? position : semiSharp + (position - semiSharp) * pin;
     }
   }
   return points;
@@ -495,6 +497,23 @@ function simpleEdgeMidpoints(level) {
   return points;
 }
 
+// A vertex crease drops by one per level like the edge crease; the vertices a level adds start at 0.
+function decayVertexSharpness(sharpness, nextCount) {
+  const next = new Float64Array(nextCount);
+  for (let vertex = 0; vertex < sharpness.length; vertex++) next[vertex] = Math.max(0, sharpness[vertex] - 1);
+  return next;
+}
+
+function vertexCreases(mesh) {
+  const creaseAttribute = mesh.attributes.point?.crease;
+  if (creaseAttribute && creaseAttribute.size !== 1) {
+    throw new TypeError(`subdivideMesh: the point crease attribute has ${creaseAttribute.size} values per vertex; pass one crease number per vertex (size 1).`);
+  }
+  const column = creaseAttribute?.data;
+  if (!column || !column.some(value => value > 0)) return null;
+  return Float64Array.from(column, value => Math.min(MAX_CREASE_SHARPNESS, Math.max(0, value)));
+}
+
 function refineLevel(level, { simple = false, boundarySmoothAll = false, uvSmooth = 'linear' } = {}) {
   const centroids = facePoints(level);
   let refinedEdges;
@@ -521,12 +540,14 @@ function refineLevel(level, { simple = false, boundarySmoothAll = false, uvSmoot
   };
   const edgeData = refineEdgeData({ ...level, ...cornerFaceRanges(level) }, next, level.attributes.edge);
   next.edgeSharpness = edgeData.sharpness;
+  if (level.vertexSharpness) next.vertexSharpness = decayVertexSharpness(level.vertexSharpness, next.vertexCount);
   next.attributes = {
     point: refinePointAttributes(level, level.attributes.point ?? {}),
     face: refineFaceAttributes(level, level.attributes.face),
     corner: refineCornerAttributes(level, level.attributes.corner, uvSmooth),
     edge: edgeData.attributes,
   };
+  if (next.vertexSharpness) next.attributes.point.crease = { data: Float32Array.from(next.vertexSharpness), size: 1 };
   return next;
 }
 
@@ -548,7 +569,8 @@ export function subdivideMesh(mesh, { levels = 1, crease, sharpness = MAX_CREASE
   if (!SUBDIVIDE_UV_SMOOTH.includes(uvSmooth)) throw new RangeError(`subdivideMesh: uvSmooth was ${uvSmooth}; pass one of ${SUBDIVIDE_UV_SMOOTH.join(', ')}.`);
   if (!SUBDIVIDE_BOUNDARY_SMOOTH.includes(boundarySmooth)) throw new RangeError(`subdivideMesh: boundarySmooth was ${boundarySmooth}; pass one of ${SUBDIVIDE_BOUNDARY_SMOOTH.join(', ')}.`);
   const initialSharpness = creaseSharpness(mesh, crease, sharpness);
-  let level = subdivideAccelerator?.(mesh, { levels, edgeSharpness: initialSharpness, mode, uvSmooth, boundarySmooth });
+  const vertexSharpness = vertexCreases(mesh);
+  let level = vertexSharpness ? null : subdivideAccelerator?.(mesh, { levels, edgeSharpness: initialSharpness, mode, uvSmooth, boundarySmooth });
   if (level) return level;
   level = {
     positions: Float64Array.from(mesh.positions),
@@ -556,6 +578,7 @@ export function subdivideMesh(mesh, { levels = 1, crease, sharpness = MAX_CREASE
     faceOffsets: mesh.faceOffsets, cornerVertices: mesh.cornerVertices,
     edgeVertices: mesh.edgeVertices, cornerEdges: mesh.cornerEdges,
     edgeSharpness: initialSharpness,
+    ...(vertexSharpness ? { vertexSharpness } : {}),
     attributes: mesh.attributes,
   };
   const stepOptions = { simple: mode === 'simple', boundarySmoothAll: boundarySmooth === 'all', uvSmooth };
