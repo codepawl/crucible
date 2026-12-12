@@ -115,6 +115,34 @@ test('bridge merge refuses what it cannot do and says what to pass', () => {
   assert.throws(() => run(open, bridge({ merge: true })), /touch one vertex twice/);
 });
 
+// An open square tube of `rowCount` rows of faces, its two ends the only open loops.
+function squareTube(rowCount) {
+  const corners = [[0, 0], [1, 0], [1, 1], [0, 1]];
+  const points = [];
+  for (let level = 0; level <= rowCount; level++) points.push(...corners.map(([x, y]) => [x, y, level]));
+  const faces = [];
+  for (let level = 0; level < rowCount; level++) {
+    for (let side = 0; side < 4; side++) {
+      const next = (side + 1) % 4;
+      faces.push([level * 4 + side, level * 4 + next, (level + 1) * 4 + next, (level + 1) * 4 + side]);
+    }
+  }
+  return polygonMesh(points, faces);
+}
+
+test('bridge merge refuses loops so close that the weld stacks faces on one edge', () => {
+  assert.throws(() => run(squareTube(2), bridge({ merge: true })), /too close to merge.*merge: false.*remove the faces between/);
+  const torus = run(squareTube(3), bridge({ merge: true }));
+  assert.deepEqual([torus.mesh.vertexCount, torus.mesh.faceCount], [12, 12]);
+  assertEveryEdgeShared(torus.mesh);
+});
+
+test('bridge profile refuses a negative factor that collapses or mirrors a row and names the lowest factor', () => {
+  assert.throws(() => run(twoRings(), bridge({ segments: 4, profileFactor: -0.25 })), /profileFactor: got -0.25; expected a number above -0.25 for this bridge/);
+  assert.throws(() => run(twoRings(), bridge({ segments: 4, profileFactor: -0.5 })), /expected a number above -0.25/);
+  assertHasPoint(run(twoRings(), bridge({ segments: 4, profileFactor: -0.2 })).mesh, [0.4, 0, 1]);
+});
+
 test('bridge smoothness bends the rows between the loops out the way the loops continue', () => {
   const plain = run(twoRings(), bridge({ segments: 2 })).mesh;
   assertHasPoint(plain, [1, 0, 2]);
@@ -133,7 +161,7 @@ test('bridge profile pushes the middle rows away from the centre by the chosen s
   at({ profileShape: 'smooth' }, 1.75);
   at({ profileShape: 'sphere' }, 1 + Math.sqrt(3) / 2);
   at({ profileShape: 'sharp' }, 1.5);
-  at({ profileFactor: -0.25 }, 0.25);
+  at({ profileFactor: -0.2 }, 0.4);
   assertHasPoint(run(twoRings(), bridge({ segments: 4, profileFactor: 0.25 })).mesh, [2, 0, 2]);
   assertSolid(run(twoRings(), bridge({ segments: 4, profileFactor: 0.25 })).mesh);
 });

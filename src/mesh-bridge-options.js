@@ -116,6 +116,7 @@ export function bridgeRowPoints(mesh, loops, near, far, segments, options) {
   const nearTangent = vertex => tangents[0].get(vertex) ?? tangents[1].get(vertex) ?? [0, 0, 0];
   const farTangent = vertex => tangents[1].get(vertex) ?? tangents[0].get(vertex) ?? [0, 0, 0];
   const rows = [];
+  let smallestFactor = -Infinity;
   for (let row = 1; row < segments; row++) {
     const fraction = row / segments;
     const straight = near.map((vertex, index) => {
@@ -132,11 +133,31 @@ export function bridgeRowPoints(mesh, loops, near, far, segments, options) {
       const slopeEnd = farTangent(far[index]).map(value => -value * distance);
       const curved = hermite(start, end, slopeStart, slopeEnd, fraction);
       const outward = unit(subtract(point, middle));
-      const push = options.profileFactor * PROFILE_CURVES[options.profileShape](fraction) * distance;
+      const reach = PROFILE_CURVES[options.profileShape](fraction) * distance;
+      const push = options.profileFactor * reach;
+      const radius = Math.hypot(...subtract(point, middle));
+      if (reach > 0 && radius > 1e-9) smallestFactor = Math.max(smallestFactor, -radius / reach);
       return point.map((value, axis) => value + options.smoothness * (curved[axis] - value) + push * outward[axis]);
     }));
   }
+  if (options.profileFactor < 0 && options.profileFactor <= smallestFactor + 1e-9) {
+    throw new RangeError(`profileFactor: got ${options.profileFactor}; expected a number above ${smallestFactor} for this bridge, since a lower one pulls a row onto the centre line or through it. Pass a factor above ${smallestFactor}.`);
+  }
   return rows;
+}
+
+function refuseOverSharedEdges(polygons) {
+  const faceCounts = new Map();
+  for (const { vertices } of polygons) {
+    vertices.forEach((vertex, corner) => {
+      const next = vertices[(corner + 1) % vertices.length];
+      const key = vertex < next ? `${vertex}:${next}` : `${next}:${vertex}`;
+      faceCounts.set(key, (faceCounts.get(key) ?? 0) + 1);
+    });
+  }
+  if ([...faceCounts.values()].some(count => count > 2)) {
+    throw new RangeError('The loops are too close to merge: the weld would leave an edge shared by more than two faces. Bridge them with merge: false, or remove the faces between them first.');
+  }
 }
 
 /**
@@ -159,9 +180,10 @@ export function mergeBridgeLoops(mesh, near, far, factor) {
   const polygons = facePolygons(mesh).map(polygon => {
     const vertices = polygon.vertices.map(vertex => replacement.get(vertex) ?? vertex);
     if (new Set(vertices).size !== vertices.length) {
-      throw new RangeError('Merging the loops would make a face touch one vertex twice, because one face lies between them. Bridge without merge, or merge loops with no face between them.');
+      throw new RangeError('The loops are too close to merge: the weld would make a face touch one vertex twice, because one face lies between them. Bridge them with merge: false, or remove the faces between them first.');
     }
     return { ...polygon, vertices };
   });
+  refuseOverSharedEdges(polygons);
   return { mesh: buildPolygonMesh(mesh, polygons, extraPositions, extraSources), mergedVertices: extraPositions.length };
 }
