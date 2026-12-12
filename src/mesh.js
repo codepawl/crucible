@@ -115,6 +115,10 @@ export function loadAttributeSampling() {
 export function loadInstanceAttributes() {
   return import('./instance-attributes.js');
 }
+/** Loads bakePointsToKeys and bakeInstancesToKeys (a simulated result as morph targets with keyed weights, or per-instance transform tracks, with key reduction) on first use. */
+export function loadSimKeyBake() {
+  return import('./bake-sim-keys.js');
+}
 /** Loads explodeMesh, particlesToMesh and particlesToInstances (carry a mesh's faces on particles, copy a mesh at each particle, list particle matrices) on first use. */
 export function loadParticleExplode() {
   return import('./particle-explode.js');
