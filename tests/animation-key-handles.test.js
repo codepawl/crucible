@@ -254,6 +254,27 @@ test('paste bounds the key and track counts', () => {
   assert.throws(() => pasteKeys(Array.from({ length: MAX_TRACKS + 1 }, () => many[0]), record), /at most 128/);
 });
 
+test('paste refuses a record that copyKeys did not make, naming the channel and key', () => {
+  const good = copyKeys([scalarTrack([0, 1], [0, 1], { interpolation: 'LINEAR' })]);
+  const withKeys = keys => ({ channels: [{ ...good.channels[0], keys }] });
+  const target = [scalarTrack([0, 1], [0, 1], { interpolation: 'LINEAR' })];
+  assert.throws(() => pasteKeys(target, { channels: [{ ...good.channels[0], size: 0 }] }), /size 0.*whole number/);
+  assert.throws(() => pasteKeys(target, { channels: [{ ...good.channels[0], size: 1.5 }] }), /size 1\.5/);
+  assert.throws(() => pasteKeys(target, { channels: [{ ...good.channels[0], size: 2 }] }), /key 0 needs a value of 2 finite numbers/);
+  assert.throws(() => pasteKeys(target, withKeys([{ time: 1, value: 0 }, { time: 1, value: 1 }])), /key 1 has time 1, not after key 0/);
+  assert.throws(() => pasteKeys(target, withKeys([{ time: 2, value: 0 }, { time: 1, value: 1 }])), /key 1.*strictly rising/);
+  assert.throws(() => pasteKeys(target, withKeys([{ time: 0, value: NaN }])), /key 0 needs a value of 1 finite/);
+  assert.throws(() => pasteKeys(target, withKeys([{ time: 0, value: 1, outTangent: Infinity }])), /key 0 has a outTangent/);
+  assert.throws(() => pasteKeys(target, withKeys([{ time: 0, value: 1, inTangent: [1, 2] }])), /key 0 has a inTangent/);
+});
+
+test('handle functions refuse two keys at the same time with both indices', () => {
+  const twin = scalarTrack([0, 1, 1 + 1e-10], [0, 1, 2]);
+  assert.throws(() => setKeyHandleTypes(twin, { type: 'auto' }), /keys 1 and 2 at the same time/);
+  assert.throws(() => refreshKeyHandles(twin), /keys 1 and 2 at the same time/);
+  assert.throws(() => moveKeyHandle(twin, { time: 0, side: 'out', slope: 1 }), /keys 1 and 2 at the same time/);
+});
+
 test('paste into a spline track recomputes automatic handles and gives pasted keys automatic ones', () => {
   const target = setKeyHandleTypes(scalarTrack([0, 1, 2], [0, 1, 2]), { type: 'auto' });
   const record = copyKeys([{ id: 'n', property: 'value', interpolation: 'LINEAR', keyframes: [{ time: 0, value: 5 }] }]);

@@ -589,11 +589,31 @@ import { loadKeyHandles } from 'crucible/addons/mesh';
 
 const { setKeyHandleTypes, moveKeyHandle, copyKeys, pasteKeys } = await loadKeyHandles();
 
+const track = {
+  id: 'lamp',
+  property: 'translation',
+  interpolation: 'LINEAR',
+  keyframes: [
+    { time: 0, value: [0, 0, 0] },
+    { time: 1, value: [0, 2, 0] },
+    { time: 2, value: [0, 1, 0] },
+  ],
+};
+
 // Smooth the curve without overshoot, then pull one handle (the key becomes aligned).
 const smooth = setKeyHandleTypes(track, { type: 'auto_clamped' });
-const pulled = moveKeyHandle(smooth, { time: 1, side: 'out', slope: 4 });
+const pulled = moveKeyHandle(smooth, { time: 1, side: 'out', slope: [0, 4, 0] });
 
 // Copy 0 to 2 s of the left arm and paste it 3 s later onto the right arm, mirrored.
+const tracks = [{
+  id: 'arm.L',
+  property: 'rotation',
+  interpolation: 'LINEAR',
+  keyframes: [
+    { time: 0, value: [0, 0, 0, 1] },
+    { time: 2, value: [0, 0.7071, 0, 0.7071] },
+  ],
+}];
 const record = copyKeys(tracks, { channels: [{ id: 'arm.L', property: 'rotation' }], fromTime: 0, toTime: 2 });
 const mirrored = pasteKeys(tracks, record, { offset: 3, flip: true, mode: 'replace_range' });
 ```
@@ -603,6 +623,15 @@ const mirrored = pasteKeys(tracks, record, { offset: 3, flip: true, mode: 'repla
 - `moveKeyHandle(track, { time, side, slope })`: `side` is `in` or `out`, `slope` a number or one number per value component. A `free` key changes one side, an `aligned` key both; a `vector` key becomes `free` and an `auto` key becomes `aligned`.
 - `copyKeys(tracks, { channels, fromTime, toTime })`: keys between the two times (inclusive) of the listed `{ id, property }` channels (all tracks by default) as one JSON record. A range with no key is refused.
 - `pasteKeys(tracks, record, { offset, mode, flip, into })`: adds `offset` seconds to each key time and puts the keys in `into` (one `{ id, property }` per copied channel, the source channel by default; a missing track is created). `mix` (default) keeps existing keys and replaces one at an identical time; `replace_range` first clears every key from the first to the last pasted time. `flip` pastes onto the opposite side with `oppositeSideName` (`arm.L` to `arm.R`) and mirrors rotation and translation across x. Keys stay sorted, the handles of automatic keys are recomputed, and a channel with another number of values per key is refused with the size to pass.
+
+Things to know:
+
+- On a rotation (quaternion) track the handle types apply to each component alone and the sampler normalises afterwards, so `auto_clamped` does not promise that a rotation component stays between its two key values.
+- A key counts as at the same time as another within 1e-9 s; that is the tolerance for replacing a key on paste. A track with two keys that close is refused by `setKeyHandleTypes`, `refreshKeyHandles` and `moveKeyHandle`, with both key indices.
+- Pasting linear or step keys into a spline track turns them into `auto` keys. Pasting spline keys into a linear or step track drops the handles.
+- A `vector` key straightens a segment only when the key at the other end is `vector` too.
+- `auto` uses the slope between the two neighbour keys and flat handles at the first and last key.
+- `pasteKeys` refuses a record whose `size` is not a whole number matching each key value, whose key times do not rise strictly, or whose values or tangents hold a number that is not finite. The error names the channel and key index.
 
 Limits are the existing ones: at most 128 tracks and 256 keys per track.
 

@@ -70,6 +70,14 @@ function sortedKeys(keyframes) {
   return keyframes.slice().sort((first, second) => first.time - second.time);
 }
 
+function refuseSameTimeKeys(tool, track, keys) {
+  for (let index = 1; index < keys.length; index += 1) {
+    if (keys[index].time - keys[index - 1].time <= TIME_TOLERANCE) {
+      throw fail(tool, `${shown(track.id)} ${track.property} has keys ${index - 1} and ${index} at the same time (${keys[index].time} s), so a handle has no slope; move one key or delete it, then try again.`);
+    }
+  }
+}
+
 function chord(from, to) {
   return componentsOf(from.value).map((value, axis) => (componentsOf(to.value)[axis] - value) / (to.time - from.time));
 }
@@ -157,6 +165,7 @@ export function setKeyHandleTypes(track, { type, times } = {}) {
   }
   const copy = structuredClone(track);
   copy.keyframes = sortedKeys(copy.keyframes);
+  refuseSameTimeKeys(tool, track, copy.keyframes);
   if (copy.keyframes.some(key => key.easing !== undefined)) throw fail(tool, 'a keyframe has an easing, which a spline track cannot hold; remove easing from every keyframe, or leave the track as it is.');
   const chosen = times === undefined ? copy.keyframes.map((key, index) => index) : times.map(time => {
     const index = indexOfTime(copy.keyframes, time);
@@ -175,6 +184,7 @@ export function refreshKeyHandles(track) {
   readTrack(tool, track);
   const copy = structuredClone(track);
   copy.keyframes = sortedKeys(copy.keyframes);
+  refuseSameTimeKeys(tool, track, copy.keyframes);
   copy.keyframes.forEach((key, index) => {
     if (key.handleType === 'auto' || key.handleType === 'auto_clamped' || key.handleType === 'vector') applyType(copy.keyframes, index, key.handleType);
   });
@@ -192,6 +202,7 @@ export function moveKeyHandle(track, { time, side, slope } = {}) {
   if (!SIDES.includes(side)) throw fail(tool, `side must be "in" or "out"; got ${shown(side)}.`);
   const copy = structuredClone(track);
   copy.keyframes = sortedKeys(copy.keyframes);
+  refuseSameTimeKeys(tool, track, copy.keyframes);
   const index = indexOfTime(copy.keyframes, time);
   if (index === -1) throw fail(tool, `time ${shown(time)} is not a key time of ${shown(track.id)} ${track.property}; pass one of: ${copy.keyframes.slice(0, 8).map(key => key.time).join(', ')}.`);
   const key = copy.keyframes[index];
@@ -277,7 +288,27 @@ function readRecord(tool, record) {
     && record.channels.every(channel => isPlainObject(channel) && typeof channel.id === 'string' && typeof channel.property === 'string'
       && Array.isArray(channel.keys) && channel.keys.length >= 1 && channel.keys.length <= MAX_KEYS_PER_TRACK);
   if (!valid) throw fail(tool, `record must be the result of copyKeys, { channels: [{ id, property, interpolation, size, keys }] } with at most ${MAX_TRACKS} channels of 1 to ${MAX_KEYS_PER_TRACK} keys; got ${shown(record)}.`);
+  record.channels.forEach(channel => readRecordKeys(tool, channel));
   return record;
+}
+
+function readRecordKeys(tool, channel) {
+  const name = `${shown(channel.id)} ${channel.property}`;
+  if (!Number.isInteger(channel.size) || channel.size < 1) {
+    throw fail(tool, `record channel ${name} has size ${shown(channel.size)}; pass the size from copyKeys, a whole number of 1 or more.`);
+  }
+  channel.keys.forEach((key, index) => {
+    const bad = (what, fix) => fail(tool, `record channel ${name} key ${index} ${what}; ${fix}.`);
+    if (!isPlainObject(key) || !Number.isFinite(key.time)) throw bad('has no finite time', 'pass a record from copyKeys');
+    if (index > 0 && !(key.time - channel.keys[index - 1].time > TIME_TOLERANCE)) throw bad(`has time ${key.time}, not after key ${index - 1}`, 'pass keys sorted by strictly rising time');
+    const values = componentsOf(key.value);
+    if (values.length !== channel.size || !values.every(Number.isFinite)) throw bad(`needs a value of ${channel.size} finite numbers`, 'pass a record from copyKeys');
+    for (const field of ['inTangent', 'outTangent']) {
+      if (key[field] === undefined) continue;
+      const tangent = componentsOf(key[field]);
+      if (tangent.length !== channel.size || !tangent.every(Number.isFinite)) throw bad(`has a ${field} that is not ${channel.size} finite numbers`, 'pass finite slopes or leave the tangent out');
+    }
+  });
 }
 
 function readTargets(tool, record, into) {
