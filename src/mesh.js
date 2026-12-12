@@ -79,6 +79,10 @@ export function loadWeightTools() {
 export function loadSkinWeightOps() {
   return import('./skin-weight-ops.js');
 }
+/** Loads computeHeatSkinWeights (skin weights by heat diffusion on the mesh surface, so a bone does not pull a nearby limb or the far side of a gap) on first use. */
+export function loadHeatSkinWeights() {
+  return import('./skin-heat-weights.js');
+}
 /** Loads setKeyHandleTypes, refreshKeyHandles, moveKeyHandle, stripKeyHandleTypes, copyKeys and pasteKeys (handle types, copy and paste of motion keys) on first use. */
 export function loadKeyHandles() {
   return import('./animation-key-handles.js');

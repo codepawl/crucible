@@ -495,7 +495,7 @@ negative to positive and a shin folds with positive values.
 
 A mesh node binds with `skin: { armature, maxInfluences, maxDistance }`. Weights are the distance from each vertex to each bone
 segment, `((nearest + softness) / (distance + softness))^4`, with the nearest four kept and normalised. Bone heat diffusion
-or a geodesic falloff would be smoother where two limbs pass close, but needs a sparse solve per bone; this method depends only on
+is smoother where two limbs pass close but needs a sparse solve per bone; it exists as the opt-in library function `computeHeatSkinWeights` (docs/skinning.md), not wired to `skin`. This method depends only on
 position, so vertices split at a hard edge get identical weights and seams never open. A vertex farther than `maxDistance`
 (default a quarter of the rig's size) from every bone still binds to its nearest bones and is reported as unweighted.
 
