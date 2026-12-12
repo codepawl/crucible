@@ -103,7 +103,7 @@ export function loadInstanceAttributes() {
 export function loadStrandDynamics() {
   return import('./hair-dynamics.js');
 }
-/** Loads resampleStrands, straightenStrands, rollStrands, braidStrands and shrinkwrapStrands (whole-strand hair groom ops) on first use. */
+/** Loads resampleStrands, coilStrands, braidStrands and shrinkwrapStrands (whole-strand hair groom ops) on first use. */
 export function loadHairGroomOps() {
   return import('./hair-groom-ops.js');
 }

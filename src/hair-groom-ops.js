@@ -1,11 +1,13 @@
-// Hair groom ops on whole strands, library only and loaded on demand: resample, straighten, roll, braid and shrinkwrap.
-// A strand is a polyline of [x, y, z] points, root first. Every op returns new arrays, never changes its input and uses
-// no random numbers, so the same input gives the same bytes. The groom strokes of the `particles` recipe keep a strand's
-// point count; these ops can change it and can read the mesh the hair lies on.
+// Hair groom ops on whole strands, library only and loaded on demand: resample to a new point count, coil, braid and
+// shrinkwrap. A strand is a polyline of [x, y, z] points, root first. Every op returns new arrays, never changes its
+// input and uses no random numbers, so the same input gives the same bytes. The groom strokes of the `particles` recipe
+// (trim, resample, straighten, roll) keep a strand's point count and stay the way to straighten or roll inside a scene;
+// these ops can change the count and can read the mesh the hair lies on.
 
-import { createMeshCollider, pushOutOfMesh } from './cloth-options.js';
+import { createMeshCollider, pushOutOfMesh, MESH_COLLIDER_LIMITS } from './cloth-options.js';
 import { invalidField } from './field-error.js';
 import { finiteNumber, knownKeys, vectorOfThree } from './agent-recipe-checks.js';
+import { add, cross, distancesAlong, dot, mix, pointAt, scale, subtract, unit, vectorLength as length } from './hair-groom-shape.js';
 
 export const HAIR_OPS_LIMITS = Object.freeze({
   maxStrands: 16384,
@@ -17,23 +19,10 @@ export const HAIR_OPS_LIMITS = Object.freeze({
   maxPushPasses: 8,
 });
 
+const COIL_ON_SHORT = ['error', 'clamp', 'skip'];
 const BRAID_DEPTH_SHARE = 0.5;
 const BRAID_RAMP = 0.15;
 const BRAID_PHASE = 0.3;
-const MINIMUM_LENGTH = 1e-12;
-
-const subtract = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
-const scale = (a, factor) => [a[0] * factor, a[1] * factor, a[2] * factor];
-const mix = (a, b, amount) => [a[0] + (b[0] - a[0]) * amount, a[1] + (b[1] - a[1]) * amount, a[2] + (b[2] - a[2]) * amount];
-const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-const length = a => Math.hypot(a[0], a[1], a[2]);
-
-function unit(vector) {
-  const size = length(vector);
-  return size > MINIMUM_LENGTH ? scale(vector, 1 / size) : null;
-}
 
 function checkedStrands(strands, label) {
   const found = Array.isArray(strands) ? strands.length : strands;
@@ -42,7 +31,10 @@ function checkedStrands(strands, label) {
   }
   let total = 0;
   strands.forEach((points, index) => {
-    const count = Array.isArray(points) ? points.length : -1;
+    if (!Array.isArray(points)) {
+      throw invalidField(`${label}[${index}]`, points, 'a list of [x, y, z] points with the root first, such as [[0, 0, 0], [0, 0.1, 0]]');
+    }
+    const count = points.length;
     if (count < HAIR_OPS_LIMITS.minPointsPerStrand || count > HAIR_OPS_LIMITS.maxPointsPerStrand) {
       throw invalidField(`${label}[${index}]`, count, `a polyline of ${HAIR_OPS_LIMITS.minPointsPerStrand} to ${HAIR_OPS_LIMITS.maxPointsPerStrand} points (this one has ${count}), root first`);
     }
@@ -61,21 +53,6 @@ function checkedOptions(options, keys, label) {
   return given;
 }
 
-function distancesAlong(points) {
-  const distances = [0];
-  for (let ring = 1; ring < points.length; ring++) {
-    distances.push(distances[ring - 1] + length(subtract(points[ring], points[ring - 1])));
-  }
-  return distances;
-}
-
-function pointAtDistance(points, distances, target) {
-  let segment = 1;
-  while (segment < points.length - 1 && distances[segment] < target) segment++;
-  const span = distances[segment] - distances[segment - 1];
-  return mix(points[segment - 1], points[segment], span > 0 ? Math.min(Math.max((target - distances[segment - 1]) / span, 0), 1) : 0);
-}
-
 function resampleOne(points, count, segmentLength) {
   const distances = distancesAlong(points);
   const total = distances.at(-1);
@@ -87,7 +64,7 @@ function resampleOne(points, count, segmentLength) {
     if (ring === 0) return [...points[0]];
     if (ring === pointCount - 1) return [...points.at(-1)];
     const along = count ? (total * ring) / (pointCount - 1) : segmentLength * ring;
-    return pointAtDistance(points, distances, along);
+    return pointAt(points, distances, along);
   });
 }
 
@@ -113,40 +90,6 @@ export function resampleStrands(strands, options) {
   return resampled;
 }
 
-function straightenOne(points, amount, toward, preserveLength) {
-  const distances = distancesAlong(points);
-  const total = distances.at(-1);
-  const root = points[0];
-  const direction = unit(subtract(toward === 'tip' ? points.at(-1) : points[1], root));
-  if (!direction || !total) return points.map(point => [...point]);
-  const reach = toward === 'tip' && !preserveLength ? length(subtract(points.at(-1), root)) : total;
-  const blended = points.map((point, ring) => mix(point, add(root, scale(direction, (distances[ring] / total) * reach)), amount));
-  if (!preserveLength) return blended;
-  const result = [[...root]];
-  for (let ring = 1; ring < points.length; ring++) {
-    const step = unit(subtract(blended[ring], blended[ring - 1])) ?? direction;
-    result.push(add(result[ring - 1], scale(step, distances[ring] - distances[ring - 1])));
-  }
-  return result;
-}
-
-/**
- * Blend every strand toward the straight line from its root, `amount` 0 (unchanged) to 1 (straight, default 1). The line
- * runs along the first segment (`toward: 'root-direction'`, default) or to the tip (`toward: 'tip'`). `preserveLength`
- * (default true) keeps every segment length, so a strand straightened by 1 is a line as long as it was.
- */
-export function straightenStrands(strands, options) {
-  const given = checkedOptions(options, ['amount', 'toward', 'preserveLength'], 'straighten');
-  const amount = finiteNumber(given.amount ?? 1, 'straighten.amount', 0, 1);
-  const toward = given.toward ?? 'root-direction';
-  if (toward !== 'root-direction' && toward !== 'tip') {
-    throw invalidField('straighten.toward', toward, "'root-direction' (along the first segment) or 'tip' (root to tip)");
-  }
-  const preserveLength = given.preserveLength ?? true;
-  if (typeof preserveLength !== 'boolean') throw invalidField('straighten.preserveLength', preserveLength, 'true or false');
-  return checkedStrands(strands, 'strands').map(points => straightenOne(points, amount, toward, preserveLength));
-}
-
 // The direction the strand has at `target` metres from its root: the segment that holds it.
 function tangentAt(points, distances, target) {
   let segment = 1;
@@ -154,70 +97,124 @@ function tangentAt(points, distances, target) {
   return unit(subtract(points[segment], points[segment - 1]));
 }
 
-function rollPlane(tangent, axisHint) {
+function coilPlane(tangent, axisHint) {
   let axis = unit(subtract(axisHint, scale(tangent, dot(axisHint, tangent))));
   if (!axis) axis = unit(cross(tangent, Math.abs(tangent[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]));
   return axis;
 }
 
-function rollOne(points, roll) {
+// The turns this strand is wound by: all of them, or fewer when `onShort` is 'clamp', or null to leave it alone ('skip').
+function turnsForStrand(coil, index, tipLength) {
+  const wound = 2 * Math.PI * Math.abs(coil.turns) * coil.radius;
+  if (wound <= tipLength) return coil.turns;
+  if (coil.onShort === 'skip') return null;
+  if (coil.onShort === 'clamp') return Math.sign(coil.turns) * tipLength / (2 * Math.PI * coil.radius);
+  throw invalidField('coil.turns', coil.turns, `a count strands[${index}] can wind: ${coil.turns} turns of radius ${coil.radius} need ${wound.toFixed(4)} m of strand but ${tipLength.toFixed(4)} m remain; pass fewer turns, a smaller radius or a smaller start, or set onShort to 'clamp' or 'skip'`);
+}
+
+function coilOne(points, coil, index) {
   const distances = distancesAlong(points);
   const total = distances.at(-1);
-  const startDistance = total * roll.start;
+  const startDistance = total * coil.start;
   const tipLength = total - startDistance;
   const tangent = total ? tangentAt(points, distances, startDistance) : null;
-  if (!tangent) return points.map(point => [...point]);
-  const angleTotal = 2 * Math.PI * roll.turns;
-  const wound = Math.abs(angleTotal) * roll.radius;
-  if (wound > tipLength) {
-    throw invalidField('roll.turns', roll.turns, `a count the strand can wind: ${roll.turns} turns of radius ${roll.radius} need ${wound.toFixed(4)} m of strand but ${tipLength.toFixed(4)} m remain; pass fewer turns, a smaller radius or a smaller start`);
-  }
-  const axis = rollPlane(tangent, roll.axis);
+  const turns = tangent ? turnsForStrand(coil, index, tipLength) : null;
+  if (turns === null) return points.map(point => [...point]);
+  const angleTotal = 2 * Math.PI * turns;
+  const wound = Math.abs(angleTotal) * coil.radius;
+  const axis = coilPlane(tangent, coil.axis);
   const bend = cross(axis, tangent);
   const drift = Math.sqrt(Math.max(tipLength * tipLength - wound * wound, 0));
-  const origin = pointAtDistance(points, distances, startDistance);
-  const centre = add(origin, scale(bend, roll.radius));
+  const origin = pointAt(points, distances, startDistance);
+  const centre = add(origin, scale(bend, coil.radius));
   return points.map((point, ring) => {
     if (distances[ring] <= startDistance) return [...point];
     const share = (distances[ring] - startDistance) / tipLength;
     const angle = angleTotal * share;
-    const onCircle = add(scale(bend, -Math.cos(angle) * roll.radius), scale(tangent, Math.sin(angle) * roll.radius));
+    const onCircle = add(scale(bend, -Math.cos(angle) * coil.radius), scale(tangent, Math.sin(angle) * coil.radius));
     return add(add(centre, onCircle), scale(axis, drift * share));
   });
 }
 
 /**
- * Wind the tip of every strand into a roll. From `start` (0 to 0.99, default 0.7) of its length the strand leaves its
- * path and runs `turns` times (-64 to 64, negative turns the other way) round a circle of `radius` metres. The circle
- * lies in the plane that holds the strand's direction there and is perpendicular to `axis` (default [0, 0, 1]; its part
- * along the strand is dropped); length the roll does not need is spent as drift along the axis, so the arc length of the
- * tip is kept. A roll that needs more strand than remains is refused. Points are placed on the roll, so resample the
- * strand to about 12 points a turn first for a smooth one.
+ * Wind the tip of every strand into a coil. From `start` (0 to 0.99, default 0.7) of its length the strand leaves its
+ * path and runs `turns` times (-64 to 64, negative turns the other way) round a circle of `radius` metres. This is not
+ * the groom stroke `roll`, which bends the last part of a strand by an angle: the coil is a circle of a size you name.
+ * The circle lies in the plane that holds the strand's direction there and is perpendicular to `axis` (default [0, 0, 1];
+ * its part along the strand is dropped); length the coil does not need is spent as drift along the axis, so the arc
+ * length of the tip is kept. A strand with less length than the turns need follows `onShort`: 'clamp' (default) winds as
+ * many turns as its length allows, 'skip' leaves that strand as it was and 'error' refuses the whole set. Points are
+ * placed on the coil, so resample the strand to about 12 points a turn first for a smooth one.
  */
-export function rollStrands(strands, options) {
-  const given = checkedOptions(options, ['radius', 'turns', 'start', 'axis'], 'roll');
-  const roll = {
-    radius: finiteNumber(given.radius, 'roll.radius', 1e-6, 1e4),
-    turns: finiteNumber(given.turns, 'roll.turns', -HAIR_OPS_LIMITS.maxTurns, HAIR_OPS_LIMITS.maxTurns),
-    start: finiteNumber(given.start ?? 0.7, 'roll.start', 0, 0.99),
-    axis: vectorOfThree(given.axis ?? [0, 0, 1], 'roll.axis', 1000),
+export function coilStrands(strands, options) {
+  const given = checkedOptions(options, ['radius', 'turns', 'start', 'axis', 'onShort'], 'coil');
+  const coil = {
+    radius: finiteNumber(given.radius, 'coil.radius', 1e-6, 1e4),
+    turns: finiteNumber(given.turns, 'coil.turns', -HAIR_OPS_LIMITS.maxTurns, HAIR_OPS_LIMITS.maxTurns),
+    start: finiteNumber(given.start ?? 0.7, 'coil.start', 0, 0.99),
+    axis: vectorOfThree(given.axis ?? [0, 0, 1], 'coil.axis', 1000),
+    onShort: given.onShort ?? 'clamp',
   };
-  if (!length(roll.axis)) throw invalidField('roll.axis', roll.axis, 'an axis that is not [0, 0, 0], such as [0, 0, 1]');
-  return checkedStrands(strands, 'strands').map(points => rollOne(points, roll));
+  if (!COIL_ON_SHORT.includes(coil.onShort)) {
+    throw invalidField('coil.onShort', coil.onShort, "'clamp' (as many turns as fit, default), 'skip' (leave a short strand) or 'error'");
+  }
+  if (!length(coil.axis)) throw invalidField('coil.axis', coil.axis, 'an axis that is not [0, 0, 0], such as [0, 0, 1]');
+  return checkedStrands(strands, 'strands').map((points, index) => coilOne(points, coil, index));
+}
+
+// A grid over the roots (about one cell per strand) so a nearest-root search reads a few cells, not every strand.
+function rootGrid(strands) {
+  const low = [Infinity, Infinity, Infinity];
+  const high = [-Infinity, -Infinity, -Infinity];
+  strands.forEach(points => points[0].forEach((value, axis) => {
+    low[axis] = Math.min(low[axis], value);
+    high[axis] = Math.max(high[axis], value);
+  }));
+  const extent = Math.max(high[0] - low[0], high[1] - low[1], high[2] - low[2]);
+  const perAxis = Math.max(Math.ceil(Math.cbrt(strands.length)), 1);
+  const cellSize = extent > 0 ? extent / perAxis : 1;
+  const cellOf = point => point.map((value, axis) => Math.min(Math.floor((value - low[axis]) / cellSize), perAxis - 1));
+  const cells = new Map();
+  strands.forEach((points, index) => {
+    const [x, y, z] = cellOf(points[0]);
+    const key = (z * perAxis + y) * perAxis + x;
+    if (!cells.has(key)) cells.set(key, []);
+    cells.get(key).push(index);
+  });
+  return { cells, cellSize, perAxis, cellOf };
+}
+
+// The two unused roots nearest to strand `first`, nearest first, ties to the lower index; fewer when fewer are left.
+function nearestUnusedRoots(strands, grid, used, first) {
+  const { cells, cellSize, perAxis, cellOf } = grid;
+  const [cx, cy, cz] = cellOf(strands[first][0]);
+  const found = [];
+  for (let radius = 0; radius < perAxis; radius++) {
+    for (let z = Math.max(cz - radius, 0); z <= Math.min(cz + radius, perAxis - 1); z++) {
+      for (let y = Math.max(cy - radius, 0); y <= Math.min(cy + radius, perAxis - 1); y++) {
+        for (let x = Math.max(cx - radius, 0); x <= Math.min(cx + radius, perAxis - 1); x++) {
+          if (Math.max(Math.abs(x - cx), Math.abs(y - cy), Math.abs(z - cz)) !== radius) continue;
+          for (const other of cells.get((z * perAxis + y) * perAxis + x) ?? []) {
+            if (!used[other]) found.push({ other, distance: length(subtract(strands[other][0], strands[first][0])) });
+          }
+        }
+      }
+    }
+    found.sort((a, b) => a.distance - b.distance || a.other - b.other);
+    if (found.length >= 2 && found[1].distance < radius * cellSize) break;
+  }
+  return found.slice(0, 2);
 }
 
 // Groups of three strands: each unused strand, in input order, takes the two nearest unused roots (ties go to the lower index).
 function groupsOfThree(strands) {
   const used = new Array(strands.length).fill(false);
+  const grid = rootGrid(strands);
   const groups = [];
   for (let first = 0; first < strands.length; first++) {
     if (used[first]) continue;
     used[first] = true;
-    const nearest = [];
-    for (let other = first + 1; other < strands.length; other++) {
-      if (!used[other]) nearest.push({ other, distance: length(subtract(strands[other][0], strands[first][0])) });
-    }
-    nearest.sort((a, b) => a.distance - b.distance || a.other - b.other);
+    const nearest = nearestUnusedRoots(strands, grid, used, first);
     if (nearest.length < 2) break;
     const members = [first, nearest[0].other, nearest[1].other];
     members.forEach(member => { used[member] = true; });
@@ -264,7 +261,10 @@ function braidGroup(group, braid) {
  * weaves (0 to 64, default 3) along the strand, never further from it than `width` metres; the strands start at their own
  * roots, which never move, and settle into the weave over the first 15 percent of the length, and `taper` (0 to 1, default 0) narrows it toward the tip. The three
  * strands cross in turn, so their order across the plait changes `2 x frequency` times. Woven strands are longer than
- * their input: resample first so a plait has enough points to read as one.
+ * their input: resample first so a plait has enough points to read as one. Only the points are kept apart, not the lines
+ * between them: at a sample point two strands are at least 0.87 x `width` apart once the weave has settled, but a segment
+ * between two points can pass nearer, so choose `width` and the point count for the thickness you draw. Grouping uses a
+ * grid on the roots, so 16384 strands group in well under a second.
  */
 export function braidStrands(strands, options) {
   const given = checkedOptions(options, ['width', 'frequency', 'taper'], 'braid');
@@ -293,6 +293,10 @@ function meshColliderOf(mesh) {
   if (!mesh || !mesh.positions || !mesh.triangles) {
     throw invalidField('mesh', mesh, '{ positions, triangles } (flat world-space xyz and triangle indices, counterclockwise from outside) or a collider from createMeshCollider');
   }
+  const triangleCount = Math.floor(mesh.triangles.length / 3);
+  if (triangleCount > MESH_COLLIDER_LIMITS.maxTriangles) {
+    throw invalidField('mesh.triangles', triangleCount, `at most ${MESH_COLLIDER_LIMITS.maxTriangles} triangles (this mesh has ${triangleCount}); pass a coarser mesh`);
+  }
   return createMeshCollider(mesh.positions, mesh.triangles);
 }
 
@@ -300,7 +304,9 @@ function meshColliderOf(mesh) {
  * Push strand points out of a triangle mesh until none is closer than `distance` metres to its surface (0 to 1, default
  * 0.002). Roots never move. Walking from the root, a point that crossed the surface is put back on the side the strand
  * came from, so hair lying on a head stays outside it; points are not rescaled, so a pushed segment changes length.
- * `mesh` is `{ positions, triangles }` in world space (at most 20000 triangles) or a collider from `createMeshCollider`.
+ * A root inside the mesh stays where it is, and so do the points after it that are also inside: nothing crosses the
+ * surface, so hair that starts inside a mesh is not pulled out. `mesh` is `{ positions, triangles }` in world space (at
+ * most 20000 triangles, else an error with the count) or a collider from `createMeshCollider`.
  */
 export function shrinkwrapStrands(strands, mesh, options) {
   const given = checkedOptions(options, ['distance'], 'shrinkwrap');
