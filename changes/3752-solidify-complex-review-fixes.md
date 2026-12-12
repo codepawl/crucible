@@ -1,0 +1,1 @@
+- Complex solidify reads concave faces at the shared edge, keeps two faces that touch at one vertex apart, refuses a vertex group with no weight at all, and counts cap faces in `maxFaces` (#3752)
