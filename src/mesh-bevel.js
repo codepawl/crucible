@@ -146,12 +146,14 @@ function selectOpenEdges(mesh, rule, table) {
   return mask;
 }
 
-function selectVerticesForBevel(mesh, rule, table) {
+function selectVerticesForBevel(mesh, rule, table, depth = 0) {
+  if (rule && typeof rule === 'object' && VERTEX_PATTERN_KEYS.some(key => rule[key] !== undefined)) {
+    return requirePatternRules(rule, VERTEX_PATTERN_KEYS).vertex(mesh, rule, inner => selectVerticesForBevel(mesh, inner, table, depth + 1), depth);
+  }
   if (!rule || typeof rule !== 'object' || Array.isArray(rule)) {
     throw new TypeError('Vertex rule takes one of all, vertices, valence, inside.');
   }
   const keys = Object.keys(rule);
-  if (rule.similar !== undefined) return requirePatternRules(rule, VERTEX_PATTERN_KEYS).vertex(mesh, rule, inner => selectVerticesForBevel(mesh, inner, table));
   if (rule.edges !== undefined || rule.along !== undefined || rule.angle !== undefined || rule.between !== undefined || rule.boundaryOf !== undefined || rule.open !== undefined) {
     const edgeMask = selectEdges(mesh, rule, table);
     const vertexMask = new Uint8Array(mesh.vertexCount);

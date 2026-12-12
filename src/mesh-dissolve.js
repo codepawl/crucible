@@ -240,12 +240,14 @@ function removeStraightWherePossible(polygons, straight) {
 }
 
 /** Vertex rules: { "all": true }, { "vertices": [indices] }, { "valence": n }, { "inside": { min, max } } or { "problem": code } (see mesh-select-problems.js). */
-export function selectVertices(mesh, rule) {
+export function selectVertices(mesh, rule, depth = 0) {
+  if (rule && typeof rule === 'object' && VERTEX_PATTERN_KEYS.some(key => rule[key] !== undefined)) {
+    return requirePatternRules(rule, VERTEX_PATTERN_KEYS).vertex(mesh, rule, inner => selectVertices(mesh, inner, depth + 1), depth);
+  }
   if (!rule || typeof rule !== 'object' || Array.isArray(rule) || Object.keys(rule).length !== 1) {
     throw new TypeError('Vertex rule takes exactly one of all, vertices, valence, inside, problem.');
   }
   if (rule.problem !== undefined) return selectByProblem(mesh, rule, 'verts');
-  if (rule.similar !== undefined) return requirePatternRules(rule, VERTEX_PATTERN_KEYS).vertex(mesh, rule, inner => selectVertices(mesh, inner));
   const mask = new Uint8Array(mesh.vertexCount);
   if (rule.all === true) return mask.fill(1);
   if (Array.isArray(rule.vertices)) {
