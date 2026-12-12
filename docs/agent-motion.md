@@ -406,6 +406,34 @@ parts and 8 levels. Where a field reads mesh attributes, a driver reads `"time"`
 inputs and are rejected here with a message that says so. `sin` and `cos` take radians. One difference remains: `div` by zero
 gives 0 in a field but is a non-finite result in a driver, which is an error, so a mistaken driver is reported.
 
+### Driver targets
+
+A driver can pose a named bone or fade a constraint. These forms work through the library and recipes; the MCP `scene_create` and `scene_apply` schemas list only the first five kinds below, so an agent cannot pass `bone` yet, and `scene_capabilities` does not list it. A node's visibility is not a driver target; animate it with a `visible` track.
+
+| Target | Form | Value |
+| --- | --- | --- |
+| node | `{ "kind": "node", "id", "property": "translation" \| "rotation" \| "scale", "component" }` | metres, degrees (Euler XYZ), scale above 0 |
+| bone | `{ "kind": "bone", "id": "<armature id>", "bone": "<name>", "property", "component" }` | as a node; the bone is the node `<prefix><name>` |
+| material | `{ "kind": "material", "id", "property" }` | as listed above |
+| light, morph | `{ "kind": "light" \| "morph", "id", "property" }` | intensity 0 to 100000, weight 0 to 1 |
+| camera | `{ "kind": "camera", "property" }` | eye, target, fov, roll |
+| constraint influence | the constraint's own `influence` field takes an expression | clamped to 0 to 1 |
+
+```js
+// An arm bone turns 10 degrees for each metre the node "lead" is moved.
+const motion = {
+  duration: 2,
+  tracks: [{ kind: 'node', id: 'lead', property: 'translation', keyframes: [{ time: 0, value: [0, 0, 0] }, { time: 2, value: [4, 0, 0] }] }],
+  drivers: [
+    { target: { kind: 'bone', id: 'rig', bone: 'arm', property: 'rotation', component: 'z' }, expression: { mul: [{ node: 'lead', property: 'translation', component: 'x' }, 10] } },
+  ],
+};
+```
+
+A bone driver sets the pose of the bone node in step 3 of the evaluation order below, so constraints that read the bone see the driven value and skinning draws it. An unknown armature, bone or node is refused with the names the recipe has. A driven property cannot also have a track.
+
+Left out on purpose. Modifier and mesh-stack parameters: the scene rebuilds a mesh at a new time only for the ocean time, through a track, so any other parameter would need a new rebuild path in the scene. A driver cycle cannot happen: every driver reads the pose from before drivers, so two drivers that read each other each see the base pose and give the same result at any time.
+
 ### Variables and custom properties
 
 Besides `"time"` and a node read (a transform channel), an expression reads three more variables:
