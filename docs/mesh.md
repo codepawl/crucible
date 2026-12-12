@@ -1470,7 +1470,7 @@ supported for them: the active name is a marker that it carries like data, so th
 active maps. The rule: the first mesh's active name stays active, the result holds every name any mesh has, and a mesh
 that lacks a name gives its own `uv` for it. Every uv function above throws on an inconsistent mesh (two markers, the
 active name also stored as an extra map, an extra map that is not two floats per corner) and names `repairUvMaps`.
-A plain join that happens to leave a consistent state cannot be told from a good one, so use the function above.
+One plain join goes wrong without an error: a mesh with no extra maps joined to a mesh whose active map is not `UVMap`. The result reports the second mesh's map as active for the whole mesh, while the first half's `uv` still holds its own default map. Nothing can detect that afterwards, so join meshes that carry named maps with the function above.
 
 The baked light set is not part of the mesh model: it is the `lightUvs` of render geometry, written by the light bake.
 GLB export writes only the active map as `TEXCOORD_0` (and the baked light set as `TEXCOORD_1`); extra maps stay in the
