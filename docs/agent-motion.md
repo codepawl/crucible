@@ -689,6 +689,48 @@ Things to know:
 
 Limits are the existing ones: at most 128 tracks and 256 keys per track.
 
+### In-between functions for keys
+
+Four library functions make the keys between two poses. Load them with `const inbetweens = await loadKeyInbetweens()` from `crucible/addons/mesh`. Like the handle functions above they take plain motion tracks, return new data and never change their input, and no MCP tool or `scene_capabilities` entry reaches them yet. Each returns `{ tracks, report }`.
+
+| Function | What it does | `factor` |
+| --- | --- | --- |
+| `breakdownKeys(tracks, { time, factor, selection })` | Adds a key at `time` (or replaces the value of the key already there) between the previous and the next key. | -0.5 to 1.5, default 0.5: 0 is the previous value, 1 the next, a little past either end overshoots |
+| `pushKeys(tracks, { selection, factor })` | Moves each key away from the straight line between its two neighbours: line + (value - line) * (1 + factor). | 0 to 4 |
+| `relaxKeys(tracks, { selection, factor })` | Moves each key toward that line: line + (value - line) * (1 - factor). | 0 to 1, where 1 lands on the line |
+| `blendToNeighbourKeys(tracks, { selection, factor })` | Moves each key toward a neighbour: -1 gives the previous key's value, 1 the next key's, 0 changes nothing. | -1 to 1 |
+
+```js
+import { loadKeyInbetweens } from 'crucible/addons/mesh';
+
+const { breakdownKeys, pushKeys, relaxKeys } = await loadKeyInbetweens();
+
+const track = {
+  id: 'ball',
+  property: 'translation',
+  interpolation: 'LINEAR',
+  keyframes: [
+    { time: 0, value: [0, 0, 0] },
+    { time: 1, value: [0, 10, 0] },
+    { time: 2, value: [0, 0, 0] },
+  ],
+};
+
+// Keys (0, 0), (1, 10), (2, 0) on the height: breakdown at 1.5 gives 5, push by 1 gives 20, relax by 0.5 gives 5.
+const { tracks, report } = breakdownKeys([track], { time: 1.5 });
+const higher = pushKeys([track], { factor: 1 });
+const softer = relaxKeys([track], { factor: 0.5, selection: [{ id: 'ball', property: 'translation', times: [1] }] });
+console.log(tracks[0].keyframes[2].value, report.insertedKeys, higher.report.skippedEndKeys, softer.tracks.length);
+```
+
+- `selection` is a list of `{ id, property, kind?, times? }`. `times` lists key times; left out it means every key of that channel. With no `selection` every key of every track is chosen. `breakdownKeys` takes whole channels, so `times` there is refused.
+- The line in push and relax is the straight line between the two neighbours as it stands at the key's time, so uneven spacing counts: neighbours (0, 0) and (3, 12) put the line at 4 for a key at 1. A key at (1, 10) there goes to 16 with push 1, to 7 with relax 0.5 and to 4 with relax 1.
+- Neighbours are the keys of the input track, so a run of chosen keys does not feed into itself. The first and last key of a track have no two neighbours: push and relax leave them alone and count them in `report.skippedEndKeys` (blend skips only the end that lacks the neighbour it needs). `report.changedKeys` counts keys whose value changed.
+- A rotation track (property `rotation`, four values) works on quaternions. Breakdown and blend use the shortest-arc slerp, so a breakdown at 0.5 between identity and a quarter turn about y is an eighth of a turn about y. Push and relax take the slerp of the neighbours as the line, write the key's rotation relative to that line, multiply its angle by 1 + factor (push) or 1 - factor (relax) and apply it on the line again; results are unit length.
+- On a spline track a breakdown inserts the straight-line value between the two neighbouring keys, not the value on the curve. An option the tool does not know, such as `foo`, is refused with the list of valid ones.
+- A changed track has its keys sorted and the handles of its `auto`, `auto_clamped` and `vector` keys recomputed with `refreshKeyHandles`; `free` and `aligned` handles are left as they are. A new breakdown key on a spline track gets an `auto` handle (remove `handleType` with `stripKeyHandleTypes` before `set-motion`). Key times never change except the one inserted by `breakdownKeys`; tracks that are not chosen come back as copies with identical bytes.
+- A `time` at or before the first key, or at or after the last key, of a chosen track is refused with the span to pass. A factor outside its range, a `times` value that is not a key time and a track at 256 keys are refused with what to pass.
+
 ## Internal sampling helpers
 
 `normalizeAgentMotion(input, recipe)` returns canonical plain JSON, or `null` for absent motion.
