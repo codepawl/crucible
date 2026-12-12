@@ -356,15 +356,81 @@ function pixelAt(image, [u, v]) {
   return [image.data[offset], image.data[offset + 1], image.data[offset + 2]];
 }
 
-test('dragging on a plain box says to add UVs and changes nothing', testContext => {
-  const recipe = boxRecipe({ geometries: [{ id: 'cube', type: 'box', bevel: 0 }] });
+function primitiveRecipe(geometry) {
+  return boxRecipe({ geometries: [{ id: 'cube', ...geometry }] });
+}
+
+const partOfHero = controller => controller.scene.parts.find(candidate => candidate.name === 'hero');
+
+test('the first stroke on a primitive unwraps it, paints it and undoes as one step', testContext => {
+  for (const geometry of [{ type: 'box' }, { type: 'cylinder' }, { type: 'icoSphere', subdivisions: 3 }, { type: 'cone' }]) {
+    const { controller, paint, messages, release } = mount(testContext, primitiveRecipe(geometry));
+    const positionsBefore = new Set(Array.from(partOfHero(controller).geometry.positions));
+    assert.equal(Boolean(partOfHero(controller).geometry.uvs), false, geometry.type);
+    const result = drag(paint);
+    assert.equal(result.ok, true, `${geometry.type}: ${JSON.stringify(messages)}`);
+    assert.equal(Boolean(partOfHero(controller).geometry.uvs), true, geometry.type);
+    assert.equal(strokesOfHero(controller).length, 1);
+    assert.match(messages.at(-1), /^Unwrapped Hero Cube so it can be painted\. Painted stroke 1 of 64/);
+    assert.deepEqual(new Set(Array.from(partOfHero(controller).geometry.positions)), positionsBefore, 'the surface does not move');
+    controller.undo();
+    assert.equal(Boolean(partOfHero(controller).geometry.uvs), false, `${geometry.type} undo restores no UVs`);
+    assert.deepEqual(strokesOfHero(controller), []);
+    assert.deepEqual(controller.exportRecipe().geometries.map(entry => entry.type), [geometry.type]);
+    assert.equal(controller.canUndo, false, 'one undo step held both');
+    controller.redo();
+    assert.equal(Boolean(partOfHero(controller).geometry.uvs), true);
+    assert.equal(strokesOfHero(controller).length, 1);
+    release();
+  }
+});
+
+test('the unwrap is the same for the same object and a second stroke does not unwrap again', testContext => {
+  const first = mount(testContext, primitiveRecipe({ type: 'cylinder' }));
+  drag(first.paint);
+  const firstUvs = Array.from(partOfHero(first.controller).geometry.uvs);
+  const geometriesBefore = JSON.stringify(first.controller.exportRecipe().geometries);
+  drag(first.paint);
+  assert.equal(JSON.stringify(first.controller.exportRecipe().geometries), geometriesBefore);
+  assert.doesNotMatch(first.messages.at(-1), /Unwrapped/);
+  first.release();
+  const second = mount(testContext, primitiveRecipe({ type: 'cylinder' }));
+  drag(second.paint);
+  assert.deepEqual(Array.from(partOfHero(second.controller).geometry.uvs), firstUvs);
+});
+
+test('an object that already has UVs keeps its geometry bytes when painted', testContext => {
+  const { controller, paint } = mount(testContext);
+  const before = JSON.stringify(controller.exportRecipe().geometries);
+  drag(paint);
+  assert.equal(JSON.stringify(controller.exportRecipe().geometries), before);
+});
+
+test('an object over the unwrap size limit keeps the refusal and changes nothing', testContext => {
+  const { controller, paint, messages } = mount(testContext, primitiveRecipe({ type: 'icoSphere', subdivisions: 6 }));
+  const result = drag(paint);
+  assert.equal(result.ok, false);
+  assert.match(messages.at(-1), /no UVs.*more than the 25000.*UV tab/);
+  assert.equal(controller.canUndo, false);
+  assert.deepEqual(strokesOfHero(controller), []);
+});
+
+test('a stroke the paint node refuses does not unwrap the object', testContext => {
+  const recipe = primitiveRecipe({ type: 'box' });
+  recipe.materials[0].pattern = { type: 'wood', resolution: 256 };
   const { controller, paint, messages } = mount(testContext, recipe);
   const result = drag(paint);
   assert.equal(result.ok, false);
-  assert.match(messages.at(-1), /no UVs.*uv_project/);
+  assert.match(messages.at(-1), /wood pattern/);
   assert.equal(controller.canUndo, false);
-  assert.deepEqual(paintStrokesOf(controller.exportRecipe(), 'hero'), []);
 });
+
+for (const geometry of [{ type: 'box' }, { type: 'cylinder' }, { type: 'icoSphere', subdivisions: 3 }]) {
+  test(`the painted texel is under the hit point after the first stroke unwrapped a ${geometry.type}`, async testContext => {
+    const { texel } = await paintedTexel(testContext, primitiveRecipe(geometry));
+    assertNear(texel, PICKED_BYTES, geometry.type);
+  });
+}
 
 test('a stroke the paint node cannot afford at a high resolution is refused with the reason, not thrown', testContext => {
   const { controller, paint, messages } = mount(testContext);
