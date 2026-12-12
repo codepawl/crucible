@@ -107,6 +107,10 @@ export function loadUvEdits() {
 export function loadMirrorAboutNode() {
   return import('./mesh-mirror-node.js');
 }
+/** Loads findUvOverlaps (where a uv layout would make a bake write two surface points to one texel) on first use. */
+export function loadUvOverlaps() {
+  return import('./mesh-uv-overlap.js');
+}
 /** Loads cameraPathKeysFromTrack and parseCameraTrackText (a tracked camera made elsewhere, as keys for createCameraPath) on first use. */
 export function loadCameraTrackImport() {
   return import('./camera-track-import.js');
@@ -163,9 +167,17 @@ export function loadDualQuaternionSkinning() {
 export function loadAttributeSampling() {
   return import('./mesh-attribute-sampling.js');
 }
+/** Loads convertAttributeDomain (move an attribute between domains, face to point by plain mean or by face area) on first use. */
+export function loadAttributeWeights() {
+  return import('./mesh-attribute-weights.js');
+}
 /** Loads the instance set functions (read, re-transform, filter, per-instance attributes, realize) on first use. */
 export function loadInstanceAttributes() {
   return import('./instance-attributes.js');
+}
+/** Loads blendFromShape and propagateToShapes (shape keys of render geometry as offsets from the base) and setVertexCrease (a point `crease` attribute) on first use. */
+export function loadShapeBlend() {
+  return import('./mesh-shape-blend.js');
 }
 /** Loads bakePointsToKeys and bakeInstancesToKeys (a simulated result as morph targets with keyed weights, or per-instance transform tracks, with key reduction) on first use. */
 export function loadSimKeyBake() {

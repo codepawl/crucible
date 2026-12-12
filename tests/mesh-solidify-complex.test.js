@@ -9,6 +9,8 @@ import { solidifyMesh } from '../src/mesh-stack.js';
 import { MATERIAL_SLOT_ATTRIBUTE } from '../src/mesh-operations.js';
 import { signedVolume } from '../src/mesh-surface-distance.js';
 import { solidifyMeshComplex, solveShellOffset, DEFAULT_MAX_REACH } from '../src/mesh-solidify-complex.js';
+import { assertNoCoincidentFaces, measureShellOverlap } from '../src/mesh-solidify-checks.js';
+import { cornerFaces, UnionFind } from '../src/mesh-topology.js';
 
 // Issue 3752: solidify complex mode keeps the wall thickness at sharp corners and closes edges shared by three or more faces.
 function makeMesh(points, faces, attributes) {
@@ -93,7 +95,7 @@ test('a 90 degree fold keeps the requested thickness against both faces', () => 
   const shell = innerPoint(mesh, source, 0, 0);
   assert.ok(Math.abs(-shell[2] - 0.25) < 1e-9, `wall on sheet A is ${-shell[2]}`);
   assert.ok(Math.abs(-shell[0] - 0.25) < 1e-9, `wall on sheet B is ${-shell[0]}`);
-  assert.deepEqual(problemKinds(solve(source, { offset: 0 }).mesh).filter(kind => kind !== 'boundary-edge'), []);
+  assert.deepEqual(problemKinds(solve(source, { offset: 0 }).mesh), []);
 });
 
 test('thickness modes differ at a corner: fixed shrinks the wall, even and constraints keep it', () => {
@@ -146,7 +148,7 @@ test('a T sheet becomes a closed, consistently wound solid with nothing inside',
   assert.deepEqual(problemKinds(mesh), []);
   assert.equal(mesh.vertexCount, 18);
   assert.equal(mesh.faceCount, 17);
-  assert.deepEqual({ ...report, clampedVertices: 0 }, { degenerateFaces: 0, boundaryEdges: 9, nonManifoldEdges: 1, clampedVertices: 0, capFaces: 2, unclosedRimEdges: 0 });
+  assert.deepEqual(report, { degenerateFaces: 0, boundaryEdges: 9, nonManifoldEdges: 1, clampedVertices: 0, capFaces: 2, unclosedRimEdges: 0 });
   // A floor 2 x 0.2 plus a wall 0.2 wide rising 0.9 above it, each 1 long.
   assert.ok(Math.abs(signedVolume(mesh) - (0.4 + 0.18)) < 1e-6, `volume ${signedVolume(mesh)}`);
 });
@@ -411,6 +413,32 @@ function assertSoundSolid(mesh, label) {
   }
   for (const [key, total] of uses) assert.equal(total, 1025, `${label}: edge ${key} is not used once in each direction`);
   assert.deepEqual(problemKinds(mesh), [], label);
+  assert.deepEqual(verticesWithSeveralFans(mesh), [], `${label}: a vertex joins two separate fans of faces`);
+}
+
+/** Vertices whose faces split into more than one group when faces count as linked by a shared edge at that vertex. */
+function verticesWithSeveralFans(mesh) {
+  const fans = new UnionFind(mesh.cornerCount);
+  const faceOfCorner = cornerFaces(mesh);
+  const nextOf = corner => (corner + 1 === mesh.faceOffsets[faceOfCorner[corner] + 1] ? mesh.faceOffsets[faceOfCorner[corner]] : corner + 1);
+  const firstUse = new Map();
+  for (let corner = 0; corner < mesh.cornerCount; corner++) {
+    const next = nextOf(corner);
+    const key = [mesh.cornerVertices[corner], mesh.cornerVertices[next]].sort((first, second) => first - second).join(':');
+    if (!firstUse.has(key)) {
+      firstUse.set(key, corner);
+      continue;
+    }
+    fans.union(firstUse.get(key), next);
+    fans.union(nextOf(firstUse.get(key)), corner);
+  }
+  const rootsOfVertex = new Map();
+  for (let corner = 0; corner < mesh.cornerCount; corner++) {
+    const roots = rootsOfVertex.get(mesh.cornerVertices[corner]) ?? new Set();
+    roots.add(fans.find(corner));
+    rootsOfVertex.set(mesh.cornerVertices[corner], roots);
+  }
+  return [...rootsOfVertex].filter(([, roots]) => roots.size > 1).map(([vertex]) => vertex);
 }
 
 const REFUSAL = /cannot build a closed solid at source edge \d+-\d+: an edge there has 2 forward and 2 backward faces.*set offset to 0, lower thickness, or separate the walls/;
@@ -445,4 +473,165 @@ test('130 random grids with two standing triangles at three offsets are clean or
     }
   }
   assert.ok(refused <= 10, `${refused} refused`);
+});
+
+// Review of #4086: cases found by reading the code, each pinned by a hand-computed result.
+test('a concave face is read at the shared edge, so its neighbour joins the side that faces it', () => {
+  const points = [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0], [-1, 1, 0], [-1, 3, 0], [-2, 3, 0], [-2, -1, 0]];
+  const source = makeMesh(points, [[0, 1, 2, 3], [1, 0, 4, 5, 6, 7]]);
+  const { mesh } = solve(source, { thickness: 0.2, offset: 0 });
+  assertSoundSolid(mesh, 'concave pair');
+  // The faces cover 1 + 5 square units and lie side by side, so the slab is 6 x 0.2.
+  assert.ok(Math.abs(signedVolume(mesh) - 1.2) < 1e-6, `volume ${signedVolume(mesh)}`);
+});
+
+test('two quads that touch at one vertex stay two separate fans after a zero-weight edge forces the weld', () => {
+  const points = [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0], [0, -1, 0], [-1, -1, 0], [-1, 0, 0]];
+  const weights = [1, 0, 0, 1, 1, 1, 1];
+  const source = makeMesh(points, [[0, 1, 2, 3], [0, 6, 5, 4]], { point: { 'group:mask': { data: Float32Array.from(weights), size: 1 } } });
+  const { mesh } = solve(source, { thickness: 0.2, offset: 0, group: 'mask', groupFactor: 0 });
+  assertSoundSolid(mesh, 'touching quads');
+  // The first quad tapers from 0.2 at x = 0 to nothing at x = 1 (volume 0.1), the second is 0.2 thick (volume 0.2).
+  assert.ok(Math.abs(signedVolume(mesh) - 0.3) < 1e-6, `volume ${signedVolume(mesh)}`);
+});
+
+test('a vertex group that is zero everywhere with groupFactor 0 is refused, and a taper to zero on one edge is not', () => {
+  const points = [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]];
+  const grouped = weights => makeMesh(points, [[0, 1, 2, 3]], { point: { 'group:mask': { data: Float32Array.from(weights), size: 1 } } });
+  assert.throws(() => solve(grouped([0, 0, 0, 0]), { offset: 0, group: 'mask' }), /two faces on the same points.*no thickness.*raise groupFactor/);
+  const { mesh } = solve(grouped([0, 0, 1, 1]), { thickness: 0.2, offset: 0, group: 'mask' });
+  assertSoundSolid(mesh, 'taper');
+  assert.ok(Math.abs(signedVolume(mesh) - 0.1) < 1e-6, `volume ${signedVolume(mesh)}`);
+});
+
+test('a unit square far from the origin gets the same wall as one at the origin', () => {
+  const square = x => makeMesh([[x, 0, 0], [x + 1, 0, 0], [x + 1, 1, 0], [x, 1, 0]], [[0, 1, 2, 3]]);
+  const far = solve(square(1_000_000), { thickness: 0.2, offset: 0 });
+  assert.equal(far.report.degenerateFaces, 0);
+  assert.deepEqual([...new Set(Array.from(far.mesh.positions).filter((_, index) => index % 3 === 2))].sort(), [-Math.fround(0.1), Math.fround(0.1)].sort());
+});
+
+test('the face limit counts the cap faces of a wall of three sheets', () => {
+  assert.throws(() => solve(tSheet(), { thickness: 0.2, offset: 0, maxFaces: 15 }), /made 18 vertices and 17 faces, over the limit of 250000 vertices or 15 faces/);
+  assert.equal(solve(tSheet(), { thickness: 0.2, offset: 0, maxFaces: 17 }).mesh.faceCount, 17);
+});
+
+test('faces closer than the tolerance are refused even when their points fall in different grid cells', () => {
+  const layer = z => [[0, 0, z], [1, 0, z], [1, 1, z], [0, 1, z]];
+  const source = makeMesh([...layer(7e-7), ...layer(7.2e-7)], [[0, 1, 2, 3], [4, 5, 6, 7]]);
+  assert.throws(() => solve(source, { thickness: 0.25, offset: 0 }), /faces 0 and 1 on the same points/);
+  const apart = makeMesh([...layer(0), ...layer(1e-3)], [[0, 1, 2, 3], [4, 5, 6, 7]]);
+  assert.doesNotThrow(() => solve(apart, { thickness: 1e-4, offset: 0 }));
+});
+
+test('200 seeded positions of a pair closer than the tolerance are refused, a pair twice as far apart is not', () => {
+  let state = 12345;
+  const next = () => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return state / 4294967296;
+  };
+  const layer = (x, y, z) => [[x, y, z], [x + 1, y, z], [x + 1, y + 1, z], [x, y + 1, z]];
+  const diagonal = Math.hypot(1, 1, 0);
+  for (let trial = 0; trial < 200; trial++) {
+    const origin = [(next() - 0.5) * 2, (next() - 0.5) * 2, (next() - 0.5) * 2];
+    const tolerance = 1e-6 * diagonal;
+    const direction = [next() - 0.5, next() - 0.5, next() - 0.5];
+    const length = Math.hypot(...direction);
+    const move = distance => direction.map(value => value / length * distance);
+    const pair = distance => makeMesh([...layer(...origin), ...layer(...origin.map((value, axis) => value + move(distance)[axis]))], [[0, 1, 2, 3], [4, 5, 6, 7]]);
+    assert.throws(() => solve(pair(tolerance * 0.5), { offset: 0 }), /faces 0 and 1 on the same points/, `trial ${trial} at ${origin}`);
+    assert.doesNotThrow(() => solve(pair(tolerance * 20), { thickness: 1e-6, offset: 0 }), `trial ${trial} at ${origin}`);
+  }
+});
+
+test('the overlap check samples the shell vertices that move and says when it sampled', () => {
+  const points = [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0], [0, 0, -0.125], [0, 1, -0.125], [1, 1, -0.125], [1, 0, -0.125]];
+  const facing = makeMesh(points, [[0, 1, 2, 3], [4, 5, 6, 7]]);
+  const sources = Uint32Array.from({ length: 16 }, (_, index) => index >> 1);
+  const shifts = depth => Float64Array.from({ length: 48 }, (_, index) => (index % 6 === 5 ? (index < 24 ? -depth : depth) : 0));
+  const all = measureShellOverlap(facing, sources, shifts(0.25), 8);
+  assert.deepEqual([all.overlappingVertices, all.smallestGap, all.overlapSampled], [8, 0.125, undefined]);
+  const half = measureShellOverlap(facing, sources, shifts(0.25), 4);
+  assert.deepEqual([half.overlappingVertices, half.overlapSampled], [4, true]);
+  assert.deepEqual(measureShellOverlap(facing, sources, shifts(0.01), 4), { overlapSampled: true });
+  assert.deepEqual(measureShellOverlap(facing, sources, shifts(0.01), 8), {});
+});
+
+test('rim must be a boolean, and leaving it out keeps the rim', () => {
+  const quad = makeMesh([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]], [[0, 1, 2, 3]]);
+  assert.throws(() => solve(quad, { rim: 'false' }), /rim must be true or false, got "false"/);
+  assert.equal(solve(quad, { rim: false }).mesh.faceCount, 2);
+  assert.equal(solve(quad, { rim: undefined }).mesh.faceCount, 6);
+});
+
+test('a big n-gon with a neighbour on every edge reads its corners a linear number of times', () => {
+  const sides = 3000;
+  const points = [];
+  for (let side = 0; side < sides; side++) points.push([Math.cos(side / sides * 2 * Math.PI), Math.sin(side / sides * 2 * Math.PI), 0]);
+  for (const [x, y] of points.slice()) points.push([x * 1.5, y * 1.5, 0]);
+  const faces = [Array.from({ length: sides }, (_, side) => side)];
+  for (let side = 0; side < sides; side++) faces.push([(side + 1) % sides, side, sides + side, sides + (side + 1) % sides]);
+  const source = makeMesh(points, faces);
+  let reads = 0;
+  const counted = new Proxy(source.cornerVertices, {
+    get(target, key) {
+      if (typeof key === 'string' && /^\d+$/.test(key)) reads++;
+      const value = Reflect.get(target, key, target);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+  solidifyMeshComplex({ ...source, cornerVertices: counted }, { thickness: 0.01, offset: 0, rim: false });
+  assert.ok(reads < source.cornerCount * 100, `${reads} reads for ${source.cornerCount} corners`);
+});
+
+test('two large faces on the same points are found in linear time, whichever way they wind', () => {
+  const corners = 60_000;
+  const points = Array.from({ length: corners }, (_, index) => [Math.cos(2 * Math.PI * index / corners), Math.sin(2 * Math.PI * index / corners), 0]);
+  const forward = Array.from({ length: corners }, (_, index) => index);
+  const source = makeMesh(points, [forward, [...forward].reverse()]);
+  const started = performance.now();
+  assert.throws(() => assertNoCoincidentFaces(source), /faces 0 and 1 on the same points/);
+  // About 0.5 s here; checking every pair of corners takes about 50 s.
+  assert.ok(performance.now() - started < 20_000, `took ${performance.now() - started} ms`);
+});
+
+test('faces on the same points are found whatever corner the second face starts at', () => {
+  const first = [[0, 0, 0], [1e-6, 0, 0], [0, 1, 0]];
+  const second = [[0.5e-6, 0, 0], [-0.5e-6, 0, 0], [0, 1, 0]];
+  for (const turn of [0, 1, 2]) {
+    const rotated = [...second.slice(turn), ...second.slice(0, turn)];
+    for (const order of [rotated, [...rotated].reverse()]) {
+      const source = makeMesh([...first, ...order], [[0, 1, 2], [3, 4, 5]]);
+      assert.throws(() => assertNoCoincidentFaces(source), /faces 0 and 1 on the same points/, `turn ${turn} of ${JSON.stringify(order)}`);
+    }
+  }
+});
+
+test('thousands of concentric faces are not compared with each other, and the size limit is checked first', () => {
+  const count = 20_000;
+  const points = [];
+  const faces = [];
+  for (let index = 0; index < count; index++) {
+    const radius = 1 + index * 0.01;
+    faces.push([0, 1, 2, 3].map(corner => points.length + corner));
+    points.push([-radius, -radius, 0], [radius, -radius, 0], [radius, radius, 0], [-radius, radius, 0]);
+  }
+  const source = makeMesh(points, faces);
+  const started = performance.now();
+  assertNoCoincidentFaces(source);
+  assert.throws(() => solve(source, { maxFaces: 1 }), /at least 40000 faces.*over the limit of 1 faces/);
+  // About 0.1 s here; comparing every pair of faces in one bin takes about 25 s.
+  assert.ok(performance.now() - started < 5000, `took ${performance.now() - started} ms`);
+});
+
+test('a closed solid or an open quad whose weights are all zero is refused whatever rim says, and a taper that ends in a zero is not', () => {
+  const zero = count => ({ point: { 'group:mask': { data: new Float32Array(count), size: 1 } } });
+  const tetrahedron = makeMesh([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]], [[0, 2, 1], [0, 1, 3], [1, 2, 3], [0, 3, 2]], zero(4));
+  assert.throws(() => solve(tetrahedron, { group: 'mask', groupFactor: 0 }), /two faces on the same points.*no thickness.*raise groupFactor/);
+  const points = [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]];
+  for (const rim of [true, false]) {
+    assert.throws(() => solve(makeMesh(points, [[0, 1, 2, 3]], zero(4)), { group: 'mask', groupFactor: 0, rim }), /two faces on the same points.*no thickness.*raise groupFactor/, `rim ${rim}`);
+    const taper = makeMesh(points, [[0, 1, 2, 3]], { point: { 'group:mask': { data: Float32Array.from([0, 0, 1, 1]), size: 1 } } });
+    assert.doesNotThrow(() => solve(taper, { thickness: 0.2, offset: 0, group: 'mask', groupFactor: 0, rim }), `taper, rim ${rim}`);
+  }
 });

@@ -13,7 +13,9 @@ export const MANAGED_MODEL_ALIASES = Object.freeze({
   opus: 'claude-opus-5-5',
 });
 
-export const VALID_API_FORMATS = Object.freeze(['anthropic', 'openai']);
+// `openai` is Chat Completions, which every OpenAI-compatible gateway speaks. `openai-responses` is OpenAI's
+// Responses API: its reasoning models (gpt-6.2-astra and later) call function tools only there.
+export const VALID_API_FORMATS = Object.freeze(['anthropic', 'openai', 'openai-responses']);
 export const VALID_AUTH_MODES = Object.freeze(['oauth', 'bearer', 'anthropic-key', 'none']);
 export const PROVIDER_NAME_PATTERN = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 export const API_KEY_ENV_PATTERN = /^[A-Z_][A-Z0-9_]*$/;
@@ -55,6 +57,25 @@ export const FORBIDDEN_HEADER_NAMES = new Set([
   'proxy-authorization',
 ]);
 
+/**
+ * Only OpenAI itself serves the Responses API. When `--base-url` moves the built-in `openai` provider to another
+ * host (Ollama, vLLM, LiteLLM, a proxy), that host speaks Chat Completions, so the route falls back to `openai`.
+ * A provider the user saved keeps the format they chose for it.
+ */
+function formatForOverriddenBaseUrl(baseProfile, overriddenBaseUrl) {
+  const isBuiltInProfile = BUILT_IN_PROVIDERS[baseProfile.name] === baseProfile;
+  if (!isBuiltInProfile || baseProfile.format !== 'openai-responses' || !overriddenBaseUrl) {
+    return baseProfile.format;
+  }
+  let host = '';
+  try {
+    host = new URL(overriddenBaseUrl).host;
+  } catch {
+    host = '';
+  }
+  return host === new URL(baseProfile.baseUrl).host ? 'openai-responses' : 'openai';
+}
+
 export const BUILT_IN_PROVIDERS = Object.freeze({
   crucible: Object.freeze({
     name: 'crucible',
@@ -73,7 +94,7 @@ export const BUILT_IN_PROVIDERS = Object.freeze({
   openai: Object.freeze({
     name: 'openai',
     label: 'OpenAI',
-    format: 'openai',
+    format: 'openai-responses',
     auth: 'bearer',
     managedProxy: false,
     baseUrl: 'https://api.openai.com/v1',
@@ -1004,13 +1025,13 @@ export async function resolveRouteChain({
       || attribution !== undefined,
     );
     if (needsOverride) {
-      if (baseProfile.managedProxy && (effectiveBaseUrl || effectiveFormat === 'openai' || apiKeyEnv)) {
+      if (baseProfile.managedProxy && (effectiveBaseUrl || (effectiveFormat && effectiveFormat !== 'anthropic') || apiKeyEnv)) {
         throw new TypeError('Cannot override baseUrl, openai format, or apiKeyEnv on the built-in "crucible" provider. Pass --provider <name> or omit --provider with --base-url.');
       }
       primaryProfile = validateProviderProfile(baseProfile.name, {
         ...baseProfile,
         baseUrl: effectiveBaseUrl ?? baseProfile.baseUrl,
-        format: effectiveFormat ?? baseProfile.format,
+        format: effectiveFormat ?? formatForOverriddenBaseUrl(baseProfile, effectiveBaseUrl),
         apiKeyEnv: apiKeyEnv ?? baseProfile.apiKeyEnv,
         auth: apiKeyEnv ? (effectiveFormat === 'anthropic' || baseProfile.format === 'anthropic' ? 'anthropic-key' : 'bearer') : baseProfile.auth,
         attribution: attribution ?? baseProfile.attribution,

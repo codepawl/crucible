@@ -1,0 +1,1 @@
+- scene:agent-scene+lazy: subdivision reads an optional per-vertex crease column and decays it per level; the code is about 20 lines and sits in the lazy chunk, scene:agent-scene itself does not grow.
