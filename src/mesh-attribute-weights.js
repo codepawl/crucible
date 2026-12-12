@@ -45,7 +45,7 @@ function requireOptions(options) {
 
 function areaWeightedFaceToPoint(mesh, source) {
   if (Math.max(mesh.faceCount, mesh.vertexCount) > MAX_ATTRIBUTE_ELEMENTS) {
-    throw new RangeError(`convertAttributeDomain mode "area" works on up to ${MAX_ATTRIBUTE_ELEMENTS} elements; this mesh has ${mesh.faceCount} faces and ${mesh.vertexCount} points. Split the mesh first or pass mode: "mean".`);
+    throw new RangeError(`convertAttributeDomain mode "area" works on up to ${MAX_ATTRIBUTE_ELEMENTS} elements; this mesh has ${mesh.faceCount} faces and ${mesh.vertexCount} points. Split the mesh into parts of at most ${MAX_ATTRIBUTE_ELEMENTS} elements first.`);
   }
   const areas = faceAreas(mesh);
   let largestArea = 0;

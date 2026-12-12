@@ -729,7 +729,7 @@ Area mode takes `float`, `float2`, `float3` and `color` attributes only and refu
 rotations, built-in names and a name already on the point domain, each with what to pass instead. A point whose faces all have an
 area under one trillionth of the largest face falls back to the plain mean, so a flat or tiny mesh never divides by a near-zero sum;
 the test is on each face around the point, not on their sum. Area mode works on up to 1,000,000 elements like the mean move and
-refuses a larger mesh with a pointer to `mode: "mean"` or to splitting the mesh. A stored name such as `attr:heat` keeps its name through the move.
+refuses a larger mesh and says to split it first. A stored name such as `attr:heat` keeps its name through the move.
 A value that is not a finite number is refused when it is written (`got NaN; pass a finite number such as 0 instead`).
 Faces are measured by the size of their summed edge cross products, which holds for a concave face. The input mesh is not changed.
 The mean rules sit in `convertAttribute`; this function adds the `mode` and the same built-in-name guard.

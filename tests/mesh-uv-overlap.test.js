@@ -216,13 +216,28 @@ test('a face whose own uv folds over itself is reported as a pair of that face w
   folded.attributes.corner.uv.data.set(bowtie.flat());
   const result = findUvOverlaps(folded);
   assert.deepEqual(result.pairs.map(pair => [pair.faceA, pair.faceB]), [[0, 0]]);
-  assertClose(result.pairs[0].area, 0.25, 'the two triangles of the bowtie share a quarter of the square');
   assert.equal(result.counts.overlappingPairs, 1);
   assert.equal(result.counts.overlappingFaces, 1);
   assert.equal(result.ok, false);
   const flat = findUvOverlaps(layoutMesh([square]));
   assert.deepEqual(flat.pairs, [], 'a face that lies flat in uv is not paired with itself');
   assert.equal(flat.ok, true);
+});
+
+test('a simple concave quad is never paired with itself, whichever diagonal the triangulation takes', () => {
+  const reproduction = findUvOverlaps(layoutMesh([[[0, 0], [0.5, 0.4], [1, 0], [0.5, 2]]]));
+  assert.deepEqual(reproduction.pairs, []);
+  let state = 12345;
+  const random = () => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return state / 4294967296;
+  };
+  for (let round = 0; round < 100; round++) {
+    const base = [[random() * 0.2, random() * 0.2], [0.6 + random() * 0.4, random() * 0.3], [random() * 0.5 + 0.25, 0.7 + random() * 0.3]];
+    const reflex = [(base[0][0] + base[1][0] + base[2][0]) / 3, (base[0][1] + base[1][1] + base[2][1]) / 3];
+    const result = findUvOverlaps(layoutMesh([[base[0], reflex, base[1], base[2]]]));
+    assert.deepEqual(result.pairs, [], `round ${round}`);
+  }
 });
 
 test('a uv array shorter than the corners need is refused with what to pass', () => {

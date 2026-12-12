@@ -18,6 +18,7 @@ const UDIM_TILES_ACROSS = 10;
 const MAX_GRID_CELLS_PER_AXIS = 1024;
 const BIG_TRIANGLE_CELLS = 32;
 const MAX_BIG_WORK = 200_000_000;
+const MAX_CROSSING_CHECK_CORNERS = 256;
 const MAX_CELL_PAIR_VISITS = 400_000_000;
 const CLIP_BUFFER_SIZE = 32;
 
@@ -294,6 +295,7 @@ function collectOverlaps(triangles, bounds, absoluteTolerance, maxPairs, faceCou
   const stats = { candidates: 0, overlapArea: 0, stackedPairs: 0, trianglePairs: 0 };
 
   const test = (first, second) => {
+    if (triangleFaces[first] === triangleFaces[second]) return;
     const reach = absoluteTolerance;
     if (boxes[first * 4] >= boxes[second * 4 + 2] - reach || boxes[second * 4] >= boxes[first * 4 + 2] - reach) return;
     if (boxes[first * 4 + 1] >= boxes[second * 4 + 3] - reach || boxes[second * 4 + 1] >= boxes[first * 4 + 3] - reach) return;
@@ -364,6 +366,39 @@ function scanBigTriangles(grid, count, degenerate, test) {
   }
 }
 
+/** True when segment (a, b) and segment (c, d) cross at one point inside both, by more than the tolerance on every side. */
+function segmentsCross(uv, firstStart, firstEnd, secondStart, secondEnd, tolerance) {
+  const side = (from, to, point) => {
+    const edgeU = uv[to * 2] - uv[from * 2];
+    const edgeV = uv[to * 2 + 1] - uv[from * 2 + 1];
+    const cross = edgeU * (uv[point * 2 + 1] - uv[from * 2 + 1]) - edgeV * (uv[point * 2] - uv[from * 2]);
+    const limit = tolerance * Math.hypot(edgeU, edgeV);
+    return cross > limit ? 1 : cross < -limit ? -1 : 0;
+  };
+  const splitsSecond = side(firstStart, firstEnd, secondStart) * side(firstStart, firstEnd, secondEnd) < 0;
+  const splitsFirst = side(secondStart, secondEnd, firstStart) * side(secondStart, secondEnd, firstEnd) < 0;
+  return splitsSecond && splitsFirst;
+}
+
+/** Faces whose own uv outline crosses itself; judged on the outline, so the triangulation of a concave face cannot cause one. */
+function selfCrossingFaces(mesh, uv, tolerance) {
+  const faces = [];
+  for (let face = 0; face < mesh.faceCount; face++) {
+    const start = mesh.faceOffsets[face];
+    const size = mesh.faceOffsets[face + 1] - start;
+    if (size < 4 || size > MAX_CROSSING_CHECK_CORNERS) continue;
+    let crossing = false;
+    for (let edge = 0; edge < size && !crossing; edge++) {
+      for (let other = edge + 2; other < size && !crossing; other++) {
+        if (edge === 0 && other === size - 1) continue;
+        crossing = segmentsCross(uv, start + edge, start + (edge + 1) % size, start + other, start + (other + 1) % size, tolerance);
+      }
+    }
+    if (crossing) faces.push(face);
+  }
+  return faces;
+}
+
 function sortedPairs(facePairs, limit) {
   const records = [...facePairs.values()];
   records.sort((left, right) => right.area - left.area || left.faceA - right.faceA || left.faceB - right.faceB);
@@ -393,6 +428,9 @@ export function findUvOverlaps(mesh, options = {}) {
   const triangles = buildTriangles(mesh, uv, absoluteTolerance);
   const classes = classifyTriangles(triangles, absoluteTolerance, settings.udim);
   const { facePairs, stats } = collectOverlaps(triangles, bounds, absoluteTolerance, settings.maxPairs, mesh.faceCount);
+  for (const face of selfCrossingFaces(mesh, uv, absoluteTolerance)) {
+    facePairs.set(face * mesh.faceCount + face, { faceA: face, faceB: face, area: 0, stacked: false });
+  }
   const overlappingFaces = new Set();
   for (const record of facePairs.values()) {
     overlappingFaces.add(record.faceA);

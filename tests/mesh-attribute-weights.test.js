@@ -165,7 +165,8 @@ test('area mode refuses a mesh over the element limit and says what to pass', ()
   const positions = new Array(pointCount * 3).fill(0);
   positions.splice(0, 9, 0, 0, 0, 1, 0, 0, 0, 1, 0);
   const huge = faceFloat(build(positions, [0, 3], [0, 1, 2]), [4]);
-  assert.throws(() => convertAttributeDomain(huge, { name: 'v', from: 'face', to: 'point', mode: 'area' }), /works on up to 1000000 elements.*Split the mesh first or pass mode: "mean"/);
+  assert.throws(() => convertAttributeDomain(huge, { name: 'v', from: 'face', to: 'point', mode: 'area' }), /works on up to 1000000 elements.*Split the mesh into parts of at most 1000000 elements first\.$/);
+  assert.throws(() => convertAttributeDomain(huge, { name: 'v', from: 'face', to: 'point' }), /works on up to 1000000 elements/);
 });
 
 test('built-in names are refused', () => {
