@@ -986,6 +986,27 @@ the input's units) and `relativeError` (over the bounds diagonal); the asset for
 Skinned and morphed parts are refused. `surfaceDeviation(a, b)` gives the vertex Hausdorff distance both ways. Hand the levels to a
 part as `lods` and `CrucibleRenderer` picks one per instance by its size on screen: see `docs/culling-lod.md`.
 
+### Levels of detail on a recipe mesh
+
+A recipe `mesh` geometry takes `lods: { levels: [0.5, 0.25] }`: one to four triangle ratios, each above 0 and below 1 and each smaller than the one before. `exportGlb` then writes the mesh and one coarser copy per ratio. The scene draws the same pixels with or without `lods`, because the renderer keeps level 0 and the field only changes the file. The levels come from `generateGeometryLods`, so the same recipe gives the same bytes every time, and a level can keep a few more triangles than its ratio when a seam or border blocks a collapse.
+
+```js
+import { createAgentScene } from 'crucible/addons/agent-scene';
+import { exportGlb } from 'crucible';
+
+const scene = createAgentScene({
+  format: 'crucible.scene', schemaVersion: 1,
+  geometries: [{ id: 'ball', type: 'mesh', base: { type: 'sphere' }, edits: [{ op: 'subdivide', levels: 1 }], lods: { levels: [0.5, 0.25] } }],
+  materials: [{ id: 'paint' }],
+  nodes: [{ id: 'ball', geometry: 'ball', material: 'paint' }],
+});
+const glb = exportGlb(scene.parts); // nodes ball, ball_LOD1, ball_LOD2
+```
+
+In the file, node `ball` keeps level 0 and lists `ball_LOD1` and `ball_LOD2` (finest first) in its `MSFT_lod` extension, which is not required. The level nodes have the same matrix and material, no parent and no place in the scene, so a reader that ignores `MSFT_lod` draws level 0 only, and `parseGltf` imports one part. `lods` is refused on a mesh with `shapeKeys` or `slots` (the coarser levels would lose the morph targets and material groups), and the vertices of the mesh plus all its levels count against `maxVertices`. Parts that are skinned, or that sit inside an imported asset's own nodes, export without levels.
+
+`scene_create` and the other MCP tools do not accept `lods` yet: their geometry schema is strict, so an agent cannot set it, and `scene_capabilities` does not list it. It works from code through `createAgentScene` and `exportGlb`.
+
 Called from code, `remeshMesh` needs `voxelSize` or `resolution` as a finite number above 0, `unwrapUv` takes `maxDistortion` from 0 to 100 and `generateGeometryLods` takes `smoothAngle` from 0 to 180 degrees; each error names the field.
 
 Why our own collapse and not meshoptimizer 1.3.0 (npm, MIT, 2026-09-25): on the same sphere, torus and open bowl at
