@@ -227,7 +227,8 @@ Maps may read `TEXCOORD_0` or `TEXCOORD_1`. A map on `TEXCOORD_1` needs `geometr
 | `KHR_lights_punctual` | Becomes `asset.lights`, see below. |
 | Node `extras` | `parseGltf` returns the raw `extras` on `asset.nodes`. See below. |
 | `KHR_materials_clearcoat`, `_transmission`, `_ior`, `_dispersion`, `_specular`, `_sheen`, `_volume`, `_anisotropy`, `_iridescence` | Read as factors and rendered as material layers, see [material maps](material-maps.md). Export writes them back. |
-| `KHR_materials_variants`, `KHR_materials_diffuse_roughness`, `EXT_materials_bump`, `EXT_texture_avif` and any other optional extension | Ignored and named in `warnings`. |
+| `KHR_materials_variants` | Read into `variants` on the result, see Material variants below. |
+| `KHR_materials_diffuse_roughness`, `EXT_materials_bump`, `EXT_texture_avif` and any other optional extension | Ignored and named in `warnings`. |
 | `KHR_draco_mesh_compression` | Needs `options.decoders.draco`. |
 | `EXT_meshopt_compression` | Decoded by Crucible, no option needed. See below. |
 | `KHR_texture_basisu` | Needs `options.decoders.ktx2`. MCP catalog assets are transcoded to PNG on the server first. |
@@ -355,6 +356,28 @@ node scripts/encode-glb-ktx2.mjs scan.glb scan-ktx2.glb [--max-texture 2048] [--
 - PNG, JPEG and WebP images are read. Images that are already KTX2 stay. Meshopt geometry is copied byte for byte.
 - `toktx` comes from `--toktx`, then `CRUCIBLE_TOKTX`, then `~/.local/bin/ktx-software`, then `PATH`. Without it the script stops and says where to get it.
 - The file needs a KTX2 decoder to load. The MCP server keeps KTX2 textures compressed on the preview and realtime render path. It falls back to RGBA8 or PNG when the context lacks compression or a texture transform needs resampling. It does the same for path tracers, light bakes and web export ([mcp.md](mcp.md)). `exportGlb` keeps unchanged KTX2 textures compressed.
+
+## Material variants
+
+A file can carry named looks, such as "day" and "night", that swap the material of chosen primitives. The importer lists them in `variants` and draws each part's own material until you apply one. A file without the extension has no `variants` key and imports as before. Only the library reaches this: no MCP tool passes or lists variants yet, and `scene_capabilities` does not mention them.
+
+`variants` has the same shape as the `variants` option of the GLB export: `[{ name, materials: { <part name>: <material record> } }]`. A part a variant does not map is left out, and it keeps its own material in that look.
+
+```js
+import { loadGltf } from 'crucible/addons/gltf';
+import { loadGltfMaterialVariants } from 'crucible/addons/mesh';
+
+const imported = await loadGltf('shoe.glb');
+console.log(imported.variants.map(variant => variant.name));
+
+const { applyMaterialVariant, restoreDefaultMaterials } = await loadGltfMaterialVariants();
+applyMaterialVariant(imported, 'night');
+restoreDefaultMaterials(imported);
+```
+
+`applyMaterialVariant` changes `material` on the mapped parts in place and applying one variant after another starts from the defaults each time. It throws and names the valid choices for a name the file does not have. A material that only a variant uses is read from the file with its textures.
+
+The importer refuses a bad block before it decodes geometry. The error names the mesh, the primitive and the index: a variant index outside the declared list, a material index outside the file's materials, `mappings` that is not an array, a variant mapped twice on one primitive, or a variant list with a duplicate or empty name. A file declares at most 256 variants. Glass thickness is not derived for a variant-only material.
 
 ## Very large files
 

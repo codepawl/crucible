@@ -144,7 +144,7 @@ function releaserFor(releasers) {
  * The result has the shape the CrucibleRenderer conversion in gltf.js reads. Nothing here imports three.js: Draco, meshopt
  * and KTX2 decoders arrive as `decoders` objects that the caller supplies.
  */
-export async function decodeGltf({ document, glbBinary, resourceBytes, decoders, limits, imageTargets = new Map(), sharedTextures, decodeTextures = true }) {
+export async function decodeGltf({ document, glbBinary, resourceBytes, decoders, limits, imageTargets = new Map(), sharedTextures, decodeTextures = true, variants }) {
   const releasers = [];
   const usedNames = new Map();
   const nodeCache = new Map();
@@ -509,6 +509,7 @@ export async function decodeGltf({ document, glbBinary, resourceBytes, decoders,
         if (channel.target.node !== undefined) await buildNode(channel.target.node);
       }
     }
+    variants?.load(loadMaterial, pendingMaterials);
     for (const result of await Promise.allSettled(pendingMaterials)) {
       if (result.status === 'rejected') throw result.reason;
     }

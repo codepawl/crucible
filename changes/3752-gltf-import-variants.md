@@ -1,0 +1,1 @@
+- `loadGltf` reads `KHR_materials_variants` into `variants`, and `applyMaterialVariant` swaps a material variant by name (#3752)

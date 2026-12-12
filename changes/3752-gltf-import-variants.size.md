@@ -1,0 +1,2 @@
+- scene:gltf-box: the importer now reads KHR_materials_variants (a lazy module plus a hook of about 65 bytes), so a file that carries named looks can be switched by name
+- scene:gltf-box+lazy: the lazy module that reads and applies material variants, loaded only for a file that uses the extension
