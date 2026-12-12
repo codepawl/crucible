@@ -737,6 +737,10 @@ function validateMotorBounds(bodies, joints, events, timestep, duration, massTot
     peakForces[jointIndex] = Math.max(peakForces[jointIndex], motor.maxForce);
   }
   for (let index = 0; index < joints.length; index++) motorBound(index, joints[index].motor);
+  for (const joint of joints) {
+    const drivesAnAxis = joint.axisControls?.some(control => control.motor || control.spring);
+    if (drivesAnAxis && bodies[joint.bodyA].type !== 'dynamic' && bodies[joint.bodyB].type !== 'dynamic') throw new TypeError('active motors need at least one directly attached dynamic body');
+  }
   for (const event of events) {
     if (event.type === 'jointMotor') motorBound(event.joint, event.motor);
   }

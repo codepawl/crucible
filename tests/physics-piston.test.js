@@ -147,8 +147,21 @@ test('bad piston input names the value and what to pass', async () => {
   await refuse({ angularLimits: [0.5, 0.5] }, /angularLimits lower must be below upper/);
   await refuse({ linearLimits: 1 }, /linearLimits must be \[lower, upper\], got 1/);
   await refuse({ stroke: 1 }, /joint\.stroke is unsupported on a piston; use bodyA, bodyB/);
+  await refuse({ linearLimits: new Array(2) }, /linearLimits must be \[lower, upper\]/);
+  await refuse({ angularLimits: [0, undefined] }, /angularLimits must be \[lower, upper\]/);
+  await refuse({ breakForce: 5 }, /joint\.breakForce is unsupported on a piston: only fixed joints can break/);
+  await refuse({ breakImpulse: 5 }, /joint\.breakImpulse is unsupported on a piston: only fixed joints can break/);
   await refuse({ linearMotor: { mode: 'velocity', target: 1, damping: 5 } }, /maxForce must be a number/);
   await refuse({ linearMotor: { mode: 'velocity', target: 1, damping: 5, maxForce: 5, gain: 2 } }, /gain is unsupported/);
+});
+
+test('a piston motor between two fixed bodies is refused like any other motor', async () => {
+  const scene = pistonScene({ joint: { linearMotor: { mode: 'velocity', target: 1, damping: 5, maxForce: 10 } } });
+  scene.bodies[1] = { name: 'slug', type: 'fixed' };
+  await assert.rejects(bake(scene), /active motors need at least one directly attached dynamic body/);
+  const generic = pistonScene({ type: 'generic', joint: { free: ['linX'], axisControls: { linX: { motor: { mode: 'velocity', target: 1, damping: 5, maxForce: 10 } } } } });
+  generic.bodies[1] = { name: 'slug', type: 'fixed' };
+  await assert.rejects(bake(generic), /active motors need at least one directly attached dynamic body/);
 });
 
 const RECORDED_HINGE_DIGEST = '8ff30c6f1462fe28403ca7bb5855ffc1611a3a989c19cce03e63a8530b725f03';

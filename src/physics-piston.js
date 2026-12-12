@@ -11,7 +11,8 @@ function requireUnitAxis(joint) {
 
 function requireOrderedLimits(joint, field) {
   const limits = joint[field];
-  if (!Array.isArray(limits) || limits.length !== 2 || !limits.every(bound => typeof bound === 'number' && Number.isFinite(bound))) {
+  // Indexed reads, because every() skips the empty slots of new Array(2).
+  if (!Array.isArray(limits) || limits.length !== 2 || ![limits[0], limits[1]].every(bound => typeof bound === 'number' && Number.isFinite(bound))) {
     throw new TypeError(`joint ${joint.name}: ${field} must be [lower, upper], got ${JSON.stringify(limits)}; pass ${field}: [-0.5, 0.5]`);
   }
   if (limits[0] >= limits[1]) {
@@ -36,6 +37,9 @@ function axisControl(joint, limitsField, motorField) {
 export function expandPistonJoint(joint) {
   if (!joint || joint.type !== 'piston') return joint;
   for (const key of Object.keys(joint)) {
+    if (key === 'breakForce' || key === 'breakImpulse') {
+      throw new TypeError(`joint ${joint.name}.${key} is unsupported on a piston: only fixed joints can break, so leave ${key} out or use a fixed joint`);
+    }
     if (!PISTON_FIELDS.includes(key)) throw new TypeError(`joint ${joint.name}.${key} is unsupported on a piston; use ${PISTON_FIELDS.slice(2).join(', ')}`);
   }
   requireUnitAxis(joint);
