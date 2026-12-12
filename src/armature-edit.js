@@ -7,9 +7,10 @@
 // Private copies of MAX_BONES and boneTails from rig.js. Importing rig.js would pull gl-matrix, animation and skinning into the
 // lazy mesh chunk, and moving them to a shared leaf module grows the core bundle. tests/armature-edit.test.js checks both
 // copies stay equal to rig.js.
-const MAX_BONES = 128;
+export const MAX_BONES = 128;
 
-function boneTails(armature) {
+/** Where each bone ends, in bone order: its tail, the mean of its children's heads, or its parent's direction continued half as far. */
+export function boneTails(armature) {
   const children = new Map();
   for (const bone of armature.bones) {
     if (bone.parent !== null) children.set(bone.parent, [...(children.get(bone.parent) ?? []), bone]);

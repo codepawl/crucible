@@ -83,6 +83,10 @@ export function loadSkinWeightOps() {
 export function loadArmatureEdits() {
   return import('./armature-edit.js');
 }
+/** Loads applyPoseAsRest, poseJointMatrices, capturePose, applyPoseRecord, flipPoseRecord and propagatePose (pose as rest, pose library, pose propagation) on first use. */
+export function loadPoseLibrary() {
+  return import('./pose-library.js');
+}
 /** Loads sampleNearest, randomAttribute, setRotationAttribute, convertRotationAttribute and the rotation helpers on first use. */
 export function loadAttributeSampling() {
   return import('./mesh-attribute-sampling.js');
