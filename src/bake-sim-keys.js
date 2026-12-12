@@ -1,4 +1,3 @@
-import { quat } from 'gl-matrix';
 import { MAX_STORED_MORPH_TARGETS } from './shader-registry.js';
 
 export const BAKE_KEY_LIMITS = Object.freeze({
@@ -14,10 +13,6 @@ const DEFAULT_FRAMES_PER_SECOND = 30;
 const FLOAT_SLACK = 1e-12;
 // Errors this close (relative) count as equal when choosing where to split.
 const TIE_RATIO = 1e-9;
-// Float64 so the error is not rounded to float32 the way quat.create() arrays are.
-const scratchA = new Float64Array(4);
-const scratchB = new Float64Array(4);
-const scratchSlerp = new Float64Array(4);
 
 function readOptions(options, caller) {
   if (options === undefined) options = {};
@@ -85,7 +80,8 @@ function groupError(original, stored, stride, size, rotation, first, last, index
     const endAt = last * stride + group;
     const actualAt = index * stride + group;
     if (rotation) {
-      worst = Math.max(worst, rotationAngle(stored, original, startAt, endAt, actualAt, along));
+      prepareSlerp(stored, startAt, endAt);
+      worst = Math.max(worst, rotationAngle(original, actualAt, along));
     } else {
       let squared = 0;
       for (let axis = 0; axis < size; axis++) {
@@ -99,36 +95,104 @@ function groupError(original, stored, stride, size, rotation, first, last, index
   return worst;
 }
 
-function rotationAngle(stored, original, startAt, endAt, actualAt, along) {
-  for (let axis = 0; axis < 4; axis++) {
-    scratchA[axis] = stored[startAt + axis];
-    scratchB[axis] = stored[endAt + axis];
+// The slerp of the two stored quaternions, split so the arc (acos, sin) is worked out once per span, not once per frame.
+// Same arithmetic as gl-matrix's quat.slerp, in float64 so the error is not rounded to float32.
+const arc = { ax: 0, ay: 0, az: 0, aw: 0, bx: 0, by: 0, bz: 0, bw: 0, omega: 0, sinom: 0, linear: false };
+const SLERP_EPSILON = 1e-6;
+
+function prepareSlerp(stored, startAt, endAt) {
+  arc.ax = stored[startAt];
+  arc.ay = stored[startAt + 1];
+  arc.az = stored[startAt + 2];
+  arc.aw = stored[startAt + 3];
+  arc.bx = stored[endAt];
+  arc.by = stored[endAt + 1];
+  arc.bz = stored[endAt + 2];
+  arc.bw = stored[endAt + 3];
+  let cosom = arc.ax * arc.bx + arc.ay * arc.by + arc.az * arc.bz + arc.aw * arc.bw;
+  if (cosom < 0) {
+    cosom = -cosom;
+    arc.bx = -arc.bx;
+    arc.by = -arc.by;
+    arc.bz = -arc.bz;
+    arc.bw = -arc.bw;
   }
-  quat.slerp(scratchSlerp, scratchA, scratchB, along);
-  let dot = 0;
-  for (let axis = 0; axis < 4; axis++) dot += scratchSlerp[axis] * original[actualAt + axis];
-  const sign = dot < 0 ? -1 : 1;
-  let difference = 0;
-  let sum = 0;
-  for (let axis = 0; axis < 4; axis++) {
-    difference += (scratchSlerp[axis] - sign * original[actualAt + axis]) ** 2;
-    sum += (scratchSlerp[axis] + sign * original[actualAt + axis]) ** 2;
+  arc.linear = !(1 - cosom > SLERP_EPSILON);
+  if (!arc.linear) {
+    arc.omega = Math.acos(cosom);
+    arc.sinom = Math.sin(arc.omega);
   }
-  // atan2 gives a quarter of the rotation angle: the unit quaternions sit half the rotation apart on their sphere.
-  return 4 * Math.atan2(Math.sqrt(difference), Math.sqrt(sum));
 }
+
+// Fills `pieces` with the squared distances from the replayed rotation to the original and to its negation.
+const pieces = { difference: 0, sum: 0 };
+
+function measureRotation(original, actualAt, along) {
+  let scale0 = 1 - along;
+  let scale1 = along;
+  if (!arc.linear) {
+    scale0 = Math.sin((1 - along) * arc.omega) / arc.sinom;
+    scale1 = Math.sin(along * arc.omega) / arc.sinom;
+  }
+  const x = scale0 * arc.ax + scale1 * arc.bx;
+  const y = scale0 * arc.ay + scale1 * arc.by;
+  const z = scale0 * arc.az + scale1 * arc.bz;
+  const w = scale0 * arc.aw + scale1 * arc.bw;
+  const ox = original[actualAt];
+  const oy = original[actualAt + 1];
+  const oz = original[actualAt + 2];
+  const ow = original[actualAt + 3];
+  const sign = x * ox + y * oy + z * oz + w * ow < 0 ? -1 : 1;
+  pieces.difference = (x - sign * ox) ** 2 + (y - sign * oy) ** 2 + (z - sign * oz) ** 2 + (w - sign * ow) ** 2;
+  pieces.sum = (x + sign * ox) ** 2 + (y + sign * oy) ** 2 + (z + sign * oz) ** 2 + (w + sign * ow) ** 2;
+}
+
+function rotationAngle(original, actualAt, along) {
+  measureRotation(original, actualAt, along);
+  // atan2 gives a quarter of the rotation angle: the unit quaternions sit half the rotation apart on their sphere.
+  return 4 * Math.atan2(Math.sqrt(pieces.difference), Math.sqrt(pieces.sum));
+}
+
+// A frame this far (relative) under the current worst cannot tie it, so its exact error is never needed.
+const SKIP_MARGIN = 1 - 1e-6;
 
 /**
  * The frame in (first, last) that the chord misses most. Frames within TIE_RATIO of the worst tie, and the tied frame
  * nearest the middle wins, so a sawtooth halves its span instead of peeling one end at a time.
+ * A frame clearly under the worst so far is skipped without its square root or atan2.
  */
 function worstFrameOf(channel, first, last) {
   const { original, stored, stride, size, rotation } = channel;
   const middle = (first + last) / 2;
+  const span = last - first;
+  const single = stride === size;
+  const startAt = first * stride;
+  const endAt = last * stride;
+  if (rotation && single) prepareSlerp(stored, startAt, endAt);
   let worstIndex = -1;
   let worstError = 0;
+  // For rotation: (difference / sum) under this is a smaller angle than the worst. Otherwise: a squared distance.
+  let skipBelow = 0;
   for (let index = first + 1; index < last; index++) {
-    const error = groupError(original, stored, stride, size, rotation, first, last, index);
+    const along = (index - first) / span;
+    let error;
+    if (single && rotation) {
+      measureRotation(original, index * stride, along);
+      if (worstIndex >= 0 && pieces.difference < skipBelow * pieces.sum) continue;
+      error = 4 * Math.atan2(Math.sqrt(pieces.difference), Math.sqrt(pieces.sum));
+    } else if (single && size === 3) {
+      const at = index * stride;
+      const sx = stored[startAt];
+      const sy = stored[startAt + 1];
+      const sz = stored[startAt + 2];
+      const squared = (original[at] - (sx + (stored[endAt] - sx) * along)) ** 2
+        + (original[at + 1] - (sy + (stored[endAt + 1] - sy) * along)) ** 2
+        + (original[at + 2] - (sz + (stored[endAt + 2] - sz) * along)) ** 2;
+      if (worstIndex >= 0 && squared < skipBelow) continue;
+      error = Math.sqrt(squared);
+    } else {
+      error = groupError(original, stored, stride, size, rotation, first, last, index);
+    }
     if (worstIndex < 0 || error > worstError * (1 + TIE_RATIO)) {
       worstError = error;
       worstIndex = index;
@@ -136,6 +200,7 @@ function worstFrameOf(channel, first, last) {
       worstError = Math.max(worstError, error);
       if (Math.abs(index - middle) < Math.abs(worstIndex - middle)) worstIndex = index;
     }
+    skipBelow = rotation && single ? Math.tan(worstError / 4) ** 2 * SKIP_MARGIN : worstError * worstError * SKIP_MARGIN;
   }
   return { index: worstIndex, error: worstError };
 }
