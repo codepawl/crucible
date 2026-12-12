@@ -103,6 +103,10 @@ export function loadAttributeSampling() {
 export function loadInstanceAttributes() {
   return import('./instance-attributes.js');
 }
+/** Loads explodeMesh, particlesToMesh and particlesToInstances (carry a mesh's faces on particles, copy a mesh at each particle, list particle matrices) on first use. */
+export function loadParticleExplode() {
+  return import('./particle-explode.js');
+}
 /** Loads simulateStrands, stepStrands, readStrands and bakeStrands (swinging, colliding hair strands) on first use. */
 export function loadStrandDynamics() {
   return import('./hair-dynamics.js');

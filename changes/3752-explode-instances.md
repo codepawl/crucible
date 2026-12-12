@@ -1,0 +1,1 @@
+- `loadParticleExplode()` gives `explodeMesh` (faces or face islands carried by particles), `particlesToMesh` and `particlesToInstances` for the library (#3752)

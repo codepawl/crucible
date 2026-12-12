@@ -753,6 +753,41 @@ const turned = transformAboutPivot({ mode: 'median', parts, rotate: [0, 0, 0.707
   faces flipped so they keep facing outward. The source mesh's own attributes are not carried over. The result is bounded by
   `maxVertices` (default 250000); more is an error that says how many vertices it would make. Load `src/mesh.js` before calling it.
 
+#### Explode a mesh along particles, and turn particles into a mesh or instances
+
+A wall can fly apart with each face carried by a particle, and a particle burst can become real geometry: one mesh with a copy of a
+part at every live particle, or a list of 4 x 4 matrices for instances. These are library functions of `src/particle-explode.js`,
+loaded on first use with `await loadParticleExplode()`. No recipe field, `scene_capabilities` entry or agent tool reaches them yet.
+None of them changes its input and the same input gives the same bytes. They read the launch values and forces of a particle
+system (`{ launches, forces?, scaleMode? }`, what `createParticleLaunches` in `src/particles.js` returns), so a seek to any time
+repeats exactly. A system with `fields`, colliders or bounce keeps a step cache in its launches that every sample writes; use a
+system without them when the particles must stay untouched.
+
+```js
+import { loadParticleExplode } from 'crucible/addons/mesh';
+
+const { explodeMesh, particlesToMesh, particlesToInstances } = await loadParticleExplode();
+const wall = explodeMesh(wallMesh, particles, { time: 0.8, pieces: 'faces', dead: 'keep' });
+const sparkMesh = particlesToMesh(particles, pebbleMesh, { time: 0.8, orient: 'velocity' });
+const matrices = particlesToInstances(particles, { time: 0.8, orient: 'spin' }); // [{ particle, matrix: 16 numbers }]
+```
+
+- `explodeMesh(mesh, particles, { time?, pieces?, dead?, spin?, maxVertices? })` splits the mesh into its faces (`pieces: 'faces'`,
+  the default) or into face islands (`'islands'`: faces that share a vertex stay one piece). Each piece belongs to the particle
+  whose launch point is nearest to the piece's centre; a tie goes to the lowest particle index. At `time` a piece has moved by what
+  its particle has travelled since its birth, turned about its own centre by the particle's spin since birth (`spin: false` keeps
+  it still) and scaled about its centre by the particle's size change over life (`scaleMode` of the particles: `shrink` or `grow`).
+  A piece whose particle is not born yet stays where it was. A piece whose particle is dead is dropped (`dead: 'drop'`, the
+  default) or kept where the particle died (`'keep'`); an error says so when nothing is left. The result holds the pieces' own
+  vertices; the mesh's attributes are not carried over. At most 20000 faces, 4000 particles and `maxVertices` (default 250000).
+- `particlesToMesh(particles, instanceMesh, { time?, size?, orient?, axis?, maxVertices? })` copies `instanceMesh` at each live
+  particle with `realizeInstances`. The copy is as large as the particle (`size: 'particle'`, the default) or `size` (a number
+  above 0) for all. `orient` is `'none'` (default), `'velocity'` (the copy's `axis`, default `[0, 1, 0]`, points the way the
+  particle moves) or `'spin'`. The vertex count is checked before anything is built and no live particle is an error.
+- `particlesToInstances(particles, { time?, size?, orient?, axis? })` returns `[{ particle, matrix }]` for the live particles, in
+  particle order: `matrix` is 16 numbers, a 4 x 4 matrix in column-major order (translation at 12 to 14) that applies scale, then
+  rotation, then translation. No live particle gives an empty list.
+
 Uses:
 
 - `{ "field": expression }` is a selection rule for any face edit: the faces where the expression is not 0.
