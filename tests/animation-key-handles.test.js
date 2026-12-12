@@ -357,6 +357,34 @@ test('an offset that lands a key within rounding of 0 s gives exactly 0', () => 
   assert.throws(() => pasteKeys([], record, { offset: -0.31 }), /before 0 s/);
 });
 
+test('an offset that clamps two pasted keys onto one time is refused, distinct sub-tolerance times stay', () => {
+  const track = { kind: 'node', id: 'n', property: 'translation', interpolation: 'LINEAR', keyframes: [{ time: 0, value: [0, 0, 0] }, { time: 1e-10, value: [1, 0, 0] }] };
+  const record = copyKeys([track]);
+  assert.throws(() => pasteKeys([], record, { offset: -5e-10 }), /land on the same time \(0 s\)/);
+  assert.equal(pasteKeys([], record, { offset: 1 })[0].keyframes.length, 2);
+});
+
+test('a visibility track cannot get handle types', () => {
+  const visible = { kind: 'node', id: 'lamp', property: 'visible', interpolation: 'STEP', keyframes: [{ time: 0, value: 1 }, { time: 1, value: 0 }] };
+  assert.throws(() => setKeyHandleTypes(visible, { type: 'auto' }), /visibility track.*cannot be a spline/);
+});
+
+test('a LINEAR rotation track with opposite quaternion signs samples as a hold after becoming a spline', () => {
+  const identity = [0, 0, 0, 1];
+  const track = { kind: 'node', id: 'n', property: 'rotation', interpolation: 'LINEAR', keyframes: [
+    { time: 0, value: identity }, { time: 1, value: identity }, { time: 2, value: [0, 0, 0, -1] },
+  ] };
+  for (const edit of [
+    () => setKeyHandleTypes(track, { type: 'auto', times: [0] }),
+    () => moveKeyHandle(setKeyHandleTypes(track, { type: 'free', times: [0] }), { time: 0, side: 'out', slope: [0, 0, 0, 0] }),
+  ]) {
+    const spline = edit();
+    assert.deepEqual(spline.keyframes[2].value, identity);
+    const clip = createAnimationClip({ duration: 100, tracks: [{ target: 'n', property: 'rotation', interpolation: spline.interpolation, keyframes: spline.keyframes }] });
+    assert.deepEqual(Array.from(sampleAnimationClip(clip, 1.5)[0].value, value => value + 0), identity);
+  }
+});
+
 test('a track without interpolation keeps its easing through copy and paste', () => {
   const track = { kind: 'node', id: 'n', property: 'translation', keyframes: [{ time: 0, value: [0, 0, 0], easing: 'easeInSine' }, { time: 1, value: [1, 0, 0] }] };
   const pasted = pasteKeys([track], copyKeys([track]))[0];

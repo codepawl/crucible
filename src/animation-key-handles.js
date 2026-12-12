@@ -183,6 +183,17 @@ function fillMissingTangents(keys, skipped) {
   });
 }
 
+// A LINEAR rotation track slerps the short way, so key `q` followed by key `-q` is a hold. A spline interpolates the numbers, and
+// the middle of `q` and `-q` is the zero quaternion, so a track that becomes a spline gets each key on the side of the one before.
+function keepQuaternionSignsContinuous(keys) {
+  for (let index = 1; index < keys.length; index += 1) {
+    const before = componentsOf(keys[index - 1].value);
+    const current = componentsOf(keys[index].value);
+    const dot = current.reduce((sum, value, axis) => sum + value * before[axis], 0);
+    if (dot < 0) keys[index].value = shapedLike(keys[index].value, current.map(value => 0 - value));
+  }
+}
+
 function indexOfTime(keys, time) {
   return keys.findIndex(key => Math.abs(key.time - time) <= TIME_TOLERANCE);
 }
@@ -199,6 +210,7 @@ function indexOfTime(keys, time) {
 export function setKeyHandleTypes(track, { type, times } = {}) {
   const tool = 'setKeyHandleTypes';
   readTrack(tool, track);
+  if (track.property === 'visible') throw fail(tool, `${nameOf(track)} is a visibility track, which steps between shown and hidden and cannot be a spline; set handle types on a numeric track such as translation.`);
   if (!KEY_HANDLE_TYPES.includes(type)) throw fail(tool, `type must be one of ${KEY_HANDLE_TYPES.join(', ')}; got ${shown(type)}.`);
   if (times !== undefined && (!Array.isArray(times) || times.length === 0 || times.some(time => !Number.isFinite(time)))) {
     throw fail(tool, `times must be a non-empty list of key times in seconds, such as [0, 1.5], or left out for every key; got ${shown(times)}.`);
@@ -212,8 +224,9 @@ export function setKeyHandleTypes(track, { type, times } = {}) {
     if (index === -1) throw fail(tool, `times names ${shown(time)}, which is not a key time of ${nameOf(track)}; pass one of: ${copy.keyframes.slice(0, 8).map(key => key.time).join(', ')}.`);
     return index;
   });
-  copy.interpolation = 'CUBICSPLINE';
   if (copy.keyframes.length < 2) throw fail(tool, 'a spline track needs at least two keyframes; add a key first.');
+  if (copy.property === 'rotation' && copy.interpolation !== 'CUBICSPLINE') keepQuaternionSignsContinuous(copy.keyframes);
+  copy.interpolation = 'CUBICSPLINE';
   fillMissingTangents(copy.keyframes, new Set(chosen));
   for (const index of chosen) applyType(copy.keyframes, index, type);
   return copy;
@@ -408,6 +421,11 @@ function pasteIntoTrack(tool, track, source, offset, mode, flip) {
     const replaced = pasted.some(added => Math.abs(added.time - key.time) <= TIME_TOLERANCE);
     return !inside && !replaced;
   });
+  const pastedTimes = new Set();
+  for (const added of pasted) {
+    if (pastedTimes.has(added.time)) throw fail(tool, `two pasted keys of ${nameOf(source)} land on the same time (${added.time} s) after the offset ${offset} and the clamp at 0; pass an offset that keeps them apart.`);
+    pastedTimes.add(added.time);
+  }
   const merged = sortedKeys([...kept, ...pasted]);
   if (merged.length > MAX_KEYS_PER_TRACK) throw fail(tool, `pasting into ${shown(track.id)} ${track.property} would make ${merged.length} keys, over the limit of ${MAX_KEYS_PER_TRACK}; paste fewer keys, or use mode "replace_range" to clear the span first.`);
   const result = { ...track, keyframes: merged };
