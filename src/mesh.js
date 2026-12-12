@@ -103,6 +103,10 @@ export function loadAttributeSampling() {
 export function loadInstanceAttributes() {
   return import('./instance-attributes.js');
 }
+/** Loads bakePointsToKeys and bakeInstancesToKeys (a simulated result as morph targets with keyed weights, or per-instance transform tracks, with key reduction) on first use. */
+export function loadSimKeyBake() {
+  return import('./bake-sim-keys.js');
+}
 /** Loads simulateStrands, stepStrands, readStrands and bakeStrands (swinging, colliding hair strands) on first use. */
 export function loadStrandDynamics() {
   return import('./hair-dynamics.js');
