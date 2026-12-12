@@ -236,7 +236,7 @@ Edits (names follow Blender's `bmesh.ops` where they match):
 | --- | --- | --- |
 | `extrude_face_region` | `select`, `offset`, optional `direction` or `alongNormals`, `name` | `<name>.cap`, `<name>.side` |
 | `extrude_individual` | same | same, per face |
-| `inset_region` | `select`, `thickness`, optional `depth`, `name` | `<name>.cap`, `<name>.rim`. A thickness past the face limit (where the inner faces would collapse, flip or shrink below 0.001% of their area, folding the rim) is clamped to the largest one that holds, 3 significant digits; the result reports `thickness` and `clamped`. If no thickness holds, the edit throws and names the limit |
+| `inset_region` | `select`, `thickness`, optional `depth`, `boundary`, `relative`, `outset`, `edgeRail`, `even` (see [Inset, triangulate and tris to quads options](#inset-triangulate-and-tris-to-quads-options)), `name` | `<name>.cap`, `<name>.rim`. A thickness past the face limit (where the inner faces would collapse, flip or shrink below 0.001% of their area, folding the rim) is clamped to the largest one that holds, 3 significant digits; the result reports `thickness` and `clamped`. If no thickness holds, the edit throws and names the limit |
 | `inset_individual` | same | same, per face |
 | `delete` | `select` (required) | |
 | `flip_normals` | `select` | |
@@ -385,7 +385,7 @@ Normals stay those of the base mesh. Test: `tests/mesh-shape-keys.test.js`.
 | --- | --- | --- |
 | `join` | `geometry` (ID of a recipe geometry), `matrix` (16 numbers, column-major, from that geometry's space into this mesh's space; identity when left out) | Adds the faces of another recipe geometry as a separate shell, nothing welded; tags, uv and colours carry over, a mirroring matrix flips the faces so they still face outward. An edit of a recipe mesh only, not a stack node. The other geometry is part of the cache key, so editing it updates this mesh. |
 | `weld` | `distance` (0.001), `connected` (false) | Merges vertices closer than the distance, as Merge by Distance; faces that collapse go. With `connected: true` only vertices joined by an edge of at most that length merge, so two close vertices with no edge between them stay apart. A chain of short edges merges into one vertex however long the chain is, and the merged vertex keeps the position of the lowest index. `scene_capabilities` does not list `connected` yet. |
-| `triangulate` | `minVertices` (4) | Cuts faces with that many corners or more into triangles; tags, uv and winding carry over. |
+| `triangulate` | `minVertices` (4), `quadMethod`, `ngonMethod` (see [Inset, triangulate and tris to quads options](#inset-triangulate-and-tris-to-quads-options)) | Cuts faces with that many corners or more into triangles; tags, uv and winding carry over. |
 | `edge_split` | `angle` (30), `sharp` (false) | Gives each smooth fan of faces its own vertex, so edges bending more than `angle` degrees, and edges shared by three faces, come apart. With `sharp: true` the edges marked sharp (see `mark_edge`) come apart too, whatever their angle, and `angle` may be left out to split only the marked edges. |
 | `smooth` | `factor` (0.5), `iterations` (1, up to 64) | Moves each vertex `factor / 2` toward the mean of its edge neighbours. |
 | `simple_deform` | `mode`, `axis` (z), `angle` (45) or `factor` (0.5), `limits` (`[0, 1]`), `lockAxes` (`["x", "y"]`), `origin` (`[x, y, z]`), `group` | Twist and bend take `angle` degrees, taper and stretch take `factor`, both measured over the mesh extent along the axis (clamped by normalized `limits`, around `origin`, respecting `lockAxes` and vertex `group`). A mesh with no extent along it stays as it is. |
@@ -979,7 +979,7 @@ lower index, so the same input always gives the same bytes. Faces they keep carr
 | --- | --- | --- | --- |
 | `poke` | `select`, `offset` (default 0), `relative` | `poke` | Replaces each selected face with a triangle fan around a centre vertex at the face's average point, moved `offset` along the face normal (times the face's average corner distance when `relative`). |
 | `dual` | none | `dual` | One vertex at each face centre and one face around each vertex, wound the same way as the original. Needs a closed mesh with consistent winding; the new faces carry no attributes. |
-| `tris_to_quads` | `select`, `angle` (default 40) | `merged` | Joins adjacent selected triangles whose normals differ by at most `angle` degrees into convex quads, the most rectangular pairs first; each triangle joins once. |
+| `tris_to_quads` | `select`, `angle` (default 40), `shapeAngle`, `compareSeam`, `compareSharp`, `compareMaterial` (see [Inset, triangulate and tris to quads options](#inset-triangulate-and-tris-to-quads-options)) | `merged` | Joins adjacent selected triangles whose normals differ by at most `angle` degrees into convex quads, the most rectangular pairs first; each triangle joins once. |
 | `symmetrize` | `axis` (default x), `keep` (`positive` or `negative`), `distance` | `mirrored` | Cuts faces that cross the plane through the origin, drops the other half and mirrors the kept half. Left and right (top and bottom, front and back) tags swap on the mirrored half. |
 | `scale_elements` | `select`, `scale` (above 0) | none | Scales each group of selected faces that share a vertex about the group's average vertex position. Unselected neighbours follow along shared vertices. |
 | `extrude_edges` | `edges`, `offset` | `side` | Copies the vertices of the selected edges, moves the copies by `offset` and joins each edge to its copy with a quad. Select a surface boundary with `{ "open": true }`. |
@@ -1190,6 +1190,27 @@ A recipe `mesh` geometry can draw several materials. Name the slots in `slots` (
 - A slot ID must name a material of the recipe, a `material_slot` edit needs `slots`, and every face must point at a slot the list names. Each error says what to pass.
 - The raster renderer, the path tracer (CPU, WebGL2, WebGPU and native export) and the glTF export all draw each slot with its own material (glTF writes one mesh with one primitive and material per slot).
 - A node with slots is several parts of one name, so `inspect().counts.parts` counts one per slot; world bounds list the node once; a game physics body is built from every slot's triangles. A node with a `skin` cannot use a geometry with slots: the scene refuses it and says to remove one of them.
+
+## Inset, triangulate and tris to quads options
+
+Inset can keep a border where it is, scale by the face, grow outward or slide along edges. Triangulate lets you pick the diagonal of a quad and how a larger face is cut. Tris to quads can refuse crooked quads and pairs that cross a seam, a sharp edge or two materials. Every option is off by default, and without them the output is byte for byte what it was.
+
+```js
+import { box } from 'crucible';
+import { meshFromGeometry, applyMeshEdits } from 'crucible/addons/mesh';
+
+const { mesh } = applyMeshEdits(meshFromGeometry(box(0, 1)), [
+  { op: 'inset_region', select: { tag: 'top' }, thickness: 0.2, relative: true, even: false },
+  { op: 'triangulate', quadMethod: 'beauty', ngonMethod: 'fan' },
+  { op: 'tris_to_quads', select: { all: true }, shapeAngle: 120, compareSeam: true },
+]);
+```
+
+- Inset takes five true or false flags. `boundary` (true): false leaves the open borders of the mesh in place, and their corners slide along the border; an inset whose every border edge is open throws. `relative` (false) multiplies `thickness` by the mean length of the border edges that move, so 0.25 is a quarter of the face, and the result reports `thickness` in the units you passed. `outset` (false) keeps the selected faces and moves their border out into the neighbouring faces, so the region grows by `thickness`. An outset stops where a neighbouring face would flip or keep less than 5 percent of its area, and the result reports `clamped`; `inset_individual` with `outset` refuses faces that share an edge, and names them, because their rims would push into each other. A `thickness` of 0 or below throws and says it must be above 0. `edgeRail` (false) slides each corner along the most aligned edge it shares with another selected face, and falls back to the corner bisector when there is none. `even` (true) keeps the rim `thickness` wide across each edge; false moves a corner by `thickness` along the bisector.
+- Triangulate takes `quadMethod`: `fixed` (diagonal from the first corner), `alternate` (the other diagonal), `shortest` (the shorter one, what a plain triangulate does) or `beauty` (the diagonal that keeps the smallest triangle angle largest). A diagonal that would flip a triangle in a concave quad is swapped for the other one. `ngonMethod` is `earClip` (the default cut), `fan` (triangles around the first corner that sees the whole face) or `beauty` (the fan corner with the best smallest angle). Both fan choices fall back to ear clipping when no corner sees the whole face, so an L-shaped face never gets a flipped or overlapping triangle.
+- Tris to quads takes `shapeAngle` (180), the widest corner in degrees a joined quad may have, and the switches `compareSeam`, `compareSharp` and `compareMaterial` (false), which keep two triangles apart when their shared edge is marked seam or sharp, or their material slots differ.
+- A recipe mesh edit or stack node takes these fields. The `mesh_edit` tool schema for `inset_region` and `tris_to_quads` does not list them, so through that tool they are library and recipe only; `scene_capabilities` does not list them yet either. Every value is checked where it enters and each error names the field and what to pass.
+- Not done: bridge merge and smoothness, grid fill span and offset, subdivide-edges smoothness, and the UV compare of tris to quads.
 
 ## Starter base meshes
 
