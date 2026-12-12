@@ -1,0 +1,1 @@
+- The bevel edit and modifier take `hardenNormals`, `faceStrength`, a `material` slot for the new faces and a custom `profile` curve of 2 to 32 points (#3752)
