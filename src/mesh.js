@@ -103,6 +103,10 @@ export function loadUvMaps() {
 export function loadMeshMapChannels() {
   return import('./mesh-map-bake-channels.js');
 }
+/** Loads subdivideSmooth (subdivideMesh with a `limitSurface` option and the `keep_boundaries` uv mode) on first use. */
+export function loadSubdivisionLimit() {
+  return import('./mesh-subdivision-limit.js');
+}
 /** Loads bakeSculptToLowMesh (a sculpt decimated, unwrapped and baked to a low mesh with normal, AO and curvature maps) on first use. */
 export function loadSculptBake() {
   return import('./mesh-sculpt-bake.js');

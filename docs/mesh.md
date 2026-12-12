@@ -1021,6 +1021,31 @@ capabilities topic lists the exact fields.
 
 Open boundary edges stay sharp unless `boundarySmooth` is `all`. Faces keep their tags, and non-UV corner attributes blend linearly. Edge attributes follow each half of a split edge. Point attributes carry over: an edge point averages its two ends and a face point the face's corners, while integer and boolean values take the first source instead. The size is checked before anything is built, so `levels: 4` on a mesh that would pass the face limit fails with the counts instead of running. Put `subdivide` before `uv_unwrap`.
 
+#### Limit surface and the `keep_boundaries` UV mode
+
+`loadSubdivisionLimit()` gives `subdivideSmooth(mesh, options)`, which takes every `subdivide` option and two more. It is library only: the `subdivide` edit, the stack node and the MCP tools do not take these two, and `scene_capabilities` does not list them.
+
+- `limitSurface: true` moves every vertex of the last level onto the Catmull-Clark limit surface, so the 26 vertices of a cube at level 1 land within 0.005 of where level 4 puts them (a side-2 cube corner goes to 1/2 of each coordinate). Use it when the last level is the one you keep (a bake target, a collision shell, a low level that must match a deep one) and skip it when you will subdivide again, because a limit mesh is no longer a control mesh. The default is `false` and the output is then the same bytes as `subdivideMesh`.
+- `uvSmooth` takes one more value, `keep_boundaries`.
+
+| `uvSmooth` | Inside an island | Island border (mesh boundary or seam) |
+| --- | --- | --- |
+| `linear` (default) | linear | linear |
+| `keep_corners` | smoothed | smoothed along the border, but a corner that has one face stays |
+| `keep_boundaries` | smoothed | every border point stays put and the new points between them are midpoints, so the border keeps its exact shape |
+| `all` | smoothed | smoothed along the border, corners included |
+
+Islands are found from corner UV values: an edge joins two faces into one island only when both faces give its two ends the same UV (within 1e-6). `keep_boundaries` runs a second pass over the UVs only, so it costs about one more subdivision of the topology, and it leaves a mesh without a two-value `uv` corner attribute as it is.
+
+The limit uses the standard masks on the last level, where every face is a quad. An interior vertex of valence n with edge neighbours e and face-diagonal neighbours f goes to (n² v + 4 Σe + Σf) / (n (n + 5)). A vertex on two sharp edges, such as an open boundary or a crease, goes to (4 v + a + b) / 6 along them. A vertex on three or more sharp edges stays, and so does a one-face boundary corner unless `boundarySmooth` is `all`. Simplifications: an edge counts as sharp at the limit while its crease value minus `levels` is at least 1, and any smaller semi-sharp crease takes the smooth mask, without the blend a full crease evaluation would give. Normals are not computed from tangent masks; they come from the same place as for any mesh. The limit needs `catmull_clark`; `mode: 'simple'` with `limitSurface: true` is refused.
+
+```js
+import { loadSubdivisionLimit } from 'crucible/addons/mesh';
+
+const { subdivideSmooth } = await loadSubdivisionLimit();
+const smooth = subdivideSmooth(mesh, { levels: 2, limitSurface: true, uvSmooth: 'keep_boundaries' });
+```
+
 Blender comparison (`tests/fixtures/blender`): vertex, edge and face counts, face sizes, area and every vertex match a
 Subdivision Surface modifier (limit surface off, Keep Corners) at levels 1 to 3 on a cube, an open grid and a cylinder
 with n-gon caps, with creases of sharpness 10, 2 and 0.5. A crease of sharpness s is Blender's crease sqrt(s / 10).
