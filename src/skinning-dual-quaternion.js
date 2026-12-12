@@ -37,6 +37,9 @@ function rotationToQuaternion(matrix, base) {
 }
 
 function assertRigid(matrix, base, joint) {
+  for (let element = 0; element < 16; element++) {
+    if (!Number.isFinite(matrix[base + element])) throw fail(`joint ${joint} has a matrix entry that is not a finite number (entry ${element} is ${matrix[base + element]}); pass finite numbers.`);
+  }
   const columns = [0, 4, 8].map(offset => [matrix[base + offset], matrix[base + offset + 1], matrix[base + offset + 2]]);
   const dot = (first, second) => first[0] * second[0] + first[1] * second[1] + first[2] * second[2];
   const rigid = columns.every((column, index) => Math.abs(dot(column, column) - 1) <= RIGID_TOLERANCE
@@ -47,7 +50,7 @@ function assertRigid(matrix, base, joint) {
     columns[0][0] * columns[1][1] - columns[0][1] * columns[1][0],
   ];
   if (!rigid || dot(cross, columns[2]) <= 0) {
-    throw fail(`joint ${joint} has non-uniform scale, shear or a mirror, which a rigid dual quaternion cannot hold; skin it with linear blend (leave preserveVolume off) or remove the scale from that joint.`);
+    throw fail(`joint ${joint} is not a rigid transform: it has a scale other than 1 (within ${RIGID_TOLERANCE}), a shear or a mirror. Bake the scale into the mesh first, or leave preserveVolume off to use linear blend.`);
   }
 }
 
@@ -87,6 +90,9 @@ function readGeometry(geometry, jointMatrices) {
     throw fail('jointMatrices must hold one column-major 4 x 4 matrix (16 numbers) per joint, such as poseJointMatrices returns.');
   }
   const jointCount = jointMatrices.length / 16;
+  for (let index = 0; index < positions.length; index++) {
+    if (!Number.isFinite(positions[index])) throw fail(`vertex ${Math.floor(index / 3)} has a position that is not a finite number (positions[${index}] is ${positions[index]}); pass finite numbers.`);
+  }
   const usedJoints = new Set();
   for (let slot = 0; slot < skinIndices.length; slot++) {
     const weight = skinWeights[slot];
@@ -99,19 +105,29 @@ function readGeometry(geometry, jointMatrices) {
   return { vertexCount, usedJoints: [...usedJoints].sort((first, second) => first - second), jointCount };
 }
 
-function blendVertex(dual, geometry, vertex, blended) {
+function canonicalInfluences(geometry, vertex, influences) {
   const base = vertex * 4;
-  const { skinIndices, skinWeights } = geometry;
-  let weightTotal = 0;
-  for (let slot = 0; slot < 4; slot++) weightTotal += skinWeights[base + slot];
-  if (weightTotal <= 0) throw fail(`vertex ${vertex} has weights that total ${weightTotal}; give every vertex a positive total.`);
-  blended.fill(0);
-  let anchorOffset = -1;
+  influences.length = 0;
   for (let slot = 0; slot < 4; slot++) {
-    const weight = skinWeights[base + slot] / weightTotal;
-    if (weight === 0) continue;
-    const offset = skinIndices[base + slot] * 8;
-    if (anchorOffset < 0) anchorOffset = offset;
+    const weight = geometry.skinWeights[base + slot];
+    if (weight !== 0) influences.push({ joint: geometry.skinIndices[base + slot], weight });
+  }
+  return influences.sort((first, second) => first.joint - second.joint || first.weight - second.weight);
+}
+
+function blendVertex(dual, geometry, vertex, blended, influences) {
+  canonicalInfluences(geometry, vertex, influences);
+  let weightTotal = 0;
+  for (const { weight } of influences) weightTotal += weight;
+  if (!(weightTotal > 0)) throw fail(`vertex ${vertex} has weights that total ${weightTotal}; give every vertex a positive total.`);
+  blended.fill(0);
+  // The heaviest influence, lowest joint index on a tie, picks the side every other joint flips to, so slot order never matters.
+  let anchor = influences[0];
+  for (const influence of influences) if (influence.weight > anchor.weight) anchor = influence;
+  const anchorOffset = anchor.joint * 8;
+  for (const { joint, weight: rawWeight } of influences) {
+    const weight = rawWeight / weightTotal;
+    const offset = joint * 8;
     const anchorDot = dual[anchorOffset] * dual[offset] + dual[anchorOffset + 1] * dual[offset + 1]
       + dual[anchorOffset + 2] * dual[offset + 2] + dual[anchorOffset + 3] * dual[offset + 3];
     const signed = anchorDot < 0 ? -weight : weight;
@@ -137,8 +153,8 @@ function rotate(quaternion, x, y, z, output) {
  * geometry has them). `geometry` is `{ positions, normals?, skinIndices, skinWeights }` with 4 influences per vertex, and
  * `jointMatrices` is the column-major palette `poseJointMatrices` returns. Weights are normalized per vertex like the linear
  * blend does; every joint a vertex uses must be a rigid transform. A joint with scale, shear or a mirror throws a RangeError
- * that names it (no silent fallback to linear blend). The sign of each joint is flipped to the side of the vertex's first
- * influence, so blends take the short way round.
+ * that names it (no silent fallback to linear blend). The sign of each joint is flipped to the side of the vertex's heaviest
+ * influence (lowest joint index on a tie), so blends take the short way round and slot order never changes the bytes.
  */
 export function skinPositionsDualQuaternion(geometry, jointMatrices) {
   const { vertexCount, usedJoints, jointCount } = readGeometry(geometry, jointMatrices);
@@ -147,9 +163,10 @@ export function skinPositionsDualQuaternion(geometry, jointMatrices) {
   const skinnedPositions = new Float32Array(positions.length);
   const skinnedNormals = normals ? new Float32Array(normals.length) : undefined;
   const blended = new Float64Array(8);
+  const influences = [];
   const rotated = [0, 0, 0];
   for (let vertex = 0; vertex < vertexCount; vertex++) {
-    blendVertex(dual, geometry, vertex, blended);
+    blendVertex(dual, geometry, vertex, blended, influences);
     const offset = vertex * 3;
     const real = [blended[0], blended[1], blended[2], blended[3]];
     rotate(real, positions[offset], positions[offset + 1], positions[offset + 2], rotated);

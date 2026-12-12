@@ -158,10 +158,12 @@ const { skinPositionsDualQuaternion } = await loadDualQuaternionSkinning();
 const { positions, normals } = skinPositionsDualQuaternion({ positions, normals, skinIndices, skinWeights }, jointMatrices);
 ```
 
-- Each joint matrix becomes a unit dual quaternion. A vertex blends its up to 4 joints, flips each joint to the side of its first influence so the blend takes the short way round, normalises and transforms the vertex. Normals take the blended rotation. Weights are normalised per vertex like linear blend, and a vertex whose weights total 0 throws.
-- A joint with non-uniform scale, shear or a mirror cannot be a rigid transform, so the call throws a `RangeError` that names the joint. There is no silent fallback to linear blend; leave `preserveVolume` off for such a rig. Joints no vertex uses are not checked.
+- Each joint matrix becomes a unit dual quaternion. A vertex blends its up to 4 joints, flips each joint to the side of its heaviest influence (the lowest joint index when weights tie) so the blend takes the short way round, normalises and transforms the vertex. Normals take the blended rotation. Weights are normalised per vertex like linear blend, and a vertex whose weights total 0 throws.
+- The order of a vertex's four slots never changes the result: influences are summed in joint index order and the sign anchor is the heaviest influence, so any permutation of the (index, weight) pairs gives the same bytes.
+- A joint with any scale other than 1 (within 1e-4), a shear or a mirror cannot be a rigid transform, so the call throws a `RangeError` that names the joint. Bake the scale into the mesh first, or leave `preserveVolume` off to use linear blend. A NaN or Infinity in a joint matrix or a position throws and names the joint or vertex. There is no silent fallback to linear blend; leave `preserveVolume` off for such a rig. Joints no vertex uses are not checked.
+- `applyPoseAsRest` does not re-bake mesh normals on either path; a mesh's `normals` pass through unchanged, so recompute them after baking if you need them.
 - `applyPoseAsRest` keeps its default (linear blend) byte for byte. These functions are not MCP tools, and `scene_capabilities` does not list them.
-- 20,000 vertices skin in about 13 ms on a laptop.
+- 20,000 vertices skin in about 30 to 75 ms on a laptop.
 
 ## Remaining limits
 
