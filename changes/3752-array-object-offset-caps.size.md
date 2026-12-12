@@ -1,0 +1,2 @@
+- entry:mesh: the array layouts already live in `mesh-array-shapes`; the circle and curve cap frames and the offset on a transform step add about 370 bytes gzip there, and `scene:agent-scene` stays level
+- scene:agent-scene+lazy: the same 376 bytes, because that bundle includes the mesh module
