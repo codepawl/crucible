@@ -83,6 +83,37 @@ test('a tube with two bones end to end weights from one bone to the other, summi
   assert.ok(result.report.solves.every(solve => solve.iterations > 0 && solve.residual <= 1e-7));
 });
 
+test('a vertex in no triangle falls back alone and leaves the solve of the rest unchanged', () => {
+  const tube = buildTube({ ringXs: RING_XS });
+  const alone = computeHeatSkinWeights(tube, TWO_BONES, { minWeight: 0 });
+  const orphanIndex = tube.positions.length / 3;
+  const withOrphan = { positions: Float64Array.from([...tube.positions, 0.5, 0.4, 0.4]), indices: tube.indices };
+  const result = computeHeatSkinWeights(withOrphan, TWO_BONES, { minWeight: 0 });
+  for (let vertex = 0; vertex < orphanIndex; vertex++) {
+    for (let bone = 0; bone < 2; bone++) {
+      assert.ok(Math.abs(weightOf(result, vertex, bone) - weightOf(alone, vertex, bone)) < 1e-6, `vertex ${vertex} bone ${bone}`);
+    }
+  }
+  assert.deepEqual(result.report.fallbackVertices, []);
+  assert.deepEqual(result.report.unreferencedVertices, [orphanIndex]);
+  assert.ok(result.report.solves.every(solve => solve.iterations > 0));
+  assert.ok(weightOf(result, orphanIndex, 0) + weightOf(result, orphanIndex, 1) > 0.99);
+});
+
+test('a ring equally far from two bones splits 0.5 and 0.5, so a mirrored rig stays mirrored', () => {
+  const ringXs = [0, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
+  const result = computeHeatSkinWeights(buildTube({ ringXs }), TWO_BONES, { minWeight: 0 });
+  const jointRing = 4;
+  for (let side = 0; side < SIDES; side++) {
+    assert.ok(Math.abs(weightOf(result, jointRing * SIDES + side, 0) - 0.5) < 1e-4, `side ${side} bone 0`);
+    assert.ok(Math.abs(weightOf(result, jointRing * SIDES + side, 1) - 0.5) < 1e-4, `side ${side} bone 1`);
+  }
+  ringXs.forEach((_, ring) => {
+    const mirror = ringXs.length - 1 - ring;
+    assert.ok(Math.abs(weightOf(result, ring * SIDES, 0) - weightOf(result, mirror * SIDES, 1)) < 1e-4, `ring ${ring} mirrors ring ${mirror}`);
+  });
+});
+
 test('two close parallel tubes each belong fully to their own bone, where bone distance weights cross over', () => {
   const near = buildTube({ ringXs: [0, 0.2, 0.4, 0.6, 0.8, 1], centerY: 0 });
   const far = buildTube({ ringXs: [0, 0.2, 0.4, 0.6, 0.8, 1], centerY: 0.3 });

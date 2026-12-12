@@ -21,6 +21,8 @@ const DEFAULT_MIN_WEIGHT = 0.01;
 const MIN_DISTANCE_OF_SPAN = 1e-3;
 const HIT_EPSILON = 1e-6;
 const SOFTNESS_OF_SPAN = 0.02;
+// Bones this close (relative) to the nearest visible one share the vertex equally, so a mirrored rig stays mirrored.
+const TIE_TOLERANCE = 1e-6;
 const OPTION_NAMES = ['heat', 'maxInfluences', 'minWeight', 'tolerance', 'maxIterations', 'maxWork'];
 
 function fail(message) {
@@ -170,6 +172,7 @@ function segmentIsBlocked(bvh, vertex, origin, direction) {
 /** Per vertex the nearest bone it can see (-1 for none) and the distance to it. Costs one BVH segment query per bone tried. */
 function findVisibleBones(bvh, positions, vertexCount, bones, minimumDistance) {
   const owner = new Int32Array(vertexCount).fill(-1);
+  const ties = new Map();
   const distance = new Float64Array(vertexCount);
   const boneDistance = new Float64Array(bones.length);
   const nearestPoints = bones.map(() => [0, 0, 0]);
@@ -177,13 +180,16 @@ function findVisibleBones(bvh, positions, vertexCount, bones, minimumDistance) {
   const origin = [0, 0, 0];
   const direction = [0, 0, 0];
   let blockedBoneTests = 0;
+  let tieLimit = -1;
   for (let vertex = 0; vertex < vertexCount; vertex++) {
     origin[0] = positions[vertex * 3];
     origin[1] = positions[vertex * 3 + 1];
     origin[2] = positions[vertex * 3 + 2];
     for (let bone = 0; bone < bones.length; bone++) boneDistance[bone] = nearestPointOnBone(positions, vertex, bones[bone], nearestPoints[bone]);
     order.sort((first, second) => boneDistance[first] - boneDistance[second] || first - second);
+    const tied = [];
     for (const bone of order) {
+      if (owner[vertex] >= 0 && boneDistance[bone] > tieLimit) break;
       const point = nearestPoints[bone];
       direction[0] = point[0] - origin[0];
       direction[1] = point[1] - origin[1];
@@ -192,12 +198,17 @@ function findVisibleBones(bvh, positions, vertexCount, bones, minimumDistance) {
         blockedBoneTests++;
         continue;
       }
-      owner[vertex] = bone;
-      distance[vertex] = Math.max(boneDistance[bone], minimumDistance);
-      break;
+      if (owner[vertex] < 0) {
+        owner[vertex] = bone;
+        distance[vertex] = Math.max(boneDistance[bone], minimumDistance);
+        tieLimit = boneDistance[bone] + Math.max(boneDistance[bone], minimumDistance) * TIE_TOLERANCE;
+      }
+      tied.push(bone);
     }
+    tieLimit = -1;
+    if (tied.length > 1) ties.set(vertex, tied);
   }
-  return { owner, distance, blockedBoneTests };
+  return { owner, ties, distance, blockedBoneTests };
 }
 
 function cornerCotangent(positions, apex, first, second) {
@@ -336,7 +347,8 @@ function pickInfluences(weightsByBone, vertex, boneCount, settings) {
  * Skin weights by heat diffusion on the mesh surface. `mesh` is { positions, indices } (triangles) and `bones` are
  * { head, tail } segments in the same space. Returns the layout of `computeSkinWeights`: { indices, weights, boneTotals,
  * unweighted } with four slots per vertex, heaviest first, plus `report`: { vertices, bones, fallbackVertices (indices
- * weighted by bone distance because no bone can see their mesh island), hiddenBoneTests, solves: [{ bone, iterations,
+ * weighted by bone distance because no bone can see their mesh island), unreferencedVertices (in no triangle, also weighted
+ * by bone distance), hiddenBoneTests, solves: [{ bone, iterations,
  * residual }], unconverged, work }. Options: `heat` (c, default 1), `maxInfluences` (1 to 4), `minWeight` (default 0.01),
  * `tolerance` (relative residual, default 1e-7), `maxIterations` (default 300), `maxWork` (lower the refusal cap).
  * Cost: one BVH segment query per vertex and bone tried, then one solve per bone (iterations x vertices x about 7).
@@ -354,7 +366,9 @@ export function computeHeatSkinWeights(mesh, bones, options = {}) {
   for (let vertex = 0; vertex < vertexCount; vertex++) {
     if (visible.owner[vertex] >= 0) heatsComponent[operator.component[vertex]] = 1;
   }
-  const solvable = Uint8Array.from({ length: vertexCount }, (_, vertex) => heatsComponent[operator.component[vertex]]);
+  const referenced = new Uint8Array(vertexCount);
+  for (let index = 0; index < indices.length; index++) referenced[indices[index]] = 1;
+  const solvable = Uint8Array.from({ length: vertexCount }, (_, vertex) => referenced[vertex] && heatsComponent[operator.component[vertex]]);
   const systemDiagonal = new Float64Array(vertexCount);
   const heatTerm = new Float64Array(vertexCount);
   for (let vertex = 0; vertex < vertexCount; vertex++) {
@@ -364,13 +378,25 @@ export function computeHeatSkinWeights(mesh, bones, options = {}) {
     }
     if (visible.owner[vertex] >= 0) heatTerm[vertex] = settings.heat * operator.area[vertex] / (visible.distance[vertex] ** 2);
     systemDiagonal[vertex] = operator.laplacianDiagonal[vertex] + heatTerm[vertex];
+    // A zero diagonal (a vertex of only zero-area triangles) would divide by zero in the preconditioner and poison every solve.
+    if (!(systemDiagonal[vertex] > 0)) {
+      solvable[vertex] = 0;
+      systemDiagonal[vertex] = 1;
+    }
   }
   operator.systemDiagonal = systemDiagonal;
   const weightsByBone = [];
   const solves = [];
   for (let bone = 0; bone < segments.length; bone++) {
     const rhs = new Float64Array(vertexCount);
-    for (let vertex = 0; vertex < vertexCount; vertex++) if (visible.owner[vertex] === bone) rhs[vertex] = heatTerm[vertex];
+    for (let vertex = 0; vertex < vertexCount; vertex++) {
+      const tied = visible.ties.get(vertex);
+      if (tied) {
+        if (tied.includes(bone)) rhs[vertex] = heatTerm[vertex] / tied.length;
+      } else if (visible.owner[vertex] === bone) {
+        rhs[vertex] = heatTerm[vertex];
+      }
+    }
     const { solution, iterations, residual } = solvePreconditioned(operator, systemDiagonal, rhs, settings.tolerance, settings.maxIterations);
     weightsByBone.push(solution);
     solves.push({ bone, iterations, residual });
@@ -383,10 +409,11 @@ export function computeHeatSkinWeights(mesh, bones, options = {}) {
     unweighted: [],
   };
   const fallbackVertices = [];
+  const unreferencedVertices = [];
   for (let vertex = 0; vertex < vertexCount; vertex++) {
     const { kept, total } = solvable[vertex] ? pickInfluences(weightsByBone, vertex, segments.length, settings) : { kept: [], total: 0 };
     if (!(total > 0)) {
-      fallbackVertices.push(vertex);
+      (referenced[vertex] ? fallbackVertices : unreferencedVertices).push(vertex);
       fallback ??= fallbackWeights(positions, segments, span, settings);
       for (let slot = 0; slot < SLOTS; slot++) {
         result.indices[vertex * SLOTS + slot] = fallback.indices[vertex * SLOTS + slot];
@@ -405,6 +432,7 @@ export function computeHeatSkinWeights(mesh, bones, options = {}) {
     vertices: vertexCount,
     bones: segments.length,
     fallbackVertices,
+    unreferencedVertices,
     hiddenBoneTests: visible.blockedBoneTests,
     solves,
     unconverged: solves.filter(({ iterations, residual }) => residual > settings.tolerance && iterations >= settings.maxIterations).length,
