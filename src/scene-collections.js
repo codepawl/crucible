@@ -8,6 +8,7 @@ export const MAXIMUM_COLLECTIONS = 32;
 export const MAXIMUM_NODE_COLLECTIONS = 4;
 export const MAXIMUM_COLLECTION_DEPTH = 8;
 const COLLECTION_FIELDS = ['id', 'label', 'visible', 'parent'];
+const MAXIMUM_PRINTED_CHAIN = 10;
 const MAXIMUM_ID_LENGTH = 64;
 const MAXIMUM_LABEL_LENGTH = 128;
 
@@ -47,7 +48,7 @@ function normalizeCollection(record, index) {
     if (typeof record.visible !== 'boolean') throw invalidField(`${field}.visible`, record.visible, 'true or false', TypeError);
     result.visible = record.visible;
   }
-  if (record.parent !== undefined) result.parent = collectionId(record.parent, `${field}.parent`);
+  if (record.parent !== undefined && record.parent !== null) result.parent = collectionId(record.parent, `${field}.parent`);
   return result;
 }
 
@@ -93,12 +94,14 @@ function checkCollectionParents(records, known) {
     const chain = [record.id];
     for (let cursor = record.parent; cursor !== undefined; cursor = byId.get(cursor).parent) {
       if (chain.includes(cursor)) {
-        throw invalidField(`collections.${record.id}.parent`, record.parent, `a parent chain that does not return to a collection already on it (${[...chain, cursor].join(' > ')}); remove parent from one of them`);
+        const shown = [...chain, cursor];
+        const printed = shown.length > MAXIMUM_PRINTED_CHAIN ? `${shown.slice(0, MAXIMUM_PRINTED_CHAIN).join(' > ')} > ...` : shown.join(' > ');
+        throw invalidField(`collections.${record.id}.parent`, record.parent, `a parent chain that does not return to a collection already on it (${printed}); remove parent from one of them`);
       }
       chain.push(cursor);
-      if (chain.length > MAXIMUM_COLLECTION_DEPTH) {
-        throw invalidField(`collections.${record.id}.parent`, record.parent, `a nesting of at most ${MAXIMUM_COLLECTION_DEPTH} levels; the chain from "${record.id}" is deeper, so flatten it`);
-      }
+    }
+    if (chain.length > MAXIMUM_COLLECTION_DEPTH) {
+      throw invalidField(`collections.${record.id}.parent`, record.parent, `a nesting of at most ${MAXIMUM_COLLECTION_DEPTH} levels; the chain from "${record.id}" is deeper, so flatten it`);
     }
   }
 }

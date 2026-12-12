@@ -90,3 +90,30 @@ test('a recipe without parent normalizes and hides exactly as before', () => {
   assert.equal(normalized.some(record => Object.hasOwn(record, 'parent')), false);
   assert.deepEqual(hiddenNames(createAgentScene(recipe(flat))), ['floor']);
 });
+
+test('parent null clears the parent like leaving the key out', () => {
+  const normalized = normalizeCollections([{ id: 'a' }, { id: 'b', parent: null }], []);
+  assert.deepEqual(normalized, [{ id: 'a' }, { id: 'b' }]);
+  assert.equal(Object.hasOwn(normalized[1], 'parent'), false);
+});
+
+test('a loop longer than the depth limit is reported as a loop with the printed chain capped', () => {
+  const ring = Array.from({ length: 12 }, (_, index) => ({ id: `r${index}`, parent: `r${(index + 1) % 12}` }));
+  assert.throws(() => normalizeCollections(ring, []), error => /does not return/.test(error.message) && !/at most 8 levels/.test(error.message) && /r0 > r1 > r2 > r3 > r4 > r5 > r6 > r7 > r8 > r9 > \.\.\./.test(error.message));
+  const short = Array.from({ length: 9 }, (_, index) => ({ id: `s${index}`, parent: `s${(index + 1) % 9}` }));
+  assert.throws(() => normalizeCollections(short, []), /s0 > s1 > .* > s0\)/s);
+});
+
+test('a hidden top collection hides a member at the bottom of an 8 level chain, and showing it restores', () => {
+  const levels = chain(MAXIMUM_COLLECTION_DEPTH);
+  const deepRecipe = recipe(levels);
+  deepRecipe.nodes[0].collections = ['c7'];
+  delete deepRecipe.nodes[1].collections;
+  delete deepRecipe.nodes[2].collections;
+  const scene = createAgentScene(deepRecipe);
+  assert.deepEqual(hiddenNames(scene), []);
+  scene.apply([{ type: 'set-collections', collections: levels.map(record => (record.id === 'c0' ? { ...record, visible: false } : record)) }], { expectedRevision: scene.revision });
+  assert.deepEqual(hiddenNames(scene), ['lamp']);
+  scene.apply([{ type: 'set-collections', collections: levels }], { expectedRevision: scene.revision });
+  assert.deepEqual(hiddenNames(scene), []);
+});
