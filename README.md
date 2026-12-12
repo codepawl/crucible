@@ -203,6 +203,8 @@ Read [CONTRIBUTING.md](https://github.com/codepawl/crucible/blob/main/CONTRIBUTI
 Coding agents start with [AGENTS.md](https://github.com/codepawl/crucible/blob/main/AGENTS.md), and `npm run preflight` runs the pull request checks locally.
 Questions and ideas go in [Discussions](https://github.com/codepawl/crucible/discussions), and what you made goes in [Show and tell](https://github.com/codepawl/crucible/discussions/new?category=show-and-tell). Bug reports: [SUPPORT.md](https://github.com/codepawl/crucible/blob/main/.github/SUPPORT.md).
 
+Used Crucible? Answer the [two-minute feedback survey](https://github.com/codepawl/crucible/issues/new?template=feedback.yml). Most answers are choices.
+
 ## Sponsors
 
 Crucible is free and MIT licensed. [Sponsors](https://github.com/sponsors/codepawl) pay for GPU time, test hardware and the hours that go into it.
