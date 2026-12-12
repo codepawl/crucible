@@ -58,11 +58,13 @@ export const FORBIDDEN_HEADER_NAMES = new Set([
 ]);
 
 /**
- * Only OpenAI itself serves the Responses API. When `--base-url` moves an `openai-responses` provider to another
+ * Only OpenAI itself serves the Responses API. When `--base-url` moves the built-in `openai` provider to another
  * host (Ollama, vLLM, LiteLLM, a proxy), that host speaks Chat Completions, so the route falls back to `openai`.
+ * A provider the user saved keeps the format they chose for it.
  */
 function formatForOverriddenBaseUrl(baseProfile, overriddenBaseUrl) {
-  if (baseProfile.format !== 'openai-responses' || !overriddenBaseUrl) {
+  const isBuiltInProfile = BUILT_IN_PROVIDERS[baseProfile.name] === baseProfile;
+  if (!isBuiltInProfile || baseProfile.format !== 'openai-responses' || !overriddenBaseUrl) {
     return baseProfile.format;
   }
   let host = '';

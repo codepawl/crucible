@@ -52,6 +52,10 @@ test('the built-in openai provider keeps the Responses API on OpenAI and falls b
     assert.equal(await formatFor({ baseUrl: 'http://127.0.0.1:11434/v1' }), 'openai');
     assert.equal(await formatFor({ baseUrl: 'http://127.0.0.1:11434/v1', apiFormat: 'openai-responses' }), 'openai-responses');
     assert.equal(await formatFor({ apiFormat: 'openai' }), 'openai');
+
+    await addProviderProfile('responses-proxy', { baseUrl: 'https://responses.example.test/v1', format: 'openai-responses', apiKeyEnv: 'RESPONSES_PROXY_KEY', defaultModel: 'm' }, { environment });
+    const savedFormat = await resolveRouteChain({ provider: 'responses-proxy', baseUrl: 'https://other-responses.example.test/v1', environment });
+    assert.equal(savedFormat.routes[0].format, 'openai-responses', 'a saved provider keeps the format the user chose');
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

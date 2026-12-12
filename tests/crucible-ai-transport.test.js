@@ -16,6 +16,7 @@ import {
   normalizeOpenAiResponse,
   normalizeOpenAiResponsesPayload,
   sanitizeSchemaForOpenAi,
+  toAnthropicWireMessages,
   toOpenAiResponsesToolDefinitions,
   toOpenAiToolDefinitions,
 } from '../bin/crucible-ai-transport.mjs';
@@ -888,6 +889,71 @@ test('normalizeOpenAiResponsesPayload maps text, tool calls, malformed arguments
   assert.equal(filtered.stopReason, 'content_filter');
 });
 
+test('a Responses turn keeps its order, each message phase and the encrypted reasoning, and replays them to the same model only', () => {
+  const normalized = normalizeOpenAiResponsesPayload({
+    model: 'gpt-6.3-astra',
+    status: 'completed',
+    output: [
+      { type: 'message', phase: 'commentary', content: [{ type: 'output_text', text: 'Checking the light.' }] },
+      { type: 'reasoning', id: 'rs_9', summary: [], encrypted_content: 'ENC' },
+      { type: 'function_call', call_id: 'call_a', name: 'scene_look', arguments: '{}' },
+      { type: 'message', phase: 'final_answer', content: [{ type: 'refusal', refusal: 'No.' }] },
+    ],
+  });
+  assert.deepEqual(normalized.content, [
+    { type: 'text', text: 'Checking the light.', phase: 'commentary' },
+    { type: 'openai_reasoning', encryptedContent: 'ENC', summary: [], model: 'gpt-6.3-astra' },
+    { type: 'tool_use', id: 'call_a', name: 'scene_look', input: {} },
+    { type: 'text', text: 'No.', phase: 'final_answer' },
+  ]);
+
+  const history = [{ role: 'user', content: 'Build' }, { role: 'assistant', content: [
+    { type: 'thinking', thinking: 'Claude thought', signature: 'sig' },
+    ...normalized.content,
+  ] }];
+  assert.deepEqual(convertMessagesToOpenAiResponses(history, { model: 'gpt-6.3-astra' }).slice(1), [
+    { role: 'assistant', content: 'Checking the light.', phase: 'commentary' },
+    { type: 'reasoning', summary: [], encrypted_content: 'ENC' },
+    { type: 'function_call', call_id: 'call_a', name: 'scene_look', arguments: '{}' },
+    { role: 'assistant', content: 'No.', phase: 'final_answer' },
+  ]);
+  const otherModel = convertMessagesToOpenAiResponses(history, { model: 'gpt-6.2-astra' });
+  assert.equal(otherModel.some(item => item.type === 'reasoning'), false);
+  const datedSnapshot = [{ role: 'assistant', content: [{ ...normalized.content[1], model: 'gpt-4o-2024-08-06' }] }];
+  assert.equal(convertMessagesToOpenAiResponses(datedSnapshot, { model: 'gpt-4o' })[0].type, 'reasoning');
+  assert.deepEqual(convertMessagesToOpenAiResponses(datedSnapshot), []);
+  for (const [writer, requested] of [['gpt-4o-mini-2024-07-18', 'gpt-4o'], ['gpt-4o', 'gpt-4'], ['gpt-6.3-astra', 'gpt-6.3']]) {
+    const sibling = [{ role: 'assistant', content: [{ ...normalized.content[1], model: writer }] }];
+    assert.deepEqual(convertMessagesToOpenAiResponses(sibling, { model: requested }), [], `${writer} reasoning stays away from ${requested}`);
+  }
+});
+
+test('a turn that held only OpenAI reasoning is left out on the Claude and Chat Completions wires', () => {
+  const history = [
+    { role: 'user', content: 'Build' },
+    { role: 'assistant', content: [{ type: 'openai_reasoning', encryptedContent: 'ENC', summary: [], model: 'gpt-6.3-astra' }] },
+    { role: 'user', content: 'Again' },
+  ];
+  assert.deepEqual(toAnthropicWireMessages(history), [history[0], history[2]]);
+  assert.deepEqual(convertMessagesToOpenAi(history).filter(message => message.role === 'assistant'), []);
+});
+
+test('the Claude wire drops OpenAI reasoning and the phase field a Responses turn left in the history', () => {
+  const history = [{ role: 'assistant', content: [
+    { type: 'text', text: 'Checking.', phase: 'commentary' },
+    { type: 'openai_reasoning', encryptedContent: 'ENC', summary: [], model: 'gpt-6.3-astra' },
+    { type: 'tool_use', id: 'call_a', name: 'scene_look', input: {} },
+  ] }];
+  assert.deepEqual(toAnthropicWireMessages(history), [{ role: 'assistant', content: [
+    { type: 'text', text: 'Checking.' },
+    { type: 'tool_use', id: 'call_a', name: 'scene_look', input: {} },
+  ] }]);
+  const plain = [{ role: 'assistant', content: [{ type: 'text', text: 'Hi' }] }];
+  assert.equal(toAnthropicWireMessages(plain)[0], plain[0]);
+  const phaseOnly = [{ role: 'assistant', content: [{ type: 'text', text: 'Done.', phase: 'final_answer' }] }];
+  assert.deepEqual(toAnthropicWireMessages(phaseOnly), [{ role: 'assistant', content: [{ type: 'text', text: 'Done.' }] }]);
+});
+
 test('a failed Responses payload throws, retryable only for server-side codes', () => {
   assert.throws(
     () => normalizeOpenAiResponsesPayload({ status: 'failed', error: { code: 'server_error', message: 'boom' }, output: [] }),
@@ -908,7 +974,11 @@ test('the openai-responses route posts to /responses with instructions, input, m
   }), { status: 200, headers: { 'content-type': 'application/json' } }));
   const turn = await callRoutedModel({
     routes: [{ ...openAiCompatibleRoute('openai', 'https://api.openai.com/v1', 'gpt-6.2-astra'), format: 'openai-responses' }],
-    messages: RESPONSES_HISTORY,
+    messages: [
+      RESPONSES_HISTORY[0],
+      { ...RESPONSES_HISTORY[1], content: [{ type: 'openai_reasoning', encryptedContent: 'ENC', summary: [], model: 'gpt-6.2-astra' }, ...RESPONSES_HISTORY[1].content] },
+      RESPONSES_HISTORY[2],
+    ],
     rawTools: [{ name: 'scene_look', description: 'Look', inputSchema: { type: 'object', properties: {} } }],
     maxTokens: 16000,
     effort: 'high',
@@ -921,9 +991,11 @@ test('the openai-responses route posts to /responses with instructions, input, m
   assert.equal(body.model, 'gpt-6.2-astra');
   assert.equal(typeof body.instructions, 'string');
   assert.ok(body.instructions.length > 0);
-  assert.equal(body.input.length, 5);
+  assert.equal(body.input.length, 6);
+  assert.deepEqual(body.input[1], { type: 'reasoning', summary: [], encrypted_content: 'ENC' }, 'the route model gets its own reasoning back');
   assert.equal(body.max_output_tokens, 16000);
   assert.equal(body.store, false);
+  assert.deepEqual(body.include, ['reasoning.encrypted_content']);
   assert.deepEqual(body.reasoning, { effort: 'high' });
   assert.equal(body.tools[0].name, 'scene_look');
   assert.equal(body.tool_choice, 'auto');
@@ -961,6 +1033,15 @@ test('consumeOpenAiResponsesSseStream streams text deltas and takes the turn fro
   assert.equal(decoded.ttftMs, 6);
   assert.deepEqual(decoded.payload.content, [{ type: 'text', text: 'Warm glow.' }]);
   assert.equal(decoded.payload.usage.outputTokens, 2);
+
+  const refusalDeltas = [];
+  await consumeOpenAiResponsesSseStream(sseResponse([
+    { type: 'response.refusal.delta', delta: 'I cannot ' },
+    { type: 'response.refusal.delta', delta: 'build that.' },
+    { type: 'response.refusal.done', refusal: 'I cannot build that.' },
+    { type: 'response.completed', response: { status: 'completed', output: [{ type: 'message', content: [{ type: 'refusal', refusal: 'I cannot build that.' }] }] } },
+  ]), { onTextDelta: chunk => refusalDeltas.push(chunk) });
+  assert.deepEqual(refusalDeltas, ['I cannot ', 'build that.']);
 });
 
 test('consumeOpenAiResponsesSseStream throws on a failed response and on a stream that never completes', async () => {

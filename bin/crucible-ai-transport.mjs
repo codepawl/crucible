@@ -270,6 +270,10 @@ export function convertMessagesToOpenAi(anthropicMessages, {
               : JSON.stringify(block.input ?? {}),
           },
         }));
+      if (textParts.length === 0 && toolCalls.length === 0) {
+        // Nothing Chat Completions can read, such as a turn that held only OpenAI Responses reasoning.
+        continue;
+      }
       const assistantMessage = {
         role: 'assistant',
         content: textParts.length > 0 ? textParts.join('\n\n') : null,
@@ -849,19 +853,43 @@ function finalizeAnthropicStreamBlock(slot) {
   }
 }
 
-/** Anthropic-format messages without the fields this client adds to a tool call whose arguments did not parse. */
+/** True for a block the Claude API would reject: a fixed-up tool call, OpenAI reasoning, or text carrying a `phase`. */
+function needsAnthropicWireCleanup(block) {
+  return (block?.type === 'tool_use' && block.malformed)
+    || block?.type === 'openai_reasoning'
+    || (block?.type === 'text' && Object.hasOwn(block, 'phase'));
+}
+
+function toAnthropicWireBlock(block) {
+  if (block?.type === 'tool_use' && block.malformed) {
+    return { type: 'tool_use', id: block.id, name: block.name, input: isPlainObject(block.input) ? block.input : {} };
+  }
+  if (block?.type === 'text' && Object.hasOwn(block, 'phase')) {
+    const { phase: _phase, ...claudeTextBlock } = block;
+    return claudeTextBlock;
+  }
+  return block;
+}
+
+/**
+ * Anthropic-format messages without what other routes added to the history: the fields this client adds to a tool
+ * call whose arguments did not parse, and the `phase` and encrypted reasoning of an OpenAI Responses turn, which
+ * only OpenAI can read (a run can fall back from OpenAI to Claude, or a session resume on another provider).
+ */
 export function toAnthropicWireMessages(messages) {
-  return messages.map(message => {
-    if (!Array.isArray(message?.content) || !message.content.some(block => block?.type === 'tool_use' && block.malformed)) {
-      return message;
+  const wireMessages = [];
+  for (const message of messages) {
+    if (!Array.isArray(message?.content) || !message.content.some(needsAnthropicWireCleanup)) {
+      wireMessages.push(message);
+      continue;
     }
-    return {
-      ...message,
-      content: message.content.map(block => (block?.type === 'tool_use' && block.malformed
-        ? { type: 'tool_use', id: block.id, name: block.name, input: isPlainObject(block.input) ? block.input : {} }
-        : block)),
-    };
-  });
+    const content = message.content.filter(block => block?.type !== 'openai_reasoning').map(toAnthropicWireBlock);
+    // A turn that held only OpenAI reasoning has nothing Claude can read, and the Claude API rejects empty content.
+    if (content.length > 0) {
+      wireMessages.push({ ...message, content });
+    }
+  }
+  return wireMessages;
 }
 
 const RETRYABLE_STREAM_ERROR_TYPES = new Set(['overloaded_error', 'api_error', 'rate_limit_error', 'timeout_error']);
@@ -1139,11 +1167,34 @@ function toResponsesUserContent(text, imageParts) {
 }
 
 /**
+ * An assistant turn as Responses input items, in the order it was produced. Text keeps its `phase`; encrypted
+ * reasoning goes back only to the model that wrote it. Blocks from other providers (Claude thinking) are skipped.
+ */
+function toResponsesAssistantItems(blocks, model) {
+  const items = [];
+  for (const block of blocks) {
+    if (block?.type === 'text' && typeof block.text === 'string' && block.text) {
+      items.push({ role: 'assistant', content: block.text, ...(typeof block.phase === 'string' && block.phase ? { phase: block.phase } : {}) });
+    } else if (block?.type === 'openai_reasoning' && reasoningBelongsToModel(block.model, model)) {
+      items.push({ type: 'reasoning', summary: Array.isArray(block.summary) ? block.summary : [], encrypted_content: block.encryptedContent });
+    } else if (block?.type === 'tool_use') {
+      items.push({
+        type: 'function_call',
+        call_id: block.id,
+        name: block.name,
+        arguments: typeof block.rawArguments === 'string' ? block.rawArguments : JSON.stringify(block.input ?? {}),
+      });
+    }
+  }
+  return items;
+}
+
+/**
  * Translate canonical Anthropic-shaped history into Responses API `input` items. Requests are stateless
- * (`store: false`), so a tool call is replayed by its `call_id` alone and no reasoning item is sent back.
+ * (`store: false`), so a tool call is replayed by its `call_id` alone and reasoning travels as encrypted content.
  * Rendered views ride inside the matching `function_call_output`.
  */
-export function convertMessagesToOpenAiResponses(anthropicMessages, { includeVision = true } = {}) {
+export function convertMessagesToOpenAiResponses(anthropicMessages, { includeVision = true, model = null } = {}) {
   const items = [];
   for (const message of Array.isArray(anthropicMessages) ? anthropicMessages : []) {
     if (!message || typeof message !== 'object') {
@@ -1176,27 +1227,12 @@ export function convertMessagesToOpenAiResponses(anthropicMessages, { includeVis
       continue;
     }
     if (message.role === 'assistant') {
-      const text = joinTextBlocks(blocks, '');
-      if (text) {
-        items.push({ role: 'assistant', content: text });
-      }
-      for (const block of blocks.filter(candidate => candidate?.type === 'tool_use')) {
-        items.push({
-          type: 'function_call',
-          call_id: block.id,
-          name: block.name,
-          arguments: typeof block.rawArguments === 'string' ? block.rawArguments : JSON.stringify(block.input ?? {}),
-        });
-      }
+      items.push(...toResponsesAssistantItems(blocks, model));
     }
   }
   return items;
 }
 
-/**
- * Normalize a Responses API response object into Crucible's canonical turn shape. Its output items are mapped onto
- * a Chat Completions message so tool arguments are parsed by the same code for both wire formats.
- */
 const RETRYABLE_RESPONSES_ERROR_CODES = new Set(['server_error', 'rate_limit_exceeded', 'overloaded', 'timeout']);
 
 /** A Responses API failure: server-side codes are worth a retry, a bad prompt or an oversized context is not. */
@@ -1209,6 +1245,10 @@ function createResponsesFailureError(providerError) {
   return failureError;
 }
 
+/**
+ * Normalize a Responses API response object into Crucible's canonical turn shape. Its output items are mapped onto
+ * a Chat Completions message so tool arguments are parsed by the same code for both wire formats.
+ */
 export function normalizeOpenAiResponsesPayload(payload) {
   if (payload?.status === 'failed' || isPlainObject(payload?.error)) {
     throw createResponsesFailureError(payload?.error);
@@ -1232,7 +1272,7 @@ export function normalizeOpenAiResponsesPayload(payload) {
   const incompleteReason = payload?.status === 'incomplete' ? payload?.incomplete_details?.reason : null;
   const incompleteFinishReasons = { max_output_tokens: 'length', content_filter: 'content_filter' };
   const usage = isPlainObject(payload?.usage) ? payload.usage : {};
-  return normalizeOpenAiResponse({
+  const normalized = normalizeOpenAiResponse({
     id: payload?.id ?? null,
     model: payload?.model ?? null,
     choices: [{
@@ -1247,6 +1287,60 @@ export function normalizeOpenAiResponsesPayload(payload) {
       prompt_tokens_details: { cached_tokens: usage.input_tokens_details?.cached_tokens ?? 0 },
     },
   });
+  return { ...normalized, content: orderResponsesContent(outputItems, normalized.content, normalized.model) };
+}
+
+function readResponsesMessageText(messageItem) {
+  const parts = Array.isArray(messageItem?.content) ? messageItem.content : [];
+  return parts
+    .map(part => (part?.type === 'output_text' ? part.text : part?.type === 'refusal' ? part.refusal : null))
+    .filter(text => typeof text === 'string')
+    .join('');
+}
+
+/**
+ * Keep the turn in the order OpenAI produced it, one text block per message with its `phase` (`commentary` or
+ * `final_answer`), and the encrypted reasoning that came before each tool call. Requests are stateless, so the next
+ * turn sends these back and the model keeps its reasoning and does not mistake a progress note for its final answer.
+ */
+function orderResponsesContent(outputItems, normalizedContent, responseModel) {
+  const toolBlocksById = new Map(normalizedContent.filter(block => block.type === 'tool_use').map(block => [block.id, block]));
+  const ordered = [];
+  for (const item of outputItems) {
+    if (item?.type === 'reasoning' && typeof item.encrypted_content === 'string' && item.encrypted_content) {
+      ordered.push({
+        type: 'openai_reasoning',
+        encryptedContent: item.encrypted_content,
+        summary: Array.isArray(item.summary) ? item.summary : [],
+        model: responseModel,
+      });
+    } else if (item?.type === 'message') {
+      const text = readResponsesMessageText(item);
+      if (text.trim()) {
+        ordered.push({ type: 'text', text, ...(typeof item.phase === 'string' && item.phase ? { phase: item.phase } : {}) });
+      }
+    } else if (item?.type === 'function_call' && toolBlocksById.has(item.call_id)) {
+      ordered.push(toolBlocksById.get(item.call_id));
+      toolBlocksById.delete(item.call_id);
+    }
+  }
+  return [...ordered, ...toolBlocksById.values()];
+}
+
+const DATED_SNAPSHOT_SUFFIX_PATTERN = /^-\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * A reasoning item is only valid for the model that wrote it. `gpt-4o` answers as its dated snapshot
+ * `gpt-4o-2024-08-06`, so a date suffix still matches, but a sibling such as `gpt-4o-mini` does not.
+ */
+function reasoningBelongsToModel(reasoningModel, requestedModel) {
+  if (typeof reasoningModel !== 'string' || typeof requestedModel !== 'string' || !requestedModel) {
+    return false;
+  }
+  if (reasoningModel === requestedModel) {
+    return true;
+  }
+  return reasoningModel.startsWith(requestedModel) && DATED_SNAPSHOT_SUFFIX_PATTERN.test(reasoningModel.slice(requestedModel.length));
 }
 
 /** Consume a Responses API SSE stream: text deltas go out as they arrive, the final response object is the turn. */
@@ -1273,7 +1367,8 @@ export async function consumeOpenAiResponsesSseStream(response, {
     if (chunk?.type === 'response.failed') {
       throw createResponsesFailureError(chunk.response?.error ?? { message: 'The response failed.' });
     }
-    if (chunk?.type === 'response.output_text.delta' && typeof chunk.delta === 'string' && chunk.delta) {
+    const isTextDelta = chunk?.type === 'response.output_text.delta' || chunk?.type === 'response.refusal.delta';
+    if (isTextDelta && typeof chunk.delta === 'string' && chunk.delta) {
       if (ttftMs === null) {
         ttftMs = Math.max(0, now() - startedAt);
       }
@@ -1544,10 +1639,12 @@ function buildOpenAiResponsesRequest({ route, messages, rawTools, maxTokens, str
   const body = {
     model: route.model,
     instructions: DEFAULT_EXTERNAL_SYSTEM_PROMPT,
-    input: convertMessagesToOpenAiResponses(messages, { includeVision }),
+    input: convertMessagesToOpenAiResponses(messages, { includeVision, model: route.model }),
     max_output_tokens: maxTokens,
-    // Each turn sends the whole history, so OpenAI need not keep the conversation.
+    // Each turn sends the whole history, so OpenAI need not keep the conversation; its reasoning comes back
+    // encrypted so the next turn can carry it.
     store: false,
+    include: ['reasoning.encrypted_content'],
     ...(stream ? { stream: true } : {}),
     ...(VALID_EFFORT_LEVELS.includes(effort) ? { reasoning: { effort } } : {}),
   };
