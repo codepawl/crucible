@@ -173,6 +173,22 @@ The card sits at the foot of the right column. It shows only when the host page 
 
 The column holds Scene (at least 192 px), Properties (at least 240 px) and the card (at least 252 px). The card stacks under them only in a window at least 856 px tall. In a shorter window the card and Properties take turns. Under the compact width, the card lies over the scene.
 
+### Agent cursor and thought bubble
+
+While an agent works, its cursor flies to each object it changes. A small bubble beside the cursor says what the agent is thinking, so the wait between edits has something to watch.
+
+- **Partial** (the default) shows one short line: the latest sentence or clause, cut with an ellipsis at about 32 characters. It updates as words stream in and fades about four seconds after the last new text.
+- **Verbose** shows up to three lines, at most 160 characters, of the running thought.
+- **Off** shows no bubble. Switching the **Agent cursor** setting off hides the cursor and the bubble together.
+- Before any words arrive, three small dots pulse in the bubble while the agent is thinking or working.
+- The bubble sits above and beside the cursor tip. Near the right edge it moves to the left of the tip, and near the top it moves below the name tag, so it stays inside the viewport and never covers the tip. It never takes a click from the scene.
+- With **Motion** set to Reduced, or a system that asks for reduced motion, the bubble appears and leaves without moving, and the text swaps at once.
+- The bubble is hidden from screen readers. The Agent card carries the same words.
+
+A cursor with no edit to point at flies in to a resting place near the lower right corner while a thought shows, and flies out when the bubble fades.
+
+Each agent can wear its own picture on the cursor. The Crucible pot is the one picture Studio carries. An agent without a picture keeps the pointer. See [Drive the agent cursor](studio-embed.md#drive-the-agent-cursor) to give an agent its picture.
+
 ## Workspace tabs
 
 Below the compact width (820 px), the active tab keeps its icon and label while the others show only icons.
@@ -1313,7 +1329,7 @@ Studio keeps the changes in the browser with the other Settings, per preset.
 | Section | Rows |
 | --- | --- |
 | Interface | Theme (System, Light or Dark), Interface size (80, 90, 100, 110 or 125%, in the desktop app), Open in (the workspace Studio opens in), Floating panels, Motion, Chat text (Small, Medium, Large or Larger) |
-| Viewport | Performance tier, Grid, Camera and size readout, Axis widget, Agent cursor, Handle size, Zoom direction |
+| Viewport | Performance tier, Grid, Camera and size readout, Axis widget, Agent cursor, Agent thoughts (Partial, Verbose or Off), Handle size, Zoom direction |
 | Editing | Move snap step, Rotate snap angle and Units (metres, centimetres, millimetres, feet or inches) |
 | Keyboard | The key preset, Number pad switch, a field to find an action, and every shortcut of the preset ([Change a shortcut](#change-a-shortcut)) |
 | Account | Only when the host page offers an account, see below |

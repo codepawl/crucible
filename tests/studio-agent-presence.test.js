@@ -399,7 +399,8 @@ test('pointer builds a crisp 24x24 collaborator cursor icon and validates show i
   const pointer = presence.element;
   assert.equal(pointer.className, 'crucible-studio-agent-cursor');
   assert.equal(pointer.attributes['aria-hidden'], 'true');
-  const [icon, nameTag] = pointer.children;
+  const [artSlot, nameTag] = pointer.children;
+  const [icon] = artSlot.children;
   assert.equal(icon.attributes.viewBox, '0 0 24 24');
   assert.equal(icon.attributes['aria-hidden'], 'true');
   assert.equal(icon.children.length, 1);

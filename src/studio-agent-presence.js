@@ -1,6 +1,9 @@
 // Shows an AI agent at work in the Studio viewport: a pointer with the agent's name that travels to each object the
 // agent changed, the way a collaborator's cursor does in a shared document. Between edits it waits outside the
 // viewport, hidden: an edit brings it flying in from the corner, and once its walk is done it flies back out.
+// A thought from the host (setThought) shows in a bubble beside it, and the cursor's art follows the agent kind (setAgentKind).
+import { assertAgentKind, resolveAgentMascot } from './studio-agent-mascot.js';
+import { createThoughtBubble, DEFAULT_THOUGHT_BUBBLE_MODE, THOUGHT_BUBBLE_MODES } from './studio-agent-thought.js';
 
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
 const MAXIMUM_NAME_LENGTH = 40;
@@ -15,6 +18,8 @@ const MINIMUM_GLIDE_PIXELS = 0.5;
 const OFFSCREEN_MARGIN_PIXELS = 48;
 // The flight in from the corner and back out crosses the whole viewport, so it takes longer than a hop between objects.
 const ENTRY_TRAVEL_FACTOR = 2;
+// Where the cursor waits for a thought that has no object to point at: pixels in from the lower right corner, and the least from the top left.
+const PERCH_INSET_PIXELS = [150, 120, 40];
 // Custom properties of studio-styles.js: how long and with what curve the pointer glides to a new object.
 export const TRAVEL_TOKEN = '--studio-motion-travel';
 export const EASE_TOKEN = '--studio-ease-out';
@@ -126,8 +131,27 @@ export function createAgentPresence(documentReference, { controller, requestDraw
   pointer.setAttribute('aria-hidden', 'true');
   const nameTag = documentReference.createElement('span');
   nameTag.className = 'crucible-studio-agent-name';
-  pointer.append(createPointerIcon(documentReference), nameTag);
+  const pointerIcon = createPointerIcon(documentReference);
+  const artSlot = documentReference.createElement('span');
+  artSlot.className = 'crucible-studio-agent-art';
+  artSlot.append(pointerIcon);
+  const bubble = createThoughtBubble(documentReference, {
+    readMode: () => thoughtMode,
+    isReducedMotion: () => prefersReducedMotion(),
+    onDismissed: () => {
+      if (perched && stops.length === 0) {
+        leave();
+      }
+    },
+  });
+  pointer.append(artSlot, nameTag, bubble.element);
 
+  let thoughtMode = DEFAULT_THOUGHT_BUBBLE_MODE;
+  let agentKind = null;
+  let mascotState = 'idle';
+  // True while the cursor waits at its perch with no walk to do, so that a thought has somewhere to show.
+  let perched = false;
+  let named = false;
   let stops = [];
   let stopIndex = 0;
   let color = AGENT_COLORS[0];
@@ -139,6 +163,43 @@ export function createAgentPresence(documentReference, { controller, requestDraw
 
   function activeNodeId() {
     return stops[stopIndex] ?? null;
+  }
+
+  function prefersReducedMotion() {
+    return isReducedMotion() || documentReference.defaultView?.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches === true;
+  }
+
+  function setLabel(label) {
+    nameTag.textContent = label;
+    named = true;
+    color = agentColor(label);
+    pointer.style.color = color;
+    pointer.style.setProperty('--studio-agent-color', color);
+    nameTag.style.background = color;
+  }
+
+  function wearMascot() {
+    const art = resolveAgentMascot(agentKind, mascotState);
+    if (art === null) {
+      artSlot.replaceChildren(pointerIcon);
+      delete pointer.dataset.mascot;
+      return;
+    }
+    let picture = art.build?.(documentReference);
+    if (!picture) {
+      picture = documentReference.createElement('img');
+      picture.setAttribute('src', art.url);
+      picture.setAttribute('alt', '');
+      picture.setAttribute('draggable', 'false');
+    }
+    artSlot.replaceChildren(picture);
+    pointer.dataset.mascot = agentKind;
+  }
+
+  function placeBubble() {
+    if (placedX !== null && !bubble.element.hidden) {
+      bubble.place([placedX, placedY], controller.viewportWidth, controller.viewportHeight);
+    }
   }
 
   function endTravel() {
@@ -202,29 +263,70 @@ export function createAgentPresence(documentReference, { controller, requestDraw
   // transition: the camera moves it every frame and it never trails.
   function place() {
     const nodeId = activeNodeId();
-    if (!nodeId) {
-      return null;
-    }
-    const outline = controller.nodeOutline(nodeId);
+    const outline = nodeId ? controller.nodeOutline(nodeId) : null;
     if (!outline) {
+      placeBubble();
       return null;
     }
     const centre = centreOf(outline);
-    const x = Number(centre[0].toFixed(1));
-    const y = Number(centre[1].toFixed(1));
+    glueTo(centre[0], centre[1]);
+    placeBubble();
+    return outline;
+  }
+
+  function glueTo(pointX, pointY) {
+    const x = Number(pointX.toFixed(1));
+    const y = Number(pointY.toFixed(1));
     if (x !== placedX || y !== placedY) {
       pointer.style.setProperty('--studio-agent-x', `${x}px`);
       pointer.style.setProperty('--studio-agent-y', `${y}px`);
       placedX = x;
       placedY = y;
     }
-    return outline;
+  }
+
+  function perchPoint() {
+    return [Math.max(controller.viewportWidth - PERCH_INSET_PIXELS[0], PERCH_INSET_PIXELS[2]), Math.max(controller.viewportHeight - PERCH_INSET_PIXELS[1], PERCH_INSET_PIXELS[2])];
+  }
+
+  // A thought arrives with no edit to point at: the cursor flies in from its corner and waits at the perch.
+  function perch() {
+    if (!pointer.hidden || stops.length > 0) {
+      return;
+    }
+    const tokens = readTokens();
+    const [fromX, fromY] = offscreenPoint();
+    if (!named) {
+      setLabel(DEFAULT_AGENT_NAME);
+    }
+    glueTo(...perchPoint());
+    pointer.dataset.nodeId = '';
+    pointer.hidden = false;
+    perched = true;
+    beginGlide(fromX, fromY, { ...tokens, duration: tokens.duration * ENTRY_TRAVEL_FACTOR });
+  }
+
+  // The walk is over but the agent is still thinking: the cursor goes back to its perch instead of leaving.
+  function returnToPerch() {
+    const tokens = readTokens();
+    const origin = visiblePosition(tokens.transform);
+    stops = [];
+    stopIndex = 0;
+    glueTo(...perchPoint());
+    pointer.dataset.nodeId = '';
+    perched = true;
+    beginGlide(origin[0], origin[1], tokens);
+    requestDraw();
   }
 
   // The end of a walk: the outline goes at once and the pointer flies back out of the viewport before it hides.
   function leave() {
     clearTimeout(timer);
     timer = null;
+    if (bubble.live && !pointer.hidden && placedX !== null) {
+      returnToPerch();
+      return;
+    }
     const tokens = readTokens();
     const duration = tokens.duration * ENTRY_TRAVEL_FACTOR;
     if (pointer.hidden || duration <= 0 || typeof pointer.animate !== 'function' || placedX === null) {
@@ -232,6 +334,7 @@ export function createAgentPresence(documentReference, { controller, requestDraw
       return;
     }
     const origin = visiblePosition(tokens.transform);
+    perched = false;
     stops = [];
     stopIndex = 0;
     endTravel();
@@ -253,6 +356,7 @@ export function createAgentPresence(documentReference, { controller, requestDraw
   function finish() {
     clearTimeout(timer);
     timer = null;
+    perched = false;
     stops = [];
     stopIndex = 0;
     endTravel();
@@ -264,6 +368,7 @@ export function createAgentPresence(documentReference, { controller, requestDraw
   }
 
   function goToStop(index) {
+    perched = false;
     stopIndex = index;
     const previousNodeId = pointer.dataset.nodeId;
     pointer.dataset.nodeId = activeNodeId();
@@ -304,10 +409,7 @@ export function createAgentPresence(documentReference, { controller, requestDraw
       clearTimeout(timer);
       stops = [];
       stopIndex = 0;
-      nameTag.textContent = label;
-      color = agentColor(label);
-      pointer.style.color = color;
-      nameTag.style.background = color;
+      setLabel(label);
       // The outline of a node costs a pass over its parts, so the search ends at the stops the pointer will visit (#2842).
       for (const nodeId of nodeIds) {
         if (stops.length >= MAXIMUM_STOPS) {
@@ -319,15 +421,79 @@ export function createAgentPresence(documentReference, { controller, requestDraw
       }
       if (stops.length > 0) {
         goToStop(0);
-      } else {
+      } else if (!(perched && bubble.live)) {
         finish();
       }
       return stops.length;
     },
-    hide: finish,
+    /**
+     * Shows what the agent is thinking beside the cursor. `text` is the running thought (it replaces the last one) and
+     * `state` is thinking, working, done or idle; `name` optionally names the agent. A cursor with no edit to point at
+     * flies in and waits while the bubble shows. Returns true when a bubble is showing.
+     */
+    setThought({ text = '', state = 'thinking', name } = {}) {
+      if (typeof text !== 'string') {
+        throw new TypeError('The thought text must be a string, such as "Checking the lights".');
+      }
+      const showing = bubble.setThought({ text, state });
+      if (name !== undefined) {
+        setLabel(assertAgentName(name));
+      }
+      if (state !== mascotState) {
+        mascotState = state;
+        wearMascot();
+      }
+      if (showing) {
+        perch();
+        placeBubble();
+      }
+      return showing;
+    },
+    /** Names the agent that drives the cursor, such as "claude-code", so the cursor wears its art. Null or an id without art gives the pointer. */
+    setAgentKind(kind) {
+      agentKind = kind === null || kind === undefined ? null : assertAgentKind(kind);
+      wearMascot();
+      return resolveAgentMascot(agentKind) !== null;
+    },
+    /** How much the bubble says: partial, verbose or off. */
+    setThoughtMode(mode) {
+      if (!THOUGHT_BUBBLE_MODES.includes(mode)) {
+        throw new TypeError(`The thought bubble mode must be one of ${THOUGHT_BUBBLE_MODES.join(', ')}, not ${JSON.stringify(mode)}.`);
+      }
+      thoughtMode = mode;
+      if (mode === 'off') {
+        bubble.hide();
+        if (perched && stops.length === 0) {
+          leave();
+        }
+      } else {
+        bubble.refresh();
+        placeBubble();
+      }
+    },
+    get thoughtVisible() {
+      return !bubble.element.hidden;
+    },
+    hide() {
+      bubble.hide();
+      finish();
+    },
     dispose() {
       clearTimeout(timer);
+      bubble.dispose();
       endTravel();
     },
+  };
+}
+
+/**
+ * The calls a desktop shell makes on the Studio handle to drive the cursor beyond an edit, next to `showAgentEdit`:
+ * `setAgentThought({ text, state, name })` pushes the thought (a cursor that is switched off in Settings ignores it) and
+ * `setAgentKind(kind)` names the agent whose art the cursor wears.
+ */
+export function createAgentCursorHandle({ presence, isCursorVisible }) {
+  return {
+    setAgentThought: thought => (isCursorVisible() ? presence.setThought(thought) : false),
+    setAgentKind: kind => presence.setAgentKind(kind),
   };
 }

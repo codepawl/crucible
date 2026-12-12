@@ -254,6 +254,8 @@ When an agent edits the scene, Studio shows a pointer with the agent's name. The
 - `studio.loadExternalTextFile(text, { agent })` takes `agent: { name }`, `agent: true` or `agent: false`.
 - `{ name }` names the agent for one edit. `true` marks any load as an agent edit. `false` loads without the pointer.
 - `studio.showAgentEdit({ name, nodeIds })` points at objects directly, for a host that hears about each agent step as it happens.
+- `studio.setAgentThought({ text, state, name })` shows what the agent is thinking beside its cursor. See [Drive the agent cursor](#drive-the-agent-cursor).
+- `studio.setAgentKind(kind)` names the agent that drives the cursor, so the cursor wears its picture.
 
 Each agent gets its own colour from its name. The pointer visits at most eight objects for one edit. With reduced motion it steps without gliding.
 
@@ -373,3 +375,29 @@ The silhouette and the hull return `null` when nothing is selected or part of th
 3. Material and look controls update the active material, `environment` and `effects` sections.
 4. Saved camera bookmarks read and write named shots in `recipe.timeline.shots`.
 5. Every change exports cleanly with `exportRecipe()`, so AI agents can continue from the same scene revision.
+
+## Drive the agent cursor
+
+A desktop shell or host page shows what the agent thinks by calling the Studio handle. Each call takes effect at once, and none needs a scene edit.
+
+```js
+studio.setAgentKind('claude-code');
+studio.setAgentThought({ text: 'Checking the lights, then moving the orb', state: 'thinking' });
+studio.setAgentThought({ text: 'Moved the orb', state: 'done' });
+```
+
+- `text` is the running thought. Each call replaces the last one, so pass the whole text so far while it streams. Studio shows it as plain text, keeps only the newest 4000 characters and removes control characters.
+- `state` is `thinking`, `working`, `done` or `idle`. `idle` takes the bubble away at once. `name` is optional and sets the label on the cursor.
+- The call returns `true` when a bubble shows. It returns `false` when the **Agent cursor** setting is off or **Agent thoughts** is Off.
+- `kind` is a short lowercase id such as `crucible`, `claude-code`, `codex`, `opencode`, `gemini` or `cursor`. The call returns `true` when that agent has a picture. An id without a picture keeps the pointer.
+
+A picture comes from `registerAgentMascot` in `src/studio-agent-mascot.js`. It takes one of an image path of your own assets, an inline `<svg>` string or a function that builds an SVG element, and optional frames for `idle`, `thinking`, `working` and `done`:
+
+```js
+registerAgentMascot('my-agent', {
+  art: { url: './assets/my-agent.svg' },
+  frames: { thinking: { url: './assets/my-agent-thinking.svg' } },
+});
+```
+
+Draw the picture 28 px square with the tip at the top left corner, because the name tag and the bubble sit from there. A remote address is refused. Studio ships no picture of another company's agent.

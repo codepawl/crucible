@@ -7,6 +7,7 @@ import { normalizeMouseOverrides } from './studio-mouse-map.js';
 import { ALL_MOUSE_MAPS } from './studio-mouse-presets.js';
 import { SNAP_TARGET_IDS } from './studio-snapping.js';
 import { STUDIO_LENGTH_UNITS } from './studio-units.js';
+import { DEFAULT_THOUGHT_BUBBLE_MODE, THOUGHT_BUBBLE_MODES } from './studio-agent-thought.js';
 
 export const STUDIO_PREFERENCES_KEY = 'crucible-studio-preferences';
 
@@ -42,6 +43,8 @@ export const STUDIO_PREFERENCE_CHOICES = Object.freeze({
   zoomDirection: Object.freeze(['normal', 'inverted']),
   // How viewport scrolling behaves: auto detects two-finger trackpad orbit vs notched mouse wheel zoom.
   trackpadNavigation: Object.freeze(['auto', 'trackpad', 'mouse']),
+  // How much the bubble beside the agent cursor says: the latest line, a few lines, or nothing.
+  agentThoughtBubble: THOUGHT_BUBBLE_MODES,
 });
 
 // The snap steps are the presets above or any number in these bounds (0.0001 m is a tenth of a millimetre), so a step can be typed.
@@ -154,6 +157,7 @@ export const STUDIO_PREFERENCE_DEFAULTS = Object.freeze({
   readoutVisible: true,
   viewWidgetVisible: true,
   agentCursorVisible: true,
+  agentThoughtBubble: DEFAULT_THOUGHT_BUBBLE_MODE,
   aiAutoAttachSelection: true,
   aiPanelCollapsedOnStart: false,
 });
