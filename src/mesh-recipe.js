@@ -9,11 +9,13 @@ import {
 import { meshBoolean, BOOLEAN_OPERATIONS } from './mesh-boolean.js';
 import { createMeshData } from './mesh-data.js';
 import { solidifyMesh } from './mesh-stack.js';
+import { resolveArrayCaps } from './mesh-array-transform.js';
 import { ARRAY_SHAPE_FIELDS, arrayMeshShaped, fitLengthCopyBound, fittedCount, normalizeArrayShape } from './mesh-array-shapes.js';
+import { bevelWithOptions, normalizeBevelOptions, BEVEL_OPTION_FIELDS } from './mesh-bevel-options.js';
 import { mirrorWithOptions, normalizeMirrorOptions, MIRROR_OPTION_FIELDS } from './mesh-mirror-options.js';
 import { normalizeRemoveDisconnected } from './mesh-remove-disconnected.js';
 import {
-  bevelEdges, MAX_BEVEL_SEGMENTS, BEVEL_AFFECT_TYPES, BEVEL_OFFSET_TYPES, BEVEL_VMESH_METHODS, BEVEL_MITER_MODES,
+  MAX_BEVEL_SEGMENTS, BEVEL_AFFECT_TYPES, BEVEL_OFFSET_TYPES, BEVEL_VMESH_METHODS, BEVEL_MITER_MODES,
 } from './mesh-bevel.js';
 import { normalizeMoveSelection, isElementMove, runElementMove } from './mesh-element-move.js';
 import { loopCut, MAX_LOOP_CUTS } from './mesh-loopcut.js';
@@ -271,6 +273,7 @@ function editFields(op, definition) {
   if (op === 'array') return [...definition.fields, ...ARRAY_SHAPE_FIELDS];
   if (op === 'shrinkwrap') return [...definition.fields, ...SHRINKWRAP_PROJECTION_FIELDS];
   if (op === 'mirror') return [...definition.fields, ...MIRROR_OPTION_FIELDS];
+  if (op === 'bevel') return [...definition.fields, ...BEVEL_OPTION_FIELDS];
   return ELEMENT_MOVE_OPERATIONS.includes(op) ? [...definition.fields, ...ELEMENT_SELECTION_FIELDS] : definition.fields;
 }
 
@@ -398,7 +401,7 @@ export function normalizeMeshEdits(edits) {
         Object.assign(normalized, normalizeArrayShape(edit, (field, value, expected) => { throw editField(index, field, value, expected); }));
         // Budget checks read count; for fitLength it holds an upper bound and the array runner drops it.
         if (edit.fitLength !== undefined) normalized.count = fitLengthCopyBound(normalized);
-        if (normalized.shape === 'circle' || normalized.shape === 'curve') {
+        if (normalized.shape !== undefined && normalized.shape !== 'line') {
           delete normalized.offset;
           delete normalized.relativeOffset;
         }
@@ -424,7 +427,7 @@ export function normalizeMeshEdits(edits) {
         normalized.width = finiteNumber(edit.width, index, 'width', { minimum: 0, exclusiveMinimum: true });
         if (!Number.isInteger(edit.segments ?? 1) || (edit.segments ?? 1) < 1 || (edit.segments ?? 1) > MAX_BEVEL_SEGMENTS) throw editField(index, 'segments', edit.segments, `a whole number from 1 to ${MAX_BEVEL_SEGMENTS}, such as 3`);
         normalized.segments = edit.segments ?? 1;
-        normalized.profile = edit.profile === undefined ? 0.5 : finiteNumber(edit.profile, index, 'profile', { minimum: 0, maximum: 1 });
+        normalizeBevelOptions(edit, normalized, index);
         if (edit.clampOverlap !== undefined && typeof edit.clampOverlap !== 'boolean') throw editField(index, 'clampOverlap', edit.clampOverlap, 'true or false');
         normalized.clampOverlap = edit.clampOverlap ?? true;
         if (edit.offsetType !== undefined) {
@@ -786,7 +789,7 @@ function runEdit(current, edit, index, { resolveCutter, resolveHeight, resolveJo
   if (edit.op === 'bevel') {
     let outcome;
     try {
-      outcome = bevelEdges(current, edit.edges, edit);
+      outcome = bevelWithOptions(current, edit.edges, edit);
     } catch (error) {
       throw editFailure(error, index, `bevel`);
     }
@@ -940,7 +943,7 @@ function runEdit(current, edit, index, { resolveCutter, resolveHeight, resolveJo
     return { mesh: outcome.mesh, result };
   }
   if (Object.hasOwn(GENERATORS, edit.op)) {
-    const generated = GENERATORS[edit.op](current, edit);
+    const generated = GENERATORS[edit.op](current, edit, { resolveCutter, resolveJoinMesh });
     result.tags = tagSummary(generated, edit.name);
     return { mesh: generated, result };
   }
@@ -1025,7 +1028,7 @@ function normalizeSolidifyOptions(edit, normalized, index) {
 
 const GENERATORS = Object.freeze({
   mirror: mirrorWithOptions,
-  array: (mesh, edit) => arrayMeshShaped(mesh, edit.fitLength === undefined ? edit : { ...edit, count: undefined }),
+  array: (mesh, edit, resolvers) => arrayMeshShaped(mesh, resolveArrayCaps(edit.fitLength === undefined ? edit : { ...edit, count: undefined }, resolvers)),
   solidify: (mesh, edit) => solidifyMesh(mesh, edit),
 });
 
@@ -1077,11 +1080,22 @@ export function normalizeMeshStack(stack) {
     if (node.enabled !== undefined && typeof node.enabled !== 'boolean') throw editField(index, 'enabled', node.enabled, 'true or false');
   }
   // Stack nodes default their names from their own position, separately from the edit log.
-  const normalized = normalizeMeshEdits(stack.map((node, index) => {
+  const nodes = stack.map((node, index) => {
     const { enabled, ...operationFields } = node;
     if (!MESH_EDIT_OPERATIONS[node.op].fields.includes('name')) return operationFields;
     return { ...operationFields, name: node.name ?? `${node.op}-s${index + 1}` };
-  }));
+  });
+  let normalized;
+  try {
+    normalized = normalizeMeshEdits(nodes);
+  } catch (error) {
+    // The agent passed stack nodes, so the path names stack[n] rather than edits[n].
+    if (typeof error?.fieldPath === 'string' && error.fieldPath.startsWith('edits[')) {
+      error.message = error.message.replace(/^edits\[/, 'stack[');
+      error.fieldPath = error.fieldPath.replace(/^edits\[/, 'stack[');
+    }
+    throw error;
+  }
   return normalized.map((node, index) => (stack[index].enabled === false ? { ...node, enabled: false } : node));
 }
 

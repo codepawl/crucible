@@ -49,22 +49,31 @@ export function scaleShapeStroke(stroke, factor, directionToWorld) {
   return stroke;
 }
 
-const subtract = (a, b) => a.map((value, axis) => value - b[axis]);
-const add = (a, b) => a.map((value, axis) => value + b[axis]);
-const scale = (a, factor) => a.map(value => value * factor);
-const mix = (a, b, amount) => a.map((value, axis) => value + (b[axis] - value) * amount);
-const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+export const subtract = (a, b) => a.map((value, axis) => value - b[axis]);
+export const add = (a, b) => a.map((value, axis) => value + b[axis]);
+export const scale = (a, factor) => a.map(value => value * factor);
+export const mix = (a, b, amount) => a.map((value, axis) => value + (b[axis] - value) * amount);
+export const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+export const vectorLength = vector => Math.hypot(vector[0], vector[1], vector[2]);
+export const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 
-function distancesAlong(points) {
+const MINIMUM_LENGTH = 1e-12;
+
+/** The vector scaled to length 1, or null when it is shorter than a picometre. */
+export function unit(vector) {
+  const size = vectorLength(vector);
+  return size > MINIMUM_LENGTH ? scale(vector, 1 / size) : null;
+}
+
+export function distancesAlong(points) {
   const distances = [0];
   for (let ring = 1; ring < points.length; ring++) {
-    distances.push(distances[ring - 1] + Math.hypot(...subtract(points[ring], points[ring - 1])));
+    distances.push(distances[ring - 1] + vectorLength(subtract(points[ring], points[ring - 1])));
   }
   return distances;
 }
 
-function pointAt(points, distances, target) {
+export function pointAt(points, distances, target) {
   let segment = 1;
   while (segment < points.length - 1 && distances[segment] < target) segment++;
   const span = distances[segment] - distances[segment - 1];

@@ -341,8 +341,9 @@ These four (and `bevel`, below) work as edits and as stack nodes:
 - `array` with `shape: "curve"` puts `count` copies (2 to 256) at equal arc lengths along `curve`, a list of 2 to 64 points. The copy's local origin lands on the point and its +x follows the direction of the segment it sits on, turned by the shortest rotation, so on a vertical path the copy rolls about its length. A closed polyline (first point equals last) puts the last copy on the first. `offset` and `relativeOffset` are refused with this shape.
 - `array` with `fitLength` (a length above 0, the default line shape only) replaces `count`: copies sit at 0, 1, 2 steps and so on while the distance stays within `fitLength`, so a 1 m step and `fitLength: 2.5` give 3 copies. It is an error to pass `count` as well, a step of 0, or a length that needs more than 256 copies. The vertex budget counts the fitted copies before any are built.
 - `array` with `randomize` ({ `seed` whole number 0 to 4294967295, `translation` [x, y, z] up to that distance either way, `rotation` [x, y, z] degrees either way, `scale` 0 to 0.99, each copy grows or shrinks by up to that fraction }) jitters every copy, the first included, about the middle of the mesh's box before the layout places it. The same seed gives the same bytes. Without these options the array is byte for byte what it was before.
-- Not done: start and end caps (they need a second mesh passed in), so `array` has no `startCap` or `endCap`.
-- Through MCP these fields reach `scene_create` today (checked through the MCP client), because a mesh edit or stack node is an open record there, and every value is checked and bounded at that boundary. `scene_capabilities` does not list them yet, so an agent only finds them here.
+- `array` with `shape: "transform"` and `transform` makes copy k the mesh moved by one step applied k times, so a step that moves and turns builds a spiral and a step with `scale` 2 doubles each copy. A step keeps its handedness: a negative scale is refused, so add a `mirror` after the array to mirror it. A cap on a mesh with material slots is refused, because the join cannot combine slots. `transform` is a record `{ translation: [x, y, z], rotation, scale }` (all optional) or sixteen numbers, a column-major 4x4 matrix. `rotation` is three XYZ Euler radians (the matrix is Rx * Ry * Rz) or an XYZW quaternion of four numbers; `scale` is one number or three, each at least 0.001 either way. A step of `{ translation: [1, 0, 0], rotation: [0, 0, 1.5708] }` puts the corner at (1, 0, 0) of copy 2 at (0, 1, 0). The step is about the mesh origin, so move the mesh first to turn about another point. A result that grows past 1e9 is refused. `offset` and `relativeOffset` are refused with this shape. There is no field that names another object to take the step from; copy its numbers into `transform`.
+- `array` with `startCap` and `endCap` adds a mesh one step before the first copy and one step after the last, so it meets the array (shape `line` or `transform`; the step is the same one the copies use). A cap is a recipe geometry such as `{ "geometry": "end-post" }` or a primitive record such as `{ "type": "box" }`; in the library it is a mesh. A cap is not jittered by `randomize`. With `merge`, caps weld to the array like any other copy. Caps are refused with the circle and curve shapes.
+- Through MCP these fields (shape, fitLength, transform, caps and randomize) reach `scene_create` today (checked through the MCP client), because a mesh edit or stack node is an open record there, and every value is checked and bounded at that boundary. `scene_capabilities` does not list them yet, so an agent only finds them here.
 - `solidify` adds an inner shell and rim quads along open edges. An open surface becomes a closed wall; a closed
   surface becomes a hollow shell (reported as a cavity).
 - `solidify` with `group` (a vertex group of the mesh) scales the thickness per vertex: weight 1 gives the full `thickness`, weight 0 gives `groupFactor` times it (0 to 1, default 0, so a vertex with weight 0 stays flat). Weights between blend linearly. Write the group with a `vertex_group` edit before the stack, since a stack node that rebuilds the mesh drops groups.
@@ -753,6 +754,41 @@ const turned = transformAboutPivot({ mode: 'median', parts, rotate: [0, 0, 0.707
   faces flipped so they keep facing outward. The source mesh's own attributes are not carried over. The result is bounded by
   `maxVertices` (default 250000); more is an error that says how many vertices it would make. Load `src/mesh.js` before calling it.
 
+#### Explode a mesh along particles, and turn particles into a mesh or instances
+
+A wall can fly apart with each face carried by a particle, and a particle burst can become real geometry: one mesh with a copy of a
+part at every live particle, or a list of 4 x 4 matrices for instances. These are library functions of `src/particle-explode.js`,
+loaded on first use with `await loadParticleExplode()`. No recipe field, `scene_capabilities` entry or agent tool reaches them yet.
+None of them changes its input and the same input gives the same bytes. They read the launch values and forces of a particle
+system (`{ launches, forces?, scaleMode? }`, what `createParticleLaunches` in `src/particles.js` returns), so a seek to any time
+repeats exactly. A system with `fields`, colliders or bounce keeps a step cache in its launches that every sample writes; use a
+system without them when the particles must stay untouched.
+
+```js
+import { loadParticleExplode } from 'crucible/addons/mesh';
+
+const { explodeMesh, particlesToMesh, particlesToInstances } = await loadParticleExplode();
+const wall = explodeMesh(wallMesh, particles, { time: 0.8, pieces: 'faces', dead: 'keep' });
+const sparkMesh = particlesToMesh(particles, pebbleMesh, { time: 0.8, orient: 'velocity' });
+const matrices = particlesToInstances(particles, { time: 0.8, orient: 'spin' }); // [{ particle, matrix: 16 numbers }]
+```
+
+- `explodeMesh(mesh, particles, { time?, pieces?, dead?, spin?, maxVertices? })` splits the mesh into its faces (`pieces: 'faces'`,
+  the default) or into face islands (`'islands'`: faces that share a vertex stay one piece). Each piece belongs to the particle
+  whose launch point is nearest to the piece's centre; a tie goes to the lowest particle index. At `time` a piece has moved by what
+  its particle has travelled since its birth, turned about its own centre by the particle's spin since birth (`spin: false` keeps
+  it still) and scaled about its centre by the particle's size change over life (`scaleMode` of the particles: `shrink` or `grow`).
+  A piece whose particle is not born yet stays where it was. A piece whose particle is dead is dropped (`dead: 'drop'`, the
+  default) or kept where the particle died (`'keep'`); an error says so when nothing is left. The result holds the pieces' own
+  vertices; the mesh's attributes are not carried over. At most 20000 faces, 4000 particles and `maxVertices` (default 250000).
+- `particlesToMesh(particles, instanceMesh, { time?, size?, orient?, axis?, maxVertices? })` copies `instanceMesh` at each live
+  particle with `realizeInstances`. The copy is as large as the particle (`size: 'particle'`, the default) or `size` (a number
+  above 0) for all. `orient` is `'none'` (default), `'velocity'` (the copy's `axis`, default `[0, 1, 0]`, points the way the
+  particle moves) or `'spin'`. The vertex count is checked before anything is built and no live particle is an error.
+- `particlesToInstances(particles, { time?, size?, orient?, axis? })` returns `[{ particle, matrix }]` for the live particles, in
+  particle order: `matrix` is 16 numbers, a 4 x 4 matrix in column-major order (translation at 12 to 14) that applies scale, then
+  rotation, then translation. No live particle gives an empty list.
+
 Uses:
 
 - `{ "field": expression }` is a selection rule for any face edit: the faces where the expression is not 0.
@@ -855,6 +891,24 @@ in those cases use only arithmetic and position.
 | `markSeam` | Mark bevel boundary edges as UV seams (`seam` edge attribute) |
 | `markSharp` | Mark bevel boundary edges sharp (`sharp` edge attribute) |
 | `useWeights` | Scale bevel width per edge using the `bevel_weight` edge attribute when present |
+| `profile` as a list | Instead of the number, a custom curve: 2 to 32 points `[x, y]` in the unit square from `[0, 1]` (on the first face) to `[1, 0]` (on the second), x never decreasing and y never increasing. The corner of the original edge is `[1, 1]`, so `[[0, 1], [1, 0]]` is the chamfer and `[[0, 1], [1, 1], [1, 0]]` keeps the edge sharp. The `segments` ring points sit at equal steps along the length of the curve. The result's `profile` is where the curve crosses the diagonal, squared, which the corner patches and the overlap clamp use. A curve that dips far inside the chamfer line can leave the quads of a corner where three bevelled edges meet slightly non-planar, because those patches follow only that number |
+| `hardenNormals` | Default false. Writes the corner attribute `normal`: every flat face that existed before the bevel keeps its face normal, so it shades flat right up to the bevel. A new vertex that sits on an old face takes that face's normal, and a vertex inside the bevel takes the average of the new faces around it, so the bevel blends from one face to the other. A curved old face keeps its smooth normals. Make `hardenNormals` the last edit that changes the shape: a later edit does not recompute the attribute, a non-uniform scale does not update it, and `smoothAngle` has no effect once the mesh has it. A later bevel on a mesh that has the attribute keeps the existing normals and gives only the corners it adds the same rule |
+| `faceStrength` | Default false. Writes the face attribute `face_strength`: 0 (weak) on the new faces. A mesh with no `face_strength` gets 2 (strong) on every face that existed before; one that has the attribute keeps its values on the old faces. `weighted_normal` with `faceInfluence: true` reads it, so put that modifier after the bevel and the strong faces decide the shading |
+| `material` | A material slot, 0 to 15. Points the new strip and corner faces at that slot (the `material_slot` face attribute); old faces keep their slot. The new faces are also tagged `<name>.strip` and `<name>.corner`, so `tag` and `material_slot` edits can select them by name |
+
+The options above are off by default, and a bevel without them is unchanged. A cube with a custom profile, flat shading up to the bevel and the new faces in slot 1 (the same fields work in an edit or a stack node):
+
+```js
+import { box } from 'crucible';
+import { meshFromGeometry, applyMeshEdits } from 'crucible/addons/mesh';
+
+const { mesh } = applyMeshEdits(meshFromGeometry(box(0, 1)), [{
+  op: 'bevel', edges: { all: true }, width: 0.1, segments: 4,
+  profile: [[0, 1], [0.5, 0.8], [1, 0]], hardenNormals: true, faceStrength: true, material: 1,
+}]);
+```
+
+Over MCP these fields reach the backend today: `scene_create` recipes, `mesh_edit` and `mesh_stack` accept them (probed with an in-memory client), and the backend checks every value and names it in the error (a curve needs 2 to 32 points, `material` a whole number from 0 to 15). `scene_capabilities` does not list these options yet, so an agent learns them from this guide.
 
 Only edges with two consistently wound faces bevel. Each beveled edge becomes a strip of `segments` quads following a superellipse around the original edge (tag `<name>.strip`). Where beveled edges meet at a vertex, the gap is filled (tag `<name>.corner`) with a quad-grid corner patch (`grid_fill`) or planar cutoff (`cutoff`). All 7 Bevel cases in `tests/fixtures/blender/golden.json` match with zero entries in `tests/fixtures/blender/differences.json`. Edges between strip segments render smooth when the bend per segment is under the mesh's `smoothAngle`; with 2 segments on a right angle (45 degrees each), raise `smoothAngle` or use 3 or more segments.
 
@@ -1505,3 +1559,49 @@ const { mesh: sized, bounds, insideUnitSquare } = scaleUvToTexelDensity(crate, {
 
 `extras` is `{ collision: true, collisionKind }`. For several hulls of one object, make each with `collisionMeshFor` and
 name them with `collisionNames(name, count)`.
+### Several named UV maps in code
+
+A mesh can hold up to 8 named UV maps. One of them is the active map, stored as the corner `uv` that unwrap, project,
+pack and the UV edits above read and write, so none of them changes. `loadUvMaps()` from `crucible/addons/mesh` loads
+the functions on first use. They return a new mesh and never change the one you pass. No recipe edit, stack node or MCP
+tool reaches them today, `scene_capabilities` does not list them, and Studio has no UV map list yet.
+
+```js
+import { loadUvMaps, loadUvEdits } from 'crucible/addons/mesh';
+
+const { addUvMap, setActiveUvMap, listUvMaps } = await loadUvMaps();
+const { relaxUvs } = await loadUvEdits();
+const withSecond = addUvMap(mesh, 'detail', { copyFrom: 'UVMap' });
+const relaxedDetail = setActiveUvMap(relaxUvs(setActiveUvMap(withSecond, 'detail')).mesh, 'UVMap');
+const names = listUvMaps(relaxedDetail);
+```
+
+| Function | What it does |
+| --- | --- |
+| `listUvMaps(mesh)` | Every map as `{ name, active, count }`, sorted by name. A mesh with a `uv` has the active map, called `UVMap` until you rename it. |
+| `addUvMap(mesh, name, { copyFrom })` | Adds a map. `copyFrom` names a map to copy (the active one too); without it every corner starts at (0, 0). |
+| `removeUvMap(mesh, name)` | Drops a map. The active map cannot be removed: make another one active first. |
+| `renameUvMap(mesh, from, to)` | Renames a map and keeps the active flag. |
+| `setActiveUvMap(mesh, name)` | Makes the map the stored `uv`; the previous active map moves to its own entry. Naming the active map returns the mesh as it is. |
+| `getUvMap(mesh, name)` | `{ name, active, data }`, a copy of two floats per corner. |
+| `joinMeshesWithUvMaps(meshes, { matrices, slotMap })` | Joins the meshes in order with one active map (see below). |
+| `repairUvMaps(mesh, { active })` | Mends an inconsistent mesh: one marker, no extra map of the wrong size. |
+
+Names are 1 to 64 characters, each is used once, and `:` and the name `uv` are refused. Maps are stored as the corner attributes `uvmap:<name>` (two floats per
+corner), and the active name as the corner attribute `uvmap_active:<name>` once it is not `UVMap`. A mesh with a single map
+has neither, so it is byte for byte what it was before. Because they are plain corner attributes, `subdivide` and `bevel`
+keep every map with the right corner count (`tests/mesh-uv-maps.test.js`); the values of an extra map after such an edit
+follow whatever that edit does to a corner attribute it does not know, so check an edit you rely on before trusting the
+values. The maps also count toward the 32 user attributes of `listAttributes`. `decimate` drops every corner attribute, so it drops the
+extra maps too (as it already did); add them again afterwards if you need them.
+
+Joining meshes whose active maps differ needs `joinMeshesWithUvMaps([first, second], { matrices })`. Plain `joinMeshes` is not
+supported for them: the active name is a marker that it carries like data, so the result can name the wrong map or hold two
+active maps. The rule: the first mesh's active name stays active, the result holds every name any mesh has, and a mesh
+that lacks a name gives its own `uv` for it. Every uv function above throws on an inconsistent mesh (two markers, the
+active name also stored as an extra map, an extra map that is not two floats per corner) and names `repairUvMaps`.
+One plain join goes wrong without an error: a mesh with no extra maps joined to a mesh whose active map is not `UVMap`. The result reports the second mesh's map as active for the whole mesh, while the first half's `uv` still holds its own default map. Nothing can detect that afterwards, so join meshes that carry named maps with the function above.
+
+The baked light set is not part of the mesh model: it is the `lightUvs` of render geometry, written by the light bake.
+GLB export writes only the active map as `TEXCOORD_0` (and the baked light set as `TEXCOORD_1`); extra maps stay in the
+mesh and are not exported.

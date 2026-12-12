@@ -836,7 +836,7 @@ function geometryEstimate(value, scope = PENDING_CUTTER_SCOPE) {
             estimate += cutterVertices;
             if (isCutterReference(reference)) referencedWork += cutterVertices;
           }
-          continue;
+          if (node.op !== 'array') continue;
         }
         // Stack nodes multiply the mesh: arrays by their count, mirror and solidify at most by two.
         estimate *= node.op === 'array' ? node.count : 2;
@@ -923,28 +923,11 @@ function referencedCutterEstimate(cutter, scope) {
   return geometryEstimate(definition, { definitions: scope.definitions, chain });
 }
 
-// What an edit reads from another recipe geometry or primitive: boolean's cutter, shrinkwrap/proximity/surface_deform's targets, corrective_smooth's rest, data_transfer's source, or join's geometry.
+// What an edit reads from another recipe geometry or primitive: array's caps, boolean's cutter, shrinkwrap/proximity/surface_deform's targets, corrective_smooth's rest, data_transfer's source, or join's geometry.
+const REFERENCE_FIELDS = { boolean: ['cutter'], shrinkwrap: ['target'], vertex_weight_proximity: ['target'], laplacian_deform: ['target'], data_transfer: ['source'], corrective_smooth: ['rest'], surface_deform: ['restTarget', 'target'], mesh_deform: ['restCage', 'cage'], array: ['startCap', 'endCap'] };
 function geometryReferencesOf(edit) {
-  if (edit?.op === 'boolean') return edit.cutter ? [edit.cutter] : [];
-  if (edit?.op === 'shrinkwrap' || edit?.op === 'vertex_weight_proximity' || edit?.op === 'laplacian_deform') {
-    return edit.target ? [edit.target] : [];
-  }
-  if (edit?.op === 'data_transfer') return edit.source ? [edit.source] : [];
-  if (edit?.op === 'corrective_smooth') return edit.rest ? [edit.rest] : [];
-  if (edit?.op === 'surface_deform') {
-    const references = [];
-    if (edit.restTarget) references.push(edit.restTarget);
-    if (edit.target) references.push(edit.target);
-    return references;
-  }
-  if (edit?.op === 'mesh_deform') {
-    const references = [];
-    if (edit.restCage) references.push(edit.restCage);
-    if (edit.cage) references.push(edit.cage);
-    return references;
-  }
   if (edit?.op === 'join') return [{ geometry: edit.geometry }];
-  return [];
+  return (REFERENCE_FIELDS[edit?.op] ?? []).map(field => edit[field]).filter(Boolean);
 }
 
 function namesCutterGeometry(edit) {

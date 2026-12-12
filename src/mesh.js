@@ -87,6 +87,10 @@ export function loadUvEdits() {
 export function loadGameReadyPack() {
   return import('./game-ready-pack.js');
 }
+/** Loads listUvMaps, addUvMap, removeUvMap, renameUvMap, setActiveUvMap, getUvMap, joinMeshesWithUvMaps and repairUvMaps (several named uv maps on one mesh) on first use. */
+export function loadUvMaps() {
+  return import('./mesh-uv-maps.js');
+}
 /** Loads bakeHighMeshMaps and bakeHighMeshMap (object-space normal, height, position, ID and material channel maps from high meshes) on first use. */
 export function loadMeshMapChannels() {
   return import('./mesh-map-bake-channels.js');
@@ -107,9 +111,17 @@ export function loadAttributeSampling() {
 export function loadInstanceAttributes() {
   return import('./instance-attributes.js');
 }
+/** Loads explodeMesh, particlesToMesh and particlesToInstances (carry a mesh's faces on particles, copy a mesh at each particle, list particle matrices) on first use. */
+export function loadParticleExplode() {
+  return import('./particle-explode.js');
+}
 /** Loads simulateStrands, stepStrands, readStrands and bakeStrands (swinging, colliding hair strands) on first use. */
 export function loadStrandDynamics() {
   return import('./hair-dynamics.js');
+}
+/** Loads resampleStrands, coilStrands, braidStrands and shrinkwrapStrands (whole-strand hair groom ops) on first use. */
+export function loadHairGroomOps() {
+  return import('./hair-groom-ops.js');
 }
 /** Loads growChildStrands, followGuideStrands, bakeStrandGroom and readBakedFrame (child strands that follow simulated guides, baked to frames) on first use. */
 export function loadStrandChildren() {
