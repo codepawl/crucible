@@ -103,6 +103,10 @@ export function loadArmatureEdits() {
 export function loadPoseLibrary() {
   return import('./pose-library.js');
 }
+/** Loads skinPositionsDualQuaternion (volume preserving skinning of a posed mesh on the CPU) on first use. */
+export function loadDualQuaternionSkinning() {
+  return import('./skinning-dual-quaternion.js');
+}
 /** Loads sampleNearest, randomAttribute, setRotationAttribute, convertRotationAttribute and the rotation helpers on first use. */
 export function loadAttributeSampling() {
   return import('./mesh-attribute-sampling.js');
