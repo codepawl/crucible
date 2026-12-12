@@ -115,6 +115,10 @@ export function loadUvMaps() {
 export function loadMeshMapChannels() {
   return import('./mesh-map-bake-channels.js');
 }
+/** Loads subdivideSmooth (subdivideMesh with a `limitSurface` option and the `keep_boundaries` uv mode) on first use. */
+export function loadSubdivisionLimit() {
+  return import('./mesh-subdivision-limit.js');
+}
 /** Loads resetNormals, averageNormals, setNormalsFromFaces, copyNormal, pasteNormal, pointNormalsAt, smoothNormals and flipNormals (edits of the stored corner normals) on first use. */
 export function loadCustomNormals() {
   return import('./mesh-custom-normals.js');
