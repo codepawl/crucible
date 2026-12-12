@@ -365,7 +365,12 @@ export function propagatePose(keys, { bone, bones, fromTime, mode = 'nextKey', t
       .filter(({ keyframe }) => keyframe.time > fromTime + TIME_TOLERANCE)
       .sort((a, b) => a.keyframe.time - b.keyframe.time);
     const changed = mode === 'nextKey' ? later.slice(0, 1) : mode === 'allKeys' ? later : later.filter(({ keyframe }) => keyframe.time <= toTime + TIME_TOLERANCE);
-    for (const { keyframe } of changed) keyframe.value = value.slice();
+    for (const { keyframe } of changed) {
+      keyframe.value = value.slice();
+      // A copied pose is a hold: an old slope on the key would bend the curve away from it.
+      if (keyframe.inTangent) keyframe.inTangent = keyframe.inTangent.map(() => 0);
+      if (keyframe.outTangent) keyframe.outTangent = keyframe.outTangent.map(() => 0);
+    }
     return copy;
   });
 }

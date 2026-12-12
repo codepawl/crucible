@@ -240,3 +240,13 @@ test('the results go into set-armatures and set-motion', () => {
   closeTo(recipe.armatures[0].bones[1].tail, [1, 1, 0], 1e-9);
   assert.equal(recipe.motion.tracks[0].keyframes.length, 4);
 });
+
+test('propagate zeroes the tangents of a changed key so the copied pose holds', async () => {
+  const { propagatePose } = await loadPoseLibrary();
+  const keyframes = [0, 1, 2].map(time => ({ time, value: [time, 0, 0], inTangent: [3, 0, 0], outTangent: [5, 0, 0] }));
+  const tracks = [{ kind: 'node', id: 'b', property: 'translation', interpolation: 'CUBICSPLINE', keyframes }];
+  const [track] = propagatePose(tracks, { bone: 'b', fromTime: 0, mode: 'nextKey' });
+  assert.deepEqual(track.keyframes[1], { time: 1, value: [0, 0, 0], inTangent: [0, 0, 0], outTangent: [0, 0, 0] });
+  assert.deepEqual(track.keyframes[2], keyframes[2]);
+  assert.deepEqual(keyframes[1].inTangent, [3, 0, 0]);
+});
