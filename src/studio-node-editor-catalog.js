@@ -8,9 +8,17 @@ export const MAX_ZOOM = 2.0;
 export const ZOOM_STEP = 0.15;
 export const COLUMN_WIDTH = 236;
 export const ROW_HEIGHT = 176;
-export const NODE_CARD_WIDTH = 196;
-export const SOCKET_OFFSET_TOP = 38;
-export const SOCKET_ROW_HEIGHT = 24;
+// The card is laid out from these numbers (see NODE_EDITOR_CSS), so a socket centre is arithmetic on the
+// node position and the wires never need a measured rectangle.
+export const NODE_CARD_WIDTH = 164;
+export const NODE_BORDER = 1;
+export const NODE_HEAD_HEIGHT = 30;
+export const NODE_BODY_PADDING = 8;
+export const SOCKET_BOX_HEIGHT = 22;
+export const SOCKET_ROW_GAP = 2;
+export const SOCKET_DOT_SIZE = 10;
+export const SOCKET_ROW_HEIGHT = SOCKET_BOX_HEIGHT + SOCKET_ROW_GAP;
+export const SOCKET_OFFSET_TOP = NODE_BORDER + NODE_HEAD_HEIGHT + NODE_BODY_PADDING + SOCKET_BOX_HEIGHT / 2;
 export const AI_PROMPT_LIMIT = 4000;
 
 export const NODE_DOMAINS = Object.freeze([
@@ -585,36 +593,62 @@ export const NODE_EDITOR_CSS = `
 }
 .crucible-studio-nodes-wires {
   position: absolute;
-  inset-block-start: -2000px;
-  inset-inline-start: -2000px;
-  inline-size: 6000px;
-  block-size: 6000px;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  inline-size: 1px;
+  block-size: 1px;
   overflow: visible;
   pointer-events: none;
 }
-.crucible-studio-nodes-wire {
-  fill: none;
-  stroke: var(--studio-muted);
-  stroke-width: 2.2;
-  stroke-linecap: round;
-  pointer-events: stroke;
+.crucible-studio-nodes-wire-group {
+  --wire-colour: var(--studio-muted);
   cursor: pointer;
 }
-.crucible-studio-nodes-wire:hover {
-  stroke-width: 3.4;
-}
+.crucible-studio-nodes-wire-group[data-socket-type="color"] { --wire-colour: var(--studio-accent); }
+.crucible-studio-nodes-wire-group[data-socket-type="shader"],
+.crucible-studio-nodes-wire-group[data-socket-type="geometry"] { --wire-colour: var(--studio-ok); }
+.crucible-studio-nodes-wire-group[data-socket-type="vector"] { --wire-colour: color-mix(in srgb, var(--studio-accent) 65%, var(--studio-text)); }
+.crucible-studio-nodes-wire-group[data-socket-type="image"] { --wire-colour: color-mix(in srgb, var(--studio-accent) 45%, var(--studio-ok)); }
+.crucible-studio-nodes-wire,
+.crucible-studio-nodes-wire-hit,
 .crucible-studio-nodes-wire-preview {
   fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+.crucible-studio-nodes-wire {
+  stroke: var(--wire-colour);
+  stroke-width: 2px;
+  stroke-opacity: 0.72;
+  pointer-events: none;
+  transition: stroke-opacity var(--studio-motion-quick) ease-out, stroke-width var(--studio-motion-quick) ease-out;
+}
+.crucible-studio-nodes-wire-hit {
+  stroke: transparent;
+  stroke-width: 10px;
+  pointer-events: stroke;
+}
+.crucible-studio-nodes-wire-group[data-hover="true"] .crucible-studio-nodes-wire {
+  stroke-opacity: 1;
+  stroke-width: 3px;
+}
+.crucible-studio-nodes-wire-group[data-selected="true"] .crucible-studio-nodes-wire {
+  stroke: var(--studio-text);
+  stroke-opacity: 1;
+  stroke-width: 3.5px;
+}
+.crucible-studio-nodes-wire-preview {
   stroke: var(--studio-accent);
-  stroke-width: 2;
-  stroke-dasharray: 5 4;
+  stroke-width: 2px;
   pointer-events: none;
 }
-.crucible-studio-nodes-wire[data-socket-type="color"] { stroke: var(--studio-accent); }
-.crucible-studio-nodes-wire[data-socket-type="shader"],
-.crucible-studio-nodes-wire[data-socket-type="geometry"] { stroke: var(--studio-ok); }
-.crucible-studio-nodes-wire[data-socket-type="vector"] { stroke: color-mix(in srgb, var(--studio-accent) 65%, var(--studio-text)); }
-.crucible-studio-nodes-wire[data-socket-type="image"] { stroke: color-mix(in srgb, var(--studio-accent) 45%, var(--studio-ok)); }
+.crucible-studio-nodes-wire-preview[data-snapped="true"] {
+  stroke-width: 3px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .crucible-studio-nodes-wire { transition: none; }
+}
 .crucible-studio-nodes-layer {
   position: absolute;
   inset-block-start: 0;
@@ -622,7 +656,8 @@ export const NODE_EDITOR_CSS = `
 }
 .crucible-studio-node-card {
   position: absolute;
-  inline-size: 164px;
+  box-sizing: border-box;
+  inline-size: ${NODE_CARD_WIDTH}px;
   display: grid;
   gap: 0;
   border: 1px solid var(--studio-border);
@@ -635,6 +670,8 @@ export const NODE_EDITOR_CSS = `
   border-color: var(--studio-accent);
 }
 .crucible-studio-node-head {
+  box-sizing: border-box;
+  block-size: ${NODE_HEAD_HEIGHT}px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -673,18 +710,19 @@ export const NODE_EDITOR_CSS = `
 .crucible-studio-node-body {
   display: grid;
   gap: var(--studio-space-4);
-  padding: var(--studio-space-8);
+  padding: ${NODE_BODY_PADDING}px;
 }
 .crucible-studio-node-sockets {
   display: grid;
-  gap: 2px;
+  gap: ${SOCKET_ROW_GAP}px;
 }
 .crucible-studio-node-socket-row {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--studio-space-4);
-  min-block-size: 22px;
+  block-size: ${SOCKET_BOX_HEIGHT}px;
 }
 .crucible-studio-node-socket-row[data-dir="out"] {
   justify-content: flex-end;
@@ -704,12 +742,36 @@ export const NODE_EDITOR_CSS = `
   outline: 2px solid var(--studio-accent);
 }
 .crucible-studio-socket-dot {
-  inline-size: 9px;
-  block-size: 9px;
+  position: absolute;
+  inset-block-start: 50%;
+  box-sizing: border-box;
+  inline-size: ${SOCKET_DOT_SIZE}px;
+  block-size: ${SOCKET_DOT_SIZE}px;
+  margin-block-start: -${SOCKET_DOT_SIZE / 2}px;
   border-radius: 999px;
   border: 1.5px solid var(--studio-bg);
   background: var(--studio-muted);
-  flex-shrink: 0;
+  transition: transform var(--studio-motion-quick) ease-out, box-shadow var(--studio-motion-quick) ease-out;
+}
+.crucible-studio-node-socket-row[data-dir="in"] .crucible-studio-socket-dot {
+  inset-inline-start: -${NODE_BORDER + NODE_BODY_PADDING + SOCKET_DOT_SIZE / 2}px;
+}
+.crucible-studio-node-socket-row[data-dir="out"] .crucible-studio-socket-dot {
+  inset-inline-end: -${NODE_BORDER + NODE_BODY_PADDING + SOCKET_DOT_SIZE / 2}px;
+}
+.crucible-studio-socket-btn[data-linked-hover="true"] .crucible-studio-socket-dot,
+.crucible-studio-socket-btn[data-active="true"] .crucible-studio-socket-dot {
+  transform: scale(1.35);
+}
+.crucible-studio-socket-btn[data-snap="true"] .crucible-studio-socket-dot {
+  transform: scale(1.35);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--studio-accent) 55%, transparent);
+}
+.crucible-studio-socket-btn[data-compatible="false"] {
+  opacity: 0.4;
+}
+@media (prefers-reduced-motion: reduce) {
+  .crucible-studio-socket-dot { transition: none; }
 }
 .crucible-studio-socket-dot[data-socket-type="color"] { background: var(--studio-accent); }
 .crucible-studio-socket-dot[data-socket-type="shader"],
