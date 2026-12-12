@@ -5,12 +5,10 @@ import {
   AI_PROMPT_LIMIT,
   MAX_ZOOM,
   MIN_ZOOM,
-  NODE_CARD_WIDTH,
   NODE_CATALOG,
   NODE_DOMAINS,
   NODE_EDITOR_CSS,
-  SOCKET_OFFSET_TOP,
-  SOCKET_ROW_HEIGHT,
+  SOCKET_DOT_SIZE,
   ZOOM_STEP,
   ensureNodeEditorStyles,
 } from './studio-node-editor-catalog.js';
@@ -18,6 +16,7 @@ import {
   addNodeToGraph,
   applyAiGraphPreset,
   autoLayoutGraph,
+  canConnectSockets,
   clamp,
   compileCompositorGraphToLookPatch,
   compileGeometryGraphToOperations,
@@ -39,6 +38,7 @@ import {
   serializeNodeGraph,
   simplifyNodeGraph,
 } from './studio-node-editor-compile.js';
+import { SNAP_RADIUS, cardBox, linksTouching, nearestSocket, socketAnchor, wirePath } from './studio-node-wires.js';
 
 export {
   AI_NODE_PRESETS,
@@ -63,7 +63,9 @@ export {
   serializeNodeGraph,
   simplifyNodeGraph,
 };
-export { canConnectSockets } from './studio-node-editor-compile.js';
+export { canConnectSockets };
+
+const DRAG_START_DISTANCE = 4;
 
 // ============================================================================================================
 // Interactive Panel
@@ -86,6 +88,16 @@ export function createNodeEditorPanel({ documentReference, controller, announce 
   let selectedNodeId = null;
   let connectingFrom = null;
   let pointerPreview = null;
+  const wireRecords = new Map();
+  const socketButtons = new Map();
+  const pendingNodeIds = new Set();
+  let selectedLinkId = null;
+  let previewPath = null;
+  let frameHandle = 0;
+  let connectionCandidates = [];
+  let snapTarget = null;
+  let dragGesture = null;
+  let connectionStartedByPointer = false;
   let paletteOpen = false;
   let isApplying = false;
 
@@ -152,7 +164,11 @@ export function createNodeEditorPanel({ documentReference, controller, announce 
   const wireSvg = documentReference.createElementNS(svgNS, 'svg');
   wireSvg.setAttribute('class', 'crucible-studio-nodes-wires');
   const nodesLayer = createElement(documentReference, 'div', { className: 'crucible-studio-nodes-layer' });
-  const world = createElement(documentReference, 'div', { className: 'crucible-studio-nodes-world' }, wireSvg, nodesLayer);
+  // Above the cards, so the end of a wire stays visible where it meets a socket on a card edge.
+  const endsSvg = documentReference.createElementNS(svgNS, 'svg');
+  endsSvg.setAttribute('class', 'crucible-studio-nodes-wires');
+  const endsLayer = createElement(documentReference, 'div', { className: 'crucible-studio-nodes-ends' }, endsSvg);
+  const world = createElement(documentReference, 'div', { className: 'crucible-studio-nodes-world' }, wireSvg, nodesLayer, endsLayer);
   const viewport = createElement(documentReference, 'div', { className: 'crucible-studio-nodes-viewport', dataset: { panning: 'false' } }, world);
 
   // AI Node Builder & Explainer
@@ -239,58 +255,250 @@ export function createNodeEditorPanel({ documentReference, controller, announce 
     paletteList.replaceChildren(...items);
   }
 
-  function socketAnchor(node, socketId, direction) {
-    const def = NODE_CATALOG[activeDomain]?.[node.type];
-    const inputs = def?.inputs ?? [];
-    const outputs = def?.outputs ?? [];
-    const index = direction === 'out'
-      ? Math.max(0, outputs.findIndex(item => item.id === socketId))
-      : Math.max(0, inputs.findIndex(item => item.id === socketId));
-    const rowOffset = direction === 'out' ? index : inputs.length > 0 ? index : 0;
-    const y = node.y + SOCKET_OFFSET_TOP + (direction === 'out' ? outputs.length > 0 ? rowOffset : 0 : rowOffset) * SOCKET_ROW_HEIGHT;
-    const x = direction === 'out' ? node.x + NODE_CARD_WIDTH : node.x;
-    return { x, y };
+  function anchorOf(node, socketId, direction) {
+    return socketAnchor(NODE_CATALOG[activeDomain]?.[node.type], node, socketId, direction);
   }
 
-  function bezierPath(from, to) {
-    const span = Math.max(48, Math.abs(to.x - from.x) * 0.5);
-    return `M ${from.x + 2000} ${from.y + 2000} C ${from.x + span + 2000} ${from.y + 2000}, ${to.x - span + 2000} ${to.y + 2000}, ${to.x + 2000} ${to.y + 2000}`;
+  function createSvgPath(className) {
+    const path = documentReference.createElementNS(svgNS, 'path');
+    path.setAttribute('class', className);
+    return path;
   }
 
+  function socketKey(nodeId, direction, socketId) {
+    return `${nodeId}|${direction}|${socketId}`;
+  }
+
+  function setWireHover(record, hovering) {
+    record.group.dataset.hover = hovering ? 'true' : 'false';
+    for (const dot of record.endDots) dot.dataset.hover = hovering ? 'true' : 'false';
+    const { link } = record;
+    for (const key of [socketKey(link.fromNode, 'out', link.fromSocket), socketKey(link.toNode, 'in', link.toSocket)]) {
+      const button = socketButtons.get(key);
+      if (button) button.dataset.linkedHover = hovering ? 'true' : 'false';
+    }
+  }
+
+  function selectLink(linkId) {
+    selectedLinkId = linkId;
+    for (const [id, record] of wireRecords) {
+      record.group.dataset.selected = id === linkId ? 'true' : 'false';
+    }
+  }
+
+  function createWireRecord(link, graph) {
+    const fromNode = findNode(graph, link.fromNode);
+    const toNode = findNode(graph, link.toNode);
+    if (!fromNode || !toNode) return null;
+    const socketType = findSocket(activeDomain, fromNode.type, link.fromSocket, 'out')?.type ?? 'float';
+    const group = documentReference.createElementNS(svgNS, 'g');
+    group.setAttribute('class', 'crucible-studio-nodes-wire-group');
+    group.setAttribute('data-link-id', link.id);
+    group.setAttribute('data-socket-type', socketType);
+    group.dataset.selected = link.id === selectedLinkId ? 'true' : 'false';
+    const path = createSvgPath('crucible-studio-nodes-wire');
+    path.setAttribute('data-link-id', link.id);
+    path.setAttribute('data-socket-type', socketType);
+    const hit = createSvgPath('crucible-studio-nodes-wire-hit');
+    group.append(path, hit);
+    const inputType = findSocket(activeDomain, toNode.type, link.toSocket, 'in')?.type ?? socketType;
+    const endDots = [socketType, inputType].map(type => createElement(documentReference, 'span', {
+      className: 'crucible-studio-socket-dot crucible-studio-nodes-wire-end',
+      dataset: { socketType: type, hover: 'false' },
+    }));
+    const record = { link, group, path, hit, endDots };
+    hit.addEventListener('pointerenter', () => setWireHover(record, true));
+    hit.addEventListener('pointerleave', () => setWireHover(record, false));
+    hit.addEventListener('click', event => {
+      event.stopPropagation();
+      selectLink(link.id);
+      viewport.focus?.();
+    });
+    return record;
+  }
+
+  function positionWire(record, graph) {
+    const { link } = record;
+    const fromNode = findNode(graph, link.fromNode);
+    const toNode = findNode(graph, link.toNode);
+    if (!fromNode || !toNode) return;
+    const start = anchorOf(fromNode, link.fromSocket, 'out');
+    const end = anchorOf(toNode, link.toSocket, 'in');
+    const path = wirePath(start, end, {
+      fromBox: cardBox(NODE_CATALOG[activeDomain]?.[fromNode.type], fromNode),
+      toBox: cardBox(NODE_CATALOG[activeDomain]?.[toNode.type], toNode),
+      lane: laneOf(graph, link),
+    });
+    record.path.setAttribute('d', path);
+    record.hit.setAttribute('d', path);
+    placeEndDot(record.endDots[0], start);
+    placeEndDot(record.endDots[1], end);
+  }
+
+  /** Position among the links that join the same two cards, so parallel detours take their own lanes. */
+  function laneOf(graph, link) {
+    let lane = 0;
+    for (const other of graph.links) {
+      if (other.id === link.id) return lane;
+      if (other.fromNode === link.fromNode && other.toNode === link.toNode) lane += 1;
+    }
+    return lane;
+  }
+
+  function placeEndDot(dot, anchor) {
+    dot.style.left = `${anchor.x - SOCKET_DOT_SIZE / 2}px`;
+    dot.style.top = `${anchor.y - SOCKET_DOT_SIZE / 2}px`;
+  }
+
+  /** Rebuilds every wire. Used when the graph itself changes; a node move uses updateWires instead. */
   function renderWires() {
     const graph = graphs[activeDomain];
-    const paths = [];
+    wireRecords.clear();
     for (const link of graph.links) {
-      const fromNode = findNode(graph, link.fromNode);
-      const toNode = findNode(graph, link.toNode);
-      if (!fromNode || !toNode) continue;
-      const from = socketAnchor(fromNode, link.fromSocket, 'out');
-      const to = socketAnchor(toNode, link.toSocket, 'in');
-      const socketDefEntry = findSocket(activeDomain, fromNode.type, link.fromSocket, 'out');
-      const path = documentReference.createElementNS(svgNS, 'path');
-      path.setAttribute('class', 'crucible-studio-nodes-wire');
-      path.setAttribute('d', bezierPath(from, to));
-      path.setAttribute('data-link-id', link.id);
-      path.setAttribute('data-socket-type', socketDefEntry?.type ?? 'float');
-      path.addEventListener('click', event => {
-        event.stopPropagation();
-        graphs[activeDomain] = removeLink(graphs[activeDomain], link.id);
-        commitActiveGraph();
-        renderGraph();
-      });
-      paths.push(path);
+      const record = createWireRecord(link, graph);
+      if (!record) continue;
+      positionWire(record, graph);
+      wireRecords.set(link.id, record);
     }
-    if (connectingFrom && pointerPreview) {
-      const fromNode = findNode(graph, connectingFrom.nodeId);
-      if (fromNode) {
-        const from = socketAnchor(fromNode, connectingFrom.socketId, 'out');
-        const preview = documentReference.createElementNS(svgNS, 'path');
-        preview.setAttribute('class', 'crucible-studio-nodes-wire-preview');
-        preview.setAttribute('d', bezierPath(from, pointerPreview));
-        paths.push(preview);
+    if (selectedLinkId && !wireRecords.has(selectedLinkId)) selectedLinkId = null;
+    previewPath = createSvgPath('crucible-studio-nodes-wire-preview');
+    wireSvg.replaceChildren(...[...wireRecords.values()].map(record => record.group));
+    // The dragged wire lives in the top layer so it is never hidden by a card or told apart from the wires below.
+    endsSvg.replaceChildren(previewPath);
+    endsLayer.replaceChildren(endsSvg, ...[...wireRecords.values()].flatMap(record => record.endDots));
+    updatePreview();
+  }
+
+  /** Redraws only the wires that end on one of the nodes. */
+  function updateWires(nodeIds) {
+    const graph = graphs[activeDomain];
+    for (const linkId of linksTouching(graph, nodeIds)) {
+      const record = wireRecords.get(linkId);
+      if (record) positionWire(record, graph);
+    }
+  }
+
+  function flushFrame() {
+    frameHandle = 0;
+    if (root.isConnected === false) {
+      pendingNodeIds.clear();
+      return;
+    }
+    if (pendingNodeIds.size > 0) {
+      refreshCandidateAnchors(pendingNodeIds);
+      updateWires(pendingNodeIds);
+      pendingNodeIds.clear();
+    }
+    updatePreview();
+  }
+
+  function scheduleFrame() {
+    const request = documentReference.defaultView?.requestAnimationFrame;
+    if (typeof request !== 'function') {
+      flushFrame();
+      return;
+    }
+    if (frameHandle) return;
+    frameHandle = request.call(documentReference.defaultView, flushFrame);
+  }
+
+  function flushPendingWires() {
+    if (frameHandle) documentReference.defaultView?.cancelAnimationFrame?.(frameHandle);
+    flushFrame();
+  }
+
+  function inputCandidates() {
+    const graph = graphs[activeDomain];
+    if (!connectingFrom) return [];
+    const candidates = [];
+    for (const node of graph.nodes) {
+      for (const input of NODE_CATALOG[activeDomain]?.[node.type]?.inputs ?? []) {
+        const compatible = canConnectSockets(graph, connectingFrom.nodeId, connectingFrom.socketId, node.id, input.id);
+        candidates.push({ nodeId: node.id, socketId: input.id, compatible, ...anchorOf(node, input.id, 'in') });
       }
     }
-    wireSvg.replaceChildren(...paths);
+    return candidates;
+  }
+
+  function refreshCandidateAnchors(nodeIds) {
+    if (!connectingFrom) return;
+    for (const candidate of connectionCandidates) {
+      if (!nodeIds.has(candidate.nodeId)) continue;
+      const node = findNode(graphs[activeDomain], candidate.nodeId);
+      if (node) Object.assign(candidate, anchorOf(node, candidate.socketId, 'in'));
+    }
+  }
+
+  function setSnapTarget(next) {
+    const same = next?.nodeId === snapTarget?.nodeId && next?.socketId === snapTarget?.socketId;
+    if (same) return;
+    const previous = snapTarget && socketButtons.get(socketKey(snapTarget.nodeId, 'in', snapTarget.socketId));
+    if (previous) previous.dataset.snap = 'false';
+    snapTarget = next;
+    const current = next && socketButtons.get(socketKey(next.nodeId, 'in', next.socketId));
+    if (current) current.dataset.snap = 'true';
+  }
+
+  /** Follows the pointer with the dragged wire and snaps it to the nearest compatible input. */
+  function updatePreview() {
+    if (!previewPath) return;
+    const fromNode = connectingFrom ? findNode(graphs[activeDomain], connectingFrom.nodeId) : null;
+    if (!fromNode || !pointerPreview) {
+      previewPath.removeAttribute('d');
+      setSnapTarget(null);
+      return;
+    }
+    const rectangle = viewport.getBoundingClientRect();
+    const point = {
+      x: (pointerPreview.clientX - rectangle.left - (viewport.clientLeft ?? 0) - pan.x) / zoom,
+      y: (pointerPreview.clientY - rectangle.top - (viewport.clientTop ?? 0) - pan.y) / zoom,
+    };
+    const target = nearestSocket(connectionCandidates.filter(item => item.compatible), point, SNAP_RADIUS / zoom);
+    setSnapTarget(target);
+    const end = target ? { x: target.x, y: target.y } : point;
+    previewPath.setAttribute('d', wirePath(anchorOf(fromNode, connectingFrom.socketId, 'out'), end));
+    previewPath.dataset.snapped = target ? 'true' : 'false';
+    previewPath.setAttribute('data-socket-type', findSocket(activeDomain, fromNode.type, connectingFrom.socketId, 'out')?.type ?? 'float');
+  }
+
+  /** Marks the sockets that cannot take the wire in hand, without rebuilding any card. */
+  function refreshConnectionStates() {
+    connectionCandidates = inputCandidates();
+    for (const [key, button] of socketButtons) {
+      const [nodeId, direction, socketId] = key.split('|');
+      const active = direction === 'out' && connectingFrom?.nodeId === nodeId && connectingFrom?.socketId === socketId;
+      button.dataset.active = active ? 'true' : 'false';
+      const candidate = connectionCandidates.find(item => item.nodeId === nodeId && item.socketId === socketId);
+      button.dataset.compatible = direction === 'in' && connectingFrom && candidate && !candidate.compatible ? 'false' : 'true';
+      button.dataset.snap = 'false';
+    }
+    snapTarget = null;
+    updatePreview();
+  }
+
+  function beginConnection(nodeId, socketId) {
+    connectingFrom = { nodeId, socketId };
+    pointerPreview = null;
+    refreshConnectionStates();
+  }
+
+  function cancelConnection() {
+    if (!connectingFrom) return;
+    connectingFrom = null;
+    pointerPreview = null;
+    dragGesture = null;
+    refreshConnectionStates();
+  }
+
+  function completeConnection(target) {
+    const next = connectSockets(graphs[activeDomain], connectingFrom.nodeId, connectingFrom.socketId, target.nodeId, target.socketId);
+    const changed = next !== graphs[activeDomain];
+    if (changed) graphs[activeDomain] = next;
+    connectingFrom = null;
+    pointerPreview = null;
+    dragGesture = null;
+    if (changed) commitActiveGraph();
+    renderGraph();
   }
 
   function renderParamControl(node, field) {
@@ -355,29 +563,18 @@ export function createNodeEditorPanel({ documentReference, controller, announce 
 
   function handleSocketClick(node, socket, direction) {
     if (direction === 'out') {
-      if (connectingFrom?.nodeId === node.id && connectingFrom?.socketId === socket.id) {
-        connectingFrom = null;
-        pointerPreview = null;
+      if (connectionStartedByPointer) {
+        connectionStartedByPointer = false;
+      } else if (connectingFrom?.nodeId === node.id && connectingFrom?.socketId === socket.id) {
+        cancelConnection();
       } else {
-        connectingFrom = { nodeId: node.id, socketId: socket.id };
+        beginConnection(node.id, socket.id);
       }
-      renderGraph();
       return;
     }
 
     if (connectingFrom) {
-      const next = connectSockets(graphs[activeDomain], connectingFrom.nodeId, connectingFrom.socketId, node.id, socket.id);
-      if (next !== graphs[activeDomain]) {
-        graphs[activeDomain] = next;
-        connectingFrom = null;
-        pointerPreview = null;
-        commitActiveGraph();
-        renderGraph();
-        return;
-      }
-      connectingFrom = null;
-      pointerPreview = null;
-      renderGraph();
+      completeConnection({ nodeId: node.id, socketId: socket.id });
       return;
     }
 
@@ -392,6 +589,7 @@ export function createNodeEditorPanel({ documentReference, controller, announce 
   function renderGraph() {
     const graph = graphs[activeDomain];
     const catalog = NODE_CATALOG[activeDomain];
+    socketButtons.clear();
     const cards = graph.nodes.map(node => {
       const def = catalog[node.type];
       const deleteButton = def.locked
@@ -429,9 +627,11 @@ export function createNodeEditorPanel({ documentReference, controller, announce 
           node.y = Math.round(originY + dy);
           card.style.left = `${node.x}px`;
           card.style.top = `${node.y}px`;
-          renderWires();
+          pendingNodeIds.add(node.id);
+          scheduleFrame();
         };
         const onUp = () => {
+          flushPendingWires();
           documentReference.removeEventListener('pointermove', onMove);
           documentReference.removeEventListener('pointerup', onUp);
         };
@@ -455,6 +655,15 @@ export function createNodeEditorPanel({ documentReference, controller, announce 
           event.stopPropagation();
           handleSocketClick(node, outSocket, 'out');
         });
+        socketButton.addEventListener('pointerdown', event => {
+          event.stopPropagation();
+          dragGesture = { startX: event.clientX, startY: event.clientY, moved: false };
+          documentReference.addEventListener('pointerup', onGesturePointerUp);
+          if (connectingFrom?.nodeId === node.id && connectingFrom?.socketId === outSocket.id) return;
+          connectionStartedByPointer = true;
+          beginConnection(node.id, outSocket.id);
+        });
+        socketButtons.set(socketKey(node.id, 'out', outSocket.id), socketButton);
         socketRows.push(createElement(documentReference, 'div', { className: 'crucible-studio-node-socket-row', dataset: { dir: 'out' } }, socketButton));
       }
 
@@ -469,6 +678,7 @@ export function createNodeEditorPanel({ documentReference, controller, announce 
           event.stopPropagation();
           handleSocketClick(node, inSocket, 'in');
         });
+        socketButtons.set(socketKey(node.id, 'in', inSocket.id), socketButton);
         socketRows.push(createElement(documentReference, 'div', { className: 'crucible-studio-node-socket-row', dataset: { dir: 'in' } }, socketButton));
       }
 
@@ -498,6 +708,7 @@ export function createNodeEditorPanel({ documentReference, controller, announce 
 
     nodesLayer.replaceChildren(...cards);
     renderWires();
+    refreshConnectionStates();
     applyWorldTransform();
   }
 
@@ -696,10 +907,11 @@ export function createNodeEditorPanel({ documentReference, controller, announce 
     setPaletteOpen(false);
     if (event.target !== viewport && event.target !== world && event.target !== wireSvg) return;
     if (connectingFrom) {
-      connectingFrom = null;
-      pointerPreview = null;
-      renderWires();
+      if (snapTarget) completeConnection(snapTarget);
+      else cancelConnection();
+      return;
     }
+    if (selectedLinkId) selectLink(null);
     viewport.dataset.panning = 'true';
     const startX = event.clientX;
     const startY = event.clientY;
@@ -717,6 +929,46 @@ export function createNodeEditorPanel({ documentReference, controller, announce 
     };
     documentReference.addEventListener('pointermove', onMove);
     documentReference.addEventListener('pointerup', onUp);
+  });
+
+  viewport.addEventListener('pointermove', event => {
+    if (!connectingFrom) return;
+    pointerPreview = { clientX: event.clientX, clientY: event.clientY };
+    if (dragGesture && Math.hypot(event.clientX - dragGesture.startX, event.clientY - dragGesture.startY) > DRAG_START_DISTANCE) {
+      dragGesture.moved = true;
+    }
+    scheduleFrame();
+  });
+
+  // A press on an output that travels and lets go over a compatible input connects them; a plain click
+  // leaves the wire in hand for a second click.
+  // The listener lives on the document only while a press on an output is down, so a disposed Studio keeps none.
+  function onGesturePointerUp() {
+    documentReference.removeEventListener('pointerup', onGesturePointerUp);
+    const gesture = dragGesture;
+    dragGesture = null;
+    if (!gesture?.moved || !connectingFrom) return;
+    connectionStartedByPointer = false;
+    flushPendingWires();
+    if (snapTarget) completeConnection(snapTarget);
+    else cancelConnection();
+  }
+
+  viewport.tabIndex = -1;
+  viewport.addEventListener('keydown', event => {
+    if (event.key === 'Escape') {
+      cancelConnection();
+      return;
+    }
+    if ((event.key === 'Delete' || event.key === 'Backspace') && selectedLinkId) {
+      if (event.target !== viewport) return;
+      event.preventDefault();
+      event.stopPropagation();
+      graphs[activeDomain] = removeLink(graphs[activeDomain], selectedLinkId);
+      selectedLinkId = null;
+      commitActiveGraph();
+      renderGraph();
+    }
   });
 
   function sync() {
