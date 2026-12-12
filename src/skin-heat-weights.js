@@ -30,6 +30,9 @@ const MIN_FALLBACK_SOFTNESS = 1e-9;
 const TIE_TOLERANCE = 1e-6;
 const OPTION_NAMES = ['heat', 'maxInfluences', 'minWeight', 'tolerance', 'maxIterations', 'maxWork', 'maxTriangleVisits'];
 
+// The solver squares distances and multiplies three of them, so coordinates past this overflow to Infinity and give NaN weights.
+const MAX_COORDINATE = 1e30;
+
 function fail(message) {
   return new RangeError(`computeHeatSkinWeights: ${message}`);
 }
@@ -45,6 +48,7 @@ function checkMesh(mesh) {
   if (triangleCount > MAX_TRIANGLES) throw fail(`${triangleCount} triangles is over the limit of ${MAX_TRIANGLES}. Pass a mesh with fewer triangles.`);
   for (let index = 0; index < positions.length; index++) {
     if (!Number.isFinite(positions[index])) throw fail(`mesh.positions[${index}] is ${positions[index]}; every position must be a finite number.`);
+    if (Math.abs(positions[index]) > MAX_COORDINATE) throw fail(`mesh.positions[${index}] is ${positions[index]}, past the limit of ${MAX_COORDINATE} where squared distances overflow; pass a mesh and rig in smaller units.`);
   }
   for (let index = 0; index < indices.length; index++) {
     const vertex = indices[index];
@@ -60,6 +64,7 @@ function checkBones(bones) {
     for (const end of ['head', 'tail']) {
       const point = bone?.[end];
       if (!point || point.length !== 3 || !Array.from(point).every(Number.isFinite)) throw fail(`bones[${index}].${end} must be three finite numbers [x, y, z].`);
+      if (Array.from(point).some(coordinate => Math.abs(coordinate) > MAX_COORDINATE)) throw fail(`bones[${index}].${end} has a coordinate past the limit of ${MAX_COORDINATE} where squared distances overflow; pass a mesh and rig in smaller units.`);
     }
     return { head: Array.from(bone.head), tail: Array.from(bone.tail) };
   });

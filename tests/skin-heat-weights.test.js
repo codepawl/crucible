@@ -224,6 +224,25 @@ test('a mesh and rig scaled down by 1e-7 still hide an enclosed island from the 
   assert.deepEqual(result.report.fallbackVertices, [8, 9, 10, 11, 12, 13, 14, 15]);
 });
 
+test('coordinates past 1e30 are refused instead of overflowing to NaN or a hidden hit test', () => {
+  const bones = [{ head: [0, 0, 0], tail: [0, 0, 0] }];
+  const hugeTriangle = { positions: UNIT_TRIANGLE.positions.map(value => value * 1e100), indices: UNIT_TRIANGLE.indices };
+  assert.throws(() => computeHeatSkinWeights(hugeTriangle, bones), /mesh\.positions\[3\] is 1e\+100.*smaller units/);
+  const farVertex = { positions: [...UNIT_TRIANGLE.positions, 1e200, 0, 0], indices: UNIT_TRIANGLE.indices };
+  assert.throws(() => computeHeatSkinWeights(farVertex, bones), /mesh\.positions\[9\] is 1e\+200/);
+  const farBone = [{ head: [0, 0, 0], tail: [2 ** 60 * 1e20, 0, 0] }];
+  assert.throws(() => computeHeatSkinWeights(UNIT_TRIANGLE, farBone), /bones\[0\]\.tail has a coordinate past the limit/);
+});
+
+test('a mesh and rig scaled up by 1e25 still hide an enclosed island from the bones', () => {
+  const scale = 1e25;
+  const mesh = mergeMeshes(buildBox(1), buildBox(0.2));
+  const scaledMesh = { positions: mesh.positions.map(value => value * scale), indices: mesh.indices };
+  const bones = [{ head: [3 * scale, 0, 0], tail: [4 * scale, 0, 0] }];
+  const result = computeHeatSkinWeights(scaledMesh, bones);
+  assert.deepEqual(result.report.fallbackVertices, [8, 9, 10, 11, 12, 13, 14, 15]);
+});
+
 test('vertices in no triangle cost no visibility queries and keep the distance weights', () => {
   const orphans = { positions: [...UNIT_TRIANGLE.positions, 5, 5, 5, -4, 2, 1], indices: UNIT_TRIANGLE.indices };
   const bones = [{ head: [0, 0, 2], tail: [1, 0, 2] }];
