@@ -137,7 +137,7 @@ function splitRegion(edit, faces, { skipOpenBorder = false } = {}) {
     } while (loop !== first);
   }
   const active = skipOpenBorder ? boundary.filter(edge => !edge.skipped) : boundary;
-  if (active.length === 0) throw new RangeError('inset with boundary false has no edge to move in: every border edge of these faces is an open edge of the mesh. Select faces with an inner border or pass boundary true.');
+  if (skipOpenBorder && active.length === 0) throw new RangeError('inset with boundary false has no edge to move in: every border edge of these faces is an open edge of the mesh. Select faces with an inner border or pass boundary true.');
   const duplicateOf = new Map();
   for (const { from, to } of active) {
     for (const vertex of [from, to]) {
@@ -327,13 +327,29 @@ function insetEach(groups, edit, options) {
 
 /** Inset every selected face on its own, as Blender's inset with "individual". */
 export function insetIndividual(edit, mask, options) {
-  return insetEach(maskedFaces(edit, mask).map(face => [face]), edit, options);
+  const faces = maskedFaces(edit, mask);
+  if (options.outset === true) requireSeparateFaces(edit, faces);
+  return insetEach(faces.map(face => [face]), edit, options);
+}
+
+// Two faces that each push their border out would push into each other and leave slivers, so outset keeps them apart.
+function requireSeparateFaces(edit, faces) {
+  const selected = new Set(faces);
+  for (const face of faces) {
+    const touching = edit.faceNeighbors(face).find(neighbor => selected.has(neighbor));
+    if (touching !== undefined) {
+      throw new RangeError(`individual inset with outset cannot grow faces ${face} and ${touching}: they share an edge and would push into each other. Select faces that do not touch, or use inset_region to outset them as one region.`);
+    }
+  }
 }
 
 const subtractPoints = (first, second) => [first[0] - second[0], first[1] - second[1], first[2] - second[2]];
 
 // The inner faces must keep at least this share of their area, or the inset has reached the limit of the region.
 const INSET_MINIMUM_AREA_RATIO = 1e-5;
+
+// An outset pushes the border into the neighbouring faces; none of them may flip or keep less than this share of its area.
+const OUTSET_NEIGHBOUR_MINIMUM_AREA_RATIO = 0.05;
 
 // Bisect for the largest thickness below `failing` whose inner faces survive, to 3 significant digits and just inside.
 function largestInsetThickness(capsSurvive, failing) {
@@ -357,8 +373,23 @@ function largestInsetThickness(capsSurvive, failing) {
   return Number((low * 0.999).toPrecision(3));
 }
 
+// Faces outside the region that touch a corner an outset moves, with their normal vectors before the move.
+function outsetNeighbours(edit, duplicateOf, ownFaces) {
+  const found = new Map();
+  for (const vertex of duplicateOf.keys()) {
+    for (const edge of edit.vertexEdges(vertex)) {
+      for (const loop of edit.edgeLoops(edge)) {
+        const face = edit.loops.arrays.face[loop];
+        if (!ownFaces.has(face) && !found.has(face)) found.set(face, faceNormalVector(edit, face));
+      }
+    }
+  }
+  return [...found].map(([face, normal]) => ({ face, normal }));
+}
+
 function insetFaces(edit, faces, options) {
   const { thickness: requestedThickness, depth = 0 } = options;
+  if (!(requestedThickness > 0)) throw new RangeError(`inset thickness is ${JSON.stringify(requestedThickness)}; the thickness must be above 0.`);
   const { boundary: insetBorders, relative, outset, edgeRail, even } = readInsetFlags(options);
   const normal = regionNormal(edit, faces);
   const railCandidates = edgeRail ? innerEdgeDirections(edit, faces) : null;
@@ -416,8 +447,15 @@ function insetFaces(edit, faces, options) {
     }
   };
   const capNormals = capFaces.map(face => faceNormalVector(edit, face));
+  const neighbours = outset ? outsetNeighbours(edit, duplicateOf, new Set([...capFaces, ...sideFaces])) : [];
+  const neighboursSurvive = () => neighbours.every(({ face, normal }) => {
+    const moved = faceNormalVector(edit, face);
+    const kept = moved[0] * normal[0] + moved[1] * normal[1] + moved[2] * normal[2];
+    return kept > OUTSET_NEIGHBOUR_MINIMUM_AREA_RATIO * (normal[0] ** 2 + normal[1] ** 2 + normal[2] ** 2);
+  });
   const capsSurvive = amount => {
     placeDuplicates(amount);
+    if (!neighboursSurvive()) return false;
     // Past the limit a rim face turns its back to the region (the corners crossed over each other) or a cap shrinks to nothing.
     // Each rim face is compared with the selected face it borders, so a region that wraps around a solid still passes.
     const rimsFaceOutward = sideFaces.every((face, index) => {

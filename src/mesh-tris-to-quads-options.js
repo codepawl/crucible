@@ -22,10 +22,12 @@ export function readJoinOptions(options) {
   return flags;
 }
 
-/** True when a compare switch says the two triangles must stay apart: a seam or sharp shared edge, or two material slots. */
-export function joinBlocked(mesh, edge, faceA, faceB, flags) {
-  if (flags.compareSeam && mesh.attributes.edge.seam?.data[edge]) return true;
-  if (flags.compareSharp && mesh.attributes.edge.sharp?.data[edge]) return true;
+/** Names of the compare switches that keep the two triangles apart: a seam or sharp shared edge, or two material slots. */
+export function joinBlockers(mesh, edge, faceA, faceB, flags) {
+  const names = [];
+  if (flags.compareSeam && mesh.attributes.edge.seam?.data[edge]) names.push('compareSeam');
+  if (flags.compareSharp && mesh.attributes.edge.sharp?.data[edge]) names.push('compareSharp');
   const slots = flags.compareMaterial ? mesh.attributes.face[MATERIAL_SLOT_ATTRIBUTE]?.data : undefined;
-  return Boolean(slots) && slots[faceA] !== slots[faceB];
+  if (slots && slots[faceA] !== slots[faceB]) names.push('compareMaterial');
+  return names;
 }

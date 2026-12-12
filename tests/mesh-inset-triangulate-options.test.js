@@ -2,6 +2,7 @@ import './support/load-agent-scene-modules.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
+import { cubeMesh, prismMesh } from './support/inset-shapes.mjs';
 import { createMeshData } from '../src/mesh-data.js';
 import { editMesh, meshData } from '../src/mesh-edit.js';
 import { insetRegion, insetIndividual } from '../src/mesh-ops.js';
@@ -252,4 +253,96 @@ test('tris to quads compareMaterial keeps triangles of two material slots apart'
   const same = polygonMesh(...PAIR, { attributes: { face: { material_slot: { data: Uint8Array.from([1, 1]), size: 1 } } } });
   assert.equal(trisToQuads(same, allFaces(same), { compareMaterial: true }).joinedPairs, 1);
   assert.throws(() => trisToQuads(mesh, allFaces(mesh), { compareMaterial: 'yes' }), /compareMaterial is "yes"; pass true or false/);
+});
+
+const FLOOR_RATIO = 0.04;
+
+// Signed area of every live face of a mesh lying in z = 0 and wound toward +z: negative means the face flipped.
+function signedAreas(edit) {
+  const areas = [];
+  for (let face = 0; face < edit.faces.count; face++) {
+    if (!edit.faces.isLive(face)) continue;
+    const points = edit.faceVertices(face).map(vertex => edit.vertexPosition(vertex));
+    let twice = 0;
+    points.forEach((point, index) => {
+      const next = points[(index + 1) % points.length];
+      twice += point[0] * next[1] - next[0] * point[1];
+    });
+    areas.push(twice / 2);
+  }
+  return areas;
+}
+
+// The floor: no face of the grid may keep less than 4 percent of a whole cell, and none may flip.
+function assertNoFlippedOrCollapsedFace(edit, label) {
+  const smallest = Math.min(...signedAreas(edit));
+  assert.ok(smallest > 0, `${label}: a face flipped or collapsed, smallest signed area ${smallest}`);
+  assert.ok(smallest >= FLOOR_RATIO * CELL * CELL, `${label}: smallest face area ${smallest} is below the floor`);
+}
+
+test('outset is limited so the neighbouring faces keep their direction and a small area, and reports clamped', () => {
+  for (const thickness of [6, 3.9]) {
+    const mesh = gridMesh(3);
+    const edit = editMesh(mesh);
+    const result = insetRegion(edit, onlyFace(mesh, 4), { thickness, outset: true });
+    assert.equal(result.clamped, true, `outset ${thickness} clamped`);
+    assert.ok(result.thickness < CELL && result.thickness > 0, `outset ${thickness} used ${result.thickness}`);
+    assertNoFlippedOrCollapsedFace(edit, `outset ${thickness}`);
+  }
+  const mesh = gridMesh(3);
+  const gentle = insetRegion(editMesh(mesh), onlyFace(mesh, 4), { thickness: 1, outset: true });
+  assert.equal(gentle.clamped, false, 'an outset that fits is not clamped');
+  assert.equal(gentle.thickness, 1);
+});
+
+test('outset with individual faces that share an edge is refused, and faces that do not touch still work', () => {
+  const mesh = gridMesh(3);
+  const edit = editMesh(mesh);
+  const mask = new Uint8Array(mesh.faceCount);
+  mask[4] = 1;
+  mask[5] = 1;
+  assert.throws(() => insetIndividual(edit, mask, { thickness: 0.5, outset: true }), /faces 4 and 5: they share an edge/);
+  const apart = new Uint8Array(mesh.faceCount);
+  apart[0] = 1;
+  apart[8] = 1;
+  const result = insetIndividual(editMesh(mesh), apart, { thickness: 0.5, outset: true });
+  assert.equal(result.clamped, false);
+});
+
+test('inset thickness of 0 or below says the thickness must be above 0', () => {
+  for (const thickness of [0, -1]) {
+    const mesh = gridMesh(3);
+    assert.throws(() => insetRegion(editMesh(mesh), onlyFace(mesh, 4), { thickness }), /thickness must be above 0/, String(thickness));
+    assert.throws(() => insetIndividual(editMesh(mesh), onlyFace(mesh, 4), { thickness }), /thickness must be above 0/, String(thickness));
+  }
+});
+
+test('default inset on a closed mesh matches the output recorded from origin/main', () => {
+  const cube = cubeMesh(createMeshData);
+  const grid = cubeMesh(createMeshData, 2);
+  const prism = prismMesh(createMeshData);
+  const run = (operation, mesh, faces) => {
+    const edit = editMesh(mesh);
+    const mask = new Uint8Array(mesh.faceCount);
+    for (const face of faces ?? mask.keys()) mask[face] = 1;
+    operation(edit, mask, { thickness: 0.5 });
+    return digest(meshData(edit));
+  };
+  const recipe = applyMeshEdits(cube, [{ op: 'inset_region', select: { all: true }, thickness: 0.5 }]).mesh;
+  assert.equal(recipe.faceCount, 6, 'every face selected on a closed mesh has no border and still succeeds');
+  assert.equal(digest(recipe), 'fcb16515d59eeec5');
+  assert.equal(run(insetIndividual, cube), 'a028c0fdfc1fd970');
+  assert.equal(run(insetRegion, cube, [0]), '3c51a6836f6acb8f');
+  assert.equal(run(insetIndividual, cube, [0]), '3c51a6836f6acb8f');
+  assert.equal(run(insetRegion, grid), '3764ba3a92728344');
+  assert.equal(run(insetIndividual, grid), 'd6067e68f34662aa');
+  assert.equal(run(insetRegion, prism, [0]), 'c498ca106334f9ce');
+  assert.equal(run(insetIndividual, prism, [0]), 'c498ca106334f9ce');
+});
+
+test('tris to quads names the option that blocked every pair', () => {
+  const mesh = polygonMesh(...PAIR);
+  assert.throws(() => trisToQuads(mesh, allFaces(mesh), { shapeAngle: 100 }), /Blocked by shapeAngle 100/);
+  const marked = applyMeshEdits(mesh, [{ op: 'mark_edge', edges: { all: true }, seam: true }]).mesh;
+  assert.throws(() => trisToQuads(marked, allFaces(marked), { compareSeam: true }), /Blocked by compareSeam/);
 });

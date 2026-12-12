@@ -5,7 +5,7 @@ import { facePolygons, buildPolygonMesh, edgeFaces } from './mesh-polygons.js';
 import { bisectPlane } from './mesh-bisect.js';
 import { dissolveEdges } from './mesh-dissolve.js';
 import { UnionFind } from './mesh-topology.js';
-import { readJoinOptions, joinBlocked } from './mesh-tris-to-quads-options.js';
+import { readJoinOptions, joinBlockers } from './mesh-tris-to-quads-options.js';
 
 // Reshaping edits after Blender's poke, dual mesh, tris to quads, symmetrize, scale elements and extrude edges.
 // Every edit is deterministic: elements are visited in index order and ties break toward the lower index.
@@ -167,15 +167,21 @@ export function trisToQuads(mesh, faceMask, options = {}) {
   const { normals } = faceNormals(mesh);
   const table = edgeFaces(mesh);
   const candidates = [];
+  const blockedBy = new Set();
   for (let edge = 0; edge < mesh.edgeCount; edge++) {
     const faces = table.faces[edge];
     if (faces.length !== 2) continue;
     const [faceA, faceB] = faces;
     if (!faceMask[faceA] || !faceMask[faceB]) continue;
     if (mesh.faceOffsets[faceA + 1] - mesh.faceOffsets[faceA] !== 3 || mesh.faceOffsets[faceB + 1] - mesh.faceOffsets[faceB] !== 3) continue;
-    if (joinBlocked(mesh, edge, faceA, faceB, flags)) continue;
+    const blockers = joinBlockers(mesh, edge, faceA, faceB, flags);
+    if (blockers.length > 0) {
+      blockers.forEach(name => blockedBy.add(name));
+      continue;
+    }
     const candidate = quadCandidate(mesh, edge, faceA, faceB, normals, angle, flags.shapeAngle);
     if (candidate) candidates.push(candidate);
+    else if (quadCandidate(mesh, edge, faceA, faceB, normals, angle, 180)) blockedBy.add('shapeAngle ' + flags.shapeAngle);
   }
   candidates.sort((first, second) => first.cost - second.cost || first.edge - second.edge);
   const taken = new Uint8Array(mesh.faceCount);
@@ -188,7 +194,10 @@ export function trisToQuads(mesh, faceMask, options = {}) {
     edgeMask[edge] = 1;
     joined++;
   }
-  if (joined === 0) throw new RangeError(`No two adjacent selected triangles join into a convex quad within ${angle} degrees. Select triangles (triangulate first), or raise angle.`);
+  if (joined === 0) {
+    const blocked = blockedBy.size > 0 ? ` Blocked by ${[...blockedBy].join(' and ')}: relax ${blockedBy.size > 1 ? 'them' : 'it'}.` : '';
+    throw new RangeError(`No two adjacent selected triangles join into a convex quad within ${angle} degrees. Select triangles (triangulate first), or raise angle.${blocked}`);
+  }
   return { mesh: dissolveEdges(mesh, edgeMask, { name }).mesh, joinedPairs: joined };
 }
 
