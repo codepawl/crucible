@@ -198,7 +198,8 @@ function nearestInGrid(origins, queries, query, grid) {
   let bestDistance = Infinity;
   for (let ring = 0; ring < cellsPerAxis; ring++) {
     // Anything in a ring farther out is at least (ring - 1) cells away from the query, which sits inside its home cell.
-    if (best >= 0 && bestDistance <= ((ring - 1) * cellSize) ** 2) break;
+    // Strictly closer, so a lower-numbered particle at exactly that distance still gets its turn.
+    if (best >= 0 && bestDistance < ((ring - 1) * cellSize) ** 2) break;
     for (let dz = -ring; dz <= ring; dz++) {
       for (let dy = -ring; dy <= ring; dy++) {
         const onShell = Math.abs(dz) === ring || Math.abs(dy) === ring;
