@@ -87,6 +87,10 @@ export function loadUvEdits() {
 export function loadMeshMapChannels() {
   return import('./mesh-map-bake-channels.js');
 }
+/** Loads bakeSculptToLowMesh (a sculpt decimated, unwrapped and baked to a low mesh with normal, AO and curvature maps) on first use. */
+export function loadSculptBake() {
+  return import('./mesh-sculpt-bake.js');
+}
 /** Loads extrudeBone, duplicateBones, subdivideBone, fillBones, symmetrizeBones and renameBoneSides (edits of a recipe armature) on first use. */
 export function loadArmatureEdits() {
   return import('./armature-edit.js');

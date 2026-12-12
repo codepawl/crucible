@@ -299,3 +299,28 @@ The sets survive `subdivide` (each child keeps its parent's set), `sculpt` and t
 Limits: at most 1,000,000 faces, 64 steps, 16 feather rounds and 64 characters in a name. An unknown id is listed with the ids that exist.
 
 These functions are library code only. No mesh edit or agent tool takes them.
+
+## Bake a sculpt to a low mesh in one call
+
+A sculpt becomes a light mesh plus its normal, ambient occlusion and curvature maps in one function call. The low mesh is your own, or the sculpt reduced to the number of triangles you ask for and unwrapped.
+
+```js
+import { sphere } from 'crucible';
+import { sculptGeometry } from 'crucible/addons/sculpt';
+import { loadSculptBake } from 'crucible/addons/mesh';
+
+const high = sculptGeometry(sphere(96, 64), strokes);
+const { bakeSculptToLowMesh } = await loadSculptBake();
+const { mesh, maps, report } = bakeSculptToLowMesh(high, { targetFaces: 1500, resolution: 1024 });
+// mesh is { positions, normals, indices, uvs }; maps.normal, maps.ao and maps.curvature are { width, height, data } RGBA bytes
+// report is { faces: { high, low }, resolution, coveredTexels, missShare, maxDistance }
+```
+
+- The high mesh is geometry with Float32 `positions` and Uint32 triangle `indices`, 4 to 200,000 triangles.
+- The low mesh is `options.low` (the same shape; add `uvs`, or leave them out and they are unwrapped), or the high mesh decimated to `options.targetFaces` triangles (4 to 20,000, default a quarter of the high mesh) and unwrapped. Pass one of the two. The decimator can stop a little over or under the target, so read `report.faces.low`.
+- `resolution` is 8 to 2048 (default 512). `cage`, `rayDistance` and `bleed` work as in `bakeHighToLowNormalMap`; `rays` (1 to 64) and `seed` set the occlusion rays.
+- The normal map is tangent space and comes from the high mesh. The ambient occlusion and curvature maps come from the low mesh itself, so they describe the shape you export, not the sculpt's fine detail.
+- `missShare` is the share of covered texels whose ray met no high surface. `maxDistance` is the largest distance in metres between the low surface and the high surface along the low face normal, taken at the texel samples, so it can miss a spike between samples.
+- The same input gives the same bytes, and the high and low inputs are not changed. A value out of range throws an error that says what to pass.
+
+No mesh edit, recipe node or agent tool reaches this function yet, and `scene_capabilities` does not list it.
