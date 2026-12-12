@@ -1,6 +1,7 @@
 import { invalidField } from './field-error.js';
 import { bleedIslandEdges } from './mesh-map-bleed.js';
 import { linearToSrgbByte } from './material-texture-kit.js';
+import { checkedTexture, interpolatedUv, sampleTexture } from './mesh-map-bake-texture.js';
 import {
   checkRayWork, createSurfaceIndex, integerInRange, MESH_MAP_LIMITS, meshExtent, numberInRange, prepareSurface,
   triangleCorners, triangleNormals,
@@ -17,11 +18,13 @@ import {
 //   position      the hit point in object space, mapped from `positionBounds` to 0..1 on each axis
 //   id            one flat colour per high part (or per material slot with idBy "material")
 //   albedo, roughness, metallic, emission   the material of the hit triangle
+//   texture       the colour picture of the high mesh (`texture` and its own `uvs`) read bilinearly at the hit point, with
+//                 its alpha; a part with no texture gives its albedo, and a miss gives black
 //
 // A texel the ray misses takes the low surface instead: its own face normal, height 0, its own position, and the ID,
 // albedo, roughness, metallic and emission of nothing (black). Output is deterministic and bounded.
 
-export const CHANNEL_MAP_NAMES = Object.freeze(['objectNormal', 'height', 'position', 'id', 'albedo', 'roughness', 'metallic', 'emission']);
+export const CHANNEL_MAP_NAMES = Object.freeze(['objectNormal', 'height', 'position', 'id', 'albedo', 'roughness', 'metallic', 'emission', 'texture']);
 export const CHANNEL_MAP_LIMITS = Object.freeze({ highParts: 64, materialSlots: 256 });
 export const DEFAULT_MATERIAL = Object.freeze({ color: Object.freeze([0.8, 0.8, 0.8]), roughness: 0.5, metallic: 0, emissionColor: Object.freeze([0, 0, 0]) });
 
@@ -117,7 +120,8 @@ function preparedPart(part, partNumber) {
   const stride = colorStride(part.colors, vertexCount, `${label}.colors`);
   const { materials, slotOfTriangle } = checkedMaterials(part, Math.floor(corners.length / 3), label);
   const triangleOf = originalTriangles(corners, surface.indices);
-  return { part, surface, index, stride, materials, slotOfTriangle, triangleOf, normals: triangleNormals(part.positions, surface.indices) };
+  const texture = checkedTexture(part, label, vertexCount);
+  return { part, surface, index, stride, texture, materials, slotOfTriangle, triangleOf, normals: triangleNormals(part.positions, surface.indices) };
 }
 
 function checkedHighParts(highMeshes) {
@@ -255,9 +259,14 @@ function hitBytes(name, context) {
     const { min, max } = settings.positionBounds;
     return point.map((value, axis) => byteOf((value - min[axis]) / (max[axis] - min[axis])));
   }
+  if (name === 'texture' && entry.texture) {
+    const weights = barycentricAt(point, entry.part.positions, entry.surface.indices, hit.triangle);
+    const [u, v] = interpolatedUv(entry.texture.uvs, entry.surface.indices, hit.triangle, weights);
+    return sampleTexture(entry.texture, u, v);
+  }
   const detail = hitColor(entry, hit, point);
   if (name === 'id') return idColor(settings.idBy === 'part' ? hit.partNumber : slotStarts[hit.partNumber] + detail.slot);
-  if (name === 'albedo') return detail.color.map(linearToSrgbByte);
+  if (name === 'albedo' || name === 'texture') return detail.color.map(linearToSrgbByte);
   if (name === 'emission') return detail.material.emissionColor.map(linearToSrgbByte);
   return Array(3).fill(byteOf(detail.material[name]));
 }
@@ -304,7 +313,7 @@ function castAndWrite({ surface, lowNormals, prepared, names, settings, outputs 
     for (const name of names) {
       const context = { entry: hit && prepared[hit.partNumber], hit, point: hitPoint, normal, settings, slotStarts };
       const bytes = hit ? hitBytes(name, context) : missBytes(name, { ...context, point });
-      outputs[name].set([...bytes, 255], texel * 4);
+      outputs[name].set(bytes.length === 4 ? bytes : [...bytes, 255], texel * 4);
     }
   }
 }
@@ -312,7 +321,7 @@ function castAndWrite({ surface, lowNormals, prepared, names, settings, outputs 
 /**
  * Bakes several maps of `highMeshes` (one mesh or a list of up to 64) onto `lowGeometry` in one pass, as `{ [name]: { width,
  * height, data } }` RGBA maps, row 0 at v = 0. `maps` is a name or a list of: objectNormal, height, position, id, albedo,
- * roughness, metallic, emission. A high mesh is `{ positions, indices?, colors?, material? }`: `colors` is an optional
+ * roughness, metallic, emission, texture. A high mesh is `{ positions, indices?, uvs?, texture?, colors?, material? }`; `texture` is `{ width, height, data }` (rgba bytes, row 0 at v = 0) read at the hit point through the mesh's own `uvs`: `colors` is an optional
  * Float32Array of linear rgb or rgba per vertex that multiplies the albedo; `material` is `{ color: [r, g, b], roughness,
  * metallic, emissionColor: [r, g, b] }` in linear 0 to 1 (defaults grey 0.8, roughness 0.5, metallic 0, no emission); a
  * mesh with several materials passes `materials` (a list) and `triangleMaterials` (a slot number for each triangle)
@@ -325,6 +334,9 @@ export function bakeHighMeshMaps(lowGeometry, highMeshes, maps, options = {}) {
   const names = checkedMapNames(maps);
   const settings = checkedSettings(lowGeometry, options);
   const parts = checkedHighParts(highMeshes);
+  if (names.includes('texture') && !parts.some(part => part.texture !== undefined)) {
+    throw invalidField('highMeshes', 'no mesh with a texture', 'at least one high mesh { positions, uvs, texture: { width, height, data } } when maps includes "texture"');
+  }
   const surface = prepareSurface(lowGeometry, names[0], { resolution: settings.resolution });
   checkRayWork(surface.triangleOf.reduce((count, triangle) => count + (triangle >= 0 ? 1 : 0), 0), parts.length);
   const prepared = [];
