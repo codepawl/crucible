@@ -103,6 +103,10 @@ export function loadInstanceAttributes() {
 export function loadStrandDynamics() {
   return import('./hair-dynamics.js');
 }
+/** Loads resampleStrands, straightenStrands, rollStrands, braidStrands and shrinkwrapStrands (whole-strand hair groom ops) on first use. */
+export function loadHairGroomOps() {
+  return import('./hair-groom-ops.js');
+}
 /** Loads growChildStrands, followGuideStrands, bakeStrandGroom and readBakedFrame (child strands that follow simulated guides, baked to frames) on first use. */
 export function loadStrandChildren() {
   return import('./strand-children.js');

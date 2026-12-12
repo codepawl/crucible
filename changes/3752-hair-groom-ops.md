@@ -1,1 +1,1 @@
-- Hair `groom` takes `trim`, `resample`, `straighten` and `roll` strokes that reshape every strand along its length (#3752)
+- `loadHairGroomOps()` gives `resampleStrands`, `straightenStrands`, `rollStrands`, `braidStrands` and `shrinkwrapStrands` to reshape hair strands to a point count, a straight line, a roll or a plait and to keep them off a mesh (#3752)

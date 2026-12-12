@@ -1,1 +1,1 @@
-- scene:agent-scene+lazy: the four hair shape strokes live in their own module (`src/hair-groom-shape.js`) that loads with the hair code, so the core `scene:agent-scene` row stays level
+`entry:mesh` grows by the 28 byte `loadHairGroomOps` loader; the ops themselves (about 4.4 KB gzip) load on demand and join only `entry:mesh+lazy`. `scene:agent-scene` is unchanged.
