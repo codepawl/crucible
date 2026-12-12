@@ -341,8 +341,9 @@ These four (and `bevel`, below) work as edits and as stack nodes:
 - `array` with `shape: "curve"` puts `count` copies (2 to 256) at equal arc lengths along `curve`, a list of 2 to 64 points. The copy's local origin lands on the point and its +x follows the direction of the segment it sits on, turned by the shortest rotation, so on a vertical path the copy rolls about its length. A closed polyline (first point equals last) puts the last copy on the first. `offset` and `relativeOffset` are refused with this shape.
 - `array` with `fitLength` (a length above 0, the default line shape only) replaces `count`: copies sit at 0, 1, 2 steps and so on while the distance stays within `fitLength`, so a 1 m step and `fitLength: 2.5` give 3 copies. It is an error to pass `count` as well, a step of 0, or a length that needs more than 256 copies. The vertex budget counts the fitted copies before any are built.
 - `array` with `randomize` ({ `seed` whole number 0 to 4294967295, `translation` [x, y, z] up to that distance either way, `rotation` [x, y, z] degrees either way, `scale` 0 to 0.99, each copy grows or shrinks by up to that fraction }) jitters every copy, the first included, about the middle of the mesh's box before the layout places it. The same seed gives the same bytes. Without these options the array is byte for byte what it was before.
-- Not done: start and end caps (they need a second mesh passed in), so `array` has no `startCap` or `endCap`.
-- Through MCP these fields reach `scene_create` today (checked through the MCP client), because a mesh edit or stack node is an open record there, and every value is checked and bounded at that boundary. `scene_capabilities` does not list them yet, so an agent only finds them here.
+- `array` with `shape: "transform"` and `transform` makes copy k the mesh moved by one step applied k times, so a step that moves and turns builds a spiral and a step with `scale` 2 doubles each copy. A step keeps its handedness: a negative scale is refused, so add a `mirror` after the array to mirror it. A cap on a mesh with material slots is refused, because the join cannot combine slots. `transform` is a record `{ translation: [x, y, z], rotation, scale }` (all optional) or sixteen numbers, a column-major 4x4 matrix. `rotation` is three XYZ Euler radians (the matrix is Rx * Ry * Rz) or an XYZW quaternion of four numbers; `scale` is one number or three, each at least 0.001 either way. A step of `{ translation: [1, 0, 0], rotation: [0, 0, 1.5708] }` puts the corner at (1, 0, 0) of copy 2 at (0, 1, 0). The step is about the mesh origin, so move the mesh first to turn about another point. A result that grows past 1e9 is refused. `offset` and `relativeOffset` are refused with this shape. There is no field that names another object to take the step from; copy its numbers into `transform`.
+- `array` with `startCap` and `endCap` adds a mesh one step before the first copy and one step after the last, so it meets the array (shape `line` or `transform`; the step is the same one the copies use). A cap is a recipe geometry such as `{ "geometry": "end-post" }` or a primitive record such as `{ "type": "box" }`; in the library it is a mesh. A cap is not jittered by `randomize`. With `merge`, caps weld to the array like any other copy. Caps are refused with the circle and curve shapes.
+- Through MCP these fields (shape, fitLength, transform, caps and randomize) reach `scene_create` today (checked through the MCP client), because a mesh edit or stack node is an open record there, and every value is checked and bounded at that boundary. `scene_capabilities` does not list them yet, so an agent only finds them here.
 - `solidify` adds an inner shell and rim quads along open edges. An open surface becomes a closed wall; a closed
   surface becomes a hollow shell (reported as a cavity).
 - `solidify` with `group` (a vertex group of the mesh) scales the thickness per vertex: weight 1 gives the full `thickness`, weight 0 gives `groupFactor` times it (0 to 1, default 0, so a vertex with weight 0 stays flat). Weights between blend linearly. Write the group with a `vertex_group` edit before the stack, since a stack node that rebuilds the mesh drops groups.
@@ -752,6 +753,41 @@ const turned = transformAboutPivot({ mode: 'median', parts, rotate: [0, 0, 0.707
   instance attribute on the points of its copy (a vector as `float3`, a colour as `color`). A copy whose scale mirrors it gets its
   faces flipped so they keep facing outward. The source mesh's own attributes are not carried over. The result is bounded by
   `maxVertices` (default 250000); more is an error that says how many vertices it would make. Load `src/mesh.js` before calling it.
+
+#### Explode a mesh along particles, and turn particles into a mesh or instances
+
+A wall can fly apart with each face carried by a particle, and a particle burst can become real geometry: one mesh with a copy of a
+part at every live particle, or a list of 4 x 4 matrices for instances. These are library functions of `src/particle-explode.js`,
+loaded on first use with `await loadParticleExplode()`. No recipe field, `scene_capabilities` entry or agent tool reaches them yet.
+None of them changes its input and the same input gives the same bytes. They read the launch values and forces of a particle
+system (`{ launches, forces?, scaleMode? }`, what `createParticleLaunches` in `src/particles.js` returns), so a seek to any time
+repeats exactly. A system with `fields`, colliders or bounce keeps a step cache in its launches that every sample writes; use a
+system without them when the particles must stay untouched.
+
+```js
+import { loadParticleExplode } from 'crucible/addons/mesh';
+
+const { explodeMesh, particlesToMesh, particlesToInstances } = await loadParticleExplode();
+const wall = explodeMesh(wallMesh, particles, { time: 0.8, pieces: 'faces', dead: 'keep' });
+const sparkMesh = particlesToMesh(particles, pebbleMesh, { time: 0.8, orient: 'velocity' });
+const matrices = particlesToInstances(particles, { time: 0.8, orient: 'spin' }); // [{ particle, matrix: 16 numbers }]
+```
+
+- `explodeMesh(mesh, particles, { time?, pieces?, dead?, spin?, maxVertices? })` splits the mesh into its faces (`pieces: 'faces'`,
+  the default) or into face islands (`'islands'`: faces that share a vertex stay one piece). Each piece belongs to the particle
+  whose launch point is nearest to the piece's centre; a tie goes to the lowest particle index. At `time` a piece has moved by what
+  its particle has travelled since its birth, turned about its own centre by the particle's spin since birth (`spin: false` keeps
+  it still) and scaled about its centre by the particle's size change over life (`scaleMode` of the particles: `shrink` or `grow`).
+  A piece whose particle is not born yet stays where it was. A piece whose particle is dead is dropped (`dead: 'drop'`, the
+  default) or kept where the particle died (`'keep'`); an error says so when nothing is left. The result holds the pieces' own
+  vertices; the mesh's attributes are not carried over. At most 20000 faces, 4000 particles and `maxVertices` (default 250000).
+- `particlesToMesh(particles, instanceMesh, { time?, size?, orient?, axis?, maxVertices? })` copies `instanceMesh` at each live
+  particle with `realizeInstances`. The copy is as large as the particle (`size: 'particle'`, the default) or `size` (a number
+  above 0) for all. `orient` is `'none'` (default), `'velocity'` (the copy's `axis`, default `[0, 1, 0]`, points the way the
+  particle moves) or `'spin'`. The vertex count is checked before anything is built and no live particle is an error.
+- `particlesToInstances(particles, { time?, size?, orient?, axis? })` returns `[{ particle, matrix }]` for the live particles, in
+  particle order: `matrix` is 16 numbers, a 4 x 4 matrix in column-major order (translation at 12 to 14) that applies scale, then
+  rotation, then translation. No live particle gives an empty list.
 
 Uses:
 

@@ -107,9 +107,17 @@ export function loadInstanceAttributes() {
 export function loadSimKeyBake() {
   return import('./bake-sim-keys.js');
 }
+/** Loads explodeMesh, particlesToMesh and particlesToInstances (carry a mesh's faces on particles, copy a mesh at each particle, list particle matrices) on first use. */
+export function loadParticleExplode() {
+  return import('./particle-explode.js');
+}
 /** Loads simulateStrands, stepStrands, readStrands and bakeStrands (swinging, colliding hair strands) on first use. */
 export function loadStrandDynamics() {
   return import('./hair-dynamics.js');
+}
+/** Loads resampleStrands, coilStrands, braidStrands and shrinkwrapStrands (whole-strand hair groom ops) on first use. */
+export function loadHairGroomOps() {
+  return import('./hair-groom-ops.js');
 }
 /** Loads growChildStrands, followGuideStrands, bakeStrandGroom and readBakedFrame (child strands that follow simulated guides, baked to frames) on first use. */
 export function loadStrandChildren() {

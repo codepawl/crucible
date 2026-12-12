@@ -9,6 +9,7 @@ import {
 import { meshBoolean, BOOLEAN_OPERATIONS } from './mesh-boolean.js';
 import { createMeshData } from './mesh-data.js';
 import { solidifyMesh } from './mesh-stack.js';
+import { resolveArrayCaps } from './mesh-array-transform.js';
 import { ARRAY_SHAPE_FIELDS, arrayMeshShaped, fitLengthCopyBound, fittedCount, normalizeArrayShape } from './mesh-array-shapes.js';
 import { bevelWithOptions, normalizeBevelOptions, BEVEL_OPTION_FIELDS } from './mesh-bevel-options.js';
 import { mirrorWithOptions, normalizeMirrorOptions, MIRROR_OPTION_FIELDS } from './mesh-mirror-options.js';
@@ -400,7 +401,7 @@ export function normalizeMeshEdits(edits) {
         Object.assign(normalized, normalizeArrayShape(edit, (field, value, expected) => { throw editField(index, field, value, expected); }));
         // Budget checks read count; for fitLength it holds an upper bound and the array runner drops it.
         if (edit.fitLength !== undefined) normalized.count = fitLengthCopyBound(normalized);
-        if (normalized.shape === 'circle' || normalized.shape === 'curve') {
+        if (normalized.shape !== undefined && normalized.shape !== 'line') {
           delete normalized.offset;
           delete normalized.relativeOffset;
         }
@@ -942,7 +943,7 @@ function runEdit(current, edit, index, { resolveCutter, resolveHeight, resolveJo
     return { mesh: outcome.mesh, result };
   }
   if (Object.hasOwn(GENERATORS, edit.op)) {
-    const generated = GENERATORS[edit.op](current, edit);
+    const generated = GENERATORS[edit.op](current, edit, { resolveCutter, resolveJoinMesh });
     result.tags = tagSummary(generated, edit.name);
     return { mesh: generated, result };
   }
@@ -1027,7 +1028,7 @@ function normalizeSolidifyOptions(edit, normalized, index) {
 
 const GENERATORS = Object.freeze({
   mirror: mirrorWithOptions,
-  array: (mesh, edit) => arrayMeshShaped(mesh, edit.fitLength === undefined ? edit : { ...edit, count: undefined }),
+  array: (mesh, edit, resolvers) => arrayMeshShaped(mesh, resolveArrayCaps(edit.fitLength === undefined ? edit : { ...edit, count: undefined }, resolvers)),
   solidify: (mesh, edit) => solidifyMesh(mesh, edit),
 });
 
