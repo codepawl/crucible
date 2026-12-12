@@ -1,0 +1,1 @@
+- A low mesh can bake the object space normal, height, position, ID and material channel maps (albedo, roughness, metallic, emission) of several high meshes with `bakeHighMeshMaps` from `loadMeshMapChannels` in `crucible/addons/mesh` (#3752)

@@ -1,0 +1,1 @@
+- A recipe mesh geometry takes `lods: { levels: [0.5, 0.25] }` and the GLB export writes the coarser levels as `_LOD1` nodes with `MSFT_lod`, while the scene still draws level 0 (#3752)

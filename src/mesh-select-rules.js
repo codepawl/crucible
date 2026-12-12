@@ -1,6 +1,7 @@
 import { allEdgeLoops, edgeRing, selectLinked } from './mesh-select-topology.js';
 import { seededRandom } from './seeded-random.js';
-import { EDGE_PATTERN_KEYS, MAX_PATTERN_DEPTH, registerPatternRules } from './mesh-select-hooks.js';
+import { EDGE_PATTERN_KEYS, MAX_PATTERN_DEPTH, VERTEX_PATTERN_KEYS, registerPatternRules } from './mesh-select-hooks.js';
+import { elementCenters, lassoMask, linkedElementMask, stepMask } from './mesh-select-elements.js';
 import { DELIMITED_SELECTION_NOTES, delimitedLinkedMask, sideMask } from './mesh-select-delimited.js';
 import { SLOT_SELECTION_NOTES, selectFaceLeaf, selectSimilarEdges, selectSimilarVertices } from './mesh-select-slots.js';
 
@@ -100,7 +101,7 @@ function cellKey(x, y, z) {
   return `${x},${y},${z}`;
 }
 
-function mirrorMask(mesh, inner, node, centroids, report) {
+export function mirrorMask(inner, node, centroids, report) {
   assertOnlyKeys('mirror', node, ['axis', 'at', 'tolerance']);
   const axisIndex = MIRROR_AXES.indexOf(node.axis ?? 'x');
   if (axisIndex === -1) throw ruleError('mirror', `axis must be one of ${MIRROR_AXES.join(', ')}; got ${JSON.stringify(node.axis)}.`);
@@ -112,14 +113,14 @@ function mirrorMask(mesh, inner, node, centroids, report) {
   }
   const cells = new Map();
   const cellOf = value => Math.floor(value / tolerance);
-  for (let face = 0; face < mesh.faceCount; face += 1) {
+  for (let face = 0; face < inner.length; face += 1) {
     const key = cellKey(cellOf(centroids[face * 3]), cellOf(centroids[face * 3 + 1]), cellOf(centroids[face * 3 + 2]));
     if (!cells.has(key)) cells.set(key, []);
     cells.get(key).push(face);
   }
-  const mask = new Uint8Array(mesh.faceCount);
+  const mask = new Uint8Array(inner.length);
   let unmatched = 0;
-  for (let face = 0; face < mesh.faceCount; face += 1) {
+  for (let face = 0; face < inner.length; face += 1) {
     if (!inner[face]) continue;
     const target = [centroids[face * 3], centroids[face * 3 + 1], centroids[face * 3 + 2]];
     target[axisIndex] = 2 * at - target[axisIndex];
@@ -156,8 +157,9 @@ export function selectFacePattern(mesh, kind, node, inner, context, report) {
   switch (kind) {
     case 'linked': return linkedMask(mesh, inner, node);
     case 'shrink': return shrinkMask(mesh, inner, node, context.adjacency);
-    case 'mirror': return mirrorMask(mesh, inner, node, context.centroids, report);
-    case 'side': return sideMask(mesh, inner, node, context.centroids);
+    case 'mirror': return mirrorMask(inner, node, context.centroids, report);
+    case 'side': return sideMask(inner, node, context.centroids);
+    case 'lasso': return lassoMask(mesh, 'face', node, context.centroids);
     case 'checker': return checkerMask(inner, node);
     case 'slot':
     case 'faceSet': return selectFaceLeaf(mesh, kind, node);
@@ -201,6 +203,7 @@ export function selectEdgePattern(mesh, rule, selectInner, depth = 0) {
   if (depth >= MAX_PATTERN_DEPTH) throw new RangeError(`Edge rule nesting deeper than ${MAX_PATTERN_DEPTH}; flatten the loop, ring, checker and random wrappers.`);
   const kind = EDGE_PATTERN_KEYS.find(key => rule[key] !== undefined);
   if (kind === 'similar') return selectSimilarEdges(mesh, rule, selectInner);
+  if (ELEMENT_RULE_KINDS.includes(kind)) return selectElementPattern(mesh, 'edge', rule, selectInner, kind);
   assertOnlyKeys(kind, rule, kind === 'checker' ? ['every', 'offset'] : kind === 'random' ? ['ratio', 'seed'] : []);
   const inner = selectInner(rule[kind]);
   if (kind === 'checker') return checkerMask(inner, rule);
@@ -209,4 +212,29 @@ export function selectEdgePattern(mesh, rule, selectInner, depth = 0) {
   return kind === 'loop' ? loopMask(mesh, seeds) : ringMask(mesh, seeds);
 }
 
-registerPatternRules({ face: selectFacePattern, edge: selectEdgePattern, vertex: selectSimilarVertices });
+const ELEMENT_RULE_KINDS = ['side', 'linked', 'mirror', 'grow', 'shrink', 'lasso'];
+
+/** The new edge and vertex rules (side, linked, mirror, grow, shrink, lasso) plus, for vertices, checker and random. */
+function selectElementPattern(mesh, elementKind, node, selectInner, kind) {
+  if (kind === 'lasso') return lassoMask(mesh, elementKind, node);
+  const inner = selectInner(node[kind]);
+  switch (kind) {
+    case 'side': return sideMask(inner, node, elementCenters(mesh, elementKind), elementKind, elementKind === 'edge' ? '{"edges":[[0,1]]}' : '{"vertices":[3]}');
+    case 'linked': return linkedElementMask(mesh, elementKind, inner, node);
+    case 'mirror': return mirrorMask(inner, node, elementCenters(mesh, elementKind), {});
+    case 'checker': return checkerMask(inner, node);
+    case 'random': return randomMask(inner, node);
+    default: return stepMask(mesh, elementKind, kind, inner, node);
+  }
+}
+
+/** A vertex rule of similar, side, linked, mirror, grow, shrink, checker, random or lasso; `selectInner` evaluates the inner vertex rule. */
+export function selectVertexPattern(mesh, rule, selectInner, depth = 0) {
+  if (depth >= MAX_PATTERN_DEPTH) throw new RangeError(`Vertex rule nesting deeper than ${MAX_PATTERN_DEPTH}; flatten the wrappers.`);
+  const kind = VERTEX_PATTERN_KEYS.find(key => rule[key] !== undefined);
+  if (kind === 'similar') return selectSimilarVertices(mesh, rule, selectInner);
+  if (kind === 'checker' || kind === 'random') assertOnlyKeys(kind, rule, kind === 'checker' ? ['every', 'offset'] : ['ratio', 'seed']);
+  return selectElementPattern(mesh, 'vertex', rule, selectInner, kind);
+}
+
+registerPatternRules({ face: selectFacePattern, edge: selectEdgePattern, vertex: selectVertexPattern });
