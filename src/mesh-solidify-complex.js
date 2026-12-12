@@ -425,14 +425,19 @@ function shiftSlots(mesh, innerStart, rimStart, innerShift, rimShift) {
 
 const WELD_TOLERANCE = 1e-6;
 
+const cornerAtVertex = (mesh, faceOfCorner, corner, vertex) => (mesh.cornerVertices[corner] === vertex ? corner : nextCorner(mesh, faceOfCorner, corner));
+
 /** Groups the corners that sit at one source vertex and are linked by faces sharing an edge there (one group per fan of faces). */
 function cornerFans(mesh, table, faceOfCorner) {
   const fans = new UnionFind(mesh.cornerCount);
   for (let edge = 0; edge < mesh.edgeCount; edge++) {
-    const corners = table.edgeCorners.subarray(table.edgeOffsets[edge], table.edgeOffsets[edge + 1]);
-    for (const vertex of [mesh.edgeVertices[edge * 2], mesh.edgeVertices[edge * 2 + 1]]) {
-      const atVertex = Array.from(corners, corner => (mesh.cornerVertices[corner] === vertex ? corner : nextCorner(mesh, faceOfCorner, corner)));
-      for (const corner of atVertex) fans.union(atVertex[0], corner);
+    const first = table.edgeOffsets[edge];
+    const last = table.edgeOffsets[edge + 1];
+    if (last - first < 2) continue;
+    for (let end = 0; end < 2; end++) {
+      const vertex = mesh.edgeVertices[edge * 2 + end];
+      const anchor = cornerAtVertex(mesh, faceOfCorner, table.edgeCorners[first], vertex);
+      for (let slot = first + 1; slot < last; slot++) fans.union(anchor, cornerAtVertex(mesh, faceOfCorner, table.edgeCorners[slot], vertex));
     }
   }
   return fans;
@@ -473,6 +478,37 @@ function addCollapsedFace(builder, vertices, options, sourceCorners = null, sour
   builder.addFace(pick(vertices), { ...options, sourceCorners: pick(sourceCorners), sourceEdges: pick(sourceEdges) });
 }
 
+function sameVertexSet(mesh, first, second) {
+  const start = mesh.faceOffsets[first];
+  const count = mesh.faceOffsets[first + 1] - start;
+  if (count !== mesh.faceOffsets[second + 1] - mesh.faceOffsets[second]) return false;
+  const sortedVertices = face => Array.from(mesh.cornerVertices.subarray(mesh.faceOffsets[face], mesh.faceOffsets[face + 1])).sort((a, b) => a - b);
+  const firstVertices = sortedVertices(first);
+  const secondVertices = sortedVertices(second);
+  return firstVertices.every((vertex, index) => vertex === secondVertices[index]);
+}
+
+/**
+ * True when an earlier face has the same vertices as this one, in any order. Faces are hashed by their vertex set (a sum, so the order
+ * does not matter) and the sets are compared only when two hashes meet; the face is remembered for the faces after it.
+ */
+function repeatsEarlierFace(mesh, face, seen) {
+  let hash = 0;
+  for (let corner = mesh.faceOffsets[face]; corner < mesh.faceOffsets[face + 1]; corner++) {
+    const vertex = mesh.cornerVertices[corner];
+    hash = (hash + Math.imul(vertex + 1, 0x9e3779b1) + Math.imul(vertex ^ 0x5bd1e995, 0x85ebca6b)) | 0;
+  }
+  const earlier = seen.get(hash);
+  if (earlier === undefined) {
+    seen.set(hash, face);
+    return false;
+  }
+  const candidates = Array.isArray(earlier) ? earlier : [earlier];
+  if (candidates.some(other => sameVertexSet(mesh, face, other))) return true;
+  seen.set(hash, [...candidates, face]);
+  return false;
+}
+
 /**
  * The cheap topology check on the finished solid: no face with a repeated vertex or no area, and every edge used by exactly two faces
  * in opposite directions. Returns a message naming the first source edge or vertex and what to change, or null when the solid is sound.
@@ -484,13 +520,11 @@ function findSolidFlaw({ result, resultSources, faceSources }, degenerateFaces, 
   const sourceEdgeName = (first, second) => (first === second ? `vertex ${first}` : `edge ${Math.min(first, second)}-${Math.max(first, second)}`);
   const vertexCount = result.vertexCount;
   const uses = new Map();
-  const faceKeys = new Set();
+  const faceKeys = new Map();
   for (let face = 0; face < result.faceCount; face++) {
     const start = result.faceOffsets[face];
     const end = result.faceOffsets[face + 1];
-    const faceKey = Array.from(result.cornerVertices.subarray(start, end)).sort((first, second) => first - second).join(',');
-    if (faceKeys.has(faceKey)) return `solidify complex built two faces on the same points next to source vertex ${resultSources[result.cornerVertices[start]]}: the wall has no thickness there. A vertex group that is 0 there with groupFactor 0 does this: raise groupFactor, or give the group a weight above 0.`;
-    faceKeys.add(faceKey);
+    if (repeatsEarlierFace(result, face, faceKeys)) return `solidify complex built two faces on the same points next to source vertex ${resultSources[result.cornerVertices[start]]}: the wall has no thickness there. A vertex group that is 0 there with groupFactor 0 does this: raise groupFactor, or give the group a weight above 0.`;
     let x = 0;
     let y = 0;
     let z = 0;

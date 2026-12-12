@@ -524,6 +524,26 @@ test('faces closer than the tolerance are refused even when their points fall in
   assert.doesNotThrow(() => solve(apart, { thickness: 1e-4, offset: 0 }));
 });
 
+test('200 seeded positions of a pair closer than the tolerance are refused, a pair twice as far apart is not', () => {
+  let state = 12345;
+  const next = () => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return state / 4294967296;
+  };
+  const layer = (x, y, z) => [[x, y, z], [x + 1, y, z], [x + 1, y + 1, z], [x, y + 1, z]];
+  const diagonal = Math.hypot(1, 1, 0);
+  for (let trial = 0; trial < 200; trial++) {
+    const origin = [(next() - 0.5) * 2, (next() - 0.5) * 2, (next() - 0.5) * 2];
+    const tolerance = 1e-6 * diagonal;
+    const direction = [next() - 0.5, next() - 0.5, next() - 0.5];
+    const length = Math.hypot(...direction);
+    const move = distance => direction.map(value => value / length * distance);
+    const pair = distance => makeMesh([...layer(...origin), ...layer(...origin.map((value, axis) => value + move(distance)[axis]))], [[0, 1, 2, 3], [4, 5, 6, 7]]);
+    assert.throws(() => solve(pair(tolerance * 0.5), { offset: 0 }), /faces 0 and 1 on the same points/, `trial ${trial} at ${origin}`);
+    assert.doesNotThrow(() => solve(pair(tolerance * 20), { thickness: 1e-6, offset: 0 }), `trial ${trial} at ${origin}`);
+  }
+});
+
 test('the overlap check samples the shell vertices that move and says when it sampled', () => {
   const points = [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0], [0, 0, -0.125], [0, 1, -0.125], [1, 1, -0.125], [1, 0, -0.125]];
   const facing = makeMesh(points, [[0, 1, 2, 3], [4, 5, 6, 7]]);

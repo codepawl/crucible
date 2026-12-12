@@ -22,48 +22,99 @@ export function meshDiagonal(mesh) {
   return Math.hypot(high[0] - low[0], high[1] - low[1], high[2] - low[2]);
 }
 
-function facePoints(mesh, face) {
-  const points = [];
-  for (let corner = mesh.faceOffsets[face]; corner < mesh.faceOffsets[face + 1]; corner++) {
-    const vertex = mesh.cornerVertices[corner] * 3;
-    points.push([mesh.positions[vertex], mesh.positions[vertex + 1], mesh.positions[vertex + 2]]);
-  }
-  return points;
+const CELL_TOLERANCES = 4;
+const CELL_MARGIN_TOLERANCES = 1.5;
+
+function cornerDistance(mesh, first, second) {
+  const from = first * 3;
+  const to = second * 3;
+  return Math.hypot(mesh.positions[from] - mesh.positions[to], mesh.positions[from + 1] - mesh.positions[to + 1], mesh.positions[from + 2] - mesh.positions[to + 2]);
 }
 
-function sameCorners(first, second, tolerance) {
-  if (first.length !== second.length) return false;
-  const used = new Set();
-  return first.every(point => {
-    const match = second.findIndex((other, index) => !used.has(index) && Math.hypot(point[0] - other[0], point[1] - other[1], point[2] - other[2]) <= tolerance);
+/** True when every corner of one face has its own corner of the other face within the tolerance, whichever way the faces wind. */
+function sameCorners(mesh, firstFace, secondFace, tolerance) {
+  const firstStart = mesh.faceOffsets[firstFace];
+  const secondStart = mesh.faceOffsets[secondFace];
+  const count = mesh.faceOffsets[firstFace + 1] - firstStart;
+  if (count !== mesh.faceOffsets[secondFace + 1] - secondStart) return false;
+  const used = new Uint8Array(count);
+  for (let corner = 0; corner < count; corner++) {
+    const vertex = mesh.cornerVertices[firstStart + corner];
+    let match = -1;
+    for (let other = 0; other < count && match < 0; other++) {
+      if (!used[other] && cornerDistance(mesh, vertex, mesh.cornerVertices[secondStart + other]) <= tolerance) match = other;
+    }
     if (match < 0) return false;
-    used.add(match);
-    return true;
-  });
+    used[match] = 1;
+  }
+  return true;
+}
+
+function faceCentre(mesh, face, into) {
+  const start = mesh.faceOffsets[face];
+  const end = mesh.faceOffsets[face + 1];
+  for (let axis = 0; axis < 3; axis++) {
+    let sum = 0;
+    for (let corner = start; corner < end; corner++) sum += mesh.positions[mesh.cornerVertices[corner] * 3 + axis];
+    into[axis] = sum / (end - start);
+  }
+}
+
+/** Where a twin sits among the 27 cells of one tolerance around a face, in the order they were first searched, so a face with several twins names the same one. */
+function twinPosition(centres, other, centre, tolerance) {
+  let position = 0;
+  for (let axis = 0; axis < 3; axis++) {
+    const step = Math.floor(centres[other * 3 + axis] / tolerance) - Math.floor(centre[axis] / tolerance);
+    position = position * 3 + Math.min(1, Math.max(-1, step)) + 1;
+  }
+  return position;
 }
 
 /**
  * Two faces over the same points (the same vertices, or points within a millionth of the mesh size of each other), whatever their
  * winding, make slabs that fill the same space: the union has no volume there. Refuse them and say which faces to look at.
- * Faces are binned by their centre and compared with the faces in the 27 cells around it, so a pair split by a cell border is found too.
+ * Faces are binned by their centre in cells of four tolerances; a face looks into a neighbour cell only along an axis where its centre
+ * is within one and a half tolerances of the cell border, so a pair split by a border is found and most faces visit one cell.
  */
 export function assertNoCoincidentFaces(mesh) {
   const tolerance = Math.max(meshDiagonal(mesh) * COINCIDENT_TOLERANCE, 1e-30);
+  const cellSize = tolerance * CELL_TOLERANCES;
   const cells = new Map();
+  const centres = new Float64Array(mesh.faceCount * 3);
+  const centre = [0, 0, 0];
+  const cell = [0, 0, 0];
+  const lowSteps = [0, 0, 0];
+  const highSteps = [0, 0, 0];
   for (let face = 0; face < mesh.faceCount; face++) {
-    const points = facePoints(mesh, face);
-    const cell = [0, 1, 2].map(axis => Math.floor(points.reduce((sum, point) => sum + point[axis], 0) / points.length / tolerance));
-    for (let x = -1; x <= 1; x++) {
-      for (let y = -1; y <= 1; y++) {
-        for (let z = -1; z <= 1; z++) {
-          const others = cells.get(`${cell[0] + x},${cell[1] + y},${cell[2] + z}`) ?? [];
-          const twin = others.find(other => sameCorners(points, other.points, tolerance));
-          if (twin) throw new RangeError(`solidify complex found faces ${twin.face} and ${face} on the same points; two faces on top of each other have no volume between them. Delete one of them, or weld the mesh and remove doubles.`);
+    faceCentre(mesh, face, centre);
+    for (let axis = 0; axis < 3; axis++) {
+      centres[face * 3 + axis] = centre[axis];
+      cell[axis] = Math.floor(centre[axis] / cellSize);
+      const inside = centre[axis] - cell[axis] * cellSize;
+      lowSteps[axis] = inside < tolerance * CELL_MARGIN_TOLERANCES ? -1 : 0;
+      highSteps[axis] = cellSize - inside < tolerance * CELL_MARGIN_TOLERANCES ? 1 : 0;
+    }
+    let twin = -1;
+    let twinRank = Infinity;
+    for (let x = lowSteps[0]; x <= highSteps[0]; x++) {
+      for (let y = lowSteps[1]; y <= highSteps[1]; y++) {
+        for (let z = lowSteps[2]; z <= highSteps[2]; z++) {
+          for (const other of cells.get(`${cell[0] + x},${cell[1] + y},${cell[2] + z}`) ?? []) {
+            if (!sameCorners(mesh, face, other, tolerance)) continue;
+            const rank = twinPosition(centres, other, centre, tolerance);
+            if (rank < twinRank || (rank === twinRank && other < twin)) {
+              twin = other;
+              twinRank = rank;
+            }
+          }
         }
       }
     }
-    const key = cell.join(',');
-    cells.set(key, [...(cells.get(key) ?? []), { face, points }]);
+    if (twin >= 0) throw new RangeError(`solidify complex found faces ${twin} and ${face} on the same points; two faces on top of each other have no volume between them. Delete one of them, or weld the mesh and remove doubles.`);
+    const key = `${cell[0]},${cell[1]},${cell[2]}`;
+    const members = cells.get(key);
+    if (members) members.push(face);
+    else cells.set(key, [face]);
   }
 }
 
