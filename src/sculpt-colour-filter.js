@@ -141,7 +141,8 @@ function pass(mesh, colors, entry, weights, neighbours) {
 export function sculptColourFilterMesh(mesh, rawEntry) {
   const entry = normalizeColourEntry(rawEntry);
   const existing = mesh.attributes.corner?.color;
-  if (existing?.size !== 3) throw new RangeError('The colour filter needs corner colours and this mesh has none; paint with a color stroke or a vertex_color edit first.');
+  if (!existing) throw new RangeError('The colour filter needs corner colours and this mesh has none; paint with a color stroke or a vertex_color edit first.');
+  if (existing.size !== 3) throw new RangeError(`The colour filter needs 3-component corner colours (red, green, blue) and this mesh's color has ${existing.size}; repaint it with a color stroke or a vertex_color edit to get 3.`);
   const mask = mesh.attributes.point.mask?.size === 1 ? mesh.attributes.point.mask.data : null;
   const weights = new Float64Array(mesh.vertexCount);
   for (let vertex = 0; vertex < mesh.vertexCount; vertex++) weights[vertex] = entry.useMask && mask ? 1 - clampUnit(mask[vertex]) : 1;
