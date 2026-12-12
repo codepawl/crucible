@@ -79,6 +79,16 @@ test('faces with no area fall back to the plain mean instead of dividing by zero
   close(moved, [4, 4, 4, 8, 8, 8], 'collinear faces');
 });
 
+test('area mode handles a mesh of 200,000 faces', () => {
+  const faceCount = 200_000;
+  const offsets = Array.from({ length: faceCount + 1 }, (_, face) => face * 3);
+  const corners = Array.from({ length: faceCount * 3 }, (_, corner) => corner % 3);
+  const many = build([0, 0, 0, 1, 0, 0, 0, 1, 0], offsets, corners);
+  const mesh = setAttribute(many, { name: 'v', domain: 'face', type: 'float', value: 7 });
+  const moved = read(convertAttributeDomain(mesh, { name: 'v', from: 'face', to: 'point', mode: 'area' }), 'v');
+  close(moved, [7, 7, 7], 'every face has the same value and area');
+});
+
 test('a point no face reaches gets 0, and the input and attribute order are untouched', () => {
   const lonely = build([0, 0, 0, 1, 0, 0, 0, 1, 0, 5, 5, 5], [0, 3], [0, 1, 2]);
   const mesh = setAttribute(faceFloat(lonely, [7]), { name: 'first', domain: 'point', type: 'float', value: 1 });

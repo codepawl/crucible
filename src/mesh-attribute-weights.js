@@ -45,7 +45,11 @@ function requireOptions(options) {
 
 function areaWeightedFaceToPoint(mesh, source) {
   const areas = faceAreas(mesh);
-  const floor = Math.max(...areas, 0) * AREA_FLOOR;
+  let largestArea = 0;
+  for (const area of areas) {
+    if (area > largestArea) largestArea = area;
+  }
+  const floor = largestArea * AREA_FLOOR;
   const size = source.size;
   const weighted = new Float64Array(mesh.vertexCount * size);
   const plain = new Float64Array(mesh.vertexCount * size);
