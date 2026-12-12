@@ -1431,7 +1431,7 @@ still shares its uv with a neighbour as part of that neighbour's island until yo
 
 ### Game-ready packaging in code
 
-Four library functions prepare a mesh for a game engine: one packed occlusion, roughness and metallic image, a collision
+Five library functions prepare a mesh for a game engine: one packed occlusion, roughness and metallic image, a collision
 mesh with a name and an export flag, and a texel density report with a target. `loadGameReadyPack()` from
 `crucible/addons/mesh` loads them on first use. They return new values and never change what you pass. No recipe edit,
 stack node or MCP tool reaches them today, and `scene_capabilities` does not list them, so an agent cannot call them over MCP.

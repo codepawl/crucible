@@ -162,13 +162,12 @@ export function texelDensityReport(mesh, options = {}) {
   const { textureSize = DEFAULT_TEXTURE_SIZE } = options ?? {};
   requireTextureSize('texelDensityReport', textureSize);
   requireUvMesh('texelDensityReport', mesh);
-  const allFaces = Array.from({ length: mesh.faceCount }, (unused, face) => face);
   const islands = uvIslands(mesh).islands.map(faces => ({ faces, density: texelDensityOfFaces(mesh, faces, textureSize) }));
   const measured = islands.map(island => island.density).filter(density => density > 0).sort((a, b) => a - b);
   if (measured.length === 0) throw new RangeError('texelDensityReport: no face has surface area and uv area. Unwrap the mesh first.');
   return {
     textureSize,
-    overall: texelDensityOfFaces(mesh, allFaces, textureSize),
+    overall: texelDensityOfFaces(mesh, islands.filter(island => island.density > 0).flatMap(island => island.faces), textureSize),
     islands,
     min: measured[0],
     max: measured[measured.length - 1],
