@@ -79,6 +79,10 @@ export function loadWeightTools() {
 export function loadSkinWeightOps() {
   return import('./skin-weight-ops.js');
 }
+/** Loads extrudeBone, duplicateBones, subdivideBone, fillBones, symmetrizeBones and renameBoneSides (edits of a recipe armature) on first use. */
+export function loadArmatureEdits() {
+  return import('./armature-edit.js');
+}
 /** Loads sampleNearest, randomAttribute, setRotationAttribute, convertRotationAttribute and the rotation helpers on first use. */
 export function loadAttributeSampling() {
   return import('./mesh-attribute-sampling.js');
