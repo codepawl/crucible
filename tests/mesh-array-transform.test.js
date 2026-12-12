@@ -88,7 +88,8 @@ test('bad transform input names the value and what to pass', () => {
   assert.throws(() => arrayMeshShaped(box(), { shape: 'transform', transform: { rotation: [0, 0, 0, 0] }, count: 2 }), /not all 0/);
   assert.throws(() => arrayMeshShaped(box(), { shape: 'transform', transform: { spin: 1 }, count: 2 }), /transform\.spin.*one of translation, rotation, scale/);
   assert.throws(() => arrayMeshShaped(box(), { shape: 'transform', transform: [1, 2, 3], count: 2 }), /transform \[1,2,3\]/);
-  assert.throws(() => arrayMeshShaped(box(), { shape: 'transform', transform: {}, offset: [1, 0, 0], count: 2 }), /offset.*left out with shape "transform"/);
+  assert.throws(() => arrayMeshShaped(box(), { shape: 'transform', transform: {}, offset: [1, 0], count: 2 }), /offset \[1,0\].*array of three numbers/);
+  assert.throws(() => arrayMeshShaped(box(), { shape: 'circle', offset: [1, 0, 0], count: 2 }), /offset.*left out with shape "circle"/);
   assert.throws(() => arrayMeshShaped(box(), { transform: {}, count: 2 }), /transform.*used with shape "transform"/);
 });
 
@@ -133,8 +134,9 @@ test('caps follow the step of a transform array and of a fixed offset', () => {
   assertClose(offset.max, [1, 7, 1]);
 });
 
-test('caps are refused with a circle or a curve, and a cap must be a mesh or a geometry record', () => {
-  assert.throws(() => arrayMeshShaped(box(), { shape: 'circle', count: 3, endCap: box() }), /endCap.*left out with shape "circle"/);
+test('caps are refused on closed paths, and a cap must be a mesh or a geometry record', () => {
+  assert.throws(() => arrayMeshShaped(box(), { shape: 'circle', count: 3, endCap: box() }), /endCap.*left out with a full turn.*less than 360/);
+  assert.throws(() => arrayMeshShaped(box(), { shape: 'curve', count: 3, curve: [[0, 0, 0], [4, 0, 0], [0, 0, 0]], startCap: box() }), /startCap.*closed curve.*open the curve/);
   assert.throws(() => arrayMeshShaped(box(), { count: 3, endCap: 5 }), /endCap 5.*a mesh, a recipe geometry/);
   assert.throws(() => arrayMeshShaped(box(), { count: 3, endCap: { geometry: 'post' } }), /names recipe geometry/);
 });
@@ -181,4 +183,101 @@ test('a scene recipe array reads its caps from another geometry and names a miss
   assert.equal(found.ok, true);
   assert.equal(found.counts.vertices, 24);
   assert.throws(() => sceneWith(stack), /post/);
+});
+
+test('a transform with a constant offset: copy k is Rz(90 k) v + k * [0, 0, 2], a spiral staircase', () => {
+  const turn = { rotation: [0, 0, QUARTER_TURN] };
+  const byOffset = arrayMeshShaped(box(), { shape: 'transform', transform: turn, offset: [0, 0, 2], count: 3 });
+  assertClose(vertexOf(byOffset, 1, 1), [0, 1, 2]);
+  assertClose(vertexOf(byOffset, 2, 1), [-1, 0, 4]);
+  assertClose(vertexOf(byOffset, 2, 6), [-1, -1, 5]);
+  const split = arrayMeshShaped(box(), { shape: 'transform', transform: turn, offset: [0, 0, 1], relativeOffset: [0, 0, 1], count: 3 });
+  assert.deepEqual(Array.from(split.positions), Array.from(byOffset.positions));
+  const none = arrayMeshShaped(box(), { shape: 'transform', transform: turn, offset: [0, 0, 0], count: 3 });
+  assert.notDeepEqual(Array.from(none.positions), Array.from(byOffset.positions));
+});
+
+test('a scale of 0.5 per copy halves every copy and the offset still adds k times its step', () => {
+  const result = arrayMeshShaped(box(), { shape: 'transform', transform: { scale: 0.5 }, offset: [2, 0, 0], count: 3 });
+  // M v = 0.5 v, then + 2 k along x: copy 1 is 0.5 v + [2, 0, 0]; copy 2 is 0.25 v + [4, 0, 0].
+  assertClose(vertexOf(result, 1, 6), [2.5, 0.5, 0.5]);
+  assertClose(vertexOf(result, 2, 6), [4.25, 0.25, 0.25]);
+  const tail = arrayMeshShaped(box(), { shape: 'transform', transform: { scale: 0.5 }, count: 3 });
+  assertClose(vertexOf(tail, 2, 6), [0.25, 0.25, 0.25]);
+});
+
+test('a transform offset equals the plain line array when the transform does nothing', () => {
+  const viaTransform = arrayMeshShaped(box(), { shape: 'transform', transform: {}, offset: [1, 0, 0], count: 3 });
+  const line = arrayMesh(box(), { count: 3, offset: [1, 0, 0], relativeOffset: [0, 0, 0] });
+  assert.deepEqual(Array.from(viaTransform.positions), Array.from(line.positions));
+  assert.throws(() => arrayMeshShaped(box(), { shape: 'transform', transform: {}, offset: [Number.NaN, 0, 0], count: 2 }), /offset null.*a number from/);
+});
+
+test('caps continue the transform and its offset one step outward, and merge welds the shared rings', () => {
+  const cap = box(0.5);
+  const moved = arrayMeshShaped(box(), { shape: 'transform', transform: { translation: [2, 0, 0] }, offset: [0, 3, 0], count: 2, startCap: cap, endCap: cap });
+  assert.equal(moved.vertexCount, 32);
+  const bounds = meshBounds(moved);
+  assertClose(bounds.min, [-2, -3, 0]);
+  assertClose(bounds.max, [4.5, 7, 1]);
+  const row = arrayMeshShaped(box(), { shape: 'transform', transform: {}, offset: [1, 0, 0], count: 2, startCap: box(), endCap: box(), merge: 0.001 });
+  assert.equal(row.vertexCount, 20);
+  assert.equal(row.faceCount, 18);
+});
+
+test('circle caps sit one angle step before the first copy and after the last, about the centre', () => {
+  const cap = box(0.5);
+  const result = arrayMeshShaped(box(), { shape: 'circle', axis: 'z', angle: 90, count: 2, startCap: cap, endCap: cap });
+  assert.equal(result.vertexCount, 32);
+  // Copies sit at 0 and 90 degrees, so the caps sit at -90 and 180 degrees.
+  assertClose(vertexOf(result, 2, 1), [0, -0.5, 0]);
+  assertClose(vertexOf(result, 2, 6), [1, -0.5, 1]);
+  assertClose(vertexOf(result, 3, 1), [-0.5, 0, 0]);
+  assertClose(vertexOf(result, 3, 6), [-0.5, -1, 1]);
+  const shifted = arrayMeshShaped(box(), { shape: 'circle', axis: 'z', angle: 90, count: 2, center: [1, 0, 0], endCap: cap });
+  assertClose(vertexOf(shifted, 2, 1), [1.5, 0, 0]);
+  const reversed = arrayMeshShaped(box(), { shape: 'circle', axis: 'z', angle: -90, count: 2, endCap: cap });
+  // Copies sit at 0 and -90 degrees, so the end cap sits at -180.
+  assertClose(vertexOf(reversed, 2, 1), [-0.5, 0, 0]);
+  assertClose(vertexOf(reversed, 2, 6), [-0.5, -1, 1]);
+  const endOnly = arrayMeshShaped(box(), { shape: 'circle', axis: 'z', angle: 90, count: 2, endCap: cap });
+  assert.equal(endOnly.vertexCount, 24);
+});
+
+test('curve caps continue the path one arc step past each end with the end frame', () => {
+  const cap = box(0.5);
+  const straight = arrayMeshShaped(box(), { shape: 'curve', curve: [[0, 0, 0], [4, 0, 0]], count: 3, startCap: cap, endCap: cap });
+  assert.equal(straight.vertexCount, 40);
+  assertClose(vertexOf(straight, 3, 1), [-1.5, 0, 0]);
+  assertClose(vertexOf(straight, 4, 1), [6.5, 0, 0]);
+  const bent = arrayMeshShaped(box(), { shape: 'curve', curve: [[0, 0, 0], [2, 0, 0], [2, 0, 2]], count: 3, endCap: cap });
+  // The path ends heading +z, so the cap's +x runs up: its vertex 1 sits 0.5 above the point 2 past the end.
+  assertClose(vertexOf(bent, 3, 1), [2, 0, 4.5]);
+});
+
+test('loadArrayShapes gives arrayMeshShaped and the entry does not export it statically', async () => {
+  const mesh = await import('../src/mesh.js');
+  const loaded = await mesh.loadArrayShapes();
+  assert.equal(loaded.arrayMeshShaped, arrayMeshShaped);
+  assert.equal(mesh.arrayMeshShaped, undefined);
+});
+
+test('arrays with caps are deterministic and do not change their inputs', () => {
+  const cap = box(0.5);
+  const options = { shape: 'circle', axis: 'z', angle: 90, count: 3, endCap: cap, startCap: cap };
+  const before = Array.from(cap.positions);
+  const first = arrayMeshShaped(box(), options);
+  const second = arrayMeshShaped(box(), options);
+  assert.deepEqual(Array.from(first.positions), Array.from(second.positions));
+  assert.deepEqual(Array.from(cap.positions), before);
+});
+
+test('the recipe edit takes offset with a transform and caps on an open circle', () => {
+  const resolvers = { resolveCutter: () => box(0.5), resolveJoinMesh: () => box(0.5) };
+  const spiral = applyMeshEdits(box(), [{ op: 'array', shape: 'transform', transform: { rotation: [0, 0, QUARTER_TURN] }, offset: [0, 0, 2], count: 3 }], resolvers);
+  assertClose(vertexOf(spiral.mesh, 2, 1), [-1, 0, 4]);
+  const ring = applyMeshEdits(box(), [{ op: 'array', shape: 'circle', axis: 'z', angle: 90, count: 2, endCap: { type: 'box', size: [1, 1, 1] } }], resolvers);
+  assert.equal(ring.mesh.vertexCount, 24);
+  assert.throws(() => applyMeshEdits(box(), [{ op: 'array', shape: 'circle', count: 2, endCap: { type: 'box' } }], resolvers), /edits\[0\]\.endCap.*full turn/);
+  assert.throws(() => applyMeshEdits(box(), [{ op: 'array', shape: 'curve', curve: [[0, 0, 0], [1, 0, 0]], offset: [1, 0, 0], count: 2 }], resolvers), /edits\[0\]\.offset.*left out with shape "curve"/);
 });
