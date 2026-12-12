@@ -1,0 +1,1 @@
+- entry:mesh: the UV edit functions (islands, weld, stitch, rip, relax, stretch report and minimizer) add about 4 KB gzip to the mesh addon and nothing to `scene:agent-scene`; they are library only, so a scene that never imports them pays nothing (#3752)

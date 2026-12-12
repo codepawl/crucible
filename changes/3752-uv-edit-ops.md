@@ -1,0 +1,1 @@
+- The `crucible/addons/mesh` entry gains library functions that edit UV layouts: `uvIslands`, `weldUvs`, `stitchUvs`, `ripUvs`, `relaxUvs`, `minimizeUvStretch` and `uvStretch` (#3752)
