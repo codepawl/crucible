@@ -298,3 +298,54 @@ test('the scene body and joint caps apply', async () => {
   const colliders = bodies.map(body => ballCollider(body.name, 1));
   await assert.rejects(() => preflightPhysicsMotors({ bodies, colliders }, { maxBodies: 2 }), /maxBodies|bodies/);
 });
+
+function armOfShape(shape, hinge = [0, 0, 1], gravity) {
+  return {
+    ...(gravity ? { gravity } : {}),
+    bodies: [{ name: 'wall', type: 'fixed' }, { name: 'arm' }],
+    colliders: [ballCollider('wall', 1), { name: 'arm-collider', body: 'arm', mass: 1, ...shape }],
+    joints: [{ name: 'hinge', type: 'revolute', bodyA: 'wall', bodyB: 'arm', axis: hinge, motor: velocityMotor(100) }],
+  };
+}
+
+test('a cone weighs from a quarter of its height above the base, not from its middle', async () => {
+  // Half height 0.5: the apex is at +y, so the mass centre is at y = -0.25 (measured on the solver body). Sideways gravity -z about X:
+  // r = (0, -0.25, 0), F = (0, 0, -9.81), (r x F).x = ry * Fz - rz * Fy = -0.25 * -9.81 = 2.4525.
+  const cone = { shape: 'cone', radius: 0.2, halfHeight: 0.5 };
+  const motor = await onlyMotor(armOfShape(cone, [1, 0, 0], [0, 0, -GRAVITY]));
+  assert.ok(Math.abs(motor.load - 0.25 * GRAVITY) < 1e-5);
+  // Turned a quarter about X the apex points along +z and the centre moves to z = -0.25: with gravity -y, (r x F).x = -rz * Fy = -(-0.25)(-9.81) -> 2.4525.
+  const turned = { ...cone, rotation: [Math.SQRT1_2, 0, 0, Math.SQRT1_2] };
+  const turnedMotor = await onlyMotor(armOfShape(turned, [1, 0, 0]));
+  assert.ok(Math.abs(turnedMotor.load - 0.25 * GRAVITY) < 1e-5);
+});
+
+test('a hull off the origin hangs from its own centre and is flagged approximate', async () => {
+  // Eight corners with x in 0.5 to 1.5: the centre is at x = 1, so a Z hinge at the origin carries 1 * 9.81 N m.
+  const corners = [];
+  for (const x of [0.5, 1.5]) for (const y of [-0.5, 0.5]) for (const z of [-0.5, 0.5]) corners.push(x, y, z);
+  const motor = await onlyMotor(armOfShape({ shape: 'convexHull', points: corners }));
+  assert.ok(Math.abs(motor.load - GRAVITY) < 1e-5);
+  assert.equal(motor.approximateMass, true);
+});
+
+function negativeXScene(offset) {
+  return {
+    gravity: [-GRAVITY, 0, 0],
+    bodies: [{ name: 'base', type: 'fixed' }, { name: 'slug' }],
+    colliders: [ballCollider('base', 1), ballCollider('slug', 1)],
+    joints: [{
+      name: 'rig', type: 'generic', bodyA: 'base', bodyB: 'slug', axis: [-Math.sqrt(1 - offset ** 2), offset, 0], free: ['linY'],
+      axisControls: { linY: { spring: { rest: 0, stiffness: 10, damping: 1 } } },
+    }],
+  };
+}
+
+test('an axis a hair off -X gets the solver half turn frame, and further off it follows the shortest turn', async () => {
+  // The solver measured: offset 0.0003 gives a joint Y of exactly world Y (no sideways load), 0.001 gives a tilted Y.
+  assert.equal((await onlyMotor(negativeXScene(0.0003))).load, 0);
+  // Float32 rounds the axis x, so the tilt lands a few percent under 0.001: between 0.0009 and 0.001 of the weight.
+  const tilted = (await onlyMotor(negativeXScene(0.001))).load;
+  assert.ok(tilted > 0.0009 * GRAVITY && tilted < 0.001 * GRAVITY);
+  assert.equal((await onlyMotor(negativeXScene(0))).load, 0);
+});

@@ -5,6 +5,7 @@ export const DEFAULT_MARGINAL_FACTOR = 1.5;
 const MAX_MARGINAL_FACTOR = 100;
 // A Float32 maxForce can land a hair under the exact load, so a ratio this close to 1 counts as 1.
 const RATIO_TOLERANCE = 1e-6;
+const NEGATIVE_X_SNAP = 2e-7;
 const GENERIC_AXIS_VECTORS = Object.freeze({ X: [1, 0, 0], Y: [0, 1, 0], Z: [0, 0, 1] });
 
 const toQuaternion = ([x, y, z, w]) => ({ x, y, z, w });
@@ -29,14 +30,34 @@ export function splitPreflightOptions(options) {
   return { marginalFactor, sceneOptions };
 }
 
+// The mass centre of one collider in its own frame: a cone's sits a quarter of its height above the base, and a hull's is
+// estimated at the middle of its bounding box (exact when the points are symmetric about it).
+function colliderMassCenter(collider) {
+  if (collider.shape === 'cone') return [0, -collider.halfHeight / 2, 0];
+  if (collider.shape !== 'convexHull') return [0, 0, 0];
+  const lowest = [Infinity, Infinity, Infinity];
+  const highest = [-Infinity, -Infinity, -Infinity];
+  for (let index = 0; index < collider.points.length; index++) {
+    const axis = index % 3;
+    lowest[axis] = Math.min(lowest[axis], collider.points[index]);
+    highest[axis] = Math.max(highest[axis], collider.points[index]);
+  }
+  return [0, 1, 2].map(axis => (lowest[axis] + highest[axis]) / 2);
+}
+
+function colliderCenterInBody(collider) {
+  const offset = rotateByQuaternion(colliderMassCenter(collider), toQuaternion(collider.rotation));
+  return add(collider.translation, offset);
+}
+
 function bodyCenters(prepared) {
   const weighted = prepared.bodies.map(() => ({ mass: 0, moment: [0, 0, 0], approximate: false }));
   for (const collider of prepared.colliders) {
     if (collider.shape === 'trimesh') continue;
     const entry = weighted[collider.body];
     entry.mass += collider.effectiveMass;
-    entry.moment = add(entry.moment, scale(collider.translation, collider.effectiveMass));
-    if (collider.shape === 'convexHull' && collider.density !== undefined) entry.approximate = true;
+    entry.moment = add(entry.moment, scale(colliderCenterInBody(collider), collider.effectiveMass));
+    if (collider.shape === 'convexHull') entry.approximate = true;
   }
   return prepared.bodies.map((body, index) => {
     const { mass, moment, approximate } = weighted[index];
@@ -78,11 +99,13 @@ function movingSide(prepared, neighbours, jointIndex) {
   return { bodies: [...seen].sort((first, second) => first - second), closedLoop };
 }
 
-// Shortest turn from +X to the joint axis, the frame the solver builds around a generic joint's axis.
+// Shortest turn from +X to the joint axis, the frame the solver builds around a generic joint's axis. The solver reads the
+// axis as Float32 and turns it a half turn once it sits within 3 Float32 steps of -X (measured: a Y offset of 0.0006 gives
+// the half turn and 0.0007 the shortest turn), so this does the same instead of dividing a cancelled number.
 function jointFrameAxis(axis, letter) {
   const unit = GENERIC_AXIS_VECTORS[letter];
   const alignment = dot([1, 0, 0], axis);
-  if (alignment < -1 + 1e-9) return [-unit[0], unit[1], -unit[2]];
+  if (alignment < -1 + NEGATIVE_X_SNAP) return [-unit[0], unit[1], -unit[2]];
   const turnAxis = cross([1, 0, 0], axis);
   const half = { x: turnAxis[0], y: turnAxis[1], z: turnAxis[2], w: 1 + alignment };
   const length = Math.hypot(half.x, half.y, half.z, half.w);

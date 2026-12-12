@@ -284,7 +284,9 @@ How the load is worked out, at the starting pose and at rest:
 - Only gravity counts. Inertia, damping, contacts, force fields and buoyancy are ignored, so a `stalls` is a firm answer and an `ok` is a floor, not a promise.
 - The `Y` and `Z` axes of a generic joint use the frame the solver builds around the joint axis: the shortest turn from X to the axis.
 - A closed loop of joints is cut at body A: body A is never counted or crossed, each body counts once, and the entry carries `closedLoop: true`. Other joints in the loop may carry part of the weight, so treat that load as an upper bound.
-- With density instead of mass on a convex hull collider, the mass comes from its bounding box and the entry carries `approximateMass: true`.
+- A cone weighs from a quarter of its height above its base, as the solver does. A convex hull weighs from the middle of its bounding box, which is exact for a symmetric hull and a close estimate otherwise, so every entry that moves a hull carries `approximateMass: true`; with density instead of mass the hull mass also comes from its bounding box.
+- `jointMotor` and `spawn` events are ignored: the check reads the starting pose and the motors the definition starts with.
+- An axis within three Float32 steps of -X gets the same half turn frame the solver builds, so its Y and Z loads match the solver there.
 
 The definition is checked like a bake, with the same caps (`maxBodies`, `maxJoints`) as options, so a bad definition fails with the scene's own error, and a bad `marginalFactor` names what to pass. A motor between two fixed bodies is refused by those checks. The code loads on first use, so a scene that never asks costs nothing, and it is a library call only: no MCP tool or `scene_capabilities` entry exposes it.
 
