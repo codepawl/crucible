@@ -498,6 +498,83 @@ test('Delete removes a selected wire only from the viewport and never reaches St
   assert.equal(reached.filter(key => key === 'Delete').length, 0, 'the handled key stops before Studio shortcuts');
 });
 
+test('the editor fills its drawer: the drawer body, the tab panel and the editor are one flex chain with no fixed height', () => {
+  assert.match(NODE_EDITOR_CSS, /\.crucible-studio-drawer-body:not\(\[hidden\]\):has\([^{]*nodes-body\)\s*\{[^}]*display: flex;[^}]*flex-direction: column/);
+  assert.match(NODE_EDITOR_CSS, /\[role="tabpanel"\]:not\(\[hidden\]\):has\(> \.crucible-studio-nodes-body\)\s*\{[^}]*flex: 1 1 auto/);
+  assert.match(NODE_EDITOR_CSS, /\.crucible-studio \.crucible-studio-nodes-body \{[^}]*flex: 1 1 auto/);
+  const viewportRule = NODE_EDITOR_CSS.match(/\.crucible-studio-nodes-viewport \{[^}]*\}/)[0];
+  assert.match(viewportRule, /flex: 1 1 auto/);
+  assert.equal(/(?<![-\w])(block-size|height): \d+px/.test(viewportRule), false, 'the graph canvas has no fixed height');
+});
+
+test('the wheel pans the graph in both axes, Ctrl or Cmd with the wheel zooms, and Home frames the graph', async testContext => {
+  const ui = mountStudio(testContext);
+  const panel = await openNodesPanel(ui);
+  const viewport = panel.querySelector('.crucible-studio-nodes-viewport');
+  const world = panel.querySelector('.crucible-studio-nodes-world');
+  const transform = () => world.style.transform;
+  const start = transform();
+  dispatch(viewport, 'wheel', { deltaX: 20, deltaY: 40 });
+  assert.notEqual(transform(), start);
+  assert.match(transform(), /translate\(-4px, -24px\) scale\(1\)/, 'a swipe moves the graph by the scroll distance in both axes');
+  dispatch(viewport, 'wheel', { deltaX: 0, deltaY: 10, shiftKey: true });
+  assert.match(transform(), /translate\(-14px, -24px\) scale\(1\)/, 'Shift with the wheel pans sideways');
+  dispatch(viewport, 'wheel', { deltaY: -10, ctrlKey: true });
+  assert.match(transform(), /scale\(1\.15\)/, 'Ctrl with the wheel zooms');
+  dispatch(panel, 'pointerenter');
+  dispatch(viewport, 'keydown', { key: 'Home' });
+  assert.match(transform(), /translate\(24px, 24px\) scale\(1\)/, 'Home frames all nodes (the fake viewport has no size, so it falls back to the margin)');
+});
+
+test('Delete and Backspace over or inside the node editor never delete the selected scene object', async testContext => {
+  const ui = mountStudio(testContext);
+  const panel = await openNodesPanel(ui);
+  const viewport = panel.querySelector('.crucible-studio-nodes-viewport');
+  const sceneNodes = () => ui.controller.exportRecipe().nodes.length;
+  ui.controller.selectNode('hero');
+  assert.equal(ui.controller.selectedNodeId, 'hero');
+  const before = sceneNodes();
+  const reached = [];
+  const listener = event => reached.push(event.key);
+  ui.dom.document.addEventListener('keydown', listener);
+  testContext.after(() => ui.dom.document.removeEventListener('keydown', listener));
+
+  dispatch(viewport, 'pointerdown');
+  for (const key of ['Backspace', 'Delete']) dispatch(viewport, 'keydown', { key });
+  const card = panel.querySelector('.crucible-studio-node-card');
+  dispatch(card, 'pointerdown');
+  for (const key of ['Backspace', 'Delete']) dispatch(card, 'keydown', { key });
+  assert.deepEqual(reached.filter(key => key === 'Backspace' || key === 'Delete'), [], 'the keys stop before Studio while focus or the pointer is in the editor');
+  assert.equal(sceneNodes(), before);
+
+  dispatch(panel, 'pointerenter');
+  ui.dom.document.activeElement = ui.dom.document.body;
+  dispatch(ui.dom.document.body, 'keydown', { key: 'Backspace' });
+  assert.equal(reached.includes('Backspace'), false, 'with only the pointer over the editor the key is still held back');
+  dispatch(panel, 'pointerleave');
+  assert.equal(sceneNodes(), before);
+
+  const field = panel.querySelector('input');
+  const typed = dispatch(field, 'keydown', { key: 'Backspace' });
+  assert.equal(typed.defaultPrevented, false, 'Backspace in a focused field still edits the field');
+});
+
+test('Delete removes a clicked card unless it is the locked output, and a node click selects it', async testContext => {
+  const ui = mountStudio(testContext);
+  const panel = await openNodesPanel(ui);
+  const cards = () => panel.querySelectorAll('.crucible-studio-node-card');
+  const before = cards().length;
+  const removable = cards().find(card => card.querySelector('.crucible-studio-node-delete'));
+  const locked = cards().find(card => !card.querySelector('.crucible-studio-node-delete'));
+  dispatch(panel, 'pointerenter');
+  dispatch(locked, 'pointerdown');
+  dispatch(locked, 'keydown', { key: 'Delete' });
+  assert.equal(cards().length, before, 'a locked card stays');
+  dispatch(removable, 'pointerdown');
+  assert.equal(removable.dataset.selected, 'true');
+  dispatch(removable, 'keydown', { key: 'Delete' });
+  assert.equal(cards().length, before - 1);
+});
 test('the dragged wire is assigned its source colour:Color sources use the accent, Fac sources the neutral wire colour', async testContext => {
   const colourRule = type => new RegExp(`\\.crucible-studio-nodes-wire-preview\\[data-socket-type="${type}"\\][^{]*\\{[^}]*--wire-colour: var\\(--studio-accent\\)`);
   assert.match(NODE_EDITOR_CSS, colourRule('color'));
