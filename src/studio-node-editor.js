@@ -8,6 +8,7 @@ import {
   NODE_CATALOG,
   NODE_DOMAINS,
   NODE_EDITOR_CSS,
+  SOCKET_DOT_SIZE,
   ZOOM_STEP,
   ensureNodeEditorStyles,
 } from './studio-node-editor-catalog.js';
@@ -37,7 +38,10 @@ import {
   serializeNodeGraph,
   simplifyNodeGraph,
 } from './studio-node-editor-compile.js';
-import { SNAP_RADIUS, linksTouching, nearestSocket, socketAnchor, wirePath } from './studio-node-wires.js';
+import { SNAP_RADIUS, cardBox, linksTouching, nearestSocket, socketAnchor, wirePath } from './studio-node-wires.js';
+
+/** Length of the wire drawn above the card edge at each end, in graph pixels. */
+const WIRE_END_LENGTH = 12;
 
 export {
   AI_NODE_PRESETS,
@@ -163,7 +167,11 @@ export function createNodeEditorPanel({ documentReference, controller, announce 
   const wireSvg = documentReference.createElementNS(svgNS, 'svg');
   wireSvg.setAttribute('class', 'crucible-studio-nodes-wires');
   const nodesLayer = createElement(documentReference, 'div', { className: 'crucible-studio-nodes-layer' });
-  const world = createElement(documentReference, 'div', { className: 'crucible-studio-nodes-world' }, wireSvg, nodesLayer);
+  // Above the cards, so the end of a wire stays visible where it meets a socket on a card edge.
+  const endsSvg = documentReference.createElementNS(svgNS, 'svg');
+  endsSvg.setAttribute('class', 'crucible-studio-nodes-wires');
+  const endsLayer = createElement(documentReference, 'div', { className: 'crucible-studio-nodes-ends' }, endsSvg);
+  const world = createElement(documentReference, 'div', { className: 'crucible-studio-nodes-world' }, wireSvg, nodesLayer, endsLayer);
   const viewport = createElement(documentReference, 'div', { className: 'crucible-studio-nodes-viewport', dataset: { panning: 'false' } }, world);
 
   // AI Node Builder & Explainer
@@ -266,6 +274,7 @@ export function createNodeEditorPanel({ documentReference, controller, announce 
 
   function setWireHover(record, hovering) {
     record.group.dataset.hover = hovering ? 'true' : 'false';
+    for (const dot of record.endDots) dot.dataset.hover = hovering ? 'true' : 'false';
     const { link } = record;
     for (const key of [socketKey(link.fromNode, 'out', link.fromSocket), socketKey(link.toNode, 'in', link.toSocket)]) {
       const button = socketButtons.get(key);
@@ -275,7 +284,10 @@ export function createNodeEditorPanel({ documentReference, controller, announce 
 
   function selectLink(linkId) {
     selectedLinkId = linkId;
-    for (const [id, record] of wireRecords) record.group.dataset.selected = id === linkId ? 'true' : 'false';
+    for (const [id, record] of wireRecords) {
+      record.group.dataset.selected = id === linkId ? 'true' : 'false';
+      record.stubs.dataset.selected = id === linkId ? 'true' : 'false';
+    }
   }
 
   function createWireRecord(link, graph) {
@@ -293,7 +305,18 @@ export function createNodeEditorPanel({ documentReference, controller, announce 
     path.setAttribute('data-socket-type', socketType);
     const hit = createSvgPath('crucible-studio-nodes-wire-hit');
     group.append(path, hit);
-    const record = { link, group, path, hit };
+    const stubs = documentReference.createElementNS(svgNS, 'g');
+    stubs.setAttribute('class', 'crucible-studio-nodes-wire-group');
+    stubs.setAttribute('data-socket-type', socketType);
+    stubs.dataset.selected = link.id === selectedLinkId ? 'true' : 'false';
+    const stubPaths = [createSvgPath('crucible-studio-nodes-wire-stub'), createSvgPath('crucible-studio-nodes-wire-stub')];
+    stubs.append(...stubPaths);
+    const inputType = findSocket(activeDomain, toNode.type, link.toSocket, 'in')?.type ?? socketType;
+    const endDots = [socketType, inputType].map(type => createElement(documentReference, 'span', {
+      className: 'crucible-studio-socket-dot crucible-studio-nodes-wire-end',
+      dataset: { socketType: type, hover: 'false' },
+    }));
+    const record = { link, group, path, hit, stubs, stubPaths, endDots };
     hit.addEventListener('pointerenter', () => setWireHover(record, true));
     hit.addEventListener('pointerleave', () => setWireHover(record, false));
     hit.addEventListener('click', event => {
@@ -309,9 +332,34 @@ export function createNodeEditorPanel({ documentReference, controller, announce 
     const fromNode = findNode(graph, link.fromNode);
     const toNode = findNode(graph, link.toNode);
     if (!fromNode || !toNode) return;
-    const path = wirePath(anchorOf(fromNode, link.fromSocket, 'out'), anchorOf(toNode, link.toSocket, 'in'));
+    const start = anchorOf(fromNode, link.fromSocket, 'out');
+    const end = anchorOf(toNode, link.toSocket, 'in');
+    const path = wirePath(start, end, {
+      fromBox: cardBox(NODE_CATALOG[activeDomain]?.[fromNode.type], fromNode),
+      toBox: cardBox(NODE_CATALOG[activeDomain]?.[toNode.type], toNode),
+      lane: laneOf(graph, link),
+    });
     record.path.setAttribute('d', path);
     record.hit.setAttribute('d', path);
+    record.stubPaths[0].setAttribute('d', `M ${start.x} ${start.y} H ${start.x + WIRE_END_LENGTH}`);
+    record.stubPaths[1].setAttribute('d', `M ${end.x - WIRE_END_LENGTH} ${end.y} H ${end.x}`);
+    placeEndDot(record.endDots[0], start);
+    placeEndDot(record.endDots[1], end);
+  }
+
+  /** Position among the links that join the same two cards, so parallel detours take their own lanes. */
+  function laneOf(graph, link) {
+    let lane = 0;
+    for (const other of graph.links) {
+      if (other.id === link.id) return lane;
+      if (other.fromNode === link.fromNode && other.toNode === link.toNode) lane += 1;
+    }
+    return lane;
+  }
+
+  function placeEndDot(dot, anchor) {
+    dot.style.left = `${anchor.x - SOCKET_DOT_SIZE / 2}px`;
+    dot.style.top = `${anchor.y - SOCKET_DOT_SIZE / 2}px`;
   }
 
   /** Rebuilds every wire. Used when the graph itself changes; a node move uses updateWires instead. */
@@ -328,6 +376,8 @@ export function createNodeEditorPanel({ documentReference, controller, announce 
     previewPath = createSvgPath('crucible-studio-nodes-wire-preview');
     previewPath.hidden = true;
     wireSvg.replaceChildren(...[...wireRecords.values()].map(record => record.group), previewPath);
+    endsSvg.replaceChildren(...[...wireRecords.values()].map(record => record.stubs));
+    endsLayer.replaceChildren(endsSvg, ...[...wireRecords.values()].flatMap(record => record.endDots));
     updatePreview();
   }
 
@@ -410,6 +460,7 @@ export function createNodeEditorPanel({ documentReference, controller, announce 
     const end = target ? { x: target.x, y: target.y } : point;
     previewPath.setAttribute('d', wirePath(anchorOf(fromNode, connectingFrom.socketId, 'out'), end));
     previewPath.dataset.snapped = target ? 'true' : 'false';
+    previewPath.setAttribute('data-socket-type', findSocket(activeDomain, fromNode.type, connectingFrom.socketId, 'out')?.type ?? 'float');
     previewPath.hidden = false;
   }
 

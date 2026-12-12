@@ -28,6 +28,8 @@ import {
   serializeNodeGraph,
   simplifyNodeGraph,
 } from '../src/studio-node-editor.js';
+import { SOCKET_DOT_SIZE } from '../src/studio-node-editor-catalog.js';
+import { SNAP_RADIUS, socketAnchor } from '../src/studio-node-wires.js';
 import { byDataset, byLabel, createFakeRenderer, dispatch, installStudioDom } from './support/studio-dom.mjs';
 
 function makeBaseRecipe(extra = {}) {
@@ -381,6 +383,65 @@ test('interactive DOM canvas supports domain switching, adding/wiring/dragging/d
   const deleteButton = panel.querySelector('.crucible-studio-node-delete');
   assert.ok(deleteButton);
   deleteButton.click();
+});
+
+function socketButtonOf(card, socketId, direction) {
+  return card.querySelectorAll('.crucible-studio-socket-btn').find(button => button.dataset.socketId === socketId && button.dataset.socketDir === direction);
+}
+
+function screenPointOf(panel, card, socketId, direction) {
+  const [, panX, panY, zoom] = panel.querySelector('.crucible-studio-nodes-world').style.transform.match(/translate\(([-\d.]+)px, ([-\d.]+)px\) scale\(([-\d.]+)\)/).map(Number);
+  const definition = NODE_CATALOG.shader[card.dataset.nodeType];
+  const node = { x: Number.parseFloat(card.style.left), y: Number.parseFloat(card.style.top) };
+  const anchor = socketAnchor(definition, node, socketId, direction);
+  return { anchor, x: panX + anchor.x * zoom, y: panY + anchor.y * zoom, zoom };
+}
+
+test('wire ends sit in a layer above the cards, one dot per end, on the socket centres', async testContext => {
+  const ui = mountStudio(testContext);
+  const panel = await openNodesPanel(ui);
+  const world = panel.querySelector('.crucible-studio-nodes-world');
+  const children = [...world.children].map(child => child.className);
+  assert.ok(children.indexOf('crucible-studio-nodes-ends') > children.indexOf('crucible-studio-nodes-layer'), 'the ends layer is drawn after the cards');
+  const wires = panel.querySelectorAll('.crucible-studio-nodes-wire');
+  const dots = panel.querySelectorAll('.crucible-studio-nodes-wire-end');
+  assert.ok(wires.length > 0);
+  assert.equal(dots.length, wires.length * 2);
+  assert.ok(dots.every(dot => dot.className.includes('crucible-studio-socket-dot') && dot.dataset.socketType), 'a dot carries the socket shape cue');
+  assert.equal(panel.querySelectorAll('.crucible-studio-nodes-wire-stub').length, wires.length * 2);
+  const firstWire = wires[0].getAttribute('d').match(/^M ([-\d.]+) ([-\d.]+)/);
+  assert.equal(dots[0].style.left, `${Number(firstWire[1]) - SOCKET_DOT_SIZE / 2}px`);
+  assert.equal(dots[0].style.top, `${Number(firstWire[2]) - SOCKET_DOT_SIZE / 2}px`);
+});
+
+test('a dragged wire takes its source colour and the target ring shows only inside the snap radius', async testContext => {
+  const ui = mountStudio(testContext);
+  const panel = await openNodesPanel(ui);
+  panel.querySelector('.crucible-studio-nodes-add-btn').click();
+  byDataset(panel.querySelector('.crucible-studio-nodes-palette'), 'addNodeType', 'noise_texture').click();
+  const noiseCard = byDataset(panel, 'nodeType', 'noise_texture');
+  const bsdfCard = byDataset(panel, 'nodeType', 'principled_bsdf');
+  const source = socketButtonOf(noiseCard, 'fac', 'out');
+  const target = socketButtonOf(bsdfCard, 'roughness', 'in');
+  source.click();
+  assert.equal(source.dataset.active, 'true');
+  const viewport = panel.querySelector('.crucible-studio-nodes-viewport');
+  const preview = panel.querySelector('.crucible-studio-nodes-wire-preview');
+  const targetPoint = screenPointOf(panel, bsdfCard, 'roughness', 'in');
+
+  dispatch(viewport, 'pointermove', { clientX: targetPoint.x + 4, clientY: targetPoint.y + 3 });
+  ui.dom.runAnimationFrames(16);
+  assert.equal(preview.getAttribute('data-socket-type'), 'float', 'the dragged wire has its source socket type');
+  assert.equal(preview.dataset.snapped, 'true');
+  assert.equal(target.dataset.snap, 'true', 'the ring shows on the target socket');
+  assert.ok(preview.getAttribute('d').endsWith(`${targetPoint.anchor.x} ${targetPoint.anchor.y}`), 'the wire ends on the target socket centre while snapped');
+
+  const freePoint = { x: targetPoint.x + (SNAP_RADIUS + 20) * targetPoint.zoom, y: targetPoint.y };
+  dispatch(viewport, 'pointermove', { clientX: freePoint.x, clientY: freePoint.y });
+  ui.dom.runAnimationFrames(32);
+  assert.equal(preview.dataset.snapped, 'false');
+  assert.equal(target.dataset.snap, 'false', 'no ring outside the snap radius');
+  assert.notEqual(source.dataset.snap, 'true', 'the source socket never shows the target ring');
 });
 
 test('explainNodeGraph and simplifyNodeGraph handle empty and passthrough graphs cleanly', () => {

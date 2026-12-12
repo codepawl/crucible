@@ -1,4 +1,16 @@
-import { NODE_CARD_WIDTH, SOCKET_OFFSET_TOP, SOCKET_ROW_HEIGHT } from './studio-node-editor-catalog.js';
+import {
+  NODE_BODY_GAP,
+  NODE_BODY_PADDING,
+  NODE_BORDER,
+  NODE_CARD_WIDTH,
+  NODE_HEAD_HEIGHT,
+  NODE_PARAM_GAP,
+  NODE_PARAM_ROW_HEIGHT,
+  SOCKET_BOX_HEIGHT,
+  SOCKET_OFFSET_TOP,
+  SOCKET_ROW_GAP,
+  SOCKET_ROW_HEIGHT,
+} from './studio-node-editor-catalog.js';
 
 // Pure geometry for the wires of the node editor. Every number comes from the graph and the layout
 // constants, never from a measured DOM rectangle, so a wire is exact at every zoom, pan and pixel ratio.
@@ -11,6 +23,14 @@ export const MAX_TANGENT = 240;
 export const BACKWARD_REACH = 40;
 /** Vertical gap a looped link keeps between its two sockets. */
 export const LOOP_CLEARANCE = 80;
+/** Length of the straight run a detour keeps at each socket. */
+export const STUB_LENGTH = 24;
+/** Gap a detour keeps between its run and the nearer edge of both cards. */
+export const CARD_CLEARANCE = 16;
+/** Distance between two detours that join the same pair of cards. */
+export const LANE_GAP = 8;
+/** Radius of the rounded corners of a detour. */
+export const CORNER_RADIUS = 12;
 /** Pick radius around an input socket while a wire is dragged, in screen pixels. */
 export const SNAP_RADIUS = 28;
 
@@ -41,16 +61,99 @@ function horizontalHandle(from, to) {
   return Math.min(MAX_TANGENT, Math.max(MIN_TANGENT, reach, tilt));
 }
 
+/** Height of a card from the layout constants, so a detour can clear it without measuring the page. */
+export function cardHeight(definition) {
+  const rows = (definition?.inputs?.length ?? 0) + (definition?.outputs?.length ?? 0);
+  const params = definition?.params?.length ?? 0;
+  const socketsHeight = rows > 0 ? rows * SOCKET_BOX_HEIGHT + (rows - 1) * SOCKET_ROW_GAP : 0;
+  const paramsHeight = params > 0 ? NODE_BODY_GAP + params * NODE_PARAM_ROW_HEIGHT + (params - 1) * NODE_PARAM_GAP : 0;
+  return 2 * NODE_BORDER + NODE_HEAD_HEIGHT + 2 * NODE_BODY_PADDING + socketsHeight + paramsHeight;
+}
+
+/** The rectangle a card covers in graph space. */
+export function cardBox(definition, node) {
+  return { x: node.x, y: node.y, width: NODE_CARD_WIDTH, height: cardHeight(definition) };
+}
+
 function pair(x, y) {
   return `${format(x)} ${format(y)}`;
 }
 
+function segmentCrossesBox(a, b, box) {
+  const left = Math.min(a.x, b.x);
+  const right = Math.max(a.x, b.x);
+  const top = Math.min(a.y, b.y);
+  const bottom = Math.max(a.y, b.y);
+  return right > box.x && left < box.x + box.width && bottom > box.y && top < box.y + box.height;
+}
+
+function detourPoints(from, to, boxes, lane, side) {
+  const shift = lane * LANE_GAP;
+  const leaveX = from.x + STUB_LENGTH + shift;
+  const enterX = to.x - STUB_LENGTH - shift;
+  const runY = side < 0
+    ? Math.min(boxes[0].y, boxes[1].y) - CARD_CLEARANCE - shift
+    : Math.max(boxes[0].y + boxes[0].height, boxes[1].y + boxes[1].height) + CARD_CLEARANCE + shift;
+  return [from, { x: leaveX, y: from.y }, { x: leaveX, y: runY }, { x: enterX, y: runY }, { x: enterX, y: to.y }, to];
+}
+
+function polylineLength(points) {
+  let total = 0;
+  for (let index = 1; index < points.length; index += 1) {
+    total += Math.abs(points[index].x - points[index - 1].x) + Math.abs(points[index].y - points[index - 1].y);
+  }
+  return total;
+}
+
+function crossesBoxes(points, boxes) {
+  for (let index = 1; index < points.length; index += 1) {
+    if (boxes.some(box => segmentCrossesBox(points[index - 1], points[index], box))) return true;
+  }
+  return false;
+}
+
+function roundedPolyline(points) {
+  const parts = [`M ${pair(points[0].x, points[0].y)}`];
+  for (let index = 1; index < points.length - 1; index += 1) {
+    const previous = points[index - 1];
+    const corner = points[index];
+    const next = points[index + 1];
+    const before = Math.abs(corner.x - previous.x) + Math.abs(corner.y - previous.y);
+    const after = Math.abs(next.x - corner.x) + Math.abs(next.y - corner.y);
+    const radius = Math.min(CORNER_RADIUS, before / 2, after / 2);
+    const enter = { x: corner.x - Math.sign(corner.x - previous.x) * radius, y: corner.y - Math.sign(corner.y - previous.y) * radius };
+    const leave = { x: corner.x + Math.sign(next.x - corner.x) * radius, y: corner.y + Math.sign(next.y - corner.y) * radius };
+    parts.push(`L ${pair(enter.x, enter.y)}`, `Q ${pair(corner.x, corner.y)} ${pair(leave.x, leave.y)}`);
+  }
+  const last = points.at(-1);
+  parts.push(`L ${pair(last.x, last.y)}`);
+  return parts.join(' ');
+}
+
 /**
- * One continuous cubic path from an output to an input. Both ends leave horizontally, the handle grows with
- * distance and never drops below MIN_TANGENT. A link that would fold back on itself runs through a mid point
- * that clears the sockets vertically, so it draws a clean S instead of a kink.
+ * A link whose input lies left of its output leaves by a short stub, runs above or below both cards with a
+ * clear gap and enters the input by a short stub, with rounded corners. The shorter side that stays clear of
+ * both cards wins. `lane` moves a parallel link outwards so two links between the same cards never overlap.
  */
-export function wirePath(from, to) {
+function detourPath(from, to, route) {
+  const boxes = [route.fromBox, route.toBox];
+  const lane = route.lane ?? 0;
+  const candidates = [-1, 1]
+    .map(side => detourPoints(from, to, boxes, lane, side))
+    .sort((first, second) => polylineLength(first) - polylineLength(second));
+  const chosen = candidates.find(points => !crossesBoxes(points, boxes)) ?? candidates[0];
+  return roundedPolyline(chosen);
+}
+
+/**
+ * One continuous path from an output to an input; a forward link is a cubic. Both ends leave horizontally, the handle grows with
+ * distance and never drops below MIN_TANGENT. A link that would fold back on itself runs through a mid point
+ * that clears the sockets vertically, so it draws a clean S instead of a kink. When `route` is
+ * `{ fromBox, toBox, lane }` and the input lies less than one stub right of the output, the link detours
+ * around both cards instead.
+ */
+export function wirePath(from, to, route = null) {
+  if (route?.fromBox && route?.toBox && to.x - from.x < STUB_LENGTH) return detourPath(from, to, route);
   const handle = horizontalHandle(from, to);
   const deltaX = to.x - from.x;
   const deltaY = to.y - from.y;
