@@ -234,7 +234,7 @@ const MIRROR_TAG_SWAPS = Object.freeze({
  * a closed half gives a closed whole. Mirrored faces get the tag `<name>.mirrored`, and their axis tags swap
  * sides (left and right for x, top and bottom for y, front and back for z).
  */
-export function mirrorMesh(mesh, { axis = 'x', merge = 0.001, name = 'mirror' } = {}) {
+export function mirrorMesh(mesh, { axis = 'x', merge = 0.001, name = 'mirror', carryPoints = false } = {}) {
   const axisIndex = AXES[axis];
   if (axisIndex === undefined) throw new RangeError('axis must be x, y or z.');
   const builder = new MeshBuilder(mesh);
@@ -247,7 +247,7 @@ export function mirrorMesh(mesh, { axis = 'x', merge = 0.001, name = 'mirror' } 
       point[axisIndex] = 0;
       onPlane[vertex] = 1;
     }
-    original[vertex] = builder.addVertex(point[0], point[1], point[2]);
+    original[vertex] = builder.addVertex(point[0], point[1], point[2], carryPoints ? vertex : -1);
   }
   for (let vertex = 0; vertex < mesh.vertexCount; vertex++) {
     if (onPlane[vertex]) {
@@ -256,7 +256,7 @@ export function mirrorMesh(mesh, { axis = 'x', merge = 0.001, name = 'mirror' } 
     }
     const point = [mesh.positions[vertex * 3], mesh.positions[vertex * 3 + 1], mesh.positions[vertex * 3 + 2]];
     point[axisIndex] = -point[axisIndex];
-    mirrored[vertex] = builder.addVertex(point[0], point[1], point[2]);
+    mirrored[vertex] = builder.addVertex(point[0], point[1], point[2], carryPoints ? vertex : -1);
   }
   for (let face = 0; face < mesh.faceCount; face++) copyFace(builder, mesh, face, original);
   for (let face = 0; face < mesh.faceCount; face++) {

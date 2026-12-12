@@ -10,7 +10,8 @@ import { meshBoolean, BOOLEAN_OPERATIONS } from './mesh-boolean.js';
 import { createMeshData } from './mesh-data.js';
 import { solidifyMesh } from './mesh-stack.js';
 import { ARRAY_SHAPE_FIELDS, arrayMeshShaped, fitLengthCopyBound, fittedCount, normalizeArrayShape } from './mesh-array-shapes.js';
-import { mirrorMeshAxes } from './mesh-reshape.js';
+import { mirrorWithOptions, normalizeMirrorOptions, MIRROR_OPTION_FIELDS } from './mesh-mirror-options.js';
+import { normalizeRemoveDisconnected } from './mesh-remove-disconnected.js';
 import {
   bevelEdges, MAX_BEVEL_SEGMENTS, BEVEL_AFFECT_TYPES, BEVEL_OFFSET_TYPES, BEVEL_VMESH_METHODS, BEVEL_MITER_MODES,
 } from './mesh-bevel.js';
@@ -269,6 +270,7 @@ function editFields(op, definition) {
   if (op === 'remesh') return [...definition.fields, ...REMESH_FINISH_FIELDS];
   if (op === 'array') return [...definition.fields, ...ARRAY_SHAPE_FIELDS];
   if (op === 'shrinkwrap') return [...definition.fields, ...SHRINKWRAP_PROJECTION_FIELDS];
+  if (op === 'mirror') return [...definition.fields, ...MIRROR_OPTION_FIELDS];
   return ELEMENT_MOVE_OPERATIONS.includes(op) ? [...definition.fields, ...ELEMENT_SELECTION_FIELDS] : definition.fields;
 }
 
@@ -383,7 +385,8 @@ export function normalizeMeshEdits(edits) {
         for (const flag of ['bisect', 'flip']) {
           if (editBoolean(edit[flag], index, flag)) normalized[flag] = true;
         }
-        if (normalized.flip && !normalized.bisect) throw editField(index, 'flip', true, 'used with bisect: true, because flip chooses the side bisect keeps; remove flip or set bisect');
+        normalizeMirrorOptions(edit, normalized, index, finiteNumber);
+        if (normalized.flip && !normalized.bisect && !normalized.clipping) throw editField(index, 'flip', true, 'used with bisect: true, because flip chooses the side bisect keeps; remove flip or set bisect');
         normalized.merge = edit.merge === undefined ? 0.001 : finiteNumber(edit.merge, index, 'merge', { minimum: 0, maximum: 1e3 });
         break;
       case 'array':
@@ -607,6 +610,7 @@ export function normalizeMeshEdits(edits) {
           if (typeof edit.preserveVolume !== 'boolean') throw editField(index, 'preserveVolume', edit.preserveVolume, 'true or false');
           normalized.preserveVolume = edit.preserveVolume;
         }
+        normalizeRemoveDisconnected(edit, normalized, index, editField, finiteNumber);
         break;
       case 'retopo':
         normalized.targetFaces = editInteger(edit.targetFaces, index, 'targetFaces', MIN_RETOPO_FACES, MAX_RETOPO_FACES);
@@ -1020,7 +1024,7 @@ function normalizeSolidifyOptions(edit, normalized, index) {
 }
 
 const GENERATORS = Object.freeze({
-  mirror: (mesh, edit) => mirrorMeshAxes(mesh, { ...edit, axes: edit.axes ?? [edit.axis] }),
+  mirror: mirrorWithOptions,
   array: (mesh, edit) => arrayMeshShaped(mesh, edit.fitLength === undefined ? edit : { ...edit, count: undefined }),
   solidify: (mesh, edit) => solidifyMesh(mesh, edit),
 });
