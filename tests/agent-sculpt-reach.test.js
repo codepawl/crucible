@@ -31,6 +31,7 @@ const MASK_AND_HIDE_ENTRIES = [
   { filter: 'hide', maskAbove: 0.5 },
   { filter: 'show_all' },
   { filter: 'detail', center: [0, 1, 0], radius: 1, size: 0.2, collapse: true },
+  { filter: 'cloth', mode: 'gravity', axis: [0, -1, 0], strength: 0.3, iterations: 2 },
 ];
 
 function meshRecipe(strokes) {

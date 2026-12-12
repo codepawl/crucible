@@ -119,7 +119,7 @@ test('mask operations refuse bad input with an error that says what to pass', ()
   assert.throws(run({ filter: 'hide', faceSets: [] }), /faceSets must be a list of 1 to 64 face set ids/);
   assert.throws(run({ filter: 'hide', faceSets: [-1] }), /faceSets must be a list/);
   assert.throws(run({ filter: 'show_all', faceSets: [1] }), /remove "faceSets"/);
-  assert.throws(run({ filter: 'nope' }), /one of smooth, inflate, relax, sharpen, enhance, grow_mask, shrink_mask, sharpen_mask, hide, show_all, detail/);
+  assert.throws(run({ filter: 'nope' }), /one of smooth, inflate, relax, sharpen, enhance, grow_mask, shrink_mask, sharpen_mask, hide, show_all, detail, cloth/);
 });
 
 test('a recipe edit names the bad field of a mask operation by its path', () => {
