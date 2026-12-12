@@ -57,6 +57,23 @@ export const FORBIDDEN_HEADER_NAMES = new Set([
   'proxy-authorization',
 ]);
 
+/**
+ * Only OpenAI itself serves the Responses API. When `--base-url` moves an `openai-responses` provider to another
+ * host (Ollama, vLLM, LiteLLM, a proxy), that host speaks Chat Completions, so the route falls back to `openai`.
+ */
+function formatForOverriddenBaseUrl(baseProfile, overriddenBaseUrl) {
+  if (baseProfile.format !== 'openai-responses' || !overriddenBaseUrl) {
+    return baseProfile.format;
+  }
+  let host = '';
+  try {
+    host = new URL(overriddenBaseUrl).host;
+  } catch {
+    host = '';
+  }
+  return host === new URL(baseProfile.baseUrl).host ? 'openai-responses' : 'openai';
+}
+
 export const BUILT_IN_PROVIDERS = Object.freeze({
   crucible: Object.freeze({
     name: 'crucible',
@@ -1012,7 +1029,7 @@ export async function resolveRouteChain({
       primaryProfile = validateProviderProfile(baseProfile.name, {
         ...baseProfile,
         baseUrl: effectiveBaseUrl ?? baseProfile.baseUrl,
-        format: effectiveFormat ?? baseProfile.format,
+        format: effectiveFormat ?? formatForOverriddenBaseUrl(baseProfile, effectiveBaseUrl),
         apiKeyEnv: apiKeyEnv ?? baseProfile.apiKeyEnv,
         auth: apiKeyEnv ? (effectiveFormat === 'anthropic' || baseProfile.format === 'anthropic' ? 'anthropic-key' : 'bearer') : baseProfile.auth,
         attribution: attribution ?? baseProfile.attribution,

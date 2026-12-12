@@ -41,6 +41,22 @@ async function createTempDirectory(prefix) {
   return mkdtemp(join(tmpdir(), prefix));
 }
 
+test('the built-in openai provider keeps the Responses API on OpenAI and falls back to Chat Completions on another host', async () => {
+  const directory = await createTempDirectory('crucible-openai-format-');
+  try {
+    const environment = { CRUCIBLE_CONFIG_DIR: directory, OPENAI_API_KEY: 'key' };
+    const formatFor = async options => (await resolveRouteChain({ provider: 'openai', environment, ...options })).routes[0].format;
+    assert.equal(await formatFor({}), 'openai-responses');
+    assert.equal(await formatFor({ baseUrl: 'https://api.openai.com/v1' }), 'openai-responses');
+    assert.equal(await formatFor({ apiKeyEnv: 'OTHER_OPENAI_KEY' }), 'openai-responses');
+    assert.equal(await formatFor({ baseUrl: 'http://127.0.0.1:11434/v1' }), 'openai');
+    assert.equal(await formatFor({ baseUrl: 'http://127.0.0.1:11434/v1', apiFormat: 'openai-responses' }), 'openai-responses');
+    assert.equal(await formatFor({ apiFormat: 'openai' }), 'openai');
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test('built-in providers cover crucible default and documented OpenAI/Anthropic endpoints', () => {
   assert.equal(BUILT_IN_PROVIDERS.crucible.managedProxy, true);
   assert.equal(BUILT_IN_PROVIDERS.crucible.format, 'anthropic');

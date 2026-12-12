@@ -200,7 +200,7 @@ function formatProviderLine(provider) {
       : `missing ${provider.apiKeyEnv ?? 'auth'}`;
   const originTag = provider.builtIn ? 'built-in' : 'custom';
   const modelText = provider.defaultModel ? ` | model=${provider.defaultModel}` : '';
-  return `${defaultMark}${provider.name.padEnd(12)} ${provider.format.padEnd(9)} ${statusTag.padEnd(28)} ${provider.baseUrl}${modelText} [${originTag}]`;
+  return `${defaultMark}${provider.name.padEnd(12)} ${provider.format.padEnd(16)} ${statusTag.padEnd(28)} ${provider.baseUrl}${modelText} [${originTag}]`;
 }
 
 function runWithProbeTimeout(promise, providerName, timeoutMs = PROBE_TIMEOUT_MS) {
@@ -313,13 +313,13 @@ function formatProbeLine(result) {
   if (result.status === 'ready') {
     const latencyText = `${result.latencyMs} ms`.padStart(7);
     const freeSummary = (result.freeModelsCount ?? 0) > 0 ? `, ${result.freeModelsCount} free` : '';
-    return `${defaultMark}${result.provider.padEnd(12)} ${result.format.padEnd(9)} ready        ${latencyText} | ${result.modelsCount} model(s)${freeSummary}`;
+    return `${defaultMark}${result.provider.padEnd(12)} ${result.format.padEnd(16)} ready        ${latencyText} | ${result.modelsCount} model(s)${freeSummary}`;
   }
   if (result.status === 'failed') {
     const latencyText = result.latencyMs === null ? '      -' : `${result.latencyMs} ms`.padStart(7);
-    return `${defaultMark}${result.provider.padEnd(12)} ${result.format.padEnd(9)} failed       ${latencyText} | ${result.error}`;
+    return `${defaultMark}${result.provider.padEnd(12)} ${result.format.padEnd(16)} failed       ${latencyText} | ${result.error}`;
   }
-  return `${defaultMark}${result.provider.padEnd(12)} ${result.format.padEnd(9)} unconfigured       - | ${result.error}`;
+  return `${defaultMark}${result.provider.padEnd(12)} ${result.format.padEnd(16)} unconfigured       - | ${result.error}`;
 }
 
 function buildProbeRecommendations(sortedResults) {

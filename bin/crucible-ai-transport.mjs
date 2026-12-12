@@ -1197,7 +1197,22 @@ export function convertMessagesToOpenAiResponses(anthropicMessages, { includeVis
  * Normalize a Responses API response object into Crucible's canonical turn shape. Its output items are mapped onto
  * a Chat Completions message so tool arguments are parsed by the same code for both wire formats.
  */
+const RETRYABLE_RESPONSES_ERROR_CODES = new Set(['server_error', 'rate_limit_exceeded', 'overloaded', 'timeout']);
+
+/** A Responses API failure: server-side codes are worth a retry, a bad prompt or an oversized context is not. */
+function createResponsesFailureError(providerError) {
+  const code = typeof providerError?.code === 'string' && providerError.code ? providerError.code : 'server_error';
+  const detail = typeof providerError?.message === 'string' && providerError.message ? providerError.message : code;
+  const failureError = new Error(`The provider reported an error partway through its answer: ${String(detail).slice(0, MAX_ERROR_MESSAGE_LENGTH)}`);
+  failureError.category = RETRYABLE_RESPONSES_ERROR_CODES.has(code) ? 'retryable' : 'fatal';
+  failureError.status = code;
+  return failureError;
+}
+
 export function normalizeOpenAiResponsesPayload(payload) {
+  if (payload?.status === 'failed' || isPlainObject(payload?.error)) {
+    throw createResponsesFailureError(payload?.error);
+  }
   const outputItems = Array.isArray(payload?.output) ? payload.output : [];
   const textParts = [];
   const toolCalls = [];
@@ -1214,13 +1229,14 @@ export function normalizeOpenAiResponsesPayload(payload) {
       toolCalls.push({ id: item.call_id, type: 'function', function: { name: item.name, arguments: item.arguments } });
     }
   }
-  const stoppedAtLimit = payload?.status === 'incomplete' && payload?.incomplete_details?.reason === 'max_output_tokens';
+  const incompleteReason = payload?.status === 'incomplete' ? payload?.incomplete_details?.reason : null;
+  const incompleteFinishReasons = { max_output_tokens: 'length', content_filter: 'content_filter' };
   const usage = isPlainObject(payload?.usage) ? payload.usage : {};
   return normalizeOpenAiResponse({
     id: payload?.id ?? null,
     model: payload?.model ?? null,
     choices: [{
-      finish_reason: toolCalls.length > 0 ? 'tool_calls' : stoppedAtLimit ? 'length' : 'stop',
+      finish_reason: toolCalls.length > 0 ? 'tool_calls' : incompleteFinishReasons[incompleteReason] ?? 'stop',
       message: {
         content: textParts.join('\n\n') || null,
         ...(toolCalls.length > 0 ? { tool_calls: toolCalls } : {}),
@@ -1252,10 +1268,10 @@ export async function consumeOpenAiResponsesSseStream(response, {
       continue;
     }
     if (chunk?.type === 'error') {
-      throw createStreamError(chunk, 'stream_error');
+      throw createResponsesFailureError(isPlainObject(chunk.error) ? chunk.error : chunk);
     }
     if (chunk?.type === 'response.failed') {
-      throw createStreamError(chunk.response?.error ?? { message: 'The response failed.' }, 'stream_error');
+      throw createResponsesFailureError(chunk.response?.error ?? { message: 'The response failed.' });
     }
     if (chunk?.type === 'response.output_text.delta' && typeof chunk.delta === 'string' && chunk.delta) {
       if (ttftMs === null) {

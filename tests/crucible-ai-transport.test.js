@@ -884,6 +884,19 @@ test('normalizeOpenAiResponsesPayload maps text, tool calls, malformed arguments
   });
   assert.equal(cutOff.stopReason, 'max_tokens');
   assert.equal(normalizeOpenAiResponsesPayload({ status: 'completed', output: [] }).stopReason, 'end_turn');
+  const filtered = normalizeOpenAiResponsesPayload({ status: 'incomplete', incomplete_details: { reason: 'content_filter' }, output: [] });
+  assert.equal(filtered.stopReason, 'content_filter');
+});
+
+test('a failed Responses payload throws, retryable only for server-side codes', () => {
+  assert.throws(
+    () => normalizeOpenAiResponsesPayload({ status: 'failed', error: { code: 'server_error', message: 'boom' }, output: [] }),
+    error => error.category === 'retryable' && /boom/.test(error.message),
+  );
+  assert.throws(
+    () => normalizeOpenAiResponsesPayload({ status: 'failed', error: { code: 'invalid_prompt', message: 'bad prompt' }, output: [] }),
+    error => error.category === 'fatal' && error.status === 'invalid_prompt',
+  );
 });
 
 test('the openai-responses route posts to /responses with instructions, input, max_output_tokens, store false and reasoning effort', async () => {
@@ -955,7 +968,13 @@ test('consumeOpenAiResponsesSseStream throws on a failed response and on a strea
     consumeOpenAiResponsesSseStream(sseResponse([
       { type: 'response.failed', response: { status: 'failed', error: { message: 'server overloaded' } } },
     ])),
-    /server overloaded/,
+    error => /server overloaded/.test(error.message) && error.category === 'retryable',
+  );
+  await assert.rejects(
+    consumeOpenAiResponsesSseStream(sseResponse([
+      { type: 'error', code: 'context_length_exceeded', message: 'too long' },
+    ])),
+    error => /too long/.test(error.message) && error.category === 'fatal',
   );
   await assert.rejects(
     consumeOpenAiResponsesSseStream(sseResponse([{ type: 'response.output_text.delta', delta: 'Half' }])),
