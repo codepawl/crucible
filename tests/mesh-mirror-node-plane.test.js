@@ -194,3 +194,30 @@ test('without planeNode the mirror leaves the plain mirror untouched', () => {
   const viaNode = mirrorMeshAboutNode(source, { meshWorld: IDENTITY, referenceWorld: placement({ translation: [2, 0, 0] }) });
   assert.deepEqual(sortedVertices(viaNode), sortedVertices(plain));
 });
+
+// One mesh is built per geometry, so a plane read from one node cannot fit a second placement of it (refused, not guessed).
+const PLACEMENT_FIX = /Give each node its own geometry.*center, translation and rotation/;
+
+test('two nodes drawing one planeNode geometry are refused, in either node order', () => {
+  const recipe = sceneRecipe([2, 0, 0]);
+  const second = { id: 'body2', geometry: 'half', material: 'paint', translation: [10, 0, 0] };
+  const [body, plane] = recipe.nodes;
+  assert.throws(() => createAgentScene({ ...recipe, nodes: [body, second, plane] }), error => /"half".*drawn by 2 nodes \("body", "body2"\)/.test(error.message) && PLACEMENT_FIX.test(error.message));
+  assert.throws(() => createAgentScene({ ...recipe, nodes: [second, body, plane] }), error => /"half".*drawn by 2 nodes \("body2", "body"\)/.test(error.message) && PLACEMENT_FIX.test(error.message));
+});
+
+test('a node with an instances grid drawing a planeNode geometry is refused', () => {
+  const recipe = sceneRecipe([2, 0, 0], {}, { instances: { grid: { counts: [2, 1, 1], spacing: [10, 0, 0] } } });
+  assert.throws(() => createAgentScene(recipe), error => /"half"/.test(error.message) && /instances|drawn by 2 nodes/.test(error.message) && PLACEMENT_FIX.test(error.message));
+});
+
+test('a planeNode geometry that no node draws is refused and says to add a node', () => {
+  const recipe = sceneRecipe([2, 0, 0]);
+  const unused = { ...recipe, nodes: recipe.nodes.filter(node => node.id !== 'body') };
+  assert.throws(() => createAgentScene(unused), /"half".*drawn by a node.*Add a node whose geometry is "half"/);
+});
+
+test('a planeNode geometry drawn by one node still builds', () => {
+  const scene = createAgentScene(sceneRecipe([2, 0, 0]));
+  assert.deepEqual(columnValues(bodyPositions(scene), 0), [1, 2, 3]);
+});

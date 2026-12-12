@@ -45,14 +45,42 @@ function resolveEdit(edit, index, recipe, nodesById, drawing, meshWorld, label) 
   return { ...rest, planeMatrices: { mesh: meshWorld, reference: referenceWorld } };
 }
 
+function variantGeometryId(variant) {
+  return typeof variant === 'string' ? variant : variant?.geometry;
+}
+
+function placementVariants(node) {
+  return Array.isArray(node.instances?.place?.variants) ? node.instances.place.variants : [];
+}
+
+function drawingNodes(recipe, geometryId) {
+  return (recipe.nodes ?? []).filter(node => node.geometry === geometryId || placementVariants(node).some(variant => variantGeometryId(variant) === geometryId));
+}
+
+// A mesh is built once per geometry, so a plane read from one node cannot be right for a second placement of the same mesh.
+function requireSinglePlacement(drawing, geometryId) {
+  const quoted = JSON.stringify(geometryId);
+  if (drawing.length === 0) {
+    throw invalidField(`geometries.${geometryId}`, geometryId, `a mesh that mirrors about planeNode must be drawn by a node, since the plane is read from that node's placement. Add a node whose geometry is ${quoted}, or pass the plane with center, translation and rotation instead of planeNode`);
+  }
+  const instanced = drawing.find(node => node.instances !== undefined);
+  if (drawing.length === 1 && !instanced) return;
+  const ids = drawing.map(node => JSON.stringify(node.id)).join(', ');
+  const why = instanced ? `drawn by ${ids}, and node ${JSON.stringify(instanced.id)} has instances, which place it more than once` : `drawn by ${drawing.length} nodes (${ids})`;
+  throw invalidField(`geometries.${geometryId}`, geometryId, `a mesh that mirrors about planeNode must be placed once, since the mesh is built once and one plane cannot fit every placement; geometry ${quoted} is ${why}. Give each node its own geometry (a copy of this mesh), or pass the plane with center, translation and rotation instead of planeNode`);
+}
+
 /**
  * The mirror edits of a mesh with each `planeNode` replaced by the two world matrices the mirror needs. `geometryId` is the
- * geometry the edits belong to; the first node that draws it is the mesh's node (an identity matrix when none does).
+ * geometry the edits belong to; the one node that draws it is the mesh's node. A geometry drawn by no node, by several, or
+ * placed more than once by `instances` is refused, because one built mesh cannot take a different plane for each.
  */
 export function resolveMirrorNodeEdits(edits, recipe = {}, geometryId, label = 'edits') {
   if (!hasNodePlane(edits)) return edits;
   const nodesById = new Map((recipe.nodes ?? []).map(node => [node.id, node]));
-  const drawing = (recipe.nodes ?? []).find(node => node.geometry === geometryId);
+  const placements = drawingNodes(recipe, geometryId);
+  if (geometryId !== undefined) requireSinglePlacement(placements, geometryId);
+  const [drawing] = placements;
   const meshWorld = drawing ? Array.from(nodeWorldMatrix(nodesById, drawing)) : [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
   return edits.map((edit, index) => (edit?.op === 'mirror' && edit.planeNode !== undefined ? resolveEdit(edit, index, recipe, nodesById, drawing, meshWorld, label) : edit));
 }
