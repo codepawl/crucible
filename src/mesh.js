@@ -83,6 +83,10 @@ export function loadSkinWeightOps() {
 export function loadUvEdits() {
   return import('./mesh-uv-edit.js');
 }
+/** Loads packOrmTexture, collisionMeshFor, collisionNames, texelDensityReport and scaleUvToTexelDensity (game-ready packaging) on first use. */
+export function loadGameReadyPack() {
+  return import('./game-ready-pack.js');
+}
 /** Loads listUvMaps, addUvMap, removeUvMap, renameUvMap, setActiveUvMap, getUvMap, joinMeshesWithUvMaps and repairUvMaps (several named uv maps on one mesh) on first use. */
 export function loadUvMaps() {
   return import('./mesh-uv-maps.js');

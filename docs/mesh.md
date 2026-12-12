@@ -1552,6 +1552,34 @@ The energy is measured at a layout scale fixed at the start of the call, so the 
 `uv_pack` and the Studio UV tab find islands from the uv alone and do not read `uv_rip`, so they treat a ripped face that
 still shares its uv with a neighbour as part of that neighbour's island until you move it.
 
+### Game-ready packaging in code
+
+Five library functions prepare a mesh for a game engine: one packed occlusion, roughness and metallic image, a collision
+mesh with a name and an export flag, and a texel density report with a target. `loadGameReadyPack()` from
+`crucible/addons/mesh` loads them on first use. They return new values and never change what you pass. No recipe edit,
+stack node or MCP tool reaches them today, and `scene_capabilities` does not list them, so an agent cannot call them over MCP.
+The glTF exporter does not write the flags for you yet: put `extras` on the node and `name` as its node name yourself.
+
+```js
+import { loadGameReadyPack } from 'crucible/addons/mesh';
+
+const { packOrmTexture, collisionMeshFor, texelDensityReport, scaleUvToTexelDensity } = await loadGameReadyPack();
+const { pixels } = packOrmTexture({ occlusion: aoImage, roughness: 0.6, metallic: 0, width: 512, height: 512 });
+const { mesh: collision, name, extras } = collisionMeshFor(crate, { kind: 'hull', name: 'crate' });
+const { median, min, max } = texelDensityReport(crate, { textureSize: 1024 });
+const { mesh: sized, bounds, insideUnitSquare } = scaleUvToTexelDensity(crate, { target: 512, textureSize: 1024 });
+```
+
+| Function | What it does |
+| --- | --- |
+| `packOrmTexture({ occlusion, roughness, metallic, width, height })` | One RGBA `Uint8Array`: occlusion in R, roughness in G, metallic in B, alpha 255. Each channel is a `Uint8Array` (0 to 255), a `Float32Array` (0 to 1, clamped) or one number from 0 to 1. Sizes must match width times height; each side is 1 to 8192. Returns `{ pixels, width, height }`. |
+| `collisionMeshFor(mesh, { kind, name, maxTriangles })` | `kind` is `box` (bounding box), `hull` (convex hull, so the mesh may not pass the hull vertex limit) or `simplified` (the mesh reduced to `maxTriangles`, required for this kind; a hull accepts it too). Returns `{ mesh, name, extras, triangles, reachedTarget }`. The collision mesh carries positions only. |
+| `collisionNames(name, count)` | The naming rule: `<name>_collision` for one, `<name>_collision_01`, `<name>_collision_02` and so on for several (up to 99). |
+| `texelDensityReport(mesh, { textureSize })` | Pixels per model unit (metres when the mesh is in metres) from uv area over surface area, for the whole mesh (`overall`) and for each uv island, with `min`, `max` and `median` over the islands. The median is the plain middle of the island values; large and small islands count the same. A 1 m quad on the full uv square at 1024 px reads 1024. |
+| `scaleUvToTexelDensity(mesh, { target, textureSize })` | Scales every uv about the centre of the uv bounds so the median island density equals `target`. It does not repack, so the layout can leave the 0 to 1 square: `bounds` and `insideUnitSquare` say where it ended. Pack again afterwards if the layout must fit. |
+
+`extras` is `{ collision: true, collisionKind }`. For several hulls of one object, make each with `collisionMeshFor` and
+name them with `collisionNames(name, count)`.
 ### Several named UV maps in code
 
 A mesh can hold up to 8 named UV maps. One of them is the active map, stored as the corner `uv` that unwrap, project,
