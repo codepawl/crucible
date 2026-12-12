@@ -6,6 +6,7 @@ import { createStudioController } from '../src/studio.js';
 import { markLiveGeometry } from '../src/live-geometry.js';
 import { partsWorldBox, selectionBoxBackFaces, selectionBoxEdges } from '../src/studio-selection-box.js';
 import { createPivotSource } from '../src/studio-pivot.js';
+import { STUDIO_PREFERENCES_KEY, STUDIO_PREFERENCES_VERSION, loadStudioPreferences, saveStudioPreferences } from '../src/studio-preferences.js';
 
 function makeRecipe() {
   return {
@@ -259,4 +260,36 @@ test('the margin is 4 percent of the longest edge and at least 2 cm', t => {
   near([box.corners[0].x, box.corners[0].y], [grown.x, grown.y], 'minimum corner grown by 0.6 of 15');
   const floor = controller.projectWorldPoint([-6.5 - 0.02, -0.5 - 0.02, -0.5 - 0.02]);
   assert.ok(pixels(box.corners[0], floor) > 1, 'more than the 2 cm floor');
+});
+
+function memoryStorage(initial) {
+  const values = new Map(initial === undefined ? [] : [[STUDIO_PREFERENCES_KEY, JSON.stringify(initial)]]);
+  return { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) };
+}
+
+test('a profile saved before the version moves from Active part to Selection centre once, and keeps a later choice', () => {
+  assert.equal(loadStudioPreferences(memoryStorage({ transformPivot: 'active', gizmoSize: 'large' })).transformPivot, 'bounds-center');
+  assert.equal(loadStudioPreferences(memoryStorage({ transformPivot: 'active', preferencesVersion: STUDIO_PREFERENCES_VERSION })).transformPivot, 'active');
+  assert.equal(loadStudioPreferences(memoryStorage({ transformPivot: 'median' })).transformPivot, 'median', 'other choices stay');
+  assert.equal(loadStudioPreferences(memoryStorage()).transformPivot, 'bounds-center', 'a fresh profile');
+  const storage = memoryStorage({ transformPivot: 'active' });
+  saveStudioPreferences(storage, { ...loadStudioPreferences(storage), transformPivot: 'active' });
+  assert.equal(JSON.parse(storage.getItem(STUDIO_PREFERENCES_KEY)).preferencesVersion, STUDIO_PREFERENCES_VERSION);
+  assert.equal(loadStudioPreferences(storage).transformPivot, 'active', 'the choice made after the move sticks');
+  assert.equal('preferencesVersion' in loadStudioPreferences(storage), false, 'the version is not a preference');
+});
+
+test('Selection centre is the middle of the same bounds the box is drawn from, before the margin', t => {
+  const { controller } = mount(t);
+  const recipe = controller.exportRecipe();
+  recipe.nodes.find(node => node.id === 'left').scale = [4, 1, 1];
+  recipe.nodes.find(node => node.id === 'middle').scale = [1, 5, 1];
+  recipe.nodes.find(node => node.id === 'right').scale = [1, 1, 3];
+  controller.loadRecipe(recipe);
+  controller.selectNodes(['left', 'middle', 'right'], { active: 'left' });
+  controller.setTool('translate');
+  const { minimum, maximum } = controller.selectionBoundsBox();
+  const middle = controller.projectWorldPoint(minimum.map((value, axis) => (value + maximum[axis]) / 2));
+  assert.ok(pixels(controller.gizmoHandles().origin, middle) < 0.01);
+  assert.ok(pixels(controller.gizmoHandles().origin, controller.projectWorldPoint([-6, 0, 0])) > 20, 'not the active node');
 });
