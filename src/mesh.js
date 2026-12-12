@@ -155,6 +155,10 @@ export function loadHairGroomOps() {
 export function loadHairGroomBrushes() {
   return import('./hair-groom-brushes.js');
 }
+/** Loads frizzStrands, noiseStrands and trimStrandsToPlane (random and coherent roughening of strands, cutting strands at a plane) on first use. */
+export function loadHairTextureOps() {
+  return import('./hair-groom-texture-ops.js');
+}
 /** Loads growChildStrands, followGuideStrands, bakeStrandGroom and readBakedFrame (child strands that follow simulated guides, baked to frames) on first use. */
 export function loadStrandChildren() {
   return import('./strand-children.js');

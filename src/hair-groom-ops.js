@@ -53,7 +53,7 @@ function checkedOptions(options, keys, label) {
   return given;
 }
 
-function resampleOne(points, count, segmentLength) {
+export function resampleOne(points, count, segmentLength) {
   const distances = distancesAlong(points);
   const total = distances.at(-1);
   const pointCount = count ?? Math.ceil(total / segmentLength - 1e-9) + 1;
