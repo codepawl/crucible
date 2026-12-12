@@ -1006,6 +1006,33 @@ mesh is no longer closed afterwards. `extrude_vertices` is not offered: a mesh d
 hold a loose edge. The size of `poke`, `split_edges` and `extrude_edges` is checked before they allocate. The `meshEdit.<op>`
 capabilities topic lists the exact fields.
 
+### Edit custom normals in code
+
+A mesh can store one shading normal per corner in the corner attribute `normal`. The viewer and the GLB export use it as written, so a face can look hard without splitting a vertex, or a vertex can point at a light. `normal_edit` and `weighted_normal` already write that attribute for the whole mesh. Eight library functions edit it on a selection of faces or vertices. `loadCustomNormals()` from `crucible/addons/mesh` loads them on first use. They return a new mesh and never change the one you pass, and every normal they write is unit length. No recipe edit, stack node or MCP tool reaches them today, and `scene_capabilities` does not list them, so an agent cannot call them over MCP; Studio has no buttons for them yet.
+
+| Function | What the selected corners get |
+| --- | --- |
+| `resetNormals(mesh, selection)` | The automatic normal back. Resetting every corner removes the attribute, so the mesh builds exactly as one that never had custom normals. |
+| `averageNormals(mesh, selection, { weight })` | One normal per vertex across the selected faces, weighted by `area`, corner `angle` (default) or `plain`. |
+| `setNormalsFromFaces(mesh, selection)` | The normal of their own face. |
+| `copyNormal(mesh, { corner } or { vertex })`, `pasteNormal(mesh, selection, normal)` | Read one normal, write one direction to a selection. |
+| `pointNormalsAt(mesh, selection, target, { away })` | A direction at the point `target`, or straight away from it. |
+| `smoothNormals(mesh, selection, { factor, iterations })` | A blend toward the average normal of the vertices one edge away: `factor` 0 to 1 (default 0.5), `iterations` 1 to 64. |
+| `flipNormals(mesh, selection)` | The opposite direction. |
+
+A selection is `{ faces: [0, 3] }` or `{ vertices: [5] }`: the corners of those faces, or every corner at those vertices. Corners outside it keep their normal. The first edit of a mesh that has none writes the automatic normal into every other corner, split across edges that bend more than `smoothAngle` degrees (default 30, the recipe default); pass the angle your mesh builds with. A degenerate face, a vertex whose faces cancel to a zero sum, or a target on the vertex itself cannot give a direction: that corner keeps its automatic normal and the returned `report` counts it in `fallbackCorners` (`degenerateFaces` counts faces with no area). The report also holds `selectedCorners` and `changedCorners`.
+
+```js
+import { loadCustomNormals } from 'crucible/addons/mesh';
+
+const { averageNormals, pointNormalsAt, smoothNormals } = await loadCustomNormals();
+const { mesh: roundedMesh, report } = averageNormals(mesh, { faces: [0, 2, 4] }, { weight: 'area' });
+const { mesh: litMesh } = pointNormalsAt(roundedMesh, { vertices: [0, 1] }, [0, 5, 0]);
+const { mesh: softMesh } = smoothNormals(litMesh, { faces: [0, 2, 4] }, { factor: 0.5, iterations: 3 });
+```
+
+Custom normals reach the exported GLB `NORMAL` accessor when the mesh geometry is built with `extractRender`.
+
 ### Subdivide
 
 `subdivide` supports `catmull_clark` (default, accelerated in Rust/WASM when built) and `simple` (`mode`) subdivision up to 4 levels, as an edit or as a stack node. Every n-gon becomes n quads, so faces multiply by about 4 per level.

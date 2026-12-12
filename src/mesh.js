@@ -99,7 +99,11 @@ export function loadUvMaps() {
 export function loadMeshMapChannels() {
   return import('./mesh-map-bake-channels.js');
 }
-/** Loads bakeSculptToLowMesh (a sculpt decimated, unwrapped and baked to a low mesh with normal, AO and curvature maps) on first use. */
+/** Loads resetNormals, averageNormals, setNormalsFromFaces, copyNormal, pasteNormal, pointNormalsAt, smoothNormals and flipNormals (edits of the stored corner normals) on first use. */
+export function loadCustomNormals() {
+  return import('./mesh-custom-normals.js');
+}
+/** Loads bakeSculptToLowMesh(a sculpt decimated, unwrapped and baked to a low mesh with normal, AO and curvature maps) on first use. */
 export function loadSculptBake() {
   return import('./mesh-sculpt-bake.js');
 }
