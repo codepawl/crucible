@@ -265,6 +265,34 @@ test('a node that scatters instances on a planeNode geometry surface is refused'
   assert.throws(() => createAgentScene(recipe), error => /"half"/.test(error.message) && /node "grass"/.test(error.message) && REFERENCE_FIX.test(error.message));
 });
 
+function recipeWithGrass(instances, grassFields = {}) {
+  const recipe = sceneRecipe([2, 0, 0]);
+  recipe.geometries.push({ id: 'blade', type: 'box' }, { id: 'rock', type: 'box' });
+  recipe.nodes.push({ id: 'grass', geometry: 'blade', material: 'paint', translation: [5, 0, 0], ...grassFields, instances: { scatter: { count: 20, min: [-4, 0, -4], max: [4, 1, 4] }, ...instances } });
+  return recipe;
+}
+
+const SURFACE_EXPRESSIONS = {
+  'nearest in where': surface => ({ where: { nearest: { surface, read: 'distance' } } }),
+  'raycast in where': surface => ({ where: { raycast: { surface, direction: [0, -1, 0], read: 'distance', miss: 1 } } }),
+  'nearest in a density add': surface => ({ place: { density: { add: [{ nearest: { surface, read: 'distance' } }, 1] } } }),
+};
+
+for (const [kind, expression] of Object.entries(SURFACE_EXPRESSIONS)) {
+  test(`a node whose instances read the planeNode geometry as a bare surface through ${kind} is refused`, () => {
+    assert.throws(() => createAgentScene(recipeWithGrass(expression('half'))), error => /"half"/.test(error.message) && /node "grass"/.test(error.message) && REFERENCE_FIX.test(error.message));
+  });
+
+  test(`the same ${kind} naming an unrelated geometry still builds`, () => {
+    assert.doesNotThrow(() => createAgentScene(recipeWithGrass(expression('rock'))));
+  });
+}
+
+test('a label or property equal to the planeNode geometry id is not a reference', () => {
+  const recipe = recipeWithGrass({}, { label: 'half', properties: { surface: 'half', nearest: 'half' } });
+  assert.deepEqual(columnValues(bodyPositions(createAgentScene(recipe)), 0), [1, 2, 3]);
+});
+
 test('the mirror on the joining geometry itself builds and mirrors about the plane in world space', () => {
   const recipe = recipeWithReferrer({ edits: [{ op: 'join', geometry: 'half' }], stack: [{ op: 'mirror', planeNode: 'plane' }] });
   recipe.geometries[0] = { id: 'half', type: 'mesh', base: { type: 'box', bevel: 0 }, edits: [{ op: 'translate', select: { all: true }, offset: [1.5, 0, 0] }] };

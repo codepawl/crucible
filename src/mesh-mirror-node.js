@@ -72,11 +72,19 @@ function requireSinglePlacement(drawing, geometryId) {
 
 // Every place a recipe names a geometry by ID is an object with a `geometry` field (a join, a boolean cutter, a target, a cap, an
 // instances surface or variant) or the `source` of a fragment or dented geometry. One walk over the records finds all of them, so
-// a reference kind added later with a `geometry` field is covered without a new list.
+// a reference kind added later with a `geometry` field is covered without a new list. The one other form is a field expression of
+// `instances` (where, density, variant, rotation, size) that reads a surface by its bare geometry ID: `{ nearest: { surface } }` or
+// `{ raycast: { surface } }`. Only those two keys count, so a label or property that happens to equal the ID is not a reference.
+const SURFACE_READERS = ['nearest', 'raycast'];
+
+function readsSurface(value, geometryId) {
+  return SURFACE_READERS.some(reader => value[reader]?.surface === geometryId);
+}
+
 function namesGeometry(value, geometryId) {
   if (Array.isArray(value)) return value.some(item => namesGeometry(item, geometryId));
   if (value === null || typeof value !== 'object') return false;
-  return value.geometry === geometryId || Object.values(value).some(item => namesGeometry(item, geometryId));
+  return value.geometry === geometryId || readsSurface(value, geometryId) || Object.values(value).some(item => namesGeometry(item, geometryId));
 }
 
 function geometryReferrers(recipe, geometryId) {
