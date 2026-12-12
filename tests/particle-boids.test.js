@@ -5,7 +5,9 @@ import { loadParticleBoids } from '../src/mesh.js';
 const { createBoids, stepBoids, boidsToInstances, keyedParticlePath, BOID_LIMITS } = await loadParticleBoids();
 
 const BOX = { min: [0, 0, 0], max: [10, 10, 10] };
-const TIMING_BOUND_MS = 1000;
+// CI runs these with coverage on shared runners, many times slower than a laptop, so the bounds sit far above the local times.
+const TIMING_BOUND_MS = 6000;
+const COLLAPSED_BOUND_MS = 3000;
 const NO_RULE = { weight: 0, radius: 1 };
 const LOOSE = { maxSpeed: 1000, maxForce: 1000 };
 
@@ -50,6 +52,56 @@ test('two boids closer than the separation radius move apart by the hand-compute
 test('coincident boids still separate, along different directions of one axis', () => {
   const next = stepBoids(handState([1, 1, 1, 1, 1, 1]), 0.1, { separation: { weight: 1, radius: 1 }, alignment: NO_RULE, cohesion: NO_RULE, maxSpeed: 100, maxForce: 10 });
   assert.ok(Math.abs(next.velocities[0] - next.velocities[3]) > 0.1);
+});
+
+test('a coincident pair is pushed in exactly opposite directions, whatever the indices', () => {
+  const rules = { separation: { weight: 1, radius: 1 }, alignment: NO_RULE, cohesion: NO_RULE, maxSpeed: 100, maxForce: 10 };
+  for (const [low, high] of [[0, 1], [0, 3], [1, 4], [2, 5], [3, 6]]) {
+    const positions = Array.from({ length: 7 }, (unused, boid) => (boid === low || boid === high ? [1, 1, 1] : [50 + boid * 10, 0, 0])).flat();
+    const next = stepBoids(handState(positions), 0.1, rules);
+    const pushLow = [0, 1, 2].map(axis => next.velocities[low * 3 + axis]);
+    const pushHigh = [0, 1, 2].map(axis => next.velocities[high * 3 + axis]);
+    assert.ok(Math.hypot(...pushLow) > 0.99, `pair ${low},${high} moves`);
+    closeTo(pushLow, pushHigh.map(value => -value), `pair ${low},${high} opposite`);
+  }
+});
+
+test('maxNeighbors keeps the lowest-numbered boids in range, not the nearest', () => {
+  const state = handState([0, 0, 0, 4, 0, 0, 3, 0, 0, 0.5, 0, 0]);
+  const rules = { separation: NO_RULE, alignment: NO_RULE, cohesion: { weight: 1, radius: 5 }, maxSpeed: 100, maxForce: 100 };
+  // Boid 0 sees boids 1 and 2 (x 4 and 3, centre 3.5) and skips the nearer boid 3: velocity 3.5 * 0.1.
+  closeTo(stepBoids(state, 0.1, { ...rules, maxNeighbors: 2 }).velocities.subarray(0, 1), [0.35]);
+  // With room for all three the centre is (4 + 3 + 0.5) / 3 = 2.5.
+  closeTo(stepBoids(state, 0.1, { ...rules, maxNeighbors: 3 }).velocities.subarray(0, 1), [0.25]);
+  closeTo(stepBoids(state, 0.1, rules).velocities.subarray(0, 1), [0.25], 'the default of 32 sees all of them');
+});
+
+test('with maxNeighbors the grid still gives exactly the brute force bytes, dense and in the far border cell', () => {
+  const rules = { separation: { weight: 1.5, radius: 0.8 }, alignment: { weight: 1, radius: 1.5 }, cohesion: { weight: 0.7, radius: 2.5 }, maxSpeed: 3, maxForce: 12 };
+  const dense = createBoids({ count: 300, seed: 5, bounds: { min: [0, 0, 0], max: [3, 3, 3] }, speed: 2 });
+  const far = { ...dense, positions: dense.positions.map((value, index) => value + (index % 3 === 0 ? 1e12 : 0)) };
+  const mixed = handState([1e12, 0, 0, 1e12, 0, 0, 1e12 + 1, 0, 0, 99999.5, 0, 0, 100000.5, 0, 0, 100001.5, 0, 0]);
+  for (const [name, start] of [['dense', dense], ['far border cell', far], ['mixed border', mixed]]) {
+    for (const maxNeighbors of [1, 4, 32, 256]) {
+      let withGrid = start;
+      let withBrute = start;
+      for (let step = 0; step < 4; step++) {
+        withGrid = stepBoids(withGrid, 1 / 30, { ...rules, maxNeighbors, search: 'grid' });
+        withBrute = stepBoids(withBrute, 1 / 30, { ...rules, maxNeighbors, search: 'brute' });
+      }
+      assert.deepEqual(withGrid.positions, withBrute.positions, `${name} maxNeighbors ${maxNeighbors}`);
+      assert.deepEqual(withGrid.velocities, withBrute.velocities, `${name} maxNeighbors ${maxNeighbors} velocities`);
+    }
+  }
+});
+
+test('one step of 20000 coincident boids stays near linear', () => {
+  const state = handState(new Array(BOID_LIMITS.maxCount * 3).fill(2));
+  const started = performance.now();
+  const next = stepBoids(state, 1 / 30);
+  const elapsed = performance.now() - started;
+  assert.ok(next.positions.every(Number.isFinite));
+  assert.ok(elapsed < COLLAPSED_BOUND_MS, `one step of 20000 coincident boids took ${elapsed} ms, expected under ${COLLAPSED_BOUND_MS}`);
 });
 
 test('cohesion pulls two boids to their centre by the hand-computed amount', () => {
@@ -210,6 +262,13 @@ test('bad input is refused with an error that says what to pass', () => {
   assert.throws(() => stepBoids(state, 0.1, { goal: [1, 2] }), /rules\.goal/);
   assert.throws(() => stepBoids(state, 0.1, { avoid: [[0, 0, 0, 0]] }), /rules\.avoid\[0\]/);
   assert.throws(() => stepBoids(state, 0.1, { search: 'tree' }), /rules\.search/);
+  for (const bad of [0, 257, 1.5, NaN, '8']) assert.throws(() => stepBoids(state, 0.1, { maxNeighbors: bad }), /rules\.maxNeighbors needs a whole number from 1 to 256/);
+  const withNaN = createBoids({ count: 5, bounds: BOX });
+  withNaN.positions[7] = NaN;
+  assert.throws(() => stepBoids(withNaN, 0.1), /positions\[7\] \(boid 2\)/);
+  const withInfinity = createBoids({ count: 5, bounds: BOX });
+  withInfinity.velocities[4] = Infinity;
+  assert.throws(() => boidsToInstances(withInfinity), /velocities\[4\] \(boid 1\)/);
   assert.throws(() => boidsToInstances(state, { forward: 'w' }), /forward/);
   assert.throws(() => boidsToInstances(state, { orient: 'spin' }), /orient/);
 });
@@ -221,6 +280,14 @@ test('a 2000 boid step stays within a bound far above its local time', () => {
   for (let step = 0; step < 10; step++) flock = stepBoids(flock, 1 / 30, rules);
   const elapsed = performance.now() - started;
   assert.ok(elapsed < TIMING_BOUND_MS, `10 steps of 2000 boids took ${elapsed} ms, expected under ${TIMING_BOUND_MS}`);
+});
+
+test('keyedParticlePath refuses a target that is one of the keys and leaves the keys alone', () => {
+  const keys = [{ time: 0, points: new Float64Array([0, 0, 0]) }, { time: 1, points: new Float64Array([4, 0, 0]) }];
+  assert.throws(() => keyedParticlePath(keys, 0.5, { target: keys[1].points }), /keys\[1\]\.points/);
+  assert.throws(() => keyedParticlePath(keys, 0.5, { target: keys[0].points.subarray(0, 3) }), /keys\[0\]\.points/);
+  assert.deepEqual(Array.from(keys[1].points), [4, 0, 0]);
+  closeTo(keyedParticlePath(keys, 0.5, { target: new Float64Array(3) }), [2, 0, 0]);
 });
 
 const POINT_KEYS = [

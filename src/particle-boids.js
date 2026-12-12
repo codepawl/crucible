@@ -1,8 +1,9 @@
 // Flocking boids and keyed particles, as plain library functions (loaded on demand with loadParticleBoids in src/mesh.js).
 // A flock is stepped with the three classic rules plus a goal, things to avoid and a soft box. Neighbours come from a uniform grid,
-// and every sum runs over neighbours in ascending index order, so the grid and the brute force search give the same bytes.
+// and each boid reacts to at most `maxNeighbors` others: the lowest-numbered ones within the largest radius. The grid merges its cell
+// lists in index order and stops at that many, so a flock packed into one cell stays near linear and the grid gives the brute force bytes.
 
-export const BOID_LIMITS = Object.freeze({ maxCount: 20000, maxAvoid: 64, maxStepSeconds: 0.5 });
+export const BOID_LIMITS = Object.freeze({ maxCount: 20000, maxAvoid: 64, maxStepSeconds: 0.5, maxNeighbors: 256 });
 export const KEYED_LIMITS = Object.freeze({ minKeys: 2, maxKeys: 16, maxPoints: 20000 });
 
 const DEFAULT_RULES = Object.freeze({
@@ -13,6 +14,7 @@ const DEFAULT_RULES = Object.freeze({
   maxForce: 8,
 });
 const DEFAULT_AVOID_RADIUS = 1;
+const DEFAULT_MAX_NEIGHBORS = 32;
 const DEFAULT_MARGIN_FRACTION = 0.15;
 const CELL_OFFSET = 100000;
 const CELL_SPAN = 200001;
@@ -118,6 +120,13 @@ function normalizeContainment(bounds, containment) {
   return { min: box.min, max: box.max, margin, weight };
 }
 
+function requireMaxNeighbors(value) {
+  if (!Number.isInteger(value) || value < 1 || value > BOID_LIMITS.maxNeighbors) {
+    throw new RangeError(`rules.maxNeighbors needs a whole number from 1 to ${BOID_LIMITS.maxNeighbors}, got ${value}.`);
+  }
+  return value;
+}
+
 function normalizeRules(rules = {}) {
   if (rules === null || typeof rules !== 'object') throw new TypeError('stepBoids needs rules as an object, or leave it out for the defaults.');
   const search = rules.search ?? 'grid';
@@ -128,6 +137,7 @@ function normalizeRules(rules = {}) {
     cohesion: normalizeRule(rules.cohesion, DEFAULT_RULES.cohesion, 'cohesion'),
     maxSpeed: requireNumber(rules.maxSpeed ?? DEFAULT_RULES.maxSpeed, 'rules.maxSpeed', { min: 0, exclusiveMin: true }),
     maxForce: requireNumber(rules.maxForce ?? DEFAULT_RULES.maxForce, 'rules.maxForce', { min: 0, exclusiveMin: true }),
+    maxNeighbors: requireMaxNeighbors(rules.maxNeighbors ?? DEFAULT_MAX_NEIGHBORS),
     goal: normalizeGoal(rules.goal),
     avoid: normalizeAvoid(rules.avoid),
     containment: normalizeContainment(rules.bounds, rules.containment),
@@ -139,6 +149,16 @@ function requireState(state) {
   const valid = state && Number.isInteger(state.count) && state.count >= 1 && state.count <= BOID_LIMITS.maxCount
     && state.positions?.length === state.count * 3 && state.velocities?.length === state.count * 3;
   if (!valid) throw new TypeError('stepBoids needs a state from createBoids or stepBoids: { count, positions, velocities } with count x 3 numbers each.');
+  requireFiniteValues(state.positions, 'positions');
+  requireFiniteValues(state.velocities, 'velocities');
+}
+
+function requireFiniteValues(values, name) {
+  for (let index = 0; index < values.length; index++) {
+    if (!Number.isFinite(values[index])) {
+      throw new RangeError(`state.${name}[${index}] (boid ${Math.floor(index / 3)}) needs a finite number, got ${values[index]}.`);
+    }
+  }
 }
 
 function cellKey(position, boid, cellSize) {
@@ -165,18 +185,50 @@ function buildGrid(positions, count, cellSize) {
   return cells;
 }
 
-function gridCandidates(cells, positions, boid, cellSize, found) {
+function isNeighbour(positions, boid, other, radius) {
+  if (other === boid) return false;
+  const distance = Math.hypot(positions[other * 3] - positions[boid * 3], positions[other * 3 + 1] - positions[boid * 3 + 1], positions[other * 3 + 2] - positions[boid * 3 + 2]);
+  return distance < radius;
+}
+
+// The neighbours of `boid`: the first `limit` other boids by index that are closer than `radius`. Merges the 27 cell lists in index
+// order (each is ascending) and stops at `limit`. Cells outside the clamped range hold nothing, so they are skipped.
+function gridNeighbours(cells, positions, boid, cellSize, limit, found, lists, cursors) {
   found.length = 0;
+  lists.length = 0;
   const { cellX, cellY, cellZ } = cellKey(positions, boid, cellSize);
   for (let dx = -1; dx <= 1; dx++) {
     for (let dy = -1; dy <= 1; dy++) {
       for (let dz = -1; dz <= 1; dz++) {
+        if (Math.abs(cellX + dx) > CELL_OFFSET || Math.abs(cellY + dy) > CELL_OFFSET || Math.abs(cellZ + dz) > CELL_OFFSET) continue;
         const list = cells.get(keyOf(cellX + dx, cellY + dy, cellZ + dz));
-        if (list) for (const other of list) found.push(other);
+        if (list) lists.push(list);
       }
     }
   }
-  found.sort((first, second) => first - second);
+  cursors.length = lists.length;
+  cursors.fill(0);
+  while (found.length < limit) {
+    let best = -1;
+    let bestBoid = Infinity;
+    for (let which = 0; which < lists.length; which++) {
+      const head = lists[which][cursors[which]];
+      if (head !== undefined && head < bestBoid) {
+        best = which;
+        bestBoid = head;
+      }
+    }
+    if (best < 0) return;
+    cursors[best]++;
+    if (isNeighbour(positions, boid, bestBoid, cellSize)) found.push(bestBoid);
+  }
+}
+
+function bruteNeighbours(positions, count, boid, radius, limit, found) {
+  found.length = 0;
+  for (let other = 0; other < count && found.length < limit; other++) {
+    if (isNeighbour(positions, boid, other, radius)) found.push(other);
+  }
 }
 
 function limitLength(vector, limit) {
@@ -188,11 +240,31 @@ function limitLength(vector, limit) {
   vector[2] *= scale;
 }
 
-// Away from `from`, strongest at the point and zero at `radius`. Coincident boids split along an axis picked by index.
-function addRepulsion(force, position, boid, from, distance, radius, push) {
+function hashPair(low, high, salt) {
+  let mixed = Math.imul(low + 1, 0x9e3779b1) ^ Math.imul(high + 1, 0x85ebca6b) ^ Math.imul(salt + 1, 0xc2b2ae35);
+  mixed ^= mixed >>> 16;
+  mixed = Math.imul(mixed, 0x7feb352d);
+  mixed ^= mixed >>> 15;
+  mixed = Math.imul(mixed, 0x846ca68b);
+  mixed ^= mixed >>> 16;
+  return (mixed >>> 0) / 4294967296 * 2 - 1;
+}
+
+// For two boids at one point: a direction hashed from the pair, positive for the lower index and negated for the higher, so they part.
+function coincidentDirection(boid, other, axis) {
+  const low = Math.min(boid, other);
+  const high = Math.max(boid, other);
+  const direction = [hashPair(low, high, 0), hashPair(low, high, 1), hashPair(low, high, 2)];
+  const length = Math.hypot(direction[0], direction[1], direction[2]);
+  const unit = length > 1e-9 ? direction[axis] / length : axis === 0 ? 1 : 0;
+  return boid < other ? unit : -unit;
+}
+
+// Away from `from`, strongest at the point and zero at `radius`. `other` is the index of the boid at `from` (-1 for a fixed point).
+function addRepulsion(force, position, boid, from, other, distance, radius, push) {
   const strength = (1 - distance / radius) * push;
   for (let axis = 0; axis < 3; axis++) {
-    const away = distance > 0 ? (position[boid * 3 + axis] - from[axis]) / distance : axis === boid % 3 ? 1 : 0;
+    const away = distance > 0 ? (position[boid * 3 + axis] - from[axis]) / distance : coincidentDirection(boid, other, axis);
     force[axis] += away * strength;
   }
 }
@@ -206,7 +278,7 @@ function neighbourSteering(state, boid, candidates, rules, force) {
     const offset = [positions[other * 3] - positions[boid * 3], positions[other * 3 + 1] - positions[boid * 3 + 1], positions[other * 3 + 2] - positions[boid * 3 + 2]];
     const distance = Math.hypot(offset[0], offset[1], offset[2]);
     if (distance < rules.separation.radius && rules.separation.weight > 0) {
-      addRepulsion(separationForce, positions, boid, [positions[other * 3], positions[other * 3 + 1], positions[other * 3 + 2]], distance, rules.separation.radius, rules.maxForce);
+      addRepulsion(separationForce, positions, boid, [positions[other * 3], positions[other * 3 + 1], positions[other * 3 + 2]], other, distance, rules.separation.radius, rules.maxForce);
     }
     if (distance < rules.alignment.radius) {
       sums.alignCount++;
@@ -238,7 +310,7 @@ function avoidSteering(state, boid, rules, force) {
   for (const obstacle of rules.avoid) {
     const position = [state.positions[boid * 3], state.positions[boid * 3 + 1], state.positions[boid * 3 + 2]];
     const distance = Math.hypot(position[0] - obstacle.point[0], position[1] - obstacle.point[1], position[2] - obstacle.point[2]);
-    if (distance < obstacle.radius) addRepulsion(force, state.positions, boid, obstacle.point, distance, obstacle.radius, rules.maxForce);
+    if (distance < obstacle.radius) addRepulsion(force, state.positions, boid, obstacle.point, -1, distance, obstacle.radius, rules.maxForce);
   }
 }
 
@@ -257,7 +329,7 @@ function containmentSteering(state, boid, rules, force) {
 /**
  * One step of `dt` seconds (above 0, up to 0.5) of the flock. Returns a new state and leaves `state` unchanged.
  * Rules (all optional): separation, alignment, cohesion as { weight, radius }, maxSpeed, maxForce, goal ([x, y, z] or { point, weight }),
- * avoid (a list of [x, y, z] or { point, radius }), bounds ({ min, max }, a soft box with containment { margin, weight }) and search ('grid' or 'brute').
+ * maxNeighbors (whole number 1 to 256, default 32: each boid reacts to its lowest-numbered neighbours in range), avoid (a list of [x, y, z] or { point, radius }), bounds ({ min, max }, a soft box with containment { margin, weight }) and search ('grid' or 'brute').
  */
 export function stepBoids(state, dt, rules) {
   requireState(state);
@@ -268,16 +340,18 @@ export function stepBoids(state, dt, rules) {
   const cellSize = Math.max(...activeRadii, Number.MIN_VALUE);
   const useGrid = settings.search === 'grid' && activeRadii.length > 0;
   const cells = useGrid ? buildGrid(state.positions, count, cellSize) : null;
-  const everyone = settings.search === 'brute' ? Array.from({ length: count }, (unused, index) => index) : [];
   const positions = new Float64Array(count * 3);
   const velocities = new Float64Array(count * 3);
-  const candidates = [];
+  const neighbours = [];
+  const lists = [];
+  const cursors = [];
   const force = [0, 0, 0];
   for (let boid = 0; boid < count; boid++) {
     force[0] = force[1] = force[2] = 0;
     if (activeRadii.length > 0) {
-      if (useGrid) gridCandidates(cells, state.positions, boid, cellSize, candidates);
-      neighbourSteering(state, boid, useGrid ? candidates : everyone, settings, force);
+      if (useGrid) gridNeighbours(cells, state.positions, boid, cellSize, settings.maxNeighbors, neighbours, lists, cursors);
+      else bruteNeighbours(state.positions, count, boid, cellSize, settings.maxNeighbors, neighbours);
+      neighbourSteering(state, boid, neighbours, settings, force);
     }
     goalSteering(state, boid, settings, force);
     avoidSteering(state, boid, settings, force);
@@ -405,6 +479,8 @@ export function keyedParticlePath(keys, time, { loop = false, interpolation = 's
   requireNumber(time, 'time');
   if (interpolation !== 'spline' && interpolation !== 'linear') throw new RangeError(`interpolation needs 'spline' or 'linear', got ${JSON.stringify(interpolation)}.`);
   if (target !== undefined && target.length !== pointCount * 3) throw new RangeError(`target needs ${pointCount * 3} numbers, got ${target.length}.`);
+  const sharedKey = target === undefined ? -1 : keys.findIndex(key => key.points === target || (ArrayBuffer.isView(target) && ArrayBuffer.isView(key.points) && key.points.buffer === target.buffer));
+  if (sharedKey >= 0) throw new RangeError(`target is the same memory as keys[${sharedKey}].points and would overwrite that key. Pass a separate array, or leave target out.`);
   const result = target ?? new Float64Array(pointCount * 3);
   const { from, to, fraction } = locateSegment(keys, time, loop === true);
   const count = keys.length;
