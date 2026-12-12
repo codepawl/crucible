@@ -90,7 +90,7 @@ function weldedGraph(mesh) {
 }
 
 /** A binary min-heap of (distance, vertex) entries: nearest first, and the lower vertex index first among equal distances. */
-class DistanceHeap {
+export class DistanceHeap {
   constructor() {
     this.distances = [];
     this.vertices = [];

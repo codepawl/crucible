@@ -9,6 +9,7 @@ import './field-matrix.js';
 import './field-list.js';
 import './field-mesh-inputs.js';
 import './field-voronoi.js';
+import './field-textures.js';
 import './field-coordinates.js';
 import {
   checkedPlace, clampedSize, eulerQuaternion, mergeRealizedInstances, meshPoints, pickVariant, thinByDensity, thinBySpacing,
