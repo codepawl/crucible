@@ -83,9 +83,17 @@ export function loadSkinWeightOps() {
 export function loadKeyHandles() {
   return import('./animation-key-handles.js');
 }
+/** Loads arrayMeshShaped (the array modifier with circle, curve and transform layouts, offsets and start and end caps) on first use. */
+export function loadArrayShapes() {
+  return import('./mesh-array-shapes.js');
+}
 /** Loads uvIslands, weldUvs, stitchUvs, ripUvs, relaxUvs, minimizeUvStretch and uvStretch (edits of a uv layout) on first use. */
 export function loadUvEdits() {
   return import('./mesh-uv-edit.js');
+}
+/** Loads cameraPathKeysFromTrack and parseCameraTrackText (a tracked camera made elsewhere, as keys for createCameraPath) on first use. */
+export function loadCameraTrackImport() {
+  return import('./camera-track-import.js');
 }
 /** Loads createBoids, stepBoids, boidsToInstances (a flock with separation, alignment, cohesion, a goal and things to avoid) and keyedParticlePath (particles morphing through key shapes) on first use. */
 export function loadParticleBoids() {
@@ -150,6 +158,10 @@ export function loadStrandDynamics() {
 /** Loads resampleStrands, coilStrands, braidStrands and shrinkwrapStrands (whole-strand hair groom ops) on first use. */
 export function loadHairGroomOps() {
   return import('./hair-groom-ops.js');
+}
+/** Loads snakeHookStrands and adjustStrandDensity (drag strand tips along a brush stroke, thin or fill the strands under a brush) on first use. */
+export function loadHairGroomBrushes() {
+  return import('./hair-groom-brushes.js');
 }
 /** Loads growChildStrands, followGuideStrands, bakeStrandGroom and readBakedFrame (child strands that follow simulated guides, baked to frames) on first use. */
 export function loadStrandChildren() {

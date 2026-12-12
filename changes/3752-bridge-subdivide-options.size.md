@@ -1,0 +1,1 @@
+- scene:agent-scene+lazy: the bridge merge, smoothness and profile options, the subdivide edges smoothness and fan fill, and the grid fill span and offset load with the mesh recipe code, and the core scene bundle does not grow.
