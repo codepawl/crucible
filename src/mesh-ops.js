@@ -1,6 +1,7 @@
 import { createMeshData, deriveEdges, TAG_PREFIX, DOMAINS } from './mesh-data.js';
 import { weldVertices } from './mesh-convert.js';
 import { MATERIAL_SLOT_ATTRIBUTE } from './mesh-operations.js';
+import { INSET_MINIMUM_COSINE, readInsetFlags, meanEdgeLength, innerEdgeDirections, bestRail } from './mesh-inset-options.js';
 
 // Local topology operators on an EditMesh. Each takes a face mask indexed by EditMesh face index (equal to MeshData
 // face index right after editMesh()) and returns the faces it created, so callers can tag and report them.
@@ -107,7 +108,7 @@ function regionNormal(edit, faces) {
  * Returns the rebuilt cap faces, the new side faces, the boundary loops (as vertex pairs with their face normal)
  * and the map from original boundary vertex to duplicate.
  */
-function splitRegion(edit, faces) {
+function splitRegion(edit, faces, { skipOpenBorder = false } = {}) {
   const inRegion = new Uint8Array(edit.faces.count);
   for (const face of faces) inRegion[face] = 1;
   const loops = edit.loops.arrays;
@@ -118,6 +119,7 @@ function splitRegion(edit, faces) {
     let loop = first;
     do {
       let sharedWithRegion = false;
+      const open = loops.radialNext[loop] === loop;
       let other = loops.radialNext[loop];
       while (other !== loop) {
         if (inRegion[loops.face[other]]) sharedWithRegion = true;
@@ -125,7 +127,7 @@ function splitRegion(edit, faces) {
       }
       if (!sharedWithRegion) {
         boundary.push({
-          from: loops.vertex[loop], to: loops.vertex[loops.next[loop]], face, normal,
+          from: loops.vertex[loop], to: loops.vertex[loops.next[loop]], face, normal, skipped: skipOpenBorder && open,
           fromCorner: saveElementAttributes(edit.loops, loop),
           toCorner: saveElementAttributes(edit.loops, loops.next[loop]),
           faceAttributes: saveElementAttributes(edit.faces, face),
@@ -134,8 +136,10 @@ function splitRegion(edit, faces) {
       loop = loops.next[loop];
     } while (loop !== first);
   }
+  const active = skipOpenBorder ? boundary.filter(edge => !edge.skipped) : boundary;
+  if (skipOpenBorder && active.length === 0) throw new RangeError('inset with boundary false has no edge to move in: every border edge of these faces is an open edge of the mesh. Select faces with an inner border or pass boundary true.');
   const duplicateOf = new Map();
-  for (const { from, to } of boundary) {
+  for (const { from, to } of active) {
     for (const vertex of [from, to]) {
       if (duplicateOf.has(vertex)) continue;
       const position = edit.vertexPosition(vertex);
@@ -161,7 +165,7 @@ function splitRegion(edit, faces) {
     capFaces.push(rebuilt);
   }
   const sideFaces = [];
-  for (const edge of boundary) {
+  for (const edge of active) {
     const side = edit.createFace([edge.from, edge.to, duplicateOf.get(edge.to), duplicateOf.get(edge.from)]);
     restoreElementAttributes(edit.faces, side, edge.faceAttributes);
     clearTags(edit, side);
@@ -176,7 +180,7 @@ function splitRegion(edit, faces) {
   for (const edge of regionEdges) {
     if (edit.edges.isLive(edge) && edit.edgeFaceCount(edge) === 0) edit.removeEdge(edge);
   }
-  return { capFaces, sideFaces, boundary, duplicateOf };
+  return { capFaces, sideFaces, boundary: active, allBoundary: boundary, duplicateOf };
 }
 
 function faceVertexSet(edit, faces) {
@@ -323,13 +327,29 @@ function insetEach(groups, edit, options) {
 
 /** Inset every selected face on its own, as Blender's inset with "individual". */
 export function insetIndividual(edit, mask, options) {
-  return insetEach(maskedFaces(edit, mask).map(face => [face]), edit, options);
+  const faces = maskedFaces(edit, mask);
+  if (options.outset === true) requireSeparateFaces(edit, faces);
+  return insetEach(faces.map(face => [face]), edit, options);
+}
+
+// Two faces that each push their border out would push into each other and leave slivers, so outset keeps them apart.
+function requireSeparateFaces(edit, faces) {
+  const selected = new Set(faces);
+  for (const face of faces) {
+    const touching = edit.faceNeighbors(face).find(neighbor => selected.has(neighbor));
+    if (touching !== undefined) {
+      throw new RangeError(`individual inset with outset cannot grow faces ${face} and ${touching}: they share an edge and would push into each other. Select faces that do not touch, or use inset_region to outset them as one region.`);
+    }
+  }
 }
 
 const subtractPoints = (first, second) => [first[0] - second[0], first[1] - second[1], first[2] - second[2]];
 
 // The inner faces must keep at least this share of their area, or the inset has reached the limit of the region.
 const INSET_MINIMUM_AREA_RATIO = 1e-5;
+
+// An outset pushes the border into the neighbouring faces; none of them may flip or keep less than this share of its area.
+const OUTSET_NEIGHBOUR_MINIMUM_AREA_RATIO = 0.05;
 
 // Bisect for the largest thickness below `failing` whose inner faces survive, to 3 significant digits and just inside.
 function largestInsetThickness(capsSurvive, failing) {
@@ -353,12 +373,30 @@ function largestInsetThickness(capsSurvive, failing) {
   return Number((low * 0.999).toPrecision(3));
 }
 
-function insetFaces(edit, faces, { thickness, depth = 0 }) {
+// Faces outside the region that touch a corner an outset moves, with their normal vectors before the move.
+function outsetNeighbours(edit, duplicateOf, ownFaces) {
+  const found = new Map();
+  for (const vertex of duplicateOf.keys()) {
+    for (const edge of edit.vertexEdges(vertex)) {
+      for (const loop of edit.edgeLoops(edge)) {
+        const face = edit.loops.arrays.face[loop];
+        if (!ownFaces.has(face) && !found.has(face)) found.set(face, faceNormalVector(edit, face));
+      }
+    }
+  }
+  return [...found].map(([face, normal]) => ({ face, normal }));
+}
+
+function insetFaces(edit, faces, options) {
+  const { thickness: requestedThickness, depth = 0 } = options;
+  if (!(requestedThickness > 0)) throw new RangeError(`inset thickness is ${JSON.stringify(requestedThickness)}; the thickness must be above 0.`);
+  const { boundary: insetBorders, relative, outset, edgeRail, even } = readInsetFlags(options);
   const normal = regionNormal(edit, faces);
-  const { capFaces, sideFaces, boundary, duplicateOf } = splitRegion(edit, faces);
+  const railCandidates = edgeRail ? innerEdgeDirections(edit, faces) : null;
+  const { capFaces, sideFaces, boundary, allBoundary, duplicateOf } = splitRegion(edit, faces, { skipOpenBorder: !insetBorders });
   const incoming = new Map();
   const outgoing = new Map();
-  for (const edge of boundary) {
+  for (const edge of allBoundary) {
     outgoing.set(edge.from, edge);
     incoming.set(edge.to, edge);
   }
@@ -369,28 +407,55 @@ function insetFaces(edit, faces, { thickness, depth = 0 }) {
     const end = point(edge.to);
     return normalize(cross(edge.normal, [end[0] - start[0], end[1] - start[1], end[2] - start[2]]));
   };
+  // Relative thickness scales by the mean length of the border edges that move, so it follows the size of the faces.
+  const sizeScale = relative ? meanEdgeLength(boundary, point) : 1;
+  const thickness = requestedThickness * sizeScale;
   const duplicateMoves = [];
   for (const [vertex, duplicate] of duplicateOf) {
     const before = incoming.get(vertex);
     const after = outgoing.get(vertex);
-    const directions = [before, after].filter(Boolean).map(inwardOf);
+    const edges = [before, after].filter(Boolean);
+    const directions = edges.filter(edge => !edge.skipped).map(inwardOf);
     const sum = directions.reduce((total, value) => [total[0] + value[0], total[1] + value[1], total[2] + value[2]], [0, 0, 0]);
-    const inward = normalize(sum);
+    let inward = normalize(sum);
     // Even thickness: divide by the cosine between the corner bisector and each edge's inward direction.
-    const cosine = Math.max(0.25, ...directions.map(value => value[0] * inward[0] + value[1] * inward[1] + value[2] * inward[2]));
-    duplicateMoves.push({ duplicate, inward, cosine, origin: point(duplicate) });
+    let cosine = Math.max(INSET_MINIMUM_COSINE, ...directions.map(value => value[0] * inward[0] + value[1] * inward[1] + value[2] * inward[2]));
+    const pinned = edges.find(edge => edge.skipped);
+    if (pinned) {
+      // A corner on an open border edge that stays put slides along that edge.
+      const along = normalize(subtractPoints(point(pinned.from === vertex ? pinned.to : pinned.from), point(vertex)));
+      cosine = Math.max(INSET_MINIMUM_COSINE, along[0] * inward[0] + along[1] * inward[1] + along[2] * inward[2]);
+      inward = along;
+    } else if (edgeRail) {
+      const rail = bestRail(railCandidates.get(vertex), inward);
+      if (rail) {
+        cosine = Math.max(INSET_MINIMUM_COSINE, rail.alignment);
+        inward = rail.direction;
+      }
+    }
+    if (!even) cosine = 1;
+    // Outset grows the region outward by moving the original corner against the inward direction; the duplicate stays.
+    const target = outset ? vertex : duplicate;
+    duplicateMoves.push({ target, inward: outset ? inward.map(value => -value) : inward, cosine, origin: point(target) });
   }
   const placeDuplicates = amount => {
-    for (const { duplicate, inward, cosine, origin } of duplicateMoves) {
+    for (const { target, inward, cosine, origin } of duplicateMoves) {
       const distance = amount / cosine;
-      position[duplicate * 3] = origin[0] + inward[0] * distance;
-      position[duplicate * 3 + 1] = origin[1] + inward[1] * distance;
-      position[duplicate * 3 + 2] = origin[2] + inward[2] * distance;
+      position[target * 3] = origin[0] + inward[0] * distance;
+      position[target * 3 + 1] = origin[1] + inward[1] * distance;
+      position[target * 3 + 2] = origin[2] + inward[2] * distance;
     }
   };
   const capNormals = capFaces.map(face => faceNormalVector(edit, face));
+  const neighbours = outset ? outsetNeighbours(edit, duplicateOf, new Set([...capFaces, ...sideFaces])) : [];
+  const neighboursSurvive = () => neighbours.every(({ face, normal }) => {
+    const moved = faceNormalVector(edit, face);
+    const kept = moved[0] * normal[0] + moved[1] * normal[1] + moved[2] * normal[2];
+    return kept > OUTSET_NEIGHBOUR_MINIMUM_AREA_RATIO * (normal[0] ** 2 + normal[1] ** 2 + normal[2] ** 2);
+  });
   const capsSurvive = amount => {
     placeDuplicates(amount);
+    if (!neighboursSurvive()) return false;
     // Past the limit a rim face turns its back to the region (the corners crossed over each other) or a cap shrinks to nothing.
     // Each rim face is compared with the selected face it borders, so a region that wraps around a solid still passes.
     const rimsFaceOutward = sideFaces.every((face, index) => {
@@ -422,7 +487,7 @@ function insetFaces(edit, faces, { thickness, depth = 0 }) {
     placeDuplicates(usedThickness);
   }
   if (depth !== 0) moveVertices(edit, faceVertexSet(edit, capFaces), normal.map(value => value * depth));
-  return { capFaces, sideFaces, thickness: usedThickness, clamped: usedThickness < thickness };
+  return { capFaces, sideFaces, thickness: usedThickness / sizeScale, clamped: usedThickness < thickness };
 }
 
 /** Delete the selected faces, then edges and vertices that no face uses any more. */

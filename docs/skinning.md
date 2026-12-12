@@ -141,6 +141,30 @@ const copied = transferSkinWeights(sourceGeometry, targetGeometry, {
 
 Checked on a still: a three-ring tube weighted to two joints, and a thirteen-ring copy that took its weights through `transferSkinWeights`, both bent 75 degrees at the middle joint. The dense copy bends smoothly through the same elbow with no torn or pinched rows.
 
+## Volume preserving skinning for baked poses
+
+A forearm twisted 180 degrees keeps its width when you bake the pose with dual quaternion blending. Linear blend, which the renderer uses, pinches the same vertex to the bone axis. The dual quaternion path runs on the CPU for baking a pose into a mesh. It does not touch the shaders, the GPU skinning or the renderer, and it is off unless you ask for it.
+
+Measured on a closed 16-sided cylinder (radius 0.5, length 2, joint weights rising along it) bent 90 degrees about z: it holds 1.5307 at rest, 1.5160 with dual quaternions (99.0 percent) and 1.2676 with linear blend (82.8 percent). A vertex on the cylinder wall (1, 0, 0) with weights 0.5 and 0.5 on a joint that twists 180 degrees about y lands at radius 1 with dual quaternions and at radius 0 with linear blend.
+
+```js
+import { loadPoseLibrary, loadDualQuaternionSkinning } from 'crucible/addons/mesh';
+
+const { applyPoseAsRest } = await loadPoseLibrary();
+const baked = applyPoseAsRest(armature, pose, { meshes: [mesh], preserveVolume: true });
+
+// Or skin any geometry with a palette (and its normals) directly.
+const { skinPositionsDualQuaternion } = await loadDualQuaternionSkinning();
+const { positions, normals } = skinPositionsDualQuaternion({ positions, normals, skinIndices, skinWeights }, jointMatrices);
+```
+
+- Each joint matrix becomes a unit dual quaternion. A vertex blends its up to 4 joints, flips each joint to the side of its heaviest influence (the lowest joint index when weights tie) so the blend takes the short way round, normalises and transforms the vertex. Normals take the blended rotation. Weights are normalised per vertex like linear blend, and a vertex whose weights total 0 throws.
+- The order of a vertex's four slots never changes the result: influences are summed in joint index order and the sign anchor is the heaviest influence, so any permutation of the (index, weight) pairs gives the same bytes.
+- A joint with any scale other than 1 (within 1e-4), a shear or a mirror cannot be a rigid transform, so the call throws a `RangeError` that names the joint. Bake the scale into the mesh first, or leave `preserveVolume` off to use linear blend. A NaN or Infinity in a joint matrix or a position throws and names the joint or vertex. There is no silent fallback to linear blend; leave `preserveVolume` off for such a rig. Joints no vertex uses are not checked.
+- `applyPoseAsRest` does not re-bake mesh normals on either path; a mesh's `normals` pass through unchanged, so recompute them after baking if you need them.
+- `applyPoseAsRest` keeps its default (linear blend) byte for byte. These functions are not MCP tools, and `scene_capabilities` does not list them.
+- 20,000 vertices skin in about 30 to 75 ms on a laptop.
+
 ## Remaining limits
 
 Additional influence sets, morph targets, reflected skin transforms, and singular weighted transforms remain unsupported.

@@ -110,3 +110,27 @@ Camera shake: hold a camera still and add noise to its eye, with a faster, weake
 ```
 
 A walk that travels: two keys on `translation` with `{ "type": "cycles", "before": "offset", "after": "offset" }` carry on forward past the last key by one stride per cycle. Stop motion: `{ "type": "stepped", "step": 0.0833 }` samples at 12 frames a second.
+
+## Bake a simulation to keys
+
+A cloth, soft body or particle run can be stored as plain keyframes, so it plays back without the solver. Library only (#3752): no recipe field, MCP schema or Studio button reaches it yet, and `scene_capabilities` does not list it.
+
+`loadSimKeyBake()` from `addons/mesh` returns two functions. Both take one entry per frame and the same count in the same order every frame, and both drop a frame when linear interpolation of the kept frames around it stays within `tolerance` at every point. The first and last frame always stay. The result reports the largest distance between any frame of yours and what the output replays to, measured on the data as stored: `basePositions` and the morph deltas are float32, so the error includes that rounding, and `maxError <= tolerance` holds for the real output. Float32 keeps about 1e-7 of a coordinate's size (about 6e-5 near 1000), so a `tolerance` below that cannot be met: every frame is kept and `maxError` reports the rounding that is left. A `tolerance` of 0 keeps only frames that the others reproduce to within 1e-12.
+
+- `bakePointsToKeys(frames, options)`: `frames` is a list of flat `x, y, z` lists (what `bakeCloth` records, one frame each). Frame 0 becomes `basePositions`, each other kept frame becomes a morph target of deltas from it, and each target gets a `LINEAR` scalar track (`property: 'value'`, target name `<target>.morph<j>`) that is 1 at its own key and 0 at the keys next to it. `base + sum(weight * delta)` lands on every kept frame and blends between them linearly. A mesh stores at most 256 targets, so a long run needs a `tolerance` that keeps 257 frames or fewer; the error gives a `tolerance` that does.
+- `bakeInstancesToKeys(frames, options)`: a frame is a list of `{ translation, rotation, scale }` (each optional, at least one present; a matrix is refused) or a set with `positions`, `rotations` and `scales`. Track values are plain numbers, so there is no float32 rounding to add. Each instance gets a `translation`, a `rotation` and a `scale` track named `<target>.<index>`, each reduced on its own. Scale takes 0 or more.
+
+Options: `framesPerSecond` (default 30, sets the key times), `tolerance` (default 0, drops only frames the others reproduce), `angleTolerance` for rotation in radians (default: `tolerance`) and `target` (track name prefix, default `baked`). Counts are bounded: at most 2000 frames, 100,000 points or 10,000 instances, and 1,000,000 frames times points or instances. A changing count, a NaN or a zero quaternion is refused with the frame and index. A 2000 frame by 500 instance bake of pure noise, the slowest kind because every frame is kept, runs in 1 to 2 seconds, and smooth motion is faster; and one that needs more than 256 morph targets stops as soon as it knows.
+
+```js
+import { loadSimKeyBake } from '@codepawlhq/crucible/addons/mesh';
+import { createAnimationClip, sampleAnimationClip } from '@codepawlhq/crucible';
+
+const { bakePointsToKeys } = await loadSimKeyBake();
+const baked = bakePointsToKeys(clothFrames, { framesPerSecond: 60, tolerance: 0.002 });
+console.log(baked.keyFrames.length, baked.maxError); // kept frames, worst error in position units
+const clip = createAnimationClip({ duration: baked.duration, tracks: baked.tracks });
+const weights = sampleAnimationClip(clip, 0.5).map(sample => sample.value); // one weight per morph target
+```
+
+The tracks are in the shape `createAnimationClip` takes, so `sampleAnimationClip` replays them. Wiring the weights into a part's `morph.weights` is up to your code.
