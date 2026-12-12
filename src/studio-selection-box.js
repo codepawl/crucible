@@ -14,8 +14,8 @@ export function ownsPart(nodeIds, part) {
 
 const WORLD_BOX_BY_PART = new WeakMap();
 const DEFAULT_SAMPLE_LIMIT = 100000;
-const MINIMUM_MARGIN = 0.005;
-const MARGIN_FRACTION = 0.02;
+const MINIMUM_MARGIN = 0.02;
+const MARGIN_FRACTION = 0.04;
 const SAME_PIXEL = 0.5;
 
 function worldBoxOfPart(part, sampleLimit) {
@@ -66,7 +66,7 @@ export function visibleCentreOf(parts, memberIds) {
 }
 
 /**
- * The eight corners of `box` grown by a small margin (2 percent of its longest edge, at least 5 mm), projected with `project`,
+ * The eight corners of `box` grown by a small margin (4 percent of its longest edge, at least 2 cm), projected with `project`,
  * in the order of the bit mask (x, then y, then z). Null when a corner is behind the camera.
  */
 export function projectSelectionBox(box, project) {
@@ -82,16 +82,25 @@ export function projectSelectionBox(box, project) {
 
 // The face on `axis` at `side` (0 minimum, 1 maximum) turns to the camera when its outline runs the way an outward normal needs.
 // On a screen with y down, that is a negative area on the maximum side and a positive one on the minimum side.
-function faceTurnsToCamera(corners, axis, side) {
+function faceLoop(corners, axis, side) {
   const [first, second] = [(axis + 1) % 3, (axis + 2) % 3];
   const base = side << axis;
-  const loop = [base, base | (1 << first), base | (1 << first) | (1 << second), base | (1 << second)].map(mask => corners[mask]);
+  return [base, base | (1 << first), base | (1 << first) | (1 << second), base | (1 << second)].map(mask => corners[mask]);
+}
+
+function faceTurnsToCamera(corners, axis, side) {
+  const loop = faceLoop(corners, axis, side);
   let area = 0;
   loop.forEach((point, index) => {
     const next = loop[(index + 1) % 4];
     area += point.x * next.y - next.x * point.y;
   });
   return (side ? -area : area) > SAME_PIXEL;
+}
+
+/** The faces of the box that are turned away from the camera, each as its four screen corners; a face seen edge on is included and has no area. */
+export function selectionBoxBackFaces(corners) {
+  return [0, 1, 2].flatMap(axis => [0, 1].filter(side => !faceTurnsToCamera(corners, axis, side)).map(side => faceLoop(corners, axis, side)));
 }
 
 const near = (first, second) => Math.hypot(first.x - second.x, first.y - second.y) < SAME_PIXEL;
@@ -125,30 +134,38 @@ export function appendHullOutline(documentReference, gizmoSvg, points, active) {
   gizmoSvg.append(createSvgElement(documentReference, 'polygon', { class: 'crucible-studio-selection-outline', ...attributes }));
 }
 
-/** Draws the box as two paths, the edges that face the camera solid and the others thin, faint and dashed. */
+/** Draws the box: a faint fill on the faces turned away, then the far edges thin and dashed, then the edges toward the camera. */
 export function appendSelectionBox(documentReference, gizmoSvg, controller) {
   const box = controller.selectionBoundsBox();
   if (!box) return;
+  const point = corner => `${corner.x.toFixed(1)} ${corner.y.toFixed(1)}`;
+  const layers = [
+    ['fill', selectionBoxBackFaces(box.corners).map(loop => `M${loop.map(point).join('L')}Z`).join('')],
+  ];
   const edges = selectionBoxEdges(box.corners);
   for (const [side, front] of [['back', false], ['front', true]]) {
-    const chosen = edges.filter(edge => edge.front === front);
-    if (chosen.length === 0) continue;
-    const pathData = chosen.map(edge => `M${edge.from.x.toFixed(1)} ${edge.from.y.toFixed(1)}L${edge.to.x.toFixed(1)} ${edge.to.y.toFixed(1)}`).join('');
-    gizmoSvg.append(createSvgElement(documentReference, 'path', { class: 'crucible-studio-selection-box', 'data-side': side, d: pathData }));
+    layers.push([side, edges.filter(edge => edge.front === front).map(edge => `M${point(edge.from)}L${point(edge.to)}`).join('')]);
+  }
+  for (const [side, pathData] of layers) {
+    if (pathData) gizmoSvg.append(createSvgElement(documentReference, 'path', { class: 'crucible-studio-selection-box', 'data-side': side, d: pathData }));
   }
 }
 
 registerStudioStyle(`
 .crucible-studio-selection-box {
   fill: none;
-  stroke: color-mix(in srgb, var(--studio-accent) 85%, transparent);
-  stroke-width: 1.5;
+  stroke: color-mix(in srgb, var(--studio-accent) 90%, transparent);
+  stroke-width: 2;
   stroke-linecap: round;
   pointer-events: none;
 }
 .crucible-studio-selection-box[data-side="back"] {
-  stroke: color-mix(in srgb, var(--studio-accent) 35%, transparent);
+  stroke: color-mix(in srgb, var(--studio-accent) 30%, transparent);
   stroke-width: 1;
-  stroke-dasharray: 4 3;
+  stroke-dasharray: 3 4;
+}
+.crucible-studio-selection-box[data-side="fill"] {
+  fill: color-mix(in srgb, var(--studio-accent) 5%, transparent);
+  stroke: none;
 }
 `);

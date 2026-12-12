@@ -4,7 +4,7 @@ import test from 'node:test';
 import { createAgentScene } from '../src/agent-scene.js';
 import { createStudioController } from '../src/studio.js';
 import { markLiveGeometry } from '../src/live-geometry.js';
-import { partsWorldBox, selectionBoxEdges } from '../src/studio-selection-box.js';
+import { partsWorldBox, selectionBoxBackFaces, selectionBoxEdges } from '../src/studio-selection-box.js';
 import { createPivotSource } from '../src/studio-pivot.js';
 
 function makeRecipe() {
@@ -116,8 +116,8 @@ test('the box shows for two or more objects and for a group with no geometry, an
   near(box.minimum, [-6.5, -0.5, -0.5], 'box minimum');
   near(box.maximum, [8.5, 4.5, 2.5], 'box maximum');
   assert.equal(box.corners.length, 8);
-  // The corners stand 2 percent of the longest edge (15) outside the objects, so no edge lies on a face.
-  const farCorner = controller.projectWorldPoint([8.8, 4.8, 2.8]);
+  // The corners stand 4 percent of the longest edge (15) outside the objects, so no edge lies on an outline.
+  const farCorner = controller.projectWorldPoint([9.1, 5.1, 3.1]);
   near([box.corners[7].x, box.corners[7].y], [farCorner.x, farCorner.y], 'far corner on the screen');
   controller.selectNode('group');
   const groupBox = controller.selectionBoundsBox();
@@ -234,4 +234,29 @@ test('a box is remembered for ordinary geometry but read again for live geometry
   const box = partsWorldBox(parts, () => true);
   assert.equal(box.maximum[0], 5, 'the cloth moved the box');
   assert.equal(partsWorldBox([parts[1]], () => true).maximum[0], 1, 'the still geometry keeps its remembered box');
+});
+
+test('faces turned away get the fill: four here, three from a low front view, one real rectangle straight down', t => {
+  const { controller } = mount(t);
+  controller.selectNodes(['left', 'middle', 'right']);
+  // Above and in front, the top and near faces turn to the camera and the other four are turned away.
+  assert.equal(selectionBoxBackFaces(controller.selectionBoundsBox().corners).length, 4);
+  lookFrom(controller, { eye: [1, 3, 30], target: [1, 0, 0] });
+  const lowBox = controller.selectionBoundsBox();
+  const edges = selectionBoxEdges(lowBox.corners);
+  assert.equal(edges.length, 12);
+  assert.ok(selectionBoxBackFaces(lowBox.corners).length >= 3);
+  lookFrom(controller, { projection: 'orthographic', orthoScale: 30, eye: [1, 40, 1], target: [1, 0, 1], up: [0, 0, -1] });
+  const withArea = selectionBoxBackFaces(controller.selectionBoundsBox().corners).filter(loop => Math.abs(loop[0].x - loop[2].x) > 1 && Math.abs(loop[0].y - loop[2].y) > 1);
+  assert.equal(withArea.length, 1, 'one faint rectangle');
+});
+
+test('the margin is 4 percent of the longest edge and at least 2 cm', t => {
+  const { controller } = mount(t);
+  controller.selectNodes(['left', 'middle', 'right']);
+  const box = controller.selectionBoundsBox();
+  const grown = controller.projectWorldPoint([-6.5 - 0.6, -0.5 - 0.6, -0.5 - 0.6]);
+  near([box.corners[0].x, box.corners[0].y], [grown.x, grown.y], 'minimum corner grown by 0.6 of 15');
+  const floor = controller.projectWorldPoint([-6.5 - 0.02, -0.5 - 0.02, -0.5 - 0.02]);
+  assert.ok(pixels(box.corners[0], floor) > 1, 'more than the 2 cm floor');
 });
