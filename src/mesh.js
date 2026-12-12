@@ -87,6 +87,10 @@ export function loadUvEdits() {
 export function loadParticleBoids() {
   return import('./particle-boids.js');
 }
+/** Loads listUvMaps, addUvMap, removeUvMap, renameUvMap, setActiveUvMap, getUvMap, joinMeshesWithUvMaps and repairUvMaps (several named uv maps on one mesh) on first use. */
+export function loadUvMaps() {
+  return import('./mesh-uv-maps.js');
+}
 /** Loads bakeHighMeshMaps and bakeHighMeshMap (object-space normal, height, position, ID and material channel maps from high meshes) on first use. */
 export function loadMeshMapChannels() {
   return import('./mesh-map-bake-channels.js');
@@ -106,6 +110,10 @@ export function loadAttributeSampling() {
 /** Loads the instance set functions (read, re-transform, filter, per-instance attributes, realize) on first use. */
 export function loadInstanceAttributes() {
   return import('./instance-attributes.js');
+}
+/** Loads explodeMesh, particlesToMesh and particlesToInstances (carry a mesh's faces on particles, copy a mesh at each particle, list particle matrices) on first use. */
+export function loadParticleExplode() {
+  return import('./particle-explode.js');
 }
 /** Loads simulateStrands, stepStrands, readStrands and bakeStrands (swinging, colliding hair strands) on first use. */
 export function loadStrandDynamics() {
