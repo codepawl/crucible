@@ -1,0 +1,1 @@
+- Hair gets library snake hook and density brushes: `snakeHookStrands` drags strand tips along a stroke keeping segment lengths, and `adjustStrandDensity` thins or fills the strands under a brush with a seed (#3752)

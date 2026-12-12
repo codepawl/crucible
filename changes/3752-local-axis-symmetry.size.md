@@ -1,0 +1,1 @@
+- scene:agent-scene+lazy: the frame option is checked when a recipe is normalized, so the small frame module loads with the mesh recipe; it lets one sculpt edit mirror and repeat strokes on a turned part.

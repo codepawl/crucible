@@ -1,0 +1,1 @@
+- entry:mesh: `loadCameraTrackImport` is one dynamic import line (+38 bytes gzip); the import code loads on demand and adds +3208 bytes to `entry:mesh+lazy`, and `scene:agent-scene` stays level

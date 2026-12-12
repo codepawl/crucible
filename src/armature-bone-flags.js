@@ -200,12 +200,12 @@ export function setBoneConnected(armature, bone, connected) {
   });
 }
 
-/** The armature without the keys of this module (bone roll, connected, inherit and deform flags, collections), so it passes `normalizeArmatures`. Heads, tails and parents stay as they are. */
+/** The armature without the keys of this module and of the envelopes (bone roll, connected, inherit and deform flags, envelope radii, distance and weight, collections), so it passes `normalizeArmatures`. Heads, tails and parents stay as they are. */
 export function stripBoneFlags(armature) {
   readArmature('stripBoneFlags', armature);
   const { boneCollections: _collections, ...rest } = armature;
   const bones = armature.bones.map(bone => {
-    const { roll: _roll, connected: _connected, inheritRotation: _rotation, inheritScale: _scale, deform: _deform, ...plain } = bone;
+    const { roll: _roll, connected: _connected, inheritRotation: _rotation, inheritScale: _scale, deform: _deform, envelopeHeadRadius: _head, envelopeTailRadius: _tail, envelopeDistance: _reach, envelopeWeight: _multiplier, ...plain } = bone;
     return plain;
   });
   return { ...rest, bones };

@@ -42,6 +42,7 @@ import { decimateMesh, DECIMATE_MODES, DECIMATE_DELIMITERS } from './mesh-decima
 import { isModifierOperation, normalizeModifierEdit, runModifierEdit } from './mesh-modifiers.js';
 import { sculptMesh, checkSculptBudget } from './mesh-sculpt.js';
 import { radialProblem, normalizeRadial } from './sculpt-radial.js';
+import { frameProblem, normalizeFrame } from './sculpt-frame.js';
 import { isSurfaceBrushStroke, requireSurfaceBrushes, SURFACE_BRUSH_TYPES } from './sculpt-brush-hooks.js';
 import { shrinkwrapMesh } from './mesh-shrinkwrap.js';
 import { normalizeShrinkwrapProjection, normalizeDisplaceDirection, SHRINKWRAP_PROJECTION_FIELDS } from './mesh-projection-options.js';
@@ -73,6 +74,8 @@ import { remeshGridSize, REMESH_MODES, MAX_REMESH_RESOLUTION } from './mesh-reme
 import { remeshWithFinish, MAX_REMESH_RELAX_ITERATIONS, REMESH_FINISH_FIELDS } from './mesh-remesh-finish.js';
 import { retopoMesh } from './mesh-retopo.js';
 import { INSET_FLAG_NAMES } from './mesh-inset-options.js';
+import { BRIDGE_OPTION_FIELDS, GRID_FILL_OPTION_FIELDS } from './mesh-bridge-options.js';
+import { EDGE_SPLIT_OPTION_FIELDS } from './mesh-edgesplit-options.js';
 import { JOIN_COMPARE_NAMES } from './mesh-tris-to-quads-options.js';
 import { RETOPO_MODES, MIN_RETOPO_FACES, MAX_RETOPO_FACES, MAX_RETOPO_RELAX_ITERATIONS } from './mesh-operations.js';
 import {
@@ -274,6 +277,9 @@ const OPTION_FIELDS_OUTSIDE_CORE = Object.freeze({
   inset_individual: INSET_FLAG_NAMES,
   triangulate: Object.freeze(['quadMethod', 'ngonMethod']),
   tris_to_quads: Object.freeze(['shapeAngle', ...JOIN_COMPARE_NAMES]),
+  bridge_edge_loops: BRIDGE_OPTION_FIELDS,
+  subdivide_edges: EDGE_SPLIT_OPTION_FIELDS,
+  grid_fill: GRID_FILL_OPTION_FIELDS,
 });
 
 // The fields an op takes: its listed fields, plus the vertex and edge selections a move takes instead of a face rule.
@@ -366,6 +372,11 @@ export function normalizeMeshEdits(edits) {
           if (radialIssue) throw editField(index, 'radial', edit.radial, radialIssue);
           normalized.radial = normalizeRadial(edit.radial);
         }
+        if (edit.frame !== undefined) {
+          const frameIssue = frameProblem(edit.frame);
+          if (frameIssue) throw editField(index, 'frame', edit.frame, frameIssue);
+          normalized.frame = normalizeFrame(edit.frame);
+        }
         break;
       case 'shrinkwrap': {
         const isRecord = edit.target && typeof edit.target === 'object' && !Array.isArray(edit.target);
@@ -418,8 +429,9 @@ export function normalizeMeshEdits(edits) {
         // Budget checks read count; for fitLength it holds an upper bound and the array runner drops it.
         if (edit.fitLength !== undefined) normalized.count = fitLengthCopyBound(normalized);
         if (normalized.shape !== undefined && normalized.shape !== 'line') {
-          delete normalized.offset;
-          delete normalized.relativeOffset;
+          for (const field of ['offset', 'relativeOffset']) {
+            if (normalized.shape !== 'transform' || edit[field] === undefined) delete normalized[field];
+          }
         }
         break;
       case 'solidify':

@@ -406,6 +406,34 @@ parts and 8 levels. Where a field reads mesh attributes, a driver reads `"time"`
 inputs and are rejected here with a message that says so. `sin` and `cos` take radians. One difference remains: `div` by zero
 gives 0 in a field but is a non-finite result in a driver, which is an error, so a mistaken driver is reported.
 
+### Driver targets
+
+A driver can pose a named bone or fade a constraint. These forms work through the library and recipes; the MCP `scene_create` and `scene_apply` schemas list only the first five kinds below, so an agent cannot pass `bone` yet, and `scene_capabilities` does not list it. A node's visibility is not a driver target; animate it with a `visible` track.
+
+| Target | Form | Value |
+| --- | --- | --- |
+| node | `{ "kind": "node", "id", "property": "translation" \| "rotation" \| "scale", "component" }` | metres, degrees (Euler XYZ), scale above 0 |
+| bone | `{ "kind": "bone", "id": "<armature id>", "bone": "<name>", "property", "component" }` | as a node; the bone is the node `<prefix><name>` |
+| material | `{ "kind": "material", "id", "property" }` | as listed above |
+| light, morph | `{ "kind": "light" \| "morph", "id", "property" }` | intensity 0 to 100000, weight 0 to 1 |
+| camera | `{ "kind": "camera", "property" }` | eye, target, fov, roll |
+| constraint influence | the constraint's own `influence` field takes an expression | clamped to 0 to 1 |
+
+```js
+// An arm bone turns 10 degrees for each metre the node "lead" is moved.
+const motion = {
+  duration: 2,
+  tracks: [{ kind: 'node', id: 'lead', property: 'translation', keyframes: [{ time: 0, value: [0, 0, 0] }, { time: 2, value: [4, 0, 0] }] }],
+  drivers: [
+    { target: { kind: 'bone', id: 'rig', bone: 'arm', property: 'rotation', component: 'z' }, expression: { mul: [{ node: 'lead', property: 'translation', component: 'x' }, 10] } },
+  ],
+};
+```
+
+A bone driver sets the pose of the bone node in step 3 of the evaluation order below, so constraints that read the bone see the driven value and skinning draws it. An unknown armature, bone or node is refused with the names the recipe has. A driven property cannot also have a track.
+
+Left out on purpose. Modifier and mesh-stack parameters: the scene rebuilds a mesh at a new time only for the ocean time, through a track, so any other parameter would need a new rebuild path in the scene. A driver cycle cannot happen: every driver reads the pose from before drivers, so two drivers that read each other each see the base pose and give the same result at any time.
+
 ### Variables and custom properties
 
 Besides `"time"` and a node read (a transform channel), an expression reads three more variables:
@@ -530,10 +558,30 @@ const worlds = flags.boneWorldMatrices(rig, { 'forearm.L': { rotation: [0, 0, 0.
 - `setBoneInherit(armature, bone, { rotation, scale })`: `rotation: false` makes the bone ignore the turn of its parent's pose, `scale: 'none'` its scale (`'full'` is the default). The head still rides the parent. A parent's scale is read from the lengths of its pose change axes, which is exact for scale along the axes the parent turned with.
 - `boneWorldMatrices(armature, pose)`: a pose is an object of bone name to `{ translation, rotation, scale }`, each field optional, acting in the bone's own rest frame. An empty pose gives the rest matrices. Parents must come before children.
 - `setBoneDeform(armature, bone, deform)`, `nonDeformingBones(armature)`, `computeDeformSkinWeights(armature, options)` and `dropNonDeformingInfluences(armature, geometry)`: a bone marked `deform: false` gets no weight when binding (the options are those of the automatic binding in `rig.js`, with one segment per bone), `dropNonDeformingInfluences(armature, geometry, { onOrphan })` strips and renormalises existing skin weights; a vertex whose only weight was on a non-deforming bone is bound fully to the nearest deforming bone by distance to its head to tail segment (a tie goes to the lower bone index), or with `onOrphan: "error"` it throws naming the first such vertex and the count, so no changed vertex ends with a weight sum of 0 (the summary reports `changedVertices` and `reboundVertices`), and the list lets an exporter drop those bones. glTF export and the skinning shader are unchanged and ignore the flag.
-- `stripBoneFlags(armature)`: the armature without roll, connected, inherit and deform keys and without collections, so it passes `normalizeArmatures` and can go into a recipe `set-armatures` edit. Connecting has already moved heads; stripping keeps them where they are.
+- `stripBoneFlags(armature)`: the armature without roll, connected, inherit, deform and envelope keys and without collections, so it passes `normalizeArmatures` and can go into a recipe `set-armatures` edit. Connecting has already moved heads; stripping keeps them where they are.
 - Collections: `addBoneCollection(armature, name, { visible })`, `removeBoneCollection`, `setBoneCollectionVisible`, `assignBonesToCollection`, `unassignBonesFromCollection` and `visibleBones(armature)`. A bone may be in several collections. A bone shows when it is in no collection or in at least one visible one. At most 32 collections, names of 1 to 64 characters, and each holds only bones of the armature.
 
-Not built: envelopes and bendy bones.
+Not built: bendy bones.
+
+### Bone envelope weights
+
+Each bone can carry an envelope, and `computeEnvelopeSkinWeights` turns the envelopes into skin weights for a mesh. A vertex inside the capsule around a bone's head to tail segment gets full weight from that bone, the weight falls smoothly to zero over the envelope distance beyond it, and the weights of the bones that reach a vertex are scaled to sum to 1 (4 bones at most, the heaviest kept). The result has the layout the skinning functions take, joint = bone index, so it goes straight into them. Library only: no recipe field, `set-armatures` key or MCP tool reaches it, `scene_capabilities` does not list it, and `normalizeArmatures` refuses the envelope keys (`stripBoneFlags` removes them). Load it on first use with `loadArmatureEnvelopes()` from `crucible/addons/mesh`.
+
+```js
+import { loadArmatureEnvelopes } from 'crucible/addons/mesh';
+
+const { setBoneEnvelope, computeEnvelopeSkinWeights } = await loadArmatureEnvelopes();
+let rig = setBoneEnvelope(armature, 'upper_arm.L', { headRadius: 0.06, tailRadius: 0.05, distance: 0.04 });
+rig = setBoneEnvelope(rig, 'forearm.L', { headRadius: 0.05, tailRadius: 0.04, distance: 0.04, weight: 1.5 });
+const { skinIndices, skinWeights, unreached } = computeEnvelopeSkinWeights(rig, mesh.positions, { onUnreached: 'nearest' });
+const skinned = { ...mesh, skinIndices, skinWeights };
+```
+
+- `setBoneEnvelope(armature, bone, { headRadius, tailRadius, distance, weight })` returns a new armature. The tail radius defaults to the head radius, the distance to 0 (a hard edge) and the weight multiplier to 1 (not written). Radii and distance are finite numbers from 0 to 1,000,000 and the multiplier from 0 to 100. `bonesWithEnvelope(armature)` lists the bones that have one.
+- The capsule radius runs linearly from the head radius to the tail radius, measured at the nearest point of the segment. A zero-length bone is a sphere of its head radius. Where a vertex is `d` from the segment and the radius there is `r`, the weight is 1 when `d <= r`, 0 when `d >= r + distance`, and in between `s * s * (3 - 2 * s)` with `s = (r + distance - d) / distance`. With `r = 0.5` and a distance of 1, a vertex 1.0 away has `s = 0.5` and weight 0.5.
+- The multiplier scales a bone's weight against the other bones that reach the same vertex: a vertex that only one bone reaches is bound fully to it whatever the multiplier, and 0 takes the bone out. A bone with no envelope or with `deform: false` gives no weight. A vertex inside one capsule and in the falloff band of another shares weight with it, so keep envelopes of neighbouring bones from overlapping where a part must move rigidly.
+- `onUnreached` says what a vertex that no envelope reaches gets: `'nearest'` (default) binds it fully to the nearest deforming bone by distance to its segment (a tie goes to the lower bone index), `'zero'` leaves its four weights at 0, `'error'` throws naming the first such vertex and the count. `unreached` lists those vertices in every case.
+- At most 20,000,000 vertex and bone pairs per call (100,000 vertices with 200 bones; an armature holds at most 128 bones, so 156,250 vertices). 100,000 vertices against 128 bones take about 0.45 s locally; a larger call is refused with the vertex count to pass instead.
 
 ### Pose functions
 
