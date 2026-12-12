@@ -607,3 +607,31 @@ test('focus returns to the same logical row after an edit rebuilds the tree', as
   await ui.settle(() => ui.controller.exportRecipe().collections[2].label === 'Spare');
   assert.equal(rowOfActive(), 'c:empty', 'the renamed collection row has focus');
 });
+
+function chainRecipe() {
+  const recipe = makeRecipe();
+  recipe.collections = [{ id: 'top', label: 'Top' }, { id: 'mid', label: 'Mid', parent: 'top' }, { id: 'low', label: 'Low', parent: 'mid' }];
+  recipe.nodes = recipe.nodes.map(node => ({ ...node, collections: ['low'] }));
+  return recipe;
+}
+
+function afterDelete(collectionId) {
+  const scene = createAgentScene(chainRecipe());
+  const edit = deleteCollectionEdit(scene.exportRecipe(), collectionId, { release: true });
+  scene.apply(edit.operations, { expectedRevision: scene.revision });
+  return scene.exportRecipe().collections;
+}
+
+test('deleting a middle collection moves its children up to its own parent and keeps the chain', () => {
+  assert.deepEqual(afterDelete('mid'), [{ id: 'top', label: 'Top' }, { id: 'low', label: 'Low', parent: 'top' }]);
+});
+
+test('deleting a top-level parent makes its children top-level', () => {
+  assert.deepEqual(afterDelete('top'), [{ id: 'mid', label: 'Mid' }, { id: 'low', label: 'Low', parent: 'mid' }]);
+});
+
+test('a raw set-collections that drops a parent is still refused and names the child', () => {
+  const scene = createAgentScene(chainRecipe());
+  const kept = scene.exportRecipe().collections.filter(record => record.id !== 'mid');
+  assert.throws(() => scene.apply([{ type: 'set-collections', collections: kept }], { expectedRevision: scene.revision }), /collections\.low\.parent.*mid/s);
+});

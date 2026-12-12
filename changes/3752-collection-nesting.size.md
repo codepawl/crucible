@@ -1,0 +1,1 @@
+- scene:agent-scene+lazy: the lazy collections module checks parent chains and resolves inherited visibility, which moves out of the core bundle (the core shrank by 3 bytes).

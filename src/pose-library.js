@@ -8,6 +8,7 @@
 
 import { mat4, quat, vec3 } from 'gl-matrix';
 import { skinnedWorldPositions } from './skinning-pose.js';
+import { skinPositionsDualQuaternion } from './skinning-dual-quaternion.js';
 import { boneTails, MAX_BONES, oppositeSideName } from './armature-edit.js';
 
 // Private copies of the motion limits (src/motion-validation.js MAX_KEYS_PER_TRACK, capabilities motionLimits.maxTracks);
@@ -166,6 +167,11 @@ function readMesh(tool, mesh, index, boneCount) {
   return mesh;
 }
 
+function skinMesh(mesh, identityMesh, palette, preserveVolume) {
+  const geometry = { positions: mesh.positions, skinIndices: mesh.skinIndices, skinWeights: mesh.skinWeights };
+  return preserveVolume ? skinPositionsDualQuaternion(geometry, palette).positions : skinnedWorldPositions(geometry, identityMesh, palette);
+}
+
 /**
  * Makes the pose the new rest. Returns `{ armature, meshes }`: every bone head and tail moved to where the pose puts it (the
  * tail is the rest tail offset carried through the bone's posed matrix, so scale stretches it), and each mesh in `meshes` with
@@ -173,11 +179,14 @@ function readMesh(tool, mesh, index, boneCount) {
  * of its joint matrices (`poseJointMatrices`, `pose world * inverse(rest world)`) from `skinnedWorldPositions` of
  * src/skinning-pose.js, which the renderer's palette follows. Meshes are in armature space, with `skinIndices` as bone
  * indices of this armature and their weights unchanged. The identity pose on the result gives the same vertices the old rest
- * showed with the pose. Positions come back as Float32Array, the precision the renderer skins in.
+ * showed with the pose. Positions come back as Float32Array, the precision the renderer skins in. `preserveVolume: true` (default
+ * false) blends the joints as dual quaternions instead (src/skinning-dual-quaternion.js), so a twisted limb keeps its width; it
+ * throws when a joint the meshes use carries scale or shear.
  */
-export function applyPoseAsRest(armature, pose, { meshes = [] } = {}) {
+export function applyPoseAsRest(armature, pose, { meshes = [], preserveVolume = false } = {}) {
   const tool = 'applyPoseAsRest';
   readArmature(tool, armature);
+  if (typeof preserveVolume !== 'boolean') throw fail(tool, `preserveVolume must be true or false; got ${shown(preserveVolume)}.`);
   if (!Array.isArray(meshes)) throw fail(tool, `meshes must be a list of { positions, skinIndices, skinWeights }, or left out; got ${shown(meshes)}.`);
   meshes.forEach((mesh, index) => readMesh(tool, mesh, index, armature.bones.length));
   const worlds = poseWorldMatrices(armature, readPose(tool, armature, pose));
@@ -193,11 +202,7 @@ export function applyPoseAsRest(armature, pose, { meshes = [] } = {}) {
   const identityMesh = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
   const deformed = meshes.map(mesh => ({
     ...mesh,
-    positions: skinnedWorldPositions(
-      { positions: mesh.positions, skinIndices: mesh.skinIndices, skinWeights: mesh.skinWeights },
-      identityMesh,
-      palette,
-    ),
+    positions: skinMesh(mesh, identityMesh, palette, preserveVolume),
   }));
   return { armature: { ...structuredClone(rest), bones }, meshes: deformed };
 }

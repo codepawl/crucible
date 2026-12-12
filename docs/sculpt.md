@@ -134,7 +134,7 @@ const edited = applyMeshEdits(mesh, [{
 
 | Field | Values | Default |
 | --- | --- | --- |
-| `filter` | `smooth`, `inflate`, `relax`, `sharpen` | required |
+| `filter` | `smooth`, `inflate`, `relax`, `sharpen`, `enhance` | required |
 | `strength` | 0 to 1 (`inflate`: -1 to 1) | 0.5 |
 | `iterations` | whole number, 1 to 64 | 1 |
 | `useMask` | `true` holds masked vertices back | `true` |
@@ -145,11 +145,35 @@ const edited = applyMeshEdits(mesh, [{
 | `inflate` | Moves each vertex along its normal by `strength` times the mean edge length. Negative strength deflates. |
 | `relax` | Slides vertices along the surface to even out triangles or quads and projects them back, so the shape stays. Borders are held, and edges sharper than 30 degrees keep their line. |
 | `sharpen` | Moves each vertex away from its neighbour mean, then averages the moves. A vertex moves at most 0.1 times the mean edge length per iteration. |
+| `enhance` | Brings out small detail, the inverse of `smooth`: a bump gets taller and a dent deeper while a closed shape keeps its size. The detail is `p - base`, where `base` is the mesh smoothed twice, and each vertex moves to `p + gain * (p - base)` with `gain = strength * n / (n + 1)` for `n` iterations, so the gain stays under `strength` however many iterations run. On a closed mesh the slow, shape-wide outward push is subtracted, so a sphere does not swell. A vertex on an open border slides along the border and a border corner stays. |
 
 - A vertex with mask 1 does not move, and mask 0.5 moves half as far. A vertex outside the edit's `select` does not move.
 - Vertices at the same position (a UV seam) move together.
 - Brush `symmetry` does not mirror a filter. A filter acts on the whole mesh, so a mirror-symmetric mesh stays symmetric.
 - Limits: at most 64 iterations per filter. The filters of one edit may visit at most 5,000,000 vertices in total (vertices times iterations). `relax` takes up to 100,000 vertices. Over a limit the edit is refused with the numbers.
+
+### Colour filter
+
+`sculptFilterMesh` also recolours the `color` corner attribute that the `color` brush and the `vertex_color` edit write, over the whole mesh. The positions stay as they are. A mesh with no corner colours is refused, and the error says to paint first. The colours must have 3 components (red, green, blue); a 4-component `color` is refused with a pointer to repaint it.
+
+```js
+import { sculptFilterMesh } from '@codepawlhq/crucible/addons/mesh';
+
+const warmer = sculptFilterMesh(paintedMesh, { filter: 'colour', op: 'hue', amount: 0.05 }).mesh;
+const flat = sculptFilterMesh(paintedMesh, { filter: 'colour', op: 'smooth', iterations: 4 }).mesh;
+```
+
+| `op` | Extra field | What it does |
+| --- | --- | --- |
+| `fill` | `color`: [red, green, blue], each 0 to 1 | Mixes every colour toward `color`. |
+| `hue` | `amount`: -1 to 1 | Turns the hue by `amount` of a full turn. |
+| `saturation` | `amount`: -1 to 1 | Saturation times `1 + amount`. |
+| `value` | `amount`: -1 to 1 | The largest channel times `1 + amount`. |
+| `brightness` | `amount`: -1 to 1 | Adds `amount` to each channel. |
+| `contrast` | `amount`: -1 to 1 | `(channel - 0.5) * (1 + amount) + 0.5`. |
+| `smooth` | `iterations`: 1 to 64 | Mixes each vertex colour toward the mean of its neighbouring vertices' mean colours. The vertex's own colour is not in that mean, and every corner of a vertex gets the same target. |
+
+`strength` (0 to 1, default 1) is how far each corner moves to the result, results are clamped to 0 to 1, and `useMask` works as for the shape filters: mask 1 keeps the colour, mask 0.5 moves half as far. The colour filter is library only: a `colour` entry inside a `sculpt` edit is refused with a pointer to `sculptFilterMesh`. There is no cloth filter yet.
 
 Library code reaches the filters through `sculptFilterMesh`. Agents reach them through the `sculpt` edit of a `scene_create` recipe, `mesh_edit` or `scene_apply`. A recipe with `{ "filter": "relax", "iterations": 8 }` in its `strokes` builds like any brush stroke.
 
@@ -299,3 +323,42 @@ The sets survive `subdivide` (each child keeps its parent's set), `sculpt` and t
 Limits: at most 1,000,000 faces, 64 steps, 16 feather rounds and 64 characters in a name. An unknown id is listed with the ids that exist.
 
 These functions are library code only. No mesh edit or agent tool takes them.
+
+## Bake a sculpt to a low mesh in one call
+
+A sculpt becomes a light mesh plus its normal, ambient occlusion and curvature maps in one function call. The low mesh is your own, or the sculpt reduced to the number of triangles you ask for and unwrapped.
+
+```js
+import { sphere } from 'crucible';
+import { sculptGeometry } from 'crucible/addons/sculpt';
+import { loadSculptBake } from 'crucible/addons/mesh';
+
+const strokes = [{ type: 'inflate', center: [0.1, 0.95, 0.3], radius: 0.55, strength: 0.3 }];
+const high = sculptGeometry(sphere(96, 64), strokes);
+const { bakeSculptToLowMesh } = await loadSculptBake();
+const { mesh, maps, report } = bakeSculptToLowMesh(high, { targetFaces: 1500, resolution: 1024 });
+// mesh is { positions, normals, indices, uvs }; maps.normal, maps.ao and maps.curvature are { width, height, data } RGBA bytes
+// report is { faces: { high, low }, resolution, coveredTexels, missShare, maxDistance, flippedGreen }
+```
+
+- The high mesh is geometry with Float32 `positions` and Uint32 triangle `indices`, 4 to 100,000 triangles. A NaN or Infinity position is refused by name.
+- The low mesh is `options.low` (the same shape; add `uvs`, or leave them out and they are unwrapped), or the high mesh decimated to `options.targetFaces` triangles (4 to 10,000, default a quarter of the high mesh) and unwrapped. Pass one of the two. Decimation stops early on a mesh with many boundaries or sharp features: a noised cube asked for 500 triangles came back with 1,323. Read `report.faces.low`, and pass a smaller `targetFaces` if it is too high. The result's `mesh` is a copy when you pass `options.low`.
+- `resolution` is 8 to 1024 (default 512). `cage`, `rayDistance` and `bleed` work as in `bakeHighToLowNormalMap`; `rays` (1 to 64) and `seed` set the occlusion rays.
+- The normal map is tangent space and comes from the high mesh. The ambient occlusion and curvature maps come from the low mesh itself, so they describe the shape you export, not the sculpt's fine detail.
+- `missShare` is the share of covered texels whose ray met no high surface. `maxDistance` is the largest distance in metres between the low surface and the high surface along the low face normal, taken at the texel samples, so it can miss a spike between samples.
+- A low mesh whose UV triangles are all mirrored (the built-in `sphere` is one) gets its green channel inverted so the map reads right in the path tracer, and `report.flippedGreen` is `true`. A low mesh with some mirrored and some not, or with UVs that are not finite or have zero area, is refused; unwrap it again.
+- The same input gives the same bytes, and the high and low inputs are not changed. A value out of range throws an error that says what to pass.
+
+### How long it takes, and the limits
+
+The call estimates its work from the high triangles (0.025 ms each), the low triangles (0.06 ms each), the covered texels (0.012 ms each, taken as half the map for an unwrapped mesh and all of it for UVs you pass) and the rays (0.0018 ms per covered texel and ray). It refuses a call whose estimate passes 10 seconds before any work starts, with the values and what to lower. Measured on a busy 10 core laptop, best of two runs, and in brackets the same call on an idle one:
+
+| High to low triangles | Resolution | Rays | Time |
+| --- | --- | --- | --- |
+| 10,000 to 1,000 | 256 | 16 | 1.6 s (0.5 s) |
+| 50,000 to 5,000 | 512 | 16 | 6.8 s (2.2 s) |
+| 100,000 to 10,000 | 512 | 16 | 8.6 s (3.7 s) |
+
+On the largest of these, decimating takes about 2 s, the unwrap 0.6 s, the normal map 0.9 s, the occlusion map 5 s (16 rays) and the curvature map 0.4 s. Occlusion rays are what a high resolution costs most, so 1,024 by 1,024 with the default 16 rays is refused on a big sculpt, while 1,024 with 1 ray is allowed on a smaller one.
+
+No mesh edit, recipe node or agent tool reaches this function yet, and `scene_capabilities` does not list it.

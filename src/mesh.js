@@ -87,6 +87,10 @@ export function loadUvEdits() {
 export function loadGltfMaterialVariants() {
   return import('./gltf-material-variants.js');
 }
+/** Loads packOrmTexture, collisionMeshFor, collisionNames, texelDensityReport and scaleUvToTexelDensity (game-ready packaging) on first use. */
+export function loadGameReadyPack() {
+  return import('./game-ready-pack.js');
+}
 /** Loads listUvMaps, addUvMap, removeUvMap, renameUvMap, setActiveUvMap, getUvMap, joinMeshesWithUvMaps and repairUvMaps (several named uv maps on one mesh) on first use. */
 export function loadUvMaps() {
   return import('./mesh-uv-maps.js');
@@ -95,13 +99,25 @@ export function loadUvMaps() {
 export function loadMeshMapChannels() {
   return import('./mesh-map-bake-channels.js');
 }
+/** Loads bakeSculptToLowMesh (a sculpt decimated, unwrapped and baked to a low mesh with normal, AO and curvature maps) on first use. */
+export function loadSculptBake() {
+  return import('./mesh-sculpt-bake.js');
+}
 /** Loads extrudeBone, duplicateBones, subdivideBone, fillBones, symmetrizeBones and renameBoneSides (edits of a recipe armature) on first use. */
 export function loadArmatureEdits() {
   return import('./armature-edit.js');
 }
+/** Loads setBoneRoll, alignBoneRoll, setBoneConnected, setBoneInherit, setBoneDeform, bone collections and boneWorldMatrices (bone flags of a recipe armature) on first use. */
+export function loadArmatureBoneFlags() {
+  return import('./armature-bone-flags.js');
+}
 /** Loads applyPoseAsRest, poseJointMatrices, capturePose, applyPoseRecord, flipPoseRecord and propagatePose (pose as rest, pose library, pose propagation) on first use. */
 export function loadPoseLibrary() {
   return import('./pose-library.js');
+}
+/** Loads skinPositionsDualQuaternion (volume preserving skinning of a posed mesh on the CPU) on first use. */
+export function loadDualQuaternionSkinning() {
+  return import('./skinning-dual-quaternion.js');
 }
 /** Loads sampleNearest, randomAttribute, setRotationAttribute, convertRotationAttribute and the rotation helpers on first use. */
 export function loadAttributeSampling() {
@@ -110,6 +126,10 @@ export function loadAttributeSampling() {
 /** Loads the instance set functions (read, re-transform, filter, per-instance attributes, realize) on first use. */
 export function loadInstanceAttributes() {
   return import('./instance-attributes.js');
+}
+/** Loads bakePointsToKeys and bakeInstancesToKeys (a simulated result as morph targets with keyed weights, or per-instance transform tracks, with key reduction) on first use. */
+export function loadSimKeyBake() {
+  return import('./bake-sim-keys.js');
 }
 /** Loads explodeMesh, particlesToMesh and particlesToInstances (carry a mesh's faces on particles, copy a mesh at each particle, list particle matrices) on first use. */
 export function loadParticleExplode() {

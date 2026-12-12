@@ -1,0 +1,1 @@
+- entry:mesh+lazy: the bone flag module loads on demand (one dynamic import line in entry:mesh, +31 bytes) and carries the roll, pose and collection code plus the automatic skin binding it reuses so a non-deforming bone can be skipped; `scene:agent-scene` stays level
