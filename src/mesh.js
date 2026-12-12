@@ -83,6 +83,10 @@ export function loadSkinWeightOps() {
 export function loadUvEdits() {
   return import('./mesh-uv-edit.js');
 }
+/** Loads listUvMaps, addUvMap, removeUvMap, renameUvMap, setActiveUvMap and getUvMap (several named uv maps on one mesh) on first use. */
+export function loadUvMaps() {
+  return import('./mesh-uv-maps.js');
+}
 /** Loads extrudeBone, duplicateBones, subdivideBone, fillBones, symmetrizeBones and renameBoneSides (edits of a recipe armature) on first use. */
 export function loadArmatureEdits() {
   return import('./armature-edit.js');

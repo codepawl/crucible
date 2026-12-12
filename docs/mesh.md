@@ -1428,3 +1428,40 @@ smallest stretch of the face's triangles, so 1 means angles are kept and a layou
 The energy is measured at a layout scale fixed at the start of the call, so the layout cannot lower it by shrinking.
 `uv_pack` and the Studio UV tab find islands from the uv alone and do not read `uv_rip`, so they treat a ripped face that
 still shares its uv with a neighbour as part of that neighbour's island until you move it.
+
+### Several named UV maps in code
+
+A mesh can hold up to 8 named UV maps. One of them is the active map, stored as the corner `uv` that unwrap, project,
+pack and the UV edits above read and write, so none of them changes. `loadUvMaps()` from `crucible/addons/mesh` loads
+the functions on first use. They return a new mesh and never change the one you pass. No recipe edit, stack node or MCP
+tool reaches them today, `scene_capabilities` does not list them, and Studio has no UV map list yet.
+
+```js
+import { loadUvMaps, loadUvEdits } from 'crucible/addons/mesh';
+
+const { addUvMap, setActiveUvMap, listUvMaps } = await loadUvMaps();
+const { relaxUvs } = await loadUvEdits();
+const withSecond = addUvMap(mesh, 'detail', { copyFrom: 'UVMap' });
+const relaxedDetail = setActiveUvMap(relaxUvs(setActiveUvMap(withSecond, 'detail')).mesh, 'UVMap');
+const names = listUvMaps(relaxedDetail);
+```
+
+| Function | What it does |
+| --- | --- |
+| `listUvMaps(mesh)` | Every map as `{ name, active, count }`, sorted by name. A mesh with a `uv` has the active map, called `UVMap` until you rename it. |
+| `addUvMap(mesh, name, { copyFrom })` | Adds a map. `copyFrom` names a map to copy (the active one too); without it every corner starts at (0, 0). |
+| `removeUvMap(mesh, name)` | Drops a map. The active map cannot be removed: make another one active first. |
+| `renameUvMap(mesh, from, to)` | Renames a map and keeps the active flag. |
+| `setActiveUvMap(mesh, name)` | Makes the map the stored `uv`; the previous active map moves to its own entry. Naming the active map returns the mesh as it is. |
+| `getUvMap(mesh, name)` | `{ name, active, data }`, a copy of two floats per corner. |
+
+Names are 1 to 64 characters and each is used once. Maps are stored as the corner attributes `uvmap:<name>` (two floats per
+corner), and the active name as the corner attribute `uvmap_active:<name>` once it is not `UVMap`. A mesh with a single map
+has neither, so it is byte for byte what it was before. Because they are plain corner attributes, `subdivide` and `bevel`
+keep every map with the right corner count (`tests/mesh-uv-maps.test.js`); the values of an extra map after such an edit
+follow whatever that edit does to a corner attribute it does not know, so check an edit you rely on before trusting the
+values. The maps also count toward the 32 user attributes of `listAttributes`.
+
+The baked light set is not part of the mesh model: it is the `lightUvs` of render geometry, written by the light bake.
+GLB export writes only the active map as `TEXCOORD_0` (and the baked light set as `TEXCOORD_1`); extra maps stay in the
+mesh and are not exported.
