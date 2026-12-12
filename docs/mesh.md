@@ -1387,3 +1387,44 @@ projected layout cannot share a lightmap texel (`tests/light-bake-projected-uv.t
 Texel density measured in the tests: a cube projection gives a crate six islands with the same density to 0.1 percent,
 a 24-sided cylinder projection keeps a barrel within 15 percent of the median, and a sphere stretches toward the poles
 as any equirectangular map does. The result reports `islands`. `uv_warp` transforms existing corner UVs around `center` by `scale`, `rotation` and `offset` (optionally weighted by vertex group `group`).
+
+### Edit a UV layout in code
+
+Seven library functions edit the corner `uv` a mesh already has. `loadUvEdits()` from `crucible/addons/mesh` loads them on first use, so the mesh entry stays small. They return a new mesh
+or new arrays and never change the mesh you pass. No recipe edit, stack node or MCP tool reaches them today, and
+`scene_capabilities` does not list them, so an agent cannot call them over MCP; Studio has no buttons for them yet.
+
+```js
+import { loadUvEdits } from 'crucible/addons/mesh';
+
+const { ripUvs, stitchUvs, minimizeUvStretch, uvStretch, uvIslands } = await loadUvEdits();
+const { islands } = uvIslands(mesh);
+const { mesh: rippedMesh } = ripUvs(mesh, { faces: [3] });
+const { mesh: joinedMesh } = stitchUvs(rippedMesh, { edges: [12] });
+const { mesh: evenMesh, energy } = minimizeUvStretch(joinedMesh, { iterations: 40, pinned: { vertices: [0] } });
+const { areaStretch, angleStretch } = uvStretch(evenMesh);
+```
+
+| Function | What it does |
+| --- | --- |
+| `uvIslands(mesh)` | Faces joined across edges whose two ends keep the same uv and the same rip group. Returns `{ islands, islandOfFace }`. |
+| `weldUvs(mesh, { selection, distance, includeRipped })` | Corners of one vertex whose uv lie within `distance` (0 to 1, default 0) take their mean. `selection` is a list of corners (default all). Ripped pieces stay apart unless `includeRipped` is true. Returns `{ mesh, welded }`. |
+| `stitchUvs(mesh, { edges })` | For each listed mesh edge that is a uv seam, turns, scales and moves the island with fewer faces so the edge's two uv copies coincide, then joins them. Edges that are not seams, lie inside one island or border one face come back in `skipped` with a reason. |
+| `ripUvs(mesh, { faces } or { corners })` | Splits those faces from their neighbours without moving a uv or a position. The split is the corner attribute `uv_rip`; islands, relax and a weld by distance 0 keep the pieces apart. |
+| `relaxUvs(mesh, { iterations, pinned })` | Each uv point inside an island moves to the mean of the points it shares a face edge with, `iterations` times (1 to 200, default 10). Island borders and pinned points stay. |
+| `minimizeUvStretch(mesh, { iterations, pinned })` | Moves free uv points down the gradient of the symmetric Dirichlet energy against the 3D triangles, 1 to 200 iterations (default 20). A step that would flip a triangle is never taken, and pinned points stay byte-identical. Vertices times iterations may not pass 600000 (about 2 seconds): a mesh of 10201 vertices takes up to 58 iterations per call, and you can call it again on the result. A layout with a zero-area uv triangle is refused with the face count; unwrap again or run `relaxUvs` first. Returns `{ mesh, energy: { before, after }, flipped, moved }`. |
+| `uvStretch(mesh)` | Per face `areaStretch` and `angleStretch`, a `flipped` mark and the mesh `energy`. A face with a zero-area uv triangle reads `angleStretch` Infinity and makes `energy` Infinity. |
+
+`ripUvs` writes the corner attribute `uv_rip`: one uint32 per corner, 0 meaning no rip. Each call gives the corners it
+rips the next group number, one more than the highest number on the mesh, so the first rip is 1 and the second is 2.
+Two corners join across an edge only when their uv match and their group numbers match, which is why a ripped face stays
+apart after a weld by distance 0. `weldUvs` with `includeRipped: true` sets the joined corners back to their lowest group.
+`stitchUvs` copies the group of the fixed island to the corners it joins.
+
+`pinned` is an input, never stored: `{ corners: [...], vertices: [...] }`, where one pinned corner holds its whole uv point.
+For `uvStretch` and the energy, 1 means undistorted. `areaStretch` is a face's uv-to-surface area ratio divided by the same
+ratio over the whole mesh, so a uniformly scaled unwrap still reads 1. `angleStretch` is the ratio of the largest to the
+smallest stretch of the face's triangles, so 1 means angles are kept and a layout squashed to a quarter of its width reads 4.
+The energy is measured at a layout scale fixed at the start of the call, so the layout cannot lower it by shrinking.
+`uv_pack` and the Studio UV tab find islands from the uv alone and do not read `uv_rip`, so they treat a ripped face that
+still shares its uv with a neighbour as part of that neighbour's island until you move it.

@@ -509,6 +509,41 @@ nothing else is mirrored. A result gives every bone an explicit `tail`, so addin
 is 128 and every function names the value and what to pass when it refuses. Renaming does not touch meshes or motion: vertex groups
 named after bones and node IDs in tracks, IK and constraints keep the old names, so use `nameMap` to rename them as well.
 
+### Pose functions
+
+Library functions keep a pose three ways: make it the new rest, store it as a named record that you blend or mirror, and copy it onto later keys of the motion tracks. They take plain data and return new data (the inputs are never changed). Load them on first use with `const poses = await loadPoseLibrary()` from `crucible/addons/mesh`. They are not MCP tools and `scene_capabilities` does not list them, so an agent cannot call them over MCP today. The results go into operations an agent already has: `set-armatures` for a new rest and `set-motion` for tracks.
+
+A pose is an object of bone name to `{ rotation, translation, scale }`, every field optional. `rotation` is a unit quaternion `[x, y, z, w]`, `translation` is added to the bone's rest offset from its parent head, and `scale` multiplies. A bone left out is at rest.
+
+```js
+import { loadPoseLibrary } from 'crucible/addons/mesh';
+
+const { applyPoseAsRest, capturePose, applyPoseRecord, flipPoseRecord, propagatePose } = await loadPoseLibrary();
+const bend = { 'forearm.L': { rotation: [0, 0, 0.7071068, 0.7071068] } }; // 90 degrees about z
+
+// The pose becomes the rest: heads and tails move, and the skinned vertices move with them.
+const { armature: bent, meshes } = applyPoseAsRest(armature, bend, { meshes: [{ positions, skinIndices, skinWeights }] });
+
+// Store a pose, mirror it onto the right arm and blend it in at half strength.
+const record = capturePose(armature, bend, { name: 'raise' });
+const rightHalf = applyPoseRecord({}, flipPoseRecord(record), { weight: 0.5 });
+
+// Copy the value at 1 s onto every later key of the forearm tracks, then hand both results to the scene.
+const tracks = propagatePose(motion.tracks, { bone: 'forearm.L', fromTime: 1, mode: 'allKeys' });
+scene.apply([
+  { type: 'set-armatures', armatures: [bent] },
+  { type: 'set-motion', motion: { ...motion, tracks } },
+], { expectedRevision: scene.revision });
+```
+
+- `applyPoseAsRest(armature, pose, { meshes })`: returns `{ armature, meshes }`. Each head and tail goes where the pose puts the bone (a tail is its rest tail carried through the posed bone matrix, so a scale stretches it). A mesh is `{ positions, skinIndices, skinWeights }` in armature space, 4 influences per vertex, with bone indices of this armature. Its positions come back as a `Float32Array` deformed by the pose and its weights are unchanged. The skinning is the engine's own linear blend: each vertex takes the weight-normalized sum of its joint matrices, `pose world * inverse(rest world)`, computed by `skinnedWorldPositions` of `src/skinning-pose.js`. The identity pose on the result shows the vertices the old rest showed with the pose. `poseJointMatrices(armature, pose)` returns that palette, one 4 x 4 per bone. A bone stores a head and a tail only, so the new rest keeps no twist about the bone and no scale: both stay in the deformed mesh, and a later pose still turns about the armature axes. `applyPoseRecord` does not know the armature, so a record bone the armature lacks passes into the pose and is refused only when that pose is used.
+- `capturePose(armature, pose, { name, bones })`: `{ name, bones }` where `bones` maps a bone name to `{ rotation, translation, scale }`, plain JSON, for the listed bones or all of them.
+- `applyPoseRecord(pose, record, { weight, bones })`: returns a new pose. `weight` is 0 to 1 (default 1). Rotation takes the shortest quaternion slerp, so half way from rest to 90 degrees about z is `[0, 0, 0.3826834, 0.9238795]`. Translation and scale blend linearly, and bones the record does not name keep their values.
+- `flipPoseRecord(record)`: mirrors across x and swaps the side of the names (`arm.L` to `arm.R`, `_l`/`_r`, `Left`/`Right`, the rules of `renameBoneSides`). A rotation `[x, y, z, w]` becomes `[x, -y, -z, w]`, so `arm.L` at +30 degrees about z gives `arm.R` at -30 degrees about z, and translation x flips. Bones without a side keep their name.
+- `propagatePose(keys, { bone | bones, fromTime, mode, toTime })`: `keys` is the list of motion tracks and `bone` or `bones` are node IDs, the way a track's `id` names them. It copies the value the translation, rotation and scale tracks of those nodes have at `fromTime` (a key's own value, or a linear blend of its neighbours: slerp for rotation, held for `STEP`) onto later keys. `mode` `nextKey` (default) changes the first later key of each track, `allKeys` every later key, `toTime` the later keys up to and including `toTime`. Times stay, the tangents of a changed key become zero so the copied pose holds, other tracks come back unchanged, and a node with no such track is refused with the node IDs that have one.
+
+Limits are the existing ones: at most 128 bones, 128 tracks and 256 keys per track. Every function names the value and what to pass when it refuses.
+
 ## Internal sampling helpers
 
 `normalizeAgentMotion(input, recipe)` returns canonical plain JSON, or `null` for absent motion.
