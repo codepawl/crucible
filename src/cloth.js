@@ -11,6 +11,11 @@ import { connectedPairs, createSelfCollision, maxSelfCollisionRadius, SELF_COLLI
 export { createMeshCollider } from './cloth-options.js';
 export { CLOTH_PRESETS } from './cloth-presets.js';
 
+/** Loads the spring mesh soft body (`createSpringSoftBody`) on first use, so the cloth entry stays small. */
+export function loadSpringSoftBody() {
+  return import('./soft-body-springs.js');
+}
+
 export const CLOTH_LIMITS = Object.freeze({
   maxParticles: 5000,
   maxFrameParticles: 3_000_000,
@@ -313,10 +318,11 @@ function pushOutOfBox(point, box, thickness, normal) {
 }
 
 const PUSH_OUT = { ball: pushOutOfBall, capsule: pushOutOfCapsule, box: pushOutOfBox, mesh: pushOutOfMesh };
+export const CLOTH_COLLIDER_KINDS = Object.freeze(Object.keys(PUSH_OUT));
 
 // `contactNormals` (3 numbers per particle, or null) keeps the normal of the last collider each particle touched this
 // substep, so a bounce can send it back off the surface; it is zero where nothing was touched.
-function collide(state, previous, colliders, thickness, friction, contactNormals, staticFriction = 0) {
+export function collide(state, previous, colliders, thickness, friction, contactNormals, staticFriction = 0) {
   const { positions, inverseMasses, particleCount } = state;
   const point = [0, 0, 0];
   const normal = [0, 0, 0];
