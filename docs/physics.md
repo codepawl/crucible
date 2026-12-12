@@ -246,7 +246,7 @@ definition.joints = [{
 | `motor` `{ mode, target, stiffness, damping, maxForce }` | `mode` is `"velocity"` or `"position"`; target speed within 1e4, or a position inside the axis range; `stiffness` above 0 up to 1e6 (position only); `damping` up to 1e6 (above 0 for velocity); `maxForce` above 0 up to 1e8 | none |
 | `spring` `{ rest, stiffness, damping }` | `rest` inside the axis range; `stiffness` above 0 up to 1e6; `damping` 0 to 1e6 | `rest` 0, `damping` 0 |
 
-An axis takes a motor or a spring, not both: a spring is a position motor whose force is capped only at the engine ceiling of 1e8. The check that refuses a `motor` too strong for the bodies it drives does not look at `axisControls`, so size these forces yourself. A control on an axis the joint locks is refused. Without `axisControls` a bake is byte for byte the same as before.
+An axis takes a motor or a spring, not both: a spring is a position motor whose force is capped only at the engine ceiling of 1e8. A motor or spring on an axis needs at least one dynamic body on the joint, like any active motor. The check that refuses a `motor` too strong for the bodies it drives does not add up the forces of `axisControls`, so size these forces yourself. A control on an axis the joint locks is refused. Without `axisControls` a bake is byte for byte the same as before.
 Limits are not checked against the starting pose: a body that starts outside its limit is pushed back to it.
 The Jolt adapter refuses `axisControls` and says to use Rapier. `jointMotor` events do not retarget these motors.
 Rapier has no piston joint of its own, so a piston is this generic joint; the `piston` type above is a shorter way to write it.
