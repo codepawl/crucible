@@ -168,7 +168,9 @@ test('bad input names the value and what to pass', () => {
   assert.throws(() => particleChildren({ count: 2 }, { count: 2 }), /parents: got .*expected a particle set/);
   assert.throws(() => applyParticleInfluence(PARENTS, {}), /influence: got {}; expected an object with at least one of density, size, velocity, length/);
   assert.throws(() => applyParticleInfluence(PARENTS, { length: () => 1 }), /length: .*strand particles that carry a path/);
-  assert.throws(() => applyParticleInfluence(PARENTS, { density: () => Number.NaN }), /density: got NaN; expected a function that returns a finite number/);
+  assert.throws(() => applyParticleInfluence(PARENTS, { density: () => Number.NaN }), /influence.density: got NaN; expected a finite number at particle 0; pass a field or function/);
+  assert.throws(() => applyParticleInfluence(PARENTS, { size: (position, index) => (index === 1 ? Infinity : 1) }), /influence.size: got Infinity; expected a finite number at particle 1/);
+  assert.throws(() => applyParticleInfluence({ ...PARENTS, id: [1, 2] }, { density: () => 1 }), /particles.id: got .*one whole number from 0 to 4294967295 per particle/);
   assert.throws(() => applyParticleInfluence(PARENTS, { density: 3 }), /density: got 3; expected a field expression/);
 });
 
@@ -188,6 +190,65 @@ test('a default emitter with none of the new options is byte-identical to origin
   const hash = createHash('sha256');
   for (const key of ['birth', 'life', 'origin', 'velocity', 'size', 'spinAxis', 'spinRate', 'spinStart', 'landing']) hash.update(Buffer.from(launches[key].buffer));
   assert.equal(hash.digest('hex'), '2cc4b9caf1274d66f011909f0c545e87ecfc62245cbcffa53471b98f68d4f38b');
+});
+
+function bruteForceSources(position, count, anchor, neighbors) {
+  const others = [];
+  for (let other = 0; other < count; other++) {
+    if (other === anchor) continue;
+    let squared = 0;
+    for (let axis = 0; axis < 3; axis++) squared += (position[other * 3 + axis] - position[anchor * 3 + axis]) ** 2;
+    others.push([squared, other]);
+  }
+  others.sort((first, second) => first[0] - second[0] || first[1] - second[1]);
+  return [anchor, ...others.slice(0, neighbors - 1).map(entry => entry[1])];
+}
+
+test('the grid search picks the same neighbours as sorting every parent, ties on the lower number', () => {
+  const lattice = Float64Array.from(Array.from({ length: 50 }, (unused, index) => [index % 10, Math.floor(index / 10), 0]).flat());
+  let state = 11;
+  const scattered = Float64Array.from({ length: 450 }, () => ((state = (state * 1664525 + 1013904223) >>> 0) / 4294967296) * 10);
+  for (const [name, position] of [['lattice', lattice], ['scattered', scattered]]) {
+    const count = position.length / 3;
+    for (const neighbors of [2, 3, 4]) {
+      const children = particleChildren({ count, position }, { count: 1, mode: 'interpolated', neighbors });
+      for (let parent = 0; parent < count; parent++) {
+        assert.deepEqual(Array.from(children.sources.slice(parent * neighbors, parent * neighbors + neighbors)), bruteForceSources(position, count, parent, neighbors), `${name} parent ${parent} neighbors ${neighbors}`);
+      }
+    }
+  }
+});
+
+test('4000 parents with 1 child each find their neighbours in near linear time (measured 6 ms, was 2200 ms)', () => {
+  let state = 9;
+  const position = Float64Array.from({ length: 12000 }, () => ((state = (state * 1664525 + 1013904223) >>> 0) / 4294967296) * 100);
+  const started = performance.now();
+  const children = particleChildren({ count: 4000, position }, { count: 1, mode: 'interpolated' });
+  assert.equal(children.count, 4000);
+  assert.ok(performance.now() - started < 500, 'a search that sorts every parent for every child takes over 2 seconds here');
+});
+
+test('4000 parents at one point do not hang and keep the lowest numbers as neighbours', () => {
+  const started = performance.now();
+  const children = particleChildren({ count: 4000, position: new Float64Array(12000) }, { count: 1, mode: 'interpolated', neighbors: 3 });
+  assert.ok(performance.now() - started < 2000);
+  assert.deepEqual(Array.from(children.sources.slice(0, 3)), [0, 1, 2]);
+  assert.deepEqual(Array.from(children.sources.slice(3 * 3999, 3 * 3999 + 3)), [3999, 0, 1]);
+});
+
+test('density keyed by id thins the same particles however the set is ordered, and without ids it keys by position in the set', () => {
+  const count = 60;
+  const ids = Uint32Array.from({ length: count }, (unused, index) => 100 + index);
+  const set = { count, position: new Float64Array(count * 3), id: ids };
+  const kept = applyParticleInfluence(set, { density: () => 0.5, seed: 3 });
+  assert.deepEqual(Array.from(kept.id), Array.from(kept.source, index => ids[index]));
+  const reversed = { count, position: new Float64Array(count * 3), id: Uint32Array.from(ids).reverse() };
+  const keptReversed = applyParticleInfluence(reversed, { density: () => 0.5, seed: 3 });
+  assert.deepEqual(Array.from(keptReversed.id).sort((a, b) => a - b), Array.from(kept.id).sort((a, b) => a - b));
+  const plain = { count, position: new Float64Array(count * 3) };
+  const once = applyParticleInfluence(plain, { density: () => 0.5, seed: 3 });
+  const twice = applyParticleInfluence(once, { density: () => 0.5, seed: 3 });
+  assert.ok(twice.count < once.count, 'without ids a second pass keys by the new numbers and thins again');
 });
 
 test('growing 4000 children stays fast', () => {

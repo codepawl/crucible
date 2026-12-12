@@ -81,17 +81,92 @@ function ballOffset(random, radius, roundness) {
   return [Math.cos(angle) * ring * reach, height * reach * roundness, Math.sin(angle) * ring * reach];
 }
 
-// The parent and its nearest others by distance (ties by number), with random barycentric weights summing to 1.
-function nearestParents(parents, anchor, neighborCount) {
-  const distances = [];
-  for (let other = 0; other < parents.count; other++) {
-    if (other === anchor) continue;
-    let squared = 0;
-    for (let axis = 0; axis < 3; axis++) squared += (parents.position[other * 3 + axis] - parents.position[anchor * 3 + axis]) ** 2;
-    distances.push([squared, other]);
+function squaredDistance(position, first, second) {
+  let squared = 0;
+  for (let axis = 0; axis < 3; axis++) squared += (position[first * 3 + axis] - position[second * 3 + axis]) ** 2;
+  return squared;
+}
+
+// A uniform grid over the parents, about one parent per cell, stored as a counting sort so the same input gives the same cells.
+function buildGrid(position, count) {
+  const low = [Infinity, Infinity, Infinity];
+  const high = [-Infinity, -Infinity, -Infinity];
+  for (let index = 0; index < count; index++) {
+    for (let axis = 0; axis < 3; axis++) {
+      low[axis] = Math.min(low[axis], position[index * 3 + axis]);
+      high[axis] = Math.max(high[axis], position[index * 3 + axis]);
+    }
   }
-  distances.sort((first, second) => first[0] - second[0] || first[1] - second[1]);
-  return [anchor, ...distances.slice(0, neighborCount - 1).map(entry => entry[1])];
+  const widest = Math.max(high[0] - low[0], high[1] - low[1], high[2] - low[2]);
+  const cellSize = widest > 0 && Number.isFinite(widest) ? widest / Math.ceil(Math.cbrt(count)) : 1;
+  const dims = [0, 1, 2].map(axis => {
+    const cells = 1 + Math.floor((high[axis] - low[axis]) / cellSize);
+    return Number.isFinite(cells) ? Math.max(1, cells) : 1;
+  });
+  const cells = Array.from({ length: count }, (unused, index) => [0, 1, 2].map(axis => {
+    const raw = Math.floor((position[index * 3 + axis] - low[axis]) / cellSize);
+    return Number.isFinite(raw) ? Math.min(dims[axis] - 1, Math.max(0, raw)) : 0;
+  }));
+  const flat = cell => (cell[2] * dims[1] + cell[1]) * dims[0] + cell[0];
+  const start = new Uint32Array(dims[0] * dims[1] * dims[2] + 1);
+  for (const cell of cells) start[flat(cell) + 1]++;
+  for (let slot = 1; slot < start.length; slot++) start[slot] += start[slot - 1];
+  const fill = start.slice(0, -1);
+  const members = new Uint32Array(count);
+  for (let index = 0; index < count; index++) members[fill[flat(cells[index])]++] = index;
+  return { dims, cellSize, cells, start, members, flat };
+}
+
+function isCloser(squared, other, held) {
+  return squared < held[0] || (squared === held[0] && other < held[1]);
+}
+
+// Top-k by (squared distance, number): a short sorted list, so a parent never sorts the others.
+function offerNeighbor(best, squared, other, wanted) {
+  if (best.length === wanted && !isCloser(squared, other, best[wanted - 1])) return;
+  let slot = best.length;
+  while (slot > 0 && isCloser(squared, other, best[slot - 1])) slot--;
+  best.splice(slot, 0, [squared, other]);
+  if (best.length > wanted) best.pop();
+}
+
+function scanCell(grid, position, anchor, cellNumber, best, wanted) {
+  for (let slot = grid.start[cellNumber]; slot < grid.start[cellNumber + 1]; slot++) {
+    const other = grid.members[slot];
+    if (other !== anchor) offerNeighbor(best, squaredDistance(position, other, anchor), other, wanted);
+  }
+}
+
+// The cells whose largest offset from the anchor cell is exactly `ring`: the shell around the rings already scanned.
+function scanRing(grid, position, anchor, ring, best, wanted) {
+  const [cx, cy, cz] = grid.cells[anchor];
+  const [dimX, dimY, dimZ] = grid.dims;
+  for (let z = Math.max(0, cz - ring); z <= Math.min(dimZ - 1, cz + ring); z++) {
+    for (let y = Math.max(0, cy - ring); y <= Math.min(dimY - 1, cy + ring); y++) {
+      const wholeRow = ring === 0 || Math.abs(z - cz) === ring || Math.abs(y - cy) === ring;
+      const stride = wholeRow ? 1 : 2 * ring;
+      for (let x = cx - ring; x <= cx + ring; x += stride) {
+        if (x >= 0 && x < dimX) scanCell(grid, position, anchor, grid.flat([x, y, z]), best, wanted);
+      }
+    }
+  }
+}
+
+// Rings of cells grow until the list is full and no unseen parent (at least `ring` cells away) can be closer or tie.
+function nearestOthers(grid, position, anchor, wanted) {
+  const best = [];
+  for (let ring = 0; ring <= Math.max(...grid.dims); ring++) {
+    scanRing(grid, position, anchor, ring, best, wanted);
+    const reach = ring * grid.cellSize * 0.999999;
+    if (best.length === wanted && best[wanted - 1][0] < reach * reach) break;
+  }
+  return best.map(entry => entry[1]);
+}
+
+// For every parent: itself and its nearest `neighborCount` - 1 others (ties by number), found once per parent and not per child.
+function nearestParentLists(parents, neighborCount) {
+  const grid = buildGrid(parents.position, parents.count);
+  return Array.from({ length: parents.count }, (unused, anchor) => [anchor, ...nearestOthers(grid, parents.position, anchor, neighborCount - 1)]);
 }
 
 function barycentricWeights(random, size) {
@@ -105,7 +180,7 @@ function planChild(parents, settings, parent, child) {
   if (settings.mode === 'simple') {
     return { sources: [parent], weights: [1], offset: ballOffset(random, settings.radius, settings.roundness) };
   }
-  const sources = nearestParents(parents, parent, Math.min(settings.neighbors, parents.count));
+  const sources = settings.neighborLists[parent];
   return { sources, weights: barycentricWeights(random, sources.length), offset: [0, 0, 0] };
 }
 
@@ -149,6 +224,7 @@ export function particleChildren(parents, options) {
   const total = checkTotal(parents, settings);
   const result = { count: total, position: new Float64Array(total * 3), parent: new Uint32Array(total) };
   const slots = Math.min(settings.neighbors, parents.count);
+  if (settings.mode === 'interpolated') settings.neighborLists = nearestParentLists(parents, slots);
   if (settings.mode === 'interpolated') {
     result.sources = new Uint32Array(total * slots);
     result.weights = new Float64Array(total * slots);
@@ -173,24 +249,37 @@ export function particleChildren(parents, options) {
   return result;
 }
 
+function checkedValues(values, name, count) {
+  for (let index = 0; index < count; index++) {
+    if (typeof values[index] !== 'number' || !Number.isFinite(values[index])) {
+      throw invalidField(`influence.${name}`, values[index], `a finite number at particle ${index}; pass a field or function that returns a finite number for every particle position`);
+    }
+  }
+  return values;
+}
+
 function fieldValues(source, particles, name) {
   if (typeof source === 'function') {
-    return Float64Array.from({ length: particles.count }, (unused, index) => {
-      const value = source([particles.position[index * 3], particles.position[index * 3 + 1], particles.position[index * 3 + 2]], index);
-      if (typeof value !== 'number' || !Number.isFinite(value)) throw invalidField(`${name}`, value, 'a function that returns a finite number for every position');
-      return value;
-    });
+    const values = Array.from({ length: particles.count }, (unused, index) => source([particles.position[index * 3], particles.position[index * 3 + 1], particles.position[index * 3 + 2]], index));
+    return Float64Array.from(checkedValues(values, name, particles.count));
   }
   if (!source || typeof source !== 'object') throw invalidField(name, source, 'a field expression such as { "texture": { "type": "fractal", "scale": 2 } } or a function (position, index) => number');
   const positions = Float64Array.from(particles.position.subarray ? particles.position.subarray(0, particles.count * 3) : particles.position.slice(0, particles.count * 3));
-  return evaluateField(source, pointSetContext(positions, new Float64Array(positions.length)), { kind: 'scalar' }).values;
+  return checkedValues(evaluateField(source, pointSetContext(positions, new Float64Array(positions.length)), { kind: 'scalar' }).values, name, particles.count);
+}
+
+function readIds(particles) {
+  const ids = particles.id;
+  if (ids === undefined) return;
+  const valid = ids.length >= particles.count && Array.from({ length: particles.count }, (unused, index) => ids[index]).every(id => Number.isInteger(id) && id >= 0 && id <= 0xffffffff);
+  if (!valid) throw invalidField('particles.id', ids, `one whole number from 0 to 4294967295 per particle, ${particles.count} in all, or leave id out to key the density by position in the set`);
 }
 
 function keepList(particles, fields, seed) {
   if (!fields.density) return Uint32Array.from({ length: particles.count }, (unused, index) => index);
   const kept = [];
   for (let index = 0; index < particles.count; index++) {
-    if (createGenerator(seed, index)() < Math.min(1, Math.max(0, fields.density[index]))) kept.push(index);
+    if (createGenerator(seed, particles.id ? particles.id[index] : index)() < Math.min(1, Math.max(0, fields.density[index]))) kept.push(index);
   }
   return Uint32Array.from(kept);
 }
@@ -218,7 +307,7 @@ function scaleStrand(output, source, kept, scales) {
 
 /**
  * Scale particle quantities by a field read at each particle position. `density` keeps a particle when a seeded hash of its
- * number is below the field value (0 to 1), so the same seed keeps the same ones; `size`, `velocity` and `length` (strands,
+ * number is below the field value (0 to 1), so the same seed keeps the same ones (a set with an `id` array hashes the id, otherwise its number in the given set); `size`, `velocity` and `length` (strands,
  * from the root) multiply by the value, never below 0. The result lists the kept particle numbers in `source`.
  */
 export function applyParticleInfluence(particles, influence) {
@@ -228,6 +317,7 @@ export function applyParticleInfluence(particles, influence) {
   if (!given.length) throw invalidField('influence', influence, `an object with at least one of ${INFLUENCE_TARGETS.join(', ')}, each a field expression or a function (position, index) => number`);
   const seed = settings.seed ?? 1;
   if (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff) throw invalidField('seed', seed, 'a whole number from 0 to 4294967295, such as 1');
+  readIds(particles);
   for (const name of given) {
     if (name === 'size' && !particles.size) throw invalidField('size', 'a particle set without size', 'particles that carry a size array, or leave size out');
     if (name === 'velocity' && !particles.velocity) throw invalidField('velocity', 'a particle set without velocity', 'particles that carry a velocity array, or leave velocity out');
@@ -237,6 +327,7 @@ export function applyParticleInfluence(particles, influence) {
   const kept = keepList(particles, fields, seed);
   const result = { count: kept.length, position: new Float64Array(kept.length * 3), source: kept };
   scaleList(result.position, particles.position, kept, undefined, 3);
+  if (particles.id) result.id = Uint32Array.from(kept, index => particles.id[index]);
   for (const [name, width] of BLENDED) {
     if (!particles[name]) continue;
     result[name] = new Float64Array(kept.length * width);
