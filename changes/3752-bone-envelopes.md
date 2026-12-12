@@ -1,0 +1,1 @@
+- Bone envelopes: `computeEnvelopeSkinWeights` turns a head radius, tail radius, distance and weight multiplier per bone into skin weights, and reports vertices no envelope reaches (library only, `loadArmatureEnvelopes()`) (#3752)
