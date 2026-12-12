@@ -5,7 +5,7 @@ import { vertexGroupWeights } from './mesh-data.js';
 import { selectedVertices, withPositions } from './mesh-field-edits.js';
 import { MAX_SHRINKWRAP_TRIANGLE_TESTS } from './mesh-operations.js';
 import { normalizeMeshEdits } from './mesh-recipe.js';
-import { projectionNormals, projectVertex } from './mesh-projection-options.js';
+import { isCulled, projectionNormals, projectVertex } from './mesh-projection-options.js';
 import { wrappedPoint } from './mesh-shrinkwrap.js';
 
 // Shrinkwrap with an auxiliary target (#3752), library only and loaded on demand (`loadShrinkwrapAux`). In "project"
@@ -36,14 +36,16 @@ function normalizeOptions(options) {
 }
 
 // One index that answers a ray against both surfaces, so the cull skips and the two directions of projectVertex work unchanged.
-function pairedIndex(targetIndex, auxIndex) {
+function pairedIndex(targetIndex, auxIndex, cull) {
   return {
     project(query) {
       const onTarget = targetIndex.project(query);
       const auxQuery = { ...query, maxTriangleTests: query.maxTriangleTests - onTarget.triangleTests };
-      const onAux = auxQuery.maxTriangleTests > 0 ? auxIndex.project(auxQuery) : { hit: null, triangleTests: 0 };
+      if (auxQuery.maxTriangleTests <= 0) throw invalidField('select', 'a selection that needs too many triangle tests', 'fewer faces or simpler targets, such as a smaller select');
+      const onAux = auxIndex.project(auxQuery);
       const triangleTests = onTarget.triangleTests + onAux.triangleTests;
-      if (onAux.hit && (!onTarget.hit || onAux.hit.distance < onTarget.hit.distance)) return { hit: { ...onAux.hit, source: 'aux' }, triangleTests };
+      const auxWins = onAux.hit && (!onTarget.hit || onAux.hit.distance < onTarget.hit.distance || (onAux.hit.distance === onTarget.hit.distance && isCulled(cull, onTarget.hit.normal, query.direction) && !isCulled(cull, onAux.hit.normal, query.direction)));
+      if (auxWins) return { hit: { ...onAux.hit, source: 'aux' }, triangleTests };
       return { hit: onTarget.hit ? { ...onTarget.hit, source: 'target' } : null, triangleTests };
     },
   };
@@ -75,7 +77,7 @@ export function shrinkwrapWithAuxTarget(mesh, target, auxTarget, options) {
   let triangleTests = 0;
   try {
     auxIndex = indexOf(auxTarget);
-    const paired = pairedIndex(targetIndex, auxIndex);
+    const paired = pairedIndex(targetIndex, auxIndex, edit.cull);
     for (let vertex = 0; vertex < mesh.vertexCount; vertex++) {
       if (!flags[vertex]) continue;
       const weight = weights ? weights[vertex] : 1;

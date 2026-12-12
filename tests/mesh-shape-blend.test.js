@@ -309,3 +309,16 @@ test('normals of a vertex that stays put do not mix with a vertex that was at th
   assert.deepEqual(Array.from(blended.normals.subarray(9, 12)), [0, 0, 1]);
   for (let axis = 0; axis < 3; axis++) assert.ok(Math.abs(blended.normals[axis] - 1 / Math.sqrt(3)) < 1e-6, 'the moved vertex has the tilted normal');
 });
+
+test('normals of two vertices that an edit brings together stay apart', () => {
+  const geometry = {
+    positions: Float32Array.of(0, 0, 1, 1, 0, 1, 0, 1, 1, 0, 0, 0, -1, 0, 0, 0, -1, 0),
+    normals: Float32Array.of(0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1),
+    indices: Uint32Array.of(0, 1, 2, 3, 4, 5),
+    morphTargets: [{ positions: Float32Array.of(0, 0, -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0) }],
+    morphTargetNames: ['drop'],
+  };
+  const { geometry: blended } = blendFromShape(geometry, { shape: 'drop', factor: 1, selection: { vertices: [0] } });
+  assert.deepEqual(Array.from(blended.positions.subarray(0, 3)), Array.from(blended.positions.subarray(9, 12)));
+  assert.deepEqual(Array.from(blended.normals.subarray(9, 12)), [0, 0, 1]);
+});

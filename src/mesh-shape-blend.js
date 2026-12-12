@@ -80,7 +80,7 @@ function shapeIndex(who, geometry, name, optionName) {
 // Normals follow the edited base so lighting matches the surface; geometry without normals or indices is left as it is.
 function refreshedNormals(geometry, positions, changedVertices) {
   const canRefresh = changedVertices > 0 && geometry.normals instanceof Float32Array && geometry.normals.length === positions.length && geometry.indices?.length > 0;
-  return canRefresh ? { normals: recomputeNormals({ ...geometry, positions }, positions) } : {};
+  return canRefresh ? { normals: recomputeNormals(geometry, positions, geometry.normals, true) } : {};
 }
 
 function changedOnVertex(before, after, vertex) {

@@ -11,6 +11,8 @@ export const MESH_SMOOTH_ANGLE_DEFAULT = 30;
 export const AVERAGE_NORMAL_WEIGHTS = Object.freeze(['area', 'angle', 'plain']);
 export const MAX_NORMAL_SMOOTH_ITERATIONS = 64;
 const UNIT_TOLERANCE = 1e-6;
+const TINY_LENGTH = 1e-150;
+const HUGE_LENGTH = 1e150;
 
 function assertMesh(mesh, name) {
   if (mesh === null || typeof mesh !== 'object' || !(mesh.positions instanceof Float32Array) || !Number.isInteger(mesh.cornerCount)) {
@@ -105,8 +107,14 @@ function withoutNormals(mesh) {
 
 /** Write unit `vector` to the corner, or the automatic normal when the vector has no length. Returns true on a fallback. */
 function writeOrFallback(target, corner, x, y, z, automatic) {
-  const length = Math.hypot(x, y, z);
-  if (length > 0 && Number.isFinite(length)) {
+  let length = Math.hypot(x, y, z);
+  if (!(length > TINY_LENGTH && length < HUGE_LENGTH)) {
+    // A length this small or this large loses the ratio between the parts, so scale by the largest part first.
+    const peak = Math.max(Math.abs(x), Math.abs(y), Math.abs(z));
+    if (peak > 0 && Number.isFinite(peak)) return writeOrFallback(target, corner, x / peak, y / peak, z / peak, automatic);
+    length = 0;
+  }
+  if (length > 0) {
     target[corner * 3] = x / length;
     target[corner * 3 + 1] = y / length;
     target[corner * 3 + 2] = z / length;
@@ -116,7 +124,18 @@ function writeOrFallback(target, corner, x, y, z, automatic) {
   return true;
 }
 
-function finish(mesh, data, report) {
+// Corners outside the selection keep exactly what the mesh stored, even a normal that is not unit length.
+function restoreUnselected(mesh, data, mask) {
+  const stored = mesh.attributes.corner.normal;
+  if (!stored || stored.size !== 3) return;
+  for (let corner = 0; corner < mesh.cornerCount; corner++) {
+    if (mask[corner]) continue;
+    for (let axis = 0; axis < 3; axis++) data[corner * 3 + axis] = stored.data[corner * 3 + axis];
+  }
+}
+
+function finish(mesh, data, mask, report) {
+  restoreUnselected(mesh, data, mask);
   return { mesh: withNormals(mesh, data), report };
 }
 
@@ -143,7 +162,7 @@ export function resetNormals(mesh, selection, { smoothAngle = MESH_SMOOTH_ANGLE_
   for (let corner = 0; corner < mesh.cornerCount; corner++) {
     if (mask[corner]) current.set(automatic.subarray(corner * 3, corner * 3 + 3), corner * 3);
   }
-  return finish(mesh, current, report);
+  return finish(mesh, current, mask, report);
 }
 
 /**
@@ -170,7 +189,7 @@ export function averageNormals(mesh, selection, { weight = 'angle', smoothAngle 
       degenerate.add(face);
       continue;
     }
-    const factor = weight === 'area' ? areas[face] : weight === 'plain' ? 1 : interiorAngle(mesh, previousCorner[corner], corner, nextCorner[corner]);
+    const factor = weight === 'area' ? areas[face] : weight === 'plain' ? 1 : interiorAngle(mesh, previousCorner[corner], corner, nextCorner[corner], normals.subarray(face * 3, face * 3 + 3));
     const vertex = mesh.cornerVertices[corner];
     for (let axis = 0; axis < 3; axis++) sums[vertex * 3 + axis] += normals[face * 3 + axis] * factor;
   }
@@ -180,17 +199,20 @@ export function averageNormals(mesh, selection, { weight = 'angle', smoothAngle 
     const vertex = mesh.cornerVertices[corner] * 3;
     if (writeOrFallback(current, corner, sums[vertex], sums[vertex + 1], sums[vertex + 2], automatic)) fallbackCorners++;
   }
-  return finish(mesh, current, { selectedCorners: count, changedCorners: count - fallbackCorners, fallbackCorners, degenerateFaces: degenerate.size });
+  return finish(mesh, current, mask, { selectedCorners: count, changedCorners: count - fallbackCorners, fallbackCorners, degenerateFaces: degenerate.size });
 }
 
-function interiorAngle(mesh, previousCorner, corner, nextCorner) {
+// Reaches past 180 degrees at a reflex corner, found by the turn running against the face normal.
+function interiorAngle(mesh, previousCorner, corner, nextCorner, faceNormal) {
   const at = mesh.cornerVertices[corner] * 3;
   const before = mesh.cornerVertices[previousCorner] * 3;
   const after = mesh.cornerVertices[nextCorner] * 3;
   const first = [0, 1, 2].map(axis => mesh.positions[before + axis] - mesh.positions[at + axis]);
   const second = [0, 1, 2].map(axis => mesh.positions[after + axis] - mesh.positions[at + axis]);
   const cross = [first[1] * second[2] - first[2] * second[1], first[2] * second[0] - first[0] * second[2], first[0] * second[1] - first[1] * second[0]];
-  return Math.atan2(Math.hypot(...cross), first[0] * second[0] + first[1] * second[1] + first[2] * second[2]);
+  const angle = Math.atan2(Math.hypot(...cross), first[0] * second[0] + first[1] * second[1] + first[2] * second[2]);
+  const turn = cross[0] * faceNormal[0] + cross[1] * faceNormal[1] + cross[2] * faceNormal[2];
+  return turn > 0 ? 2 * Math.PI - angle : angle;
 }
 
 /** Each selected corner takes the normal of its own face: a hard look without splitting any vertex. Degenerate faces keep the automatic normal. */
@@ -213,7 +235,7 @@ export function setNormalsFromFaces(mesh, selection, { smoothAngle = MESH_SMOOTH
     }
     current.set(normals.subarray(face * 3, face * 3 + 3), corner * 3);
   }
-  return finish(mesh, current, { selectedCorners: count, changedCorners: count - fallbackCorners, fallbackCorners, degenerateFaces: degenerate.size });
+  return finish(mesh, current, mask, { selectedCorners: count, changedCorners: count - fallbackCorners, fallbackCorners, degenerateFaces: degenerate.size });
 }
 
 /**
@@ -256,7 +278,7 @@ export function pasteNormal(mesh, selection, normal, { smoothAngle = MESH_SMOOTH
   for (let corner = 0; corner < mesh.cornerCount; corner++) {
     if (mask[corner]) writeOrFallback(current, corner, x, y, z, automatic);
   }
-  return finish(mesh, current, { selectedCorners: count, changedCorners: count, fallbackCorners: 0, degenerateFaces: 0 });
+  return finish(mesh, current, mask, { selectedCorners: count, changedCorners: count, fallbackCorners: 0, degenerateFaces: 0 });
 }
 
 /** Every selected normal points at `target` (or straight away from it with `away: true`). A corner exactly at the target keeps its automatic normal. */
@@ -280,7 +302,7 @@ export function pointNormalsAt(mesh, selection, target, { away = false, smoothAn
     );
     if (missed) fallbackCorners++;
   }
-  return finish(mesh, current, { selectedCorners: count, changedCorners: count - fallbackCorners, fallbackCorners, degenerateFaces: 0 });
+  return finish(mesh, current, mask, { selectedCorners: count, changedCorners: count - fallbackCorners, fallbackCorners, degenerateFaces: 0 });
 }
 
 function vertexNeighbours(mesh) {
@@ -335,7 +357,7 @@ export function smoothNormals(mesh, selection, { factor = 0.5, iterations = 1, s
     }
     source = next;
   }
-  return finish(mesh, source, { selectedCorners: count, changedCorners: count - fallbackSet.size, fallbackCorners: fallbackSet.size, degenerateFaces: 0 });
+  return finish(mesh, source, mask, { selectedCorners: count, changedCorners: count - fallbackSet.size, fallbackCorners: fallbackSet.size, degenerateFaces: 0 });
 }
 
 /** Turn every selected normal around to point the other way. */
@@ -347,5 +369,5 @@ export function flipNormals(mesh, selection, { smoothAngle = MESH_SMOOTH_ANGLE_D
     if (!mask[corner]) continue;
     for (let axis = 0; axis < 3; axis++) current[corner * 3 + axis] = -current[corner * 3 + axis];
   }
-  return finish(mesh, current, { selectedCorners: count, changedCorners: count, fallbackCorners: 0, degenerateFaces: 0 });
+  return finish(mesh, current, mask, { selectedCorners: count, changedCorners: count, fallbackCorners: 0, degenerateFaces: 0 });
 }

@@ -64,7 +64,7 @@ function rayBase(edit, normals, vertex) {
   return AXIS_VECTORS[edit.axis] ?? edit.direction;
 }
 
-function isCulled(cull, hitNormal, rayDirection) {
+export function isCulled(cull, hitNormal, rayDirection) {
   const facing = hitNormal[0] * rayDirection[0] + hitNormal[1] * rayDirection[1] + hitNormal[2] * rayDirection[2];
   return cull === 'back' ? facing > 0 : cull === 'front' ? facing < 0 : false;
 }
@@ -91,6 +91,11 @@ function castRay(index, origin, rayDirection, edit, remainingTests) {
   return { hit: null, triangleTests };
 }
 
+// Two rays that reach surfaces equally far: the hit on the main target beats one on an auxiliary target, whichever ray found it first.
+function winsTie(hit, best) {
+  return hit.distance === best.distance && hit.source === 'target' && best.source === 'aux';
+}
+
 /** The nearest allowed hit of the rays one vertex casts, or { hit: null } when it finds no surface. */
 export function projectVertex(index, origin, vertex, edit, normals, remainingTests) {
   const base = rayBase(edit, normals, vertex);
@@ -104,7 +109,7 @@ export function projectVertex(index, origin, vertex, edit, normals, remainingTes
   for (const ray of rays) {
     const found = castRay(index, origin, ray, edit, remainingTests - triangleTests);
     triangleTests += found.triangleTests;
-    if (found.hit && (!best || found.hit.distance < best.distance)) best = found.hit;
+    if (found.hit && (!best || found.hit.distance < best.distance || winsTie(found.hit, best))) best = found.hit;
   }
   return { hit: best, triangleTests };
 }
