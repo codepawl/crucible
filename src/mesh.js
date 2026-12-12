@@ -83,6 +83,10 @@ export function loadSkinWeightOps() {
 export function loadUvEdits() {
   return import('./mesh-uv-edit.js');
 }
+/** Loads createBoids, stepBoids, boidsToInstances (a flock with separation, alignment, cohesion, a goal and things to avoid) and keyedParticlePath (particles morphing through key shapes) on first use. */
+export function loadParticleBoids() {
+  return import('./particle-boids.js');
+}
 /** Loads extrudeBone, duplicateBones, subdivideBone, fillBones, symmetrizeBones and renameBoneSides (edits of a recipe armature) on first use. */
 export function loadArmatureEdits() {
   return import('./armature-edit.js');

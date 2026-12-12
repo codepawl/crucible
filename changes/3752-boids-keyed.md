@@ -1,0 +1,1 @@
+- `loadParticleBoids()` gives `createBoids`, `stepBoids` and `boidsToInstances` (a flock with separation, alignment, cohesion, a goal, things to avoid and a soft box) and `keyedParticlePath` (particles that morph through 2 to 16 key shapes), as library functions (#3752)
