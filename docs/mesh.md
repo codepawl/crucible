@@ -668,7 +668,7 @@ that `vertex_color` writes is a `float3`. Indexing is the one the mesh already h
   and the prefixes `tag:`, `group:` and `vector:`; everything else, including `store_attribute` data, is yours.
 - `getAttribute(mesh, name, domain?)` returns the data; a name on two domains needs `domain`.
 - `setAttribute(mesh, { name, domain, type, values | value })` sets all values or one constant and replaces a same-named attribute
-  on that domain. A name is 1 to 48 letters, digits, dots, dashes or underscores. A mesh holds up to 32 of your attributes.
+  on that domain. A name is 1 to 48 letters, digits, dots, dashes or underscores. A mesh holds up to 32 of your attributes (the `store_attribute` edit keeps its own limit of 16 named point attributes; the two counts are separate, and raising either is not part of this guide).
 - `removeAttribute(mesh, name, domain?)` and `renameAttribute(mesh, from, to, domain?)` refuse built-in names and a new name that is taken.
 - `convertAttribute(mesh, name, { domain, type, from?, threshold? })` moves the attribute to another domain and type; the old
   one is gone. It works on up to 1,000,000 elements.
@@ -692,6 +692,25 @@ The mode is the value seen most often, the smaller one on a tie. A `bool` is tru
 Between types: to `float`, `float2` and `float3` give their length and `color` its luminance (0.2126 r + 0.7152 g + 0.0722 b);
 to `int`, the float rounds to the nearest whole number; to `bool`, true above `threshold` (default 0.5); a `float` becomes a
 vector or a grey colour by repeating, `float2` to `float3` pads 0, and a vector becomes a colour with alpha 1.
+
+#### Move by face area
+
+`convertAttributeDomain` is the one-call move between domains. `mode: 'mean'` (the default) is the table above. `mode: 'area'`
+moves face values to points and weighs each face around a point by its area, so a large face pulls a shared corner harder than a
+small one. It loads on first use and changes nothing for a mesh that never calls it.
+
+```js
+import { loadAttributeWeights } from 'crucible/addons/mesh';
+const { convertAttributeDomain } = await loadAttributeWeights();
+// mesh has a float attribute "heat" on its faces
+const smooth = convertAttributeDomain(mesh, { name: 'heat', from: 'face', to: 'point', mode: 'area' });
+```
+
+Area mode takes `float`, `float2`, `float3` and `color` attributes only and refuses every other pair of domains, `int`, `bool`,
+rotations, built-in names and a name already on the point domain, each with what to pass instead. A point whose faces all have an
+area under one trillionth of the largest face falls back to the plain mean, so a flat or tiny mesh never divides by a near-zero sum.
+Faces are measured by the size of their summed edge cross products, which holds for a concave face. The input mesh is not changed.
+The mean rules sit in `convertAttribute`; this function adds the `mode` and the same built-in-name guard.
 
 A field reads any of it with `{ "attr": "attribute", "name": "slot", "type": "number" }`, on the domain it runs on. When the name
 is on that domain it reads there; otherwise it takes the first domain that has it (point, edge, face, corner) and moves it by the
