@@ -91,5 +91,5 @@ test('the importer reads the file back, draws the default materials and names th
   const parsed = await parseGltf(binary);
   assert.equal(parsed.parts.length, 2);
   assert.deepEqual(parsed.parts.map(part => Array.from(part.material.color).map(value => Math.round(value))), [[1, 0, 0], [0, 1, 0]]);
-  assert.ok(parsed.warnings.includes('KHR_materials_variants is read on demand: pass the import to readMaterialVariants, then applyMaterialVariant by name.'));
+  assert.ok(parsed.warnings.includes('KHR_materials_variants is accepted but not rendered.'));
 });
