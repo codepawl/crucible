@@ -202,7 +202,7 @@ test('bounds name the limit and what to pass', () => {
   assert.throws(() => createSpringSoftBody(positions, triangles, { stiffness: -1 }), /stiffness must be a number from 0 to/);
   assert.throws(() => createSpringSoftBody(positions, triangles, { goal: 2 }), /goal must be a number from 0 to 1/);
   assert.throws(() => createSpringSoftBody(positions, triangles, { goalWeights: [1] }), /goalWeights needs one number per vertex \(3\)/);
-  assert.throws(() => createSpringSoftBody(positions, triangles, { colliders: [{ kind: 'cone' }] }), /collider kind must be one of ball, capsule, box, mesh/);
+  assert.throws(() => createSpringSoftBody(positions, triangles, { colliders: [{ kind: 'cone' }] }), /colliders\[0\] kind must be one of ball, capsule, box, mesh/);
   assert.throws(() => createSpringSoftBody(positions, triangles, { pinned: [7] }), /pinned vertex 7/);
   const body = createSpringSoftBody(positions, triangles, {});
   assert.throws(() => body.step(2), /deltaSeconds must be a number from 0 to 1/);
@@ -243,4 +243,79 @@ test('energy counts the spring stretch and the goal distance in joules', () => {
   const pulled = createSpringSoftBody(positions, triangles, { goal: 1, goalStiffness: 100, gravity: [0, 0, 0] });
   pulled.step(1e-6, { goalTargets: Float32Array.from(positions, (value, index) => (index % 3 === 0 ? value + 3 : value)) });
   assert.ok(Math.abs(pulled.energy() - 2 * 0.5 * 100 * 9) < 1);
+});
+
+test('plastic creep stays between the floor and the maxStretch ceiling of the first length', () => {
+  const { positions, triangles } = chain(2);
+  for (const maxStretch of [undefined, 2]) {
+    const body = createSpringSoftBody(positions, triangles, { plasticity: 1, yield: 0, stiffness: 200, pinned: [0], ...(maxStretch ? { maxStretch } : {}) });
+    run(body, 6000, undefined);
+    const ceiling = maxStretch ?? SPRING_SOFT_BODY_LIMITS.maxStretch;
+    for (const length of body.restLengths()) {
+      assert.ok(length >= 0.5 * SPRING_SOFT_BODY_LIMITS.minimumRestShare - 1e-6 && length <= 0.5 * ceiling + 1e-6, `rest length ${length} outside the bound for ceiling ${ceiling}`);
+    }
+    assert.ok(body.restLengths()[1] > 0.5 * ceiling - 0.01, `the lower link should reach its ceiling, got ${body.restLengths()[1]}`);
+  }
+  assert.throws(() => createSpringSoftBody(positions, triangles, { maxStretch: 0.5 }), /maxStretch must be a number from 1 to 100/);
+});
+
+// A chain of 20 links hanging from a pin; the settled extension of the lowest vertex against mass times gravity over stiffness.
+function settledExtensionRatio(options, deltaSeconds, seconds = 150) {
+  const links = 20;
+  const { positions, triangles } = chain(links);
+  const body = createSpringSoftBody(positions, triangles, { damping: 20, pinned: [0], ...options });
+  for (let index = 0; index < Math.round(seconds / deltaSeconds); index++) body.step(deltaSeconds);
+  const extension = -0.5 * links - body.positions[links * 3 + 1];
+  return extension / (GRAVITY * links * (links + 1) / 2 / options.stiffness);
+}
+
+test('a 20 link chain at stiffness 5000 settles within 5 percent of the analytic extension and barely depends on the step', () => {
+  const sixty = settledExtensionRatio({ stiffness: 5000 }, 1 / 60);
+  const hundredTwenty = settledExtensionRatio({ stiffness: 5000 }, 1 / 120);
+  assert.ok(Math.abs(sixty - 1) < 0.05, `ratio ${sixty} at 1/60 s`);
+  assert.ok(Math.abs(sixty - hundredTwenty) / hundredTwenty < 0.03, `ratio ${sixty} at 1/60 s, ${hundredTwenty} at 1/120 s`);
+});
+
+test('more substeps bring a stiff long chain closer to the analytic extension, and the options are validated', () => {
+  const few = settledExtensionRatio({ stiffness: 1e5, substeps: 4, iterations: 4 }, 1 / 30, 30);
+  const many = settledExtensionRatio({ stiffness: 1e5, substeps: 64, iterations: 1 }, 1 / 30, 30);
+  assert.ok(Math.abs(many - 1) < Math.abs(few - 1) / 3, `4 x 4 gives ${few}, 64 x 1 gives ${many}`);
+  const { positions, triangles } = chain(2);
+  assert.throws(() => createSpringSoftBody(positions, triangles, { substeps: 0 }), /substeps must be a whole number from 1 to 64/);
+  assert.throws(() => createSpringSoftBody(positions, triangles, { substeps: 2.5 }), /substeps must be a whole number/);
+  assert.throws(() => createSpringSoftBody(positions, triangles, { iterations: 33 }), /iterations must be a whole number from 1 to 32/);
+});
+
+test('a collider with a missing field names its index, field and what to pass', () => {
+  const { positions, triangles } = chain(2);
+  const axes = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+  const build = collider => createSpringSoftBody(positions, triangles, { colliders: [{ kind: 'ball', center: [0, 0, 0], radius: 1 }, collider] });
+  assert.throws(() => build({ kind: 'box', axes, halfExtents: [1, 1, 1] }), /colliders\[1\] \(box\) center must be \[x, y, z\] numbers/);
+  assert.throws(() => build({ kind: 'box', center: [0, 0, 0], axes: [[1, 0, 0]], halfExtents: [1, 1, 1] }), /colliders\[1\] \(box\) axes must be three unit axes/);
+  assert.throws(() => build({ kind: 'ball', center: [0, 0, 0] }), /colliders\[1\] \(ball\) radius must be a finite number/);
+  assert.throws(() => build({ kind: 'capsule', start: [0, 0, 0], radius: 1 }), /colliders\[1\] \(capsule\) end must be \[x, y, z\] numbers/);
+  const body = createSpringSoftBody(positions, triangles, {});
+  assert.throws(() => body.step(STEP, { colliders: [{ kind: 'box' }] }), /colliders\[0\] \(box\) center/);
+  assert.doesNotThrow(() => build({ kind: 'box', center: [0, -5, 0], axes, halfExtents: [1, 1, 1] }));
+});
+
+// A strip of 2 x 8 vertices held along its left edge so it sticks out sideways.
+function cantileverTip(bendStiffness) {
+  const columns = 8;
+  const positions = [];
+  for (let column = 0; column < columns; column++) positions.push(column * 0.25, 0, 0, column * 0.25, 0, 0.25);
+  const triangles = [];
+  for (let column = 0; column < columns - 1; column++) {
+    const corner = column * 2;
+    triangles.push(corner, corner + 1, corner + 2, corner + 2, corner + 1, corner + 3);
+  }
+  const body = createSpringSoftBody(Float64Array.from(positions), triangles, { stiffness: 3000, damping: 20, bendStiffness, pinned: [0, 1] });
+  run(body, 600, undefined);
+  return body.positions[(columns * 2 - 1) * 3 + 1];
+}
+
+test('bending springs hold a strip up: it sags less with them than without', () => {
+  const limp = cantileverTip(0);
+  const stiff = cantileverTip(3000);
+  assert.ok(stiff > limp + 0.05, `tip at ${stiff} with bending, ${limp} without`);
 });

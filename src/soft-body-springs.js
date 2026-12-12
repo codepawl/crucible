@@ -9,8 +9,11 @@ export const SPRING_SOFT_BODY_LIMITS = Object.freeze({
   maxSprings: 60000,
   maxSteps: 100000,
   maxStepSeconds: 1,
-  substeps: 4,
-  iterations: 4,
+  substeps: 16,
+  iterations: 1,
+  maxSubsteps: 64,
+  maxIterations: 32,
+  maxStretch: 3,
   // The rest length of a plastic spring never falls under this share of its first length.
   minimumRestShare: 0.05,
 });
@@ -21,6 +24,13 @@ const TINY = 1e-12;
 function checkNumber(value, field, minimum, maximum) {
   if (!Number.isFinite(value) || value < minimum || value > maximum) {
     throw new RangeError(`Spring soft body ${field} must be a number from ${minimum} to ${maximum}; found ${value}.`);
+  }
+  return value;
+}
+
+function checkWholeNumber(value, field, minimum, maximum) {
+  if (!Number.isInteger(value) || value < minimum || value > maximum) {
+    throw new RangeError(`Spring soft body ${field} must be a whole number from ${minimum} to ${maximum}; found ${value}.`);
   }
   return value;
 }
@@ -128,6 +138,9 @@ function readOptions(options, vertexCount, linkCount) {
     yield: checkNumber(options.yield ?? 0.1, 'yield', 0, 10),
     friction: checkNumber(options.friction ?? 0.3, 'friction', 0, 1),
     thickness: checkNumber(options.thickness ?? 0.01, 'thickness', 0, 0.5),
+    maxStretch: checkNumber(options.maxStretch ?? SPRING_SOFT_BODY_LIMITS.maxStretch, 'maxStretch', 1, 100),
+    substeps: checkWholeNumber(options.substeps ?? SPRING_SOFT_BODY_LIMITS.substeps, 'substeps', 1, SPRING_SOFT_BODY_LIMITS.maxSubsteps),
+    iterations: checkWholeNumber(options.iterations ?? SPRING_SOFT_BODY_LIMITS.iterations, 'iterations', 1, SPRING_SOFT_BODY_LIMITS.maxIterations),
   };
   if (linkCount > SPRING_SOFT_BODY_LIMITS.maxSprings) {
     throw new RangeError(`Spring soft body has ${linkCount} springs; the limit is ${SPRING_SOFT_BODY_LIMITS.maxSprings}. Use a coarser mesh or set bendStiffness to 0.`);
@@ -135,12 +148,39 @@ function readOptions(options, vertexCount, linkCount) {
   return settings;
 }
 
-function checkColliders(colliders) {
-  for (const collider of colliders) {
-    if (!CLOTH_COLLIDER_KINDS.includes(collider?.kind)) {
-      throw new TypeError(`Spring soft body collider kind must be one of ${CLOTH_COLLIDER_KINDS.join(', ')}; found ${collider?.kind}.`);
-    }
+const COLLIDER_FIELDS = Object.freeze({
+  ball: { center: 3, radius: 'number' },
+  capsule: { start: 3, end: 3, radius: 'number' },
+  box: { center: 3, axes: 'axes', halfExtents: 3 },
+  mesh: {},
+});
+
+function isNumberList(value, length) {
+  return value != null && value.length === length && Array.prototype.every.call(value, Number.isFinite);
+}
+
+function checkColliderField(collider, index, field, shape) {
+  const value = collider[field];
+  const where = `Spring soft body colliders[${index}] (${collider.kind}) ${field}`;
+  if (shape === 'number') {
+    if (!Number.isFinite(value)) throw new TypeError(`${where} must be a finite number, such as 0.5; found ${value}.`);
+  } else if (shape === 'axes') {
+    const valid = value != null && value.length === 3 && Array.prototype.every.call(value, axis => isNumberList(axis, 3));
+    if (!valid) throw new TypeError(`${where} must be three unit axes [[1, 0, 0], [0, 1, 0], [0, 0, 1]]; found ${value}.`);
+  } else if (!isNumberList(value, shape)) {
+    throw new TypeError(`${where} must be [x, y, z] numbers, such as [0, 0, 0]; found ${value}.`);
   }
+}
+
+function checkColliders(colliders) {
+  colliders.forEach((collider, index) => {
+    if (!CLOTH_COLLIDER_KINDS.includes(collider?.kind)) {
+      throw new TypeError(`Spring soft body colliders[${index}] kind must be one of ${CLOTH_COLLIDER_KINDS.join(', ')}; found ${collider?.kind}.`);
+    }
+    for (const [field, shape] of Object.entries(COLLIDER_FIELDS[collider.kind])) {
+      checkColliderField(collider, index, field, shape);
+    }
+  });
 }
 
 function checkTargets(targets, vertexCount) {
@@ -157,7 +197,9 @@ function checkTargets(targets, vertexCount) {
  * default 0) with goalStiffness (N/m at goal 1, default 2000), goalDamping (default 10) and goalWeights (one 0 to 1 per
  * vertex, such as a vertex group) pull each vertex toward its target (the rest position, or `goalTargets` of a step);
  * plasticity (0 to 1, default 0) is the share of a spring's stretch beyond `yield` (a fraction of its rest length,
- * default 0.1) that becomes its new rest length each step; colliders (the kinds `createCloth` accepts), friction and thickness.
+ * default 0.1) that becomes its new rest length each step, kept from 0.05 to `maxStretch` (1 to 100, default 3) times its first
+ * length; substeps (1 to 64, default 16) and iterations (1 to 32, default 1) of the solver, where more substeps hold stiff or long
+ * chains closer to their analytic extension; colliders (the kinds `createCloth` accepts), friction and thickness.
  * Returns { positions (Float32Array), step(deltaSeconds, { colliders, goalTargets }), pin(vertex, position), unpin(vertex),
  * restLengths(), energy(), vertexCount, springCount, bendSpringCount }.
  */
@@ -166,7 +208,7 @@ export function createSpringSoftBody(positions, triangles, options = {}) {
   const links = collectLinks(triangles, (options.bendStiffness ?? 0) > 0);
   const springCount = links.edges.length + links.bending.length;
   const settings = readOptions(options, vertexCount, springCount);
-  const { substeps, iterations } = SPRING_SOFT_BODY_LIMITS;
+  const { substeps, iterations } = settings;
   const ends = Uint32Array.from([...links.edges, ...links.bending].flat());
   const springStiffness = new Float64Array(springCount);
   const restLengths = new Float64Array(springCount);
@@ -285,7 +327,7 @@ export function createSpringSoftBody(positions, triangles, options = {}) {
       const excess = length - restLengths[spring];
       if (excess > band) restLengths[spring] += settings.plasticity * (excess - band);
       else if (excess < -band) restLengths[spring] += settings.plasticity * (excess + band);
-      restLengths[spring] = Math.max(restLengths[spring], firstLengths[spring] * floorShare);
+      restLengths[spring] = Math.min(Math.max(restLengths[spring], firstLengths[spring] * floorShare), firstLengths[spring] * settings.maxStretch);
     }
   }
 

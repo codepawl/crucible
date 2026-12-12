@@ -1,2 +1,2 @@
 - entry:cloth: `loadSpringSoftBody` is one dynamic import plus two exports (+255 bytes); the spring solver loads on demand.
-- scene:agent-scene+lazy: the cloth addon is in that graph, so the on-demand spring solver adds +3640 bytes there; `scene:agent-scene` stays level.
+- scene:agent-scene+lazy: the cloth addon is in that graph, so the on-demand spring solver adds +4019 bytes there; `scene:agent-scene` is -8 bytes with its code unchanged, because it names its lazy cloth chunk by a content hash and that chunk changed (the new `collide` and `CLOTH_COLLIDER_KINDS` exports).
