@@ -162,7 +162,7 @@ function createMark(documentReference) {
 
 /**
  * Creates the thought cloud that floats beside the name label: a line of text, or the thinking mark while there are no
- * words yet, and two puffs that trail toward the mascot (the last two children). `readMode()` gives the setting, `isReducedMotion()` the motion preference, `onDismissed()` is called when the
+ * words yet, inside a cloud body, and two puffs that trail toward the mascot (the last two children). `readMode()` gives the setting, `isReducedMotion()` the motion preference, `onDismissed()` is called when the
  * thought has faded or its state ended it, and `onChange()` when the body appears or goes, because the label then resizes.
  */
 export function createThoughtBody(documentReference, { readMode, isReducedMotion = () => false, onDismissed = () => {}, onChange = () => {} }) {
@@ -172,7 +172,11 @@ export function createThoughtBody(documentReference, { readMode, isReducedMotion
   const lineElement = documentReference.createElement('span');
   lineElement.className = 'crucible-studio-agent-thought-line';
   const mark = createMark(documentReference);
-  element.append(lineElement, mark, createPuff(documentReference, 'small'), createPuff(documentReference, 'large'));
+  // The cloud body carries the fill, the lobes and the entry animation; the puffs sit beside it so they can pop in before it.
+  const cloud = documentReference.createElement('div');
+  cloud.className = 'crucible-studio-agent-cloud';
+  cloud.append(lineElement, mark);
+  element.append(cloud, createPuff(documentReference, 'small'), createPuff(documentReference, 'large'));
 
   let latest = { text: '', state: 'idle' };
   let shownText = null;
@@ -367,26 +371,31 @@ registerStudioStyle(`
   box-sizing: border-box;
   inline-size: max-content;
   max-inline-size: min(var(--studio-agent-label-room, 232px), 232px);
-  padding: calc(var(--studio-space-4) * 1.5) var(--studio-space-12);
-  border-radius: 14px;
-  background: var(--studio-panel);
   color: var(--studio-text);
   font: 500 11.5px/17px var(--studio-font);
   pointer-events: none;
 }
+.crucible-studio-agent-cloud {
+  position: relative;
+  isolation: isolate;
+  box-sizing: border-box;
+  padding: calc(var(--studio-space-4) * 1.5) var(--studio-space-12);
+  border-radius: 14px;
+  background: var(--studio-panel);
+}
 .crucible-studio-agent-thought[data-mode="verbose"] { max-inline-size: min(var(--studio-agent-label-room, 264px), 264px); }
 .crucible-studio-agent-thought[hidden] { display: none; }
 /* The lobes of the cloud: two round bumps on the top edge, the same fill as the body. */
-.crucible-studio-agent-thought::before,
-.crucible-studio-agent-thought::after {
+.crucible-studio-agent-cloud::before,
+.crucible-studio-agent-cloud::after {
   content: "";
   position: absolute;
   z-index: -1;
   border-radius: 50%;
   background: var(--studio-panel);
 }
-.crucible-studio-agent-thought::before { inline-size: 16px; block-size: 16px; inset-block-start: -6px; inset-inline-start: 36%; }
-.crucible-studio-agent-thought::after { inline-size: 20px; block-size: 20px; inset-block-start: -8px; inset-inline-end: 14%; }
+.crucible-studio-agent-cloud::before { inline-size: 18px; block-size: 18px; inset-block-start: -8px; inset-inline-start: max(30%, 20px); }
+.crucible-studio-agent-cloud::after { inline-size: 24px; block-size: 24px; inset-block-start: -11px; inset-inline-end: 12%; }
 /* The cloud sits past the name label, with the gap between them holding the two puffs: the small one by the mascot, the larger by the cloud. */
 .crucible-studio-agent-puff { position: absolute; border-radius: 50%; background: var(--studio-panel); }
 .crucible-studio-agent-puff-small { inline-size: 4px; block-size: 4px; }
@@ -404,10 +413,10 @@ registerStudioStyle(`
 .crucible-studio-agent-cursor[data-label-vertical="above"] .crucible-studio-agent-puff-small { inset-block-end: -12px; }
 .crucible-studio-agent-cursor[data-label-vertical="above"] .crucible-studio-agent-puff-large { inset-block-end: -7px; }
 /* The cloud grows from the corner nearest the mascot. */
-.crucible-studio-agent-cursor[data-label-side="right"][data-label-vertical="below"] .crucible-studio-agent-thought { transform-origin: 12px 0; }
-.crucible-studio-agent-cursor[data-label-side="right"][data-label-vertical="above"] .crucible-studio-agent-thought { transform-origin: 12px 100%; }
-.crucible-studio-agent-cursor[data-label-side="left"][data-label-vertical="below"] .crucible-studio-agent-thought { transform-origin: calc(100% - 12px) 0; }
-.crucible-studio-agent-cursor[data-label-side="left"][data-label-vertical="above"] .crucible-studio-agent-thought { transform-origin: calc(100% - 12px) 100%; }
+.crucible-studio-agent-cursor[data-label-side="right"][data-label-vertical="below"] :is(.crucible-studio-agent-thought, .crucible-studio-agent-cloud) { transform-origin: 12px 0; }
+.crucible-studio-agent-cursor[data-label-side="right"][data-label-vertical="above"] :is(.crucible-studio-agent-thought, .crucible-studio-agent-cloud) { transform-origin: 12px 100%; }
+.crucible-studio-agent-cursor[data-label-side="left"][data-label-vertical="below"] :is(.crucible-studio-agent-thought, .crucible-studio-agent-cloud) { transform-origin: calc(100% - 12px) 0; }
+.crucible-studio-agent-cursor[data-label-side="left"][data-label-vertical="above"] :is(.crucible-studio-agent-thought, .crucible-studio-agent-cloud) { transform-origin: calc(100% - 12px) 100%; }
 .crucible-studio-agent-thought-line { display: block; overflow: hidden; }
 .crucible-studio-agent-thought[data-mode="partial"] .crucible-studio-agent-thought-line { white-space: nowrap; text-overflow: ellipsis; }
 .crucible-studio-agent-thought[data-mode="verbose"] .crucible-studio-agent-thought-line {
@@ -448,11 +457,11 @@ registerStudioStyle(`
 @keyframes crucible-studio-agent-hop { 0%, 100% { transform: translateY(0); } 40% { transform: translateY(-4px); } }
 .crucible-studio-agent-mark { transform-origin: 50% 100%; }
 @media (prefers-reduced-motion: no-preference) {
-  .crucible-studio:not([data-motion="reduced"]) .crucible-studio-agent-thought[data-shown="true"] {
+  .crucible-studio:not([data-motion="reduced"]) .crucible-studio-agent-thought[data-shown="true"] .crucible-studio-agent-cloud {
     animation: crucible-studio-agent-cloud-in var(--studio-motion-base) var(--studio-ease-out) 120ms backwards;
   }
   .crucible-studio:not([data-motion="reduced"]) .crucible-studio-agent-thought.is-drifting[data-shown="true"] {
-    animation: crucible-studio-agent-cloud-in var(--studio-motion-base) var(--studio-ease-out) 120ms backwards, crucible-studio-agent-cloud-drift 2.4s ease-in-out 0.4s infinite alternate;
+    animation: crucible-studio-agent-cloud-drift 2.4s ease-in-out 0.5s infinite alternate;
   }
   .crucible-studio:not([data-motion="reduced"]) .crucible-studio-agent-thought[data-shown="true"] .crucible-studio-agent-puff-small {
     animation: crucible-studio-agent-puff-in var(--studio-motion-quick) var(--studio-ease-out) backwards;
@@ -482,5 +491,6 @@ registerStudioStyle(`
 .crucible-studio[data-motion="reduced"] .crucible-studio-agent-thought[data-shown="false"] { transform: none; transition: opacity var(--studio-motion-fade) linear; }
 .crucible-studio-agent-cursor[hidden] .crucible-studio-agent-thinking > span,
 .crucible-studio-agent-cursor[hidden] .crucible-studio-agent-thought,
+.crucible-studio-agent-cursor[hidden] .crucible-studio-agent-cloud,
 .crucible-studio-agent-cursor[hidden] .crucible-studio-agent-mark { animation: none; }
 `);

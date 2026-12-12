@@ -72,7 +72,7 @@ function makeThoughtBody({ mode = 'partial', reducedMotion = false } = {}) {
     isReducedMotion: () => reducedMotion,
     onDismissed: () => { state.dismissed += 1; },
   });
-  return { thoughtBody, state, line: thoughtBody.element.children[0], mark: thoughtBody.element.children[1] };
+  return { thoughtBody, state, line: thoughtBody.element.children[0].children[0], mark: thoughtBody.element.children[0].children[1] };
 }
 
 function makePresence({ viewportWidth = 800, viewportHeight = 600, positions = { hero: [100, 200, 10, 10] }, selectedNodeIds = [], reducedMotion = false } = {}) {
@@ -90,7 +90,7 @@ function makePresence({ viewportWidth = 800, viewportHeight = 600, positions = {
   const [icon, label, thoughtElement] = pointer.children;
   const [head] = label.children;
   const [markSlot, nameTag] = head.children;
-  return { presence, controller, pointer, icon, label, markSlot, nameTag, thoughtElement, line: thoughtElement.children[0], mark: thoughtElement.children[1] };
+  return { presence, controller, pointer, icon, label, markSlot, nameTag, thoughtElement, line: thoughtElement.children[0].children[0], mark: thoughtElement.children[0].children[1] };
 }
 
 test('cleanThoughtText keeps only newest, printable, single spaced text and ignores what is not a string', () => {
@@ -132,7 +132,7 @@ test('model text only ever becomes text content, never markup', () => {
   assert.equal(thoughtBody.setThought({ text: hostile, state: 'thinking' }), true);
   assert.equal(line.textContent, hostile, 'the characters are kept, shown as plain text');
   assert.equal(line.children.length, 0);
-  assert.equal(thoughtBody.element.children.length, 4, 'the cloud gains no element from the text: the line, the dots and the two puffs');
+  assert.equal(thoughtBody.element.children.length, 3, 'the cloud gains no element from the text: the body and the two puffs');
 });
 
 test('the thought body shows a thinking mark with no text, then the line, and fades after four seconds without new text', () => withFakeClock(() => {
@@ -255,10 +255,10 @@ test('the cloud shows only with a thought or a thinking state, and its puffs and
   advance(200);
   assert.equal(thoughtElement.hidden, true, 'done with no words shows no cloud');
   const css = registeredStudioStyles();
-  const start = css.indexOf('.crucible-studio-agent-thought {');
+  const start = css.indexOf('.crucible-studio-agent-cloud {');
   const rule = css.slice(start, css.indexOf('}', start));
   assert.match(rule, /background: var\(--studio-panel\)/);
-  assert.match(rule, /color: var\(--studio-text\)/);
+  assert.match(css.slice(css.indexOf('.crucible-studio-agent-thought {'), start), /color: var\(--studio-text\)/, 'the label text colour');
   assert.doesNotMatch(rule, /box-shadow|border:|filter|#[0-9a-f]{3}/i, 'no border, no shadow, no literal colour');
   assert.match(css, /\.crucible-studio-agent-puff-small \{ inline-size: 4px; block-size: 4px; \}/);
   assert.match(css, /\.crucible-studio-agent-puff-large \{ inline-size: 6px; block-size: 6px; \}/);
