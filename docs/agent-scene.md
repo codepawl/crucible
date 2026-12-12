@@ -293,9 +293,22 @@ It uses the same UV rasteriser, `cage`, `rayDistance` and `bleed` as `bakeHighTo
 - `height` is how far the hit sits above (positive) or below the low surface along its normal, mapped from `heightRange` (metres, default minus `cage` to `cage`) to 0 to 1. A texel with no hit reads height 0.
 - `position` is the hit point mapped on each axis from `positionBounds` (`{ min, max }`, default the bounding box of the low mesh) to 0 to 1. A texel with no hit holds the low surface point.
 - `id` is one flat colour per high mesh, or per material slot with `idBy: "material"`. The colours come from a fixed palette (`idColor(index)`: golden ratio hues, so 64 meshes stay distinct), so the same list gives the same map.
-- `albedo`, `roughness`, `metallic`, `emission` read the material of the hit triangle. A high mesh is `{ positions, indices?, colors?, material? }` with `material` `{ color: [r, g, b], roughness, metallic, emissionColor: [r, g, b] }` in linear 0 to 1 (defaults: grey 0.8, roughness 0.5, metallic 0, no emission). A mesh with several materials passes `materials` (a list) and `triangleMaterials` (a slot number for each triangle) instead. `colors` (linear rgb or rgba per vertex) multiplies the albedo and blends across the hit triangle. Albedo and emission are written sRGB encoded, roughness and metallic as a grey value. Image textures are not sampled, because the bakes read no textures anywhere else.
+- `albedo`, `roughness`, `metallic`, `emission` read the material of the hit triangle. A high mesh is `{ positions, indices?, colors?, material? }` with `material` `{ color: [r, g, b], roughness, metallic, emissionColor: [r, g, b] }` in linear 0 to 1 (defaults: grey 0.8, roughness 0.5, metallic 0, no emission). A mesh with several materials passes `materials` (a list) and `triangleMaterials` (a slot number for each triangle) instead. `colors` (linear rgb or rgba per vertex) multiplies the albedo and blends across the hit triangle. Albedo and emission are written sRGB encoded, roughness and metallic as a grey value. The picture of a high mesh is the `texture` map, below.
 
 A texel outside the UV islands is the flat normal, height 0 and black (the low surface point for `position`) unless `bleed` fills it from the nearest island. Limits: at most 64 high meshes, a map of at most 2048 by 2048, and covered texels times high meshes may not pass 16,000,000 rays. A value out of range throws and says what to pass. The existing `bakeMeshMap` and `bakeHighToLowNormalMap` give the same bytes as before.
+
+After a retopo the low mesh has new UVs and the colour picture of the high mesh has to follow. The `texture` map does that: for each texel of the low layout it finds the hit point on the high mesh with the same ray as the other maps, reads the high mesh's own UV there from its three corner UVs, and reads the picture at that UV with bilinear filtering.
+
+```js
+import { loadMeshMapChannels } from 'crucible/addons/mesh';
+
+const { bakeHighMeshMap } = await loadMeshMapChannels();
+const high = { positions, indices, uvs, texture: { width: 2048, height: 2048, data: rgbaBytes } };
+const carried = bakeHighMeshMap(retopoLow, high, 'texture', { resolution: 1024, cage: 0.05, bleed: 4 });
+// carried is { width: 1024, height: 1024, data } RGBA bytes laid out on the new UVs
+```
+
+`texture` is `{ width, height, data }` with `data` a Uint8Array or Uint8ClampedArray of `width * height * 4` rgba bytes, 1 to 4096 pixels a side, row 0 at v = 0 (the same orientation as every baked map). The high mesh passes its own `uvs` (u and v for each vertex). The picture repeats outside 0 to 1. A seam in the high UVs stays a seam: the vertices on its two sides are separate, so a triangle only blends its own corners and never pulls pixels from across the cut. The pixels are filtered as stored: an sRGB picture stays sRGB, and the alpha channel comes through straight. A texel with no hit is black and opaque (as for `albedo`) unless `bleed` fills it, and a high mesh in the list without a `texture` gives its `albedo` there. Asking for `texture` when no high mesh has one throws and says what to pass. Not done: no image decoding or URLs (pass the pixel bytes), no mip levels or anisotropic filtering (a texel reads one bilinear sample, so a picture much larger than the map aliases; bake at a resolution close to the picture), no tiled UDIM sets, and no recipe or MCP field yet.
 
 #### Node groups
 
