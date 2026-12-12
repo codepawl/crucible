@@ -35,8 +35,8 @@ function countOf(mask) {
   return count;
 }
 
-/** The mask of a `side` rule; `inner` selects the active face and `centroids` holds three numbers per face. */
-export function sideMask(mesh, inner, node, centroids) {
+/** The mask of a `side` rule; `inner` selects the active element and `centroids` holds three numbers per element. `noun` and `example` word the error for edges and vertices. */
+export function sideMask(inner, node, centroids, noun = 'face', example = '{"faces":[3]}') {
   const extra = Object.keys(node).filter(key => !['side', 'axis', 'mode', 'threshold'].includes(key));
   if (extra.length) throw ruleError('side', `unknown fields ${extra.join(', ')}; this rule takes side, axis, mode, threshold.`);
   const axisIndex = SIDE_AXES.indexOf(node.axis ?? 'x');
@@ -49,15 +49,15 @@ export function sideMask(mesh, inner, node, centroids) {
   }
   const selectedCount = countOf(inner);
   if (selectedCount !== 1) {
-    throw ruleError('side', `the active face is the one face the inner rule selects, but it selects ${selectedCount}; name one, for example {"faces":[3]}.`);
+    throw ruleError('side', `the active ${noun} is the one ${noun} the inner rule selects, but it selects ${selectedCount}; name one, for example ${example}.`);
   }
   const active = inner.indexOf(1);
   const origin = centroids[active * 3 + axisIndex];
-  const mask = new Uint8Array(mesh.faceCount);
-  for (let face = 0; face < mesh.faceCount; face += 1) {
-    const offset = centroids[face * 3 + axisIndex] - origin;
+  const mask = new Uint8Array(inner.length);
+  for (let element = 0; element < inner.length; element += 1) {
+    const offset = centroids[element * 3 + axisIndex] - origin;
     const picked = mode === 'greater' ? offset > threshold : mode === 'less' ? -offset > threshold : Math.abs(offset) <= threshold;
-    if (picked) mask[face] = 1;
+    if (picked) mask[element] = 1;
   }
   return mask;
 }
@@ -117,8 +117,8 @@ function findRoot(parents, face) {
   return root;
 }
 
-/** The mask of a `linked` rule with `delimit`: faces joined to a seed face through shared edges that no named border cuts. */
-export function delimitedLinkedMask(mesh, inner, node) {
+/** The part id (union-find root) of every face once the borders a `linked` rule names in `delimit` and `angle` cut the mesh apart. */
+export function delimitedFaceParts(mesh, node) {
   const extra = Object.keys(node).filter(key => !['linked', 'delimit', 'angle'].includes(key));
   if (extra.length) throw ruleError('linked', `unknown fields ${extra.join(', ')}; this rule takes linked, delimit, angle.`);
   const names = delimiterNames(node);
@@ -151,10 +151,18 @@ export function delimitedLinkedMask(mesh, inner, node) {
       }
     }
   }
-  const seedRoots = new Set();
-  for (let face = 0; face < mesh.faceCount; face += 1) if (inner[face]) seedRoots.add(findRoot(parents, face));
+  const parts = new Uint32Array(mesh.faceCount);
+  for (let face = 0; face < mesh.faceCount; face += 1) parts[face] = findRoot(parents, face);
+  return parts;
+}
+
+/** The mask of a `linked` rule with `delimit`: faces joined to a seed face through shared edges that no named border cuts. */
+export function delimitedLinkedMask(mesh, inner, node) {
+  const parts = delimitedFaceParts(mesh, node);
+  const seedParts = new Set();
+  for (let face = 0; face < mesh.faceCount; face += 1) if (inner[face]) seedParts.add(parts[face]);
   const mask = new Uint8Array(mesh.faceCount);
-  if (seedRoots.size === 0) return mask;
-  for (let face = 0; face < mesh.faceCount; face += 1) if (seedRoots.has(findRoot(parents, face))) mask[face] = 1;
+  if (seedParts.size === 0) return mask;
+  for (let face = 0; face < mesh.faceCount; face += 1) if (seedParts.has(parts[face])) mask[face] = 1;
   return mask;
 }

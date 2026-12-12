@@ -189,6 +189,33 @@ Two face rules answer "everything on that side of this face" and "this part, up 
 
 In Studio, Select by... in face mode has a row for each border and for each axis and mode of the side rule; the side rows need one face selected.
 
+### Edge and vertex rules, and the lasso
+
+Edges and vertices take the same rules faces do, so "the edges past this one", "this part of the mesh" or "everything inside my selection" need no index list. An edge rule goes in `edges`, a vertex rule in `verts`; each wraps another rule of its own kind.
+
+- `side` works like the face rule. The inner rule must select exactly one element, the active one. An edge is placed at its midpoint, a vertex at its position. `axis`, `mode` and `threshold` mean what they mean for faces. On a 4 by 4 grid of vertices, `{ "side": { "vertices": [5] }, "axis": "x" }` gives the two columns to the right of vertex 5.
+- `linked` joins elements through shared vertices, so two parts that touch at no vertex stay apart. With `delimit` (`seam`, `sharp`, `material`, `uv`, `angle`, and `angle` degrees) the mesh is first cut into the same face parts the face rule uses. An edge or vertex belongs to every part that has a face touching it, so an element on a border belongs to both sides, and a seed on a border pulls in both. The seed itself is always kept.
+- `grow` adds the edges that share a vertex (edge rule) or the vertices one edge away (vertex rule), `steps` 1 to 64. `shrink` is the opposite: an edge stays only when no edge at either end is unselected, a vertex stays only when all its neighbours are selected. Growing an interior region and shrinking by the same steps returns it.
+- `mirror` picks the element whose midpoint or position is the reflection across `axis = at`, within `tolerance`, like the face rule. An element with no partner is not selected.
+- Vertex rules take `checker` and `random` like edge rules do (`every`, `offset`, `ratio`, `seed`).
+
+`lasso` is one rule for faces, edges and vertices. It looks at the mesh from a camera and keeps the elements whose centre (face centroid, edge midpoint or vertex) lands inside a screen polygon:
+
+```js
+import { editMesh } from 'crucible/addons/mesh';
+
+const viewProjection = [0.5, 0, 0, 0, 0, 0.5, 0, 0, 0, 0, 1, 0, -1, -1, 0, 1]; // column by column, from mesh space to clip space
+const polygon = [[-1.1, -1.1], [0.2, -1.1], [-1.1, 0.2]]; // 3 to 256 points, screen space from -1 to 1, y up
+
+const edit = { op: 'translate', verts: { lasso: polygon, matrix: viewProjection }, offset: [0, 0, 1] };
+```
+
+- `matrix` is the 16 numbers of the matrix that takes mesh space to clip space (the model, view and projection multiplied), column by column. A point behind the camera (clip `w` of 0 or less) is never inside.
+- `frontFacing` (default false) keeps only elements of faces that wind counter-clockwise on screen. An edge or vertex counts when any face that uses it does, and a loose edge or vertex always counts. It is a winding test: a face hidden behind another face still counts.
+- A bad polygon, matrix or field is refused with the value and what to pass.
+
+Every rule is deterministic, bounded and leaves the mesh and the rule untouched. These rules pass through `mesh_edit` and `scene_apply` today because `select`, `edges` and `verts` are open records, but `scene_capabilities` does not list them yet.
+
 ### Select by slot and face set
 
 `slot` and `faceSet` pick faces by what they were given earlier, so an edit can act on "the blade faces" or "the region I painted" with no index list. They sit inside `and`, `or` and `not` like any face rule.
@@ -985,6 +1012,27 @@ decreasing ratios in (0, 1), up to 8. Each level has `triangles`, `error` (the f
 the input's units) and `relativeError` (over the bounds diagonal); the asset form returns a whole asset per level.
 Skinned and morphed parts are refused. `surfaceDeviation(a, b)` gives the vertex Hausdorff distance both ways. Hand the levels to a
 part as `lods` and `CrucibleRenderer` picks one per instance by its size on screen: see `docs/culling-lod.md`.
+
+### Levels of detail on a recipe mesh
+
+A recipe `mesh` geometry takes `lods: { levels: [0.5, 0.25] }`: one to four triangle ratios, each above 0 and below 1 and each smaller than the one before. `exportGlb` then writes the mesh and one coarser copy per ratio. The scene draws the same pixels with or without `lods`, because the renderer keeps level 0 and the field only changes the file. The levels come from `generateGeometryLods`, so the same recipe gives the same bytes every time, and a level can keep a few more triangles than its ratio when a seam or border blocks a collapse.
+
+```js
+import { createAgentScene } from 'crucible/addons/agent-scene';
+import { exportGlb } from 'crucible';
+
+const scene = createAgentScene({
+  format: 'crucible.scene', schemaVersion: 1,
+  geometries: [{ id: 'ball', type: 'mesh', base: { type: 'sphere' }, edits: [{ op: 'subdivide', levels: 1 }], lods: { levels: [0.5, 0.25] } }],
+  materials: [{ id: 'paint' }],
+  nodes: [{ id: 'ball', geometry: 'ball', material: 'paint' }],
+});
+const glb = exportGlb(scene.parts); // nodes ball, ball_LOD1, ball_LOD2
+```
+
+In the file, node `ball` keeps level 0 and lists `ball_LOD1` and `ball_LOD2` (finest first) in its `MSFT_lod` extension, which is not required. The level nodes have the same matrix and material, no parent and no place in the scene, so a reader that ignores `MSFT_lod` draws level 0 only, and `parseGltf` imports one part. `lods` is refused on a mesh with `shapeKeys` or `slots` (the coarser levels would lose the morph targets and material groups), and the vertices of the mesh plus all its levels count against `maxVertices`. Parts that are skinned, or that sit inside an imported asset's own nodes, export without levels.
+
+`scene_create` and the other MCP tools do not accept `lods` yet: their geometry schema is strict, so an agent cannot set it, and `scene_capabilities` does not list it. It works from code through `createAgentScene` and `exportGlb`.
 
 Called from code, `remeshMesh` needs `voxelSize` or `resolution` as a finite number above 0, `unwrapUv` takes `maxDistortion` from 0 to 100 and `generateGeometryLods` takes `smoothAngle` from 0 to 180 degrees; each error names the field.
 

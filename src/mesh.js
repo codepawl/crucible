@@ -83,6 +83,10 @@ export function loadSkinWeightOps() {
 export function loadUvEdits() {
   return import('./mesh-uv-edit.js');
 }
+/** Loads bakeHighMeshMaps and bakeHighMeshMap (object-space normal, height, position, ID and material channel maps from high meshes) on first use. */
+export function loadMeshMapChannels() {
+  return import('./mesh-map-bake-channels.js');
+}
 /** Loads extrudeBone, duplicateBones, subdivideBone, fillBones, symmetrizeBones and renameBoneSides (edits of a recipe armature) on first use. */
 export function loadArmatureEdits() {
   return import('./armature-edit.js');
@@ -106,6 +110,10 @@ export function loadStrandDynamics() {
 /** Loads growChildStrands, followGuideStrands, bakeStrandGroom and readBakedFrame (child strands that follow simulated guides, baked to frames) on first use. */
 export function loadStrandChildren() {
   return import('./strand-children.js');
+}
+/** Loads particleChildren and applyParticleInfluence (children of point or strand particles, and field-driven density, size, velocity and length) on first use. */
+export function loadParticleChildren() {
+  return import('./particle-children.js');
 }
 /** Loads the snap search (`buildSnapIndex`, `snapPoint`, `snapRay`) and the pivot helpers (`pivotForSelection`, `transformAboutPivot`) on first use. */
 export function loadSnapTargets() {
