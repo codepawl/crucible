@@ -362,7 +362,6 @@ export function createNodeEditorPanel({ documentReference, controller, announce 
     }
     if (selectedLinkId && !wireRecords.has(selectedLinkId)) selectedLinkId = null;
     previewPath = createSvgPath('crucible-studio-nodes-wire-preview');
-    previewPath.hidden = true;
     wireSvg.replaceChildren(...[...wireRecords.values()].map(record => record.group));
     // The dragged wire lives in the top layer so it is never hidden by a card or told apart from the wires below.
     endsSvg.replaceChildren(previewPath);
@@ -386,6 +385,7 @@ export function createNodeEditorPanel({ documentReference, controller, announce 
       return;
     }
     if (pendingNodeIds.size > 0) {
+      refreshCandidateAnchors(pendingNodeIds);
       updateWires(pendingNodeIds);
       pendingNodeIds.clear();
     }
@@ -420,6 +420,15 @@ export function createNodeEditorPanel({ documentReference, controller, announce 
     return candidates;
   }
 
+  function refreshCandidateAnchors(nodeIds) {
+    if (!connectingFrom) return;
+    for (const candidate of connectionCandidates) {
+      if (!nodeIds.has(candidate.nodeId)) continue;
+      const node = findNode(graphs[activeDomain], candidate.nodeId);
+      if (node) Object.assign(candidate, anchorOf(node, candidate.socketId, 'in'));
+    }
+  }
+
   function setSnapTarget(next) {
     const same = next?.nodeId === snapTarget?.nodeId && next?.socketId === snapTarget?.socketId;
     if (same) return;
@@ -435,7 +444,7 @@ export function createNodeEditorPanel({ documentReference, controller, announce 
     if (!previewPath) return;
     const fromNode = connectingFrom ? findNode(graphs[activeDomain], connectingFrom.nodeId) : null;
     if (!fromNode || !pointerPreview) {
-      previewPath.hidden = true;
+      previewPath.removeAttribute('d');
       setSnapTarget(null);
       return;
     }
@@ -450,7 +459,6 @@ export function createNodeEditorPanel({ documentReference, controller, announce 
     previewPath.setAttribute('d', wirePath(anchorOf(fromNode, connectingFrom.socketId, 'out'), end));
     previewPath.dataset.snapped = target ? 'true' : 'false';
     previewPath.setAttribute('data-socket-type', findSocket(activeDomain, fromNode.type, connectingFrom.socketId, 'out')?.type ?? 'float');
-    previewPath.hidden = false;
   }
 
   /** Marks the sockets that cannot take the wire in hand, without rebuilding any card. */
@@ -650,6 +658,7 @@ export function createNodeEditorPanel({ documentReference, controller, announce 
         socketButton.addEventListener('pointerdown', event => {
           event.stopPropagation();
           dragGesture = { startX: event.clientX, startY: event.clientY, moved: false };
+          documentReference.addEventListener('pointerup', onGesturePointerUp);
           if (connectingFrom?.nodeId === node.id && connectingFrom?.socketId === outSocket.id) return;
           connectionStartedByPointer = true;
           beginConnection(node.id, outSocket.id);
@@ -933,7 +942,9 @@ export function createNodeEditorPanel({ documentReference, controller, announce 
 
   // A press on an output that travels and lets go over a compatible input connects them; a plain click
   // leaves the wire in hand for a second click.
-  documentReference.addEventListener('pointerup', () => {
+  // The listener lives on the document only while a press on an output is down, so a disposed Studio keeps none.
+  function onGesturePointerUp() {
+    documentReference.removeEventListener('pointerup', onGesturePointerUp);
     const gesture = dragGesture;
     dragGesture = null;
     if (!gesture?.moved || !connectingFrom) return;
@@ -941,7 +952,7 @@ export function createNodeEditorPanel({ documentReference, controller, announce 
     flushPendingWires();
     if (snapTarget) completeConnection(snapTarget);
     else cancelConnection();
-  });
+  }
 
   viewport.tabIndex = -1;
   viewport.addEventListener('keydown', event => {
@@ -950,7 +961,9 @@ export function createNodeEditorPanel({ documentReference, controller, announce 
       return;
     }
     if ((event.key === 'Delete' || event.key === 'Backspace') && selectedLinkId) {
+      if (event.target !== viewport) return;
       event.preventDefault();
+      event.stopPropagation();
       graphs[activeDomain] = removeLink(graphs[activeDomain], selectedLinkId);
       selectedLinkId = null;
       commitActiveGraph();

@@ -97,6 +97,19 @@ function detourPoints(from, to, boxes, lane, side) {
   return [from, { x: leaveX, y: from.y }, { x: leaveX, y: runY }, { x: enterX, y: runY }, { x: enterX, y: to.y }, to];
 }
 
+/** The route through the gap between two cards that sit apart vertically, or null when none stays clear. */
+function gapPoints(from, to, boxes, lane) {
+  const [upper, lower] = boxes[0].y <= boxes[1].y ? boxes : [boxes[1], boxes[0]];
+  const gapTop = upper.y + upper.height;
+  if (lower.y <= gapTop) return null;
+  const shift = lane * LANE_GAP;
+  const leaveX = from.x + STUB_LENGTH + shift;
+  const enterX = to.x - STUB_LENGTH - shift;
+  const runY = (gapTop + lower.y) / 2;
+  const points = [from, { x: leaveX, y: from.y }, { x: leaveX, y: runY }, { x: enterX, y: runY }, { x: enterX, y: to.y }, to];
+  return crossesBoxes(points, boxes) ? null : points;
+}
+
 function polylineLength(points) {
   let total = 0;
   for (let index = 1; index < points.length; index += 1) {
@@ -141,7 +154,9 @@ function detourPath(from, to, route) {
   const candidates = [-1, 1]
     .map(side => detourPoints(from, to, boxes, lane, side))
     .sort((first, second) => polylineLength(first) - polylineLength(second));
-  const chosen = candidates.find(points => !crossesBoxes(points, boxes)) ?? candidates[0];
+  const chosen = candidates.find(points => !crossesBoxes(points, boxes))
+    ?? gapPoints(from, to, boxes, lane)
+    ?? candidates[0];
   return roundedPolyline(chosen);
 }
 

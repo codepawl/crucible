@@ -448,7 +448,57 @@ test('a dragged wire takes its source colour and the target ring shows only insi
   assert.notEqual(source.dataset.snap, 'true', 'the source socket never shows the target ring');
 });
 
-test('the dragged wire is assigned its source colour: Color sources use the accent, Fac sources the neutral wire colour', async testContext => {
+test('a cancelled connection clears the dragged wire, and moving a card moves its snap anchors', async testContext => {
+  const ui = mountStudio(testContext);
+  const panel = await openNodesPanel(ui);
+  panel.querySelector('.crucible-studio-nodes-add-btn').click();
+  byDataset(panel.querySelector('.crucible-studio-nodes-palette'), 'addNodeType', 'noise_texture').click();
+  const bsdfCard = byDataset(panel, 'nodeType', 'principled_bsdf');
+  const viewport = panel.querySelector('.crucible-studio-nodes-viewport');
+  const preview = panel.querySelector('.crucible-studio-nodes-wire-preview');
+  socketButtonOf(byDataset(panel, 'nodeType', 'noise_texture'), 'fac', 'out').click();
+  const oldPoint = screenPointOf(panel, bsdfCard, 'roughness', 'in');
+
+  dispatch(bsdfCard.querySelector('.crucible-studio-node-head'), 'pointerdown', { clientX: 100, clientY: 100 });
+  dispatch(ui.dom.document, 'pointermove', { clientX: 100, clientY: 400 });
+  ui.dom.runAnimationFrames(16);
+  dispatch(ui.dom.document, 'pointerup', { clientX: 100, clientY: 400 });
+  dispatch(viewport, 'pointermove', { clientX: oldPoint.x, clientY: oldPoint.y });
+  ui.dom.runAnimationFrames(32);
+  assert.equal(preview.dataset.snapped, 'false', 'the old socket position no longer snaps');
+  const newPoint = screenPointOf(panel, bsdfCard, 'roughness', 'in');
+  dispatch(viewport, 'pointermove', { clientX: newPoint.x, clientY: newPoint.y });
+  ui.dom.runAnimationFrames(48);
+  assert.equal(preview.dataset.snapped, 'true', 'the moved socket snaps');
+
+  dispatch(viewport, 'keydown', { key: 'Escape' });
+  assert.equal(preview.getAttribute('d'), null, 'no wire stays drawn after the connection is cancelled');
+});
+
+test('Delete removes a selected wire only from the viewport and never reaches Studio shortcuts', async testContext => {
+  const ui = mountStudio(testContext);
+  const panel = await openNodesPanel(ui);
+  const viewport = panel.querySelector('.crucible-studio-nodes-viewport');
+  const wireCount = () => panel.querySelectorAll('.crucible-studio-nodes-wire').length;
+  const before = wireCount();
+  assert.ok(before > 0);
+  const reached = [];
+  const listener = event => reached.push(event.key);
+  ui.dom.document.addEventListener('keydown', listener);
+  testContext.after(() => ui.dom.document.removeEventListener('keydown', listener));
+
+  panel.querySelector('.crucible-studio-nodes-wire-hit').click();
+  const field = panel.querySelectorAll('input').at(0) ?? panel.querySelectorAll('select').at(0);
+  assert.ok(field, 'the fixture has a parameter field');
+  dispatch(field, 'keydown', { key: 'Backspace' });
+  assert.equal(wireCount(), before, 'Backspace in a parameter field leaves the wire alone');
+
+  dispatch(viewport, 'keydown', { key: 'Delete' });
+  assert.equal(wireCount(), before - 1, 'Delete on the viewport removes the selected wire');
+  assert.equal(reached.filter(key => key === 'Delete').length, 0, 'the handled key stops before Studio shortcuts');
+});
+
+test('the dragged wire is assigned its source colour:Color sources use the accent, Fac sources the neutral wire colour', async testContext => {
   const colourRule = type => new RegExp(`\\.crucible-studio-nodes-wire-preview\\[data-socket-type="${type}"\\][^{]*\\{[^}]*--wire-colour: var\\(--studio-accent\\)`);
   assert.match(NODE_EDITOR_CSS, colourRule('color'));
   assert.match(NODE_EDITOR_CSS, /\.crucible-studio-nodes-wire-preview \{[^}]*stroke: var\(--wire-colour, var\(--studio-muted\)\)/);
