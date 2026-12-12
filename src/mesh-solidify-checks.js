@@ -95,13 +95,19 @@ function faceRadius(mesh, face, centre) {
   return Math.sqrt(largest);
 }
 
+// The middle of the face box, not the mean of its corners: a corner listed twice shifts the mean, and faces over the same points must share a bin.
 function faceCentre(mesh, face, into) {
   const start = mesh.faceOffsets[face];
   const end = mesh.faceOffsets[face + 1];
   for (let axis = 0; axis < 3; axis++) {
-    let sum = 0;
-    for (let corner = start; corner < end; corner++) sum += mesh.positions[mesh.cornerVertices[corner] * 3 + axis];
-    into[axis] = sum / (end - start);
+    let low = Infinity;
+    let high = -Infinity;
+    for (let corner = start; corner < end; corner++) {
+      const value = mesh.positions[mesh.cornerVertices[corner] * 3 + axis];
+      low = Math.min(low, value);
+      high = Math.max(high, value);
+    }
+    into[axis] = (low + high) / 2;
   }
 }
 

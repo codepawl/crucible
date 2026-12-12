@@ -43,7 +43,7 @@ function checkedPerStrand(values, count, label) {
   if (!Array.isArray(values) || values.length !== count) {
     throw invalidField(label, Array.isArray(values) ? values.length : values, `a list with one number from 0 to 1 per strand (${count} here), or leave it out`);
   }
-  values.forEach((value, index) => finiteNumber(value, `${label}[${index}]`, 0, 1));
+  for (let index = 0; index < values.length; index++) finiteNumber(values[index], `${label}[${index}]`, 0, 1);
   return values;
 }
 
@@ -215,7 +215,7 @@ function checkedPlane(given) {
   const normal = vectorOfThree(given.normal, 'trimToPlane.normal', 1e6);
   const size = vectorLength(normal);
   if (!size) throw invalidField('trimToPlane.normal', normal, 'a direction that is not [0, 0, 0], such as [0, 1, 0]; strands are cut where they reach the side it points to');
-  return { point: vectorOfThree(given.point, 'trimToPlane.point', 1e6), normal: scale(normal, 1 / size) };
+  return { point: vectorOfThree(given.point, 'trimToPlane.point', 1e6), normal: normal.map(component => component / size) };
 }
 
 /**

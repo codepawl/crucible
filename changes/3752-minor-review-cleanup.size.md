@@ -1,0 +1,1 @@
+- scene:agent-scene+lazy: the fixes in normal editing, shape blending, shrinkwrap ties and the coincident face check add 70 bytes gzip to the lazy bundle that carries them

@@ -256,3 +256,15 @@ test('counts over the caps are refused with the number and the limit', () => {
   assert.throws(() => frizzStrands([upward(0, 0, 257)], { amplitude: 0.1 }), /2 to 256 points \(this one has 257\)/);
   assert.throws(() => frizzStrands([], { amplitude: 0.1 }), /strands/);
 });
+
+test('trim with a denormal-length normal still cuts where the plane is', () => {
+  const { strands, report } = trimStrandsToPlane([[[0, 0, 0], [1, 0, 0]]], { point: [0.5, 0, 0], normal: [1e-320, 0, 0] });
+  assert.equal(report.cut, 1);
+  assert.ok(Math.abs(strands[0].at(-1)[0] - 0.5) < 1e-12);
+});
+
+test('a factor or mask list with a hole is refused, not read as undefined', () => {
+  const strands = [upward(0, 0)];
+  assert.throws(() => frizzStrands(strands, { amplitude: 0.1, factor: new Array(1) }), /frizz\.factor\[0\]/);
+  assert.throws(() => noiseStrands(strands, { amplitude: 0.1, mask: new Array(1) }), /noise\.mask\[0\]/);
+});

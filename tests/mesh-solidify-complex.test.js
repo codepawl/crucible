@@ -635,3 +635,15 @@ test('a closed solid or an open quad whose weights are all zero is refused whate
     assert.doesNotThrow(() => solve(taper, { thickness: 0.2, offset: 0, group: 'mask', groupFactor: 0, rim }), `taper, rim ${rim}`);
   }
 });
+
+test('faces whose corners cover each other are refused even when a repeated corner shifts their corner mean', async () => {
+  const { assertNoCoincidentFaces } = await import('../src/mesh-solidify-checks.js');
+  const { createMeshData } = await import('../src/mesh-data.js');
+  const positions = [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0, 0, 1e-7, 0, 0, 0, 0, 1, 0, 0, 1, 1e-7, 0, 1, 1, 0, 0, 1, 0];
+  const mesh = createMeshData({
+    positions: Float32Array.from(positions),
+    faceOffsets: Uint32Array.from([0, 5, 10]),
+    cornerVertices: Uint32Array.from([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]),
+  });
+  assert.throws(() => assertNoCoincidentFaces(mesh), /faces 0 and 1 on the same points/);
+});
