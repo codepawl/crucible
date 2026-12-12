@@ -3,6 +3,8 @@
 // its first frame, opens the first-run setup over that frame, and turns the element into an error when the boot fails.
 // Nothing here is imported by Studio itself, so no Studio bundle carries it.
 
+import { prepareStudioLoadIn } from './studio-load-in.js';
+
 export const STUDIO_LOADING_ELEMENT_ID = 'studio-loading';
 
 const LOADING_MESSAGE_SELECTOR = '[data-loading-message]';
@@ -176,10 +178,18 @@ export function showStudioLoadingFailure(documentReference, error) {
 export async function revealStudio({ studio, setupParameter, documentReference, requestFrame }) {
   await studio.ready;
   await waitForStreamLanding(documentReference);
-  const windDown = windDownStudioLoading(documentReference);
-  await waitForNextPaint(requestFrame);
-  await windDown;
-  removeStudioLoading(documentReference);
+  // The regions are hidden while the loading state still covers them, so the first frame after it fades has none of them.
+  const loadIn = prepareStudioLoadIn(documentReference);
+  try {
+    const windDown = windDownStudioLoading(documentReference);
+    await waitForNextPaint(requestFrame);
+    await windDown;
+    removeStudioLoading(documentReference);
+  } catch (error) {
+    loadIn?.cancel();
+    throw error;
+  }
+  loadIn?.play();
   if (setupParameter !== 'off' && !studio.setupDone) {
     studio.openSetup();
   }

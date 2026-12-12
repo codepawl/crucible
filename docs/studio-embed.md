@@ -9,6 +9,7 @@ This page is for developers who mount Studio in a host app or drive it from an a
 - [Agent chat](#agent-chat)
 - [Connecting a Node host to `crucible agent --events`](#connecting-a-node-host-to-crucible-agent---events)
 - [Mount the Studio in an app](#mount-the-studio-in-an-app)
+- [Panels arrive one by one after loading](#panels-arrive-one-by-one-after-loading)
 - [Open scenes that use catalog scans and HDRIs](#open-scenes-that-use-catalog-scans-and-hdris)
 - [Scenes with a large scan](#scenes-with-a-large-scan)
 - [See the agent at work](#see-the-agent-at-work)
@@ -157,6 +158,28 @@ const studio = createStudio(document.querySelector('#studio-root'), {
 // Read back the updated recipe for your AI agent workflow.
 const updatedRecipe = studio.exportRecipe();
 ```
+
+## Panels arrive one by one after loading
+
+When the loading screen leaves, the top bar, the left panel, the tool strip, the viewport and the properties panel arrive one after another. Each fades in and slides 6 px, 60 ms after the one before, and the last one settles 600 ms after the first starts. It plays once per page load. With reduced motion, from the system or from the Motion preference, every region is there at once.
+
+`revealStudio` in `src/studio-boot.js` starts it, so a page that calls it gets the sequence. The sequence hides the regions while the loading screen still covers them. It plays after the screen is gone. Then it removes its own stylesheet and the `data-studio-load-in` attribute on the root element. It writes no inline style on any region, moves no region in the document, and never blocks a click or a key.
+
+A host that draws its own panel outside the Studio container joins a slot with an attribute. Put it on the panel's element:
+
+```html
+<aside data-studio-load-in-slot="left-panel">...</aside>
+```
+
+| Slot | Arrives | Start delay |
+| --- | --- | --- |
+| `top-bar` | first | 0 ms |
+| `left-panel` | second. This is the slot of the outliner, and of an agent chat panel on the left | 60 ms |
+| `tools` | third | 120 ms |
+| `viewport` | fourth | 180 ms |
+| `properties` | fifth | 240 ms |
+
+Each arrival lasts `--studio-motion-travel` (360 ms) and eases with `--studio-ease-out`. Outside the Studio container those tokens are not set, so the sequence falls back to the same values.
 
 ## Open scenes that use catalog scans and HDRIs
 

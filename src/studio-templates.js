@@ -385,6 +385,7 @@ export const STUDIO_TEMPLATES = Object.freeze({
   pedestal: Object.freeze({ label: 'Product studio', description: 'Soft ceramic hero sculpture on studio pedestal' }),
   courtyard: Object.freeze({ label: 'Block courtyard', description: 'Architectural daylight composition ready to block out' }),
   empty: Object.freeze({ label: 'Blank', description: 'Single ground plane and calibrated key light' }),
+  cube: Object.freeze({ label: 'Single cube', description: 'One cube resting on the ground under the calibrated key light' }),
 });
 
 export function buildTemplateRecipe(templateName = 'blockout') {
@@ -482,6 +483,17 @@ export function buildTemplateRecipe(templateName = 'blockout') {
       camera: { eye: [3.8, 2.5, 4.2], target: [0, 0.2, 0], up: [0, 1, 0], fov: 45, near: 0.1, far: 120 },
       environment: { setup: 'studio', lightDirection: [-3, 5, 3.5], keyIntensity: 1.7, viewTransform: 'agx' },
       effects: { exposure: 0.98, bloom: { strength: 0.06, threshold: 1.1, radius: 0.8 } },
+    };
+  }
+  if (templateName === 'cube') {
+    // The Blank scene with one unit cube standing on the floor, so the floor, the key light and the look are the same ones.
+    const blank = buildTemplateRecipe('empty');
+    return {
+      ...blank,
+      geometries: [...blank.geometries, { id: 'block', type: 'box', bevel: 0 }],
+      materials: [...blank.materials, { id: 'clay', tag: 'surface', color: [0.62, 0.62, 0.64], roughness: 0.7, metallic: 0 }],
+      nodes: [...blank.nodes, { id: 'cube', label: 'Cube', geometry: 'block', material: 'clay', translation: [0, 0.5, 0] }],
+      camera: { eye: [3.2, 2.2, 3.6], target: [0, 0.5, 0], up: [0, 1, 0], fov: 45, near: 0.1, far: 120 },
     };
   }
   return {
