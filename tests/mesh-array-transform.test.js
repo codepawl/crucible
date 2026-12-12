@@ -80,7 +80,10 @@ test('a transform that runs off to huge numbers is refused with a way out', () =
 
 test('bad transform input names the value and what to pass', () => {
   assert.throws(() => arrayMeshShaped(box(), { shape: 'transform', count: 2 }), /transform undefined.*needs a step/);
-  assert.throws(() => arrayMeshShaped(box(), { shape: 'transform', transform: { scale: 0 }, count: 2 }), /transform\.scale 0.*no 0/);
+  assert.throws(() => arrayMeshShaped(box(), { shape: 'transform', transform: { scale: 0 }, count: 2 }), /transform\.scale 0.*positive factors/);
+  // A mirroring step would leave every other copy inside out.
+  assert.throws(() => arrayMeshShaped(box(), { shape: 'transform', transform: { scale: [-1, 1, 1] }, count: 2 }), /transform\.scale.*add a mirror after the array/);
+  assert.throws(() => arrayMeshShaped(box(), { shape: 'transform', transform: [-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 2, 0, 0, 1], count: 2 }), /neither flattens nor mirrors/);
   assert.throws(() => arrayMeshShaped(box(), { shape: 'transform', transform: { rotation: [1, 2] }, count: 2 }), /transform\.rotation.*3 finite numbers/);
   assert.throws(() => arrayMeshShaped(box(), { shape: 'transform', transform: { rotation: [0, 0, 0, 0] }, count: 2 }), /not all 0/);
   assert.throws(() => arrayMeshShaped(box(), { shape: 'transform', transform: { spin: 1 }, count: 2 }), /transform\.spin.*one of translation, rotation, scale/);

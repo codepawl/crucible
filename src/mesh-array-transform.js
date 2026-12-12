@@ -98,7 +98,8 @@ function recordMatrix(record, fail) {
   const rawScale = record.scale ?? 1;
   const scale = typeof rawScale === 'number' ? [rawScale, rawScale, rawScale] : rawScale;
   boundedNumbers(scale, 3, 'transform.scale', fail, MAX_SCALE);
-  if (scale.some(factor => Math.abs(factor) < MIN_SCALE)) fail('transform.scale', rawScale, `a factor of at least ${MIN_SCALE} either way (no 0), such as 1.1 or [1, 1, -1]`);
+  // A mirroring step would turn every other copy inside out, so a step keeps its handedness; mirror the finished array instead.
+  if (scale.some(factor => factor < MIN_SCALE)) fail('transform.scale', rawScale, `positive factors of at least ${MIN_SCALE}, such as 1.1 or [1, 0.9, 1]; a negative scale mirrors the copies, so add a mirror after the array instead`);
   const matrix = rotation.map((value, index) => (index < 12 ? value * scale[Math.floor(index / 4)] : value));
   matrix[12] = translation[0];
   matrix[13] = translation[1];
@@ -110,7 +111,7 @@ function checkedMatrix(matrix, fail) {
   const valid = Array.isArray(matrix) && matrix.length === 16 && matrix.every(item => typeof item === 'number' && Number.isFinite(item) && Math.abs(item) <= MAX_TRANSFORM_MAGNITUDE);
   if (!valid) fail('transform', matrix, TRANSFORM_EXAMPLE);
   if (matrix[3] !== 0 || matrix[7] !== 0 || matrix[11] !== 0 || matrix[15] !== 1) fail('transform', matrix, 'an affine matrix whose entries 3, 7, 11 and 15 are 0, 0, 0 and 1');
-  if (Math.abs(determinant(matrix)) < 1e-9) fail('transform', matrix, 'a matrix that does not flatten the mesh: no scale of 0');
+  if (determinant(matrix) < 1e-9) fail('transform', matrix, 'a matrix that neither flattens nor mirrors the mesh: no scale of 0 and no negative scale (add a mirror after the array instead)');
   return matrix;
 }
 
