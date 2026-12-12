@@ -5012,6 +5012,14 @@ test('the Look tab shows the lighting presets on one row and the sun direction p
   assert.ok(sunRow.querySelector('.crucible-studio-sunpad'), 'the pad is in the direction row');
 });
 
+test('every scroll area inside Studio uses one thin scrollbar from the theme variables', () => {
+  assert.ok(STUDIO_CSS.includes('--studio-scrollbar-size: 6px;'), 'one size sets every scrollbar');
+  assert.ok(STUDIO_CSS.includes('.crucible-studio ::-webkit-scrollbar {\n  inline-size: var(--studio-scrollbar-size);\n  block-size: var(--studio-scrollbar-size);'), 'menus and popovers get the thin bar too, not the system one');
+  assert.ok(STUDIO_CSS.includes('.crucible-studio ::-webkit-scrollbar-button { display: none; }'), 'no arrow buttons');
+  assert.ok(STUDIO_CSS.includes('mask-size: calc(100% - var(--studio-scrollbar-size)) 100%, var(--studio-scrollbar-size) 100%;'), 'the edge fade leaves exactly the scrollbar strip whole');
+  assert.ok(!STUDIO_CSS.includes('.crucible-studio-scroll::-webkit-scrollbar {\n  inline-size: 8px'), 'the panel column no longer sets its own wider bar');
+});
+
 test('the stylesheet fades rows under a pinned group title and at the bottom of the panels, and keeps the label column wide enough', () => {
   assert.ok(STUDIO_CSS.includes('container-type: scroll-state;'), 'a group title can tell when it is pinned');
   assert.ok(STUDIO_CSS.includes('@container scroll-state(stuck: top)'), 'the fade under a title shows only while it is pinned');

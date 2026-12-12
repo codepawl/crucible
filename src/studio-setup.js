@@ -48,7 +48,7 @@ registerStudioStyle(`
   padding-block-end: var(--studio-space-8);
   scrollbar-gutter: stable;
 }
-.crucible-studio-setup-body::-webkit-scrollbar { width: 8px; }
+.crucible-studio-setup-body::-webkit-scrollbar { width: var(--studio-scrollbar-size); }
 .crucible-studio-setup-body::-webkit-scrollbar-button { display: none; }
 .crucible-studio-setup-body::-webkit-scrollbar-track { background: transparent; }
 .crucible-studio-setup-body::-webkit-scrollbar-thumb {
