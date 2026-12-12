@@ -83,6 +83,10 @@ export function loadSkinWeightOps() {
 export function loadUvEdits() {
   return import('./mesh-uv-edit.js');
 }
+/** Loads bakeHighMeshMaps and bakeHighMeshMap (object-space normal, height, position, ID and material channel maps from high meshes) on first use. */
+export function loadMeshMapChannels() {
+  return import('./mesh-map-bake-channels.js');
+}
 /** Loads extrudeBone, duplicateBones, subdivideBone, fillBones, symmetrizeBones and renameBoneSides (edits of a recipe armature) on first use. */
 export function loadArmatureEdits() {
   return import('./armature-edit.js');

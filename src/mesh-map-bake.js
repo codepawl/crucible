@@ -37,19 +37,19 @@ const RAY_START_OFFSET = 1e-4;
 const GOLDEN_RATIO_CONJUGATE = 0.6180339887498949;
 const INSIDE_TOLERANCE = 1e-6;
 
-function numberInRange(value, [low, high], label) {
+export function numberInRange(value, [low, high], label) {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < low || value > high) {
     throw invalidField(label, value, `a number from ${low} to ${high}`);
   }
   return value;
 }
 
-function integerInRange(value, range, label) {
+export function integerInRange(value, range, label) {
   if (!Number.isInteger(value)) throw invalidField(label, value, `a whole number from ${range[0]} to ${range[1]}`);
   return numberInRange(value, range, label);
 }
 
-function triangleCorners(geometry) {
+export function triangleCorners(geometry) {
   if (!geometry?.positions || geometry.positions.length < 9) {
     throw invalidField('geometry', geometry, 'a mesh with positions (Float32Array of x, y, z) and at least one triangle');
   }
@@ -83,7 +83,7 @@ function meshBox(positions) {
   return { low, diagonal: Math.hypot(high[0] - low[0], high[1] - low[1], high[2] - low[2]) };
 }
 
-function meshExtent(positions) {
+export function meshExtent(positions) {
   return meshBox(positions).diagonal;
 }
 
@@ -145,7 +145,7 @@ function rasterizeSurface(geometry, corners, resolution) {
   return { triangleOf, points };
 }
 
-function triangleNormals(positions, corners) {
+export function triangleNormals(positions, corners) {
   const count = Math.floor(corners.length / 3);
   const normals = new Float32Array(count * 3);
   for (let triangle = 0; triangle < count; triangle++) normals.set(faceNormal(positions, corners, triangle), triangle * 3);
@@ -199,7 +199,7 @@ function texelTurn(texel, seed) {
   return ((state ^ (state >>> 15)) >>> 0) / 4294967296;
 }
 
-function createSurfaceIndex(geometry, corners) {
+export function createSurfaceIndex(geometry, corners) {
   const surface = withoutDegenerateTriangles({ positions: geometry.positions, indices: corners });
   if (surface.indices.length === 0) {
     throw invalidField('geometry', 'a mesh of zero-area triangles', 'a mesh with at least one triangle that has area');
@@ -210,7 +210,7 @@ function createSurfaceIndex(geometry, corners) {
   };
 }
 
-function checkRayWork(coveredTexels, rays) {
+export function checkRayWork(coveredTexels, rays) {
   if (coveredTexels * rays > MESH_MAP_LIMITS.maxRayCasts) {
     throw new RangeError(`Mesh map would cast ${coveredTexels * rays} rays (${coveredTexels} covered texels times ${rays} rays); the limit is ${MESH_MAP_LIMITS.maxRayCasts}. Pass a smaller resolution or fewer rays.`);
   }
@@ -291,7 +291,7 @@ function checkUvs(geometry, corners, name) {
   }
 }
 
-function prepareSurface(geometry, name, settings) {
+export function prepareSurface(geometry, name, settings) {
   const corners = triangleCorners(geometry);
   checkUvs(geometry, corners, name);
   const { triangleOf, points } = rasterizeSurface(geometry, corners, settings.resolution);
