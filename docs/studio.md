@@ -112,9 +112,11 @@ The Paint tab holds Texture Paint and Vertex colors. The **Paint onto** row at t
 
 To paint a texture, use the Base Color channel and the Brush tool:
 
-1. Select an object that has UVs.
+1. Select an object.
 2. Drag across it in the viewport. A click paints one dab.
 3. Press Esc during a drag to cancel it.
+
+An object with no UVs, such as a new box, cylinder or cone, is unwrapped by its first stroke and the notice says so ("Unwrapped Cube so it can be painted."). The unwrap is the UV Editor's Angle Unwrap, and the same object always gets the same UVs. The shape keeps its surface but becomes an editable mesh, so its shape settings go. Undo takes back the stroke and the unwrap together. An object with more than 25,000 triangles is not unwrapped: the notice says to add UVs in the UV tab. An object that already has UVs is never unwrapped again. The default Solid shading hides paint, so switch the viewport to Material shading to see it.
 
 A stroke is one undo step named Paint stroke. A reload keeps it, and a GLB export holds the painted texture. The panel says why it cannot paint. Causes are a skinned object, shape keys, several parts or material slots, or a material a stroke cannot enter (an image, text, layered pattern or a tint over a pattern).
 
