@@ -1726,6 +1726,41 @@ The energy is measured at a layout scale fixed at the start of the call, so the 
 `uv_pack` and the Studio UV tab find islands from the uv alone and do not read `uv_rip`, so they treat a ripped face that
 still shares its uv with a neighbour as part of that neighbour's island until you move it.
 
+### Check a UV layout before a bake in code
+
+`findUvOverlaps(mesh, options)` tells you where a layout would make a bake write two surface points to the same texel,
+so you can fix it before the maps are made. It lists pairs of faces whose UV triangles overlap with a positive area
+(sharing an edge or a corner is not an overlap), triangles with no area, triangles wound against the rest of the layout,
+and triangles outside the 0 to 1 square. `loadUvOverlaps()` from `crucible/addons/mesh` loads it on first use. It never
+changes the mesh. No recipe edit, stack node or MCP tool reaches it today, and `scene_capabilities` does not list it, so
+an agent cannot call it over MCP; run it from code before a bake.
+
+```js
+import { loadUvOverlaps } from 'crucible/addons/mesh';
+
+const { findUvOverlaps } = await loadUvOverlaps();
+const report = findUvOverlaps(mesh, { limit: 50, udim: false });
+if (!report.ok) {
+  const { overlappingPairs, stackedPairs, degenerate, flipped, outOfBounds } = report.counts;
+  const worst = report.pairs[0]; // { faceA, faceB, area, stacked }, the largest overlap first
+}
+```
+
+| Option | What it does |
+| --- | --- |
+| `limit` | How many face pairs and face numbers to list, 0 to 100000, default 200. `counts` always cover everything and `truncated` says a list was cut. |
+| `tolerance` | A share of the UV bounding box, 1e-9 to 0.01, default 1e-5. A sliver shallower than this, a triangle thinner than this and two corners closer than this count as touching, so rounding noise on a shared edge is not an overlap. |
+| `udim` | `true` allows tiles: u from 0 to 10 and v from 0 up, and a triangle may not cross a tile line. Default `false`: everything must lie in the 0 to 1 square. |
+| `maxTriangles`, `maxPairs` | Caps, default 2000000 triangles and 5000000 candidate pairs. A mesh or a heavily stacked layout over a cap fails with the value to raise. |
+
+The result carries `ok` (true when there is no overlap, no degenerate, no flipped and no out-of-bounds triangle),
+`overlapArea` in UV units (the sum over triangle pairs, so a point under three layers counts three times),
+`overlapFraction` (that sum over `usedArea`, the area of the triangles that have one) and the lists `pairs`,
+`degenerateFaces`, `flippedFaces` and `outOfBoundsFaces`. A pair is `stacked` when two triangles coincide within the
+tolerance: an exact duplicate. A mirrored island on top of another shows as an overlap and as `flipped`. Faces are
+triangulated the way the renderer does (the shorter diagonal of a quad, ear clipping above four corners); two triangles of
+one face are never compared. A layout of 100000 triangles with no overlap takes about half a second.
+
 ### Game-ready packaging in code
 
 Five library functions prepare a mesh for a game engine: one packed occlusion, roughness and metallic image, a collision

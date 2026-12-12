@@ -1,0 +1,1 @@
+- `findUvOverlaps` (library, `loadUvOverlaps()` from `crucible/addons/mesh`) reports where a UV layout would make a bake write two surface points to one texel: overlapping, stacked, degenerate, flipped and out-of-bounds triangles with exact overlap areas (#3752)
