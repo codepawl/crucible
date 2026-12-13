@@ -75,6 +75,7 @@ const SITE_NAV_ENTRIES = [
   { href: '/showcase.html', label: 'Showcase' },
   { href: '/marketplace.html', label: 'Marketplace' },
   { href: '/changelog.html', label: 'Changelog' },
+  { href: 'https://studio.codepawl.com', label: 'Studio' },
 ];
 
 function navEntries(source) {
@@ -90,13 +91,16 @@ function textOutsideTags(markup) {
   return pieces.join('').trim();
 }
 
-test('every site page shows Docs, Recipes, Showcase, Marketplace and Changelog in that order, with no Studio', () => {
+test('every site page shows Docs, Recipes, Showcase, Marketplace, Changelog and Studio in that order, with no local /studio page', () => {
   for (const pageName of CHROME_PAGES) {
     const entries = navEntries(readPage(pageName));
     const publicEntries = entries.filter((entry) => SITE_NAV_ENTRIES.some((expected) => expected.href === entry.href));
     assert.deepEqual(publicEntries, SITE_NAV_ENTRIES, `site/${pageName}.html nav entries or their order differ from the shared nav`);
-    for (const entry of entries) assert.ok(!/studio/i.test(entry.href + entry.label), `site/${pageName}.html links Studio, which is not on the public web`);
+    for (const entry of entries) assert.ok(!/^\/?studio\.html/i.test(entry.href), `site/${pageName}.html links a local studio.html instead of https://studio.codepawl.com`);
   }
+  const footer = renderFooter();
+  assert.ok(footer.includes('href="https://studio.codepawl.com">Crucible Studio</a>'), 'footer links Crucible Studio');
+  assert.ok(footer.includes('href="https://github.com/codepawl/crucible/discussions"'), 'footer links GitHub Discussions');
 });
 
 test('every real site page is covered by the shared chrome; only redirects and the render canvas are left out', () => {
