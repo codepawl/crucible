@@ -1118,7 +1118,7 @@ export const STUDIO_CSS = `
 .crucible-studio-cascade > [hidden] { display: none; }
 .crucible-studio-menu-search { position: relative; display: flex; align-items: center; margin-block-end: 4px; }
 .crucible-studio-menu-search > .crucible-studio-icon { position: absolute; inset-inline-start: 8px; inline-size: 13px; block-size: 13px; color: var(--studio-muted); pointer-events: none; }
-.crucible-studio .crucible-studio-menu-search input { min-block-size: 24px; padding: 4px 8px 4px 28px; font-size: 12px; }
+.crucible-studio .crucible-studio-menu-search input[type="search"] { min-block-size: 24px; padding: var(--studio-space-4) var(--studio-space-8) var(--studio-space-4) var(--studio-space-24); font-size: 12px; }
 .crucible-studio-menu-results { display: grid; }
 .crucible-studio-menu-no-match { margin: 0; padding: 4px 8px; color: var(--studio-muted); }
 .crucible-studio-menu-gap {
@@ -1478,9 +1478,9 @@ export const STUDIO_CSS = `
   color: var(--studio-muted);
   pointer-events: none;
 }
-.crucible-studio .crucible-studio-filter input {
+.crucible-studio .crucible-studio-filter input[type="search"] {
   inline-size: 100%;
-  padding-inline-start: 27px;
+  padding-inline-start: var(--studio-space-24);
 }
 .crucible-studio-dock-head input {
   flex: 1 1 auto;
