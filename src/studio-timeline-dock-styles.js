@@ -202,7 +202,7 @@ registerStudioStyle(`
   .crucible-studio-timeline-header > .crucible-studio-timeline-editors { margin-inline-start: calc(var(--studio-space-4) - var(--studio-space-12)); }
 }
 /* Where the labels do not fit the three buttons keep their icon, their title and their aria-label. */
-@container (max-width: 960px) {
+@container (max-width: 1120px) {
   .crucible-studio-timeline-dock:not([data-narrow="true"]) .crucible-studio-timeline-header button.crucible-studio-timeline-quiet { justify-content: center; inline-size: 28px; padding-inline: 0; }
   .crucible-studio-timeline-dock:not([data-narrow="true"]) .crucible-studio-timeline-header button.crucible-studio-timeline-quiet > span { display: none; }
 }

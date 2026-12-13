@@ -679,13 +679,15 @@ registerStudioStyle(`
 }
 .crucible-studio button.crucible-studio-collections-head:focus-visible { outline: 2px solid var(--studio-accent); outline-offset: -2px; border-radius: 8px; }
 .crucible-studio-collections[data-open="true"] .crucible-studio-collections-head .crucible-studio-chevron { transform: rotate(90deg); }
+.crucible-studio-collections {
+  --studio-collection-column: 26px;
+  --studio-collection-fold-column: 24px;
+}
 .crucible-studio-collections-body { display: grid; gap: var(--studio-space-4); }
 .crucible-studio-collection-tree {
   display: grid;
   gap: var(--studio-space-4);
   /* The Scene list's row and icon sizes. */
-  --studio-collection-column: 26px;
-  --studio-collection-fold-column: 24px;
   --studio-collection-icon: 15px;
   --studio-collection-label-offset: calc(var(--studio-space-4) + var(--studio-collection-icon) + var(--studio-space-4));
   /* Where a collection's label starts in its row: the row inset, the fold column, the name button's border and its icon with its gap. */
