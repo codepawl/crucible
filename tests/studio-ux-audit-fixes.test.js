@@ -74,6 +74,13 @@ test('Play button keeps its canonical accessible name and explains via Studio to
 
 test('clicking a hover-switched top-bar menu keeps it open and viewport pointerdown ignores open popovers', testContext => {
   const { dom, studio, root } = mount(testContext);
+  const originalNow = Date.now;
+  let now = 10000;
+  Date.now = () => now;
+  testContext.after(() => {
+    Date.now = originalNow;
+  });
+
   const menuButtons = root.descendants().filter(element => element.className?.includes('crucible-studio-menu-button'));
   const fileButton = menuButtons.find(element => element.textContent === 'File');
   const editButton = menuButtons.find(element => element.textContent === 'Edit');
@@ -85,6 +92,7 @@ test('clicking a hover-switched top-bar menu keeps it open and viewport pointerd
   dispatch(editButton, 'pointerenter');
   assert.equal(Boolean(editPopover.popoverOpen), true, 'hover switches to Edit popover');
 
+  now += 50;
   let defaultPrevented = false;
   dispatch(editButton, 'click', {
     preventDefault() {

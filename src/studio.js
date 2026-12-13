@@ -69,7 +69,7 @@ import { createBakeMark } from './studio-bake-mark.js';
 import { watchScrollFade } from './studio-scroll-cue.js';
 import { createToolbarTooltip, writeViewChipTitles } from './studio-toolbar-tips.js';
 import { extensionOf, openNameEditor, splitFileName, validateFileStem, validateNodeLabel, validateShotName } from './studio-name-editor.js';
-import { isModifierKey, longestTransitionMilliseconds, popoverOpeningStyle } from './studio-popover-motion.js';
+import { isModifierKey, isPopoverOpen, longestTransitionMilliseconds, popoverOpeningStyle, wireMenubarHoverSwitch } from './studio-popover-motion.js';
 import { placePopoverVertically } from './studio-popover-placement.js';
 import { SNAP_TARGETS } from './studio-snapping.js';
 import { createOutlinerParentDrag } from './studio-parenting.js';
@@ -1809,34 +1809,8 @@ export function createStudio(container, {
     flushStyle(incomingPopover);
     delete menubarElement.dataset.switching;
   };
-  // With one menu open, moving over the next one opens it, as a desktop menu bar does.
-  // Clicking the newly hover-opened button in the same gesture keeps it open instead of toggling it straight back off.
   const menuPairs = [[fileMenuButton, newPopover], [editMenuButton, editPopover], [viewMenuButton, viewPopover], [aiSyncMenuButton, aiSyncPopover], [helpMenuButton, helpPopover]];
-  let hoverSwitchedButton = null;
-  let hoverSwitchedAt = 0;
-  const isPopoverOpen = popover => Boolean(popover && (popover.popoverOpen || popover.matches?.(':popover-open')));
-  for (const [menuButton, menuPopover] of menuPairs) {
-    menuButton.addEventListener('pointerenter', () => {
-      const openPair = menuPairs.find(([, otherPopover]) => otherPopover !== menuPopover && isPopoverOpen(otherPopover));
-      if (openPair) {
-        hoverSwitchedButton = menuButton;
-        hoverSwitchedAt = Date.now();
-        switchMenubarMenu(openPair[1], menuPopover, () => menuPopover.showPopover?.());
-      }
-    });
-    menuButton.addEventListener('click', event => {
-      if (hoverSwitchedButton === menuButton && Date.now() - hoverSwitchedAt < 400 && isPopoverOpen(menuPopover)) {
-        hoverSwitchedButton = null;
-        event.preventDefault();
-        return;
-      }
-      hoverSwitchedButton = null;
-    });
-  }
-  // A menu button stays marked while its menu is open, as it is under the pointer.
-  for (const [menuButton, menuPopover] of menuPairs) {
-    menuPopover.addEventListener('toggle', event => menuButton.setAttribute('aria-expanded', event.newState === 'open' ? 'true' : 'false'));
-  }
+  wireMenubarHoverSwitch(menuPairs, switchMenubarMenu);
 
   // `beside` may be a function, for a popover that opens beside one trigger and below another.
   function bindPopoverAnchor(triggerButton, popoverElement, { beside: besideOption = false, topOffset = 8 } = {}) {
@@ -5048,7 +5022,7 @@ export function createStudio(container, {
 
   const targetPassesThroughViewport = createViewportTargetFilter(viewportElement, documentReference);
 
-  const anyPopoverIsOpen = () => [...root.querySelectorAll('[popover]')].some(popover => popover.popoverOpen || popover.matches?.(':popover-open'));
+  const anyPopoverIsOpen = () => [...root.querySelectorAll('[popover]')].some(isPopoverOpen);
   viewportElement.addEventListener('pointerdown', event => {
     if (viewingShot() || anyPopoverIsOpen()) return;
     if (event.button !== 0 && event.button !== 1 && event.button !== 2) return;
@@ -5444,10 +5418,12 @@ export function createStudio(container, {
 
   function leaveMeshEdit() {
     meshEnterPending = false;
-    faceToolInput?.cancel();
-    if (controller.dragging) pointerState = null;
-    stopWatchingCircleFocus();
-    meshEditor?.leave();
+    if (meshEditor?.active) {
+      faceToolInput?.cancel();
+      if (controller.dragging) pointerState = null;
+      stopWatchingCircleFocus();
+      meshEditor.leave();
+    }
     if (statusRegion.textContent.startsWith('Edit mode:')) clearStatus();
     updateMeshSelectionView();
   }
