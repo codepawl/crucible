@@ -18,6 +18,7 @@
 
 <p align="center">
   <a href="https://crucible.codepawl.com">Website</a>
+  <a href="https://studio.codepawl.com">Crucible Studio</a>
   <a href="https://crucible.codepawl.com/docs.html">Docs</a>
   <a href="https://crucible.codepawl.com/showcase.html">Showcase</a>
   <a href="https://crucible.codepawl.com/llms.txt">Guide for agents</a>
@@ -46,7 +47,7 @@ Crucible is a realtime 3D engine for the web with an MCP server for AI agents. T
 
 | Way in | For | Start |
 | --- | --- | --- |
-| [Crucible Studio](https://studio.codepawl.com) | Designers who shape a scene by hand next to an agent | Open it in the browser |
+| [Crucible Studio](https://studio.codepawl.com) | Designers who shape a scene by hand next to an agent | Request early access for the desktop app at [studio.codepawl.com](https://studio.codepawl.com) |
 | MCP server | Agents such as Claude Code, Codex, Cursor, Gemini CLI and OpenCode | `npx -y --package @codepawlhq/crucible crucible-mcp --backend gpu --memory 192` |
 | Library | Web pages and apps that embed a renderer | `npm i @codepawlhq/crucible` |
 
