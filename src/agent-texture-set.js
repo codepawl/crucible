@@ -1,6 +1,6 @@
 import { createImage } from './material-texture-kit.js';
 import { invalidField } from './field-error.js';
-import { DETAIL_NORMAL_FIELDS, DETAIL_NORMAL_LIMITS, HEIGHT_PARALLAX_FIELDS, HEIGHT_PARALLAX_LIMITS, NORMAL_CONVENTIONS, TEXTURE_MAP_FIELDS, UV_TRANSFORM_FIELDS, UV_TRANSFORM_LIMITS } from './texture-set-fields.js';
+import { BAKE_FROM_LIMITS, DETAIL_NORMAL_FIELDS, DETAIL_NORMAL_LIMITS, HEIGHT_PARALLAX_FIELDS, HEIGHT_PARALLAX_LIMITS, NORMAL_CONVENTIONS, TEXTURE_MAP_FIELDS, UV_TRANSFORM_FIELDS, UV_TRANSFORM_LIMITS } from './texture-set-fields.js';
 
 // Scanned PBR maps on a recipe material: `colorMap`, `normalMap`, `roughnessMap`, `metallicMap`, `occlusionMap` and `heightMap`
 // each take a catalog image asset ID (the MCP server turns `textureSet: "<name>"` into those IDs before the scene is built).
@@ -30,6 +30,7 @@ export function usesTextureMaps(material) {
  * `textureSet` is not stored: the MCP server replaces it with the maps, so a library caller passes the map fields itself.
  */
 export function applyTextureMaps(value, result) {
+  if (value.bakeFrom !== undefined) applyBakeFrom(value, result);
   if (value.textureSet !== undefined) {
     throw invalidField('textureSet', value.textureSet, 'a recipe with the maps already filled in: the MCP server swaps textureSet for the catalog image IDs of its maps, so a library caller passes colorMap, normalMap, roughnessMap, metallicMap, occlusionMap and heightMap itself');
   }
@@ -70,6 +71,43 @@ function applyHeightParallax(value, result) {
     result.heightSteps = checkedNumber('heightSteps', value.heightSteps, HEIGHT_PARALLAX_LIMITS.steps, HEIGHT_EXAMPLES.heightSteps);
   }
   if (value.heightMap === undefined) throw invalidField(named, value[named], 'a material that sets heightMap; add the height map, or remove the parallax fields');
+}
+
+const BAKE_FROM_MAP_FIELD = Object.freeze({ normal: 'normalMap', ao: 'occlusionMap' });
+
+/**
+ * Checks `bakeFrom` ({ geometry, maps, resolution, cage }: the detailed geometry whose normals, occlusion and curvature are
+ * baked into this material's own UV space) and stores it with its defaults on `result`. The geometry itself is looked up when the
+ * part is built, where the low mesh's UVs are known too.
+ */
+function applyBakeFrom(value, result) {
+  const given = value.bakeFrom;
+  if (given === null || typeof given !== 'object' || Array.isArray(given)) {
+    throw invalidField('bakeFrom', given, 'an object { geometry: "<id of the detailed geometry>", maps: ["normal"], resolution: 1024 }', TypeError);
+  }
+  const unknown = Object.keys(given).find(key => !['geometry', 'maps', 'resolution', 'cage'].includes(key));
+  if (unknown) throw invalidField(`bakeFrom.${unknown}`, given[unknown], 'one of geometry, maps, resolution, cage', TypeError);
+  if (typeof given.geometry !== 'string' || given.geometry === '') {
+    throw invalidField('bakeFrom.geometry', given.geometry, 'the id of the detailed geometry in the recipe, such as "rock-high"', TypeError);
+  }
+  const requested = given.maps ?? ['normal'];
+  const named = Array.isArray(requested) && requested.length > 0 && requested.every(name => BAKE_FROM_LIMITS.maps.includes(name));
+  if (!named) throw invalidField('bakeFrom.maps', requested, `a non-empty list of ${BAKE_FROM_LIMITS.maps.join(', ')}, such as ["normal", "ao"]`, TypeError);
+  const duplicate = requested.find((name, position) => requested.indexOf(name) !== position);
+  if (duplicate) throw invalidField('bakeFrom.maps', requested, `each map name once; ${duplicate} is listed twice, so remove the repeat`, TypeError);
+  const maps = BAKE_FROM_LIMITS.maps.filter(name => requested.includes(name));
+  const resolution = given.resolution ?? BAKE_FROM_LIMITS.defaultResolution;
+  const [lowest, highest] = BAKE_FROM_LIMITS.resolution;
+  if (!Number.isInteger(resolution) || resolution < lowest || resolution > highest) {
+    throw invalidField('bakeFrom.resolution', resolution, `a whole number of pixels ${rangeText(BAKE_FROM_LIMITS.resolution)}, such as ${BAKE_FROM_LIMITS.defaultResolution}`);
+  }
+  if (given.cage !== undefined) checkedNumber('bakeFrom.cage', given.cage, [1e-9, 1e9], 0.05);
+  if (result.tag !== 'surface') throw invalidField('bakeFrom', given, 'a material with the surface tag; remove bakeFrom or use the surface tag');
+  if (value.pattern !== undefined || value.layers !== undefined) throw invalidField('bakeFrom', given, 'nothing besides it: a material takes a pattern or a baked detail, not both', TypeError);
+  for (const [name, field] of Object.entries(BAKE_FROM_MAP_FIELD)) {
+    if (maps.includes(name) && value[field] !== undefined) throw invalidField(field, value[field], `nothing, because bakeFrom already bakes the ${name} map; remove ${field}, or take ${name} out of bakeFrom.maps`, TypeError);
+  }
+  result.bakeFrom = Object.freeze({ geometry: given.geometry, maps: Object.freeze(maps), resolution, ...(given.cage === undefined ? {} : { cage: given.cage }) });
 }
 
 function checkedPositiveScale(field, value, maximum, example) {
@@ -161,7 +199,7 @@ export function repackMetallicRoughness(roughness, metallic) {
   return { width: source.width, height: source.height, data };
 }
 
-function descriptorOf(frame, colorSpace) {
+export function descriptorOf(frame, colorSpace) {
   return { image: createImage(frame.data, frame.width, frame.height), colorSpace };
 }
 

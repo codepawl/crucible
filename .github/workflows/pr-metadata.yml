@@ -3,15 +3,15 @@ name: PR metadata
 # A friendly check of the pull request description, files and labels against CONTRIBUTING.md. It is not a required check.
 # It runs on pull_request_target so that it can comment on pull requests from forks. For that reason it NEVER checks out,
 # builds or runs the pull request's code: the checkout is the base branch (the default for this event), and the pull request
-# is read through the API only. Keep it that way. The repository does not let `workflow_run` start workflows, so a passing
-# `pixels unchanged` check of the Look diff workflow takes the look hold off on the next run here: the hourly sweep or any
-# change to the pull request (#3761). The hourly schedule sends the reminder 24 hours before the close and closes pull requests
-# that stayed unfixed for 72 hours. How it works and how to test it: CONTRIBUTING.md#the-pull-request-check.
+# is read through the API only. Keep it that way. The repository does not let `workflow_run` start workflows, so Look diff's
+# `pixels unchanged` / `pixels changed` verdicts are picked up on the next run here: the 15-minute sweep or any change to the
+# pull request (#3761, #4150). The sweep also sends the reminder 24 hours before the close and closes pull requests that stayed
+# unfixed for 72 hours. How it works and how to test it: CONTRIBUTING.md#the-pull-request-check.
 on:
   pull_request_target:
     types: [opened, edited, synchronize, reopened, labeled, unlabeled, milestoned, demilestoned, ready_for_review]
   schedule:
-    - cron: '17 * * * *'
+    - cron: '*/15 * * * *'
   workflow_dispatch:
     inputs:
       dry_run:
@@ -34,12 +34,15 @@ concurrency:
 
 jobs:
   check:
+    # Skip label/milestone events emitted by github-actions[bot] itself so adding needs-triage or look labels does not trigger a second run (#4150).
+    if: ${{ github.event_name != 'pull_request_target' || github.actor != 'github-actions[bot]' || !contains(fromJSON('["labeled","unlabeled","milestoned","demilestoned"]'), github.event.action) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          sparse-checkout: scripts
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'

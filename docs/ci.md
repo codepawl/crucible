@@ -8,12 +8,12 @@ All jobs start at once.
 
 | Job | What it runs |
 | --- | --- |
-| `audit` | `npm audit --audit-level=high` |
+| `plan` | chooses `light` or `full` (`scripts/ci-plan.mjs`), checks whether `addon-python` needs to run, runs `npm audit` and checks protected files and the change note |
 | `size` | `npm run size` and `npm run tool-cost` against the pull request base (pull requests only; a release has no base) |
-| `unit` (12 shards balanced by measured time, `scripts/shard-test-files.mjs` and `config/test-timings.json`) | `npm run build:lib`, then `npm run test:coverage` on one twelfth of the test files; uploads its lcov and per-file timings |
+| `unit` (8 shards balanced by measured time, `scripts/shard-test-files.mjs` and `config/test-timings.json`) | `npm run build:lib`, then `npm run test:coverage` on one eighth of the test files; uploads its lcov and per-file timings |
 | `coverage` | merges the shard lcov files, writes the summary, compares with `config/coverage-baseline.json`, uploads `lcov` |
 | `package` | `prepare:release`, `check:links:package`, `check:published-site`, `smoke:package`, `smoke:mcp-package` |
-| `addon-python` | `python -m pytest packages/blender-addon/tests` (numpy and pytest, no Blender; `conftest.py` leaves out the script that needs `bpy`). The steps run only when a pull request changes a file under `packages/blender-addon/`, or on a release run |
+| `addon-python` | `python -m pytest packages/blender-addon/tests` (numpy and pytest, no `bpy` runtime; `conftest.py` leaves out the script that needs `bpy`). Starts only when `plan` saw a change under `packages/blender-addon/`, `bench/cycles-parity/` or `test.yml`, or on a push/release run |
 | `bun` | `smoke:mcp-package` with `MCP_SERVER_RUNTIME=bun`: the packed MCP server runs under bun, the way `bunx crucible-mcp` starts it |
 | `test` | waits for every job above and fails unless each one succeeded. Branch protection on `main` requires this name. |
 
@@ -53,7 +53,7 @@ No other test took 60 s or more. 300 s is 2.3 times the slowest, and a hang stil
 
 ## Coverage
 
-Coverage comes from Node's built-in `--experimental-test-coverage`. The `coverage` job fails when line or function coverage falls more than 0.5 points, or branch coverage more than 1.5 points, below `config/coverage-baseline.json` (branch totals move by up to about 0.8 points between runs of the same commit). Raise the baseline by editing that file; lower it only on purpose and say why in the pull request. In CI the gate runs with `--expect-shards 12` and refuses to merge unless the files are exactly `shard-1.info` to `shard-12.info`, each with source files in it. The gate also fails when the files hold no line, branch or function records at all, since that figure would read 100 %. A shard that is missing, left over from another shard count, doubled or empty fails with the problems listed and "Re-run all jobs". This is what a `gh run rerun --failed` after a hung shard used to turn into a wrong total of 91.66 % (#1320); rerun all jobs instead. To reproduce locally: `npm run test:coverage -- --test-reporter=lcov --test-reporter-destination=coverage/lcov.info`, then `npm run coverage:gate -- coverage`.
+Coverage comes from Node's built-in `--experimental-test-coverage`. The `coverage` job fails when line or function coverage falls more than 0.5 points, or branch coverage more than 1.5 points, below `config/coverage-baseline.json` (branch totals move by up to about 0.8 points between runs of the same commit). Raise the baseline by editing that file; lower it only on purpose and say why in the pull request. In CI the gate runs with `--expect-shards 8` and refuses to merge unless the files are exactly `shard-1.info` to `shard-8.info`, each with source files in it. The gate also fails when the files hold no line, branch or function records at all, since that figure would read 100 %. A shard that is missing, left over from another shard count, doubled or empty fails with the problems listed and "Re-run all jobs". This is what a `gh run rerun --failed` after a hung shard used to turn into a wrong total of 91.66 % (#1320); rerun all jobs instead. To reproduce locally: `npm run test:coverage -- --test-reporter=lcov --test-reporter-destination=coverage/lcov.info`, then `npm run coverage:gate -- coverage`.
 
 ## Add a job or a smoke
 

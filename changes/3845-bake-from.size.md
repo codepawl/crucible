@@ -1,0 +1,3 @@
+- scene:agent-scene: 222 bytes for the bakeFrom field name, its on-demand module loader and markers, one branch in the part build and its capabilities topic; the bake code itself loads lazily
+- goal:agent-scene: the same 222 bytes of wiring, the field the lead asked for so a retopo mesh keeps its sculpted detail in every renderer; the baking code stays out of the core bundle
+- scene:agent-scene+lazy: the lazy bakeFrom module and the shared high-to-low bake (normal, occlusion and curvature from one ray pass) that make the detail part of the material

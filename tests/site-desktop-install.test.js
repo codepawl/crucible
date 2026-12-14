@@ -415,6 +415,26 @@ test('initInstallWizard routes approved accounts straight to downloads and suppo
     const links = stage.querySelectorAll('a').map((anchor) => anchor.href);
     assert.ok(links.some((href) => href.includes('/download/crucible-studio/0.2.0/crucible-studio-0.2.0-mac-arm64.dmg')));
 
+    const allDivs = stage.querySelectorAll('div');
+    const controls = allDivs.find((node) => node.classList.contains('desktop-download-controls'));
+    const pickerToggle = stage.querySelector('[data-picker-toggle="downloads"]');
+    const pickerPanel = allDivs.find((node) => node.id === 'desktop-picker-panel');
+    assert.ok(controls && pickerToggle && pickerPanel);
+    assert.equal(controls.querySelectorAll('div').some((node) => node.id === 'desktop-picker-panel'), false);
+    assert.equal(pickerToggle.getAttribute('aria-expanded'), 'false');
+    assert.equal(pickerPanel.hidden, true);
+    assert.ok(controls.querySelector('a').querySelector('svg'));
+    assert.ok(pickerToggle.querySelector('svg'));
+    assert.equal(pickerPanel.querySelectorAll('a').every((item) => item.querySelectorAll('svg').length === 2), true);
+
+    pickerToggle.dispatch('click');
+    assert.equal(pickerToggle.getAttribute('aria-expanded'), 'true');
+    assert.equal(pickerPanel.hidden, false);
+
+    pickerPanel.dispatch('keydown', { key: 'Escape' });
+    assert.equal(pickerToggle.getAttribute('aria-expanded'), 'false');
+    assert.equal(pickerPanel.hidden, true);
+
     wizard.goTo('mcp', 'forward');
     assert.equal(wizard.getStep(), 'mcp');
     const pnpmButton = stage.querySelector('[data-package-manager="pnpm"]');

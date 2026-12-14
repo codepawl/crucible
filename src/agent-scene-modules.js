@@ -56,6 +56,7 @@ const MODULE_LOADERS = {
   lightParenting: () => import('./light-parenting.js'),
   cascades: () => import('./light-modules.js'),
   assets: () => import('./agent-scene-assets.js'),
+  bakeDetail: () => import('./agent-bake-detail.js'),
   vegetation: () => import('./agent-vegetation.js'),
   clutter: () => import('./agent-clutter.js'),
   grass: () => import('./agent-grass.js'),
@@ -165,7 +166,8 @@ const MODULE_MARKERS = {
   lightParenting: [/"(?:pointLights|spotLights|areaLights)":\[(?:[^\[\]]|\[[^\]]*\])*?"(?:parent|face)"/],
   // The cascade module also loads light-shapes (soft area shadows, IES profiles), so these markers bring both.
   cascades: [/"(?:shadowCascades|sunAngularRadius|ies|hard)"|"areaLights":\[\{/],
-  assets: ['"asset":{', '"sequence":{', '"faceImages":', /"(?:colorMap|normalMap|roughnessMap|metallicMap|occlusionMap|heightMap|detailNormalMap|textureSet)":"|"(?:detailNormalScale|detailUvScale|detailRoughnessStrength)":/],
+  assets: ['"asset":{', '"sequence":{', '"faceImages":', /"(?:colorMap|normalMap|roughnessMap|metallicMap|occlusionMap|heightMap|detailNormalMap|textureSet)":"|"bakeFrom":|"(?:detailNormalScale|detailUvScale|detailRoughnessStrength)":/],
+  bakeDetail: ['"bakeFrom":'],
   vegetation: ['"vegetation":{', '"wind":{'],
   clutter: ['"clutter":['],
   grass: ['"grass":{'],

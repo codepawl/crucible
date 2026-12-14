@@ -192,7 +192,10 @@ function consumerNormal(geometry, triangle, texel) {
   const cross = (left, right) => [left[1] * right[2] - left[2] * right[1], left[2] * right[0] - left[0] * right[2], left[0] * right[1] - left[1] * right[0]];
   const unit = vector => vector.map(value => value / Math.hypot(...vector));
   const dot = (left, right) => left[0] * right[0] + left[1] * right[1] + left[2] * right[2];
-  const normal = unit(cross(edgeOne, edgeTwo));
+  const vertexNormals = geometry.normals;
+  const normal = vertexNormals && vertexNormals.length >= geometry.positions.length
+    ? unit([0, 1, 2].map(axis => vertexNormals[first * 3 + axis] + vertexNormals[second * 3 + axis] + vertexNormals[third * 3 + axis]))
+    : unit(cross(edgeOne, edgeTwo));
   const rawTangent = edgeOne.map((value, axis) => (value * vTwo - edgeTwo[axis] * vOne) / determinant);
   const tangent = unit(rawTangent.map((value, axis) => value - normal[axis] * dot(rawTangent, normal)));
   const bitangentAlongV = edgeTwo.map((value, axis) => (value * uOne - edgeOne[axis] * uTwo) / determinant);

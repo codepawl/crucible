@@ -8,7 +8,7 @@
 // scene without trees carries none of it.
 import { shaderTransforms } from './shader-registry.js';
 
-const FOLIAGE_ENABLED = '#define TAG_FOLIAGE (surface.w == 4.0)';
+const FOLIAGE_ENABLED_PREFIX = '#define TAG_FOLIAGE (surface.w == ';
 const SUN_LINE = /\n  vec3 radiance = illuminate\(normal, viewDirection, normalize\(lightDirection\), keyColor \* visibility \* shadowTint([^,]*), color, metallic, roughness\);/;
 const DEFINITION_ANCHOR = '\nvec3 toneMap(vec3 color) {';
 // The sun's shadow test of `shadowVisibility`: a leaf card is thin and its shading normal is the crown's, not its own, so at the
@@ -119,10 +119,13 @@ export function foliageSunSpecularPeak({ viewDirection, lightDirection, roughnes
   return distribution * geometry * fresnel / Math.max(4 * normalLight * normalLight, 0.001) * normalLight * scale;
 }
 
-/** Adds leaf transmission to a fragment shader that draws foliage; every other source passes through unchanged. */
+/** Adds leaf transmission to a fragment shader that draws foliage or impostors; every other source passes through unchanged. */
 export function addLeafTransmission(source) {
-  if (!source.includes(FOLIAGE_ENABLED) || !source.includes(DEFINITION_ANCHOR) || !SUN_LINE.test(source)) return source;
-  const withBias = source.replace(SHADOW_BIAS_LINE, () => `${SHADOW_BIAS_LINE.slice(0, -1)} * ${glslFloat(FOLIAGE_SHADOW_BIAS_SCALE)};`);
+  if (!source.includes(FOLIAGE_ENABLED_PREFIX) || source.includes('vec3 leafTransmission(') || !source.includes(DEFINITION_ANCHOR) || !SUN_LINE.test(source)) return source;
+  // Only 3D leaf-card crowns need the 8x self-shadow bias; impostor-only shaders must not widen shadow bias for opaque geometry.
+  const withBias = source.includes('#define TAG_FOLIAGE (surface.w == 4.0')
+    ? source.replace(SHADOW_BIAS_LINE, () => `${SHADOW_BIAS_LINE.slice(0, -1)} * ${glslFloat(FOLIAGE_SHADOW_BIAS_SCALE)};`)
+    : source;
   const withSpecular = withBias.replace(SPECULAR_LINE, () => `${SPECULAR_LINE} if (TAG_FOLIAGE) specular *= ${glslFloat(FOLIAGE_SUN_SPECULAR_SCALE)};`);
   const withOcclusion = withSpecular.replace(OCCLUSION_LINE, () => `  occlusion *= splatCavity * (TAG_FOLIAGE ? mix(vertexSkyVisibility, max(vertexSkyVisibility, ${glslFloat(FOLIAGE_MIN_SKY_VISIBILITY)}), 1.0 - visibility) : vertexSkyVisibility);`);
   const { start, end, amount } = FOLIAGE_HIGHLIGHT_ROLL_OFF;

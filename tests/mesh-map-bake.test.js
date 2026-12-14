@@ -214,3 +214,22 @@ test('the meshMap node validates its name and needs uv mapping and a mesh with U
   assert.throws(() => normalizeMaterialPattern({ type: 'graph', graph: curvaturePattern.graph }), /meshMap node.*"mapping": "uv"/);
   assert.throws(() => sceneWith(curvaturePattern, []), /meshMap.*a mesh with UVs/);
 });
+
+// A low square facing +z with v running down it (v = 0 at the top edge); the high mesh tilts toward +y over its upper half.
+// The green channel follows the direction v increases, the way the renderer reads a normal map, so a surface tilting up
+// reads below 0.5 on a v-down layout and above 0.5 on a v-up layout.
+function greenOfTiltedHigh(uvs) {
+  const low = { positions: Float32Array.from([-1, 1, 0, 1, 1, 0, -1, -1, 0, 1, -1, 0]), indices: Uint32Array.from([0, 2, 1, 1, 2, 3]), uvs: Float32Array.from(uvs) };
+  const high = { positions: Float32Array.from([-1, 1, -0.2, 1, 1, -0.2, -1, -1, 0.2, 1, -1, 0.2]), indices: Uint32Array.from([0, 2, 1, 1, 2, 3]) };
+  const map = bakeHighToLowNormalMap(low, high, { resolution: 8, cage: 1 });
+  const texel = 4 * 8 + 4;
+  return map.data[texel * 4 + 1];
+}
+
+test('the high-to-low normal map points green along increasing v, whichever way the UV layout runs', () => {
+  const vDown = greenOfTiltedHigh([0, 0, 1, 0, 0, 1, 1, 1]);
+  const vUp = greenOfTiltedHigh([0, 1, 1, 1, 0, 0, 1, 0]);
+  assert.ok(vDown < 128, `v down: green ${vDown}`);
+  assert.ok(vUp > 128, `v up: green ${vUp}`);
+  assert.ok(Math.abs(vDown + vUp - 255) <= 1, `the two layouts mirror each other: ${vDown} and ${vUp}`);
+});

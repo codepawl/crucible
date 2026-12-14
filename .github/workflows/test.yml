@@ -4,7 +4,7 @@ name: Test
 # fails when any of them did not succeed. A push to main runs it too, like a release run: no base to compare, so size and change-note skip and the add-on tests always run. publish.yml calls this workflow, so a release runs the same checks as its pull request.
 on:
   pull_request:
-    # A draft runs nothing: workers push several rounds to a draft, and only marking it ready starts the 21 jobs (#3267).
+    # A draft runs nothing: workers push several rounds to a draft, and only marking it ready starts the checks (#3267).
     types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
@@ -22,21 +22,32 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.workflow == 'Test' && github.event_name == 'push' && github.ref == 'refs/heads/main') }}
 
 jobs:
-  # Decides how much to run. A pull request that changes only docs, change notes, markdown, site pages or the Studio UI runs
-  # "light": the affected tests in one job, without the 12 shards, the coverage gate, the bun smoke and the leg without Cook.
-  # Every other run, and every push to main and release, runs "full". The rules are in scripts/ci-plan.mjs.
+  # Decides how much to run and runs the cheap gates that need no build or test runner: npm audit, protected files, the change
+  # note and the Blender add-on path check (#4150). A pull request that changes only docs, change notes, markdown, site/landing
+  # pages or the Studio UI runs "light": the affected test files in one job instead of eight shards, the coverage gate, the bun
+  # smoke and the Cook-less leg. Every other run, and every push to main and release, runs "full". The rules are in scripts/ci-plan.mjs.
   plan:
     if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     outputs:
       mode: ${{ steps.plan.outputs.mode }}
       tests: ${{ steps.plan.outputs.tests }}
+      addon: ${{ steps.addon.outputs.addon }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
           persist-credentials: false
+          sparse-checkout: |
+            bin
+            changes
+            config
+            packages
+            scripts
+            skills
+            src
+            tests
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
@@ -49,42 +60,25 @@ jobs:
           else
             printf 'mode=full\nreason=not a pull request\ntests=\n' | tee -a "$GITHUB_OUTPUT"
           fi
-
-  audit:
-    if: ${{ !github.event.pull_request.draft }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: '24'
-          package-manager-cache: false
+      - name: Find changes under packages/blender-addon/ and bench/cycles-parity/
+        id: addon
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != "pull_request" ] || [ -n "$(git diff --name-only HEAD^1 HEAD -- packages/blender-addon/ bench/cycles-parity/ .github/workflows/test.yml)" ]; then
+            echo "addon=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "addon=false" >> "$GITHUB_OUTPUT"
+          fi
       # Runtime dependencies fail on high. Dev-only ones fail on critical, so an unpatched high advisory in build tooling
       # (picomatch through vite, #2009) does not block every pull request. Revisit when a patched release exists.
       - name: Audit runtime dependencies
         run: npm audit --omit=dev --audit-level=high
       - name: Audit all dependencies
         run: npm audit --audit-level=critical
-
-  # The cheap gates of `npm run preflight` that need no tests: protected files and the change note. The pre-push hook runs them
-  # too, but `git push --no-verify` skips the hook, so CI is where they cannot be skipped. A release run has no base to compare.
-  change-note:
-    if: github.event_name == 'pull_request' && !github.event.pull_request.draft
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 2
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: '24'
-          package-manager-cache: false
-      - run: npm run check:change-note
+      # The cheap gates of `npm run preflight` that need no tests: protected files and the change note. The pre-push hook runs
+      # them too, but `git push --no-verify` skips the hook, so CI is where they cannot be skipped. A release run has no base to compare.
+      - name: Check change note and protected files
+        if: github.event_name == 'pull_request'
+        run: npm run check:change-note
 
   # Size and tool cost compare against the pull request base, which only a merge commit has, so a release run skips them.
   size:
@@ -113,7 +107,9 @@ jobs:
       - run: npm run tool-cost -- --base "$SIZE_BASE_REF"
 
   # `node --test` already runs every file in its own process (Node 24 default, --test-isolation=process), so one pass over
-  # the files is also the isolation check. Twelve shards dealt by measured file time (scripts/shard-test-files.mjs, config/test-timings.json). The slowest file (about 150 s) is the floor that more shards approach. Change the matrix and the count in the test command together; tests/shard-test-files.test.js checks they agree.
+  # the files is also the isolation check. Eight shards dealt by measured file time (scripts/shard-test-files.mjs, config/test-timings.json)
+  # let two full pull requests run concurrently inside the 20-runner limit (#4150). Change the matrix and the count in the test
+  # command together; tests/shard-test-files.test.js checks they agree.
   unit:
     needs: plan
     if: ${{ needs.plan.outputs.mode == 'full' && !github.event.pull_request.draft }}
@@ -122,7 +118,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -132,7 +128,7 @@ jobs:
       - run: npm run build:lib
       - run: |
           mkdir -p coverage
-          mapfile -t test_files < <(node scripts/shard-test-files.mjs ${{ matrix.shard }} 12)
+          mapfile -t test_files < <(node scripts/shard-test-files.mjs ${{ matrix.shard }} 8)
           npm run test:coverage -- --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/shard-${{ matrix.shard }}.info --test-reporter=./scripts/test-timing-reporter.mjs --test-reporter-destination=coverage/timings-${{ matrix.shard }}.json "${test_files[@]}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
@@ -174,6 +170,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          sparse-checkout: |
+            config
+            scripts
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
@@ -183,7 +182,7 @@ jobs:
           pattern: lcov-shard-*
           path: coverage/shards
           merge-multiple: true
-      - run: node scripts/coverage-gate.mjs coverage/shards --expect-shards 12 --merged-out coverage/lcov.info
+      - run: node scripts/coverage-gate.mjs coverage/shards --expect-shards 8 --merged-out coverage/lcov.info
       - name: Report test shard balance
         continue-on-error: true
         run: node scripts/shard-test-files.mjs --summary coverage/shards --run-id "${{ github.run_id }}"
@@ -258,52 +257,43 @@ jobs:
 
   # The Blender add-on's Python tests that need no Blender (packages/blender-addon/tests/conftest.py leaves the bpy script out),
   # and the cycles-parity bench tests that need no Blender, named one by one so a future test that needs Blender stays out.
-  # The job always runs so `test` can require it, but its steps run only when a pull request changes a file under
-  # packages/blender-addon/ or bench/cycles-parity/, or changes this workflow. The tested tree is the merge commit, so its first parent is the base. A release run has no base to
-  # compare and runs the tests.
+  # Only starts a runner when `plan` saw a change under packages/blender-addon/, bench/cycles-parity/ or this workflow, or on a push/release (#4150).
   addon-python:
-    if: ${{ !github.event.pull_request.draft }}
+    needs: plan
+    if: ${{ needs.plan.outputs.addon == 'true' && !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 2
           persist-credentials: false
-      - name: Find changes under packages/blender-addon/ and bench/cycles-parity/
-        id: changes
-        run: |
-          if [ "$GITHUB_EVENT_NAME" != "pull_request" ] || [ -n "$(git diff --name-only HEAD^1 HEAD -- packages/blender-addon/ bench/cycles-parity/ .github/workflows/test.yml)" ]; then
-            echo "addon=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "addon=false" >> "$GITHUB_OUTPUT"
-          fi
+          sparse-checkout: |
+            packages/blender-addon
+            bench/cycles-parity
       - name: Install numpy and pytest
-        if: steps.changes.outputs.addon == 'true'
         run: |
           python3 -m venv "$RUNNER_TEMP/addon-venv"
           "$RUNNER_TEMP/addon-venv/bin/pip" install numpy pytest
       - name: Run the add-on tests
-        if: steps.changes.outputs.addon == 'true'
         run: '"$RUNNER_TEMP/addon-venv/bin/python" -m pytest packages/blender-addon/tests'
       - name: Run the cycles-parity tests that need no Blender
-        if: steps.changes.outputs.addon == 'true'
         working-directory: bench/cycles-parity
         run: '"$RUNNER_TEMP/addon-venv/bin/python" -m unittest -v test_cycles_switches test_edge_width test_compare_depth test_run_classroom_parity'
 
   test:
     if: always() && !github.event.pull_request.draft
-    needs: [plan, audit, change-note, size, addon-python, unit, unit-light, unit-without-cook, coverage, package, bun]
+    needs: [plan, size, addon-python, unit, unit-light, unit-without-cook, coverage, package, bun]
     runs-on: ubuntu-latest
     steps:
       # A skipped size job is expected outside pull requests. In a light run the full-only jobs skip, and in a full run the
-      # light job skips. Anything else that is not a success fails the check, and so does a skipped plan, which would
-      # otherwise make both unit jobs skip and let nothing run the tests.
+      # light job skips. addon-python skips when plan found no addon or cycles-parity changes. Anything else that is not a
+      # success fails the check, and so does a skipped plan, which would otherwise make both unit jobs skip and let nothing run the tests.
       - name: Fail unless every job succeeded
         env:
           RESULTS: ${{ toJSON(needs) }}
           EVENT_NAME: ${{ github.event_name }}
           PLAN_MODE: ${{ needs.plan.outputs.mode }}
+          ADDON_RUN: ${{ needs.plan.outputs.addon }}
         run: |
           node <<'EOF'
             const needs = JSON.parse(process.env.RESULTS);
@@ -311,8 +301,9 @@ jobs:
             const fullOnlyJobs = ["unit", "coverage", "bun", "unit-without-cook"];
             let failed = false;
             for (const [name, { result }] of Object.entries(needs)) {
-              const skippedOutsidePullRequests = (name === "size" || name === "change-note") && process.env.EVENT_NAME !== "pull_request";
-              const skippedByPlan = lightRun ? fullOnlyJobs.includes(name) : name === "unit-light";
+              const skippedOutsidePullRequests = name === "size" && process.env.EVENT_NAME !== "pull_request";
+              const skippedAddon = name === "addon-python" && process.env.ADDON_RUN !== "true";
+              const skippedByPlan = (lightRun ? fullOnlyJobs.includes(name) : name === "unit-light") || skippedAddon;
               const expectedSkip = skippedOutsidePullRequests || (process.env.PLAN_MODE !== "" && skippedByPlan);
               const ok = result === "success" || (result === "skipped" && expectedSkip);
               console.log(`${ok ? "ok  " : "FAIL"} ${name}: ${result}`);

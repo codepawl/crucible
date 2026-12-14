@@ -226,11 +226,14 @@ export const STUDIO_TRANSFORM_BAR_CSS = `
     margin-inline: 0;
   }
 }
-/* Where the bar and the shading switcher no longer fit side by side the switcher drops below the bar, one gap under it. */
+/* Where the bar and the shading switcher no longer fit side by side the switcher drops below the bar, one gap under it, and the status pill drops below both rows (#3985). */
 @media (max-width: 1120px) {
   .crucible-studio.crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-shading {
     inset-block-start: calc(var(--studio-edge) + var(--studio-transform-bar-height, 42px) + var(--studio-space-8));
     inset-inline: calc(var(--studio-edge) * 2 + 44px) auto;
+  }
+  .crucible-studio.crucible-studio[data-floating="false"]:not([data-compact="true"]) .crucible-studio-status {
+    inset-block-start: calc(var(--studio-edge) + 2 * var(--studio-transform-bar-height, 42px) + var(--studio-space-8) + var(--studio-space-12));
   }
 }
 .crucible-studio[data-workspace="export"] .crucible-studio-transform-bar { display: none; }

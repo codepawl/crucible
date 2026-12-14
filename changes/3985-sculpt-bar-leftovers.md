@@ -1,0 +1,1 @@
+- Keep the inspector tab chosen while sculpting when leaving Sculpt mode, and place the viewport status pill below the wrapped second toolbar row at 1024 px wide (#3985).
