@@ -82,6 +82,15 @@ const SHRINKWRAP_WRAP_CHOICES = choicesOf(['on_surface', 'outside', 'outside_sur
   above_surface: 'Above surface',
 })[mode]);
 const SHRINKWRAP_MISS_CHOICES = choicesOf(['keep', 'error'], mode => ({ keep: 'Keep original', error: 'Report error' })[mode]);
+const SHRINKWRAP_AXIS_CHOICES = Object.freeze([
+  { value: 'custom', label: 'Custom vector' },
+  ...AXIS_CHOICES,
+  { value: 'normal', label: 'Vertex normal' },
+]);
+const SHRINKWRAP_CULL_CHOICES = choicesOf(['none', 'front', 'back']);
+const ARRAY_SHAPE_CHOICES = choicesOf(['line', 'circle', 'transform'], shape => ({ line: 'Line', circle: 'Circle', transform: 'Transform' })[shape]);
+const SOLIDIFY_MODE_CHOICES = choicesOf(['simple', 'complex']);
+const SOLIDIFY_THICKNESS_MODE_CHOICES = choicesOf(['constraints', 'even', 'fixed'], mode => ({ constraints: 'Constraints', even: 'Even', fixed: 'Fixed' })[mode]);
 const WEIGHTED_NORMAL_MODE_CHOICES = choicesOf(['face_area', 'corner_angle', 'face_area_and_angle'], mode => ({
   face_area: 'Face area',
   corner_angle: 'Corner angle',
@@ -116,6 +125,7 @@ const toggle = (key, label, fallback) => ({ key, label, control: 'toggle', fallb
 const choice = (key, label, choices, fallback) => ({ key, label, control: 'choice', choices, fallback: constant(fallback) });
 const vector = (key, label, fallback) => ({ key, label, control: 'vector', fallback: constant(fallback) });
 const sceneTarget = (key, label, fallback) => ({ key, label, control: 'sceneTarget', fallback: constant(fallback) });
+const optionalSceneTarget = (key, label) => ({ key, label, control: 'sceneTarget', optional: true, fallback: constant(null) });
 const angle = (key, label, fallback) => number(key, label, 0, 180, 1, fallback);
 const turn = (key, label, fallback) => number(key, label, -3600, 3600, 1, fallback);
 const span = (key, label, fallback) => number(key, label, -1e4, 1e4, 0.01, fallback);
@@ -211,12 +221,116 @@ const ENTRIES = {
     title: 'Array',
     icon: 'grid',
     group: 'generate',
+    matches: node => (
+      node.shape !== 'curve'
+      && node.fitLength === undefined
+      && node.randomize === undefined
+      && (node.transform === undefined || !Array.isArray(node.transform))
+      && (node.startCap === undefined || isEditableTargetRecord(node.startCap))
+      && (node.endCap === undefined || isEditableTargetRecord(node.endCap))
+    ),
     template: { op: 'array', count: 2, relativeOffset: [1, 0, 0] },
+    tidy: node => {
+      const shape = node.shape ?? 'line';
+      const {
+        axis, center, angle: circleAngle, transform, offset, relativeOffset, startCap, endCap, ...rest
+      } = node;
+      if (shape === 'circle') {
+        const nextAngle = circleAngle === undefined || circleAngle === 0 ? 360 : circleAngle;
+        const allowCaps = Math.abs(nextAngle) !== 360;
+        return {
+          ...rest,
+          shape: 'circle',
+          axis: axis ?? 'y',
+          ...(center !== undefined ? { center } : {}),
+          angle: nextAngle,
+          ...(allowCaps && startCap !== undefined ? { startCap } : {}),
+          ...(allowCaps && endCap !== undefined ? { endCap } : {}),
+        };
+      }
+      if (shape === 'transform') {
+        return {
+          ...rest,
+          shape: 'transform',
+          transform: transform ?? { translation: [1, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] },
+          ...(relativeOffset !== undefined ? { relativeOffset } : {}),
+          ...(offset !== undefined ? { offset } : {}),
+          ...(startCap !== undefined ? { startCap } : {}),
+          ...(endCap !== undefined ? { endCap } : {}),
+        };
+      }
+      const next = { ...rest };
+      delete next.shape;
+      if (relativeOffset !== undefined) next.relativeOffset = relativeOffset;
+      else if (offset === undefined) next.relativeOffset = [1, 0, 0];
+      if (offset !== undefined) next.offset = offset;
+      if (startCap !== undefined) next.startCap = startCap;
+      if (endCap !== undefined) next.endCap = endCap;
+      return next;
+    },
     fields: [
+      choice('shape', 'Shape', ARRAY_SHAPE_CHOICES, 'line'),
       integer('count', 'Count', 1, MODIFIER_LIMITS.arrayCount, 2),
-      { key: 'relativeOffset', label: 'Relative offset', control: 'vector', fallback: node => (node.offset === undefined ? [1, 0, 0] : [0, 0, 0]) },
-      vector('offset', 'Constant offset', [0, 0, 0]),
+      whenProp(
+        { key: 'relativeOffset', label: 'Relative offset', control: 'vector', fallback: node => (node.offset === undefined && (node.shape ?? 'line') === 'line' ? [1, 0, 0] : [0, 0, 0]) },
+        'shape', ['line', 'transform'], 'line',
+      ),
+      whenProp(vector('offset', 'Constant offset', [0, 0, 0]), 'shape', ['line', 'transform'], 'line'),
+      whenProp(choice('axis', 'Axis', AXIS_CHOICES, 'y'), 'shape', 'circle', 'line'),
+      whenProp(vector('center', 'Center', [0, 0, 0]), 'shape', 'circle', 'line'),
+      whenProp(
+        {
+          ...number('angle', 'Angle', -360, 360, 5, 360),
+          set: (node, value) => ({ ...node, angle: value === 0 ? 360 : value }),
+        },
+        'shape', 'circle', 'line',
+      ),
+      whenProp(
+        {
+          ...vector('transformTranslation', 'Step offset', [1, 0, 0]),
+          get: node => node.transform?.translation ?? [0, 0, 0],
+          set: (node, value) => ({ ...node, transform: { ...(node.transform ?? {}), translation: value } }),
+        },
+        'shape', 'transform', 'line',
+      ),
+      whenProp(
+        {
+          ...vector('transformRotation', 'Step rotation', [0, 0, 0]),
+          get: node => (Array.isArray(node.transform?.rotation) && node.transform.rotation.length === 3
+            ? node.transform.rotation.map(radians => Math.round((radians * 180 / Math.PI) * 100) / 100)
+            : [0, 0, 0]),
+          set: (node, degrees) => ({
+            ...node,
+            transform: { ...(node.transform ?? {}), rotation: degrees.map(value => value * Math.PI / 180) },
+          }),
+        },
+        'shape', 'transform', 'line',
+      ),
+      whenProp(
+        {
+          ...vector('transformScale', 'Step scale', [1, 1, 1]),
+          get: node => {
+            const raw = node.transform?.scale;
+            if (Array.isArray(raw) && raw.length === 3) return raw;
+            if (typeof raw === 'number') return [raw, raw, raw];
+            return [1, 1, 1];
+          },
+          set: (node, value) => ({
+            ...node,
+            transform: { ...(node.transform ?? {}), scale: value.map(component => Math.max(0.01, component)) },
+          }),
+        },
+        'shape', 'transform', 'line',
+      ),
       number('merge', 'Merge distance', 0, MODIFIER_LIMITS.distance, 0.001, 0),
+      {
+        ...optionalSceneTarget('startCap', 'Start cap'),
+        visible: node => !((node.shape ?? 'line') === 'circle' && Math.abs(node.angle ?? 360) === 360),
+      },
+      {
+        ...optionalSceneTarget('endCap', 'End cap'),
+        visible: node => !((node.shape ?? 'line') === 'circle' && Math.abs(node.angle ?? 360) === 360),
+      },
     ],
   },
   bevel: {
@@ -250,10 +364,30 @@ const ENTRIES = {
     icon: 'node',
     group: 'generate',
     template: { op: 'solidify', thickness: 0.1 },
+    tidy: node => {
+      const mode = node.mode ?? 'simple';
+      if (mode === 'complex') {
+        const { evenThickness: unusedEven, clamp: unusedClamp, rimOnly: unusedRimOnly, ...rest } = node;
+        return { ...rest, mode: 'complex' };
+      }
+      const { thicknessMode: unusedThicknessMode, maxReach: unusedReach, ...rest } = node;
+      if (rest.mode === 'simple') delete rest.mode;
+      if (rest.rim === false) delete rest.rimOnly;
+      return rest;
+    },
     fields: [
+      choice('mode', 'Mode', SOLIDIFY_MODE_CHOICES, 'simple'),
       positive('thickness', 'Thickness', MODIFIER_LIMITS.distance, 0.01, 0.1),
       number('offset', 'Offset', -1, 1, 0.1, -1),
-      toggle('evenThickness', 'Even thickness', true),
+      whenProp(toggle('evenThickness', 'Even thickness', true), 'mode', 'simple', 'simple'),
+      whenProp(number('clamp', 'Thickness clamp', 0, 100, 0.05, 0), 'mode', 'simple', 'simple'),
+      whenProp(choice('thicknessMode', 'Boundary mode', SOLIDIFY_THICKNESS_MODE_CHOICES, 'constraints'), 'mode', 'complex', 'simple'),
+      whenProp(number('maxReach', 'Max reach', 1, 100, 0.5, 3), 'mode', 'complex', 'simple'),
+      toggle('rim', 'Fill rim', true),
+      {
+        ...toggle('rimOnly', 'Only rim', false),
+        visible: node => (node.mode ?? 'simple') === 'simple' && node.rim !== false,
+      },
     ],
   },
   screw: {
@@ -472,17 +606,68 @@ const ENTRIES = {
     },
     tidy: node => {
       if (node.mode === 'project') {
-        return { ...node, direction: node.direction ?? [0, -1, 0] };
+        const next = { ...node };
+        if (next.axis === undefined && next.direction === undefined) {
+          next.direction = [0, -1, 0];
+        }
+        if (next.positive === false && !next.negative) {
+          next.negative = true;
+        }
+        return next;
       }
-      const { direction: unusedDirection, ...rest } = node;
+      const {
+        direction: unusedDirection,
+        axis: unusedAxis,
+        positive: unusedPositive,
+        negative: unusedNegative,
+        cull: unusedCull,
+        ...rest
+      } = node;
       return rest;
     },
     fields: [
       sceneTarget('target', 'Target', { type: 'sphere', segments: 16, rings: 12 }),
       choice('mode', 'Wrap method', SHRINKWRAP_MODE_CHOICES, 'nearest'),
       choice('wrapMode', 'Snap mode', SHRINKWRAP_WRAP_CHOICES, 'on_surface'),
-      whenProp(vector('direction', 'Direction', [0, -1, 0]), 'mode', 'project'),
+      whenProp(
+        {
+          ...choice('projectAxis', 'Project axis', SHRINKWRAP_AXIS_CHOICES, 'custom'),
+          get: node => node.axis ?? 'custom',
+          set: (node, value) => {
+            const { axis: unusedAxis, direction: unusedDirection, ...rest } = node;
+            return value === 'custom' ? { ...rest, direction: node.direction ?? [0, -1, 0] } : { ...rest, axis: value };
+          },
+        },
+        'mode', 'project', 'nearest',
+      ),
+      {
+        ...vector('direction', 'Direction', [0, -1, 0]),
+        visible: node => node.mode === 'project' && node.axis === undefined,
+      },
+      whenProp(
+        {
+          ...toggle('positive', 'Project positive', true),
+          set: (node, value) => ({ ...node, positive: value, ...(!value && !node.negative ? { negative: true } : {}) }),
+        },
+        'mode', 'project', 'nearest',
+      ),
+      whenProp(
+        {
+          ...toggle('negative', 'Project negative', false),
+          set: (node, value) => ({ ...node, negative: value, ...(!value && node.positive === false ? { positive: true } : {}) }),
+        },
+        'mode', 'project', 'nearest',
+      ),
+      whenProp(choice('cull', 'Cull faces', SHRINKWRAP_CULL_CHOICES, 'none'), 'mode', 'project', 'nearest'),
       number('offset', 'Offset', 0, MODIFIER_LIMITS.distance, 0.01, 0),
+      {
+        ...number('maxDistance', 'Max distance', 0, MODIFIER_LIMITS.distance, 0.05, 0),
+        get: node => node.maxDistance ?? 0,
+        set: (node, value) => {
+          const { maxDistance: unusedMax, ...rest } = node;
+          return value > 0 ? { ...rest, maxDistance: value } : rest;
+        },
+      },
       choice('onMiss', 'On miss', SHRINKWRAP_MISS_CHOICES, 'error'),
       vector('translation', 'Target offset', [0, 0, 0]),
       vector('scale', 'Target scale', [1, 1, 1]),
@@ -826,6 +1011,14 @@ export function modifierFieldValue(node, field) {
 
 /** The node with one field changed, tidied so the combination stays one the recipe takes. */
 export function withModifierField(node, id, field, value) {
-  const changed = field.set ? field.set(node, value) : { ...node, [field.key]: value };
+  let changed;
+  if (field.set) {
+    changed = field.set(node, value);
+  } else if (value === undefined || value === null) {
+    const { [field.key]: unused, ...rest } = node;
+    changed = rest;
+  } else {
+    changed = { ...node, [field.key]: value };
+  }
   return MODIFIERS[id].tidy ? MODIFIERS[id].tidy(changed) : changed;
 }

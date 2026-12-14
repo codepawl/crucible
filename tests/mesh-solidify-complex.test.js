@@ -231,8 +231,12 @@ test('bad input is refused with a message that says what to pass', () => {
   assert.throws(() => solve(broken, {}), /finite positions/);
 });
 
-test('the recipe stays on simple solidify and the lazy loader reaches the complex one', async () => {
-  assert.throws(() => normalizeMeshEdits([{ op: 'solidify', thickness: 0.1, mode: 'complex' }]), /mode/);
+test('the recipe accepts complex solidify via the lazy hook and rejects unknown modes (#4167)', async () => {
+  assert.throws(() => normalizeMeshEdits([{ op: 'solidify', thickness: 0.1, mode: 'wide' }]), /mode/);
+  const normalized = normalizeMeshEdits([{ op: 'solidify', thickness: 0.1, mode: 'complex', thicknessMode: 'even', maxReach: 4 }]);
+  assert.equal(normalized[0].mode, 'complex');
+  assert.equal(normalized[0].thicknessMode, 'even');
+  assert.equal(normalized[0].maxReach, 4);
   const module = await loadSolidifyComplex();
   assert.equal(module.solidifyMeshComplex, solidifyMeshComplex);
 });

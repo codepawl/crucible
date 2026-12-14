@@ -3,6 +3,7 @@ import { MATERIAL_SLOT_ATTRIBUTE, MAX_MATERIAL_SLOTS } from './mesh-operations.j
 import { MeshBuilder } from './mesh-stack.js';
 import { edgeCornerTable, cornerFaces, UnionFind } from './mesh-topology.js';
 import { assertNoCoincidentFaces, measureShellOverlap, meshDiagonal } from './mesh-solidify-checks.js';
+import { registerSolidifyComplex } from './solidify-complex-hooks.js';
 
 // Solidify, complex mode: every face becomes a slab whose two sides are offset planes. Around an edge shared by any
 // number of faces the sides that face the same gap join into one shell vertex line, so the result is the boundary of
@@ -731,3 +732,5 @@ export function solidifyMeshComplex(mesh, options) {
   };
   return { mesh: result, report };
 }
+
+registerSolidifyComplex(solidifyMeshComplex);
