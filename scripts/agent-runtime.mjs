@@ -28,6 +28,10 @@ import { MESH_BLEND_CAPABILITIES } from '../src/mesh-blend.js';
 import { MATERIAL_SNIPPET_CAPABILITIES } from '../src/material-snippet.js';
 import { AGENT_SCENE_CAPABILITIES, AGENT_SCENE_DEFAULT_LIMITS, RENDER_PASS_NAMES, RENDER_PASS_DEPTH_RANGE, VIDEO_ENCODERS, MAXIMUM_VIDEO_SECONDS, MAXIMUM_JOB_FPS, MAXIMUM_JOB_FRAMES, MAXIMUM_JOB_SIDE, MAXIMUM_JOB_PIXELS, MAXIMUM_SEQUENCE_JOB_SIDE, MAXIMUM_SEQUENCE_JOB_PIXELS, maximumMemoryMiB, memoryRangeError, agentMemoryBudgetMessage, BAKE_WORKER_MAXIMUM_SECONDS, MAXIMUM_SQUARE_JOB_SIDE, MAXIMUM_SQUARE_SEQUENCE_JOB_SIDE, MAXIMUM_STILLS_FRAMES } from '../src/agent-scene-capabilities.js';
 import { SCENE_V2_CAPABILITIES, CONSTRAINTS_V2_CAPABILITIES } from '../packages/scene-v2/index.mjs';
+import { NBV_CAPABILITIES } from '../src/agent-nbv-notes.js';
+import { OVERLAYS_CAPABILITIES } from '../src/agent-overlays-notes.js';
+import { normalizeOverlays } from '../src/agent-overlays.js';
+import { invalidField } from '../src/field-error.js';
 import { PATH_TRACER_CAPABILITIES } from '../src/path-tracer-capabilities.js';
 import { chooseDenoiser, finishWithOidn } from './agent-path-trace-denoise.mjs';
 import { createNativeSequence } from './agent-native-sequence.mjs';
@@ -188,11 +192,16 @@ export function validateLaunchPaths({ browser, assets, packs, ffmpeg = 'ffmpeg',
 
 export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', browser: browserPath, memory = 192, assets: assetRoot, packs: packsRoot,
   jobs: jobRoot, ffmpeg = 'ffmpeg', audio: audioRoot, gpuQueue, openPage = openInDefaultBrowser, addons: addonSet = { addons: [], skipped: [] },
-  previewUrl = new URL(/* @vite-ignore */ '../build/mcp/preview.js', import.meta.url), totalMemoryBytes = totalmem(), askUserFixture, maxAssetBytes } = {}) {
+  previewUrl = new URL(/* @vite-ignore */ '../build/mcp/preview.js', import.meta.url), totalMemoryBytes = totalmem(), askUserFixture, maxAssetBytes,
+  nbv: nbvOption = 'on', nbvEnabled: nbvEnabledOption } = {}) {
   if (maxAssetBytes !== undefined) configureAssetByteLimit(maxAssetBytes);
   if (!['gpu', 'cpu'].includes(backend)) {
     throw new RangeError('backend must be gpu or cpu.');
   }
+  if (nbvOption !== 'on' && nbvOption !== 'off' && typeof nbvOption !== 'boolean') {
+    throw new RangeError(`--nbv must be on or off, got "${nbvOption}".`);
+  }
+  const nbvEnabled = nbvEnabledOption !== undefined ? Boolean(nbvEnabledOption) : nbvOption !== 'off' && nbvOption !== false;
   let nativeTracerLocator;
   // Raised by the first native frame and kept for the life of the process: the in-process OIDN device stays loaded.
   const nativeMemoryAllowance = createNativeMemoryAllowance();
@@ -1586,7 +1595,7 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
         return tierReport({ backend, nativeTracer: Boolean((await nativeTracerLocator.find()).tracer) });
       };
       return {
-        scene: { ...AGENT_SCENE_CAPABILITIES, sceneV2: SCENE_V2_CAPABILITIES, constraints: CONSTRAINTS_V2_CAPABILITIES, askUser: ASK_USER_CAPABILITY_NOTE, game: GAME_CAPABILITIES, postPasses: USER_PASS_CAPABILITIES, meshBlend: MESH_BLEND_CAPABILITIES, materialSnippet: MATERIAL_SNIPPET_CAPABILITIES, vegetation: VEGETATION_CAPABILITY_NOTE, treeGrowth: TREE_GROWTH_CAPABILITIES, clutter: CLUTTER_CAPABILITY_NOTE, grass: GRASS_CAPABILITY_NOTE, fitLook: FIT_LOOK_CAPABILITY_NOTE, collections: COLLECTIONS_CAPABILITY_NOTE, crowd: CROWD_CAPABILITY_NOTE, settle: SETTLE_CAPABILITY_NOTE, applyOperations: FOLDED_APPLY_OPERATION_NOTES, operators: OPERATOR_CAPABILITIES, textureSequence: TEXTURE_SEQUENCE_CAPABILITIES, faceImages: FACE_IMAGE_CAPABILITIES, textureSet: TEXTURE_SET_CAPABILITIES },
+        scene: { ...AGENT_SCENE_CAPABILITIES, sceneV2: SCENE_V2_CAPABILITIES, constraints: CONSTRAINTS_V2_CAPABILITIES, ...(nbvEnabled ? { nbv: NBV_CAPABILITIES } : {}), overlays: OVERLAYS_CAPABILITIES, askUser: ASK_USER_CAPABILITY_NOTE, game: GAME_CAPABILITIES, postPasses: USER_PASS_CAPABILITIES, meshBlend: MESH_BLEND_CAPABILITIES, materialSnippet: MATERIAL_SNIPPET_CAPABILITIES, vegetation: VEGETATION_CAPABILITY_NOTE, treeGrowth: TREE_GROWTH_CAPABILITIES, clutter: CLUTTER_CAPABILITY_NOTE, grass: GRASS_CAPABILITY_NOTE, fitLook: FIT_LOOK_CAPABILITY_NOTE, collections: COLLECTIONS_CAPABILITY_NOTE, crowd: CROWD_CAPABILITY_NOTE, settle: SETTLE_CAPABILITY_NOTE, applyOperations: FOLDED_APPLY_OPERATION_NOTES, operators: OPERATOR_CAPABILITIES, textureSequence: TEXTURE_SEQUENCE_CAPABILITIES, faceImages: FACE_IMAGE_CAPABILITIES, textureSet: TEXTURE_SET_CAPABILITIES },
         sceneLimits: SCENE_LIMITS,
         preview: { backend, memoryBudgetMiB: memory, maximumWidth: 1024, maximumHeight: 1024, maximumImageBytes: MAXIMUM_IMAGE_BYTES, maximumActiveScenes: SCENE_STORE_LIMITS.maxOpenScenes, maximumOpenSceneBytes: SCENE_STORE_LIMITS.maxOpenSceneBytes, maximumQueuedCalls: MAXIMUM_QUEUED_CALLS, evaluationTimeoutMs: EVALUATION_TIMEOUT_MS },
         review: { ...REVIEW_LIMITS, backend, memoryBudgetMiB: memory, evaluationTimeoutMs: EVALUATION_TIMEOUT_MS,
@@ -1735,6 +1744,15 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
       return rebakesLight ? gpuUnit('heavy', applyOperations) : applyOperations();
     },
     look(input) {
+      let overlays;
+      try {
+        overlays = normalizeOverlays(input.overlays);
+      } catch (error) {
+        return Promise.reject(error);
+      }
+      if (!nbvEnabled && (input.camera === 'auto' || (input.camera && typeof input.camera === 'object' && input.camera.mode === 'nbv'))) {
+        return Promise.reject(invalidField('camera', input.camera, 'omitted (NBV is disabled via --nbv off)'));
+      }
       return gpuUnit('light', () => enqueue(async () => {
         await requirePreviewRenderer();
         requireSession(input.sessionId);
@@ -1746,7 +1764,10 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
         const lookRequest = { sessionId: input.sessionId,
           ...(input.motionTime !== undefined ? { motionTime: input.motionTime } : {}),
           ...(input.labels ? { labels: true } : {}),
-          ...(input.view !== undefined ? { view: resolveLookView(input.view) } : {}) };
+          ...(input.view !== undefined ? { view: resolveLookView(input.view) } : {}),
+          ...(input.camera !== undefined ? { camera: input.camera } : {}),
+          ...(overlays.length > 0 ? { overlays } : {}),
+          ...(nbvEnabled ? {} : { nbvEnabled: false }) };
         // A busy picture can encode past the response budget. Render again a step smaller (same aspect, PNG kept) until it fits.
         let result;
         let stepWidth = width;
@@ -1876,6 +1897,12 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
       let settings;
       try { settings = wedgeRun ? wedgeRun.settings : normalizeReview(input); }
       catch (error) { return Promise.reject(error); }
+      if (!nbvEnabled) {
+        const nbvShot = settings.shots.find(shot => shot.nbv);
+        if (nbvShot) {
+          return Promise.reject(invalidField('nbv', nbvShot.nbv, 'omitted (NBV is disabled via --nbv off)'));
+        }
+      }
       return gpuUnit('light', () => enqueue(async () => {
         await requirePreviewRenderer();
         requireSession(settings.sessionId);
@@ -1951,12 +1978,15 @@ export function createAgentRuntime({ kernelWorkers = true, backend = 'gpu', brow
             privateSessionId = randomUUID();
             await reviewEvaluate(branchRecipe || !assetBytes ? 'create' : 'createAsset', { sessionId: privateSessionId,
               recipe: targetRecipe, memoryBudgetMiB: memory, backend,
+              ...(snapshot.lastApplyDiff ? { lastApplyDiff: snapshot.lastApplyDiff } : {}),
               ...(!branchRecipe && assetBytes ? { data: assetBytes.toString('base64'), ...(await motionSources([snapshot.recipe.motion])) } : {}),
               ...(!assetBytes ? await placedAssetData(targetRecipe, { transcodeKtx2: Boolean(targetRecipe?.bake) }) : {}) });
             privateCreated = true;
             for (const index of group.shotIndexes) {
               const rendered = await reviewEvaluate('reviewShot', { sessionId: privateSessionId, shot: settings.shots[index], index,
-                width: settings.width, height: settings.height, columns: settings.columns, labels: settings.labels });
+                width: settings.width, height: settings.height, columns: settings.columns, labels: settings.labels,
+                ...(settings.overlays?.length ? { overlays: settings.overlays } : {}),
+                ...(nbvEnabled ? {} : { nbvEnabled: false }) });
               if (backend === 'cpu' && !/swiftshader/i.test(rendered.graphics)) throw new Error('CPU review did not select SwiftShader.');
               recordRendererGraphics(rendered.graphics);
               peakNodeBytes = Math.max(peakNodeBytes, process.memoryUsage().rss);

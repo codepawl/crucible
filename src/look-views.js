@@ -10,6 +10,9 @@ export const LOOK_VIEW_PASSES = Object.freeze({
   metallic: 'metallic',
   ao: 'ao',
   lighting: 'lighting',
+  wireframe: 'wireframe',
+  depth: 'depth',
+  objectId: 'objectId',
 });
 
 export const LOOK_VIEW_NAMES = Object.freeze(Object.keys(LOOK_VIEW_PASSES));

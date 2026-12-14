@@ -12,7 +12,7 @@ import { LOOK_VIEW_NAMES, LOOK_VIEW_PASSES, resolveLookView } from '../src/look-
 import { RENDER_PASS_MODES } from '../src/render-passes.js';
 import { RENDER_PASS_NAMES, AGENT_SCENE_CAPABILITIES } from '../src/agent-scene-capabilities.js';
 
-const EXPECTED_VIEWS = ['beauty', 'albedo', 'normal', 'roughness', 'metallic', 'ao', 'lighting'];
+const EXPECTED_VIEWS = ['beauty', 'albedo', 'normal', 'roughness', 'metallic', 'ao', 'lighting', 'wireframe', 'depth', 'objectId'];
 
 function recipe() {
   return { format: 'crucible.scene', schemaVersion: 1,
@@ -27,12 +27,15 @@ function previewWithScene(sessionId) {
   return harness;
 }
 
-test('the view names are the seven channels, and each one maps to a render pass the renderer draws', () => {
+test('the view names are the ten channels, and each one maps to a render pass the renderer draws', () => {
   assert.deepEqual([...LOOK_VIEW_NAMES], EXPECTED_VIEWS);
   assert.equal(LOOK_VIEW_PASSES.beauty, null);
+  assert.equal(LOOK_VIEW_PASSES.wireframe, 'wireframe');
   for (const view of EXPECTED_VIEWS.filter(name => name !== 'beauty')) {
     assert.ok(RENDER_PASS_NAMES.includes(LOOK_VIEW_PASSES[view]), `${view} draws a pass render jobs list`);
-    assert.ok(RENDER_PASS_MODES[LOOK_VIEW_PASSES[view]] > 0, `${view} has a shader mode`);
+    if (view !== 'wireframe') {
+      assert.ok(RENDER_PASS_MODES[LOOK_VIEW_PASSES[view]] > 0, `${view} has a shader mode`);
+    }
   }
   assert.deepEqual([...AGENT_SCENE_CAPABILITIES.lookViews.names], EXPECTED_VIEWS);
 });
@@ -49,10 +52,10 @@ test('a bad view name lists the valid views', () => {
   assert.equal(resolveLookView(null), 'beauty');
 });
 
-test('scene_look draws each view as an image through its pass and says which view it drew', () => {
+test('scene_look draws each view as an image through its pass and says which view it drew', async () => {
   const { preview, renders } = previewWithScene('views');
   for (const view of EXPECTED_VIEWS.filter(name => name !== 'beauty')) {
-    const { data, mimeType, metadata } = preview.look({ sessionId: 'views', view });
+    const { data, mimeType, metadata } = await preview.look({ sessionId: 'views', view });
     assert.equal(mimeType, 'image/png');
     assert.ok(data.length > 0);
     assert.equal(metadata.view, view);
