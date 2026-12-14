@@ -20,7 +20,10 @@ import { MOTION_NOT_SET_HINT, recipeMoves } from '../../src/motion-hint.js';
 import { isLiveGeometry, isReindexedGeometry } from '../../src/live-geometry.js';
 import { sampleMotionAtZeroForGround } from '../../scripts/motion-ground-sample.js';
 import { TEXTURE_SEQUENCE_LIMITS } from '../../src/texture-sequence-limits.js';
-import { AGENT_SCENE_DEFAULT_LIMITS, MEMORY_CEILING_MIB } from '../../src/agent-scene-capabilities.js';
+import { AGENT_SCENE_DEFAULT_LIMITS, MEMORY_CEILING_MIB, RENDER_PASS_DEPTH_RANGE } from '../../src/agent-scene-capabilities.js';
+import { solveNextBestView } from '../../src/agent-nbv.js';
+import { buildObjectIdLookup, collectVisibleLabels, normalizeOverlays, paintLabels, paintOverlays } from '../../src/agent-overlays.js';
+import { invalidField } from '../../src/field-error.js';
 import { describeApplication } from '../../src/agent-apply-report.js';
 import { framingProblems, placementProblems, textureProblems, exposureProblems, lumaShares, lowSunShadowCascadeWarning } from '../../src/frame-checks.js';
 import { agentAssetDecodeOptions, withCatalogLimitAdvice } from '../../src/agent-asset-limits.js';
@@ -33,7 +36,8 @@ import { createSceneBvhCache, runSceneGate } from '../../packages/linter/index.m
 // Runs the preview page's adapter code in a VM with a fault-injected renderer, the way the MCP preview runs it in a browser.
 // decodeCatalogImage is a src module the page bundles; it runs here in the VM too, so it sees the stubbed createImageBitmap.
 const decodeSource = (await readFile(new URL('../../src/decode-catalog-image.js', import.meta.url), 'utf8')).replace(/^import .+;\r?$/gm, '').replace(/^export /gm, '');
-const source = decodeSource + (await readFile(new URL('../../scripts/agent-preview-browser.js', import.meta.url), 'utf8')).replace(/^import .+;\r?$/gm, '');
+const source = (decodeSource + (await readFile(new URL('../../scripts/agent-preview-browser.js', import.meta.url), 'utf8')).replace(/^import .+;\r?$/gm, ''))
+  .replaceAll("import('../src/wireframe-pass.js')", 'Promise.resolve(wireframeModuleStub)');
 
 export function previewHarness({ createImageBitmap = async () => { throw new Error('createImageBitmap is not stubbed'); } } = {}) {
   let renderError = 0;
@@ -48,7 +52,7 @@ export function previewHarness({ createImageBitmap = async () => { throw new Err
   const tiles = [];
   const makeCanvas = () => ({ width: 768, height: 512,
     replaceWith() {}, toDataURL: () => 'data:image/png;base64,cG5n',
-    getContext(kind) { const target = this; return kind === '2d' ? { fillRect() {}, fillText() {}, strokeText() {},
+    getContext(kind) { const target = this; return kind === '2d' ? { save() {}, restore() {}, beginPath() {}, closePath() {}, rect() {}, clip() {}, moveTo() {}, lineTo() {}, stroke() {}, fill() {}, fillRect() {}, strokeRect() {}, fillText() {}, strokeText() {}, setLineDash() {}, measureText: text => ({ width: text.length * 6 }),
       drawImage: () => { if (target.width !== 64) tiles.push(renders.at(-1)); },
       getImageData: (x, y, width, height) => ({ data: new Uint8ClampedArray(width * height * 4).fill(128) }) } : { getExtension: () => null }; } });
   const canvas = makeCanvas();
@@ -107,7 +111,7 @@ export function previewHarness({ createImageBitmap = async () => { throw new Err
     // The harness loads Manifold from node_modules directly, so the preview's served-file loader is ignored.
     setManifoldModuleLoader: () => {},
     needsPhysics, loadPhysicsEngine, physicsEngineLoaded, setPhysicsModuleLoader: () => {},
-    describeMarks, validateMarks, profileFrameCount, profileFrames, heaviestNodes, createSceneBvhCache, runSceneGate, sceneQueryFor, partMaterialsFor, summarizeWalkMap, walkOptionsFor, createQueryOnlyCache, parseGltf, createPreviewKtx2Decoder, hasPatternTextures, rasterOptionsFor, Uint8Array, atob, sessionProblem, planSceneEviction, SCENE_STORE_LIMITS, AGENT_SCENE_DEFAULT_LIMITS, MEMORY_CEILING_MIB, imageLimitProblem, MOTION_NOT_SET_HINT, recipeMoves, sampleMotionAtZeroForGround, TEXTURE_SEQUENCE_LIMITS, Blob, createImageBitmap, describeApplication, framingProblems, placementProblems, textureProblems, exposureProblems, lumaShares, lowSunShadowCascadeWarning, assetCopyKey, recipeAssetNeeds, agentAssetDecodeOptions, withCatalogLimitAdvice,
+    describeMarks, validateMarks, profileFrameCount, profileFrames, heaviestNodes, createSceneBvhCache, runSceneGate, sceneQueryFor, partMaterialsFor, summarizeWalkMap, walkOptionsFor, createQueryOnlyCache, parseGltf, createPreviewKtx2Decoder, hasPatternTextures, rasterOptionsFor, Uint8Array, atob, sessionProblem, planSceneEviction, SCENE_STORE_LIMITS, AGENT_SCENE_DEFAULT_LIMITS, MEMORY_CEILING_MIB, RENDER_PASS_DEPTH_RANGE, solveNextBestView, buildObjectIdLookup, collectVisibleLabels, normalizeOverlays, paintLabels, paintOverlays, invalidField, imageLimitProblem, MOTION_NOT_SET_HINT, recipeMoves, sampleMotionAtZeroForGround, TEXTURE_SEQUENCE_LIMITS, Blob, createImageBitmap, describeApplication, framingProblems, placementProblems, textureProblems, exposureProblems, lumaShares, lowSunShadowCascadeWarning, assetCopyKey, recipeAssetNeeds, agentAssetDecodeOptions, withCatalogLimitAdvice,
     applyProjection, applyCameraFields, mat4, fitAgentShadow, resolveAgentShadow, agentEnvironmentMap, BRANCH_LIMITS,
     // Line art needs a real renderer with render passes, so the fault-injected one gets a no-op install.
     agentSceneModule: name => (name === 'lineArt' ? { installLineArt: renderer => renderer } : name === 'userPass' ? { ...agentSceneModule(name), installUserPasses: renderer => renderer } : agentSceneModule(name)), agentSceneModuleLoaded, createBranchStore, printableLabel,
@@ -121,6 +125,12 @@ export function previewHarness({ createImageBitmap = async () => { throw new Err
     // The optional addons only plug stages into a real renderer; the fault-injected one needs none.
     installCameraEffects: renderer => renderer, effectsWithFStop, installRenderPasses: renderer => renderer, installCoplanarDiagnostics: renderer => renderer,
     installMeshBlend: renderer => Object.assign(renderer, { meshBlend: { radii: new Map() } }), normalizeBlend,
+    wireframeModuleStub: {
+      withWireframe: (_renderer, renderFrame) => {
+        renderFrame();
+        return { edges: { regular: 0, boundary: 0, nonManifold: 0, flipped: 0, degenerate: 0 }, faultyParts: [], faultyPartsOmitted: 0, partsOmitted: 0, partsSkipped: 0, truncated: false };
+      },
+    },
   });
   // Evaluate only trusted repository adapter code; inject the driver boundary for failure cases.
   new Script(source).runInContext(context);

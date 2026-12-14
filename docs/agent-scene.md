@@ -645,6 +645,70 @@ Passthrough v1 types (`lathe`, `extrude`, `tube`, `curve`, `sdf`, `text`, `terra
   - `offset` / `rotate`: `{ kind: "offset", by, space?, anchor? }` (`"world"`, `"local"`, `"anchor"`) and `{ kind: "rotate", by, space? }` (`"local"`, `"world"`, degrees) — applied after equality placement and before `keep_inside` / `clear_of`.
 - **Diagnostics**: `node.lint_ignore` accepts a rule code or array of `{ code, peer? }` rules. Invalid refs, dependency loops, conflicting axis claims and bad parameters report `UNKNOWN_REF`, `CYCLIC_CONSTRAINT`, `CONFLICTING_CONSTRAINTS` and `INVALID_PARAM`.
 
+## Visual prompting, Next-Best-View and look views
+
+`scene_look` can frame recent edits or spatial defects on its own, hide occluded badges behind foreground parts, paint calibrated spatial overlays onto the PNG, and switch to geometry or ID diagnostic passes without changing `scene.camera` or `scene.revision`.
+
+### Next-Best-View framing
+
+Pass `camera: "auto"` or `camera: { "mode": "nbv", "focus": ["nodeA", "nodeB"] }` to `scene_look` to move the preview camera to an unobstructed viewpoint around the active edit or defect while leaving the authored scene camera untouched.
+
+```json
+{
+  "sessionId": "<scene UUID>",
+  "camera": { "mode": "nbv", "focus": ["prop", "sconce"] },
+  "labels": true,
+  "overlays": true
+}
+```
+
+- **Focus order**: explicit `focus` node IDs (up to 16, validated against the scene) take priority. When omitted, the solver combines nodes added or changed by the last `scene_apply`, `mesh_edit` or `mesh_stack` (`lastApplyDiff`, cleared on `scene_restore` or branch switch) with nodes named in current linter findings (`PENETRATION`, `FLOATING`, `UNSTABLE_COM`, `CONFLICTING_CONSTRAINTS`). If neither is present, it falls back to all visible scene mesh nodes while excluding `'Automatic floor'` and oversized floor planes when subject meshes exist.
+- **Room clamping and scoring**: the solver tests 24 deterministic viewpoints (8 azimuths across 3 elevations), clamps eye distance inside enclosing room shells (`floorPlan` or closed walls with a 0.25 m margin), and keeps the eye at least 0.12 m clear of solid geometry in local mesh space. Candidates are scored on unoccluded focus coverage (0.45), orthogonality to `PENETRATION` or `FLOATING` axes (0.30) so gaps stay broadside, and framing/horizon balance (0.25). If every candidate is blocked, it falls back cleanly to the scene camera with `reason: "fallback-no-valid-candidate"`.
+- **Metadata and capabilities**: `scene_look` returns `nbv` (`camera`, `focusIds`, `axisVectors`, `candidatesEvaluated`, `validCandidates`, `score`, `reason`). Call `scene_capabilities` with `topic: "nbv"` for the live summary.
+
+### Occlusion-tested labels and overlays
+
+Passing `labels: true` draws part badges only on visible pixels of each part, and passing `overlays: true` (or a subset array) paints spatial guides onto the returned PNG without touching the WebGL canvas.
+
+- **Occlusion-tested `labels`**: the preview reads back the `objectId` buffer (excluding `'Automatic floor'` and mapping imported asset parts back to `mesh-*` IDs) before drawing the main pass. Visible nodes place their badge at their visible pixel centroid or nearest visible pixel (`visible: true`, `visiblePixels`). Nodes completely hidden behind foreground parts are left off the PNG and report `visible: false`, `offscreen: false`, and `occluded_by` (up to 4 foreground node IDs sorted by covering pixels) in the JSON `labels` list. Offscreen nodes report `visible: false`, `offscreen: true`, and `occluded_by: []`.
+- **Toggleable `overlays`**: accepts `true` (all four) or an array of `["grid", "axes", "penetration", "floating"]`:
+  - `grid`: calibrated meter grid on the floor plane (1 m major and 0.5 m minor lines up to 16 m half-span, adaptive larger steps beyond) with border meter labels.
+  - `axes`: 1 m RGB orientation triad (`+X`, `+Y`, `+Z`) at world `[0, 0, 0]`, or inset in the corner when the origin is off-screen.
+  - `penetration`: dashed magenta overlap box, translucent pixel mask over overlapping `objectId` pixels, and `PENETRATION <depth>m (<node_id> / <peer_node_id>)` label for each `PENETRATION` finding.
+  - `floating`: dashed amber vertical drop-line from the floating part's bottom center to its support height with a `<gap>m gap` pill for each `FLOATING` finding.
+- **Metadata and capabilities**: `scene_capabilities` topic `overlays` lists the valid overlay names and label behavior. [Visual review](agent-review.md) supports the same `overlays` option and per-shot `shots[].nbv`.
+
+### Extended `view` options
+
+`scene_look` accepts `view` to inspect surface channels or geometry passes on the current frame (`beauty` is the default lit image).
+
+| `view` | What it draws and reports |
+| --- | --- |
+| `beauty` | Default lit frame with reference images and exposure diagnostics |
+| `albedo`, `normal`, `roughness`, `metallic`, `ao`, `lighting` | Individual material and lighting channels |
+| `wireframe` | Polygon edges drawn lazily via the wireframe pass, returning `wireframe` edge and part counts |
+| `depth` | Camera-distance depth pass with adaptive `depthRangeMetres` scaled to the scene world bounds |
+| `objectId` | Flat 24-bit per-part ID colors, returning `objectNodes` (excluding `'Automatic floor'`) |
+
+Non-beauty views skip `referenceImages` and omit exposure findings.
+
+### MCP ablation flags and multi-provider benchmark
+
+`crucible-mcp` exposes `--v2 on|off` and `--nbv on|off` (both `on` by default) alongside `--linter on|off` so controlled ablations can turn off individual features at startup (see [the MCP guide](mcp.md#launch-options)):
+
+- `--v2 off`: restricts `scene_create` and `scene_apply` to `schemaVersion: 1`, rejects v2-only geometry types, inline `node.geo`, `place`, `anchors`, and `lint_ignore`, and removes `sceneV2` and `constraints` from `scene_capabilities`.
+- `--nbv off`: disables Next-Best-View solving in `scene_look` (`camera: "auto"` or `{ mode: "nbv" }`) and `scene_review` (`shots[].nbv`), and removes `nbv` from `scene_capabilities`.
+
+To measure model accuracy, physical plausibility, topology health, repair curves, and token cost across providers and ablations, run `bench/agent-modeling/provider-runner.mjs`:
+
+```sh
+node bench/agent-modeling/provider-runner.mjs --provider anthropic --linter on --v2 on --nbv on --suite v2 --runs 1
+```
+
+- **Providers and offline mocks**: `--provider` supports `anthropic`, `openai`, `gemini`, `openrouter`, `crucible`, and `mock` (with `--model <id>` and `--offline-mock <path>` for deterministic tool-loop tests with zero live API calls).
+- **Suites and ablations**: `--suite v1|v2|all` selects the 33 v1 tasks, the v2 spatial tasks in `bench/agent-modeling/v2-tasks.mjs`, or both (`--tasks <csv>` filters by ID). `--linter`, `--v2`, and `--nbv` forward matching flags to `crucible-mcp`, and `bench/agent-modeling/run.mjs` and `bench/agent-modeling/bench.mjs` also accept `--v2 on|off` and `--nbv on|off`.
+- **Scoring**: each attempt exports its final recipe and records task pass ratio, linter counts (`PENETRATION`, `FLOATING`, `UNSTABLE_COM`, compiler errors), mesh topology health, `fixRounds`, `nbvCalls`, `overlayCalls`, `viewPassesUsed`, `v2ConstraintCalls`, token usage, and wall time. Pass `--dry-run` to inspect resolved routes and MCP flags without running tasks.
+
 ## Transactions and ownership
 
 `apply(operations, { expectedRevision })` requires the current revision and returns the new revision.

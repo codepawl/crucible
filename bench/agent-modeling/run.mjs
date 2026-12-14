@@ -28,6 +28,7 @@ import { spawn } from 'node:child_process';
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { createRunGuard } from './run-guard.mjs';
 import { claudeArguments, writeSkillPromptFile } from './claude-arguments.mjs';
@@ -46,43 +47,78 @@ const MCP_SERVER_NAME = 'crucible';
 const EXPORT_TOOL = `mcp__${MCP_SERVER_NAME}__scene_export_recipe`;
 const BUILT_IN_TOOLS = ['Bash', 'PowerShell', 'Read', 'Edit', 'Write', 'Glob', 'Grep', 'WebFetch', 'WebSearch', 'Agent', 'Task', 'NotebookEdit'];
 
-const { values: options } = parseArgs({
-  options: {
-    claude: { type: 'string', default: process.env.CLAUDE_EXECUTABLE ?? 'claude' },
-    model: { type: 'string', default: 'sonnet' },
-    tasks: { type: 'string' },
-    runs: { type: 'string', default: '1' },
-    budget: { type: 'string', default: '3' },
-    timeout: { type: 'string', default: '1200' },
-    label: { type: 'string', default: 'run' },
-    skill: { type: 'boolean', default: false },
-    'skill-mode': { type: 'string' },
-    branches: { type: 'string', default: 'on' },
-    relations: { type: 'string', default: 'on' },
-    findings: { type: 'string', default: 'on' },
-    linter: { type: 'string', default: 'on' },
-    resume: { type: 'string' },
-    'run-name': { type: 'string' },
-    backend: { type: 'string', default: 'gpu' },
-    'prompt-note': { type: 'string' },
-    'mcp-tools': { type: 'string' },
-    'system-prompt-file': { type: 'string' },
-  },
-});
+/** Parse and validate CLI flags for `bench/agent-modeling/run.mjs`. */
+export function parseRunArguments(argumentList = process.argv.slice(2)) {
+  const { values: options } = parseArgs({
+    args: argumentList,
+    options: {
+      claude: { type: 'string', default: process.env.CLAUDE_EXECUTABLE ?? 'claude' },
+      model: { type: 'string', default: 'sonnet' },
+      tasks: { type: 'string' },
+      runs: { type: 'string', default: '1' },
+      budget: { type: 'string', default: '3' },
+      timeout: { type: 'string', default: '1200' },
+      label: { type: 'string', default: 'run' },
+      skill: { type: 'boolean', default: false },
+      'skill-mode': { type: 'string' },
+      branches: { type: 'string', default: 'on' },
+      relations: { type: 'string', default: 'on' },
+      findings: { type: 'string', default: 'on' },
+      linter: { type: 'string', default: 'on' },
+      v2: { type: 'string', default: 'on' },
+      nbv: { type: 'string', default: 'on' },
+      resume: { type: 'string' },
+      'run-name': { type: 'string' },
+      backend: { type: 'string', default: 'gpu' },
+      'prompt-note': { type: 'string' },
+      'mcp-tools': { type: 'string' },
+      'system-prompt-file': { type: 'string' },
+    },
+  });
+  if (!['on', 'off'].includes(options.branches)) throw new RangeError('--branches must be on or off');
+  if (!['on', 'off'].includes(options.relations)) throw new RangeError('--relations must be on or off');
+  if (!['on', 'off'].includes(options.findings)) throw new RangeError('--findings must be on or off');
+  if (!['on', 'off'].includes(options.linter)) throw new RangeError('--linter must be on or off');
+  if (!['on', 'off'].includes(options.v2)) throw new RangeError('--v2 must be on or off');
+  if (!['on', 'off'].includes(options.nbv)) throw new RangeError('--nbv must be on or off');
+  const attempts = Number(options.runs);
+  if (!Number.isInteger(attempts) || attempts < 1) throw new RangeError('--runs must be a whole number from 1');
+  const skillMode = resolveSkillMode({ skillMode: options['skill-mode'], skill: options.skill });
+  const promptNote = resolvePromptNote(options['prompt-note']);
+  return { options, attempts, skillMode, promptNote };
+}
 
-const skillMode = resolveSkillMode({ skillMode: options['skill-mode'], skill: options.skill });
-const promptNote = resolvePromptNote(options['prompt-note']);
-const runName = options.resume ?? options['run-name'] ?? `${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}-${options.model}-${options.label}`;
-const rawDirectory = join(repository, 'artifacts', 'agent-modeling', runName);
-const resultsDirectory = join(repository, 'bench', 'agent-modeling', 'results');
-
-function mcpConfig(assetDirectory, task) {
+/** Build the stdio MCP configuration passed to `claude --mcp-config`. */
+export function buildRunMcpConfig(options, assetDirectory, task) {
   const environment = askUserEnvironment(task);
   return { mcpServers: { [MCP_SERVER_NAME]: {
     command: process.execPath,
     ...(environment ? { env: environment } : {}),
-    args: [join(repository, 'scripts', 'mcp-server.mjs'), '--backend', options.backend, '--memory', '192', '--branches', options.branches, '--relations', options.relations, '--findings', options.findings, '--linter', options.linter, ...(assetDirectory ? ['--assets', assetDirectory] : []), ...(options['mcp-tools'] ? ['--tools', options['mcp-tools']] : [])],
+    args: [
+      join(repository, 'scripts', 'mcp-server.mjs'),
+      '--backend', options.backend,
+      '--memory', '192',
+      '--branches', options.branches,
+      '--relations', options.relations,
+      '--findings', options.findings,
+      '--linter', options.linter,
+      '--v2', options.v2,
+      '--nbv', options.nbv,
+      ...(assetDirectory ? ['--assets', assetDirectory] : []),
+      ...(options['mcp-tools'] ? ['--tools', options['mcp-tools']] : []),
+    ],
   } } };
+}
+
+let options;
+let skillMode;
+let promptNote;
+let runName;
+let rawDirectory;
+const resultsDirectory = join(repository, 'bench', 'agent-modeling', 'results');
+
+function mcpConfig(assetDirectory, task) {
+  return buildRunMcpConfig(options, assetDirectory, task);
 }
 
 function runClaude(prompt, workingDirectory, configPath, skillPromptPath) {
@@ -244,56 +280,65 @@ async function runTaskWithInfraRetry(task, attempt) {
   return { ...second, retriedAfter: first.zeroCalls.cause };
 }
 
-if (!['on', 'off'].includes(options.branches)) throw new RangeError('--branches must be on or off');
-if (!['on', 'off'].includes(options.relations)) throw new RangeError('--relations must be on or off');
-if (!['on', 'off'].includes(options.findings)) throw new RangeError('--findings must be on or off');
-if (!['on', 'off'].includes(options.linter)) throw new RangeError('--linter must be on or off');
-const tasks = options.tasks ? options.tasks.split(',').map(taskById) : TASKS;
-await mkdir(rawDirectory, { recursive: true });
-await mkdir(resultsDirectory, { recursive: true });
-const summaryPath = join(resultsDirectory, `${runName}.json`);
-const records = options.resume ? JSON.parse(await readFile(summaryPath, 'utf8')).records : [];
-const attempts = Number(options.runs);
-if (!Number.isInteger(attempts) || attempts < 1) throw new RangeError('--runs must be a whole number from 1');
-// Records from before --runs existed have no attempt number: they are the first attempt.
-const recordedAttempts = new Set(records.map(record => `${record.task}#${record.attempt ?? 1}`));
+async function main() {
+  const parsed = parseRunArguments(process.argv.slice(2));
+  options = parsed.options;
+  skillMode = parsed.skillMode;
+  promptNote = parsed.promptNote;
+  const attempts = parsed.attempts;
+  runName = options.resume ?? options['run-name'] ?? `${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}-${options.model}-${options.label}`;
+  rawDirectory = join(repository, 'artifacts', 'agent-modeling', runName);
+  const tasks = options.tasks ? options.tasks.split(',').map(taskById) : TASKS;
+  await mkdir(rawDirectory, { recursive: true });
+  await mkdir(resultsDirectory, { recursive: true });
+  const summaryPath = join(resultsDirectory, `${runName}.json`);
+  const records = options.resume ? JSON.parse(await readFile(summaryPath, 'utf8')).records : [];
+  // Records from before --runs existed have no attempt number: they are the first attempt.
+  const recordedAttempts = new Set(records.map(record => `${record.task}#${record.attempt ?? 1}`));
 
-function summarize() {
-  return {
-    run: runName,
-    model: records.find(record => record.model)?.model ?? options.model,
-    date: new Date().toISOString(),
-    skill: skillMode !== 'none',
-    skillMode,
-    promptNote,
-    branches: options.branches,
-    relations: options.relations,
-    findings: options.findings,
-    linter: options.linter,
-    runsPerTask: attempts,
-    passed: records.filter(record => record.pass).length,
-    tasks: records.length,
-    toolCalls: records.reduce((sum, record) => sum + record.toolCalls, 0),
-    costUsd: Number(records.reduce((sum, record) => sum + (record.costUsd ?? 0), 0).toFixed(2)),
-    byModel: totalsByModel(records),
-    records,
-  };
-}
-
-const pending = [];
-for (let attempt = 1; attempt <= attempts; attempt++) {
-  for (const task of tasks) {
-    if (!recordedAttempts.has(`${task.id}#${attempt}`)) pending.push({ task, attempt });
+  function summarize() {
+    return {
+      run: runName,
+      model: records.find(record => record.model)?.model ?? options.model,
+      date: new Date().toISOString(),
+      skill: skillMode !== 'none',
+      skillMode,
+      promptNote,
+      branches: options.branches,
+      relations: options.relations,
+      findings: options.findings,
+      linter: options.linter,
+      v2: options.v2,
+      nbv: options.nbv,
+      runsPerTask: attempts,
+      passed: records.filter(record => record.pass).length,
+      tasks: records.length,
+      toolCalls: records.reduce((sum, record) => sum + record.toolCalls, 0),
+      costUsd: Number(records.reduce((sum, record) => sum + (record.costUsd ?? 0), 0).toFixed(2)),
+      byModel: totalsByModel(records),
+      records,
+    };
   }
+
+  const pending = [];
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    for (const task of tasks) {
+      if (!recordedAttempts.has(`${task.id}#${attempt}`)) pending.push({ task, attempt });
+    }
+  }
+
+  for (const { task, attempt } of pending) {
+    const record = await runTaskWithInfraRetry(task, attempt);
+    records.push(record);
+    const label = record.infra ? `INFRA ${record.zeroCalls.cause}` : record.pass ? 'PASS' : `FAIL${record.zeroCalls ? ` ${record.zeroCalls.cause}` : ''}`;
+    console.log(`${record.task.padEnd(16)} #${attempt} ${label} ${record.passed}/${record.total}  calls ${record.toolCalls} (errors ${record.toolErrors})  $${record.costUsd ?? '?'}  ${record.wallSeconds}s${record.failed.length ? `  ${record.failed.join(' | ')}` : ''}`);
+    // Saved after every task, so a run that gets killed keeps what it already paid for.
+    await writeFile(summaryPath, `${JSON.stringify(summarize(), null, 2)}\n`);
+  }
+  const summary = summarize();
+  console.log(`${summary.passed}/${summary.tasks} passed (${Math.round(totalsOf(records).successRate * 100)}%), ${summary.toolCalls} tool calls, $${summary.costUsd}. Summary: bench/agent-modeling/results/${runName}.json`);
 }
 
-for (const { task, attempt } of pending) {
-  const record = await runTaskWithInfraRetry(task, attempt);
-  records.push(record);
-  const label = record.infra ? `INFRA ${record.zeroCalls.cause}` : record.pass ? 'PASS' : `FAIL${record.zeroCalls ? ` ${record.zeroCalls.cause}` : ''}`;
-  console.log(`${record.task.padEnd(16)} #${attempt} ${label} ${record.passed}/${record.total}  calls ${record.toolCalls} (errors ${record.toolErrors})  $${record.costUsd ?? '?'}  ${record.wallSeconds}s${record.failed.length ? `  ${record.failed.join(' | ')}` : ''}`);
-  // Saved after every task, so a run that gets killed keeps what it already paid for.
-  await writeFile(summaryPath, `${JSON.stringify(summarize(), null, 2)}\n`);
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  await main();
 }
-const summary = summarize();
-console.log(`${summary.passed}/${summary.tasks} passed (${Math.round(totalsOf(records).successRate * 100)}%), ${summary.toolCalls} tool calls, $${summary.costUsd}. Summary: bench/agent-modeling/results/${runName}.json`);
