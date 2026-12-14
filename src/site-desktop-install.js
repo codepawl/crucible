@@ -312,9 +312,33 @@ const ICON_SHAPES = {
     ['rect', { x: 9, y: 9, width: 13, height: 13, rx: 2 }],
     ['path', { d: 'M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1' }],
   ],
+  chevronDown: [['path', { d: 'm6 9 6 6 6-6' }]],
+  shield: [
+    ['path', { d: 'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z' }],
+    ['path', { d: 'm9 12 2 2 4-4' }],
+  ],
+  cube: [
+    ['path', { d: 'M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z' }],
+    ['path', { d: 'M3.27 6.96 12 12.01l8.73-5.05M12 22.08V12' }],
+  ],
+  package: [
+    ['path', { d: 'M16.5 9.4 7.55 4.24' }],
+    ['path', { d: 'M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z' }],
+    ['path', { d: 'M3.29 7 12 12l8.71-5M12 22V12' }],
+  ],
+  terminal: [
+    ['rect', { x: 3, y: 4, width: 18, height: 16, rx: 2 }],
+    ['path', { d: 'm7 9 3 3-3 3M13 15h4' }],
+  ],
+  braces: [
+    ['path', { d: 'M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5a2 2 0 0 0 2 2h1M16 3h1a2 2 0 0 1 2 2v5a2 2 0 0 0 2 2 2 2 0 0 0-2 2v5a2 2 0 0 1-2 2h-1' }],
+  ],
   macos: [['path', { d: 'M16.5 13.2c0-2 1.6-3 1.7-3.1-1-1.4-2.4-1.6-2.9-1.6-1.2-.1-2.4.7-3 .7s-1.6-.7-2.6-.7c-1.3 0-2.6.8-3.3 2-1.4 2.5-.4 6.1 1 8.1.7 1 1.5 2.1 2.5 2 1 0 1.4-.6 2.6-.6s1.6.6 2.6.6c1.1 0 1.8-1 2.4-2 .8-1.1 1.1-2.2 1.1-2.3 0 0-2.1-.8-2.1-3.1ZM14.4 6.5c.6-.7 1-1.6.8-2.5-.8 0-1.8.5-2.3 1.2-.5.6-.9 1.5-.8 2.4.9.1 1.8-.4 2.3-1.1Z' }]],
   windows: [['path', { d: 'M3 5.5 11 4.3v7.2H3V5.5Zm9.5-1.4L21 3v8.5h-8.5V4.1ZM3 12.5h8v7.2L3 18.5v-6Zm9.5 0H21V21l-8.5-1.1v-7.4Z' }]],
-  linux: [['circle', { cx: 12, cy: 8, r: 4 }], ['path', { d: 'M6 20c0-3.3 2.7-6 6-6s6 2.7 6 6' }]],
+  linux: [
+    ['rect', { x: 3, y: 4, width: 18, height: 16, rx: 2 }],
+    ['path', { d: 'm7 9 3 3-3 3M13 15h4' }],
+  ],
   other: [['circle', { cx: 12, cy: 12, r: 9 }], ['path', { d: 'M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18' }]],
 };
 
@@ -338,41 +362,71 @@ function buildDownloadsView(release, pageUrl, refTag, browser, accountsOrigin) {
   const recommended = recommendedDesktopDownload(release.downloads, browser);
 
   if (recommended) {
-    const primary = createElement('a', 'button', `Download for ${PLATFORM_NAMES[recommended.platform]}`);
+    const primary = createElement('a', 'button');
     primary.href = desktopDownloadHref(recommended, pageUrl, refTag, accountsOrigin);
+    primary.append(createIcon('download', 'icon'), createElement('span', null, `Download for ${PLATFORM_NAMES[recommended.platform]}`));
     controls.append(primary);
   }
 
-  const picker = createElement('details', 'desktop-picker');
-  const summary = createElement('summary', recommended ? 'button quiet' : 'button', recommended ? 'Other downloads' : 'Choose a download');
-  picker.append(summary);
+  const pickerToggle = createElement('button', recommended ? 'button quiet desktop-picker-toggle' : 'button desktop-picker-toggle');
+  pickerToggle.type = 'button';
+  pickerToggle.dataset.pickerToggle = 'downloads';
+  pickerToggle.setAttribute('aria-expanded', String(!recommended));
+  pickerToggle.setAttribute('aria-controls', 'desktop-picker-panel');
+  pickerToggle.append(
+    createElement('span', null, recommended ? 'Other downloads' : 'Choose a download'),
+    createIcon('chevronDown', 'icon desktop-chevron'),
+  );
+  controls.append(pickerToggle);
+  wrapper.append(controls);
+
   const optionsList = createElement('div', 'desktop-picker-list');
+  optionsList.id = 'desktop-picker-panel';
+  optionsList.hidden = Boolean(recommended);
   for (const download of release.downloads) {
     const link = createElement('a', 'desktop-picker-item');
     link.href = desktopDownloadHref(download, pageUrl, refTag, accountsOrigin);
-    link.append(createElement('span', null, desktopDownloadLabel(download)));
-    link.append(createElement('span', 'desktop-file-size', formatBytesMb(download.bytes)));
+    const labelWrap = createElement('span', 'desktop-picker-label');
+    labelWrap.append(createIcon(download.platform, 'icon desktop-platform-icon'), createElement('span', null, desktopDownloadLabel(download)));
+    const metaWrap = createElement('span', 'desktop-picker-meta');
+    metaWrap.append(createElement('span', 'desktop-file-size', formatBytesMb(download.bytes)), createIcon('download', 'icon desktop-item-download'));
+    link.append(labelWrap, metaWrap);
     optionsList.append(link);
   }
-  picker.append(optionsList);
-  picker.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && picker.open) {
-      picker.open = false;
-      summary.focus();
-    }
+  const setPickerOpen = (open) => {
+    optionsList.hidden = !open;
+    pickerToggle.setAttribute('aria-expanded', String(open));
+  };
+  pickerToggle.addEventListener('click', () => {
+    setPickerOpen(optionsList.hidden);
   });
-  controls.append(picker);
-  wrapper.append(controls);
+  const handlePickerEscape = (event) => {
+    if (event.key === 'Escape' && !optionsList.hidden) {
+      setPickerOpen(false);
+      pickerToggle.focus();
+    }
+  };
+  pickerToggle.addEventListener('keydown', handlePickerEscape);
+  optionsList.addEventListener('keydown', handlePickerEscape);
+  wrapper.append(optionsList);
 
   const metaText = recommended ? `Version ${release.version}, ${formatBytesMb(recommended.bytes)}` : `Version ${release.version}`;
   wrapper.append(createElement('p', 'desktop-meta', metaText));
 
   const checksums = createElement('details', 'desktop-checksums');
-  checksums.append(createElement('summary', null, 'SHA-256 checksums'));
+  const checksumSummary = createElement('summary', 'desktop-checksums-summary');
+  checksumSummary.append(
+    createIcon('shield', 'icon'),
+    createElement('span', null, 'SHA-256 checksums'),
+    createIcon('chevronDown', 'icon desktop-chevron'),
+  );
+  checksums.append(checksumSummary);
   const list = createElement('dl', 'desktop-checksum-list');
   for (const download of release.downloads) {
     const row = createElement('div', 'desktop-checksum-row');
-    row.append(createElement('dt', null, desktopDownloadLabel(download)));
+    const dt = createElement('dt', 'desktop-checksum-label');
+    dt.append(createIcon(download.platform, 'icon desktop-platform-icon'), createElement('span', null, desktopDownloadLabel(download)));
+    row.append(dt);
     const dd = createElement('dd');
     dd.append(createElement('code', null, download.sha256));
     row.append(dd);
@@ -625,7 +679,8 @@ export function initInstallWizard(root = document, options = {}) {
 
     step.append(buildStepHead({
       count: 'Step 2 of 3',
-      iconName: 'desktop',
+      iconName: 'cube',
+      iconTone: 'is-accent',
       title: 'What do you want to make in 3D?',
       lede: 'One sentence is plenty. It helps us pick early testers and prioritize features.',
     }));
@@ -812,8 +867,10 @@ export function initInstallWizard(root = document, options = {}) {
 
     const actions = createElement('div', 'wizard-actions');
     actions.append(makeBackButton('useCase'));
-    const submitButton = createElement('button', 'button', 'Request access');
+    const submitButton = createElement('button', 'button');
     submitButton.type = 'submit';
+    const submitLabel = createElement('span', null, 'Request access');
+    submitButton.append(submitLabel, createIcon('arrowRight', 'icon'));
     actions.append(submitButton);
     form.append(actions);
 
@@ -834,7 +891,7 @@ export function initInstallWizard(root = document, options = {}) {
       }
 
       submitButton.disabled = true;
-      submitButton.textContent = 'Sending request…';
+      submitLabel.textContent = 'Sending request…';
       const payload = {
         ...(state.maskedEmail ? {} : { email: state.email }),
         useCase: state.useCase,
@@ -844,7 +901,7 @@ export function initInstallWizard(root = document, options = {}) {
       };
       const result = await submitEarlyAccessRequest(payload, fetcher, accountsOrigin);
       submitButton.disabled = false;
-      submitButton.textContent = 'Request access';
+      submitLabel.textContent = 'Request access';
 
       if (result.kind === 'received') {
         state.status = 'pending';
@@ -932,8 +989,9 @@ export function initInstallWizard(root = document, options = {}) {
     }
 
     const foot = createElement('p', 'wizard-footnote', 'Need the CLI or MCP setup instead? ');
-    const switchMcp = createElement('button', 'wizard-text-link', 'Switch to MCP & npm');
+    const switchMcp = createElement('button', 'wizard-text-link');
     switchMcp.type = 'button';
+    switchMcp.append(createIcon('mcp', 'icon'), createElement('span', null, 'Switch to MCP & npm'));
     switchMcp.addEventListener('click', () => goTo('mcp', 'forward'));
     foot.append(switchMcp);
     step.append(foot);
@@ -974,15 +1032,21 @@ export function initInstallWizard(root = document, options = {}) {
     }
     step.append(managers);
 
+    const makeCodeLabel = (iconName, labelText) => {
+      const label = createElement('span', 'wizard-code-label');
+      label.append(createIcon(iconName, 'icon'), createElement('span', null, labelText));
+      return label;
+    };
+
     const packageGroup = createElement('div', 'wizard-code-group');
-    packageGroup.append(createElement('span', 'wizard-code-label', 'Package'));
+    packageGroup.append(makeCodeLabel('package', 'Package'));
     const packageRow = createElement('div', 'wizard-command');
     packageRow.append(commandCode, makeCopyButton(() => commandCode.textContent, 'Copy package install command'));
     packageGroup.append(packageRow);
     step.append(packageGroup);
 
     const mcpGroup = createElement('div', 'wizard-code-group');
-    mcpGroup.append(createElement('span', 'wizard-code-label', 'MCP server'));
+    mcpGroup.append(makeCodeLabel('terminal', 'MCP server'));
     const mcpRow = createElement('div', 'wizard-command');
     const mcpCode = createElement('code', null, MCP_SERVER_COMMAND);
     mcpRow.append(mcpCode, makeCopyButton(() => MCP_SERVER_COMMAND, 'Copy MCP server command'));
@@ -990,7 +1054,7 @@ export function initInstallWizard(root = document, options = {}) {
     step.append(mcpGroup);
 
     const configGroup = createElement('div', 'wizard-code-group');
-    configGroup.append(createElement('span', 'wizard-code-label', 'MCP client config'));
+    configGroup.append(makeCodeLabel('braces', 'MCP client config'));
     const configRow = createElement('div', 'wizard-command wizard-command-block');
     const configPre = createElement('pre', null, MCP_CLIENT_CONFIG);
     configRow.append(configPre, makeCopyButton(() => MCP_CLIENT_CONFIG, 'Copy MCP client config'));
