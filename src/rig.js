@@ -335,9 +335,10 @@ function armatureSpan(segments) {
   return Math.max(...maximum.map((component, axis) => component - minimum[axis]), 1e-6);
 }
 
-function createSkin(armature, boneWorlds, meshWorld) {
+function createSkin(armature, boneWorlds, meshWorld, preserveVolume = false) {
   const count = armature.bones.length;
   const skin = createSkinPose(count);
+  if (preserveVolume) Object.assign(skin, { preserveVolume: true, mode: 2 });
   const inverseBindMatrices = new Float32Array(count * 16);
   boneWorlds.forEach((world, index) => inverseBindMatrices.set(mat4.invert(mat4.create(), world), index * 16));
   return Object.assign(skin, {
@@ -371,7 +372,7 @@ export function bindSkins({ recipe, graph, geometryRecords, cache }) {
     const weights = computeSkinWeights({ positions: record.geometry.positions, meshMatrix: meshWorld, segments, ...skinOptions(node.skin, span), paintedWeights });
     const geometry = Object.freeze({ ...record.geometry, skinIndices: weights.indices, skinWeights: weights.weights });
     const report = { node: node.id, armature: armature.id, vertices: record.geometry.positions.length / 3, unweightedVertices: weights.unweighted.length, boneWeight: weights.boneTotals, paintedBones: armature.bones.filter((_, index) => paintedWeights[index]).map(bone => bone.name)};
-    const binding = { key, geometry, skin: createSkin(armature, boneWorlds, meshWorld), armature, boneIds, report };
+    const binding = { key, geometry, skin: createSkin(armature, boneWorlds, meshWorld, Boolean(node.skin.preserveVolume)), armature, boneIds, report };
     cache.set(node.id, binding);
     bindings.set(node.id, binding);
   }

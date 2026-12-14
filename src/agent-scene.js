@@ -469,11 +469,10 @@ function nodeFrom(value) {
     if (value.geometry === undefined) {
       throw invalidField('skin', value.skin, 'a skin on a mesh node with geometry and material; remove skin from group nodes', TypeError);
     }
-    knownKeys(value.skin, ['armature', 'maxInfluences', 'maxDistance'], 'skin');
+    knownKeys(value.skin, ['armature', 'maxInfluences', 'maxDistance', 'preserveVolume'], 'skin');
     identifier(value.skin.armature);
-    if (value.skin.maxInfluences !== undefined) {
-      integer(value.skin.maxInfluences, 1, 4, 'skin maxInfluences');
-    }
+    if (value.skin.maxInfluences !== undefined) integer(value.skin.maxInfluences, 1, 4, 'skin maxInfluences');
+    if (value.skin.preserveVolume !== undefined) optionalBoolean(value.skin.preserveVolume, 'skin.preserveVolume');
     if (value.skin.maxDistance !== undefined && !(Number.isFinite(value.skin.maxDistance) && value.skin.maxDistance > 0)) {
       throw invalidField('skin.maxDistance', value.skin.maxDistance, 'a positive number of metres, such as 0.5');
     }

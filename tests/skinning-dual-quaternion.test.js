@@ -5,6 +5,12 @@ import { loadDualQuaternionSkinning } from '../src/mesh.js';
 import { applyPoseAsRest } from '../src/pose-library.js';
 import { skinnedWorldPositions } from '../src/skinning-pose.js';
 import { skinPositionsDualQuaternion } from '../src/skinning-dual-quaternion.js';
+import { DUAL_QUATERNION_SKIN_MODE, addDualQuaternionSkinning, createDualQuaternionSkinPose, enableDualQuaternionSkinning } from '../src/skinning-dual-quaternion-shader.js';
+import { createAgentScene, loadAgentSceneModules } from '../src/agent-scene.js';
+import { WEBGPU_DEFORM_WGSL } from '../src/glaze-webgpu-deformation.js';
+import { createDepthVertexShader, createVertexShader } from '../src/shaders.js';
+import { deformationSupport } from '../src/shader-registry.js';
+import { createSkinPose } from '../src/skinning.js';
 
 const IDENTITY_MESH = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
 
@@ -296,4 +302,65 @@ test('applyPoseAsRest with preserveVolume routes to dual quaternion blending', (
   closeTo(dual, [2, 0, -0.5]);
   assert.throws(() => applyPoseAsRest(ARMATURE, pose, { meshes: [mid], preserveVolume: 'yes' }), /preserveVolume must be true or false/);
   assert.throws(() => applyPoseAsRest(ARMATURE, { b: { scale: [2, 1, 1] } }, { meshes: [mid], preserveVolume: true }), /joint 1 is not a rigid transform/);
+});
+
+test('addDualQuaternionSkinning splices GPU dual quaternion blending into skinned vertex shaders only (#4159)', () => {
+  const skinnedColor = addDualQuaternionSkinning(createVertexShader(['skin']));
+  assert.ok(skinnedColor.includes('dualQuaternionSkinTransform(joints, weights)'));
+  assert.ok(skinnedColor.includes('if (skinEnabled > 1.5) return dualQuaternionSkinTransform(joints, weights);'));
+  assert.equal(addDualQuaternionSkinning(skinnedColor), skinnedColor, 'transform is idempotent');
+
+  const skinnedDepth = addDualQuaternionSkinning(createDepthVertexShader(['skin']));
+  assert.ok(skinnedDepth.includes('dualQuaternionSkinTransform(joints, weights)'));
+
+  const rigid = createVertexShader([]);
+  assert.equal(addDualQuaternionSkinning(rigid), rigid, 'non-skinned vertex shader stays untouched');
+
+  assert.ok(WEBGPU_DEFORM_WGSL.includes('fn dualQuaternionSkinTransform('));
+  assert.ok(WEBGPU_DEFORM_WGSL.includes('if (deform.flags.x == 2u)'));
+});
+
+test('createDualQuaternionSkinPose marks mode 2 and allows 180-degree twists through validateSkinPose (#4159)', () => {
+  const pose = createDualQuaternionSkinPose(2);
+  assert.equal(pose.preserveVolume, true);
+  assert.equal(pose.mode, DUAL_QUATERNION_SKIN_MODE);
+  assert.throws(() => enableDualQuaternionSkinning(null), /createSkinPose/);
+
+  // 180-degree opposite twist makes LBS singular (det = 0), while dual quaternion skinning stays valid.
+  pose.jointMatrices.set(matrixAbout('y', 0), 0);
+  pose.jointMatrices.set(matrixAbout('y', 180), 16);
+  const geometry = single([1, 0, 0], [0.5, 0.5, 0, 0]);
+  assert.doesNotThrow(() => deformationSupport.validateSkinPose(pose, geometry, IDENTITY_MESH));
+  assert.doesNotThrow(() => deformationSupport.validateSkinGeometry(geometry, pose));
+
+  const linearPose = createSkinPose(2);
+  linearPose.jointMatrices.set(pose.jointMatrices);
+  assert.throws(() => deformationSupport.validateSkinPose(linearPose, geometry, IDENTITY_MESH), /singular/);
+});
+
+test('recipe node.skin.preserveVolume validates and enables GPU dual quaternion mode (#4159)', async () => {
+  const recipe = {
+    format: 'crucible.scene',
+    schemaVersion: 1,
+    geometries: [{ id: 'limb', type: 'cylinder', segments: 16 }],
+    materials: [{ id: 'mat', color: [0.6, 0.6, 0.6], roughness: 0.6 }],
+    armatures: [{
+      id: 'arm',
+      bones: [
+        { name: 'base', head: [0, 0, 0], tail: [0, 1, 0] },
+        { name: 'tip', parent: 'base', head: [0, 1, 0], tail: [0, 2, 0] },
+      ],
+    }],
+    nodes: [{ id: 'mesh', geometry: 'limb', material: 'mat', scale: [0.4, 2, 0.4], translation: [0, 1, 0], skin: { armature: 'arm', preserveVolume: true } }],
+    camera: { eye: [0, 1, 4], target: [0, 1, 0], up: [0, 1, 0], fov: 45, near: 0.1, far: 50 },
+  };
+  await loadAgentSceneModules(recipe);
+  const scene = createAgentScene(recipe);
+  const part = scene.parts.find(candidate => candidate.name === 'mesh');
+  assert.equal(part.skin.preserveVolume, true);
+  assert.equal(part.skin.mode, DUAL_QUATERNION_SKIN_MODE);
+
+  const badRecipe = structuredClone(recipe);
+  badRecipe.nodes[0].skin.preserveVolume = 'yes';
+  assert.throws(() => createAgentScene(badRecipe), /preserveVolume/);
 });

@@ -81,6 +81,7 @@ const MODULE_LOADERS = {
   volumeGrid: () => import('./local-volume-grid.js'),
   volumeRamp: () => import('./local-volume-ramp.js'),
   bloomPyramid: () => import('./bloom-pyramid.js'),
+  dualQuaternionSkinning: () => import('./skinning-dual-quaternion-shader.js'),
 };
 
 const loadedModules = {};
@@ -115,6 +116,7 @@ const MODULE_MARKERS = {
   motion: ['"motion":{', '"bake-motion"', '"add-explosion"'],
   motionBake: ['"bake-motion"'],
   motionTrackRemoval: ['"removeTracks"'],
+  dualQuaternionSkinning: ['"preserveVolume":true'],
   springs: ['"springs":{'],
   face: ['"face":{'],
   settle: ['"type":"settle"'],
