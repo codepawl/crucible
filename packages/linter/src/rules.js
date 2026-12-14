@@ -4,6 +4,7 @@
 export const LINTER_RULES = Object.freeze({
   UNKNOWN_REF: Object.freeze({ stage: 'compiler', severity: 'error', priority: 100, defaultEnabled: true }),
   CYCLIC_CONSTRAINT: Object.freeze({ stage: 'compiler', severity: 'error', priority: 95, defaultEnabled: true }),
+  CONFLICTING_CONSTRAINTS: Object.freeze({ stage: 'compiler', severity: 'error', priority: 92, defaultEnabled: true }),
   INVALID_PARAM: Object.freeze({ stage: 'compiler', severity: 'error', priority: 90, defaultEnabled: true }),
   EMPTY_CSG_RESULT: Object.freeze({ stage: 'compiler', severity: 'error', priority: 85, defaultEnabled: true }),
   NON_MANIFOLD: Object.freeze({ stage: 'compiler', severity: 'error', priority: 80, defaultEnabled: true }),
@@ -34,6 +35,7 @@ export const DEFAULT_LINTER_OPTIONS = Object.freeze({
   rules: Object.freeze({
     unknownRef: true,
     cyclicConstraint: true,
+    conflictingConstraints: true,
     invalidParam: true,
     emptyCsgResult: true,
     nonManifold: true,

@@ -87,7 +87,9 @@ function collectExemptNodeNames(recipe) {
     if (!node?.id) {
       continue;
     }
-    const geometryType = geometryTypeById.get(node.geometry);
+    const geometryType = recipe.schemaVersion === 2
+      ? (node.geo?.type ?? geometryTypeById.get(node.geometry))
+      : geometryTypeById.get(node.geometry);
     if (geometryType === 'cloud' || node.billboard || node.decal || node.skin || node.armature || moving.has(node.id) || hasMovingAncestor(node.id)) {
       floatingExempt.add(node.id);
     }
@@ -133,6 +135,9 @@ function checkPolyBudget(parts, bag, options) {
 function checkScaleAnomalies(parts, recipe, bag, options) {
   const geometryTypeById = new Map((recipe?.geometries ?? []).map(geometry => [geometry.id, geometry.type]));
   const geometryIdByNode = new Map((recipe?.nodes ?? []).map(node => [node.id, node.geometry]));
+  const inlineGeometryTypeByNode = recipe?.schemaVersion === 2
+    ? new Map((recipe?.nodes ?? []).filter(node => node?.id && node.geo?.type).map(node => [node.id, node.geo.type]))
+    : null;
   const seenNodes = new Set();
 
   for (const part of parts) {
@@ -147,7 +152,7 @@ function checkScaleAnomalies(parts, recipe, bag, options) {
 
     const local = localBounds(part.geometry.positions);
     const localExtents = [0, 1, 2].map(axis => local.max[axis] - local.min[axis]);
-    const geometryType = geometryTypeById.get(geometryIdByNode.get(nodeId));
+    const geometryType = inlineGeometryTypeByNode?.get(nodeId) ?? geometryTypeById.get(geometryIdByNode.get(nodeId));
     const isPlanar = PLANAR_GEOMETRY_TYPES.has(geometryType) || localExtents.some(extent => extent <= 1e-7);
 
     const size = orientedSize(part.geometry.positions, part.matrix);

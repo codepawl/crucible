@@ -21,7 +21,7 @@ import { depthLayerOf, flushOrderOf, MAXIMUM_DEPTH_LAYER, setFlushOrder } from '
 import { normalizeRayVisibility } from './ray-visibility.js';
 import { fadeMaterial, hiddenNodeIds, opacityNodeIds, recipeUsesVisibility, sampledOpacities } from './agent-node-visibility.js';
 import { armatureNodes, bakeRigExport, bindSkins, createSkinStages, normalizeArmatures, publishSkinPoses, restWorldMatrix, rigReport, stageSkinPoses, transformedBounds, withoutArmatureNodes } from './rig.js';
-import { defaultValue, finite, identifier, integer, knownKeys, optionalBoolean, unitRange, vector } from './agent-scene-fields.js';
+import { assertRemovedResourcesUnused, defaultValue, finite, identifier, integer, knownKeys, normalizeNodeProperties, optionalBoolean, requireChange, resolveLimits, resources, unitRange, vector } from './agent-scene-fields.js';
 import {
   TERRAIN_SKY_VISIBILITY_BYTES, checkedCutterDependencies, cutterScopeOf, generateCutterGeometry, generateGeometry,
   generateOperationGeometry, geometryDefinitions, geometryEstimate, geometrySignature, heightSourcesOf,
@@ -166,71 +166,6 @@ const REMOVAL_FIELDS = Object.freeze({
   'remove-geometry': 'geometries',
   'remove-material': 'materials',
 });
-// Rejects a batch that removes a geometry or material and leaves nodes pointing at it, naming them and the fix.
-function assertRemovedResourcesUnused(candidate, removals) {
-  for (const { type, id } of removals) {
-    const kind = type.slice(7);
-    const users = candidate.nodes.filter(node => node[kind] === id).map(node => node.id);
-    if (users.length > 0 && !candidate[REMOVAL_FIELDS[type]].some(record => record.id === id)) {
-      const more = users.length > 8 ? ` and ${users.length - 8} more` : '';
-      throw invalidField('id', id, `${kind} ${id} is used by nodes ${users.slice(0, 8).join(', ')}${more}; set-node them to another ${kind} or remove-node them first`);
-    }
-  }
-}
-
-// An edit that names no field is almost always a typo or a dropped field name, so it fails and lists what the operation takes
-// instead of spending a revision on a change that changed nothing.
-function requireChange(namesAField, operation, acceptedFields) {
-  if (!namesAField) {
-    throw invalidField('operation', operation, `${operation.type} with at least one field to change: ${acceptedFields.join(', ')}`);
-  }
-}
-
-function resolveLimits(input) {
-  knownKeys(input, Object.keys(DEFAULT_LIMITS), 'limits');
-  const result = { ...DEFAULT_LIMITS, ...input };
-  for (const [key, value] of Object.entries(result)) {
-    if (!Number.isSafeInteger(value) || value <= 0) {
-      throw invalidField(`limits.${key}`, value, 'a positive whole number, such as 1024');
-    }
-  }
-  if (result.maxNodes > 4096) {
-    throw new RangeError('maxNodes cannot exceed 4096.');
-  }
-  return Object.freeze(result);
-}
-
-/**
- * Checks a list of records and returns the normalized copies. A record in `alreadyNormalized` came out of `validate` before
- * and nobody has changed it since, so it is kept as it is; `validate` adds the records it returns when `isShareable` says
- * no later stage rewrites them in place.
- */
-function resources(values, maximum, label, validate, { alreadyNormalized = null, isShareable = null } = {}) {
-  if (!Array.isArray(values) || values.length > maximum) {
-    throw invalidField(label, Array.isArray(values) ? `${values.length} entries` : values, `an array of at most ${maximum} entries, such as []`);
-  }
-  const seen = new Set();
-  return values.map((value, index) => {
-    if (alreadyNormalized?.has(value)) {
-      if (seen.has(value.id)) {
-        throw invalidField(`${label}[${index}].id`, value.id, `an ID no other ${label} entry uses; rename one, or remove the other`);
-      }
-      seen.add(value.id);
-      return value;
-    }
-    return withFieldPrefix(`${label}[${index}]`, () => {
-      rejectThreeObject(value, label);
-      identifier(value?.id);
-      if (seen.has(value.id)) {
-        throw invalidField('id', value.id, `an ID no other ${label} entry uses; rename one, or remove the other`);
-      }
-      seen.add(value.id);
-      const normalized = validate(value);
-      if (alreadyNormalized && isShareable(normalized)) alreadyNormalized.add(normalized);
-      return normalized;
-    });
-  });
-}
 
 function copyMaterialLayers(value, result) {
   for (const field of MATERIAL_LAYER_FIELDS) {
@@ -353,48 +288,6 @@ function localMatrixWithPivot(out, rotation, translation, scale, pivot) {
   return out;
 }
 
-const MAXIMUM_NODE_PROPERTIES = 32;
-const MAXIMUM_PROPERTY_KEY_LENGTH = 64;
-const MAXIMUM_PROPERTY_STRING_LENGTH = 256;
-const MAXIMUM_PROPERTY_VECTOR_LENGTH = 16;
-
-function normalizeNodeProperties(value) {
-  if (value === null) return undefined;
-  rejectThreeObject(value, 'properties');
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    throw invalidField('properties', value, 'a plain object of at most 32 custom properties, such as { "weight": 2.5, "tag": "hero" }', TypeError);
-  }
-  const entries = Object.entries(value);
-  if (entries.length > MAXIMUM_NODE_PROPERTIES) throw invalidField('properties', `${entries.length} properties`, `at most ${MAXIMUM_NODE_PROPERTIES} custom properties per node`, RangeError);
-  const normalized = {};
-  for (const [key, item] of entries) {
-    if (key.length === 0 || key.length > MAXIMUM_PROPERTY_KEY_LENGTH) {
-      throw invalidField('properties', key, `property names of 1 to ${MAXIMUM_PROPERTY_KEY_LENGTH} characters`, TypeError);
-    }
-    const field = `properties.${key}`;
-    if (key === 'lockedAxes') {
-      normalized[key] = agentSceneModule('locks').normalizeLockedAxes(item);
-    } else if (typeof item === 'boolean') {
-      normalized[key] = item;
-    } else if (typeof item === 'number') {
-      normalized[key] = finite(item, field);
-    } else if (typeof item === 'string') {
-      if (item.length > MAXIMUM_PROPERTY_STRING_LENGTH) {
-        throw invalidField(field, `${item.length} characters`, `a string of at most ${MAXIMUM_PROPERTY_STRING_LENGTH} characters`, RangeError);
-      }
-      normalized[key] = item;
-    } else if (Array.isArray(item)) {
-      if (item.length > MAXIMUM_PROPERTY_VECTOR_LENGTH) {
-        throw invalidField(field, `${item.length} values`, `an array of at most ${MAXIMUM_PROPERTY_VECTOR_LENGTH} finite numbers`, RangeError);
-      }
-      normalized[key] = item.map((entry, index) => finite(entry, `${field}[${index}]`));
-    } else {
-      throw invalidField(field, item, 'a finite number, boolean, string (<= 256 chars), or array of <= 16 finite numbers', TypeError);
-    }
-  }
-  return Object.keys(normalized).length > 0 ? normalized : undefined;
-}
-
 function nodeFrom(value) {
   knownKeys(value, ['id', 'geometry', 'material', ...NODE_FIELDS], 'node');
   const result = { ...value, parent: value.parent ?? null,
@@ -410,7 +303,7 @@ function nodeFrom(value) {
   if (result.label !== undefined && (typeof result.label !== 'string' || result.label.length > 256)) {
     throw invalidField('label', result.label, 'a string of at most 256 characters, such as "left wall"', TypeError);
   }
-  if (value.properties !== undefined) result.properties = normalizeNodeProperties(value.properties);
+  if (value.properties !== undefined) result.properties = normalizeNodeProperties(value.properties, item => agentSceneModule('locks').normalizeLockedAxes(item));
   if (result.properties === undefined) delete result.properties;
   if (value.collections !== undefined) agentSceneModule('collections').applyNodeCollections(result, value.collections);
   if (result.scale.some(component => component <= 0 || Math.fround(component) <= 0)) {
@@ -694,7 +587,7 @@ function boundsFor(geometry, matrix) {
 }
 
 // An armature's nodes come first and are regenerated from it each time, so edits go through armatures, not through bone nodes.
-function addArmatures(recipe, limits) {
+function addArmatures(recipe, limits, generateGeometryFn = generateGeometry) {
   if (!Object.hasOwn(recipe, 'armatures')) {
     for (const node of recipe.nodes) {
       if (node.skin) {
@@ -710,7 +603,7 @@ function addArmatures(recipe, limits) {
       throw invalidField(`armatures.${armature.id}.fit`, nodeId, 'the ID of a mesh node with a geometry, such as one scene_inspect lists');
     }
     const definition = recipe.geometries.find(geometry => geometry.id === node.geometry);
-    const bounds = boundsFor(generateGeometry(definition, Math.min(limits.maxVertices, 1_000_000), cutterScopeOf(recipe.geometries, heightSourcesOf(recipe))), mat4.create());
+    const bounds = boundsFor(generateGeometryFn(definition, Math.min(limits.maxVertices, 1_000_000), cutterScopeOf(recipe.geometries, heightSourcesOf(recipe))), mat4.create());
     const toArmature = mat4.invert(mat4.create(), restWorldMatrix(armature.id, userNodes, [armature]));
     const toWorld = restWorldMatrix(node.id, userNodes);
     return transformedBounds(bounds, mat4.multiply(mat4.create(), toArmature, toWorld));
@@ -805,49 +698,14 @@ function linkedMaterial(liveMaterial, lightMask, wrappers) {
 // Nodes the normalizer returned that nothing rewrites afterwards; a staged recipe is read-only, so a later edit that shares them skips checking them again.
 const NORMALIZED_NODES = new WeakSet();
 
-function normalizeRecipe(input, limits, { alreadyCopied = false } = {}) {
-  let recipe = alreadyCopied ? input : copiedJson(input, limits.maxRecipeBytes);
-  knownKeys(recipe, ['format', 'schemaVersion', 'geometries', 'materials', 'nodes', 'armatures', 'camera', 'environment', 'effects', 'shadow', 'collections', 'motion', 'physics', 'cloth', 'timeline', 'particles', 'bake', 'postPasses', 'postPassesAntialias', 'pixelGrid', 'game', 'output'], 'recipe');
-  if (recipe.format !== 'crucible.scene' || recipe.schemaVersion !== 1) {
-    throw invalidField(recipe.format !== 'crucible.scene' ? 'format' : 'schemaVersion', recipe.format !== 'crucible.scene' ? recipe.format : recipe.schemaVersion, recipe.format !== 'crucible.scene' ? '"crucible.scene"' : '1');
-  }
-  // A scene with no mesh, or whose nodes all take the default material, has nothing to list: absent means empty.
-  // Placed assets generate their own geometries, materials and part nodes each time; an exported or checkpointed recipe may still carry them.
-  recipe.geometries ??= [];
-  recipe.materials ??= [];
-  if (hasFaceImages(recipe.nodes)) recipe.nodes = agentSceneModule('assets').expandFaceImages(recipe, limits);
-  if (Array.isArray(recipe.geometries)) recipe.geometries = recipe.geometries.filter(geometry => geometry?.type !== 'asset');
-  if (Array.isArray(recipe.materials)) recipe.materials = recipe.materials.filter(material => !material?.assetSource);
-  if (Array.isArray(recipe.nodes)) recipe.nodes = recipe.nodes.filter(node => !node?.assetPart);
-  recipe.geometries = resources(recipe.geometries, limits.maxGeometries, 'geometries', normalizeGeometryDefinition);
-  // Every geometry exists now, so cutter IDs, cycles, depth and work can be checked.
-  const definitionsById = geometryDefinitions(recipe.geometries);
-  recipe.geometries.forEach((definition, index) => {
-    if (definition.type === 'mesh') withFieldPrefix(`geometries[${index}]`, () => checkedCutterDependencies(definition, definitionsById));
-  });
-  recipe.materials = resources(withDefaultMaterial(recipe), limits.maxMaterials, 'materials', materialFrom);
-  if (recipe.geometries.some(definition => definition.type === 'mesh')) {
-    agentSceneModule('mesh').checkRecipeMaterialSlots(recipe);
-    recipe.geometries.forEach((definition, index) => {
-      if (definition.type === 'mesh') withFieldPrefix(`geometries[${index}]`, () => agentSceneModule('mesh').checkDisplaceMaterials(definition, heightSourcesOf(recipe).materials));
-    });
-  }
-  const distinctPatterns = new Set(recipe.materials.filter(material => material.pattern).map(material => JSON.stringify(material.pattern)));
+function checkMaterialPatterns(materials) {
+  const distinctPatterns = new Set(materials.filter(material => material.pattern).map(material => JSON.stringify(material.pattern)));
   if (distinctPatterns.size > MAX_MATERIAL_PATTERNS) {
     throw invalidField('materials', `${distinctPatterns.size} different patterns`, `at most ${MAX_MATERIAL_PATTERNS} different material patterns; reuse one and tint it with color`);
   }
-  recipe.nodes = withoutArmatureNodes(recipe.nodes);
-  if (hasInstancedNodes(recipe.nodes)) recipe.nodes = agentSceneModule('mesh').expandInstancedNodes(recipe.nodes, {
-    maxNodes: limits.maxNodes,
-    resolveSurface: id => {
-      const definition = recipe.geometries.find(geometry => geometry.id === id);
-      if (!definition) throw invalidField('instances.surface', id, `the ID of a geometry in geometries, such as ${recipe.geometries[0]?.id ?? 'ground'}`);
-      return generateGeometry(definition, Math.min(limits.maxVertices, 1_000_000), cutterScopeOf(recipe.geometries, heightSourcesOf(recipe)));
-    },
-  }, recipe.geometries);
-  recipe.nodes = resources(recipe.nodes, limits.maxNodes, 'nodes', nodeFrom, { alreadyNormalized: NORMALIZED_NODES, isShareable: node => NODE_KEYS_NEEDING_OWN_COPY.every(key => node[key] === undefined) });
-  addArmatures(recipe, limits);
-  if (recipe.nodes.some(node => node.relations !== undefined || node.ports !== undefined)) recipe.nodes = agentSceneModule('relations').normalizeRelations(recipe.nodes);
+}
+
+function normalizeSharedSections(recipe, limits, alreadyCopied) {
   recipe.camera = cameraFrom(recipe.camera);
   const look = {};
   for (const field of ['environment', 'effects', 'shadow']) {
@@ -887,7 +745,6 @@ function normalizeRecipe(input, limits, { alreadyCopied = false } = {}) {
   if (Object.hasOwn(recipe, 'postPasses')) recipe.postPasses = agentSceneModule('userPass').normalizeUserPasses(recipe.postPasses ?? []);
   if (Object.hasOwn(recipe, 'postPassesAntialias')) recipe.postPassesAntialias = agentSceneModule('userPass').normalizePostPassesAntialias(recipe.postPassesAntialias);
   if (recipe.nodes.some(node => node.billboard)) agentSceneModule('textBillboard').checkBillboardMaterials(recipe);
-  // Cleared with null, pixelGrid and game read as if unset, and the on-demand module is not needed.
   for (const [section, moduleName, normalizer, extra] of [
     ['pixelGrid', 'pixelGrid', 'normalizePixelGrid'],
     ['game', 'game', 'normalizeGameSetup', recipe.nodes],
@@ -902,8 +759,64 @@ function normalizeRecipe(input, limits, { alreadyCopied = false } = {}) {
     else recipe.output = normalizeSceneOutput(recipe.output);
   }
   if (alreadyCopied) {
-    // The input was checked JSON and each step above returns checked JSON, so only the size can have grown.
     assertWithinRecipeBytes(new TextEncoder().encode(JSON.stringify(recipe)).length, limits.maxRecipeBytes);
+  }
+}
+
+const V2_NORMALIZE_HELPERS = {
+  hasFaceImages, hasInstancedNodes, materialFrom, checkMaterialPatterns,
+  withoutArmatureNodes, addArmatures, normalizeRayVisibility, normalizeSharedSections,
+  copiedJson, defaultValue, finite, identifier, integer, knownKeys,
+  normalizeNodeProperties, optionalBoolean, resources, vector,
+  checkedCutterDependencies, generateGeometry, geometryEstimate, geometrySignature,
+  heightSourcesOf, normalizeGeometryDefinition,
+};
+
+function normalizeRecipe(input, limits, { alreadyCopied = false } = {}) {
+  if (input?.schemaVersion === 2) {
+    return agentSceneModule('sceneV2').normalizeV2Recipe(input, limits, V2_NORMALIZE_HELPERS, { alreadyCopied });
+  }
+  let recipe = alreadyCopied ? input : copiedJson(input, limits.maxRecipeBytes);
+  knownKeys(recipe, ['format', 'schemaVersion', 'geometries', 'materials', 'nodes', 'armatures', 'camera', 'environment', 'effects', 'shadow', 'collections', 'motion', 'physics', 'cloth', 'timeline', 'particles', 'bake', 'postPasses', 'postPassesAntialias', 'pixelGrid', 'game', 'output'], 'recipe');
+  if (recipe.format !== 'crucible.scene' || recipe.schemaVersion !== 1) {
+    throw invalidField(recipe.format !== 'crucible.scene' ? 'format' : 'schemaVersion', recipe.format !== 'crucible.scene' ? recipe.format : recipe.schemaVersion, recipe.format !== 'crucible.scene' ? '"crucible.scene"' : '1 or 2');
+  }
+  // A scene with no mesh, or whose nodes all take the default material, has nothing to list: absent means empty.
+  // Placed assets generate their own geometries, materials and part nodes each time; an exported or checkpointed recipe may still carry them.
+  recipe.geometries ??= [];
+  recipe.materials ??= [];
+  if (hasFaceImages(recipe.nodes)) recipe.nodes = agentSceneModule('assets').expandFaceImages(recipe, limits);
+  if (Array.isArray(recipe.geometries)) recipe.geometries = recipe.geometries.filter(geometry => geometry?.type !== 'asset');
+  if (Array.isArray(recipe.materials)) recipe.materials = recipe.materials.filter(material => !material?.assetSource);
+  if (Array.isArray(recipe.nodes)) recipe.nodes = recipe.nodes.filter(node => !node?.assetPart);
+  recipe.geometries = resources(recipe.geometries, limits.maxGeometries, 'geometries', normalizeGeometryDefinition);
+  // Every geometry exists now, so cutter IDs, cycles, depth and work can be checked.
+  const definitionsById = geometryDefinitions(recipe.geometries);
+  recipe.geometries.forEach((definition, index) => {
+    if (definition.type === 'mesh') withFieldPrefix(`geometries[${index}]`, () => checkedCutterDependencies(definition, definitionsById));
+  });
+  recipe.materials = resources(withDefaultMaterial(recipe), limits.maxMaterials, 'materials', materialFrom);
+  if (recipe.geometries.some(definition => definition.type === 'mesh')) {
+    agentSceneModule('mesh').checkRecipeMaterialSlots(recipe);
+    recipe.geometries.forEach((definition, index) => {
+      if (definition.type === 'mesh') withFieldPrefix(`geometries[${index}]`, () => agentSceneModule('mesh').checkDisplaceMaterials(definition, heightSourcesOf(recipe).materials));
+    });
+  }
+  checkMaterialPatterns(recipe.materials);
+  recipe.nodes = withoutArmatureNodes(recipe.nodes);
+  if (hasInstancedNodes(recipe.nodes)) recipe.nodes = agentSceneModule('mesh').expandInstancedNodes(recipe.nodes, {
+    maxNodes: limits.maxNodes,
+    resolveSurface: id => {
+      const definition = recipe.geometries.find(geometry => geometry.id === id);
+      if (!definition) throw invalidField('instances.surface', id, `the ID of a geometry in geometries, such as ${recipe.geometries[0]?.id ?? 'ground'}`);
+      return generateGeometry(definition, Math.min(limits.maxVertices, 1_000_000), cutterScopeOf(recipe.geometries, heightSourcesOf(recipe)));
+    },
+  }, recipe.geometries);
+  recipe.nodes = resources(recipe.nodes, limits.maxNodes, 'nodes', nodeFrom, { alreadyNormalized: NORMALIZED_NODES, isShareable: node => NODE_KEYS_NEEDING_OWN_COPY.every(key => node[key] === undefined) });
+  addArmatures(recipe, limits);
+  if (recipe.nodes.some(node => node.relations !== undefined || node.ports !== undefined)) recipe.nodes = agentSceneModule('relations').normalizeRelations(recipe.nodes);
+  normalizeSharedSections(recipe, limits, alreadyCopied);
+  if (alreadyCopied) {
     return recipe;
   }
   recipe = copiedJson(recipe, limits.maxRecipeBytes);
@@ -1294,7 +1207,7 @@ function authoredRecipe(recipe) {
 // Node fields whose module generates part nodes at each edit; the last two scatter over a terrain from the camera eye.
 const GROWN_PART_FIELDS = ['vegetation', 'clutter', 'grass'];
 const growsParts = node => GROWN_PART_FIELDS.some(field => node[field]);
-const NODE_KEYS_NEEDING_OWN_COPY = ['assetPart', 'asset', 'vegetation', 'clutter', 'grass', 'relations', 'ports', 'skin', 'instances', 'armature'];
+const NODE_KEYS_NEEDING_OWN_COPY = ['assetPart', 'asset', 'vegetation', 'clutter', 'grass', 'relations', 'ports', 'skin', 'instances', 'armature', 'place', 'anchors', 'geo'];
 
 /**
  * A copy of the staged recipe for a batch of plain field edits that clones only what the batch can change: the touched
@@ -1365,12 +1278,13 @@ function removeNode(candidate, operation) {
 
 /** A bounded CPU authoring session. Render adapters must treat geometry as immutable. */
 export function createAgentScene(input, inputLimits = {}, options = {}) {
-  const limits = resolveLimits(inputLimits);
+  const limits = resolveLimits(inputLimits, DEFAULT_LIMITS);
   const deferInitialFlush = optionalBoolean(options.deferInitialFlush, 'deferInitialFlush', false);
   const assetOutputCache = new Map();
   // The on-demand modules this scene's recipe and edits named. Default stages (flush ranking, floor sky) run only for these.
   const requestedModules = new Set(defaultStageModulesNamed(input));
   let state = null;
+  let v2Poses = input?.schemaVersion === 2 ? agentSceneModule('sceneV2').initV2Poses(input) : null;
   let revision = 0;
   let topologyRevision = 0;
   // Undo revisions the latest stage released to fit the vertex budget; the edit's answer tells the agent.
@@ -1398,9 +1312,11 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
   const revisionHistory = [];
 
   function snapshotState() {
+    const v2 = state.recipe.schemaVersion === 2 ? agentSceneModule('sceneV2') : null;
     return {
       // The staged recipe is read-only once committed and a restore copies the snapshot's recipe, so the snapshot shares it.
-      recipe: recipeWithoutAssetOutput(state.recipe),
+      recipe: v2 ? v2.exportV2Recipe(state.recipe, v2Poses) : recipeWithoutAssetOutput(state.recipe),
+      v2Poses: v2 ? v2.cloneV2Poses(v2Poses) : null,
       geometryRecords: new Map(state.geometryRecords),
       materialHandles: new Map(state.materialHandles),
       restParts: state.restParts,
@@ -1441,7 +1357,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
   // resident: the committed state's graph is moved in place instead of being built again.
   function canMoveStagedGraph(recipe, movedNodeIds, assetRuntime) {
     return Boolean(movedNodeIds && state && !state.poseGraph && assetRuntime === NO_ASSETS && !recipe.armatures &&
-      state.recipe.nodes.length === recipe.nodes.length && !recipe.nodes.some(node => node.relations?.length || node.assetPart || node.asset || growsParts(node)));
+      state.recipe.nodes.length === recipe.nodes.length && !recipe.nodes.some(node => node.relations?.length || node.place !== undefined || node.geo !== undefined || node.assetPart || node.asset || growsParts(node)));
   }
 
   function graphWithMovedNodes(recipe, movedNodeIds, localBounds) {
@@ -1455,8 +1371,9 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
     return state.graph;
   }
 
-  function stage(inputRecipe, preferred = null, removedNodes = new Set(), removedMaterials = new Set(), inputIsOwnedJson = false, movedNodeIds = null) {
+  function stage(inputRecipe, preferred = null, removedNodes = new Set(), removedMaterials = new Set(), inputIsOwnedJson = false, movedNodeIds = null, pendingPoses = v2Poses) {
     releasedRevisionCount = 0;
+    const v2 = inputRecipe?.schemaVersion === 2 ? agentSceneModule('sceneV2') : null;
     const recipe = normalizeRecipe(inputRecipe, limits, { alreadyCopied: inputIsOwnedJson });
     const placedRuntime = recipe.nodes.some(node => node.asset)
       ? agentSceneModule('assets').expandAssetPlacements(recipe, options.assets, limits, assetOutputCache, recipe.nodes.some(node => node.asset?.drive) ? agentSceneModule('drive').createAssetDrive : null)
@@ -1487,15 +1404,18 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
         availableRecords.set(record.signature, record);
       }
       // A recipe with no image map never loads the assets module, and needs no UVs (#3003).
-      const uvWriters = agentSceneModuleLoaded('assets') && agentSceneModule('assets').primitiveUvWriters(recipe);
+      const uvWriters = v2 ? v2.v2PrimitiveUvWriters(recipe) : (agentSceneModuleLoaded('assets') && agentSceneModule('assets').primitiveUvWriters(recipe));
       const plans = recipe.geometries.map(definition => {
         const addUvs = uvWriters && uvWriters.get(definition.id);
-        const signature = geometrySignature(definition, definitionsById, buildHeightSources) + (addUvs ? '|uvs' : '');
+        const signature = (v2 ? v2.v2GeometrySignature(definition, definitionsById, buildHeightSources, V2_NORMALIZE_HELPERS) : geometrySignature(definition, definitionsById, buildHeightSources)) + (addUvs ? '|uvs' : '');
         const preferredRecord = preferred?.geometryRecords.get(definition.id);
         const activeRecord = state?.geometryRecords.get(definition.id);
         const existing = [preferredRecord, activeRecord, availableRecords.get(signature)]
           .find(record => record?.signature === signature);
-        return { definition, signature, addUvs, existing, estimatedVertices: definition.type === 'asset' ? 0 : geometryEstimate(definition, { definitions: definitionsById, chain: [] }) };
+        const estimatedVertices = definition.type === 'asset'
+          ? 0
+          : (v2 ? v2.v2GeometryEstimate(definition, { definitions: definitionsById, chain: [] }, V2_NORMALIZE_HELPERS) : geometryEstimate(definition, { definitions: definitionsById, chain: [] }));
+        return { definition, signature, addUvs, existing, estimatedVertices };
       });
       const residentStats = geometryStats(ownedRecords);
       const pendingVertices = plans.filter(plan => !plan.existing).reduce((total, plan) => total + plan.estimatedVertices, 0);
@@ -1524,9 +1444,9 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
       placeholders.set(plan.definition.id, geometry);
       placeholderBounds.set(geometry, plan.existing?.bounds ?? { min: [0, 0, 0], max: [0, 0, 0] });
     }
-    // With every geometry resident and no relations to solve, the compile below sees the same inputs and checks the same things.
+    // With every geometry resident and no relations/place to solve, the compile below sees the same inputs and checks the same things.
     const everyGeometryResident = plans.every(plan => plan.existing);
-    const compiledBelow = everyGeometryResident && !recipe.nodes.some(node => node.relations?.length);
+    const compiledBelow = everyGeometryResident && !recipe.nodes.some(node => node.relations?.length || (v2 && v2.hasV2Place(node)));
     const reusesGraph = everyGeometryResident && canMoveStagedGraph(recipe, movedNodeIds, assetRuntime);
     if (!compiledBelow && !reusesGraph) compile(recipe, placeholders, placeholderBounds, limits);
 
@@ -1538,11 +1458,14 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
         const geometry = assetRuntime.geometryParts.get(plan.definition.id);
         record = Object.freeze({ signature: plan.signature, geometry, bounds: boundsFor(geometry, mat4.create()), vertices: 0, geometryBytes: 0, assetBytes: geometryBufferBytes(geometry), estimatedVertices: 0 });
       } else if (!record) {
-        const built = generateGeometry(plan.definition, Math.min(limits.maxVertices, 1_000_000), { definitions: definitionsById, chain: [], heightSources: buildHeightSources });
+        const scope = { definitions: definitionsById, chain: [], heightSources: buildHeightSources };
+        const built = v2
+          ? v2.v2GenerateGeometry(plan.definition, Math.min(limits.maxVertices, 1_000_000), scope, V2_NORMALIZE_HELPERS)
+          : generateGeometry(plan.definition, Math.min(limits.maxVertices, 1_000_000), scope);
         const geometry = Object.freeze(plan.addUvs ? plan.addUvs(built) : built);
         const geometryBytes = geometryBufferBytes(geometry);
         const vertices = geometry.positions.length / 3;
-        if (plan.definition.type === 'mesh' || plan.definition.type === 'fragment') {
+        if (['mesh', 'fragment', 'csg', 'array'].includes(plan.definition.type)) {
           // Edits can grow a mesh past its estimate. Undo history never blocks an edit, so release the oldest revisions before refusing.
           while (revisionHistory.length > 0 && residentStats.vertices + pendingVertices - plan.estimatedVertices + vertices > limits.maxVertices) {
             revisionHistory.shift();
@@ -1576,6 +1499,9 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
         geometries,
         (geometry, region) => agentSceneModule('mesh').taggedFacePositions(geometry, region),
       );
+    }
+    if (v2) {
+      v2.solveV2ConstraintsForStage(recipe, geometries, sceneBvhCache, pendingPoses);
     }
     const graph = (reusesGraph ? graphWithMovedNodes(recipe, movedNodeIds, localBounds) : compile(recipe, geometries, localBounds, limits));
     const skinBindings = bindSkins({ recipe, graph, geometryRecords, cache: skinCache });
@@ -2110,6 +2036,13 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
     }
   }
 
+  function restoreSnapshot(snapshot, actor) {
+    const nextPoses = snapshot.v2Poses ? agentSceneModule('sceneV2').cloneV2Poses(snapshot.v2Poses) : null;
+    const nextRevision = commit(stage(snapshot.recipe, snapshot, new Set(), new Set(), false, null, nextPoses), true, actor);
+    v2Poses = nextPoses;
+    return nextRevision;
+  }
+
   try {
     commit(stage(input), false);
   } catch (error) {
@@ -2261,7 +2194,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
       return structuredClone(state.recipe.shadow);
     },
     exportRecipe() {
-      return authoredRecipe(state.recipe);
+      return state.recipe.schemaVersion === 2 ? agentSceneModule('sceneV2').exportV2Recipe(state.recipe, v2Poses) : authoredRecipe(state.recipe);
     },
     /** Bone nodes at rest and a clip baked from motion, as `exportGlb` options. Leaves the pose where it was. */
     rigExport(options = {}) {
@@ -2283,8 +2216,10 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
       }
       const operations = copiedJson(inputOperations, limits.maxRecipeBytes);
       for (const name of defaultStageModulesNamed(operations)) requestedModules.add(name);
-      const onlyFieldEdits = operations.every(operation => FIELD_EDIT_OPERATIONS.has(operation.type) && !('removeTracks' in operation));
-      const candidate = (onlyFieldEdits && fieldEditCandidate(state.recipe, operations)) || authoredRecipe(state.recipe);
+      const v2 = state.recipe.schemaVersion === 2 ? agentSceneModule('sceneV2') : null;
+      const pendingPoses = v2 ? v2.cloneV2Poses(v2Poses) : null;
+      const onlyFieldEdits = !v2 && operations.every(operation => FIELD_EDIT_OPERATIONS.has(operation.type) && !('removeTracks' in operation));
+      const candidate = (onlyFieldEdits && fieldEditCandidate(state.recipe, operations)) || (v2 ? v2.authoredV2Candidate(state.recipe, v2Poses) : authoredRecipe(state.recipe));
       const removedNodes = new Set();
       const removedMaterials = new Set();
       const removals = [];
@@ -2337,6 +2272,9 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
         }
         const addition = Object.hasOwn(ADDITION_FIELDS, operation.type) ? ADDITION_FIELDS[operation.type] : null;
         if (addition) {
+          if (v2 && v2.applyV2NodeOrGeometryOp(candidate, operation, pendingPoses, V2_NORMALIZE_HELPERS)) {
+            continue;
+          }
           const [collection, field] = addition;
           knownKeys(operation, ['type', field], 'operation');
           const record = operation[field];
@@ -2400,9 +2338,11 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
           continue;
         }
         if (operation.type === 'remove-node') {
-          for (const id of removeNode(candidate, operation)) {
+          const removedIds = removeNode(candidate, operation);
+          for (const id of removedIds) {
             removedNodes.add(id);
           }
+          if (v2) v2.applyV2NodeOrGeometryOp(candidate, operation, pendingPoses, V2_NORMALIZE_HELPERS, removedIds);
           continue;
         }
         const removal = Object.hasOwn(REMOVAL_FIELDS, operation.type) ? REMOVAL_FIELDS[operation.type] : null;
@@ -2423,6 +2363,9 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
         let target;
         let fields;
         if (operation.type === 'set-node') {
+          if (v2 && v2.applyV2NodeOrGeometryOp(candidate, operation, pendingPoses, V2_NORMALIZE_HELPERS)) {
+            continue;
+          }
           fields = NODE_FIELDS;
           target = candidate.nodes.find(node => node.id === operation.id);
         } else if (operation.type === 'set-material') {
@@ -2449,10 +2392,12 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
           }
         }
       }
-      assertRemovedResourcesUnused(candidate, removals);
+      assertRemovedResourcesUnused(candidate, removals, REMOVAL_FIELDS);
       // Plain field edits put only values the operation copy already checked into the candidate, so the recipe is not copied and checked a second time.
       try {
-        return commit(stage(candidate, null, removedNodes, removedMaterials, onlyFieldEdits, onlyFieldEdits ? poseEditNodeIds(operations) : null), true, options.actor, operations);
+        const nextRevision = commit(stage(candidate, null, removedNodes, removedMaterials, onlyFieldEdits, onlyFieldEdits ? poseEditNodeIds(operations) : null, pendingPoses), true, options.actor, operations);
+        if (v2) v2Poses = pendingPoses;
+        return nextRevision;
       } catch (error) {
         pendingGraphRestore?.();
         throw error;
@@ -2569,7 +2514,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
       if (!checkpoint) {
         throw invalidField('checkpointId', handle, 'a checkpointId that scene_checkpoint returned and you have not released');
       }
-      return commit(stage(checkpoint.recipe, checkpoint), true, options.actor);
+      return restoreSnapshot(checkpoint, options.actor);
     },
     /** Go back to an earlier revision that scene_apply or scene_restore left behind; no checkpoint is needed. */
     restoreRevision(target, options = {}) {
@@ -2581,7 +2526,7 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
           ? `one of the kept revisions: ${kept.join(', ')} (the last ${REVISION_HISTORY_LIMIT} are kept; older ones are dropped)`
           : 'a revision this session kept, but none is kept yet because nothing has been edited; apply an edit first');
       }
-      return commit(stage(entry.snapshot.recipe, entry.snapshot), true, options.actor);
+      return restoreSnapshot(entry.snapshot, options.actor);
     },
     /**
      * Replace the recipe of this scene with another whole recipe, as one transaction. Geometry, material handles and parts
@@ -2589,7 +2534,10 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
      */
     restoreRecipe(recipe, options = {}) {
       expected(options);
-      return commit(stage(recipe), true, options.actor);
+      const nextPoses = recipe?.schemaVersion === 2 ? agentSceneModule('sceneV2').initV2Poses(recipe) : null;
+      const nextRevision = commit(stage(recipe, null, new Set(), new Set(), false, null, nextPoses), true, options.actor);
+      v2Poses = nextPoses;
+      return nextRevision;
     },
     releaseCheckpoint(handle) {
       if (!checkpoints.delete(handle)) {

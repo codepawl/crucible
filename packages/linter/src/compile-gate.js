@@ -2,6 +2,7 @@ import { meshFromGeometry } from '../../../src/mesh-convert.js';
 import { lintMesh } from '../../../src/mesh-lint.js';
 import { createDiagnosticBag } from '../../../src/diagnostic-bag.js';
 import { buildChildrenMap } from '../../../src/node-bounds.js';
+import { compileSceneV2 } from '../../scene-v2/index.mjs';
 import { extractIgnoreMap, LINTER_RULES, resolveLinterOptions } from './rules.js';
 
 // Pure-CPU Compiler Gate (hard-block errors).
@@ -341,7 +342,12 @@ function checkGeometryTopology(parts, recipe, bag, rules) {
   const geometryTypesByNode = new Map();
   const definitionTypes = new Map((recipe?.geometries ?? []).map(definition => [definition.id, definition.type]));
   for (const node of recipe?.nodes ?? []) {
-    if (node?.id && node.geometry) {
+    if (!node?.id) {
+      continue;
+    }
+    if (recipe?.schemaVersion === 2 && node.geo?.type) {
+      geometryTypesByNode.set(node.id, node.geo.type);
+    } else if (node.geometry) {
       geometryTypesByNode.set(node.id, definitionTypes.get(node.geometry) ?? null);
     }
   }
@@ -463,6 +469,21 @@ function checkGeometryTopology(parts, recipe, bag, rules) {
   }
 }
 
+function isV2RuleEnabled(code, rules) {
+  switch (code) {
+    case 'UNKNOWN_REF':
+      return rules.unknownRef;
+    case 'CYCLIC_CONSTRAINT':
+      return rules.cyclicConstraint;
+    case 'CONFLICTING_CONSTRAINTS':
+      return rules.conflictingConstraints;
+    case 'INVALID_PARAM':
+      return rules.invalidParam;
+    default:
+      return true;
+  }
+}
+
 /**
  * Run the Compiler gate over a scene recipe and optional built parts.
  * Returns a bounded `DiagnosticBag` result with `stage: "compiler"`.
@@ -471,9 +492,26 @@ export function compileScene({ recipe = null, parts = [] } = {}, options = {}) {
   const resolved = resolveLinterOptions(options);
   const ignore = extractIgnoreMap(recipe, resolved.ignore);
   const bag = createDiagnosticBag({ maxFindings: resolved.maxFindings, ignore });
-  if (recipe) {
+  let suppressedFromV2 = 0;
+  if (recipe?.schemaVersion === 2) {
+    const v2Result = compileSceneV2(recipe, { maxFindings: 1000, ignore });
+    suppressedFromV2 = v2Result.counts?.suppressed ?? 0;
+    for (const finding of v2Result.findings) {
+      if (!isV2RuleEnabled(finding.code, resolved.rules)) {
+        continue;
+      }
+      bag.add({
+        ...finding,
+        priority: LINTER_RULES[finding.code]?.priority ?? 0,
+      });
+    }
+  } else if (recipe) {
     checkRecipeReferencesAndParams(recipe, bag, resolved.rules);
   }
   checkGeometryTopology(parts, recipe, bag, resolved.rules);
-  return bag.toResult({ stage: 'compiler', maxFindings: resolved.maxFindings });
+  const result = bag.toResult({ stage: 'compiler', maxFindings: resolved.maxFindings });
+  if (suppressedFromV2 > 0) {
+    result.counts.suppressed += suppressedFromV2;
+  }
+  return result;
 }
