@@ -3,29 +3,29 @@ import { invalidField } from './field-error.js';
 const FULL_TURN = Math.PI * 2;
 const MAX_PRIMITIVE_VERTICES = 1_000_000;
 
-function integer(value, minimum, maximum, name) {
+export function integer(value, minimum, maximum, name) {
   if (!Number.isInteger(value) || value < minimum || value > maximum) {
     throw new RangeError(`${name} must be an integer from ${minimum} to ${maximum}.`);
   }
 }
 
-function finiteFloat(value, name) {
+export function finiteFloat(value, name) {
   if (!Number.isFinite(value) || !Number.isFinite(Math.fround(value))) {
     throw new TypeError(`${name} must be a finite Float32 value.`);
   }
 }
 
-function primitiveBudget(vertices) {
+export function primitiveBudget(vertices) {
   if (vertices > MAX_PRIMITIVE_VERTICES) {
     throw new RangeError('Primitive exceeds one million vertices. Reduce segments or subdivisions.');
   }
 }
 
-function periodicAngle(fraction) {
+export function periodicAngle(fraction) {
   return fraction === 1 ? 0 : fraction * FULL_TURN;
 }
 
-function geometry(positions, normals, indices) {
+export function geometry(positions, normals, indices) {
   return {
     positions: new Float32Array(positions),
     normals: new Float32Array(normals),
@@ -34,7 +34,7 @@ function geometry(positions, normals, indices) {
 }
 
 // The sampled surfaces share one winding convention; zero-area pole triangles are omitted.
-function surface(columns, rows, sample) {
+export function surface(columns, rows, sample) {
   const positions = [];
   const normals = [];
   const indices = [];

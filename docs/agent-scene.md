@@ -83,7 +83,7 @@ An edit of a scene that holds 100,000 or more triangles to rank (a large scan) d
 
 ## Recipe contract
 
-The recipe must contain `format`, `schemaVersion`, `geometries`, `materials`, and `nodes`.
+The recipe must contain `format`, `schemaVersion` (`1` or `2`), `nodes`, and for `schemaVersion: 1` also `geometries` and `materials` (`schemaVersion: 2` makes `geometries` and `materials` optional and prefers inline `node.geo`).
 The optional `camera` object supplies a perspective camera, or an orthographic one with `projection: 'orthographic'` and `orthoScale` (view height in metres, default 4). The lens is `fov` (vertical degrees) or `focalLength` in millimetres with `sensorWidth` (default 36); giving both is an error. `shift: [x, y]` moves the frame by a fraction of its width and height, positive right and up. `fStop` (0.7 to 64) turns on depth of field focused on `target` (1.4 or lower is full blur); `focusDistance` (metres along the view axis, positive, needs `fStop`) puts the focus plane there instead, so the subject can stay sharp without moving `target`, in the rasterizer and the path tracer alike (it is not the `effects.depthOfField.focusDistance` of the blur effect, nor a motion track: the lens keeps it while camera tracks move the camera) and cannot be combined with `effects.depthOfField.blur`. In a `set-camera` operation `fStop: null` turns depth of field off and clears `focusDistance` with it, and `focusDistance: null` clears only the focus plane (back to the target); `fStop: null` with a numeric `focusDistance` is an error. The other optional lens fields clear the same way in `set-camera` (`projection: null` also drops `orthoScale`, `focalLength: null` also drops `sensorWidth`, `shift: null`); `eye`, `target`, `up`, `fov`, `near` and `far` always have a value, so null on them fails with the default to pass. A recipe `camera` takes none of them as null: leave the field out. The path tracer draws perspective cameras without shift.
 All objects reject unknown keys.
 Inputs must contain plain, finite, acyclic JSON data without accessors, sparse arrays, or executable values.
@@ -593,6 +593,57 @@ A sign on one face of a part is a `plane` node, a child of the part, sized by it
     { "id": "shop-sign", "parent": "shop", "geometry": "plane", "material": "sign", "translation": [0, 0.2, 0.502], "scale": [0.5, 0.267, 1], "decal": true },
     { "id": "tag", "parent": "walker", "geometry": "plane", "material": "name", "billboard": { "screenHeight": 0.03 } } ] }
 ```
+
+## Scene schema v2
+
+`schemaVersion: 2` builds scenes directly in metres with inline `node.geo` shapes, Euler degree rotations, semantic anchors and a 6-constraint placement DAG (`scene_capabilities` topics `sceneV2` and `constraints`), while `schemaVersion: 1` recipes keep the untouched v1 path.
+
+```json
+{
+  "format": "crucible.scene",
+  "schemaVersion": 2,
+  "materials": [{ "id": "oak", "color": [0.45, 0.28, 0.14], "roughness": 0.7 }],
+  "nodes": [
+    { "id": "floor", "geo": { "type": "plane", "width": 6, "depth": 6 } },
+    { "id": "table", "geo": { "type": "box", "size": [1.6, 0.06, 0.8], "bevel": 0.01 }, "material": "oak", "place": { "kind": "rest_on", "to": "floor", "offset": 0.72 } },
+    { "id": "lamp", "geo": { "type": "capsule", "radius": 0.08, "height": 0.35 }, "rotation": [0, 30, 0], "place": [{ "kind": "rest_on", "to": "table" }, { "kind": "keep_inside", "to": "table", "margin": 0.1 }] }
+  ]
+}
+```
+
+### Inline `geo`, meter baking and new primitives
+
+In `schemaVersion: 2`, a mesh node carries an inline `geo` object (mutually exclusive with a shared `geometry` ID) and optional `material` (defaults to `"default"`). Omit `geo`, `geometry` and `material` for a `group` node. Identical inline `geo` specs share one deduplicated geometry buffer, and `exportRecipe()` round-trips the authored `node.geo`.
+
+All dimensions in `geo` are in metres and baked directly into vertex positions with isotropic bevels so nodes stay at `scale: [1, 1, 1]` without distorting bevels or UVs:
+
+| Type | Key meter fields | Notes |
+| --- | --- | --- |
+| `box` | `size` (`[w, h, d]` or number) or `width`, `height`, `depth`, `bevel`, `subdivisions` | Isotropic meter bevel (`0 <= bevel < minDim / 2`). |
+| `cylinder` | `radius`, `height`, `segments`, `bevel`, `bevelSegments` | Along Y; isotropic meter bevel (`bevel <= min(radius, height / 2)`). |
+| `sphere` | `radius` or `size: [dx, dy, dz]`, `segments`, `rings` | Radius and size in metres. |
+| `capsule` | `radius`, `height`, `segments`, `rings` | Closed manifold along Y (`height >= 2 * radius`; omits barrel when `height === 2 * radius`). |
+| `plane` | `width`, `depth` or `size: [w, d]`, `segments` | Y-up sheet in XZ at `y = 0` facing `+Y` (`grid` stays XY facing `+Z`). |
+| `cone` | `radiusTop`, `radiusBottom`, `height`, `segments` | Along Y in metres. |
+| `icoSphere`, `torus`, `circle`, `line` | `radius`, `tubeRadius`, `innerRadius`, `from`, `to` | Meter-sized dimensions. |
+| `sweep` | `points`, `profile`, `closed`, `kind` (`bezier` or `poly`), `radius`, `taper`, `twist` (deg), `resolution`, `radialSegments` | Sweeps a closed or open curve along points. |
+| `csg` | `operation` (`union`, `difference`, `intersect`), `base`, `cutter`, `cutterTransform`, `name` | Closed-operand booleans (rejects open `plane`, `grid`, `circle`, `line`; max depth 4). |
+| `array` | `item`, `count`, `offset`, `relativeOffset`, `grid`, `curve`, `seed`, `merge`, `realize` | Realizes merged instances by default, or expands child instance nodes when `realize: false`. |
+
+Passthrough v1 types (`lathe`, `extrude`, `tube`, `curve`, `sdf`, `text`, `terrain`, `cloud`, `floorPlan`, `mesh`, `fragment`, `dented`) also work in `schemaVersion: 2`.
+
+### Euler rotations, semantic anchors and `place` constraints
+
+- **Rotation**: `node.rotation` accepts `[rx, ry, rz]` Euler angles in degrees (XYZ order) as well as `[x, y, z, w]` quaternions. Authored Euler angles round-trip on `exportRecipe()`.
+- **Auto Semantic Anchors**: Every mesh or non-empty `group` node exposes deterministic world-space anchors: `center`, `origin`, 6 faces (`top`, `bottom`, `right`, `left`, `front`, `back`), 12 edges (`top_front`, `bottom_left`, `front_right`, ...), 8 corners (`top_front_left`, ...), tagged face sub-bounds (`tag:<name>`, `tag:<name>.<subAnchor>`), and custom `node.anchors.<name>` (`{ position, normal?, up? }`, up to 32 entries).
+- **6-constraint `place` DAG**: `node.place` takes one constraint or an array of up to 8 constraints evaluated in topological dependency order (with parent-space inverse conversion and authored-pose idempotency across `apply()` calls):
+  - `rest_on`: `{ kind: "rest_on", to?, anchor?, targetAnchor?, surface?, offset? }` — rests on `"ground"`, a target node (5-ray BVH surface cast by default or `"bounds"`), or the scene below (`to` omitted). Claims Y.
+  - `attach`: `{ kind: "attach", to, from?, at?, offset?, alignNormals?, roll? }` — mates `from` anchor to `at` anchor, optionally aligning normals (with `roll` twist in degrees). Claims XYZ.
+  - `align`: `{ kind: "align", to, axis, at?, targetAt?, offset? }` — aligns one or more axes (`"x"`, `"y"`, `"z"`) to a target node anchor/extent or numeric world coordinate. Claims listed axes.
+  - `keep_inside`: `{ kind: "keep_inside", to, margin?, axes? }` — clamps bounds inside a container's interior; reports `CONFLICTING_CONSTRAINTS` if too large or if clamping conflicts with a locked equality axis.
+  - `clear_of`: `{ kind: "clear_of", to, gap?, mode?, pushAxis? }` — separates bounds from one or more obstacle nodes (`"2d"` XZ or `"3d"` XYZ, up to 8 passes); reports `CONFLICTING_CONSTRAINTS` if no free axis can clear `gap`.
+  - `offset` / `rotate`: `{ kind: "offset", by, space?, anchor? }` (`"world"`, `"local"`, `"anchor"`) and `{ kind: "rotate", by, space? }` (`"local"`, `"world"`, degrees) — applied after equality placement and before `keep_inside` / `clear_of`.
+- **Diagnostics**: `node.lint_ignore` accepts a rule code or array of `{ code, peer? }` rules. Invalid refs, dependency loops, conflicting axis claims and bad parameters report `UNKNOWN_REF`, `CYCLIC_CONSTRAINT`, `CONFLICTING_CONSTRAINTS` and `INVALID_PARAM`.
 
 ## Transactions and ownership
 

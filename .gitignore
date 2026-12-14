@@ -33,3 +33,4 @@ __pycache__/
 
 coverage/
 packages/linter/dist/
+packages/scene-v2/dist/

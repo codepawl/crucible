@@ -4,6 +4,7 @@
 // size). createAgentScene is still synchronous; when a needed module is missing it says which call to make.
 
 const MODULE_LOADERS = {
+  sceneV2: () => import('./agent-scene-v2.js'),
   mesh: () => import('./agent-mesh-engine.js'),
   modeling: () => import('./modeling.js'),
   toCurve: () => import('./mesh-to-curve-sweep.js'),
@@ -103,13 +104,13 @@ const DEFAULT_STAGE_MARKERS = {
 
 // Each test errs on the side of loading: a false positive costs a chunk, a false negative a clear error.
 const MODULE_MARKERS = {
-  mesh: ['"type":"mesh"', '"instances"', '"separate-faces"', '"join-meshes"', '"apply-transform"', '"set-origin"', '"set-dimensions"'],
+  mesh: ['"type":"mesh"', '"type":"csg"', '"type":"array"', '"instances"', '"separate-faces"', '"join-meshes"', '"apply-transform"', '"set-origin"', '"set-dimensions"'],
   meshParts: ['"separate-faces"', '"join-meshes"', '"assign-face-material"'],
   applyTransform: ['"apply-transform"', '"set-origin"', '"set-dimensions"'],
   operators: ['"operator"'],
   // A recipe that carries a lock needs the check that keeps agent calls off it.
   locks: ['"locked"', '"lockedAxes"'],
-  modeling: ['"type":"lathe"', '"type":"extrude"', '"type":"tube"', '"type":"curve"', '"type":"sdf"', '"type":"cloud"'],
+  modeling: ['"type":"sweep"', '"type":"lathe"', '"type":"extrude"', '"type":"tube"', '"type":"curve"', '"type":"sdf"', '"type":"cloud"'],
   toCurve: ['"op":"to_curve"'],
   text: ['"type":"text"'],
   motion: ['"motion":{', '"bake-motion"', '"add-explosion"'],
@@ -200,8 +201,24 @@ const MODULE_MARKERS = {
   bloomPyramid: [/"bloom":\{/, /"bloomStrength":/],
 };
 
-/** Whether a recipe, operation list or edit list contains a boolean edit, which needs loadMeshBooleans() first. */
+function hasV2Csg(value, depth = 0) {
+  if (!value || typeof value !== 'object' || depth > 16) return false;
+  if (Array.isArray(value)) return value.some(entry => hasV2Csg(entry, depth + 1));
+  if (value.type === 'csg') return true;
+  if (value.geo && hasV2Csg(value.geo, depth + 1)) return true;
+  if (value.base && hasV2Csg(value.base, depth + 1)) return true;
+  if (value.cutter && hasV2Csg(value.cutter, depth + 1)) return true;
+  if (value.item && hasV2Csg(value.item, depth + 1)) return true;
+  if (Array.isArray(value.geometries) && hasV2Csg(value.geometries, depth + 1)) return true;
+  if (Array.isArray(value.nodes) && hasV2Csg(value.nodes, depth + 1)) return true;
+  if (value.node && hasV2Csg(value.node, depth + 1)) return true;
+  if (value.geometry && typeof value.geometry === 'object' && hasV2Csg(value.geometry, depth + 1)) return true;
+  return false;
+}
+
+/** Whether a recipe, operation list or edit list contains a boolean edit or v2 csg, which needs loadMeshBooleans() first. */
 export function needsMeshBooleans(value) {
+  if (hasV2Csg(value)) return true;
   return JSON.stringify(value ?? null).includes('"op":"boolean"');
 }
 
@@ -227,8 +244,109 @@ function namedModules(value, markers, fallback) {
   return Object.keys(markers).filter(name => markers[name].some(marker => (marker instanceof RegExp ? marker.test(compact) : compact.includes(marker))));
 }
 
+function collectV2GeoModules(geo, modules, depth = 0) {
+  if (!geo || typeof geo !== 'object' || depth > 16) return;
+  const type = geo.type;
+  if (type === 'csg') {
+    modules.add('mesh');
+    collectV2GeoModules(geo.base, modules, depth + 1);
+    collectV2GeoModules(geo.cutter, modules, depth + 1);
+  } else if (type === 'mesh') {
+    modules.add('mesh');
+    if (geo.base) collectV2GeoModules(geo.base, modules, depth + 1);
+  } else if (type === 'array') {
+    modules.add('mesh');
+    if (geo.curve) modules.add('modeling');
+    collectV2GeoModules(geo.item, modules, depth + 1);
+  } else if (['sweep', 'lathe', 'extrude', 'tube', 'curve', 'sdf', 'cloud', 'line'].includes(type)) {
+    modules.add('modeling');
+  } else if (type === 'text') modules.add('text');
+  else if (type === 'terrain') modules.add('terrain');
+  else if (type === 'floorPlan') modules.add('floorPlan');
+  else if (type === 'fragment') modules.add('fracture');
+  else if (type === 'dented') modules.add('vehicleDamage');
+}
+
+function v2RecipeModulesFallback(recipe) {
+  const modules = new Set(['sceneV2']);
+  for (const geometry of Array.isArray(recipe.geometries) ? recipe.geometries : []) collectV2GeoModules(geometry, modules);
+  for (const node of Array.isArray(recipe.nodes) ? recipe.nodes : []) {
+    if (!node || typeof node !== 'object') continue;
+    if (node.geo) collectV2GeoModules(node.geo, modules);
+    if (node.place !== undefined || node.relations !== undefined || node.ports !== undefined) modules.add('relations');
+    if (node.asset !== undefined || node.faceImages !== undefined) modules.add('assets');
+    if (node.vegetation !== undefined) modules.add('vegetation');
+    if (node.clutter !== undefined) modules.add('clutter');
+    if (node.grass !== undefined) modules.add('grass');
+    if (node.billboard !== undefined) modules.add('textBillboard');
+    if (node.collections !== undefined) modules.add('collections');
+    if (node.instances !== undefined) modules.add('mesh');
+    if (node.properties?.locked !== undefined || node.properties?.lockedAxes !== undefined) modules.add('locks');
+  }
+  for (const material of Array.isArray(recipe.materials) ? recipe.materials : []) {
+    if (!material || typeof material !== 'object') continue;
+    if (material.pattern !== undefined || material.layers !== undefined) modules.add('patterns');
+    if (material.preset !== undefined) modules.add('materialPresets');
+    if (material.text !== undefined) modules.add('textPanel');
+    if (material.subsurface !== undefined) modules.add('subsurfaceShader');
+    if (material.surfaceCover !== undefined) modules.add('surfaceCover');
+    if (material.retro !== undefined) modules.add('retroShader');
+    if (material.waterGlint !== undefined) modules.add('glitterShader');
+    if (material.emissionMask !== undefined) modules.add('emissionMask');
+    if (material.snippet !== undefined) modules.add('materialSnippet');
+    if ((material.anisotropy ?? 0) > 0 || (material.iridescence ?? 0) > 0 || (material.softEdge ?? 0) > 0) modules.add('layerShaders');
+    if ((material.transmission ?? 0) > 0 || material.tag === 'liquid' || material.tag === 'foam' || material.preset === 'glass') modules.add('liquidShader');
+    if ((material.toon ?? 0) > 0 || material.toonRim || material.toonBase) modules.add('lineArt');
+    if (material.tag === 'water' || material.waterPreset || material.absorption || material.turbidity || material.caustics || material.waterRamp) modules.add('worldMaterials');
+    if ((material.metallic ?? 0) >= 0.5) modules.add('reflections');
+    if (material.heightScale > 0) modules.add('heightParallaxShader');
+    if (material.detailNormalMap !== undefined) modules.add('detailNormalShader');
+    if (material.bakeFrom !== undefined) modules.add('bakeDetail');
+    if (['map', 'colorMap', 'normalMap', 'roughnessMap', 'metallicMap', 'occlusionMap', 'heightMap', 'detailNormalMap', 'textureSet', 'bakeFrom'].some(field => material[field] !== undefined)) modules.add('assets');
+  }
+  if (recipe.motion != null) modules.add('motion');
+  if (recipe.physics != null) modules.add('physics');
+  if (recipe.cloth != null) modules.add('cloth');
+  if (recipe.particles != null) modules.add('particles');
+  if (recipe.timeline != null) modules.add('timeline');
+  if (recipe.bake != null) { modules.add('bake'); modules.add('bakeDeferred'); }
+  if (recipe.postPasses !== undefined || recipe.postPassesAntialias !== undefined) modules.add('userPass');
+  if (recipe.pixelGrid != null) modules.add('pixelGrid');
+  if (recipe.game != null) modules.add('game');
+  if (recipe.collections !== undefined) modules.add('collections');
+  const environment = recipe.environment;
+  if (environment && typeof environment === 'object') {
+    if (environment.sky?.type === 'physical' || environment.sky?.type === 'gradient') modules.add('physicalSky');
+    if (environment.skybox !== undefined) modules.add('skybox');
+    if (environment.reflectionHdri !== undefined) modules.add('reflectionEnvironment');
+    if (environment.lines != null) modules.add('lineArt');
+    if (environment.rain != null) modules.add('rain');
+    if (environment.puddles != null) modules.add('waterReflection');
+    if (environment.viewTransform !== undefined || environment.look !== undefined) modules.add('viewTransform');
+    if (environment.volumeFog !== undefined || environment.localVolumes !== undefined) modules.add('fogShader');
+    if (environment.keyAffects !== undefined) modules.add('lightLinking');
+    for (const lightField of ['pointLights', 'spotLights', 'areaLights']) {
+      for (const light of Array.isArray(environment[lightField]) ? environment[lightField] : []) {
+        if (light?.affects !== undefined) modules.add('lightLinking');
+        if (light?.parent !== undefined || light?.face !== undefined) modules.add('lightParenting');
+      }
+    }
+    if (environment.shadowCascades !== undefined || (Array.isArray(environment.areaLights) && environment.areaLights.length > 0)) modules.add('cascades');
+  }
+  const effects = recipe.effects;
+  if (effects && typeof effects === 'object') {
+    if (effects.bloom !== undefined) modules.add('bloomPyramid');
+    if ((effects.motionBlur?.objects ?? 0) > 0) modules.add('objectMotionBlur');
+    if (['colorBalance', 'colorCorrection', 'sunRays', 'glare', 'lensDistortion', 'stylize', 'composite', 'localToneMapping', 'autoExposure', 'distortion', 'flash'].some(key => effects[key] !== undefined)) modules.add('postSteps');
+  }
+  return [...modules];
+}
+
 /** Names of the on-demand modules a recipe, or a list of edit operations, needs. */
 export function agentSceneModulesNeeded(value) {
+  if (value && typeof value === 'object' && !Array.isArray(value) && value.schemaVersion === 2) {
+    return loadedModules.sceneV2 ? loadedModules.sceneV2.v2ModulesNeeded(value) : v2RecipeModulesFallback(value);
+  }
   return namedModules(value, MODULE_MARKERS, Object.keys(MODULE_LOADERS));
 }
 
@@ -250,6 +368,12 @@ function loadModule(name) {
 
 /** Load the modules a recipe (or a list of edit operations) needs. Safe to call repeatedly. */
 export async function loadAgentSceneModules(value) {
+  if (value && typeof value === 'object' && !Array.isArray(value) && value.schemaVersion === 2) {
+    const sceneV2 = await loadModule('sceneV2');
+    const needed = new Set([...sceneV2.v2ModulesNeeded(value), ...defaultStageModulesNamed(value)]);
+    await Promise.all([...needed].map(loadModule));
+    return;
+  }
   await Promise.all(agentSceneModulesNeeded(value).map(loadModule));
 }
 

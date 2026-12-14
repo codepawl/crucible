@@ -38,7 +38,7 @@ const RECIPE_CASES = [
   ['a duplicate ID names the collection', recipe => { recipe.nodes[1].id = 'body'; }, RangeError, /^nodes\[1\]\.id: got "body"; expected an ID no other nodes entry uses; rename one, or remove the other\.$/],
   ['a geometry type outside the list names the list', recipe => { recipe.geometries[0].type = 'blob'; }, TypeError, /^geometries\[0\]\.type: got "blob"; expected one of box, cylinder.*terrain, cloud, fragment, dented, floorPlan.$/],
   ['a point list gives the range and an example', recipe => { recipe.geometries.push({ id: 'ring', type: 'lathe', profile: [[1, 0]] }); }, RangeError, /^geometries\[2\]\.profile: got "1 points"; expected a list of 2 to 4096 points of 2 numbers, such as \[\[0,0\],\[1,1\]\]\.$/],
-  ['a wrong schema version gives the expected value', recipe => { recipe.schemaVersion = 2; }, RangeError, /^schemaVersion: got 2; expected 1\.$/],
+  ['a wrong schema version gives the expected value', recipe => { recipe.schemaVersion = 3; }, RangeError, /^schemaVersion: got 3; expected 1 or 2\.$/],
   // src/agent-terrain.js
   ['a terrain size outside its range', recipe => { recipe.geometries.push({ id: 'ground', type: 'terrain', size: 0 }); }, RangeError, /^geometries\[2\]\.terrain\.size: got 0; expected a number from 1 to 2000, such as 40\.$/],
   ['a terrain resolution that is not whole', recipe => { recipe.geometries.push({ id: 'ground', type: 'terrain', resolution: 8.5 }); }, RangeError, /^geometries\[2\]\.terrain\.resolution: got 8\.5; expected a whole number, such as 64\.$/],
@@ -99,7 +99,6 @@ test('direct mesh and terrain builders name the field and the next step', () => 
 // recipe field can fix. A new raw throw fails this test until it uses invalidField or is listed.
 const RAW_THROWS_LEFT = {
   'src/agent-scene.js': [
-    "'maxNodes cannot exceed 4096.');",
     "'Camera matrices must remain finite and ",
     "`Node ${node.name} normal transform exce",
     "`Node ${node.name} world geometry bounds",
@@ -108,6 +107,9 @@ const RAW_THROWS_LEFT = {
     "'Motion scale must remain positive at Fl",
     "`Mesh ${plan.definition.id} has ${vertic",
     "'Generated geometry exceeds its conserva",
+  ],
+  'src/agent-scene-fields.js': [
+    "'maxNodes cannot exceed 4096.');",
   ],
   'src/recipe-json.js': [
     "'JSON exceeds maxRecipeBytes. Reduce the",
