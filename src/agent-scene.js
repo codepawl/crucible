@@ -1620,15 +1620,15 @@ export function createAgentScene(input, inputLimits = {}, options = {}) {
       const activePart = removedNodes.has(node.id) ? null : activeParts.get(partKey);
       const existing = [activePart, preferredParts.get(partKey)]
         .find(part => part?.geometry === geometry && part.material === material && part.skin === (assetExtras?.skin ?? binding?.skin) && (assetExtras?.morph ? part.morph === assetExtras.morph : Boolean(part.morph) === Boolean(shapeKeyMorph)) && depthLayerOf(part) === depthLayerOf(node) && sameRenderFlags(part, node, usesVisibility, assetExtras, fades));
+      const partLods = !binding && !shapeKeyMorph && !assetExtras?.skin && !assetExtras?.morph && material.alphaMode !== 'blend' && !(material.transmission > 0) && !['water', 'fire', 'smoke'].includes(material.tag) ? geometry.renderLods : undefined;
       return existing ?? Object.freeze({
         name: node.id, geometry, material,
+        ...(partLods ? { lods: partLods } : {}),
         ...(slotGroup ? { materialSlot: slotGroup.slot } : {}),
         ...(depthLayerOf(node) ? { depthLayer: depthLayerOf(node) } : {}),
         ...partFlagsOf(node),
         ...(node.properties ? { properties: structuredClone(node.properties) } : {}),
-        // The renderer reads this holder every update, and publishPose rewrites it for each pose.
         ...(usesVisibility ? { visibility: { visible: true } } : {}),
-        // The renderer multiplies the material opacity by this value, which publishPose rewrites for each pose.
         ...(fades ? { opacityScale: { value: 1 } } : {}),
         matrix: new Float32Array(graph.getNode(node.id).worldMatrix),
         ...(binding ? { skin: binding.skin } : {}),

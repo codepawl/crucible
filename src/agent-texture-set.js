@@ -199,8 +199,10 @@ export function repackMetallicRoughness(roughness, metallic) {
   return { width: source.width, height: source.height, data };
 }
 
-export function descriptorOf(frame, colorSpace) {
-  return { image: createImage(frame.data, frame.width, frame.height), colorSpace };
+export function descriptorOf(frame, colorSpace, uvChannel) {
+  return uvChannel === 1
+    ? { image: createImage(frame.data, frame.width, frame.height), colorSpace, uvChannel: 1 }
+    : { image: createImage(frame.data, frame.width, frame.height), colorSpace };
 }
 
 /**
@@ -214,18 +216,19 @@ export function createTextureMaps(materialId, material, pool) {
     if (!frame) throw new Error(`Material ${materialId}: ${field} image ${id.slice(0, 12)} was not loaded. The host decodes catalog images before createAgentScene or apply.`);
     return frame;
   };
+  const channelOf = slot => (typeof material.uvChannel === 'number' ? material.uvChannel : material.uvChannel?.[slot] ?? 0);
   const textures = {};
-  if (material.colorMap) textures.map = descriptorOf(frameOf('colorMap'), 'srgb');
+  if (material.colorMap) textures.map = descriptorOf(frameOf('colorMap'), 'srgb', channelOf('colorMap'));
   if (material.normalMap) {
     const normal = frameOf('normalMap');
-    textures.normalMap = descriptorOf(material.normalConvention === 'directx' ? flipNormalGreen(normal) : normal, 'linear');
+    textures.normalMap = descriptorOf(material.normalConvention === 'directx' ? flipNormalGreen(normal) : normal, 'linear', channelOf('normalMap'));
   }
   if (material.roughnessMap || material.metallicMap) {
-    textures.metallicRoughnessMap = descriptorOf(repackMetallicRoughness(material.roughnessMap && frameOf('roughnessMap'), material.metallicMap && frameOf('metallicMap')), 'linear');
+    textures.metallicRoughnessMap = descriptorOf(repackMetallicRoughness(material.roughnessMap && frameOf('roughnessMap'), material.metallicMap && frameOf('metallicMap')), 'linear', channelOf('roughnessMap') || channelOf('metallicMap'));
   }
-  if (material.occlusionMap) textures.occlusionMap = descriptorOf(frameOf('occlusionMap'), 'linear');
-  if (material.heightMap) textures.heightMap = descriptorOf(frameOf('heightMap'), 'linear');
-  if (material.detailNormalMap) textures.detailNormalMap = descriptorOf(frameOf('detailNormalMap'), 'linear');
+  if (material.occlusionMap) textures.occlusionMap = descriptorOf(frameOf('occlusionMap'), 'linear', channelOf('occlusionMap'));
+  if (material.heightMap) textures.heightMap = descriptorOf(frameOf('heightMap'), 'linear', channelOf('heightMap'));
+  if (material.detailNormalMap) textures.detailNormalMap = descriptorOf(frameOf('detailNormalMap'), 'linear', channelOf('detailNormalMap'));
   return textures;
 }
 
