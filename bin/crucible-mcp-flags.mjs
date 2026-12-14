@@ -66,6 +66,7 @@ export const MCP_OPTION_FLAGS = Object.freeze([
   { name: '--branches', value: 'on|off', note: 'default on' },
   { name: '--relations', value: 'on|off', note: 'default on' },
   { name: '--findings', value: 'on|off', note: 'default on; off hides the findings in scene_look for benchmark controls' },
+  { name: '--linter', value: 'on|off', note: 'default on; off hides geometry linter findings in scene_create, scene_apply and findings for benchmark ablations' },
   { name: '--warm-preview', value: 'on|off', note: 'default off; on starts Chrome with the server instead of on the first scene, so the first scene call answers sooner' },
   { name: '--schema-compat', value: 'auto|off|gemini|openai-strict|vscode', note: 'default auto; normalizes tools/list schemas for stricter MCP clients' },
   { name: '--tools', value: '<preset|comma-separated tool names>', note: 'default every tool (full); presets: core (15), modeling (19), export (21), render (24), full (26), or list tool names including scene_capabilities' },
